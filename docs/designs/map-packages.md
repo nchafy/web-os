@@ -1,8 +1,10 @@
 # Map packages, document types, and a generated view
 
-**Status: design, second draft. Nothing here is built.** The interface is specified against the
-ABI as it stands; the reference implementation lands in the predecessor first and is adopted here
-at M7/M8. See §9.
+**Status: design, second draft. Nothing is built _in this repo_, and will not be until M8.** The
+interface is specified against the ABI as it stands. A reference implementation of the document
+half now exists in the predecessor — `../../../webxp` branch `mapview`, commit `70a10b1` — and
+renders one real document end to end; the package half and all five hooks are unbuilt everywhere.
+§9 carries the status table, and §9 is the honest answer to "is this real yet".
 
 The first draft was reviewed by a critic and did not survive intact. 24 findings were confirmed
 against the code; the format gained a fifth hook, four new keys and a `classes` block, and three
@@ -126,7 +128,7 @@ That is the honest position: Rule 2 is the target, and it is not free.
 | Artifact | Analogue on macOS | What it is |
 | --- | --- | --- |
 | **Package manifest** — `pkg.json` | `Info.plist` / `CFBundleDocumentTypes` | A package declares what it provides and which document types it opens. |
-| **Map document** — `*.map.json` | a document on disk | Declarative. One map. No JavaScript unless it names a hooks module. |
+| **Map document** — `*.map` | a document on disk | Declarative. One map. No JavaScript unless it names a hooks module. |
 | **View generator** — `/usr/lib/maps/view.mjs` | the application binary | Reads a map document, produces a live window. One generator for every map. |
 
 The handler is generic and the document is specific. Thirty maps are thirty documents and zero new
@@ -151,7 +153,7 @@ A package is a directory under `/usr/pkg/<name>/` containing `pkg.json`.
         "filetype": "map",
         "name": "Map Viewer",
         "icon": "map",
-        "extensions": [".map.json"],
+        "extensions": [".map"],
         "format": "web-os.map/1",
         "exec": "/usr/lib/maps/view.mjs",
         "role": "viewer"
@@ -165,11 +167,40 @@ A package is a directory under `/usr/pkg/<name>/` containing `pkg.json`.
 }
 ```
 
-`filetype` is not invented here. webxp's app spec already has the field —
-`../../../webxp/docs/apps.md:45-61`, validated against `FILETYPE_NAMES` at
-`../../../webxp/src/apps.mjs:256-258`, and `apps/day-02-lines/app.mjs` already declares
-`filetype: 'map'`. Today it only picks an icon. Generalising it to a claim about what a package
-can open is the whole of the request.
+### What the predecessor already has, and what is actually new
+
+The first draft of this document overstated the gap, and the correction narrows what this design
+can claim. webxp already has **both** halves of a document-type system:
+
+- `filetype` on an app spec — `../../../webxp/docs/apps.md:45-61`, validated against
+  `FILETYPE_NAMES` at `../../../webxp/src/apps.mjs:256-258`, and `apps/day-02-lines/app.mjs`
+  already declares `filetype: 'map'`. It picks the icon.
+- `FILE_PROGRAMS` at `../../../webxp/src/apps.mjs:76-92` — extension to program ids,
+  **most-preferred first**, with "Open With" semantics stated in its own docstring: "the first
+  is what a double-click uses, and the whole list is what an 'Open With' menu offers."
+
+So associations are not the new thing. **The new thing is the direction of the declaration.**
+`FILE_PROGRAMS` is a table in core that core maintains; `provides.handlers` is a claim a package
+makes about itself, which is what makes an installable package possible and what `/usr/pkg`
+needs. That is a real inversion and it is the whole delta — it is not a new capability.
+
+Two of webxp's own rules carry straight over and are worth restating here, because both are
+constraints on the design rather than observations: only ids in the manifest may appear in the
+table, and **only programs that read `args.path` as a file** — an app that exists but cannot be
+handed a path "is just as dangling" as one that does not exist.
+
+### A document is named `*.map`, not `*.map.json`
+
+Forced by the predecessor's own path rule, and discovered by implementing against it.
+`extensionOf` (`../../../webxp/src/apps.mjs:112-116`) returns only the **last** extension, by
+design: "Only the last extension counts, so `activities.gpx.gz` is a `.gz` — which is correct
+here, since what can read it is a decompressor and not a GPX reader."
+
+So `districts.map.json` resolves as `.json`, which is associated with Notepad. A double
+extension is actively wrong in this codebase.
+
+This also makes Rule 5 concrete rather than theoretical: a `.map` is JSON, and nothing about its
+name distinguishes it from any other JSON. Only its `format` key does.
 
 **Mode `0755`, not `0644`.** The handler is a `spawn` target and this repo's VFS has real mode
 bits (constraint 25) enforced with `ACCES` (`../ABI.md:77`). The first draft wrote `0644` in the
@@ -303,7 +334,7 @@ timer."
       "type": "fill",
       "source": "districts",
       "beforeId": "$ctx.beforeId",
-      "when": { "state": "showVacant", "true": "visible", "false": "visible" },
+      "when": { "when": "$state.showVacant", "true": "visible", "false": "visible" },
       "filter": ["any", ["!", "$state.showVacant"], ["==", ["get", "vacant"], true]],
       "paint": {
         "fill-color": ["case", ["==", ["get", "vacant"], true], "#8a8a6a", "#4a6fa5"],
@@ -616,6 +647,43 @@ be said in the code or it becomes the architecture by accident."
 
 > **Rule 12.** The webxp implementation MUST be labelled special-cased in its own source, with the
 > M7/M8 adoption named. D16's lesson, applied before it is needed.
+
+### Implementation status
+
+Step 2 is done, in `../../../webxp` on branch `mapview` (commit `70a10b1`):
+`shared/mapdoc/mapdoc.mjs` (the pure half), `shared/mapdoc/view.mjs` (the generator),
+`apps/mapview/` (the handler), and `apps/mapview/documents/nyc-council-districts.map` — one
+103-line document that renders 51 council districts with no JavaScript of its own, verified in
+Chrome against a canvas paint floor and across a basemap switch.
+
+**What is declared here and NOT implemented there, stated plainly:**
+
+| Declared | Status |
+| --- | --- |
+| `sources`, `join`, `require`, `layers`, `beforeId`, `paint`, `filter`, `legends`, `select`, `state`, `when`, `$state`, `$ctx`, `optional` | Implemented and checked. |
+| `classes` | Implemented in `expandClass`; **no shipped document uses it**, so it is checked against fixtures only. |
+| All five hooks — `data`, `derive`, `cards`, `navigate`, `camera` | **Not implemented.** `view.mjs` has no hook loader. The format reserves them; nothing reads them. |
+| `pkg.json`, `/usr/pkg`, `provides.handlers`, `role` | **Not implemented anywhere.** webxp uses its own `FILE_PROGRAMS` table, which is core-maintained — the inversion this design is about is still only on paper. |
+
+So criterion 2 of this design — that `day-02-lines` is expressible — remains **unproven**. The
+format was revised to admit the five hooks it needs (`MAP-REVIEW-FINDINGS.md` F1), and the
+generator does not yet support any of them. Porting that map is the test, and until it runs the
+hook count is a claim.
+
+### Two defects the implementation found in this document
+
+Recorded because both were format errors, not coding errors, and a reader of the first draft
+would have hit them.
+
+1. **The two `when` forms had different shapes.** A layer gate was written
+   `{state, true, false}` and a select row `{when, true, false}` — one fact with two renderers.
+   Unified on `{when, true, false}`, where a `$`-prefixed key reads view state and a bare key
+   reads the local scope.
+2. **A joined field needs resolving by literal key before traversal.** `applyJoin` writes a
+   joined field under its dotted name, because GeoJSON properties are flat and MapLibre's
+   `["get", …]` cannot traverse. A resolver that only traversed read every joined field as
+   undefined, and every panel row rendered an em dash. One function now tries the literal key
+   first, then traverses, because the side document's own rows *are* nested.
 
 ### What changes in webxp, contra the first draft
 
