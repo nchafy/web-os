@@ -52,7 +52,7 @@ checks is a wish.
 | M21 | The Recycle Bin, refresh, and a drop target | 2.5 | — | **PARTIAL — the suite is GREEN and the reader's own route is RED** — 72 expectations over 4 driven proofs in a 15.28 s run, all green, **26 driven gestures asserted to an EXACT count**, 4 controls each moving its own named subset (8/64, 7/65, 4/68, 4/68), 87 clauses under node against the REAL `src/fs/vfs.mjs` and 34 more over the two new syscalls with every refusal asserted separately, and **a 26,403-case half-state measurement taken BEFORE the design** that made the origin record a symlink and found restore's order forced. The Firefox gate on the LANDING page scores **8 of 9 green and the ninth RED BY NAME**: the desktop's Recycle Bin icon opens nothing, because `src/bin/desktop.mjs` publishes `["files", "--bin"]` and `files` has no `--bin` — `grep -c '"--bin"' src/bin/files.mjs` → 0, and at a real prompt `files --bin` → `files: --: unknown`. One line in one file closes it. Constraints **309**, **310** and **311**, and `docs/ABI.md`'s 71 corrected to **75 specified / 63 realised** |
 | M22 | The shell's remainder: pins, a tray, a reachable band, a real save, and a chord | 3 | — | ✅ done — **ACCEPT**, 73 expectations over 5 driven proofs across **TWO LOADS of one document** in an 11.63 s run, all green, 19 driven gestures asserted to an EXACT count, 3 controls each moving its own named subset (3/70, 3/70, 5/68), and **a 25-chord × 2-engine × 2-run measurement that found freedom is two readings and not one** — all 25 candidates are delivered and only the uncancelled run tells a free chord from a borrowed one (constraint 312). 14 qualify; **D41 takes Alt+\` forward, Alt+Shift+\` backward, Alt+1..9 direct**, and the menu publishes the accelerator the dispatcher listens for. **THE CHORD TABLE SHIPPED WITH NO DISPATCHER AND THE PREDICTED SITE COULD NOT WORK: THE PHASE IS THE FINDING** — `src/wm/terminal.mjs` listens deeper and bubble-phase, so it ate every chord first (`prevented: true`, `switches: 0`, `where: 'terminal'`, `screenGrew: 1`), and the fix is a CAPTURE-phase listener in `src/wm/taskbar.mjs` with `stopPropagation` (constraint 315). **AND THE TRAY DEFECT WAS THE KERNEL'S**: constraint 14's "close fds, destroy windows" is two steps and only the first existed, so `WinMgr.reapPid` is the second (constraint 316). Constraints **312**–**316**; no syscall added, so `NSYS` stays **63** |
 | M23 | Thumbnails, views, the breadcrumb, search — and the display list's image op | 4 | — | ✅ done — **ACCEPT**, 45 expectations over 3 driven proofs in a 10.06 s run, 5 driven gestures asserted to an EXACT count, 5 controls each moving its own named subset (6/39, 9/36, 5/40, 6/39, 5/40), **five blit refusals asserted BY NAME and separately** — EBADF twice from two spellings of "no fd", EINVAL, ENOTSUP, ENOENT, EBADMSG — 53 clauses under node, and **a decode measurement taken BEFORE the drawing path that falsified the plan's own premise**: `createImageBitmap` is NOT in `src/libos/lockdown.mjs`'s `TARGETS`, a decode settles inside a real process in M6's stripped realm under its live CSP and the pixels come back byte-exact in BOTH engines — but **only in an awaited turn**, never parked and never spinning, 7 cold macrotask turns (constraint 318, **D42**). `DL_BLIT: 8` names a data-object fd and carries no destination extent, so pixels never travel inline and the ratio enters the PAYLOAD (constraints 317, 319). R26, R27, R28 and R31 closed; **R29 in part and R30 not built** — see §What is NOT done. Constraints **317**, **318** and **319**; no syscall added, so `NSYS` stays **63** |
-| M25 | The desktop IS a folder, visualized | — | — | **PARTIAL — the arithmetic landed, the DELETION has not, and the line count is the honest verdict: 500 added, 0 removed** — from the owner's question *"shouldnt the desktop be essentialyl jsut another folder that is visualized?"*. 33 expectations over 3 driven proofs in an 8.57 s run, all green, **3 driven gestures asserted to an EXACT count**, 3 controls each moving its own named subset (7/26, 10/23, 1/32), 37 clauses under node for the arranged grid and **a two-grid survey taken BEFORE any source file was touched** that found the copies had diverged on FOUR axes nobody could see from either file — fill order (the desktop fills DOWN a column, which is `FLOW_COLUMNS`' order and not any icon view's), pitch (86×88 pad 8 against medium's 98×86 pad 6, and `cellHOf` cannot reach the 82 it needs), what a point map OWES (the quantizer answered 19,947 of 19,947 points; the hit test refused 4,061 of them, **by design, so that pair is not a duplication**), and overflow (item 128 at x = 1384 inside an `overflow: hidden` view, off screen and unclickable, where a folder scrolls it). The grid's one definition is now `FILES_METRICS`, with an ARRANGED mode **keyed by NAME and holding a CELL** — two requirements, not one (constraint 322). **`src/wm/desktop.mjs`'s `IconView` is still there, 669 lines, and that is a BLOCKED dependency and not a deferral**: `src/wm/winhost.mjs:31` imports it, `src/bin/files.mjs` has no `setRole` (`grep -ci wrole_desktop` → 0), and `#surface` never retires `entry.icons` while `#role` destroys a live surface. The Firefox gate is **3 of 7 with FOUR `KNOWN_RED`, each carrying the address of what owes it**. Constraints **320**–**323**, **D43**, and D39 narrowed a fifth time with its taskbar half untouched; no syscall added, so `NSYS` stays **63** |
+| M25 | The desktop IS a folder, visualized | — | — | **PARTIAL — the arithmetic landed, the DELETION has not, and the line count is the honest verdict: 500 added, 0 removed** — from the owner's question *"shouldnt the desktop be essentialyl jsut another folder that is visualized?"*. 33 expectations over 3 driven proofs in an 8.57 s run, all green, **3 driven gestures asserted to an EXACT count**, 3 controls each moving its own named subset (7/26, 10/23, 1/32), 37 clauses under node for the arranged grid and **a two-grid survey taken BEFORE any source file was touched** that found the copies had diverged on FOUR axes nobody could see from either file — fill order (the desktop fills DOWN a column, which is `FLOW_COLUMNS`' order and not any icon view's), pitch (86×88 pad 8 against medium's 98×86 pad 6, and `cellHOf` cannot reach the 82 it needs), what a point map OWES (the quantizer answered 19,947 of 19,947 points; the hit test refused 4,061 of them, **by design, so that pair is not a duplication**), and overflow (item 128 at x = 1384 inside an `overflow: hidden` view, off screen and unclickable, where a folder scrolls it). The grid's one definition is now `FILES_METRICS`, with an ARRANGED mode **keyed by NAME and holding a CELL** — two requirements, not one (constraint 322). **`src/wm/desktop.mjs`'s `IconView` is still there, 669 lines, and that is a BLOCKED dependency and not a deferral**: `src/wm/winhost.mjs:31` imports it, `src/bin/files.mjs` has no `setRole` (`grep -ci wrole_desktop` → 0). **The winhost half is DONE**: `#surface` now retires `entry.icons` and `#role` leaves a live surface alone, measured end to end in `bench/m25-role/` (25 of 26), where the pre-edit tree showed `renderers=2` one way round and a destroyed canvas the kernel still reported a surface for the other — so it was two edits and not the either/or §What is owed offered, and `files` must SURFACE FIRST because only that order ever receives a client box. The Firefox gate is **3 of 7 with FOUR `KNOWN_RED`, each carrying the address of what owes it**. Constraints **320**–**323**, **D43**, and D39 narrowed a fifth time with its taskbar half untouched; no syscall added, so `NSYS` stays **63** |
 | — | Icons and fonts, redrawn | 4 | 0.25 | ✅ done — 11 icons as vectors with a coverage self-test, **now CALLED at module load**; the font stack is M11's, referenced and never served. **The new surfaces' CONTRAST is structural, not sampled** — see M14 §What is not done |
 | | **Option A total** | **77.5** | **13.5** | **the window half is complete and so is the file manager's plan — M15a through M23 are all ✅. WHAT REMAINS IS NAMED AND NOT A REMAINDER: `docs/PRD-SHELL.md` R29's navigation pane and splitter, R30's column resize / auto-fit / persisted widths, R32's live update (which needs A13 or a directory-fd `poll` that parks), and the Bin's Empty verb (R15). Est/Actual above are the columns as the schedule was written and are NOT re-derived here** |
 | D0 | RV32I interpreter + one real binary | 6 | | ⬜ D |
@@ -5442,16 +5442,46 @@ imports `IconView`, so deleting `src/wm/desktop.mjs`'s view first takes **every 
 down. And a `files` process cannot replace it yet: `grep -ci wrole_desktop src/bin/files.mjs` → **0**.
 
 1. **`src/bin/files.mjs` — the role half.** No `WROLE_DESKTOP`, no `setRole`, no `--desktop`.
-   Suppression must be BY THE ROLE, and `VIEW_TOP = CRUMB_H + HEAD_H` is a module `const` with
-   **123 geometry call sites across 21 files** reading from it, so it must be a process-global
-   default and never a new argument (constraint 323).
-2. **`src/wm/winhost.mjs` — one renderer per window, and it is TWO edits.** `#surface` retires
-   `entry.term` and `entry.surface` and **never `entry.icons`**, contradicting its own docstring —
-   *"two renderers for one window's inside is two places the same pixel can come from"*. And `#role`
-   installs an `IconView` over a live surface by destroying the surface. Whichever is chosen, `files`
-   must `setRole` BEFORE `win_surface` or `#role` must test `entry.surface`.
-   `#clientPointAt`'s docstring states a `WROLE_DESKTOP` window is neither surfaced nor text; a
-   surfaced desktop falsifies it and the comment must be corrected, not left.
+   Suppression must be BY THE ROLE, and `VIEW_TOP = CRUMB_H + HEAD_H` is a module `const` read from
+   **41 places across 15 files, 12 of them code** (`grep -rn VIEW_TOP --exclude-dir=.git . | wc -l`;
+   MILESTONES.md, CLAUDE.md and docs/CONSTRAINTS.md are the other three) — so it must be a
+   process-global default and never a new argument (constraint 323). **This row read "123 geometry
+   call sites across 21 files" for three milestones and the figure was never true**; it is the third
+   hand-kept count in this repo to drift, after the two CLAUDE.md records, and the ARGUMENT is
+   unaffected: 41 sites across 12 files is far too many to thread a new argument through.
+   **AND THE ORDER IS SETTLED NOW, AGAINST WHAT THIS ROW USED TO SAY — `files` must SURFACE FIRST
+   AND TAKE THE ROLE AFTER.** See item 2. `src/bin/files.mjs:2868` already surfaces immediately
+   after `win_create`, so the `setRole` goes after that call and not before it.
+2. **`src/wm/winhost.mjs` — one renderer per window. DONE, and the measurement moved it.**
+   `bench/m25-role/` ran BEFORE the edit: a real process on a real kernel, both orders, each its own
+   process AND its own kernel. **It was TWO edits and not a choice between them.** This row offered
+   *"`files` must `setRole` BEFORE `win_surface` **or** `#role` must test `entry.surface`"*; measured,
+   **neither order worked**, so ordering alone could not have fixed it:
+   - `role -> surface` left `canvas=1 icon-view=1`, **renderers=2** — `#surface` retired
+     `entry.term` and `entry.surface` and never `entry.icons`, contradicting its own docstring.
+   - `surface -> role` left `canvas=0 icon-view=1` **while the kernel still reported
+     `surface: {w:320,h:200}`**. So `win_draw` was ACCEPTED into a canvas that had gone, nothing was
+     refused anywhere, and the kernel went on charging `SURFACE_BUDGET_PX` for pixels nothing could
+     draw. **Two sides disagreeing about whether a window is surfaced is worse than two renderers,
+     because no reading anywhere says so.** Not predicted by this row, which stopped at "by
+     destroying the surface".
+
+   `#surface` now retires `entry.icons`; `#role`'s condition is `!entry.icons && !entry.surface`, so
+   the PROCESS's choice wins and `src/bin/desktop.mjs` — which never surfaces — is unchanged.
+   `#clientPointAt`'s docstring is corrected: the test for the cell path is **`entry.icons`, not the
+   role**. **25 of 26 clauses**, up from 15 of 20.
+
+   **AND THE ROW'S GUESS AT THE ORDER WAS BACKWARDS, WHICH IS WHAT ITEM 1 NOW TURNS ON.** §What is
+   NOT done listed *"Whether a `WEV_CLIENT` currently reaches the desktop window's ring"* as
+   undetermined. It depends on the ORDER, and only one order works:
+   - `surface -> role`: the kernel pushes **756 x 473 DEVICE px** (cols/rows 96 x 24). 
+   - `role -> surface`: `clientW`/`clientH` stay **-1** for ever. The program is never told its size.
+
+   `#role` ends in `#report(entry)`, so surface-first reports AFTER the surface exists and the box
+   arrives; role-first reports BEFORE it exists and nothing reports again. **A `files` process doing
+   what this row originally advised would hold the desktop role, draw, and never learn its client
+   box or the display ratio — the M16 unit error at a new door.** The remaining red clause in
+   `bench/m25-role/` is that asymmetry, declared in `EXPECTED_RED` with its address.
 3. **Then the three record/wiring files** — `src/bin/desktop.mjs` (drop `WITEM_DESKTOP` and the
    Desktop-folder listing loop; **keep** `WITEM_MENU`/`WITEM_JUMP`/`WITEM_TRAY`; do **not** reflow
    `const HIDDEN_FROM_MENU = new Set([NAME]);`, which `--negative launcher-stale` patches verbatim
@@ -5480,20 +5510,51 @@ down. And a `files` process cannot replace it yet: `grep -ci wrole_desktop src/b
    `bench/m25-grid/probe.py`'s last two clauses are those checks in probe form, and both are named
    verbatim in `www/m25.html`'s *"WHAT THIS PAGE DOES NOT PROVE"* list and in `check_m25`'s note.
 
+### Three false greens the role measurement produced before it was believed
+
+Recorded because each one returned a confident wrong reading, and two were in the measuring rig
+rather than in the subject. `bench/m25-role/` is the probe.
+
+- **ONE PROCESS CANNOT MEASURE BOTH ORDERS, AND THE CLAUSE THAT COULD NOT WENT GREEN.**
+  `WinMgr.setRole` permits exactly ONE desktop per kernel and answers -EBUSY to a second
+  (`src/kernel/wins.mjs:1290`). The first draft made both windows in one process, so the second
+  `setRole` was refused — which left that order **unexercised while its renderer-count clause read
+  OK**, because a window that never became a desktop never grows the second renderer. A kernel per
+  world fixed it. The slot is freed when the holding process is reaped.
+- **`until` RETURNS -1 ON TIMEOUT AND DOES NOT THROW** (`www/pagekernel.mjs`). The phase guard was
+  awaited bare, so the wait expired, the phase carried on, sampled a window belonging to a
+  DIFFERENT process and reported `sampled: YES` over it — the program had made win 2 and the kernel
+  knew only win 1. A harness must fail when it is not reading what it was pointed at, so the wait is
+  tested now. **Every bare `await until(...)` in this repo is this defect waiting to happen.**
+- **`resultOf` TOOK THE FIRST `results` BATCH AND GAVE UP IF ITS PID WAS NOT IN IT, AND IT MADE THE
+  SUITE NON-DETERMINISTIC.** The kernel posts `results` as soon as
+  `results.length >= (goCount || live.size)` and the rows ACCUMULATE, so two processes dying in
+  sequence produce `[A]` and then `[A, B]`. `www/m7.html`'s `pCrossproc` asks for the OWNER's row
+  first; under suite load the CHILD died first — its window went in the owner's own destroy cascade
+  — so the owner's query ate `[child]`, answered `no row for pid 1`, and the clause *"one
+  win_destroy reported both ids, across the process boundary"* read FAIL over a cascade that had
+  happened correctly. **The variable is DEATH ORDER, not duration**, which is why the standard
+  contention test said the wrong thing: one full suite failed it at **18.15 s** and
+  `--only m7` passed at **18.36 s**, the same speed. `www/m7.html:439`'s note that *"a single
+  conjunction here reported FAIL once in five runs"* is this race from the other end. `resultOf`
+  drains batches by pid now, with `RESULT_GRACE_MS` bounding a row that is never coming so a
+  faulted process stays an instant diagnostic. **A deterministic check is OWED** — the existing
+  clause only fails when the race goes the wrong way.
+
 ### What is NOT done, and what could not be determined
 
 - **The deletion. 0 lines removed.** Everything above in §What is owed.
-- **A `files` process taking `WROLE_DESKTOP` and surfacing END TO END is UNMEASURED.** The only
-  reading taken went through `WinHost.handle`, which is the page's half alone — no process asked for
-  that surface and the kernel was not told. **It is the first thing the next slice must MEASURE, not
-  assume.** The mechanism is sound kernel-side: `grep -n WROLE_DESKTOP src/kernel/calls.mjs` → 0
-  hits, and `WinMgr.surface` refuses only on a zero side and on the budget, so no kernel change is
-  needed.
-- **Whether a `WEV_CLIENT` currently reaches the desktop window's ring.** `Window.setBox` calls
-  `pushClient` with no guard on `surface`, so the record should already be queued — but
-  `src/bin/desktop.mjs` reads `WEV_RESIZE` (CELLS) and never `WEV_CLIENT`, and the ring was not read.
-  It decides whether the desktop process's size arrives in CELLS or DEVICE px, which is the unit
-  error that cost M16 a milestone.
+- **A `files` process taking `WROLE_DESKTOP` and surfacing is MEASURED now** —
+  `bench/m25-role/`, §What is owed item 2. No kernel change was needed, as predicted:
+  `win_create`, `win_set ROLE`, `win_surface` and `win_draw` are all accepted.
+  **What is still unmeasured is a `files` process doing it** — the probe's program is a fixture that
+  draws one rect, not the file manager, so nothing yet says `files` can suppress its chrome by role
+  and draw a grid in the work area.
+- **Whether a surfaced desktop receives a POINTER, and in which unit.** The client box arrives
+  (756 x 473 device px, surface-first), but `#wirePointer` attaches to a SURFACE, and a desktop that
+  now keeps its surface should therefore receive `WEV_POINTER` where the old icon-view desktop
+  received none. That is the half `#clientPointAt`'s corrected docstring describes and NO clause
+  drives it: drop-on-desktop depends on it, so it is the next thing to measure, not assume.
 - **What the five synthetic shortcuts become.** All five live desktop icons are non-files,
   `ensureDeskDir` forbids inventing files, and no argv-bearing shortcut object exists in the ABI.
   Delete them, reverse the no-invented-files rule, or add a shortcut to userland's association
