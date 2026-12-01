@@ -227,7 +227,7 @@ Two traps recorded there and worth repeating:
 
 ## Open experiments
 
-Five cheap measurements that should happen before the milestone that depends on them. `PLAN.md`
+Six cheap measurements that should happen before the milestone that depends on them. `PLAN.md`
 §10 has the full list of unresolved items.
 
 | Experiment | Before | Cost | Why |
@@ -236,4 +236,5 @@ Five cheap measurements that should happen before the milestone that depends on 
 | Is a journal append plus `flush()` durable across a kill? | before storing anything real | 1 d | The spec says "attempt to transfer" and allows a no-op. Build the zip-export affordance regardless. |
 | Calibrate the blur ceiling at boot instead of hard-coding one machine's number | M12 | 0.5 d | Turns an unknown into a runtime measurement, which is strictly better than more research. |
 | Repair `bench/coep-tiles/probe.py` and re-run it with the negative control observed to block | before any map work | 0.5 d | The probe references three files that do not exist, so the recorded tile result is unreproducible. Constraint 54. |
-| Can MapLibre's `addProtocol` be satisfied from a VFS fd inside a realm with the constraint-41 deletions applied? | before a map package | 1 d | Decides whether constraint 52 is implementable or whether a `net_*` call is unavoidable. The single assumption `designs/map-packages.md` rests on. |
+| Can a `src/wm` service read a file at all? | M7 | 1 d | It has no bounce buffer and no futex word, constraint 4 permits a relay only for DOM-only calls, and an OPFS handle outside the fd table defeats constraint 47's refcount. The largest hole in `designs/map-packages.md`; see its F23. |
+| Can MapLibre's `addProtocol` be satisfied from a VFS read? | after the above, before a map package | 1 d | Decides whether constraint 52 is implementable. Must follow the question above, not precede it. |

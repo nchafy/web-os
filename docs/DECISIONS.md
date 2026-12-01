@@ -281,10 +281,17 @@ The predecessor has 30 day apps. 29 are the identical 33-line stub differing in 
 bespoke approach has produced one map and fifty-nine placeholders, and there is almost nothing to
 migrate away from.
 
-A survey of the one real map decided whether a format could carry it: it is roughly 60/40 data to
-code, and the code concentrates in exactly four places — source-data producers, state read back
-into `draw`, drill-down navigation, and viewport-aware camera moves. Those become four named
-hooks. `apps/basemap/app.mjs`, a complete working map, needs none of them.
+A survey of the one real map decided whether a format could carry it: roughly 60% of it is
+declarable, and the rest concentrates in five places — source-data producers, derived paint,
+**computed control cards**, drill-down navigation, and viewport-aware camera moves. Those become
+five named hooks.
+
+The count was four in the first draft, which offered its own falsification test: "If a fifth map
+needs a fifth hook, the format was wrong." The first map needed a fifth — three of day 02's four
+panels are computed DOM and no hook could write any of it. The claim that `apps/basemap/app.mjs`
+needs no hooks is also withdrawn: it binds a map-wide click, its click creates geometry at the
+cursor, and two readout rows are live map state rather than feature properties. Both corrections
+and 22 others are in `designs/MAP-REVIEW-FINDINGS.md`.
 
 The field this hangs on already exists. `../../webxp/docs/apps.md:45-61` has `filetype`, validated
 at `../../webxp/src/apps.mjs:256-258`, and `day-02-lines` declares `filetype: 'map'`. It picks an
@@ -304,15 +311,25 @@ Three existing rules converge and leave no choice. Constraint 15 — "A process 
 first two. And `ABI.md:125-147` has no socket, connect or http call at all, so a process has no
 specified route to a tile server.
 
-The consequence is a rule, not a workaround: a map document names no network URL, and every
-source, style, glyph and tile resolves to a VFS path installed by a package. That is what
-constraints 31 and 32 already require of every other asset. It also means no `net_*` call is
-needed for v1, and adding one later does not change the document format.
+The companion rule — a map document names no network URL, and every source, style, glyph and tile
+resolves to a VFS path — is a **policy choice, not a consequence of constraints 31 and 32**. The
+first draft derived it from them and was wrong: constraint 31 permits a remote image through a
+`crossorigin="anonymous"` helper, constraint 32 is about iframes, and D14 measured that tile
+services sending `ACAO` work fine. It is chosen for offline capability and for not growing the
+ABI. Its unpriced cost is basemap redistribution, which Esri's terms leave unconfirmed by this
+project's own record.
 
-One thing this rests on is **not yet measured**: whether MapLibre's `addProtocol` can be satisfied
-from a VFS fd inside a neutered realm. Until it is, Rule 2 of the design is a plan, not a fact.
+**What this does not settle, and the first draft implied it did.** A `src/wm` service has no
+specified route to bytes either. It has no bounce buffer and no futex word; constraint 4 permits a
+main-thread relay only for DOM-only calls; and an OPFS handle taken outside the fd table defeats
+constraint 47's per-inode refcount, so any process opening the same tile archive gets
+`NoModificationAllowedError` and a live map goes blank. That is the first question M7/M8 must
+answer — not the narrower `addProtocol`-under-a-neutered-realm experiment the draft proposed,
+which tests a configuration this decision excludes, since constraint 41 binds *process* workers and
+a `net_*` call is a *process* syscall.
 
-*Evidence: spec, judgement. `designs/map-packages.md` §2, §8.*
+*Evidence: spec, judgement. `designs/map-packages.md` §2, §11; `designs/MAP-REVIEW-FINDINGS.md`
+F16, F19, F23.*
 
 ## D19 · Specify here, implement in the predecessor, adopt at M7/M8
 
@@ -331,12 +348,20 @@ the adoption, "or it becomes the architecture by accident."
 
 The de-duplication is the immediate payment. `maplibre-gl.mjs`, its worker and `LICENSE.txt` are
 byte-identical across webxp and `../../30daymapchallenge` (1.6 MB), and `basemap.mjs` has diverged
-with webxp newer on every shared file. The older fork carries two defects webxp has already
-fixed — a missing `Panel` re-entrancy guard against a `RangeError` out of `setPaintProperty`, and
-a missing `safeHref` URL-scheme check — plus a stale Esri credit. One package payload retires all
-of it.
+with webxp newer on every shared file. The older fork lacks the `Panel` re-entrancy guard against
+a `RangeError` out of `setPaintProperty` and carries a stale Esri credit; one package payload
+retires both.
 
-*Evidence: measured, judgement. `designs/map-packages.md` §9.*
+It does **not** retire the third defect the first draft claimed. `safeHref` is defined at
+`../../webxp/src/widgets.mjs:53` and appears nowhere under `shared/map/`, so shipping the map stack
+leaves the missing URL-scheme check in place. It needs its own fix. Two further costs the draft
+omitted: `30daymapchallenge` has no standalone `panel.mjs` — its `Panel` is a class inside
+`assets/chrome.mjs` and must be extracted first — and "nothing in webxp's window system changes"
+was false, because `apps/map-challenge/app.mjs` discovers days by scanning registered programs and
+`src/apps.mjs` rejects unknown app-spec keys.
+
+*Evidence: measured, judgement. `designs/map-packages.md` §9;
+`designs/MAP-REVIEW-FINDINGS.md` R2, R3, F13.*
 
 ---
 
