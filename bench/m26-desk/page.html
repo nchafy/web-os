@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>M26 experiment — can a process hold WROLE_DESKTOP and a surface?</title>
+<style>body{background:#111;color:#ddd;font:13px/1.5 ui-monospace,Menlo,monospace;margin:16px}
+.ok{color:#8f8}.bad{color:#f88}#desk{position:fixed;inset:0;z-index:-1}</style></head>
+<body>
+<div id="desk"></div>
+<pre id="log">starting…</pre>
+<script>
+  globalThis.M26 = {
+    state: 'starting', isolated: self.crossOriginIsolated === true,
+    results: {}, errors: [], faults: [], notes: [],
+  }
+</script>
+<script type="module">
+/**
+ * M26's owed measurement: CAN A PROCESS HOLD `WROLE_DESKTOP` AND A SURFACE AT THE SAME TIME?
+ *
+ * `MILESTONES.md` §M25 §What is NOT done: *"A `files` process taking `WROLE_DESKTOP` and surfacing
+ * END TO END is UNMEASURED. The only reading taken went through `WinHost.handle`, which is the
+ * page's half alone — no process asked for that surface and the kernel was not told. It is the
+ * first thing the next slice must MEASURE, not assume."*
+ *
+ * So a REAL process asks, on a REAL kernel, and this page supplies only the half a process cannot
+ * see: how many renderers ended up inside the window's body. `bench/m25-grid/probe.py` reached
+ * `canvases=1, icon-views=1, icons=5` by posting a `win-surface` message to `WinHost.handle` by
+ * hand. That measured the page and nothing else — it could not have caught a kernel that refuses
+ * the pair, and the kernel's answer is the question.
+ *
+ * THE TWO ORDERS RUN AS TWO PROCESSES, ONE AFTER THE OTHER, AND THAT IS FORCED.
+ * `WinMgr.setRole` permits exactly one desktop and answers -EBUSY to a second
+ * (`src/kernel/wins.mjs:1290`). One process making both windows had its second `setRole` refused,
+ * which left that order unexercised while its renderer-count clause went GREEN — a window that
+ * never became a desktop never grows the second renderer. The slot is freed when the holder is
+ * reaped, so the orders are sequential and each gets its own process.
+ *
+ * THE RENDERERS ARE COUNTED OFF THE LIVE DOM, INSIDE THE PROGRAM'S DECLARED HOLD. A reaped
+ * process's windows are destroyed with it, and an empty body counts as cleanly as a correct one —
+ * so `sampled` per phase says whether the count landed in a live window.
+ */
+import { bootKernel, shutdown as shutdownKernel, ask, spawnProgram, resultOf, until }
+  from '/www/pagekernel.mjs'
+import { WinHost } from '/src/wm/winhost.mjs'
+
+const PROGRAM = '/bench/m26-desk/program.mjs'
+/** The program holds this long after its two calls, so the count below lands in a live window. */
+const HOLD_MS = 2500
+/** The two orders, each its own process. The first must be REAPED before the second asks. */
+const ORDERS = ['role-first', 'surface-first']
+
+const out = document.getElementById('log')
+const desk = document.getElementById('desk')
+const say = (s) => { out.textContent += s + '\n' }
+const params = new URLSearchParams(location.search)
+
+/** The one control, re-runnable from the command line with no source edit (CLAUDE.md): the
+ *  program never calls `setRole`, so no window is a desktop. The renderer count must then read
+ *  ONE in both orders — which is what couples it to the ROLE rather than to the surface. */
+const CONTROL_NO_ROLE = params.get('control') === 'no-role'
+
+if (self.crossOriginIsolated !== true || typeof SharedArrayBuffer !== 'function') {
+  globalThis.M26.state = 'aborted'
+  globalThis.M26.why = 'crossOriginIsolated === ' + self.crossOriginIsolated +
+    '; SharedArrayBuffer is ' + typeof SharedArrayBuffer + '. No figures: without a SAB there is ' +
+    'no kernel and no process, so no process can ask for a role or a surface.'
+  out.className = 'bad'
+  say(globalThis.M26.why)
+} else {
+  main().catch((e) => {
+    globalThis.M26.state = 'error'
+    globalThis.M26.why = String((e && e.stack) || e)
+    say(globalThis.M26.why)
+  })
+}
+
+/**
+ * What is inside ONE window's body, counted off the DOM.
+ *
+ * `entry.icons` and `entry.surface` are the host's own records of which renderer it built, and the
+ * DOM is what a reader actually sees. BOTH are reported, because they can disagree: a destroyed
+ * `Surface` that left its canvas in the tree, or an `IconView` the host forgot it made, is exactly
+ * the class of defect this measurement is for. A clause asserting only the host's bookkeeping
+ * would be green for a body with two canvases in it.
+ */
+function renderersIn (entry) {
+  const body = entry.win.bodyEl
+  const canvases = body.querySelectorAll('canvas').length
+  const iconViews = body.querySelectorAll('.icon-view').length
+  const terms = body.querySelectorAll('.term').length
+  return {
+    win: entry.id,
+    role: entry.role | 0,
+    canvasNodes: canvases,
+    iconViewNodes: iconViews,
+    iconNodes: body.querySelectorAll('.desk-icon').length,
+    termNodes: terms,
+    hostSaysSurface: !!entry.surface,
+    hostSaysIcons: !!entry.icons,
+    hostSaysTerm: !!entry.term,
+    // ONE is `#surface`'s own stated contract: "two renderers for one window's inside is two
+    // places the same pixel can come from".
+    renderers: (canvases > 0 ? 1 : 0) + (iconViews > 0 ? 1 : 0) + (terms > 0 ? 1 : 0),
+  }
+}
+
+/** The kernel's own record of one window, beside the DOM's. `clientW`/`clientH` are DEVICE px and
+ *  `cols`/`rows` are CELLS — the unit distinction that cost M16 a milestone — and -1 means the
+ *  kernel never pushed a client box at all, which a program could not tell from a record it was
+ *  simply never handed. */
+function kernelRowsOf (state) {
+  const rows = {}
+  for (const w of (state && state.windows) || []) {
+    rows[w.id] = {
+      id: w.id, role: w.role, surface: w.surface || null,
+      clientW: w.clientW, clientH: w.clientH, cols: w.cols, rows: w.rows,
+      queued: w.queued, delivered: w.delivered, dropped: w.dropped,
+    }
+  }
+  return rows
+}
+
+async function main () {
+  say('M26 desktop-role probe' + (CONTROL_NO_ROLE ? '   [CONTROL: setRole never called]' : ''))
+
+  /* A KERNEL PER ORDER, AND IT IS FORCED RATHER THAN TIDY.
+   *
+   * `WinMgr.setRole` permits exactly ONE desktop for the life of a kernel. Running both orders
+   * against one kernel measured the second order not at all: the first phase's desktop window was
+   * still holding the slot when the second asked, so `setRole` answered -EBUSY and the page went
+   * on to sample the FIRST phase's window — the program had made win 2, the kernel knew only
+   * win 1. Whether that window should have died with its process is a separate question worth
+   * asking (`reapPid`), and it is not this milestone's subject; a fresh kernel removes it from
+   * the path entirely instead of resting a reading on the answer. */
+  const phases = []
+  for (const order of ORDERS) phases.push(await phase(order))
+
+  globalThis.M26.results = {
+    controlNoRole: CONTROL_NO_ROLE,
+    holdAskedMs: HOLD_MS,
+    phases,
+  }
+  globalThis.M26.state = 'done'
+
+  for (const p of phases) {
+    const w = (p.row && p.row.world) || {}
+    say('')
+    say('=== ' + p.order + '   (' + (w.order || '?') + ')')
+    say('  the program held for ' + (p.row && p.row.heldMs) + ' ms (asked ' + HOLD_MS + ')')
+    say('  the page sampled a LIVE window: ' + (p.sampled ? 'YES' : 'NO  ' + p.sampleWhy))
+    say('  WHAT THE KERNEL SAID, each call named separately:')
+    say('    win_create        ' + w.created)
+    say('    win_set ROLE      ' + w.roleSaid + (w.roleErrno ? '  errno ' + w.roleErrno : ''))
+    say('    win_surface       ' + w.surfaceSaid +
+      (w.surfaceErrno ? '  errno ' + w.surfaceErrno : ''))
+    say('    win_draw          ' + w.drew)
+    if (w.why) say('    why               ' + w.why)
+    say('  WHAT IS INSIDE THE WINDOW, off the live DOM and the host bookkeeping separately:')
+    const s = p.sample || {}
+    say('    window id    ' + s.win + '   (the program made win ' + w.win +
+      '; kernel knows ' + JSON.stringify(Object.keys(p.kernelRows || {})) + ')')
+    say('    renderers    ' + s.renderers +
+      '   <- 1 is `#surface`\'s own contract; 2 is the defect')
+    say('    DOM          canvas=' + s.canvasNodes + ' icon-view=' + s.iconViewNodes +
+      ' .desk-icon=' + s.iconNodes + ' term=' + s.termNodes)
+    say('    host says    surface=' + s.hostSaysSurface + ' icons=' + s.hostSaysIcons +
+      ' term=' + s.hostSaysTerm)
+    const kw = (p.kernelRows || {})[s.win] || {}
+    say('  AND WHAT THE KERNEL RECORDS FOR THE SAME WINDOW, in the same hold:')
+    say('    surface      ' + JSON.stringify(kw.surface))
+    say('    client box   ' + kw.clientW + ' x ' + kw.clientH +
+      '   <- DEVICE px; -1 means NO client box ever reached it')
+    say('    cells        ' + kw.cols + ' x ' + kw.rows + '   <- CELLS, the other unit')
+    say('    ring         queued=' + kw.queued + ' delivered=' + kw.delivered +
+      ' dropped=' + kw.dropped)
+    for (const note of (p.row && p.row.notes) || []) say('    note: ' + note)
+  }
+  const worst = phases.reduce((n, p) => Math.max(n, (p.sample && p.sample.renderers) || 0), 0)
+  out.className = phases.every((p) => p.sampled) && worst <= 1 ? 'ok' : 'bad'
+}
+
+/**
+ * ONE ORDER, as its own process, start to reap.
+ *
+ * The window count is taken from ZERO each phase: the previous phase's process has been reaped
+ * and its window destroyed with it, which is what frees the single desktop slot. Waiting for
+ * `frames.size >= 1` from an empty host is therefore the honest wait — waiting for a total would
+ * pass on the PREVIOUS phase's window and sample a window this phase never made.
+ */
+async function phase (order) {
+  const row = { order, sampled: false, sample: {}, kernelRows: {}, sampleWhy: '' }
+  const k = await bootKernel({ bench: 1 }, globalThis.M26, say)
+  const host = new WinHost({ into: desk, post: (m) => k.post(m) })
+  k.on((m) => { host.handle(m) })
+  try {
+    const mounts = (await ask(k, 'm3-state')).m3 || {}
+    globalThis.M26.usr = mounts.usr || {}
+    const argv = ['m26desk', '--order', order, '--hold', String(HOLD_MS)]
+      .concat(CONTROL_NO_ROLE ? ['--control-no-role'] : [])
+    const { pid } = await spawnProgram(k, PROGRAM, argv)
+    row.pid = pid
+
+    /* `until` RETURNS -1 ON TIMEOUT AND DOES NOT THROW, so the wait MUST be tested.
+     * An earlier draft awaited it bare: the wait expired, the phase carried on, sampled a window
+     * belonging to a different process and reported `sampled: YES` over it. A harness must fail
+     * when it is not reading what it was pointed at (CLAUDE.md), so a timeout is recorded as a
+     * miss here and every figure of this phase is then known to be void. */
+    const waited = await until(() => host.frames.size >= 1, 20000)
+    if (waited < 0) {
+      row.sampleWhy = 'no frame within 20000 ms (frames.size = ' + host.frames.size + ')'
+    } else {
+      const entry = [...host.frames.values()][0]
+      row.sample = renderersIn(entry)
+      row.kernelRows = kernelRowsOf(await ask(k, 'win-state'))
+      row.waitedMs = Math.round(waited)
+      row.sampled = true
+    }
+    row.row = await resultOf(k, pid, 30000)
+    row.hostStats = host.report ? host.report() : null
+  } finally {
+    await shutdownKernel(k, globalThis.M26)
+    // The frames belong to the kernel that is gone; leaving them would let the next phase read a
+    // window no live kernel knows about, which is the defect this restructure removes.
+    for (const entry of [...host.frames.values()]) entry.win.el.remove()
+    host.frames.clear()
+  }
+  return row
+}
+</script>
+</body>
+</html>

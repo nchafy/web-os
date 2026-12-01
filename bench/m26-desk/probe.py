@@ -1,0 +1,300 @@
+#!/usr/bin/env python3
+"""M26's owed measurement: CAN A PROCESS HOLD `WROLE_DESKTOP` AND A SURFACE?
+
+    python3 bench/m26-desk/probe.py                   # the measurement
+    python3 bench/m26-desk/probe.py --control-no-role  # setRole is never called
+    python3 bench/m26-desk/probe.py --prove-failure    # ...and that gate, fired on the plain world
+    python3 bench/m26-desk/probe.py --headed           # watch it
+
+`MILESTONES.md` §M25 §What is NOT done names this the first thing the next slice must MEASURE
+rather than assume:
+
+    "A `files` process taking `WROLE_DESKTOP` and surfacing END TO END is UNMEASURED. The only
+     reading taken went through `WinHost.handle`, which is the page's half alone — no process asked
+     for that surface and the kernel was not told."
+
+`bench/m25-grid/probe.py` reached `canvases=1, icon-views=1, icons=5` by posting a `win-surface`
+message to `WinHost.handle` by hand. That is a reading of the PAGE. It could not have caught a
+kernel that refuses the pair, and whether the kernel refuses is the question — so this runs a real
+process on a real kernel and names every refusal separately.
+
+BOTH ORDERS ARE RUN, because §What is owed's two candidate fixes are chosen between by exactly
+that: *"`files` must `setRole` BEFORE `win_surface` or `#role` must test `entry.surface`."* A probe
+that ran one order would answer half the question and look complete.
+
+THE EXPECTED RESULT IS NOT ALL-GREEN. The defect §What is owed item 2 describes exists on this
+tree, so clauses 4 through 7 are expected RED here and that is the measurement rather than a
+failure of the probe. `EXPECTED_RED` declares which, by name, so a red that is NOT in that set is
+reported as a surprise — the same discipline `bench/m25-grid/firefox-desk.py`'s `KNOWN_RED` uses.
+DELETE a row from it when the fix lands; a stale allowance is the defect M22's gate asks to lose.
+
+ABORTS rather than reporting a number from a non-isolated context, which `CLAUDE.md` requires of
+every harness here: without COOP/COEP there is no SharedArrayBuffer, so there is no kernel and no
+process to ask.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import pathlib
+import sys
+import threading
+import time
+
+HERE = pathlib.Path(__file__).resolve().parent
+REPO = HERE.parent.parent
+sys.path.insert(0, str(REPO / "scripts"))
+
+import cdp          # noqa: E402  the project's one CDP driver
+import serve        # noqa: E402  the project's one static server, COOP/COEP and ranges
+
+DOC = "/bench/m26-desk/page.html"
+
+#: `src/abi.mjs`: WROLE_DESKTOP. Spelled once, here, because this file cannot import the ABI.
+WROLE_DESKTOP = 1
+
+#: The clauses this tree is KNOWN to fail, each with the address of what owes it. A red tag that is
+#: not in here is a regression and is reported as one.
+EXPECTED_RED = {
+    "role-then-surface leaves exactly one renderer":
+        "MILESTONES.md M25 What is owed item 2: `#surface` retires `entry.term` and "
+        "`entry.surface` and never `entry.icons` (src/wm/winhost.mjs:743-752)",
+    "role-then-surface's one renderer is the canvas the program asked for":
+        "same: the IconView `#role` built is still in the body beside the new canvas",
+    # MEASURED HERE, NOT PREDICTED. §What is owed item 2 says `#role` "installs an `IconView` over
+    # a live surface by destroying the surface" and stops there. It does — and it leaves the
+    # KERNEL still recording `surface: {w,h}` for a window the page has no canvas for, so the two
+    # sides disagree about whether the window is surfaced and the kernel goes on charging
+    # `SURFACE_BUDGET_PX` for pixels nothing can draw. The program's `win_draw` was ACCEPTED.
+    # That is strictly worse than two renderers: nothing is refused anywhere.
+    "surface-then-role's one renderer is the canvas the program asked for":
+        "src/wm/winhost.mjs:1243-1246 `#role` destroys a live surface; the kernel's win-state "
+        "still reports one, so `win_draw` succeeds into a canvas that is gone",
+    # ALSO MEASURED HERE. §What is NOT done lists this as undetermined: "Whether a `WEV_CLIENT`
+    # currently reaches the desktop window's ring." It does not — in EITHER order, and not even
+    # for an ordinary surfaced window in this probe. The kernel records clientW/clientH = -1 and
+    # cols/rows = 96 x 1, so a surfaced desktop would learn its size in CELLS and never in DEVICE
+    # px. That is the unit error that cost M16 a milestone, waiting at the door of step 1.
+    "role-then-surface: the kernel pushed a client box to this window":
+        "MILESTONES.md M25 What is NOT done: no WEV_CLIENT reaches the window. `Window.setBox` "
+        "pushes one, but nothing resizes this window after its surface exists",
+    "surface-then-role: the kernel pushed a client box to this window":
+        "same, and it is not specific to the desktop role",
+}
+
+
+def clauses(res: dict) -> list[tuple[str, bool, str]]:
+    """Every reading as a NAMED clause with its evidence. One clause, one fact."""
+    control = bool(res.get("controlNoRole"))
+    out: list[tuple[str, bool, str]] = []
+
+    def add(tag: str, ok: bool, why: str) -> None:
+        out.append((tag, bool(ok), why))
+
+    for phase in res.get("phases") or []:
+        row = phase.get("row") or {}
+        w = row.get("world") or {}
+        sample = phase.get("sample") or {}
+        kernel = phase.get("kernelRows") or {}
+        kw = kernel.get(str(sample.get("win") or 0)) or {}
+        name = w.get("name") or phase.get("order") or "?"
+
+        # THE HARNESS'S OWN HONESTY CLAUSE FIRST, PER PHASE. A count taken after the window was
+        # destroyed reads zero as cleanly as it reads one, so a phase that did not sample a live
+        # window has measured nothing and must say so before any figure of its own is believed.
+        add("%s: the page counted renderers in a LIVE window" % name,
+            bool(phase.get("sampled")) and (row.get("heldMs") or 0) > 0,
+            "sampled=%s held=%sms asked=%sms %s" % (
+                phase.get("sampled"), row.get("heldMs"), res.get("holdAskedMs"),
+                phase.get("sampleWhy") or ""))
+
+        add("%s: win_create was accepted" % name, w.get("created") == "ok",
+            "win_create said %r" % w.get("created"))
+        if control:
+            add("%s: setRole was not attempted (control)" % name,
+                "control" in str(w.get("roleSaid") or ""),
+                "win_set ROLE said %r" % w.get("roleSaid"))
+        else:
+            add("%s: the kernel accepted WROLE_DESKTOP" % name, w.get("roleSaid") == "ok",
+                "win_set ROLE said %r (errno %s)" % (w.get("roleSaid"), w.get("roleErrno")))
+        add("%s: the kernel accepted win_surface" % name, w.get("surfaceSaid") == "ok",
+            "win_surface said %r (errno %s)" % (w.get("surfaceSaid"), w.get("surfaceErrno")))
+        add("%s: the kernel accepted a draw into it" % name, w.get("drew") == "ok",
+            "win_draw said %r" % w.get("drew"))
+
+        # ONE RENDERER IS `#surface`'s OWN STATED CONTRACT: "two renderers for one window's inside
+        # is two places the same pixel can come from".
+        add("%s leaves exactly one renderer" % name, sample.get("renderers") == 1,
+            "renderers=%s  DOM canvas=%s icon-view=%s term=%s  host surface=%s icons=%s" % (
+                sample.get("renderers"), sample.get("canvasNodes"), sample.get("iconViewNodes"),
+                sample.get("termNodes"), sample.get("hostSaysSurface"),
+                sample.get("hostSaysIcons")))
+        # ...AND WHICH ONE SURVIVES IS A SECOND FACT. A body holding exactly one renderer that is
+        # not the canvas the program drew into is a program whose pixels went nowhere, with
+        # nothing refused anywhere — which is strictly worse than two renderers.
+        add("%s's one renderer is the canvas the program asked for" % name,
+            sample.get("renderers") == 1 and sample.get("canvasNodes") == 1
+            and sample.get("iconViewNodes") == 0,
+            "canvas=%s icon-view=%s" % (sample.get("canvasNodes"), sample.get("iconViewNodes")))
+
+        if not control:
+            add("%s: the role really took on the frame" % name,
+                int(sample.get("role") or 0) == WROLE_DESKTOP,
+                "the host records role=%s" % sample.get("role"))
+
+        # THE UNIT QUESTION, READ OFF THE KERNEL AND NOT OFF THE PROGRAM. It decides what the role
+        # half of `src/bin/files.mjs` may read, and it is the error that cost M16 a milestone:
+        # `clientW`/`clientH` are DEVICE px and `cols`/`rows` are CELLS. The kernel's -1 means it
+        # never pushed a client box at all, which a program could not distinguish from a record it
+        # was simply never handed.
+        add("%s: the kernel pushed a client box to this window" % name,
+            (kw.get("clientW") or -1) > 0 and (kw.get("clientH") or -1) > 0,
+            "kernel records clientW/clientH = %s x %s (cols/rows = %s x %s)" % (
+                kw.get("clientW"), kw.get("clientH"), kw.get("cols"), kw.get("rows")))
+        add("%s: the kernel holds a surface for this window" % name,
+            bool(kw.get("surface")),
+            "kernel records surface = %s" % json.dumps(kw.get("surface")))
+
+    return out
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--control-no-role", action="store_true",
+                    help="the program never calls setRole, so neither window is a desktop. The "
+                         "two renderer-count clauses MUST then go GREEN, which is what couples "
+                         "them to the ROLE rather than to the surface.")
+    ap.add_argument("--prove-failure", action="store_true",
+                    help="run the PLAIN world and apply the CONTROL'S gate to it. The role is set, "
+                         "so a second renderer appears and the gate MUST fire — exits 0 when it "
+                         "did, because a gate nobody has seen fail is a gate nobody has checked.")
+    ap.add_argument("--headed", action="store_true", help="show the browser")
+    args = ap.parse_args(argv[1:])
+
+    os.chdir(REPO)
+    httpd = serve.Server(("127.0.0.1", 0), serve.Handler)
+    port = httpd.server_address[1]
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    query = "?control=no-role" if args.control_no_role else ""
+    url = "http://127.0.0.1:%d%s%s" % (port, DOC, query)
+    print("m26 desktop-role probe  %s" % url, file=sys.stderr)
+
+    try:
+        with cdp.Browser(headless=not args.headed) as browser:
+            page = browser.page()
+            page.navigate(url, timeout=60)
+            deadline = time.time() + 180
+            state = ""
+            while time.time() < deadline:
+                state = page.evaluate(
+                    "(() => { const s = globalThis.M26 && globalThis.M26.state; "
+                    "return (s === 'done' || s === 'aborted' || s === 'error') ? s : '' })()")
+                if state:
+                    break
+                time.sleep(0.25)
+            if state != "done":
+                why = page.evaluate("String((globalThis.M26 && globalThis.M26.why) || '')")
+                # NAMED, never swallowed: a probe that could not reach its subject must say so
+                # rather than print an empty result that reads as a clean run.
+                print(json.dumps({"ok": False, "state": state or "timeout", "why": why}, indent=2))
+                return 3
+            # The ERRORS AND FAULTS come out with the results and not separately: a run whose
+            # program died has figures that mean nothing, and the reason must travel beside them.
+            got = page.evaluate(
+                "JSON.stringify(Object.assign({}, globalThis.M26.results, {"
+                " errors: globalThis.M26.errors || [], faults: globalThis.M26.faults || [],"
+                " why: String(globalThis.M26.why || '') }))")
+            log = page.evaluate("document.getElementById('log').textContent")
+    except cdp.CDPError as error:
+        print(json.dumps({"ok": False, "state": "no-browser", "why": str(error)}, indent=2))
+        return 3
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+
+    res = json.loads(got)
+    print(log)
+
+    # THE PROCESS'S OWN FATE, PRINTED BEFORE ANY CLAUSE IS SCORED. A faulted program returns a row
+    # with no `worlds` in it, and every clause then reads `None` — which looks like nineteen
+    # independent failures instead of one crash. An error path must name what failed (CLAUDE.md),
+    # so the raw row and the kernel's faults go out whenever the account is missing.
+    for phase in res.get("phases") or []:
+        if (phase.get("row") or {}).get("world"):
+            continue
+        print("")
+        print("  PHASE %r RETURNED NO ACCOUNT. Its own report, verbatim:" % phase.get("order"))
+        print("    row    %s" % json.dumps(phase.get("row")))
+        print("    errors %s" % json.dumps(res.get("errors") or []))
+        print("    faults %s" % json.dumps(res.get("faults") or []))
+        print("  Its clauses below read None for that one reason. Fix the program first.")
+
+    scored = clauses(res)
+    print("")
+    ok_n = sum(1 for _, ok, _ in scored if ok)
+    for tag, ok, why in scored:
+        mark = "ok  " if ok else "RED "
+        note = ""
+        if not ok and tag in EXPECTED_RED:
+            mark = "red*"
+            note = "   <- EXPECTED: " + EXPECTED_RED[tag]
+        print("  %s %-62s %s%s" % (mark, tag, why, note))
+    print("")
+    print("  %d of %d green; red* is a clause EXPECTED_RED declares, with its address" % (
+        ok_n, len(scored)))
+
+    reds = [t for t, ok, _ in scored if not ok]
+    surprises = [t for t in reds if t not in EXPECTED_RED]
+    stale = [t for t in EXPECTED_RED if t not in reds]
+
+    # THE CONTROL'S GATE. With no role, `#role` never runs, so no IconView is ever built and both
+    # renderer counts must be 1. That is what shows the second renderer is produced by the ROLE and
+    # by nothing else — an inversion no amount of re-reading the source could establish.
+    counts = [t for t in (
+        "role-then-surface leaves exactly one renderer",
+        "surface-then-role leaves exactly one renderer",
+    )]
+    count_reds = [t for t in counts if t in reds]
+
+    if args.prove_failure:
+        if not count_reds:
+            print("PROOF FAILED: the plain world left one renderer per window too, so the "
+                  "control's gate does not discriminate — and the defect may be fixed, in which "
+                  "case EXPECTED_RED is stale and must lose those rows", file=sys.stderr)
+            return 4
+        print("PROOF SUCCEEDED: the control's gate fired on the plain world — %d of the 2 "
+              "renderer-count clauses are red where the gate demands both green"
+              % len(count_reds), file=sys.stderr)
+        return 0
+
+    if args.control_no_role:
+        if count_reds:
+            print("CONTROL FAILED: with no role set, %s still red. A second renderer that appears "
+                  "without a role is not the defect this probe describes." % count_reds,
+                  file=sys.stderr)
+            return 4
+        print("CONTROL SUCCEEDED: with setRole never called both windows hold exactly one "
+              "renderer, so the second one in a plain run is the ROLE's and not the surface's",
+              file=sys.stderr)
+        return 0
+
+    if surprises:
+        print("SURPRISE: %d red clause(s) not in EXPECTED_RED: %s" % (len(surprises), surprises),
+              file=sys.stderr)
+        return 1
+    if stale:
+        print("STALE ALLOWANCE: %d EXPECTED_RED row(s) are green now and must be DELETED: %s"
+              % (len(stale), stale), file=sys.stderr)
+        return 1
+    if reds:
+        print("MEASURED: %d declared defect(s) reproduced end to end. See EXPECTED_RED above for "
+              "what owes each." % len(reds), file=sys.stderr)
+        return 0
+    print("ALL GREEN: a process holds WROLE_DESKTOP and its own surface, one renderer per window.",
+          file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

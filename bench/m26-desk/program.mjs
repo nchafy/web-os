@@ -1,0 +1,136 @@
+// M26's owed measurement, as a REAL PROCESS: CAN A PROCESS HOLD `WROLE_DESKTOP` AND A SURFACE?
+//
+// `MILESTONES.md` §M25 §What is NOT done names this the first thing the next slice must MEASURE
+// rather than assume: the only reading taken went through `WinHost.handle`, which is the page's
+// half alone — no process asked for that surface and the kernel was not told.
+//
+// This program asks, for ONE order, named in argv. §What is owed says the fix is either "`files`
+// must `setRole` BEFORE `win_surface`" or "`#role` must test `entry.surface`", and which of those
+// is needed is a fact about which order survives — so both are run, as TWO PROCESSES one after
+// the other.
+//
+// ONE PROCESS PER ORDER IS FORCED BY THE KERNEL AND IS NOT A STYLE CHOICE. `WinMgr.setRole`
+// permits exactly one desktop and answers -EBUSY to a second (`src/kernel/wins.mjs:1290`). The
+// first draft of this probe made both windows in one process and the second `setRole` was refused
+// EBUSY — which left the second order UNEXERCISED while its renderer-count clause went GREEN,
+// because a window that never became a desktop never grows the second renderer. A false green on
+// a clause nobody drove. The desktop slot is freed when the holding process is reaped, so the
+// orders must be measured in sequence.
+//
+// THE RING IS NOT DRAINED HERE. A window `read` blocks, so a program cannot sample its own ring
+// and carry on; two earlier drafts parked in `Atomics.wait` and returned no account at all. The
+// kernel's `clientW`/`clientH` in `win-state` record what it actually pushed, which is a better
+// witness than a program's inference, and `bench/m26-desk/page.html` reads them while this
+// program holds.
+
+import { WROLE_DESKTOP, WROLE_NORMAL, DL_FILL_RECT } from "/src/abi.mjs";
+
+/** The surface this program asks for, DEVICE px — `win_surface`'s unit and nothing else's. Small
+ *  and fixed so no clause has to know the work area: the subject is which renderer survives, not
+ *  how big it is. */
+const SURF_W = 320;
+const SURF_H = 200;
+
+export async function run(env) {
+  const noRole = env.argv.includes("--control-no-role");
+  const at = env.argv.indexOf("--order");
+  const order = env.argv[at + 1] === "surface-first"
+    ? ["surface", "role"]
+    : ["role", "surface"];
+  const name = order[0] === "role" ? "role-then-surface" : "surface-then-role";
+
+  const account = {
+    program: "m26desk",
+    controlNoRole: noRole,
+    name,
+    notes: [],
+  };
+
+  if (noRole) {
+    account.notes.push(
+      "CONTROL: setRole is never called, so this window is not a desktop. The renderer-count " +
+      "reading must then be ONE — which is what couples it to the role.",
+    );
+  }
+
+  account.world = await world(env, name, order, noRole);
+
+  /* THEN STAY ALIVE WHILE THE PAGE COUNTS THE RENDERERS, and that is not a convenience. An
+   * account arrives on a process's DEATH and `reapPid` takes its windows with it (M23's own bill),
+   * so a page that waited for the result would be counting renderers in a window the kernel had
+   * already destroyed — and would read ZERO as cleanly as it reads ONE. The hold is declared in
+   * argv so the page owns the number, and `heldMs` is what says the hold really happened. */
+  const holdAt = env.argv.indexOf("--hold");
+  const holdMs = holdAt >= 0 ? Math.max(0, Number(env.argv[holdAt + 1]) || 0) : 0;
+  if (holdMs > 0) {
+    const from = now();
+    await sleep(holdMs);
+    account.heldMs = Math.round(now() - from);
+  } else {
+    account.heldMs = 0;
+    account.notes.push("no --hold: the page cannot have counted renderers in a live window.");
+  }
+
+  return { exit: 0, ...account };
+}
+
+/**
+ * One world: a window, then the two steps in the given order.
+ *
+ * EVERY REFUSAL IS NAMED SEPARATELY. A single "it refused" passes for a kernel that refused for
+ * the wrong reason, which is the rule M3's `truncate` was caught by: it answered ENOENT where it
+ * owed EROFS, and only the per-call assertion saw it.
+ */
+async function world(env, name, order, noRole) {
+  const row = {
+    name, order: order.join(" -> "),
+    win: 0, fd: -1,
+    created: "", roleSaid: "", surfaceSaid: "",
+    roleErrno: 0, surfaceErrno: 0,
+    role: WROLE_NORMAL,
+    surfaced: false,
+    drew: "",
+    why: "",
+  };
+
+  const made = env.win.create({ title: `m26 ${name}`, w: 800, h: 600, x: 40, y: 40 });
+  if (typeof made === "number") {
+    row.created = env.std.errnoName(made);
+    row.why = `win_create: ${row.created}`;
+    return row;
+  }
+  row.created = "ok";
+  row.win = made.win;
+  row.fd = made.fd;
+
+  for (const step of order) {
+    if (step === "role") {
+      if (noRole) { row.roleSaid = "not attempted (control)"; continue; }
+      const r = env.win.setRole(made.fd, WROLE_DESKTOP);
+      row.roleErrno = r < 0 ? -r : 0;
+      row.roleSaid = r < 0 ? env.std.errnoName(r) : "ok";
+      if (r >= 0) row.role = WROLE_DESKTOP;
+    } else {
+      const r = env.win.surface(made.fd, SURF_W, SURF_H);
+      row.surfaceErrno = r < 0 ? -r : 0;
+      row.surfaceSaid = r < 0 ? env.std.errnoName(r) : "ok";
+      row.surfaced = r >= 0;
+    }
+  }
+
+  /* A DRAW, because a surface nothing drew into cannot be told from a surface that was destroyed
+   * under the program. One opaque rect over the whole surface. */
+  if (row.surfaced) {
+    const rc = env.win.draw(made.fd, [
+      { op: DL_FILL_RECT, a0: 0, a1: 0, a2: SURF_W, a3: SURF_H, a4: 0x3366ccff, a5: 0 },
+    ]);
+    row.drew = rc < 0 ? env.std.errnoName(rc) : "ok";
+  } else {
+    row.drew = "not attempted";
+  }
+
+  return row;
+}
+
+const now = () => performance.now();
+const sleep = (ms) => new Promise((done) => { setTimeout(done, ms); });
