@@ -298,9 +298,6 @@ timer."
   "id": "nyc-council-districts",
   "name": "NYC Council Districts",
 
-  "window": { "width": 900, "height": 640, "status": true },
-  "styles": ["/usr/share/maps/map.css"],
-
   "view": {
     "basemap": "simple",
     "tilt": false,
@@ -395,7 +392,14 @@ clickable. `safeHref` does not catch it: `new URL("Christopher Marte", document.
 is `http:`, which is in `SAFE_SCHEMES` (`:44`).
 
 **`when` maps a state key to two literals; `$state.x` substitutes a raw value.** Two forms,
-because MapLibre has two kinds of slot. `layout.visibility` is constant-only and rejects
+because MapLibre has two kinds of slot. A `when` MUST carry **both** branches — a missing one
+resolved to `undefined`, which then reached `addLayer` as a filter or `setPaintProperty` as a
+value, producing a silently wrong style instead of an error. A gate MUST resolve `$ctx.` as well
+as `$state.`: without it `{"when": "$ctx.basemap"}` looked the key up in state, found nothing,
+and took the false branch forever, so painting differently over imagery was dead in a gate while
+working in an expression. And a gate MUST reject a bare field name, which resolved to the
+*string* of its own name — truthy, so the gate was permanently open. A bare name stays correct
+in a select *row*, where the scope is the clicked feature. `layout.visibility` is constant-only and rejects
 expressions, so `"visibility": "$state.showMatched"` would resolve to the boolean `false` and the
 style validator would reject it — `runDraw`'s catch then says "The overlay failed to draw"
 (`basemap.mjs:626-630`). `when` exists for exactly those slots. `$state.x` is for expression
@@ -441,11 +445,25 @@ not fail for its absence" (`lines.mjs:437-439`), degrading to a disabled control
 "No segment data." — "Disabled rather than hidden: a control that is absent looks like a feature
 that does not exist" (`1486-1493`).
 
-**`window` carries no `singleton`.** It cannot work: `singleton` is a program key checked against
-`w.programId === id` (`../../../webxp/src/desktop.mjs:480-496`), and one generic handler is one
-program. A singleton handler would refuse the second document entirely and log "its launch
-arguments were not used" (`:488-493`), leaving the reader looking at the wrong map. §9 records
-that the handler MUST NOT be a singleton.
+**There is no `window`, no `styles` and no `hooks` key.** All three were in the first draft and
+all three are now rejected by the reference implementation, because accepting a key nobody reads
+is the same defect as a typo nobody reports.
+
+- `window` cannot work. `singleton` is a program key checked against `w.programId === id`
+  (`../../../webxp/src/desktop.mjs:480-496`), so a singleton handler would refuse the second
+  document and log "its launch arguments were not used". And a size has nothing to apply to: an
+  app spec is static, read once to build the Start menu, and `XPWindow` has `moveTo` and no
+  resize. In the first draft `{"width": 1400}` validated and was silently discarded — hidden
+  only because the shipped document's numbers happened to match the handler's.
+- `styles` would be a second stylesheet loader beside the app loader's, for one job.
+- `hooks` is specified in §7 and implemented nowhere, so a document naming a hooks module got
+  nothing, silently.
+
+> **Rule 13.** An unknown key MUST be rejected at **every** level of a document, not only the
+> top. In the first draft only the document and `window` were checked, so
+> `"view": {"center": …, "zoom": 11}` — which is how `createBaseMap`'s own options are spelled —
+> validated and was discarded, and the map opened at `[0, 20]` zoom 2, in the mid-Atlantic. A
+> layer's `minzoom` did the same and drew at every zoom.
 
 ### Declare class breaks once
 
@@ -464,8 +482,16 @@ derive from it:
 }
 ```
 
-This is deliberately less general than a raw MapLibre `step` expression, because the general form
-permits the defect the code exists to prevent. `noiseStepExpression()` and `noiseLegendRows()` are
+A `classes` entry MUST declare at least one break, and its breaks MUST ascend. `["step", input,
+default]` is three arguments and MapLibre answers "Expected at least 4 arguments", so a
+zero-break class threw out of `addLayer` into the overlay's error line — and its legend read
+`under null`. A class MUST also name a layer type it can actually drive: `line`, `fill` and
+`circle` are mapped, and a `symbol` layer naming a class rendered in MapLibre's defaults while
+a legend derived from that same class showed the colours. One declaration, two outputs,
+disagreeing — which is the exact failure a `classes` block exists to prevent.
+
+The block is deliberately less general than a raw MapLibre `step` expression, because the general
+form permits that same defect. `noiseStepExpression()` and `noiseLegendRows()` are
 both derived from one `NOISE_BREAKS` constant (`lines.mjs:241-245`, `253-267`, `:166`) "so the
 colour, the width and the legend cannot disagree about where a class starts"
 (`lines.mjs:236-238`). With literals in two places, moving a break edge in the paint leaves the
@@ -475,7 +501,12 @@ legend reading the old range, and no check can catch it.
 
 > **Rule 8.** A document drawing NYC Council districts MUST assert
 > `require: { property: "boundary", equals: "water_included" }`. Naming
-> `v1/districts.geo.json` is not sufficient.
+> `v1/districts.geo.json` is not sufficient. A `require` clause MUST fail on an empty feature
+> collection.
+
+The last sentence is not padding. The first implementation looped over the features and reported
+nothing wrong, so a truncated or empty data file **satisfied the clause**, drew nothing, and said
+the requirement was met — which defeats the only thing the clause is for.
 
 The first draft keyed this on the filename and would not have worked. Verified by reading
 `src/nyccouncil/store.py:288-305`: `get_district_geometry` prefers the water-included boundary and
@@ -650,27 +681,61 @@ be said in the code or it becomes the architecture by accident."
 
 ### Implementation status
 
-Step 2 is done, in `../../../webxp` on branch `mapview` (commit `70a10b1`):
+Step 2 is done, in `../../../webxp` on branch `mapview` (commits `70a10b1`, `8788fa5`):
 `shared/mapdoc/mapdoc.mjs` (the pure half), `shared/mapdoc/view.mjs` (the generator),
 `apps/mapview/` (the handler), and `apps/mapview/documents/nyc-council-districts.map` — one
-103-line document that renders 51 council districts with no JavaScript of its own, verified in
-Chrome against a canvas paint floor and across a basemap switch.
+document that renders 51 council districts with no JavaScript of its own.
+
+Verified in Chrome: the canvas measured against its area and over a paint floor, the declared
+join reaching the detail panel after a **real** click, `select.writes` driving the highlight and
+the panel's close box clearing it, a state toggle re-deriving without moving the camera, the
+overlay surviving a basemap switch, and a deliberately broken document listing its faults.
+webxp's full suite is green at 84 checks. Headless: `shared/mapdoc/check.mjs` and
+`check_documents.mjs`, where **every assertion is paired with a negative control that runs every
+time** — see `../../../webxp/docs/review.md` finding 16 for why the first version's
+`--prove-failure` was worthless.
 
 **What is declared here and NOT implemented there, stated plainly:**
 
 | Declared | Status |
 | --- | --- |
 | `sources`, `join`, `require`, `layers`, `beforeId`, `paint`, `filter`, `legends`, `select`, `state`, `when`, `$state`, `$ctx`, `optional` | Implemented and checked. |
-| `classes` | Implemented in `expandClass`; **no shipped document uses it**, so it is checked against fixtures only. |
-| All five hooks — `data`, `derive`, `cards`, `navigate`, `camera` | **Not implemented.** `view.mjs` has no hook loader. The format reserves them; nothing reads them. |
+| `classes` | Implemented in `expandClass`; **no shipped document uses it**, so the class → paint → legend path is checked against fixtures and has never run in a browser. |
+| `background` layers, `minzoom`/`maxzoom` | Implemented after the review: both were rejected or dropped. |
+| All five hooks — `data`, `derive`, `cards`, `navigate`, `camera` | **Not implemented, and now rejected at validation** rather than accepted and ignored. |
+| `window`, `styles` | **Removed from the format.** Rejected with a reason; see §6. |
 | `pkg.json`, `/usr/pkg`, `provides.handlers`, `role` | **Not implemented anywhere.** webxp uses its own `FILE_PROGRAMS` table, which is core-maintained — the inversion this design is about is still only on paper. |
 
-So criterion 2 of this design — that `day-02-lines` is expressible — remains **unproven**. The
-format was revised to admit the five hooks it needs (`MAP-REVIEW-FINDINGS.md` F1), and the
-generator does not yet support any of them. Porting that map is the test, and until it runs the
-hook count is a claim.
+So criterion 2 of this design — that `day-02-lines` is expressible — remains **unproven**, and
+the second review narrowed it further. Four things that map needs are absent whatever the hooks
+do: `setData` on a source when a selection changes, a `fitBounds` on selection, and interactive
+panel rows (`select.groups.rows` are interpolated strings; that map builds per-pass buttons). A
+`background` layer was the fourth and now validates. Porting that map is the test, and until it
+runs the hook count is a claim — `../../../webxp/docs/review.md` "Not addressed" says the same in
+the repo that would have to host it.
 
-### Two defects the implementation found in this document
+### What the implementation's own review found
+
+A second agent reviewed the implementation against this document and returned 17 confirmed
+defects — findings 16–32 in `../../../webxp/docs/review.md`. Most were coding errors and belong
+there. Five were **format** errors and belong here, because a reader of the first draft would
+have hit them:
+
+1. **An unknown key was only rejected at the top level** — Rule 13 above.
+2. **A `require` clause passed on an empty collection**, so an empty file satisfied Rule 8.
+3. **A `when` needed both branches**, and gates could not read `$ctx`, and a bare field name in
+   a gate was permanently true.
+4. **`classes` needed a floor**: at least one ascending break, and a layer type it can drive.
+5. **Three keys were accepted and never read** — `window`, `styles`, `hooks`.
+
+And one about the harness rather than the format, recorded because this design leans on checks
+throughout: the first `--prove-failure` inverted each assertion's *result* rather than the code
+under test, which is tautological. It reported "all 40 checks failed, as they must" with a
+deliberately vacuous check present. Constraint 39 is the rule it broke, and the predecessor had
+already written the pattern down. Negative controls are now structural — paired with every
+assertion, run every time — rather than a flag.
+
+### Two defects the implementation found before that
 
 Recorded because both were format errors, not coding errors, and a reader of the first draft
 would have hit them.
