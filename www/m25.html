@@ -1,0 +1,1656 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>web-os M25 — free placement, and the two gestures that must stay apart</title>
+<style>
+/* STRUCTURAL ONLY. The Aero skin comes from `src/wm/aero.mjs`, as M11's through M23's pages do it. */
+body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospace; margin:0 }
+/* FIXED HEIGHT, for M13's measured reason: this log grows as the proofs run, and a growing <pre>
+   moves the desktop — and every window on it — out from under every rect the page publishes. */
+#log { margin:8px; white-space:pre-wrap; height:120px; overflow:auto }
+.ok { color:#8f8 } .bad { color:#f88 }
+/* TALL ENOUGH FOR A GRID THAT DOES NOT SCROLL AT ITS NARROWEST. The resize clause NARROWS the
+   window, which raises the run count — five runs of 86 CSS px plus the chrome is 512, and a window
+   whose content does not fit scrolls, which would put every rectangle below at a non-zero offset. */
+#desktop { position:relative; height:600px; margin:8px; overflow:hidden }
+</style>
+</head>
+<body>
+<pre id="log">M25 starting…</pre>
+<div id="desktop"></div>
+<script>
+  globalThis.M25 = {
+    state: 'starting', isolated: self.crossOriginIsolated === true,
+    proofs: {}, errors: [], faults: [], notes: [], phase: '',
+    fetches: { kernels: 0, fetches: 0, retries: 0, timeouts: 0, transport: 0 },
+    bootRetries: 0,
+  }
+</script>
+<script type="module">
+/**
+ * M25's page: THE DESKTOP IS A FOLDER — THE ARRANGED GRID, AND THE TWO GESTURES THAT ARE NOT ONE.
+ *
+ * THE PRODUCT IS AT THE BARE URL and `?proofs=1` is the harness (constraint 283). The proofs stage
+ * a fixture window and then block in `gestureAsker`, which looks exactly like a broken product.
+ *
+ *   PROOF 1  grid: ONE GRID AND NOT TWO, READ THROUGH THE PUBLISHED GEOMETRY. `cellBox` is
+ *            `itemBox` at the cell's own slot, `slotOfCell`/`cellOfSlot` are declared inverses over
+ *            every slot of the live grid, and the QUANTIZER and the HIT TEST are shown to be two
+ *            different questions rather than one function written twice — `cellAtPoint` answers for
+ *            every point in the client box and `itemAtPoint` refuses the gutters. Every clause calls
+ *            `FILES_METRICS`' own function; a page that restated a formula would be the second copy
+ *            CLAUDE.md's table exists to stop
+ *   PROOF 2  arrange: AN ARRANGED ICON STAYS WHERE IT WAS PUT, ACROSS A RE-LIST AND ACROSS A
+ *            RESIZE, AND IT HOLDS A CELL AND NEVER A PIXEL (constraint 284). The cell is the one
+ *            the program's own `nearestFreeCell(cellAtPoint(...))` resolves the release to; the
+ *            re-list inserts a directory ABOVE every arranged item, so an arrangement held by index
+ *            would move somebody else's icon; and the resize changes the lane count, so an
+ *            arrangement held in pixels ends up between two cells and on top of a neighbour
+ *   PROOF 3  apart: THE TWO GESTURES STAY APART, AND BOTH ARE ASSERTED ON THE FILESYSTEM. Tidying
+ *            an icon — a drag that ends over the window's own paper — must move NO file and put
+ *            nothing in the Bin; a drag that ends on a FOLDER ROW must move the file in and leave
+ *            the original in the Bin. One is a picture moving and the other is a filesystem
+ *            operation, so neither reading is the program's belief about its own call: every byte
+ *            figure comes out of `wc`, `grep` and `stat` in separate processes
+ *
+ * EVERY DRAG HERE IS REAL INPUT and the page drives none of it: a synthesised `PointerEvent` is
+ * `isTrusted === false` (constraint 175).
+ *
+ * THE TREE IS IN THE SESSION'S OWN WRITABLE COPY (`std.HOME_DIR`, D40) and not in `/tmp`, for
+ * M21's forced reason: `src/bin/files.mjs` bins only a path under that tree, so a `/tmp` fixture
+ * would make the move gesture's original vanish permanently and clause 7 of proof 3 would be about
+ * a world this milestone does not change.
+ *
+ * AND BECAUSE THAT TREE MUST BE SOMEWHERE SHARED, THE PAGE TAKES IT BACK OUT AND MEASURES THAT IT
+ * WENT. One browser, one origin, one OPFS: the volume outlives this page load and the next check
+ * navigates into it. `makeTree` clearing what a PREVIOUS run left protects this page's own clauses
+ * and nothing else — `clearTree` is the other half, and `leave_tree=1` is its negative control,
+ * because inversion alone would fire over a page that never built a tree at all.
+ *
+ * WHAT THIS PAGE DOES NOT PROVE, STATED RATHER THAN QUIETLY SKIPPED — and the first item is the
+ * owner's own ask:
+ *
+ *   1. THE DESKTOP WINDOW IS NOT A `files` PROCESS ON THIS TREE, so "a file dragged onto the
+ *      DESKTOP lands in the Desktop directory" is NOT asserted here. The mechanism is not absent by
+ *      choice: `src/bin/files.mjs` has no `win.setRole` call and no `WROLE_DESKTOP`
+ *      (`grep -c WROLE_DESKTOP src/bin/files.mjs` → 0), and `src/wm/winhost.mjs`'s `#surface` never
+ *      retires `entry.icons` while `#role` destroys a live surface — so a surfaced desktop leaves
+ *      TWO renderers in one window, which that method's own docstring forbids. Both files belong to
+ *      other slices. What this page asserts instead is the part of the gesture that EXISTS and that
+ *      the desktop slice will inherit unchanged: the drop arbitration inside a `files` window, which
+ *      is the same `WEV_DROP` branch a `WROLE_DESKTOP` window will run. `bench/m25-grid/probe.py`
+ *      carries the two-renderer measurement.
+ *   2. THE FOLDER VIEW'S GRID AND `src/wm/desktop.mjs`'s GRID ARE STILL TWO IMPLEMENTATIONS. Proof
+ *      1 asserts that `FILES_METRICS`' arranged layout and its auto layout are ONE arithmetic; it
+ *      does not assert that the page-side `IconView` has been deleted, because it has not been. The
+ *      survey in `bench/m25-grid/` measured where the two disagree — fill order, pitch, overflow
+ *      policy and what a point map owes — and that deduplication lands in files this slice does not
+ *      own.
+ *   3. THAT THE DESKTOP HAS NO BREADCRUMB, NO SEARCH BOX, NO VIEW SWITCHER AND NO SCROLLBAR. That
+ *      is a suppression BY THE ROLE, and the role has no reader: `CRUMB_H`, `HEAD_H`, `FOOT_H`,
+ *      `VIEWBTN_W` and `SEARCH_W` are module constants of `src/bin/files.mjs` and `VIEW_TOP` is
+ *      derived from two of them, so there is nothing yet for a clause to find suppressed. A window
+ *      driven here wears the whole strip, and every aim on this page accounts for it. Measured cost
+ *      of that chrome at 1280x760 by `bench/m25-grid/`: 50 CSS px at the top and 26 at the bottom,
+ *      which is one whole icon row.
+ *   4. THAT THE SHELL'S CONTENT IS STILL A PROCESS. It is, and it is asserted where it lives rather
+ *      than twice: `scripts/check.py`'s `check_m14` carries `the start menu is a listing of
+ *      /usr/bin` and `the jump list shows the rows the program published`, and `--negative no-items`
+ *      is the run that tells those apart from a page drawing a hard-coded menu (constraint 275). No
+ *      clause on this page reads a published row, no file this slice owns touches
+ *      `src/bin/desktop.mjs`, and this page stages NO taskbar and no `desktop` process at all — so
+ *      the honest statement is that the fact is untouched, not that it is re-proven.
+ *   5. THE TWO F5s AND THE `q` ARE SYNTHESISED KEYS, and the page measures that they were.
+ *      `scripts/cdp.py`'s `KEYS` table has no row for `F5` — the same gap M20 records for `F2` and
+ *      M21 for `F5` itself — so what goes unproven is the BINDING and not the verb, and the binding
+ *      is M18's subject. Every POINTER gesture on this page is real.
+ */
+import { setHostControls } from '/src/wm/winhost.mjs'
+import { setSurfaceControls } from '/src/wm/surface.mjs'
+import {
+  DL_CLIP, DL_TEXT, DLT_RIGHT, DLT_MONO,
+  DOBJ_EFFECT_MOVE, decodeDrawOps, textOfOps,
+} from '/src/abi.mjs'
+import { FILES_METRICS } from '/src/bin/files.mjs'
+/* THE SESSION TREE'S ROOT, IMPORTED AND NEVER WRITTEN. `www/shell.mjs` imports the same binding for
+ * `seedState` and `www/m21.html` for its Bin fixture, which is the precedent: a page may import
+ * `src/libos/std.mjs` because it is pure userland convention, and `/Users/Default` spelled here
+ * would be the second copy that makes a move land somewhere the Bin is not. */
+import { HOME_DIR } from '/src/libos/std.mjs'
+import {
+  spawnProgram, resultOf, until, gestureAsker, typeSynthetic,
+} from '/www/pagekernel.mjs'
+import {
+  bootShell, stageDesktop, place, requireIsolation, DESKTOP_HELP,
+} from '/www/shell.mjs'
+
+const out = document.getElementById('log')
+const desktop = document.getElementById('desktop')
+/** AND IT SCROLLS TO THE NEWEST LINE. In a second engine this log is the only channel there is
+ *  (CLAUDE.md), and a screenshot cannot scroll. */
+const say = (s) => {
+  out.textContent += s + '\n'
+  out.scrollTop = out.scrollHeight
+}
+const params = new URLSearchParams(location.search)
+
+/** A FIXED WAIT, spelled as the one waiting primitive this project has: `until` over a predicate
+ *  that never holds returns -1 after `ms`. */
+const pause = (ms) => until(() => false, ms)
+
+const CFG = {
+  /** THE HARNESS IS THE OPT-IN. The bare URL is the desktop (constraint 283). */
+  proofs: params.get('proofs') === '1',
+  /* `src/bin/files.mjs`'S OWN DECLARED FLAG. M17's precedent and its reason: the world it selects
+   * lives inside the program, so a boot cfg key could not reach it and a flag nobody consumed
+   * would be a green run over an unmodified world. */
+  arrangeLoose: params.get('arrange_loose') === '1',
+  /* AND ONE WORLD THAT IS A SERVED-BYTES FIXTURE RATHER THAN A FLAG, because the program has no
+   * flag for it and must not grow one: conflating the two gestures is not a mode anybody would
+   * ship. `--negative tidy-moves-file` patches the served `src/bin/files.mjs`, and this parameter
+   * rides with it so the page's own record names the world. What says the world ARRIVED is the
+   * filesystem clause going red, which is why this reading cannot stand in for it. */
+  tidyMovesFile: params.get('tidy_moves_file') === '1',
+  /* AND THE WORLD WHERE THE PROOF KEEPS WHAT IT MADE, which is the negative control for the one
+   * clause this page makes about ITSELF. Inversion alone cannot close it: `leftNothingBehind` would
+   * invert and fire over a page that never built a tree at all, so the only run that says the clause
+   * is coupled to the removal is a run with the removal switched off. */
+  leaveTree: params.get('leave_tree') === '1',
+}
+globalThis.M25.config = CFG
+
+/* THE PAGE-SIDE CONTROLS, SET IN FULL AND ON BOTH PATHS. They are MODULE state, so a page that sets
+ * none still has to say none: otherwise they are left holding whatever the last page in this realm
+ * asked for. M25 adds no page-side control of its own. */
+setSurfaceControls({})
+setHostControls({})
+
+const FILES = '/src/bin/files.mjs'
+const SH = '/src/bin/sh.mjs'
+const LS = '/src/bin/ls.mjs'
+const STAT = '/src/bin/stat.mjs'
+const WC = '/src/bin/wc.mjs'
+const GREP = '/src/bin/grep.mjs'
+const MKDIR = '/src/bin/mkdir.mjs'
+const TOUCH = '/src/bin/touch.mjs'
+const RM = '/src/bin/rm.mjs'
+
+/**
+ * THE TREE THE PROOFS MUTATE, IN THE SESSION'S OWN WRITABLE COPY.
+ *
+ * `HOME_DIR` IS FORCED AND NOT A PREFERENCE, for M21's measured reason: `binnable` is
+ * `underDir(path, std.HOME_DIR) && !underDir(path, binRoot)`, so a row anywhere else is deleted
+ * FINALLY — and the move gesture's whole clause is that the original went TO THE BIN rather than to
+ * `unlink` (constraint 245).
+ *
+ * `BIN` COMES FROM `FILES_METRICS.binDirIn` AND IS NEVER SPELLED HERE. A page that wrote
+ * `$Recycle.Bin` would be the second copy, and a drift in it arrives as a check asserting about a
+ * directory the program does not use.
+ *
+ * BOTH THE TREE AND THE BIN ARE REMOVED FIRST. OPFS outlives a page load and the Bin ACCUMULATES by
+ * design, so a run over whatever the last one left would find `move.txt` taken and `freeFrom` would
+ * name the payload `move (2).txt` — a name no clause here asserts, over bytes no clause here wrote.
+ */
+const ROOT = `${HOME_DIR}/m25`
+const BIN = FILES_METRICS.binDirIn(HOME_DIR)
+/** The folder row the MOVE drag lands on. A row of the window under test and not a second window,
+ *  which is the point: `WEV_DROP`'s arbitration is `into === dir`, so a DIRECTORY ROW of this very
+ *  list is a move-in and the paper beside it is not — one window reaches both branches. */
+const INTO = `${ROOT}/into`
+
+/**
+ * THE ITEM COUNT IS 13 AND IT IS PRIME, which is the fixture decision the whole page rests on.
+ *
+ * `gridOf` bounds the runs by `ceil(n / lanes)`, so the auto layout is DENSE: the only free cells
+ * are in the last run, and there are `lanes * ceil(n / lanes) - n` of them. That figure is zero
+ * whenever `lanes` divides `n` — and a drop aimed at a grid with no free cell is resolved by
+ * `nearestFreeCell` back onto the square the item already occupied, which is an arrangement no
+ * clause can see. A prime count is divisible by no lane count this window can produce, so there is
+ * always at least one free cell whatever width the run is laid out at.
+ *
+ * `assertGrid` checks the lane and run counts anyway and THROWS with the numbers: a harness must
+ * fail when it cannot reach what it was pointed at, rather than aiming at a cell that is not there.
+ */
+const ITEMS = 13
+/** The nine fillers, which exist only to make the grid dense. `touch`ed and never read. */
+const FILLERS = Object.freeze(['f01', 'f02', 'f03', 'f04', 'f05', 'f06', 'f07', 'f08', 'f09']
+  .map((s) => `${s}.txt`))
+/** The row PROOF 2 arranges and then follows across a re-list and a resize. */
+const ARR = 'arr.txt'
+/** The row PROOF 3 drags onto the folder row: it must MOVE. */
+const MOVE = 'move.txt'
+/** The row PROOF 3 tidies inside the window: it must NOT move. */
+const TIDY = 'tidy.txt'
+/** The two directories created mid-run to RENUMBER the listing. Directories sort first and these
+ *  sort before `into`, so each insertion moves every arranged item's index and none of them may
+ *  move its CELL (constraint 284). */
+const NEW_DIR_A = 'aaa'
+const NEW_DIR_B = 'bbb'
+
+/**
+ * THE BYTES THE TWO ASSERTED FILES HOLD, WRITTEN BY `echo` THROUGH A REAL SHELL REDIRECTION.
+ *
+ * THE PAGE CANNOT READ A FILE — it holds no fd and makes no syscall — so "the same bytes are still
+ * there" has to be read through programs, and the only ones that answer in a RESULT ROW are `wc` (a
+ * byte count) and `grep` (a status and a match count). The two strings are DIFFERENT LENGTHS as
+ * well as different bytes, so a count alone discriminates and the grep is not load-bearing alone.
+ */
+const MOVE_TEXT = 'M25-MOVED-ONTO-A-FOLDER-ROW'
+const TIDY_TEXT = 'M25-TIDIED-AND-NOT-MOVED'
+
+/** `echo` adds the newline unless `-n`, so a file is one byte longer than the string it was given
+ *  (`src/bin/echo.mjs`). ONE function, because four clauses need the figure. */
+const echoBytes = (text) => text.length + 1
+
+/** THE MODE THE WINDOW OPENS IN, NAMED ON ARGV. `VIEW_DEFAULT` is Details, whose flow is `rows` and
+ *  which has NO CELL TO ARRANGE — `arrangeable()` is false there and `cellAtPoint` answers `null`
+ *  by design. So the mode is part of the fixture and `account.viewFrom` is the clause that says the
+ *  program read it off argv rather than defaulting. */
+const VIEW_ID = 'medium'
+const VIEW = FILES_METRICS.VIEW_BY_ID[VIEW_ID]
+
+/**
+ * THE WINDOW'S TWO BOXES, CSS px, AND THE PAIR IS THE RESIZE CLAUSE'S WHOLE FIXTURE.
+ *
+ * NARROWER AND NOT WIDER, which is forced rather than chosen. `arrangeCells` CLAMPS a held cell
+ * into the new grid, so a resize that reduces the run count moves an arrangement that sat in the
+ * last run — and the only free cells are in the last run (see `ITEMS`). Narrowing lowers the lane
+ * count and RAISES the run count, so every held cell stays inside the grid while every
+ * auto-laid-out item moves. The clause then reads what it is for: the arrangement survived, and
+ * everything else re-flowed around it.
+ *
+ * AT THE TOP-LEFT, for M18's through M21's measured reason: a dispatched mouse event carries a
+ * VIEWPORT coordinate, so a point past `innerWidth`/`innerHeight` reaches nothing at all and every
+ * clause goes red with nothing saying why. `onScreen` is the guard.
+ *
+ * TALL ENOUGH THAT THE GRID DOES NOT SCROLL AT THE NARROW WIDTH: five runs of 86 CSS px plus
+ * `VIEW_TOP`, two pads and `FOOT_H` is 512, and `account.scrollMax` is a clause.
+ */
+const WIDE_BOX = { x: 16, y: 6, w: 470, h: 570 }
+const NARROW_BOX = { x: 16, y: 6, w: 380, h: 570 }
+
+globalThis.M25.proofs = { grid: null, arrange: null, apart: null }
+
+const ask = gestureAsker(globalThis.M25)
+
+/** winid -> the last display-list batch the kernel sent for it, as bytes. THE PAGE'S OWN
+ *  INSTRUMENT, M16's: a `Surface` keeps counts and pixels, not ops, so the only way to read back
+ *  WHERE a program drew an item is to keep the batch the kernel announced. */
+const LAST_BATCH = new Map()
+/** How many batches each window has had, so a step can wait for a REPAINT rather than a timer. */
+const BATCHES = new Map()
+
+/** The device-pixel ratio, read where it is true. THE DPR AXIS IS THE CHECK'S: a run is loaded at
+ *  whatever ratio the harness asked for and this page measures what it was given, so an emulation
+ *  that silently failed is visible as a ratio that is not the one asked for (constraint 264). */
+const dpr = () => window.devicePixelRatio || 1
+
+/** One listener, installed BEFORE the host's — `kernelBoot` calls its listeners in order, so a
+ *  listener added first sees every batch the host is about to replay. */
+function captureBatch (m) {
+  if (m.t !== 'win-draw') return
+  const id = m.win | 0
+  LAST_BATCH.set(id, m.ops instanceof Uint8Array ? m.ops : new Uint8Array(m.ops || 0))
+  BATCHES.set(id, (BATCHES.get(id) || 0) + 1)
+}
+
+/* ---- reading the layout back out of the display list ---------------------------------------- */
+
+/** The ops of one window's last batch. */
+function opsOf (entry) {
+  const bytes = LAST_BATCH.get(entry.id)
+  if (!bytes || !bytes.length) return []
+  return decodeDrawOps(bytes, bytes.length)
+}
+
+/** Every text run in a batch, through the ABI's own codec. `textOfOps` is the declared inverse of
+ *  the `encodeTextRun` the program drew with, so these are the program's own strings and not a
+ *  second opinion about the encoding (constraint 293). `x`/`y` are SURFACE px. */
+function textRuns (ops) {
+  const runs = []
+  for (let i = 0; i < ops.length; i += 1) {
+    if (ops[i].op !== DL_TEXT) continue
+    const got = textOfOps(ops, i)
+    if (!got) { runs.push({ text: null, at: i, x: 0, y: 0, flags: 0 }); continue }
+    runs.push({ text: got.text, at: i, x: ops[i].a0, y: ops[i].a1, flags: ops[i].flags })
+    i += got.records - 1
+  }
+  return runs
+}
+
+/** Surface pixels per CSS pixel, MEASURED off the canvas — which is what `FILES_METRICS`'s own
+ *  docstring prescribes for a driver. */
+const scaleOf = (entry) => entry.surface.w / entry.surface.extent().cssW
+
+/** THE CLIENT WIDTH THE PROGRAM IS LAYING OUT IN, CSS px, read out of its own `DL_CLIP`. `viewBox`
+ *  spans the whole client width, so the clip op carries that width in surface px and dividing by
+ *  the measured scale returns the program's own number. */
+function clientWidthOf (entry) {
+  const ops = opsOf(entry)
+  const clip = ops.find((op) => op.op === DL_CLIP)
+  if (clip) return clip.a2 / scaleOf(entry)
+  return entry.surface.extent().cssW
+}
+
+/**
+ * THE ITEM LABELS AS THE PROGRAM DREW THEM, name -> the label run's point in CSS px.
+ *
+ * STRUCTURAL AND NOT POSITIONAL, which is M19's and M21's filter: after the clip, not right-aligned
+ * and not monospaced names the item labels exactly. In a grid mode that is the NAME run alone —
+ * `cellItem` draws the second line (`kind · size`) with `DLT_MONO`, so the `DLT_MONO` exclusion
+ * that keeps an open rename field out of M20's reading keeps the type line out of this one.
+ *
+ * A name that appears TWICE is dropped rather than resolved, because a label that is both an item
+ * and something else is a reading nothing downstream can trust.
+ */
+function labelPoints (entry) {
+  const ops = opsOf(entry)
+  const clipAt = ops.findIndex((op) => op.op === DL_CLIP)
+  const s = scaleOf(entry)
+  const seen = new Map()
+  if (clipAt < 0) return seen
+  for (const run of textRuns(ops)) {
+    if (run.at <= clipAt || typeof run.text !== 'string') continue
+    if ((run.flags & DLT_RIGHT) !== 0 || (run.flags & DLT_MONO) !== 0) continue
+    if (seen.has(run.text)) { seen.set(run.text, null); continue }
+    seen.set(run.text, { x: run.x / s, y: run.y / s })
+  }
+  for (const [name, point] of [...seen]) if (!point) seen.delete(name)
+  return seen
+}
+
+/** The item names in layout order, which is what a page needs to look an index up by name. SORTED
+ *  BY THE DRAWN POSITION in the flow's own reading order — run first, then lane — so it is the
+ *  order the program laid out and never one this page decided. */
+function namesOf (entry, geom) {
+  return [...labelPoints(entry)]
+    .map(([name, p]) => ({ name, cell: cellContaining(geom, p) }))
+    .filter((r) => r.cell)
+    .sort((a, b) => (a.cell.run - b.cell.run) || (a.cell.lane - b.cell.lane))
+    .map((r) => r.name)
+}
+
+/**
+ * THE LIVE GRID, AS THE PROGRAM'S OWN FUNCTIONS ANSWER IT.
+ *
+ * `wCss` COMES OUT OF THE CLIP AND `hCss` OFF THE CANVAS, so both are the numbers the program is
+ * laying out in rather than the frame's box less an inset this page worked out. `n` is the item
+ * count, which is what bounds the runs (`gridOf`).
+ */
+function gridOf (entry, n) {
+  const wCss = clientWidthOf(entry)
+  const hCss = entry.surface.extent().cssH
+  const lanes = FILES_METRICS.lanesIn(VIEW, wCss, hCss)
+  const { runs } = FILES_METRICS.gridOf(VIEW, n, wCss, hCss)
+  return { wCss, hCss, n, lanes, runs }
+}
+
+/** Every cell of a grid, in slot order. */
+function allCells (geom) {
+  const cells = []
+  for (let slot = 0; slot < geom.lanes * geom.runs; slot += 1) {
+    cells.push(FILES_METRICS.cellOfSlot(slot, geom.lanes))
+  }
+  return cells
+}
+
+/** One cell's rectangle, CSS px, through the program's own `cellBox`. SCROLL IS ZERO EVERYWHERE ON
+ *  THIS PAGE and `account.scrollMax` is the clause that says it may be: a grid that scrolled would
+ *  put every rectangle here at an offset nothing below accounts for. */
+const boxOf = (geom, cell) =>
+  FILES_METRICS.cellBox(VIEW, cell, 0, geom.wCss, geom.hCss)
+
+/** WHICH CELL A CSS-PX POINT IS INSIDE, by SCANNING the published boxes — or null.
+ *
+ *  A SCAN AND NOT AN ARITHMETIC, and the reason is a measurement. `cellAtPoint` ROUNDS, and a grid
+ *  label sits `view.icon + 2` CSS px down a `cellHOf(view)`-tall cell — 50 of 80 in this mode, so
+ *  more than half way — which rounds to the cell BELOW the one the label is in. The quantizer is
+ *  right about what it is for and wrong for this question, so this asks the boxes themselves. The
+ *  boxes do not overlap, so at most one contains a point. */
+function cellContaining (geom, point) {
+  if (!point) return null
+  for (const cell of allCells(geom)) {
+    const b = boxOf(geom, cell)
+    if (point.x >= b.x && point.x < b.x + b.w && point.y >= b.y && point.y < b.y + b.h) return cell
+  }
+  return null
+}
+
+/** Where the program drew the item named `name`, as a CELL of the live grid, or null. */
+const cellOfItem = (entry, geom, name) =>
+  cellContaining(geom, labelPoints(entry).get(name))
+
+/** Two cells are the same square. `cellKey` is the program's own identity for one, so a loose entry
+ *  — which carries `x`/`y` and no `lane`/`run` — compares equal to no cell at all, which is exactly
+ *  what the `--arrange-loose` world must read as. */
+const sameCell = (a, b) =>
+  Boolean(a) && Boolean(b) && FILES_METRICS.cellKey(a) === FILES_METRICS.cellKey(b)
+
+/** Whether an arrangement entry holds a CELL and not a pixel (constraint 284). Integers, because a
+ *  lane and a run are counts; a fractional one would be a pixel wearing a cell's name. */
+const isCell = (e) => Boolean(e) && e.loose !== true
+  && Number.isInteger(e.lane) && Number.isInteger(e.run)
+  && e.x === undefined && e.y === undefined
+
+/* ---- aiming real input ---------------------------------------------------------------------- */
+
+/** THE VIEWPORT BOUND, as ONE test every aim applies. `Input.dispatchMouseEvent` takes a VIEWPORT
+ *  coordinate, so a point past `innerWidth` is delivered to nothing — no error, no event, and a
+ *  page that waited for a repaint simply reports a red clause. A harness MUST fail when it cannot
+ *  reach what it was pointed at. */
+function onScreen (at, what, where = '') {
+  if (!at) throw new Error(`${what}: there is no measurable rect to aim at`)
+  if (at.x < 0 || at.y < 0 || at.x >= window.innerWidth || at.y >= window.innerHeight) {
+    throw new Error(`${what} is at client ${at.x},${at.y}, outside a `
+      + `${window.innerWidth}x${window.innerHeight} viewport — a dispatched mouse event carries a `
+      + `VIEWPORT coordinate, so nothing would receive it.${where ? ` ${where}` : ''}`)
+  }
+  return at
+}
+
+/** A POINT INSIDE THE WINDOW'S CLIENT AREA, in VIEWPORT coordinates. NO SCALE IS INVOLVED AND THAT
+ *  IS DELIBERATE: `FILES_METRICS`'s docstring states it — "a driver working in page coordinates
+ *  needs no scale at all, because the canvas's CSS box IS the client area these are measured in". */
+function viewportPoint (entry, xCss, yCss, what) {
+  const r = entry.surface.el.getBoundingClientRect()
+  if (!(r.width > 0) || !(r.height > 0)) {
+    throw new Error(`the files surface has no measurable rect to aim ${what} at`)
+  }
+  return onScreen({ x: Math.round(r.left + xCss), y: Math.round(r.top + yCss) }, what,
+    `The frame is at ${Math.round(r.left)},${Math.round(r.top)} `
+    + `${Math.round(r.width)}x${Math.round(r.height)}`)
+}
+
+/**
+ * THE MIDDLE OF A CELL, in VIEWPORT coordinates — the one point this page aims every gesture at.
+ *
+ * THE CENTRE AND NOT THE LABEL, and that is the measurement recorded on `cellContaining`. A press
+ * must land on the ITEM, which `itemAtPoint` and the program's own arranged scan both bound to the
+ * cell rectangle; a release must QUANTIZE to the cell asked for, and `cellAtPoint` rounds — the
+ * centre is `lane + cellW / (2 * pitchW)` along, which is 0.469 in this mode and rounds down to the
+ * lane it is in. A point in a cell's lower half rounds to the next one, which is correct for a drop
+ * and wrong for an aim.
+ */
+const aimCell = (entry, geom, cell, what) => {
+  const b = boxOf(geom, cell)
+  return viewportPoint(entry, b.x + b.w / 2, b.y + b.h / 2, what)
+}
+
+/** Where item `i` of the AUTO layout is, aimed at the middle of its cell. For the gestures that
+ *  happen before anything is arranged, where `cellOfSlot(i, lanes)` IS the item's cell. */
+const aimItem = (entry, geom, i, what) =>
+  aimCell(entry, geom, FILES_METRICS.cellOfSlot(i, geom.lanes), what)
+
+/** THE CELL THE PROGRAM WILL RESOLVE A RELEASE AT `cell` TO, computed with the program's OWN two
+ *  functions in the program's own order — `nearestFreeCell(cellAtPoint(...))`, which is what
+ *  `arrangeDrop` does. The page predicts rather than restates: a prediction that disagrees with the
+ *  program turns a clause, and a restated formula could not. */
+function resolveDrop (geom, cells, draggedName, cell) {
+  const b = boxOf(geom, cell)
+  const want = FILES_METRICS.cellAtPoint(
+    VIEW, b.x + b.w / 2, b.y + b.h / 2, 0, geom.wCss, geom.hCss, geom.n)
+  const taken = new Set()
+  for (const [name, at] of cells) {
+    if (name === draggedName || at.loose) continue
+    taken.add(FILES_METRICS.cellKey(at))
+  }
+  return FILES_METRICS.nearestFreeCell(
+    want, taken, FILES_METRICS.gridOf(VIEW, geom.n, geom.wCss, geom.hCss))
+}
+
+/** WHICH ELEMENT A DROP POINT REALLY FINDS, as a word. M10's own reading: what decides where a
+ *  release lands is the hit test and not a rectangle this page computed. */
+function elementAt (entry, at) {
+  const el = document.elementFromPoint(at.x, at.y)
+  if (!el) return 'nothing'
+  if (entry && el === entry.surface.el) return 'the window canvas'
+  const frame = el.closest ? el.closest('.window') : null
+  const h2 = frame ? frame.querySelector('h2') : null
+  return frame ? `window:${((h2 || {}).textContent || '').trim()}`
+    : String(el.className || el.tagName)
+}
+
+/* ---- driving ------------------------------------------------------------------------------- */
+
+/** WAIT UNTIL A WINDOW HAS STOPPED REDRAWING: no new batch for `quietMs`. `BATCHES` is the kernel's
+ *  own announcement count, so this reads the subject rather than a clock. */
+async function batchesQuiet (entry, quietMs = 400, ms = 10000) {
+  let last = -1
+  const t0 = performance.now()
+  for (;;) {
+    const now = BATCHES.get(entry.id) || 0
+    if (now === last) return performance.now() - t0
+    last = now
+    await pause(quietMs)
+    if (performance.now() - t0 > ms) return -1
+  }
+}
+
+/**
+ * ASK FOR A GESTURE AND WAIT FOR WHAT IT WAS FOR.
+ *
+ * ONE BATCH IS NOT ENOUGH AND THAT IS A MEASURED DEFECT IN THE FIRST VERSION OF THIS PAGE. A drag
+ * is a press, eight moves and a release, and the PRESS alone repaints — it selects the row — so
+ * "wait until the batch count rises" is satisfied before the DROP has been drained. Two green runs
+ * hid it and a loaded one did not: the second tidy drag then read `tidy.txt`'s pre-arrangement cell
+ * out of the stale batch, aimed its press at a square the item had left, and the program started
+ * two drag sessions for three gestures — `drags: 2, dropsIn: 2, arrangements: 1`, with nothing
+ * thrown anywhere.
+ *
+ * SO THE WAIT IS AT LEAST ONE BATCH AND THEN QUIET, which is `geomsSettled`'s shape applied to the
+ * drawing instead of to the geometry. It waits for the whole gesture's consequence without
+ * asserting what that consequence was: a page that waited until the item reached the cell it is
+ * about to assert the item reached would be waiting for its own clause.
+ */
+async function gesture (entry, spec, ms = 10000) {
+  const had = BATCHES.get(entry.id) || 0
+  await ask(spec)
+  const first = Math.round(await until(() => (BATCHES.get(entry.id) || 0) > had, ms))
+  await batchesQuiet(entry, 400, ms)
+  return first
+}
+
+/** ONE SYNTHESISED KEY, BY NAME, INTO A SURFACE. `typeSynthetic` dispatches one event PER CHARACTER,
+ *  so `'F5'` through it would be an `F` and a `5`. The surface's own `keydown` listener is what
+ *  turns a key with no bytes into a keysym (`src/wm/winhost.mjs`), and it counts `isTrusted` apart
+ *  — which is what lets this page assert that these keys were synthetic and the drags were not. */
+function synthKey (el, key) {
+  el.focus()
+  el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
+}
+
+/** Press F5 and wait for the re-listing to be drawn, then for the drawing to go quiet — `gesture`'s
+ *  own rule, for `gesture`'s own reason: a reading taken on the first batch of several is a reading
+ *  of a layout the program has not finished. */
+async function refresh (entry, ms = 10000) {
+  const had = BATCHES.get(entry.id) || 0
+  synthKey(entry.surface.el, 'F5')
+  const first = Math.round(await until(() => (BATCHES.get(entry.id) || 0) > had, ms))
+  await batchesQuiet(entry, 400, ms)
+  return first
+}
+
+/** WAIT UNTIL THE PAGE HAS STOPPED REPORTING GEOMETRY. A `win-geom` arriving mid-sequence would
+ *  resurface the window under the aim, and `Surface.pointAt` differences a stale box into every
+ *  point it posts. `geoms` is the host's own count of posts, so this reads the subject. */
+async function geomsSettled (host, quietMs = 300, ms = 8000) {
+  let last = -1
+  const t0 = performance.now()
+  for (;;) {
+    const now = host.report().geoms
+    if (now === last) return performance.now() - t0
+    last = now
+    await pause(quietMs)
+    if (performance.now() - t0 > ms) return -1
+  }
+}
+
+/** Wait for a window whose title contains `title`, with a SURFACE and at least one batch in it. */
+async function surfaced (host, title, skip = null, ms = 20000) {
+  const find = () => {
+    for (const entry of host.frames.values()) {
+      if (skip && skip.has(entry.id)) continue
+      if (entry.win.titleText.includes(title)) return entry
+    }
+    return null
+  }
+  const got = await until(() => {
+    const e = find()
+    return Boolean(e && e.surface && (BATCHES.get(e.id) || 0) > 0)
+  }, ms)
+  return got < 0 ? null : find()
+}
+
+/* ---- the fixture ---------------------------------------------------------------------------- */
+
+/** Run one program to completion and return its result row. */
+async function runProgram (k, url, argv) {
+  const row = await spawnProgram(k, url, argv)
+  return { pid: row.pid, ...(await resultOf(k, row.pid, 20000)) }
+}
+
+/** One reading of a path: `stat`'s own row, or a row that says it is not there. Out of a SEPARATE
+ *  PROCESS, so it cannot be a program's belief about its own call. */
+async function statOf (k, path) {
+  const row = await runProgram(k, STAT, ['stat', path])
+  const got = (row.rows || [])[0] || null
+  return { path, exit: row.exit, ino: got ? got.ino : '', type: got ? got.type : '' }
+}
+
+/** `ls` as a FRESH `readdir`, by its own count — out of a SECOND PROCESS. */
+async function listCount (k, path) {
+  const row = await runProgram(k, LS, ['ls', path])
+  return { path, exit: row.exit, listed: row.listed | 0 }
+}
+
+/**
+ * WHETHER A PATH HOLDS EXACTLY `text` PLUS A NEWLINE, AS THREE READINGS AND ONE ARITHMETIC.
+ *
+ * `wc -c` gives the byte count, `grep -c` the matching lines and `grep -c -v` the non-matching
+ * ones. A file of `text.length + 1` bytes whose every line contains `text` and which has exactly
+ * one line IS `text\n`. M20's and M21's pages state the same arithmetic at their own markers.
+ *
+ * THE PATTERN IS A FIXED STRING (constraint 138) and the STATUS is part of the reading: `grep`
+ * answers 1 for a file it read and did not match, which is what makes "these are NOT the bytes" a
+ * measurement rather than an absence.
+ */
+async function fileIs (k, path, text) {
+  const n = await runProgram(k, WC, ['wc', '-c', path])
+  const hit = await runProgram(k, GREP, ['grep', '-c', text, path])
+  const miss = await runProgram(k, GREP, ['grep', '-c', '-v', text, path])
+  return {
+    path, text,
+    exit: n.exit, bytes: ((n.total || {}).bytes) | 0, want: echoBytes(text),
+    matched: hit.matched | 0, matchExit: hit.exit,
+    unmatched: miss.matched | 0, missExit: miss.exit,
+  }
+}
+
+/** The verdict `fileIs` was taken for: all three readings agree that the file is exactly those
+ *  bytes. One function, so a clause cannot pass on two of the three. */
+const isExactly = (r) => Boolean(r) && r.exit === 0 && r.bytes === r.want
+  && r.matched === 1 && r.matchExit === 0 && r.unmatched === 0 && r.missExit === 1
+
+/** Write one line into a file through a REAL SHELL REDIRECTION. The path carries no glob character,
+ *  so `expandOne` does no matching and the target is the word (`src/bin/sh.mjs`). */
+async function writeLine (k, path, text) {
+  const row = await runProgram(k, SH, ['sh', '-c', `echo ${text} > ${path}`])
+  return { path, text, exit: row.exit }
+}
+
+/**
+ * BUILD THE TREE, THROUGH ORDINARY PROGRAMS AND NOTHING PRIVILEGED.
+ *
+ * THE BIN GOES FIRST AND IT IS NOT TIDINESS. The Bin accumulates by design and OPFS outlives a page
+ * load, so a second run would find `move.txt` already taken and `freeFrom` would name the payload
+ * `move (2).txt` — a name no clause here asserts.
+ */
+async function makeTree (k) {
+  const binGone = await runProgram(k, RM, ['rm', '-r', '-f', BIN])
+  const gone = await runProgram(k, RM, ['rm', '-r', '-f', ROOT])
+  const md = await runProgram(k, MKDIR, ['mkdir', '-p', ROOT, INTO])
+  const touched = await runProgram(k, TOUCH,
+    ['touch', ...FILLERS.map((f) => `${ROOT}/${f}`), `${ROOT}/${ARR}`])
+  const wroteMove = await writeLine(k, `${ROOT}/${MOVE}`, MOVE_TEXT)
+  const wroteTidy = await writeLine(k, `${ROOT}/${TIDY}`, TIDY_TEXT)
+  return {
+    root: ROOT, bin: BIN, into: INTO,
+    binRm: binGone.exit, rootRm: gone.exit, mkdir: md.exit,
+    touch: touched.exit, created: (touched.created || []).length,
+    echoes: [wroteMove.exit, wroteTidy.exit],
+    items: ITEMS,
+  }
+}
+
+/** Quit a program by giving its window a synthesised `q`, and collect the account it returns. This
+ *  is the page tearing its own fixture down, not a gesture under test. */
+async function quitAndReport (k, entry, pid) {
+  entry.surface.el.focus()
+  typeSynthetic(entry.surface.el, 'q')
+  return resultOf(k, pid, 20000)
+}
+
+/** THE M25 FIELDS OF A `files` ACCOUNT, with a shape for a program that never reached them. A
+ *  refusal path returns an account too, and defaulting rather than letting a clause dereference
+ *  `undefined` is what makes such a run report FAILED CLAUSES over a stated exit code instead of a
+ *  thrown page — the difference between a proof that failed and a harness that broke. */
+function accountOf (row) {
+  return {
+    exit: row.exit,
+    why: row.why || '',
+    dir: String(row.dir || ''),
+    rows: (row.rows || []).map((r) => ({ name: String(r.name), dir: r.dir === true })),
+    view: String(row.view || ''),
+    viewFlow: String(row.viewFlow || ''),
+    viewFrom: String(row.viewFrom || ''),
+    lanes: row.lanes | 0,
+    scrollMax: Number(row.scrollMax || 0),
+    /* M25's OWN THREE READINGS, AND THEY CANNOT STAND IN FOR EACH OTHER (the program says so at its
+     * own `account.arranged`): `arranging` is whether the mode is on, `arranged` is what a READER
+     * chose, `cells` is where EVERYTHING sits as the last frame drew it. */
+    arranging: row.arranging === true,
+    arrangeLoose: row.arrangeLoose === true,
+    arranged: (row.arranged || []).map((e) => ({ ...e })),
+    cells: (row.cells || []).map((e) => ({ ...e })),
+    arrangements: row.arrangements | 0,
+    dropsIn: row.dropsIn | 0,
+    dropWhere: (row.dropWhere || []).map((d) => ({ ...d })),
+    dropped: (row.dropped || []).map((d) => ({ name: String(d.name), into: String(d.into) })),
+    movedOut: [...(row.movedOut || [])],
+    effectsOffered: (row.effectsOffered || []).map((e) => ({
+      row: e.row | 0, name: String(e.name), effect: e.effect | 0,
+    })),
+    effects: (row.effects || []).map((e) => ({ effect: e.effect | 0, target: e.target | 0 })),
+    drags: row.drags | 0,
+    refreshes: row.refreshes | 0,
+    relists: row.relists | 0,
+    /* THE REFUSALS, WHOLE. `errno` is PRESENT ONLY WHERE THE KERNEL NAMED ONE, so the entries are
+     * copied rather than normalised: a defaulted `errno: ''` would make "it refused with an errno"
+     * pass for a refusal that had none. */
+    refusals: (row.refusals || []).map((r) => ({ ...r })),
+    controls: { ...(row.controls || {}) },
+  }
+}
+
+/** An arrangement entry by name, or null. */
+const arrangedFor = (account, name) =>
+  (account.arranged || []).find((e) => e.name === name) || null
+/** The layout entry for one name, out of `account.cells`. */
+const cellFor = (account, name) =>
+  (account.cells || []).find((e) => e.name === name) || null
+
+/** The program flag the one argv control selects, as `src/bin/files.mjs` spells it. ONE list, read
+ *  by EVERY spawn: a control a page applied to one fixture and not another is a page running two
+ *  different worlds at once. */
+function programFlags () {
+  const flags = ['--view', VIEW_ID]
+  /* THE MODE IS NOT A CONTROL AND IS ALWAYS ON. `--arrange` is what the desktop wants and what this
+   * milestone is about; `--arrange-loose` IMPLIES it, so the control world passes one flag. */
+  flags.push(CFG.arrangeLoose ? '--arrange-loose' : '--arrange')
+  return flags
+}
+
+/** Open the one `files` window, raise it, put it where the proofs aim and wait for the geometry to
+ *  stop moving. */
+async function openFiles (k, host, dir, box) {
+  const known = new Set(host.frames.keys())
+  const argv = ['files', ...programFlags(), dir]
+  const spawned = await spawnProgram(k, FILES, argv)
+  const entry = await surfaced(host, 'files', known)
+  if (!entry) throw new Error(`the files window on ${dir} never surfaced`)
+  const staged = BATCHES.get(entry.id) || 0
+  place(entry, box)
+  await until(() => (BATCHES.get(entry.id) || 0) > staged, 8000)
+  await geomsSettled(host)
+  await batchesQuiet(entry)
+  return { entry, pid: spawned.pid, argv, dir }
+}
+
+/**
+ * THE GRID IS THE ONE THIS PAGE'S AIMS ASSUME, OR THE RUN SAYS SO AND STOPS.
+ *
+ * `ITEMS` IS PRIME SO THAT A FREE CELL EXISTS whatever the lane count is (see `ITEMS`), and the
+ * resize clause needs the arranged cells to survive the narrow grid without a clamp. Both facts are
+ * arithmetic over `lanes` and `runs`, and both are checked here rather than hoped for: a page that
+ * aimed a drop at a cell outside the grid would report a red clause with the cause three layers
+ * down, which is the harness-honesty rule at this door.
+ */
+function assertGrid (geom, what) {
+  const cells = geom.lanes * geom.runs
+  if (geom.lanes < 2 || geom.runs < 2) {
+    throw new Error(`${what}: the grid is ${geom.lanes}x${geom.runs} for ${geom.n} item(s) in a `
+      + `${Math.round(geom.wCss)}x${Math.round(geom.hCss)} CSS px client box, and this page's aims `
+      + 'need at least two lanes and two runs')
+  }
+  if (cells <= geom.n) {
+    throw new Error(`${what}: ${geom.lanes}x${geom.runs} is ${cells} cell(s) for ${geom.n} item(s), `
+      + 'so the auto layout is full and `nearestFreeCell` would resolve every drop back onto the '
+      + 'square the item already holds — an arrangement no clause can see')
+  }
+  return geom
+}
+
+/* --------------------------------------------------------------------------------------------
+   THE DRIVE. One window, three real drags, two synthesised refreshes and one resize, in the one
+   order that makes every reading possible.
+
+   THE MOVE GOES FIRST, BEFORE ANYTHING IS ARRANGED, and that is forced rather than tidy: its aim is
+   `cellOfSlot(i, lanes)`, the AUTO layout's own cell for item `i`, which is only the item's cell
+   while nothing has been placed by hand. Afterwards every aim is read back out of the display list
+   instead (`cellOfItem`), because an arranged layout is not a function of the index.
+
+   AND THE ITEM COUNT IS RESTORED TO 13 BETWEEN THE MOVE AND THE ARRANGEMENTS. The move removes a
+   row, and 12 is divisible by every lane count this window can produce — which is a FULL grid and
+   no free cell (see `ITEMS`). `mkdir aaa` puts the count back and renumbers the listing at the same
+   time, which is what the re-list clause needs anyway.
+   -------------------------------------------------------------------------------------------- */
+
+/** PROOF 3's first half: a drag that ends on a FOLDER ROW moves the file in. */
+async function driveMove (k, host, win) {
+  const geom = assertGrid(gridOf(win.entry, ITEMS), 'the opening grid')
+  const names = namesOf(win.entry, geom)
+  const from = names.indexOf(MOVE)
+  const onto = names.indexOf('into')
+  if (from < 0 || onto < 0) {
+    throw new Error(`the opening listing is [${names.join(' ')}] and needs both ${MOVE} and `
+      + '`into` in it')
+  }
+  const at = aimItem(win.entry, geom, from, `the row ${MOVE}`)
+  const to = aimItem(win.entry, geom, onto, 'the folder row `into`')
+  const under = elementAt(win.entry, to)
+  await gesture(win.entry, { kind: 'drag', name: `drag-${MOVE}-onto-into`, from: at, to })
+  return { geom, names, from, onto, at, to, under, items: names.length }
+}
+
+/** PROOF 2's and PROOF 3's second half: two drags that end over the window's own paper. */
+async function driveArrangements (k, host, win) {
+  const geom = assertGrid(gridOf(win.entry, ITEMS), 'the grid the arrangements are made in')
+  const before = namesOf(win.entry, geom)
+  /* THE LAYOUT AS THE PROGRAM HAS IT, read back out of the drawing: name -> cell. It is what
+   * `resolveDrop` needs for `taken`, and reading it rather than deriving it is what lets the second
+   * drag be predicted after the first one has moved something. */
+  const layout = new Map(before.map((name) => [name, cellOfItem(win.entry, geom, name)]))
+
+  /* THE TWO TARGET CELLS, AND BOTH ARE IN THE LAST RUN AT A LOW LANE. The free cells are always in
+   * the last run (`ITEMS`), and the resize NARROWS — which raises the run count and lowers the lane
+   * count — so a lane below the narrow grid's own lane count is what survives with no clamp. */
+  const want = [
+    { name: ARR, cell: { lane: 1, run: geom.runs - 1 } },
+    { name: TIDY, cell: { lane: 2, run: geom.runs - 1 } },
+  ]
+  const steps = []
+  for (const { name, cell } of want) {
+    const held = new Map(layout)
+    const at = cellOfItem(win.entry, geom, name)
+    if (!at) {
+      throw new Error(`${name} is not drawn in any cell of the ${geom.lanes}x${geom.runs} grid; `
+        + `the labels are [${[...labelPoints(win.entry).keys()].join(' ')}]`)
+    }
+    const predicted = resolveDrop(geom, held, name, cell)
+    if (sameCell(predicted, at)) {
+      throw new Error(`a drop of ${name} at lane ${cell.lane} run ${cell.run} resolves to the cell `
+        + `it is already in (lane ${at.lane} run ${at.run}), so the arrangement would be invisible`)
+    }
+    const fromAt = aimCell(win.entry, geom, at, `the item ${name}`)
+    const toAt = aimCell(win.entry, geom, cell, `the empty cell for ${name}`)
+    await gesture(win.entry, { kind: 'drag', name: `tidy-${name}`, from: fromAt, to: toAt })
+    const landed = cellOfItem(win.entry, geom, name)
+    if (landed) layout.set(name, landed)
+    steps.push({
+      name, asked: cell, predicted, was: at, landed,
+      from: fromAt, to: toAt, under: elementAt(win.entry, toAt),
+    })
+  }
+  return { geom, before, steps, after: namesOf(win.entry, geom) }
+}
+
+/* --------------------------------------------------------------------------------------------
+   PROOF 1: ONE GRID, NOT TWO.
+
+   THE ASSERTIONS ARE OVER THE PUBLISHED FUNCTIONS AND NEVER OVER A FORMULA THIS PAGE WROTE. The
+   slice contract is explicit about it: "a clause that restates the formula proves nothing". So
+   `cellBox`, `itemBox`, `slotOfCell`, `cellOfSlot`, `cellAtPoint`, `itemAtPoint`, `boxOfCell`,
+   `lanesIn` and `gridOf` are all called, and the only arithmetic here is comparison.
+
+   WHAT "ONE GRID" MEANS, MECHANICALLY: an arranged cell is on exactly the pixels the auto layout
+   would have put the item at that slot on. `cellBox(view, cell) === itemBox(view, slotOfCell(cell))`
+   is that identity, and `slotOfCell`/`cellOfSlot` being declared inverses is what makes the slot a
+   cell's name rather than a second numbering. If those hold, there is one layout arithmetic with
+   two entry points — which is the deduplication this milestone is for.
+   -------------------------------------------------------------------------------------------- */
+function proofGrid (account, geom, labels) {
+  const cells = allCells(geom)
+  const grid = {
+    /* THE PROGRAM'S EXIT AND ITS DIRECTORY, in the FIRST proof's evidence, because a `files` that
+     * refused its operand returns an account too and exits 2 before any window opens — which
+     * downstream reads as a page of red clauses with the cause three layers down. */
+    exit: account.exit,
+    why: account.why,
+    dir: account.dir,
+    view: account.view,
+    viewFlow: account.viewFlow,
+    viewFrom: account.viewFrom,
+    arranging: account.arranging,
+    arrangeLoose: account.arrangeLoose,
+    lanes: account.lanes,
+    pageLanes: geom.lanes,
+    runs: geom.runs,
+    scrollMax: account.scrollMax,
+    wCss: Math.round(geom.wCss * 100) / 100,
+    hCss: Math.round(geom.hCss * 100) / 100,
+    cells: cells.length,
+    rows: account.rows.map((r) => r.name),
+    reported: account.cells,
+  }
+
+  /* THE FIXTURE, AND IT IS SIX FACTS THAT A SINGLE FLAG CANNOT CARRY. The program ran to a clean
+   * exit in the directory it was told (a `files` that refuses its operand exits 2 before any window
+   * opens); the mode came off ARGV, so the window is not in a mode it remembered or defaulted into;
+   * the flow is a GRID, so there is a cell to arrange at all — `arrangeable()` is false in `rows`;
+   * the arrangement is ON; the PAGE and the PROGRAM agree about the lane count, which is what says
+   * every rectangle below was computed in the box the program laid out in; and the list DOES NOT
+   * SCROLL, which is what licenses every `scroll = 0` rectangle below. */
+  grid.theWindowIsAnArrangedGridFromArgv = account.exit === 0 && account.dir === ROOT
+    && account.arranging === true
+    && account.view === VIEW_ID && account.viewFrom === 'argv'
+    && account.viewFlow === FILES_METRICS.FLOW_GRID
+    && account.scrollMax === 0
+    && account.lanes === geom.lanes && geom.lanes >= 2 && geom.runs >= 2
+
+  /* THE IDENTITY. For EVERY cell of the live grid, the arranged box is the auto-layout box at that
+   * cell's own slot — which is what makes `cellBox` one function rather than a second spelling of
+   * `itemBox`. All four fields, because a layout that agreed about x and y and disagreed about the
+   * extent would draw the same icon in a different square. */
+  const mismatched = []
+  for (const cell of cells) {
+    const a = FILES_METRICS.cellBox(VIEW, cell, 0, geom.wCss, geom.hCss)
+    const b = FILES_METRICS.itemBox(
+      VIEW, FILES_METRICS.slotOfCell(cell, geom.lanes), 0, geom.wCss, geom.hCss)
+    if (a.x !== b.x || a.y !== b.y || a.w !== b.w || a.h !== b.h) {
+      mismatched.push({ cell, cellBox: a, itemBox: b })
+    }
+  }
+  grid.boxesCompared = cells.length
+  grid.boxesMismatched = mismatched.slice(0, 4)
+  grid.aCellsBoxIsTheAutoLayoutsBoxAtItsSlot = cells.length > 0 && mismatched.length === 0
+
+  /* AND THE SLOT AND THE CELL ARE DECLARED INVERSES OVER THE WHOLE GRID, in BOTH directions. One
+   * direction alone would hold for a pair that collapsed two cells onto one slot. */
+  let roundTrips = 0
+  for (let slot = 0; slot < cells.length; slot += 1) {
+    const cell = FILES_METRICS.cellOfSlot(slot, geom.lanes)
+    if (FILES_METRICS.slotOfCell(cell, geom.lanes) !== slot) continue
+    if (!sameCell(FILES_METRICS.cellOfSlot(
+      FILES_METRICS.slotOfCell(cell, geom.lanes), geom.lanes), cell)) continue
+    roundTrips += 1
+  }
+  grid.roundTrips = roundTrips
+  grid.andASlotAndACellAreDeclaredInverses = cells.length > 0 && roundTrips === cells.length
+
+  /* THE QUANTIZER OWES AN ANSWER FOR EVERY PIXEL. A drop has already happened when `cellAtPoint` is
+   * asked, so a point it refused would be a gesture with no outcome — which is why it rounds and
+   * clamps. Sampled across the whole client box on a 7 CSS px lattice, gutters and all.
+   *
+   * THE BOXES ARE COMPUTED ONCE AND NOT PER POINT, because `cellContaining` scans them and the
+   * lattice is some thousands of points: a scan per point would be the same answer paid for
+   * `lanes * runs` times over. */
+  const STEP = 7
+  const grid_ = cells.map((cell) => ({ cell, box: boxOf(geom, cell) }))
+  const inside = (b, x, y) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h
+  let sampled = 0
+  let answered = 0
+  let refusedByHitTest = 0
+  let inCells = 0
+  let agreedInCells = 0
+  let refusedInsideACell = 0
+  const box = FILES_METRICS.viewBox(geom.wCss, geom.hCss)
+  for (let y = box.y; y < box.y + box.h; y += STEP) {
+    for (let x = 0; x < geom.wCss; x += STEP) {
+      sampled += 1
+      const q = FILES_METRICS.cellAtPoint(VIEW, x, y, 0, geom.wCss, geom.hCss, geom.n)
+      if (q && Number.isInteger(q.lane) && Number.isInteger(q.run)
+        && q.lane >= 0 && q.lane < geom.lanes && q.run >= 0 && q.run < geom.runs) answered += 1
+      const hit = FILES_METRICS.itemAtPoint(VIEW, x, y, 0, geom.wCss, geom.hCss)
+      if (hit < 0) refusedByHitTest += 1
+      const held = grid_.find((c) => inside(c.box, x, y))
+      if (!held) continue
+      inCells += 1
+      if (hit === FILES_METRICS.slotOfCell(held.cell, geom.lanes)) agreedInCells += 1
+      if (hit < 0) refusedInsideACell += 1
+    }
+  }
+  grid.sampled = sampled
+  grid.answered = answered
+  grid.refusedByHitTest = refusedByHitTest
+  grid.inCells = inCells
+  grid.agreedInCells = agreedInCells
+  grid.refusedInsideACell = refusedInsideACell
+  grid.theQuantizerAnswersForEveryPoint = sampled > 0 && answered === sampled
+
+  /**
+   * AND THE HIT TEST REFUSES SOME OF THE SAME POINTS, AND NAMES THE RIGHT CELL EVERYWHERE ELSE.
+   *
+   * THREE READINGS, AND THE MIDDLE ONE IS THE INVARIANT RATHER THAN THE SYMPTOM. That the two
+   * disagree somewhere says they are two QUESTIONS and not one function written twice —
+   * `itemAtPoint` floors and the gutter belongs to neither cell, so a press in the gap selects
+   * nothing, and a clause over the quantizer alone would be satisfied by deleting the hit test and
+   * using the quantizer for both. But "they differ" is a weak thing to assert on its own: what
+   * makes it ONE GRID is that wherever a cell's own box contains a point, the hit test names THAT
+   * CELL'S SLOT — every point, with no tolerance — and that it refuses no point inside a cell at
+   * all. The disagreement is exactly the gutters and nothing else.
+   *
+   * IT IS NOT AN `iff`, DELIBERATELY. `itemAtPoint` is unbounded by the item count, as `rowAt` is
+   * and for the same reason — the count is live and the function is pure — so it answers a slot for
+   * a point in the empty paper BELOW the last run, where no cell exists. Asserting that every
+   * refusal lies in a gutter would therefore be asserting something false about a function that is
+   * right. The reading runs the other way: inside a cell, the two agree.
+   */
+  grid.andTheHitTestRefusesSomeOfThem = refusedByHitTest > 0 && refusedByHitTest < sampled
+    && inCells > 0 && agreedInCells === inCells && refusedInsideACell === 0
+
+  /* AND EVERY ITEM IS DRAWN INSIDE THE BOX THE PROGRAM REPORTED FOR IT. `account.cells` is written
+   * by `paint`, so this is the program's own statement of where everything sits checked against
+   * where its own labels landed — through `boxOfCell`, which is the one function that renders a
+   * CELL and a LOOSE point into the same rectangle. */
+  const outside = []
+  for (const entry of account.cells) {
+    const point = labels.get(entry.name)
+    if (!point) { outside.push({ name: entry.name, why: 'no label was drawn for it' }); continue }
+    const b = FILES_METRICS.boxOfCell(VIEW, entry, 0, geom.wCss, geom.hCss)
+    if (point.x < b.x || point.x >= b.x + b.w || point.y < b.y || point.y >= b.y + b.h) {
+      outside.push({ name: entry.name, at: point, box: b })
+    }
+  }
+  grid.labelsRead = labels.size
+  grid.drawnOutside = outside.slice(0, 4)
+  grid.andEveryItemIsDrawnInTheBoxItReported = account.cells.length > 0 && outside.length === 0
+
+  grid.ok = grid.theWindowIsAnArrangedGridFromArgv
+    && grid.aCellsBoxIsTheAutoLayoutsBoxAtItsSlot
+    && grid.andASlotAndACellAreDeclaredInverses
+    && grid.theQuantizerAnswersForEveryPoint
+    && grid.andTheHitTestRefusesSomeOfThem
+    && grid.andEveryItemIsDrawnInTheBoxItReported
+  globalThis.M25.proofs.grid = { ok: grid.ok, evidence: grid }
+  say((grid.ok ? 'ok  ' : 'BAD ') + `grid: ${geom.lanes}x${geom.runs} = ${cells.length} cell(s) for `
+    + `${geom.n} item(s) in ${Math.round(geom.wCss)}x${Math.round(geom.hCss)} CSS px; `
+    + `${cells.length - mismatched.length} of ${cells.length} boxes identical, ${roundTrips} slot `
+    + `round trip(s); the quantizer answered ${answered} of ${sampled} sampled point(s), the hit `
+    + `test refused ${refusedByHitTest} and named the right slot at ${agreedInCells} of `
+    + `${inCells} point(s) inside a cell, refusing ${refusedInsideACell} of them`)
+}
+
+/* --------------------------------------------------------------------------------------------
+   PROOF 2: AN ARRANGED ICON STAYS WHERE IT WAS PUT.
+
+   `MILESTONES.md` §M25 and the brief: "an icon stays where a reader dropped it, and a resize
+   re-lays out the rest around it (constraint 284)" — "including its rule that the arrangement holds
+   a CELL and never a pixel".
+
+   SO THE THREE READINGS ARE SEPARATE CLAUSES. That the entry IS a cell; that the cell is the one
+   the program's own two functions resolve the release to; and that the item is DRAWN there. A single
+   clause over the account would pass for a program that recorded a cell and drew somewhere else.
+
+   AND THE TWO SURVIVALS ARE SEPARATE TOO, because they fail for different reasons. A re-list
+   renumbers the listing, so an arrangement held by INDEX moves somebody else's icon; a resize
+   re-flows the auto layout, so an arrangement held in PIXELS ends up between two cells and on top of
+   a neighbour. `--arrange-loose` is the second world, measured.
+   -------------------------------------------------------------------------------------------- */
+function proofArrange (account, run) {
+  const arr = arrangedFor(account, ARR)
+  const held = cellFor(account, ARR)
+  const arrange = {
+    arrangements: account.arrangements,
+    arranged: account.arranged,
+    arrangeLoose: account.arrangeLoose,
+    entry: arr,
+    layoutEntry: held,
+    asked: run.arrange.steps.map((s) => ({ name: s.name, cell: s.asked, predicted: s.predicted })),
+    landed: run.arrange.steps.map((s) => ({ name: s.name, cell: s.landed })),
+    under: run.arrange.steps.map((s) => s.under),
+    relist: run.relist,
+    resize: run.resize,
+    refreshes: account.refreshes,
+    relists: account.relists,
+    lanes: account.lanes,
+    refusals: account.refusals,
+  }
+  const step = run.arrange.steps.find((s) => s.name === ARR) || null
+
+  /* TWO IN-WINDOW DRAGS ARRANGED TWO ITEMS. `arrangements` counts the GESTURES, which the program's
+   * own comment gives the reason for: an arrangement that resolved to the cell an item was already
+   * on is invisible in both `arranged` and `cells`. The count is what says both drops reached
+   * `arrangeDrop` at all. */
+  arrange.twoInWindowDragsArrangedTwoItems = account.arrangements === 2
+
+  /* AND THE ARRANGEMENT HOLDS A CELL AND NOT A PIXEL (constraint 284). A lane and a run, both
+   * integers, and no `x`/`y` — which is the ONE field `--arrange-loose` changes. */
+  arrange.andItHoldsACellAndNotAPixel = isCell(arr) && isCell(held)
+
+  /* AND THE CELL IS THE ONE THE PROGRAM'S OWN QUANTIZER AND SCAN RESOLVE THAT RELEASE TO. The page
+   * PREDICTS with `nearestFreeCell(cellAtPoint(...))` — `arrangeDrop`'s own pair, in its own order
+   * — rather than restating a formula, so a disagreement between the prediction and the program
+   * turns this clause and a restated formula could not. */
+  arrange.andTheCellIsTheOneTheQuantizerResolves = Boolean(step)
+    && sameCell(arr, step.predicted) && sameCell(held, step.predicted)
+
+  /* AND THE ITEM IS DRAWN ON THAT CELL. Read out of the DISPLAY LIST at the moment of the drop, so
+   * it is what a reader saw and not what the account says happened. */
+  arrange.andTheItemIsDrawnOnThatCell = Boolean(step) && sameCell(step.landed, step.predicted)
+
+  /* IT SURVIVED A RE-LIST THAT RENUMBERED EVERY ROW. `mkdir bbb` inserts a DIRECTORY above every
+   * arranged item — directories sort first and `bbb` sorts before `into` — so the index of every
+   * item moved. THREE facts: the listing really grew, the item's index really changed, and its CELL
+   * did not. The first two are what stop the third being vacuous. */
+  arrange.theArrangementSurvivedARelist = run.relist.grew === true
+    && run.relist.indexMoved === true
+    && sameCell(run.relist.cellBefore, run.relist.cellAfter)
+
+  /* AND THE RESIZE RE-LAID THE OTHERS OUT AROUND IT. The lane count CHANGED, at least one
+   * auto-laid-out item moved to a different cell, and the arranged item did not — which is
+   * constraint 284's whole sentence as three readings. */
+  arrange.andTheResizeRelaidTheOthersOutAroundIt = run.resize.lanesChanged === true
+    && run.resize.othersMoved > 0
+    && sameCell(run.resize.cellBefore, run.resize.cellAfter)
+
+  /* AND NO TWO ITEMS OVERLAP AFTER IT. `arrangeCells` reserves a held cell before it fills the rest,
+   * so the auto layout cannot be given a square a reader chose — and a reader's icon cannot be
+   * given one the auto layout is using. An arrangement held in PIXELS has no square to reserve, so
+   * the re-flow lays an auto item straight over it: that is 284's defect as something a reader can
+   * see, and it is what `--arrange-loose` restores. Every box comes out of `boxOfCell`. */
+  const boxes = account.cells.map((e) => ({
+    name: e.name,
+    box: FILES_METRICS.boxOfCell(VIEW, e, 0, run.resize.wCss, run.resize.hCss),
+  }))
+  const overlaps = []
+  for (let i = 0; i < boxes.length; i += 1) {
+    for (let j = i + 1; j < boxes.length; j += 1) {
+      const a = boxes[i].box
+      const b = boxes[j].box
+      if (a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h) {
+        overlaps.push({ a: boxes[i].name, b: boxes[j].name })
+      }
+    }
+  }
+  arrange.boxes = boxes.length
+  arrange.overlaps = overlaps.slice(0, 4)
+  arrange.andNoTwoItemsOverlapAfterIt = boxes.length > 1 && overlaps.length === 0
+
+  arrange.ok = arrange.twoInWindowDragsArrangedTwoItems
+    && arrange.andItHoldsACellAndNotAPixel
+    && arrange.andTheCellIsTheOneTheQuantizerResolves
+    && arrange.andTheItemIsDrawnOnThatCell
+    && arrange.theArrangementSurvivedARelist
+    && arrange.andTheResizeRelaidTheOthersOutAroundIt
+    && arrange.andNoTwoItemsOverlapAfterIt
+  globalThis.M25.proofs.arrange = { ok: arrange.ok, evidence: arrange }
+  say((arrange.ok ? 'ok  ' : 'BAD ') + `arrange: ${account.arrangements} arrangement(s); ${ARR} `
+    + `asked lane ${step ? step.asked.lane : '?'} run ${step ? step.asked.run : '?'}, resolved `
+    + `${step ? FILES_METRICS.cellKey(step.predicted) : '?'}, held `
+    + `${arr ? JSON.stringify(arr) : 'nothing'}; across the re-list `
+    + `${JSON.stringify(run.relist.cellBefore)}->${JSON.stringify(run.relist.cellAfter)}, across `
+    + `the resize ${JSON.stringify(run.resize.cellBefore)}->`
+    + `${JSON.stringify(run.resize.cellAfter)} with lanes ${run.resize.lanesBefore}->`
+    + `${run.resize.lanesAfter} and ${run.resize.othersMoved} other item(s) moved; `
+    + `${overlaps.length} overlap(s)`)
+}
+
+/* --------------------------------------------------------------------------------------------
+   PROOF 3: THE TWO GESTURES STAY APART.
+
+   The slice contract: "dragging a desktop icon to tidy the desktop must NOT move the file, and
+   dragging a file onto the desktop MUST. Both asserted, because one is a picture moving and the
+   other is a filesystem operation."
+
+   THE ARBITRATION IS ONE LINE IN `src/bin/files.mjs` AND BOTH BRANCHES ARE DRIVEN:
+   `const into = i >= 0 && rows[i].dir ? rows[i].path : dir`, then `if (dragged && into === dir)`.
+   A release over the window's own paper has `into === dir` and arranges; a release on a FOLDER ROW
+   has `into !== dir` and lands. It is the same `WEV_DROP` branch a `WROLE_DESKTOP` window will run,
+   which is why this proof is the desktop slice's inheritance and not a stand-in for it.
+
+   AND NEITHER HALF IS READ OFF THE DRAWING. Every figure below comes out of `wc`, `grep`, `stat` or
+   `ls` in a SEPARATE PROCESS, taken at the moment it is true: a move leaves the Bin holding the
+   original, so what is in the Bin has to be read while it is there.
+   -------------------------------------------------------------------------------------------- */
+function proofApart (account, run) {
+  const fs = run.fs
+  const self = (account.dropWhere || []).filter((d) => d.self === true)
+  const apart = {
+    dropsIn: account.dropsIn,
+    drags: account.drags,
+    dropWhere: account.dropWhere,
+    dropped: account.dropped,
+    movedOut: account.movedOut,
+    arrangements: account.arrangements,
+    effectsOffered: account.effectsOffered,
+    effects: account.effects,
+    moveUnder: run.move.under,
+    tidyUnder: run.arrange.steps.map((s) => s.under),
+    fs,
+    refusals: account.refusals,
+    rows: account.rows.map((r) => r.name),
+  }
+
+  /* THE FIXTURE: THREE DRAGS, ALL DELIVERED. One onto a folder row and two over the paper, every
+   * one of them a kernel drag session that ended in a drop this window received. A clause that read
+   * only the filesystem would be green for a run in which no gesture arrived at all. */
+  apart.threeDragsWereDeliveredToTheWindow = account.drags === 3 && account.dropsIn === 3
+    && run.move.under === 'the window canvas'
+    && run.arrange.steps.every((s) => s.under === 'the window canvas')
+
+  /* THE TIDY DRAG MOVED NO FILE. `stat` and the three-reading byte comparison, out of separate
+   * processes, at the path the row came from. */
+  apart.theTidyDragMovedNoFile = fs.tidySource.exit === 0
+    && fs.tidySource.type === 'regular file' && isExactly(fs.tidyBytes)
+
+  /* AND IT PUT NOTHING IN THE BIN. The second half of the same fact and not a restatement of it: a
+   * gesture that moved the file would leave the bytes in the Bin, and "the row is still there"
+   * would be red for the delete and green for a COPY. Both readings, so the pair names which. */
+  apart.andItPutNothingInTheBin = fs.tidyInBin.exit !== 0
+    && !account.movedOut.includes(TIDY)
+
+  /* AND THE PROGRAM RECORDED IT AS LANDING NOTHING IN ITS OWN DIRECTORY. `dropWhere`'s `self` is
+   * the program's own statement that the drop arrived over the list it began in, and `landed: 0` is
+   * that it wrote nothing — which is the branch `arrangeDrop` runs in. TWO entries, because both
+   * tidy drags take it. */
+  apart.andTheProgramRecordedLandingNothing = self.length === 2
+    && self.every((d) => d.landed === 0 && d.into === ROOT)
+    && account.dropped.every((d) => d.into !== ROOT)
+
+  /* THE FOLDER-ROW DRAG MOVED THE FILE IN, byte for byte, under the path the folder row named. */
+  apart.theFolderRowDragMovedTheFileIn = isExactly(fs.movedIn)
+    && account.dropped.some((d) => d.name === MOVE && d.into === INTO)
+
+  /* AND THE ORIGINAL LEFT THE DIRECTORY IT WAS IN. `stat` on the origin path, and the listing count
+   * beside it so a clause cannot pass for a directory that lost everything. */
+  apart.andTheOriginalLeftItsDirectory = fs.moveSource.exit !== 0
+    && fs.rootAfter.exit === 0 && fs.rootAfter.listed === ITEMS
+
+  /* AND THE ORIGINAL IS IN THE BIN RATHER THAN UNLINKED (constraint 245). The kernel reports an
+   * effect for a drop that QUEUED and not one that was COLLECTED, so a MOVE source cannot verify
+   * the collection — the Bin is what makes the move safe, and `movedOut` is the program's own word
+   * for having put it there. The bytes are read as bytes. */
+  apart.andTheOriginalIsInTheBin = isExactly(fs.moveInBin)
+    && account.movedOut.includes(MOVE)
+    && account.effects.some((e) => e.effect === DOBJ_EFFECT_MOVE)
+
+  /* AND THE THREE GESTURES ARE TWO ARRANGEMENTS AND ONE MOVE, NOT THREE OF EITHER. The counting
+   * clause, and it is what tells a program that got both branches right from one that ran the same
+   * branch three times and happened to satisfy the readings above.
+   *
+   * THE REFUSAL SET IS PART OF THE COUNT AND IT IS NOT ZERO, WHICH IS A FINDING RATHER THAN A
+   * TOLERANCE. `src/bin/files.mjs:6133` records a refusal for every self-drop —
+   * "was dropped on its own window, so there is nothing to move" — and that line is M21's, written
+   * before free placement existed, when a drop back into a window's own listing really did mean a
+   * reader had asked for a move and got nothing. With `--arrange` the same gesture SUCCEEDS: the
+   * icon moved, and the program's own `refuse` is documented as being "for something a reader ASKED
+   * FOR and did not get". So the clause asserts the set EXACTLY — two entries, one per tidy drag,
+   * each naming its own row and carrying NO ERRNO — rather than asserting zero and going red over a
+   * message, or dropping the reading and letting a refusal for a reason the kernel named pass
+   * unnoticed. `src/bin/files.mjs` is not this slice's file; `M25.notes` carries the finding.
+   *
+   * IT IS ALSO WHAT MAKES THE CONFLATION CONTROL READ HERE: under it both tidy drops complete a
+   * MOVE, so neither reaches that branch and the set is empty. */
+  const selfRefusals = (account.refusals || [])
+    .filter((r) => r.what === ARR || r.what === TIDY)
+  apart.andTheyAreTwoArrangementsAndOneMove = account.arrangements === 2
+    && account.movedOut.length === 1 && account.dropped.length === 1
+    && account.refusals.length === 2 && selfRefusals.length === 2
+    && selfRefusals.every((r) => r.errno === undefined)
+
+  apart.ok = apart.threeDragsWereDeliveredToTheWindow
+    && apart.theTidyDragMovedNoFile
+    && apart.andItPutNothingInTheBin
+    && apart.andTheProgramRecordedLandingNothing
+    && apart.theFolderRowDragMovedTheFileIn
+    && apart.andTheOriginalLeftItsDirectory
+    && apart.andTheOriginalIsInTheBin
+    && apart.andTheyAreTwoArrangementsAndOneMove
+  globalThis.M25.proofs.apart = { ok: apart.ok, evidence: apart }
+  say((apart.ok ? 'ok  ' : 'BAD ') + `apart: ${account.drags} drag(s), ${account.dropsIn} drop(s); `
+    + `tidy left ${TIDY} at ${fs.tidySource.exit === 0 ? 'its own path' : 'NOTHING'} with `
+    + `${fs.tidyBytes.bytes}/${fs.tidyBytes.want} byte(s) and the Bin ${fs.tidyInBin.exit === 0
+      ? 'HOLDING IT' : 'empty of it'}; the folder row took ${MOVE} to ${INTO} with `
+    + `${fs.movedIn.bytes}/${fs.movedIn.want} byte(s), source exit ${fs.moveSource.exit}, Bin `
+    + `${fs.moveInBin.bytes}/${fs.moveInBin.want} byte(s); movedOut [${account.movedOut.join(' ')}]`)
+}
+
+/* ---- the filesystem readings ---------------------------------------------------------------- */
+
+/** EVERY READING PROOF 3 IS ASSERTED ON, TAKEN THE MOMENT EACH IS TRUE. Each comes out of a
+ *  SEPARATE PROCESS — `wc`, `grep`, `stat`, `ls` — so none is a program's belief about its own
+ *  call. The move's are taken before the arrangements and the tidy's after, because a reading taken
+ *  at the end cannot tell which gesture produced it. */
+async function readAfterMove (k) {
+  return {
+    movedIn: await fileIs(k, `${INTO}/${MOVE}`, MOVE_TEXT),
+    moveSource: await statOf(k, `${ROOT}/${MOVE}`),
+    moveInBin: await fileIs(k, `${BIN}/${MOVE}`, MOVE_TEXT),
+  }
+}
+
+async function readAfterTidy (k) {
+  return {
+    tidySource: await statOf(k, `${ROOT}/${TIDY}`),
+    tidyBytes: await fileIs(k, `${ROOT}/${TIDY}`, TIDY_TEXT),
+    tidyInBin: await statOf(k, `${BIN}/${TIDY}`),
+  }
+}
+
+/**
+ * TAKE THE TREE AND THE BIN BACK OUT OF THE SESSION'S COPY, AND MEASURE THAT THEY WENT.
+ *
+ * THE VOLUME IS SHARED BY EVERY CHECK IN A RUN, which is the fact this exists for: one browser, one
+ * origin, one OPFS, and the checks navigate one page after another into it. `makeTree` removes what
+ * a PREVIOUS run left, which protects this page's own clauses and protects nothing else — the tree
+ * it then builds outlives the page load and is still in `HOME_DIR` when the next check opens a
+ * window on it. A proof that leaves 15 files and a loaded Bin in the directory the product opens is
+ * a harness changing the world it is measuring.
+ *
+ * AFTER THE PROGRAM IS GONE AND AFTER EVERY READING, which is forced in both directions: the move's
+ * original is IN the Bin and `apart`'s clause is that it is there, so a Bin cleared one step earlier
+ * would make that clause false about a world this page created.
+ *
+ * `stat` IN A SEPARATE PROCESS IS THE READING AND THE `rm` EXIT IS NOT. A removal that answered 0
+ * over a path it never found reports the same 0, so both are taken: the exits say the removal RAN
+ * and the two refusals say the paths are not there. `ENOENT` is spelled as a non-zero exit rather
+ * than as a number, because `stat`'s exit is a shell status and the errno space is the ABI's.
+ */
+async function clearTree (k) {
+  const rootRm = await runProgram(k, RM, ['rm', '-r', '-f', ROOT])
+  const binRm = await runProgram(k, RM, ['rm', '-r', '-f', BIN])
+  const root = await statOf(k, ROOT)
+  const bin = await statOf(k, BIN)
+  return {
+    skipped: false,
+    root: ROOT, bin: BIN,
+    rootRm: rootRm.exit, binRm: binRm.exit,
+    rootStat: root.exit, binStat: bin.exit,
+    removed: rootRm.exit === 0 && binRm.exit === 0,
+    gone: root.exit !== 0 && bin.exit !== 0,
+  }
+}
+
+/* ---- the live desktop ----------------------------------------------------------------------- */
+
+/**
+ * A FINDING THIS RUN MEASURED, IN A FILE THIS SLICE DOES NOT OWN — pushed to `M25.notes` so it
+ * travels with the run rather than living in a comment nobody reads. M21's `BIN_ICON_NOTE` is the
+ * precedent and the reason: a defect found by a harness and left unsaid is a defect nobody found.
+ */
+const SELF_DROP_NOTE = 'src/bin/files.mjs:6133 records a REFUSAL for every self-drop — "was '
+  + 'dropped on its own window, so there is nothing to move" — and with --arrange that gesture '
+  + 'SUCCEEDS: the icon moved to the cell a reader chose. The line is M21\'s, written when a drop '
+  + 'back into a window\'s own listing could only mean a move that did nothing, and `refuse` is '
+  + 'documented in that same file as being for something a reader ASKED FOR and did not get. '
+  + 'MEASURED: 2 refusals per run, one per tidy drag, neither carrying an errno. The fix is to '
+  + 'skip that branch when `arrangeDrop` returned true, one condition in a file this slice does '
+  + 'not own; `apart`\'s counting clause asserts the set EXACTLY rather than hiding it.'
+
+/** WHAT M25 ADDS TO THE DESKTOP'S HELP. One line, in the one place a milestone adds one, so every
+ *  page that stages a desktop shows it (`www/shell.mjs`'s `DESKTOP_HELP`). */
+const M25_HELP = Object.freeze([
+  '  M25: a `files` window opened with `--arrange` lets you DROP AN ICON WHERE YOU WANT IT —',
+  '  the arrangement holds a CELL, so resizing the window re-lays the rest out around it',
+])
+
+/** THE PROGRAMS THE BARE URL STAGES. `files` with the arranged grid, so the thing a reader opens is
+ *  the feature this milestone is about rather than a default Details list. */
+const LIVE_PROGRAMS = Object.freeze([
+  'desktop',
+  {
+    name: 'files',
+    url: FILES,
+    argv: () => ['files', '--view', VIEW_ID, '--arrange'],
+    box: (wa) => ({ x: Math.max(120, Math.round(wa.w * 0.3)), y: 30, w: 520, h: 420 }),
+  },
+  'term',
+])
+
+async function live () {
+  const { host } = await stageDesktop({
+    into: desktop,
+    report: globalThis.M25,
+    say,
+    label: 'm25',
+    tap: captureBatch,
+    programs: LIVE_PROGRAMS,
+    help: DESKTOP_HELP.concat(M25_HELP),
+  })
+  publish(host)
+}
+
+/**
+ * WHAT THIS PAGE PUBLISHES FOR A DRIVER THAT IS NOT THIS PAGE, whichever path built the host.
+ *
+ * `LAST_BATCH` is module-private and the proofs read it directly, so a driver in ANOTHER ENGINE has
+ * no other route to WHERE a program drew an item. The precedent is `FILES_METRICS` and the lesson is
+ * in CLAUDE.md: a bench script's excuse for restating a program's geometry was that it sits outside
+ * the process and cannot import the module, which was "true of the PROCESS and false of the page it
+ * drives".
+ *
+ * `aimAt` hands back the VIEWPORT point, which is the only unit `input.performActions` and
+ * `Input.dispatchMouseEvent` both take, and REPORTS the reason rather than throwing across the
+ * evaluate boundary: a thrown error arrives at a driver as `null`.
+ */
+function publish (host) {
+  globalThis.M25.host = host
+  globalThis.M25.dpr = dpr()
+  globalThis.M25.viewport = { w: window.innerWidth, h: window.innerHeight }
+  globalThis.M25.paths = { home: HOME_DIR, root: ROOT, bin: BIN, into: INTO }
+  globalThis.M25.view = VIEW_ID
+  const frameOf = (what) => {
+    for (const entry of host.frames.values()) {
+      if (entry.win.titleText.includes(String(what))) return entry
+    }
+    return null
+  }
+  /** THE LAYOUT AS THE PROGRAM DREW IT: the grid, and every item's CELL. A driver in another engine
+   *  grows no display-list reader of its own and no copy of the grid arithmetic. */
+  globalThis.M25.layout = (what, n) => {
+    const entry = frameOf(what)
+    if (!entry || !entry.surface) return { error: `no surfaced window named ${what}` }
+    try {
+      const geom = gridOf(entry, Number(n) || ITEMS)
+      return {
+        lanes: geom.lanes,
+        runs: geom.runs,
+        wCss: Math.round(geom.wCss * 100) / 100,
+        hCss: Math.round(geom.hCss * 100) / 100,
+        items: namesOf(entry, geom).map((name) => ({
+          name, cell: cellOfItem(entry, geom, name),
+        })),
+      }
+    } catch (e) {
+      return { error: String((e && e.message) || e) }
+    }
+  }
+  /** A VIEWPORT POINT at the middle of one item's drawn cell, or at the middle of a named cell. The
+   *  two aims this page's gestures use, and nothing else: a driver that halved a box itself would
+   *  be the copy the row above exists to stop. */
+  globalThis.M25.aimAt = (what, kind, key) => {
+    const entry = frameOf(what)
+    if (!entry || !entry.surface) return { error: `no surfaced window named ${what}` }
+    try {
+      const geom = gridOf(entry, ITEMS)
+      if (kind === 'item') {
+        const cell = cellOfItem(entry, geom, String(key))
+        if (!cell) return { error: `no item named ${key} is drawn in any cell` }
+        return aimCell(entry, geom, cell, `the item ${key}`)
+      }
+      if (kind === 'cell') {
+        const [lane, run] = String(key).split(',').map(Number)
+        if (!Number.isInteger(lane) || !Number.isInteger(run)) {
+          return { error: `a cell key is "lane,run" and not ${JSON.stringify(String(key))}` }
+        }
+        return aimCell(entry, geom, { lane, run }, `the cell ${key}`)
+      }
+    } catch (e) {
+      return { error: String((e && e.message) || e) }
+    }
+    return { error: `no aim named ${kind}; item and cell are the two` }
+  }
+}
+
+async function main () {
+  if (!CFG.proofs) {
+    globalThis.M25.state = 'done'
+    globalThis.M25.verdict = 'live'
+    await live()
+    return
+  }
+
+  globalThis.M25.notes.push(SELF_DROP_NOTE)
+  const controls = []
+  if (CFG.arrangeLoose) controls.push('--arrange-loose')
+  if (CFG.tidyMovesFile) controls.push('tidy_moves_file (a served-bytes fixture)')
+  if (CFG.leaveTree) controls.push('leave_tree (the proof keeps what it made)')
+  say('M25 — the desktop is a folder: free placement, and the two gestures that stay apart.'
+    + (controls.length ? ' CONTROL: ' + controls.join(' ') : ''))
+  say('dpr ' + dpr() + ', viewport ' + window.innerWidth + 'x' + window.innerHeight + '.')
+  say('Every drag below is REAL input, performed by something that is not this page: a synthesised')
+  say('event is isTrusted === false (175). The two F5s and the q are SYNTHETIC and the page says')
+  say('so. Every byte figure comes out of wc, grep and stat in separate processes.')
+
+  /* NO TASKBAR AND NO `desktop` PROCESS. No clause here reads a published row, a menu or an icon —
+   * and staging the page-side desktop would put an `IconView` on this page, which is the renderer
+   * this milestone is about replacing and which would make the run read as if it had one. */
+  const { k, host } = await bootShell({
+    into: desktop, report: globalThis.M25, say, label: 'm25', tap: captureBatch, taskbar: false,
+  })
+  publish(host)
+  globalThis.M25.kernelIsolated = true
+  globalThis.M25.controlsInForce = host.report().controls
+
+  /* THE SESSION'S TREE IS A PRECONDITION AND NOT A HOPE. Every clause on this page is about a path
+   * under `HOME_DIR`, and a volume whose seed did not run has none — so a run there would report a
+   * page of red clauses with the cause three layers down. */
+  const seeded = await statOf(k, HOME_DIR)
+  if (seeded.exit !== 0 || seeded.type !== 'directory') {
+    throw new Error(`${HOME_DIR} is not a directory (stat exit ${seeded.exit}, type `
+      + `${JSON.stringify(seeded.type)}): the session's writable copy of the read-only base is what `
+      + 'the Bin lives in, so every clause on this page would be about a tree that is not there. '
+      + `The kernel reported ${JSON.stringify(globalThis.M25.seed || null)}`)
+  }
+
+  globalThis.M25.tree = await makeTree(k)
+  const t = globalThis.M25.tree
+  say('staged ' + ROOT + ' with ' + t.items + ' item(s) and cleared ' + BIN + ': rm exits '
+    + t.binRm + ',' + t.rootRm + ', mkdir exit ' + t.mkdir + ', touch exit ' + t.touch + ' for '
+    + t.created + ' file(s), echo exits ' + t.echoes.join(','))
+
+  const win = await openFiles(k, host, ROOT, WIDE_BOX)
+  globalThis.M25.win = win.entry.id
+
+  /* ---- the move, first and in the auto layout ----------------------------------------------- */
+  const move = await driveMove(k, host, win)
+  const fsAfterMove = await readAfterMove(k)
+  say('move: ' + MOVE + ' from cell ' + move.from + ' onto the folder row at cell ' + move.onto
+    + ', released over ' + move.under)
+
+  /* THE COUNT GOES BACK TO 13 AND THE LISTING IS RENUMBERED IN THE SAME STEP. The move took a row
+   * away and 12 divides every lane count this window can produce, which is a FULL grid and no free
+   * cell for a drop to resolve to (`ITEMS`). */
+  const madeA = await runProgram(k, MKDIR, ['mkdir', `${ROOT}/${NEW_DIR_A}`])
+  const restored = await refresh(win.entry)
+  const afterRestore = assertGrid(gridOf(win.entry, ITEMS), 'the grid after the count was restored')
+
+  /* ---- the two arrangements ----------------------------------------------------------------- */
+  const arrange = await driveArrangements(k, host, win)
+  const fsAfterTidy = await readAfterTidy(k)
+  const rootAfter = await listCount(k, ROOT)
+
+  /* ---- the re-list ------------------------------------------------------------------------- */
+  const beforeRelist = namesOf(win.entry, afterRestore)
+  const cellBeforeRelist = cellOfItem(win.entry, afterRestore, ARR)
+  const indexBefore = beforeRelist.indexOf(ARR)
+  const madeB = await runProgram(k, MKDIR, ['mkdir', `${ROOT}/${NEW_DIR_B}`])
+  const relistedMs = await refresh(win.entry)
+  const afterRelistGeom = gridOf(win.entry, ITEMS + 1)
+  const afterRelist = namesOf(win.entry, afterRelistGeom)
+  const relist = {
+    mkdir: madeB.exit,
+    ms: relistedMs,
+    before: beforeRelist,
+    after: afterRelist,
+    cellBefore: cellBeforeRelist,
+    cellAfter: cellOfItem(win.entry, afterRelistGeom, ARR),
+    indexBefore,
+    indexAfter: afterRelist.indexOf(ARR),
+    grew: afterRelist.length === beforeRelist.length + 1,
+    indexMoved: indexBefore >= 0 && afterRelist.indexOf(ARR) >= 0
+      && afterRelist.indexOf(ARR) !== indexBefore,
+  }
+  say('re-list: mkdir ' + NEW_DIR_B + ' exit ' + madeB.exit + ', ' + beforeRelist.length + ' -> '
+    + afterRelist.length + ' item(s), ' + ARR + ' index ' + relist.indexBefore + ' -> '
+    + relist.indexAfter + ', cell ' + JSON.stringify(relist.cellBefore) + ' -> '
+    + JSON.stringify(relist.cellAfter))
+
+  /* ---- the resize -------------------------------------------------------------------------- */
+  const cellsBeforeResize = new Map(afterRelist.map(
+    (name) => [name, cellOfItem(win.entry, afterRelistGeom, name)]))
+  const had = BATCHES.get(win.entry.id) || 0
+  place(win.entry, NARROW_BOX)
+  const resizedMs = Math.round(await until(() => (BATCHES.get(win.entry.id) || 0) > had, 10000))
+  await geomsSettled(host)
+  /* AND THE DRAWING HAS TO GO QUIET TOO, not only the geometry. A resize is a re-surface and then a
+   * repaint, and the layout read below is the NARROW grid's — a reading taken on the first batch of
+   * several is a reading of a layout the program has not finished (`gesture`). */
+  await batchesQuiet(win.entry)
+  const afterResizeGeom = assertGrid(gridOf(win.entry, ITEMS + 1), 'the narrowed grid')
+  const afterResize = namesOf(win.entry, afterResizeGeom)
+  let othersMoved = 0
+  for (const name of afterResize) {
+    if (name === ARR || name === TIDY) continue
+    const was = cellsBeforeResize.get(name)
+    const now = cellOfItem(win.entry, afterResizeGeom, name)
+    if (was && now && !sameCell(was, now)) othersMoved += 1
+  }
+  const resize = {
+    ms: resizedMs,
+    wCss: afterResizeGeom.wCss,
+    hCss: afterResizeGeom.hCss,
+    lanesBefore: afterRelistGeom.lanes,
+    lanesAfter: afterResizeGeom.lanes,
+    runsBefore: afterRelistGeom.runs,
+    runsAfter: afterResizeGeom.runs,
+    lanesChanged: afterRelistGeom.lanes !== afterResizeGeom.lanes,
+    cellBefore: relist.cellAfter,
+    cellAfter: cellOfItem(win.entry, afterResizeGeom, ARR),
+    othersMoved,
+    items: afterResize.length,
+  }
+  say('resize: ' + WIDE_BOX.w + ' -> ' + NARROW_BOX.w + ' CSS px, lanes ' + resize.lanesBefore
+    + ' -> ' + resize.lanesAfter + ', runs ' + resize.runsBefore + ' -> ' + resize.runsAfter + ', '
+    + othersMoved + ' other item(s) moved, ' + ARR + ' cell '
+    + JSON.stringify(resize.cellBefore) + ' -> ' + JSON.stringify(resize.cellAfter))
+
+  /* ---- the account, and the scoring -------------------------------------------------------- */
+  const labels = labelPoints(win.entry)
+  const account = accountOf(await quitAndReport(k, win.entry, win.pid))
+  globalThis.M25.account = account
+  globalThis.M25.fs = { ...fsAfterMove, ...fsAfterTidy, rootAfter }
+  globalThis.M25.run = {
+    move, arrange, relist, resize,
+    restore: { mkdir: madeA.exit, ms: restored },
+  }
+
+  /* ---- and the shared volume goes back to what it was -------------------------------------- */
+  /* BEFORE THE SCORING AND NOT AFTER IT, because the state the driver waits on is `done`: a removal
+   * after that line is a removal the harness may navigate away from halfway through. */
+  const cleaned = CFG.leaveTree
+    ? { skipped: true, root: ROOT, bin: BIN, rootRm: null, binRm: null,
+        rootStat: null, binStat: null, removed: false, gone: false }
+    : await clearTree(k)
+  globalThis.M25.cleaned = cleaned
+
+  proofGrid(account, afterResizeGeom, labels)
+  proofArrange(account, { arrange, relist, resize })
+  proofApart(account, {
+    move, arrange, fs: { ...fsAfterMove, ...fsAfterTidy, rootAfter },
+  })
+
+  const proofs = globalThis.M25.proofs
+  const bad = Object.entries(proofs).filter(([, p]) => p && !p.ok).map(([n]) => n)
+  const notDriven = Object.entries(proofs).filter(([, p]) => !p).map(([n]) => n)
+  globalThis.M25.notDriven = notDriven
+  globalThis.M25.verdict = (bad.length ? 'bad: ' + bad.join(', ') : 'ok')
+    + (notDriven.length ? '; not driven: ' + notDriven.join(', ') : '')
+  out.className = bad.length ? 'bad' : 'ok'
+  say('')
+  /* LAST, SO IT IS ON SCREEN. This log is 120 CSS px tall and scrolled to its newest line, and in a
+   * second engine a screenshot of it is the only channel there is (CLAUDE.md) — a sentence three
+   * lines above the verdict is a sentence nothing can read. The removal itself ran before the
+   * scoring; this is only where it is reported. */
+  say('cleaned: rm exits ' + cleaned.rootRm + ',' + cleaned.binRm + ', stat after '
+    + cleaned.rootStat + ',' + cleaned.binStat
+    + (cleaned.skipped ? ' (SKIPPED: leave_tree=1, so the tree is still there)' : ''))
+  say('verdict ' + globalThis.M25.verdict)
+  globalThis.M25.state = 'done'
+  globalThis.M25.phase = 'rendered'
+}
+/* THE ENTRY POINT RUNS AT THE BOTTOM OF THIS MODULE, and that is not a style choice (constraint
+ * 301).
+ *
+ * `main()` is called synchronously, and on the BARE URL it reaches `live()` before the first
+ * `await` — so an entry point above `LIVE_PROGRAMS` hands `stageDesktop` an object literal that
+ * reads that `const` while it is still in its temporal dead zone:
+ * `Cannot access 'LIVE_PROGRAMS' before initialization`, in BOTH engines. That is M17's bill, paid
+ * once: the registered suite loads `?proofs=1`, whose branch of `main()` touches nothing live until
+ * long after the module has evaluated, so the thing a reader opens was the one path with no check
+ * on it at all. */
+if (requireIsolation(globalThis.M25, say, out)) {
+  main().catch((e) => {
+    globalThis.M25.state = 'error'
+    /* THE MESSAGE AND THE STACK, in that order, because `e.stack` ALONE LOSES THE MESSAGE IN
+     * FIREFOX: V8 prefixes its stack with "TypeError: ...", SpiderMonkey does not. */
+    globalThis.M25.why = String(e && e.message ? `${e.message}\n${e.stack || ''}`
+      : (e && e.stack) || e)
+    out.className = 'bad'
+    say(globalThis.M25.why)
+  })
+}
+</script>
+</body>
+</html>

@@ -105,6 +105,21 @@ inversion under `--prove-failure`, and a second engine before the row is reporte
 in which a dense table stays dense. `docs/PRD-SHELL.md` §6 assigns none, and fixes the field layout
 and the free space instead.
 
+**M25 IS NOT ONE OF THESE TEN AND IS NOT PLANNED HERE.** It came from the owner's question —
+*"shouldnt the desktop be essentialyl jsut another folder that is visualized?"* — after M23 landed,
+and it is a DEDUPLICATION of something this plan had already built twice rather than a row this plan
+forgot. **It is recorded in `MILESTONES.md` §M25 and decided in `docs/DECISIONS.md` D43**, and it is
+noted here because a reader looking for the desktop's icon grid in a plan that covers the file
+manager would otherwise find the plan silent about a milestone that exists.
+
+What it depends on is this plan's own output, which is why it could not have been scheduled earlier:
+M15's `DL_TEXT`, M19's hover, M20's `win_menu` and M23's `DL_BLIT` are the four reasons D39 gave for
+a page-side shell, removed one row at a time. Its state is **PARTIAL** — `check_m25` is 33
+expectations green and the arranged grid is on `FILES_METRICS`, while `src/wm/desktop.mjs`'s
+`IconView` is still 669 lines and **nothing has been deleted yet**. The blocking edits are in
+`src/bin/files.mjs` (no `setRole`) and `src/wm/winhost.mjs` (`#surface` never retires `entry.icons`),
+and `MILESTONES.md` §M25 §What is owed carries the order they must land in. Constraints **320**–**323**.
+
 ---
 
 ### M15a — the registration debt, and the rule that stops it recurring · 0.5 d · DONE

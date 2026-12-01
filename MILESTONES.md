@@ -52,6 +52,7 @@ checks is a wish.
 | M21 | The Recycle Bin, refresh, and a drop target | 2.5 | — | **PARTIAL — the suite is GREEN and the reader's own route is RED** — 72 expectations over 4 driven proofs in a 15.28 s run, all green, **26 driven gestures asserted to an EXACT count**, 4 controls each moving its own named subset (8/64, 7/65, 4/68, 4/68), 87 clauses under node against the REAL `src/fs/vfs.mjs` and 34 more over the two new syscalls with every refusal asserted separately, and **a 26,403-case half-state measurement taken BEFORE the design** that made the origin record a symlink and found restore's order forced. The Firefox gate on the LANDING page scores **8 of 9 green and the ninth RED BY NAME**: the desktop's Recycle Bin icon opens nothing, because `src/bin/desktop.mjs` publishes `["files", "--bin"]` and `files` has no `--bin` — `grep -c '"--bin"' src/bin/files.mjs` → 0, and at a real prompt `files --bin` → `files: --: unknown`. One line in one file closes it. Constraints **309**, **310** and **311**, and `docs/ABI.md`'s 71 corrected to **75 specified / 63 realised** |
 | M22 | The shell's remainder: pins, a tray, a reachable band, a real save, and a chord | 3 | — | ✅ done — **ACCEPT**, 73 expectations over 5 driven proofs across **TWO LOADS of one document** in an 11.63 s run, all green, 19 driven gestures asserted to an EXACT count, 3 controls each moving its own named subset (3/70, 3/70, 5/68), and **a 25-chord × 2-engine × 2-run measurement that found freedom is two readings and not one** — all 25 candidates are delivered and only the uncancelled run tells a free chord from a borrowed one (constraint 312). 14 qualify; **D41 takes Alt+\` forward, Alt+Shift+\` backward, Alt+1..9 direct**, and the menu publishes the accelerator the dispatcher listens for. **THE CHORD TABLE SHIPPED WITH NO DISPATCHER AND THE PREDICTED SITE COULD NOT WORK: THE PHASE IS THE FINDING** — `src/wm/terminal.mjs` listens deeper and bubble-phase, so it ate every chord first (`prevented: true`, `switches: 0`, `where: 'terminal'`, `screenGrew: 1`), and the fix is a CAPTURE-phase listener in `src/wm/taskbar.mjs` with `stopPropagation` (constraint 315). **AND THE TRAY DEFECT WAS THE KERNEL'S**: constraint 14's "close fds, destroy windows" is two steps and only the first existed, so `WinMgr.reapPid` is the second (constraint 316). Constraints **312**–**316**; no syscall added, so `NSYS` stays **63** |
 | M23 | Thumbnails, views, the breadcrumb, search — and the display list's image op | 4 | — | ✅ done — **ACCEPT**, 45 expectations over 3 driven proofs in a 10.06 s run, 5 driven gestures asserted to an EXACT count, 5 controls each moving its own named subset (6/39, 9/36, 5/40, 6/39, 5/40), **five blit refusals asserted BY NAME and separately** — EBADF twice from two spellings of "no fd", EINVAL, ENOTSUP, ENOENT, EBADMSG — 53 clauses under node, and **a decode measurement taken BEFORE the drawing path that falsified the plan's own premise**: `createImageBitmap` is NOT in `src/libos/lockdown.mjs`'s `TARGETS`, a decode settles inside a real process in M6's stripped realm under its live CSP and the pixels come back byte-exact in BOTH engines — but **only in an awaited turn**, never parked and never spinning, 7 cold macrotask turns (constraint 318, **D42**). `DL_BLIT: 8` names a data-object fd and carries no destination extent, so pixels never travel inline and the ratio enters the PAYLOAD (constraints 317, 319). R26, R27, R28 and R31 closed; **R29 in part and R30 not built** — see §What is NOT done. Constraints **317**, **318** and **319**; no syscall added, so `NSYS` stays **63** |
+| M25 | The desktop IS a folder, visualized | — | — | **PARTIAL — the arithmetic landed, the DELETION has not, and the line count is the honest verdict: 500 added, 0 removed** — from the owner's question *"shouldnt the desktop be essentialyl jsut another folder that is visualized?"*. 33 expectations over 3 driven proofs in an 8.57 s run, all green, **3 driven gestures asserted to an EXACT count**, 3 controls each moving its own named subset (7/26, 10/23, 1/32), 37 clauses under node for the arranged grid and **a two-grid survey taken BEFORE any source file was touched** that found the copies had diverged on FOUR axes nobody could see from either file — fill order (the desktop fills DOWN a column, which is `FLOW_COLUMNS`' order and not any icon view's), pitch (86×88 pad 8 against medium's 98×86 pad 6, and `cellHOf` cannot reach the 82 it needs), what a point map OWES (the quantizer answered 19,947 of 19,947 points; the hit test refused 4,061 of them, **by design, so that pair is not a duplication**), and overflow (item 128 at x = 1384 inside an `overflow: hidden` view, off screen and unclickable, where a folder scrolls it). The grid's one definition is now `FILES_METRICS`, with an ARRANGED mode **keyed by NAME and holding a CELL** — two requirements, not one (constraint 322). **`src/wm/desktop.mjs`'s `IconView` is still there, 669 lines, and that is a BLOCKED dependency and not a deferral**: `src/wm/winhost.mjs:31` imports it, `src/bin/files.mjs` has no `setRole` (`grep -ci wrole_desktop` → 0), and `#surface` never retires `entry.icons` while `#role` destroys a live surface. The Firefox gate is **3 of 7 with FOUR `KNOWN_RED`, each carrying the address of what owes it**. Constraints **320**–**323**, **D43**, and D39 narrowed a fifth time with its taskbar half untouched; no syscall added, so `NSYS` stays **63** |
 | — | Icons and fonts, redrawn | 4 | 0.25 | ✅ done — 11 icons as vectors with a coverage self-test, **now CALLED at module load**; the font stack is M11's, referenced and never served. **The new surfaces' CONTRAST is structural, not sampled** — see M14 §What is not done |
 | | **Option A total** | **77.5** | **13.5** | **the window half is complete and so is the file manager's plan — M15a through M23 are all ✅. WHAT REMAINS IS NAMED AND NOT A REMAINDER: `docs/PRD-SHELL.md` R29's navigation pane and splitter, R30's column resize / auto-fit / persisted widths, R32's live update (which needs A13 or a directory-fd `poll` that parks), and the Bin's Empty verb (R15). Est/Actual above are the columns as the schedule was written and are NOT re-derived here** |
 | D0 | RV32I interpreter + one real binary | 6 | | ⬜ D |
@@ -5284,6 +5285,237 @@ derived from `src/abi.mjs`. **What is not built is eviction under pressure by an
 `evicted` and `released` are counted and `released === decoded` is asserted on exit, but no run in
 this repository opens a directory holding more picture files than `THUMB_CAP`, so the cap's own edge
 has never been crossed by a gate.
+
+## M25 — the desktop IS a folder, visualized · PARTIAL
+
+**This milestone is not in `docs/PLAN-SHELL.md`. It came from the owner's question**, which is
+quoted verbatim in **D43** and is the whole specification:
+
+> *"shouldnt the desktop be essentialyl jsut another folder that is visualized?"*
+
+Yes — and the answer is a DEDUPLICATION, so the measure of it is a line count. **The honest line
+count today is +500 in `src/bin/files.mjs` and −0 anywhere.** `src/wm/desktop.mjs` is still 669
+lines. What landed is the arithmetic the deletion needs; the deletion itself is BLOCKED on two files
+no slice has yet owned, and §What is owed carries the order they must land in.
+
+`scripts/check.py --only m25` is **33 expectations, all green, 8.57 s** headless at dpr 2 on
+Chrome 158, with **3 driven gestures asserted to an exact count**. Floor **33** in
+`scripts/check_floors.json`; the suite is **30 registered checks** and the floors sum to **1245**,
+which is the 1212 this milestone started from plus exactly these 33.
+`node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m25-arrange/probe.mjs` is **37 of
+37**. Constraints **320**, **321**, **322** and **323**; no syscall added, so `NSYS` stays **63**.
+
+### The survey came first, and it found the two grids were not one grid
+
+`bench/m25-grid/probe.mjs` ran **BEFORE** any source file was touched, because "collapse the two
+grids" is not an instruction until somebody has asked whether they are the same shape. They are not.
+Four answers differ, and **not one of them is visible from either file alone**:
+
+| question | `src/wm/desktop.mjs` | `FILES_METRICS` `FLOW_GRID` | kept |
+| --- | --- | --- | --- |
+| fill order | DOWN a column: item 0 → `(0,0)`, item 1 → `(0,1)`, 14 × 8 | ACROSS a row: item 1 → `(1,0)`, 13 lanes | **the desktop's** — and it is `FLOW_COLUMNS`' order, the LIST's, so the desktop is the List's flow with no scroll and is **none of the four icon views** |
+| cell pitch | 86 × 88, PAD 8 | medium 98 × 86, PAD 6 | **the desktop's**; `ICON_CELL_*` are the shell's metrics and `reserve` reads them |
+| expressible as a `VIEWS` row | — | `cellHOf` derives 64 / 80 / 96 from `48 + lines × 16` | **neither** — the desktop wants `cellH` 82 and 82 is unreachable at any line count |
+| point → position | `cellAtPoint` ROUNDS, CLAMPS, answered **19,947 of 19,947** | `itemAtPoint` FLOORS, refused **4,061 (20.4%)** | **BOTH. NOT A DUPLICATION** |
+| declared inverse round-trip | 112 of 112 cells clean | medium and list both clean | — |
+| overflow past the last cell | CLIPPED: item 128 at **x = 1384** in a 1280 px box, inside `overflow: hidden` | SCROLLS: `scrollMax` **176** over content 860 | **the folder's** — the desktop's is a live defect |
+| nearest free cell | `nearestFreeCell`, deterministic, a full grid keeps the ask | absent at survey time | **ported** |
+
+**THE POINT MAPS ARE THE FINDING THAT CHANGED THE DESIGN.** They take the same arguments and return
+a position, so they are the first pair a reader deduplicating a grid reaches for. They answer
+different questions: a drop QUANTIZER owes an answer for every pixel a release can land on, and a
+HIT TEST must select nothing when a press lands on paper. Merging onto the quantizer makes the
+gutter select a neighbour; merging onto the hit test makes a drop off the edge land nowhere.
+Constraint 320 carries all four rows, and `--negative no-icon-grid`'s declared failure — *"a dropped
+icon lands exactly on a grid cell"* — survives the move verbatim.
+
+**THE DEGENERATE CASES AGREE, WHICH IS WHY READING EITHER FILE SUGGESTED ONE GRID.** A box too narrow
+for one cell clamps to a single lane in both; a zero box survives in both; an empty list is empty in
+both — and the desktop has no `n` in its arithmetic at all.
+
+**AND ONE FACT NO EXPORT CARRIES WAS MEASURED IN A REAL BROWSER.** `bench/m25-grid/probe.py` found a
+`.desk-icon`'s box is **92 × 77 against its 86 × 88 cell** in Chrome, so neighbouring hit boxes
+**overlap by 6 px** and a rubber band is not predictable from the grid: a band in the strip below the
+box and inside the cell takes nothing while the cell says it takes icon 0. The Firefox gate found the
+same defect **on the opposite axis** — box 92 × 92 against a derived pitch of 92 × 88, 4 px of
+VERTICAL overlap, identical at dpr 1 and dpr 2. **So the hit box is wrong in both engines and in
+different directions**, which is why both drivers aim at a measured centre and ask the document what
+is there rather than deriving a point from the pitch. **This is a defect in `src/wm/aero.mjs` that
+exists today and is independent of M25** — nothing here caused it and nothing here has fixed it.
+
+### What landed: the arranged grid, and its key is a second requirement
+
+Constraint 284 said an arrangement holds a CELL and never a pixel. M25 found the **KEY** is an
+independent requirement that 284 does not cover. `IconView`'s `placed` was keyed by **publisher
+index**, so a `mkdir bbb` — directories sort first — inserts a row above every arranged item and
+moves an icon the reader never touched. The landed arrangement is keyed by **name**.
+
+On `FILES_METRICS`, all pure: `lanesIn`, `gridOf`, `cellKey`, `slotOfCell`/`cellOfSlot` (declared
+inverses), `cellBox`, `boxOfCell`, `cellAtPoint`, `nearestFreeCell`, `arrangeCells`, `focusInBox`.
+A CELL is `{lane, run}` — `lane` the axis that fills first, `run` the scroll axis.
+`cellBox(view, cell)` **is** `itemBox(view, slotOfCell(cell))` by construction rather than by a
+second spelling, and proof 1 asserts that identity over every cell of the live grid rather than
+restating a formula. `gridOf` bounds `runs` by `ceil(n / lanes)`, which makes an arrangement a
+PERMUTATION of the auto layout's own cells — so `contentLength` and `scrollMaxFor` answer for an
+arranged view without being told anything about arrangements. `--arrange` is the MODE (off by
+default, a no-op in the `rows` flow, because Details has no cell to arrange) and `--arrange-loose`
+is the CONTROL that holds the raw pixel.
+
+### Three driven proofs, 33 expectations, three gestures counted exactly
+
+1. **`grid`** — six IDENTITIES over the published functions, including the slice contract's own
+   requirement that no clause restate a formula. The quantizer and the hit test are shown to be two
+   questions rather than one function written twice, in the window they are live in.
+2. **`arrange`** — ONE dropped icon followed across a re-list and a resize. **Three readings of one
+   drop that cannot stand in for each other**: that the entry IS a cell; that it is the cell the
+   program's own `nearestFreeCell(cellAtPoint(...))` resolves that release to; and that the item is
+   DRAWN there. A single clause over the account would be green for a program that recorded a cell
+   and drew somewhere else. **The two survivals fail in different worlds** — a re-list renumbers, a
+   resize re-flows — which is why they are two clauses.
+3. **`apart`** — both branches of the drop arbitration, each asserted on the FILESYSTEM and never on
+   the drawing. Every figure comes out of `wc`, `grep`, `stat` or `ls` in a SEPARATE PROCESS, taken
+   at the moment it is true: a move leaves the original in the Bin, so what is in the Bin has to be
+   read while it is there (constraints 245, 321).
+
+### Three controls, each moving its own named subset, and one was rescoped on a measurement
+
+- **`--negative arrange-holds-pixel` → 7 red / 26 intact.** The program's own `--arrange-loose`:
+  constraint 284's defect through a declared flag. **DECLARED AS FOUR AND RESCOPED TO SEVEN BY THE
+  RUN**, on the reasoning that a pixel survives a re-list and a resize by definition. It does — and
+  a loose entry is drawn at a point inside NO cell, so `cellOfItem` answers `null`, `indexBefore` is
+  `-1`, and a names list of 11 stands against a grid holding 13. **The arranged item leaves the
+  layout reading altogether**, which is worse than being on the wrong square: a reader cannot say
+  which cell the icon is on because it is not on one. `two in-window drags arranged two items` and
+  `and every item is drawn in the box the program reported for it` HOLD, which scopes the control to
+  the UNIT — the drops happened, and `boxOfCell` renders a loose point and a cell into the same
+  rectangle, so the program drew where it said it would.
+- **`--negative tidy-moves-file` → 10 red / 23 intact.** A `repo_fixture` over `src/bin/files.mjs`,
+  because the program has no flag for this and must not grow one. **Wider than its name and honestly
+  so**: FOUR are the gesture and FIVE are a CONSEQUENCE, since a moved row leaves the listing and
+  `commitRows` prunes an arrangement whose name has no row — measured `arranged: []` beside
+  `arrangements: 2`. **`and the program recorded it as landing nothing in its own directory` HOLDS
+  under it**, which is the sharpest reading in the run: the program still believes it landed nothing
+  while the file has gone. That is the whole argument for asking the filesystem in a separate process
+  instead of believing the account.
+- **`--negative leaves-its-tree` → 1 red / 32 intact.** The only control in this suite aimed at the
+  HARNESS rather than at the product: the proof KEEPS its fixture tree and its loaded Bin in the
+  session's shared writable copy instead of removing them. One browser, one origin, one OPFS, and
+  the checks navigate one page after another into it — so a proof that keeps what it made hands the
+  next check a directory the product opens with a fixture tree and a loaded Recycle Bin in it.
+  **The narrowness is the declaration to check first**: every reading about the grid, the
+  arrangement and the two gestures is taken BEFORE the removal, so a control that moved any of them
+  would mean the cleanup sat in the wrong place. `the page's own verdict is ok` HOLDS under it, which
+  no other control here can say — a page's verdict is about the milestone, and whether the harness
+  tidied up is about the harness. **AND IT CANNOT BE REPLACED BY `--prove-failure`**: an assertion
+  over a constant inverts and fires exactly as one over a measurement does, so inversion would be
+  satisfied by a page that never built a tree at all.
+
+`--negative no-isolation` must come out **BROKEN and UNMEASURABLE rather than FAIL**, for constraint
+40's reason: `FILES_METRICS`' pure functions import with no kernel at all, so proof 1's identities
+would be green over a window that does not exist.
+
+### What the second engine is a gate on, and the four reds that carry their address
+
+`python3 bench/m25-grid/firefox-desk.py` drives the LANDING desktop in Firefox with real trusted
+input over seven tags — `desktop`, `dropDesk`, `dropFolder`, `openFile`, `tidyIcon`,
+`persistsFile`, `persistsArrange` — with three controls, each moving exactly one clause.
+**FOUR tags are in `KNOWN_RED` and each carries the address of what owes it** rather than reporting
+"the drop did not work": `dropDesk` (nothing in `src/bin/desktop.mjs` reads `WEV_DROP`, and the
+desktop window has no surface), `dropFolder` (the same cause plus one more — nothing maps a point to
+a row, because the window receives no pointer event at all), `persistsFile` (red for `dropDesk`'s
+reason and not a second one), and `persistsArrange` (`placed` is the VIEW's, keyed by publisher
+index). **A red tag NOT in `KNOWN_RED` is reported as a regression in something that worked**, and
+**the row a landing slice closes must be DELETED** — a stale allowance is exactly the defect
+`bench/m22-switch/firefox-shell.py` already asks to have removed.
+
+**The gate also detects the milestone that would break it and says so instead of scoring it.** Its
+icon reader is `.desk-icon`/`.desk-label` DOM nodes through `host.frames.get(deskWin).icons`, so a
+surfaced `WROLE_DESKTOP` window has nothing for it to read. It prints *"the desktop window (N) has
+no IconView: surfaced=[…]. If M25 surfaced it, THIS GATE needs re-pointing at the display list and
+the red above is mine, not the shell's"* and returns 1. Re-pointing means a page-published decoder
+in the shape `M19.listState`/`M23.blitReadback` set — **not a display-list reader of its own**.
+
+### What is owed, in files no M25 slice has owned, IN THE ORDER IT MUST LAND
+
+The deletion is blocked, and it is a real dependency rather than a deferral. `src/wm/winhost.mjs:31`
+imports `IconView`, so deleting `src/wm/desktop.mjs`'s view first takes **every page in the repo**
+down. And a `files` process cannot replace it yet: `grep -ci wrole_desktop src/bin/files.mjs` → **0**.
+
+1. **`src/bin/files.mjs` — the role half.** No `WROLE_DESKTOP`, no `setRole`, no `--desktop`.
+   Suppression must be BY THE ROLE, and `VIEW_TOP = CRUMB_H + HEAD_H` is a module `const` with
+   **123 geometry call sites across 21 files** reading from it, so it must be a process-global
+   default and never a new argument (constraint 323).
+2. **`src/wm/winhost.mjs` — one renderer per window, and it is TWO edits.** `#surface` retires
+   `entry.term` and `entry.surface` and **never `entry.icons`**, contradicting its own docstring —
+   *"two renderers for one window's inside is two places the same pixel can come from"*. And `#role`
+   installs an `IconView` over a live surface by destroying the surface. Whichever is chosen, `files`
+   must `setRole` BEFORE `win_surface` or `#role` must test `entry.surface`.
+   `#clientPointAt`'s docstring states a `WROLE_DESKTOP` window is neither surfaced nor text; a
+   surfaced desktop falsifies it and the comment must be corrected, not left.
+3. **Then the three record/wiring files** — `src/bin/desktop.mjs` (drop `WITEM_DESKTOP` and the
+   Desktop-folder listing loop; **keep** `WITEM_MENU`/`WITEM_JUMP`/`WITEM_TRAY`; do **not** reflow
+   `const HIDDEN_FROM_MENU = new Set([NAME]);`, which `--negative launcher-stale` patches verbatim
+   and requires exactly once), `src/wm/desktop.mjs` (`IconView` and the five now-duplicated pure
+   functions go; `setViewControls` moves with the view), and `www/shell.mjs` (`PROGRAMS.desktop`'s
+   argv; `sayState` reads `.desk-icon` DOM nodes and must read the display list).
+4. **`src/wm/aero.mjs`** — the `.desk-icon`/`.icon-view`/`.rubber`/`.shell-popup` styles go with the
+   removed feature, and the 92-px box against an 86-px pitch is a defect to fix on the way out.
+5. **`scripts/check.py`** — `--negative no-items` **loses its grip on the desktop's icons** once a
+   process draws them from the filesystem: dropping the published rows no longer empties the desktop.
+   `_NO_ITEMS_FAILS` is **19 labels** and measured **19 red / 38 intact** on `check_m14`'s 57 today;
+   the jump-list and start-menu clauses survive, so the control is **RESCOPED, not deleted**, and
+   `setDrawReaches` is the hook shape the registry already names. `check_m14`'s `icons` and
+   `mouse` proofs read `.desk-icon` nodes and become display-list clauses — the largest single piece.
+   **TWO clauses are implementation and are owed DELETION rather than re-pointing**: `hasView`, which
+   asserts `host.frames.get(desk).icons` is a truthy `IconView` and has no behavioural content at
+   all, and the `.desk-label` halo, which asserts a CSS `text-shadow`. Every other M14 clause — the
+   band, the ctrl-click, the drag, the grid snap, the nearest cell, the no-overlap, the survival
+   across a redraw — is BEHAVIOUR and survives, with its reading moving from `view.report().placed`
+   to `files`' `account.arranged`/`account.cells`, which is what the arranged mode was built for.
+   **No clause was weakened and none was touched.**
+6. **TWO CHECKS THIS MILESTONE OWES, per the fixed-bug-becomes-a-check rule.** (a) An icon past the
+   last cell must be REACHABLE — it is not today. (b) A `win-surface` on a `WROLE_DESKTOP` window
+   must leave exactly ONE renderer in the body — it does not today; measured through
+   `WinHost.handle`, the body then holds `canvases=1, icon-views=1, icons=5`.
+   `bench/m25-grid/probe.py`'s last two clauses are those checks in probe form, and both are named
+   verbatim in `www/m25.html`'s *"WHAT THIS PAGE DOES NOT PROVE"* list and in `check_m25`'s note.
+
+### What is NOT done, and what could not be determined
+
+- **The deletion. 0 lines removed.** Everything above in §What is owed.
+- **A `files` process taking `WROLE_DESKTOP` and surfacing END TO END is UNMEASURED.** The only
+  reading taken went through `WinHost.handle`, which is the page's half alone — no process asked for
+  that surface and the kernel was not told. **It is the first thing the next slice must MEASURE, not
+  assume.** The mechanism is sound kernel-side: `grep -n WROLE_DESKTOP src/kernel/calls.mjs` → 0
+  hits, and `WinMgr.surface` refuses only on a zero side and on the budget, so no kernel change is
+  needed.
+- **Whether a `WEV_CLIENT` currently reaches the desktop window's ring.** `Window.setBox` calls
+  `pushClient` with no guard on `surface`, so the record should already be queued — but
+  `src/bin/desktop.mjs` reads `WEV_RESIZE` (CELLS) and never `WEV_CLIENT`, and the ring was not read.
+  It decides whether the desktop process's size arrives in CELLS or DEVICE px, which is the unit
+  error that cost M16 a milestone.
+- **What the five synthetic shortcuts become.** All five live desktop icons are non-files,
+  `ensureDeskDir` forbids inventing files, and no argv-bearing shortcut object exists in the ABI.
+  Delete them, reverse the no-invented-files rule, or add a shortcut to userland's association
+  table — materially different options, not settled here.
+- **The keyboard comparison is READ, not measured.** `IconView.#key` and `files`' lane/page stepping
+  were compared by source. No keys were driven in either, so "the folder view's is better" is a
+  reading.
+- **`bench/m25-grid/probe.mjs` is now STALE AS A RIG.** It is 17 of 18 and the one red asserts the
+  nearest-free-cell rule has no counterpart in `FILES_METRICS` — true when the survey ran, false
+  since, and the probe's own diagnostic now LISTS `nearestFreeCell` among the candidates it scores
+  BAD. `bench/m19-hover/` is the precedent: the numbers stand, the re-run misleads.
+- **ONE FLAKE, OBSERVED ONCE AND NOT EXPLAINED.** The first `--negative leaves-its-tree` run of this
+  session came out **BROKEN with 0 expectations**: `www/m25.html` reported `state 'error'` —
+  *"timed out waiting for ready after spawning /src/bin/rm.mjs"* with `kernel faults: process 2
+  runtime: error`, inside `makeTree`. The immediate re-run was correct (1 red / 32 intact). A control
+  must be re-runnable, so this is worth a second look before M25 is called done; it may be the
+  interaction between `makeTree`'s clear-what-a-previous-run-left step and a tree a previous
+  `leave_tree=1` run deliberately kept.
+- **The full suite was NOT run by this slice.** Measured here: `m25` 33 green, `m14` 57 green,
+  `--negative no-items` 19/38, `--negative leaves-its-tree` 1/32. The other 28 checks were not
+  exercised, so no claim is made that the +500 lines in `src/bin/files.mjs` left `m19`, `m20`, `m21`
+  and `m23` — all of which drive `files` windows — untouched.
 
 ### D0 — RV32I interpreter + one real binary · 4 d
 

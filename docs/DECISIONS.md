@@ -941,6 +941,39 @@ rather than a new one, but it is the cost and it is not small.
 *Evidence: judgement, forced by two measurements. Constraints 223, 275; `MILESTONES.md` M14;
 `docs/research/09-hobbyist-os-actions.md` §4.*
 
+### Correction — M25 narrowed this a fifth time, and the TASKBAR half is untouched
+
+The paragraph above headed *"And a process could not draw one"* has been overtaken one milestone at
+a time, and this is the record of where it now stands. **M15** gave the display list `DL_TEXT`, so a
+process-drawn row can have a label. **M19** delivered hover as a buttonless `WPTR_MOVE` with
+`c = 0`, so "`WEV_POINTER` is only delivered while a button is down" is no longer true. **M20** gave
+any process `win_menu`, so a menu can outlive a button press without the process drawing a popup
+`.window-body`'s `overflow: hidden` would clip (constraint 308). **M23** gave it `DL_BLIT`, so a row
+can have a picture.
+
+**M25 cashed that in for the DESKTOP'S ICONS and for nothing else.** A desktop icon is a directory
+entry, and a directory entry needs no enumeration of anybody's windows — so the grid's arithmetic
+moved into `src/bin/files.mjs` as `FILES_METRICS`' arranged-cell functions, measured by
+`bench/m25-arrange/probe.mjs` (37 of 37) and driven by `scripts/check.py --only m25` (33
+expectations).
+
+**The decision's own conclusion about the TASKBAR is unchanged, and the distinction is load-bearing
+rather than diplomatic.** The Superbar needs cross-process window enumeration no ordinary client may
+have; that is the research's point and it still stands. The desktop's icons never needed it. The two
+were in one sentence because one milestone built both, not because one argument covered both.
+
+**AND THE START MENU, THE JUMP LISTS AND THE TRAY STAY IN `src/bin/desktop.mjs`, WHICH IS WHAT KEEPS
+THIS DECISION CHECKABLE AT ALL.** `--negative no-items` is the run that tells "the shell's contents
+are a process's" apart from a page drawing a hard-coded menu. Only `WITEM_DESKTOP` is a folder
+visualized; `WITEM_MENU`, `WITEM_JUMP` and `WITEM_TRAY` are genuinely the shell's content. Moving
+them would delete this decision's own evidence.
+
+**One figure in the paragraph above is stale and the corrected one is larger.** It reads *"thirteen
+expectations go red"* under `--negative no-items`. Measured on this tree:
+`python3 scripts/check.py --negative no-items` → **`m14 came out fail as required, with 19 red and
+38 intact`**, and `_NO_ITEMS_FAILS` declares 19 labels. The original is left as written, per this
+file's rule for a claim time has overtaken.
+
 ## Corrections on the record
 
 Two errors were made during planning and caught by critics. They are kept here because the record
@@ -1265,3 +1298,67 @@ parked or spinning, settled awaited, pixels exact.
 *Evidence: measured. `bench/m23-blit/results-headless.json`, `results-firefox.json`,
 `results-control-headless.json`; constraints 317, 318, 319; `docs/PRD-SHELL.md` R26;
 `docs/PLAN-SHELL.md` §M23; `MILESTONES.md` M23.*
+
+## D43 — the desktop IS a directory, drawn by the file manager's own grid
+
+> *"shouldnt the desktop be essentialyl jsut another folder that is visualized?"* — the owner, and
+> this decision is the answer.
+
+**Decided:** yes, and the answer is a DEDUPLICATION rather than a feature. The desktop's icons are
+`${std.sessionDir(env).dir}/Desktop` laid out by `src/bin/files.mjs`' own grid, in a window wearing
+`WROLE_DESKTOP`, with an ARRANGED mode so an icon stays where a reader put it.
+**Rejected:** keeping `src/wm/desktop.mjs`'s `IconView` as a second renderer of the same directory,
+and also rejected: pointing the desktop at the existing `VIEW_MEDIUM`.
+
+**WHAT WAS GENUINELY DUPLICATED, AND IT IS THE WHOLE GRID.** Both files answered "where does item
+`i` go" and "which item is at this point" with declared-inverse pairs — `#boxFor`/`#cellAt` on one
+side, `itemBox`/`itemAtPoint` on the other — and `CLAUDE.md` carried a single-source-of-truth row
+for EACH, which is that table admitting the defect it exists to prevent. One fact, two definitions.
+
+**WHAT WAS KEPT BECAUSE IT IS GENUINELY DIFFERENT, AND THERE ARE TWO THINGS.**
+
+1. **ARRANGED CELLS.** `IconView` held `placed`, so an icon stayed where it was dropped and a resize
+   re-laid the others out around it (constraint 284). `files`' grid was auto-layout by index and had
+   no equivalent, so a straight merge would have been a regression a reader notices on the first
+   drag. The arrangement landed on `FILES_METRICS` as `lanesIn`/`gridOf`/`cellKey`/`slotOfCell`/
+   `cellOfSlot`/`cellBox`/`boxOfCell`/`cellAtPoint`/`nearestFreeCell`/`arrangeCells`/`focusInBox`,
+   behind `--arrange`. **It is keyed by NAME and holds a CELL**, which is two requirements and not
+   one: `placed` was keyed by publisher index, so a `mkdir` that sorted a directory above an
+   arranged item moved an icon nobody touched (constraint 322).
+2. **THE SHELL'S OWN PUBLISHED ROWS.** `src/bin/desktop.mjs` publishes eight `WITEM_*` kinds and only
+   `WITEM_DESKTOP` is a folder visualized. The start menu, the jump lists and the tray are the
+   shell's content, they are what `--negative no-items` is pointed at, and they stay. D39's
+   correction carries this.
+
+**AND THE TWO GRIDS WERE NOT ONE GRID, WHICH IS WHY A SURVEY RAN BEFORE ANY SOURCE FILE WAS
+TOUCHED.** `bench/m25-grid/probe.mjs` found they disagree on fill order (the desktop fills DOWN a
+column, which is `FLOW_COLUMNS`' order and not any icon view's), on pitch (86×88 pad 8 against
+medium's 98×86 pad 6, and `cellHOf` cannot reach the 82 the desktop needs), on what a point map owes
+(the quantizer answered 19,947 of 19,947 points; the hit test refused 4,061 of them, by design), and
+on overflow (the desktop clips item 128 off screen at x = 1384; a folder scrolls it). Constraint 320
+carries all four. **The point maps are the one pair that must NOT be merged**: a drop quantizer owes
+an answer for every pixel, and a hit test must select nothing on paper.
+
+**WHAT THIS BUYS BY DELETION.** Drop-on-desktop becomes the same `WEV_DROP` branch a drop on any
+directory row already runs (M21), so the owner's second ask is answered with no new code; Ctrl+wheel
+between icon sizes and `WEV_CLIENT` come with the surface; and `src/bin/desktop.mjs`'s already-written
+`raiseMenu` becomes reachable — its own header recorded that path as dead because the window is not
+surfaced.
+
+**WHAT IT COSTS, AND THE COST IS IN THE HARNESS RATHER THAN IN `src/`.** `--negative no-items` loses
+its grip on the desktop's ICONS once a process draws them from the filesystem — dropping the published
+rows no longer empties the desktop — so that control is RESCOPED to the start menu and the jump lists,
+not deleted. `check_m14`'s `icons` and `mouse` proofs read `.desk-icon` DOM nodes and become
+display-list clauses. Two clauses are implementation and are owed deletion rather than re-pointing:
+`hasView`, which asserts that `host.frames.get(desk).icons` is a truthy `IconView` and has no
+behavioural content at all, and the `.desk-label` halo, which asserts a CSS `text-shadow`.
+
+**WHAT IS NOT YET DECIDED, AND IT IS NOT MINE TO DECIDE HERE.** Five of the desktop's live icons are
+synthetic shortcuts that are not files, `ensureDeskDir` forbids inventing files, and the ABI has no
+argv-bearing shortcut object. Deleting them, reversing the no-invented-files rule, and adding a
+shortcut to userland's association table are materially different options.
+
+*Evidence: measured, and the measurement came first. `bench/m25-grid/probe.mjs` 17 of 18 (the one
+red is the probe's own staleness — see `MILESTONES.md` §M25), `bench/m25-arrange/probe.mjs` 37 of 37,
+`bench/m25-grid/probe.py`, `scripts/check.py --only m25` 33 expectations in 8.57 s; constraints 320,
+321, 322, 323; D39's correction; `MILESTONES.md` M25.*

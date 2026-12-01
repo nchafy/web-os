@@ -269,6 +269,37 @@
 //   picture. It is counted in `account.thumbs` with the reason per path, and never in
 //   `account.refusals` — where it would be indistinguishable from a refused Delete.
 //
+// M25: AN ICON STAYS WHERE A READER PUT IT. The one thing `src/wm/desktop.mjs` could do and this
+// program could not, ported as a BEHAVIOUR rather than as code (`--arrange`, off by default).
+//
+//   AN ARRANGEMENT HOLDS A CELL AND NEVER A PIXEL (constraint 284), AND IS KEYED BY NAME. The cell
+//   is why a resize re-lays the arrangement out instead of stranding an item off the edge, and the
+//   name is why a `mkdir` that inserts a row above an arranged item does not move somebody else's
+//   icon — the same argument `reread` restores the SELECTION by name under. An item that leaves the
+//   listing loses its cell (`commitRows`), so a file created later with a name that was once
+//   arranged is not resurrected onto a square nobody chose for it.
+//
+//   THE GRID IS BOUNDED BY THE LISTING AND NOT BY THE VIEWPORT, which is the one place this
+//   deliberately parts from the desktop it is porting. `src/wm/desktop.mjs` bounds its grid by the
+//   view, and an icon past the last cell then sits inside an `overflow: hidden` element: drawn
+//   nowhere, clickable nowhere (measured in `bench/m25-grid/`: item 128 at x=1384 of a 1280 px box).
+//   `gridOf` bounds the runs by `ceil(n / lanes)` instead, so an arrangement is a PERMUTATION of the
+//   auto-layout's own cells — every cell is inside what the scroll can reach, and `contentLength`
+//   and `scrollMaxFor` answer for an arranged view without being told anything.
+//
+//   THE GESTURE WAS ALREADY HERE. A drag that begins on a row and ends over this window's own paper
+//   is M21's self-drop, which did nothing and said so. With `--arrange` it is the arrangement, so
+//   free placement needs no second arbitration at the press: the drag OUT still publishes, still
+//   reports its effect and still moves a file when it lands elsewhere.
+//
+//   WHAT THE ARRANGED MODE COSTS, STATED RATHER THAN HIDDEN. The visible set stops being an
+//   interval, so `paint` draws from a LIST of intersecting items and `visible()`'s interval is used
+//   by the unarranged path alone; the hit test becomes a scan of the drawn boxes rather than one
+//   division (`itemUnder`), which is a desktop's few dozen icons and not a 4,000-entry folder; the
+//   position statement says a COUNT, because `3-12 of 40` would claim the indexes between them; and
+//   `fillThumbs` still chooses its pictures off `visible()`, so an arranged item outside that
+//   interval keeps its TYPE ICON — a stated fallback and never a refusal (R26).
+//
 // WHAT THIS PROGRAM DOES NOT DO WITH `/dev/advance`: it does not read it. A column's width here is
 // a CSS-px constant, and the table is indexed in SURFACE px — so a column fitted to its widest cell
 // would be a width that moved with the display's ratio, which is the ratio-shaped defect that cost
@@ -285,7 +316,7 @@
 // is the clause the proof asserts. The precedent for a shipped flag whose only job is to put the
 // system into a state a check needs is `cfg.blurBudgetPx` and `scripts/serve.py --no-isolation`.
 //
-// FOURTEEN FLAGS EXIST ONLY TO BREAK THAT, as negative controls a check can re-run rather than source
+// FIFTEEN FLAGS EXIST ONLY TO BREAK THAT, as negative controls a check can re-run rather than source
 // mutations nobody re-runs (the precedent is `scripts/serve.py --no-isolation`):
 //
 //   --no-resurface      ignore `WEV_CLIENT` entirely. The pre-M16 program exactly: a backing store
@@ -346,6 +377,18 @@
 //                       barred. The silent-blank world: the clause asserting that a row with no
 //                       thumbnail still has an icon MUST fail, and the thumbnails that DID decode
 //                       are unmoved — so the control is scoped to the fallback alone.
+//   --arrange           PLACE FREELY: a drop back into this window's own listing puts the dragged
+//                       item on the cell it was dropped on, and it stays there across a re-read.
+//                       NOT a control and NOT a fixture — it is the MODE, which is off by default
+//                       because Explorer auto-arranges a folder and only the desktop lets a reader
+//                       choose. It arranges nothing in Details, which has no cell to arrange.
+//   --arrange-loose     ARRANGE, and hold the raw PIXEL the drop landed on instead of a cell —
+//                       constraint 284's defect restored, and the same world as
+//                       `src/wm/desktop.mjs`'s `snapToGrid` off. The clause asserting that a drop
+//                       landed exactly ON a cell MUST fail, and a narrowed window then re-flows
+//                       every auto cell around an item that did not move, so the overlap a cell
+//                       arrangement cannot produce is reachable. It IMPLIES `--arrange`: a control
+//                       whose world is the default world verifies nothing.
 //
 // None belongs on a prompt. A reader who passes one gets the bug the milestone removed.
 
@@ -990,6 +1033,185 @@ const itemAtPoint = (view, xCss, yCss, scroll, wCss, hCss) => {
   return run * lanes + lane;
 };
 
+/* ---- M25: AN ARRANGEMENT — THE CELL A READER PUT AN ITEM ON ------------------------------- */
+
+/**
+ * HOW MANY CELLS FIT ACROSS THE FLOW, for a window of this size — `lanesOf` without the pitches.
+ *
+ * It exists because every function below needs the lane count and none of them needs the two
+ * pitches, and a second `lanesOf(view, viewBox(w, h)).lanes` at each site is the arithmetic this
+ * file keeps in one place everywhere else.
+ */
+const lanesIn = (view, wCss, hCss) => lanesOf(view, viewBox(wCss, hCss)).lanes;
+
+/**
+ * THE GRID AN ARRANGEMENT MAY USE: the lanes a window has, and the runs THE LISTING ITSELF NEEDS.
+ *
+ * THE RUN BOUND IS `ceil(n / lanes)` AND THAT IS THE WHOLE REASON AN ARRANGED FOLDER STAYS
+ * REACHABLE. `src/wm/desktop.mjs` bounds its grid by the VIEWPORT, and an icon past the last cell
+ * then sits at an x inside an `overflow: hidden` view — drawn nowhere and clickable nowhere
+ * (measured: item 128 at x=1384 in a 1280 px box). Bounding by the listing instead makes an
+ * arrangement a PERMUTATION of the auto-layout's own cells, so `contentLength` and `scrollMaxFor`
+ * answer for an arranged view without being told about it, and no cell is outside what the scroll
+ * can reach.
+ *
+ * At least one run, because an empty listing still has a grid a drop can be quantized into.
+ */
+const gridOf = (view, n, wCss, hCss) => {
+  const lanes = lanesIn(view, wCss, hCss);
+  return { lanes, runs: Math.max(1, Math.ceil(Math.max(0, n) / lanes)) };
+};
+
+/** A cell's key, for the occupancy sets below. ONE spelling, because two of them is two opinions
+ *  about whether `{lane: 1, run: 0}` and `{run: 0, lane: 1}` are the same square. */
+const cellKey = (cell) => `${cell.lane},${cell.run}`;
+
+/**
+ * A CELL AND ITS AUTO-LAYOUT SLOT, in both directions — DECLARED INVERSES.
+ *
+ * `itemBox` lays item `i` out at `lane = i % lanes, run = floor(i / lanes)`, so a cell IS a slot
+ * number in disguise and this is that identity written down once. It is what lets `cellBox` be
+ * `itemBox` rather than a second spelling of it: an arranged cell is on exactly the pixels the
+ * auto-layout would have used for the item that sits there.
+ */
+const slotOfCell = (cell, lanes) => cell.run * lanes + cell.lane;
+const cellOfSlot = (slot, lanes) => ({ lane: slot % lanes, run: Math.floor(slot / lanes) });
+
+/** WHERE A CELL IS, CSS px — `itemBox` AT THE CELL'S OWN SLOT and nothing else, so an arranged
+ *  item and an auto-laid-out one cannot disagree about where a square is. */
+const cellBox = (view, cell, scroll, wCss, hCss) =>
+  itemBox(view, slotOfCell(cell, lanesIn(view, wCss, hCss)), scroll, wCss, hCss);
+
+/**
+ * WHERE AN ARRANGEMENT ENTRY IS, CSS px — a CELL, or the raw point `--arrange-loose` stored.
+ *
+ * A LOOSE ENTRY HOLDS CONTENT COORDINATES and the offset comes off the mode's own axis, the same
+ * division `bandCorner` makes: a pixel held in window coordinates would slide across the content
+ * as soon as the list scrolled.
+ */
+const boxOfCell = (view, cell, scroll, wCss, hCss) => {
+  if (!cell.loose) return cellBox(view, cell, scroll, wCss, hCss);
+  const onX = axisOf(view) === "x";
+  return {
+    x: cell.x - (onX ? scroll : 0),
+    y: cell.y - (onX ? 0 : scroll),
+    w: view.cellW,
+    h: cellHOf(view),
+  };
+};
+
+/**
+ * THE CELL A DROP ASKED FOR — ROUNDED and CLAMPED, so every point in the window answers one.
+ *
+ * IT IS NOT `itemAtPoint`'S INVERSE AND MUST NOT BE CONFUSED WITH IT. `itemAtPoint` is a HIT TEST:
+ * it floors, and a press in a gutter must select nothing (`-1`). This is a QUANTIZER: a drop has
+ * already happened and owes an answer for every pixel, so a point past a cell's midpoint takes the
+ * next cell — which is what makes a short nudge read as "it snapped back" rather than as a move
+ * that half happened — and a point outside the grid is clamped into it rather than refused.
+ * `src/wm/desktop.mjs`'s `cellAtPoint` is the same pair of decisions and the reason is recorded
+ * there too; the survey in `bench/m25-grid/` measured that the two functions answer differently on
+ * 4,061 of 19,947 sampled points, which is this distinction as a number.
+ *
+ * `null` IN THE `rows` FLOW, because Details has no cell to arrange: one item per line is the
+ * layout, and a caller that quantized a row into a lane would be inventing a grid.
+ */
+const cellAtPoint = (view, xCss, yCss, scroll, wCss, hCss, n) => {
+  if (view.flow === FLOW_ROWS) return null;
+  const box = viewBox(wCss, hCss);
+  const { lanes, pitchW, pitchH } = lanesOf(view, box);
+  const { runs } = gridOf(view, n, wCss, hCss);
+  const onX = view.flow === FLOW_COLUMNS;
+  const across = Math.round((xCss + (onX ? scroll : 0) - PAD) / pitchW);
+  const down = Math.round((yCss + (onX ? 0 : scroll) - (box.y + PAD)) / pitchH);
+  const lane = onX ? down : across;
+  const run = onX ? across : down;
+  return {
+    lane: Math.min(Math.max(lane, 0), lanes - 1),
+    run: Math.min(Math.max(run, 0), runs - 1),
+  };
+};
+
+/**
+ * THE NEAREST FREE CELL TO THE ONE A DROP ASKED FOR, by Euclidean distance over `lane`/`run`.
+ *
+ * TWO ITEMS MUST NOT SHARE A SQUARE: a drop that silently overlapped would hide an item the
+ * keyboard can still reach, and the label underneath would be unreadable. `taken` is a set of
+ * `cellKey`s.
+ *
+ * DETERMINISTIC, AND THE TIE-BREAK IS THE LOWER SLOT — the earlier cell in the flow's own fill
+ * order, which `slotOfCell` already defines. A check asserts WHICH cell a given drop takes, and
+ * "whichever the scan found first" is not a rule (`src/wm/desktop.mjs`'s `nearestFreeCell` says the
+ * same thing about the same decision).
+ *
+ * A FULL GRID KEEPS THE ASKED-FOR CELL, because refusing the drop loses the gesture and there is no
+ * free square to honour it with. That arm is a property of this function rather than a state the
+ * drop gesture can reach: `gridOf` sizes the grid to the listing, so `lanes * runs >= n` and one
+ * cell is always free — the item being moved has just vacated its own.
+ */
+const nearestFreeCell = (want, taken, grid) => {
+  if (!taken.has(cellKey(want))) return want;
+  let best = null;
+  for (let run = 0; run < grid.runs; run += 1) {
+    for (let lane = 0; lane < grid.lanes; lane += 1) {
+      if (taken.has(cellKey({ lane, run }))) continue;
+      const d = (lane - want.lane) ** 2 + (run - want.run) ** 2;
+      if (!best || d < best.d) best = { cell: { lane, run }, d };
+    }
+  }
+  return best ? best.cell : want;
+};
+
+/**
+ * THE WHOLE LAYOUT UNDER AN ARRANGEMENT: one cell per name, index-aligned with `names`.
+ *
+ * `held` IS KEYED BY NAME AND HOLDS A CELL, WHICH IS CONSTRAINT 284 AND THE RE-LIST RULE AT ONCE.
+ * A pixel-held arrangement is why the desktop's icons used to sit between cells and drift on a
+ * resize; an INDEX-keyed one is the defect `reread` already removed for the selection — a `mkdir`
+ * inserts a row above every arranged item, and an index would move somebody else's icon.
+ *
+ * THE ARRANGED CELLS ARE RESERVED FIRST, IN LISTING ORDER, AND THE REST FALL INTO THE FREE SLOTS.
+ * Without the reservation an arranged item and an auto-laid-out one are given the same square — two
+ * items in one place and one label unreadable — which is the state snapping to a grid makes
+ * reachable, since an un-snapped drop never landed exactly on a cell.
+ *
+ * A LANE OR RUN THE WINDOW NO LONGER HAS IS CLAMPED FOR THE DRAWING AND NOT IN `held`, so
+ * narrowing the window and widening it again returns an item to the cell its reader chose. A
+ * collision made by that clamp is resolved by `nearestFreeCell`, which is why a resize cannot
+ * stack two items.
+ *
+ * EVERY CELL IT RETURNS IS INSIDE THE GRID AND DISTINCT: `lanes * runs >= names.length`, the
+ * reserved cells are distinct by `nearestFreeCell`, and the fill never revisits a slot — so the
+ * scan cannot run out of free slots before the names run out.
+ */
+const arrangeCells = (view, names, held, wCss, hCss) => {
+  const grid = gridOf(view, names.length, wCss, hCss);
+  const out = new Array(names.length).fill(null);
+  const taken = new Set();
+  names.forEach((name, i) => {
+    const want = held.get(name);
+    if (!want) return;
+    if (want.loose) {
+      out[i] = { ...want };
+      return;
+    }
+    const got = nearestFreeCell({
+      lane: Math.min(want.lane, grid.lanes - 1),
+      run: Math.min(want.run, grid.runs - 1),
+    }, taken, grid);
+    taken.add(cellKey(got));
+    out[i] = got;
+  });
+  let next = 0;
+  for (let i = 0; i < names.length; i += 1) {
+    if (out[i]) continue;
+    while (taken.has(cellKey(cellOfSlot(next, grid.lanes)))) next += 1;
+    out[i] = cellOfSlot(next, grid.lanes);
+    taken.add(cellKey(out[i]));
+    next += 1;
+  }
+  return out;
+};
+
 /**
  * HOW FAR THE CONTENT RUNS ALONG THE SCROLL AXIS, CSS px, measured from the viewport's own edge.
  *
@@ -1044,16 +1266,20 @@ const laneStepFor = (view, wCss, hCss) =>
  * its own box inset by the same one pixel, for the same reason — a row that is both selected and
  * focused shows both marks.
  */
-const focusBoxFor = (view, i, scroll, wCss, hCss) => {
-  if (view.flow === FLOW_ROWS) return focusBox(i, scroll, wCss);
-  const cell = itemBox(view, i, scroll, wCss, hCss);
-  return {
-    x: cell.x + FOCUS_INSET,
-    y: cell.y + FOCUS_INSET,
-    w: Math.max(0, cell.w - FOCUS_INSET * 2),
-    h: Math.max(0, cell.h - FOCUS_INSET * 2),
-  };
-};
+const focusBoxFor = (view, i, scroll, wCss, hCss) =>
+  (view.flow === FLOW_ROWS
+    ? focusBox(i, scroll, wCss)
+    : focusInBox(itemBox(view, i, scroll, wCss, hCss)));
+
+/** A CELL'S RING FROM THE CELL'S OWN BOX. Apart from `focusBoxFor` because an ARRANGED item's box
+ *  is not `itemBox`'s, and the ring must be the inset of the rectangle the item was DRAWN in or the
+ *  cursor marks a square the reader is not looking at (M25). */
+const focusInBox = (box) => ({
+  x: box.x + FOCUS_INSET,
+  y: box.y + FOCUS_INSET,
+  w: Math.max(0, box.w - FOCUS_INSET * 2),
+  h: Math.max(0, box.h - FOCUS_INSET * 2),
+});
 
 /**
  * THE ITEMS A BAND TOUCHES in `view`, by intersection. `bandRows` IS CALLED for the `rows` flow.
@@ -1062,14 +1288,19 @@ const focusBoxFor = (view, i, scroll, wCss, hCss) => {
  * other, which is what lets a band keep hold of what it was drawn over while the list scrolls — so
  * the comparison is made against each cell AT OFFSET ZERO, which is what `itemBox(view, i, 0, …)`
  * is. A band compared against the scrolled boxes would select whatever slid under it.
+ *
+ * M25: `cells` IS AN ARRANGEMENT and the comparison is then against the box the item was DRAWN in.
+ * Omitted — every caller before M25 — it is the auto-layout, unchanged. A band that intersected the
+ * auto cells of an arranged view would select the items a reader's icons USED to sit on.
  */
-const bandItems = (view, band, n, wCss, hCss) => {
+const bandItems = (view, band, n, wCss, hCss, cells = null) => {
   if (view.flow === FLOW_ROWS) return bandRows(band, n, wCss);
   const r = bandBox(band);
   const hit = new Set();
   if (r.w <= 0 || r.h <= 0) return hit;
   for (let i = 0; i < n; i += 1) {
-    const cell = itemBox(view, i, 0, wCss, hCss);
+    const cell = cells ? boxOfCell(view, cells[i], 0, wCss, hCss)
+      : itemBox(view, i, 0, wCss, hCss);
     if (r.x < cell.x + cell.w && r.x + r.w > cell.x
       && r.y < cell.y + cell.h && r.y + r.h > cell.y) hit.add(i);
   }
@@ -1590,6 +1821,20 @@ export const FILES_METRICS = Object.freeze({
   FLOW_ROWS, FLOW_GRID, FLOW_COLUMNS,
   cellHOf, lanesOf, axisOf, itemBox, itemAtPoint, contentLength, scrollMaxFor, pageStepFor,
   laneStepFor, focusBoxFor, bandItems,
+  /* M25. THE ARRANGEMENT'S ARITHMETIC, for `rowTop`'s reason and one of its own: a check asserting
+   * that a dropped item landed on a CELL has to name which cell, and a driver that restated the
+   * quantizer would assert the wrong square at every window width but the one it was written at.
+   *
+   * `cellOfSlot`/`slotOfCell` are DECLARED INVERSES, and `cellBox` is `itemBox` at the cell's slot
+   * — so a driver can check an arranged box against the auto-layout box of the item that would
+   * otherwise be there, which is the identity that keeps the two layouts one arithmetic.
+   *
+   * `cellAtPoint` IS A QUANTIZER AND `itemAtPoint` IS A HIT TEST, and they are exported side by
+   * side on purpose: one rounds and clamps and answers for every point, the other floors and
+   * refuses the gutter. A driver that used the wrong one would aim a drop with a hit test and read
+   * `-1` for a gesture that landed. */
+  lanesIn, gridOf, cellKey, slotOfCell, cellOfSlot, cellBox, boxOfCell, cellAtPoint,
+  nearestFreeCell, arrangeCells, focusInBox,
   /* M23. THE ADDRESS STRIP AND THE SEARCH FIELD, for `rowTop`'s reason and one more: `HEADER_MID`
    * and `CRUMB_MID` exist so that nothing outside this process has to halve `VIEW_TOP` to name a
    * band. That arithmetic was right while the column header was the only thing above the viewport
@@ -1729,6 +1974,22 @@ export async function run(env) {
   let noThumbs = false;
   let thumbNoFallback = false;
   let noDrainMs = 0;
+  /**
+   * M25's PAIR, and only the second of them is a control.
+   *
+   * `arranging` is the MODE: free placement, where a drop back into this window's own listing moves
+   * the item to the cell it was dropped on instead of doing nothing. It is off by default because
+   * Explorer auto-arranges a folder and only the DESKTOP lets a reader put an icon where they want
+   * it — and with it off, not one arithmetic in this file changes (`cellsNow` answers `null` and
+   * every call site is the pre-M25 path).
+   *
+   * `arrangeLoose` is the control: the arrangement holds the raw PIXEL the drop landed on instead of
+   * a cell, which is constraint 284's defect restored — items between cells, and a resize that
+   * strands them where the reflowed neighbours now overlap them. `src/wm/desktop.mjs`'s
+   * `viewControls.snapToGrid` is the same world and the precedent for keeping it.
+   */
+  let arranging = false;
+  let arrangeLoose = false;
   /** `--bin`: open the Bin rather than the session tree. Resolved AFTER the options, because
    *  where the Bin is comes from `binDirIn` and not from the caller. */
   let openBin = false;
@@ -1770,6 +2031,11 @@ export async function run(env) {
       if (arg === "--stale-listing") { staleListing = true; continue; }
       if (arg === "--no-thumbs") { noThumbs = true; continue; }
       if (arg === "--thumb-no-fallback") { thumbNoFallback = true; continue; }
+      if (arg === "--arrange") { arranging = true; continue; }
+      /* THE CONTROL IMPLIES THE MODE. `--arrange-loose` alone must not be a run with no arrangement
+       * at all: a control whose world is the default world moves no expectation and verifies
+       * nothing (CLAUDE.md). */
+      if (arg === "--arrange-loose") { arranging = true; arrangeLoose = true; continue; }
       if (arg === "--view") {
         const raw = args[i + 1];
         if (raw === undefined || !VIEW_BY_ID[raw]) {
@@ -1964,6 +2230,20 @@ export async function run(env) {
      */
     view: view.id, viewLabel: view.label, viewFlow: view.flow, viewAxis: axisOf(view),
     viewSwitches: 0, viewFrom: openView ? "argv" : "default", lanes: 1, viewsRemembered: 0,
+    /* M25. THE ARRANGEMENT, IN THREE READINGS THAT CANNOT STAND IN FOR EACH OTHER.
+     *
+     * `arranging` is whether this window places freely AT ALL, which a check needs in order to tell
+     * "the drop did nothing" from "the mode is off" — the Details flow makes the flag and the
+     * behaviour two different facts (`arrangeable`).
+     *
+     * `arranged` is what a READER chose: one entry per name they dropped. `cells` is where
+     * EVERYTHING sits, auto-laid-out items included, as the last frame drew it. A check asserting
+     * "the dropped item took that square" reads the first; one asserting "and nothing else moved
+     * onto it" reads the second, and a single field would make those one claim.
+     *
+     * `arrangements` counts the gestures, because an arrangement that resolved to the cell the item
+     * was already on is invisible in both lists. */
+    arranging, arrangeLoose, arranged: [], cells: [], arrangements: 0,
     /* M23. THE ADDRESS STRIP AND THE SEARCH.
      *
      * `crumbs` IS THE TRAIL AS DRAWN, label and path per segment, so a check asserts that pressing
@@ -2327,6 +2607,121 @@ export async function run(env) {
     account.menuInSurfaceAt = null;
   };
 
+  /* ---- M25: THE ARRANGEMENT ----------------------------------------------------------------- */
+
+  /**
+   * NAME -> THE CELL A READER DROPPED THIS ITEM ON. Empty unless `--arrange`.
+   *
+   * KEYED BY NAME, WHICH IS THE WHOLE OF THE RE-LIST RULE. `reread` restores the selection by name
+   * for the same reason and says why: index order is exactly what a mutation moves, so an
+   * index-keyed arrangement would move an icon a reader never touched when a `mkdir` inserted a row
+   * above it. An item that is GONE from the listing loses its entry (`commitRows`), so nothing is
+   * resurrected by a name coming back — and an item that SURVIVES keeps its cell.
+   *
+   * IT HOLDS A CELL AND NEVER A PIXEL (constraint 284), except under `--arrange-loose`, which is
+   * what that control is.
+   */
+  const held = new Map();
+
+  /** WHETHER THIS WINDOW ARRANGES AT ALL: the mode, AND a flow with cells in it. Details is one item
+   *  per line and has no square to put anything on, so `--arrange --view details` arranges nothing
+   *  rather than inventing a grid. A FUNCTION because `view` changes under a view switch. */
+  const arrangeable = () => arranging && view.flow !== FLOW_ROWS;
+
+  /**
+   * THE LAYOUT NOW: one cell per visible row, or `null` for "the auto-layout, unchanged".
+   *
+   * `null` IS THE PRE-M25 PATH AND NOT AN ABSENCE. Every caller branches on it, so a run without
+   * `--arrange` reaches exactly the arithmetic it reached before — which is what keeps the seven
+   * checks that drive this program reading the same numbers.
+   *
+   * RECOMPUTED PER CALL, O(rows). The band already costs that per sample and the arrangement is a
+   * desktop's few dozen icons; a cached layout would need invalidating on the listing, the sort, the
+   * query, the window box and every drop, and a stale one puts a press on the wrong item.
+   */
+  const cellsNow = () => (arrangeable()
+    ? arrangeCells(view, rows.map((r) => r.name), held, clientW, clientH)
+    : null);
+
+  /** WHERE ITEM `i` IS DRAWN, CSS px — the ONE box the drawing, the hit test, the band and the
+   *  cursor's ring all read, under an arrangement and without one. `cells` is `cellsNow()`'s answer
+   *  and `at` the offset to take off: the band and the reveal ask at ZERO, because they reason about
+   *  where the content IS. */
+  const boxOfItem = (i, cells, at = scroll) => (cells
+    ? boxOfCell(view, cells[i], at, clientW, clientH)
+    : itemBox(view, i, at, clientW, clientH));
+
+  /**
+   * THE ITEM UNDER A CSS-PX POINT IN AN ARRANGED VIEW, or `-1` — `boxOfItem`'S PARTNER.
+   *
+   * IT TESTS THE BOX THE ITEM WAS DRAWN IN, which is a stronger pairing than the arithmetic inverse
+   * `itemAtPoint`/`itemBox` make: under an arrangement there is no formula from a point to an item,
+   * because the mapping is a permutation the reader chose. The gutter still belongs to neither
+   * item, for `itemAtPoint`'s own reason — a press in the gap selects nothing.
+   *
+   * THE LOWEST INDEX WINS AN OVERLAP. Cells cannot overlap, so this only decides the
+   * `--arrange-loose` world, where the overlap IS the defect the control restores.
+   */
+  const itemUnder = (xCss, yCss, cells) => {
+    for (let i = 0; i < rows.length; i += 1) {
+      const b = boxOfItem(i, cells);
+      if (xCss >= b.x && xCss < b.x + b.w && yCss >= b.y && yCss < b.y + b.h) return i;
+    }
+    return -1;
+  };
+
+  /** THE ARRANGEMENT AS SOMETHING A CHECK CAN READ: one entry per arranged NAME, in the order they
+   *  were arranged. A LAYOUT is a different reading and is `account.cells`, written by `paint`,
+   *  because what every item sits on is a function of the window and only the frame knows that. */
+  const reportArrangement = () => {
+    account.arranged = [...held].map(([name, cell]) => ({ name, ...cell }));
+  };
+
+  /**
+   * A DROP BACK INTO THIS WINDOW PUTS THE DRAGGED ITEM ON THE CELL IT WAS DROPPED ON.
+   *
+   * THE CELL IS THE NEAREST FREE ONE TO THE CELL THE DROP ASKED FOR, and the occupancy is every
+   * OTHER item's cell as the frame has them — so the item can take the square it was dropped on
+   * when that square is free, and cannot be given one that is not.
+   *
+   * `held` IS WRITTEN HERE AND NOWHERE ELSE, which is the half of `src/wm/desktop.mjs`'s rule that
+   * matters without a DOM ghost to drag: the arrangement is what the item LANDED on, so nothing
+   * about a gesture in flight can become one.
+   *
+   * `--arrange-loose` STORES THE POINT, in content coordinates on the mode's own axis. A window
+   * narrowed after that re-flows every auto cell around a pixel that did not move, and the reader
+   * is left with an item overlapping its neighbours — constraint 284's defect, restored.
+   */
+  const arrangeDrop = (xCss, yCss) => {
+    if (!arrangeable() || !dragged) return false;
+    const i = rows.findIndex((r) => r.name === dragged.name);
+    // AN ITEM THAT LEFT THE LISTING MID-GESTURE GETS NO CELL. A name with no row is exactly what
+    // `commitRows` prunes, so writing one here would put back what the prune exists to drop.
+    if (i < 0) return false;
+    if (arrangeLoose) {
+      const onX = axisOf(view) === "x";
+      held.set(dragged.name, {
+        x: Math.round(xCss + (onX ? scroll : 0)),
+        y: Math.round(yCss + (onX ? 0 : scroll)),
+        loose: true,
+      });
+      env.std.say(env, `${NAME}: ${dragged.name} left loose at `
+        + `${held.get(dragged.name).x},${held.get(dragged.name).y}\n`);
+    } else {
+      const cells = cellsNow();
+      const taken = new Set();
+      cells.forEach((cell, k) => { if (k !== i && !cell.loose) taken.add(cellKey(cell)); });
+      const got = nearestFreeCell(
+        cellAtPoint(view, xCss, yCss, scroll, clientW, clientH, rows.length),
+        taken, gridOf(view, rows.length, clientW, clientH));
+      held.set(dragged.name, got);
+      env.std.say(env, `${NAME}: ${dragged.name} arranged at lane ${got.lane} run ${got.run}\n`);
+    }
+    account.arrangements += 1;
+    reportArrangement();
+    return true;
+  };
+
   /* ---- THE SCROLL OFFSET, WHICH IS WHAT M17 ADDED ------------------------------------------ */
 
   /** How far down the list the viewport sits, CSS px. FRACTIONAL ON PURPOSE: a notch is surface px
@@ -2495,6 +2890,11 @@ export async function run(env) {
      * In a grid the `x` decides which lane, so the parameter is real; it defaults to `PAD` so the
      * callers that have only a `y` (the drop, which carries one point) keep working in Details and
      * find the first lane in a grid, which is the only lane a single-coordinate caller can mean. */
+    /* M25. AN ARRANGED VIEW HAS NO POINT->INDEX FORMULA, because the mapping is the reader's own
+     * permutation — so the hit test asks `itemUnder`, which tests the boxes the items were DRAWN
+     * in. `cellsNow()` is `null` without `--arrange` and this is the pre-M25 line. */
+    const cells = cellsNow();
+    if (cells) return itemUnder(xCss, yCss, cells);
     const i = itemAtPoint(view, xCss, yCss, scroll, clientW, clientH);
     return i >= 0 && i < rows.length ? i : -1;
   };
@@ -2585,6 +2985,17 @@ export async function run(env) {
   const commitRows = (built) => {
     allRows = built;
     rows = query === "" ? built : built.filter((r) => searchMatch(r.name, query));
+    /* M25. AN ARRANGEMENT IS PRUNED TO WHAT THE DIRECTORY STILL HOLDS, AND AGAINST `allRows` AND
+     * NEVER `rows`. A name that is GONE must lose its cell — otherwise a file created with that
+     * name later is resurrected onto a square its reader never chose, which is the distinction M21's
+     * F5 clause already draws for the selection. A name merely FILTERED AWAY by a search is still
+     * in the directory, so pruning against the filtered list would lose a reader's arrangement for
+     * as long as they had a query typed. */
+    if (held.size > 0) {
+      const there = new Set(allRows.map((r) => r.name));
+      for (const name of [...held.keys()]) if (!there.has(name)) held.delete(name);
+      reportArrangement();
+    }
     account.query = query;
     account.matched = rows.length;
     account.listed = allRows.length;
@@ -3212,9 +3623,11 @@ export async function run(env) {
   /**
    * ONE GRID OR LIST CELL: a picture, and the name under it or beside it.
    *
-   * THE CELL IS `itemBox` AND NOTHING ELSE, so what a press finds and what a reader sees are one
-   * rectangle — `itemAtPoint` is its declared inverse, and a drawing that laid a cell out with
-   * arithmetic of its own is how a click comes to select the file next door.
+   * THE CELL IS HANDED IN AND NEVER WORKED OUT HERE, so what a press finds and what a reader sees
+   * are one rectangle: `paint` reads it from `boxOfItem` and so does the hit test, and a drawing
+   * that laid a cell out with arithmetic of its own is how a click comes to select the file next
+   * door. Without an arrangement `boxOfItem` is `itemBox`, whose declared inverse is `itemAtPoint`;
+   * with one it is the cell the reader chose and `itemUnder` is the partner (M25).
    *
    * THE ICON IS CENTRED WHEN THE LABEL IS BELOW IT and flush left when the label is beside it,
    * which is Windows' own pair of arrangements: icons under centred names read as a grid, icons
@@ -3228,8 +3641,7 @@ export async function run(env) {
    * Explorer's Tiles view adds over Medium icons, and what makes a large grid usable at all: a
    * picture with no words under it cannot say whether it is 2 KB or 2 MB.
    */
-  const cellItem = (rowOps, i, row, selected) => {
-    const cell = itemBox(view, i, scroll, clientW, clientH);
+  const cellItem = (rowOps, i, row, selected, cell) => {
     /* THE BAND IS THE WHOLE CELL, which is what a selected tile looks like in Explorer and is also
      * the only shape a reader can tell from a hover: the cells have gutters between them, so a band
      * narrower than the cell would read as a second kind of mark. */
@@ -3275,7 +3687,9 @@ export async function run(env) {
     }
     if (selected) stroke(rowOps, cell.x, cell.y, cell.w, cell.h, OUTLINE);
     if (i === focus) {
-      const ring = focusBoxFor(view, i, scroll, clientW, clientH);
+      // THE RING IS THE INSET OF THE CELL THIS ITEM WAS DRAWN IN, which is what `focusBoxFor`
+      // computes for the auto-layout and what an arrangement needs instead of it (M25).
+      const ring = focusInBox(cell);
       stroke(rowOps, ring.x, ring.y, ring.w, ring.h, selected ? INK_SELECTED : FOCUS_RING);
     }
   };
@@ -3308,6 +3722,27 @@ export async function run(env) {
     const clipRect = clipOp();
     const { first, last } = visible();
     const cols = columnBoxes(clientW);
+    /**
+     * M25. THE ARRANGEMENT, AND THE DRAWN SET IT MAKES NON-CONTIGUOUS.
+     *
+     * `visible()` returns an INTERVAL and says in its own docstring that the interval holds only
+     * because a lane fills before the layout wraps. An arrangement breaks that: item 0 can sit in
+     * the last run. So an arranged view is drawn from a LIST of indexes whose boxes intersect the
+     * viewport, and `order === null` is the interval path every run without `--arrange` takes.
+     */
+    const cells = cellsNow();
+    /* NAMED `viewRect` AND NOT `box`, for the reason `clipRect` is not `clip`: the column-header
+     * loop below binds `box` per column, and two spellings of one word in one function is how a
+     * reader comes to believe the wrong rectangle was intersected. */
+    const viewRect = FILES_METRICS.viewBox(clientW, clientH);
+    const order = cells
+      ? rows.reduce((keep, _row, i) => {
+        const b = boxOfItem(i, cells);
+        if (b.x < viewRect.x + viewRect.w && b.x + b.w > viewRect.x
+          && b.y < viewRect.y + viewRect.h && b.y + b.h > viewRect.y) keep.push(i);
+        return keep;
+      }, [])
+      : null;
 
     /* THE STATUS STRIP, BEFORE THE CLIP, because it sits BELOW the viewport and a canvas clip only
      * ever intersects — drawn after the clip it would be cut away entirely.
@@ -3327,9 +3762,12 @@ export async function run(env) {
      *
      * THE SELECTION COUNT IS A SEPARATE RUN so neither reading can be mistaken for the other by
      * something matching text — and `N selected` matches neither of that page's two regexes. */
-    const drawn = clipRect ? Math.max(0, last - first + 1) : 0;
+    const drawn = clipRect ? (order ? order.length : Math.max(0, last - first + 1)) : 0;
+    /* M25. AN ARRANGED VIEW SAYS A COUNT AND NOT A RANGE, because the items on screen are a SET and
+     * `3-12 of 40` would claim every index between them. The unarranged sentence is untouched, which
+     * is what `www/m18.html`'s `positionLine` reads. */
     const place = maxScroll() > 0 && drawn > 0
-      ? `${first + 1}-${last + 1} of ${rows.length}`
+      ? (order ? `${drawn} of ${rows.length}` : `${first + 1}-${last + 1} of ${rows.length}`)
       : `${rows.length} item${rows.length === 1 ? "" : "s"}`;
     const footY = clientH - FOOT_H + 4;
     fill(ops, 0, clientH - FOOT_H, clientW, 1, HEAD_RULE);
@@ -3501,9 +3939,15 @@ export async function run(env) {
     // NO CLIP, NO ROWS: `first - 1` is an empty range, and it is the ONE place that decision is
     // taken — a row drawn outside a viewport this program could not name would paint the header.
     const lastDrawn = clipRect ? last : first - 1;
+    /* M25. THE DRAWN SET AS A COUNT AND AN INDEX, so the loop and the cap arithmetic are the same
+     * two lines for both layouts. `order` null is `first + k`, which is exactly the indexes the
+     * interval loop walked. */
+    const list = order && clipRect ? order : null;
+    const toDraw = list ? list.length : Math.max(0, lastDrawn - first + 1);
     let shown = 0;
     let capped = 0;
-    for (let i = first; i <= lastDrawn; i += 1) {
+    for (let k = 0; k < toDraw; k += 1) {
+      const i = list ? list[k] : first + k;
       const row = rows[i];
       const selected = sel.has(i);
       /* ONE ITEM IS BUILT APART AND THEN MEASURED, WHICH IS WHAT `DL_MAX_OPS` COSTS. A batch over
@@ -3524,10 +3968,10 @@ export async function run(env) {
       const pictureWas = drewPictures;
       const iconWas = drewIcons;
       if (view.flow === FLOW_ROWS) detailRow(rowOps, i, row, selected, cols);
-      else cellItem(rowOps, i, row, selected);
+      else cellItem(rowOps, i, row, selected, boxOfItem(i, cells));
       // ONE op of headroom is kept for the band below, which is two ops and is drawn at most once.
       if (ops.length + rowOps.length + 2 > DL_MAX_OPS) {
-        capped = lastDrawn - i + 1;
+        capped = toDraw - k;
         drewPictures = pictureWas;
         drewIcons = iconWas;
         break;
@@ -3535,7 +3979,13 @@ export async function run(env) {
       ops.push(...rowOps);
       shown += 1;
     }
-    account.firstRow = shown > 0 ? first : 0;
+    /* M25. THE LAYOUT THE FRAME USED, name and cell per item — the one reading that says where
+     * everything sits, including the items nobody arranged. It is written by `paint` and not by the
+     * drop because which cell an auto item falls into depends on the window's width, and this is
+     * the one place that is known to be the width the reader is looking at. */
+    if (cells) account.cells = rows.map((r, k) => ({ name: r.name, ...cells[k] }));
+    // THE FIRST ITEM DRAWN, which under an arrangement is the first of the SET and not `first`.
+    account.firstRow = shown > 0 ? (list ? list[0] : first) : 0;
     account.shownRows = shown;
     account.thumbs.drewPictures = drewPictures;
     account.thumbs.drewIcons = drewIcons;
@@ -3700,7 +4150,9 @@ export async function run(env) {
      * cell's extent are all read off the mode's geometry at offset ZERO, because the arithmetic is
      * about where the content IS and not about where it currently sits. */
     const axis = axisOf(view);
-    const cell = itemBox(view, i, 0, clientW, clientH);
+    // M25: THE BOX THE ITEM IS ACTUALLY IN. An arranged item revealed at its auto-layout cell is a
+    // cursor scrolled to a square the item is not on.
+    const cell = boxOfItem(i, cellsNow(), 0);
     const near = axis === "x" ? cell.x : cell.y;
     const extent = axis === "x" ? cell.w : cell.h;
     const edge = axis === "x" ? box.x : box.y;
@@ -4185,6 +4637,12 @@ export async function run(env) {
     // run and a check reading it would believe a field was open that is not.
     account.strip = strip;
     account.stripDraft = "";
+    /* M25. AND THE ARRANGEMENT GOES WITH THE DIRECTORY. It is keyed by NAME, so a `logo.rgba` in the
+     * folder a reader has just left would hand its cell to a different file of the same name in the
+     * folder they opened. Cleared BEFORE `commitRows`, whose prune is then a no-op — a rebuild is
+     * handed a clean slate (CLAUDE.md) and needs no "is this the same directory?" guard. */
+    held.clear();
+    reportArrangement();
     commitRows(built);
     sort = order;
     account.sort = { ...sort };
@@ -5503,7 +5961,9 @@ export async function run(env) {
          * program having to track whether a gesture is in flight. */
         if (band) {
           Object.assign(band, bandCorner(at, true));
-          const hit = bandItems(view, band, rows.length, clientW, clientH);
+          // M25: THE ARRANGEMENT IS HANDED IN, so the band takes the items it is drawn over and not
+          // the ones their auto-layout cells would have held.
+          const hit = bandItems(view, band, rows.length, clientW, clientH, cellsNow());
           if (hit.size !== sel.size || [...hit].some((r) => !sel.has(r))) {
             sel = hit;
             reportSelection();
@@ -5580,6 +6040,19 @@ export async function run(env) {
          * A DROP ON A DIRECTORY ROW OF THIS SAME WINDOW IS STILL A MOVE-IN, which is why the test is
          * `into === dir` and not "was this our drag". */
         if (dragged && into === dir) {
+          /* M25. AND IN AN ARRANGED VIEW IT IS THE ONE GESTURE THAT MOVES AN ICON.
+           *
+           * THE GESTURE WAS ALREADY HERE AND MEANT NOTHING — this branch is M21's, and it is where
+           * a drag that began on a row and ended over the window's own paper arrives. Giving it a
+           * meaning is what makes free placement reachable without a second arbitration: the drag
+           * out still publishes, still reports its effect, and still moves a file when it lands
+           * somewhere else. Only the drop back HERE changes, and only with `--arrange`.
+           *
+           * ONE POSITION FOR ONE ITEM. `WEV_DROP` carries a single point (constraint 243) and
+           * `dragged` is the single row the press published, so the arrangement is of that item and
+           * the rest of a selection are not moved — rather than guessing an offset per item from a
+           * position the record does not carry. */
+          if (arrangeDrop(ev.a / S, ev.b / S)) repaint = true;
           lastDrop = { into, landed: 0 };
           account.dropWhere.push({ into, row: i, landed: 0, of: 0, self: true });
           env.std.say(env, `${NAME}: a drop of this window's own drag, back where it came from\n`);

@@ -961,6 +961,20 @@ class Control:
     #: that file (`repo_fixture`) rather than through a boot cfg key that does not exist. Scoped to
     #: the bytes: EBADF, EINVAL, ENOTSUP and ENOENT are unmoved and a well-formed blit still draws.
     BLIT_UNVALIDATED = "blit-unvalidated"
+    #: M25's first: `files --arrange-loose` holds the raw PIXEL a drop landed on instead of a CELL,
+    #: which is constraint 284's own defect restored through that program's declared flag. A pixel
+    #: has no square to reserve, so the next re-flow lays an auto-laid-out item straight over it.
+    ARRANGE_LOOSE = "arrange-holds-pixel"
+    #: M25's second: the two gestures CONFLATED, so tidying an icon moves the file. A served-bytes
+    #: fixture over `src/bin/files.mjs` and not a flag — a mode that conflates a picture with a
+    #: filesystem operation is a defect rather than something to ship a switch for.
+    TIDY_MOVES_FILE = "tidy-moves-file"
+    #: M25's third, and the only one in this suite aimed at the HARNESS rather than at the product:
+    #: `leave_tree=1` keeps the fixture tree and the loaded Bin in the session's shared copy instead
+    #: of removing them. One browser, one origin, one OPFS — so a proof that keeps what it made
+    #: hands the next check a directory the product opens with 15 files in it. Inversion cannot
+    #: close that clause: it would fire over a page that never built a tree at all.
+    LEAVES_ITS_TREE = "leaves-its-tree"
     ONCE = "once"
 
 
@@ -1048,6 +1062,9 @@ CONTROL_RUNS = {
     Control.WHOLE_PAYLOAD: ("whole-payload",),
     Control.NO_THUMBS: ("no-thumbs",),
     Control.BLIT_UNVALIDATED: ("blit-unvalidated",),
+    Control.ARRANGE_LOOSE: ("arrange-holds-pixel",),
+    Control.TIDY_MOVES_FILE: ("tidy-moves-file",),
+    Control.LEAVES_ITS_TREE: ("leaves-its-tree",),
 }
 
 
@@ -8043,6 +8060,327 @@ _BLIT_UNVALIDATED_FAILS = (
     "and the refused batches never reached the page",
 )
 
+
+# ======================================================================================
+# m25. The desktop is a folder: the arranged grid, and the two gestures that are not one.
+#
+# Every clause is one boolean www/m25.html publishes, paired here with the label this check
+# records and the evidence keys a failure prints. M18's through M23's table discipline, for their
+# reason: a label spelled in a control's declaration and a boolean spelled in the page are the two
+# sides of one fact, and only a table stops them drifting.
+#
+# WHAT THIS CHECK IS AND IS NOT ABOUT. The milestone's question is the owner's — "shouldn't the
+# desktop be essentially just another folder that is visualized?" — and the answer is a
+# DEDUPLICATION rather than a feature. Two things stood between `src/bin/files.mjs`'s grid and the
+# page-side `IconView` in `src/wm/desktop.mjs`: an ARRANGED mode, which `files` did not have, and
+# the shell's own published rows, which are not a folder and stay where they are. This check is the
+# first half: the arranged grid, asserted through the PUBLISHED geometry, and the drop arbitration
+# the desktop window will inherit unchanged.
+#
+# WHAT IT DOES NOT ASSERT, AND THE PAGE SAYS SO IN ITS OWN HEADER: a drag onto the DESKTOP WINDOW.
+# `src/bin/files.mjs` has no `win.setRole` call and no `WROLE_DESKTOP`, and
+# `src/wm/winhost.mjs`'s `#surface` never retires `entry.icons` — so a surfaced desktop leaves TWO
+# renderers in one window, which that method's own docstring forbids and which
+# `bench/m25-grid/probe.py` measured. Both files belong to other slices; a clause here over a
+# window that cannot exist would be a clause about nothing.
+# ======================================================================================
+
+#: How long the driver waits for www/m25.html to reach a terminal state.
+#:
+#: WHAT IS IN IT: one kernel boot, a tree built by `rm`/`mkdir`/`touch`/`echo`, one `files` process
+#: driven through THREE real drags, two synthesised refreshes, one resize, sixteen reading
+#: processes — four `fileIs` triples plus `stat` and `ls` — and four more that remove the tree again
+#: and read back that it went. M21's figure, for M21's reason: a page
+#: that spawns this many short-lived processes is bounded by the kernel's spawn path and not by its
+#: own work.
+M25_TIMEOUT = 360.0
+
+#: PROOF 1: ONE GRID AND NOT TWO, read through the published geometry.
+#:
+#: THE CLAUSES ARE IDENTITIES OVER `FILES_METRICS`' OWN FUNCTIONS AND NEVER OVER A FORMULA THE PAGE
+#: WROTE, which the slice contract requires in those words: "a clause that restates the formula
+#: proves nothing". `cellBox(view, cell) === itemBox(view, slotOfCell(cell))` is what makes an
+#: arranged layout and the auto layout ONE arithmetic with two entry points, and
+#: `slotOfCell`/`cellOfSlot` being inverses over every slot is what makes a slot a cell's NAME
+#: rather than a second numbering.
+#:
+#: AND THE QUANTIZER AND THE HIT TEST ARE SHOWN TO BE TWO QUESTIONS. `bench/m25-grid/probe.mjs`
+#: measured that `src/wm/desktop.mjs`'s quantizer answers all of 19,947 sampled points while
+#: `files`' hit test refuses 4,061 of them (20.4%) — and that the difference is not a defect: a DROP
+#: owes an answer for every pixel (it rounds and clamps) and a PRESS must select nothing in a gutter
+#: (it floors and refuses). A check that asserted only the first would be satisfied by deleting the
+#: second and using the quantizer for both, which is the plausible-looking change this pair exists
+#: to refuse.
+_M25_GRID = (
+    ("the window is an arranged grid that does not scroll, named on argv",
+     "theWindowIsAnArrangedGridFromArgv",
+     ("exit", "why", "dir", "view", "viewFlow", "viewFrom", "arranging", "scrollMax", "lanes",
+      "pageLanes", "runs")),
+    ("a cell's box is the auto layout's own box at that cell's slot",
+     "aCellsBoxIsTheAutoLayoutsBoxAtItsSlot", ("boxesCompared", "boxesMismatched")),
+    ("and a slot and a cell are declared inverses over the whole grid",
+     "andASlotAndACellAreDeclaredInverses", ("cells", "roundTrips")),
+    ("the drop quantizer answers for every point in the client box",
+     "theQuantizerAnswersForEveryPoint", ("sampled", "answered")),
+    ("and the hit test refuses some of them and names the right cell everywhere else",
+     "andTheHitTestRefusesSomeOfThem",
+     ("sampled", "refusedByHitTest", "inCells", "agreedInCells", "refusedInsideACell")),
+    ("and every item is drawn in the box the program reported for it",
+     "andEveryItemIsDrawnInTheBoxItReported", ("labelsRead", "drawnOutside", "reported")),
+)
+
+#: PROOF 2: AN ARRANGED ICON STAYS WHERE IT WAS PUT (constraint 284).
+#:
+#: THREE READINGS OF ONE DROP, AND THEY CANNOT STAND IN FOR EACH OTHER. That the entry IS a cell;
+#: that the cell is the one the program's own `nearestFreeCell(cellAtPoint(...))` resolves the
+#: release to; and that the item is DRAWN there. A single clause over the account would be green for
+#: a program that recorded a cell and drew somewhere else.
+#:
+#: AND THE TWO SURVIVALS FAIL FOR DIFFERENT REASONS, which is why they are two. A re-list RENUMBERS
+#: the listing — `mkdir bbb` inserts a directory above every arranged item, because directories sort
+#: first — so an arrangement held by INDEX moves somebody else's icon. A resize RE-FLOWS the auto
+#: layout, so an arrangement held in PIXELS ends up between two cells and on top of a neighbour.
+#: `--arrange-loose` is the second world and it is the program's own declared flag.
+_M25_ARRANGE = (
+    ("two in-window drags arranged two items", "twoInWindowDragsArrangedTwoItems",
+     ("arrangements", "under")),
+    ("and the arrangement holds a CELL and not a pixel", "andItHoldsACellAndNotAPixel",
+     ("entry", "layoutEntry", "arrangeLoose")),
+    ("and the cell is the one the program's own quantizer resolves that release to",
+     "andTheCellIsTheOneTheQuantizerResolves", ("asked", "entry", "layoutEntry")),
+    ("and the item is drawn on that cell", "andTheItemIsDrawnOnThatCell", ("asked", "landed")),
+    ("the arrangement survived a re-list that renumbered every row",
+     "theArrangementSurvivedARelist", ("relist",)),
+    ("and the resize re-laid the others out around it",
+     "andTheResizeRelaidTheOthersOutAroundIt", ("resize",)),
+    ("and no two items overlap after it", "andNoTwoItemsOverlapAfterIt", ("boxes", "overlaps")),
+)
+
+#: PROOF 3: THE TWO GESTURES STAY APART, BOTH ASSERTED ON THE FILESYSTEM.
+#:
+#: ONE IS A PICTURE MOVING AND THE OTHER IS A FILESYSTEM OPERATION, and the slice contract asks for
+#: both because either alone is satisfied by a program that only does one thing. The arbitration is
+#: one line in `src/bin/files.mjs` — `const into = i >= 0 && rows[i].dir ? rows[i].path : dir`, then
+#: `if (dragged && into === dir)` — and both branches are driven through the same window: a release
+#: over the paper arranges, a release on a FOLDER ROW lands.
+#:
+#: NEITHER HALF IS READ OFF THE DRAWING. Every figure comes out of `wc`, `grep`, `stat` or `ls` in a
+#: SEPARATE PROCESS, taken at the moment it is true — a move leaves the original in the Bin, so what
+#: is in the Bin has to be read while it is there.
+#:
+#: AND THE MOVE'S ORIGINAL GOES TO THE BIN RATHER THAN TO `unlink`, which is constraint 245 and not
+#: a convenience: the kernel reports an effect for a drop that QUEUED and not one that was
+#: COLLECTED, so a MOVE source cannot verify the collection. No Bin, no safe move.
+#:
+#: THE COUNTING CLAUSE ASSERTS A REFUSAL SET OF EXACTLY TWO, AND THAT IS A FINDING RATHER THAN A
+#: TOLERANCE. `src/bin/files.mjs:6133` records a refusal for every self-drop — "was dropped on its
+#: own window, so there is nothing to move" — and that line is M21's, written when a drop back into
+#: a window's own listing could only mean a move that did nothing. With `--arrange` the same
+#: gesture SUCCEEDS, and `refuse` is documented in that same file as being for something a reader
+#: ASKED FOR and did not get. MEASURED: two per run, one per tidy drag, neither carrying an errno.
+#: So the clause asserts the set exactly — rather than asserting zero and going red over a message,
+#: or dropping the reading and letting a refusal the KERNEL named pass unnoticed. `www/m25.html`
+#: pushes the finding to `M25.notes`, which rides any failure of the verdict clause, and the fix is
+#: one condition in a file this slice does not own.
+_M25_APART = (
+    ("three drags were delivered to the window", "threeDragsWereDeliveredToTheWindow",
+     ("drags", "dropsIn", "moveUnder", "tidyUnder")),
+    ("the tidy drag moved no file", "theTidyDragMovedNoFile", ("fs",)),
+    ("and it put nothing in the Bin", "andItPutNothingInTheBin", ("fs", "movedOut")),
+    ("and the program recorded it as landing nothing in its own directory",
+     "andTheProgramRecordedLandingNothing", ("dropWhere", "dropped")),
+    ("the folder-row drag moved the file in", "theFolderRowDragMovedTheFileIn", ("fs", "dropped")),
+    ("and the original left the directory it was in", "andTheOriginalLeftItsDirectory", ("fs",)),
+    ("and the original is in the Bin rather than unlinked", "andTheOriginalIsInTheBin",
+     ("fs", "movedOut", "effects")),
+    ("and the three gestures are two arrangements and one move",
+     "andTheyAreTwoArrangementsAndOneMove",
+     ("arrangements", "movedOut", "dropped", "refusals")),
+)
+
+#: proof name -> its clause table, in the order the page scores them. Read by the body and by the
+#: label inventory, so a clause added to one reaches the other.
+_M25_PROOFS = (("grid", _M25_GRID), ("arrange", _M25_ARRANGE), ("apart", _M25_APART))
+
+M25_LABELS = (
+    "page isolated",
+    "kernel isolated",
+    "the kernel raised no error",
+    "no process faulted",
+    "the page rendered at the ratio the run asked for",
+    "the page was really driven",
+    "the controls the page reports are the ones asked for",
+) + tuple(label for _, table in _M25_PROOFS for label, _, _ in table) + (
+    "the proofs left nothing in the shared session tree",
+    "the page's own verdict is ok",
+    "document COOP",
+    "document COEP",
+    "served m25.html",
+)
+
+M25_DOCUMENT = "/www/m25.html?proofs=1"
+
+M25_READY = ("(() => { const M = globalThis.M25 || {}; const s = M.state; "
+             "return (s === 'done' || s === 'aborted' || s === 'error' || M.want) ? 1 : 0 })()")
+
+READ_M25 = """(() => {
+  const M = globalThis.M25 || {}
+  const P = M.proofs || {}
+  const one = (x) => (x === null || x === undefined
+    ? null : { ok: x.ok === true, evidence: x.evidence || {} })
+  return {
+    state: String(M.state || ''),
+    why: String(M.why || ''),
+    phase: String(M.phase || ''),
+    verdict: String(M.verdict || ''),
+    isolated: M.isolated === true,
+    kernelIsolated: M.kernelIsolated === true,
+    dpr: Number(window.devicePixelRatio || 0),
+    cfg: M.config || {},
+    controls: M.controlsInForce || {},
+    gestures: (M.gestureLog || []).length,
+    errors: (M.errors || []).map(String),
+    faults: (M.faults || []).map((f) => String(f && f.why)),
+    notes: (M.notes || []).map(String),
+    tree: M.tree || {},
+    paths: M.paths || {},
+    notDriven: (M.notDriven || []).map(String),
+    cleaned: M.cleaned || {},
+    grid: one(P.grid),
+    arrange: one(P.arrange),
+    apart: one(P.apart),
+  }
+})()"""
+
+M25_SHAPE = {
+    "state": str, "why": str, "phase": str, "verdict": str,
+    "isolated": bool, "kernelIsolated": bool, "dpr": (int, float),
+    "cfg": dict, "controls": dict, "gestures": int,
+    "errors": list, "faults": list, "notes": list, "tree": dict, "paths": dict,
+    "notDriven": list, "cleaned": dict,
+    "grid": (dict, type(None)),
+    "arrange": (dict, type(None)),
+    "apart": (dict, type(None)),
+}
+
+#: How many gestures www/m25.html asks for, asserted as a CONSTANT rather than a floor.
+#:
+#: THREE REAL DRAGS AND NOTHING ELSE: one onto a folder row and two over the window's own paper.
+#: Each is one `kind: "drag"` — unlike M21's twelve, because none of these carries a MODIFIER and
+#: `mouse_drag` is therefore enough (M21 needed press/move/move/release precisely because
+#: `mouse_drag` passes no `modifiers`).
+#:
+#: THE TWO F5s AND THE `q` ARE NOT GESTURES AND ARE NOT COUNTED HERE. `scripts/cdp.py`'s `KEYS`
+#: table has no row for `F5`, so the page dispatches a `KeyboardEvent` itself and says in its own
+#: header that it did; what goes unproven is the BINDING and not the verb, which is M18's subject.
+#:
+#: NOT A FLOOR, for M20's through M23's reason: a `>=` would be green for a drive that died halfway,
+#: which is the failure a control world is otherwise indistinguishable from. Neither of M25's two
+#: worlds stops a drag happening — one changes what an arrangement HOLDS and the other what a drop
+#: DOES — so one constant serves all three runs.
+M25_GESTURES = 3
+
+#: What HOLDING A PIXEL INSTEAD OF A CELL must break: constraint 284's own defect, restored.
+#:
+#: SIX CLAUSES, AND THE SET WAS RESCOPED ON A MEASUREMENT. The first declaration named four — the
+#: entry is not a cell, it is not the cell the quantizer resolved, the item is not drawn on that
+#: cell, and the resize leaves two items overlapping — on the reasoning that a PIXEL survives a
+#: re-list and a resize by definition. The run disagreed, and the reason is the one that matters: a
+#: loose entry is drawn at a point INSIDE NO CELL, so `cellOfItem` answers `null` and the arranged
+#: item drops out of the layout reading entirely (measured: `indexBefore: -1`, `cellBefore: null`,
+#: and a names list of 11 where the grid holds 13). A reader cannot say which square the icon is on
+#: because it is not on one. So the two survival clauses go too, and the honest sentence is that
+#: this control moves the whole WHERE-IS-IT half of proof 2.
+#:
+#: WHAT STILL HOLDS IS WHAT KEEPS IT ABOUT THE UNIT: proof 1 entirely, because the grid arithmetic
+#: is untouched; `two in-window drags arranged two items`, because both drops reached `arrangeDrop`
+#: and `arrangements` counts the GESTURES; `and every item is drawn in the box the program reported
+#: for it`, because `boxOfCell` renders a loose point and a cell into the same rectangle and the
+#: program drew where it said it would; and proof 3 entirely, because what a tidy drag does to the
+#: FILESYSTEM is nothing in either world.
+_ARRANGE_HOLDS_PIXEL_FAILS = (
+    "and the arrangement holds a CELL and not a pixel",
+    "and the cell is the one the program's own quantizer resolves that release to",
+    "and the item is drawn on that cell",
+    "the arrangement survived a re-list that renumbered every row",
+    "and the resize re-laid the others out around it",
+    "and no two items overlap after it",
+    "the page's own verdict is ok",
+)
+
+#: What CONFLATING THE TWO GESTURES must break: the filesystem half of proof 3, and the arrangement
+#: it takes with it.
+#:
+#: IT IS WIDER THAN THE CONTROL IT IS NAMED FOR AND THE REASON IS A CONSEQUENCE RATHER THAN A SCOPING
+#: FAILURE. Conflating the gestures does not only move a file: the moved row LEAVES the listing, and
+#: `commitRows` prunes an arrangement whose name has no row — so an arranged icon that a tidy gesture
+#: moved is an arranged icon that no longer exists. That is the defect seen whole, and a control that
+#: hid it would be understating what the conflation costs.
+#:
+#: TEN, AND THE TENTH WAS RESCOPED ON A MEASUREMENT. `and the original left the directory it was in`
+#: was declared as holding, since the MOVE gesture's own half of this run is untouched — and it went
+#: red, correctly: that clause carries a guard that the directory still holds `ITEMS` rows, which is
+#: there precisely so it cannot pass for a directory that lost everything. Under this world the
+#: directory lost two more rows than the move took (measured `listed: 11` against 13), and the guard
+#: is what notices. The clause is doing the job it was written for, so it belongs in this set rather
+#: than being loosened out of it.
+_TIDY_MOVES_FILE_FAILS = (
+    "and the arrangement holds a CELL and not a pixel",
+    "and the cell is the one the program's own quantizer resolves that release to",
+    "and the item is drawn on that cell",
+    "the arrangement survived a re-list that renumbered every row",
+    "and the resize re-laid the others out around it",
+    "the tidy drag moved no file",
+    "and it put nothing in the Bin",
+    "and the original left the directory it was in",
+    "and the three gestures are two arrangements and one move",
+    "the page's own verdict is ok",
+)
+
+#: What A PROOF THAT KEEPS WHAT IT MADE must break, and it is exactly ONE clause.
+#:
+#: THE ONE CONTROL IN THIS SUITE AIMED AT THE HARNESS AND NOT AT THE PRODUCT, and the narrowest set
+#: in it. Nothing this page asserts about the grid, the arrangement or the two gestures depends on
+#: the removal — every one of those readings is taken before it — so a control that moved any of
+#: them would mean the cleanup had been put in the wrong place.
+#:
+#: IT EXISTS BECAUSE INVERSION CANNOT CLOSE THIS CLAUSE. `--prove-failure` inverts an assertion over
+#: a constant just as happily as one over a measurement, so the only run that says the clause is
+#: coupled to `clearTree` is a run with `clearTree` switched off. That is CLAUDE.md's rule at the
+#: one door a harness can point at itself.
+#:
+#: AND THE VERDICT HOLDS, which is the declaration a reader should check first: the cleanup is
+#: deliberately NOT scored into a proof. A page's verdict is about the milestone, and whether the
+#: harness tidied up is about the harness.
+_LEAVES_ITS_TREE_FAILS = (
+    "the proofs left nothing in the shared session tree",
+)
+
+#: The ONE line in `src/bin/files.mjs`'s `WEV_DROP` self-drop branch that says a tidy gesture landed
+#: nothing, and what the conflated world says instead.
+#:
+#: `into: "/"` IS WHAT MAKES THE SOURCE COMPLETE THE MOVE, and it is the smallest edit that produces
+#: the world. `WEV_DRAG_DONE` reads `lastDrop` and bins the original only when the drop
+#: `landed > 0` and `into !== dir` — the test is what the drop DID and not where it went, which is
+#: that branch's own docstring — so one record claiming a landing elsewhere is a tidy gesture that
+#: moves the file. The program has NO flag for this and must not grow one: a mode that conflates a
+#: picture with a filesystem operation is not something anybody would ship.
+_TIDY_LANDED_NOTHING = "lastDrop = { into, landed: 0 };"
+_TIDY_LANDED_ELSEWHERE = 'lastDrop = { into: "/", landed: 1 };'
+
+
+def _m25_tidy_moves_file(source: pathlib.Path) -> pathlib.Path:
+    """A drag that tidies an icon MOVES the file, which is the two gestures conflated.
+
+    THE SERVED BYTES AND NOT AN ARGV FLAG, because `src/bin/files.mjs` has none and must not: every
+    other M20/M21/M25 world is a flag that program declares, and this one is a defect rather than a
+    mode. Patching the one record that says "this drop landed nothing in its own directory" is the
+    whole of it.
+    """
+    return _patch_tree(source, "src/bin/files.mjs", _TIDY_LANDED_NOTHING,
+                       _TIDY_LANDED_ELSEWHERE)
+
+
 CONTROLS: Dict[str, NegativeControl] = {
     "no-isolation": NegativeControl(
         name="no-isolation",
@@ -8197,6 +8535,17 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "`files` process whose decodes every thumbnail clause reads never starts, and "
                 "neither do the three `m23blit` runs. UNMEASURABLE rather than FAIL, because a "
                 "FAIL would claim a payload was drawn and found to be the wrong pixels.",
+        ), "m25": Expect(
+            UNMEASURABLE,
+            why="the same mechanism, and it takes both of this check's halves: without COOP/COEP "
+                "there is no SAB, so no kernel boots, no `files` process runs, no window has a "
+                "surface to drag inside and there is no session tree for a drop to land in. THE "
+                "GRID ARITHMETIC WOULD STILL BE THERE, which is exactly why this must be "
+                "UNMEASURABLE and not a FAIL: `FILES_METRICS`' pure functions are importable with "
+                "no kernel at all, so a page could satisfy every identity clause in proof 1 over a "
+                "window that does not exist (constraint 40) — and proofs 2 and 3 are about a real "
+                "drag and a real file. A FAIL would claim an icon was dropped somewhere and found "
+                "to have moved the wrong thing.",
         ), "m19a": Expect(
             UNMEASURABLE,
             why="the same mechanism, and for this check it takes the whole subject away: without "
@@ -10567,6 +10916,130 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "are the same picture",
             failed=_m23_fails(_BLIT_UNVALIDATED_FAILS),
             held=_m23_held(_BLIT_UNVALIDATED_FAILS),
+        )},
+    ),
+    "arrange-holds-pixel": NegativeControl(
+        name="arrange-holds-pixel",
+        why="arrange_loose=1: `src/bin/files.mjs` holds the raw PIXEL a drop landed on instead of "
+            "the CELL it resolved to, through that program's own declared `--arrange-loose` flag. "
+            "Constraint 284's defect, restored — and the slice contract names it as M25's first "
+            "control in those words.\n"
+            "A PIXEL HAS NO SQUARE TO RESERVE, WHICH IS THE WHOLE MECHANISM. `arrangeCells` lays an "
+            "arrangement out by RESERVING each held cell and then filling the remaining slots "
+            "around it, so an auto-laid-out item can never be given a square a reader chose. A "
+            "loose entry carries `x`/`y` and no `lane`/`run`, so there is nothing to reserve: the "
+            "fill walks every slot, and the first re-flow after the window narrows puts an item on "
+            "top of the one a reader placed. The reader's icon is still drawn — underneath "
+            "somebody else's.\n"
+            "WHAT MUST BREAK: SIX clauses — the whole WHERE-IS-IT half of proof 2 — AND THAT SET "
+            "WAS RESCOPED ON A MEASUREMENT RATHER THAN PREDICTED. The first declaration named four, "
+            "on the reasoning that a pixel survives a re-list and a resize by definition. The run "
+            "disagreed and the reason is the one that matters: a loose entry is drawn at a point "
+            "INSIDE NO CELL, so the page's `cellOfItem` answers `null` and the arranged item drops "
+            "out of the layout reading altogether — measured `indexBefore: -1`, `cellBefore: null`, "
+            "and a names list of 11 where the grid holds 13. A reader cannot say which square the "
+            "icon is on because it is not on one, so the two survival clauses go with the four.\n"
+            "WHAT MUST HOLD, AND IT IS WHAT SCOPES THIS CONTROL TO THE UNIT: proof 1 entirely, "
+            "because the grid arithmetic is untouched; `two in-window drags arranged two items`, "
+            "because both drops reached `arrangeDrop` and `arrangements` counts the GESTURES; `and "
+            "every item is drawn in the box the program reported for it`, because `boxOfCell` "
+            "renders a loose point and a cell into the same rectangle and the program drew where it "
+            "said it would; and proof 3 entirely, because what a tidy drag does to the FILESYSTEM "
+            "is nothing in either world. A control that turned those too would be about the "
+            "arrangement rather than about what it holds.",
+        serve_kwargs={},
+        fixture=None,
+        query=(("arrange_loose", "1"),),
+        expects={"m25": Expect(
+            Outcome.FAIL,
+            why="an arrangement held in pixels is not on the grid it was dropped into, and the "
+                "first re-flow lays another item over it — which is a reader's icon buried under "
+                "somebody else's with nothing reported anywhere",
+            failed=_ARRANGE_HOLDS_PIXEL_FAILS,
+            held=held_rest(M25_LABELS, _ARRANGE_HOLDS_PIXEL_FAILS),
+        )},
+    ),
+    "tidy-moves-file": NegativeControl(
+        name="tidy-moves-file",
+        why="the SERVED copy of `src/bin/files.mjs` reports a tidy drop as having landed "
+            "ELSEWHERE, so `WEV_DRAG_DONE` completes the MOVE and the file a reader only meant to "
+            "move the ICON of goes to the Bin. The slice contract's second control: "
+            "\"the two gestures are CONFLATED, so tidying an icon moves the file\".\n"
+            "A SERVED-BYTES FIXTURE (`repo_fixture`) AND NOT A FLAG, and the absence of a flag is "
+            "the point rather than an inconvenience. Every other world in M20, M21 and M25 is a "
+            "flag `src/bin/files.mjs` declares, because each is a plausible alternative "
+            "implementation; this one is not — a mode that conflates a picture moving with a "
+            "filesystem operation is a defect, and a switch for it in the shipped program would be "
+            "a switch for destroying a reader's file. `_patch_tree` requires EXACTLY ONE "
+            "occurrence of the record it replaces and verifies its own patch, so a control that "
+            "silently patched nothing is a FIXTURE failure rather than a green run.\n"
+            "WHAT MUST BREAK, AND IT IS WIDER THAN THE NAME AND HONESTLY SO: TEN clauses — the "
+            "filesystem half of proof 3, and the arrangement it takes with it. FOUR are the gesture "
+            "itself: the row is gone from the directory it was in, the Bin is holding it, the "
+            "directory lost two rows more than the move took (`listed: 11` against 13, caught by "
+            "the guard inside `and the original left the directory it was in` — which is that "
+            "guard's whole purpose and why it belongs in this set rather than being loosened out of "
+            "it), and the run is no longer two arrangements and one move. The other FIVE are a "
+            "CONSEQUENCE and not a scoping failure: a moved row leaves the listing, and "
+            "`commitRows` prunes an arrangement whose name has no row, so the icon a reader placed "
+            "does not exist to be found at a cell, across a re-list or after a resize — measured "
+            "`arranged: []` with `arrangements: 2`, which is the pair that says the gestures "
+            "happened and left nothing behind. A control that hid that would be understating what "
+            "the conflation costs.\n"
+            "WHAT MUST HOLD: every clause of proof 1, because the grid arithmetic is untouched; "
+            "`two in-window drags arranged two items`, because both drops still reached "
+            "`arrangeDrop` and `arrangements` counts the GESTURES; `and no two items overlap`, "
+            "because a shorter listing still lays out cleanly; `three drags were delivered to the "
+            "window`; the move half, because the folder-row drag is the branch this does not touch; "
+            "and `and the program recorded it as landing nothing in its own directory`, WHICH IS "
+            "THE SHARPEST READING IN THE RUN — `dropWhere` is pushed with `landed: 0` and "
+            "`self: true` on the line AFTER the one this patches, so the program still believes it "
+            "landed nothing while the file has gone to the Bin.",
+        serve_kwargs={},
+        fixture=None,
+        repo_fixture=_m25_tidy_moves_file,
+        query=(("tidy_moves_file", "1"),),
+        expects={"m25": Expect(
+            Outcome.FAIL,
+            why="a program that cannot tell tidying an icon from moving a file deletes the file a "
+                "reader was only rearranging, and prunes the arrangement in the same step",
+            failed=_TIDY_MOVES_FILE_FAILS,
+            held=held_rest(M25_LABELS, _TIDY_MOVES_FILE_FAILS),
+        )},
+    ),
+    "leaves-its-tree": NegativeControl(
+        name="leaves-its-tree",
+        why="the proof KEEPS the fixture tree and the loaded Bin in the session's shared writable "
+            "copy instead of removing them. The one control in this suite aimed at the HARNESS "
+            "rather than at the product, and the reason it exists is the rule about a check that "
+            "reports success: one browser, one origin, one OPFS, and the checks navigate one page "
+            "after another into it — so a proof that keeps what it made hands the next check a "
+            "directory the product opens with fifteen files and a loaded Recycle Bin in it. "
+            "`www/m21.html` is the precedent for the half that was already here: `makeTree` clears "
+            "what a PREVIOUS run left, which protects this page's own clauses and protects nothing "
+            "else.\n"
+            "WHAT MUST BREAK: exactly ONE clause, and the narrowness is the declaration to check "
+            "first. Every reading this page makes about the grid, the arrangement and the two "
+            "gestures is taken BEFORE the removal, so a control that moved any of them would mean "
+            "the cleanup had been put in the wrong place — after the state the driver waits on, or "
+            "before the Bin reading that `apart` needs while the original is still in there.\n"
+            "AND `the page's own verdict is ok` HOLDS, which no other control here can say. The "
+            "cleanup is deliberately not scored into a proof: a page's verdict is about the "
+            "milestone and whether the harness tidied up is about the harness.\n"
+            "IT CANNOT BE REPLACED BY `--prove-failure`, which is the whole argument for it. An "
+            "assertion over a constant inverts and fires exactly as one over a measurement does, so "
+            "inversion would be satisfied by a page that never built a tree at all; only a run with "
+            "`clearTree` switched off says the clause is coupled to the removal.",
+        serve_kwargs={},
+        fixture=None,
+        query=(("leave_tree", "1"),),
+        expects={"m25": Expect(
+            Outcome.FAIL,
+            why="a harness that changes the world it is measuring and leaves it changed is the "
+                "stale-copy failure in its other direction: the next check's reader opens the "
+                "session's own directory and finds this proof's fixture in it",
+            failed=_LEAVES_ITS_TREE_FAILS,
+            held=held_rest(M25_LABELS, _LEAVES_ITS_TREE_FAILS),
         )},
     ),
 }
@@ -19157,6 +19630,286 @@ def check_m23(env: Env) -> None:
     env.expect("document COEP", served.headers.get("Cross-Origin-Embedder-Policy"), "require-corp")
     env.expect_that("served m23.html", env.served_matches_disk(env.document),
                     "the m23.html served does not match www/m23.html on disk")
+
+
+def _m25_record(env: Env, got: Dict[str, Any], proof: str,
+                table: Tuple[Tuple[str, str, Tuple[str, ...]], ...]) -> None:
+    """Record one proof's clauses, each as its own expectation with its own evidence.
+
+    ONE EXPECTATION PER CLAUSE AND NEVER ONE PER PROOF, which is this suite's rule everywhere and
+    the thing M3's `truncate` taught it: a single "the proof passed" is green for a program that
+    was right about six things and wrong about the seventh, and the seventh is the milestone.
+    """
+    evidence = (got[proof] or {}).get("evidence") or {}
+    for label, clause, keys in table:
+        env.expect_that(label, evidence.get(clause) is True,
+                        {"proof": proof, "clause": clause, "notDriven": got["notDriven"],
+                         **{key: evidence.get(key) for key in keys}})
+
+
+@check(
+    name="m25",
+    milestone="m25",
+    controls=(Control.INVERT, Control.NO_ISOLATION, Control.ARRANGE_LOOSE,
+              Control.TIDY_MOVES_FILE, Control.LEAVES_ITS_TREE),
+    labels=M25_LABELS,
+    requires_isolation=True,
+    root=Root.REPO,
+    document=M25_DOCUMENT,
+    ready_expr=M25_READY,
+    ready_what="globalThis.M25 reaching done/aborted/error, or asking for its first gesture "
+               "(www/m25.html?proofs=1)",
+    ready_timeout=M25_TIMEOUT,
+    refusal_expr="globalThis.M25 && globalThis.M25.state",
+    refusal_want="aborted",
+    note="THE DESKTOP IS A FOLDER, AND THIS IS THE HALF OF THAT WHICH IS ARITHMETIC AND GESTURE. "
+         "The owner's question — \"shouldn't the desktop be essentially just another folder that is "
+         "visualized?\" — is answered by DELETION rather than by new code, because `src/bin/"
+         "desktop.mjs` already reads a real directory and `src/bin/files.mjs` already has grid icon "
+         "views (M23). Two things stood in the way, and only one of them is duplication: an "
+         "ARRANGED mode, which `files` did not have and whose loss a reader would notice "
+         "immediately; and the shell's own published rows — the start menu, the jump lists, the "
+         "tray — which are not a folder, which are what keeps D39 honest, and which stay exactly "
+         "where they are.\n"
+         "THREE DRIVEN PROOFS. `grid` is six IDENTITIES over `FILES_METRICS`' published functions "
+         "and the slice contract's own requirement that no clause restate a formula: `cellBox(view, "
+         "cell)` is `itemBox(view, slotOfCell(cell))` for every cell of the live grid, "
+         "`slotOfCell`/`cellOfSlot` are inverses over every slot in BOTH directions, and the "
+         "QUANTIZER and the HIT TEST are shown to be two questions rather than one function written "
+         "twice. `arrange` follows ONE dropped icon across a re-list and a resize. `apart` drives "
+         "both branches of the drop arbitration and asserts each on the FILESYSTEM.\n"
+         "THE QUANTIZER AND THE HIT TEST ARE NOT A DUPLICATION, AND THAT IS A MEASUREMENT. "
+         "`bench/m25-grid/`'s survey — run BEFORE any source file was touched — measured that "
+         "`src/wm/desktop.mjs`'s quantizer answers ALL of 19,947 sampled points while `files`' hit "
+         "test refuses 4,061 of them (20.4%), and that the difference is correct: a DROP has already "
+         "happened and owes an answer for every pixel, so it rounds and clamps; a PRESS in a gutter "
+         "must select nothing, so it floors and refuses. This check samples the client box on a "
+         "7 CSS px lattice and asserts both halves, because a clause over the quantizer alone would "
+         "be satisfied by deleting the hit test and using the quantizer for both — which is exactly "
+         "the plausible-looking change the pair exists to refuse. AND \"THEY DIFFER\" IS NOT WHAT "
+         "THE CLAUSE RESTS ON, because that is the symptom: what makes it ONE GRID is that wherever "
+         "a cell's own box contains a sampled point the hit test names THAT CELL'S SLOT — every "
+         "point, with no tolerance — and refuses no point inside a cell at all, so the "
+         "disagreement is exactly the gutters. It is deliberately not an `iff`: `itemAtPoint` is "
+         "unbounded by the item count, as `rowAt` is and for the same reason, so it answers a slot "
+         "for a point in the empty paper BELOW the last run where no cell exists — and asserting "
+         "that every refusal lies in a gutter would be asserting something false about a function "
+         "that is right. The survey figure is re-run with "
+         "`node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m25-grid/probe.mjs` — that "
+         "loader and not a bare `node`, because the probe imports the program that SHIPS and "
+         "`src/bin/files.mjs` resolves `/src/abi.mjs` as a served path.\n"
+         "THE ARRANGEMENT HOLDS A CELL AND NEVER A PIXEL (constraint 284), AND THE TWO SURVIVALS "
+         "FAIL FOR DIFFERENT REASONS. A re-list RENUMBERS: the page `mkdir`s a directory that sorts "
+         "above every arranged item, so an arrangement held by INDEX moves somebody else's icon — "
+         "and the clause asserts that the index really moved and the row count really grew, which "
+         "is what stops the third conjunct being vacuous. A resize RE-FLOWS: it NARROWS the window, "
+         "which is forced rather than chosen, because `arrangeCells` CLAMPS a held cell into the "
+         "new grid and the only free cells are in the LAST RUN — narrowing lowers the lane count and "
+         "RAISES the run count, so every held cell stays inside the grid while every auto item "
+         "moves. An arrangement held in PIXELS has no square to reserve, so the re-flow lays an "
+         "auto item straight over it.\n"
+         "THE ITEM COUNT IS PRIME AND THAT IS THE FIXTURE DECISION THE PAGE RESTS ON. `gridOf` "
+         "bounds the runs by `ceil(n / lanes)`, so the auto layout is DENSE and the free cells "
+         "number `lanes * ceil(n / lanes) - n` — zero whenever `lanes` divides `n`. A drop into a "
+         "full grid is resolved by `nearestFreeCell` back onto the square the item already held, "
+         "which is an arrangement no clause can see. 13 is divisible by no lane count this window "
+         "can produce, and `assertGrid` checks the lane and run counts anyway and THROWS with the "
+         "numbers rather than aiming at a cell that is not there.\n"
+         "BOTH HALVES OF PROOF 3 ARE READ OFF THE FILESYSTEM AND NEITHER IS THE PROGRAM'S BELIEF "
+         "ABOUT ITS OWN CALL. Every byte figure comes out of `wc` and `grep` in separate processes "
+         "through M20's and M21's three-reading arithmetic, with `stat` and `ls` beside them, each "
+         "taken at the moment it is true: a move leaves the original in the Bin, so what is in the "
+         "Bin has to be read while it is there. The original goes to the BIN and not to `unlink` "
+         "because a MOVE source cannot verify the collection (constraint 245) — no Bin, no safe "
+         "move.\n"
+         "A FINDING THIS CHECK MEASURED AND DOES NOT HIDE: `src/bin/files.mjs:6133` records a "
+         "REFUSAL for every self-drop — \"was dropped on its own window, so there is nothing to "
+         "move\" — and with `--arrange` that gesture SUCCEEDS: the icon moved to the cell a reader "
+         "chose. The line is M21's, written when a drop back into a window's own listing could only "
+         "mean a move that did nothing, and `refuse` is documented in that same file as being for "
+         "something a reader ASKED FOR and did not get. Measured: 2 per run, one per tidy drag, "
+         "neither carrying an errno. The counting clause asserts that set EXACTLY — asserting zero "
+         "would be red over a message and dropping the reading would let a refusal the KERNEL named "
+         "pass unnoticed — and `www/m25.html` pushes the finding to `M25.notes`, which rides any "
+         "failure of the verdict clause. The fix is one condition in a file this slice does not "
+         "own.\n"
+         "WHAT THIS CHECK DOES NOT ASSERT, STATED RATHER THAN QUIETLY SKIPPED, AND THE FIRST ITEM "
+         "IS THE OWNER'S OWN ASK. A file dragged onto the DESKTOP WINDOW is not driven here, "
+         "because that window cannot take the gesture yet: `src/bin/files.mjs` has no "
+         "`win.setRole` call and no `WROLE_DESKTOP`, and `src/wm/winhost.mjs`'s `#surface` never "
+         "retires `entry.icons` while `#role` destroys a live surface — so a surfaced desktop "
+         "leaves TWO renderers in one window, which `#surface`'s own docstring forbids. The "
+         "absence is a SOURCE READING of that file — `#surface` retires `entry.term` and "
+         "`entry.surface` and never `entry.icons`, and `#role` destroys a live surface — and the "
+         "DRIVEN measurement of the same fact is `bench/m25-grid/probe.py`, which counts the "
+         "canvases, the icon views and the icons in one body; this slice did not re-run it. What "
+         "this page drives instead is the SAME `WEV_DROP` branch a `WROLE_DESKTOP` window will run, "
+         "in "
+         "an ordinary `files` window, so the arbitration is proven where it lives and the desktop "
+         "slice inherits it rather than re-proving it. Nor does this check assert that "
+         "`src/wm/desktop.mjs`'s `IconView` has been DELETED — it has not been, and the two grids "
+         "still disagree about fill order, pitch and overflow policy, which `bench/m25-grid/` "
+         "measured and which lands in files this slice does not own. NOR THAT THE DESKTOP HAS NO "
+         "BREADCRUMB, SEARCH BOX, VIEW SWITCHER OR SCROLLBAR: that is a suppression BY THE ROLE and "
+         "the role has no reader — `CRUMB_H`, `HEAD_H`, `FOOT_H`, `VIEWBTN_W` and `SEARCH_W` are "
+         "module constants of `src/bin/files.mjs` and `VIEW_TOP` is derived from two of them, so "
+         "there is nothing yet for a clause to find suppressed. A window driven here wears the whole "
+         "strip and every aim accounts for it; `bench/m25-grid/` measured the cost at 1280x760 as 50 "
+         "CSS px at the top and 26 at the bottom, which is one whole icon row.\n"
+         "AND THE SHELL'S CONTENT IS STILL A PROCESS, WHICH IS ASSERTED WHERE IT LIVES RATHER THAN "
+         "TWICE. `check_m14` carries `the start menu is a listing of /usr/bin` and `the jump list "
+         "shows the rows the program published`, and `--negative no-items` is the run that tells "
+         "those apart from a page drawing a hard-coded menu (constraint 275). No clause here reads a "
+         "published row, nothing this slice owns touches `src/bin/desktop.mjs`, and `www/m25.html` "
+         "stages no taskbar and no `desktop` process at all — so the honest statement is that the "
+         "fact is UNTOUCHED, not that it is re-proven. Measured on this tree: `check_m14` 57 "
+         "expectations green beside this check.\n"
+         "negative controls: --negative arrange-holds-pixel is `files --arrange-loose`, constraint "
+         "284's defect through the program's own flag, and turns SIX — the whole WHERE-IS-IT half "
+         "of proof 2. THE SET WAS RESCOPED ON A MEASUREMENT: it was declared as four, on the "
+         "reasoning that a pixel survives a re-list and a resize by definition, and the run "
+         "disagreed — a loose entry is drawn at a point INSIDE NO CELL, so `cellOfItem` answers "
+         "`null` and the arranged item leaves the layout reading altogether (`indexBefore: -1`, a "
+         "names list of 11 where the grid holds 13). A reader cannot say which square the icon is "
+         "on because it is not on one. `two in-window drags arranged two items` and `and every item "
+         "is drawn in the box the program reported for it` HOLD, which is what scopes it to the "
+         "UNIT: the drops happened and `boxOfCell` renders a loose point and a cell into the same "
+         "rectangle, so the program drew where it said it would; proof 1 and proof 3 hold "
+         "entirely. --negative tidy-moves-file is a "
+         "`repo_fixture` over `src/bin/files.mjs` — the program has no flag for it and must not "
+         "grow one — and turns TEN, which is wider than its name and honestly so: FOUR are the "
+         "gesture (the row left its directory, the Bin is holding it, the directory lost two rows "
+         "more than the move took, and the run is no longer two arrangements and one move) and "
+         "FIVE are a CONSEQUENCE, because a moved row leaves the listing and `commitRows` prunes an "
+         "arrangement whose name has no row — measured `arranged: []` beside `arrangements: 2`. "
+         "`and the program recorded it as landing nothing in its own directory` HOLDS under it, "
+         "which is the sharpest reading in the run: the program still believes it landed nothing "
+         "while the file has gone. "
+         "--negative leaves-its-tree is the third, and it is the only control in this suite aimed "
+         "at the HARNESS rather than at the product: the proof KEEPS its fixture tree and its "
+         "loaded Bin in the session's shared writable copy instead of removing them. It turns "
+         "exactly ONE clause, and the narrowness is the declaration to check first — every reading "
+         "about the grid, the arrangement and the two gestures is taken BEFORE the removal, so a "
+         "control that moved any of them would mean the cleanup sat in the wrong place. "
+         "`the page's own verdict is ok` HOLDS under it, which no other control here can say, "
+         "because the cleanup is deliberately not scored into a proof: a page's verdict is about "
+         "the milestone and whether the harness tidied up is about the harness. AND IT CANNOT BE "
+         "REPLACED BY `--prove-failure`: an assertion over a constant inverts and fires exactly as "
+         "one over a measurement does, so inversion would be satisfied by a page that never built a "
+         "tree at all.\n"
+         "MEASURED SUBSETS, one run each at dpr 2 on Chrome 158, counted as the check's own red "
+         "rows against 0 red in the plain phase: 7 red / 26 intact for arrange-holds-pixel, "
+         "10 / 23 for tidy-moves-file and 1 / 32 for leaves-its-tree — so the first two worlds turn "
+         "6 and 9 clauses of their own, plus `the page's own verdict is ok`, which both turn and "
+         "which no control is named for. --negative no-isolation must come out BROKEN, and "
+         "UNMEASURABLE rather than FAIL "
+         "for constraint 40's reason — `FILES_METRICS`' pure functions import with no kernel at "
+         "all, so proof 1's identities would be green over a window that does not exist.",
+)
+def check_m25(env: Env) -> None:
+    performed = drive_gestures(env, "M25", timeout=M25_TIMEOUT)
+    got = env.read(READ_M25, M25_SHAPE)
+    if got["state"] == "error":
+        env.unmeasurable(
+            "www/m25.html reported state 'error' before producing proofs: %s. Nothing below was "
+            "measured.%s" % (got["why"] or "no reason given", _page_blame(got)))
+    if got["state"] == "aborted":
+        env.unmeasurable(
+            "www/m25.html aborted: %s. Without cross-origin isolation the kernel's SAB is not "
+            "constructible, so no `files` process runs, no window has a surface to drag inside and "
+            "there is no session tree for a drop to land in.%s"
+            % (got["why"] or "no reason given", _page_blame(got)))
+    if got["state"] != "done":
+        env.unmeasurable("www/m25.html never reached a terminal state (state=%r, phase=%r)%s"
+                         % (got["state"], got["phase"], _page_blame(got)))
+    env.expect("page isolated", got["isolated"], True)
+    env.expect("kernel isolated", got["kernelIsolated"], True)
+    env.expect_that("the kernel raised no error", not got["errors"],
+                    {"errors": got["errors"][:4]})
+    # A PROCESS THAT FAULTED DURING ITS OWN INIT READS DOWNSTREAM AS 'THE WINDOW NEVER OPENED', and
+    # this page runs about twenty of them: the `files` window under test and every `rm`, `mkdir`,
+    # `touch`, `sh`, `stat`, `wc`, `grep` and `ls` that builds and reads the tree. A swallowed
+    # failure is a defect (CLAUDE.md, harness honesty).
+    env.expect_that("no process faulted", not got["faults"],
+                    {"faults": got["faults"][:4]})
+    # THE RATIO, because every aim here is a viewport point computed from a CSS-px rect and the
+    # program lays out in CSS px while its surface is DEVICE px. A figure labelled with a ratio it
+    # was not taken at is what cost M11, M12 and M16 a milestone each (constraints 264, 297).
+    env.expect_that("the page rendered at the ratio the run asked for",
+                    abs(float(got["dpr"]) - VIEWPORT_SCALE) < 1e-6,
+                    {"devicePixelRatio": got["dpr"], "viewportScale": VIEWPORT_SCALE})
+    # AND IT WAS REALLY DRIVEN, TO THE EXACT COUNT. A CONSTANT AND NOT A FLOOR, which is M20's
+    # through M23's reason: a `>=` would be green for a drive that died halfway, and neither of
+    # M25's worlds stops a drag happening. Both counts, because `performed` is the driver's and
+    # `gestureLog` is the page's, and a receipt the page never saw is a gesture nobody performed.
+    env.expect_that("the page was really driven",
+                    performed == M25_GESTURES and got["gestures"] == M25_GESTURES,
+                    {"performed": performed, "want": M25_GESTURES,
+                     "pageLogged": got["gestures"], "phase": got["phase"],
+                     "notDriven": got["notDriven"]})
+    # AND THE WORLD IS THE ONE ASKED FOR, from BOTH sides. `arrange_loose` is the page's own query
+    # parameter and reaches the program on argv, so it is checked against the DOCUMENT;
+    # `controlsInForce` is the HOST's report of the MODULE state it is running under, and a switch
+    # another page in this realm left holding is a world nobody asked for.
+    #
+    # THE NON-EMPTY TEST IS WHAT STOPS THAT HALF BEING VACUOUS: a page that published no record
+    # reads back as `{}`, and "no key is truthy" holds over an empty table.
+    #
+    # `tidy_moves_file` IS CHECKED THE SAME WAY AND MEANS SOMETHING ELSE: it is a SERVED-BYTES
+    # fixture, so the parameter records the ASK and not the world. What says the world arrived is
+    # the filesystem clause going red, which is why it is in that control's `failed` set and why
+    # this clause cannot stand in for it.
+    cfg = got["cfg"] or {}
+    live = got["controls"] or {}
+    env.expect_that(
+        "the controls the page reports are the ones asked for",
+        bool(cfg.get("proofs")) and bool(live)
+        and not [key for key, value in live.items() if value]
+        and bool(cfg.get("arrangeLoose")) == ("arrange_loose=1" in env.document)
+        and bool(cfg.get("tidyMovesFile")) == ("tidy_moves_file=1" in env.document)
+        and bool(cfg.get("leaveTree")) == ("leave_tree=1" in env.document),
+        {"asked": cfg, "inForce": live, "document": env.document})
+
+    for proof, table in _M25_PROOFS:
+        _m25_record(env, got, proof, table)
+
+    # AND THE SHARED VOLUME IS BACK TO WHAT IT WAS. One browser, one origin, one OPFS: this page's
+    # tree outlives its own load and the next check navigates into the same session directory, so a
+    # proof that keeps what it made is a harness changing the world it measures.
+    #
+    # BOTH READINGS, BECAUSE NEITHER ALONE SAYS IT. `rm -r -f` answers 0 over a path it never found,
+    # so the exits say the removal RAN and the two `stat` refusals — each out of its own process —
+    # say the paths are not there. A clause over the exits alone would be green for a page whose
+    # tree was never built.
+    #
+    # NOT SCORED INTO A PROOF, so `the page's own verdict is ok` does not move with it: a page's
+    # verdict is about the milestone and this is about the harness. --negative leaves-its-tree is
+    # the run that says it is coupled to the removal, which inversion cannot.
+    cleaned = got["cleaned"] or {}
+    env.expect_that(
+        "the proofs left nothing in the shared session tree",
+        cleaned.get("skipped") is False and cleaned.get("removed") is True
+        and cleaned.get("gone") is True,
+        {"cleaned": cleaned})
+
+    # THE EXACT STRING AND NOT A SUBSTRING TEST. `bad: apart` and `bad: arrange` name which proof
+    # went, and a test that accepted any `bad:` would report the wrong world green. EVERY control
+    # turns this one, which is why it is in each control's `failed` set.
+    env.expect_that("the page's own verdict is ok", got["verdict"] == "ok",
+                    {"verdict": got["verdict"], "notDriven": got["notDriven"],
+                     "notes": got["notes"], "tree": got["tree"], "paths": got["paths"]})
+
+    # AN ARTIFACT AND NOT AN ASSERTION. An arranged grid and an auto-laid-out one are the same
+    # picture to a camera at this size, and a file that moved and one that did not are no picture
+    # at all — every clause above reads a display-list op, a cell key, a byte count out of `wc` and
+    # `grep`, or a `stat` row (constraint 40).
+    env.shoot("m25-arrange")
+
+    served = env.request(env.document)
+    env.expect("document COOP", served.headers.get("Cross-Origin-Opener-Policy"), "same-origin")
+    env.expect("document COEP", served.headers.get("Cross-Origin-Embedder-Policy"), "require-corp")
+    env.expect_that("served m25.html", env.served_matches_disk(env.document),
+                    "the m25.html served does not match www/m25.html on disk")
 
 
 _STATUS_PROBE = Check(name="status-probe", func=lambda env: None, milestone="-", controls=(),

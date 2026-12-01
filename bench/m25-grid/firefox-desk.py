@@ -79,7 +79,9 @@ finding carries its address rather than "the drop did not work".
 Controls, and each moves exactly ONE clause:
   `no-tidy-drag`     the icon tidy is a press and release with NO TRAVEL. `tidyIcon` MUST fire: an
       icon that did not move is the other half of clause 4, and a clause asserting only "the file
-      stayed" would be satisfied by a gesture that did nothing at all.
+      stayed" would be satisfied by a gesture that did nothing at all. In that world clause 6 is
+      reported UNMEASURED rather than scored: an arrangement nobody made cannot be shown to
+      survive a reload.
   `one-click`        clause 3 presses ONCE instead of twice. `openFile` MUST fire. It is the
       positive control for the double-click: `src/wm/desktop.mjs`'s `#dblclick` is the only route
       from an icon to an activation, so a single press must open nothing.
@@ -1161,6 +1163,14 @@ def main(argv: list[str] | None = None) -> int:
                             "either side of it with the file's own nonce still readable"
                             % (tidy_name, was, now, pitch, desk_dir))
             left = {"x": now["x"], "y": now["y"]} if now else was
+            # WHETHER THERE IS AN ARRANGEMENT FOR CLAUSE 6 TO READ AT ALL. An icon that never moved
+            # is at the auto-layout's own cell, so "it is still within half a pitch of where it was
+            # left" is satisfied by a reload that remembered NOTHING — measured: under
+            # `--control no-tidy-drag` clause 6 reported GREEN while `--control one-click`, whose
+            # tidy does travel, reported it RED on the same tree. A clause that goes green on a
+            # gesture that did not happen is a success a harness has not earned (`CLAUDE.md`
+            # §Harness honesty), so clause 6 declares itself UNMEASURABLE there instead of scoring.
+            arranged = icon_moved
             if move_on_tidy:
                 # THE NAME IS PUT BACK, AND THAT IS WHAT KEEPS THE CONTROL TO ONE CLAUSE. A control
                 # must move a NAMED subset of expectations; a file left renamed would take clause
@@ -1272,7 +1282,11 @@ def main(argv: list[str] | None = None) -> int:
             half = {"x": max(1, pitch["x"] // 2), "y": max(1, pitch["y"] // 2)}
             print("arrange  %r left at %s, after the reload %s (half a pitch is %s)"
                   % (tidy_name, left, {"x": kept["x"], "y": kept["y"]} if kept else None, half))
-            if kept and abs(kept["x"] - left["x"]) <= half["x"] \
+            if not arranged:
+                print("arrange  NOT MEASURED: the tidy moved no icon, so there is no arrangement "
+                      "for a reload to keep. Scoring this green would be scoring a reload that "
+                      "remembered nothing")
+            elif kept and abs(kept["x"] - left["x"]) <= half["x"] \
                     and abs(kept["y"] - left["y"]) <= half["y"]:
                 good.append("and the %r icon is still within half a pitch of the cell the reader "
                             "dragged it to, so the arrangement survived the reload"

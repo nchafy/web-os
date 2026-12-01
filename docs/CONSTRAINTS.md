@@ -3585,3 +3585,85 @@ are SwiftShader at 60 Hz, not Aero**, and are quoted only as ratios at equal are
     `DOBJ_MAX_BYTES` (1,048,576) gives `THUMB_MAX_SIDE` **511**, and `DOBJ_BUDGET_BYTES` (8,388,608)
     is ~8 one-megabyte thumbnails for the WHOLE system, which is why `THUMB_CAP` holds a reserve for
     the clipboard and a drag rather than spending the budget on a listing.
+
+## What M25 measured
+
+320. **THE DESKTOP IS A DIRECTORY, AND TWO RENDERERS OF ONE DIRECTORY DISAGREE ON FOUR AXES RATHER
+    THAN LOOKING ALIKE.** `src/wm/desktop.mjs`'s `IconView` and `src/bin/files.mjs`' `FLOW_GRID`
+    views both lay a listing out on a grid, and the survey that priced merging them
+    (`bench/m25-grid/probe.mjs`, 17 of 18 clauses) found the two grids answer four questions
+    differently, each difference invisible from either file alone:
+    **FILL ORDER.** The desktop fills DOWN a column — item 0 → `(0,0)`, item 1 → `(0,1)`, over a
+    14 × 8 grid at 1280×760. All four `FLOW_GRID` views fill ACROSS a row — item 0 → `(0,0)`,
+    item 1 → `(1,0)`, 13 lanes. **The desktop's order is `FLOW_COLUMNS`', which is the LIST's**, so
+    the desktop is the List's flow with the scroll taken away and is not any of the four icon views.
+    Pointing a desktop at `VIEW_MEDIUM` reverses the order every reader's icons sit in.
+    **PITCH.** Desktop 86×88 at PAD 8; medium 98×86 at PAD 6. **No `VIEWS` row can express 88**:
+    the desktop wants `cellH` 82 (88 less `CELL_GAP` 6) and `cellHOf` derives 64 / 80 / 96 from
+    `icon 48 + lines × 16`, so 82 is not reachable at any line count. A declared `cellH` override or
+    an `ICON_CELL_H` of 86 is the choice, and there is no third option.
+    **WHAT A POINT MAP OWES.** `cellAtPoint` ROUNDS at a cell's midpoint and CLAMPS — it answered
+    **19,947 of 19,947** sampled points and missed 0. `itemAtPoint` FLOORS and returns `-1` — it
+    refused **4,061 of the same 19,947 (20.4%)**. **These are two questions, not one function
+    written twice**: a drop quantizer owes an answer for every pixel a release can land on, and a
+    hit test must select nothing when a press lands on paper or in the gutter. Collapsing them
+    either makes the gutter select a neighbour or makes a drop off the edge land nowhere.
+    **OVERFLOW.** At 1280×760 the desktop fits **112 cells** and places item 128 at **x = 1384**
+    inside a `.icon-view { overflow: hidden }` — off screen and unclickable, with the first cell not
+    wholly visible already at item 112. The same count in a folder gives `scrollMax` **176** over
+    content 860. **The desktop's policy is a live defect and the folder's is the fix**, so this is
+    one of the four where the copy to keep is not the desktop's.
+    They AGREE on the degenerate cases, which is why reading either file alone suggests one grid:
+    a box too narrow for one cell clamps to a single lane in both, a zero box survives in both, an
+    empty list is empty in both, and each declared inverse round-trips against its own partner
+    (desktop 112 of 112 cells, medium and list both clean).
+
+321. **TIDYING AN ICON AND MOVING A FILE ARE TWO GESTURES THAT SHARE ONE EVENT, AND THE ARBITRATION
+    IS ONE LINE.** A release inside a window's own listing is an ARRANGEMENT; a release on a
+    DIRECTORY row is a MOVE into it. `src/bin/files.mjs` decides with
+    `const into = i >= 0 && rows[i].dir ? rows[i].path : dir` and then `if (dragged && into === dir)`,
+    which is Windows' own rule: an item cannot be arranged onto a square a folder holds.
+    **BOTH BRANCHES MUST BE ASSERTED ON THE FILESYSTEM AND NEVER ON THE DRAWING**, because either
+    reading alone is satisfied by a program that does one thing: a tidy that silently moved the file
+    draws identically to a tidy, and a move that only redrew draws identically to a move.
+    `scripts/check.py --negative tidy-moves-file` is that world and it turns **10 of 33** — wider
+    than its name, and the breadth is the finding: 4 are the gesture and 5 are a CONSEQUENCE,
+    because a moved row leaves the listing and `commitRows` prunes an arrangement whose name has no
+    row (measured `arranged: []` beside `arrangements: 2`). **`and the program recorded it as
+    landing nothing in its own directory` HOLDS under it** — the program still believes it landed
+    nothing while the file has gone, which is the sharpest reading in the run and the reason the
+    filesystem is asked in a separate process rather than the account believed.
+
+322. **AN ARRANGEMENT MUST BE KEYED BY NAME AND HOLD A CELL, AND THE TWO HALVES FAIL IN DIFFERENT
+    WORLDS.** Constraint 284 said an arrangement holds a CELL and never a pixel; M25 found the KEY
+    is a second, independent requirement. **Held by INDEX**, a `mkdir bbb` that inserts a directory
+    above an arranged item — directories sort first — moves an icon the reader never touched.
+    **Held in PIXELS**, a resize re-flows the auto layout and the arranged item ends up between two
+    cells and on top of a neighbour. `src/wm/desktop.mjs`'s `placed` was keyed by PUBLISHER INDEX,
+    which is the first defect, and its own header records that nothing is persisted.
+    **AND A PIXEL-HELD ARRANGEMENT LEAVES THE LAYOUT READING ALTOGETHER, WHICH IS WORSE THAN BEING
+    ON THE WRONG SQUARE.** `scripts/check.py --negative arrange-holds-pixel` is the program's own
+    `--arrange-loose` flag and turns **7 of 33** — declared as four on the reasoning that a pixel
+    survives a re-list and a resize by definition, and RESCOPED on the measurement: a loose entry is
+    drawn at a point inside NO cell, so `cellOfItem` answers `null`, `indexBefore` is `-1`, and a
+    names list of 11 stands against a grid holding 13. A reader cannot say which square the icon is
+    on because it is not on one. `two in-window drags arranged two items` and `and every item is
+    drawn in the box the program reported for it` HOLD under it, which is what scopes the control to
+    the UNIT: the drops happened and `boxOfCell` renders a loose point and a cell into the same
+    rectangle, so the program drew where it said it would.
+
+323. **A FOLDER'S CHROME COSTS A DESKTOP A WHOLE ROW OF ICONS, SO SUPPRESSING IT IS GEOMETRY AND NOT
+    DECORATION.** Measured at 1280×760: `viewBox` loses **50 CSS px at the top** (`CRUMB_H` 22 plus
+    `HEAD_H` 28) and **26 at the bottom** (`FOOT_H` 20 plus the band), **76 of 760**, which takes the
+    grid from **8 icon rows to 7**. A desktop has no address to show, no column header, no status
+    footer and nothing to scroll, so the crumb at y = 39, the header at y = 14, the 132 px search
+    field, the 26 px view button and the footer are all suppressible — but `VIEW_TOP` is
+    `CRUMB_H + HEAD_H`, a module `const` of `src/bin/files.mjs`, and
+    `grep -rhoE '(FILES_METRICS|M)\.(rowMid|…|clientHeightFor)' www/ bench/ scripts/ src/bin/` finds
+    **123 call sites across 21 files** reading geometry derived from it — a figure that was 109
+    across 16 before M25's own page and probes were written, so it GROWS with every driver added and
+    is a lower bound on the cost of changing those signatures. **THE SUPPRESSION MUST
+    THEREFORE BE A PROCESS-GLOBAL DEFAULT AND NOT A NEW ARGUMENT**, on the precedent of
+    `setViewControls` and `files`' own argv controls: adding a chrome parameter to those signatures
+    is the single largest edit the unification could make, and it is avoidable. It is safe only
+    while one `files` process holds one window.
