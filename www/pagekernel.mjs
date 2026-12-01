@@ -122,6 +122,11 @@ export function kernelBoot(cfg, report, say = () => {}) {
   };
 }
 
+/** How long a MISSING result row is waited for once some other row has arrived. The kernel's
+ *  `results` posts are cumulative and land within milliseconds of each other, so this bounds the
+ *  cost of a row that is never coming instead of spending the caller's whole budget on it. */
+const RESULT_GRACE_MS = 5000;
+
 /** How long one kernel boot may take before it is retried. */
 const BOOT_WAIT_MS = 12000;
 
@@ -216,16 +221,67 @@ export async function spawnProgram(k, url, argv) {
 
 /** One program's result row, or a row that says why there is none. A stopped program raises no
  *  error — a parked `poll` is a legitimate state — so a timeout CARRIES STATE (constraint 122). */
+/**
+ * One process's result row, waited for BY PID and not taken from the first batch that arrives.
+ *
+ * THE KERNEL POSTS `results` MORE THAN ONCE WHEN MORE THAN ONE PROCESS IS RUNNING, and the rows
+ * accumulate: it posts as soon as `results.length >= (goCount || live.size)`, so two processes
+ * dying in sequence produce `[A]` and then `[A, B]`. A single `expect` therefore consumed the
+ * FIRST batch and gave up if the pid it wanted was not in it — permanently, with the other
+ * process's row as the evidence.
+ *
+ * `www/m7.html`'s `pCrossproc` is where that bit. It asks for the OWNER's row first, and under
+ * load the CHILD died first — its window went in the owner's destroy cascade — so the owner's
+ * query ate `[child]`, answered `no row for pid 1`, and the clause `one win_destroy reported both
+ * ids, across the process boundary` read FAIL over a cascade that had happened correctly. The
+ * failure is ORDER-dependent and not duration-dependent, which is why the isolated re-run looked
+ * clean at the same wall-clock: `scripts/check.py --only m7` passed in 18.36 s having failed in a
+ * full suite at 18.15 s. That comment at `www/m7.html:439` — "a single conjunction here reported
+ * FAIL once in five runs" — is the same race seen from the other end.
+ *
+ * So the batches are DRAINED until the pid appears or the deadline passes, and every row seen
+ * across all of them goes into the diagnostic: a harness must fail when it is not reading what it
+ * was pointed at, and "no row for pid 1" beside one row for pid 2 reads as the kernel's fault.
+ */
 export async function resultOf(k, pid, ms = 60000) {
-  try {
-    const results = await k.expect("results", ms);
-    return (results.results || []).find((r) => r.pid === pid)
-      || { why: `no row for pid ${pid}`, results: results.results };
-  } catch (e) {
-    const state = await ask(k, "m4-state").catch((x) => String(x));
-    const windows = await ask(k, "win-state").catch((x) => String(x));
-    return { why: `no result: ${e.message}`, state, windows };
+  const deadline = performance.now() + ms;
+  const seen = [];
+  for (;;) {
+    const left = deadline - performance.now();
+    if (left <= 0) break;
+    /* THE FIRST BATCH MAY TAKE THE WHOLE BUDGET; A LATER ONE MAY NOT, AND THAT BOUND IS THE POINT.
+     * The kernel's posts are cumulative and land within milliseconds of each other, so once one
+     * batch has arrived the rest are already on their way. Giving every wait the full `ms` would
+     * turn a process that faults — and so never files a row at all — from an instant diagnostic
+     * into a 60-second stall, which is the shape that cost `--only m14` 420 seconds to report
+     * (constraint 288's neighbour). `RESULT_GRACE_MS` is how long a MISSING row is waited for
+     * after some other row has shown up. */
+    const wait = seen.length === 0 ? left : Math.min(left, RESULT_GRACE_MS);
+    let batch = null;
+    try {
+      batch = await k.expect("results", wait);
+    } catch (e) {
+      if (seen.length > 0) break;      // a row arrived, this one did not: report, do not stall
+
+      const state = await ask(k, "m4-state").catch((x) => String(x));
+      const windows = await ask(k, "win-state").catch((x) => String(x));
+      return { why: `no result: ${e.message}`, pid, seen, state, windows };
+    }
+    const rows = batch.results || [];
+    for (const r of rows) if (!seen.some((s) => s.pid === r.pid)) seen.push(r);
+    const got = rows.find((r) => r.pid === pid);
+    if (got) return got;
   }
+  const state = await ask(k, "m4-state").catch((x) => String(x));
+  const windows = await ask(k, "win-state").catch((x) => String(x));
+  return {
+    why: `no row for pid ${pid} in ${ms} ms`,
+    pid,
+    pidsSeen: seen.map((r) => r.pid),
+    results: seen,
+    state,
+    windows,
+  };
 }
 
 /** Post a request and await the reply of the same kind. The kernel answers `m3-state`,

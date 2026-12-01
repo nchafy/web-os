@@ -750,6 +750,17 @@ export class WinHost {
       entry.term.el.remove();
       entry.term = null;
     }
+    /* AND THE ICON VIEW GOES THE SAME WAY, which is what makes the docstring above true of all
+     * THREE renderers rather than of two. A `WROLE_DESKTOP` window that then asked for a surface
+     * kept its `IconView` and got a canvas beside it: measured end to end at
+     * `bench/m25-role/probe.py`, `canvas=1 icon-view=1 renderers=2` in a window whose role the
+     * kernel had granted and whose draw it had accepted. The process asked to draw its own
+     * inside, so the page's renderer is the one that goes (constraint 320's own rule, at the
+     * renderer instead of at the grid). */
+    if (entry.icons) {
+      entry.icons.destroy();
+      entry.icons = null;
+    }
     entry.surface = new Surface({
       into: entry.win.bodyEl, w: m.w, h: m.h, label: entry.win.titleText,
     });
@@ -1232,17 +1243,26 @@ export class WinHost {
      * the three renderers is live. The terminal widget goes the way it goes for a surface — with
      * its key counts retired rather than lost — because a desktop that kept a hidden text widget
      * would have two things able to take the keyboard.
+     *
+     * A LIVE SURFACE IS NOT REPLACED, AND THAT CLAUSE IS LOAD-BEARING RATHER THAN DEFENSIVE.
+     * This method used to destroy one to put an `IconView` in its place, and the kernel was never
+     * told: measured end to end at `bench/m25-role/probe.py`, a process that surfaced and then
+     * took the role was left with `canvas=0 icon-view=1` while `win-state` still reported
+     * `surface: {w:320,h:200}` — so `win_draw` was ACCEPTED into a canvas that had gone, nothing
+     * was refused anywhere, and the kernel went on charging `SURFACE_BUDGET_PX` for pixels
+     * nothing could draw. Two sides disagreeing about whether a window is surfaced is worse than
+     * two renderers, because no reading anywhere says so.
+     *
+     * So the PROCESS's choice wins: it asked to draw its own inside, and a page-side icon view
+     * would be the second renderer this file forbids. `src/bin/desktop.mjs` never surfaces, so
+     * the icon-view path is unchanged for the only program that uses it today.
      */
-    if (entry.role === WROLE_DESKTOP && !entry.icons) {
+    if (entry.role === WROLE_DESKTOP && !entry.icons && !entry.surface) {
       if (entry.term) {
         this.retired.trusted += entry.term.trustedKeys;
         this.retired.synthetic += entry.term.synthKeys;
         entry.term.el.remove();
         entry.term = null;
-      }
-      if (entry.surface) {
-        entry.surface.destroy();
-        entry.surface = null;
       }
       entry.icons = new IconView({ into: entry.win.bodyEl, host: this, win: entry.id });
       entry.icons.setItems(entry.items);
@@ -1324,12 +1344,16 @@ export class WinHost {
    * THE CENTRE OF THE CELL, like `clientAt`'s centre of the surface pixel: a cell is `cell.w` wide
    * and its left edge is the boundary between two of them.
    *
-   * AN ICON-VIEW WINDOW (`WROLE_DESKTOP`) FALLS DOWN THE CELL PATH AND SHOULD NOT. It is neither
-   * surfaced nor text: `#wirePointer` is wired on a SURFACE only, so that window receives no
-   * `WEV_POINTER` at all and a point from it is in no unit this file has ever handed it. A program
-   * raising a menu on one has nothing to pass; the desktop's own menus are `src/wm/desktop.mjs`'s,
-   * drawn page-side. Stated rather than guessed at, so a caller that appears is a caller that
-   * reads this.
+   * AN ICON-VIEW WINDOW FALLS DOWN THE CELL PATH AND SHOULD NOT, and the test for one is
+   * `entry.icons` — NOT the role. A window holding an `IconView` is neither surfaced nor text:
+   * `#wirePointer` is wired on a SURFACE only, so it receives no `WEV_POINTER` at all and a point
+   * from it is in no unit this file has ever handed it. A program raising a menu on one has
+   * nothing to pass.
+   *
+   * THE ROLE IS NOT THAT TEST ANY MORE. `WROLE_DESKTOP` used to imply an icon view, so the two
+   * were interchangeable and this paragraph named the role; a `WROLE_DESKTOP` window that asks
+   * for a surface now keeps it (see `#role`), and for that window the FIRST branch below is the
+   * right one and the cell path would be the wrong unit. Measured at `bench/m25-role/probe.py`.
    */
   #clientPointAt(entry, x, y) {
     if (entry.surface) {

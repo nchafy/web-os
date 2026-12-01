@@ -20,7 +20,7 @@
 // THE RING IS NOT DRAINED HERE. A window `read` blocks, so a program cannot sample its own ring
 // and carry on; two earlier drafts parked in `Atomics.wait` and returned no account at all. The
 // kernel's `clientW`/`clientH` in `win-state` record what it actually pushed, which is a better
-// witness than a program's inference, and `bench/m26-desk/page.html` reads them while this
+// witness than a program's inference, and `bench/m25-role/page.html` reads them while this
 // program holds.
 
 import { WROLE_DESKTOP, WROLE_NORMAL, DL_FILL_RECT } from "/src/abi.mjs";
@@ -34,13 +34,21 @@ const SURF_H = 200;
 export async function run(env) {
   const noRole = env.argv.includes("--control-no-role");
   const at = env.argv.indexOf("--order");
-  const order = env.argv[at + 1] === "surface-first"
-    ? ["surface", "role"]
-    : ["role", "surface"];
-  const name = order[0] === "role" ? "role-then-surface" : "surface-then-role";
+  const asked = env.argv[at + 1];
+  /* THREE WORLDS, AND THE THIRD IS A REGRESSION GUARD RATHER THAN A VARIANT. `role-only` is the
+   * shape `src/bin/desktop.mjs` has today — a desktop that never surfaces — so it is what says
+   * the page's icon-view path survived teaching `#role` to leave a live surface alone. Without
+   * it, a fix that simply stopped building `IconView` would pass every other clause here and
+   * take the only program that uses it down. */
+  const order = asked === "surface-first" ? ["surface", "role"]
+    : asked === "role-only" ? ["role"]
+      : ["role", "surface"];
+  const name = asked === "surface-first" ? "surface-then-role"
+    : asked === "role-only" ? "role-only"
+      : "role-then-surface";
 
   const account = {
-    program: "m26desk",
+    program: "m25role",
     controlNoRole: noRole,
     name,
     notes: [],
@@ -93,7 +101,7 @@ async function world(env, name, order, noRole) {
     why: "",
   };
 
-  const made = env.win.create({ title: `m26 ${name}`, w: 800, h: 600, x: 40, y: 40 });
+  const made = env.win.create({ title: `m25role ${name}`, w: 800, h: 600, x: 40, y: 40 });
   if (typeof made === "number") {
     row.created = env.std.errnoName(made);
     row.why = `win_create: ${row.created}`;

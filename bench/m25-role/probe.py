@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""M26's owed measurement: CAN A PROCESS HOLD `WROLE_DESKTOP` AND A SURFACE?
+"""M25ROLE's owed measurement: CAN A PROCESS HOLD `WROLE_DESKTOP` AND A SURFACE?
 
-    python3 bench/m26-desk/probe.py                   # the measurement
-    python3 bench/m26-desk/probe.py --control-no-role  # setRole is never called
-    python3 bench/m26-desk/probe.py --prove-failure    # ...and that gate, fired on the plain world
-    python3 bench/m26-desk/probe.py --headed           # watch it
+    python3 bench/m25-role/probe.py                   # the measurement
+    python3 bench/m25-role/probe.py --control-no-role  # setRole is never called
+    python3 bench/m25-role/probe.py --prove-failure    # ...and that gate, fired on the plain world
+    python3 bench/m25-role/probe.py --headed           # watch it
 
 `MILESTONES.md` §M25 §What is NOT done names this the first thing the next slice must MEASURE
 rather than assume:
@@ -49,7 +49,7 @@ sys.path.insert(0, str(REPO / "scripts"))
 import cdp          # noqa: E402  the project's one CDP driver
 import serve        # noqa: E402  the project's one static server, COOP/COEP and ranges
 
-DOC = "/bench/m26-desk/page.html"
+DOC = "/bench/m25-role/page.html"
 
 #: `src/abi.mjs`: WROLE_DESKTOP. Spelled once, here, because this file cannot import the ABI.
 WROLE_DESKTOP = 1
@@ -57,30 +57,25 @@ WROLE_DESKTOP = 1
 #: The clauses this tree is KNOWN to fail, each with the address of what owes it. A red tag that is
 #: not in here is a regression and is reported as one.
 EXPECTED_RED = {
-    "role-then-surface leaves exactly one renderer":
-        "MILESTONES.md M25 What is owed item 2: `#surface` retires `entry.term` and "
-        "`entry.surface` and never `entry.icons` (src/wm/winhost.mjs:743-752)",
-    "role-then-surface's one renderer is the canvas the program asked for":
-        "same: the IconView `#role` built is still in the body beside the new canvas",
-    # MEASURED HERE, NOT PREDICTED. §What is owed item 2 says `#role` "installs an `IconView` over
-    # a live surface by destroying the surface" and stops there. It does — and it leaves the
-    # KERNEL still recording `surface: {w,h}` for a window the page has no canvas for, so the two
-    # sides disagree about whether the window is surfaced and the kernel goes on charging
-    # `SURFACE_BUDGET_PX` for pixels nothing can draw. The program's `win_draw` was ACCEPTED.
-    # That is strictly worse than two renderers: nothing is refused anywhere.
-    "surface-then-role's one renderer is the canvas the program asked for":
-        "src/wm/winhost.mjs:1243-1246 `#role` destroys a live surface; the kernel's win-state "
-        "still reports one, so `win_draw` succeeds into a canvas that is gone",
-    # ALSO MEASURED HERE. §What is NOT done lists this as undetermined: "Whether a `WEV_CLIENT`
-    # currently reaches the desktop window's ring." It does not — in EITHER order, and not even
-    # for an ordinary surfaced window in this probe. The kernel records clientW/clientH = -1 and
-    # cols/rows = 96 x 1, so a surfaced desktop would learn its size in CELLS and never in DEVICE
-    # px. That is the unit error that cost M16 a milestone, waiting at the door of step 1.
+    # THE ONE REMAINING RED IS AN ORDER ASYMMETRY, AND IT IS THE FINDING STEP 1 TURNS ON.
+    #
+    # §What is NOT done listed this as undetermined: "Whether a `WEV_CLIENT` currently reaches the
+    # desktop window's ring." It depends on the ORDER, which nothing predicted:
+    #
+    #   surface -> role   the kernel pushes 756 x 473 DEVICE px (cols/rows 96 x 24).  GREEN.
+    #   role -> surface   the kernel pushes nothing at all: clientW/clientH stay -1.   THIS ROW.
+    #
+    # `#role` ends in `#report(entry)`, so in the surface-first order the geometry report runs
+    # AFTER the surface exists and the box arrives. In the role-first order that report runs
+    # BEFORE the surface exists and nothing reports again, so the program is never told its size.
+    #
+    # SO §What is owed's GUESS IS BACKWARDS. It offered "`files` must `setRole` BEFORE
+    # `win_surface`"; a `files` process that did that would hold the desktop role, draw, and never
+    # learn its client box or the display ratio — the M16 unit error at a new door. It must
+    # SURFACE FIRST, or `#surface` must report geometry of its own.
     "role-then-surface: the kernel pushed a client box to this window":
-        "MILESTONES.md M25 What is NOT done: no WEV_CLIENT reaches the window. `Window.setBox` "
-        "pushes one, but nothing resizes this window after its surface exists",
-    "surface-then-role: the kernel pushed a client box to this window":
-        "same, and it is not specific to the desktop role",
+        "src/wm/winhost.mjs `#role` ends in `#report`, which in this order runs before the "
+        "surface exists; nothing reports afterwards. Surface FIRST, or make `#surface` report.",
 }
 
 
@@ -118,25 +113,43 @@ def clauses(res: dict) -> list[tuple[str, bool, str]]:
         else:
             add("%s: the kernel accepted WROLE_DESKTOP" % name, w.get("roleSaid") == "ok",
                 "win_set ROLE said %r (errno %s)" % (w.get("roleSaid"), w.get("roleErrno")))
-        add("%s: the kernel accepted win_surface" % name, w.get("surfaceSaid") == "ok",
-            "win_surface said %r (errno %s)" % (w.get("surfaceSaid"), w.get("surfaceErrno")))
-        add("%s: the kernel accepted a draw into it" % name, w.get("drew") == "ok",
-            "win_draw said %r" % w.get("drew"))
+        surfacing = name != "role-only"
+        if surfacing:
+            add("%s: the kernel accepted win_surface" % name, w.get("surfaceSaid") == "ok",
+                "win_surface said %r (errno %s)" % (w.get("surfaceSaid"), w.get("surfaceErrno")))
+            add("%s: the kernel accepted a draw into it" % name, w.get("drew") == "ok",
+                "win_draw said %r" % w.get("drew"))
 
         # ONE RENDERER IS `#surface`'s OWN STATED CONTRACT: "two renderers for one window's inside
-        # is two places the same pixel can come from".
+        # is two places the same pixel can come from". It holds for all three worlds.
         add("%s leaves exactly one renderer" % name, sample.get("renderers") == 1,
             "renderers=%s  DOM canvas=%s icon-view=%s term=%s  host surface=%s icons=%s" % (
                 sample.get("renderers"), sample.get("canvasNodes"), sample.get("iconViewNodes"),
                 sample.get("termNodes"), sample.get("hostSaysSurface"),
                 sample.get("hostSaysIcons")))
-        # ...AND WHICH ONE SURVIVES IS A SECOND FACT. A body holding exactly one renderer that is
-        # not the canvas the program drew into is a program whose pixels went nowhere, with
-        # nothing refused anywhere — which is strictly worse than two renderers.
-        add("%s's one renderer is the canvas the program asked for" % name,
-            sample.get("renderers") == 1 and sample.get("canvasNodes") == 1
-            and sample.get("iconViewNodes") == 0,
-            "canvas=%s icon-view=%s" % (sample.get("canvasNodes"), sample.get("iconViewNodes")))
+
+        # ...AND WHICH ONE SURVIVES IS A SECOND FACT, WITH A DIFFERENT RIGHT ANSWER PER WORLD.
+        # A surfacing process asked to draw its own inside, so the canvas must be the survivor: a
+        # body holding exactly one renderer that is NOT the canvas it drew into is a program whose
+        # pixels went nowhere with nothing refused anywhere, which is worse than two renderers.
+        # `role-only` is the opposite — no process asked for a surface, so the page's icon view is
+        # the correct renderer and its ABSENCE would be the defect.
+        if surfacing:
+            add("%s's one renderer is the canvas the program asked for" % name,
+                sample.get("renderers") == 1 and sample.get("canvasNodes") == 1
+                and sample.get("iconViewNodes") == 0,
+                "canvas=%s icon-view=%s" % (
+                    sample.get("canvasNodes"), sample.get("iconViewNodes")))
+        else:
+            # THE REGRESSION GUARD, and the control's one subject. `src/bin/desktop.mjs` never
+            # surfaces, so this is the shape it has today: teaching `#role` to leave a live
+            # surface alone must not stop it building an icon view when there is none.
+            add("%s's one renderer is the icon view the page owes it" % name,
+                sample.get("renderers") == 1 and sample.get("iconViewNodes") == 1
+                and sample.get("canvasNodes") == 0,
+                "canvas=%s icon-view=%s term=%s" % (
+                    sample.get("canvasNodes"), sample.get("iconViewNodes"),
+                    sample.get("termNodes")))
 
         if not control:
             add("%s: the role really took on the frame" % name,
@@ -148,13 +161,14 @@ def clauses(res: dict) -> list[tuple[str, bool, str]]:
         # `clientW`/`clientH` are DEVICE px and `cols`/`rows` are CELLS. The kernel's -1 means it
         # never pushed a client box at all, which a program could not distinguish from a record it
         # was simply never handed.
-        add("%s: the kernel pushed a client box to this window" % name,
-            (kw.get("clientW") or -1) > 0 and (kw.get("clientH") or -1) > 0,
-            "kernel records clientW/clientH = %s x %s (cols/rows = %s x %s)" % (
-                kw.get("clientW"), kw.get("clientH"), kw.get("cols"), kw.get("rows")))
-        add("%s: the kernel holds a surface for this window" % name,
-            bool(kw.get("surface")),
-            "kernel records surface = %s" % json.dumps(kw.get("surface")))
+        if surfacing:
+            add("%s: the kernel pushed a client box to this window" % name,
+                (kw.get("clientW") or -1) > 0 and (kw.get("clientH") or -1) > 0,
+                "kernel records clientW/clientH = %s x %s (cols/rows = %s x %s)" % (
+                    kw.get("clientW"), kw.get("clientH"), kw.get("cols"), kw.get("rows")))
+            add("%s: the kernel holds a surface for this window" % name,
+                bool(kw.get("surface")),
+                "kernel records surface = %s" % json.dumps(kw.get("surface")))
 
     return out
 
@@ -162,12 +176,14 @@ def clauses(res: dict) -> list[tuple[str, bool, str]]:
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--control-no-role", action="store_true",
-                    help="the program never calls setRole, so neither window is a desktop. The "
-                         "two renderer-count clauses MUST then go GREEN, which is what couples "
-                         "them to the ROLE rather than to the surface.")
+                    help="the program never calls setRole, so no window is a desktop. The "
+                         "`role-only` world then keeps its TEXT widget and the icon-view clause "
+                         "MUST fall, which is what couples that clause to the ROLE. RESCOPED: its "
+                         "first subject was the renderer COUNT, which went green in the plain run "
+                         "once the winhost fix landed, so the control stopped discriminating.")
     ap.add_argument("--prove-failure", action="store_true",
-                    help="run the PLAIN world and apply the CONTROL'S gate to it. The role is set, "
-                         "so a second renderer appears and the gate MUST fire — exits 0 when it "
+                    help="run the PLAIN world and apply the CONTROL'S gate to it. The role IS set "
+                         "there, so the icon view exists and the gate MUST fire — exits 0 when it "
                          "did, because a gate nobody has seen fail is a gate nobody has checked.")
     ap.add_argument("--headed", action="store_true", help="show the browser")
     args = ap.parse_args(argv[1:])
@@ -178,7 +194,7 @@ def main(argv: list[str]) -> int:
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     query = "?control=no-role" if args.control_no_role else ""
     url = "http://127.0.0.1:%d%s%s" % (port, DOC, query)
-    print("m26 desktop-role probe  %s" % url, file=sys.stderr)
+    print("m25 desktop-role probe  %s" % url, file=sys.stderr)
 
     try:
         with cdp.Browser(headless=not args.headed) as browser:
@@ -188,13 +204,13 @@ def main(argv: list[str]) -> int:
             state = ""
             while time.time() < deadline:
                 state = page.evaluate(
-                    "(() => { const s = globalThis.M26 && globalThis.M26.state; "
+                    "(() => { const s = globalThis.M25ROLE && globalThis.M25ROLE.state; "
                     "return (s === 'done' || s === 'aborted' || s === 'error') ? s : '' })()")
                 if state:
                     break
                 time.sleep(0.25)
             if state != "done":
-                why = page.evaluate("String((globalThis.M26 && globalThis.M26.why) || '')")
+                why = page.evaluate("String((globalThis.M25ROLE && globalThis.M25ROLE.why) || '')")
                 # NAMED, never swallowed: a probe that could not reach its subject must say so
                 # rather than print an empty result that reads as a clean run.
                 print(json.dumps({"ok": False, "state": state or "timeout", "why": why}, indent=2))
@@ -202,9 +218,9 @@ def main(argv: list[str]) -> int:
             # The ERRORS AND FAULTS come out with the results and not separately: a run whose
             # program died has figures that mean nothing, and the reason must travel beside them.
             got = page.evaluate(
-                "JSON.stringify(Object.assign({}, globalThis.M26.results, {"
-                " errors: globalThis.M26.errors || [], faults: globalThis.M26.faults || [],"
-                " why: String(globalThis.M26.why || '') }))")
+                "JSON.stringify(Object.assign({}, globalThis.M25ROLE.results, {"
+                " errors: globalThis.M25ROLE.errors || [], faults: globalThis.M25ROLE.faults || [],"
+                " why: String(globalThis.M25ROLE.why || '') }))")
             log = page.evaluate("document.getElementById('log').textContent")
     except cdp.CDPError as error:
         print(json.dumps({"ok": False, "state": "no-browser", "why": str(error)}, indent=2))
@@ -251,31 +267,27 @@ def main(argv: list[str]) -> int:
     # THE CONTROL'S GATE. With no role, `#role` never runs, so no IconView is ever built and both
     # renderer counts must be 1. That is what shows the second renderer is produced by the ROLE and
     # by nothing else — an inversion no amount of re-reading the source could establish.
-    counts = [t for t in (
-        "role-then-surface leaves exactly one renderer",
-        "surface-then-role leaves exactly one renderer",
-    )]
-    count_reds = [t for t in counts if t in reds]
+    subject = "role-only's one renderer is the icon view the page owes it"
+    count_reds = [t for t in [subject] if t in reds]
 
     if args.prove_failure:
-        if not count_reds:
-            print("PROOF FAILED: the plain world left one renderer per window too, so the "
-                  "control's gate does not discriminate — and the defect may be fixed, in which "
-                  "case EXPECTED_RED is stale and must lose those rows", file=sys.stderr)
+        if count_reds:
+            print("PROOF FAILED: the plain world has no icon view on a non-surfacing desktop "
+                  "either, so the control's gate does not discriminate and its figures are void",
+                  file=sys.stderr)
             return 4
-        print("PROOF SUCCEEDED: the control's gate fired on the plain world — %d of the 2 "
-              "renderer-count clauses are red where the gate demands both green"
-              % len(count_reds), file=sys.stderr)
+        print("PROOF SUCCEEDED: the control's gate fired on the plain world — %r is green there "
+              "where the gate demands it red" % subject, file=sys.stderr)
         return 0
 
     if args.control_no_role:
-        if count_reds:
-            print("CONTROL FAILED: with no role set, %s still red. A second renderer that appears "
-                  "without a role is not the defect this probe describes." % count_reds,
-                  file=sys.stderr)
+        if not count_reds:
+            print("CONTROL FAILED: a window that never took the role still has an icon view, so "
+                  "that clause is not coupled to the role and verifies nothing", file=sys.stderr)
             return 4
-        print("CONTROL SUCCEEDED: with setRole never called both windows hold exactly one "
-              "renderer, so the second one in a plain run is the ROLE's and not the surface's",
+        print("CONTROL SUCCEEDED: with setRole never called the non-surfacing window holds NO "
+              "renderer at all (measured renderers=0 — the terminal is built on first "
+              "output and this program writes none), so a plain run's icon view is the ROLE's",
               file=sys.stderr)
         return 0
 
