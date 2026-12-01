@@ -73,6 +73,22 @@
 //        worlds apart. A flag and not a source mutation, for `scripts/serve.py --no-isolation`'s
 //        reason: a control nobody can re-run is a control nobody re-runs.
 //
+// M24: THIS IS THE DEFAULT OPENER FOR EVERY FILE NOTHING ELSE CLAIMS, so it must be able to say
+// "that is not text" — and `std.openerForPath`'s fallback rests on this program doing it.
+//
+//   notTextFault   a NUL byte in the first block means the bytes are not text. Nothing is loaded,
+//                  the window says which byte and at what offset, and the document stays empty.
+//   destFault      and a save to THAT path is then refused, because the file's bytes are not in
+//                  the document: writing would replace them with an empty document and report a
+//                  byte count for it. That is the dishonest success `--save-to-window-fd` exists
+//                  to name, with the reader's data on the other end of it.
+//
+// A NUL AND NOT A DECODE TEST, and the limit is stated rather than hidden. `TextDecoder` replaces
+// every byte it cannot read, so a decode never fails and cannot be the test; a NUL is what `git`
+// and `grep` use and the only signal in the bytes that does not need a charset guess. What it does
+// NOT catch is 8-bit text in some other encoding — no NUL, so it loads, and the glyphs are wrong.
+// It also does not catch a NUL past the first block.
+//
 // M16: EVERY WINDOW THIS PROGRAM OPENS IS A TEXT WINDOW, so it answers no `WEV_CLIENT` and calls
 // none of `src/libos/std.mjs`'s re-surface helpers. The `WEV_CLIENT` branch below states
 // what asking for a surface here would cost, because a reader diffing M16 across the other four
@@ -80,7 +96,7 @@
 
 import {
   POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EHOSTGONE, EIO,
-  O_WRONLY, O_CREAT, O_TRUNC, NAME_MAX,
+  O_WRONLY, O_CREAT, O_TRUNC, NAME_MAX, MAX_INLINE,
   WEV_KEY, WEV_CLOSE, WEV_DESTROYED, WEV_RESIZE, WEV_FOCUS, WEV_CLIENT, WEV_ITEM,
   WMODAL_NONE, WMODAL_WINDOW, WMODAL_APP, WMODE_BLOCKING, WMODE_RENDER_ABOVE,
   WMOD_SHIFT, WITEM_CONTEXT,
@@ -128,6 +144,40 @@ const KEY_CTRL_T = 20;
  *  and none can retype. A byte ABOVE 0x7e is a UTF-8 lead or continuation and is kept — `std.text`
  *  decodes the sequence `keyBytesOf` carried. */
 const PRINTABLE_LO = 0x20;
+
+/** How much of a file is tested for a NUL: THE FIRST BLOCK, and a block here is `MAX_INLINE` — the
+ *  most bytes one `read` returns (`src/abi.mjs`), so the window is this system's own unit rather
+ *  than a number chosen here. Bounded and not the whole file, because the test must cost the same
+ *  on a 4 GiB file as on a 4-byte one; the cost of the bound is the NUL at offset 100,000 that is
+ *  not seen, which is `git`'s and `grep`'s bargain too. */
+const SNIFF_BYTES = MAX_INLINE;
+
+/**
+ * WHY THESE BYTES ARE NOT TEXT, as a sentence, or "" when they are.
+ *
+ * A SENTENCE AND NOT A BOOLEAN, because it is what the reader is shown: "not text" with no offset
+ * is a claim they cannot check against the file, and this program is the one that refused to render
+ * it. The offset is the evidence.
+ *
+ * IT IS THIS PROGRAM'S AND NOT `src/libos/std.mjs`'s, on `CLAUDE.md`'s rule: there is one caller.
+ * The moment a second program needs to ask the same question of the same bytes — a preview pane, a
+ * `file`-like verb — it belongs beside `formatForPath`, and the refusal text does not travel with
+ * it.
+ *
+ * EXPORTED SO IT CAN BE ASSERTED WITHOUT A FAKE, which is `FILES_METRICS`' precedent in
+ * `src/bin/files.mjs`: the alternative is a probe that re-spells the rule it is checking, and a
+ * test double of a pure predicate is a second copy of the predicate (`CLAUDE.md`: a double MUST NOT
+ * be gentler than the thing it stands for).
+ */
+export function notTextFault(bytes) {
+  const n = Math.min(bytes.length, SNIFF_BYTES);
+  for (let i = 0; i < n; i += 1) {
+    if (bytes[i] === 0) {
+      return `not text — byte ${i} of ${bytes.length} is a NUL`;
+    }
+  }
+  return "";
+}
 
 /** What the close dialog asks, with the DESTINATION in it. A function and not a constant because
  *  `y` writes to that path: a question that said "save and close" without saying where is an
@@ -208,6 +258,11 @@ export function run(env) {
     program: NAME, win: 0, fd: 0, second: 0, dialog: 0, palette: 0, saveAs: 0,
     typed: "", keys: 0, closes: 0, refusals: 0, clients: 0, suppressedWhileModal: 0,
     opened: "", openError: "",
+    /* THE BINARY REFUSAL'S OWN RECORD, and two counts because they are two facts. `notText` is why
+     * the bytes were not loaded — the sentence the reader was shown, so a check asserts what was
+     * said and not merely that something was. `destRefusals` counts saves refused at that path:
+     * without it, "no save happened" passes for a reader who never pressed ctrl-S. */
+    notText: "", destRefusals: 0,
     /* THE SAVE'S OWN RECORD. `saved` is one row per write that was read back and matched;
      * `saveErrors` is one row per refusal, BY ERRNO NAME, because "it did not save" passes for a
      * save that failed for the wrong reason (M3's `truncate`). `toWindowFd` is reported so a check
@@ -260,20 +315,43 @@ export function run(env) {
   const home = env.std.sessionDir(env);
   let savePath = opening || `${home.dir}/${DEFAULT_NAME}`;
   account.savePath = savePath;
+  /** The one path a save MUST refuse, or "": the operand whose bytes were found not to be text, so
+   *  they are not in `doc` and a write there is a deletion. Set once, below, and read by
+   *  `destFault`. */
+  let binaryPath = "";
   if (opening) {
-    const body = env.std.readFileText(env, opening);
+    /* BYTES AND NOT TEXT, because the decision is about the bytes. `readFileText` decodes before
+     * this program can look, and `TextDecoder` turns every byte it cannot read into U+FFFD — so by
+     * the time a string exists, a binary and a text file are the same picture and the mojibake is
+     * already made. */
+    const raw = env.std.readFileBytes(env, opening);
     account.opened = opening;
-    if (typeof body === "number") {
-      account.openError = env.std.errnoName(body);
+    if (typeof raw === "number") {
+      account.openError = env.std.errnoName(raw);
       env.fs.write(made.fd, env.std.bytes(
-        `${NAME}: ${opening}: ${env.std.errnoName(body)}\r\n`));
+        `${NAME}: ${opening}: ${env.std.errnoName(raw)}\r\n`));
     } else {
-      doc = body;
-      env.win.setTitle(made.fd, `${NAME} — ${opening}`);
-      // CRLF, because a window is a terminal-shaped surface and a bare LF leaves the cursor in
-      // the column it was in (`src/wm/terminal.mjs`).
-      env.fs.write(made.fd, env.std.bytes(
-        `${opening}\r\n\r\n${body.replace(/\n/g, "\r\n")}\r\n`));
+      const fault = notTextFault(raw);
+      if (fault) {
+        /* NOTHING IS LOADED AND THE REASON IS A SENTENCE. The title keeps the program's own name —
+         * titling the window after a file this program is not holding is the same untruth in the
+         * caption — and the save refusal is announced HERE, before a reader has typed anything, so
+         * it is not discovered at the ctrl-S that would have destroyed the file. */
+        account.notText = fault;
+        binaryPath = opening;
+        env.fs.write(made.fd, env.std.bytes(
+          `${NAME}: ${opening}: ${fault}\r\n`
+          + "nothing was loaded, so a save to that file is refused: an empty document written\r\n"
+          + "over those bytes would destroy them.\r\n"
+          + "ctrl-shift-S saves what you type here under another name.\r\n"));
+      } else {
+        doc = env.std.text(raw);
+        env.win.setTitle(made.fd, `${NAME} — ${opening}`);
+        // CRLF, because a window is a terminal-shaped surface and a bare LF leaves the cursor in
+        // the column it was in (`src/wm/terminal.mjs`).
+        env.fs.write(made.fd, env.std.bytes(
+          `${opening}\r\n\r\n${doc.replace(/\n/g, "\r\n")}\r\n`));
+      }
     }
   } else {
     env.fs.write(made.fd, env.std.bytes(
@@ -283,9 +361,13 @@ export function run(env) {
   /* WHERE A SAVE GOES, SAID BEFORE ONE HAPPENS, and the PROMPT comes after it so the hint is not
    * sitting on a line that looks like something a reader typed. `why` names the fallback when it
    * was taken: a reader whose session tree is missing is about to meet EROFS, and the reason is
-   * not their typo. */
+   * not their typo. AND IT MUST NOT NAME A DESTINATION A SAVE WILL REFUSE: for a file that is not
+   * text the hint would otherwise promise ctrl-S writes somewhere `destFault` has already ruled
+   * out, which is a live-looking accelerator in prose. */
   env.fs.write(made.fd, env.std.bytes(
-    `\r\nctrl-S saves to ${savePath}. ctrl-shift-S saves somewhere else.`
+    (binaryPath
+      ? "\r\nctrl-S is refused for this file. ctrl-shift-S saves somewhere else."
+      : `\r\nctrl-S saves to ${savePath}. ctrl-shift-S saves somewhere else.`)
     + `${home.why ? `  (no session tree: ${home.why})` : ""}\r\n\r\n> `));
 
   /** A SECOND WINDOW OF THE SAME PROCESS, under `-a` only: an app-modal dialog blocks it and a
@@ -445,8 +527,33 @@ export function run(env) {
     return false;
   };
 
+  /**
+   * WHY THIS PATH MUST NOT BE WRITTEN, as a sentence, or "".
+   *
+   * THE ONE CASE IS THE FILE THAT WAS NOT LOADED. Its bytes never reached `doc`, so `commitSave`
+   * would truncate it and then report the document's length as a save — the read-back passes,
+   * because the empty document really is what is in the file now. No check downstream of the write
+   * can tell that apart from a correct save, which is why the refusal is here and not there.
+   *
+   * A SENTENCE AND NOT AN ERRNO, which is `nameFault`'s rule: the filesystem would allow this
+   * write, so there is no errno to name, and borrowing `EPERM` for a decision this program made
+   * would point a reader at a permission they do not lack.
+   */
+  const destFault = (path) => (binaryPath && path === binaryPath
+    ? "it was not loaded, so saving would replace its bytes with an empty document"
+    : "");
+
   /** Save to the current destination. True only when the bytes are in the file. */
   const saveNow = () => {
+    const blocked = destFault(savePath);
+    if (blocked) {
+      account.destRefusals += 1;
+      env.std.warn(env, `${NAME}: ${savePath}: ${blocked}\n`);
+      env.fs.write(made.fd, env.std.bytes(
+        `\r\n${NAME}: ${savePath}: ${blocked} — NOT saved\r\n`
+        + "  ctrl-shift-S saves what you type under another name.\r\n> "));
+      return false;
+    }
     const r = commitSave(savePath);
     if (r < 0) return refuseSave(savePath, r);
     dirty = false;
@@ -592,6 +699,15 @@ export function run(env) {
       return;
     }
     const path = `${saveAs.dir}/${name}`;
+    /* AND THE SAME REFUSAL REACHES SAVE AS, because the reader can type the name back. The dialog
+     * stays up with the reason in it, which is `nameFault`'s shape above: a field they can correct
+     * rather than a window that vanished. */
+    const blocked = destFault(path);
+    if (blocked) {
+      account.destRefusals += 1;
+      writeSaveAs(["", `  ${path}: ${blocked}`, ...saveAsField()]);
+      return;
+    }
     const r = commitSave(path);
     if (r < 0) {
       writeSaveAs(["", `  ${path}: ${noteSaveError(path, r)} — NOT saved`, ...saveAsField()]);

@@ -321,6 +321,10 @@ export function formatForPath(path) {
  * THE ARGV IS PART OF THE ASSOCIATION, not a caller's business: `imgview` wants `-f PATH` and
  * `editor` wants a bare path, and a caller that guessed would launch a program that reads its
  * operand as something else.
+ *
+ * AN EXTENSION ABSENT FROM THIS TABLE IS NOT UNOPENABLE. `openerForPath` falls back to the `txt`
+ * row, so what this table says is which files need a program OTHER than the text editor — it is no
+ * longer the whole set of files that can be opened.
  */
 export const OPENS_FILES = Object.freeze({
   png: { prog: "imgview", argv: (path) => ["imgview", "-f", path] },
@@ -329,12 +333,38 @@ export const OPENS_FILES = Object.freeze({
   md: { prog: "editor", argv: (path) => ["editor", path] },
 });
 
-/** The opener for a path, or null when no rule covers it. NULL AND NOT A DEFAULT: a file this
- *  system has no program for must be refused by name, because launching an arbitrary program on
- *  unknown bytes is how a reader is shown a binary as text. */
+/**
+ * THE EXTENSION THE DEFAULT OPENER IS TAKEN FROM, and the default is DERIVED from the table rather
+ * than written beside it: the program that opens plain text IS the program an unrecognised file
+ * opens in. A second spelling of `{ prog: "editor", argv: ... }` here is how a row comes to launch
+ * one program for a `.txt` and a different one for a `.log`.
+ *
+ * IT IS ALSO WHAT KEEPS "NOTHING IN THIS SYSTEM OPENS THIS" REACHABLE. A table with no `txt` row
+ * has no default either, so `openerForPath` answers null for every path and a file is refused by
+ * name — which is the world `scripts/check.py --negative no-handler-table` measures, unchanged by
+ * the fallback existing.
+ */
+const DEFAULT_OPENER_EXT = "txt";
+
+/**
+ * The opener for a path: the table's rule, else the default TEXT EDITOR, else null.
+ *
+ * IT ANSWERED NULL FOR AN UNRECOGNISED FILE UNTIL M24, and the reason it gave was the right one —
+ * "launching an arbitrary program on unknown bytes is how a reader is shown a binary as text". What
+ * changed is that the editor now TESTS the bytes and refuses them in a sentence (`notTextFault` in
+ * `src/bin/editor.mjs`), so the default is safe where it was not: a `.log`, a `.conf` or a `README`
+ * with no dot opens and is editable, and a file that is not text says so instead of arriving as
+ * mojibake. A TABLE ENTRY STILL WINS — `.png` and `.rgba` open in `imgview`, which can show them.
+ *
+ * NULL REMAINS REACHABLE and still means "refuse by name": it is what an empty table answers, for
+ * every path. A caller that stopped handling null would lose that refusal.
+ */
 export function openerForPath(path) {
   const ext = extOf(path);
-  return Object.prototype.hasOwnProperty.call(OPENS_FILES, ext) ? OPENS_FILES[ext] : null;
+  if (Object.prototype.hasOwnProperty.call(OPENS_FILES, ext)) return OPENS_FILES[ext];
+  return Object.prototype.hasOwnProperty.call(OPENS_FILES, DEFAULT_OPENER_EXT)
+    ? OPENS_FILES[DEFAULT_OPENER_EXT]
+    : null;
 }
 
 /**
