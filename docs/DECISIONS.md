@@ -270,6 +270,74 @@ has to be said in the code or it becomes the architecture by accident.
 
 *Evidence: judgement. `PLAN.md` §8.*
 
+## D17 · A map is a document with a generic handler, not an application
+
+**Decided:** a package declares the document types it opens; a map is a declarative `*.map.json`
+rendered by one generic view generator. **Rejected:** one hand-written application per map, which
+is what the predecessor does.
+
+The predecessor has 30 day apps. 29 are the identical 33-line stub differing in three strings, and
+`apps/day-02-lines/` is the only real one; `../../30daymapchallenge` has 0 of 30 built. So the
+bespoke approach has produced one map and fifty-nine placeholders, and there is almost nothing to
+migrate away from.
+
+A survey of the one real map decided whether a format could carry it: it is roughly 60/40 data to
+code, and the code concentrates in exactly four places — source-data producers, state read back
+into `draw`, drill-down navigation, and viewport-aware camera moves. Those become four named
+hooks. `apps/basemap/app.mjs`, a complete working map, needs none of them.
+
+The field this hangs on already exists. `../../webxp/docs/apps.md:45-61` has `filetype`, validated
+at `../../webxp/src/apps.mjs:256-258`, and `day-02-lines` declares `filetype: 'map'`. It picks an
+icon and nothing else. Generalising it to a claim about what a package can open is what closes
+constraint 43's "file associations and 'Open With' have nothing to open into."
+
+*Evidence: source, measured. `designs/map-packages.md` §1, §7.*
+
+## D18 · The map renderer is host-side in `src/wm`, never a process
+
+**Decided:** the renderer is a `src/wm` service; a process holds a window fd and a document path.
+**Rejected:** a map as a process, which was the assumption behind asking for one.
+
+Three existing rules converge and leave no choice. Constraint 15 — "A process holds only integers"
+— excludes a GL context and a tile cache. Constraint 41 deletes `fetch`, `Worker` and
+`importScripts` from a process realm *before program text is evaluated*, and MapLibre needs the
+first two. And `ABI.md:125-147` has no socket, connect or http call at all, so a process has no
+specified route to a tile server.
+
+The consequence is a rule, not a workaround: a map document names no network URL, and every
+source, style, glyph and tile resolves to a VFS path installed by a package. That is what
+constraints 31 and 32 already require of every other asset. It also means no `net_*` call is
+needed for v1, and adding one later does not change the document format.
+
+One thing this rests on is **not yet measured**: whether MapLibre's `addProtocol` can be satisfied
+from a VFS fd inside a neutered realm. Until it is, Rule 2 of the design is a plan, not a fact.
+
+*Evidence: spec, judgement. `designs/map-packages.md` §2, §8.*
+
+## D19 · Specify here, implement in the predecessor, adopt at M7/M8
+
+**Decided:** the formats are fixed in this repo now; the reference implementation lands in webxp
+and is adopted here when the surface exists. **Rejected:** waiting for M8, and building a second
+map stack here in the meantime.
+
+Nothing in this repo can render anything. `src/` is empty, M0 is unstarted, M7 makes a window a
+file descriptor and M8 is the only thing that puts a pixel inside one — 70 days for Option A.
+webxp has a working map stack, a working app system and `filetype` already in its spec.
+
+This is D16's exception applied a second time, deliberately. M4a puts a real window on screen
+early, special-cased, and M7 deletes the special case. The webxp implementation is the same trade
+and carries the same obligation: it MUST say in its own source that it is special-cased and name
+the adoption, "or it becomes the architecture by accident."
+
+The de-duplication is the immediate payment. `maplibre-gl.mjs`, its worker and `LICENSE.txt` are
+byte-identical across webxp and `../../30daymapchallenge` (1.6 MB), and `basemap.mjs` has diverged
+with webxp newer on every shared file. The older fork carries two defects webxp has already
+fixed — a missing `Panel` re-entrancy guard against a `RangeError` out of `setPaintProperty`, and
+a missing `safeHref` URL-scheme check — plus a stale Esri credit. One package payload retires all
+of it.
+
+*Evidence: measured, judgement. `designs/map-packages.md` §9.*
+
 ---
 
 ## Corrections on the record

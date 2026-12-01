@@ -269,3 +269,30 @@ rather than of the candidate they were raised against. `designs/REVIEW-FINDINGS.
 40. A window manager cannot be checked by screenshot: an inert frame and a working one are the same
     picture. What separates them is whether the numbers changed after a drag.
     `../../webxp/scripts/check.py`.
+
+## What the map integration added
+
+These follow from the existing list rather than from a new measurement, except 54. They are here
+because a map was the first thing asked of the OS that the ABI could not answer.
+`designs/map-packages.md` carries the reasoning.
+
+51. A map renderer MUST NOT run as a process, and MUST live host-side in `src/wm`. Three
+    constraints already exclude it: a GL context and a tile cache are releasable resources (15),
+    `fetch` and `Worker` are deleted from a process realm before program text is evaluated (41),
+    and the `host` syscall group has no socket, connect or http call at all (`ABI.md:125-147`). A
+    process MAY own a map window, and then holds only the window fd and a document path.
+52. A map document MUST NOT name a network URL. Every source, style, glyph and tile MUST resolve
+    to a VFS path installed by a package. This is constraints 31 and 32 applied to maps: under
+    `require-corp` every asset is self-hosted anyway. It is what makes a map renderable with no
+    `net_*` call, and adding one later MUST NOT change the document format.
+53. A document type MUST be resolved by content first, then extension, then the declared
+    `filetype`, and the chosen handler MUST be reported. Content-first is already this project's
+    dispatch rule for executables — `\0asm` and `#!` read from the first bytes,
+    `designs/wasi-userland.md:535-539`. An extension is a hint; a renamed map document is still a
+    map document.
+54. The `bench/coep-tiles/` result MUST be re-measured before a map package is built. The probe
+    does not run from this checkout: `probe.py` launches `serve.py` and `plain.py` from its own
+    directory and navigates to `/__coep_probe.html` under a webxp document root, and all three are
+    absent — the file on disk is `plain_server.py`. `CLAUDE.md:173` advertises the command as
+    runnable. The 2026-11-11 figures are therefore recorded but unreproducible, which is the
+    situation constraint 39 exists to forbid.

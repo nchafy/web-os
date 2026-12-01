@@ -26,6 +26,7 @@ how you know it works.
 | [docs/CONSTRAINTS.md](docs/CONSTRAINTS.md) | 51 numbered constraints. Normative — cite by number. |
 | [docs/designs/REVIEW-FINDINGS.md](docs/designs/REVIEW-FINDINGS.md) | 24 critiques that survived adversarial verification. |
 | `docs/designs/*.md` | Four long-form candidate architectures, ~900 lines each. |
+| [docs/designs/map-packages.md](docs/designs/map-packages.md) | Document types, a package manifest, and a declarative map file. How the three map projects integrate. Design only. |
 | `docs/research/*.md` | 374 cited claims across 13 files. Raw evidence; append-only. |
 
 ## The thesis
