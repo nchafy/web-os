@@ -805,12 +805,26 @@ are not geometry assertions — `check_boot`, `check_mount`, `check_filesystem`,
 - **Kill stray Chrome between control runs.** `pkill -f "showup-chrome-"`. A leftover competes for
   the renderer: a twelve-control sweep without it reported `patched-optional` BROKEN, and the same
   control passed alone.
-- **`pkill -9 -f firefox` KILLS THE SHELL THAT IS RUNNING IT, so kill Firefox in a SEPARATE
-  command and match `"Firefox.app"`.** `pkill -f` matches the whole command line, and a compound
-  command like `pkill -9 -f firefox; python3 bench/m20-verbs/firefox-verbs.py` contains the string
-  `firefox` in its own argv — so the shell kills itself and the run dies with exit 1 and **no
-  output at all**, which reads as a broken gate rather than as a signal. Two M20 runs were lost
-  that way. `pkill -9 -f "Firefox.app"` on its own line.
+- **KILL FIREFOX BY ITS AUTOMATION PROFILE — `pkill -9 -f "showup-firefox-"`, ON ITS OWN LINE.
+  THERE ARE TWO HAZARDS AND THE SECOND ONE COST A READER THEIR TABS.**
+  `pkill -f` matches the whole command line, so:
+  1. **`firefox` matches the shell running the command.** A compound
+     `pkill -9 -f firefox; python3 bench/m20-verbs/firefox-verbs.py` contains the string in its own
+     argv, so the shell kills itself and the run dies with exit 1 and **no output at all**, which
+     reads as a broken gate rather than as a signal. Two M20 runs were lost that way.
+  2. **`"Firefox.app"` matches EVERY Firefox on the machine, including the reader's own browser.**
+     This file prescribed it for three milestones. Measured on 2026-12-01: `pgrep -f "Firefox.app"`
+     matched **12 live processes**, all belonging to the reader's `default-release` profile, and
+     `log show` recorded **four SIGKILLs of `application.org.mozilla.firefox` in eight minutes**
+     during one M25 run — `exited due to SIGKILL | sent by pkill[…]`. A benchmark killed the
+     browser a person was reading in, repeatedly, and nothing in the run said so. **A harness may
+     only kill what it started.**
+  `scripts/bidi.py` launches Firefox itself — there is no geckodriver and no `rust_mozprofile`, so
+  neither of those patterns matches anything here. It passes
+  `--profile $TMPDIR/showup-firefox-XXXX` (`tempfile.mkdtemp(prefix="showup-firefox-")`), so that
+  prefix appears in the automation process's argv and in no other Firefox. It is the exact shape of
+  `showup-chrome-` above, which was correctly scoped from the start; the Firefox rule simply never
+  followed it.
 - **A DRIVEN WHEEL'S DELTA IS NOT IN THE SAME UNIT IN BOTH DRIVERS, so a dispatched constant is
   not an assertable distance.** CDP's `deltaY` is DEVICE px and the `wheel` event reports
   `deltaY / devicePixelRatio`; WebDriver BiDi's `scroll` takes CSS px. Measured 12 of 12 over four
@@ -1036,7 +1050,7 @@ node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m20-verbs/probe.mj
                                   # ...and the six verbs under plain Node: 99 clauses against fakes
                                   # that CLOBBER and refuse exactly as the real thing does
 node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m20-verbs/probe.mjs --prove-failure
-pkill -9 -f "Firefox.app"           # IN A SEPARATE COMMAND. See the warning below the block
+pkill -9 -f "showup-firefox-"           # IN A SEPARATE COMMAND. See the warning below the block
 python3 bench/m20-verbs/firefox-verbs.py  # CAN A READER RIGHT-CLICK AND ACTUALLY DO THINGS, AND DO
                                   # THEY STICK? the LANDING page in Firefox with real trusted input:
                                   # New folder from the menu, F2, Delete, then a reload
@@ -1065,7 +1079,7 @@ node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m21-files/probe.mj
                                   # src/fs/vfs.mjs: 87 clauses, no fake to be trusted about
 node bench/m21-abi/probe.mjs        # `utimes` and `realpath`, every refusal asserted separately: 34
 python3 bench/m21-abi/mutate.py     # ...and two mutants of the ABI self-test that must fire
-pkill -9 -f "Firefox.app"           # IN A SEPARATE COMMAND. See the warning below the block
+pkill -9 -f "showup-firefox-"           # IN A SEPARATE COMMAND. See the warning below the block
 python3 bench/m21-bin/firefox-bin.py  # IF I DELETE SOMETHING BY MISTAKE, CAN I GET IT BACK? the
                                   # LANDING page in Firefox with real trusted input, and a RELOAD.
                                   # 8 of 9 green today; `binIcon` is RED because `files` has no
@@ -1087,7 +1101,7 @@ python3 bench/m22-switch/probe.py --headed  # headed FIREFOX agrees with headles
                                   # dpr 2 against dpr 1. HEADED CHROME MEASURES NOTHING — its window
                                   # never takes the OS focus and no key arrives, which the
                                   # reachability gate reports instead of scoring 25 taken chords
-pkill -9 -f "Firefox.app"           # IN A SEPARATE COMMAND. See the warning below the block
+pkill -9 -f "showup-firefox-"           # IN A SEPARATE COMMAND. See the warning below the block
 python3 bench/m22-switch/firefox-shell.py  # THE WHOLE SHELL IN A SECOND ENGINE: the labels, a pinned
                                   # button, the chord, the save and the tray on the LANDING desktop.
                                   # 29 of 32 green; the three red are the GATE's own — two stale
@@ -1121,7 +1135,7 @@ python3 bench/m23-blit/probe.py --no-csp  # ...and the world where `eval` is NOT
                                   # what makes "M6 is live in the measured realm" a measurement
 python3 bench/m23-blit/firefox-decode.py  # ...the same question in Firefox: exit 4 on DISAGREEMENT,
                                   # because a decode site available in one engine is not one
-pkill -9 -f "Firefox.app"           # IN A SEPARATE COMMAND. See the warning below the block
+pkill -9 -f "showup-firefox-"           # IN A SEPARATE COMMAND. See the warning below the block
 python3 bench/m23-blit/firefox-views.py  # THE FILE MANAGER IN A SECOND ENGINE: the view button,
                                   # Ctrl+wheel at BOTH edges, a .png and a .rgba at the same
                                   # extent, a type icon for what nothing can decode, search and the

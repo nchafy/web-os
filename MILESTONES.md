@@ -4407,7 +4407,7 @@ and not scored — `www/m20.html`'s `past` proof owns the budget, and a Firefox 
 
 **`pkill -9 -f firefox` KILLS THE SHELL THAT IS RUNNING IT** whenever the shell's own command line
 contains the string `firefox` — e.g. `pkill -9 -f firefox; python3 bench/m20-verbs/firefox-verbs.py`
-dies silently with exit 1 and no output. Use `pkill -9 -f "Firefox.app"` in a **separate** command.
+dies silently with exit 1 and no output. Use `pkill -9 -f "showup-firefox-"` in a **separate** command.
 `CLAUDE.md`'s §Running it says so now.
 
 ### What is owed, in files no M20 slice owned
