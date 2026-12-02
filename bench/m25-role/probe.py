@@ -57,27 +57,20 @@ WROLE_DESKTOP = 1
 
 #: The clauses this tree is KNOWN to fail, each with the address of what owes it. A red tag that is
 #: not in here is a regression and is reported as one.
-EXPECTED_RED = {
-    # THE ONE REMAINING RED IS AN ORDER ASYMMETRY, AND IT IS THE FINDING STEP 1 TURNS ON.
-    #
-    # §What is NOT done listed this as undetermined: "Whether a `WEV_CLIENT` currently reaches the
-    # desktop window's ring." It depends on the ORDER, which nothing predicted:
-    #
-    #   surface -> role   the kernel pushes 756 x 473 DEVICE px (cols/rows 96 x 24).  GREEN.
-    #   role -> surface   the kernel pushes nothing at all: clientW/clientH stay -1.   THIS ROW.
-    #
-    # `#role` ends in `#report(entry)`, so in the surface-first order the geometry report runs
-    # AFTER the surface exists and the box arrives. In the role-first order that report runs
-    # BEFORE the surface exists and nothing reports again, so the program is never told its size.
-    #
-    # SO §What is owed's GUESS IS BACKWARDS. It offered "`files` must `setRole` BEFORE
-    # `win_surface`"; a `files` process that did that would hold the desktop role, draw, and never
-    # learn its client box or the display ratio — the M16 unit error at a new door. It must
-    # SURFACE FIRST, or `#surface` must report geometry of its own.
-    "role-then-surface: the kernel pushed a client box to this window":
-        "src/wm/winhost.mjs `#role` ends in `#report`, which in this order runs before the "
-        "surface exists; nothing reports afterwards. Surface FIRST, or make `#surface` report.",
-}
+#: Clauses this tree is KNOWN to fail, each with the address of what owes it. A red tag that is
+#: not in here is a regression and is reported as one; a row in here that has gone green is
+#: reported as a STALE ALLOWANCE and must be deleted.
+#:
+#: EMPTY, AND IT HELD TWO ROWS THAT WERE BOTH WRONG FOR THE SAME REASON. Both the two-renderer
+#: defect and an apparent ORDER ASYMMETRY were recorded here. The first was real and is fixed. The
+#: second never existed: this page did not install the shell's stylesheet, so
+#: `.window.is-desktop .window-body`'s `position: absolute; inset: 0` was absent, the body WRAPPED
+#: its canvas instead of filling the frame, and `WinHost.#report` — which reads
+#: `bodyEl.clientHeight` — handed the kernel back the surface size the program had just asked for.
+#: Circular, and a fact about this rig rather than about the product. With the stylesheet installed
+#: BOTH orders receive 756 x 469. The lesson is `bench/m19-hover`'s: a probe can go wrong as a rig
+#: while every number in it is read correctly.
+EXPECTED_RED: dict[str, str] = {}
 
 
 def clauses(res: dict) -> list[tuple[str, bool, str]]:
@@ -136,6 +129,29 @@ def clauses(res: dict) -> list[tuple[str, bool, str]]:
             # clause above would notice it.
             add("%s: and it drew into that surface" % name, (kw.get("ops") or 0) > 0,
                 "batches=%s ops=%s" % (kw.get("batches"), kw.get("ops")))
+            # A DESKTOP THAT DOES NOT FILL THE WORK AREA IS NOT A DESKTOP. `Win.boxForState`
+            # returns the work area for this role, but `files` creates its window at its own
+            # content-fitted size and takes the role AFTERWARDS (it must — only that order gets a
+            # client box), so whether the role re-applies the box is a measurement and not a
+            # reading of `boxForState`.
+            wa = phase.get("workArea") or {}
+            # ...AND THE BOX IT WAS TOLD MUST BE THE BOX IT FILLS. These are two facts: the
+            # window is sized by the shell (`boxForState` returns the work area for this role) and
+            # the CLIENT BOX is what the process is told to draw into. A desktop filling the
+            # screen while believing it has the top third of one draws a grid in the top third,
+            # with nothing refused anywhere — the M16 unit error's exact shape, one layer along.
+            add("%s: the client box it was told IS the box it fills" % name,
+                bool(wa) and kw.get("clientW") == wa.get("w")
+                and kw.get("clientH") == wa.get("h"),
+                "told %sx%s, fills %sx%s, surface %s" % (
+                    kw.get("clientW"), kw.get("clientH"), wa.get("w"), wa.get("h"),
+                    json.dumps(kw.get("surface"))))
+            add("%s: it fills the work area" % name,
+                bool(wa) and kw.get("w") == wa.get("w") and kw.get("h") == wa.get("h")
+                and kw.get("x") == wa.get("x") and kw.get("y") == wa.get("y"),
+                "window %sx%s at %s,%s against work area %sx%s at %s,%s" % (
+                    kw.get("w"), kw.get("h"), kw.get("x"), kw.get("y"),
+                    wa.get("w"), wa.get("h"), wa.get("x"), wa.get("y")))
             continue
 
         # THE HARNESS'S OWN HONESTY CLAUSE, PER FIXTURE PHASE. A count taken after the window was

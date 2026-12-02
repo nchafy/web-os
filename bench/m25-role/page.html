@@ -42,6 +42,7 @@ import { bootKernel, shutdown as shutdownKernel, ask, spawnProgram, resultOf, un
   from '/www/pagekernel.mjs'
 import { WinHost } from '/src/wm/winhost.mjs'
 import { WROLE_DESKTOP } from '/src/abi.mjs'
+import * as aero from '/src/wm/aero.mjs'
 
 const PROGRAM = '/bench/m25-role/program.mjs'
 /** The program holds this long after its two calls, so the count below lands in a live window. */
@@ -121,6 +122,9 @@ function kernelRowsOf (state) {
       id: w.id, role: w.role, surface: w.surface || null,
       clientW: w.clientW, clientH: w.clientH, cols: w.cols, rows: w.rows,
       queued: w.queued, delivered: w.delivered, dropped: w.dropped,
+      // THE BOX, because a desktop that does not fill the work area is not a desktop. The
+      // kernel's x/y/w/h for the window, against the work area the shell reserved.
+      x: w.x, y: w.y, w: w.w, h: w.h,
       // What the process DREW. A desktop that holds the role and draws nothing is the
       // blank-window defect, and these two are what tell it from one that drew.
       batches: w.batches, ops: w.ops,
@@ -199,6 +203,13 @@ async function main () {
 async function phase (order) {
   const row = { order, sampled: false, sample: {}, kernelRows: {}, sampleWhy: '' }
   const k = await bootKernel({ bench: 1 }, globalThis.M25ROLE, say)
+  /* THE SHELL'S STYLESHEET, and it is load-bearing for this measurement rather than cosmetic.
+   * `.window.is-desktop .window-body` is `position: absolute; inset: 0`, so the body FILLS the
+   * frame; without it the body wraps its content, `#report` reads `bodyEl.clientHeight` off a box
+   * that is only as tall as the canvas the program asked for, and the client box reported back the
+   * size the program had already chosen. This page measured that artifact as a product defect
+   * once. */
+  aero.install(desk)
   const host = new WinHost({ into: desk, post: (m) => k.post(m) })
   k.on((m) => { host.handle(m) })
   try {
@@ -241,6 +252,7 @@ async function phase (order) {
       const entry = [...host.frames.values()][0]
       row.sample = renderersIn(entry)
       row.kernelRows = kernelRowsOf(await ask(k, 'win-state'))
+      row.workArea = host.workArea ? { ...host.workArea() } : null
       row.waitedMs = Math.round(waited)
       row.sampled = true
     }

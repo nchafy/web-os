@@ -2944,15 +2944,17 @@ export async function run(env) {
    * DRAWN AT ONCE RATHER THAN WAITING FOR THE MEASUREMENT, because a host that reports no client
    * box would otherwise leave a reader looking at an empty window for ever, and a program must not
    * depend on an event to show anything at all. */
-  /* THE ROLE IS TAKEN AFTER THE SURFACE, AND THE ORDER IS A MEASUREMENT RATHER THAN A STYLE.
+  /* THE ROLE IS TAKEN AFTER THE SURFACE, AND EITHER ORDER WORKS.
    *
-   * `bench/m25-role/` ran both orders on a real kernel before this call existed.
-   * `MILESTONES.md` §M25 §What is owed originally advised the opposite — "`files` must `setRole`
-   * BEFORE `win_surface`" — and that order is the one that does NOT work: `WinHost.#role` ends in
-   * `#report`, so taking the role first reports geometry BEFORE the surface exists and nothing
-   * reports again, leaving `clientW`/`clientH` at -1 for ever. A desktop that never receives a
-   * `WEV_CLIENT` never learns its size or the display ratio, which is the unit error that cost M16
-   * a milestone. Surface first and the kernel pushes 756 x 473 DEVICE px.
+   * `bench/m25-role/` runs both on a real kernel and both receive a client box of the full work
+   * area. This is simply the order the program already had — it surfaces as soon as it has a
+   * window, so that nothing waits on an event to show anything (see the comment on the
+   * `win_surface` call above) — and the role goes after it.
+   *
+   * AN EARLIER READING HERE CLAIMED THE OPPOSITE ORDER COULD NOT WORK, and it was wrong: the bench
+   * page had not installed the shell's stylesheet, so a desktop window's body wrapped its canvas
+   * instead of filling its frame and `WinHost.#report` fed the surface size back as the client
+   * box. `MILESTONES.md` §M25 carries the correction.
    *
    * A REFUSAL IS FATAL AND NAMED. -EBUSY means another window already holds the desktop (there is
    * one, and `WinMgr.setRole` enforces it); -EINVAL means this window may never be one. Neither is

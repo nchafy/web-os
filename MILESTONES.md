@@ -5449,9 +5449,10 @@ down. And a `files` process cannot replace it yet: `grep -ci wrole_desktop src/b
    call sites across 21 files" for three milestones and the figure was never true**; it is the third
    hand-kept count in this repo to drift, after the two CLAUDE.md records, and the ARGUMENT is
    unaffected: 41 sites across 12 files is far too many to thread a new argument through.
-   **AND THE ORDER IS SETTLED NOW, AGAINST WHAT THIS ROW USED TO SAY — `files` must SURFACE FIRST
-   AND TAKE THE ROLE AFTER.** See item 2. `src/bin/files.mjs:2868` already surfaces immediately
-   after `win_create`, so the `setRole` goes after that call and not before it.
+   **THE ORDER DOES NOT MATTER, which is not what this row used to say.** `files` surfaces
+   immediately after `win_create` and takes the role after, because that is the order it already
+   had; item 2 records the slice in which an apparent order requirement was measured, written down,
+   and then withdrawn as a defect in the measuring rig.
 2. **`src/wm/winhost.mjs` — one renderer per window. DONE, and the measurement moved it.**
    `bench/m25-role/` ran BEFORE the edit: a real process on a real kernel, both orders, each its own
    process AND its own kernel. **It was TWO edits and not a choice between them.** This row offered
@@ -5471,17 +5472,23 @@ down. And a `files` process cannot replace it yet: `grep -ci wrole_desktop src/b
    `#clientPointAt`'s docstring is corrected: the test for the cell path is **`entry.icons`, not the
    role**. **25 of 26 clauses**, up from 15 of 20.
 
-   **AND THE ROW'S GUESS AT THE ORDER WAS BACKWARDS, WHICH IS WHAT ITEM 1 NOW TURNS ON.** §What is
-   NOT done listed *"Whether a `WEV_CLIENT` currently reaches the desktop window's ring"* as
-   undetermined. It depends on the ORDER, and only one order works:
-   - `surface -> role`: the kernel pushes **756 x 473 DEVICE px** (cols/rows 96 x 24). 
-   - `role -> surface`: `clientW`/`clientH` stay **-1** for ever. The program is never told its size.
+   **AND A WEV_CLIENT REACHES IT IN EITHER ORDER**, which answers §What is NOT done's
+   *"Whether a `WEV_CLIENT` currently reaches the desktop window's ring"*: it does, with the full
+   work area — 756 x 469 device px, both orders.
 
-   `#role` ends in `#report(entry)`, so surface-first reports AFTER the surface exists and the box
-   arrives; role-first reports BEFORE it exists and nothing reports again. **A `files` process doing
-   what this row originally advised would hold the desktop role, draw, and never learn its client
-   box or the display ratio — the M16 unit error at a new door.** The remaining red clause in
-   `bench/m25-role/` is that asymmetry, declared in `EXPECTED_RED` with its address.
+   **THIS ENTRY CLAIMED THE OPPOSITE FOR ONE SLICE, AND THE CORRECTION IS THE MORE USEFUL RECORD.**
+   It read: role-first leaves `clientW`/`clientH` at -1 for ever, so `files` MUST surface first or
+   never learn its size. That was measured, written into this file, cited in a code comment in
+   `src/bin/files.mjs`, and **wrong** — an artifact of the probe, not a fact about the product.
+   `bench/m25-role/page.html` did not install the shell's stylesheet, so
+   `.window.is-desktop .window-body`'s `position: absolute; inset: 0` was absent, a desktop
+   window's body WRAPPED its canvas instead of filling its frame, and `WinHost.#report` — which
+   reads `bodyEl.clientHeight` — handed the kernel back the surface size the program had just
+   asked for. **Circular: the program chose 176, so it was told 176.** With `aero.install` added to
+   the rig, both orders read 756 x 469 and `EXPECTED_RED` is empty.
+   `bench/m19-hover` is the precedent and the rule is the same one: a probe can go wrong AS A RIG
+   while every number it reads is read correctly. The order in `files` is unchanged — it surfaces
+   first because that is what it already did, not because the other order fails.
 3. **Then the three record/wiring files** — `src/bin/desktop.mjs` (drop `WITEM_DESKTOP` and the
    Desktop-folder listing loop; **keep** `WITEM_MENU`/`WITEM_JUMP`/`WITEM_TRAY`; do **not** reflow
    `const HIDDEN_FROM_MENU = new Set([NAME]);`, which `--negative launcher-stale` patches verbatim
@@ -5634,7 +5641,7 @@ rather than in the subject. `bench/m25-role/` is the probe.
   draws one rect, not the file manager, so nothing yet says `files` can suppress its chrome by role
   and draw a grid in the work area.
 - **Whether a surfaced desktop receives a POINTER, and in which unit.** The client box arrives
-  (756 x 473 device px, surface-first), but `#wirePointer` attaches to a SURFACE, and a desktop that
+  (756 x 469 device px, in EITHER order), but `#wirePointer` attaches to a SURFACE, and a desktop that
   now keeps its surface should therefore receive `WEV_POINTER` where the old icon-view desktop
   received none. That is the half `#clientPointAt`'s corrected docstring describes and NO clause
   drives it: drop-on-desktop depends on it, so it is the next thing to measure, not assume.
