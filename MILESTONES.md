@@ -5369,6 +5369,46 @@ the session tree, `echo $HOME` agrees, and `cd /` then a bare `cd` returns there
 second package appears for free, which is the point of reading a directory rather than a list
 (`docs/research/10-freedesktop-shell.md` §3).
 
+### WHERE `~` IS, AND WHERE THE DESKTOP DIRECTORY IS — measured, after a reader reported neither
+
+The owner asked *"where is the desktop directory?"* and then reported seeing no `~/Desktop`. Both
+answers are measurements and the second one cost two wrong diagnoses first.
+
+**`ls ~` on a live system, with a desktop running:**
+
+```
+Desktop/  bin/  include/  lib/  share/  usr/  var/
+```
+
+- **`~` is `/Users/Default`**, D40's writable copy of the base, chosen by `std.sessionDir`.
+- **`~/Desktop` is created by the DESKTOP PROCESS and not by the seed.** `ensureDeskDir` lives
+  inside `src/bin/desktop.mjs`'s `publish()`, which runs at startup and on Refresh — measured
+  `absent before the desktop ran: true`, present after. So a kernel with no desktop has no
+  `~/Desktop`, which is correct and is why a bench page that never spawns one sees ENOENT.
+- **`usr/` and `var/` are M24's**: `usr/bin` is where a package installs and `var/lib/pkg/status`
+  is the database. They appear in a reader's home because the install prefix is `<root>/usr`.
+- **A tilde works in an ARGUMENT**, not only in `cd`'s builtin. `shlex.expandWord` expands it per
+  word with `home` passed (`src/bin/sh.mjs:157`).
+
+**TWO WRONG DIAGNOSES, recorded because both were confident.** First: that `i === 0` in
+`src/libos/shlex.mjs` meant "only the command word" — it indexes SPANS WITHIN ONE WORD, which is
+correct POSIX, so `echo a~b` stays literal. Second: that the shell did not pass `home` for
+arguments — it does. Reading the source produced both; only running it produced the answer.
+
+**AND THE CLAUSES THAT MEASURED IT WERE REVERTED, which is the more useful finding.** They were
+added to `check_m24` and spawned `src/bin/desktop.mjs` to make the question askable. That page
+already runs about twenty `sh` processes in one kernel, and a desktop on top of it answered
+`spawn desktop: EIO` — after which every shell spawn returned `undefined`. **The plain run survived
+and the NEGATIVE CONTROL was the run that tipped over**, which is the worst shape available: a check
+whose control is the thing that destabilises it has lost the half that proves it can fail. The
+inversion went BROKEN with 0 expectations in the same run.
+
+It was also the wrong check. Whether a desktop process creates its own directory is `check_m14`'s
+and the landing page's subject; `check_m24` is about installing a package. **A clause worth having
+in the wrong check is still worth removing**, and the measurement lives here instead — where it
+costs no registered check its stability. If it is ever wanted as a check, it belongs on a page that
+boots ONE desktop and nothing else.
+
 ### What is NOT done, and the limits as they stand
 
 - **THE MENU'S DRAWING IS NOT ASSERTED, only the data it is built from.** The desktop process reads
