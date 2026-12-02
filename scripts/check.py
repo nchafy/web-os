@@ -942,6 +942,18 @@ class Control:
     #: every `DL_BLIT` arrives with no pixels behind it. The RENDERER's world — the shape of every
     #: way the payload side-channel can fail — so the pixel clauses die and every errno clause
     #: holds, because the refusals are the kernel's. `docs/PLAN-SHELL.md` §M23.
+    #: M24's one: `bench/m24-pkg/page.html?no_install=1` tells the orchestrator to skip installing
+    #: THE SAMPLE PACKAGE and nothing else, so every clause that depends on the install having
+    #: happened must fall and every other clause must hold. It is the world a reader is in before
+    #: they install anything, which is why it is the control: the proof's first clause is that
+    #: `hello` CANNOT run, and without a world in which the later clauses also cannot pass, that
+    #: first clause is the only thing separating this check from one that would be green for a
+    #: program shipped in `/usr/bin` all along.
+    #:
+    #: IT TARGETS THE PACKAGE'S OWN PATH AND NOT EVERY `pkg install` LINE. A blanket suppression
+    #: also swallowed the two REFUSAL clauses — which install a non-package and a missing file on
+    #: purpose — and the bench's own gate reported "CONTROL TOO WIDE".
+    NO_INSTALL = "no-install"
     NO_PAYLOADS = "no-payloads"
     #: M23's second: `m23blit --no-refusals` makes none of the six bad calls, which is what says the
     #: errno clauses are coupled to those calls and not to a constant. The PICTURE must still draw.
@@ -1057,6 +1069,7 @@ CONTROL_RUNS = {
     Control.TRAY_OUTLIVES: ("tray-outlives",),
     Control.BAND_CLIPS: ("band-clips",),
     Control.SAVE_TO_WINDOW_FD: ("save-to-window-fd",),
+    Control.NO_INSTALL: ("no-install",),
     Control.NO_PAYLOADS: ("no-payloads",),
     Control.NO_REFUSALS: ("no-refusals",),
     Control.WHOLE_PAYLOAD: ("whole-payload",),
@@ -7965,6 +7978,86 @@ M23_LOGO = {"w": 16, "h": 16, "bytes": 1032}
 #: past a payload that drew nothing is still the clear colour — and so does
 #: `thePayloadsRodeTheBatch`, because the map reaches the page and the wrapper drops it one layer
 #: below. Those two holding is what says this control is the renderer's and not the transport's.
+#: THE CLAUSES, in the order `bench/m24-pkg/program.mjs` reports them. Twelve of these depend on
+#: the install having happened and are named again in `_M24_NO_INSTALL_FAILS`; the rest hold in
+#: both worlds and are what stops the control being satisfied by any failure.
+_M24_CLAUSES = (
+    "the session tree is writable, so there is somewhere to install",
+    "the .deb is on the read-only base",
+    "and it is NOT executable, because a package is not a program",
+    "`hello` CANNOT be run before it is installed",
+    "pkg install succeeds",
+    "and THEN `hello` runs, by name, off PATH",
+    "and it receives its arguments",
+    "the installed program is on disk with the mode the PACKAGE declared",
+    "and its .desktop entry landed too",
+    "the installed .desktop entry is readable where the MENU looks for it",
+    "and it parses as a launchable Application",
+    "and the row it would publish names the program that was installed",
+    "a NoDisplay entry parses but is marked not to be shown",
+    "an entry that is not an Application is refused, saying which Type it was",
+    "and a file with no [Desktop Entry] group is refused",
+    "pkg list reports it, with its version",
+    "pkg files names every path it put down",
+    "installing it twice upgrades rather than recording it twice",
+    "pkg remove succeeds",
+    "and the file is gone from disk",
+    "and `hello` cannot be run any more",
+    "and the database no longer lists it",
+    "installing something that is not a package is refused, naming the format's own code",
+    "installing a file that is not there is refused ENOENT",
+    "an unknown verb is refused and never defaulted",
+    "removing a package that is not installed is refused by name",
+    "a shell starts in the user's home, not the root of the filesystem",
+    "and $HOME agrees with it",
+    "and a bare `cd` returns there from anywhere",
+)
+
+#: WHAT `--negative no-install` MOVES, and it is a NAMED SUBSET rather than "some clauses".
+#:
+#: DECLARED AS TEN AND NOW TWELVE, moved twice by the bench's own gate and not by re-reading:
+#: first the three `.desktop` clauses joined it (the entry exists only because the package put it
+#: there), and `and the file is gone from disk` LEFT it — with nothing installed there is nothing
+#: to remove, so its ENOENT is the file's ABSENCE and demanding it fall would pass for the wrong
+#: reason.
+_M24_NO_INSTALL_FAILS = (
+    "pkg install succeeds",
+    "and THEN `hello` runs, by name, off PATH",
+    "and it receives its arguments",
+    "the installed program is on disk with the mode the PACKAGE declared",
+    "and its .desktop entry landed too",
+    "the installed .desktop entry is readable where the MENU looks for it",
+    "and it parses as a launchable Application",
+    "and the row it would publish names the program that was installed",
+    "pkg list reports it, with its version",
+    "pkg files names every path it put down",
+    "installing it twice upgrades rather than recording it twice",
+    "pkg remove succeeds",
+    # AND THE PAGE'S OWN VERDICT, which the registry gate is what caught: the page reports `ok`
+    # only when EVERY clause is green, so a world that turns twelve of them necessarily turns the
+    # verdict too. Declaring it held made the gate say so — "m24 recorded 'the page's own verdict
+    # is ok' and it FAILED under this control, which the control claims not to touch" — and a
+    # control whose declaration disagrees with its run has not been shown capable of failing.
+    "the page's own verdict is ok",
+)
+
+M24_LABELS = (
+    "page isolated",
+    "kernel isolated",
+    "the kernel raised no error",
+    "no process faulted",
+    "the page wiped the volume before it measured anything",
+    "the control the page reports is the one asked for",
+) + _M24_CLAUSES + (
+    "the page's own verdict is ok",
+)
+# NO `document COOP` / `document COEP` / `served ...` ROWS. Several checks declare those and emit
+# them from their own bodies; this one does not assert them, and the declared inventory must match
+# what the body asserts rather than the reverse — `audit()` is what said so: "recorded 36, declared
+# 39. The check stopped asserting most of what it claims, so neither a pass nor a fail from it
+# means anything." The isolation requirement is carried instead by `requires_isolation=True` and by
+# the `no-isolation` control, which takes the whole check away rather than one header at a time.
+
 _NO_PAYLOADS_FAILS = (
     "a known bitmap drew every colour it was asked for",
     "and the read is a byte alpha and not a CSS fraction",
@@ -8546,6 +8639,18 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "window that does not exist (constraint 40) — and proofs 2 and 3 are about a real "
                 "drag and a real file. A FAIL would claim an icon was dropped somewhere and found "
                 "to have moved the wrong thing.",
+        ), "m24": Expect(
+            UNMEASURABLE,
+            why="the same mechanism, and it takes the installer's whole subject: without COOP/COEP "
+                "there is no SAB, so no kernel boots, no volume is mounted, there is no filesystem "
+                "to unpack a package into and no `sh` to run `pkg` from. UNMEASURABLE rather than "
+                "FAIL, and the distinction matters here more than most: a FAIL would claim a "
+                "package was installed and the program it carried did not run, which is the exact "
+                "defect this check exists to catch. The format codec WOULD still work — "
+                "`src/libos/deb.mjs` is pure and `bench/m24-pkg/codec.mjs` proves it under plain "
+                "node with no browser at all — so a page could read a `.deb` perfectly and still "
+                "be unable to install it, which is constraint 40's shape and why the whole check "
+                "has to go away rather than half of it.",
         ), "m19a": Expect(
             UNMEASURABLE,
             why="the same mechanism, and for this check it takes the whole subject away: without "
@@ -11005,6 +11110,46 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "reader was only rearranging, and prunes the arrangement in the same step",
             failed=_TIDY_MOVES_FILE_FAILS,
             held=held_rest(M25_LABELS, _TIDY_MOVES_FILE_FAILS),
+        )},
+    ),
+    "no-install": NegativeControl(
+        name="no-install",
+        why="no_install=1: `bench/m24-pkg/program.mjs` skips installing THE SAMPLE PACKAGE and "
+            "nothing else. It is the world a reader is in before they install anything.\n"
+            "WHY THIS IS THE CONTROL M24 NEEDS. The proof's first clause is that `hello` CANNOT "
+            "run; without a world in which the LATER clauses also cannot pass, that one clause is "
+            "the only thing separating this check from one that would be green for a program "
+            "shipped in `/usr/bin` all along. This world is the other half of that reading.\n"
+            "IT TARGETS THE PACKAGE'S OWN PATH AND NOT EVERY `pkg install` LINE, and the bench's "
+            "gate is what settled that. A blanket suppression also swallowed the two REFUSAL "
+            "clauses — which install a non-package and a missing file on purpose — and the gate "
+            "printed `CONTROL TOO WIDE: it also moved ...`. An earlier draft suppressed only the "
+            "FIRST install, so the install-twice clause performed a real one and everything "
+            "downstream went green in a world declared to have no install in it.\n"
+            "WHAT MUST BREAK: the twelve clauses that depend on an install having happened — the "
+            "install itself, the program running by name and taking arguments, the file's mode on "
+            "disk, its `.desktop` entry arriving and parsing into a row naming the program, the "
+            "database listing it and naming its files, the upgrade-not-duplicate reading, and the "
+            "remove.\n"
+            "WHAT MUST HOLD, and this is where the subset was narrowed by the run rather than by "
+            "re-reading: `and the file is gone from disk` HOLDS, because with nothing installed "
+            "there is nothing to remove and its ENOENT is the file's ABSENCE — demanding it fall "
+            "would make the gate pass for the wrong reason. The three PARSER clauses hold too "
+            "(`NoDisplay`, a non-Application `Type`, a file with no group header): they parse "
+            "strings and need no filesystem, which is a correction — the `NoDisplay` clause used "
+            "to WRITE a file into a directory the installer creates and so failed ENOENT for a "
+            "reason unrelated to the flag it tests. And every `~`/`$HOME` clause holds, because a "
+            "shell's home has nothing to do with whether a package was installed.",
+        serve_kwargs={},
+        fixture=None,
+        query=(("no_install", "1"),),
+        expects={"m24": Expect(
+            Outcome.FAIL,
+            why="with no package installed there is nothing on PATH to run, nothing on disk to "
+                "stat, no entry for the menu to read and nothing in the database to list or "
+                "remove",
+            failed=_M24_NO_INSTALL_FAILS,
+            held=tuple(label for label in M24_LABELS if label not in _M24_NO_INSTALL_FAILS),
         )},
     ),
     "leaves-its-tree": NegativeControl(
@@ -19646,6 +19791,137 @@ def _m25_record(env: Env, got: Dict[str, Any], proof: str,
                         {"proof": proof, "clause": clause, "notDriven": got["notDriven"],
                          **{key: evidence.get(key) for key in keys}})
 
+
+
+M24_TIMEOUT = 300.0
+
+M24_DOCUMENT = "/bench/m24-pkg/page.html"
+
+M24_READY = ("(() => { const M = globalThis.M24PKG || {}; const s = M.state; "
+             "return (s === 'done' || s === 'aborted' || s === 'error') ? 1 : 0 })()")
+
+READ_M24 = """(() => {
+  const M = globalThis.M24PKG || {}
+  const R = M.results || {}
+  const row = R.row || {}
+  return {
+    state: String(M.state || ''),
+    why: String(M.why || ''),
+    isolated: M.isolated === true,
+    kernelIsolated: M.kernelIsolated === true,
+    wiped: String(R.wiped || ''),
+    controlNoInstall: R.controlNoInstall === true,
+    errors: (M.errors || []).map(String),
+    faults: (M.faults || []).map((f) => String((f && f.why) || f)),
+    clauses: (row.clauses || []).map((c) => ({
+      tag: String(c.tag || ''), ok: c.ok === true, why: String(c.why || ''),
+    })),
+    root: String(row.root || ''),
+    ok: row.ok === true,
+  }
+})()"""
+
+M24_SHAPE = {
+    "state": str, "why": str,
+    "isolated": bool, "kernelIsolated": bool,
+    "wiped": str, "controlNoInstall": bool,
+    "errors": list, "faults": list, "clauses": list,
+    "root": str, "ok": bool,
+}
+
+
+@check(
+    name="m24",
+    milestone="m24",
+    controls=(Control.INVERT, Control.NO_ISOLATION, Control.NO_INSTALL),
+    labels=M24_LABELS,
+    requires_isolation=True,
+    root=Root.REPO,
+    document=M24_DOCUMENT,
+    ready_expr=M24_READY,
+    ready_what="globalThis.M24PKG reaching done/aborted/error (bench/m24-pkg/page.html)",
+    ready_timeout=M24_TIMEOUT,
+    refusal_expr="globalThis.M24PKG && globalThis.M24PKG.state",
+    refusal_want="aborted",
+    note="A READER INSTALLS A PACKAGE AND THE PROGRAM IT CARRIED RUNS. Every clause goes through "
+         "`sh` — the prompt a reader types at — and not through the installer's own return value: "
+         "`pkg` could unpack perfectly into a directory no PATH names, and a clause written "
+         "against its account would pass.\n"
+         "THE CLAUSE BEFORE THE INSTALL IS WHAT MAKES THE REST EVIDENCE. `usr/bin/hello` is not in "
+         "`USR_ENTRIES`, so a fresh volume CANNOT run it; if it could, every clause after the "
+         "install would be green for a program that was there all along. The page WIPES the OPFS "
+         "first for the same reason — a volume carrying a previous run's install would answer the "
+         "same way — and a kernel that could wipe its own volume would be a kernel with a reseed "
+         "path in it (constraint 28), so the page does it.\n"
+         "THE FORMAT IS DEBIAN'S AND A READER THAT WAS NOT WRITTEN HERE SAYS SO. `src/libos/deb.mjs` "
+         "writes `ar` wrapping `ustar`, and `bench/m24-pkg/crosscheck.sh` hands the bytes to the "
+         "system's own `ar` and `tar`. That script caught the one bug a round trip could not: "
+         "`writeAr` appended GNU `ar`'s trailing-slash name terminator and `readAr` strips one, so "
+         "the round trip passed while BSD `ar` read the member as named `debian-binary/`.\n"
+         "THE MODE IS THE PACKAGE'S. `bench/m24-pkg/probe.mjs` measured that this filesystem needs "
+         "an execute bit EVEN FOR ROOT — a 0o600 file is refused exec for uid 0 — so a declared "
+         "mode is load-bearing and not advisory, and the installer chmods every payload file to "
+         "what the archive said even on a re-install, because `open`'s mode applies only on "
+         "CREATE.\n"
+         "WHAT THIS DOES NOT ASSERT, stated rather than implied: that the START MENU DREW the row. "
+         "`src/bin/desktop.mjs` reads `usr/share/applications` when it STARTS and holds its window "
+         "for its lifetime, so a row appears after an install only once a shell restarts. The "
+         "clauses here call the same `std.parseDesktopEntry` the menu calls, on the same path, so "
+         "what is asserted is the DATA the menu is built from. `Icon=` is not honoured either — an "
+         "entry carries a name and this ABI an integer.\n"
+         "negative controls: --negative no-install skips installing the sample package and nothing "
+         "else, and turns exactly the twelve clauses that depend on an install. It was declared as "
+         "ten and the bench's own gate moved it twice: the three `.desktop` clauses joined it, and "
+         "`and the file is gone from disk` left it — with nothing installed there is nothing to "
+         "remove, so its ENOENT is the file's absence. --negative no-isolation must come out "
+         "BROKEN: no SAB, no kernel, no filesystem to install into.",
+)
+def check_m24(env: Env) -> None:
+    got = env.read(READ_M24, M24_SHAPE)
+    if got["state"] == "error":
+        env.unmeasurable(
+            "bench/m24-pkg/page.html reported state 'error': %s. Nothing below was measured."
+            % (got["why"] or "no reason given"))
+    if got["state"] == "aborted":
+        env.unmeasurable(
+            "bench/m24-pkg/page.html aborted: %s. Without cross-origin isolation the kernel's SAB "
+            "is not constructible, so there is no filesystem to install into and no shell to "
+            "install from." % (got["why"] or "no reason given"))
+    if got["state"] != "done":
+        env.unmeasurable("bench/m24-pkg/page.html never reached a terminal state (state=%r)"
+                         % got["state"])
+    env.expect("page isolated", got["isolated"], True)
+    env.expect("kernel isolated", got["kernelIsolated"], True)
+    env.expect_that("the kernel raised no error", not got["errors"],
+                    {"errors": got["errors"][:4]})
+    # A PROCESS THAT FAULTED DURING ITS OWN INIT READS DOWNSTREAM AS 'THE INSTALL DID NOTHING'.
+    env.expect_that("no process faulted", not got["faults"], {"faults": got["faults"][:4]})
+    # THE WIPE IS THE PRECONDITION OF THE FIRST CLAUSE. A run that did not wipe may be reading a
+    # previous run's install, and then "hello cannot run before the install" is the only thing
+    # keeping this check honest -- so whether the wipe happened is its own expectation.
+    env.expect_that("the page wiped the volume before it measured anything",
+                    bool(got["wiped"]) and "wiped" in got["wiped"], {"wiped": got["wiped"]})
+    # AND THE WORLD IS THE ONE ASKED FOR. A control the page did not apply is a green run over an
+    # unmodified system (the applied-ness reading every control in this suite owes).
+    # THE APPLIED-NESS READING every control in this suite owes: a world the run ASKED for and the
+    # page did not apply is a green pass over an unmodified system. `env.document` carries the
+    # query the page was actually served, so this compares the page's own report against the URL
+    # rather than against a flag the check could get wrong in the same direction.
+    asked = "no_install=1" in env.document
+    env.expect_that("the control the page reports is the one asked for",
+                    got["controlNoInstall"] == asked,
+                    {"pageSays": got["controlNoInstall"], "servedWith": env.document})
+
+    by = {c["tag"]: c for c in got["clauses"]}
+    for tag in _M24_CLAUSES:
+        row = by.get(tag)
+        # A MISSING CLAUSE IS NOT A PASS. The orchestrator reports its clauses by name, so a
+        # renamed or dropped one must read as a failure here rather than as a shorter run.
+        env.expect_that(tag, bool(row) and row["ok"],
+                        {"why": row["why"] if row else "the orchestrator reported no such clause",
+                         "root": got["root"]})
+    env.expect_that("the page's own verdict is ok", got["ok"],
+                    {"ok": got["ok"], "red": [c["tag"] for c in got["clauses"] if not c["ok"]][:6]})
 
 @check(
     name="m25",

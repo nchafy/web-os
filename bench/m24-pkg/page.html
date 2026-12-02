@@ -37,7 +37,7 @@ const params = new URLSearchParams(location.search)
 
 /** The one control, re-runnable from the command line with no source edit: the install is skipped,
  *  so every clause that depends on it must fall and the ones before it must hold. */
-const CONTROL_NO_INSTALL = params.get('control') === 'no-install'
+const CONTROL_NO_INSTALL = params.get('no_install') === '1'
 
 if (self.crossOriginIsolated !== true || typeof SharedArrayBuffer !== 'function') {
   globalThis.M24PKG.state = 'aborted'

@@ -83,7 +83,7 @@ def main(argv: list[str]) -> int:
     httpd = serve.Server(("127.0.0.1", 0), serve.Handler)
     port = httpd.server_address[1]
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
-    query = "?control=no-install" if args.control_no_install else ""
+    query = "?no_install=1" if args.control_no_install else ""
     url = "http://127.0.0.1:%d%s%s" % (port, DOC, query)
     print("m24 package probe  %s" % url, file=sys.stderr)
 
