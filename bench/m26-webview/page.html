@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>M26 — can this OS hold a web view at all?</title>
+<style>body{background:#111;color:#ddd;font:13px/1.5 ui-monospace,Menlo,monospace;margin:16px}
+.ok{color:#8f8}.bad{color:#f88}iframe{width:320px;height:120px;border:1px solid #444}</style></head>
+<body>
+<pre id="log">starting…</pre>
+<div id="hold"></div>
+<script>
+  globalThis.M26WV = { state: 'starting', results: {}, notes: [] }
+</script>
+<script type="module">
+/**
+ * THE QUESTION A WEBVIEW MILESTONE WOULD REST ON, ASKED BEFORE ANY ABI IS DESIGNED.
+ *
+ * web-os needs `SharedArrayBuffer` — the syscall channel IS one (constraint 1) — and that needs
+ * cross-origin isolation, which `scripts/serve.py` buys with
+ * `Cross-Origin-Embedder-Policy: require-corp`. Under `require-corp` EVERY embedded resource,
+ * iframes included, must itself send `Cross-Origin-Resource-Policy` — and no ordinary site does.
+ * So the question is not "how would a webview be built" but whether one can exist here at all.
+ *
+ * `COEP: credentialless` is the candidate escape hatch: it is supposed to keep isolation while
+ * letting cross-origin frames load WITHOUT their cooperation, by sending no credentials. Whether
+ * it does, in both engines, is a measurement — and if it does not, a webview milestone collapses
+ * from "browse the web" to "embed content that opted in", which is a different feature and a much
+ * smaller one.
+ *
+ * THE SECOND ORIGIN IS A SECOND PORT, which is a genuine cross-origin by the same-origin rule and
+ * needs no external site: a test that reached the real internet would measure somebody else's
+ * headers and fail for reasons that are not about this system.
+ *
+ * WHAT IS ASSERTED, and the pair is the point:
+ *   1  does `SharedArrayBuffer` survive this policy? Without it there is no kernel, so a webview
+ *      that cost isolation would cost the operating system.
+ *   2  does a cross-origin frame LOAD under it? Under `require-corp` it must not.
+ *   3  what does the frame then HAVE? It reports its own bindings, because an embedded document is
+ *      a capability increase and the size of it should be measured rather than asserted.
+ */
+
+const out = document.getElementById('log')
+const hold = document.getElementById('hold')
+const say = (s) => { out.textContent += s + '\n' }
+const params = new URLSearchParams(location.search)
+
+/** The other origin, passed in by the probe: a second port on loopback. */
+const OTHER = params.get('other') || ''
+/** Which `COEP` the probe served THIS document with, so the page can report the world it is in
+ *  rather than infer it. A page that guessed would attribute a load to the wrong policy. */
+const POLICY = params.get('policy') || '(unknown)'
+/** `credentialless` on the IFRAME itself, which is the per-frame form of the same opt-in and is
+ *  worth telling apart from the document-level header. */
+const FRAME_CREDENTIALLESS = params.get('frame_credentialless') === '1'
+
+main().catch((e) => {
+  globalThis.M26WV.state = 'error'
+  globalThis.M26WV.why = String((e && e.stack) || e)
+  say(globalThis.M26WV.why)
+})
+
+/** Load one iframe and report whether it ARRIVED, with what it said about itself.
+ *
+ *  A BLOCKED FRAME DOES NOT RELIABLY FIRE `error` — a COEP refusal often yields an `onload` for an
+ *  empty document instead — so arrival is judged by the frame's OWN message and never by an event.
+ *  That is the whole reason `framed.html` postMessages: silence is the signal. */
+function tryFrame(url, credentialless) {
+  return new Promise((done) => {
+    const frame = document.createElement('iframe')
+    if (credentialless) frame.credentialless = true
+    let settled = false
+    const finish = (how, payload) => {
+      if (settled) return
+      settled = true
+      window.removeEventListener('message', onMessage)
+      done({ arrived: how === 'message', how, payload: payload || null })
+    }
+    const onMessage = (ev) => {
+      if (ev.data && ev.data.what === 'framed') finish('message', ev.data)
+    }
+    window.addEventListener('message', onMessage)
+    frame.addEventListener('error', () => finish('error'))
+    // A FINITE WAIT, because the failing case is SILENCE and a promise that never settles would
+    // hang the probe rather than report a refusal.
+    setTimeout(() => finish('timeout'), 4000)
+    frame.src = url
+    hold.appendChild(frame)
+  })
+}
+
+async function main () {
+  say('M26 webview feasibility   policy=' + POLICY
+    + (FRAME_CREDENTIALLESS ? '   frame credentialless=1' : ''))
+  say('')
+
+  const isolated = self.crossOriginIsolated === true
+  const sab = typeof SharedArrayBuffer === 'function'
+  say('this document:')
+  say('  crossOriginIsolated   ' + isolated + '    <- without it there is no kernel')
+  say('  SharedArrayBuffer     ' + sab)
+  say('  COEP as served        ' + POLICY)
+  say('')
+
+  let frame = { arrived: false, how: 'not attempted', payload: null }
+  if (OTHER) {
+    say('embedding ' + OTHER + ' (a DIFFERENT ORIGIN: another port on loopback)')
+    frame = await tryFrame(OTHER + '/bench/m26-webview/framed.html', FRAME_CREDENTIALLESS)
+    say('  arrived               ' + frame.arrived + '   (' + frame.how + ')')
+    if (frame.payload) {
+      say('  its origin            ' + frame.payload.origin)
+      say('  it is isolated        ' + frame.payload.isolated
+        + '    <- a frame that is NOT isolated can never host a kernel of its own')
+      say('  cookie in its OWN jar  ' + frame.payload.cookies
+        + '    <- NOT the cost of credentialless: that is the site\'s EXISTING'
+        + ' credentials being withheld, which needs a logged-in site to measure')
+      say('  what it HAS, against what M6 strips from a process:')
+      for (const k of Object.keys(frame.payload.has)) {
+        say('    ' + k.padEnd(18) + frame.payload.has[k])
+      }
+    }
+  } else {
+    say('(no second origin given, so the embedding half was not asked)')
+  }
+
+  globalThis.M26WV.results = {
+    policy: POLICY, frameCredentialless: FRAME_CREDENTIALLESS,
+    isolated, sab, other: OTHER, frame,
+  }
+  globalThis.M26WV.state = 'done'
+  out.className = isolated && sab ? 'ok' : 'bad'
+}
+</script>
+</body>
+</html>

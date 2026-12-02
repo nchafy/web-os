@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>the embedded document</title></head>
+<body>
+<p>embedded</p>
+<script>
+/**
+ * THE DOCUMENT A WEBVIEW WOULD HOLD, served from a DIFFERENT ORIGIN than the host page.
+ *
+ * It reports its OWN capabilities to the parent, because that is the half of the question a host
+ * page cannot read: an embedded document is cross-origin, so the parent cannot reach into it — and
+ * that unreachability is exactly what would make a webview tolerable. `postMessage` is the one
+ * channel that crosses, which is why the report comes back that way and not through the DOM.
+ *
+ * WHAT IT IS ASKED: whether the bindings `src/libos/lockdown.mjs` STRIPS from a process realm are
+ * present here. If they are, an embedded frame is a capability increase and the honest thing is to
+ * measure the size of it rather than describe it.
+ */
+const report = {
+  what: 'framed',
+  origin: location.origin,
+  // THE CAPABILITIES M6 TAKES AWAY FROM A PROCESS. One entry per binding in `TARGETS`.
+  has: {
+    fetch: typeof fetch === 'function',
+    XMLHttpRequest: typeof XMLHttpRequest === 'function',
+    WebSocket: typeof WebSocket === 'function',
+    indexedDB: typeof indexedDB === 'object' && indexedDB !== null,
+    caches: typeof caches === 'object' && caches !== null,
+    Worker: typeof Worker === 'function',
+    storage: Boolean(navigator.storage && navigator.storage.getDirectory),
+    createObjectURL: Boolean(URL && URL.createObjectURL),
+  },
+  // AND WHETHER IT IS ITSELF ISOLATED. A credentialless frame is NOT cross-origin isolated, which
+  // decides whether a webview could ever host something that itself needs a SharedArrayBuffer.
+  isolated: self.crossOriginIsolated === true,
+  sab: typeof SharedArrayBuffer === 'function',
+  cookies: (() => {
+    /* WHETHER IT CAN SET A COOKIE IN ITS OWN PARTITION, AND THAT IS ALL THIS SAYS.
+     *
+     * It was labelled as the COST of `credentialless` — "a logged-in site would be logged out" —
+     * and that is a different claim this cannot support. `credentialless` withholds the site's
+     * EXISTING credentials by giving the frame an ephemeral, credential-less cookie jar; a frame
+     * writing and reading back its own cookie is consistent with that and does not measure it.
+     * Measuring the real cost needs a site a reader is logged in to, which this hermetic probe
+     * deliberately does not have. Reported as what it is. */
+    try {
+      document.cookie = 'probe=1';
+      return document.cookie.includes('probe=1');
+    } catch (e) {
+      return 'threw: ' + e.name;
+    }
+  })(),
+}
+if (window.parent !== window) window.parent.postMessage(report, '*')
+</script>
+</body>
+</html>
