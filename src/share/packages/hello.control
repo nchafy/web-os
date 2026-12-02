@@ -1,0 +1,7 @@
+Package: hello
+Version: 1.0-1
+Architecture: all
+Maintainer: web-os
+Description: a program a reader installs
+ It is not in /usr/bin. It arrives in a .deb, pkg unpacks it into the session
+ tree, and the install prefix on PATH is what lets it run by name.

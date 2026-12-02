@@ -14,9 +14,41 @@ import {
 
 const NAME = "sh";
 
-const DEFAULT_PATH = "/usr/bin";
+/**
+ * PATH WHEN THE ENVIRONMENT NAMES NONE, and it is TWO directories rather than one.
+ *
+ * `/usr/bin` is the base's, mounted read-only from a frozen manifest, and nothing can be installed
+ * into it — a write answers EROFS and there is no `SYS_mount`. So a package installed by
+ * `src/bin/pkg.mjs` lands under the session tree, and a PATH holding only `/usr/bin` would make
+ * every installed program unrunnable by name: a reader would have to type its whole path, which is
+ * the one thing installing it was supposed to avoid.
+ *
+ * THE INSTALL PREFIX COMES FIRST, which is `/usr/local/bin:/usr/bin`'s order on any Linux and for
+ * its reason: a locally installed program SHADOWS the base's, so an installed newer `ls` is the one
+ * that runs. The session tree's own `bin` is NOT on the path — that is the seed's copy of the base
+ * and the same programs `/usr/bin` already serves.
+ */
+const defaultPath = (env) => {
+  const session = env.std.sessionDir(env);
+  // A volume with no session tree gets the base alone, rather than a path entry that cannot exist.
+  return session.home ? `${session.dir}/usr/bin:/usr/bin` : "/usr/bin";
+};
 
-const DEFAULT_HOME = "/";
+/**
+ * HOME WHEN THE ENVIRONMENT NAMES NONE — and it is NOT `/`.
+ *
+ * It was `/`, so `~` meant the root of the filesystem and a bare `cd` took a reader there. That is
+ * wrong twice over: on any Unix `~` is a USER's directory, and here the root holds nothing a reader
+ * owns — the mount points, a read-only `/usr`, `/proc`, `/dev`. The writable tree D40 seeds for the
+ * session is what a reader actually has, which is what `~` has to mean.
+ *
+ * `std.sessionDir` IS THE ONE FUNCTION THAT CHOOSES IT, and this asks rather than naming
+ * `HOME_DIR`: it answers the session tree when there is one and the read-only base when there is
+ * not, and it says `why`. A shell that spelled `/Users/Default` here would be a second definition
+ * of where a session lives, and would hand a reader a `~` that does not exist on a volume whose
+ * seed never ran.
+ */
+const defaultHome = (env) => env.std.sessionDir(env).dir;
 
 /** A bound on the interactive read loop, so a terminal that stops answering ends the program
  *  rather than spinning. */
@@ -37,9 +69,9 @@ function makeSession(env) {
     jobs: [],
     nextJob: 1,
     cwd: "/",
-    home: envp.HOME || DEFAULT_HOME,
+    home: envp.HOME || defaultHome(env),
     // `$HOME` and `~` must agree; `run` writes this fallback into `vars`.
-    path: envp.PATH || DEFAULT_PATH,
+    path: envp.PATH || defaultPath(env),
     // The terminal this shell controls, or -1 — fd 0, whose foreground group is the one that matters.
     tty: -1,
     pgid: 0,
@@ -720,6 +752,22 @@ export function run(env) {
         `cannot hold fd 0: ${env.std.errnoName(stdin)}`, 1),
     };
   }
+  /* AN INTERACTIVE SHELL STARTS IN ITS HOME, which is what every terminal on every Unix does and
+   * what makes the `~` in the prompt mean something. The process inherits its parent's cwd — the
+   * root of the tree — so without this a reader opens a terminal standing in a directory holding
+   * only mount points, a read-only `/usr`, `/proc` and `/dev`.
+   *
+   * A FAILURE IS NOT FATAL AND IS NOT SILENT. On a volume whose seed never ran, `sessionDir`
+   * already answered the read-only base, and if even that is unreachable the shell stays where it
+   * started rather than refusing to open: a terminal that will not start is worse than one in the
+   * wrong directory. `cwd` is then read back from the kernel, so the prompt shows where the shell
+   * actually is and never where it meant to be.
+   *
+   * `-c` SHELLS ARE INCLUDED DELIBERATELY. `$HOME` is theirs too, and a `-c` shell that ran in a
+   * different directory from an interactive one would make a script's relative path depend on how
+   * it was invoked. */
+  const landed = env.fs.chdir(sh.home);
+  if (landed < 0) sh.homeWhy = `chdir ${sh.home}: ${env.std.errnoName(landed)}`;
   sh.cwd = readCwd(sh);
   sh.vars.PWD = sh.cwd;
   if (sh.vars.HOME === undefined) sh.vars.HOME = sh.home;

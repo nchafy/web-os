@@ -122,10 +122,21 @@ const BASE_DIRS = Object.freeze(['bin', 'include', 'lib', 'share'])
  * asserted against TWO independent readings instead: a walk of the base inside a real process,
  * and a `stat` of all 39 paths, with the chunk count derived from those sizes and `MAX_INLINE`.
  */
-const BASE_FILES = 39
-/** `/Users`, the staging root, and the base's four. The seed never creates `SEED_DEST` itself —
- *  the rename makes it, which is what makes its appearance the signal the copy is whole. */
-const SEED_DIRS = 6
+const BASE_FILES = 41
+/* 39 UNTIL M24 ADDED TWO ROWS to `USR_ENTRIES`: `bin/pkg`, the installer, and
+ * `share/archives/hello_1.0-1.deb`, the sample package it installs. Updating the literal is what
+ * the paragraph above prescribes — a milestone adds a row and this follows it — and the clause
+ * stays falsifiable because the number is stated here rather than read from the manifest it is
+ * about. */
+/** `/Users`, the staging root, the base's four, and `share/archives`. The seed never creates
+ *  `SEED_DEST` itself — the rename makes it, which is what makes its appearance the signal the copy
+ *  is whole.
+ *
+ *  SIX UNTIL M24, and the seventh is MEASURED rather than reasoned: the sample package lives in
+ *  `share/archives/`, so the seed has one more directory to make. It was put there because a `.deb`
+ *  loose in `share/` sorts ahead of `logo.png` and shifted every row of the directory
+ *  `www/m10.html` drags out of — so m10 dragged the wrong file at the right pixel. */
+const SEED_DIRS = 7
 /** A path nothing in the base has, used for the create that must land in the copy and the create
  *  that must be refused in the base. */
 const PROBE = 'm19a-probe.txt'

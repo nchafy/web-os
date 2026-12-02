@@ -323,7 +323,24 @@ async function pDrag (boot) {
      * "arrives as the WRONG FILE being dragged". M15 moved the rows (a header appeared and the
      * row shrank), which is that drift arriving, so the copy is gone: `FILES_METRICS.rowMid` is
      * the function `src/bin/files.mjs` lays its own rows out with. */
-    const row = 1          // logo.rgba, second of the three
+    /* THE ROW IS LOOKED UP BY NAME, AND THE MAGIC INDEX IS GONE.
+     *
+     * It was `const row = 1  // logo.rgba, second of the three`, and M24 added
+     * `share/archives/` to the base — so `archives` sorted first, row 1 became `logo.png`, and
+     * this proof dragged a PNG while asserting about the RGBA bitmap. A 16x16 146-byte PNG
+     * arrived, `imgview` had no decoder for it, and three clauses went red. That is the THIRD
+     * time the comment above has come true in this one place: first the restated row geometry,
+     * then the CSS-to-surface scale, now the index.
+     *
+     * `SHARE_ROWS` is still a restatement of a listing this page cannot read — `files` publishes
+     * its rows only in the account it returns on exit, which is after the drag. But the INTENT is
+     * now named: adding a row to the base means adding it to this list, and getting the list wrong
+     * fails loudly on the bytes that arrive rather than silently dragging a neighbour. */
+    const SHARE_ROWS = ['archives', 'logo.png', 'logo.rgba', 'readme.txt']
+    const row = SHARE_ROWS.indexOf('logo.rgba')
+    if (row < 0) throw new Error('SHARE_ROWS does not name logo.rgba')
+    ev.rowNames = SHARE_ROWS
+    ev.rowPicked = SHARE_ROWS[row]
     /* CSS PX TO SURFACE PX, MEASURED. `rowMid` is a CSS-px length and `clientAt` takes SURFACE
      * pixels; before M16 the two coincided and this line was right by accident. It is not any
      * more — the surface is the client box in DEVICE pixels — so at dpr 2 an unconverted 60 lands

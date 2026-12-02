@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>M24 — can a reader install a program and then run it?</title>
+<style>body{background:#111;color:#ddd;font:13px/1.5 ui-monospace,Menlo,monospace;margin:16px}
+.ok{color:#8f8}.bad{color:#f88}</style></head>
+<body>
+<pre id="log">starting…</pre>
+<script>
+  globalThis.M24PKG = {
+    state: 'starting', isolated: self.crossOriginIsolated === true,
+    results: {}, errors: [], faults: [], notes: [],
+  }
+</script>
+<script type="module">
+/**
+ * M24: CAN A READER INSTALL A PROGRAM, AND DOES IT THEN RUN?
+ *
+ * The orchestrator is `bench/m24-pkg/program.mjs`, and it drives everything through `sh` — the
+ * prompt a reader types at — rather than calling the installer's own functions. A page cannot do
+ * that itself: it holds no syscalls, so it cannot read a filesystem or spawn a shell. What it does
+ * is boot a kernel, spawn the orchestrator, and report what came back.
+ *
+ * THE VOLUME IS WIPED FIRST, and that is the whole reason this page exists rather than a node
+ * probe. The proof's first clause is that `hello` CANNOT run before the install, and a volume
+ * carrying a previous run's install would make every clause after it green for a program that was
+ * already there. `www/m19a.html` wipes for the same reason: a kernel that could wipe its own
+ * volume would be a kernel with a reseed path in it (constraint 28).
+ */
+import { bootKernel, shutdown as shutdownKernel, ask, spawnProgram, resultOf }
+  from '/www/pagekernel.mjs'
+
+const PROGRAM = '/bench/m24-pkg/program.mjs'
+
+const out = document.getElementById('log')
+const say = (s) => { out.textContent += s + '\n' }
+const params = new URLSearchParams(location.search)
+
+/** The one control, re-runnable from the command line with no source edit: the install is skipped,
+ *  so every clause that depends on it must fall and the ones before it must hold. */
+const CONTROL_NO_INSTALL = params.get('control') === 'no-install'
+
+if (self.crossOriginIsolated !== true || typeof SharedArrayBuffer !== 'function') {
+  globalThis.M24PKG.state = 'aborted'
+  globalThis.M24PKG.why = 'crossOriginIsolated === ' + self.crossOriginIsolated +
+    '; SharedArrayBuffer is ' + typeof SharedArrayBuffer + '. No figures: without a SAB there is ' +
+    'no kernel, no filesystem and nothing to install into.'
+  out.className = 'bad'
+  say(globalThis.M24PKG.why)
+} else {
+  main().catch((e) => {
+    globalThis.M24PKG.state = 'error'
+    globalThis.M24PKG.why = String((e && e.stack) || e)
+    say(globalThis.M24PKG.why)
+  })
+}
+
+/** Remove the OPFS so the kernel below boots a FRESH volume and the seed runs. Done from the page
+ *  and never by the kernel, for constraint 28's reason. */
+async function wipe () {
+  if (!navigator.storage || !navigator.storage.getDirectory) return 'no OPFS to wipe'
+  const root = await navigator.storage.getDirectory()
+  let n = 0
+  for await (const [name] of root.entries()) {
+    await root.removeEntry(name, { recursive: true }).catch(() => {})
+    n += 1
+  }
+  return `wiped ${n} OPFS entr(y/ies)`
+}
+
+async function main () {
+  say('M24 package-installer probe' + (CONTROL_NO_INSTALL ? '   [CONTROL: install skipped]' : ''))
+  const wiped = await wipe()
+  globalThis.M24PKG.wiped = wiped
+  say(wiped)
+
+  const k = await bootKernel({ bench: 1 }, globalThis.M24PKG, say)
+  let row = null
+  try {
+    const mounts = (await ask(k, 'm3-state')).m3 || {}
+    globalThis.M24PKG.usr = mounts.usr || {}
+    say('')
+    say('/usr mount: ' + JSON.stringify(globalThis.M24PKG.usr).slice(0, 200))
+    const argv = ['m24pkg'].concat(CONTROL_NO_INSTALL ? ['--no-install'] : [])
+    const { pid } = await spawnProgram(k, PROGRAM, argv)
+    row = await resultOf(k, pid, 120000)
+  } finally {
+    await shutdownKernel(k, globalThis.M24PKG)
+  }
+
+  globalThis.M24PKG.results = { controlNoInstall: CONTROL_NO_INSTALL, wiped, row }
+  globalThis.M24PKG.state = 'done'
+
+  const clauses = (row && row.clauses) || []
+  say('')
+  say('root: ' + (row && row.root))
+  say('')
+  for (const c of clauses) {
+    say((c.ok ? 'ok   ' : 'BAD  ') + c.tag.padEnd(66) + ' ' + c.why)
+  }
+  say('')
+  say('what the shell was asked, and what it said:')
+  for (const l of (row && row.lines) || []) {
+    say('  $ ' + l.line)
+    for (const line of String(l.output).split('\n')) if (line) say('      ' + line)
+    if (l.error) say('      ERROR ' + l.error)
+  }
+  const ok = clauses.filter((c) => c.ok).length
+  say('')
+  say(ok + ' of ' + clauses.length + ' clauses')
+  out.className = clauses.length > 0 && ok === clauses.length ? 'ok' : 'bad'
+}
+</script>
+</body>
+</html>

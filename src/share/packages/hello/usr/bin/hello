@@ -1,0 +1,17 @@
+// `hello`: the program the sample package installs.
+//
+// The contract this program is written against is in src/bin/true.mjs.
+//
+// IT IS NOT IN `/usr/bin`, AND THAT IS THE WHOLE POINT OF IT. `src/kernel/providerfs.mjs`'s
+// `USR_ENTRIES` does not list it, so nothing can run it on a fresh volume. It ships inside
+// `src/share/hello_1.0-1.deb`; a reader installs that with `pkg install`, and it then runs by name
+// because the install prefix is first on PATH (`src/bin/sh.mjs`'s `defaultPath`). If it ever
+// appears in `USR_ENTRIES` this stops being a test of installing anything.
+
+const NAME = "hello";
+
+export function run(env) {
+  const who = (env.argv || []).slice(1).join(" ") || "world";
+  env.std.say(env, `hello, ${who}\n`);
+  return { exit: 0, program: NAME, greeted: who };
+}

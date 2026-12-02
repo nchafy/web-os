@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Hello
+Comment=Say hello, from an installed package
+Exec=hello
+Icon=program
+Categories=Utility;

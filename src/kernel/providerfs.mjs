@@ -59,6 +59,10 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "bin/cp", path: "src/bin/cp.mjs" }),
   Object.freeze({ name: "bin/mv", path: "src/bin/mv.mjs" }),
   Object.freeze({ name: "bin/touch", path: "src/bin/touch.mjs" }),
+  /* `pkg` SHIPS WITH THE BASE AND CANNOT BE INSTALLED BY ITSELF, which is the same reason `dpkg`
+   * is part of a Debian base system rather than a package a reader fetches: the thing that unpacks
+   * packages has to exist before any package does. */
+  Object.freeze({ name: "bin/pkg", path: "src/bin/pkg.mjs" }),
   Object.freeze({ name: "bin/pwd", path: "src/bin/pwd.mjs" }),
   Object.freeze({ name: "bin/stat", path: "src/bin/stat.mjs" }),
   Object.freeze({ name: "bin/df", path: "src/bin/df.mjs" }),
@@ -96,6 +100,22 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "share/logo.png", path: "src/share/logo.png", mode: DATA_MODE }),
   Object.freeze({ name: "share/logo.rgba", path: "src/share/logo.rgba", mode: DATA_MODE }),
   Object.freeze({ name: "share/readme.txt", path: "src/share/readme.txt", mode: DATA_MODE }),
+  /* THE SAMPLE PACKAGE, AND IT IS `DATA_MODE` FOR THE REASON THAT MODE EXISTS: a `.deb` is bytes
+   * `pkg` reads, never a program the kernel runs. It carries `usr/bin/hello`, which is NOT in
+   * `USR_ENTRIES` — so `hello` cannot run on a fresh volume, and that is what makes installing it
+   * a measurement rather than a demonstration. Install media, served read-only like the base.
+   *
+   * IN `share/archives/` AND NOT LOOSE IN `share/`, which is where apt keeps the packages it has
+   * fetched (`/var/cache/apt/archives`) and is also what keeps this from breaking a check. A `.deb`
+   * directly under `share/` sorts FIRST — ahead of `logo.png` — so it shifted every row of the
+   * directory `www/m10.html` drags out of, and m10 then dragged the wrong file at the right
+   * pixel. That is the drift CLAUDE.md's single-source-of-truth table warns about, arriving
+   * through a new FILE rather than a new formula. */
+  Object.freeze({
+    name: "share/archives/hello_1.0-1.deb",
+    path: "src/share/archives/hello_1.0-1.deb",
+    mode: DATA_MODE,
+  }),
 ]);
 
 /** `/bench`, mounted ONLY under a bench boot (src/kernel/kernel.mjs). `SYS_spawn` loads from the

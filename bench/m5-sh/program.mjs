@@ -308,7 +308,19 @@ function pBuiltins(env) {
   const rows = [];
   const add = (name, got, want) => rows.push({ name, got, want, ok: got === want });
 
-  add("pwd prints the working directory", runSh(env, "pwd").output, "/\n");
+  /* A SHELL STARTS IN ITS HOME, so `pwd` names the session tree and not `/`.
+   *
+   * This asserted `/` while `sh`'s `DEFAULT_HOME` was `/` — a `~` that meant the root of the
+   * filesystem, where a reader owns nothing: the mount points, a read-only `/usr`, `/proc`,
+   * `/dev`. `sh` now takes its home from `std.sessionDir`, which is the one function that chooses
+   * where a session lives, and chdirs there at startup as every terminal on every Unix does.
+   *
+   * THE EXPECTATION ASKS `sessionDir` RATHER THAN SPELLING THE PATH, because a clause that wrote
+   * `/Users/Default` would be a second definition of it — and would go green on a volume whose
+   * seed never ran, where the honest answer is the read-only base. */
+  const home = env.std.sessionDir(env).dir;
+  add("pwd prints the working directory, which is HOME", runSh(env, "pwd").output, `${home}\n`);
+  add("and HOME is not the root of the filesystem", home !== "/", true);
   // `cd` then `pwd` in one shell. In two shells it would prove nothing: a `cd` in a child that then
   // exits is what a `cd` program would be, which is why `cd` is a builtin.
   const script = runShScript(env, "cd /usr/bin\npwd\n");

@@ -25,6 +25,7 @@ import {
  *  src/kernel/kernel.mjs measured losing 6 of 480 connections to. */
 import * as std from "./std.mjs";
 import * as shlex from "./shlex.mjs";
+import * as deb from "./deb.mjs";
 /** M6. The realm strip, run before any program text is evaluated. Constraints 41 and 53. */
 import { lockdown } from "./lockdown.mjs";
 
@@ -90,6 +91,17 @@ const DATA = Object.freeze({
  *  program could add to the object every later program in this worker then sees. */
 const STD = Object.freeze({ ...std });
 const SHLEX = Object.freeze({ ...shlex });
+/* THE PACKAGE FORMAT, reaching a program the only way a library can.
+ *
+ * A PROGRAM MAY IMPORT NOTHING BUT `/src/abi.mjs` (the contract in `src/bin/true.mjs`):
+ * any other specifier is a network fetch per spawned process, and inside a locked-down
+ * realm under `default-src 'none'` it does not resolve at all — `src/bin/pkg.mjs` importing
+ * `./deb.mjs` directly made `pkg` answer ENOEXEC. So the codec arrives on `env` as a frozen
+ * namespace, exactly as `std` and `shlex` do, and for the same reason.
+ *
+ * IT ACQUIRES NO CAPABILITY, which is what makes it safe to hand to a process: `deb.mjs` is
+ * pure — no clock, no filesystem, no fd — so this adds a parser and not a privilege. */
+const DEB = Object.freeze({ ...deb });
 
 const now = () => performance.now();
 
@@ -243,6 +255,7 @@ async function onCommand(m) {
       // Frozen: these are MODULE objects shared by every program this worker runs.
       std: STD,
       shlex: SHLEX,
+      deb: DEB,
       pid, index: myIndex, argv: m.argv || myArgv, envp: m.envp || {},
     };
     const data = await program.run(env, m);
