@@ -119,6 +119,12 @@ export function kernelBoot(cfg, report, say = () => {}) {
     post: (m) => worker.postMessage(m),
     on: (fn) => { listeners.push(fn); },
     events,
+    /** Result rows already taken off the wire, by pid. `expect` SPLICES its match out of
+     *  `pending`, and the kernel's `results` posts are CUMULATIVE — so a `resultOf` that drains
+     *  batches looking for its own pid has consumed every other pid's row with them. Without
+     *  somewhere to keep them, asking for a second pid afterwards finds an empty queue and waits
+     *  out its whole timeout for a row that was already delivered and thrown away. */
+    resultRows: new Map(),
   };
 }
 
@@ -244,7 +250,12 @@ export async function spawnProgram(k, url, argv) {
  * was pointed at, and "no row for pid 1" beside one row for pid 2 reads as the kernel's fault.
  */
 export async function resultOf(k, pid, ms = 60000) {
-  const deadline = performance.now() + ms;
+  const started = performance.now();
+  const deadline = started + ms;
+  const rows = k.resultRows || new Map();
+  /* A ROW AN EARLIER CALL ALREADY DRAINED. This is not a cache for speed: it is the only place
+   * that row still exists, because `expect` removed its message from the queue. */
+  if (rows.has(pid)) return rows.get(pid);
   const seen = [];
   for (;;) {
     const left = deadline - performance.now();
@@ -267,15 +278,18 @@ export async function resultOf(k, pid, ms = 60000) {
       const windows = await ask(k, "win-state").catch((x) => String(x));
       return { why: `no result: ${e.message}`, pid, seen, state, windows };
     }
-    const rows = batch.results || [];
-    for (const r of rows) if (!seen.some((s) => s.pid === r.pid)) seen.push(r);
-    const got = rows.find((r) => r.pid === pid);
+    const batchRows = batch.results || [];
+    for (const r of batchRows) {
+      if (!rows.has(r.pid)) rows.set(r.pid, r);
+      if (!seen.some((x) => x.pid === r.pid)) seen.push(r);
+    }
+    const got = batchRows.find((r) => r.pid === pid);
     if (got) return got;
   }
   const state = await ask(k, "m4-state").catch((x) => String(x));
   const windows = await ask(k, "win-state").catch((x) => String(x));
   return {
-    why: `no row for pid ${pid} in ${ms} ms`,
+    why: `no row for pid ${pid} in ${Math.round(performance.now() - started)} ms` + ` (budget ${ms} ms)`,
     pid,
     pidsSeen: seen.map((r) => r.pid),
     results: seen,

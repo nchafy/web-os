@@ -22,11 +22,12 @@ BOTH ORDERS ARE RUN, because §What is owed's two candidate fixes are chosen bet
 that: *"`files` must `setRole` BEFORE `win_surface` or `#role` must test `entry.surface`."* A probe
 that ran one order would answer half the question and look complete.
 
-THE EXPECTED RESULT IS NOT ALL-GREEN. The defect §What is owed item 2 describes exists on this
-tree, so clauses 4 through 7 are expected RED here and that is the measurement rather than a
-failure of the probe. `EXPECTED_RED` declares which, by name, so a red that is NOT in that set is
-reported as a surprise — the same discipline `bench/m25-grid/firefox-desk.py`'s `KNOWN_RED` uses.
-DELETE a row from it when the fix lands; a stale allowance is the defect M22's gate asks to lose.
+THE EXPECTED RESULT IS NOT ALL-GREEN, AND `EXPECTED_RED` IS THE ONLY STATEMENT OF WHICH REDS ARE
+EXPECTED. This docstring used to name "clauses 4 through 7", which went stale the moment the fix it
+asked for landed in `src/wm/winhost.mjs` — so a reader following the prose expected four reds and
+would have read the single remaining one as a regression, which is the stale-allowance failure the
+paragraph was itself warning about. Read `EXPECTED_RED`: a red NOT in it is reported as a surprise,
+and a row in it that has gone green is reported as a STALE ALLOWANCE and must be DELETED.
 
 ABORTS rather than reporting a number from a non-isolated context, which `CLAUDE.md` requires of
 every harness here: without COOP/COEP there is no SharedArrayBuffer, so there is no kernel and no
@@ -95,7 +96,49 @@ def clauses(res: dict) -> list[tuple[str, bool, str]]:
         kw = kernel.get(str(sample.get("win") or 0)) or {}
         name = w.get("name") or phase.get("order") or "?"
 
-        # THE HARNESS'S OWN HONESTY CLAUSE FIRST, PER PHASE. A count taken after the window was
+        # THE REAL `files` WORLD IS DECIDED FIRST, BEFORE ANY GENERIC CLAUSE IS SCORED. It does
+        # not exit, so it files no account and holds for no declared time — `heldMs` is -1 by
+        # design — and the fixture's own honesty clause read that as "did not sample a live
+        # window". Its liveness is established differently and asserted below: a program the
+        # kernel still holds a surface for, with a role on its frame, is live by construction.
+        if name == "files-desktop":
+            add("%s: the page sampled it while it was live" % name,
+                bool(phase.get("sampled")) and bool(kw.get("surface")),
+                "sampled=%s and the kernel still holds its surface=%s %s" % (
+                    phase.get("sampled"), json.dumps(kw.get("surface")),
+                    phase.get("sampleWhy") or ""))
+        # THE REAL `files` WORLD ASSERTS ONLY WHAT IS OBSERVABLE FROM OUTSIDE IT. The program does
+        # not exit, so there is no account to read: every clause below comes from the kernel's
+        # `win-state` or the live DOM. That is a stronger reading than the fixture worlds get, not
+        # a weaker one — it is the product, and it cannot be asked to agree with itself.
+        if name == "files-desktop":
+            add("%s: the real files program took the desktop role" % name,
+                int(sample.get("role") or 0) == WROLE_DESKTOP,
+                "the host records role=%s" % sample.get("role"))
+            add("%s leaves exactly one renderer" % name, sample.get("renderers") == 1,
+                "renderers=%s  DOM canvas=%s icon-view=%s terminal=%s" % (
+                    sample.get("renderers"), sample.get("canvasNodes"),
+                    sample.get("iconViewNodes"), sample.get("termNodes")))
+            add("%s's one renderer is its own canvas" % name,
+                sample.get("canvasNodes") == 1 and sample.get("iconViewNodes") == 0,
+                "canvas=%s icon-view=%s" % (
+                    sample.get("canvasNodes"), sample.get("iconViewNodes")))
+            add("%s: the kernel holds a surface for it" % name, bool(kw.get("surface")),
+                "kernel records surface = %s" % json.dumps(kw.get("surface")))
+            # SURFACE-FIRST IS WHAT `files` DOES, so this is the order that receives a box — and
+            # the clause is here because a desktop that never learns its size cannot lay out a
+            # grid, which is the M16 unit error at a new door.
+            add("%s: the kernel pushed it a client box" % name,
+                (kw.get("clientW") or -1) > 0 and (kw.get("clientH") or -1) > 0,
+                "clientW/clientH = %s x %s (cols/rows = %s x %s)" % (
+                    kw.get("clientW"), kw.get("clientH"), kw.get("cols"), kw.get("rows")))
+            # AND IT DREW. A role held over an empty surface is the blank-window defect, and no
+            # clause above would notice it.
+            add("%s: and it drew into that surface" % name, (kw.get("ops") or 0) > 0,
+                "batches=%s ops=%s" % (kw.get("batches"), kw.get("ops")))
+            continue
+
+        # THE HARNESS'S OWN HONESTY CLAUSE, PER FIXTURE PHASE. A count taken after the window was
         # destroyed reads zero as cleanly as it reads one, so a phase that did not sample a live
         # window has measured nothing and must say so before any figure of its own is believed.
         add("%s: the page counted renderers in a LIVE window" % name,
@@ -106,6 +149,7 @@ def clauses(res: dict) -> list[tuple[str, bool, str]]:
 
         add("%s: win_create was accepted" % name, w.get("created") == "ok",
             "win_create said %r" % w.get("created"))
+
         if control:
             add("%s: setRole was not attempted (control)" % name,
                 "control" in str(w.get("roleSaid") or ""),
@@ -113,6 +157,7 @@ def clauses(res: dict) -> list[tuple[str, bool, str]]:
         else:
             add("%s: the kernel accepted WROLE_DESKTOP" % name, w.get("roleSaid") == "ok",
                 "win_set ROLE said %r (errno %s)" % (w.get("roleSaid"), w.get("roleErrno")))
+
         surfacing = name != "role-only"
         if surfacing:
             add("%s: the kernel accepted win_surface" % name, w.get("surfaceSaid") == "ok",
@@ -285,9 +330,13 @@ def main(argv: list[str]) -> int:
             print("CONTROL FAILED: a window that never took the role still has an icon view, so "
                   "that clause is not coupled to the role and verifies nothing", file=sys.stderr)
             return 4
-        print("CONTROL SUCCEEDED: with setRole never called the non-surfacing window holds NO "
-              "renderer at all (measured renderers=0 — the terminal is built on first "
-              "output and this program writes none), so a plain run's icon view is the ROLE's",
+        print("CONTROL SUCCEEDED: with setRole never called the non-surfacing window holds its "
+              "TERMINAL instead (measured canvas=0 icon-view=0 terminal=1), so the icon view in "
+              "a plain run is what the ROLE converted that text window into. NOTE: this sentence "
+              "read `renderers=0` until the selector was fixed — `.term` matched nothing, because "
+              "the widget's class is `terminal` (src/wm/terminal.mjs:62), so the text renderer "
+              "was invisible to the count and a body holding BOTH a terminal and a canvas would "
+              "have scored one renderer and passed the clause this probe exists for.",
               file=sys.stderr)
         return 0
 

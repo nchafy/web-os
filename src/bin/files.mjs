@@ -404,6 +404,7 @@ import {
   WKEY_PAGE_UP, WKEY_PAGE_DOWN,
   WKEY_F2, WKEY_F5, WKEY_DELETE,
   WMOD_ALT, WMOD_CTRL, WMOD_SHIFT,
+  WROLE_DESKTOP,
   WITEM_CONTEXT, WITEM_SEPARATOR, WITEM_DISABLED, WITEM_CONTAINER,
   WICON_GENERIC, WICON_FOLDER, WICON_TRASH,
   WEV_WHEEL, WWHEEL_PAGE, WWHEEL_COALESCED, wheelAt,
@@ -500,7 +501,7 @@ const PAD = 6;
  * `HEAD_H = 22` would have left none. `HEADER_MID` and `CRUMB_MID` are exported so a driver names
  * a band instead of halving `VIEW_TOP`.
  */
-const CRUMB_H = 22;
+let CRUMB_H = 22;
 /** How far inside the address strip a segment's text sits, and the gap between two segments. */
 const CRUMB_PAD = 4;
 /**
@@ -537,11 +538,11 @@ const VIEWBTN_W = 26;
  *
  *  M23 RAISED IT FROM 22 TO 28, which is two things at once: a 28 px header is what Windows 7's own
  *  column header is, and it is what gives `CRUMB_H < HEAD_H` its margin (see `CRUMB_H`). */
-const HEAD_H = 28;
+let HEAD_H = 28;
 /** WHERE THE ADDRESS STRIP STARTS, CSS px — below the column header. Exported, because it is the
  *  offset `www/m19.html`'s `caretOf` would need to move the strip above the header (see
  *  `CRUMB_H`). */
-const CRUMB_TOP = HEAD_H;
+let CRUMB_TOP = HEAD_H;
 /**
  * THE PAPER LEFT BETWEEN THE STRIP'S PLATE AND THE VIEWPORT'S TOP EDGE, CSS px.
  *
@@ -560,7 +561,7 @@ const CRUMB_SKIRT = 2;
  *  IT IS DRAWN BEFORE THE `DL_CLIP`, with the header, and that is load-bearing rather than tidy: a
  *  clip bounds the VIEWPORT, this sits below it, and a canvas clip only ever intersects — so a
  *  footer drawn after the clip would be cut away entirely. */
-const FOOT_H = 20;
+let FOOT_H = 20;
 /** The glyph box at the left of a row: a folder or a page, drawn out of rectangles. */
 const GLYPH_W = 16;
 /** Where the name starts. A fixed inset, so it does not follow the window. */
@@ -591,7 +592,7 @@ const ROW_STRIDE = ROW_H + ROW_GAP;
  *  M23: AND IT IS NO LONGER `HEAD_H`. The address strip sits above the column band, so the viewport
  *  starts below BOTH — and `rowTop` reads this and not `HEAD_H`, which is the distinction that cost
  *  fourteen of `www/m18.html`'s clauses while the two were conflated. */
-const VIEW_TOP = CRUMB_H + HEAD_H;
+let VIEW_TOP = CRUMB_H + HEAD_H;
 
 /**
  * THE MIDDLE OF THE COLUMN-HEADER BAND, CSS px — what a driver that wants to press "the header"
@@ -599,11 +600,62 @@ const VIEW_TOP = CRUMB_H + HEAD_H;
  * point when the header was the only thing above the viewport, and it is now a point whose band
  * depends on an inequality between two constants. This names the band instead.
  */
-const HEADER_MID = HEAD_H / 2;
+let HEADER_MID = HEAD_H / 2;
 
 /** THE MIDDLE OF THE ADDRESS STRIP, CSS px — the other half of the same argument, so a driver
  *  aiming at a breadcrumb segment or the search field does not derive a y of its own. */
-const CRUMB_MID = CRUMB_TOP + CRUMB_H / 2;
+let CRUMB_MID = CRUMB_TOP + CRUMB_H / 2;
+
+/**
+ * THE CHROME BANDS AS A PURE FUNCTION OF THE ROLE, and it is the ONE definition of them.
+ *
+ * A DESKTOP HAS NO CHROME. It is a folder visualized (D43), but an address strip, a column header
+ * and a status footer are a WINDOW's furniture and a desktop is not in a window — and the cost of
+ * drawing them anyway is not cosmetic: `CRUMB_H + HEAD_H` at the top and `FOOT_H` at the bottom
+ * take **76 of 760 px, which is one whole icon row (8 -> 7)** on a 1280x760 grid (constraint 323).
+ *
+ * `VIEW_TOP` IS DERIVED AND NEVER WRITTEN, here as everywhere: it is what sits above the viewport,
+ * so it is the sum of the two bands that do.
+ */
+const chromeFor = (desktop) => {
+  const crumb = desktop ? 0 : 22;
+  const head = desktop ? 0 : 28;
+  return Object.freeze({
+    CRUMB_H: crumb,
+    HEAD_H: head,
+    FOOT_H: desktop ? 0 : 20,
+    CRUMB_TOP: head,
+    VIEW_TOP: crumb + head,
+    HEADER_MID: head / 2,
+    CRUMB_MID: head + crumb / 2,
+  });
+};
+
+/**
+ * Suppress the chrome for this PROCESS, once, before any geometry is computed.
+ *
+ * A PROCESS-GLOBAL DEFAULT AND NEVER AN ARGUMENT, which constraint 323 requires rather than
+ * prefers: `VIEW_TOP` is read from **41 places across 15 files** (12 of them code —
+ * `grep -rn VIEW_TOP --exclude-dir=.git . | wc -l`), so threading a role through them would be 41
+ * call sites each able to disagree with the others about where the viewport starts. The bindings
+ * above are `let` for exactly this one assignment and nothing else reassigns them.
+ *
+ * `FILES_METRICS` CANNOT FOLLOW AND MUST NOT PRETEND TO. It is frozen at module load, so its
+ * `VIEW_TOP`/`HEAD_H`/`FOOT_H` are the FOLDER numbers — which is what the ten page-side drivers
+ * that aim real input through it are aiming at. A driver aiming at a DESKTOP window asks
+ * `FILES_METRICS.chromeFor(true)`; the frozen fields and that function are one definition, because
+ * the fields are assigned from it.
+ */
+const useDesktopChrome = () => {
+  const c = chromeFor(true);
+  CRUMB_H = c.CRUMB_H;
+  HEAD_H = c.HEAD_H;
+  FOOT_H = c.FOOT_H;
+  CRUMB_TOP = c.CRUMB_TOP;
+  VIEW_TOP = c.VIEW_TOP;
+  HEADER_MID = c.HEADER_MID;
+  CRUMB_MID = c.CRUMB_MID;
+};
 
 /**
  * THE BREADCRUMB'S SEGMENTS for `path`, inside an address strip `wCss` wide — `{ label, path, x, w }`
@@ -1782,6 +1834,9 @@ const MENU_PAD = 4;
  */
 export const FILES_METRICS = Object.freeze({
   ROW_H, ROW_GAP, ROW_STRIDE, PAD, HEAD_H, VIEW_TOP, FOOT_H, NAME_X, GLYPH_W, TEXT_PX, FOCUS_INSET,
+  // The chrome bands for EITHER role. The frozen fields above are the FOLDER numbers;
+  // a driver aiming at a desktop window asks this rather than restating the suppression.
+  chromeFor,
   SURFACE_W: START_W,
   COLUMNS, SORT_DEFAULT, DATE_W, TYPE_W, SIZE_W, NAME_MIN_W, UNKNOWN_CELL,
   rowTop, rowMid, rowAt, toSurface, viewBox, scrollMax, rowsThatFit, clientHeightFor, focusBox,
@@ -1990,6 +2045,9 @@ export async function run(env) {
    */
   let arranging = false;
   let arrangeLoose = false;
+  /** `--desktop`: this process IS the desktop — it takes `WROLE_DESKTOP` and draws no chrome.
+   *  A MODE, like `arranging`, and it implies it. */
+  let desktop = false;
   /** `--bin`: open the Bin rather than the session tree. Resolved AFTER the options, because
    *  where the Bin is comes from `binDirIn` and not from the caller. */
   let openBin = false;
@@ -2027,6 +2085,17 @@ export async function run(env) {
        * Recycle Bin icon opened nothing. `bench/m21-bin/firefox-bin.py` is what found it, by
        * clicking the icon a reader clicks — the registered suite stages the Bin directly and so
        * could not see it. */
+      /* `--desktop`: BE THE DESKTOP. A MODE and not a control, like `--arrange`.
+       *
+       * It takes `WROLE_DESKTOP` and suppresses the chrome, which are one decision and not two:
+       * a desktop is a folder visualized (D43) and an address strip, a column header and a status
+       * footer are a window's furniture. The suppression costs a 1280x760 grid one whole icon row
+       * if it is skipped (constraint 323).
+       *
+       * IT IMPLIES `--arrange`, because that is the only difference a reader would name between a
+       * desktop and a folder full of icons: Explorer auto-arranges a folder and only a desktop
+       * lets a reader choose a square. */
+      if (arg === "--desktop") { desktop = true; arranging = true; continue; }
       if (arg === "--bin") { openBin = true; continue; }
       if (arg === "--stale-listing") { staleListing = true; continue; }
       if (arg === "--no-thumbs") { noThumbs = true; continue; }
@@ -2073,6 +2142,13 @@ export async function run(env) {
   if (bad) {
     return { exit: env.std.complain(env, NAME, bad, badWhy, env.std.EXIT_USAGE), program: NAME };
   }
+  /* THE CHROME GOES BEFORE ANY GEOMETRY EXISTS, and this line's position is the whole of why the
+   * suppression is a process-global default rather than an argument (constraint 323). Everything
+   * downstream — the opening client size, `viewBox`, `scrollMax`, `rowsThatFit`, the grid — reads
+   * `VIEW_TOP` and `FOOT_H` off the module, so one assignment here reaches all 20 in-process call
+   * sites and none of them learns that a role exists. Placed after `getopt` because a run that is
+   * about to be refused for a bad option must not have changed anything first. */
+  if (desktop) useDesktopChrome();
   /* M19a. AN OPERAND IS THE READER'S WORD AND IS NEVER SECOND-GUESSED: a named directory that is
    * not there must answer ENOENT by name, not be replaced with somewhere that works. The fallback
    * belongs to the case where nobody named one. */
@@ -2244,6 +2320,9 @@ export async function run(env) {
      * `arrangements` counts the gestures, because an arrangement that resolved to the cell the item
      * was already on is invisible in both lists. */
     arranging, arrangeLoose, arranged: [], cells: [], arrangements: 0,
+    /* The role this process asked for, and the bands it suppressed. A driver outside the
+     * process reads these rather than inferring a desktop from a missing header. */
+    desktop, chrome: chromeFor(desktop),
     /* M23. THE ADDRESS STRIP AND THE SEARCH.
      *
      * `crumbs` IS THE TRAIL AS DRAWN, label and path per segment, so a check asserts that pressing
@@ -2865,10 +2944,35 @@ export async function run(env) {
    * DRAWN AT ONCE RATHER THAN WAITING FOR THE MEASUREMENT, because a host that reports no client
    * box would otherwise leave a reader looking at an empty window for ever, and a program must not
    * depend on an event to show anything at all. */
+  /* THE ROLE IS TAKEN AFTER THE SURFACE, AND THE ORDER IS A MEASUREMENT RATHER THAN A STYLE.
+   *
+   * `bench/m25-role/` ran both orders on a real kernel before this call existed.
+   * `MILESTONES.md` §M25 §What is owed originally advised the opposite — "`files` must `setRole`
+   * BEFORE `win_surface`" — and that order is the one that does NOT work: `WinHost.#role` ends in
+   * `#report`, so taking the role first reports geometry BEFORE the surface exists and nothing
+   * reports again, leaving `clientW`/`clientH` at -1 for ever. A desktop that never receives a
+   * `WEV_CLIENT` never learns its size or the display ratio, which is the unit error that cost M16
+   * a milestone. Surface first and the kernel pushes 756 x 473 DEVICE px.
+   *
+   * A REFUSAL IS FATAL AND NAMED. -EBUSY means another window already holds the desktop (there is
+   * one, and `WinMgr.setRole` enforces it); -EINVAL means this window may never be one. Neither is
+   * retryable, and a `files` drawing a chrome-less grid in an ordinary window would be a window
+   * with no address strip and no way to get one. */
   const surf = env.win.surface(made.fd, Math.round(clientW), Math.round(clientH));
   if (surf < 0) {
     env.win.destroy(made.fd);
     return { exit: 3, ...account, why: `win_surface: ${env.std.errnoName(surf)}`, errno: -surf };
+  }
+  if (desktop) {
+    const role = env.win.setRole(made.fd, WROLE_DESKTOP);
+    if (role < 0) {
+      env.win.destroy(made.fd);
+      return {
+        exit: 4, ...account,
+        why: `win_set ROLE: ${env.std.errnoName(role)}`, errno: -role,
+      };
+    }
+    account.role = WROLE_DESKTOP;
   }
   surfW = Math.round(clientW);
   surfH = Math.round(clientH);

@@ -41,13 +41,19 @@
 import { bootKernel, shutdown as shutdownKernel, ask, spawnProgram, resultOf, until }
   from '/www/pagekernel.mjs'
 import { WinHost } from '/src/wm/winhost.mjs'
+import { WROLE_DESKTOP } from '/src/abi.mjs'
 
 const PROGRAM = '/bench/m25-role/program.mjs'
 /** The program holds this long after its two calls, so the count below lands in a live window. */
 const HOLD_MS = 2500
 /** The three worlds, each its own process AND its own kernel. `role-only` is the shape
  *  `src/bin/desktop.mjs` has today and is the regression guard on the page's icon-view path. */
-const ORDERS = ['role-first', 'surface-first', 'role-only']
+const ORDERS = ['role-first', 'surface-first', 'role-only', 'files-desktop']
+
+/** THE REAL FILE MANAGER, taking the role for itself. The three worlds above use a fixture that
+ *  draws one rect, which answers what the KERNEL and the PAGE do and says nothing about whether
+ *  `src/bin/files.mjs` can actually be a desktop. This one spawns the shipping program. */
+const FILES = '/src/bin/files.mjs'
 
 const out = document.getElementById('log')
 const desk = document.getElementById('desk')
@@ -87,7 +93,7 @@ function renderersIn (entry) {
   const body = entry.win.bodyEl
   const canvases = body.querySelectorAll('canvas').length
   const iconViews = body.querySelectorAll('.icon-view').length
-  const terms = body.querySelectorAll('.term').length
+  const terms = body.querySelectorAll('.terminal').length
   return {
     win: entry.id,
     role: entry.role | 0,
@@ -115,6 +121,9 @@ function kernelRowsOf (state) {
       id: w.id, role: w.role, surface: w.surface || null,
       clientW: w.clientW, clientH: w.clientH, cols: w.cols, rows: w.rows,
       queued: w.queued, delivered: w.delivered, dropped: w.dropped,
+      // What the process DREW. A desktop that holds the role and draws nothing is the
+      // blank-window defect, and these two are what tell it from one that drew.
+      batches: w.batches, ops: w.ops,
     }
   }
   return rows
@@ -195,9 +204,16 @@ async function phase (order) {
   try {
     const mounts = (await ask(k, 'm3-state')).m3 || {}
     globalThis.M25ROLE.usr = mounts.usr || {}
-    const argv = ['m25role', '--order', order, '--hold', String(HOLD_MS)]
-      .concat(CONTROL_NO_ROLE ? ['--control-no-role'] : [])
-    const { pid } = await spawnProgram(k, PROGRAM, argv)
+    /* `files` DOES NOT TERMINATE and takes no `--hold`: it runs until its window is destroyed, so
+     * it is alive for the sample by its own nature and there is no result to wait for. Which is
+     * also why this world asserts BEHAVIOUR and not the program's account — the account arrives
+     * only on exit, and killing it to read one would destroy the window being measured. */
+    const isFiles = order === 'files-desktop'
+    const argv = isFiles
+      ? ['files', '--desktop']
+      : ['m25role', '--order', order, '--hold', String(HOLD_MS)]
+        .concat(CONTROL_NO_ROLE ? ['--control-no-role'] : [])
+    const { pid } = await spawnProgram(k, isFiles ? FILES : PROGRAM, argv)
     row.pid = pid
 
     /* `until` RETURNS -1 ON TIMEOUT AND DOES NOT THROW, so the wait MUST be tested.
@@ -205,9 +221,22 @@ async function phase (order) {
      * belonging to a different process and reported `sampled: YES` over it. A harness must fail
      * when it is not reading what it was pointed at (CLAUDE.md), so a timeout is recorded as a
      * miss here and every figure of this phase is then known to be void. */
-    const waited = await until(() => host.frames.size >= 1, 20000)
+    /* WAIT FOR THE STATE UNDER TEST, NOT FOR A FRAME TO EXIST. `win-create` arrives BEFORE
+     * `win-role`, `win-surface` and `win-draw`, so a tick landing between them would sample a
+     * window that had not taken the role yet and record `role: 0, renderers: 1` as a measurement.
+     * The condition is what each world is for: a role, plus a renderer of either kind. */
+    const ready = () => {
+      const e = [...host.frames.values()][0]
+      if (!e) return false
+      if (!CONTROL_NO_ROLE && (e.role | 0) !== WROLE_DESKTOP) return false
+      return Boolean(e.surface || e.icons || e.term)
+    }
+    const waited = await until(ready, 20000)
     if (waited < 0) {
-      row.sampleWhy = 'no frame within 20000 ms (frames.size = ' + host.frames.size + ')'
+      const e = [...host.frames.values()][0]
+      row.sampleWhy = 'the world never settled within 20000 ms (frames=' + host.frames.size
+        + ' role=' + (e ? e.role : 'none') + ' surface=' + Boolean(e && e.surface)
+        + ' icons=' + Boolean(e && e.icons) + ' term=' + Boolean(e && e.term) + ')'
     } else {
       const entry = [...host.frames.values()][0]
       row.sample = renderersIn(entry)
@@ -215,7 +244,16 @@ async function phase (order) {
       row.waitedMs = Math.round(waited)
       row.sampled = true
     }
-    row.row = await resultOf(k, pid, 30000)
+    if (isFiles) {
+      // No account to collect. What it DREW is the kernel's own `batches`/`ops` for the window,
+      // already captured in `kernelRows` above — a desktop that holds the role and draws nothing
+      // is the blank-window defect, so the ops count is the clause that tells them apart.
+      row.row = { world: { name: 'files-desktop', order: 'surface -> role', created: 'ok',
+        roleSaid: 'see the frame', surfaceSaid: 'see the kernel', drew: 'see ops' },
+        heldMs: -1, notes: ['the real files program; it does not exit, so there is no account'] }
+    } else {
+      row.row = await resultOf(k, pid, 30000)
+    }
     row.hostStats = host.report ? host.report() : null
   } finally {
     await shutdownKernel(k, globalThis.M25ROLE)

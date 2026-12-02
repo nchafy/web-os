@@ -34,7 +34,18 @@ const SURF_H = 200;
 export async function run(env) {
   const noRole = env.argv.includes("--control-no-role");
   const at = env.argv.indexOf("--order");
-  const asked = env.argv[at + 1];
+  /* AN ABSENT OR MISSPELLED `--order` IS REFUSED AND NEVER DEFAULTED. `indexOf` answers -1 when
+   * the flag is absent, so `argv[at + 1]` is `argv[0]` — the program's own name — which matches no
+   * world and fell through to `role-first`. A harness that forgot the flag got a complete and
+   * plausible account of a world it had not asked for, which is worse than an error. */
+  const ORDERS = ["role-first", "surface-first", "role-only"];
+  const asked = at >= 0 ? env.argv[at + 1] : undefined;
+  if (!ORDERS.includes(String(asked))) {
+    return {
+      exit: 2, program: "m25role",
+      why: `--order wants one of ${ORDERS.join(", ")}; got ${JSON.stringify(asked)}`,
+    };
+  }
   /* THREE WORLDS, AND THE THIRD IS A REGRESSION GUARD RATHER THAN A VARIANT. `role-only` is the
    * shape `src/bin/desktop.mjs` has today — a desktop that never surfaces — so it is what says
    * the page's icon-view path survived teaching `#role` to leave a live surface alone. Without

@@ -1344,16 +1344,18 @@ export class WinHost {
    * THE CENTRE OF THE CELL, like `clientAt`'s centre of the surface pixel: a cell is `cell.w` wide
    * and its left edge is the boundary between two of them.
    *
-   * AN ICON-VIEW WINDOW FALLS DOWN THE CELL PATH AND SHOULD NOT, and the test for one is
-   * `entry.icons` — NOT the role. A window holding an `IconView` is neither surfaced nor text:
-   * `#wirePointer` is wired on a SURFACE only, so it receives no `WEV_POINTER` at all and a point
-   * from it is in no unit this file has ever handed it. A program raising a menu on one has
-   * nothing to pass.
+   * AN ICON-VIEW WINDOW STILL FALLS DOWN THE CELL PATH AND STILL SHOULD NOT. Nothing below tests
+   * for one — the only branch is `entry.surface` — so this is a known wrong answer and not a
+   * guard: a window holding an `IconView` is neither surfaced nor text, `#wirePointer` is wired on
+   * a SURFACE only, so it receives no `WEV_POINTER` at all and a point from it is in no unit this
+   * file has ever handed it. A program raising a menu on one has nothing to pass. Stated rather
+   * than guessed at, so a caller that appears is a caller that reads this.
    *
-   * THE ROLE IS NOT THAT TEST ANY MORE. `WROLE_DESKTOP` used to imply an icon view, so the two
-   * were interchangeable and this paragraph named the role; a `WROLE_DESKTOP` window that asks
-   * for a surface now keeps it (see `#role`), and for that window the FIRST branch below is the
-   * right one and the cell path would be the wrong unit. Measured at `bench/m25-role/probe.py`.
+   * WHAT CHANGED IS THAT THE ROLE NO LONGER IDENTIFIES THAT WINDOW. `WROLE_DESKTOP` used to imply
+   * an icon view, so the two were interchangeable and this paragraph named the role; a
+   * `WROLE_DESKTOP` window that asks for a surface now keeps it (see `#role`), and for that
+   * window the `entry.surface` branch below is the right one. So the role MUST NOT be used to
+   * pick the cell path. Measured at `bench/m25-role/probe.py`.
    */
   #clientPointAt(entry, x, y) {
     if (entry.surface) {
