@@ -13,7 +13,10 @@
 import { SPAWN_DUP2, SPAWN_CLOSE } from "/src/abi.mjs";
 
 const SH = "/usr/bin/sh";
-const PKG = "/usr/share/hello_1.0-1.deb";
+/* IN `archives/` — where apt keeps the packages it has fetched. It was loose in
+ * `/usr/share` and sorted ahead of `logo.png`, which shifted every row of the directory
+ * `www/m10.html` drags out of. */
+const PKG = "/usr/share/archives/hello_1.0-1.deb";
 
 /** Run one shell line and collect everything it wrote, stdout and stderr together. Modelled on
  *  `bench/m5-sh/program.mjs`'s `runSh`: a pipe, `dup2` onto 1 and 2, and the write end closed in
@@ -169,6 +172,60 @@ export function run(env) {
   const entry = env.fs.stat(`${session.dir}/usr/share/applications/hello.desktop`);
   add("and its .desktop entry landed too", typeof entry === "object",
       typeof entry === "object" ? `${entry.size} bytes` : `stat: ${env.std.errnoName(entry)}`);
+
+  /* AND THE ENTRY IS A LAUNCHABLE MENU ROW, read the way the menu reads it.
+   *
+   * `src/bin/desktop.mjs` builds its installed-programs rows by listing
+   * `std.APPLICATIONS_REL` and handing each file to `std.parseDesktopEntry`. These clauses call
+   * THE SAME function on THE SAME path, so what is asserted is the data the menu is built from.
+   *
+   * WHAT THIS DOES NOT ASSERT, stated rather than implied: that the shell DREW the row. The
+   * desktop process reads the directory when it starts and holds a window for its lifetime, so a
+   * row drawn after an install needs a shell started after it — `scripts/check.py`'s m14 is where
+   * published rows are asserted against a live shell. The gap is the install-then-restart one, and
+   * it is recorded in MILESTONES rather than papered over here.
+   */
+  const entryPath = `${session.dir}/${env.std.APPLICATIONS_REL}/hello.desktop`;
+  const entryBytes = env.std.readFileBytes(env, entryPath);
+  add("the installed .desktop entry is readable where the MENU looks for it",
+      typeof entryBytes !== "number",
+      typeof entryBytes === "number"
+        ? `${entryPath}: ${env.std.errnoName(entryBytes)}`
+        : `${entryPath} (${entryBytes.length} bytes)`);
+  const parsed = typeof entryBytes === "number"
+    ? { ok: false, why: "unreadable" }
+    : env.std.parseDesktopEntry(new TextDecoder().decode(entryBytes));
+  add("and it parses as a launchable Application", parsed.ok,
+      parsed.ok ? `Name=${parsed.name} Exec=${(parsed.argv || []).join(" ")}` : parsed.why);
+  add("and the row it would publish names the program that was installed",
+      parsed.ok && parsed.name === "Hello" && (parsed.argv || [])[0] === "hello"
+      && parsed.hidden === false,
+      `name ${JSON.stringify(parsed.name)}, argv0 ${JSON.stringify((parsed.argv || [])[0])}, `
+      + `hidden ${parsed.hidden}`);
+
+  /* AND A `NoDisplay` ENTRY IS READ BUT NOT SHOWN, which is the spec's own words — "this
+   * application exists, but don't display it in the menus".
+   *
+   * PARSED FROM A STRING, NOT FROM A FILE. It used to write one into
+   * `usr/share/applications` — a directory the INSTALLER creates — so with no install it failed
+   * ENOENT, for a reason that has nothing to do with the flag it is about. The control said so:
+   * "CONTROL TOO WIDE". A clause about a parser must not need a filesystem. */
+  const quiet = env.std.parseDesktopEntry(
+    "[Desktop Entry]\nType=Application\nName=Quiet\nExec=quiet\nNoDisplay=true\n");
+  add("a NoDisplay entry parses but is marked not to be shown",
+      quiet.ok === true && quiet.hidden === true,
+      quiet.ok ? `hidden ${quiet.hidden}` : quiet.why);
+
+  /* AND AN ENTRY OF THE WRONG TYPE IS REFUSED, BY REASON. `Link` and `Directory` are the other two
+   * types the spec defines and neither names a program, so a menu that ran one would have nothing
+   * to run. */
+  const linkEntry = env.std.parseDesktopEntry(
+    "[Desktop Entry]\nType=Link\nName=Somewhere\nURL=http://example.invalid/\n");
+  add("an entry that is not an Application is refused, saying which Type it was",
+      linkEntry.ok === false && String(linkEntry.why).includes("Link"), linkEntry.why);
+  const noGroup = env.std.parseDesktopEntry("Type=Application\nName=X\nExec=x\n");
+  add("and a file with no [Desktop Entry] group is refused",
+      noGroup.ok === false && String(noGroup.why).includes("group"), noGroup.why);
 
   /* THE DATABASE. `dpkg` keeps one and so does this, in the same format and for the same reason:
    * without it `remove` cannot know what to take away. */

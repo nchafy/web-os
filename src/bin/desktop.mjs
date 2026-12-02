@@ -462,6 +462,67 @@ export function run(env) {
         account.refusals.push(`pin ${dropped}: not a program in ${BIN_DIR} that opens a window`);
       }
       const pinned = new Set(account.pins);
+      /* AND THE PROGRAMS A PACKAGE INSTALLED, read from its `.desktop` entries.
+       *
+       * THIS IS HOW A PACKAGE REACHES A MENU ON ANY LINUX, and it is the half `pkg install` could
+       * not do for itself: the installer puts `usr/share/applications/x.desktop` on disk because
+       * the package names that path, and whoever draws the menu reads the directory. Nothing is
+       * hard-coded about `hello` — a second package appears here for free, which is the whole
+       * point of reading a directory rather than a list
+       * (`docs/research/10-freedesktop-shell.md`).
+       *
+       * `/usr/bin` IS NOT WHERE THESE LIVE and cannot be: it is a read-only provider mount, so a
+       * package installs under the session tree. That is why this is a SECOND source of rows and
+       * not more entries in the loop above.
+       *
+       * A BAD ENTRY IS SKIPPED AND RECORDED, never fatal. `parseDesktopEntry` answers `null`-ish
+       * rather than throwing for exactly this: one unreadable file in the directory must not cost
+       * a reader their whole start menu. `NoDisplay` is honoured — the spec's "this application
+       * exists, but don't display it in the menus".
+       */
+      const appsDir = `${env.std.sessionDir(env).dir}/${env.std.APPLICATIONS_REL}`;
+      const apps = env.std.listDir(env, appsDir);
+      account.installed = [];
+      if (typeof apps === "number") {
+        // ENOENT is the ordinary state of a system with nothing installed, and is not a refusal.
+        if (apps !== -ENOENT) {
+          account.refusals.push(`${appsDir}: ${env.std.errnoName(apps)}`);
+        }
+      } else {
+        const entries = apps
+          .filter((e) => e.name !== "." && e.name !== ".." && e.name.endsWith(".desktop"))
+          .map((e) => e.name)
+          .sort();
+        for (const file of entries) {
+          const full = `${appsDir}/${file}`;
+          const bytes = env.std.readFileBytes(env, full);
+          if (typeof bytes === "number") {
+            account.refusals.push(`${full}: ${env.std.errnoName(bytes)}`);
+            continue;
+          }
+          const entry = env.std.parseDesktopEntry(new TextDecoder().decode(bytes));
+          if (!entry.ok) {
+            account.refusals.push(`${full}: ${entry.why}`);
+            continue;
+          }
+          if (entry.hidden) {
+            account.installed.push({ file, name: entry.name, shown: false });
+            continue;
+          }
+          account.installed.push({ file, name: entry.name, shown: true, argv: entry.argv });
+          rows.push({
+            /* THE ENTRY'S OWN `Icon` IS A NAME AND THIS ABI CARRIES AN INTEGER, so the name is not
+             * honoured yet and every installed program gets the program icon. Stated rather than
+             * silently dropped: mapping `Icon=` onto `WICON_*` needs the Icon Theme Spec's lookup
+             * and is its own slice. */
+            icon: env.std.iconForPath(`/${entry.argv[0]}`, { isProgram: true }),
+            flags: WITEM_MENU,
+            label: entry.name || entry.argv[0],
+            run: () => ["term", "--ceiling", String(ceiling), "--run", entry.argv[0]],
+          });
+        }
+      }
+
       for (const name of names) {
         if (HIDDEN_FROM_MENU.has(name)) continue;
         const ownWindow = OPENS_OWN_WINDOW.has(name);

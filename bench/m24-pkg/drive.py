@@ -50,6 +50,11 @@ CONTROL_MOVES = (
     "pkg files names every path it put down",
     "installing it twice upgrades rather than recording it twice",
     "pkg remove succeeds",
+    # THE MENU'S DATA IS INSTALL-DEPENDENT TOO: the entry exists only because the package put it
+    # there, which is the whole point of reading a directory rather than a built-in list.
+    "the installed .desktop entry is readable where the MENU looks for it",
+    "and it parses as a launchable Application",
+    "and the row it would publish names the program that was installed",
 )
 
 #: DECLARED AS TEN AND RESCOPED TO NINE BY THE RUN. `and the file is gone from disk` HOLDS under

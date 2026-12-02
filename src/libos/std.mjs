@@ -368,6 +368,76 @@ export function openerForPath(path) {
 }
 
 /**
+ * WHERE A PACKAGE ADVERTISES ITS PROGRAMS, relative to an install root.
+ *
+ * `$XDG_DATA_DIRS/applications` is where a `.desktop` entry goes on any Linux, and a menu is built
+ * from the entries it finds there rather than from a running program — "Information about each
+ * application (menu item) is stored in a desktop entry" (XDG Desktop Menu Specification,
+ * `docs/research/10-freedesktop-shell.md`). `src/bin/pkg.mjs` unpacks a package's entry here
+ * because the package names the path; this constant is for the READER of them.
+ */
+export const APPLICATIONS_REL = "usr/share/applications";
+
+/** The one group a desktop entry must have. The spec allows others; a menu reads this one. */
+const DESKTOP_GROUP = "Desktop Entry";
+
+/**
+ * Parse a `.desktop` entry.
+ *
+ * IT IS `Key=Value` UNDER `[Group]` HEADERS AND NOT RFC822, which is the distinction that earns
+ * this its own function rather than reusing `deb.parseControl`. A control file is `Key: value`;
+ * a desktop entry is INI-shaped. They look alike in a listing and share no parser — handing an
+ * entry to `parseControl` is refused, and `bench/m24-pkg/codec.mjs` asserts that both ways round.
+ * <http://specifications.freedesktop.org/desktop-entry/latest/>
+ *
+ * RETURNS `null` RATHER THAN THROWING, for the reason `openerForPath` answers `null`: a menu
+ * reading a directory of entries must skip a bad one and keep going, and the spec says an entry of
+ * an unknown `Type` "should be ignored". A caller that wants to say WHY gets `why` on the result.
+ */
+export function parseDesktopEntry(text) {
+  const fields = {};
+  let group = "";
+  for (const raw of String(text).split("\n")) {
+    const line = raw.trim();
+    // A COMMENT IS `#` AND A BLANK LINE IS NOTHING. Neither may be read as a key.
+    if (line === "" || line.startsWith("#")) continue;
+    if (line.startsWith("[") && line.endsWith("]")) {
+      group = line.slice(1, -1);
+      continue;
+    }
+    if (group !== DESKTOP_GROUP) continue;      // another group's keys are not a menu's business
+    const at = line.indexOf("=");
+    if (at <= 0) continue;                      // not a key; the spec says ignore rather than fail
+    fields[line.slice(0, at).trim()] = line.slice(at + 1).trim();
+  }
+  if (!Object.keys(fields).length) {
+    return { ok: false, why: `no [${DESKTOP_GROUP}] group, or it holds no keys`, fields };
+  }
+  if (fields.Type !== "Application") {
+    // ONLY `Application` IS LAUNCHABLE. `Link` and `Directory` are the other two the spec defines
+    // and neither names a program, so a menu that ran them would have nothing to run.
+    return { ok: false, why: `Type is ${fields.Type || "absent"}, not Application`, fields };
+  }
+  if (!fields.Exec) return { ok: false, why: "no Exec key", fields };
+  /* `NoDisplay` MEANS "this application exists, but don't display it in the menus" and `Hidden`
+   * means the user deleted it — the spec's own words. Both are read here so a caller does not have
+   * to know which is which. */
+  const hidden = fields.NoDisplay === "true" || fields.Hidden === "true";
+  return {
+    ok: true,
+    why: "",
+    fields,
+    name: fields.Name || "",
+    /* THE ARGV, SPLIT ON SPACES. The spec defines `%f`/`%u` field codes for a path or a URL; none
+     * is substituted here and a row carrying one would pass it through literally, so this is the
+     * honest limit of the reader and not a silent partial implementation. */
+    argv: String(fields.Exec).split(/\s+/).filter(Boolean),
+    icon: fields.Icon || "",
+    hidden,
+  };
+}
+
+/**
  * M14. WHICH ICON A FILE GETS, by extension and by what it is — the other half of the file
  * association, and userland's for `FORMAT_BY_EXT`'s reason: the kernel carries an icon ID and knows
  * nothing about names (`src/abi.mjs` WICON_*), and the shell draws an ID and knows nothing about

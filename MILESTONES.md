@@ -5286,6 +5286,153 @@ derived from `src/abi.mjs`. **What is not built is eviction under pressure by an
 this repository opens a directory holding more picture files than `THUMB_CAP`, so the cap's own edge
 has never been crossed by a gate.
 
+## M24 — a package installer, with Debian's format · done
+
+The owner asked for it twice: *"i want programs like neovim, map viewing, etc. to be able to be
+pluggable into the os. we should be able to use them easily and provide the same interface that
+other operating systes do"*, and later *"i want to complete the package installer."*
+
+**A reader installs a `.deb` and the program it carried runs by name.** `bench/m24-pkg/drive.py` is
+**29 of 29**, driven through `sh` on a real kernel against a real journalled filesystem, on a volume
+the page wipes first. Every clause goes through the prompt a reader types at rather than through the
+installer's own return value — `pkg` could unpack perfectly into a directory no PATH names, and a
+clause written against its account would pass.
+
+```
+$ hello                    sh: hello: command not found   (127)   <- BEFORE, and it is the clause
+$ pkg install /usr/share/archives/hello_1.0-1.deb                 that makes the rest evidence
+                           installed hello 1.0-1 (2 file(s)) under /Users/Default
+$ hello                    hello, world                   (0)
+$ pkg list                 hello 1.0-1 all 2 file(s)
+$ pkg remove hello         removed hello (2 file(s))
+$ hello                    sh: hello: command not found   (127)
+```
+
+### The format is Debian's, and a reader that was not written here says so
+
+`src/libos/deb.mjs` reads and writes the real container: `ar` (8-byte magic, 60-byte member
+headers, even padding) wrapping `ustar` members (512-byte headers, octal modes, checksums), with an
+RFC822 `control` stanza. `bench/m24-pkg/codec.mjs` is **29 clauses**; `crosscheck.sh` hands the
+bytes to the system's own `ar` and `tar` and they read it — **"AGREED: every reader present on this
+machine read it as a .deb."** `dpkg-deb` is absent on macOS and the script SAYS so rather than
+skipping it.
+
+**THE CROSS-CHECK EARNED ITS KEEP ON THE FIRST RUN.** `writeAr` appended GNU `ar`'s trailing-slash
+name terminator and `readAr` strips one — it must, to read GNU's output — so the round trip passed
+while BSD `ar` read the member as literally named `debian-binary/` and `ar x` failed on every
+member. **A codec wrong in the same way twice round-trips perfectly**, which is the whole argument
+for a reader nobody here wrote.
+
+### Three facts measured before anything was built on them
+
+- **THE EXECUTE BIT IS NOT "THE HOLE"**, which is what the parked `bench/m24-install/` note called
+  it. That is true of the PROGRAMS and false of the ABI: `SYS_chmod` is syscall 32 with a kernel
+  handler and a VFS implementation, and `open(path, flags, mode)` takes a mode at CREATE time. So
+  an installer sets the mode itself and borrows no bit from anybody (`bench/m24-pkg/probe.mjs`,
+  8 of 8).
+- **ROOT IS NOT EXEMPT.** A `0o600` file is refused exec even for uid 0 — this filesystem's
+  deliberate departure from POSIX — which makes a package's declared mode **load-bearing rather
+  than advisory**. The installer chmods every payload file to what the archive declared, including
+  on a re-install, because `open`'s mode applies only on CREATE.
+- **A `.desktop` ENTRY IS NOT AN RFC822 STANZA.** `src/libos/deb.mjs`'s header claimed control
+  files and desktop entries were one format sharing one parser. They are not: an entry is
+  `Key=Value` under `[Group]` headers. `bench/m24-pkg/codec.mjs` caught it by handing one to
+  `parseControl` and being refused, and the clause now asserts the refusal both ways round.
+
+### Why the root is not `/`, which is the one place this parts from dpkg
+
+`/usr` is a provider-backed read-only mount built from a frozen manifest and there is no
+`SYS_mount`: a write answers EROFS and no process can change it. So the root is the session tree
+D40 seeds, and **`dpkg --root=DIR` is the precedent rather than an excuse**. `<root>/usr` is this
+system's `/usr/local`: the session tree's own `bin`/`lib`/`share` are the SEED's copy of the base,
+and a package's land beside them under `usr/`, never mixed in — which is also what lets `pkg
+remove` be sure every path it unlinks is one a package put there. `PATH` is
+`<session>/usr/bin:/usr/bin`, the install prefix FIRST, which is `/usr/local/bin:/usr/bin`'s order
+and reason.
+
+### `~` WAS THE ROOT OF THE FILESYSTEM, and that was the owner's other report
+
+> *"the default ~ path should not be the root path. should be the usr's path."*
+
+`src/bin/sh.mjs` had `const DEFAULT_HOME = "/"`, so `~` meant the root — where a reader owns
+nothing: the mount points, a read-only `/usr`, `/proc`, `/dev`. It now comes from
+`std.sessionDir`, the ONE function that decides where a session lives and says `why` when there is
+none, and the shell chdirs there at startup as every terminal on every Unix does. Asserted through
+three separate code paths, because `$HOME`, `~` and the starting directory are three: `pwd` says
+the session tree, `echo $HOME` agrees, and `cd /` then a bare `cd` returns there.
+
+### A package reaches the menu the way it does on Linux
+
+`std.parseDesktopEntry` reads an entry and `src/bin/desktop.mjs` LISTS
+`usr/share/applications`, publishing a row per entry. **Nothing is hard-coded about `hello`** — a
+second package appears for free, which is the point of reading a directory rather than a list
+(`docs/research/10-freedesktop-shell.md` §3).
+
+### What is NOT done, and the limits as they stand
+
+- **THE MENU'S DRAWING IS NOT ASSERTED, only the data it is built from.** The desktop process reads
+  the directory when it STARTS and holds a window for its lifetime, so a row appears after an
+  install only once a shell restarts. The clauses call the same `std` function the menu calls, on
+  the same path. **The install-then-restart gap is real**: a reader who installs something must
+  reload to see it in the start menu. Closing it needs the desktop to re-read on a signal or a
+  filesystem watch, and neither exists.
+- **`Icon=` IS NOT HONOURED.** An entry carries a NAME and this ABI carries an integer, so every
+  installed program gets the program icon. Mapping names onto `WICON_*` needs the Icon Theme
+  Specification's lookup.
+- **`Exec` FIELD CODES ARE NOT SUBSTITUTED.** `%f` and `%u` pass through literally. Stated in the
+  reader rather than left for a caller to discover.
+- **NO DEPENDENCIES, NO VERSIONS COMPARED, NO REPOSITORY.** `Depends` is parsed and ignored;
+  installing twice is an upgrade by name and never by version order; there is no `pkg update` and
+  nothing fetches. A `.deb` is a file a reader already has.
+- **A HALF-INSTALL IS REPORTED AND LEFT.** Rolling back would mean deleting paths a previous
+  version of the same package may own, and this program cannot tell those from the ones it just
+  wrote — `dpkg` has the same failure mode and calls the result half-installed. The reader is told
+  which path refused and how many files had been written.
+- **THERE IS NO REGISTERED CHECK YET, AND THAT IS THE REGISTRATION DEBT M15 IS NAMED FOR.**
+  M24's gates are all runnable and all green — `bench/m24-pkg/drive.py` (29 clauses, a control
+  moving exactly its 12 declared clauses, a `--prove-failure` that fires), `codec.mjs` (29),
+  `probe.mjs` (8), `crosscheck.sh` (the system's own `ar` and `tar`) — but **none of them runs in
+  `scripts/check.py`**, so nothing guards this against a regression tomorrow. `audit()`'s rule 16
+  demands a check per TRACKER ROW and reads the table, so this section has deliberately NOT been
+  given a `| M24 |` row: a row with no check would make the audit raise, and adding the row before
+  the check is how M15's debt was incurred. **The row and the check land together or not at all.**
+- **WASM IS NOT PART OF THIS.** The owner's original ask named neovim, which needs the parked WASI
+  runtime; that work is at `~/claude/web-os-m24-parked/` with its own README, and this milestone is
+  the half a WASM program would also need — something has to install it.
+
+### Two checks asserted the base's contents and had to follow it
+
+Adding `bin/pkg` and `share/archives/hello_1.0-1.deb` to `USR_ENTRIES` broke two checks, and both
+now assert the right thing rather than being loosened.
+
+- **`m19a`'s 39 files and 6 directories are DELIBERATE LITERALS** — its own docstring argues that
+  deriving them from `USR_ENTRIES` would let the subject define the expectation, so the clause
+  could not fail. They are the measured **41 and 7**.
+- **`m10` DRAGGED THE WRONG FILE.** It aimed at `/usr/share` row INDEX 1 (`logo.rgba`); `archives/`
+  sorts first, so row 1 became `logo.png` — a 16x16 PNG `imgview` has no decoder for — and three
+  clauses went red. **That file's own comment predicted it and this is the THIRD time it has come
+  true in the same place**: first the restated row geometry, then the CSS-to-surface scale, now the
+  index. It looks the row up by NAME now. The package also moved into `share/archives/` (where apt
+  keeps fetched archives), though that alone did not help — adding a DIRECTORY shifts a listing
+  just as a file does.
+
+### The control was rescoped twice, both times by the gate rather than by reading
+
+`--control-no-install` skips the sample package's install and nothing else. It began at ten
+declared clauses and is now **twelve**, and the run — not a re-reading — moved it each time:
+
+- It first skipped only the FIRST install, so the "installing it twice" clause performed a real one
+  and everything downstream went green in a world declared to have no install in it.
+- Then a blanket `pkg install` suppression also swallowed the two REFUSAL clauses, which install a
+  non-package and a missing file on purpose. The gate printed **"CONTROL TOO WIDE: it also
+  moved ..."**.
+- `and the file is gone from disk` **HOLDS** under the control and should: with nothing installed
+  there is nothing to remove, so its ENOENT is the file's ABSENCE rather than its removal. Recorded
+  in `CONTROL_HOLDS_BY_DESIGN` rather than demanded.
+- The `NoDisplay` clause WROTE a file into a directory the installer creates, so it failed ENOENT
+  for a reason unrelated to the flag it tests. A clause about a parser must not need a filesystem;
+  it parses a string now, like its two siblings.
+
 ## M25 — the desktop IS a folder, visualized · PARTIAL
 
 **This milestone is not in `docs/PLAN-SHELL.md`. It came from the owner's question**, which is
