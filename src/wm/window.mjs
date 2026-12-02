@@ -13,7 +13,7 @@
 
 import {
   WIN_CAP_H, WIN_INSET, WST_NORMAL, WST_MIN, WST_MAX, WST_SNAP_L, WST_SNAP_R,
-  WROLE_NORMAL, WROLE_DESKTOP,
+  WROLE_NORMAL, WROLE_DESKTOP, WROLE_DOCK,
 } from "../abi.mjs";
 
 /* ---- M14: Aero Snap's thresholds, in CSS px -------------------------------------------------
@@ -479,6 +479,11 @@ export class Win {
     this.role = role | 0;
     this.el.dataset.role = String(this.role);
     this.el.classList.toggle("is-desktop", this.role === WROLE_DESKTOP);
+    /* A DOCK IS NOT DRAWN AT ALL. It exists to publish rows (`WROLE_DOCK`, modelled on EWMH's
+     * `_NET_WM_WINDOW_TYPE_DOCK`), and the shell renders those rows itself page-side — so the
+     * window is a handle and never a picture. Hidden by a class for the reason the desktop is
+     * frameless by one: the role is the fact and the stylesheet is the look. */
+    this.el.classList.toggle("is-dock", this.role === WROLE_DOCK);
     this.apply();
     return this.role;
   }

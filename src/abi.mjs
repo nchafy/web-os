@@ -711,8 +711,34 @@ const INTS = {
   WROLE_NORMAL: 0,
   //: The desktop surface: pinned to the bottom of the stack, no frame, no taskbar button, sized to
   //: the work area by the shell. Its `win_items` are the desktop's icons.
+  //:
+  //: MODELLED ON `_NET_WM_WINDOW_TYPE_DESKTOP`, which EWMH describes as "a single window
+  //: containing desktop icons with the same dimensions as the screen", existing so a desktop
+  //: environment can "have full control of the desktop, without the need for proxying root window
+  //: clicks" (http://specifications.freedesktop.org/wm/latest/ar01s05.html).
   WROLE_DESKTOP: 1,
-  WROLE_LIMIT: 1,
+  /**
+   * The SHELL'S DATA PROVIDER: a window that publishes rows and renders nothing. Frameless, absent
+   * from the window list and from the taskbar's own buttons, never raised, never surfaced.
+   *
+   * MODELLED ON `_NET_WM_WINDOW_TYPE_DOCK` — EWMH's "dock or panel feature" — and it exists
+   * because EWMH has FOURTEEN window types where this ABI had two, so the desktop's icons and the
+   * shell's menus were sharing one role and only one of them could keep it
+   * (`docs/research/10-freedesktop-shell.md`).
+   *
+   * THE NAME IS THE SPEC'S AND NOT THIS REPO'S ON PURPOSE. An invented `WROLE_SHELL` was the
+   * alternative and names the same thing in a word no other system uses.
+   *
+   * WHY IT IS A ROLE HERE AND A CLIENT THERE: a Linux panel reads `.desktop` files off disk
+   * itself, but D39 draws this shell PAGE-SIDE and a page holds no syscalls — so a process must
+   * read the filesystem and hand rows over, which is what `win_items` is for. The dock window is
+   * that process's handle, not a thing a reader ever sees.
+   *
+   * IT IS NOT UNIQUE THE WAY THE DESKTOP IS. One desktop is a z-order fact the kernel enforces; a
+   * second dock is merely a second provider, so `setRole` does not refuse one.
+   */
+  WROLE_DOCK: 2,
+  WROLE_LIMIT: 2,
 
   /**
    * M19's CURSOR, as a closed enum DENSE FROM 0, because 0 is the value a window nobody has set
@@ -1216,7 +1242,7 @@ export const {
   WEV_DRAG_ENTER, WEV_DRAG_LEAVE, WEV_DROP, WEV_DRAG_DONE,
   WEV_STATE, WEV_ITEM, WEV_CLIENT, DPR_FIXED_ONE,
   WST_NORMAL, WST_MIN, WST_MAX, WST_SNAP_L, WST_SNAP_R, WST_LIMIT,
-  WROLE_NORMAL, WROLE_DESKTOP, WROLE_LIMIT,
+  WROLE_NORMAL, WROLE_DESKTOP, WROLE_DOCK, WROLE_LIMIT,
   WCUR_DEFAULT, WCUR_TEXT, WCUR_POINTER, WCUR_CROSSHAIR, WCUR_MOVE, WCUR_PROGRESS,
   WCUR_COL_RESIZE, WCUR_NOT_ALLOWED, WCUR_MAX,
   WITEM_HEADER, WIT_ICON, WIT_FLAGS, WIT_LEN, WIT_RESERVED,
@@ -3423,7 +3449,7 @@ export function selfTest() {
    * are read out of the same call's arguments, so a gap would make an unset argument mean
    * something, and the quiet value must be 0 — a window nobody has minimized is normal. */
   const states = [WST_NORMAL, WST_MIN, WST_MAX, WST_SNAP_L, WST_SNAP_R];
-  const roles = [WROLE_NORMAL, WROLE_DESKTOP];
+  const roles = [WROLE_NORMAL, WROLE_DESKTOP, WROLE_DOCK];
   for (const [name, set, max] of [["show state", states, WST_LIMIT],
     ["window role", roles, WROLE_LIMIT]]) {
     if (new Set(set).size !== set.length) fail(`two ${name} values collide`);

@@ -27,7 +27,7 @@ import {
   WPTR_MOVE, WPTR_LEAVE,
   WEV_STATE, WEV_ITEM, WEV_CLIENT, WEV_WHEEL, WWHEEL_COALESCED,
   WST_NORMAL, WST_MIN, WST_MAX, WST_SNAP_L, WST_SNAP_R, WST_LIMIT,
-  WROLE_NORMAL, WROLE_DESKTOP, WROLE_LIMIT,
+  WROLE_NORMAL, WROLE_DESKTOP, WROLE_DOCK, WROLE_LIMIT,
   WCUR_DEFAULT, WCUR_MAX,
   WIN_ITEM_CAP, WITEM_SEPARATOR, WITEM_DISABLED, WITEM_CONTEXT,
   encodeWinEvent, decodeWinEvent, dprFixed,
@@ -1273,11 +1273,17 @@ export class WinMgr {
      *
      * -EINVAL and not -EPERM: it is not a privilege, it is a transition that does not exist.
      */
-    if (win.role === WROLE_DESKTOP) {
+    if (win.role !== WROLE_NORMAL) {
+      /* ...AND IT IS NOT ONLY THE DESKTOP ANY MORE. `WROLE_DOCK` arrived with EWMH's own
+       * vocabulary (`docs/research/10-freedesktop-shell.md`), and the argument above covers it
+       * unchanged: a dock renders nothing and is absent from the window list, so a dock that
+       * went back to normal would be a frameless unlisted window growing a frame and a taskbar
+       * button, with nothing able to hide it again. The test is the ROLE SPACE and not a list of
+       * roles, so a fifteenth type inherits the rule instead of being forgotten. */
       this.stats.refusedRole += 1;
       return -EINVAL;
     }
-    if (role === WROLE_DESKTOP) {
+    if (role === WROLE_DESKTOP || role === WROLE_DOCK) {
       /* THE WINDOW'S OWN DISQUALIFICATION FIRST, and the order is the point: an OWNED window can
        * never be the desktop, and -EBUSY would tell it to try again later. A permanent refusal
        * outranks a transient one, which is the same reason `surface` answers -ENOMEM rather than
@@ -1286,10 +1292,16 @@ export class WinMgr {
         this.stats.refusedRole += 1;
         return -EINVAL;
       }
-      const held = this.desktop();
-      if (held && held.id !== win.id) {
-        this.stats.refusedRole += 1;
-        return -EBUSY;
+      /* THE UNIQUENESS IS THE DESKTOP'S ALONE. One desktop is a z-order fact — it is pinned to
+       * the bottom and two things cannot both be there — and a second DOCK is merely a second
+       * process publishing rows, which the shell can render. So this check does not generalise
+       * with the two above it. */
+      if (role === WROLE_DESKTOP) {
+        const held = this.desktop();
+        if (held && held.id !== win.id) {
+          this.stats.refusedRole += 1;
+          return -EBUSY;
+        }
       }
       /* A DESKTOP IS NEVER MINIMIZED OR MAXIMIZED, so a window that was either becomes normal as
        * it takes the role — AND BOTH SIDES ARE TOLD, which a critic found they were not. The page

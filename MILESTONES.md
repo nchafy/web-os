@@ -5510,6 +5510,89 @@ down. And a `files` process cannot replace it yet: `grep -ci wrole_desktop src/b
    `bench/m25-grid/probe.py`'s last two clauses are those checks in probe form, and both are named
    verbatim in `www/m25.html`'s *"WHAT THIS PAGE DOES NOT PROVE"* list and in `check_m25`'s note.
 
+### The conflict that stopped the deletion, and the standard that settled it
+
+§What is owed item 3 says to keep `WITEM_MENU`/`WITEM_JUMP`/`WITEM_TRAY` in `src/bin/desktop.mjs`
+and give the icons to `files`. **It cannot be done as written, and the reason is not in this file.**
+All four row kinds are published on ONE window, and `src/wm/taskbar.mjs` found that window by
+`entry.role === WROLE_DESKTOP` — so the moment a `files` process takes that role for the icons, the
+start menu, the jump lists and the tray read a window that publishes none of them. Four more sites
+used the same test to keep the desktop out of taskbar buttons, previews, Show Desktop and the
+switch chord, so a roleless `desktop.mjs` would also have grown a frame and a button: the hiding is
+`is-desktop` CSS keyed on the role.
+
+**THE OWNER'S ANSWER WAS TO GO AND READ WHAT LINUX DOES** — *"investigate how linux os's typically
+do this and follow that. remember. this should essentially be a linux os on web."*
+`docs/research/10-freedesktop-shell.md` is that investigation and **the gap it found is the
+finding**: `docs/research/01-09` cover webOS clones, hobbyist kernels and browser runtimes, and a
+grep for `ewmh`, `xdg`, `freedesktop` or `_NET_WM` across `docs/` returned **0 hits**. The
+standards governing exactly this question had never been read.
+
+- EWMH's `_NET_WM_WINDOW_TYPE` has **14 values**; this ABI had **2**. The desktop and the panel are
+  **different types on different clients**: `_NET_WM_WINDOW_TYPE_DESKTOP` is "a single window
+  containing desktop icons with the same dimensions as the screen",
+  `_NET_WM_WINDOW_TYPE_DOCK` is "a dock or panel feature"
+  (<http://specifications.freedesktop.org/wm/latest/ar01s05.html>). The conflict above is the
+  direct consequence of two EWMH types sharing one role.
+- **A file manager drawing the desktop is the Linux norm** — `nautilus --force-desktop`,
+  `pcmanfm --desktop` — so **D43 is independently corroborated** and M25's direction is mainstream
+  rather than experimental.
+- A menu is built from **files on disk**: "Information about each application (menu item) is stored
+  in a desktop entry" (<http://specifications.freedesktop.org/menu/latest/>).
+
+**`WROLE_DOCK: 2` is therefore in the ABI, and the name is the spec's rather than this repo's.** An
+invented `WROLE_SHELL` was the alternative and names the same thing in a word no other system uses.
+`WROLE_LIMIT` is 2 and `selfTest`'s density check covers it. The kernel's one-way guard now tests
+the ROLE SPACE (`win.role !== WROLE_NORMAL`) instead of naming the desktop, so a fifteenth type
+inherits the rule; the **uniqueness** check stays the desktop's alone, because one desktop is a
+z-order fact and a second dock is merely a second row provider. `taskbar.dockEntry()` reads the rows
+and `desktopEntry()` the surface, and `inWindowList()` replaces `role === WROLE_DESKTOP` written out
+at **four** sites — it tests FOR `WROLE_NORMAL`, so a new window type cannot appear in a reader's
+taskbar by default.
+
+**ONE PLACE THE ANALOGY DOES NOT CARRY, and it is why this is a role and not a second disk reader.**
+A Linux panel reads `.desktop` files itself. **D39 draws this shell PAGE-SIDE and a page holds no
+syscalls**, so a process must read the filesystem and hand rows over — which is what `win_items`
+is. The dock window is that process's handle and never a picture: `.is-dock` is `display: none`,
+not transparency, because a zero-opacity frame still takes pointer events.
+
+**`dockEntry()` FALLS BACK TO THE DESKTOP WINDOW ON PURPOSE.** `src/bin/desktop.mjs` still holds
+`WROLE_DESKTOP` and publishes every row, so this slice adds the mechanism and switches NOTHING
+over; every menu still works through one lookup that knows about both. The switchover, the deletion
+of `src/wm/desktop.mjs`'s 669 lines, and `--negative no-items`' rescoping must land together.
+
+### AND THE SPEC ANSWERED A QUESTION THIS FILE RECORDED AS UNDETERMINED
+
+§What is NOT done asks what the five synthetic shortcuts become, and offers three options: delete
+them, reverse the no-invented-files rule, or add a shortcut to userland's association table.
+**There is a fourth and it is the standard one: a shortcut IS A FILE.** A `.desktop` entry carries
+`Exec` — "Program to execute, possibly with arguments" — which is exactly the argv-bearing object
+that section says the ABI lacks, plus `Type` (Application/Link/Directory), `Name`, `Icon`,
+`Categories` and `NoDisplay` ("this application exists, but don't display it in the menus", which is
+what `HIDDEN_FROM_MENU` spells)
+(<http://specifications.freedesktop.org/desktop-entry/latest/recognized-keys.html>). Because it is a
+file, **`ensureDeskDir`'s rule against inventing files is untouched** — the desktop folder holds
+real files whose content is a desktop entry. Owed, not done.
+
+### AN INTERMITTENT IN `m23`, SEEN TWICE IN ONE DAY AND NOT EXPLAINED
+
+**`m23` fails in a FULL SUITE and passes ALONE, at the same speed, about one run in four.** Measured
+2026-12-01: four full suites with the dock change in came out 30/30, 30/30, 30/30 and **29/30 with
+`m23` red at 10.10 s**, where `--only m23` passes at 10.39 s. Same speed both ways, so the standard
+contention test says the wrong thing — **the variable is the shared session tree's state, not
+duration**, which is the same shape as the `resultOf` death-order race recorded above.
+
+The red clause was `aRealClickOnASegmentNavigated` — a breadcrumb click, which depends on which
+directory the window opened in. **Earlier the same day the same check failed on two different
+clauses**, its search ones, reading `searchSaid {query: l, matched: 2, of: 3}` because `m25`'s proof
+had left its fixture in the shared tree; that is what `--negative leaves-its-tree` exists for. One
+browser, one origin, one OPFS, and thirty checks navigating one page after another into it.
+
+**It is NOT the dock change**, which is inert on this tree: no window holds `WROLE_DOCK`,
+`dockEntry()` falls back, and the `const`→`let` chrome conversion is a no-op while `--desktop` is
+off. But it is a real flake and it is written down rather than re-run until green: a check that
+passes three times in four is a check whose green carries less than it appears to.
+
 ### Three false greens the role measurement produced before it was believed
 
 Recorded because each one returned a confident wrong reading, and two were in the measuring rig

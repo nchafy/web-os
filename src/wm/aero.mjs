@@ -533,6 +533,14 @@ export function styleSheet() {
 .aero-desktop .window.is-snapped .window-grip,
 .aero-desktop .window.is-desktop .window-grip { display: none }
 
+/* ---- The dock window ------------------------------------------------------------------ */
+/* A DOCK WINDOW IS NEVER SEEN. WROLE_DOCK exists to publish rows the shell draws page-side and
+   renders nothing of its own, so the frame leaves the LAYOUT rather than merely going transparent:
+   a zero-opacity frame still takes pointer events, which would leave an invisible click target
+   lying over the desktop. EWMH's _NET_WM_WINDOW_TYPE_DOCK is the model -- see
+   docs/research/10-freedesktop-shell.md. */
+.aero-desktop .window.is-dock { display: none }
+
 /* ---- M14: the desktop window ---------------------------------------------------------- */
 /* NO FRAME AT ALL. The desktop is a window — it has an fd, a process and a place in the stack —
    and it is the one window that must look like none: no caption, no glass ring, no shadow, and a

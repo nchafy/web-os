@@ -35,7 +35,8 @@
 
 import {
   WST_NORMAL, WST_MIN, WST_MAX, WITEM_DESKTOP, WITEM_JUMP, WITEM_MENU, WITEM_SEPARATOR,
-  WITEM_DISABLED, WITEM_CONTEXT, WITEM_TRAY, WROLE_DESKTOP, WICON_PROGRAM,
+  WITEM_DISABLED, WITEM_CONTEXT, WITEM_TRAY, WROLE_NORMAL, WROLE_DESKTOP, WROLE_DOCK,
+  WICON_PROGRAM,
   isTrayRow, isPinnedRow,
 } from "../abi.mjs";
 // `progName` AND `iconForProgram` ARE THE ICON MODULE'S, because a window's CAPTION needs the
@@ -120,6 +121,21 @@ function rectOf(el) {
   const r = el.getBoundingClientRect();
   return { x: r.left, y: r.top, w: r.width, h: r.height, right: r.right, bottom: r.bottom };
 }
+
+/**
+ * Whether a window belongs in the SHELL'S WINDOW LIST: a taskbar button, a hover preview, Show
+ * Desktop, the switch chord. EWMH's `_NET_CLIENT_LIST` is the same idea — a desktop and a dock are
+ * windows, and neither is one a reader switches to.
+ *
+ * ONE PREDICATE AND FOUR READERS. It was `role === WROLE_DESKTOP` written out at each of them, so
+ * `WROLE_DOCK` had to be remembered in four places or the dock's invisible window would have grown
+ * a taskbar button, a preview and a place in the Alt-tab order.
+ *
+ * IT TESTS FOR `WROLE_NORMAL` RATHER THAN LISTING WHAT TO EXCLUDE, which is the safe direction:
+ * EWMH has fourteen window types and a new one must not appear in a reader's taskbar by default
+ * (`docs/research/10-freedesktop-shell.md`).
+ */
+const inWindowList = (entry) => Boolean(entry) && (entry.role | 0) === WROLE_NORMAL;
 
 export class Taskbar {
   /**
@@ -386,7 +402,7 @@ export class Taskbar {
   groups() {
     const by = new Map();
     for (const [id, entry] of this.host.frames) {
-      if (entry.role === WROLE_DESKTOP) continue;
+      if (!inWindowList(entry)) continue;
       // THE KEY IS THE PROGRAM, which is what makes this a Superbar. The control keys by WINDOW
       // instead, which is the pre-Windows-7 bar: one button each, and no window list.
       const key = shellControls.noGroup
@@ -404,7 +420,7 @@ export class Taskbar {
   topmost() {
     for (let i = this.host.order.length - 1; i >= 0; i -= 1) {
       const entry = this.host.get(this.host.order[i]);
-      if (!entry || entry.role === WROLE_DESKTOP) continue;
+      if (!inWindowList(entry)) continue;
       if (entry.state === WST_MIN) continue;
       return entry.id;
     }
@@ -437,7 +453,7 @@ export class Taskbar {
    * button rather than two.
    */
   pinnedRows() {
-    const desk = this.desktopEntry();
+    const desk = this.dockEntry();
     if (!desk) return [];
     return (desk.items || [])
       .map((row, index) => ({ ...row, index, win: desk.id }))
@@ -671,7 +687,7 @@ export class Taskbar {
   switchWindow(dir = 1) {
     const ids = this.host.order.filter((id) => {
       const entry = this.host.get(id);
-      return Boolean(entry) && entry.role !== WROLE_DESKTOP;
+      return inWindowList(entry);
     });
     if (ids.length === 0) return 0;
     const top = this.topmost();
@@ -1274,7 +1290,7 @@ export class Taskbar {
     return true;
   }
 
-  /** The desktop window's entry, or null. The shell's one named window. */
+  /** The desktop SURFACE's entry, or null — the window whose inside a reader sees as the desktop. */
   desktopEntry() {
     for (const entry of this.host.frames.values()) {
       if (entry.role === WROLE_DESKTOP) return entry;
@@ -1282,12 +1298,37 @@ export class Taskbar {
     return null;
   }
 
+  /**
+   * The window this shell reads its ROWS from — the start menu, the jump lists, the tray and the
+   * pins — or null.
+   *
+   * THIS USED TO BE `desktopEntry()`, AND SPLITTING THEM IS THE WHOLE OF `WROLE_DOCK`'s REASON.
+   * One window published the desktop's icons AND the shell's menus, and this file found it by the
+   * desktop role — so the moment a `files` process took that role to draw the icons (D43, M25),
+   * the start menu, the jump lists and the tray would have read a window that publishes none of
+   * them and come up empty. In Linux these are two clients and two window TYPES:
+   * `_NET_WM_WINDOW_TYPE_DESKTOP` for the icons and `_NET_WM_WINDOW_TYPE_DOCK` for the panel
+   * (`docs/research/10-freedesktop-shell.md`).
+   *
+   * IT FALLS BACK TO THE DESKTOP WINDOW, and the fallback is not politeness — it is what lets the
+   * dock arrive in its own slice. `src/bin/desktop.mjs` holds `WROLE_DESKTOP` and publishes every
+   * row today, so until it is split the desktop window IS the dock, and every menu keeps working
+   * through one lookup that knows about both. When the split lands the fallback stops being
+   * reached, and `--negative no-items` is what says the rows are still a process's.
+   */
+  dockEntry() {
+    for (const entry of this.host.frames.values()) {
+      if (entry.role === WROLE_DOCK) return entry;
+    }
+    return this.desktopEntry();
+  }
+
   openStart() {
     this.closePopup();
     this.stats.menuOpens += 1;
     this.popup.dataset.popup = "start";
     this.popup.className = "shell-popup startmenu";
-    const desk = this.desktopEntry();
+    const desk = this.dockEntry();
     const rows = (desk ? desk.items : [])
       .map((row, index) => ({ ...row, index }))
       .filter((row) => (row.flags & WITEM_MENU) !== 0);
@@ -1418,7 +1459,7 @@ export class Taskbar {
    */
   showDesktop() {
     this.stats.showDesktops += 1;
-    const windows = [...this.host.frames.values()].filter((e) => e.role !== WROLE_DESKTOP);
+    const windows = [...this.host.frames.values()].filter(inWindowList);
     const anyUp = windows.some((e) => e.state !== WST_MIN);
     for (const entry of windows) {
       this.host.askState(entry.id, anyUp ? WST_MIN : WST_NORMAL);
