@@ -1,3 +1,31 @@
+// EVIDENCE AND NOT CODE. THIS FILE IS DELETED FROM THE PRODUCT.
+//
+// It was `src/wm/desktop.mjs` — the page-side `IconView` M14 drew the desktop with — and M25
+// replaced it with a `files --desktop` process drawing the same directory on a kernel-owned surface
+// (`docs/DECISIONS.md` D43). It is kept HERE, beside the survey that measured it, because
+// `bench/m25-grid/probe.mjs` is D43's own evidence: the run that found the two grids disagree on
+// fill order, pitch, what a point map owes and overflow (constraint 320), and a survey whose
+// subject has been deleted can no longer be re-run. `bench/m21-bin/sidecar.mjs` is the precedent —
+// the origin-record format the M21 measurement REJECTED, kept so the losing design can still be
+// scored.
+//
+// NOTHING UNDER `src/` IMPORTS IT AND NOTHING MAY. It is imported by `bench/m25-grid/probe.mjs` and
+// by `bench/m14-shell/probe.mjs`, both of which assert the arithmetic of a view that no longer
+// ships, and `scripts/check.py` imports nothing from it.
+//
+// ONE PAGE SCRIPT STILL NAMES IT AND CANNOT REACH IT, which is worth stating rather than leaving as
+// an apparent contradiction: `bench/m25-grid/probe.py`'s `PREDICT` has a dynamic
+// `import('/bench/m25-grid/iconview.mjs')` inside a page expression. That expression is never
+// evaluated — the probe is STALE AS A RIG and refuses in its preflight, because the renderer this
+// file IS has no instance on any page to drive. The import is reachable only by deleting that
+// refusal, which would be re-pointing a survey at a subject that does not exist.
+//
+// IT IS FROZEN. A defect found in it is not a defect in this project: there is no code path to it.
+// `src/bin/files.mjs`'s `FILES_METRICS` is where the grid lives now, and `bench/m25-arrange/` is
+// the probe that measures THAT.
+//
+// --- what follows is the file as it was deleted, unchanged -------------------------------------
+//
 // M14: the desktop's icons — the view, the selection, the rubber band, the drag and the two
 // context menus.
 //
@@ -21,9 +49,9 @@
 
 import {
   WITEM_DESKTOP, WITEM_SEPARATOR, WITEM_DISABLED, WITEM_CONTAINER,
-} from "../abi.mjs";
-import { iconMarkup } from "./icons.mjs";
-import { ICON_PX, ICON_CELL_W, ICON_CELL_H } from "./aero.mjs";
+} from "../../src/abi.mjs";
+import { iconMarkup } from "../../src/wm/icons.mjs";
+import { ICON_PX, ICON_CELL_W, ICON_CELL_H } from "../../src/wm/aero.mjs";
 
 /** How far the pointer must travel before a press on bare desktop becomes a rubber band rather
  *  than a click that clears the selection. Below it, a hand that moved two pixels while clicking

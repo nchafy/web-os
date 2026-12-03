@@ -917,55 +917,20 @@ export function styleSheet() {
   max-width: ${THUMB_W}px;
 }
 
-/* ---- M14: the desktop's icons ---------------------------------------------------------- */
-/* ABSOLUTELY POSITIONED IN A GRID, not laid out by flow: an icon is a thing a user can DRAG to a
-   place and have it stay there, and a flow layout would put it back. */
-.aero-desktop .icon-view { position: absolute; inset: 0; overflow: hidden }
-.aero-desktop .desk-icon {
-  position: absolute;
-  width: ${ICON_CELL_W}px;
-  display: grid; justify-items: center; gap: 2px;
-  padding: 4px 2px 6px;
-  border: 1px solid transparent; border-radius: 3px;
-  background: transparent;
-  color: #fff;
-  font: ${FONT_PX}px/1.25 ${UI_FONT};
-  cursor: default;
-  /* THE LABEL NEEDS THE SAME HALO THE CAPTION NEEDS, and for the same reason: it sits over a
-     wallpaper whose luminance is unknown, so no single text colour has a contrast ratio
-     (constraint 39's neighbourhood). Two rows and then an ellipsis, which is Windows 7's own. */
-  text-shadow: 0 0 3px rgba(0,16,38,.95), 0 1px 2px rgba(0,16,38,.9);
-}
-.aero-desktop .desk-icon .desk-label {
-  max-width: ${ICON_CELL_W - 8}px;
-  text-align: center;
-  overflow: hidden;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-  overflow-wrap: anywhere;
-}
-.aero-desktop .desk-icon:hover {
-  border-color: rgba(180,225,255,.55);
-  background: linear-gradient(rgba(140,215,255,.22), rgba(80,165,230,.18));
-}
-/* SELECTED IS A FILL AND A RIM, which is what Windows 7 draws, and it must be legible over any
-   wallpaper — so the rim carries the contrast and the fill only tints. */
-.aero-desktop .desk-icon.is-selected {
-  border-color: rgba(220,245,255,.9);
-  background: linear-gradient(rgba(150,220,255,.38), rgba(70,160,230,.34));
-  box-shadow: inset 0 0 0 1px rgba(255,255,255,.35);
-}
-.aero-desktop .desk-icon[data-disabled="1"] { color: rgba(255,255,255,.55) }
-/* The rubber band: a marquee, drawn while a drag crosses the bare desktop. */
-/* The rubber band carries its own contrast for the snap ghost's reason: a selection marquee over a
-   pale wallpaper is the same invisible edge. */
-.aero-desktop .rubber {
-  position: absolute;
-  border: 1px solid rgba(220,245,255,.9);
-  outline: 1px solid rgba(10,30,52,.6);
-  background: rgba(140,205,250,.22);
-  pointer-events: none;
-}
-.aero-desktop .rubber[hidden] { display: none }
+/* ---- M14's DESKTOP ICONS WERE STYLED HERE AND M25 DELETED THE RULES WITH THE RENDERER -------
+   .icon-view, .desk-icon, .desk-label and .rubber dressed the page-side IconView. The desktop's
+   icons are drawn by a "files --desktop" process onto a kernel-owned canvas now (D43), so the
+   selection fill, the hover rim, the two-line clamp and the marquee are display-list ops in
+   src/bin/files.mjs and not CSS. That the hover survived the move at all is M19's buttonless
+   WPTR_MOVE: a canvas has no :hover.
+   THE LABEL'S HALO IS THE ONE THING THAT DID NOT SURVIVE, and it is recorded rather than quietly
+   dropped. It was a text-shadow over a wallpaper of unknown luminance (constraint 39's
+   neighbourhood); DL_TEXT has no shadow flag, so a process cannot ask for one. MILESTONES.md
+   section M25 carries it as owed, and check_m14's halo clause was DELETED rather than re-pointed
+   for the same reason: it asserted a CSS property, which is implementation and not behaviour.
+   ICON_CELL_W / ICON_CELL_H ARE STILL EXPORTED AND STILL READ: www/m17.html, www/m18.html and
+   www/m19.html place a live window clear of the icon column with ICON_CELL_W + 20, and that is
+   still an honest width -- DESKTOP_VIEW's own pitch is cellW 80 + CELL_GAP 6, the same 86. */
 `;
 }
 

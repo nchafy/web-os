@@ -25,10 +25,12 @@ import { Surface, surfaceControlsInForce } from "./surface.mjs";
 // A CAPTION'S ICON IS THE SHELL'S ANSWER TO "which program is this", and the same answer a taskbar
 // button uses — one table, in the module that owns the drawings.
 import { iconMarkup, iconForProgram } from "./icons.mjs";
-// M14's THIRD CONTENT MODE. A window is text, pixels, or ITEMS — and which one is decided by the
-// window's ROLE rather than by a call, because the desktop is the only window whose inside is a
-// set of rows the shell draws. See `#role`.
-import { IconView } from "./desktop.mjs";
+// M25 REMOVED THE THIRD CONTENT MODE. A window is TEXT or PIXELS — two renderers, one of them live
+// — and there is no longer a page-side one. `IconView` was the third: a `WROLE_DESKTOP` window's
+// inside was a set of rows this file drew, because a display list had no text op and no image op
+// and a hover was undeliverable. M15 added `DL_TEXT`, M19 the hover and M23 `DL_BLIT`, so a process
+// can draw a grid with labels and pictures in it — and `files --desktop` does (D43). A role no
+// longer decides what is inside a window; the PROCESS does, by asking for a surface. See `#role`.
 import {
   WEV_KEY, WEV_CLOSE, WEV_FOCUS, WEV_POINTER, WMOD_SHIFT, WMOD_CTRL, WMOD_ALT, WMOD_META,
   WPTR_DOWN, WPTR_UP, WPTR_MOVE, WPTR_CLICK2, WPTR_CLICK3, WPTR_LEAVE, packKeyBytes,
@@ -244,7 +246,7 @@ export class WinHost {
       // M14: show-state changes rendered, roles rendered, item lists rendered, item activations
       // reported, and faults in a watcher — a shell that throws must not take the window table
       // down with it, and a fault nobody counted is a shell that silently stopped updating.
-      shows: 0, roles: 0, itemLists: 0, itemAsks: 0, iconViews: 0, watcherFaults: 0,
+      shows: 0, roles: 0, itemLists: 0, itemAsks: 0, watcherFaults: 0,
       // M16: surfaces rebuilt at a new size (as against created), geometry reports coalesced into
       // an animation frame, and right-clicks whose browser menu was refused.
       resurfaces: 0, geomFrames: 0, contextmenus: 0,
@@ -589,7 +591,7 @@ export class WinHost {
       // its role, the rows it published, and the program behind it — which is what a Superbar
       // groups buttons by. `prog` comes from the kernel's own `win-create`, because the page has
       // no way to learn what a pid is running.
-      state: WST_NORMAL, role: WROLE_NORMAL, items: [], icons: null,
+      state: WST_NORMAL, role: WROLE_NORMAL, items: [],
       prog: String(m.prog || ""),
       // M19. The cursor the kernel last set, as a `WCUR_*` and never a keyword. A NUMBER FROM
       // BIRTH, so no reader has to tell `undefined` from a value: `WCUR_DEFAULT` is 0 precisely
@@ -750,17 +752,12 @@ export class WinHost {
       entry.term.el.remove();
       entry.term = null;
     }
-    /* AND THE ICON VIEW GOES THE SAME WAY, which is what makes the docstring above true of all
-     * THREE renderers rather than of two. A `WROLE_DESKTOP` window that then asked for a surface
-     * kept its `IconView` and got a canvas beside it: measured end to end at
-     * `bench/m25-role/probe.py`, `canvas=1 icon-view=1 renderers=2` in a window whose role the
-     * kernel had granted and whose draw it had accepted. The process asked to draw its own
-     * inside, so the page's renderer is the one that goes (constraint 320's own rule, at the
-     * renderer instead of at the grid). */
-    if (entry.icons) {
-      entry.icons.destroy();
-      entry.icons = null;
-    }
+    /* THERE WAS A THIRD RENDERER TO RETIRE HERE AND M25 DELETED IT. A `WROLE_DESKTOP` window that
+     * then asked for a surface kept its page-side `IconView` and got a canvas beside it: measured
+     * end to end at `bench/m25-role/probe.py`, `canvas=1 icon-view=1 renderers=2` in a window
+     * whose role the kernel had granted and whose draw it had accepted. The retirement is no
+     * longer needed because the renderer no longer exists — a desktop IS a surface now — and that
+     * is the honest form of this docstring's "exactly one": there are two modes, not three. */
     entry.surface = new Surface({
       into: entry.win.bodyEl, w: m.w, h: m.h, label: entry.win.titleText,
     });
@@ -993,9 +990,6 @@ export class WinHost {
         this.retired.synthetic += entry.term.synthKeys;
       }
       if (entry.surface) entry.surface.destroy();
-      // M14. The desktop's icon view goes with its window, like a surface: it holds listeners on
-      // an element that is about to be removed and a selection of rows that no longer exist.
-      if (entry.icons) entry.icons.destroy();
       entry.win.destroy();
       this.frames.delete(id);
       this.destroyed.push(id);
@@ -1238,43 +1232,41 @@ export class WinHost {
     entry.role = m.role | 0;
     entry.win.setRole(m.role | 0);
     /**
-     * BECOMING THE DESKTOP CHANGES WHAT IS INSIDE THE WINDOW, which is `#surface`'s rule for a
-     * second case: a window is a TEXT window, a SURFACE window, or the DESKTOP, and exactly one of
-     * the three renderers is live. The terminal widget goes the way it goes for a surface — with
-     * its key counts retired rather than lost — because a desktop that kept a hidden text widget
-     * would have two things able to take the keyboard.
+     * A ROLE NO LONGER DECIDES WHAT IS INSIDE A WINDOW, AND M25 IS WHERE IT STOPPED.
      *
-     * A LIVE SURFACE IS NOT REPLACED, AND THAT CLAUSE IS LOAD-BEARING RATHER THAN DEFENSIVE.
-     * This method used to destroy one to put an `IconView` in its place, and the kernel was never
-     * told: measured end to end at `bench/m25-role/probe.py`, a process that surfaced and then
-     * took the role was left with `canvas=0 icon-view=1` while `win-state` still reported
-     * `surface: {w:320,h:200}` — so `win_draw` was ACCEPTED into a canvas that had gone, nothing
-     * was refused anywhere, and the kernel went on charging `SURFACE_BUDGET_PX` for pixels
-     * nothing could draw. Two sides disagreeing about whether a window is surfaced is worse than
-     * two renderers, because no reading anywhere says so.
+     * This method used to build an `IconView` here — the third content mode — and destroy a live
+     * surface to make room for it. The kernel was never told: measured end to end at
+     * `bench/m25-role/probe.py`, a process that surfaced and then took the role was left with
+     * `canvas=0 icon-view=1` while `win-state` still reported `surface: {w:320,h:200}`, so
+     * `win_draw` was ACCEPTED into a canvas that had gone, nothing was refused anywhere, and the
+     * kernel went on charging `SURFACE_BUDGET_PX` for pixels nothing could draw. Two sides
+     * disagreeing about whether a window is surfaced is worse than two renderers, because no
+     * reading anywhere says so.
      *
-     * So the PROCESS's choice wins: it asked to draw its own inside, and a page-side icon view
-     * would be the second renderer this file forbids. `src/bin/desktop.mjs` never surfaces, so
-     * the icon-view path is unchanged for the only program that uses it today.
+     * Now the PROCESS decides, always: `files --desktop` asks for a surface and draws its own grid
+     * (D43), and the TEXT WIDGET IS STILL RETIRED when a role arrives, because a window that is
+     * about to be the desktop or a dock must not keep a second thing able to take the keyboard.
+     * `src/bin/desktop.mjs` holds `WROLE_DOCK` and never surfaces — its frame is `display: none`,
+     * so a kept widget would be a keyboard target a reader cannot see.
      */
-    if (entry.role === WROLE_DESKTOP && !entry.icons && !entry.surface) {
-      if (entry.term) {
-        this.retired.trusted += entry.term.trustedKeys;
-        this.retired.synthetic += entry.term.synthKeys;
-        entry.term.el.remove();
-        entry.term = null;
-      }
-      entry.icons = new IconView({ into: entry.win.bodyEl, host: this, win: entry.id });
-      entry.icons.setItems(entry.items);
-      this.stats.iconViews += 1;
+    if (entry.role !== WROLE_NORMAL && entry.term && !entry.surface) {
+      this.retired.trusted += entry.term.trustedKeys;
+      this.retired.synthetic += entry.term.synthKeys;
+      entry.term.el.remove();
+      entry.term = null;
     }
     this.#report(entry);
     this.#changed("role");
   }
 
   /** A window published its rows. STORED AND NOT DRAWN HERE: this file owns frames, and where a
-   *  row appears — the desktop, the start menu, a jump list — is the shell's reading of the flags
-   *  on it. */
+   *  row appears — the start menu, a jump list, the tray, the start menu's places column — is the
+   *  shell's reading of the flags on it.
+   *
+   *  NOTHING IS REDRAWN SYNCHRONOUSLY ANY MORE. Every rendering of these rows is now a menu or a
+   *  band that reads them when it opens, so `#changed` is the whole of what this owes. It used to
+   *  push the list straight into the desktop's `IconView`, because those icons were on screen
+   *  already; a desktop's icons are a process's own drawing now (M25, D43). */
   #items(m) {
     const entry = this.get(m.win | 0);
     if (!entry) { this.stats.unknown += 1; return; }
@@ -1282,9 +1274,6 @@ export class WinHost {
     entry.items = (Array.isArray(m.items) ? m.items : []).map((row) => ({
       icon: row.icon | 0, flags: row.flags | 0, label: String(row.label || ""),
     }));
-    // AND THE DESKTOP REDRAWS AT ONCE. Every other rendering of these rows is a menu that reads
-    // them when it opens; the icons are on screen already.
-    if (entry.icons) entry.icons.setItems(entry.items);
     this.#changed("items");
   }
 
@@ -1344,18 +1333,17 @@ export class WinHost {
    * THE CENTRE OF THE CELL, like `clientAt`'s centre of the surface pixel: a cell is `cell.w` wide
    * and its left edge is the boundary between two of them.
    *
-   * AN ICON-VIEW WINDOW STILL FALLS DOWN THE CELL PATH AND STILL SHOULD NOT. Nothing below tests
-   * for one — the only branch is `entry.surface` — so this is a known wrong answer and not a
-   * guard: a window holding an `IconView` is neither surfaced nor text, `#wirePointer` is wired on
-   * a SURFACE only, so it receives no `WEV_POINTER` at all and a point from it is in no unit this
-   * file has ever handed it. A program raising a menu on one has nothing to pass. Stated rather
-   * than guessed at, so a caller that appears is a caller that reads this.
+   * THE THIRD CASE THIS USED TO WARN ABOUT IS GONE (M25). An icon-view window was neither surfaced
+   * nor text, so it fell down the cell path and got an answer in no unit anyone had handed it —
+   * stated as a known wrong answer because `#wirePointer` is wired on a SURFACE only and no
+   * `WEV_POINTER` ever reached such a window, so no program could raise a menu on one. There is no
+   * icon view now: a desktop asks for a surface and takes the `entry.surface` branch, and a DOCK is
+   * `display: none`, so it receives no browser event either and still has nothing to pass.
    *
-   * WHAT CHANGED IS THAT THE ROLE NO LONGER IDENTIFIES THAT WINDOW. `WROLE_DESKTOP` used to imply
-   * an icon view, so the two were interchangeable and this paragraph named the role; a
-   * `WROLE_DESKTOP` window that asks for a surface now keeps it (see `#role`), and for that
-   * window the `entry.surface` branch below is the right one. So the role MUST NOT be used to
-   * pick the cell path. Measured at `bench/m25-role/probe.py`.
+   * THE ROLE MUST NOT BE USED TO PICK THE CELL PATH, and that rule survives the deletion. A
+   * `WROLE_DESKTOP` window IS surfaced, so a test on the role would send it down the cell branch —
+   * which is the defect `bench/m25-role/probe.py` measured when the role implied a renderer. The
+   * only branch is `entry.surface`, which is the fact the unit depends on.
    */
   #clientPointAt(entry, x, y) {
     if (entry.surface) {
@@ -1663,9 +1651,6 @@ export class WinHost {
         armed: Number(e.win.el.dataset.armed || 0),
       }])),
       lastWatcherFault: this.lastWatcherFault || null,
-      icons: Object.fromEntries([...this.frames]
-        .filter(([, e]) => e.icons)
-        .map(([id, e]) => [id, e.icons.report()])),
       // M13. The desktop-resize re-clamp: how many times it ran, and what the last one moved.
       relayouts: this.relayouts,
       skippedRelayouts: this.skippedRelayouts,

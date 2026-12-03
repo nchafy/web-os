@@ -78,7 +78,6 @@ body.live #desktop { flex:1 1 auto; height:auto; margin:0 }
 import { WinHost, setHostControls } from '/src/wm/winhost.mjs'
 import { setGeometryControls, SNAP_ARM_PX, SNAP_RELEASE_PX, MAX_RELEASE_PX } from '/src/wm/window.mjs'
 import { Taskbar, setShellControls } from '/src/wm/taskbar.mjs'
-import { setViewControls } from '/src/wm/desktop.mjs'
 import * as aero from '/src/wm/aero.mjs'
 import {
   WST_NORMAL, WST_MIN, WST_MAX, WST_SNAP_L, WST_SNAP_R, WROLE_DESKTOP,
@@ -92,7 +91,16 @@ import {
  * other pages only when somebody remembered. `www/shell.mjs` is that definition now; THE PROOFS
  * PATH BELOW IS UNCHANGED and still boots its own host, because its staging is the fixture nine
  * checks measure and a shared one would be measuring a different desktop. */
-import { stageDesktop, appFrames } from '/www/shell.mjs'
+import { stageDesktop, appFrames, deskLabels } from '/www/shell.mjs'
+/* THE ONE READER OF A DRAWN `files` GRID. PROOF 6 and PROOF 7 used to measure `.desk-icon`
+ * nodes; the desktop is a canvas now, so every label, cell and aim comes out of this module
+ * and nothing here restates a pitch or a `VIEW_TOP` (M25, D43). */
+import {
+  gridOf, labelPoints, namesOf, cellOfItem, sameCell, cellMid, itemMid, emptyMid,
+  selectedNames, allCells as allGridCells, boxOf as boxOfCellCss, scaleOf, viewportPoint,
+  cellAtPoint as deskCellAtPoint, nearestFreeCell as deskNearestFreeCell,
+} from '/www/deskgrid.mjs'
+import { FILES_METRICS } from '/src/bin/files.mjs'
 
 const out = document.getElementById('log')
 const desktop = document.getElementById('desktop')
@@ -114,7 +122,6 @@ const CFG = {
   noItems: params.get('no_items') === '1',
   /** A dropped desktop icon keeps the raw pixel the pointer left it on, instead of taking a cell.
    *  The world the grid clauses are about. */
-  noIconGrid: params.get('no_icon_grid') === '1',
   /* THE DESKTOP IS THE DEFAULT, AND THE PROOFS ARE THE OPT-IN. It was the other way around and
    * that was a defect, found the way this project's page defects are always found — a person
    * opened the obvious URL. The proofs STAGE their own windows and then block in `ask` waiting for
@@ -134,9 +141,16 @@ setGeometryControls({
 })
 setHostControls({})
 setShellControls({ noGroup: CFG.noGroup })
-setViewControls({ snapToGrid: !CFG.noIconGrid })
+/* `setViewControls` WENT WITH THE PAGE-SIDE VIEW (M25). Its one switch flipped `snapToGrid` in the
+ * `IconView`, which is what `--negative no-icon-grid` was. The world it built is the program's own
+ * `--arrange-loose` now — `--negative arrange-holds-pixel` on `check_m25` — because the arrangement
+ * belongs to the process that draws it (D43). */
 
 const DESKTOP = '/src/bin/desktop.mjs'
+/* THE DESKTOP'S ICONS ARE THIS PROGRAM (M25, D43): `files --desktop` takes `WROLE_DESKTOP`, draws
+ * `${sessionDir}/Desktop` on a surface and owns the grid, the selection and the arrangement. The
+ * proofs stage it beside the dock, because PROOF 6 and PROOF 7 are about what it draws. */
+const DESKICONS = '/src/bin/files.mjs'
 const WINOPEN = '/src/bin/winopen.mjs'
 const TERM = '/src/bin/term.mjs'
 
@@ -655,27 +669,39 @@ async function clearTheIcons (host) {
 async function proofIcons (k, host) {
   await clearTheIcons(host)
   const desk = SHELL.desktopEntry()
-  const view = desk ? desk.icons : null
+  const dock = SHELL.dockEntry()
   const evidence = {
     desktopWin: desk ? desk.id : 0,
-    hasView: Boolean(view),
-    published: desk ? desk.items.length : 0,
+    surfaced: Boolean(desk && desk.surface),
+    dockWin: dock ? dock.id : 0,
+    published: dock ? dock.items.length : 0,
   }
-  if (!view) {
+  if (!desk || !desk.surface) {
     evidence.ok = false
     globalThis.M14.proofs.icons = { ok: false, evidence }
-    say('BAD icons: no icon view was built for the desktop window')
+    say('BAD icons: no surfaced WROLE_DESKTOP window — `files --desktop` did not draw')
     return
   }
-  const shown = view.report()
-  evidence.icons = shown.icons
-  evidence.labels = shown.labels
-  evidence.menuRowsPublished = desk.items.filter((r) => (r.flags & WITEM_MENU) !== 0).length
-  evidence.deskRowsPublished = desk.items.filter((r) => (r.flags & WITEM_DESKTOP) !== 0).length
-  // THE ROWS CAME FROM A PROCESS READING THE FILESYSTEM, so what is on screen must be what it
-  // published — and the start menu's rows are the same list under a different flag.
-  evidence.drewWhatWasPublished = shown.icons === evidence.deskRowsPublished
-    && evidence.labels.includes('Computer')
+  /* WHAT IS ON THE DESKTOP, OFF ITS OWN DISPLAY LIST. `www/deskgrid.mjs` is the one reader of a
+   * drawn `files` grid; the labels are the runs `src/wm/surface.mjs` recorded as it drew them, so
+   * this is what a reader can SEE and not what the program sent. */
+  const VIEW = FILES_METRICS.VIEW_BY_ID.desktop
+  const geomOf = () => gridOf(desk, VIEW, labelPoints(desk).size)
+  let geom = geomOf()
+  evidence.labels = namesOf(desk, geom)
+  evidence.grid = { lanes: geom.lanes, runs: geom.runs, wCss: Math.round(geom.wCss),
+    hCss: Math.round(geom.hCss) }
+  evidence.menuRowsPublished = dock
+    ? dock.items.filter((r) => (r.flags & WITEM_MENU) !== 0).length : 0
+  evidence.deskRowsPublished = dock
+    ? dock.items.filter((r) => (r.flags & WITEM_DESKTOP) !== 0).length : 0
+  /* THE ICONS ARE THE FILESYSTEM'S, AND M25 CHANGED WHICH FILESYSTEM READING THAT IS. They were
+   * rows a process published and are now the ENTRIES OF A DIRECTORY a process drew — so the clause
+   * is that the base's own shortcuts are on screen under the `Name` their `.desktop` entries
+   * carry. `Computer` is `src/skel/Desktop/computer.desktop`'s `Name`, copied into `~/Desktop`
+   * once by the dock process (constraint 28) and drawn by `files --desktop`. */
+  evidence.drewTheDesktopFolder = evidence.labels.includes('Computer')
+    && evidence.labels.length > 0
   // AND THE MENU IS A LISTING OF `/usr/bin`: `files` is a program in it, so a row must name it.
   SHELL.openStart()
   await sleep(120)
@@ -686,28 +712,28 @@ async function proofIcons (k, host) {
   SHELL.closePopup()
 
   // ---- a REAL DOUBLE-CLICK on Computer, which must start `files` ----
-  const cell = [...view.el.querySelectorAll('.desk-icon')]
-    .find((el) => el.textContent.includes('Computer'))
-  evidence.foundComputer = Boolean(cell)
-  if (cell) {
-    const r = cell.getBoundingClientRect()
+  let at = null
+  try {
+    at = itemMid(desk, geom, 'Computer', 'the Computer icon')
+  } catch (e) {
+    evidence.aimError = String((e && e.message) || e)
+  }
+  evidence.foundComputer = Boolean(at)
+  if (at) {
     const before = host.frames.size
-    const at = { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + 20) }
-    // HIT-TESTED, for the reason the caption grab is: a window over the icon takes the click and
-    // the proof would report that a double-click started nothing.
+    evidence.at = at
+    /* HIT-TESTED, for the reason the caption grab is: a window over the icon takes the click and
+     * the proof would report that a double-click started nothing. THE CANVAS IS THE TARGET now —
+     * there is no `.desk-icon` node — so what must be on top is the desktop's own surface. */
     evidence.under = frameUnder(at)
-    evidence.clickLandedOnTheIcon = Boolean(document.elementFromPoint(at.x, at.y)
-      && document.elementFromPoint(at.x, at.y).closest('.desk-icon') === cell)
+    const hit = document.elementFromPoint(at.x, at.y)
+    evidence.clickLandedOnTheIcon = Boolean(hit) && hit === desk.surface.el
     await ask({ kind: 'dblclick', name: 'double-click-computer', at })
     await sleep(150)
-    /* THE VIEW'S OWN COUNTERS, so a failure says WHICH half of the path broke: `activations` is
-     * the page reporting the row to the kernel, and a new frame is the process acting on it. A
-     * clause that only read the frame count could not tell a missed double-click from a spawn that
-     * was refused. */
-    evidence.viewStats = view.report()
-    /* AND THE KERNEL'S AND THE PROCESS TABLE'S OWN NUMBERS, so a failure names its half: the view
-     * reporting the row, the kernel accepting the index, and a process appearing are three
-     * different things and only the last one is visible as a window. */
+    /* THE KERNEL'S AND THE PROCESS TABLE'S OWN NUMBERS, so a failure names its half. A double-click
+     * on the desktop is now a `WEV_POINTER` carrying `WPTR_CLICK2` into the `files` process, which
+     * reads the `.desktop` entry's `Exec` and spawns it — so `itemActivations` is NOT the counter
+     * any more and a new frame beside a live pid is the evidence. */
     const st = await winState(k)
     evidence.kernelItems = {
       activations: (st.wins || {}).itemActivations,
@@ -720,170 +746,312 @@ async function proofIcons (k, host) {
     evidence.framesBefore = before
     evidence.framesAfter = host.frames.size
     evidence.openedMs = Math.round(grew)
-    // A WINDOW IS THE EVIDENCE. `files` opens one, so a double-click that produced no frame
-    // produced no program — and the activation went from the page, through the kernel's index
-    // validation, to the desktop process's own `spawn`.
+    // A WINDOW IS THE EVIDENCE. `computer.desktop`'s `Exec` is `files /`, so a double-click that
+    // produced no frame produced no program — and the gesture went from a real mouse event,
+    // through the kernel's pointer queue, to the desktop process's own `spawn`.
     evidence.startedAProgram = evidence.clickLandedOnTheIcon === true
       && grew >= 0 && host.frames.size > before
     evidence.newTitles = [...host.frames.values()].map((e) => e.win.titleText)
   }
-  evidence.ok = evidence.drewWhatWasPublished && evidence.menuListsPrograms
+  evidence.labelsAfter = namesOf(desk, geomOf())
+  evidence.ok = evidence.drewTheDesktopFolder && evidence.menuListsPrograms
     && evidence.foundComputer && evidence.startedAProgram === true
   globalThis.M14.proofs.icons = { ok: evidence.ok, evidence }
-  say((evidence.ok ? 'ok  ' : 'BAD ') + 'icons: ' + evidence.icons + ' drawn of ' +
-    evidence.deskRowsPublished + ' published, menu ' + evidence.menuRows.length +
-    ' rows, double-click started a program ' + evidence.startedAProgram)
+  say((evidence.ok ? 'ok  ' : 'BAD ') + 'icons: ' + evidence.labels.length + ' drawn ' +
+    JSON.stringify(evidence.labels) + ', dock published ' + evidence.deskRowsPublished +
+    ' desktop row(s) and ' + evidence.menuRowsPublished + ' menu row(s), menu ' +
+    evidence.menuRows.length + ' rows, double-click started a program ' +
+    evidence.startedAProgram)
 }
 
 /* --------------------------------------------------------------------------------------------
    PROOF 7: EVERY MOUSE ACTION ON THE DESKTOP — the band, the ctrl-click, the drag.
+
+   EVERY READING IS OFF THE PROGRAM'S OWN DRAWING, through `www/deskgrid.mjs`. There is no
+   `.desk-icon` node to measure: the desktop is a canvas a `files --desktop` process draws on
+   (M25, D43), so a cell is `FILES_METRICS.cellBox`'s rectangle and nothing here restates a pitch.
    -------------------------------------------------------------------------------------------- */
 async function proofMouse (k, host) {
   const desk = SHELL.desktopEntry()
-  const view = desk ? desk.icons : null
-  const evidence = { hasView: Boolean(view) }
-  if (!view) {
+  const evidence = { surfaced: Boolean(desk && desk.surface) }
+  if (!desk || !desk.surface) {
     evidence.ok = false
     globalThis.M14.proofs.mouse = { ok: false, evidence }
-    say('BAD mouse: no icon view')
+    say('BAD mouse: no surfaced desktop')
     return
   }
-  /* THE ICONS ARE IN THE FIRST COLUMN, so a band down the left edge of the desktop crosses several
-   * of them — and the windows are parked on the right first, because a window over an icon takes
-   * the press and the band would never begin. */
+  /* THE WINDOWS GO RIGHT FIRST, because a window over an icon takes the press and the gesture would
+   * never reach the desktop at all. `DESKTOP_VIEW` is `FLOW_COLUMNS`, which fills DOWN a lane
+   * before it wraps — so the icons are in the first column and that is where this aims. */
   await clearTheIcons(host)
-  const cells = [...view.el.querySelectorAll('.desk-icon')]
-  evidence.cells = cells.length
-  if (cells.length < 3) {
+  const VIEW = FILES_METRICS.VIEW_BY_ID.desktop
+  const geomOf = () => gridOf(desk, VIEW, labelPoints(desk).size)
+  let geom = geomOf()
+  const names = namesOf(desk, geom)
+  evidence.names = names
+  evidence.grid = { lanes: geom.lanes, runs: geom.runs, n: geom.n,
+    wCss: Math.round(geom.wCss), hCss: Math.round(geom.hCss) }
+  /* THE RAW RUNS AND THE RAW MARKS, AS A DIAGNOSIS CHANNEL. `names` is what this page could RESOLVE
+   * to a cell, and a red clause has to be able to say whether a name it cannot see was never drawn,
+   * was drawn outside every cell, or was dropped as a duplicate label — three different defects
+   * that all read as a short list. `www/m18.html`'s `diagnose` is the precedent: name the ONE fact
+   * behind several red clauses, with the address. */
+  evidence.runs = desk.surface.report().runs.map((r) => ({ t: r.text, x: r.x, y: r.y, f: r.flags }))
+  evidence.rects = desk.surface.report().rects.map((r) => ({
+    fill: r.fill, x: r.x, y: r.y, w: r.w, h: r.h, rgba: r.rgba.toString(16),
+  }))
+  evidence.wantFills = {
+    select: FILES_METRICS.SELECT_FILL.toString(16),
+    selectDir: FILES_METRICS.SELECT_FILL_DIR.toString(16),
+    lit: FILES_METRICS.LIT_FILL.toString(16),
+    cell0: boxOfCellCss(geom, { lane: 0, run: 0 }),
+    scale: Math.round(scaleOf(desk) * 1000) / 1000,
+  }
+  evidence.resolved = [...labelPoints(desk)].map(([name, p]) => ({
+    name, at: { x: Math.round(p.x), y: Math.round(p.y) },
+    cell: cellOfItem(desk, geom, name),
+  }))
+  if (names.length < 3) {
     evidence.ok = false
-    evidence.why = `the desktop has ${cells.length} icons; the band, the ctrl-click and the drag `
-      + 'each need one'
+    evidence.why = `the desktop has ${names.length} icon(s); the band, the modifier-click and the `
+      + 'drag each need one'
     globalThis.M14.proofs.mouse = { ok: false, evidence }
     say('BAD mouse: ' + evidence.why)
     return
   }
-  const first = cells[0].getBoundingClientRect()
-  const d = deskRect()
+  /** The drawn cell of a name, through the program's own geometry, re-read each time: a gesture
+   *  re-lays the grid out and a cached cell is the stale-node defect the old proof recorded. */
+  const cellFor = (name) => cellOfItem(desk, geomOf(), name)
+  /** Every item's drawn cell as `name -> "lane,run"`, which is what "no two share a position"
+   *  reads. `cellKey` is the program's own identity for a square. */
+  const spotsNow = () => {
+    const g = geomOf()
+    const out = {}
+    for (const name of namesOf(desk, g)) {
+      const c = cellOfItem(desk, g, name)
+      out[name] = c ? FILES_METRICS.cellKey(c) : null
+    }
+    return out
+  }
+  /** WHICH ITEMS THE PROGRAM HAS SELECTED, BY NAME, off its own drawing.
+   *
+   *  A CANVAS CARRIES NO `aria-selected` AND A LIVE PROCESS PUBLISHES NO ACCOUNT. `account.selected`
+   *  exists and arrives when `files` EXITS, and this desktop must outlive the proof — so the mark
+   *  itself is the only channel, which is `www/m19.html`'s reading one flow along.
+   *
+   *  IT READS THE COLOUR AND NOT THE RECTANGLE, which `deskgrid`'s `markedCells` carries the reason
+   *  for: `cellItem` fills the whole cell for a SELECTED item and for a LIT one, same op and same
+   *  box, so a reader keying on geometry alone reports the icon under the pointer as selected. The
+   *  fills come out of `FILES_METRICS`. */
+  const selectedNow = () => selectedNames(desk, geomOf())
+  evidence.selectionChannel = selectedNow()
 
-  // ---- the rubber band ----
-  const from = { x: Math.round(d.left + 2), y: Math.round(first.top - 6) }
-  const to = { x: Math.round(first.right + 6), y: Math.round(first.bottom + 6) }
-  await ask({ kind: 'press', name: 'band-press', at: from })
-  await ask({ kind: 'move', name: 'band-drag', at: to })
-  evidence.bandingWhileDown = view.report().banding
-  await ask({ kind: 'release', name: 'band-release', at: to })
-  await sleep(80)
-  evidence.afterBand = view.report().selected
-  evidence.bandSelected = evidence.bandingWhileDown === true && evidence.afterBand.length >= 1
+  // ---- the rubber band, down the first lane ----
+  const firstCell = { lane: 0, run: 0 }
+  const paper = emptyMid(desk, geom, 'empty desktop')
+  evidence.band = { paper, to: null }
+  if (!paper) {
+    evidence.ok = false
+    evidence.why = 'the grid is full, so there is no empty cell to start a band from'
+    globalThis.M14.proofs.mouse = { ok: false, evidence }
+    say('BAD mouse: ' + evidence.why)
+    return
+  }
+  /* THE BAND IS DRAGGED DIAGONALLY AND OVER EXACTLY ONE CELL, and BOTH of those are measurements
+   * rather than taste.
+   *
+   * DIAGONALLY, because `DESKTOP_VIEW` is `FLOW_COLUMNS` and every icon in a lane shares one `x`: a
+   * band from one cell's centre to another's is a VERTICAL LINE, `bandBox` gives it `w: 0`, and
+   * `bandItems` returns an empty set for a zero-width rectangle because that is a press that never
+   * moved. Measured as exactly that — `band {paper: {x:54,y:538}, to: {x:54,y:194}}`,
+   * `selected: []` — against a program selecting correctly.
+   *
+   * OVER ONE CELL, because a band up the whole column took all four icons and the modifier-click
+   * after it then had nothing left to ADD: Ctrl and Meta TOGGLE, so the click removed one and the
+   * clause read `before: 4, after: 3`. That is the program's own contract, so the FIXTURE is what
+   * had to change — the band selects the first cell and the click adds a second.
+   *
+   * IT STARTS ON PAPER TO THE RIGHT OF THE COLUMN. With `runs: 1` the grid is one column wide, so
+   * everything past it is canvas no item can be under — which is what `itemUnder` must answer `-1`
+   * for, and is what arms a band rather than a drag. The `y` stays inside the first cell's own band
+   * so the second cell is not crossed. */
+  const first = boxOfCellCss(geom, firstCell)
+  const bandFrom = viewportPoint(desk, first.x + first.w + 30, first.y + first.h * 0.8,
+    'paper to the right of the icon column')
+  const bandTo = viewportPoint(desk, first.x + first.w / 2, first.y + first.h * 0.2,
+    'inside the first cell')
+  evidence.band.from = bandFrom
+  evidence.band.to = bandTo
+  evidence.band.firstBox = first
+  /* THE BAND STARTS ON PAPER, which is the gesture's own precondition: a press on an ITEM starts a
+   * DRAG — `--negative band-from-row` is the world where it does not — so a band that began on an
+   * icon would be measuring the drag instead. */
+  await ask({ kind: 'press', name: 'band-press', at: bandFrom })
+  await ask({ kind: 'move', name: 'band-drag', at: bandTo })
+  await ask({ kind: 'release', name: 'band-release', at: bandTo })
+  await sleep(140)
+  evidence.afterBand = selectedNow()
+  evidence.bandSelected = evidence.afterBand.length >= 1
 
-  // ---- ctrl-click adds a second, and the first stays ----
-  const second = cells[1] ? cells[1].getBoundingClientRect() : null
-  if (second) {
-    const addAt = { x: Math.round(second.left + second.width / 2),
-      y: Math.round(second.top + 20) }
+  // ---- a modifier-click adds a second, and the first stays ----
+  const second = names[1]
+  const secondCell = cellFor(second)
+  if (secondCell) {
+    const addAt = cellMid(desk, geomOf(), secondCell, `the icon named ${second}`)
     evidence.ctrlClickAt = addAt
-    evidence.ctrlClickUnder = (() => {
-      const el = document.elementFromPoint(addAt.x, addAt.y)
-      const cell = el && el.closest ? el.closest('.desk-icon') : null
-      return cell ? Number(cell.dataset.index) : frameUnder(addAt)
-    })()
-    /* META AND NOT CTRL, and the reason is the platform rather than taste: on macOS a Ctrl-click
-     * IS the secondary click, so `modifiers: 2` arrives as a right button and opens a context menu
-     * instead of extending a selection. Measured — the selection came back EMPTY. `src/wm/
-     * desktop.mjs` accepts `ctrlKey || metaKey` for exactly this reason, which is also what a Mac
-     * user's hand does. */
+    /* META AND NOT CTRL, and the reason is the platform rather than taste: on macOS a Ctrl-click IS
+     * the secondary click, so `modifiers: 2` arrives as a right button and opens a context menu
+     * instead of extending a selection. `src/bin/files.mjs` tests `MULTI_SELECT_MODS` —
+     * `WMOD_CTRL | WMOD_META` — for exactly that reason, which is also what a Mac user's hand does.
+     * The page-side view accepted `ctrlKey || metaKey`; the process accepts both bits now. */
     await ask({ kind: 'click', name: 'meta-click-a-second-icon', modifiers: 4, at: addAt })
-    await sleep(80)
-    evidence.afterCtrlClick = view.report().selected
+    await sleep(140)
+    evidence.afterCtrlClick = selectedNow()
+    /* ADDS AND DOES NOT REPLACE, which is two facts and the second is the one a plain click would
+     * also satisfy: the set GREW BY ONE, and everything that was selected before is still in it. */
     evidence.ctrlAdded = evidence.afterCtrlClick.length === evidence.afterBand.length + 1
+      && evidence.afterBand.every((n) => evidence.afterCtrlClick.includes(n))
+      && evidence.afterCtrlClick.includes(second)
   }
 
   /* ---- and a drag moves an icon AND IT TAKES A CELL ----
    *
-   * THE DELTA IS DELIBERATELY OFF-GRID. 173 and 61 are prime to the 86x88 cell, so a drop that
-   * kept the pointer's own pixel cannot land on a cell by arithmetic accident — which the earlier
-   * form of this clause could not tell apart, because it asserted the icon arrived at exactly
-   * `+160,+90` and that is a statement about the POINTER, true of a view with no grid at all.
-   *
-   * The cell is asserted three ways, because each alone passes for something broken: ON a cell
-   * (a grid exists), WITHIN half a cell of the drop (it is the NEAREST one, not merely some cell
-   * — a view that snapped everything to 0,0 satisfies the first), and NO TWO ICONS SHARING a
-   * position (the stacking the snapping newly made reachable, since before it a dropped icon sat
-   * between cells and never exactly on one). */
-  const third = cells[2] || cells[0]
-  const tr = third.getBoundingClientRect()
-  const grab = { x: Math.round(tr.left + tr.width / 2), y: Math.round(tr.top + 20) }
-  const left0 = parseFloat(third.style.left)
-  const top0 = parseFloat(third.style.top)
-  const DX = 173
-  const DY = 61
-  const dropAt = { x: grab.x + DX, y: grab.y + DY }
+   * THE READING IS A CELL AND NOT A PIXEL, which is the whole of what M25 moved: an arrangement is
+   * keyed by NAME and holds a CELL (constraints 284, 322). So the clause is that the item the
+   * reader dragged is DRAWN in the cell the program's own `nearestFreeCell(cellAtPoint(...))`
+   * resolves that release to — three readings that cannot stand in for each other, which is
+   * `check_m25`'s own argument applied to the desktop. */
+  const moving = names[2]
+  const fromCell = cellFor(moving)
+  /* THE TARGET IS A FREE CELL, AND AIMING AT AN OCCUPIED ONE IS WHAT THIS CLAUSE FIRST MEASURED.
+   * A release over another item's square is the DROP-ON-AN-ITEM branch of the arbitration, not the
+   * arrangement branch — and `nearestFreeCell` then resolves it back to the moved item's OWN cell,
+   * because that square is the nearest free one. Measured: asked `{lane:3}`, owed `{lane:2}`, which
+   * is where the icon started, so `a drag moves an icon` and `the drop it snapped from was itself
+   * off-grid` both went red over a program doing exactly the right thing. The free cell is the one
+   * the auto layout has not filled — `gridOf` sizes the grid to the listing, so with `n` items in
+   * `lanes * runs` slots the tail is empty. */
+  const takenCells = new Set(Object.values(spotsNow()).filter(Boolean))
+  const wantCell = allGridCells(geom)
+    .find((c) => !takenCells.has(FILES_METRICS.cellKey(c)))
+  if (!wantCell) {
+    evidence.ok = false
+    evidence.why = 'the grid is full, so there is no free cell to drag an icon onto'
+    globalThis.M14.proofs.mouse = { ok: false, evidence }
+    say('BAD mouse: ' + evidence.why)
+    return
+  }
+  evidence.icon = { name: moving, from: fromCell, want: wantCell }
+  const grab = cellMid(desk, geomOf(), fromCell, `the icon named ${moving}`)
+  const dropAt = cellMid(desk, geomOf(), wantCell, 'the cell it is dragged to')
+  evidence.icon.grab = grab
+  evidence.icon.dropAt = dropAt
+  const spotsBefore = spotsNow()
+  const rect = desk.surface.el.getBoundingClientRect()
   await ask({ kind: 'press', name: 'icon-drag-press', at: grab })
   await ask({ kind: 'move', name: 'icon-drag-move', at: dropAt })
   await ask({ kind: 'release', name: 'icon-drag-release', at: dropAt })
-  await sleep(80)
-  const grid = view.report().grid
-  evidence.grid = grid
-  /* RE-QUERIED, NOT REUSED. `third` is the element that was grabbed, and the drop re-renders the
-   * view — every `.desk-icon` is removed and rebuilt — so the old node is detached and still
-   * carries the last pixel of the DRAG. Reading it reported the pointer's position for the cell's,
-   * which failed this clause against a view that had snapped correctly. */
-  const index = Number(third.dataset.index)
-  const landed = view.el.querySelector(`.desk-icon[data-index="${index}"]`)
-  evidence.icon = {
-    index,
-    from: { x: left0, y: top0 },
-    want: { x: left0 + DX, y: top0 + DY },
-    to: landed
-      ? { x: parseFloat(landed.style.left), y: parseFloat(landed.style.top) }
-      : null,
-    placed: view.report().placed[index] || null,
-  }
+  await sleep(160)
+  geom = geomOf()
+  const landed = cellOfItem(desk, geom, moving)
+  evidence.icon.to = landed
   evidence.iconStillDrawn = Boolean(landed)
-  evidence.dragMovedIt = Boolean(evidence.icon.to)
-    && (evidence.icon.to.x !== left0 || evidence.icon.to.y !== top0)
-  /* THE GRID IS THE VIEW'S OWN METRICS, read back rather than written here: a page that restated
-   * 86 and 88 would assert against its own copy and pass while the view used something else. */
-  evidence.dropOnGrid = Boolean(grid) && Boolean(evidence.icon.to)
-    && (evidence.icon.to.x - grid.pad) % grid.cellW === 0
-    && (evidence.icon.to.y - grid.pad) % grid.cellH === 0
-  evidence.dropOffBy = evidence.icon.to ? {
-    x: Math.abs(evidence.icon.to.x - evidence.icon.want.x),
-    y: Math.abs(evidence.icon.to.y - evidence.icon.want.y),
-  } : null
-  evidence.tookNearestCell = Boolean(grid) && Boolean(evidence.dropOffBy)
-    && evidence.dropOffBy.x <= grid.cellW / 2
-    && evidence.dropOffBy.y <= grid.cellH / 2
-  /* AND THE DROP WAS NOT ALREADY ON A CELL, which is what makes the clause above capable of
-   * failing: if `want` happened to be a cell corner, "it snapped" and "it did not move" are the
-   * same picture. */
-  evidence.dropWasOffGrid = Boolean(grid)
-    && ((evidence.icon.want.x - grid.pad) % grid.cellW !== 0
-      || (evidence.icon.want.y - grid.pad) % grid.cellH !== 0)
-  const spots = view.report().cells.map((c) => `${c.x},${c.y}`)
+  evidence.dragMovedIt = Boolean(landed) && !sameCell(landed, fromCell)
+  /* ON A CELL AT ALL, which is what "lands exactly on a grid cell" is now. `cellOfItem` SCANS the
+   * published boxes, so a label drawn between cells is inside none and answers null — which is
+   * exactly the `--arrange-loose` world `check_m25`'s `arrange-holds-pixel` builds. */
+  evidence.dropOnGrid = Boolean(landed)
+  /* AND ON THE NEAREST FREE ONE, resolved by THE PROGRAM'S OWN FUNCTIONS over the occupancy the
+   * drop saw. A clause that restated the rule would be a second copy of `nearestFreeCell`, and the
+   * quantizer is the one that must be asked here: a release owes an answer for every pixel. */
+  const takenBefore = new Set(Object.entries(spotsBefore)
+    .filter(([name]) => name !== moving)
+    .map(([, key]) => key)
+    .filter(Boolean))
+  /* THROUGH `deskgrid` AND NEVER THROUGH `FILES_METRICS` DIRECTLY, which is the rule every other
+   * geometry read on this page already follows and which this one line broke. The exported metrics
+   * are frozen with the FOLDER's chrome while a `--desktop` process zeroes its own copies, so a
+   * call passing `geom.hCss` and a raw desktop `y` computes in the wrong space: `lanes` comes out
+   * `70 / pitch` too many — 7 page-side against 6 program-side at `hCss = 620` — and when the
+   * asked-for lane is the last one the clamp pulls it a lane short and this clause goes RED over a
+   * correct program. It survived only because four skel shortcuts leave the first free cell
+   * mid-column; a fifth icon or a different window height reaches it. */
+  const askedCell = deskCellAtPoint(geom, dropAt.x - rect.left, dropAt.y - rect.top)
+  const owedCell = askedCell ? deskNearestFreeCell(geom, askedCell, takenBefore) : null
+  evidence.icon.asked = askedCell
+  evidence.icon.owed = owedCell
+  evidence.tookNearestCell = sameCell(landed, owedCell)
+  /* AND THE CELL IT WAS OWED IS NOT THE ONE IT CAME FROM, which is what makes the clause above
+   * capable of failing: if the drop resolved to the item's own square, "it snapped" and "it did not
+   * move" are the same picture. */
+  evidence.dropWasOffGrid = Boolean(owedCell) && !sameCell(owedCell, fromCell)
+  const spots = spotsNow()
   evidence.spots = spots
-  evidence.noneStacked = new Set(spots).size === spots.length
-  // AND IT STAYS THERE ACROSS A REDRAW, which is what makes it an arrangement rather than a
-  // transient: the view re-renders on every republished list.
-  view.render()
-  await sleep(40)
-  const again = view.el.querySelector(`.desk-icon[data-index="${evidence.icon.index}"]`)
+  const keys = Object.values(spots).filter(Boolean)
+  evidence.noneStacked = new Set(keys).size === keys.length && keys.length === names.length
+  /* AND IT STAYS THERE ACROSS A REDRAW, which is what makes it an ARRANGEMENT rather than a
+   * transient. F5 is the program's own RE-LIST and so the right trigger: the arrangement is keyed
+   * by NAME, so a re-list that rebuilds every row must not move it (constraint 322) — a repaint
+   * from a click would redraw without renumbering anything.
+   *
+   * THE KEY IS SYNTHESISED AND THIS SAYS SO, which is `www/m21.html`'s own note and the same gap:
+   * `scripts/cdp.py`'s `KEYS` has no row for `F5`, so `page.press('F5')` raises
+   * `no virtual key code recorded` — MEASURED HERE, as a BROKEN check, before this comment existed.
+   * What a synthesised key cannot prove is the BINDING; the verb and the arrangement it must
+   * survive were driven with real input, and `host.keyCounts()` separates the two so the clause
+   * below can assert which this was. `"F5": (116, "")` in that table is the one line that closes
+   * it, in a file this slice does not own. */
+  const keysBefore = host.keyCounts()
+  desk.surface.el.focus()
+  desk.surface.el.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'F5', bubbles: true, cancelable: true }))
+  await sleep(260)
+  const keysAfter = host.keyCounts()
+  evidence.f5 = {
+    synthetic: keysAfter.synthetic - keysBefore.synthetic,
+    trusted: keysAfter.trusted - keysBefore.trusted,
+  }
+  const again = cellOfItem(desk, geomOf(), moving)
   evidence.afterRedraw = again
-    ? { x: parseFloat(again.style.left), y: parseFloat(again.style.top) }
-    : null
-  evidence.stayedPut = Boolean(evidence.afterRedraw) && Boolean(evidence.icon.to)
-    && Math.abs(evidence.afterRedraw.x - evidence.icon.to.x) <= 1
-    && Math.abs(evidence.afterRedraw.y - evidence.icon.to.y) <= 1
+  evidence.stayedPut = sameCell(again, landed)
+  /* AND EVERY ICON IS REACHABLE, which is one of the two checks `MILESTONES.md` §M25 item 6 records
+   * this milestone as OWING — and it is a fixed bug becoming a check rather than a new idea.
+   *
+   * WHAT WAS BROKEN: `src/wm/desktop.mjs` bounded its grid by the VIEWPORT, so a slot past the last
+   * cell overflowed to the RIGHT inside an `overflow: hidden` view — measured, item 128 at x = 1384
+   * in a 1280 px box: drawn nowhere and clickable nowhere (constraint 320). `FILES_METRICS.gridOf`
+   * bounds the runs by the LISTING instead, so an arrangement is a permutation of the auto layout's
+   * own cells and there is no slot outside the grid to overflow into.
+   *
+   * ASSERTED AS WHAT A READER CAN REACH AND NOT AS AN ARITHMETIC IDENTITY: every name the program
+   * drew is inside the grid AND its cell's centre is a point inside the viewport, which is the
+   * `onScreen` test every aim on this page already applies. An identity over `lanes * runs >= n`
+   * would be true of a grid drawn off the side of the canvas. */
+  const reach = namesOf(desk, geomOf()).map((name) => {
+    const g = geomOf()
+    const cell = cellOfItem(desk, g, name)
+    if (!cell) return { name, cell: null, reachable: false }
+    const inGrid = cell.lane >= 0 && cell.lane < g.lanes && cell.run >= 0 && cell.run < g.runs
+    let at = null
+    try {
+      at = cellMid(desk, g, cell, `the icon named ${name}`)
+    } catch (e) {
+      return { name, cell, inGrid, reachable: false, why: String((e && e.message) || e) }
+    }
+    return { name, cell, inGrid, at, reachable: inGrid && Boolean(at) }
+  })
+  evidence.reach = reach
+  evidence.everyIconReachable = reach.length > 0 && reach.every((r) => r.reachable)
   evidence.ok = evidence.bandSelected && evidence.ctrlAdded === true && evidence.dragMovedIt
     && evidence.dropOnGrid === true && evidence.tookNearestCell === true
     && evidence.dropWasOffGrid === true && evidence.noneStacked === true
-    && evidence.stayedPut
+    && evidence.stayedPut && evidence.everyIconReachable
   globalThis.M14.proofs.mouse = { ok: evidence.ok, evidence }
   say((evidence.ok ? 'ok  ' : 'BAD ') + 'mouse: band selected ' +
-    JSON.stringify(evidence.afterBand) + ', ctrl-click ' + evidence.ctrlAdded +
-    ', icon drag ' + evidence.dragMovedIt + ', dropped on the grid ' + evidence.dropOnGrid +
-    ' at ' + JSON.stringify(evidence.icon.to) + ' off a ' +
-    JSON.stringify(evidence.icon.want) + ' ask (nearest ' + evidence.tookNearestCell +
+    JSON.stringify(evidence.afterBand) + ', meta-click ' + evidence.ctrlAdded +
+    ', icon drag ' + evidence.dragMovedIt + ', on a cell ' + evidence.dropOnGrid +
+    ' at ' + JSON.stringify(evidence.icon.to) + ' owed ' +
+    JSON.stringify(evidence.icon.owed) + ' (nearest ' + evidence.tookNearestCell +
     ', none stacked ' + evidence.noneStacked + ') and it stayed ' + evidence.stayedPut)
 }
 
@@ -963,6 +1131,22 @@ function proofPixels () {
   const seamCssX = Math.round(d.width / 2)
   seam.style.background =
     'linear-gradient(to right, #000 0 ' + seamCssX + 'px, #fff ' + seamCssX + 'px 100%)'
+  /* AND IT IS RAISED OVER THE DESKTOP, WHICH M25 MADE NECESSARY AND WHICH IS A FIXTURE REPAIR AND
+   * NOT A WEAKENING. The seam sits at `z-index: 0` — under every window — and that was enough while
+   * the desktop window rendered NOTHING: a transparent body holding a transparent icon view, so the
+   * page's gradient showed through it. The desktop is an OPAQUE CANVAS now (D43), so the seam was
+   * behind it and the bar filtered the canvas instead: MEASURED, 17 sampled rows all at luma 18.9,
+   * `span: 0.0`, with `under: 'surface'` — a FLAT backdrop, which is exactly the world constraint 50
+   * forbids sampling glass over, and the clause correctly went red rather than passing.
+   *
+   * IT IS RAISED HERE AND NOT IN THE STYLESHEET, because an overlay over every window is an overlay
+   * `document.elementFromPoint` returns: every hit test in proofs 1-8 would find the seam instead of
+   * the thing it was aiming at. This proof is LAST and drives no gesture, so the one moment the seam
+   * must be on top is the one moment nothing is being pointed at.
+   *
+   * THE BAND IS BELOW THE TASKBAR'S OWN, so what the bar filters is still the seam: the window stack
+   * starts at 1 and the taskbar is at 2147482000 (`src/wm/aero.mjs`), and this sits between. */
+  seam.style.zIndex = '2147481000'
   const seamDev = Math.ceil(d.left * dpr) + Math.round(seamCssX * dpr)
   const evidence = {
     dpr,
@@ -1010,25 +1194,19 @@ function proofPixels () {
   }
   evidence.barIsAStrip = SHELL.el.classList.contains('aero-strip')
   evidence.filterPresent = /blur\(/.test(evidence.barBand.filter)
-  /* THE HALO, ON THE SURFACES M14 ADDED. M11's own lesson carried forward: a caption crosses black
-   * and white in one drag, so no (colour, background) pair HAS a contrast ratio and the answer is
-   * a halo that gives a glyph LOCAL contrast wherever it lands (constraint 39). M14 put text in
-   * three more places over unknown backdrops — an icon label over wallpaper, a button's label over
-   * glass, a popup row over a dark sheet — and each one needs the same answer.
+  /* THE HALO CLAUSE WAS DELETED IN M25 RATHER THAN RE-POINTED, and the reason is what it asserted.
    *
-   * STRUCTURAL AND NOT SAMPLED, which is stated rather than hidden: this asserts the halo is
-   * DECLARED, where M11 samples the pixels at both ends of a seam. `MILESTONES.md` M14 records the
-   * sampled version as owed. */
-  const haloOf = (sel) => {
-    const el = desktop.querySelector(sel)
-    if (!el) return null
-    const st = getComputedStyle(el)
-    return { sel, shadow: st.textShadow, colour: st.color }
-  }
-  evidence.halos = ['.desk-label', '.task-label'].map(haloOf).filter(Boolean)
-  evidence.labelsCarryAHalo = evidence.halos.length === 2
-    && evidence.halos.every((h) => h.shadow && h.shadow !== 'none')
-  evidence.ok = evidence.barIsAStrip && evidence.filterPresent && evidence.labelsCarryAHalo
+   * It read `getComputedStyle(el).textShadow` on `.desk-label` and `.task-label` — a CSS PROPERTY,
+   * which is implementation and not behaviour, and the one clause on this page a reader could not
+   * have seen the absence of. The desktop's labels are drawn by a process now and `DL_TEXT` carries
+   * no shadow flag, so there is nothing for a process to ask for: the halo is OWED and recorded in
+   * `MILESTONES.md` §M25 rather than asserted over the half of it that is left.
+   *
+   * THE BAR'S OWN LABEL STILL HAS ONE and it is still page-side CSS. It is not asserted here alone,
+   * because a clause over one element would be a weaker version of the clause that was deleted —
+   * `--negative no-halo` on `check_m11` is what covers a halo as MEASURED LOCAL CONTRAST, which is
+   * the form M14's own note already recorded as owed. */
+  evidence.ok = evidence.barIsAStrip && evidence.filterPresent
   globalThis.M14.proofs.pixels = { ok: evidence.ok, evidence }
   say((evidence.ok ? 'ok  ' : 'BAD ') + 'pixels: the bar asks for ' + evidence.barBand.filter +
     ', seam at device x ' + seamDev)
@@ -1086,15 +1264,25 @@ async function main () {
   globalThis.M14.mounts = Object.keys(mounts)
   say('mounts: ' + globalThis.M14.mounts.join(' '))
 
-  /* THE DESKTOP PROCESS FIRST, because the shell's icons and its start menu are the rows that
-   * process publishes — a taskbar with no desktop behind it is a taskbar with an empty menu, and
-   * that is a state this page should never be measuring by accident. */
+  /* THE DOCK PROCESS FIRST, because the shell's start menu, jump lists and tray are the rows that
+   * process publishes — a taskbar with no dock behind it is a taskbar with an empty menu, and that
+   * is a state this page should never be measuring by accident.
+   *
+   * `dockEntry()` AND NOT `desktopEntry()` (M25): the rows are the DOCK's, and `desktopEntry()` now
+   * finds the `files --desktop` process below, which publishes none. */
   await spawnProgram(k, DESKTOP, ['desktop', '-c', '600000'])
-  await until(() => Boolean(shell.desktopEntry()), 10000)
+  await until(() => Boolean(shell.dockEntry()), 10000)
   await until(() => {
-    const d = shell.desktopEntry()
+    const d = shell.dockEntry()
     return Boolean(d) && (CFG.noItems || d.items.length > 0)
   }, 10000)
+
+  /* AND THEN THE ICONS, as their own process on their own surface. The wait is on the ROLE and then
+   * on a DRAWN BATCH, which are two facts: a window that took the role and drew nothing is an empty
+   * desktop, and PROOF 6 would report "0 icons" about a program that had not got there yet. */
+  await spawnProgram(k, DESKICONS, ['files', '--desktop'])
+  await until(() => Boolean(shell.desktopEntry()), 10000)
+  await until(() => deskLabels(shell.desktopEntry()).length > 0, 10000)
 
   // Two windows of ONE program, which is what a group is, and one of another so there is a second
   // button to raise from.

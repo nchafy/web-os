@@ -403,7 +403,7 @@ import {
   WKEY_LEFT, WKEY_RIGHT, WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END,
   WKEY_PAGE_UP, WKEY_PAGE_DOWN,
   WKEY_F2, WKEY_F5, WKEY_DELETE,
-  WMOD_ALT, WMOD_CTRL, WMOD_SHIFT,
+  WMOD_ALT, WMOD_CTRL, WMOD_SHIFT, WMOD_META,
   WROLE_DESKTOP,
   WITEM_CONTEXT, WITEM_SEPARATOR, WITEM_DISABLED, WITEM_CONTAINER,
   WICON_GENERIC, WICON_FOLDER, WICON_TRASH,
@@ -458,6 +458,22 @@ const PRINTABLE_LO = 0x20;
 const PRINTABLE_HI = 0x7e;
 
 const POLL_MS = 200;
+/**
+ * HOW LONG THIS PROCESS PARKS BEFORE IT GIVES UP, and it is a DEFAULT and not a limit.
+ *
+ * Five minutes is right for a FOLDER WINDOW a reader opened and will close. It is wrong for the
+ * DESKTOP, which `--desktop` makes this program, and the difference is not cosmetic: the event loop
+ * breaks out of `for(;;)` at the ceiling, the process exits, and `reapPid` takes its window and its
+ * surface with it. A reader who left the tab for five minutes came back to bare wallpaper — no
+ * icons, no selection, no right-click menu, and NO ERROR ANYWHERE, because exiting at a declared
+ * ceiling is this program working as designed.
+ *
+ * NO REGISTERED CHECK CAN SEE IT. The suite's longest check is about 93 s, so a 300 s ceiling is
+ * past every one of them: the whole suite and its inversion stay green while the product loses its
+ * desktop. That is why the ceiling is an ARGUMENT now — `src/bin/desktop.mjs:351` already defaults
+ * to an hour AND takes `-c` for exactly this reason, and `www/shell.mjs` passes
+ * `LIVE_CEILING_MS` to every long-lived program. A desktop is meant to outlive the reader.
+ */
 const CEILING_MS = 300000;
 
 /* THERE IS NO DEFAULT DIRECTORY CONSTANT HERE. It was `/usr/share` — a READ-ONLY provider mount,
@@ -923,6 +939,20 @@ const VIEW_SMALL = "small";
 const VIEW_LIST = "list";
 const VIEW_DETAILS = "details";
 const VIEW_TILES = "tiles";
+const VIEW_DESKTOP = "desktop";
+
+/**
+ * THE MODIFIERS THAT TOGGLE ONE ROW INTO A SELECTION, as one mask.
+ *
+ * TWO BITS BECAUSE TWO PLATFORMS. Ctrl is the modifier everywhere; on macOS a Ctrl+click IS the
+ * secondary click, so a reader there presses Command and `src/wm/winhost.mjs` sets `WMOD_META`.
+ * `src/wm/desktop.mjs`'s press handler tested `ctrlKey || metaKey` for the same reason, and this is
+ * that rule surviving the move into the process.
+ *
+ * IT IS THE SELECTION'S MASK AND NOT A GENERAL "ACCELERATOR" ONE. `effectFor`'s COPY modifier and
+ * the Ctrl+wheel view slider stay Ctrl-only: Command means neither of those in any file manager.
+ */
+const MULTI_SELECT_MODS = WMOD_CTRL | WMOD_META;
 
 /** The gutter between two cells, CSS px. Both axes, so a grid's spacing does not depend on which
  *  way it flows. `ROW_GAP` is the `rows` flow's own and stays what it was. */
@@ -939,6 +969,10 @@ const LABEL_H = 16;
  * THE ORDER IS THE SLIDER'S, largest first, which is Windows' own order in the View menu and the
  * direction Ctrl+wheel steps: a wheel AWAY from the reader makes the icons bigger. Adding a mode is
  * adding a row here and nothing else (CLAUDE.md: adding the next case should be adding data).
+ *
+ * SO MEMBERSHIP OF THIS ARRAY IS WHAT MAKES A MODE OFFERABLE, and `DESKTOP_VIEW` below is outside it
+ * for exactly that reason (D43's amendment): it is reachable by id and the slider never reaches it.
+ * A row added here is offered to every folder window.
  *
  * `thumbs` IS R26'S SCOPE AND NOT A PREFERENCE. The PRD says "thumbnails at Medium icons and
  * larger", which is Windows' own rule: Details, Small icons and List show the TYPE ICON, because a
@@ -967,6 +1001,38 @@ const VIEWS = Object.freeze([
 ]);
 
 /**
+ * THE EIGHTH ROW, AND IT IS DELIBERATELY NOT IN `VIEWS` (D43's amendment, 2026-12-03).
+ *
+ * `VIEWS` IS THE SLIDER. Its declared order IS what Ctrl+wheel steps through and what the View menu
+ * lists, so a desktop row inside it would offer every folder window a mode that means nothing there
+ * — and the honest way to keep that property is for the array not to contain the row, rather than
+ * for each reader to filter it out. `VIEW_BY_ID` below is `VIEWS` PLUS this one, so `--view desktop`
+ * resolves and the slider never reaches it.
+ *
+ * WHY THIS COMBINATION EXISTS AND NO `VIEWS` ROW HAS IT: the desktop fills DOWN a column, which is
+ * `FLOW_COLUMNS`' order and the List's, with a 48 px icon and the label BELOW it — and `List` is the
+ * only `FLOW_COLUMNS` row, with a 16 px glyph and the label beside. `flow` and `below` are
+ * orthogonal in this file (`cellHOf` reads `below`; every `FLOW_COLUMNS` branch is lane/run
+ * transposition and reads it nowhere), so the pairing is data the geometry already supports.
+ *
+ * `cellH` IS NOT DECLARED HERE EITHER, which costs the desktop 2 px of vertical pitch and is the
+ * price of one grid. `cellW: 80` makes the horizontal pitch `80 + CELL_GAP` = 86, which is
+ * `src/wm/aero.mjs`'s `ICON_CELL_W` exactly; the vertical comes out `48 + 2 * LABEL_H + CELL_GAP` =
+ * 86 against `ICON_CELL_H`'s 88, and the derivation cannot reach 88 at any line count
+ * (1 -> 70, 2 -> 86, 3 -> 102). Declaring a `cellH` to buy those two pixels would reintroduce the
+ * second definition D43 exists to remove.
+ *
+ * `thumbs: false` IS THE SPEC'S SILENCE WRITTEN DOWN. D43's amendment names five fields and not
+ * this one, and an absent field is falsy — `thumbCellCss` is `view.thumbs ? view.icon : 0` — so
+ * declaring it changes no behaviour and only stops this being the one row in the file a reader has
+ * to infer a field for.
+ */
+const DESKTOP_VIEW = Object.freeze({
+  id: VIEW_DESKTOP, label: "Desktop", flow: FLOW_COLUMNS,
+  icon: 48, cellW: 80, thumbs: false, lines: 2, below: true,
+});
+
+/**
  * id -> row. A mode named by argv or by a remembered folder is looked up here and an unknown one
  * is refused by name rather than silently defaulted.
  *
@@ -974,10 +1040,10 @@ const VIEWS = Object.freeze([
  * object inherits `Object.prototype`, so `VIEW_BY_ID["toString"]` is a FUNCTION — truthy — and
  * `--view toString` passed the usage guard, became `view`, and gave `cellHOf` a row with no `flow`
  * and no `icon`: a NaN geometry and a window that draws nothing, from an argument the guard was
- * written to refuse by name. A prototype-less map has no key but the seven.
+ * written to refuse by name. A prototype-less map has no key but the eight.
  */
 const VIEW_BY_ID = Object.freeze(Object.assign(Object.create(null),
-  Object.fromEntries(VIEWS.map((v) => [v.id, v]))));
+  Object.fromEntries([...VIEWS, DESKTOP_VIEW].map((v) => [v.id, v]))));
 
 /** THE MODE A WINDOW OPENS IN, and it is Details for the reason every file manager opens in it: it
  *  is the only mode that shows a date, a type and a size, which is what a reader opening a folder
@@ -1851,6 +1917,26 @@ const MENU_PAD = 4;
  * `bandBox` and `bandRows` are here for the same reason again: which rows a rubber band took is
  * an intersection, and a driver restating it is a driver asserting the wrong set.
  */
+/**
+ * THE THREE FILLS A ROW OR A CELL CAN WEAR — declared HERE and not in the palette below with the
+ * rest of the colours, which makes this the one thing in this file positioned by a language rule
+ * rather than by its subject.
+ *
+ * `FILES_METRICS` IS AN OBJECT LITERAL EVALUATED AT MODULE LOAD, so every `const` it names must
+ * already be initialised. Declared in the palette these are in their temporal dead zone and the
+ * module throws `Cannot access 'SELECT_FILL' before initialization` on import — measured on the
+ * first run after they were exported, not reasoned about. That is constraint 301's rule at another
+ * door: an entry point goes below every declaration it reads.
+ *
+ * WHY THEY ARE EXPORTED AT ALL is in the export's own note: a grid cell's SELECTED mark and its LIT
+ * mark are the same op at the same rectangle, so the colour is the only thing that tells them apart
+ * and a driver outside the process must be able to ask rather than restate. A selected DIRECTORY
+ * wears its own, because a folder is the one row whose kind is visible without text.
+ */
+const SELECT_FILL = 0x9fd4a8ff;
+const SELECT_FILL_DIR = 0xe8aa3cff;
+const LIT_FILL = 0x1e2630ff;
+
 export const FILES_METRICS = Object.freeze({
   ROW_H, ROW_GAP, ROW_STRIDE, PAD, HEAD_H, VIEW_TOP, FOOT_H, NAME_X, GLYPH_W, TEXT_PX, FOCUS_INSET,
   // The chrome bands for EITHER role. The frozen fields above are the FOLDER numbers;
@@ -1918,6 +2004,22 @@ export const FILES_METRICS = Object.freeze({
   MONO_ADVANCE_PER_PX,
   crumbSegments, crumbHit,
   searchMatch, SEARCH_MAX_DEPTH, SEARCH_MAX_ENTRIES, SEARCH_CHUNK,
+  /* M25. THE TWO FILLS A CELL CAN WEAR, so a driver can read a SELECTION off a drawn grid.
+   *
+   * IT IS THE ONE FACT A GRID'S SELECTION CANNOT BE READ WITHOUT. In the `rows` flow the two marks
+   * are different OPS — `detailRow` strokes a selected row and fills a lit one, which is why
+   * `www/m19.html` tells them apart by `DL_FILL_RECT` against `DL_STROKE_RECT` and needs no colour.
+   * `cellItem` fills the WHOLE CELL for both, at the same rectangle, so the colour is the only
+   * difference there is: a driver that read "a fill at the cell box" would report a hovered icon as
+   * a selected one.
+   *
+   * THREE AND NOT TWO, because a selected DIRECTORY wears its own fill — a folder is the one row
+   * whose kind is visible without text, and `SELECT_FILL_DIR` is that rule applied to the mark.
+   *
+   * EXPORTED RATHER THAN RESTATED for `HEADER_MID`'s reason: a page holding `0x9fd4a8ff` is a page
+   * asserting against a colour this program may change, and the symptom is a selection clause that
+   * silently reads zero. */
+  SELECT_FILL, SELECT_FILL_DIR, LIT_FILL,
 });
 
 const PAPER = 0x12161cff;
@@ -1936,8 +2038,6 @@ const INK_DIM = 0x97a1afff;
 const INK_SELECTED = 0x0b1118ff;
 const HEAD_INK = 0xbcc8d6ff;
 const HEAD_RULE = 0x2a313bff;
-const SELECT_FILL = 0x9fd4a8ff;
-const SELECT_FILL_DIR = 0xe8aa3cff;
 /** A DIRECTORY'S BAND, which is a kind rather than a format: amber, because that is the colour the
  *  shell's folder icon is drawn in (`src/wm/icons.mjs`) and a reader should see one thing. */
 const BAND_DIR = 0xe8aa3cff;
@@ -1956,8 +2056,10 @@ const FOCUS_RING = 0x8fd0ffff;
  * for either would answer for both. This sits UNDER the text and changes no ink at all.
  *
  * ONE STEP OFF `PAPER` AND NO MORE: a hover is a hint that the pointer is here, not a selection.
+ *
+ * DECLARED ABOVE `FILES_METRICS` with the two selection fills rather than here, and the note
+ * there says why it has to be.
  */
-const LIT_FILL = 0x1e2630ff;
 /** THE RUBBER BAND: a translucent wash inside a solid edge, which is what makes a band over a lit
  *  or selected row read as a band over it rather than as a third selection colour. The alpha is the
  *  low byte and `cssColor` is what turns it into a canvas `rgba()` (constraint 224). */
@@ -2048,6 +2150,8 @@ export async function run(env) {
   let noThumbs = false;
   let thumbNoFallback = false;
   let noDrainMs = 0;
+  /** This run's park ceiling. `-c` overrides it; the default is a folder window's. */
+  let ceilingMs = CEILING_MS;
   /**
    * M25's PAIR, and only the second of them is a control.
    *
@@ -2124,6 +2228,23 @@ export async function run(env) {
        * at all: a control whose world is the default world moves no expectation and verifies
        * nothing (CLAUDE.md). */
       if (arg === "--arrange-loose") { arranging = true; arrangeLoose = true; continue; }
+      if (arg === "-c") {
+        // REFUSED AND NOT SILENTLY DEFAULTED, which is `--no-drain`'s rule below and `src/bin/
+        // term.mjs`'s lesson: `Number(x) || d` accepts both `0` and `abc`, so a caller that meant
+        // an hour and mistyped it would get five minutes and no complaint.
+        const raw = args[i + 1];
+        const ms = Number(raw);
+        if (raw === undefined || !Number.isFinite(ms) || ms <= 0) {
+          return {
+            exit: env.std.complain(env, NAME, raw === undefined ? "-c" : String(raw),
+              "-c wants a positive number of milliseconds", env.std.EXIT_USAGE),
+            program: NAME,
+          };
+        }
+        ceilingMs = ms;
+        i += 1;
+        continue;
+      }
       if (arg === "--view") {
         const raw = args[i + 1];
         if (raw === undefined || !VIEW_BY_ID[raw]) {
@@ -2167,7 +2288,16 @@ export async function run(env) {
    * `VIEW_TOP` and `FOOT_H` off the module, so one assignment here reaches all 20 in-process call
    * sites and none of them learns that a role exists. Placed after `getopt` because a run that is
    * about to be refused for a bad option must not have changed anything first. */
-  if (desktop) useDesktopChrome();
+  /* AND THE VIEW GOES WITH THE CHROME, which is the line D43's amendment added. Without it
+   * `openView` stays "" and `view` falls back to `VIEW_DEFAULT` — Details — so a desktop drew a
+   * chrome-less LIST OF ROWS and `--arrange` was a no-op, `cellAtPoint` answering `null` in
+   * `FLOW_ROWS`. HERE AND NOT IN THE FLAG LOOP, so `--desktop --view medium` and
+   * `--view medium --desktop` mean the same thing: the MODE decides, as it does for the chrome, and
+   * a reader cannot half-leave the desktop's grid by argument order. */
+  if (desktop) {
+    useDesktopChrome();
+    openView = VIEW_DESKTOP;
+  }
   /* M19a. AN OPERAND IS THE READER'S WORD AND IS NEVER SECOND-GUESSED: a named directory that is
    * not there must answer ENOENT by name, not be replaced with somewhere that works. The fallback
    * belongs to the case where nobody named one. */
@@ -2177,7 +2307,19 @@ export async function run(env) {
       /* THE BIN IS NAMED HERE AND NOT BY THE CALLER, which is the whole point of `--bin`. An
        * explicit operand still wins: a reader who typed a directory meant it (the rule above). */
       ? { dir: binDirIn(env.std.HOME_DIR), home: false, why: "" }
-      : env.std.sessionDir(env);
+      : desktop
+        /* AND `--desktop` NAMES THE DESKTOP FOLDER, for `--bin`'s reason exactly: the row that
+         * launches this says WHAT, and where that is stays in one place. `std.desktopDir` is that
+         * place (M25, D43) — `src/bin/desktop.mjs` creates the directory and copies the base's skel
+         * into it, this draws its entries, and neither spells `"Desktop"`.
+         *
+         * WITHOUT THIS LINE A DESKTOP SHOWS THE SESSION ROOT: `sessionDir` answers `/Users/Default`,
+         * whose entries are `bin`, `include`, `lib`, `share`, `skel` and `Desktop` — the base's
+         * install tree drawn as a reader's desktop, which is a different (and wrong) picture rather
+         * than an error. An explicit operand still wins, so `files --desktop /usr/bin` is a desktop
+         * showing `/usr/bin`, which is what a reader who typed it asked for. */
+        ? env.std.desktopDir(env)
+        : env.std.sessionDir(env);
   if (opened.why) {
     env.std.warn(env, `${NAME}: no session tree (${opened.why}), opening ${opened.dir}, `
       + "which is the base's own data directory and is READ-ONLY");
@@ -2629,7 +2771,17 @@ export async function run(env) {
    * ordinary state rather than a mistake. So the window opens and `relist`'s `0 items` header is
    * where the same fact is met — the behaviour the note already describes for a navigated-into
    * empty directory. */
-  if (rows.length === 0 && !openBin) {
+  /* AND `--desktop` IS THE SAME EXCEPTION FOR THE SAME REASON, which the note above already states
+   * rather than one this adds: a desktop is a PLACE a reader is looking at and an empty one is its
+   * ordinary state — a reader who deleted every shortcut deleted them (constraint 28) and must
+   * still have a desktop to put the next thing on.
+   *
+   * MEASURED AS A PRODUCT DEFECT AND NOT PREDICTED. `scripts/check.py --negative no-skel` suppresses
+   * the skel copy, so `~/Desktop` is created and left empty — and the landing page came out
+   * `state: error`, `no process took WROLE_DESKTOP within 10000 ms`, with the program's own account
+   * reading `{"exit":1,"why":"","dir":"/Users/Default/Desktop","rows":0}`. No desktop at all, not an
+   * empty one, from a refusal written for a typed operand. The control is what found it. */
+  if (rows.length === 0 && !openBin && !desktop) {
     return {
       exit: env.std.complain(env, NAME, dir, "this directory is empty"), program: NAME,
       ...account,
@@ -3929,174 +4081,192 @@ export async function run(env) {
      *
      * THE SELECTION COUNT IS A SEPARATE RUN so neither reading can be mistaken for the other by
      * something matching text — and `N selected` matches neither of that page's two regexes. */
-    const drawn = clipRect ? (order ? order.length : Math.max(0, last - first + 1)) : 0;
-    /* M25. AN ARRANGED VIEW SAYS A COUNT AND NOT A RANGE, because the items on screen are a SET and
-     * `3-12 of 40` would claim every index between them. The unarranged sentence is untouched, which
-     * is what `www/m18.html`'s `positionLine` reads. */
-    const place = maxScroll() > 0 && drawn > 0
-      ? (order ? `${drawn} of ${rows.length}` : `${first + 1}-${last + 1} of ${rows.length}`)
-      : `${rows.length} item${rows.length === 1 ? "" : "s"}`;
-    const footY = clientH - FOOT_H + 4;
-    fill(ops, 0, clientH - FOOT_H, clientW, 1, HEAD_RULE);
-    text(ops, place, {
-      x: clientW - PAD - TYPE_INSET, y: footY, size: TEXT_PX - 1, rgba: HEAD_INK,
-      flags: DLT_RIGHT,
-    });
-    /**
-     * M23. THE SELECTION'S COUNT AND ITS SUMMED SIZE — R29's Details pane, in the strip that is
-     * already there rather than in a fourth band.
+    /* A DESKTOP DRAWS NO CHROME, AND SUPPRESSING THE BANDS' HEIGHTS IS NOT THE SAME THING AS
+     * NOT DRAWING THEM. `useDesktopChrome` sets `CRUMB_H`/`HEAD_H`/`FOOT_H` to 0 so the viewport
+     * gets the whole client box (constraint 323), and every run below then drew at a zero-height
+     * band: MEASURED on the landing desktop, 15 text runs where there are 4 icons —
+     * `4 items`, `/`, `Users`, `Default`, `Desktop`, `Search` and `Desktop · sorted by Name` on
+     * top of the first icon row, because `CRUMB_TOP` and the header's `y: PAD` are now inside the
+     * grid and `footY` is `clientH + 4`, off the surface entirely.
      *
-     * THE SUMMED SIZE IS THE ONE THING R29 SAYS ONLY THIS PLACE CAN SHOW: no column holds it,
-     * because a column describes one row. The sum is over the FILES in the selection — a directory's
-     * `st_size` is the size of its own entry table and not the size of what is in it (`sizeText`
-     * says the same thing for the cell), so folders are counted as items and not as bytes, and the
-     * statement says which: `3 selected · 2 files, 5 KB`.
+     * SO THE GATE IS THE MODE AND IT IS HERE, at the one place the chrome is emitted, rather than
+     * at each of the three blocks: a desktop is a folder visualized and an address strip, a column
+     * header and a status footer are a WINDOW's furniture (D43). `cols` is defined above this
+     * block and read by `detailRow` below it, so it stays outside.
      *
-     * A SEARCH SAYS WHAT IT LOOKED AT AND WHAT IT COST, which is R31's own requirement spelled as a
-     * sentence a reader can read: the query, how many matched of how many, and for a WALK the
-     * directories read and the entries seen. The free filter reports zero for both, which is the
-     * distinction — one costs no syscall and the other costs one `readdir` per directory.
-     */
-    if (query !== "" || walk) {
-      const cost = account.searchCost;
-      const said = walk
-        ? `searching "${query}" — ${cost.dirsRead} dir(s), ${cost.entriesSeen} entries`
-        : (cost.entriesSeen > 0
-          ? `"${query}" — ${rows.length} of ${cost.entriesSeen} under ${dir}`
-            + `${cost.why ? ` (${cost.why})` : ""}`
-          : `"${query}" — ${rows.length} of ${allRows.length} here`);
-      text(ops, said, {
-        x: PAD, y: footY, size: TEXT_PX - 1, rgba: HEAD_INK,
-        flags: DLT_ELLIPSIS, maxWidth: Math.max(1, clientW - PAD * 2 - 140),
+     * IT ALSO MAKES THE DRAWING READABLE FROM OUTSIDE. `www/deskgrid.mjs` names an item by its
+     * label run, and a breadcrumb segment called `Default` beside a shortcut called `Default` is
+     * two runs with one name — which that module drops rather than resolves. */
+    if (!desktop) {
+      const drawn = clipRect ? (order ? order.length : Math.max(0, last - first + 1)) : 0;
+      /* M25. AN ARRANGED VIEW SAYS A COUNT AND NOT A RANGE, because the items on screen are a SET and
+       * `3-12 of 40` would claim every index between them. The unarranged sentence is untouched, which
+       * is what `www/m18.html`'s `positionLine` reads. */
+      const place = maxScroll() > 0 && drawn > 0
+        ? (order ? `${drawn} of ${rows.length}` : `${first + 1}-${last + 1} of ${rows.length}`)
+        : `${rows.length} item${rows.length === 1 ? "" : "s"}`;
+      const footY = clientH - FOOT_H + 4;
+      fill(ops, 0, clientH - FOOT_H, clientW, 1, HEAD_RULE);
+      text(ops, place, {
+        x: clientW - PAD - TYPE_INSET, y: footY, size: TEXT_PX - 1, rgba: HEAD_INK,
+        flags: DLT_RIGHT,
       });
-    } else if (sel.size > 0) {
-      const files = [...sel].filter((n) => n < rows.length && !rows[n].dir);
-      const bytes = files.reduce((n, at) => n + (Number(rows[at].size) || 0), 0);
-      text(ops, `${sel.size} selected`
-        + (files.length > 0
-          ? ` · ${files.length} file${files.length === 1 ? "" : "s"}, `
-            + `${bytes > 0 ? Math.max(1, Math.ceil(bytes / 1024)) : 0} KB`
-          : ""), {
-        x: PAD, y: footY, size: TEXT_PX - 1, rgba: HEAD_INK,
-        flags: DLT_ELLIPSIS, maxWidth: Math.max(1, clientW - PAD * 2 - 140),
-      });
-    }
-
-    /**
-     * M23. THE ADDRESS STRIP, FIRST AND ALSO BEFORE THE CLIP — the breadcrumb, the search field and
-     * the view button, in that order from the left.
-     *
-     * ONE GEOMETRY WITH THE HIT TEST. Every rectangle here comes out of `crumbSegments` and the two
-     * fixed widths `crumbHit` tests against, so a press lands on the thing a reader is pointing at —
-     * which is `rowTop`'s rule and here it is the whole of R28's "clicking a segment goes there".
-     *
-     * THE TRAIL AND THE PATH FIELD ARE THE SAME RECTANGLE IN TWO STATES, which is R28's dual
-     * nature: the strip either shows the trail or holds the text of the path, never both. The
-     * search field is beside it and keeps its own box, because a reader narrowing a listing has not
-     * stopped needing to know where they are.
-     */
-    fill(ops, 0, CRUMB_TOP, clientW, CRUMB_H - CRUMB_SKIRT, CRUMB_FILL);
-    const stripRoom = Math.max(0, clientW - SEARCH_W - VIEWBTN_W - CRUMB_PAD);
-    if (strip === "path") {
-      /* THE PATH FIELD. MONOSPACED for the reason the rename field is: it is the one family whose
-       * width is predictable from outside the process, so a driver can say where a character is —
-       * and the caret sits at the field's RIGHT EDGE rather than after the text, because a program
-       * cannot measure a string (`detailRow`'s field says the same thing). */
-      stroke(ops, CRUMB_PAD, CRUMB_TOP + 2, Math.max(1, stripRoom - CRUMB_PAD), CRUMB_H - 4,
-        FOCUS_RING);
-      text(ops, stripDraft, {
-        x: CRUMB_PAD * 2, y: CRUMB_TOP + 5, size: TEXT_PX, rgba: INK,
-        flags: DLT_MONO | DLT_ELLIPSIS, maxWidth: Math.max(1, stripRoom - CRUMB_PAD * 3),
-      });
-      fill(ops, stripRoom - CRUMB_PAD * 2, CRUMB_TOP + 4, 1, CRUMB_H - 8, FOCUS_RING);
-    } else {
-      const segs = crumbSegments(dir, clientW);
-      account.crumbs = segs.map((s) => ({ label: s.label, path: s.path, x: s.x, w: s.w }));
-      for (const seg of segs) {
-        if (seg.path === dir || dirKey(seg.path) === dirKey(dir)) {
-          fill(ops, seg.x, CRUMB_TOP + 2, seg.w, CRUMB_H - 4, CRUMB_LIT);
-        }
-        text(ops, seg.elided ? `…${seg.label}` : seg.label, {
-          x: seg.x + CRUMB_PAD, y: CRUMB_TOP + 5, size: TEXT_PX,
-          // THE DIRECTORY A READER IS IN IS THE BRIGHT ONE, and its ancestors are dim: a trail
-          // where every segment looked alike would not say which end of it is here.
-          rgba: dirKey(seg.path) === dirKey(dir) ? INK : INK_DIM,
-          flags: DLT_MONO | DLT_ELLIPSIS, maxWidth: Math.max(1, seg.w - CRUMB_PAD * 2),
+      /**
+       * M23. THE SELECTION'S COUNT AND ITS SUMMED SIZE — R29's Details pane, in the strip that is
+       * already there rather than in a fourth band.
+       *
+       * THE SUMMED SIZE IS THE ONE THING R29 SAYS ONLY THIS PLACE CAN SHOW: no column holds it,
+       * because a column describes one row. The sum is over the FILES in the selection — a directory's
+       * `st_size` is the size of its own entry table and not the size of what is in it (`sizeText`
+       * says the same thing for the cell), so folders are counted as items and not as bytes, and the
+       * statement says which: `3 selected · 2 files, 5 KB`.
+       *
+       * A SEARCH SAYS WHAT IT LOOKED AT AND WHAT IT COST, which is R31's own requirement spelled as a
+       * sentence a reader can read: the query, how many matched of how many, and for a WALK the
+       * directories read and the entries seen. The free filter reports zero for both, which is the
+       * distinction — one costs no syscall and the other costs one `readdir` per directory.
+       */
+      if (query !== "" || walk) {
+        const cost = account.searchCost;
+        const said = walk
+          ? `searching "${query}" — ${cost.dirsRead} dir(s), ${cost.entriesSeen} entries`
+          : (cost.entriesSeen > 0
+            ? `"${query}" — ${rows.length} of ${cost.entriesSeen} under ${dir}`
+              + `${cost.why ? ` (${cost.why})` : ""}`
+            : `"${query}" — ${rows.length} of ${allRows.length} here`);
+        text(ops, said, {
+          x: PAD, y: footY, size: TEXT_PX - 1, rgba: HEAD_INK,
+          flags: DLT_ELLIPSIS, maxWidth: Math.max(1, clientW - PAD * 2 - 140),
         });
-        // THE SEPARATOR IS A CHEVRON OUT OF TWO FILLS, because the display list has no path op —
-        // the same argument the folder glyph and the sort caret are drawn under.
-        if (seg.path !== segs[segs.length - 1].path) {
-          fill(ops, seg.x + seg.w + 1, CRUMB_MID - 3, 1, 3, INK_DIM);
-          fill(ops, seg.x + seg.w + 2, CRUMB_MID, 1, 3, INK_DIM);
+      } else if (sel.size > 0) {
+        const files = [...sel].filter((n) => n < rows.length && !rows[n].dir);
+        const bytes = files.reduce((n, at) => n + (Number(rows[at].size) || 0), 0);
+        text(ops, `${sel.size} selected`
+          + (files.length > 0
+            ? ` · ${files.length} file${files.length === 1 ? "" : "s"}, `
+              + `${bytes > 0 ? Math.max(1, Math.ceil(bytes / 1024)) : 0} KB`
+            : ""), {
+          x: PAD, y: footY, size: TEXT_PX - 1, rgba: HEAD_INK,
+          flags: DLT_ELLIPSIS, maxWidth: Math.max(1, clientW - PAD * 2 - 140),
+        });
+      }
+
+      /**
+       * M23. THE ADDRESS STRIP, FIRST AND ALSO BEFORE THE CLIP — the breadcrumb, the search field and
+       * the view button, in that order from the left.
+       *
+       * ONE GEOMETRY WITH THE HIT TEST. Every rectangle here comes out of `crumbSegments` and the two
+       * fixed widths `crumbHit` tests against, so a press lands on the thing a reader is pointing at —
+       * which is `rowTop`'s rule and here it is the whole of R28's "clicking a segment goes there".
+       *
+       * THE TRAIL AND THE PATH FIELD ARE THE SAME RECTANGLE IN TWO STATES, which is R28's dual
+       * nature: the strip either shows the trail or holds the text of the path, never both. The
+       * search field is beside it and keeps its own box, because a reader narrowing a listing has not
+       * stopped needing to know where they are.
+       */
+      fill(ops, 0, CRUMB_TOP, clientW, CRUMB_H - CRUMB_SKIRT, CRUMB_FILL);
+      const stripRoom = Math.max(0, clientW - SEARCH_W - VIEWBTN_W - CRUMB_PAD);
+      if (strip === "path") {
+        /* THE PATH FIELD. MONOSPACED for the reason the rename field is: it is the one family whose
+         * width is predictable from outside the process, so a driver can say where a character is —
+         * and the caret sits at the field's RIGHT EDGE rather than after the text, because a program
+         * cannot measure a string (`detailRow`'s field says the same thing). */
+        stroke(ops, CRUMB_PAD, CRUMB_TOP + 2, Math.max(1, stripRoom - CRUMB_PAD), CRUMB_H - 4,
+          FOCUS_RING);
+        text(ops, stripDraft, {
+          x: CRUMB_PAD * 2, y: CRUMB_TOP + 5, size: TEXT_PX, rgba: INK,
+          flags: DLT_MONO | DLT_ELLIPSIS, maxWidth: Math.max(1, stripRoom - CRUMB_PAD * 3),
+        });
+        fill(ops, stripRoom - CRUMB_PAD * 2, CRUMB_TOP + 4, 1, CRUMB_H - 8, FOCUS_RING);
+      } else {
+        const segs = crumbSegments(dir, clientW);
+        account.crumbs = segs.map((s) => ({ label: s.label, path: s.path, x: s.x, w: s.w }));
+        for (const seg of segs) {
+          if (seg.path === dir || dirKey(seg.path) === dirKey(dir)) {
+            fill(ops, seg.x, CRUMB_TOP + 2, seg.w, CRUMB_H - 4, CRUMB_LIT);
+          }
+          text(ops, seg.elided ? `…${seg.label}` : seg.label, {
+            x: seg.x + CRUMB_PAD, y: CRUMB_TOP + 5, size: TEXT_PX,
+            // THE DIRECTORY A READER IS IN IS THE BRIGHT ONE, and its ancestors are dim: a trail
+            // where every segment looked alike would not say which end of it is here.
+            rgba: dirKey(seg.path) === dirKey(dir) ? INK : INK_DIM,
+            flags: DLT_MONO | DLT_ELLIPSIS, maxWidth: Math.max(1, seg.w - CRUMB_PAD * 2),
+          });
+          // THE SEPARATOR IS A CHEVRON OUT OF TWO FILLS, because the display list has no path op —
+          // the same argument the folder glyph and the sort caret are drawn under.
+          if (seg.path !== segs[segs.length - 1].path) {
+            fill(ops, seg.x + seg.w + 1, CRUMB_MID - 3, 1, 3, INK_DIM);
+            fill(ops, seg.x + seg.w + 2, CRUMB_MID, 1, 3, INK_DIM);
+          }
         }
       }
-    }
-    /* THE SEARCH FIELD. It is drawn in every strip state, because a query outlives the field being
-     * open — a reader who typed and pressed Enter is still looking at a narrowed listing, and a box
-     * that emptied itself would leave them with no statement of why. */
-    const searchX = clientW - VIEWBTN_W - SEARCH_W;
-    stroke(ops, searchX, CRUMB_TOP + 2, SEARCH_W - CRUMB_PAD, CRUMB_H - 4,
-      strip === "search" ? FOCUS_RING : HEAD_RULE);
-    const inField = strip === "search" ? stripDraft : query;
-    text(ops, inField === "" ? "Search" : inField, {
-      x: searchX + CRUMB_PAD, y: CRUMB_TOP + 5, size: TEXT_PX,
-      rgba: inField === "" ? INK_DIM : INK,
-      flags: DLT_MONO | DLT_ELLIPSIS, maxWidth: SEARCH_W - CRUMB_PAD * 3,
-    });
-    if (strip === "search") {
-      fill(ops, searchX + SEARCH_W - CRUMB_PAD * 2, CRUMB_TOP + 4, 1, CRUMB_H - 8, FOCUS_RING);
-    }
-    /* THE VIEW BUTTON: four cells of a 2x2 grid, which is the picture Windows 7 puts on it. It
-     * steps the view mode, and it exists because Ctrl+wheel is otherwise the only gesture that
-     * reaches one — see `VIEWBTN_W`. */
-    const btnX = clientW - VIEWBTN_W;
-    fill(ops, btnX, CRUMB_TOP + 2, VIEWBTN_W - CRUMB_PAD, CRUMB_H - 4, CRUMB_LIT);
-    for (let q = 0; q < 4; q += 1) {
-      fill(ops, btnX + 4 + (q % 2) * 6, CRUMB_TOP + 7 + Math.floor(q / 2) * 6, 4, 4, HEAD_INK);
-    }
+      /* THE SEARCH FIELD. It is drawn in every strip state, because a query outlives the field being
+       * open — a reader who typed and pressed Enter is still looking at a narrowed listing, and a box
+       * that emptied itself would leave them with no statement of why. */
+      const searchX = clientW - VIEWBTN_W - SEARCH_W;
+      stroke(ops, searchX, CRUMB_TOP + 2, SEARCH_W - CRUMB_PAD, CRUMB_H - 4,
+        strip === "search" ? FOCUS_RING : HEAD_RULE);
+      const inField = strip === "search" ? stripDraft : query;
+      text(ops, inField === "" ? "Search" : inField, {
+        x: searchX + CRUMB_PAD, y: CRUMB_TOP + 5, size: TEXT_PX,
+        rgba: inField === "" ? INK_DIM : INK,
+        flags: DLT_MONO | DLT_ELLIPSIS, maxWidth: SEARCH_W - CRUMB_PAD * 3,
+      });
+      if (strip === "search") {
+        fill(ops, searchX + SEARCH_W - CRUMB_PAD * 2, CRUMB_TOP + 4, 1, CRUMB_H - 8, FOCUS_RING);
+      }
+      /* THE VIEW BUTTON: four cells of a 2x2 grid, which is the picture Windows 7 puts on it. It
+       * steps the view mode, and it exists because Ctrl+wheel is otherwise the only gesture that
+       * reaches one — see `VIEWBTN_W`. */
+      const btnX = clientW - VIEWBTN_W;
+      fill(ops, btnX, CRUMB_TOP + 2, VIEWBTN_W - CRUMB_PAD, CRUMB_H - 4, CRUMB_LIT);
+      for (let q = 0; q < 4; q += 1) {
+        fill(ops, btnX + 4 + (q % 2) * 6, CRUMB_TOP + 7 + Math.floor(q / 2) * 6, 4, 4, HEAD_INK);
+      }
 
-    /* THE HEADER, ALSO BEFORE THE CLIP — which is the whole reason the clip exists. A scrolled
-     * row's top is above the header's baseline, so an unclipped list paints its name over these
-     * words; the check reads the header's pixels back for exactly that reason.
-     *
-     * SINCE M19 IT IS FOUR COLUMN LABELS AND NOTHING ELSE, each over the column it names, with a
-     * wedge on the one the sort is on. A label is what tells a reader the right-hand text is a DATE
-     * and not part of the name, and it is also the thing a press on it sorts — so the labels and
-     * the hit test read one geometry (`columnBoxes`) and cannot disagree about which column a
-     * reader pointed at. There is no scrollbar — a thumb is dragged, and a drag on one would be a
-     * gesture this program cannot route. */
-    /* M23. AND THE COLUMN LABELS BELONG TO THE DETAILS VIEW ALONE, because the columns do: a grid
-     * of icons has no Name column for a label to sit over, and a `Date modified` header above a
-     * row of pictures names nothing. WHAT REPLACES THEM IS A SORT STRIP, not blank paper — the
-     * header band keeps its height in every mode (see `VIEW_TOP`), so the space is there either
-     * way, and a reader in Large icons otherwise has no way at all to see which order they are
-     * looking at. A press on it still sorts, which keeps "a press above the viewport sorts" one
-     * rule in seven modes. */
-    if (view.flow === FLOW_ROWS) {
-      for (const box of cols) {
-        text(ops, box.label, {
-          // The `Name` label keeps the column's own text origin, because the rows' names are there
-          // and a label over its values is the point. The other three have no left text origin of
-          // their own — their cells hang off the right edge — so the label takes the box's left.
-          x: box.key === "name" ? box.textX : box.x + 2,
-          y: PAD,
-          size: TEXT_PX,
-          rgba: HEAD_INK,
+      /* THE HEADER, ALSO BEFORE THE CLIP — which is the whole reason the clip exists. A scrolled
+       * row's top is above the header's baseline, so an unclipped list paints its name over these
+       * words; the check reads the header's pixels back for exactly that reason.
+       *
+       * SINCE M19 IT IS FOUR COLUMN LABELS AND NOTHING ELSE, each over the column it names, with a
+       * wedge on the one the sort is on. A label is what tells a reader the right-hand text is a DATE
+       * and not part of the name, and it is also the thing a press on it sorts — so the labels and
+       * the hit test read one geometry (`columnBoxes`) and cannot disagree about which column a
+       * reader pointed at. There is no scrollbar — a thumb is dragged, and a drag on one would be a
+       * gesture this program cannot route. */
+      /* M23. AND THE COLUMN LABELS BELONG TO THE DETAILS VIEW ALONE, because the columns do: a grid
+       * of icons has no Name column for a label to sit over, and a `Date modified` header above a
+       * row of pictures names nothing. WHAT REPLACES THEM IS A SORT STRIP, not blank paper — the
+       * header band keeps its height in every mode (see `VIEW_TOP`), so the space is there either
+       * way, and a reader in Large icons otherwise has no way at all to see which order they are
+       * looking at. A press on it still sorts, which keeps "a press above the viewport sorts" one
+       * rule in seven modes. */
+      if (view.flow === FLOW_ROWS) {
+        for (const box of cols) {
+          text(ops, box.label, {
+            // The `Name` label keeps the column's own text origin, because the rows' names are there
+            // and a label over its values is the point. The other three have no left text origin of
+            // their own — their cells hang off the right edge — so the label takes the box's left.
+            x: box.key === "name" ? box.textX : box.x + 2,
+            y: PAD,
+            size: TEXT_PX,
+            rgba: HEAD_INK,
+            flags: DLT_BOLD | DLT_ELLIPSIS,
+            maxWidth: Math.max(1, box.w - PAD),
+          });
+          if (box.key === sort.key) sortCaret(ops, box, sort.dir);
+        }
+      } else {
+        const named = COLUMNS.find((c) => c.key === sort.key);
+        text(ops, `${view.label} \u00b7 sorted by ${named ? named.label : sort.key}`, {
+          x: NAME_X, y: PAD, size: TEXT_PX, rgba: HEAD_INK,
           flags: DLT_BOLD | DLT_ELLIPSIS,
-          maxWidth: Math.max(1, box.w - PAD),
+          maxWidth: Math.max(1, clientW - NAME_X - PAD),
         });
-        if (box.key === sort.key) sortCaret(ops, box, sort.dir);
+        sortCaret(ops, { x: PAD, w: GLYPH_W }, sort.dir);
       }
-    } else {
-      const named = COLUMNS.find((c) => c.key === sort.key);
-      text(ops, `${view.label} \u00b7 sorted by ${named ? named.label : sort.key}`, {
-        x: NAME_X, y: PAD, size: TEXT_PX, rgba: HEAD_INK,
-        flags: DLT_BOLD | DLT_ELLIPSIS,
-        maxWidth: Math.max(1, clientW - NAME_X - PAD),
-      });
-      sortCaret(ops, { x: PAD, w: GLYPH_W }, sort.dir);
+      fill(ops, PAD, HEAD_H - 4, clientW - PAD * 2, 1, HEAD_RULE);
     }
-    fill(ops, PAD, HEAD_H - 4, clientW - PAD * 2, 1, HEAD_RULE);
 
     /* FROM HERE DOWN THE LIST IS CLIPPED. No reset follows it: `Surface.replay` resets the clip at
      * the top of every batch (`src/abi.mjs`'s `DL_CLIP` docstring), so a clip is batch-scoped and a
@@ -4694,6 +4864,27 @@ export async function run(env) {
     const next = VIEW_BY_ID[id];
     if (!next) {
       return refuse(String(id), `is not a view (${VIEWS.map((v) => v.id).join(", ")})`);
+    }
+    /* A DESKTOP'S VIEW IS FIXED, AND THIS GUARD IS WHAT MAKES D43'S AMENDMENT HOLD AT RUN TIME.
+     *
+     * `DESKTOP_VIEW` is outside `VIEWS`, so `VIEWS.findIndex` answers -1 for it — and `stepView(by)`
+     * then clamps to index 0 and `cycleView` computes `(-1 + 1) % VIEWS.length`, so BOTH routes land
+     * on Extra large icons. One Ctrl+wheel notch over the desktop would have moved it into a
+     * `FLOW_GRID` mode, reversing the column-first fill order the amendment preserved and leaving a
+     * reader's icons rearranged by a gesture that was asking for a bigger picture. Measured by
+     * reading the two call sites; the arithmetic is -1-in, 0-out at every `by`.
+     *
+     * THE TEST IS THE PROCESS'S MODE AND NOT THE ROW, because what fixes the view is being the
+     * desktop — the same thing that suppresses the chrome. `--view desktop` in an ordinary window is
+     * still a window a reader may switch out of. One guard here rather than one per caller: a route
+     * added later inherits it.
+     *
+     * Windows 7 does step desktop icon sizes on Ctrl+wheel. Offering that here means offering
+     * `FLOW_GRID`, which is the option the amendment rejected; a desktop slider that kept the fill
+     * order would need its own small-to-large family of rows, and that is not this change. */
+    if (desktop && next.id !== view.id) {
+      return refuse(String(id), "is not a view a desktop may take: the desktop's grid is its own "
+        + "(docs/DECISIONS.md D43, amendment)");
     }
     if (next.id === view.id) return false;
     view = next;
@@ -5781,8 +5972,8 @@ export async function run(env) {
   }
 
   for (;;) {
-    if (performance.now() - t0 > CEILING_MS) {
-      account.why = `ceiling ${CEILING_MS} ms reached`;
+    if (performance.now() - t0 > ceilingMs) {
+      account.why = `ceiling ${ceilingMs} ms reached`;
       break;
     }
     /* M23. THE DECODES, BEFORE THE POLL AND NOWHERE ELSE.
@@ -6075,7 +6266,19 @@ export async function run(env) {
              * easy to miss and is asserted on its own: three Ctrl+presses then a Shift+press must
              * range from the third, or the reader's last gesture is not where the next starts.
              *
-             * Neither modifier REPLACES the selection, which is the whole of what they are for. */
+             * Neither modifier REPLACES the selection, which is the whole of what they are for.
+             *
+             * AND META TOGGLES TOO, WHICH IS A PLATFORM FACT AND NOT A CONVENIENCE. On macOS a
+             * Ctrl+click IS the secondary click, so a reader extending a selection presses Command
+             * — `src/wm/winhost.mjs:65` sets `WMOD_META` for it, and the page-side view this
+             * program replaces tested `event.ctrlKey || event.metaKey` in its own press handler and
+             * nowhere else. Accepting only `WMOD_CTRL` is a multi-select that does not work on the
+             * machine this is developed on, with nothing refused anywhere. `MULTI_SELECT_MODS` is
+             * the pair, named once.
+             *
+             * THE PAIR IS THE SELECTION'S ALONE. `effectFor` keeps Ctrl as the COPY modifier and
+             * the Ctrl+wheel slider keeps Ctrl, because Command means neither of those things in
+             * any file manager and widening them would be inventing a gesture. */
             if (ev.mods & WMOD_SHIFT) {
               if (anchor < 0) selectOnly(i);
               else {
@@ -6085,7 +6288,7 @@ export async function run(env) {
                 for (let r = lo; r <= hi; r += 1) sel.add(r);
                 reportSelection();
               }
-            } else if (ev.mods & WMOD_CTRL) {
+            } else if (ev.mods & MULTI_SELECT_MODS) {
               if (sel.has(i)) sel.delete(i);
               else sel.add(i);
               anchor = i;

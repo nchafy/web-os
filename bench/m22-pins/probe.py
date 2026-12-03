@@ -109,7 +109,9 @@ READ = """(async () => {
   const A = await import('/src/abi.mjs')
   const I = globalThis.INDEX || {}
   const shell = I.shell || null
-  const desk = shell ? shell.desktopEntry() : null
+  /* `dockEntry()` (M25): the pins and the tray are rows the DOCK publishes.
+     `desktopEntry()` now finds the `files --desktop` process, which publishes none. */
+  const desk = shell ? shell.dockEntry() : null
   const rows = desk ? desk.items : []
   const r = shell ? shell.report() : null
   const spot = (el) => {

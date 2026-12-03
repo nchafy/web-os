@@ -14,12 +14,19 @@
 
 import { WinHost, setHostControls } from "/src/wm/winhost.mjs";
 import { setGeometryControls } from "/src/wm/window.mjs";
-import { Taskbar, setShellControls } from "/src/wm/taskbar.mjs";
-import { setViewControls } from "/src/wm/desktop.mjs";
+import { Taskbar, setShellControls, inWindowList } from "/src/wm/taskbar.mjs";
 import * as aero from "/src/wm/aero.mjs";
-import { WROLE_DESKTOP } from "/src/abi.mjs";
+/* THE ONE READER OF A DRAWN `files` GRID, and the one aim every driver asks. A desktop's icons are
+ * a process's drawing now (D43), so "which icons are there" and "where is the one called Computer"
+ * have no DOM answer — see `www/deskgrid.mjs`. */
+import {
+  gridOf, labelPoints, namesOf, cellOfItem, cellMid, selectedNames, boxOf,
+} from "/www/deskgrid.mjs";
+import { FILES_METRICS } from "/src/bin/files.mjs";
 import { HOME_DIR } from "/src/libos/std.mjs";
-import { bootKernel, spawnProgram, until, sleep, gestureAsker } from "/www/pagekernel.mjs";
+import {
+  bootKernel, spawnProgram, until, sleep, gestureAsker, resultOf,
+} from "/www/pagekernel.mjs";
 
 /** A desktop is meant to outlive the reader, so its programs get an hour. `src/bin/term.mjs`'s own
  *  comment records why every page spawns with this: the default relay ceiling is 30 s and `term &`
@@ -51,7 +58,33 @@ export const PROGRAMS = Object.freeze({
   desktop: {
     url: "/src/bin/desktop.mjs",
     argv: (ms) => ["desktop", "-c", String(ms)],
-    // It takes `WROLE_DESKTOP`, which is not an app frame and is never placed or counted.
+    // It takes `WROLE_DOCK` — EWMH's `_NET_WM_WINDOW_TYPE_DOCK`, a window that publishes rows and
+    // renders nothing (`.is-dock` is `display: none`). Not an app frame, never placed or counted.
+    windows: 0,
+  },
+  /**
+   * THE DESKTOP'S ICONS, AS A PROCESS (M25, D43). `files --desktop` takes `WROLE_DESKTOP`, suppresses
+   * its chrome, opens in the grid `DESKTOP_VIEW` names and draws `${sessionDir}/Desktop` onto a
+   * kernel-owned surface. It is the file manager drawing the desktop, which is what every Linux
+   * desktop does — `nautilus --force-desktop`, `pcmanfm --desktop`.
+   *
+   * `windows: 0` FOR THE DOCK'S REASON AND NOT THE SAME ONE. A `WROLE_DESKTOP` frame is not an app
+   * frame either, so `appFrames` does not count it and `stageDesktop` must not wait for it there —
+   * it waits for the ROLE instead, which is the fact that says the desktop is up. A `windows: 1`
+   * here would wait for a frame that arrives and then stops counting the moment the role lands,
+   * which is a race rather than a wait.
+   *
+   * NO DIRECTORY ARGUMENT, for `files`' reason below: the program resolves `std.sessionDir` itself
+   * and then appends `Desktop`. A page that passed a path would be the second definition of where a
+   * reader's desktop is.
+   */
+  deskicons: {
+    url: "/src/bin/files.mjs",
+    /* THE CEILING IS PASSED, and the arrow MUST take `ms`. It read `() => [...]` and so dropped
+     * the `ceilingMs` its caller hands it, leaving the desktop on `files`' own five-minute default
+     * while the dock beside it got an hour — so the icons vanished after five minutes with no
+     * error. An arrow that ignores its argument is the one shape this table cannot show. */
+    argv: (ms) => ["files", "--desktop", "-c", String(ms)],
     windows: 0,
   },
   term: {
@@ -93,11 +126,20 @@ export const PROGRAMS = Object.freeze({
      * the program can, and an operand a program was handed must not be second-guessed. What the
      * page does with the report is `seedState` below: publish it, and say so when it disagrees with
      * the name userland opens. */
-    argv: () => ["files"],
+    /* AND THE CEILING, which this row did not pass either. `src/bin/files.mjs` breaks out of its
+     * event loop at `ceilingMs` unconditionally and defaults to 300000, so a `files` window a
+     * reader opened from the start menu — or the one this table stages — vanished after five
+     * minutes with its window reaped and no error. The same shape as `deskicons`' dropped
+     * parameter, in a row nobody looked at because the desktop's disappearance was louder. */
+    argv: (ms) => ["files", "-c", String(ms)],
   },
   taskmgr: {
     url: "/src/bin/taskmgr.mjs",
-    argv: () => ["taskmgr"],
+    /* THE CEILING, for `files`' reason and with `taskmgr`'s own default: 600000, so a task manager
+     * a reader left open died after ten minutes. Its flag is `-c` and it REFUSES a bad value
+     * (`src/bin/taskmgr.mjs`), so a mistyped ceiling is a usage complaint and not a silent five
+     * minutes. */
+    argv: (ms) => ["taskmgr", "-c", String(ms)],
   },
   winopen: {
     url: "/src/bin/winopen.mjs",
@@ -113,8 +155,11 @@ export const PROGRAMS = Object.freeze({
  *  find is a feature that did not land. A milestone adds its line HERE and every page shows it. */
 export const DESKTOP_HELP = Object.freeze([
   "A LIVE WINDOWS 7 DESKTOP.",
-  "  double-click an icon, or use the Start orb — both are rows the `desktop` process",
-  "  published from the filesystem, so the menu is a listing of /usr/bin",
+  "  double-click an icon — the desktop is ~/Desktop drawn by `files --desktop`, so an icon is a",
+  "  file and a shortcut is a .desktop entry you can open in the editor and edit",
+  "  drag an icon anywhere on the desktop and it stays on the square you dropped it on",
+  "  use the Start orb — those rows are the `desktop` process's, read from the filesystem, so the",
+  "  menu is a listing of /usr/bin",
   "  drag a caption to an edge to snap, to the top to maximize; 20 px of drag-out releases",
   "  drag a window's edge or corner to resize it; the surface follows in device pixels",
   "  right-click a taskbar button for its jump list; hover one for a thumbnail",
@@ -178,9 +223,15 @@ export function newReport(extra = {}) {
 /**
  * Every page-side negative control, set in one call.
  *
- * The four setters live in the four modules that own the behaviour and MUST all be called: a page
- * that sets three leaves the fourth holding whatever the last page in this realm asked for. Keys
+ * The three setters live in the three modules that own the behaviour and MUST all be called: a page
+ * that sets two leaves the third holding whatever the last page in this realm asked for. Keys
  * absent from `cfg` are the OFF switch, which is what `CLAUDE.md`'s one-knob rule asks of them.
+ *
+ * THERE WERE FOUR AND `setViewControls` WENT WITH THE VIEW (M25). Its one switch flipped
+ * `snapToGrid` in the page-side `IconView` — the `no-icon-grid` control — and there is no page-side
+ * icon view to flip. The world it built is reachable through the program's own `--arrange-loose`
+ * instead, which is `--negative arrange-holds-pixel` on `check_m25`: a PROCESS flag rather than a
+ * page one, because the arrangement is the process's now.
  */
 export function applyControls(cfg = {}) {
   setGeometryControls({
@@ -194,7 +245,6 @@ export function applyControls(cfg = {}) {
     rawWheel: cfg.rawWheel === true,
   });
   setShellControls({ noGroup: cfg.noGroup === true });
-  setViewControls({ snapToGrid: cfg.noIconGrid !== true });
 }
 
 /* ---- the session's tree (M19a, D40) --------------------------------------------------------- */
@@ -274,10 +324,19 @@ export async function bootShell(opts) {
   return { k, host, shell };
 }
 
-/** The windows a reader would call windows: everything but the desktop. */
+/**
+ * The windows a reader would call windows: the `WROLE_NORMAL` ones.
+ *
+ * `inWindowList` AND NOT `role !== WROLE_DESKTOP`, which is what this was and which M25 made wrong.
+ * The shell is two processes now — a `WROLE_DOCK` publishing rows and a `WROLE_DESKTOP` drawing the
+ * icons — so an exclusion list has to name both, and the dock's `display: none` frame counted as an
+ * app frame: every `windows:` wait in `stageDesktop` would have been satisfied one frame early, by a
+ * window nothing can see. The predicate tests FOR `WROLE_NORMAL` and is imported from the module
+ * that owns it, so a fifteenth EWMH type inherits the rule (`src/wm/taskbar.mjs`).
+ */
 export function appFrames(host) {
   return [...host.frames.values()]
-    .filter((e) => e.role !== WROLE_DESKTOP)
+    .filter(inWindowList)
     .sort((a, b) => a.id - b.id);
 }
 
@@ -310,10 +369,15 @@ function specFor(want) {
  * and a page should never be rendering that state by accident.
  *
  * IT WAITS FOR THE ROWS AND NOT ONLY THE WINDOW. The extracted live path waited for the window
- * alone, and an icon view with no items drawn is indistinguishable from a desktop process that
- * published nothing — which is exactly what a reader reported twice (constraints 289-292). The
- * stricter of the two extracted waits is the one that survives, with the `noItems` control exempt
- * because its whole subject is rows that never arrive.
+ * alone, and a menu with no items in it is indistinguishable from a dock process that published
+ * nothing — which is exactly what a reader reported twice (constraints 289-292). The stricter of
+ * the two extracted waits is the one that survives, with the `noItems` control exempt because its
+ * whole subject is rows that never arrive.
+ *
+ * M25: AND THE SHELL IS TWO PROCESSES, so there are two waits and they are about different facts.
+ * The DOCK (`src/bin/desktop.mjs`, `WROLE_DOCK`) owes ROWS — the start menu, the jump lists, the
+ * tray. The DESKTOP (`files --desktop`, `WROLE_DESKTOP`) owes a ROLE, because its icons are the
+ * filesystem's and its drawing is its own; a row count would say nothing about it.
  *
  * `programs` is a list of `PROGRAMS` keys or inline specs, staged in order; `livePid` is the last
  * one's pid, which is what a bench script holds to keep the session alive. A program that spawns a
@@ -358,21 +422,64 @@ export async function stageDesktop(opts = {}) {
   const booted = opts.booted || await bootShell(opts);
   const { k, host, shell } = booted;
 
+  /* TWO PROCESSES MAKE A SHELL NOW, and they are staged in this order for one reason: the dock
+   * publishes the rows every menu is built from, and a taskbar with an empty menu is a state a page
+   * should not be rendering by accident. The icons do not depend on it — `files --desktop` reads the
+   * filesystem — so the order is the menu's requirement and not a dependency between the two. */
   const desk = specFor("desktop");
   const pids = {};
   pids.desktop = (await spawnProgram(k, desk.url, desk.argv(ceilingMs))).pid;
   if (shell) {
+    /* `dockEntry()` AND NOT `desktopEntry()`, which is the whole of M25's wiring in one line. The
+     * rows are the DOCK's; `desktopEntry()` now finds the `files` process, which publishes none, so
+     * this wait would have timed out against a working shell and thrown the message below — "the
+     * desktop process published no rows" — about the wrong process. */
     const got = await until(() => {
-      const d = shell.desktopEntry();
+      const d = shell.dockEntry();
       return Boolean(d) && (noItems || d.items.length > 0);
     }, waitMs);
     if (got < 0) {
-      throw new Error(`the desktop process published no ${noItems ? "window" : "rows"} within `
-        + `${waitMs} ms; the start menu and the icons are those rows, so there is nothing to show`);
+      throw new Error(`the dock process published no ${noItems ? "window" : "rows"} within `
+        + `${waitMs} ms; the start menu, the jump lists and the tray are those rows, so there is `
+        + "nothing to show");
     }
   }
 
-  let livePid = pids.desktop;
+  /* AND THEN THE ICONS. `files --desktop` takes `WROLE_DESKTOP` and surfaces, so the wait is on the
+   * ROLE: its frame arrives as an ordinary window and stops being one a moment later, which is a
+   * race for `appFrames` to count and a fact for `desktopEntry` to report. `windows: 0` on the spec
+   * keeps the generic loop below from waiting for an app frame that will never be one.
+   *
+   * IT IS STAGED HERE RATHER THAN IN `programs`, for `desktop`'s reason: a page asking for a live
+   * desktop is asking for the shell, and the shell is these two. A page that wanted neither would
+   * pass `taskbar: false` and stage its own. */
+  const icons = specFor("deskicons");
+  pids.deskicons = (await spawnProgram(k, icons.url, icons.argv(ceilingMs))).pid;
+  if (shell) {
+    const got = await until(() => Boolean(shell.desktopEntry()), waitMs);
+    if (got < 0) {
+      /* THE PROGRAM'S OWN ACCOUNT, BECAUSE AN ERROR PATH MUST NAME WHAT FAILED. A desktop process
+       * that did not take the role has EXITED, and its account says which call refused and with
+       * which errno — `win_create`, `win_surface` or `win_set ROLE`, each reported separately by
+       * `src/bin/files.mjs`. Without this the only reading is "nothing took the role within 10 s",
+       * which is a timeout standing in for a refusal the program already described. `resultOf` is
+       * given a short budget: the process is already gone, so there is nothing to wait for. */
+      let account = null;
+      try {
+        account = await resultOf(k, pids.deskicons, 2000);
+      } catch (error) {
+        account = { why: `its account could not be collected: ${(error && error.message) || error}` };
+      }
+      throw new Error(`no process took WROLE_DESKTOP within ${waitMs} ms. The desktop's icons are `
+        + "a `files --desktop` process drawing ${sessionDir}/Desktop, so there is nothing on the "
+        + `desktop. Its account: ${JSON.stringify(account && {
+          exit: account.exit, why: account.why, errno: account.errno,
+          dir: account.dir, rows: (account.rows || []).length,
+        })}`);
+    }
+  }
+
+  let livePid = pids.deskicons;
   for (const spec of specs) {
     const wanted = typeof spec.windows === "function"
       ? spec.windows(spec.count)
@@ -397,18 +504,99 @@ export async function stageDesktop(opts = {}) {
     }
   }
 
+  /* TWO ENTRIES AND THEY ARE DIFFERENT WINDOWS (M25). `deskEntry` is the surfaced `WROLE_DESKTOP`
+   * window whose canvas the icons are drawn on; `dockEntry` is the `WROLE_DOCK` window whose
+   * `items` every menu is built from. A page handed one and told it is "the desktop" is a page that
+   * reads a row count off a window that publishes none. */
   const deskEntry = shell ? shell.desktopEntry() : null;
-  const view = deskEntry ? deskEntry.icons : null;
-  /* PUBLISHED FOR A DRIVER, because the live desktop is a path with no assertions on it and these
-   * are the handles a probe reads the arrangement back through. They carry no capability a page did
-   * not already have: the view is a DOM widget the page built. */
-  report.view = view;
+  const dockEntry = shell ? shell.dockEntry() : null;
+  /* PUBLISHED FOR A DRIVER, because the live desktop is a path with no assertions on it and this is
+   * the handle a probe reads the drawn desktop back through. It carries no capability a page did not
+   * already have: `Surface` is a canvas the page built, and `deskText` is its own read-back of what
+   * it drew (see `Surface.runs`) rather than a second decoder.
+   *
+   * `report.view` IS GONE AND NOT RENAMED. It was the page-side `IconView` instance, and every
+   * reader of it reached into a DOM widget; there is no widget now. A driver asks `deskText()`. */
+  report.deskText = () => deskLabels(deskEntry);
+  /**
+   * WHERE AN ICON IS, FOR A DRIVER IN ANY ENGINE: `{at: {x, y}, cell, names}` or `{error}`.
+   *
+   * ONE PUBLISHED AIM AND NO DRIVER GROWS ITS OWN, which is the shape `M19.aimAt` and
+   * `M23.aimAt` set and which `CLAUDE.md` states as the rule: a driver with its own copy of "where
+   * the icon is" asserts the wrong pixel the first time the grid changes. Nine bench scripts used
+   * to find a desktop icon with `querySelectorAll('.desk-icon')` and take its rect; a surfaced
+   * desktop has no such node, and this is what replaces all nine.
+   *
+   * `{error}` AND NEVER A THROW, for `M23.aimAt`'s measured reason: a thrown exception arrives at a
+   * CDP or BiDi driver as `null`, which reads as "the page has no aim" rather than as "that icon is
+   * not there". The error names what IS drawn.
+   */
+  report.deskAimAt = (name) => {
+    if (!deskEntry || !deskEntry.surface) return { error: "no surfaced desktop window" };
+    try {
+      const geom = deskGeomOf(deskEntry);
+      const names = namesOf(deskEntry, geom);
+      const cell = cellOfItem(deskEntry, geom, String(name));
+      if (!cell) return { error: `no icon named ${name}`, names };
+      /* THE RECTANGLE AS WELL AS THE POINT, in VIEWPORT coordinates. A driver that wants to park a
+       * window OVER an icon needs its top-left, and deriving one from the centre means restating
+       * half a cell — which is a number that goes stale the first time the grid changes. `boxOf`
+       * is the program's own `cellBox` through `www/deskgrid.mjs`'s one chrome correction. */
+      const b = boxOf(geom, cell);
+      const r = deskEntry.surface.el.getBoundingClientRect();
+      return {
+        at: cellMid(deskEntry, geom, cell, `the icon named ${name}`),
+        cell,
+        names,
+        rect: {
+          left: Math.round(r.left + b.x), top: Math.round(r.top + b.y),
+          w: Math.round(b.w), h: Math.round(b.h),
+        },
+      };
+    } catch (error) {
+      return { error: String((error && error.message) || error) };
+    }
+  };
+  /** WHICH ICONS ARE SELECTED, by name — the drawn marks, not a DOM class. See `markedCells`. */
+  report.deskSelected = () => {
+    if (!deskEntry || !deskEntry.surface) return [];
+    return selectedNames(deskEntry, deskGeomOf(deskEntry));
+  };
   report.pids = pids;
-  if (diagnose) sayState({ say, host, shell, deskEntry, view, seed: report.seed || null });
+  if (diagnose) sayState({ say, host, shell, deskEntry, dockEntry, seed: report.seed || null });
   for (const line of help) say(line);
   report.phase = "live";
   report.livePid = livePid;
-  return { k, host, shell, deskEntry, view, pids, livePid };
+  return { k, host, shell, deskEntry, dockEntry, pids, livePid };
+}
+
+/** THE DESKTOP'S LIVE GRID, as the program's own functions answer it — the one place this module
+ *  builds it, so `deskLabels`, `deskAimAt` and `deskSelected` cannot disagree about the layout. */
+function deskGeomOf(entry) {
+  return gridOf(entry, FILES_METRICS.VIEW_BY_ID.desktop, labelPoints(entry).size);
+}
+
+/**
+ * WHICH ICONS ARE ON THE DESKTOP, by the name a reader sees, in layout order.
+ *
+ * ONE DEFINITION FOR EVERY READER OF THIS FACT. A surfaced window's contents are not in the DOM, so
+ * this used to be `querySelectorAll('.desk-icon .desk-label')`; it is now `namesOf` over the runs
+ * `src/wm/surface.mjs` recorded as it drew them.
+ *
+ * THE ITEM LABELS AND NOT EVERY RUN, which a SECOND ENGINE caught and is worth keeping: this first
+ * answered `report().runs.map(r => r.text)` — every string on the surface, so a grid cell's second
+ * line came back as an icon called `text · 1 KB`. `deskAimAt` resolves only item labels (`cellItem`
+ * draws the type line with `DLT_MONO` and `labelPoints` excludes it), so the two published handles
+ * DISAGREED about what is on the desktop and `bench/shell-landing/firefox-landing.py` asked one for
+ * a point the other had named. Both go through `namesOf` now.
+ *
+ * `[]` FOR NO DESKTOP AND FOR ONE THAT DREW NOTHING, and the two are told apart by the caller:
+ * `sayState` prints the entry separately, so an empty list beside a live window is "it drew
+ * nothing" and an empty list beside no window is "there is no desktop".
+ */
+export function deskLabels(entry) {
+  if (!entry || !entry.surface) return [];
+  return namesOf(entry, deskGeomOf(entry));
 }
 
 /**
@@ -418,7 +606,9 @@ export async function stageDesktop(opts = {}) {
  * empty or elsewhere. Every value reaches the page through the caller's `say`, which is
  * `textContent`, so a filename on the desktop is text and never markup.
  */
-export function sayState({ say, host, shell, deskEntry = null, view = null, seed = null }) {
+export function sayState({
+  say, host, shell, deskEntry = null, dockEntry = null, seed = null,
+}) {
   const r = (el) => {
     if (!el) return "none";
     const b = el.getBoundingClientRect();
@@ -440,25 +630,36 @@ export function sayState({ say, host, shell, deskEntry = null, view = null, seed
       : `did not run — ${s.why || "no reason given"}`}`
       + (s.partial ? `; a half-copy is at ${s.partial}` : ""));
   }
+  /* TWO LINES BECAUSE TWO PROCESSES (M25). The DOCK's number is a row count and the DESKTOP's is
+   * what it DREW, and neither answers for the other — a dock publishing twenty rows beside a
+   * desktop drawing nothing is a real and reportable state, and it is the one the switchover can
+   * fail into. */
+  say("dock:     " + (dockEntry
+    ? `win ${dockEntry.id}, ${dockEntry.items.length} rows published (start menu, jump lists, tray)`
+    : "NO DOCK PROCESS — nothing published a row, so every menu is empty"));
+  const labels = deskLabels(deskEntry);
   say("desktop:  " + (deskEntry
-    ? `win ${deskEntry.id}, ${deskEntry.items.length} rows published, `
-      + `${view ? view.report().icons : "NO ICON VIEW"} icons drawn`
-    : "NO DESKTOP PROCESS — nothing published a row"));
+    ? `win ${deskEntry.id}, ${deskEntry.surface ? "surfaced" : "NOT SURFACED"}, `
+      + `${labels.length} icon(s): ${labels.join(", ") || "(none)"}`
+    : "NO DESKTOP PROCESS — nothing holds WROLE_DESKTOP, so there are no icons"));
   if (shell) {
     say("shell:    " + shell.report().buttons + " taskbar button(s), work area "
       + JSON.stringify(host.workArea()));
   }
   if (deskEntry) {
+    /* THE RECTS STILL, FOR THE REASON THEY WERE ADDED: "5 text runs drawn" and "5 icons a reader
+     * can see" are different claims (constraint 40), and the first Firefox run of this desktop
+     * reported four icons drawn and showed none. What changed is WHICH box is the evidence — the
+     * canvas, and the surface's own extent against it, because a backing store that does not match
+     * its client box is M16's whole subject. */
+    const surf = deskEntry.surface ? deskEntry.surface.report() : null;
     say("rects:    frame " + r(deskEntry.win.el) + " | body " + r(deskEntry.win.bodyEl)
-      + " | view " + r(view && view.el) + " | icon 1 "
-      + r(view && view.el.querySelector(".desk-icon")));
-    const svg = view && view.el.querySelector(".desk-icon svg");
-    const path = svg && svg.querySelector("path");
-    say("icon svg: " + (svg
-      ? `${r(svg)}, ${svg.childElementCount} children, `
-        + `${svg.querySelectorAll("linearGradient").length} gradient(s), first fill `
-        + (path ? getComputedStyle(path).fill : "no path")
-      : "NONE"));
+      + " | canvas " + r(deskEntry.surface && deskEntry.surface.el));
+    say("surface:  " + (surf
+      ? `${surf.w}x${surf.h} device px, ${surf.batches} batch(es), ${surf.ops} op(s), `
+        + `${surf.text} text, ${surf.blits} blit(s) (${surf.blitsUnbacked} unbacked), `
+        + `${surf.unknown} unknown, extent ${JSON.stringify(surf.extent)}`
+      : "NONE — the desktop process asked for no surface, so nothing it draws can land"));
   }
   say("");
 }

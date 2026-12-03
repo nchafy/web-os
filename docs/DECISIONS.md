@@ -1307,7 +1307,7 @@ parked or spinning, settled awaited, pixels exact.
 **Decided:** yes, and the answer is a DEDUPLICATION rather than a feature. The desktop's icons are
 `${std.sessionDir(env).dir}/Desktop` laid out by `src/bin/files.mjs`' own grid, in a window wearing
 `WROLE_DESKTOP`, with an ARRANGED mode so an icon stays where a reader put it.
-**Rejected:** keeping `src/wm/desktop.mjs`'s `IconView` as a second renderer of the same directory,
+**Rejected:** keeping `bench/m25-grid/iconview.mjs`'s `IconView` as a second renderer of the same directory,
 and also rejected: pointing the desktop at the existing `VIEW_MEDIUM`.
 
 **WHAT WAS GENUINELY DUPLICATED, AND IT IS THE WHOLE GRID.** Both files answered "where does item
@@ -1329,6 +1329,45 @@ for EACH, which is that table admitting the defect it exists to prevent. One fac
    `WITEM_DESKTOP` is a folder visualized. The start menu, the jump lists and the tray are the
    shell's content, they are what `--negative no-items` is pointed at, and they stay. D39's
    correction carries this.
+
+**AMENDMENT, 2026-12-03: THE DESKTOP IS AN EIGHTH VIEW ROW, AND IT IS NOT IN `VIEWS`.**
+
+D43 rejected pointing the desktop at `VIEW_MEDIUM` and named no replacement, so the switchover
+walked into the gap: `src/bin/files.mjs:2117`'s `--desktop` sets `desktop` and `arranging` and sets
+**no view**, and `:2207` falls back to `VIEW_DEFAULT`, which is `VIEW_DETAILS`. Measured — a
+chrome-less DETAILS LIST, and `cellAtPoint` answers `null` in `FLOW_ROWS`, so `--desktop`'s implied
+`--arrange` arranges nothing and every grid clause the m14 `mouse` proof owns is unsatisfiable.
+
+**Decided:** a row `VIEW_DESKTOP` — `flow: FLOW_COLUMNS`, `icon: 48`, `below: true`, `lines: 2`,
+`cellW: 80` — reachable by id and **not a member of `VIEWS`**, with `VIEW_BY_ID` built from `VIEWS`
+plus it.
+**Rejected:** adding it to `VIEWS` (that array's declared order IS the Ctrl+wheel slider's and the
+View menu's, so a desktop row would offer every folder window a mode that means nothing there);
+reversing the fill order onto an existing `FLOW_GRID` row (the survey found the desktop fills DOWN a
+column and `MILESTONES.md` §Verification warns that a merge read off the two files "would have
+reversed the order every reader's icons sit in and called it tidying up"); and declaring a `cellH`
+on the row.
+
+**IT IS DATA AND NOT LOGIC, which is what makes it the cheap answer rather than a new renderer.**
+`flow` and `below` are orthogonal in the code, read not assumed: `cellHOf` (`:995-1001`) branches on
+`FLOW_ROWS` and then on `below`; every `FLOW_COLUMNS` branch (`:1021`, `:1031`, `:1049-1052`,
+`:1073-1083`, `:1175`, `:6474`) is lane/run transposition and reads `below` nowhere; the drawing
+(`:3819-3851`) reads `below` and reads `flow` nowhere. `FLOW_COLUMNS` with the label below is
+therefore a combination the geometry already supports and no row had asked for.
+
+**THE HEIGHT STAYS DERIVED AND THE DESKTOP'S PITCH CHANGES BY 2 px. That is the price of one grid,
+recorded rather than papered over.** `cellW` is declared, so `80 + CELL_GAP` is the 86 of
+`ICON_CELL_W` exactly. `cellH` is NOT declared — `src/bin/files.mjs:949` states why, the height
+being a function of the icon and the label lines while the width is a judgement — so the pitch is
+`cellHOf + CELL_GAP` = `48 + 2*16 + 6` = **86**, against `ICON_CELL_H`'s **88**. The derivation
+cannot reach 88 at any line count (1 -> 70, 2 -> 86, 3 -> 102), which is the same wall D43 already
+recorded as "`cellHOf` cannot reach the 82 the desktop needs". Overriding it with a declared `cellH`
+would buy two pixels and reintroduce the second definition this whole decision exists to remove.
+
+*Evidence: measured. `node --experimental-loader ./bench/m20-verbs/loader.mjs` over `FILES_METRICS`
+on 2026-12-03 — `VIEW_DEFAULT` is `details`, `flow: rows`, `cellAtPoint(...) -> null`, and no row in
+`VIEWS` is a 48 px icon with the label below. `src/wm/aero.mjs:156-158` carries the 48/86/88 the
+page-side view used.*
 
 **AND THE TWO GRIDS WERE NOT ONE GRID, WHICH IS WHY A SURVEY RAN BEFORE ANY SOURCE FILE WAS
 TOUCHED.** `bench/m25-grid/probe.mjs` found they disagree on fill order (the desktop fills DOWN a

@@ -81,19 +81,24 @@ body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospac
  *      the desktop slice will inherit unchanged: the drop arbitration inside a `files` window, which
  *      is the same `WEV_DROP` branch a `WROLE_DESKTOP` window will run. `bench/m25-grid/probe.py`
  *      carries the two-renderer measurement.
- *   2. THE FOLDER VIEW'S GRID AND `src/wm/desktop.mjs`'s GRID ARE STILL TWO IMPLEMENTATIONS. Proof
- *      1 asserts that `FILES_METRICS`' arranged layout and its auto layout are ONE arithmetic; it
- *      does not assert that the page-side `IconView` has been deleted, because it has not been. The
- *      survey in `bench/m25-grid/` measured where the two disagree — fill order, pitch, overflow
- *      policy and what a point map owes — and that deduplication lands in files this slice does not
- *      own.
- *   3. THAT THE DESKTOP HAS NO BREADCRUMB, NO SEARCH BOX, NO VIEW SWITCHER AND NO SCROLLBAR. That
- *      is a suppression BY THE ROLE, and the role has no reader: `CRUMB_H`, `HEAD_H`, `FOOT_H`,
- *      `VIEWBTN_W` and `SEARCH_W` are module constants of `src/bin/files.mjs` and `VIEW_TOP` is
- *      derived from two of them, so there is nothing yet for a clause to find suppressed. A window
- *      driven here wears the whole strip, and every aim on this page accounts for it. Measured cost
- *      of that chrome at 1280x760 by `bench/m25-grid/`: 50 CSS px at the top and 26 at the bottom,
- *      which is one whole icon row.
+ *   2. THE TWO GRIDS ARE ONE GRID NOW, AND THIS PAGE STILL DOES NOT ASSERT THAT. Proof 1 asserts
+ *      that `FILES_METRICS`' arranged layout and its auto layout are ONE arithmetic, which is a
+ *      statement about this file's own exports and says nothing about the deletion. The page-side
+ *      `IconView` IS deleted (M25, `docs/DECISIONS.md` D43) — this item read "it has not been"
+ *      until that landed — and what says so is `check_m14`'s PROOF 6 and PROOF 7 reading a DRAWN
+ *      desktop through `www/deskgrid.mjs`, plus `bench/m25-role/probe.py` counting the renderers in
+ *      one body on a real kernel. The survey in `bench/m25-grid/` measured where the two used to
+ *      disagree — fill order, pitch, overflow policy and what a point map owes — and that probe is
+ *      STALE AS A RIG now: its subject is deleted, so it refuses in its preflight and its numbers
+ *      stand without a re-run.
+ *   3. THAT THE DESKTOP HAS NO BREADCRUMB, NO SEARCH BOX, NO VIEW SWITCHER AND NO SCROLLBAR. The
+ *      suppression HAS a reader since the switchover — `--desktop` applies it process-globally
+ *      through `useDesktopChrome`, measured as 8 text runs for 4 icons where the chrome's own runs
+ *      made it 15 — but it is not asserted on THIS page, and that is the honest statement of it: a
+ *      window driven here is an ORDINARY `files` window, so it wears the whole strip and every aim
+ *      below accounts for it. `check_landing`'s skel clause and `check_m14`'s PROOF 6 read a
+ *      chrome-less desktop; nothing here does. Measured cost of that chrome at 1280x760 by
+ *      `bench/m25-grid/`: 50 CSS px at the top and 26 at the bottom, one whole icon row.
  *   4. THAT THE SHELL'S CONTENT IS STILL A PROCESS. It is, and it is asserted where it lives rather
  *      than twice: `scripts/check.py`'s `check_m14` carries `the start menu is a listing of
  *      /usr/bin` and `the jump list shows the rows the program published`, and `--negative no-items`

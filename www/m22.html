@@ -116,7 +116,7 @@ body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospac
  */
 import { setHostControls } from '/src/wm/winhost.mjs'
 import { setSurfaceControls } from '/src/wm/surface.mjs'
-import { setShellControls } from '/src/wm/taskbar.mjs'
+import { setShellControls, inWindowList } from '/src/wm/taskbar.mjs'
 import {
   WITEM_MENU, WITEM_TRAY, WMOD_ALT, WMOD_CTRL, WMOD_SHIFT, WMOD_META,
   isTrayRow, isPinnedRow,
@@ -921,10 +921,15 @@ async function driveSwitch (k, host, shell) {
   /* THE PROGRAM THE CHORDS ARE AIMED INTO: the editor the PINNED BUTTON started, still open. A
    * THROW and not a fallback if it is not there — a chord dispatched at nothing is a green clause
    * about a gesture that reached no handler. */
-  /** The desktop's window id, which the cycle EXCLUDES: it is the surface the windows sit on and
-   *  `switchWindow` skips `WROLE_DESKTOP` for `groups()`'s reason. Read off the shell so the page
-   *  does not decide which window is the desktop. */
-  const deskWin = (shell.desktopEntry() || { id: 0 }).id
+  /** THE WINDOWS THE CYCLE CAN REACH, as a predicate rather than as one excluded id.
+   *
+   *  It was `id !== deskWin` with `deskWin` from `shell.desktopEntry()`, and M25 made that wrong by
+   *  giving the shell TWO windows: a `WROLE_DOCK` publishing the rows and a `WROLE_DESKTOP` drawing
+   *  the icons. `switchWindow` skips both — it tests `inWindowList`, which tests FOR `WROLE_NORMAL`
+   *  — so an expectation excluding only one of them owes a window the chord will never raise, and
+   *  every switch clause goes red against a working dispatcher. The predicate is imported from the
+   *  module that owns it so the page decides nothing about which windows are a reader's. */
+  const switchable = (id) => inWindowList(host.get(id))
 
   const into = await framed(host, 'editor — ', null, 2000)
   if (!into || !into.term) {
@@ -958,7 +963,7 @@ async function driveSwitch (k, host, shell) {
    * `4 -> 3 -> 2`, which is the order moving under it.
    */
   const owed = (stack, top, dir) => {
-    const ids = stack.filter((id) => id !== deskWin)
+    const ids = stack.filter(switchable)
     if (!ids.length) return 0
     const at = ids.indexOf(top) >= 0 ? ids.indexOf(top) : ids.length - 1
     const step = dir >= 0 ? -1 : 1
@@ -1192,8 +1197,12 @@ async function driveBand (k, host, shell) {
 const TRAY_WAIT_MS = 5000
 
 async function driveTray (k, host, shell, heirs = []) {
-  const desk = shell.desktopEntry()
-  if (!desk) throw new Error('there is no desktop window, so there is no tray row to withdraw')
+  /* `dockEntry()` AND NOT `desktopEntry()` (M25). The tray's rows are the DOCK's — published by
+   * `src/bin/desktop.mjs`, which holds `WROLE_DOCK` — and this proof kills the process that owns
+   * them to assert the tray goes with it. `desktopEntry()` now finds the `files --desktop` process,
+   * which publishes no rows at all, so the kill would have been aimed at the icons. */
+  const desk = shell.dockEntry()
+  if (!desk) throw new Error('there is no dock window, so there is no tray row to withdraw')
   const before = shellCounts(shell)
   /* THE ROW'S FLAGS, READ THROUGH THE ABI'S OWN TWO PREDICATES. `isTrayRow` and `isPinnedRow` are
    * exclusive over all 256 flag words (`src/abi.mjs` asserts it at module load), and the bit that

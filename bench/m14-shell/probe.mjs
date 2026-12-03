@@ -18,7 +18,11 @@
 import { WinMgr, installWindowKernel } from "../../src/kernel/wins.mjs";
 import {
   gridFor, boxForCell, slotCell, cellAtPoint, nearestFreeCell,
-} from "../../src/wm/desktop.mjs";
+/* THE FROZEN COPY UNDER `bench/m25-grid/`, because the subject was DELETED (M25, D43): these five
+ * functions were the page-side desktop's grid and the grid is `FILES_METRICS`' now. The clauses
+ * below are kept as evidence of what the deleted arithmetic did — `bench/m25-arrange/probe.mjs`
+ * is the probe that measures the one that ships. */
+} from "../m25-grid/iconview.mjs";
 import { ICON_CELL_W } from "../../src/wm/aero.mjs";
 import {
   WST_NORMAL, WST_MIN, WST_MAX, WST_SNAP_L, WST_SNAP_R, WST_LIMIT,

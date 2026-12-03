@@ -151,7 +151,9 @@ STATE = """JSON.stringify((() => {
   const r = shell ? shell.report() : null
   const mid = (el) => { const b = el.getBoundingClientRect()
     return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) } }
-  const desk = shell ? shell.desktopEntry() : null
+  /* `dockEntry()` (M25): `deskRows` below is a ROW COUNT, and the rows are the DOCK's.
+     `desktopEntry()` now finds the surfaced `files --desktop` window, which publishes none. */
+  const desk = shell ? shell.dockEntry() : null
   return {
     state: String(I.state || ''), isolated: I.isolated === true, dpr: devicePixelRatio,
     viewport: { w: innerWidth, h: innerHeight },

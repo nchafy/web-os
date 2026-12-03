@@ -36,7 +36,7 @@
 import {
   WST_NORMAL, WST_MIN, WST_MAX, WITEM_DESKTOP, WITEM_JUMP, WITEM_MENU, WITEM_SEPARATOR,
   WITEM_DISABLED, WITEM_CONTEXT, WITEM_TRAY, WROLE_NORMAL, WROLE_DESKTOP, WROLE_DOCK,
-  WICON_PROGRAM,
+  WICON_PROGRAM, WICON_GENERIC,
   isTrayRow, isPinnedRow,
 } from "../abi.mjs";
 // `progName` AND `iconForProgram` ARE THE ICON MODULE'S, because a window's CAPTION needs the
@@ -127,15 +127,20 @@ function rectOf(el) {
  * Desktop, the switch chord. EWMH's `_NET_CLIENT_LIST` is the same idea — a desktop and a dock are
  * windows, and neither is one a reader switches to.
  *
- * ONE PREDICATE AND FOUR READERS. It was `role === WROLE_DESKTOP` written out at each of them, so
+ * ONE PREDICATE AND FIVE READERS. It was `role === WROLE_DESKTOP` written out at each of them, so
  * `WROLE_DOCK` had to be remembered in four places or the dock's invisible window would have grown
  * a taskbar button, a preview and a place in the Alt-tab order.
+ *
+ * IT IS EXPORTED BECAUSE `www/shell.mjs` IS THE FIFTH READER, and it had the defect this predicate
+ * exists to prevent: `appFrames` tested `role !== WROLE_DESKTOP`, so the moment `src/bin/desktop.mjs`
+ * became a DOCK its invisible window counted as an app frame and every `windows:` wait in
+ * `stageDesktop` was off by one. A sixth copy of the test is how that happens again.
  *
  * IT TESTS FOR `WROLE_NORMAL` RATHER THAN LISTING WHAT TO EXCLUDE, which is the safe direction:
  * EWMH has fourteen window types and a new one must not appear in a reader's taskbar by default
  * (`docs/research/10-freedesktop-shell.md`).
  */
-const inWindowList = (entry) => Boolean(entry) && (entry.role | 0) === WROLE_NORMAL;
+export const inWindowList = (entry) => Boolean(entry) && (entry.role | 0) === WROLE_NORMAL;
 
 export class Taskbar {
   /**
@@ -1310,17 +1315,24 @@ export class Taskbar {
    * `_NET_WM_WINDOW_TYPE_DESKTOP` for the icons and `_NET_WM_WINDOW_TYPE_DOCK` for the panel
    * (`docs/research/10-freedesktop-shell.md`).
    *
-   * IT FALLS BACK TO THE DESKTOP WINDOW, and the fallback is not politeness — it is what lets the
-   * dock arrive in its own slice. `src/bin/desktop.mjs` holds `WROLE_DESKTOP` and publishes every
-   * row today, so until it is split the desktop window IS the dock, and every menu keeps working
-   * through one lookup that knows about both. When the split lands the fallback stops being
-   * reached, and `--negative no-items` is what says the rows are still a process's.
+   * IT USED TO FALL BACK TO THE DESKTOP WINDOW AND THE FALLBACK IS DELETED, at the condition its
+   * own docstring set: "when the split lands the fallback stops being reached". The split landed —
+   * `src/bin/desktop.mjs` takes `WROLE_DOCK` and `files --desktop` takes `WROLE_DESKTOP` — so the
+   * fallback stopped being a bridge and became a WRONG ANSWER: `desktopEntry()` now finds a window
+   * that publishes no rows at all, and every reader here would have been handed it.
+   *
+   * WHAT THAT LOOKED LIKE, which is why a null is better than a window: `openStart()` filters
+   * `desk.items` and would render an EMPTY start menu rather than report a missing dock;
+   * `pinnedRows()` and `trayRows()` would answer `[]` the same way; and an activation posted
+   * against a window that published no list is refused by the kernel as `badItems`, so a reader's
+   * click would do nothing with no error anywhere. A missing dock is a staging fault and must read
+   * as one.
    */
   dockEntry() {
     for (const entry of this.host.frames.values()) {
       if (entry.role === WROLE_DOCK) return entry;
     }
-    return this.desktopEntry();
+    return null;
   }
 
   openStart() {
@@ -1334,6 +1346,24 @@ export class Taskbar {
       .filter((row) => (row.flags & WITEM_MENU) !== 0);
     const list = document.createElement("div");
     list.className = "start-list";
+    /* A MISSING DOCK IS SAID AND NOT DRAWN AS AN EMPTY MENU. Every row in this menu is a process's
+     * (D39), so with no `WROLE_DOCK` window there is nothing to list — and an empty list is
+     * indistinguishable from a dock that published nothing, which is the state a reader reported
+     * twice (constraints 289-292). `dockEntry()` answers null since M25 deleted its fallback to the
+     * desktop window, so this is the one place that can tell the two apart.
+     *
+     * ONE DISABLED ROW AND NOT A SILENT BLANK, which is the same rule the caption's inapplicable
+     * buttons follow: it is a diagnosis rather than a command, so it must not look pressable. */
+    if (!desk) {
+      list.dataset.noDock = "1";
+      this.#row(list, {
+        icon: WICON_GENERIC,
+        label: "no dock process — nothing published a menu row",
+        disabled: true,
+        data: { noDock: 1 },
+        onClick: () => {},
+      });
+    }
     const render = (filter) => {
       list.textContent = "";
       const needle = filter.trim().toLowerCase();

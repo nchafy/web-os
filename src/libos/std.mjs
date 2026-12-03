@@ -597,6 +597,39 @@ export function sessionDir(env) {
   return { dir: HOME_DIR, home: true, why: "" };
 }
 
+/**
+ * THE DESKTOP FOLDER'S LEAF NAME. `Desktop`, and it is a CONSTANT because two programs need it.
+ *
+ * It lived in `src/bin/desktop.mjs` as `DESK_LEAF` while that program was the only one that could
+ * name a desktop. `files --desktop` is the second reader (M25, D43): the icons on screen are the
+ * entries of this directory, drawn by the file manager, and the directory is still CREATED and
+ * populated by `desktop`. A copy in either program is how one comes to draw a folder the other did
+ * not make — a desktop with nothing on it and no error anywhere, which is the exact symptom
+ * `CLAUDE.md`'s single-source table records for `SEED_DEST` against `HOME_DIR`.
+ */
+export const DESK_LEAF = "Desktop";
+
+/**
+ * WHERE A READER'S DESKTOP IS: `{dir, home, why}`, resolved per call.
+ *
+ * `dir` IS ALWAYS UNDER WHATEVER `sessionDir` ANSWERED, fallback included. On a volume with no
+ * session tree that is under the read-only base, where the directory does not exist and cannot be
+ * made — so a caller gets a path and an ENOENT rather than a path that silently means somewhere
+ * else. `why` is `sessionDir`'s own, non-empty exactly when the fallback was taken.
+ *
+ * THE SHAPE IS `sessionDir`'S, FIELD FOR FIELD, which is a requirement and not symmetry: a caller
+ * picks between the two and then reads one object. `src/bin/files.mjs` chooses on `--desktop` and
+ * then reads `.dir`, `.why` AND `.home` — so a `session` key here instead of `home` would have made
+ * `dirFrom` report `fallback` for a desktop that resolved perfectly, with nothing refused anywhere.
+ *
+ * RESOLVED PER CALL AND NEVER CACHED, for `sessionDir`'s reason: the answer is a `stat`, and a
+ * module body holds no `env`.
+ */
+export function desktopDir(env) {
+  const base = sessionDir(env);
+  return { dir: `${base.dir}/${DESK_LEAF}`, home: base.home, why: base.why };
+}
+
 /* ---- M16: a surfaced program's answer to WEV_CLIENT -----------------------------------------
  *
  * THREE FUNCTIONS AND ONE FACTOR. `lastClientEvent` collapses a drained batch, `resurface` asks

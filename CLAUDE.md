@@ -64,7 +64,9 @@ CLAUDE.md         this file: working rules for the codebase
 README.md         orientation and the one-command start
 docs/
   CONSTRAINTS.md  323 normative constraints  ← cite these
-  PRACTICES.md    how the work is done: 11 rules, each with its incident and its expiry
+  PRACTICES.md    how the work is done, each rule with its incident and its expiry. The COUNT is
+                  not written here — it read 10 and then 11 and was falsified both times by the
+                  commit that added the next rule. `scripts/check_practices.py` prints it
   ABI.md          the syscall table: 75 specified, 63 realised, and §Two counts reconciles them
   DECISIONS.md    decision log with evidence class per decision
   GLOSSARY.md     terms
@@ -252,14 +254,13 @@ src/
                   DERIVED from the published rows — `trayRows` reads `host.frames`, so an icon exists
                   because a live window publishes it and the classic outliving-tray defect has no way
                   to be produced here
-    desktop.mjs   M14: the icon view. Selection, the rubber band, both context menus, and a
-                  GRID THAT IS NOW A SECOND COPY — `FILES_METRICS` holds the one definition since
-                  M25, and the five pure functions here (`#grid`, `#slotCell`, `#boxFor`, `#cellAt`,
-                  `#freeCell`) are the copy M25 is deleting, not the source. They had diverged on
-                  fill order, pitch, point-map contract and overflow, all four unseeable from
-                  either file alone (constraint 320). `IconView` is still LOAD-BEARING on this
-                  tree: `src/wm/winhost.mjs:31` imports it, so deleting it before `files` can hold
-                  `WROLE_DESKTOP` and surface kills every page in the repo (constraints 284, 322)
+                  THERE IS NO `desktop.mjs` HERE ANY MORE. M14's page-side `IconView` was deleted
+                  in M25: the desktop's icons are a `files --desktop` process drawing
+                  `${sessionDir}/Desktop` on a kernel-owned surface (D43), so a window is TEXT or
+                  PIXELS and there is no third page-side renderer. The file is kept as EVIDENCE at
+                  `bench/m25-grid/iconview.mjs`, with a header saying so, because
+                  `bench/m25-grid/probe.mjs` is D43's own survey and a survey whose subject is
+                  deleted cannot be re-run — `bench/m21-bin/sidecar.mjs` is the precedent
     icons.mjs     M14: one vector drawing per `WICON_*`, with `selfTest` asserting the ABI's
                   table is covered
     chords.mjs    M22: A14's substitute-chord table, read by the menus that LABEL a chord and by the
@@ -465,7 +466,7 @@ row below rather than restate it.
 | What a docked state means as geometry | `Win.boxForState` in `src/wm/window.mjs`. The snap ghost and the layout both read it, so a preview cannot promise a rectangle the window will not take |
 | The WORK AREA, and the strip the shell reserved | `WinHost.reserve`/`workArea` in `src/wm/winhost.mjs`. Reserving re-clamps every existing frame, because a maximized window laid out before the taskbar appeared is laid out against a desktop that is gone |
 | The shell's own metrics | `TASKBAR_H`, `TASK_BTN_*`, `ORB`, `ICON_PX`, `ICON_CELL_*`, `THUMB_*` in `src/wm/aero.mjs`, with the stylesheet derived from them — `TASKBAR_H` is not a look, it is the strip `reserve` subtracts |
-| AN ICON GRID, IN BOTH DIRECTIONS — a desktop's and a folder's, which are ONE grid | `FILES_METRICS` in `src/bin/files.mjs`: `lanesIn`/`gridOf` for the shape, `itemBox`/`itemAtPoint` as declared inverses for the auto layout, and M25's arranged half — `slotOfCell`/`cellOfSlot` (declared inverses), `cellBox`/`boxOfCell`, `cellKey`, `cellAtPoint`, `nearestFreeCell`, `arrangeCells`, `focusInBox`. **A CELL IS `{lane, run}`**, `lane` being the axis that fills first and `run` the scroll axis. **THIS ROW WAS TWO ROWS UNTIL M25, ONE PER RENDERER, WHICH IS THIS TABLE ADMITTING THE DEFECT IT EXISTS TO PREVENT** — `src/wm/desktop.mjs` had `#grid`/`#slotCell`/`#boxFor`/`#cellAt`/`#freeCell` for the same two questions, and the copies had silently diverged on FOUR axes nobody could see from either file: fill order, pitch, what a point map owes, and overflow (constraint 320). **`cellAtPoint` AND `itemAtPoint` ARE NOT A DUPLICATE PAIR AND MUST NOT BE MERGED**: the first is a drop QUANTIZER that rounds, clamps and owes an answer for every pixel (19,947 of 19,947 answered), the second a HIT TEST that floors and refuses the gutter (4,061 of the same points refused, by design). **An arrangement is keyed by NAME and holds a CELL** — by index a `mkdir` moves an icon nobody touched, in pixels a resize strands it between cells (constraints 284, 322). `IconView`'s copy is NOT yet deleted; see §Known second copies |
+| AN ICON GRID, IN BOTH DIRECTIONS — a desktop's and a folder's, which are ONE grid | `FILES_METRICS` in `src/bin/files.mjs`: `lanesIn`/`gridOf` for the shape, `itemBox`/`itemAtPoint` as declared inverses for the auto layout, and M25's arranged half — `slotOfCell`/`cellOfSlot` (declared inverses), `cellBox`/`boxOfCell`, `cellKey`, `cellAtPoint`, `nearestFreeCell`, `arrangeCells`, `focusInBox`. **A CELL IS `{lane, run}`**, `lane` being the axis that fills first and `run` the scroll axis. **THIS ROW WAS TWO ROWS UNTIL M25, ONE PER RENDERER, WHICH IS THIS TABLE ADMITTING THE DEFECT IT EXISTS TO PREVENT** — `bench/m25-grid/iconview.mjs` had `#grid`/`#slotCell`/`#boxFor`/`#cellAt`/`#freeCell` for the same two questions, and the copies had silently diverged on FOUR axes nobody could see from either file: fill order, pitch, what a point map owes, and overflow (constraint 320). **`cellAtPoint` AND `itemAtPoint` ARE NOT A DUPLICATE PAIR AND MUST NOT BE MERGED**: the first is a drop QUANTIZER that rounds, clamps and owes an answer for every pixel (19,947 of 19,947 answered), the second a HIT TEST that floors and refuses the gutter (4,061 of the same points refused, by design). **An arrangement is keyed by NAME and holds a CELL** — by index a `mkdir` moves an icon nobody touched, in pixels a resize strands it between cells (constraints 284, 322). **`IconView`'s copy IS DELETED** (M25): the page-side view is gone from `src/wm/`, and the frozen evidence copy at `bench/m25-grid/iconview.mjs` is imported by two bench probes and by nothing under `src/`. The page-side half of READING that grid — labels, cells, aim, the selection off the drawn fill — is `www/deskgrid.mjs`, once |
 | A preview panel's width, and how many thumbnails fit a row | `THUMB_W`, `THUMB_H` and `THUMBS_PER_ROW` in `src/wm/aero.mjs`, with the panel's `max-width` DERIVED from them. A menu's 320 px cap applied to a 208 px thumbnail is how the second one came to render outside the glass (constraint 285) |
 | An icon's drawing | `src/wm/icons.mjs`, one function per `WICON_*`, with `selfTest` asserting the ABI's table is covered. Gradient ids are per-document, because two icons of one kind in one document would otherwise share them |
 | Which icon a FILE gets, and which a PROGRAM's button gets | `iconForPath` in `src/libos/std.mjs` (userland's convention, beside `formatForPath`) and `ICON_BY_PROG` in `src/wm/taskbar.mjs` (the shell's, for a window that publishes no icon of its own) |
@@ -540,23 +541,35 @@ the exact drift this table exists to prevent, arriving in the table itself. Re-r
 than trusting a count here (`docs/PRACTICES.md` P9). **Moving `BIN_NAME` and `binDirIn` to
 `src/libos/std.mjs` closes the row AND the defect in one edit**, which is the precedent
 `std.sessionDir`/`HOME_DIR` set and which `src/bin/files.mjs`'s own `BIN_DIR` comment already names.
-**M25 ADDED THE LARGEST ROW THIS LIST HAS EVER CARRIED, AND IT IS HALF-CLOSED RATHER THAN OPEN.**
-The ICON GRID had two definitions — `src/wm/desktop.mjs`'s `#grid`/`#slotCell`/`#boxFor`/`#cellAt`/
-`#freeCell` and `FILES_METRICS`' `itemBox`/`itemAtPoint` — and this table carried **a
-single-source-of-truth row for EACH**, which is the one form of entry that makes the table itself
-the defect. The one definition is now `FILES_METRICS`, which grew the arranged half the desktop's
-copy had and the folder's did not. **`src/wm/desktop.mjs`'s copy is still there: 669 lines, 0
-deleted, so the deduplication has so far ADDED 500 lines to `src/bin/files.mjs` and removed
-nothing.** It is not laziness and it is not deferrable to taste: `src/wm/winhost.mjs:31` imports
-`IconView`, so deleting it before a `files` process can hold `WROLE_DESKTOP` and surface takes every
-page in the repo down with it, and that process cannot — `src/bin/files.mjs` has no `setRole` call
-(`grep -ci wrole_desktop src/bin/files.mjs` → 0) and `src/wm/winhost.mjs`'s `#surface` never retires
-`entry.icons` while `#role` destroys a live surface, so the naive attempt leaves TWO renderers in one
-window, which `#surface`'s own docstring forbids. **The divergence the two copies had already
-reached is the argument for the row**: fill order, pitch, point-map contract and overflow, four
-differences none of which is visible from either file alone (constraint 320), one of them a live
-defect — an icon past the last cell is off screen and unclickable on the desktop and scrollable in a
-folder. `MILESTONES.md` §M25 §What is owed carries the order the remaining edits must land in.
+**M25 ADDED THE LARGEST ROW THIS LIST HAS EVER CARRIED AND THEN CLOSED IT, which is the only entry
+here that has ever left by the deletion it asked for.** The ICON GRID had two definitions — the
+page-side view's `#grid`/`#slotCell`/`#boxFor`/`#cellAt`/`#freeCell` and `FILES_METRICS`'
+`itemBox`/`itemAtPoint` — and this table carried **a single-source-of-truth row for EACH**, which is
+the one form of entry that makes the table itself the defect. The one definition is `FILES_METRICS`,
+which grew the arranged half the desktop's copy had and the folder's did not; the page-side view is
+**deleted** from `src/wm/`, and the file is kept as frozen evidence at
+`bench/m25-grid/iconview.mjs` for the survey that measured it. **The divergence the two copies had already reached is the argument for the
+row**: fill order, pitch, point-map contract and overflow, four differences none of which is visible
+from either file alone (constraint 320), one of them a live defect — an icon past the last cell was
+off screen and unclickable on the desktop and scrollable in a folder, and `check_m14`'s
+`and every icon is reachable` is that bug as a check.
+**AND THE SWITCHOVER COST ONE NEW PAGE-SIDE MODULE, WHICH IS NOT A SECOND COPY AND IS WORTH SAYING
+WHY.** `www/deskgrid.mjs` reads a DRAWN grid — labels, which cell an item is in, the selection off
+the fill colour, and the one aim every driver asks — from `Surface.runs`/`Surface.rects`, the
+renderer's own record of what it put on the canvas. `www/m25.html` decodes the KERNEL'S posted
+batches instead, and that is a different question rather than a duplicate: that page asserts what
+the program SENT and these clauses assert what a reader can SEE, with the renderer the only thing
+between them. The GRID ARITHMETIC in both is `FILES_METRICS`'.
+**ONE HAZARD CAME WITH IT AND IT IS LIVE.** `FILES_METRICS` is frozen at module load, so its
+`VIEW_TOP`/`HEAD_H`/`FOOT_H` are the FOLDER's numbers while a `--desktop` process has reassigned its
+own to zero (`useDesktopChrome`, constraint 323). A page that imports `cellBox` and aims at a desktop
+is 50 CSS px low on every cell — and because a grid label sits `icon + 2` = 50 px down its cell,
+every LABEL still lands in the correctly-numbered box and a name lookup answers RIGHT BY ARITHMETIC
+COINCIDENCE. What does not survive is any clause comparing a full cell rectangle: the selection fill
+drawn at surface `{x:12, y:184}` was looked for at `{x:12, y:112}`, so a selected icon read as no
+selection at all, in every world, with nothing refused anywhere. `www/deskgrid.mjs`'s `TOP_DELTA`
+and `BANDS` are the one correction, derived from `FILES_METRICS.chromeFor(true)`; a second reader of
+a desktop's geometry MUST go through that module rather than call `cellBox` itself.
 
 ## Architecture rules
 
@@ -1018,9 +1031,19 @@ scripts/serve.py                    # ...then http://127.0.0.1:8000/www/ IS THE 
                                   # preflight, and then the Windows 7 shell. No milestone page,
                                   # no query parameter. The server is the repo root with
                                   # COOP/COEP on 8000
-scripts/check.py --only landing     # the landing page's gate: 17 expectations
+scripts/check.py --only landing     # the landing page's gate: 20 expectations. One of them,
+                                  # `every staged program is given the live ceiling`, asserts the
+                                  # ARGV and not elapsed time: `files --desktop` ran on a 300 s
+                                  # default because its `PROGRAMS` arrow took no parameter, and the
+                                  # whole suite plus inversion stayed green while the desktop
+                                  # vanished — the longest check here is ~93 s
 scripts/check.py --negative launcher-stale  # ...and the world where a program landed in /usr/bin
                                   # and the desktop's launcher allowlist never heard about it
+scripts/check.py --negative no-skel # ...and the world where `ensureDeskDir` MAKES the session's
+                                  # Desktop and copies nothing into it: 2 / 17, and the dock's own
+                                  # rows GREEN beside it. It found a product defect on its first
+                                  # run — `files` refused an EMPTY directory, so a reader who
+                                  # deleted every shortcut got NO DESKTOP rather than an empty one
 python3 bench/shell-landing/firefox-landing.py  # CAN A READER OPEN THE DESKTOP IN FIREFOX?
 python3 bench/shell-landing/firefox-landing.py --prove-failure  # ...and with a window parked on
                                   # the icon column, it cannot

@@ -4,17 +4,25 @@
 //
 // THIS IS M14's HEADLINE AS A PROGRAM YOU CAN RUN, and the thing it demonstrates is that the shell
 // is DATA from a process rather than a page's hard-coded list. It opens one window, takes the
-// `WROLE_DESKTOP` role, reads the filesystem, and publishes what it found as rows: the files in
-// the session's own `Desktop` folder flagged for the desktop, the programs in `/usr/bin` flagged
-// for the start menu. The page draws those rows as icons and menu entries, and when one is
-// activated the kernel queues a `WEV_ITEM` on this window's own fd — so this program decides what
-// opening something means.
+// `WROLE_DOCK` role, reads the filesystem, and publishes what it found as rows: the programs in
+// `/usr/bin` flagged for the start menu, the jump lists, the tray and its pins. The page draws
+// those rows as menu entries, and when one is activated the kernel queues a `WEV_ITEM` on this
+// window's own fd — so this program decides what opening something means.
 //
-// WHY THAT DIVISION. A desktop icon needs a label, a picture, a double-click, a selection, a
-// rubber band and a context menu. A display list has no text op and no image op, and a
-// `WEV_POINTER` only arrives while a button is down (`src/abi.mjs`, `src/wm/winhost.mjs`) — so a
-// process cannot DRAW a desktop, and the page cannot read a filesystem. The row is the seam:
-// `docs/DECISIONS.md` D39.
+// WHY THAT DIVISION. A start-menu row needs a label and a picture the page can draw, and the page
+// cannot read a filesystem. The row is the seam: `docs/DECISIONS.md` D39.
+//
+// M25: THE DESKTOP'S ICONS ARE NO LONGER THIS PROGRAM'S, AND THE ROLE MOVED WITH THEM.
+// `files --desktop` holds `WROLE_DESKTOP` and draws `${sessionDir}/Desktop` onto a kernel-owned
+// surface with its own grid (D43). This process keeps `WROLE_DOCK` — EWMH's
+// `_NET_WM_WINDOW_TYPE_DOCK`, a window that exists to publish rows and renders nothing, which is
+// why `src/wm/aero.mjs` gives `.is-dock` `display: none` rather than an opacity. The two are
+// DIFFERENT EWMH TYPES on different clients and always were; sharing one role is what made the
+// switchover a conflict (see `MILESTONES.md` §M25).
+//
+// IT STILL PUBLISHES `WITEM_DESKTOP` ROWS AND THEY ARE STILL DRAWN — by `src/wm/taskbar.mjs`, as
+// the start menu's right-hand places column. The flag names a PLACE a row may appear, and the
+// desktop's icon grid stopped being one of them; the column did not.
 //
 // M20: THE RIGHT-CLICK MENU OVER BARE DESKTOP IS THIS PROGRAM'S TOO, raised with `win_menu` and
 // drawn by the shell. It is the same division one moment later — the rows are the item record
@@ -23,13 +31,14 @@
 // `WEV_ITEM` carrying `WITEM_CONTEXT`. A DISMISSAL comes back too, as a negative index read by
 // `itemAt`: a program that raised a menu and was never told it closed holds a mode for ever.
 //
-// THAT MENU IS UNREACHABLE ON A REAL DESKTOP, and the paragraph above is the claim it falsifies.
-// `src/wm/winhost.mjs:1320-1325`: a `WROLE_DESKTOP` window is neither surfaced nor text,
-// `#wirePointer` is wired on a SURFACE only, so this process receives no `WEV_POINTER` at all and
-// `raiseMenu` below is never called — the menu over bare desktop is `src/wm/desktop.mjs`'s own,
-// page-side one. The rows, the dismissal handling and the kernel path are correct and exercised by
-// `files` in `www/m20.html`; what is missing is a route from a right press to this process, and
-// nothing in `src/bin/` can add one. Stated rather than left to be rediscovered.
+// THAT MENU IS STILL UNREACHABLE, AND M25 CHANGED THE REASON RATHER THAN REMOVING IT. A dock window
+// is `display: none`, so it receives no browser event of any kind and `#wirePointer` is wired on a
+// SURFACE only — this process gets no `WEV_POINTER` and `raiseMenu` below is never called. What
+// moved is who owns the gesture: the menu over bare desktop is now `files --desktop`'s, raised with
+// `win_menu` from a real `WEV_POINTER` on its own surface, which is the route M20 built and the
+// page-side view used to stand in for. The rows, the dismissal handling and the kernel path here
+// are correct and exercised by `files` in `www/m20.html`; nothing in `src/bin/` can give a
+// `display: none` window a pointer. Stated rather than left to be rediscovered.
 //
 // WHAT IT DOES NOT DO, stated here rather than discovered: it does not watch the filesystem. There
 // is no inotify in this ABI, so the desktop is re-read when a reader asks for it — the `Refresh`
@@ -47,7 +56,7 @@ import {
   POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EHOSTGONE, ENOENT, EPERM,
   O_WRONLY, O_CREAT, O_TRUNC, O_EXCL,
   WEV_KEY, WEV_CLOSE, WEV_DESTROYED, WEV_RESIZE, WEV_FOCUS, WEV_POINTER, WEV_STATE, WEV_ITEM,
-  WROLE_DESKTOP, WITEM_DESKTOP, WITEM_MENU, WITEM_JUMP, WITEM_CONTAINER, WITEM_SEPARATOR,
+  WROLE_DOCK, WITEM_DESKTOP, WITEM_MENU, WITEM_JUMP, WITEM_CONTAINER, WITEM_SEPARATOR,
   WITEM_CONTEXT, WITEM_TRAY, WPTR_DOWN, pointerAt, itemAt,
   WICON_COMPUTER, WICON_FOLDER, WICON_TERMINAL,
   DT_DIR,
@@ -75,8 +84,11 @@ const NAME = "desktop";
  *
  * It is resolved inside `run` and not here, because the answer is a `stat` and a module body holds
  * no `env`.
+ *
+ * THE LEAF NAME MOVED TO `src/libos/std.mjs` IN M25 and is `std.DESK_LEAF`, with `std.desktopDir`
+ * the one function that joins it. `files --desktop` draws this directory (D43), so it is the second
+ * reader — and that is the condition `CLAUDE.md`'s table sets for a constant leaving a program.
  */
-const DESK_LEAF = "Desktop";
 
 /**
  * The mode a copied shortcut gets. 0o644 AND NOT THE BASE'S 0o444: the copy is the READER'S file
@@ -402,18 +414,33 @@ export function run(env) {
    * `win_set` is where a field of a window changes — so there is one frame's worth of time in
    * which this is an ordinary window. The alternative is a seventh argument to `win_create` for a
    * case that happens once per session. */
+  /* THE BOX IS A FORMALITY NOW AND NOT A LAYOUT. A dock window is `display: none`, so these
+   * numbers describe nothing a reader sees; `win_create` has no zero-size case and asking for one
+   * would be asking the clamp to invent a minimum. It is kept at what it was so the frame's own
+   * geometry reporting is unchanged. */
   const made = env.win.create({ title: "Desktop", w: 800, h: 600, x: 0, y: 0 });
   if (typeof made === "number") {
     return { exit: 2, ...account, why: `win_create: ${env.std.errnoName(made)}`, errno: -made };
   }
   account.win = made.win;
   account.fd = made.fd;
-  const role = env.win.setRole(made.fd, WROLE_DESKTOP);
+  /* `WROLE_DOCK` AND NOT `WROLE_DESKTOP` (M25, D43). The desktop's icons are a `files --desktop`
+   * process's now, and one role cannot serve both: the moment `files` takes `WROLE_DESKTOP` for the
+   * grid, every lookup that found THIS window by that role would find a window publishing no start
+   * menu, no jump list and no tray. `src/wm/taskbar.mjs`'s `dockEntry()` is the lookup for rows and
+   * `desktopEntry()` the lookup for the surface, which is the whole of why those two split.
+   *
+   * THE UNIQUENESS CHECK DOES NOT APPLY HERE, and that is deliberate in the kernel rather than
+   * incidental: `WinMgr.setRole` refuses a SECOND desktop with -EBUSY because one desktop is a
+   * z-order fact, and allows a second dock because a second row provider is merely another process
+   * the shell can render (`src/kernel/wins.mjs`). So this process no longer races `files` for a
+   * role, and the two orders of staging are both legal. */
+  const role = env.win.setRole(made.fd, WROLE_DOCK);
   if (role < 0) {
     env.win.destroy(made.fd);
     return { exit: 3, ...account, why: `win_set ROLE: ${env.std.errnoName(role)}`, errno: -role };
   }
-  account.role = WROLE_DESKTOP;
+  account.role = WROLE_DOCK;
 
   /** The rows AS PUBLISHED, and what each one MEANS — this program's own array, never sent
    *  anywhere: `WEV_ITEM` reports an INDEX into it, so the shell never learns a path. It is
@@ -461,7 +488,11 @@ export function run(env) {
      * and the session's tree is a `stat`, which is exactly the kind of fact a cached copy gets
      * wrong. */
     const session = env.std.sessionDir(env);
-    const deskDir = `${session.dir}/${DESK_LEAF}`;
+    /* `std.desktopDir` AND NOT A JOIN HERE (M25). `files --desktop` draws this directory's entries,
+     * so where the desktop is became a fact two programs need and the leaf moved to
+     * `src/libos/std.mjs` beside `sessionDir`/`HOME_DIR` — the precedent `CLAUDE.md`'s table names.
+     * The directory is still THIS program's to create and populate. */
+    const deskDir = env.std.desktopDir(env).dir;
     account.sessionDir = session.dir;
     account.sessionWhy = session.why;
     account.deskDir = deskDir;

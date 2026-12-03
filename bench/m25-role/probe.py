@@ -105,6 +105,22 @@ def clauses(res: dict) -> list[tuple[str, bool, str]]:
         # `win-state` or the live DOM. That is a stronger reading than the fixture worlds get, not
         # a weaker one — it is the product, and it cannot be asked to agree with itself.
         if name == "files-desktop":
+            # THE DOCK PUBLISHED FIRST, ASSERTED AND NOT ASSUMED. `files --desktop` draws
+            # `${sessionDir}/Desktop` and does not create it; `src/bin/desktop.mjs` is the only
+            # program that may (constraint 28's once-only rule), so this world stages the dock
+            # ahead of the icons in the order `www/shell.mjs` stages them.
+            #
+            # IT IS A CLAUSE BECAUSE IT WAS A SILENT NOTE AND THE NOTE WAS WRONG. The page waited
+            # on `st.itemLists`, which is the PAGE's counter name and absent from the kernel's
+            # `win-state` — so the predicate was permanently false, the world burned the full 10 s
+            # on every run, recorded "the dock published nothing", and carried on to pass anyway.
+            # Nothing scored it, so nothing said so. `itemPublishes` is the kernel's name.
+            add("%s: the dock published its rows before the icons were spawned" % name,
+                (phase.get("dockReadyMs") or -1) >= 0
+                and (phase.get("dockPublishes") or 0) > 0,
+                "waited %s ms, kernel itemPublishes=%s %s" % (
+                    phase.get("dockReadyMs"), phase.get("dockPublishes"),
+                    phase.get("why") or ""))
             add("%s: the real files program took the desktop role" % name,
                 int(sample.get("role") or 0) == WROLE_DESKTOP,
                 "the host records role=%s" % sample.get("role"))
@@ -325,10 +341,37 @@ def main(argv: list[str]) -> int:
     surprises = [t for t in reds if t not in EXPECTED_RED]
     stale = [t for t in EXPECTED_RED if t not in reds]
 
-    # THE CONTROL'S GATE. With no role, `#role` never runs, so no IconView is ever built and both
-    # renderer counts must be 1. That is what shows the second renderer is produced by the ROLE and
-    # by nothing else — an inversion no amount of re-reading the source could establish.
+    # THE CONTROL'S GATE, AND M25 TOOK ITS SUBJECT AWAY. It read `role-only's one renderer is the
+    # icon view the page owes it`: with no role, `#role` never ran, no `IconView` was built and the
+    # renderer count stayed 1 — which showed the second renderer was produced by the ROLE and by
+    # nothing else, an inversion no amount of re-reading the source could establish.
+    #
+    # THE PAGE-SIDE RENDERER IS DELETED (D43), so that clause is not in this run at all and the
+    # question it asked is now answered by the architecture rather than by a measurement: a role no
+    # longer decides what is inside a window, the PROCESS does. With `setRole` never called the
+    # fixture still surfaces, still has exactly one renderer, and NOTHING falls — so this control
+    # discriminates nothing and cannot be repaired by re-pointing it at another clause of the same
+    # kind.
+    #
+    # IT REFUSES RATHER THAN REPORTING, which is the only honest thing left for it to do. Both gates
+    # below tested `subject in reds`, and a clause that is ABSENT is not red: `--control-no-role`
+    # printed CONTROL FAILED and `--prove-failure` printed PROOF SUCCEEDED, both over a subject that
+    # does not exist. A gate claiming success over a missing subject is the worst outcome available
+    # (CLAUDE.md, harness honesty).
+    #
+    # WHAT WOULD REPLACE IT is a control over what IS still role-coupled and reader-visible: a
+    # window that never took `WROLE_DESKTOP` does NOT fill the work area, because `Win.boxForState`
+    # returns it for that role alone. That is a different question from the one this control asked
+    # and choosing it is not this probe's to decide on its own — see `MILESTONES.md` §M25.
     subject = "role-only's one renderer is the icon view the page owes it"
+    if args.prove_failure or args.control_no_role:
+        if subject not in [name for name, _, _ in scored]:
+            print("THIS CONTROL HAS NO SUBJECT ANY MORE and is refusing rather than scoring: %r "
+                  "is not a clause this probe records. M25 deleted the page-side renderer it was "
+                  "about (docs/DECISIONS.md D43), so a window's inside is no longer a function of "
+                  "its role and there is nothing for 'no role' to change. The plain run is the "
+                  "measurement; this gate owes a new subject." % subject, file=sys.stderr)
+            return 4
     count_reds = [t for t in [subject] if t in reds]
 
     if args.prove_failure:

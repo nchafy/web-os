@@ -31,7 +31,10 @@
 
 import {
   gridFor, boxForCell, slotCell, cellAtPoint, nearestFreeCell,
-} from "../../src/wm/desktop.mjs";
+/* THE FROZEN COPY BESIDE THIS FILE, because the subject was DELETED (M25, D43) and a survey whose
+ * subject is gone cannot be re-run. `iconview.mjs` is `src/wm/desktop.mjs` as it was deleted, with
+ * a header saying it is evidence and not code — the shape `bench/m21-bin/sidecar.mjs` set. */
+} from "./iconview.mjs";
 import { FILES_METRICS as M } from "../../src/bin/files.mjs";
 
 const ARGS = new Set(process.argv.slice(2));

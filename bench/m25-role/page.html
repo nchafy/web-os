@@ -47,9 +47,22 @@ import * as aero from '/src/wm/aero.mjs'
 const PROGRAM = '/bench/m25-role/program.mjs'
 /** The program holds this long after its two calls, so the count below lands in a live window. */
 const HOLD_MS = 2500
-/** The three worlds, each its own process AND its own kernel. `role-only` is the shape
- *  `src/bin/desktop.mjs` has today and is the regression guard on the page's icon-view path. */
-const ORDERS = ['role-first', 'surface-first', 'role-only', 'files-desktop']
+/**
+ * The worlds, each its own process AND its own kernel.
+ *
+ * `role-only` IS GONE AND IT WAS NOT WEAKENED — ITS SUBJECT WAS DELETED. It asserted that a window
+ * taking `WROLE_DESKTOP` WITHOUT a surface is given the page's `IconView`, which was the regression
+ * guard on that renderer: `canvas=0 icon-view=1`. M25 deleted the renderer (D43), so the world is
+ * not a world any more — a roleless-but-surfaceless desktop now has NOTHING inside it, which is
+ * exactly what `src/wm/winhost.mjs`'s two content modes mean. Keeping the clauses as `EXPECTED_RED`
+ * would be claiming something is owed; nothing is. The fact they protected is now structural: there
+ * is no third renderer to build, and `files-desktop` below asserts the one that ships.
+ *
+ * `src/bin/desktop.mjs` STILL TAKES A ROLE WITHOUT A SURFACE — `WROLE_DOCK` — and what must be true
+ * of that window is that it is NOT DRAWN AT ALL (`.is-dock` is `display: none`). That is the
+ * taskbar's own subject, measured by `bench/m22-pins/probe.py` and `check_m22`, not this probe's.
+ */
+const ORDERS = ['role-first', 'surface-first', 'files-desktop']
 
 /** THE REAL FILE MANAGER, taking the role for itself. The three worlds above use a fixture that
  *  draws one rect, which answers what the KERNEL and the PAGE do and says nothing about whether
@@ -220,6 +233,51 @@ async function phase (order) {
      * also why this world asserts BEHAVIOUR and not the program's account — the account arrives
      * only on exit, and killing it to read one would destroy the window being measured. */
     const isFiles = order === 'files-desktop'
+    /* THE DESKTOP FOLDER FIRST, BECAUSE `files --desktop` DRAWS A DIRECTORY AND DOES NOT CREATE ONE.
+     *
+     * `--desktop` opens `std.desktopDir` — `${sessionDir}/Desktop` — and the thing that MAKES that
+     * directory is `src/bin/desktop.mjs`'s `ensureDeskDir`, which is also the only program allowed
+     * to populate it (constraint 28's once-only rule). On the landing page the dock is staged
+     * before the icons so the folder is always there; this page spawns the icons process ALONE,
+     * which no product path does.
+     *
+     * MEASURED AS 9 RED CLAUSES READING `window NonexNone at None,None`: with the folder absent
+     * `files` answers ENOENT by name and exits before any window, so every figure of this world was
+     * about a process that was not there. That is the RIG and not the subject
+     * (`docs/PRACTICES.md` P7) — what this world is for is the ROLE and the renderer count.
+     *
+     * THE DOCK IS WHAT MAKES IT, rather than a `mkdir` of this page's own: a bench that created the
+     * directory itself would be a bench asserting over a tree no product path produces, and the
+     * order it stages is the order `www/shell.mjs` stages. */
+    if (isFiles) {
+      const dock = await spawnProgram(k, '/src/bin/desktop.mjs', ['desktop', '-c', '60000'])
+      row.dockPid = dock.pid
+      /* `itemPublishes` IS THE KERNEL'S NAME FOR THIS AND `itemLists` IS THE PAGE'S.
+       *
+       * This read `st.itemLists` off the KERNEL's `win-state`, which has no such field —
+       * `itemLists` is a `WinHost` stat (`src/wm/winhost.mjs`) and the kernel's counter is
+       * `itemPublishes` (`src/kernel/wins.mjs`). `undefined | 0` is 0, and `st.windows` is not a
+       * field of `wins` either, so the predicate was PERMANENTLY FALSE: this world burned the full
+       * 10 s on every run, recorded `why = 'the dock process published nothing'` even when the dock
+       * had published fine, and then carried on — so it passed by having waited long enough rather
+       * than by reading anything. A harness must fail when it is not reading what it was pointed at
+       * (CLAUDE.md), and this one reported clean instead.
+       *
+       * AND THE REFUSAL IS NOW FATAL TO THE WORLD rather than a note, because a dock that published
+       * nothing means no desktop folder and every figure below would be about a process that is not
+       * there. */
+      const ready = await until(async () => {
+        const st = (await ask(k, 'win-state')).wins || {}
+        return (st.itemPublishes | 0) > 0
+      }, 10000)
+      row.dockReadyMs = Math.round(ready)
+      row.dockPublishes = ((await ask(k, 'win-state')).wins || {}).itemPublishes
+      if (ready < 0) {
+        row.why = 'the dock process published no item list within 10 s (itemPublishes='
+          + row.dockPublishes + '), so ${sessionDir}/Desktop was never created and '
+          + '`files --desktop` has no directory to draw'
+      }
+    }
     const argv = isFiles
       ? ['files', '--desktop']
       : ['m25role', '--order', order, '--hold', String(HOLD_MS)]
@@ -236,20 +294,34 @@ async function phase (order) {
      * `win-role`, `win-surface` and `win-draw`, so a tick landing between them would sample a
      * window that had not taken the role yet and record `role: 0, renderers: 1` as a measurement.
      * The condition is what each world is for: a role, plus a renderer of either kind. */
+    /* THE WINDOW UNDER TEST IS THE PROCESS'S OWN, BY PID, AND `frames[0]` IS NOT IT ANY MORE.
+     *
+     * This took the FIRST frame on the host, which was right while a phase made exactly one window.
+     * The `files-desktop` world now stages the DOCK first — it is what creates the desktop folder —
+     * so there are TWO frames and the first is the dock's: measured `frames=2 role=2
+     * surface=false`, nine red clauses about a window belonging to another process. A harness must
+     * fail when it is not reading what it was pointed at (CLAUDE.md), so the subject is named by
+     * PID rather than by position.
+     *
+     * THE DOCK IS ALSO WHY A ROLE TEST ALONE WOULD NOT DO: `WROLE_DOCK` is a role, so "the frame
+     * with a role" is two frames in this world. The pid is the only thing that distinguishes them,
+     * and `win-create` carries it (`src/wm/winhost.mjs`). */
+    const mine = () => [...host.frames.values()].filter((e) => (e.pid | 0) === (pid | 0))
     const ready = () => {
-      const e = [...host.frames.values()][0]
+      const e = mine()[0]
       if (!e) return false
       if (!CONTROL_NO_ROLE && (e.role | 0) !== WROLE_DESKTOP) return false
-      return Boolean(e.surface || e.icons || e.term)
+      return Boolean(e.surface || e.term)
     }
     const waited = await until(ready, 20000)
     if (waited < 0) {
-      const e = [...host.frames.values()][0]
+      const e = mine()[0]
       row.sampleWhy = 'the world never settled within 20000 ms (frames=' + host.frames.size
+        + ' mine=' + mine().length + ' pid=' + pid
         + ' role=' + (e ? e.role : 'none') + ' surface=' + Boolean(e && e.surface)
-        + ' icons=' + Boolean(e && e.icons) + ' term=' + Boolean(e && e.term) + ')'
+        + ' term=' + Boolean(e && e.term) + ')'
     } else {
-      const entry = [...host.frames.values()][0]
+      const entry = mine()[0]
       row.sample = renderersIn(entry)
       row.kernelRows = kernelRowsOf(await ask(k, 'win-state'))
       row.workArea = host.workArea ? { ...host.workArea() } : null

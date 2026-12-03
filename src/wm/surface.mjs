@@ -85,12 +85,64 @@ export class Surface {
     this.unknown = 0;
     /** How many text RUNS were drawn, which a check reads back. */
     this.text = 0;
+    /**
+     * THE TEXT OF THE LAST BATCH, as `{x, y, size, text, flags}` per run, in draw order.
+     *
+     * WHY THE STRINGS AND NOT ONLY THE COUNT (M25). A surfaced window's contents are not in the
+     * DOM, so "what does this window say" has no other answer — and with the desktop's icons drawn
+     * by a process (D43) that question is what every driver, every proof page and `sayState` itself
+     * now asks. Without it a reader is told "5 text runs" and a screenshot, which is exactly the
+     * "4 icons drawn and a desktop with none on it" reading constraint 40 is about.
+     *
+     * HERE AND NOT IN EACH READER, because this is the ONE place a `DL_TEXT` becomes pixels: a page
+     * that captured batches and decoded them itself would be a second reader of `textOfOps` able to
+     * disagree with the renderer about what was drawn. `www/m19.html`'s own decoder predates this
+     * and reads the kernel's posts rather than the surface; it is not replaced here.
+     *
+     * THE LAST BATCH ONLY, so this is bounded by one repaint rather than by a session. A program
+     * repaints its whole surface per batch — the clip is reset at the top of `replay` for that
+     * reason — so the last batch IS what is on screen, and keeping a history would be keeping what
+     * a reader can no longer see.
+     */
+    this.runs = [];
     /* HOW MANY CLIPS THE RENDERER WAS ASKED FOR, counted the way `text` is: a page cannot read a
        canvas's clip back, so this is the only evidence the op arrived. The two are separate
        because "never clipped" and "clipped and then reset" are different states and a reader
        telling them apart is the whole of M17's header clause. */
     this.clips = 0;
     this.clipResets = 0;
+    /**
+     * THE LAST BATCH'S CLIP RECTANGLE, surface px, or `null` for a batch that set none.
+     *
+     * KEPT FOR `runs`' REASON AND IT IS THE SAME ARGUMENT: a surfaced window's contents are not in
+     * the DOM, and the clip is what separates a program's CHROME from its VIEWPORT — so a reader
+     * asking "which of these runs are items" needs the boundary the program itself drew. Taking it
+     * from the frame's box less an inset would be the harness restating a geometry the program owns
+     * (constraint 323: `VIEW_TOP` has one definition and it is in the program).
+     *
+     * THE FIRST OF THE BATCH, because that is the one that opens the viewport; a second clip
+     * intersects it and `DLC_RESET` is how a program leaves one. Set whether or not the `noClip`
+     * control let the pixels follow, because the question is what the program ASKED for and the
+     * control's whole subject is the pixels not following.
+     */
+    this.clip = null;
+    /**
+     * THE RECTANGLES OF THE LAST BATCH: `{fill, x, y, w, h, rgba}` per `DL_FILL_RECT` and
+     * `DL_STROKE_RECT`, in draw order, surface px.
+     *
+     * KEPT FOR `runs`' REASON AND THEN ONE MORE. A surfaced window's marks are not in the DOM, so
+     * "which item is selected" has no other answer — and in a GRID the selected mark and the
+     * hovered mark are the SAME OP AT THE SAME RECTANGLE (`cellItem` fills the whole cell for
+     * both), so the `rgba` is the only thing that separates them. A reader that recorded the
+     * geometry and dropped the colour would report a hovered icon as a selected one.
+     * `src/bin/files.mjs` exports the three fills it draws so a reader asks rather than restates.
+     *
+     * `fill` IS A BOOLEAN AND NOT AN OP NUMBER, because the two ops are the whole space and this is
+     * a page-side read-back rather than a second copy of the ABI's table. In the `rows` flow they
+     * ARE the distinction — a selected row is stroked and a lit one filled — which is what
+     * `www/m19.html` reads, and the boolean says exactly that much.
+     */
+    this.rects = [];
     /* M23. A BLIT DRAWN, and one ASKED FOR WITH NO PIXELS BEHIND IT. Two counters and not one for
        the reason `clips` and `clipResets` are two: the states differ and a reader has to tell them
        apart. An unbacked blit is the shape of every way the payload side-channel can fail —
@@ -154,6 +206,11 @@ export class Surface {
      * garbage (`CLAUDE.md`, harness honesty). */
     const ops = decodeDrawOps(bytes, bytes.length);
     this.batches += 1;
+    // THE RUN LIST AND THE CLIP ARE THIS BATCH'S, so both are cleared here rather than appended
+    // to. See `this.runs`.
+    this.runs = [];
+    this.clip = null;
+    this.rects = [];
     /* THE CLIP IS DROPPED HERE, AT THE TOP OF EVERY BATCH, AND THIS CALL IS LOAD-BEARING. A clip
      * left set by batch N makes batch N+1 draw NOTHING — a window that goes blank on its next
      * repaint, with no error anywhere to say why. A canvas `clip()` only ever intersects, so
@@ -179,6 +236,7 @@ export class Surface {
         case DL_FILL_RECT:
           this.g.fillStyle = cssColor(op.a4);
           this.g.fillRect(op.a0, op.a1, op.a2, op.a3);
+          this.#rect(true, op);
           break;
         case DL_STROKE_RECT:
           this.g.strokeStyle = cssColor(op.a4);
@@ -187,6 +245,7 @@ export class Surface {
           // of pixels and renders as two grey lines. The op's coordinates are the rectangle a
           // process asked for; this is how a canvas draws that rectangle sharply.
           this.g.strokeRect(op.a0 + 0.5, op.a1 + 0.5, op.a2 - 1, op.a3 - 1);
+          this.#rect(false, op);
           break;
         case DL_LINE:
           this.g.strokeStyle = cssColor(op.a4);
@@ -220,6 +279,13 @@ export class Surface {
             : op.flags & DLT_CENTER ? "center" : "left";
           this.g.fillText(got.text, op.a0, op.a1);
           this.text += 1;
+          /* RECORDED AFTER IT IS DRAWN, which is what makes it evidence rather than an intention:
+           * a run that `textOfOps` refused took the `unknown` branch above and never reaches here,
+           * so `runs` holds what is on the canvas and not what was asked for. SURFACE px, the unit
+           * the op carries. */
+          this.runs.push({
+            x: op.a0 | 0, y: op.a1 | 0, size, text: got.text, flags: op.flags | 0,
+          });
           // SKIP THE DATA RECORDS. They are part of this op, not ops of their own, so the loop
           // must not fall through to the `default` below and count each as unknown.
           i += got.records - 1;
@@ -236,6 +302,10 @@ export class Surface {
           /* COUNTED BEFORE THE CONTROL IS CONSULTED: the op reached the renderer either way, and
              the `noClip` world is about what the pixels then do. */
           this.clips += 1;
+          // THE FIRST CLIP OF THE BATCH ONLY. See `this.clip`.
+          if (!this.clip) {
+            this.clip = { x: op.a0 | 0, y: op.a1 | 0, w: op.a2 | 0, h: op.a3 | 0 };
+          }
           if (!surfaceControls.noClip) {
             /* `beginPath` IS NOT OPTIONAL. `DL_LINE` leaves its segment in the current path, and a
                clip built on top of it would be the region of that path plus this rectangle. A
@@ -397,10 +467,21 @@ export class Surface {
     this.el.remove();
   }
 
+  /** RECORDED AFTER IT IS DRAWN, which is `runs`' rule: `rects` holds what is on the canvas. The
+   *  COORDINATES ARE THE OP'S and never the half-pixel offset a stroke is rendered with — a reader
+   *  compares them against the rectangle the program asked for. */
+  #rect(fill, op) {
+    this.rects.push({
+      fill, x: op.a0 | 0, y: op.a1 | 0, w: op.a2 | 0, h: op.a3 | 0, rgba: op.a4 >>> 0,
+    });
+  }
+
   report() {
     return {
       w: this.w, h: this.h, ops: this.ops, batches: this.batches, unknown: this.unknown,
-      text: this.text, clips: this.clips, clipResets: this.clipResets,
+      text: this.text, runs: this.runs.map((r) => ({ ...r })), clips: this.clips,
+      clipResets: this.clipResets, clip: this.clip ? { ...this.clip } : null,
+      rects: this.rects.map((r) => ({ ...r })),
       blits: this.blits, blitsUnbacked: this.blitsUnbacked,
       extent: this.extent(),
     };

@@ -46,8 +46,16 @@ reader does in their first ten seconds:
 NOTHING HERE READS A PAGE GLOBAL. `firefox-drive.py` reads `globalThis.M14`, which is fine for a
 page it was written beside; the landing page's own globals are not this file's to depend on, and a
 gate that needs them cannot be pointed at a second page. Every clause is read out of the DOM that
-`src/wm/` builds, so the selectors are the contract: `[data-taskbar]`, `[data-start]`, `.desk-icon`,
+`src/wm/` builds, so the selectors are the contract: `[data-taskbar]`, `[data-start]`,
 `.window[data-role]`, `.shell-popup[data-popup=start]`, `.shell-row`.
+
+THE DESKTOP'S ICONS ARE THE ONE THING THAT IS NOT A SELECTOR, and since M25 they cannot be: they are
+drawn by a `files --desktop` process onto a canvas (D43), so there is no `.desk-icon` node to measure
+and no DOM answer to "where is the icon called Computer". `www/index.html` publishes the one decoder
+for it — `INDEX.deskText()`, `INDEX.deskAimAt(name)` and `INDEX.deskSelected()`, which is the shape
+`M19.aimAt` and `M23.aimAt` set — and this gate ASKS rather than growing a display-list reader of its
+own. That is the one page global this file reads, and the note above is amended rather than wrong: a
+driver with its own copy of where an icon is asserts the wrong pixel the first time the grid moves.
 
 IT WAITS FOR THE LAYOUT TO SETTLE FIRST, for the reason `firefox-drive.py` does: the page prints its
 own log, the log grows, and the desktop is pushed down under it — measured on m14, an icon at y=65
@@ -90,12 +98,14 @@ STATE = """JSON.stringify((() => {
       title: ((w.querySelector('h2') || {}).textContent || '').trim(),
       role: Number(w.dataset.role || 0),
       x: Number(w.dataset.x), y: Number(w.dataset.y) })),
-    icons: [...document.querySelectorAll('.desk-icon')].map((c) => {
-      const r = c.getBoundingClientRect()
-      // The LABEL's own row is not the click target: an icon cell is a glyph above a caption, and
-      // +24 is where `desktop.mjs` draws the glyph. Same point `firefox-drive.py` clicks.
-      return { label: (c.querySelector('.desk-label') || {}).textContent || '',
-               cx: Math.round(r.left + r.width / 2), cy: Math.round(r.top + 24) } }),
+    // THE ICONS THROUGH THE PAGE'S OWN AIM. `deskAimAt` answers the centre of the icon's CELL,
+    // which is the point both a press and a release are unambiguous in (`www/deskgrid.mjs`).
+    icons: ((I) => (typeof I.deskText !== 'function' ? [] : I.deskText().map((label) => {
+      const got = typeof I.deskAimAt === 'function' ? I.deskAimAt(label) : { error: 'no aim' }
+      return got && got.at
+        ? { label, cx: got.at.x, cy: got.at.y, cell: got.cell }
+        : { label, error: (got && got.error) || 'no aim' }
+    })))(globalThis.INDEX || {}),
     popup: (() => { const p = document.querySelector('.shell-popup')
       return p && !p.hidden ? (p.dataset.popup || '') : '' })(),
     tail: log ? (log.textContent || '').trim().split('\\n').slice(-3) : [],
@@ -104,20 +114,30 @@ STATE = """JSON.stringify((() => {
 
 #: WHAT IS UNDER EACH ICON'S OWN CLICK POINT. `elementFromPoint` and not a rectangle overlap: the
 #: hit test is what decides where a double-click lands, and a bounding-box guess is not it.
-UNDER = """JSON.stringify([...document.querySelectorAll('.desk-icon')].map((c) => {
-  const r = c.getBoundingClientRect()
-  const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + 24)
+UNDER = """JSON.stringify((() => {
+  const I = globalThis.INDEX || {}
+  if (typeof I.deskText !== 'function') return []
+  /* WHAT IS UNDER EACH ICON'S OWN AIM POINT. The desktop is ONE canvas now, so "its own icon" is no
+     longer a node this can compare against — what must be on top is the DESKTOP'S SURFACE, and a
+     window over it is the failure this control is about (constraint 289). The surface is found by
+     role off the frame the page built, never by a class this file invented. */
+  const deskFrame = [...document.querySelectorAll('.window[data-role="1"]')][0] || null
+  const canvas = deskFrame ? deskFrame.querySelector('canvas') : null
+  return I.deskText().map((label) => {
+  const got = typeof I.deskAimAt === 'function' ? I.deskAimAt(label) : null
+  if (!got || !got.at) return { label, reachable: false, hits: (got && got.error) || 'no aim' }
+  const x = got.at.x, y = got.at.y
   const el = document.elementFromPoint(x, y)
-  const icon = el && el.closest ? el.closest('.desk-icon') : null
   const frame = el && el.closest ? el.closest('.window') : null
   return {
-    label: (c.querySelector('.desk-label') || {}).textContent || '',
-    reachable: Boolean(icon) && icon === c,
-    hits: icon ? 'its own icon'
+    label,
+    reachable: Boolean(canvas) && el === canvas,
+    hits: el === canvas ? 'the desktop surface'
           : frame ? 'window:' + ((frame.querySelector('h2') || {}).textContent || '').trim()
           : el ? String(el.className || el.tagName) : 'nothing',
   }
-}))"""
+  })
+})())"""
 
 #: THE FIRST CONSOLE ROW IN THE OPEN START MENU, scrolled into its list and hit-tested. The suffix
 #: is `src/bin/desktop.mjs`'s own wording for a program outside `OPENS_OWN_WINDOW`, which is why
@@ -157,13 +177,32 @@ SCREENS = """JSON.stringify([...document.querySelectorAll('.terminal')].map(
 #: 1 and the arm test reads the POINTER, not the box, so a frame parked at the icon column by a
 #: pointer in mid-caption neither maximizes nor snaps left.
 PARK = """JSON.stringify((() => {
-  const cell = document.querySelector('.desk-icon')
-  if (!cell) return { error: 'no icon to park a window on' }
-  const win = [...document.querySelectorAll('.window')].find((w) => w.dataset.role !== '1')
+  /* THE ICON COLUMN'S OWN RECTANGLE, through the page's aim: there is no `.desk-icon` node to take
+     a rect from, so the first drawn icon's cell centre is the point a window is parked over. */
+  const I = globalThis.INDEX || {}
+  const names = typeof I.deskText === 'function' ? I.deskText() : []
+  const aim = names.length && typeof I.deskAimAt === 'function' ? I.deskAimAt(names[0]) : null
+  if (!aim || !aim.at) return { error: 'no icon to park a window on' }
+  /* THE ICON'S OWN RECTANGLE, PUBLISHED. `deskAimAt` answers the cell's viewport rect beside its
+     centre precisely so a driver parking a window OVER an icon does not restate half a cell — see
+     `www/shell.mjs`. */
+  if (!aim.rect) return { error: 'the page published no rect for ' + names[0] }
+  const t = aim.rect
+  /* AN APP WINDOW IS `role === '0'`, AND `role !== '1'` NO LONGER MEANS ONE. M25 gave the shell a
+     SECOND window — `src/bin/desktop.mjs` holds `WROLE_DOCK` (2) and is `display: none` — so the old
+     test found that frame first, titled 'Desktop', and the drag moved a window nothing can see:
+     measured `{'title': 'Desktop', 'grab': {'x': 0, 'y': 0}}` and the control reported it had not
+     taken. `WROLE_NORMAL` is 0 and is what `inWindowList` tests FOR, for this reason.
+     AND THE ATTRIBUTE IS ABSENT ON AN ORDINARY WINDOW, which `=== '0'` then misses entirely: the
+     frame writes `data-role` only when `setRole` is CALLED (`src/wm/window.mjs`), so a window that
+     never had a role has no attribute. `Number(... || 0)` is the normalisation `STATE` above
+     already applies, and this is the same one. */
+  const win = [...document.querySelectorAll('.window')]
+    .find((w) => Number(w.dataset.role || 0) === 0)
   if (!win) return { error: 'no app window to park' }
   const bar = win.querySelector('.window-title')
   if (!bar) return { error: 'the app window has no caption to drag' }
-  const t = cell.getBoundingClientRect(), wb = win.getBoundingClientRect()
+  const wb = win.getBoundingClientRect()
   const cb = bar.getBoundingClientRect()
   const grab = { x: Math.round(cb.left + cb.width * 0.35),
                  y: Math.round(cb.top + cb.height / 2) }
@@ -179,7 +218,7 @@ PARK = """JSON.stringify((() => {
 #: Where the parked frame ended up, so a drag that did not move it is reported instead of being
 #: mistaken for a gate that cannot see burial.
 PARKED = """JSON.stringify([...document.querySelectorAll('.window')]
-  .filter((w) => w.dataset.role !== '1')
+  .filter((w) => Number(w.dataset.role || 0) === 0)
   .map((w) => ({ x: Number(w.dataset.x), y: Number(w.dataset.y) })))"""
 
 #: The clause tag whose firing IS the proof. Named, because a control satisfied by any failure
@@ -190,10 +229,25 @@ KEPT_TAG = "desktop"
 
 
 def settle(ff, tries: int = 80) -> list:
-    """Wait for the icon layout to stop moving. See the module docstring."""
+    """Wait for the icon layout to stop moving. See the module docstring.
+
+    AN ICON WITH NO AIM IS A NAMED FAILURE AND NOT A KeyError. `INDEX.deskAimAt` answers
+    `{error}` rather than throwing (a throw arrives over this wire as `null`), so a label the page
+    cannot resolve to a cell arrives here without `cx`/`cy` — and a harness must say what it could
+    not reach rather than dying on a missing key (`CLAUDE.md`, harness honesty).
+    """
     last, stable = None, 0
     for _ in range(tries):
-        now = [(i["label"], i["cy"]) for i in ff.evaluate(STATE)["icons"]]
+        icons = ff.evaluate(STATE)["icons"]
+        bad = [i for i in icons if i.get("cy") is None]
+        if bad:
+            raise SystemExit(
+                "the page could not aim at %d of %d desktop icon(s): %s. "
+                "`INDEX.deskAimAt` is www/shell.mjs's published aim and the only route to an "
+                "icon's point now that the desktop is a canvas (M25, D43)."
+                % (len(bad), len(icons),
+                   "; ".join("%s: %s" % (i.get("label"), i.get("error")) for i in bad)))
+        now = [(i["label"], i["cy"]) for i in icons]
         stable = stable + 1 if now and now == last else 0
         last = now
         if stable >= 2:

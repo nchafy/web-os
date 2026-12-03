@@ -2,6 +2,28 @@
 """M25's second survey, TAKEN BEFORE ANYTHING IS MOVED: the half of the two grids that is not
 arithmetic.
 
+STALE AS A RIG. THE NUMBERS STAND AND THE RE-RUN CANNOT HAPPEN — and that is a property of this
+file's SUBJECT having been deleted, not of its readings. Every clause below drives the page-side
+`IconView` on a live page: `shell.desktopEntry().icons`, its `report().grid`, its `.desk-icon`
+nodes, a real rubber band over them. M25 deleted that renderer (`docs/DECISIONS.md` D43), so there
+is nothing on any page for this to drive: `entry.icons` does not exist
+(`grep -c "entry.icons" src/wm/winhost.mjs` -> 0) and `view.report()` would throw on `undefined`.
+
+IT REFUSES RATHER THAN THROWING, which is the difference between stale and broken. The preflight in
+`run()` below asks the page whether a page-side icon view is there at all and exits 3 with the
+reason named, so a reader meets the staleness instead of a `TypeError` from inside a page script.
+
+WHAT IT MEASURED IS STILL CITED AND STILL TRUE: the 92x77 box against the 86x88 cell, the 6 px of
+hit-box overlap, and the 19,947-point quantizer/hit-test split are constraint 320's own figures and
+`docs/DECISIONS.md` D43 rests on them. `bench/m19-hover/` is the precedent and the rule is the same
+one: a probe can go stale as a rig while every number it read was read correctly, and the staleness
+is recorded where a reader meets it rather than hidden by weakening a clause.
+
+WHAT REPLACED IT. The arithmetic half is `bench/m25-arrange/probe.mjs` (37 of 37) over
+`FILES_METRICS`, which is the one grid now; the ROLE half is `bench/m25-role/probe.py` on a real
+kernel; and the page-side READING of a drawn grid — labels, cells, the selection off the fill
+colour — is `www/deskgrid.mjs`, asserted by `check_m14`'s PROOF 7.
+
 WHY IT IS NOT IN `probe.mjs`. `bench/m25-grid/probe.mjs` compares the two grids' exported
 arithmetic and that covers the fill order, the inverses and the degenerate boxes. Three facts this
 milestone turns on are NOT in any export:
@@ -162,7 +184,7 @@ STATE = r"""(() => {
 #: breakage: if the cell-based prediction is wrong and the rect-based one is right, then the cause
 #: is the divergence between the cell a view assigns and the box CSS gives it — and not anything
 #: about the band. A control that only broke something would not say which of those it is.
-PREDICT = r"""((band, measured) => import('/src/wm/desktop.mjs').then(async (D) => {
+PREDICT = r"""((band, measured) => import('/bench/m25-grid/iconview.mjs').then(async (D) => {
   const shell = globalThis.M14.shell
   const view = shell.desktopEntry().icons
   const rep = view.report()
@@ -275,7 +297,12 @@ def clear_the_icons(page) -> dict:
     return page.evaluate(CLEAR_ICONS)
 
 
-def run(headed: bool, control: bool) -> dict:
+def run(headed: bool, control: bool):
+    """The readings, or a STRING naming why this probe cannot run at all.
+
+    A STRING AND NOT AN EXCEPTION, so the staleness arrives as a sentence a reader can act on
+    rather than as a traceback out of a page script. `main` prints it and exits 3.
+    """
     httpd, port = serve_repo()
     out: dict = {"viewport": {"w": VIEW_W, "h": VIEW_H}, "control": control}
     args = () if headed else ("--headless=new",)
@@ -295,6 +322,29 @@ def run(headed: bool, control: bool) -> dict:
             else:
                 raise SystemExit("the m14 desktop never published a shell")
             settle(page, 700)
+            # THE PREFLIGHT THAT MAKES THIS PROBE STALE RATHER THAN BROKEN. Every clause below
+            # drives the page-side `IconView`, and M25 deleted it (D43): `entry.icons` is gone, so
+            # `shell.desktopEntry().icons` is `undefined` and `view.report()` throws from inside a
+            # page script — which reads as a harness fault rather than as the deletion it is. ASKED
+            # OF THE PAGE and not assumed from the source, because a bench that decided this by
+            # reading `src/` could be wrong about the tree it is actually serving.
+            live = page.evaluate(
+                "(() => { const s = globalThis.M14 && globalThis.M14.shell;"
+                " const d = s && s.desktopEntry ? s.desktopEntry() : null;"
+                " return { frame: Boolean(d), icons: Boolean(d && d.icons),"
+                "          surface: Boolean(d && d.surface),"
+                "          nodes: document.querySelectorAll('.desk-icon').length } })()")
+            if not (live or {}).get("icons"):
+                return (
+                    "STALE AS A RIG, and refusing rather than throwing: this probe drives the "
+                    "PAGE-SIDE `IconView` and M25 deleted it (docs/DECISIONS.md D43). The desktop "
+                    "window on this page reports icons=%s surface=%s with %s `.desk-icon` node(s), "
+                    "so there is nothing here to band, select or measure a cell box on. THE "
+                    "NUMBERS THIS PROBE TOOK STILL STAND and are cited by constraint 320 and D43; "
+                    "what cannot happen is the re-run. See this file's header for what replaced "
+                    "each half." % ((live or {}).get("icons"), (live or {}).get("surface"),
+                                    (live or {}).get("nodes")))
+            out["liveView"] = live
             out["isolated"] = page.evaluate("self.crossOriginIsolated === true")
             out["moved"] = clear_the_icons(page)
             settle(page, 300)
@@ -491,6 +541,9 @@ def main(argv: list[str] | None = None) -> int:
     opts = ap.parse_args(argv)
 
     out = run(opts.headed, opts.control)
+    if isinstance(out, str):
+        print(out, file=sys.stderr)
+        return 3
     rows = score(out)
     for name, ok, why in rows:
         print(f"[{'ok  ' if ok else 'BAD '}] {name}\n        {why}")

@@ -757,9 +757,14 @@ class Control:
     #: nothing to draw — the desktop's icons, the start menu's programs and a jump list's commands
     #: are all one mechanism, and this is the world where that mechanism carries nothing.
     NO_ITEMS = "no-items"
-    #: M14's fifth: a dropped desktop icon keeps the raw pixel the pointer left it on instead
-    #: of taking a cell, which is what the icon view did before it aligned to the grid.
-    NO_ICON_GRID = "no-icon-grid"
+    #: M14's fifth WAS `no-icon-grid` AND M25 RETIRED IT. It flipped `snapToGrid` in the page-side
+    #: `IconView` through `setViewControls`, and that view is deleted: there is no hook, no page
+    #: parameter and nothing left to turn off. Retired rather than re-pointed, because the world it
+    #: built already has a control that reaches it through the PROGRAM — `arrange-holds-pixel` on
+    #: `check_m25`, which is `files --arrange-loose`: an arrangement holding the raw pixel of the
+    #: drop, constraint 284's defect through the program's own declared flag. Keeping a dead switch
+    #: alive would be a control over an unmodified world, which is the one thing a control may not
+    #: be (`docs/PRACTICES.md` P3).
     #: M15a. The taskbar's thumbnail flyout loses its grace period, so `pointerleave` on the
     #: button closes the panel at once — and the panel sits `TASKBAR_H + 6` px above the bar, so
     #: it closes in the gap the pointer has to cross. Constraint 295's defect, which a reader
@@ -815,6 +820,11 @@ class Control:
     #: parameter (`www/index.html` calls `applyControls({})`) and a page that could be put into a
     #: broken world by its own URL would be a page with a proof mode (constraint 283).
     LAUNCHER_STALE = "launcher-stale"
+    #: THE LANDING DESKTOP'S SECOND CONTROL. `ensureDeskDir` still makes the session's Desktop and
+    #: no longer copies `/usr/skel/Desktop` into it, which is the state this tree was in before the
+    #: skel slice landed — a folder a reader lands on with nothing on it. A SERVED-BYTES control
+    #: for `launcher-stale`'s reason: the product parses no control parameter (constraint 283).
+    NO_SKEL = "no-skel"
     #: M18's first. `clickBits` in src/wm/winhost.mjs answers a count of 2 for EVERY down record,
     #: so a single click activates a row. A SERVED-BYTES control, like the two below: all three
     #: worlds live in files www/m18.html does not own, and that page parses no control parameter.
@@ -1036,7 +1046,6 @@ CONTROL_RUNS = {
     Control.NO_WORKAREA: ("no-workarea",),
     Control.NO_GROUP: ("no-group",),
     Control.NO_ITEMS: ("no-items",),
-    Control.NO_ICON_GRID: ("no-icon-grid",),
     Control.NO_HOVER_GRACE: ("no-hover-grace",),
     Control.MILESTONE_UNCHECKED: ("milestone-unchecked",),
     Control.NO_SURFACE_FILL: ("no-surface-fill",),
@@ -4619,21 +4628,30 @@ M14_LABELS = (
     "jumplist ok",
     "the jump list shows the rows the program published, plus the shell's own Close",
     "and a real click on one reached the program, which spawned",
-    # PROOF 6. The desktop's icons are the filesystem's.
+    # PROOF 6. The desktop's icons are the filesystem's — and since M25 that is the DIRECTORY'S
+    # own entries, drawn by a process, rather than rows the page drew (D43). The clause names what
+    # it asserts: the base's shortcuts on screen under the `Name` their `.desktop` entries carry.
     "icons ok",
-    "the icons drawn are the rows the process published",
+    "the icons drawn are the desktop folder's own files",
     "the start menu is a listing of /usr/bin",
     "and a real double-click started the program a row names",
-    # PROOF 7. Every mouse action on the desktop.
+    # PROOF 7. Every mouse action on the desktop. EVERY CLAUSE SURVIVED THE MOVE and only the
+    # READING changed: a cell is `cellBox`'s rectangle, a selection is the fill `cellItem` drew it
+    # with, and the arrangement is keyed by name. `ctrl` became `modifier` because the gesture a
+    # reader's hand makes on this platform is Command — on macOS a Ctrl-click IS the secondary
+    # click — and `src/bin/files.mjs` accepts both bits.
     "mouse ok",
     "a real rubber band selects what it touches",
-    "a ctrl-click adds to the selection",
+    "a modifier-click adds to the selection",
     "a drag moves an icon",
     "a dropped icon lands exactly on a grid cell",
     "and on the NEAREST cell to where it was let go",
     "and the drop it snapped from was itself off-grid",
     "and no two icons share a position",
     "and it stays there across a redraw",
+    # THE SECOND OF THE TWO CHECKS §M25 item 6 OWED: an icon past the last cell used to be off
+    # screen and unclickable, and bounding the grid by the listing is what removed it.
+    "and every icon is reachable",
     # PROOF 8. The tray.
     "tray ok",
     "the tray clock advances",
@@ -4643,7 +4661,10 @@ M14_LABELS = (
     # PROOF 9. The glass, read out of the pixels.
     "pixels ok",
     "the taskbar is a glass strip and asks for a blur",
-    "the desktop's icon labels and the bar's own carry a halo",
+    # THE HALO CLAUSE IS GONE (M25). It asserted a CSS `text-shadow` on `.desk-label`, which is
+    # implementation rather than behaviour and has no subject left: a desktop label is a `DL_TEXT`
+    # run now and the op carries no shadow flag. `www/m14.html`'s `proofPixels` says so where a
+    # reader meets it, and `MILESTONES.md` §M25 carries the halo itself as owed.
     "the BARE backdrop reads as a hard step, so the seam is real",
     "and the taskbar's own band reads as a spread ramp",
     "verdict is ok",
@@ -4751,67 +4772,35 @@ _NO_GROUP_FAILS = (
     "verdict is ok",
 )
 
-#: What a DROPPED ICON KEEPING ITS OWN PIXEL must break, which is the alignment and nothing else.
-#:
-#: `setViewControls({snapToGrid: false})` restores what the view did before it aligned: the raw
-#: pixel the pointer left the icon on. Everything about the gesture still works — the icon moves,
-#: the arrangement survives a redraw, the band and the ctrl-click are untouched — so a run that
-#: moved anything else would be reporting collateral rather than a control.
-#:
-#: TWO OF THE FOUR GRID CLAUSES HOLD UNDER IT, and the registry's own gate is what established
-#: that — the first declaration listed the NEAREST clause as failing and the run answered that it
-#: "HELD under this control, so whatever turned the check red is not the thing this control is
-#: named for".
-#:
-#: It holds for a reason worth keeping: a loose drop lands at EXACTLY the pixel the pointer left,
-#: so "within half a cell of where it was let go" is satisfied trivially, by zero. That clause
-#: therefore cannot stand alone — it distinguishes a view that snaps to the NEAREST cell from one
-#: that snaps everything to a fixed cell, and nothing else. "On a grid cell" is the clause this
-#: control is about, and the pair is what covers the behaviour.
-#:
-#: "and the drop it snapped from was itself off-grid" holds too, and is a statement about the ASK
-#: rather than the outcome: the delta is 173x61 whether the view snaps or not. That is what makes
-#: it a usable guard on the other clauses rather than a restatement of them.
-_NO_ICON_GRID_FAILS = (
-    "mouse ok",
-    "a dropped icon lands exactly on a grid cell",
-    "verdict is ok",
-)
 
-#: What DISCARDING EVERY PUBLISHED ROW must break, which is every rendering of a row.
+#: What DISCARDING EVERY PUBLISHED ROW must break, which is every rendering of a row THE SHELL DRAWS.
 #:
 #: The kernel accepts the list, counts it and drops it (the cfg.noItems hook, refused without a
 #: bench boot). Everything that CARRIES the rows keeps working — the program encodes them, the call
 #: succeeds, the page is told a list arrived — so what disappears is the rows, and with them the
-#: desktop's icons, the start menu's programs and the jump list's commands.
+#: start menu's programs and the jump list's commands.
 #:
-#: THE MOUSE PROOF GOES TOO, and that is honest rather than collateral: every one of its gestures
-#: acts on an icon, so with no icons there is nothing to band, ctrl-click or drag. The page says so
-#: — it reports the icon count and fails the proof — rather than throwing, because a control that
-#: breaks the harness proves nothing about the product.
+#: IT LOST ITS GRIP ON THE DESKTOP'S ICONS IN M25, AND THAT IS THE CONTROL NARROWING RATHER THAN
+#: WEAKENING. The icons were `WITEM_DESKTOP` rows the page drew; they are the entries of
+#: `${sessionDir}/Desktop` drawn by a `files --desktop` process now (D43), so a kernel that drops
+#: every published row leaves the desktop exactly as it was. That is the whole point of the
+#: switchover, and it is why this control can no longer be the one for PROOF 7 at all.
+#: `docs/PRACTICES.md` P3: the declaration follows the run and the reason is recorded beside it.
+#:
+#: WHAT IS LEFT IS THE DIVISION D39 IS ABOUT — the start menu, the jump lists and the tray are a
+#: process's rows rendered page-side, and this is the world where that mechanism carries nothing.
+#: PROOF 6 KEEPS ONE CLAUSE IN THE SET, `the start menu is a listing of /usr/bin`, which is a
+#: start-menu reading that happens to live there; so `icons ok` falls with it while the two clauses
+#: about the DRAWING hold. That asymmetry is the measurement and not an oversight.
+#:
+#: AND THE HALO CLAUSE LEFT THE SET BY BEING DELETED, not by holding: it asserted a CSS
+#: `text-shadow` on `.desk-label` and there is no such element.
 _NO_ITEMS_FAILS = (
     "jumplist ok",
     "the jump list shows the rows the program published, plus the shell's own Close",
     "and a real click on one reached the program, which spawned",
     "icons ok",
-    "the icons drawn are the rows the process published",
     "the start menu is a listing of /usr/bin",
-    "and a real double-click started the program a row names",
-    "mouse ok",
-    "a real rubber band selects what it touches",
-    "a ctrl-click adds to the selection",
-    "a drag moves an icon",
-    "a dropped icon lands exactly on a grid cell",
-    "and on the NEAREST cell to where it was let go",
-    "and the drop it snapped from was itself off-grid",
-    "and no two icons share a position",
-    "and it stays there across a redraw",
-    # AND THE HALO CLAUSE, which the gate caught me declaring as held: with every row discarded
-    # there is no icon on the desktop, so there is no `.desk-label` to carry a halo. The clause is
-    # about a surface that does not exist in this world, and the honest place for it is here.
-    # The glass clauses either side of it hold, because the BAR is still glass over the same seam.
-    "pixels ok",
-    "the desktop's icon labels and the bar's own carry a halo",
     "verdict is ok",
 )
 
@@ -5235,7 +5224,9 @@ M15_READY = ("(() => { const M = globalThis.M14 || {}; "
 READ_M15 = """(() => {
   const M = globalThis.M14 || {}
   const shell = M.shell
-  const view = M.view
+  /* M25. THE DESKTOP'S ICONS ARE TEXT RUNS ON A SURFACE, read through the page's own published
+     `deskText` (`www/shell.mjs`'s `deskLabels` over `Surface.runs`) and never through a decoder
+     of this harness's. `M.view` was the page-side `IconView` instance and there is none. */
   const term = document.querySelector('.terminal')
   const r = term ? term.getBoundingClientRect() : null
   return {
@@ -5245,7 +5236,7 @@ READ_M15 = """(() => {
     isolated: M.isolated === true,
     kernelIsolated: M.kernelIsolated === true,
     errors: (M.errors || []).map(String),
-    icons: view ? view.report().icons : 0,
+    icons: typeof M.deskText === 'function' ? M.deskText().length : 0,
     buttons: shell ? shell.report().buttons : 0,
     terminal: r ? { x: Math.round(r.left + 30), y: Math.round(r.top + 20) } : null,
     screen: term ? String(term.textContent || '') : '',
@@ -5721,8 +5712,47 @@ _LAUNCHER_STALE_FAILS = (
     "and a real click on each one opened its own window",
 )
 
-#: Every expectation `check_landing` records. Seventeen, and the three the control moves are the
-#: three derived ones.
+#: `src/bin/desktop.mjs`'s `ensureDeskDir`, verbatim at the point the copy hangs off the `mkdir`,
+#: and the same two lines with the copy gone. The directory is still MADE, which is what makes the
+#: world a forgotten copy rather than a missing folder.
+_SKEL_CALL = ("    account.madeDeskDir = true;\n"
+              "    copySkelDesktop(env, deskDir, account);")
+_SKEL_CALL_GONE = "    account.madeDeskDir = true;"
+
+
+def _landing_no_skel(source: pathlib.Path) -> pathlib.Path:
+    return _patch_tree(source, "src/bin/desktop.mjs", _SKEL_CALL, _SKEL_CALL_GONE)
+
+
+#: WHAT A DESKTOP FOLDER NOBODY POPULATED MUST BREAK: TWO CLAUSES WITH ONE CAUSE — and the set was
+#: DECLARED AS ONE AND WIDENED BY THE RUN, which is `docs/PRACTICES.md` P3 working.
+#:
+#: The first declaration listed only the skel clause, on the reading that `the desktop drew its own
+#: icons onto a surface` would hold over a desktop drawing SOMETHING. It does not: with nothing
+#: installed there is nothing in `~/Desktop` at all, so the desktop surfaces and legitimately draws
+#: no icon — measured `{'surfaced': True, 'runs': 0, 'labels': []}`. Two readings of one fact, which
+#: is honest rather than collateral.
+#:
+#: WHAT HOLDS AND IS WORTH NAMING: `the dock published the rows the shell's menus are made of`. The
+#: start menu, the jump lists and the tray are `/usr/bin`'s rows and are untouched — so what a
+#: reader sees is a working Windows 7 desktop with NOTHING ON IT, which is the state this control
+#: exists to stop the suite calling healthy.
+#:
+#: AND IT FOUND A PRODUCT DEFECT ON ITS FIRST RUN, which is the whole argument for having it.
+#: `src/bin/files.mjs` refused an EMPTY directory with exit 1 — a rule written for a typed operand —
+#: so an empty `~/Desktop` produced NO DESKTOP AT ALL: the page came out `state: error` with
+#: `no process took WROLE_DESKTOP within 10000 ms` and the program's own account read
+#: `{"exit":1,"why":"","dir":"/Users/Default/Desktop","rows":0}`. A reader who deleted every
+#: shortcut would have lost the desktop with them. `--desktop` is now the same exception `--bin`
+#: already was, and this control is the check that would have caught it.
+_NO_SKEL_FAILS = (
+    "the desktop drew its own icons onto a surface",
+    "and every shortcut the skel installs is drawn by its own Name",
+)
+
+#: Every expectation `check_landing` records. Nineteen, and the three `launcher-stale` moves are
+#: three of the FOUR derived ones — that control patches the launcher allowlist, which the skel's
+#: shortcuts do not come from, so the fourth derived clause HOLDS under it.
 LANDING_LABELS = (
     "the preflight passed",
     "page isolated",
@@ -5735,9 +5765,17 @@ LANDING_LABELS = (
     "verdict is live",
     "a taskbar is on the page",
     "the start orb is there and can be clicked",
-    "the desktop drew the rows the process published",
-    # THE THREE DERIVED CLAUSES. Each reads a set out of the source of truth that moves when a
-    # feature lands, so none of them can go stale by nobody remembering to edit this file.
+    # M25: TWO PROCESSES MAKE THE SHELL, so what used to be one identity is two claims with two
+    # owners — the dock's rows, and the desktop's own drawing.
+    "the dock published the rows the shell's menus are made of",
+    "the desktop drew its own icons onto a surface",
+    "and every shortcut the skel installs is drawn by its own Name",
+    # THE CEILING, ASSERTED AS ARGV BECAUSE IT CANNOT BE ASSERTED AS TIME: 300 s is past every check
+    # in this suite, so a desktop that vanished after five minutes was invisible to all of it.
+    "every staged program is given the live ceiling",
+    # THE OTHER THREE DERIVED CLAUSES — the skel one and the ceiling one above make five. Each reads
+    # a set out of the source of truth that moves when a feature lands, so none of them can go stale
+    # by nobody remembering to edit this file.
     "the mount table carries every mount the kernel adds",
     "the start menu lists every program /usr carries",
     "every program that draws its own window has a row of its own",
@@ -8169,7 +8207,7 @@ _BLIT_UNVALIDATED_FAILS = (
 # WHAT THIS CHECK IS AND IS NOT ABOUT. The milestone's question is the owner's — "shouldn't the
 # desktop be essentially just another folder that is visualized?" — and the answer is a
 # DEDUPLICATION rather than a feature. Two things stood between `src/bin/files.mjs`'s grid and the
-# page-side `IconView` in `src/wm/desktop.mjs`: an ARRANGED mode, which `files` did not have, and
+# page-side `IconView` in `bench/m25-grid/iconview.mjs`: an ARRANGED mode, which `files` did not have, and
 # the shell's own published rows, which are not a folder and stay where they are. This check is the
 # first half: the arranged grid, asserted through the PUBLISHED geometry, and the drop arbitration
 # the desktop window will inherit unchanged.
@@ -8202,7 +8240,7 @@ M25_TIMEOUT = 360.0
 #: rather than a second numbering.
 #:
 #: AND THE QUANTIZER AND THE HIT TEST ARE SHOWN TO BE TWO QUESTIONS. `bench/m25-grid/probe.mjs`
-#: measured that `src/wm/desktop.mjs`'s quantizer answers all of 19,947 sampled points while
+#: measured that `bench/m25-grid/iconview.mjs`'s quantizer answers all of 19,947 sampled points while
 #: `files`' hit test refuses 4,061 of them (20.4%) — and that the difference is not a defect: a DROP
 #: owes an answer for every pixel (it rounds and clamps) and a PRESS must select nothing in a gutter
 #: (it floors and refuses). A check that asserted only the first would be satisfied by deleting the
@@ -9564,37 +9602,6 @@ CONTROLS: Dict[str, NegativeControl] = {
             held=held_rest(M14_LABELS, _NO_GROUP_FAILS),
         )},
     ),
-    "no-icon-grid": NegativeControl(
-        name="no-icon-grid",
-        why="no_icon_grid=1: a dropped desktop icon keeps the raw pixel the pointer left it on "
-            "instead of taking a cell (the `setViewControls` hook in src/wm/desktop.mjs). What "
-            "this view did before it aligned.\n"
-            "WHAT MUST BREAK: the alignment, and only it. The drop lands off-grid.\n"
-            "WHAT HOLDS THAT LOOKS LIKE IT SHOULD NOT: 'on the NEAREST cell to where it was let "
-            "go'. A loose drop lands at EXACTLY the pointer's pixel, so a half-cell bound is "
-            "satisfied by zero — which is why that clause cannot stand alone, and what it is "
-            "really for is telling a view that snaps to the nearest cell apart from one that "
-            "snaps everything to a fixed cell. This registry's own gate established that, by "
-            "refusing the first declaration of this control.\n"
-            "WHAT MUST HOLD: the whole gesture. The icon still moves, the arrangement still "
-            "survives a redraw, the rubber band and the ctrl-click are untouched, and no two icons "
-            "stack — a loose placement reserves no square, so it cannot collide with the layout "
-            "the way a snapped one can.\n"
-            "WHAT IT IS ABOUT: the clause this control exists to keep honest asserted that a "
-            "dragged icon arrived at exactly `+160,+90`, which is a statement about the POINTER "
-            "and true of a view with no grid at all. The delta is 173x61 against an 86x88 cell now "
-            "for the same reason: a drop that keeps its own pixel must not be able to land on a "
-            "cell by arithmetic accident.",
-        serve_kwargs={},
-        fixture=None,
-        query=(("no_icon_grid", "1"),),
-        expects={"m14": Expect(
-            Outcome.FAIL,
-            why="a dropped icon must take a cell, not the pixel it was let go on",
-            failed=_NO_ICON_GRID_FAILS,
-            held=held_rest(M14_LABELS, _NO_ICON_GRID_FAILS),
-        )},
-    ),
     "no-items": NegativeControl(
         name="no-items",
         why="noItems=1: `win_items` accepts a published list, counts it and DISCARDS it (the "
@@ -10152,6 +10159,51 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "the start menu, while the desktop around it keeps working",
             failed=_LAUNCHER_STALE_FAILS,
             held=held_rest(LANDING_LABELS, _LAUNCHER_STALE_FAILS),
+        )},
+    ),
+    "no-skel": NegativeControl(
+        name="no-skel",
+        why="`copySkelDesktop(env, deskDir, account)` is removed from `ensureDeskDir` in the "
+            "SERVED copy of src/bin/desktop.mjs, so the session's Desktop is still CREATED and "
+            "nothing is installed into it. A served-bytes fixture over the REPOSITORY root "
+            "(`repo_fixture`) for `launcher-stale`'s reason: www/index.html is the product and "
+            "reads no control parameter at all (constraint 283).\n"
+            "WHAT MUST BREAK: two clauses with ONE cause — `the desktop drew its own icons onto a "
+            "surface` and `and every shortcut the skel installs is drawn by its own Name`. With "
+            "nothing installed `~/Desktop` is empty, so the desktop surfaces and draws no icon at "
+            "all: measured `{'surfaced': True, 'runs': 0, 'labels': []}`. The expectation comes "
+            "from `USR_ENTRIES`' own `skel/Desktop/*` rows in the repository's copy of "
+            "src/kernel/providerfs.mjs and the `Name` field of each file they point at, so the "
+            "four names are unchanged while the desktop has none of them. DECLARED AS ONE AND "
+            "WIDENED BY THE RUN (docs/PRACTICES.md P3).\n"
+            "WHAT MUST HOLD: `the dock published the rows the shell's menus are made of`. The "
+            "start menu, the jump lists and the tray are `/usr/bin`'s rows and are untouched — so "
+            "what a reader sees is a working Windows 7 desktop with NOTHING ON IT, which is the "
+            "state this control exists to stop the suite calling healthy.\n"
+            "IT FOUND A PRODUCT DEFECT ON ITS FIRST RUN: src/bin/files.mjs refused an EMPTY "
+            "directory with exit 1 - a rule written for a typed operand - so an empty `~/Desktop` "
+            "produced NO DESKTOP AT ALL (`state: error`, `no process took WROLE_DESKTOP within "
+            "10000 ms`, account `exit 1, rows 0`). A reader who deleted every shortcut would have "
+            "lost the desktop with them. `--desktop` is now the same exception `--bin` already "
+            "was.\n"
+            "WHAT IT IS ABOUT: `/etc/skel`'s job (docs/research/10-freedesktop-shell.md), which "
+            "this tree gained in the slice before M25's switchover and which NO registered "
+            "expectation covered — `grep -c skel` over this file was 0, and www/m19a.html knows "
+            "`skel` only as one of the five base directories the SEED copies, which is the "
+            "template arriving under the session tree and not its installation onto the desktop. "
+            "It is also the realistic mistake: "
+            "the copy hangs off the `mkdir` and off nothing else (constraint 28), so a slice that "
+            "wires the folder and forgets the files leaves a reader a desktop with nothing on it "
+            "and no error anywhere.",
+        serve_kwargs={},
+        fixture=None,
+        repo_fixture=_landing_no_skel,
+        expects={"landing": Expect(
+            Outcome.FAIL,
+            why="a reader's first desktop must carry the shortcuts the base installs, and the "
+                "clause that counts rows cannot say so",
+            failed=_NO_SKEL_FAILS,
+            held=held_rest(LANDING_LABELS, _NO_SKEL_FAILS),
         )},
     ),
     "one-click-opens": NegativeControl(
@@ -16992,8 +17044,7 @@ def check_m13(env: Env) -> None:
     name="m14",
     milestone="m14",
     controls=(Control.INVERT, Control.NO_ISOLATION, Control.NO_SNAP_HYSTERESIS,
-              Control.NO_WORKAREA, Control.NO_GROUP, Control.NO_ITEMS,
-              Control.NO_ICON_GRID),
+              Control.NO_WORKAREA, Control.NO_GROUP, Control.NO_ITEMS),
     labels=M14_LABELS,
     requires_isolation=True,
     root=Root.REPO,
@@ -17176,10 +17227,16 @@ def check_m14(env: Env) -> None:
     # ---- PROOF 6: the desktop's icons ---------------------------------------------------------
     i = ev("icons")
     env.expect_that("icons ok", section_ok("icons"), i)
-    env.expect_that("the icons drawn are the rows the process published",
-                    i.get("drewWhatWasPublished") is True,
-                    {"drawn": i.get("icons"), "published": i.get("deskRowsPublished"),
-                     "labels": i.get("labels")})
+    # THE DESKTOP FOLDER'S OWN FILES, BY THE NAME A READER SEES. M25 moved the icons from rows the
+    # page drew to the entries of `${sessionDir}/Desktop` drawn by a process (D43), so the clause is
+    # that the base's shortcuts are on screen under their `.desktop` entries' `Name` — `Computer` is
+    # `src/skel/Desktop/computer.desktop`'s. The dock's row counts travel in the evidence beside it,
+    # because a desktop that drew nothing and a dock that published nothing are two failures.
+    env.expect_that("the icons drawn are the desktop folder's own files",
+                    i.get("drewTheDesktopFolder") is True,
+                    {"drawn": i.get("labels"), "grid": i.get("grid"),
+                     "surfaced": i.get("surfaced"), "dockRows": i.get("deskRowsPublished"),
+                     "aimError": i.get("aimError")})
     env.expect_that("the start menu is a listing of /usr/bin",
                     i.get("menuListsPrograms") is True,
                     {"rows": i.get("menuRows"), "published": i.get("menuRowsPublished")})
@@ -17191,35 +17248,57 @@ def check_m14(env: Env) -> None:
     # ---- PROOF 7: every mouse action on the desktop -------------------------------------------
     mo = ev("mouse")
     env.expect_that("mouse ok", section_ok("mouse"), mo)
+    # THE SELECTION IS READ OFF THE FILL THE PROGRAM DREW, by name. A live `files` publishes no
+    # account and a canvas carries no `aria-selected`, so the mark is the only channel — and in a
+    # grid the selected mark and the lit one are the same op at the same rectangle, which is why
+    # `www/deskgrid.mjs` keys on the colour `FILES_METRICS` exports.
     env.expect_that("a real rubber band selects what it touches", mo.get("bandSelected") is True,
-                    {"bandingWhileDown": mo.get("bandingWhileDown"),
-                     "selected": mo.get("afterBand"), "cells": mo.get("cells"),
-                     "why": mo.get("why")})
-    env.expect_that("a ctrl-click adds to the selection", mo.get("ctrlAdded") is True,
-                    {"before": mo.get("afterBand"), "after": mo.get("afterCtrlClick")})
+                    {"selected": mo.get("afterBand"), "names": mo.get("names"),
+                     "band": mo.get("band"), "why": mo.get("why")})
+    # ADDS AND DOES NOT REPLACE, which is the half a plain click would also satisfy: the set grew by
+    # one AND everything in it before is still in it. META and not Ctrl, because on macOS a
+    # Ctrl-click IS the secondary click (`www/m14.html` carries the measurement).
+    env.expect_that("a modifier-click adds to the selection", mo.get("ctrlAdded") is True,
+                    {"before": mo.get("afterBand"), "after": mo.get("afterCtrlClick"),
+                     "at": mo.get("ctrlClickAt")})
     env.expect_that("a drag moves an icon", mo.get("dragMovedIt") is True, {"icon": mo.get("icon")})
     # THE DROP TAKES A CELL. Three separate assertions, because each alone passes for something
-    # broken: on a cell says a grid exists; within half a cell says it is the NEAREST cell and not
-    # a fixed one; and the drop having been off-grid in the first place is what makes the other two
-    # capable of failing - a `want` that was already a corner makes "it snapped" and "it did not
-    # move" the same picture. The delta is 173x61 against an 86x88 cell for that reason.
+    # broken: ON a cell says a grid exists at all — `cellOfItem` scans the published boxes, so a
+    # label drawn between cells is inside none, which is the `--arrange-loose` world; the NEAREST
+    # FREE cell says the program resolved the release the way its own `nearestFreeCell` does rather
+    # than snapping everything to one square; and the owed cell NOT being the one it came from is
+    # what makes the other two capable of failing — a release that resolved to the item's own cell
+    # makes "it snapped" and "it did not move" the same picture.
     env.expect_that("a dropped icon lands exactly on a grid cell", mo.get("dropOnGrid") is True,
                     {"grid": mo.get("grid"), "icon": mo.get("icon")})
     env.expect_that("and on the NEAREST cell to where it was let go",
                     mo.get("tookNearestCell") is True,
-                    {"offBy": mo.get("dropOffBy"), "grid": mo.get("grid"),
-                     "icon": mo.get("icon")})
+                    {"grid": mo.get("grid"), "icon": mo.get("icon")})
     env.expect_that("and the drop it snapped from was itself off-grid",
                     mo.get("dropWasOffGrid") is True,
-                    {"want": (mo.get("icon") or {}).get("want"), "grid": mo.get("grid")})
-    # NO TWO ICONS IN ONE SQUARE. Snapping is what made this reachable: before it a dropped icon
-    # sat between cells and never exactly on one, so a drop could not collide with the layout.
+                    {"owed": (mo.get("icon") or {}).get("owed"),
+                     "from": (mo.get("icon") or {}).get("from"), "grid": mo.get("grid")})
+    # NO TWO ICONS IN ONE SQUARE, and the count is asserted too: every name the program drew is on
+    # a distinct cell. Snapping is what made a collision reachable at all — before it a dropped icon
+    # sat between cells and never exactly on one — and `arrangeCells` reserves the arranged cells
+    # first for exactly this reason.
     env.expect_that("and no two icons share a position", mo.get("noneStacked") is True,
-                    {"spots": mo.get("spots")})
-    # AND IT STAYS, which is what makes it an arrangement rather than a transient: the view
-    # re-renders on every republished list, and a position it forgot would snap back to the grid.
+                    {"spots": mo.get("spots"), "names": mo.get("names")})
+    # AND IT STAYS ACROSS A REDRAW, which is what makes it an ARRANGEMENT rather than a transient.
+    # The trigger is the program's own re-list (F5), and the arrangement is keyed by NAME — so a
+    # re-list that renumbers every row must not move it (constraint 322).
     env.expect_that("and it stays there across a redraw", mo.get("stayedPut") is True,
                     {"afterRedraw": mo.get("afterRedraw"), "icon": mo.get("icon")})
+    # AND EVERY ICON IS REACHABLE — one of the two checks `MILESTONES.md` §M25 item 6 records this
+    # milestone as owing, which is the fixed-bug-becomes-a-check rule. The page-side view bounded
+    # its grid by the VIEWPORT, so a slot past the last cell overflowed RIGHT inside an
+    # `overflow: hidden` view: item 128 at x = 1384 in a 1280 px box, drawn nowhere and clickable
+    # nowhere (constraint 320). `gridOf` bounds the runs by the LISTING, so no such slot exists.
+    # WHAT A READER CAN REACH and not an arithmetic identity: `lanes * runs >= n` would hold for a
+    # grid drawn off the side of the canvas, so each icon's cell centre is put through the same
+    # viewport test every aim on that page applies.
+    env.expect_that("and every icon is reachable", mo.get("everyIconReachable") is True,
+                    {"reach": mo.get("reach"), "grid": mo.get("grid")})
 
     # ---- PROOF 8: the tray --------------------------------------------------------------------
     t = ev("tray")
@@ -17245,13 +17324,13 @@ def check_m14(env: Env) -> None:
                     px.get("barIsAStrip") is True and px.get("filterPresent") is True,
                     {"filter": (px.get("barBand") or {}).get("filter"),
                      "isStrip": px.get("barIsAStrip")})
-    # M11's ANSWER, CARRIED TO THE SURFACES M14 ADDED. A caption crosses black and white in one
-    # drag, so no (colour, background) pair has a contrast ratio and the answer is a halo that
-    # gives a glyph local contrast wherever it lands (constraint 39). STRUCTURAL rather than
-    # sampled: this asserts the halo is declared, where M11 reads the pixels at both ends of a
-    # seam, and `MILESTONES.md` M14 records the sampled version as owed.
-    env.expect_that("the desktop's icon labels and the bar's own carry a halo",
-                    px.get("labelsCarryAHalo") is True, {"halos": px.get("halos")})
+    # M11's ANSWER WAS ASSERTED HERE AND M25 DELETED THE CLAUSE RATHER THAN RE-POINTING IT. It read
+    # `getComputedStyle(el).textShadow` on `.desk-label` and `.task-label` — a CSS property, which
+    # is implementation and not behaviour — and the desktop half has no subject left: a desktop
+    # label is a `DL_TEXT` run drawn by a process, and that op carries no shadow flag, so there is
+    # nothing a process could ask for. The halo itself is OWED and `MILESTONES.md` §M25 carries it;
+    # `--negative no-halo` on `check_m11` is what covers a halo as MEASURED LOCAL CONTRAST, which
+    # is the form M14's own note had already recorded as the one owed.
 
     shot = env.shoot("m14-shell")
     try:
@@ -17404,8 +17483,10 @@ def check_m15(env: Env) -> None:
     env.expect("page isolated", got["isolated"], True)
     env.expect("kernel isolated", got["kernelIsolated"], True)
     # THE DESKTOP IS A PROCESS'S AND THE PROMPT IS A SHELL'S, which is constraint 40 in the small:
-    # the icons are rows `src/bin/desktop.mjs` published from the filesystem, the shell has a
-    # button for the terminal, and a `$` arrived on the terminal before anything was typed into it.
+    # the icons are text runs a `files --desktop` process DREW from the filesystem (M25, D43), the
+    # shell has a button for the terminal, and a `$` arrived on the terminal before anything was
+    # typed into it. The label is unchanged because the claim is: both halves of the shell are a
+    # process's work and a reader can see each of them.
     env.expect_that("the desktop process published rows and the shell drew a prompt",
                     got["icons"] > 0 and got["buttons"] >= 1 and "$" in got["screen"],
                     {"icons": got["icons"], "buttons": got["buttons"],
@@ -17948,9 +18029,39 @@ READ_LANDING = """(async () => {
   const I = globalThis.INDEX || {}
   const host = I.host || null
   const shell = I.shell || null
+  /* TWO SHELL WINDOWS SINCE M25 AND THEY ANSWER DIFFERENT QUESTIONS. The DOCK publishes every row
+   * (`WROLE_DOCK`, src/bin/desktop.mjs); the DESKTOP draws the icons on a surface
+   * (`WROLE_DESKTOP`, `files --desktop`). `desk.items` is the dock's and `deskLabels` is the
+   * desktop's own read-back of what it drew. */
+  const dock = shell ? shell.dockEntry() : null
   const desk = shell ? shell.desktopEntry() : null
-  const view = I.view || null
-  const seen = view ? view.report() : null
+  /* THE DRAWN LABELS THROUGH THE PAGE'S OWN PUBLISHED FUNCTION, never a decoder of this harness's.
+   * `www/shell.mjs`'s `deskText` calls `deskLabels`, which reads `Surface.runs` — the runs the ONE
+   * renderer recorded as it drew them. A harness that captured batches and decoded them here would
+   * be a second reader of `textOfOps` able to disagree with the renderer about what is on screen,
+   * which is the shape `M19.listState` and `M23.blitReadback` already set. */
+  const labels = typeof I.deskText === 'function' ? I.deskText() : []
+  /* EVERY STAGED PROGRAM'S ARGV, EVALUATED FROM THE MODULE THIS PAGE LOADED. Derived over
+   * `PROGRAMS` so a row added later is covered without this harness being edited, and evaluated
+   * rather than parsed: the defect is an `argv` arrow that IGNORES its parameter, which no regex
+   * over the source can see and which a text match on `-c` would miss entirely. */
+  const S = await import('/www/shell.mjs')
+  const staged = Object.entries(S.PROGRAMS).map(([name, spec]) => {
+    let argv = null
+    let why = ''
+    try {
+      argv = spec.argv(S.LIVE_CEILING_MS, spec.count)
+    } catch (e) {
+      why = String((e && e.message) || e)
+    }
+    return {
+      name,
+      argv: (argv || []).map(String),
+      params: spec.argv.length,
+      carries: (argv || []).map(String).includes(String(S.LIVE_CEILING_MS)),
+      why,
+    }
+  })
   const bar = document.querySelector('.taskbar')
   const orb = document.querySelector('[data-start]')
   const spot = (el) => {
@@ -17961,7 +18072,7 @@ READ_LANDING = """(async () => {
     return { w: Math.round(b.width), h: Math.round(b.height), at,
              onTop: Boolean(hit && el.contains(hit)) }
   }
-  const rows = desk ? desk.items : []
+  const rows = dock ? dock.items : []
   return {
     state: String(I.state || ''), why: String(I.why || ''), phase: String(I.phase || ''),
     verdict: String(I.verdict || ''),
@@ -17974,8 +18085,13 @@ READ_LANDING = """(async () => {
     frames: host ? host.frames.size : 0,
     bar: bar ? spot(bar) : null,
     orb: orb ? spot(orb) : null,
-    icons: seen ? seen.icons : -1,
-    labels: seen ? seen.labels : [],
+    /* `icons` IS NOW A COUNT OF TEXT RUNS ON THE DESKTOP'S SURFACE, and -1 still means "no
+     * desktop" rather than "a desktop with nothing on it" — the two states a `0` would merge. */
+    icons: desk && desk.surface ? labels.length : -1,
+    labels,
+    surfaced: Boolean(desk && desk.surface),
+    staged,
+    ceilingMs: S.LIVE_CEILING_MS,
     deskRows: rows.filter((r) => (r.flags & A.WITEM_DESKTOP) !== 0).length,
     menuRows: rows.filter((r) => (r.flags & A.WITEM_MENU) !== 0).length,
     /* CONSTRAINT 283, STRUCTURALLY: can this page read its own query string at all? Every proof
@@ -17995,7 +18111,8 @@ LANDING_SHAPE = {
     "state": str, "why": str, "phase": str, "verdict": str,
     "isolated": bool, "preflight": str,
     "errors": list, "faults": list, "proofs": list, "asked": bool,
-    "frames": int, "icons": int, "labels": list,
+    "frames": int, "icons": int, "labels": list, "surfaced": bool,
+    "staged": list, "ceilingMs": int,
     "deskRows": int, "menuRows": int, "queryReads": list,
     "bar": (dict, type(None)), "orb": (dict, type(None)),
 }
@@ -18150,11 +18267,59 @@ def _landing_facts() -> Dict[str, Tuple[str, ...]]:
     mounts = tuple(dict.fromkeys(
         re.findall(r'mounts\.add\(\s*"([^"]+)"', _landing_source("src/kernel/kernel.mjs"))))
 
-    if not programs or not mounts:
+    # THE SHORTCUTS A NEW SESSION STARTS WITH, BY THE NAME A READER SEES. `src/bin/desktop.mjs`
+    # copies `/usr/skel/Desktop` into the session's own Desktop at the `mkdir` that created it and
+    # never again (constraint 28), and a `.desktop` entry is drawn by its `Name` field rather than
+    # by its filename, so `computer.desktop` reads "Computer".
+    #
+    # DERIVED FROM THE MANIFEST THAT MOUNTS THEM AND NOT FROM A GLOB, because the manifest is what
+    # decides whether a file in `src/skel/` reaches `/usr` at all: a file on disk that no row names
+    # is not installed, and asserting it would fail over a tree that is right.
+    shortcuts = _landing_shortcuts(manifest)
+
+    if not programs or not mounts or not shortcuts:
         raise Unmeasurable(
-            "the derived sets came out short (%d programs, %d mounts), so the clauses below would "
-            "be about nothing" % (len(programs), len(mounts)))
-    return {"launchers": launchers, "hidden": hidden, "programs": programs, "mounts": mounts}
+            "the derived sets came out short (%d programs, %d mounts, %d shortcuts), so the "
+            "clauses below would be about nothing"
+            % (len(programs), len(mounts), len(shortcuts)))
+    return {"launchers": launchers, "hidden": hidden, "programs": programs, "mounts": mounts,
+            "shortcuts": shortcuts}
+
+
+#: The group a `.desktop` entry's keys live under. freedesktop's own name, and the only group this
+#: project reads — `src/libos/std.mjs`'s `DESKTOP_GROUP` is the one definition on the JS side and
+#: this is the Python reader of the same files.
+_DESKTOP_GROUP = "[Desktop Entry]"
+
+
+def _landing_shortcuts(manifest: str) -> Tuple[str, ...]:
+    """Every skel shortcut's `Name`, in manifest order, read off the files the manifest names.
+
+    A PARSE AND NOT A LIST, for `_js_set_members`' reason: a literal four here would be a second
+    copy of `src/skel/Desktop/` to keep in step by hand, and the entry added by the next slice
+    would be absent from the page and from the expectation together.
+
+    REFUSES rather than shrinking. An unreadable file, or one with no `Name` under its
+    `[Desktop Entry]` group, is a shortcut whose drawn label cannot be predicted — and a clause
+    quietly scoped to the entries that parsed is a clause about whatever happened to work.
+    """
+    rows = re.findall(r'name:\s*"(skel/Desktop/[^"]+)",\s*\n\s*path:\s*"([^"]+)"', manifest)
+    out: List[str] = []
+    for mounted, path in rows:
+        text = _landing_source(path)
+        head = text.split(_DESKTOP_GROUP, 1)
+        if len(head) != 2:
+            raise Unmeasurable(
+                "%s is mounted as %s and carries no %s group, so the label the desktop draws for "
+                "it cannot be derived" % (path, mounted, _DESKTOP_GROUP))
+        found = re.search(r'^Name\s*=\s*(.+?)\s*$', head[1], re.MULTILINE)
+        if found is None:
+            raise Unmeasurable(
+                "%s is mounted as %s and declares no `Name`, which is the field a reader sees "
+                "(src/bin/files.mjs draws a shortcut by its `Name` and never its filename)"
+                % (path, mounted))
+        out.append(found.group(1))
+    return tuple(out)
 
 
 def _landing_menu(env: Env) -> Dict[str, Any]:
@@ -18227,7 +18392,7 @@ def _landing_reach(env: Env, name: str) -> Dict[str, Any]:
 @check(
     name="landing",
     milestone="m17a",
-    controls=(Control.INVERT, Control.NO_ISOLATION, Control.LAUNCHER_STALE),
+    controls=(Control.INVERT, Control.NO_ISOLATION, Control.LAUNCHER_STALE, Control.NO_SKEL),
     labels=LANDING_LABELS,
     requires_isolation=True,
     root=Root.REPO,
@@ -18245,12 +18410,13 @@ def _landing_reach(env: Env, name: str) -> Dict[str, Any]:
          "WHAT MAKES THIS CHECK WORTH HAVING IS THAT IT CANNOT GO STALE, and that is a property "
          "of its expectations rather than of its prose. A check carrying a hand-written list of "
          "programs would relocate the promise instead of removing it: the list and the page would "
-         "go wrong together and nothing would say so. So the three clauses that are about "
+         "go wrong together and nothing would say so. So the FOUR clauses that are about "
          "FEATURES read their sets out of the places those features are defined — "
          "`OPENS_OWN_WINDOW` and `HIDDEN_FROM_MENU` in src/bin/desktop.mjs, the `bin/` rows of "
-         "`USR_ENTRIES` in src/kernel/providerfs.mjs, and every `mounts.add` in "
-         "src/kernel/kernel.mjs — and a parse that cannot resolve a member REFUSES instead of "
-         "shrinking the expectation to what it understood.\n"
+         "`USR_ENTRIES` in src/kernel/providerfs.mjs, every `mounts.add` in "
+         "src/kernel/kernel.mjs, and the `Name` field of each file `USR_ENTRIES`' own "
+         "`skel/Desktop/*` rows point at — and a parse that cannot resolve a member REFUSES "
+         "instead of shrinking the expectation to what it understood.\n"
          "THE EXPECTATIONS COME FROM THE REPOSITORY AND THE SUBJECT IS THE SERVED TREE, which is "
          "what makes the control scoreable: `--negative launcher-stale` serves a patched copy of "
          "src/bin/desktop.mjs, so the launchable set is unchanged while the menu is one row "
@@ -18274,8 +18440,12 @@ def _landing_reach(env: Env, name: str) -> Dict[str, Any]:
          "handle. It is `check_m15`'s own mechanism and `_m15_type` is the one definition of it.\n"
          "negative controls: --negative launcher-stale adds one program to `HIDDEN_FROM_MENU` in "
          "the served copy of src/bin/desktop.mjs, so a program that is in /usr/bin and draws its "
-         "own window has no row — the three derived clauses must go red and the desktop around "
-         "them must keep working. --negative no-isolation must come out BROKEN: the preflight "
+         "own window has no row — three of the four derived clauses must go red and the desktop "
+         "around them must keep working. --negative no-skel removes the `copySkelDesktop` call "
+         "from `ensureDeskDir` in the same served file, so the session's Desktop is MADE and "
+         "nothing is installed into it: exactly one clause moves, and `the desktop drew the rows "
+         "the process published` HOLDS beside it over a desktop carrying one icon — which is why "
+         "the two are two clauses. --negative no-isolation must come out BROKEN: the preflight "
          "refuses, `INDEX.state` is 'aborted', and there is no kernel, no desktop process and no "
          "menu to click.",
 )
@@ -18312,12 +18482,71 @@ def check_landing(env: Env) -> None:
     env.expect_that("a taskbar is on the page",
                     bool(bar) and bar.get("h", 0) > 0 and bar.get("w", 0) > 0,
                     {"bar": got["bar"], "frames": got["frames"]})
-    # D39's HONESTY CLAUSE: the shell is page-side chrome whose CONTENTS are a process's. What is
-    # drawn must be what `src/bin/desktop.mjs` published, and it must be more than nothing.
-    env.expect_that("the desktop drew the rows the process published",
-                    got["icons"] == got["deskRows"] and got["deskRows"] > 0,
-                    {"drawn": got["icons"], "published": got["deskRows"],
+    # D39's HONESTY CLAUSE, AND M25 SPLIT IT IN TWO BECAUSE THE SHELL IS TWO PROCESSES.
+    #
+    # It read `icons == deskRows`: the page drew exactly the rows `src/bin/desktop.mjs` published,
+    # which was one claim while one process published the icons AND the menus. It is now two
+    # facts with two owners, and an identity between them would be asserting that a reader has as
+    # many files on their desktop as there are programs in /usr/bin.
+    env.expect_that("the dock published the rows the shell's menus are made of",
+                    got["deskRows"] > 0 and got["menuRows"] > 0,
+                    {"deskRows": got["deskRows"], "menuRows": got["menuRows"]})
+    # AND THE DESKTOP DREW ITS OWN. A PROCESS on a SURFACE, which are two things to get wrong
+    # separately: `surfaced` false is `win_surface` refused or never asked for, and a surfaced
+    # window with no runs is a program that drew nothing into a canvas that exists. Either way a
+    # reader sees empty wallpaper, and `icons == -1` is the third state (no desktop process at all).
+    env.expect_that("the desktop drew its own icons onto a surface",
+                    got["surfaced"] is True and got["icons"] > 0,
+                    {"surfaced": got["surfaced"], "runs": got["icons"],
                      "labels": got["labels"]})
+    # AND EACH SHORTCUT THE SKEL INSTALLS IS ON IT, BY ITS OWN `Name`. The clause above counts the
+    # rows; this one says WHICH, and they are two claims — a desktop drawing five rows none of
+    # which is the skel's is green on the first and red on this. The copy is `/usr/skel/Desktop`
+    # into the session's Desktop, once, at the `mkdir` that made it (constraint 28), and nothing in
+    # this suite asserted it until now — `grep -c skel` over this file was 0. `www/m19a.html` knows
+    # `skel` only as one of the base's five directories the SEED copies (`BASE_DIRS`, and its file
+    # totals), which is a different event: the seed puts the template under the session tree and
+    # `desktop` is what installs it onto the desktop.
+    #
+    # THE SUBJECT IS A LABEL A READER CAN SEE, which is why it belongs here rather than on a
+    # filesystem check (`docs/PRACTICES.md` P4): the landing page's product IS the desktop, and a
+    # shortcut copied onto disk that no icon shows is a copy nobody benefits from.
+    drawn = set(got["labels"])
+    missing_shortcuts = [name for name in want["shortcuts"] if name not in drawn]
+    env.expect_that("and every shortcut the skel installs is drawn by its own Name",
+                    not missing_shortcuts,
+                    {"missing": missing_shortcuts, "wanted": list(want["shortcuts"]),
+                     "drawn": sorted(drawn)})
+
+    # EVERY STAGED PROGRAM IS GIVEN THE LIVE CEILING, AND THIS CLAUSE EXISTS BECAUSE A TIMING ONE
+    # COULD NOT. `www/shell.mjs`'s `deskicons` argv was `() => ["files", "--desktop"]` — an arrow
+    # taking no parameter, so the `ceilingMs` its caller passes was silently dropped and the desktop
+    # ran on `files`' own 300000 default. That loop breaks out of `for(;;)` at the ceiling, so the
+    # process exited, `reapPid` took the window and the surface with it, and a reader was left with
+    # bare wallpaper and no error anywhere. THE WHOLE SUITE AND ITS INVERSION STAYED GREEN: the
+    # longest check here runs ~93 s, so 300 s is past every one of them — elapsed time cannot reach
+    # this and a clause written in seconds would be a clause that never fires.
+    #
+    # SO IT ASSERTS THE ARGV, AND IT IS EVALUATED RATHER THAN PARSED. The arrow is CALLED with
+    # `LIVE_CEILING_MS` inside the page that loaded the module, and the ceiling must appear in what
+    # comes back. That catches the exact shape — a declared parameter ignored — which a text search
+    # for `-c` passes straight over, and it catches `(ms) => [..., String(msec)]` as well.
+    #
+    # DERIVED OVER THE WHOLE TABLE, so a row a later milestone adds is covered with this file
+    # unedited. TWO MORE ROWS WERE ALREADY WRONG when the clause was written: `files` (its own
+    # 300000) and `taskmgr` (600000), both staged with no `-c` at all — so a file manager or a task
+    # manager a reader left open vanished exactly as the desktop did, and nobody had looked because
+    # the desktop's disappearance was the louder symptom. Every row here is a long-lived window
+    # program; a future row that genuinely is not will turn this red, which is the right
+    # conversation to be forced into rather than a per-row judgement spent now.
+    staged = got["staged"]
+    dropped = [row for row in staged if not row["carries"]]
+    env.expect_that("every staged program is given the live ceiling",
+                    bool(staged) and not dropped,
+                    {"dropped": [{"name": r["name"], "argv": r["argv"],
+                                  "params": r["params"], "why": r["why"]} for r in dropped],
+                     "ceilingMs": got["ceilingMs"],
+                     "rows": [r["name"] for r in staged]})
 
     # ---- the mount table, read at a REAL PROMPT -----------------------------------------------
     # BEFORE ANY PROGRAM IS LAUNCHED, because `M15_SCREEN` takes the FIRST `.terminal` on the page
@@ -19960,7 +20189,7 @@ def check_m24(env: Env) -> None:
          "both branches of the drop arbitration and asserts each on the FILESYSTEM.\n"
          "THE QUANTIZER AND THE HIT TEST ARE NOT A DUPLICATION, AND THAT IS A MEASUREMENT. "
          "`bench/m25-grid/`'s survey — run BEFORE any source file was touched — measured that "
-         "`src/wm/desktop.mjs`'s quantizer answers ALL of 19,947 sampled points while `files`' hit "
+         "`bench/m25-grid/iconview.mjs`'s quantizer answers ALL of 19,947 sampled points while `files`' hit "
          "test refuses 4,061 of them (20.4%), and that the difference is correct: a DROP has already "
          "happened and owes an answer for every pixel, so it rounds and clamps; a PRESS in a gutter "
          "must select nothing, so it floors and refuses. This check samples the client box on a "
@@ -20021,21 +20250,21 @@ def check_m24(env: Env) -> None:
          "leaves TWO renderers in one window, which `#surface`'s own docstring forbids. The "
          "absence is a SOURCE READING of that file — `#surface` retires `entry.term` and "
          "`entry.surface` and never `entry.icons`, and `#role` destroys a live surface — and the "
-         "DRIVEN measurement of the same fact is `bench/m25-grid/probe.py`, which counts the "
-         "canvases, the icon views and the icons in one body; this slice did not re-run it. What "
-         "this page drives instead is the SAME `WEV_DROP` branch a `WROLE_DESKTOP` window will run, "
-         "in "
-         "an ordinary `files` window, so the arbitration is proven where it lives and the desktop "
-         "slice inherits it rather than re-proving it. Nor does this check assert that "
-         "`src/wm/desktop.mjs`'s `IconView` has been DELETED — it has not been, and the two grids "
-         "still disagree about fill order, pitch and overflow policy, which `bench/m25-grid/` "
-         "measured and which lands in files this slice does not own. NOR THAT THE DESKTOP HAS NO "
-         "BREADCRUMB, SEARCH BOX, VIEW SWITCHER OR SCROLLBAR: that is a suppression BY THE ROLE and "
-         "the role has no reader — `CRUMB_H`, `HEAD_H`, `FOOT_H`, `VIEWBTN_W` and `SEARCH_W` are "
-         "module constants of `src/bin/files.mjs` and `VIEW_TOP` is derived from two of them, so "
-         "there is nothing yet for a clause to find suppressed. A window driven here wears the whole "
-         "strip and every aim accounts for it; `bench/m25-grid/` measured the cost at 1280x760 as 50 "
-         "CSS px at the top and 26 at the bottom, which is one whole icon row.\n"
+         "DRIVEN measurement of the same fact WAS `bench/m25-grid/probe.py`, which counted the "
+         "canvases, the icon views and the icons in one body; that probe is STALE AS A RIG since "
+         "the switchover — it drives a page-side renderer that no longer exists and refuses in its "
+         "preflight — and `bench/m25-role/probe.py` is the driven reading now, on a real kernel. "
+         "What this page drives instead is the SAME `WEV_DROP` branch a `WROLE_DESKTOP` window "
+         "runs, in an ordinary `files` window, so the arbitration is proven where it lives and the "
+         "desktop inherits it rather than re-proving it.\n"
+         "WHAT THIS NOTE USED TO SAY AND NO LONGER MAY: that the page-side `IconView` has NOT been "
+         "deleted and that the two grids still disagree. Both were true until M25's switchover and "
+         "are now false — the renderer is deleted and `FILES_METRICS` is the one grid "
+         "(`docs/DECISIONS.md` D43). And the desktop's chrome suppression HAS a reader now: "
+         "`--desktop` is a process-global default applied by `useDesktopChrome`, measured as 8 text "
+         "runs for 4 icons where it was 15 before the chrome was gated. A window driven HERE still "
+         "wears the whole strip, which is why every aim on this page accounts for it; the cost at "
+         "1280x760 was measured at 50 CSS px at the top and 26 at the bottom, one whole icon row.\n"
          "AND THE SHELL'S CONTENT IS STILL A PROCESS, WHICH IS ASSERTED WHERE IT LIVES RATHER THAN "
          "TWICE. `check_m14` carries `the start menu is a listing of /usr/bin` and `the jump list "
          "shows the rows the program published`, and `--negative no-items` is the run that tells "
