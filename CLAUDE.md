@@ -526,8 +526,12 @@ quoted const.
 LIST HAS SEEN.** The Bin's location is now a fact two programs need, and the second program does
 **not** hold a copy: `src/bin/desktop.mjs` publishes `["files", "--bin"]` and so names a LOCATION
 rather than restating `$Recycle.Bin`. The cost of refusing the copy is that `files` has no `--bin` —
-`grep -c '"--bin"' src/bin/files.mjs` → 0 — so the Recycle Bin icon opens nothing and
-`bench/m21-bin/firefox-bin.py` scores it RED by name. **Moving `BIN_NAME` and `binDirIn` to
+`grep -c '"--bin"' src/bin/files.mjs` → **2**: the flag EXISTS and the Bin opens.
+**THIS ROW READ 0 AND SAID THE ICON "OPENS NOTHING", AND IT WAS STALE** — `--bin` landed in
+`src/bin/files.mjs` during the same session that wrote the row, and the row was not updated. A
+delegate reading it as fact would have built around a working flag it believed was absent, which is
+the exact drift this table exists to prevent, arriving in the table itself. Re-run the grep rather
+than trusting a count here (`docs/PRACTICES.md` P9). **Moving `BIN_NAME` and `binDirIn` to
 `src/libos/std.mjs` closes the row AND the defect in one edit**, which is the precedent
 `std.sessionDir`/`HOME_DIR` set and which `src/bin/files.mjs`'s own `BIN_DIR` comment already names.
 **M25 ADDED THE LARGEST ROW THIS LIST HAS EVER CARRIED, AND IT IS HALF-CLOSED RATHER THAN OPEN.**

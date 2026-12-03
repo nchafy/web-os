@@ -1516,11 +1516,27 @@ const cellOf = (row, key) => {
  *  text: a date sorted by its spelling is a date sorted lexicographically, and a size sorted by
  *  `"9 KB"` against `"10 KB"` puts the larger first. A DIRECTORY'S SIZE IS `-1` — below every file,
  *  including an empty one — because its cell is empty and an empty cell has no magnitude. */
+/**
+ * THE NAME A READER SEES, which is not always the name on disk.
+ *
+ * A `.desktop` shortcut is drawn by its `Name` field, so `computer.desktop` appears as "Computer".
+ * Anything a reader AIMS at — the search box, the sort order of the name column — must read this;
+ * anything that IDENTIFIES the row — the arrangement key (constraint 322), the selection restore,
+ * `freeName`, a rename, a delete, a drag — must read `row.name`, the filename.
+ *
+ * MERGING THE TWO IS A DEFECT IN EITHER DIRECTION. Keying identity on the label renames or moves
+ * the wrong file when two shortcuts share a `Name`; keying display on the filename is what this
+ * function was added to fix — a reader typing "Computer" matched nothing while "Computer" was on
+ * screen.
+ */
+const labelOf = (row) => row.label || row.name;
+
 const sortValue = (row, key) => {
   if (key === "date") return Number(row.mtimeMs) || 0;
   if (key === "size") return row.dir ? -1 : (Number(row.size) || 0);
   if (key === "type") return kindOf(row);
-  return row.name;
+  // THE LABEL, so the name column orders by what is drawn in it.
+  return labelOf(row);
 };
 
 /** Two sort values of the same kind. `<` orders numbers numerically and strings by code unit, which
@@ -3105,7 +3121,10 @@ export async function run(env) {
    * selection still highlighted would be looking at a highlight on whatever row took that index.
    */
   const applyFilter = () => {
-    rows = query === "" ? allRows : allRows.filter((r) => searchMatch(r.name, query));
+    // MATCHED AGAINST THE LABEL: a reader types the word on screen, which for a
+    // `.desktop` shortcut is its `Name` and not its filename.
+    rows = query === "" ? allRows
+      : allRows.filter((r) => searchMatch(labelOf(r), query));
     account.rows = reportRows();
     account.query = query;
     account.matched = rows.length;
