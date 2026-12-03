@@ -23,6 +23,7 @@ to start work.
 | --- | --- | --- | --- |
 | 1 | `CONTEXT.md` | What a kernel, process and syscall *are*; why a browser makes this hard; what the other web OSes do; what the predecessor got wrong. **Start here even if you know Unix** — §2 and §4 are project-specific. | 5 min |
 | 2 | `docs/CONSTRAINTS.md` | 323 numbered constraints. **Normative.** Cite by number in code comments and commit messages. | 10 min |
+| 2b | `docs/PRACTICES.md` | How the work is done, as numbered rules each carrying the INCIDENT that earned it and the condition that RETIRES it. **Normative.** `scripts/check_practices.py` lints that shape, because a rule with no staleness test is one nobody will retire. | 5 min |
 | 3 | `docs/ABI.md` | The syscall table — **75 calls specified, 63 realised**, and §Two counts is the reconciliation, with the identity that ties them — plus the SAB layout, errno space, fd inheritance, and the five decisions that carry the design. | 7 min |
 | 4 | `MILESTONES.md` | What is done, what is next, the proof and negative control each milestone owes. | 5 min |
 | 5 | `docs/DECISIONS.md` | 43 decisions (`grep -c '^## D[0-9]' docs/DECISIONS.md`), what each rejected, and whether it rests on a measurement or a judgement. **Read before arguing with any of them.** | 12 min |
@@ -63,6 +64,7 @@ CLAUDE.md         this file: working rules for the codebase
 README.md         orientation and the one-command start
 docs/
   CONSTRAINTS.md  323 normative constraints  ← cite these
+  PRACTICES.md    how the work is done: 8 rules, each with its incident and its expiry
   ABI.md          the syscall table: 75 specified, 63 realised, and §Two counts reconciles them
   DECISIONS.md    decision log with evidence class per decision
   GLOSSARY.md     terms
@@ -1060,6 +1062,10 @@ bench/m6-realm/csp-probe.py         # WHERE a policy must be delivered, measured
 scripts/serve.py --no-csp           # omit the process realm's policy, to prove a check fails
 scripts/fsfuzz.py                   # the fs codecs under Node + 10k torn journals (no browser)
 scripts/check_links.py              # every path reference in the authored docs resolves
+scripts/check_practices.py          # docs/PRACTICES.md can be PRUNED: every rule carries an
+                                  # incident and a staleness test
+scripts/check_practices.py --prove-failure  # ...and it MUST catch the four bad rules it
+                                  # injects, including a reason with no address
 scripts/check_pages.py              # node --check over every www/*.html inline module (1 s)
 scripts/check_pages.py --prove-failure  # ...and it MUST report the redeclaration it injects
 scripts/bidi.py                     # FIREFOX WITH REAL TRUSTED INPUT, over WebDriver BiDi
@@ -1323,6 +1329,17 @@ exists for that reason.
 
 Finish a milestone's proof and its negative control before starting the next. A milestone without
 a failing-capable check is not done, however much of it is written.
+
+**AND THE LOCAL SERVER IS RESTARTED WHEN A MILESTONE IS CALLED DONE** (`docs/PRACTICES.md` P1), with
+the URL reported. A server started mid-session is rooted at the worktree it was launched from and
+outlives the session that started it, so after a milestone lands a reader following an old URL is
+pointed at a tree nobody is working in. It does NOT make a reader's page current — `scripts/serve.py`
+already sends `Cache-Control: no-store` and reads from disk per request, so what goes stale is the
+LOADED page, which is P2.
+
+**The practices are reviewed at the same moment**, which is deliberate: a review with its own
+schedule is a review that does not happen. The review deletes the rules whose `Stale when:` has
+come true, in that change, and records what it deleted.
 
 ## Path conventions in the docs
 

@@ -1,0 +1,178 @@
+# Development practices
+
+**Normative.** Cite by number in commit messages, review comments and code comments, the way
+`docs/CONSTRAINTS.md` is cited. This file governs HOW the work is done; `docs/CONSTRAINTS.md`
+governs what the system must be, and `CLAUDE.md` what the code must look like.
+
+Every rule here was **earned by an incident**, and the incident is written beside it. A rule with no
+incident is a preference, and a preference in a normative file is how a file like this stops being
+read.
+
+## How this file is used
+
+- A practice MUST carry four things: the rule, **Why** (the incident, with an address), **Stale
+  when** (the concrete condition that retires it), and **Added**.
+- A rule with no **Stale when** MUST NOT be added. A rule nobody can retire is a rule that
+  outlives its reason, and this file exists to be pruned as well as grown.
+- `scripts/check_practices.py` lints that shape. It is not a style check: a rule missing its
+  staleness test is the one defect this file cannot survive.
+- Numbers are permanent. A retired rule's number is NOT reused — a citation in an old commit must
+  keep meaning what it meant. Retired rules move to §Retired with the date and the reason.
+
+## Review
+
+- The practices MUST be reviewed when a milestone completes, which is the same moment P1 fires. One
+  trigger for both, because a review with its own schedule is a review that does not happen.
+- A review MUST check each rule's **Stale when** against the tree, and MUST delete the rules whose
+  condition has come true, in that same change.
+- A review SHOULD be a delegation (P8): the reviewer MUST NOT be told the author's conclusion, and
+  "which of these is now false?" is a different question from "are these good rules?"
+- The review MUST record what it deleted and why. A file that only grows is not being reviewed.
+
+---
+
+## P1 — Restart the local server when a milestone completes
+
+The local dev server MUST be restarted when a milestone is called done, and the restart MUST be
+reported with the URL a reader opens.
+
+**Why:** a server started mid-session is rooted at the worktree it was launched from and outlives
+the session that started it. After a milestone lands — possibly on another branch or in another
+worktree — a reader following an old URL is pointed at a tree nobody is working in, and nothing
+says so. Measured 2026-12-02: `scripts/serve.py` resolves its root from its own path at startup,
+so the root is fixed for the life of the process.
+
+**NOT what it covers, stated because the obvious reading is wrong.** It does not make a reader's
+page current. `scripts/serve.py` sends `Cache-Control: no-store` and reads from disk per request,
+so the bytes are already fresh on every request; what goes stale is the *loaded* page. See P2.
+
+**Stale when:** the server reloads its root per request, or the project stops using a long-lived
+local server.
+
+**Added:** 2026-12-02.
+
+## P2 — A reader's page MUST be hard-reloaded before its state is believed
+
+When a reader reports something missing, the FIRST hypothesis MUST be an un-reloaded page, and it
+MUST be eliminated before any code is read.
+
+**Why:** the owner reported seeing no `~/Desktop`. It exists — measured, `ls ~` gives
+`Desktop/ bin/ include/ lib/ share/ usr/ var/` — and the page was stale. Two confident wrong
+diagnoses were produced from reading `src/libos/shlex.mjs` and `src/bin/sh.mjs` before anything was
+run, and both were wrong (`MILESTONES.md` §M24 carries them). An already-loaded page keeps its
+module graph whatever the server sends, so P1 does not catch this and `no-store` does not either.
+
+**Stale when:** the shell gains live reload, so a loaded page cannot be older than the tree.
+
+**Added:** 2026-12-02.
+
+## P3 — A control's declared subset is settled by the RUN, never by re-reading
+
+A negative control MUST declare the expectations it moves, by name. When the run disagrees with the
+declaration, the DECLARATION MUST change and the reason MUST be recorded beside it. The declaration
+MUST NOT be widened to "whatever failed".
+
+**Why:** `--negative no-install` was declared at ten clauses and is now thirteen, moved four times
+by its own gates and never by argument. It first suppressed only the FIRST install, so a later
+clause performed a real one and everything downstream went green in a world declared to have no
+install in it. Then a blanket suppression swallowed two REFUSAL clauses and the gate printed
+`CONTROL TOO WIDE: it also moved ...`. Then `and the file is gone from disk` had to LEAVE the set —
+with nothing installed its ENOENT is the file's absence, not its removal. Then the registry caught
+`the page's own verdict is ok`, which necessarily falls in a world that turns twelve clauses.
+
+**Stale when:** `scripts/check.py` stops taking per-control `Expect(failed=..., held=...)`.
+
+**Added:** 2026-12-02.
+
+## P4 — A clause belongs on the check whose SUBJECT it is
+
+An expectation MUST be added to the check that owns its subject. A clause that needs a new process
+or a new fixture to become askable MUST be weighed against the stability of the check it is being
+added to, and MUST go elsewhere when it costs that check its control.
+
+**Why:** two clauses about `~/Desktop` were added to `check_m24` and spawned `src/bin/desktop.mjs`
+to make the question askable. That page already runs about twenty `sh` processes in one kernel:
+`spawn desktop` answered **EIO**, and every shell spawn after it returned `undefined`. **The plain
+run survived and the NEGATIVE CONTROL was the run that tipped over** — the worst available shape,
+because the control is the half that proves a check can fail. The inversion went BROKEN with 0
+expectations in the same run. The clauses were reverted; the measurement lives in `MILESTONES.md`.
+
+**Stale when:** the process table stops being the binding limit on a page, so adding a process to a
+check is free.
+
+**Added:** 2026-12-02.
+
+## P5 — A diagnosis MUST be measured before it is reported
+
+A claim about behaviour MUST be run before it is stated to the owner. Reading the source is a
+hypothesis, not a finding.
+
+**Why:** three wrong diagnoses in one session, all from reading. (1) `shlex.mjs`'s `i === 0` was
+read as "only the command word"; it indexes SPANS WITHIN ONE WORD and is correct POSIX. (2) `sh`
+was said not to pass `home` for argument words; `src/bin/sh.mjs:157` passes it. (3) An apparent
+ORDER REQUIREMENT — that `files` must surface before taking the desktop role — was measured,
+written into `MILESTONES.md` AND into a code comment, and was an artifact of a bench page that had
+not installed the shell's stylesheet. All three were reported before they were run.
+
+**Stale when:** never, while the project has a harness. This is `CLAUDE.md`'s "Measure it" applied
+to what is said rather than to what is built.
+
+**Added:** 2026-12-02.
+
+## P6 — The second engine is asked BEFORE a design rests on a capability
+
+A capability a milestone would be designed around MUST be measured in both engines before the
+design, not before the milestone is reported done.
+
+**Why:** `CLAUDE.md` records five milestones lost to Chrome-only readings. On 2026-12-02 the
+web-view question was asked in both engines in an afternoon, before any ABI existed, and the
+engines DISAGREED: `<iframe credentialless>` loads a cross-origin frame in Chrome and is blocked in
+Firefox. A `WROLE_WEBVIEW` designed on the Chrome reading would have shipped blank in Firefox.
+`docs/research/11-webview-feasibility.md`.
+
+**Stale when:** the project drops its second-engine requirement, or `scripts/bidi.py` stops working.
+
+**Added:** 2026-12-02.
+
+## P7 — A probe goes stale as a RIG while its numbers stay good
+
+When a probe turns red, the rig MUST be eliminated as the cause before the subject is blamed. A
+stale rig MUST be recorded where a reader meets it rather than fixed by weakening the clause.
+
+**Why:** `bench/m25-role/page.html` never installed the shell's stylesheet, so a desktop window's
+body wrapped its canvas instead of filling its frame; `WinHost.#report` reads `bodyEl.clientHeight`
+and handed the kernel back the surface size the program had just asked for. **Circular: the program
+chose 176, so it was told 176.** That produced a measured, written-down, code-cited finding that
+did not exist. `bench/m19-hover/` and `bench/m25-grid/probe.mjs` are the precedents — numbers good,
+rig stale.
+
+**Stale when:** never, while benches serve their own patched copies of the tree.
+
+**Added:** 2026-12-02.
+
+## P8 — Implementation is delegated with a written brief; the lead keeps the irreversible acts
+
+Substantial implementation SHOULD be delegated. Every delegation MUST state the goal as a question
+or an artifact, the acceptance criterion, the inherited constraints restated, the honesty clause
+(report what could not be determined; never invent a flag or a file), and the stop condition.
+
+The lead MUST perform, and MUST NOT delegate: a commit, a push, a published review, a deploy, and
+the choice between materially different options. A subagent MAY prepare and validate any of them.
+
+Reviewers MUST NOT inherit the author's context or be told the author's conclusion.
+
+**Why:** the owner's instruction, 2026-12-02: *"you must adopt the role of a manager where you
+delegate work and then define rules, guidelines, and practices to ensure the work goes as
+expected."* The review half is already earned: `/code-review` on `HEAD~2..HEAD` returned seven
+findings, all seven verified real, including a regression the author had introduced minutes earlier
+and reported as complete (`resultOf` discarding the rows it drained).
+
+**Stale when:** the project stops using subagents.
+
+**Added:** 2026-12-02.
+
+---
+
+## Retired
+
+None yet. A retired rule keeps its number and gains the date and the reason it stopped being true.
