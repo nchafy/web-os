@@ -208,6 +208,32 @@ what made the decision cheap to take.
 
 **Added:** 2026-12-02.
 
+## P11 — A green suite is not a deterministic suite. An intermittent is RECORDED, never re-run until green
+
+An intermittent failure MUST be written down with its SIGNATURE — the check, the clause, the
+wall-clock time, and whether it passes in isolation — before the run is repeated. A re-run that
+comes out green MUST NOT be reported as the answer.
+
+**Why:** three in one day, 2026-12-01/02, all in `--only` isolation at the SAME wall-clock speed as
+their full-suite failure, so the usual contention test said the wrong thing each time:
+
+- `m7` failed on `one win_destroy reported both ids` at 18.15 s and passed alone at 18.36 s. It was
+  a real race in `www/pagekernel.mjs`'s `resultOf` — the kernel's `results` posts are cumulative,
+  so a query for the pid that died SECOND consumed the first one's batch and gave up. **Found only
+  because the signature was written down instead of re-run.**
+- `m23` failed on `aRealClickOnASegmentNavigated` at 10.10 s and passed alone at 10.39 s; four full
+  suites, one red. Unexplained, recorded in `MILESTONES.md` §M25.
+- `m16` failed on `bad: select` in a full suite over a **pristine `git archive` of HEAD** and passed
+  under `--only m16` on that same copy. So HEAD itself is not 31/31 on every run of this machine.
+
+The variable in all three is ORDER or shared state, not duration — one browser, one origin, one
+OPFS, thirty-one checks navigating into it in sequence.
+
+**Stale when:** the suite gives each check its own origin or its own volume, so order cannot be the
+variable; or an intermittent goes a month without recurring and the record is retired with the date.
+
+**Added:** 2026-12-02.
+
 ---
 
 ## Retired

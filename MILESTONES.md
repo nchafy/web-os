@@ -5761,6 +5761,21 @@ what `HIDDEN_FROM_MENU` spells)
 file, **`ensureDeskDir`'s rule against inventing files is untouched** — the desktop folder holds
 real files whose content is a desktop entry. Owed, not done.
 
+### AND A THIRD INTERMITTENT, THIS ONE ON A PRISTINE HEAD
+
+**`m16` went red on `bad: select` in a full suite over an untouched `git archive` of HEAD, and
+passed under `--only m16` on that same copy** (measured 2026-12-02 by the delegate that built the
+skel slice, on a tree with no local changes at all). So **"the suite is 31/31" is not true of every
+run on this machine**, and a gate stated as 31/31 is really "31/31 with a known flake".
+
+That is the THIRD intermittent in two days — `m7`'s `resultOf` race (found and fixed), `m23`'s
+breadcrumb clause (unexplained), and now `m16` — and all three pass in `--only` isolation at the
+same wall-clock speed as their full-suite failure. **The variable is ORDER or shared state and not
+duration**, which is why the contention test said the wrong thing each time. `docs/PRACTICES.md`
+P11 is the rule that came out of it: an intermittent is recorded with its signature before the run
+is repeated, because `m7`'s race was only found because somebody wrote the signature down instead
+of re-running until green.
+
 ### AN INTERMITTENT IN `m23`, SEEN TWICE IN ONE DAY AND NOT EXPLAINED
 
 **`m23` fails in a FULL SUITE and passes ALONE, at the same speed, about one run in four.** Measured
