@@ -180,13 +180,23 @@ ONLY context a delegate gets, so an error in it is an instruction.
 has a SECOND renderer the brief did not know about — `src/wm/taskbar.mjs:1375-1393` filters it to
 build the start menu's right-hand places column, measured 5 rows with `data-places="5"` — so
 following the brief would have silently emptied it. The same brief named three registered sites
-reading the page-side desktop view when there are four: `scripts/check.py:5248` feeds
-`check_m15`'s `icons > 0` at `:17406`. Both defects were the author's, both were found by the
-delegate, and both were verified afterwards rather than taken on trust.
+reading the page-side desktop view when there are MORE: `scripts/check.py:5248` feeds
+`check_m15`'s `icons > 0`. Both defects were the author's, both were found by the delegate, and both
+were verified afterwards rather than taken on trust.
+
+**AND THIS RULE'S OWN COUNT DRIFTED, WHICH IS THE RULE ARRIVING IN THE RULE.** It read "there are
+four" for one day. The second switchover delegate measured a FIFTH at
+`scripts/check.py:17952-17953` — `READ_LANDING` does `const view = I.view; const seen =
+view.report()`, so `check_landing` is a registered reader of the page-side view too, and it was
+absent from the author's list a second time. Verified at `f140ce2` by the lead before this edit:
+`git show f140ce2:scripts/check.py | grep -n "view.report()"` names exactly `:5248` and `:17953`.
+The lesson is not the number. **A COUNT OF CALL SITES MUST BE RE-GREPPED AND NEVER CITED FROM A
+FILE, INCLUDING THIS ONE** — `CLAUDE.md`'s own `--bin` row and its `crossOriginIsolated` figure
+drifted the same way, and each was written by someone who had just measured it.
 
 **Stale when:** delegates stop receiving a written brief as their whole context.
 
-**Added:** 2026-12-02.
+**Added:** 2026-12-02. Amended 2026-12-03 with the fifth site and the no-cited-counts rule.
 
 ## P10 — A delegate that STOPS at a blocker has done the job
 
@@ -234,8 +244,58 @@ variable; or an intermittent goes a month without recurring and the record is re
 
 **Added:** 2026-12-02.
 
+## P12 — A DEFECT SLOWER THAN THE SUITE IS INVISIBLE TO THE SUITE, INCLUDING ITS INVERSION
+
+A program's own timeouts, ceilings, retry limits and expiries MUST be asserted as DATA — the
+argument, the constant, the configured value — and MUST NOT be left to a check that waits for them.
+When a change gives a long-lived program a lifetime, the clause MUST read what it was TOLD, never
+how long it lived.
+
+**Why:** `www/shell.mjs` spawned the desktop with `argv: () => ["files", "--desktop"]` — an arrow
+taking no parameter, so the `ceilingMs` its caller passed at `:444` was dropped — while
+`src/bin/files.mjs` hard-coded a 300 s ceiling and broke out of `for(;;)` when it arrived. The
+process exited, `reapPid` took its window and surface, and a reader who left the tab for five
+minutes came back to bare wallpaper: no icons, no selection, no menu, **and no error anywhere**,
+because exiting at a declared ceiling is that program working as designed.
+
+**THE WHOLE HARNESS WAS GREEN THROUGHOUT.** 31 of 31 checks, 1283 expectations, and all 1283
+inverted and fired. The suite's longest check is about 93 s (`m2`), so a 300 s ceiling is past every
+one of them — there is no run in which the defect is reachable. `--prove-failure` cannot help
+either: it inverts expectations, and no expectation was about this.
+
+**And it was never one row.** Designing the clause that catches it found two more already wrong:
+`PROGRAMS.files` and `PROGRAMS.taskmgr` passed no ceiling at all, so a file manager opened from the
+start menu died at 300 s and a task manager at 600 s, both with the window reaped and no error. The
+desktop's disappearance was merely the loudest symptom.
+
+The clause is `every staged program is given the live ceiling` on `check_landing`: it CALLS each
+`PROGRAMS` row's `argv` with `LIVE_CEILING_MS` and requires the value to appear in what comes back.
+Derived over the table, so a future row is covered with the harness unedited, and it catches the
+hard shape as well as the easy one — a declared parameter that is ignored, which a text search for
+`-c` passes straight over.
+
+**Stale when:** the suite gains a check class that can advance or fake a clock, so a program's own
+ceiling is inside the reach of a run.
+
+**Added:** 2026-12-03.
+
 ---
 
 ## Retired
 
 None yet. A retired rule keeps its number and gains the date and the reason it stopped being true.
+
+## Reviews
+
+**2026-12-03, at M25's completion** (the moment P1 fires). All twelve `Stale when:` conditions were
+checked against the tree rather than recalled. **Nothing was deleted, because nothing had come
+true** — and the three worth naming, because they are the ones a reader would guess had expired:
+`scripts/serve.py:303,330` still resolves its root ONCE at startup (`REPO` from `__file__`, `root`
+from `args.root`), so P1 stands; `scripts/check.py` carries 84 `failed=` declarations, so P3 stands;
+and P11 is NOT eligible for its month-of-quiet retirement because `m23` recurred the same day, a
+third time, on a clause its own recorded diagnosis does not explain.
+
+P7 and P10 both earned their keep again in this milestone — `bench/m25-grid/probe.py` went stale as
+a RIG and now refuses with its reason instead of throwing, and a delegate stopped at a blocker with
+no files changed rather than guessing a view. P9 was AMENDED rather than retired: its own count of
+call sites had drifted, which is the rule arriving in the rule.
