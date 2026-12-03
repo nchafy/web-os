@@ -282,6 +282,16 @@ export const FORMAT_BY_EXT = Object.freeze({
   md: DOBJ_TEXT,
   png: DOBJ_PNG,
   rgba: DOBJ_BITMAP,
+  // A SHORTCUT IS TEXT, and saying so is what gives its row a Type cell and a drag.
+  //
+  // Without this row `formatForPath` answers 0, so `kindOf` prints `UNKNOWN_CELL` and
+  // `startDrag` has no format to offer — a `.desktop` file was the only thing on the desktop a
+  // reader could neither read the type of nor pick up. `DESKTOP_ENTRY_EXT` is the mark and this
+  // is what the bytes ARE; the two are separate facts and a reader of entries wants the first.
+  //
+  // It does NOT make a shortcut open in an editor: that is `OPENS_FILES`, which has no row for
+  // `.desktop` on purpose — `src/bin/files.mjs:2554` activates one by its own `Exec`.
+  desktop: DOBJ_TEXT,
 });
 
 /**
