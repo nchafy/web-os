@@ -45,11 +45,11 @@
 import {
   WITEM_LABEL_MAX, WIN_ITEM_CAP,
   POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EHOSTGONE, ENOENT, EPERM,
-  O_WRONLY, O_CREAT, O_TRUNC,
+  O_WRONLY, O_CREAT, O_TRUNC, O_EXCL,
   WEV_KEY, WEV_CLOSE, WEV_DESTROYED, WEV_RESIZE, WEV_FOCUS, WEV_POINTER, WEV_STATE, WEV_ITEM,
   WROLE_DESKTOP, WITEM_DESKTOP, WITEM_MENU, WITEM_JUMP, WITEM_CONTAINER, WITEM_SEPARATOR,
   WITEM_CONTEXT, WITEM_TRAY, WPTR_DOWN, pointerAt, itemAt,
-  WICON_COMPUTER, WICON_FOLDER, WICON_TERMINAL, WICON_TRASH,
+  WICON_COMPUTER, WICON_FOLDER, WICON_TERMINAL,
   DT_DIR,
 } from "/src/abi.mjs";
 
@@ -57,9 +57,9 @@ const NAME = "desktop";
 
 /**
  * Where a reader's own files live, UNDER THE SESSION'S TREE: `${std.sessionDir}/Desktop`. Created
- * if it is missing, which is the one write this program makes to the volume — and it is a mkdir
- * rather than a seed: a desktop that invented files would be a desktop that disagreed with the
- * filesystem.
+ * if it is missing, and populated from the base's skel in THAT CASE ONLY — see `ensureDeskDir`,
+ * which carries the once-only rule. A desktop that re-made its own icons would be a desktop that
+ * disagreed with the filesystem.
  *
  * IT WAS A BARE `/desktop`, which was `docs/PLAN-SHELL.md` §7.3's proposal and predates D40. With
  * the whole base copied into the volume a home-shaped tree is expressible, and a directory at the
@@ -67,14 +67,25 @@ const NAME = "desktop";
  * — it copies the base and invents nothing — so this program still makes its own, which is why the
  * mkdir above is unchanged.
  *
- * ON A VOLUME WITH NO SESSION TREE it is under the read-only base and the mkdir is REFUSED, by
- * name, in `account.refusals`: the four shortcuts below still publish, so a desktop in that world
- * has rows and no file icons rather than nothing at all.
+ * ON A VOLUME WITH NO SESSION TREE it is under the read-only base, the mkdir is REFUSED by name in
+ * `account.refusals`, and nothing is copied. That world now has ONE desktop row — the terminal,
+ * which is the only shortcut still invented here — where it used to have five, because the other
+ * four are files and there is nowhere to put them. The start menu, the jump lists and the tray are
+ * unaffected: they are rows about `/usr/bin`, which is mounted either way.
  *
  * It is resolved inside `run` and not here, because the answer is a `stat` and a module body holds
  * no `env`.
  */
 const DESK_LEAF = "Desktop";
+
+/**
+ * The mode a copied shortcut gets. 0o644 AND NOT THE BASE'S 0o444: the copy is the READER'S file
+ * from the moment it lands, and one they could not rename, edit or delete would be a shortcut the
+ * desktop owned rather than one they put there.
+ *
+ * The SUFFIX is `std.DESKTOP_ENTRY_EXT`, because three readers test for it.
+ */
+const DESK_ENTRY_MODE = 0o644;
 
 /** Where the programs are. The start menu is a listing of this directory, so a program added to
  *  `src/kernel/providerfs.mjs`'s manifest appears in the menu with no change here. */
@@ -207,6 +218,106 @@ function writePins(env, path, names, account) {
 }
 
 /**
+ * Copy `std.SKEL_DESKTOP_DIR` into a desktop folder that was CREATED A MOMENT AGO.
+ *
+ * `/etc/skel` IS THE PRECEDENT AND ITS CONDITION IS THE WHOLE RULE: files go into a home directory
+ * at the moment that directory is created, and never again. The caller's guard is `mkdir` having
+ * just succeeded, so a reader who deleted a shortcut keeps it deleted — a second copy over an
+ * edited tree is constraint 28's defect arriving through a new door, which
+ * `scripts/check.py --negative reseed-always` is the shape of.
+ *
+ * `O_EXCL` IS A SECOND GUARD AND NOT A REDUNDANT ONE. The directory is a moment old to THIS call,
+ * and the only way a name could already be taken is a reader holding a file there — so the copy
+ * must refuse rather than win, for the reason a restore pre-checks its destination (311).
+ *
+ * `fsync` PER FILE, because an icon that vanishes on reload is worse than no icon: writes are
+ * buffered and only `fsync`, a snapshot or an idle flush pays for durability (constraint 23).
+ *
+ * A REFUSED COPY IS NAMED AND THE REST STILL RUN, which is `publish`'s rule for a bad entry one
+ * layer up: one unreadable file must not cost a reader every shortcut.
+ */
+function copySkelDesktop(env, deskDir, account) {
+  const from = env.std.SKEL_DESKTOP_DIR;
+  const entries = env.std.listDir(env, from);
+  if (typeof entries === "number") {
+    // ENOENT is a base carrying no skel. There is nothing to copy, which is not a failure.
+    if (entries !== -ENOENT) account.refusals.push(`${from}: ${env.std.errnoName(entries)}`);
+    return;
+  }
+  for (const entry of entries) {
+    if (entry.name === "." || entry.name === ".." || entry.type === DT_DIR) continue;
+    const src = `${from}/${entry.name}`;
+    const dst = `${deskDir}/${entry.name}`;
+    const bytes = env.std.readFileBytes(env, src);
+    if (typeof bytes === "number") {
+      account.refusals.push(`${src}: ${env.std.errnoName(bytes)}`);
+      continue;
+    }
+    const fd = env.fs.open(dst, O_WRONLY | O_CREAT | O_EXCL, DESK_ENTRY_MODE);
+    if (fd < 0) {
+      account.refusals.push(`open ${dst}: ${env.std.errnoName(fd)}`);
+      continue;
+    }
+    let ok = false;
+    try {
+      const w = env.fs.write(fd, bytes);
+      if (w < 0) {
+        account.refusals.push(`write ${dst}: ${env.std.errnoName(w)}`);
+      } else if (w !== bytes.length) {
+        // `env.fs.write` ALREADY CONSUMES SHORT COUNTS, so a short return is a sink that stopped
+        // taking bytes rather than a partial call to finish — `writePins`' reading of that case.
+        account.refusals.push(`write ${dst}: stalled at ${w} of ${bytes.length} bytes`);
+      } else {
+        const synced = env.fs.fsync(fd);
+        if (synced < 0) account.refusals.push(`fsync ${dst}: ${env.std.errnoName(synced)}`);
+        else ok = true;
+      }
+    } finally {
+      env.fs.close(fd);
+    }
+    if (ok) account.skelCopied.push(entry.name);
+  }
+}
+
+/**
+ * A `.desktop` FILE AS THE THREE FIELDS A ROW NEEDS: `{hidden, label, icon, argv}`, or `null`.
+ *
+ * `null` MEANS "FALL BACK TO THE FILE", and that is what makes a broken shortcut fixable: the row
+ * keeps its filename and opens in the editor, so a reader can see what is wrong with it. Dropping
+ * it would leave a file on disk reachable from nowhere.
+ *
+ * `hidden` IS `NoDisplay` OR `Hidden` AND THE READER CANNOT TELL THEM APART — `parseDesktopEntry`
+ * collapses the pair — so the stricter of the two wins: `Hidden` is "equivalent to the file not
+ * existing" in the spec's own words, and a row is not published for either.
+ */
+function desktopEntryAt(env, path, account) {
+  const text = env.std.readFileText(env, path, env.std.DESKTOP_ENTRY_MAX);
+  if (typeof text === "number") {
+    account.refusals.push(`${path}: ${env.std.errnoName(text)}`);
+    return null;
+  }
+  const entry = env.std.parseDesktopEntry(text);
+  if (!entry.ok) {
+    account.refusals.push(`${path}: ${entry.why}`);
+    return null;
+  }
+  if (!entry.argv.length) {
+    // `Exec` IS PRESENT AND NAMES NOTHING: a row for it would spawn `/usr/bin/undefined`.
+    account.refusals.push(`${path}: Exec names no program`);
+    return null;
+  }
+  return {
+    hidden: entry.hidden,
+    label: entry.name || entry.argv[0],
+    /* THE ENTRY'S OWN `Icon` WHERE THIS ABI CAN DRAW IT, else the icon the FILE would have had.
+     * `std.iconForName` answers null rather than guessing, so the fallback keeps one definition
+     * (`src/libos/std.mjs`) instead of this program owning a second default. */
+    icon: env.std.iconForName(entry.icon) ?? env.std.iconForPath(path),
+    argv: entry.argv,
+  };
+}
+
+/**
  * THE SECONDARY MOUSE BUTTON, as a `WEV_POINTER`'s `c` carries it.
  *
  * `c` is the browser's own `event.buttons` mask (`src/wm/winhost.mjs` puts it there verbatim) and
@@ -281,6 +392,10 @@ export function run(env) {
      * and an icon double-click are two gestures, and one counter over both could not tell them
      * apart. */
     pins: [], pinsPath: "", pinsFromFile: false, pinsWritten: 0, trayActivations: 0,
+    /* THE SKEL COPY, BY NAME, AND IT MUST BE EMPTY ON EVERY PUBLISH BUT THE FIRST OF A VOLUME'S
+     * LIFE. `madeDeskDir` beside it is what tells a once-only copy from one that ran again: a
+     * second non-empty reading here is constraint 28's defect, not a longer desktop. */
+    skelCopied: [],
   };
 
   /* THE WINDOW FIRST, THEN THE ROLE. `win_create` carries no role — it has no spare register and
@@ -306,8 +421,20 @@ export function run(env) {
    *  row 3 is. */
   let published = [];
 
-  /** Make the desktop folder if it is not there. A DIRECTORY AND NOTHING IN IT: a program that
-   *  wrote example files would be a program that invented a reader's documents. */
+  /**
+   * Make the desktop folder if it is not there, and populate a NEW one from the base's skel.
+   *
+   * THE COPY HANGS OFF THE `mkdir` AND OFF NOTHING ELSE, which is the once-only condition
+   * `/etc/skel` uses on Linux and the only condition under which this program may put a file where
+   * a reader's files go. An existing directory is left as it is — EMPTY INCLUDED — because
+   * a reader who deleted every shortcut deleted them (constraint 28).
+   *
+   * IT WROTE NOTHING AT ALL UNTIL THE SHORTCUTS BECAME FILES. This program's four fixed rows were
+   * invented here, which is what the comment it replaced meant by "a program that wrote example
+   * files would be a program that invented a reader's documents" — the files are the base's now,
+   * so the desktop no longer holds an opinion the filesystem cannot show
+   * (`docs/research/10-freedesktop-shell.md` §4).
+   */
   const ensureDeskDir = (deskDir) => {
     const st = env.fs.stat(deskDir);
     if (typeof st !== "number") return 0;
@@ -317,6 +444,7 @@ export function run(env) {
       return r;
     }
     account.madeDeskDir = true;
+    copySkelDesktop(env, deskDir, account);
     return 0;
   };
 
@@ -344,60 +472,24 @@ export function run(env) {
      * launched the wrong row. */
     const next = [];
     const rows = next;
-    /* THE SHORTCUTS, which are this program's own idea rather than files — Windows 7's fresh
-     * desktop has the same kind: Computer, a user's folder, the Recycle Bin. EVERY ONE OF THEM
-     * DOES SOMETHING, which is the rule the caption buttons follow too: a row that opened nothing
-     * would be the live-looking-button defect with a label on it. They are what makes a desktop
-     * usable before a reader has put anything in their desktop folder. */
-    rows.push({
-      icon: WICON_COMPUTER,
-      flags: WITEM_DESKTOP | WITEM_MENU,
-      label: "Computer",
-      run: () => ["files", "/"],
-    });
-    rows.push({
-      icon: WICON_FOLDER,
-      flags: WITEM_DESKTOP | WITEM_CONTAINER,
-      label: "Programs",
-      run: () => ["files", BIN_DIR],
-    });
-    /* THE SESSION'S OWN TREE, which is Windows 7's user-folder row and the one place a reader can
-     * change anything (D40). It was `Shared files` on `/usr/share` — a READ-ONLY mount, so the row
-     * a reader was most likely to press was the one where nothing could be deleted or renamed.
+    /* FOUR OF THE FIVE SHORTCUTS ARE FILES NOW, and that is the whole of this slice.
      *
-     * THE LABEL IS THE FOLDER'S OWN NAME, so the icon, the file manager's title and the path all
-     * say one thing. A fixed label would be a second opinion about where the row goes, and on a
-     * volume with no session tree it would be the wrong one.
+     * Computer, Programs, the session folder and the Recycle Bin were rows invented here — a
+     * desktop whose icons the filesystem could not show, which is what stopped M25: `~/Desktop` is
+     * measured EMPTY, so a `files` process pointed at it draws nothing. They are
+     * `std.SKEL_DESKTOP_DIR`'s `.desktop` files now, copied into `~/Desktop` once, and `Exec` is
+     * the argv-bearing object this file's own §What is NOT done said the ABI lacked
+     * (`docs/research/10-freedesktop-shell.md` §4). The rows still go out under `WITEM_DESKTOP`,
+     * because `src/wm/taskbar.mjs` reads that flag for the start menu's places column as well as
+     * the desktop drawing them — two renderers, and this slice changes where the rows come from
+     * not who draws them.
      *
-     * THE BASE IS STILL REACHABLE: `Computer` lists the mount table and `Programs` opens `/usr/bin`
-     * directly. A shell that could not show the system would be a worse answer than a read-only
-     * default. */
-    rows.push({
-      icon: WICON_FOLDER,
-      flags: WITEM_DESKTOP | WITEM_CONTAINER,
-      label: leafOf(session.dir),
-      run: () => ["files", session.dir],
-    });
-    /* THE RECYCLE BIN IS A LOCATION AND NOT A PROGRAM, so the row names the location and WHERE it
-     * is stays in the one program that puts things there: `files --bin`. A path written here as
-     * well is how the desktop and the file manager come to disagree about where a deleted file
-     * went, which is the same argument that moved `std.sessionDir` out of both of them.
-     *
-     * DESKTOP-ONLY, with no `WITEM_MENU`: Windows 7 does not list it in the start menu, and a
-     * location reached from two places is a location a reader has to be told about twice. */
-    rows.push({
-      icon: WICON_TRASH,
-      flags: WITEM_DESKTOP | WITEM_CONTAINER,
-      label: "Recycle Bin",
-      run: () => ["files", "--bin"],
-    });
-    rows.push({
-      icon: WICON_TERMINAL,
-      flags: WITEM_DESKTOP | WITEM_MENU,
-      label: "Terminal",
-      run: () => ["term", "--ceiling", String(ceiling)],
-    });
-
+     * THE TERMINAL IS THE ONE THAT STAYED, and it is a refusal rather than an oversight: its argv
+     * carries THIS PROCESS'S park ceiling (`-c`, which `www/shell.mjs` always passes), and an
+     * `Exec` in a file could only hold a constant. A shortcut that pinned the ceiling at this
+     * module's default would be a terminal that outlived or died before the desktop that opened it,
+     * so there is no entry for it. It is published LAST so the file rows keep the order a reader
+     * already had. */
     ensureDeskDir(deskDir);
     const desk = env.std.listDir(env, deskDir);
     if (typeof desk === "number") {
@@ -407,6 +499,25 @@ export function run(env) {
         if (entry.name === "." || entry.name === "..") continue;
         const path = `${deskDir}/${entry.name}`;
         const isDir = entry.type === DT_DIR;
+        /* A SHORTCUT IS A FILE, AND THIS IS WHERE IT STOPS BEING ITS FILENAME. The row's label is
+         * the entry's `Name`, its picture is the entry's `Icon`, and activating it runs the entry's
+         * `Exec` — "Program to execute, possibly with arguments". A file that ends in `.desktop`
+         * and will not parse falls through to the ordinary row below, by filename, so a reader can
+         * open it in the editor and fix it; `desktopEntryAt` records why. */
+        const launcher = !isDir && entry.name.endsWith(env.std.DESKTOP_ENTRY_EXT)
+          ? desktopEntryAt(env, path, account)
+          : null;
+        if (launcher) {
+          // `Hidden`/`NoDisplay`: no row, and the file is still there. See `desktopEntryAt`.
+          if (launcher.hidden) continue;
+          rows.push({
+            icon: launcher.icon,
+            flags: WITEM_DESKTOP,
+            label: launcher.label,
+            run: () => launcher.argv,
+          });
+          continue;
+        }
         // THE ASSOCIATION IS USERLAND'S AND IT HAS ONE DEFINITION, in `src/libos/std.mjs` beside
         // `FORMAT_BY_EXT` and `iconForPath`. It lived here while the desktop was its only reader;
         // M18 gives `files` an activation verb, and a second reader is what moved it.
@@ -427,6 +538,12 @@ export function run(env) {
         });
       }
     }
+    rows.push({
+      icon: WICON_TERMINAL,
+      flags: WITEM_DESKTOP | WITEM_MENU,
+      label: "Terminal",
+      run: () => ["term", "--ceiling", String(ceiling)],
+    });
 
     /* M22. THE PIN LIST, RE-READ PER PUBLISH for `sessionDir`'s reason: it is a file a reader can
      * change — with this program's own menu, with `editor`, or with `rm` — and a cached copy is the
@@ -490,7 +607,8 @@ export function run(env) {
         }
       } else {
         const entries = apps
-          .filter((e) => e.name !== "." && e.name !== ".." && e.name.endsWith(".desktop"))
+          .filter((e) => e.name !== "." && e.name !== ".."
+            && e.name.endsWith(env.std.DESKTOP_ENTRY_EXT))
           .map((e) => e.name)
           .sort();
         for (const file of entries) {

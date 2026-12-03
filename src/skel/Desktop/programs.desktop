@@ -1,0 +1,5 @@
+[Desktop Entry]
+Type=Application
+Name=Programs
+Icon=folder
+Exec=files /usr/bin

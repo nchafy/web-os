@@ -116,6 +116,51 @@ export const USR_ENTRIES = Object.freeze([
     path: "src/share/archives/hello_1.0-1.deb",
     mode: DATA_MODE,
   }),
+  /* `skel/`: WHAT A NEW READER'S HOME STARTS WITH, which is `/etc/skel`'s job on Linux — files
+   * copied into a home directory at the moment it is CREATED, and never again. `desktop`
+   * copies `skel/Desktop` into `${sessionDir}/Desktop` only when its own `mkdir` made that
+   * directory, so a reader who deleted a shortcut does not get it back (constraint 28).
+   *
+   * `DATA_MODE` FOR THE REASON THAT MODE EXISTS: a `.desktop` entry is bytes a program READS. Its
+   * `Exec` names a program in `/usr/bin`, and the thing that must be executable is the program, not
+   * the file that names it — a 0o555 entry would be spawnable, and spawning an INI file evaluates
+   * it as a module.
+   *
+   * THERE IS NO `Terminal` ENTRY, and that is a refusal rather than an omission: the desktop's
+   * terminal row carries the desktop's OWN park ceiling (`desktop -c`, which `www/shell.mjs` always
+   * passes), and an `Exec` here could only hold a constant. It stays a published row.
+   *
+   * A FIFTH TOP-LEVEL DIRECTORY AND NOT A ROW UNDER `share/`, AND THE REASON IS MEASURED. In
+   * `share/` it costs `/usr/share` a listing row, and that directory is sampled by two registered
+   * checks: `www/m10.html` drags a file out of it by name, and `www/m23.html` reads a THUMBNAIL'S
+   * PIXELS out of it in Large icons, where the window shows one lane-row of three cells
+   * (`viewBox` y 50..175, `itemBox` row 2 at y 190). `skel` sorts between `archives` and
+   * `logo.png` — directories first — so `logo.rgba` moved from cell 2 to cell 3 and left the clip:
+   * `check_m23` read 9 sampled pixels where the clause wants 12, measured. `skel` is install-media
+   * template data rather than shared data, so `share/` was never its shelf; `/etc/skel` is Linux's
+   * and there is no `/etc` here, which makes the top of the base the nearest analogue. The home is
+   * meant to be a copy of the base (D40), so `~/skel` beside `~/share` is that design and not
+   * clutter. */
+  Object.freeze({
+    name: "skel/Desktop/computer.desktop",
+    path: "src/skel/Desktop/computer.desktop",
+    mode: DATA_MODE,
+  }),
+  Object.freeze({
+    name: "skel/Desktop/home.desktop",
+    path: "src/skel/Desktop/home.desktop",
+    mode: DATA_MODE,
+  }),
+  Object.freeze({
+    name: "skel/Desktop/programs.desktop",
+    path: "src/skel/Desktop/programs.desktop",
+    mode: DATA_MODE,
+  }),
+  Object.freeze({
+    name: "skel/Desktop/recycle-bin.desktop",
+    path: "src/skel/Desktop/recycle-bin.desktop",
+    mode: DATA_MODE,
+  }),
 ]);
 
 /** `/bench`, mounted ONLY under a bench boot (src/kernel/kernel.mjs). `SYS_spawn` loads from the

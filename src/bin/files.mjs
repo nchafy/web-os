@@ -1502,7 +1502,10 @@ const sizeText = (row) => {
  * that turns nothing verifies nothing.
  */
 const cellOf = (row, key) => {
-  if (key === "name") return row.name;
+  /* THE NAME CELL IS THE LABEL AND NOT THE FILENAME, which for every row but a shortcut is the
+   * same string. `makeRow` is the one place they part: a `.desktop` file's cell is its `Name`. The
+   * row's `name` is still what a rename, a delete and an arrangement key read. */
+  if (key === "name") return row.label;
   if (key === "type") return kindOf(row);
   if (key === "date") return row.statted ? (dateText(row.mtimeMs) || UNKNOWN_CELL) : "";
   if (key === "size") return sizeText(row);
@@ -2436,6 +2439,11 @@ export async function run(env) {
   const reportRows = () => rows.map((r) => ({
     name: r.name, format: kindOf(r), dir: r.dir, size: r.size, mtimeMs: r.mtimeMs,
     statted: r.statted,
+    /* THE TWO STRINGS, SEPARATELY, because a shortcut is the one row where they differ and a check
+     * that could only read one could not tell "the entry was parsed" from "the filename was
+     * drawn". `argv` is what makes it a LAUNCHER rather than a file that happens to be labelled.
+     * `cells.name` below is `label` — what a reader saw. */
+    label: r.label, argv: r.argv ? [...r.argv] : null,
     // M21. `""` outside the Bin and for a payload with no record: the two are told apart by
     // `bin.listing`, which says whether the lookup was paid at all.
     origin: r.origin || "",
@@ -2506,7 +2514,38 @@ export async function run(env) {
       const target = env.fs.readlink(originRecordOf(path));
       if (typeof target === "string") origin = target;
     }
-    return { name, dir: isDir, format, exec, size, mtimeMs, statted, path, origin };
+    /* A `.desktop` FILE IS A SHORTCUT, AND WHAT A READER SEES IS ITS `Name` — never its filename.
+     *
+     * `label` IS A SECOND FIELD AND MERGING IT INTO `name` WOULD BREAK FOUR THINGS. `name` is this
+     * row's IDENTITY: the selection is restored by it, an arrangement is keyed by it (constraint
+     * 322), a rename renames it and a delete deletes it. `label` is the drawing. So the entry's
+     * `Name` goes in `label`, the entry's `Icon` in `icon`, and the entry's `Exec` in `argv` —
+     * which is what `activate` runs INSTEAD of asking `openerForPath` for a program to open the
+     * file WITH (`docs/research/10-freedesktop-shell.md` §4).
+     *
+     * ONE EXTRA READ PER `.desktop` ROW is what the three fields cost: an entry has no magic number
+     * and a `dirent` carries nothing of its contents, so the file has to be opened. A file that
+     * will not parse, or is over `DESKTOP_ENTRY_MAX`, keeps its filename and its editor: a broken
+     * shortcut a reader can open and fix, rather than one that is invisible.
+     *
+     * `NoDisplay`/`Hidden` IS NOT A HIDDEN FILE. A file manager that dropped rows would be the
+     * defect M14 removed from the other end, so the row stays; what it loses is being a LAUNCHER,
+     * which is what those keys mean. It is drawn and opened as the file it is.
+     */
+    let label = name;
+    let icon = null;
+    let argv = null;
+    if (!isDir && name.endsWith(env.std.DESKTOP_ENTRY_EXT)) {
+      const text = env.std.readFileText(env, path, env.std.DESKTOP_ENTRY_MAX);
+      const entry = typeof text === "number" ? null : env.std.parseDesktopEntry(text);
+      if (entry && entry.ok && !entry.hidden && entry.argv.length) {
+        label = entry.name || entry.argv[0];
+        icon = env.std.iconForName(entry.icon);
+        argv = entry.argv;
+      }
+    }
+    return { name, label, icon, argv, dir: isDir, format, exec, size, mtimeMs, statted, path,
+      origin };
   };
 
   const buildRows = (path, order = sort) => {
@@ -3772,7 +3811,10 @@ export async function run(env) {
       fill(rowOps, labelX, labelY, labelW, LABEL_H, PAPER);
       stroke(rowOps, labelX, labelY, labelW, LABEL_H, FOCUS_RING);
     }
-    text(rowOps, field ? editing.draft : row.name, {
+    /* AN OPEN RENAME SHOWS THE FILENAME AND NOT THE LABEL, because a rename renames the FILE: a
+     * field pre-filled with a shortcut's `Name` would offer to rename something that is not a path.
+     * `editing.draft` is seeded from `row.name` for that reason. */
+    text(rowOps, field ? editing.draft : row.label, {
       x: view.below ? cell.x + cell.w / 2 : labelX,
       y: labelY + 2,
       size: TEXT_PX,
@@ -4844,11 +4886,19 @@ export async function run(env) {
       account.activations += 1;
       return true;
     }
-    const open = env.std.openerForPath(row.path);
-    if (!open) return refuse(row.name, "no program in this system opens a file of that type");
+    /* A SHORTCUT RUNS ITS OWN `Exec` AND IS NEVER OPENED WITH ANYTHING. `openerForPath` answers
+     * "which program shows a file of this type", and for a `.desktop` that is the editor —
+     * so without this branch a reader double-clicking Computer gets the text of a launcher. The
+     * entry's argv IS the answer, which is what `Exec` is: "Program to execute, possibly with
+     * arguments" (`docs/research/10-freedesktop-shell.md` §4). `makeRow` set it, and set it only
+     * for an entry that parsed and is not `NoDisplay`. */
+    const open = row.argv
+      ? { prog: row.argv[0], argv: () => row.argv }
+      : env.std.openerForPath(row.path);
+    if (!open) return refuse(row.label, "no program in this system opens a file of that type");
     const argv = open.argv(row.path);
     const pid = env.proc.spawn(`${BIN_DIR}/${argv[0]}`, argv);
-    if (pid < 0) return refuse(row.name, `spawn ${open.prog}: ${env.std.errnoName(pid)}`);
+    if (pid < 0) return refuse(row.label, `spawn ${open.prog}: ${env.std.errnoName(pid)}`);
     account.activations += 1;
     account.spawned.push({ pid, argv });
     env.std.say(env, `${NAME}: ${argv.join(" ")} -> pid ${pid}\n`);
@@ -5499,9 +5549,14 @@ export async function run(env) {
       ...restore,
       /* THE ROW'S OWN ICON COMES FROM `std.iconForPath`, which is userland's ONE table of which
        * picture a file gets (`src/libos/std.mjs`) — the same one the desktop's rows read, so a
-       * `.txt` in this menu and a `.txt` on the desktop are the same drawing. */
+       * `.txt` in this menu and a `.txt` on the desktop are the same drawing.
+       *
+       * A SHORTCUT'S `Icon=` WINS, and this is the one place in this program where the ABI's icon
+       * integer is drawn at all: the menu's rows are rendered page-side by `src/wm/icons.mjs`,
+       * where the surface has only the folder-or-page glyph. `makeRow` left `icon` null for a name
+       * this ABI cannot draw, so the fallback is the icon the file would have had. */
       { verb: V_OPEN,
-        icon: env.std.iconForPath(row.path, { isDir: row.dir, isProgram: row.exec }),
+        icon: row.icon ?? env.std.iconForPath(row.path, { isDir: row.dir, isProgram: row.exec }),
         label: "Open",
         flags: row.dir ? WITEM_CONTAINER : 0 },
       MENU_RULE,
@@ -5571,7 +5626,12 @@ export async function run(env) {
   };
 
   env.std.say(env, `${NAME}: win ${made.win}, ${rows.length} row(s) in ${dir}\n`);
-  rows.forEach((r, i) => env.std.say(env, `  row ${i + 1}  ${r.name}\t${kindOf(r)}\n`));
+  /* THE LABEL FIRST, AND THE FILENAME BESIDE IT ONLY WHERE THEY DIFFER. This line is the program's
+   * own statement of what it is showing, read at a prompt — so printing `computer.desktop` while
+   * the window draws `Computer` would be the dump and the surface disagreeing about one row. A
+   * shortcut is the only row where they part, and the path is what a reader needs to `rm` it. */
+  rows.forEach((r, i) => env.std.say(env, `  row ${i + 1}  ${r.label}`
+    + `${r.label === r.name ? "" : ` (${r.name})`}\t${kindOf(r)}\n`));
   env.std.say(env, "press a row and drag it onto another window. the wheel scrolls. "
     + "arrows move, Enter or a double-click opens, Backspace goes back. q quits.\n");
   env.std.say(env, "click a column header to sort, again to reverse. shift or ctrl extend the "

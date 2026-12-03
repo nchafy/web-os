@@ -106,8 +106,13 @@ const WC = '/src/bin/wc.mjs'
 const BASE = '/usr'
 const BASE_EDIT = '/usr/share/readme.txt'
 const BASE_SOURCE = '/usr/share/logo.rgba'
-/** The copy's own four directories, in the order `ls` sorts them. */
-const BASE_DIRS = Object.freeze(['bin', 'include', 'lib', 'share'])
+/** The copy's own top-level directories, in the order `ls` sorts them.
+ *
+ *  FOUR UNTIL THE DESKTOP'S SHORTCUTS BECAME FILES. `skel` is the fifth — `/etc/skel`'s job at the
+ *  top of the base, because there is no `/etc` here — and it is at the TOP rather than under
+ *  `share/` because a row under `share/` shifts that directory's listing and two registered checks
+ *  sample it (`src/kernel/providerfs.mjs` carries what the shift cost them, measured). */
+const BASE_DIRS = Object.freeze(['bin', 'include', 'lib', 'share', 'skel'])
 /**
  * HOW MANY FILES THE BASE HAS, and it is the ONE figure written here as a literal: it is
  * `USR_ENTRIES.length` in `src/kernel/providerfs.mjs`, which is a manifest a milestone adds a row
@@ -122,21 +127,41 @@ const BASE_DIRS = Object.freeze(['bin', 'include', 'lib', 'share'])
  * asserted against TWO independent readings instead: a walk of the base inside a real process,
  * and a `stat` of all 39 paths, with the chunk count derived from those sizes and `MAX_INLINE`.
  */
-const BASE_FILES = 41
+const BASE_FILES = 45
 /* 39 UNTIL M24 ADDED TWO ROWS to `USR_ENTRIES`: `bin/pkg`, the installer, and
- * `share/archives/hello_1.0-1.deb`, the sample package it installs. Updating the literal is what
- * the paragraph above prescribes — a milestone adds a row and this follows it — and the clause
- * stays falsifiable because the number is stated here rather than read from the manifest it is
- * about. */
-/** `/Users`, the staging root, the base's four, and `share/archives`. The seed never creates
- *  `SEED_DEST` itself — the rename makes it, which is what makes its appearance the signal the copy
- *  is whole.
+ * `share/archives/hello_1.0-1.deb`, the sample package it installs. 41 UNTIL THE DESKTOP'S
+ * SHORTCUTS BECAME FILES, which added `skel/Desktop/`'s four `.desktop` entries — the skel
+ * `src/bin/desktop.mjs` copies into `~/Desktop` once. Updating the literal is what the paragraph
+ * above prescribes — a milestone adds a row and this follows it — and the clause stays falsifiable
+ * because the number is stated here rather than read from the manifest it is about. */
+/**
+ * HOW MANY ENTRIES THOSE TOP DIRECTORIES HOLD ONE LEVEL DEEP, which is a DIFFERENT NUMBER from
+ * `BASE_FILES` and used to be the same one by luck.
+ *
+ * `ls bin include lib share skel` counts a nested directory as ONE ROW and does not walk it. That
+ * equalled the file count for as long as every nested directory held exactly one file —
+ * `share/archives` held one `.deb` — so the `entries` clause read `deep.listed === BASE_FILES` and
+ * passed. `skel/Desktop` holds FOUR, and the coincidence ended: measured 42 against 45 files.
+ * Separating them is the correction. The clause's other term is the one that carries it anyway —
+ * the copy's listing must equal the BASE's, which is a comparison and not a literal — and
+ * `BASE_FILES` still gates the two RECURSIVE readings, `chunksDerived` and `identical`.
+ *
+ * Measured with `node --experimental-loader ./bench/m20-verbs/loader.mjs` over `USR_ENTRIES`:
+ * bin 34, include 1, lib 2, share 4, skel 1.
+ */
+const BASE_TOP_ENTRIES = 42
+/** `/Users`, the staging root, the base's five, `share/archives`, and `skel/Desktop`. The seed
+ *  never creates `SEED_DEST` itself — the rename makes it, which is what makes its appearance the
+ *  signal the copy is whole.
  *
  *  SIX UNTIL M24, and the seventh is MEASURED rather than reasoned: the sample package lives in
  *  `share/archives/`, so the seed has one more directory to make. It was put there because a `.deb`
  *  loose in `share/` sorts ahead of `logo.png` and shifted every row of the directory
- *  `www/m10.html` drags out of — so m10 dragged the wrong file at the right pixel. */
-const SEED_DIRS = 7
+ *  `www/m10.html` drags out of — so m10 dragged the wrong file at the right pixel. THE EIGHTH AND
+ *  NINTH ARE `skel` AND `skel/Desktop`, where the desktop's four shortcuts live — and they are at
+ *  the top of the base rather than under `share/` because of exactly the shift the sentence above
+ *  describes, which this time also cost `check_m23` a thumbnail. */
+const SEED_DIRS = 9
 /** A path nothing in the base has, used for the create that must land in the copy and the create
  *  that must be refused in the base. */
 const PROBE = 'm19a-probe.txt'
@@ -321,7 +346,7 @@ async function bootOne () {
     ev.deep = deep
     ev.baseDeep = baseDeep
     ev.topLevel = top.exit === 0 && top.listed === BASE_DIRS.length
-    ev.entries = deep.exit === 0 && deep.listed === BASE_FILES
+    ev.entries = deep.exit === 0 && deep.listed === BASE_TOP_ENTRIES
       && baseDeep.exit === 0 && baseDeep.listed === deep.listed
 
     const dirStat = await statOf(k, dest, ...BASE_DIRS.map((d) => `${dest}/${d}`))

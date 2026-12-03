@@ -10,6 +10,7 @@ import {
   E, MAX_INLINE, O_DIRECTORY, O_RDONLY, errName, S_IFMT, S_IFDIR,
   DOBJ_TEXT, DOBJ_PNG, DOBJ_BITMAP,
   WICON_GENERIC, WICON_FOLDER, WICON_TEXT, WICON_IMAGE, WICON_PROGRAM,
+  WICON_TERMINAL, WICON_COMPUTER, WICON_TRASH,
   WEV_CLIENT, clientBoxAt, pointerAt,
 } from "../abi.mjs";
 
@@ -378,6 +379,22 @@ export function openerForPath(path) {
  */
 export const APPLICATIONS_REL = "usr/share/applications";
 
+/**
+ * WHAT MARKS A FILE AS A SHORTCUT, and how much of one may be read.
+ *
+ * THE SUFFIX IS THE ONLY MARK. A desktop entry has no magic number and nothing in a `dirent`
+ * carries its type, so `.desktop` is the whole test — which is why it is a constant and not a
+ * literal in each reader: `src/bin/desktop.mjs` tests it twice (its desktop folder and its
+ * applications directory) and `src/bin/files.mjs` once, and a third spelling is how one of them
+ * comes to miss a `.DESKTOP`.
+ *
+ * 4 KiB IS A BOUND AND NOT A FORMAT LIMIT. A reader of these runs inside a process that holds only
+ * integers, and a file bigger than this is refused (-EFBIG) rather than slurped — which lands in
+ * the same branch as an unparseable entry, so the row keeps its filename.
+ */
+export const DESKTOP_ENTRY_EXT = ".desktop";
+export const DESKTOP_ENTRY_MAX = 4096;
+
 /** The one group a desktop entry must have. The spec allows others; a menu reads this one. */
 const DESKTOP_GROUP = "Desktop Entry";
 
@@ -464,6 +481,38 @@ export function iconForPath(path, { isDir = false, isProgram = false } = {}) {
   return WICON_GENERIC;
 }
 
+/**
+ * A DESKTOP ENTRY'S `Icon=` NAME, ONTO THIS ABI'S INTEGER.
+ *
+ * THE KEYS ARE THE ICON NAMING SPECIFICATION'S STANDARD NAMES and not names invented here
+ * (<http://specifications.freedesktop.org/icon-naming-spec/latest/>), because an entry is a file a
+ * reader or a package wrote and it will carry the spec's spelling. The values are `WICON_*`, which
+ * is the whole of what this ABI can draw: a row exists for every standard name one of the eleven
+ * icons answers, and for no other. `WICON_PAINT`, `WICON_EDITOR` and `WICON_FILES` are this
+ * shell's own programs and the spec names nothing for them, so they have no key.
+ *
+ * AN UNKNOWN NAME ANSWERS `null` AND NOT A GUESS, so the caller falls back to the one it would have
+ * had — `iconForPath` — rather than this table owning a second default. The Icon Theme
+ * Specification's real lookup (a theme, an inheritance chain, a size) is not here and an entry
+ * naming a PATH gets the fallback too.
+ */
+export const ICON_BY_NAME = Object.freeze({
+  computer: WICON_COMPUTER,
+  folder: WICON_FOLDER,
+  "user-home": WICON_FOLDER,
+  "user-trash": WICON_TRASH,
+  "utilities-terminal": WICON_TERMINAL,
+  "text-x-generic": WICON_TEXT,
+  "image-x-generic": WICON_IMAGE,
+  "application-x-executable": WICON_PROGRAM,
+});
+
+/** The icon id a `.desktop` entry's `Icon=` names, or `null` for a name this ABI cannot draw. */
+export function iconForName(name) {
+  const key = String(name || "");
+  return Object.prototype.hasOwnProperty.call(ICON_BY_NAME, key) ? ICON_BY_NAME[key] : null;
+}
+
 /* ---- M19a: where a session's files are (D40) ------------------------------------------------ */
 
 /**
@@ -492,6 +541,25 @@ export const HOME_DIR = "/Users/Default";
  * EROFS. That is the state D40 removes, so it has to stay reachable rather than become unreachable.
  */
 export const BASE_DIR = "/usr/share";
+
+/**
+ * WHAT A NEW READER'S DESKTOP FOLDER STARTS WITH: `/etc/skel`'s job, at the top of the base
+ * because there is no `/etc` here.
+ *
+ * IT IS READ-ONLY AND IT IS READ ONCE. `src/bin/desktop.mjs` copies it into
+ * `${sessionDir}/Desktop` in the one case that directory did not exist a moment earlier, so a
+ * reader who deleted a shortcut keeps it deleted — a second copy over an edited tree is
+ * constraint 28's defect arriving through a new door.
+ *
+ * IT IS NOT UNDER `BASE_DIR`, and that is measured rather than tidy: a row under `/usr/share`
+ * shifts that directory's listing, and `src/kernel/providerfs.mjs` carries what the shift cost two
+ * registered checks.
+ *
+ * THE OTHER SIDE OF THIS PATH IS `USR_ENTRIES` IN `src/kernel/providerfs.mjs`, and the two cannot
+ * be one constant for `HOME_DIR`'s reason: a process may not import kernel code. The mount
+ * manifest names `skel/Desktop/*.desktop`; this is the same path under the mount point.
+ */
+export const SKEL_DESKTOP_DIR = "/usr/skel/Desktop";
 
 /**
  * WHERE A PROGRAM OPENS WHEN NOBODY NAMED A DIRECTORY: `{dir, home, why}`.

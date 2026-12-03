@@ -6334,7 +6334,11 @@ _M19A_SEEDED = (
     ("and the landing directory holds the base's four directories", "topLevel",
      ("top", "dest")),
     ("and every one of them really is a directory", "topLevelAreDirs", ("dirStat",)),
-    ("and they hold the base's 39 entries", "entries", ("deep", "baseDeep")),
+    # THE NUMBER IS OUT OF THE LABEL. It read "39 entries", was 41 files and is now 42 ENTRIES
+    # against 45 files — a one-level `ls` counts a nested directory as one row, which equalled the
+    # file count only while every nested directory held one file (`www/m19a.html`
+    # `BASE_TOP_ENTRIES`). A figure in a label is a third copy of a literal the page already owns.
+    ("and the copy's top directories hold the base's entries", "entries", ("deep", "baseDeep")),
     ("and every copied file is byte-identical to the base", "identical", ("verify",)),
 )
 
