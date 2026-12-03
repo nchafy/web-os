@@ -171,6 +171,43 @@ and reported as complete (`resultOf` discarding the rows it drained).
 
 **Added:** 2026-12-02.
 
+## P9 — A brief MUST be verified against the code before it is delegated
+
+Every factual claim in a delegation brief MUST be checked against the tree first. A brief is the
+ONLY context a delegate gets, so an error in it is an instruction.
+
+**Why:** the M25 switchover brief, 2026-12-02, told an agent to "DROP `WITEM_DESKTOP`". That flag
+has a SECOND renderer the brief did not know about — `src/wm/taskbar.mjs:1375-1393` filters it to
+build the start menu's right-hand places column, measured 5 rows with `data-places="5"` — so
+following the brief would have silently emptied it. The same brief named three registered sites
+reading the page-side desktop view when there are four: `scripts/check.py:5248` feeds
+`check_m15`'s `icons > 0` at `:17406`. Both defects were the author's, both were found by the
+delegate, and both were verified afterwards rather than taken on trust.
+
+**Stale when:** delegates stop receiving a written brief as their whole context.
+
+**Added:** 2026-12-02.
+
+## P10 — A delegate that STOPS at a blocker has done the job
+
+A brief MUST say that stopping is a success condition. A delegate MUST NOT choose between
+materially different options; it MUST stop, name the blocker with its address, and SHOULD narrow
+the question before handing it back. The lead MUST then decide or escalate — never hand the same
+question back down.
+
+**Why:** the M25 switchover agent stopped with no files changed, because `~/Desktop` is empty —
+every current icon is a synthetic published row — so a `files` process pointed at it would draw
+zero and three registered clauses would fall (`scripts/check.py:18314`, `scripts/check.py:17406`,
+`www/m14.html:757-764`). It had the option of guessing a directory and producing a green-looking
+tree. Instead it NARROWED "what do the five shortcuts become" to one question — which directory
+does the desktop visualize — and found that `src/wm/taskbar.mjs:1375-1393` already keeps the
+shortcuts reachable as start-menu places, so the deletion costs them nothing. That narrowing is
+what made the decision cheap to take.
+
+**Stale when:** never, while a delegate can produce a passing tree by choosing wrongly.
+
+**Added:** 2026-12-02.
+
 ---
 
 ## Retired

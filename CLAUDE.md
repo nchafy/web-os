@@ -64,7 +64,7 @@ CLAUDE.md         this file: working rules for the codebase
 README.md         orientation and the one-command start
 docs/
   CONSTRAINTS.md  323 normative constraints  ← cite these
-  PRACTICES.md    how the work is done: 8 rules, each with its incident and its expiry
+  PRACTICES.md    how the work is done: 10 rules, each with its incident and its expiry
   ABI.md          the syscall table: 75 specified, 63 realised, and §Two counts reconciles them
   DECISIONS.md    decision log with evidence class per decision
   GLOSSARY.md     terms
