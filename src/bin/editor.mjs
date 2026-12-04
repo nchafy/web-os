@@ -215,10 +215,12 @@ function dropLast(s) {
   return chars.join("");
 }
 
-/* M26. `unInterrupted` MOVED TO `src/libos/std.mjs`. It was written out identically here, in
- * `src/bin/desktop.mjs` and in `src/bin/editor.mjs`, and `std.sessionDir` became the fourth caller
- * — as a DEFECT and not as tidiness: that function read a first-syscall -EINTR as "there is no home
- * directory" and sent every shell to the read-only base. One definition, `env.std.unInterrupted`. */
+/* M26. `unInterrupted` MOVED TO `src/libos/std.mjs`, which is its one definition and the one place
+ * the callers are counted — this comment deliberately states no number, because the sentence it
+ * replaced was pasted into three programs and named itself as one of the other two
+ * (docs/PRACTICES.md P9). It moved as a DEFECT and not as tidiness: `std.sessionDir` read a
+ * first-syscall -EINTR as "there is no home directory" and sent every shell to the read-only
+ * base, with no errno reaching a reader and the whole suite green (constraint 333). */
 
 export function run(env) {
   const argv = (env.argv || []).map(String);

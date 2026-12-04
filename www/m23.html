@@ -921,12 +921,20 @@ async function driveShell (k, host, gt) {
     run.thumbs.push({ fd: b.fd, at: { x: b.x, y: b.y }, bytes: bytes ? bytes.length : 0,
       w: bmp ? bmp.w : 0, h: bmp ? bmp.h : 0 })
     if (!bmp) continue
-    const isThumb = Boolean(thumbFit) && bmp.w === thumbFit.w && bmp.h === thumbFit.h
-    if (!isThumb) { run.artBlits += 1; continue }
+    /* THE PAYLOAD-AGAINST-CANVAS SAMPLES ARE TAKEN FOR EVERY BLIT, BEFORE ANY CLASSIFICATION,
+     * because they do not depend on the ground truth: `payloadSamples` reads the payload's OWN
+     * pixels and `pixelAt` reads where they landed, so the comparison is the renderer against the
+     * bytes it was handed. They used to sit under `isThumb`, which is false for every blit when
+     * `gt.why` is set — so an unreadable `/usr/share/logo.rgba` emptied `thumbPixels` and turned
+     * `theDrawnPixelsAreThePayloadsOwn` red over a file that clause never reads, while the printed
+     * diagnosis pointed at the artwork filter. An error path must name what failed. */
     for (const p of payloadSamples(bmp)) {
       run.thumbPixels.push({ fd: b.fd, dx: p.dx, dy: p.dy,
         ...pixelAt(entry, b.x + p.dx, b.y + p.dy, p.rgba) })
     }
+    /* THE GROUND-TRUTH HALF IS WHAT NEEDS THE FILE, and it is the only half gated on it. */
+    const isThumb = Boolean(thumbFit) && bmp.w === thumbFit.w && bmp.h === thumbFit.h
+    if (!isThumb) { run.artBlits += 1; continue }
     for (const s of flatSamples(gt, bmp.w, bmp.h, 8)) {
       run.payloadVsFile.push({ fd: b.fd, dx: s.dx, dy: s.dy, sx: s.sx, sy: s.sy,
         got: packedAt(bmp, s.dx, s.dy), want: s.rgba })

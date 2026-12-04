@@ -5540,7 +5540,7 @@ _CSS_PX_SURFACE_FAILS = _m16(
     "the page's own verdict is ok",
 )
 
-#: What DROPPING THE PREVIOUS SAMPLE must break: three of the four rate clauses, and the page's own
+#: What DROPPING THE PREVIOUS SAMPLE must break: two of the four rate clauses, and the page's own
 #: verdict at both ratios because the verdict is the AND of every proof.
 #:
 #: THE PARTITION CLAUSE IS DELIBERATELY ABSENT. `every figure cell is a measured rate or the unknown
@@ -10169,7 +10169,7 @@ CONTROLS: Dict[str, NegativeControl] = {
             "assertion over four columns of constants inverts under `--prove-failure` and fires "
             "just as happily as one over a measurement, so inversion cannot answer this — which is "
             "the standing reason every check here owes a control as well.\n"
-            "WHAT MUST BREAK: three of the four rate clauses — the measured non-zero, the caption's "
+            "WHAT MUST BREAK: two of the four rate clauses — the measured non-zero, the caption's "
             "interval, and the interval against `REFRESH_MS` — plus the page's own verdict at BOTH "
             "ratios, because the verdict is the AND of every proof and this proof fails in both "
             "passes.\n"
@@ -18647,7 +18647,7 @@ def _landing_shortcuts(manifest: str) -> Tuple[str, ...]:
                       desktop, re.DOTALL)
     if block is None:
         raise Unmeasurable(
-            "src/bin/desktop.mjs declares no `SKEL_LINKS`, and the three location shortcuts are "
+            "src/bin/desktop.mjs declares no `SKEL_LINKS`, and the two location shortcuts are "
             "symlinks that table creates — so the labels the desktop draws for them cannot be "
             "derived (M26)")
     links = tuple(re.findall(r'name:\s*"([^"]+)"', block.group(1)))
@@ -18792,7 +18792,7 @@ def _landing_reach(env: Env, name: str) -> Dict[str, Any]:
          "handle. It is `check_m15`'s own mechanism and `_m15_type` is the one definition of it.\n"
          "negative controls: --negative launcher-stale adds one program to `HIDDEN_FROM_MENU` in "
          "the served copy of src/bin/desktop.mjs, so a program that is in /usr/bin and draws its "
-         "own window has no row — three of the four derived clauses must go red and the desktop "
+         "own window has no row — two of the four derived clauses must go red and the desktop "
          "around them must keep working. --negative no-skel removes the `copySkelDesktop` call "
          "from `ensureDeskDir` in the same served file, so the session's Desktop is MADE and "
          "nothing is installed into it: exactly one clause moves, and `the desktop drew the rows "
@@ -19538,7 +19538,7 @@ def _m20_record(env: Env, got: Dict[str, Any], proof: str,
                 table: Tuple[Tuple[str, str, Tuple[str, ...]], ...]) -> None:
     """One expectation per clause the page publishes for one proof.
 
-    ONE PER CLAUSE AND NOT ONE PER PROOF, because three of the four controls name SINGLE clauses
+    ONE PER CLAUSE AND NOT ONE PER PROOF, because two of the four controls name SINGLE clauses
     inside a proof: `no-menu-guard` must turn the `defaultPrevented` reading of proof 1 and
     nothing else, and `silent-dismiss` must turn two of proof 3's nine and leave `Esc dismissed
     the menu` standing. A check recording "proof 1 passed" could not tell a refused browser menu

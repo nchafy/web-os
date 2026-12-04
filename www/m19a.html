@@ -153,7 +153,7 @@ const BASE_FILES = 54
  *
  * Measured with `node --experimental-loader ./bench/m20-verbs/loader.mjs` over `USR_ENTRIES`:
  * bin 34, icons 11, include 1, lib 2, share 4, skel 1. (It read `42` before `icons/`, and `53`
- * before M26 took three `skel/Desktop` rows out.)
+ * before M26 took two `skel/Desktop` rows out.)
  *
  * **53 AGAINST 54 FILES, AND THE GAP IS `skel/Desktop` HOLDING TWO ROWS.** M26 took two of the
  * four `.desktop` entries out — `Computer` and `Home` are symlinks `src/bin/desktop.mjs` creates,

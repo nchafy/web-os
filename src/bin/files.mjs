@@ -2177,10 +2177,12 @@ const THUMB_PLATE = 0x1a2027ff;
  */
 const DRAG_THRESHOLD_CSS_PX = 3;
 
-/* M26. `unInterrupted` MOVED TO `src/libos/std.mjs`. It was written out identically here, in
- * `src/bin/desktop.mjs` and in `src/bin/editor.mjs`, and `std.sessionDir` became the fourth caller
- * — as a DEFECT and not as tidiness: that function read a first-syscall -EINTR as "there is no home
- * directory" and sent every shell to the read-only base. One definition, `env.std.unInterrupted`. */
+/* M26. `unInterrupted` MOVED TO `src/libos/std.mjs`, which is its one definition and the one place
+ * the callers are counted — this comment deliberately states no number, because the sentence it
+ * replaced was pasted into three programs and named itself as one of the other two
+ * (docs/PRACTICES.md P9). It moved as a DEFECT and not as tidiness: `std.sessionDir` read a
+ * first-syscall -EINTR as "there is no home directory" and sent every shell to the read-only
+ * base, with no errno reaching a reader and the whole suite green (constraint 333). */
 
 /** Read a whole file, or a negative errno. */
 function readFile(env, path) {
@@ -2685,8 +2687,11 @@ export async function run(env) {
      * block says how many of those marks were ARTWORK rather than two `DL_FILL_RECT`s, which is the
      * reading M26 adds and the one `--no-icon-art` moves.
      *
-     * `ids` NAMES WHICH ARTWORK IS LIVE, as `WICON_*` numbers, so a check can say the desktop is
-     * holding a computer and a bin rather than only that it is holding two of something.
+     * `ids` NAMES WHICH ARTWORK THIS VIEW ASKED FOR, as sorted `WICON_*` numbers — the WANTED
+     * set and not the decoded one, fallbacks included — so a check can say the desktop asked for
+     * a computer and a bin rather than only that it asked for two of something. It said "is live"
+     * and was assigned `want.keys()`, which are different sets whenever a decode is refused;
+     * `ready` and `fellBack` are what separate them.
      *
      * `why` IS THE FIRST REFUSAL. Artwork is eleven files in the read-only base, so the realistic
      * failure is the whole directory being absent — a volume seeded before M26 — and that must read
@@ -3974,6 +3979,12 @@ export async function run(env) {
        * written down for that reason. */
       artPending = 0;
       account.iconArt.pending = 0;
+      /* `fellBack` IS RESET WITH THE REST, and it was the one field this branch left standing.
+       * It counts rows that asked for artwork and got the drawn glyph, which is meaningless in a
+       * mode that asks for no artwork: a reader stepping from Medium icons down to Details kept
+       * the old count beside a freshly recomputed `wanted`, so the account described a world
+       * where some of nothing had fallen back. */
+      account.iconArt.fellBack = 0;
       if (iconArt.size === 0) return false;
       dropAllArt();
       account.iconArt.ready = 0;
@@ -5701,7 +5712,11 @@ export async function run(env) {
    * survive the account's trip out of this process.
    */
   const dirSignature = () => {
-    const st = env.fs.lstat(dir);
+    /* `unInterrupted`, FOR THE REASON THIS SLICE ADDED IT. A first syscall can answer -EINTR
+     * (constraint 333), and this was the one new call in the change that did not go through the
+     * helper — which is the defect arriving inside its own fix. An interrupted stamp is not a
+     * refusal to report, it is a call that never ran. */
+    const st = env.std.unInterrupted(() => env.fs.lstat(dir));
     // THE ERRNO GOES WITH THE REFUSAL. A null that said only "no" would make a deleted directory,
     // a permission refusal and an interrupted call one sentence, and an error path that names
     // nothing is a defect (CLAUDE.md).
@@ -5719,7 +5734,17 @@ export async function run(env) {
    * window.
    */
   let dirStamp = null;
-  const markDirStamp = () => { dirStamp = dirSignature(); };
+  /* A REFUSAL LEAVES THE BASELINE NULL, and that is not tidiness. `dirSignature` answers two
+   * shapes, and an `{errno}` baseline has no `mtimeMs` and no `entries` — so `pollDir`'s equality
+   * against a SUCCESSFUL reading could never hold, it would fall through to the changed branch,
+   * count a `dirChanges` and re-read for a change that never happened. `dirChanges` against
+   * `dirPolls` is the one reading that says this poll is cheap; a phantom in it is the account
+   * lying about the thing it was added to measure. Null means "no baseline yet", which `pollDir`
+   * already handles by taking one. */
+  const markDirStamp = () => {
+    const sig = dirSignature();
+    dirStamp = sig.errno === undefined ? sig : null;
+  };
 
   /**
    * ONE POLL TICK. Answers whether a repaint is owed.

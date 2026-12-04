@@ -130,7 +130,7 @@ export const USR_ENTRIES = Object.freeze([
    * terminal row carries the desktop's OWN park ceiling (`desktop -c`, which `www/shell.mjs` always
    * passes), and an `Exec` here could only hold a constant. It stays a published row.
    *
-   * AND SINCE M26 THERE IS ONLY ONE ENTRY LEFT, WHICH IS THE ONE THAT IS REALLY A LAUNCHER.
+   * AND SINCE M26 TWO ENTRIES ARE LEFT, AND BOTH ARE REALLY LAUNCHER.
    * `computer.desktop`, `home.desktop` and `programs.desktop` named LOCATIONS — `/`, the session's
    * tree and `/usr/bin` — and freedesktop reserves `.desktop` for a launcher, an `Exec=` with
    * arguments, while a shortcut to a location is a plain symlink. They are symlinks now, created by
