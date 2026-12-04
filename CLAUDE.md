@@ -28,6 +28,7 @@ to start work.
 | 5 | `docs/DECISIONS.md` | 16 decisions, what each rejected, and whether it rests on a measurement or a judgement. **Read before arguing with any of them.** | 12 min |
 | 6 | `PLAN.md` | Why the order is the order; options A/B/C; §9 what critics changed; §10 what is still unknown. | 15 min |
 | 7 | `docs/designs/REVIEW-FINDINGS.md` | 24 verified critiques. Several are traps already walked into once. | 15 min |
+| 7b | `docs/LEARNING-MODE.md` | Option D: the learning mode and the teaching CPU. Read §2 (where the honesty line sits) before writing any view. | 12 min |
 | 8 | `docs/GLOSSARY.md` | Lookup, not prose. Use it as you go. | — |
 
 Then as needed: `docs/research/gap-04.md` for the measurements everything is sized from,
@@ -45,7 +46,9 @@ candidate architectures, `docs/research/01-07` for the reference-system teardown
 5. What does M6 close, and why is calling it "security" wrong?
 6. Why is the OPFS blob directory flat and named by inode?
 7. Why can't an Aero glass check use a flat backdrop?
-8. What is the one milestone that can invalidate the whole plan, and when does it run?
+8. M0 was the one milestone that could invalidate the whole plan. What did it measure, what did it
+   accept on, and what did it change about the plan? (Three things it changed are in
+   `MILESTONES.md` §M0; one of them makes the process table's cap advisory.)
 
 If any answer is not available to you, the file that carries it is in the table above. If an answer
 in the repo seems wrong, see §When a constraint looks wrong — do not route around it.
@@ -63,20 +66,37 @@ docs/
   ABI.md          the syscall table
   DECISIONS.md    decision log with evidence class per decision
   GLOSSARY.md     terms
+  LEARNING-MODE.md  option D: learning mode, the teaching CPU, device providers
   designs/        4 candidate architectures + REVIEW-FINDINGS.md
-  research/       374 cited claims. Raw evidence, append-only.
+  research/       507 cited claims. Raw evidence, append-only.
 scripts/
   serve.py        COOP/COEP static server. --no-isolation to prove a check fails.
   cdp.py          Chrome DevTools Protocol driver, carried from webxp
+  check.py        the harness: one registry, --prove-failure, the negative controls
+  check_floors.json  committed min_expectations ratchet. Lowering a floor is a reviewable diff.
 bench/
   coep-tiles/     worked example of the harness discipline, with a working negative control
+  syscall-contention/  M0's bench: the saturation sweep and its eight controls
+  feasibility/    option D feasibility: RV32I MIPS, Proxy-MMU cost, trace-ring cost
+mockups/
+  milestones.html   what is on screen at each milestone (M0-M14, D0-D8)
+  learning-mode.html the three learning-page types + the coverage matrix
+  shoot.py          renders both and fails on a JS error
 src/
-  kernel/         the only privileged code          (empty until M0)
+  abi.mjs         every integer both sides agree on, and nothing else   ← see below
+  kernel/         the only privileged code
   libos/          in-process syscall stubs + realm lockdown — the trust boundary
-  wm/             userland window manager
+  wm/             userland window manager                (empty until M7)
 www/
   index.html      boot preflight: refuses to proceed if a capability is missing
+  m0.html         the syscall-channel bench page
 ```
+
+**`src/abi.mjs` sits outside the three-directory layout deliberately.** A syscall number, errno or
+SAB offset must have exactly one definition imported on both sides, and the kernel and a process
+are precisely the two sides — so the file can belong to neither. It holds integers and pure codecs,
+performs no I/O and closes over no capability, which is why a process may import it. Do not move it
+under `kernel/` (a process must not import kernel code) and do not give it behaviour.
 
 The predecessor is a sibling checkout at `../webxp`, and also
 <https://github.com/nchafy/webxp>. Several milestones port code from it. **If `../webxp` is not
@@ -97,9 +117,16 @@ These are the ones a plausible-looking change breaks. Each has a constraint numb
 - **A process holds only integers.** No fd, OPFS handle, pipe buffer, window handle or lock lives
   in a process worker. `terminate()` offers no chance to finish, so anything releasable is
   kernel-side. (15)
-- **The shell is a userland client of the same ABI.** Explorer, the taskbar and the window manager
-  use the same syscalls as a third-party app. If the shell needs a privilege it cannot express as
-  a capability it was granted, the boundary is fiction. (3 in `PLAN.md` §4)
+- **The shell is a userland client of the same ABI — with one stated exception.** Explorer and the
+  window manager use the same syscalls as a third-party app, and if they need a privilege they
+  cannot express as a capability they were granted, the boundary is fiction.
+  **The taskbar is the exception, and the earlier blanket claim was false.** It needs cross-process
+  window enumeration that no ordinary client may have, and a per-process window fd cannot name
+  another process's window. SerenityOS gives its taskbar a *second* endpoint on a separate socket
+  with an event mask and `(client_id, window_id)` identity pairs the ordinary endpoint cannot
+  enumerate. So the honest form of the invariant is **a second, separately-gated management
+  interface** — still a capability the kernel granted, so the boundary survives, but it is not the
+  same interface. (`docs/research/09-hobbyist-os-actions.md` §4)
 - **No `fork`.** `spawn` + `pipe` + `setpgid` only. (20)
 - **Processes get fds, never paths.** Resolve a path to an inode once, in the kernel, and cache.
   `getDirectoryHandle` is 85 µs per component. (24)
@@ -154,8 +181,18 @@ are not geometry assertions — `check_boot`, `check_mount`, `check_filesystem`,
 
 - **Every check needs a negative control** that breaks the thing the check is about. Breaking
   something adjacent proves nothing.
-- **Preserve `--prove-failure`**: it inverts the assertion of every check in an `INVERTIBLE` tuple
-  so the run must report failures. A harness nobody has seen fail is a harness nobody has checked.
+- **Preserve `--prove-failure`**: it inverts every registered check's expectations so the run must
+  report failures. A harness nobody has seen fail is a harness nobody has checked. Inversion is a
+  **per-check declaration, not a maintained tuple** — a list kept beside the checks drifts from
+  them, so `Control.INVERT` is mandatory and the opt-out needs a reason string that `audit()` reads.
+  It exits 0 when the proof *succeeded*; non-zero is reserved for a proof that failed.
+- **Inversion alone does not prove a check is coupled to its subject**, because an assertion over a
+  constant still inverts and still fires. Only a negative control closes that, which is why every
+  check must declare one that is re-runnable and scored.
+- **A check whose measurement does not exist without a capability must declare that**, with a
+  reason. Then the no-isolation control is satisfied by the measurement going away — which is what
+  lets a kernel check, whose SAB is not constructible without COOP/COEP, be registered at all. An
+  *undeclared* unmeasurable check is a stray and fails the gate.
 - **A window manager cannot be checked by screenshot.** An inert frame and a working one are the
   same picture. Drive real input, read the geometry back.
 - **Glass cannot be checked against a flat backdrop.** `blur(flat) == flat`, so the assertion
@@ -168,10 +205,23 @@ are not geometry assertions — `check_boot`, `check_mount`, `check_filesystem`,
 ## Running it
 
 ```sh
-scripts/serve.py                    # serves ./www with COOP/COEP on 8000
+scripts/serve.py                    # serves the repo root with COOP/COEP on 8000
 scripts/serve.py --no-isolation     # omit the headers, to prove a check fails without them
+scripts/check.py                    # the suite
+scripts/check.py --prove-failure    # invert every expectation; the run MUST report failures
+scripts/check.py --controls         # what negative controls exist and what each proves
 python3 bench/coep-tiles/probe.py   # the worked example: a real harness with a negative control
 ```
+
+**`serve.py` defaults to the repository root**, resolved from its own path rather than the caller's
+cwd, so it works from any directory and `/www/`, `/mockups/` and `/bench/` are all reachable from
+one server. That default exists because `www/m0.html` imports `/src/abi.mjs` and `/bench/...` and
+cannot be served from `./www`. Dot-prefixed paths 404 and are hidden from listings, since the root
+contains `.git`.
+
+`bench/syscall-contention/probe.py` binds its own server on the right root, so it needs none of
+this. `www/m0.html` carries a module-graph preflight, so serving it from the wrong root says which
+imports 404'd rather than rendering a blank screen.
 
 `python3 -m http.server` **will not work** — it cannot send COOP/COEP, so `SharedArrayBuffer` is
 undefined and nothing boots. `www/index.html` is a preflight that refuses to proceed and says why.
