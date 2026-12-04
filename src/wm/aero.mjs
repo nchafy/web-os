@@ -558,6 +558,15 @@ export function styleSheet() {
   box-shadow: none;
   overflow: hidden;
 }
+/* AND THE CANVAS INSIDE IT, WHICH THE RULE ABOVE DOES NOT REACH. A transparent client area is not
+   a transparent window: '.window-body canvas' carries 'background: #fff' for every OTHER window,
+   and since M25 the desktop IS a surfaced process (D43) — so its canvas covered the whole work
+   area with an opaque sheet and the wallpaper was gone. Reported as "black screen", because
+   'src/bin/files.mjs' then fills its own paper over the white.
+   BOTH HALVES ARE NEEDED AND NEITHER IS SUFFICIENT: this rule alone leaves the program's opaque
+   DL_CLEAR, and a transparent DL_CLEAR alone leaves this white sheet. bench/m26-desktop/probe.py
+   has one control per half for that reason. */
+.aero-desktop .window.is-desktop .window-body canvas { background: transparent }
 
 /* ---- M14: the Superbar ----------------------------------------------------------------- */
 /* THE TASKBAR IS A GLASS STRIP, and it carries the same '.aero-strip' class the frame's four

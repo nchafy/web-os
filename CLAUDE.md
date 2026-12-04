@@ -1388,15 +1388,29 @@ scripts/check.py --negative leaves-its-tree  # ...and the one control in this su
                                   # HARNESS: the proof KEEPS its fixture in the shared session tree.
                                   # 1 / 32, and the narrowness is the declaration to check first
 python3 bench/m26-desktop/probe.py  # THE BARE URL, LOOKED AT: are the icons PICTURES, is `~` the
-                                  # home, and does a file touched at a real prompt appear? 7 of 7.
-                                  # It exists because the whole suite was green through five defects
-                                  # a reader saw by opening the page (docs/PRACTICES.md P12)
+                                  # home, does a file touched at a real prompt appear, DOES THE
+                                  # WALLPAPER SHOW BETWEEN THE ICONS, and does a DRAG of one leave
+                                  # the desktop alive? 13 of 13. It exists because the whole suite
+                                  # was green through SEVEN defects a reader saw by opening the page
+                                  # (docs/PRACTICES.md P12)
 python3 bench/m26-desktop/probe.py --control no-icon-art  # ...the world M25 shipped: `row.icon`
                                   # resolved and read by nothing, so every mark is a notched page.
                                   # Moves EXACTLY `iconsArePictures` and `iconsDiffer`
 python3 bench/m26-desktop/probe.py --control no-dir-poll  # ...and the desktop that notices nothing
                                   # until F5. Moves EXACTLY `touchedFileAppears`
-python3 bench/m26-desktop/probe.py --prove-failure  # ...both at once; exit 0 when the proof
+python3 bench/m26-desktop/probe.py --control opaque-paper  # ...and the PROGRAM filling its paper
+                                  # over the wallpaper: moves `theDesktopPaintsNoPaper` AND
+                                  # `theWallpaperShowsThrough`
+python3 bench/m26-desktop/probe.py --control opaque-canvas  # ...and the SKIN's half alone, which
+                                  # `getImageData` cannot see: moves `theWallpaperShowsThrough` and
+                                  # HOLDS the canvas clause. It is what falsified the first spelling
+                                  # of the wallpaper clause — a white sheet reads a WIDER luma
+                                  # spread than the gradient it hid (50.0 against 17.8)
+python3 bench/m26-desktop/probe.py --control fatal-refusal  # ...and a refused drag writing
+                                  # `account.why`, which is the event loop's EXIT condition: the
+                                  # desktop process dies on the gesture. Moves EXACTLY
+                                  # `theDesktopSurvivesARefusedDrag` and `theDesktopStillTakesInput`
+python3 bench/m26-desktop/probe.py --prove-failure  # ...all five at once; exit 0 when the proof
                                   # SUCCEEDED, which is `scripts/check.py`'s own convention
 scripts/mkicons.py                  # WRITE THE ELEVEN ICONS. The shapes live in this file and the
                                   # PNGs are its output, because a committed binary has no diff

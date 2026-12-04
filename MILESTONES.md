@@ -6312,17 +6312,23 @@ report failures.
 **Negative control.** That *is* the control — the mode exists so the lesson suite can be seen to
 fail. A page whose check cannot fail is not a page.
 
-## M26 — five things a reader saw, and the one the brief got wrong · done · 1.5 days
+## M26 — seven things a reader saw, and the one the brief got wrong · done · 2 days
 
 **Not in `docs/PLAN-SHELL.md`.** The owner opened `http://127.0.0.1:8000/www/`, looked at it, and
-reported five defects. **The whole registered suite was green through every one of them** — 31 of 31
-checks, 1,284 expectations, all 1,284 inverted and fired — which is `docs/PRACTICES.md` P12's rule
-arriving again from a different direction: P12 is about a defect SLOWER than the suite, and these
-are defects the suite never had a clause for.
+reported five defects; then opened it again after they landed and reported two more (§7). **The whole
+registered suite was green through every one of the seven** — 31 of 31 checks, every expectation
+inverted and fired — which is `docs/PRACTICES.md` P12's rule arriving again from a different
+direction: P12 is about a defect SLOWER than the suite, and these are defects the suite never had a
+clause for.
 
-**All five landed.** One stopped first on a question only the owner could settle — may
+**All seven landed.** One stopped first on a question only the owner could settle — may
 `/src/libos/std.mjs` join `PROGRAM_IMPORTS`? — which was answered **NO**, and the answer plus a
 measurement taken afterwards decided the shape of item 4. §4 and §The symlink question carry it.
+
+**THE LAST TWO ARE M25'S BILL AND NOT NEW CODE'S.** Both §7a and §7b were latent from the moment
+D43 made the desktop a surfaced process: one is a CSS rule written for every window meeting a window
+that is the whole screen, the other a diagnostic field meeting a loop that reads it as "stop". A
+reader found both in one sitting and the suite could see neither.
 
 ### 1 · the desktop's icons were all generic pages — now they are PNG artwork through `DL_BLIT`
 
@@ -6650,17 +6656,104 @@ and bounding by `CRUMB_TOP`..`CRUMB_TOP + CRUMB_H` alone returned
 baseline by design. The selector now also bounds x by `wCss - SEARCH_W - VIEWBTN_W`, which is the
 bound `crumbSegments` lays the trail out inside — the program's own number, not this page's.
 
+### 7 · the desktop hid the wallpaper, and dragging an icon ended the desktop
+
+**Reported together, by the owner, on the bare URL:** *"seems to be something wrong with background
+loading. it is black screen, and then when i try to drag an icon it breaks."* **Two independent
+defects, both landed by M25's switchover, both invisible to the whole suite** — which is §1's
+sentence a second time and the third reading of P12 on this milestone.
+
+**7a · THE DESKTOP'S SURFACE WAS AN OPAQUE SHEET OVER THE WALLPAPER, AND IT TOOK TWO FIXES BECAUSE
+IT WAS TWO CAUSES.** Since D43 the desktop is a surfaced process, so its canvas covers the whole
+work area — and `src/wm/aero.mjs`'s `.aero-desktop .window-body canvas { background: #fff }` gave
+that canvas an opaque CSS background while `src/bin/files.mjs`'s `paint` cleared it to `PAPER`
+(`0x12161cff`). Measured on the bare URL at 1400x980 / dpr 2: `canvasBg rgb(255, 255, 255)`,
+`canvasRect {0, 0, 1400, 746}` — the whole work area — and the canvas's own pixels
+`rgba(18, 22, 28, 255)` at four icon-free points. **The `#fff` is why "black" and not "white" is the
+honest report**: the program's paper is on top of it.
+
+**Fixed in three places and the third one is the one that makes the other two possible.**
+`.aero-desktop .window.is-desktop .window-body canvas` is `background: transparent`;
+`src/bin/files.mjs` has `DESKTOP_PAPER = 0x00000000` and one `surfacePaper()` read by `paint`'s
+`DL_CLEAR` and by the notch `glyph` cuts out of a page; and **`src/wm/surface.mjs`'s `DL_CLEAR` now
+CLEARS and then fills**. That last one is not a tidy: `DL_CLEAR` was a fill and nothing else, and a
+fill is `source-over` — so an alpha-0 clear composited NOTHING and left the previous batch's pixels
+on the surface for ever. A process could not ask for a transparent surface at all. **Every existing
+caller passes an opaque colour** (`grep -rn "op: DL_CLEAR" src/ bench/`: `PAPER`, `BLACK`, `WHITE`,
+`0xff`), so the new path is byte-identical for all of them; what it also removes is a
+semi-transparent clear darkening a little per frame with no error anywhere.
+
+**`PAPER` IS STILL RIGHT WHERE IT IS STILL USED, and that is not an inconsistency.** `detailRow` and
+`cellItem` fill an open rename's FIELD with it, and a text field on the wallpaper needs a background
+exactly as it needs one in a folder. What follows the mode is the SURFACE's clear and the page
+glyph's notch — a fill of the backdrop by construction, which has no other way to say "nothing
+here".
+
+**7b · `startDrag` REPORTED A REFUSAL BY WRITING `account.why`, WHICH IS THE MAIN LOOP'S EXIT
+CONDITION.** `src/bin/files.mjs:7399` is `if (account.why) break;` at the bottom of the event loop —
+`why` is the program's TERMINATION reason, and `startDrag` used it for "this row has no bytes to
+offer". So a drag past the threshold ENDED the process. Measured off the kernel's own result row:
+`{"exit": 0, "program": "files", "why": "Home: an unknown format has no bytes to offer", "drags": 0,
+"refusedDrags": 1, "pointers": 2}`, with the `WROLE_DESKTOP` window gone from `host.state()` and
+**nothing thrown anywhere** — no page error, no fault, no console line.
+
+**IT WAS UNCONDITIONAL ON THE DESKTOP, which is why one reader found it in one gesture.** Every row
+in `~/Desktop` is either a SYMLINK — `Computer` and `Home`, `format: "LINK"`, which `formatForPath`
+does not know — or a `.desktop` launcher. A symlink has no bytes to offer, so `startDrag` refused
+every icon a reader could reach. The refusal now goes through `refuse`, the channel every other
+refusal in that program already uses, and the call site no longer breaks its batch either: it read
+`if (began < 0 && account.why) break`, so the remaining events in the drained batch were discarded
+as well.
+
+**AND THE RIG HAD TO BE FIXED BEFORE EITHER CONTROL COULD RUN — `bench/m26-desktop/probe.py`
+IGNORED `Range`.** The two new source controls serve a patched `/src/bin/files.mjs`, and `/usr` is
+mounted over the `local` provider with `USR_ENTRIES` mapping `bin/files` to that path
+(`src/kernel/providerfs.mjs`), so every program in `/usr/bin` is read by genuine ranged GETs and
+`mountProvider`'s capability probe refuses to mount at all when a server answers 200 with the whole
+file. **The symptom named nothing about ranges**: `Error: /src/bin/term.mjs opened 0 of 1 window(s)
+within 10000 ms`, and it was IDENTICAL for a patched file and for a BYTE-IDENTICAL copy of it —
+which is what said the rig and not the patch was wrong. Overriding `/www/shell.mjs` had never shown
+it, because nothing block-reads the page's own modules. The handler answers 206 now, and it stopped
+sending a second copy of the COOP/COEP headers `serve_mod.Handler.end_headers` already sends.
+
+**THE WALLPAPER CLAUSE WAS WRONG ON ITS FIRST SPELLING AND A CONTROL IS WHAT FOUND IT, which is the
+only thing on this slice worth more than the fix.** It asserted the luma SPREAD across an icon-free
+strip — constraint 50's own arithmetic, `scripts/png.py`'s `local_range` — on the reasoning that an
+opaque desktop is exactly a flat backdrop. `--control opaque-canvas` falsified it: a WHITE sheet over
+the wallpaper reads a spread of **50.0** across that strip, WIDER than the wallpaper's own **17.8**,
+because a live desktop's window shadows fall on whatever is underneath. The clause passed for a world
+with no wallpaper at all. It is AGREEMENT now — two screenshots of one load, the product and the same
+page with the desktop frame `visibility: hidden`, compared per pixel — and the spread is kept as the
+PRECONDITION, which is what constraint 50 actually asks for here: agreement with a flat backdrop
+would pass for a flat fill of the same colour. Measured worst per-pixel luma delta over 5,536
+samples: **1.000** clean (Chrome dithers a radial gradient, so two paints of one gradient are not the
+same bytes), **65.249** under `opaque-paper`, **184.458** under `opaque-canvas`.
+
+**M11 AND M12 ARE UNTOUCHED AND THAT IS STRUCTURAL, NOT LUCK.** `www/m11.html` carries its own
+`#desktop` with one hard black/white step and stages NO `files --desktop` process, so
+`--negative flat-desk` acts on that page's own `flat_desk=1` and was never weakened by this defect.
+Measured after the fix: `--only m11` 36 expectations ok, `--only m12` 27 ok. **What has no clause at
+all is the LANDING page's glass** — `check_landing` asserts nothing about a backdrop or a
+`backdrop-filter` (`grep -n "backdrop\|blur\|aero-strip" scripts/check.py` inside `check_landing`
+→ nothing) — so from M25 until now the shipped desktop's glass was blurring an opaque flat sheet and
+no gate could have said so. That is owed, below.
+
 ### What is proved, and where
 
 | Reading | Where | Result |
 |---|---|---|
 | every registered check, PER CHECK | `scripts/check.py --only <name>` x31 | **31 of 31 ok, 1288 expectations, every count = its floor** |
 | every registered check, INVERTED | `--only <name> --prove-failure invert` x31 | **31 of 31 inverted, 1288 fired, every count = its floor** |
+| **the WHOLE SUITE in one browser, after §7** | `python3 scripts/check.py` | **31 of 31 ok, 0 broken, every count = its floor** (2026-12-04T15:46) |
+| **the whole suite INVERTED, after §7** | `python3 scripts/check.py --prove-failure` | **1294 expectations across 31 of 31 all failed as required**, exit 0 |
 | sixteen negative controls, each alone | `scripts/check.py --negative <c>` | every one "as required", each moving its declared subset |
-| the bare URL: icons, `~` at a real prompt, a touched file | `python3 bench/m26-desktop/probe.py` | **7 of 7** |
+| the bare URL: icons, `~`, a touched file, the WALLPAPER, a DRAG | `python3 bench/m26-desktop/probe.py` | **13 of 13** |
 | ...and `--control no-icon-art` | same | moves exactly `iconsArePictures`, `iconsDiffer` |
 | ...and `--control no-dir-poll` | same | moves exactly `touchedFileAppears` |
-| ...and `--prove-failure` (both) | same | moves exactly those three; exit 0 |
+| ...and `--control opaque-paper` | same | moves exactly `theDesktopPaintsNoPaper`, `theWallpaperShowsThrough` |
+| ...and `--control opaque-canvas` | same | moves exactly `theWallpaperShowsThrough` — the skin's half alone |
+| ...and `--control fatal-refusal` | same | moves exactly `theDesktopSurvivesARefusedDrag`, `theDesktopStillTakesInput` |
+| ...and `--prove-failure` (all five) | same | moves exactly those seven; exit 0 |
 | the trail's separator, registered | `scripts/check.py --only m23` | 47 expectations; band `['/', '/', 'usr', '/', 'share']` |
 | the artwork matches its generator | `python3 scripts/mkicons.py --check` | 11 of 11; a flipped byte exits 1 |
 | the home report and the desktop's blits | `scripts/check.py --only landing` | 22 expectations (was 20) |
@@ -6668,15 +6761,31 @@ bound `crumbSegments` lays the trail out inside — the program's own number, no
 | the arranged grid under node | `bench/m25-arrange/probe.mjs` | 37 of 37 |
 | four icons opened in a second engine | `bench/shell-landing/firefox-landing.py` | green, all four, `Computer` opening a NEW window |
 
-**THE SWEEP WAS PER CHECK AND A WHOLE-SUITE RUN IS STILL OWED, which is a statement about this
-machine and not about the tree.** Four attempts at `scripts/check.py` with no `--only` were killed
-part way through, and a killed harness ORPHANS — it goes on driving Chrome, so the runs after it
-report *"the channel to the page failed"* at ever shorter times (9 s, 4 s, 0.41 s) and read exactly
-like a page defect getting worse. Killing the orphan freed 48,000 pages and the same check came out
-ok in 8 s; `CLAUDE.md` §Verification carries the rule that came out of it. **What a per-check sweep
-cannot see is P11's own variable — ORDER and shared state**, one browser and one OPFS with
-thirty-one checks navigating into it in sequence. The whole-suite run remains the first thing to do
-on a quieter machine.
+**THE SWEEP WAS PER CHECK AND A WHOLE-SUITE RUN WAS OWED. §7 PAID IT: 31 of 31 ok and 0 broken in
+one browser, and the inversion the same way.** The paragraph below is kept because the failure it
+describes happened TWICE MORE on the way there, and the second shape was new.
+
+Four attempts at `scripts/check.py` with no `--only` were killed part way through, and a killed
+harness ORPHANS — it goes on driving Chrome, so the runs after it report *"the channel to the page
+failed"* at ever shorter times (9 s, 4 s, 0.41 s) and read exactly like a page defect getting worse.
+Killing the orphan freed 48,000 pages and the same check came out ok in 8 s; `CLAUDE.md`
+§Verification carries the rule that came out of it. **What a per-check sweep cannot see is P11's own
+variable — ORDER and shared state**, one browser and one OPFS with thirty-one checks navigating into
+it in sequence.
+
+**AND `nohup python3 scripts/check.py &` IS NOT HOW TO RUN IT IN THE BACKGROUND: 28 of 31 BROKEN at
+once.** The detached shell exited, Chrome went with it, and the run reported `m2` onwards as *"lost
+the channel to Chrome while sending: socket is already closed"* — 0 expectations each, 28 broken, and
+the harness correctly said *"nothing in this run is evidence of anything"*. The run that worked was
+the same command with no `nohup` and no `&`.
+
+**ONE INTERMITTENT, RECORDED AND NOT RE-RUN TO GREEN (P11).** On the attempt before the clean sweep,
+`scripts/check.py --only m22 --only m23 --only m24 --only m25` came out **m23 FAIL** on `shell`'s
+`aRealClickOnASegmentNavigated` — with `crumbNav: 1` in the account, so the navigation the clause is
+about HAD happened and the page's own verdict read `bad: shell`. `--only m23` alone was ok in 10.21 s
+immediately afterwards, and the full 31-check sweep was ok. It is recorded as an intermittent with
+its address and NOT as a defect in the clause: the three runs around it differ only in how much else
+was contending for the renderer, and the failing one came directly after a run that had lost it.
 
 **`bench/m26-desktop/probe.py` IS THE GATE THE BRIEF ASKED FOR AND THE REGISTERED SUITE CANNOT BE.**
 `www/index.html` reads no query string by design (constraint 283), so a control there cannot be a
@@ -6789,6 +6898,22 @@ callers are ~100 synchronous clauses in each — and recorded where a reader mee
 4. **The two stale bench rigs above.**
 5. **An existing volume's old tree at `/Users/Default` is reachable and unlisted.** Nothing points a
    returning reader at it.
+6. **THE LANDING PAGE'S GLASS HAS NO PIXEL CLAUSE, AND §7a IS WHAT THAT COST.** `check_landing`
+   asserts nothing about a backdrop or a `backdrop-filter`, and `--negative flat-desk` acts on
+   `www/m11.html`'s own `flat_desk=1` — a page that stages no `files --desktop` process. So from M25
+   until §7 the SHIPPED desktop's glass was blurring an opaque flat sheet and the only gate that
+   could have noticed was pointed at a different page. The clause is constraint 50's: sample a
+   window's caption strip across the WALLPAPER's gradient on the bare URL and assert the spread,
+   with the desktop surface in place. `bench/m26-desktop/probe.py`'s two-screenshot reading and its
+   bare-strip finder are most of the machinery already.
+7. **A DESKTOP ICON STILL CANNOT BE DRAGGED ANYWHERE, and §7b only stopped that from being fatal.**
+   Every row in `~/Desktop` is a symlink or a launcher, so `startDrag` refuses all four by name —
+   `theDraggedIconHasNoBytesToOffer` asserts that precondition rather than hiding it. Dragging an
+   icon to a NEW CELL is the gesture `--arrange` exists for and it is reached through `WEV_DROP`,
+   which needs a drag session, which needs bytes to offer. **Item 1's symlink work and this are the
+   same question seen from two ends**: a `.desktop` launcher has `format: text` and drags today, a
+   symlink has no format at all. Until then the desktop's arranged grid is reachable only for a file
+   a reader drops ON it, which `check_m25` drives.
 
 ### The symlink question, as it was handed back (kept because the answer is only legible beside it)
 

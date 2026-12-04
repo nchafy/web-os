@@ -30,7 +30,50 @@ WHAT EACH CONTROL MOVES, DECLARED HERE AND SCORED BY THE RUN (`docs/PRACTICES.md
   --control no-dir-poll   the desktop is spawned `--no-dir-poll`, so it notices nothing until F5.
                           MOVES `touchedFileAppears`; HOLDS everything else, which is what says the
                           poll is the mechanism and not a re-list that was happening anyway.
-  --prove-failure         both at once, so the run MUST report three failures.
+  --control opaque-paper  `src/bin/files.mjs`'s `surfacePaper` answers `PAPER` for a desktop too, so
+                          the process fills its whole surface. MOVES `theDesktopPaintsNoPaper` AND
+                          `theWallpaperShowsThrough`.
+  --control opaque-canvas `src/wm/aero.mjs` loses the `is-desktop` canvas rule, so the CSS
+                          background is `#fff` again. MOVES `theWallpaperShowsThrough` ALONE and
+                          HOLDS `theDesktopPaintsNoPaper` — which is the whole reason there are two
+                          clauses: `getImageData` reads the canvas BITMAP and cannot see a CSS
+                          background, so the program's half and the skin's half are invisible to
+                          each other's reading. IT ALSO REWROTE THE CLAUSE IT MOVES: see
+                          `WALLPAPER_DELTA_MAX`.
+  --control fatal-refusal `startDrag`'s refusal writes `account.why` again, which is the main loop's
+                          own exit condition. MOVES `theDesktopSurvivesARefusedDrag` and
+                          `theDesktopStillTakesInput`.
+  --prove-failure         all five at once, so the run MUST report seven failures.
+
+M26b ADDED THE LAST THREE CONTROLS AND NONE OF THEM IS A PRODUCT FLAG, which is deliberate: each
+restores ONE line of a shipped defect, so the control is a patched copy of the tree
+(`bench/m19-hover/`'s pattern) rather than a mode `www/index.html` could be asked for. A flag would
+also have to be carried by the product for ever to keep a control runnable.
+
+THE TWO DEFECTS THE LAST THREE ARE ABOUT WERE BOTH REPORTED BY THE OWNER LOOKING AT THE BARE URL —
+"black screen, and then when i try to drag an icon it breaks" — and the whole registered suite was
+green through both, which is P12 a second time:
+
+  4. THE DESKTOP'S SURFACE HID THE WALLPAPER. Since M25 the desktop is a surfaced process (D43), so
+     its canvas covers the work area; `.aero-desktop .window-body canvas` gave it `background: #fff`
+     and `paint` then cleared it to `PAPER`. Measured on the bare URL: the canvas's own pixels read
+     `rgba(18,22,28,255)` at four icon-free points. No clause asserted what was BETWEEN the icons.
+  5. DRAGGING ANY DESKTOP ICON ENDED THE DESKTOP. `startDrag` reported "an unknown format has no
+     bytes to offer" by writing `account.why`, and that field is the main loop's exit condition — so
+     the program exited 0 and destroyed its window. Every icon in `~/Desktop` is a symlink or a
+     `.desktop` launcher, and a symlink's format is unknown, so the gesture was unconditionally
+     fatal. Measured: `exit: 0`, `why: "Home: an unknown format has no bytes to offer"`, and the
+     `WROLE_DESKTOP` window gone from the host.
+
+AND THE WALLPAPER IS ASSERTED AS A RAMP AND NEVER AS A COLOUR, which is constraint 50's rule
+arriving at a new door: an opaque desktop IS a flat backdrop, and a clause that read one pixel and
+compared it to a declared colour would pass for any flat fill of that colour. `scripts/png.py`'s
+`local_range` over an icon-free band is the same arithmetic `scripts/check.py` asserts the glass
+with, so the gate and M11's measurement are one function.
+
+`theDesktopPaintsNoPaper` IS NOT ON ITS OWN A STATEMENT THAT ANYTHING WAS DRAWN — a surface nobody
+painted is transparent too. It is honest only beside `iconsArePictures` and `iconsDiffer`, which
+assert the marks, and those are read in the same load.
 
 THE PIXELS ARE READ OFF THE DESKTOP'S OWN CANVAS and never off a screenshot. `Surface` is the one
 renderer of a display list (M8) and the desktop window is surfaced, so the canvas IS what a reader
@@ -52,6 +95,7 @@ clause still passed. `ICON_PIXELS` carries the derivation.
 from __future__ import annotations
 
 import argparse
+import base64
 import functools
 import hashlib
 import json
@@ -66,6 +110,7 @@ REPO = HERE.parents[2]
 sys.path.insert(0, str(REPO / "scripts"))
 
 import cdp  # noqa: E402
+import png  # noqa: E402
 import serve as serve_mod  # noqa: E402
 
 #: Wide and tall enough that the icon column has room and the staged windows do not cover it. The
@@ -91,10 +136,46 @@ VIEW_H = 980
 #: PROBE IS WHAT FOUND THAT**, by sampling the picture a reader sees.
 ICON_NAMES = ("Computer", "Home", "Programs", "Recycle Bin")
 
+#: THE ICON THE DRAG CLAUSE DRAGS, and it is a SYMLINK on purpose: a symlink's format is unknown, so
+#: `startDrag` has no bytes to offer and must REFUSE — which is the gesture that used to end the
+#: desktop. `theDraggedIconHasNoBytesToOffer` asserts the precondition rather than trusting this
+#: comment, because a `Home` that became draggable would make the clause pass vacuously.
+DRAG_FROM = "Home"
+
+#: THE ICON PRESSED AFTER THE DRAG, to show the process is still reading its queue. A DIFFERENT one
+#: from `DRAG_FROM`, because the press that began the drag already selected that one and a selection
+#: that did not have to move proves nothing.
+CLICK_AFTER = "Computer"
+
 #: The one line in `www/shell.mjs` that decides the desktop process's argv. The controls below
 #: rewrite it, and the rewrite is asserted to have happened — a patch that silently missed is a
 #: control that proved nothing, which is the harness-honesty rule CLAUDE.md states.
 DESKTOP_ARGV = 'argv: (ms) => ["files", "--desktop", "-c", String(ms)],'
+
+
+#: THE THREE TREE PATCHES, as `(path, find, replace)`. One line each, and each restores exactly one
+#: shipped defect — see the module docstring for which. A patch whose `find` is gone raises rather
+#: than silently serving the product, because a control that did not apply is a control that proved
+#: nothing (CLAUDE.md, harness honesty).
+PATCHES: dict[str, tuple[str, str, str]] = {
+    "opaque-paper": (
+        "src/bin/files.mjs",
+        "  const surfacePaper = () => (desktop ? DESKTOP_PAPER : PAPER);",
+        "  const surfacePaper = () => PAPER;",
+    ),
+    "opaque-canvas": (
+        "src/wm/aero.mjs",
+        ".aero-desktop .window.is-desktop .window-body canvas { background: transparent }",
+        ".aero-desktop .window.is-desktop .window-body canvas { background: #fff }",
+    ),
+    "fatal-refusal": (
+        "src/bin/files.mjs",
+        '      refuse("a drag", `${row.name}: ${row.dir ? "a directory" : "an unknown format"}'
+        ' has no `\n        + "bytes to offer", EINVAL);',
+        "      account.why = `${row.name}: ${row.dir ? \"a directory\" : \"an unknown format\"}"
+        " has no bytes to offer`;",
+    ),
+}
 
 
 def patched_shell(flags: tuple[str, ...]) -> str:
@@ -111,27 +192,91 @@ def patched_shell(flags: tuple[str, ...]) -> str:
         'argv: (ms) => ["files", "--desktop",' + extra + ' "-c", String(ms)],', 1)
 
 
+def served_tree(names: tuple[str, ...]) -> dict[str, bytes]:
+    """Every path this run answers from memory, for the controls in `names`.
+
+    THE PATCHES COMPOSE OVER ONE TEXT PER FILE, because two of them land in `src/bin/files.mjs` and
+    serving one file twice would mean the second control silently replaced the first.
+    """
+    flags = tuple(FLAG_OF[n] for n in names if n in FLAG_OF)
+    out: dict[str, bytes] = {}
+    if flags:
+        out["/www/shell.mjs"] = patched_shell(flags).encode()
+    texts: dict[str, str] = {}
+    for name in names:
+        if name not in PATCHES:
+            continue
+        rel, find, replace = PATCHES[name]
+        text = texts.get(rel) or (REPO / rel).read_text()
+        if find not in text:
+            raise SystemExit(
+                f"bench/m26-desktop/probe.py is STALE AS A RIG: {rel} no longer contains\n"
+                f"  {find}\n"
+                f"so --control {name} cannot be served. Fix the anchor rather than dropping the "
+                "clause.")
+        texts[rel] = text.replace(find, replace, 1)
+    for rel, text in texts.items():
+        out[f"/{rel}"] = text.encode()
+    return out
+
+
 def serve_repo(override: dict[str, bytes]) -> tuple[object, int]:
     """The repo root with COOP/COEP, with `override` paths answered from memory.
 
     `serve_mod.Handler` SUBCLASSED AND NOT REIMPLEMENTED, because the COOP/COEP headers and the
     process realm's CSP have one definition (`scripts/serve.py`) and a second copy here is a world
     that differs from the product in a way no clause would see.
+
+    AND A RANGED REQUEST IS ANSWERED WITH A RANGE, WHICH THIS DID NOT DO AND WHICH COST A SESSION.
+    `/usr` is mounted over the `local` provider and `USR_ENTRIES` maps `bin/files` to
+    `src/bin/files.mjs` (`src/kernel/providerfs.mjs`), so every program in `/usr/bin` is read by
+    genuine ranged GETs — and `mountProvider`'s own capability probe refuses to mount at all when a
+    server answers 200 with the whole file. Overriding `/www/shell.mjs` never showed it: nothing
+    block-reads the page's own modules. Overriding `/src/bin/files.mjs` did, and the symptom named
+    nothing about ranges — `Error: /src/bin/term.mjs opened 0 of 1 window(s) within 10000 ms`,
+    identical for a patch and for a BYTE-IDENTICAL copy of the file, which is what said the rig and
+    not the patch was wrong.
+
+    THE COOP/COEP LOOP IS GONE FROM HERE for the docstring's own reason: `serve_mod.Handler`'s
+    `end_headers` already sends them, and this sent a second copy of each.
     """
     class Patched(serve_mod.Handler):
         def send_head(self):  # noqa: N802 - BaseHTTPRequestHandler's own name
             body = override.get(self.path.split("?")[0])
             if body is None:
                 return super().send_head()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/javascript")
-            self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            for key, value in serve_mod.ISOLATION_HEADERS:
-                self.send_header(key, value)
-            self.end_headers()
             import io
-            return io.BytesIO(body)
+            import re as _re
+            asked = self.headers.get("Range")
+            start, end = 0, len(body) - 1
+            partial = False
+            if asked:
+                m = _re.fullmatch(r"bytes=(\d*)-(\d*)", asked.strip())
+                if not m or (not m.group(1) and not m.group(2)):
+                    self.send_error(416, "Requested Range Not Satisfiable")
+                    return None
+                if m.group(1):
+                    start = int(m.group(1))
+                    end = int(m.group(2)) if m.group(2) else len(body) - 1
+                else:
+                    start = max(0, len(body) - int(m.group(2)))
+                if start >= len(body) or start > end:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{len(body)}")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return io.BytesIO(b"")
+                end = min(end, len(body) - 1)
+                partial = True
+            chunk = body[start:end + 1]
+            self.send_response(206 if partial else 200)
+            self.send_header("Content-Type", "text/javascript")
+            if partial:
+                self.send_header("Content-Range", f"bytes {start}-{end}/{len(body)}")
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(len(chunk)))
+            self.end_headers()
+            return io.BytesIO(chunk)
 
     Patched.isolate = True
     handler = functools.partial(Patched, directory=str(REPO))
@@ -228,6 +373,150 @@ SCREEN = r"""(() => {
   return el ? el.textContent : ''
 })()"""
 
+#: WHERE THE DESKTOP IS BARE: the longest horizontal run of viewport points that are inside the
+#: desktop canvas, outside every icon's cell, and reached by `elementFromPoint` — so no window, no
+#: taskbar and no popup is over them. SEARCHED AND NEVER SPELLED: the shell stages several windows
+#: and a run that assumed a free region would sample a window's own chrome and read it as the
+#: wallpaper. The run is reported, so a load with nowhere bare says so instead of asserting.
+#:
+#: THE CELLS ARE THE PROGRAM'S OWN, through `deskAimAt`, with a 4 px margin for the gutter. A
+#: restated grid is the drift CLAUDE.md's single-source table exists to stop.
+BARE = r"""(() => {
+  const I = globalThis.INDEX
+  const shell = I && I.shell
+  const entry = shell && shell.desktopEntry ? shell.desktopEntry() : null
+  if (!entry || !entry.surface) return { error: 'no surfaced desktop window' }
+  const el = entry.surface.el
+  const r = el.getBoundingClientRect()
+  const cells = (I.deskText() || []).map((n) => {
+    const a = I.deskAimAt(n)
+    return (a && a.rect) ? a.rect : null
+  }).filter(Boolean)
+  const inCell = (x, y) => cells.some((c) =>
+    x >= c.left - 4 && x < c.left + c.w + 4 && y >= c.top - 4 && y < c.top + c.h + 4)
+  const free = (x, y) => {
+    if (x < r.left + 2 || x > r.right - 3 || y < r.top + 2 || y > r.bottom - 3) return false
+    if (inCell(x, y)) return false
+    return document.elementFromPoint(x, y) === el
+  }
+  let best = null
+  for (let y = Math.round(r.top) + 6; y < r.bottom - 6; y += 16) {
+    let run = null
+    for (let x = Math.round(r.left) + 6; x < r.right - 6; x += 4) {
+      if (free(x, y)) { if (!run) run = { y, x0: x, x1: x }; else run.x1 = x }
+      else {
+        if (run && (!best || run.x1 - run.x0 > best.x1 - best.x0)) best = run
+        run = null
+      }
+    }
+    if (run && (!best || run.x1 - run.x0 > best.x1 - best.x0)) best = run
+  }
+  if (!best) return { error: 'no bare strip on the desktop: every row is covered' }
+  // THE CANVAS'S OWN SCALE AND NEVER `devicePixelRatio`: a surface smaller than its client box is
+  // CSS-stretched to it on purpose (`src/wm/surface.mjs`), which is the same reading `ICON_PIXELS`
+  // takes.
+  const sx = el.width / r.width
+  const sy = el.height / r.height
+  const g = el.getContext('2d')
+  if (!g) return { error: 'the desktop canvas has no 2d context' }
+  /* THE CANVAS'S OWN ALPHA AT FIVE POINTS ALONG THE STRIP. A desktop that paints paper is OPAQUE
+   * here and a desktop that paints only its icons is transparent — and this reading cannot see a
+   * CSS background at all, which is what makes it the program's half of the defect and not the
+   * skin's. */
+  const alphas = []
+  for (let i = 0; i < 5; i += 1) {
+    const x = best.x0 + Math.round((best.x1 - best.x0) * i / 4)
+    const px = Math.min(el.width - 1, Math.max(0, Math.round((x - r.left) * sx)))
+    const py = Math.min(el.height - 1, Math.max(0, Math.round((best.y - r.top) * sy)))
+    const d = g.getImageData(px, py, 1, 1).data
+    alphas.push([d[0], d[1], d[2], d[3]])
+  }
+  return { strip: best, alphas, cells: cells.length }
+})()"""
+
+#: THE DRAG, AS THE PAGE'S OWN NUMBERS AFTER IT. `host.stats.drags` is how many drag SESSIONS the
+#: kernel opened, which is what says the dragged icon really had no bytes to offer — the
+#: precondition the drag clause rests on, so it is asserted rather than assumed.
+AFTER_DRAG = r"""(() => {
+  const I = globalThis.INDEX
+  const shell = I && I.shell
+  const entry = shell && shell.desktopEntry ? shell.desktopEntry() : null
+  return {
+    surfaced: Boolean(entry && entry.surface),
+    labels: I.deskText ? I.deskText() : [],
+    selected: I.deskSelected ? I.deskSelected() : [],
+    drags: (I.host && I.host.stats) ? (I.host.stats.drags | 0) : -1,
+  }
+})()"""
+
+
+def click(page, x: int, y: int) -> None:
+    page.call("Input.dispatchMouseEvent", type="mousePressed", x=x, y=y,
+              button="left", clickCount=1, buttons=1)
+    page.call("Input.dispatchMouseEvent", type="mouseReleased", x=x, y=y,
+              button="left", clickCount=1, buttons=0)
+
+
+def drag(page, start: dict, end: dict, steps: int = 6) -> None:
+    """A REAL press, moves and release. Not a `kind: "drag"` gesture and not a synthetic event: the
+    defect was in what the program did between the threshold and the release."""
+    page.call("Input.dispatchMouseEvent", type="mousePressed", x=start["x"], y=start["y"],
+              button="left", clickCount=1, buttons=1)
+    for i in range(1, steps + 1):
+        page.call("Input.dispatchMouseEvent", type="mouseMoved",
+                  x=start["x"] + (end["x"] - start["x"]) * i // steps,
+                  y=start["y"] + (end["y"] - start["y"]) * i // steps,
+                  button="left", buttons=1)
+        time.sleep(0.05)
+    page.call("Input.dispatchMouseEvent", type="mouseReleased", x=end["x"], y=end["y"],
+              button="left", clickCount=1, buttons=0)
+
+
+#: THE LUMA SPREAD AN ICON-FREE STRIP OF THE WALLPAPER MUST SHOW, over `scripts/png.py`'s
+#: `local_range`.
+#:
+#: MEASURED AND NOT CHOSEN, in both worlds, on this probe (2026-12-04, Chrome headless, the bare URL
+#: at 1400x980 / dpr 2): the wallpaper reads 16.1-20.2 across four candidate strips, and the strip
+#: with `--control opaque-paper` reads 4.1. 8.0 is between them with room on both sides.
+#:
+#: THE FLAT WORLD IS 4.1 AND NOT 0.0, which is worth writing down because the first draft of this
+#: comment asserted 0.0 from the reasoning that a PNG is exact and a fill is one colour. The strip
+#: is 1,384 CSS px of a LIVE desktop and it picks up a window's shadow at its edges, so an opaque
+#: desktop is nearly flat rather than exactly flat. A floor derived from the reasoning rather than
+#: from the control's own run would have been set near zero and passed for the defect.
+WALLPAPER_RANGE_MIN = 8.0
+
+#: How wide a bare strip must be before the spread above means anything. The gradient is radial and
+#: nearly 1400 CSS px across; a 100 px window of it would be flat whatever is underneath, so a
+#: narrow strip is reported as UNMEASURABLE rather than scored.
+BARE_STRIP_MIN_CSS_PX = 400
+
+#: THE WORST PER-PIXEL LUMA DIFFERENCE allowed between the product's bare desktop and the same page
+#: with the desktop frame hidden.
+#:
+#: MEASURED IN BOTH WORLDS AND NOT REASONED TO. A fully transparent surface composites exactly, so
+#: the first spelling of this was 1.0 on the reasoning that only rounding could differ — and the
+#: clean run read just over it. Chrome DITHERS a radial gradient, and two paints of one gradient are
+#: not the same bytes: the measured worst delta over 5,536 samples is 1.000 with no desktop surface
+#: involved at all. The controls are nowhere near it — `opaque-paper` reads 65.249 and
+#: `opaque-canvas` 184.458 — so 3.0 is above the noise and more than an order of magnitude below
+#: either defect.
+WALLPAPER_DELTA_MAX = 3.0
+
+#: THE DESKTOP FRAME, HIDDEN OR SHOWN — the second half of the reading above, and the only thing
+#: this probe changes on the page it is measuring. `visibility` and NOT `display`, because `display:
+#: none` takes the frame out of layout and `WinHost` clamps live frames against the work area; a
+#: hidden element still has the box it had. `true` AND NEVER A THROW, for `deskAimAt`'s reason: a
+#: thrown exception reaches a CDP driver as `null`, which reads as "the page has no desktop".
+HIDE_DESKTOP_FRAME = r"""(() => {
+  const shell = globalThis.INDEX && globalThis.INDEX.shell
+  const entry = shell && shell.desktopEntry ? shell.desktopEntry() : null
+  const el = entry && entry.win ? entry.win.el : null
+  if (!el) return 'no WROLE_DESKTOP frame on the page'
+  el.style.visibility = $ON ? 'hidden' : ''
+  return true
+})()"""
+
 
 
 def typed(page, line: str, want: float = 6.0) -> str:
@@ -249,12 +538,11 @@ def typed(page, line: str, want: float = 6.0) -> str:
     return out
 
 
-def run(headed: bool, flags: tuple[str, ...]) -> dict:
-    override = {}
-    if flags:
-        override["/www/shell.mjs"] = patched_shell(flags).encode()
+def run(headed: bool, names: tuple[str, ...]) -> dict:
+    override = served_tree(names)
     httpd, port = serve_repo(override)
-    out: dict = {"flags": list(flags), "clauses": {}, "readings": {}}
+    out: dict = {"controls": list(names), "served": sorted(override),
+                 "clauses": {}, "readings": {}}
     args = () if headed else ("--headless=new",)
     try:
         with cdp.Browser(extra_args=args) as browser:
@@ -307,7 +595,72 @@ def run(headed: bool, flags: tuple[str, ...]) -> dict:
             out["clauses"]["theFourIconsAreOnTheDesktop"] = all(
                 n in labels for n in ICON_NAMES)
 
-            # ---- 3: `~` at a real prompt ---------------------------------------------------
+            # ---- 3 and 4: THE WALLPAPER, BETWEEN THE ICONS --------------------------------
+            bare = page.evaluate(BARE) or {}
+            out["readings"]["bare"] = {k: v for k, v in bare.items() if k != "alphas"}
+            out["readings"]["bareAlphas"] = bare.get("alphas")
+            if bare.get("error"):
+                out["fatal"] = f"the bare strip could not be found: {bare['error']}"
+                return out
+            strip = bare["strip"]
+            wide = int(strip["x1"]) - int(strip["x0"])
+            if wide < BARE_STRIP_MIN_CSS_PX:
+                out["fatal"] = (
+                    f"the widest icon-free strip is {wide} CSS px, under the "
+                    f"{BARE_STRIP_MIN_CSS_PX} px this reads a gradient across — so the spread "
+                    "would be flat whatever is underneath")
+                return out
+            # THE CANVAS'S OWN BITMAP: alpha 0 at every sample is the program's half.
+            out["clauses"]["theDesktopPaintsNoPaper"] = bool(bare.get("alphas")) and all(
+                int(px[3]) == 0 for px in bare["alphas"])
+            # AND WHAT A READER SEES, COMPOSITED, AGAINST THE WALLPAPER ITSELF. Two screenshots of
+            # one load: the product, then the same page with the desktop FRAME made
+            # `visibility: hidden` — which is `#desktop`'s gradient with nothing over it.
+            #
+            # THE CLAUSE IS AGREEMENT AND NOT A SPREAD, AND `--control opaque-canvas` IS WHAT
+            # FALSIFIED THE FIRST SPELLING. A white sheet over the wallpaper reads a luma range of
+            # 50.0 across this strip — WIDER than the wallpaper's own 17.8 — because a live
+            # desktop's window shadows fall on whatever is underneath. So "the strip is not flat"
+            # passed for a world where the wallpaper was entirely gone, which is the shape of defect
+            # a control exists to find. The spread is kept as the PRECONDITION, which is what
+            # constraint 50 actually asks for here: agreement with a FLAT backdrop would pass for a
+            # flat fill of the same colour.
+            shot = page.call("Page.captureScreenshot", format="png").get("data")
+            if not shot:
+                out["fatal"] = "Page.captureScreenshot returned no data"
+                return out
+            img = png.Image.decode(base64.b64decode(shot))
+            hidden = page.evaluate(HIDE_DESKTOP_FRAME.replace("$ON", "true"))
+            if hidden is not True:
+                out["fatal"] = ("the desktop frame could not be hidden to read the wallpaper: "
+                                f"{hidden!r}")
+                return out
+            settle(page, 300)
+            bare_shot = page.call("Page.captureScreenshot", format="png").get("data")
+            page.evaluate(HIDE_DESKTOP_FRAME.replace("$ON", "false"))
+            settle(page, 300)
+            if not bare_shot:
+                out["fatal"] = "Page.captureScreenshot returned no data for the wallpaper"
+                return out
+            wall = png.Image.decode(base64.b64decode(bare_shot))
+            # `dpr` AND NOT `ratio`: `local_range` returns a `ratio` of its own — WCAG's contrast
+            # figure — and the first spelling here shadowed it, so the report printed the screen's
+            # ratio where a reader would read the contrast.
+            ratio = img.width / VIEW_W
+            box = {"x": int(int(strip["x0"]) * ratio), "y": int(int(strip["y"]) * ratio),
+                   "w": int(wide * ratio), "h": 2}
+            spread = png.local_range(wall, box)
+            worst = max(
+                abs(png.luma(img.rgb(x, y)) - png.luma(wall.rgb(x, y)))
+                for y in range(box["y"], box["y"] + box["h"])
+                for x in range(box["x"], box["x"] + box["w"]))
+            out["readings"]["wallpaper"] = {
+                "box": box, "dpr": ratio, "worstLumaDelta": round(worst, 3), **spread}
+            out["clauses"]["theWallpaperIsNotFlat"] = (
+                spread["range"] is not None and spread["range"] >= WALLPAPER_RANGE_MIN)
+            out["clauses"]["theWallpaperShowsThrough"] = worst <= WALLPAPER_DELTA_MAX
+
+            # ---- 5: `~` at a real prompt ---------------------------------------------------
             at = None
             deadline = time.time() + 30
             while time.time() < deadline and not at:
@@ -369,6 +722,41 @@ def run(headed: bool, flags: tuple[str, ...]) -> dict:
             # a row every later run of every other gate has to tolerate.
             out["readings"]["cleanup"] = " ".join(
                 (typed(page, f"rm {desk}/{tag}") or "").split())
+
+            # ---- 6: A REAL DRAG OF AN ICON ------------------------------------------------
+            # LAST, AND THE ORDER IS THE DECLARATION'S. The shipped defect ENDED the desktop
+            # process, so a drag before the clauses above would have made `--control fatal-refusal`
+            # move `touchedFileAppears` and the wallpaper clauses as well — a control whose subset
+            # is "everything after it" names nothing.
+            aim = page.evaluate(f"globalThis.INDEX.deskAimAt({json.dumps(DRAG_FROM)})") or {}
+            if aim.get("error") or not aim.get("at"):
+                out["fatal"] = (f"no aim for {DRAG_FROM}: "
+                                f"{aim.get('error') or 'the page answered no point'}")
+                return out
+            start = aim["at"]
+            # ONTO BARE DESKTOP, AND THE STRIP IS WHERE `BARE` FOUND ONE. A release over a window
+            # is a drop on somebody else, which is a different gesture.
+            end = {"x": int(strip["x0"]) + wide // 2, "y": int(strip["y"])}
+            out["readings"]["drag"] = {"from": DRAG_FROM, "start": start, "end": end}
+            drag(page, start, end)
+            settle(page, 1500)
+            after = page.evaluate(AFTER_DRAG) or {}
+            out["readings"]["afterDrag"] = after
+            out["clauses"]["theDesktopSurvivesARefusedDrag"] = bool(after.get("surfaced")) and all(
+                n in (after.get("labels") or []) for n in ICON_NAMES)
+            # THE PRECONDITION, ASSERTED. If `Home` ever becomes a row with bytes to offer, the
+            # gesture above stops being a REFUSED drag and the clause before this one would pass
+            # without touching the defect. `drags` is the kernel's count of sessions opened.
+            out["clauses"]["theDraggedIconHasNoBytesToOffer"] = (after.get("drags") == 0)
+            # AND THE PROCESS IS STILL SERVICING ITS QUEUE, which a live window object does not say.
+            # A press on a DIFFERENT icon must move the drawn selection to it.
+            other = page.evaluate(f"globalThis.INDEX.deskAimAt({json.dumps(CLICK_AFTER)})") or {}
+            if other.get("at"):
+                click(page, other["at"]["x"], other["at"]["y"])
+                settle(page, 600)
+            picked = page.evaluate("globalThis.INDEX.deskSelected()") or []
+            out["readings"]["selectedAfter"] = picked
+            out["clauses"]["theDesktopStillTakesInput"] = picked == [CLICK_AFTER]
     finally:
         httpd.shutdown()
     return out
@@ -379,31 +767,57 @@ def run(headed: bool, flags: tuple[str, ...]) -> dict:
 #: THE KEYS ARE SORTED TUPLES, because `names` below is built with `sorted` — an unsorted key here
 #: is a declaration the run can never match, and `--prove-failure` then exits 1 while having moved
 #: exactly the right three clauses. Measured once, in this file's own first run.
-EXPECT = {
-    ("no-icon-art",): {"iconsArePictures", "iconsDiffer"},
-    ("no-dir-poll",): {"touchedFileAppears"},
-    ("no-dir-poll", "no-icon-art"): {"iconsArePictures", "iconsDiffer", "touchedFileAppears"},
+#: WHAT EACH CONTROL MOVES, ONE SET PER CONTROL, and the combinations are DERIVED below as unions
+#: rather than written out. Five controls make 31 combinations and a hand-kept table of them is a
+#: table that is wrong for the ones nobody ran. THE UNION HOLDS ONLY BECAUSE NO CONTROL CAN MASK
+#: ANOTHER'S CLAUSE, which is what moving the drag to the END of the run bought: the defect it
+#: restores ends the desktop process, so before that reorder `fatal-refusal` also took the poll and
+#: wallpaper clauses with it and the union was false.
+MOVES = {
+    "no-icon-art": {"iconsArePictures", "iconsDiffer"},
+    "no-dir-poll": {"touchedFileAppears"},
+    # NEITHER MOVES `theWallpaperIsNotFlat`: that clause is about `#desktop`'s own gradient, read
+    # with the desktop frame hidden, which no control here touches. It is the PRECONDITION that
+    # makes the agreement clause mean something (constraint 50), declared as one.
+    "opaque-paper": {"theDesktopPaintsNoPaper", "theWallpaperShowsThrough"},
+    "opaque-canvas": {"theWallpaperShowsThrough"},
+    "fatal-refusal": {"theDesktopSurvivesARefusedDrag", "theDesktopStillTakesInput"},
 }
 
 FLAG_OF = {"no-icon-art": "--no-icon-art", "no-dir-poll": "--no-dir-poll"}
+
+#: Every control, sorted — what `--prove-failure` arms and the only place the whole set is named.
+ALL_CONTROLS = tuple(sorted(MOVES))
+
+
+def expected(names: tuple[str, ...]) -> set[str] | None:
+    """The clauses `names` must move, or `None` for a combination with nothing declared."""
+    if not names:
+        return None
+    if any(n not in MOVES for n in names):
+        return None
+    out: set[str] = set()
+    for n in names:
+        out |= MOVES[n]
+    return out
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--headed", action="store_true")
-    ap.add_argument("--control", action="append", default=[],
-                    choices=sorted(FLAG_OF), help="serve a patched www/shell.mjs; repeatable")
+    ap.add_argument("--control", action="append", default=[], choices=ALL_CONTROLS,
+                    help="serve a patched copy of the tree; repeatable. WHAT EACH MOVES is "
+                         "`MOVES` at the bottom of this file, and the module docstring says why")
     ap.add_argument("--prove-failure", action="store_true",
-                    help="both controls at once; the run MUST report three failures")
+                    help="every control at once; the run MUST report seven failures")
     args = ap.parse_args(argv)
 
     names = tuple(sorted(set(args.control))) if args.control else ()
     if args.prove_failure:
-        names = tuple(sorted(FLAG_OF))
-    flags = tuple(FLAG_OF[n] for n in names)
+        names = ALL_CONTROLS
 
-    out = run(args.headed, flags)
+    out = run(args.headed, names)
     print(f"url      /www/  (the BARE URL, which is the product — constraint 283)")
     print(f"control  {', '.join(names) or 'none'}")
     if out.get("fatal"):
@@ -419,6 +833,15 @@ def main(argv=None) -> int:
     for cmd, said in (r.get("prompt") or {}).items():
         print(f"  {cmd:<14} {said[:120]}")
     print(f"after a touch at the prompt: {', '.join(r.get('afterTouch') or [])}")
+    print(f"bare     {json.dumps(r.get('bare'))}")
+    print(f"  canvas alpha at five points {json.dumps(r.get('bareAlphas'))}")
+    print(f"  wallpaper {json.dumps(r.get('wallpaper'))}"
+          f"   (spread floor {WALLPAPER_RANGE_MIN}, delta ceiling {WALLPAPER_DELTA_MAX})")
+    print(f"drag     {json.dumps(r.get('drag'))}")
+    print(f"  after  {json.dumps(r.get('afterDrag'))}")
+    print(f"  then a press on {CLICK_AFTER} selected {json.dumps(r.get('selectedAfter'))}")
+    if out.get("served"):
+        print(f"served patched: {', '.join(out['served'])}")
 
     print("")
     failed = set()
@@ -426,7 +849,7 @@ def main(argv=None) -> int:
         print(f"  [{'ok ' if ok else 'BAD'}] {clause}")
         if not ok:
             failed.add(clause)
-    want = EXPECT.get(names)
+    want = expected(names)
     print(f"\n{len(out['clauses']) - len(failed)} of {len(out['clauses'])} clause(s) ok")
     if want is None:
         return 1 if failed else 0

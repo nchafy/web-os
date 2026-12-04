@@ -2105,6 +2105,26 @@ export const FILES_METRICS = Object.freeze({
 });
 
 const PAPER = 0x12161cff;
+/**
+ * A DESKTOP'S PAPER, AND IT IS NO PAPER AT ALL: fully transparent, so the WALLPAPER is what a
+ * reader sees between the icons.
+ *
+ * THE DESKTOP IS A WINDOW LIKE ANY OTHER SINCE M25 (D43) AND THAT IS WHAT MADE THIS A DEFECT. A
+ * folder window is a sheet of paper with a list on it; the desktop's window covers the whole work
+ * area, so paper there is a lid over `#desktop`'s gradient. Measured on the bare URL: the canvas's
+ * own pixels read `rgba(18,22,28,255)` at four icon-free points — `PAPER`, opaque — which is the
+ * "black screen" the defect was reported as.
+ *
+ * IT IS ONLY HONEST BECAUSE `src/wm/surface.mjs` CLEARS BEFORE IT FILLS. A `DL_CLEAR` was a fill
+ * and nothing else, and a fill at alpha 0 composites nothing — so this colour would have left the
+ * previous frame's icons on the surface for ever. The two changes are one change.
+ *
+ * `PAPER` IS STILL RIGHT WHERE IT IS STILL USED. An open rename's field needs a background on the
+ * wallpaper exactly as it needs one in a folder, so `detailRow` and `cellItem` keep it; what
+ * follows the mode is the SURFACE's clear and the notch `glyph` cuts out of a page, which is a fill
+ * of the backdrop by construction and has no other way to say "nothing here".
+ */
+const DESKTOP_PAPER = 0x00000000;
 const OUTLINE = 0xdde3ebff;
 /** A row's colour IS ITS FORMAT, because that is the only thing a reader can see without text. */
 const BAND = {
@@ -4120,6 +4140,12 @@ export async function run(env) {
     });
   };
 
+  /** WHAT THIS PROCESS'S SURFACE IS CLEARED TO, and so what "the backdrop" means inside its own
+   *  drawing. ONE DEFINITION AND TWO READERS — `paint`'s `DL_CLEAR` and the notch `glyph` cuts out
+   *  of a page — because a notch filled in a colour the surface is not cleared to is a dark square
+   *  on the wallpaper rather than a missing corner. See `DESKTOP_PAPER`. */
+  const surfacePaper = () => (desktop ? DESKTOP_PAPER : PAPER);
+
   /**
    * A FOLDER OR A PAGE, OUT OF RECTANGLES. There is no image op either, so a 16x16 glyph is what
    * `DL_FILL_RECT` can be talked into: a folder is a body with a tab on top, a page is a sheet
@@ -4137,7 +4163,7 @@ export async function run(env) {
     fill(ops, x + 2 * k, y + 1 * k, cell - 5 * k, 13 * k, colour);
     // The corner, cut back out in the paper colour: the display list has no path op, so a
     // notch is a fill of the background over a fill of the foreground.
-    fill(ops, x + cell - 6 * k, y + 1 * k, 3 * k, 3 * k, PAPER);
+    fill(ops, x + cell - 6 * k, y + 1 * k, 3 * k, 3 * k, surfacePaper());
   };
 
   /**
@@ -4454,7 +4480,7 @@ export async function run(env) {
   const paint = () => {
     // `DL_CLEAR`'s `a0` IS A COLOUR AND NOT A COORDINATE, so it is pushed raw: scaling it would
     // produce a different colour, which is the one way this list could go silently wrong.
-    const ops = [{ op: DL_CLEAR, a0: PAPER }];
+    const ops = [{ op: DL_CLEAR, a0: surfacePaper() }];
     drewPictures = 0;
     drewIcons = 0;
     drewArt = 0;
@@ -6501,9 +6527,20 @@ export async function run(env) {
     return binnable(row.path) ? DOBJ_EFFECT_MOVE : DOBJ_EFFECT_COPY;
   };
 
-  /** Publish one row as a drag. The object's fd is CLOSED immediately and on purpose: the session
-   *  holds the kernel's own reference, so the payload outlives this program's handle on it — and
-   *  outlives this program (constraint 241). */
+  /**
+   * Publish one row as a drag. The object's fd is CLOSED immediately and on purpose: the session
+   * holds the kernel's own reference, so the payload outlives this program's handle on it — and
+   * outlives this program (constraint 241).
+   *
+   * EVERY REFUSAL HERE GOES THROUGH `refuse` AND NONE OF THEM TOUCHES `account.why`, AND THAT IS A
+   * FIX RATHER THAN A TIDY. `account.why` is the program's TERMINATION reason — the main loop ends
+   * on `if (account.why) break` — so writing a drag's refusal into it QUIT THE PROGRAM. On the
+   * desktop that is the whole desktop: every icon in `~/Desktop` is a symlink (`format: LINK`,
+   * unknown) or a `.desktop` launcher, so a reader who dragged `Computer` or `Home` got
+   * `exit: 0, why: "Home: an unknown format has no bytes to offer"`, the window destroyed and a
+   * bare wallpaper. Measured on the bare URL; reported as "when i try to drag an icon it breaks".
+   * `refuse` is the channel every other refusal in this program already uses.
+   */
   const startDrag = (i, mods = 0) => {
     const row = rows[i];
     /* A DIRECTORY AND AN UNKNOWN FORMAT ARE REFUSED HERE, by name and counted: there are no bytes
@@ -6511,13 +6548,13 @@ export async function run(env) {
      * clipboard exists to refuse. */
     if (row.dir || row.format === 0) {
       account.refusedDrags += 1;
-      account.why = `${row.name}: ${row.dir ? "a directory" : "an unknown format"} has no bytes `
-        + "to offer";
+      refuse("a drag", `${row.name}: ${row.dir ? "a directory" : "an unknown format"} has no `
+        + "bytes to offer", EINVAL);
       return -EINVAL;
     }
     const body = readFile(env, row.path);
     if (typeof body === "number") {
-      account.why = `${row.path}: ${env.std.errnoName(body)}`;
+      refuse("a drag", `${row.path}: ${env.std.errnoName(body)}`, body);
       return body;
     }
     const made2 = env.data.create([DOBJ_PATHS, row.format]);
@@ -7021,8 +7058,13 @@ export async function run(env) {
            * a reader who presses, then holds Ctrl, then drags has asked for a copy, and Windows
            * reads the modifier at the same moment. The record carries them already
            * (`modifierBits`), so there is nothing to track. */
-          const began = startDrag(press.row, ev.mods);
-          if (began < 0 && account.why) break;
+          /* A REFUSED DRAG IS REPORTED AND SURVIVED, which is the rule a refused SURFACE above
+           * already follows. This read `if (began < 0 && account.why) break` — and `account.why`
+           * is the loop's own exit condition, so the batch broke, the outer loop broke on the next
+           * line, and the program EXITED on a gesture that merely had no bytes to offer. The
+           * refusal lives in `account.refusals` now and the gesture simply does not become a drag;
+           * `dragging` stays set, so the rest of the motion is not retried once per sample. */
+          startDrag(press.row, ev.mods);
           continue;
         }
         if (press || (ev.c | 0) !== 0) continue;

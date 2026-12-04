@@ -15,7 +15,7 @@
 import {
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_LINE, DL_TEXT, DL_TEXT_DATA, DL_CLIP, DL_BLIT,
   DLT_BOLD, DLT_MONO, DLT_RIGHT, DLT_CENTER, DLC_RESET,
-  decodeDrawOps, cssColor, textOfOps, blitFdOf, decodeBitmap,
+  decodeDrawOps, cssColor, unpackColor, textOfOps, blitFdOf, decodeBitmap,
 } from "../abi.mjs";
 
 /* THE TWO FAMILIES A DISPLAY LIST CAN ASK FOR, and the only typography in this file. A process
@@ -228,10 +228,23 @@ export class Surface {
       this.ops += 1;
       switch (op.op) {
         case DL_CLEAR:
-          // CLEAR IS A FILL AND NOT A `clearRect`: a process that asked for opaque white would
-          // otherwise get transparency, and the op carries a colour precisely so it can say.
-          this.g.fillStyle = cssColor(op.a0);
-          this.g.fillRect(0, 0, this.w, this.h);
+          /* CLEARED, THEN FILLED IF THE COLOUR IS NOT TRANSPARENT — so the op means "the surface
+           * IS this colour" at every alpha, which it did not before.
+           *
+           * THE FILL ALONE WAS THE WHOLE OF IT, and a fill is `source-over`: an alpha-0 clear
+           * composited nothing and left the PREVIOUS batch's pixels in place, so a process could
+           * not ask for a transparent surface at all — which is exactly what the desktop's own
+           * window needs, because an opaque one hides the wallpaper it is drawn over
+           * (`src/bin/files.mjs`'s `DESKTOP_PAPER`). A semi-transparent clear was worse than
+           * useless: it darkened a little per frame, with no error anywhere.
+           *
+           * STILL A FILL FOR AN OPAQUE COLOUR, which is the reason the op carries one: a process
+           * that asked for white gets white and not transparency. */
+          this.g.clearRect(0, 0, this.w, this.h);
+          if (unpackColor(op.a0).a > 0) {
+            this.g.fillStyle = cssColor(op.a0);
+            this.g.fillRect(0, 0, this.w, this.h);
+          }
           break;
         case DL_FILL_RECT:
           this.g.fillStyle = cssColor(op.a4);
