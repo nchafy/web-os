@@ -266,7 +266,7 @@ async function drive(fs, data, argv, script, hooks = {}) {
   return { account, win, stdout: out.join("") };
 }
 
-const HOME = "/Users/Default";
+const HOME = "/home/nchafy";
 const VIEW = "medium";
 
 /** A directory of FILES ONLY, plus one folder for the navigation case. The files are `.txt` so
@@ -274,7 +274,7 @@ const VIEW = "medium";
  *  drag is the gesture under test. */
 const freshFs = () => {
   const fs = new FakeFs();
-  fs.seedDir("/Users");
+  fs.seedDir("/home");
   fs.seedDir(HOME);
   for (const name of ["a.txt", "b.txt", "c.txt", "d.txt", "e.txt", "f.txt"]) {
     fs.seedFile(`${HOME}/${name}`, `${name}\n`);

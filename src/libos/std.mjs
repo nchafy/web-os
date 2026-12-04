@@ -10,7 +10,7 @@ import {
   E, MAX_INLINE, O_DIRECTORY, O_RDONLY, errName, S_IFMT, S_IFDIR,
   DOBJ_TEXT, DOBJ_PNG, DOBJ_BITMAP,
   WICON_GENERIC, WICON_FOLDER, WICON_TEXT, WICON_IMAGE, WICON_PROGRAM,
-  WICON_TERMINAL, WICON_COMPUTER, WICON_TRASH,
+  WICON_TERMINAL, WICON_COMPUTER, WICON_TRASH, WICON_PAINT, WICON_EDITOR, WICON_FILES,
   WEV_CLIENT, clientBoxAt, pointerAt,
 } from "../abi.mjs";
 
@@ -266,6 +266,38 @@ export function wholeNumber(s) {
 export const EXIT_USAGE = 2;
 
 /**
+ * ONE RETRY ON -EINTR. Returns whatever `call` answered.
+ *
+ * `-EINTR` IS A NORMAL RETURN AND NOT A FAILURE (`src/libos/syscall.mjs`): the syscall entry check
+ * INTERRUPTS rather than observes, so a pending signal bit answers -EINTR *without issuing the
+ * call*. A caller that reads it as the call's verdict is reading a verdict that was never reached.
+ *
+ * IT WAS WRITTEN OUT IN SEVEN PROGRAMS, identically — `files`, `desktop`, `editor`, `imgview`,
+ * `paint`, `winopen` and `term`, which between them held 14 call sites — and the first reading of
+ * that number was THREE, from the three files that happened to turn up in one grep. `docs/
+ * PRACTICES.md` P9's rule arriving again: a count of call sites is re-grepped and never cited.
+ * `sessionDir` below is the eighth caller and the one that earned the move — and it earned it as a
+ * DEFECT rather than as tidiness.
+ *
+ * **MEASURED, 2026-12-03, and it is the whole of why `~` was `/usr/share`.** `src/bin/sh.mjs`
+ * resolves its home ONCE at startup through `sessionDir`, and that `stat` is among the first
+ * syscalls a freshly spawned process makes. On the landing desktop it answered **-EINTR**, read as
+ * "there is no home", so the shell fell back to the read-only base: `pwd` -> `/usr/share`,
+ * `echo $HOME` -> `/usr/share`, while `files` — whose first syscall is elsewhere — had the session
+ * tree and the window title said so. The same call twenty lines later answered the directory. No
+ * errno reached a reader, no refusal was recorded, and the suite was green.
+ *
+ * ONE RETRY AND NOT A LOOP, which is the seven copies' own convention and is what the measurement
+ * supports: the second call answered. A bounded loop would be a different claim about how many
+ * signals can be pending, and nothing here has measured that.
+ */
+export function unInterrupted(call) {
+  const first = call();
+  if (first !== -E.EINTR) return first;
+  return call();
+}
+
+/**
  * M10. WHICH DATA FORMAT A FILE'S BYTES ARE, by extension — the file association, as data.
  *
  * IT IS USERLAND AND IT IS ONE TABLE. The kernel knows a format id and nothing about names, so the
@@ -480,11 +512,34 @@ export const ICON_BY_EXT = Object.freeze({
   rgba: WICON_IMAGE,
 });
 
-/** The icon id for a path. `WICON_FOLDER` for a directory, `WICON_PROGRAM` for something the
- *  caller says is executable, the table for a known extension, and the generic page otherwise —
- *  which is what a reader should see for a file nothing recognises. */
+/**
+ * M26. THE ONE DIRECTORY THAT IS NOT A FOLDER.
+ *
+ * `/` is the machine and every desktop draws it as one — freedesktop's own name for that icon is
+ * `computer`, which `ICON_BY_NAME` above already maps. It needed no table while the desktop's
+ * Computer shortcut was a `.desktop` file carrying `Icon=computer`; it is a SYMLINK now, and a
+ * symlink has no `Icon` field, so the picture has to come from where it POINTS (constraint 328).
+ *
+ * ONE ROW, and it is a table rather than a condition so the next such directory is data. There is
+ * deliberately no row for the session's tree: `user-home` exists in the spec and GNOME draws it,
+ * but the home here is an ordinary directory a reader can rename, and a path-keyed icon for it
+ * would be a second definition of where the home is.
+ */
+const ICON_BY_DIR = Object.freeze({ "/": WICON_COMPUTER });
+
+/** The icon id for a path. `WICON_FOLDER` for a directory — except the ONE row `ICON_BY_DIR` names
+ *  — `WICON_PROGRAM` for something the caller says is executable, the table for a known extension,
+ *  and the generic page otherwise, which is what a reader should see for a file nothing
+ *  recognises. */
 export function iconForPath(path, { isDir = false, isProgram = false } = {}) {
-  if (isDir) return WICON_FOLDER;
+  if (isDir) {
+    // THE TRAILING SLASH IS TRIMMED, so `/` and a path that merely ends in one are one directory
+    // and `//` is not a third thing. The ROOT keeps its slash: `""` is not a path.
+    const key = String(path).replace(/\/+$/, "") || "/";
+    return Object.prototype.hasOwnProperty.call(ICON_BY_DIR, key)
+      ? ICON_BY_DIR[key]
+      : WICON_FOLDER;
+  }
   const ext = extOf(path);
   if (Object.prototype.hasOwnProperty.call(ICON_BY_EXT, ext)) return ICON_BY_EXT[ext];
   if (isProgram) return WICON_PROGRAM;
@@ -523,6 +578,65 @@ export function iconForName(name) {
   return Object.prototype.hasOwnProperty.call(ICON_BY_NAME, key) ? ICON_BY_NAME[key] : null;
 }
 
+/**
+ * M26. WHERE THE ICON ARTWORK IS, AS FILES A PROCESS CAN READ.
+ *
+ * WHY THERE IS ARTWORK AT ALL. A process draws by sending a display list, and the display list has
+ * no path op — so `src/wm/icons.mjs`'s SVG is unreachable from inside a program. M25 made the
+ * desktop a `files` process (D43) and the icons silently became `glyph()`'s two rectangles: a
+ * folder or a NOTCHED PAGE, for everything, with every `row.icon` resolved correctly and then
+ * dropped by the renderer. `DL_BLIT` is the route back (constraints 317, 319, D42), and a blit
+ * names a data object made of a decoded image — so the artwork has to be a FILE.
+ *
+ * `/usr/icons` AND NOT `/usr/share/icons`, WHICH IS MEASURED AND NOT A PREFERENCE. The Icon Theme
+ * Specification's directory is `$XDG_DATA_DIRS/icons`, so `share/icons` is the spec's answer and
+ * this departs from it in LOCATION while keeping the NAME — exactly as `/usr/skel` departs from
+ * `/etc/skel`, and for the same recorded reason: a new row under `share/` SHIFTS that directory's
+ * listing, and `www/m10.html` drags a file out of it BY NAME while `www/m23.html` reads a
+ * thumbnail's pixels out of it BY CELL INDEX. `src/kernel/providerfs.mjs` carries what that cost
+ * two registered checks the last time a directory was added there.
+ *
+ * IT IS USERLAND'S TABLE, beside `ICON_BY_NAME`, `ICON_BY_EXT` and `FORMAT_BY_EXT`, for the reason
+ * all four are here: the kernel carries an icon ID and knows no names (D39), and which file holds
+ * which picture is a convention the programs that draw rows share.
+ *
+ * THE LEAVES ARE THE SPEC'S NAMES WHERE THE SPEC HAS ONE, and `ICON_BY_NAME` above is the audit
+ * rather than a second list: every leaf here that is also a key there is a standard icon name, and
+ * the four that are not — `generic`, `paint`, `editor`, `files` — are exactly the ids the Icon
+ * Naming Specification does not name, which is the same four `ICON_BY_NAME` has no row for. So
+ * `Icon=computer` resolves to `WICON_COMPUTER` resolves to `computer.png`, and the round trip is
+ * visible instead of needing a third table.
+ *
+ * ELEVEN ROWS AND THE COUNT IS THE ABI'S. `WICON_LIMIT + 1` is asserted by
+ * `scripts/check.py`, which reads this table and `scripts/mkicons.py`'s drawings and requires the
+ * three to agree — an icon id with no artwork draws `glyph()`'s rectangle, which is the defect this
+ * removes, and an artwork file no id names is a file nothing reads.
+ */
+export const ICON_ART_DIR = "/usr/icons";
+
+export const ICON_ART = Object.freeze({
+  [WICON_GENERIC]: "generic",
+  [WICON_FOLDER]: "folder",
+  [WICON_TEXT]: "text-x-generic",
+  [WICON_IMAGE]: "image-x-generic",
+  [WICON_PROGRAM]: "application-x-executable",
+  [WICON_TERMINAL]: "utilities-terminal",
+  [WICON_PAINT]: "paint",
+  [WICON_EDITOR]: "editor",
+  [WICON_FILES]: "files",
+  [WICON_COMPUTER]: "computer",
+  [WICON_TRASH]: "user-trash",
+});
+
+/** The PNG for an icon id, or `null` for an id this table has no artwork for. `null` and not a
+ *  guess, for `iconForName`'s reason: the caller falls back to the drawing it would have had, which
+ *  is `glyph()`, rather than this table owning a default picture. */
+export function iconArtPath(id) {
+  return Object.prototype.hasOwnProperty.call(ICON_ART, id)
+    ? `${ICON_ART_DIR}/${ICON_ART[id]}.png`
+    : null;
+}
+
 /* ---- M19a: where a session's files are (D40) ------------------------------------------------ */
 
 /**
@@ -541,8 +655,12 @@ export function iconForName(name) {
  * ONE DEFINITION FOR THE PROGRAMS, which is what it buys: `files` opens it when nobody named a
  * directory and `desktop` hangs its icon folder off it. The same path written in two programs is
  * how the file manager and the desktop come to disagree about where a reader's files are.
+ *
+ * IT WAS `/Users/Default`. `src/kernel/seed.mjs`'s `SEED_DEST` carries why it is not, and the two
+ * MUST be changed together — `www/shell.mjs`'s `seedState` publishes `drifted` when they disagree,
+ * which is the check that catches this rename going half-done.
  */
-export const HOME_DIR = "/Users/Default";
+export const HOME_DIR = "/home/nchafy";
 
 /**
  * THE BASE'S DATA DIRECTORY, AND IT IS READ-ONLY. Where `files` opened before D40, and where it
@@ -584,7 +702,7 @@ export const SKEL_DESKTOP_DIR = "/usr/skel/Desktop";
  * quietly opened somewhere else is one a reader cannot tell from a seed that failed.
  */
 export function sessionDir(env) {
-  const st = env.fs.stat(HOME_DIR);
+  const st = unInterrupted(() => env.fs.stat(HOME_DIR));
   if (typeof st === "number") {
     return { dir: BASE_DIR, home: false, why: `${HOME_DIR}: ${errnoName(st)}` };
   }

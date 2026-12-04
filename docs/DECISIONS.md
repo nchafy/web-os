@@ -1038,8 +1038,21 @@ told, so the seeded set and the base set are both readable rather than assumed e
 `docs/ABI.md` is unchanged, which is the honest summary of the shape: a seed is a thing the kernel
 does to a volume before any process exists, not an interface a process can reach.
 
-**Where it lands: `/Users/Default`** (`SEED_DEST`), with the copy built under
-`/Users/.Default.partial` (`SEED_STAGING`, DERIVED from `SEED_DEST` because the two are one fact).
+**Where it lands: `/home/nchafy`** (`SEED_DEST`), with the copy built under
+`/home/.nchafy.partial` (`SEED_STAGING`, DERIVED from `SEED_DEST` because the two are one fact).
+
+**CORRECTED IN M26, AND THE ARGUMENT BELOW IS THE ONE THAT CHANGED.** It was `/Users/Default`, and
+the paragraph that chose it reasoned from the Windows 7 surface: *"the shape is `C:\Users\<name>`
+— and the name is `Default` because there is no account database here"*. The owner rejected it for a
+reason that reaches a reader before any of that: `/usr` and `/Users` differ by two characters and sit
+beside each other at the root, so the read-only base and the writable copy of it — the ONE
+distinction this decision turns on — are told apart by a capital letter and an `e`. `/home/<name>`
+is Linux's answer and this is a Linux-shaped runtime (CONTEXT.md §2); `src/skel/` was already
+`/etc/skel`'s, so `/home` is the shape that was half shipped. The leaf is still a CONSTANT and not
+an account — nothing here models who is logged in — and `nchafy` is the owner's own login, written
+once. **An existing volume keeps its tree at `/Users/Default` and is NOT migrated**;
+`MILESTONES.md` §M26 §3 carries what that costs a returning reader and why a migration is a request
+rather than a boot.
 Userland's own constant is `HOME_DIR` in `src/libos/std.mjs` and the two MUST agree;
 `www/shell.mjs`'s `seedState` compares them on every boot and publishes `drifted` when they do not,
 because a drift means every program opens a directory the seed did not create and the only symptom
@@ -1401,3 +1414,73 @@ shortcut to userland's association table are materially different options.
 red is the probe's own staleness — see `MILESTONES.md` §M25), `bench/m25-arrange/probe.mjs` 37 of 37,
 `bench/m25-grid/probe.py`, `scripts/check.py --only m25` 33 expectations in 8.57 s; constraints 320,
 321, 322, 323; D39's correction; `MILESTONES.md` M25.*
+
+## D44 — a desktop icon is a PNG in the base, decoded in the process
+
+> *"these icons are all generic pages"* — the owner, opening the bare URL after M25 landed.
+
+**Decided:** real PNG artwork, served inside the read-only base at `/usr/icons`, decoded in the
+`files` process through the path R26 already built and drawn with `DL_BLIT`.
+**Rejected:** fill-rect art inside the process, and letting the shell draw icons over the process's
+canvas.
+
+**THE QUESTION IT SETTLES, AND IT IS A BILL M25 LEFT.** D43 made the desktop a `files` process. A
+process draws by sending a display list, and the display list has `DL_FILL_RECT`, `DL_TEXT` and
+`DL_BLIT` and **no path op** — so `src/wm/icons.mjs`' eleven SVG drawings became unreachable from
+the thing that draws the desktop. `src/bin/files.mjs`'s `glyph()` is what was left: a folder when
+`row.dir`, a notched page otherwise, and it **never read `row.icon`** — which `makeRow` resolves
+correctly from a `.desktop` entry's `Icon=` and handed to nothing. Measured on the landing page:
+four icons, correct labels, four identical notched pages. The deleted `IconView` had drawn the real
+art (`bench/m25-grid/iconview.mjs:53,297`), so this is a REGRESSION the switchover paid for in
+silence and not a gap that was always there.
+
+**(a) PIXELS IN THE BASE IS TAKEN.** `DL_BLIT` names a data-object fd whose payload is already
+kernel-owned and refcounted, a decode settles inside a process in an awaited turn (constraint 318,
+D42), and `files` already does all of it for thumbnails — so the artwork needs **no new op, no new
+syscall and no second decode path**. `scripts/mkicons.py` is the artwork's one definition and the
+PNGs are its output, because a committed binary has no diff; `--check` re-renders and compares
+bytes, so a hand-edited asset is a failing gate. It is stdlib-only, which keeps "no dependencies,
+no build step" true.
+
+**(b) FILL-RECT ART IN THE PROCESS — REJECTED ON ARITHMETIC.** A 16x16 image is 256
+`DL_FILL_RECT`s against one blit (PRD R26's own figure), `DL_MAX_OPS` is derived from `MAX_INLINE`,
+and the result at 48 px would be blockier than the glyph it replaced.
+
+**(c) THE SHELL DRAWS THE ICONS OVER THE PROCESS'S CANVAS — REJECTED, AND IT PARTLY REVERTS D43.**
+`src/wm/winhost.mjs`'s `#surface` docstring forbids a second page-side renderer inside one window,
+and M25's whole measure was deleting the one that existed. It would also put the shell back in the
+business of knowing what a row IS.
+
+**WHAT IT COSTS, STATED RATHER THAN HIDDEN: ONE SUBJECT NOW HAS TWO RENDERINGS IN TWO MEDIA.**
+`src/wm/icons.mjs` goes on drawing the same eleven for the taskbar, the start menu and the jump
+lists, where a DOM renderer wants a vector. `CLAUDE.md`'s "one fact MUST NOT have two renderers" is
+the rule this bends, and three things keep it honest: it REPLACES a worse duplicate rather than
+adding one (`glyph()` was already a second, cruder folder and page, and is still the fallback below
+`ICON_ART_MIN`); the generator transcribes `icons.mjs`' own 48-unit viewBox coordinates, so the two
+are one design by construction; and the divergence that matters is cosmetic rather than a wrong
+answer. **The condition that closes it** is a display list with a path op, or a shell that renders
+from the PNGs — neither is priced.
+
+**WHERE IT IS DRAWN IS DERIVED FROM THE VIEW TABLE.** `ICON_ART_MIN` is 48 because `view.icon` is 16
+in Details, Small icons and List, and a `files` window in the DEFAULT mode creating **no data
+object** is load-bearing: `www/m10.html` reads the kernel's GLOBAL `DataMgr.bytes` as its proxy for
+"the drop's payload was released", so artwork in Details would turn that clause red over a program
+behaving correctly. It is a SEPARATE test from `view.thumbs` because `DESKTOP_VIEW` declares
+`thumbs: false` and has a 48 px icon — the desktop is precisely the mode that wants artwork and does
+not want a picture of every file's own bytes.
+
+**AND IT IS COUNTED AS A TYPE ICON, NOT AS A THIRD KIND.** R26's fallback clause is the arithmetic
+`drewPictures + drewIcons === shownRows`, asserted by `www/m23.html` and `bench/m23-files/probe.py`;
+an artwork mark IS the type icon — the picture a row gets when its own bytes are not the picture —
+so it counts in `drewIcons` and `account.iconArt.drew` is the second reading.
+
+**`/usr/icons` AND NOT `/usr/share/icons`, which is measured and not a preference.** The Icon Theme
+Specification's directory is `$XDG_DATA_DIRS/icons`; this keeps the NAME and moves the PLACE for
+`skel/`'s own recorded reason — a new directory under `share/` shifts that listing, and
+`www/m10.html` drags a file out of it BY NAME while `www/m23.html` reads a thumbnail's pixels out of
+it BY CELL INDEX.
+
+*Evidence: measured. `python3 bench/m26-desktop/probe.py` (7 of 7, `blits: 4`, `blitsUnbacked: 0`,
+three distinct icon hashes over four cells) and its `--control no-icon-art`;
+`python3 scripts/mkicons.py --check`; `scripts/check.py --only landing` (22 expectations);
+constraints 317, 319, 326; D42, D43; `MILESTONES.md` M26.*

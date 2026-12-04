@@ -59,7 +59,7 @@ import {
   WROLE_DOCK, WITEM_DESKTOP, WITEM_MENU, WITEM_JUMP, WITEM_CONTAINER, WITEM_SEPARATOR,
   WITEM_CONTEXT, WITEM_TRAY, WPTR_DOWN, pointerAt, itemAt,
   WICON_COMPUTER, WICON_FOLDER, WICON_TERMINAL,
-  DT_DIR,
+  DT_DIR, DT_LNK, S_IFMT, S_IFDIR,
 } from "/src/abi.mjs";
 
 const NAME = "desktop";
@@ -102,6 +102,62 @@ const DESK_ENTRY_MODE = 0o644;
 /** Where the programs are. The start menu is a listing of this directory, so a program added to
  *  `src/kernel/providerfs.mjs`'s manifest appears in the menu with no change here. */
 const BIN_DIR = "/usr/bin";
+
+/**
+ * M26. THE SHORTCUTS THAT ARE **LOCATIONS A SYMLINK CAN REACH**, AND WHY THEY ARE NOT FILES OF INI.
+ *
+ * The owner's words: *"these `.desktop` extensions should just be links to the actual
+ * folder/process, not a different extension"*. The spec agrees — freedesktop reserves `.desktop`
+ * for LAUNCHERS, an `Exec=` line with arguments, while a shortcut to a location is a plain symlink
+ * — and this repository already prefers a symlink for exactly this reason: `vfs.symlink` stores its
+ * target verbatim in ONE journal record under that record's CRC-32, where a file of bytes carries
+ * no integrity field at all (constraint 309, the Recycle Bin's own origin record).
+ *
+ * THEY ARE CREATED HERE AND NOT SERVED BY THE BASE, AND THAT IS MEASURED. `src/kernel/synth.mjs`'s
+ * `lstat` **throws EIO** on a LINK node by deliberate design — *"a generated filesystem grew a
+ * symlink but resolution was never taught to follow one"* — and `src/kernel/seed.mjs`'s `walkBase`
+ * puts anything that is neither a directory nor a regular file into `found.skipped`, which refuses
+ * the WHOLE seed. So a `skel/Desktop/Computer` row in `USR_ENTRIES` is not expressible, and the
+ * skel copy creating them is the answer: it already runs under the once-only `mkdir` gate, which is
+ * the condition `/etc/skel` uses and the only one under which this program may write where a
+ * reader's files go.
+ *
+ * `target` IS A FUNCTION OF THE SESSION and not a string, because one of the two IS the session's
+ * own tree and `sessionDir` is a `stat` resolved per publish. `/` needs nothing.
+ *
+ * **TWO ROWS AND NOT THREE: `Programs` CANNOT BE A SYMLINK, AND THAT WAS MEASURED AFTER IT WAS.**
+ * It was `-> BIN_DIR`, and the desktop drew it as a generic PAGE. At a real prompt the link was
+ * there — `lrwxrwxrwx 1 0 0 8 Programs` — and `ls ~/Desktop/Programs` answered **ENOENT** while
+ * `ls /usr/bin` listed. **A SYMLINK WHOSE TARGET CROSSES A MOUNT POINT DOES NOT RESOLVE IN THIS
+ * ABI** (constraint 329): `/usr` is a separate filesystem (`provider /usr ro dev=5`), the link
+ * lives on `opfs / rw dev=1`, and `src/fs/vfs.mjs` splices a target back into the path and goes on
+ * resolving inside ITS OWN tree, which has no `/usr`. Both rows below stay on dev 1 and both
+ * resolve. So `programs.desktop` keeps its `Exec=files /usr/bin`, which is a launcher the spec is
+ * happy with, and teaching resolution to cross a mount is a change to the kernel's path walk that
+ * this slice does not own.
+ *
+ * THE RECYCLE BIN IS NOT HERE EITHER, AND THAT IS A DECISION WITH TWO REASONS. It stays
+ * `src/skel/Desktop/recycle-bin.desktop` — a real launcher by the spec's own definition, `Exec`
+ * plus an argument — and a symlink to it would **DANGLE on a fresh volume**: the Bin directory is
+ * created by the first delete, and `src/bin/files.mjs` deliberately treats an absent Bin as an
+ * empty one. A shortcut whose target does not exist until the reader deletes something is worse
+ * than a launcher. Windows 7's Recycle Bin is not a file either. **AND THE SECOND REASON IS THE
+ * TRUST BOUNDARY**: a symlink needs a literal target, the Bin's path has one definition in
+ * `src/bin/files.mjs`'s `FILES_METRICS`, and this program cannot import it — `PROGRAM_IMPORTS` in
+ * `src/kernel/exec.mjs` is `["/src/abi.mjs"]` and nothing else, so moving that constant to
+ * `src/libos/std.mjs` would need an entry in M6's allowlist. That was asked and the answer was NO:
+ * the allowlist's value is that every addition is a reviewed decision, and a desktop shortcut's
+ * target is not worth spending it on.
+ */
+const SKEL_LINKS = Object.freeze([
+  Object.freeze({ name: "Computer", target: () => "/" }),
+  /* `Home` AND NOT THE LEAF OF THE PATH, which is what every Linux desktop labels it and what
+   * survives the home being renamed. It was `Default` — a Windows profile name read out of
+   * `home.desktop`'s `Name=` — and after M26's rename to `/home/nchafy` that label described
+   * nothing. A symlink has no `Name` field, so the FILENAME is the label (`src/bin/files.mjs`
+   * `makeRow`), and this is it. */
+  Object.freeze({ name: "Home", target: (session) => session.dir }),
+]);
 
 /**
  * THE PROGRAMS THAT OPEN A WINDOW OF THEIR OWN. Everything else in `/usr/bin` writes to stdout and
@@ -227,6 +283,39 @@ function writePins(env, path, names, account) {
     env.fs.close(fd);
   }
   return 0;
+}
+
+/**
+ * M26. THE LOCATION SHORTCUTS, AS SYMLINKS, IN A DESKTOP FOLDER CREATED A MOMENT AGO.
+ *
+ * SAME GATE AS THE SKEL COPY AND FOR ITS REASON: the caller's guard is `mkdir` having just
+ * succeeded, so a reader who deletes `Computer` keeps it deleted — a second creation over an edited
+ * tree is constraint 28's defect through a new door.
+ *
+ * `vfs.symlink` STORES ITS TARGET VERBATIM AND NEVER RESOLVES IT, so a link may be made before its
+ * target exists and a dangling one is a legal state (`src/fs/vfs.mjs`). Both targets exist on any
+ * booted volume and both are on the SAME filesystem as the link — `/` is the journaled volume's
+ * own root and the session's tree is what `sessionDir` just answered — which is the condition
+ * constraint 329 makes load-bearing, and is why `Programs` is a launcher instead.
+ *
+ * A REFUSED LINK IS NAMED AND THE REST STILL RUN, which is `copySkelDesktop`'s rule and `publish`'s
+ * one layer up: one refusal must not cost a reader the other two.
+ *
+ * NO `fsync`. There is nothing to flush — a symlink IS its journal record, and `vfs.symlink`'s
+ * record is durable by the same path the Bin's origin records are (constraint 309). The skel COPY
+ * fsyncs because it writes bytes into a blob, which is a different durability question.
+ */
+function linkSkelDesktop(env, deskDir, session, account) {
+  for (const row of SKEL_LINKS) {
+    const target = row.target(session);
+    const at = `${deskDir}/${row.name}`;
+    const r = env.fs.symlink(target, at);
+    if (r < 0) {
+      account.refusals.push(`symlink ${at} -> ${target}: ${env.std.errnoName(r)}`);
+      continue;
+    }
+    account.skelLinked.push(row.name);
+  }
 }
 
 /**
@@ -368,11 +457,10 @@ function label(name) {
   return `${cut.join("")}…`;
 }
 
-function unInterrupted(call) {
-  const first = call();
-  if (first !== -EINTR) return first;
-  return call();
-}
+/* M26. `unInterrupted` MOVED TO `src/libos/std.mjs`. It was written out identically here, in
+ * `src/bin/desktop.mjs` and in `src/bin/editor.mjs`, and `std.sessionDir` became the fourth caller
+ * — as a DEFECT and not as tidiness: that function read a first-syscall -EINTR as "there is no home
+ * directory" and sent every shell to the read-only base. One definition, `env.std.unInterrupted`. */
 
 export function run(env) {
   const argv = (env.argv || []).map(String);
@@ -397,6 +485,11 @@ export function run(env) {
      * desktop folder inside the session's tree from one under the read-only base (D40).
      * `sessionWhy` is "" exactly when the tree is there. */
     deskDir: "", madeDeskDir: false, sessionDir: "", sessionWhy: "",
+    /* M26. WHICH LOCATION SHORTCUTS WERE LINKED, beside `skelCopied` which is what was COPIED.
+     * Two lists because they are two mechanisms with two failure modes: a copy can fail on bytes
+     * and a symlink cannot, and a reader whose desktop is short needs to know which half is
+     * missing. */
+    skelLinked: [],
     /* M22. THE PINS AS PUBLISHED, where the list came from, and how many times this process wrote
      * it. `pinsFromFile` is false on a fresh desktop and on an unreadable list alike, which is why
      * `pins` is reported beside it: the two together tell the default apart from the empty set.
@@ -462,7 +555,7 @@ export function run(env) {
    * so the desktop no longer holds an opinion the filesystem cannot show
    * (`docs/research/10-freedesktop-shell.md` §4).
    */
-  const ensureDeskDir = (deskDir) => {
+  const ensureDeskDir = (deskDir, session) => {
     const st = env.fs.stat(deskDir);
     if (typeof st !== "number") return 0;
     const r = env.fs.mkdir(deskDir, 0o755);
@@ -472,6 +565,10 @@ export function run(env) {
     }
     account.madeDeskDir = true;
     copySkelDesktop(env, deskDir, account);
+    // M26. AND THE LOCATIONS, AS SYMLINKS. After the copy, so a name the skel ships wins a
+    // collision rather than being overwritten by a link — `O_EXCL` guards the copy and `symlink`
+    // answers EEXIST, so whichever runs second is the one that is refused BY NAME.
+    linkSkelDesktop(env, deskDir, session, account);
     return 0;
   };
 
@@ -521,7 +618,7 @@ export function run(env) {
      * module's default would be a terminal that outlived or died before the desktop that opened it,
      * so there is no entry for it. It is published LAST so the file rows keep the order a reader
      * already had. */
-    ensureDeskDir(deskDir);
+    ensureDeskDir(deskDir, session);
     const desk = env.std.listDir(env, deskDir);
     if (typeof desk === "number") {
       account.refusals.push(`${deskDir}: ${env.std.errnoName(desk)}`);
@@ -530,6 +627,32 @@ export function run(env) {
         if (entry.name === "." || entry.name === "..") continue;
         const path = `${deskDir}/${entry.name}`;
         const isDir = entry.type === DT_DIR;
+        /* M26. A SYMLINK IS RESOLVED, AND WITHOUT THIS THE START MENU OPENS THE EDITOR ON ONE.
+         *
+         * The location shortcuts are symlinks now (`SKEL_LINKS`), so `entry.type` is
+         * `DT_LNK` and the ordinary branch below would ask `openerForPath("Computer")` — which
+         * falls back to the text editor for a name with no extension — and draw
+         * `WICON_GENERIC`'s page. `stat` FOLLOWS the link where `lstat` does not, so this is the
+         * one call that says where it goes; `readlink` is the target a row then opens, because
+         * navigating to `/usr/bin` is what the `.desktop` entry's `Exec=files /usr/bin` did and
+         * what keeps the breadcrumb honest. A DANGLING link gets neither — `stat` refuses, `toDir`
+         * is false, and the row keeps its filename and the icon its name implies. */
+        const linked = !isDir && entry.type === DT_LNK
+          ? env.fs.readlink(path)
+          : -1;
+        const link = typeof linked === "string" ? linked : "";
+        const linkStat = link ? env.fs.stat(path) : -1;
+        const toDir = typeof linkStat !== "number"
+          && (linkStat.mode & S_IFMT) === S_IFDIR;
+        if (link && toDir) {
+          rows.push({
+            icon: env.std.iconForPath(link, { isDir: true }),
+            flags: WITEM_DESKTOP | WITEM_CONTAINER,
+            label: entry.name,
+            run: () => ["files", link],
+          });
+          continue;
+        }
         /* A SHORTCUT IS A FILE, AND THIS IS WHERE IT STOPS BEING ITS FILENAME. The row's label is
          * the entry's `Name`, its picture is the entry's `Icon`, and activating it runs the entry's
          * `Exec` — "Program to execute, possibly with arguments". A file that ends in `.desktop`
@@ -923,7 +1046,7 @@ export function run(env) {
       account.why = `ceiling ${ceiling} ms reached`;
       break;
     }
-    const r = unInterrupted(() => env.tty.poll([{ fd: made.fd, events: POLLIN }], POLL_MS));
+    const r = env.std.unInterrupted(() => env.tty.poll([{ fd: made.fd, events: POLLIN }], POLL_MS));
     if (typeof r === "number") {
       if (r === -EINTR) { account.why = "interrupted"; break; }
       account.why = `poll: ${env.std.errnoName(r)}`;

@@ -56,7 +56,7 @@ function main(control) {
   let t = 0;
   const vfs = new VFS({ now: () => (t += 1) });
 
-  // The install destination. `/Users/Default` is D40's writable copy of the base; this probe only
+  // The install destination. `/home/nchafy` is D40's writable copy of the base; this probe only
   // needs A writable directory, so it makes one rather than seeding a whole base.
   vfs.mkdir(ROOT, "/opt", 0o755);
 

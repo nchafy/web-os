@@ -374,7 +374,7 @@ function drive(fs, data, argv, script) {
   return { account, win, stdout: out.join("") };
 }
 
-const HOME = "/Users/Default";
+const HOME = "/home/nchafy";
 const BIN = FILES_METRICS.binDirIn(HOME);
 const ORIGIN = FILES_METRICS.originRecordOf;
 
@@ -382,7 +382,7 @@ const ORIGIN = FILES_METRICS.originRecordOf;
  *  for. `/tmp/out` is the OUTSIDE-the-session-tree case, which is where a delete is final. */
 const freshFs = () => {
   const fs = new RealFs();
-  fs.seedDir("/Users");
+  fs.seedDir("/home");
   fs.seedDir(HOME);
   fs.seedFile(`${HOME}/doomed.txt`, "doomed\n");
   fs.seedFile(`${HOME}/keep.txt`, "keep\n");

@@ -800,7 +800,7 @@ def main(argv: list[str] | None = None) -> int:
                 # `std.sessionDir` is the one definition of that path — a constant here would be the
                 # copy that drifts the day the session's tree moves (M19a, D40).
                 # GREEDY, AND THE SENTENCE'S FULL STOP IS THE ANCHOR. `\S+?` matched
-                # `/Users/Default/untitled` out of `/Users/Default/untitled.txt.` — a path that
+                # `/home/nchafy/untitled` out of `/home/nchafy/untitled.txt.` — a path that
                 # exists in no filesystem, so `cat` answered ENOENT and this gate reported the
                 # editor at fault for a save that had worked. The trailing `\s` is what makes the
                 # backtrack land on the sentence's stop rather than on the extension's dot.

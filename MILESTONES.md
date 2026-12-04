@@ -6275,6 +6275,543 @@ report failures.
 **Negative control.** That *is* the control — the mode exists so the lesson suite can be seen to
 fail. A page whose check cannot fail is not a page.
 
+## M26 — five things a reader saw, and the one the brief got wrong · done · 1.5 days
+
+**Not in `docs/PLAN-SHELL.md`.** The owner opened `http://127.0.0.1:8000/www/`, looked at it, and
+reported five defects. **The whole registered suite was green through every one of them** — 31 of 31
+checks, 1,284 expectations, all 1,284 inverted and fired — which is `docs/PRACTICES.md` P12's rule
+arriving again from a different direction: P12 is about a defect SLOWER than the suite, and these
+are defects the suite never had a clause for.
+
+**All five landed.** One stopped first on a question only the owner could settle — may
+`/src/libos/std.mjs` join `PROGRAM_IMPORTS`? — which was answered **NO**, and the answer plus a
+measurement taken afterwards decided the shape of item 4. §4 and §The symlink question carry it.
+
+### 1 · the desktop's icons were all generic pages — now they are PNG artwork through `DL_BLIT`
+
+**The defect.** `src/bin/files.mjs`'s `glyph()` drew exactly two shapes — a folder when `row.dir`,
+a notched page otherwise — and **never read `row.icon`**, which `makeRow` had resolved correctly at
+`:2701` and handed to nothing. **An M25 regression and not a pre-existing gap:** the deleted
+page-side `IconView` drew real art via `iconMarkup` from `src/wm/icons.mjs`
+(`bench/m25-grid/iconview.mjs:53,297` is the frozen evidence), and a process cannot emit SVG, so
+D43's switchover fell back silently.
+
+**What replaced it.** Eleven PNGs in the read-only base at **`/usr/icons`**, decoded in the process
+and blitted — **the thumbnail path reused and not a second one**: `bitmapFor` → `makeThumb` →
+`dataobj_create`/`set` → `encodeBlit`, unchanged. Measured on the bare URL:
+`{"blits": 4, "blitsUnbacked": 0}` on the desktop's own surface, and the four cells hash to **three
+distinct values** — `Icon=user-home` and `Icon=folder` both resolve to `WICON_FOLDER` through
+`std.ICON_BY_NAME`, which is the spec's own many-to-one, so three is the right number and four would
+be asserting something false.
+
+**`scripts/mkicons.py` IS THE ARTWORK AND THE PNGs ARE ITS OUTPUT**, because a committed binary has
+no diff: `--check` re-renders and compares bytes, and a hand-edited asset is a failing gate. It is
+stdlib-only — a scanline polygon fill at 3× downsampled by a box filter, and `zlib` for the IDAT —
+because a vector library would be a dependency to justify for eleven flat drawings. **The shapes
+are `src/wm/icons.mjs`'s own 48-unit viewBox coordinates**, so the taskbar's SVG and the desktop's
+pixels are one design by construction. Total **24,196 bytes** over 11 files, against the 1.6 MB the
+same art would have cost as `.rgba`, which the seed copies on every fresh volume.
+
+**`/usr/icons` AND NOT `/usr/share/icons`, WHICH IS MEASURED AND NOT A PREFERENCE.** The Icon Theme
+Specification's directory is `$XDG_DATA_DIRS/icons`, so this keeps the NAME and moves the PLACE —
+exactly as `/usr/skel` departs from `/etc/skel`, and for the same recorded reason: a new directory
+under `share/` SHIFTS that listing, `www/m10.html` drags a file out of it BY NAME and
+`www/m23.html` reads a thumbnail's pixels out of it BY CELL INDEX, and
+`src/kernel/providerfs.mjs` carries what that cost two registered checks the last time.
+
+**`ICON_ART_MIN = 48` IS DERIVED FROM THE VIEW TABLE AND NOT CHOSEN.** `view.icon` is 16 in Details,
+Small icons and List, and a `files` window in the DEFAULT mode creating **no data object** is
+load-bearing — `www/m10.html` reads the kernel's global `DataMgr.bytes` as its proxy for "the
+drop's payload was released", so artwork in Details would turn that clause red over a program
+behaving correctly. 48 is the smallest `view.icon` above that set. It is a SEPARATE test from
+`view.thumbs`, because `DESKTOP_VIEW` declares `thumbs: false` and has a 48 px icon: the desktop is
+precisely the mode that wants artwork and does not want a picture of every file's own bytes.
+
+**AN ARTWORK ICON IS COUNTED IN `drewIcons` AND NOT AS A THIRD CATEGORY**, which is a fix rather than
+a filing choice. R26's fallback clause is the arithmetic `drewPictures + drewIcons === shownRows`,
+asserted by `www/m23.html:1102` and `bench/m23-files/probe.py` — so a third kind would have broken a
+clause about blank cells. An artwork icon IS the type icon: it is the picture a row gets when its own
+bytes are not the picture. `account.iconArt.drew` is the second reading, and the one
+`--no-icon-art` moves to 0.
+
+**THE BUDGET IS CORRECTED AND NOT EXCEEDED.** `DOBJ_CAP` is a per-process count, so eleven icon
+payloads plus twenty-eight thumbnails is thirty-nine objects against a cap of thirty-two — and the
+symptom would be the next Copy answering `-EMFILE` because a reader scrolled. `fillThumbs`'
+eviction test now subtracts `artLive()`, so `THUMB_CAP` keeps its published value and its meaning
+and what gives way is a THUMBNAIL: an icon a reader can see is wanted by every frame and a
+thumbnail is wanted by this one. Measured on a stock desktop: four live artwork objects.
+
+**AND THE SECOND RENDERING IS A REAL COST, RECORDED RATHER THAN HIDDEN.** `src/wm/icons.mjs` goes on
+drawing the same eleven subjects as SVG for the taskbar, the start menu and the jump lists, where a
+DOM renderer wants a vector. One subject, two renderings, two media — the thing `CLAUDE.md`'s "one
+fact, one renderer" rule is about. It **replaces a worse duplicate rather than adding one**:
+`glyph()` was already a second, cruder drawing of the folder and the page, and it is still there as
+the fallback below `ICON_ART_MIN`. **Rejected:** fill-rect art in the process (blocky, and 256
+`DL_FILL_RECT`s where a blit is one op), and letting the shell draw icons over the process's canvas,
+which `WinHost.#surface`'s own docstring forbids and which partly reverts D43.
+
+**One thing in this slice was NOT in the brief and a reader reported it in the same breath: the
+labels read `text · 1 KB`.** That subtitle was gated on `view.lines > 1`, and `lines` is also how
+many label lines the CELL IS TALL — D43's amendment derives the desktop's 86 px pitch from
+`icon + 2 * LABEL_H + CELL_GAP`. **One knob, two behaviours**, which is what `CLAUDE.md` forbids. It
+is `sub` now, false on the desktop and true in the five modes Explorer draws it in.
+`src/libos/std.mjs`'s `FORMAT_BY_EXT` KEEPS its `desktop: DOBJ_TEXT` row, and that is the decision
+the brief asked for: that row is what gives a `.desktop` file a Type cell in Details and a format to
+be DRAGGED under, both of which are right for a launcher sitting in a folder. What was wrong was
+drawing it on a desktop, which is this flag and not that table.
+
+### 2 · `~` was `/usr/share` at the prompt — and THE BRIEF'S CAUSE WAS NOT THE CAUSE
+
+**The defect, as the owner measured it:** `pwd` → `/usr/share`, `echo ~` → `/usr/share`,
+`echo $HOME` → `/usr/share`, while `files` and the desktop were correctly in the session tree and
+`ls /Users` showed `Default/`. Split-brain.
+
+**THE BRIEF'S DIAGNOSIS WAS A HYPOTHESIS AND IT WAS WRONG.** It read: the volume is not fresh, so
+`maySeed` correctly declined (constraint 28), `HOME_DIR` did not exist yet, the directory is created
+LAZILY by `src/bin/desktop.mjs`'s `ensureDeskDir` after `sh` has cached the fallback — "the shell's
+home is racing a userland program's `mkdir`". Plausible, read out of the code, and **not what
+happens**. `docs/PRACTICES.md` P5 is the rule it broke, and P5 now carries it.
+
+**THE MEASURED CAUSE.** Instrumenting `defaultHome` in `src/bin/sh.mjs` on the bare URL, on a
+**fresh** volume whose seed RAN (`ran: true`, `dest: /home/nchafy`, so the home existed before any
+process):
+
+```
+DBG defaultHome raw=obj mode=16877 got={"dir":"/usr/share","home":false,"why":"/home/nchafy: EINTR"}
+DBG envp={}
+DBG sessionDir={"dir":"/home/nchafy","home":true,...} statType=object home=/usr/share
+```
+
+`std.sessionDir`'s `stat` answered **-EINTR** — and `sessionDir` read any negative as "there is no
+home". `-EINTR` is a NORMAL RETURN and not a verdict: `src/libos/syscall.mjs:200` says the entry
+check "INTERRUPTS rather than observes", so a pending signal bit returns -EINTR **without issuing
+the call**. That `stat` is among the first syscalls a freshly spawned process makes. The same call
+twenty lines later answered the directory. **No errno reached a reader, no refusal was recorded, and
+the suite was green.** `files` was right because its first syscall is elsewhere.
+
+**THE FIX IS `env.std.unInterrupted`, AND IT CLOSED A SEVEN-WAY DUPLICATION.** That helper was
+written out identically in `files`, `desktop`, `editor`, `imgview`, `paint`, `winopen` and `term` —
+**14 call sites** — and `sessionDir` is the eighth caller. The first reading of that number was
+THREE, from the three files that turned up in one grep, which is P9's own rule arriving again: a
+count of call sites is re-grepped and never cited. One retry and not a loop, which is the seven
+copies' own convention and what the measurement supports.
+
+**AND THE OWNER'S DECIDED ITEM LANDED ANYWAY, BECAUSE IT IS CORRECT AND IT IS NOT THIS FIX.**
+`ensureHome` in `src/kernel/seed.mjs` makes `HOME_DIR` exist on any mounted read-write volume,
+before any process can ask, reported in the boot report beside the seed as `fs.home`. **It is not a
+reseed and constraint 28 is untouched** — it installs nothing, touches nothing existing, and leaves
+a home that is already there exactly as it is, empty included. It runs **inside the `cfg.noSeed`
+branch's `else`** and not behind a test of its own, because `--negative no-seed` is the declared
+world with NO SESSION TREE and an empty home created there would make `std.sessionDir` answer
+`home: true` over a tree with nothing in it.
+
+**AFTER THE SEED AND NEVER BEFORE IT, and the margin is one entry.** Measured over the real
+`src/fs/vfs.mjs`: `rename` onto an EMPTY existing directory is **allowed**, and onto a NON-EMPTY one
+it is **ENOTEMPTY**. So a home made first survives only while it is empty — and the first thing
+`src/bin/desktop.mjs` does is `mkdir` a `Desktop` inside it. Running the seed first makes the
+question unaskable rather than answered by luck.
+
+### 3 · the home tree is `/home/nchafy`
+
+The owner objected that `/usr` and `/Users` are too similar — two characters apart, side by side at
+the root, and the one distinction D40 turns on — and chose the Linux answer with the leaf as a real
+username. `src/skel/` was already `/etc/skel`'s, so `/home` is the shape that was half shipped.
+
+**TWO CONSTANTS AND THEY MUST BE EQUAL:** `SEED_DEST` in `src/kernel/seed.mjs` and `HOME_DIR` in
+`src/libos/std.mjs`. `www/shell.mjs`'s `seedState` compares them on every boot and publishes
+`drifted`, and M26 adds a THIRD path to that check — `homeDrift`, the directory the kernel says it
+ENSURED against the same constant — so a rename that moved one of the three and not the others is
+caught whichever one was missed. **The leaf is a constant and not an account:** every process runs as
+uid 0 and `src/abi.mjs` has no user table, so nothing here models who is logged in.
+
+**WHAT HAPPENS TO AN EXISTING VOLUME, which is the question the brief flagged and the answer is NO
+MIGRATION.** A reader whose browser already holds a seeded volume has their tree at
+`/Users/Default`. After this change:
+
+- **Nothing is moved and nothing is deleted.** The old tree is still there, still writable, still
+  reachable by typing the path — `cd /Users/Default`, `files /Users/Default`.
+- `maySeed` declines (the volume is not fresh), so the base is **not** copied again. Constraint 28
+  holds.
+- `ensureHome` creates an **empty** `/home/nchafy`, and every program opens that. So the desktop is
+  empty, `~` is empty, and `src/bin/desktop.mjs`'s `mkdir` of `~/Desktop` succeeds and therefore
+  copies the skel into it — the reader gets the four shortcuts back and an otherwise bare home.
+- **A migration was considered and is NOT written.** Moving a reader's files is the silent data loss
+  constraint 28 is about wearing a tidy-up's apron: the kernel cannot tell a pre-M26 session tree
+  from a directory a reader made called `/Users/Default`, and a `rename` of one onto the other is
+  unrecoverable. If a migration is wanted it is a REQUEST a reader makes, not a thing a boot does,
+  and it has no design here.
+
+### 4 · a `.desktop` shortcut to a location is a symlink — **DONE, two of four, and the line between them was measured**
+
+The owner's words: *"these `.desktop` extensions should just be links to the actual folder/process,
+not a different extension"*. The spec agrees — freedesktop reserves `.desktop` for LAUNCHERS, an
+`Exec=` with arguments, while a shortcut to a location is a plain symlink — and this repository
+already prefers a symlink for a stored path (constraint 309, the Bin's origin record).
+
+| shown | what it is | why |
+| --- | --- | --- |
+| `Computer` | **symlink** -> `/` | a location, same filesystem |
+| `Home` | **symlink** -> the session's tree | a location, same filesystem |
+| `Programs` | `.desktop`, `Exec=files /usr/bin` | **a symlink across a mount point does not resolve (329)** |
+| `Recycle Bin` | `.desktop`, `Exec=files --bin` | a symlink would DANGLE on a fresh volume |
+
+**THE SYMLINKS ARE CREATED IN USERLAND, WHICH THE BRIEF ANTICIPATED AND THE MEASUREMENT CONFIRMED.**
+A LINK NODE CANNOT BE A MANIFEST ROW: `src/kernel/synth.mjs:138-145`'s `lstat` **throws EIO** on one
+by deliberate design — *"a generated filesystem grew a symlink but resolution was never taught to
+follow one"* — and `src/kernel/seed.mjs`'s `walkBase` puts anything that is neither a directory nor
+a regular file into `found.skipped`, which refuses the WHOLE seed. So `SKEL_LINKS` in
+`src/bin/desktop.mjs` creates them, under the same once-only `mkdir` gate the skel copy runs under:
+a reader who deletes `Computer` keeps it deleted (constraint 28).
+
+**`Programs` WAS A SYMLINK FOR ABOUT TEN MINUTES AND LOOKING AT THE DESKTOP IS WHAT UNDID IT.** The
+icon came out as a generic PAGE. Measured at a real prompt:
+
+```
+$ ls -l ~/Desktop        lrwxrwxrwx 1 0 0 1 Computer   lrwxrwxrwx 1 0 0 12 Home
+                         lrwxrwxrwx 1 0 0 8 Programs   -rw-r--r-- 1 0 0 83 recycle-bin.desktop
+$ ls ~/Desktop/Programs  ls: /home/nchafy/Desktop/Programs: ENOENT
+$ ls /usr/bin            cat clip ...
+$ cat /proc/mounts       provider /usr ro dev=5 ... opfs / rw dev=1
+```
+
+The link is there and its target lists; the link does not resolve. `src/fs/vfs.mjs` splices a
+target back into the path and keeps resolving **inside its own tree**, and `/usr` is another
+filesystem in the kernel's mount table — so the spliced `/usr/bin` is ENOENT on the journaled
+volume. `/` and the session's tree are both dev 1, which is why only that one was wrong. **That is
+constraint 329**, and it makes "a shortcut whose target is on another mount is a launcher" a design
+rule rather than a leftover. Teaching the path walk to cross a mount is a kernel change nobody has
+priced.
+
+**AND MAKING `Computer` A SYMLINK EXPOSED A DEFECT THAT WAS ALREADY THERE: A DESKTOP THAT
+NAVIGATES.** `activate` sends a directory row to `relist`, and the desktop window is a `files`
+window — so a double-click on `Computer` turned the wallpaper into a listing of `/`. Measured,
+because `check_m14` went BROKEN and its own evidence said so: the desktop drawing
+`['bench', 'dev', 'home', 'proc', 'tmp', 'usr']` beside a window titled `files — /`. A desktop has
+no Back button and no address strip — the chrome is suppressed (323) — so there is no way out of it.
+**IT WAS LATENT AND NOT INTRODUCED**: a plain FOLDER on the desktop reaches the same branch, and was
+unreachable only because the default desktop ships none. The `.desktop` launchers did the right
+thing by accident, since `Exec=files /` SPAWNS. `activate` now spawns for a directory OR a symlink
+to one whenever the process is the desktop — one branch, because one test covers both
+(constraint 330).
+
+**AND THE PROOF THAT FOUND IT COULD NOT SAY SO, WHICH IS A SECOND FIX.** `www/m14.html`'s `mouse`
+proof called `cellMid` on a null cell, so `FILES_METRICS.slotOfCell(null)` read `.run` of null and
+the PAGE DIED — the check reported BROKEN with a stack instead of a clause with evidence, and the
+page's own diagnosis channel (`evidence.resolved`, `evidence.grid`) never got out. The proof already
+guarded the same null forty lines up for `names[1]`; it guards this one now. That is harness honesty
+and not a weakened clause: the clause still fails, it just says what it saw.
+
+**WHAT A SYMLINK ROW LOOKS LIKE (constraint 328).** `makeRow` reads `S_IFLNK` off the `lstat` it
+already pays for, then spends one `readlink` and one following `stat` — for a link row and for no
+other row. The LABEL is the filename, because a symlink has no `Name`. The PICTURE is the target's,
+through `std.iconForPath(row.link, { isDir: row.linkDir })`, so `/` draws a computer via the one-row
+`ICON_BY_DIR` and the session tree draws a folder. The TYPE cell says **`LINK`** and not the
+target's kind: a reader deleting one needs to know it is a link, since `unlink` takes the link where
+`rmdir` would take the directory — which is also why **`row.dir` is deliberately NOT set for a
+symlink** and activation is a second branch rather than one widened condition.
+
+**THE `.desktop` MACHINERY IS UNTOUCHED, as the brief required.** `parseDesktopEntry`,
+`DESKTOP_ENTRY_EXT`, `ICON_BY_NAME`/`iconForName` and `src/bin/pkg.mjs`'s install into
+`usr/share/applications` all stay, and two real launchers still exercise the reader path.
+`FORMAT_BY_EXT`'s `desktop: DOBJ_TEXT` row stays too — §1 carries that decision.
+
+**THE QUESTION THAT BLOCKED THIS WAS ANSWERED `NO`, AND THE ANSWER IS RECORDED RATHER THAN OBEYED.**
+May `/src/libos/std.mjs` join `PROGRAM_IMPORTS`? No. The allowlist's value is not any single
+entry's safety — `std.mjs` takes `env` everywhere and closes over nothing, so no capability would
+have crossed — but that it has ONE entry and every addition is a reviewed decision, and a desktop
+shortcut's icon target is not worth spending that on. So `BIN_NAME`/`binDirIn` stay in
+`src/bin/files.mjs`, and `CLAUDE.md`'s known-second-copies note now carries **the reason** the move
+is not made instead of leaving it as a "not yet".
+
+### 5 · a file created in the desktop folder now appears, by polling
+
+**The defect, measured:** `touch <desktopdir>/hello-from-prompt.txt` at the prompt, then
+`INDEX.deskText()` at +5 s and +13 s — unchanged both times. Only F5 re-listed.
+
+**POLLING, because there is no watch syscall in this ABI** and adding one is an ABI change nobody
+has priced. `files` already has a `POLL_MS` loop, so the cost is one `lstat` per 200 ms against a
+`readdir` plus a rebuild.
+
+**THE CHEAP CHECK WAS MEASURED BEFORE IT WAS CHOSEN**, which is what the brief asked for. Over the
+real `src/fs/vfs.mjs` under plain node: a directory's `mtime` **MOVES** on every op that adds or
+removes a name — `applyOp`'s `stamp(dir)` is called by MKDIR, CREATE, SYMLINK, LINK, RMDIR, UNLINK
+and both sides of RENAME — and a directory's `size` **IS its entry count** (`VFS.#info`:
+`inode.type === DIR ? inode.entries.size : inode.size`). So one `lstat` answers it:
+
+```
+after mkdir   mtime 1000  entries 0
+after create  mtime 2000  entries 1
+after symlink mtime 3000  entries 2
+after unlink  mtime 4000  entries 1
+```
+
+**BOTH FIELDS AND NOT JUST THE STAMP:** `VFS.now()` is `Date.now()`, millisecond resolution, so a
+create and an unlink inside one millisecond leave the mtime where it was and the count separates
+them. **What neither catches is a rename WITHIN the directory in the same millisecond as nothing
+else**, said out loud rather than papered over: F5 is still there, and the honest fallback the brief
+names — compare the listing itself — costs a `readdir` per tick for a case a reader cannot produce
+by hand.
+
+**IT RE-READS ONLY WHEN THE STAMP MOVED.** `account.dirChanges` against `account.dirPolls` is the
+reading that tells a poll from a rebuild: a desktop that re-listed on every tick would rebuild its
+display list five times a second, which is the regression the brief names explicitly. **A GESTURE IN
+FLIGHT WINS AND THE STAMP IS NOT CONSUMED** — `reread` sets `editing = null` and calls `forgetMenu`,
+both of which it must, so firing mid-rename would take a reader's half-typed name away for something
+another process did. `account.dirDeferred` counts that, and the change arrives on the next quiet tick
+instead of being swallowed. **The stamp is taken where the ROWS ARE INSTALLED** (`commitRows`) and
+nowhere else, so it can never describe a listing the window is not showing.
+
+**THE DESKTOP ONLY, and the scope is deliberate.** A desktop is the window a reader leaves open while
+working somewhere else, which is the reported case. A folder window wants the same thing — Explorer
+does it — and the remaining cost is a behaviour change under twenty-odd registered checks that create
+files and then assert a listing. **Owed, not refused.**
+
+### 6 · the address trail drew a BACKSLASH — now it is a `/`
+
+The owner reported the trail reading `/ \ usr \ bin` and asked that the filesystem always use `/`,
+the explorer included. **It is a two-line drawing defect and no font was involved:**
+
+```js
+// THE SEPARATOR IS A CHEVRON OUT OF TWO FILLS ...
+fill(ops, seg.x + seg.w + 1, CRUMB_MID - 3, 1, 3, INK_DIM);   // upper stroke, x + 1
+fill(ops, seg.x + seg.w + 2, CRUMB_MID,     1, 3, INK_DIM);   // lower stroke, x + 2
+```
+
+Upper-LEFT to lower-RIGHT is a backslash. The comment said chevron; the arithmetic disagreed with
+it, and nothing asserted which character a reader saw.
+
+**IT IS A TEXT RUN NOW AND NOT CORRECTED STROKES**, for three reasons: `/` is the separator the
+PATHS use, so the trail and the typed path field — the same rectangle in two states — stop
+disagreeing; one glyph needs no hand-rolled geometry that can be wrong in a new way; and it is the
+character that was asked for.
+
+**THE WIDTH COMES FROM `MONO_ADVANCE_PER_PX`, WHICH IS THE OPPOSITE OF THE OBVIOUS SOURCE, AND THE
+FILE ALREADY ARGUES IT.** M19's advance table is the measured truth about glyph widths and is the
+wrong tool here: it is **indexed in SURFACE px**, and `MONO_ADVANCE_PER_PX`'s own docstring says a
+12 CSS px run is 24 surface px at dpr 2 and that "a MONO width does not move, so it can be a CSS-px
+constant". Every number in that block is CSS px, so asking the surface-indexed table there is the
+ratio-shaped error that cost M11, M12 and M16. `crumbSegments` sizes the segment boxes with the
+same constant one function away, so the separator and the boxes are one arithmetic (constraint 331).
+
+**NO SEGMENT MOVED.** `crumbSegments` leaves a `CRUMB_PAD` gap between boxes and the glyph is
+centred in it, so `crumbHit` — its declared inverse — needed no edit, and a separator is NOT a row
+of `account.crumbs`, which is the list a press indexes and which five drivers read.
+
+**WHERE IT IS ASSERTED, AND IT MOVED ONCE DURING THE WORK.** `check_m23`'s `shell` proof, which
+already opens a real `files` window and already reads its crumb runs against `crumbSegments`: two
+clauses, `the separator between trail segments is a slash` and `and the trail carries no backslash`.
+The expected band is DERIVED — each label with a `/` between consecutive pairs — and the comparison
+is ORDERED, because the root segment's own label is also `/` and a count would pass for a trail with
+nothing between the names. It was first written on `bench/m26-desktop/probe.py`; reading it there
+cost a tenth window on a nine-window desktop and the renderer was lost part way through it twice,
+so it went where the strip was already being read.
+
+**AND THE BAND SELECTOR WAS WRONG TWICE BEFORE IT WAS RIGHT, both caught by the run and not by
+argument.** Picking the smallest `y` returned `['Large icons · sorted by Name']` — the mode strip —
+and bounding by `CRUMB_TOP`..`CRUMB_TOP + CRUMB_H` alone returned
+`['/', '/', 'usr', '/', 'share', 'Search']`, because the search field's placeholder shares that
+baseline by design. The selector now also bounds x by `wCss - SEARCH_W - VIEWBTN_W`, which is the
+bound `crumbSegments` lays the trail out inside — the program's own number, not this page's.
+
+### What is proved, and where
+
+| Reading | Where | Result |
+|---|---|---|
+| every registered check, PER CHECK | `scripts/check.py --only <name>` x31 | **31 of 31 ok, 1288 expectations, every count = its floor** |
+| every registered check, INVERTED | `--only <name> --prove-failure invert` x31 | **31 of 31 inverted, 1288 fired, every count = its floor** |
+| sixteen negative controls, each alone | `scripts/check.py --negative <c>` | every one "as required", each moving its declared subset |
+| the bare URL: icons, `~` at a real prompt, a touched file | `python3 bench/m26-desktop/probe.py` | **7 of 7** |
+| ...and `--control no-icon-art` | same | moves exactly `iconsArePictures`, `iconsDiffer` |
+| ...and `--control no-dir-poll` | same | moves exactly `touchedFileAppears` |
+| ...and `--prove-failure` (both) | same | moves exactly those three; exit 0 |
+| the trail's separator, registered | `scripts/check.py --only m23` | 47 expectations; band `['/', '/', 'usr', '/', 'share']` |
+| the artwork matches its generator | `python3 scripts/mkicons.py --check` | 11 of 11; a flipped byte exits 1 |
+| the home report and the desktop's blits | `scripts/check.py --only landing` | 22 expectations (was 20) |
+| the desktop's role and its one renderer | `bench/m25-role/probe.py` | 30 of 30; `--prove-failure` exits 4, refusal intact |
+| the arranged grid under node | `bench/m25-arrange/probe.mjs` | 37 of 37 |
+| four icons opened in a second engine | `bench/shell-landing/firefox-landing.py` | green, all four, `Computer` opening a NEW window |
+
+**THE SWEEP WAS PER CHECK AND A WHOLE-SUITE RUN IS STILL OWED, which is a statement about this
+machine and not about the tree.** Four attempts at `scripts/check.py` with no `--only` were killed
+part way through, and a killed harness ORPHANS — it goes on driving Chrome, so the runs after it
+report *"the channel to the page failed"* at ever shorter times (9 s, 4 s, 0.41 s) and read exactly
+like a page defect getting worse. Killing the orphan freed 48,000 pages and the same check came out
+ok in 8 s; `CLAUDE.md` §Verification carries the rule that came out of it. **What a per-check sweep
+cannot see is P11's own variable — ORDER and shared state**, one browser and one OPFS with
+thirty-one checks navigating into it in sequence. The whole-suite run remains the first thing to do
+on a quieter machine.
+
+**`bench/m26-desktop/probe.py` IS THE GATE THE BRIEF ASKED FOR AND THE REGISTERED SUITE CANNOT BE.**
+`www/index.html` reads no query string by design (constraint 283), so a control there cannot be a
+parameter: the two controls are served as a **patched `/www/shell.mjs`**, which is
+`bench/m19-hover/`'s pattern. **Item 5's owed clause and its negative control live here and not in
+`scripts/check.py`**, because the clause needs a file created by another process at a real prompt and
+the landing page carries no harness to drive one — a registered version is owed.
+
+**AND THE FIRST SPELLING OF THE ICON CLAUSE WAS WRONG IN A WAY ONLY THE CONTROL COULD SHOW.** It
+hashed the whole CELL, and a cell holds the LABEL — so four cells hash to four distinct values
+whatever is drawn above them, and with `--no-icon-art`, where all four marks are the same notched
+page, the clause still passed. It samples the picture's own region now, and `Default` and `Programs`
+hash IDENTICALLY, which is the design.
+
+### What this slice cost two existing checks, and neither was a defect in them
+
+**`check_m19a`: six clauses, all COUNTS.** `USR_ENTRIES` went from 45 rows to **56** (eleven PNGs),
+so `BASE_FILES` 45 → 56, `BASE_DIRS` gained `icons` (six top-level directories),
+`BASE_TOP_ENTRIES` 42 → **53** (bin 34, icons 11, include 1, lib 2, share 4, skel 1, derived with
+`node --experimental-loader ./bench/m20-verbs/loader.mjs` over the manifest) and `SEED_DIRS` 9 →
+**10**. Measured seed report on a fresh volume: `dirs: 10, files: 56, bytes: 1079343, chunks: 65,
+ms: 169`. Three labels in `scripts/check.py` carried numbers that had already gone stale once and are
+now phrased without them.
+
+**`check_m23`: one clause, and it was an ASSUMPTION the artwork falsified.** `www/m23.html`'s
+thumbnail loop iterated **every blit** in the batch and compared it against `logo.rgba` — true while
+the only blits were thumbnails. In Large icons (`icon: 96`) the type icons are blitted too, so it
+reported `got: 0, want: 1251727615` at `dx: 36`, an offset no 32-px thumbnail even has. The
+discriminator is the extent `FILES_METRICS.thumbFit` names for the ground-truth file — the program's
+own exported function over a reading the page already had, so it is not a new constant: the logo is
+16×16 and its payload at a 96 CSS px cell and dpr 2 is 32×32 (only shrinking is a fit), while the
+artwork's 192×192 source comes out 192×192. `run.artBlits` counts the ones skipped, because "the
+icons were also drawn" is a fact a reader of that proof needs.
+
+### Two findings the CONTROLS produced, which is what they are for
+
+**1 · `--negative no-skel` STOPPED BEING ABOUT AN EMPTY DESKTOP, and the gate said so rather than
+passing.** `~/Desktop` has two installers since this milestone — `copySkelDesktop` for the
+`.desktop` launchers and `linkSkelDesktop` for the location symlinks — and the control patched only
+the first. Measured: `drawn: ['Computer', 'Home']`, `missing: ['Programs', 'Recycle Bin']`,
+`blits: 3 of 4`, and `the desktop drew its own icons onto a surface` **legitimately held** over a
+desktop with two icons on it. The harness reported *"1 expectation(s) about the control itself
+unmet. The harness has not been shown capable of failing here."*
+
+**THE WORLD WAS RESTORED RATHER THAN THE DECLARATION NARROWED**, which is the choice P3 leaves open
+and the one that keeps the control's subject: `/etc/skel`'s job is *what a new reader's desktop
+starts with*, and a control that suppressed half of it would be about half a question. The patch is
+two chained `_patch_tree` calls over one file now, each with its own asserted anchor, and the
+`failed`/`held` sets are **unchanged from before M26** — 3 red and 19 intact.
+
+**2 · THE `/usr` MOUNT IS ATOMIC OVER 25% MORE OBJECTS, AND THAT SHOWED UP AS A FLAKE.** `m5` came
+out FAIL once with `{'why': '/usr/bin: ENOENT'}` and its INVERSION hit the same thing; both passed
+on a re-run. `mountProvider` reads EVERY manifest object by range at boot and **one failure refuses
+the whole mount** — which is M3's control 2 working as designed — and `USR_ENTRIES` went from 45
+rows to **54**, so there are nine more fetches that must all succeed before `/usr` exists. On a
+loaded machine that is a real increase in exposure. **It is recorded and not fixed here**: the
+alternatives are a lazy per-object fetch, which gives up the atomicity the mount is built on, or a
+retry inside `readRange`, and neither is this milestone's to choose.
+
+### An intermittent, RECORDED and not re-run to green (`docs/PRACTICES.md` P11)
+
+**`syscall` (m0), clause `no error or lost-reply path`, in the INVERT phase of a full
+`--prove-failure` run.** The inverted form PASSED, which means the plain expectation was false:
+
+```
+timedOutButReplied: 1     (badCallId 0, lateReply 0, dropped 0, rlenFault 0,
+                           hostGone 0, timedOut 0, seqSkip 0)
+```
+
+The signature, written down before the run was repeated:
+
+| reading | result |
+|---|---|
+| plain full suite, same tree, minutes earlier | **31 of 31**, `syscall` ok at 1.75 s |
+| `--prove-failure`, full, same tree | `inverted 30` — `syscall` FAIL at **3.21 s** |
+| `--only syscall --prove-failure` | **31 inverted, all failed** at 1.87 s — DOES NOT REPRODUCE |
+| `--prove-failure`, full, tree differing by four comment/guard edits | `inverted 31`, all 31 inverted |
+
+**It is not this slice's subject.** `timedOutButReplied` is the syscall channel's park and re-arm
+accounting (`src/libos/syscall.mjs`), and nothing in M26 touches that file, the kernel's reply path
+or `www/m0.html`. **The variable is ORDER or shared state and not duration**, which is the shape
+P11 already records for `m7`, `m23` and `m16`: the invert phase runs `syscall` second, after `boot`,
+in a Chrome that has been serving this suite for hours. It is a FOURTH entry under that rule and the
+honest statement is that **HEAD plus this slice is not 31-of-31-inverted on every run of this
+machine** — which P11's `m16` row already says about HEAD alone.
+
+### A pre-existing finding, verified against pristine HEAD
+
+**`bench/m20-verbs/probe.mjs` and `bench/m21-files/probe.mjs` do not run, at `b043b3d`, and have not
+since M23.** Both throw `TypeError: Cannot read properties of undefined (reading 'findIndex')`.
+Reproduced on a `git archive` of HEAD into a clean directory, so it is not this slice's:
+
+```
+DRIVE RETURNED: {"account":{}, ...}
+```
+
+`bench/m20-verbs/probe.mjs:412` is `const account = runFiles(env);` and `files`' `run` became
+**async** in M23 ("M23 MADE THIS ASYNC, AND THE REASON IS A MEASUREMENT"), so `account` is a
+**Promise** and every clause reads a field off it. `docs/PRACTICES.md` P7: stale as a RIG, numbers
+good. Both are listed in `CLAUDE.md`'s §Running it block as things to run. Not fixed here — the
+callers are ~100 synchronous clauses in each — and recorded where a reader meets it.
+
+### What is owed
+
+1. **The symlink question below.** Item 4 is unbuilt.
+2. **A registered clause and control for the directory poll.** `bench/m26-desktop/probe.py` has both;
+   `scripts/check.py` has neither, because the landing page carries no harness and `www/m25.html`
+   would need a second process (P4's hazard).
+3. **The folder window does not poll.** Only `--desktop` does. Explorer refreshes a folder too.
+4. **The two stale bench rigs above.**
+5. **An existing volume's old tree at `/Users/Default` is reachable and unlisted.** Nothing points a
+   returning reader at it.
+
+### The symlink question, as it was handed back (kept because the answer is only legible beside it)
+
+The owner's words: *"these `.desktop` extensions should just be links to the actual folder/process,
+not a different extension"*. **They are right and the spec agrees** — freedesktop reserves
+`.desktop` for LAUNCHERS and a shortcut to a location is a plain symlink — and this repo already
+prefers symlinks for exactly this reason (constraint 309).
+
+**THE BLOCKER IS NOT "CAN THE BASE SERVE A SYMLINK". That part is measured and answered: it cannot,
+and the brief's own fallback applies.** `src/kernel/synth.mjs:138-145`'s `lstat` **throws EIO** on a
+LINK node by deliberate design — *"a generated filesystem grew a symlink but resolution was never
+taught to follow one"* — and `src/kernel/seed.mjs`'s `walkBase` puts anything that is neither DIR nor
+FILE into `found.skipped`, which **refuses the whole seed**. So the skel copy would create the
+symlinks, which `copySkelDesktop` already runs under the `mkdir` gate, and that is fine.
+
+**THE BLOCKER IS THE RECYCLE BIN'S TARGET, AND IT IS ONE QUESTION:**
+
+> **May `/src/libos/std.mjs` be added to `PROGRAM_IMPORTS` in `src/kernel/exec.mjs`?**
+
+Why that is the whole of it:
+
+- The four targets are `/`, the home dir, `/usr/bin`, and **the Bin**. The brief says of the fourth:
+  *"via `binDirIn` — ASK, never spell `$Recycle.Bin`"*. `CLAUDE.md`'s own table says the same, and
+  says the one definition "would have to be in `src/libos/std.mjs`".
+- A symlink needs a **literal** target, so `src/bin/desktop.mjs` — which creates the skel's files —
+  needs the Bin's PATH. Today it publishes `["files", "--bin"]` and names a LOCATION, which is why it
+  needs no copy.
+- Moving `BIN_NAME`/`ORIGIN_SUFFIX`/`binDirIn`/`originRecordOf` to `src/libos/std.mjs` is the move
+  `CLAUDE.md` prescribes, and it would close a known-second-copy row. **But `FILES_METRICS` must go
+  on exporting them** — `www/m21.html`, `www/m25.html`, `bench/m21-bin/firefox-bin.py`,
+  `bench/m25-grid/firefox-desk.py` and `bench/m21-files/probe.mjs` all ask `FILES_METRICS.binDirIn`
+  — and `FILES_METRICS` is frozen at MODULE scope, where `env.std` does not exist.
+- **So `src/bin/files.mjs` would have to import `/src/libos/std.mjs` statically, and it may not.**
+  `src/kernel/exec.mjs:42` is `PROGRAM_IMPORTS = Object.freeze(["/src/abi.mjs"])`, matched by
+  EQUALITY, and `linkProgram` returns `{code: null, unlinkable: <specifier>}` for anything else —
+  so the program would answer **-ENOEXEC and not start**. That is M6's trust-boundary allowlist, and
+  changing it is the owner's call and not a delegate's (`docs/PRACTICES.md` P10).
+
+**What the answer buys, either way:**
+
+- **YES** → the move happens, item 4 lands whole, and the three `BIN_DIR = "/usr/bin"` copies in
+  `sh`, `desktop` and `files` become closable too. It grants a program **no new capability**: every
+  function in `std.mjs` takes `env` and closes over nothing (that file's own header), and a program
+  already receives the entire namespace as `env.std`. `src/libos/process.mjs` already imports it, so
+  the entry satisfies `PROGRAM_IMPORTS`' own stated requirement and costs no extra fetch.
+- **NO** → three of the four become symlinks and the **Recycle Bin stays a published
+  `WITEM_DESKTOP` row with `["files", "--bin"]`**, which is what it is today. There is a real
+  argument for that on the merits rather than as a consolation: a symlink to the Bin on a fresh
+  volume is **dangling** — the Bin is created by the first delete — and `files` deliberately treats
+  an absent Bin as an empty one (`src/bin/files.mjs:2750`, found by
+  `bench/shell-landing/firefox-landing.py` reporting `Recycle Bin 4->4 NOTHING`). Windows 7's Recycle Bin
+  is a shell namespace object and not a file either. The cost is that it is not renameable or
+  deletable, and that the skel ships three symlinks and one `.desktop` file.
+
+**ANSWERED `NO`, 2026-12-04.** Three symlinks became TWO once constraint 329 was measured, and the
+Bin kept its launcher for the dangling reason above. Nothing was guessed and nothing was half-built:
+the stop produced an answer, the answer produced a measurement, and the measurement moved one more
+shortcut back to a launcher than the answer had asked for — which is recorded in §4 rather than
+quietly absorbed.
+
 ---
 
 ## Open experiments

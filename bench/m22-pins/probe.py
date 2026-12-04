@@ -72,7 +72,7 @@ def pins_path() -> str:
     """The pin file's path, derived from the two definitions that make it.
 
     `HOME_DIR` is `src/libos/std.mjs`'s and `PINS_LEAF` is `src/bin/desktop.mjs`'s. A probe that
-    wrote `/Users/Default/.taskbar-pins` would be a third copy, and the drift CLAUDE.md predicts
+    wrote `/home/nchafy/.taskbar-pins` would be a third copy, and the drift CLAUDE.md predicts
     for that is this probe `cat`ing a file nothing writes and reporting an empty list as a defect.
     """
     home = re.search(r'HOME_DIR\s*=\s*"([^"]+)"',
@@ -313,7 +313,7 @@ def run(headed: bool, control: bool) -> dict:
 
 def has(text: str, name: str) -> bool:
     """Is `name` a LINE of the file's contents on screen? A substring test would accept the echoed
-    `cat /Users/Default/.taskbar-pins` itself, which contains no program name but would accept one
+    `cat /home/nchafy/.taskbar-pins` itself, which contains no program name but would accept one
     a longer name contained."""
     return any(line.strip() == name for line in (text or "").splitlines())
 

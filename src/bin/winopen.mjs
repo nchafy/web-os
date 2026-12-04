@@ -73,11 +73,10 @@ function describe(ev) {
   return name;
 }
 
-function unInterrupted(call) {
-  const first = call();
-  if (first !== -EINTR) return first;
-  return call();
-}
+/* M26. `unInterrupted` MOVED TO `src/libos/std.mjs` — it was written out identically in SEVEN
+ * programs, and `std.sessionDir` became the eighth caller as a DEFECT rather than as tidiness: that
+ * function read a first-syscall -EINTR as "there is no home directory" and sent every shell to the
+ * read-only base. One definition, `env.std.unInterrupted`. */
 
 export function run(env) {
   const argv = (env.argv || []).map(String);
@@ -206,7 +205,7 @@ export function run(env) {
     const set = [...held.keys()].map((fd) => ({ fd, events: POLLIN }));
     if (pipeRead >= 0) set.push({ fd: pipeRead, events: POLLIN });
     account.polls += 1;
-    const r = unInterrupted(() => env.tty.poll(set, POLL_MS));
+    const r = env.std.unInterrupted(() => env.tty.poll(set, POLL_MS));
     if (typeof r === "number") {
       if (r === -EINTR) { account.why = "interrupted"; break; }
       account.why = `poll: ${env.std.errnoName(r)}`;

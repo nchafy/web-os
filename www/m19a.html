@@ -111,8 +111,13 @@ const BASE_SOURCE = '/usr/share/logo.rgba'
  *  FOUR UNTIL THE DESKTOP'S SHORTCUTS BECAME FILES. `skel` is the fifth — `/etc/skel`'s job at the
  *  top of the base, because there is no `/etc` here — and it is at the TOP rather than under
  *  `share/` because a row under `share/` shifts that directory's listing and two registered checks
- *  sample it (`src/kernel/providerfs.mjs` carries what the shift cost them, measured). */
-const BASE_DIRS = Object.freeze(['bin', 'include', 'lib', 'share', 'skel'])
+ *  sample it (`src/kernel/providerfs.mjs` carries what the shift cost them, measured).
+ *
+ *  `icons` IS THE SIXTH (M26), and it is at the top for EXACTLY the reason `skel` is — the Icon
+ *  Theme Specification's own directory is `$XDG_DATA_DIRS/icons`, and a `share/icons` row would
+ *  have shifted `/usr/share` under the two checks that sample it by name and by cell index. It
+ *  holds the eleven PNGs `src/bin/files.mjs` blits as type icons (`std.ICON_ART`). */
+const BASE_DIRS = Object.freeze(['bin', 'icons', 'include', 'lib', 'share', 'skel'])
 /**
  * HOW MANY FILES THE BASE HAS, and it is the ONE figure written here as a literal: it is
  * `USR_ENTRIES.length` in `src/kernel/providerfs.mjs`, which is a manifest a milestone adds a row
@@ -127,7 +132,7 @@ const BASE_DIRS = Object.freeze(['bin', 'include', 'lib', 'share', 'skel'])
  * asserted against TWO independent readings instead: a walk of the base inside a real process,
  * and a `stat` of all 39 paths, with the chunk count derived from those sizes and `MAX_INLINE`.
  */
-const BASE_FILES = 45
+const BASE_FILES = 54
 /* 39 UNTIL M24 ADDED TWO ROWS to `USR_ENTRIES`: `bin/pkg`, the installer, and
  * `share/archives/hello_1.0-1.deb`, the sample package it installs. 41 UNTIL THE DESKTOP'S
  * SHORTCUTS BECAME FILES, which added `skel/Desktop/`'s four `.desktop` entries — the skel
@@ -147,9 +152,16 @@ const BASE_FILES = 45
  * `BASE_FILES` still gates the two RECURSIVE readings, `chunksDerived` and `identical`.
  *
  * Measured with `node --experimental-loader ./bench/m20-verbs/loader.mjs` over `USR_ENTRIES`:
- * bin 34, include 1, lib 2, share 4, skel 1.
+ * bin 34, icons 11, include 1, lib 2, share 4, skel 1. (It read `42` before `icons/`, and `53`
+ * before M26 took three `skel/Desktop` rows out.)
+ *
+ * **53 AGAINST 54 FILES, AND THE GAP IS `skel/Desktop` HOLDING TWO ROWS.** M26 took two of the
+ * four `.desktop` entries out — `Computer` and `Home` are symlinks `src/bin/desktop.mjs` creates,
+ * which cannot be manifest rows (constraint 329 and `synth.mjs`'s LINK throw) — and left
+ * `programs.desktop` and `recycle-bin.desktop`, which are real launchers. A one-level `ls` counts
+ * `skel/Desktop` as ONE row whatever it holds, which is the whole reason these are two constants.
  */
-const BASE_TOP_ENTRIES = 42
+const BASE_TOP_ENTRIES = 53
 /** `/Users`, the staging root, the base's five, `share/archives`, and `skel/Desktop`. The seed
  *  never creates `SEED_DEST` itself — the rename makes it, which is what makes its appearance the
  *  signal the copy is whole.
@@ -161,7 +173,10 @@ const BASE_TOP_ENTRIES = 42
  *  NINTH ARE `skel` AND `skel/Desktop`, where the desktop's four shortcuts live — and they are at
  *  the top of the base rather than under `share/` because of exactly the shift the sentence above
  *  describes, which this time also cost `check_m23` a thumbnail. */
-const SEED_DIRS = 9
+/* THE TENTH IS `icons` (M26), the base's artwork directory — the PNGs the file manager blits as
+ * type icons. It is a top-level directory of the base for the reason the eighth and ninth are:
+ * a row under `share/` shifts a listing two registered checks sample. */
+const SEED_DIRS = 10
 /** A path nothing in the base has, used for the create that must land in the copy and the create
  *  that must be refused in the base. */
 const PROBE = 'm19a-probe.txt'

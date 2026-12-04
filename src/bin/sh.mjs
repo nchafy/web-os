@@ -44,7 +44,7 @@ const defaultPath = (env) => {
  *
  * `std.sessionDir` IS THE ONE FUNCTION THAT CHOOSES IT, and this asks rather than naming
  * `HOME_DIR`: it answers the session tree when there is one and the read-only base when there is
- * not, and it says `why`. A shell that spelled `/Users/Default` here would be a second definition
+ * not, and it says `why`. A shell that spelled `/home/nchafy` here would be a second definition
  * of where a session lives, and would hand a reader a `~` that does not exist on a volume whose
  * seed never ran.
  */

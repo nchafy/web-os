@@ -114,10 +114,21 @@ ORDER REQUIREMENT — that `files` must surface before taking the desktop role �
 written into `MILESTONES.md` AND into a code comment, and was an artifact of a bench page that had
 not installed the shell's stylesheet. All three were reported before they were run.
 
+**AND A FOURTH, 2026-12-03, WHICH IS THIS RULE ARRIVING INSIDE A DELEGATION BRIEF.** The M26 brief
+told a delegate, as established fact, why `~` read `/usr/share`: the volume is not fresh, `maySeed`
+correctly declined, `HOME_DIR` did not exist yet, and the lazy `mkdir` in `src/bin/desktop.mjs`
+races `src/bin/sh.mjs`'s cached home. Plausible, read out of the code, and **wrong**. Measured by
+instrumenting `defaultHome` on the bare URL: `std.sessionDir`'s `stat` answered **-EINTR** on the
+process's first syscall and `sessionDir` read that as "there is no home" — on a volume whose seed
+had just RUN, so the directory existed throughout (constraint 325). The delegate built the decided
+fix anyway, because it is correct and wanted, and it would not have fixed the symptom. **A brief's
+CAUSE is subject to this rule exactly as a report's is** — P9 requires a brief's claims be checked
+against the code, and a claim about BEHAVIOUR has to be run.
+
 **Stale when:** never, while the project has a harness. This is `CLAUDE.md`'s "Measure it" applied
 to what is said rather than to what is built.
 
-**Added:** 2026-12-02.
+**Added:** 2026-12-02. Amended 2026-12-03 with the fourth incident, inside a brief.
 
 ## P6 — The second engine is asked BEFORE a design rests on a capability
 
@@ -235,6 +246,13 @@ their full-suite failure, so the usual contention test said the wrong thing each
   suites, one red. Unexplained, recorded in `MILESTONES.md` §M25.
 - `m16` failed on `bad: select` in a full suite over a **pristine `git archive` of HEAD** and passed
   under `--only m16` on that same copy. So HEAD itself is not 31/31 on every run of this machine.
+- `syscall` (m0) failed on `no error or lost-reply path` in the INVERT phase of a full
+  `--prove-failure` at 3.21 s, with `timedOutButReplied: 1` and every other counter 0, and came out
+  **31 inverted, all failed** under `--only syscall --prove-failure` at 1.87 s. 2026-12-04, during
+  M26, whose change touches neither `src/libos/syscall.mjs` nor the kernel's reply path. The plain
+  phase of the same tree was 31 of 31 minutes earlier. A FOURTH under this rule, and the first in
+  the inverted phase — which matters, because the inversion is the half that proves a check can
+  fail, so an intermittent there is an intermittent in the thing that measures the measurements.
 
 The variable in all three is ORDER or shared state, not duration — one browser, one origin, one
 OPFS, thirty-one checks navigating into it in sequence.
@@ -276,6 +294,28 @@ hard shape as well as the easy one — a declared parameter that is ignored, whi
 
 **Stale when:** the suite gains a check class that can advance or fake a clock, so a program's own
 ceiling is inside the reach of a run.
+
+**Added:** 2026-12-03.
+
+## P13 — THE TREE MUST NOT BE EDITED WHILE THE SUITE IS RUNNING
+
+No file the suite serves MUST be edited between the start and the end of a `scripts/check.py` run.
+A run that overlapped an edit MUST be discarded and re-run, and MUST NOT be reported as a baseline.
+
+**Why:** `scripts/serve.py` reads from disk PER REQUEST and sends `Cache-Control: no-store` (which
+is P1's and P2's whole subject from the other side), and a full run issues ~17,000 of those requests
+over about seven minutes. On 2026-12-03 a baseline run was started and the tree was edited while it
+ran; `m24` and `m25` came back **BROKEN** with `kernel: panic: boot: ReferenceError: ensureHome is
+not defined` — a half-applied edit, served to a page mid-run, and reported as a harness fault. The
+run cost seven minutes and established nothing, which is worse than not running it: the one thing a
+baseline is for is being trusted later.
+
+**NOT what it covers.** It is not about speed and not about contention (that is P11). The failure is
+that the artifact under test CHANGED DURING THE MEASUREMENT, so the run describes no tree.
+
+**Stale when:** the suite snapshots the tree it serves — a `git archive` into a temp root per run,
+which `docs/PRACTICES.md` P11's own `m16` entry already does by hand — so an edit during a run
+cannot reach it.
 
 **Added:** 2026-12-03.
 

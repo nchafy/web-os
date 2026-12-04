@@ -267,17 +267,43 @@ export function seedState(up, say = () => {}, report = null) {
   const seed = (up && up.fs && up.fs.seed) || null;
   const dest = (seed && seed.dest) || null;
   const drifted = Boolean(dest) && dest !== HOME_DIR;
+  /* M26. AND THE HOME DIRECTORY'S OWN REPORT, which is a SECOND field and not part of the seed's.
+   *
+   * THE SEED RUNS ONCE PER VOLUME AND THE HOME IS ENSURED ON EVERY WRITABLE BOOT, so "nothing was
+   * copied" and "there is nowhere to open" are two states — and the volume a reader comes back to
+   * reports the first and must not report the second. The defect this carries out of the kernel:
+   * `maySeed` correctly declines on a volume that is not fresh (constraint 28), so before M26 the
+   * home was created LAZILY by `src/bin/desktop.mjs` and `src/bin/sh.mjs` — which resolves its home
+   * ONCE at startup — had already fallen back to `BASE_DIR`. `pwd` read `/usr/share` while the file
+   * manager was in the session tree, measured at a real prompt.
+   *
+   * `homeDrift` IS CHECKED FROM THE OTHER END THAN `drifted`. That one compares the SEED's
+   * destination with `HOME_DIR`; this compares the directory the kernel says it ensured with the
+   * same constant, so a rename that moved one of the three and not the others is caught whichever
+   * one was missed. */
+  const home = (up && up.fs && up.fs.home) || null;
+  const homeDrift = Boolean(home && home.dir) && home.dir !== HOME_DIR;
   const why = !seed
     ? "the kernel reported no seed at all"
     : (drifted
       ? `the kernel seeded ${dest} and userland opens ${HOME_DIR}: every program is pointed at a `
         + "directory the seed did not create"
-      : "");
+      : (homeDrift
+        ? `the kernel ensured ${home.dir} and userland opens ${HOME_DIR}: every program will `
+          + "resolve ~ to a directory nothing created"
+        : ""));
   if (why) {
     say(`SEED: ${why}`);
     if (report && Array.isArray(report.notes)) report.notes.push(`seed: ${why}`);
   }
-  return { seed, dest, home: HOME_DIR, drifted, why };
+  /* A HOME THAT COULD NOT BE MADE IS SAID SEPARATELY FROM A DRIFT, because it is a different
+   * failure with the same symptom: every program falls back to the read-only base and nothing is
+   * refused anywhere. It is not folded into `why` above, which is the DRIFT's field. */
+  if (home && home.why && !home.existed && !home.made) {
+    say(`HOME: ${home.dir || HOME_DIR} was not created — ${home.why}`);
+    if (report && Array.isArray(report.notes)) report.notes.push(`home: ${home.why}`);
+  }
+  return { seed, dest, home: HOME_DIR, drifted, homeReport: home, homeDrift, why };
 }
 
 /* ---- the assembly -------------------------------------------------------------------------- */
@@ -629,6 +655,15 @@ export function sayState({
         + (s.why ? `; ${s.why}` : "")
       : `did not run — ${s.why || "no reason given"}`}`
       + (s.partial ? `; a half-copy is at ${s.partial}` : ""));
+  }
+  /* M26. AND THE HOME DIRECTORY, ON ITS OWN LINE, for the seed line's reason: in a second engine
+   * the log is the only channel, and a home that was not created looks from the outside exactly
+   * like one that was — every program simply opens the read-only base. */
+  if (seed && seed.homeReport) {
+    const h = seed.homeReport;
+    say(`home:     ${h.dir || "(none)"} — ${h.made
+      ? "created by this boot"
+      : (h.existed ? "already there" : `NOT CREATED: ${h.why || "no reason given"}`)}`);
   }
   /* TWO LINES BECAUSE TWO PROCESSES (M25). The DOCK's number is a row count and the DESKTOP's is
    * what it DREW, and neither answers for the other — a dock publishing twenty rows beside a

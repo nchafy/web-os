@@ -316,7 +316,7 @@ function pBuiltins(env) {
    * where a session lives, and chdirs there at startup as every terminal on every Unix does.
    *
    * THE EXPECTATION ASKS `sessionDir` RATHER THAN SPELLING THE PATH, because a clause that wrote
-   * `/Users/Default` would be a second definition of it — and would go green on a volume whose
+   * `/home/nchafy` would be a second definition of it — and would go green on a volume whose
    * seed never ran, where the honest answer is the read-only base. */
   const home = env.std.sessionDir(env).dir;
   add("pwd prints the working directory, which is HOME", runSh(env, "pwd").output, `${home}\n`);

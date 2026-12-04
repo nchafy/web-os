@@ -411,7 +411,7 @@ function drive(fs, data, argv, script, opts = {}) {
   return { account, win, stdout: out.join("") };
 }
 
-const HOME = "/Users/Default";
+const HOME = "/home/nchafy";
 
 /** A fresh tree per section, because a verb that ran in the section above is state this one did not
  *  ask for. Three files and a folder: enough for a range, a sort and a non-empty rmdir. */

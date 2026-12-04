@@ -3303,9 +3303,9 @@ are SwiftShader at 60 Hz, not Aero**, and are quoted only as ratios at equal are
     **THE DESIGN THAT ENCODES THE ORIGIN INTO THE BIN ENTRY'S FILENAME IS REJECTED, AND IT IS THE
     ONLY ONE WITH NO HALF-STATE AT ALL** — one record, 1,504 cases, nothing reachable but `complete`
     and `nothing`. `NAME_MAX = 255` kills it: an escaped byte costs three, so the longest path that
-    is **guaranteed** to fit is 85 bytes, and under `/Users/Default/` the encoded prefix is 21 bytes
+    is **guaranteed** to fit is 85 bytes, and under `/home/nchafy/` the encoded prefix is 19 bytes
     leaving 234 for a filename. **A filename of 235..255 bytes is LEGAL TODAY and could not be
-    deleted** — `/Users/Default/<255 n's>` is 270 path bytes, encodes to 276, `fits: false`. A verb
+    deleted** — `/home/nchafy/<255 n's>` is 268 path bytes, encodes to 274, `fits: false`. A verb
     that refuses on a name the filesystem accepts is a worse bill than a stranded record a sweep
     reclaims.
     **SO A RESERVED DIRECTORY PLUS AN ORIGIN RECORD IS ENOUGH AND THE BIN NEEDS NO INODE FLAG**,
@@ -3667,3 +3667,114 @@ are SwiftShader at 60 Hz, not Aero**, and are quoted only as ratios at equal are
     `setViewControls` and `files`' own argv controls: adding a chrome parameter to those signatures
     is the single largest edit the unification could make, and it is avoidable. It is safe only
     while one `files` process holds one window.
+
+324. **THE HOME DIRECTORY EXISTS ON ANY MOUNTED READ-WRITE VOLUME, BEFORE ANY PROCESS CAN ASK, AND
+    CREATING IT IS NOT A RESEED.** `std.sessionDir` falls back to `BASE_DIR` when `stat(HOME_DIR)`
+    does not answer a directory, and `src/bin/sh.mjs` resolves its home ONCE at startup — so a
+    volume where the home arrives later hands every shell the read-only base for the life of the
+    page. `ensureHome` in `src/kernel/seed.mjs` creates it where the volume is prepared; constraint
+    28 is untouched because nothing is installed into it — a name is created and a home that is
+    already there is left exactly as it is, empty included. It is gated with the SEED and not
+    separately (`cfg.noSeed` skips both), because `--negative no-seed` is the declared world with no
+    session tree and an empty home there would make `sessionDir` answer `home: true` over a tree
+    with nothing in it. **AFTER the seed and never before it**: measured over the real
+    `src/fs/vfs.mjs`, `rename` onto an EMPTY existing directory is ALLOWED and onto a NON-EMPTY one
+    it is ENOTEMPTY, and the seed publishes its tree with one rename onto that name.
+
+325. **-EINTR IS A NORMAL RETURN AND NOT A VERDICT, AND A FIRST SYSCALL CAN BE IT.**
+    `src/libos/syscall.mjs`'s entry check INTERRUPTS rather than observes: a pending signal bit
+    answers -EINTR *without issuing the call*. Measured 2026-12-03 on the landing desktop, on a
+    volume whose seed had just run, with `defaultHome` instrumented in `src/bin/sh.mjs`:
+    `sessionDir`'s `stat(HOME_DIR)` — among the first syscalls a freshly spawned process makes —
+    answered **-EINTR**, `sessionDir` read that as "there is no home", and the shell fell back to
+    the read-only base: `pwd` → `/usr/share`, `echo $HOME` → `/usr/share`, while `files` had the
+    session tree and its window title said so. The same call twenty lines later answered the
+    directory. **No errno reached a reader and the whole suite was green.** `env.std.unInterrupted`
+    is the one retry, and it is the one definition: the helper was written out identically in SEVEN
+    programs over 14 call sites before `sessionDir` became its eighth caller.
+
+326. **A PROCESS CANNOT EMIT SVG, SO AN ICON A PROGRAM DRAWS IS A PNG IN THE BASE, DECODED AND
+    BLITTED.** The display list has `DL_FILL_RECT`, `DL_TEXT` and `DL_BLIT` and no path op, so
+    `src/wm/icons.mjs`' vectors are unreachable from inside `files` — and once the desktop became a
+    `files` process (D43) every icon silently became `glyph()`'s two rectangles, with `row.icon`
+    resolved correctly by `makeRow` and read by nothing. The artwork is `/usr/icons/<leaf>.png`
+    (`std.ICON_ART`), decoded through the thumbnail path and drawn with the op R26 already added.
+    **IT COSTS A SECOND RENDERING OF THE SAME ELEVEN SUBJECTS**, since the shell goes on drawing
+    them as SVG for the taskbar and the menus, and that is recorded rather than hidden: it replaces
+    a worse duplicate (`glyph()`) rather than adding one, and `scripts/mkicons.py` transcribes
+    `icons.mjs`' own 48-unit coordinates so the two are one design. **THE FLOOR IS DERIVED AND NOT
+    CHOSEN**: `ICON_ART_MIN` is 48 because `view.icon` is 16 in Details, Small icons and List, and a
+    `files` window in the DEFAULT mode creating NO data object is load-bearing — `www/m10.html`
+    reads the kernel's global `DataMgr.bytes` as its proxy for a released drop payload.
+
+327. **A DIRECTORY'S `mtime` MOVES WHEN AN ENTRY IS ADDED OR REMOVED, AND ITS `size` IS ITS ENTRY
+    COUNT, SO ONE `lstat` ANSWERS "DID ANYONE ELSE TOUCH THIS".** Measured over the real
+    `src/fs/vfs.mjs` under plain node: `applyOp`'s `stamp(dir)` is called by MKDIR, CREATE, SYMLINK,
+    LINK, RMDIR, UNLINK and both sides of RENAME, and `VFS.#info` reports `inode.entries.size` for a
+    directory. There is **no watch syscall in this ABI**, so a window that must notice a change
+    polls — one `lstat` per `POLL_MS` against a `readdir` plus a rebuild. **BOTH FIELDS**, because
+    `VFS.now()` is `Date.now()` and a create plus an unlink inside one millisecond leave the mtime
+    where it was. **What neither field catches** is a rename WITHIN one directory in the same
+    millisecond as nothing else; F5 remains, and comparing the listing itself costs a `readdir` per
+    tick for a case a reader cannot produce by hand. A poll that re-listed unconditionally is a
+    display list rebuilt five times a second, so `dirChanges` against `dirPolls` is the reading that
+    tells the two apart.
+
+328. **A SHORTCUT TO A LOCATION IS A SYMLINK AND WEARS ITS TARGET'S PICTURE; A SHORTCUT THAT RUNS A
+    PROGRAM IS A `.desktop` LAUNCHER.** freedesktop reserves the extension for an `Exec=` with
+    arguments, and this repository already prefers a symlink for a stored path — `vfs.symlink` puts
+    its target in ONE journal record under that record's CRC-32, where an OPFS blob carries no
+    integrity field at all (constraint 309). A symlink has no `Name` and no `Icon` field, so its
+    LABEL is its filename and its PICTURE comes from where it POINTS: `iconOf` in
+    `src/bin/files.mjs` asks `std.iconForPath(row.link, { isDir: row.linkDir })`, which costs one
+    `readlink` and one following `stat` per link row and for no other row. The TYPE cell says
+    **`LINK`** rather than the target's kind, because a reader deleting one needs to know it is a
+    link — `unlink` takes the link and `rmdir` would take the directory — and `row.dir` is
+    deliberately NOT set for a symlink for exactly that reason. `/` is the one directory that is not
+    a folder (`ICON_BY_DIR`, one row): freedesktop's own name for that icon is `computer`.
+
+329. **A SYMLINK WHOSE TARGET CROSSES A MOUNT POINT DOES NOT RESOLVE.** Measured 2026-12-04 at a
+    real prompt on the landing desktop, after the desktop drew a generic page where a folder
+    belonged:
+
+        $ ls -l ~/Desktop        lrwxrwxrwx 1 0 0 8 Programs
+        $ ls ~/Desktop/Programs  ls: /home/nchafy/Desktop/Programs: ENOENT
+        $ ls /usr/bin            cat clip ...
+        $ cat /proc/mounts       provider /usr ro dev=5 ... opfs / rw dev=1
+
+    `src/fs/vfs.mjs` resolves a symlink by splicing its target back into the path and continuing
+    **inside its own tree**, and `/usr` is a different filesystem in the kernel's mount table — so
+    the spliced `/usr/bin` is ENOENT on the journaled volume. A link to `/` or to anything under the
+    session's tree stays on dev 1 and resolves. **THE CONSEQUENCE IS A DESIGN CONSTRAINT AND NOT A
+    BUG TO WORK AROUND**: a shortcut whose target is on another mount MUST be a `.desktop` launcher,
+    which is why `programs.desktop` kept its `Exec=files /usr/bin` while `Computer` and `Home`
+    became symlinks. Teaching resolution to cross a mount is a change to the kernel's path walk and
+    has not been priced. **IT WAS FOUND BY LOOKING AT THE DESKTOP** — the icon was wrong and every
+    registered check was green (`docs/PRACTICES.md` P12).
+
+330. **A WINDOW HOLDING `WROLE_DESKTOP` MUST NOT NAVIGATE. ACTIVATING A DIRECTORY ON IT SPAWNS A
+    WINDOW.** A desktop has no Back button, no address strip and nothing to scroll — the chrome is
+    suppressed by construction (constraint 323) — so a `relist` on it is a one-way trip: the
+    wallpaper becomes a file listing a reader cannot leave. Measured 2026-12-04, after the Computer
+    shortcut became a symlink to `/` (constraint 328) and a double-click reached the directory
+    branch: `check_m14`'s own evidence came back with the desktop drawing
+    `['bench', 'dev', 'home', 'proc', 'tmp', 'usr']` beside a window titled `files — /`. **IT WAS
+    LATENT BEFORE THAT AND NOT INTRODUCED BY IT**: a plain FOLDER on the desktop reaches the same
+    branch and was unreachable only because the default desktop ships none. The `.desktop` launchers
+    the shortcuts replaced did the right thing by accident — `Exec=files /` SPAWNS — which is what
+    every desktop on every system does, and what `src/bin/files.mjs`'s `activate` now does for both
+    a directory and a symlink to one when the process is the desktop.
+
+331. **THE SEPARATOR IN THE ADDRESS TRAIL IS A LITERAL `/`, DRAWN AS TEXT.** It was two
+    `DL_FILL_RECT`s whose strokes sat at `x + 1` and `x + 2` — upper-LEFT to lower-RIGHT, a
+    **backslash** — under a comment that called it a chevron. A reader saw `/ \ usr \ bin` and
+    asked that the filesystem always use `/`. No font was involved, so it was a drawing defect and
+    not a rendering one. A TEXT RUN rather than corrected strokes: `/` is the separator the paths
+    themselves use, so the trail and the typed path field — the same rectangle in two states — stop
+    disagreeing, and one glyph needs no hand-rolled geometry that can be wrong in a new way. **ITS
+    WIDTH COMES FROM `MONO_ADVANCE_PER_PX` AND NOT FROM M19's TABLE**, which is the opposite of the
+    obvious choice and is the file's own argument: `advanceWidth` is indexed in SURFACE px and every
+    number in that block is CSS px, so asking the table there is the ratio-shaped error that cost
+    M11, M12 and M16. It sits in the `CRUMB_PAD` gap `crumbSegments` already leaves, so no segment's
+    `x` or `w` moves, `crumbHit` — its declared inverse — is untouched, and a separator is NOT a
+    row of `account.crumbs`, which is the list a press indexes.

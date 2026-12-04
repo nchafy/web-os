@@ -239,7 +239,7 @@ export function run(env) {
 
   /* THE DEFAULT ROOT IS ASKED FOR AND NEVER SPELLED. `std.sessionDir` is the one function that
    * decides where a session's writable tree is and says why when there is none — a second copy of
-   * `/Users/Default` here would disagree with every other program on a volume whose seed did not
+   * `/home/nchafy` here would disagree with every other program on a volume whose seed did not
    * run. `-r` is `dpkg --root`. */
   const session = std.sessionDir(env);
   const root = flags.r !== undefined ? String(flags.r).replace(/\/+$/, "") : session.dir;

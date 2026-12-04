@@ -50,7 +50,7 @@ const CRED = { uid: 0, gid: 0 };
 // `std.sessionDir`'s HOME_DIR (src/libos/std.mjs:386). Restated here because this file may not
 // import src/libos/ — that is in-process code and this is a host measurement — and because what is
 // under test is the SHAPE of a delete, not the location of the Bin.
-const HOME = "/Users/Default";
+const HOME = "/home/nchafy";
 const BIN = `${HOME}/.Bin`;
 const ORIGIN_DIR = `${BIN}/.origin`;
 const INDEX = `${BIN}/.index`;
@@ -71,7 +71,7 @@ const CONTROL = args.includes("--control");
 function base() {
   let t = 1000;
   const vfs = new VFS({ now: () => (t += 1) });
-  for (const d of ["/Users", HOME, BIN, ORIGIN_DIR]) vfs.mkdir(CRED, d);
+  for (const d of ["/home", HOME, BIN, ORIGIN_DIR]) vfs.mkdir(CRED, d);
   const victim = vfs.openDecision(CRED, VICTIM, { create: true });
   vfs.commit(victim.ino, 1, VICTIM_SIZE);
   // Design `index`'s shared file pre-exists, with one generation already committed: its update is

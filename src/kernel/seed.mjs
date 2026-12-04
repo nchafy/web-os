@@ -26,11 +26,23 @@ import { MOUNT_FRESH, MOUNT_RW, errnoOfFsError } from "./store.mjs";
  * WHERE THE SESSION'S COPY LIVES.
  *
  * `docs/PLAN-SHELL.md` §7.3 proposed `/desktop`, which predates D40: with the whole base copied, a
- * home-shaped tree is expressible and a bare `/desktop` is not one. This is a Windows 7 surface, so
- * the shape is `C:\Users\<name>` — and the name is `Default` because there is no account database
- * here. Every process runs as uid 0 and `src/abi.mjs` has no user table, so a directory named after
- * a user would be an account this system cannot name; `Default` is Windows 7's own name for the
- * profile a fresh install has.
+ * home-shaped tree is expressible and a bare `/desktop` is not one.
+ *
+ * IT WAS `/Users/Default` AND THE OWNER CHANGED IT, and the reason is one a reader meets before any
+ * of the arguments: `/usr` and `/Users` differ by two characters and sit beside each other at the
+ * root, so the read-only base and the writable copy of it — the one distinction D40 turns on — are
+ * told apart by a capital letter and an `e`. `/home/<name>` is Linux's answer and this is a
+ * Linux-shaped runtime; `src/skel/` is already `/etc/skel`'s, so `/home` is the shape that was
+ * already half shipped. The Windows 7 surface is the SKIN and not the filesystem (CONTEXT.md §2).
+ *
+ * THE LEAF IS A CONSTANT AND NOT AN ACCOUNT. Every process runs as uid 0 and `src/abi.mjs` has no
+ * user table, so nothing here models who is logged in and a lookup would have nothing to look in.
+ * `nchafy` is the owner's own login, written once, because a home directory named `Default` reads
+ * as a Windows profile and the one thing this path is now trying not to look like is Windows.
+ *
+ * AN EXISTING VOLUME KEEPS ITS OLD TREE AND IS NOT MIGRATED. `MILESTONES.md` §M26 carries what that
+ * costs a returning reader; nothing here moves a reader's files, because a move is the silent data
+ * loss constraint 28 is about wearing a tidy-up's apron.
  *
  * ONE CONSTANT, and a program must not restate it. The kernel publishes it in the boot report
  * (`fsState().seed.dest`), which is the only route a process has to it: a process may not import
@@ -43,7 +55,7 @@ import { MOUNT_FRESH, MOUNT_RW, errnoOfFsError } from "./store.mjs";
  * nothing points a reader at it. Nothing here creates a `Desktop` subdirectory: the seed copies the
  * base and invents nothing, and which directory the shell treats as the desktop is the shell's.
  */
-export const SEED_DEST = "/Users/Default";
+export const SEED_DEST = "/home/nchafy";
 
 /**
  * The name the copy is built under. DERIVED from `SEED_DEST`, because the two are one fact: the
@@ -121,12 +133,72 @@ export async function journalMeta(store, op) {
   return 0;
 }
 
-/** Every ancestor of `path`, shallowest first: `/Users/Default` needs `/Users` to exist. */
+/** Every ancestor of `path`, shallowest first: `/home/nchafy` needs `/home` to exist. */
 function ancestorsOf(path) {
   const parts = path.split("/").filter((s) => s.length);
   const out = [];
   for (let i = 1; i < parts.length; i += 1) out.push(`/${parts.slice(0, i).join("/")}`);
   return out;
+}
+
+/**
+ * THE HOME DIRECTORY EXISTS ON ANY WRITABLE VOLUME, BEFORE ANY PROCESS CAN ASK.
+ *
+ * WHAT IT FIXES, AND IT WAS MEASURED AT A REAL PROMPT. `~` read `/usr/share` while the file manager
+ * and the desktop were in the session tree: `pwd` → `/usr/share`, `echo $HOME` → `/usr/share`, and
+ * `ls /home` → `nchafy/`, so the directory EXISTED. `std.sessionDir` falls back to `BASE_DIR` when
+ * `stat(HOME_DIR)` refuses, `src/bin/sh.mjs` resolves its home ONCE at startup, and on a volume
+ * that is not fresh the seed correctly declines (constraint 28) — so the home was created LAZILY,
+ * by `src/bin/desktop.mjs`'s `ensureDeskDir`, AFTER the shell had cached the fallback. The shell's
+ * home was racing a userland program's `mkdir`, and nothing refused anywhere.
+ *
+ * AN EMPTY DIRECTORY IS NOT A RESEED AND CONSTRAINT 28 IS UNTOUCHED. That constraint forbids
+ * installing the base over a tree a reader has edited; this installs NOTHING. It creates a name and
+ * stops — no file is written, nothing existing is touched, and a home that is already there is left
+ * exactly as it is, empty included, because a reader who emptied it emptied it.
+ *
+ * IT RUNS WHERE THE VOLUME IS PREPARED and not in the first program that happens to need it, which
+ * is the whole of the fix: a lazy `mkdir` is correct for whoever runs after it and wrong for
+ * whoever ran before. `src/bin/desktop.mjs` keeps its own guard — it creates `Desktop`, not the
+ * home — and that guard is now belt-and-braces rather than the only creator.
+ *
+ * `MOUNT_RW` AND NOTHING WEAKER. A volume that mounted read-only mounted read-only because its
+ * superblock is bad, and writing a directory into one is constraint 28's refusal ignored. The
+ * report says which conjunct refused, for `maySeed`'s reason.
+ *
+ * Returns `{ dir, made, existed, why }`. It never throws: a boot must not be lost to it.
+ */
+export async function ensureHome({ store, note = () => {} }) {
+  const report = { dir: SEED_DEST, made: false, existed: false, why: "" };
+  if (!store || !store.vfs || store.mode !== MOUNT_RW) {
+    report.why = "this is not a read-write mount "
+      + `(mode=${store && store.mode}, vfs=${!!(store && store.vfs)})`;
+    return report;
+  }
+  // `exists` RESOLVES, so a home that is a FILE answers true here and the `mkdir` below is never
+  // attempted. That is the right order: the name is taken either way, and a kernel that unlinked a
+  // reader's file to make room for a directory is the data loss this refuses. A home that is a
+  // BROKEN SYMLINK answers false, and the `mkdir` then refuses EEXIST into `why` — which is the
+  // same outcome said by the filesystem instead of by a second test here.
+  if (store.vfs.exists(CRED, SEED_DEST)) {
+    report.existed = true;
+    return report;
+  }
+  const made = [];
+  for (const dir of [...ancestorsOf(SEED_DEST), SEED_DEST]) {
+    const r = await mkdirAt(store, dir, 0o755, made);
+    if (r < 0) {
+      // NOT ROLLED BACK, unlike the seed's. What is left is an empty `/home` and nothing else —
+      // no bytes, no tree, no claim to be a session — and removing a directory in order to report
+      // that a directory could not be made is a second write on a volume that just refused one.
+      report.why = `mkdir ${dir}: errno ${-r}`;
+      note(`${SEED_DEST} could not be created, so every program will open the read-only base: `
+        + report.why);
+      return report;
+    }
+  }
+  report.made = true;
+  return report;
 }
 
 /**

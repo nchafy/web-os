@@ -386,8 +386,8 @@ def shq(path: str) -> str:
     """A path as ONE shell word, with nothing in it expanded.
 
     THE BIN'S NAME STARTS WITH `$`. `src/libos/shlex.mjs`'s `expandWord` runs `expandVars` over
-    every span that is not single-quoted, so a bare `/Users/Default/$Recycle.Bin` reaches `files` as
-    `/Users/Default/.Bin` — a path that does not exist, from a command that reported nothing wrong.
+    every span that is not single-quoted, so a bare `/home/nchafy/$Recycle.Bin` reaches `files` as
+    `/home/nchafy/.Bin` — a path that does not exist, from a command that reported nothing wrong.
     Measured: the first run of this gate cleared the wrong directory and then opened no window, and
     the reader's `error` was the only sign.
 

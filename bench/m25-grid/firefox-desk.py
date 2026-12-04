@@ -437,7 +437,7 @@ class Shell:
         IT MUST BE CALLED AGAIN AFTER EVERY GESTURE, AND THAT IS A MEASUREMENT AND NOT A HABIT. A
         press that starts a drag RAISES and FOCUSES the window it lands in, so the keystrokes after
         one go to `files` — where M18 made Enter an ACTIVATION. Measured: the first run of this gate
-        typed `ls '/Users/Default/Desktop'` into a `files` window, the Enter opened a row, and the
+        typed `ls '/home/nchafy/Desktop'` into a `files` window, the Enter opened a row, and the
         directory listing this file then compared came back as the program's own refusal,
         `files: no row is focused: press a row or use the arrow keys first`. Every reading
         downstream was about that sentence.

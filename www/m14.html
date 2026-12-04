@@ -923,6 +923,22 @@ async function proofMouse (k, host) {
    * `check_m25`'s own argument applied to the desktop. */
   const moving = names[2]
   const fromCell = cellFor(moving)
+  /* A NULL CELL IS A RED CLAUSE AND NOT A THROWN PAGE, which is the harness-honesty rule and which
+   * this proof already applies to `names[1]` forty lines up. Without it `cellMid` reaches
+   * `FILES_METRICS.slotOfCell(null)`, which reads `.run` of null — so the page dies before it
+   * publishes anything and the whole check reports BROKEN with a stack instead of a clause with
+   * EVIDENCE. `names` is filtered through the grid `geom` was built with and `cellFor` asks a FRESH
+   * `geomOf()`, so the two can disagree whenever the drawing moved in between; `evidence.resolved`
+   * and `evidence.grid` are the channel that says which name went and where it was. */
+  if (!fromCell) {
+    evidence.ok = false
+    evidence.why = `the icon named ${moving} resolved to no cell of the live grid, so there is `
+      + 'nothing to drag: `names` came from the grid this proof measured and `cellFor` asks the '
+      + 'grid as it is now'
+    globalThis.M14.proofs.mouse = { ok: false, evidence }
+    say('BAD mouse: ' + evidence.why)
+    return
+  }
   /* THE TARGET IS A FREE CELL, AND AIMING AT AN OCCUPIED ONE IS WHAT THIS CLAUSE FIRST MEASURED.
    * A release over another item's square is the DROP-ON-AN-ITEM branch of the arbitration, not the
    * arrangement branch — and `nearestFreeCell` then resolves it back to the moved item's OWN cell,

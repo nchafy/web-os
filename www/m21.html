@@ -83,13 +83,13 @@ body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospac
  *      does not own.
  *   2. THE BIN'S DESKTOP ICON OPENS NOTHING, AND IT IS MEASURED AND NOT REASONED. A double-click on
  *      it on this page's own live desktop left the shell at **2 taskbar buttons before and 2
- *      after**, with the window titles `["Desktop", "files — /Users/Default", "Terminal"]`
+ *      after**, with the window titles `["Desktop", "files — /home/nchafy", "Terminal"]`
  *      unchanged and no error or fault anywhere. `src/bin/desktop.mjs` publishes the row as
  *      `["files", "--bin"]` and `src/bin/files.mjs` has no `--bin` in its long-option loop, so
  *      `std.getopt` answers `bad: "--"` and the program exits 2 with a usage complaint to stdout
  *      before any window opens — which from a reader's side is a live-looking icon that does
  *      nothing. A bare path operand is NOT a substitute: `ensureBin` is reached only from the
- *      delete path, so `files /Users/Default/$Recycle.Bin` answers ENOENT on a session that has
+ *      delete path, so `files /home/nchafy/$Recycle.Bin` answers ENOENT on a session that has
  *      deleted nothing, which is why this page's own Bin window is opened AFTER its deletes. The
  *      finding is pushed to `globalThis.M21.notes` and printed in the help rather than routed
  *      around; the fix is one line in a file this slice does not own.
@@ -103,7 +103,7 @@ import {
 import { FILES_METRICS } from '/src/bin/files.mjs'
 /* THE SESSION TREE'S ROOT, IMPORTED AND NEVER WRITTEN. `www/shell.mjs` already imports this same
  * binding for `seedState`, which is the precedent: a page may import `src/libos/std.mjs` because it
- * is pure userland convention, and `/Users/Default` spelled here would be the second copy that
+ * is pure userland convention, and `/home/nchafy` spelled here would be the second copy that
  * makes a delete land somewhere the Bin is not. */
 import { HOME_DIR } from '/src/libos/std.mjs'
 import {

@@ -837,6 +837,38 @@ async function driveShell (k, host, gt) {
   /* THE SEGMENTS THE PROGRAM WOULD HAVE DRAWN, and the runs it did. `crumbSegments` is the
    * rectangle a label was drawn inside AND the thing a press is aimed at, so asserting the labels
    * against it is asserting that a reader pressing where they see a word reaches that word. */
+  /**
+   * M26. EVERY RUN ON THE CRUMB BASELINE, IN X ORDER — the separator included.
+   *
+   * WHY IT IS A SEPARATE READING FROM `crumbRuns` BELOW. That one looks up each EXPECTED segment
+   * and asks where it was drawn, so a run the page did not expect — which is exactly what a
+   * separator is — cannot appear in it. This takes the band as it was DRAWN and in order, so the
+   * thing between two names is in the reading.
+   *
+   * WHAT IT CATCHES. The separator was two `DL_FILL_RECT`s whose strokes ran upper-LEFT to
+   * lower-RIGHT: a BACKSLASH, reported by the owner as `/ \ usr \ bin`, under a comment that
+   * said chevron. No font was involved. A clause over fills could only have said "two small
+   * rectangles are there"; the runs say WHICH CHARACTER, which is the whole of the ask.
+   *
+   * THE BAND IS `CRUMB_TOP`..`CRUMB_TOP + CRUMB_H`, OUT OF THE PROGRAM'S OWN EXPORTS, and the
+   * first spelling took the SMALLEST `y` instead. That picked up
+   * `['Large icons · sorted by Name']` — the mode's own strip — and the clause went red over a
+   * trail that was perfectly correct. Measured, in this file's own first run. A run's `y` is
+   * SURFACE px, so it is divided by the scale once, which is the only unit conversion here.
+   */
+  const crumbBandOf = (runs, scale, widthCss) => runs
+    .filter((t) => typeof t.text === 'string' && t.text !== ''
+      && t.y / scale >= FILES_METRICS.CRUMB_TOP
+      && t.y / scale < FILES_METRICS.CRUMB_TOP + FILES_METRICS.CRUMB_H
+      /* AND LEFT OF THE SEARCH FIELD, which is the bound `crumbSegments` lays the trail out
+       * inside — `wCss - SEARCH_W - VIEWBTN_W` — so it is the program's own number and not one
+       * this page chose. Without it the band came back `['/', '/', 'usr', '/', 'share', 'Search']`:
+       * the field's placeholder shares the address strip's baseline by design, and the clause went
+       * red over a trail that was already correct. Measured, in this file's second run. */
+      && t.x / scale < widthCss - FILES_METRICS.SEARCH_W - FILES_METRICS.VIEWBTN_W)
+    .sort((a, b) => a.x - b.x)
+    .map((t) => t.text)
+  run.crumbBand = crumbBandOf(run.opened.runs, run.scale, wCss)
   run.crumbs = FILES_METRICS.crumbSegments(SHARE, wCss)
   run.crumbRuns = run.crumbs.map((c) => {
     const found = run.opened.runs.find((t) => t.text === c.label
@@ -865,17 +897,36 @@ async function driveShell (k, host, gt) {
   run.payloads = payloadRows(entry.id)
   run.thumbPixels = []
   run.payloadVsFile = []
+  /* M26. NOT EVERY BLIT IS A THUMBNAIL ANY MORE, and this filter is the correction that fact
+   * forced. `src/bin/files.mjs` now blits the TYPE ICON as real artwork out of `/usr/icons` in
+   * every mode whose icon box is at least `FILES_METRICS.ICON_ART_MIN`, which Large icons is — so
+   * the loop below used to compare an icon's pixels against `logo.rgba`'s and reported
+   * `got: 0, want: 1251727615` at `dx: 36`, an offset no 32-px thumbnail even has.
+   *
+   * THE DISCRIMINATOR IS THE EXTENT `thumbFit` NAMES FOR THIS FILE, which is the program's own
+   * exported function over the ground truth this page already read — so it is not a new constant
+   * and it cannot drift from the thumbnail it describes. Measured here: the logo is 16x16, so its
+   * payload at a 96 CSS px cell and dpr 2 is 32x32 (only shrinking is a fit), while the artwork's
+   * 192x192 source comes out 192x192. The two are never confusable at any ratio this suite drives.
+   *
+   * `artBlits` IS COUNTED AND NOT DROPPED, because "the icons were also drawn" is a fact a reader
+   * of this proof needs: zero of them in Large icons would mean the artwork stopped arriving. */
+  const thumbFit = gt.why
+    ? null
+    : FILES_METRICS.thumbFit(gt.w, gt.h, FILES_METRICS.VIEW_BY_ID[OPEN_VIEW].icon, run.scale)
+  run.artBlits = 0
   for (const b of read().blits) {
     const bytes = payloads ? payloads.get(b.fd) : null
     const bmp = bytes ? decodeBitmap(bytes) : null
     run.thumbs.push({ fd: b.fd, at: { x: b.x, y: b.y }, bytes: bytes ? bytes.length : 0,
       w: bmp ? bmp.w : 0, h: bmp ? bmp.h : 0 })
     if (!bmp) continue
+    const isThumb = Boolean(thumbFit) && bmp.w === thumbFit.w && bmp.h === thumbFit.h
+    if (!isThumb) { run.artBlits += 1; continue }
     for (const p of payloadSamples(bmp)) {
       run.thumbPixels.push({ fd: b.fd, dx: p.dx, dy: p.dy,
         ...pixelAt(entry, b.x + p.dx, b.y + p.dy, p.rgba) })
     }
-    if (gt.why) continue
     for (const s of flatSamples(gt, bmp.w, bmp.h, 8)) {
       run.payloadVsFile.push({ fd: b.fd, dx: s.dx, dy: s.dy, sx: s.sx, sy: s.sy,
         got: packedAt(bmp, s.dx, s.dy), want: s.rgba })
@@ -967,9 +1018,11 @@ function proofShell (run, gt) {
     groundTruth: run.gt,
     flatPoints: run.flat,
     crumbs: run.crumbRuns,
+    crumbBand: run.crumbBand || [],
     opened: run.opened ? { texts: run.opened.texts, blits: run.opened.blits.length } : null,
     payloads: run.payloads,
     thumbsDrawn: run.thumbs,
+    artBlits: run.artBlits | 0,
     thumbPixels: run.thumbPixels,
     payloadVsFile: run.payloadVsFile,
     selected: run.selected,
@@ -1094,6 +1147,30 @@ function proofShell (run, gt) {
     && !searchTexts.includes('readme.txt')
   shell.searchSaid = said ? { query: said[1], matched: Number(said[2]), of: Number(said[3]) } : null
 
+  /**
+   * M26. AND THE SEPARATOR BETWEEN THE SEGMENTS IS A `/`.
+   *
+   * DERIVED FROM `crumbSegments`, NEVER SPELLED: the expected band is each segment's label with a
+   * `/` between consecutive pairs, built from the same function that lays the boxes out. `/usr/
+   * share` gives `/ · / · usr · / · share`, and the ROOT SEGMENT'S OWN LABEL IS ALSO `/` — which
+   * is why this compares the whole band IN ORDER rather than counting slashes. A count would pass
+   * for a trail that drew the root and nothing between the names.
+   *
+   * AND NO BACKSLASH, asserted as its own clause because it is the owner's words — "always use `/`
+   * and never `\`" — and an order test written loosely would be satisfied by a band carrying both.
+   */
+  const wantBand = []
+  shell.crumbs.forEach((c, at) => {
+    if (at > 0) wantBand.push('/')
+    wantBand.push(c.elided ? '…' + c.label : c.label)
+  })
+  shell.wantBand = wantBand
+  shell.theSeparatorBetweenSegmentsIsASlash =
+    shell.crumbBand.length === wantBand.length
+    && shell.crumbBand.every((t, at) => t === wantBand[at])
+  shell.theTrailCarriesNoBackslash = shell.crumbBand.length > 0
+    && shell.crumbBand.every((t) => !t.includes('\\'))
+
   /* ---- the thumbnails (R26) ---------------------------------------------------------------- */
   /* THE PICTURES WERE DECODED IN THE PROCESS AND EVERY ROW GOT A MARK. `drewPictures + drewIcons
    * === shownRows` is R26's fallback as arithmetic: a row with no picture keeps the icon it would
@@ -1148,6 +1225,8 @@ function proofShell (run, gt) {
     && shell.aRealClickSelectedTheCellTheGeometryNames
     && shell.theStripReportedWhatTheSearchLookedAt
     && shell.realKeysFilteredTheListTheReaderCanSee
+    && shell.theSeparatorBetweenSegmentsIsASlash
+    && shell.theTrailCarriesNoBackslash
     && shell.everyRowDrewAPictureOrItsTypeIcon
     && shell.theProcessDecodedThePictures
     && shell.everyPayloadWasReleasedOnExit

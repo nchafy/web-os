@@ -31,7 +31,7 @@ import {
 } from "../fs/mounts.mjs";
 import { mountProvider, USR_ENTRIES, BENCH_ENTRIES } from "./providerfs.mjs";
 import { makeExec, EXEC_VIEW_ID, EXEC_CHUNK } from "./exec.mjs";
-import { seedVolume, journalMeta, SEED_VIEW_ID, SEED_CHUNK } from "./seed.mjs";
+import { seedVolume, ensureHome, journalMeta, SEED_VIEW_ID, SEED_CHUNK } from "./seed.mjs";
 import { makeProcFS } from "./procfs.mjs";
 import { makeDevFS, renderTrace, TRACE_RENDER_LIMIT } from "./devfs.mjs";
 import { TmpFS } from "./tmpfs.mjs";
@@ -112,6 +112,14 @@ let benchReport = null;
  *  in `fsState()`, because a step that silently did nothing is indistinguishable from one that
  *  silently did the wrong thing. Null only before the mount table is built. */
 let seedReport = null;
+/**
+ * M26. WHETHER THE HOME DIRECTORY EXISTS, and who made it. Published beside `seed` for the same
+ * reason: a home that was already there and a home this boot created are the same volume from
+ * outside, and the one state a reader must be told about is the third — refused, which sends every
+ * program to the read-only base with nothing thrown anywhere. Null only before the mount table is
+ * built, and under `cfg.noSeed`, which is the declared world with no session tree at all.
+ */
+let homeReport = null;
 /** Whether this kernel was booted as a bench. Module-level because the boot `cfg` is scoped to the
  *  boot handler, and M12's runtime budget hook is gated on it from the message switch. */
 let benchBoot = false;
@@ -986,6 +994,11 @@ function fsState() {
     // that was refused are the same boot from outside, and only one of them is constraint 28
     // working (D40).
     seed: seedReport,
+    // M26. AND WHETHER THE HOME DIRECTORY IS THERE. A separate field from `seed` because it is a
+    // separate act: the seed COPIES and runs once per volume, this one only ensures a NAME and runs
+    // on every writable boot. Folding it into the seed's report would make "nothing was copied" and
+    // "there is nowhere to open" one sentence, and they are the states a reader has to tell apart.
+    home: homeReport,
   };
 }
 
@@ -1435,6 +1448,9 @@ async function handle(m) {
        * below when there is a volume to copy into. */
       seedReport = { ran: false, why: "the volume did not mount, so there is nothing to seed",
         dest: null };
+      // M26. The same rule, for the same reason: `home: null` reads as "no information".
+      homeReport = { dir: null, made: false, existed: false,
+        why: "the volume did not mount, so there is nowhere to make a home" };
       // Mounted BEFORE any process exists: a process's first syscall may be an open, and a
       // half-mounted filesystem has no honest answer for it.
       if (ioBooted) {
@@ -1615,8 +1631,15 @@ async function handle(m) {
          * product keeps it by default — a feature a page has to remember to request is a promise
          * kept by hand.
          */
+        /* M26. AND THE HOME DIRECTORY ITSELF, WHICH IS THE SEED'S GATE REUSED AND NOT A SECOND ONE.
+         * `cfg.noSeed` is the declared world with NO SESSION TREE — `--negative no-seed` is pointed
+         * at it and asserts that every program falls back to the read-only base — so an empty home
+         * created there would make `std.sessionDir` answer `home: true` over a tree with nothing in
+         * it, and that control would stop measuring the thing it is for. Inside the same branch and
+         * not behind a test of its own, because the two must never be able to disagree. */
         if (cfg.noSeed) {
           seedReport = { ran: false, why: "cfg.noSeed", dest: null };
+          homeReport = { dir: null, made: false, existed: false, why: "cfg.noSeed" };
         } else {
           // The seed's own byte region, under a NEGATIVE id for the reason `execSab`'s is: the I/O
           // worker keys views by pid and pids start at 1, so no process can name this one. LOCAL,
@@ -1635,6 +1658,16 @@ async function handle(m) {
           // region the I/O worker will still write into on request, with nothing left to ask for
           // it, is a capability waiting for a later defect.
           if (IO) IO.unregister(SEED_VIEW_ID);
+          /* AFTER THE SEED, so the fresh case finds the name already taken and does nothing — the
+           * no-op `ensureHome` is written to be.
+           *
+           * THE ORDER IS NOT MERELY TIDY AND THE MARGIN IS ONE ENTRY. A seed publishes its tree
+           * with ONE `rename` onto `SEED_DEST`, and measured over the real `src/fs/vfs.mjs`:
+           * rename onto an EMPTY existing directory is ALLOWED, and onto a NON-EMPTY one it is
+           * **ENOTEMPTY**. So a home made first survives only while it is empty, and the first
+           * thing `src/bin/desktop.mjs` does is `mkdir` a `Desktop` inside it. Running the seed
+           * first makes the question unaskable rather than answered by luck. */
+          homeReport = await ensureHome({ store: STORE, note: noteOut });
         }
       }
 

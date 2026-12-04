@@ -70,7 +70,7 @@ import serve  # noqa: E402
 #: The page, the directory, and the mode. The same three `bench/m23-files/probe.py` drives, so a
 #: disagreement between the engines is a disagreement about the engine and not about the fixture.
 DOC = "/bench/m23-files/page.html"
-SUBJECT_DIR = "/Users/Default/share"
+SUBJECT_DIR = "/home/nchafy/share"
 VIEW = "medium"
 
 #: Everything this gate can see of the one `files` window, in CSS px — which is the unit BiDi's
@@ -181,7 +181,7 @@ def main(argv: list[str]) -> int:
             after = read(fx, STATE)
             ev["afterPress"] = after
             # THE DIRECTORY IS COMPARED EXACTLY AND NOT AS A SUBSTRING, which is a fix and not a
-            # tidy. `wanted` is `/Users/Default` and the window OPENS on `/Users/Default/share`, so
+            # tidy. `wanted` is `/home/nchafy` and the window OPENS on `/home/nchafy/share`, so
             # `wanted in title` is satisfied by a press that navigated NOWHERE — measured: the
             # `--prove-failure` half pressed the empty strip and this clause stayed green. The
             # title's own form is `files — <dir>` and `relist` is its only writer.

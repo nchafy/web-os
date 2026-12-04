@@ -56,13 +56,12 @@ function ensureStdin(env) {
   return fd;
 }
 
-/** Retry a call once if it was interrupted. One signal costs two -EINTRs (constraint 131), so a
- *  relay reading an interruption as the end of the session would close on the first Ctrl-C. */
-function unInterrupted(call) {
-  const first = call();
-  if (first !== -EINTR) return first;
-  return call();
-}
+/* M26. `env.std.unInterrupted` IS THE ONE DEFINITION and this program's copy is gone. The reason it
+ * is kept in a comment is this file's own: one signal costs two -EINTRs (constraint 131), so a
+ * relay reading an interruption as the end of the session closes on the first Ctrl-C — which is the
+ * eight call sites below, and the most of any program here. The move was earned by a DEFECT in an
+ * eighth caller: `std.sessionDir` read a first-syscall -EINTR as "there is no home directory" and
+ * sent every shell to the read-only base. */
 
 export function run(env) {
   const argv = (env.argv || []).map(String);
@@ -242,7 +241,7 @@ export function run(env) {
       break;
     }
     account.polls += 1;
-    const r = unInterrupted(() => env.tty.poll([
+    const r = env.std.unInterrupted(() => env.tty.poll([
       { fd: con, events: POLLIN },
       { fd: master, events: POLLIN },
     ], POLL_MS));
@@ -260,7 +259,7 @@ export function run(env) {
 
     // Events first: a user who types while output is flowing must not wait for it to stop.
     if (conRev & POLLIN) {
-      const evs = unInterrupted(() => env.win.read(con));
+      const evs = env.std.unInterrupted(() => env.win.read(con));
       if (evs === -EHOSTGONE) { why = "the window was destroyed"; break; }
       if (typeof evs === "number") {
         if (evs < 0 && evs !== -EINTR) { why = `read(win): ${env.std.errnoName(evs)}`; break; }
@@ -272,7 +271,7 @@ export function run(env) {
             if (bytes.length === 0) continue;
             account.keyBytes += bytes.length;
             // write(master) is input: it runs the line discipline, where echo and Ctrl-C happen.
-            const w = unInterrupted(() => env.fs.write(master, bytes));
+            const w = env.std.unInterrupted(() => env.fs.write(master, bytes));
             if (w < 0 && w !== -EINTR) { why = `write(master): ${env.std.errnoName(w)}`; break; }
           } else if (ev.type === WEV_RESIZE) {
             account.resizes += 1;
@@ -310,12 +309,12 @@ export function run(env) {
     }
 
     if (mstRev & POLLIN) {
-      const n = unInterrupted(() => env.fs.read(master, buf, 0, buf.length));
+      const n = env.std.unInterrupted(() => env.fs.read(master, buf, 0, buf.length));
       if (n === 0) { why = "the terminal reached end of output"; shellGone = true; break; }
       if (n < 0 && n !== -EINTR) { why = `read(master): ${env.std.errnoName(n)}`; break; }
       if (n > 0) {
         account.cellBytes += n;
-        const w = unInterrupted(() => env.fs.write(con, buf.subarray(0, n)));
+        const w = env.std.unInterrupted(() => env.fs.write(con, buf.subarray(0, n)));
         if (w === -EHOSTGONE) { why = "the window was destroyed"; break; }
         if (w < 0 && w !== -EINTR) { why = `write(win): ${env.std.errnoName(w)}`; break; }
       }
@@ -327,7 +326,7 @@ export function run(env) {
         const bytes = new TextEncoder().encode(pending);
         pending = "";
         account.runBytes = bytes.length;
-        const w = unInterrupted(() => env.fs.write(master, bytes));
+        const w = env.std.unInterrupted(() => env.fs.write(master, bytes));
         if (w < 0 && w !== -EINTR) { why = `write(master) for --run: ${env.std.errnoName(w)}`; }
       }
     }
@@ -336,10 +335,10 @@ export function run(env) {
     // master both readable and hung up in one `poll`, and taking the hangup first loses that line.
     if (mstRev & (POLLHUP | POLLERR | POLLNVAL)) {
       for (;;) {
-        const n = unInterrupted(() => env.fs.read(master, buf, 0, buf.length));
+        const n = env.std.unInterrupted(() => env.fs.read(master, buf, 0, buf.length));
         if (n <= 0) break;
         account.cellBytes += n;
-        if (unInterrupted(() => env.fs.write(con, buf.subarray(0, n))) < 0) break;
+        if (env.std.unInterrupted(() => env.fs.write(con, buf.subarray(0, n))) < 0) break;
       }
       why = why || "the shell exited";
       shellGone = true;

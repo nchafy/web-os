@@ -130,6 +130,33 @@ export const USR_ENTRIES = Object.freeze([
    * terminal row carries the desktop's OWN park ceiling (`desktop -c`, which `www/shell.mjs` always
    * passes), and an `Exec` here could only hold a constant. It stays a published row.
    *
+   * AND SINCE M26 THERE IS ONLY ONE ENTRY LEFT, WHICH IS THE ONE THAT IS REALLY A LAUNCHER.
+   * `computer.desktop`, `home.desktop` and `programs.desktop` named LOCATIONS — `/`, the session's
+   * tree and `/usr/bin` — and freedesktop reserves `.desktop` for a launcher, an `Exec=` with
+   * arguments, while a shortcut to a location is a plain symlink. They are symlinks now, created by
+   * `src/bin/desktop.mjs`'s `linkSkelDesktop` under the same once-only `mkdir` gate this copy runs
+   * under. **THEY COULD NOT BE ROWS HERE**, measured: `src/kernel/synth.mjs`'s `lstat` THROWS EIO
+   * on a LINK node by design, and `src/kernel/seed.mjs`'s `walkBase` refuses the whole seed over
+   * anything that is neither a directory nor a regular file — so a `skel/Desktop/Computer` row is
+   * not expressible and userland creating them is the answer the brief for that slice named.
+   *
+   * `recycle-bin.desktop` STAYS, and it is the entry the extension exists for: `Exec=files --bin`
+   * is a program and an argument. A symlink to the Bin would DANGLE on a fresh volume — the Bin is
+   * created by the first delete and `src/bin/files.mjs` treats an absent one as empty — and its
+   * path's one definition is in that program, which `src/bin/desktop.mjs` cannot import
+   * (`PROGRAM_IMPORTS`). Both reasons are in `SKEL_LINKS`' own header.
+   *
+   * **AND `programs.desktop` STAYS TOO, FOR A REASON THAT WAS MEASURED AFTER IT HAD BEEN DELETED.**
+   * It was made a symlink to `/usr/bin` and the icon came out as a generic PAGE on the real
+   * desktop. At a real prompt: the link exists (`lrwxrwxrwx ... 8 Programs`) and `ls
+   * ~/Desktop/Programs` answers **ENOENT** while `ls /usr/bin` lists. **A SYMLINK WHOSE TARGET
+   * CROSSES A MOUNT POINT DOES NOT RESOLVE IN THIS ABI** (constraint 329): `/usr` is
+   * `provider /usr ro dev=5` in `/proc/mounts` and the link lives on `opfs / rw dev=1`, and
+   * `src/fs/vfs.mjs` splices a target back into the path and keeps resolving INSIDE ITS OWN TREE,
+   * where `/usr/bin` does not exist. `Computer` -> `/` and `Home` -> the session tree both stay on
+   * dev 1 and both resolve, which is why only this one was wrong — and why LOOKING at the desktop
+   * is what found it (`docs/PRACTICES.md` P12).
+   *
    * A FIFTH TOP-LEVEL DIRECTORY AND NOT A ROW UNDER `share/`, AND THE REASON IS MEASURED. In
    * `share/` it costs `/usr/share` a listing row, and that directory is sampled by two registered
    * checks: `www/m10.html` drags a file out of it by name, and `www/m23.html` reads a THUMBNAIL'S
@@ -142,16 +169,6 @@ export const USR_ENTRIES = Object.freeze([
    * meant to be a copy of the base (D40), so `~/skel` beside `~/share` is that design and not
    * clutter. */
   Object.freeze({
-    name: "skel/Desktop/computer.desktop",
-    path: "src/skel/Desktop/computer.desktop",
-    mode: DATA_MODE,
-  }),
-  Object.freeze({
-    name: "skel/Desktop/home.desktop",
-    path: "src/skel/Desktop/home.desktop",
-    mode: DATA_MODE,
-  }),
-  Object.freeze({
     name: "skel/Desktop/programs.desktop",
     path: "src/skel/Desktop/programs.desktop",
     mode: DATA_MODE,
@@ -160,6 +177,50 @@ export const USR_ENTRIES = Object.freeze([
     name: "skel/Desktop/recycle-bin.desktop",
     path: "src/skel/Desktop/recycle-bin.desktop",
     mode: DATA_MODE,
+  }),
+  /* `icons/`: M26's ARTWORK, AND IT IS WHY A DESKTOP ICON IS A PICTURE RATHER THAN A RECTANGLE.
+   *
+   * A process draws by sending a display list and the display list has no path op, so
+   * `src/wm/icons.mjs`'s SVG cannot be reached from inside `files` — and M25 made the desktop a
+   * `files` process (D43), which is when every icon silently became `glyph()`'s notched page.
+   * `DL_BLIT` names a data object made of a DECODED IMAGE (317, 319, D42), so the artwork has to be
+   * a file in the base. `scripts/mkicons.py` is where the shapes live; the PNGs are its output and
+   * `--check` is the drift gate, because a committed binary has no diff.
+   *
+   * A SIXTH TOP-LEVEL DIRECTORY AND NOT A ROW UNDER `share/`, WHICH IS THE `skel/` DECISION ABOVE
+   * APPLIED AGAIN AND FOR ITS MEASURED REASON: a directory under `share/` shifts that listing, and
+   * `www/m10.html` drags a file out of it BY NAME while `www/m23.html` reads a thumbnail's pixels
+   * out of it BY CELL INDEX. The Icon Theme Specification's own directory is
+   * `$XDG_DATA_DIRS/icons`, so this keeps the NAME and moves the PLACE — `src/libos/std.mjs`'s
+   * `ICON_ART_DIR` carries that departure where a reader meets it.
+   *
+   * `DATA_MODE` FOR THE REASON THAT MODE EXISTS: a PNG is bytes a program READS, and a 0o555 image
+   * is spawnable — which is the exact defect a critic found when `/usr/share/logo.png` became
+   * executable. */
+  Object.freeze({ name: "icons/generic.png", path: "src/icons/generic.png", mode: DATA_MODE }),
+  Object.freeze({ name: "icons/folder.png", path: "src/icons/folder.png", mode: DATA_MODE }),
+  Object.freeze({
+    name: "icons/text-x-generic.png", path: "src/icons/text-x-generic.png", mode: DATA_MODE,
+  }),
+  Object.freeze({
+    name: "icons/image-x-generic.png", path: "src/icons/image-x-generic.png", mode: DATA_MODE,
+  }),
+  Object.freeze({
+    name: "icons/application-x-executable.png",
+    path: "src/icons/application-x-executable.png",
+    mode: DATA_MODE,
+  }),
+  Object.freeze({
+    name: "icons/utilities-terminal.png",
+    path: "src/icons/utilities-terminal.png",
+    mode: DATA_MODE,
+  }),
+  Object.freeze({ name: "icons/paint.png", path: "src/icons/paint.png", mode: DATA_MODE }),
+  Object.freeze({ name: "icons/editor.png", path: "src/icons/editor.png", mode: DATA_MODE }),
+  Object.freeze({ name: "icons/files.png", path: "src/icons/files.png", mode: DATA_MODE }),
+  Object.freeze({ name: "icons/computer.png", path: "src/icons/computer.png", mode: DATA_MODE }),
+  Object.freeze({
+    name: "icons/user-trash.png", path: "src/icons/user-trash.png", mode: DATA_MODE,
   }),
 ]);
 

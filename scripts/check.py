@@ -866,7 +866,7 @@ class Control:
     NO_SEED = "no-seed"
     #: M19a's second, and CONSTRAINT 28's DEFECT RESTORED: the seed's fresh-volume gate goes, so it
     #: runs on every boot, and the destination is moved aside and the base installed over it. The
-    #: edit a reader made on the first boot is then at `/Users/Default.replaced` and the tree they
+    #: edit a reader made on the first boot is then at `/home/nchafy.replaced` and the tree they
     #: come back to is a pristine copy - silent data loss presented as success, which is webxp's
     #: behaviour and the thing D40 had to be gated against.
     #:
@@ -5715,13 +5715,34 @@ _LAUNCHER_STALE_FAILS = (
 #: `src/bin/desktop.mjs`'s `ensureDeskDir`, verbatim at the point the copy hangs off the `mkdir`,
 #: and the same two lines with the copy gone. The directory is still MADE, which is what makes the
 #: world a forgotten copy rather than a missing folder.
+#: BOTH INSTALLERS, AND IT WAS ONE UNTIL M26 — which the control itself caught.
+#:
+#: `~/Desktop` is populated by TWO mechanisms now: `copySkelDesktop` copies the base's `.desktop`
+#: launchers and `linkSkelDesktop` creates the location SYMLINKS (constraint 328; a LINK node cannot
+#: be a manifest row, so userland makes them). This patch removed only the copy, so the control's
+#: world stopped being the EMPTY desktop folder it is named for: measured
+#: `drawn: ['Computer', 'Home']`, `missing: ['Programs', 'Recycle Bin']`, `blits: 3 of 4`, and
+#: `the desktop drew its own icons onto a surface` legitimately HELD over a desktop with two icons
+#: on it. The gate said so — "1 expectation(s) about the control itself unmet".
+#:
+#: **THE WORLD IS RESTORED RATHER THAN THE DECLARATION NARROWED**, which is the choice P3 leaves
+#: open and the one that keeps the control's subject: `/etc/skel`'s job is "what a new reader's
+#: desktop starts with", and a control that suppressed half of it would be about half a question.
+#: The `held`/`failed` sets are therefore unchanged from before M26.
 _SKEL_CALL = ("    account.madeDeskDir = true;\n"
               "    copySkelDesktop(env, deskDir, account);")
 _SKEL_CALL_GONE = "    account.madeDeskDir = true;"
+_SKEL_LINK_CALL = "    linkSkelDesktop(env, deskDir, session, account);"
+_SKEL_LINK_GONE = "    /* --negative no-skel: linkSkelDesktop removed */"
 
 
 def _landing_no_skel(source: pathlib.Path) -> pathlib.Path:
-    return _patch_tree(source, "src/bin/desktop.mjs", _SKEL_CALL, _SKEL_CALL_GONE)
+    # TWO PATCHES OVER ONE FILE, CHAINED, because `~/Desktop` has two installers since M26 — see
+    # `_SKEL_CALL`. `_patch_tree` returns the patched root, so the second call patches the first
+    # call's output and both edits reach the served bytes. Each anchor is asserted by
+    # `_patch_tree` itself, so a renamed call is a loud refusal and not a silently half-made world.
+    once = _patch_tree(source, "src/bin/desktop.mjs", _SKEL_CALL, _SKEL_CALL_GONE)
+    return _patch_tree(once, "src/bin/desktop.mjs", _SKEL_LINK_CALL, _SKEL_LINK_GONE)
 
 
 #: WHAT A DESKTOP FOLDER NOBODY POPULATED MUST BREAK: TWO CLAUSES WITH ONE CAUSE — and the set was
@@ -5742,12 +5763,17 @@ def _landing_no_skel(source: pathlib.Path) -> pathlib.Path:
 #: `src/bin/files.mjs` refused an EMPTY directory with exit 1 — a rule written for a typed operand —
 #: so an empty `~/Desktop` produced NO DESKTOP AT ALL: the page came out `state: error` with
 #: `no process took WROLE_DESKTOP within 10000 ms` and the program's own account read
-#: `{"exit":1,"why":"","dir":"/Users/Default/Desktop","rows":0}`. A reader who deleted every
+#: `{"exit":1,"why":"","dir":"/home/nchafy/Desktop","rows":0}`. A reader who deleted every
 #: shortcut would have lost the desktop with them. `--desktop` is now the same exception `--bin`
 #: already was, and this control is the check that would have caught it.
 _NO_SKEL_FAILS = (
     "the desktop drew its own icons onto a surface",
     "and every shortcut the skel installs is drawn by its own Name",
+    # M26. AND THE PICTURES GO WITH THE ICONS, because there is nothing to draw one FOR: with the
+    # skel copy suppressed the desktop folder is empty, so no row wants a type icon and no payload
+    # is decoded. The HOME clause is NOT here — this control does not touch where the home is, and
+    # declaring it would be a control satisfied by a failure it is not about (P3).
+    "and the desktop's icons are pictures rather than rectangles",
 )
 
 #: Every expectation `check_landing` records. Nineteen, and the three `launcher-stale` moves are
@@ -5770,6 +5796,10 @@ LANDING_LABELS = (
     "the dock published the rows the shell's menus are made of",
     "the desktop drew its own icons onto a surface",
     "and every shortcut the skel installs is drawn by its own Name",
+    # M26. TWO CLAUSES FOR TWO OF THE FIVE DEFECTS A READER REPORTED, and both are READINGS rather
+    # than proofs, because this page carries no harness (constraint 283).
+    "the home the kernel ensured is the one userland opens",
+    "and the desktop's icons are pictures rather than rectangles",
     # THE CEILING, ASSERTED AS ARGV BECAUSE IT CANNOT BE ASSERTED AS TIME: 300 s is past every check
     # in this suite, so a desktop that vanished after five minutes was invisible to all of it.
     "every staged program is given the live ceiling",
@@ -6364,12 +6394,12 @@ M19A_TIMEOUT = 420.0
 _M19A_SEEDED = (
     ("a fresh volume reported a seed that ran", "ran", ("volume", "seed")),
     ("and it landed where userland opens", "destAgrees", ("dest", "home", "seed")),
-    ("and the kernel counted 39 files and the six directories it made", "counts", ("seed",)),
+    ("and the kernel counted the base's files and the directories it made", "counts", ("seed",)),
     ("and a walk of the base inside a process agrees with those figures", "agrees",
      ("walk", "seed")),
     ("and the chunk count is the one MAX_INLINE implies for those files", "chunksDerived",
      ("sizes", "seed")),
-    ("and the landing directory holds the base's four directories", "topLevel",
+    ("and the landing directory holds the base's top-level directories", "topLevel",
      ("top", "dest")),
     ("and every one of them really is a directory", "topLevelAreDirs", ("dirStat",)),
     # THE NUMBER IS OUT OF THE LABEL. It read "39 entries", was 41 files and is now 42 ENTRIES
@@ -6419,7 +6449,7 @@ _M19A_PERSISTS = (
      ("why", "seed")),
     ("and it copied nothing at all", "copiedNothing", ("seed",)),
     ("and the edit made on the first boot SURVIVED", "editSurvived", ("counted",)),
-    ("and the other 38 files are still the base's bytes", "restIntact", ("verify",)),
+    ("and every other copied file is still the base's bytes", "restIntact", ("verify",)),
     ("and a second copy over the tree refuses EEXIST by name, having written nothing",
      "secondCopyRefused", ("secondCopy",)),
     ("and no half-copy was left on the volume", "noPartial", ("seed",)),
@@ -7882,6 +7912,16 @@ _M23_SHELL = (
      ("searchSaid", "searched")),
     ("and real keys filtered the list the reader can see",
      "realKeysFilteredTheListTheReaderCanSee", ("account", "searched")),
+    # M26. THE SEPARATOR BETWEEN TRAIL SEGMENTS IS A `/`, AND THE BAND IS READ IN ORDER.
+    #
+    # It was two `DL_FILL_RECT`s running upper-LEFT to lower-RIGHT - a BACKSLASH, which the owner
+    # reported as `/ \ usr \ bin`, under a comment claiming a chevron. No font was involved, so
+    # this is a drawing defect and not a rendering one. The expected band is DERIVED from
+    # `crumbSegments` on the page, and the ROOT SEGMENT'S OWN LABEL IS ALSO `/` - hence an ordered
+    # comparison rather than a count, which would pass for a trail with nothing between the names.
+    ("the separator between trail segments is a slash",
+     "theSeparatorBetweenSegmentsIsASlash", ("crumbBand", "wantBand", "crumbs")),
+    ("and the trail carries no backslash", "theTrailCarriesNoBackslash", ("crumbBand",)),
     # R26's FALLBACK AS ARITHMETIC: `drewPictures + drewIcons === shownRows`, so a blank cell is a
     # different number and not a missing one. It HOLDS under `no-thumbs`, which is the whole
     # difference between a fallback and a blank cell.
@@ -10503,7 +10543,7 @@ CONTROLS: Dict[str, NegativeControl] = {
         name="reseed-always",
         why="CONSTRAINT 28'S DEFECT RESTORED, in the SERVED copy of src/kernel/seed.mjs: "
             "`maySeed`'s freshness conjunct goes, so the seed runs on every boot, and the "
-            "destination is moved aside to `/Users/Default.replaced` before the staged copy is "
+            "destination is moved aside to `/home/nchafy.replaced` before the staged copy is "
             "renamed onto it. The second boot's reader comes back to a pristine base and their "
             "edit is under a name nothing points at — silent data loss presented as success, "
             "which is webxp's behaviour and the thing D40 had to be gated against.\n"
@@ -18073,7 +18113,29 @@ READ_LANDING = """(async () => {
              onTop: Boolean(hit && el.contains(hit)) }
   }
   const rows = dock ? dock.items : []
+  /* M26. WHAT THE KERNEL SAID ABOUT THE HOME DIRECTORY, and whether userland agrees about where it
+   * is. `www/shell.mjs`'s `seedState` is the one place both halves are held — the kernel publishes
+   * `fs.home` and `std.HOME_DIR` is what every program opens — so this reads that and never
+   * rebuilds the comparison. `userland` is the constant itself, so a clause can say WHICH path a
+   * drift is between rather than only that there is one. */
+  const seed = I.seed || null
+  const homeReport = (seed && seed.homeReport) || null
+  /* AND WHETHER THE DESKTOP'S MARKS ARE PICTURES. `Surface.report()` counts a payload that became
+   * pixels and a blit asked for with no bytes behind it, which are two states a screenshot cannot
+   * tell apart (constraint 317) — and before M26 every desktop icon was two `DL_FILL_RECT`s, so
+   * `blits` was 0 with every expectation in this suite green. */
+  const surf = desk && desk.surface ? desk.surface.report() : null
   return {
+    home: {
+      dir: String((homeReport && homeReport.dir) || ''),
+      made: Boolean(homeReport && homeReport.made),
+      existed: Boolean(homeReport && homeReport.existed),
+      why: String((homeReport && homeReport.why) || ''),
+      userland: String((seed && seed.home) || ''),
+      drifted: Boolean(seed && (seed.drifted || seed.homeDrift)),
+    },
+    deskBlits: surf ? (surf.blits | 0) : -1,
+    deskBlitsUnbacked: surf ? (surf.blitsUnbacked | 0) : -1,
     state: String(I.state || ''), why: String(I.why || ''), phase: String(I.phase || ''),
     verdict: String(I.verdict || ''),
     isolated: I.isolated === true,
@@ -18115,6 +18177,8 @@ LANDING_SHAPE = {
     "staged": list, "ceilingMs": int,
     "deskRows": int, "menuRows": int, "queryReads": list,
     "bar": (dict, type(None)), "orb": (dict, type(None)),
+    # M26. The home the kernel ensured, and what the desktop's marks are made of.
+    "home": dict, "deskBlits": int, "deskBlitsUnbacked": int,
 }
 
 #: The centre of the Start orb, as the page measures it. One expression, because every menu this
@@ -18293,18 +18357,45 @@ _DESKTOP_GROUP = "[Desktop Entry]"
 
 
 def _landing_shortcuts(manifest: str) -> Tuple[str, ...]:
-    """Every skel shortcut's `Name`, in manifest order, read off the files the manifest names.
+    """Every shortcut a new session starts with, by the label a reader sees — from BOTH mechanisms.
 
     A PARSE AND NOT A LIST, for `_js_set_members`' reason: a literal four here would be a second
     copy of `src/skel/Desktop/` to keep in step by hand, and the entry added by the next slice
     would be absent from the page and from the expectation together.
 
-    REFUSES rather than shrinking. An unreadable file, or one with no `Name` under its
-    `[Desktop Entry]` group, is a shortcut whose drawn label cannot be predicted — and a clause
-    quietly scoped to the entries that parsed is a clause about whatever happened to work.
+    **M26 MADE IT TWO MECHANISMS AND THE DERIVATION HAD TO FOLLOW.** Three of the four shortcuts
+    are SYMLINKS now — freedesktop reserves `.desktop` for launchers and a shortcut to a location
+    is a plain symlink — and a symlink cannot be a manifest row at all: `src/kernel/synth.mjs`'s
+    `lstat` throws EIO on a LINK node by design and `src/kernel/seed.mjs`'s `walkBase` refuses the
+    whole seed over one. So `src/bin/desktop.mjs`'s `SKEL_LINKS` creates them under the same
+    once-only `mkdir` gate, and their LABEL is their filename, because a symlink has no `Name`
+    field. The `.desktop` entry that remains is the one the extension exists for: `Exec=files
+    --bin` is a program and an argument.
+
+    BOTH SETS OR NEITHER. A derivation that read only the manifest would have gone from four
+    shortcuts to one and the clause would have passed over a desktop missing three icons, which is
+    the shape this function's own docstring already warns about one paragraph up.
+
+    REFUSES rather than shrinking. An unreadable file, one with no `Name` under its
+    `[Desktop Entry]` group, or a `SKEL_LINKS` table this cannot parse, is a shortcut whose drawn
+    label cannot be predicted — and a clause quietly scoped to the ones that worked is a clause
+    about whatever happened to work.
     """
+    desktop = _landing_source("src/bin/desktop.mjs")
+    block = re.search(r"const\s+SKEL_LINKS\s*=\s*Object\.freeze\(\[(.*?)\]\);",
+                      desktop, re.DOTALL)
+    if block is None:
+        raise Unmeasurable(
+            "src/bin/desktop.mjs declares no `SKEL_LINKS`, and the three location shortcuts are "
+            "symlinks that table creates — so the labels the desktop draws for them cannot be "
+            "derived (M26)")
+    links = tuple(re.findall(r'name:\s*"([^"]+)"', block.group(1)))
+    if not links:
+        raise Unmeasurable(
+            "src/bin/desktop.mjs's `SKEL_LINKS` parsed to no rows, so no symlink shortcut's label "
+            "could be derived")
     rows = re.findall(r'name:\s*"(skel/Desktop/[^"]+)",\s*\n\s*path:\s*"([^"]+)"', manifest)
-    out: List[str] = []
+    out: List[str] = list(links)
     for mounted, path in rows:
         text = _landing_source(path)
         head = text.split(_DESKTOP_GROUP, 1)
@@ -18517,6 +18608,39 @@ def check_landing(env: Env) -> None:
                     not missing_shortcuts,
                     {"missing": missing_shortcuts, "wanted": list(want["shortcuts"]),
                      "drawn": sorted(drawn)})
+
+    # M26. THE HOME DIRECTORY EXISTS AND IS THE ONE USERLAND OPENS.
+    #
+    # WHAT IT CATCHES, AND IT IS A PAIR OF DIFFERENT FAILURES. `src/kernel/seed.mjs`'s `SEED_DEST`
+    # and `src/libos/std.mjs`'s `HOME_DIR` are two constants that MUST be equal and cannot be one
+    # (a process may not import kernel code), so the rename to `/home/nchafy` could go half-done in
+    # either direction — and `seedState` already compares the seed's destination with `HOME_DIR`.
+    # This adds the THIRD path: the directory the kernel says it ENSURED, which is a separate act
+    # from the seed (the seed runs once per volume, the ensure runs on every writable boot).
+    #
+    # AND A HOME THAT COULD NOT BE MADE IS THE SAME CLAUSE, because the symptom is the same: every
+    # program falls back to the read-only base and nothing is refused anywhere. The owner measured
+    # `pwd` -> `/usr/share` at a real prompt while the file manager was in the session tree.
+    #
+    # NOT A CLAUSE ABOUT `~` ITSELF, which needs a prompt and a gesture and so needs a harness this
+    # page deliberately has not got. `bench/m26-desktop/probe.py` is where `pwd`, `echo ~` and
+    # `echo $HOME` are asked, with the EINTR world as its control.
+    home = got["home"] or {}
+    env.expect_that("the home the kernel ensured is the one userland opens",
+                    bool(home.get("dir")) and home.get("dir") == home.get("userland")
+                    and home.get("drifted") is False
+                    and (home.get("made") is True or home.get("existed") is True),
+                    home)
+    # AND THE ICONS ARE PICTURES. `blits` is a payload that became pixels on the desktop's own
+    # canvas; `blitsUnbacked` is a blit the renderer was asked for and had no bytes for, which is
+    # the shape of every way the payload channel can fail and which looks exactly like "the program
+    # drew nothing" (constraint 317). Four shortcuts, so four marks: the floor is the number of
+    # rows the skel installs, derived, so a fifth shortcut raises it without this line being edited.
+    want_blits = len(want["shortcuts"])
+    env.expect_that("and the desktop's icons are pictures rather than rectangles",
+                    got["deskBlits"] >= want_blits and got["deskBlitsUnbacked"] == 0,
+                    {"blits": got["deskBlits"], "unbacked": got["deskBlitsUnbacked"],
+                     "wanted": want_blits, "labels": got["labels"]})
 
     # EVERY STAGED PROGRAM IS GIVEN THE LIVE CEILING, AND THIS CLAUSE EXISTS BECAUSE A TIMING ONE
     # COULD NOT. `www/shell.mjs`'s `deskicons` argv was `() => ["files", "--desktop"]` — an arrow

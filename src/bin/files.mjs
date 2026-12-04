@@ -269,6 +269,48 @@
 //   picture. It is counted in `account.thumbs` with the reason per path, and never in
 //   `account.refusals` — where it would be indistinguishable from a refused Delete.
 //
+// M26: AND THE TYPE ICON IS REAL ARTWORK, THROUGH THE SAME DECODE.
+//
+//   WHAT IT FIXES. `glyph()` below draws exactly two shapes — a folder when `row.dir`, a notched
+//   page otherwise — and it NEVER READ `row.icon`, which `makeRow` resolves correctly from a
+//   `.desktop` entry's `Icon=` and handed to nothing. M25 made the desktop a process (D43) and
+//   deleted the page-side view that had been drawing `src/wm/icons.mjs`' SVG, so every desktop icon
+//   silently became a notched page. A process cannot emit SVG — the display list has no path op —
+//   so the route back is PIXELS: eleven PNGs in the read-only base at `/usr/icons`
+//   (`std.ICON_ART`), decoded here and drawn with the op R26 already added (D44, constraint 326).
+//
+//   `iconOf` IS THE ONE EXPRESSION FOR WHICH ICON A ROW HAS, and the renderer and the context menu
+//   both ask it. That is the whole of the defect above: the menu spelled
+//   `row.icon ?? std.iconForPath(...)` and the drawing spelled nothing.
+//
+//   WHERE IT IS DRAWN IS `ICON_ART_MIN` AND IT IS DERIVED FROM THE VIEW TABLE, not chosen:
+//   `view.icon` is 16 in Details, Small icons and List, and a window in the DEFAULT mode creating
+//   NO data object is load-bearing (`www/m10.html` reads the kernel's GLOBAL `DataMgr.bytes`). It
+//   is a SEPARATE test from `view.thumbs`, because `DESKTOP_VIEW` declares `thumbs: false` and has
+//   a 48 px icon — the desktop wants artwork and does not want a picture of every file's own bytes.
+//
+//   ONE DECODE PER PASS, WHICH IS THE OPPOSITE OF `fillThumbs`' RULE AND WAS MEASURED. Four cold
+//   PNGs in one pass put the loop up to 28 macrotask turns from its poll, and
+//   `scripts/check.py --only m23` typed `log` into the search field and read the strip saying
+//   `"l" — 2 of 4`. `artPending` plus a zero-timeout poll keeps a reader's keys one decode behind
+//   at worst.
+//
+//   A SECOND MAP AND NOT A SECOND MECHANISM. `bitmapFor`, `makeThumb` and `blit` are the
+//   thumbnails' and are unchanged; what differs is the KEY (an icon id, so four folder rows share
+//   one payload) and the LIFETIME (wanted in five of the eight modes, so it is not released when a
+//   viewport moves). Its objects come off `THUMB_CAP` through `artLive`, because `DOBJ_CAP` is a
+//   per-process count and eleven icons plus twenty-eight thumbnails is past it.
+//
+// M26: AND THE DIRECTORY IS POLLED, BECAUSE THERE IS NO WATCH SYSCALL.
+//
+//   A file created at a prompt never appeared on the desktop — measured, unchanged at +5 s and
+//   +13 s, and only F5 brought it in. `dirSignature` is one `lstat` per `POLL_MS`: a directory's
+//   `mtime` moves when an entry is added or removed and its `size` IS its entry count, both
+//   measured over the real `src/fs/vfs.mjs` (constraint 327). It re-reads only when the stamp
+//   MOVED, defers while a rename, a menu, a band or a drag is open WITHOUT consuming the stamp, and
+//   runs for `--desktop` alone. `dirChanges` against `dirPolls` is the reading that tells a poll
+//   from a display list rebuilt five times a second.
+//
 // M25: AN ICON STAYS WHERE A READER PUT IT. The one thing `src/wm/desktop.mjs` could do and this
 // program could not, ported as a BEHAVIOUR rather than as code (`--arrange`, off by default).
 //
@@ -413,7 +455,7 @@ import {
   encodeBlit, encodeBitmap, decodeBitmap, BITMAP_HEADER,
   DOBJ_PATHS, DOBJ_TEXT, DOBJ_PNG, DOBJ_BITMAP, DOBJ_MAX_BYTES, DOBJ_CAP,
   DOBJ_EFFECT_COPY, DOBJ_EFFECT_MOVE, DOBJ_WHERE_CLIPBOARD, DOBJ_WHERE_DROP,
-  O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, S_IFMT, S_IFDIR, fmtName, fmtsOf,
+  O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, S_IFMT, S_IFDIR, S_IFLNK, fmtName, fmtsOf,
 } from "/src/abi.mjs";
 
 const NAME = "files";
@@ -985,19 +1027,19 @@ const LABEL_H = 16;
  */
 const VIEWS = Object.freeze([
   Object.freeze({ id: VIEW_XLARGE, label: "Extra large icons", flow: FLOW_GRID,
-    icon: 256, cellW: 268, thumbs: true, lines: 2, below: true }),
+    icon: 256, cellW: 268, thumbs: true, lines: 2, below: true, sub: true }),
   Object.freeze({ id: VIEW_LARGE, label: "Large icons", flow: FLOW_GRID,
-    icon: 96, cellW: 120, thumbs: true, lines: 2, below: true }),
+    icon: 96, cellW: 120, thumbs: true, lines: 2, below: true, sub: true }),
   Object.freeze({ id: VIEW_MEDIUM, label: "Medium icons", flow: FLOW_GRID,
-    icon: 48, cellW: 92, thumbs: true, lines: 2, below: true }),
+    icon: 48, cellW: 92, thumbs: true, lines: 2, below: true, sub: true }),
   Object.freeze({ id: VIEW_SMALL, label: "Small icons", flow: FLOW_GRID,
-    icon: GLYPH_W, cellW: 172, thumbs: false, lines: 1, below: false }),
+    icon: GLYPH_W, cellW: 172, thumbs: false, lines: 1, below: false, sub: false }),
   Object.freeze({ id: VIEW_LIST, label: "List", flow: FLOW_COLUMNS,
-    icon: GLYPH_W, cellW: 172, thumbs: false, lines: 1, below: false }),
+    icon: GLYPH_W, cellW: 172, thumbs: false, lines: 1, below: false, sub: false }),
   Object.freeze({ id: VIEW_DETAILS, label: "Details", flow: FLOW_ROWS,
-    icon: GLYPH_W, cellW: 0, thumbs: false, lines: 1, below: false }),
+    icon: GLYPH_W, cellW: 0, thumbs: false, lines: 1, below: false, sub: false }),
   Object.freeze({ id: VIEW_TILES, label: "Tiles", flow: FLOW_GRID,
-    icon: 48, cellW: 212, thumbs: true, lines: 2, below: false }),
+    icon: 48, cellW: 212, thumbs: true, lines: 2, below: false, sub: true }),
 ]);
 
 /**
@@ -1029,7 +1071,7 @@ const VIEWS = Object.freeze([
  */
 const DESKTOP_VIEW = Object.freeze({
   id: VIEW_DESKTOP, label: "Desktop", flow: FLOW_COLUMNS,
-  icon: 48, cellW: 80, thumbs: false, lines: 2, below: true,
+  icon: 48, cellW: 80, thumbs: false, lines: 2, below: true, sub: false,
 });
 
 /**
@@ -1446,9 +1488,24 @@ const bandItems = (view, band, n, wCss, hCss, cells = null) => {
  *  under `--no-dir-stat` is empty because nothing was asked. */
 const UNKNOWN_CELL = "—";
 
+/**
+ * THE TYPE CELL. `DIR`, a format's name, `PROG`, `LINK`, or the mark for a type nothing names.
+ *
+ * M26. `LINK` SAYS WHAT THE ROW **IS** AND THE ICON SAYS WHERE IT **GOES**, and they are two
+ * readings on purpose. The desktop's location shortcuts are symlinks now, and before this a row
+ * with no extension read `UNKNOWN_CELL` — the owner's report of that slice named those cells. The
+ * cell could instead have carried the TARGET's kind, which would have read `DIR` for all three and
+ * left nothing anywhere saying the row is a link; a reader deleting one needs to know it is a link,
+ * because deleting it does not delete the directory. So the column says `LINK` and `iconOf` draws
+ * the target's picture, which is the pair Explorer makes with "Shortcut" plus an overlaid arrow.
+ *
+ * IT IS TESTED BEFORE `format`, because a symlink HAS no format: there are no bytes under one, only
+ * a path, and `startDrag` refusing it by name follows from that rather than from a second rule.
+ */
 const kindOf = (row) => (row.dir ? "DIR"
-  : row.format ? fmtName(row.format)
-    : row.exec ? "PROG" : UNKNOWN_CELL);
+  : row.link ? "LINK"
+    : row.format ? fmtName(row.format)
+      : row.exec ? "PROG" : UNKNOWN_CELL);
 
 /* ---- M19: THE FOUR COLUMNS, AS DATA ------------------------------------------------------- */
 
@@ -1688,7 +1745,7 @@ const dirKey = (path) => {
 };
 
 /** Whether `path` is `root` or something under it. THE SEPARATOR IS PART OF THE TEST: a plain
- *  `startsWith` makes `/Users/Defaults` a child of `/Users/Default`, which would send one reader's
+ *  `startsWith` makes `/home/nchafys` a child of `/home/nchafy`, which would send one reader's
  *  deletes into another's Bin. */
 const underDir = (path, root) => {
   const p = dirKey(path);
@@ -1821,6 +1878,26 @@ const THUMB_CAP = DOBJ_CAP - DOBJ_RESERVE;
  * The row's own `lstat` already has the figure, so nothing is read to find out.
  */
 const THUMB_SOURCE_MAX = 4 * 1024 * 1024;
+
+/**
+ * M26. THE SMALLEST ICON BOX THE ARTWORK IS DRAWN IN, CSS px. Below it a row keeps `glyph()`'s
+ * rectangles.
+ *
+ * WHY THERE IS A FLOOR AT ALL, AND IT IS NOT TASTE. R26 scopes a THUMBNAIL to "Medium icons and
+ * larger" and `view.thumbs` is that scope as data; this is the same line drawn for the same reason
+ * and it is a SEPARATE test rather than a reuse of that flag, because `DESKTOP_VIEW` declares
+ * `thumbs: false` and has a 48 px icon — the desktop is precisely the mode that wants artwork and
+ * does not want a picture of every file's own bytes.
+ *
+ * 48 AND NOT 16, WHICH IS A MEASURED CONSEQUENCE AND NOT A JUDGEMENT ABOUT LEGIBILITY. `view.icon`
+ * is 16 in Details, Small icons and List, and a `files` window in the DEFAULT mode creating NO data
+ * object is load-bearing: `www/m10.html` reads the kernel's GLOBAL `DataMgr.bytes` as its proxy for
+ * "the drop's payload was released", so artwork in Details would turn that clause red over a
+ * program behaving correctly — the consequence `thumbCellCss`'s own header already records for
+ * thumbnails. 48 is the smallest `view.icon` above that set, so the floor is derived from the view
+ * table rather than chosen: `Medium icons`, `Tiles`, `Large`, `Extra large` and the desktop.
+ */
+const ICON_ART_MIN = 48;
 
 /** How many payloads `account.thumbs.made` records before it starts counting instead. A reader
  *  scrolling a directory of four thousand images would otherwise carry four thousand rows out of
@@ -1970,6 +2047,11 @@ export const FILES_METRICS = Object.freeze({
    * nothing to decode from one whose decode was refused without restating the table. */
   THUMB_MAX_SIDE, THUMB_CAP, THUMB_SOURCE_MAX, thumbFit,
   THUMB_FORMATS: Object.freeze(Object.keys(THUMBNAILED).map(Number)),
+  /* M26. THE FLOOR THE ARTWORK IS DRAWN ABOVE, exported for `THUMB_CAP`'s reason: it is a limit a
+   * reader can see — Details, Small icons and List draw rectangles and the five larger modes draw
+   * pictures — and a driver that restated 48 would be asserting about a view table it did not
+   * read. `std.ICON_ART` is where the files are; this is only when they are used. */
+  ICON_ART_MIN,
   /* M23. THE VIEW MODES AND THE GENERALISED GEOMETRY, for `rowTop`'s reason once more — and with
    * one extra obligation this time. The six functions below each DELEGATE to the exported Details
    * function in the `rows` flow (`itemBox`→`rowTop`, `itemAtPoint`→`rowAt`, `scrollMaxFor`→
@@ -2095,11 +2177,10 @@ const THUMB_PLATE = 0x1a2027ff;
  */
 const DRAG_THRESHOLD_CSS_PX = 3;
 
-function unInterrupted(call) {
-  const first = call();
-  if (first !== -EINTR) return first;
-  return call();
-}
+/* M26. `unInterrupted` MOVED TO `src/libos/std.mjs`. It was written out identically here, in
+ * `src/bin/desktop.mjs` and in `src/bin/editor.mjs`, and `std.sessionDir` became the fourth caller
+ * — as a DEFECT and not as tidiness: that function read a first-syscall -EINTR as "there is no home
+ * directory" and sent every shell to the read-only base. One definition, `env.std.unInterrupted`. */
 
 /** Read a whole file, or a negative errno. */
 function readFile(env, path) {
@@ -2149,6 +2230,16 @@ export async function run(env) {
    *  "stated fallback" clause is about. */
   let noThumbs = false;
   let thumbNoFallback = false;
+  /**
+   * M26's CONTROL: THE ARTWORK IS NEVER DECODED, so every row falls back to `glyph()`.
+   *
+   * IT IS THE WORLD M25 SHIPPED, which is what makes it the right control rather than a mutation
+   * invented for the check: the desktop drew a folder or a notched page for everything, with
+   * `row.icon` resolved correctly at `makeRow` and then read by nothing. `account.iconArt.drew`
+   * goes to 0 while `thumbs.drewIcons` stays where it was — the rows still get a mark, and the mark
+   * is rectangles — which is what tells this world from one with no rows in it.
+   */
+  let noIconArt = false;
   let noDrainMs = 0;
   /** This run's park ceiling. `-c` overrides it; the default is a folder window's. */
   let ceilingMs = CEILING_MS;
@@ -2168,6 +2259,15 @@ export async function run(env) {
    */
   let arranging = false;
   let arrangeLoose = false;
+  /**
+   * M26's CONTROL: THE DESKTOP STOPS NOTICING ITS OWN DIRECTORY.
+   *
+   * The world a reader reported — `touch ~/Desktop/hello.txt` at a prompt, and the icon never
+   * appeared. Measured: `INDEX.deskText()` unchanged at +5 s and +13 s, still the original four,
+   * and F5 was the only thing that brought it in. With this flag the poll makes no `lstat` and no
+   * re-read, so the clause that says a file created by another process appears can be seen to fail.
+   */
+  let noDirPoll = false;
   /** `--desktop`: this process IS the desktop — it takes `WROLE_DESKTOP` and draws no chrome.
    *  A MODE, like `arranging`, and it implies it. */
   let desktop = false;
@@ -2221,8 +2321,10 @@ export async function run(env) {
       if (arg === "--desktop") { desktop = true; arranging = true; continue; }
       if (arg === "--bin") { openBin = true; continue; }
       if (arg === "--stale-listing") { staleListing = true; continue; }
+      if (arg === "--no-dir-poll") { noDirPoll = true; continue; }
       if (arg === "--no-thumbs") { noThumbs = true; continue; }
       if (arg === "--thumb-no-fallback") { thumbNoFallback = true; continue; }
+      if (arg === "--no-icon-art") { noIconArt = true; continue; }
       if (arg === "--arrange") { arranging = true; continue; }
       /* THE CONTROL IMPLIES THE MODE. `--arrange-loose` alone must not be a run with no arrangement
        * at all: a control whose world is the default world moves no expectation and verifies
@@ -2313,7 +2415,7 @@ export async function run(env) {
          * place (M25, D43) — `src/bin/desktop.mjs` creates the directory and copies the base's skel
          * into it, this draws its entries, and neither spells `"Desktop"`.
          *
-         * WITHOUT THIS LINE A DESKTOP SHOWS THE SESSION ROOT: `sessionDir` answers `/Users/Default`,
+         * WITHOUT THIS LINE A DESKTOP SHOWS THE SESSION ROOT: `sessionDir` answers `/home/nchafy`,
          * whose entries are `bin`, `include`, `lib`, `share`, `skel` and `Desktop` — the base's
          * install tree drawn as a reader's desktop, which is a different (and wrong) picture rather
          * than an error. An explicit operand still wins, so `files --desktop /usr/bin` is a desktop
@@ -2506,6 +2608,28 @@ export async function run(env) {
     searchCost: { dirsRead: 0, entriesSeen: 0, statted: 0, ms: 0, chunks: 0, why: "" },
     statMs: 0,
     refreshes: 0, refreshKept: 0,
+    /* M26. THE DIRECTORY POLL, IN FOUR READINGS, AND NO SINGLE COUNTER WOULD DO.
+     *
+     * The defect: a file created at a prompt did not appear on the desktop, ever — only F5 brought
+     * it in. There is no watch syscall in this ABI, so the answer is a poll, and the whole question
+     * a check has to be able to ask is **which** of the two things the poll did.
+     *
+     * `dirPolls` is how many times the stamp was read and `dirChanges` how many of those re-read
+     * the directory. The DIVISION is the clause: a desktop that re-listed on every tick would
+     * rebuild its display list five times a second and `dirChanges === dirPolls` is what says so,
+     * which is the regression the brief for this slice names explicitly. One counter cannot
+     * distinguish "polled and found nothing" from "never polled".
+     *
+     * `dirDeferred` is a change SEEN and not acted on, because a gesture is in flight. `reread`
+     * closes an open rename and dismisses an open menu — it must, since both index a listing that
+     * is about to be replaced — so a poll that fired mid-rename would take a reader's half-typed
+     * name away for a file somebody else created. The stamp is NOT consumed on a deferral, so the
+     * change arrives on the next quiet tick rather than being lost.
+     *
+     * `dirPollWhy` names a refused `lstat`. A directory that has been deleted under the window is
+     * exactly the state in which the poll can no longer answer, and a swallowed failure is a defect
+     * (CLAUDE.md). */
+    dirPolls: 0, dirChanges: 0, dirDeferred: 0, dirPollWhy: "",
     dragEnters: 0, dragLeaves: 0, dropsIn: 0,
     dragOffers: [], dropped: [], dropWhere: [],
     effectsOffered: [], movedOut: [],
@@ -2551,12 +2675,36 @@ export async function run(env) {
        * clause as arithmetic — and `--thumb-no-fallback` is the world where it does not hold. */
       drewPictures: 0, drewIcons: 0,
     },
+    /* M26. THE TYPE-ICON ARTWORK, COUNTED APART FROM THE THUMBNAILS AND FROM THE RECTANGLES.
+     *
+     * `drew` IS NOT A THIRD CATEGORY IN `thumbs`, AND THAT IS A FIX RATHER THAN A FILING CHOICE.
+     * R26's fallback clause is the arithmetic `drewPictures + drewIcons === shownRows`, asserted by
+     * `www/m23.html:1102` and `bench/m23-files/probe.py` — so artwork counted as a third kind would
+     * break a clause about something else. An artwork icon IS the TYPE ICON: it is the picture a
+     * row gets when its own bytes are not the picture, which is `drewIcons`' own meaning. This
+     * block says how many of those marks were ARTWORK rather than two `DL_FILL_RECT`s, which is the
+     * reading M26 adds and the one `--no-icon-art` moves.
+     *
+     * `ids` NAMES WHICH ARTWORK IS LIVE, as `WICON_*` numbers, so a check can say the desktop is
+     * holding a computer and a bin rather than only that it is holding two of something.
+     *
+     * `why` IS THE FIRST REFUSAL. Artwork is eleven files in the read-only base, so the realistic
+     * failure is the whole directory being absent — a volume seeded before M26 — and that must read
+     * as a sentence rather than as rows that quietly went back to rectangles. */
+    iconArt: {
+      wanted: 0, ready: 0, decoded: 0, fellBack: 0, released: 0, drew: 0,
+      /* `pending` IS WHAT MAKES THE ONE-DECODE-PER-PASS RULE VISIBLE. Non-zero means the loop is
+       * polling with timeout 0 and the icons are still arriving, which is a state a reader of this
+       * account has to be able to tell from a window that has finished with four of them. */
+      pending: 0,
+      bytes: 0, ids: [], floor: ICON_ART_MIN, why: "",
+    },
     controls: {
       frozenSurface, cssPxSurface, unclampedScroll,
       stableSortOff, foldersLast, noDirStat, bandFromRow,
       menuInSurface, pasteClobbers,
       restoreOverwrites, moveForcedCopy, staleListing,
-      noThumbs, thumbNoFallback,
+      noThumbs, thumbNoFallback, noDirPoll, noIconArt,
     },
     // A FIXTURE AND NOT A CONTROL (see this file's header), so it is reported apart from them.
     noDrainMs, heldMs: 0,
@@ -2647,6 +2795,15 @@ export async function run(env) {
     let size = 0;
     let mtimeMs = 0;
     let statted = false;
+    /* M26. A SYMLINK'S TARGET, AND WHETHER IT IS A DIRECTORY. `""` and `false` for every row that
+     * is not a link, which is nearly all of them.
+     *
+     * THE TYPE COMES OFF THE MODE AND NOT OFF THE `dirent`, which is a choice and not an accident:
+     * the `lstat` below already happens for every row, `S_IFLNK` is authoritative where
+     * `entry.type` is a hint the synthetic filesystems fill in differently, and reading it here
+     * leaves all three `makeRow` call sites untouched. */
+    let link = "";
+    let linkDir = false;
     if (!isDir || !noDirStat) {
       account.stats += 1;
       if (isDir) account.dirStats += 1;
@@ -2661,6 +2818,25 @@ export async function run(env) {
         // stamped in the first place (`src/kernel/calls.mjs`). A BigInt would also not survive
         // the account's trip out of this process.
         mtimeMs = Number(st.mtimeNs / 1000000n);
+        /* TWO EXTRA SYSCALLS, FOR A SYMLINK AND FOR NOTHING ELSE. `readlink` is where it points
+         * and `stat` FOLLOWS it — `lstat` above deliberately does not — so this is the only way to
+         * know a link leads to a directory. The cost is paid by three rows on a desktop and by no
+         * row anywhere else; the Bin's origin records never reach here, because `buildRows` filters
+         * them out before the map (constraint 309).
+         *
+         * A DANGLING LINK IS A LEGAL STATE AND IS NOT AN ERROR. `vfs.symlink` stores its target
+         * verbatim and resolves nothing, so `stat` refusing means the target is not there (yet) —
+         * `linkDir` stays false, the row keeps its filename, and `iconOf` falls back to what the
+         * target's NAME implies. A file manager that dropped the row would be hiding a file. */
+        if ((st.mode & S_IFMT) === S_IFLNK) {
+          const target = env.fs.readlink(path);
+          if (typeof target === "string") {
+            link = target;
+            const through = env.fs.stat(path);
+            linkDir = typeof through !== "number"
+              && (through.mode & S_IFMT) === S_IFDIR;
+          }
+        }
       }
     }
     /* M21. WHERE THIS ROW CAME FROM, read by `readlink` of the record beside it — the LOOKUP half
@@ -2703,7 +2879,7 @@ export async function run(env) {
       }
     }
     return { name, label, icon, argv, dir: isDir, format, exec, size, mtimeMs, statted, path,
-      origin };
+      origin, link, linkDir };
   };
 
   const buildRows = (path, order = sort) => {
@@ -2779,7 +2955,7 @@ export async function run(env) {
    * MEASURED AS A PRODUCT DEFECT AND NOT PREDICTED. `scripts/check.py --negative no-skel` suppresses
    * the skel copy, so `~/Desktop` is created and left empty — and the landing page came out
    * `state: error`, `no process took WROLE_DESKTOP within 10000 ms`, with the program's own account
-   * reading `{"exit":1,"why":"","dir":"/Users/Default/Desktop","rows":0}`. No desktop at all, not an
+   * reading `{"exit":1,"why":"","dir":"/home/nchafy/Desktop","rows":0}`. No desktop at all, not an
    * empty one, from a refusal written for a typed operand. The control is what found it. */
   if (rows.length === 0 && !openBin && !desktop) {
     return {
@@ -3315,6 +3491,11 @@ export async function run(env) {
     account.query = query;
     account.matched = rows.length;
     account.listed = allRows.length;
+    /* M26. AND THE STAMP THE POLL COMPARES AGAINST. HERE, because this is the one place rows are
+     * installed — so the stamp and the listing can never describe different moments, which is the
+     * only way the poll can tell "nothing changed" from "I have not looked yet". It costs one
+     * `lstat` per commit, which is a navigation, an F5 or a verb, and never a frame. */
+    markDirStamp();
   };
 
   const bandCorner = (at, moving = false) => {
@@ -3613,7 +3794,14 @@ export async function run(env) {
         continue;
       }
       if (held) dropThumb(row.path);
-      if (thumbs.size - countFallbacks() >= THUMB_CAP && !evictOne(live)) {
+      /* M26. THE ARTWORK'S SLOTS COME OFF THE CAP, and that is a correction and not a refinement:
+       * `DOBJ_CAP` is a PER-PROCESS count, so eleven type-icon payloads and twenty-eight thumbnails
+       * is thirty-nine objects against a cap of thirty-two — and the symptom would be the next Copy
+       * answering -EMFILE because a reader scrolled, which is the exact defect `DOBJ_RESERVE` exists
+       * to prevent. `THUMB_CAP` keeps its published value and its meaning; what gives way is a
+       * THUMBNAIL, because an icon a reader can see is wanted by every frame and a thumbnail is
+       * wanted by this one. */
+      if (thumbs.size - countFallbacks() >= THUMB_CAP - artLive() && !evictOne(live)) {
         // NO ROOM AND NOTHING TO TAKE IT FROM: every live object is wanted by this same viewport.
         capped += 1;
         continue;
@@ -3659,6 +3847,199 @@ export async function run(env) {
    *  counted against the cap — a directory of twenty-eight broken PNGs would otherwise stop the
    *  twenty-ninth good one from ever being decoded. */
   const countFallbacks = () => [...thumbs.values()].filter((t) => t.fd === 0).length;
+
+  /* ---- M26: THE TYPE-ICON ARTWORK, THROUGH THE SAME DECODE ------------------------------- */
+
+  /**
+   * `"<icon id>@<cellCss>@<scale>"` -> `{ fd, w, h, bytes, why }`, one entry per picture in hand.
+   *
+   * A SECOND MAP AND NOT A SECOND MECHANISM. The decode, the readback, the data object and the blit
+   * are `bitmapFor`, `makeThumb` and `blit` unchanged — what differs is the LIFETIME and the KEY,
+   * and those are the two things a shared map could not have carried:
+   *
+   *   THE KEY IS AN ICON ID, NOT A PATH. Four rows naming `WICON_FOLDER` share one payload, where
+   *   four thumbnails are four files and four payloads. A path-keyed cache would decode the same
+   *   folder eleven times for a directory of eleven folders.
+   *
+   *   THE LIFETIME IS THE WINDOW'S, NOT THE VIEWPORT'S. `fillThumbs` releases EVERYTHING when the
+   *   mode has no pictures and evicts by pass number against `THUMB_CAP`; artwork is wanted in five
+   *   of the eight modes and there are at most eleven of them ever, so it is kept while its
+   *   `cell@scale` is current and dropped when that changes. A ratio change or a view switch
+   *   invalidates it exactly as it invalidates a thumbnail, and for the same reason: `DL_BLIT`
+   *   carries no destination extent (constraint 319).
+   */
+  const iconArt = new Map();
+  let artBytes = 0;
+  /**
+   * HOW MANY WANTED ARTWORK PAYLOADS ARE STILL MISSING. Read by the park loop, which polls with
+   * timeout 0 while it is non-zero — the same thing `walk` does, for the same reason and after the
+   * same kind of measurement.
+   *
+   * **MEASURED AS A REGRESSION AND NOT PREDICTED.** `fillIconArt` first decoded EVERY missing
+   * icon in one pass, as `fillThumbs` does. A cold pass is four PNGs, and a cold decode needs
+   * seven macrotask turns (`bench/m23-blit/results-headless.json`) — so the loop went to the poll
+   * up to 28 turns late, and `scripts/check.py --only m23` typed `log` into the search field and
+   * read the strip saying **`"l" — 2 of 4`**: one of three keystrokes drained. It passed in
+   * isolation and failed in the full suite, which is `docs/PRACTICES.md` P11's shape with a real
+   * cause behind it. One decode per pass with a zero-timeout poll between them keeps a reader's
+   * keys one decode behind at worst, and the icons still arrive in a few milliseconds rather than
+   * in four `POLL_MS` ticks, because the poll does not WAIT while this is non-zero.
+   */
+  let artPending = 0;
+
+  /** The key an entry is held under: the icon, the box it was fitted to, and the ratio. All three,
+   *  because all three change the payload's extent. */
+  const artKey = (id, cellCss) => `${id}@${cellCss}@${S}`;
+
+  /** How many `DOBJ_CAP` slots the artwork is holding. `fillThumbs`' eviction test subtracts this,
+   *  so `THUMB_CAP` keeps its published meaning — "how many THUMBNAILS may be live" — and the
+   *  thumbnails give way to the icons rather than the next Copy answering -EMFILE. The figure is
+   *  bounded by `ICON_ART`'s eleven rows and is four on a stock desktop. */
+  const artLive = () => [...iconArt.values()].filter((a) => a.fd > 0).length;
+
+  /** Release one entry's object. `dropThumb`'s rule: idempotent, and a fallback holds no fd. */
+  const dropArt = (key) => {
+    const held = iconArt.get(key);
+    if (!held) return;
+    if (held.fd > 0) {
+      env.fs.close(held.fd);
+      artBytes -= held.bytes;
+      account.iconArt.released += 1;
+    }
+    iconArt.delete(key);
+  };
+
+  const dropAllArt = () => {
+    for (const key of [...iconArt.keys()]) dropArt(key);
+  };
+
+  /**
+   * THE ICON ID A ROW GETS: the entry's own `Icon=` where it parsed, else the one the PATH implies.
+   *
+   * ONE DEFINITION, AND IT WAS TWO. `makeRow` resolves `row.icon` from a `.desktop` entry's `Icon=`
+   * and leaves it `null` for every other row; the context menu then spelled
+   * `row.icon ?? std.iconForPath(...)` to fill the gap, and the RENDERER spelled nothing at all —
+   * `glyph()` read `row.dir` and no more, which is why every desktop icon was a notched page with
+   * the right icon id sitting unused on the row. The menu and the drawing must agree about what a
+   * row's icon IS, so the expression is here and both ask.
+   */
+  const iconOf = (row) => row.icon
+    /* M26. A SYMLINK WEARS ITS TARGET'S PICTURE, which is the whole of what a location shortcut
+     * is for: `Computer` leads to `/` and must look like a computer, not like the nameless file
+     * `iconForPath` would give a leaf with no extension. The TARGET's path is what is asked, so
+     * `/` answers `WICON_COMPUTER` through `std.ICON_BY_DIR` and the session's tree a folder. A
+     * DANGLING link has `linkDir` false and falls through to its target's name, which is honest:
+     * nothing here can know the kind of a thing that is not there. */
+    ?? (row.link
+      ? env.std.iconForPath(row.link, { isDir: row.linkDir })
+      : env.std.iconForPath(row.path, { isDir: row.dir, isProgram: row.exec }));
+
+  /** The artwork to blit for `row`, or null. A cache read and nothing else, for `thumbFor`'s
+   *  reason: a repaint that could invalidate an fd it has already named in the batch it is building
+   *  gets the whole `win_draw` refused with -EBADF. */
+  const artFor = (row, cellCss) => {
+    const held = iconArt.get(artKey(iconOf(row), cellCss));
+    return held && held.fd > 0 ? held : null;
+  };
+
+  /**
+   * DECODE THE ARTWORK THE VIEWPORT WANTS, AND RELEASE WHAT IT DOES NOT. Answers whether a repaint
+   * is owed.
+   *
+   * CALLED FROM THE LOOP AND NEVER FROM `paint`, which is constraint 318's rule: a decode promise
+   * settles only in an AWAITED turn — not parked in a syscall, not spinning — so the one honest
+   * place for it is between two polls (`bench/m23-blit/`, D42).
+   *
+   * THE WANTED SET IS THE VISIBLE ROWS' ICON IDS, which is at most eleven distinct values and
+   * usually four. There is no cap and no eviction by age: the whole table is smaller than
+   * `DOBJ_RESERVE` leaves spare, and an icon a reader can see is an icon the next frame wants.
+   */
+  const fillIconArt = async () => {
+    const cellCss = view.icon;
+    if (noIconArt || cellCss < ICON_ART_MIN) {
+      /* `wanted` IS STILL COUNTED, which is `fillThumbs`' own lesson about `--no-thumbs`: a world
+       * that returned before counting is indistinguishable in the account from a view with nothing
+       * to draw. The two worlds here are the CONTROL and a small-icon mode, and `floor` against
+       * `view.icon` is what separates them. */
+      const seen = visible();
+      const ids = new Set();
+      for (let i = seen.first; i <= seen.last && i < rows.length; i += 1) ids.add(iconOf(rows[i]));
+      account.iconArt.wanted = ids.size;
+      account.iconArt.why = noIconArt ? "--no-icon-art" : `${view.label} draws rectangles`;
+      /* NOTHING IS PENDING IN A MODE WITH NO ARTWORK, AND LEAVING IT SET IS A SPIN. The park loop
+       * polls with `timeout 0` while `artPending` is non-zero, so a reader who stepped from Medium
+       * icons down to Details with two decodes still outstanding would leave this function by this
+       * branch for ever and the loop would never WAIT again — a process at 100% of a core, with
+       * nothing wrong on screen. Found by reading the early return rather than by a check, and
+       * written down for that reason. */
+      artPending = 0;
+      account.iconArt.pending = 0;
+      if (iconArt.size === 0) return false;
+      dropAllArt();
+      account.iconArt.ready = 0;
+      account.iconArt.bytes = artBytes;
+      account.iconArt.ids = [];
+      return true;
+    }
+    const { first, last } = visible();
+    const want = new Map();
+    for (let i = first; i <= last && i < rows.length; i += 1) {
+      const id = iconOf(rows[i]);
+      if (!want.has(id)) want.set(id, artKey(id, cellCss));
+    }
+    account.iconArt.wanted = want.size;
+    let changed = false;
+    // STALE ENTRIES FIRST, so a view switch or a dpr change gives its slots back BEFORE the new
+    // extent asks for them: the other order asks the kernel for 2x the objects for one frame.
+    const keep = new Set(want.values());
+    for (const key of [...iconArt.keys()]) {
+      if (!keep.has(key)) { dropArt(key); changed = true; }
+    }
+    /* WHAT IS MISSING, COUNTED BEFORE ANYTHING IS DECODED, so `artPending` is the whole remainder
+     * and not "the remainder after this pass" — which is the figure the park loop needs to decide
+     * whether to WAIT. See `artPending` for the measurement that made this one-per-pass. */
+    const missing = [...want].filter(([, key]) => !iconArt.has(key));
+    artPending = missing.length;
+    if (missing.length) {
+      const [id, key] = missing[0];
+      const path = env.std.iconArtPath(id);
+      if (!path) {
+        // AN ID WITH NO ARTWORK IS NOT A FAILURE: `iconArtPath` answers null rather than guessing,
+        // and the row keeps the rectangles it would have had. Cached so it is asked once.
+        iconArt.set(key, { fd: 0, w: 0, h: 0, bytes: 0, why: `no artwork for icon ${id}` });
+        changed = true;
+      } else {
+        /* THROUGH `makeThumb`, WHICH IS THE WHOLE POINT. The format is `DOBJ_PNG` because the file
+         * is one — `std.formatForPath` would answer the same for a `.png` leaf, and naming it here
+         * keeps the artwork independent of a table a reader can edit. The row object is synthetic
+         * because `makeThumb` reads exactly `path` and `format` off it. */
+        const made = await makeThumb({ path, format: DOBJ_PNG }, cellCss);
+        changed = true;
+        if (!made.fd) {
+          iconArt.set(key, { fd: 0, w: 0, h: 0, bytes: 0, why: made.why });
+          if (!account.iconArt.why) account.iconArt.why = `${path}: ${made.why}`;
+          env.std.say(env, `${NAME}: ${path}: no artwork — ${made.why}\n`);
+        } else {
+          iconArt.set(key, { ...made, why: "" });
+          artBytes += made.bytes;
+          account.iconArt.decoded += 1;
+        }
+      }
+      artPending -= 1;
+    }
+    /* THE FALLBACK COUNT IS READ OFF THE CACHE AND NOT OFF THIS PASS, which it has to be now that
+     * a pass decodes one: a per-pass counter would say "one row fell back" on the turn that tried
+     * and "none" on the next, which is the defect `fillThumbs`' own `fellBack` comment records for
+     * a cached failure. It is how many of the icons the viewport WANTS have no payload. */
+    account.iconArt.fellBack = [...want.values()]
+      .filter((key) => { const h = iconArt.get(key); return Boolean(h) && h.fd === 0; }).length;
+    account.iconArt.pending = artPending;
+    account.iconArt.bytes = artBytes;
+    account.iconArt.ready = artLive();
+    account.iconArt.ids = [...want.keys()].sort((a, b) => a - b);
+    if (account.iconArt.fellBack === 0) account.iconArt.why = "";
+    return changed;
+  };
 
   /** Release the least recently wanted object that this pass does not want. Answers whether one
    *  went. `live` is the set the current viewport is asking for, so eviction can never take a
@@ -3808,6 +4189,22 @@ export async function run(env) {
      * all — Details, Small icons, List — the flag does nothing, which is what keeps it clear of
      * every registered check. */
     if (thumbNoFallback && view.thumbs) return;
+    /* M26. THE TYPE ICON IS REAL ARTWORK WHERE THERE IS ROOM FOR IT, and `glyph()` is what is left
+     * when there is not. THE SAME `drewIcons` COUNTER COVERS BOTH, because both are the same
+     * statement — this row's own bytes are not the picture, so here is what it IS — and R26's
+     * fallback arithmetic `drewPictures + drewIcons === shownRows` is asserted elsewhere
+     * (`www/m23.html`, `bench/m23-files/probe.py`). `account.iconArt.drew` is the second reading:
+     * how many of these marks were a blit rather than two fills.
+     *
+     * NO PLATE UNDER IT, unlike a letterboxed thumbnail. The artwork is SQUARE by construction
+     * (`scripts/mkicons.py` writes 192x192), so `thumbFit` leaves no bars for a plate to explain. */
+    const art = artFor(row, cell);
+    if (art) {
+      blit(ops, art, x, y, cell);
+      drewIcons += 1;
+      drewArt += 1;
+      return;
+    }
     glyph(ops, row, x, y, inkWhenIcon, cell);
     drewIcons += 1;
   };
@@ -3993,7 +4390,20 @@ export async function run(env) {
       flags: DLT_ELLIPSIS | (view.below ? DLT_CENTER : 0) | (field ? DLT_MONO : 0),
       maxWidth: labelW,
     });
-    if (view.lines > 1) {
+    /* M26. THE SUBTITLE IS `sub` AND NOT `lines > 1`, WHICH IS ONE KNOB SPLIT INTO TWO BECAUSE IT
+     * WAS CONTROLLING TWO THINGS. `lines` is how many label lines the CELL IS TALL — D43's
+     * amendment derives the desktop's 86 px pitch from `icon + 2 * LABEL_H + CELL_GAP` and says so
+     * — and it was ALSO deciding whether to draw a type-and-size line under the name. So the
+     * desktop, which needs the height, got `text \u00b7 1 KB` under every shortcut, and the owner's
+     * report of this slice named exactly those cells. Windows 7's desktop shows a NAME.
+     *
+     * THE SUBTITLE STAYS IN THE FIVE MODES EXPLORER DRAWS IT IN, which is what makes this a split
+     * of a flag rather than the removal of a feature: a folder of images in Large icons wants the
+     * kind and the size. `src/libos/std.mjs`'s `FORMAT_BY_EXT` keeps its `desktop: DOBJ_TEXT` row
+     * for the same reason — that row is what gives a `.desktop` file a Type cell in Details and a
+     * format to be DRAGGED under, both of which are right for a launcher sitting in a folder. What
+     * was wrong was drawing it on a desktop, which is this flag and not that table. */
+    if (view.sub) {
       const sized = sizeText(row);
       text(rowOps, sized ? `${kindOf(row)} \u00b7 ${sized}` : kindOf(row), {
         x: view.below ? cell.x + cell.w / 2 : labelX,
@@ -4021,6 +4431,12 @@ export async function run(env) {
    *  `paint` for that reason. */
   let drewPictures = 0;
   let drewIcons = 0;
+  /** M26. HOW MANY OF `drewIcons` WERE ARTWORK rather than `glyph()`'s two rectangles. A SUBSET and
+   *  not a third category, for the reason the account's `iconArt` block states: R26's fallback
+   *  arithmetic is `drewPictures + drewIcons === shownRows` and is asserted elsewhere, so artwork
+   *  counted apart from the icons would make a clause about blank cells false. Per-frame, like the
+   *  pair above, and reset with them. */
+  let drewArt = 0;
 
   /** One frame. EVERY NUMBER IN HERE IS A CSS PIXEL — `fill`, `stroke`, `text` and `cellRun` are
    *  what turn them into surface pixels, and they are the only things that do. */
@@ -4030,6 +4446,7 @@ export async function run(env) {
     const ops = [{ op: DL_CLEAR, a0: PAPER }];
     drewPictures = 0;
     drewIcons = 0;
+    drewArt = 0;
     /* THE CLIP DECIDES WHETHER THERE IS A LIST AT ALL, so it is built before the account is
      * written: no viewport means no rows drawn, and reporting rows nobody drew is the harness
      * dishonesty CLAUDE.md names.
@@ -4192,11 +4609,49 @@ export async function run(env) {
             rgba: dirKey(seg.path) === dirKey(dir) ? INK : INK_DIM,
             flags: DLT_MONO | DLT_ELLIPSIS, maxWidth: Math.max(1, seg.w - CRUMB_PAD * 2),
           });
-          // THE SEPARATOR IS A CHEVRON OUT OF TWO FILLS, because the display list has no path op —
-          // the same argument the folder glyph and the sort caret are drawn under.
+          /**
+           * M26. THE SEPARATOR IS A LITERAL `/`, DRAWN AS TEXT.
+           *
+           * **IT WAS TWO FILLS AND THEY DREW A BACKSLASH.** The comment said chevron; the
+           * arithmetic put the upper stroke at `x + 1` and the lower at `x + 2`, so it ran
+           * upper-LEFT to lower-RIGHT. A reader saw `/ \ usr \ bin` and asked for `/`. This is a
+           * defect and not a font artifact: no font was involved.
+           *
+           * A TEXT RUN AND NOT A CORRECTED CHEVRON, for three reasons that are not taste. `/` is
+           * the separator the PATHS themselves use, so the trail and the path field — the same
+           * rectangle in two states, which this block's own `strip` branch is about — stop
+           * disagreeing about what a separator looks like. It needs no hand-rolled geometry that
+           * can be wrong in a new way. And it is the character the owner asked for.
+           *
+           * **THE WIDTH IS `MONO_ADVANCE_PER_PX` AND NOT `advanceWidth`, WHICH IS A CORRECTION TO
+           * THE OBVIOUS CHOICE AND THE FILE ALREADY ARGUES IT.** M19's table is the measured truth
+           * about glyph widths, but it is INDEXED IN SURFACE PX — `MONO_ADVANCE_PER_PX`'s own
+           * docstring says a 12 CSS px run is 24 surface px at dpr 2 and that "a MONO width does
+           * not move, so it can be a CSS-px constant". Every number in this block is CSS px, so
+           * asking the surface-indexed table here would be the ratio-shaped error this file refuses
+           * three times over. `crumbSegments` sizes the segment boxes with the same constant one
+           * function away, so the separator and the boxes are one arithmetic.
+           *
+           * IT CHANGES NO SEGMENT'S `x` OR `w`, AND THAT IS LOAD-BEARING. `crumbSegments` leaves a
+           * `CRUMB_PAD` gap between boxes (`x += w + CRUMB_PAD`) and the glyph is centred in it, so
+           * `crumbHit` — its declared inverse — needs no edit and a press still lands where a
+           * reader points. The glyph's advance is wider than the 4 px gap at 12 px type, so it
+           * leans about 1.6 px into each neighbour's `CRUMB_PAD` of internal padding and never onto
+           * a label.
+           *
+           * AND IT IS NOT A SEGMENT. `account.crumbs` is what every driver reads
+           * (`bench/m23-files/firefox-files.py`, `www/m23.html`); a separator is decoration and a
+           * row for it there would put an unpressable entry in the list a press indexes.
+           */
           if (seg.path !== segs[segs.length - 1].path) {
-            fill(ops, seg.x + seg.w + 1, CRUMB_MID - 3, 1, 3, INK_DIM);
-            fill(ops, seg.x + seg.w + 2, CRUMB_MID, 1, 3, INK_DIM);
+            const adv = TEXT_PX * MONO_ADVANCE_PER_PX;
+            text(ops, "/", {
+              x: seg.x + seg.w + (CRUMB_PAD - adv) / 2,
+              y: CRUMB_TOP + 5,
+              size: TEXT_PX,
+              rgba: INK_DIM,
+              flags: DLT_MONO,
+            });
           }
         }
       }
@@ -4304,6 +4759,7 @@ export async function run(env) {
        * the cap dropped. */
       const pictureWas = drewPictures;
       const iconWas = drewIcons;
+      const artWas = drewArt;
       if (view.flow === FLOW_ROWS) detailRow(rowOps, i, row, selected, cols);
       else cellItem(rowOps, i, row, selected, boxOfItem(i, cells));
       // ONE op of headroom is kept for the band below, which is two ops and is drawn at most once.
@@ -4311,6 +4767,7 @@ export async function run(env) {
         capped = toDraw - k;
         drewPictures = pictureWas;
         drewIcons = iconWas;
+        drewArt = artWas;
         break;
       }
       ops.push(...rowOps);
@@ -4326,6 +4783,7 @@ export async function run(env) {
     account.shownRows = shown;
     account.thumbs.drewPictures = drewPictures;
     account.thumbs.drewIcons = drewIcons;
+    account.iconArt.drew = drewArt;
     if (capped !== account.cappedRows) {
       account.cappedRows = capped;
       if (capped > 0) {
@@ -4652,7 +5110,7 @@ export async function run(env) {
    * TYPE A BYTE INTO WHICHEVER FIELD IS OPEN. Answers whether a repaint is owed.
    *
    * THE SEARCH FILTERS AS IT IS TYPED (R31) AND THE PATH DOES NOT. A path is not a prefix of a
-   * place — `/Users/Defaul` is not a directory — so re-listing per keystroke would be a `readdir`
+   * place — `/home/nchaf` is not a directory — so re-listing per keystroke would be a `readdir`
    * per character answering ENOENT; the path field commits on Enter. A query IS a prefix of a
    * narrower query, so every keystroke is a legitimate narrower listing and costs no syscall at all:
    * the filter runs over the rows already in hand.
@@ -5091,8 +5549,52 @@ export async function run(env) {
     if (i < 0) return refuse("no row is focused", "press a row or use the arrow keys first");
     if (i >= rows.length) return refuse(`row ${i + 1}`, "is not in this list");
     const row = rows[i];
+    /**
+     * M26. WHERE A DIRECTORY OPENS, AND IT IS NOT THE SAME ANSWER ON A DESKTOP.
+     *
+     * **A DESKTOP MUST NOT NAVIGATE, AND THIS IS THE DEFECT THAT FOUND THE RULE.** `Computer` is a
+     * symlink to `/` now, so a double-click reached the branch below and called `relist` — on the
+     * window holding `WROLE_DESKTOP`. Measured: `check_m14`'s own evidence came back with the
+     * desktop drawing `['bench', 'dev', 'home', 'proc', 'tmp', 'usr']` and a window titled
+     * `files — /`. The wallpaper had become a listing of the root with no way back, because a
+     * desktop has no Back button and no address strip to type in — the chrome is suppressed
+     * (constraint 323). Before this slice the same icon was a `.desktop` launcher whose
+     * `Exec=files /` SPAWNED a window, which is what every desktop on every system does.
+     *
+     * IT IS NOT ONLY THE SYMLINK. A plain FOLDER dropped on the desktop reaches `row.dir` below
+     * and would navigate the desktop in exactly the same way — latent since M25 and unreachable
+     * only because the default desktop ships no folder. One test covers both, which is why this is
+     * one branch and not two.
+     */
+    const into = row.dir ? row.path : (row.link && row.linkDir ? row.link : "");
+    if (into && desktop) {
+      const argv = ["files", into];
+      const pid = env.proc.spawn(`${BIN_DIR}/files`, argv);
+      if (pid < 0) return refuse(row.label, `spawn files: ${env.std.errnoName(pid)}`);
+      account.activations += 1;
+      account.spawned.push({ pid, argv });
+      env.std.say(env, `${NAME}: ${argv.join(" ")} -> pid ${pid}\n`);
+      // NOTHING IN THIS WINDOW CHANGED, which is the whole point: the desktop stays the desktop.
+      return false;
+    }
     if (row.dir) {
       if (!relist(row.path)) return false;
+      account.activations += 1;
+      return true;
+    }
+    /* M26. A SYMLINK TO A DIRECTORY OPENS IT, AND IT OPENS THE **TARGET** AND NOT THE LINK.
+     *
+     * `relist(row.path)` would also work — the VFS resolves the link — and would leave the
+     * breadcrumb reading `~/Desktop/Home`, so a reader pressing a segment in the trail would
+     * navigate inside their own desktop folder. The target is what a `.desktop` entry's
+     * `Exec=files <dir>` did and what the trail can honestly describe.
+     *
+     * `row.dir` IS NOT SET FOR A LINK, which is deliberate and is why this is a second branch
+     * rather than one condition: `row.dir` also decides whether Delete calls `rmdir`, and a
+     * symlink to a directory must be `unlink`ed. Merging them would make deleting a shortcut
+     * refuse ENOTEMPTY — or worse, succeed on the target. */
+    if (row.link && row.linkDir) {
+      if (!relist(row.link)) return false;
       account.activations += 1;
       return true;
     }
@@ -5170,6 +5672,96 @@ export async function run(env) {
     account.scroll = scroll;
     account.scrollMax = limit;
     if (anchor >= 0) revealRow(anchor);
+    // M26. THE STAMP IS NOT TAKEN HERE. `commitRows` above already took it, which is the whole
+    // point of it living there — a second call would be a second `lstat` of the same moment.
+    return true;
+  };
+
+  /* ---- M26: THE DIRECTORY, POLLED, BECAUSE THERE IS NO WATCH SYSCALL --------------------- */
+
+  /**
+   * WHAT THE LISTING IN HAND WAS READ FROM: `{ mtimeMs, entries }`, or `null` for a directory this
+   * window can no longer `lstat`.
+   *
+   * THE TWO FIELDS WERE MEASURED AND NOT ASSUMED, which is the whole of why this is a stamp compare
+   * rather than a listing compare. Over the real `src/fs/vfs.mjs` under plain node, a directory's
+   * `mtime` MOVES on every op that adds or removes a name — `applyOp`'s `stamp(dir)` is called by
+   * MKDIR, CREATE, SYMLINK, LINK, RMDIR, UNLINK and both sides of RENAME — and a directory's `size`
+   * IS ITS ENTRY COUNT (`VFS.#info`: `inode.type === DIR ? inode.entries.size : inode.size`). So one
+   * `lstat` answers the question and a `readdir` plus a diff is not needed.
+   *
+   * BOTH FIELDS AND NOT JUST THE STAMP. `VFS.now()` is `Date.now()` — MILLISECOND resolution — so a
+   * create and an unlink inside one millisecond leave the mtime where it was; the entry count is
+   * what separates them. What neither field catches is a rename WITHIN this directory in the same
+   * millisecond as nothing else, which is a hole this says out loud rather than papers over: F5 is
+   * still there, and the honest fallback the brief names (compare the listing itself) costs a
+   * `readdir` per tick for a case a reader cannot produce by hand.
+   *
+   * `mtimeNs` IS A BigInt and is divided before it leaves, like `makeRow`'s: a BigInt does not
+   * survive the account's trip out of this process.
+   */
+  const dirSignature = () => {
+    const st = env.fs.lstat(dir);
+    // THE ERRNO GOES WITH THE REFUSAL. A null that said only "no" would make a deleted directory,
+    // a permission refusal and an interrupted call one sentence, and an error path that names
+    // nothing is a defect (CLAUDE.md).
+    if (typeof st === "number") return { errno: st };
+    return { mtimeMs: Number(st.mtimeNs / 1000000n), entries: Number(st.size) };
+  };
+
+  /**
+   * THE STAMP THE LISTING IN HAND WAS READ AT. `null` until the first reading.
+   *
+   * IT IS TAKEN WHERE THE ROWS ARE INSTALLED AND NOWHERE ELSE, so it can never describe a listing
+   * this window is not showing. A stamp taken on the first POLL instead would adopt as the baseline
+   * any change that landed between the open and that tick — a file created in the 200 ms after the
+   * desktop started would be absorbed and never drawn, which is the reported defect with a shorter
+   * window.
+   */
+  let dirStamp = null;
+  const markDirStamp = () => { dirStamp = dirSignature(); };
+
+  /**
+   * ONE POLL TICK. Answers whether a repaint is owed.
+   *
+   * POLLING AND NOT A WATCH, which is a limit of this ABI and not a choice: there is no `inotify`
+   * here, adding one is an ABI change nobody has priced, and this program already has a loop with a
+   * `POLL_MS` in it — so the cost is one `lstat` per 200 ms against a `readdir` plus a rebuild.
+   *
+   * IT RE-READS ONLY WHEN THE STAMP MOVED. A desktop that re-listed unconditionally would rebuild
+   * its display list five times a second for ever, and `account.dirChanges` against
+   * `account.dirPolls` is the reading that tells the two apart — see the account.
+   *
+   * A GESTURE IN FLIGHT WINS AND THE STAMP IS NOT CONSUMED. `reread` sets `editing = null` and
+   * calls `forgetMenu`, both of which it must, so firing during a rename or an open menu would take
+   * a reader's gesture away for something another process did. Deferring without consuming means
+   * the change arrives on the next quiet tick instead of being swallowed.
+   *
+   * THE SELECTION IS CARRIED BY NAME, which is `refresh`'s own rule and the reason it is reused: an
+   * index is exactly what a mutation under the window moves.
+   */
+  const pollDir = () => {
+    account.dirPolls += 1;
+    const now = dirSignature();
+    if (now.errno !== undefined) {
+      // SAID, NOT SWALLOWED, and the stamp is left alone: a directory that comes back is a
+      // directory whose next tick is a comparison against the listing still on screen.
+      account.dirPollWhy = `lstat ${dir}: ${env.std.errnoName(now.errno)}`;
+      return false;
+    }
+    account.dirPollWhy = "";
+    if (dirStamp === null) { dirStamp = now; return false; }
+    if (now.mtimeMs === dirStamp.mtimeMs && now.entries === dirStamp.entries) return false;
+    if (editing || dragging || band || press || menu) {
+      account.dirDeferred += 1;
+      return false;
+    }
+    account.dirChanges += 1;
+    const wanted = [...sel].filter((i) => i < rows.length).map((i) => rows[i].name);
+    // `reread` TAKES THE NEXT STAMP ITSELF, so a refused re-read leaves the old one standing and
+    // the change is retried rather than lost.
+    if (!reread(wanted)) return false;
+    env.std.say(env, `${NAME}: ${dir} changed under the window, ${rows.length} row(s)\n`);
     return true;
   };
 
@@ -5761,12 +6353,13 @@ export async function run(env) {
        * picture a file gets (`src/libos/std.mjs`) — the same one the desktop's rows read, so a
        * `.txt` in this menu and a `.txt` on the desktop are the same drawing.
        *
-       * A SHORTCUT'S `Icon=` WINS, and this is the one place in this program where the ABI's icon
-       * integer is drawn at all: the menu's rows are rendered page-side by `src/wm/icons.mjs`,
-       * where the surface has only the folder-or-page glyph. `makeRow` left `icon` null for a name
-       * this ABI cannot draw, so the fallback is the icon the file would have had. */
+       * A SHORTCUT'S `Icon=` WINS, and this STOPPED being the only place the ABI's icon integer is
+       * drawn in M26. It was: the menu's rows are rendered page-side by `src/wm/icons.mjs` and the
+       * SURFACE had only the folder-or-page glyph, which is exactly the gap that made every desktop
+       * icon a notched page. `iconOf` is the expression, once, and the renderer asks it too — so
+       * the picture in this menu and the picture on the desktop cannot disagree. */
       { verb: V_OPEN,
-        icon: row.icon ?? env.std.iconForPath(row.path, { isDir: row.dir, isProgram: row.exec }),
+        icon: iconOf(row),
         label: "Open",
         flags: row.dir ? WITEM_CONTAINER : 0 },
       MENU_RULE,
@@ -5971,6 +6564,12 @@ export async function run(env) {
     account.heldMs = performance.now() - heldFrom;
   }
 
+  /* M26. THE BASELINE, TAKEN BEFORE THE FIRST TICK AND NOT ON IT. The startup listing does not go
+   * through `commitRows` — `rows = buildRows(dir)` runs far above, before any of these functions
+   * exist — so without this the first poll would adopt whatever it found as the baseline and a file
+   * created in the 200 ms after the desktop opened would be absorbed and never drawn. */
+  markDirStamp();
+
   for (;;) {
     if (performance.now() - t0 > ceilingMs) {
       account.why = `ceiling ${ceilingMs} ms reached`;
@@ -5985,7 +6584,28 @@ export async function run(env) {
      * cache is brought up to what the viewport wants and the window is repainted once for all of
      * them — which is also why `paint` may never decode: a repaint that evicted an object whose fd
      * it had already put in the batch would have the whole `win_draw` refused with -EBADF. */
-    if (await fillThumbs()) paint();
+    /* M26. DID ANYONE ELSE TOUCH THIS DIRECTORY? — before the thumbnails, so a file that arrived
+     * under the window is in `rows` by the time the fill pass decides what to decode, and one
+     * repaint covers both.
+     *
+     * THE DESKTOP ONLY, AND THE SCOPE IS DELIBERATE RATHER THAN CAUTIOUS. A desktop is the one
+     * window a reader leaves open while working somewhere else, which is the reported case: a file
+     * touched at a prompt never appeared. A folder window wants the same thing — Explorer does it —
+     * but it is also where a rename, a menu, a band and a drag happen, and `reread` ends all four;
+     * `pollDir` defers for them, so the remaining cost is a behaviour change under twenty-odd
+     * registered checks that create files and then assert a listing. It is owed, not refused:
+     * `MILESTONES.md` §M26 carries it. */
+    if (desktop && !noDirPoll && pollDir()) paint();
+    /* M26. AND THE TYPE-ICON ARTWORK, BEFORE THE THUMBNAILS. Both are decodes and both must be
+     * here rather than in `paint` (constraint 318), and the order matters by one slot: the artwork
+     * takes its `DOBJ_CAP` objects first and `fillThumbs`' eviction test then subtracts them, so a
+     * viewport wanting more thumbnails than the cap leaves gives up a THUMBNAIL and never an icon.
+     * The other order would decode twenty-eight thumbnails and then fail to decode the icons.
+     *
+     * TWO CALLS AND ONE REPAINT, with `||` NOT SHORT-CIRCUITING THE SECOND: `a || b` would skip
+     * `fillThumbs` on any frame the artwork changed, which is the first frame of every window. */
+    const artChanged = await fillIconArt();
+    if (await fillThumbs() || artChanged) paint();
     /* M23. ONE CHUNK OF A SEARCH WALK PER TURN, which is R31's "chunked so the window keeps
      * servicing input" as code: the chunk runs, the loop polls, a keystroke is read. A walk that ran
      * to completion in one turn would make a 20,000-entry tree an unresponsive window whose only
@@ -6003,8 +6623,13 @@ export async function run(env) {
      * 79 chunks of a full ceiling to sixteen seconds of a window that looks stuck; skipping the
      * poll entirely would let a long walk lap a 256-record queue and drop the reader's newest
      * event, which is the defect `WIN_EVENT_CAP`'s own docstring names. */
-    const waitMs = walk ? 0 : POLL_MS;
-    const r = unInterrupted(() => env.tty.poll([{ fd: made.fd, events: POLLIN }], waitMs));
+    /* M26. AND THE ARTWORK IS THE SECOND REASON NOT TO WAIT, for the walk's reason exactly:
+     * `timeout 0` is a POLL and not a wait, so the queue is drained between every decode and a
+     * reader's keystroke arrives one decode late at worst. Waiting `POLL_MS` between the four cold
+     * decodes of a view switch would make the icons take most of a second to appear; decoding them
+     * all in one turn is what made `scripts/check.py --only m23` read `"l"` for a typed `log`. */
+    const waitMs = (walk || artPending > 0) ? 0 : POLL_MS;
+    const r = env.std.unInterrupted(() => env.tty.poll([{ fd: made.fd, events: POLLIN }], waitMs));
     if (typeof r === "number") {
       if (r === -EINTR) continue;
       account.why = `poll: ${env.std.errnoName(r)}`;
@@ -6754,6 +7379,10 @@ export async function run(env) {
    * either way — what this buys is `released === ready`, which is the one statement that says THIS
    * PROGRAM gave back what it took rather than that the kernel did it for a program that leaked. */
   dropAllThumbs();
+  // M26. AND THE ARTWORK, for `dropAllThumbs`' stated reason: `released === ready` is the one
+  // statement that says THIS PROGRAM gave back what it took rather than that teardown did it for a
+  // program that leaked.
+  dropAllArt();
   const destroyed = env.win.destroy(made.fd);
   account.destroyed = Array.isArray(destroyed) ? destroyed : [];
   account.ms = performance.now() - t0;
@@ -6816,6 +7445,21 @@ export async function run(env) {
     + `${account.refreshKept} selected row(s); ${account.dropsIn} drop(s) in from `
     + `${account.dragEnters} enter(s) landing ${account.dropped.length} file(s), `
     + `${account.movedOut.length} moved out\n`);
+  /* M26: THE DIRECTORY POLL, ON ITS OWN LINE, AND BOTH NUMBERS. `dirChanges` of `dirPolls` is the
+   * whole clause — a desktop that re-listed on every tick and one that noticed a real change are
+   * the same single counter and a different pair. `dirDeferred` is a change held back because a
+   * rename or a menu was open, which is a thing that happened rather than a thing that did not. */
+  env.std.say(env, `${NAME}: ${account.dirChanges} re-read(s) from ${account.dirPolls} `
+    + `directory poll(s), ${account.dirDeferred} deferred`
+    + `${account.dirPollWhy ? ` (${account.dirPollWhy})` : ""}\n`);
+  /* M26: THE TYPE-ICON ARTWORK, ON ITS OWN LINE. `decoded` against `released` is whether this
+   * program gave back the objects it took; `drew` is how many marks in the LAST frame were a
+   * picture rather than two rectangles, which is the reading `--no-icon-art` moves to 0. `bytes` is
+   * 0 here by `dropAllArt` above, like the thumbnails'. */
+  env.std.say(env, `${NAME}: ${account.iconArt.decoded} icon(s) of artwork decoded for `
+    + `${account.iconArt.wanted} wanted, ${account.iconArt.released} released, `
+    + `${account.iconArt.drew} drawn as a picture in the last frame`
+    + `${account.iconArt.why ? ` (${account.iconArt.why})` : ""}\n`);
   /* M23: THE THUMBNAILS, ON THEIR OWN LINE. `ready` against `fellBack` is R26's whole clause — a
    * picture made of a file's own bytes, against a row that was asked for one and kept its type icon
    * with the reason named. `decoded` is how many times the platform's decoder ran, which is what

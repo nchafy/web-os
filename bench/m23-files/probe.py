@@ -68,13 +68,13 @@ import serve   # noqa: E402
 DOC = "/bench/m23-files/page.html"
 
 #: THE DIRECTORY WITH THE IMAGES IN IT, and it is not the one a window opens on. `src/kernel/seed.mjs`
-#: makes `/Users/Default` a writable copy of the whole of `/usr`, so the session tree's top level is
+#: makes `/home/nchafy` a writable copy of the whole of `/usr`, so the session tree's top level is
 #: four DIRECTORIES — `bin`, `include`, `lib`, `share` — and nothing in it can have a thumbnail.
 #: `/usr/share`'s copy is where `logo.png` and `logo.rgba` live, which are the two files in this
 #: repository that a decode can be asserted against (`bench/m23-blit/` measured the same pair).
 #: MEASURED, not assumed: the first run of this probe reported `blits: 0` over a listing whose text
 #: runs were `bin include lib share`.
-SUBJECT_DIR = "/Users/Default/share"
+SUBJECT_DIR = "/home/nchafy/share"
 
 #: What a headed run needs to produce frames and events at all. Chrome throttles a window it
 #: believes is occluded, and a CDP-launched window on macOS is not foregrounded.
