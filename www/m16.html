@@ -105,6 +105,10 @@ const CFG = {
   /** `taskmgr` tests `ev.b & WPTR_DOWN` again — the y coordinate read as a flag word, which is
    *  the defect `de8a68a` fixed and the one control here whose subject is committed code. */
   evBPointer: params.get('ev_b_pointer') === '1',
+  /** `taskmgr` drops the previous sample after every read, so no pair is ever comparable and every
+   *  figure cell draws the unknown mark — the FIRST-SAMPLE PICTURE held permanently. Its own
+   *  declared `--forget-samples` flag, so the control is re-runnable rather than a source edit. */
+  forgetSamples: params.get('forget_samples') === '1',
 }
 globalThis.M16.config = CFG
 
@@ -942,6 +946,149 @@ async function proofMenu (k, host) {
     (counted - before))
 }
 
+/* --------------------------------------------------------------------------------------------
+   PROOF 8: THE FIGURES ARE RATES, AND A RATE CANNOT BE READ FROM ONE SAMPLE.
+
+   `taskmgr`'s four figure columns were LIFETIME TOTALS and are now per-second rates, computed in
+   the program between two reads of `/proc` — which is `top`'s arithmetic and not a number the
+   kernel was asked for (see that file's header).
+
+   THIS READS THE DRAWN CELLS AND NOT THE PROGRAM'S ACCOUNT, which is the whole reason it is a
+   proof here rather than a line in a bench. An account arrives on a process's DEATH, and this
+   window has to stay open; more to the point, a program that computed a rate correctly and drew the
+   previous one would satisfy every assertion over its own report. The cells come out of the display
+   list the kernel announced, through `textOfOps` — the program's own strings.
+
+   WHY IT CANNOT PASS ON ONE SAMPLE, which is the clause's whole claim. The first table `taskmgr`
+   draws has no predecessor to difference against, so every figure cell is `UNKNOWN_CELL` by
+   construction. A measured non-zero rate therefore proves two reads happened, were stamped, and
+   were divided — none of which a constant could fake. `--negative forget-samples` is the world
+   where the predecessor is dropped every time, which holds the first sample's picture for ever and
+   is what says these clauses are coupled to the sampling rather than to four columns of text.
+
+   THE INTERVAL IS ASSERTED FROM THE CAPTION, AND AGAINST `REFRESH_MS` READ OFF THE PROGRAM. A rate
+   is meaningless without the second it is per, so the window names it on its own face; and P12 is
+   why the comparison is against what the program was TOLD rather than against 1000 written here.
+   -------------------------------------------------------------------------------------------- */
+
+/** The four heads whose cells are rates. Read off the program's own `COLUMNS` rather than listed,
+ *  so a renamed head cannot leave this proof quietly asserting nothing. */
+const RATE_HEADS = TASKMGR_METRICS.COLUMNS
+  .filter((c) => c.head.endsWith('/s') || c.head.endsWith('%')).map((c) => c.head)
+
+/**
+ * `taskmgr`'s drawn table, decoded into rows of CELLS keyed by column head, plus its caption.
+ *
+ * A CELL IS BELOW THE HEADER BAND *AND* ON A COLUMN ANCHOR, and both tests are load-bearing. The
+ * header row sits on every anchor, so the y test is what keeps `CALLS/s` the head out of the cells;
+ * and the position line and the legend sit below the band at `PAD`, which is no column's anchor, so
+ * the x test is what keeps them out. Rows are grouped by their own y rather than converted to an
+ * index, which means this needs neither the scroll offset nor the program's text baseline.
+ */
+function drawnTable (entry) {
+  const M = TASKMGR_METRICS
+  const cssW = entry.surface.extent().cssW
+  const scale = entry.surface.w / cssW
+  const right = Math.max(cssW, M.TABLE_W) - M.PAD
+  const runs = textRuns(LAST_BATCH.get(entry.id)).filter((r) => typeof r.text === 'string')
+  /* THE CAPTION IS FOUND BY POSITION AND NOT BY ITS WORDS — the one run at the table's right
+   * anchor above the header band. A page that searched for 'rates over' would be asserting its own
+   * copy of the program's sentence, which is the drift this project's metrics exports exist to
+   * stop.
+   *
+   * THE COLUMN HEADS ARE EXCLUDED BY NAME, AND THAT IS NOT BELT-AND-BRACES. `WIN`'s head is at
+   * `fromRight: 0`, so it resolves to the SAME x as the caption and sits above `HEAD_H` too — both
+   * tests match it. Without this the caption is whichever of the two the program happened to draw
+   * first, which is an assertion about op ORDER rather than about the table. The names come out of
+   * the program's own `COLUMNS`, so a renamed head cannot leave this reading stale. */
+  const heads = new Set(M.COLUMNS.map((c) => c.head))
+  const caption = runs.find((r) => r.y / scale < M.HEAD_H
+    && Math.abs(r.x / scale - right) < 0.5 && !heads.has(r.text))
+  const rows = new Map()
+  for (const r of runs) {
+    const yCss = r.y / scale
+    if (yCss < M.HEAD_H) continue
+    const col = M.columnOfX(r.x / scale, right)
+    if (!col) continue
+    const key = Math.round(yCss)
+    if (!rows.has(key)) rows.set(key, {})
+    rows.get(key)[col.head] = r.text
+  }
+  return {
+    caption: caption ? caption.text : null,
+    rows: [...rows.entries()].sort((a, b) => a[0] - b[0]).map(([y, cells]) => ({ y, cells })),
+  }
+}
+
+async function proofRates (k, host) {
+  const mgr = frameByTitle(host, 'Task Manager')
+  if (!mgr) throw new Error('proofRates wants a taskmgr window')
+  const M = TASKMGR_METRICS
+  const cellsIn = (table) => table.rows.flatMap(
+    (row) => RATE_HEADS.filter((h) => row.cells[h] !== undefined)
+      .map((h) => ({ head: h, text: row.cells[h] })))
+
+  /* BLOCK ON THE PICTURE, NOT ON A SLEEP, and give it six refreshes' worth of room. By the time
+   * this proof runs the window has been open through five others, so the wait is normally over
+   * before it starts; it exists for the control world and for a slow machine, where it has to END
+   * rather than throw — a throw here would abort the pass and report a BROKEN check where the
+   * honest answer is a red clause. */
+  const deadline = performance.now() + M.REFRESH_MS * 6
+  let table = drawnTable(mgr)
+  while (performance.now() < deadline
+    && !cellsIn(table).some((c) => c.text !== M.UNKNOWN_CELL)) {
+    await sleep(120)
+    table = drawnTable(mgr)
+  }
+
+  const cells = cellsIn(table)
+  /* WHAT A RATE CELL MAY SAY, as one pattern: a figure with at most one decimal and an optional
+   * unit letter, or the off-scale mark `KRNL%` uses. It is deliberately NOT a loose "contains a
+   * digit": a cell reading `Infinity` or `-4000` or `NaN` must fail here, and those are the three
+   * things the sampling layer exists to prevent. */
+  const FIGURE = /^(?:\d+(?:\.\d)?[KMG]?|>\d+)$/
+  const measured = cells.filter((c) => c.text !== M.UNKNOWN_CELL)
+  const secs = table.caption ? table.caption.match(/(\d+\.\d)s/) : null
+
+  const rates = {
+    caption: table.caption,
+    rowsDrawn: table.rows.length,
+    cells: cells.length,
+    measured: measured.length,
+    unknown: cells.length - measured.length,
+    sample: cells.slice(0, 12),
+    namedSeconds: secs ? Number(secs[1]) : null,
+    refreshMs: M.REFRESH_MS,
+    unknownMark: M.UNKNOWN_CELL,
+  }
+  /* THE PARTITION, AND IT HOLDS IN EVERY WORLD INCLUDING THE CONTROL'S. A figure cell is a measured
+   * rate or the mark and there is no third state — and no cell carries a MINUS SIGN, which is
+   * decision 4's whole purchase. The unknown mark is an em dash and not a hyphen, deliberately, so
+   * this test can tell the two apart. */
+  rates.everyCellIsAFigureOrTheMark = cells.length > 0
+    && cells.every((c) => c.text === M.UNKNOWN_CELL || FIGURE.test(c.text))
+    && cells.every((c) => !c.text.includes('-'))
+  /* A MEASURED NON-ZERO, which no single sample can produce. `taskmgr` itself is the row that
+   * guarantees it — it polls and re-reads the whole of `/proc` every second — so this does not
+   * depend on any other process on the desktop being busy. */
+  rates.aRateIsMeasuredAndNonZero = measured.some(
+    (c) => FIGURE.test(c.text) && Number.parseFloat(c.text) > 0)
+  rates.theCaptionNamesTheInterval = secs !== null
+  /* AND IT IS AT LEAST THE REFRESH THE PROGRAM WAS TOLD. The loop refreshes when AT LEAST
+   * `REFRESH_MS` has passed, so a measured interval below it is the nominal divisor having been
+   * used instead of the real one — which is the one defect in this layer that leaves every figure
+   * looking plausible. */
+  rates.theIntervalIsAtLeastTheRefresh = secs !== null
+    && Number(secs[1]) * 1000 >= M.REFRESH_MS
+
+  rates.ok = rates.everyCellIsAFigureOrTheMark && rates.aRateIsMeasuredAndNonZero
+    && rates.theCaptionNamesTheInterval && rates.theIntervalIsAtLeastTheRefresh
+  globalThis.M16.proofs.rates = { ok: rates.ok, evidence: rates }
+  say((rates.ok ? 'ok  ' : 'BAD ') + 'rates: ' + measured.length + ' measured and '
+    + rates.unknown + ' unknown of ' + cells.length + ' cells over ' + table.rows.length
+    + ' rows; caption ' + JSON.stringify(table.caption))
+}
+
 /* ---- staging ------------------------------------------------------------------------------- */
 
 /** The four surfaced programs this page needs, with the control flags that belong to each. */
@@ -953,6 +1100,7 @@ async function stage (k, host) {
   if (CFG.frozenSurface) imgArgv.push('--no-resurface')
   const mgrArgv = ['taskmgr']
   if (CFG.evBPointer) mgrArgv.push('--ev-b-pointer')
+  if (CFG.forgetSamples) mgrArgv.push('--forget-samples')
 
   const pids = {}
   pids.files = (await spawnProgram(k, FILES, filesArgv)).pid
@@ -1042,6 +1190,10 @@ async function main () {
   await proofProc(k, host, pids)
   await proofSelect(k, host)
   await proofMenu(k, host)
+  /* LAST, AND IT WANTS TO BE: every proof before it keeps the task manager open and repainting, so
+   * by the time this one reads the table there have been several samples and its wait is over
+   * before it begins. */
+  await proofRates(k, host)
 
   const proofs = globalThis.M16.proofs
   const bad = Object.entries(proofs).filter(([, p]) => !p || !p.ok).map(([n]) => n)

@@ -622,6 +622,15 @@ export function summariseCell({ n, samples, kernel, bars, windowMs }) {
       seqSkip: loops.reduce((a, s) => a + ctr(s).seqSkip, 0),
       timedOutButReplied: loops.reduce((a, s) => a + ctr(s).timedOutButReplied, 0),
       timedOut: loops.reduce((a, s) => a + ctr(s).timedOut, 0),
+      // WHICH PHASE A RE-ARM HAPPENED IN. `samples` is the IN-WINDOW snapshot and `counters` the
+      // final one, so the difference is the extras that run after the barrier — probeNotEqual's
+      // 5 ms spin, the 1 MiB write, the raw bypass. The pooled histogram covers only the window,
+      // so without this split a re-arm in the extras is a counter with no latency beside it. The
+      // wait lengths come from the stub, for the same reason.
+      torWindow: loops.reduce((a, s) => a + (s.samples ? s.samples.timedOutButReplied : 0), 0),
+      toWindow: loops.reduce((a, s) => a + (s.samples ? s.samples.timedOut : 0), 0),
+      torWaits: loops.flatMap((s) => ctr(s).torWaits || []),
+      toWaits: loops.flatMap((s) => ctr(s).toWaits || []),
       hostGone: loops.reduce((a, s) => a + ctr(s).hostGone, 0),
       rlenFault: loops.reduce((a, s) => a + ctr(s).rlenFault, 0),
       notEqual,

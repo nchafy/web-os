@@ -2,7 +2,9 @@
 """M25ROLE's owed measurement: CAN A PROCESS HOLD `WROLE_DESKTOP` AND A SURFACE?
 
     python3 bench/m25-role/probe.py                   # the measurement
-    python3 bench/m25-role/probe.py --control-no-role  # setRole is never called
+    python3 bench/m25-role/probe.py --control-no-role  # setRole is never called, so no frame is
+                                                      # re-boxed onto the work area: `SUBJECTS`
+                                                      # must fall and nothing else may
     python3 bench/m25-role/probe.py --prove-failure    # ...and that gate, fired on the plain world
     python3 bench/m25-role/probe.py --headed           # watch it
 
@@ -28,6 +30,31 @@ asked for landed in `src/wm/winhost.mjs` — so a reader following the prose exp
 would have read the single remaining one as a regression, which is the stale-allowance failure the
 paragraph was itself warning about. Read `EXPECTED_RED`: a red NOT in it is reported as a surprise,
 and a row in it that has gone green is reported as a STALE ALLOWANCE and must be DELETED.
+
+THE GATE ITSELF HAS FOUR BRANCHES AND ALL FOUR HAVE BEEN SEEN TO FIRE, which is the rule that
+applies to a harness as much as to the thing it measures: a branch nobody has watched fail is a
+branch nobody has checked. `SUBJECTS` is module-level precisely so each one is re-runnable with no
+source edit — substitute the list and read the exit code:
+
+    # a control that WIDENED: one subject declared, two turn               -> exit 4
+    python3 -c "import sys; sys.path.insert(0, 'bench/m25-role'); import probe
+    probe.SUBJECTS = ['role-then-surface: the frame fills the work area']
+    sys.exit(probe.main(['probe', '--control-no-role']))"
+
+    # a subject that HELD, so it is not coupled to the role               -> exit 4
+    # (`files --desktop` takes the role itself; the control cannot reach it)
+    python3 -c "import sys; sys.path.insert(0, 'bench/m25-role'); import probe
+    probe.SUBJECTS = ['files-desktop: it fills the work area']
+    sys.exit(probe.main(['probe', '--control-no-role']))"
+
+    # a subject the run does not score AT ALL — the staleness this probe  -> exit 4
+    # was actually caught in once
+    python3 -c "import sys; sys.path.insert(0, 'bench/m25-role'); import probe
+    probe.SUBJECTS = ['role-only: a clause this probe no longer records']
+    sys.exit(probe.main(['probe', '--prove-failure']))"
+
+The fourth is `--prove-failure` itself, which exits 0 only when every subject is green in the plain
+world.
 
 ABORTS rather than reporting a number from a non-isolated context, which `CLAUDE.md` requires of
 every harness here: without COOP/COEP there is no SharedArrayBuffer, so there is no kernel and no
@@ -71,6 +98,29 @@ WROLE_DESKTOP = 1
 #: BOTH orders receive 756 x 469. The lesson is `bench/m19-hover`'s: a probe can go wrong as a rig
 #: while every number in it is read correctly.
 EXPECTED_RED: dict[str, str] = {}
+
+#: THE CONTROL'S SUBJECT, DECLARED IN ADVANCE AND BY CLAUSE NAME. `--control-no-role` must turn
+#: EXACTLY these and nothing else; a control satisfied by any failure verifies nothing (CLAUDE.md),
+#: so the run scores its own declaration both ways — a subject that HELD is a control that does not
+#: discriminate, and a red OUTSIDE this list is a control that widened.
+#:
+#: THE FIRST SUBJECT WAS THE RENDERER COUNT AND M25 DELETED IT (docs/DECISIONS.md D43). A role no
+#: longer decides what is INSIDE a window, so "no role" changes nothing a reader can see there. What
+#: it still decides is the window's BOX: `Win.boxForState` returns the work area when
+#: `role === WROLE_DESKTOP`, ahead of every state test, and returns null for a `WST_NORMAL` window of
+#: any other role — so `apply()` clamps the box the program asked for instead. The role is the only
+#: difference between a frame that fills the desktop and one that sits where it was created, and a
+#: desktop that does not fill the work area leaves a strip of bare page no icon can be dropped on.
+#:
+#: `files-desktop` IS NOT IN HERE AND ITS WORK-AREA CLAUSE STAYS GREEN UNDER THE CONTROL. The
+#: control is a flag on the FIXTURE's argv and `files --desktop` takes the role itself, so the real
+#: program is outside the control's reach by construction. That green is the control staying inside
+#: its declared scope and NOT a failure to discriminate — the two readings look alike in a run and
+#: are opposites, which is why it is written here rather than left for a reader to work out.
+SUBJECTS: list[str] = [
+    "role-then-surface: the frame fills the work area",
+    "surface-then-role: the frame fills the work area",
+]
 
 
 def clauses(res: dict) -> list[tuple[str, bool, str]]:
@@ -205,28 +255,24 @@ def clauses(res: dict) -> list[tuple[str, bool, str]]:
                 sample.get("termNodes"), sample.get("hostSaysSurface"),
                 sample.get("hostSaysIcons")))
 
-        # ...AND WHICH ONE SURVIVES IS A SECOND FACT, WITH A DIFFERENT RIGHT ANSWER PER WORLD.
-        # A surfacing process asked to draw its own inside, so the canvas must be the survivor: a
-        # body holding exactly one renderer that is NOT the canvas it drew into is a program whose
-        # pixels went nowhere with nothing refused anywhere, which is worse than two renderers.
-        # `role-only` is the opposite — no process asked for a surface, so the page's icon view is
-        # the correct renderer and its ABSENCE would be the defect.
+        # ...AND WHICH ONE SURVIVES IS A SECOND FACT. A surfacing process asked to draw its own
+        # inside, so the canvas must be the survivor: a body holding exactly one renderer that is
+        # NOT the canvas it drew into is a program whose pixels went nowhere with nothing refused
+        # anywhere, which is worse than two renderers.
+        #
+        # THERE IS NO `else` HERE ANY MORE AND IT WAS DELETED RATHER THAN LEFT UNREACHED. It read
+        # `<world>'s one renderer is the icon view the page owes it` and required
+        # `icon-view=1 canvas=0` for the non-surfacing `role-only` world. That world left the page
+        # when M25 deleted the page-side `IconView` (docs/DECISIONS.md D43), so the branch was both
+        # dead and WRONG if reinstated — no icon view can be built now, so the clause would assert a
+        # renderer that cannot exist. It was also this control's first subject, which is how the
+        # control came to pass and fail over a clause no run scored.
         if surfacing:
             add("%s's one renderer is the canvas the program asked for" % name,
                 sample.get("renderers") == 1 and sample.get("canvasNodes") == 1
                 and sample.get("iconViewNodes") == 0,
                 "canvas=%s icon-view=%s" % (
                     sample.get("canvasNodes"), sample.get("iconViewNodes")))
-        else:
-            # THE REGRESSION GUARD, and the control's one subject. `src/bin/desktop.mjs` never
-            # surfaces, so this is the shape it has today: teaching `#role` to leave a live
-            # surface alone must not stop it building an icon view when there is none.
-            add("%s's one renderer is the icon view the page owes it" % name,
-                sample.get("renderers") == 1 and sample.get("iconViewNodes") == 1
-                and sample.get("canvasNodes") == 0,
-                "canvas=%s icon-view=%s term=%s" % (
-                    sample.get("canvasNodes"), sample.get("iconViewNodes"),
-                    sample.get("termNodes")))
 
         if not control:
             add("%s: the role really took on the frame" % name,
@@ -247,21 +293,53 @@ def clauses(res: dict) -> list[tuple[str, bool, str]]:
                 bool(kw.get("surface")),
                 "kernel records surface = %s" % json.dumps(kw.get("surface")))
 
+        # THE CONTROL'S ONE SUBJECT — see `SUBJECTS`. Read off the KERNEL's row and not off the
+        # frame, because `#report` writes that row from `win.placed` after `setRole` has run, so it
+        # is the box the kernel believes the window has: a desktop the page fills while the kernel
+        # accounts the geometry the program asked for is constraint 49's under-read at a new door.
+        # `asked` is the program's own create spec, so a reader can see all three boxes at once.
+        wa = phase.get("workArea") or {}
+        asked = w.get("asked") or {}
+        # THE CONTROL'S OWN PRECONDITION, SCORED RATHER THAN ASSUMED. The subject below can only
+        # discriminate while the box the program asks for is a box the work area is NOT — and
+        # `clampBox` caps w and h at the surface, so a desktop smaller than the asked-for box makes
+        # them coincide and the control silently narrows to the origin or vanishes. That already
+        # happened once at `800x600` on this page's `756x469` desktop. A harness must fail when it
+        # is not measuring what it was pointed at, so the precondition is a clause: it goes red on a
+        # viewport too small for the fixture instead of leaving a thin control looking healthy.
+        differs = [k for k in ("x", "y", "w", "h")
+                   if bool(wa) and bool(asked) and asked.get(k) != wa.get(k)]
+        add("%s: the asked-for box differs from the work area in all four terms" % name,
+            len(differs) == 4,
+            "asked %sx%s at %s,%s vs work area %sx%s at %s,%s; differs in %s" % (
+                asked.get("w"), asked.get("h"), asked.get("x"), asked.get("y"),
+                wa.get("w"), wa.get("h"), wa.get("x"), wa.get("y"),
+                ",".join(differs) or "nothing"))
+        add("%s: the frame fills the work area" % name,
+            bool(wa) and kw.get("x") == wa.get("x") and kw.get("y") == wa.get("y")
+            and kw.get("w") == wa.get("w") and kw.get("h") == wa.get("h"),
+            "kernel has %sx%s at %s,%s; work area %sx%s at %s,%s; the program asked for "
+            "%sx%s at %s,%s" % (
+                kw.get("w"), kw.get("h"), kw.get("x"), kw.get("y"),
+                wa.get("w"), wa.get("h"), wa.get("x"), wa.get("y"),
+                asked.get("w"), asked.get("h"), asked.get("x"), asked.get("y")))
+
     return out
 
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--control-no-role", action="store_true",
-                    help="the program never calls setRole, so no window is a desktop. The "
-                         "`role-only` world then keeps its TEXT widget and the icon-view clause "
-                         "MUST fall, which is what couples that clause to the ROLE. RESCOPED: its "
-                         "first subject was the renderer COUNT, which went green in the plain run "
-                         "once the winhost fix landed, so the control stopped discriminating.")
+                    help="the program never calls setRole, so no window is a desktop. Each fixture "
+                         "frame then keeps the box it was created with instead of the work area, "
+                         "and EXACTLY the clauses in `SUBJECTS` must fall — a subject that holds "
+                         "and a red outside the list are both reported as a failed control. "
+                         "REPOINTED TWICE: the renderer COUNT, then the icon VIEW, each of which "
+                         "stopped discriminating when the thing it was about was fixed or deleted.")
     ap.add_argument("--prove-failure", action="store_true",
                     help="run the PLAIN world and apply the CONTROL'S gate to it. The role IS set "
-                         "there, so the icon view exists and the gate MUST fire — exits 0 when it "
-                         "did, because a gate nobody has seen fail is a gate nobody has checked.")
+                         "there, so every subject is green and the gate MUST fire — exits 0 when "
+                         "it did, because a gate nobody has seen fail is a gate nobody checked.")
     ap.add_argument("--headed", action="store_true", help="show the browser")
     args = ap.parse_args(argv[1:])
 
@@ -341,62 +419,68 @@ def main(argv: list[str]) -> int:
     surprises = [t for t in reds if t not in EXPECTED_RED]
     stale = [t for t in EXPECTED_RED if t not in reds]
 
-    # THE CONTROL'S GATE, AND M25 TOOK ITS SUBJECT AWAY. It read `role-only's one renderer is the
-    # icon view the page owes it`: with no role, `#role` never ran, no `IconView` was built and the
-    # renderer count stayed 1 — which showed the second renderer was produced by the ROLE and by
-    # nothing else, an inversion no amount of re-reading the source could establish.
+    # THE GATE, SCORED AGAINST `SUBJECTS` AND NOTHING ELSE.
     #
-    # THE PAGE-SIDE RENDERER IS DELETED (D43), so that clause is not in this run at all and the
-    # question it asked is now answered by the architecture rather than by a measurement: a role no
-    # longer decides what is inside a window, the PROCESS does. With `setRole` never called the
-    # fixture still surfaces, still has exactly one renderer, and NOTHING falls — so this control
-    # discriminates nothing and cannot be repaired by re-pointing it at another clause of the same
-    # kind.
+    # THE REFUSAL BELOW IS LOAD-BEARING AND MUST SURVIVE EVERY REPOINTING OF THIS CONTROL. Both
+    # gates used to test `subject in reds`, and a clause that is ABSENT is not red — so when M25
+    # deleted the renderer the first subject was about (docs/DECISIONS.md D43),
+    # `--control-no-role` printed CONTROL FAILED and `--prove-failure` printed PROOF SUCCEEDED,
+    # each over a clause this probe no longer records. A gate claiming success over a missing
+    # subject is the worst outcome available (CLAUDE.md, harness honesty), so a subject that is not
+    # in the run is a refusal to score and never a verdict.
     #
-    # IT REFUSES RATHER THAN REPORTING, which is the only honest thing left for it to do. Both gates
-    # below tested `subject in reds`, and a clause that is ABSENT is not red: `--control-no-role`
-    # printed CONTROL FAILED and `--prove-failure` printed PROOF SUCCEEDED, both over a subject that
-    # does not exist. A gate claiming success over a missing subject is the worst outcome available
-    # (CLAUDE.md, harness honesty).
-    #
-    # WHAT WOULD REPLACE IT is a control over what IS still role-coupled and reader-visible: a
-    # window that never took `WROLE_DESKTOP` does NOT fill the work area, because `Win.boxForState`
-    # returns it for that role alone. That is a different question from the one this control asked
-    # and choosing it is not this probe's to decide on its own — see `MILESTONES.md` §M25.
-    subject = "role-only's one renderer is the icon view the page owes it"
+    # THE SUBJECT IS THE BOX NOW AND NOT THE RENDERER. `Win.boxForState` returns the work area for
+    # `WROLE_DESKTOP` ahead of every state test and null for a normal window, so the role is the
+    # only difference between a frame that fills the desktop and one that sits where it was
+    # created. Measured: with `setRole` never called the fixture still surfaces, still draws and
+    # still leaves exactly one renderer — every other clause holds — and the kernel's row reads
+    # `420x300 at 48,48` against a `756x469 at 0,0` work area.
+    present = [name for name, _, _ in scored]
     if args.prove_failure or args.control_no_role:
-        if subject not in [name for name, _, _ in scored]:
-            print("THIS CONTROL HAS NO SUBJECT ANY MORE and is refusing rather than scoring: %r "
-                  "is not a clause this probe records. M25 deleted the page-side renderer it was "
-                  "about (docs/DECISIONS.md D43), so a window's inside is no longer a function of "
-                  "its role and there is nothing for 'no role' to change. The plain run is the "
-                  "measurement; this gate owes a new subject." % subject, file=sys.stderr)
+        missing = [s for s in SUBJECTS if s not in present]
+        if missing:
+            print("THIS CONTROL HAS NO SUBJECT and is refusing rather than scoring: %s "
+                  "%s not a clause this probe records. A gate cannot pass or fail over a clause "
+                  "that is absent — an absent clause is not a red one — so this run is void until "
+                  "`SUBJECTS` names something the plain run actually scores." % (
+                      ", ".join(repr(s) for s in missing),
+                      "is" if len(missing) == 1 else "are"), file=sys.stderr)
             return 4
-    count_reds = [t for t in [subject] if t in reds]
+
+    held = [s for s in SUBJECTS if s not in reds]
 
     if args.prove_failure:
-        if count_reds:
-            print("PROOF FAILED: the plain world has no icon view on a non-surfacing desktop "
-                  "either, so the control's gate does not discriminate and its figures are void",
-                  file=sys.stderr)
+        if held != SUBJECTS:
+            print("PROOF FAILED: the PLAIN world does not fill the work area either, so the "
+                  "control's gate does not discriminate and its figures are void. Red in the "
+                  "plain run: %s" % [s for s in SUBJECTS if s in reds], file=sys.stderr)
             return 4
-        print("PROOF SUCCEEDED: the control's gate fired on the plain world — %r is green there "
-              "where the gate demands it red" % subject, file=sys.stderr)
+        print("PROOF SUCCEEDED: the control's gate fired on the plain world — all %d subject(s) "
+              "are GREEN here where the gate demands them red, so the gate is capable of failing "
+              "and has now been seen to: %s" % (len(SUBJECTS), SUBJECTS), file=sys.stderr)
         return 0
 
     if args.control_no_role:
-        if not count_reds:
-            print("CONTROL FAILED: a window that never took the role still has an icon view, so "
-                  "that clause is not coupled to the role and verifies nothing", file=sys.stderr)
+        if held:
+            print("CONTROL FAILED: %d declared subject(s) HELD with setRole never called, so they "
+                  "are not coupled to the role and verify nothing: %s" % (len(held), held),
+                  file=sys.stderr)
             return 4
-        print("CONTROL SUCCEEDED: with setRole never called the non-surfacing window holds its "
-              "TERMINAL instead (measured canvas=0 icon-view=0 terminal=1), so the icon view in "
-              "a plain run is what the ROLE converted that text window into. NOTE: this sentence "
-              "read `renderers=0` until the selector was fixed — `.term` matched nothing, because "
-              "the widget's class is `terminal` (src/wm/terminal.mjs:62), so the text renderer "
-              "was invisible to the count and a body holding BOTH a terminal and a canvas would "
-              "have scored one renderer and passed the clause this probe exists for.",
-              file=sys.stderr)
+        # A CONTROL SATISFIED BY ANY FAILURE VERIFIES NOTHING (CLAUDE.md), so the declaration is
+        # scored in BOTH directions: a red outside `SUBJECTS` means this control reached further
+        # than it claims and the claim — not the list of reds — is what has to change.
+        widened = [t for t in reds if t not in SUBJECTS]
+        if widened:
+            print("CONTROL WIDENED: it turned %d clause(s) it does not declare, so `SUBJECTS` is "
+                  "no longer an honest statement of what it moves: %s. Narrow the control or "
+                  "amend the declaration and record why beside it (docs/PRACTICES.md P3)." % (
+                      len(widened), widened), file=sys.stderr)
+            return 4
+        print("CONTROL SUCCEEDED: with setRole never called the frame keeps the box the program "
+              "asked for instead of the work area, and EXACTLY the %d declared subject(s) turned — "
+              "every other clause held, including the surface, the draw and the renderer count, "
+              "which is what says this reading is about the ROLE and not about the window: %s" % (
+                  len(SUBJECTS), SUBJECTS), file=sys.stderr)
         return 0
 
     if surprises:

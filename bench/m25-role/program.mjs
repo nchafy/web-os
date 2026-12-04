@@ -31,6 +31,19 @@ import { WROLE_DESKTOP, WROLE_NORMAL, DL_FILL_RECT } from "/src/abi.mjs";
 const SURF_W = 320;
 const SURF_H = 200;
 
+/** THE BOX THIS PROGRAM ASKS ITS WINDOW TO BE, CSS px, declared once and reported in the account.
+ *  It is the control's subject that fixes the numbers rather than taste: `Win.boxForState` re-boxes
+ *  a `WROLE_DESKTOP` window onto the work area, so the only way to SEE the role do that is for this
+ *  box to differ from the work area in all four terms.
+ *
+ *  IT WAS 800 x 600 AT 40,40 AND THAT WAS TWO OF THE FOUR BY ACCIDENT OF THE VIEWPORT. Measured on
+ *  this page's 756 x 469 desktop with `setRole` never called, the kernel settled on
+ *  `756x469 at 40,40`: `clampBox` caps w and h at the surface, so both COINCIDED with the work area
+ *  and only the origin still discriminated. A box that fits inside the smallest desktop a run is
+ *  likely to get keeps all four terms distinct — measured `420x300 at 48,48` against
+ *  `756x469 at 0,0`. */
+const ASKED = { x: 48, y: 48, w: 420, h: 300 };
+
 export async function run(env) {
   const noRole = env.argv.includes("--control-no-role");
   const at = env.argv.indexOf("--order");
@@ -67,8 +80,11 @@ export async function run(env) {
 
   if (noRole) {
     account.notes.push(
-      "CONTROL: setRole is never called, so this window is not a desktop. The renderer-count " +
-      "reading must then be ONE — which is what couples it to the role.",
+      "CONTROL: setRole is never called, so this window is not a desktop and `Win.boxForState` " +
+      "has no role to re-box it for. The frame must then keep the box asked for above instead of " +
+      "the work area — which is what couples that reading to the ROLE. The note used to say the " +
+      "RENDERER COUNT must read one; M25 deleted the renderer a role used to imply (D43), so " +
+      "that sentence described a coupling the tree no longer has.",
     );
   }
 
@@ -112,7 +128,7 @@ async function world(env, name, order, noRole) {
     why: "",
   };
 
-  const made = env.win.create({ title: `m25role ${name}`, w: 800, h: 600, x: 40, y: 40 });
+  const made = env.win.create({ title: `m25role ${name}`, ...ASKED });
   if (typeof made === "number") {
     row.created = env.std.errnoName(made);
     row.why = `win_create: ${row.created}`;
@@ -121,6 +137,10 @@ async function world(env, name, order, noRole) {
   row.created = "ok";
   row.win = made.win;
   row.fd = made.fd;
+  /* WHAT WAS ASKED FOR, reported so a clause can show it beside the box the kernel settled on.
+   * `Win.boxForState` re-boxes a desktop onto the work area and `clampBox` caps everything else, so
+   * "the kernel has X" means nothing to a reader without "the program wanted Y". */
+  row.asked = { ...ASKED };
 
   for (const step of order) {
     if (step === "role") {

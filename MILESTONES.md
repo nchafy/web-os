@@ -5495,9 +5495,12 @@ each. Both figures measured with
 `python3 -c "import json;print(sum(json.load(open('scripts/check_floors.json')).values()))"`, and
 the pre-slice one off `git show f140ce2:scripts/check_floors.json`.
 `node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m25-arrange/probe.mjs` is **37 of
-37** and `python3 bench/m25-role/probe.py` is **30 of 30** — down from 35 clauses because one of its
+37** and `python3 bench/m25-role/probe.py` was **30 of 30** at the end of this slice — down from 35
+clauses because one of its
 three worlds lost its subject and up one because its silent readiness note became a clause, both of
-which §The role probe below carries. Constraints **320**, **321**,
+which §The role probe below carries. **It is 34 of 34 now**: the slice after this one gave its
+control a new subject and that cost two clauses per fixture world — §The role probe's control has a
+subject again. Constraints **320**, **321**,
 **322** and **323**; no syscall added, so `NSYS` stays **63**.
 
 ### The role probe: one world deleted, one re-staged, and its CONTROL now owes a new subject
@@ -5521,17 +5524,51 @@ became a clause, and the sampled window had to be named by pid.
   front there are two and the first is the dock's — measured `frames=2 role=2 surface=false`. A
   ROLE test would not separate them either, because `WROLE_DOCK` is a role. The subject is named by
   PID now.
-- **ITS CONTROL AND ITS `--prove-failure` BOTH REFUSE, AND THAT IS THE HONEST STATE RATHER THAN A
+- **ITS CONTROL AND ITS `--prove-failure` BOTH REFUSED, AND THAT WAS THE HONEST STATE RATHER THAN A
   REPAIR.** Both gates tested `"role-only's one renderer is the icon view the page owes it" in
   reds`, and an ABSENT clause is not red — so `--control-no-role` printed CONTROL FAILED and
   `--prove-failure` printed PROOF SUCCEEDED, each over a subject that does not exist. A gate
-  claiming success over a missing subject is the worst outcome available, so both now exit **4**
-  with the reason named. **The question itself is answered by the architecture now**: a role no
-  longer decides what is inside a window, so with `setRole` never called the fixture still surfaces,
-  still has one renderer, and nothing falls. A replacement control has to be about what IS still
-  role-coupled and reader-visible — a window that never took `WROLE_DESKTOP` does not fill the work
-  area, because `Win.boxForState` returns it for that role alone — and that is a different question
-  from the one this control asked. **OWED, and not this slice's to choose.**
+  claiming success over a missing subject is the worst outcome available, so both exited **4** with
+  the reason named. **The question itself is answered by the architecture now**: a role no longer
+  decides what is inside a window, so with `setRole` never called the fixture still surfaces, still
+  has one renderer, and nothing falls.
+
+### THE ROLE PROBE'S CONTROL HAS A SUBJECT AGAIN, AND IT IS THE BOX RATHER THAN THE RENDERER
+
+The replacement is the candidate the paragraph above named, **verified rather than assumed**:
+`Win.boxForState` (`src/wm/window.mjs:385`) returns the work area when `role === WROLE_DESKTOP`,
+**ahead of every state test**, and returns `null` for a `WST_NORMAL` window of any other role — so
+`apply()` clamps the box the program asked for instead. `setRole` calls `apply()` and then
+`WinHost.#role` calls `#report`, which posts `win.placed` to the kernel, so the fact is readable off
+the kernel's own `win-state` row and not only off the frame. `python3 bench/m25-role/probe.py` is
+**34 of 34**, up four: per fixture world, the subject itself plus the PRECONDITION that makes it
+able to discriminate.
+
+- **`--prove-failure` SCORES AGAIN AND REPORTS THE PROOF FIRED** — `PROOF SUCCEEDED`, exit 0, both
+  subjects green in the plain run where the gate demands them red.
+- **THE CONTROL MOVES EXACTLY THE TWO IT DECLARES**: 30 of 32, `CONTROL SUCCEEDED`. The surface, the
+  draw, the client box and the renderer count all HOLD beside it, which is what says the reading is
+  about the ROLE and not about the window. The gate now scores its declaration **both ways** — a
+  subject that held is a control that does not discriminate, a red outside `SUBJECTS` is a control
+  that widened — because a control satisfied by any failure verifies nothing.
+- **THE FIXTURE'S CREATE BOX HAD TO MOVE, AND THE MEASUREMENT IS WHY.** At `800x600 at 40,40` the
+  control was two of four terms by accident of the viewport: measured with `setRole` never called,
+  the kernel settled on `756x469 at 40,40`, because `clampBox` caps w and h at the surface — so both
+  **coincided** with this page's `756x469` work area and only the origin still discriminated. It is
+  `420x300 at 48,48` now, which fits inside the desktop and keeps all four terms distinct.
+- **AND THAT NEAR-MISS IS A CLAUSE NOW, NOT A CHOSEN CONSTANT.** `the asked-for box differs from the
+  work area in all four terms` is the subject's own precondition, scored per world: a viewport too
+  small for the fixture re-clamps the box onto the work area and the control narrows to the origin
+  or disappears, with every other clause green. It goes RED and names which terms coincided instead,
+  because a harness must fail when it is not measuring what it was pointed at.
+- **`files-desktop` IS OUTSIDE THE CONTROL BY CONSTRUCTION AND ITS WORK-AREA CLAUSE STAYS GREEN.**
+  The control is a flag on the FIXTURE's argv and `files --desktop` takes the role itself. That green
+  is the control staying inside its declared scope, not a failure to discriminate — two readings
+  that look alike in a run and are opposites, so `SUBJECTS` says which one it is.
+- **AND THE REFUSAL SURVIVED THE REPOINTING, which is the part worth keeping.** A subject not
+  present in the run is still a refusal to score and never a verdict, now over the whole list. That
+  guard is what caught this control's staleness in the first place; a repointing that deleted it
+  would have removed the only thing that noticed.
 
 **THE 1245 THIS SECTION USED TO CLAIM WAS NEVER TRUE OF THE TREE IT WAS WRITTEN ON** — measured
 **1281** at `f140ce2`. That is the fourth hand-kept count in this repo to drift, after the two in
@@ -6811,6 +6848,65 @@ Bin kept its launcher for the dangling reason above. Nothing was guessed and not
 the stop produced an answer, the answer produced a measurement, and the measurement moved one more
 shortcut back to a launcher than the answer had asked for — which is recorded in §4 rather than
 quietly absorbed.
+
+---
+
+## `taskmgr` shows RATES and not lifetime totals · done
+
+The owner's ask: *"taskmgr should not show cumulative stats over time, but instead show rates. such
+as calls/sec, krnlms/sec (or krnl%), read/sec, write/sec. look at existing task managers to
+compare."*
+
+**What the real ones do, which decided the shape.** `top`'s %CPU is "the task's share of the elapsed
+CPU time **since the last screen update**"
+(<https://man7.org/linux/man-pages/man1/top.1.html>); macOS `top` makes it an explicit mode, `-d`,
+"count events relative to the previous sample" (top(1), macOS 26.7.2). **Not one of them asks the
+kernel for a rate** — the kernel keeps monotonic counters and the viewer subtracts two readings. So
+no kernel file changed: `/proc/<pid>/status` still publishes `calls`, `kernelms`, `readbytes` and
+`writebytes` as lifetime totals, and `makeRates` in `src/bin/taskmgr.mjs` does the differencing
+(constraint 324). `htop` keeps `CPU%` and `TIME+` together (htop(1) 3.5.3,
+<https://github.com/htop-dev/htop/blob/3.5.3/htop.1.in>) and this cannot: **a tenth column is paid
+for out of `PROG`** — 46.4 CSS px plus a gap, leaving 137 px of 188, which is 20 characters of
+program name instead of 28 (constraint 326). The totals stay one `cat /proc/<pid>/status` away.
+
+**And the closest analogue to `KRNLms` is not %CPU at all.** It is htop's `STIME`, "the amount of
+time the kernel has spent executing system calls on behalf of the process" — `Slot.serviceMs`'s
+definition almost word for word. htop prices it cumulatively and offers no per-second form, so
+`KRNL%` is the one column here with nothing to copy: `top`'s arithmetic on htop's quantity.
+
+| | |
+|---|---|
+| columns | `CALLS` `KRNLms` `READ` `WRITE` → `CALLS/s` `KRNL%` `READ/s` `WRITE/s`. Still NINE, so `OPS_PER_ROW` and `ROWS_CAP` (65) are untouched — the derivation from `COLUMNS.length` did the work |
+| what did NOT become a rate | `FD` and `WIN`. A level, not a flow: the question about an fd count is how many are open, and a derivative hides a leak that has stopped growing |
+| the measurement, taken BEFORE the design | `bench/m26-rates/probe.mjs`, 20 clauses under plain node against the REAL program and `src/kernel/advance.mjs`'s own table |
+| the grid | the pre-rates gap between `STAT`'s longest value and `CALLS`' head was **0.02 CSS px** — touching. A right-anchored head grows LEFTWARD, so `CALLS/s` would have been drawn over a `spawning`. Four anchors moved together; the new tightest gap is **4.66 px** and `PROG` keeps all 188 px |
+| what the probe FOUND | `toFixed(1)` on a percentage is unbounded in glyphs — a fault reading drew nine of them over `READ/s`. `KRNL%` now reads `>999` off scale, which is a GLYPH bound and deliberately not a clamp: a clamp to `100.0` asserts saturation, and above 100 on a one-threaded kernel is a measurement fault |
+
+**The four decisions that are not cosmetic.** The divisor is the **measured** interval and never
+`REFRESH_MS` — the loop fires when at least that has passed, so the nominal figure over-reports by
+exactly the slip: the same counter deltas over 4,000 ms read **125 calls/s** against the nominal
+divisor's **500**, measured by `probe.mjs --control`, which moves that one clause and no other. The
+first sample has no predecessor and draws `UNKNOWN_CELL` rather than `0`, because "idle" and "not
+yet measured" are two claims and a reader who cannot tell them apart kills the wrong process — and
+a **measured** zero still draws `0`. A backwards counter is an incomparable sample, not a negative
+rate; **it is not a pid-reuse guard**, pids here being monotonic and never reused
+(`src/kernel/table.mjs:98`) with the counters monotonic by construction
+(`src/kernel/kernel.mjs:254`) — the live route is `readTable`'s own absent-field-reads-zero rule
+(constraint 325). And the window **names the interval on its own face**, measured, so this program's
+own polling is visible where totals hid it.
+
+**Proof.** `check_m16` grew four clauses — PROOF 8, reading the DRAWN CELLS out of the display list
+through `textOfOps`, not the program's account, which arrives only on a process's death. 42 → **46
+expectations**, floor raised to match, all 46 inverted and fired.
+
+**Negative control.** `--negative forget-samples`: `taskmgr`'s own declared flag drops the previous
+sample after every `/proc` read, so no pair is ever comparable — **the first-sample picture held
+permanently**. Measured: **5 red and 41 intact**, with all **24** figure cells reading `—` and
+`measured: 0`. The partition clause (`every figure cell is a measured rate or the unknown mark, and
+none is negative`) is deliberately NOT in the declared set and stays GREEN beside them: a table of
+marks still has no third state and no minus sign, which is what scopes the control to the
+MEASUREMENT rather than to the program working at all. Inversion alone could not have said this —
+an assertion over four columns of constants inverts and fires just as happily.
 
 ---
 

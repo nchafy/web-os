@@ -54,7 +54,20 @@ const C = {
   hostGone: 0, seqSkip: 0, intr: 0, kdown: 0, rlenFault: 0,
   signalsDrained: 0, signalBits: 0, interruptedAtEntry: 0,
   forcedNotEqual: 0, forcedOther: 0,
+  // HOW LONG EACH TIMED-OUT PARK HAD WAITED, and the NR it was waiting on. A TIMEOUT CARRIES
+  // STATE: `timedOut` and `timedOutButReplied` are counts, and a count cannot say whether the park
+  // that produced it reached REARM_MS on a slow call or on a missed wake. The histogram cannot
+  // answer it either — it is reset after warm-up and the out-of-window extras are not in it — so
+  // the length is recorded where the event happens. Capped: `mode: "park"` re-arms a thousand
+  // times, and eight samples of a 50 ms wait say the same thing as a thousand.
+  torWaits: [], toWaits: [],
 };
+
+const WAIT_KEEP = 8;
+
+function recordWait(into, ms, nr) {
+  if (into.length < WAIT_KEEP) into.push({ ms: Math.round(ms * 1000) / 1000, nr });
+}
 
 /** The same outcomes for the barrier: a re-arm waiting for release is not a 50 ms syscall. */
 const B = {
@@ -167,16 +180,19 @@ function park(arr, index, s, t) {
       // The reply landed inside the timeout-firing window: neither a timeout nor a not-equal, and
       // calling it a timeout would lose a reply.
       t.timedOutButReplied += 1;
+      if (t.torWaits) recordWait(t.torWaits, now() - tPark, ctl[NR]);
       return true;
     }
     if (hb2 !== hb) {           // !== , not > , so i32 wraparound is harmless
       hb = hb2;
       misses = 0;
       t.timedOut += 1;
+      if (t.toWaits) recordWait(t.toWaits, now() - tPark, ctl[NR]);
       continue;
     }
     if (++misses < HB_MISS_LIMIT) {
       t.timedOut += 1;
+      if (t.toWaits) recordWait(t.toWaits, now() - tPark, ctl[NR]);
       continue;
     }
     // HB_MISS_LIMIT consecutive re-arms with no heartbeat ADVANCE, never elapsed time: an idle

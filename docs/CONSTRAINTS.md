@@ -3778,3 +3778,48 @@ are SwiftShader at 60 Hz, not Aero**, and are quoted only as ratios at equal are
     M11, M12 and M16. It sits in the `CRUMB_PAD` gap `crumbSegments` already leaves, so no segment's
     `x` or `w` moves, `crumbHit` — its declared inverse — is untouched, and a separator is NOT a
     row of `account.crumbs`, which is the list a press indexes.
+## What the rates view measured
+
+332. **A RATE IS COMPUTED IN THE VIEWER FROM TWO READINGS OF A MONOTONIC COUNTER, AND THE KERNEL IS
+    NEVER ASKED FOR ONE.** `top`'s %CPU is "the task's share of the elapsed CPU time **since the last
+    screen update**" (<https://man7.org/linux/man-pages/man1/top.1.html>) and macOS `top` makes the
+    same thing an explicit mode — `-d`, "count events relative to the previous sample" (top(1),
+    macOS 26.7.2). Neither kernel publishes a rate, and this one must not either: it cannot know a
+    reader's sampling cadence, `/proc` is regenerated per read and never cached, and constraint 72
+    keeps the trace ring clock-free. **THE DIVISOR IS THE MEASURED INTERVAL AND NEVER THE NOMINAL
+    ONE.** `src/bin/taskmgr.mjs` refreshes when AT LEAST `REFRESH_MS` has passed, so the real
+    interval slips whenever the tab is backgrounded, the process is parked or the kernel is busy —
+    and dividing by the nominal figure OVER-reports by exactly the slip, which makes a saturated
+    system the case it lies about worst. Measured: the same counter deltas over 4,000 ms read **125
+    calls/s** against the nominal divisor's **500**, a factor of four with every figure on screen
+    looking entirely plausible (`bench/m26-rates/probe.mjs --control`, which moves that one clause
+    and no other).
+
+333. **THE FIRST SAMPLE HAS NO PREDECESSOR AND MUST NOT READ ZERO, AND A MEASURED ZERO MUST NOT READ
+    AS UNKNOWN.** Two claims about one process — "idle" and "not yet measured" — and a reader who
+    cannot tell them apart kills the wrong one. The mark is `UNKNOWN_CELL`, `src/bin/files.mjs`'
+    mark for a statted row with a zero stamp, which is the SECOND reader of a convention whose one
+    definition belongs in `src/libos/std.mjs` (recorded in CLAUDE.md §Known second copies; the move
+    is blocked on the fact that no program imports `src/libos/` statically — std arrives as
+    `env.std` at run time and both copies are needed at module scope). **A BACKWARDS COUNTER IS AN
+    INCOMPARABLE SAMPLE AND NOT A NEGATIVE RATE**: one interval of the mark, then it recovers. It is
+    *not* a pid-reuse guard — pids here are monotonic and never reused (`src/kernel/table.mjs:98`)
+    and the counters are monotonic by construction, since `finish` adds a `read`'s return only when
+    it is non-negative (`src/kernel/kernel.mjs:254`). The live route is `readTable`'s own
+    absent-field-reads-zero rule, which would print a process's whole lifetime as a negative rate.
+
+334. **A WIDENED COLUMN HEAD GROWS LEFTWARD INTO ITS NEIGHBOUR, SO RENAMING FOUR HEADS MOVED FOUR
+    ANCHORS.** `CALLS` → `CALLS/s` is two glyphs, and the figure columns are right-anchored. Measured
+    at size 11 against `src/kernel/advance.mjs`'s own table: the pre-rates grid had **0.02 CSS px**
+    between `STAT`'s longest value (`spawning`, 53.0 px) and `CALLS`' head — touching — and the
+    re-anchored grid has **4.66 px**, with `PROG`'s room unchanged at 188 px. **A TENTH COLUMN DOES
+    NOT FIT**, which is why htop's `TIME+`/`CPU%` pair (htop(1) 3.5.3,
+    <https://github.com/htop-dev/htop/blob/3.5.3/htop.1.in>) is not copied: a cumulative `KRNLms`
+    needs 46.4 px plus a gap and every gap in the right block is already under 17, so it is paid for
+    out of `PROG` — **137 px instead of 188, 20 characters of program name instead of 28**. The
+    totals stay in `/proc/<pid>/status`, which is where a cumulative counter belongs. **AND A
+    PERCENTAGE NEEDS A GLYPH BOUND THAT IS NOT A CLAMP**: `toFixed(1)` is unbounded in width and a
+    1,000,000.0 draws nine glyphs out of a column priced for six, over `READ/s` — so an off-scale
+    figure reads `>999`, which says the figure left the scale where a clamp to `100.0` would assert
+    saturation. This kernel services syscalls on one thread, so above 100% is a measurement fault
+    and never a busy system; hiding it would hide the fault.

@@ -257,6 +257,23 @@ their full-suite failure, so the usual contention test said the wrong thing each
 The variable in all three is ORDER or shared state, not duration — one browser, one origin, one
 OPFS, thirty-one checks navigating into it in sequence.
 
+**A FOURTH, AND IT IS THE ONE THIS RULE EXISTS FOR: THE CLAUSE WAS THE DEFECT.** `syscall` reported
+one red in the invert phase of `--prove-failure` — `no error or lost-reply path` INVERTED AND
+PASSED, so the plain expectation was false: the page saw `timedOutButReplied: 1` with every other
+counter 0. Recorded before any re-run (FAIL at 3.21 s, ok at 1.75 s plain, not reproducible under
+`--only syscall --prove-failure` at 1.87 s). **The counter was never a fault counter.** A
+`timedOutButReplied` is a park whose `Atomics.wait` reached `REARM_MS` and found the reply already
+published; the stub returns it and the caller reads `STATUS` and `R0` exactly as after an "ok",
+which is constraint 46's finite re-arm doing its job. Measured three ways: a forced world
+(`--negative reply-without-notify`, one `Atomics.notify` dropped per process) gives 16 of them at
+50.1–55.0 ms with **every correctness clause green**; the bench's own
+`bench/syscall-contention/results-sweep.json` already carries `timedOut` at 1,841 / 1,890 / 1,830 in
+three runs it calls VALID; and at the suite's own N=16 the kernel's heartbeat already goes silent
+for 25.5–32.8 ms against the 50 ms re-arm, so the margin was under 2×. `timedOut` and
+`timedOutButReplied` are out of the quiet set; `every park returned its reply` and `re-arms under
+the ceiling` replace them. **The re-run that would have come out green four times running is
+exactly what this rule forbade, and it would have left a flaky gate in place.**
+
 **Stale when:** the suite gives each check its own origin or its own volume, so order cannot be the
 variable; or an intermittent goes a month without recurring and the record is retired with the date.
 

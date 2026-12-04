@@ -567,6 +567,11 @@ class Control:
     EMPTY_ROOT = "empty-root"
     PATCHED = "patched"
     KERNEL_STALL = "kernel-stall"
+    #: M0 (positive control). One reply per process is published with its `Atomics.notify`
+    #: dropped, so only the stub's finite re-arm can find it (constraint 46). The check must
+    #: still PASS: a re-armed park costs 50 ms of latency and loses nothing, which is what the
+    #: re-arm counters measure and why they are not asserted at zero.
+    REPLY_WITHOUT_NOTIFY = "reply-without-notify"
     #: M1 (negative control). Removes the SIGPEND check at the dispatcher's syscall entry so
     #: Ctrl-C-style signals cannot land; proof (e) in www/m1.html is the one that must fail.
     #: Installed at boot through the cfg.noSigpend hook, which refuses unless the page asked for
@@ -792,6 +797,12 @@ class Control:
     #: is what makes it a negative control rather than a source mutation — it puts committed code
     #: back into the state a reader hit.
     EV_B_POINTER = "ev-b-pointer"
+    #: M16's fifth: `taskmgr` DROPS THE PREVIOUS SAMPLE after every `/proc` read, through its own
+    #: declared `--forget-samples` flag. No pair is ever comparable, so every figure cell draws
+    #: `UNKNOWN_CELL` — the FIRST-SAMPLE PICTURE held permanently. It is the only world that can say
+    #: the rate clauses are coupled to the SAMPLING: an assertion over four columns of constants
+    #: inverts and fires exactly as happily, so `--prove-failure` cannot answer this on its own.
+    FORGET_SAMPLES = "forget-samples"
     #: M17's first, and the only one of its three that selects a world. `Surface` COUNTS the
     #: `DL_CLIP` op and does not apply it (the `setSurfaceControls({noClip})` hook in
     #: src/wm/surface.mjs), so a row scrolled under the header paints over it. The op reaching the
@@ -1011,6 +1022,7 @@ CONTROL_RUNS = {
     Control.EMPTY_ROOT: ("empty-root",),
     Control.PATCHED: ("patched-required", "patched-optional"),
     Control.KERNEL_STALL: ("kernel-stall",),
+    Control.REPLY_WITHOUT_NOTIFY: ("reply-without-notify",),
     Control.NO_SIGPEND: ("no-sigpend",),
     Control.NO_COW_ORDER: ("no-cow-order",),
     Control.NO_CRC: ("no-crc",),
@@ -1052,6 +1064,7 @@ CONTROL_RUNS = {
     Control.FROZEN_SURFACE: ("frozen-surface",),
     Control.CSS_PX_SURFACE: ("css-px-surface",),
     Control.EV_B_POINTER: ("ev-b-pointer",),
+    Control.FORGET_SAMPLES: ("forget-samples",),
     Control.NO_CLIP: ("no-clip",),
     Control.RAW_WHEEL: ("raw-wheel",),
     Control.UNCLAMPED_SCROLL: ("unclamped-scroll",),
@@ -2595,6 +2608,8 @@ SYSCALL_LABELS = (
     "calls issued",
     "accounting identity",
     "no error or lost-reply path",
+    "every park returned its reply",
+    "re-arms under the ceiling",
     "histogram represents every sample",
     "not-equal fast path reached",
     "not-equal returned the reply, not an error",
@@ -2994,6 +3009,47 @@ _NO_SIGPEND_FAILS = ("proof_e ok", "verdict is ok")
 #: only one would let a stall that moved the tail but not the median satisfy this control.
 _STALL_FAILS = ("p50 under the regression bar", "p99 under the tail ceiling")
 _STALL_HOLDS = held_rest(SYSCALL_LABELS, _STALL_FAILS)
+
+#: The one line `reply-without-notify` re-points, and what it re-points it to. `p.seq === 1000` is
+#: a reply every process reaches once in a 400 ms window at N=16 and never twice, so the world is
+#: one dropped notify per process rather than a channel with no wake protocol at all.
+_NOTIFY_LINE = "  const woke = Atomics.notify(ctl, SEQ, 1);"
+_NOTIFY_DROPPED = "  const woke = (p.seq === 1000) ? 0 : Atomics.notify(ctl, SEQ, 1);"
+
+
+def _reply_without_notify(source: pathlib.Path) -> pathlib.Path:
+    """ONE reply per process is published with its `Atomics.notify` DROPPED.
+
+    THE POSITIVE CONTROL FOR THE RE-ARM PATH, and the reason the re-arm counters are no longer
+    asserted at zero. The reply is stored and the waiter is never woken, so the only thing that can
+    find it is the finite re-arm constraint 46 requires - which is the same stub path the
+    timeout/notify race reaches, and the one `timedOutButReplied` is named for.
+
+    THE SERVED BYTES AND NOT A BOOT CFG KEY, for `_m23_blit_unvalidated`'s reason: there is no key.
+    `reply` is the kernel's single writer of SEQ and the notify beside it, and no bench hook
+    reaches inside it.
+
+    IT MOVES ONE LABEL AND THE REST IS THE READING. Measured here before it was registered:
+    `timedOutButReplied` 16 of 16 processes, `timedOut` 0, parks of 50.1-54.9 ms on SYS_getpid and
+    a pooled max of 55,060 us - so `re-arms under the ceiling` goes red at 16 against 8, and
+    EVERYTHING ELSE HOLDS, because 16 replies that only the re-arm could find were still
+    delivered, still correct and still counted once. `every park returned its reply` holding
+    beside that one red is the whole argument for the split.
+
+    A VACUOUS VERSION OF THIS CONTROL WOULD PASS, which is why it is scored on a failing label and
+    not on Outcome.PASS: a fixture that patched nothing, or a drop that no process ever reached,
+    leaves every expectation green. `_patch_tree` proves the BYTES changed; the red clause is what
+    proves the WORLD was reached.
+    """
+    return _patch_tree(source, "src/kernel/kernel.mjs", _NOTIFY_LINE, _NOTIFY_DROPPED)
+
+
+#: The one label a wake that never arrives may turn red: 16 re-arms against a ceiling of 8.
+#: `every park returned its reply`, the accounting identity and `every windowed call returned the
+#: right answer` are all in the DERIVED `held` beside it, and that is the control's whole point -
+#: a missed wake costs latency, never a reply.
+_NO_NOTIFY_FAILS = ("re-arms under the ceiling",)
+_NO_NOTIFY_HOLDS = held_rest(SYSCALL_LABELS, _NO_NOTIFY_FAILS)
 
 
 # ======================================================================================
@@ -5375,6 +5431,13 @@ M16_LABELS = (
     "a press selects the row a reader pointed at, at five heights",
     "and those five presses sweep the 0x10 bit of the pointer's y",
     "and the selection the program drew is in the pixels",
+    # R11: the figure columns are RATES, read out of the drawn cells. Not per-ratio — the rates are
+    # the same arithmetic at every ratio, and the clause that says so is the grid's fit, which
+    # `bench/m26-rates/probe.mjs` prices in CSS px under plain node.
+    "every figure cell is a measured rate or the unknown mark, and none is negative",
+    "a rate is measured and non-zero, which one sample cannot produce",
+    "the caption names the interval the rates were taken over",
+    "and that interval is at least the refresh the program was told",
     "document COOP",
     "document COEP",
     "served m16.html",
@@ -5410,6 +5473,7 @@ READ_M16 = """(() => {
     proc: one(P.proc),
     menu: one(P.menu),
     select: one(P.select),
+    rates: one(P.rates),
   }
 })()"""
 
@@ -5425,6 +5489,7 @@ M16_SHAPE = {
     "proc": (dict, type(None)),
     "menu": (dict, type(None)),
     "select": (dict, type(None)),
+    "rates": (dict, type(None)),
 }
 
 #: What A CANVAS WITH NO CSS BOX OF ITS OWN must break, MEASURED at both ratios rather than argued:
@@ -5474,6 +5539,19 @@ _CSS_PX_SURFACE_FAILS = _m16(
     "and it is the content box in DEVICE pixels",
     "the page's own verdict is ok",
 )
+
+#: What DROPPING THE PREVIOUS SAMPLE must break: three of the four rate clauses, and the page's own
+#: verdict at both ratios because the verdict is the AND of every proof.
+#:
+#: THE PARTITION CLAUSE IS DELIBERATELY ABSENT. `every figure cell is a measured rate or the unknown
+#: mark, and none is negative` is satisfied by a table of marks, and that is what it is for: it
+#: asserts that there is no third state and no minus sign, which is true in both worlds. A control
+#: that also moved it would be one that had broken the program rather than removed the measurement.
+_FORGET_SAMPLES_FAILS = (
+    "a rate is measured and non-zero, which one sample cannot produce",
+    "the caption names the interval the rates were taken over",
+    "and that interval is at least the refresh the program was told",
+) + tuple(_m16_label(dpr, "the page's own verdict is ok") for dpr in M16_RATIOS)
 
 #: What READING THE POINTER'S Y AS A FLAG WORD must break: the selection, at the four of five
 #: heights whose y has bit 4 clear. The SWEEP clause holds — it is a statement about the inputs the
@@ -9896,6 +9974,32 @@ CONTROLS: Dict[str, NegativeControl] = {
             held=_STALL_HOLDS,
         )},
     ),
+    "reply-without-notify": NegativeControl(
+        name="reply-without-notify",
+        why="one reply per process is published with its Atomics.notify DROPPED "
+            "(src/kernel/kernel.mjs, `reply`, as served bytes - there is no cfg key inside the "
+            "single writer of SEQ), so the only thing that can find that reply is the stub's "
+            "finite re-arm. ONE CLAUSE MAY GO RED AND IT IS THE LATENCY ONE: constraint 46's "
+            "re-arm is what makes a missed wake cost 50 ms instead of a reply, and "
+            "`timedOutButReplied` is the counter that says it happened. It exists because the "
+            "suite asserted that counter at 0 and "
+            "intermittently went red on its own inversion in a loaded browser - with the plain "
+            "expectation FALSE, i.e. the race observed and handled. Measured under this control: "
+            "timedOutButReplied 16, timedOut 0, parks of 50.1-54.9 ms on SYS_getpid, pooled max "
+            "55,060 us. It is the re-runnable control for `re-arms under the ceiling`, and the "
+            "LABELS IT LEAVES STANDING are the reading: a missed wake costs 50 ms, never a reply",
+        serve_kwargs={},
+        fixture=None,
+        repo_fixture=_reply_without_notify,
+        expects={"syscall": Expect(
+            Outcome.FAIL,
+            why="a wake that never arrives must put 16 parks past REARM_MS and the ceiling clause "
+                "red - and must leave every correctness clause standing, because the park "
+                "re-arms, finds the reply already published, and returns it",
+            failed=_NO_NOTIFY_FAILS,
+            held=_NO_NOTIFY_HOLDS,
+        )},
+    ),
     "no-hover-grace": NegativeControl(
         name="no-hover-grace",
         why="no_hover_grace=1: the taskbar's thumbnail flyout loses its grace period, so "
@@ -10048,6 +10152,42 @@ CONTROLS: Dict[str, NegativeControl] = {
             why="a press on a row whose y has bit 4 clear must select nothing",
             failed=_EV_B_POINTER_FAILS,
             held=held_rest(M16_LABELS, _EV_B_POINTER_FAILS),
+        )},
+    ),
+    "forget-samples": NegativeControl(
+        name="forget-samples",
+        why="forget_samples=1: `taskmgr` is spawned with its own declared `--forget-samples` flag, "
+            "which drops the PREVIOUS sample after every `/proc` read. No pair is ever comparable, "
+            "so every rate divides by nothing and every figure cell draws the unknown mark.\n"
+            "IT IS THE FIRST-SAMPLE PICTURE HELD PERMANENTLY, and that is the shape that makes it "
+            "the right control. The first table any run of this program draws has no predecessor "
+            "and is all marks BY CONSTRUCTION, so the normal world's green is evidence that a "
+            "second read happened, was stamped and was divided. This world removes exactly the "
+            "second read's usefulness and nothing else: the `/proc` walk still happens, the table "
+            "still re-lists, the rows still sort, the selection still works.\n"
+            "AND IT IS THE ONLY RUN THAT CAN SAY THE RATE CLAUSES ARE COUPLED TO THE SAMPLING. An "
+            "assertion over four columns of constants inverts under `--prove-failure` and fires "
+            "just as happily as one over a measurement, so inversion cannot answer this — which is "
+            "the standing reason every check here owes a control as well.\n"
+            "WHAT MUST BREAK: three of the four rate clauses — the measured non-zero, the caption's "
+            "interval, and the interval against `REFRESH_MS` — plus the page's own verdict at BOTH "
+            "ratios, because the verdict is the AND of every proof and this proof fails in both "
+            "passes.\n"
+            "WHAT MUST HOLD, AND IT IS THE DECLARATION'S LOAD-BEARING HALF: `every figure cell is "
+            "a measured rate or the unknown mark, and none is negative`. A table of marks satisfies "
+            "it, which is the point — that clause is about the PARTITION and the absent minus sign, "
+            "not about anything being measured, and a control that moved it too would be a control "
+            "that merely broke the program. Every other M16 clause holds: the ratios, the extents, "
+            "the client boxes, the `/proc` lines, the right-click and all three selection clauses.",
+        serve_kwargs={},
+        fixture=None,
+        query=(("forget_samples", "1"),),
+        expects={"m16": Expect(
+            Outcome.FAIL,
+            why="a rate with no predecessor to difference against is not a rate, and the table "
+                "must say so rather than print a zero",
+            failed=_FORGET_SAMPLES_FAILS,
+            held=held_rest(M16_LABELS, _FORGET_SAMPLES_FAILS),
         )},
     ),
     "no-clip": NegativeControl(
@@ -11493,11 +11633,55 @@ FORCED_PROBES = 3
 #: not asserted, as before.
 CONCURRENCY_GATES = ("A2a", "A2b", "A2c", "A7", "A8")
 
-#: Which counters must read zero. NOT `spurious`: a wake with the watched word unchanged is a
-#: platform event the stub handles by re-arming (src/libos/syscall.mjs:164), and one was measured
-#: in a clean run. These eight are each a lost, duplicated or misattributed reply.
-QUIET_COUNTERS = ("badCallId", "lateReply", "dropped", "rlenFault", "hostGone", "timedOut",
-                  "timedOutButReplied", "seqSkip")
+#: Which counters must read zero. These six are each a lost, duplicated or misattributed reply.
+#:
+#: NOT `spurious`: a wake with the watched word unchanged is a platform event the stub handles by
+#: re-arming (src/libos/syscall.mjs:164), and one was measured in a clean run.
+#:
+#: AND NOT `timedOut` OR `timedOutButReplied`, FOR THE SAME REASON AND ON THE SAME EVIDENCE. Both
+#: are outcomes of the finite re-arm constraint 46 REQUIRES, not faults: a park whose
+#: `Atomics.wait` reached REARM_MS re-arms (`timedOut`), and one that reached REARM_MS and found
+#: the reply already published returns it (`timedOutButReplied`). Neither loses a reply - the stub
+#: `return true`s in both cases and the caller reads STATUS and R0 exactly as it does after an
+#: "ok". So both counters say "a round trip took 50 ms on this machine", which is a LATENCY fact
+#: about the renderer's scheduling, and the clause carrying it was named for lost replies.
+#:
+#: MEASURED, because this read `timedOut` and `timedOutButReplied` at 0 for two milestones and
+#: then went red on its own inversion. (a) A forced world - one reply per process published with
+#: its `Atomics.notify` dropped, so only the re-arm can find it - gives
+#: `timedOutButReplied` 16, `timedOut` 0, waits of 50.1-54.9 ms, and turns exactly ONE of the 31
+#: expectations red: this one. The accounting identity, `every windowed call returned the right
+#: answer` and all 28 others hold, so the 16 replies were delivered and correct. (b) The bench's
+#: own sweep already records `timedOut` at 1,841 / 1,890 / 1,830 in three runs it reports as VALID
+#: (bench/syscall-contention/results-sweep.json, N=127), with `timedOutButReplied` 0 - so a re-arm
+#: is a load artifact the bench has always tolerated and only the suite forbade. (c) At the
+#: suite's own N=16 the sweep's kernel heartbeat already goes silent for 25.5-32.8 ms against a
+#: 50 ms re-arm, so the margin this clause rested on was under 2x. (d) `--negative kernel-stall`
+#: sits at p50 29,673 us and a pooled max of 32,930 us: a 3.4 ms stall instead of 2 ms would put
+#: every call past the re-arm and turn this clause red too, which that control declares it does
+#: not touch.
+#:
+#: What replaces them is below: the exact park identity (no reply lost, however the wait came
+#: back) and a ceiling on how many parks may reach REARM_MS, with a measured basis on both sides
+#: and `--negative reply-without-notify` as its re-runnable control.
+QUIET_COUNTERS = ("badCallId", "lateReply", "dropped", "rlenFault", "hostGone", "seqSkip")
+
+#: The two outcomes that mean a park reached REARM_MS. Reported, bounded, never required to be 0.
+REARM_COUNTERS = ("timedOut", "timedOutButReplied")
+
+#: The ceiling on how many parks may reach REARM_MS. The question it answers is "once, or
+#: systematically", and both sides are measured: a healthy cell at N=16 reads 0 (nine runs here,
+#: and fifteen sweep cells at N<=64), the recorded intermittent read 1, `--negative
+#: reply-without-notify` reads 16, and a channel genuinely slower than its own re-arm interval
+#: reads 1,830-1,890 (bench/syscall-contention/results-sweep.json at N=127). Anything from about
+#: 4 to about 100 separates those; 8 is one per process at this N, so the first process to need
+#: the re-arm TWICE is over it.
+#:
+#: AN ABSOLUTE COUNT AND NOT A FRACTION OF THE CALLS, and that is the M12 governor's lesson rather
+#: than a preference: each re-arm costs 50 ms out of a 400 ms window, so re-arms DRIVE THE CALL
+#: COUNT DOWN. A fraction would raise its own ceiling exactly as the thing it bounds got worse -
+#: the feedback loop CLAUDE.md records paying for once already.
+REARM_CEILING = 8
 
 #: One cell per page load, so one N per document (www/m0.html:232-238 refuses more). N is read
 #: back OUT of this query by the page, never restated in Python.
@@ -11590,6 +11774,7 @@ READ_SYSCALL = """
       latch: c.latch === null || c.latch === undefined ? null
         : { target: c.latch.target, depth: c.latch.depth },
       meanUs: c.meanUs,
+      maxUs: c.maxUs,
       serviceMeanUs: c.serviceMeanUs,
       pids: c.pids,
       envPids: c.envPids,
@@ -11668,7 +11853,8 @@ def bar_us(key: str) -> float:
 @check(
     name="syscall",
     milestone="m0",
-    controls=(Control.INVERT, Control.NO_ISOLATION, Control.KERNEL_STALL),
+    controls=(Control.INVERT, Control.NO_ISOLATION, Control.KERNEL_STALL,
+              Control.REPLY_WITHOUT_NOTIFY),
     # Every term of the inventory is fixed by SYSCALL_LABELS and not by what the page produced, so
     # a cell that reported nothing records failing expectations rather than passing on an empty
     # object.
@@ -11688,6 +11874,10 @@ def bar_us(key: str) -> float:
          "kernel handler (src/kernel/kernel.mjs:513-516) and must turn 'p99 under the accept bar' "
          "red with every other expectation in the inventory intact - M0's own negative control, "
          "made re-runnable; "
+         "--negative reply-without-notify drops one Atomics.notify per process in the kernel's "
+         "`reply`, so the stub's finite re-arm is the only thing that can find that reply: it must "
+         "turn 're-arms under the ceiling' red at 16 against 8 and leave every correctness clause "
+         "standing, which is why the re-arm counters are not asserted at zero; "
          "--negative no-isolation must come out BROKEN, because SharedArrayBuffer does not exist "
          "there and the measurement cannot be taken at all. The decision sweep itself is "
          "bench/syscall-contention/probe.py --n 1,4,16,64,128 --runs 3, which this check does not "
@@ -11794,6 +11984,39 @@ def check_syscall(env: Env) -> None:
                (account["issued"], account["issued"], account["issued"], True))
     quiet = dict((name, account[name]) for name in QUIET_COUNTERS)
     env.expect("no error or lost-reply path", quiet, dict((name, 0) for name in QUIET_COUNTERS))
+
+    # THE PARK'S OWN IDENTITY, and what replaces requiring the re-arm counters to be 0. Three of
+    # the four outcomes of Atomics.wait end the park with a reply in hand - "ok", "not-equal", and
+    # a timeout that found the reply already published - and the fourth (hostGone) does not
+    # return. So the three must account for every call that returned, less the RLEN faults that
+    # return early. EXACT, not a tolerance, and independent of how slow the machine was: a park
+    # that came back claiming a reply it did not have, or a reply counted under the wrong outcome,
+    # breaks it. Verified against the sixteen cells in bench/syscall-contention/results-*.json,
+    # including the three at N=127 where 1,841-1,890 parks re-armed.
+    env.expect("every park returned its reply",
+               (account["ok"] + account["notEqual"] + account["timedOutButReplied"],
+                account["rlenFault"]),
+               (account["returned"] + account["rlenFault"], 0))
+
+    # And the LATENCY half, where the re-arm counters belong. A re-arm means one park's
+    # Atomics.wait reached REARM_MS; the wait lengths are read from the stub, so a reader does not
+    # have to infer them from the histogram - the extras run outside the measured window and the
+    # pooled max cannot see them.
+    rearm = dict((name, account[name]) for name in REARM_COUNTERS)
+    env.note("re-arm waits: timed out and re-armed %s; timed out with the reply already there %s; "
+             "in-window %s / %s; pooled max %.1f us"
+             % (account.get("toWaits"), account.get("torWaits"), account.get("toWindow"),
+                account.get("torWindow"), cell["maxUs"]))
+    env.expect_that(
+        "re-arms under the ceiling", sum(rearm.values()) <= REARM_CEILING,
+        "%s - %s parks reached REARM_MS over %s calls, against a ceiling of %s. A re-arm is NOT a "
+        "lost reply ('every park returned its reply' above is what says so); it is one round trip "
+        "that took 50 ms. This many of them says the channel is slower than its own re-arm "
+        "interval rather than that the renderer descheduled a worker once: a healthy cell here "
+        "reads 0, the recorded intermittent read 1, --negative reply-without-notify reads 16, and "
+        "N=127 in the sweep reads 1,830-1,890. The parks' own lengths are in the note"
+        % (rearm, sum(rearm.values()), account["issued"], REARM_CEILING))
+
     # A percentile over samples the histogram could not represent is not that percentile.
     env.expect("histogram represents every sample", account["beyondTop"], 0)
 
@@ -17762,7 +17985,8 @@ def _m16_record(env: Env, dpr: float, got: Dict[str, Any]) -> None:
     name="m16",
     milestone="m16",
     controls=(Control.INVERT, Control.NO_ISOLATION, Control.NO_SURFACE_FILL,
-              Control.FROZEN_SURFACE, Control.CSS_PX_SURFACE, Control.EV_B_POINTER),
+              Control.FROZEN_SURFACE, Control.CSS_PX_SURFACE, Control.EV_B_POINTER,
+              Control.FORGET_SAMPLES),
     labels=M16_LABELS,
     requires_isolation=True,
     root=Root.REPO,
@@ -17795,6 +18019,10 @@ def _m16_record(env: Env, dpr: float, got: Dict[str, Any]) -> None:
          "its client area, since a canvas is a replaced element and otherwise lands on the client "
          "box anyway. --negative frozen-surface makes `files` and `imgview` ignore `WEV_CLIENT` "
          "through their own flag. --negative css-px-surface is the unit error. --negative "
+         "forget-samples makes `taskmgr` drop the PREVIOUS sample after every `/proc` read, through "
+         "its own declared flag, so no pair is comparable and every figure cell draws the unknown "
+         "mark — the first-sample picture held permanently, and the only world that can say the "
+         "rate clauses are about the SAMPLING rather than about four columns of text. "
          "ev-b-pointer restores `taskmgr`'s `ev.b & WPTR_DOWN`, which is the pointer's Y read as a "
          "flag word — the one control here whose subject is a defect already fixed by `de8a68a`. "
          "--negative no-isolation must come out BROKEN: no SAB, no kernel, no surface.",
@@ -17838,7 +18066,8 @@ def check_m16(env: Env) -> None:
                     bool(live) and live.get("noFill") is bool(cfg.get("noSurfaceFill"))
                     and bool(cfg.get("frozenSurface")) == ("frozen_surface=1" in env.document)
                     and bool(cfg.get("cssPxSurface")) == ("css_px_surface=1" in env.document)
-                    and bool(cfg.get("evBPointer")) == ("ev_b_pointer=1" in env.document),
+                    and bool(cfg.get("evBPointer")) == ("ev_b_pointer=1" in env.document)
+                    and bool(cfg.get("forgetSamples")) == ("forget_samples=1" in env.document),
                     {"asked": cfg, "inForce": live, "document": env.document})
 
     for dpr in M16_RATIOS:
@@ -17895,6 +18124,38 @@ def check_m16(env: Env) -> None:
     env.expect_that("and the selection the program drew is in the pixels",
                     select.get("thePaintShowsIt") is True,
                     {"pixels": [c.get("pixel") for c in (select.get("cases") or [])]})
+
+    # ---- PROOF 8: THE FIGURES ARE RATES (R11) -----------------------------------------------
+    # READ OFF THE dpr-2 PASS, for the reason the `/proc` clauses are: a rate is not a statement
+    # about a ratio. What IS ratio-shaped is whether the widened heads still fit the grid, and that
+    # is priced in CSS px by `bench/m26-rates/probe.mjs` under plain node — a page cannot answer it,
+    # because the thing that would overflow is a glyph advance and not a rect.
+    rates = (head["rates"] or {}).get("evidence") or {}
+    # THE PARTITION HOLDS IN EVERY WORLD, which is what makes it the clause that is NOT in the
+    # forget-samples control's declared set: a figure cell is a measured rate or the mark, and the
+    # minus sign that a backwards counter would print is absent either way.
+    env.expect_that("every figure cell is a measured rate or the unknown mark, and none is negative",
+                    rates.get("everyCellIsAFigureOrTheMark") is True,
+                    {"cells": rates.get("cells"), "rows": rates.get("rowsDrawn"),
+                     "mark": rates.get("unknownMark"), "sample": rates.get("sample")})
+    # AND THIS ONE CANNOT BE SATISFIED BY A SINGLE READ OF `/proc`. The first table a run draws has
+    # no predecessor, so every figure is the mark; a measured non-zero is two reads, two stamps and
+    # a division. It is the clause `--negative forget-samples` is pointed at.
+    env.expect_that("a rate is measured and non-zero, which one sample cannot produce",
+                    rates.get("aRateIsMeasuredAndNonZero") is True,
+                    {"measured": rates.get("measured"), "unknown": rates.get("unknown"),
+                     "sample": rates.get("sample")})
+    env.expect_that("the caption names the interval the rates were taken over",
+                    rates.get("theCaptionNamesTheInterval") is True,
+                    {"caption": rates.get("caption")})
+    # P12: READ WHAT THE PROGRAM WAS TOLD, never a 1000 written here. The loop refreshes when at
+    # LEAST `REFRESH_MS` has passed, so a named interval below it is the nominal divisor having been
+    # used in place of the measured one — the one defect in this layer that leaves every figure on
+    # screen looking entirely plausible.
+    env.expect_that("and that interval is at least the refresh the program was told",
+                    rates.get("theIntervalIsAtLeastTheRefresh") is True,
+                    {"named": rates.get("namedSeconds"), "refreshMs": rates.get("refreshMs"),
+                     "caption": rates.get("caption")})
 
     # AN ARTIFACT AND NOT AN ASSERTION: nothing here is read out of the PNG, because a surface
     # that does not follow its frame draws the same shapes as one that does (constraint 40).

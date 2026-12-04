@@ -74,9 +74,18 @@ const desk = document.getElementById('desk')
 const say = (s) => { out.textContent += s + '\n' }
 const params = new URLSearchParams(location.search)
 
-/** The one control, re-runnable from the command line with no source edit (CLAUDE.md): the
- *  program never calls `setRole`, so no window is a desktop. The renderer count must then read
- *  ONE in both orders — which is what couples it to the ROLE rather than to the surface. */
+/**
+ * The one control, re-runnable from the command line with no source edit (CLAUDE.md): the program
+ * never calls `setRole`, so no window is a desktop and `Win.boxForState` has no role to re-box one
+ * for. Each fixture frame must then keep the box it was CREATED with instead of the work area,
+ * which is what couples that reading to the ROLE rather than to the surface.
+ *
+ * IT REACHES THE TWO FIXTURE WORLDS AND NOT `files-desktop`, DELIBERATELY. `files --desktop` takes
+ * the role itself and this page does not forward the flag to it, so the real program's work-area
+ * clause stays GREEN in a control run — that green is the control staying inside its declared
+ * scope, not the control failing to discriminate. `bench/m25-role/probe.py`'s `SUBJECTS` names the
+ * two clauses that may move and the run refuses if a third one does.
+ */
 const CONTROL_NO_ROLE = params.get('control') === 'no-role'
 
 if (self.crossOriginIsolated !== true || typeof SharedArrayBuffer !== 'function') {

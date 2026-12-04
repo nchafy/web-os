@@ -8,21 +8,95 @@
 // number invented in this file — and a plausible invented number is worse than an absent one,
 // which is the same argument M11 used for drawing a caption button DISABLED rather than live.
 //
+// THE FIGURE COLUMNS ARE RATES AND NOT LIFETIME TOTALS, and that is this program's second
+// correction after the CPU column it refuses. A cumulative counter answers "what has this process
+// cost since it started" — a question about the past. A reader opening a task manager is asking
+// which process is busy NOW, and a total cannot answer it: a program that spun for a minute and has
+// been idle since outranks one saturating the kernel this second, and every figure climbs for ever
+// either way, so the column stops sorting anything useful about a minute in.
+//
+// WHAT THE REAL ONES DO, because the shape below is theirs and not an invention here:
+//
+//   `top`'s %CPU is "the task's share of the elapsed CPU time SINCE THE LAST SCREEN UPDATE"
+//   (<https://man7.org/linux/man-pages/man1/top.1.html>). So the window is the refresh interval,
+//   and the division happens in the VIEWER — the kernel is never asked for a rate, it keeps
+//   monotonic counters and the viewer subtracts two readings of them. macOS `top` makes exactly
+//   that an explicit mode: `-d`, "count events relative to the previous sample. Calculate CPU usage
+//   since the previous sample" (top(1), macOS 26.7.2). `iotop` names the same thing outright —
+//   `-D` "print delta times", `-P` "print %I/O (disk delta times)" (iotop(1), macOS 26.7.2) — so
+//   its percentage is a subtraction over an interval too. Windows 7's own Task Manager and Resource
+//   Monitor are the obvious fourth comparison and are NOT cited here: this machine cannot run them
+//   and a claim about their columns would be from memory, which is worse than an omitted one.
+//
+//   `htop` offers `CPU%` AND `TIME+` at once (htop(1) 3.5.3,
+//   <https://github.com/htop-dev/htop/blob/3.5.3/htop.1.in>): the rate and the lifetime total are
+//   two different facts and it discards neither. §WHERE THE TOTALS WENT, below, is why this table
+//   cannot follow it and what carries them instead.
+//
+//   AND THE CLOSEST ANALOGUE TO `KRNLms` IS NOT %CPU AT ALL — it is htop's `STIME`, "the amount of
+//   time the kernel has spent executing system calls on behalf of the process" (same page), which
+//   is `Slot.serviceMs`'s definition almost word for word. htop prices STIME cumulatively in clock
+//   ticks and offers no per-second form of it, so `KRNL%` below is the one column here with no
+//   column to copy; it is `top`'s arithmetic applied to htop's quantity.
+//
 // So the columns are what the kernel actually measures, under names that say so:
 //
-//   KRNLms   the time the KERNEL spent servicing this process's syscalls (`Slot.serviceMs`).
-//            Not the process's own compute: a program spinning in a tight JS loop makes no
-//            syscalls and accrues none of this. It is the "busy" a kernel can see.
-//   CALLS    syscalls issued, which is the other half of busy — a thousand cheap calls and one
-//            expensive one are different shapes of load and this tells them apart.
-//   READ /   bytes that crossed `read` and `write`, counted at the one funnel every answered call
-//   WRITE    passes through (`finish` in src/kernel/kernel.mjs).
+//   CALLS/s  syscalls issued per second of wall clock. The other half of busy — a thousand cheap
+//            calls and one expensive one are different shapes of load and this tells them apart.
+//   KRNL%    the share of wall clock the KERNEL spent servicing this process's syscalls
+//            (`Slot.serviceMs`). Not the process's own compute: a program spinning in a tight JS
+//            loop makes no syscalls and accrues none of this. It is the "busy" a kernel can see.
+//   READ /   bytes per second across `read` and `write`, counted at the one funnel every answered
+//   WRITE/s  call passes through (`finish` in src/kernel/kernel.mjs).
 //   FD       open file descriptions, which is the handle leak a long-running program shows first.
-//   WIN      windows. NOT their accounted surface area, although that is the one memory-shaped
-//            figure this kernel owns (`win_surface` charges it against a budget, constraint 219):
-//            the area is per-WINDOW and lives in `/proc/<pid>/win/<winid>`'s `surface:` line, so a
-//            column would cost a read per window per refresh to print a sum of unlike things. This
-//            header claimed a SURF column that no version of the table has had.
+//            A LEVEL AND NOT A RATE, so it stays as it is — the question about an fd count is how
+//            many are open, and a derivative of it would hide a leak that has stopped growing.
+//   WIN      windows, a level for `FD`'s reason. NOT their accounted surface area, although that is
+//            the one memory-shaped figure this kernel owns (`win_surface` charges it against a
+//            budget, constraint 219): the area is per-WINDOW and lives in
+//            `/proc/<pid>/win/<winid>`'s `surface:` line, so a column would cost a read per window
+//            per refresh to print a sum of unlike things. This header claimed a SURF column that no
+//            version of the table has had.
+//
+// HOW A RATE IS ARRIVED AT, as five decisions rather than one. `makeRates` below is the whole of
+// it and each of these is a comment on the line that carries it:
+//
+//   1. THE KERNEL KEEPS MONOTONIC COUNTERS AND THIS PROGRAM DIVIDES. A kernel-maintained rate was
+//      the alternative and it is unavailable in principle, not merely unidiomatic: the kernel
+//      cannot know a reader's sampling cadence, `/proc` is regenerated per read and never cached,
+//      and constraint 72 keeps the trace ring clock-free. It is also what every tool above does.
+//   2. THE DIVISOR IS THE MEASURED INTERVAL, NEVER `REFRESH_MS`. The loop below fires a refresh
+//      when at least `REFRESH_MS` has passed, so the real interval is >= 1000 ms and slips whenever
+//      the tab is backgrounded, this process is parked or the kernel is busy. Dividing by the
+//      nominal figure would report a rate nobody observed, and it would UNDER-report by exactly the
+//      amount of the slip — so a saturated system, the one case the column exists for, is the case
+//      it would lie about most.
+//   3. THE FIRST SAMPLE HAS NO PREDECESSOR AND MUST NOT READ ZERO. `0` claims a process is idle;
+//      the truth is "not yet measured", and those are different enough that a reader would kill the
+//      wrong process. The mark is `UNKNOWN_CELL`, which is `src/bin/files.mjs`' mark for a statted
+//      row with a zero stamp, for the same reason and read the same way.
+//   4. A COUNTER THAT WENT BACKWARDS IS A SAMPLE THAT IS NOT COMPARABLE. One interval of unknown,
+//      then it recovers. A table that can print `-4000` calls/s is worse than one that prints
+//      nothing. The comment on the guard says what can actually produce it here, which is NOT pid
+//      reuse — see it before deleting the guard as dead.
+//   5. `KRNL%` AND krnlms/sec ARE ONE NUMBER SCALED: 1000 ms of service per second of wall clock
+//      is 100%, so the percent is the ms/sec figure over ten. Percent is what every tool above
+//      shows and it is the one that needs no unit in the cell. IT IS NOT CLAMPED, and that is
+//      decision 5's whole content — see `kernelPct`.
+//
+// THIS PROGRAM IS IN ITS OWN TABLE AND MEASURES ITSELF, which totals hid and rates make plain. It
+// polls every `POLL_MS` and re-reads every `/proc/<pid>/status` in the system every `REFRESH_MS`,
+// so its own `CALLS/s` is the largest figure in a quiet table and is mostly the cost of drawing
+// that table. `htop` shows itself too and this does not hide it: the caption names the window the
+// rates were taken over, so a reader can see what they are a rate OF.
+//
+// WHERE THE TOTALS WENT, since htop would have kept them. They are in `/proc/<pid>/status`, which
+// is where a cumulative counter belongs in a Linux-shaped system and where this program reads them
+// from — `cat /proc/<pid>/status` in the terminal that is already on the desktop prints all four.
+// A `KRNLms` column BESIDE `KRNL%`, which is htop's `TIME+`/`CPU%` pair exactly, was costed and
+// REFUSED ON A MEASUREMENT and not on taste: the grid is width-bound at `TABLE_W` and a tenth
+// column collides with `STAT`. `bench/m26-rates/probe.mjs` is that measurement and it reports the
+// tightest gap in the grid, so the refusal is re-runnable rather than remembered.
 //
 // IT SCROLLS, AND BEFORE M17 IT COULD NOT. The table drew the rows that fit and named the count it
 // was hiding, pointing a reader at `ps` for the rest. That was correct for the ABI as it stood:
@@ -70,6 +144,12 @@
 //                          pointer test, which read a y coordinate as a button mask. The
 //                          registered check's control is this flag rather than a source edit, so
 //                          it is re-runnable and scored.
+//   taskmgr --forget-samples  A NEGATIVE CONTROL AND NOTHING ELSE: the previous sample is dropped
+//                          after every read, so no pair is ever comparable and every figure cell
+//                          draws `UNKNOWN_CELL`. It is the FIRST-SAMPLE PICTURE held permanently,
+//                          which is what makes the rate clauses provably about the sampling rather
+//                          than about four columns of constants — an assertion over a constant
+//                          inverts and fires just as happily, so inversion alone cannot say it.
 //
 // The contract this program is written against is in src/bin/true.mjs.
 
@@ -150,15 +230,24 @@ const HOVER_INSET = 1;
    SCALING THE X VALUES WITH THE BOX WAS THE ALTERNATIVE AND IT IS WRONG. The glyphs do not scale
    with the client area, so a proportional grid overlaps its own numbers at a narrow width and
    spreads a six-digit column over 200 px of nothing at a wide one. Column widths a reader can drag
-   are a Details view's job (M19). */
+   are a Details view's job (M19).
+
+   THE FOUR RATE ANCHORS MOVED WHEN THE HEADS GREW, AND THEY HAD TO MOVE TOGETHER. `CALLS/s` is
+   two glyphs wider than `CALLS` and `WRITE/s` two wider than `WRITE`, and a right-anchored head
+   grows LEFTWARD into the column before it — so leaving the anchors alone would have drawn
+   `CALLS/s` over a `spawning` in `STAT`. The old grid had 0.02 CSS px between those two at the
+   longest state string, which is touching; the new one has 4.66 px, measured at size 11 by
+   `bench/m26-rates/probe.mjs` against `src/kernel/advance.mjs`'s own table — the same arithmetic
+   the legend's fit is argued from below. STAT, PID, PROG, FD and WIN are UNCHANGED, so `PROG` keeps
+   every pixel of the room a long program name had. */
 const COLUMNS = [
   { head: "PID", x: 44, right: true, of: (r) => String(r.pid) },
   { head: "PROG", x: 52, right: false, of: (r) => r.prog },
   { head: "STAT", fromRight: 312, right: false, of: (r) => r.state },
-  { head: "CALLS", fromRight: 230, right: true, of: (r) => String(r.calls) },
-  { head: "KRNLms", fromRight: 166, right: true, of: (r) => r.kernelMs.toFixed(1) },
-  { head: "READ", fromRight: 108, right: true, of: (r) => bytes(r.readBytes) },
-  { head: "WRITE", fromRight: 52, right: true, of: (r) => bytes(r.writeBytes) },
+  { head: "CALLS/s", fromRight: 208, right: true, of: (r) => perSec(r.rates, "calls", 1000) },
+  { head: "KRNL%", fromRight: 158, right: true, of: (r) => percent(r.rates) },
+  { head: "READ/s", fromRight: 108, right: true, of: (r) => perSec(r.rates, "read", 1024) },
+  { head: "WRITE/s", fromRight: 52, right: true, of: (r) => perSec(r.rates, "write", 1024) },
   { head: "FD", fromRight: 26, right: true, of: (r) => String(r.fds) },
   { head: "WIN", fromRight: 0, right: true, of: (r) => String(r.wins) },
 ];
@@ -166,6 +255,86 @@ const COLUMNS = [
 /** A column's x in CSS px, given the table's right anchor. The ONE resolver, so a header and the
  *  cells under it cannot resolve the same entry two ways. */
 const colX = (col, right) => (col.fromRight === undefined ? col.x : right - col.fromRight);
+
+/** THE MARK FOR A FIGURE THAT IS NOT YET MEASURED, and it is `src/bin/files.mjs`' mark for a
+ *  statted row with a zero stamp — the same question, so the same glyph. An empty cell reads as a
+ *  broken column and a `0` reads as an idle process; this reads as a column saying it does not know.
+ *
+ *  IT IS A SECOND COPY AND CLAUDE.md §Known second copies CARRIES IT. The one definition belongs in
+ *  `src/libos/std.mjs`, beside `extOf` and `FORMAT_BY_EXT`, which is where this project moves a
+ *  userland convention the moment it has a second reader — and this is that second reader. What
+ *  stops the move being a one-line edit is measured and not an excuse: no program imports
+ *  `src/libos/` statically (`grep -ln 'from "/src/libos' src/bin/*.mjs` answers nothing), std
+ *  arrives as `env.std` at RUN time, and both copies are needed at MODULE scope — `files`' is
+ *  frozen into its exported `FILES_METRICS`. So the move is a change to what `STD` publishes plus
+ *  two readers, which is not this change's file.
+ *
+ *  IT IS OUTSIDE THE PRICED ADVANCE RANGE, which is why its fit is argued and not summed:
+ *  `advanceWidth` prices `ADV_CP_MIN..ADV_CP_MAX` — printable ASCII — and an em dash is neither, so
+ *  it answers `null` (asserted in `bench/m26-rates/probe.mjs`). The argument is that one glyph in a
+ *  right-anchored column sized for five cannot overrun it, and a minus sign was the alternative:
+ *  `-` in a column whose defect would be a negative rate is the worst available mark. */
+const UNKNOWN_CELL = "—";
+
+/** The unit letters, and the index into them IS the power of the base. */
+const RATE_UNITS = ["", "K", "M", "G"];
+
+/** The largest percentage `KRNL%` renders as a figure; above it the cell says `>999`. A GLYPH BOUND
+ *  and not a clamp — see `percent`, which is the only reader. */
+const PCT_MAX = 999.9;
+
+/**
+ * A rate as AT MOST FIVE GLYPHS: three significant figures and a unit letter. The width is the
+ * point — a rate column that was wider than the total it replaced would have moved every anchor to
+ * its right, and `bench/m26-rates/probe.mjs` prices the worst case rather than this comment
+ * claiming it.
+ *
+ * `base` IS 1000 FOR A COUNT AND 1024 FOR BYTES, which is not an inconsistency: a kilobyte is
+ * binary here because every other byte figure in this system is (`statfs`, `ls`, `df`), and a
+ * thousand syscalls is a thousand syscalls. One function, because the shape is one shape.
+ *
+ * A MEASURED ZERO PRINTS `0` AND IS NOT THE UNKNOWN MARK. The two are the whole of decision 3 and
+ * collapsing them is the defect it names, so the test is `== null` and never falsy — `0` is a
+ * legitimate rate and the commonest one in a quiet table.
+ */
+function perSec(rates, key, base) {
+  const v = rates ? rates[key] : null;
+  if (v == null) return UNKNOWN_CELL;
+  if (!(v > 0)) return "0";
+  let n = v;
+  let u = 0;
+  while (n >= base && u < RATE_UNITS.length - 1) { n /= base; u += 1; }
+  return (n < 10 ? n.toFixed(1) : String(Math.round(n))) + RATE_UNITS[u];
+}
+
+/**
+ * The kernel's service time as a percentage of wall clock. ONE DECIMAL, as `top`'s %CPU and htop's
+ * `CPU%` both carry, and no `%` in the cell because the head already says it.
+ *
+ * IT IS NOT CLAMPED, AND THAT IS A DECISION WITH A REASON ON BOTH SIDES OF IT. A clamp is what
+ * every reader expects, and it is exactly what must not be done here: this kernel services syscalls
+ * on ONE thread, so `serviceMs` summed over every process cannot exceed wall clock and a
+ * single process cannot honestly exceed 100%. A figure above 100 is therefore not saturation — it
+ * is EVIDENCE OF A MEASUREMENT FAULT, a clock skew or an interval this program mis-stamped, and
+ * clamping it to `100.0` would present the one reading that proves the column is broken as the one
+ * reading that proves the system is busy. htop clamps at 100% per core because it has cores to
+ * count (htop(1) 3.5.3); this has one kernel and nothing to count.
+ */
+function percent(rates) {
+  const v = rates ? rates.kernelPct : null;
+  if (v == null) return UNKNOWN_CELL;
+  /* THE GLYPH BOUND, WHICH IS NOT THE CLAMP REFUSED ABOVE, and the difference is the whole reason
+   * there are two paragraphs about it. A clamp reports `100.0` and so ASSERTS saturation; this
+   * reports `>999` and asserts that the figure left the scale. The reason it has to exist at all is
+   * a width: `v.toFixed(1)` is unbounded in glyphs, and a 1,000,000.0 draws nine of them leftward
+   * out of a column priced for six — over `READ/s`, which would make a measurement fault look like
+   * a rendering bug in a different column. `bench/m26-rates/probe.mjs` found it, which is what that
+   * probe's cell-width ceiling is for.
+   *
+   * 999.9% IS TEN TIMES WHAT THIS KERNEL CAN HONESTLY REPORT, so the mark is unreachable except on
+   * the fault it is about. */
+  return v > PCT_MAX ? `>${Math.floor(PCT_MAX)}` : v.toFixed(1);
+}
 
 /* HOW MANY ROWS ONE DRAW CAN CARRY, derived rather than chosen.
 
@@ -233,15 +402,28 @@ export const TASKMGR_METRICS = Object.freeze({
   firstRowAt: (scroll = 0) => Math.max(0, Math.floor(scroll / ROW_H)),
   maxRows: maxRowsFor,
   maxScroll: (n, hCss) => maxScrollFor(n, maxRowsFor(hCss)),
+  /* THE COLUMN GRID AND THE MARK, for a driver that reads the drawn cells.
+   *
+   * A rate cannot be asserted from a single sample, so the clause that reads one has to find the
+   * CELL — which means turning a text run's x back into a column. `COLUMNS` and `colX` are the
+   * program's own answer and `columnOfX` is their inverse, published for the reason `FILES_METRICS`
+   * publishes `columnAt`: a driver that restated an anchor would aim at the right pixel today and
+   * at the wrong column the next time a head gains a glyph, which is exactly what this change did
+   * to four of them.
+   *
+   * `UNKNOWN_CELL` AND `REFRESH_MS` ARE HERE BECAUSE A CLAUSE MUST NOT SPELL EITHER. A driver that
+   * wrote `'—'` would pass against a program that had quietly changed its mark, and one that wrote
+   * `1000` would be asserting its own belief about the interval rather than the program's —
+   * P12's rule, which wants the clause to read what the program was TOLD. */
+  COLUMNS, colX,
+  UNKNOWN_CELL, REFRESH_MS,
+  /** Which column a text run at `xCss` belongs to, by its resolved anchor, or `null`. The declared
+   *  inverse of `colX`: a right-aligned cell's x IS its anchor, so the match is exact and not a
+   *  nearest-neighbour search — a tolerance here would let a 1 px rounding pick the column next
+   *  door, and the columns are 50 CSS px apart, not 1. */
+  columnOfX: (xCss, right) => COLUMNS.find((c) => Math.abs(colX(c, right) - xCss) < 0.5) || null,
 });
 
-/** Bytes, short enough for a column. Binary units, as a filesystem's own figures are. */
-function bytes(n) {
-  const v = Number(n) || 0;
-  if (v < 1024) return String(v);
-  if (v < 1024 * 1024) return `${(v / 1024).toFixed(0)}K`;
-  return `${(v / (1024 * 1024)).toFixed(1)}M`;
-}
 
 /** `key:\tvalue` lines into an object, which is the shape `/proc/<pid>/status` is written in for
  *  exactly this reason: no parser. */
@@ -293,18 +475,122 @@ function readTable(env) {
   return rows;
 }
 
+/** The four counters a rate is taken of, named once so the differencing loop and the carry-over
+ *  cannot come to disagree about which fields are monotonic. `kernelMs` is in MILLISECONDS and the
+ *  other three are counts; `kernelPct` is the only output that is not simply "per second". */
+const COUNTERS = ["calls", "kernelMs", "readBytes", "writeBytes"];
+
+/**
+ * THE RATE LAYER — the whole of §HOW A RATE IS ARRIVED AT, as one closure with one method.
+ *
+ * It holds the previous reading of every counter and the clock stamp it was taken at, and nothing
+ * else. It is a CLOSURE AND NOT MODULE STATE because two task managers in one worker would
+ * otherwise share one previous sample and compute each other's rates — programs in this system are
+ * module objects a worker reuses (`src/libos/process.mjs`), so module-level mutable state is shared
+ * between runs and this is the one thing here that must not be.
+ *
+ * THE MAP IS REBUILT AND NEVER ADDED TO, which is a leak and not a style. Pids in this kernel are
+ * MONOTONIC AND NEVER REUSED (`src/kernel/table.mjs:98`), so a map keyed by pid that is only
+ * written to grows by one entry per process the system has ever spawned — in a window whose whole
+ * point is to be left open for an hour. Building a fresh map from the rows in hand bounds it at the
+ * live process count, which is `PROC_CAP`.
+ */
+function makeRates() {
+  /** The clock reading the previous sample was taken at, or 0 for "there has not been one". */
+  let at = 0;
+  let by = new Map();
+  return {
+    /**
+     * Annotate every row in `rows` with a `rates` object, or with `null` for a row whose rate is
+     * not yet measurable. `now` is the caller's clock reading for THIS sample.
+     *
+     * Answers the figures a driver asserts on, because a program that drew one thing and reported
+     * another would make every clause here a statement about the report.
+     */
+    sample(rows, now) {
+      /* THE MEASURED INTERVAL, IN SECONDS, AND IT IS THE DIVISOR — decision 2. `REFRESH_MS` is
+       * what the loop was TOLD to wait and `dt` is what elapsed; they differ whenever anything
+       * slipped, and the whole value of the column is that it is right in exactly those moments.
+       * `at === 0` is the first sample and `dt` is then 0, which the row loop reads as "no
+       * predecessor" rather than as a division by zero. */
+      const ms = at ? now - at : 0;
+      const dt = ms / 1000;
+      let rated = 0;
+      let unrated = 0;
+      let backwards = 0;
+      const next = new Map();
+      for (const row of rows) {
+        const was = by.get(row.pid);
+        next.set(row.pid, { calls: row.calls, kernelMs: row.kernelMs,
+          readBytes: row.readBytes, writeBytes: row.writeBytes });
+        /* NO PREDECESSOR AND NO INTERVAL ARE THE SAME ANSWER — decision 3. A process that appeared
+         * since the last read has no `was`, and the first sample of the run has no `dt`; both are
+         * "not yet measured" and both get the mark. `dt <= 0` also covers a clock that did not
+         * advance between two reads, which would otherwise be a division by zero printing
+         * `Infinity` — a figure that reads like a measurement. */
+        if (!was || dt <= 0) {
+          row.rates = null;
+          unrated += 1;
+          continue;
+        }
+        /* A BACKWARDS COUNTER IS A SAMPLE THAT IS NOT COMPARABLE — decision 4. One interval of the
+         * unknown mark, then it recovers on its own, because `next` is carried over regardless.
+         *
+         * PID REUSE IS *NOT* WHAT THIS GUARDS, and a reader about to delete it as dead code needs
+         * that: pids here are never reused (`src/kernel/table.mjs:98`), so a pid names one process
+         * for ever and identity cannot be the problem. The counters are monotonic by construction
+         * too — `finish` adds a `read`'s return only when it is non-negative, so an `EAGAIN` does
+         * not subtract eleven bytes (`src/kernel/kernel.mjs:254`). What is left is the live route,
+         * and it is in THIS file: `readTable` maps an ABSENT field to 0 (see its comment), so a
+         * `/proc/<pid>/status` that ever stops publishing one of these four reads as a counter that
+         * fell to zero, and the rate column would print the process's entire lifetime as a negative
+         * rate. The guard costs one comparison per row and turns that into one interval of `—`. */
+        let fell = false;
+        for (const k of COUNTERS) if (row[k] < was[k]) fell = true;
+        if (fell) {
+          row.rates = null;
+          unrated += 1;
+          backwards += 1;
+          continue;
+        }
+        row.rates = {
+          calls: (row.calls - was.calls) / dt,
+          /* DECISION 5: ONE NUMBER SCALED. krnlms/sec is `(row.kernelMs - was.kernelMs) / dt`, and
+           * a percentage of wall clock is that over 1000 ms, so the `/ 10` is the whole conversion
+           * and the two forms can never disagree because only one of them is computed. */
+          kernelPct: (row.kernelMs - was.kernelMs) / dt / 10,
+          read: (row.readBytes - was.readBytes) / dt,
+          write: (row.writeBytes - was.writeBytes) / dt,
+        };
+        rated += 1;
+      }
+      at = now;
+      by = next;
+      return { ms, rated, unrated, backwards };
+    },
+    /** THE NEGATIVE CONTROL, and the only thing that ever calls it is `--forget-samples`. Dropping
+     *  the predecessor leaves every following sample in the first sample's position for ever. */
+    forget() {
+      at = 0;
+      by = new Map();
+    },
+  };
+}
+
 export function run(env) {
   const std = env.std;
   /* `--ev-b-pointer` COMES OFF ARGV BEFORE `getopt`, which knows single letters only — a long
    * option reaching it is refused as an unknown `-`. `src/bin/files.mjs` strips its two controls
    * the same way, and `src/bin/term.mjs` is where the convention comes from. */
   let evBPointer = false;
+  let forgetSamples = false;
   const rest = [];
   let endOfOptions = false;
   for (const arg of (env.argv || []).slice(1).map(String)) {
     if (!endOfOptions) {
       if (arg === "--") { endOfOptions = true; rest.push(arg); continue; }
       if (arg === "--ev-b-pointer") { evBPointer = true; continue; }
+      if (arg === "--forget-samples") { forgetSamples = true; continue; }
     }
     rest.push(arg);
   }
@@ -350,14 +636,77 @@ export function run(env) {
     selectedPids: [], selectedCount: 0, cursorPid: 0, cursorRow: -1, anchorPid: 0,
     plainSelects: 0, ranges: 0, toggles: 0,
     hoverPid: 0, hoverRow: -1, hovers: 0, hoverChanges: 0, leaves: 0, hoverCleared: 0,
+    /* THE RATES, as figures a driver can assert on.
+
+       `refreshMs` IS WHAT THIS PROGRAM WAS TOLD AND `sampleMs` IS WHAT IT MEASURED, and they are
+       two fields because that is the whole of decision 2. P12 is the rule: a program's own interval
+       MUST be assertable as DATA rather than waited for, so a clause reads `refreshMs` and does not
+       sit for a second to find out; and `sampleMs` is the measured divisor, which is the figure that
+       says the division used the interval that happened. A build that divided by the nominal value
+       leaves `sampleMs` at its measured value and `rated` unchanged, so NEITHER of these catches
+       it on its own — the clause that does is `sampleMs >= refreshMs` together with a rate that
+       moves, because the nominal divisor is the only one that can be smaller than the real one.
+
+       `rated` AND `unrated` PARTITION THE ROWS of the last sample BY CONSTRUCTION — every row
+       takes exactly one of `sample`'s three branches and each increments one of the two, so they
+       sum to `rows` without anything having to check it. A figure cell is a measured rate or it is
+       the unknown mark, and there is no third state. The SPLIT is what the `--forget-samples`
+       control moves: it drives `rated` to 0 and `unrated` to the whole table, which is the
+       first-sample picture held permanently.
+
+       `backwards` is decision 4's counter and is expected to be 0 for ever on this kernel; it is
+       published so that "for ever" is a reading and not a belief. */
+    refreshMs: REFRESH_MS, sampleMs: 0, samples: 0, rated: 0, unrated: 0, backwards: 0,
+    /* THIS PROGRAM'S OWN ROW, which exists because it is the one row in the table GUARANTEED to be
+       doing work — it polls every `POLL_MS` and re-reads the whole of `/proc` every `REFRESH_MS`.
+       A clause asserting "some rate is non-zero" needs a row it can promise that of, and every
+       other process on the desktop may legitimately be idle. It is also §THIS PROGRAM IS IN ITS OWN
+       TABLE made into a figure rather than a claim. */
+    selfPid: env.pid, selfCallsPerSec: 0, selfKernelPct: 0,
     // WHICH WORLD THIS RUN IS IN, so a control that forgot to pass its flag cannot read as a pass.
-    evBPointer,
+    evBPointer, forgetSamples,
+  };
+
+  const rates = makeRates();
+
+  /**
+   * STAMP, DIFFERENCE, PUBLISH — the one place a sample is taken, so the account's figures and the
+   * cells the table draws come out of a single call and cannot disagree.
+   *
+   * THE CLOCK IS READ AFTER THE `/proc` WALK AND NOT BEFORE IT, consistently. The walk is two file
+   * reads per pid and takes real time, so a counter in the table was true at some point inside it
+   * and the stamp is at the end; what matters for a DIFFERENCE is that the two stamps sit at the
+   * same place in their respective walks, which makes the walk's own duration cancel. The residual
+   * error is the DIFFERENCE between two walks' durations — single-digit milliseconds against a
+   * 1,000 ms window — and it is the reason `KRNL%` is not clamped: that error is the only thing
+   * here that can push a figure past 100, and hiding it would hide the fault.
+   */
+  const takeSample = (got) => {
+    /* THE CONTROL DROPS THE PREDECESSOR *BEFORE* THE DIFFERENCE, not after. Dropping it afterwards
+     * would leave the FIRST pair comparable — one sample of real rates in a world declared to have
+     * none, which is a control that is satisfied by almost everything (P3's shape). */
+    if (forgetSamples) rates.forget();
+    const r = rates.sample(got, performance.now());
+    account.samples += 1;
+    account.sampleMs = r.ms;
+    account.rated = r.rated;
+    account.unrated = r.unrated;
+    account.backwards += r.backwards;
+    const self = got.find((row) => row.pid === env.pid);
+    account.selfCallsPerSec = self && self.rates ? self.rates.calls : 0;
+    account.selfKernelPct = self && self.rates ? self.rates.kernelPct : 0;
+    return got;
   };
 
   let rows = readTable(env);
   if (typeof rows === "number") {
     return { exit: std.complainErrno(env, NAME, "/proc", rows), program: NAME, errno: -rows };
   }
+  /* THE OPENING TABLE IS SAMPLED TOO, and it is the sample with no predecessor. Skipping it would
+   * mean the first REFRESH had nothing to difference against, so the unknown mark would be on
+   * screen for two seconds rather than one — and the reading `samples` gives would be off by one
+   * against the number of `/proc` walks that actually happened. */
+  takeSample(rows);
 
   const made = env.win.create({
     title: "Task Manager", w: TABLE_W + 20, h: DEFAULT_H + 40,
@@ -583,12 +932,26 @@ export function run(env) {
     const hair = Math.max(1, px(1));
     const ops = [{ op: DL_CLEAR, a0: PAPER }];
 
-    /* THE TITLE SAYS WHAT THE NUMBERS ARE. A reader who thinks KRNLms is CPU time will draw the
-     * wrong conclusion from it, and the one place that misreading can be headed off is here. */
+    /* THE TITLE SAYS WHAT THE NUMBERS ARE. A reader who thinks KRNL% is CPU time will draw the
+     * wrong conclusion from it, and the one place that misreading can be headed off is here.
+     *
+     * AND IT NAMES THE WINDOW THE RATES WERE TAKEN OVER, which is the one thing a rates table owes
+     * a reader that a totals table did not: a figure per second is meaningless without the second
+     * it is per, and the interval here is MEASURED and slips (decision 2) — so a reader who sees
+     * `4.3s` knows the page was backgrounded and that the figures are an average over that, rather
+     * than wondering why everything went quiet. It is the measured divisor and not `REFRESH_MS`,
+     * because printing the nominal value would be the one place this program asserted the thing
+     * decision 2 exists to deny.
+     *
+     * `—` BEFORE THE FIRST PAIR, for the cells' own reason: the first sample has no interval, and
+     * `0.0s` would claim one. `caption` is built here rather than in `takeSample` so there is no
+     * second string to keep in step. */
     ops.push(...encodeTextRun(`${rows.length} process${rows.length === 1 ? "" : "es"}`, {
       x: px(PAD), y: px(PAD - 2), size: px(TEXT_PX + 1), rgba: INK, flags: DLT_BOLD,
     }));
-    ops.push(...encodeTextRun("KRNLms is kernel time servicing syscalls, not CPU", {
+    const span = account.sampleMs > 0 ? `${(account.sampleMs / 1000).toFixed(1)}s` : UNKNOWN_CELL;
+    ops.push(...encodeTextRun(`rates over ${span}, this window included`
+      + " — KRNL% is kernel service, not CPU", {
       x: px(right), y: px(PAD - 1), size: px(TEXT_PX - 2), rgba: INK_DIM, flags: DLT_RIGHT,
     }));
 
@@ -702,6 +1065,11 @@ export function run(env) {
   const refresh = () => {
     const got = readTable(env);
     if (typeof got === "number") return got;
+    /* THE DIFFERENCE IS TAKEN BEFORE `rows` IS REPLACED, which is only an ordering because
+     * `takeSample` reads its argument and not `rows`. It has to run before `paint` below either
+     * way: the cells are a function of `row.rates`, and a paint over rows that had not been
+     * sampled would draw the unknown mark over a table that had the figures. */
+    takeSample(got);
     /** Where the cursor was in the OLD table, read before the new one replaces it: it is the only
      *  thing left to put the cursor near when the process it was on has exited. */
     const wasAt = rowIndexOf(cursorPid);
@@ -740,7 +1108,9 @@ export function run(env) {
   selectOnly(0);
   paint();
   std.say(env, `${NAME}: win ${made.win}, ${rows.length} process(es)\n`);
-  std.say(env, "KRNLms is the kernel's own service time, not CPU: there is no scheduler here.\n");
+  std.say(env, `the figures are RATES over the last ${REFRESH_MS} ms and not lifetime totals; `
+    + "the totals are in /proc/<pid>/status.\n");
+  std.say(env, "KRNL% is the kernel's own service time, not CPU: there is no scheduler here.\n");
   std.say(env, "shift+click takes a range, ctrl+click toggles one row, and t/x signal all of "
     + "them.\n");
 

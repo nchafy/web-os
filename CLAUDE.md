@@ -22,7 +22,7 @@ to start work.
 | # | File | Read it for | Size |
 | --- | --- | --- | --- |
 | 1 | `CONTEXT.md` | What a kernel, process and syscall *are*; why a browser makes this hard; what the other web OSes do; what the predecessor got wrong. **Start here even if you know Unix** — §2 and §4 are project-specific. | 5 min |
-| 2 | `docs/CONSTRAINTS.md` | 331 numbered constraints. **Normative.** Cite by number in code comments and commit messages. | 10 min |
+| 2 | `docs/CONSTRAINTS.md` | the numbered constraints (`grep -c '^[0-9]\+\.' docs/CONSTRAINTS.md`). **Normative.** Cite by number in code comments and commit messages. | 10 min |
 | 2b | `docs/PRACTICES.md` | How the work is done, as numbered rules each carrying the INCIDENT that earned it and the condition that RETIRES it. **Normative.** `scripts/check_practices.py` lints that shape, because a rule with no staleness test is one nobody will retire. | 5 min |
 | 3 | `docs/ABI.md` | The syscall table — **75 calls specified, 63 realised**, and §Two counts is the reconciliation, with the identity that ties them — plus the SAB layout, errno space, fd inheritance, and the five decisions that carry the design. | 7 min |
 | 4 | `MILESTONES.md` | What is done, what is next, the proof and negative control each milestone owes. | 5 min |
@@ -63,7 +63,7 @@ MILESTONES.md     tracker: status, proofs, negative controls, open experiments
 CLAUDE.md         this file: working rules for the codebase
 README.md         orientation and the one-command start
 docs/
-  CONSTRAINTS.md  331 normative constraints  ← cite these
+  CONSTRAINTS.md  the numbered constraints (`grep -c '^[0-9]\+\.' docs/CONSTRAINTS.md`)  ← cite these
   PRACTICES.md    how the work is done, each rule with its incident and its expiry. The COUNT is
                   not written here — it read 10 and then 11 and was falsified both times by the
                   commit that added the next rule. `scripts/check_practices.py` prints it
@@ -497,9 +497,22 @@ row below rather than restate it.
 | THE VIEW MODES, the address strip, the search and the thumbnails | `FILES_METRICS` in `src/bin/files.mjs`, exported: `VIEWS` (7 rows, LARGEST FIRST — the slider's order), `VIEW_BY_ID`, `VIEW_DEFAULT`, `axisOf`, `cellHOf`, `lanesOf`, `itemBox`/`itemAtPoint` (declared inverses), `contentLength`, `crumbSegments`/`crumbHit` (declared inverses), `searchMatch` and the `SEARCH_*` bounds. **`scroll` IS AN OFFSET ALONG `axisOf(view)` AND NOT A `y`** — List flows in columns and scrolls sideways, which is the whole distinction between List and Small Icons. The old Details names are kept and CALL the general ones (`scrollMaxFor`→`scrollMax`, `pageStepFor`→`rowsThatFit`, `focusBoxFor`→`focusBox`, `bandItems`→`bandRows`), so a driver that already aims with them aims at the same pixels. **`HEADER_MID` AND `CRUMB_MID` ARE EXPORTED AND `VIEW_TOP / 2` IS NOT A POINT IN EITHER BAND**. The ARRANGED half of the same grid is the row above, not restated here. **THE CHROME IS NOT DECORATION**: `CRUMB_H` 22 + `HEAD_H` 28 at the top and `FOOT_H` 20 at the bottom cost a 1280x760 grid **76 of 760 px, which is one whole icon row (8 -> 7)**, so a desktop must suppress them — and `VIEW_TOP = CRUMB_H + HEAD_H` is a module `const` with **123 geometry call sites across 21 files** reading from it, so the suppression is a process-global default and never a new argument (constraint 323) |
 | WHETHER A PUBLISHED ROW IS A TRAY ICON OR A PINNED BUTTON | `WITEM_TRAY` (the **eighth** item flag, `0x80`; `WITEM_FLAGS_ALL` is `0xff` and `selfTest` asserts both the OR and that the flag list is 8 rows) + `isTrayRow`/`isPinnedRow` in `src/abi.mjs`, which are the ONLY readers. **The bit is a PLACE and not a kind**: `WITEM_TRAY` alone is a status icon, `WITEM_TRAY \| WITEM_MENU` is a pinned button, and the two are **exclusive over all 256 flag words, asserted at module load by a loop and not a fixture**. A status icon that carries `WITEM_MENU` is drawn in the BAND — a different picture rather than an error. A pinned row's LABEL must be the program's name as `progName` reports it, because that is the Superbar's group key and the only thing that merges a pin with the window the program later opens. The kernel needed NO change: `WinMgr.activateItem` passes `where` through unvalidated |
 | The shrink floor a taskbar button stops at, and the chevron's width | `TASK_BTN_MIN_W = 42` and `BAND_CHEV_W = 15` in `src/wm/aero.mjs`, with `.task-btn`'s `min-width` DERIVED from the first. The band is a real `overflow-x: auto` scroller (`.taskbar-band` inside `.taskbar-bandwrap`) and its scrollbar is suppressed in BOTH engines; it used to be `overflow: hidden` behind a comment claiming it scrolled, which is a button in the DOM with a non-zero rect that cannot be clicked. A wheel over it must carry **deltaX** — `deltaY` moves it 0 px in both engines (`bench/m22-band/probe.py`) |
-| The 331 normative constraints | `docs/CONSTRAINTS.md`. Code cites by number and does not restate the argument |
+| A RATE, AND THE INTERVAL IT IS PER | `makeRates` in `src/bin/taskmgr.mjs`, and nowhere else. The kernel keeps MONOTONIC COUNTERS (`Slot.calls`/`serviceMs`/`readBytes`/`writeBytes`, published per read in `/proc/<pid>/status`) and the VIEWER subtracts two readings and divides — `top`'s own arithmetic, and the only one available: the kernel cannot know a reader's cadence, `/proc` is never cached and constraint 72 keeps the trace ring clock-free (constraint 332). **THE DIVISOR IS THE MEASURED INTERVAL AND NEVER `REFRESH_MS`** — the loop refreshes when AT LEAST that has passed, so the nominal figure over-reports by exactly the slip, four-fold at a 4 s refresh and with every cell looking plausible. `account.refreshMs` is what the program was TOLD and `account.sampleMs` what it MEASURED, two fields because P12 wants a clause to read the first and the division to use the second. `KRNL%` and krnlms/sec are ONE number scaled (`/ 10`), so only one of them is ever computed. **THE FIRST SAMPLE AND A BACKWARDS COUNTER BOTH ANSWER `UNKNOWN_CELL`, AND A MEASURED ZERO ANSWERS `0`** (constraint 333) — "idle" and "not yet measured" are two claims and a reader who cannot tell them apart kills the wrong process. The totals are NOT in the table: they are in `/proc/<pid>/status`, because a tenth column is paid for out of `PROG` (constraint 334) |
+| The numbered constraints, counted by `grep -c '^[0-9]\+\.' docs/CONSTRAINTS.md` and not written here | `docs/CONSTRAINTS.md`. Code cites by number and does not restate the argument |
 
 **Known second copies, not yet removed.** Each is a row this table cannot honestly claim yet:
+**THE UNKNOWN MARK IS THE NEWEST ONE AND IT IS THE CHEAPEST SHAPE ON THIS LIST** — two spellings of
+one glyph, `UNKNOWN_CELL = "—"` in `src/bin/files.mjs` and now in `src/bin/taskmgr.mjs`, for the same
+question in both: a cell whose figure was never measured. The one definition belongs in
+`src/libos/std.mjs`, beside `extOf` and `FORMAT_BY_EXT`, which is where this project moves a userland
+convention the moment a second reader appears — and `taskmgr` IS that second reader (constraint 333).
+**WHAT BLOCKS THE MOVE IS MEASURED AND IS NOT A ONE-LINE EDIT**: no program imports `src/libos/`
+statically (`grep -ln 'from "/src/libos' src/bin/*.mjs` answers nothing — std arrives as `env.std` at
+RUN time), and both copies are needed at MODULE scope, `files`' being frozen into its exported
+`FILES_METRICS`. So closing the row is a change to what `STD` publishes plus two readers. Until then
+a renamed mark in one file leaves the other drawing a different glyph for the same fact, and
+`TASKMGR_METRICS.UNKNOWN_CELL`/`FILES_METRICS.UNKNOWN_CELL` are what keep a DRIVER out of the
+duplication even while the programs are in it.
 `modeString` exists in both `src/fs/vfs.mjs` and `src/bin/ls.mjs`; `joinPath` in both
 `src/fs/vfs.mjs` and `src/bin/ls.mjs`; the `crossOriginIsolated` abort gate and `out`/`say` are
 pasted into nine `www/*.html` pages; `class Serving` and `chrome_full_version` are duplicated
@@ -1388,6 +1401,26 @@ python3 bench/m26-desktop/probe.py --prove-failure  # ...both at once; exit 0 wh
 scripts/mkicons.py                  # WRITE THE ELEVEN ICONS. The shapes live in this file and the
                                   # PNGs are its output, because a committed binary has no diff
 scripts/mkicons.py --check          # ...and the drift gate: a hand-edited asset exits 1 by name
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m26-rates/probe.mjs
+                                  # DOES A RATE COLUMN FIT, AND DOES THE SAMPLING SAY "NOT YET
+                                  # MEASURED" WHEN IT IS NOT? 20 clauses against the REAL
+                                  # `src/bin/taskmgr.mjs` and `src/kernel/advance.mjs`'s own table.
+                                  # It prices the grid in CSS px — the pre-rates gap between `STAT`
+                                  # and `CALLS` was 0.02 px and is now 4.66 — and REFUSES the tenth
+                                  # column htop's `TIME+`/`CPU%` pair would need: 46.4 px paid out
+                                  # of `PROG`, 20 characters of program name instead of 28. It also
+                                  # FOUND A DEFECT IN THIS CHANGE: `toFixed(1)` on a percentage is
+                                  # unbounded in glyphs, so a fault reading drew nine of them over
+                                  # `READ/s` (constraint 334)
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m26-rates/probe.mjs --control
+                                  # ...and the NOMINAL DIVISOR in place of the measured one, which
+                                  # is constraint 332's defect: the same counter deltas over 4,000 ms
+                                  # read 500 calls/s instead of 125. It must move EXACTLY ONE clause
+scripts/check.py --negative forget-samples  # ...and the world where `taskmgr` drops the previous
+                                  # sample after every read, so every figure cell is the unknown
+                                  # mark — the FIRST-SAMPLE PICTURE held permanently. 5 red and 41
+                                  # intact on m16, and the PARTITION clause green beside them: a
+                                  # table of marks still has no third state and no minus sign
 python3 bench/m16-resize/probe.py   # IS A RESIZE GRIP DRIVABLE, and at a dpr the run chose?
 scripts/check.py --negative no-clip          # a scrolled row painting over its own header
 scripts/check.py --negative unclamped-scroll # ...and a list that scrolls past its end
