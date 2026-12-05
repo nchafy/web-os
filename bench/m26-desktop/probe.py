@@ -28,8 +28,11 @@ WHAT EACH CONTROL MOVES, DECLARED HERE AND SCORED BY THE RUN (`docs/PRACTICES.md
                           `row.icon` resolved and nothing reads it. MOVES `iconsArePictures` and
                           `iconsDiffer`; HOLDS the home and the poll clauses.
   --control no-dir-poll   the desktop is spawned `--no-dir-poll`, so it notices nothing until F5.
-                          MOVES `touchedFileAppears`; HOLDS everything else, which is what says the
-                          poll is the mechanism and not a re-list that was happening anyway.
+                          MOVES `touchedFileAppears` and `theArrangementSurvivedARelist` — the poll
+                          is the only route to a re-list this probe can drive, so it is that
+                          clause's trigger as well as its own subject. HOLDS everything else, which
+                          is what says the poll is the mechanism and not a re-list that was
+                          happening anyway.
   --control opaque-paper  `src/bin/files.mjs`'s `surfacePaper` answers `PAPER` for a desktop too, so
                           the process fills its whole surface. MOVES `theDesktopPaintsNoPaper` AND
                           `theWallpaperShowsThrough`.
@@ -41,9 +44,17 @@ WHAT EACH CONTROL MOVES, DECLARED HERE AND SCORED BY THE RUN (`docs/PRACTICES.md
                           each other's reading. IT ALSO REWROTE THE CLAUSE IT MOVES: see
                           `WALLPAPER_DELTA_MAX`.
   --control fatal-refusal `startDrag`'s refusal writes `account.why` again, which is the main loop's
-                          own exit condition. MOVES `theDesktopSurvivesARefusedDrag` and
-                          `theDesktopStillTakesInput`.
-  --prove-failure         all five at once, so the run MUST report seven failures.
+                          own exit condition. MOVES `theDesktopSurvivesARefusedDrag`,
+                          `theDesktopStillTakesInput` and — because the desktop process is gone by
+                          then — both of the arrangement clauses below.
+  --control arrange-needs-bytes
+                          `arrangeDrop` requires `dragged` again, which is set only by a `startDrag`
+                          that PUBLISHED a data object. MOVES `theDraggedIconTookTheEmptyCell` and
+                          `theArrangementSurvivedARelist` ALONE, and that is the whole point: every
+                          other clause here — the icons, the wallpaper, the poll, the survival of
+                          the refused drag — is GREEN in that world, which is exactly how the defect
+                          shipped.
+  --prove-failure         all six at once, so the run MUST report nine failures.
 
 M26b ADDED THE LAST THREE CONTROLS AND NONE OF THEM IS A PRODUCT FLAG, which is deliberate: each
 restores ONE line of a shipped defect, so the control is a patched copy of the tree
@@ -64,6 +75,16 @@ green through both, which is P12 a second time:
      `.desktop` launcher, and a symlink's format is unknown, so the gesture was unconditionally
      fatal. Measured: `exit: 0`, `why: "Home: an unknown format has no bytes to offer"`, and the
      `WROLE_DESKTOP` window gone from the host.
+  6. AND THEN THE DRAG STILL MOVED NOTHING, which is the SECOND half of the same report and was
+     invisible once the crash was fixed. The arrangement was taken from the `WEV_DROP` the kernel
+     delivers for a published drag, so it was conditional on the dragged row having bytes to offer —
+     and it is the rows with no bytes that a desktop is MADE of. Measured on the bare URL with the
+     crash already gone, one drag of each icon onto the same free square:
+     `Computer {lane:0} -> {lane:0}  sessions +0`, `Home {lane:1} -> {lane:1}  sessions +0`,
+     `Programs {lane:2} -> {lane:4}  sessions +1`, `Recycle Bin -> moved  sessions +1`. Two of the
+     four icons could not be moved at all, and no clause anywhere asserted that one did.
+     A desktop rearrangement is a LAYOUT and not a transfer; `src/bin/files.mjs` takes it from the
+     RELEASE now when nothing was published, and `--control arrange-needs-bytes` is that world.
 
 AND THE WALLPAPER IS ASSERTED AS A RAMP AND NEVER AS A COLOUR, which is constraint 50's rule
 arriving at a new door: an opaque desktop IS a flat backdrop, and a clause that read one pixel and
@@ -174,6 +195,14 @@ PATCHES: dict[str, tuple[str, str, str]] = {
         ' has no `\n        + "bytes to offer", EINVAL);',
         "      account.why = `${row.name}: ${row.dir ? \"a directory\" : \"an unknown format\"}"
         " has no bytes to offer`;",
+    ),
+    # THE ARRANGEMENT BACK ON THE DATA PATH, in one line: `dragged` is set only by a `startDrag`
+    # that published a data object, so requiring it makes moving an icon conditional on the icon
+    # having bytes to offer. It is the defect as it shipped, not an approximation of it.
+    "arrange-needs-bytes": (
+        "src/bin/files.mjs",
+        "    if (!arrangeable() || !name) return false;",
+        "    if (!arrangeable() || !name || !dragged) return false;",
     ),
 }
 
@@ -519,6 +548,34 @@ HIDE_DESKTOP_FRAME = r"""(() => {
 
 
 
+#: THE TERMINAL'S OWN RECT, so a REAL press can put the keyboard back in it.
+#:
+#: IT EXISTS BECAUSE A CLICK ON THE DESKTOP TAKES THE KEYBOARD AWAY, which cost this probe's own
+#: first arrangement clause a red: `src/wm/terminal.mjs` focuses its `<pre>` on `pointerdown`, and
+#: every press on the desktop surface moves the focus to that window — so `type_keys` after section 6
+#: went to the desktop process and the `touch` was never run. Measured: `relisted: false` with the
+#: file absent from `deskText()` after the full 12 s wait, and the cleanup `rm` silently not run
+#: either. A PRESS AND NOT `el.focus()`, because the focus route under test is the one a reader's
+#: hand takes and a programmatic focus would also pass for a widget that ignores input.
+PROMPT_RECT = r"""(() => {
+  const el = document.querySelector('.terminal')
+  if (!el) return { error: 'no .terminal in the document' }
+  const r = el.getBoundingClientRect()
+  if (!(r.width > 0) || !(r.height > 0)) return { error: 'the terminal has no measurable rect' }
+  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }
+})()"""
+
+
+def focus_prompt(page) -> dict:
+    """Press the terminal so the next `typed` reaches the shell. Returns `{error}` if it could not."""
+    r = page.evaluate(PROMPT_RECT) or {}
+    if r.get("error"):
+        return r
+    click(page, r["x"], r["y"])
+    settle(page, 200)
+    return r
+
+
 def typed(page, line: str, want: float = 6.0) -> str:
     """Type `line` at the real prompt and return what the terminal gained.
 
@@ -744,9 +801,12 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
             out["readings"]["afterDrag"] = after
             out["clauses"]["theDesktopSurvivesARefusedDrag"] = bool(after.get("surfaced")) and all(
                 n in (after.get("labels") or []) for n in ICON_NAMES)
-            # THE PRECONDITION, ASSERTED. If `Home` ever becomes a row with bytes to offer, the
-            # gesture above stops being a REFUSED drag and the clause before this one would pass
-            # without touching the defect. `drags` is the kernel's count of sessions opened.
+            # THE PRECONDITION, ASSERTED, AND IT CARRIES TWO CLAUSES NOW. If `Home` ever becomes a
+            # row with bytes to offer, the gesture above stops being a REFUSED drag and the clause
+            # before this one would pass without touching the defect — and the ARRANGEMENT clauses
+            # below would stop being about a row with nothing to publish, which is the only kind of
+            # row a desktop has. `drags` is the kernel's count of sessions opened, so zero is "no
+            # data object existed for this gesture".
             out["clauses"]["theDraggedIconHasNoBytesToOffer"] = (after.get("drags") == 0)
             # AND THE PROCESS IS STILL SERVICING ITS QUEUE, which a live window object does not say.
             # A press on a DIFFERENT icon must move the drawn selection to it.
@@ -757,6 +817,80 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
             picked = page.evaluate("globalThis.INDEX.deskSelected()") or []
             out["readings"]["selectedAfter"] = picked
             out["clauses"]["theDesktopStillTakesInput"] = picked == [CLICK_AFTER]
+
+            # ---- 7: THE GESTURE A READER MAKES — PUT THIS ICON ON THAT SQUARE -------------
+            #
+            # AIMED AT A CELL AND NOT AT A STRIP, which is what makes this a different clause from
+            # the one above rather than a second reading of it. Section 6 asks whether the desktop
+            # SURVIVES a refused drag; this asks whether the icon WENT WHERE IT WAS PUT.
+            #
+            # THE SAME ICON, AND IT IS A SYMLINK (see `DRAG_FROM`). `theDraggedIconHasNoBytesToOffer`
+            # above is this clause's precondition: the row publishes nothing, so a gesture that
+            # moves it cannot be riding a data object.
+            #
+            # BOTH POINTS COME FROM THE PAGE'S OWN PUBLISHED AIMS. `deskFreeCell` names a square no
+            # item is drawn in and `deskAimAt` names where the item is; a probe that differenced a
+            # pitch of its own would be a second copy of the grid's arithmetic (constraint 320).
+            before = page.evaluate(
+                f"globalThis.INDEX.deskAimAt({json.dumps(DRAG_FROM)})") or {}
+            free = page.evaluate("globalThis.INDEX.deskFreeCell()") or {}
+            arr: dict = {"icon": DRAG_FROM, "was": before.get("cell"),
+                         "asked": free.get("cell"), "at": free.get("at")}
+            out["readings"]["arrange"] = arr
+            # A DESKTOP THAT IS NOT THERE SCORES THESE RED AND DOES NOT END THE RUN, which is
+            # `--control fatal-refusal`'s own world: that control kills the desktop process at
+            # section 6's drag, so both aims answer `{error}` here. Reporting CANNOT MEASURE would
+            # take that control's two scored clauses away with it and leave the run unscorable —
+            # a control that proved nothing because the harness stopped reading.
+            if before.get("error") or free.get("error"):
+                arr["error"] = (f"{before.get('error') or ''} "
+                                f"{free.get('error') or ''}").strip()
+                out["clauses"]["theDraggedIconTookTheEmptyCell"] = False
+                out["clauses"]["theArrangementSurvivedARelist"] = False
+            else:
+                drag(page, before["at"], free["at"])
+                settle(page, 1500)
+                landed = page.evaluate(
+                    f"globalThis.INDEX.deskAimAt({json.dumps(DRAG_FROM)})") or {}
+                arr["landed"] = landed.get("cell")
+                # THE CELL IT WAS AIMED AT AND NOT MERELY A DIFFERENT ONE. The aimed square is
+                # free, so the program's own `nearestFreeCell` owes exactly that cell — a clause
+                # that accepted "it moved somewhere" would pass for an arrangement a lane off.
+                out["clauses"]["theDraggedIconTookTheEmptyCell"] = bool(
+                    landed.get("cell")) and landed["cell"] == free["cell"]
+                # ---- AND IT IS STILL THERE AFTER A REDRAW ----------------------------------
+                #
+                # A REAL RE-LIST AND NOT A REPAINT, because an arrangement is keyed by NAME and
+                # the thing that can break that is a listing which renumbers every row
+                # (constraint 322). The poll is the trigger already proven in section 5: a file
+                # touched at the prompt makes the desktop re-read its directory with no F5 and no
+                # reload. `relisted` is what says the re-list really happened, so `--no-dir-poll`
+                # reports a clause it could not measure rather than one that held.
+                tag2 = f"m26-arr-{int(time.time()) % 100000}.txt"
+                # THE KEYBOARD IS PUT BACK IN THE TERMINAL FIRST. See `focus_prompt`: the presses
+                # above are on the desktop, which took the focus with them.
+                refocus = focus_prompt(page)
+                arr["promptAt"] = refocus
+                if refocus.get("error"):
+                    out["fatal"] = f"the prompt could not be refocused: {refocus['error']}"
+                    return out
+                typed(page, f"touch {desk}/{tag2}")
+                deadline = time.time() + 12
+                while time.time() < deadline:
+                    if tag2 in (page.evaluate("globalThis.INDEX.deskText()") or []):
+                        break
+                    time.sleep(0.4)
+                settle(page, 600)
+                again = page.evaluate(
+                    f"globalThis.INDEX.deskAimAt({json.dumps(DRAG_FROM)})") or {}
+                arr["afterRelist"] = again.get("cell")
+                arr["relisted"] = tag2 in (
+                    page.evaluate("globalThis.INDEX.deskText()") or [])
+                out["clauses"]["theArrangementSurvivedARelist"] = bool(arr["relisted"]) and bool(
+                    again.get("cell")) and again["cell"] == free["cell"]
+                # CLEANED UP, for the reason section 5 is: this probe drives the SHARED session
+                # tree, so a file left behind is a row every later run has to tolerate.
+                arr["cleanup"] = " ".join((typed(page, f"rm {desk}/{tag2}") or "").split())
     finally:
         httpd.shutdown()
     return out
@@ -775,13 +909,31 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
 #: wallpaper clauses with it and the union was false.
 MOVES = {
     "no-icon-art": {"iconsArePictures", "iconsDiffer"},
-    "no-dir-poll": {"touchedFileAppears"},
+    # AND `theArrangementSurvivedARelist`, BECAUSE THE POLL IS THAT CLAUSE'S OWN TRIGGER. It is the
+    # only route to a re-list with no F5 — `scripts/cdp.py`'s `KEYS` has no `F5` row — so with the
+    # poll gone the re-list never happens and the clause reports that it could not be measured
+    # rather than that the arrangement held. MEASURED, not anticipated: the first declaration said
+    # `touchedFileAppears` alone and the run scored `CONTROL DID NOT MOVE WHAT IT DECLARES`. That is
+    # not a weakening of this control's narrowness — the clause it took is one whose mechanism is
+    # the poll, which is what this control removes.
+    "no-dir-poll": {"touchedFileAppears", "theArrangementSurvivedARelist"},
     # NEITHER MOVES `theWallpaperIsNotFlat`: that clause is about `#desktop`'s own gradient, read
     # with the desktop frame hidden, which no control here touches. It is the PRECONDITION that
     # makes the agreement clause mean something (constraint 50), declared as one.
     "opaque-paper": {"theDesktopPaintsNoPaper", "theWallpaperShowsThrough"},
     "opaque-canvas": {"theWallpaperShowsThrough"},
-    "fatal-refusal": {"theDesktopSurvivesARefusedDrag", "theDesktopStillTakesInput"},
+    # AND THE TWO ARRANGEMENT CLAUSES, because this control ENDS THE DESKTOP PROCESS at the first
+    # drag — section 6's — so everything after it is unmeasurable. That is declared rather than
+    # tolerated: a control whose subset is "and then everything" names nothing, and the ordering
+    # note above section 6 is why only THIS control has that shape.
+    "fatal-refusal": {"theDesktopSurvivesARefusedDrag", "theDesktopStillTakesInput",
+                      "theDraggedIconTookTheEmptyCell", "theArrangementSurvivedARelist"},
+    # THE NARROW ONE, AND ITS NARROWNESS IS THE FINDING. The arrangement back on the data path moves
+    # exactly the two clauses about an icon going where it was put; the icons, the wallpaper, the
+    # poll, the home and the survival of a refused drag are all GREEN beside it, which is the shape
+    # the defect shipped in and the reason no existing clause caught it.
+    "arrange-needs-bytes": {"theDraggedIconTookTheEmptyCell",
+                            "theArrangementSurvivedARelist"},
 }
 
 FLAG_OF = {"no-icon-art": "--no-icon-art", "no-dir-poll": "--no-dir-poll"}
@@ -810,7 +962,7 @@ def main(argv=None) -> int:
                     help="serve a patched copy of the tree; repeatable. WHAT EACH MOVES is "
                          "`MOVES` at the bottom of this file, and the module docstring says why")
     ap.add_argument("--prove-failure", action="store_true",
-                    help="every control at once; the run MUST report seven failures")
+                    help="every control at once; the run MUST report nine failures")
     args = ap.parse_args(argv)
 
     names = tuple(sorted(set(args.control))) if args.control else ()
@@ -840,6 +992,7 @@ def main(argv=None) -> int:
     print(f"drag     {json.dumps(r.get('drag'))}")
     print(f"  after  {json.dumps(r.get('afterDrag'))}")
     print(f"  then a press on {CLICK_AFTER} selected {json.dumps(r.get('selectedAfter'))}")
+    print(f"arrange  {json.dumps(r.get('arrange'))}")
     if out.get("served"):
         print(f"served patched: {', '.join(out['served'])}")
 

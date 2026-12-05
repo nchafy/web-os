@@ -3012,6 +3012,32 @@ export async function run(env) {
    *  because the RECEIPT is what acts on it: a MOVE is completed by the source when the kernel
    *  reports the effect, which is several events after the press that chose the row. */
   let dragged = null;
+  /**
+   * M26. WHETHER THE GESTURE IN FLIGHT OPENED A KERNEL DRAG SESSION.
+   *
+   * IT IS NOT `dragged !== null` AND THAT IS THE POINT. `dragged` outlives the gesture — the
+   * RECEIPT reads it, several events after the release — so it cannot answer "is a drop still
+   * coming for this release?". This can: it is set by the move that crossed the threshold and
+   * cleared by the release.
+   *
+   * WHAT READS IT: the release. A published drag ends in a `WEV_DROP` the kernel delivers, and the
+   * arrangement is taken from that record's position (`src/kernel/dataobj.mjs`). An UNPUBLISHED one
+   * — a symlink, a directory, any row with no bytes to offer — gets no drop at all, so the release
+   * itself is the only thing that can carry the arrangement. Exactly one of the two paths runs per
+   * gesture, and the ORDER is why they cannot both: `src/wm/winhost.mjs` sends `WPTR_UP` BEFORE it
+   * reports the drop, so the release is always read first and can see whether a drop is owed.
+   */
+  let dragPublished = false;
+  /**
+   * M26. THE NAME THE GESTURE IN FLIGHT PICKED UP, `""` for none.
+   *
+   * A NAME AND NOT `press.row`, FOR CONSTRAINT 322's REASON. `press.row` is an index into `rows`,
+   * and the arrangement is keyed by name — so a release that looked the name up at the END of the
+   * gesture would arrange whatever row had taken that index. `pollDir` already defers while
+   * `dragging`, so no re-list can happen under a drag today; this makes the release independent of
+   * that fact rather than resting on it, which is exactly why `dragged` carries a name too.
+   */
+  let dragName = "";
   /** THE LAST DROP THIS WINDOW TOOK, or null — `{into, landed}`. Only the RECEIPT reads it, and only
    *  for the one case where the source and the target are this same window: whether the original may
    *  go depends on whether the landing happened and where. */
@@ -3165,7 +3191,25 @@ export async function run(env) {
   };
 
   /**
-   * A DROP BACK INTO THIS WINDOW PUTS THE DRAGGED ITEM ON THE CELL IT WAS DROPPED ON.
+   * WHERE A RELEASE AT `xCss,yCss` WOULD PUT SOMETHING — `{row, into}`, the ONE arbitration.
+   *
+   * A DIRECTORY ROW UNDER THE POINTER TAKES IT and everything else in the window — a file row, a
+   * gap, the header, the status strip — lands in the open directory. `into === dir` is therefore
+   * the test for "this release was over this window's own paper", which is what tells an
+   * ARRANGEMENT from a move INTO a folder.
+   *
+   * ONE DEFINITION BECAUSE THERE ARE TWO READERS AND THEY MUST NOT DISAGREE. `WEV_DROP` asks it of
+   * a drop the kernel delivered, and `WPTR_UP` asks it of a gesture that published no data object
+   * at all (M26). A second spelling is how the released pointer comes to be read as paper by one
+   * and as a folder by the other, which is one gesture with two meanings.
+   */
+  const dropTargetAt = (xCss, yCss) => {
+    const row = rowUnder(yCss, xCss);
+    return { row, into: row >= 0 && rows[row].dir ? rows[row].path : dir };
+  };
+
+  /**
+   * A DROP BACK INTO THIS WINDOW PUTS `name` ON THE CELL IT WAS DROPPED ON.
    *
    * THE CELL IS THE NEAREST FREE ONE TO THE CELL THE DROP ASKED FOR, and the occupancy is every
    * OTHER item's cell as the frame has them — so the item can take the square it was dropped on
@@ -3175,25 +3219,33 @@ export async function run(env) {
    * matters without a DOM ghost to drag: the arrangement is what the item LANDED on, so nothing
    * about a gesture in flight can become one.
    *
+   * THE NAME IS A PARAMETER AND NO LONGER `dragged.name`, WHICH IS M26's WHOLE FIX. `dragged` is
+   * set only by a `startDrag` that PUBLISHED a data object, and a symlink has no format — so
+   * reading the name off it made an arrangement conditional on the item having bytes to offer, and
+   * two of the four shipped desktop icons could not be moved at all. Measured on the bare URL: a
+   * drag of `Computer` or `Home` ended with the icon in the cell it started in and the kernel
+   * opening no drag session (`host.stats.drags` +0), while `Programs` and `Recycle Bin` — which are
+   * `.desktop` files, so `DOBJ_TEXT` — moved. An arrangement is a LAYOUT and not a transfer.
+   *
    * `--arrange-loose` STORES THE POINT, in content coordinates on the mode's own axis. A window
    * narrowed after that re-flows every auto cell around a pixel that did not move, and the reader
    * is left with an item overlapping its neighbours — constraint 284's defect, restored.
    */
-  const arrangeDrop = (xCss, yCss) => {
-    if (!arrangeable() || !dragged) return false;
-    const i = rows.findIndex((r) => r.name === dragged.name);
+  const arrangeDrop = (xCss, yCss, name) => {
+    if (!arrangeable() || !name) return false;
+    const i = rows.findIndex((r) => r.name === name);
     // AN ITEM THAT LEFT THE LISTING MID-GESTURE GETS NO CELL. A name with no row is exactly what
     // `commitRows` prunes, so writing one here would put back what the prune exists to drop.
     if (i < 0) return false;
     if (arrangeLoose) {
       const onX = axisOf(view) === "x";
-      held.set(dragged.name, {
+      held.set(name, {
         x: Math.round(xCss + (onX ? scroll : 0)),
         y: Math.round(yCss + (onX ? 0 : scroll)),
         loose: true,
       });
-      env.std.say(env, `${NAME}: ${dragged.name} left loose at `
-        + `${held.get(dragged.name).x},${held.get(dragged.name).y}\n`);
+      env.std.say(env, `${NAME}: ${name} left loose at `
+        + `${held.get(name).x},${held.get(name).y}\n`);
     } else {
       const cells = cellsNow();
       const taken = new Set();
@@ -3201,8 +3253,8 @@ export async function run(env) {
       const got = nearestFreeCell(
         cellAtPoint(view, xCss, yCss, scroll, clientW, clientH, rows.length),
         taken, gridOf(view, rows.length, clientW, clientH));
-      held.set(dragged.name, got);
-      env.std.say(env, `${NAME}: ${dragged.name} arranged at lane ${got.lane} run ${got.run}\n`);
+      held.set(name, got);
+      env.std.say(env, `${NAME}: ${name} arranged at lane ${got.lane} run ${got.run}\n`);
     }
     account.arrangements += 1;
     reportArrangement();
@@ -4939,7 +4991,9 @@ export async function run(env) {
    * SOMETHING THIS WINDOW WILL NOT DO, SAID BY NAME AND COUNTED.
    *
    * `account.why` is deliberately not touched. It is the EXIT reason and the event loop breaks on
-   * it — `startDrag` uses it that way, so a drag onto a directory ends the program — and a refused
+   * it — `startDrag` USED it that way, which is how a drag ended the desktop (M26 §7b) — every refusal
+   * there goes through this function now, and `bench/m26-desktop/probe.py --control fatal-refusal`
+   * restores the old line as a patched defect — and a refused
    * open must leave a reader with a window they can go on using.
    *
    * THE NAME IS THE POINT. A count alone is satisfied by a window that refused the wrong row, so
@@ -7026,8 +7080,43 @@ export async function run(env) {
             band = null;
             repaint = true;
           }
+          /**
+           * M26. AND A DRAG THAT PUBLISHED NOTHING IS STILL AN ARRANGEMENT.
+           *
+           * THE GESTURE A READER MAKES IS "PUT THIS ICON THERE", AND IT IS NOT A DATA TRANSFER.
+           * Moving an icon to another square changes a LAYOUT, so it must not need a data object,
+           * must not open a kernel drag session, and must not care whether the row has bytes to
+           * offer. It did care, and that was the defect: `startDrag` refuses a row with no format
+           * (constraint 247 — a path published under TEXT is the guess a typed clipboard exists to
+           * refuse), so no session opened, no `WEV_DROP` arrived, and `arrangeDrop` never ran.
+           * MEASURED on the bare URL before this branch existed: `Computer` and `Home` — the two
+           * `SKEL_LINKS` symlinks — stayed in their own cells with `host.stats.drags` +0, while the
+           * two `.desktop` rows moved. Two of the four shipped icons could not be moved at all.
+           *
+           * ONLY WHEN NOTHING WAS PUBLISHED, so the two paths cannot both run for one gesture. A
+           * published drag's arrangement is taken from the `WEV_DROP` record below, which carries
+           * the kernel's own drop point; this one is taken from the release.
+           *
+           * AND ONLY OVER THIS WINDOW'S OWN PAPER. `dropTargetAt` is the same arbitration the drop
+           * takes, so a release on a FOLDER ROW is a move INTO that folder and not an arrangement —
+           * two different gestures, and with no data object the move is the refusal `startDrag`
+           * already reported by name rather than a silent rearrangement of the wrong thing.
+           *
+           * A `pointercancel` REACHES A PROCESS AS `WPTR_UP` (`src/wm/winhost.mjs`), so a gesture
+           * the browser took away commits its arrangement here. The ABI carries no bit that tells
+           * the two apart and the alternative loses every real release in an engine that cancels,
+           * so the cost is recorded rather than guessed at. It is the same reading the band above
+           * already takes — a cancelled band keeps the selection it made.
+           */
+          if (dragging && !dragPublished && dragName !== ""
+              && dropTargetAt(at.x, at.y).into === dir
+              && arrangeDrop(at.x, at.y, dragName)) {
+            repaint = true;
+          }
           press = null;
           dragging = false;
+          dragPublished = false;
+          dragName = "";
           continue;
         }
         /* A MOVE, AND IT IS ONE OF THREE THINGS: a band being dragged, a press becoming a drag, or
@@ -7064,7 +7153,9 @@ export async function run(env) {
            * line, and the program EXITED on a gesture that merely had no bytes to offer. The
            * refusal lives in `account.refusals` now and the gesture simply does not become a drag;
            * `dragging` stays set, so the rest of the motion is not retried once per sample. */
-          startDrag(press.row, ev.mods);
+          // M26. THE NAME IS TAKEN HERE, while the index is still known to name this row.
+          dragName = press.row < rows.length ? rows[press.row].name : "";
+          dragPublished = startDrag(press.row, ev.mods) === 0;
           continue;
         }
         if (press || (ev.c | 0) !== 0) continue;
@@ -7097,18 +7188,18 @@ export async function run(env) {
        * SOURCE negotiated. The source completes a move when the kernel tells it the effect was one,
        * which is the division the ABI already has and the one place it can be made.
        *
-       * WHERE IT LANDS IS TAKEN ONCE, FROM `rowUnder` ALONE: a DIRECTORY row under the pointer
+       * WHERE IT LANDS IS TAKEN ONCE, THROUGH `dropTargetAt`: a DIRECTORY row under the pointer
        * takes it, and everything else in the window — a file row, a gap, the header, the status
        * strip — lands in the open directory. That is the same arbitration the press takes for the
        * drag and the band, for the same reason: a gesture re-decided downstream is a gesture that
-       * writes a file somewhere the reader was not pointing.
+       * writes a file somewhere the reader was not pointing. M26 gave that line a name because the
+       * RELEASE asks it too, for a gesture that published no data object.
        */
       if (ev.type === WEV_DROP) {
         account.dropsIn += 1;
         // SURFACE PIXELS INTO CSS PIXELS. `WinHost.#dropPointAt` hands a SURFACED window surface
         // px, which is `WEV_POINTER`'s unit and not the client box's (constraint 248).
-        const i = rowUnder(ev.b / S, ev.a / S);
-        const into = i >= 0 && rows[i].dir ? rows[i].path : dir;
+        const { row: i, into } = dropTargetAt(ev.a / S, ev.b / S);
         /* THIS WINDOW'S OWN DRAG, DROPPED BACK IN THE DIRECTORY IT CAME FROM, IS NOT A LANDING —
          * AND IT IS NOT A REFUSAL EITHER. A drag's own window is a legitimate target, so the kernel
          * delivers the drop (`src/kernel/dataobj.mjs`), and a gesture that began on a row here and
@@ -7132,7 +7223,7 @@ export async function run(env) {
            * `dragged` is the single row the press published, so the arrangement is of that item and
            * the rest of a selection are not moved — rather than guessing an offset per item from a
            * position the record does not carry. */
-          if (arrangeDrop(ev.a / S, ev.b / S)) repaint = true;
+          if (arrangeDrop(ev.a / S, ev.b / S, dragged.name)) repaint = true;
           lastDrop = { into, landed: 0 };
           account.dropWhere.push({ into, row: i, landed: 0, of: 0, self: true });
           env.std.say(env, `${NAME}: a drop of this window's own drag, back where it came from\n`);

@@ -4,7 +4,7 @@
 import { EFBIG, EIO, EISDIR, ENOEXEC, MAX_INLINE, fnv1a } from "../abi.mjs";
 import { FILE } from "../fs/vfs.mjs";
 import { errnoOfFsError } from "./store.mjs";
-import { resolveMount, credOf } from "./calls.mjs";
+import { atPath, credOf } from "./calls.mjs";
 
 /** The largest program this kernel will load. The bytes land in the kernel's own heap and then in
  *  a Blob, so an unbounded program is a process allocating kernel memory. 1 MiB is ~7x the largest
@@ -187,16 +187,20 @@ export function makeExec(ctx) {
 
   /** The bytes of one program file, or a negative errno. */
   async function readProgram(p, path) {
-    const at = resolveMount(p, { mounts: ctx.mounts() }, path);
-    if (typeof at === "number") return at;
-    let decision;
-    try {
+    /* THE MOUNT AND THE DECISION TOGETHER, INSIDE THE CROSSING WALK — `HANDLERS.open`'s rule, for
+     * its reason (constraint 329): `openDecision` is the call that follows the symlinks, so it is
+     * the call that settles which filesystem answers, and `at.mount.fs` is read again below. A
+     * program spawned through a link into `/usr/bin` is the case this makes work. It is all
+     * synchronous: the only `await` is past the end of the walk, so no crossing is ever thrown at
+     * a promise nobody is catching. */
+    const got = atPath(p, { mounts: ctx.mounts() }, path, (mount, rel) => ({
+      mount,
       // wantX IS THE EXEC CHECK, run inside the filesystem that owns the file so the mode bits
       // have one implementation (src/fs/vfs.mjs `#may`).
-      decision = at.mount.fs.openDecision(credOf(p), at.rel, { wantR: true, wantX: true });
-    } catch (error) {
-      return errnoOfFsError(error);
-    }
+      decision: mount.fs.openDecision(credOf(p), rel, { wantR: true, wantX: true }),
+    }));
+    if (typeof got === "number") return got;
+    const { mount, decision } = got;
     if (decision.type !== FILE) return -EISDIR;
 
     if (decision.synth) {
@@ -205,11 +209,11 @@ export function makeExec(ctx) {
       return decision.bytes;
     }
     if (decision.tmpfs) {
-      const size = at.mount.fs.size(decision.ino);
+      const size = mount.fs.size(decision.ino);
       if (size > PROGRAM_MAX) return -EFBIG;
       const out = new Uint8Array(size);
       try {
-        at.mount.fs.read(decision.ino, 0, size, out, 0);
+        mount.fs.read(decision.ino, 0, size, out, 0);
       } catch (error) {
         return errnoOfFsError(error);
       }

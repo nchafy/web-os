@@ -13,14 +13,14 @@ import {
 } from "../../src/fs/superblock.mjs";
 import {
   VFS, FsError, FS_CODES, OP, encodeOp, decodeOp, blobName, MAX_LINKS, NAME_MAX, FORMAT_VERSION,
-  PERM,
+  PERM, normalize,
 } from "../../src/fs/vfs.mjs";
 import {
   encodeImage, decodeImage, IMAGE_REFUSE, IMAGE_HEADER, MAX_IMAGE,
 } from "../../src/fs/image.mjs";
 import { fsck, MOUNT_RW, MOUNT_RO, MOUNT_FRESH, MOUNT_REFUSE } from "../../src/fs/fsck.mjs";
 import {
-  MountTable, MNT_RO, FS_OPFS, FS_TMPFS, FS_PROC, FS_DEV, FS_PROVIDER, DEV_FIRST,
+  MountTable, MNT_RO, FS_OPFS, FS_TMPFS, FS_PROC, FS_DEV, FS_PROVIDER, DEV_FIRST, walkCrossings,
 } from "../../src/fs/mounts.mjs";
 import { E } from "../../src/abi.mjs";
 
@@ -287,9 +287,23 @@ check("a symlink resolves to its target", vfs.stat(ALICE, "/home/alice/link").in
 check("lstat describes the link itself", vfs.lstat(ALICE, "/home/alice/link").type, "link");
 check("realpath resolves the link away", vfs.realpath(ALICE, "/home/alice/link"),
   "/home/alice/notes");
+/* A CYCLE HAS TWO ANSWERS NOW, AND WHICH ONE DEPENDS ON WHETHER THE LINK IS ABSOLUTE
+ * (constraint 329). A RELATIVE target stays inside this tree, so the cycle is this filesystem's to
+ * see and the bound is `#lookup`'s `MAX_LINKS`. An ABSOLUTE target is a path in the whole
+ * namespace, which a filesystem mounted below `/` cannot resolve and must not try to — so it is
+ * handed back as a crossing, and the cycle is only visible to whoever holds the mount table.
+ * `walkCrossings` is where it becomes ELOOP: the M3 section below asserts that, and these two
+ * assert that the VFS still refuses the one it can see and no longer guesses at the one it cannot. */
+note(vfs.symlink(ALICE, "rloop", "/home/alice/rloop"));
+checkThat("a self-referential RELATIVE symlink is ELOOP, not a hang",
+  refuses(() => vfs.stat(ALICE, "/home/alice/rloop"), "ELOOP"), "a symlink cycle did not stop");
 note(vfs.symlink(ALICE, "/home/alice/loop", "/home/alice/loop"));
-checkThat("a self-referential symlink is ELOOP, not a hang",
-  refuses(() => vfs.stat(ALICE, "/home/alice/loop"), "ELOOP"), "a symlink cycle did not stop");
+checkThat("a self-referential ABSOLUTE symlink is a crossing, for the walk to bound",
+  refuses(() => vfs.stat(ALICE, "/home/alice/loop"), "EXDEV"),
+  "an absolute target was resolved against this filesystem's own root");
+checkThat("an escaped crossing names the path's device, not the disk",
+  E.EXDEV !== undefined && E.EXDEV !== E.EIO,
+  "CrossMount's code must have an errno of its own, or it reaches a process as EIO");
 checkThat("MAX_LINKS is Linux's 40", MAX_LINKS === 40, MAX_LINKS);
 checkThat("a name past NAME_MAX is ENAMETOOLONG",
   refuses(() => vfs.mkdir(ALICE, `/home/alice/${"x".repeat(NAME_MAX + 1)}`), "ENAMETOOLONG"),
@@ -636,6 +650,154 @@ function buildVolume(source, ops, firstSeq = 0n) {
     checkThat(`${c} is a known fs code with an errno`,
       FS_CODES.includes(c) && typeof E[c] === "number", `${c} would reach a process as EIO`);
   }
+}
+
+// ---- A SYMLINK WHOSE TARGET IS ON ANOTHER MOUNT (constraint 329) ---------------------------
+//
+// The defect, measured at a real prompt before this section existed: `~/Desktop/Programs` is a
+// symlink to `/usr/bin`, `ls /usr/bin` lists, and `ls ~/Desktop/Programs` answered ENOENT —
+// because `VFS.#lookup` spliced the target back into the path and kept resolving inside the
+// journaled volume, where `/usr` is a mountpoint and not a directory.
+//
+// REAL VFS INSTANCES AND THE REAL MOUNT TABLE, under plain Node. What is written out here is the
+// kernel's `step`: the root-mount rule, the read-only test and the credential, which are
+// src/kernel/calls.mjs' `atPath` and cannot come to src/fs/ (the first needs a cwd, the second the
+// store's runtime demotion, the third the calling process). THE STEP IS NOT GENTLER THAN THE
+// KERNEL'S: it refuses a write on a read-only mount by the same `mount.readOnly` flag, and it hands
+// the root mount the path as given, with `..` intact.
+{
+  const own = { uid: 0, gid: 0 };
+  let tick = 9000;
+  const clock = () => (tick += 1);
+
+  // The journaled volume: the session's tree, and the shortcut a reader double-clicks.
+  const vol = new VFS({ owner: own, now: clock });
+  vol.mkdir(own, "/Desktop");
+  vol.symlink(own, "/usr/bin", "/Desktop/Programs");
+  vol.symlink(own, "/usr/bin/cat", "/Desktop/Cat");
+  vol.symlink(own, "Desktop", "/Here");
+
+  // The read-only base, mounted at /usr. A provider in the kernel; a VFS here, because the subject
+  // is resolution and `SynthFS` cannot hold a symlink at all (it throws EIO on a LINK node).
+  const base = new VFS({ owner: own, now: clock });
+  base.mkdir(own, "/bin");
+  base.openDecision(own, "/bin/cat", { create: true, mode: 0o555 });
+  base.openDecision(own, "/bin/ls", { create: true, mode: 0o555 });
+
+  const scratch = new VFS({ owner: own, now: clock });
+
+  const t = new MountTable();
+  t.add("/", { fs: vol, type: FS_OPFS });
+  t.add("/usr", { fs: base, type: FS_PROVIDER, flags: MNT_RO });
+  t.add("/tmp", { fs: scratch, type: FS_TMPFS });
+
+  /** The kernel's `atPath`, minus what only the kernel has. `write` is what a mutation asks for. */
+  const run = (path, call, { write = false } = {}) => walkCrossings(t, path, (at, abs) => {
+    const rel = at.mount.path === "/" ? abs : at.rel;
+    if (write && at.mount.readOnly) return "EROFS";
+    return call(at.mount.fs, rel, at.mount);
+  });
+  const answer = (fn) => { try { return fn(); } catch (e) { return e.code; } };
+
+  // 1. THE SUBJECT. A link on the volume, a target on the provider.
+  check("a link across a mount resolves to its target's inode",
+    answer(() => run("/Desktop/Programs", (fs, rel) => fs.stat(own, rel).ino)),
+    base.stat(own, "/bin").ino);
+  check("a link across a mount lands on the TARGET's device",
+    answer(() => run("/Desktop/Programs", (fs, rel, mount) => {
+      fs.stat(own, rel);
+      return mount.dev;
+    })), t.at("/usr").dev);
+  check("the target's directory lists through the link",
+    answer(() => run("/Desktop/Programs", (fs, rel) => fs.readdir(own, rel))), ["cat", "ls"]);
+  check("components after the link ride across with it",
+    answer(() => run("/Desktop/Programs/cat", (fs, rel) => fs.stat(own, rel).ino)),
+    base.stat(own, "/bin/cat").ino);
+  check("a link straight to a file across a mount resolves",
+    answer(() => run("/Desktop/Cat", (fs, rel) => fs.stat(own, rel).ino)),
+    base.stat(own, "/bin/cat").ino);
+  check("a RELATIVE link still resolves in its own tree",
+    answer(() => run("/Here", (fs, rel) => fs.stat(own, rel).ino)), vol.stat(own, "/Desktop").ino);
+  check("lstat still describes the link and does not cross",
+    answer(() => run("/Desktop/Programs",
+      (fs, rel) => fs.lstat(own, rel).type)), "link");
+  // The join is src/kernel/calls.mjs `HANDLERS.realpath`'s own expression, imported rather than
+  // spelled again: the mountpoint goes back on and `normalize` collapses the seam.
+  check("realpath crosses too, instead of refusing what stat answers",
+    answer(() => run("/Desktop/Programs",
+      (fs, rel, mount) => normalize(`${mount.path}/${fs.realpath(own, rel)}`))), "/usr/bin");
+
+  // 2. A READ-ONLY MOUNT STAYS READ-ONLY THROUGH A LINK. The refusal is the TARGET mount's, and it
+  //    is asserted by NAME: "it refused" would pass for a volume that refused for its own reason.
+  check("a write through a link into a read-only mount is EROFS",
+    answer(() => run("/Desktop/Programs/new", (fs, rel) => fs.mkdir(own, rel), { write: true })),
+    "EROFS");
+  check("the same write WITHOUT the link is EROFS by the same flag",
+    answer(() => run("/usr/bin/new", (fs, rel) => fs.mkdir(own, rel), { write: true })), "EROFS");
+  check("a write beside the link, on the volume, still succeeds",
+    answer(() => run("/Desktop/made", (fs, rel) => fs.mkdir(own, rel).k, { write: true })), OP.MKDIR);
+  checkThat("and the read-only mount really has nothing new in it",
+    base.readdir(own, "/bin").length === 2, base.readdir(own, "/bin"));
+
+  // 3. THE BOUND, BOTH EDGES. A chain alternating two mounts: every link is a crossing, so the
+  //    chain's length IS the crossing count and `MAX_LINKS` is the thing being measured.
+  const chain = (n, name) => {
+    // `n` links ending at a real directory on the volume. Odd hops sit on /tmp, even on /.
+    const where = (i) => (i % 2 === 0 ? ["/", vol] : ["/tmp", scratch]);
+    for (let i = 0; i < n; i += 1) {
+      const [, fs] = where(i);
+      const [nextAt] = where(i + 1);
+      const target = i + 1 === n
+        ? "/Desktop"
+        : `${nextAt === "/" ? "" : nextAt}/${name}${i + 1}`;
+      fs.symlink(own, target, `/${name}${i}`);
+    }
+    return `${where(0)[0] === "/" ? "" : where(0)[0]}/${name}0`;
+  };
+  check(`a chain of ${MAX_LINKS} crossings resolves`,
+    answer(() => run(chain(MAX_LINKS, "ok"), (fs, rel) => fs.stat(own, rel).ino)),
+    vol.stat(own, "/Desktop").ino);
+  check(`a chain of ${MAX_LINKS + 1} crossings is ELOOP`,
+    answer(() => run(chain(MAX_LINKS + 1, "bad"), (fs, rel) => fs.stat(own, rel).ino)), "ELOOP");
+
+  // 4. A CYCLE. Indistinguishable from a very long chain, which is why a bound is the only honest
+  //    answer — and the point of this clause is that it STOPS, in a shape no single filesystem can
+  //    see: each of the two links is a legal one-hop crossing out of its own tree.
+  vol.symlink(own, "/tmp/ring", "/ring");
+  scratch.symlink(own, "/ring", "/ring");
+  check("a cycle that alternates two mounts is ELOOP, not a hang",
+    answer(() => run("/ring", (fs, rel) => fs.stat(own, rel).ino)), "ELOOP");
+  check("a cycle of one absolute link onto itself is ELOOP too",
+    answer(() => { vol.symlink(own, "/self", "/self");
+      return run("/self", (fs, rel) => fs.stat(own, rel).ino); }), "ELOOP");
+
+  // 5. THE WRONG ANSWER THE DESIGN EXISTS TO AVOID, and the only clause here whose subject is a
+  //    mount BELOW the root. `/tmp/points` targets `/usr/bin`, which means the WHOLE namespace's
+  //    `/usr/bin`. Resolved against the tmpfs's own root — what `this.rootIno` would have meant —
+  //    it names `/tmp/usr/bin`, and `scratch` has one, so the walk would hand back a real stat of
+  //    the wrong file with nothing refused anywhere.
+  scratch.mkdir(own, "/usr");
+  scratch.mkdir(own, "/usr/bin");
+  scratch.symlink(own, "/usr/bin", "/points");
+  check("an absolute target on a mount below / means the WHOLE namespace's path",
+    answer(() => run("/tmp/points", (fs, rel, mount) => {
+      // THE `stat` IS LOAD-BEARING: returning `mount.path` alone never calls the filesystem, so
+      // nothing crosses and the clause would read the mount the path STARTED on.
+      fs.stat(own, rel);
+      return mount.path;
+    })), "/usr");
+  checkThat("and not that mount's own /usr/bin, which exists and is a different inode",
+    scratch.stat(own, "/usr/bin").ino !== base.stat(own, "/bin").ino,
+    "the decoy must be a real directory or this clause proves nothing");
+
+  // 6. WHAT STILL DOES NOT CROSS, declared rather than discovered later. `rename` and `link` hold
+  //    two paths and a walk restarts with one, so a crossing met inside them is left to fall out as
+  //    its own code: EXDEV. src/kernel/calls.mjs `twoPathOp` carries the argument.
+  check("a crossing met with no walk to continue it is EXDEV and not EIO",
+    answer(() => vol.stat(own, "/Desktop/Programs")), "EXDEV");
+  checkThat("EXDEV is a known fs code with an errno of its own",
+    FS_CODES.includes("EXDEV") && typeof E.EXDEV === "number" && E.EXDEV !== E.EIO,
+    "an escaped crossing would reach a process as -EIO, blaming the disk for a path");
 }
 
 const failed = results.filter((r) => !r.ok);

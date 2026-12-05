@@ -20,7 +20,7 @@ import * as aero from "/src/wm/aero.mjs";
  * a process's drawing now (D43), so "which icons are there" and "where is the one called Computer"
  * have no DOM answer — see `www/deskgrid.mjs`. */
 import {
-  gridOf, labelPoints, namesOf, cellOfItem, cellMid, selectedNames, boxOf,
+  gridOf, labelPoints, namesOf, cellOfItem, cellMid, selectedNames, boxOf, allCells,
 } from "/www/deskgrid.mjs";
 import { FILES_METRICS } from "/src/bin/files.mjs";
 import { HOME_DIR } from "/src/libos/std.mjs";
@@ -579,6 +579,41 @@ export async function stageDesktop(opts = {}) {
           w: Math.round(b.w), h: Math.round(b.h),
         },
       };
+    } catch (error) {
+      return { error: String((error && error.message) || error) };
+    }
+  };
+  /**
+   * M26. AN EMPTY SQUARE TO DRAG AN ICON ONTO — `{cell, at}` or `{error}`.
+   *
+   * ONE PUBLISHED AIM, FOR `deskAimAt`'s OWN REASON: a driver that worked a free cell out from an
+   * icon's rect and a pitch it differenced itself is a second copy of the grid's arithmetic, and it
+   * aims at the wrong square the first time the pitch changes. `allCells` is the grid the PROGRAM
+   * laid out and `cellOfItem` is where it drew each item, so "free" means "no item is drawn there"
+   * and never "the index is past the listing" — an arrangement is a permutation of the auto
+   * layout's own cells (constraint 322), so a cell can be free at a low slot.
+   *
+   * THE FIRST FREE CELL IN SLOT ORDER, which is a CHOICE and the caller is told which one it got:
+   * a clause asserting where a drop landed must compare against the cell it aimed at, so the aim
+   * has to be nameable. `{error}` and never a throw, for `deskAimAt`'s measured reason.
+   */
+  report.deskFreeCell = () => {
+    if (!deskEntry || !deskEntry.surface) return { error: "no surfaced desktop window" };
+    try {
+      const geom = deskGeomOf(deskEntry);
+      const names = namesOf(deskEntry, geom);
+      const taken = new Set(names
+        .map((n) => cellOfItem(deskEntry, geom, n))
+        .filter(Boolean)
+        .map((c) => FILES_METRICS.cellKey(c)));
+      const cell = allCells(geom).find((c) => !taken.has(FILES_METRICS.cellKey(c)));
+      if (!cell) {
+        return {
+          error: `every cell of the ${geom.lanes}x${geom.runs} grid holds an icon`,
+          names,
+        };
+      }
+      return { cell, at: cellMid(deskEntry, geom, cell, "an empty desktop cell"), names };
     } catch (error) {
       return { error: String((error && error.message) || error) };
     }

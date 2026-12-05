@@ -19,11 +19,12 @@
 //   knownseq          issue a KNOWN syscall sequence, then read /dev/trace back and find it
 //   tracefill N       issue N syscalls as fast as possible, to lap an undersized ring
 //   tmpfs             /tmp is writable: create, write, read back, append, truncate, unlink
+//   crossmount        a symlink whose target is on another mount (constraint 329)
 //   regress           the defects an adversarial review found, each as the syscalls that trip it
 
 import {
   E, O_RDONLY, O_WRONLY, O_RDWR, O_CREAT, O_TRUNC, O_APPEND, O_EXCL, O_DIRECTORY,
-  S_IFREG, S_IFMT, DT_DIR, DT_REG, SEEK_END, SYS_getpid,
+  S_IFREG, S_IFDIR, S_IFLNK, S_IFMT, DT_DIR, DT_REG, SEEK_END, SYS_getpid,
 } from "../../src/abi.mjs";
 
 const DEC = new TextDecoder();
@@ -450,6 +451,181 @@ function tmpfs(env) {
 
 
 /**
+ * A SYMLINK WHOSE TARGET IS ON ANOTHER MOUNT (constraint 329), through real syscalls.
+ *
+ * The defect this replaces was reported by a reader looking at the desktop, not by a check:
+ * `~/Desktop/Programs` was a symlink to `/usr/bin`, `ls /usr/bin` listed, and
+ * `ls ~/Desktop/Programs` answered ENOENT. So the clause a reader would feel is the one asserted
+ * first — a LISTING through the link, naming programs that are really there.
+ *
+ * THE LINKS LIVE IN `/tmp`, AND THAT IS THE STRONGER POSITION RATHER THAN A CONVENIENCE. `/tmp` is
+ * the one mount besides the root a uid-1000 process may write to, so the permission walk is real;
+ * and because it is a mount BELOW the root, it is also where resolving an absolute target against
+ * the filesystem's own root would answer for the wrong file instead of merely failing. A link here
+ * naming `/usr/bin` means the whole namespace's `/usr/bin` and nothing else.
+ *
+ * Every row is `{call, ok, detail}`, and each refusal is asserted BY ERRNO: "it refused" would pass
+ * for a filesystem that refused for the wrong reason, and these are WASI preview1's numbers.
+ */
+function crossmount(env) {
+  const fs = env.fs;
+  const rows = [];
+  const show = (v) => (typeof v === "bigint" ? String(v)
+    : (v !== null && typeof v === "object" ? `{${Object.keys(v).join(",")}}` : v));
+  const ok = (call, pass, detail) => rows.push({ call, ok: !!pass, detail: show(detail) });
+  const dir = `/tmp/x${env.pid}`;
+
+  const made = fs.mkdir(dir, 0o755);
+  ok("mkdir the scratch directory", made === 0, made);
+
+  /* THE MECHANISM IS MEASURED AGAINST `/dev` AND THE READER'S GESTURE AGAINST `/usr/bin`, and the
+   * split is `?usr_404`'s doing rather than a preference. That control replaces the provider's
+   * manifest with one 404, so `/usr` does not mount at all — and a proof whose whole mechanism
+   * hung off it would fail wholesale under a control it is not about, which is the defect
+   * `check.py --controls` exists to prevent. `/dev` is mounted under every control, is MNT_RO, and
+   * is GENERATED, so it answers the same three questions and adds one: a crossing into a
+   * filesystem with no inodes on disk at all. The two `/usr/bin` clauses below are declared in
+   * that control's own failing set. */
+  const toDev = `${dir}/Devices`;
+  ok("symlink to /dev", fs.symlink("/dev", toDev) === 0, 0);
+  ok("readlink gives the target back verbatim", fs.readlink(toDev) === "/dev",
+    fs.readlink(toDev));
+
+  // (1) `ls` IS A LISTING, so the clause is a listing. ENOENT is what a reader got instead.
+  const dfd = fs.open(toDev, O_RDONLY | O_DIRECTORY);
+  ok("the link opens as a directory", dfd >= 0, dfd);
+  const page = dfd >= 0 ? fs.readdir(dfd, 0) : -1;
+  const names = typeof page === "object" ? page.entries.map((e) => e.name) : [];
+  ok("listing through the link names the target's own rows",
+    names.includes("trace") && names.includes("null") && names.length > 2, names.join(","));
+  if (dfd >= 0) fs.close(dfd);
+
+  // (2) The link itself is still a link, and `lstat` still does not follow it. Without this the
+  //     clause above would also pass for a resolver that had quietly stopped making links.
+  const lnk = fs.lstat(toDev);
+  ok("lstat still describes the link", typeof lnk === "object" && (lnk.mode & S_IFMT) === S_IFLNK,
+    typeof lnk === "object" ? (lnk.mode & S_IFMT).toString(8) : lnk);
+  const through = fs.stat(toDev);
+  ok("stat follows it to a directory",
+    typeof through === "object" && (through.mode & S_IFMT) === S_IFDIR,
+    typeof through === "object" ? (through.mode & S_IFMT).toString(8) : through);
+
+  // (3) THE DEVICE IS THE TARGET'S. The one reading a resolver that merely found SOMETHING cannot
+  //     produce: `st_dev` is the mount table's own number — constraint 329's `/proc/mounts` line —
+  //     so a crossing is visible as a change of device and not only as a success.
+  const here = fs.stat(dir);
+  const devHere = typeof here === "object" ? Number(here.dev) : -1;
+  const devThere = typeof through === "object" ? Number(through.dev) : -2;
+  const devDirect = fs.stat("/dev");
+  const devWanted = typeof devDirect === "object" ? Number(devDirect.dev) : -3;
+  ok("the resolved target reports /dev's device", devThere === devWanted && devWanted !== 0,
+    devThere);
+  ok("and it is NOT the device the link lives on", devThere !== devHere, `${devHere} vs ${devThere}`);
+
+  // (4) A path that continues PAST the link, and a read through it. `/dev/trace` is regenerated per
+  //     read, so this is bytes produced on the far side of the crossing and not a cached inode.
+  const got = slurp(fs, `${toDev}/trace`);
+  ok("a read through the link gives the target's own bytes",
+    got.ok && got.bytes > 0 && got.text.includes("bytes:") && got.text.includes("written:"),
+    got.ok ? got.bytes : got.errno);
+
+  // (5) A READ-ONLY MOUNT STAYS READ-ONLY THROUGH THE LINK, and the refusal is the TARGET mount's.
+  //     The volume holding the link is writable, so a resolver that tested the mount the link
+  //     lives on would ADMIT every one of these. Each errno is asserted by name.
+  const mk = fs.mkdir(`${toDev}/new`, 0o755);
+  ok("mkdir through the link is EROFS", mk === -E.EROFS, mk);
+  const cr = fs.open(`${toDev}/new`, O_WRONLY | O_CREAT, 0o644);
+  ok("O_CREAT through the link is EROFS", cr === -E.EROFS, cr);
+  if (cr >= 0) fs.close(cr);
+  const un = fs.unlink(`${toDev}/trace`);
+  ok("unlink through the link is EROFS", un === -E.EROFS, un);
+  const sl = fs.symlink("/", `${toDev}/another`);
+  ok("symlink through the link is EROFS", sl === -E.EROFS, sl);
+  ok("and the target still has the row the unlink was aimed at",
+    typeof fs.stat("/dev/trace") === "object", 0);
+
+  // (6) THE BOUND. Two absolute links pointing at each other is a cycle NO SINGLE FILESYSTEM CAN
+  //     SEE — each hop is a legal one-hop crossing out of its own tree — and it MUST stop. ELOOP by
+  //     name: a hang is the failure this is about, and ENOENT would be the right refusal for the
+  //     wrong reason.
+  const a = `${dir}/ring-a`;
+  const b = `${dir}/ring-b`;
+  ok("symlink ring-a -> ring-b", fs.symlink(b, a) === 0, 0);
+  ok("symlink ring-b -> ring-a", fs.symlink(a, b) === 0, 0);
+  const ring = fs.stat(a);
+  ok("a cycle of absolute links is ELOOP, not a hang", ring === -E.ELOOP, ring);
+
+  // (7) A DANGLING LINK ACROSS A MOUNT IS STILL ENOENT, which is the reading that says the
+  //     crossing did not turn every miss into a success.
+  const nowhere = `${dir}/nowhere`;
+  ok("symlink to a path that is not there", fs.symlink("/dev/not-a-device", nowhere) === 0, 0);
+  const miss = fs.stat(nowhere);
+  ok("a dangling cross-mount link is ENOENT", miss === -E.ENOENT, miss);
+  ok("but lstat still finds the link itself", typeof fs.lstat(nowhere) === "object", 0);
+
+  /* (8) `realpath` ON A PATH UNDER `/tmp` IS -ENOSYS, AND THE CROSSING DOES NOT CHANGE THAT.
+   *
+   * MEASURED HERE, NOT ASSUMED. The crossing clauses above all pass for these same paths, so the
+   * tempting reading is that `realpath` would too — and it does not: `src/kernel/calls.mjs`'s
+   * `LEXICAL_REALPATH` is `[proc, dev, provider]`, `TmpFS` carries no canonicalizer, and the
+   * refusal is taken BEFORE the filesystem is called, so nothing is ever asked to cross. That is
+   * the existing rule and it is the right one — a lexical answer for a path under `/tmp` would be
+   * the wrong path returned with no error, which is worse than a refusal.
+   *
+   * THAT `realpath` DOES CROSS is measured where a link can live on the root mount:
+   * `bench/fs-fuzz/hosttest.mjs`, "realpath crosses too, instead of refusing what stat answers". A
+   * uid-1000 process cannot create one on this volume, so it cannot be asserted from here.
+   * ENOSYS BY NAME, because an ENOENT here would be the crossing silently failing. */
+  const rp = fs.realpath(toDev);
+  ok("realpath under /tmp is ENOSYS, crossing or not", rp === -E.ENOSYS, rp);
+  const rpDirect = fs.realpath("/dev/trace");
+  ok("and realpath on the target's own path answers it", rpDirect === "/dev/trace", rpDirect);
+
+  /* (9) THE READER'S OWN GESTURE, against the mount the defect was reported on. `ls
+   *     ~/Desktop/Programs` answered ENOENT while `ls /usr/bin` listed; these two are that pair.
+   *     They are the clauses `?usr_404` legitimately takes away. */
+  const toBin = `${dir}/Programs`;
+  ok("symlink to /usr/bin", fs.symlink("/usr/bin", toBin) === 0, 0);
+  const bfd = fs.open(toBin, O_RDONLY | O_DIRECTORY);
+  const bpage = bfd >= 0 ? fs.readdir(bfd, 0) : -1;
+  const binNames = typeof bpage === "object" ? bpage.entries.map((e) => e.name) : [];
+  ok("listing through a link to /usr/bin names its programs",
+    binNames.includes("ls") && binNames.includes("cat") && binNames.length > 2,
+    binNames.join(","));
+  if (bfd >= 0) fs.close(bfd);
+  const cat = fs.stat(`${toBin}/cat`);
+  const catDirect = fs.stat("/usr/bin/cat");
+  ok("a program reached through the link is the same inode as the direct path",
+    typeof cat === "object" && typeof catDirect === "object"
+      && String(cat.ino) === String(catDirect.ino) && Number(cat.dev) === Number(catDirect.dev),
+    typeof cat === "object" ? String(cat.ino) : cat);
+
+  // Tidy up. The links are on /tmp, which is writable, so each `unlink` must take the LINK — a
+  // refusal here would say the crossing had made the link itself unreachable, and a success on a
+  // path INSIDE a read-only mount would say something much worse.
+  for (const p of [toDev, toBin, a, b, nowhere]) {
+    const r = fs.unlink(p);
+    ok(`unlink ${p.slice(dir.length + 1)} takes the LINK and not its target`, r === 0, r);
+  }
+  const rmd = fs.rmdir(dir);
+  ok("rmdir the scratch directory", rmd === 0, rmd);
+  ok("and /dev still has every row it started with",
+    typeof fs.stat("/dev/trace") === "object" && typeof fs.stat("/dev/null") === "object", 0);
+
+  return {
+    ok: rows.every((r) => r.ok),
+    rows,
+    failed: rows.filter((r) => !r.ok).map((r) => r.call),
+    names,
+    binNames,
+    devHere,
+    devThere,
+    devWanted,
+  };
+}
+
+
+/**
  * The defects the M3 review found, each reduced to the syscalls that trip it.
  *
  * Every row here FAULTED THE KERNEL or lost a caller's bytes before it was fixed, and none of M3's
@@ -580,6 +756,7 @@ export function run(env, go) {
     case "usr": out = usr(env); break;
     case "readonly": out = readonly(env, String(arg)); break;
     case "tmpfs": out = tmpfs(env); break;
+    case "crossmount": out = crossmount(env); break;
     case "regress": out = regress(env); break;
     default: out = { ok: false, why: `unknown mode ${mode}` };
   }

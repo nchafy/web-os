@@ -629,13 +629,15 @@ figure has not been retaken in the browser.
 Same three kinds as M2's list above: a **defect** is wrong and unfixed, a **permitted** behaviour is
 a recorded decision with a cost, a **structural** item needs a mechanism M3 does not own.
 
-77. **STRUCTURAL — a symlink cannot cross a mount.** A symlink is resolved inside the filesystem
-    that holds it, so one on the OPFS volume pointing into `/proc` resolves against the OPFS volume
-    and reaches ENOENT. Closing it means the walk itself consulting the mount table at every
-    component, which `src/kernel/calls.mjs`'s `resolveMount` does once, at the edge, before the
-    walk. Nothing in M3 crosses a mount by symlink. `SynthFS.lstat` throws EIO rather than return a
-    LINK node, so a generated filesystem that grew a symlink would fail loudly instead of
-    half-working.
+77. **STRUCTURAL — a symlink cannot cross a mount. CLOSED; SEE 329.** As M3 left it: a symlink was
+    resolved inside the filesystem that held it, so one on the OPFS volume pointing into `/proc`
+    resolved against the OPFS volume and reached ENOENT. This entry said closing it "means the walk
+    itself consulting the mount table at every component", and **that was the wrong price**: the
+    walk consults the table once per CROSSING, not once per component, because only an absolute
+    symlink target can leave a tree. `src/fs/vfs.mjs` hands one back as `CrossMount` and
+    `walkCrossings` re-routes it. `SynthFS.lstat` still throws EIO rather than return a LINK node,
+    so a generated filesystem that grew a symlink fails loudly instead of half-working — which is
+    why the only mounts that can hold one are `/` and `/tmp`.
 78. **PERMITTED — `/usr` costs its whole size in memory, and the mount is atomic.** Every object in
     the manifest is read at boot and held; a refusal anywhere refuses the whole mount. That is what
     makes the second negative control possible — "the mount must fail loudly, never silently serve
@@ -3733,24 +3735,68 @@ are SwiftShader at 60 Hz, not Aero**, and are quoted only as ratios at equal are
     deliberately NOT set for a symlink for exactly that reason. `/` is the one directory that is not
     a folder (`ICON_BY_DIR`, one row): freedesktop's own name for that icon is `computer`.
 
-329. **A SYMLINK WHOSE TARGET CROSSES A MOUNT POINT DOES NOT RESOLVE.** Measured 2026-12-04 at a
-    real prompt on the landing desktop, after the desktop drew a generic page where a folder
-    belonged:
+329. **A SYMLINK WHOSE TARGET CROSSES A MOUNT POINT RESOLVES. IT DID NOT, AND THIS ENTRY IS THE
+    CORRECTION.** Measured 2026-12-04 at a real prompt on the landing desktop, after the desktop
+    drew a generic page where a folder belonged — **this is the DEFECT as it was found, kept
+    verbatim**:
 
         $ ls -l ~/Desktop        lrwxrwxrwx 1 0 0 8 Programs
         $ ls ~/Desktop/Programs  ls: /home/nchafy/Desktop/Programs: ENOENT
         $ ls /usr/bin            cat clip ...
         $ cat /proc/mounts       provider /usr ro dev=5 ... opfs / rw dev=1
 
-    `src/fs/vfs.mjs` resolves a symlink by splicing its target back into the path and continuing
+    `src/fs/vfs.mjs` resolved a symlink by splicing its target back into the path and continuing
     **inside its own tree**, and `/usr` is a different filesystem in the kernel's mount table — so
-    the spliced `/usr/bin` is ENOENT on the journaled volume. A link to `/` or to anything under the
-    session's tree stays on dev 1 and resolves. **THE CONSEQUENCE IS A DESIGN CONSTRAINT AND NOT A
-    BUG TO WORK AROUND**: a shortcut whose target is on another mount MUST be a `.desktop` launcher,
-    which is why `programs.desktop` kept its `Exec=files /usr/bin` while `Computer` and `Home`
-    became symlinks. Teaching resolution to cross a mount is a change to the kernel's path walk and
-    has not been priced. **IT WAS FOUND BY LOOKING AT THE DESKTOP** — the icon was wrong and every
-    registered check was green (`docs/PRACTICES.md` P12).
+    the spliced `/usr/bin` was ENOENT on the journaled volume. A link to `/` or to anything under
+    the session's tree stays on dev 1 and resolved.
+
+    **THIS ENTRY READ "THE CONSEQUENCE IS A DESIGN CONSTRAINT AND NOT A BUG TO WORK AROUND", AND
+    THAT WAS OVERRULED.** Real Linux crosses mounts, a Linux-shaped runtime is this project's
+    premise, and the price of the constraint was visible: a shortcut to `/usr/bin` could not be a
+    symlink and had to stay a `.desktop` launcher, against constraint 328's own rule that a
+    shortcut to a LOCATION is a symlink. `docs/DECISIONS.md` §Corrections on the record is the
+    precedent for a reversal kept rather than tidied away; `docs/research/` is append-only, so the
+    correction lives here and the research still records what was found when.
+
+    **THE FIX IS THAT AN ABSOLUTE TARGET IS NOT THE HOLDING FILESYSTEM'S TO RESOLVE.** A symlink
+    target is a path in the whole namespace, and `this.rootIno` is the whole namespace's root only
+    for the mount at `/`. `VFS.#lookup` now throws `CrossMount` — the target with whatever
+    components still followed the link spliced on — and `walkCrossings` in `src/fs/mounts.mjs`
+    re-routes it through the mount table and runs the operation again wherever it lands.
+    `src/kernel/calls.mjs` `atPath` is the one driver, and the read-only test moved INSIDE it, so
+    the mount that may refuse a write is the one the link points at and not the one it lives on.
+
+    **IT COST `src/fs/` NO CAPABILITY, WHICH WAS THE RISK.** `MountTable` was already pure and
+    already in `src/fs/` (resolution is a total function over a path and a table), `walkCrossings`
+    calls no filesystem object — `step` is the caller's — and `scripts/fsfuzz.py`'s purity lint
+    still reports all 8 modules pure. The walk is therefore drivable under plain Node:
+    `bench/fs-fuzz/hosttest.mjs` scores 22 cross-mount clauses against real VFS instances and a
+    real mount table in milliseconds.
+
+    **THE BOUND IS `MAX_LINKS` CROSSINGS, the same constant bounding the links followed inside one
+    filesystem.** A cycle of absolute links is now invisible to every individual filesystem — each
+    hop is a legal one-hop crossing out of its own tree — so the walk is what refuses it: measured,
+    a chain of 40 crossings resolves and 41 answers ELOOP. The exact POSIX reading, ONE budget of
+    40 over the whole walk, was rejected on price: `hops` would have to be threaded through the
+    options of every mutating VFS method, all twelve of `calls.mjs`' `decide` closures and `TmpFS`'s
+    forwarding, about twenty-five edits whose only effect is on chains no reader can produce. Both
+    layers are bounded by the same constant, so a cycle terminates whichever way it is built.
+
+    **TWO THINGS STILL DO NOT CROSS, AND BOTH ARE REFUSALS RATHER THAN WRONG ANSWERS.**
+    `rename` and `link` hold two paths where a walk restarts with one, so a crossing met inside
+    them falls out as `CrossMount`'s own code, **-EXDEV** — true of the gesture unless both ends
+    cross to the same mount, and chosen over a restart that would have moved the mount under `from`
+    while `to` kept the rel it was resolved for. And `realpath` on a path under `/tmp` is **-ENOSYS**
+    as it always was: `LEXICAL_REALPATH` is `[proc, dev, provider]`, `TmpFS` carries no
+    canonicalizer, and the refusal is taken before the filesystem is called, so nothing is asked to
+    cross. A relative target climbing out of a non-root mount with `..` still clamps at that mount's
+    root; nothing in this repository creates one, because `src/kernel/synth.mjs` throws EIO on a
+    LINK node and the only other symlink-bearing mount is `/tmp`.
+
+    **IT WAS FOUND BY LOOKING AT THE DESKTOP** — the icon was wrong and every registered check was
+    green (`docs/PRACTICES.md` P12). It is a check now: `scripts/check.py --only m3`'s `crossmount`
+    section, 33 calls from inside a real process, with `--negative no-cross-mount` serving
+    `src/fs/vfs.mjs` with the pre-fix branch back (6 red, 54 intact).
 
 330. **A WINDOW HOLDING `WROLE_DESKTOP` MUST NOT NAVIGATE. ACTIVATING A DIRECTORY ON IT SPAWNS A
     WINDOW.** A desktop has no Back button, no address strip and nothing to scroll — the chrome is

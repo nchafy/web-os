@@ -821,8 +821,10 @@ instead.
 
 There is no `chdir`, so every cwd is `/` — constraint 81. `/usr` costs its whole size in memory and
 the mount is atomic, which is what makes control 2 possible and is not a design for a large volume —
-constraint 78. A symlink cannot cross a mount (77) and a `..` that lands in another mount is lexical
-(84), which are one gap in two guises: the walk does not consult the mount table. **The mountpoints
+constraint 78. **A SYMLINK CAN CROSS A MOUNT NOW (77, 329)** — that half of the gap is closed: an
+absolute target is handed back as `CrossMount` and re-routed through the mount table by
+`walkCrossings`, so the walk consults the table once per crossing. A `..` that lands in another
+mount is still lexical (84), which is the half that remains. **The mountpoints
 have no backing directory, so `ls /` does not list them (85)** — a defect, with the fix named.
 
 `mount` never accepts a caller-supplied URL, and the narrowest form of that rule is what shipped: a
@@ -6495,7 +6497,7 @@ already prefers a symlink for a stored path (constraint 309, the Bin's origin re
 | --- | --- | --- |
 | `Computer` | **symlink** -> `/` | a location, same filesystem |
 | `Home` | **symlink** -> the session's tree | a location, same filesystem |
-| `Programs` | `.desktop`, `Exec=files /usr/bin` | **a symlink across a mount point does not resolve (329)** |
+| `Programs` | `.desktop`, `Exec=files /usr/bin` | a symlink across a mount point did not resolve (329). **IT DOES NOW** — this row is a launcher by choice, not by necessity |
 | `Recycle Bin` | `.desktop`, `Exec=files --bin` | a symlink would DANGLE on a fresh volume |
 
 **THE SYMLINKS ARE CREATED IN USERLAND, WHICH THE BRIEF ANTICIPATED AND THE MEASUREMENT CONFIRMED.**
@@ -6517,13 +6519,23 @@ $ ls /usr/bin            cat clip ...
 $ cat /proc/mounts       provider /usr ro dev=5 ... opfs / rw dev=1
 ```
 
-The link is there and its target lists; the link does not resolve. `src/fs/vfs.mjs` splices a
-target back into the path and keeps resolving **inside its own tree**, and `/usr` is another
-filesystem in the kernel's mount table — so the spliced `/usr/bin` is ENOENT on the journaled
+The link is there and its target lists; the link does not resolve. `src/fs/vfs.mjs` spliced a
+target back into the path and kept resolving **inside its own tree**, and `/usr` is another
+filesystem in the kernel's mount table — so the spliced `/usr/bin` was ENOENT on the journaled
 volume. `/` and the session's tree are both dev 1, which is why only that one was wrong. **That is
-constraint 329**, and it makes "a shortcut whose target is on another mount is a launcher" a design
-rule rather than a leftover. Teaching the path walk to cross a mount is a kernel change nobody has
-priced.
+constraint 329.**
+
+**AND THE PATH WALK HAS SINCE BEEN TAUGHT TO CROSS A MOUNT, SO THE DESIGN RULE THIS PARAGRAPH
+ANNOUNCED IS GONE.** "A shortcut whose target is on another mount is a launcher" was a consequence
+of the defect, not a decision, and constraint 328's own rule says a shortcut to a LOCATION is a
+symlink. An absolute symlink target is now handed back as `CrossMount` and re-routed through the
+mount table (`walkCrossings` in `src/fs/mounts.mjs`), measured by `scripts/check.py --only m3`'s
+`crossmount` section and by 22 clauses in `bench/fs-fuzz/hosttest.mjs`. **MAKING `Programs` A
+SYMLINK IS NOW A SEPARATE SLICE** — it needs the icon, `check_landing`'s `_landing_shortcuts`
+derivation and the Firefox gate moved together, which is more than a filesystem change — and the
+estimate in this paragraph was wrong in the way estimates of unpriced work usually are: the walk
+consults the mount table once per CROSSING, not once per component, because only an ABSOLUTE target
+can leave a tree.
 
 **AND MAKING `Computer` A SYMLINK EXPOSED A DEFECT THAT WAS ALREADY THERE: A DESKTOP THAT
 NAVIGATES.** `activate` sends a directory row to `relist`, and the desktop window is a `files`
@@ -6844,6 +6856,51 @@ rows to **54**, so there are nine more fetches that must all succeed before `/us
 loaded machine that is a real increase in exposure. **It is recorded and not fixed here**: the
 alternatives are a lazy per-object fetch, which gives up the atomicity the mount is built on, or a
 retry inside `readRange`, and neither is this milestone's to choose.
+
+### TWO MORE INTERMITTENTS, RECORDED BY THE LEAD BEFORE EITHER WAS RE-RUN (P11)
+
+Both on the integrated tree of 2026-12-04, both green on later runs, neither chased. The point of
+writing them down is that `m7`'s `resultOf` race was found ONLY because somebody wrote the
+signature instead of re-running until green.
+
+**`m14`, and it is the one with a mechanism.** Full suite, artifacts
+`/tmp/webos-check/2026-12-04T16-07-46`: `[FAIL] m14  57 expectations  7.54s`, three red, one cause —
+
+```
+a drag moves an icon
+  icon {name: Programs, from {lane:2,run:0}, grab {x:54,y:366}, dropAt {x:54,y:538},
+        asked {lane:4,run:0}, owed {lane:4,run:0}, to {lane:2,run:0}}
+  dragMovedIt false   iconStillDrawn true   dropOnGrid true   dropWasOffGrid true
+verdict is ok = 'bad: mouse'
+```
+
+`asked` and `owed` both resolved to the destination and the icon stayed where it was. Minutes later,
+on the SAME tree, `--only m14` came out ok at 57 in 7.94 s, and a driver that dragged each icon in
+turn measured `Programs` moving with `host.stats.drags` +1. **So the drag of a `.desktop` row
+depended on a kernel drag session that did not always open**, which is exactly the coupling §7b
+removed: an arrangement is decided from the pointer gesture now and needs no session at all. The
+clause cannot express this flake any more — but *the session not opening* is unexplained and is not
+the same thing as fixed.
+
+**`m18`, with no mechanism.** Full suite, artifacts `/tmp/webos-check/2026-12-04T16-22-20`: five red
+on one cause, the double-click never entering the fixture's child directory —
+
+```
+the tree the proofs navigate is the fixture
+  rootRows ['sub','alpha.txt','beta.txt']   childRows ['sub','alpha.txt','beta.txt']
+and the title names the child
+  titles {start: 'files — /tmp/m18', entered: 'files — /tmp/m18'}
+the page's own verdict is ok = 'bad: open'
+```
+
+`childRows == rootRows` and an unchanged title. Green in four later full runs with nothing in its
+path changed. Note `CLAUDE.md` recorded m18 as "15 are RED on this tree" for several milestones; it
+was 5 here and is 0 now, so that figure was already stale and the count is not the signature — the
+clause names are.
+
+**The variable in both is ORDER or shared state and not duration**, which is P11's own reading: one
+browser, one origin, one OPFS, thirty-one checks navigating in sequence, and in this session several
+agents driving Chrome at once.
 
 ### An intermittent, RECORDED and not re-run to green (`docs/PRACTICES.md` P11)
 

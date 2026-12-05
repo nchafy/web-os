@@ -59,6 +59,9 @@ const MESSAGES = {
   // a typo in a mount row or an operation on a description whose inode is gone.
   ENODEV: "No such device",
   ESTALE: "Stale file handle",
+  // `CrossMount`'s code. A crossing nobody continued is a path that left this filesystem, which is
+  // what EXDEV says; without the row it would reach a process as -EIO, "the disk failed".
+  EXDEV: "Invalid cross-device link",
   EFBIG: "File too large",
   EMLINK: "Too many links",
   EROFS: "Read-only file system",
@@ -79,6 +82,36 @@ export class FsError extends Error {
 /** Asserted against src/abi.mjs's errno table by the host test: a code with no errno would reach a
  *  process as -EIO and lose the reason. */
 export const FS_CODES = Object.freeze(Object.keys(MESSAGES));
+
+/**
+ * RESOLUTION LEFT THIS FILESYSTEM AND SOMEBODY ELSE MUST FINISH IT (constraint 329).
+ *
+ * A symlink's target is a path in the WHOLE namespace, never in the tree that happens to hold the
+ * link: a filesystem mounted at `/tmp` resolving `/usr/bin` against its own root would answer for
+ * `/tmp/usr/bin`, which is the one outcome worse than a refusal. So an absolute target is not
+ * resolved here at all. `at` is the path resolution must RESTART at — the target with whatever
+ * components still followed the link spliced back on.
+ *
+ * IT IS AN `FsError` SO THAT AN ESCAPE NAMES ITSELF. `src/fs/` cannot see the mount table, so the
+ * only thing that can continue a crossing is the caller holding it — `walkCrossings` in
+ * src/fs/mounts.mjs, which the kernel drives. A call site that forgets to use it gets -EXDEV, "a
+ * path that left its device", rather than the -EIO an unknown throw would become. `rename` and
+ * `link` are the two that deliberately do not continue it: see src/kernel/calls.mjs `twoPathOp`.
+ *
+ * THE LOOP BOUND IS THE CROSSING COUNT AND IT IS `MAX_LINKS` — see `walkCrossings`. The exact
+ * POSIX reading, one budget of 40 over the whole walk, was rejected for its price: `hops` would
+ * have to be threaded through the options of every mutating VFS method, every one of
+ * src/kernel/calls.mjs' twelve `decide` closures, and `TmpFS`'s forwarding — about twenty-five
+ * edits whose only effect is on chains no reader can produce. Both layers are bounded by the same
+ * constant, so a cycle terminates whichever way it is built, which is what ELOOP owes.
+ */
+export class CrossMount extends FsError {
+  constructor(at, shown = "") {
+    super("EXDEV", shown, `resolution crossed a mount point at ${at}`);
+    this.name = "CrossMount";
+    this.at = at;
+  }
+}
 
 /* ---------------------------------------------------------------------------
    Paths. Lexical only — nothing here touches the filesystem, so these are safe
@@ -338,10 +371,29 @@ export class VFS {
       const child = this.#inode(childIno);
       if (child.type === LINK && (!last || followFinal)) {
         const target = child.target;
-        const base = isAbsolute(target) ? this.rootIno : dirIno;
-        const hit = this.#lookup(cred, splitPath(target), base, {
-          depth: depth + 1, followFinal: true, shown: shown || target,
-        });
+        /* AN ABSOLUTE TARGET IS NOT THIS FILESYSTEM'S TO RESOLVE (constraint 329). It names a path
+         * in the whole namespace, and `this.rootIno` is the whole namespace's root only for the
+         * mount at `/`. Resolving it here answered ENOENT for a target on another mount, and would
+         * answer for the WRONG FILE on a filesystem mounted below `/`. The unconsumed components
+         * ride along, because `/Desktop/Programs/cat` through a link to `/usr/bin` must restart at
+         * `/usr/bin/cat` and not at `/usr/bin`. */
+        if (isAbsolute(target)) {
+          throw new CrossMount(joinPath(target, ...parts.slice(i + 1)), shown);
+        }
+        // A RELATIVE target stays inside this tree, so it is followed here — but the link it
+        // reaches may itself be absolute, and the crossing it throws knows nothing about the
+        // components still queued in THIS frame. They are spliced on as it passes.
+        let hit;
+        try {
+          hit = this.#lookup(cred, splitPath(target), dirIno, {
+            depth: depth + 1, followFinal: true, shown: shown || target,
+          });
+        } catch (error) {
+          if (error instanceof CrossMount) {
+            throw new CrossMount(joinPath(error.at, ...parts.slice(i + 1)), shown);
+          }
+          throw error;
+        }
         if (hit.ino === null) {
           // A dangling symlink is still a usable answer for a create as the final component:
           // writing through a broken link creates its target, which is why this returns the
@@ -505,6 +557,13 @@ export class VFS {
   /**
    * Every symlink resolved away, component by component, splicing a link's target back into the
    * queue: a link in the middle of a path changes what a later `..` means.
+   *
+   * AN ABSOLUTE TARGET IS A CROSSING HERE TOO, for `#lookup`'s reason (constraint 329): the
+   * canonical form of a path that leaves this filesystem is not this filesystem's to render, and
+   * splicing it onto an emptied `out` renders a path in the wrong namespace. The caller restarts,
+   * and the mount that finally owns the path answers — which for a provider mount is
+   * src/kernel/calls.mjs' lexical branch, so `realpath` and `stat` agree about where a link goes
+   * instead of one crossing and the other refusing.
    */
   realpath(cred, path, { cwd = "/" } = {}) {
     let pending = splitPath(isAbsolute(path) ? path : joinPath(cwd, path));
@@ -520,10 +579,11 @@ export class VFS {
       const here = `/${[...out, part].join("/")}`;
       const { inode } = this.#existing(cred, here, { followFinal: false });
       if (inode.type === LINK) {
+        if (isAbsolute(inode.target)) {
+          throw new CrossMount(joinPath(inode.target, ...pending), path);
+        }
         hops += 1;
-        const target = splitPath(inode.target);
-        if (isAbsolute(inode.target)) out.length = 0;
-        pending = [...target, ...pending];
+        pending = [...splitPath(inode.target), ...pending];
         continue;
       }
       out.push(part);

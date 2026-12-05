@@ -777,10 +777,15 @@ worse than a refusal. ENOSYS and not ENOTSUP, because ENOSYS is already this fil
 operation a kind does not carry (`ftruncate`, `perform`). Closing it is a two-line `realpath`
 forward on `TmpFS`, beside its existing `readlink` forward.
 
-**CROSS-MOUNT TRAVERSAL IS NOT RESOLVED**, which is `resolveMount`'s existing rule and not a new one:
-a symlink on the OPFS volume whose target lands in another mount reaches ENOENT inside the VFS,
-because the walk happens in the filesystem that owns the link. **-ELOOP** is past `MAX_LINKS` (40),
-the VFS's own hop limit.
+**CROSS-MOUNT TRAVERSAL IS RESOLVED** (constraint 329, which was rewritten from the opposite
+claim). A symlink's ABSOLUTE target is a path in the whole namespace and is not the holding
+filesystem's to resolve: `src/fs/vfs.mjs` hands it back as `CrossMount` and `walkCrossings` in
+`src/fs/mounts.mjs` re-routes it through the mount table, so `realpath` through a link to `/usr/bin`
+answers `/usr/bin` by the lexical branch above. **-ELOOP** is past `MAX_LINKS` (40) — the VFS's own
+hop limit inside one filesystem, and the number of CROSSINGS the walk will make, which is what
+bounds a cycle no single filesystem can see. `rename` and `link` are the two calls that do not
+continue a crossing: they hold two paths where a walk restarts with one, so a crossing met inside
+them answers **-EXDEV**.
 
 `src/libos/syscall.mjs` has three stubs: `utimes(path, atimeNs, mtimeNs)` → 0 or -errno,
 `utimesNow(path)` → 0 or -errno, and `realpath(path)` → the canonical path **as a string**, or a

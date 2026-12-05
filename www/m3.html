@@ -76,7 +76,7 @@ globalThis.M3.proofs = {
   proc_list: null, proc_vanish: null, proc_files: null,
   provider_probe: null, usr_mount: null,
   trace_seq: null, trace_dropped: null,
-  mount_table: null, devices: null, readonly: null, tmpfs: null, regress: null,
+  mount_table: null, devices: null, readonly: null, tmpfs: null, crossmount: null, regress: null,
 }
 
 
@@ -448,6 +448,31 @@ async function main () {
         mounted: st.rows.some((r) => r.path === '/tmp'),
         writable: st.rows.some((r) => r.path === '/tmp' && !r.readOnly),
         notDurable: st.rows.some((r) => r.path === '/tmp' && !r.durable),
+      },
+    }
+
+    /* ------------------------- a symlink whose target is on another mount (329) -------------- */
+    /* THE CLAUSE A READER WOULD FEEL. The defect was reported by looking at the desktop: a
+     * shortcut to `/usr/bin` was a symlink, `ls /usr/bin` listed, and `ls` through the link
+     * answered ENOENT. `names` and `binNames` are the two listings, carried out so the evidence
+     * shows what a reader now sees rather than only that the section passed. */
+    const xm = await runPid(k, reader, 'crossmount', ['crossmount'])
+    say('crossmount: ' + xm.rows.length + ' calls, ' +
+      (xm.ok ? 'all ok' : 'failed: ' + xm.failed.join(', ')) +
+      '; /dev through a link: ' + (xm.names || []).join(' '))
+    P.crossmount = {
+      ok: !!xm.ok,
+      evidence: {
+        rows: xm.rows,
+        failed: xm.failed,
+        calls: xm.rows.length,
+        listedThroughLink: xm.names,
+        binListedThroughLink: xm.binNames,
+        // The crossing as a NUMBER: the device the link lives on, and the one its target is on.
+        devLinkLivesOn: xm.devHere,
+        devResolvedTo: xm.devThere,
+        devOfTargetDirect: xm.devWanted,
+        crossedDevice: xm.devThere !== xm.devHere && xm.devThere === xm.devWanted,
       },
     }
 

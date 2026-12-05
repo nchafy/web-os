@@ -607,6 +607,12 @@ class Control:
     #: and the dropped-record counter must go non-zero AND STILL BE DISPLAYED — which is why the
     #: "counter is displayed" label is in this control's HELD list and not its failed one.
     TRACE_TINY = "trace-tiny"
+    #: M3's cross-mount control (constraint 329). `src/fs/vfs.mjs` is served with its pre-fix
+    #: absolute-target branch back: a symlink's target resolved against the filesystem's OWN root,
+    #: so a link to `/usr/bin` or `/dev` answers ENOENT on the volume holding it. A served-bytes
+    #: fixture, because path resolution has no cfg hook and a flag that chose between two
+    #: resolution rules would BE a second resolver.
+    NO_CROSS_MOUNT = "no-cross-mount"
     #: M4's control. SIGPIPE stops being fatal under SIG_DFL, through the cfg.noSigpipe hook which
     #: deletes it from the kernel's fatal-default SET at boot — data, so the headline path carries
     #: one Set lookup either way and no control branch. `yes | head -1` must then HANG: head exits,
@@ -1008,6 +1014,13 @@ class Control:
     #: hands the next check a directory the product opens with 15 files in it. Inversion cannot
     #: close that clause: it would fire over a page that never built a tree at all.
     LEAVES_ITS_TREE = "leaves-its-tree"
+    #: M26's: `arrangeDrop` requires `dragged` again, and `dragged` is set only by a `startDrag`
+    #: that PUBLISHED a data object — so moving an icon becomes conditional on the icon having bytes
+    #: to offer. That is how it shipped, and it is why half a desktop's icons could not be dragged
+    #: anywhere while every other clause in `check_m14` was green. A served-bytes fixture over
+    #: `src/bin/files.mjs`, because `www/m14.html` parses no control parameter for it and a
+    #: product flag for "arrangements only work for files" would be a switch for a defect.
+    ARRANGE_NEEDS_BYTES = "arrange-needs-bytes"
     ONCE = "once"
 
 
@@ -1100,6 +1113,7 @@ CONTROL_RUNS = {
     Control.ARRANGE_LOOSE: ("arrange-holds-pixel",),
     Control.TIDY_MOVES_FILE: ("tidy-moves-file",),
     Control.LEAVES_ITS_TREE: ("leaves-its-tree",),
+    Control.ARRANGE_NEEDS_BYTES: ("arrange-needs-bytes",),
 }
 
 
@@ -3115,6 +3129,12 @@ M3_LABELS = (
     "tmpfs ok",
     "tmpfs /tmp is mounted writable and not durable",
     "tmpfs every call succeeded",
+    # A symlink whose target is on another mount (constraint 329).
+    "crossmount ok",
+    "crossmount every call succeeded",
+    "crossmount ls through a link lists the target",
+    "crossmount the resolved target is on the TARGET's device",
+    "crossmount ls through a link into /usr/bin lists its programs",
     # The review's findings, each as the syscalls that tripped it.
     "regress ok",
     "regress no finding reopened",
@@ -3166,6 +3186,7 @@ READ_M3 = """(() => {
     devices: one(P.devices),
     readonly: one(P.readonly),
     tmpfs: one(P.tmpfs),
+    crossmount: one(P.crossmount),
     regress: one(P.regress),
   }
 })()"""
@@ -3185,6 +3206,7 @@ M3_SHAPE = {
     "devices": (dict, type(None)),
     "readonly": (dict, type(None)),
     "tmpfs": (dict, type(None)),
+    "crossmount": (dict, type(None)),
     "regress": (dict, type(None)),
 }
 
@@ -3200,6 +3222,14 @@ _USR_404_FAILS = (
     "usr_mount ok",
     "usr_mount /usr is in the mount table",
     "usr_mount every manifest entry was read",
+    # THREE CROSS-MOUNT LABELS, and they belong to this control honestly rather than by widening:
+    # with the manifest replaced by one 404, `/usr` is not added to the mount table at all, so
+    # there is no `/usr/bin` for a link to reach and the program's own sweep records the miss.
+    # The cross-mount MECHANISM is measured against `/dev` for exactly this reason, so the three
+    # labels naming `/dev` and the device number hold under this control (constraint 329).
+    "crossmount ok",
+    "crossmount every call succeeded",
+    "crossmount ls through a link into /usr/bin lists its programs",
     "verdict is ok",
 )
 _TRACE_TINY_FAILS = (
@@ -4708,6 +4738,13 @@ M14_LABELS = (
     # THE SECOND OF THE TWO CHECKS §M25 item 6 OWED: an icon past the last cell used to be off
     # screen and unclickable, and bounding the grid by the listing is what removed it.
     "and every icon is reachable",
+    # M26. AND THE HALF OF THE GESTURE THE CLAUSES ABOVE COULD NOT SEE: every clause above drags a
+    # `.desktop` file, which is the only desktop row with bytes to offer, so an arrangement that
+    # needed a published data object passed all of them while two of the four shipped icons could
+    # not be moved at all. The precondition is its own clause.
+    "a drag of an icon with no bytes to offer opens no drag session",
+    "and it moves anyway, because an arrangement is a layout and not a transfer",
+    "and it takes the NEAREST free cell to where it was let go",
     # PROOF 8. The tray.
     "tray ok",
     "the tray clock advances",
@@ -6155,6 +6192,52 @@ def _m18_no_handler_table(source: pathlib.Path) -> pathlib.Path:
 
 def _m18_keysym_as_byte(source: pathlib.Path) -> pathlib.Path:
     return _patch_tree(source, "src/wm/winhost.mjs", _KEYSYM_CALL, _KEYSYM_AS_BYTE)
+
+
+# ======================================================================================
+# THE WORLD CONSTRAINT 329 RECORDS: a symlink resolved inside the filesystem that holds it.
+#
+# `VFS.#lookup`'s absolute-target branch, verbatim, and the pre-329 spelling put back — the target
+# spliced into the path and resolution continued against THIS filesystem's own root. It is the code
+# that was there, not an invention: `base = isAbsolute(target) ? this.rootIno : dirIno` followed by
+# the same splice every relative target still takes.
+#
+# A SERVED-BYTES FIXTURE (`repo_fixture`) AND NOT A BOOT KEY, for M18's and M19's reason: path
+# resolution has no `cfg` hook and must not grow one. A kernel flag that switched resolution between
+# two rules is a second resolver to keep in step, and the thing being proved is that there is one.
+#
+# WHAT IT MUST MOVE is the five `crossmount` labels and the verdict, and NOTHING in `tmpfs`,
+# `readonly` or `devices`: a link that stays inside its own tree still resolves, so a control that
+# also broke those would be describing a filesystem that had stopped working rather than one that
+# had stopped crossing.
+_CROSS_MOUNT = """        if (isAbsolute(target)) {
+          throw new CrossMount(joinPath(target, ...parts.slice(i + 1)), shown);
+        }"""
+_CROSS_MOUNT_INSIDE = """        if (isAbsolute(target)) {
+          const inside = this.#lookup(cred, splitPath(target), this.rootIno, {
+            depth: depth + 1, followFinal: true, shown: shown || target,
+          });
+          if (inside.ino === null) {
+            if (last) return inside;
+            throw new FsError("ENOENT", shown);
+          }
+          if (last) return { dirIno: inside.dirIno, name: inside.name, ino: inside.ino };
+          dirIno = inside.ino;
+          continue;
+        }"""
+
+_NO_CROSS_MOUNT_FAILS = (
+    "crossmount ok",
+    "crossmount every call succeeded",
+    "crossmount ls through a link lists the target",
+    "crossmount the resolved target is on the TARGET's device",
+    "crossmount ls through a link into /usr/bin lists its programs",
+    "verdict is ok",
+)
+
+
+def _m3_no_cross_mount(source: pathlib.Path) -> pathlib.Path:
+    return _patch_tree(source, "src/fs/vfs.mjs", _CROSS_MOUNT, _CROSS_MOUNT_INSIDE)
 
 
 #: `src/kernel/wins.mjs`'s hover-coalescing switch, verbatim, and the same declaration started in
@@ -8634,6 +8717,44 @@ def _m25_tidy_moves_file(source: pathlib.Path) -> pathlib.Path:
                        _TIDY_LANDED_ELSEWHERE)
 
 
+#: M26. `arrangeDrop`'s own guard, and the guard with the DATA PATH put back in it.
+#:
+#: `dragged` IS SET ONLY BY A `startDrag` THAT PUBLISHED, so adding it to this test makes an
+#: arrangement conditional on the dragged row having bytes to offer — which is exactly how it
+#: shipped and exactly what a desktop cannot satisfy: every row in `~/Desktop` is a `SKEL_LINKS`
+#: symlink (format 0 — `startDrag` refuses it by name, constraint 247) or a `.desktop` launcher.
+#: One line, and it is the defect rather than an approximation of it.
+_ARRANGE_GUARD = "    if (!arrangeable() || !name) return false;"
+_ARRANGE_GUARD_NEEDS_BYTES = "    if (!arrangeable() || !name || !dragged) return false;"
+
+
+def _m26_arrange_needs_bytes(source: pathlib.Path) -> pathlib.Path:
+    """An arrangement rides the data path again, so an icon with no bytes cannot be moved.
+
+    THE SERVED BYTES AND NOT A FLAG, for `_m25_tidy_moves_file`'s reason: `src/bin/files.mjs` has
+    no switch for it and must not grow one — "you can only rearrange icons that happen to be files"
+    is not a mode anybody would ship.
+    """
+    return _patch_tree(source, "src/bin/files.mjs", _ARRANGE_GUARD,
+                       _ARRANGE_GUARD_NEEDS_BYTES)
+
+
+#: What PUTTING THE ARRANGEMENT BACK ON THE DATA PATH must break, and the NARROWNESS is the whole
+#: finding: of `check_m14`'s expectations only the three M26 added move, because every other drag
+#: clause on that page drags a `.desktop` file — the one kind of desktop row with bytes to offer.
+#: `verdict is ok` goes with them, as it does for every control that turns a clause on that page.
+#:
+#: `a drag of an icon with no bytes to offer opens no drag session` HOLDS, and it is the clause that
+#: makes the other two readings rather than a restatement: the gesture still publishes nothing in
+#: this world, so what the control removes is the ARRANGEMENT and not the refusal.
+_ARRANGE_NEEDS_BYTES_FAILS = (
+    "mouse ok",
+    "and it moves anyway, because an arrangement is a layout and not a transfer",
+    "and it takes the NEAREST free cell to where it was let go",
+    "verdict is ok",
+)
+
+
 CONTROLS: Dict[str, NegativeControl] = {
     "no-isolation": NegativeControl(
         name="no-isolation",
@@ -9078,6 +9199,35 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "which a missing object does not remove",
             failed=_USR_404_FAILS,
             held=held_rest(M3_LABELS, _USR_404_FAILS),
+        )},
+    ),
+    "no-cross-mount": NegativeControl(
+        name="no-cross-mount",
+        why="The world constraint 329 recorded, put back as the bytes `src/fs/vfs.mjs` is served "
+            "as: a symlink's ABSOLUTE target resolved against the filesystem's own root instead of "
+            "being handed to whoever holds the mount table. It is the pre-fix code, not an "
+            "invention — the same splice every relative target still takes, with `this.rootIno` "
+            "as the base.\n"
+            "A SERVED-BYTES FIXTURE AND NOT A BOOT KEY: path resolution has no cfg hook and must "
+            "not grow one. A flag that switched resolution between two rules would BE a second "
+            "resolver, which is the thing the fix exists to avoid.\n"
+            "WHAT MUST BREAK: the five crossmount labels and the verdict. `ls` through a link to "
+            "`/dev` answers ENOENT — the measured symptom, reported at a real prompt on 2026-12-04 "
+            "as `ls: /home/nchafy/Desktop/Programs: ENOENT` — and the EROFS clauses go with it, "
+            "because a path that cannot be resolved cannot be refused for the right reason either. "
+            "WHAT MUST HOLD: `tmpfs`, `readonly`, `devices` and `mount_table`. A link that stays "
+            "inside its own tree still resolves, so a control that also moved those would be "
+            "describing a filesystem that had stopped working rather than one that had stopped "
+            "crossing.",
+        serve_kwargs={},
+        fixture=None,
+        repo_fixture=_m3_no_cross_mount,
+        expects={"m3": Expect(
+            Outcome.FAIL,
+            why="a link whose target is on another mount must answer ENOENT again, so the listing "
+                "clauses and the device clause fall while every in-tree path holds",
+            failed=_NO_CROSS_MOUNT_FAILS,
+            held=held_rest(M3_LABELS, _NO_CROSS_MOUNT_FAILS),
         )},
     ),
     "trace-tiny": NegativeControl(
@@ -11346,6 +11496,46 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "reader was only rearranging, and prunes the arrangement in the same step",
             failed=_TIDY_MOVES_FILE_FAILS,
             held=held_rest(M25_LABELS, _TIDY_MOVES_FILE_FAILS),
+        )},
+    ),
+    "arrange-needs-bytes": NegativeControl(
+        name="arrange-needs-bytes",
+        why="`arrangeDrop` in the SERVED copy of src/bin/files.mjs requires `dragged` again, and "
+            "`dragged` is set only by a `startDrag` that PUBLISHED a data object — so moving an "
+            "icon becomes conditional on the icon having bytes to offer.\n"
+            "IT IS THE DEFECT AS IT SHIPPED AND NOT A MODEL OF IT. The arrangement was taken from "
+            "the `WEV_DROP` the kernel delivers for a published drag, and a desktop is made of "
+            "rows that publish nothing: a `SKEL_LINKS` symlink has no format, so `startDrag` "
+            "refuses it by name (constraint 247 — a path offered under TEXT is the guess a typed "
+            "clipboard exists to refuse), no session opens, no drop arrives, and `arrangeDrop` is "
+            "never reached. MEASURED on the bare URL, one drag of each icon onto the same free "
+            "square: `Computer {lane:0} -> {lane:0}  sessions +0`, `Home {lane:1} -> {lane:1}  "
+            "sessions +0`, `Programs {lane:2} -> {lane:4}  sessions +1`, `Recycle Bin` moved. Two "
+            "of the four shipped icons could not be moved anywhere.\n"
+            "A SERVED-BYTES FIXTURE (`repo_fixture`) AND NOT A QUERY PARAMETER, for "
+            "`tidy-moves-file`'s reason: the program has no flag for it and must not grow one — "
+            "'arrangements work only for icons that happen to be files' is a defect rather than a "
+            "mode, and a flag nobody consumes is a green run over an unmodified world.\n"
+            "WHAT MUST BREAK, AND THE NARROWNESS IS THE FINDING: exactly the two M26 clauses, "
+            "plus `mouse ok` and the verdict. Every other drag clause on that page drags "
+            "`names[2]`, which is a `.desktop` file — `std.FORMAT_BY_EXT` maps the suffix to "
+            "`DOBJ_TEXT` — so the rubber band, the modifier-click, the launcher's own drag, its "
+            "snap to the nearest free cell, the no-two-stacked reading, the survival across a "
+            "redraw and the reachability sweep are ALL GREEN in this world. That is the shape the "
+            "defect shipped in and the reason no clause caught it.\n"
+            "WHAT MUST HOLD, AND IT IS THE ONE THAT MATTERS: `a drag of an icon with no bytes to "
+            "offer opens no drag session`. The gesture still publishes nothing here, so what this "
+            "control removes is the ARRANGEMENT and not the refusal — without that clause holding, "
+            "a world in which the icon merely became draggable-as-data would look the same.",
+        serve_kwargs={},
+        fixture=None,
+        repo_fixture=_m26_arrange_needs_bytes,
+        expects={"m14": Expect(
+            Outcome.FAIL,
+            why="a desktop whose icons cannot be moved is the gesture the owner reported as "
+                "broken; an arrangement is a layout and must not need a data object",
+            failed=_ARRANGE_NEEDS_BYTES_FAILS,
+            held=held_rest(M14_LABELS, _ARRANGE_NEEDS_BYTES_FAILS),
         )},
     ),
     "no-install": NegativeControl(
@@ -14121,7 +14311,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     name="m3",
     milestone="m3",
     controls=(Control.INVERT, Control.NO_ISOLATION, Control.PROC_CACHE, Control.USR_404,
-              Control.TRACE_TINY),
+              Control.TRACE_TINY, Control.NO_CROSS_MOUNT),
     labels=M3_LABELS,
     requires_isolation=True,
     root=Root.REPO,
@@ -14135,11 +14325,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     ready_timeout=180.0,
     refusal_expr="globalThis.M3 && globalThis.M3.state",
     refusal_want="aborted",
-    note="ten sections: the mount table and its device numbers; proof 1 as three sections — the "
+    note="eleven sections: the mount table and its device numbers; proof 1 as three sections — the "
          "listing, the killed pid's directory going, and the four per-pid files; proof 2 as the "
          "provider capability probe plus the /usr mount that depends on it; proof 3 as the known "
          "syscall sequence and the dropped-record counter; then the table and the read-only rule "
-         "observed from USERLAND through stat and through every mutation in turn. Every "
+         "observed from USERLAND through stat and through every mutation in turn; and `crossmount`, "
+         "a SYMLINK WHOSE TARGET IS ON ANOTHER MOUNT (constraint 329) — the listing a reader was "
+         "shown ENOENT for, the device number that says a crossing happened, the read-only mount "
+         "still refusing through the link, and a cycle built out of two one-hop crossings ending "
+         "in ELOOP rather than a hang. Every "
          "assertion is taken from inside a process worker through real syscalls — reading the "
          "generators on the kernel's own thread would prove they work and nothing about whether "
          "a process can reach them. "
@@ -14147,7 +14341,10 @@ def main(argv: Optional[List[str]] = None) -> int:
          "and the killed pid must linger; --negative usr-404 points the provider manifest at a "
          "missing object and the MOUNT must fail rather than serve an empty /usr; --negative "
          "trace-tiny builds the ring at 64 KiB and the dropped counter must go non-zero WHILE "
-         "STAYING VISIBLE, which is why the 'counter is displayed' label is held and not failed. "
+         "STAYING VISIBLE, which is why the 'counter is displayed' label is held and not failed; "
+         "--negative no-cross-mount serves `src/fs/vfs.mjs` with its pre-329 absolute-target "
+         "branch back, so a link to another mount answers ENOENT again and the five crossmount "
+         "labels fall while every in-tree path holds. "
          "--negative no-isolation must come out BROKEN: the kernel's SAB does not exist there, so "
          "nothing is mounted and no proof can be taken.",
 )
@@ -14170,7 +14367,7 @@ def check_m3(env: Env) -> None:
     # failing expectations rather than pass on an absent object.
     sections = ("mount_table", "proc_list", "proc_vanish", "proc_files", "provider_probe",
                 "usr_mount", "trace_seq", "trace_dropped", "devices", "readonly", "tmpfs",
-                "regress")
+                "crossmount", "regress")
     env.expect_that(
         "cell reported",
         all(got[name] is not None for name in sections),
@@ -14329,6 +14526,33 @@ def check_m3(env: Env) -> None:
     env.expect_that("tmpfs every call succeeded",
                     not (tm.get("failed") or []),
                     {"failed": tm.get("failed"), "calls": tm.get("calls")})
+
+    # ---- a symlink whose target is on another mount (constraint 329) ---------------------
+    # THE CLAUSE A READER WOULD FEEL IS THE LISTING. The defect was found by looking at a desktop:
+    # a shortcut to `/usr/bin` was a symlink, `ls /usr/bin` listed, and `ls` through the link
+    # answered ENOENT with every registered check green. So the listing is asserted BY NAME, and
+    # separately from the per-call sweep: "the section passed" would hold for a resolver that
+    # crossed and refused everything, and a names set cannot.
+    xm = ev("crossmount")
+    env.expect_that("crossmount ok", section_ok("crossmount"), xm.get("failed"))
+    env.expect_that("crossmount every call succeeded",
+                    not (xm.get("failed") or []),
+                    {"failed": xm.get("failed"), "calls": xm.get("calls")})
+    env.expect_that("crossmount ls through a link lists the target",
+                    set(["trace", "null"]) <= set(xm.get("listedThroughLink") or []),
+                    {"listed": xm.get("listedThroughLink")})
+    # THE CROSSING AS A NUMBER, and the one reading a resolver that merely found something cannot
+    # produce: st_dev is the mount table's own, so the target's device must be the target mount's
+    # and NOT the device the link lives on.
+    env.expect_that("crossmount the resolved target is on the TARGET's device",
+                    xm.get("crossedDevice") is True,
+                    {"linkLivesOn": xm.get("devLinkLivesOn"), "resolvedTo": xm.get("devResolvedTo"),
+                     "targetDirect": xm.get("devOfTargetDirect")})
+    # The reported gesture, against the mount it was reported on. `?usr_404` takes this one away
+    # and nothing else here, which is why it is its own label.
+    env.expect_that("crossmount ls through a link into /usr/bin lists its programs",
+                    set(["ls", "cat"]) <= set(xm.get("binListedThroughLink") or []),
+                    {"listed": xm.get("binListedThroughLink")})
 
     rg = ev("regress")
     env.expect_that("regress ok", section_ok("regress"), rg.get("failed"))
@@ -17307,7 +17531,8 @@ def check_m13(env: Env) -> None:
     name="m14",
     milestone="m14",
     controls=(Control.INVERT, Control.NO_ISOLATION, Control.NO_SNAP_HYSTERESIS,
-              Control.NO_WORKAREA, Control.NO_GROUP, Control.NO_ITEMS),
+              Control.NO_WORKAREA, Control.NO_GROUP, Control.NO_ITEMS,
+              Control.ARRANGE_NEEDS_BYTES),
     labels=M14_LABELS,
     requires_isolation=True,
     root=Root.REPO,
@@ -17562,6 +17787,27 @@ def check_m14(env: Env) -> None:
     # viewport test every aim on that page applies.
     env.expect_that("and every icon is reachable", mo.get("everyIconReachable") is True,
                     {"reach": mo.get("reach"), "grid": mo.get("grid")})
+    # ---- M26: AND AN ICON WITH NOTHING TO OFFER MOVES TOO -------------------------------------
+    #
+    # THE CLAUSES ABOVE ARE ABOUT A `.desktop` FILE, WHICH IS THE ONE KIND OF DESKTOP ROW THAT HAS
+    # BYTES. `std.FORMAT_BY_EXT` maps `.desktop` to `DOBJ_TEXT`, so `startDrag` publishes a data
+    # object for it and the arrangement could ride the `WEV_DROP` the kernel delivers. A row with no
+    # format publishes nothing and got no drop, so it could not be arranged at all — and the two
+    # `SKEL_LINKS` symlinks a desktop ships are exactly that. MEASURED on the bare URL with every
+    # clause above green: `Computer {lane:0} -> {lane:0}` and `Home {lane:1} -> {lane:1}`, both with
+    # the kernel opening no drag session, against `Programs {lane:2} -> {lane:4}` which moved. Half
+    # the shipped icons could not be moved and the whole suite was green.
+    #
+    # THE PRECONDITION IS ITS OWN CLAUSE AND COMES FIRST. `host.stats.drags` unchanged across the
+    # gesture is what says no data object existed for it; without that reading the two clauses after
+    # it would be a second copy of the drag above the moment `names[0]` gained a format.
+    env.expect_that("a drag of an icon with no bytes to offer opens no drag session",
+                    mo.get("bareDragOpenedNoSession") is True,
+                    {"bareIcon": mo.get("bareIcon")})
+    env.expect_that("and it moves anyway, because an arrangement is a layout and not a transfer",
+                    mo.get("bareDragMovedIt") is True, {"bareIcon": mo.get("bareIcon")})
+    env.expect_that("and it takes the NEAREST free cell to where it was let go",
+                    mo.get("bareTookNearestCell") is True, {"bareIcon": mo.get("bareIcon")})
 
     # ---- PROOF 8: the tray --------------------------------------------------------------------
     t = ev("tray")

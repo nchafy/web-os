@@ -1058,17 +1058,87 @@ async function proofMouse (k, host) {
   })
   evidence.reach = reach
   evidence.everyIconReachable = reach.length > 0 && reach.every((r) => r.reachable)
+
+  /* ---- AND AN ICON WITH NOTHING TO OFFER MOVES TOO (M26) ----
+   *
+   * THE DRAG ABOVE IS A `.desktop` FILE, WHICH IS THE EASY HALF AND WAS THE ONLY HALF.
+   * `std.FORMAT_BY_EXT` maps `.desktop` to `DOBJ_TEXT`, so that row HAS bytes to offer and
+   * `startDrag` publishes a data object for it — and the arrangement used to be taken from the
+   * `WEV_DROP` the kernel delivers for a published drag. A row with no format publishes nothing,
+   * gets no drop, and so could not be arranged at all. MEASURED on the bare URL with every
+   * expectation above green: `Computer {lane:0} -> {lane:0}` and `Home {lane:1} -> {lane:1}`, both
+   * with the kernel opening NO drag session, against `Programs {lane:2} -> {lane:4}` which moved.
+   * Two of the four shipped icons could not be moved and nothing here said so.
+   *
+   * THE PRECONDITION IS ASSERTED AND NOT ASSUMED. `host.stats.drags` is the kernel's count of
+   * sessions opened, so a gesture that leaves it UNCHANGED is one no data object existed for — and
+   * if `names[0]` ever became a row with bytes, this clause would go RED rather than pass as a
+   * second reading of the drag above. `bench/m26-desktop/probe.py` asserts the same precondition
+   * the same way, for the same reason.
+   *
+   * A MISSING CELL IS A RED CLAUSE AND NOT A THROWN PAGE, which is the rule `fromCell` above
+   * already follows. */
+  const bare = names[0]
+  const bareFrom = cellFor(bare)
+  const bareTaken = new Set(Object.values(spotsNow()).filter(Boolean))
+  const bareWant = allGridCells(geomOf())
+    .find((c) => !bareTaken.has(FILES_METRICS.cellKey(c)))
+  evidence.bareIcon = { name: bare, from: bareFrom, want: bareWant }
+  if (!bareFrom || !bareWant) {
+    evidence.bareIcon.why = !bareFrom
+      ? `the icon named ${bare} is drawn in no cell of the live grid`
+      : 'every cell holds an icon, so there is no empty square to drag onto'
+    evidence.bareDragOpenedNoSession = false
+    evidence.bareDragMovedIt = false
+    evidence.bareTookNearestCell = false
+  } else {
+    const dragsBefore = host.stats.drags | 0
+    const bareGrab = cellMid(desk, geomOf(), bareFrom, `the icon named ${bare}`)
+    const bareDrop = cellMid(desk, geomOf(), bareWant, `the empty cell for ${bare}`)
+    evidence.bareIcon.grab = bareGrab
+    evidence.bareIcon.dropAt = bareDrop
+    /* THE OCCUPANCY AS THE DROP WILL SEE IT, excluding the item being moved — which is exactly
+     * what `arrangeDrop` builds `taken` from, so `nearestFreeCell` is asked the program's own
+     * question rather than a restatement of it. */
+    const bareBefore = new Set(Object.entries(spotsNow())
+      .filter(([name]) => name !== bare)
+      .map(([, key]) => key)
+      .filter(Boolean))
+    await ask({ kind: 'press', name: 'bare-drag-press', at: bareGrab })
+    await ask({ kind: 'move', name: 'bare-drag-move', at: bareDrop })
+    await ask({ kind: 'release', name: 'bare-drag-release', at: bareDrop })
+    await sleep(160)
+    const bareRect = desk.surface.el.getBoundingClientRect()
+    const bareGeom = geomOf()
+    const bareLanded = cellOfItem(desk, bareGeom, bare)
+    const bareAsked = deskCellAtPoint(bareGeom, bareDrop.x - bareRect.left,
+      bareDrop.y - bareRect.top)
+    const bareOwed = bareAsked ? deskNearestFreeCell(bareGeom, bareAsked, bareBefore) : null
+    evidence.bareIcon.asked = bareAsked
+    evidence.bareIcon.owed = bareOwed
+    evidence.bareIcon.to = bareLanded
+    evidence.bareIcon.drags = { before: dragsBefore, after: host.stats.drags | 0 }
+    evidence.bareDragOpenedNoSession = (host.stats.drags | 0) === dragsBefore
+    evidence.bareDragMovedIt = Boolean(bareLanded) && !sameCell(bareLanded, bareFrom)
+    evidence.bareTookNearestCell = sameCell(bareLanded, bareOwed)
+  }
+
   evidence.ok = evidence.bandSelected && evidence.ctrlAdded === true && evidence.dragMovedIt
     && evidence.dropOnGrid === true && evidence.tookNearestCell === true
     && evidence.dropWasOffGrid === true && evidence.noneStacked === true
     && evidence.stayedPut && evidence.everyIconReachable
+    && evidence.bareDragOpenedNoSession === true && evidence.bareDragMovedIt === true
+    && evidence.bareTookNearestCell === true
   globalThis.M14.proofs.mouse = { ok: evidence.ok, evidence }
   say((evidence.ok ? 'ok  ' : 'BAD ') + 'mouse: band selected ' +
     JSON.stringify(evidence.afterBand) + ', meta-click ' + evidence.ctrlAdded +
     ', icon drag ' + evidence.dragMovedIt + ', on a cell ' + evidence.dropOnGrid +
     ' at ' + JSON.stringify(evidence.icon.to) + ' owed ' +
     JSON.stringify(evidence.icon.owed) + ' (nearest ' + evidence.tookNearestCell +
-    ', none stacked ' + evidence.noneStacked + ') and it stayed ' + evidence.stayedPut)
+    ', none stacked ' + evidence.noneStacked + ') and it stayed ' + evidence.stayedPut +
+    '; a bytes-less ' + bare + ' moved ' + evidence.bareDragMovedIt + ' to ' +
+    JSON.stringify(evidence.bareIcon.to) + ' with no drag session ' +
+    evidence.bareDragOpenedNoSession)
 }
 
 /* --------------------------------------------------------------------------------------------

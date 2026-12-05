@@ -443,6 +443,7 @@ row below rather than restate it.
 | What a modality means | `WMODAL_*` (scope) and `WMODE_*` (behaviour) in `src/abi.mjs`. Two axes, and a design with one cannot tell a tooltip from a save dialog |
 | Which bindings a process realm loses | `TARGETS` in `src/libos/lockdown.mjs`. A check enumerates it; `bench/m6-realm/program.mjs` MUST import it rather than list the names again |
 | The takers of the per-inode lock | the `withInode` docstring in `src/kernel/store.mjs`. `scripts/fsfuzz.py`'s `INODE_TAKERS` mirrors that list and lints against it |
+| WHERE A SYMLINK THAT LEAVES ITS FILESYSTEM IS CONTINUED | `CrossMount` in `src/fs/vfs.mjs` is the SIGNAL, `walkCrossings` in `src/fs/mounts.mjs` is the LOOP, and `atPath` in `src/kernel/calls.mjs` is the only driver (constraint 329). **A SYMLINK TARGET IS A PATH IN THE WHOLE NAMESPACE**, so a filesystem must not resolve an absolute one against its own root — `this.rootIno` is the namespace's root only for the mount at `/`, and for `/tmp` it names a different file that may well exist. The walk is in `src/fs/` and not the kernel because it is a total function over a path and a table, which keeps it inside `scripts/fsfuzz.py`'s gate; it calls no filesystem object itself, so `src/fs/` acquires no capability — `step` is the caller's, which is where the credential, the cwd and the read-only test stay. **THE READ-ONLY TEST IS INSIDE THE LOOP**: the mount that may refuse a write is the one the link POINTS AT. **`rename` and `link` do NOT continue a crossing and answer -EXDEV** — they hold two paths where a walk restarts with one — and `realpath` under `/tmp` is -ENOSYS before any filesystem is asked. The bound is `MAX_LINKS` crossings, the same constant bounding links followed inside one filesystem |
 | Where a provider request URL is built | `urlFor` in `src/kernel/providers.mjs`, and nowhere else |
 | The provider table | `PROVIDERS` in `src/kernel/providers.mjs`, as data |
 | What each check asserts, and its negative control | the check's own registration in `scripts/check.py`. Inversion is a per-check `Control.INVERT`, never a tuple maintained beside the checks |
@@ -458,7 +459,7 @@ row below rather than restate it.
 | Which program opens a FILE, and with what argv | `OPENS_FILES` + `openerForPath` in `src/libos/std.mjs`, beside `FORMAT_BY_EXT` and `ICON_BY_EXT` and userland's for their reason. It MOVED there from `src/bin/desktop.mjs` when M18 gave `files` an activation verb — the second reader is what justified the move, and a copy in `files` is how a `.rgba` comes to open in one program from the desktop and another from the file list. **The argv is part of the association**, not a caller's business: `imgview` wants `-f PATH` and `editor` a bare path. `null` and never a default, because launching an arbitrary program on unknown bytes is how a reader is shown a binary as text |
 | WHAT MARKS A FILE AS A SHORTCUT, and how much of one may be read | `DESKTOP_ENTRY_EXT = ".desktop"` and `DESKTOP_ENTRY_MAX = 4096` in `src/libos/std.mjs`, with `parseDesktopEntry` the one parser. **THE SUFFIX IS THE WHOLE TEST** — a desktop entry has no magic number and a `dirent` carries no type — and there are three readers (`src/bin/desktop.mjs` tests it twice, `src/bin/files.mjs` once), so a third spelling is how one of them comes to miss a `.DESKTOP`. **IT IS `Key=Value` UNDER `[Group]` AND NOT RFC822**, which is why it does not reuse `deb.parseControl`: a control stanza is `Key: value`, an entry is INI-shaped, they look alike in a listing and share no parser. `bench/m24-pkg/codec.mjs` asserts the refusal BOTH ways round. It returns `null` rather than throwing, for `openerForPath`'s reason — a menu reading a directory of entries must skip a bad one and keep going, and the spec says an entry of unknown `Type` "should be ignored" — with `why` on the result for a caller that wants to say which. The 4 KiB is a BOUND and not a format limit: a bigger file is refused `-EFBIG` into the same branch as an unparseable one, so the row keeps its filename |
 | WHICH ICON AN ENTRY'S `Icon=` NAMES | `ICON_BY_NAME` + `iconForName` in `src/libos/std.mjs`, beside `ICON_BY_EXT` and `iconForPath` for their reason. Eight freedesktop icon names onto `WICON_*`. **AN UNKNOWN NAME ANSWERS `null` AND NOT A GUESS**, so the caller falls back to the icon it would have had from the path rather than this table owning a second default — and an `Icon=` naming a PATH gets that fallback too. The Icon Theme Specification's real lookup (a theme, an inheritance chain, a size) is deliberately absent |
-| WHAT A NEW READER'S DESKTOP STARTS WITH | **TWO MECHANISMS SINCE M26, AND WHICH ONE A SHORTCUT USES IS DECIDED BY CONSTRAINT 328 AND MEASURED BY 329.** `SKEL_LINKS` in `src/bin/desktop.mjs` is the LOCATIONS, as symlinks it creates — `Computer` -> `/` and `Home` -> the session tree — and `SKEL_DESKTOP_DIR = "/usr/skel/Desktop"` in `src/libos/std.mjs` plus the `skel/Desktop/*` rows of `USR_ENTRIES` in `src/kernel/providerfs.mjs` is the LAUNCHERS, as `.desktop` files it copies — `programs.desktop` and `recycle-bin.desktop`. A symlink CANNOT be a manifest row: `src/kernel/synth.mjs`'s `lstat` throws EIO on a LINK node by design and `src/kernel/seed.mjs`'s `walkBase` refuses the WHOLE seed over one. And a launcher is not a stylistic leftover — `Programs` was made a symlink and drew a generic PAGE, because a symlink across a mount point does not resolve (329), while a symlink to the Bin would DANGLE on a fresh volume. **`scripts/check.py`'s `_landing_shortcuts` reads BOTH SETS**, and a derivation that read only the manifest would have passed over a desktop missing two icons. Linux's `/etc/skel`, and the shortcuts are FILES rather than published rows — which is what makes them renameable, deletable and real. **THE COPY IS ONCE AND THE GATE IS THE `mkdir`**: `src/bin/desktop.mjs` copies only when its own `mkdir` created the folder, so a reader who deletes a shortcut does not get it back on the next boot, which is constraint 28's rule at a smaller scale. It sits at the top of the base rather than under `share/` because it is install-media TEMPLATE data and not shared data; `/usr/skel` beside `/usr/share` is D40's "the session is a copy of the read-only base" said once more |
+| WHAT A NEW READER'S DESKTOP STARTS WITH | **TWO MECHANISMS SINCE M26, AND WHICH ONE A SHORTCUT USES IS DECIDED BY CONSTRAINT 328 AND MEASURED BY 329.** `SKEL_LINKS` in `src/bin/desktop.mjs` is the LOCATIONS, as symlinks it creates — `Computer` -> `/` and `Home` -> the session tree — and `SKEL_DESKTOP_DIR = "/usr/skel/Desktop"` in `src/libos/std.mjs` plus the `skel/Desktop/*` rows of `USR_ENTRIES` in `src/kernel/providerfs.mjs` is the LAUNCHERS, as `.desktop` files it copies — `programs.desktop` and `recycle-bin.desktop`. A symlink CANNOT be a manifest row: `src/kernel/synth.mjs`'s `lstat` throws EIO on a LINK node by design and `src/kernel/seed.mjs`'s `walkBase` refuses the WHOLE seed over one. And a launcher is not a stylistic leftover — `Programs` was made a symlink and drew a generic PAGE, because a symlink across a mount point did not resolve (329, **since fixed**; the row stays a launcher by choice), while a symlink to the Bin would DANGLE on a fresh volume. **`scripts/check.py`'s `_landing_shortcuts` reads BOTH SETS**, and a derivation that read only the manifest would have passed over a desktop missing two icons. Linux's `/etc/skel`, and the shortcuts are FILES rather than published rows — which is what makes them renameable, deletable and real. **THE COPY IS ONCE AND THE GATE IS THE `mkdir`**: `src/bin/desktop.mjs` copies only when its own `mkdir` created the folder, so a reader who deletes a shortcut does not get it back on the next boot, which is constraint 28's rule at a smaller scale. It sits at the top of the base rather than under `share/` because it is install-media TEMPLATE data and not shared data; `/usr/skel` beside `/usr/share` is D40's "the session is a copy of the read-only base" said once more |
 | WHICH PNG AN ICON ID IS DRAWN FROM, and where the artwork lives | `ICON_ART` + `ICON_ART_DIR = "/usr/icons"` and `iconArtPath(id)` in `src/libos/std.mjs`, beside `ICON_BY_NAME`, `ICON_BY_EXT` and `FORMAT_BY_EXT` and userland's for their reason: the kernel carries an icon ID and knows no names (D39). Eleven rows, one per `WICON_*`. **`scripts/mkicons.py` IS THE ARTWORK AND THE PNGs ARE ITS OUTPUT**, because a committed binary has no diff — `--check` re-renders and compares bytes, so a hand-edited asset is a failing gate and not a silent divergence. The LEAVES are the Icon Naming Specification's own names where the spec has one, and `ICON_BY_NAME`'s keys are the audit rather than a second list: the four that are not keys there — `generic`, `paint`, `editor`, `files` — are exactly the ids the spec does not name. **`/usr/icons` AND NOT `/usr/share/icons`**, which keeps the spec's NAME and moves the PLACE for `skel/`'s own measured reason: a directory under `share/` SHIFTS that listing, and `www/m10.html` drags a file out of it BY NAME while `www/m23.html` reads a thumbnail's pixels out of it BY CELL INDEX. **WHEN the artwork is drawn is `FILES_METRICS.ICON_ART_MIN` and not this table** |
 | WHETHER A ROW'S MARK IS ARTWORK OR TWO RECTANGLES | `ICON_ART_MIN = 48` in `src/bin/files.mjs`, exported on `FILES_METRICS`, and `iconOf(row)` is the one expression for WHICH icon a row has — `row.icon ?? std.iconForPath(...)`, which the context menu spelled and the renderer spelled nowhere, so every desktop icon was a notched page with the right id sitting unused on the row. **48 IS DERIVED FROM THE VIEW TABLE**: `view.icon` is 16 in Details, Small icons and List, and a `files` window in the DEFAULT mode creating NO data object is load-bearing — `www/m10.html` reads the kernel's global `DataMgr.bytes` as its proxy for "the drop's payload was released". It is a SEPARATE test from `view.thumbs`, because `DESKTOP_VIEW` declares `thumbs: false` and has a 48 px icon: the desktop is precisely the mode that wants artwork and not a picture of every file's own bytes. An artwork mark counts in `thumbs.drewIcons` and NOT as a third category, because `drewPictures + drewIcons === shownRows` is R26's fallback clause and is asserted elsewhere; `account.iconArt.drew` is the second reading |
 | ONE RETRY ON -EINTR | `unInterrupted` in `src/libos/std.mjs`. It was written out identically in SEVEN programs over 14 call sites — `files`, `desktop`, `editor`, `imgview`, `paint`, `winopen`, `term` — and `std.sessionDir` was the eighth caller and the one that earned the move, as a DEFECT: a first-syscall -EINTR read as "there is no home directory" sent every shell to the read-only base, measured. `-EINTR` is a NORMAL RETURN and not a verdict — `src/libos/syscall.mjs:200`'s entry check "INTERRUPTS rather than observes", so a pending signal bit answers it WITHOUT issuing the call |
@@ -734,13 +735,25 @@ Do not "fix" these. Each is load-bearing and each has a reason recorded.
   plain symlink, and `vfs.symlink` is the integrity-checked way to store a path here (309). So
   `Computer` -> `/` and `Home` -> the session tree are symlinks created by `SKEL_LINKS` under the
   once-only `mkdir` gate. **`Programs` IS NOT, and trying it is what produced constraint 329**: a
-  symlink across a mount point does not resolve, `ls ~/Desktop/Programs` answered ENOENT, and the
-  desktop drew a generic page with every check green. **The Recycle Bin is not either**: the Bin is
+  symlink across a mount point did not resolve, `ls ~/Desktop/Programs` answered ENOENT, and the
+  desktop drew a generic page with every check green. **329 IS A FIXED DEFECT NOW — resolution
+  crosses mounts** (`CrossMount` in `src/fs/vfs.mjs`, `walkCrossings` in `src/fs/mounts.mjs`,
+  `atPath` in `src/kernel/calls.mjs`), so `Programs` is a launcher by choice and making it a symlink
+  is its own slice: the icon, `_landing_shortcuts` and the Firefox gate move together.
+  **The Recycle Bin is not either**: the Bin is
   created by the first delete, so the link would DANGLE on a fresh volume, and its path cannot be
   imported by `desktop` anyway (`PROGRAM_IMPORTS`). Neither leftover is laziness — each is a
   measured reason, recorded where a reader meets it. (328, 329)
 - **A DESKTOP ICON IS A PNG DECODED IN THE PROCESS, AND THE SHELL'S SVG IS A SECOND RENDERING OF THE SAME ELEVEN SUBJECTS.** That is the cost and it is recorded rather than hidden: `src/wm/icons.mjs` goes on drawing them as vectors for the taskbar, the start menu and the jump lists, where a DOM renderer wants one. A process cannot emit SVG — the display list has `DL_FILL_RECT`, `DL_TEXT` and `DL_BLIT` and no path op — so once the desktop became a `files` process (D43) the only route from artwork to a row was PIXELS, and M25's switchover silently fell back to `glyph()`'s two rectangles. It REPLACES a worse duplicate rather than adding one: `glyph()` was already a second, cruder drawing of the folder and the page, and it is still the fallback below `ICON_ART_MIN`. `scripts/mkicons.py` keeps the two renderings one design by transcribing `icons.mjs`' own 48-unit coordinates. **Rejected:** fill-rect art in the process (256 ops where a blit is one), and letting the shell draw over the process's canvas, which `WinHost.#surface`'s own docstring forbids and which partly reverts D43. (317, 319, D42)
 - **The home directory is ENSURED on every writable boot, and that is not a reseed.** Constraint 28 forbids installing the base over a tree a reader has edited; `ensureHome` installs NOTHING — it creates a name and stops, and leaves a home that is already there exactly as it is, empty included. It runs inside the `cfg.noSeed` branch's `else` and not behind a test of its own, because `--negative no-seed` is the declared world with NO SESSION TREE and an empty home created there would make `std.sessionDir` answer `home: true` over a tree with nothing in it. **After the seed and never before it**, and the margin is one entry: measured over the real `src/fs/vfs.mjs`, `rename` onto an EMPTY existing directory is ALLOWED and onto a NON-EMPTY one it is ENOTEMPTY.
+- **`rename` AND `link` ANSWER -EXDEV FOR A PATH THAT CROSSES A MOUNT BY SYMLINK, WHERE EVERY OTHER
+  CALL FOLLOWS IT.** It reads like the one call the fix forgot. A crossing restarts resolution with
+  ONE path, and these hold two: a restart that moved the mount under `from` while `to` kept the rel
+  it was resolved for would edit a directory nobody named, so the crossing is left to fall out as
+  `CrossMount`'s own code. -EXDEV is already this call's answer for two paths on two mounts and is
+  true of the gesture unless both ends cross to the same mount. `mv ~/Desktop/Programs/a b` is
+  therefore EXDEV where the narrower EROFS would be the better reason; what it is NOT is a rename
+  applied to the wrong tree. (329)
 - **A credential is an argument on every path call, not instance state.** Otherwise every process
   shares one identity and the mode bits are decoration. (29)
 - **A clipboard payload and a drag payload are KERNEL-OWNED, and a process holds an fd.** Both
@@ -1160,6 +1173,17 @@ bench/m6-realm/controls.py          # and three mutations of it, scored on which
 bench/m6-realm/csp-probe.py         # WHERE a policy must be delivered, measured not assumed
 scripts/serve.py --no-csp           # omit the process realm's policy, to prove a check fails
 scripts/fsfuzz.py                   # the fs codecs under Node + 10k torn journals (no browser)
+                                  # 151 host tests, 22 of them CROSS-MOUNT SYMLINKS (329):
+                                  # real VFS instances and a real mount table, a chain of 40
+                                  # crossings resolving and 41 answering ELOOP, a cycle that
+                                  # no single filesystem can see, and the WRONG ANSWER the
+                                  # design avoids — an absolute target on a mount below `/`
+                                  # resolved against that mount's own root
+scripts/check.py --only m3          # ...and the same question through real syscalls: m3's
+                                  # `crossmount` section, 33 calls from inside a process
+scripts/check.py --negative no-cross-mount  # ...and the world constraint 329 recorded, as the
+                                  # bytes src/fs/vfs.mjs is served as: 6 red, 54 intact, and
+                                  # `ls` through a link answers ENOENT again
 scripts/check_links.py              # every path reference in the authored docs resolves
 scripts/check_practices.py          # docs/PRACTICES.md can be PRUNED: every rule carries an
                                   # incident and a staleness test
@@ -1387,17 +1411,28 @@ scripts/check.py --negative tidy-moves-file  # ...and a tidy that MOVED the file
 scripts/check.py --negative leaves-its-tree  # ...and the one control in this suite aimed at the
                                   # HARNESS: the proof KEEPS its fixture in the shared session tree.
                                   # 1 / 32, and the narrowness is the declaration to check first
+scripts/check.py --negative arrange-needs-bytes  # M26: the ARRANGEMENT BACK ON THE DATA PATH, so
+                                  # an icon with no bytes to offer cannot be moved. 4 / 56 on m14,
+                                  # and the narrowness IS the finding — every other drag clause on
+                                  # that page drags a `.desktop` file, the one desktop row with
+                                  # bytes, so it was green while HALF THE SHIPPED ICONS could not be
+                                  # dragged anywhere. `a drag of an icon with no bytes to offer
+                                  # opens no drag session` HOLDS, which is what makes the two
+                                  # clauses it moves readings of the ARRANGEMENT and not the refusal
 python3 bench/m26-desktop/probe.py  # THE BARE URL, LOOKED AT: are the icons PICTURES, is `~` the
                                   # home, does a file touched at a real prompt appear, DOES THE
-                                  # WALLPAPER SHOW BETWEEN THE ICONS, and does a DRAG of one leave
-                                  # the desktop alive? 13 of 13. It exists because the whole suite
-                                  # was green through SEVEN defects a reader saw by opening the page
-                                  # (docs/PRACTICES.md P12)
+                                  # WALLPAPER SHOW BETWEEN THE ICONS, does a DRAG of one leave the
+                                  # desktop alive, AND DOES THE ICON GO WHERE IT WAS PUT? 15 of 15.
+                                  # It exists because the whole suite was green through SEVEN
+                                  # defects a reader saw by opening the page (docs/PRACTICES.md P12)
+                                  # — and then through an EIGHTH: the icon not moving at all
 python3 bench/m26-desktop/probe.py --control no-icon-art  # ...the world M25 shipped: `row.icon`
                                   # resolved and read by nothing, so every mark is a notched page.
                                   # Moves EXACTLY `iconsArePictures` and `iconsDiffer`
 python3 bench/m26-desktop/probe.py --control no-dir-poll  # ...and the desktop that notices nothing
-                                  # until F5. Moves EXACTLY `touchedFileAppears`
+                                  # until F5. Moves `touchedFileAppears` AND
+                                  # `theArrangementSurvivedARelist`, because the poll is the only
+                                  # re-list this probe can drive — `scripts/cdp.py`'s KEYS has no F5
 python3 bench/m26-desktop/probe.py --control opaque-paper  # ...and the PROGRAM filling its paper
                                   # over the wallpaper: moves `theDesktopPaintsNoPaper` AND
                                   # `theWallpaperShowsThrough`
@@ -1408,9 +1443,15 @@ python3 bench/m26-desktop/probe.py --control opaque-canvas  # ...and the SKIN's 
                                   # spread than the gradient it hid (50.0 against 17.8)
 python3 bench/m26-desktop/probe.py --control fatal-refusal  # ...and a refused drag writing
                                   # `account.why`, which is the event loop's EXIT condition: the
-                                  # desktop process dies on the gesture. Moves EXACTLY
-                                  # `theDesktopSurvivesARefusedDrag` and `theDesktopStillTakesInput`
-python3 bench/m26-desktop/probe.py --prove-failure  # ...all five at once; exit 0 when the proof
+                                  # desktop process dies on the gesture. Moves FOUR: the two drag
+                                  # clauses and both arrangement clauses, which are unmeasurable
+                                  # once the process is gone — declared, not tolerated
+python3 bench/m26-desktop/probe.py --control arrange-needs-bytes  # ...and the ARRANGEMENT BACK ON
+                                  # THE DATA PATH: `arrangeDrop` requires `dragged`, which only a
+                                  # PUBLISHED drag sets, so an icon with no bytes cannot be moved.
+                                  # Moves EXACTLY the two arrangement clauses and leaves THIRTEEN
+                                  # green, which is the shape the defect shipped in
+python3 bench/m26-desktop/probe.py --prove-failure  # ...all six at once; exit 0 when the proof
                                   # SUCCEEDED, which is `scripts/check.py`'s own convention
 scripts/mkicons.py                  # WRITE THE ELEVEN ICONS. The shapes live in this file and the
                                   # PNGs are its output, because a committed binary has no diff

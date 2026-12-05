@@ -146,16 +146,21 @@ export const USR_ENTRIES = Object.freeze([
    * path's one definition is in that program, which `src/bin/desktop.mjs` cannot import
    * (`PROGRAM_IMPORTS`). Both reasons are in `SKEL_LINKS`' own header.
    *
-   * **AND `programs.desktop` STAYS TOO, FOR A REASON THAT WAS MEASURED AFTER IT HAD BEEN DELETED.**
+   * **AND `programs.desktop` STAYS TOO, THOUGH THE REASON IT STAYED HAS SINCE BEEN REMOVED.**
    * It was made a symlink to `/usr/bin` and the icon came out as a generic PAGE on the real
-   * desktop. At a real prompt: the link exists (`lrwxrwxrwx ... 8 Programs`) and `ls
-   * ~/Desktop/Programs` answers **ENOENT** while `ls /usr/bin` lists. **A SYMLINK WHOSE TARGET
-   * CROSSES A MOUNT POINT DOES NOT RESOLVE IN THIS ABI** (constraint 329): `/usr` is
-   * `provider /usr ro dev=5` in `/proc/mounts` and the link lives on `opfs / rw dev=1`, and
-   * `src/fs/vfs.mjs` splices a target back into the path and keeps resolving INSIDE ITS OWN TREE,
-   * where `/usr/bin` does not exist. `Computer` -> `/` and `Home` -> the session tree both stay on
-   * dev 1 and both resolve, which is why only this one was wrong — and why LOOKING at the desktop
-   * is what found it (`docs/PRACTICES.md` P12).
+   * desktop. At a real prompt: the link existed (`lrwxrwxrwx ... 8 Programs`) and `ls
+   * ~/Desktop/Programs` answered **ENOENT** while `ls /usr/bin` listed, because `src/fs/vfs.mjs`
+   * spliced a target back into the path and kept resolving INSIDE ITS OWN TREE, where `/usr/bin`
+   * does not exist. `Computer` -> `/` and `Home` -> the session tree both stay on dev 1 and both
+   * resolved, which is why only this one was wrong — and why LOOKING at the desktop is what found
+   * it (`docs/PRACTICES.md` P12).
+   *
+   * **RESOLUTION CROSSES MOUNTS NOW** (constraint 329, rewritten as a fixed defect): an absolute
+   * target is handed to `walkCrossings` and re-routed through the mount table, so a symlink to
+   * `/usr/bin` lists `/usr/bin`. **SO THIS ROW IS A LAUNCHER BY CHOICE AND NO LONGER BY
+   * NECESSITY**, and making it a symlink is a separate change to what the desktop ships rather
+   * than a consequence of the filesystem: it needs the icon, the Firefox gate and `check_landing`
+   * looked at together, and this file's three remaining entries are not that slice's subject.
    *
    * A FIFTH TOP-LEVEL DIRECTORY AND NOT A ROW UNDER `share/`, AND THE REASON IS MEASURED. In
    * `share/` it costs `/usr/share` a listing row, and that directory is sampled by two registered

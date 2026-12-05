@@ -5,7 +5,7 @@
 // I/O; nothing here calls them, and awaiting one fires the purity lint. The drivers are not here —
 // `/proc`, `/dev` and `/usr` read live state, so they live in src/kernel/.
 
-import { FsError, isAbsolute, normalize, splitPath } from "./vfs.mjs";
+import { CrossMount, FsError, MAX_LINKS, isAbsolute, normalize, splitPath } from "./vfs.mjs";
 
 export const MNT_RO = 1;
 
@@ -112,4 +112,40 @@ export class MountTable {
   readOnlyAt(path) {
     return this.resolve(path).mount.readOnly;
   }
+}
+
+/**
+ * Run `step` at the mount that finally owns `path`, FOLLOWING SYMLINKS ACROSS MOUNT POINTS
+ * (constraint 329).
+ *
+ * `step(at, abs)` is called with `MountTable.resolve`'s answer and the absolute path it answered
+ * for. If the filesystem it reaches throws `CrossMount` — resolution met a link whose target is a
+ * path in the whole namespace rather than in that filesystem's tree — the target is re-routed
+ * through the table and `step` runs again at whichever mount now owns it. A link to `/usr/bin`
+ * therefore lists `/usr/bin`, where the walk used to answer ENOENT on the volume holding the link.
+ *
+ * IT IS HERE AND NOT IN THE KERNEL BECAUSE IT IS A TOTAL FUNCTION OVER A PATH AND A TABLE, which
+ * is this module's whole reason for being in src/fs/: `node bench/fs-fuzz/hosttest.mjs` drives it
+ * against real VFS instances in milliseconds with no browser. It calls no filesystem object itself
+ * — `step` is the caller's, so the read-only rule, the credential and the journal stay the
+ * kernel's — and so this file still holds no capability.
+ *
+ * THE BOUND IS `MAX_LINKS` CROSSINGS, which is the same constant bounding the links followed
+ * inside one filesystem (`VFS.#lookup`). A cycle built out of absolute links spends one crossing
+ * per hop and is refused ELOOP; one built inside a single tree is refused by that filesystem. The
+ * two together are what make a cross-mount cycle terminate, and a cycle is indistinguishable from
+ * a very long chain, so a limit is the only honest answer.
+ */
+export function walkCrossings(table, path, step) {
+  let abs = path;
+  for (let crossings = 0; crossings <= MAX_LINKS; crossings += 1) {
+    const at = table.resolve(abs);
+    try {
+      return step(at, abs);
+    } catch (error) {
+      if (!(error instanceof CrossMount)) throw error;
+      abs = error.at;
+    }
+  }
+  throw new FsError("ELOOP", path);
 }

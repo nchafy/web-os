@@ -31,7 +31,7 @@ import { errnoOfFsError } from "./store.mjs";
 import {
   DIR, FILE, LINK, NAME_MAX, isAbsolute, joinPath, normalize,
 } from "../fs/vfs.mjs";
-import { FS_PROC, FS_DEV, FS_PROVIDER } from "../fs/mounts.mjs";
+import { FS_PROC, FS_DEV, FS_PROVIDER, walkCrossings } from "../fs/mounts.mjs";
 import { ZOMBIE, RUNNING, dropCaps } from "./table.mjs";
 
 /** A handler that will reply later, by calling k.reply() itself. */
@@ -127,21 +127,28 @@ function writeStat(p, info, dev = 0) {
  * flush points are fsync, snapshot and idle. `freed`, the inode whose last link went, is reclaimed
  * AFTER the op is journalled: a blob deleted ahead of the record that unlinks it reappears after
  * replay with nothing behind it.
+ *
+ * THE READ-ONLY TEST IS INSIDE THE WALK, which is what keeps a read-only mount read-only THROUGH A
+ * LINK (constraint 329): the mount a crossing lands on is the one that may refuse, not the one the
+ * link lives on. Tested before the walk, `mkdir ~/Desktop/Programs/x` would have been admitted by
+ * the writable volume holding the link and then refused by the provider's own `mutErrno` — the
+ * right answer by luck, and EROFS from the wrong authority.
  */
 function metaOp(p, k, path, decide) {
   if (!k.store || !k.store.vfs) return -EIO;
-  const at = resolveMount(p, k, path);
-  if (typeof at === "number") return at;
-  if (mountReadOnly(k, at.mount)) return -EROFS;
-  let op;
-  try {
-    op = decide(at.mount.fs, at.rel, credOf(p));
-  } catch (error) {
-    return errnoOfFsError(error);
-  }
+  return atPath(p, k, path, (mount, rel) => mountOp(p, k, mount,
+    () => decide(mount.fs, rel, credOf(p))));
+}
+
+/** A mutation at an ALREADY RESOLVED mount, which is what `twoPathOp` shares with `metaOp` and the
+ *  reason this is a function rather than four lines inside one: two paths cannot be walked by a
+ *  walk that restarts with one. */
+function mountOp(p, k, mount, decide) {
+  if (mountReadOnly(k, mount)) return -EROFS;
+  const op = decide();
   // A mount with no durable state has nothing to journal: journaling a tmpfs mkdir would append a
   // record describing the OPFS volume, and replay would invent the directory there.
-  if (!at.mount.durable) return 0;
+  if (!mount.durable) return 0;
   // `null` is a legal no-op: rename of a name onto itself. POSIX says that succeeds.
   if (op === null) return 0;
   const { freed, ...record } = op;
@@ -157,20 +164,17 @@ function metaOp(p, k, path, decide) {
 /** A metadata read: no journal, no await, so it answers on the dispatch thread. */
 function metaRead(p, k, path, read) {
   if (!k.store || !k.store.vfs) return -EIO;
-  const at = resolveMount(p, k, path);
-  if (typeof at === "number") return at;
-  try {
-    return read(at.mount.fs, at.rel, credOf(p), at.mount);
-  } catch (error) {
-    return errnoOfFsError(error);
-  }
+  return atPath(p, k, path, (mount, rel) => read(mount.fs, rel, credOf(p), mount));
 }
 
 /**
  * A process-supplied path to the filesystem that owns it; the one place the mount table is read.
  * The path is made absolute against the cwd FIRST, then the mount is resolved: the other order asks
- * which filesystem owns `../x`. A symlink is resolved INSIDE the filesystem holding it, so one on
- * the OPFS volume pointing into `/proc` reaches ENOENT — cross-mount traversal is not implemented.
+ * which filesystem owns `../x`.
+ *
+ * IT PICKS THE MOUNT LEXICALLY AND FOLLOWS NO LINK. Resolution that crosses a mount point is
+ * `atPath`; this is the half `rename` and `link` use, because those two must land on ONE mount and
+ * a crossing is what tells them they do not (`twoPathOp`).
  */
 export function resolveMount(p, k, path) {
   const table = k.mounts;
@@ -182,13 +186,38 @@ export function resolveMount(p, k, path) {
   } catch (error) {
     return errnoOfFsError(error);
   }
-  // THE ROOT MOUNT GETS THE PATH AS GIVEN, with `..` intact, because it is the only filesystem that
-  // resolves `..` against the real parent and follows symlinks first — which is what makes
-  // `stat("/missing/../x")` an ENOENT. `MountTable.resolve` must normalize LEXICALLY to pick the
-  // mount, and handing that string on pops `..` textually and loses both. The other mounts have no
-  // symlinks, so for them the lexical answer IS the answer.
-  if (at.mount.path === "/") return { mount: at.mount, rel: abs };
-  return at;
+  return { mount: at.mount, rel: relFor(at, abs) };
+}
+
+/**
+ * THE ROOT MOUNT GETS THE PATH AS GIVEN, with `..` intact, because it is the only filesystem that
+ * resolves `..` against the real parent and follows symlinks first — which is what makes
+ * `stat("/missing/../x")` an ENOENT. `MountTable.resolve` must normalize LEXICALLY to pick the
+ * mount, and handing that string on pops `..` textually and loses both. The other mounts hold no
+ * symlinks (`src/kernel/synth.mjs` throws EIO on a LINK node by design), so for them the lexical
+ * answer IS the answer.
+ */
+function relFor(at, abs) {
+  return at.mount.path === "/" ? abs : at.rel;
+}
+
+/**
+ * Run `body(mount, rel)` at the mount that finally owns `path`, FOLLOWING SYMLINKS ACROSS MOUNT
+ * POINTS (constraint 329). The walk is `walkCrossings` in src/fs/mounts.mjs; what is here is the
+ * half that cannot be: the caller's cwd, the credential, and the errno a refusal becomes.
+ *
+ * A `CrossMount` that escapes — a path operation that reaches a filesystem without coming through
+ * here — answers -EXDEV and not -EIO, so a missed call site names the path's device rather than
+ * blaming the disk. `twoPathOp` is the one that escapes on purpose.
+ */
+export function atPath(p, k, path, body) {
+  const table = k.mounts;
+  if (!table) return -EIO;
+  try {
+    return walkCrossings(table, absoluteOf(p, path), (at, abs) => body(at.mount, relFor(at, abs)));
+  } catch (error) {
+    return errnoOfFsError(error);
+  }
 }
 
 /** Absolute against the caller's cwd. NOT normalized: see `resolveMount`. */
@@ -227,8 +256,19 @@ function dirRead(p, k, d, read) {
   }
 }
 
-/** `rename` and `link`: two paths that must land on ONE mount, else EXDEV. The VFS's rename is a
- *  metadata edit and could not express a cross-mount copy-plus-unlink. */
+/**
+ * `rename` and `link`: two paths that must land on ONE mount, else EXDEV. The VFS's rename is a
+ * metadata edit and could not express a cross-mount copy-plus-unlink.
+ *
+ * THESE TWO DO NOT FOLLOW A LINK ACROSS A MOUNT, AND THAT IS A REFUSAL RATHER THAN AN OVERSIGHT
+ * (constraint 329). A walk restarts with ONE path; these hold two, and a restart that moved the
+ * mount under `from` while `to` kept the rel it was resolved for would edit a directory nobody
+ * named. So a crossing met inside `fs.rename` is left to fall out as its own code — -EXDEV, "a
+ * path that left its device", which is already this call's answer for two paths on two mounts and
+ * is true of the gesture: a path reached through a crossing link is on another filesystem unless
+ * both ends cross to the same one. `mv ~/Desktop/Programs/a b` is therefore EXDEV where the
+ * narrower EROFS would be the better reason; what it is NOT is a rename applied to the wrong tree.
+ */
 function twoPathOp(p, k, paths, decide) {
   if (!k.store || !k.store.vfs) return -EIO;
   const a = resolveMount(p, k, paths[0]);
@@ -236,7 +276,11 @@ function twoPathOp(p, k, paths, decide) {
   const b = resolveMount(p, k, paths[1]);
   if (typeof b === "number") return b;
   if (a.mount !== b.mount) return -EXDEV;
-  return metaOp(p, k, paths[1], (fs, rel, cred) => decide(fs, a.rel, b.rel, cred));
+  try {
+    return mountOp(p, k, b.mount, () => decide(b.mount.fs, a.rel, b.rel, credOf(p)));
+  } catch (error) {
+    return errnoOfFsError(error);
+  }
 }
 
 const HANDLERS = {};
@@ -288,27 +332,34 @@ HANDLERS.open = (p, k) => {
   if (access === 3) return -EINVAL;
   const wantW = access === O_WRONLY || access === O_RDWR;
   const wantR = access === O_RDONLY || access === O_RDWR;
-  const at = resolveMount(p, k, path);
-  if (typeof at === "number") return at;
-  /* A READ-ONLY MOUNT REFUSES A WRITE, WITH ONE DECLARED EXCEPTION THE FILESYSTEM NAMES. `/dev`
-   * is read-only and `/dev/null` has to take a write anyway; the rule stays here and the exception
-   * is the filesystem's to declare, because "which of my rows is a sink" is not something this
-   * call site can know. See `SynthFS.isSink`. */
-  const sinkRow = typeof at.mount.fs.isSink === "function" && at.mount.fs.isSink(at.rel);
-  if (((flags & O_CREAT) || wantW) && !sinkRow && mountReadOnly(k, at.mount)) return -EROFS;
-  let decision;
-  try {
-    decision = at.mount.fs.openDecision(credOf(p), at.rel, {
-      create: (flags & O_CREAT) !== 0,
-      excl: (flags & O_EXCL) !== 0,
-      wantR, wantW,
-      dirOk: (flags & O_DIRECTORY) !== 0,
-      followFinal: (flags & O_NOFOLLOW) === 0,
-      mode,
-    });
-  } catch (error) {
-    return errnoOfFsError(error);
-  }
+  /* THE MOUNT AND THE DECISION ARE TAKEN TOGETHER, INSIDE THE CROSSING WALK, and only the two of
+   * them come back out (constraint 329). `openDecision` is what follows the symlinks, so it is the
+   * call that can land on another mount — and everything below reads `at.mount`, so resolving the
+   * mount before the decision would describe the filesystem the link lives on while the decision
+   * describes the one it points at. The read-only test is in here for the same reason. */
+  const got = atPath(p, k, path, (mount, rel) => {
+    /* A READ-ONLY MOUNT REFUSES A WRITE, WITH ONE DECLARED EXCEPTION THE FILESYSTEM NAMES. `/dev`
+     * is read-only and `/dev/null` has to take a write anyway; the rule stays here and the exception
+     * is the filesystem's to declare, because "which of my rows is a sink" is not something this
+     * call site can know. See `SynthFS.isSink`. */
+    const sinkRow = typeof mount.fs.isSink === "function" && mount.fs.isSink(rel);
+    if (((flags & O_CREAT) || wantW) && !sinkRow && mountReadOnly(k, mount)) return -EROFS;
+    return {
+      mount,
+      rel,
+      decision: mount.fs.openDecision(credOf(p), rel, {
+        create: (flags & O_CREAT) !== 0,
+        excl: (flags & O_EXCL) !== 0,
+        wantR, wantW,
+        dirOk: (flags & O_DIRECTORY) !== 0,
+        followFinal: (flags & O_NOFOLLOW) === 0,
+        mode,
+      }),
+    };
+  });
+  if (typeof got === "number") return got;
+  const at = { mount: got.mount, rel: got.rel };
+  const { decision } = got;
   // A tmpfs description is answered on the dispatch thread: no journal, no blob, nothing to await.
   if (decision.tmpfs) {
     const d = {
@@ -727,15 +778,13 @@ HANDLERS.truncate = (p, k) => {
   if (!k.store || !k.store.vfs) return -EIO;
   // `truncate` resolves its own path rather than going through metaOp, so the mount lookup is made
   // here by hand: without it `truncate("/proc/1/status")` answers ENOENT about a readable file.
-  const at = resolveMount(p, k, path);
-  if (typeof at === "number") return at;
-  if (mountReadOnly(k, at.mount)) return -EROFS;
-  let decision;
-  try {
-    decision = at.mount.fs.openDecision(credOf(p), at.rel, { wantW: true });
-  } catch (error) {
-    return errnoOfFsError(error);
-  }
+  // `HANDLERS.open`'s rule applies — the decision is taken inside the crossing walk, because it is
+  // the call that follows the link and so the call that chooses the mount (constraint 329).
+  const decision = atPath(p, k, path, (mount, rel) => {
+    if (mountReadOnly(k, mount)) return -EROFS;
+    return mount.fs.openDecision(credOf(p), rel, { wantW: true });
+  });
+  if (typeof decision === "number") return decision;
   /* A GENERATED FILESYSTEM REACHES HERE FOR EXACTLY ONE ROW NOW. `openDecision` with `wantW` used
    * to throw on all of them, which made this guard unreachable and said so; `/dev/null` is a sink
    * and takes a write-open, so `truncate("/dev/null")` arrives here and is refused — correctly,
@@ -817,9 +866,15 @@ const LEXICAL_REALPATH = Object.freeze([FS_PROC, FS_DEV, FS_PROVIDER]);
  * walk · ELOOP more than `MAX_LINKS` hops · ENOSYS a mount that can hold a symlink and has no
  * canonicalizer · EOVERFLOW a canonical path past MAX_INLINE.
  *
- * CROSS-MOUNT TRAVERSAL IS NOT RESOLVED, which `resolveMount` already states: a symlink on the OPFS
- * volume whose target lands in another mount reaches ENOENT inside the VFS, because the walk happens
- * in the filesystem that owns the link.
+ * A CROSSING IS CONTINUED HERE LIKE ANY OTHER, through `metaRead`'s walk (constraint 329): the
+ * VFS hands back an absolute target rather than canonicalizing a path it does not own, and the
+ * mount it lands on answers — which for a provider is the lexical branch below, so `realpath` and
+ * `stat` agree about where a link goes instead of one crossing and the other refusing.
+ *
+ * WHAT IS NOT REACHED BY THAT IS A LINK UNDER `/tmp`. The ENOSYS below is taken BEFORE the
+ * filesystem is called, so nothing is ever asked to cross, and that is correct rather than a gap:
+ * a lexical answer for a path under `/tmp` is the wrong path with no error. Measured in
+ * `bench/m3-fs/program.mjs`'s `crossmount`, which asserts the ENOSYS by name.
  */
 HANDLERS.realpath = (p, k) => {
   const path = readPath(p);
@@ -1727,9 +1782,16 @@ HANDLERS.statfs = (p, k) => {
   if (supplied) {
     const path = readPath(p);
     if (typeof path === "number") return path;
-    const at = resolveMount(p, k, path);
-    if (typeof at === "number") return at;
-    mount = at.mount;
+    /* THROUGH THE CROSSING WALK, so `df` through a shortcut names the filesystem `stat` names.
+     * `resolveMount` follows no link, so this reported the ROOT volume's block counts and
+     * `NAME_MAX` for a path whose `stat` reports the provider's device — the exact disagreement
+     * constraint 329's fix exists to remove, left behind in the one call that reports the
+     * filesystem itself. */
+    let found = null;
+    const walked = atPath(p, k, path, (m) => { found = m; return 0; });
+    if (walked < 0) return walked;
+    if (!found) return -EIO;
+    mount = found;
   } else {
     if (!k.mounts) return -EIO;
     mount = k.mounts.root;
@@ -1766,19 +1828,30 @@ HANDLERS.chdir = (p, k) => {
   if (!k.store || !k.store.vfs) return -EIO;
   const path = readPath(p);
   if (typeof path === "number") return path;
-  const at = resolveMount(p, k, path);
-  if (typeof at === "number") return at;
-  /* THE TYPE FIRST, THEN THE PERMISSION. Asking for `wantX` in one call makes the VFS check the
-   * execute bit on whatever is there, so `chdir("/tmp/notes.txt")` answers EACCES and the -ENOTDIR
-   * below goes dead — while `/proc/1/status` answers ENOTDIR (constraint 82). */
-  try {
-    const typed = at.mount.fs.openDecision(credOf(p), at.rel, { dirOk: true });
+  /* THROUGH `atPath`, WHICH IS WHAT `ls` ALREADY USES. This call was the one path handler left on
+   * `resolveMount`, which follows no link — and constraint 329's fix made `VFS.#lookup` throw
+   * `CrossMount` for ANY absolute symlink target, including one that never leaves the volume. So
+   * `cd` answered -EXDEV on a path `ls` listed happily. Measured at the prompt on the landing
+   * desktop, 2026-12-04:
+   *
+   *     ~$ ls ~/Desktop/Home       Desktop/  bin/  icons/  include/  lib/  share/  skel/
+   *     ~$ cd ~/Desktop/Home       cd: /home/nchafy/Desktop/Home: EXDEV
+   *
+   * `Home` and `Computer` are `SKEL_LINKS` symlinks whose targets are both on dev 1, so NOTHING
+   * about this was a cross-device gesture. */
+  const walked = atPath(p, k, path, (mount, rel) => {
+    /* THE TYPE FIRST, THEN THE PERMISSION. Asking for `wantX` in one call makes the VFS check the
+     * execute bit on whatever is there, so `chdir("/tmp/notes.txt")` answers EACCES and the
+     * -ENOTDIR below goes dead — while `/proc/1/status` answers ENOTDIR (constraint 82). */
+    const typed = mount.fs.openDecision(credOf(p), rel, { dirOk: true });
     if (typed.type !== DIR) return -ENOTDIR;
     // The search permission: second call, same path, so ENOTDIR can answer first.
-    at.mount.fs.openDecision(credOf(p), at.rel, { dirOk: true, wantX: true });
-  } catch (error) {
-    return errnoOfFsError(error);
-  }
+    mount.fs.openDecision(credOf(p), rel, { dirOk: true, wantX: true });
+    return 0;
+  });
+  if (walked < 0) return walked;
+  /* THE LOGICAL CWD, which is POSIX's default `cd`: the reader keeps the path they typed, links
+   * included, so `pwd` says where they think they are and every later lookup crosses again. */
   p.cwd = normalize(absoluteOf(p, path));
   return 0;
 };
