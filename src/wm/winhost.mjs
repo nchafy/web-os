@@ -1671,6 +1671,34 @@ export class WinHost {
    * when they let go. The point is taken once, here, for the same reason `files.mjs` takes its drop
    * target once.
    */
+  /**
+   * DELIVER TO A WINDOW THAT IS ALREADY RESOLVED, with no second hit test.
+   *
+   * `dropHostFiles` takes a POINT because a drop is aimed with a pointer. The file PICKER has no
+   * pointer: it already knows its target, and converting that back into a coordinate meant
+   * `#frameAt` walked the stack top-first and handed the files to whatever overlapped that point —
+   * a maximized window covers the whole work area, so the pick landed in its directory, or nowhere
+   * at all if its program takes no drop. That was the only documented route for a reader who
+   * cannot drag.
+   */
+  async sendHostFilesTo(entry, files) {
+    this.stats.hostDrops += 1;
+    const list = [...(files || [])];
+    if (list.length === 0) {
+      this.stats.hostFilesEmpty += 1;
+      this.lastHostFiles = { win: 0, names: [], bytes: 0, why: "the pick carried no files" };
+      return 0;
+    }
+    if (!entry) {
+      this.stats.hostDropsNoTarget += 1;
+      this.lastHostFiles = { win: 0, names: list.map((f) => f.name), bytes: 0,
+        why: "the picker's target window is gone" };
+      return 0;
+    }
+    // The window's own origin, which is the one point inside it that cannot be over another.
+    return this.#sendHostFiles(entry.id, 0, 0, list);
+  }
+
   async dropHostFiles(files, clientX, clientY) {
     this.stats.hostDrops += 1;
     const list = [...(files || [])];
@@ -1759,10 +1787,8 @@ export class WinHost {
         // second pick is silent and reads as a broken control.
         el.value = "";
         if (list.length === 0) return;
-        const entry = this.get(this.pickFor) || null;
-        const box = entry ? entry.win.bodyEl.getBoundingClientRect() : null;
-        if (!box) return;
-        this.dropHostFiles(list, box.right - 1, box.bottom - 1);
+        // THE RESOLVED ENTRY, NOT A POINT: see `sendHostFilesTo`.
+        this.sendHostFilesTo(this.get(this.pickFor) || null, list);
       });
       document.body.append(el);
       this.pickEl = el;

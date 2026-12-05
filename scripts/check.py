@@ -8832,7 +8832,7 @@ UPLOAD_LABELS = (
 )
 
 
-#: M27's control: the staged bytes get the data object's lifetime back.
+#: M28's control: the staged bytes get the data object's lifetime back.
 #:
 #: THE SMALLEST EDIT THAT PRODUCES THE WORLD is to reclaim at the moment of delivery rather than
 #: when the spool pushes the gesture out. That is observationally the first design — the object is
@@ -21435,7 +21435,7 @@ def check_m25(env: Env) -> None:
 
 
 # =====================================================================================
-# M27: A FILE FROM THE READER'S OWN COMPUTER
+# M28: A FILE FROM THE READER'S OWN COMPUTER
 # =====================================================================================
 
 #: THE PRODUCT'S OWN URL, and its ready expression is `landing`'s rather than a second copy: both

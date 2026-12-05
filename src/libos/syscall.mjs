@@ -490,6 +490,11 @@ export function realpath(path) {
  * one. `std.envOr` is the sugar for a caller that only wants a default.
  */
 export function envGet(name) {
+  /* THE TRANSPORT'S BOUND, for `envSet`'s reason: a name longer than `MAX_INLINE`
+   * throws inside `u8.set` and FAULTS the process, and `src/bin/sh.mjs` reaches this
+   * with any expanded variable name, so a very long one killed the shell where it
+   * should have expanded to the empty string. */
+  if (pathBytes(name).length > MAX_INLINE) return -EINVAL;
   const bytes = pathBytes(name);
   const n = syscall(SYS_env_get, 0, 0, 0, 0, 0, 0, 0, 0, bytes, 0, bytes.length);
   if (n < 0) return n;
@@ -517,6 +522,11 @@ export function envSet(name, value) {
 /** `unset`. `ENV_REMOVE` in a0 and the NAME ALONE in the byte region — there is no value to carry.
  *  -ENOENT when the name was not set, so a shell can say whether it removed anything. */
 export function envUnset(name) {
+  /* THE TRANSPORT'S BOUND, for `envSet`'s reason: a name longer than `MAX_INLINE`
+   * throws inside `u8.set` and FAULTS the process, and `src/bin/sh.mjs` reaches this
+   * with any expanded variable name, so a very long one killed the shell where it
+   * should have expanded to the empty string. */
+  if (pathBytes(name).length > MAX_INLINE) return -EINVAL;
   const bytes = pathBytes(name);
   return syscall(SYS_env_set, ENV_REMOVE, 0, 0, 0, 0, 0, 0, 0, bytes, 0, bytes.length);
 }

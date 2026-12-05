@@ -67,7 +67,7 @@ export const STAGE_FRACTION = 2;
  * between the read of its name and the read of its bytes: `lstat` answered ENOENT, the program
  * refused by name, and the symptom was a drop that staged, delivered and landed nothing, with no
  * error anywhere and the refusal only visible inside a process that never exits.
- * `bench/m26-upload/probe.py --diagnose desktop` is what found it.
+ * `bench/m28-upload/probe.py --diagnose desktop` is what found it.
  *
  * SO THE LIFETIME CANNOT BE THE OBJECT'S. A receiving program may be parked for an unbounded time
  * between taking the drop and copying the bytes, and nothing in the ABI reports "I have finished
@@ -142,6 +142,8 @@ export class HostFiles {
       // reason (CLAUDE.md §Verification).
       refusedTarget: 0, refusedBig: 0, refusedSpace: 0, refusedName: 0, refusedBatch: 0,
       refusedMount: 0, refusedObject: 0, reclaimFailed: 0,
+      // One per reason, split out of `refusedName` which had absorbed all three.
+      refusedLongName: 0, stageFailed: 0,
     };
     /** The last gesture's outcome, for the page to render and a check to assert. */
     this.last = null;
@@ -178,7 +180,7 @@ export class HostFiles {
   /**
    * Stage one file's bytes and return its absolute path, or a negative errno.
    *
-   * ONE SUBDIRECTORY PER GESTURE, so two files of one name dropped together do not collide and
+   * ONE SUBDIRECTORY PER GESTURE, so two files of one name dropped together do not collide WITH ANOTHER GESTURE'S. Two files of one name inside ONE selection still collide — `excl: true` refuses the second, which a Finder search view can produce (`a/x.txt` and `b/x.txt` in one drag) — and that refusal is reported rather than numbered, because numbering here would disagree with `landOne`'s own EEXIST rule one layer up and
    * neither has to be renamed before the reader's own program has had a chance to number it.
    */
   #stageOne(fs, dir, name, bytes) {
@@ -191,7 +193,19 @@ export class HostFiles {
       });
       // A ZERO-BYTE FILE IS CREATED AND NOT WRITTEN. `openDecision` seats an empty blob, so a
       // `write` of nothing would be a journal-free no-op that still has to grow a Uint8Array.
-      if (bytes.length > 0) at.fs.write(d.ino, 0, bytes);
+      if (bytes.length > 0) {
+        try {
+          at.fs.write(d.ino, 0, bytes);
+        } catch (wrote) {
+          /* THE DIRENT ALREADY EXISTS BY HERE, so a failed write leaves a zero-byte file nothing
+           * will ever reclaim: the caller only records names it was GIVEN, so `#reclaim` never
+           * unlinks this one and the gesture's own `rmdir` then fails ENOTEMPTY into a silent
+           * catch. Reachable whenever the mount is near full, which is exactly when a write
+           * fails — so the failure state accumulates the garbage that caused it. */
+          try { at.fs.unlink({ uid: 0, gid: 0 }, at.rel); } catch { /* nothing left to undo */ }
+          throw wrote;
+        }
+      }
       return abs;
     } catch (e) {
       /* NAMED AND NEVER SWALLOWED. `FsError` carries the errno's NAME, which is what this has to
@@ -285,6 +299,17 @@ export class HostFiles {
       });
     }
     const max = hostFileMax(fs.limit);
+    /* THE GESTURE'S OWN CEILING, and without it `hostFileMax`'s derivation was not true.
+     *
+     * That constant is `limit / (STAGE_FRACTION * STAGE_KEEP)` and its docstring justifies itself
+     * on "STAGE_KEEP gestures of one maximum-size file each". But `HOST_BATCH_MAX` is a COUNT of
+     * files, and the loop below checked each one against `max` alone — so one drop of 20 files at
+     * the per-file ceiling asks for 20x what the arithmetic allowed. The first few stage, the rest
+     * answer ENOSPC, the reader gets a partial landing, and the mount stays full for as long as
+     * the spool holds that gesture: the next STAGE_KEEP drops of ANY size are refused too. A
+     * ceiling that can be exceeded by obeying it is not a ceiling. */
+    const gestureMax = Math.floor(fs.limit / STAGE_FRACTION);
+    let asking = 0;
     this.seq += 1;
     const dir = `${STAGE_DIR}/${this.seq}`;
     try {
@@ -295,7 +320,7 @@ export class HostFiles {
        * file is the reader's own `files`, running as the reader. At 0700 it cannot even traverse
        * the directory, so `landOne`'s `lstat` answers EACCES and the drop is refused BY NAME with
        * everything else about the gesture working: the bytes staged, the object delivered, the
-       * event queued, and no file on the desktop. Measured — `bench/m26-upload/probe.py` was 8 of
+       * event queued, and no file on the desktop. Measured — `bench/m28-upload/probe.py` was 8 of
        * 13 with 0700 here and 13 of 13 with this, nothing else changed.
        *
        * It is not a widening of anything: `/tmp` is 1777 already (`src/kernel/tmpfs.mjs`), the
@@ -335,10 +360,28 @@ export class HostFiles {
         });
         continue;
       }
+      /* THE RUNNING TOTAL, refused as EFBIG with the GESTURE's ceiling beside the file's own, so a
+       * reader can tell "this file is too big" from "this selection is". Counted on what was
+       * ASKED and not on what landed: a refusal must not depend on which files happened to
+       * succeed first, or the same selection would refuse different members run to run. */
+      if (asking + bytes.length > gestureMax) {
+        this.stats.refusedBig += 1;
+        refusals.push({
+          name, errno: -EFBIG, why: errName(EFBIG), bytes: bytes.length,
+          max: gestureMax, asked: asking + bytes.length, scope: "gesture",
+        });
+        continue;
+      }
+      asking += bytes.length;
       const at = this.#stageOne(fs, dir, name, bytes);
       if (typeof at === "number") {
         if (at === -ENOSPC) this.stats.refusedSpace += 1;
-        else this.stats.refusedName += 1;
+        /* ONE COUNTER PER REASON, which is this file's own rule twenty lines up and which this
+       * line broke: it absorbed -EINVAL (a name the tmpfs refused), -ENAMETOOLONG and -EIO, so
+       * an I/O fault inside the staging mount was published in /proc as a bad filename. */
+      else if (r === -ENAMETOOLONG) this.stats.refusedLongName += 1;
+      else if (r === -EIO) this.stats.stageFailed += 1;
+      else this.stats.refusedName += 1;
         refusals.push({ name, errno: at, why: errName(-at), bytes: bytes.length });
         continue;
       }

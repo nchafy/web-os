@@ -24,7 +24,7 @@ to start work.
 | 1 | `CONTEXT.md` | What a kernel, process and syscall *are*; why a browser makes this hard; what the other web OSes do; what the predecessor got wrong. **Start here even if you know Unix** — §2 and §4 are project-specific. | 5 min |
 | 2 | `docs/CONSTRAINTS.md` | the numbered constraints (`grep -c '^[0-9]\+\.' docs/CONSTRAINTS.md`). **Normative.** Cite by number in code comments and commit messages. | 10 min |
 | 2b | `docs/PRACTICES.md` | How the work is done, as numbered rules each carrying the INCIDENT that earned it and the condition that RETIRES it. **Normative.** `scripts/check_practices.py` lints that shape, because a rule with no staleness test is one nobody will retire. | 5 min |
-| 3 | `docs/ABI.md` | The syscall table — **75 calls specified, 63 realised**, and §Two counts is the reconciliation, with the identity that ties them — plus the SAB layout, errno space, fd inheritance, and the five decisions that carry the design. | 7 min |
+| 3 | `docs/ABI.md` | The syscall table — the specified and realised counts (`docs/ABI.md` §Two counts prints both; it is the one place they are reconciled and this file no longer restates them), and §Two counts is the reconciliation, with the identity that ties them — plus the SAB layout, errno space, fd inheritance, and the five decisions that carry the design. | 7 min |
 | 4 | `MILESTONES.md` | What is done, what is next, the proof and negative control each milestone owes. | 5 min |
 | 5 | `docs/DECISIONS.md` | 45 decisions (`grep -c '^## D[0-9]' docs/DECISIONS.md`), what each rejected, and whether it rests on a measurement or a judgement. **Read before arguing with any of them.** | 12 min |
 | 6 | `PLAN.md` | Why the order is the order; options A/B/C; §9 what critics changed; §10 what is still unknown. | 15 min |
@@ -67,7 +67,7 @@ docs/
   PRACTICES.md    how the work is done, each rule with its incident and its expiry. The COUNT is
                   not written here — it read 10 and then 11 and was falsified both times by the
                   commit that added the next rule. `scripts/check_practices.py` prints it
-  ABI.md          the syscall table: 75 specified, 63 realised, and §Two counts reconciles them
+  ABI.md          the syscall table: specified against realised, reconciled in §Two counts, and §Two counts reconciles them
   DECISIONS.md    decision log with evidence class per decision
   GLOSSARY.md     terms
   LEARNING-MODE.md  option D: learning mode, the teaching CPU, device providers

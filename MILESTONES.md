@@ -7033,6 +7033,44 @@ quietly absorbed.
 
 ---
 
+## M28 — a file from the reader's own computer · done · 1 day
+
+**What a reader can do.** Drag a file out of Finder or Explorer onto the desktop, or onto a folder
+window, and it lands there — and it is still there after a reload, because the destination is on the
+volume. `INDEX.host.pickHostFiles()` is the same path for a reader who cannot drag; **a clickable
+button for it is still owed**, because every honest home for one is a row a PROCESS publishes and a
+process has no way to ask the page to open a dialog. That would be a new syscall and was refused
+rather than invented.
+
+**The drop half of M10 was reusable verbatim; the drag SESSION was not.** `beginDrag` gates on a
+button the kernel saw go down on a source window (constraint 244), and a host drop has neither a
+source window nor a process. So `src/kernel/hostfiles.mjs` stages the page's bytes on the `/tmp`
+TmpFS and offers them as the `DOBJ_PATHS` drop a program already takes. **`src/bin/files.mjs` is
+unchanged** — its own `WEV_DROP` handler lands the file, so the destination stays the process's and
+the kernel never writes to a reader's desktop.
+
+**The page reads the bytes, and that is constraint 318's answer.** `File.arrayBuffer()` is a promise
+and a promise does not settle in a process that is parked or spinning. The page is not a process —
+event loop, no `Atomics.wait`, nothing to park — so it is the only side that can await one.
+
+**Proof.** `scripts/check.py --only upload`, 20 expectations, driven at dpr 2; `bench/m28-upload/probe.py`
+13 clauses in Chrome at dpr 1; `bench/m28-upload/firefox-upload.py` 8 clauses in Firefox.
+**Negative control.** `--negative stage-freed-early`, 5 red and 15 intact: the staged bytes' lifetime
+tied to the data object, which RACES THE RECEIVER — `files` closes the drop fd before copying, so
+the reclaim deleted the staged file between the read of its name and the read of its contents.
+Bytes staged, object delivered, event queued, program collected it, nothing landed, **no error
+anywhere**. That was a real defect found by measurement and it became the control.
+
+**What is NOT proven.** The real OS-level drag is undrivable in both engines — CDP has no
+`Input.dispatchDragEvent` and WebDriver BiDi has no HTML5 drag action at all — so every run
+constructs the `drop` on the page. The one clause that does read the real browser path is *the
+dragover default is refused*, which matters because without it the browser navigates to the file and
+takes the desktop with it.
+
+**What is owed.** The button above; a cumulative-bytes clause for the gesture ceiling added after
+review; and `src/kernel/hostfiles.mjs` plus `bench/m28-upload/` have no row in `CLAUDE.md`'s
+§What is where or §Running it.
+
 ## M27 — the environment, and the two calls that were NOT added · done · 1 day
 
 **Not in `docs/PLAN-SHELL.md`.** The owner named four of `docs/ABI.md`'s documented-but-absent
