@@ -166,6 +166,17 @@ export const DESKTOP_HELP = Object.freeze([
   "  hover the strip at the far right to peek, click it to minimize everything",
   "  turn the wheel over a file list or the task table: the rows move and the header stays",
   "  `files` opens the session's own tree — a writable copy of the read-only base, made once",
+  "  DRAG A FILE IN FROM YOUR OWN COMPUTER and drop it on the desktop or on a folder window: the",
+  "  bytes are staged by the kernel and the file lands where you dropped it, and it is still there",
+  "  after a reload because ~/Desktop is on the volume",
+  /* THE PICKER HAS NO CLICKABLE AFFORDANCE YET AND THIS LINE IS THE ONLY WAY TO REACH IT.
+   * Every honest home for one is a row a PROCESS publishes (`win_items`/`win_menu`), and a process
+   * has no way to ask the page to open a file dialog — that would be a new syscall, which is the
+   * one thing this change set out not to add. So the method is reachable and the button is owed;
+   * `MILESTONES.md` carries what it costs. A printed line is how this desktop already tells a
+   * reader what it can do, and it is the only channel a second engine has. */
+  "  no drag? run `INDEX.host.pickHostFiles()` in the console for a file dialog — the same path,",
+  "  aimed at the desktop. A clickable button for it is still owed",
   "  type `files /usr`, `taskmgr` or `paint` at the prompt for more to open",
 ]);
 

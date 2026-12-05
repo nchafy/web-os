@@ -268,7 +268,23 @@ export class WinHost {
       // AND THE RIGHT PRESSES, which is the gesture that asks for one. A subset of `pointers`:
       // the record itself travels through `send` like any other press, and this is only the count
       // of how many of them carried button 2.
-      rightPresses: 0 };
+      rightPresses: 0,
+      // A FILE FROM THE READER'S OWN COMPUTER. `hostDragOvers` is counted because the one defect
+      // that looks like a crash is an un-prevented `dragover`: the browser NAVIGATES to the file
+      // and the desktop is simply gone, with nothing thrown anywhere. `hostNavigationsRefused` is
+      // the count of that refusal, so a check asserts the guard rather than the absence of a
+      // symptom. `hostFilesRead` counts files whose bytes this page actually read off a `File`.
+      // `hostDrops` is what this PAGE offered and `hostDelivered` what the KERNEL accepted — two
+      // counts, because a gesture the kernel refused is the failure a single count would hide.
+      hostDragOvers: 0, hostNavigationsRefused: 0, hostDrops: 0, hostDelivered: 0,
+      hostFilesRead: 0, hostFilesEmpty: 0, hostDropsNoTarget: 0, hostReadFailed: 0,
+      hostPicks: 0,
+      // ANSWERS THE KERNEL GAVE, which is what a driver must wait on rather than on
+      // `lastHostResult` becoming non-null. A second gesture finds the FIRST one's answer already
+      // there, so a wait for "a result exists" returns at once and the reading is the previous
+      // drop's — measured: `check_upload`'s two refusal clauses read `refusals: []` off the
+      // successful gesture before it and failed over a kernel that had refused correctly.
+      hostResults: 0 };
     /** The live drag, as the KERNEL announced it: `{win, obj, offer, formats, effects}` or null.
      *  The page never decides that one is live — it reports where the pointer is (constraint 243). */
     this.drag = null;
@@ -283,6 +299,16 @@ export class WinHost {
     /** The drag image: one element per host, built on the first drag and hidden between them. A
      *  cursor is a picture, so it is the page's — the kernel owns no pixels. */
     this.dragEl = null;
+    /** The last host-file gesture this page sent, and the last result the kernel posted for one:
+     *  `{win, x, y, names, bytes}` and `{ok, obj, staged, refusals, why}`. Two records and not one,
+     *  because "the page offered nothing" and "the kernel refused what it was offered" are the two
+     *  failures and a single field would make them one reading. */
+    this.lastHostFiles = null;
+    this.lastHostResult = null;
+    /** The one `<input type="file">` for this host, built on first use, and the winid the pick in
+     *  flight is aimed at. See `pickHostFiles`. */
+    this.pickEl = null;
+    this.pickFor = 0;
     /** The last stack the kernel sent, bottom first, and the last refusal it reported. A check
      *  reads these rather than the DOM's own order, because the kernel's order is the authority
      *  and the DOM is only what this file did with it. */
@@ -341,6 +367,7 @@ export class WinHost {
       ? new ResizeObserver(() => this.relayout("resize"))
       : null;
     if (this.observer) this.observer.observe(this.into);
+    this.#wireHostFiles();
     /**
      * M14. HOW MUCH OF THE DESKTOP'S BOTTOM EDGE THE SHELL HAS TAKEN, in CSS px.
      *
@@ -487,6 +514,12 @@ export class WinHost {
     if (m.t === "win-drag") { this.#dragBegan(m); return true; }
     if (m.t === "win-drag-target") { this.#dragTarget(m); return true; }
     if (m.t === "win-drag-end") { this.#dragEnded(m); return true; }
+    /* The kernel's answer to a host-file gesture. `win-host-drop` is the DELIVERY and `host-files`
+     * is the RESULT — two messages because a drop can be delivered and still have refused some of
+     * the selection, and one message would make "it worked" and "it worked for three of five" the
+     * same reading. */
+    if (m.t === "host-files") { this.#hostFilesResult(m); return true; }
+    if (m.t === "win-host-drop") { this.stats.hostDelivered += 1; return true; }
     if (m.t === "clipboard") {
       this.clipboard = { obj: m.obj | 0, formats: (m.formats || []).map(Number) };
       this.stats.copies += 1;
@@ -1576,6 +1609,188 @@ export class WinHost {
     if (this.dragEl) this.dragEl.hidden = true;
   }
 
+  /* ---- A FILE FROM THE READER'S OWN COMPUTER -------------------------------------------------
+   *
+   * THE DIVISION IS THE ONE ABOVE, AND THE BYTES ARE THE ONLY NEW THING IN IT. This page hit-tests
+   * the pointer (`#frameAt`), converts the point to the window's own unit (`#dropPointAt`) and
+   * reads the bytes off the `File` — all three are things only the page can do. Which window may
+   * receive the drop, what object carries it and where it lands are the kernel's and the receiving
+   * program's (`src/kernel/hostfiles.mjs`).
+   *
+   * WHY THE PAGE READS THE BYTES. `File.arrayBuffer()` is a promise, and constraint 318 measured
+   * that a promise does not settle in a process that is parked or spinning — only in an awaited
+   * turn. The page is not a process: it has an event loop, no `Atomics.wait` and nothing to park,
+   * so it is the one side that can await the read at all. A kernel that took the `File` instead
+   * would be holding a host object a process must never see (constraint 15) and awaiting it on the
+   * thread every syscall is dispatched from.
+   *
+   * THERE IS NO DROP-TARGET HIGHLIGHT DURING A HOST DRAG, and that is a stated gap rather than an
+   * omission. A highlight is a promise that a drop will be accepted, and only the kernel knows a
+   * window is blocked — so the page deciding one for itself is exactly what constraint 226 forbids,
+   * and the kernel has no session to decide one from until the drop arrives. Promising nothing is
+   * the honest state; `MILESTONES.md` carries what closing it would cost.
+   */
+
+  /**
+   * `dragover` MUST BE PREVENTED OR THE BROWSER NAVIGATES TO THE FILE.
+   *
+   * This is the defect that looks like a crash and is not: the default action for a dropped file is
+   * to open it, so an un-prevented `dragover` replaces the whole document with the file's contents.
+   * The desktop is gone, the kernel worker is gone with it, and nothing is thrown anywhere — there
+   * is no error to find because the page did exactly what the platform told it to.
+   *
+   * BOTH EVENTS NEED IT. `dragenter` and `dragover` each have the navigate as their default, and
+   * preventing only `dragover` leaves a drop refused in some engines. `dropEffect` is set because
+   * without it the cursor says "no" over a page that will in fact take the file.
+   */
+  #wireHostFiles() {
+    const allow = (e) => {
+      this.stats.hostDragOvers += 1;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+      // READ BACK OFF THE EVENT and not inferred: a check asserts what the browser concluded about
+      // the default action, which is the only reading that can fail if this line is removed.
+      if (e.defaultPrevented) this.stats.hostNavigationsRefused += 1;
+    };
+    this.into.addEventListener("dragenter", allow);
+    this.into.addEventListener("dragover", allow);
+    this.into.addEventListener("drop", (e) => {
+      e.preventDefault();
+      const files = e.dataTransfer ? [...(e.dataTransfer.files || [])] : [];
+      this.dropHostFiles(files, e.clientX, e.clientY);
+    });
+  }
+
+  /**
+   * Read `files` and offer them to whatever window is under the point. Returns a promise for the
+   * count OFFERED — not the count landed, which is the receiving program's to report.
+   *
+   * THE TARGET IS RESOLVED BEFORE THE AWAIT AND THAT IS LOAD-BEARING. `#frameAt` reads live DOM
+   * rectangles, so resolving it after reading the bytes would hit-test against a desktop the reader
+   * may have rearranged in the meantime — a file landing in a window that was not under the pointer
+   * when they let go. The point is taken once, here, for the same reason `files.mjs` takes its drop
+   * target once.
+   */
+  async dropHostFiles(files, clientX, clientY) {
+    this.stats.hostDrops += 1;
+    const list = [...(files || [])];
+    if (list.length === 0) {
+      this.stats.hostFilesEmpty += 1;
+      this.lastHostFiles = { win: 0, names: [], bytes: 0, why: "the drop carried no files" };
+      return 0;
+    }
+    const over = this.#frameAt(clientX, clientY);
+    if (!over) {
+      /* NOTHING IS READ AND NOTHING IS SENT. A drop on the taskbar, or past the desktop's own edge,
+       * is a gesture aimed at no window — and the kernel would refuse it anyway, so reading
+       * megabytes first would be work done to be told what this already knows. */
+      this.stats.hostDropsNoTarget += 1;
+      this.lastHostFiles = { win: 0, names: list.map((f) => f.name), bytes: 0,
+        why: "no window under the pointer" };
+      return 0;
+    }
+    const at = this.#dropPointAt(over, { clientX, clientY });
+    return this.#sendHostFiles(over.id, at.x, at.y, list);
+  }
+
+  /** Read every file's bytes and post one message. ONE MESSAGE FOR THE WHOLE GESTURE, because a
+   *  selection is one drop: a message per file would arrive as several drops and a target keeps only
+   *  the newest (`DataMgr.hostDrop`), so all but the last would be lost. */
+  async #sendHostFiles(win, x, y, list) {
+    const files = [];
+    for (const f of list) {
+      let bytes;
+      try {
+        bytes = new Uint8Array(await f.arrayBuffer());
+      } catch (e) {
+        /* A FILE THE HOST WOULD NOT GIVE US. It happens: a file moved or unmounted between the drop
+         * and the read. Counted and named, never silent — the rest of the selection still goes. */
+        this.stats.hostReadFailed += 1;
+        this.lastHostFiles = { win, names: list.map((g) => g.name), bytes: 0,
+          why: `reading ${f.name}: ${e && e.message ? e.message : e}` };
+        continue;
+      }
+      this.stats.hostFilesRead += 1;
+      // A ZERO-BYTE FILE IS A FILE AND IS SENT. `name` is what the reader sees afterwards, and a
+      // file with no bytes still has one.
+      files.push({ name: f.name, bytes });
+    }
+    if (files.length === 0) return 0;
+    this.lastHostFiles = {
+      win, x, y, names: files.map((f) => f.name),
+      bytes: files.reduce((n, f) => n + f.bytes.length, 0),
+    };
+    this.post({ t: "host-files", win, x, y, files });
+    return files.length;
+  }
+
+  /**
+   * THE FILE PICKER, WHICH IS THE ROUTE FOR EVERYONE DRAG DOES NOT REACH.
+   *
+   * `<input type="file">` AND NOT `showOpenFilePicker`. The second is Chromium-only — measured in
+   * `docs/research/gap-06.md`, undefined in both Firefox and Safari — so it could only ever be a
+   * progressive enhancement over this, and a second route would be a second code path for the same
+   * gesture. This one works in every engine and is what a keyboard reaches.
+   *
+   * IT AIMS AT THE DESKTOP'S FAR CORNER, and that is a heuristic stated rather than hidden. A
+   * picker has no pointer, so there is no point to convert — and `files` resolves a drop through
+   * `dropTargetAt`, which lands a drop on a FOLDER row *inside* that folder. The icon grid fills
+   * from the first lane, so the far corner is empty paper unless the desktop is full; a picked file
+   * then lands in the directory the window has open, which is what a reader asked for. On a full
+   * desktop it would land in whichever folder sits in that corner — the drag's own rule, reached
+   * without a drag.
+   */
+  pickHostFiles(win = 0) {
+    const target = win || this.desktopWin();
+    if (!target) return false;
+    this.stats.hostPicks += 1;
+    if (!this.pickEl) {
+      const el = document.createElement("input");
+      el.type = "file";
+      el.multiple = true;
+      // OFF SCREEN AND NOT `display: none`: a hidden input cannot be clicked in some engines, and
+      // `click()` on it is the only way to open a picker without a visible control.
+      el.style.position = "fixed";
+      el.style.left = "-9999px";
+      el.setAttribute("aria-hidden", "true");
+      el.addEventListener("change", () => {
+        const list = [...(el.files || [])];
+        // THE VALUE IS CLEARED so picking the same file twice fires `change` twice. Without it the
+        // second pick is silent and reads as a broken control.
+        el.value = "";
+        if (list.length === 0) return;
+        const entry = this.get(this.pickFor) || null;
+        const box = entry ? entry.win.bodyEl.getBoundingClientRect() : null;
+        if (!box) return;
+        this.dropHostFiles(list, box.right - 1, box.bottom - 1);
+      });
+      document.body.append(el);
+      this.pickEl = el;
+    }
+    this.pickFor = target;
+    this.pickEl.click();
+    return true;
+  }
+
+  /** The winid of the window that IS the desktop, or 0. The role is the fact — a desktop is
+   *  whichever window the kernel gave `WROLE_DESKTOP`, and there is only ever one. */
+  desktopWin() {
+    for (const [id, entry] of this.frames) {
+      if (entry.role === WROLE_DESKTOP) return id;
+    }
+    return 0;
+  }
+
+  /** The kernel's answer to a host-file gesture: what it staged, and every refusal by errno name. */
+  #hostFilesResult(m) {
+    this.stats.hostResults += 1;
+    this.lastHostResult = {
+      ok: m.ok === true, obj: m.obj | 0, win: m.win | 0, staged: m.staged | 0,
+      names: m.names || [], refusals: m.refusals || [], why: String(m.why || ""),
+      detail: String(m.detail || ""), errno: m.errno | 0,
+    };
+  }
+
   /** One pointer report per motion sample. The kernel answers nothing unless the target changed. */
   #dragMove(entry, event) {
     if (!this.drag || this.drag.win !== entry.id) return;
@@ -1664,6 +1879,13 @@ export class WinHost {
       // second is what a reader actually sees.
       drag: this.drag ? { ...this.drag } : null,
       dragTarget: this.dragTarget,
+      /* A FILE FROM OUTSIDE THE OS: what this page OFFERED, and what the kernel ANSWERED. Two
+       * readings for `frameBlocked`'s reason, and here the two can disagree in a way that matters —
+       * a page that read the bytes and a kernel that refused the target is a reader whose file went
+       * nowhere, and a single field would report that as a drop that happened. */
+      hostFiles: this.lastHostFiles,
+      hostResult: this.lastHostResult,
+      desktopWin: this.desktopWin(),
       frameDropTarget: [...this.frames]
         .filter(([, e]) => e.win.el.dataset.dropTarget === "1").map(([id]) => id),
       lastDrag: this.lastDrag,

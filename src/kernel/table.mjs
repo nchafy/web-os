@@ -23,6 +23,20 @@ class Slot {
     this.uid = 0;
     this.gid = 0;
     this.cwd = "/";
+    /* THE ENVIRONMENT, name -> value, HELD HERE AND NOT IN THE PROCESS (constraint 15, M27).
+     *
+     * A string map inside a process worker dies with `terminate()`, which offers no chance to
+     * finish — and it reaches no child, because `encodeSpawnRequest` carries no `envp` field and a
+     * child's realm is a fresh one. That is what `src/bin/sh.mjs`'s `export` was: a plain object in
+     * one shell's realm, so `$FOO` expanded there and nothing it spawned ever saw it.
+     *
+     * `spawn` COPIES a parent's map into a child's (POSIX's contract), and `teardown` clears it —
+     * so a ZOMBIE does not hold a reader's strings for the whole quarantine. A new `Slot` per
+     * `alloc` means there is no stale map to inherit from a reused index.
+     *
+     * The bounds are `ENV_MAX`, `ENV_NAME_MAX` and `ENV_VALUE_MAX` in `src/abi.mjs`, enforced in
+     * `calls.mjs`'s `env_set` and nowhere else. */
+    this.env = new Map();
     // For `/proc/<pid>/cmdline`. Recorded by `spawn`: a process reporting its own could say
     // anything.
     this.cmdline = "";

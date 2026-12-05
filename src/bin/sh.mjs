@@ -69,9 +69,13 @@ function makeSession(env) {
     jobs: [],
     nextJob: 1,
     cwd: "/",
-    home: envp.HOME || defaultHome(env),
+    /* M27: THE KERNEL'S ENVIRONMENT FIRST, then this shell's own default. `envp` is the spawn
+     * message's and is `{}` for every process — `encodeSpawnRequest` carries no such field — so it
+     * is kept only as the page's override and the kernel is what a child actually inherits. A shell
+     * started by a shell that `export`ed HOME lands in that HOME. */
+    home: envp.HOME || env.std.envOr(env, "HOME", defaultHome(env)),
     // `$HOME` and `~` must agree; `run` writes this fallback into `vars`.
-    path: envp.PATH || defaultPath(env),
+    path: envp.PATH || env.std.envOr(env, "PATH", defaultPath(env)),
     // The terminal this shell controls, or -1 — fd 0, whose foreground group is the one that matters.
     tty: -1,
     pgid: 0,
@@ -94,7 +98,19 @@ function lookupVar(sh, name) {
   if (name === "$") return String(sh.env.pid);
   if (name === "!") return String(sh.lastBg);
   const v = sh.vars[name];
-  return v === undefined ? "" : String(v);
+  if (v !== undefined) return String(v);
+  /* M27. A MISS FALLS THROUGH TO THE KERNEL'S ENVIRONMENT, which is what makes an INHERITED
+   * variable expand in a child shell. `spawn` copies the parent's map, so a `sh` started by a `sh`
+   * that exported `FOO` holds `FOO` in the kernel and nothing in `sh.vars` — without this, `$FOO`
+   * would expand to the empty string in the child and the inheritance would be invisible to the
+   * one reader that makes it worth having.
+   *
+   * ONE SYSCALL PER MISS AND NOT PER EXPANSION: a hit is served from the cache, and `export` is
+   * what puts it there. Enumerating the whole environment at startup would need an `environ` call
+   * the ABI does not have — `/proc/<pid>/environ` is the only route to all of it, and reading a
+   * file to expand one name is the more expensive answer, not the cheaper one. */
+  const got = sh.env.proc.envGet(name);
+  return typeof got === "string" ? got : "";
 }
 
 /** A job spec — `%N`, `%%`, `%+` — to the job's process-group id, positive. `expandWords` negates
@@ -252,21 +268,57 @@ const BUILTINS = {
     return status;
   },
 
+  /**
+   * `export NAME=VALUE`. M27: IT NOW REACHES A CHILD, which is the whole gap this closed.
+   *
+   * It writes the KERNEL's environment and mirrors into `sh.vars`. Both, and the order matters:
+   * the kernel is the one that a spawned child inherits a copy of (`spawn` copies the parent's
+   * map), and `sh.vars` is this session's cache so `$FOO` costs no syscall per expansion. A write
+   * the kernel REFUSED must not land in the cache — otherwise `$FOO` expands here to a value no
+   * child will ever see, which is the two-renderers defect with a shell on one side.
+   *
+   * A REFUSAL IS REPORTED BY NAME AND THE STATUS IS NON-ZERO. The bounds are real
+   * (`ENV_NAME_MAX`, `ENV_VALUE_MAX`, `ENV_MAX`) and each has its own errno, so a reader who hit
+   * one is told which — a silent failure here is a variable that is set in the prompt and unset in
+   * everything the prompt starts.
+   */
   export(sh, args) {
+    const env = sh.env;
+    let status = 0;
     for (const arg of args) {
       const cut = arg.indexOf("=");
       if (cut < 0) continue;
-      sh.vars[arg.slice(0, cut)] = arg.slice(cut + 1);
+      const name = arg.slice(0, cut);
+      const value = arg.slice(cut + 1);
+      const r = env.proc.envSet(name, value);
+      if (r < 0) {
+        env.std.complain(env, "export", name, env.std.errnoName(r), 1);
+        status = 1;
+        continue;
+      }
+      sh.vars[name] = value;
     }
     // PATH is re-read here and nowhere else, so `export PATH=/x` takes effect on the next command.
     if (sh.vars.PATH !== undefined) sh.path = String(sh.vars.PATH);
     if (sh.vars.HOME !== undefined) sh.home = String(sh.vars.HOME);
-    return 0;
+    return status;
   },
 
+  /** `unset NAME`. Both stores, for `export`'s reason. A name the kernel did not hold is NOT an
+   *  error: POSIX's `unset` on an unset name succeeds, so -ENOENT from `envUnset` is swallowed here
+   *  deliberately and only an unexpected errno is reported. */
   unset(sh, args) {
-    for (const arg of args) delete sh.vars[arg];
-    return 0;
+    const env = sh.env;
+    let status = 0;
+    for (const arg of args) {
+      delete sh.vars[arg];
+      const r = env.proc.envUnset(arg);
+      if (r < 0 && -r !== ENOENT) {
+        env.std.complain(env, "unset", arg, env.std.errnoName(r), 1);
+        status = 1;
+      }
+    }
+    return status;
   },
 
   /** `complete <line>`: what Tab would offer. A builtin because the answer needs the builtin table

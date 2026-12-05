@@ -51,6 +51,24 @@ export function errnoName(r) {
   return errName(r < 0 ? -r : r);
 }
 
+/**
+ * M27. An environment value, or `fallback` when the name is not set.
+ *
+ * THE SUGAR AND NOT A SECOND ROUTE. `env.proc.envGet` is the call; this collapses the one case most
+ * callers have — "give me PATH or my own default" — so the `r < 0` test is written once instead of
+ * at every reader. Anything that needs to tell -ENOENT from a value of `""` must use `envGet`
+ * directly, which is why that distinction is not hidden here: it IS the distinction `export FOO=`
+ * creates.
+ *
+ * EVERY negative errno takes the fallback, not only -ENOENT. A caller asking for a default has
+ * nothing useful to do with -EINVAL over a malformed name either, and a branch that fell through on
+ * one errno and threw on another would make a typo in a name a fault instead of a default.
+ */
+export function envOr(env, name, fallback) {
+  const got = env.proc.envGet(name);
+  return typeof got === "string" ? got : fallback;
+}
+
 /** Write a whole string to `fd`. Returns the byte count, or a NEGATIVE ERRNO, never a throw. */
 export function out(env, fd, s) {
   return env.write(fd, ENC.encode(s));

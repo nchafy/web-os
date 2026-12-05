@@ -14,7 +14,7 @@ import {
   fstat, stat, lstat, mkdir, rmdir, unlink, chmod, chown, symlink, linkAt, rename,
   readlink, realpath, readdir, statfs, dup, dup2, chdir, utimes, utimesNow,
   pipe2, spawn, waitpid, kill, sigaction, setpgid, setsid, getpgid, getppid, exit,
-  nanosleep,
+  nanosleep, envGet, envSet, envUnset,
   ptyOpen, ttyGet, ttySet, ttyWinsizeGet, ttyWinsizeSet, tcGetPgrp, tcSetPgrp, poll,
   winCreate, winDestroy, winSetTitle, winSetBox, winRead, winSurface, winDraw,
   winSetModal, winRaise, winSetState, winSetRole, winItems, winMenu,
@@ -43,6 +43,12 @@ const FS = Object.freeze({
 const PROC = Object.freeze({
   pipe2, spawn, waitpid, kill, sigaction, setpgid, setsid, getpgid, getppid, exit,
   nanosleep,
+  /* M27. THE ENVIRONMENT IS HERE AND NOT ON `env.fs`, because it is a process attribute and not a
+   * filesystem one: it lives in the process table keyed by pid, it touches no storage, and `spawn`
+   * — three lines above — is what copies it into a child. POSIX puts `getenv` in stdlib rather than
+   * in `unistd`'s file calls for the same reason. `/proc/<pid>/environ` is a READER of it and does
+   * not make it a file. */
+  envGet, envSet, envUnset,
 });
 
 /** M4b's terminal and wait calls, on `env.tty`. */

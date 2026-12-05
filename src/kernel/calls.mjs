@@ -23,6 +23,8 @@ import {
   encodeTermios, decodeTermios, encodeWinsize,
   encodeFilestat, encodeStatfs, direntSize, DE_INO, DE_TYPE, DE_NLEN, STATFS_BYTES,
   unpackI64, packI64,
+  ENV_NAME_MAX, ENV_VALUE_MAX, ENV_MAX, ENV_REMOVE, E2BIG, ENOMEM,
+  decodeEnvSet, envNameReason,
 } from "../abi.mjs";
 import { KIND_OPS, makeSink } from "./files.mjs";
 import { Pipe } from "./pipe.mjs";
@@ -1853,6 +1855,99 @@ HANDLERS.chdir = (p, k) => {
   /* THE LOGICAL CWD, which is POSIX's default `cd`: the reader keeps the path they typed, links
    * included, so `pwd` says where they think they are and every later lookup crosses again. */
   p.cwd = normalize(absoluteOf(p, path));
+  return 0;
+};
+
+/** The byte region as a fresh copy, or -errno. `TextDecoder` refuses a view backed by a
+ *  SharedArrayBuffer, which is why every reader here copies first (see `readPath`). */
+function envRegion(p) {
+  const length = Atomics.load(p.ctl, LEN_I32);
+  if (length <= 0 || length > MAX_INLINE) return -EINVAL;
+  return new Uint8Array(p.bytes.subarray(DATA_OFF, DATA_OFF + length));
+}
+
+/** A name's refusal as an ERRNO. `envNameReason` owns the rule and this owns the mapping, which is
+ *  the split that keeps `src/abi.mjs` free of kernel policy: a length is the ABI's fact and
+ *  ENAMETOOLONG is the kernel's answer to it. 0 when the name is legal. */
+function envNameErrno(name) {
+  const why = envNameReason(name);
+  if (!why) return 0;
+  // ENAMETOOLONG only for the LENGTH. An empty name, a NUL and an `=` are malformed rather than
+  // oversized, and a caller shortening a name on an ENAMETOOLONG it got for an `=` would loop.
+  return name.length > ENV_NAME_MAX ? -ENAMETOOLONG : -EINVAL;
+}
+
+/**
+ * env_get(name) -> the value's length in r0, the value in the BYTE REGION. M27.
+ *
+ * A byte region and not a register, for `readlink`'s reason: a value is not an integer, and a
+ * process may hold only integers plus whatever it copies out of its own region (constraint 15).
+ *
+ * EACH REFUSAL, SEPARATELY: EINVAL a malformed name (empty, a NUL, an `=`) · ENAMETOOLONG a name
+ * past `ENV_NAME_MAX` · ENOENT the name is not set.
+ *
+ * ENOENT AND NOT AN EMPTY ANSWER. `export FOO=` sets `FOO` to the empty string, and that is a
+ * different state from `FOO` being unset — a zero-length reply would collapse the two, and a shell
+ * could then not tell "set to nothing" from "never set". The distinction is the whole reason
+ * `encodeEnvSet` keeps its NUL when nothing follows it.
+ */
+HANDLERS.env_get = (p) => {
+  const bytes = envRegion(p);
+  if (typeof bytes === "number") return bytes;
+  const name = DECODER.decode(bytes);
+  const bad = envNameErrno(name);
+  if (bad) return bad;
+  if (!p.env.has(name)) return -ENOENT;
+  return replyBytes(p, new TextEncoder().encode(p.env.get(name)));
+};
+
+/**
+ * env_set(flags, name NUL value) -> 0. M27.
+ *
+ * `a0` carries `ENV_REMOVE` and nothing else: with the bit set the name is removed and the value is
+ * ignored, without it the pair is stored. A flag rather than a third call, because the two differ
+ * only in whether a value is kept — and without a removal path a bounded table can only grow into
+ * its own cap with no way back, which `unset` in every shell exists to prevent.
+ *
+ * EACH REFUSAL, SEPARATELY, and each is a different thing for a caller to do about it:
+ *   EINVAL        a malformed name, an undecodable pair, or an unknown bit in `a0`
+ *   ENAMETOOLONG  the NAME is past `ENV_NAME_MAX`
+ *   E2BIG         the VALUE is past `ENV_VALUE_MAX`
+ *   ENOMEM        `ENV_MAX` entries already, and this would be a NEW one
+ *   ENOENT        `ENV_REMOVE` on a name that is not set
+ *
+ * NOTHING IS TRUNCATED. A silently shortened PATH is the defect this bound exists to prevent, not
+ * the protection — a caller that gets E2BIG knows its value did not land, and one handed back a
+ * 4096-byte prefix does not.
+ *
+ * REPLACING AN EXISTING NAME AT THE CAP IS ALLOWED, which is why the ENOMEM test is `!has(name)`:
+ * an `export PATH=...` that refused because the table was full would make the cap unescapable —
+ * the one state a reader could not get out of, since `unset` would be the only way and a shell
+ * reaching for it would already be stuck.
+ */
+HANDLERS.env_set = (p) => {
+  const flags = p.ctl[A0] | 0;
+  if (flags & ~ENV_REMOVE) return -EINVAL;
+  const bytes = envRegion(p);
+  if (typeof bytes === "number") return bytes;
+
+  if (flags & ENV_REMOVE) {
+    /* A REMOVAL TAKES THE NAME ALONE, with no separator: there is no value to carry, and requiring
+     * a NUL would make `unset FOO` encode a pair whose other half is meaningless. */
+    const name = DECODER.decode(bytes);
+    const bad = envNameErrno(name);
+    if (bad) return bad;
+    if (!p.env.delete(name)) return -ENOENT;
+    return 0;
+  }
+
+  const pair = decodeEnvSet(bytes);
+  if (!pair) return -EINVAL;
+  const bad = envNameErrno(pair.name);
+  if (bad) return bad;
+  if (pair.value.length > ENV_VALUE_MAX) return -E2BIG;
+  if (!p.env.has(pair.name) && p.env.size >= ENV_MAX) return -ENOMEM;
+  p.env.set(pair.name, pair.value);
   return 0;
 };
 

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>M27 — the environment reaches a child, and it is a copy</title>
+<style>body{background:#111;color:#ddd;font:13px/1.5 ui-monospace,Menlo,monospace;margin:16px}
+.ok{color:#8f8}.bad{color:#f88}</style></head>
+<body>
+<pre id="log">starting…</pre>
+<script>
+  globalThis.M27ENV = {
+    state: 'starting', isolated: self.crossOriginIsolated === true,
+    results: {}, errors: [], faults: [], notes: [],
+  }
+</script>
+<script type="module">
+/**
+ * M27's registered proof: DOES AN ENVIRONMENT REACH A CHILD, AND IS IT A COPY?
+ *
+ * `bench/m27-env/abi-probe.mjs` asserts both calls, all five refusals and both bounds through the
+ * REAL dispatch table under plain Node — 44 clauses in milliseconds, with three negative controls.
+ * It cannot assert the one thing that needs a kernel: `new Map(parent.env)` lives in
+ * `src/kernel/kernel.mjs`'s `spawn`, which needs `self` and a Worker.
+ *
+ * So this page boots a real kernel and `bench/m27-env/inherit.mjs` runs as a real process that
+ * spawns a real child. The four parts of POSIX's contract are its clauses, and the evidence is
+ * taken BOTH ways: the child's own `env_get` from inside, and `/proc/<pid>/environ` read by the
+ * PARENT from outside. A child that merely printed what it had been handed would satisfy a clause
+ * about inheritance without inheriting anything, so the kernel's own map is read too.
+ *
+ * THE CONTROL IS `?shared=1`, and it is a world and not a source edit: the kernel is booted with
+ * `envShared`, which makes `spawn` hand a child the parent's OWN map. Clauses 2, 3 and 4 must then
+ * fall and clause 1 must stay green — a share still inherits, which is exactly why "the child saw
+ * it" is not on its own evidence that the design is right.
+ */
+import { bootKernel, shutdown as shutdownKernel, resultOf } from '/www/pagekernel.mjs'
+
+const PROGRAM = '/bench/m27-env/inherit.mjs'
+
+const out = document.getElementById('log')
+const say = (s) => { out.textContent += s + '\n' }
+const params = new URLSearchParams(location.search)
+
+/** The one query control, forwarded to the KERNEL's config rather than to the program: the defect
+ *  it restores is the kernel's, so a control applied in the program would be a different world. */
+const SHARED = params.get('shared') === '1'
+
+if (self.crossOriginIsolated !== true || typeof SharedArrayBuffer !== 'function') {
+  globalThis.M27ENV.state = 'aborted'
+  globalThis.M27ENV.why = 'crossOriginIsolated === ' + self.crossOriginIsolated +
+    '; SharedArrayBuffer is ' + typeof SharedArrayBuffer + '. Without a SAB there is no kernel, ' +
+    'no process and no spawn, so the inheritance cannot be asked about at all.'
+  out.className = 'bad'
+  say(globalThis.M27ENV.why)
+} else {
+  main().catch((e) => {
+    globalThis.M27ENV.state = 'error'
+    globalThis.M27ENV.why = String((e && e.stack) || e)
+    say(globalThis.M27ENV.why)
+  })
+}
+
+async function main () {
+  say('M27 — the environment, inherited as a copy' + (SHARED ? '   [CONTROL: shared, not copied]' : ''))
+
+  const k = await bootKernel({ bench: 1, envShared: SHARED }, globalThis.M27ENV, say)
+  let row = null
+  try {
+    k.post({ t: 'spawn', count: 1, programUrl: PROGRAM,
+      cfg: { argv: ['m27-inherit'], uid: 0, gid: 0 }, readyTimeoutMs: 20000 })
+    const spawned = await k.expect('spawned', 20000)
+    if (spawned.refused) throw new Error('spawn refused: ' + spawned.why)
+    const pid = spawned.pids[0]
+    await k.expect('ready', 20000)
+    k.post({ t: 'go', go: { mode: 'park', pid } })
+    /* `resultOf` AND NOT `expect('results')`, and the difference is a measured defect rather than a
+     * style choice. The kernel posts `results` once `goCount` rows have arrived, `goCount` is 1
+     * here, and THE CHILD FILES A ROW TOO — every process posts one when `run` returns. So a bare
+     * `expect('results')` resolved on the CHILD's row, this page went on to shut the kernel down,
+     * and the PARENT was torn down in the middle of its own proof: its fds came back EBADF, its
+     * write came back ECONNABORTED (which is `TEARDOWN_ERRNO`), and `/proc/1/environ` read empty
+     * because `teardown`'s own `slot.env.clear()` had run. Six clauses went red and every one of
+     * them was this page's fault. `resultOf` waits for the row belonging to the pid asked for. */
+    row = await resultOf(k, pid, 120000)
+    if (!row || !row.clauses) {
+      throw new Error('no usable result row for pid ' + pid + ': ' + JSON.stringify(row))
+    }
+  } finally {
+    await shutdownKernel(k, globalThis.M27ENV)
+  }
+
+  globalThis.M27ENV.results = { row, controlShared: SHARED }
+  globalThis.M27ENV.state = 'done'
+
+  say('')
+  say('the kernel was booted with envShared: ' + SHARED)
+  say('parent pid ' + row.pid + ', child pid ' + row.childPid)
+  say('')
+  for (const c of row.clauses || []) {
+    say('  ' + (c.ok ? 'ok   ' : 'FAIL ') + c.tag + (c.ok ? '' : '\n         ' + c.why))
+  }
+  say('')
+  say("the child's kernel map, read by the parent: " + JSON.stringify(row.childEnviron))
+  say("the parent's own, at the end:                " + JSON.stringify(row.parentEnviron))
+  for (const note of row.notes || []) say('  note: ' + note)
+  const red = (row.clauses || []).filter((c) => !c.ok).length
+  say('')
+  say((row.clauses || []).length - red + '/' + (row.clauses || []).length + ' clauses')
+  out.className = red === 0 ? 'ok' : 'bad'
+}
+</script>
+</body>
+</html>

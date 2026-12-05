@@ -1,0 +1,91 @@
+{
+ "url": "http://127.0.0.1:53749/www/index.html",
+ "proveFailure": false,
+ "page": {
+  "state": "done",
+  "verdict": "live",
+  "host": true,
+  "dpr": 1,
+  "errors": 0,
+  "term": true
+ },
+ "gesture": {
+  "win": 2,
+  "x": 1094,
+  "y": 740,
+  "dpr": 1,
+  "filesInTransfer": 2,
+  "dragoverPrevented": true,
+  "dropPrevented": true,
+  "offered": {
+   "win": 2,
+   "x": 1094,
+   "y": 740,
+   "names": [
+    "from-my-computer.txt",
+    "no-extension-and-empty"
+   ],
+   "bytes": 30
+  },
+  "result": {
+   "ok": true,
+   "obj": 4,
+   "win": 2,
+   "staged": 2,
+   "names": [
+    "from-my-computer.txt",
+    "no-extension-and-empty"
+   ],
+   "refusals": [],
+   "why": "",
+   "detail": "",
+   "errno": 0
+  },
+  "stats": {
+   "dragOvers": 1,
+   "refused": 1,
+   "drops": 1,
+   "delivered": 1,
+   "read": 2,
+   "noTarget": 0
+  }
+ },
+ "labels": {
+  "labels": [
+   "Computer",
+   "Home",
+   "Programs",
+   "Recycle Bin",
+   "from-my-computer.txt",
+   "no-extension-and-empty"
+  ]
+ },
+ "afterReload": {
+  "state": "done",
+  "verdict": "live",
+  "host": true,
+  "dpr": 1,
+  "errors": 0,
+  "term": true
+ },
+ "labelsAfterReload": {
+  "labels": [
+   "Computer",
+   "Home",
+   "Programs",
+   "Recycle Bin",
+   "from-my-computer.txt",
+   "no-extension-and-empty"
+  ]
+ },
+ "clauses": {
+  "theDesktopReachedDoneWithAHost": true,
+  "theGestureCouldBeBuiltInThisEngine": true,
+  "theDragoverDefaultIsRefusedSoTheBrowserCannotNavigate": true,
+  "thePageReadTheBytesOffTheFile": true,
+  "theKernelDeliveredTheDropAndStagedBoth": true,
+  "theDesktopDrawsTheDroppedFile": true,
+  "itIsStillOnTheDesktopAfterAReload": true,
+  "theKernelRaisedNoErrorThroughEitherBoot": true
+ }
+}

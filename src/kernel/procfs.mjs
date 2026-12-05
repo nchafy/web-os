@@ -58,6 +58,25 @@ const PID_FILES = {
   /** A plain file holding the path, where Linux has a symlink: `SynthFS` refuses to grow symlinks
    *  it cannot resolve (see its `lstat`). */
   cwd: (slot) => `${slot.cwd}\n`,
+
+  /**
+   * M27. `NAME=VALUE\0` per entry, NUL-SEPARATED AS LINUX'S IS — not newline-separated, because a
+   * value may legally contain a newline and could then not be told from the next entry.
+   *
+   * IT IS THE ONLY ROUTE TO THE WHOLE ENVIRONMENT, and that is deliberate rather than a gap:
+   * `env_get` answers one name, and there is no `environ` syscall to enumerate. A process reads its
+   * own here, a parent reads a child's, and a check reads either WITHOUT the process reporting it —
+   * which is what makes the copy-at-spawn inheritance assertable from outside rather than on a
+   * program's word for it.
+   *
+   * REGENERATED PER READ from the live map, like every row in this file: an environment cached here
+   * would show a reader the names a process had when something last looked.
+   */
+  environ: (slot) => {
+    let out = "";
+    for (const [name, value] of slot.env) out += `${name}=${value}\0`;
+    return out;
+  },
 };
 
 /**

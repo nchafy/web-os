@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>M27 gate — what clock and what entropy does a process already have?</title>
+<style>body{background:#111;color:#ddd;font:13px/1.5 ui-monospace,Menlo,monospace;margin:16px}
+.ok{color:#8f8}.bad{color:#f88}</style></head>
+<body>
+<pre id="log">starting…</pre>
+<script>
+  globalThis.ENVP = {
+    state: 'starting', isolated: self.crossOriginIsolated === true,
+    results: {}, errors: [], faults: [], notes: [],
+  }
+</script>
+<script type="module">
+/**
+ * M27's gate: IS A CLOCK OR AN ENTROPY SOURCE A CAPABILITY GAP AT ALL?
+ *
+ * The unit was briefed on the premise that a process has neither, so `clock_gettime` and `random`
+ * are calls the ABI owes. `src/libos/lockdown.mjs`'s `TARGETS` is the one definition of what a
+ * realm loses and it names only I/O and storage, so the premise is false as written — but reading
+ * the list is not the measurement. M23 is the precedent: `createImageBitmap` is absent from
+ * `TARGETS` and still unusable in two of a process's three states (constraint 318). A PRESENT
+ * BINDING IS NOT A USABLE ONE, so the question is put to a real process on a real kernel.
+ *
+ * THIS PAGE OWNS THE DERIVATION AND THE PROGRAM OWNS THE READING. The control names come from
+ * `TARGETS` here, because a program may import nothing but `/src/abi.mjs` and a second specifier
+ * does not resolve inside a realm under `default-src 'none'` — that is what made `pkg` answer
+ * ENOEXEC. They travel on argv, so a binding put back into the realm turns the control red rather
+ * than quietly joining the subjects.
+ *
+ * AND THE PAGE BRACKETS THE WALL CLOCK, which is the one question the process cannot answer alone.
+ * `src/abi.mjs`'s `SYS_utimes` comment asserts that "`Date.now()` is the same clock in every agent
+ * in this renderer" and `src/libos/syscall.mjs`'s `utimesNow` is built on it. A reading taken here
+ * before the spawn and here again after the result either does or does not contain the process's
+ * own — which is the difference between "a process has a clock" and "a process has THE clock", and
+ * the whole weight of the one-definition argument for a `clock_gettime` rests on it.
+ */
+import { bootKernel, shutdown as shutdownKernel } from '/www/pagekernel.mjs'
+import { TARGETS } from '/src/libos/lockdown.mjs'
+
+const PROGRAM = '/bench/m27-env/program.mjs'
+
+/** The three `TARGETS` rows this run uses as its positive control on the reading: one plain global,
+ *  one storage global, and the `navigator` headline, so all three `on` containers are covered. They
+ *  are LOOKED UP in `TARGETS` rather than trusted — a name that has left that list is a control
+ *  that proves nothing, and the page says so instead of shipping it. */
+const CONTROL_SPECS = [['global', 'fetch'], ['global', 'indexedDB'], ['navigator', 'storage']]
+
+const out = document.getElementById('log')
+const say = (s) => { out.textContent += s + '\n' }
+
+if (self.crossOriginIsolated !== true || typeof SharedArrayBuffer !== 'function') {
+  globalThis.ENVP.state = 'aborted'
+  globalThis.ENVP.why = 'crossOriginIsolated === ' + self.crossOriginIsolated +
+    '; SharedArrayBuffer is ' + typeof SharedArrayBuffer + '. No figures: without a SAB there is ' +
+    'no kernel and no process, so there is no realm to ask.'
+  out.className = 'bad'
+  say(globalThis.ENVP.why)
+} else {
+  main().catch((e) => {
+    globalThis.ENVP.state = 'error'
+    globalThis.ENVP.why = String((e && e.stack) || e)
+    say(globalThis.ENVP.why)
+  })
+}
+
+async function main () {
+  say('M27 gate — what a real process can already read')
+
+  const declared = CONTROL_SPECS.filter(([on, name]) =>
+    TARGETS.some((t) => t.on === on && t.name === name))
+  const names = declared.map(([on, name]) => on + '.' + name)
+  const undeclared = CONTROL_SPECS.filter(([on, name]) =>
+    !TARGETS.some((t) => t.on === on && t.name === name)).map(([on, n]) => on + '.' + n)
+  if (undeclared.length) {
+    globalThis.ENVP.notes.push('these control names are NOT in TARGETS any more, so they were ' +
+      'dropped rather than used as controls: ' + undeclared.join(' '))
+  }
+  say('')
+  say('TARGETS has ' + TARGETS.length + ' rows; controls derived from it: ' + names.join(' '))
+
+  /* The bracket. Taken as late as possible before the spawn and as early as possible after the
+   * result, so a process reading between them is reading this agent's own clock. */
+  const pageBefore = Date.now()
+  const k = await bootKernel({ bench: 1 }, globalThis.ENVP, say)
+  let row = null
+  try {
+    k.post({ t: 'spawn', count: 1, programUrl: PROGRAM,
+      cfg: { argv: ['m27-env'].concat(names), uid: 0, gid: 0 }, readyTimeoutMs: 20000 })
+    const spawned = await k.expect('spawned', 20000)
+    if (spawned.refused) throw new Error('spawn refused: ' + spawned.why)
+    const pid = spawned.pids[0]
+    await k.expect('ready', 20000)
+    k.post({ t: 'go', go: { mode: 'park', pid } })
+    const results = await k.expect('results', 60000)
+    row = (results.results || []).find((r) => r.pid === pid)
+    if (!row) {
+      throw new Error('no result row for pid ' + pid + '; got ' +
+        JSON.stringify((results.results || []).map((r) => r.pid)))
+    }
+  } finally {
+    await shutdownKernel(k, globalThis.ENVP)
+  }
+  const pageAfter = Date.now()
+
+  const subjects = row.subjects || []
+  const date = subjects.find((s) => s.name === 'Date.now') || {}
+  /* IT IS AN INTERVAL TEST AND NOT AN EQUALITY ONE. The two agents are not sampled at the same
+   * instant, so the only honest statement is containment: the process's reading fell inside the
+   * window this agent bracketed it with. A different clock would have to land inside a window a
+   * few hundred milliseconds wide to pass, and the SKEW is reported beside the verdict so a reader
+   * can see how much slack the test actually had. */
+  const bracket = {
+    pageBefore, pageAfter, windowMs: pageAfter - pageBefore,
+    processRead: typeof date.first === 'number' ? date.first : null,
+  }
+  bracket.insideThePageWindow = bracket.processRead !== null &&
+    bracket.processRead >= pageBefore && bracket.processRead <= pageAfter
+  bracket.skewFromPageBeforeMs = bracket.processRead === null ? null
+    : bracket.processRead - pageBefore
+
+  globalThis.ENVP.results = { row, bracket, controlNames: names, targetsLength: TARGETS.length }
+  globalThis.ENVP.state = 'done'
+
+  say('')
+  say('lockdown DID run in this process: ' +
+    ((row.realm && row.realm.stripped) || []).length + ' bindings stripped, ' +
+    ((row.realm && row.realm.remaining) || []).length + ' remaining')
+  say('the realm refuses eval (M6 half two): ' + row.cspRefusesEval)
+  say('')
+  say('SUBJECTS — what a stripped process realm can actually DO:')
+  for (const s of subjects) {
+    say('  ' + s.name.padEnd(24) + 'typeof ' + String(s.typeof).padEnd(10) +
+      (s.usable ? 'USABLE  ' : 'not usable  ') + (s.error ? 'ERROR ' + s.error : s.note))
+  }
+  say('')
+  say('CONTROLS — names TARGETS says the realm LOST, read the same way:')
+  for (const c of row.controls || []) {
+    say('  ' + c.name.padEnd(24) + 'typeof ' + c.typeof)
+  }
+  say('  so the reading can tell present from absent: ' + (row.controlHolds ? 'YES' : 'NO'))
+  say('')
+  say('IS IT THE SAME WALL CLOCK AS THIS AGENT? ' +
+    (bracket.insideThePageWindow ? 'YES' : 'NO'))
+  say('  page bracketed [' + pageBefore + ', ' + pageAfter + '] (' + bracket.windowMs +
+    ' ms wide); the process read ' + bracket.processRead +
+    ', skew +' + bracket.skewFromPageBeforeMs + ' ms')
+  say('')
+  say('crypto, beyond getRandomValues (nothing in this repo had looked):')
+  say('  ' + JSON.stringify(row.subtle))
+  say('')
+  say('and is there an ENVIRONMENT to read?')
+  say('  ' + JSON.stringify(row.env))
+  for (const note of row.notes || []) say('  note: ' + note)
+  out.className = row.controlHolds ? 'ok' : 'bad'
+}
+</script>
+</body>
+</html>

@@ -30,7 +30,7 @@ import {
   EINVAL, EBADF, ENOENT, ENOTSUP, EPERM, EBUSY, EMFILE, EFBIG, ENOMEM,
   DOBJ_FMT_MAX, DOBJ_MAX_BYTES, DOBJ_BUDGET_BYTES, DOBJ_CAP, DOBJ_F_APPEND,
   DOBJ_WHERE_CLIPBOARD, DOBJ_WHERE_DRAG, DOBJ_WHERE_DROP,
-  DOBJ_EFFECT_COPY, DOBJ_EFFECT_MOVE, DOBJ_TEXT, DRAG_IDLE_MS,
+  DOBJ_EFFECT_COPY, DOBJ_EFFECT_MOVE, DOBJ_TEXT, DOBJ_PATHS, DRAG_IDLE_MS,
   WEV_DRAG_ENTER, WEV_DRAG_LEAVE, WEV_DROP, WEV_DRAG_DONE,
   fmtBit, fmtsOf, fmtName,
 } from "../abi.mjs";
@@ -145,6 +145,9 @@ export class DataMgr {
       // queue, sessions cancelled by the idle bound, and page reports that arrived with no session.
       drags: 0, refusedDrag: 0, enters: 0, leaves: 0, drops: 0, dropsLost: 0,
       cancelled: 0, lateDrags: 0, pendingReplaced: 0, pendingDropped: 0, opensLost: 0,
+      // A file brought in from outside the OS: drops delivered and gestures refused. `hostDrops`
+      // is a SUBSET of `drops` — the two are not added.
+      hostDrops: 0, refusedHost: 0,
     };
   }
 
@@ -508,6 +511,87 @@ export class DataMgr {
     }
     this.#endDrag(effect, target ? target.id : 0, "drop");
     return effect;
+  }
+
+  /**
+   * May a drop be delivered to this winid? The one question `src/kernel/hostfiles.mjs` has to ask
+   * before it writes anything, and it is asked HERE so there is still exactly one place that
+   * decides what may be a target — `#targetOf`, which is private for that reason.
+   */
+  mayDropOn(winid) {
+    return this.#targetOf(winid) !== null;
+  }
+
+  /**
+   * A DROP THAT NO PROCESS DRAGGED: the reader brought a file in from outside the OS.
+   *
+   * `paths` are absolute paths the caller has already made real. This builds the `DOBJ_PATHS`
+   * object a drop target expects, delivers one `WEV_DROP`, and leaves the object pending for
+   * `dataobj_open(DOBJ_WHERE_DROP)` — so from the receiving program's side this gesture is
+   * indistinguishable from a drag out of another window, which is the whole reason it is shaped
+   * this way. `src/bin/files.mjs` needed no change to receive it.
+   *
+   * THERE IS NO SESSION, AND THAT IS NOT AN OVERSIGHT. `beginDrag` gates on a button the kernel saw
+   * go down (constraint 244), because a PROCESS that could start a drag unprompted would hold the
+   * one session for ever. Neither half of that applies here: the gesture is the browser's own
+   * `drop` event, no process is claiming anything, and nothing is held open — the object is
+   * delivered and pending in one call, so there is no session for a missing pointerup to strand.
+   * What the page supplies is BYTES; the object, the offer and the record are built here, so the
+   * rule `WinMgr.feed` enforces — a page may not post a `WEV_DROP` naming an offer no object
+   * carries — is kept rather than bypassed (constraint 243).
+   *
+   * THE CREATOR'S REFERENCE BECOMES THE PENDING ONE. `create` starts an object at one reference and
+   * no fd is ever made here, so that one reference is handed straight to `pending` and `openFrom`
+   * hands it on to the opener. A retain/release pair around a hand-off is two chances to get the
+   * count wrong, which is `openFrom`'s own note.
+   *
+   * `pid` IS 0 — the kernel's own. Not cosmetic: `create` bounds objects per pid, so a reader
+   * holding down a drop gesture is bounded by `DOBJ_CAP` exactly as a program is, and
+   * `/proc/dataobj` can say whose object is holding the budget.
+   */
+  hostDrop(winid, x, y, paths) {
+    const target = this.#targetOf(winid);
+    if (!target) {
+      this.stats.refusedHost += 1;
+      return -ENOENT;
+    }
+    const obj = this.create(0, fmtBit(DOBJ_PATHS));
+    if (typeof obj === "number") {
+      this.stats.refusedHost += 1;
+      return obj;
+    }
+    // `DOBJ_PATHS` IS NUL-SEPARATED WITH NO TRAILING NUL (`src/abi.mjs`), and `files.mjs` splits on
+    // it and drops empties — so this is the same encoding `clip` and a row drag already publish.
+    const rc = this.set(obj, DOBJ_PATHS, new TextEncoder().encode(paths.join("\0")));
+    if (rc < 0) {
+      this.stats.refusedHost += 1;
+      this.release(obj);
+      return rc;
+    }
+    this.seal(obj);
+    const queued = target.push({ type: WEV_DROP, a: x | 0, b: y | 0, c: obj.offer });
+    if (!queued) {
+      /* A TARGET WHOSE QUEUE IS FULL DROPS ITS NEWEST EVENT, which would be this drop — so the
+       * object is released rather than left pending for a collection that can never happen
+       * (constraint 245). The reader is told nothing landed, which is the honest answer. */
+      this.stats.dropsLost += 1;
+      this.release(obj);
+      return -EBUSY;
+    }
+    const old = this.pending.get(target.id);
+    if (old) {
+      this.stats.pendingReplaced += 1;
+      this.release(old);
+    }
+    this.pending.set(target.id, obj);
+    this.stats.drops += 1;
+    this.stats.hostDrops += 1;
+    obj.stats.offers += 1;
+    K.post({
+      t: "win-host-drop", win: target.id, obj: obj.id,
+      offer: obj.offer, formats: fmtsOf(obj.offer), files: paths.length,
+    });
+    return obj.id;
   }
 
   /** Cancel a live session: a pointer that stopped reporting, or a page shutting down. The source

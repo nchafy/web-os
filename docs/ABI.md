@@ -1,6 +1,6 @@
 # The ABI
 
-**75 SPECIFIED calls, and 63 REALISED.** Both numbers are right and they answer different
+**75 SPECIFIED calls, and 65 REALISED.** Both numbers are right and they answer different
 questions; §Two counts below says how to re-run either, and the identity that ties them together.
 
 **THE FIGURE 71 THIS PARAGRAPH CARRIED UNTIL M21 WAS WRONG, AND IT IS CORRECTED RATHER THAN
@@ -27,8 +27,9 @@ group, with the address of each:
 NOT EXIST** and are not counted. That is the interface this document specifies, and a change to it
 is a change to the system's contract.
 
-The **realised** surface is `SYS_NAME` in `src/abi.mjs`, and it is **63** as of M21 — 59 at M10, 60
-through M19, 61 with `SYS_win_menu: 60`, and `SYS_utimes: 61` plus `SYS_realpath: 62` make it 63.
+The **realised** surface is `SYS_NAME` in `src/abi.mjs`, and it is **65** as of M27 — 59 at M10, 60
+through M19, 61 with `SYS_win_menu: 60`, `SYS_utimes: 61` plus `SYS_realpath: 62` make it 63, and
+`SYS_env_get: 63` plus `SYS_env_set: 64` make it 65.
 `selfTest()` asserts `SYS_NAME.length === NSYS`, that `INTS` declares exactly `NSYS` `SYS_` numbers,
 and that no two share one — so the realised number cannot drift from the code. It drifted from the
 prose above for four milestones, which is the drift the identity below exists to stop.
@@ -36,17 +37,26 @@ prose above for four milestones, which is the drift the identity below exists to
 The two sets are not nested, and the two difference sets are **DATA** rather than prose, because a
 count stated as a sentence is the form the 71 came back in.
 
-**DOCUMENTED-BUT-ABSENT — 16 calls**, each specified here and missing from `SYS_NAME`, by this
+**DOCUMENTED-BUT-ABSENT — 14 calls**, each specified here and missing from `SYS_NAME`, by this
 document's own two-command criterion (`SYS_NAME.includes('<name>')` → `false` against a non-zero
 `grep -c <name> docs/ABI.md`):
 
 ```
-sigprocmask fcntl exec clock_gettime env_get env_set notify random
+sigprocmask fcntl exec clock_gettime notify random
 mount umount socketpair send recv shutdown shm_create shm_attach
 ```
 
-`utimes` and `realpath` were on this list through M20 and are M21's rows; they are now realised and
-are gone from it. **Eight names JOINED it that it never had** — `mount`, `umount`, `socketpair`,
+`utimes` and `realpath` were on this list through M20 and are M21's rows; **`env_get` and `env_set`
+were on it through M26 and are M27's**. All four are now realised and gone from it.
+
+**`clock_gettime` AND `random` STAY ON THIS LIST DELIBERATELY, AND THAT IS A DECISION RATHER THAN
+AN OMISSION — `docs/DECISIONS.md` D45.** M27 was briefed to add them on the premise that a process
+has no clock and no entropy. `bench/m27-env/probe.py` measured the premise in a real process inside
+M6's stripped realm under its live CSP and it is false: `Date.now`, `performance.now`,
+`crypto.getRandomValues` and `Math.random` are all present AND usable there, the wall clock is this
+renderer's own, and `src/libos/syscall.mjs`'s `utimesNow` already depends on exactly that. Adding
+either call while the host binding stays readable would CREATE the second renderer of one fact
+rather than remove it. **Eight names JOINED it that it never had** — `mount`, `umount`, `socketpair`,
 `send`, `recv`, `shutdown`, `shm_create`, `shm_attach` — not because anything changed, but because
 all eight satisfy the same criterion and the list was short by them. `mount`/`umount` are specified
 at `:230` and called there "the design rather than a gap", which is an explanation of why they are
@@ -64,7 +74,7 @@ setsid perform chdir win_items
 
 ```sh
 node -e "import('./src/abi.mjs').then(m => console.log(m.NSYS, m.SYS_NAME.filter(Boolean).length))"
-# → 63 63   the realised surface, and the assertion that the array is dense
+# → 65 65   the realised surface, and the assertion that the array is dense
 ```
 
 **THE IDENTITY IS `specified = realised + documented-but-absent − realised-but-unspecified`**, and
@@ -74,7 +84,7 @@ terms, so the command checks its own inputs rather than trusting them.
 
 ```sh
 node -e '
-const A = ["sigprocmask","fcntl","exec","clock_gettime","env_get","env_set","notify","random",
+const A = ["sigprocmask","fcntl","exec","clock_gettime","notify","random",
            "mount","umount","socketpair","send","recv","shutdown","shm_create","shm_attach"];
 const U = ["setsid","perform","chdir","win_items"];
 const doc = require("fs").readFileSync("docs/ABI.md","utf8");
@@ -85,7 +95,7 @@ import("./src/abi.mjs").then(m => {
   console.log(real.length, "+", A.length, "-", U.length, "=", real.length + A.length - U.length,
               bad.length ? "MISCLASSIFIED: " + bad.join(" ") : "both sets hold");
 });'
-# → 63 + 16 - 4 = 75 both sets hold
+# → 65 + 14 - 4 = 75 both sets hold
 ```
 
 **75 is not re-runnable from this document and the per-group table above is why it is still
@@ -272,7 +282,20 @@ capacity makes progress in pieces — it does not deadlock.
 `clock_nanosleep(ns, flags)` → 0 · **INTR**
 `random(n ≤ 65536)` → bytes; above 65536 returns INVAL, because `crypto.getRandomValues` throws
 `QuotaExceededError` past that
-`env_get` / `env_set` → bytes / 0
+`env_get(nameB)` → the value's length in r0, the value in the byte region · INVAL (a malformed name:
+empty, a NUL, or an `=`) NAMETOOLONG **ENOENT** (not set)
+`env_set(flags, nameB NUL valueB)` → 0 · INVAL (a malformed name, an undecodable pair, or an unknown
+bit in `flags`) NAMETOOLONG (the NAME) **E2BIG** (the VALUE) **ENOMEM** (`ENV_MAX` entries already,
+and this would be a new one) ENOENT (`ENV_REMOVE` on a name that is not set).
+`flags` carries `ENV_REMOVE` and nothing else; with it set the byte region is the NAME ALONE.
+The bounds are `ENV_NAME_MAX` 255, `ENV_VALUE_MAX` 4096 and `ENV_MAX` 64 in `src/abi.mjs`, and
+**nothing is truncated** — a silently shortened `PATH` is the defect, not the protection.
+**ENOENT AND NOT AN EMPTY ANSWER for an unset name**: `export FOO=` sets `FOO` to the empty string,
+which is a different state from `FOO` being unset, so a zero-length reply must not stand for both.
+**THE ENVIRONMENT IS KERNEL-HELD, KEYED BY PID, AND A CHILD GETS A COPY TAKEN AT SPAWN** (POSIX's
+contract). That is why `spawn`'s record carries no `envp` field: the kernel already knows the
+parent. `teardown` releases it, and `/proc/<pid>/environ` is the only route to the whole of it —
+there is no `environ` call to enumerate.
 `win_create(w, h, owner, flags, x, y, titleB)` → **fd** in r0, **winid** in r1 · MFILE ENOENT
 INVAL NAMETOOLONG
 `win_destroy(fd)` → the number destroyed in r0, their winids as u32 in the byte region · BADF INVAL

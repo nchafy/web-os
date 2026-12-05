@@ -207,7 +207,49 @@ const INTS = {
   // the same reason: a path is not an integer, and a process may hold only integers (constraint 15)
   // plus whatever it copies out of its own byte region.
   SYS_realpath: 62,
-  NSYS: 63,
+  // M27. THE ENVIRONMENT, and it is KERNEL-HELD because a process holds only integers
+  // (constraint 15). A string map inside a process would die with the process and reach no child,
+  // which is the gap that was there: `src/libos/process.mjs` hands a program `envp: m.envp || {}`
+  // and `encodeSpawnRequest` carries no `envp` field at all, so EVERY child's environment was `{}`
+  // whatever its parent had done. `src/bin/sh.mjs`'s `export` wrote a plain object in its own
+  // realm, so `$FOO` expanded inside that one shell and reached nothing it spawned.
+  //
+  // INHERITANCE IS A COPY TAKEN AT SPAWN, NOT A SHARE, which is POSIX's own contract and the whole
+  // reason the spawn record needs no new field: the kernel already knows the parent, so `spawn`
+  // copies the map and the two then diverge. A shared map would make a child's `export` visible to
+  // its parent, which no shell does.
+  //
+  // `env_get(name)` answers in the BYTE REGION with the length in r0, exactly as `readlink` and
+  // `realpath` do and for their reason — a value is not an integer. `env_set` takes
+  // `name\0value` there (`encodeEnvSet`, so the separator has one definition) and `a0` as flags,
+  // whose only bit is `ENV_REMOVE`: POSIX has `unsetenv`, and without a removal path a bounded
+  // table can only grow into its own cap with no way back.
+  SYS_env_get: 63,
+  SYS_env_set: 64,
+  NSYS: 65,
+
+  // THE ENVIRONMENT'S BOUNDS. A name and a value are reader-supplied, so each limit is declared
+  // here once and REFUSED BY ITS OWN ERRNO rather than truncated — a silently shortened PATH is
+  // the defect, not the protection.
+  //
+  // THE THREE ARE A POLICY AND NOT A TRANSPORT LIMIT, which is why none is derived from
+  // `MAX_INLINE`. `MAX_INLINE` is what the byte region can carry (65404); an environment value is
+  // a string like `PATH`, and 4096 is the same order as `readPath`'s own ceiling for the longest
+  // one that exists. Sizing the value at the byte region instead would make the per-process
+  // exposure `ENV_MAX * MAX_INLINE` = 4.2 MB, times `PROC_CAP` — a cap worth having and not worth
+  // pricing in megabytes. As declared it is `ENV_MAX * (ENV_NAME_MAX + ENV_VALUE_MAX)` = 278 KiB
+  // per process.
+  //
+  // `selfTest` asserts `ENV_NAME_MAX + 1 + ENV_VALUE_MAX <= MAX_INLINE`, so the transport can
+  // always carry a legal `env_set`: a policy that permitted a pair the byte region cannot hold
+  // would refuse -EINVAL for a size the ABI says is fine.
+  ENV_NAME_MAX: 255,
+  ENV_VALUE_MAX: 4096,
+  ENV_MAX: 64,
+  // The one flag bit on `env_set`'s a0. A flag and not a third call, because setting and removing
+  // differ only in whether a value is kept — and `win_items`' withdraw is the precedent for an
+  // operation whose absence of content IS the operation.
+  ENV_REMOVE: 1,
 
   // STATUS. 1 is a deliberate hole: docs/ABI.md decision 1 pins "sets STATUS=2" for the
   // interrupt case, and renumbering a published value is worse than a gap.
@@ -1204,6 +1246,7 @@ export const {
   SYS_dataobj_create, SYS_dataobj_set, SYS_dataobj_get, SYS_dataobj_offer, SYS_dataobj_open,
   SYS_win_items, SYS_win_menu,
   SYS_utimes, SYS_realpath,
+  SYS_env_get, SYS_env_set, ENV_NAME_MAX, ENV_VALUE_MAX, ENV_MAX, ENV_REMOVE,
   NSYS,
   O_RDONLY, O_WRONLY, O_RDWR, O_ACCMODE, O_CREAT, O_EXCL, O_TRUNC, O_APPEND,
   O_DIRECTORY, O_NOFOLLOW, SEEK_SET, SEEK_CUR, SEEK_END, NAME_MAX,
@@ -1338,6 +1381,7 @@ export const SYS_NAME = Object.freeze([
   "dataobj_create", "dataobj_set", "dataobj_get", "dataobj_offer", "dataobj_open",
   "win_items", "win_menu",
   "utimes", "realpath",
+  "env_get", "env_set",
 ]);
 
 // The WASI preview1 errno enum, dense 0..76, in its published order. Generated mechanically from
@@ -1410,6 +1454,11 @@ export const ENOEXEC = E.ENOEXEC;
  *  SIGPIPE. */
 export const EPIPE = E.EPIPE;
 export const EOVERFLOW = E.EOVERFLOW;
+/** M27. An environment VALUE past `ENV_VALUE_MAX`. POSIX's own errno for "argument list too long",
+ *  and it must not be ENAMETOOLONG: that is the NAME's refusal, and a caller told only "too long"
+ *  cannot see which half to shorten. EFBIG is a file's and ENOBUFS is the per-fd in-flight
+ *  budget's, so neither is free to borrow. */
+export const E2BIG = E.E2BIG;
 /** `open` on a character device that is not there — `/dev/console` with no window attached. NOT
  *  ENOENT: the file exists and the device does not. Distinct from EHOSTGONE, a window that DID
  *  exist. */
@@ -1600,6 +1649,68 @@ export const ABI_FINGERPRINT = (() => {
   rows.push(`SYS_NAME=${SYS_NAME.join(",")}`, `ERRNO=${ERRNO_NAMES.join(",")}`);
   return fnv1aString(rows.join(";"));
 })();
+
+/**
+ * IS THIS A LEGAL ENVIRONMENT VARIABLE NAME? The one rule, because two copies of it is how the
+ * kernel comes to refuse a name the libos accepted.
+ *
+ * `""` on a legal name and the REASON on an illegal one, so a caller can say which bound it hit
+ * rather than reporting "it refused". The kernel maps each reason to its own errno; this function
+ * takes no view on which, because an errno is the ABI's business and a name's shape is not.
+ *
+ * `=` IS THE ONE INTERESTING EXCLUSION. `encodeEnvSet` separates the pair with a NUL, so an `=` in
+ * a name would round-trip fine and then make `FOO=bar` ambiguous to every shell that splits on it —
+ * POSIX forbids it for that reason and so does this.
+ */
+export function envNameReason(name) {
+  if (typeof name !== "string") return `a name must be a string, not ${typeof name}`;
+  if (name.length === 0) return "a name may not be empty";
+  if (name.length > INTS.ENV_NAME_MAX) {
+    return `a name may be at most ${INTS.ENV_NAME_MAX} characters, not ${name.length}`;
+  }
+  if (name.includes("\0")) return "a name may not contain a NUL";
+  if (name.includes("=")) return "a name may not contain an '=': POSIX forbids it, and a shell "
+    + "splitting FOO=bar could not tell which '=' was the separator";
+  return "";
+}
+
+/**
+ * `env_set`'s byte region: `name` NUL `value`, UTF-8.
+ *
+ * AN EMPTY VALUE IS LEGAL AND AN ABSENT SEPARATOR IS NOT. `export FOO=` sets `FOO` to the empty
+ * string, which is a different state from `FOO` being unset — so the NUL must be present even when
+ * nothing follows it, and `decodeEnvSet` is where that distinction has its one definition.
+ * `readTwoPaths` cannot be reused: it refuses a trailing separator, which is exactly this case.
+ *
+ * `decodeEnvSet` returns null for ANY malformed input and never throws, for `decodeSpawnRequest`'s
+ * reason: a kernel that threw over process-controlled bytes would be a process faulting the kernel.
+ * The two are declared inverses and `selfTest` asserts the round trip.
+ */
+export function encodeEnvSet(name, value) {
+  const enc = new TextEncoder();
+  const n = enc.encode(String(name));
+  const v = enc.encode(String(value));
+  const out = new Uint8Array(n.length + 1 + v.length);
+  out.set(n, 0);
+  out[n.length] = 0;
+  out.set(v, n.length + 1);
+  return out;
+}
+
+export function decodeEnvSet(bytes) {
+  if (!bytes || bytes.length === 0) return null;
+  const cut = bytes.indexOf(0);
+  // `cut === 0` is an empty name, which `envNameReason` would refuse anyway — but it is refused
+  // here too, because a decoder that hands back a value nobody can address is a decoder that
+  // succeeded at nothing.
+  if (cut <= 0) return null;
+  const dec = new TextDecoder("utf-8", { fatal: false });
+  const value = dec.decode(bytes.subarray(cut + 1));
+  // A second NUL is a malformed pair and not a value containing one: an environment value is a C
+  // string everywhere it is consumed, so a NUL inside it could never survive the next hop.
+  if (value.includes("\0")) return null;
+  return { name: dec.decode(bytes.subarray(0, cut)), value };
+}
 
 /**
  * `spawn`'s request, as bytes. The process encodes it and the kernel decodes it, so the layout has
@@ -2658,13 +2769,73 @@ export function selfTest() {
    * `/proc/<pid>/status` render `SYS_NAME[nr]`, and docs/ABI.md names its calls in prose. */
   if (SYS_utimes !== SYS_NAME.indexOf("utimes")) fail("SYS_utimes is not utimes's number");
   if (SYS_realpath !== SYS_NAME.indexOf("realpath")) fail("SYS_realpath is not realpath's number");
+  if (SYS_env_get !== SYS_NAME.indexOf("env_get")) fail("SYS_env_get is not env_get's number");
+  if (SYS_env_set !== SYS_NAME.indexOf("env_set")) fail("SYS_env_set is not env_set's number");
+
+  /* THE ENVIRONMENT'S POLICY MUST FIT ITS TRANSPORT. The bounds are a policy and the byte region is
+   * a transport, so nothing derives one from the other — but a policy permitting a pair the region
+   * cannot hold would make the kernel refuse -EINVAL for a size this file calls legal, which is
+   * the two-renderers defect arriving as a size. `+ 1` is `encodeEnvSet`'s NUL.
+   *
+   * THE TWO SIDES OF THIS COMPARISON ARE NOT THE SAME UNIT, and saying so is the point of this
+   * paragraph. `ENV_NAME_MAX` and `ENV_VALUE_MAX` bound a JS string's LENGTH — UTF-16 code units,
+   * because that is what a caller counts — while `MAX_INLINE` bounds BYTES, and `encodeEnvSet`
+   * emits UTF-8. The clause is therefore a floor and not a proof: 4,352 code units at worst ~3
+   * UTF-8 bytes each is ~13 KiB against 65,404, so there is ~15x of headroom and no legal pair can
+   * overflow today. RAISING EITHER BOUND MUST RE-DO THAT ARITHMETIC — this assertion would still
+   * pass at `ENV_VALUE_MAX = 30000`, where a 3-byte-per-unit value is 90 KiB and past the region.
+   * `src/libos/syscall.mjs`'s `envSet` carries the byte-exact guard for that reason. */
+  if (ENV_NAME_MAX + 1 + ENV_VALUE_MAX > MAX_INLINE) {
+    fail(`a legal env_set is ${ENV_NAME_MAX + 1 + ENV_VALUE_MAX} bytes, past MAX_INLINE `
+      + `${MAX_INLINE}: the policy permits a pair the byte region cannot carry`);
+  }
+  // `env_get` answers in the byte region, so a legal value must fit there on the way back too.
+  if (ENV_VALUE_MAX > MAX_INLINE) fail("ENV_VALUE_MAX is past MAX_INLINE: a legal value could be "
+    + "set and then not read back");
+  if (ENV_MAX < 1 || ENV_NAME_MAX < 1 || ENV_VALUE_MAX < 1) fail("an env bound is below 1");
+  // One bit, so `a0 = ENV_REMOVE` cannot alias a count or a length some later flag adds.
+  if (ENV_REMOVE === 0 || (ENV_REMOVE & (ENV_REMOVE - 1)) !== 0) {
+    fail(`ENV_REMOVE is ${ENV_REMOVE}, which is not a single bit`);
+  }
+
+  /* `encodeEnvSet`/`decodeEnvSet` ARE DECLARED INVERSES, and the empty value is the clause that
+   * matters: `export FOO=` is a different state from `FOO` unset, so a codec that dropped the
+   * trailing NUL would turn a set-to-empty into a malformed pair. BOTH directions, because a
+   * decoder that accepted a pair with no separator would make `env_set FOO` mean "set FOO to
+   * everything after the name it could not find". */
+  for (const [name, value] of [["FOO", "bar"], ["FOO", ""], ["A", "="], ["P", "aéb"]]) {
+    const round = decodeEnvSet(encodeEnvSet(name, value));
+    if (!round) fail(`a well-formed env pair (${name}=${value}) did not decode`);
+    if (round.name !== name || round.value !== value) {
+      fail(`env pair ${name}=${value} round-tripped as ${round.name}=${round.value}`);
+    }
+  }
+  if (decodeEnvSet(new Uint8Array(0)) !== null) fail("an empty env pair decoded");
+  if (decodeEnvSet(new TextEncoder().encode("FOO")) !== null) {
+    fail("an env pair with no NUL separator decoded: the value would be unaddressable");
+  }
+  if (decodeEnvSet(new Uint8Array([0, 65])) !== null) fail("an env pair with an empty name decoded");
+  if (decodeEnvSet(new Uint8Array([65, 0, 66, 0, 67])) !== null) {
+    fail("an env pair with a second NUL decoded: a value carrying one cannot survive the next hop");
+  }
+
+  /* THE NAME RULE, both ways round. A validator that accepted everything would pass a test that
+   * only fed it legal names, so each refusal is asserted separately and the legal cases with it. */
+  for (const ok of ["A", "PATH", "x".repeat(ENV_NAME_MAX)]) {
+    if (envNameReason(ok) !== "") fail(`envNameReason refused the legal name ${ok}`);
+  }
+  for (const bad of ["", "x".repeat(ENV_NAME_MAX + 1), "A=B", "A\0B"]) {
+    if (envNameReason(bad) === "") fail(`envNameReason accepted ${JSON.stringify(bad)}`);
+  }
+  if (envNameReason(7) === "") fail("envNameReason accepted a number");
+
   /* A RATCHET, NOT A SECOND COPY OF THE COUNT. Syscall numbers are append-only (see INTS), so NSYS
    * may only grow; a run where it shrank means a published number is about to be reused for a
    * different call, and every program built against the old table would dispatch somewhere else
    * with nothing thrown. None of the clauses above can see that — they check the table against
    * itself, and a table with a call removed is internally consistent. Raising the floor is a
    * one-line reviewable diff, which is `scripts/check_floors.json`'s discipline. */
-  if (NSYS < 63) fail(`NSYS is ${NSYS}, below the 63 calls already published: a number was reused`);
+  if (NSYS < 65) fail(`NSYS is ${NSYS}, below the 65 calls already published: a number was reused`);
   if (ERRNO_NAMES.length !== 77) fail(`errno table has ${ERRNO_NAMES.length} rows, not 77`);
   if (new Set(ERRNO_NAMES).size !== 77) fail("errno names are not unique");
   if (ERRNO_NAMES.some((n) => !n)) fail("errno table has a hole");

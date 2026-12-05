@@ -7033,6 +7033,117 @@ quietly absorbed.
 
 ---
 
+## M27 — the environment, and the two calls that were NOT added · done · 1 day
+
+**Not in `docs/PLAN-SHELL.md`.** The owner named four of `docs/ABI.md`'s documented-but-absent
+calls — `clock_gettime`, `env_get`/`env_set`, `random` and `exec`. This is the first three; `exec`
+was costed and not built (§What exec would cost).
+
+**THE BRIEF'S PREMISE WAS MEASURED FIRST, AND IT WAS FALSE.** The unit was told a process has no
+clock and no entropy, so two of the four were capability gaps. `src/libos/lockdown.mjs`'s `TARGETS`
+is the one definition of what a realm loses and it names only I/O and storage — but a read is not a
+measurement, and M23 is the precedent: `createImageBitmap` is also absent from `TARGETS` and is
+still unusable in two of a process's three states (constraint 318).
+
+`bench/m27-env/probe.py` asked a real program on a real kernel, in the realm `lockdown` had already
+stripped (10 bindings removed, 0 remaining) under the live process-realm policy (`eval` refused,
+measured from inside). Every subject scored on a CALL:
+
+| binding | usable | the call |
+| --- | --- | --- |
+| `Date.now` | YES | advanced 2 ms over a spin; `1796430996343` |
+| `performance.now` | YES | 1,000 reads, 44 distinct, span 0.2150 ms, **0 backwards** |
+| `crypto.getRandomValues` | YES | 32 bytes filled, 0 zero, **0 equal across two calls** |
+| `Math.random` | YES | 1,000 draws, **1,000 distinct**, 0 outside [0, 1) |
+
+The positive control is the same table's other half: `fetch`, `indexedDB` and `navigator.storage`,
+derived FROM `TARGETS` by the page and passed on argv, all `undefined` through the same code path.
+And the wall clock is **this renderer's own**, bracketed `[1796430995550, 1796430996347]` with the
+process reading `1796430996343` — inside, 4 ms from the upper edge.
+
+**So `clock_gettime` and `random` were NOT added**, and `docs/DECISIONS.md` **D45** is the written
+answer. The short form: a syscall for either would be a second way to ask a question a process can
+already answer, *with the first way still present* — so it CREATES the second renderer of one fact
+instead of removing it, since removing the first way means putting `Date` and `performance` into
+`TARGETS` and breaking `utimesNow` plus every ceiling loop in six programs. Two side findings came
+out of the same run: **`crypto.subtle` is present** (`digest` and `randomUUID` both functions,
+`isSecureContext` true) and nothing here had ever looked; and `docs/ABI.md`'s `random(n <= 65536)`
+row **cannot be implemented as written** — the platform ceiling is exactly 65536 (65537 refused
+`QuotaExceededError`, so the row's number and reason are both right) but `MAX_INLINE` is **65404**,
+so the specified ceiling is 132 bytes above the transport.
+
+**WHAT WAS A REAL GAP, AND ITS SHAPE WAS NOT THE BRIEFED ONE EITHER.** `grep -c "env_get\|env_set"`
+over `src/abi.mjs` and `src/kernel/calls.mjs` was 0 and 0. The brief read that as "`export FOO=bar`
+cannot work" — wrong: `src/bin/sh.mjs`'s `export` wrote a plain object in its own realm, so `$FOO`
+expanded correctly **inside that one shell**. What it could not do is reach a CHILD, because
+`encodeSpawnRequest` carries no `envp` field and `src/libos/process.mjs` hands every program
+`envp: m.envp || {}`, which nothing anywhere sets. The gap was the INHERITANCE, and the symptom was
+a variable that worked at the prompt and was absent from everything the prompt started.
+
+`SYS_env_get: 63` and `SYS_env_set: 64` realise it. The map is **kernel-side, keyed by pid**
+(constraint 15), the copy is `new Map(parent.env)` in `spawn` — which is why the spawn record needed
+no new field, the kernel already knows the parent — and `teardown` clears it. Five refusals, five
+distinct errnos: EINVAL, ENAMETOOLONG, E2BIG, ENOMEM, ENOENT. `/proc/<pid>/environ` is the only
+route to the whole of it. The calls are on **`env.proc`** and not `env.fs`: the environment touches
+no storage and `spawn` is what copies it.
+
+### What it owes, and what each run said
+
+| gate | number |
+| --- | --- |
+| `node bench/m27-env/abi-probe.mjs` | **44 / 44**, through the REAL dispatch table under plain Node |
+| ...its three controls | each moved **exactly** its declared set |
+| ...`--prove-failure` | 44 inverted, 0 already failing |
+| `scripts/check.py --only m27` | **31 expectations**, 25 driven clauses, 1.12 s |
+| `scripts/check.py` | **32 / 32 passed, 0 broken** |
+| `scripts/check.py --negative env-shared` | m27 **fail as required, 7 red and 24 intact** |
+| `scripts/check.py --negative no-isolation` | m27 unmeasurable-without-the-capability, as declared |
+| `python3 bench/shell-landing/firefox-landing.py` | green, every icon opened a window |
+| `scripts/fsfuzz.py`, `check_links`, `check_pages`, `check_practices` | clean |
+
+**`no-bounds` WAS TOO BROAD ON ITS FIRST RUN AND THE SCOPE WAS MEASURED, NOT GUESSED.** It routed
+every `env_set` around the handler, so the three *shape* clauses moved too — six of 44 against three
+declared, which makes it a control any refusal-shaped failure satisfies. It is scoped to SIZE alone
+now and a malformed name still takes the real path. The other two controls each gained a declared
+clause for the same reason: the cascade was real and belongs in the set rather than tolerated.
+
+**AND THE `env-shared` CONTROL'S OWN GATE CAUGHT A BAD DECLARATION.** I declared `the page's own
+verdict is ok` as HELD; `row.ok` is the AND over every clause, so six red clauses make it false by
+construction, and the run exited 4 saying so. `m25`'s `leaves-its-tree` is the opposite case worth
+keeping beside it: there the verdict holds, because that control is aimed at the harness.
+
+### Three rig defects worth recording, because each one produced a GREEN or a plausible red
+
+1. **A clause passed VACUOUSLY over a dead child.** `teardown` clears the map, so a child that had
+   already exited reads as an EMPTY environ — and "the parent's later name is not in `{}`" is green
+   for a proof that measured a corpse. Two liveness clauses now gate the rest.
+2. **`pipe2` RETURNED FD 0, and a `SPAWN_CLOSE` then shut the child's own barrier.** A bench process
+   is spawned by the page and has no stdin, so fd 0 is free; the file actions run in order, so
+   `DUP2 inn.rfd -> 0` followed by `CLOSE out.rfd` (which *was* 0) closed what had just been
+   created. Measured: the child's `read(0)` answered -EBADF. The closes are DERIVED from the dup2
+   targets now. **Any `spawn` caller here can fall into this.**
+3. **`read` hands -EINTR straight back** (`src/libos/syscall.mjs`), and a parked process is re-armed
+   on a finite interval (constraint 46) — so a reader that treats EINTR as "no byte" exits before
+   its parent releases it. Both sides of the pipe retry it.
+
+### What exec would cost — COSTED, NOT BUILT
+
+Carried to the lead rather than decided here. The summary: it **must** create a new Worker (a reused
+realm cannot be cleaned — a module instance cannot be unloaded and the old program's closures and
+timers outlive it, so `lockdown`'s fail-closed strip says nothing about residue); the CSP survives
+either way because it rides the `src/libos/process.mjs` response and so is a property of the realm's
+whole lifetime; fds, windows and the environment survive **for free**, because a process holds only
+integers and all three are already kernel-side on the slot. The work is therefore a refactor of
+`spawn` into "allocate a slot" + "attach a worker to a slot", plus a new `MessageChannel`, a SAB
+reset, `terminate()` on the old worker and `answerInflight(slot, TEARDOWN_ERRNO)` for anything in
+flight. **What `sh` gains is close to nothing**: `spawn` is already `posix_spawn`-shaped with file
+actions, so running a command needs no exec. The cheapest honest version is `exec` as an **sh
+builtin** — spawn, `waitpid`, exit with the status — needing no ABI change at all; what it would NOT
+do is preserve the pid, which means a job table, `$$`, a parent's `waitpid` and any window owned by
+the old pid all see a different process. There is also no `FD_CLOEXEC` and no `fcntl`, so a true
+exec would leak every fd unless it took `spawn`'s file-actions list too.
+
+
 ## `taskmgr` shows RATES and not lifetime totals · done
 
 The owner's ask: *"taskmgr should not show cumulative stats over time, but instead show rates. such

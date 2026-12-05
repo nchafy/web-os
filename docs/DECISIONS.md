@@ -1484,3 +1484,97 @@ it BY CELL INDEX.
 three distinct icon hashes over four cells) and its `--control no-icon-art`;
 `python3 scripts/mkicons.py --check`; `scripts/check.py --only landing` (22 expectations);
 constraints 317, 319, 326; D42, D43; `MILESTONES.md` M26.*
+
+## D45 — the environment is a syscall; the clock and the entropy source are NOT
+
+> *"add `clock_gettime`, `env_get`/`env_set`, `random` and `exec`"* — the owner, naming four of
+> `docs/ABI.md`'s documented-but-absent calls.
+
+**Decided:** `env_get` and `env_set` are realised (63 and 64). `clock_gettime` and `random` are
+**not added**, and stay on the documented-but-absent list with this entry as the reason.
+**Rejected:** adding all four for POSIX conformance; adding the clock and the random call "for one
+definition".
+
+**THE PREMISE THE UNIT WAS GIVEN WAS FALSE, AND MEASURING IT IS WHAT CHANGED THE ANSWER.** The brief
+said a process has no clock and no entropy, so both were capability gaps. `src/libos/lockdown.mjs`'s
+`TARGETS` — the one definition of what a program's realm loses — names only I/O and storage, so the
+premise is already doubtful from a read. **But a read is not the measurement**, and M23 is the
+precedent that says why: `createImageBitmap` is also absent from `TARGETS` and is still unusable in
+two of the three states a process can be in (constraint 318). A present binding is not a usable one.
+
+`bench/m27-env/probe.py` put the question to a real program on a real kernel, in the realm
+`lockdown` had already stripped (10 bindings removed, 0 remaining) and under the process realm's
+live policy (`eval` refused, measured from inside). Every subject was scored on a CALL:
+
+| binding | usable | what the call did |
+| --- | --- | --- |
+| `Date.now` | YES | advanced 2 ms over a spin; `1796430996343`, a plausible wall clock |
+| `performance.now` | YES | 1,000 reads, 44 distinct, span 0.2150 ms, **0 went backwards** |
+| `crypto.getRandomValues` | YES | filled 32 bytes, 0 zero, **0 equal across two calls** |
+| `Math.random` | YES | 1,000 draws, **1,000 distinct**, 0 outside [0, 1) |
+
+The positive control is the other half of the same table: `fetch`, `indexedDB` and
+`navigator.storage` — three names derived FROM `TARGETS` by the page, since a program may import
+nothing but `/src/abi.mjs` — all read `undefined` through the same code path. Without them a run
+that reported "present and usable" for every name would have measured its own optimism.
+
+**AND IT IS THE SAME WALL CLOCK, not merely a wall clock.** The page bracketed the process's reading
+between two of its own: `[1796430995550, 1796430996347]`, 797 ms wide, process read
+`1796430996343` — inside it, with 4 ms of headroom on the upper edge. That is the claim
+`src/abi.mjs`'s `SYS_utimes` comment already makes and that `src/libos/syscall.mjs`'s `utimesNow` is
+already built on.
+
+**(a) `clock_gettime` FOR ONE DEFINITION — REJECTED, AND IT IS THE ARGUMENT INVERTED.** A syscall
+would be a second way to ask a question a process can already answer, more slowly, **with the first
+way still present**. Removing the first way means putting `Date` and `performance` into `TARGETS`,
+which breaks `utimesNow` and every ceiling loop in `taskmgr`, `files`, `desktop`, `term`, `imgview`
+and `winopen`. So the call does not REMOVE a second renderer of one fact — it CREATES one. One
+definition is served by the current state and damaged by the addition.
+
+**There is also no kernel clock for a process's clock to disagree with.** Constraint 72 is a COST
+finding and not a policy: the dispatcher already reads `performance.now()` twice per syscall for its
+own accounting, and the trace ring is handed those two values rather than reading a third. Those
+stamps are the kernel agent's `performance.now()` and `src/kernel/trace.mjs:14` says in capitals that
+they are **not comparable across agents** — so a `clock_gettime` returning the kernel's monotonic
+clock would hand a process a value in a *different* time base from its own `performance.now()`. That
+is a new disagreement, not a removed one.
+
+**(b) `random` — REJECTED ON THE SAME SHAPE, PLUS AN ARITHMETIC ONE.** `crypto.getRandomValues` is
+synchronous, so constraint 318's await-only hazard does not apply and there is nothing a syscall
+would fix. And the call as `docs/ABI.md` specifies it **cannot be implemented as written**: the row
+says `random(n <= 65536)`, the platform ceiling was measured at exactly that (65536 filled, 65537
+refused `QuotaExceededError` — so the document's number and its reason are both right), but a call
+answering in the byte region is bounded by `MAX_INLINE` = **65404**. The specified ceiling is 132
+bytes above the transport. Realising it would mean amending the row it was supposed to satisfy.
+
+**(c) POSIX CONFORMANCE AS ITS OWN REASON — REJECTED, against this project's own precedent.** There
+is no `fork` (constraint 20), `win_poll` does not exist by design, and `clipboard_read`/
+`clipboard_write` were DELETED from the ABI rather than kept beside a better pair (constraint 240).
+The architecture rule is that *a capability a userland program needs arrives as a syscall*. These
+are capabilities a program already HAS. A syscall nobody needs is surface the trust boundary carries
+for ever.
+
+**WHAT WAS A REAL GAP, AND ITS SHAPE WAS ALSO NOT WHAT THE BRIEF SAID.** `grep -c "env_get\|env_set"
+src/abi.mjs src/kernel/calls.mjs` was 0 and 0. The brief read that as "`export FOO=bar` cannot
+work", and that is wrong: `src/bin/sh.mjs`'s `export` wrote a plain object in its own realm, so
+`$FOO` expanded correctly **inside that one shell**. What it could not do is reach a child —
+`encodeSpawnRequest` carries no `envp` field and `src/libos/process.mjs` hands every program
+`envp: m.envp || {}`, which nothing anywhere sets. So the gap was the INHERITANCE, and the symptom
+was a variable that worked at the prompt and was absent from everything the prompt started.
+
+**THE ENVIRONMENT IS KERNEL-HELD AND THE COPY IS TAKEN AT SPAWN**, which is POSIX's contract and
+also why the spawn record needed no new field: the kernel already knows the parent, so
+`slot.env = new Map(parent.env)` is the whole of it. A shared map would make a child's `export` edit
+its parent — and, measured in the `env-shared` control world, worse: the child's teardown clears the
+parent's environment too, because `slot.env.clear()` is clearing the one map both hold.
+
+**It is on `env.proc` and not on `env.fs`.** The environment lives in the process table, touches no
+storage, and `spawn` is what copies it; POSIX puts `getenv` in stdlib rather than among the file
+calls for the same reason. `/proc/<pid>/environ` is a READER of it and does not make it a file — and
+it is the only route to the whole of it, because `env_get` answers one name and there is
+deliberately no `environ` call to enumerate.
+
+**Evidence class:** MEASURED for (a)'s premise and (b)'s two ceilings
+(`python3 bench/m27-env/probe.py`, with `--no-csp` and `--prove-failure` as its controls);
+JUDGEMENT for (c). The environment's own behaviour is `node bench/m27-env/abi-probe.mjs` (44
+clauses, three controls) and `scripts/check.py --only m27` (31 expectations, 25 driven clauses).

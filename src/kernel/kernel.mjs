@@ -46,6 +46,7 @@ import {
 import {
   DataMgr, installDataKernel, setTypedFormats, setDropReaches,
 } from "./dataobj.mjs";
+import { HostFiles } from "./hostfiles.mjs";
 
 const RUNTIME_URL = "/src/libos/process.mjs";
 
@@ -97,6 +98,8 @@ let WINDOWS = null;
  *  window table because a drag is a gesture over windows: `src/kernel/dataobj.mjs` reads the window
  *  table through a getter, and this file is the only place both exist. */
 let DATA = null;
+/** The host-file importer. Null before boot, like every other manager here. */
+let HOSTFILES = null;
 /** The exec loader, and the kernel's OWN byte region, registered with the I/O worker under a
  *  NEGATIVE id so it can never collide with a process's. One buffer, locked around the reads that
  *  use it: two `SYS_spawn` calls are two `later()` bodies interleaving at every await. */
@@ -224,6 +227,10 @@ function pollWakeAll() {
 
 /** M4b's second control: with it cleared, a parked `poll` only ever answers from its timeout. */
 let pollWakeEnabled = true;
+
+/** M27's control: with it set, `spawn` hands a child its parent's OWN environment map instead of a
+ *  copy — POSIX's contract broken, so a child's `export` edits its parent. Bench-gated. */
+let envShared = false;
 
 function fail(p, errno) {
   reply(p, -errno, -1);
@@ -621,6 +628,20 @@ function spawn(image, programCfg, index = 0, parent = null) {
     slot.cwd = parent.cwd;
     slot.uid = parent.uid;
     slot.gid = parent.gid;
+    /* THE ENVIRONMENT IS A COPY AND NOT A SHARE (M27). POSIX hands a child a copy, and the two then
+     * diverge: `new Map(parent.env)` is where that happens, and passing `parent.env` itself would
+     * make a child's `export` visible to its parent — which no shell does, and which would turn
+     * every spawned program into a way to edit the shell that started it.
+     *
+     * IT IS WHY THE SPAWN RECORD NEEDED NO NEW FIELD. The kernel already knows the parent, so the
+     * inheritance is a kernel-side copy rather than an `envp` array a process encodes, which also
+     * means a process cannot hand its child an environment it was not itself allowed to hold.
+     *
+     * `envShared` is M27's negative control and the one thing that makes the clause above
+     * assertable: with it the child gets the parent's map ITSELF, so clauses 2, 3 and 4 of
+     * `bench/m27-env/inherit.mjs` fall while clause 1 stays green — a share still inherits, which
+     * is why "the child saw it" is not on its own evidence that this is right. */
+    slot.env = envShared ? parent.env : new Map(parent.env);
   }
 
   slot.sab = new SharedArrayBuffer(SAB_BYTES);
@@ -1092,6 +1113,11 @@ function teardown(slot) {
   // `spawnChild` inherits every fd into every child, so a process with one living child is reaped
   // with its window's `refs` above zero and its frame still on screen. See `WinMgr.reapPid`.
   if (WINDOWS) WINDOWS.reapPid(slot.pid);
+  /* AND THE ENVIRONMENT (M27). Constraint 14's "teardown is not reap": the ~2 s quarantine protects
+   * the pid and the SAB, and anything kernel-side keyed by pid is released HERE rather than when
+   * the slot is freed — otherwise a ZOMBIE holds up to `ENV_MAX * (ENV_NAME_MAX + ENV_VALUE_MAX)`
+   * bytes of a reader's strings for the whole quarantine, per dead process. */
+  slot.env.clear();
   // Any parent parked in waitpid is answered with (child.pid, status).
   if (slot.ppid) {
     const parent = table.get(slot.ppid);
@@ -1739,6 +1765,11 @@ async function handle(m) {
       installDataKernel({ post, now, wins: () => WINDOWS });
       DATA = new DataMgr();
       installData(DATA);
+      /* A FILE FROM THE READER'S OWN COMPUTER. Not a syscall and not reachable from a process: it
+       * is driven by the page's `host-files` message, stages the bytes on the tmpfs and offers them
+       * to a window as the `DOBJ_PATHS` drop a program already knows how to take
+       * (`src/kernel/hostfiles.mjs`). `mounts` is a GETTER for the reason every other one here is. */
+      HOSTFILES = new HostFiles({ mounts: () => mounts, data: DATA, post, now });
       installWindowKernel({
         reply,
         post,
@@ -1774,6 +1805,15 @@ async function handle(m) {
       if (cfg.noPollWake) {
         if (cfg.bench !== 1) throw new Error("noPollWake requires bench=1");
         pollWakeEnabled = false;
+      }
+      /* M27's control: a child gets its parent's OWN environment map instead of a copy, which is
+       * POSIX's contract broken. A child's `export` then edits the shell that started it. It is the
+       * world `bench/m27-env/proofs.html?shared=1` asserts against, and it is BENCH-GATED like
+       * every hook here — a process asking for it would be a process asking to write its parent's
+       * environment. */
+      if (cfg.envShared) {
+        if (cfg.bench !== 1) throw new Error("envShared requires bench=1");
+        envShared = true;
       }
       // `noWinch` leaves the resize and removes only its signal.
       if (cfg.noWinch) {
@@ -1990,6 +2030,12 @@ async function handle(m) {
     case "drag-at":
     case "drag-drop":
     case "data-state":
+    /* A FILE FROM OUTSIDE THE OS, and it belongs in this list for the reason all of them do: a
+     * process's messages arrive on its own MessagePort, so only the PAGE can send this — and only
+     * the page holds a `File` at all (constraint 15). What it sends is BYTES and where the pointer
+     * was; which window may receive them, and what object carries them, stay the kernel's
+     * (`src/kernel/hostfiles.mjs`). It needs the window table, so it needs this guard. */
+    case "host-files":
     /* M12's two, and they belong here for exactly the reason the others do. `WinHost`'s
      * constructor posts `win-dpr` unconditionally, so a page that built a host before awaiting
      * `up` would dereference `WINDOWS.dprSq` and panic the kernel instead of being told what it
@@ -2119,7 +2165,24 @@ async function handle(m) {
       DATA.dragDrop(m.win | 0, m.x | 0, m.y | 0);
       return;
     case "data-state":
-      post({ t: "data-state", data: DATA.report() });
+      post({ t: "data-state", data: DATA.report(), hostFiles: HOSTFILES && HOSTFILES.report() });
+      return;
+    case "host-files":
+      /* THE READER BROUGHT A FILE IN FROM OUTSIDE. The page has already read the bytes off the
+       * `File` — it is the only side that can await a promise (constraint 318) — so everything
+       * from here is synchronous. `deliver` answers with the data object's id or a negative errno
+       * and posts its own `host-files` result either way, so there is no reply to make here.
+       *
+       * ITS OWN GUARD, BECAUSE THE SHARED ONE ABOVE TESTS THE WRONG OBJECT. That guard asks
+       * `!WINDOWS`, and `WINDOWS` is built several lines BEFORE this manager — so a `host-files`
+       * arriving in between passes it and dereferences null, which `handle()` turns into a kernel
+       * PANIC rather than a sentence saying what the page did wrong. That is the same latent defect
+       * CLAUDE.md records for `win-dpr`, which was protected only incidentally. */
+      if (!HOSTFILES) {
+        post({ t: "error", why: "host-files before boot: this kernel cannot stage a file yet" });
+        return;
+      }
+      HOSTFILES.deliver({ win: m.win | 0, x: m.x | 0, y: m.y | 0, files: m.files });
       return;
     case "win-blur-budget":
       /* M12's degrade branch, armed at a figure the PAGE measured. Bench-gated, like the boot

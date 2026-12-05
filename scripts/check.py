@@ -1014,6 +1014,16 @@ class Control:
     #: hands the next check a directory the product opens with 15 files in it. Inversion cannot
     #: close that clause: it would fire over a page that never built a tree at all.
     LEAVES_ITS_TREE = "leaves-its-tree"
+    #: M27's one control, and it is the KERNEL's rather than a program's or a served fixture's: with
+    #: `envShared` the kernel's `spawn` hands a child its parent's OWN environment map instead of
+    #: `new Map(parent.env)`. POSIX's contract broken, so a child's `export` edits the shell that
+    #: started it — and, measured, a child's TEARDOWN then clears its parent's environment too,
+    #: because `slot.env.clear()` is clearing the one map both of them hold.
+    #:
+    #: CLAUSE 1 MUST STAY GREEN UNDER IT, which is the whole reason it is the right control: a share
+    #: still INHERITS, so "the child saw what its parent set" is not on its own evidence that the
+    #: design is right. Only the divergence clauses can say that, and this is what moves them.
+    ENV_SHARED = "env-shared"
     #: M26's: `arrangeDrop` requires `dragged` again, and `dragged` is set only by a `startDrag`
     #: that PUBLISHED a data object — so moving an icon becomes conditional on the icon having bytes
     #: to offer. That is how it shipped, and it is why half a desktop's icons could not be dragged
@@ -1021,6 +1031,17 @@ class Control:
     #: `src/bin/files.mjs`, because `www/m14.html` parses no control parameter for it and a
     #: product flag for "arrangements only work for files" would be a switch for a defect.
     ARRANGE_NEEDS_BYTES = "arrange-needs-bytes"
+    #: M27's, and it is a MEASURED defect restored rather than one imagined. The served
+    #: `src/kernel/hostfiles.mjs` reclaims a gesture's staged bytes the instant the drop is
+    #: delivered, which is how the first version worked: the staged file's lifetime was the data
+    #: object's. `src/bin/files.mjs` closes the drop fd in a `finally` BEFORE the loop that copies
+    #: the bytes — correct for an ordinary drag, whose paths name the reader's own files, which do
+    #: not depend on the object — so the reclaim deleted the staged file between the read of its
+    #: NAME and the read of its CONTENTS. The symptom was a drop that staged, delivered, queued its
+    #: event and landed nothing, with no error anywhere and the refusal visible only inside a
+    #: process that never exits. A served-bytes fixture because there is no product flag for it and
+    #: there must not be: a lifetime that races the receiver is not a mode to ship a switch for.
+    STAGE_FREED_EARLY = "stage-freed-early"
     ONCE = "once"
 
 
@@ -1114,6 +1135,7 @@ CONTROL_RUNS = {
     Control.TIDY_MOVES_FILE: ("tidy-moves-file",),
     Control.LEAVES_ITS_TREE: ("leaves-its-tree",),
     Control.ARRANGE_NEEDS_BYTES: ("arrange-needs-bytes",),
+    Control.STAGE_FREED_EARLY: ("stage-freed-early",),
 }
 
 
@@ -8692,6 +8714,75 @@ _LEAVES_ITS_TREE_FAILS = (
     "the proofs left nothing in the shared session tree",
 )
 
+_M27_CLAUSES = (
+    "the parent starts without the names this proof writes",
+    "the parent can set a variable",
+    "and a second one it will later change",
+    "two pipes",
+    "the child program installed into the filesystem",
+    "the child spawned",
+    "the child announced that it had set its own variable",
+    "the child is ALIVE and holds its own map, so no clause below can pass over an empty one",
+    "CLAUSE 1 — the kernel's map for the child carries what the parent set BEFORE the spawn",
+    "CLAUSE 2 — the child's own variable is NOT in its parent's map",
+    "and the parent's own env_get for it is ENOENT",
+    "while the CHILD does hold it, so clause 2 is not green over an absent write",
+    "the parent can set a variable after the spawn",
+    "and change one the child inherited",
+    "the child is STILL alive after the parent's later set",
+    "CLAUSE 3 — the parent's LATER variable is NOT in the child's kernel map",
+    "CLAUSE 4 — the child's inherited value does not follow the parent CHANGING it",
+    "the parent released the child",
+    "the child's barrier read returned exactly the one byte the parent sent",
+    "the child could set a variable of its own",
+    "CLAUSE 1, from INSIDE the child — its own env_get answers the inherited value",
+    "CLAUSE 3, from INSIDE the child — its own env_get for the parent's later name is ENOENT",
+    "CLAUSE 4, from INSIDE the child — its own env_get still answers the inherited value",
+    "the child exited cleanly",
+    "the dead child's environment was RELEASED at teardown, not held for its quarantine",
+)
+
+M27_LABELS = (
+    "page isolated",
+    "kernel isolated",
+    "the kernel raised no error",
+    "no process faulted",
+    "the control the page reports is the one asked for",
+) + _M27_CLAUSES + (
+    "the page's own verdict is ok",
+)
+# NO `document COOP` / `document COEP` ROWS, for `M24_LABELS`' reason: the declared inventory must
+# match what the body asserts. Isolation is carried by `requires_isolation=True` and by the
+# `no-isolation` control, which takes the whole check away rather than one header at a time.
+
+#: WHAT A SHARED MAP MUST BREAK: every DIVERGENCE clause, from both sides, and nothing else.
+#:
+#: CLAUSE 1 IS NOT IN THIS SET AND THAT IS THE POINT. A share still inherits, so the child still
+#: sees what its parent set before the spawn — which is why "the child saw it" cannot be the
+#: evidence that the copy is right. Measured: 6 of 25 move, and both clause-1 readings stay green.
+#:
+#: `and the parent's own env_get for it is ENOENT` is in it because under a share the child's own
+#: `export` really is in the parent, so the parent's `env_get` answers a value where it owed ENOENT.
+_ENV_SHARED_FAILS = (
+    "CLAUSE 2 — the child's own variable is NOT in its parent's map",
+    "and the parent's own env_get for it is ENOENT",
+    "CLAUSE 3 — the parent's LATER variable is NOT in the child's kernel map",
+    "CLAUSE 4 — the child's inherited value does not follow the parent CHANGING it",
+    "CLAUSE 3, from INSIDE the child — its own env_get for the parent's later name is ENOENT",
+    "CLAUSE 4, from INSIDE the child — its own env_get still answers the inherited value",
+    # THE PAGE'S OWN VERDICT GOES WITH THEM, and it is here because the control's GATE said so
+    # rather than because it was predicted: `row.ok` is the AND over every clause, so six red
+    # clauses make it false by construction. Declaring it held was simply wrong, and `--negative
+    # env-shared` reported exactly that — "recorded `the page's own verdict is ok` and it FAILED
+    # under this control, which the control claims not to touch" — then exited 4.
+    #
+    # `m25`'s `leaves-its-tree` is the OPPOSITE case and the contrast is worth keeping: there the
+    # verdict HOLDS, because that control is aimed at the HARNESS and the cleanup is deliberately
+    # not scored into any proof. A control that turns a product clause must turn the verdict too.
+    "the page's own verdict is ok",
+)
+
+
 #: The ONE line in `src/bin/files.mjs`'s `WEV_DROP` self-drop branch that says a tidy gesture landed
 #: nothing, and what the conflated world says instead.
 #:
@@ -8715,6 +8806,59 @@ def _m25_tidy_moves_file(source: pathlib.Path) -> pathlib.Path:
     """
     return _patch_tree(source, "src/bin/files.mjs", _TIDY_LANDED_NOTHING,
                        _TIDY_LANDED_ELSEWHERE)
+
+
+UPLOAD_LABELS = (
+    "page isolated",
+    "the kernel raised no error",
+    "no process faulted",
+    "the dragover default is refused, so the browser cannot navigate to the file",
+    "the drop's own default is refused too",
+    "the page read the bytes off both files",
+    "the kernel delivered the drop to the desktop window",
+    "the kernel staged both files, including the zero-byte one",
+    "nothing in the good selection was refused",
+    "a second process lists both dropped files in the desktop folder",
+    "and reads back the reader's own bytes",
+    "the desktop DRAWS the file a reader dropped",
+    "a file over the ceiling is refused EFBIG, by name and naming the file",
+    "a name carrying a path separator is refused EINVAL, by name",
+    "the oversized drop landed nothing at all",
+    "it is STILL on the desktop after a reload",
+    "and a second process still reads its bytes after the reload",
+    "the proof left nothing of its own in the shared session tree",
+    "document COOP",
+    "document COEP",
+)
+
+
+#: M27's control: the staged bytes get the data object's lifetime back.
+#:
+#: THE SMALLEST EDIT THAT PRODUCES THE WORLD is to reclaim at the moment of delivery rather than
+#: when the spool pushes the gesture out. That is observationally the first design — the object is
+#: handed to the target and its bytes are gone — without needing the `onFree` hook back.
+_SPOOL_PUSH = "    this.spool.push({ dir, names });\n    this.stats.spooled = this.spool.length;"
+_SPOOL_FREED = ("    this.#reclaim(fs, dir, names);\n"
+                "    this.spool.push({ dir, names });\n"
+                "    this.stats.spooled = this.spool.length;")
+
+#: WHAT MUST FALL, NAMED. Everything downstream of the staged file still existing when the
+#: receiving program reads it: the volume, the bytes, the drawn icon, and both halves of the
+#: reload. WHAT MUST HOLD is the kernel's own half — the `dragover` guard, the page's read, the
+#: delivery, the staging and both refusals — because none of it is changed.
+_STAGE_FREED_FAILS = (
+    "a second process lists both dropped files in the desktop folder",
+    "and reads back the reader's own bytes",
+    "the desktop DRAWS the file a reader dropped",
+    "it is STILL on the desktop after a reload",
+    "and a second process still reads its bytes after the reload",
+)
+
+
+def _upload_stage_freed_early(source: pathlib.Path) -> pathlib.Path:
+    """The staged bytes are reclaimed the moment the drop is delivered, which is the race the
+    spool exists to remove. See `Control.STAGE_FREED_EARLY` for what it cost to find."""
+    return _patch_tree(source, "src/kernel/hostfiles.mjs", _SPOOL_PUSH, _SPOOL_FREED)
 
 
 #: M26. `arrangeDrop`'s own guard, and the guard with the DATA PATH put back in it.
@@ -8920,6 +9064,15 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "window that does not exist (constraint 40) — and proofs 2 and 3 are about a real "
                 "drag and a real file. A FAIL would claim an icon was dropped somewhere and found "
                 "to have moved the wrong thing.",
+        ), "upload": Expect(
+            UNMEASURABLE,
+            why="the same mechanism, and here it takes the gesture itself: without COOP/COEP there "
+                "is no SAB, so no kernel boots, no `files --desktop` process runs and there is no "
+                "window under the pointer for a drop to be delivered to. UNMEASURABLE rather than "
+                "FAIL, because a FAIL would claim a reader's file was carried in and found to have "
+                "landed in the wrong place — and nothing was carried at all. THE PAGE'S OWN "
+                "REFUSAL is what gate N3 reads through `refusal_expr`: `www/index.html`'s "
+                "preflight says which capability is missing and starts nothing (constraint 283).",
         ), "m24": Expect(
             UNMEASURABLE,
             why="the same mechanism, and it takes the installer's whole subject: without COOP/COEP "
@@ -8932,6 +9085,20 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "node with no browser at all — so a page could read a `.deb` perfectly and still "
                 "be unable to install it, which is constraint 40's shape and why the whole check "
                 "has to go away rather than half of it.",
+        ), "m27": Expect(
+            UNMEASURABLE,
+            why="the same mechanism, and it takes the only thing this check is about: without "
+                "COOP/COEP there is no SAB, so no kernel boots, no process holds an environment "
+                "and there is no `spawn` to copy one into a child. UNMEASURABLE rather than FAIL, "
+                "because a FAIL would claim an inheritance was performed and found to be a share "
+                "— and nothing was spawned at all.\n"
+                "THE TWO SYSCALLS WOULD STILL BE REACHABLE WITH NO BROWSER, which is constraint "
+                "40's shape again and the reason the whole check goes away rather than half of "
+                "it: `bench/m27-env/abi-probe.mjs` drives the real dispatch table under plain "
+                "node and scores all 44 of its clauses with no SAB, no OPFS and no Worker. So "
+                "every refusal and both bounds are provable in a world where this check cannot "
+                "run — and the one fact that needs a kernel, the copy at spawn, is the one fact "
+                "that goes with it.",
         ), "m19a": Expect(
             UNMEASURABLE,
             why="the same mechanism, and for this check it takes the whole subject away: without "
@@ -11538,6 +11705,48 @@ CONTROLS: Dict[str, NegativeControl] = {
             held=held_rest(M14_LABELS, _ARRANGE_NEEDS_BYTES_FAILS),
         )},
     ),
+    "stage-freed-early": NegativeControl(
+        name="stage-freed-early",
+        why="the SERVED copy of `src/kernel/hostfiles.mjs` reclaims a gesture's staged bytes the "
+            "instant the drop is delivered, instead of holding them in the spool until a later "
+            "gesture pushes them out.\n"
+            "IT IS THE DEFECT AS IT WAS FIRST WRITTEN AND NOT A MODEL OF ONE. The staged file's "
+            "lifetime WAS the data object's: a reclaim hook ran on the object's last reference. "
+            "`src/bin/files.mjs` reads the `DOBJ_PATHS` list and then closes the drop fd in a "
+            "`finally` BEFORE the loop that copies the bytes — which is correct for an ordinary "
+            "drag, whose paths name the reader's own files and do not depend on the object at all "
+            "— so the reclaim deleted the staged file between the read of its NAME and the read of "
+            "its CONTENTS, and `landOne`'s `lstat` answered ENOENT.\n"
+            "WHY IT WAS EXPENSIVE TO FIND, which is the argument for keeping it as a control: the "
+            "bytes staged, the object was delivered, the event queued, the program collected it, "
+            "and NOTHING LANDED — with no error anywhere and the refusal recorded only in the "
+            "`account` of a desktop process that never exits, so it is unreachable from any page. "
+            "Three browser runs reported 8 of 13 with the kernel's whole half green. "
+            "`bench/m28-upload/probe.py --diagnose desktop` is the run that located it, by "
+            "dropping on the TERMINAL instead — `sh` never collects a drop, so the staged bytes "
+            "survive and a reader at a prompt can see them.\n"
+            "A SERVED-BYTES FIXTURE (`repo_fixture`) AND NOT A FLAG, for `tidy-moves-file`'s "
+            "reason: a lifetime that races its receiver is not a mode anybody would ship a switch "
+            "for, and the kernel parses no control parameter for it.\n"
+            "WHAT MUST BREAK: the five clauses downstream of the staged file still existing when "
+            "the receiving program reads it — the listing, the bytes, the drawn icon, and both "
+            "halves of the reload.\n"
+            "WHAT MUST HOLD, AND IT IS WHAT MAKES THE CONTROL NARROW: the kernel's own half is "
+            "untouched, so the `dragover` guard, the page's read of both files, the delivery, the "
+            "staging of both including the zero-byte one, and BOTH refusals by errno name are all "
+            "green in this world. A control that also moved those would mean the fixture had hit "
+            "something other than the lifetime.",
+        serve_kwargs={},
+        fixture=None,
+        repo_fixture=_upload_stage_freed_early,
+        expects={"upload": Expect(
+            Outcome.FAIL,
+            why="a reader's file must still be there when the program that was offered it gets "
+                "round to copying it; the gesture otherwise reports success and lands nothing",
+            failed=_STAGE_FREED_FAILS,
+            held=held_rest(UPLOAD_LABELS, _STAGE_FREED_FAILS),
+        )},
+    ),
     "no-install": NegativeControl(
         name="no-install",
         why="no_install=1: `bench/m24-pkg/program.mjs` skips installing THE SAMPLE PACKAGE and "
@@ -11611,6 +11820,35 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "session's own directory and finds this proof's fixture in it",
             failed=_LEAVES_ITS_TREE_FAILS,
             held=held_rest(M25_LABELS, _LEAVES_ITS_TREE_FAILS),
+        )},
+    ),
+    "env-shared": NegativeControl(
+        name="env-shared",
+        why="boots the kernel with `envShared`, so `spawn` hands a child its parent's OWN "
+            "environment map instead of `new Map(parent.env)`. POSIX's contract broken at the one "
+            "line that implements it.\n"
+            "WHY A SHARE IS NOT A SMALL THING: a child's `export` edits the shell that started it, "
+            "so every spawned program becomes a way to rewrite its parent's environment. And "
+            "measured in this very world it is worse than that — the child's TEARDOWN clears the "
+            "parent's environment too, because `slot.env.clear()` is clearing the one map both of "
+            "them hold. The parent's own map reads `{}` at the end of the control run.\n"
+            "WHAT MUST BREAK: exactly SIX clauses, every divergence reading and from both sides — "
+            "the kernel's map read by the parent, and the child's own `env_get`.\n"
+            "AND WHAT MUST HOLD IS THE DECLARATION TO CHECK FIRST: BOTH CLAUSE 1 READINGS. A share "
+            "still INHERITS, so the child still sees what its parent set before the spawn. That is "
+            "the whole reason this is the right control — `--prove-failure` cannot tell a copy from "
+            "a share, because an assertion over either still inverts and still fires, and a clause "
+            "asserting only that the child saw the value would be green under both designs.",
+        serve_kwargs={},
+        fixture=None,
+        query=(("shared", "1"),),
+        expects={"m27": Expect(
+            Outcome.FAIL,
+            why="an environment shared rather than copied is not an inheritance: the two processes "
+                "are one process as far as their variables go, and the kernel's own `spawn` is the "
+                "only place that distinction is made",
+            failed=_ENV_SHARED_FAILS,
+            held=held_rest(M27_LABELS, _ENV_SHARED_FAILS),
         )},
     ),
 }
@@ -20656,7 +20894,6 @@ def _m25_record(env: Env, got: Dict[str, Any], proof: str,
                          **{key: evidence.get(key) for key in keys}})
 
 
-
 M24_TIMEOUT = 300.0
 
 M24_DOCUMENT = "/bench/m24-pkg/page.html"
@@ -20786,6 +21023,151 @@ def check_m24(env: Env) -> None:
                          "root": got["root"]})
     env.expect_that("the page's own verdict is ok", got["ok"],
                     {"ok": got["ok"], "red": [c["tag"] for c in got["clauses"] if not c["ok"]][:6]})
+
+# ======================================================================================
+# m27 — the environment: two syscalls, and an inheritance that is a COPY.
+#
+# The unit this came from was briefed on the premise that a process has no clock and no entropy
+# either, so `clock_gettime` and `random` were owed as well. `bench/m27-env/probe.py` MEASURED that
+# premise and it is false: a real process in M6's stripped realm under the live CSP reads
+# `Date.now`, `performance.now`, `crypto.getRandomValues` and `Math.random` — all four usable — and
+# the wall clock is this renderer's own. Neither call was added; `docs/DECISIONS.md` D44 carries why.
+#
+# WHAT WAS A REAL GAP IS THE ENVIRONMENT, and the shape of the gap is not what the brief said
+# either. `src/bin/sh.mjs`'s `export` DID work for `$FOO` inside one shell, because it wrote a plain
+# object in that shell's own realm. What it could not do is reach a CHILD: `encodeSpawnRequest`
+# carries no `envp` field and `src/libos/process.mjs` hands every program `envp: m.envp || {}`,
+# which nothing ever sets.
+#
+# THE ABI HALF IS ASSERTED UNDER PLAIN NODE, not here. `bench/m27-env/abi-probe.mjs` drives the REAL
+# dispatch table through `buildCalls` — 44 clauses, each of the five refusals by its own errno NAME,
+# both bounds at their exact edges, and three negative controls that each move exactly their
+# declared set. What it CANNOT reach is `new Map(parent.env)`, which lives in
+# `src/kernel/kernel.mjs` and needs `self` and a Worker. That is what this check is for.
+# ======================================================================================
+
+#: The clause tags `bench/m27-env/inherit.mjs` reports, by name. A MISSING ONE IS A FAILURE here and
+#: not a shorter run: the orchestrator names its clauses, so a renamed or dropped one must read as
+#: red rather than vanish.
+M27_TIMEOUT = 300.0
+
+M27_DOCUMENT = "/bench/m27-env/proofs.html"
+
+M27_READY = ("(() => { const M = globalThis.M27ENV || {}; const s = M.state; "
+             "return (s === 'done' || s === 'aborted' || s === 'error') ? 1 : 0 })()")
+
+READ_M27 = """(() => {
+  const M = globalThis.M27ENV || {}
+  const R = M.results || {}
+  const row = R.row || {}
+  return {
+    state: String(M.state || ''),
+    why: String(M.why || ''),
+    isolated: M.isolated === true,
+    kernelIsolated: M.kernelIsolated === true,
+    controlShared: R.controlShared === true,
+    errors: (M.errors || []).map(String),
+    faults: (M.faults || []).map((f) => String((f && f.why) || f)),
+    clauses: (row.clauses || []).map((c) => ({
+      tag: String(c.tag || ''), ok: c.ok === true, why: String(c.why || ''),
+    })),
+    childEnviron: JSON.stringify(row.childEnviron || null),
+    parentEnviron: JSON.stringify(row.parentEnviron || null),
+    ok: row.ok === true,
+  }
+})()"""
+
+M27_SHAPE = {
+    "state": str, "why": str,
+    "isolated": bool, "kernelIsolated": bool, "controlShared": bool,
+    "errors": list, "faults": list, "clauses": list,
+    "childEnviron": str, "parentEnviron": str, "ok": bool,
+}
+
+
+@check(
+    name="m27",
+    milestone="m27",
+    controls=(Control.INVERT, Control.NO_ISOLATION, Control.ENV_SHARED),
+    labels=M27_LABELS,
+    requires_isolation=True,
+    root=Root.REPO,
+    document=M27_DOCUMENT,
+    ready_expr=M27_READY,
+    ready_what="globalThis.M27ENV reaching done/aborted/error (bench/m27-env/proofs.html)",
+    ready_timeout=M27_TIMEOUT,
+    refusal_expr="globalThis.M27ENV && globalThis.M27ENV.state",
+    refusal_want="aborted",
+    note="DOES AN ENVIRONMENT REACH A CHILD, AND IS IT A COPY? Two real processes on a real kernel: "
+         "the parent exports, spawns, and the four parts of POSIX's contract are the clauses.\n"
+         "THE EVIDENCE IS TAKEN BOTH WAYS, and they are different evidence. `/proc/<pid>/environ` "
+         "is the KERNEL's own map, read by the parent from outside; the child's `env_get` is what "
+         "the syscall answers INSIDE the inheriting process. A child that merely printed what it "
+         "had been handed would satisfy a clause about inheritance without inheriting anything, and "
+         "a proof that only read the map would never have exercised `env_get` in the child at all.\n"
+         "CLAUSES 2 AND 3 ARE NOT THE SAME CLAUSE. A share fails both, but so do two other "
+         "designs: a map copied at the wrong moment fails 3 and passes 2, and a child writing "
+         "through to its parent fails 2 and passes 3. Collapsing them leaves one undetectable.\n"
+         "TWO LIVENESS CLAUSES EXIST BECAUSE THE FIRST DRAFT PASSED VACUOUSLY. `teardown` clears "
+         "the map, so a child that had already exited reads as an EMPTY environ — and 'the "
+         "parent's later name is not in {}' is green for a proof that measured a corpse. It "
+         "happened: the child died on an unretried EINTR and clause 3 went green anyway.\n"
+         "AND THE RIG'S OWN TRAP IS WORTH THE LINE, because any `spawn` caller here can fall into "
+         "it. A bench process has NO STDIN, so fd 0 is free and `pipe2` returns `rfd === 0`; the "
+         "file actions run in order, so a `DUP2 -> 0` followed by a `CLOSE` naming that same number "
+         "closes the child's own barrier. Measured: `read(0)` answered -EBADF. The closes are "
+         "DERIVED from the dup2 targets in `bench/m27-env/inherit.mjs` rather than written out.\n"
+         "WHAT THIS DOES NOT ASSERT, stated rather than implied: the two calls' REFUSALS and their "
+         "BOUNDS. Those are `bench/m27-env/abi-probe.mjs` — 44 clauses through the real dispatch "
+         "table under plain Node, each of the five errnos by NAME, both limits at their exact "
+         "edges, with three controls that each move exactly their declared set. A browser adds "
+         "nothing to that question and costs ten seconds a run.\n"
+         "negative controls: --negative env-shared boots the kernel with `envShared`, so `spawn` "
+         "hands the child the parent's OWN map. Exactly six clauses turn — every divergence reading "
+         "from both sides — and BOTH CLAUSE 1 READINGS STAY GREEN, because a share still inherits. "
+         "--negative no-isolation must come out BROKEN: no SAB, no kernel, no spawn.",
+)
+def check_m27(env: Env) -> None:
+    got = env.read(READ_M27, M27_SHAPE)
+    if got["state"] == "error":
+        env.unmeasurable(
+            "bench/m27-env/proofs.html reported state 'error': %s. Nothing below was measured."
+            % (got["why"] or "no reason given"))
+    if got["state"] == "aborted":
+        env.unmeasurable(
+            "bench/m27-env/proofs.html aborted: %s. Without cross-origin isolation the kernel's "
+            "SAB is not constructible, so there is no process to hold an environment and no spawn "
+            "to copy one." % (got["why"] or "no reason given"))
+    if got["state"] != "done":
+        env.unmeasurable("bench/m27-env/proofs.html never reached a terminal state (state=%r)"
+                         % got["state"])
+    env.expect("page isolated", got["isolated"], True)
+    env.expect("kernel isolated", got["kernelIsolated"], True)
+    env.expect_that("the kernel raised no error", not got["errors"],
+                    {"errors": got["errors"][:4]})
+    # A PROCESS THAT FAULTED DURING ITS OWN INIT READS DOWNSTREAM AS 'THE INHERITANCE DID NOTHING'.
+    # It happened twice while this was built — once on a missing libos binding, once on a syntax
+    # error in the child's generated source — and both times the clause that went red was a clause
+    # about the environment.
+    env.expect_that("no process faulted", not got["faults"], {"faults": got["faults"][:4]})
+    # THE APPLIED-NESS READING every control in this suite owes: a world the run ASKED for and the
+    # page did not apply is a green pass over an unmodified system. `env.document` carries the query
+    # the page was really served, so this compares the page's own report against the URL.
+    asked = "shared=1" in env.document
+    env.expect_that("the control the page reports is the one asked for",
+                    got["controlShared"] == asked,
+                    {"pageSays": got["controlShared"], "servedWith": env.document})
+
+    by = {c["tag"]: c for c in got["clauses"]}
+    for tag in _M27_CLAUSES:
+        row = by.get(tag)
+        env.expect_that(tag, bool(row) and row["ok"],
+                        {"why": row["why"] if row else "the orchestrator reported no such clause",
+                         "childEnviron": got["childEnviron"],
+                         "parentEnviron": got["parentEnviron"]})
+    env.expect_that("the page's own verdict is ok", got["ok"],
+                    {"ok": got["ok"], "red": [c["tag"] for c in got["clauses"] if not c["ok"]][:6]})
+
 
 @check(
     name="m25",
@@ -21050,6 +21432,357 @@ def check_m25(env: Env) -> None:
     env.expect("document COEP", served.headers.get("Cross-Origin-Embedder-Policy"), "require-corp")
     env.expect_that("served m25.html", env.served_matches_disk(env.document),
                     "the m25.html served does not match www/m25.html on disk")
+
+
+# =====================================================================================
+# M27: A FILE FROM THE READER'S OWN COMPUTER
+# =====================================================================================
+
+#: THE PRODUCT'S OWN URL, and its ready expression is `landing`'s rather than a second copy: both
+#: checks drive `www/index.html`, so two spellings of "this page has finished booting" is exactly
+#: the drift CLAUDE.md's single-source table exists to stop.
+UPLOAD_DOCUMENT = LANDING_DOCUMENT
+UPLOAD_READY = LANDING_READY
+UPLOAD_TIMEOUT = 300.0
+
+UPLOAD_FILE = "from-my-computer.txt"
+UPLOAD_BODY = "brought-in-from-outside-the-os"
+#: A ZERO-BYTE FILE WITH NO EXTENSION, dropped in the same gesture. Both are legal and both needed
+#: a stated answer: a file with no bytes is still a file, and a name with no dot is a NAME and not a
+#: file of type "" (`std.extOf`'s rule), so neither may be refused.
+UPLOAD_EMPTY = "no-extension-and-empty"
+#: A NAME CARRYING A PATH SEPARATOR, which is the one input that could aim a landing somewhere the
+#: reader was not pointing. A browser's own `File.name` never has one, so this can only arrive from
+#: a forged page message — which is why the kernel REFUSES it rather than quietly taking the
+#: basename, and why it is asserted here by errno name.
+UPLOAD_ESCAPE = "../escaped.txt"
+
+#: THE GESTURE. A real `DataTransfer` holding real `File`s, dispatched at the host's own root so the
+#: listener under test is the one that ships.
+#:
+#: THERE IS NO DRIVER FOR AN OS-LEVEL FILE DROP IN EITHER ENGINE. `scripts/cdp.py` has no
+#: `Input.dispatchDragEvent` and CDP's drag domain needs `Input.setInterceptDrags` plus a host drag
+#: the browser never starts here; WebDriver BiDi has no HTML5 drag-and-drop action at all. So this
+#: is a CONSTRUCTED drop, and the honest bound on it is: every clause below proves the path from the
+#: page's own `drop` listener inward, and NONE of them proves that a drag out of Finder reaches that
+#: listener. `theDragoverDefaultIsRefused` narrows that gap as far as it can be narrowed — it reads
+#: `defaultPrevented` back off a real `dragover`, which is the half that decides whether the browser
+#: NAVIGATES to the file and takes the whole desktop with it. `bench/m28-upload/firefox-upload.py`
+#: is the same reading in the second engine.
+UPLOAD_DROP = """(async (files, miss) => {
+  const I = globalThis.INDEX || {}
+  const host = I.host
+  if (!host) return { error: 'no host' }
+  const win = host.desktopWin()
+  if (!win) return { error: 'no desktop window' }
+  const entry = host.get(win)
+  if (!entry) return { error: 'no entry for the desktop window' }
+  const b = entry.win.bodyEl.getBoundingClientRect()
+  if (!(b.width > 0 && b.height > 0)) return { error: 'no measurable desktop box' }
+  /* THE FAR CORNER, AND THE RECTANGLE IS READ OFF THE DOM RATHER THAN COMPUTED. `files` resolves a
+   * drop through `dropTargetAt`, which lands it on a FOLDER row *inside* that folder — so a point
+   * over one of the shipped shortcuts would be a correct drop into the wrong place. The icon grid
+   * fills from the first lane, so the bottom-right is empty paper. A geometry derived from a
+   * constant is what failed in M11 and M12 (constraint 264). */
+  const x = miss ? Math.round(b.right + 4000) : Math.round(b.right - 8)
+  const y = miss ? Math.round(b.bottom + 4000) : Math.round(b.bottom - 8)
+  const dt = new DataTransfer()
+  for (const f of files) {
+    const body = f.size > 0 ? new Uint8Array(f.size) : new TextEncoder().encode(f.body || '')
+    dt.items.add(new File([body], f.name))
+  }
+  /* WAIT ON A FRESH ANSWER AND NOT ON AN ANSWER EXISTING. A second gesture finds the first one's
+   * `lastHostResult` already set, so a wait for non-null returns at once and the reading belongs
+   * to the previous drop — which is how this check's two refusal clauses first read `refusals: []`
+   * off the successful gesture before them and failed over a kernel that had refused correctly.
+   * `hostResults` and `hostDropsNoTarget` both only ever rise. */
+  const wasResults = host.stats.hostResults
+  const wasNoTarget = host.stats.hostDropsNoTarget
+  const before = host.stats.hostDrops
+  const over = new DragEvent('dragover',
+    { bubbles: true, cancelable: true, clientX: x, clientY: y, dataTransfer: dt })
+  const notCancelled = host.into.dispatchEvent(over)
+  const drop = new DragEvent('drop',
+    { bubbles: true, cancelable: true, clientX: x, clientY: y, dataTransfer: dt })
+  host.into.dispatchEvent(drop)
+  /* THE LISTENER IS ASYNC AND THE EVENT IS NOT, so this awaits the page's OWN record of the
+   * gesture rather than a fixed sleep: a read taken when `drop` returns is taken before any byte
+   * has been read off a `File`. */
+  const deadline = Date.now() + 25000
+  while (Date.now() < deadline) {
+    if (host.stats.hostResults > wasResults
+        || host.stats.hostDropsNoTarget > wasNoTarget) break
+    await new Promise((r) => setTimeout(r, 40))
+  }
+  return {
+    win, x, y, asked: files.length, inTransfer: dt.files.length, before,
+    dragoverPrevented: notCancelled === false && over.defaultPrevented === true,
+    dropPrevented: drop.defaultPrevented === true,
+    offered: host.lastHostFiles || null,
+    result: host.lastHostResult || null,
+    stats: {
+      results: host.stats.hostResults | 0,
+      dragOvers: host.stats.hostDragOvers | 0,
+      refused: host.stats.hostNavigationsRefused | 0,
+      drops: host.stats.hostDrops | 0,
+      delivered: host.stats.hostDelivered | 0,
+      read: host.stats.hostFilesRead | 0,
+      noTarget: host.stats.hostDropsNoTarget | 0,
+    },
+  }
+})"""
+
+#: WHAT A READER CAN SEE, through `www/deskgrid.mjs` — the ONE reader of a drawn grid, imported
+#: rather than reimplemented. A second decoder of the renderer's output is the drift that made two
+#: bench scripts restate `files`' row geometry until M15 moved the rows and the wrong file was
+#: dragged.
+UPLOAD_READ = """(async () => {
+  const I = globalThis.INDEX || {}
+  const host = I.host || null
+  const grid = await import('/www/deskgrid.mjs')
+  let labels = []
+  let why = ''
+  try {
+    const entry = host ? host.get(host.desktopWin()) : null
+    labels = entry ? [...grid.labelPoints(entry).keys()] : []
+  } catch (e) { why = String(e && e.message || e) }
+  return {
+    state: String(I.state || ''), isolated: self.crossOriginIsolated === true,
+    errors: (I.errors || []).length, faults: (I.faults || []),
+    terminal: Boolean(document.querySelector('.terminal')),
+    labels, why,
+  }
+})()"""
+
+UPLOAD_SHAPE = {
+    "state": str, "isolated": bool, "errors": int, "faults": list,
+    "terminal": bool, "labels": list, "why": str,
+}
+
+
+def _upload_click(env: Env, selector: str) -> bool:
+    """Click the middle of `selector`. THE TERMINAL IS CLICKED BEFORE IT IS TYPED AT, and that was
+    learned the expensive way in `bench/m22-pins/probe.py`: a command typed into an unfocused
+    terminal is a command the shell never sees, and the symptom is an empty reading rather than an
+    error — a clause passing because its measurement failed."""
+    spot = env.page.evaluate(
+        "(() => { const el = document.querySelector(%s); if (!el) return null;"
+        " const b = el.getBoundingClientRect();"
+        " return { x: Math.round(b.left + b.width / 2), y: Math.round(b.top + b.height / 2) } })()"
+        % json.dumps(selector))
+    if not spot:
+        return False
+    for kind in ("mousePressed", "mouseReleased"):
+        env.page.call("Input.dispatchMouseEvent", type=kind, x=spot["x"], y=spot["y"],
+                      button="left", clickCount=1,
+                      buttons=1 if kind == "mousePressed" else 0)
+    return True
+
+
+def _upload_prompt(env: Env) -> bool:
+    """Wait for the shell's first prompt, having focused the terminal. Polled rather than slept on,
+    for `check_m15`'s reason: a shell that never prompts is a product failure and must come out of
+    this check as a FAIL rather than as BROKEN."""
+    _upload_click(env, ".terminal")
+    deadline = time.monotonic() + 30.0
+    while time.monotonic() < deadline:
+        if "$" in (env.page.evaluate(M15_SCREEN) or ""):
+            return True
+        time.sleep(0.25)
+    return False
+
+
+def _upload_labels(env: Env, want: str, wait: float = 8.0) -> dict:
+    """The drawn labels, polled until `want` appears or `wait` runs out.
+
+    THE SAME WAIT IS SPENT WHETHER OR NOT THE NAME ARRIVES, and that is the honest part: a desktop
+    repaints on its own schedule — a `files` process re-reads the directory and sends a new display
+    list — so a read taken the instant the drop returns is a read taken before the picture changed.
+    `bench/m28-upload/firefox-upload.py` was red for exactly that and the reload showed the file,
+    which is a harness timing fault and not a product one. A control given less time to settle
+    would pass because it was given less chance, which verifies nothing.
+    """
+    deadline = time.monotonic() + wait
+    got: dict = {}
+    while True:
+        got = env.read(UPLOAD_READ, UPLOAD_SHAPE, await_promise=True)
+        if want in got["labels"]:
+            return got
+        if time.monotonic() >= deadline:
+            return got
+        time.sleep(0.8)
+
+
+@check(
+    name="upload",
+    milestone="m28",
+    controls=(Control.INVERT, Control.NO_ISOLATION, Control.STAGE_FREED_EARLY),
+    labels=UPLOAD_LABELS,
+    requires_isolation=True,
+    root=Root.REPO,
+    document=UPLOAD_DOCUMENT,
+    ready_expr=UPLOAD_READY,
+    ready_what="globalThis.INDEX reaching done/aborted/error (www/index.html at its BARE URL — "
+               "the product, which is where a reader drops a file)",
+    ready_timeout=UPLOAD_TIMEOUT,
+    refusal_expr="globalThis.INDEX && globalThis.INDEX.state",
+    refusal_want="aborted",
+    note="A FILE FROM THE READER'S OWN COMPUTER, in the owner's words 'i also want to be able to "
+         "upload files from my computer to desktop' — and the persistence half of that ask is "
+         "about THE FILE SYSTEM, so the clause that matters most here is the one after the "
+         "reload.\n"
+         "WHY IT NEEDED NO NEW SYSCALL, which is the design and not a detail. A process holds only "
+         "integers (constraint 15), so it can never be handed a `File` — and the page is the only "
+         "side that holds one. The bytes are staged on the tmpfs by `src/kernel/hostfiles.mjs` and "
+         "offered to the window under the pointer as the `DOBJ_PATHS` drop a program ALREADY "
+         "takes (constraints 240, 241), so `src/bin/files.mjs` needed no change at all and the "
+         "trust boundary gained nothing. The page supplies BYTES; the object, the offer and the "
+         "`WEV_DROP` are the kernel's, which is `WinMgr.feed`'s own rule about a page that may not "
+         "post a drop naming an offer no object carries (constraint 243).\n"
+         "WHAT IS NOT PROVEN, STATED BECAUSE IT BOUNDS EVERY CLAUSE. Neither driver can deliver an "
+         "OS-level file drop: `scripts/cdp.py` has no `Input.dispatchDragEvent` and WebDriver BiDi "
+         "has no HTML5 drag-and-drop action. The `drop` is CONSTRUCTED on the page, so what is "
+         "measured is the whole path from the page's own listener inward and NOT that a drag out "
+         "of Finder reaches that listener. The `dragover` clause is what narrows the gap: it reads "
+         "`defaultPrevented` back off a real event, and an un-prevented `dragover` is the defect "
+         "that looks like a crash — the browser navigates to the file and the desktop is simply "
+         "gone, with nothing thrown anywhere.\n"
+         "WHY THE REFUSALS ARE TWO CLAUSES AND NOT ONE. A single 'it refused' passes for a kernel "
+         "that refused for the wrong reason, which is what M3's `truncate` did (it answered ENOENT "
+         "where it owed EROFS). EFBIG for the per-file ceiling and EINVAL for a name carrying a "
+         "path separator are asserted separately and BY NAME through `errName`, and the numbers are "
+         "WASI preview1's rather than Linux's (constraint 306).\n"
+         "THE STAGED BYTES ARE SPOOLED AND NOT FREED WITH THEIR OBJECT, and the control is that "
+         "mistake restored. `src/bin/files.mjs` closes the drop fd in a `finally` BEFORE the loop "
+         "that copies the bytes — correct for an ordinary drag, whose paths name the reader's own "
+         "files — so a reclaim on the object's last reference deleted the staged file between the "
+         "read of its NAME and the read of its CONTENTS. Measured: the bytes staged, the object "
+         "delivered, the event queued, nothing landed, and no error anywhere, with the refusal "
+         "visible only inside a process that never exits. "
+         "`bench/m28-upload/probe.py --diagnose desktop` is what found it.\n"
+         "negative controls:\n"
+         "  stage-freed-early — the served `src/kernel/hostfiles.mjs` reclaims a gesture's staged "
+         "bytes the moment it is delivered, restoring the measured defect above. The five clauses "
+         "about a file on the volume, its bytes, the drawn icon and the reload MUST fall; "
+         "staging, delivery and both refusals MUST hold, because the kernel's half is unchanged.\n"
+         "  no-isolation — no SAB, so no kernel, no desktop process and nothing to drop on. "
+         "Declared UNMEASURABLE: the gesture does not happen rather than happening wrongly.",
+    control_address="bench/m28-upload/probe.py, bench/m28-upload/firefox-upload.py",
+)
+def check_upload(env: Env) -> None:
+    got = env.read(UPLOAD_READ, UPLOAD_SHAPE, await_promise=True)
+    if got["state"] == "aborted":
+        env.unmeasurable(
+            "www/index.html aborted: without cross-origin isolation the kernel's SAB is not "
+            "constructible, so no desktop process runs and there is no window to drop a file on.")
+    if got["state"] == "error":
+        env.unmeasurable("www/index.html reported state 'error'. Nothing below was measured.")
+    env.expect("page isolated", got["isolated"], True)
+
+    # THE GOOD GESTURE: a text file with bytes, and a zero-byte file with no extension.
+    good = env.page.evaluate(
+        "(%s)(%s, false)" % (UPLOAD_DROP, json.dumps([
+            {"name": UPLOAD_FILE, "body": UPLOAD_BODY, "size": 0},
+            {"name": UPLOAD_EMPTY, "body": "", "size": 0},
+        ])), await_promise=True) or {}
+    if good.get("error"):
+        env.unmeasurable("the drop could not be built on this page: %s" % good["error"])
+    stats = good.get("stats") or {}
+    result = good.get("result") or {}
+
+    env.expect_that("the dragover default is refused, so the browser cannot navigate to the file",
+                    good.get("dragoverPrevented") is True and stats.get("refused") == 1,
+                    {"prevented": good.get("dragoverPrevented"),
+                     "dragOvers": stats.get("dragOvers"), "refusals": stats.get("refused")})
+    env.expect_that("the drop's own default is refused too",
+                    good.get("dropPrevented") is True,
+                    {"dropPrevented": good.get("dropPrevented")})
+    env.expect_that("the page read the bytes off both files", stats.get("read") == 2,
+                    {"read": stats.get("read"), "noTarget": stats.get("noTarget"),
+                     "readFailed": stats.get("readFailed"), "offered": good.get("offered")})
+    env.expect_that("the kernel delivered the drop to the desktop window",
+                    stats.get("delivered") == 1 and result.get("ok") is True
+                    and result.get("win") == good.get("win"),
+                    {"delivered": stats.get("delivered"), "result": result,
+                     "aimedAtWin": good.get("win")})
+    env.expect_that("the kernel staged both files, including the zero-byte one",
+                    result.get("staged") == 2
+                    and sorted(result.get("names") or []) == sorted([UPLOAD_FILE, UPLOAD_EMPTY]),
+                    {"staged": result.get("staged"), "names": result.get("names")})
+    env.expect_that("nothing in the good selection was refused",
+                    result.get("refusals") == [], {"refusals": result.get("refusals")})
+
+    # WHAT A READER CAN SEE. Polled, because the desktop repaints on its own schedule.
+    drawn = _upload_labels(env, UPLOAD_FILE)
+    env.expect_that("the desktop DRAWS the file a reader dropped",
+                    UPLOAD_FILE in drawn["labels"],
+                    {"labels": drawn["labels"], "why": drawn["why"]})
+
+    # AND WHAT A SECOND PROCESS SEES. `ls` and `cat` are not the file manager, so a name on screen
+    # is a name on the volume rather than a name in the desktop's own memory.
+    if not _upload_prompt(env):
+        env.unmeasurable("the shell never printed a prompt, so no second process could be asked "
+                         "what is on the volume")
+    listing = _m15_type(env, "ls ~/Desktop", until="$")
+    env.expect_that("a second process lists both dropped files in the desktop folder",
+                    UPLOAD_FILE in listing and UPLOAD_EMPTY in listing,
+                    {"ls": listing.strip()[:400]})
+    body = _m15_type(env, "cat ~/Desktop/%s" % UPLOAD_FILE, until="$")
+    env.expect_that("and reads back the reader's own bytes", UPLOAD_BODY in body,
+                    {"cat": body.strip()[:300]})
+
+    # THE REFUSALS, EACH BY ERRNO NAME. A separate gesture, so the two bad files are the whole
+    # selection and `refusals` carries exactly them — a good file beside them would make a partial
+    # landing and a partial landing cannot say which refusal was which.
+    over = env.page.evaluate(
+        "(%s)(%s, false)" % (UPLOAD_DROP, json.dumps([
+            {"name": "far-too-big.bin", "body": "", "size": 9 * 1024 * 1024},
+            {"name": UPLOAD_ESCAPE, "body": "", "size": 0},
+        ])), await_promise=True) or {}
+    bad = ((over.get("result") or {}).get("refusals") or []) if not over.get("error") else []
+    big = next((r for r in bad if r.get("name") == "far-too-big.bin"), None)
+    esc = next((r for r in bad if r.get("name") == UPLOAD_ESCAPE), None)
+    env.expect_that("a file over the ceiling is refused EFBIG, by name and naming the file",
+                    bool(big) and big.get("why") == "EFBIG" and (big.get("max") or 0) > 0,
+                    {"refusal": big, "allRefusals": bad, "error": over.get("error")})
+    env.expect_that("a name carrying a path separator is refused EINVAL, by name",
+                    bool(esc) and esc.get("why") == "EINVAL",
+                    {"refusal": esc, "allRefusals": bad})
+    after_bad = _m15_type(env, "ls ~/Desktop", until="$")
+    env.expect_that("the oversized drop landed nothing at all",
+                    "far-too-big.bin" not in after_bad and "escaped.txt" not in after_bad,
+                    {"ls": after_bad.strip()[:400]})
+
+    # THE RELOAD IS THE OWNER'S OWN ASK. A file that lives in the page is a file that is gone, and
+    # the only way to tell that from a file on the volume is to throw the page away.
+    env.reload()
+    kept = _upload_labels(env, UPLOAD_FILE)
+    env.expect_that("it is STILL on the desktop after a reload", UPLOAD_FILE in kept["labels"],
+                    {"labels": kept["labels"], "why": kept["why"]})
+    if not _upload_prompt(env):
+        env.unmeasurable("after the reload the shell never printed a prompt, so persistence could "
+                         "not be read from a second process")
+    again = _m15_type(env, "cat ~/Desktop/%s" % UPLOAD_FILE, until="$")
+    env.expect_that("and a second process still reads its bytes after the reload",
+                    UPLOAD_BODY in again, {"cat": again.strip()[:300]})
+
+    # AND IT TIDIES UP, which is a clause rather than a courtesy. The session tree is SHARED by
+    # every check in the run (one OPFS volume, one browser), so a proof that leaves a file on the
+    # desktop changes the picture `check_landing` and `check_m25` are asserting about. `--negative
+    # leaves-its-tree` is M25's control for exactly this failure and this is the same discipline.
+    _m15_type(env, "rm ~/Desktop/%s ~/Desktop/%s" % (UPLOAD_FILE, UPLOAD_EMPTY), until="$")
+    final = _m15_type(env, "ls ~/Desktop", until="$")
+    env.expect_that("the proof left nothing of its own in the shared session tree",
+                    UPLOAD_FILE not in final and UPLOAD_EMPTY not in final,
+                    {"ls": final.strip()[:400]})
+    env.shoot("upload")
+
+    served = env.request(env.document)
+    env.expect("document COOP", served.headers.get("Cross-Origin-Opener-Policy"), "same-origin")
+    env.expect("document COEP", served.headers.get("Cross-Origin-Embedder-Policy"), "require-corp")
+    env.expect_that("no process faulted", got["faults"] == [], {"faults": got["faults"]})
+    env.expect_that("the kernel raised no error", kept["errors"] == 0,
+                    {"first": got["errors"], "afterReload": kept["errors"]})
 
 
 _STATUS_PROBE = Check(name="status-probe", func=lambda env: None, milestone="-", controls=(),

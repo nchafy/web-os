@@ -35,6 +35,7 @@ import {
   FILESTAT_BYTES, DIRENT_HEADER, DE_INO, DE_TYPE, DE_NLEN, direntSize,
   STATFS_BYTES, decodeFilestat, decodeStatfs,
   EINTR, EIO, EINVAL, isErr, nextCallId, unpackI64, packI64,
+  SYS_env_get, SYS_env_set, ENV_REMOVE, encodeEnvSet,
 } from "../abi.mjs";
 
 const now = () => performance.now();
@@ -477,6 +478,47 @@ export function realpath(path) {
   const n = syscall(SYS_realpath, 0, 0, 0, 0, 0, 0, 0, 0, bytes, 0, bytes.length);
   if (n < 0) return n;
   return PATH_DEC.decode(new Uint8Array(u8.subarray(DATA_OFF, DATA_OFF + n)));
+}
+
+/**
+ * M27. The environment, which lives in the KERNEL keyed by pid (constraint 15) and reaches a child
+ * as a COPY taken at spawn.
+ *
+ * THE STRING OR A NEGATIVE ERRNO, which is `readlink`'s and `realpath`'s convention on this side.
+ * NOT `null` for an unset name: a caller needs to tell -ENOENT ("never set") from a zero-length
+ * value ("set to the empty string"), and those are two different answers that a `null` would make
+ * one. `std.envOr` is the sugar for a caller that only wants a default.
+ */
+export function envGet(name) {
+  const bytes = pathBytes(name);
+  const n = syscall(SYS_env_get, 0, 0, 0, 0, 0, 0, 0, 0, bytes, 0, bytes.length);
+  if (n < 0) return n;
+  return PATH_DEC.decode(new Uint8Array(u8.subarray(DATA_OFF, DATA_OFF + n)));
+}
+
+/**
+ * 0, or a negative errno. `encodeEnvSet` owns the `name\0value` layout, so this side never spells
+ * the separator.
+ *
+ * THE `MAX_INLINE` GUARD IS `spawn`'s, AND IT IS HERE BECAUSE THE ABI'S BOUNDS ARE IN CODE UNITS
+ * WHILE THE TRANSPORT IS IN BYTES. `ENV_NAME_MAX` and `ENV_VALUE_MAX` are UTF-16 string lengths and
+ * `selfTest` compares their sum against `MAX_INLINE` in those units, so the two sides of that
+ * assertion are not the same unit. Today the headroom makes it unreachable — 4,352 code units at
+ * worst ~3 UTF-8 bytes each is ~13 KiB against 65,404 — but a future raise of either bound would
+ * pass that assertion and overflow the byte region, and the only symptom would be a `RangeError`
+ * out of `u8.set` faulting the process. One line, and it answers -EINVAL the way `spawn` does.
+ */
+export function envSet(name, value) {
+  const bytes = encodeEnvSet(name, value);
+  if (bytes.length > MAX_INLINE) return -EINVAL;
+  return syscall(SYS_env_set, 0, 0, 0, 0, 0, 0, 0, 0, bytes, 0, bytes.length);
+}
+
+/** `unset`. `ENV_REMOVE` in a0 and the NAME ALONE in the byte region — there is no value to carry.
+ *  -ENOENT when the name was not set, so a shell can say whether it removed anything. */
+export function envUnset(name) {
+  const bytes = pathBytes(name);
+  return syscall(SYS_env_set, ENV_REMOVE, 0, 0, 0, 0, 0, 0, 0, bytes, 0, bytes.length);
 }
 
 /**
