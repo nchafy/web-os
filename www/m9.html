@@ -136,6 +136,56 @@ function frameByTitle (host, what) {
   return null
 }
 
+/**
+ * WHAT A WINDOW IS SAYING, WHICHEVER RENDERER IT HAS.
+ *
+ * ONE HELPER AND NOT A BRANCH AT EVERY SITE. `src/bin/editor.mjs` became a SURFACED program and its
+ * DIALOGS did not — a question is words and a window with no surface shows what a process writes to
+ * it (M7) — so this page now drives both kinds inside one proof, and `entry.term` is null for
+ * exactly one of them (`WinHost.#surface` removes the widget).
+ *
+ * A SURFACED WINDOW'S SCREEN IS `Surface.runs`, which is the RENDERER'S OWN ACCOUNT of the text it
+ * put on the canvas in its last batch — recorded after `fillText`, so it holds what is there and
+ * not what was asked for. `www/deskgrid.mjs` reads a drawn grid through the same route. It is the
+ * LAST BATCH and not a transcript, which is the one difference a reader of these proofs must hold:
+ * a clause asking "did it ever say X" must ask "does it say X now".
+ */
+function screenOf (entry) {
+  if (!entry) return ''
+  if (entry.term) return entry.term.screen()
+  if (entry.surface) return entry.surface.runs.map((r) => r.text).join('\n')
+  return ''
+}
+
+/** WHERE A KEY GOES. The terminal widget for a text window, the CANVAS for a surfaced one —
+ *  `#wirePointer` wires `keydown` on `entry.surface.el` and both routes end in the same
+ *  `bytesForKey` plus `#keys` (`src/wm/winhost.mjs`). */
+function keyTarget (entry) {
+  if (entry.term) return entry.term.el
+  return entry.surface ? entry.surface.el : entry.win.el
+}
+
+/**
+ * HOW THE EDITOR'S DOCUMENT WINDOW IS FOUND, and it is the SAVE DESTINATION and no longer a word.
+ *
+ * It was `'notes'`, matching a hard-coded `editor — notes` caption. The caption is now
+ * `editor — <savePath>`, with a `*` in front of the path while the document is modified — which is
+ * where a reader learns which file they are in and whether it is saved, and is what replaced the
+ * two lines of help text this program used to print on its own screen. With no operand the
+ * destination is `std.sessionDir`'s directory plus `DEFAULT_NAME`, so this is the leaf of it.
+ *
+ * A LEAF AND NOT A WHOLE PATH, because `sessionDir` falls back to the read-only base when there is
+ * no session tree and the directory then differs; the leaf does not. It is still unique among this
+ * page's frames — `tools`, `scratch`, `Save changes?` and `winopen`'s are the others.
+ */
+const EDITOR_DOC = 'untitled.txt'
+
+/** What a surfaced `editor` draws before a reader has touched it: the status strip's position, at
+ *  the TOP of the document. It replaced "type something, then press the X on this window" — a
+ *  barebones editor does not narrate its own keybindings — so it is also the clause that says the
+ *  caret opened at line 1 rather than at the end of the file. */
+const EDITOR_READY = /Ln 1, Col 1/
+
 /** A real-looking press on a frame's title bar, synthesised. The check sends the real one through
  *  `Input.dispatchMouseEvent`; this is the fallback, and the clause that needs a trusted event
  *  reports NOT MEASURED when it ran. */
@@ -171,11 +221,11 @@ async function pStacking (boot) {
     const { pid } = await spawnProgram(s.k, EDITOR, ['editor', '-p'])
     ev.pid = pid
     await until(() => !!frameByTitle(s.host, 'tools'), 20000)
-    const editor = frameByTitle(s.host, 'notes')
+    const editor = frameByTitle(s.host, EDITOR_DOC)
     const palette = frameByTitle(s.host, 'tools')
     ev.editorWin = editor.id
     ev.paletteWin = palette.id
-    await until(() => /type something/.test(editor.term.screen()), 10000)
+    await until(() => EDITOR_READY.test(screenOf(editor)), 10000)
 
     /* ---- THE OWNER CHAIN, WHILE NOTHING IS BLOCKING ----------------------------------------
      *
@@ -224,8 +274,8 @@ async function pStacking (boot) {
     ev.lateDepth = lateFrame ? Number(lateFrame.win.el.dataset.depth) : -1
 
     // TYPE, so the buffer is dirty and the close will ask rather than just close.
-    typeSynthetic(editor.term.el, 'hello')
-    await until(() => /hello/.test(editor.term.screen()), 5000)
+    typeSynthetic(keyTarget(editor), 'hello')
+    await until(() => /hello/.test(screenOf(editor)), 5000)
 
     // THE X, which under M9 asks and does not act. The count is taken FIRST and compared, not
     // written as a number: a literal 4 here went stale the moment this proof opened one more
@@ -314,12 +364,12 @@ async function pStacking (boot) {
     ev.winsStats = after.wins
 
     // ---- PROOF 2: the keys do not arrive -------------------------------------------------
-    const before = editor.term.screen()
-    typeSynthetic(editor.term.el, 'XYZ')
+    const before = screenOf(editor)
+    typeSynthetic(keyTarget(editor), 'XYZ')
     // A BOUNDED WAIT FOR NOTHING TO HAPPEN, which is the honest shape: the assertion is that the
     // screen did not change, so the wait is for the kernel to have had the chance to change it.
     await until(() => false, 600)
-    ev.screenUnchanged = editor.term.screen() === before
+    ev.screenUnchanged = screenOf(editor) === before
     const suppressed = await s.winState()
     const editorRow = (suppressed.windows || []).find((w) => w.id === ev.editorWin) || {}
     ev.suppressed = editorRow.suppressed
@@ -447,7 +497,7 @@ async function pStacking (boot) {
 
     const sup = {
       editorWin: ev.editorWin, suppressed: ev.suppressed, queued: ev.editorKeysSeen,
-      screenUnchanged: ev.screenUnchanged, before, after: editor.term.screen(),
+      screenUnchanged: ev.screenUnchanged, before, after: screenOf(editor),
       pending: ev.editorPending, queuedEver: ev.editorQueuedEver,
       blockedSet: ev.blockedSet, frameBlocked: ev.frameBlocked,
       boxBefore: ev.boxBefore, boxAfterKeys: ev.boxAfterKeys, freeMoved: ev.freeMoved,
@@ -492,11 +542,11 @@ async function pRefuse (boot) {
   try {
     const { pid } = await spawnProgram(s.k, EDITOR, ['editor', '-p'])
     ev.pid = pid
-    await until(() => !!frameByTitle(s.host, 'notes'), 20000)
-    const editor = frameByTitle(s.host, 'notes')
-    await until(() => /type something/.test(editor.term.screen()), 10000)
-    typeSynthetic(editor.term.el, 'draft')
-    await until(() => /draft/.test(editor.term.screen()), 5000)
+    await until(() => !!frameByTitle(s.host, EDITOR_DOC), 20000)
+    const editor = frameByTitle(s.host, EDITOR_DOC)
+    await until(() => EDITOR_READY.test(screenOf(editor)), 10000)
+    typeSynthetic(keyTarget(editor), 'draft')
+    await until(() => /draft/.test(screenOf(editor)), 5000)
 
     editor.win.closeBtn.click()
     await until(() => !!frameByTitle(s.host, 'Save changes'), 10000)
@@ -506,22 +556,25 @@ async function pRefuse (boot) {
 
     // ESC: THE REFUSAL. The dialog goes and the editor stays — the close was asked for and denied,
     // which is constraint 44's whole point.
-    typeSynthetic(dialog.term.el, '\x1b')
+    typeSynthetic(keyTarget(dialog), '\x1b')
     const dialogGone = await until(() => !frameByTitle(s.host, 'Save changes'), 8000)
     ev.refusedMs = Math.round(dialogGone)
-    ev.editorStillUp = !!frameByTitle(s.host, 'notes')
-    await until(() => /still editing/.test(editor.term.screen()), 5000)
-    ev.screenAfterRefusal = editor.term.screen().slice(-60)
+    ev.editorStillUp = !!frameByTitle(s.host, EDITOR_DOC)
+    await until(() => /still editing/.test(screenOf(editor)), 5000)
+    /* THE HEAD AND NOT THE TAIL, because `screenOf` reads a surfaced window's runs in DRAW order
+     * and `paint` draws the status strip FIRST (it sits below the clip, so it has to). A `slice(-60)`
+     * took the last sixty characters of the DOCUMENT and printed evidence with no refusal in it. */
+    ev.screenAfterRefusal = screenOf(editor).slice(0, 90)
     // AND IT IS EDITABLE AGAIN, which is what says the suppression lifted with the modal.
-    typeSynthetic(editor.term.el, 'more')
-    const editable = await until(() => /more/.test(editor.term.screen()), 5000)
+    typeSynthetic(keyTarget(editor), 'more')
+    const editable = await until(() => /more/.test(screenOf(editor)), 5000)
     ev.editableAgainMs = Math.round(editable)
 
     // Then ask again and answer it: destroying the owner takes the dialog with it (M7's cascade).
     editor.win.closeBtn.click()
     await until(() => !!frameByTitle(s.host, 'Save changes'), 10000)
     const second = frameByTitle(s.host, 'Save changes')
-    typeSynthetic(second.term.el, 'y')
+    typeSynthetic(keyTarget(second), 'y')
     const bothGone = await until(() => s.host.frames.size === 0, 10000)
     ev.bothGoneMs = Math.round(bothGone)
     ev.framesAtEnd = s.host.frames.size
@@ -560,13 +613,13 @@ async function pScope (boot) {
     const { pid } = await spawnProgram(s.k, EDITOR, ['editor', '-a', '-p'])
     ev.pid = pid
     await until(() => !!frameByTitle(s.host, 'scratch'), 20000)
-    const editor = frameByTitle(s.host, 'notes')
+    const editor = frameByTitle(s.host, EDITOR_DOC)
     const scratch = frameByTitle(s.host, 'scratch')
     ev.editorWin = editor.id
     ev.scratchWin = scratch.id
-    await until(() => /type something/.test(editor.term.screen()), 10000)
-    typeSynthetic(editor.term.el, 'x')
-    await until(() => /x/.test(editor.term.screen()), 5000)
+    await until(() => EDITOR_READY.test(screenOf(editor)), 10000)
+    typeSynthetic(keyTarget(editor), 'x')
+    await until(() => /x/.test(screenOf(editor)), 5000)
     editor.win.closeBtn.click()
     await until(() => !!frameByTitle(s.host, 'Save changes'), 10000)
     const dialog = frameByTitle(s.host, 'Save changes')
@@ -584,10 +637,10 @@ async function pScope (boot) {
     const after = await s.winState()
     ev.stack = (after.wins || {}).stack
     // AND THE SIBLING'S INPUT IS SUPPRESSED TOO, for the same reason.
-    const beforeScreen = scratch.term.screen()
-    typeSynthetic(scratch.term.el, 'q')
+    const beforeScreen = screenOf(scratch)
+    typeSynthetic(keyTarget(scratch), 'q')
     await until(() => false, 500)
-    ev.siblingScreenUnchanged = scratch.term.screen() === beforeScreen
+    ev.siblingScreenUnchanged = screenOf(scratch) === beforeScreen
     const rows = await s.winState()
     ev.siblingSuppressed = ((rows.windows || []).find((w) => w.id === ev.scratchWin) || {})
       .suppressed

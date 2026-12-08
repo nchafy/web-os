@@ -1,0 +1,1304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>web-os M29 — a text editor you can edit the text in</title>
+<style>
+/* STRUCTURAL ONLY. The Aero skin comes from `src/wm/aero.mjs`, as M11's through M25's pages do it. */
+body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospace; margin:0 }
+/* FIXED HEIGHT, for M13's measured reason: this log grows as the proofs run, and a growing <pre>
+   moves the desktop — and every window on it — out from under every rect the page publishes. */
+#log { margin:8px; white-space:pre-wrap; height:120px; overflow:auto }
+.ok { color:#8f8 } .bad { color:#f88 }
+/* TALL ENOUGH FOR THE EDITOR'S FRAME PLUS THE SHELL'S STRIP, and no taller: every aim below is a
+   VIEWPORT point, so a desktop past the viewport puts a gesture into empty space. */
+#desktop { position:relative; height:520px; margin:8px; overflow:hidden }
+</style>
+</head>
+<body>
+<pre id="log">M29 starting…</pre>
+<div id="desktop"></div>
+<script>
+  globalThis.M29 = {
+    state: 'starting', isolated: self.crossOriginIsolated === true,
+    proofs: {}, errors: [], faults: [], notes: [], phase: '',
+    fetches: { kernels: 0, fetches: 0, retries: 0, timeouts: 0, transport: 0 },
+    bootRetries: 0,
+  }
+</script>
+<script type="module">
+/**
+ * M29's page: A TEXT EDITOR YOU CAN EDIT THE TEXT IN.
+ *
+ * THE PRODUCT IS AT THE BARE URL and `?proofs=1` is the harness (constraint 283). The proofs open
+ * one `editor` window and then block in `gestureAsker`, which looks exactly like a broken product.
+ *
+ * THE OWNER'S REPORT WAS THREE SENTENCES AND ONE DEFECT: "for text editor i don't understand why i
+ * can't edit the existing text. i can only append. it also loads at bottom of file instead of top.
+ * also, we should introduce scrolling." `src/bin/editor.mjs` was a TRANSCRIPT — it wrote CRLF into
+ * a TEXT window and erased with `\b` space `\b` — and a transcript has no cursor to put anywhere
+ * but the end, no geometry to invert a click into, and no viewport to scroll. One cause, three
+ * readings, so the proofs are one per reading:
+ *
+ *   PROOF 1  top: THE FILE OPENS AT THE TOP, AND THE VIEWPORT IS CLIPPED. The first line is drawn
+ *            and the last is not, the status strip says `Ln 1, Col 1`, and the renderer's own
+ *            record of the clip bounds the document area and is RESET at the top of every batch —
+ *            a clip left set makes the next batch draw nothing, which is a window blank on its
+ *            next repaint with no error anywhere
+ *   PROOF 2  edit: THE CARET IS PLACED BY A CLICK AND THE TEXT CHANGES IN THE MIDDLE. A real Right
+ *            arrow MEASURES the cell out of the caret's own drawn rectangle, a real click at a
+ *            column boundary puts the caret on that column, a real word typed there appears in the
+ *            MIDDLE of an existing line, and a real Backspace removes the character BEFORE the
+ *            caret — not the last one in the file, which is what the transcript's erase did
+ *   PROOF 3  scroll: THE WHEEL SCROLLS AND CLAMPS AT BOTH EDGES, and the caret does not follow it.
+ *            Three driven wheels: one measured step, one past the bottom and one past the top
+ *   PROOF 4  bars: TWO SCROLL BARS, AND THE THUMB IS WHERE THE VIEW IS AND CAN BE GRABBED. The
+ *            owner's fourth report — "the scrolling works, but i think we should keep the scroll
+ *            bars as well. now i can scroll side to side" — is two things: a bar has to SAY where
+ *            the view is, and it has to BE grabbable, because this surface is Windows 7's and a
+ *            reader will try. A real press/move/release of the vertical thumb, a real press on its
+ *            track, and a real drag of the HORIZONTAL one
+ *
+ * AND THEN THE FILE, READ BY A SECOND PROCESS. `grep` in its own process says the edited line is in
+ * the file with the word in the middle of it and the line nobody touched is still there — because a
+ * clause over the drawing says what the program believes and a clause over the bytes says what a
+ * reader will find next time.
+ *
+ * WHAT THIS PAGE DOES NOT DRIVE, SAID RATHER THAN QUIETLY SKIPPED:
+ *
+ *   1. `Delete`, `Home`, `End`, `PageUp` and `PageDown`. `scripts/cdp.py`'s `KEYS` has no virtual
+ *      key code for any of them — it carries Tab, Enter, Escape, Space, the four arrows and
+ *      Backspace — so a gesture asking for one would raise `CDPError`. They are asserted in
+ *      `bench/m29-editor/probe.mjs` against the program's own model under plain Node, and what goes
+ *      unproven is the DELIVERY and not the verb. Adding a row to that table is M18's subject.
+ *   2. The two Ctrl chords. `ctrl-S` is SYNTHESISED and a clause says so, which is the same gap M20
+ *      records for `F2` and M21 for `F5`. `www/m22.html` owns the save path end to end — three
+ *      saves on two paths, a Save As dialog and a read-only refusal by errno — so this page uses
+ *      ctrl-S as the way to get the bytes onto the volume and asserts the BYTES, not the binding.
+ *   3. Selection, copy/paste, undo, find and word wrap. They are out of the unit's scope and out of
+ *      the program: nothing here advertises them, so there is nothing to drive.
+ *
+ * EVERY POINTER AND EVERY ARROW BELOW IS REAL INPUT and the page drives none of it: a synthesised
+ * `PointerEvent` is `isTrusted === false` (constraint 175).
+ *
+ * THE FIXTURE IS IN THE SESSION'S OWN WRITABLE COPY (`std.HOME_DIR`, D40) and is removed at the
+ * end, because the tree is SHARED by every check in the run — one OPFS volume, one browser — and a
+ * proof that leaves a file behind changes the picture `check_landing` and `check_m25` assert about.
+ */
+import { setHostControls } from '/src/wm/winhost.mjs'
+import { setSurfaceControls } from '/src/wm/surface.mjs'
+import { EDITOR_METRICS } from '/src/bin/editor.mjs'
+/* THE SESSION TREE'S ROOT, IMPORTED AND NEVER WRITTEN — `www/m25.html`'s precedent: a page may
+ * import `src/libos/std.mjs` because it is pure userland convention, and `/home/nchafy` spelled
+ * here would be the second copy that puts the fixture somewhere the editor does not save to. */
+import { HOME_DIR } from '/src/libos/std.mjs'
+import { spawnProgram, resultOf, until, gestureAsker } from '/www/pagekernel.mjs'
+import { bootShell, stageDesktop, place, requireIsolation, DESKTOP_HELP } from '/www/shell.mjs'
+
+const out = document.getElementById('log')
+const desktop = document.getElementById('desktop')
+/** AND IT SCROLLS TO THE NEWEST LINE. In a second engine this log is the only channel there is
+ *  (CLAUDE.md), and a screenshot cannot scroll. */
+const say = (s) => {
+  out.textContent += s + '\n'
+  out.scrollTop = out.scrollHeight
+}
+const params = new URLSearchParams(location.search)
+
+/** A FIXED WAIT, spelled as the one waiting primitive this project has: `until` over a predicate
+ *  that never holds returns -1 after `ms`. */
+const pause = (ms) => until(() => false, ms)
+
+const CFG = {
+  /** THE HARNESS IS THE OPT-IN. The bare URL is the desktop (constraint 283). */
+  proofs: params.get('proofs') === '1',
+  /* THE THREE CONTROL WORLDS, EACH `src/bin/editor.mjs`'S OWN DECLARED FLAG. M17's precedent and
+   * its reason: the world lives inside the program, so a boot cfg key could not reach it and a
+   * flag nobody consumed would be a green run over an unmodified world. Each is one of the owner's
+   * three sentences, restored. */
+  appendOnly: params.get('append_only') === '1',
+  caretAtEnd: params.get('caret_at_end') === '1',
+  noClampScroll: params.get('no_clamp_scroll') === '1',
+  thumbAtTop: params.get('thumb_at_top') === '1',
+}
+globalThis.M29.config = CFG
+
+/* THE PAGE-SIDE CONTROLS, SET IN FULL AND ON BOTH PATHS. They are MODULE state, so a page that sets
+ * none still has to say none: otherwise they are left holding whatever the last page in this realm
+ * asked for. M29 adds no page-side control of its own. */
+setSurfaceControls({})
+setHostControls({})
+
+const EDITOR = '/src/bin/editor.mjs'
+const SH = '/src/bin/sh.mjs'
+const GREP = '/src/bin/grep.mjs'
+const MKDIR = '/src/bin/mkdir.mjs'
+const RM = '/src/bin/rm.mjs'
+
+const ROOT = `${HOME_DIR}/m29`
+const DOC_NAME = 'doc.txt'
+const DOC = `${ROOT}/${DOC_NAME}`
+
+/**
+ * THE FIXTURE'S LINES, AND THE PAGE KNOWS WHICH IS WHICH BY READING ITS OWN PREFIX.
+ *
+ * A DRAWN RUN CARRIES NO LINE NUMBER. The program draws one `DL_TEXT` run per visible line and
+ * `Surface.runs` records its `x`, `y`, `size` and `text` — so the only way to say WHICH line a run
+ * is, without the page restating `yOfLine` and the live scroll, is to read it out of the text. The
+ * prefix is the index, zero-padded so a sort and a `startsWith` are both unambiguous.
+ *
+ * FORTY LINES, which is more than twice what this window's viewport holds — so "the last line is
+ * not drawn" is a fact about a CHOICE and not about a document that happens to fit.
+ */
+const LINES = 40
+const pad2 = (n) => String(n).padStart(2, '0')
+/**
+ * ONE LINE IS MUCH WIDER THAN THE WINDOW, and it is what makes the HORIZONTAL bar a measurement.
+ *
+ * The owner's words were "now i can scroll side to side", so the sideways half has to be driven —
+ * and a document whose every line fits has a horizontal thumb that FILLS its track, which is the
+ * right picture and asserts nothing about travel. 187 characters is about 1,351 CSS px of monospace
+ * against a viewport near 490, so the axis overflows by roughly twice the viewport.
+ *
+ * LINE 5 AND NOT THE LAST, so it is on screen in the OPENING frame: the horizontal bar's content
+ * length is the widest line in the DOCUMENT and not the widest on screen, but a clause that had to
+ * scroll down to reach the overflow would be two gestures away from the thing it is about. It is
+ * not line 1 either, because that is `EDIT_AT`'s row and proof 2 types into it.
+ */
+const LONG_AT = 5
+const LONG_RUN = 'wide'.repeat(45)
+const lineText = (i) => (i === LONG_AT
+  ? `M29-${pad2(i)}-${LONG_RUN}`
+  : `M29-${pad2(i)}-abcdefghij-klmnopqrst`)
+/**
+ * WHICH DRAWN LINE THE EDITS LAND ON, as a position in the DRAWN SET and not a line number.
+ *
+ * 1 — the SECOND line the program drew, so the aim is never the first drawn line and never the
+ * last: an insert at the top of the viewport and one at its bottom edge are the two cases a clamp
+ * or an off-by-one would make pass by accident.
+ *
+ * A POSITION IN THE DRAWN SET AND NOT A CONSTANT LINE INDEX, and that is a correction rather than
+ * a preference. It was `EDIT_LINE = 2`, and `--negative caret-at-end` then draws lines 43..60 and
+ * line 2 is not on the canvas at all — so the page threw "line 2 is not drawn" and the world came
+ * out UNMEASURABLE instead of naming proof 1's clauses. Derived, the clause also says something
+ * stronger: the word went to THE LINE THAT WAS CLICKED, whichever that was, and the expected text
+ * is `lineText(row.idx)` read back out of the fixture.
+ */
+const EDIT_AT = 1
+/** The COLUMN the click aims at, as a CHARACTER index into `lineText`. Inside the run and not at
+ *  either end: an insert at column 0 is an append seen from the other side, and one at the end is
+ *  the append the owner reported. */
+const EDIT_COL = 12
+/** What is typed there. Four characters, so `account.inserts` is an exact count rather than a
+ *  floor, and short enough that the edited line still fits the window at both ratios. */
+const WORD = 'M29X'
+
+/** The first line, which proof 1 asserts is DRAWN, and the last, which it asserts is NOT. */
+const FIRST_LINE = lineText(0)
+const LAST_LINE = lineText(LINES - 1)
+
+/**
+ * HOW FAR THE FIRST DRIVEN WHEEL MUST SCROLL, IN CSS PX, AND WHY IT IS NOT A DISPATCHED CONSTANT.
+ *
+ * CDP's `deltaY` is DEVICE px and the `wheel` event reports `deltaY / devicePixelRatio`
+ * (constraint 297, fitted 12 of 12 across four deltas and three ratios in
+ * `bench/m17-wheel/probe.py`); `src/wm/winhost.mjs` then multiplies the CSS delta by the surface
+ * scale and `src/bin/editor.mjs` divides it back out. So the CSS distance a wheel scrolls is
+ * `cdpDelta / dpr`, and a page that dispatched a constant and asserted a constant would be right at
+ * dpr 1 and wrong by the ratio everywhere else WITH EVERY EXPECTATION GREEN — the shape of four
+ * bills CLAUDE.md records. The page asks for `WHEEL_CSS * dpr` and asserts `WHEEL_CSS`.
+ *
+ * A WHOLE NUMBER OF LINES, so the clause is an exact line index rather than a tolerance: 80 CSS px
+ * is five 16 px lines.
+ */
+const WHEEL_CSS = EDITOR_METRICS.LINE_H * 5
+/** How many notches run the scroll past an edge. `scrollMax` here is 664 CSS px (60 lines less a
+ *  296 px viewport), so twelve 80 px notches overshoot it by half again — and the clause is that
+ *  the offset STOPPED, which an exact overshoot could not tell from an exact arrival. */
+const WHEEL_PAST = 12
+/** The pacing a non-passive `wheel` listener needs. `www/m17.html`'s own figure: unpaced, the
+ *  compositor coalesces records before script sees them, which would credit the transport for
+ *  work the kernel did. */
+const WHEEL_GAP_MS = 10
+
+/** The editor's frame, CSS px. Fixed, because every aim below is a viewport point computed from a
+ *  measured rect and a window the shell placed is a window that can be measured. */
+const BOX = { x: 20, y: 8, w: 520, h: 360 }
+
+/** WHAT THE BARE URL OPENS: the editor's own key list, which is a real read-only file in the base
+ *  (`std.docPathFor('editor')`). Spelled here rather than imported because the live path must not
+ *  depend on a program's constant to name a path a reader can also type. */
+const DOC_LIVE = '/usr/doc/editor.txt'
+/** And the frame it opens in — SMALL on purpose, so BOTH axes overflow and both thumbs are short.
+ *  A bar whose thumb fills its track is the right picture for a document that fits and tells a
+ *  reader nothing about dragging one. */
+const LIVE_BOX = { x: 24, y: 12, w: 420, h: 260 }
+/** What this page adds to the desktop's own help, said once and in the voice the rest of it uses. */
+const M29_HELP = Object.freeze([
+  `m29: ${'/usr/doc/editor.txt'} is open in the editor — a caret, arrows, a click, Backspace, a`,
+  'wheel, and two scroll bars you can drag. ctrl-S there refuses EROFS: /usr is read-only.',
+])
+
+globalThis.M29.proofs = { top: null, edit: null, scroll: null, bars: null }
+
+const ask = gestureAsker(globalThis.M29)
+
+/* ---- reading what the program drew ------------------------------------------------------------
+ *
+ * EVERY LIVE READING ON THIS PAGE COMES OUT OF `Surface.report()`, which is the RENDERER'S OWN
+ * record of what it put on the canvas: `runs` is pushed after `fillText`, `rects` after `fillRect`,
+ * and `clip` is the first clip of the batch. It is the route `www/deskgrid.mjs` reads a drawn grid
+ * through, and it is the only one available — the editor's `account` arrives on its DEATH, and a
+ * clause about what a reader can see has to be taken while they can see it.
+ */
+
+/** How many batches each window has been sent, so a wait is on a REPAINT and not on a sleep. */
+const BATCHES = new Map()
+function captureBatch (m) {
+  if (m && m.t === 'win-draw') BATCHES.set(m.win | 0, (BATCHES.get(m.win | 0) || 0) + 1)
+}
+
+const dpr = () => window.devicePixelRatio || 1
+
+/** SURFACE PIXELS PER CSS PIXEL, read off the surface rather than off `devicePixelRatio`.
+ *  `std.resurface` asks for exactly the client box in device px, so the two agree — and reading the
+ *  surface is what makes `--no-resurface` visible instead of invisible. */
+const scaleOf = (entry) => entry.surface.w / entry.surface.extent().cssW
+
+/** The status strip's own sentence, or '': the one string the program writes about itself. */
+const STATUS_RE = /^Ln (\d+), Col (\d+)/
+function statusOf (entry) {
+  for (const run of entry.surface.report().runs) {
+    if (STATUS_RE.test(run.text)) return run
+  }
+  return null
+}
+
+/** WHERE THE PROGRAM SAYS THE CARET IS, read off the strip a reader reads. `null` when the strip is
+ *  not drawn at all, which is a different fact from a caret at 1,1 and must not collapse into it. */
+function caretSaid (entry) {
+  const run = statusOf(entry)
+  if (!run) return null
+  const m = STATUS_RE.exec(run.text)
+  /* `y` RIDES THE READING, because the clause that asserts the strip is OUTSIDE the clip needs the
+   * run's position and reading it a second time somewhere else is two readings of one run. */
+  return { ln: Number(m[1]), col: Number(m[2]), text: run.text, x: run.x, y: run.y }
+}
+
+/** THE DRAWN DOCUMENT, as `[{idx, text, x, y}]` in draw order. The index comes out of the fixture's
+ *  own prefix (see `LINES`), so a run whose text no longer starts with one — which is every
+ *  possibility this page did not create — is reported as `idx: -1` rather than guessed at. */
+function drawnLines (entry) {
+  const got = []
+  for (const run of entry.surface.report().runs) {
+    if (STATUS_RE.test(run.text)) continue
+    const m = /^M29-(\d\d)-/.exec(run.text)
+    got.push({ idx: m ? Number(m[1]) : -1, text: run.text, x: run.x, y: run.y })
+  }
+  return got
+}
+
+/**
+ * THE CARET'S DRAWN RECTANGLE, in SURFACE px, or null.
+ *
+ * FOUND BY ITS INK AND ITS WIDTH, not by its position: it is the only fill in a batch carrying
+ * `CARET_INK` — the status plate and the rule above it are two other colours — and it is one CSS px
+ * wide. `rects` records the op's own coordinates and not the half-pixel offset a stroke renders
+ * with, which is why this can be compared against an arithmetic the page did.
+ */
+const CARET_RGBA = 0x8fd0ffff
+function caretRect (entry) {
+  const rects = entry.surface.report().rects
+  for (let i = rects.length - 1; i >= 0; i -= 1) {
+    const r = rects[i]
+    if (r.fill && r.rgba === CARET_RGBA) return r
+  }
+  return null
+}
+
+/**
+ * THE TWO THUMBS AS THEY WERE DRAWN, in SURFACE px, plus the gutters they sit in.
+ *
+ * FOUND BY INK AND THEN BY GUTTER. `BAR_THUMB` is the one colour nothing else in this program's
+ * batch uses — the track and the status plate share `FOOT_FILL`, the thumb's leading edge is
+ * `INK_DIM`'s, and the caret is `FOCUS_RING`'s — so the two thumbs are the two fills carrying it,
+ * and which axis each belongs to is decided by WHICH GUTTER CONTAINS IT rather than by its shape. A
+ * test on the shape would read a tall horizontal thumb in a narrow window as the vertical one.
+ *
+ * THE GUTTERS COME OUT OF `EDITOR_METRICS.barBoxes` AND THE VIEWPORT OUT OF `viewBox`, so the page
+ * restates no geometry: it asks the program's own functions where the bars are and then reads what
+ * is there. ONE surface pixel of tolerance on the containment, which is `wantClip`'s tolerance and
+ * for the same measured reason (`Surface.extent` reads a `DOMRect` double against an integer
+ * `clientWidth`).
+ */
+const THUMB_RGBA = 0x3a3f48ff
+function thumbsOf (entry) {
+  const S = scaleOf(entry)
+  const ext = entry.surface.extent()
+  const box = EDITOR_METRICS.viewBox(ext.cssW, ext.cssH)
+  const boxes = EDITOR_METRICS.barBoxes(box)
+  const sx = (v) => EDITOR_METRICS.toSurface(v, S)
+  const within = (r, g) => r.x >= sx(g.x) - 1 && r.y >= sx(g.y) - 1
+    && r.x + r.w <= sx(g.x + g.w) + 1 && r.y + r.h <= sx(g.y + g.h) + 1
+  const out = { v: null, h: null, S, box, boxes, sx }
+  for (const r of entry.surface.report().rects) {
+    if (!r.fill || r.rgba !== THUMB_RGBA) continue
+    if (within(r, boxes.v)) out.v = r
+    else if (within(r, boxes.h)) out.h = r
+  }
+  return out
+}
+
+/** A VIEWPORT POINT ON A BAR, from a distance ALONG that bar's track — the aim every bar gesture
+ *  below uses. The track's own origin comes from `barBoxes`, so a driver aims at the pixels the
+ *  program drew rather than at an arithmetic over `PAD` and `BAR_W`. */
+function aimBar (entry, axis, posCss) {
+  const t = thumbsOf(entry)
+  const g = t.boxes[axis]
+  const x = axis === 'v' ? g.x + g.w / 2 : g.x + posCss
+  const y = axis === 'v' ? g.y + posCss : g.y + g.h / 2
+  const at = aimSurface(entry, t.sx(x), t.sx(y))
+  if (!at) throw new Error(`the editor surface has no measurable rect, so no ${axis} bar aim exists`)
+  return at
+}
+
+/** The viewport the program clipped to, in SURFACE px, computed from `EDITOR_METRICS`' own function
+ *  and the measured client box — never from a formula written here. */
+function wantClip (entry) {
+  const S = scaleOf(entry)
+  const ext = entry.surface.extent()
+  const b = EDITOR_METRICS.viewBox(ext.cssW, ext.cssH)
+  const x = EDITOR_METRICS.toSurface(b.x, S)
+  const y = EDITOR_METRICS.toSurface(b.y, S)
+  return {
+    x,
+    y,
+    w: EDITOR_METRICS.toSurface(b.x + b.w, S) - x,
+    h: EDITOR_METRICS.toSurface(b.y + b.h, S) - y,
+    box: b,
+    scale: S,
+  }
+}
+
+/** A VIEWPORT POINT FROM A SURFACE POINT, through the renderer's declared inverse of `pointAt`.
+ *  A driver that computed it from the frame's own box would be a second reading of the canvas's
+ *  CSS scale, and the two disagree the first time a surface is not the size of its client area. */
+const aimSurface = (entry, x, y) => entry.surface.clientAt(Math.round(x), Math.round(y))
+
+/* ---- the fixture ----------------------------------------------------------------------------- */
+
+async function runProgram (k, url, argv) {
+  const row = await spawnProgram(k, url, argv)
+  return { pid: row.pid, ...(await resultOf(k, row.pid, 30000)) }
+}
+
+/** One shell line, run to completion, with its stdout. `sh` is how a redirection is spelled, and a
+ *  redirection is how 60 lines reach a file without 60 processes. */
+async function shell (k, line) {
+  const row = await runProgram(k, SH, ['sh', '-c', line])
+  return { exit: row.exit | 0, out: String(row.stdout || '') }
+}
+
+/**
+ * How many lines of `path` hold `needle`, counted by a `grep` process that holds no fd of the
+ * editor's.
+ *
+ * NO `-F`, AND THAT IS `src/bin/grep.mjs`'S SPEC AND NOT A CHOICE: its `getopt` string is
+ * `"nvicEl"`, so `-F` is an unknown option and the process exits 2 before it opens anything —
+ * which is what the first draft of this page did, and it read as four red clauses about bytes with
+ * `{exit: 2, matched: 0}` under every one of them. The needles here are letters, digits and
+ * hyphens, which mean themselves in a basic regular expression, so the match is the same one a
+ * fixed-string flag would have made. A needle with a metacharacter in it would need that flag to
+ * exist, and `--append-only` is the world that would have shown it: nothing here generates one.
+ */
+async function linesWith (k, path, needle) {
+  /* THE COUNT COMES OFF THE PROCESS'S OWN ACCOUNT AND NOT OUT OF ITS STDOUT. `src/bin/grep.mjs`
+   * returns `{exit, matched}` and `www/m25.html` reads it the same way — a page parsing the digits
+   * it printed would be a second decoder of a number the program already published, and it reads
+   * `matched: 0` for a file whose every line matches, which is what the first draft of this page
+   * measured (`{exit: 0, matched: 0}` — exit 0 BECAUSE it matched). */
+  const row = await runProgram(k, GREP, ['grep', '-c', needle, path])
+  return { exit: row.exit | 0, matched: row.matched | 0 }
+}
+
+async function makeTree (k) {
+  const binRm = await runProgram(k, RM, ['rm', '-r', '-f', ROOT])
+  const made = await runProgram(k, MKDIR, ['mkdir', '-p', ROOT])
+  /**
+   * ONE `sh` PER LINE, AND THAT IS THE SHELL'S OWN LIMIT RATHER THAN A CHOICE.
+   *
+   * `src/libos/shlex.mjs` REFUSES `;` — "`;` is not supported — one pipeline per line" — so a
+   * single `sh -c` carrying forty appends exits 2, which is exactly what the first draft of this
+   * page did and what the fixture guard in `main` caught. `printf` is not in `/usr/bin` and `echo`
+   * writes one line, so forty lines is forty processes.
+   *
+   * SEQUENTIAL AND NOT CONCURRENT: each is `>>` onto the same path, and two appends racing for the
+   * same offset is a document whose lines are in an order nothing can predict. The first is `>`,
+   * which is what makes a re-run of this page mean the same thing as the first run.
+   *
+   * THE LAST `echo` PUTS A TRAILING NEWLINE ON THE FILE, and that is what leaves an empty last line
+   * for a caret to sit on (`splitDoc`).
+   */
+  const exits = []
+  for (let i = 0; i < LINES; i += 1) {
+    const row = await shell(k, `echo ${lineText(i)} ${i === 0 ? '>' : '>>'} ${DOC}`)
+    exits.push(row.exit)
+    if (row.exit !== 0) break
+  }
+  const bad = exits.filter((e) => e !== 0).length
+  return {
+    rm: binRm.exit | 0, mkdir: made.exit | 0, echo: bad === 0 ? 0 : exits[exits.length - 1],
+    lines: LINES, wrote: exits.length, bad,
+  }
+}
+
+/* ---- the window ------------------------------------------------------------------------------ */
+
+/** The flags this run's world asks of the program, as argv. One list, so a world cannot be armed
+ *  on one spawn and not another. */
+function programFlags () {
+  const flags = []
+  if (CFG.appendOnly) flags.push('--append-only')
+  if (CFG.caretAtEnd) flags.push('--caret-at-end')
+  if (CFG.noClampScroll) flags.push('--no-clamp-scroll')
+  if (CFG.thumbAtTop) flags.push('--thumb-at-top')
+  return flags
+}
+
+async function surfaced (host, title, skip, ms = 20000) {
+  const find = () => {
+    for (const entry of host.frames.values()) {
+      if (skip && skip.has(entry.id)) continue
+      if (entry.win.titleText.includes(title)) return entry
+    }
+    return null
+  }
+  const got = await until(() => {
+    const e = find()
+    return Boolean(e && e.surface && (BATCHES.get(e.id) || 0) > 0)
+  }, ms)
+  return got < 0 ? null : find()
+}
+
+async function batchesQuiet (entry, quietMs = 350, ms = 10000) {
+  let last = -1
+  const t0 = performance.now()
+  for (;;) {
+    const now = BATCHES.get(entry.id) || 0
+    if (now === last) return performance.now() - t0
+    last = now
+    await pause(quietMs)
+    if (performance.now() - t0 > ms) return -1
+  }
+}
+
+/** Perform one gesture and wait for the REPAINT it is owed, rather than for a sleep. A gesture
+ *  whose repaint never came is a reading of the state before it. */
+async function gesture (entry, spec, { wantRepaint = true, ms = 10000 } = {}) {
+  const had = BATCHES.get(entry.id) || 0
+  await ask(spec)
+  if (!wantRepaint) { await pause(300); return { repaintedMs: -1 } }
+  const got = await until(() => (BATCHES.get(entry.id) || 0) > had, ms)
+  await pause(120)
+  return { repaintedMs: Math.round(got) }
+}
+
+async function openEditor (k, host) {
+  const known = new Set(host.frames.keys())
+  const argv = ['editor', ...programFlags(), DOC]
+  const spawned = await spawnProgram(k, EDITOR, argv)
+  const entry = await surfaced(host, `editor — ${DOC}`, known)
+  if (!entry) throw new Error(`the editor window on ${DOC} never surfaced`)
+  host.post({ t: 'win-raise', win: entry.id })
+  place(entry, BOX)
+  await batchesQuiet(entry)
+  /* THE KEYBOARD, TAKEN THROUGH THE ELEMENT A READER'S CLICK WOULD TAKE IT THROUGH. `#wirePointer`
+   * installs the keydown listener on the canvas, and `#surface` focuses a FIRST surface — but the
+   * shell has placed and raised windows since, so this is what says the keyboard is here and not
+   * somewhere else when the first arrow is dispatched. */
+  entry.surface.el.focus()
+  return { entry, pid: spawned.pid, argv }
+}
+
+/* ---- PROOF 1: it opens at the top, and the viewport is clipped -------------------------------- */
+
+function pTop (entry) {
+  const ev = {}
+  const drawn = drawnLines(entry)
+  const said = caretSaid(entry)
+  const clip = entry.surface.report().clip
+  const want = wantClip(entry)
+  const rep = entry.surface.report()
+  ev.drawn = drawn.map((d) => d.idx)
+  ev.firstText = drawn.length ? drawn[0].text : ''
+  ev.said = said
+  ev.clip = clip
+  ev.wantClip = { x: want.x, y: want.y, w: want.w, h: want.h }
+  ev.clipResets = rep.clipResets
+  ev.clips = rep.clips
+  ev.batches = rep.batches
+  ev.surface = { w: rep.w, h: rep.h, cssW: rep.extent.cssW, cssH: rep.extent.cssH }
+  ev.scale = want.scale
+  ev.viewBox = want.box
+  ev.linesThatFit = EDITOR_METRICS.linesThatFit(want.box.h)
+  ev.scrollMax = EDITOR_METRICS.scrollMax(LINES + 1, want.box.h)
+  ev.texts = drawn.map((d) => d.text)
+
+  const clauses = {}
+  /* THE OWNER'S SECOND SENTENCE, AS THE CLAUSE THAT ANSWERS IT. The FIRST line is drawn and it is
+   * the first run in the batch, so the document is not merely present somewhere on the canvas. */
+  clauses.theFirstLineIsVisible = drawn.length > 0 && drawn[0].text === FIRST_LINE
+  /* AND THE LAST IS NOT, which is what makes the clause above a choice. */
+  clauses.theLastLineIsNotDrawn = !ev.texts.includes(LAST_LINE)
+  /* AND THE DOCUMENT REALLY IS LONGER THAN THE WINDOW, so neither clause is about a short file. */
+  clauses.theDocumentDoesNotFitTheWindow = ev.scrollMax > 0 && ev.linesThatFit < LINES
+  /* THE PROGRAM'S OWN STATEMENT OF WHERE THE CARET IS, read off the strip a reader reads. */
+  clauses.theStatusStripSaysLineOneColumnOne = Boolean(said) && said.ln === 1 && said.col === 1
+  /* THE CLIP IS THE VIEWPORT AND NOT THE SURFACE. The tolerance is ONE surface pixel and it is the
+   * renderer's own: `extent()` reads a `DOMRect` double against an integer `clientWidth`
+   * (`src/wm/surface.mjs` says so in those words), so an exact-equality assertion over the pair
+   * fails where nothing is wrong — and would fail in Firefox at dpr 1 (constraint 264). */
+  const near = (a, b) => Math.abs(a - b) <= 1
+  clauses.theViewportIsClipped = Boolean(clip)
+    && near(clip.x, want.x) && near(clip.y, want.y)
+    && near(clip.w, want.w) && near(clip.h, want.h)
+  /* AND THE STATUS STRIP IS OUTSIDE IT, which is why it is drawn BEFORE the clip: a canvas clip only
+   * ever intersects, so a strip drawn after one and below it would be cut away entirely and a
+   * reader would have no status line and no error. */
+  clauses.theStatusStripIsBelowTheClip = Boolean(clip) && Boolean(said)
+    && said.y >= clip.y + clip.h
+  /**
+   * THE CLIP IS NAMED ONCE PER BATCH AND THE PROGRAM SENDS NO RESET OF ITS OWN.
+   *
+   * THIS CLAUSE WAS WRONG FIRST AND THE CORRECTION IS THE INTERESTING PART. It read
+   * `clipResets >= batches`, on the belief that a per-batch reset shows up as a counter — and it
+   * measured `clipResets: 0, batches: 1`. `Surface.replay` resets the clip ITSELF at the top of
+   * every batch (`src/wm/surface.mjs:223`, and the call carries a comment saying it is
+   * load-bearing); `clipResets` counts EXPLICIT `DLC_RESET` ops, which are the thing a program
+   * must NOT send — a trailing reset would be a second definition of a rule the renderer already
+   * owns, which is what `src/bin/files.mjs`'s own comment says in those words.
+   *
+   * SO WHAT IS ASSERTABLE FROM OUTSIDE IS THE PROGRAM'S HALF: exactly one clip op per batch, and no
+   * reset op at all. The RENDERER's half — that the reset really happens — is
+   * `bench/m17-wheel/probe.mjs`'s, under node, and it is the probe this page would otherwise be
+   * duplicating badly. What a reader would hit if the reset stopped happening is asserted here too,
+   * one proof later and without a clause of its own: every clause in proofs 2 and 3 reads text the
+   * program drew in a LATER batch, and a clip left set makes a later batch draw nothing at all.
+   */
+  clauses.theClipIsNamedOncePerBatch = rep.batches > 0
+    && rep.clips === rep.batches && rep.clipResets === 0
+  return verdict(clauses, ev)
+}
+
+/* ---- PROOF 2: the caret is placed, and the text changes in the middle ------------------------- */
+
+async function pEdit (k, entry) {
+  const ev = {}
+
+  ev.scale = scaleOf(entry)
+
+  /**
+   * THE LINE THE EDITS LAND ON, taken out of the DRAWN SET. See `EDIT_AT`.
+   *
+   * THE ORIGIN IS THE DRAWN RUN'S OWN `x` and not an arithmetic over `PAD`: the run is where the
+   * renderer actually put the line, so every aim below is in the same space as the thing it aims at.
+   */
+  const before = drawnLines(entry)
+  const row = before[EDIT_AT]
+  if (!row || row.idx < 0) {
+    throw new Error('the second drawn line is not one of this page\'s own, so there is nothing to '
+      + `click into: the drawn indexes are ${JSON.stringify(before.map((d) => d.idx))}`)
+  }
+  const line = row.idx
+  ev.line = line
+  const aimY = row.y + (EDITOR_METRICS.LINE_H * ev.scale) / 2
+  const aimAt = (x) => {
+    const at = aimSurface(entry, x, aimY)
+    if (!at) throw new Error('the editor surface has no measurable rect, so no click can be aimed')
+    return at
+  }
+
+  /* ---- the caret is put at a KNOWN column first, and that is not a convenience --------------
+   *
+   * THE MEASUREMENT BELOW NEEDS THE CARET TO HAVE ROOM TO MOVE RIGHT, and where it OPENS is proof
+   * 1's subject rather than this one's. `--negative caret-at-end` is what found it: the caret opens
+   * on the document's empty LAST line, where a Right arrow is a legitimate no-op, so `cell` came out
+   * 0 and ten clauses of this proof fell over a world that changes none of the things they are
+   * about. A proof that reads differently depending on another proof's subject is a proof measuring
+   * the wrong thing — the same correction proof 3's first wheel records.
+   *
+   * THE AIM NEEDS NO CELL: the run's own `x` is column 0's boundary, so this click is the one aim
+   * on this page that is independent of the advance. The clause asserts it landed at column 1,
+   * which is a different answer from the same hit test than the click below gets and so is worth
+   * asserting rather than assuming.
+   */
+  await gesture(entry, { kind: 'click', name: 'click-at-the-start-of-a-line', at: aimAt(row.x) })
+  const atStart = caretSaid(entry)
+  ev.atStart = atStart
+
+  /* ---- the cell, MEASURED out of the caret's own drawn rectangle ----------------------------
+   *
+   * THE PAGE MUST NOT RESTATE THE ADVANCE. A glyph's width comes from `/dev/advance`, indexed in
+   * SURFACE px, and the program is the one that read it — a page holding its own copy would be the
+   * second definition `CLAUDE.md`'s table exists to stop, and it would be wrong at the first ratio
+   * where the drawn size is not a priced one. So the page DRIVES eight real Right arrows and
+   * differences the caret's drawn x: the cell is `(x2 - x1) / 8`, measured in the only unit that
+   * matters, and the arrows prove the keysym path at the same time.
+   *
+   * EIGHT AND NOT ONE, because `fill` rounds its coordinates: a single step carries up to half a
+   * surface pixel of rounding and eight carries the same half spread over eight.
+   */
+  const STEPS = 8
+  const caret0 = caretRect(entry)
+  await gesture(entry, { kind: 'key', name: 'eight-right-arrows', key: 'ArrowRight', times: STEPS })
+  const caret1 = caretRect(entry)
+  const afterArrows = caretSaid(entry)
+  ev.caret0 = caret0
+  ev.caret1 = caret1
+  ev.afterArrows = afterArrows
+  const cell = caret0 && caret1 ? (caret1.x - caret0.x) / STEPS : 0
+  ev.cell = cell
+
+  /* ---- the click, AT A COLUMN BOUNDARY AND NOT AT A CELL'S CENTRE ---------------------------
+   *
+   * A BOUNDARY IS A POSITION BOTH SIDES AGREE ON. `colAtX` ROUNDS — a press on the left half of a
+   * character puts the caret before it, which is what a reader means — so a point at a cell's
+   * CENTRE is exactly the one input whose answer is a coin toss between two columns. The aim is the
+   * boundary before `EDIT_COL`, which rounds to `EDIT_COL` and to nothing else.
+   */
+  const aimX = row.x + EDIT_COL * cell
+  const at = aimAt(aimX)
+  ev.aim = { surface: { x: Math.round(aimX), y: Math.round(aimY) }, viewport: at, row }
+  await gesture(entry, { kind: 'click', name: 'click-into-the-middle-of-a-line', at })
+  const placed = caretSaid(entry)
+  const placedRect = caretRect(entry)
+  ev.placed = placed
+  ev.placedRect = placedRect
+
+  /* ---- the word, typed into the middle ----------------------------------------------------- */
+  await gesture(entry, { kind: 'type', name: 'type-into-the-middle-of-a-line', text: WORD })
+  const typed = drawnLines(entry)
+  const typedRow = typed.find((d) => d.idx === line)
+  ev.typedRow = typedRow || null
+  ev.afterType = caretSaid(entry)
+  /* AND EVERY OTHER DRAWN LINE, so "the text changed" is "THAT line changed" and not "the document
+   * was rewritten". */
+  ev.othersUnchanged = typed.filter((d) => d.idx !== line)
+    .every((d) => d.idx >= 0 && d.text === lineText(d.idx))
+
+  /* ---- Backspace, AT THE CARET ------------------------------------------------------------- */
+  await gesture(entry, { kind: 'key', name: 'backspace-at-the-caret', key: 'Backspace' })
+  const erased = drawnLines(entry)
+  const erasedRow = erased.find((d) => d.idx === line)
+  ev.erasedRow = erasedRow || null
+  ev.afterBackspace = caretSaid(entry)
+  ev.erasedOthers = erased.filter((d) => d.idx !== line)
+    .every((d) => d.idx >= 0 && d.text === lineText(d.idx))
+
+  const head = lineText(line).slice(0, EDIT_COL)
+  const tail = lineText(line).slice(EDIT_COL)
+  ev.want = {
+    afterType: head + WORD + tail,
+    afterBackspace: head + WORD.slice(0, -1) + tail,
+    placedCol: EDIT_COL + 1,
+    typedCol: EDIT_COL + 1 + WORD.length,
+  }
+
+  const clauses = {}
+  /* THE FIRST CLICK LANDED AT THE START OF THE LINE IT WAS AIMED AT. Column 1 and not column 13,
+   * which is a different answer from the same hit test than the click below gets — so this is a
+   * reading and not an assumption about the fixture. */
+  clauses.aRealClickPlacedTheCaretAtTheStart = Boolean(atStart)
+    && atStart.ln === line + 1 && atStart.col === 1
+  /* A REAL ARROW IS A KEYSYM AND A SURFACED WINDOW IS WHAT CAN RECEIVE ONE. The previous program
+   * could not: every window it opened was a TEXT window and `Terminal.#key` drops a key that
+   * produces no bytes, so an arrow never became a `WEV_KEY` at all. */
+  clauses.aRealArrowMovedTheCaret = Boolean(afterArrows)
+    && afterArrows.ln === line + 1 && afterArrows.col === 1 + STEPS
+  /* AND THE DRAWING FOLLOWED IT BY ONE MEASURED CELL PER COLUMN. The cell is positive and it is the
+   * advance the renderer drew with — which is what makes every aim below in the program's own
+   * space rather than in a formula this page wrote. */
+  clauses.theCaretIsDrawnOneCellPerColumn = cell > 0
+    && Boolean(caret0) && Boolean(caret1)
+    && caret1.x - caret0.x === Math.round(cell * STEPS)
+    && caret0.y === caret1.y
+  /* THE CLICK PLACED THE CARET WHERE IT WAS AIMED, said by the program and not derived by the page.
+   * Line AND column, because a click that found the right line and column 1 is the transcript's
+   * own answer. */
+  clauses.aRealClickPlacedTheCaret = Boolean(placed)
+    && placed.ln === line + 1 && placed.col === ev.want.placedCol
+  /* AND THE CARET IS DRAWN AT THE X THE AIM NAMED, which is the other direction of the same
+   * inverse: the hit test answered the column and the drawing put the mark back at the point. One
+   * surface pixel of tolerance, for `fill`'s rounding. */
+  clauses.theCaretIsDrawnWhereItWasAimed = Boolean(placedRect)
+    && Math.abs(placedRect.x - aimX) <= 1
+  /* THE OWNER'S FIRST SENTENCE, AS THE CLAUSE THAT ANSWERS IT. The word is in the MIDDLE of an
+   * existing line — the whole line is asserted, because a clause on the caret alone passes for a
+   * program that moved a cursor and appended anyway. */
+  clauses.theWordWentIntoTheMiddleOfTheLine = Boolean(typedRow)
+    && typedRow.text === ev.want.afterType
+  /* AND NOTHING ELSE MOVED. */
+  clauses.noOtherLineChanged = ev.othersUnchanged === true
+  /* AND THE STATUS STRIP FOLLOWED THE CARET through the insert. */
+  clauses.theStatusStripFollowedTheInsert = Boolean(ev.afterType)
+    && ev.afterType.ln === line + 1 && ev.afterType.col === ev.want.typedCol
+  /* BACKSPACE TOOK THE CHARACTER BEFORE THE CARET AND NOT THE LAST ONE IN THE FILE, which is the
+   * transcript's erase stated as its own clause: `\b` space `\b` could only ever reach the end. */
+  clauses.backspaceTookTheCharacterBeforeTheCaret = Boolean(erasedRow)
+    && erasedRow.text === ev.want.afterBackspace
+    && Boolean(ev.afterBackspace) && ev.afterBackspace.col === ev.want.typedCol - 1
+  /* AND IT TOOK IT FROM THAT LINE ALONE. The LAST line of the document is not drawn at all here, so
+   * "it did not delete the end of the file" is asserted on the BYTES in `pFile` — this is the half
+   * a reader can see. */
+  clauses.backspaceTouchedNoOtherLine = ev.erasedOthers === true
+  return verdict(clauses, ev)
+}
+
+/* ---- PROOF 3: the wheel scrolls, and clamps at both edges ------------------------------------- */
+
+async function pScroll (entry) {
+  const ev = {}
+  const S = scaleOf(entry)
+  const want = wantClip(entry)
+  /* AIMED AT THE MIDDLE OF THE VIEWPORT, which a wheel over the status strip would not be: the
+   * program reads `w.dy` and ignores `w.x`/`w.y`, so the aim is about reaching the window at all. */
+  const mid = aimSurface(entry, want.x + want.w / 2, want.y + want.h / 2)
+  if (!mid) throw new Error('the editor surface has no measurable rect, so no wheel can be aimed')
+  ev.aim = mid
+  ev.scale = S
+  ev.dpr = dpr()
+  /* THE DELTA IS SCALED BY THE RATIO ON THE WAY OUT, so the CSS distance is the same at every
+   * ratio and the clause below is an exact line index. See `WHEEL_CSS`. */
+  const delta = Math.round(WHEEL_CSS * ev.dpr)
+  ev.askedDelta = delta
+  ev.wantStep = WHEEL_CSS / EDITOR_METRICS.LINE_H
+
+  /**
+   * THE VIEWPORT IS TAKEN TO THE TOP FIRST, AND THAT IS NOT TIDINESS.
+   *
+   * A measured step has to start from a known offset. Proof 1 has asserted that the DEFAULT offset
+   * is 0, so in the plain run this wheel moves nothing — but `--negative caret-at-end` opens the
+   * document at the bottom, and without this the first clause below would be measuring where the
+   * document OPENED rather than how far a notch scrolls. A proof about scrolling that reads
+   * differently depending on another proof's subject is a proof measuring the wrong thing.
+   *
+   * IT ALSO MAKES THIS GESTURE THE ONE THING IT LOOKS LIKE IT IS NOT: a second reading of the top
+   * clamp. The clause below is still the one at the END of the proof, because a clamp asserted
+   * before anything has scrolled away from it is an assertion about a constant.
+   */
+  await gesture(entry, {
+    kind: 'wheel', name: 'wheel-to-a-known-top', at: mid, deltaY: -delta,
+    times: WHEEL_PAST * 2, gapMs: WHEEL_GAP_MS,
+  }, { wantRepaint: false })
+  const atTop = drawnLines(entry)
+  ev.startedAt = atTop.map((d) => d.idx)
+
+  /* AND THE THUMB AT THAT KNOWN TOP, so the three readings below are a SEQUENCE of one measurement
+   * rather than three unrelated ones: top, after a notch, at the bottom. */
+  ev.thumbAtTop = (thumbsOf(entry).v || null)
+
+  const caretBefore = caretSaid(entry)
+  await gesture(entry, { kind: 'wheel', name: 'one-wheel-notch-down', at: mid, deltaY: delta })
+  const stepped = drawnLines(entry)
+  ev.stepped = stepped.map((d) => d.idx)
+  ev.caretAfterWheel = caretSaid(entry)
+  ev.caretBefore = caretBefore
+  ev.thumbAfterNotch = (thumbsOf(entry).v || null)
+
+  /* PAST THE BOTTOM. Twelve notches is half again the whole scroll range, so an offset that stopped
+   * is the clamp and an offset that arrived exactly would be a coincidence this cannot produce. */
+  await gesture(entry, {
+    kind: 'wheel', name: 'wheel-past-the-bottom', at: mid, deltaY: delta,
+    times: WHEEL_PAST, gapMs: WHEEL_GAP_MS,
+  })
+  const bottom = drawnLines(entry)
+  ev.bottom = bottom.map((d) => d.idx)
+  ev.bottomTexts = bottom.map((d) => d.text)
+  ev.thumbAtBottom = (thumbsOf(entry).v || null)
+  const tb = thumbsOf(entry)
+  ev.gutters = tb.boxes
+  ev.trackEnds = {
+    vTop: tb.sx(tb.boxes.v.y),
+    vBottom: tb.sx(tb.boxes.v.y + tb.boxes.v.h),
+    hLeft: tb.sx(tb.boxes.h.x),
+    hRight: tb.sx(tb.boxes.h.x + tb.boxes.h.w),
+  }
+
+  /* AND PAST THE TOP, which is the OTHER edge and a separate clause: a clamp written once at one
+   * end is a clamp missing at the other. */
+  await gesture(entry, {
+    kind: 'wheel', name: 'wheel-past-the-top', at: mid, deltaY: -delta,
+    times: WHEEL_PAST * 2, gapMs: WHEEL_GAP_MS,
+  })
+  const top = drawnLines(entry)
+  ev.top = top.map((d) => d.idx)
+  ev.topFirstText = top.length ? top[0].text : ''
+  ev.topFirstY = top.length ? top[0].y : -1
+  ev.wantFirstY = EDITOR_METRICS.toSurface(want.box.y + EDITOR_METRICS.TEXT_DY, S)
+
+  const clauses = {}
+  /* A DRIVEN WHEEL SCROLLED THE DOCUMENT, BY THE NUMBER OF LINES THE RATIO SAYS. Not "it moved": a
+   * clause on the direction alone passes for a program that scrolled by one notch's worth per
+   * record and lost the rest of the gesture, which is what `WWHEEL_COALESCED` is for. */
+  clauses.aDrivenWheelScrolledTheDocument = ev.stepped.length > 0
+    && ev.stepped[0] === ev.wantStep
+  /* AND THE CARET DID NOT FOLLOW IT. A wheel moves the VIEWPORT; a program that moved the caret
+   * with it would lose a reader's place every time they looked at something else. */
+  clauses.theWheelLeftTheCaretWhereItWas = Boolean(ev.caretAfterWheel) && Boolean(caretBefore)
+    && ev.caretAfterWheel.ln === caretBefore.ln && ev.caretAfterWheel.col === caretBefore.col
+  /* IT CLAMPS AT THE BOTTOM: the LAST line is drawn, which it was not at the top, and the drawn set
+   * reaches the end of the document rather than past it. */
+  clauses.theScrollClampsAtTheBottom = ev.bottomTexts.includes(LAST_LINE)
+    && Math.max(...ev.bottom) === LINES - 1
+  /* AND AT THE TOP: the first line is back, AND it is drawn at the viewport's own top edge — which
+   * is what tells "the offset is 0" from "the offset is small". */
+  clauses.theScrollClampsAtTheTop = ev.topFirstText === FIRST_LINE
+    && Math.abs(ev.topFirstY - ev.wantFirstY) <= 1
+  return verdict(clauses, ev)
+}
+
+/* ---- PROOF 4: the two scroll bars, and the thumb a reader can grab --------------------------- */
+
+/**
+ * THE OWNER'S FOURTH REPORT: "the scrolling works, but i think we should keep the scroll bars as
+ * well. now i can scroll side to side."
+ *
+ * THE CLAUSES ARE IN TWO HALVES BECAUSE THE REPORT IS. A bar has to SAY where the view is — which
+ * is the half the owner was missing, and which `--thumb-at-top` is the world for — and it has to BE
+ * GRABBABLE, because this surface is Windows 7's and a reader will try. A bar that only reported
+ * would be the live-looking control this program draws minimize and maximize DISABLED to avoid.
+ *
+ * EVERY READING IS THE THUMB'S OWN DRAWN RECTANGLE, out of `Surface.rects`, and every aim is
+ * `barBoxes`' own gutter — so the page asks the program where its bars are and then reads what is
+ * there. THE THREE POSITION READINGS WERE TAKEN IN PROOF 3, as a sequence of one measurement: at
+ * the top, after one measured notch, and at the bottom. They are scored here because they are about
+ * the BAR, and taken there because that is where the view was moved.
+ */
+async function pBars (entry, fromScroll) {
+  const ev = { }
+  const t0 = thumbsOf(entry)
+  ev.before = { v: t0.v, h: t0.h }
+  ev.gutters = t0.boxes
+  ev.scale = t0.S
+  const sx = t0.sx
+  const trackLen = { v: sx(t0.boxes.v.h), h: sx(t0.boxes.h.w) }
+  ev.trackLen = trackLen
+
+  /* ---- THE VERTICAL THUMB, GRABBED FOR REAL AND IN THREE RECORDS ----------------------------
+   *
+   * `press` / `move` / `release` AND NOT ONE `drag`, because the clause in the middle is about the
+   * MIDDLE of the gesture: a grab that moves nothing must scroll nothing, and a single `drag`
+   * cannot be asked a question about its own interior — which is what `_perform_gesture` in
+   * `scripts/check.py` says in those words, and why those three kinds exist at all.
+   *
+   * THAT PROPERTY IS `offsetFor`'S WHOLE DESIGN. The conversion is a DELTA from the press rather
+   * than an absolute position, so a press is exactly the offset it found; a scrollbar that
+   * recomputed from the pointer would have to know where inside the thumb a reader took hold, and
+   * any rounding in that round trip is a view that lurches on a gesture that moved nothing.
+   */
+  const vMid = t0.v ? (t0.v.y - sx(t0.boxes.v.y) + t0.v.h / 2) / t0.S : 0
+  const linesBefore = drawnLines(entry).map((d) => d.idx)
+  ev.linesBefore = linesBefore
+  await gesture(entry, {
+    kind: 'press', name: 'press-the-vertical-thumb', at: aimBar(entry, 'v', vMid),
+  }, { wantRepaint: false })
+  const grabbed = thumbsOf(entry)
+  ev.onGrab = { v: grabbed.v, lines: drawnLines(entry).map((d) => d.idx) }
+
+  /* AND THEN DOWN THE TRACK. A quarter of the gutter's height, so the thumb has somewhere to go and
+   * the clause is about a DISTANCE rather than about reaching an end — the ends are proof 3's. */
+  const pull = t0.boxes.v.h / 4
+  await gesture(entry, {
+    kind: 'move', name: 'drag-the-vertical-thumb-down', at: aimBar(entry, 'v', vMid + pull),
+  })
+  const dragged = thumbsOf(entry)
+  ev.onDrag = { v: dragged.v, lines: drawnLines(entry).map((d) => d.idx) }
+  await gesture(entry, {
+    kind: 'release', name: 'release-the-vertical-thumb', at: aimBar(entry, 'v', vMid + pull),
+  }, { wantRepaint: false })
+
+  /* ---- A PRESS ON THE TRACK, WHICH PAGES ----------------------------------------------------
+   *
+   * ABOVE THE THUMB, so the page is BACKWARDS and the clause is a direction rather than "it moved".
+   * A track a reader can press and which does nothing would be the live-looking control again, one
+   * hit target along: `barAt` answers `part: "track"` for that pixel, so the alternative to paging
+   * is a rectangle that reports a press and swallows it.
+   */
+  const afterDrag = thumbsOf(entry)
+  const thumbTopCss = afterDrag.v ? (afterDrag.v.y - sx(afterDrag.boxes.v.y)) / afterDrag.S : 0
+  await gesture(entry, {
+    kind: 'click', name: 'press-the-vertical-track-above-the-thumb',
+    at: aimBar(entry, 'v', Math.max(1, thumbTopCss / 2)),
+  })
+  const paged = thumbsOf(entry)
+  ev.onTrackPage = { v: paged.v, lines: drawnLines(entry).map((d) => d.idx) }
+
+  /* ---- THE HORIZONTAL THUMB, WHICH IS THE "side to side" HALF -------------------------------
+   *
+   * ONE `drag` AND NOT THREE RECORDS, because the interior question has already been asked on the
+   * vertical bar and asking it twice would be two gestures for one fact. What this is about is the
+   * AXIS: the horizontal bar converts along `x` against the WIDEST LINE, and a bar that shared the
+   * vertical one's content length would scroll by the wrong factor or not at all.
+   */
+  const hMid = t0.h ? (t0.h.x - sx(t0.boxes.h.x) + t0.h.w / 2) / t0.S : 0
+  const across = t0.boxes.h.w / 3
+  const xBefore = drawnLines(entry)
+  ev.xBefore = xBefore.length ? xBefore[0].x : -1
+  await gesture(entry, {
+    kind: 'drag', name: 'drag-the-horizontal-thumb-right',
+    from: aimBar(entry, 'h', hMid), to: aimBar(entry, 'h', hMid + across), steps: 8,
+  })
+  const sideways = thumbsOf(entry)
+  const xAfter = drawnLines(entry)
+  ev.onSideways = { h: sideways.h, firstX: xAfter.length ? xAfter[0].x : -1 }
+
+  const seq = fromScroll || {}
+  const ends = seq.trackEnds || {}
+  ev.seq = {
+    atTop: seq.thumbAtTop || null,
+    afterNotch: seq.thumbAfterNotch || null,
+    atBottom: seq.thumbAtBottom || null,
+    ends,
+  }
+
+  const clauses = {}
+  /* BOTH BARS ARE THERE AT ALL, which is the owner's ask in its plainest form. */
+  clauses.bothScrollBarsAreDrawn = Boolean(t0.v) && Boolean(t0.h)
+    && t0.v.h > 0 && t0.h.w > 0
+  /* AND THE VERTICAL THUMB IS SHORTER THAN ITS TRACK, because the document is longer than the
+   * window. A thumb that FILLED its track is the right picture for a document that FITS — it is how
+   * this program says "there is nowhere to go" — so a clause that did not say which it was would
+   * pass for either. */
+  clauses.theVerticalThumbIsShorterThanItsTrack = Boolean(t0.v)
+    && t0.v.h < trackLen.v - 1
+  /* AND THE HORIZONTAL ONE TOO, because one line of the fixture is much wider than the window
+   * (`LONG_AT`). This is the "side to side" half's precondition, asserted rather than assumed:
+   * without it the drag below would be a drag of a thumb with nowhere to go. */
+  clauses.theHorizontalThumbIsShorterThanItsTrack = Boolean(t0.h)
+    && t0.h.w < trackLen.h - 1
+
+  /* THE THUMB SAYS WHERE THE VIEW IS, AT BOTH ENDS AND IN BETWEEN — read out of proof 3's own
+   * sequence, so the three are one measurement. At the top the thumb's top IS the track's top; at
+   * the bottom its bottom IS the track's bottom; and one notch down lands strictly between. */
+  clauses.theThumbIsAtTheTopWhenTheViewIs = Boolean(ev.seq.atTop)
+    && Math.abs(ev.seq.atTop.y - ends.vTop) <= 1
+  clauses.theThumbIsAtTheBottomWhenTheViewIs = Boolean(ev.seq.atBottom)
+    && Math.abs((ev.seq.atBottom.y + ev.seq.atBottom.h) - ends.vBottom) <= 1
+  clauses.theThumbMovedWithOneNotch = Boolean(ev.seq.atTop) && Boolean(ev.seq.afterNotch)
+    && Boolean(ev.seq.atBottom)
+    && ev.seq.afterNotch.y > ev.seq.atTop.y
+    && ev.seq.afterNotch.y < ev.seq.atBottom.y
+
+  /* A GRAB THAT MOVED NOTHING SCROLLED NOTHING, which is `offsetFor`'s delta design as the thing a
+   * reader feels. BOTH readings, because either alone is weak: a thumb that stayed put over a view
+   * that jumped is a thumb that lies, and a view that stayed put under a thumb that jumped is the
+   * same lie the other way round. */
+  clauses.aGrabThatMovedNothingScrolledNothing = Boolean(ev.onGrab.v) && Boolean(t0.v)
+    && ev.onGrab.v.y === t0.v.y
+    && JSON.stringify(ev.onGrab.lines) === JSON.stringify(linesBefore)
+  /**
+   * AND A REAL DRAG DOWN THE TRACK SCROLLED THE DOCUMENT. TWO CLAUSES AND NOT ONE, AND THE SPLIT IS
+   * A CORRECTION `--negative thumb-at-top` FORCED.
+   *
+   * It was ONE clause reading both halves — the document scrolled AND the thumb came with it — on
+   * the reasoning that either alone is weak, which is true. But that makes the DOCUMENT half
+   * unreadable in the one world where it matters: under `--thumb-at-top` the thumb never moves, so
+   * a conjunction goes red and says nothing about whether the drag worked. Measured: the control
+   * turned three clauses it did not claim, and the gate said which.
+   *
+   * SPLIT, IT SAYS THE SHARPER THING. A reader in that world can grab the bar, watch the document
+   * move, and watch the thumb stay at the top — which is exactly the half the owner was missing,
+   * and it is now one clause holding beside one clause failing instead of one clause red.
+   */
+  clauses.aRealDragOfTheThumbScrolledTheDocument = ev.onDrag.lines.length > 0
+    && ev.onGrab.lines.length > 0
+    && ev.onDrag.lines[0] > ev.onGrab.lines[0]
+  clauses.andTheThumbCameDownWithTheDrag = Boolean(ev.onDrag.v) && Boolean(ev.onGrab.v)
+    && ev.onDrag.v.y > ev.onGrab.v.y
+  /* AND A PRESS ON THE TRACK ABOVE THE THUMB PAGED BACKWARDS, in the same two halves and for the
+   * same reason. A direction and not a distance: what a page IS is the viewport's own extent,
+   * which this page does not restate. */
+  clauses.aPressOnTheTrackPagedTheView = ev.onTrackPage.lines.length > 0
+    && ev.onDrag.lines.length > 0
+    && ev.onTrackPage.lines[0] < ev.onDrag.lines[0]
+  clauses.andTheThumbCameBackWithThePage = Boolean(ev.onTrackPage.v) && Boolean(ev.onDrag.v)
+    && ev.onTrackPage.v.y < ev.onDrag.v.y
+  /* AND THE HORIZONTAL THUMB SCROLLED THE VIEW SIDEWAYS, in two halves once more. The reading is
+   * the drawn runs' own `x` moving LEFT, which is what "I can see the right-hand end of a long
+   * line" is as a pixel. */
+  clauses.aRealDragOfTheHorizontalThumbScrolledSideways = ev.xBefore >= 0
+    && ev.onSideways.firstX < ev.xBefore
+  clauses.andTheHorizontalThumbCameWithIt = Boolean(ev.onSideways.h) && Boolean(t0.h)
+    && ev.onSideways.h.x > t0.h.x
+  return verdict(clauses, ev)
+}
+
+/* ---- the bytes, read by a process that is not the editor -------------------------------------- */
+
+/** A verdict object of the shape every page in this suite publishes. */
+function verdict (clauses, evidence) {
+  const red = Object.keys(clauses).filter((k) => clauses[k] !== true)
+  return { ok: red.length === 0, red, evidence: { ...evidence, ...clauses } }
+}
+
+async function main () {
+  if (!CFG.proofs) {
+    globalThis.M29.state = 'done'
+    globalThis.M29.verdict = 'live'
+    await live()
+    return
+  }
+
+  const controls = programFlags()
+  say('M29 — a text editor you can edit the text in.'
+    + (controls.length ? ' CONTROL: ' + controls.join(' ') : ''))
+  say('dpr ' + dpr() + ', viewport ' + window.innerWidth + 'x' + window.innerHeight + '.')
+  say('Every arrow, click and wheel below is REAL input, performed by something that is not this')
+  say('page: a synthesised event is isTrusted === false (175). ctrl-S IS SYNTHETIC and a clause')
+  say('says so — scripts/cdp.py has no virtual key code for a Ctrl chord (www/m22.html owns the')
+  say('save path end to end). Every byte figure comes out of a grep process.')
+
+  const { k, host } = await bootShell({
+    into: desktop, report: globalThis.M29, say, label: 'm29', tap: captureBatch,
+  })
+  globalThis.M29.kernelIsolated = true
+  globalThis.M29.controlsInForce = host.report().controls
+
+  globalThis.M29.tree = await makeTree(k)
+  const t = globalThis.M29.tree
+  say(`staged ${DOC} with ${t.lines} line(s): rm exit ${t.rm}, mkdir exit ${t.mkdir}, `
+    + `sh exit ${t.echo}`)
+  if (t.mkdir !== 0 || t.echo !== 0) {
+    throw new Error(`the fixture was not written (mkdir ${t.mkdir}, sh ${t.echo}), so every clause `
+      + 'below would be about a document that is not there')
+  }
+
+  const win = await openEditor(k, host)
+  globalThis.M29.win = win.entry.id
+  globalThis.M29.argv = win.argv
+
+  globalThis.M29.phase = 'top'
+  const top = pTop(win.entry)
+  globalThis.M29.proofs.top = top
+  say('PROOF 1 top: ' + (top.ok ? 'ok' : 'RED ' + top.red.join(' ')))
+
+  globalThis.M29.phase = 'edit'
+  const edit = await pEdit(k, win.entry)
+  globalThis.M29.proofs.edit = edit
+  say('PROOF 2 edit: ' + (edit.ok ? 'ok' : 'RED ' + edit.red.join(' ')) + ' — cell '
+    + edit.evidence.cell + ' surface px')
+
+  globalThis.M29.phase = 'scroll'
+  const scroll = await pScroll(win.entry)
+  globalThis.M29.proofs.scroll = scroll
+  say('PROOF 3 scroll: ' + (scroll.ok ? 'ok' : 'RED ' + scroll.red.join(' ')))
+
+  /* PROOF 4 IS HANDED PROOF 3'S OWN EVIDENCE, which is the one cross-proof dependency on this page
+   * and is deliberate: the three readings of WHERE THE THUMB IS have to be taken at the top, after
+   * a measured notch and at the bottom, and proof 3 is what moved the view to those three places.
+   * Taking them again here would be three more gestures for a fact already measured. */
+  globalThis.M29.phase = 'bars'
+  const bars = await pBars(win.entry, scroll.evidence)
+  globalThis.M29.proofs.bars = bars
+  say('PROOF 4 bars: ' + (bars.ok ? 'ok' : 'RED ' + bars.red.join(' ')))
+
+  /* ---- THE SAVE, AND THEN THE BYTES ---------------------------------------------------------
+   *
+   * ctrl-S IS SYNTHESISED AND THE PAGE SAYS SO. `scripts/cdp.py`'s `KEYS` has no virtual key code
+   * for a Ctrl letter — the same gap M20 records for `F2` and M21 for `F5` — and `www/m22.html`
+   * owns the save path end to end, with three saves on two paths and a refusal by errno. What this
+   * uses it for is to get the EDITED BYTES onto the volume, so a process that is not the editor can
+   * be asked what a reader will find next time.
+   */
+  const el = win.entry.surface.el
+  el.focus()
+  for (const type of ['keydown', 'keyup']) {
+    el.dispatchEvent(new KeyboardEvent(type, {
+      key: 's', code: 'KeyS', ctrlKey: true, bubbles: true, cancelable: true,
+    }))
+  }
+  const SAVED = '[saved'
+  const savedMs = await until(() => {
+    const said = statusOf(win.entry)
+    return Boolean(said) && said.text.includes(SAVED)
+  }, 15000)
+
+  /* THE NEEDLE IS THE LINE THE CLICK REACHED, read back out of proof 2's own evidence rather than
+   * out of a constant: the aim is derived (see `EDIT_AT`), so a needle spelled here would be a
+   * second reading of which line was edited and the two would disagree in exactly the world where
+   * it matters. */
+  const line = Number(edit.evidence.line)
+  const head = lineText(line).slice(0, EDIT_COL)
+  const tail = lineText(line).slice(EDIT_COL)
+  const file = {
+    line,
+    savedMs: Math.round(savedMs),
+    status: (statusOf(win.entry) || {}).text || '',
+    edited: await linesWith(k, DOC, head + WORD.slice(0, -1) + tail),
+    original: await linesWith(k, DOC, lineText(line)),
+    last: await linesWith(k, DOC, LAST_LINE),
+    first: await linesWith(k, DOC, FIRST_LINE),
+  }
+  globalThis.M29.file = file
+  say(`file: edited line matched ${file.edited.matched}, the original form `
+    + `${file.original.matched}, the last line ${file.last.matched}, the first `
+    + `${file.first.matched}`)
+
+  /* THE ACCOUNT, READ AFTER THE PROGRAM EXITS. The buffer is CLEAN after the save, so the X closes
+   * it at once and there is no dialog in the way — which is `www/m22.html`'s reading of the clean
+   * door, used here as a way to collect the counters. */
+  win.entry.win.closeBtn.click()
+  const account = await resultOf(k, win.pid, 20000)
+  globalThis.M29.account = account
+  say(`account: ${account.inserts} insert(s), ${account.deletes} delete(s), `
+    + `${account.caretMoves} caret move(s), ${account.caretPlacements} placement(s), `
+    + `${account.wheels} wheel(s), ${account.clampedScrolls} clamp(s), cell ${account.cellW}, `
+    + `advance ${JSON.stringify(account.advanceWhy)}`)
+  say(`bars: ${account.barGrabs} grab(s), ${account.barDrags} drag sample(s), `
+    + `${account.trackPages} track page(s), widest ${account.widest} cell(s), `
+    + `scrollX ${account.scrollXOffset} of ${account.scrollXMax}`)
+
+  /* AND THE FIXTURE GOES. The session tree is SHARED by every check in the run. */
+  const cleaned = await runProgram(k, RM, ['rm', '-r', '-f', ROOT])
+  globalThis.M29.cleaned = { exit: cleaned.exit | 0 }
+
+  globalThis.M29.verdict = (top.ok && edit.ok && scroll.ok && bars.ok) ? 'ok' : 'red'
+  globalThis.M29.state = 'done'
+  globalThis.M29.phase = 'done'
+  say('M29 ' + globalThis.M29.verdict)
+}
+
+/** THE PRODUCT: the desktop, with `editor` on it. No proofs, no query string, nothing staged that a
+ *  reader did not ask for (constraint 283). */
+async function live () {
+  /* `stageDesktop` BOOTS ITS OWN SHELL AND IS THE WHOLE LIVE PATH, which is `www/m25.html`'s shape
+   * and `www/m17.html`'s: it takes `into`/`report`/`say`/`label`/`tap` and hands back `{k, host}`.
+   * Calling `bootShell` first and then handing it `{k, host, say}` is TWO kernels and a missing
+   * `report`, which is what the first draft of this branch did — Firefox reported
+   * `stageDesktop needs \`report\`` and the bare URL never reached `live`, while `?proofs=1`
+   * stayed green. That is M17's own bill (constraint 301) arriving through a different door, and it
+   * was found by the second engine exactly as CLAUDE.md says it would be. */
+  const { k, host } = await stageDesktop({
+    into: desktop,
+    report: globalThis.M29,
+    say,
+    label: 'm29',
+    tap: captureBatch,
+    help: DESKTOP_HELP.concat(M29_HELP),
+  })
+
+  /**
+   * AND AN EDITOR, OPEN ON ITS OWN KEY LIST. The bare URL is the product (constraint 283), and for
+   * THIS page the product is an editor a reader can type in — a desktop with no editor on it would
+   * make the one thing this milestone is about two gestures away.
+   *
+   * `/usr/doc/editor.txt` AND NOT A FIXTURE THIS PAGE WROTE. It is a real file, it is the program's
+   * own documentation (`std.docPathFor`), it needs no `mkdir` and no `echo` — so the live path
+   * writes NOTHING to a reader's volume, which a demo page has no business doing — and it is on
+   * `/usr`, which is `MNT_RO`: a ctrl-S there refuses EROFS by name, which is the truth rather than
+   * a surprise.
+   *
+   * A SMALL FRAME, DELIBERATELY. Both axes have to overflow for either bar to mean anything: this
+   * box leaves about eleven lines of a twenty-one-line file and about 374 CSS px for a line near
+   * 506, so a reader sees two short thumbs rather than two full ones.
+   */
+  const known = new Set(host.frames.keys())
+  const argv = ['editor', ...programFlags(), DOC_LIVE]
+  await spawnProgram(k, EDITOR, argv)
+  const entry = await surfaced(host, `editor — ${DOC_LIVE}`, known, 20000)
+  if (!entry) {
+    say(`m29: the editor on ${DOC_LIVE} never surfaced`)
+    return
+  }
+  host.post({ t: 'win-raise', win: entry.id })
+  place(entry, LIVE_BOX)
+  await batchesQuiet(entry)
+  entry.surface.el.focus()
+  globalThis.M29.win = entry.id
+  globalThis.M29.argv = argv
+
+  /**
+   * WHAT A DRIVER IN ANOTHER ENGINE READS AND AIMS WITH, published on the page's own globals.
+   *
+   * `M22.aimAt` AND `M23.blitReadback` ARE THE PRECEDENT AND THE REASON IS THE SAME: a script with
+   * its own copy of where a thumb is and how wide a cell is asserts the wrong pixel the first time
+   * either moves, and `CLAUDE.md`'s single-source table exists to stop exactly that. So the page
+   * publishes the READING and the AIM, both derived from `EDITOR_METRICS`, and
+   * `bench/m29-editor/firefox-editor.py` grows no geometry of its own.
+   */
+  globalThis.M29.editorState = () => {
+    const t = thumbsOf(entry)
+    const said = caretSaid(entry)
+    return {
+      status: said ? said.text : '',
+      ln: said ? said.ln : 0,
+      col: said ? said.col : 0,
+      lines: drawnLines(entry).map((d) => d.text),
+      firstX: (drawnLines(entry)[0] || {}).x,
+      thumbs: { v: t.v, h: t.h },
+      tracks: {
+        v: EDITOR_METRICS.toSurface(t.boxes.v.h, t.S),
+        h: EDITOR_METRICS.toSurface(t.boxes.h.w, t.S),
+      },
+      scale: t.S,
+      batches: entry.surface.report().batches,
+      clip: entry.surface.report().clip,
+    }
+  }
+
+  /** A VIEWPORT POINT FOR A NAMED PART OF THE EDITOR. `{error}` and never a throw, because a throw
+   *  arrives at a BiDi driver as `null` and `null` is indistinguishable from a point of 0,0
+   *  (`www/m23.html`'s `aimAt` says the same in its own words). */
+  globalThis.M29.aimAt = (what, arg) => {
+    try {
+      const t = thumbsOf(entry)
+      if (what === 'vthumb') {
+        if (!t.v) return { error: 'no vertical thumb is drawn' }
+        const mid = (t.v.y - t.sx(t.boxes.v.y) + t.v.h / 2) / t.S
+        return aimBar(entry, 'v', mid + Number(arg || 0))
+      }
+      if (what === 'hthumb') {
+        if (!t.h) return { error: 'no horizontal thumb is drawn' }
+        const mid = (t.h.x - t.sx(t.boxes.h.x) + t.h.w / 2) / t.S
+        return aimBar(entry, 'h', mid + Number(arg || 0))
+      }
+      if (what === 'viewport') {
+        return aimSurface(entry, t.sx(t.box.x + t.box.w / 2), t.sx(t.box.y + t.box.h / 2))
+          || { error: 'the surface has no measurable rect' }
+      }
+      if (what === 'line') {
+        /* THE MIDDLE OF THE Nth DRAWN LINE'S BOX, by its position in the DRAWN set — which is what
+         * a driver has: it cannot know which document line is on screen without the page. */
+        const rows = drawnLines(entry)
+        const row = rows[Number(arg || 0)]
+        if (!row) return { error: `only ${rows.length} line(s) are drawn` }
+        return aimSurface(entry, row.x + 4,
+          row.y + (EDITOR_METRICS.LINE_H * t.S) / 2) || { error: 'no rect' }
+      }
+      return { error: `no aim named ${JSON.stringify(what)}` }
+    } catch (e) {
+      return { error: String((e && e.message) || e) }
+    }
+  }
+
+  globalThis.M29.phase = 'live'
+}
+
+/* THE ENTRY POINT IS BELOW EVERY DECLARATION, which is the only position in which it cannot be in a
+ * temporal dead zone: `www/m17.html` called `main()` about 800 lines above a `const` its live
+ * branch read, and the bare URL threw in both engines while the suite stayed green because the
+ * suite loads `?proofs=1`. `node --check` parses and does not execute, so `scripts/check_pages.py`
+ * cannot catch it (constraints 288, 301). */
+if (!requireIsolation(globalThis.M29, say, out)) {
+  // The gate said why and set the state; nothing below it may run.
+} else {
+  main().catch((e) => {
+    globalThis.M29.state = 'error'
+    globalThis.M29.why = String((e && e.stack) || e)
+    out.className = 'bad'
+    say(globalThis.M29.why)
+  })
+}
+</script>
+</body>
+</html>

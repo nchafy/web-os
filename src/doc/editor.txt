@@ -1,0 +1,49 @@
+editor -- a barebones text editor.
+
+One file in one window, drawn by a process with no privilege of its own. The
+title bar says which file you are editing and puts a `*` in front of the path
+while there are unsaved changes; the status strip says Ln and Col.
+
+
+KEYS
+
+  arrows       move the caret
+  Home         start of the line
+  End          end of the line
+  PageUp       one screenful back
+  PageDown     one screenful on
+  click        put the caret where you point
+  Backspace    delete the character before the caret
+  Delete       delete the character after it
+  Enter        split the line
+  Tab          a tab, eight columns wide
+  wheel        scroll; it stops at both ends
+  ctrl-S       save to the file in the title bar
+  ctrl-shift-S Save As, with ctrl-T for the type list
+  Escape       clear the message in the status strip
+
+
+THE SCROLL BARS ARE DRAGGABLE
+
+Both gutters are always reserved, and that is deliberate rather than lazy:
+showing a bar only when a view overflows makes the viewport smaller, which can
+make the other axis overflow, which shows the other bar -- the input to the
+decision becomes the decision's own output. A reserved gutter settles in one
+pass. Nothing is lost by it, because "there is nowhere to go" is said by a thumb
+that fills its track, where an absent bar is the one answer you cannot tell from
+a program that forgot to draw one.
+
+Drag a thumb and the view follows by the distance you moved, not to where you
+clicked -- so a grab that moves nothing scrolls nothing, exactly. Press the
+track to page. There are no arrow buttons at the ends.
+
+
+WHAT THIS EDITOR DOES NOT DO
+
+No selection, no copy or paste, no undo, no find and no word wrap. Up and Down
+do not remember a goal column the way Notepad's do. One character is one cell to
+the caret and to the click that places it, so a font rendering an emoji
+double-width will disagree with both.
+
+A file under `/usr` is read-only media: ctrl-S there refuses EROFS by name,
+which is the honest answer rather than a dialog.

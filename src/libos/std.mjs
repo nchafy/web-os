@@ -440,6 +440,40 @@ export function openerForPath(path) {
 export const APPLICATIONS_REL = "usr/share/applications";
 
 /**
+ * WHERE A PROGRAM'S HELP TEXT LIVES, and the one function that names a file in it.
+ *
+ * A PROGRAM MUST NOT DESCRIBE ITSELF ON ITS OWN FACE. Keys, verbs and what a column means are
+ * documentation, and documentation drawn into a window is a legend competing with the data for the
+ * room the data needs — so it is a FILE a reader opens, and a program says only where that file
+ * is. `docPathFor(NAME)` is that one sentence's one spelling, and it is derived from the program's
+ * own name so a renamed program cannot point at a stale path.
+ *
+ * THE NAME IS THE SPEC'S AND THE PLACE IS NOT, WHICH IS A DEPARTURE WITH A MEASURED REASON. FHS
+ * 3.0 §4.11.3 names `doc` — "Miscellaneous documentation" — as a directory of `/usr/share`
+ * (<https://refspecs.linuxfoundation.org/FHS_3.0/fhs/ch04s11.html>), so `doc` is the spec's word
+ * and `/usr/share/doc` would be the spec's place. A directory added under `/usr/share` SHIFTS
+ * that directory's listing, and two registered checks sample it: `www/m10.html` drags a file out
+ * of it BY NAME and `www/m23.html` reads a thumbnail's pixels out of it BY CELL INDEX, which is
+ * what cost `check_m23` a thumbnail when `skel/` was first put there.
+ * `src/kernel/providerfs.mjs`' `skel/` and `icons/` rows record that same decision twice over;
+ * this is the third.
+ *
+ * A `.txt` IS WHAT MAKES IT OPENABLE AND NOT JUST READABLE. `FORMAT_BY_EXT` already routes the
+ * extension and `openerForPath` already opens it in `editor`, so a reader reaches these from the
+ * file manager with a double-click and from a prompt with `cat` — two routes, neither of them new
+ * code. The files are mounted read-only like the rest of the base, so an editor's save is refused
+ * EROFS rather than silently rewriting the documentation.
+ */
+export const DOC_DIR = "/usr/doc";
+/** The extension `DOC_DIR`'s files carry, which is what decides the program a double-click opens
+ *  one in. Not a format: a help file is text and `FORMAT_BY_EXT` already knows what that means. */
+export const DOC_EXT = ".txt";
+/** Where `name`'s help text is. The ONE place a program spells a path under `DOC_DIR`. */
+export function docPathFor(name) {
+  return `${DOC_DIR}/${name}${DOC_EXT}`;
+}
+
+/**
  * WHAT MARKS A FILE AS A SHORTCUT, and how much of one may be read.
  *
  * THE SUFFIX IS THE ONLY MARK. A desktop entry has no magic number and nothing in a `dirent`
@@ -687,6 +721,7 @@ export const HOME_DIR = "/home/nchafy";
  * EROFS. That is the state D40 removes, so it has to stay reachable rather than become unreachable.
  */
 export const BASE_DIR = "/usr/share";
+
 
 /**
  * WHAT A NEW READER'S DESKTOP FOLDER STARTS WITH: `/etc/skel`'s job, at the top of the base

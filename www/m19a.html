@@ -117,7 +117,7 @@ const BASE_SOURCE = '/usr/share/logo.rgba'
  *  Theme Specification's own directory is `$XDG_DATA_DIRS/icons`, and a `share/icons` row would
  *  have shifted `/usr/share` under the two checks that sample it by name and by cell index. It
  *  holds the eleven PNGs `src/bin/files.mjs` blits as type icons (`std.ICON_ART`). */
-const BASE_DIRS = Object.freeze(['bin', 'icons', 'include', 'lib', 'share', 'skel'])
+const BASE_DIRS = Object.freeze(['bin', 'doc', 'icons', 'include', 'lib', 'share', 'skel'])
 /**
  * HOW MANY FILES THE BASE HAS, and it is the ONE figure written here as a literal: it is
  * `USR_ENTRIES.length` in `src/kernel/providerfs.mjs`, which is a manifest a milestone adds a row
@@ -132,7 +132,10 @@ const BASE_DIRS = Object.freeze(['bin', 'icons', 'include', 'lib', 'share', 'ske
  * asserted against TWO independent readings instead: a walk of the base inside a real process,
  * and a `stat` of all 39 paths, with the chunk count derived from those sizes and `MAX_INLINE`.
  */
-const BASE_FILES = 54
+const BASE_FILES = 57
+/* 54 UNTIL THE PROGRAMS' HELP TEXT BECAME FILES: `doc/files.txt` and `doc/taskmgr.txt`, the two
+ * descriptions `files` and `taskmgr` used to print and draw on their own faces. Measured over
+ * `USR_ENTRIES`, not reasoned: 56 rows, and `doc` holds 2 of them. */
 /* 39 UNTIL M24 ADDED TWO ROWS to `USR_ENTRIES`: `bin/pkg`, the installer, and
  * `share/archives/hello_1.0-1.deb`, the sample package it installs. 41 UNTIL THE DESKTOP'S
  * SHORTCUTS BECAME FILES, which added `skel/Desktop/`'s four `.desktop` entries — the skel
@@ -152,17 +155,19 @@ const BASE_FILES = 54
  * `BASE_FILES` still gates the two RECURSIVE readings, `chunksDerived` and `identical`.
  *
  * Measured with `node --experimental-loader ./bench/m20-verbs/loader.mjs` over `USR_ENTRIES`:
- * bin 34, icons 11, include 1, lib 2, share 4, skel 1. (It read `42` before `icons/`, and `53`
- * before M26 took two `skel/Desktop` rows out.)
+ * bin 34, doc 2, icons 11, include 1, lib 2, share 4, skel 1. (It read `42` before `icons/`,
+ * `53` before M26 took two `skel/Desktop` rows out, and `53` again until `doc/` arrived with the
+ * two help files the programs used to describe themselves with.)
  *
- * **53 AGAINST 54 FILES, AND THE GAP IS `skel/Desktop` HOLDING TWO ROWS.** M26 took two of the
+ * **55 AGAINST 56 FILES, AND THE GAP IS `skel/Desktop` HOLDING TWO ROWS.** M26 took two of the
  * four `.desktop` entries out — `Computer` and `Home` are symlinks `src/bin/desktop.mjs` creates,
  * which cannot be manifest rows (constraint 329 and `synth.mjs`'s LINK throw) — and left
  * `programs.desktop` and `recycle-bin.desktop`, which are real launchers. A one-level `ls` counts
  * `skel/Desktop` as ONE row whatever it holds, which is the whole reason these are two constants.
  */
-const BASE_TOP_ENTRIES = 53
-/** `/Users`, the staging root, the base's five, `share/archives`, and `skel/Desktop`. The seed
+const BASE_TOP_ENTRIES = 56
+/** `/Users`, the staging root, the base's seven top-level directories, `share/archives`, and
+ *  `skel/Desktop`. It said "five" for two milestones after it stopped being five. The seed
  *  never creates `SEED_DEST` itself — the rename makes it, which is what makes its appearance the
  *  signal the copy is whole.
  *
@@ -175,8 +180,12 @@ const BASE_TOP_ENTRIES = 53
  *  describes, which this time also cost `check_m23` a thumbnail. */
 /* THE TENTH IS `icons` (M26), the base's artwork directory — the PNGs the file manager blits as
  * type icons. It is a top-level directory of the base for the reason the eighth and ninth are:
- * a row under `share/` shifts a listing two registered checks sample. */
-const SEED_DIRS = 10
+ * a row under `share/` shifts a listing two registered checks sample.
+ *
+ * THE ELEVENTH IS `doc`, the programs' help text, and it is in the base's top for that same
+ * measured reason a third time. Counted over `USR_ENTRIES` rather than reasoned: nine directories
+ * inside the base, plus `/Users` and the staging root the rename publishes from. */
+const SEED_DIRS = 11
 /** A path nothing in the base has, used for the create that must land in the copy and the create
  *  that must be refused in the base. */
 const PROBE = 'm19a-probe.txt'

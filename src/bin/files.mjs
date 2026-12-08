@@ -6540,26 +6540,13 @@ export async function run(env) {
    * shortcut is the only row where they part, and the path is what a reader needs to `rm` it. */
   rows.forEach((r, i) => env.std.say(env, `  row ${i + 1}  ${r.label}`
     + `${r.label === r.name ? "" : ` (${r.name})`}\t${kindOf(r)}\n`));
-  env.std.say(env, "press a row and drag it onto another window. the wheel scrolls. "
-    + "arrows move, Enter or a double-click opens, Backspace goes back. q quits.\n");
-  env.std.say(env, "click a column header to sort, again to reverse. shift or ctrl extend the "
-    + "selection; drag from empty space to band-select.\n");
-  env.std.say(env, `ctrl+wheel steps the view: ${VIEWS.map((v) => v.label).join(" / ")}. `
-    + `--view ID opens in one (${VIEWS.map((v) => v.id).join(", ")}). thumbnails are drawn in `
-    + `${VIEWS.filter((v) => v.thumbs).map((v) => v.label).join(", ")}; the other modes draw the `
-    + "type icon, which is also the fallback for a file nothing here decodes. a folder remembers "
-    + "the mode it was last looked at in, for as long as this window is open.\n");
-  env.std.say(env, "the address strip: click a crumb to go there, the empty strip (or alt-D) to "
-    + "type a path, the box at the right (or ctrl-F) to search. a query filters THIS directory as "
-    + "you type and costs no syscall; Enter walks everything BELOW it by NAME — not by contents — "
-    + `to depth ${SEARCH_MAX_DEPTH} and ${SEARCH_MAX_ENTRIES} entries, one readdir per directory `
-    + "and one lstat per MATCH. esc or a press outside the strip closes the field. the button at "
-    + "the far right CYCLES the view; ctrl+wheel steps it and stops at both ends.\n");
-  env.std.say(env, "right-click for a menu. F2 renames, Delete removes, ctrl-N makes a folder, "
-    + "ctrl-X/C/V cut, copy and paste. F5 re-lists and keeps the selection.\n");
-  env.std.say(env, `a delete inside ${env.std.HOME_DIR} goes to ${binRoot}, where Restore puts it `
-    + "back; anywhere else it is permanent. drop files on this window to copy them in; "
-    + "ctrl-drag out copies, a plain drag out moves.\n");
+  /* THE ADDRESS AND NOT THE DESCRIPTION. Six paragraphs stood here — the pointer, the sort, the
+   * view modes, the address strip, the menu's verbs and the Bin — and every one of them described
+   * the interface rather than reporting a fact about this run. They are `/usr/doc/files.txt` now,
+   * and this is the one line that has to stay: a file nobody can find is worse than the sentence
+   * it replaced. The path is DERIVED from the program's own name, so a rename cannot leave it
+   * pointing at nothing. */
+  env.std.say(env, `keys, the views and the Bin: ${env.std.docPathFor(NAME)}\n`);
 
   /**
    * WHAT EFFECT A DRAG OF `row` OFFERS, under the modifiers the gesture is being made with.

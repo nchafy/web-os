@@ -976,6 +976,20 @@ are not geometry assertions — `check_boot`, `check_mount`, `check_filesystem`,
 - **Kill stray Chrome between control runs.** `pkill -f "showup-chrome-"`. A leftover competes for
   the renderer: a twelve-control sweep without it reported `patched-optional` BROKEN, and the same
   control passed alone.
+  **BUT THAT PATTERN IS A SHARED WEAPON, AND WHEN MORE THAN ONE AGENT IS WORKING IT IS THE LEADING
+  CAUSE OF A BROKEN RUN — NOT CONTENTION.** `showup-chrome-` means "a harness-started Chrome", not
+  "MY harness-started Chrome", so it reaches a browser another run is driving. Measured 2026-12-05:
+  two agents working in parallel ran it five times and three times respectively, each obeying the
+  line above, and each then diagnosed the other's kills as load. **The signature is a browser that
+  is simply GONE**: the first N checks green, then one `[BROKEN] … the channel to the page failed:
+  connection closed mid-frame`, then every later check BROKEN at **0 expectations / 0.00 s**. That
+  0.00 s tail is the marker, and it reproduced on a three-check run, so it is not a long-sweep
+  phenomenon. A whole day was spent calling it contention, and it was only found because one agent
+  volunteered what it had run — nothing in the failure named the cause.
+  **So: only ONE party runs it, and only with no run live.** With agents in parallel that party is
+  the lead; a worker that wants a clean slate asks for one. And **only ONE full `scripts/check.py`
+  runs at a time machine-wide** — per-check `--only` runs get a fresh browser each and survive what
+  full sweeps do not, which is what a worker iterates with.
   **AND KILL THE STRAY HARNESS, WHICH THAT COMMAND DOES NOT REACH.** A `scripts/check.py` that is
   interrupted — a timeout, a cancelled command, anything that leaves the python alive — keeps
   DRIVING Chrome, and `pkill -f "showup-chrome-"` only takes the browser it immediately relaunches.

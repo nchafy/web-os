@@ -1,0 +1,445 @@
+{
+ "url": "http://127.0.0.1:58162/www/m29.html?thumb_at_top=1",
+ "proveFailure": true,
+ "doc": "/usr/doc/editor.txt",
+ "firstLine": "editor \u2014 a barebones text editor",
+ "page": {
+  "state": "done",
+  "phase": "live",
+  "why": "",
+  "win": 4,
+  "argv": [
+   "editor",
+   "--thumb-at-top",
+   "/usr/doc/editor.txt"
+  ],
+  "dpr": 1,
+  "hasState": true
+ },
+ "opened": {
+  "status": "Ln 1, Col 1   keys: /usr/doc/editor.txt",
+  "ln": 1,
+  "col": 1,
+  "lines": [
+   "editor \u2014 a barebones text editor",
+   "  arrows            move the caret",
+   "  Home / End        start / end of the line",
+   "  PageUp / PageDown a screenful",
+   "  click             put the caret where you point",
+   "  Backspace         delete the character before the caret",
+   "  Delete            delete the character after it",
+   "  Enter             split the line",
+   "  Tab               a tab, eight columns wide",
+   "  wheel             scroll; it stops at both ends",
+   "  drag a scroll bar the thumb is where you are in the file"
+  ],
+  "firstX": 6,
+  "thumbs": {
+   "v": {
+    "fill": true,
+    "x": 390,
+    "y": 6,
+    "w": 10,
+    "h": 103,
+    "rgba": 977225983
+   },
+   "h": {
+    "fill": true,
+    "x": 6,
+    "y": 194,
+    "w": 269,
+    "h": 10,
+    "rgba": 977225983
+   }
+  },
+  "tracks": {
+   "v": 186,
+   "h": 382
+  },
+  "scale": 1,
+  "batches": 1,
+  "clip": {
+   "x": 6,
+   "y": 6,
+   "w": 382,
+   "h": 186
+  }
+ },
+ "placed": {
+  "status": "Ln 3, Col 2   keys: /usr/doc/editor.txt",
+  "ln": 3,
+  "col": 2,
+  "lines": [
+   "editor \u2014 a barebones text editor",
+   "  arrows            move the caret",
+   "  Home / End        start / end of the line",
+   "  PageUp / PageDown a screenful",
+   "  click             put the caret where you point",
+   "  Backspace         delete the character before the caret",
+   "  Delete            delete the character after it",
+   "  Enter             split the line",
+   "  Tab               a tab, eight columns wide",
+   "  wheel             scroll; it stops at both ends",
+   "  drag a scroll bar the thumb is where you are in the file"
+  ],
+  "firstX": 6,
+  "thumbs": {
+   "v": {
+    "fill": true,
+    "x": 390,
+    "y": 6,
+    "w": 10,
+    "h": 103,
+    "rgba": 977225983
+   },
+   "h": {
+    "fill": true,
+    "x": 6,
+    "y": 194,
+    "w": 269,
+    "h": 10,
+    "rgba": 977225983
+   }
+  },
+  "tracks": {
+   "v": 186,
+   "h": 382
+  },
+  "scale": 1,
+  "batches": 2,
+  "clip": {
+   "x": 6,
+   "y": 6,
+   "w": 382,
+   "h": 186
+  }
+ },
+ "aimedText": "  arrows            move the caret",
+ "arrow": {
+  "status": "Ln 3, Col 3   keys: /usr/doc/editor.txt",
+  "ln": 3,
+  "col": 3,
+  "lines": [
+   "editor \u2014 a barebones text editor",
+   "  arrows            move the caret",
+   "  Home / End        start / end of the line",
+   "  PageUp / PageDown a screenful",
+   "  click             put the caret where you point",
+   "  Backspace         delete the character before the caret",
+   "  Delete            delete the character after it",
+   "  Enter             split the line",
+   "  Tab               a tab, eight columns wide",
+   "  wheel             scroll; it stops at both ends",
+   "  drag a scroll bar the thumb is where you are in the file"
+  ],
+  "firstX": 6,
+  "thumbs": {
+   "v": {
+    "fill": true,
+    "x": 390,
+    "y": 6,
+    "w": 10,
+    "h": 103,
+    "rgba": 977225983
+   },
+   "h": {
+    "fill": true,
+    "x": 6,
+    "y": 194,
+    "w": 269,
+    "h": 10,
+    "rgba": 977225983
+   }
+  },
+  "tracks": {
+   "v": 186,
+   "h": 382
+  },
+  "scale": 1,
+  "batches": 3,
+  "clip": {
+   "x": 6,
+   "y": 6,
+   "w": 382,
+   "h": 186
+  }
+ },
+ "typed": {
+  "status": "Ln 3, Col 8   keys: /usr/doc/editor.txt",
+  "ln": 3,
+  "col": 8,
+  "lines": [
+   "editor \u2014 a barebones text editor",
+   "  M29FFarrows            move the caret",
+   "  Home / End        start / end of the line",
+   "  PageUp / PageDown a screenful",
+   "  click             put the caret where you point",
+   "  Backspace         delete the character before the caret",
+   "  Delete            delete the character after it",
+   "  Enter             split the line",
+   "  Tab               a tab, eight columns wide",
+   "  wheel             scroll; it stops at both ends",
+   "  drag a scroll bar the thumb is where you are in the file"
+  ],
+  "firstX": 6,
+  "thumbs": {
+   "v": {
+    "fill": true,
+    "x": 390,
+    "y": 6,
+    "w": 10,
+    "h": 103,
+    "rgba": 977225983
+   },
+   "h": {
+    "fill": true,
+    "x": 6,
+    "y": 194,
+    "w": 269,
+    "h": 10,
+    "rgba": 977225983
+   }
+  },
+  "tracks": {
+   "v": 186,
+   "h": 382
+  },
+  "scale": 1,
+  "batches": 8,
+  "clip": {
+   "x": 6,
+   "y": 6,
+   "w": 382,
+   "h": 186
+  }
+ },
+ "wheel": {
+  "status": "Ln 3, Col 8   keys: /usr/doc/editor.txt",
+  "ln": 3,
+  "col": 8,
+  "lines": [
+   "  PageUp / PageDown a screenful",
+   "  click             put the caret where you point",
+   "  Backspace         delete the character before the caret",
+   "  Delete            delete the character after it",
+   "  Enter             split the line",
+   "  Tab               a tab, eight columns wide",
+   "  wheel             scroll; it stops at both ends",
+   "  drag a scroll bar the thumb is where you are in the file",
+   "  ctrl-S            save to the file in the title bar",
+   "  ctrl-shift-S      Save As, with ctrl-T for the type list",
+   "  Escape            clear the message in the status strip"
+  ],
+  "firstX": 6,
+  "thumbs": {
+   "v": {
+    "fill": true,
+    "x": 390,
+    "y": 6,
+    "w": 10,
+    "h": 103,
+    "rgba": 977225983
+   },
+   "h": {
+    "fill": true,
+    "x": 6,
+    "y": 194,
+    "w": 269,
+    "h": 10,
+    "rgba": 977225983
+   }
+  },
+  "tracks": {
+   "v": 186,
+   "h": 382
+  },
+  "scale": 1,
+  "batches": 9,
+  "clip": {
+   "x": 6,
+   "y": 6,
+   "w": 382,
+   "h": 186
+  }
+ },
+ "backToTop": {
+  "status": "Ln 3, Col 8   keys: /usr/doc/editor.txt",
+  "ln": 3,
+  "col": 8,
+  "lines": [
+   "editor \u2014 a barebones text editor",
+   "  M29FFarrows            move the caret",
+   "  Home / End        start / end of the line",
+   "  PageUp / PageDown a screenful",
+   "  click             put the caret where you point",
+   "  Backspace         delete the character before the caret",
+   "  Delete            delete the character after it",
+   "  Enter             split the line",
+   "  Tab               a tab, eight columns wide",
+   "  wheel             scroll; it stops at both ends",
+   "  drag a scroll bar the thumb is where you are in the file"
+  ],
+  "firstX": 6,
+  "thumbs": {
+   "v": {
+    "fill": true,
+    "x": 390,
+    "y": 6,
+    "w": 10,
+    "h": 103,
+    "rgba": 977225983
+   },
+   "h": {
+    "fill": true,
+    "x": 6,
+    "y": 194,
+    "w": 269,
+    "h": 10,
+    "rgba": 977225983
+   }
+  },
+  "tracks": {
+   "v": 186,
+   "h": 382
+  },
+  "scale": 1,
+  "batches": 10,
+  "clip": {
+   "x": 6,
+   "y": 6,
+   "w": 382,
+   "h": 186
+  }
+ },
+ "vdrag": {
+  "from": {
+   "x": 434,
+   "y": 237
+  },
+  "to": {
+   "x": 434,
+   "y": 283
+  },
+  "state": {
+   "status": "Ln 3, Col 8   keys: /usr/doc/editor.txt",
+   "ln": 3,
+   "col": 8,
+   "lines": [
+    "  click             put the caret where you point",
+    "  Backspace         delete the character before the caret",
+    "  Delete            delete the character after it",
+    "  Enter             split the line",
+    "  Tab               a tab, eight columns wide",
+    "  wheel             scroll; it stops at both ends",
+    "  drag a scroll bar the thumb is where you are in the file",
+    "  ctrl-S            save to the file in the title bar",
+    "  ctrl-shift-S      Save As, with ctrl-T for the type list",
+    "  Escape            clear the message in the status strip",
+    "The title bar says which file you are editing and puts a * in front of the"
+   ],
+   "firstX": 6,
+   "thumbs": {
+    "v": {
+     "fill": true,
+     "x": 390,
+     "y": 6,
+     "w": 10,
+     "h": 103,
+     "rgba": 977225983
+    },
+    "h": {
+     "fill": true,
+     "x": 6,
+     "y": 194,
+     "w": 269,
+     "h": 10,
+     "rgba": 977225983
+    }
+   },
+   "tracks": {
+    "v": 186,
+    "h": 382
+   },
+   "scale": 1,
+   "batches": 19,
+   "clip": {
+    "x": 6,
+    "y": 6,
+    "w": 382,
+    "h": 186
+   }
+  }
+ },
+ "hdrag": {
+  "from": {
+   "x": 180,
+   "y": 378
+  },
+  "to": {
+   "x": 275,
+   "y": 378
+  },
+  "state": {
+   "status": "Ln 3, Col 8   keys: /usr/doc/editor.txt",
+   "ln": 3,
+   "col": 8,
+   "lines": [
+    "  click             put the caret where you point",
+    "  Backspace         delete the character before the caret",
+    "  Delete            delete the character after it",
+    "  Enter             split the line",
+    "  Tab               a tab, eight columns wide",
+    "  wheel             scroll; it stops at both ends",
+    "  drag a scroll bar the thumb is where you are in the file",
+    "  ctrl-S            save to the file in the title bar",
+    "  ctrl-shift-S      Save As, with ctrl-T for the type list",
+    "  Escape            clear the message in the status strip",
+    "The title bar says which file you are editing and puts a * in front of the"
+   ],
+   "firstX": -128,
+   "thumbs": {
+    "v": {
+     "fill": true,
+     "x": 390,
+     "y": 6,
+     "w": 10,
+     "h": 103,
+     "rgba": 977225983
+    },
+    "h": {
+     "fill": true,
+     "x": 6,
+     "y": 194,
+     "w": 269,
+     "h": 10,
+     "rgba": 977225983
+    }
+   },
+   "tracks": {
+    "v": 186,
+    "h": 382
+   },
+   "scale": 1,
+   "batches": 29,
+   "clip": {
+    "x": 6,
+    "y": 6,
+    "w": 382,
+    "h": 186
+   }
+  }
+ },
+ "clauses": {
+  "theDesktopReachedLiveWithTheEditorDrawing": true,
+  "theFileOpensAtTheTop": true,
+  "bothBarsAreDrawnAndBothThumbsAreShort": true,
+  "aRealClickPlacedTheCaretOnTheLineItWasAimedAt": true,
+  "aRealArrowMovedTheCaretByOne": true,
+  "realTypingChangedThatLineAndNoOther": true,
+  "aRealWheelScrolledTheDocument": true,
+  "aRealThumbDragScrolledTheDocument": true,
+  "andTheThumbCameDownWithIt": false,
+  "aRealHorizontalDragScrolledSideways": true,
+  "andTheHorizontalThumbCameWithIt": false
+ }
+}

@@ -1042,6 +1042,33 @@ class Control:
     #: process that never exits. A served-bytes fixture because there is no product flag for it and
     #: there must not be: a lifetime that races the receiver is not a mode to ship a switch for.
     STAGE_FREED_EARLY = "stage-freed-early"
+    #: M29's three, and they are THE OWNER'S OWN THREE SENTENCES restored one at a time — "i can't
+    #: edit the existing text. i can only append. it also loads at bottom of file instead of top.
+    #: also, we should introduce scrolling." Each is a FLAG `src/bin/editor.mjs` declares, on
+    #: `--save-to-window-fd`'s precedent and `src/bin/files.mjs`'s `--no-drain`: the world lives
+    #: inside the program, so a served fixture would be patching the thing the flag already names
+    #: and a control nobody can re-run is a control nobody re-runs.
+    #:
+    #: `--append-only` IS THE ONE THAT COULD NOT BE REPLACED BY INVERSION. Every drawing clause here
+    #: reads the program's own status strip and its own drawn runs, and an assertion over those
+    #: inverts and fires whatever the program does with a character — so the only run that says
+    #: "the text changed WHERE THE CARET IS" is a run where it does not.
+    APPEND_ONLY = "append-only"
+    #: M29's second: the document opens with the caret on the LAST line and the viewport scrolled to
+    #: it. The world is the OPENING POSITION and nothing else — every edit still lands at the caret
+    #: and every wheel still clamps — which is what scopes it to proof 1.
+    CARET_AT_END = "caret-at-end"
+    #: M29's third: the scroll offset is not bounded ABOVE, so a wheel runs the document off the
+    #: bottom of the window and the caret with it. The lower bound stays, which is what makes this
+    #: the narrow world rather than "the scroll is broken": both edges are asserted separately, so a
+    #: control that dropped both would not say which clause belongs to which edge.
+    NO_CLAMP_SCROLL = "no-clamp-scroll"
+    #: M29's fourth, and it is the owner's fourth sentence: "the scrolling works, but i think we
+    #: should keep the scroll bars as well." The thumb is DRAWN AT ITS TRACK'S START whatever the
+    #: offset is, so a reader sees two bars and still cannot tell where in the file they are — a
+    #: control that looks live and is not, which is this program's own named defect. The DRAG still
+    #: works under it, which is what scopes the world to the POSITION clauses.
+    THUMB_AT_TOP = "thumb-at-top"
     ONCE = "once"
 
 
@@ -5913,9 +5940,12 @@ _NO_SKEL_FAILS = (
     "and the desktop's icons are pictures rather than rectangles",
 )
 
-#: Every expectation `check_landing` records. Nineteen, and the three `launcher-stale` moves are
-#: three of the FOUR derived ones — that control patches the launcher allowlist, which the skel's
-#: shortcuts do not come from, so the fourth derived clause HOLDS under it.
+#: Every expectation `check_landing` records. THE COUNT IS NOT WRITTEN HERE: this line read
+#: "Nineteen" while `scripts/check_floors.json`'s `landing` said 22, so the figure was stale and
+#: the floor beside it was not — a number in a comment is a copy nobody raises. The three
+#: `launcher-stale` moves are three of the derived ones; that control patches the launcher
+#: allowlist, which neither the skel's shortcuts nor the help files come from, so the rest HOLD
+#: under it.
 LANDING_LABELS = (
     "the preflight passed",
     "page isolated",
@@ -5944,6 +5974,13 @@ LANDING_LABELS = (
     # a set out of the source of truth that moves when a feature lands, so none of them can go stale
     # by nobody remembering to edit this file.
     "the mount table carries every mount the kernel adds",
+    # THE HELP A PROGRAM USED TO SAY ON ITS OWN FACE. The owner asked for the descriptions out of
+    # the views; what is asserted is the ROUTE that replaced them, because a file nobody can open
+    # is worse than the sentence it replaced. Both clauses are DERIVED — the first from each help
+    # file's own rows, the second from `USR_ENTRIES` paired with the programs that call
+    # `std.docPathFor` — so neither can be green over a doc nobody can reach.
+    "every program's help file is readable at a real prompt, keys and all",
+    "and each program that points at a help file is the one the base installs",
     "the start menu lists every program /usr carries",
     "every program that draws its own window has a row of its own",
     "and a real click on each one opened its own window",
@@ -8638,6 +8675,374 @@ M25_SHAPE = {
 #: DOES — so one constant serves all three runs.
 M25_GESTURES = 3
 
+
+# ---- M29: a text editor you can edit the text in ------------------------------------------------
+#
+# THE OWNER'S REPORT WAS THREE SENTENCES AND ONE DEFECT. `src/bin/editor.mjs` was a TRANSCRIPT: it
+# wrote CRLF into a TEXT window with `env.fs.write(made.fd, ...)` and erased with `\b` space `\b`.
+# A transcript has no cursor to put anywhere but the end, no geometry to invert a click into, and no
+# viewport to scroll — so "i can only append", "it loads at bottom of file instead of top" and "we
+# should introduce scrolling" are three readings of one missing thing, and a surfaced program
+# answers all three at once.
+#
+# EVERY LIVE CLAUSE READS `Surface.report()`, which is the RENDERER'S OWN record of what it put on
+# the canvas: `runs` is pushed after `fillText`, `rects` after `fillRect`, `clip` is the batch's
+# first clip. The program's `account` arrives on its DEATH — a window account is reported when a
+# process is reaped — so a clause about what a reader can SEE has to be taken while they can see it,
+# and the counters are collected afterwards.
+#
+# AND THE CARET'S CELL IS MEASURED AND NEVER RESTATED. A glyph's width comes from `/dev/advance`,
+# indexed in SURFACE px (constraints 302, 303), and `src/bin/editor.mjs` is the device's first
+# reader in `/usr/bin`. A page holding its own copy of the advance would be the second definition
+# CLAUDE.md's table exists to stop, AND it would be wrong at the first ratio whose drawn size
+# `TEXT_SIZES` does not price. So the page drives eight real Right arrows and differences the
+# caret's own drawn rectangle: the cell is `(x2 - x1) / 8`, in the only unit that matters, and the
+# arrows prove the keysym path in the same gesture.
+M29_TIMEOUT = 300.0
+
+#: PROOF 1: IT OPENS AT THE TOP, AND THE VIEWPORT IS CLIPPED.
+#:
+#: THE FIRST TWO CLAUSES ARE A PAIR AND NEITHER IS SUFFICIENT. "the first line is visible" is
+#: satisfied by a document that fits the window; "the last line is not drawn" is satisfied by a
+#: program that drew nothing at all. The third says the document really is longer than the window,
+#: which is what makes the pair about a CHOICE.
+#:
+#: AND THE CLIP IS THREE FACTS, NOT ONE. Where it is bounds the document area. The status strip
+#: being BELOW it is the second: a canvas clip only ever intersects, so a strip drawn after one and
+#: outside it would be cut away entirely and a reader would have no status line and no error.
+#:
+#: AND THE THIRD IS NOT THE ONE THIS CHECK FIRST ASSERTED, WHICH IS WORTH RECORDING. The clause read
+#: `clipResets >= batches`, on the belief that the per-batch reset shows up as a counter, and it
+#: measured `clipResets: 0, batches: 1`. `Surface.replay` resets the clip ITSELF at the top of every
+#: batch (`src/wm/surface.mjs:223`, with a comment saying the call is load-bearing); `clipResets`
+#: counts EXPLICIT `DLC_RESET` ops, which are the thing a program must NOT send — a trailing reset
+#: is a second definition of a rule the renderer owns, and `src/bin/files.mjs`'s own comment says
+#: so. So the assertable half is the PROGRAM's: exactly one clip op per batch and no reset at all.
+#: The RENDERER's half is `bench/m17-wheel/probe.mjs`'s, under node. What a reader would hit if the
+#: reset stopped is asserted here without a clause of its own: every clause in proofs 2 and 3 reads
+#: text drawn in a LATER batch, and a clip left set makes a later batch draw nothing.
+_M29_TOP = (
+    ("the file opens with its FIRST line visible", "theFirstLineIsVisible"),
+    ("and its last line is not drawn", "theLastLineIsNotDrawn"),
+    ("and the document really is longer than the window", "theDocumentDoesNotFitTheWindow"),
+    ("and the status strip says Ln 1, Col 1", "theStatusStripSaysLineOneColumnOne"),
+    ("the viewport is clipped to the document area", "theViewportIsClipped"),
+    ("and the status strip is below the clip", "theStatusStripIsBelowTheClip"),
+    ("the clip is named once per batch and no reset of the program's own",
+     "theClipIsNamedOncePerBatch"),
+)
+
+#: PROOF 2: THE CARET IS PLACED BY A CLICK, AND THE TEXT CHANGES IN THE MIDDLE.
+#:
+#: THE HEADLINE CLAUSE IS `theWordWentIntoTheMiddleOfTheLine` AND IT ASSERTS THE WHOLE LINE. A
+#: clause on the caret's reported position alone passes for a program that moved a cursor and
+#: appended anyway, which is precisely the defect: the status strip said one thing and the character
+#: went somewhere else.
+#:
+#: `backspaceTookTheCharacterBeforeTheCaret` IS THE TRANSCRIPT'S ERASE AS ITS OWN CLAUSE. `\b` space
+#: `\b` could only ever reach the end of what had been written, so a Backspace in the middle of a
+#: loaded file took a character off the last line a reader had typed — or, with nothing typed, did
+#: nothing at all.
+#:
+#: AND THE TWO DIRECTIONS OF THE INVERSE ARE TWO CLAUSES. The hit test answering the column
+#: (`aRealClickPlacedTheCaret`) and the drawing putting the mark back at the point
+#: (`theCaretIsDrawnWhereItWasAimed`) are `colAtX` and the caret's x — the declared pair this rests
+#: on, and a program with one and not the other draws a caret a reader cannot aim at.
+_M29_EDIT = (
+    ("a real click placed the caret at the START of the line it was aimed at",
+     "aRealClickPlacedTheCaretAtTheStart"),
+    ("a real Right arrow moved the caret, which a text window could not deliver",
+     "aRealArrowMovedTheCaret"),
+    ("and the caret is drawn one measured cell further per column",
+     "theCaretIsDrawnOneCellPerColumn"),
+    ("a real click placed the caret on the line and column it was aimed at",
+     "aRealClickPlacedTheCaret"),
+    ("and the second click placed it at the x the aim named",
+     "theCaretIsDrawnWhereItWasAimed"),
+    ("a word typed there appears in the MIDDLE of an existing line",
+     "theWordWentIntoTheMiddleOfTheLine"),
+    ("and no other drawn line changed", "noOtherLineChanged"),
+    ("and the status strip followed the insert", "theStatusStripFollowedTheInsert"),
+    ("Backspace removed the character before the caret, not the last one in the file",
+     "backspaceTookTheCharacterBeforeTheCaret"),
+    ("and it touched no other line", "backspaceTouchedNoOtherLine"),
+)
+
+#: PROOF 3: THE WHEEL SCROLLS AND CLAMPS AT BOTH EDGES.
+#:
+#: THE FIRST CLAUSE IS AN EXACT LINE INDEX AND NOT A DIRECTION. A clause on the direction alone
+#: passes for a program that scrolled by one notch's worth per record and lost the rest of the
+#: gesture, which is what `WWHEEL_COALESCED` exists to prevent. The index is ratio-correct by
+#: construction: the page asks for `WHEEL_CSS * dpr` device px because CDP's delta is DEVICE px and
+#: the `wheel` event reports `deltaY / devicePixelRatio` (constraint 297) — a dispatched constant
+#: asserted against a constant is right at dpr 1 and wrong by the ratio everywhere else with every
+#: expectation green.
+#:
+#: BOTH EDGES ARE SEPARATE CLAUSES, because a clamp written once at one end is a clamp missing at
+#: the other — and the top one reads the first line's drawn `y` against the viewport's own top edge,
+#: which is what tells "the offset is 0" from "the offset is small".
+_M29_SCROLL = (
+    ("a driven wheel scrolled the document by the lines the ratio says",
+     "aDrivenWheelScrolledTheDocument"),
+    ("and it left the caret where it was", "theWheelLeftTheCaretWhereItWas"),
+    ("the scroll clamps at the bottom", "theScrollClampsAtTheBottom"),
+    ("and at the top", "theScrollClampsAtTheTop"),
+)
+
+#: PROOF 4: THE TWO SCROLL BARS.
+#:
+#: THE OWNER'S FOURTH REPORT IS TWO THINGS AND THE CLAUSES ARE IN TWO HALVES BECAUSE OF IT: "the
+#: scrolling works, but i think we should keep the scroll bars as well. now i can scroll side to
+#: side." A wheel moves the view and says NOTHING about where the view is, which on a document
+#: longer than its window is the one thing a reader needs — and a bar that only reported would be a
+#: control that looks live and is not, which this program draws minimize and maximize DISABLED to
+#: avoid. So: the thumb SAYS where the view is, and the thumb can be GRABBED.
+#:
+#: THE THREE POSITION READINGS ARE PROOF 3'S OWN SEQUENCE, taken at the top, after one measured
+#: notch and at the bottom, and handed to proof 4 to score. That is the page's one cross-proof
+#: dependency and it is deliberate: proof 3 is what moved the view to those three places, and taking
+#: them again would be three more gestures for a fact already measured.
+#:
+#: EVERY GESTURE CLAUSE IS SPLIT INTO "THE VIEW MOVED" AND "THE THUMB CAME WITH IT", AND THAT SPLIT
+#: IS A CORRECTION `--negative thumb-at-top` FORCED. Each was one clause reading both halves, on the
+#: reasoning that either alone is weak — which is true, and which made the VIEW half unreadable in
+#: the one world where it matters: a conjunction with a thumb that never moves goes red and says
+#: nothing about whether the drag worked. The control turned three clauses it did not claim and the
+#: gate named them. Split, the set says the sharper thing: in that world a reader can grab the bar,
+#: watch the document move and watch the thumb stay at the top, and that is one clause holding
+#: beside one clause failing rather than one clause red.
+#:
+#: `aGrabThatMovedNothingScrolledNothing` IS THE CLAUSE A SINGLE `drag` COULD NOT ASSERT, which is
+#: why the vertical thumb is driven as press/move/release. It is `offsetFor`'s whole design — the
+#: conversion is a DELTA from the press and never an absolute position — and it is the property a
+#: reader feels, because a view that lurched on a press that moved nothing would lose their place
+#: every time they reached for the bar. Both halves are read, because either alone is weak: a thumb
+#: that stayed put over a view that jumped is a thumb that lies, and the reverse is the same lie.
+#:
+#: `theVerticalThumbIsShorterThanItsTrack` AND ITS HORIZONTAL TWIN ARE NOT DECORATION CLAUSES. A
+#: thumb that FILLS its track is the correct picture for a document that FITS — it is how this
+#: program says "there is nowhere to go", which is the one answer an ABSENT bar cannot be told from
+#: a program that forgot to draw one — so a clause that did not say which case it was in would pass
+#: for either. The horizontal one is also the "side to side" half's precondition: the fixture holds
+#: one 187-character line against a viewport near 490 CSS px, and without that the drag below would
+#: be a drag of a thumb with nowhere to go.
+_M29_BARS = (
+    ("both scroll bars are drawn", "bothScrollBarsAreDrawn"),
+    ("and the vertical thumb is shorter than its track, because the document is longer than "
+     "the window", "theVerticalThumbIsShorterThanItsTrack"),
+    ("and the horizontal one is too, because one line is wider than it",
+     "theHorizontalThumbIsShorterThanItsTrack"),
+    ("the thumb is at the top of its track when the view is", "theThumbIsAtTheTopWhenTheViewIs"),
+    ("and at the bottom when the view is", "theThumbIsAtTheBottomWhenTheViewIs"),
+    ("and one measured notch moves it strictly between the two", "theThumbMovedWithOneNotch"),
+    ("a real grab that moved nothing scrolled nothing", "aGrabThatMovedNothingScrolledNothing"),
+    ("and a real drag down the track scrolled the document",
+     "aRealDragOfTheThumbScrolledTheDocument"),
+    ("and the thumb came down with it", "andTheThumbCameDownWithTheDrag"),
+    ("and a real press on the track above the thumb paged the view back",
+     "aPressOnTheTrackPagedTheView"),
+    ("and the thumb came back with it", "andTheThumbCameBackWithThePage"),
+    ("and a real drag of the horizontal thumb scrolled the view sideways",
+     "aRealDragOfTheHorizontalThumbScrolledSideways"),
+    ("and the horizontal thumb came with it", "andTheHorizontalThumbCameWithIt"),
+)
+
+_M29_PROOFS = (("top", _M29_TOP), ("edit", _M29_EDIT), ("scroll", _M29_SCROLL),
+               ("bars", _M29_BARS))
+
+M29_LABELS = (
+    "page isolated",
+    "kernel isolated",
+    "the kernel raised no error",
+    "no process faulted",
+    "the page rendered at the ratio the run asked for",
+    "the page was really driven",
+    "the controls the program reports are the ones asked for",
+) + tuple(label for _, table in _M29_PROOFS for label, _ in table) + (
+    "the caret rests on a measured advance row and the program says which",
+    "the edited line is in the FILE, read by a grep process",
+    "and the line the edit was not on is untouched",
+    "the program's own counters are the gestures that were performed",
+    "the proof left nothing in the shared session tree",
+    "the page's own verdict is ok",
+    "document COOP",
+    "document COEP",
+    "served m29.html",
+)
+
+M29_DOCUMENT = "/www/m29.html?proofs=1"
+
+M29_READY = ("(() => { const M = globalThis.M29 || {}; const s = M.state; "
+             "return (s === 'done' || s === 'aborted' || s === 'error' || M.want) ? 1 : 0 })()")
+
+READ_M29 = """(() => {
+  const M = globalThis.M29 || {}
+  const P = M.proofs || {}
+  const one = (x) => (x === null || x === undefined
+    ? null : { ok: x.ok === true, evidence: x.evidence || {} })
+  return {
+    state: String(M.state || ''),
+    why: String(M.why || ''),
+    phase: String(M.phase || ''),
+    verdict: String(M.verdict || ''),
+    isolated: M.isolated === true,
+    kernelIsolated: M.kernelIsolated === true,
+    dpr: Number(window.devicePixelRatio || 0),
+    cfg: M.config || {},
+    argv: (M.argv || []).map(String),
+    gestures: (M.gestureLog || []).length,
+    errors: (M.errors || []).map(String),
+    faults: (M.faults || []).map((f) => String(f && f.why)),
+    notes: (M.notes || []).map(String),
+    tree: M.tree || {},
+    file: M.file || {},
+    account: M.account || {},
+    cleaned: M.cleaned || {},
+    top: one(P.top),
+    edit: one(P.edit),
+    scroll: one(P.scroll),
+    bars: one(P.bars),
+  }
+})()"""
+
+M29_SHAPE = {
+    "state": str, "why": str, "phase": str, "verdict": str,
+    "isolated": bool, "kernelIsolated": bool, "dpr": (int, float),
+    "cfg": dict, "argv": list, "gestures": int,
+    "errors": list, "faults": list, "notes": list,
+    "tree": dict, "file": dict, "account": dict, "cleaned": dict,
+    "top": (dict, type(None)),
+    "edit": (dict, type(None)),
+    "scroll": (dict, type(None)),
+    "bars": (dict, type(None)),
+}
+
+#: How many gestures www/m29.html asks for, asserted as a CONSTANT rather than a floor.
+#:
+#: FOURTEEN: a click at a line's left edge, eight Right arrows as ONE `kind: "key"` with
+#: `times: 8`, a second click at a measured column boundary, a typed word, a Backspace, FOUR wheels,
+#: and FIVE for the bars — a press, a move and a release of the vertical thumb, a click on its
+#: track, and one `drag` of the horizontal thumb.
+#:
+#: THE VERTICAL THUMB IS THREE RECORDS AND THE HORIZONTAL ONE IS ONE, which is not an inconsistency.
+#: `aGrabThatMovedNothingScrolledNothing` is a question about the MIDDLE of a gesture, and
+#: `_perform_gesture` says in its own docstring that a single `drag` cannot answer one. The
+#: horizontal bar is about the AXIS rather than about the interior, and that question has already
+#: been asked once. `times` is one gesture because the page reads the state once at the
+#: end of it — the cell is DIFFERENCED over the eight presses, so a per-press reading would be eight
+#: readings of a quantity the page does not want.
+#:
+#: THE FIRST WHEEL TAKES THE VIEWPORT TO A KNOWN TOP and is not one of the three the proof is about.
+#: It exists because a measured step has to start from a known offset, and `--negative caret-at-end`
+#: opens the document at the BOTTOM: without it, the step clause would be measuring where the
+#: document opened rather than how far a notch scrolls, which is proof 1's subject leaking into
+#: proof 3's.
+#:
+#: AND THE FIRST CLICK IS THERE FOR THE SAME REASON AS THE FIRST WHEEL. The cell is measured by
+#: differencing the caret's drawn rectangle over eight Right arrows, which needs the caret to have
+#: ROOM to move right — and where it OPENS is proof 1's subject. `--negative caret-at-end` found it:
+#: the caret opens on the document's empty LAST line, where a Right arrow is a legitimate no-op, so
+#: `cell` came out 0 and TEN clauses of proof 2 fell over a world that changes none of the things
+#: they are about. The click needs no cell (a run's own `x` is column 0's boundary), so it is the
+#: one aim on the page independent of the advance.
+#:
+#: NOT A FLOOR, for M20's through M25's reason: a `>=` would be green for a drive that died halfway,
+#: which is the failure a control world is otherwise indistinguishable from. None of M29's three
+#: worlds stops a gesture happening — they change what an insert LANDS ON, where the caret OPENS,
+#: and whether a scroll STOPS — so one constant serves all four runs.
+M29_GESTURES = 14
+
+#: What APPENDING INSTEAD OF INSERTING must break: the owner's first sentence, restored.
+#:
+#: FOUR CLAUSES, AND THE SET IS THE EDIT'S CONTENT AND NOT ITS GESTURES. The arrows still move the
+#: caret, the click still places it, and the status strip still reports the position — which is
+#: exactly how the defect looked from outside, and is why `aRealClickPlacedTheCaret` and
+#: `theCaretIsDrawnWhereItWasAimed` MUST HOLD under it. What turns is the line that changed:
+#: `theWordWentIntoTheMiddleOfTheLine` because the characters went to the end of the document,
+#: `noOtherLineChanged` because the line they went to is a DIFFERENT drawn line, and
+#: `backspaceTookTheCharacterBeforeTheCaret` because the caret never moved so the erase has nothing
+#: of the word in front of it. `theStatusStripFollowedTheInsert` turns too: an append leaves the
+#: caret where it was, so the column does not advance.
+#:
+#: AND THE FILE CLAUSE GOES WITH THEM, because the bytes are the drawing's other half: the edited
+#: line is not in the file in the form the page is looking for.
+#:
+#: TWO CLAUSES THAT LOOK LIKE THEY SHOULD TURN AND MUST NOT, EACH FOR ITS OWN REASON.
+#: `and no other drawn line changed` HOLDS: the append lands on the LAST line of the document,
+#: which is not drawn at all while the viewport is at the top, so every drawn line still reads as
+#: the fixture wrote it. And `and the line the edit was not on is untouched` HOLDS as well, because
+#: `grep -F` is a SUBSTRING match and the last line with four characters appended still contains
+#: itself — which is the honest reading rather than a weakened one: nothing was deleted, the bytes
+#: went to the wrong place.
+_APPEND_ONLY_FAILS = (
+    "a word typed there appears in the MIDDLE of an existing line",
+    "and the status strip followed the insert",
+    "Backspace removed the character before the caret, not the last one in the file",
+    "the edited line is in the FILE, read by a grep process",
+    "the page's own verdict is ok",
+)
+
+#: What OPENING AT THE BOTTOM must break: the owner's second sentence, restored.
+#:
+#: EXACTLY PROOF 1's THREE POSITION CLAUSES, AND IT COST TWO CORRECTIONS TO THE PAGE TO KEEP IT
+#: THAT NARROW — which is the point of declaring the set before running it. The first draft aimed
+#: proof 2's click at a CONSTANT line index, and a document opened at line 60 does not draw line 2
+#: at all: the page threw and the world came out UNMEASURABLE, which is a control nobody can score.
+#: The aim is derived from the DRAWN SET now (`EDIT_AT`), so the clause says the stronger thing
+#: anyway — the word went to the line that was clicked, whichever it was. The second draft measured
+#: proof 3's step from wherever the document opened, so a world that opens at the bottom had no room
+#: for a down-notch; the proof takes the viewport to a known top first and says so.
+#:
+#: WHAT MUST HOLD: the three CLIP clauses, because the viewport's geometry has nothing to do with
+#: the offset; `and the document really is longer than the window`, which is about the fixture; all
+#: of proof 2, because every edit still lands at the caret; and all of proof 3, because every clamp
+#: still clamps.
+_CARET_AT_END_FAILS = (
+    "the file opens with its FIRST line visible",
+    "and its last line is not drawn",
+    "and the status strip says Ln 1, Col 1",
+    "the page's own verdict is ok",
+)
+
+#: What DROPPING THE SCROLL'S UPPER BOUND must break: ONE clause, and the narrowness is the
+#: declaration to check first.
+#:
+#: `theScrollClampsAtTheBottom` alone. The LOWER bound is untouched, so `theScrollClampsAtTheTop`
+#: HOLDS — which is what makes the two clauses a pair rather than one assertion written twice — and
+#: the first notch still scrolls exactly five lines, so `aDrivenWheelScrolledTheDocument` holds too.
+#:
+#: AND THE VERDICT GOES WITH IT, because a page's verdict is the AND of its proofs.
+_NO_CLAMP_SCROLL_FAILS = (
+    "the scroll clamps at the bottom",
+    "the page's own verdict is ok",
+)
+
+#: What A THUMB THAT IGNORES THE OFFSET must break: the owner's fourth sentence, restored.
+#:
+#: THE THREE POSITION CLAUSES AND THE VERDICT. The thumb is drawn at its track's start whatever the
+#: view is doing, so it is not at the bottom when the view is, and one notch does not move it — and
+#: the "at the top" clause HOLDS, because a thumb pinned to the start is at the start, which is the
+#: one place it is accidentally right. That is the sharpest reading in the set: a check whose only
+#: bar clause was the top one would be GREEN over a bar that never moves.
+#:
+#: SIX IN ALL: the two position readings, the three "the thumb came with it" halves, and the
+#: verdict. The SET WAS WIDENED ON THE MEASUREMENT and the clauses were SPLIT in the same change —
+#: it was declared as three, the run turned six, and the gate named the three it had not claimed.
+#: What the split bought is that every "the view moved" half HOLDS, which is the whole point:
+#: `barDrag` converts a DELTA from the press and `barAt` is handed the axes the paint drew, so a
+#: thumb drawn in the wrong place is still grabbed where it is drawn and still scrolls by what the
+#: pointer moved. A reader in this world can drag the bar, watch the document move, and watch the
+#: thumb stay at the top — which is precisely the half the owner was missing, and it is now
+#: readable as three clauses holding beside three failing.
+_THUMB_AT_TOP_FAILS = (
+    "and at the bottom when the view is",
+    "and one measured notch moves it strictly between the two",
+    "and the thumb came down with it",
+    "and the thumb came back with it",
+    "and the horizontal thumb came with it",
+    "the page's own verdict is ok",
+)
+
 #: What HOLDING A PIXEL INSTEAD OF A CELL must break: constraint 284's own defect, restored.
 #:
 #: SIX CLAUSES, AND THE SET WAS RESCOPED ON A MEASUREMENT. The first declaration named four — the
@@ -9099,6 +9504,20 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "every refusal and both bounds are provable in a world where this check cannot "
                 "run — and the one fact that needs a kernel, the copy at spawn, is the one fact "
                 "that goes with it.",
+        ), "m29": Expect(
+            UNMEASURABLE,
+            why="the same mechanism, and here it takes everything: without COOP/COEP there is no "
+                "SAB, so no kernel boots, no `editor` process runs, no window has a surface to "
+                "draw a caret on, `/dev/advance` cannot be read and there is no volume for the "
+                "fixture to live on. `www/m29.html` goes through `requireIsolation` and reports "
+                "`aborted` before it boots anything. UNMEASURABLE rather than FAIL, because a "
+                "FAIL would claim a caret was placed and found in the wrong column.\n"
+                "AND THE EDIT MODEL IS STILL PROVABLE WITH NO BROWSER AT ALL, which is constraint "
+                "40's shape and the reason the whole check goes away rather than half of it: "
+                "`bench/m29-editor/probe.mjs` drives `EDITOR_METRICS`' real insert, Backspace, "
+                "Delete, split, scroll-clamp and caret arithmetic under plain node — 19 clauses "
+                "and five controls, no SAB, no OPFS, no Worker. What needs a kernel is the "
+                "DELIVERY of a click, an arrow and a wheel, and that is exactly what goes with it.",
         ), "m19a": Expect(
             UNMEASURABLE,
             why="the same mechanism, and for this check it takes the whole subject away: without "
@@ -11849,6 +12268,140 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "only place that distinction is made",
             failed=_ENV_SHARED_FAILS,
             held=held_rest(M27_LABELS, _ENV_SHARED_FAILS),
+        )},
+    ),
+    "append-only": NegativeControl(
+        name="append-only",
+        why="`editor --append-only`: an insert goes to the END of the document instead of to the "
+            "caret, and the caret is left exactly where it was. THE OWNER'S FIRST SENTENCE AS A "
+            "WORLD — \"i don't understand why i can't edit the existing text. i can only "
+            "append\" — and the reason it is a flag rather than a served fixture is "
+            "`--save-to-window-fd`'s: the world lives inside the program, so a control nobody can "
+            "re-run is a control nobody re-runs.\n"
+            "IT IS THE ONE CONTROL HERE THAT INVERSION COULD NOT REPLACE. Every live clause on "
+            "`www/m29.html` reads the program's own status strip and its own drawn runs, and an "
+            "assertion over those inverts and fires whatever the program does with a character — so "
+            "the only run that can say \"the text changed WHERE THE CARET IS\" is a run where it "
+            "does not.\n"
+            "WHAT MUST BREAK: FIVE. The line that changed is not the line the caret was on; the "
+            "status strip's column does not advance, because an append leaves the caret alone; "
+            "Backspace has nothing of the typed word in front of it; the FILE does not hold the "
+            "edited line in the form the page is looking for; and the page's verdict.\n"
+            "WHAT MUST HOLD, AND IT IS WHAT SCOPES THIS CONTROL TO THE CONTENT RATHER THAN THE "
+            "GESTURE: all of proof 1, all of proof 3, both CARET clauses of proof 2 — the arrows "
+            "still move it, the click still places it, and the drawing still puts the mark at the "
+            "point, which is exactly how the defect looked from outside — and `and no other drawn "
+            "line changed`, because the append lands on the LAST line of the document and the "
+            "viewport is at the top, so no drawn line moves at all. `and the line the edit was not "
+            "on is untouched` holds too: `grep -F` is a substring match and the last line with four "
+            "characters appended still contains itself, which is the honest reading — nothing was "
+            "deleted, the bytes went to the wrong place.",
+        serve_kwargs={},
+        fixture=None,
+        query=(("append_only", "1"),),
+        expects={"m29": Expect(
+            Outcome.FAIL,
+            why="a program that appends where a reader put the caret is the defect this milestone "
+                "exists to remove, and it is INVISIBLE to every clause about the caret: the cursor "
+                "is reported in one place and the character goes to another",
+            failed=_APPEND_ONLY_FAILS,
+            held=held_rest(M29_LABELS, _APPEND_ONLY_FAILS),
+        )},
+    ),
+    "caret-at-end": NegativeControl(
+        name="caret-at-end",
+        why="`editor --caret-at-end`: the document opens with the caret on the LAST line and the "
+            "viewport scrolled to it. THE OWNER'S SECOND SENTENCE AS A WORLD — \"it also loads at "
+            "bottom of file instead of top\" — which is what a transcript-shaped program had no "
+            "choice about: there was nowhere else for a cursor to be.\n"
+            "WHAT MUST BREAK: THREE AND THE VERDICT, and the narrowness cost two corrections to the "
+            "page, which is the argument for declaring a control's subset before running it. The "
+            "first draft aimed proof 2's click at a CONSTANT line index, and a document opened at "
+            "line 60 does not draw line 2 at all — the page threw and the world came out "
+            "UNMEASURABLE, which is a control nobody can score. The aim is derived from the DRAWN "
+            "SET now, and the clause says the stronger thing anyway: the word went to the line that "
+            "was CLICKED, whichever that was. The second draft measured proof 3's step from wherever "
+            "the document opened, so a world that opens at the bottom had no room for a down-notch; "
+            "the proof takes the viewport to a known top first and says so in its own comment.\n"
+            "WHAT MUST HOLD: the three CLIP clauses, because a viewport's geometry has nothing to "
+            "do with its offset; `and the document really is longer than the window`, which is "
+            "about the fixture; all of proof 2, because every edit still lands at the caret; and "
+            "all of proof 3, because every clamp still clamps.",
+        serve_kwargs={},
+        fixture=None,
+        query=(("caret_at_end", "1"),),
+        expects={"m29": Expect(
+            Outcome.FAIL,
+            why="a file that opens at its end is a file a reader has to scroll back through before "
+                "they can read the first thing in it, and the status strip reports a position "
+                "nobody chose",
+            failed=_CARET_AT_END_FAILS,
+            held=held_rest(M29_LABELS, _CARET_AT_END_FAILS),
+        )},
+    ),
+    "no-clamp-scroll": NegativeControl(
+        name="no-clamp-scroll",
+        why="`editor --no-clamp-scroll`: the scroll offset is not bounded ABOVE, so a wheel runs the "
+            "document off the bottom of the window and the caret with it. The owner's third "
+            "sentence from the other end — a scroll that exists and does not stop.\n"
+            "THE LOWER BOUND STAYS, AND THAT IS WHAT MAKES THIS A CONTROL RATHER THAN A BLANKET "
+            "FAILURE. Both edges are asserted separately (constraint 273's rule applied to a bound "
+            "rather than to a threshold), so a world that dropped both would not say which clause "
+            "belongs to which edge.\n"
+            "WHAT MUST BREAK: exactly ONE clause and the verdict. `the scroll clamps at the bottom` "
+            "goes; `and at the top` HOLDS, which is the pair's whole purpose; and `a driven wheel "
+            "scrolled the document by the lines the ratio says` holds too, because one notch from a "
+            "known top is five lines in either world — the bound only matters once the gesture asks "
+            "for more than there is.",
+        serve_kwargs={},
+        fixture=None,
+        query=(("no_clamp_scroll", "1"),),
+        expects={"m29": Expect(
+            Outcome.FAIL,
+            why="a scroll with no upper bound puts a reader's document, and the caret in it, past "
+                "the bottom of the window with nothing to say so and no gesture that brings it "
+                "back except guessing how far to go",
+            failed=_NO_CLAMP_SCROLL_FAILS,
+            held=held_rest(M29_LABELS, _NO_CLAMP_SCROLL_FAILS),
+        )},
+    ),
+    "thumb-at-top": NegativeControl(
+        name="thumb-at-top",
+        why="`editor --thumb-at-top`: both thumbs are drawn at their tracks' START whatever the "
+            "offset is. THE OWNER'S FOURTH SENTENCE AS A WORLD — \"the scrolling works, but i think "
+            "we should keep the scroll bars as well\" — which is the state a reader was in before "
+            "this slice: scrolling that works and nothing on screen saying where in the file they "
+            "are. Here the bars are THERE and still say nothing, which is strictly worse than their "
+            "absence: it is a control that looks live and is not, the defect this program draws "
+            "minimize and maximize DISABLED to avoid.\n"
+            "WHAT MUST BREAK: SIX — the two position readings, the three \"and the thumb came with "
+            "it\" halves, and the verdict. THE SET WAS WIDENED ON THE MEASUREMENT AND THE PAGE WAS "
+            "CORRECTED IN THE SAME CHANGE: it was declared as three, the run turned six, and the "
+            "gate named the three it had not claimed. Each gesture clause had read BOTH halves — "
+            "the view moved AND the thumb came with it — which made the VIEW half unreadable in the "
+            "one world where it matters, so each is now two clauses.\n"
+            "THE CLAUSE THAT HOLDS IS THE SHARPEST READING IN THE SET. `the thumb is at the top of "
+            "its track when the view is` is GREEN under this control, because a thumb pinned to the "
+            "start IS at the start — so a check whose only bar clause was that one would be green "
+            "over a bar that never moves, which is exactly why the bottom and the in-between are "
+            "separate clauses.\n"
+            "WHAT MUST HOLD BESIDES: every GRAB and every VIEW-MOVED clause, and that is what "
+            "scopes this world to the REPORT rather than to the bar. `barDrag` converts a DELTA from "
+            "the press and `barAt` is handed the axes the paint drew, so a thumb drawn in the wrong "
+            "place is still grabbed where it is drawn and still scrolls by what the pointer moved — "
+            "a reader here can drag the bar, watch the document move, and watch the thumb stay at "
+            "the top. Proofs 1, 2 and 3 hold entirely, because a wheel, a caret and a clamp have "
+            "nothing to do with where a thumb is painted.",
+        serve_kwargs={},
+        fixture=None,
+        query=(("thumb_at_top", "1"),),
+        expects={"m29": Expect(
+            Outcome.FAIL,
+            why="a scroll bar that does not move is a scroll bar that answers the one question it "
+                "exists for with a constant, and a reader has no way to tell it from a bar in a "
+                "file they happen to be at the top of",
+            failed=_THUMB_AT_TOP_FAILS,
+            held=held_rest(M29_LABELS, _THUMB_AT_TOP_FAILS),
         )},
     ),
 }
@@ -19048,8 +19601,110 @@ def _js_set_members(text: str, name: str, consts: Mapping[str, str], where: str)
     return tuple(out)
 
 
-def _landing_facts() -> Dict[str, Tuple[str, ...]]:
-    """What the landing page OWES, derived from the four places those facts are defined.
+#: One documented key, as a row of a doc file's `KEYS` block: two spaces of indent, the key, two
+#: or more spaces, and what it does. The shape is the file's own, so a doc that stops using it
+#: parses to nothing and `_landing_docs` REFUSES rather than asserting about an empty set.
+_DOC_KEY_ROW = re.compile(r"^  (\S.*?)\s{2,}(\S.*)$")
+
+
+def _doc_flat(text: str) -> str:
+    """One string with every run of whitespace collapsed, for comparing a file with a SCREEN.
+
+    THE ROW AND NOT THE KEY ALONE, and this is what the collapse is for. Half the keys a program
+    binds are single letters — `q`, `r`, `t`, `x` — and "the output contains `q`" is satisfied by
+    any output at all; the whole row, key and gloss together, is the shortest thing that cannot be
+    passed by accident. The screen is a `textContent` read of a terminal widget, so its column
+    padding is not the file's to promise; the WORDS are.
+    """
+    return " ".join(text.split())
+
+
+def _landing_docs(manifest: str) -> Dict[str, Any]:
+    """Every help file the base carries, with the keys it documents — read from the tree on disk.
+
+    WHY THIS EXISTS AT ALL. `taskmgr` drew a legend of keybindings under its table and printed four
+    paragraphs of description at a prompt; `files` printed six. Those are documentation, and the
+    owner asked for them out of the views and into files a reader opens. A file nobody can open is
+    worse than the sentence it replaced, so the ROUTE is what has to be asserted and not the
+    removal: `/usr/doc/<program>.txt` must exist, must be readable through the kernel by a real
+    process, and must still carry the keys the file on disk documents.
+
+    THE BLOCK IS `KEYS` TO THE END OF THE FILE, not `KEYS` to the next heading, so a second
+    two-column table below it — `files`' pointer gestures are one — is covered without this parser
+    learning what a heading is. 29 rows for `files` and 12 for `taskmgr`, measured.
+
+    DERIVED FROM THE MANIFEST AND THEN FROM THE FILES, never from a list here. `USR_ENTRIES` is
+    what decides whether a file in `src/doc/` reaches `/usr` at all — a file on disk that no row
+    names is not installed — and the keys come out of each file's own `KEYS` block, so the
+    expectation is the documentation rather than a second copy of it in this harness. A literal
+    sentence here would be exactly the drift this project tracks as a defect class: the check and
+    the doc would then be wrong together.
+
+    AND THE PROGRAM MUST POINT AT ITS OWN FILE, which is the other half and a different failure.
+    `src/libos/std.mjs`'s `docPathFor` is the one spelling of a path under `DOC_DIR`, so a program
+    that documents itself in `/usr/doc` is a program whose source calls it; `cites` carries that
+    reading and the clause below pairs the two sets. A doc with no program and a program with no
+    doc are both silent today and both leave a reader with nowhere to look.
+
+    REFUSES rather than shrinking, for `_landing_shortcuts`' reason: a doc row whose file cannot be
+    read, or one whose `KEYS` block this cannot parse, is a file whose content cannot be predicted,
+    and a clause quietly scoped to the ones that parsed is a clause about whatever happened to
+    parse.
+    """
+    std = _landing_source("src/libos/std.mjs")
+    found = re.search(r'const\s+DOC_DIR\s*=\s*"([^"]*)"', std)
+    ext = re.search(r'const\s+DOC_EXT\s*=\s*"([^"]*)"', std)
+    if found is None or ext is None:
+        raise Unmeasurable(
+            "src/libos/std.mjs declares no `DOC_DIR`/`DOC_EXT`, and they are the one definition of "
+            "where a program's help text lives — so the path a reader is pointed at cannot be "
+            "derived and `cat`ting a guess would assert this harness's own opinion")
+    doc_dir, doc_ext = found.group(1), ext.group(1)
+    rows = re.findall(r'name:\s*"(doc/[^"]+)",\s*path:\s*"([^"]+)"', manifest)
+    if not rows:
+        raise Unmeasurable(
+            "src/kernel/providerfs.mjs's `USR_ENTRIES` carries no `doc/` row, so the base installs "
+            "no help file and the clauses below would be about nothing")
+    programs = set(re.findall(r'name:\s*"bin/([^"/]+)"', manifest))
+    cites = {prog for prog in programs
+             if "docPathFor(" in _landing_source("src/bin/%s.mjs" % prog)}
+    out: List[Dict[str, Any]] = []
+    for mounted, path in rows:
+        text = _landing_source(path)
+        block = text.split("\nKEYS\n", 1)
+        if len(block) != 2:
+            raise Unmeasurable(
+                "%s is mounted as %s/%s and carries no `KEYS` block, which is the section this "
+                "clause reads the documented keys out of" % (path, doc_dir, mounted[len("doc/"):]))
+        parsed = [row for row in (_DOC_KEY_ROW.match(line) for line in block[1].splitlines())
+                  if row is not None]
+        keys = tuple(dict.fromkeys(row.group(1) for row in parsed))
+        rows_flat = tuple(dict.fromkeys(_doc_flat(row.group(0)) for row in parsed))
+        if not keys:
+            raise Unmeasurable(
+                "%s's `KEYS` block parsed to no rows, so 'it names the keys it documents' would be "
+                "an assertion about nothing" % path)
+        name = mounted[len("doc/"):]
+        if not name.endswith(doc_ext):
+            raise Unmeasurable(
+                "%s is mounted as %s and does not end in `DOC_EXT` (%r), which is what decides the "
+                "program a double-click opens it in (`openerForPath`)" % (path, mounted, doc_ext))
+        out.append({
+            "program": name[:-len(doc_ext)],
+            "path": "%s/%s" % (doc_dir, name),
+            "repo": path,
+            "keys": keys,
+            "rows": rows_flat,
+            # THE LAST NON-EMPTY LINE, as the sentinel `_m15_type` waits for. Derived rather than
+            # written, and it is the LAST one deliberately: a sentinel from the top of the file is
+            # satisfied by a `cat` that printed one line and then failed.
+            "tail": _doc_flat([line for line in text.splitlines() if line.strip()][-1]),
+        })
+    return {"files": tuple(out), "cites": tuple(sorted(cites)), "dir": doc_dir}
+
+
+def _landing_facts() -> Dict[str, Any]:
+    """What the landing page OWES, derived from the five places those facts are defined.
 
     Every entry moves when a feature lands, which is the whole reason this check is worth having:
     the ask it answers is a page "always up to date with the latest features", and a check carrying
@@ -19092,7 +19747,7 @@ def _landing_facts() -> Dict[str, Tuple[str, ...]]:
             "clauses below would be about nothing"
             % (len(programs), len(mounts), len(shortcuts)))
     return {"launchers": launchers, "hidden": hidden, "programs": programs, "mounts": mounts,
-            "shortcuts": shortcuts}
+            "shortcuts": shortcuts, "docs": _landing_docs(manifest)}
 
 
 #: The group a `.desktop` entry's keys live under. freedesktop's own name, and the only group this
@@ -19427,6 +20082,55 @@ def check_landing(env: Env) -> None:
     env.expect_that("the mount table carries every mount the kernel adds", not missing,
                     {"missing": missing, "wanted": list(want["mounts"]), "read": list(seen),
                      "printed": printed[-400:]})
+
+    # ---- the help a program used to say on its own face, read at a REAL PROMPT ----------------
+    #
+    # THE OWNER'S ASK, AND IT IS A ROUTE AND NOT A DELETION. The descriptions came off `taskmgr`'s
+    # table and out of both programs' startup output; what has to be asserted is that a reader can
+    # still get at them. So the file is `cat`ted by a REAL process out of the read-only base, and
+    # every row of its own `KEYS` block has to come back — whitespace collapsed, because the screen
+    # is a `textContent` read of a terminal widget and its column padding is not the file's to
+    # promise.
+    #
+    # THE ROWS AND NOT THE KEYS ALONE. `q`, `r`, `t` and `x` are single letters, and "the output
+    # contains `q`" is satisfied by any output at all.
+    #
+    # NOT A LITERAL SENTENCE ANYWHERE HERE. The expectation is the file on disk (`_landing_docs`),
+    # so the clause cannot be green over a doc that lost half its table — and it cannot be the
+    # drift this project tracks as a defect class, where the check and the doc are wrong together.
+    docs = want["docs"]
+    unreadable: List[Dict[str, Any]] = []
+    for doc in docs["files"]:
+        raw = _m15_type(env, "cat %s" % doc["path"], until=doc["tail"])
+        # `_m15_type` APPENDS ITS OWN COMPLAINT AND THE COMPLAINT QUOTES THE SENTINEL, so a naive
+        # `tail in shown` reads True over a `cat` that printed `ENOENT` — measured, with DOC_DIR
+        # drifted to `/usr/docs`. The timeout is therefore read off the marker and named.
+        timed_out = "[no prompt" in raw
+        shown = _doc_flat(raw)
+        absent_rows = [row for row in doc["rows"] if row not in shown]
+        if absent_rows or timed_out:
+            unreadable.append({"path": doc["path"], "repo": doc["repo"],
+                               "missingRows": absent_rows[:6],
+                               "ofRows": len(doc["rows"]),
+                               "timedOut": timed_out,
+                               "printed": shown[-400:]})
+    env.expect_that("every program's help file is readable at a real prompt, keys and all",
+                    bool(docs["files"]) and not unreadable,
+                    {"unreadable": unreadable,
+                     "docs": [{"path": d["path"], "keys": list(d["keys"])} for d in docs["files"]]})
+    # AND THE PROGRAM POINTS AT ITS OWN FILE, which is a DIFFERENT failure from the one above and
+    # is derived from `src/libos/std.mjs`'s `docPathFor` being the one spelling of a path under
+    # `DOC_DIR`. A doc the base installs that no program names is a file nobody will find; a
+    # program that names one the base does not install prints a path that answers ENOENT. Both are
+    # silent, and the pairing is the only thing that sees either.
+    documented = {doc["program"] for doc in docs["files"]}
+    citing = set(docs["cites"])
+    env.expect_that("and each program that points at a help file is the one the base installs",
+                    bool(documented) and documented == citing,
+                    {"installed": sorted(documented), "citing": sorted(citing),
+                     "docWithNoProgram": sorted(documented - citing),
+                     "programWithNoDoc": sorted(citing - documented),
+                     "dir": docs["dir"]})
 
     # ---- the start menu, against /usr's own manifest -------------------------------------------
     menu = _landing_menu(env)
@@ -21783,6 +22487,264 @@ def check_upload(env: Env) -> None:
     env.expect_that("no process faulted", got["faults"] == [], {"faults": got["faults"]})
     env.expect_that("the kernel raised no error", kept["errors"] == 0,
                     {"first": got["errors"], "afterReload": kept["errors"]})
+
+
+# =====================================================================================
+# M29: A TEXT EDITOR YOU CAN EDIT THE TEXT IN
+# =====================================================================================
+
+
+@check(
+    name="m29",
+    milestone="m29",
+    controls=(Control.INVERT, Control.NO_ISOLATION, Control.APPEND_ONLY, Control.CARET_AT_END,
+              Control.NO_CLAMP_SCROLL, Control.THUMB_AT_TOP),
+    labels=M29_LABELS,
+    requires_isolation=True,
+    # Root.REPO, which is `www/m25.html`'s and every recent page's: this page imports `/src/abi.mjs`
+    # by a ROOT-RELATIVE url — the only spelling that works for a module the kernel loads as a blob
+    # — so a server rooted at `www/` 404s every import it makes.
+    root=Root.REPO,
+    document=M29_DOCUMENT,
+    ready_expr=M29_READY,
+    ready_what="globalThis.M29 reaching done/aborted/error, or asking for its first gesture "
+               "(www/m29.html?proofs=1)",
+    ready_timeout=M29_TIMEOUT,
+    refusal_expr="globalThis.M29 && globalThis.M29.state",
+    refusal_want="aborted",
+    note="A TEXT EDITOR YOU CAN EDIT THE TEXT IN. The owner's report was three sentences — \"for "
+         "text editor i don't understand why i can't edit the existing text. i can only append. it "
+         "also loads at bottom of file instead of top. also, we should introduce scrolling\" — and "
+         "they are ONE defect and not three. `src/bin/editor.mjs` was TERMINAL-SHAPED: it wrote "
+         "CRLF text into a TEXT window with `env.fs.write(made.fd, ...)` and erased with `\\b` "
+         "space `\\b`, which is a TRANSCRIPT. A transcript has no cursor to put anywhere but the "
+         "end, no geometry to invert a click into, and no viewport to scroll — so append-only, "
+         "loading at the bottom and the absence of scrolling are three readings of the same missing "
+         "thing, and a SURFACED program answers all three at once. The rewrite is the work; the "
+         "three symptoms are its clauses.\n"
+         "IT NEEDED NO ABI CHANGE AND THAT IS WORTH SAYING. Every call it uses existed: "
+         "`win_surface`, `win_draw`, `DL_TEXT` + `encodeTextRun`, `DL_CLIP` + `DLC_RESET`, "
+         "`WEV_CLIENT` + `clientBoxAt`/`dprFixed`, `WEV_WHEEL` + `wheelAt`, `WEV_POINTER`, and "
+         "`WKEY_*` + `keysymOf` for the arrows. `src/abi.mjs` is untouched.\n"
+         "THREE DRIVEN PROOFS, EIGHT GESTURES ASSERTED TO AN EXACT COUNT. `top` is the opening "
+         "position and the clip: the first line drawn, the last not, the status strip saying "
+         "`Ln 1, Col 1`, the clip bounding the document area and RESET at the top of every batch, "
+         "and the status strip OUTSIDE it — a canvas clip only intersects, so a strip drawn after "
+         "one and below it would be cut away entirely and a reader would have no status line and no "
+         "error. `edit` is the caret: eight real Right arrows, a real click at a column BOUNDARY, a "
+         "real word typed into the middle of an existing line, and a real Backspace. `scroll` is "
+         "the wheel at both clamp edges.\n"
+         "THE CARET'S CELL IS MEASURED AND NEVER RESTATED, WHICH IS THE ONE PIECE OF ARITHMETIC "
+         "THIS CHECK WOULD OTHERWISE DUPLICATE. A program cannot measure a string — the renderer "
+         "has the font — so the caret's x is a sum of advances from `/dev/advance`, indexed in "
+         "SURFACE px (constraints 302, 303), and `src/bin/editor.mjs` is that device's first reader "
+         "in `/usr/bin`. MONOSPACED, which is what makes the sum EXACT rather than an upper bound: "
+         "measured out of `src/kernel/advance.mjs`, every mono row has exactly ONE distinct advance "
+         "— 6.6226 at 11, 7.2246 at 12, 15.6533 at 26 — while the UI rows carry 67 distinct widths "
+         "at 12 px. The PAGE holds no copy of any of that: it drives eight real Right arrows and "
+         "DIFFERENCES the caret's own drawn rectangle, so the cell is `(x2 - x1) / 8` in the unit "
+         "the op carries, and the arrows prove the keysym path in the same gesture. A page with its "
+         "own advance would be right at dpr 1 and 2 and wrong at 1.75, where `round(12 * 1.75)` is "
+         "21 and `TEXT_SIZES` prices no such row.\n"
+         "AND THE CLICK AIMS AT A COLUMN BOUNDARY AND NOT AT A CELL'S CENTRE. `colAtX` ROUNDS — a "
+         "press on the left half of a character puts the caret before it, which is what a reader "
+         "means — so a point at a cell's centre is exactly the one input whose answer is a coin "
+         "toss between two columns. The boundary rounds to one column and to nothing else, which is "
+         "`src/bin/files.mjs`'s own note about its rename caret: a field's edge is a position both "
+         "sides agree on.\n"
+         "EVERY LIVE READING COMES OUT OF `Surface.report()` and none of it is the program's belief "
+         "about itself. `runs` is pushed after `fillText`, `rects` after `fillRect`, `clip` is the "
+         "batch's first clip — the renderer's own record of what is on the canvas, which is the "
+         "route `www/deskgrid.mjs` reads a drawn grid through. The editor's `account` arrives on its "
+         "DEATH, so the counters are collected after the window closes and the clauses a reader "
+         "would feel are taken while a reader could see them. And the BYTES are read by a `grep` "
+         "process that holds no fd of the editor's.\n"
+         "WHAT IS DELIBERATELY NOT DRIVEN HERE, STATED RATHER THAN QUIETLY SKIPPED. (1) `Delete`, "
+         "`Home`, `End`, `PageUp` and `PageDown`: `scripts/cdp.py`'s `KEYS` carries Tab, Enter, "
+         "Escape, Space, the four arrows and Backspace and no virtual key code for any of them, so "
+         "a gesture asking for one raises `CDPError`. They are asserted against the program's own "
+         "model in `bench/m29-editor/probe.mjs` under plain Node, and what goes unproven is the "
+         "DELIVERY and not the verb — adding a row to that table is M18's subject. (2) The two Ctrl "
+         "chords: `ctrl-S` is SYNTHESISED and a clause says so, the same gap M20 records for `F2` "
+         "and M21 for `F5`. `check_m22` owns the save path end to end — three saves on two paths, a "
+         "Save As dialog raised by ctrl-shift-S, a type menu through `win_menu` and a read-only "
+         "refusal asserted by errno — so this page uses ctrl-S only to get the edited bytes onto "
+         "the volume and asserts the BYTES, not the binding. (3) Selection, copy/paste, undo, find, "
+         "word wrap and drag-select are out of the unit and out of the program: nothing advertises "
+         "them, so there is nothing to drive. A horizontal WHEEL is out too — `scrollX` exists and "
+         "follows the CARET only, because without it End on a long line puts the caret off screen.\n"
+         "WHAT THE REWRITE COST ELSEWHERE, because it is the part a reader will come looking for. "
+         "`editor`'s main window has no `entry.term` any more (`WinHost.#surface` removes the "
+         "widget), so `www/m9.html` and `www/m22.html` each grew ONE `screenOf`/`keyTarget` pair "
+         "that reads whichever renderer a window has, and m22's `slice(before)` reads went with it: "
+         "a surfaced window's screen is its LAST BATCH and not a transcript, so an offset into an "
+         "earlier reading indexes nothing. `check_m9` is 42 expectations and `check_m22` 73, both "
+         "green. `check_m18`, `check_m2` and `check_landing` needed no change at all — they use "
+         "`editor` as a process that stays alive and grep `/proc/<pid>/cmdline`, which a surfaced "
+         "process does exactly as well.\n"
+         "negative controls: all three are `src/bin/editor.mjs`'s OWN declared flags, on "
+         "`--save-to-window-fd`'s precedent, and each is one of the owner's three sentences "
+         "restored. --negative append-only is THE ONE INVERSION COULD NOT REPLACE: every live "
+         "clause reads the program's own status strip and its own drawn runs, and an assertion over "
+         "those inverts and fires whatever the program does with a character — so the only run that "
+         "says \"the text changed WHERE THE CARET IS\" is a run where it does not. It turns FIVE "
+         "and leaves both CARET clauses of proof 2 GREEN, which is exactly how the defect looked "
+         "from outside: the cursor reported in one place and the character going to another. "
+         "--negative caret-at-end turns THREE and the verdict, and keeping it that narrow cost two "
+         "corrections to the page — the click's aim is derived from the DRAWN SET rather than from a "
+         "constant line index, and proof 3 takes the viewport to a known top before it measures a "
+         "notch. Both are recorded where a reader meets them. --negative no-clamp-scroll turns "
+         "exactly ONE clause and the verdict: the LOWER bound stays, so `and at the top` HOLDS, "
+         "which is the pair's whole purpose. --negative no-isolation must come out BROKEN and "
+         "UNMEASURABLE rather than FAIL, for constraint 40's reason: without a SAB there is no "
+         "kernel, no process, no surface to draw a caret on and no volume to save to.",
+)
+def check_m29(env: Env) -> None:
+    performed = drive_gestures(env, "M29", timeout=M29_TIMEOUT)
+    got = env.read(READ_M29, M29_SHAPE)
+    if got["state"] == "error":
+        env.unmeasurable(
+            "www/m29.html reported state 'error' before producing proofs: %s. Nothing below was "
+            "measured.%s" % (got["why"] or "no reason given", _page_blame(got)))
+    if got["state"] == "aborted":
+        env.unmeasurable(
+            "www/m29.html aborted: %s. Without cross-origin isolation the kernel's SAB is not "
+            "constructible, so no `editor` process runs, no window has a surface to draw a caret "
+            "on and there is no volume for the fixture to live on.%s"
+            % (got["why"] or "no reason given", _page_blame(got)))
+    if got["state"] != "done":
+        env.unmeasurable("www/m29.html never reached a terminal state (state=%r, phase=%r)%s"
+                         % (got["state"], got["phase"], _page_blame(got)))
+    env.expect("page isolated", got["isolated"], True)
+    env.expect("kernel isolated", got["kernelIsolated"], True)
+    env.expect_that("the kernel raised no error", not got["errors"],
+                    {"errors": got["errors"][:4]})
+    # A PROCESS THAT FAULTED DURING ITS OWN INIT READS DOWNSTREAM AS 'THE WINDOW NEVER OPENED', and
+    # this page runs several: the editor under test and every `rm`, `mkdir`, `sh` and `grep` that
+    # builds and reads the fixture. A swallowed failure is a defect (CLAUDE.md, harness honesty).
+    env.expect_that("no process faulted", not got["faults"],
+                    {"faults": got["faults"][:4]})
+    # THE RATIO, because the aim is a VIEWPORT point computed from a measured rect, the program lays
+    # out in CSS px, its surface is DEVICE px AND the advance table is indexed in SURFACE px. A
+    # figure labelled with a ratio it was not taken at is what cost M11, M12 and M16 a milestone
+    # each (constraints 264, 297).
+    env.expect_that("the page rendered at the ratio the run asked for",
+                    abs(float(got["dpr"]) - VIEWPORT_SCALE) < 1e-6,
+                    {"devicePixelRatio": got["dpr"], "viewportScale": VIEWPORT_SCALE})
+    env.expect_that("the page was really driven",
+                    performed == M29_GESTURES and got["gestures"] == M29_GESTURES,
+                    {"performed": performed, "want": M29_GESTURES,
+                     "pageCounted": got["gestures"]})
+    # THE APPLIED-NESS READING EVERY CONTROL OWES, and it is taken off THE PROGRAM'S ACCOUNT and not
+    # off the page's config: a page that read the query parameter and forgot to put the flag on argv
+    # would report the world armed while the program ran unmodified. `account` carries the three
+    # booleans the program itself saw.
+    acct = got["account"] or {}
+    asked = {
+        "appendOnly": "append_only=1" in env.document,
+        "caretAtEnd": "caret_at_end=1" in env.document,
+        "noClampScroll": "no_clamp_scroll=1" in env.document,
+        "thumbAtTop": "thumb_at_top=1" in env.document,
+    }
+    env.expect_that("the controls the program reports are the ones asked for",
+                    all(bool(acct.get(key)) == want for key, want in asked.items()),
+                    {"programSays": {k: acct.get(k) for k in asked}, "asked": asked,
+                     "servedWith": env.document, "argv": got["argv"]})
+
+    for name, table in _M29_PROOFS:
+        proof = got[name]
+        if proof is None:
+            env.unmeasurable("www/m29.html produced no %r proof at all, so its clauses are not "
+                             "evidence of anything (phase=%r)" % (name, got["phase"]))
+        ev = proof["evidence"]
+        for label, key in table:
+            env.expect_that(label, ev.get(key) is True,
+                            {"clause": key, "evidence": {
+                                k: v for k, v in ev.items() if not isinstance(v, bool)}})
+
+    # THE CARET RESTS ON A MEASUREMENT AND THE PROGRAM SAYS WHICH. `advanceDerived` is false when
+    # `round(TEXT_PX * dpr)` is a size `TEXT_SIZES` prices and true when the cell was scaled from
+    # the nearest priced row — both honest, NOT the same claim, and a clause asserting a caret
+    # position has to know which it got. `advanceWhy` names the row either way.
+    env.expect_that("the caret rests on a measured advance row and the program says which",
+                    acct.get("advanceDerived") is False
+                    and bool(acct.get("advanceWhy"))
+                    and float(acct.get("cellW") or 0) > 0,
+                    {"derived": acct.get("advanceDerived"), "why": acct.get("advanceWhy"),
+                     "cellW": acct.get("cellW"), "dpr": got["dpr"]})
+
+    # THE BYTES, READ BY A PROCESS THAT HOLDS NO FD OF THE EDITOR'S. A clause over the drawing says
+    # what the program believes; this says what a reader will find next time.
+    f = got["file"] or {}
+    edited = f.get("edited") or {}
+    last = f.get("last") or {}
+    env.expect_that("the edited line is in the FILE, read by a grep process",
+                    edited.get("exit") == 0 and edited.get("matched") == 1,
+                    {"grep": edited, "line": f.get("line"), "status": f.get("status"),
+                     "savedMs": f.get("savedMs")})
+    env.expect_that("and the line the edit was not on is untouched",
+                    last.get("exit") == 0 and last.get("matched") == 1,
+                    {"grep": last, "first": f.get("first")})
+
+    # AND THE COUNTERS ARE THE GESTURES. Eight arrows plus TWO clicks is ten caret moves and two
+    # placements; the four typed characters are four inserts; the Backspace is one delete; four
+    # wheels arrive as at least four records and the ones that overshot are what the clamps
+    # counted. A FLOOR on the wheel count and on the moves and not a constant, because a
+    # non-passive listener's records coalesce and `WWHEEL_COALESCED` says a record is a SUM
+    # (`www/m17.html`'s own figure) — the placements and the inserts are EXACT, because nothing
+    # coalesces a click or a character.
+    #
+    # `barGrabs` IS TWO AND NOT ONE, AND THE FIGURE WAS CORRECTED ON THE MEASUREMENT. It was
+    # declared as one, for the vertical thumb's `press` — and a `kind: "drag"` is a press, a run of
+    # moves and a release (`mouse_drag`), so the horizontal thumb's single-gesture drag grabs a
+    # thumb too. Measured: `barGrabs: 2, barDrags: 9, trackPages: 1`. The useful reading is that it
+    # is EXACT rather than a floor: a third grab would mean a press this page did not ask for, and
+    # `barDrags` is the floor because the eight interpolated samples of a `drag` are the driver's
+    # business and not this program's.
+    env.expect_that("the program's own counters are the gestures that were performed",
+                    acct.get("inserts") == 4 and acct.get("deletes") == 1
+                    and acct.get("caretPlacements") == 2
+                    and (acct.get("caretMoves") or 0) >= 10
+                    and (acct.get("wheels") or 0) >= 4
+                    and (acct.get("clampedScrolls") or 0) >= 1
+                    and acct.get("barGrabs") == 2
+                    and (acct.get("barDrags") or 0) >= 1
+                    and acct.get("trackPages") == 1
+                    and (acct.get("widest") or 0) > 0
+                    and acct.get("refusedDraws") == 0,
+                    {"account": {k: acct.get(k) for k in (
+                        "inserts", "deletes", "splits", "noops", "caretMoves", "caretPlacements",
+                        "wheels", "coalescedWheels", "clampedScrolls", "draws", "refusedDraws",
+                        "resurfaces", "clients", "lines", "caret", "scroll", "scrollMax",
+                        "barGrabs", "barDrags", "trackPages", "widest", "scrollXOffset",
+                        "scrollXMax", "bars")}})
+
+    # AND IT TIDIES UP, which is a clause rather than a courtesy: the session tree is SHARED by
+    # every check in the run (one OPFS volume, one browser), so a proof that leaves a directory
+    # behind changes the picture `check_landing` and `check_m25` assert about.
+    env.expect_that("the proof left nothing in the shared session tree",
+                    (got["cleaned"] or {}).get("exit") == 0,
+                    {"cleaned": got["cleaned"], "tree": got["tree"]})
+
+    # THE EXACT STRING AND NOT A SUBSTRING TEST, which is `check_m25`'s rule: `red` names which
+    # proof went, and a test accepting anything non-empty would report the wrong world green. EVERY
+    # control turns this one, which is why it is in each control's `failed` set.
+    env.expect_that("the page's own verdict is ok", got["verdict"] == "ok",
+                    {"verdict": got["verdict"], "notes": got["notes"], "file": got["file"],
+                     "red": [r for name in ("top", "edit", "scroll", "bars")
+                             for r in ((got[name] or {}).get("evidence") or {}).get("red", [])]})
+
+    # AN ARTIFACT AND NOT AN ASSERTION. A caret in the right place and one in the wrong place are a
+    # one-pixel difference in a screenshot, and an inert editor and a working one are the same
+    # picture — every clause above reads a text run, a fill rect, a clip, a status string the
+    # program wrote, or a byte count out of `grep` (constraint 40).
+    env.shoot("m29-editor")
+
+    served = env.request(env.document)
+    env.expect("document COOP", served.headers.get("Cross-Origin-Opener-Policy"), "same-origin")
+    env.expect("document COEP", served.headers.get("Cross-Origin-Embedder-Policy"), "require-corp")
+    env.expect_that("served m29.html", env.served_matches_disk(env.document),
+                    "the m29.html served does not match www/m29.html on disk")
 
 
 _STATUS_PROBE = Check(name="status-probe", func=lambda env: None, milestone="-", controls=(),

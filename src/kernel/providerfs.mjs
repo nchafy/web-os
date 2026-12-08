@@ -173,6 +173,24 @@ export const USR_ENTRIES = Object.freeze([
    * and there is no `/etc` here, which makes the top of the base the nearest analogue. The home is
    * meant to be a copy of the base (D40), so `~/skel` beside `~/share` is that design and not
    * clutter. */
+  /* `doc/`: WHERE A PROGRAM'S KEYS ARE WRITTEN DOWN, as files a reader can open.
+   *
+   * `std.DOC_DIR`/`docPathFor` IS THE OTHER SIDE OF THESE PATHS, and the two cannot be one constant
+   * for `HOME_DIR`'s reason: a process may not import kernel code. `check_landing` pairs the sets —
+   * every `doc/*` row here against every `/usr/bin` program whose source calls `docPathFor` — so a
+   * row with no caller, or a caller with no row, says which program is missing which half.
+   *
+   * `DATA_MODE` FOR THE REASON THAT MODE EXISTS: documentation is bytes a reader READS, never a
+   * program the kernel runs. `spawn /usr/doc/editor.txt` must refuse rather than evaluate prose as
+   * a module, which is the defect a critic found for `/usr/share/logo.png`.
+   *
+   * A FIFTH TOP-LEVEL DIRECTORY AND NOT A ROW UNDER `share/`, which is exactly the decision `skel/`
+   * made two paragraphs down and for the measured reason recorded there: a row under `/usr/share`
+   * shifts that directory's listing, and `www/m10.html` drags a file out of it BY NAME while
+   * `www/m23.html` reads a thumbnail's PIXELS out of it in Large icons. `doc` sorts between
+   * `archives` and `logo.png` — directories first — so a row here would move `logo.rgba` out of the
+   * clip the same way `skel` did. */
+  Object.freeze({ name: "doc/editor.txt", path: "src/doc/editor.txt", mode: DATA_MODE }),
   Object.freeze({
     name: "skel/Desktop/programs.desktop",
     path: "src/skel/Desktop/programs.desktop",
@@ -227,6 +245,25 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({
     name: "icons/user-trash.png", path: "src/icons/user-trash.png", mode: DATA_MODE,
   }),
+  /* `doc/`: WHAT A PROGRAM USED TO SAY ON ITS OWN FACE.
+   *
+   * `taskmgr` drew a legend of keybindings under its table and printed three more lines of
+   * description at a prompt; `files` printed six. That is documentation, and documentation on a
+   * view competes with the data for the room the data needs — so it is a FILE a reader opens, and
+   * a program says only where the file is (`src/libos/std.mjs`'s `docPathFor`).
+   *
+   * `DATA_MODE` FOR THE REASON THAT MODE EXISTS: help text is bytes a program READS, and a 0o555
+   * text file is spawnable — which is the exact defect a critic found when `/usr/share/logo.png`
+   * became executable.
+   *
+   * A SEVENTH TOP-LEVEL DIRECTORY AND NOT A ROW UNDER `share/`, WHICH IS `skel/`'s AND `icons/`'
+   * DECISION APPLIED A THIRD TIME AND FOR THEIR MEASURED REASON: a directory under `share/` sorts
+   * ahead of the files and shifts that listing, which `www/m10.html` samples BY NAME and
+   * `www/m23.html` BY CELL INDEX. FHS's own place is `/usr/share/doc` and its own name is `doc`;
+   * `src/libos/std.mjs`'s `DOC_DIR` carries that departure where a reader meets it, as
+   * `ICON_ART_DIR` does for the artwork. */
+  Object.freeze({ name: "doc/files.txt", path: "src/doc/files.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/taskmgr.txt", path: "src/doc/taskmgr.txt", mode: DATA_MODE }),
 ]);
 
 /** `/bench`, mounted ONLY under a bench boot (src/kernel/kernel.mjs). `SYS_spawn` loads from the

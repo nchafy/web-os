@@ -7071,6 +7071,123 @@ takes the desktop with it.
 review; and `src/kernel/hostfiles.mjs` plus `bench/m28-upload/` have no row in `CLAUDE.md`'s
 §What is where or §Running it.
 
+## M29 — a text editor you can edit the text in · done · 1 day
+
+**Not in `docs/PLAN-SHELL.md`.** The owner reported three things and then a fourth: *"for text editor
+i don't understand why i can't edit the existing text. i can only append. it also loads at bottom of
+file instead of top. also, we should introduce scrolling."* Then, after the rewrite: *"the scrolling
+works, but i think we should keep the scroll bars as well. now i can scroll side to side."*
+
+**The first three are ONE defect and not three, which is what made this a rewrite.**
+`src/bin/editor.mjs` was TERMINAL-SHAPED: it wrote CRLF into a TEXT window with
+`env.fs.write(made.fd, …)` and erased with `\b` space `\b`. That is a TRANSCRIPT — it has no cursor
+to put anywhere but the end, no geometry to invert a click into, and no viewport to scroll. So
+append-only, loading at the bottom and the absence of scrolling are three readings of the same
+missing thing, and a SURFACED program answers all three at once. 1,008 lines in, 2,255 out.
+
+**It needed NO ABI change, and that is the headline.** Every call existed: `win_surface`, `win_draw`,
+`DL_TEXT` + `encodeTextRun`, `DL_CLIP`, `WEV_CLIENT` + `clientBoxAt`/`dprFixed`, `WEV_WHEEL` +
+`wheelAt`, `WEV_POINTER` with `WPTR_DOWN`/`WPTR_MOVE`/`WPTR_UP`, and `WKEY_*` + `keysymOf` for the
+arrows. `src/abi.mjs` is untouched. **The arrows are the thing a text window could never deliver**:
+`Terminal.#key` returns early when `bytesForKey` produced no bytes, so an arrow never became a
+`WEV_KEY` at all — which is why the old program's header recorded a real F4 leaving
+`WinHost.stats.menus` at 0.
+
+**The caret is the first reader of `/dev/advance` in `/usr/bin`.** A program cannot measure a string,
+so the caret's x is a sum of published advances, indexed in SURFACE px (302, 303). MONOSPACED, which
+is what makes the sum EXACT rather than a bound: measured out of `src/kernel/advance.mjs`, every mono
+row has exactly ONE distinct advance — 6.6226 at 11, 7.2246 at 12, 15.6533 at 26 — against 67
+distinct widths in the UI row at 12 px. `src/bin/files.mjs` is right to price its address strip with
+a CSS-px constant instead: a column's width is a BOUND and slack costs nothing, while a caret is a
+POSITION and slack is in the wrong place. A size outside `TEXT_SIZES` has no row, so `monoCell` falls
+back to a LINEAR derivation from the nearest priced one and `advanceDerived` says it did — at dpr
+1.75 the drawn size is 21 and nothing prices it.
+
+**The scroll bars are DRAGGABLE, and refusing to hide them is the design decision.** Showing a bar
+only when its axis overflows makes the viewport smaller, which can make the other axis overflow,
+which shows the other bar: the input to the decision is the decision's own output, which is the shape
+M12's blur governor settled into a stuck state over. Both gutters are reserved, the input is
+independent of the action, and "there is nowhere to go" is said by a THUMB THAT FILLS ITS TRACK —
+which is a picture, where an absent bar is the one answer a reader cannot tell from a program that
+forgot to draw. `barAxis` is one function for both axes; `offsetFor` is its partner and converts a
+DELTA from the press, so **a grab that moves nothing scrolls nothing, exactly**; `barBoxes`/`barAt`
+are declared inverses and `barAt` is handed the axes the paint drew. A press on the TRACK pages,
+because a track a reader can press and which does nothing is the live-looking-control defect this
+program draws minimize and maximize DISABLED to avoid. **No arrow buttons**: two more hit targets and
+a repeat timer for no new capability.
+
+**The three help blocks are gone and one address line replaced them.** A program must not describe
+itself in its own window. `std.DOC_DIR`/`DOC_EXT`/`docPathFor` are `/usr/doc/<program>.txt`, mounted
+`DATA_MODE` from `USR_ENTRIES`, and `editor` prints the address in its status strip only when there
+is nothing else to report. **The three constants are a DELIBERATE DUPLICATE** of a parallel change in
+another worktree, on the lead's instruction, with that recorded where they are declared. What a
+reader learns from the TITLE instead: which file, and a `*` while it is unsaved.
+
+**Proof.** `scripts/check.py --only m29`, **50 expectations over four driven proofs and 14 gestures
+asserted to an exact count**, 14.0 s at dpr 2. `bench/m29-editor/probe.mjs` is **33 clauses and 7
+controls under plain Node** against the program's own `EDITOR_METRICS` — the edit model, both clamp
+edges, the declared inverses and the whole bar arithmetic, with no kernel, no SAB and no browser.
+Every live clause on the page reads `Surface.report()` — `runs` after `fillText`, `rects` after
+`fillRect`, `clip` as the batch's first — and the bytes are read by a `grep` process holding no fd
+of the editor's.
+
+**Negative controls, each the owner's own words as a world, each `src/bin/editor.mjs`'s OWN declared
+flag.** `--negative append-only` 5 red / 45 intact, and it is the one INVERSION COULD NOT REPLACE:
+every live clause reads the program's status strip and its drawn runs, and an assertion over those
+inverts and fires whatever the program does with a character — so the only run that can say "the text
+changed WHERE THE CARET IS" is a run where it does not. Both CARET clauses stay GREEN under it, which
+is exactly how the defect looked from outside: the cursor reported in one place and the character
+going to another. `--negative caret-at-end` 4 / 46. `--negative no-clamp-scroll` 2 / 48, dropping the
+UPPER bound on both axes only — the lower one stays, which is what makes the two clamp clauses a pair.
+`--negative thumb-at-top` 6 / 44.
+
+**TWO DEFECTS THE NODE PROBE FOUND IN CODE THE BROWSER CLAUSES COULD NOT SEE.** `visColOf` returned
+`expand(…).length` and `expand` computed its tab stop from `out.length` — **CODE UNITS, not
+characters**. A line holding an astral character priced every later column one cell too far right,
+the caret was drawn to the right of the glyph it should sit before, a tab after one was 6 cells wide
+instead of 7, and `cxOfVisCol` — which walks characters — disagreed with both about every column past
+the first surrogate pair. Found by scoring `visWidthOf` against `visColOf` over a sample with a pair
+in it, and then by the inverse sweep on `"\u{1f600}\t\u{1f600}"`. Both fixed; both are regression
+clauses now.
+
+**Two corrections the controls forced, recorded because declaring a subset BEFORE running it is what
+produced them.** `--negative caret-at-end` first came out UNMEASURABLE: proof 2 aimed its click at a
+CONSTANT line index and a document opened at line 41 does not draw line 2, so the page threw. The aim
+is derived from the DRAWN SET now, which says the stronger thing anyway — the word went to the line
+that was CLICKED — and proof 3 takes the viewport to a known top before it measures a notch, so a
+proof about scrolling no longer reads differently depending on proof 1's subject.
+`--negative thumb-at-top` then turned three clauses it had not claimed, because each gesture clause
+read BOTH halves (the view moved AND the thumb came with it) — which makes the VIEW half unreadable
+in the one world where it matters. Each is two clauses now, and every "the view moved" half HOLDS
+under that control: a reader there can grab the bar, watch the document move, and watch the thumb
+stay at the top.
+
+**What the rewrite cost elsewhere.** `editor`'s main window has no `entry.term` any more
+(`WinHost.#surface` removes the widget), so `www/m9.html` and `www/m22.html` each grew ONE
+`screenOf`/`keyTarget` pair reading whichever renderer a window has, and m22's `slice(before)` reads
+went with it — a surfaced window's screen is its LAST BATCH and not a transcript. `www/m19a.html`
+needed four constants moved, because `doc` is the base's seventh top-level directory and that page
+asserts the seed against four separate readings of `USR_ENTRIES` (`BASE_DIRS`, `BASE_FILES` 54→55,
+`SEED_DIRS` 10→11, `BASE_TOP_ENTRIES` 53→54). `check_m18`, `check_m2`, `check_m25` and
+`check_landing` needed nothing: they use `editor` as a process that stays alive and grep
+`/proc/<pid>/cmdline`, which a surfaced process does just as well.
+
+**What is NOT driven, stated rather than skipped.** `Delete`, `Home`, `End`, `PageUp` and `PageDown`
+— `scripts/cdp.py`'s `KEYS` carries Tab, Enter, Escape, Space, the four arrows and Backspace and no
+virtual key code for any of them, so a gesture asking for one raises `CDPError`. They are asserted
+against the program's own model under Node, and what goes unproven is the DELIVERY and not the verb;
+adding a row to that table is M18's subject. The two Ctrl chords are SYNTHESISED and a clause says
+so, the same gap M20 records for `F2` and M21 for `F5`; `check_m22` owns the save path end to end, so
+this page uses ctrl-S only to get the edited bytes onto the volume and asserts the BYTES.
+
+**What is owed.** Selection, copy/paste, undo, find and word wrap are out of scope and out of the
+program — nothing advertises them. A horizontal WHEEL is out: `scrollX` is moved by the caret and by
+the horizontal bar alone. Up and Down do not remember a goal column across a short line, which
+Notepad does. `src/bin/editor.mjs`'s four palette constants are a known second copy of
+`src/bin/files.mjs`' — the condition that closes the row is a palette in `src/libos/std.mjs`, which
+two programs now earn. `src/doc/` and `bench/m29-editor/` have no row in `CLAUDE.md`'s §What is where
+or §Running it, and `www/m29.html` has none either.
+
 ## M27 — the environment, and the two calls that were NOT added · done · 1 day
 
 **Not in `docs/PLAN-SHELL.md`.** The owner named four of `docs/ABI.md`'s documented-but-absent

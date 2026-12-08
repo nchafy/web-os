@@ -469,9 +469,42 @@ async function framed (host, title, skip = null, ms = 20000) {
   return got < 0 ? null : find()
 }
 
-/** A TEXT window's transcript, which is every byte its program has written to the window fd. The
- *  only reading the page has of what a windowed program said, and what every wait below is on. */
-const screenOf = (entry) => (entry && entry.term ? entry.term.transcript : '')
+/**
+ * WHAT A WINDOW IS SAYING, WHICHEVER RENDERER IT HAS, and what every wait below is on.
+ *
+ * TWO RENDERERS AND TWO DIFFERENT READINGS, which is the one thing a reader of this file must hold.
+ * A TEXT window's is its TRANSCRIPT — every byte its program has ever written to the window fd, so
+ * it only grows. A SURFACED window's is `Surface.runs`, the renderer's own record of the text it put
+ * on the canvas in its LAST BATCH, recorded after `fillText` so it holds what is there rather than
+ * what was asked for (the route `www/deskgrid.mjs` reads a drawn grid through).
+ *
+ * SO A `slice(before)` AGAINST A SURFACE IS MEANINGLESS AND THE CALLERS BELOW DO NOT DO IT.
+ * `src/bin/editor.mjs` became a surfaced program: its DOCUMENT is drawn and its one message — the
+ * save's byte count, or the errno — lives in a status strip that is REPLACED and never appended to.
+ * A clause asking "did it ever say X" has to become "does it say X now", which is what the save
+ * waits assert. The DIALOGS are still text windows, so `saveAs` and `askWin` read a transcript.
+ */
+const screenOf = (entry) => {
+  if (!entry) return ''
+  if (entry.term) return entry.term.transcript
+  if (entry.surface) return entry.surface.runs.map((r) => r.text).join('\n')
+  return ''
+}
+
+/** WHERE A KEY GOES. The terminal widget for a text window, the CANVAS for a surfaced one —
+ *  `WinHost.#wirePointer` wires `keydown` on `entry.surface.el`, and both routes end in the same
+ *  `bytesForKey` plus `#keys`. */
+const keyTarget = (entry) => {
+  if (entry.term) return entry.term.el
+  return entry.surface ? entry.surface.el : entry.win.el
+}
+
+/** Take the keyboard, whichever element holds it. `Terminal.focus()` for a text window and
+ *  `el.focus()` for a canvas — `#wirePointer` installs the focus listener on it. */
+const focusWindow = (entry) => {
+  if (entry.term) entry.term.focus()
+  else if (entry.surface) entry.surface.el.focus()
+}
 
 /** THE WINDOW UNDER TEST GOES TO THE TOP, because a pointer gesture is delivered by DOM
  *  hit-testing. The kernel owns the order (constraint 226), so this asks rather than restyling. */
@@ -706,7 +739,7 @@ async function driveSave (k, host) {
   /* THE TEXT, TYPED FOR REAL. The widget takes the keyboard when it is focused, and `type_keys`
    * sends one `keyDown` carrying `text` per character — which is what makes `isTrusted` true and
    * what a `insertText` would never deliver. */
-  entry.term.focus()
+  focusWindow(entry)
   await gesture({ kind: 'type', name: 'type-into-the-editor', text: TYPED },
     { wait: () => screenOf(entry).includes(TYPED), ms: 8000 })
   const typed = { screen: screenOf(entry), keys: { ...host.keyCounts() } }
@@ -716,15 +749,18 @@ async function driveSave (k, host) {
    * would hang on exactly the world the refusal clause is about. */
   const SAVED_MARK = '[saved'
   const NOT_SAVED = 'NOT saved'
-  const beforeCtrlS = screenOf(entry).length
-  synthKey(entry.term.el, 's', { ctrl: true })
+  /* NO `slice(before)`, AND THAT IS THE SURFACE'S OWN RULE. `screenOf` of a surfaced window is its
+   * LAST BATCH and not a transcript, so an offset into an earlier reading indexes nothing — and it
+   * needs none: the status strip carries no report at all until a save produces one, so the whole
+   * screen containing either mark is exactly "the save has just been reported". */
+  synthKey(keyTarget(entry), 's', { ctrl: true })
   const ctrlSMs = Math.round(await until(() => {
-    const screen = screenOf(entry).slice(beforeCtrlS)
+    const screen = screenOf(entry)
     return screen.includes(SAVED_MARK) || screen.includes(NOT_SAVED)
   }, 15000))
   const afterCtrlS = {
     ms: ctrlSMs,
-    screen: screenOf(entry).slice(beforeCtrlS),
+    screen: screenOf(entry),
     file: await bytesOf(k, docPath),
     had: await linesWith(k, docPath, DOC_TEXT),
     gained: await linesWith(k, docPath, TYPED),
@@ -735,11 +771,11 @@ async function driveSave (k, host) {
    * the record — so this gesture is also the proof that the modifier survives the trip from a
    * `KeyboardEvent` through `modifierBits` into a `WEV_KEY`. */
   const seen = new Set(host.frames.keys())
-  synthKey(entry.term.el, 's', { ctrl: true, shift: true })
+  synthKey(keyTarget(entry), 's', { ctrl: true, shift: true })
   const dialog = await framed(host, 'editor — Save As', seen, 15000)
   if (!dialog) throw new Error('ctrl-shift-S opened no `editor — Save As` window')
   await pause(200)
-  dialog.term.focus()
+  focusWindow(dialog)
   await gesture({ kind: 'type', name: 'type-the-save-as-name', text: AS_SUFFIX },
     { wait: () => screenOf(dialog).includes(`notes${AS_SUFFIX}`), ms: 8000 })
   const saveAs = { win: dialog.id, title: dialog.win.titleText, screen: screenOf(dialog) }
@@ -770,7 +806,7 @@ async function driveSave (k, host) {
    * `src/bin/editor.mjs` closes a clean buffer at once: without these bytes the X below would
    * destroy the window and the close dialog would never exist (see `AFTER_AS`). */
   await raise(k, entry)
-  entry.term.focus()
+  focusWindow(entry)
   await gesture({ kind: 'type', name: 'type-after-the-save-as', text: AFTER_AS },
     { wait: () => screenOf(entry).includes(AFTER_AS), ms: 8000 })
   const dirtied = { screen: screenOf(entry) }
@@ -791,7 +827,7 @@ async function driveSave (k, host) {
      * "save and close" without saying where is an instruction a reader cannot check. */
     names: screenOf(askWin).includes(asPath),
   }
-  askWin.term.focus()
+  focusWindow(askWin)
   await gesture({ kind: 'type', name: 'answer-y-in-the-close-dialog', text: 'y' },
     { wait: () => !host.get(entry.id) && !host.get(askWin.id), ms: 20000 })
   const account = await resultOf(k, spawned.pid, 20000)
@@ -822,11 +858,12 @@ async function driveRefusedSave (k, host) {
   await raise(k, entry)
   place(entry, { x: 140, y: 300, w: 520, h: 200 })
   await pause(250)
-  const before = screenOf(entry).length
-  synthKey(entry.term.el, 's', { ctrl: true })
+  /* NO `slice(before)`: `screenOf` of a surfaced window is its LAST BATCH, and the status strip
+   * carries no report until this ctrl-S produces one — see the save proof above. */
+  synthKey(keyTarget(entry), 's', { ctrl: true })
   const ms = Math.round(await until(
-    () => screenOf(entry).slice(before).includes('NOT saved'), 15000))
-  const refused = { ms, screen: screenOf(entry).slice(before) }
+    () => screenOf(entry).includes('NOT saved'), 15000))
+  const refused = { ms, screen: screenOf(entry) }
   /* AND CLOSED WITH THE X ALONE, WHICH RAISES NO DIALOG — because nothing was typed here, so the
    * buffer is CLEAN and `src/bin/editor.mjs` closes a clean one at once. That is a reading rather
    * than a convenience: a refused save must not leave a document the program thinks is unsaved
@@ -889,9 +926,19 @@ function accountOfEditor (row = {}) {
  *   slot         Alt+1        selects the first Superbar button, which is the direct-select set
  *
  * THE CHORDS GO INTO A PROGRAM THAT ECHOES, and that is the instrument rather than the fixture.
- * `editor` writes every printable it receives to its own window, so "the dispatcher TOOK the chord"
- * is readable as a screen that did not grow — and the two unbound dispatches are the positive
- * control for that reading, because the same `key` on a different `code` must arrive as a byte.
+ * `editor` puts every printable it receives into its DOCUMENT and draws it, so "the dispatcher TOOK
+ * the chord" is readable as a screen that did not grow — and the two unbound dispatches are the
+ * positive control for that reading, because the same `key` on a different `code` must arrive as a
+ * byte.
+ *
+ * IT IS A SURFACED WINDOW NOW AND THE READING SURVIVED THE CHANGE, which is worth one sentence
+ * because it could easily not have. `editor` used to echo into a TEXT window's transcript — a
+ * string that only ever grows — and it now inserts at a caret and repaints. `screenOf` reads
+ * `Surface.runs`, so a byte that arrived still lengthens the joined text (the document gained a
+ * character) and a chord the shell took still leaves the LAST BATCH exactly as it was, because
+ * nothing repaints. What would NOT survive is a clause reading a byte COUNT off the screen: an
+ * insert in the middle of a line grows the drawn text by one character wherever it lands, and that
+ * is all `screenGrew` is asked.
  */
 async function driveSwitch (k, host, shell) {
   const stackOf = async () => {
@@ -932,12 +979,17 @@ async function driveSwitch (k, host, shell) {
   const switchable = (id) => inWindowList(host.get(id))
 
   const into = await framed(host, 'editor — ', null, 2000)
-  if (!into || !into.term) {
-    throw new Error('the switch proof needs a text window that ECHOES to read "the chord was taken" '
+  if (!into || !(into.term || into.surface)) {
+    throw new Error('the switch proof needs a window that ECHOES to read "the chord was taken" '
       + `off; the frames are ${JSON.stringify(framesOf(host))}`)
   }
+  /** THE ELEMENT THE CHORDS ARE DISPATCHED AT: the canvas for a surfaced program, the widget for a
+   *  text one. `sendChord` wants only an `{el}`, and the dispatcher it is testing is a CAPTURE-phase
+   *  listener above both (`src/wm/taskbar.mjs`), so which of the two holds the keyboard changes
+   *  nothing about what the chord has to cross. */
+  const chordAt = { el: keyTarget(into) }
   await raise(k, into)
-  into.term.focus()
+  focusWindow(into)
   await pause(200)
 
   /* THE KEY COUNTS BEFORE ANY CHORD, so the clause about them is a DIFFERENCE and not a total: the
@@ -991,25 +1043,25 @@ async function driveSwitch (k, host, shell) {
     return row
   }
 
-  const forward = await topAfter(sendChord(into.term, SWITCH_NEXT), SWITCH_NEXT.arg)
+  const forward = await topAfter(sendChord(chordAt, SWITCH_NEXT), SWITCH_NEXT.arg)
   /* THE REVERSE CHORD IS DISPATCHED AT THE SAME WIDGET, which is not a detail: the forward chord
    * raised another window, so a page that re-read the focus would be typing into whatever came up.
    * A reader holding Alt does not re-aim between notches either. */
-  const backward = await topAfter(sendChord(into.term, SWITCH_PREV), SWITCH_PREV.arg)
+  const backward = await topAfter(sendChord(chordAt, SWITCH_PREV), SWITCH_PREV.arg)
   /* FIREFOX'S SPELLING OF THE SAME PHYSICAL KEY. Measured in `bench/m22-switch/probe.py`: BiDi lets
    * the ENGINE apply the layout, so a shifted backtick arrives as `key: "~"` there and as `key:
    * "\`"` over CDP, while `code` is `Backquote` in both. */
-  const firefox = await topAfter(sendChord(into.term, SWITCH_PREV, { keyAs: '~' }),
+  const firefox = await topAfter(sendChord(chordAt, SWITCH_PREV, { keyAs: '~' }),
     SWITCH_PREV.arg)
   /* THE MIRROR: the `key` a Chrome dispatcher would have matched, on the WRONG PHYSICAL KEY. */
-  const wrongCode = await topAfter(sendChord(into.term, unboundChord('KeyQ', WMOD_ALT)), null)
+  const wrongCode = await topAfter(sendChord(chordAt, unboundChord('KeyQ', WMOD_ALT)), null)
   /* AND A SUPERSET, which must match nothing: Alt+Shift+` is its own row, so an Alt+` that fired on
    * any superset would make the reverse chord unreachable. */
   const superset = await topAfter(
-    sendChord(into.term, unboundChord('Backquote', WMOD_ALT | WMOD_CTRL)), null)
+    sendChord(chordAt, unboundChord('Backquote', WMOD_ALT | WMOD_CTRL)), null)
   /* THE SLOT. `Alt+1` is `slots[0]`, which is the first button on the band — a pinned program with
    * no window LAUNCHES and a live one goes through the same three-way click rule the button has. */
-  const slot = await topAfter(sendChord(into.term, slotChord(1)), null)
+  const slot = await topAfter(sendChord(chordAt, slotChord(1)), null)
 
   return {
     open, menu, rows, before, sends,

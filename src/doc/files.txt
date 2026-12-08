@@ -1,0 +1,102 @@
+files -- the file manager.
+
+One window on one directory, drawn by a process with no privilege of its own: it
+reads the filesystem through the same syscalls any program gets.
+
+
+KEYS
+
+  arrows       move the cursor. In a grid, left and right step along a line and
+               up and down move a whole line; in List the lanes run down, so the
+               two swap
+  Home         first item
+  End          last item
+  PageUp       one viewport back
+  PageDown     one viewport on
+  Enter        open the item under the cursor
+  Backspace    go to the parent directory
+  alt+Left     the same -- go back
+  F2           rename the item under the cursor
+  F5           re-list the directory, keeping the selection
+  Delete       delete the selection
+  ctrl+N       make a folder
+  ctrl+X       cut
+  ctrl+C       copy
+  ctrl+V       paste
+  ctrl+F       open the search field
+  ctrl+E       the same -- Explorer's own binding for it
+  alt+D        put the cursor in the address strip to type a path
+  Esc          abandon a rename, or close the address field, the search field
+               or an open menu
+  q            close the window
+
+
+THE POINTER
+
+  click            select one item
+  double-click     open it
+  shift+click      select the range from the anchor
+  ctrl+click       add or remove one item
+  drag from paper  rubber-band: selects everything the band crosses
+  drag from an item  carries it to another window
+  right-click      a menu, on the item or on empty paper
+  wheel            scroll
+  ctrl+wheel       step the view mode, stopping at both ends
+
+A PRESS ON AN ITEM STARTS A DRAG AND A PRESS ON PAPER STARTS A BAND. They are
+told apart by where the press landed and never by how far the pointer then
+moved.
+
+
+THE VIEW MODES
+
+Seven of them, largest first: the button at the far right of the address strip
+cycles them, and ctrl+wheel steps them. `files --view ID` opens in one, and a
+bad ID is refused with the list of ids, so the names are never out of date.
+
+A mode that draws a real icon draws a PICTURE instead for the files it can
+decode. A mode that marks an item with a single glyph shows its type icon, and
+the type icon is the fallback everywhere a picture cannot be made -- so a file
+nothing here can decode keeps the icon it would have had rather than going
+blank. A folder remembers the mode it was last looked at in, for as long as the
+window is open.
+
+Details is the mode with columns. Click a column header to sort by it, click it
+again to reverse; folders stay first either way, and a tie group keeps the order
+it was already in.
+
+
+THE ADDRESS STRIP
+
+Click a crumb to go there. Click the empty part of the strip -- or alt+D -- to
+type a path instead.
+
+The box at the right is search, and it does two different things. Typing filters
+THIS directory as you type, and costs no syscall. Enter walks everything BELOW
+it, by NAME and not by contents, to a bounded depth and a bounded number of
+entries; the footer says how many entries were seen and why the walk stopped if
+it did.
+
+
+DELETING, AND GETTING IT BACK
+
+A delete inside your home directory goes to the Recycle Bin, where the menu's
+Restore puts it back where it came from. A delete anywhere else is permanent,
+because there is nowhere safe to put the original.
+
+A restore refuses by name if something now occupies the path it came from. That
+is not a redundant guard over a filesystem that would refuse: `rename` here has
+no RENAME_NOREPLACE and over a plain file refuses nothing, so without the check
+a restore would silently destroy a file made in the meantime.
+
+
+DRAGGING BETWEEN WINDOWS
+
+Drop files on this window to copy them in. Dragging out of it copies by default
+when the source is outside your home directory, and moves when it is inside --
+ctrl forces a copy either way. A move's original goes to the Recycle Bin and is
+never unlinked: the system reports a drop that was QUEUED and not one that was
+collected, so a move that unlinked could not prove the file had arrived.
+
+A drop back into the window it came from is reported and does nothing, unless
+the window is a desktop with arranging on, where it is how an icon is tidied.

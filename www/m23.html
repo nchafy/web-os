@@ -967,9 +967,33 @@ async function driveShell (k, host, gt) {
     const had = BATCHES.get(entry.id) || 0
     await gesture({ kind: 'click', name: 'click-search', at: atField.at },
       { wait: () => (BATCHES.get(entry.id) || 0) > had, ms: 8000 })
-    const typed = BATCHES.get(entry.id) || 0
+    /* WAIT FOR THE QUERY TO BE ON SCREEN, NOT FOR ONE MORE BATCH.
+     *
+     * This read `> typed`, one batch past the count before the gesture — and `scripts/cdp.py`'s
+     * `type_keys` sends a keyDown/keyUp PER CHARACTER, so a three-character query is three
+     * `WEV_KEY` records and up to three repaints. The FIRST character's repaint satisfied `> typed`,
+     * so `read()` sampled a surface showing `l`, and the two search clauses failed against a
+     * program that was working. Measured signature, four occurrences over three days:
+     * `searchSaid {query: 'l', matched: 2, of: 4}` — `of: 4` correct, `matched: 2` correct for `l`,
+     * and the only wrong value the query itself.
+     *
+     * A batch count cannot express "the typing finished": there is no batch number that means it,
+     * because the number of repaints a key stream costs is the renderer's business. So the wait is
+     * a CONTENT predicate, which is what `www/m20.html` and `www/m22.html` already do and what this
+     * page should have done. `until` returns -1 rather than throwing if it never comes true, so a
+     * program that genuinely never draws the query fails the clause WITH evidence instead of
+     * hanging — the honest failure mode rather than a timeout with nothing in it.
+     *
+     * NO CLAUSE ASSERTS THIS WAIT, AND THAT IS MEASURED RATHER THAN OVERLOOKED. One was written and
+     * then deleted: with the predicate replaced by `() => true` — no wait at all — `--only m23` was
+     * still GREEN at 48 of 48, because `gesture()`'s own CDP round trip already outlasts three
+     * repaints in a quiet run. So the ordering this replaces was not absent, it was INCIDENTAL, and
+     * a clause over it asserts something no control here can move. What the predicate buys is the
+     * tail: under load it waits where a batch count did not, bounded at 8 s, and says so. */
+    const wholeQuery = new RegExp(`"${QUERY}"`)
+    const sawQuery = () => read().runs.some((t) => wholeQuery.test(t.text))
     await gesture({ kind: 'type', name: 'type-query', text: QUERY },
-      { wait: () => (BATCHES.get(entry.id) || 0) > typed, ms: 8000 })
+      { wait: sawQuery, ms: 8000 })
     const after = read()
     run.searched.texts = after.runs.map((t) => t.text)
     run.searched.blits = after.blits.length

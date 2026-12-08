@@ -1037,28 +1037,26 @@ export function run(env) {
     const footY = HEAD_H + bandH + 6;
     /* WHERE THE READER IS IN THE TABLE, and it replaces the overflow notice the row cap needed
      * (constraint 294): the rows past the viewport are reachable now, so the honest line is which
-     * ones are on screen rather than how many are not. It goes when it would land on the legend —
-     * at the smallest window a frame can be clamped to, one row fits and the two lines are 4 px
-     * apart, and two strings drawn over each other read as neither. */
-    if (rows.length > maxRows && footY + TEXT_PX <= viewH - 16) {
+     * ones are on screen rather than how many are not. It goes when it would not fit the client
+     * box — a run drawn past the bottom edge is a line a reader cannot see.
+     *
+     * THE BOUND WAS THE LEGEND'S BASELINE (`viewH - 16`) UNTIL THE LEGEND MOVED TO A FILE. At the
+     * smallest box a frame can be clamped to, one row fits and the two lines were 4 px apart, and
+     * two strings drawn over each other read as neither; with nothing below it, the only thing
+     * left to clear is the edge. */
+    if (rows.length > maxRows && footY + TEXT_PX <= viewH) {
       const last = Math.min(rows.length, first + maxRows);
       ops.push(...encodeTextRun(`rows ${first + 1}-${last} of ${rows.length}`, {
         x: px(PAD), y: px(footY), size: px(TEXT_PX - 1), rgba: INK_DIM,
       }));
     }
-    /* THE LEGEND IS LENGTH-BOUND, NOT TASTE-BOUND, and the bound is measured. The room at the
-     * default width is `TABLE_W` less a `PAD` at each side: 544 CSS px. Summing M19's published
-     * advances at size 11 for the ui family (`bench/m19-advance/table-headless.json`), this line
-     * is at most 483.9 px and the fuller wording it replaced — "u/j or arrows move   shift/ctrl
-     * click selects" — at most 556.2 px. A SUM IS A STRICT UPPER BOUND for a proportional family
-     * because the renderer kerns, so the shipped line is PROVEN to fit and the longer one is
-     * merely not proven to; proving a fit is the only direction a bound is good for, and a line
-     * that overruns is clipped mid-word by the surface's own edge. */
-    ops.push(...encodeTextRun(
-      "u/j or arrows   shift/ctrl click   wheel scrolls   "
-      + "t = SIGTERM   x = SIGKILL   r = refresh   q = quit", {
-        x: px(PAD), y: px(viewH - 16), size: px(TEXT_PX - 1), rgba: INK_DIM,
-      }));
+    /* THERE IS NO LEGEND HERE ANY MORE, AND ITS ABSENCE IS THE POINT. A line of keybindings under
+     * the table was a string whose only reader is a reader who does not know the program yet, and
+     * it was length-bound rather than taste-bound: at the default width the room is `TABLE_W` less
+     * a `PAD` at each side, 544 CSS px, and the shipped wording summed to 483.9 px of M19's
+     * published advances against the 556.2 px of the fuller wording it had already been cut down
+     * from. A legend that can only be written in the space left over is a legend that will be
+     * wrong. The keys live in `/usr/doc/taskmgr.txt` now (`std.docPathFor`), which has no width. */
     return env.win.draw(made.fd, ops);
   };
 
@@ -1108,11 +1106,13 @@ export function run(env) {
   selectOnly(0);
   paint();
   std.say(env, `${NAME}: win ${made.win}, ${rows.length} process(es)\n`);
-  std.say(env, `the figures are RATES over the last ${REFRESH_MS} ms and not lifetime totals; `
-    + "the totals are in /proc/<pid>/status.\n");
-  std.say(env, "KRNL% is the kernel's own service time, not CPU: there is no scheduler here.\n");
-  std.say(env, "shift+click takes a range, ctrl+click toggles one row, and t/x signal all of "
-    + "them.\n");
+  /* THE ADDRESS AND NOT THE DESCRIPTION. Three lines stood here carrying four facts — what the
+   * figures are, where the totals went, what KRNL% is not, and which modifier takes a range — and
+   * every one of them described the interface rather than reporting a fact about this run. They are
+   * `/usr/doc/taskmgr.txt` now, and this is the one line that has to stay: a file nobody can find
+   * is worse than the sentence it replaced. The path is DERIVED from the program's own name, so a
+   * rename cannot leave it pointing at nothing. */
+  std.say(env, `keys, the columns and what KRNL% is: ${std.docPathFor(NAME)}\n`);
 
   /**
    * SIGTERM or SIGKILL to EVERY SELECTED PID. `kill` AND NOT A PRIVILEGE: this program may signal
