@@ -329,6 +329,14 @@
 //   auto-layout's own cells — every cell is inside what the scroll can reach, and `contentLength`
 //   and `scrollMaxFor` answer for an arranged view without being told anything.
 //
+//   M26b: AND A DESKTOP IS BOUNDED BY BOTH, WHICH IS THE AMENDMENT THAT MADE THE GESTURE REAL. The
+//   rule above is a FOLDER's: scrolled-to space is reachable and so counts. A desktop has no space
+//   past its own edges, so the listing's bound was not a floor there but a CEILING — four icons
+//   meant one column, and fifteen of a sixteen-column wallpaper could not be dropped on at all
+//   (measured: `gridOf(desktop, 4, 1400, 913)` -> `{lanes: 11, runs: 1}`). `DESKTOP_VIEW.fills` is
+//   that difference as data and `gridOf` takes the larger of the two bounds, so every cell is on
+//   screen OR reachable by the scroll and `lanes * runs >= n` still holds.
+//
 //   THE GESTURE WAS ALREADY HERE. A drag that begins on a row and ends over this window's own paper
 //   is M21's self-drop, which did nothing and said so. With `--arrange` it is the arrangement, so
 //   free placement needs no second arbitration at the press: the drag OUT still publishes, still
@@ -1068,10 +1076,16 @@ const VIEWS = Object.freeze([
  * this one, and an absent field is falsy — `thumbCellCss` is `view.thumbs ? view.icon : 0` — so
  * declaring it changes no behaviour and only stops this being the one row in the file a reader has
  * to infer a field for.
+ *
+ * `fills: true` IS THE ONE FIELD NO `VIEWS` ROW CARRIES, and it is the difference between a window
+ * that shows a directory and a window that IS the surface a reader arranges on. A folder's grid
+ * stops where its LISTING stops, because everything past that is scrolled-to space; a desktop has
+ * no space past its own edges, so the cells a drop may reach are the cells that FIT. `gridOf`
+ * carries the measurement of what omitting it cost — fifteen of sixteen columns.
  */
 const DESKTOP_VIEW = Object.freeze({
   id: VIEW_DESKTOP, label: "Desktop", flow: FLOW_COLUMNS,
-  icon: 48, cellW: 80, thumbs: false, lines: 2, below: true, sub: false,
+  icon: 48, cellW: 80, thumbs: false, lines: 2, below: true, sub: false, fills: true,
 });
 
 /**
@@ -1205,7 +1219,27 @@ const itemAtPoint = (view, xCss, yCss, scroll, wCss, hCss) => {
 const lanesIn = (view, wCss, hCss) => lanesOf(view, viewBox(wCss, hCss)).lanes;
 
 /**
- * THE GRID AN ARRANGEMENT MAY USE: the lanes a window has, and the runs THE LISTING ITSELF NEEDS.
+ * HOW MANY RUNS FIT ACROSS THE OTHER AXIS — `lanesIn` with the two axes swapped.
+ *
+ * `lanesOf` divides the flow's own axis by its own pitch; this divides the CROSS axis by the cross
+ * pitch, which for `FLOW_COLUMNS` is the width over `pitchW` and for `FLOW_GRID` the viewport's
+ * height over `pitchH`. The `- PAD * 2 + CELL_GAP` is `lanesOf`'s own term and not a second rule:
+ * the last cell in a run needs no gutter after it.
+ *
+ * `rows` HAS NO SECOND AXIS, so it answers one run — the same shape `cellAtPoint` answers `null`
+ * for and `arrangeable()` refuses.
+ */
+const runsIn = (view, wCss, hCss) => {
+  if (view.flow === FLOW_ROWS) return 1;
+  const box = viewBox(wCss, hCss);
+  const { pitchW, pitchH } = lanesOf(view, box);
+  const across = view.flow === FLOW_COLUMNS ? box.w : box.h;
+  const pitch = view.flow === FLOW_COLUMNS ? pitchW : pitchH;
+  return Math.max(1, Math.floor((across - PAD * 2 + CELL_GAP) / pitch));
+};
+
+/**
+ * THE GRID AN ARRANGEMENT MAY USE: the lanes a window has, and every run a DROP CAN REACH.
  *
  * THE RUN BOUND IS `ceil(n / lanes)` AND THAT IS THE WHOLE REASON AN ARRANGED FOLDER STAYS
  * REACHABLE. `src/wm/desktop.mjs` bounds its grid by the VIEWPORT, and an icon past the last cell
@@ -1215,11 +1249,28 @@ const lanesIn = (view, wCss, hCss) => lanesOf(view, viewBox(wCss, hCss)).lanes;
  * answer for an arranged view without being told about it, and no cell is outside what the scroll
  * can reach.
  *
+ * AND THAT BOUND ALONE TOOK 15 OF A DESKTOP'S 16 COLUMNS AWAY, WHICH IS WHY `fills` EXISTS. A view
+ * that FILLS its window has no content past the viewport to scroll to, so the listing's own run
+ * count is not what a drop can reach — it is the only thing a drop is ALLOWED to reach, and on a
+ * four-icon desktop that is one column of a sixteen-column wallpaper. MEASURED on the bare URL at
+ * 1400x980 / dpr 2 before this term existed: `gridOf(desktop, 4, 1400, 913)` answered
+ * `{lanes: 11, runs: 1}`, `cellAtPoint` at the release point 630,502 answered `{lane: 5, run: 0}`,
+ * and a drag of `Programs` released there landed in `{lane: 6, run: 0}` — the pointer's row of the
+ * FIRST column, 45% of the desktop away from where it was dropped. A reader reported it as "i can't
+ * really move files in the desktop in grid like manner", and it had nothing to do with the two
+ * arrangement paths: `Home`, which publishes no data object, was clamped into the same column.
+ *
+ * THE MAXIMUM AND NOT THE FITTED COUNT, because `lanes * runs >= n` is what `arrangeCells` and
+ * `nearestFreeCell` both rest on — a desktop holding more icons than fit on screen still owes every
+ * one of them a cell. So the bound is "on screen, or reachable by the scroll", and the two arms are
+ * the two ways a cell can be reached.
+ *
  * At least one run, because an empty listing still has a grid a drop can be quantized into.
  */
 const gridOf = (view, n, wCss, hCss) => {
   const lanes = lanesIn(view, wCss, hCss);
-  return { lanes, runs: Math.max(1, Math.ceil(Math.max(0, n) / lanes)) };
+  const dense = Math.ceil(Math.max(0, n) / lanes);
+  return { lanes, runs: Math.max(1, dense, view.fills ? runsIn(view, wCss, hCss) : 0) };
 };
 
 /** A cell's key, for the occupancy sets below. ONE spelling, because two of them is two opinions
@@ -1305,8 +1356,8 @@ const cellAtPoint = (view, xCss, yCss, scroll, wCss, hCss, n) => {
  *
  * A FULL GRID KEEPS THE ASKED-FOR CELL, because refusing the drop loses the gesture and there is no
  * free square to honour it with. That arm is a property of this function rather than a state the
- * drop gesture can reach: `gridOf` sizes the grid to the listing, so `lanes * runs >= n` and one
- * cell is always free — the item being moved has just vacated its own.
+ * drop gesture can reach: `gridOf` never sizes the grid below the listing, so `lanes * runs >= n`
+ * and one cell is always free — the item being moved has just vacated its own.
  */
 const nearestFreeCell = (want, taken, grid) => {
   if (!taken.has(cellKey(want))) return want;

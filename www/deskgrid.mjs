@@ -113,8 +113,11 @@ const BANDS = (FILES_METRICS.VIEW_TOP + FILES_METRICS.FOOT_H)
  *
  * `wCss` COMES OUT OF THE CLIP AND `hCss` OFF THE CANVAS, so both are the numbers the program is
  * laying out in rather than the frame's box less an inset a page worked out. `n` is the item count,
- * which is what bounds the runs — `gridOf` sizes the grid to the LISTING, so an arrangement is a
- * permutation of the auto layout's own cells and no cell is outside what a scroll can reach.
+ * which is one of the two things that bound the runs: `gridOf` takes the larger of the LISTING's run
+ * count and — for a view that `fills` its window, which the desktop's does — the runs that FIT. So
+ * the grid is the whole wallpaper rather than the one column four icons need, and no cell is
+ * off screen. `n` is still passed because it is the arm that wins once a desktop holds more icons
+ * than fit, and `lanes * runs >= n` is what the arrangement rests on.
  *
  * `hCss + BANDS` IS THE SAME CORRECTION AT THE OTHER END. `viewBox` takes the bands OFF the client
  * height before `lanesIn` divides by the pitch, and a desktop has no bands to take off — so the
@@ -145,9 +148,11 @@ export function allCells(geom) {
   return cells;
 }
 
-/** One cell's rectangle, CSS px, through the program's own `cellBox`. SCROLL IS ZERO: a desktop
- *  does not scroll — `gridOf` bounds the runs by the listing, so every cell is on screen — and a
- *  caller whose grid DOES scroll must pass its own offset rather than have one assumed here. */
+/** One cell's rectangle, CSS px, through the program's own `cellBox`. SCROLL IS ZERO, AND THAT IS
+ *  AN ASSUMPTION WITH A CONDITION: the desktop's grid runs to whichever is larger of the cells that
+ *  FIT and the cells the LISTING needs (`gridOf`), so every cell is on screen for as long as the
+ *  icons fit on screen — and a desktop holding more than that has cells a scroll would be needed to
+ *  reach. A caller whose grid DOES scroll must pass its own offset rather than have one assumed. */
 export function boxOf(geom, cell, scroll = 0) {
   const b = FILES_METRICS.cellBox(geom.view, cell, scroll, geom.wCss, geom.h);
   // THE ONE PLACE THE CORRECTION IS APPLIED, so every reader of a cell's rectangle gets it and

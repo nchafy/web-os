@@ -487,7 +487,21 @@ export function styleSheet() {
   background: ${additive(ADDITIVE_ALPHA * INACTIVE_COLOR_SCALE)};
 }
 
-.aero-desktop .drag-image {
+/* THE DRAG CHIP IS NOT SCOPED TO .aero-desktop, AND THAT IS NOT AN OVERSIGHT CORRECTED THE LAZY
+   WAY. install() puts that class on the DESKTOP ELEMENT, and WinHost's #dragBegan appends the chip
+   to document.body -- so the chip is the desktop's SIBLING and a descendant selector never matched
+   it. Measured: dragme.txt drew an 84x21 box with no padding, unstyled text following the cursor,
+   and an empty name drew 0x0. Scoping by the SHEET is what keeps it Aero's: this stylesheet exists
+   only on the pages that call install(), and www/m10.html -- the one page carrying a .drag-image
+   rule of its own -- is not one of them (grep -c aero www/m10.html -> 0), so there is no selector
+   to collide with. Appending the chip inside the desktop instead would be the other fix and is
+   worse: position:fixed is relative to the viewport only while no ancestor establishes a containing
+   block, and the desktop is exactly the element this file keeps adding effects to.
+
+   NO BACKTICK MAY APPEAR IN THIS COMMENT. It sits inside styleSheet()'s template literal, so one
+   closes the string -- which is how the first version of this comment stopped the whole desktop
+   booting, with node --check naming the line. */
+.drag-image {
   font: ${FONT_PX}px/1.3 ${UI_FONT};
   padding: 3px 7px; border-radius: 3px;
   background: rgba(16,38,62,.82); color: #eaf4ff;

@@ -185,6 +185,21 @@ bench/
                   18 and exits 1**: `the pixels are the logo's` samples two px inside the op's
                   origin and the plate-centred blit is not there — see `MILESTONES.md` M23 §What is
                   owed. `firefox-files.py` is the eight-clause gate in Firefox
+  m26-dragname/   WHAT FOLLOWS THE CURSOR WHEN A READER DRAGS A FILE? `probe.py` drives the LANDING
+                  desktop, creates its own fixture at a real prompt and reads `[data-drag-image]`'s
+                  TEXT and its COMPUTED STYLE mid-gesture — the chip read `obj 5` and nothing
+                  anywhere asserted its words, only that one was up. Three controls, each scored
+                  against a declared subset: `obj-id-label` restores the id, `no-kernel-name` drops
+                  the field from the kernel's post and HOLDS `theChipIsTheKernelsOwnWords` — the
+                  clause that makes D39's division assertable — and `undressed-chip` puts the
+                  `.aero-desktop ` ancestor back on the chip's rule, which the chip can NEVER match
+                  (336). THAT SECOND DEFECT WAS FOUND BY A CONTROL SCORING ITSELF: a nameless chip
+                  was DECLARED to be a blank pill and measured `{w: 0, h: 0}`. The dressing clause is
+                  a computed style and never a box size, because the UNDRESSED box is the LARGER —
+                  84x21 of inherited monospace against 76x22 of Segoe UI. `--prove-failure` runs the
+                  three ONE AT A TIME, because served together one writes words over another's
+                  absence. `probe.mjs` is `dragLabel` under plain node: 8 clauses, three separate
+                  no-path shapes, none of which the product can reach
 mockups/
   milestones.html   what is on screen at each milestone (M0-M14, D0-D8)
   learning-mode.html the three learning-page types + the coverage matrix

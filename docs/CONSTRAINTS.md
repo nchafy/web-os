@@ -3869,3 +3869,40 @@ are SwiftShader at 60 Hz, not Aero**, and are quoted only as ratios at equal are
     figure reads `>999`, which says the figure left the scale where a clamp to `100.0` would assert
     saturation. This kernel services syscalls on one thread, so above 100% is a measurement fault
     and never a busy system; hiding it would hide the fault.
+
+335. **A DESKTOP'S ARRANGEMENT GRID IS BOUNDED BY ITS VIEWPORT AS WELL AS BY ITS LISTING, AND THE
+    LISTING BOUND ALONE TOOK FIFTEEN OF SIXTEEN COLUMNS AWAY.** `gridOf` in `src/bin/files.mjs`
+    bounded an arranged grid's runs by `ceil(n / lanes)`, which is right for a FOLDER — everything
+    past the listing is scrolled-to space — and is a CEILING rather than a floor for a window with
+    no space past its own edges. A desktop's `run` is its COLUMN (`DESKTOP_VIEW` is `FLOW_COLUMNS`,
+    so `lane` fills downwards), so four icons gave `runs: 1` and `cellAtPoint` clamped every release
+    into the icon column. Measured on the bare URL, Chrome headless, 2026-12-08: with the bound
+    restored (`--control desktop-one-column`) a drag of `Programs` AIMED at `{lane: 9, run: 0}` of a
+    `{lanes: 10, runs: 1}` grid was released at **x = 46** — the icon column — and `gridOf` with the
+    fix answers `{lanes: 9, runs: 16}` where the same call answered `runs: 1`. **IT WAS NEVER ABOUT
+    WHICH OF THE TWO ARRANGEMENT PATHS RAN**: `Home`, which publishes no data object, was clamped
+    into the same column by the same arithmetic as `Programs`, which publishes one — so the first
+    reading of the report, that an icon with bytes could not be arranged, was FALSIFIED by the
+    measurement that was supposed to confirm it. Reported as "i can't really move files in the
+    desktop in grid like manner", with `bench/m26-desktop/probe.py` **15 of 15 through it**, because
+    its one arrangement clause aims at the FIRST free cell and that cell is inside run 0.
+    `DESKTOP_VIEW.fills` is the difference as data and the bound is the larger of the two, so every
+    cell is on screen OR reachable by the scroll and `lanes * runs >= n` still holds. No other view
+    moved: `medium` at 470x570 / n=13 is still `{lanes: 4, runs: 4}` and `large` still `{runs: 5}`.
+
+336. **A DRAG IMAGE APPENDED TO `document.body` CANNOT MATCH A RULE SCOPED TO THE DESKTOP, SO THE
+    CHIP A READER DRAGS WAS UNSTYLED TEXT.** `src/wm/aero.mjs` carried `.aero-desktop .drag-image`
+    while `install` puts that class on the DESKTOP ELEMENT and `WinHost`'s `#dragBegan` appends the
+    chip to `document.body` — making the chip the desktop's SIBLING, which no descendant selector
+    reaches. Measured: dressed, `dragme.txt` draws a 76x22 box with `background rgba(16,38,62,.82)`,
+    a 1 px light ring, `padding 3px 7px` and 12 px Segoe UI; undressed, an 84x21 box with
+    `rgba(0, 0, 0, 0)`, `box-shadow: none`, `0px` padding and the page's inherited 14 px monospace.
+    **THE UNDRESSED BOX IS THE LARGER OF THE TWO**, so a clause asserting the chip's SIZE passes on a
+    coincidence and the reading must be a computed style. Scoping by the SHEET is what keeps the rule
+    Aero's: it exists only on the pages that call `install`, and `www/m10.html` — the one page with a
+    `.drag-image` rule of its own — is not one of them. Appending the chip inside the desktop is the
+    other fix and is worse: `position: fixed` is viewport-relative only while no ancestor establishes
+    a containing block. **FOUND BY A CONTROL SCORING ITS OWN DECLARATION**: `--control
+    no-kernel-name` declared that a nameless chip would still be a blank pill, and the run measured
+    `{w: 0, h: 0}`. `bench/m26-dragname/probe.py --control undressed-chip` is the defect as a world,
+    4 of 5, moving `theChipIsDressed` alone while both name clauses hold.

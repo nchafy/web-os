@@ -595,7 +595,8 @@ export async function stageDesktop(opts = {}) {
     }
   };
   /**
-   * M26. AN EMPTY SQUARE TO DRAG AN ICON ONTO — `{cell, at}` or `{error}`.
+   * M26. EVERY EMPTY SQUARE AN ICON CAN BE DRAGGED ONTO — `{cells: [{cell, at}], grid, names}` or
+   * `{error}`.
    *
    * ONE PUBLISHED AIM, FOR `deskAimAt`'s OWN REASON: a driver that worked a free cell out from an
    * icon's rect and a pitch it differenced itself is a second copy of the grid's arithmetic, and it
@@ -604,30 +605,44 @@ export async function stageDesktop(opts = {}) {
    * and never "the index is past the listing" — an arrangement is a permutation of the auto
    * layout's own cells (constraint 322), so a cell can be free at a low slot.
    *
-   * THE FIRST FREE CELL IN SLOT ORDER, which is a CHOICE and the caller is told which one it got:
-   * a clause asserting where a drop landed must compare against the cell it aimed at, so the aim
-   * has to be nameable. `{error}` and never a throw, for `deskAimAt`'s measured reason.
+   * THE WHOLE LIST AND NOT ONE CELL, BECAUSE THE TWO ENDS OF IT ARE DIFFERENT QUESTIONS. The FIRST
+   * free cell is one lane from the icon column and reaches every arrangement clause that only needs
+   * the icon to move; the LAST is the far corner of the wallpaper, which is the only aim that can
+   * tell "an icon can be placed" from "an icon can be placed in the first column" — the whole of
+   * what `DESKTOP_VIEW.fills` is about. `grid` rides the answer so a clause that found no cell it
+   * could use can say what the grid offered instead of reporting an aim that failed.
+   *
+   * IN SLOT ORDER, which is a CHOICE and the caller is told which cell it got: a clause asserting
+   * where a drop landed must compare against the cell it aimed at, so the aim has to be nameable.
+   * `{error}` and never a throw, for `deskAimAt`'s measured reason.
    */
-  report.deskFreeCell = () => {
+  report.deskFreeCells = () => {
     if (!deskEntry || !deskEntry.surface) return { error: "no surfaced desktop window" };
     try {
       const geom = deskGeomOf(deskEntry);
       const names = namesOf(deskEntry, geom);
+      const grid = { lanes: geom.lanes, runs: geom.runs };
       const taken = new Set(names
         .map((n) => cellOfItem(deskEntry, geom, n))
         .filter(Boolean)
         .map((c) => FILES_METRICS.cellKey(c)));
-      const cell = allCells(geom).find((c) => !taken.has(FILES_METRICS.cellKey(c)));
-      if (!cell) {
-        return {
-          error: `every cell of the ${geom.lanes}x${geom.runs} grid holds an icon`,
-          names,
-        };
+      const cells = allCells(geom)
+        .filter((c) => !taken.has(FILES_METRICS.cellKey(c)))
+        .map((cell) => ({ cell, at: cellMid(deskEntry, geom, cell, "an empty desktop cell") }));
+      if (!cells.length) {
+        return { error: `every cell of the ${geom.lanes}x${geom.runs} grid holds an icon`, grid, names };
       }
-      return { cell, at: cellMid(deskEntry, geom, cell, "an empty desktop cell"), names };
+      return { cells, grid, names };
     } catch (error) {
       return { error: String((error && error.message) || error) };
     }
+  };
+  /** THE FIRST FREE SQUARE — `{cell, at}` or `{error}`. `deskFreeCells`' head, because two aims
+   *  that found "a free cell" by two scans would be two opinions about which squares are free. */
+  report.deskFreeCell = () => {
+    const got = report.deskFreeCells();
+    if (got.error) return got;
+    return { cell: got.cells[0].cell, at: got.cells[0].at, names: got.names };
   };
   /** WHICH ICONS ARE SELECTED, by name — the drawn marks, not a DOM class. See `markedCells`. */
   report.deskSelected = () => {

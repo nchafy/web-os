@@ -53,8 +53,32 @@ WHAT EACH CONTROL MOVES, DECLARED HERE AND SCORED BY THE RUN (`docs/PRACTICES.md
                           `theArrangementSurvivedARelist` ALONE, and that is the whole point: every
                           other clause here — the icons, the wallpaper, the poll, the survival of
                           the refused drag — is GREEN in that world, which is exactly how the defect
-                          shipped.
-  --prove-failure         all six at once, so the run MUST report nine failures.
+                          shipped. SECTION 8's THREE CLAUSES ARE GREEN IN IT TOO, and that is the
+                          control saying there are two arrangement paths: `dragged` IS set for a
+                          row with bytes, so this world takes nothing from the published one.
+  --control desktop-one-column
+                          `gridOf` bounds the desktop's runs by the LISTING alone, which is what
+                          shipped: four icons need one run, so the arrangement grid is ONE COLUMN
+                          and `cellAtPoint` clamps every release into it. MOVES
+                          `theIconTookTheFarCell` and `theFarPlacementSurvivedARelist` ALONE —
+                          section 7's two clauses stay GREEN beside them, because the FIRST free
+                          cell is inside run 0 and is reachable in a grid that has only run 0. That
+                          is exactly how the defect survived a probe written for the other half of
+                          the same gesture.
+  --prove-failure         all seven at once, so the run MUST report twelve failures.
+
+  7. AND AN ICON COULD NOT LEAVE THE ICON COLUMN, which is what the owner reported as "i can't
+     really move files in the desktop in grid like manner" and which section 7 above was green
+     through. `gridOf` bounded the arrangement grid's runs by the LISTING — correct for a folder,
+     where everything past the listing is scrolled-to space — and a desktop's run is its COLUMN, so
+     four icons meant ONE column of a sixteen-column wallpaper and `cellAtPoint` clamped every
+     release into it. MEASURED on the bare URL before the fix, at 1400x980 / dpr 2:
+     `gridOf(desktop, 4, 1400, 913)` -> `{lanes: 11, runs: 1}`, a release at 630,502 quantized to
+     `{lane: 5, run: 0}`, and a drag of `Programs` released there landed in `{lane: 6, run: 0}` —
+     45% of the desktop from where it was dropped, with `host.stats.drags` +1 and the kernel
+     reporting `{effect: 2, target: 2, why: 'drop'}`. IT WAS NOT ABOUT BYTES: `Home`, which
+     publishes no data object, was clamped into the same column by the same arithmetic. Section 8
+     is that gesture and `--control desktop-one-column` is the world.
 
 M26b ADDED THE LAST THREE CONTROLS AND NONE OF THEM IS A PRODUCT FLAG, which is deliberate: each
 restores ONE line of a shipped defect, so the control is a patched copy of the tree
@@ -168,6 +192,57 @@ DRAG_FROM = "Home"
 #: that did not have to move proves nothing.
 CLICK_AFTER = "Computer"
 
+#: THE ICON SECTION 8 DRAGS, AND IT HAS BYTES ON PURPOSE — the opposite of `DRAG_FROM` and for the
+#: same kind of reason. `Programs` is a `.desktop` launcher, so `std.formatForPath` gives it
+#: `DOBJ_TEXT`, `startDrag` PUBLISHES a data object, and the arrangement is taken from the kernel's
+#: `WEV_DROP` rather than from the pointer release. That is the second of the two paths in
+#: `src/bin/files.mjs`, and nothing in this probe reached it before — `theDroppedIconHadBytesToOffer`
+#: asserts the precondition rather than trusting this comment.
+DRAG_WITH_BYTES = "Programs"
+
+#: THE FURTHEST FREE SQUARE A POINTER CAN ACTUALLY REACH — `{cell, at, grid, free, bare, outside}`
+#: or `{error}`.
+#:
+#: THE CELLS ARE THE PAGE'S PUBLISHED AIMS and never a pitch this script differenced: `deskFreeCells`
+#: is the program's own grid read back off what it drew (`www/deskgrid.mjs`), which is the rule
+#: `deskAimAt` is published under. What this adds is the one thing a published aim cannot know —
+#: REACHABILITY: `www/shell.mjs` stages windows on this desktop and a release over one is a drop on
+#: somebody else, so `elementFromPoint` filters them, the same test `BARE` uses.
+#:
+#: THE LAST FREE CELL IN SLOT ORDER AND NOT THE FIRST, which is the whole difference from section 7.
+#: A desktop's `run` is its COLUMN — `DESKTOP_VIEW` is `FLOW_COLUMNS`, so `lane` is the axis that
+#: fills first and runs DOWN — and run 0 is the icon column. `deskFreeCell`'s first cell is one lane
+#: below the icons and inside run 0, so a clause aimed there is green whether or not any other
+#: column exists. The last cell is the far corner of the wallpaper.
+#:
+#: `outside` IS REPORTED AND NOT REQUIRED, so the drag happens in BOTH worlds. A grid with one
+#: column still has a last free cell, which is what keeps `theDroppedIconHadBytesToOffer` measurable
+#: there: the drag still publishes and the icon still moves, and what it cannot do is leave the
+#: column. `grid` rides the answer so that world reads `{lanes: 9, runs: 1}` — the defect as a
+#: measurement rather than as an aim that merely failed.
+FAR_CELL = r"""(() => {
+  const I = globalThis.INDEX
+  const shell = I && I.shell
+  const entry = shell && shell.desktopEntry ? shell.desktopEntry() : null
+  if (!entry || !entry.surface) return { error: 'no surfaced desktop window' }
+  const got = I.deskFreeCells ? I.deskFreeCells() : { error: 'no deskFreeCells aim on the page' }
+  if (got.error) return { error: got.error, grid: got.grid || null }
+  const el = entry.surface.el
+  const open = got.cells.filter((c) => document.elementFromPoint(c.at.x, c.at.y) === el)
+  if (!open.length) {
+    return {
+      error: `no free cell of the ${got.grid.lanes}x${got.grid.runs} grid is reachable: `
+        + `${got.cells.length} are free and a window is over every one of them`,
+      grid: got.grid,
+      free: got.cells.length,
+      bare: 0,
+    }
+  }
+  const pick = open[open.length - 1]
+  return { cell: pick.cell, at: pick.at, grid: got.grid, outside: pick.cell.run > 0,
+           free: got.cells.length, bare: open.length }
+})()"""
+
 #: The one line in `www/shell.mjs` that decides the desktop process's argv. The controls below
 #: rewrite it, and the rewrite is asserted to have happened — a patch that silently missed is a
 #: control that proved nothing, which is the harness-honesty rule CLAUDE.md states.
@@ -203,6 +278,15 @@ PATCHES: dict[str, tuple[str, str, str]] = {
         "src/bin/files.mjs",
         "    if (!arrangeable() || !name) return false;",
         "    if (!arrangeable() || !name || !dragged) return false;",
+    ),
+    # THE GRID BOUNDED BY THE LISTING ALONE, in one line: four icons need one run, so the desktop's
+    # arrangement grid is ONE COLUMN and `cellAtPoint` clamps every release into it. It is the
+    # defect as it shipped and not an approximation — this is the expression `DESKTOP_VIEW.fills`
+    # was added to, with the `fills` arm removed.
+    "desktop-one-column": (
+        "src/bin/files.mjs",
+        "  return { lanes, runs: Math.max(1, dense, view.fills ? runsIn(view, wCss, hCss) : 0) };",
+        "  return { lanes, runs: Math.max(1, dense) };",
     ),
 }
 
@@ -891,6 +975,90 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
                 # CLEANED UP, for the reason section 5 is: this probe drives the SHARED session
                 # tree, so a file left behind is a row every later run has to tolerate.
                 arr["cleanup"] = " ".join((typed(page, f"rm {desk}/{tag2}") or "").split())
+
+            # ---- 8: AN ICON WITH BYTES, PUT IN A SQUARE THAT IS NOT IN THE ICON COLUMN ----
+            #
+            # IT IS TWO THINGS SECTION 7 CANNOT SAY, AND BOTH WERE DEFECTS NOBODY HERE COULD SEE.
+            #
+            # THE OTHER PATH. `Home` publishes no data object, so its arrangement is taken from the
+            # RELEASE; a `.desktop` launcher publishes one, so its arrangement is taken from the
+            # kernel's `WEV_DROP`. Two branches of `src/bin/files.mjs`, and section 7 drives one of
+            # them. `theDroppedIconHadBytesToOffer` is the precondition that says which — the
+            # mirror of `theDraggedIconHasNoBytesToOffer` above, and it is why
+            # `--control arrange-needs-bytes` moves section 7's clauses and NOT these.
+            #
+            # THE OTHER COLUMN, WHICH IS THE ONE A READER REPORTED. "i can't really move files in
+            # the desktop in grid like manner": every drop landed in the first column, because
+            # `gridOf` bounded the runs by the LISTING and four icons need one run — so
+            # `cellAtPoint` clamped `run` to 0 and 15 of a 16-column wallpaper could not be dropped
+            # on at all. MEASURED on the bare URL before the fix: a release at 630,502 — 45% across
+            # the desktop — landed `Programs` in `{lane: 6, run: 0}`, and `Home` in the same column
+            # beside it. Section 7 aims at the FIRST free cell, which is one lane below the icon
+            # column and inside run 0, so it was green through the whole of it.
+            far = page.evaluate(FAR_CELL) or {}
+            put: dict = {"icon": DRAG_WITH_BYTES, "aim": far.get("cell"),
+                         "grid": far.get("grid"), "at": far.get("at"),
+                         "outsideTheIconColumn": far.get("outside"),
+                         "bareCells": far.get("bare"), "freeCells": far.get("free")}
+            out["readings"]["farPlacement"] = put
+            was = page.evaluate(
+                f"globalThis.INDEX.deskAimAt({json.dumps(DRAG_WITH_BYTES)})") or {}
+            put["was"] = was.get("cell")
+            pre = page.evaluate(AFTER_DRAG) or {}
+            # A MISSING AIM SCORES THESE RED AND DOES NOT END THE RUN, which is section 7's rule:
+            # `--control fatal-refusal` has killed the desktop process by here, and reporting CANNOT
+            # MEASURE would take that control's declared clauses away with it.
+            if far.get("error") or was.get("error") or not was.get("at"):
+                put["error"] = (f"{far.get('error') or ''} {was.get('error') or ''}").strip()
+                out["clauses"]["theDroppedIconHadBytesToOffer"] = False
+                out["clauses"]["theIconTookTheFarCell"] = False
+                out["clauses"]["theFarPlacementSurvivedARelist"] = False
+            else:
+                drag(page, was["at"], far["at"])
+                settle(page, 1800)
+                post = page.evaluate(AFTER_DRAG) or {}
+                landed = page.evaluate(
+                    f"globalThis.INDEX.deskAimAt({json.dumps(DRAG_WITH_BYTES)})") or {}
+                put["landed"] = landed.get("cell")
+                put["drags"] = [pre.get("drags"), post.get("drags")]
+                # THE KERNEL OPENED A SESSION FOR THIS GESTURE, which is what says the arrangement
+                # came off the published path. Asserted rather than trusted, for the reason the
+                # symlink precondition above is: a `.desktop` row that stopped offering a format
+                # would make the two clauses below readings of the OTHER branch, silently.
+                out["clauses"]["theDroppedIconHadBytesToOffer"] = (
+                    int(post.get("drags") or 0) == int(pre.get("drags") or 0) + 1)
+                # THE CELL IT WAS AIMED AT, AND THAT CELL OUTSIDE THE ICON COLUMN. Both halves, in
+                # one clause, because either alone passes for the defect: "it took the cell it was
+                # aimed at" is true of a one-column grid whose only aim is in run 0, and "the grid
+                # has a second column" says nothing about where a drop lands. A clause that
+                # accepted "it moved somewhere" would pass for the clamp itself.
+                out["clauses"]["theIconTookTheFarCell"] = bool(far.get("outside")) and bool(
+                    landed.get("cell")) and landed["cell"] == far["cell"]
+                # ---- AND STILL THERE AFTER A RE-LIST -------------------------------------
+                # Section 7's trigger and section 7's reason: an arrangement is keyed by NAME, and
+                # what can break that is a listing which renumbers every row (constraint 322).
+                tag3 = f"m26-far-{int(time.time()) % 100000}.txt"
+                refocus = focus_prompt(page)
+                put["promptAt"] = refocus
+                if refocus.get("error"):
+                    out["fatal"] = f"the prompt could not be refocused: {refocus['error']}"
+                    return out
+                typed(page, f"touch {desk}/{tag3}")
+                deadline = time.time() + 12
+                while time.time() < deadline:
+                    if tag3 in (page.evaluate("globalThis.INDEX.deskText()") or []):
+                        break
+                    time.sleep(0.4)
+                settle(page, 600)
+                again2 = page.evaluate(
+                    f"globalThis.INDEX.deskAimAt({json.dumps(DRAG_WITH_BYTES)})") or {}
+                put["afterRelist"] = again2.get("cell")
+                put["relisted"] = tag3 in (
+                    page.evaluate("globalThis.INDEX.deskText()") or [])
+                out["clauses"]["theFarPlacementSurvivedARelist"] = bool(
+                    far.get("outside")) and bool(put["relisted"]) and bool(
+                    again2.get("cell")) and again2["cell"] == far["cell"]
+                put["cleanup"] = " ".join((typed(page, f"rm {desk}/{tag3}") or "").split())
     finally:
         httpd.shutdown()
     return out
@@ -916,7 +1084,10 @@ MOVES = {
     # `touchedFileAppears` alone and the run scored `CONTROL DID NOT MOVE WHAT IT DECLARES`. That is
     # not a weakening of this control's narrowness — the clause it took is one whose mechanism is
     # the poll, which is what this control removes.
-    "no-dir-poll": {"touchedFileAppears", "theArrangementSurvivedARelist"},
+    # AND `theFarPlacementSurvivedARelist` FOR THE SAME REASON AS SECTION 7's: the poll is the only
+    # re-list either clause can trigger.
+    "no-dir-poll": {"touchedFileAppears", "theArrangementSurvivedARelist",
+                    "theFarPlacementSurvivedARelist"},
     # NEITHER MOVES `theWallpaperIsNotFlat`: that clause is about `#desktop`'s own gradient, read
     # with the desktop frame hidden, which no control here touches. It is the PRECONDITION that
     # makes the agreement clause mean something (constraint 50), declared as one.
@@ -927,13 +1098,26 @@ MOVES = {
     # tolerated: a control whose subset is "and then everything" names nothing, and the ordering
     # note above section 6 is why only THIS control has that shape.
     "fatal-refusal": {"theDesktopSurvivesARefusedDrag", "theDesktopStillTakesInput",
-                      "theDraggedIconTookTheEmptyCell", "theArrangementSurvivedARelist"},
+                      "theDraggedIconTookTheEmptyCell", "theArrangementSurvivedARelist",
+                      "theDroppedIconHadBytesToOffer", "theIconTookTheFarCell",
+                      "theFarPlacementSurvivedARelist"},
     # THE NARROW ONE, AND ITS NARROWNESS IS THE FINDING. The arrangement back on the data path moves
     # exactly the two clauses about an icon going where it was put; the icons, the wallpaper, the
     # poll, the home and the survival of a refused drag are all GREEN beside it, which is the shape
     # the defect shipped in and the reason no existing clause caught it.
+    # THE NARROWNESS IS ALSO WHAT TELLS THE TWO PATHS APART, and section 8 is what makes that
+    # readable. `dragged` is set by a `startDrag` that PUBLISHED, so a `.desktop` row is unaffected
+    # by this world: section 8's three clauses stay GREEN here while section 7's two turn. A control
+    # that moved both pairs would be a control that could not say there are two branches.
     "arrange-needs-bytes": {"theDraggedIconTookTheEmptyCell",
                             "theArrangementSurvivedARelist"},
+    # THE ONE-COLUMN WORLD, AND IT IS THE MIRROR OF THE LINE ABOVE. It moves section 8's two
+    # placement clauses and leaves section 7's green, because the FIRST free cell is inside run 0
+    # and so is reachable in a grid that has only run 0 — which is exactly how the defect survived a
+    # probe written to catch the other half of the same gesture.
+    # `theDroppedIconHadBytesToOffer` HOLDS: the drag still publishes, the kernel still delivers the
+    # drop, and the icon still moves. What it cannot do is leave the column.
+    "desktop-one-column": {"theIconTookTheFarCell", "theFarPlacementSurvivedARelist"},
 }
 
 FLAG_OF = {"no-icon-art": "--no-icon-art", "no-dir-poll": "--no-dir-poll"}
@@ -962,7 +1146,7 @@ def main(argv=None) -> int:
                     help="serve a patched copy of the tree; repeatable. WHAT EACH MOVES is "
                          "`MOVES` at the bottom of this file, and the module docstring says why")
     ap.add_argument("--prove-failure", action="store_true",
-                    help="every control at once; the run MUST report nine failures")
+                    help="every control at once; the run MUST report twelve failures")
     args = ap.parse_args(argv)
 
     names = tuple(sorted(set(args.control))) if args.control else ()
@@ -993,6 +1177,7 @@ def main(argv=None) -> int:
     print(f"  after  {json.dumps(r.get('afterDrag'))}")
     print(f"  then a press on {CLICK_AFTER} selected {json.dumps(r.get('selectedAfter'))}")
     print(f"arrange  {json.dumps(r.get('arrange'))}")
+    print(f"far      {json.dumps(r.get('farPlacement'))}")
     if out.get("served"):
         print(f"served patched: {', '.join(out['served'])}")
 

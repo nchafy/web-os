@@ -34,6 +34,7 @@ import {
   WEV_DRAG_ENTER, WEV_DRAG_LEAVE, WEV_DROP, WEV_DRAG_DONE,
   fmtBit, fmtsOf, fmtName,
 } from "../abi.mjs";
+import { basename } from "../fs/vfs.mjs";
 
 /** Injected at boot, never imported: `kernel.mjs` imports this file and the reverse is a cycle.
  *  The shape `pipe.mjs`, `pty.mjs` and `wins.mjs` all take. `K.wins()` is a GETTER, because the
@@ -67,6 +68,40 @@ let dropReaches = true;
 
 export function setDropReaches(on) {
   dropReaches = !!on;
+}
+
+/**
+ * THE WORDS A DRAG IMAGE SHOWS, derived from an object's own `DOBJ_PATHS` payload.
+ *
+ * IT IS DERIVED HERE AND NOWHERE ELSE, and that is the division rather than a convenience. The
+ * payload is kernel-owned and reached by fd (constraints 240, 241), so the page — which is not a
+ * process and holds no fd — has no route to it at all; and a page that named the file itself would
+ * be deciding what a gesture carries, which is what constraint 226 forbids. The kernel already
+ * reads a payload to validate `DL_BLIT` with `decodeBitmap`, so reading one here adds no capability
+ * to anything. `src/wm/winhost.mjs` draws the string and supplies no name of its own — a fallback
+ * there would be the page inventing a fact about a payload it cannot see.
+ *
+ * AN OBJECT WITH NO PATH LIST HAS NO NAME, and the answer is the empty string rather than a format
+ * word. `"paths"` or `"text"` following the cursor is a claim about an ENCODING and not about what
+ * the reader picked up — the same category of answer as `obj 5`, which is the defect this replaces.
+ * The page keeps drawing its chip, so the gesture still shows it is live while claiming no name.
+ *
+ * IT IS TOTAL OVER A LIST BECAUSE THE PAYLOAD IS ONE. `DOBJ_PATHS` is NUL-separated with no
+ * trailing NUL (`src/abi.mjs`), and `src/bin/files.mjs` publishes several paths that way for a
+ * copy — so a second path is a shape of the payload and not a case invented for a caller that does
+ * not exist. `+N more` and not a bare count: a reader dragging two files is shown the one they
+ * pressed, which is the row their eye is on.
+ *
+ * `basename` is `src/fs/vfs.mjs`' — the one definition of a path's last component on this side of
+ * the boundary, and pure, so importing it keeps this file's reach unchanged.
+ */
+export function dragLabel(bytes) {
+  if (!bytes || bytes.length === 0) return "";
+  const paths = new TextDecoder().decode(bytes).split("\0").filter((p) => p.length > 0);
+  if (paths.length === 0) return "";
+  const first = basename(paths[0]);
+  if (paths.length === 1) return first;
+  return `${first} +${paths.length - 1} more`;
 }
 
 export class DataObj {
@@ -396,6 +431,9 @@ export class DataMgr {
     K.post({
       t: "win-drag", win: win.id, obj: obj.id, offer: obj.offer,
       formats: fmtsOf(obj.offer), effects: mask,
+      // THE NAME RIDES THE MESSAGE THE GESTURE ALREADY SENDS. The object is SEALED by the two lines
+      // above, so the payload this reads cannot change under the drag image (constraint 242).
+      name: dragLabel(obj.payload.get(DOBJ_PATHS)),
     });
     return 0;
   }

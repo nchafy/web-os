@@ -1566,12 +1566,20 @@ export class WinHost {
     });
   }
 
-  /** The kernel accepted a `dataobj_offer(DOBJ_WHERE_DRAG)`: a gesture is live. The drag image is
-   *  the page's, because a cursor is a picture and the kernel owns no pixels. */
+  /** The kernel accepted a `dataobj_offer(DOBJ_WHERE_DRAG)`: a gesture is live. The drag image's
+   *  PIXELS are the page's, because a cursor is a picture and the kernel owns none; its WORDS are
+   *  not, and that is `win_items`' division at a third moment (D39) — the kernel derives the name
+   *  from the payload it owns and this file draws it and decides nothing. */
   #dragBegan(m) {
     this.drag = {
       win: m.win | 0, obj: m.obj | 0, offer: m.offer | 0,
       formats: (m.formats || []).map(Number), effects: m.effects | 0,
+      /** THE WORDS, AS THE KERNEL DERIVED THEM, and `""` where it sent none. NOT a fallback: the
+       *  name comes from the object's `DOBJ_PATHS` payload, which is kernel-owned and reached by fd
+       *  (constraints 240, 241), so this file has no route to it and a name invented here would be
+       *  the page deciding what a gesture carries (constraint 226). An object with no path list has
+       *  no name and the chip below says nothing, which is the honest picture. */
+      name: typeof m.name === "string" ? m.name : "",
     };
     this.stats.drags += 1;
     if (!this.dragEl) {
@@ -1586,7 +1594,7 @@ export class WinHost {
       this.dragEl.style.zIndex = "9999";
       document.body.append(this.dragEl);
     }
-    this.dragEl.textContent = `obj ${this.drag.obj}`;
+    this.dragEl.textContent = this.drag.name;
     this.dragEl.hidden = false;
   }
 
