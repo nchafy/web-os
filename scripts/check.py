@@ -8151,13 +8151,17 @@ _M23_SHELL = (
     ("and every payload was released on exit", "everyPayloadWasReleasedOnExit", ("account",)),
     ("and every payload is the extent thumbFit names", "everyPayloadIsTheExtentThumbFitNames",
      ("account", "groundTruth")),
+    # `sampled` RIDES BOTH PIXEL CLAUSES because the sample set is taken at MORE THAN ONE READING
+    # and the failure is otherwise mute about which: a blit exists only for a row the window drew,
+    # so a listing that gained a directory can push a picture past the clip and empty a floor. One
+    # row per reading says which one was short - see www/m23.html's sampler header.
     ("and the drawn pixels are the payload's own", "theDrawnPixelsAreThePayloadsOwn",
-     ("thumbPixels",)),
+     ("thumbPixels", "sampled")),
     # TWO PICTURES AND ONE FILE: a PNG through the platform's decoder and an `.rgba` through
     # `decodeBitmap`, both asserted against the bytes `/src/share/logo.rgba` holds — which the
     # provider mount serves, so the page is not comparing two copies of an image.
     ("and the payload is the file's own pixels", "thePayloadIsTheFilesOwnPixels",
-     ("payloadVsFile",)),
+     ("payloadVsFile", "sampled")),
 )
 
 #: proof name -> its clause table, in the order the page runs them. Read by the body and by the

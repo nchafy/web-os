@@ -798,7 +798,7 @@ async function driveShell (k, host, gt) {
   const run = {
     dir: SHARE, view: OPEN_VIEW, gt: gt.why ? { why: gt.why } : { w: gt.w, h: gt.h, bytes: gt.bytes },
     opened: null, crumbs: [], crumbRuns: [], thumbs: [], flat: null,
-    payloads: null, thumbPixels: [], payloadVsFile: [],
+    payloads: null, thumbPixels: [], payloadVsFile: [], sampled: [],
     selected: null, searched: null, switched: null, navigated: null,
     account: null, scale: 0, client: null, why: '',
   }
@@ -892,11 +892,27 @@ async function driveShell (k, host, gt) {
    * weighted-mean kernel can change.
    *
    * The destination is the op's own and the extent is the payload's. Neither is this page's.
+   *
+   * AND THE SAMPLES ARE TAKEN AT MORE THAN ONE READING, WHICH IS A POSITION DEPENDENCE REMOVED
+   * RATHER THAN A SECOND OPINION. A blit exists for a row the window DREW, and the rows a window
+   * draws are the ones inside its clip — so a sample set taken only from the opening listing is a
+   * sample set the SORT ORDER can empty. Measured: with `/usr/doc` and `/usr/icons` moved under
+   * `/usr/share` (`bench/m31-fhs/probe.py --control doc-under-share` is the same move for `doc`
+   * alone), `doc` and `icons` sort between `archives` and `logo.png` — directories first — so the
+   * one lane-row this window opens with holds three FOLDERS, both pictures are past the clip, and
+   * `thumbPixels` came back 3 where the clause wants 12 while `payloadVsFile` came back EMPTY.
+   * That is `src/kernel/providerfs.mjs`'s own recorded incident, which cost `skel/` its place
+   * under `share/`, arriving a second time.
+   *
+   * SO THE SECOND READING IS THE LIST FILTERED BY `QUERY`, which names both pictures and nothing
+   * else (see `QUERY` above) — the row is NAMED and found rather than counted on to sort high,
+   * which is the shape `www/m10.html`'s `SHARE_ROWS.indexOf('logo.rgba')` already takes against
+   * the same hazard. The floors are untouched: it is the sample set that was made reachable, not
+   * the assertion that was lowered.
    */
-  const payloads = LAST_PAYLOADS.get(entry.id) || null
-  run.payloads = payloadRows(entry.id)
   run.thumbPixels = []
   run.payloadVsFile = []
+  run.sampled = []
   /* M26. NOT EVERY BLIT IS A THUMBNAIL ANY MORE, and this filter is the correction that fact
    * forced. `src/bin/files.mjs` now blits the TYPE ICON as real artwork out of `/usr/icons` in
    * every mode whose icon box is at least `FILES_METRICS.ICON_ART_MIN`, which Large icons is — so
@@ -915,31 +931,61 @@ async function driveShell (k, host, gt) {
     ? null
     : FILES_METRICS.thumbFit(gt.w, gt.h, FILES_METRICS.VIEW_BY_ID[OPEN_VIEW].icon, run.scale)
   run.artBlits = 0
-  for (const b of read().blits) {
-    const bytes = payloads ? payloads.get(b.fd) : null
-    const bmp = bytes ? decodeBitmap(bytes) : null
-    run.thumbs.push({ fd: b.fd, at: { x: b.x, y: b.y }, bytes: bytes ? bytes.length : 0,
-      w: bmp ? bmp.w : 0, h: bmp ? bmp.h : 0 })
-    if (!bmp) continue
-    /* THE PAYLOAD-AGAINST-CANVAS SAMPLES ARE TAKEN FOR EVERY BLIT, BEFORE ANY CLASSIFICATION,
-     * because they do not depend on the ground truth: `payloadSamples` reads the payload's OWN
-     * pixels and `pixelAt` reads where they landed, so the comparison is the renderer against the
-     * bytes it was handed. They used to sit under `isThumb`, which is false for every blit when
-     * `gt.why` is set — so an unreadable `/usr/share/logo.rgba` emptied `thumbPixels` and turned
-     * `theDrawnPixelsAreThePayloadsOwn` red over a file that clause never reads, while the printed
-     * diagnosis pointed at the artwork filter. An error path must name what failed. */
-    for (const p of payloadSamples(bmp)) {
-      run.thumbPixels.push({ fd: b.fd, dx: p.dx, dy: p.dy,
-        ...pixelAt(entry, b.x + p.dx, b.y + p.dy, p.rgba) })
-    }
-    /* THE GROUND-TRUTH HALF IS WHAT NEEDS THE FILE, and it is the only half gated on it. */
-    const isThumb = Boolean(thumbFit) && bmp.w === thumbFit.w && bmp.h === thumbFit.h
-    if (!isThumb) { run.artBlits += 1; continue }
-    for (const s of flatSamples(gt, bmp.w, bmp.h, 8)) {
-      run.payloadVsFile.push({ fd: b.fd, dx: s.dx, dy: s.dy, sx: s.sx, sy: s.sy,
-        got: packedAt(bmp, s.dx, s.dy), want: s.rgba })
-    }
+  /** Whether a decoded payload is the THUMBNAIL `thumbFit` names for this file, as against the type
+   *  artwork. ONE discriminator, read by the sampler and by the wait below it — two spellings of it
+   *  would be two ideas of what this proof is sampling. */
+  const isThumbPayload = (bmp) => Boolean(bmp) && Boolean(thumbFit)
+    && bmp.w === thumbFit.w && bmp.h === thumbFit.h
+  /** Every blit on screen NOW, with its payload decoded, or `bmp: null` where the page was never
+   *  handed the bytes — which is `--negative no-payloads`' whole world. The payload map is read per
+   *  call and never closed over: a reading taken after a repaint is a reading of the map that
+   *  repaint carried. */
+  const decodedBlits = () => {
+    const payloads = LAST_PAYLOADS.get(entry.id) || null
+    return read().blits.map((b) => {
+      const bytes = payloads ? payloads.get(b.fd) : null
+      return { b, bytes, bmp: bytes ? decodeBitmap(bytes) : null }
+    })
   }
+  /** Sample every blit in the batch on screen now. `where` is WHICH READING it was, recorded on
+   *  each row, so a reader of the evidence can tell a sample taken from the opening listing from
+   *  one taken after the query. */
+  const sampleBlits = (where) => {
+    run.payloads = payloadRows(entry.id)
+    const taken = { where, blits: 0, thumbs: 0, art: 0, pixels: 0, againstFile: 0 }
+    for (const { b, bytes, bmp } of decodedBlits()) {
+      taken.blits += 1
+      run.thumbs.push({ where, fd: b.fd, at: { x: b.x, y: b.y }, bytes: bytes ? bytes.length : 0,
+        w: bmp ? bmp.w : 0, h: bmp ? bmp.h : 0 })
+      if (!bmp) continue
+      /* THE PAYLOAD-AGAINST-CANVAS SAMPLES ARE TAKEN FOR EVERY BLIT, BEFORE ANY CLASSIFICATION,
+       * because they do not depend on the ground truth: `payloadSamples` reads the payload's OWN
+       * pixels and `pixelAt` reads where they landed, so the comparison is the renderer against the
+       * bytes it was handed. They used to sit under `isThumb`, which is false for every blit when
+       * `gt.why` is set — so an unreadable `/usr/share/logo.rgba` emptied `thumbPixels` and turned
+       * `theDrawnPixelsAreThePayloadsOwn` red over a file that clause never reads, while the printed
+       * diagnosis pointed at the artwork filter. An error path must name what failed. */
+      for (const p of payloadSamples(bmp)) {
+        taken.pixels += 1
+        run.thumbPixels.push({ where, fd: b.fd, dx: p.dx, dy: p.dy,
+          ...pixelAt(entry, b.x + p.dx, b.y + p.dy, p.rgba) })
+      }
+      /* THE GROUND-TRUTH HALF IS WHAT NEEDS THE FILE, and it is the only half gated on it. */
+      if (!isThumbPayload(bmp)) { taken.art += 1; run.artBlits += 1; continue }
+      taken.thumbs += 1
+      for (const s of flatSamples(gt, bmp.w, bmp.h, 8)) {
+        taken.againstFile += 1
+        run.payloadVsFile.push({ where, fd: b.fd, dx: s.dx, dy: s.dy, sx: s.sx, sy: s.sy,
+          got: packedAt(bmp, s.dx, s.dy), want: s.rgba })
+      }
+    }
+    run.sampled.push(taken)
+    return taken
+  }
+  /** How many THUMBNAILS are on the surface now. The wait below needs it and `sampleBlits` counts
+   *  it, so this is the predicate's half and not a third reader of the extent. */
+  const thumbsOnScreen = () => decodedBlits().filter((r) => isThumbPayload(r.bmp)).length
+  sampleBlits('opened')
 
   /* ---- the details pane (R29): a real click selects, and the strip says so ----------------- */
   const view = FILES_METRICS.VIEW_BY_ID[OPEN_VIEW]
@@ -997,6 +1043,23 @@ async function driveShell (k, host, gt) {
     const after = read()
     run.searched.texts = after.runs.map((t) => t.text)
     run.searched.blits = after.blits.length
+
+    /* AND THE THUMBNAILS ARE SAMPLED AGAIN HERE, ON THE LIST THE QUERY FILTERED.
+     *
+     * THIS IS WHERE THE ROW IS NAMED RATHER THAN COUNTED ON TO SORT HIGH. `QUERY` matches both
+     * pictures and nothing else, so the filtered listing is two rows in the first lane of the first
+     * lane-row — inside the clip whatever else `/usr/share` holds and wherever it sorts. The
+     * sampler's own header carries the measurement this exists for.
+     *
+     * TWO, AND IT IS `QUERY`'s CONTRACT RATHER THAN A GUESS: a query matching one picture would
+     * leave `matched` not strictly between 0 and `listed`, which is the property the constant is
+     * declared on. A WAIT and not an assumption — `fillThumbs` awaits its decodes and `paint` never
+     * decodes, so a filtered list's pictures are a SECOND frame, the same reason the opening
+     * reading waits for `repainted`. `until` answers -1 rather than throwing, so a world where the
+     * pictures never arrive is sampled anyway and the floor fails with `thumbWait: -1` beside it
+     * instead of the run hanging. */
+    run.searched.thumbWait = Math.round(await until(() => thumbsOnScreen() >= 2, 8000))
+    run.searched.sampled = sampleBlits('filtered')
   }
 
   /* ---- the views (R27): Ctrl+wheel steps the slider ---------------------------------------- */
@@ -1054,6 +1117,11 @@ function proofShell (run, gt) {
     opened: run.opened ? { texts: run.opened.texts, blits: run.opened.blits.length } : null,
     payloads: run.payloads,
     thumbsDrawn: run.thumbs,
+    /* ONE ROW PER READING THE BLITS WERE SAMPLED AT, which is what says WHICH listing a floor was
+     * met from. A run whose `opened` row holds no thumbnail and whose `filtered` row holds two is
+     * a run where the sort order hid the pictures and the query found them — the shape the
+     * sampler's header records as measured. */
+    sampled: run.sampled || [],
     artBlits: run.artBlits | 0,
     thumbPixels: run.thumbPixels,
     payloadVsFile: run.payloadVsFile,
