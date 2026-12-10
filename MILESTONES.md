@@ -53,7 +53,7 @@ checks is a wish.
 | M22 | The shell's remainder: pins, a tray, a reachable band, a real save, and a chord | 3 | — | ✅ done — **ACCEPT**, 73 expectations over 5 driven proofs across **TWO LOADS of one document** in an 11.63 s run, all green, 19 driven gestures asserted to an EXACT count, 3 controls each moving its own named subset (3/70, 3/70, 5/68), and **a 25-chord × 2-engine × 2-run measurement that found freedom is two readings and not one** — all 25 candidates are delivered and only the uncancelled run tells a free chord from a borrowed one (constraint 312). 14 qualify; **D41 takes Alt+\` forward, Alt+Shift+\` backward, Alt+1..9 direct**, and the menu publishes the accelerator the dispatcher listens for. **THE CHORD TABLE SHIPPED WITH NO DISPATCHER AND THE PREDICTED SITE COULD NOT WORK: THE PHASE IS THE FINDING** — `src/wm/terminal.mjs` listens deeper and bubble-phase, so it ate every chord first (`prevented: true`, `switches: 0`, `where: 'terminal'`, `screenGrew: 1`), and the fix is a CAPTURE-phase listener in `src/wm/taskbar.mjs` with `stopPropagation` (constraint 315). **AND THE TRAY DEFECT WAS THE KERNEL'S**: constraint 14's "close fds, destroy windows" is two steps and only the first existed, so `WinMgr.reapPid` is the second (constraint 316). Constraints **312**–**316**; no syscall added, so `NSYS` stays **63** |
 | M23 | Thumbnails, views, the breadcrumb, search — and the display list's image op | 4 | — | ✅ done — **ACCEPT**, 45 expectations over 3 driven proofs in a 10.06 s run, 5 driven gestures asserted to an EXACT count, 5 controls each moving its own named subset (6/39, 9/36, 5/40, 6/39, 5/40), **five blit refusals asserted BY NAME and separately** — EBADF twice from two spellings of "no fd", EINVAL, ENOTSUP, ENOENT, EBADMSG — 53 clauses under node, and **a decode measurement taken BEFORE the drawing path that falsified the plan's own premise**: `createImageBitmap` is NOT in `src/libos/lockdown.mjs`'s `TARGETS`, a decode settles inside a real process in M6's stripped realm under its live CSP and the pixels come back byte-exact in BOTH engines — but **only in an awaited turn**, never parked and never spinning, 7 cold macrotask turns (constraint 318, **D42**). `DL_BLIT: 8` names a data-object fd and carries no destination extent, so pixels never travel inline and the ratio enters the PAYLOAD (constraints 317, 319). R26, R27, R28 and R31 closed; **R29 in part and R30 not built** — see §What is NOT done. Constraints **317**, **318** and **319**; no syscall added, so `NSYS` stays **63** |
 | M24 | A package installer, with Debian's format | — | — | **done** — from the owner's *"i want programs like neovim, map viewing, etc. to be able to be pluggable into the os"* and then *"i want to complete the package installer."* **A reader installs a `.deb` and the program it carried runs BY NAME**: `check_m24` is 36 expectations in a 3.75 s run, all green, driven through `sh` on a volume the page WIPES first — because the clause that makes the rest evidence is that `hello` CANNOT run before the install, and a volume carrying a previous run's would answer the same way. `src/libos/deb.mjs` reads and writes **Debian's own container** — `ar` wrapping `ustar`, with an RFC822 control stanza — and `bench/m24-pkg/crosscheck.sh` hands the bytes to **the system's own `ar` and `tar`**, which read it; that script caught the one bug a round trip could not, a GNU trailing-slash name terminator that `readAr` stripped and BSD `ar` did not. **The mode is the package's**: this filesystem needs an execute bit EVEN FOR ROOT (a 0o600 file is refused exec for uid 0), so a declared mode is load-bearing, which corrects the parked note calling the execute bit "the hole" — true of the programs, false of the ABI, since `SYS_chmod` is syscall 32. The root is the session tree and not `/` (`/usr` is a read-only provider mount with no `SYS_mount`), so `<root>/usr` is this system's `/usr/local` and `dpkg --root` is the precedent. `std.parseDesktopEntry` reads an XDG entry — `Key=Value` under `[Group]`, which is **NOT** the RFC822 a control file is — and `src/bin/desktop.mjs` LISTS `usr/share/applications`, so a second package reaches the menu for free. **AND `~` WAS THE ROOT OF THE FILESYSTEM**: `sh`'s `DEFAULT_HOME` was `/`, and it now comes from `std.sessionDir` with the shell starting there, asserted through `pwd`, `$HOME` and a bare `cd` because those are three code paths. One control (`--negative no-install`) moving **13** named clauses, rescoped four times by its own gates and never by re-reading. **What it is NOT**: no dependencies, no version comparison, no repository, no WASM, and the start menu's DRAWING is unasserted — a row appears only after a shell restarts |
-| M25 | The desktop IS a folder, visualized | — | — | **done** — the arithmetic landed AND the deletion did; from the owner's question *"shouldnt the desktop be essentialyl jsut another folder that is visualized?"*. 33 expectations over 3 driven proofs in an 8.57 s run, all green, **3 driven gestures asserted to an EXACT count**, 3 controls each moving its own named subset (7/26, 10/23, 1/32), 37 clauses under node for the arranged grid and **a two-grid survey taken BEFORE any source file was touched** that found the copies had diverged on FOUR axes nobody could see from either file — fill order (the desktop fills DOWN a column, which is `FLOW_COLUMNS`' order and not any icon view's), pitch (86×88 pad 8 against medium's 98×86 pad 6, and `cellHOf` cannot reach the 82 it needs), what a point map OWES (the quantizer answered 19,947 of 19,947 points; the hit test refused 4,061 of them, **by design, so that pair is not a duplication**), and overflow (item 128 at x = 1384 inside an `overflow: hidden` view, off screen and unclickable, where a folder scrolls it). The grid's one definition is now `FILES_METRICS`, with an ARRANGED mode **keyed by NAME and holding a CELL** — two requirements, not one (constraint 322). **THE PAGE-SIDE `IconView` IS DELETED FROM `src/wm/`**, and the three greps this row used to fail on now read the other way: `grep -rl iconview src/` names NOTHING, `grep -ci wrole_desktop src/bin/files.mjs` → 7, `grep -c setRole` → 2. `bench/m25-grid/iconview.mjs` is 697 lines of FROZEN EVIDENCE imported by two bench probes and by nothing under `src/` — a survey whose subject is deleted cannot be re-run, which is `bench/m21-bin/sidecar.mjs`'s precedent. **The winhost half is DONE**: `#surface` now retires `entry.icons` and `#role` leaves a live surface alone, measured end to end in `bench/m25-role/` (25 of 26), where the pre-edit tree showed `renderers=2` one way round and a destroyed canvas the kernel still reported a surface for the other — so it was two edits and not the either/or §What is owed offered, and `files` must SURFACE FIRST because only that order ever receives a client box. The Firefox gate is **3 of 7 with FOUR `KNOWN_RED`, each carrying the address of what owes it**. Constraints **320**–**323**, **D43**, and D39 narrowed a fifth time with its taskbar half untouched; no syscall added, so `NSYS` stays **63** |
+| M25 | The desktop IS a folder, visualized | — | — | **done** — the arithmetic landed AND the deletion did; from the owner's question *"shouldnt the desktop be essentialyl jsut another folder that is visualized?"*. 33 expectations over 3 driven proofs in an 8.57 s run, all green, **3 driven gestures asserted to an EXACT count**, 3 controls each moving its own named subset (7/26, 10/23, 1/32), 37 clauses under node for the arranged grid and **a two-grid survey taken BEFORE any source file was touched** that found the copies had diverged on FOUR axes nobody could see from either file — fill order (the desktop fills DOWN a column, which is `FLOW_COLUMNS`' order and not any icon view's), pitch (86×88 pad 8 against medium's 98×86 pad 6, and `cellHOf` cannot reach the 82 it needs), what a point map OWES (the quantizer answered 19,947 of 19,947 points; the hit test refused 4,061 of them, **by design, so that pair is not a duplication**), and overflow (item 128 at x = 1384 inside an `overflow: hidden` view, off screen and unclickable, where a folder scrolls it). The grid's one definition is now `FILES_METRICS`, with an ARRANGED mode **keyed by NAME and holding a CELL** — two requirements, not one (constraint 322). **THE PAGE-SIDE `IconView` IS DELETED FROM `src/wm/`**, and the three greps this row used to fail on now read the other way: `grep -rl iconview src/` names NOTHING, `grep -ci wrole_desktop src/bin/files.mjs` → 7, `grep -c setRole` → 2. `git show 21ccf39:bench/m25-grid/iconview.mjs` is 697 lines of FROZEN EVIDENCE imported by two bench probes and by nothing under `src/` — a survey whose subject is deleted cannot be re-run, which is `bench/m21-bin/sidecar.mjs`'s precedent. **The winhost half is DONE**: `#surface` now retires `entry.icons` and `#role` leaves a live surface alone, measured end to end in `bench/m25-role/` (25 of 26), where the pre-edit tree showed `renderers=2` one way round and a destroyed canvas the kernel still reported a surface for the other — so it was two edits and not the either/or §What is owed offered, and `files` must SURFACE FIRST because only that order ever receives a client box. The Firefox gate is **3 of 7 with FOUR `KNOWN_RED`, each carrying the address of what owes it**. Constraints **320**–**323**, **D43**, and D39 narrowed a fifth time with its taskbar half untouched; no syscall added, so `NSYS` stays **63** |
 | — | Icons and fonts, redrawn | 4 | 0.25 | ✅ done — 11 icons as vectors with a coverage self-test, **now CALLED at module load**; the font stack is M11's, referenced and never served. **The new surfaces' CONTRAST is structural, not sampled** — see M14 §What is not done |
 | | **Option A total** | **77.5** | **13.5** | **the window half is complete and so is the file manager's plan — M15a through M23 are all ✅. WHAT REMAINS IS NAMED AND NOT A REMAINDER: `docs/PRD-SHELL.md` R29's navigation pane and splitter, R30's column resize / auto-fit / persisted widths, R32's live update (which needs A13 or a directory-fd `poll` that parks), and the Bin's Empty verb (R15). Est/Actual above are the columns as the schedule was written and are NOT re-derived here** |
 | D0 | RV32I interpreter + one real binary | 6 | | ⬜ D |
@@ -2506,7 +2506,7 @@ clause inverted and fired, because it was an assertion over two copies of one nu
 ## M14 — Aero Snap, the Superbar, jump lists, the tray and the desktop · done · 1 day · 3,870 lines of shell, page and bench
 
 The last row of the window half, and the one a reader sees: `src/wm/taskbar.mjs` is the Superbar,
-its thumbnails, its jump lists, the start menu and the tray; `bench/m25-grid/iconview.mjs` is the icon view
+its thumbnails, its jump lists, the start menu and the tray; `git show 21ccf39:bench/m25-grid/iconview.mjs` is the icon view
 and every mouse action on it; `src/wm/icons.mjs` is eleven redrawn icons; `src/bin/desktop.mjs` is
 the process behind the desktop and the menu. The ABI gained a show state, a role and an item list.
 
@@ -2595,7 +2595,7 @@ brush. Both edges of both are driven with a real pointer: 19 px holds, 21 px rel
    really opens one — which is both what the feature is for and the only way to reach one.
 4. **On macOS a Ctrl-click IS the secondary click.** `modifiers: 2` arrived as a right button and
    opened a context menu instead of extending the selection, and the selection came back empty.
-   The gesture uses Meta, which `bench/m25-grid/iconview.mjs` already accepts beside Ctrl and which is what
+   The gesture uses Meta, which `git show 21ccf39:bench/m25-grid/iconview.mjs` already accepts beside Ctrl and which is what
    a Mac user's hand does.
 
 A fifth was a race rather than a defect: the pointer is on a taskbar button when a right-click
@@ -5477,8 +5477,8 @@ quoted verbatim in **D43** and is the whole specification:
 
 Yes — and the answer is a DEDUPLICATION, so the measure of it is a line count. **The page-side
 `IconView` is DELETED: 669 lines out of `src/wm/`.** It is kept as frozen evidence at
-`bench/m25-grid/iconview.mjs`, with a header saying it is evidence and not code, because
-`bench/m25-grid/probe.mjs` is D43's own survey and a survey whose subject is gone cannot be re-run
+`git show 21ccf39:bench/m25-grid/iconview.mjs`, with a header saying it is evidence and not code, because
+`git show 21ccf39:bench/m25-grid/probe.mjs` is D43's own survey and a survey whose subject is gone cannot be re-run
 (`bench/m21-bin/sidecar.mjs` is the precedent). **Nothing under `src/` imports it.**
 
 The desktop's icons are a `files --desktop` process drawing `${sessionDir}/Desktop` onto a
@@ -5732,7 +5732,7 @@ nothing in this project could see it.**
    Fallback deleted; a missing dock is now one disabled row saying so.
    **One leg of that report was wrong and is corrected here**: `trayRows()` never consulted
    `dockEntry()` at all — it walks every frame — and `pinnedRows()` already guarded null.
-5. **`bench/m25-grid/probe.py` is STALE AS A RIG and now says so instead of throwing.** Its import
+5. **`git show 21ccf39:bench/m25-grid/probe.py` is STALE AS A RIG and now says so instead of throwing.** Its import
    was re-pointed at the frozen copy but `shell.desktopEntry().icons` remained at five sites, and
    `entry.icons` no longer exists — so `view.report()` threw from inside a page script, which reads
    as a harness fault rather than as the deletion it is. A preflight ASKS THE PAGE whether a
@@ -5781,11 +5781,11 @@ milestone and says so instead of scoring it.
 
 ### The survey came first, and it found the two grids were not one grid
 
-`bench/m25-grid/probe.mjs` ran **BEFORE** any source file was touched, because "collapse the two
+`git show 21ccf39:bench/m25-grid/probe.mjs` ran **BEFORE** any source file was touched, because "collapse the two
 grids" is not an instruction until somebody has asked whether they are the same shape. They are not.
 Four answers differ, and **not one of them is visible from either file alone**:
 
-| question | `bench/m25-grid/iconview.mjs` | `FILES_METRICS` `FLOW_GRID` | kept |
+| question | `git show 21ccf39:bench/m25-grid/iconview.mjs` | `FILES_METRICS` `FLOW_GRID` | kept |
 | --- | --- | --- | --- |
 | fill order | DOWN a column: item 0 → `(0,0)`, item 1 → `(0,1)`, 14 × 8 | ACROSS a row: item 1 → `(1,0)`, 13 lanes | **the desktop's** — and it is `FLOW_COLUMNS`' order, the LIST's, so the desktop is the List's flow with no scroll and is **none of the four icon views** |
 | cell pitch | 86 × 88, PAD 8 | medium 98 × 86, PAD 6 | **the desktop's**; `ICON_CELL_*` are the shell's metrics and `reserve` reads them |
@@ -5807,7 +5807,7 @@ icon lands exactly on a grid cell"* — survives the move verbatim.
 for one cell clamps to a single lane in both; a zero box survives in both; an empty list is empty in
 both — and the desktop has no `n` in its arithmetic at all.
 
-**AND ONE FACT NO EXPORT CARRIES WAS MEASURED IN A REAL BROWSER.** `bench/m25-grid/probe.py` found a
+**AND ONE FACT NO EXPORT CARRIES WAS MEASURED IN A REAL BROWSER.** `git show 21ccf39:bench/m25-grid/probe.py` found a
 `.desk-icon`'s box is **92 × 77 against its 86 × 88 cell** in Chrome, so neighbouring hit boxes
 **overlap by 6 px** and a rubber band is not predictable from the grid: a band in the strip below the
 box and inside the cell takes nothing while the cell says it takes icon 0. The Firefox gate found the
@@ -5912,7 +5912,7 @@ in the shape `M19.listState`/`M23.blitReadback` set — **not a display-list rea
 ### What is owed, in files no M25 slice has owned, IN THE ORDER IT MUST LAND
 
 The deletion is blocked, and it is a real dependency rather than a deferral. `src/wm/winhost.mjs:31`
-imports `IconView`, so deleting `bench/m25-grid/iconview.mjs`'s view first takes **every page in the repo**
+imports `IconView`, so deleting `git show 21ccf39:bench/m25-grid/iconview.mjs`'s view first takes **every page in the repo**
 down. And a `files` process cannot replace it yet: `grep -ci wrole_desktop src/bin/files.mjs` → **0**.
 
 1. **`src/bin/files.mjs` — the role half.** No `WROLE_DESKTOP`, no `setRole`, no `--desktop`.
@@ -5966,7 +5966,7 @@ down. And a `files` process cannot replace it yet: `grep -ci wrole_desktop src/b
 3. **Then the three record/wiring files** — `src/bin/desktop.mjs` (drop `WITEM_DESKTOP` and the
    Desktop-folder listing loop; **keep** `WITEM_MENU`/`WITEM_JUMP`/`WITEM_TRAY`; do **not** reflow
    `const HIDDEN_FROM_MENU = new Set([NAME]);`, which `--negative launcher-stale` patches verbatim
-   and requires exactly once), `bench/m25-grid/iconview.mjs` (`IconView` and the five now-duplicated pure
+   and requires exactly once), `git show 21ccf39:bench/m25-grid/iconview.mjs` (`IconView` and the five now-duplicated pure
    functions go; `setViewControls` moves with the view), and `www/shell.mjs` (`PROGRAMS.desktop`'s
    argv; `sayState` reads `.desk-icon` DOM nodes and must read the display list).
 4. **`src/wm/aero.mjs`** — the `.desk-icon`/`.icon-view`/`.rubber`/`.shell-popup` styles go with the
@@ -5988,7 +5988,7 @@ down. And a `files` process cannot replace it yet: `grep -ci wrole_desktop src/b
    last cell must be REACHABLE — it is not today. (b) A `win-surface` on a `WROLE_DESKTOP` window
    must leave exactly ONE renderer in the body — it does not today; measured through
    `WinHost.handle`, the body then holds `canvases=1, icon-views=1, icons=5`.
-   `bench/m25-grid/probe.py`'s last two clauses are those checks in probe form, and both are named
+   `git show 21ccf39:bench/m25-grid/probe.py`'s last two clauses are those checks in probe form, and both are named
    verbatim in `www/m25.html`'s *"WHAT THIS PAGE DOES NOT PROVE"* list and in `check_m25`'s note.
 
 ### The conflict that stopped the deletion, and the standard that settled it
@@ -6040,7 +6040,7 @@ not transparency, because a zero-opacity frame still takes pointer events.
 **`dockEntry()` FALLS BACK TO THE DESKTOP WINDOW ON PURPOSE.** `src/bin/desktop.mjs` still holds
 `WROLE_DESKTOP` and publishes every row, so this slice adds the mechanism and switches NOTHING
 over; every menu still works through one lookup that knows about both. The switchover, the deletion
-of `bench/m25-grid/iconview.mjs`'s 669 lines, and `--negative no-items`' rescoping must land together.
+of `git show 21ccf39:bench/m25-grid/iconview.mjs`'s 669 lines, and `--negative no-items`' rescoping must land together.
 
 ### AND THE SPEC ANSWERED A QUESTION THIS FILE RECORDED AS UNDETERMINED
 
@@ -6178,7 +6178,7 @@ rather than in the subject. `bench/m25-role/` is the probe.
 - **The keyboard comparison is READ, not measured.** `IconView.#key` and `files`' lane/page stepping
   were compared by source. No keys were driven in either, so "the folder view's is better" is a
   reading.
-- **`bench/m25-grid/probe.mjs` is now STALE AS A RIG.** It is 17 of 18 and the one red asserts the
+- **`git show 21ccf39:bench/m25-grid/probe.mjs` is now STALE AS A RIG.** It is 17 of 18 and the one red asserts the
   nearest-free-cell rule has no counterpart in `FILES_METRICS` — true when the survey ran, false
   since, and the probe's own diagnostic now LISTS `nearestFreeCell` among the candidates it scores
   BAD. `bench/m19-hover/` is the precedent: the numbers stand, the re-run misleads.
@@ -6338,7 +6338,7 @@ reader found both in one sitting and the suite could see neither.
 a notched page otherwise — and **never read `row.icon`**, which `makeRow` had resolved correctly at
 `:2701` and handed to nothing. **An M25 regression and not a pre-existing gap:** the deleted
 page-side `IconView` drew real art via `iconMarkup` from `src/wm/icons.mjs`
-(`bench/m25-grid/iconview.mjs:53,297` is the frozen evidence), and a process cannot emit SVG, so
+(`git show 21ccf39:bench/m25-grid/iconview.mjs:53,297` is the frozen evidence), and a process cannot emit SVG, so
 D43's switchover fell back silently.
 
 **What replaced it.** Eleven PNGs in the read-only base at **`/usr/icons`**, decoded in the process

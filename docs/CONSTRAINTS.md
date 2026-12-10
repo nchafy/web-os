@@ -2845,7 +2845,7 @@ are SwiftShader at 60 Hz, not Aero**, and are quoted only as ratios at equal are
     reads. It parses and does not execute, which is exactly the class of failure that is most
     expensive to find any other way.
 289. **A WINDOW THAT OPENS ON THE DESKTOP'S ICON COLUMN MAKES THE DESKTOP STOP WORKING, AND IT
-    LOOKS LIKE NOTHING ELSE.** `bench/m25-grid/iconview.mjs` fills cells down the FIRST COLUMN before
+    LOOKS LIKE NOTHING ELSE.** `git show 21ccf39:bench/m25-grid/iconview.mjs` fills cells down the FIRST COLUMN before
     starting the second, which is Windows 7's own order — so the icons occupy roughly x 8..94 from
     the top down. `term` created its window with no x or y at all, which is 0,0, and `files`,
     `editor` and `paint` each asked for x:40. Measured in Firefox with `elementFromPoint`: after
@@ -3591,9 +3591,9 @@ are SwiftShader at 60 Hz, not Aero**, and are quoted only as ratios at equal are
 ## What M25 measured
 
 320. **THE DESKTOP IS A DIRECTORY, AND TWO RENDERERS OF ONE DIRECTORY DISAGREE ON FOUR AXES RATHER
-    THAN LOOKING ALIKE.** `bench/m25-grid/iconview.mjs`'s `IconView` and `src/bin/files.mjs`' `FLOW_GRID`
+    THAN LOOKING ALIKE.** `git show 21ccf39:bench/m25-grid/iconview.mjs`'s `IconView` and `src/bin/files.mjs`' `FLOW_GRID`
     views both lay a listing out on a grid, and the survey that priced merging them
-    (`bench/m25-grid/probe.mjs`, 17 of 18 clauses) found the two grids answer four questions
+    (`git show 21ccf39:bench/m25-grid/probe.mjs`, 17 of 18 clauses) found the two grids answer four questions
     differently, each difference invisible from either file alone:
     **FILL ORDER.** The desktop fills DOWN a column — item 0 → `(0,0)`, item 1 → `(0,1)`, over a
     14 × 8 grid at 1280×760. All four `FLOW_GRID` views fill ACROSS a row — item 0 → `(0,0)`,
@@ -3641,7 +3641,7 @@ are SwiftShader at 60 Hz, not Aero**, and are quoted only as ratios at equal are
     is a second, independent requirement. **Held by INDEX**, a `mkdir bbb` that inserts a directory
     above an arranged item — directories sort first — moves an icon the reader never touched.
     **Held in PIXELS**, a resize re-flows the auto layout and the arranged item ends up between two
-    cells and on top of a neighbour. `bench/m25-grid/iconview.mjs`'s `placed` was keyed by PUBLISHER INDEX,
+    cells and on top of a neighbour. `git show 21ccf39:bench/m25-grid/iconview.mjs`'s `placed` was keyed by PUBLISHER INDEX,
     which is the first defect, and its own header records that nothing is persisted.
     **AND A PIXEL-HELD ARRANGEMENT LEAVES THE LAYOUT READING ALTOGETHER, WHICH IS WORSE THAN BEING
     ON THE WRONG SQUARE.** `scripts/check.py --negative arrange-holds-pixel` is the program's own

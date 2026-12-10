@@ -1360,7 +1360,7 @@ parked or spinning, settled awaited, pixels exact.
 **Decided:** yes, and the answer is a DEDUPLICATION rather than a feature. The desktop's icons are
 `${std.sessionDir(env).dir}/Desktop` laid out by `src/bin/files.mjs`' own grid, in a window wearing
 `WROLE_DESKTOP`, with an ARRANGED mode so an icon stays where a reader put it.
-**Rejected:** keeping `bench/m25-grid/iconview.mjs`'s `IconView` as a second renderer of the same directory,
+**Rejected:** keeping `git show 21ccf39:bench/m25-grid/iconview.mjs`'s `IconView` as a second renderer of the same directory,
 and also rejected: pointing the desktop at the existing `VIEW_MEDIUM`.
 
 **WHAT WAS GENUINELY DUPLICATED, AND IT IS THE WHOLE GRID.** Both files answered "where does item
@@ -1423,7 +1423,7 @@ on 2026-12-03 — `VIEW_DEFAULT` is `details`, `flow: rows`, `cellAtPoint(...) -
 page-side view used.*
 
 **AND THE TWO GRIDS WERE NOT ONE GRID, WHICH IS WHY A SURVEY RAN BEFORE ANY SOURCE FILE WAS
-TOUCHED.** `bench/m25-grid/probe.mjs` found they disagree on fill order (the desktop fills DOWN a
+TOUCHED.** `git show 21ccf39:bench/m25-grid/probe.mjs` found they disagree on fill order (the desktop fills DOWN a
 column, which is `FLOW_COLUMNS`' order and not any icon view's), on pitch (86×88 pad 8 against
 medium's 98×86 pad 6, and `cellHOf` cannot reach the 82 the desktop needs), on what a point map owes
 (the quantizer answered 19,947 of 19,947 points; the hit test refused 4,061 of them, by design), and
@@ -1450,9 +1450,9 @@ synthetic shortcuts that are not files, `ensureDeskDir` forbids inventing files,
 argv-bearing shortcut object. Deleting them, reversing the no-invented-files rule, and adding a
 shortcut to userland's association table are materially different options.
 
-*Evidence: measured, and the measurement came first. `bench/m25-grid/probe.mjs` 17 of 18 (the one
+*Evidence: measured, and the measurement came first. `git show 21ccf39:bench/m25-grid/probe.mjs` 17 of 18 (the one
 red is the probe's own staleness — see `MILESTONES.md` §M25), `bench/m25-arrange/probe.mjs` 37 of 37,
-`bench/m25-grid/probe.py`, `scripts/check.py --only m25` 33 expectations in 8.57 s; constraints 320,
+`git show 21ccf39:bench/m25-grid/probe.py`, `scripts/check.py --only m25` 33 expectations in 8.57 s; constraints 320,
 321, 322, 323; D39's correction; `MILESTONES.md` M25.*
 
 ## D44 — a desktop icon is a PNG in the base, decoded in the process
@@ -1471,7 +1471,7 @@ the thing that draws the desktop. `src/bin/files.mjs`'s `glyph()` is what was le
 `row.dir`, a notched page otherwise, and it **never read `row.icon`** — which `makeRow` resolves
 correctly from a `.desktop` entry's `Icon=` and handed to nothing. Measured on the landing page:
 four icons, correct labels, four identical notched pages. The deleted `IconView` had drawn the real
-art (`bench/m25-grid/iconview.mjs:53,297`), so this is a REGRESSION the switchover paid for in
+art (`git show 21ccf39:bench/m25-grid/iconview.mjs:53,297`), so this is a REGRESSION the switchover paid for in
 silence and not a gap that was always there.
 
 **(a) PIXELS IN THE BASE IS TAKEN.** `DL_BLIT` names a data-object fd whose payload is already

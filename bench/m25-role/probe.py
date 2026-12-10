@@ -15,7 +15,8 @@ rather than assume:
      reading taken went through `WinHost.handle`, which is the page's half alone — no process asked
      for that surface and the kernel was not told."
 
-`bench/m25-grid/probe.py` reached `canvases=1, icon-views=1, icons=5` by posting a `win-surface`
+M25's grid survey (`git show 21ccf39:bench/m25-grid/probe.py`, deleted with its subject)
+reached `canvases=1, icon-views=1, icons=5` by posting a `win-surface`
 message to `WinHost.handle` by hand. That is a reading of the PAGE. It could not have caught a
 kernel that refuses the pair, and whether the kernel refuses is the question — so this runs a real
 process on a real kernel and names every refusal separately.

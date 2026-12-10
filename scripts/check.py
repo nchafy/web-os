@@ -8477,7 +8477,8 @@ _BLIT_UNVALIDATED_FAILS = (
 # WHAT THIS CHECK IS AND IS NOT ABOUT. The milestone's question is the owner's — "shouldn't the
 # desktop be essentially just another folder that is visualized?" — and the answer is a
 # DEDUPLICATION rather than a feature. Two things stood between `src/bin/files.mjs`'s grid and the
-# page-side `IconView` in `bench/m25-grid/iconview.mjs`: an ARRANGED mode, which `files` did not have, and
+# page-side `IconView` (`git show 21ccf39:bench/m25-grid/iconview.mjs`, deleted from the working
+# tree because git is the archive): an ARRANGED mode, which `files` did not have, and
 # the shell's own published rows, which are not a folder and stay where they are. This check is the
 # first half: the arranged grid, asserted through the PUBLISHED geometry, and the drop arbitration
 # the desktop window will inherit unchanged.
@@ -8486,8 +8487,8 @@ _BLIT_UNVALIDATED_FAILS = (
 # `src/bin/files.mjs` has no `win.setRole` call and no `WROLE_DESKTOP`, and
 # `src/wm/winhost.mjs`'s `#surface` never retires `entry.icons` — so a surfaced desktop leaves TWO
 # renderers in one window, which that method's own docstring forbids and which
-# `bench/m25-grid/probe.py` measured. Both files belong to other slices; a clause here over a
-# window that cannot exist would be a clause about nothing.
+# `bench/m25-role/probe.py` measures on a real kernel. Both files belong to other slices; a clause
+# here over a window that cannot exist would be a clause about nothing.
 # ======================================================================================
 
 #: How long the driver waits for www/m25.html to reach a terminal state.
@@ -8509,8 +8510,9 @@ M25_TIMEOUT = 360.0
 #: `slotOfCell`/`cellOfSlot` being inverses over every slot is what makes a slot a cell's NAME
 #: rather than a second numbering.
 #:
-#: AND THE QUANTIZER AND THE HIT TEST ARE SHOWN TO BE TWO QUESTIONS. `bench/m25-grid/probe.mjs`
-#: measured that `bench/m25-grid/iconview.mjs`'s quantizer answers all of 19,947 sampled points while
+#: AND THE QUANTIZER AND THE HIT TEST ARE SHOWN TO BE TWO QUESTIONS. M25's two-grid survey
+#: (`git show 21ccf39:bench/m25-grid/probe.mjs`, deleted once its subject was) measured that the
+#: page-side view's quantizer answers all of 19,947 sampled points while
 #: `files`' hit test refuses 4,061 of them (20.4%) — and that the difference is not a defect: a DROP
 #: owes an answer for every pixel (it rounds and clamps) and a PRESS must select nothing in a gutter
 #: (it floors and refuses). A check that asserted only the first would be satisfied by deleting the
@@ -21923,8 +21925,8 @@ def check_m27(env: Env) -> None:
          "twice. `arrange` follows ONE dropped icon across a re-list and a resize. `apart` drives "
          "both branches of the drop arbitration and asserts each on the FILESYSTEM.\n"
          "THE QUANTIZER AND THE HIT TEST ARE NOT A DUPLICATION, AND THAT IS A MEASUREMENT. "
-         "`bench/m25-grid/`'s survey — run BEFORE any source file was touched — measured that "
-         "`bench/m25-grid/iconview.mjs`'s quantizer answers ALL of 19,947 sampled points while `files`' hit "
+         "M25's two-grid survey — run BEFORE any source file was touched — measured that "
+         "the page-side view's quantizer answers ALL of 19,947 sampled points while `files`' hit "
          "test refuses 4,061 of them (20.4%), and that the difference is correct: a DROP has already "
          "happened and owes an answer for every pixel, so it rounds and clamps; a PRESS in a gutter "
          "must select nothing, so it floors and refuses. This check samples the client box on a "
@@ -21938,10 +21940,13 @@ def check_m27(env: Env) -> None:
          "unbounded by the item count, as `rowAt` is and for the same reason, so it answers a slot "
          "for a point in the empty paper BELOW the last run where no cell exists — and asserting "
          "that every refusal lies in a gutter would be asserting something false about a function "
-         "that is right. The survey figure is re-run with "
-         "`node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m25-grid/probe.mjs` — that "
-         "loader and not a bare `node`, because the probe imports the program that SHIPS and "
-         "`src/bin/files.mjs` resolves `/src/abi.mjs` as a served path.\n"
+         "that is right. THE SURVEY FIGURE CANNOT BE RE-RUN AND IS CITED FROM GIT: the survey "
+         "compared the page-side view against `FILES_METRICS`, the view is deleted, and the probe "
+         "went with it — `git show 21ccf39:bench/m25-grid/probe.mjs`. The arithmetic that SHIPS is "
+         "re-run with `node --experimental-loader ./bench/m20-verbs/loader.mjs "
+         "bench/m25-arrange/probe.mjs` (37 of 37), that loader and not a bare `node` because the "
+         "probe imports the program that SHIPS and `src/bin/files.mjs` resolves `/src/abi.mjs` as "
+         "a served path.\n"
          "THE ARRANGEMENT HOLDS A CELL AND NEVER A PIXEL (constraint 284), AND THE TWO SURVIVALS "
          "FAIL FOR DIFFERENT REASONS. A re-list RENUMBERS: the page `mkdir`s a directory that sorts "
          "above every arranged item, so an arrangement held by INDEX moves somebody else's icon — "
@@ -21985,10 +21990,12 @@ def check_m27(env: Env) -> None:
          "leaves TWO renderers in one window, which `#surface`'s own docstring forbids. The "
          "absence is a SOURCE READING of that file — `#surface` retires `entry.term` and "
          "`entry.surface` and never `entry.icons`, and `#role` destroys a live surface — and the "
-         "DRIVEN measurement of the same fact WAS `bench/m25-grid/probe.py`, which counted the "
-         "canvases, the icon views and the icons in one body; that probe is STALE AS A RIG since "
-         "the switchover — it drives a page-side renderer that no longer exists and refuses in its "
-         "preflight — and `bench/m25-role/probe.py` is the driven reading now, on a real kernel. "
+         "DRIVEN measurement of the same fact WAS M25's grid survey "
+         "(`git show 21ccf39:bench/m25-grid/probe.py`), which counted the "
+         "canvases, the icon views and the icons in one body; it went STALE AS A RIG at the "
+         "switchover — it drove a page-side renderer that no longer exists and refused in its "
+         "preflight — so it is DELETED rather than kept red, and `bench/m25-role/probe.py` is the "
+         "driven reading now, on a real kernel. "
          "What this page drives instead is the SAME `WEV_DROP` branch a `WROLE_DESKTOP` window "
          "runs, in an ordinary `files` window, so the arbitration is proven where it lives and the "
          "desktop inherits it rather than re-proving it.\n"

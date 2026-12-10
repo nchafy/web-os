@@ -154,7 +154,7 @@ stale rig MUST be recorded where a reader meets it rather than fixed by weakenin
 body wrapped its canvas instead of filling its frame; `WinHost.#report` reads `bodyEl.clientHeight`
 and handed the kernel back the surface size the program had just asked for. **Circular: the program
 chose 176, so it was told 176.** That produced a measured, written-down, code-cited finding that
-did not exist. `bench/m19-hover/` and `bench/m25-grid/probe.mjs` are the precedents — numbers good,
+did not exist. `bench/m19-hover/` and `git show 21ccf39:bench/m25-grid/probe.mjs` are the precedents — numbers good,
 rig stale.
 
 **Stale when:** never, while benches serve their own patched copies of the tree.
@@ -352,7 +352,7 @@ from `args.root`), so P1 stands; `scripts/check.py` carries 84 `failed=` declara
 and P11 is NOT eligible for its month-of-quiet retirement because `m23` recurred the same day, a
 third time, on a clause its own recorded diagnosis does not explain.
 
-P7 and P10 both earned their keep again in this milestone — `bench/m25-grid/probe.py` went stale as
+P7 and P10 both earned their keep again in this milestone — `git show 21ccf39:bench/m25-grid/probe.py` went stale as
 a RIG and now refuses with its reason instead of throwing, and a delegate stopped at a blocker with
 no files changed rather than guessing a view. P9 was AMENDED rather than retired: its own count of
 call sites had drifted, which is the rule arriving in the rule.

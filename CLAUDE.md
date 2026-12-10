@@ -289,8 +289,8 @@ src/
                   in M25: the desktop's icons are a `files --desktop` process drawing
                   `${sessionDir}/Desktop` on a kernel-owned surface (D43), so a window is TEXT or
                   PIXELS and there is no third page-side renderer. The file is kept as EVIDENCE at
-                  `bench/m25-grid/iconview.mjs`, with a header saying so, because
-                  `bench/m25-grid/probe.mjs` is D43's own survey and a survey whose subject is
+                  `git show 21ccf39:bench/m25-grid/iconview.mjs`, with a header saying so, because
+                  `git show 21ccf39:bench/m25-grid/probe.mjs` is D43's own survey and a survey whose subject is
                   deleted cannot be re-run — `bench/m21-bin/sidecar.mjs` is the precedent
     icons.mjs     M14: one vector drawing per `WICON_*`, with `selfTest` asserting the ABI's
                   table is covered
@@ -503,7 +503,7 @@ row below rather than restate it.
 | What a docked state means as geometry | `Win.boxForState` in `src/wm/window.mjs`. The snap ghost and the layout both read it, so a preview cannot promise a rectangle the window will not take |
 | The WORK AREA, and the strip the shell reserved | `WinHost.reserve`/`workArea` in `src/wm/winhost.mjs`. Reserving re-clamps every existing frame, because a maximized window laid out before the taskbar appeared is laid out against a desktop that is gone |
 | The shell's own metrics | `TASKBAR_H`, `TASK_BTN_*`, `ORB`, `ICON_PX`, `ICON_CELL_*`, `THUMB_*` in `src/wm/aero.mjs`, with the stylesheet derived from them — `TASKBAR_H` is not a look, it is the strip `reserve` subtracts |
-| AN ICON GRID, IN BOTH DIRECTIONS — a desktop's and a folder's, which are ONE grid | `FILES_METRICS` in `src/bin/files.mjs`: `lanesIn`/`gridOf` for the shape, `itemBox`/`itemAtPoint` as declared inverses for the auto layout, and M25's arranged half — `slotOfCell`/`cellOfSlot` (declared inverses), `cellBox`/`boxOfCell`, `cellKey`, `cellAtPoint`, `nearestFreeCell`, `arrangeCells`, `focusInBox`. **A CELL IS `{lane, run}`**, `lane` being the axis that fills first and `run` the scroll axis. **THIS ROW WAS TWO ROWS UNTIL M25, ONE PER RENDERER, WHICH IS THIS TABLE ADMITTING THE DEFECT IT EXISTS TO PREVENT** — `bench/m25-grid/iconview.mjs` had `#grid`/`#slotCell`/`#boxFor`/`#cellAt`/`#freeCell` for the same two questions, and the copies had silently diverged on FOUR axes nobody could see from either file: fill order, pitch, what a point map owes, and overflow (constraint 320). **`cellAtPoint` AND `itemAtPoint` ARE NOT A DUPLICATE PAIR AND MUST NOT BE MERGED**: the first is a drop QUANTIZER that rounds, clamps and owes an answer for every pixel (19,947 of 19,947 answered), the second a HIT TEST that floors and refuses the gutter (4,061 of the same points refused, by design). **An arrangement is keyed by NAME and holds a CELL** — by index a `mkdir` moves an icon nobody touched, in pixels a resize strands it between cells (constraints 284, 322). **`IconView`'s copy IS DELETED** (M25): the page-side view is gone from `src/wm/`, and the frozen evidence copy at `bench/m25-grid/iconview.mjs` is imported by two bench probes and by nothing under `src/`. The page-side half of READING that grid — labels, cells, aim, the selection off the drawn fill — is `www/deskgrid.mjs`, once |
+| AN ICON GRID, IN BOTH DIRECTIONS — a desktop's and a folder's, which are ONE grid | `FILES_METRICS` in `src/bin/files.mjs`: `lanesIn`/`gridOf` for the shape, `itemBox`/`itemAtPoint` as declared inverses for the auto layout, and M25's arranged half — `slotOfCell`/`cellOfSlot` (declared inverses), `cellBox`/`boxOfCell`, `cellKey`, `cellAtPoint`, `nearestFreeCell`, `arrangeCells`, `focusInBox`. **A CELL IS `{lane, run}`**, `lane` being the axis that fills first and `run` the scroll axis. **THIS ROW WAS TWO ROWS UNTIL M25, ONE PER RENDERER, WHICH IS THIS TABLE ADMITTING THE DEFECT IT EXISTS TO PREVENT** — `git show 21ccf39:bench/m25-grid/iconview.mjs` had `#grid`/`#slotCell`/`#boxFor`/`#cellAt`/`#freeCell` for the same two questions, and the copies had silently diverged on FOUR axes nobody could see from either file: fill order, pitch, what a point map owes, and overflow (constraint 320). **`cellAtPoint` AND `itemAtPoint` ARE NOT A DUPLICATE PAIR AND MUST NOT BE MERGED**: the first is a drop QUANTIZER that rounds, clamps and owes an answer for every pixel (19,947 of 19,947 answered), the second a HIT TEST that floors and refuses the gutter (4,061 of the same points refused, by design). **An arrangement is keyed by NAME and holds a CELL** — by index a `mkdir` moves an icon nobody touched, in pixels a resize strands it between cells (constraints 284, 322). **`IconView`'s copy IS DELETED** (M25): the page-side view is gone from `src/wm/`, and the frozen evidence copy at `git show 21ccf39:bench/m25-grid/iconview.mjs` is imported by two bench probes and by nothing under `src/`. The page-side half of READING that grid — labels, cells, aim, the selection off the drawn fill — is `www/deskgrid.mjs`, once |
 | A preview panel's width, and how many thumbnails fit a row | `THUMB_W`, `THUMB_H` and `THUMBS_PER_ROW` in `src/wm/aero.mjs`, with the panel's `max-width` DERIVED from them. A menu's 320 px cap applied to a 208 px thumbnail is how the second one came to render outside the glass (constraint 285) |
 | An icon's drawing | `src/wm/icons.mjs`, one function per `WICON_*`, with `selfTest` asserting the ABI's table is covered. Gradient ids are per-document, because two icons of one kind in one document would otherwise share them |
 | Which icon a FILE gets, and which a PROGRAM's button gets | `iconForPath` in `src/libos/std.mjs` (userland's convention, beside `formatForPath`) and `ICON_BY_PROG` in `src/wm/taskbar.mjs` (the shell's, for a window that publishes no icon of its own) |
@@ -623,7 +623,7 @@ page-side view's `#grid`/`#slotCell`/`#boxFor`/`#cellAt`/`#freeCell` and `FILES_
 the one form of entry that makes the table itself the defect. The one definition is `FILES_METRICS`,
 which grew the arranged half the desktop's copy had and the folder's did not; the page-side view is
 **deleted** from `src/wm/`, and the file is kept as frozen evidence at
-`bench/m25-grid/iconview.mjs` for the survey that measured it. **The divergence the two copies had already reached is the argument for the
+`git show 21ccf39:bench/m25-grid/iconview.mjs` for the survey that measured it. **The divergence the two copies had already reached is the argument for the
 row**: fill order, pitch, point-map contract and overflow, four differences none of which is visible
 from either file alone (constraint 320), one of them a live defect — an icon past the last cell was
 off screen and unclickable on the desktop and scrollable in a folder, and `check_m14`'s
@@ -985,13 +985,26 @@ are not geometry assertions — `check_boot`, `check_mount`, `check_filesystem`,
   duplication at all. A merge designed from a reading of the two files would have reversed the order
   every reader's icons sit in and called it tidying up. **The size of a deduplication is not the
   size of the smaller copy** (constraint 320).
-- **A PROBE GOES STALE AS A RIG WHILE ITS NUMBERS STAY GOOD, AND THE RED THAT RESULTS IS NOT A
-  FINDING.** `bench/m25-grid/probe.mjs` is 17 of 18, and the one red asserts that the
-  nearest-free-cell rule has no counterpart in `FILES_METRICS` — true when the survey ran, false
-  since the arranged grid landed, and the probe's own diagnostic line now LISTS `nearestFreeCell`
-  among the candidates it then scores BAD. `bench/m19-hover/` is the precedent and the rule is the
-  same: the measurement stands, the re-run misleads, and the staleness is recorded where a reader
-  meets it rather than fixed by weakening the clause.
+- **A PROBE GOES STALE AS A RIG WHILE ITS NUMBERS STAY GOOD — AND THEN IT IS DELETED, NOT
+  ANNOTATED.** The red such a probe reports is not a finding, and for three milestones this file
+  said the answer was to record the staleness where a reader meets it. **The owner overruled that:
+  "the commit history should be where the data loss should be prevented. we should be able to delete
+  if no longer used."** Git holds every byte, and a git address is a stabler citation than a
+  working-tree path — a path can be edited, a sha cannot. So a rig that can no longer be re-run is
+  REMOVED and its measurement is cited from the commit that holds it.
+  `git show 21ccf39:bench/m25-grid/probe.mjs` was the worked example: 17 of 18, the one red
+  asserting that the nearest-free-cell rule had no counterpart in `FILES_METRICS` — true when the
+  survey ran, false once the arranged grid landed, with the probe's own diagnostic line LISTING
+  `nearestFreeCell` among the candidates it then scored BAD. It is deleted, with
+  `git show 21ccf39:bench/m25-grid/probe.py` (which launched a browser and then refused with exit 3) and the
+  `IconView` copy both surveys scored against — 1,965 lines.
+  **WHAT IS NOT DELETED IS A FILE THAT IS STILL USED**, and the test is whether a passing check
+  reads it rather than whether its subject is old: `bench/m21-bin/sidecar.mjs` stays, because
+  `bench/m21-bin/probe.mjs` passes 26,403 cases and its `originCoverage` table is the one
+  measurement of what constraint 309's REJECTED designs cost — `{crc: false, insideFsfuzz: false}`
+  against the symlink's `{crc: true, insideFsfuzz: true}`. Deleting it would delete two of four
+  comparison arms from a passing probe, which is weakening a check and not removing a dead file.
+  `bench/m19-hover/` is the remaining case to judge the same way.
 - **A SIZE SET DERIVED IN PYTHON IS NOT THE SET JAVASCRIPT DRAWS AT.** `Math.round` is half-UP and
   Python's `round` is half-to-EVEN: 11 CSS px at dpr 1.5 is JS 17 and Python 16. A set derived with
   the wrong rounding publishes a row nothing draws at and omits one two programs do, with no error
@@ -1442,22 +1455,11 @@ scripts/check.py --negative no-thumbs     # ...and `files` decoding nothing: 6 /
                                   # had, which is the whole difference from a blank cell
 scripts/check.py --negative blit-unvalidated  # ...and the kernel forwarding bytes `decodeBitmap`
                                   # refuses: 5 / 40. A `repo_fixture`, because there is no cfg key
-node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m25-grid/probe.mjs
-                                  # ARE THE TWO GRIDS ONE GRID? the survey, run BEFORE any source
-                                  # file was touched: fill order, pitch, point-map contract and
-                                  # overflow all disagree (320). 17 of 18 — and the ONE red is now
-                                  # the PROBE's own staleness, not a finding: it asserts
-                                  # `nearestFreeCell` has no counterpart in `FILES_METRICS`, and it
-                                  # does now. STALE AS A RIG; the numbers stand
 node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m25-arrange/probe.mjs
                                   # ...and the ARRANGED grid under plain node: 37 of 37. A cell
                                   # survives a re-list that renumbers every row, a resize re-flows
                                   # the others around it, and `--arrange` in the `rows` flow is on
                                   # and arranges nothing
-python3 bench/m25-grid/probe.py     # WHAT AN EXPORT CANNOT CARRY: a `.desk-icon`'s box is 92x77
-                                  # against its 86x88 cell in Chrome, so neighbours' HIT BOXES
-                                  # OVERLAP by 6 px and a band predicted from the grid takes
-                                  # nothing the grid says it takes
 pkill -9 -f "showup-firefox-"       # IN A SEPARATE COMMAND. See the warning below the block
 python3 bench/m25-grid/firefox-desk.py  # CAN A READER DROP A FILE ON THE DESKTOP AND TIDY AN ICON?
                                   # the LANDING desktop in Firefox, 7 tags. FOUR are `KNOWN_RED`

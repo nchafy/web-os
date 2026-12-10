@@ -79,26 +79,27 @@ body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospac
  *      TWO renderers in one window, which that method's own docstring forbids. Both files belong to
  *      other slices. What this page asserts instead is the part of the gesture that EXISTS and that
  *      the desktop slice will inherit unchanged: the drop arbitration inside a `files` window, which
- *      is the same `WEV_DROP` branch a `WROLE_DESKTOP` window will run. `bench/m25-grid/probe.py`
- *      carries the two-renderer measurement.
+ *      is the same `WEV_DROP` branch a `WROLE_DESKTOP` window will run. `bench/m25-role/probe.py`
+ *      carries the two-renderer measurement on a real kernel.
  *   2. THE TWO GRIDS ARE ONE GRID NOW, AND THIS PAGE STILL DOES NOT ASSERT THAT. Proof 1 asserts
  *      that `FILES_METRICS`' arranged layout and its auto layout are ONE arithmetic, which is a
  *      statement about this file's own exports and says nothing about the deletion. The page-side
  *      `IconView` IS deleted (M25, `docs/DECISIONS.md` D43) — this item read "it has not been"
  *      until that landed — and what says so is `check_m14`'s PROOF 6 and PROOF 7 reading a DRAWN
  *      desktop through `www/deskgrid.mjs`, plus `bench/m25-role/probe.py` counting the renderers in
- *      one body on a real kernel. The survey in `bench/m25-grid/` measured where the two used to
- *      disagree — fill order, pitch, overflow policy and what a point map owes — and that probe is
- *      STALE AS A RIG now: its subject is deleted, so it refuses in its preflight and its numbers
- *      stand without a re-run.
+ *      one body on a real kernel. M25's two-grid survey measured where the two used to
+ *      disagree — fill order, pitch, overflow policy and what a point map owes — and it went
+ *      STALE AS A RIG when its subject was deleted, so it is DELETED too rather than kept red:
+ *      its numbers stand at `git show 21ccf39:bench/m25-grid/probe.mjs` and cannot be re-run.
  *   3. THAT THE DESKTOP HAS NO BREADCRUMB, NO SEARCH BOX, NO VIEW SWITCHER AND NO SCROLLBAR. The
  *      suppression HAS a reader since the switchover — `--desktop` applies it process-globally
  *      through `useDesktopChrome`, measured as 8 text runs for 4 icons where the chrome's own runs
  *      made it 15 — but it is not asserted on THIS page, and that is the honest statement of it: a
  *      window driven here is an ORDINARY `files` window, so it wears the whole strip and every aim
  *      below accounts for it. `check_landing`'s skel clause and `check_m14`'s PROOF 6 read a
- *      chrome-less desktop; nothing here does. Measured cost of that chrome at 1280x760 by
- *      `bench/m25-grid/`: 50 CSS px at the top and 26 at the bottom, one whole icon row.
+ *      chrome-less desktop; nothing here does. Measured cost of that chrome at 1280x760 by M25's
+ *      survey (`git show 21ccf39:bench/m25-grid/probe.mjs`): 50 CSS px at the top and 26 at the
+ *      bottom, one whole icon row.
  *   4. THAT THE SHELL'S CONTENT IS STILL A PROCESS. It is, and it is asserted where it lives rather
  *      than twice: `scripts/check.py`'s `check_m14` carries `the start menu is a listing of
  *      /usr/bin` and `the jump list shows the rows the program published`, and `--negative no-items`

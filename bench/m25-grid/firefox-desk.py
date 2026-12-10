@@ -160,7 +160,8 @@ KNOWN_RED = {
 #:
 #: EVERY ICON CARRIES ITS MEASURED BOX AND NOT A CELL. The box is 92x77 against an 86x88 pitch on
 #: this tree, so neighbouring hit boxes OVERLAP by 6 px and a point derived from the pitch is not
-#: the point a press lands on (`bench/m25-grid/probe.py` measured it). Aiming at a measured centre
+#: the point a press lands on (measured by M25's grid survey, now deleted with its subject:
+#: `git show 21ccf39:bench/m25-grid/probe.py`). Aiming at a measured centre
 #: and then asking `elementFromPoint` which icon that is, is the only form that cannot be wrong.
 STATE = """JSON.stringify((() => {
   const I = globalThis.INDEX || {}
@@ -589,7 +590,8 @@ def free_point(st: dict, pitch: dict, *, avoid: list[dict]) -> dict | None:
 
     SCANNED AND NOT COMPUTED. A point derived from the grid would be a point derived from the thing
     under test, and on this tree an icon's hit box is 6 px WIDER than its cell — so a square the
-    grid calls free can still be inside a neighbour's box (`bench/m25-grid/probe.py`). The scan
+    grid calls free can still be inside a neighbour's box
+    (`git show 21ccf39:bench/m25-grid/probe.py`). The scan
     walks the view on its own measured pitch and the caller then asks `elementFromPoint` what is
     actually there, which is the only reading that cannot be wrong about it.
 
@@ -1021,7 +1023,8 @@ def main(argv: list[str] | None = None) -> int:
             # THE HIT-BOX OVERLAP IS WHY THIS IS ASSERTED AND NOT ASSUMED. A `.desk-icon` box is
             # WIDER than its cell pitch on this tree, so the centre of one icon's box can be inside
             # the next one's — and a drop reported against the wrong folder would be read as the
-            # program putting the file in the wrong place (`bench/m25-grid/probe.py` measured it).
+            # program putting the file in the wrong place
+            # (`git show 21ccf39:bench/m25-grid/probe.py` measured it).
             if hit.get("label") != box_name:
                 return bail(ff, "the point at the centre of %r's measured box hit-tests as %r "
                                 "(%r), so clause 2 would be dropping on a different icon. The box "
