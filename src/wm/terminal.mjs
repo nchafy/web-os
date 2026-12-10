@@ -9,6 +9,12 @@
 /** Where the screen scrolls from: a terminal is not a log. */
 const MAX_LINES = 400;
 
+/** How near the bottom still counts AS the bottom, for `render`'s follow-the-tail test. One CSS px,
+ *  because `scrollHeight - clientHeight - scrollTop` carries a sub-pixel residue from a fractional
+ *  line height and an exact `=== 0` reads a reader who never touched the wheel as one who scrolled
+ *  away. The slop is a measurement artefact, not a comfort margin. */
+const STICK_SLOP_PX = 1;
+
 /** Bytes for a key event, or null for a key this terminal does not send. Control characters are
  *  produced here and nowhere else: `event.key` for Ctrl-C is "c" with `ctrlKey` set, so without the
  *  translation 0x03 never arrives and `ISIG`/`VINTR` never raises SIGINT. */
@@ -118,9 +124,23 @@ export class Terminal {
     this.render();
   }
 
+  /** Draw, and FOLLOW THE TAIL ONLY IF THE READER WAS ALREADY AT IT.
+   *
+   *  This pinned `scrollTop = scrollHeight` unconditionally, on every render, which is every byte of
+   *  output. That is the right behaviour while a reader is watching the tail and it makes scrollback
+   *  unusable: scroll up, and the next line of output snaps the view back down, so a reader cannot
+   *  read what they scrolled to. Every terminal resolves this the same way — follow while pinned,
+   *  hold otherwise — so the test is taken BEFORE the write and applied after it.
+   *
+   *  `STICK_SLOP_PX` is not a style tweak. `scrollHeight - clientHeight - scrollTop` is not exactly
+   *  0 at the bottom: a fractional line height makes it a sub-pixel residue, and an exact test would
+   *  read "the reader has scrolled away" for a reader who never touched the wheel, which is the
+   *  defect this comment replaces wearing the opposite sign. */
   render() {
-    this.el.textContent = [...this.lines, this.line].join("\n");
-    this.el.scrollTop = this.el.scrollHeight;
+    const el = this.el;
+    const wasAtTail = el.scrollHeight - el.clientHeight - el.scrollTop <= STICK_SLOP_PX;
+    el.textContent = [...this.lines, this.line].join("\n");
+    if (wasAtTail) el.scrollTop = el.scrollHeight;
   }
 
   /** What is on the screen — what a reader would see, which is what M4a's check asks. */

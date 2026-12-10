@@ -254,6 +254,11 @@ export class WinHost {
       // kernel queued after coalescing — the two differ by design, so neither answers for the
       // other.
       wheels: 0,
+      /* M30: wheel notches this host spent scrolling a TEXT window's own scrollback, and the ones it
+       * had nowhere to spend. `termScrolls` counting while `termScrollable` stays 0 is a wheel
+       * answered by a pre with nothing above its viewport — "there is no scrollback" told apart from
+       * "the scroll did not arrive", which `wheels` alone cannot say. */
+      termScrolls: 0, termScrollable: 0,
       // M19: buttonless moves and leaves sent, and cursors rendered. `hovers` is a SUBSET of
       // `pointers` and is counted separately because a drag's move and a hover are the same event
       // type: a check asserting the kernel coalesced a hover stream needs to know how many hovers
@@ -1510,6 +1515,48 @@ export class WinHost {
      * constants, rather than copied into this file as two integers nothing here can check. An event
      * carrying neither is pixels, which is `deltaMode`'s own default. */
     const mode = event.deltaMode | 0;
+
+    /**
+     * M30. A TEXT WINDOW'S SCROLLBACK IS SCROLLED HERE, BECAUSE NOTHING ELSE WAS LEFT TO DO IT.
+     *
+     * The listener that calls this method calls `preventDefault` first, and its own comment names
+     * the terminal: the host document would otherwise ALSO act on the notch and a pre with
+     * `overflow: auto` would scroll itself, so one gesture got two responders. That cancel was
+     * right. What it left behind is a terminal that cannot scroll AT ALL — the native scroll is
+     * refused, a `WEV_WHEEL` is posted for the window, and `src/wm/terminal.mjs` has no wheel
+     * reader (`grep -c wheel` answers 0), so the notch is consumed and dropped. A scrollport that
+     * exists, is styled `overflow: auto`, and is unreachable by any route is the live-looking-button
+     * defect this project keeps naming.
+     *
+     * SO THE PAGE SCROLLS IT, which is `win_items`' own division: the terminal widget is page-side
+     * chrome (D39) and `scrollTop` is its own business, so this needs no syscall, no ABI field and
+     * no reader in the process. The record is still posted below — a full-screen program may want
+     * the notch — and no shipped program reads one, so there is exactly one responder today.
+     *
+     * THIS RUNS BEFORE THE UNIT CONVERSION BELOW AND NOT AFTER IT, deliberately: that path returns
+     * early when a window's scale probe is unmeasurable (`scaleX === 0 && scaleY === 0`), and a
+     * terminal mid-resurface would then eat the gesture on the way past.
+     *
+     * THERE IS NO HORIZONTAL HALF, and that is the stylesheet's decision rather than an omission:
+     * `.terminal` is `white-space: pre-wrap` (`src/wm/aero.mjs`), so a long line WRAPS and the
+     * element has no horizontal overflow for a `deltaX` to consume. Switching it to `pre` is what
+     * would earn a `scrollLeft` here, and it is a different change with a different gate.
+     */
+    if (!entry.surface && entry.term && entry.term.el) {
+      const el = entry.term.el;
+      const room = el.scrollHeight - el.clientHeight;
+      if (room > 0) this.stats.termScrollable += 1;
+      // The step is the unit the EVENT is in: a page is this viewport, a line is the one measured
+      // glyph cell this host already owns, and a pixel is itself.
+      const step = mode === event.DOM_DELTA_PAGE ? el.clientHeight
+        : mode === event.DOM_DELTA_LINE ? this.cell.h : 1;
+      const want = (event.deltaY || 0) * step;
+      if (want !== 0) {
+        const was = el.scrollTop;
+        el.scrollTop = Math.max(0, Math.min(room, was + want));
+        if (el.scrollTop !== was) this.stats.termScrolls += 1;
+      }
+    }
     const at = this.#dropPointAt(entry, event);
     let mods = modifierBits(event);
     let dx;
