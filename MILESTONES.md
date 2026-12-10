@@ -6485,6 +6485,68 @@ MIGRATION.** A reader whose browser already holds a seeded volume has their tree
   from a directory a reader made called `/Users/Default`, and a `rename` of one onto the other is
   unrecoverable. If a migration is wanted it is a REQUEST a reader makes, not a thing a boot does,
   and it has no design here.
+- **AND BOOT SAID NOTHING, WHICH IS THE HALF THIS GOT WRONG.** The four bullets above are the
+  design and they still hold; what was missing is that the only way to learn you had two trees was
+  to read the filesystem, which is how the owner found it. §3a is the slice that closes it.
+
+### 3a · boot reports the old tree, and one command consolidates it — **DONE**
+
+The owner's words after reading the filesystem: *"investigate what's in it, if there's nothing
+relevant, delete; if not, consolidate"*. The investigation has to happen on THEIR volume, which
+nobody here can see, so what landed is the two things that let them look and then act.
+
+**THE NOTICE IS A READ AND IT MOVES NOTHING.** `legacyTree` in `src/kernel/seed.mjs` is SYNCHRONOUS —
+a function that takes no `store.journal` cannot write — and publishes
+`{dir, present, kind, entries, names, more, why}` as `fsState().legacy`, a THIRD field beside `seed`
+and `home` because it is a third act: the seed copies once per volume, the home is ensured on every
+writable boot, and this reports a tree neither of them made. `www/shell.mjs`'s `seedState` says the
+sentence and publishes `legacyDrift`, which is `drifted`/`homeDrift`'s pattern at a fourth path:
+`LEGACY_DEST` in the kernel against `LEGACY_HOME_DIR` in `src/libos/std.mjs`, because a process may
+not import kernel code. **It says nothing at all when there is no old tree**, which is every fresh
+volume — `ls /` answers `bench/ dev/ home/ proc/ tmp/ usr/`, measured.
+
+**THE COMMAND IS `/usr/bin/oldhome`, AND `mv /Users/Default/* ~/` IS THE ADVICE IT REPLACES BECAUSE
+THAT ADVICE IS UNSAFE.** Measured at a real prompt on 2026-12-10, before any of this was written:
+with `mine` in `~/note.txt`, `mv /Users/Default/note.txt ~/` left `cat ~/note.txt` reading
+`old-note`. `vfs.rename` has no `RENAME_NOREPLACE` and over a plain file refuses NOTHING
+(constraint 311) — so every destination is PRE-CHECKED in userland and refused by name, which is
+`src/bin/files.mjs`'s restore rule at a second door. Three further facts decided the shape:
+
+- **A move from `/Users` to `/home` does NOT answer EXDEV** — same mount, so constraint 329's
+  cross-mount refusal does not apply and a rename really is the move.
+- **The walk is RECURSIVE and a directory that exists on both sides is MERGED.** The old tree is a
+  copy of the base (D40), so its top level is `bin include lib share skel` plus `Desktop` — every
+  one of which the current tree has too. A top-level-only move refuses all of them and leaves the
+  files a reader actually made, which are INSIDE them. A directory whose destination is ABSENT still
+  moves whole, in one rename (constraint 26).
+- **`rmdir` IS THE ONLY CLEANUP GUARD AND THERE IS NO SECOND ONE.** It answers ENOTEMPTY, so the
+  husk survives exactly as long as it holds something — and a recursive delete here would destroy
+  the files the same run had just refused to overwrite. `oldhome` with no flag prints the plan and
+  writes nothing; `oldhome --merge` carries that same plan out.
+
+**THE PROOF IS `bench/legacy-home/probe.py`: 16 clauses over THREE LOADS of the bare URL, all
+green**, and the shape is the subject's — a volume with no `/Users` (the silence), the tree staged at
+a real prompt and the page reloaded (the notice, the report, the merge, the husk, the second merge
+that empties it), then the silence again, earned. **The collision clause reads the destination's
+BYTES back** (`mine-bytes`), because a clause that only checked a refusal was REPORTED passes for a
+program that reports one and clobbers anyway — `--control merge-clobbers` is that world and it turns
+five clauses. **Six controls, each scored against its own declared set** (`MOVES` in that file):
+`legacy-unseen` 5, `silent-notice` 3, `notice-always` 2, `merge-clobbers` 5, `merge-stops` 3,
+`cleanup-unguarded` 2. `--prove-failure` runs them ONE AT A TIME, which is
+`bench/m26-dragname/probe.py`'s rule and is forced here: `notice-always` writes a sentence over
+`silent-notice`'s absence of one.
+
+**TWO CONTROLS CORRECTED THE CLAUSES THEY WERE AIMED AT, which is the argument for running them
+before believing the clause.** `legacy-unseen` moved a clause it did not declare, because a kernel
+handed no store reports `present: false` WITH a reason and the page then correctly says nothing —
+so "the notice is silent" and "the silence is an absence rather than an unread volume" are two
+claims and are two clauses now. `merge-stops` moved its own precondition, because
+`theColliderIsPlannedFirst` reads the order of the rows the REPORT printed and a truncated walk
+prints no later row; that is declared rather than tolerated.
+
+**What it cost elsewhere:** one row in `USR_ENTRIES` (`bin/oldhome`), so `www/m19a.html`'s
+`BASE_FILES` is 58 and `BASE_TOP_ENTRIES` 57 — both literals that file's own docstring says a
+milestone follows. `--only m19a`, `--only landing`, `--only m14` and `--only m5` all pass.
 
 ### 4 · a `.desktop` shortcut to a location is a symlink — **DONE, two of four, and the line between them was measured**
 

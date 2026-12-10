@@ -42,7 +42,9 @@ import { MOUNT_FRESH, MOUNT_RW, errnoOfFsError } from "./store.mjs";
  *
  * AN EXISTING VOLUME KEEPS ITS OLD TREE AND IS NOT MIGRATED. `MILESTONES.md` §M26 carries what that
  * costs a returning reader; nothing here moves a reader's files, because a move is the silent data
- * loss constraint 28 is about wearing a tidy-up's apron.
+ * loss constraint 28 is about wearing a tidy-up's apron. IT IS REPORTED, WHICH IS THE HALF THAT WAS
+ * MISSING: `legacyTree` below reads the old name at every writable boot and publishes what is in it,
+ * so a returning reader is told rather than left to find it by reading the filesystem.
  *
  * ONE CONSTANT, and a program must not restate it. The kernel publishes it in the boot report
  * (`fsState().seed.dest`), which is the only route a process has to it: a process may not import
@@ -111,6 +113,96 @@ export function maySeed(store) {
     && store.report.mountable === MOUNT_FRESH
     && store.mode === MOUNT_RW
     && !!store.vfs;
+}
+
+/**
+ * WHERE THE SESSION'S TREE USED TO BE. `SEED_DEST` was this until M26, and an existing volume still
+ * carries it.
+ *
+ * NOTHING HERE CREATES IT, MOVES IT OR REMOVES IT. The seed runs once per volume and constraint 28
+ * forbids installing over a tree a reader has edited, so a volume seeded before the rename was never
+ * migrated — and a boot that silently moved it would be that constraint facing the other way, with
+ * `rename`'s clobber (311) destroying the file the reader has now. `legacyTree` below only LOOKS,
+ * which is why it is synchronous: a function that takes no `store.journal` cannot write.
+ *
+ * ONE CONSTANT, and `src/libos/std.mjs`'s `LEGACY_HOME_DIR` is the other half of the pair for
+ * `SEED_DEST`/`HOME_DIR`'s reason — a process may not import kernel code. `www/shell.mjs`'s
+ * `seedState` compares them and publishes `legacyDrift`.
+ */
+export const LEGACY_DEST = "/Users/Default";
+
+/**
+ * How many of the tree's top-level names the boot report carries. A boot notice is read on a page
+ * and a volume's old home can hold any number of entries; the COUNT is always exact and `more` says
+ * how many names were not listed, so the notice is never a wall and never silently partial.
+ */
+export const LEGACY_NAMES_MAX = 24;
+
+/**
+ * IS THERE STILL A TREE AT THE OLD NAME, AND IS ANY OF IT WORTH KEEPING? `{dir, present, kind,
+ * entries, names, more, why}`.
+ *
+ * IT READS AND NEVER WRITES, which is the whole of its safety argument and is why it is sync: the
+ * only calls it makes are `lstat` and `list`, neither of which produces a journal record. The
+ * decision of what to do about the answer is the OWNER'S — `src/bin/oldhome.mjs` is the command —
+ * because the investigation has to happen on a volume nobody here can see.
+ *
+ * `present: false` WITH AN EMPTY `why` IS THE COMMON CASE AND MUST STAY SILENT. A fresh volume has
+ * no `/Users` at all, so ENOENT is not a problem to report; `why` is set only when the question
+ * could not be ASKED (no read-write mount) or when the answer was something other than a directory.
+ *
+ * `entries` AND `names` BOTH, because neither alone lets a reader judge. A count says how much is
+ * there and the names say whether any of it is theirs — a tree holding only the base's own
+ * `bin include lib share skel` is a seed nobody edited, and one holding `notes.txt` is not.
+ *
+ * IT DOES NOT CALL `note`. The kernel's note channel is asserted at zero on workloads where nothing
+ * may be refused (`fsState().notes`), and a legacy tree is a fact rather than a refusal. The field
+ * is the channel; the sentence a reader reads is `www/shell.mjs`'s.
+ */
+export function legacyTree({ store }) {
+  const report = {
+    dir: LEGACY_DEST, present: false, kind: "", entries: 0, names: [], more: 0, why: "",
+  };
+  if (!store || !store.vfs || store.mode !== MOUNT_RW) {
+    report.why = "this is not a read-write mount "
+      + `(mode=${store && store.mode}, vfs=${!!(store && store.vfs)})`;
+    return report;
+  }
+  // `lstat` AND NOT `exists`. A `/Users/Default` that is a FILE or a BROKEN SYMLINK is still a name
+  // in the way and still something a reader has to be told about; `exists` resolves, so it answers
+  // false for the second of those and loses the one case where the old name is occupied by
+  // something a merge cannot walk.
+  let st;
+  try {
+    st = store.vfs.lstat(CRED, LEGACY_DEST);
+  } catch (error) {
+    const code = error && error.code;
+    // ABSENCE IS NOT A PROBLEM. ENOTDIR means a component above it is a file, which is the same
+    // answer: there is no tree at that name.
+    if (code === "ENOENT" || code === "ENOTDIR") return report;
+    report.why = `${LEGACY_DEST} could not be read: ${String((error && error.message) || error)}`;
+    return report;
+  }
+  report.present = true;
+  report.kind = st.modeString || "";
+  if (st.type !== DIR) {
+    report.why = `${LEGACY_DEST} is not a directory (${report.kind})`;
+    return report;
+  }
+  let rows;
+  try {
+    rows = store.vfs.list(CRED, LEGACY_DEST);
+  } catch (error) {
+    report.why = `${LEGACY_DEST} could not be listed: ${String((error && error.message) || error)}`;
+    return report;
+  }
+  // SORTED, because a listing is in insertion order (`VFS.list`) and a notice whose names change
+  // position between two boots of the same volume reads as a tree that changed.
+  const names = rows.map((r) => r.name).sort();
+  report.entries = names.length;
+  report.names = names.slice(0, LEGACY_NAMES_MAX);
+  report.more = Math.max(0, names.length - report.names.length);
+  return report;
 }
 
 /**

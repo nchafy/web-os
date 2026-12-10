@@ -1,0 +1,1846 @@
+{
+ "clauses": {
+  "benchIsMountedAndListedOnTheProductUrl": true,
+  "noXdgBaseDirectoryExistsInTheHome": true,
+  "theBaseHoldsADocDirectory": true,
+  "theBaseHoldsASkelDirectory": true,
+  "theBaseHoldsAnIconsDirectory": true,
+  "theBaseHoldsSevenTopLevelDirectories": true,
+  "theBenchMountServesFourProgramDirectories": true,
+  "theHomeIsUnderSlashHome": true,
+  "theInstallPrefixDoesNotExistYet": true,
+  "theMountTableIsTheSixProductRows": true,
+  "theOnlySessionNameThatIsNotTheBasesIsDesktop": true,
+  "thePkgDatabaseDirectoryDoesNotExistYet": true,
+  "thePromptsPathVariableIsUnset": true,
+  "theRootHoldsNoEtc": true,
+  "theRootHoldsNoOpt": true,
+  "theRootHoldsNoVar": true,
+  "theRootHoldsTheSixKnownNames": true,
+  "theSeededBinIsTheSameListingAsTheBases": true,
+  "theSeededDocIsTheSameListingAsTheBases": true,
+  "theSeededIconsAreTheSameListingAsTheBases": true,
+  "theSessionCopyHoldsADocDirectory": true,
+  "theSessionTreeHoldsEveryBaseDirectory": true,
+  "theShareListingIsTheFourKnownNames": true
+ },
+ "controls": [],
+ "readings": {
+  "baseDirs": [
+   "bin",
+   "doc",
+   "icons",
+   "include",
+   "lib",
+   "share",
+   "skel"
+  ],
+  "dirCount": 31,
+  "home": "/home/nchafy",
+  "mountedAt": [
+   "/",
+   "/bench",
+   "/dev",
+   "/proc",
+   "/tmp",
+   "/usr"
+  ],
+  "mounts": [
+   [
+    "proc",
+    "/proc",
+    "ro",
+    "dev=2"
+   ],
+   [
+    "dev",
+    "/dev",
+    "ro",
+    "dev=3"
+   ],
+   [
+    "tmpfs",
+    "/tmp",
+    "rw",
+    "dev=4"
+   ],
+   [
+    "provider",
+    "/usr",
+    "ro",
+    "dev=5"
+   ],
+   [
+    "provider",
+    "/bench",
+    "ro",
+    "dev=6"
+   ],
+   [
+    "opfs",
+    "/",
+    "rw",
+    "dev=1"
+   ]
+  ],
+  "path": "",
+  "phase": "live",
+  "pwd": "/home/nchafy",
+  "rootNames": [
+   "bench",
+   "dev",
+   "home",
+   "proc",
+   "tmp",
+   "usr"
+  ],
+  "seed": {
+   "dest": "/home/nchafy",
+   "drifted": false,
+   "home": "/home/nchafy",
+   "homeDrift": false,
+   "homeReport": {
+    "dir": "/home/nchafy",
+    "existed": true,
+    "made": false,
+    "why": ""
+   },
+   "legacy": {
+    "dir": "/Users/Default",
+    "entries": 0,
+    "kind": "",
+    "more": 0,
+    "names": [],
+    "present": false,
+    "why": ""
+   },
+   "legacyDrift": false,
+   "legacyHome": "/Users/Default",
+   "legacyWhy": "",
+   "seed": {
+    "base": "/usr",
+    "bytes": 1263022,
+    "chunks": 69,
+    "dest": "/home/nchafy",
+    "dirs": 11,
+    "files": 58,
+    "ms": 296,
+    "partial": null,
+    "ran": true,
+    "rolledBack": null,
+    "staging": "/home/.nchafy.partial",
+    "why": ""
+   },
+   "why": ""
+  },
+  "sessionNames": [
+   "Desktop",
+   "bin",
+   "doc",
+   "icons",
+   "include",
+   "lib",
+   "share",
+   "skel"
+  ],
+  "shareNames": [
+   "archives",
+   "logo.png",
+   "logo.rgba",
+   "readme.txt"
+  ]
+ },
+ "served": [],
+ "tree": {
+  "/": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "dr-xr-xr-x",
+     "name": "bench",
+     "nlink": 2,
+     "size": 4,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "dr-xr-xr-x",
+     "name": "dev",
+     "nlink": 2,
+     "size": 4,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "drwxr-xr-x",
+     "name": "home",
+     "nlink": 3,
+     "size": 1,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "dr-xr-xr-x",
+     "name": "proc",
+     "nlink": 2,
+     "size": 7,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "drwxrwxrwx",
+     "name": "tmp",
+     "nlink": 2,
+     "size": 0,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "dr-xr-xr-x",
+     "name": "usr",
+     "nlink": 2,
+     "size": 7,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/",
+   "raw": "dr-xr-xr-x   2     0     0         4 bench\ndr-xr-xr-x   2     0     0         4 dev\ndrwxr-xr-x   3     0     0         1 home\ndr-xr-xr-x   2     0     0         7 proc\ndrwxrwxrwx   2     0     0         0 tmp\ndr-xr-xr-x   2     0     0         7 usr"
+  },
+  "/bench": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "dr-xr-xr-x",
+     "name": "m4-fs",
+     "nlink": 2,
+     "size": 1,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "dr-xr-xr-x",
+     "name": "m4b-fs",
+     "nlink": 2,
+     "size": 1,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "dr-xr-xr-x",
+     "name": "m5-sh",
+     "nlink": 2,
+     "size": 1,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "dr-xr-xr-x",
+     "name": "m6-realm",
+     "nlink": 2,
+     "size": 1,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/bench",
+   "raw": "dr-xr-xr-x   2     0     0         1 m4-fs\ndr-xr-xr-x   2     0     0         1 m4b-fs\ndr-xr-xr-x   2     0     0         1 m5-sh\ndr-xr-xr-x   2     0     0         1 m6-realm"
+  },
+  "/bench/m4-fs": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "program.mjs",
+     "nlink": 1,
+     "size": 14575,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/bench/m4-fs",
+   "raw": "-r-xr-xr-x   1     0     0     14575 program.mjs"
+  },
+  "/bench/m4b-fs": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "program.mjs",
+     "nlink": 1,
+     "size": 38571,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/bench/m4b-fs",
+   "raw": "-r-xr-xr-x   1     0     0     38571 program.mjs"
+  },
+  "/bench/m5-sh": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "program.mjs",
+     "nlink": 1,
+     "size": 34436,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/bench/m5-sh",
+   "raw": "-r-xr-xr-x   1     0     0     34436 program.mjs"
+  },
+  "/bench/m6-realm": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "program.mjs",
+     "nlink": 1,
+     "size": 19343,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/bench/m6-realm",
+   "raw": "-r-xr-xr-x   1     0     0     19343 program.mjs"
+  },
+  "/dev": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "advance",
+     "nlink": 1,
+     "size": 31613,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rw-rw-rw-",
+     "name": "null",
+     "nlink": 1,
+     "size": 0,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "trace",
+     "nlink": 1,
+     "size": 0,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rw-rw-rw-",
+     "name": "zero",
+     "nlink": 1,
+     "size": 256,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/dev",
+   "raw": "-r--r--r--   1     0     0     31613 advance\n-rw-rw-rw-   1     0     0         0 null\n-r--r--r--   1     0     0         0 trace\n-rw-rw-rw-   1     0     0       256 zero"
+  },
+  "/home": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "drwxr-xr-x",
+     "name": "nchafy",
+     "nlink": 10,
+     "size": 8,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/home",
+   "raw": "drwxr-xr-x  10     0     0         8 nchafy"
+  },
+  "/home/nchafy": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "drwxr-xr-x",
+     "name": "Desktop",
+     "nlink": 2,
+     "size": 4,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "drwxr-xr-x",
+     "name": "bin",
+     "nlink": 2,
+     "size": 35,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "drwxr-xr-x",
+     "name": "doc",
+     "nlink": 2,
+     "size": 3,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "drwxr-xr-x",
+     "name": "icons",
+     "nlink": 2,
+     "size": 11,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "drwxr-xr-x",
+     "name": "include",
+     "nlink": 2,
+     "size": 1,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "drwxr-xr-x",
+     "name": "lib",
+     "nlink": 2,
+     "size": 2,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "drwxr-xr-x",
+     "name": "share",
+     "nlink": 3,
+     "size": 4,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "drwxr-xr-x",
+     "name": "skel",
+     "nlink": 3,
+     "size": 1,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/home/nchafy",
+   "raw": "drwxr-xr-x   2     0     0         4 Desktop\ndrwxr-xr-x   2     0     0        35 bin\ndrwxr-xr-x   2     0     0         3 doc\ndrwxr-xr-x   2     0     0        11 icons\ndrwxr-xr-x   2     0     0         1 include\ndrwxr-xr-x   2     0     0         2 lib\ndrwxr-xr-x   3     0     0         4 share\ndrwxr-xr-x   3     0     0         1 skel"
+  },
+  "/home/nchafy/Desktop": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "lrwxrwxrwx",
+     "name": "Computer",
+     "nlink": 1,
+     "size": 1,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "lrwxrwxrwx",
+     "name": "Home",
+     "nlink": 1,
+     "size": 12,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rw-r--r--",
+     "name": "programs.desktop",
+     "nlink": 1,
+     "size": 79,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rw-r--r--",
+     "name": "recycle-bin.desktop",
+     "nlink": 1,
+     "size": 83,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/home/nchafy/Desktop",
+   "raw": "lrwxrwxrwx   1     0     0         1 Computer\nlrwxrwxrwx   1     0     0        12 Home\n-rw-r--r--   1     0     0        79 programs.desktop\n-rw-r--r--   1     0     0        83 recycle-bin.desktop"
+  },
+  "/home/nchafy/bin": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "cat",
+     "nlink": 1,
+     "size": 1651,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "clip",
+     "nlink": 1,
+     "size": 10758,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "cp",
+     "nlink": 1,
+     "size": 4293,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "desktop",
+     "nlink": 1,
+     "size": 61842,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "df",
+     "nlink": 1,
+     "size": 2387,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "echo",
+     "nlink": 1,
+     "size": 796,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "editor",
+     "nlink": 1,
+     "size": 113957,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "files",
+     "nlink": 1,
+     "size": 447761,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "grep",
+     "nlink": 1,
+     "size": 3713,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "head",
+     "nlink": 1,
+     "size": 2945,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "imgview",
+     "nlink": 1,
+     "size": 40282,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "kill",
+     "nlink": 1,
+     "size": 2634,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "ls",
+     "nlink": 1,
+     "size": 5351,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "mkdir",
+     "nlink": 1,
+     "size": 3028,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "mv",
+     "nlink": 1,
+     "size": 2273,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "oldhome",
+     "nlink": 1,
+     "size": 13797,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "paint",
+     "nlink": 1,
+     "size": 23653,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "pkg",
+     "nlink": 1,
+     "size": 13586,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "ps",
+     "nlink": 1,
+     "size": 4188,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "pwd",
+     "nlink": 1,
+     "size": 1290,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "rm",
+     "nlink": 1,
+     "size": 3387,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "rmdir",
+     "nlink": 1,
+     "size": 1160,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "sh",
+     "nlink": 1,
+     "size": 51800,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "sleep",
+     "nlink": 1,
+     "size": 1819,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "sort",
+     "nlink": 1,
+     "size": 2299,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "stat",
+     "nlink": 1,
+     "size": 2676,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "tail",
+     "nlink": 1,
+     "size": 3550,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "taskmgr",
+     "nlink": 1,
+     "size": 81987,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "term",
+     "nlink": 1,
+     "size": 17787,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "touch",
+     "nlink": 1,
+     "size": 2049,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "true",
+     "nlink": 1,
+     "size": 1213,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "uniq",
+     "nlink": 1,
+     "size": 1934,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "wc",
+     "nlink": 1,
+     "size": 3196,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "winopen",
+     "nlink": 1,
+     "size": 16338,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "yes",
+     "nlink": 1,
+     "size": 1232,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/home/nchafy/bin",
+   "raw": "-rwxr-xr-x   1     0     0      1651 cat\n-rwxr-xr-x   1     0     0     10758 clip\n-rwxr-xr-x   1     0     0      4293 cp\n-rwxr-xr-x   1     0     0     61842 desktop\n-rwxr-xr-x   1     0     0      2387 df\n-rwxr-xr-x   1     0     0       796 echo\n-rwxr-xr-x   1     0     0    113957 editor\n-rwxr-xr-x   1     0     0    447761 files\n-rwxr-xr-x   1     0     0      3713 grep\n-rwxr-xr-x   1     0     0      2945 head\n-rwxr-xr-x   1     0     0     40282 imgview\n-rwxr-xr-x   1     0     0      2634 kill\n-rwxr-xr-x   1     0     0      5351 ls\n-rwxr-xr-x   1     0     0      3028 mkdir\n-rwxr-xr-x   1     0     0      2273 mv\n-rwxr-xr-x   1     0     0     13797 oldhome\n-rwxr-xr-x   1     0     0     23653 paint\n-rwxr-xr-x   1     0     0     13586 pkg\n-rwxr-xr-x   1     0     0      4188 ps\n-rwxr-xr-x   1     0     0      1290 pwd\n-rwxr-xr-x   1     0     0      3387 rm\n-rwxr-xr-x   1     0     0      1160 rmdir\n-rwxr-xr-x   1     0     0     51800 sh\n-rwxr-xr-x   1     0     0      1819 sleep\n-rwxr-xr-x   1     0     0      2299 sort\n-rwxr-xr-x   1     0     0      2676 stat\n-rwxr-xr-x   1     0     0      3550 tail\n-rwxr-xr-x   1     0     0     81987 taskmgr\n-rwxr-xr-x   1     0     0     17787 term\n-rwxr-xr-x   1     0     0      2049 touch\n-rwxr-xr-x   1     0     0      1213 true\n-rwxr-xr-x   1     0     0      1934 uniq\n-rwxr-xr-x   1     0     0      3196 wc\n-rwxr-xr-x   1     0     0     16338 winopen\n-rwxr-xr-x   1     0     0      1232 yes"
+  },
+  "/home/nchafy/doc": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "-rw-r--r--",
+     "name": "editor.txt",
+     "nlink": 1,
+     "size": 2016,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rw-r--r--",
+     "name": "files.txt",
+     "nlink": 1,
+     "size": 4135,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rw-r--r--",
+     "name": "taskmgr.txt",
+     "nlink": 1,
+     "size": 3041,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/home/nchafy/doc",
+   "raw": "-rw-r--r--   1     0     0      2016 editor.txt\n-rw-r--r--   1     0     0      4135 files.txt\n-rw-r--r--   1     0     0      3041 taskmgr.txt"
+  },
+  "/home/nchafy/icons": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "-rw-r--r--",
+     "name": "application-x-executable.png",
+     "nlink": 1,
+     "size": 2449,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rw-r--r--",
+     "name": "computer.png",
+     "nlink": 1,
+     "size": 1780,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rw-r--r--",
+     "name": "editor.png",
+     "nlink": 1,
+     "size": 1551,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rw-r--r--",
+     "name": "files.png",
+     "nlink": 1,
+     "size": 3371,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rw-r--r--",
+     "name": "folder.png",
+     "nlink": 1,
+     "size": 2235,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rw-r--r--",
+     "name": "generic.png",
+     "nlink": 1,
+     "size": 1012,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rw-r--r--",
+     "name": "image-x-generic.png",
+     "nlink": 1,
+     "size": 1861,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rw-r--r--",
+     "name": "paint.png",
+     "nlink": 1,
+     "size": 4101,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rw-r--r--",
+     "name": "text-x-generic.png",
+     "nlink": 1,
+     "size": 1079,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rw-r--r--",
+     "name": "user-trash.png",
+     "nlink": 1,
+     "size": 2905,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rw-r--r--",
+     "name": "utilities-terminal.png",
+     "nlink": 1,
+     "size": 1852,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/home/nchafy/icons",
+   "raw": "-rw-r--r--   1     0     0      2449 application-x-executable.png\n-rw-r--r--   1     0     0      1780 computer.png\n-rw-r--r--   1     0     0      1551 editor.png\n-rw-r--r--   1     0     0      3371 files.png\n-rw-r--r--   1     0     0      2235 folder.png\n-rw-r--r--   1     0     0      1012 generic.png\n-rw-r--r--   1     0     0      1861 image-x-generic.png\n-rw-r--r--   1     0     0      4101 paint.png\n-rw-r--r--   1     0     0      1079 text-x-generic.png\n-rw-r--r--   1     0     0      2905 user-trash.png\n-rw-r--r--   1     0     0      1852 utilities-terminal.png"
+  },
+  "/home/nchafy/include": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "abi.mjs",
+     "nlink": 1,
+     "size": 208830,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/home/nchafy/include",
+   "raw": "-rwxr-xr-x   1     0     0    208830 abi.mjs"
+  },
+  "/home/nchafy/lib": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "process.mjs",
+     "nlink": 1,
+     "size": 13753,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rwxr-xr-x",
+     "name": "syscall.mjs",
+     "nlink": 1,
+     "size": 46876,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/home/nchafy/lib",
+   "raw": "-rwxr-xr-x   1     0     0     13753 process.mjs\n-rwxr-xr-x   1     0     0     46876 syscall.mjs"
+  },
+  "/home/nchafy/share": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "drwxr-xr-x",
+     "name": "archives",
+     "nlink": 2,
+     "size": 1,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rw-r--r--",
+     "name": "logo.png",
+     "nlink": 1,
+     "size": 146,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rw-r--r--",
+     "name": "logo.rgba",
+     "nlink": 1,
+     "size": 1032,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rw-r--r--",
+     "name": "readme.txt",
+     "nlink": 1,
+     "size": 399,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/home/nchafy/share",
+   "raw": "drwxr-xr-x   2     0     0         1 archives\n-rw-r--r--   1     0     0       146 logo.png\n-rw-r--r--   1     0     0      1032 logo.rgba\n-rw-r--r--   1     0     0       399 readme.txt"
+  },
+  "/home/nchafy/share/archives": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "-rw-r--r--",
+     "name": "hello_1.0-1.deb",
+     "nlink": 1,
+     "size": 5824,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/home/nchafy/share/archives",
+   "raw": "-rw-r--r--   1     0     0      5824 hello_1.0-1.deb"
+  },
+  "/home/nchafy/skel": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "drwxr-xr-x",
+     "name": "Desktop",
+     "nlink": 2,
+     "size": 2,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/home/nchafy/skel",
+   "raw": "drwxr-xr-x   2     0     0         2 Desktop"
+  },
+  "/home/nchafy/skel/Desktop": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "-rw-r--r--",
+     "name": "programs.desktop",
+     "nlink": 1,
+     "size": 79,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-rw-r--r--",
+     "name": "recycle-bin.desktop",
+     "nlink": 1,
+     "size": 83,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/home/nchafy/skel/Desktop",
+   "raw": "-rw-r--r--   1     0     0        79 programs.desktop\n-rw-r--r--   1     0     0        83 recycle-bin.desktop"
+  },
+  "/proc": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "dr-xr-xr-x",
+     "name": "1",
+     "nlink": 2,
+     "size": 6,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "dr-xr-xr-x",
+     "name": "2",
+     "nlink": 2,
+     "size": 6,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "dr-xr-xr-x",
+     "name": "21",
+     "nlink": 2,
+     "size": 6,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "dr-xr-xr-x",
+     "name": "3",
+     "nlink": 2,
+     "size": 6,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "dr-xr-xr-x",
+     "name": "4",
+     "nlink": 2,
+     "size": 6,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "dataobj",
+     "nlink": 1,
+     "size": 0,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "mounts",
+     "nlink": 1,
+     "size": 0,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/proc",
+   "raw": "dr-xr-xr-x   2     0     0         6 1\ndr-xr-xr-x   2     0     0         6 2\ndr-xr-xr-x   2     0     0         6 21\ndr-xr-xr-x   2     0     0         6 3\ndr-xr-xr-x   2     0     0         6 4\n-r--r--r--   1     0     0         0 dataobj\n-r--r--r--   1     0     0         0 mounts"
+  },
+  "/tmp": {
+   "entries": [],
+   "error": "",
+   "path": "/tmp",
+   "raw": ""
+  },
+  "/usr": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "dr-xr-xr-x",
+     "name": "bin",
+     "nlink": 2,
+     "size": 35,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "dr-xr-xr-x",
+     "name": "doc",
+     "nlink": 2,
+     "size": 3,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "dr-xr-xr-x",
+     "name": "icons",
+     "nlink": 2,
+     "size": 11,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "dr-xr-xr-x",
+     "name": "include",
+     "nlink": 2,
+     "size": 1,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "dr-xr-xr-x",
+     "name": "lib",
+     "nlink": 2,
+     "size": 2,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "dr-xr-xr-x",
+     "name": "share",
+     "nlink": 2,
+     "size": 4,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "dr-xr-xr-x",
+     "name": "skel",
+     "nlink": 2,
+     "size": 1,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/usr",
+   "raw": "dr-xr-xr-x   2     0     0        35 bin\ndr-xr-xr-x   2     0     0         3 doc\ndr-xr-xr-x   2     0     0        11 icons\ndr-xr-xr-x   2     0     0         1 include\ndr-xr-xr-x   2     0     0         2 lib\ndr-xr-xr-x   2     0     0         4 share\ndr-xr-xr-x   2     0     0         1 skel"
+  },
+  "/usr/bin": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "cat",
+     "nlink": 1,
+     "size": 1651,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "clip",
+     "nlink": 1,
+     "size": 10758,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "cp",
+     "nlink": 1,
+     "size": 4293,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "desktop",
+     "nlink": 1,
+     "size": 61842,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "df",
+     "nlink": 1,
+     "size": 2387,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "echo",
+     "nlink": 1,
+     "size": 796,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "editor",
+     "nlink": 1,
+     "size": 113957,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "files",
+     "nlink": 1,
+     "size": 447761,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "grep",
+     "nlink": 1,
+     "size": 3713,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "head",
+     "nlink": 1,
+     "size": 2945,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "imgview",
+     "nlink": 1,
+     "size": 40282,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "kill",
+     "nlink": 1,
+     "size": 2634,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "ls",
+     "nlink": 1,
+     "size": 5351,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "mkdir",
+     "nlink": 1,
+     "size": 3028,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "mv",
+     "nlink": 1,
+     "size": 2273,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "oldhome",
+     "nlink": 1,
+     "size": 13797,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "paint",
+     "nlink": 1,
+     "size": 23653,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "pkg",
+     "nlink": 1,
+     "size": 13586,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "ps",
+     "nlink": 1,
+     "size": 4188,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "pwd",
+     "nlink": 1,
+     "size": 1290,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "rm",
+     "nlink": 1,
+     "size": 3387,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "rmdir",
+     "nlink": 1,
+     "size": 1160,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "sh",
+     "nlink": 1,
+     "size": 51800,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "sleep",
+     "nlink": 1,
+     "size": 1819,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "sort",
+     "nlink": 1,
+     "size": 2299,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "stat",
+     "nlink": 1,
+     "size": 2676,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "tail",
+     "nlink": 1,
+     "size": 3550,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "taskmgr",
+     "nlink": 1,
+     "size": 81987,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "term",
+     "nlink": 1,
+     "size": 17787,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "touch",
+     "nlink": 1,
+     "size": 2049,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "true",
+     "nlink": 1,
+     "size": 1213,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "uniq",
+     "nlink": 1,
+     "size": 1934,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "wc",
+     "nlink": 1,
+     "size": 3196,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "winopen",
+     "nlink": 1,
+     "size": 16338,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "yes",
+     "nlink": 1,
+     "size": 1232,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/usr/bin",
+   "raw": "-r-xr-xr-x   1     0     0      1651 cat\n-r-xr-xr-x   1     0     0     10758 clip\n-r-xr-xr-x   1     0     0      4293 cp\n-r-xr-xr-x   1     0     0     61842 desktop\n-r-xr-xr-x   1     0     0      2387 df\n-r-xr-xr-x   1     0     0       796 echo\n-r-xr-xr-x   1     0     0    113957 editor\n-r-xr-xr-x   1     0     0    447761 files\n-r-xr-xr-x   1     0     0      3713 grep\n-r-xr-xr-x   1     0     0      2945 head\n-r-xr-xr-x   1     0     0     40282 imgview\n-r-xr-xr-x   1     0     0      2634 kill\n-r-xr-xr-x   1     0     0      5351 ls\n-r-xr-xr-x   1     0     0      3028 mkdir\n-r-xr-xr-x   1     0     0      2273 mv\n-r-xr-xr-x   1     0     0     13797 oldhome\n-r-xr-xr-x   1     0     0     23653 paint\n-r-xr-xr-x   1     0     0     13586 pkg\n-r-xr-xr-x   1     0     0      4188 ps\n-r-xr-xr-x   1     0     0      1290 pwd\n-r-xr-xr-x   1     0     0      3387 rm\n-r-xr-xr-x   1     0     0      1160 rmdir\n-r-xr-xr-x   1     0     0     51800 sh\n-r-xr-xr-x   1     0     0      1819 sleep\n-r-xr-xr-x   1     0     0      2299 sort\n-r-xr-xr-x   1     0     0      2676 stat\n-r-xr-xr-x   1     0     0      3550 tail\n-r-xr-xr-x   1     0     0     81987 taskmgr\n-r-xr-xr-x   1     0     0     17787 term\n-r-xr-xr-x   1     0     0      2049 touch\n-r-xr-xr-x   1     0     0      1213 true\n-r-xr-xr-x   1     0     0      1934 uniq\n-r-xr-xr-x   1     0     0      3196 wc\n-r-xr-xr-x   1     0     0     16338 winopen\n-r-xr-xr-x   1     0     0      1232 yes"
+  },
+  "/usr/doc": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "editor.txt",
+     "nlink": 1,
+     "size": 2016,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "files.txt",
+     "nlink": 1,
+     "size": 4135,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "taskmgr.txt",
+     "nlink": 1,
+     "size": 3041,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/usr/doc",
+   "raw": "-r--r--r--   1     0     0      2016 editor.txt\n-r--r--r--   1     0     0      4135 files.txt\n-r--r--r--   1     0     0      3041 taskmgr.txt"
+  },
+  "/usr/icons": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "application-x-executable.png",
+     "nlink": 1,
+     "size": 2449,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "computer.png",
+     "nlink": 1,
+     "size": 1780,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "editor.png",
+     "nlink": 1,
+     "size": 1551,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "files.png",
+     "nlink": 1,
+     "size": 3371,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "folder.png",
+     "nlink": 1,
+     "size": 2235,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "generic.png",
+     "nlink": 1,
+     "size": 1012,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "image-x-generic.png",
+     "nlink": 1,
+     "size": 1861,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "paint.png",
+     "nlink": 1,
+     "size": 4101,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "text-x-generic.png",
+     "nlink": 1,
+     "size": 1079,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "user-trash.png",
+     "nlink": 1,
+     "size": 2905,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "utilities-terminal.png",
+     "nlink": 1,
+     "size": 1852,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/usr/icons",
+   "raw": "-r--r--r--   1     0     0      2449 application-x-executable.png\n-r--r--r--   1     0     0      1780 computer.png\n-r--r--r--   1     0     0      1551 editor.png\n-r--r--r--   1     0     0      3371 files.png\n-r--r--r--   1     0     0      2235 folder.png\n-r--r--r--   1     0     0      1012 generic.png\n-r--r--r--   1     0     0      1861 image-x-generic.png\n-r--r--r--   1     0     0      4101 paint.png\n-r--r--r--   1     0     0      1079 text-x-generic.png\n-r--r--r--   1     0     0      2905 user-trash.png\n-r--r--r--   1     0     0      1852 utilities-terminal.png"
+  },
+  "/usr/include": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "abi.mjs",
+     "nlink": 1,
+     "size": 208830,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/usr/include",
+   "raw": "-r-xr-xr-x   1     0     0    208830 abi.mjs"
+  },
+  "/usr/lib": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "process.mjs",
+     "nlink": 1,
+     "size": 13753,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r-xr-xr-x",
+     "name": "syscall.mjs",
+     "nlink": 1,
+     "size": 46876,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/usr/lib",
+   "raw": "-r-xr-xr-x   1     0     0     13753 process.mjs\n-r-xr-xr-x   1     0     0     46876 syscall.mjs"
+  },
+  "/usr/share": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "dr-xr-xr-x",
+     "name": "archives",
+     "nlink": 2,
+     "size": 1,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "logo.png",
+     "nlink": 1,
+     "size": 146,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "logo.rgba",
+     "nlink": 1,
+     "size": 1032,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "readme.txt",
+     "nlink": 1,
+     "size": 399,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/usr/share",
+   "raw": "dr-xr-xr-x   2     0     0         1 archives\n-r--r--r--   1     0     0       146 logo.png\n-r--r--r--   1     0     0      1032 logo.rgba\n-r--r--r--   1     0     0       399 readme.txt"
+  },
+  "/usr/share/archives": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "hello_1.0-1.deb",
+     "nlink": 1,
+     "size": 5824,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/usr/share/archives",
+   "raw": "-r--r--r--   1     0     0      5824 hello_1.0-1.deb"
+  },
+  "/usr/skel": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "dr-xr-xr-x",
+     "name": "Desktop",
+     "nlink": 2,
+     "size": 2,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/usr/skel",
+   "raw": "dr-xr-xr-x   2     0     0         2 Desktop"
+  },
+  "/usr/skel/Desktop": {
+   "entries": [
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "programs.desktop",
+     "nlink": 1,
+     "size": 79,
+     "uid": 0
+    },
+    {
+     "gid": 0,
+     "mode": "-r--r--r--",
+     "name": "recycle-bin.desktop",
+     "nlink": 1,
+     "size": 83,
+     "uid": 0
+    }
+   ],
+   "error": "",
+   "path": "/usr/skel/Desktop",
+   "raw": "-r--r--r--   1     0     0        79 programs.desktop\n-r--r--r--   1     0     0        83 recycle-bin.desktop"
+  }
+ },
+ "verdicts": [
+  {
+   "agrees": true,
+   "declared": "right",
+   "path": "/",
+   "present": true,
+   "source": "https://www.pathname.com/fhs/pub/fhs-2.3.html",
+   "spec": "FHS root filesystem"
+  },
+  {
+   "agrees": true,
+   "declared": "right",
+   "path": "/dev",
+   "present": true,
+   "source": "https://manpages.ubuntu.com/manpages/noble/man7/hier.7.html",
+   "spec": "FHS required: device files"
+  },
+  {
+   "agrees": true,
+   "declared": "right",
+   "path": "/proc",
+   "present": true,
+   "source": "https://manpages.ubuntu.com/manpages/noble/man7/hier.7.html",
+   "spec": "FHS: mount point for the proc filesystem"
+  },
+  {
+   "agrees": true,
+   "declared": "right",
+   "path": "/tmp",
+   "present": true,
+   "source": "https://manpages.ubuntu.com/manpages/noble/man7/hier.7.html",
+   "spec": "FHS required: temporary files"
+  },
+  {
+   "agrees": true,
+   "declared": "right",
+   "path": "/usr",
+   "present": true,
+   "source": "https://www.pathname.com/fhs/pub/fhs-2.3.html",
+   "spec": "FHS required: secondary hierarchy"
+  },
+  {
+   "agrees": true,
+   "declared": "right",
+   "path": "/home",
+   "present": true,
+   "source": "https://manpages.ubuntu.com/manpages/noble/man7/hier.7.html",
+   "spec": "FHS optional: user home directories"
+  },
+  {
+   "agrees": true,
+   "declared": "right",
+   "path": "/home/nchafy",
+   "present": true,
+   "source": "https://manpages.ubuntu.com/manpages/noble/man7/hier.7.html",
+   "spec": "a home directory under /home"
+  },
+  {
+   "agrees": true,
+   "declared": "unnamed",
+   "path": "/bench",
+   "present": true,
+   "source": "https://www.pathname.com/fhs/pub/fhs-2.3.html",
+   "spec": "no FHS root directory of this name; add-on trees go in /opt"
+  },
+  {
+   "agrees": true,
+   "declared": "right",
+   "path": "/usr/bin",
+   "present": true,
+   "source": "https://www.pathname.com/fhs/pub/fhs-2.3.html",
+   "spec": "FHS: most user commands"
+  },
+  {
+   "agrees": true,
+   "declared": "right",
+   "path": "/usr/lib",
+   "present": true,
+   "source": "https://www.pathname.com/fhs/pub/fhs-2.3.html",
+   "spec": "FHS: libraries for programming and packages"
+  },
+  {
+   "agrees": true,
+   "declared": "right",
+   "path": "/usr/include",
+   "present": true,
+   "source": "https://www.pathname.com/fhs/pub/fhs-2.3.html",
+   "spec": "FHS: header files included by C programs"
+  },
+  {
+   "agrees": true,
+   "declared": "right",
+   "path": "/usr/share",
+   "present": true,
+   "source": "https://www.pathname.com/fhs/pub/fhs-2.3.html",
+   "spec": "FHS required: architecture-independent data"
+  },
+  {
+   "agrees": true,
+   "declared": "misplaced",
+   "path": "/usr/doc",
+   "present": true,
+   "source": "https://manpages.ubuntu.com/manpages/noble/man7/hier.7.html",
+   "spec": "FHS puts documentation at /usr/share/doc (optional)"
+  },
+  {
+   "agrees": true,
+   "declared": "misplaced",
+   "path": "/usr/icons",
+   "present": true,
+   "source": "http://specifications.freedesktop.org/icon-theme/latest/",
+   "spec": "the Icon Theme Spec looks in $XDG_DATA_DIRS/icons, i.e. /usr/share/icons"
+  },
+  {
+   "agrees": true,
+   "declared": "misplaced",
+   "path": "/usr/skel",
+   "present": true,
+   "source": "https://www.debian.org/doc/debian-policy/ch-files.html",
+   "spec": "Debian Policy 10.7.5 and hier(7) put skeleton files in /etc/skel"
+  },
+  {
+   "agrees": true,
+   "declared": "absent",
+   "path": "/etc",
+   "present": false,
+   "source": "https://manpages.ubuntu.com/manpages/noble/man7/hier.7.html",
+   "spec": "FHS required: host-specific system configuration"
+  },
+  {
+   "agrees": true,
+   "declared": "absent",
+   "path": "/var",
+   "present": false,
+   "source": "https://manpages.ubuntu.com/manpages/noble/man7/hier.7.html",
+   "spec": "FHS required: variable data"
+  },
+  {
+   "agrees": true,
+   "declared": "absent",
+   "path": "/usr/local",
+   "present": false,
+   "source": "https://www.pathname.com/fhs/pub/fhs-2.3.html",
+   "spec": "FHS: for locally installed software, not /usr"
+  },
+  {
+   "agrees": true,
+   "declared": "absent",
+   "path": "/opt",
+   "present": false,
+   "source": "https://www.pathname.com/fhs/pub/fhs-2.3.html",
+   "spec": "FHS required: add-on application packages"
+  }
+ ]
+}

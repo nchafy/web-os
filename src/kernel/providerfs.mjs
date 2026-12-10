@@ -59,6 +59,14 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "bin/cp", path: "src/bin/cp.mjs" }),
   Object.freeze({ name: "bin/mv", path: "src/bin/mv.mjs" }),
   Object.freeze({ name: "bin/touch", path: "src/bin/touch.mjs" }),
+  /* `oldhome` IS A MIGRATION TOOL AND IT IS IN THE BASE ON PURPOSE. `/Users/Default` was the session
+   * tree's name until M26; the seed runs once per volume and constraint 28 forbids installing over
+   * an edited tree, so a volume made before the rename still carries it — and a reader on such a
+   * volume needs the command that moves it to be a program the base already has, not one they would
+   * have to install into the tree they are trying to consolidate. It is the only program here that
+   * refuses rather than overwrites by DESIGN (constraint 311) and the kernel's boot report is what
+   * tells a reader to run it (`legacyTree` in src/kernel/seed.mjs). */
+  Object.freeze({ name: "bin/oldhome", path: "src/bin/oldhome.mjs" }),
   /* `pkg` SHIPS WITH THE BASE AND CANNOT BE INSTALLED BY ITSELF, which is the same reason `dpkg`
    * is part of a Debian base system rather than a package a reader fetches: the thing that unpacks
    * packages has to exist before any package does. */

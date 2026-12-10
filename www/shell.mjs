@@ -23,7 +23,7 @@ import {
   gridOf, labelPoints, namesOf, cellOfItem, cellMid, selectedNames, boxOf, allCells,
 } from "/www/deskgrid.mjs";
 import { FILES_METRICS } from "/src/bin/files.mjs";
-import { HOME_DIR } from "/src/libos/std.mjs";
+import { HOME_DIR, LEGACY_HOME_DIR } from "/src/libos/std.mjs";
 import {
   bootKernel, spawnProgram, until, sleep, gestureAsker, resultOf,
 } from "/www/pagekernel.mjs";
@@ -261,6 +261,38 @@ export function applyControls(cfg = {}) {
 /* ---- the session's tree (M19a, D40) --------------------------------------------------------- */
 
 /**
+ * THE SENTENCE A RETURNING READER MEETS WHEN THE OLD TREE IS STILL THERE, or `""`.
+ *
+ * `""` IS THE COMMON CASE AND IS THE WHOLE REQUIREMENT. A fresh volume has no `/Users` at all, so
+ * this must say nothing on every tree but the one it is about — a notice that fires for everyone is
+ * a notice nobody reads, and `bench/legacy-home/probe.py`'s silence clause is what holds it to that.
+ *
+ * IT NAMES THE COUNT AND THE NAMES, because neither alone decides anything. The owner's question was
+ * "is there anything relevant in it", and a tree holding only `bin include lib share skel` is a
+ * seeded copy nobody edited while one holding `notes.txt` is not — a count says how much and the
+ * names say whose.
+ *
+ * AND IT NAMES THE COMMAND RATHER THAN DOING IT. `oldhome` reports, `oldhome --merge` moves what does
+ * not collide; a boot that migrated the tree itself would be constraint 28's silent install facing
+ * the other way, over the files the reader has now.
+ */
+function legacyNotice(legacy) {
+  if (!legacy || legacy.present !== true) return "";
+  const where = `${legacy.dir} is still on this volume`;
+  // SOMETHING THAT IS NOT A DIRECTORY GETS THE KERNEL'S OWN REASON and not a count: there are no
+  // entries to count, and a sentence that said "0 entries" would read as an empty folder.
+  if (legacy.why) {
+    return `${where}, and ${legacy.why}. Nothing here will touch it; this session's tree is `
+      + `${HOME_DIR}.`;
+  }
+  const shown = (legacy.names || []).join(", ");
+  const more = legacy.more > 0 ? `, and ${legacy.more} more` : "";
+  return `${where} — ${legacy.entries} entr${legacy.entries === 1 ? "y" : "ies"} (${shown}${more}).`
+    + ` Nothing has been moved: this session's tree is ${HOME_DIR}. Run \`oldhome\` at a prompt to`
+    + " look inside it, then `oldhome --merge` to move what does not collide.";
+}
+
+/**
  * WHAT THE KERNEL SAID ABOUT THE SESSION'S TREE, out of the boot report, and whether it agrees with
  * the name userland opens.
  *
@@ -314,7 +346,29 @@ export function seedState(up, say = () => {}, report = null) {
     say(`HOME: ${home.dir || HOME_DIR} was not created — ${home.why}`);
     if (report && Array.isArray(report.notes)) report.notes.push(`home: ${home.why}`);
   }
-  return { seed, dest, home: HOME_DIR, drifted, homeReport: home, homeDrift, why };
+  /* M26b. AND THE TREE AT THE NAME THE HOME USED TO HAVE, which is SAID ONLY WHEN THERE IS ONE.
+   *
+   * THE DEFECT THIS CLOSES IS THAT BOOT SAID NOTHING. `/Users/Default` was `SEED_DEST` until M26;
+   * the seed runs once per volume and constraint 28 forbids installing over an edited tree, so an
+   * existing volume was never migrated and the only way to find out was to read the filesystem. The
+   * no-migration half was right and this is the half that was missing.
+   *
+   * `legacyDrift` IS `drifted`'S THIRD READING. The kernel's `LEGACY_DEST` and userland's
+   * `LEGACY_HOME_DIR` must agree or the notice names a directory `oldhome` never looks in, and the
+   * two cannot be one constant for `SEED_DEST`/`HOME_DIR`'s reason. */
+  const legacy = (up && up.fs && up.fs.legacy) || null;
+  const legacyDrift = Boolean(legacy && legacy.dir) && legacy.dir !== LEGACY_HOME_DIR;
+  const legacyWhy = legacyNotice(legacy);
+  if (legacyWhy) {
+    say(`LEGACY: ${legacyWhy}`);
+    if (report && Array.isArray(report.notes)) report.notes.push(`legacy: ${legacyWhy}`);
+  }
+  if (legacyDrift) {
+    say(`LEGACY: the kernel looked in ${legacy.dir} and \`oldhome\` moves ${LEGACY_HOME_DIR}: the `
+      + "notice and the command are about different directories");
+  }
+  return { seed, dest, home: HOME_DIR, drifted, homeReport: home, homeDrift, why,
+    legacy, legacyHome: LEGACY_HOME_DIR, legacyDrift, legacyWhy };
 }
 
 /* ---- the assembly -------------------------------------------------------------------------- */

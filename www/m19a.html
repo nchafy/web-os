@@ -132,7 +132,7 @@ const BASE_DIRS = Object.freeze(['bin', 'doc', 'icons', 'include', 'lib', 'share
  * asserted against TWO independent readings instead: a walk of the base inside a real process,
  * and a `stat` of all 39 paths, with the chunk count derived from those sizes and `MAX_INLINE`.
  */
-const BASE_FILES = 57
+const BASE_FILES = 58
 /* 54 UNTIL THE PROGRAMS' HELP TEXT BECAME FILES: `doc/files.txt` and `doc/taskmgr.txt`, the two
  * descriptions `files` and `taskmgr` used to print and draw on their own faces. Measured over
  * `USR_ENTRIES`, not reasoned: 56 rows, and `doc` holds 2 of them. */
@@ -155,7 +155,8 @@ const BASE_FILES = 57
  * `BASE_FILES` still gates the two RECURSIVE readings, `chunksDerived` and `identical`.
  *
  * Measured with `node --experimental-loader ./bench/m20-verbs/loader.mjs` over `USR_ENTRIES`:
- * bin 34, doc 2, icons 11, include 1, lib 2, share 4, skel 1. (It read `42` before `icons/`,
+ * bin 35, doc 3, icons 11, include 1, lib 2, share 4, skel 1 — `bin` gained `oldhome`, the command
+ * that moves a pre-M26 session tree into the current one. (It read `42` before `icons/`,
  * `53` before M26 took two `skel/Desktop` rows out, and `53` again until `doc/` arrived with the
  * two help files the programs used to describe themselves with.)
  *
@@ -165,7 +166,7 @@ const BASE_FILES = 57
  * `programs.desktop` and `recycle-bin.desktop`, which are real launchers. A one-level `ls` counts
  * `skel/Desktop` as ONE row whatever it holds, which is the whole reason these are two constants.
  */
-const BASE_TOP_ENTRIES = 56
+const BASE_TOP_ENTRIES = 57
 /** `/Users`, the staging root, the base's seven top-level directories, `share/archives`, and
  *  `skel/Desktop`. It said "five" for two milestones after it stopped being five. The seed
  *  never creates `SEED_DEST` itself — the rename makes it, which is what makes its appearance the
