@@ -642,8 +642,8 @@ export function iconForName(name) {
  *
  * `/usr/icons` AND NOT `/usr/share/icons`, WHICH IS MEASURED AND NOT A PREFERENCE. The Icon Theme
  * Specification's directory is `$XDG_DATA_DIRS/icons`, so `share/icons` is the spec's answer and
- * this departs from it in LOCATION while keeping the NAME — exactly as `/usr/skel` departs from
- * `/etc/skel`, and for the same recorded reason: a new row under `share/` SHIFTS that directory's
+ * this departs from it in LOCATION while keeping the NAME — as `/usr/skel` departed from
+ * `/etc/skel` until `/etc` existed to hold it, and for the same recorded reason: a new row under `share/` SHIFTS that directory's
  * listing, and `www/m10.html` drags a file out of it BY NAME while `www/m23.html` reads a
  * thumbnail's pixels out of it BY CELL INDEX. `src/kernel/providerfs.mjs` carries what that cost
  * two registered checks the last time a directory was added there.
@@ -748,23 +748,69 @@ export const BASE_DIR = "/usr/share";
 export const LEGACY_HOME_DIR = "/Users/Default";
 
 /**
- * WHAT A NEW READER'S DESKTOP FOLDER STARTS WITH: `/etc/skel`'s job, at the top of the base
- * because there is no `/etc` here.
+ * WHAT A NEW READER'S DESKTOP FOLDER STARTS WITH: `/etc/skel`'s job, AT `/etc/skel`.
+ *
+ * IT WAS `/usr/skel/Desktop`, at the top of the base, under a comment saying there was no `/etc`
+ * here. There is now: `/etc` is its own provider mount and `src/kernel/providerfs.mjs`'
+ * `ETC_ENTRIES` is the manifest. Debian Policy §10.7.5 is the place's authority — "files and
+ * directories which should be in the home directory of a new user" live in `/etc/skel`
+ * (<https://www.debian.org/doc/debian-policy/ch-files.html>) — and hier(7) is `/etc`'s
+ * (<https://manpages.ubuntu.com/manpages/noble/man7/hier.7.html>).
  *
  * IT IS READ-ONLY AND IT IS READ ONCE. `src/bin/desktop.mjs` copies it into
  * `${sessionDir}/Desktop` in the one case that directory did not exist a moment earlier, so a
  * reader who deleted a shortcut keeps it deleted — a second copy over an edited tree is
  * constraint 28's defect arriving through a new door.
  *
- * IT IS NOT UNDER `BASE_DIR`, and that is measured rather than tidy: a row under `/usr/share`
- * shifts that directory's listing, and `src/kernel/providerfs.mjs` carries what the shift cost two
- * registered checks.
+ * MOVING IT OUT OF `/usr` ALSO TOOK `~/skel` OFF A NEW READER'S HOME, as a consequence rather than
+ * a second change: the seed copies the WHOLE base (D40), so install-media template data nothing
+ * reads was appearing in the session's tree. This constant is its only reader and it names the
+ * base's copy.
  *
- * THE OTHER SIDE OF THIS PATH IS `USR_ENTRIES` IN `src/kernel/providerfs.mjs`, and the two cannot
+ * THE OTHER SIDE OF THIS PATH IS `ETC_ENTRIES` IN `src/kernel/providerfs.mjs`, and the two cannot
  * be one constant for `HOME_DIR`'s reason: a process may not import kernel code. The mount
  * manifest names `skel/Desktop/*.desktop`; this is the same path under the mount point.
  */
-export const SKEL_DESKTOP_DIR = "/usr/skel/Desktop";
+export const SKEL_DESKTOP_DIR = "/etc/skel/Desktop";
+
+/**
+ * WHERE A PROGRAM'S OWN SETTINGS GO, relative to a session's tree, and the one function that names
+ * a file in it.
+ *
+ * THE XDG BASE DIRECTORY SPECIFICATION'S OWN DEFAULTS.
+ * "`$XDG_CONFIG_HOME` defines the base directory relative to which user-specific configuration
+ * files should be stored. If `$XDG_CONFIG_HOME` is either not set or empty, a default equal to
+ * `$HOME/.config` should be used" (<http://specifications.freedesktop.org/basedir/latest/>), with
+ * `$XDG_DATA_HOME` defaulting to `$HOME/.local/share` and `$XDG_STATE_HOME` to
+ * `$HOME/.local/state`. There are no environment variables to read here — `src/abi.mjs` has no
+ * user table and nothing sets them — so the defaults are the whole of it, which is why these are
+ * constants and not a lookup with a fallback.
+ *
+ * `.local` IS NOT ONE OF THEM. It is the parent the spec's two defaults share, which is why it
+ * appears in `ls ~` and has no row here: a program writing to `~/.local` directly would be writing
+ * to a directory the spec gives no meaning to.
+ *
+ * WHAT IT REPLACES: `src/bin/desktop.mjs` wrote the taskbar's pin list to a bare
+ * `${session.dir}/.taskbar-pins`. That is the file this directory exists for, and a dotfile at the
+ * top of a home is what the spec was written to stop — "it is desirable to limit the pollution of
+ * the `$HOME` directory".
+ *
+ * THE OTHER SIDE OF THESE PATHS IS `HOME_DIRS` IN `src/kernel/seed.mjs`, which is what CREATES
+ * them, and the two cannot be one constant for `HOME_DIR`'s reason: a process may not import kernel
+ * code. They are gated by MEASUREMENT rather than by a string comparison —
+ * `bench/m31-fhs/probe.py` reads these names and the home's real listing at a real prompt — because
+ * a drift check over two strings passes for a directory that is named right and is not there.
+ */
+export const CONFIG_HOME_REL = ".config";
+export const DATA_HOME_REL = ".local/share";
+export const STATE_HOME_REL = ".local/state";
+
+/** Where `leaf` belongs under a session's `$XDG_CONFIG_HOME`. `dir` is `sessionDir(env).dir`, which
+ *  is the caller's to resolve: on a volume with no session tree that is the READ-ONLY base, and a
+ *  write there is refused EROFS rather than silently landing somewhere else. */
+export function configPathFor(dir, leaf) {
+  return `${dir}/${CONFIG_HOME_REL}/${leaf}`;
+}
 
 /**
  * WHERE A PROGRAM OPENS WHEN NOBODY NAMED A DIRECTORY: `{dir, home, why}`.

@@ -1058,13 +1058,53 @@ Userland's own constant is `HOME_DIR` in `src/libos/std.mjs` and the two MUST ag
 because a drift means every program opens a directory the seed did not create and the only symptom
 is an empty window.
 
-**What is copied: the WHOLE base**, not its data directory. 39 files (`USR_ENTRIES.length`) and
-4 base directories — `bin`, `include`, `lib`, `share` — plus `/Users` and the staging root, which is
-the 6 `dirs` the report publishes. The argument is content, not fidelity: `/usr/share` is three files
-and about a kilobyte, and M20's copy, paste, delete and rename need a tree with real sizes and a real
-count. Copying `bin/` gives the shell no second program directory — `/usr` stays mounted and
-`src/bin/desktop.mjs`'s start menu is still a listing of `/usr/bin`; the copy is a reader's to rename
-and delete, which is the whole of this decision.
+**What is copied: NOTHING OF THE BASE, since the FHS consolidation.** `BASE_IN_HOME` in
+`src/kernel/seed.mjs` is the allowlist of the base's top-level directories a home is a copy of, and
+it is EMPTY. An allowlist and not a denylist, per constraint 290's rule: under a denylist a directory
+ADDED to the base later would land in every new reader's home until somebody noticed. What a fresh
+home holds is `Desktop` — made and populated by `src/bin/desktop.mjs` from `/etc/skel/Desktop`, once,
+under its own `mkdir` gate — and the XDG base directories `ensureHome` makes (`HOME_DIRS`:
+`.config`, `.local/share`, `.local/state`,
+<http://specifications.freedesktop.org/basedir/latest/>).
+
+**THE PAIR THIS DECISION IS ABOUT IS UNCHANGED.** `/usr` is still `FS_PROVIDER` + `MNT_RO` +
+`mutErrno: "EROFS"`; the session's tree is still a writable directory in which Delete, Rename, New
+folder and paste are all reachable; `scripts/check.py --negative no-seed` is still the world with no
+such tree, in which `std.sessionDir` falls back to `BASE_DIR` and every mutating verb answers EROFS
+from the one directory a reader lands in. The owner's words — *"all operating systems to be a copy of
+the read only base. then each session can be modified freely"* — are satisfied by the second half; it
+is the first half that was taken too literally.
+
+**WHAT THE WHOLE-BASE COPY ACTUALLY PRODUCED, MEASURED BEFORE IT WAS CHANGED**
+(`bench/m31-fhs/probe.py`, and its `tree-headless.json` IS that tree, kept unrewritten for the
+reason `bench/m21-bin/sidecar.mjs` is kept): a reader's `~` listed
+`bin doc icons include lib share skel`. `~/bin` held the same 35 programs as `/usr/bin`, `~/doc` the
+same 3 help files, `~/icons` the same 11 PNGs — and **nothing read any of the copies**:
+`std.DOC_DIR` is `/usr/doc`, `std.ICON_ART_DIR` is `/usr/icons`, `std.SKEL_DESKTOP_DIR` is under
+`/etc`, and `src/bin/sh.mjs`'s `defaultPath` leaves `~/bin` off the search path deliberately. So it
+was ~600 KB a reader could rename and delete with nothing noticing, in the directory their own files
+go in.
+
+**WHAT IT COSTS, AND IT IS THE HALF OF THIS DECISION THAT IS SPENT.** D40's second argument was
+CONTENT — a file manager with three 150-byte rows is one nothing can be measured on, and M20's copy,
+paste, delete and rename all need a tree with real sizes and a real count — and a fresh home now
+holds three directories and no bytes at all. That argument has been OVERTAKEN rather than refuted:
+every registered check that needs a tree builds its own under `HOME_DIR` (`www/m20.html`'s fixture,
+`${HOME_DIR}/m21`, `${HOME_DIR}/m25`), so the base's content is no longer the only real content the
+system has. The one page whose SUBJECT was the copy's content is `www/m19a.html`, and its clauses
+were re-pointed at the new invariant: the base HAS 56 files and the home holds NONE of them, which is
+two readings by two programs where the old clause was one.
+
+**A SIDE EFFECT WORTH KNOWING: a home whose only contents are dotdirs lists as EMPTY under plain
+`ls`.** `ls ~` reports 0 rows over a directory whose `stat` says 2. On a bare kernel with no shell
+conventions, a reader typing `ls ~` sees nothing at all.
+
+**A VOLUME THAT ALREADY HAS THE COPY KEEPS IT.** The seed runs once per volume and constraint 28
+forbids installing — or tidying — over a tree a reader has edited, so a returning reader's `~` still
+holds `bin doc icons include lib share`. Nothing removes it and nothing should: a boot that deleted
+six directories it decided were redundant is constraint 28's data loss wearing a tidy-up's apron, and
+one of those directories may hold a file the reader put there. `src/bin/oldhome.mjs` is the precedent
+for how a migration is offered — a command the owner runs, never a boot path.
 
 **When it runs: once, after the mount, gated on `maySeed`** — three conjuncts, one per failure world,
 and constraint 306 carries the arithmetic. `cfg.noSeed` is a declared OPT-OUT so the world D40

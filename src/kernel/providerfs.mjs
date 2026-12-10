@@ -124,63 +124,6 @@ export const USR_ENTRIES = Object.freeze([
     path: "src/share/archives/hello_1.0-1.deb",
     mode: DATA_MODE,
   }),
-  /* `skel/`: WHAT A NEW READER'S HOME STARTS WITH, which is `/etc/skel`'s job on Linux — files
-   * copied into a home directory at the moment it is CREATED, and never again. `desktop`
-   * copies `skel/Desktop` into `${sessionDir}/Desktop` only when its own `mkdir` made that
-   * directory, so a reader who deleted a shortcut does not get it back (constraint 28).
-   *
-   * `DATA_MODE` FOR THE REASON THAT MODE EXISTS: a `.desktop` entry is bytes a program READS. Its
-   * `Exec` names a program in `/usr/bin`, and the thing that must be executable is the program, not
-   * the file that names it — a 0o555 entry would be spawnable, and spawning an INI file evaluates
-   * it as a module.
-   *
-   * THERE IS NO `Terminal` ENTRY, and that is a refusal rather than an omission: the desktop's
-   * terminal row carries the desktop's OWN park ceiling (`desktop -c`, which `www/shell.mjs` always
-   * passes), and an `Exec` here could only hold a constant. It stays a published row.
-   *
-   * AND SINCE M26 TWO ENTRIES ARE LEFT, AND BOTH ARE REALLY LAUNCHER.
-   * `computer.desktop`, `home.desktop` and `programs.desktop` named LOCATIONS — `/`, the session's
-   * tree and `/usr/bin` — and freedesktop reserves `.desktop` for a launcher, an `Exec=` with
-   * arguments, while a shortcut to a location is a plain symlink. They are symlinks now, created by
-   * `src/bin/desktop.mjs`'s `linkSkelDesktop` under the same once-only `mkdir` gate this copy runs
-   * under. **THEY COULD NOT BE ROWS HERE**, measured: `src/kernel/synth.mjs`'s `lstat` THROWS EIO
-   * on a LINK node by design, and `src/kernel/seed.mjs`'s `walkBase` refuses the whole seed over
-   * anything that is neither a directory nor a regular file — so a `skel/Desktop/Computer` row is
-   * not expressible and userland creating them is the answer the brief for that slice named.
-   *
-   * `recycle-bin.desktop` STAYS, and it is the entry the extension exists for: `Exec=files --bin`
-   * is a program and an argument. A symlink to the Bin would DANGLE on a fresh volume — the Bin is
-   * created by the first delete and `src/bin/files.mjs` treats an absent one as empty — and its
-   * path's one definition is in that program, which `src/bin/desktop.mjs` cannot import
-   * (`PROGRAM_IMPORTS`). Both reasons are in `SKEL_LINKS`' own header.
-   *
-   * **AND `programs.desktop` STAYS TOO, THOUGH THE REASON IT STAYED HAS SINCE BEEN REMOVED.**
-   * It was made a symlink to `/usr/bin` and the icon came out as a generic PAGE on the real
-   * desktop. At a real prompt: the link existed (`lrwxrwxrwx ... 8 Programs`) and `ls
-   * ~/Desktop/Programs` answered **ENOENT** while `ls /usr/bin` listed, because `src/fs/vfs.mjs`
-   * spliced a target back into the path and kept resolving INSIDE ITS OWN TREE, where `/usr/bin`
-   * does not exist. `Computer` -> `/` and `Home` -> the session tree both stay on dev 1 and both
-   * resolved, which is why only this one was wrong — and why LOOKING at the desktop is what found
-   * it (`docs/PRACTICES.md` P12).
-   *
-   * **RESOLUTION CROSSES MOUNTS NOW** (constraint 329, rewritten as a fixed defect): an absolute
-   * target is handed to `walkCrossings` and re-routed through the mount table, so a symlink to
-   * `/usr/bin` lists `/usr/bin`. **SO THIS ROW IS A LAUNCHER BY CHOICE AND NO LONGER BY
-   * NECESSITY**, and making it a symlink is a separate change to what the desktop ships rather
-   * than a consequence of the filesystem: it needs the icon, the Firefox gate and `check_landing`
-   * looked at together, and this file's three remaining entries are not that slice's subject.
-   *
-   * A FIFTH TOP-LEVEL DIRECTORY AND NOT A ROW UNDER `share/`, AND THE REASON IS MEASURED. In
-   * `share/` it costs `/usr/share` a listing row, and that directory is sampled by two registered
-   * checks: `www/m10.html` drags a file out of it by name, and `www/m23.html` reads a THUMBNAIL'S
-   * PIXELS out of it in Large icons, where the window shows one lane-row of three cells
-   * (`viewBox` y 50..175, `itemBox` row 2 at y 190). `skel` sorts between `archives` and
-   * `logo.png` — directories first — so `logo.rgba` moved from cell 2 to cell 3 and left the clip:
-   * `check_m23` read 9 sampled pixels where the clause wants 12, measured. `skel` is install-media
-   * template data rather than shared data, so `share/` was never its shelf; `/etc/skel` is Linux's
-   * and there is no `/etc` here, which makes the top of the base the nearest analogue. The home is
-   * meant to be a copy of the base (D40), so `~/skel` beside `~/share` is that design and not
-   * clutter. */
   /* `doc/`: WHERE A PROGRAM'S KEYS ARE WRITTEN DOWN, as files a reader can open.
    *
    * `std.DOC_DIR`/`docPathFor` IS THE OTHER SIDE OF THESE PATHS, and the two cannot be one constant
@@ -192,23 +135,13 @@ export const USR_ENTRIES = Object.freeze([
    * program the kernel runs. `spawn /usr/doc/editor.txt` must refuse rather than evaluate prose as
    * a module, which is the defect a critic found for `/usr/share/logo.png`.
    *
-   * A FIFTH TOP-LEVEL DIRECTORY AND NOT A ROW UNDER `share/`, which is exactly the decision `skel/`
-   * made two paragraphs down and for the measured reason recorded there: a row under `/usr/share`
+   * A TOP-LEVEL DIRECTORY AND NOT A ROW UNDER `share/`, which is exactly the decision `skel/` made
+   * before it moved to `ETC_ENTRIES`, and for the measured reason recorded there: a row under `/usr/share`
    * shifts that directory's listing, and `www/m10.html` drags a file out of it BY NAME while
    * `www/m23.html` reads a thumbnail's PIXELS out of it in Large icons. `doc` sorts between
    * `archives` and `logo.png` — directories first — so a row here would move `logo.rgba` out of the
    * clip the same way `skel` did. */
   Object.freeze({ name: "doc/editor.txt", path: "src/doc/editor.txt", mode: DATA_MODE }),
-  Object.freeze({
-    name: "skel/Desktop/programs.desktop",
-    path: "src/skel/Desktop/programs.desktop",
-    mode: DATA_MODE,
-  }),
-  Object.freeze({
-    name: "skel/Desktop/recycle-bin.desktop",
-    path: "src/skel/Desktop/recycle-bin.desktop",
-    mode: DATA_MODE,
-  }),
   /* `icons/`: M26's ARTWORK, AND IT IS WHY A DESKTOP ICON IS A PICTURE RATHER THAN A RECTANGLE.
    *
    * A process draws by sending a display list and the display list has no path op, so
@@ -218,8 +151,8 @@ export const USR_ENTRIES = Object.freeze([
    * a file in the base. `scripts/mkicons.py` is where the shapes live; the PNGs are its output and
    * `--check` is the drift gate, because a committed binary has no diff.
    *
-   * A SIXTH TOP-LEVEL DIRECTORY AND NOT A ROW UNDER `share/`, WHICH IS THE `skel/` DECISION ABOVE
-   * APPLIED AGAIN AND FOR ITS MEASURED REASON: a directory under `share/` shifts that listing, and
+   * A TOP-LEVEL DIRECTORY AND NOT A ROW UNDER `share/`, WHICH IS THE `skel/` DECISION — now
+   * `ETC_ENTRIES`' header — APPLIED AGAIN AND FOR ITS MEASURED REASON: a directory under `share/` shifts that listing, and
    * `www/m10.html` drags a file out of it BY NAME while `www/m23.html` reads a thumbnail's pixels
    * out of it BY CELL INDEX. The Icon Theme Specification's own directory is
    * `$XDG_DATA_DIRS/icons`, so this keeps the NAME and moves the PLACE — `src/libos/std.mjs`'s
@@ -264,14 +197,86 @@ export const USR_ENTRIES = Object.freeze([
    * text file is spawnable — which is the exact defect a critic found when `/usr/share/logo.png`
    * became executable.
    *
-   * A SEVENTH TOP-LEVEL DIRECTORY AND NOT A ROW UNDER `share/`, WHICH IS `skel/`'s AND `icons/`'
-   * DECISION APPLIED A THIRD TIME AND FOR THEIR MEASURED REASON: a directory under `share/` sorts
+   * A TOP-LEVEL DIRECTORY AND NOT A ROW UNDER `share/`, WHICH IS `skel/`'s (now `ETC_ENTRIES`')
+   * AND `icons/`' DECISION APPLIED A THIRD TIME AND FOR THEIR MEASURED REASON: a directory under `share/` sorts
    * ahead of the files and shifts that listing, which `www/m10.html` samples BY NAME and
    * `www/m23.html` BY CELL INDEX. FHS's own place is `/usr/share/doc` and its own name is `doc`;
    * `src/libos/std.mjs`'s `DOC_DIR` carries that departure where a reader meets it, as
    * `ICON_ART_DIR` does for the artwork. */
   Object.freeze({ name: "doc/files.txt", path: "src/doc/files.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/taskmgr.txt", path: "src/doc/taskmgr.txt", mode: DATA_MODE }),
+]);
+
+/**
+ * `/etc`: HOST-SPECIFIC CONFIGURATION, AND TODAY IT HOLDS EXACTLY ONE THING — `skel`.
+ *
+ * FHS 3.0 requires `/etc` at the root ("Host-specific system configuration", hier(7),
+ * <https://manpages.ubuntu.com/manpages/noble/man7/hier.7.html>) and Debian Policy §10.7.5 puts
+ * skeleton files for a new account in `/etc/skel`
+ * (<https://www.debian.org/doc/debian-policy/ch-files.html>). This tree had neither: `skel` sat at
+ * the top of `/usr` and three source files said in as many words that there was no `/etc` to put
+ * it in. There is now.
+ *
+ * A SECOND PROVIDER MOUNT AND NOT A DIRECTORY ON THE WRITABLE ROOT, which is the one decision in
+ * this row and is made on where the BYTES are. These two files are served by a provider and read
+ * in full at mount (`mountProvider`), exactly as the base's are; a writable `/etc` would need them
+ * COPIED into the volume at boot, which is a second seed — with constraint 28's question asked
+ * again about a tree a reader may have edited, and `src/kernel/seed.mjs`'s whole staging-and-one-
+ * rename apparatus needed a second time to answer it. Nothing here configures anything yet, so
+ * what a writable `/etc` would buy is a place to put a file nothing writes. `BENCH_ENTRIES` below
+ * is the precedent for the shape: a manifest, one `mounts.add`, one mountpoint row.
+ *
+ * THE COST IS STATED: `/etc` IS `MNT_RO`, so `mkdir /etc/x` answers EROFS. That is honest about a
+ * system with no writable system configuration and it is the thing to revisit the moment one has
+ * any — the move is then `/etc` onto the root volume with these two files seeded into it, and this
+ * paragraph is what says so.
+ *
+ * MOVING `skel` OUT OF `/usr` ALSO REMOVES `~/skel`, at no cost and as a consequence rather than a
+ * second change: `src/kernel/seed.mjs` copies the WHOLE of `/usr` into the session's tree (D40), so
+ * every directory at the top of the base appeared in the home too. `skel` in the home was a copy of
+ * install-media template data that nothing read — `std.SKEL_DESKTOP_DIR` names the BASE's copy and
+ * is its only reader.
+ *
+ * THE ROW NAMES ARE STILL `skel/Desktop/*` because they are relative to the mount, which is also
+ * what keeps `scripts/check.py`'s `_landing_shortcuts` deriving the labels it already derived: it
+ * matches `name: "skel/Desktop/..."` against this file's whole text, not against `USR_ENTRIES`.
+ *
+ * `DATA_MODE` FOR THE REASON THAT MODE EXISTS: a `.desktop` entry is bytes a program READS. Its
+ * `Exec` names a program in `/usr/bin`, and the thing that must be executable is the program, not
+ * the file that names it — a 0o555 entry would be spawnable, and spawning an INI file evaluates it
+ * as a module.
+ *
+ * THERE IS NO `Terminal` ENTRY, and that is a refusal rather than an omission: the desktop's
+ * terminal row carries the desktop's OWN park ceiling (`desktop -c`, which `www/shell.mjs` always
+ * passes), and an `Exec` here could only hold a constant. It stays a published row.
+ *
+ * TWO ENTRIES, AND BOTH ARE LAUNCHERS. `computer.desktop` and `home.desktop` named LOCATIONS — `/`
+ * and the session's tree — and freedesktop reserves `.desktop` for a launcher, an `Exec=` with
+ * arguments, while a shortcut to a location is a plain symlink. They are symlinks now, created by
+ * `src/bin/desktop.mjs`'s `linkSkelDesktop` under the same once-only `mkdir` gate the copy runs
+ * under. **THEY COULD NOT BE ROWS HERE**, measured: `src/kernel/synth.mjs`'s `lstat` THROWS EIO on
+ * a LINK node by design, and `src/kernel/seed.mjs`'s `walkBase` refuses the whole seed over
+ * anything that is neither a directory nor a regular file.
+ *
+ * `recycle-bin.desktop` is the entry the extension exists for: `Exec=files --bin` is a program and
+ * an argument. A symlink to the Bin would DANGLE on a fresh volume — the Bin is created by the
+ * first delete — and its path's one definition is in `src/bin/files.mjs`, which
+ * `src/bin/desktop.mjs` cannot import (`PROGRAM_IMPORTS`). `programs.desktop` is a launcher BY
+ * CHOICE and no longer by necessity: resolution crosses mounts now (constraint 329), so a symlink
+ * to `/usr/bin` would list it, and making the swap needs the icon, the Firefox gate and
+ * `check_landing` looked at together.
+ */
+export const ETC_ENTRIES = Object.freeze([
+  Object.freeze({
+    name: "skel/Desktop/programs.desktop",
+    path: "src/skel/Desktop/programs.desktop",
+    mode: DATA_MODE,
+  }),
+  Object.freeze({
+    name: "skel/Desktop/recycle-bin.desktop",
+    path: "src/skel/Desktop/recycle-bin.desktop",
+    mode: DATA_MODE,
+  }),
 ]);
 
 /** `/bench`, mounted ONLY under a bench boot (src/kernel/kernel.mjs). `SYS_spawn` loads from the

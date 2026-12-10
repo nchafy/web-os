@@ -838,7 +838,7 @@ class Control:
     #: broken world by its own URL would be a page with a proof mode (constraint 283).
     LAUNCHER_STALE = "launcher-stale"
     #: THE LANDING DESKTOP'S SECOND CONTROL. `ensureDeskDir` still makes the session's Desktop and
-    #: no longer copies `/usr/skel/Desktop` into it, which is the state this tree was in before the
+    #: no longer copies `/etc/skel/Desktop` into it, which is the state this tree was in before the
     #: skel slice landed — a folder a reader lands on with nothing on it. A SERVED-BYTES control
     #: for `launcher-stale`'s reason: the product parses no control parameter (constraint 283).
     NO_SKEL = "no-skel"
@@ -6614,20 +6614,20 @@ M19A_TIMEOUT = 420.0
 _M19A_SEEDED = (
     ("a fresh volume reported a seed that ran", "ran", ("volume", "seed")),
     ("and it landed where userland opens", "destAgrees", ("dest", "home", "seed")),
-    ("and the kernel counted the base's files and the directories it made", "counts", ("seed",)),
-    ("and a walk of the base inside a process agrees with those figures", "agrees",
+    ("and the kernel copied none of the base's files and named what it left", "counts", ("seed",)),
+    ("and a walk of the base inside a process says there were files to copy", "agrees",
      ("walk", "seed")),
-    ("and the chunk count is the one MAX_INLINE implies for those files", "chunksDerived",
+    ("and the chunk count a copy of the base would have cost was never paid", "chunksDerived",
      ("sizes", "seed")),
-    ("and the landing directory holds the base's top-level directories", "topLevel",
+    ("and the landing directory holds the home's own directories", "topLevel",
      ("top", "dest")),
     ("and every one of them really is a directory", "topLevelAreDirs", ("dirStat",)),
     # THE NUMBER IS OUT OF THE LABEL. It read "39 entries", was 41 files and is now 42 ENTRIES
     # against 45 files — a one-level `ls` counts a nested directory as one row, which equalled the
     # file count only while every nested directory held one file (`www/m19a.html`
     # `BASE_TOP_ENTRIES`). A figure in a label is a third copy of a literal the page already owns.
-    ("and the copy's top directories hold the base's entries", "entries", ("deep", "baseDeep")),
-    ("and every copied file is byte-identical to the base", "identical", ("verify",)),
+    ("and not one of the base's directories is in the home", "entries", ("deep", "baseDeep")),
+    ("and not one of the base's files is under the home", "identical", ("verify",)),
 )
 
 #: Clause 2: THE COPY IS WRITABLE. Create, read back THROUGH A REAL `read(2)`, delete, gone.
@@ -6653,7 +6653,7 @@ _M19A_WRITABLE = (
 _M19A_BASE = (
     ("the base's own file is unchanged after the copy was written in", "baseUnchanged",
      ("baseBefore", "baseAfter")),
-    ("and the copy carries an owner write bit the base does not", "writeBit", ("modes",)),
+    ("and the home carries an owner write bit the base does not", "writeBit", ("modes",)),
     ("and a mkdir in the base refused EROFS, by name", "mkdirErofs", ("intoBase",)),
     ("and a create in the base refused, having created nothing", "touchRefused", ("baseTouch",)),
     ("and a delete in the base refused, having removed nothing", "rmRefused", ("baseRm",)),
@@ -6668,8 +6668,8 @@ _M19A_PERSISTS = (
     ("and it says WHY: the volume is no longer a fresh read-write mount", "whyNotFresh",
      ("why", "seed")),
     ("and it copied nothing at all", "copiedNothing", ("seed",)),
-    ("and the edit made on the first boot SURVIVED", "editSurvived", ("counted",)),
-    ("and every other copied file is still the base's bytes", "restIntact", ("verify",)),
+    ("and the file made on the first boot SURVIVED", "editSurvived", ("counted",)),
+    ("and the base is still not in the home", "restIntact", ("verify",)),
     ("and a second copy over the tree refuses EEXIST by name, having written nothing",
      "secondCopyRefused", ("secondCopy",)),
     ("and no half-copy was left on the volume", "noPartial", ("seed",)),
@@ -6790,8 +6790,14 @@ _NO_SEED_FAILS = (
 #: `--negative reseed-always`. CONSTRAINT 28'S CLAUSE AND NOTHING ELSE: the first boot is identical
 #: (a fresh volume is seeded either way, and there is no destination to move aside yet), so clauses
 #: 1, 2 and 3 are untouched and clause 5 holds because the gate still needs a read-write mount.
+#: `restIntact` LEFT THIS SET WHEN THE SEED STOPPED COPYING THE BASE (D40's amendment), and dropping
+#: it is a reading rather than a loosening. `BASE_IN_HOME` is empty, so the home holds none of the
+#: base in BOTH worlds and "nothing else moved" has no "else" to be about. What this world costs a
+#: reader is their OWN file, and `editSurvived` is the clause that carries it. `copiedNothing` STAYED,
+#: because `www/m19a.html` gave it `!seed.dirs` — a seed that RAN still makes its staging root,
+#: measured 2 against 0, where zero bytes and zero chunks are now true of a re-seeding boot too.
 _RESEED_ALWAYS_FAILS = _m19a_labels(
-    "persists", "noReseed", "whyNotFresh", "copiedNothing", "editSurvived", "restIntact",
+    "persists", "noReseed", "whyNotFresh", "copiedNothing", "editSurvived",
 ) + _M19A_VERDICT
 
 #: `--negative seed-moves-base`. ONE reading, and it is the only part of the base a seed can
@@ -15899,7 +15905,7 @@ def check_m5(env: Env) -> None:
     points = {row.get("path"): row for row in (mounts.get("mountpoints") or [])}
     env.expect_that(
         "every mountpoint exists as a directory on the volume beneath it",
-        set(points) >= {"/proc", "/dev", "/tmp", "/usr", "/bench"}
+        set(points) >= {"/proc", "/dev", "/tmp", "/usr", "/etc", "/bench"}
         and not [r for r in points.values() if r.get("why")],
         {"mountpoints": mounts.get("mountpoints")})
     # THE EXEC LOADER HAS NO `fetches` FIELD because src/kernel/exec.mjs contains no fetch to
@@ -19744,7 +19750,7 @@ def _landing_facts() -> Dict[str, Any]:
         re.findall(r'mounts\.add\(\s*"([^"]+)"', _landing_source("src/kernel/kernel.mjs"))))
 
     # THE SHORTCUTS A NEW SESSION STARTS WITH, BY THE NAME A READER SEES. `src/bin/desktop.mjs`
-    # copies `/usr/skel/Desktop` into the session's own Desktop at the `mkdir` that created it and
+    # copies `/etc/skel/Desktop` into the session's own Desktop at the `mkdir` that created it and
     # never again (constraint 28), and a `.desktop` entry is drawn by its `Name` field rather than
     # by its filename, so `computer.desktop` reads "Computer".
     #
@@ -20004,7 +20010,7 @@ def check_landing(env: Env) -> None:
                      "labels": got["labels"]})
     # AND EACH SHORTCUT THE SKEL INSTALLS IS ON IT, BY ITS OWN `Name`. The clause above counts the
     # rows; this one says WHICH, and they are two claims — a desktop drawing five rows none of
-    # which is the skel's is green on the first and red on this. The copy is `/usr/skel/Desktop`
+    # which is the skel's is green on the first and red on this. The copy is `/etc/skel/Desktop`
     # into the session's Desktop, once, at the `mkdir` that made it (constraint 28), and nothing in
     # this suite asserted it until now — `grep -c skel` over this file was 0. `www/m19a.html` knows
     # `skel` only as one of the base's five directories the SEED copies (`BASE_DIRS`, and its file

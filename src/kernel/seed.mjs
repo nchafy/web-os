@@ -1,9 +1,15 @@
-// THE SESSION'S TREE: the read-only base copied into the writable volume ONCE (D40).
+// THE SESSION'S TREE: a WRITABLE HOME made once per volume (D40), and the part of the read-only
+// base that belongs in it.
 //
 // `/usr` is `FS_PROVIDER` with `MNT_RO` and `mutErrno: "EROFS"`, which is what it already
-// resembles: install media. This module makes a WRITABLE copy of it, so a session has a tree every
-// verb can reach and nothing a reader meets is read-only. It runs on a FRESH volume and on no
-// other.
+// resembles: install media. This module makes a WRITABLE tree beside it, so a session has a
+// directory every verb can reach and nothing a reader meets is read-only. It runs on a FRESH volume
+// and on no other.
+//
+// WHAT IS COPIED IS `BASE_IN_HOME` AND IT IS NOW EMPTY. The copy was the WHOLE base, which put
+// `bin doc icons include lib share` in every reader's home — the same programs, help files and
+// PNGs as `/usr`, read by nothing. The pair D40 turns on is untouched; what the copy holds is not.
+// `BASE_IN_HOME`'s own header carries the measurement and the cost.
 //
 // CONSTRAINT 28 IS THE WHOLE DIFFICULTY. "A bad superblock mounts read-only and reports. It never
 // reseeds. webxp reseeds; that is the defect being fixed, and it is silent data loss presented as
@@ -25,8 +31,8 @@ import { MOUNT_FRESH, MOUNT_RW, errnoOfFsError } from "./store.mjs";
 /**
  * WHERE THE SESSION'S COPY LIVES.
  *
- * `docs/PLAN-SHELL.md` §7.3 proposed `/desktop`, which predates D40: with the whole base copied, a
- * home-shaped tree is expressible and a bare `/desktop` is not one.
+ * `docs/PLAN-SHELL.md` §7.3 proposed `/desktop`, which predates D40: a home-shaped tree holds a
+ * reader's own directories and a bare `/desktop` cannot.
  *
  * IT WAS `/Users/Default` AND THE OWNER CHANGED IT, and the reason is one a reader meets before any
  * of the arguments: `/usr` and `/Users` differ by two characters and sit beside each other at the
@@ -87,6 +93,71 @@ export const SEED_CHUNK = MAX_INLINE;
  * provider that grew a cycle is a boot that never finishes and says nothing.
  */
 const MAX_DEPTH = 16;
+
+/**
+ * WHICH OF THE BASE'S TOP-LEVEL DIRECTORIES A HOME IS A COPY OF — AND IT IS NONE OF THEM.
+ *
+ * D40 IS UNCHANGED AND THE PAIR SURVIVES. `/usr` is still `FS_PROVIDER` + `MNT_RO` + `EROFS`, the
+ * session's tree is still a WRITABLE directory every mutating verb can reach, and
+ * `scripts/check.py --negative no-seed` is still the world where there is no such tree and every
+ * verb answers EROFS from the one directory a reader lands in. What changed is WHAT the copy
+ * holds.
+ *
+ * THE COPY WAS THE WHOLE BASE AND THAT MADE A HOME THAT IS NOT A HOME. A reader's `~` listed
+ * `bin doc icons include lib share skel` — `~/bin` the same 35 programs as `/usr/bin`, `~/doc` the
+ * same 3 help files, `~/icons` the same 11 PNGs — and **nothing read any of the copies**, measured:
+ * `std.DOC_DIR` is `/usr/doc`, `std.ICON_ART_DIR` is `/usr/icons`, `std.SKEL_DESKTOP_DIR` is under
+ * `/etc`, and `src/bin/sh.mjs`'s `defaultPath` leaves `~/bin` off the search path deliberately. So
+ * the copy of every system directory was 600 KB of bytes a reader could rename and delete and
+ * nothing would notice, sitting where their own files go. The owner's words for the shape they
+ * asked for instead: `/home/nchafy` holds `Desktop/`, `.config/` and `.local/`.
+ *
+ * AN ALLOWLIST AND NOT A DENYLIST, which is `OPENS_OWN_WINDOW`'s rule (constraint 290) and matters
+ * in exactly one direction: under a denylist a directory ADDED to the base later would be copied
+ * into every new reader's home until somebody noticed, and the symptom is a home with somebody
+ * else's files in it. Under this, a new base directory is not copied and a directory that SHOULD
+ * be is one row.
+ *
+ * IT IS EMPTY, AND EMPTY IS A DECISION RATHER THAN AN OMISSION. A row here would name a top-level
+ * directory of `/usr` whose CONTENT belongs to a session rather than to the install — and there is
+ * no such directory: every one of the six is either programs, libraries, headers, shared data or
+ * documentation, which is what `/usr` means (hier(7),
+ * <https://manpages.ubuntu.com/manpages/noble/man7/hier.7.html>).
+ *
+ * WHAT IT COSTS, STATED. D40's second argument was CONTENT — "a file manager with three 150-byte
+ * rows in it is a file manager nothing can be measured on" — and that argument is spent: a fresh
+ * home holds `Desktop` and the two XDG directories and no bytes at all. Every registered check
+ * that needs a tree already builds its own under `HOME_DIR` (`www/m20.html`, `www/m21.html`'s
+ * `${HOME_DIR}/m21`, `www/m25.html`'s `${HOME_DIR}/m25`), and `www/m19a.html` is the one page whose
+ * subject WAS the copy's content.
+ */
+export const BASE_IN_HOME = Object.freeze([]);
+
+/**
+ * THE HOME'S OWN DIRECTORIES, AND THEY ARE THE XDG BASE DIRECTORY SPEC'S.
+ *
+ * `$XDG_CONFIG_HOME` defaults to `$HOME/.config`, `$XDG_DATA_HOME` to `$HOME/.local/share` and
+ * `$XDG_STATE_HOME` to `$HOME/.local/state` (XDG Base Directory Specification,
+ * <http://specifications.freedesktop.org/basedir/latest/>). `.local` is therefore not itself an XDG
+ * directory and is not listed as one: it is the parent the spec's two defaults share, and it
+ * appears in `ls ~` because they are made under it.
+ *
+ * THERE WAS NOWHERE THE SPEC NAMES FOR A SETTING TO GO, and one setting already existed:
+ * `src/bin/desktop.mjs` wrote the taskbar's pin list as a bare `~/.taskbar-pins`. `std`'s
+ * `CONFIG_HOME_REL` is the other half of this path and the pair is `SEED_DEST`/`HOME_DIR`'s pair
+ * for its reason — a process may not import kernel code.
+ *
+ * **THE TWO HALVES ARE GATED BY MEASUREMENT AND NOT BY A DRIFT CHECK.** `www/shell.mjs` is where
+ * `SEED_DEST`/`HOME_DIR` are compared, and these cannot be added there by the change that
+ * introduced them; `bench/m31-fhs/probe.py` reads `std`'s names and the home's real listing at a
+ * real prompt and asserts they agree, which is a stronger reading than a string comparison because
+ * it fails when the directory is named right and absent.
+ *
+ * CREATED BY `ensureHome` AND NOT BY THE SEED, which is what makes them exist on a volume that
+ * predates them. The seed runs once per volume (constraint 28) and `ensureHome` runs on every
+ * writable boot, so a returning reader gets `~/.config` and a seeded one does not get it twice.
+ */
+export const HOME_DIRS = Object.freeze([".config", ".local/share", ".local/state"]);
 
 /** The seed's credential, passed on every path call rather than held as state (constraint 29).
  *  Root, because this runs inside the kernel before any process exists — and it is also who the
@@ -261,12 +332,13 @@ function ancestorsOf(path) {
  * Returns `{ dir, made, existed, why }`. It never throws: a boot must not be lost to it.
  */
 export async function ensureHome({ store, note = () => {} }) {
-  const report = { dir: SEED_DEST, made: false, existed: false, why: "" };
+  const report = { dir: SEED_DEST, made: false, existed: false, why: "", xdg: [] };
   if (!store || !store.vfs || store.mode !== MOUNT_RW) {
     report.why = "this is not a read-write mount "
       + `(mode=${store && store.mode}, vfs=${!!(store && store.vfs)})`;
     return report;
   }
+  const made = [];
   // `exists` RESOLVES, so a home that is a FILE answers true here and the `mkdir` below is never
   // attempted. That is the right order: the name is taken either way, and a kernel that unlinked a
   // reader's file to make room for a directory is the data loss this refuses. A home that is a
@@ -274,45 +346,74 @@ export async function ensureHome({ store, note = () => {} }) {
   // same outcome said by the filesystem instead of by a second test here.
   if (store.vfs.exists(CRED, SEED_DEST)) {
     report.existed = true;
-    return report;
-  }
-  const made = [];
-  for (const dir of [...ancestorsOf(SEED_DEST), SEED_DEST]) {
-    const r = await mkdirAt(store, dir, 0o755, made);
-    if (r < 0) {
-      // NOT ROLLED BACK, unlike the seed's. What is left is an empty `/home` and nothing else —
-      // no bytes, no tree, no claim to be a session — and removing a directory in order to report
-      // that a directory could not be made is a second write on a volume that just refused one.
-      report.why = `mkdir ${dir}: errno ${-r}`;
-      note(`${SEED_DEST} could not be created, so every program will open the read-only base: `
-        + report.why);
-      return report;
+  } else {
+    for (const dir of [...ancestorsOf(SEED_DEST), SEED_DEST]) {
+      const r = await mkdirAt(store, dir, 0o755, made);
+      if (r < 0) {
+        // NOT ROLLED BACK, unlike the seed's. What is left is an empty `/home` and nothing else —
+        // no bytes, no tree, no claim to be a session — and removing a directory in order to report
+        // that a directory could not be made is a second write on a volume that just refused one.
+        report.why = `mkdir ${dir}: errno ${-r}`;
+        note(`${SEED_DEST} could not be created, so every program will open the read-only base: `
+          + report.why);
+        return report;
+      }
     }
+    report.made = true;
   }
-  report.made = true;
+  /* AND THE XDG BASE DIRECTORIES, ON EVERY WRITABLE BOOT AND NOT ONLY ON THE ONE THAT MADE THE
+   * HOME — which is why this is AFTER the `existed` branch rather than inside the `else`. A volume
+   * seeded before these existed has a home and no `~/.config`, and the one setting this system
+   * writes (`src/bin/desktop.mjs`'s pin list) would have nowhere the spec names to go on exactly
+   * the volumes a returning reader has.
+   *
+   * CONSTRAINT 28 IS UNTOUCHED FOR `ensureHome`'S OWN RECORDED REASON: this installs NOTHING. It
+   * creates names and stops, and `mkdirAt` leaves a directory that is already there exactly as it
+   * is. It DOES put back a `~/.config` a reader deleted, and that is deliberate and is the
+   * opposite of the skel rule: a desktop shortcut is a reader's to curate and `$XDG_CONFIG_HOME`
+   * is infrastructure, like the home itself. A reader who wants no settings empties the directory;
+   * one who deletes it gets an empty one back and loses nothing.
+   *
+   * REPORTED PER DIRECTORY AND NEVER FATAL. A refused `~/.config` costs the taskbar its pin list
+   * and nothing else, so it must not take the home's report down with it — `fs.home.xdg` is what
+   * says which one refused and why. */
+  for (const rel of HOME_DIRS) {
+    const path = `${SEED_DEST}/${rel}`;
+    let r = 0;
+    // The parents a nested row implies: `.local/share` needs `.local`. Derived rather than listed,
+    // so `HOME_DIRS` stays the spec's own paths and not a tree spelled out.
+    for (const dir of [...ancestorsOf(path).filter((d) => d.startsWith(`${SEED_DEST}/`)), path]) {
+      r = await mkdirAt(store, dir, 0o755, made);
+      if (r < 0) break;
+    }
+    // `ok` AND NOT `made`: `mkdirAt` returns 0 for a directory that was already there, so a `made`
+    // field here would claim a creation on every boot after the first.
+    report.xdg.push(r < 0 ? { rel, ok: false, why: `errno ${-r}` } : { rel, ok: true });
+    if (r < 0) note(`${path} could not be created: errno ${-r}`);
+  }
   return report;
 }
 
 /**
- * The base's directories (parent first) and its files, out of the mounted provider.
+ * The part of the base a HOME is a copy of: its directories (parent first) and its files.
  *
- * THE WHOLE BASE, not the data part of it, and the argument is content rather than fidelity.
- * `/usr/share` is three files and about a kilobyte — a file manager with three 150-byte rows in it
- * is a file manager nothing can be measured on, and M20's copy, paste, delete and rename all need
- * a tree with real sizes and a real count. The base is the only real content this system has: 39
- * files, 623,827 bytes, largest 177,933 (`include/abi.mjs`), which is big enough that a copy of it
- * is visible. The owner's words are "a copy of the read only base", and install media holds the
- * programs as well as the data.
+ * NOT THE WHOLE BASE ANY MORE, and `BASE_IN_HOME` carries why. The filter is applied at the TOP
+ * LEVEL ONLY — a row there names a directory of `/usr` and the whole of it comes across — because
+ * what is being decided is which of `/usr`'s own subjects belong to a session, and that question
+ * has no answer one level further down.
  *
- * WHAT COPYING `bin/` DOES NOT DO: it does not give the shell a second program directory. `/usr`
- * stays mounted and `src/bin/desktop.mjs`'s start menu is a listing of `/usr/bin` — the copy is a
- * reader's to rename and delete, which is the whole of D40. The cost D40 names is real and is not a
- * defect: a program added to the manifest after a volume was seeded is in the base and absent from
- * the copy, which is what every installed system does.
+ * WHAT IS LEFT BEHIND IS COUNTED AND REPORTED, NEVER SKIPPED SILENTLY, which is the same rule this
+ * walk already followed for an entry that is neither a directory nor a file — and the two lists
+ * are SEPARATE because they mean opposite things: `skipped` refuses the whole seed and `left` is
+ * the design. A seed that reported `files: 0` with nothing saying what it declined to copy is
+ * indistinguishable from a base that failed to mount.
+ *
+ * WHAT NOT COPYING `bin/` DOES NOT DO: it does not take a program away. `/usr` stays mounted and
+ * `src/bin/sh.mjs`'s search path ends in `/usr/bin`, which is where every program was being run
+ * from already — `~/bin` was never on it.
  *
  * `fs` is the `SynthFS` a provider mount is made of (`src/kernel/providerfs.mjs`): its bytes were
- * read in full at mount, so a walk here reaches no network and no OPFS. Anything that is neither a
- * directory nor a regular file is COUNTED, never skipped silently.
+ * read in full at mount, so a walk here reaches no network and no OPFS.
  */
 function walkBase(fs, rel, depth, found) {
   if (depth > MAX_DEPTH) {
@@ -321,6 +422,12 @@ function walkBase(fs, rel, depth, found) {
   }
   for (const entry of fs.listRel(rel)) {
     const child = rel === "/" ? `/${entry.name}` : `${rel}/${entry.name}`;
+    // THE FILTER, AND ONLY AT THE TOP. `depth` is 1 for the base's own root (the caller passes 1),
+    // so this is the one level whose names are `/usr`'s subjects.
+    if (depth === 1 && !BASE_IN_HOME.includes(entry.name)) {
+      found.left.push(child);
+      continue;
+    }
     if (entry.type === DIR) {
       found.dirs.push(child);
       walkBase(fs, child, depth + 1, found);
@@ -355,6 +462,9 @@ export async function seedVolume({ store, fs, label, view, note = () => {} }) {
     ran: false, why: "", dest: SEED_DEST, staging: SEED_STAGING, base: label,
     dirs: 0, files: 0, bytes: 0, chunks: 0, ms: 0,
     rolledBack: null, partial: null,
+    // WHAT THE BASE HELD THAT A HOME IS NOT A COPY OF (`BASE_IN_HOME`). Published because
+    // `files: 0` on its own cannot be told from a base that mounted empty.
+    left: [],
   };
 
   if (!maySeed(store)) {
@@ -383,7 +493,7 @@ export async function seedVolume({ store, fs, label, view, note = () => {} }) {
     return report;
   }
 
-  const found = { dirs: [], files: [], skipped: [], tooDeep: [] };
+  const found = { dirs: [], files: [], skipped: [], tooDeep: [], left: [] };
   try {
     walkBase(fs, "/", 1, found);
   } catch (error) {
@@ -392,6 +502,7 @@ export async function seedVolume({ store, fs, label, view, note = () => {} }) {
     note(report.why);
     return report;
   }
+  report.left = [...found.left];
   if (found.tooDeep.length || found.skipped.length) {
     report.why = `the base holds ${found.skipped.length} entr(ies) that are neither a directory `
       + `nor a file and ${found.tooDeep.length} deeper than ${MAX_DEPTH}`;

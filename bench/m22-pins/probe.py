@@ -69,20 +69,30 @@ SCREEN = "(document.querySelector('.terminal') || {}).textContent || ''"
 
 
 def pins_path() -> str:
-    """The pin file's path, derived from the two definitions that make it.
+    """The pin file's path, derived from the three definitions that make it.
 
-    `HOME_DIR` is `src/libos/std.mjs`'s and `PINS_LEAF` is `src/bin/desktop.mjs`'s. A probe that
-    wrote `/home/nchafy/.taskbar-pins` would be a third copy, and the drift CLAUDE.md predicts
-    for that is this probe `cat`ing a file nothing writes and reporting an empty list as a defect.
+    `HOME_DIR` and `CONFIG_HOME_REL` are `src/libos/std.mjs`'s and `PINS_LEAF` is
+    `src/bin/desktop.mjs`'s. A probe that wrote `/home/nchafy/.config/taskbar-pins` would be a
+    fourth copy, and the drift CLAUDE.md predicts for that is this probe `cat`ing a file nothing
+    writes and reporting an empty list as a defect.
+
+    **THAT DRIFT ARRIVED, AND READING TWO OF THE THREE IS WHAT LET IT.** The pin list moved into
+    `$XDG_CONFIG_HOME` (<http://specifications.freedesktop.org/basedir/latest/>) — it was a bare
+    `~/.taskbar-pins`, which is the dotfile the spec exists to stop — and this function JOINED the
+    home and the leaf itself, so it looked in `~/taskbar-pins` and read ENOENT while the band
+    showed the button and the reload kept it: 6 of 8, with both red clauses the ones that `cat` the
+    file. `std.configPathFor` is the one place the program builds that path, and the directory term
+    is read here rather than spelled for exactly the reason the paragraph above gives.
     """
-    home = re.search(r'HOME_DIR\s*=\s*"([^"]+)"',
-                     (REPO / "src/libos/std.mjs").read_text(encoding="utf-8"))
+    text = (REPO / "src/libos/std.mjs").read_text(encoding="utf-8")
+    home = re.search(r'HOME_DIR\s*=\s*"([^"]+)"', text)
+    conf = re.search(r'CONFIG_HOME_REL\s*=\s*"([^"]+)"', text)
     leaf = re.search(r'PINS_LEAF\s*=\s*"([^"]+)"',
                      (REPO / "src/bin/desktop.mjs").read_text(encoding="utf-8"))
-    if not home or not leaf:
-        raise SystemExit("could not read HOME_DIR from src/libos/std.mjs or PINS_LEAF from "
-                         "src/bin/desktop.mjs, so there is no path to read back")
-    return f"{home.group(1)}/{leaf.group(1)}"
+    if not home or not conf or not leaf:
+        raise SystemExit("could not read HOME_DIR/CONFIG_HOME_REL from src/libos/std.mjs or "
+                         "PINS_LEAF from src/bin/desktop.mjs, so there is no path to read back")
+    return f"{home.group(1)}/{conf.group(1)}/{leaf.group(1)}"
 
 
 def serve_repo() -> tuple[object, int]:

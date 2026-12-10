@@ -29,7 +29,7 @@ import { TraceRing, TR_ENTER, TR_EXIT, TRACE_DEFAULT_BYTES } from "./trace.mjs";
 import {
   MountTable, MNT_RO, FS_OPFS, FS_PROC, FS_DEV, FS_PROVIDER, FS_TMPFS,
 } from "../fs/mounts.mjs";
-import { mountProvider, USR_ENTRIES, BENCH_ENTRIES } from "./providerfs.mjs";
+import { mountProvider, USR_ENTRIES, ETC_ENTRIES, BENCH_ENTRIES } from "./providerfs.mjs";
 import { makeExec, EXEC_VIEW_ID, EXEC_CHUNK } from "./exec.mjs";
 import { seedVolume, ensureHome, legacyTree, journalMeta, LEGACY_DEST, SEED_VIEW_ID, SEED_CHUNK }
   from "./seed.mjs";
@@ -69,6 +69,12 @@ let mountReport = null;
  *  missing one is invisible in every other report: the mount still works and the parent's listing
  *  silently omits it (constraint 238). */
 let mountpointReport = [];
+/** The FHS root directories that are not mount points (`/var`), and the merged-`/usr`
+ *  compatibility symlinks beside them (`/bin` -> `/usr/bin`). Published for `mountpointReport`'s
+ *  reason: a name the mount table resolves and `ls /` cannot show is an invisible namespace
+ *  (constraint 238), and a link that could not be made must be a refusal rather than an absence. */
+let rootDirReport = [];
+let rootLinkReport = [];
 let table = null;
 /** `trace` and `mounts` are null before boot, so every use of them is guarded. */
 /**
@@ -110,6 +116,10 @@ let execView = null;
 /** The /usr provider mount's outcome. A /usr that failed its probe must be visible as a refusal
  *  rather than as an empty directory. */
 let usrReport = null;
+/** The same for `/etc`, which FHS requires at the root and which holds `skel` (`ETC_ENTRIES`). A
+ *  refusal here costs a new reader their desktop shortcuts and nothing else, so it is recorded and
+ *  the rest of the tree still boots — `/usr`'s rule, for `/usr`'s reason. */
+let etcReport = null;
 /** The same for `/bench`, which exists only under a bench boot. Null reads as "no such mount". */
 let benchReport = null;
 /** M19a. What the session's copy of the read-only base did, or why it did not run (D40). Published
@@ -991,7 +1001,10 @@ function m3State() {
       }))
       : [],
     usr: usrReport,
+    etc: etcReport,
     mountpoints: [...mountpointReport],
+    rootDirs: [...rootDirReport],
+    rootLinks: [...rootLinkReport],
     bench: benchReport,
     exec: EXEC ? EXEC.stats() : null,
     trace: trace ? trace.stats() : null,
@@ -1494,7 +1507,7 @@ async function handle(m) {
       seedReport = { ran: false, why: "the volume did not mount, so there is nothing to seed",
         dest: null };
       // M26. The same rule, for the same reason: `home: null` reads as "no information".
-      homeReport = { dir: null, made: false, existed: false,
+      homeReport = { dir: null, made: false, existed: false, xdg: [],
         why: "the volume did not mount, so there is nowhere to make a home" };
       // The same rule once more. `present: false` here means "not asked" rather than "absent",
       // which is what `why` is for: a volume that refused to mount may well hold the old tree.
@@ -1555,6 +1568,8 @@ async function handle(m) {
          * REPORTED rather than silently tolerated (constraint 238).
          */
         mountpointReport = [];
+        rootDirReport = [];
+        rootLinkReport = [];
         const mountpoints = mountpointReport;
         const ensureMountpoint = async (where) => {
           const cred = { uid: 0, gid: 0 };
@@ -1578,6 +1593,72 @@ async function handle(m) {
             mountpoints.push({ path: where, made: false, why: String(error && error.message) });
           }
         };
+        /**
+         * THE ROOT DIRECTORIES FHS REQUIRES THAT ARE NOT MOUNT POINTS, and the compatibility
+         * SYMLINKS a merged-`/usr` layout puts beside them.
+         *
+         * `/var` — "Variable data" — is required at the root by FHS 3.0 (hier(7),
+         * <https://manpages.ubuntu.com/manpages/noble/man7/hier.7.html>) and there was none. It is
+         * EMPTY and that is honest: nothing here writes system-wide variable data, and the one
+         * package database this system has is per-session (`src/bin/pkg.mjs` keeps it under
+         * `<home>/var/lib/pkg`, mirroring `/var/lib/dpkg`). `0o755` AND NOT A MOUNTPOINT'S `0o555`
+         * — a mountpoint is not a place to put files and `/var` is nothing but a place to put
+         * files.
+         *
+         * `/bin` -> `/usr/bin` is the modern merged-`/usr` layout every current distribution
+         * ships, and the symlink is THE WHOLE OF IT: there is no second program directory and
+         * `src/bin/sh.mjs`'s search path still ends in `/usr/bin`. **IT IS A SYMLINK ACROSS A
+         * MOUNT POINT, WHICH IS CONSTRAINT 329's EXACT SHAPE** — the root is OPFS and `/usr` is a
+         * provider mount — and 329 is a FIXED defect: `CrossMount` in `src/fs/vfs.mjs` signals the
+         * crossing, `walkCrossings` in `src/fs/mounts.mjs` is the loop and `atPath` is the only
+         * driver, which `src/kernel/exec.mjs` goes through for a program path. So `/bin/ls` is a
+         * spawn of `/usr/bin/ls`, measured at a real prompt by `bench/m31-fhs/probe.py`.
+         *
+         * WHAT IT DOES NOT BUY, STATED: `rename` and `link` answer -EXDEV through a crossing, so
+         * `mv /bin/x y` is refused where the narrower EROFS would be the better reason. That is
+         * already true of every absolute symlink into `/usr` and is not this link's own cost.
+         *
+         * DATA, AND IN THIS FILE BESIDE THE MOUNTPOINT LOOP, because these are the same act: a
+         * name on the volume beneath the mount table so that what resolves is also what `ls /`
+         * shows (constraint 238).
+         */
+        const ROOT_DIRS = [{ path: "/var", mode: 0o755 }];
+        const ROOT_LINKS = [{ at: "/bin", to: "/usr/bin" }];
+        const ensureRootDir = async ({ path, mode }) => {
+          const cred = { uid: 0, gid: 0 };
+          if (STORE.vfs.exists(cred, path)) return { path, made: false };
+          if (STORE.readOnly) return { path, made: false, why: "the volume is read-only" };
+          try {
+            const r = await journalMeta(STORE, STORE.vfs.mkdir(cred, path, { mode }));
+            return r < 0 ? { path, made: false, why: `journal errno ${-r}` } : { path, made: true };
+          } catch (error) {
+            return { path, made: false, why: String(error && error.message) };
+          }
+        };
+        const ensureRootLink = async ({ at, to }) => {
+          const cred = { uid: 0, gid: 0 };
+          // `lstat` AND NOT `exists`: `exists` RESOLVES, so a link whose target is not yet mounted
+          // answers false and the `symlink` below would then refuse EEXIST into `why` over a link
+          // that is already correct. The question is whether the NAME is taken.
+          try {
+            STORE.vfs.lstat(cred, at);
+            return { at, to, made: false };
+          } catch (error) {
+            const code = error && error.code;
+            if (code !== "ENOENT" && code !== "ENOTDIR") {
+              return { at, to, made: false, why: String((error && error.message) || error) };
+            }
+          }
+          if (STORE.readOnly) return { at, to, made: false, why: "the volume is read-only" };
+          try {
+            const r = await journalMeta(STORE, STORE.vfs.symlink(cred, to, at));
+            return r < 0
+              ? { at, to, made: false, why: `journal errno ${-r}` }
+              : { at, to, made: true };
+          } catch (error) {
+            return { at, to, made: false, why: String(error && error.message) };
+          }
+        };
         /* THE NEGATIVE CONTROL, boot-gated on bench=1: no mountpoint is created, which is the
          * world a reader reported. The mounts still work, so what breaks is only what a person
          * sees - an empty `ls /` and a `..` that cannot be resolved out of a mount. */
@@ -1585,9 +1666,15 @@ async function handle(m) {
           if (cfg.bench !== 1) throw new Error("noMountpoints requires bench=1");
           mountpointReport.push({ path: "*", made: false, why: "cfg.noMountpoints" });
         } else {
-          for (const where of ["/proc", "/dev", "/tmp", "/usr", "/bench"]) {
+          for (const where of ["/proc", "/dev", "/tmp", "/usr", "/etc", "/bench"]) {
             await ensureMountpoint(where);
           }
+          for (const row of ROOT_DIRS) rootDirReport.push(await ensureRootDir(row));
+          // AFTER the mountpoints, because `/bin`'s target is inside one. Not because the symlink
+          // needs it — a target is stored verbatim and resolved on use — but because a boot that
+          // created the link before the name it points at existed would be reporting success for
+          // a link nothing could follow until later in the same function.
+          for (const row of ROOT_LINKS) rootLinkReport.push(await ensureRootLink(row));
         }
 
         if (cfg.procCache && cfg.bench !== 1) throw new Error("procCache requires bench=1");
@@ -1641,6 +1728,33 @@ async function handle(m) {
           }
         }
 
+        /* `/etc`: FHS's host-specific configuration, and today exactly `skel` (`ETC_ENTRIES`).
+         *
+         * A SEPARATE MOUNT FROM `/usr` AND NOT A DIRECTORY IN IT, which is `ETC_ENTRIES`' own
+         * header's subject: Debian Policy §10.7.5 puts skeleton files in `/etc/skel`, and three
+         * source files used to say there was no `/etc` to put them in.
+         *
+         * ON THE `local` PROVIDER AND NEVER ON `cfg.usrProvider`. That hook points the BASE at a
+         * 404 to measure a refused `/usr` (`www/m3.html`'s `usr_404`), and a control that also
+         * took the desktop's shortcuts away would move two subjects at once.
+         *
+         * A REFUSAL IS RECORDED AND THE BOOT CONTINUES, which is `/usr`'s rule: with no `/etc` row
+         * a path under it falls to the root volume and answers ENOENT, so `src/bin/desktop.mjs`'s
+         * skel copy finds nothing and says so rather than resolving into an empty directory. */
+        if (cfg.etcMount !== false) {
+          try {
+            const mounted = await mountProvider({ id: "local", entries: ETC_ENTRIES });
+            mounted.fs.setDev(
+              mounts.add("/etc", { fs: mounted.fs, type: FS_PROVIDER, flags: MNT_RO }).dev);
+            etcReport = { ok: true, ...mounted.report };
+          } catch (error) {
+            etcReport = {
+              ok: false, code: error.code || "EIO", why: String(error.message || error),
+            };
+            noteOut(`/etc not mounted: ${etcReport.code} ${etcReport.why}`);
+          }
+        }
+
         // `/bench`, UNDER A BENCH BOOT ONLY, so the orchestrator programs M4 and M4b spawn by path
         // still resolve now that `SYS_spawn` loads from the filesystem: a milestone already proved
         // must not have its proof edited to keep passing.
@@ -1688,7 +1802,7 @@ async function handle(m) {
          * not behind a test of its own, because the two must never be able to disagree. */
         if (cfg.noSeed) {
           seedReport = { ran: false, why: "cfg.noSeed", dest: null };
-          homeReport = { dir: null, made: false, existed: false, why: "cfg.noSeed" };
+          homeReport = { dir: null, made: false, existed: false, xdg: [], why: "cfg.noSeed" };
         } else {
           // The seed's own byte region, under a NEGATIVE id for the reason `execSab`'s is: the I/O
           // worker keys views by pid and pids start at 1, so no process can name this one. LOCAL,

@@ -9,20 +9,34 @@ could see from either file alone, one of them a live defect and one pair not a d
 (constraint 320). A consolidation designed from a READING of the tree rather than a measurement of
 it would reverse decisions that have recorded, measured reasons.
 
-SO THIS PROBE ONLY LOOKS. It walks the whole guest filesystem at a REAL PROMPT on the BARE URL —
-`ls -la` per directory, breadth first, through the same syscalls a reader's shell makes — and
-prints the tree, the mount table, `$HOME`, `$PATH`, and a verdict per directory against a declared
-spec table. It edits nothing and it recommends nothing: the recommendation is prose, and prose that
-disagrees with this output is wrong.
+IT WALKS AND IT DOES NOT WRITE. The whole guest filesystem at a REAL PROMPT on the BARE URL —
+`ls -la` per directory, breadth first, through the same syscalls a reader's shell makes — printing
+the tree, the mount table, `$HOME`, `$PATH`, and a verdict per directory against a declared spec
+table.
+
+**IT WAS THE SURVEY AND IT IS NOW ALSO THE GATE.** It started with four clauses written as
+TRIPWIRES for the consolidation — `theRootHoldsNoEtc`, `theBaseHoldsASkelDirectory`,
+`theOnlySessionNameThatIsNotTheBasesIsDesktop`, `theRootHoldsTheSixKnownNames` — and every one of
+them has now been flipped by the slice it was pointed at. The four slices are:
+
+  S1  `/etc` is a provider mount of its own and `skel` lives in it (Debian Policy §10.7.5)
+  S2  the home stops being a copy of the base's system directories (`BASE_IN_HOME`)
+  S3  the home holds the XDG base directories, and the pin list moves into `$XDG_CONFIG_HOME`
+  S4  `/var` exists at the root and `/bin` is a symlink to `/usr/bin`
+
+The survey's numbers are still in `tree-headless.json`, which is the tree BEFORE any of this: it is
+the baseline and it is deliberately not re-written, for `bench/m21-bin/sidecar.mjs`'s reason — the
+evidence a design was chosen against cannot be re-run once the design has landed.
 
 WHY A DRIVEN WALK AND NOT A READ OF `USR_ENTRIES`. The manifest is what the base PROMISES; the tree
-is what a reader GETS. Three of the directories this survey is about exist only because something
-COPIED them — `src/kernel/seed.mjs` copies the whole base into `/home/nchafy` once (D40) — and the
-copy is invisible from any source file. A survey of the manifest would not have found that a
-reader's home holds `bin/ doc/ icons/ include/ lib/ share/ skel/`, which is the shape the owner is
-reacting to.
+is what a reader GETS. Three of the directories this survey was about existed only because
+something COPIED them — `src/kernel/seed.mjs` copied the whole base into `/home/nchafy` once
+(D40) — and the copy is invisible from any source file. A survey of the manifest would not have
+found that a reader's home held `bin/ doc/ icons/ include/ lib/ share/ skel/`, which is the shape
+the owner reacted to. The same is true of the fix: `BASE_IN_HOME` being empty is one line and what
+a reader's home actually holds is three `ls` calls away from it.
 
-WHAT THE CONTROLS MOVE, DECLARED HERE AND SCORED BY THE RUN (`docs/PRACTICES.md` P3). Neither is a
+WHAT THE CONTROLS MOVE, DECLARED HERE AND SCORED BY THE RUN (`docs/PRACTICES.md` P3). None is a
 product flag: each is a PATCHED COPY of the tree served from memory, which is `bench/m19-hover/`'s
 and `bench/m26-desktop/`'s pattern — `www/index.html` reads no query string by design
 (constraint 283), so a control here cannot be a URL parameter.
@@ -53,7 +67,47 @@ and `bench/m26-desktop/`'s pattern — `www/index.html` reads no query string by
         with it, deliberately — the subject is the listing, and a half-done move is also the shape
         a real slice would pass through.
 
-  --prove-failure  both at once; the run MUST report the union of the two declared sets.
+  --control etc-unmounted
+        **S1'S CONTROL.** `src/kernel/kernel.mjs`'s `mounts.add("/etc", ...)` never runs, so the
+        mountpoint DIRECTORY is still created by the loop above it and `/etc` is EMPTY. That split
+        is `no-bench-mountpoint`'s read from the other side, and it is why
+        `theRootHoldsTheSevenKnownNames` and `theRootHoldsAnEtc` are the positive controls here:
+        a probe that read the root's listing as proof of the mount would score this world green.
+        MOVES `theMountTableIsTheSevenProductRows`, `theEtcMountServesASkelDirectory` and
+        `theSkelTemplateHoldsTheTwoLaunchers`.
+
+  --control skel-in-usr
+        **S1'S OTHER HALF, AND IT IS A SEPARATE CONTROL BECAUSE IT IS A SEPARATE CHANGE.** The two
+        `skel/Desktop` rows go back into `USR_ENTRIES` with `/etc` still mounted, so the base holds
+        `skel` again and the seed copies it into the home again — while every `/etc` clause HOLDS.
+        That is what says `~/skel` went away because the BASE's contents changed and not because a
+        mount appeared. MOVES `theBaseHoldsSixTopLevelDirectories`,
+        `theBaseHoldsNoSkelDirectory` and `theSessionTreeHoldsNoCopyOfTheSkelTemplate`.
+
+  --control copy-the-whole-base
+        **S2'S CONTROL, AND THE WORLD THAT SLICE REMOVED.** `BASE_IN_HOME` in
+        `src/kernel/seed.mjs` names the base's six top-level directories again, so the seed copies
+        the whole of `/usr` into the session's tree — `~/bin` the same 35 programs as `/usr/bin`,
+        `~/doc` the same 3 help files, `~/icons` the same 11 PNGs, read by nothing. MOVES SIX
+        clauses, listed in `MOVES`. The XDG clauses and the `skel` clauses HOLD, which is what says
+        the three halves of the home's shape are three facts.
+
+  --control no-xdg-dirs
+        **S3'S CONTROL.** `HOME_DIRS` is empty, so `ensureHome` makes the home and nothing under it
+        and a reader's settings have nowhere the XDG spec names to go. MOVES
+        `theHomeHoldsExactlyDesktopAndTheXdgDirectories`,
+        `theHomesConfigDirectoryIsTheOneStdNames` and
+        `theLocalDirectoryHoldsTheSpecsTwoDefaults`.
+
+  --control bin-as-a-directory
+        **S4'S CONTROL.** `ROOT_LINKS` in `src/kernel/kernel.mjs` is empty, so no `/bin` is created
+        and `/bin/ls` is a path that names nothing. `theRootHoldsAnEmptyVar` HOLDS, which is the
+        positive control: the two root names are made by two loops and a probe that conflated them
+        would score this world green on `/var`. MOVES `theRootHoldsTheNineKnownNames`,
+        `theRootsBinIsASymlinkAndNotADirectory`, `theBinSymlinkListsTheBasesPrograms` and
+        `aProgramLoadedThroughTheBinSymlinkRuns`.
+
+  --prove-failure  all seven at once; the run MUST report the union of the declared sets.
 
 THE SPEC TABLE IS DATA AND EVERY ROW CARRIES ITS OWN CITATION, because a verdict asserted from
 memory of a standard is the thing this project calls an unsourced claim. The sources actually read
@@ -135,9 +189,13 @@ SPEC = (
     ("/usr/icons", "the Icon Theme Spec looks in $XDG_DATA_DIRS/icons, i.e. /usr/share/icons",
      "xdg-icon-theme", "misplaced"),
     ("/usr/skel", "Debian Policy 10.7.5 and hier(7) put skeleton files in /etc/skel",
-     "debian-policy-skel", "misplaced"),
-    ("/etc", "FHS required: host-specific system configuration", "hier7", "absent"),
-    ("/var", "FHS required: variable data", "hier7", "absent"),
+     "debian-policy-skel", "absent"),
+    ("/etc", "FHS required: host-specific system configuration", "hier7", "right"),
+    ("/etc/skel", "Debian Policy 10.7.5: files for the home of a new user",
+     "debian-policy-skel", "right"),
+    ("/var", "FHS required: variable data", "hier7", "right"),
+    ("/bin", "FHS required: essential user command binaries; a symlink to /usr/bin in the "
+             "merged-/usr layout", "hier7", "right"),
     ("/usr/local", "FHS: for locally installed software, not /usr", "fhs23", "absent"),
     ("/opt", "FHS required: add-on application packages", "fhs23", "absent"),
 )
@@ -148,14 +206,50 @@ SPEC = (
 PATCHES: dict[str, tuple[str, str, str]] = {
     "no-bench-mountpoint": (
         "src/kernel/kernel.mjs",
-        'for (const where of ["/proc", "/dev", "/tmp", "/usr", "/bench"]) {',
-        'for (const where of ["/proc", "/dev", "/tmp", "/usr"]) {',
+        'for (const where of ["/proc", "/dev", "/tmp", "/usr", "/etc", "/bench"]) {',
+        'for (const where of ["/proc", "/dev", "/tmp", "/usr", "/etc"]) {',
     ),
     "doc-under-share": (
         "src/kernel/providerfs.mjs",
         'Object.freeze({ name: "doc/editor.txt", path: "src/doc/editor.txt", mode: DATA_MODE }),',
         'Object.freeze({ name: "share/doc/editor.txt", path: "src/doc/editor.txt",'
         " mode: DATA_MODE }),",
+    ),
+    "etc-unmounted": (
+        "src/kernel/kernel.mjs",
+        "        if (cfg.etcMount !== false) {",
+        "        if (false && cfg.etcMount !== false) {",
+    ),
+    "copy-the-whole-base": (
+        "src/kernel/seed.mjs",
+        "export const BASE_IN_HOME = Object.freeze([]);",
+        'export const BASE_IN_HOME = Object.freeze(["bin", "doc", "icons", "include", "lib",'
+        ' "share"]);',
+    ),
+    "bin-as-a-directory": (
+        "src/kernel/kernel.mjs",
+        'const ROOT_LINKS = [{ at: "/bin", to: "/usr/bin" }];',
+        "const ROOT_LINKS = [];",
+    ),
+    "no-xdg-dirs": (
+        "src/kernel/seed.mjs",
+        'export const HOME_DIRS = Object.freeze([".config", ".local/share", ".local/state"]);',
+        "export const HOME_DIRS = Object.freeze([]);",
+    ),
+    # A DIFFERENT ANCHOR FROM `doc-under-share`'s, DELIBERATELY. Both add to `USR_ENTRIES` and both
+    # are served together under `--prove-failure`; sharing an anchor would make the second one
+    # raise STALE AS A RIG over a tree that is fine, because the first replaced the text it looks
+    # for. The `icons/generic.png` row is touched by no other control here.
+    "skel-in-usr": (
+        "src/kernel/providerfs.mjs",
+        'Object.freeze({ name: "icons/generic.png", path: "src/icons/generic.png",'
+        " mode: DATA_MODE }),",
+        'Object.freeze({ name: "icons/generic.png", path: "src/icons/generic.png",'
+        " mode: DATA_MODE }),\n"
+        '  Object.freeze({ name: "skel/Desktop/programs.desktop",'
+        ' path: "src/skel/Desktop/programs.desktop", mode: DATA_MODE }),\n'
+        '  Object.freeze({ name: "skel/Desktop/recycle-bin.desktop",'
+        ' path: "src/skel/Desktop/recycle-bin.desktop", mode: DATA_MODE }),',
     ),
 }
 
@@ -178,18 +272,85 @@ EXTRA: dict[str, tuple[tuple[str, str], ...]] = {
 #: (CLAUDE.md §Verification), so the run exits 4 when the moved set is not exactly this.
 MOVES: dict[str, set[str]] = {
     "no-bench-mountpoint": {
-        "theRootHoldsTheSixKnownNames",
+        "theRootHoldsTheNineKnownNames",
         "benchIsMountedAndListedOnTheProductUrl",
     },
     "doc-under-share": {
-        "theBaseHoldsSevenTopLevelDirectories",
+        "theBaseHoldsSixTopLevelDirectories",
         "theBaseHoldsADocDirectory",
-        "theSessionCopyHoldsADocDirectory",
         "theShareListingIsTheFourKnownNames",
-        # The pairing clause goes with them and is not a surprise: it asserts the base HAS a `doc`
-        # and that the copy matches it, and in this world neither directory exists. Declared rather
-        # than loosened — a clause rewritten to survive its own control stops measuring.
-        "theSeededDocIsTheSameListingAsTheBases",
+        # The pairing clause goes with them and is not a surprise: it asserts the base STILL HOLDS
+        # a `doc` and that the home does not, and in this world there is no `/usr/doc` to hold
+        # anything. Declared rather than loosened — a clause rewritten to survive its own control
+        # stops measuring, and the half that would have been dropped is the anti-vacuity.
+        "theBasesOwnDocIsNotCopiedIntoTheHome",
+    },
+    # S1's control, and the SPLIT it exists to keep is the one `no-bench-mountpoint` already
+    # measures from the other side: the mountpoint DIRECTORY and the mount are two facts. Here the
+    # mount is gone and the directory stays, so `theRootHoldsTheSevenKnownNames` and
+    # `theRootHoldsAnEtc` are the POSITIVE CONTROLS — a probe that conflated them would score this
+    # world green on the root's listing and never notice `/etc` is empty.
+    "etc-unmounted": {
+        "theMountTableIsTheSevenProductRows",
+        "theEtcMountServesASkelDirectory",
+        "theSkelTemplateHoldsTheTwoLaunchers",
+        # AND THE PRODUCT DEFECT THE MISSING MOUNT CAUSES, which is the clause that makes this
+        # control about more than a mount table: with no skel to copy, a new reader's desktop holds
+        # the two SYMLINKS and neither launcher, and `src/bin/desktop.mjs` reports no failure.
+        "theDesktopHoldsBothKindsOfShortcut",
+    },
+    # S1's OTHER half as its own control, because moving `skel` out of `/usr` and mounting `/etc`
+    # are two changes and only one of them took `~/skel` off a new reader's home. This world has
+    # `/etc` mounted AND `skel` back in the base, so the `/etc` clauses HOLD — which is what says
+    # the home's copy is a consequence of the base's contents and not of the mount.
+    # **IT DECLARED A THIRD CLAUSE AND THE RUN TOOK IT AWAY, WHICH IS A READING AND NOT A
+    # CORRECTION.** Moving `skel` out of `/usr` removed `~/skel` because the seed copied the whole
+    # base; the seed copies NOTHING now (`BASE_IN_HOME`), so `skel` back in the base no longer
+    # reaches the home and `theSessionTreeHoldsNoCopyOfTheSkelTemplate` HOLDS under this control.
+    # The clause is still worth having — it is what a reader would check — but it is S2's subject
+    # now and S2's control is the one that moves it. Declaring it here was true of the tree between
+    # the two slices and false after the second, measured by running the control rather than by
+    # reading the diff.
+    "skel-in-usr": {
+        "theBaseHoldsSixTopLevelDirectories",
+        "theBaseHoldsNoSkelDirectory",
+    },
+    # S2's control, and it is the WORLD THIS SLICE REMOVED served back: `BASE_IN_HOME` names the
+    # base's six directories again, so the seed copies the whole of `/usr` into the home as it did
+    # before. It is the widest control here and honestly so — the duplicate was six directories.
+    # The XDG clauses HOLD, which is the positive control: `ensureHome` makes those whatever the
+    # copy did, and the two halves of the home's shape are separate facts.
+    "copy-the-whole-base": {
+        "theSessionTreeHoldsNoneOfTheBasesDirectories",
+        "theHomeHoldsExactlyDesktopAndTheXdgDirectories",
+        "theBasesOwnBinIsNotCopiedIntoTheHome",
+        "theBasesOwnDocIsNotCopiedIntoTheHome",
+        "theBasesOwnIconsIsNotCopiedIntoTheHome",
+        # It also puts `skel` back in the home — but only via the base, which under this control
+        # does not hold one, so that clause STAYS GREEN. That is the second positive control and it
+        # is what separates S1's half of the home's shape from S2's.
+    },
+    # S3's control: `HOME_DIRS` is empty, so `ensureHome` creates the home and no directory under
+    # it. The home then holds `Desktop` alone and a reader's settings have nowhere the spec names to
+    # go, which is the world before this slice. Every S2 clause HOLDS beside it.
+    "no-xdg-dirs": {
+        "theHomeHoldsExactlyDesktopAndTheXdgDirectories",
+        "theHomesConfigDirectoryIsTheOneStdNames",
+        "theLocalDirectoryHoldsTheSpecsTwoDefaults",
+    },
+    # S4's control. `ROOT_LINKS` is empty, so `/bin` is never created — and `/var` still is, which
+    # is the positive control that keeps the two root names two facts.
+    #
+    # THE NAME IS WHAT THIS CONTROL IS *NOT*, DELIBERATELY: it does not build a `bin` DIRECTORY
+    # full of copies, which is the world a merged-`/usr` layout removes and which no code here can
+    # produce. It serves the ABSENCE, and `theRootsBinIsASymlinkAndNotADirectory` is the clause
+    # that would tell those apart — it reads the MODE row off `ls -la /`, so it turns over a
+    # directory with the right name and the right contents.
+    "bin-as-a-directory": {
+        "theRootHoldsTheNineKnownNames",
+        "theRootsBinIsASymlinkAndNotADirectory",
+        "theBinSymlinkListsTheBasesPrograms",
+        "aProgramLoadedThroughTheBinSymlinkRuns",
     },
 }
 
@@ -209,6 +370,20 @@ ROW = re.compile(r"^([dl-][rwx-]{9})\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(.+)$")
 #: to `~` inside the home. Anchored both ends, because a trailing `$` in a filename is legal here —
 #: `$Recycle.Bin` is one.
 PROMPT = re.compile(r"\S*\$\s*")
+
+
+def _const_in(rel: str, name: str) -> str:
+    """The string a `export const <name> = "..."` in `rel` declares, read at run time.
+
+    `bench/m19-advance/probe.py`'S DISCIPLINE, AND FOR ITS REASON: a clause about a constant in
+    another file has to READ that constant, or it is a second copy of it with no gate between them.
+    An EMPTY ANSWER is a refusal and not a default — the clause reading it goes red, which is what a
+    renamed or relocated binding should do here rather than pass against a literal written down in
+    this file.
+    """
+    text = (REPO / rel).read_text()
+    m = re.search(rf'^export const {re.escape(name)} = "([^"]*)";', text, re.MULTILINE)
+    return m.group(1) if m else ""
 
 
 def served_tree(names: tuple[str, ...]) -> dict[str, bytes]:
@@ -376,7 +551,21 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
             # resolves through the table. That world is `cfg.noMountpoints`' own, and this is what
             # tells it from an absent mount.
             seeds = ["/"] + [r[1] for r in out["readings"]["mounts"] if len(r) > 1]
+            # AND `/bin`, WHICH THE WALK CANNOT REACH BY ITSELF AND THAT IS THE POINT. It is a
+            # SYMLINK, so its `ls -la /` row begins `l` and the walk — which descends only a `d`
+            # row — never follows it. Seeding it is how its listing is read at all, and the two
+            # facts stay separate: the row's MODE says it is a link and this listing says the link
+            # RESOLVES, across a mount point (constraint 329).
+            seeds.append("/bin")
             out["tree"] = walk(page, tuple(dict.fromkeys(seeds)))
+
+            # S4'S REAL QUESTION, AND A LISTING DOES NOT ANSWER IT: `readdir` through a crossing is
+            # one code path and `SYS_spawn`'s program load is another (`src/kernel/exec.mjs` goes
+            # through `atPath` too, but a shipped symlink that lists and will not run is exactly
+            # the defect constraint 329 recorded the first time). So a program is RUN through the
+            # link, at the prompt, and its output is read.
+            out["readings"]["binLs"] = command(page, "/bin/ls /usr", 904)
+            out["readings"]["binEcho"] = command(page, "/bin/echo m31-bin-link", 905)
     finally:
         httpd.shutdown()
 
@@ -400,7 +589,8 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
     # described there as mounted "UNDER A BENCH BOOT ONLY", and `www/shell.mjs`'s `bootShell` passes
     # `bench: 1` for EVERY page that imports it, the landing desktop included. So the dev tree is
     # mounted, listed and spawnable at `http://127.0.0.1:8000/www/`.
-    c["theRootHoldsTheSixKnownNames"] = root == ["bench", "dev", "home", "proc", "tmp", "usr"]
+    c["theRootHoldsTheNineKnownNames"] = root == [
+        "bench", "bin", "dev", "etc", "home", "proc", "tmp", "usr", "var"]
     c["benchIsMountedAndListedOnTheProductUrl"] = "bench" in root and "/bench" in mounted
     # THE POSITIVE CONTROL FOR THE ONE ABOVE: the mount is a row in the mount table and the
     # mountpoint is a directory on the root volume, and they are TWO facts. `no-bench-mountpoint`
@@ -408,39 +598,112 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
     # about what a reader SEES and not about whether the tree resolves.
     c["theBenchMountServesFourProgramDirectories"] = names_of(tree, "/bench") == [
         "m4-fs", "m4b-fs", "m5-sh", "m6-realm"]
-    c["theRootHoldsNoEtc"] = "etc" not in root
-    c["theRootHoldsNoVar"] = "var" not in root
+    # S1. `/etc` IS AT THE ROOT NOW, AND IT HOLDS WHAT DEBIAN POLICY §10.7.5 PUTS THERE.
+    #
+    # It is a provider mount of its own (`ETC_ENTRIES` in `src/kernel/providerfs.mjs`), so these
+    # are the same two facts `/bench` has: a row in the mount table, and a DIRECTORY on the volume
+    # beneath it that makes the row visible to `ls /`.
+    c["theRootHoldsAnEtc"] = "etc" in root
+    c["theEtcMountServesASkelDirectory"] = dirs_of(tree, "/etc") == ["skel"]
+    c["theSkelTemplateHoldsTheTwoLaunchers"] = names_of(tree, "/etc/skel/Desktop") == [
+        "programs.desktop", "recycle-bin.desktop"]
+    # S4. `/var` AND `/bin`, THE TWO FHS ROOT NAMES LEFT.
+    #
+    # `/var` is REQUIRED and EMPTY, and the emptiness is the honest reading: nothing here writes
+    # system-wide variable data and `src/bin/pkg.mjs` keeps its database per-session under
+    # `<home>/var/lib/pkg`. A clause asserting content would be asserting a feature that does not
+    # exist.
+    c["theRootHoldsAnEmptyVar"] = "var" in root and names_of(tree, "/var") == []
+    # `/bin` IS A SYMLINK AND NOT A DIRECTORY, which is the merged-`/usr` layout and is what the
+    # `l` in the mode row says. Read off `ls -la /` rather than off a listing of `/bin`, because a
+    # DIRECTORY called `bin` would list the same programs and satisfy any clause about contents.
+    rootRows = {e["name"]: e for e in (tree.get("/", {"entries": []})["entries"])}
+    c["theRootsBinIsASymlinkAndNotADirectory"] = (
+        rootRows.get("bin", {}).get("mode", "").startswith("l"))
+    # AND THE LINK RESOLVES, IN BOTH DIRECTIONS THAT MATTER. `readdir` through it must list
+    # `/usr/bin`'s own programs, and a program LOADED through it must run — the second is the one a
+    # reader hits and the one a listing cannot answer.
+    c["theBinSymlinkListsTheBasesPrograms"] = (
+        bool(names_of(tree, "/usr/bin"))
+        and names_of(tree, "/bin") == names_of(tree, "/usr/bin"))
+    # `rstrip("/")`, BECAUSE `src/bin/ls.mjs` SUFFIXES A DIRECTORY. The first draft of this clause
+    # compared against bare names and went red over a `/bin/ls` that ran perfectly — the reading is
+    # `'bin/      doc/      icons/ ...'`. A clause that had been loosened to "it printed something"
+    # instead would have passed either way.
+    #
+    # AND THE EXPECTED OUTPUT IS DERIVED FROM THE TREE, NOT WRITTEN DOWN, which is what keeps this
+    # clause about the LINK. Spelled as the base's six names it also turned under
+    # `--control doc-under-share`, whose subject is where `doc` lives and not whether `/bin` works
+    # — a control moving a clause it has no business moving is a declared set that cannot be read.
+    binls = [w.rstrip("/") for w in (out["readings"].get("binLs") or "").split()]
+    c["aProgramLoadedThroughTheBinSymlinkRuns"] = (
+        bool(base) and sorted(binls) == base
+        and (out["readings"].get("binEcho") or "").strip() == "m31-bin-link")
     c["theRootHoldsNoOpt"] = "opt" not in root
 
-    # THE BASE. Seven top-level directories, three of which the base's own comments record as
-    # departures from a spec's PLACE while keeping its NAME.
-    c["theBaseHoldsSevenTopLevelDirectories"] = base == [
-        "bin", "doc", "icons", "include", "lib", "share", "skel"]
+    # THE BASE. Six top-level directories, two of which the base's own comments record as
+    # departures from a spec's PLACE while keeping its NAME. `skel` was a third and is `/etc/skel`
+    # now, which is the spec's place and not merely the spec's name.
+    c["theBaseHoldsSixTopLevelDirectories"] = base == [
+        "bin", "doc", "icons", "include", "lib", "share"]
     c["theBaseHoldsADocDirectory"] = "doc" in base
     c["theBaseHoldsAnIconsDirectory"] = "icons" in base
-    c["theBaseHoldsASkelDirectory"] = "skel" in base
+    c["theBaseHoldsNoSkelDirectory"] = "skel" not in base
     c["theShareListingIsTheFourKnownNames"] = out["readings"]["shareNames"] == [
         "archives", "logo.png", "logo.rgba", "readme.txt"]
 
     # THE SESSION TREE. D40's writable copy, and the shape this survey is about: every directory of
     # the base, plus exactly one thing a reader would recognise as theirs.
-    c["theSessionTreeHoldsEveryBaseDirectory"] = bool(base) and set(base) <= set(session)
-    c["theSessionCopyHoldsADocDirectory"] = "doc" in session
-    c["theOnlySessionNameThatIsNotTheBasesIsDesktop"] = (
-        sorted(set(session) - set(base)) == ["Desktop"])
+    # S2. THE HOME IS NO LONGER A COPY OF THE BASE'S SYSTEM DIRECTORIES.
+    #
+    # `BASE_IN_HOME` in `src/kernel/seed.mjs` is the allowlist and it is EMPTY, so the right
+    # reading is a DISJOINTNESS and not a count: no name of `/usr` is a name of `~`. A count would
+    # pass over a home that happened to hold one of them under a different arrangement.
+    c["theSessionTreeHoldsNoneOfTheBasesDirectories"] = bool(base) and not (
+        set(base) & set(session))
+    # THERE WAS A `theSessionCopyHoldsNoDocDirectory` HERE AND IT IS DELETED, BECAUSE
+    # `--prove-failure` FALSIFIED ITS DECLARATION. It read `"doc" not in session`, which
+    # `copy-the-whole-base` moves on its own — but served TOGETHER with `doc-under-share` the base
+    # has no top-level `doc` for the copy to bring across, so the clause HELD and the run's union
+    # was wrong by one. It said strictly less than `theBasesOwnDocIsNotCopiedIntoTheHome`, which
+    # asserts the same absence AND that the base still holds the directory, so nothing is lost:
+    # deleting the weaker half of a redundant pair removes the interaction instead of loosening a
+    # clause to survive its own control.
+    # S1'S FREE SIDE-EFFECT, MEASURED RATHER THAN ASSERTED IN PROSE. The seed copies the WHOLE of
+    # `/usr` (D40), so install-media template data at the top of the base was copied into every new
+    # reader's home — where nothing read it: `std.SKEL_DESKTOP_DIR` is its only reader and it names
+    # the BASE's copy. Moving `skel` to `/etc` removed `~/skel` without the seed changing at all,
+    # which is what `--control skel-in-usr` is pointed at.
+    c["theSessionTreeHoldsNoCopyOfTheSkelTemplate"] = "skel" not in session
+    # THE WHOLE OF WHAT A HOME HOLDS, AS A LIST AND NOT A SUBSET TEST. This is the owner's chosen
+    # shape read back: `Desktop` (made and populated by `src/bin/desktop.mjs`), and `.config` and
+    # `.local` (made by `ensureHome` from `HOME_DIRS`). `ls -la` here lists dotfiles — the parser
+    # takes every row — so a `.` name is not invisible to this reading.
+    c["theHomeHoldsExactlyDesktopAndTheXdgDirectories"] = session == [
+        ".config", ".local", "Desktop"]
     c["theHomeIsUnderSlashHome"] = home.startswith("/home/")
-    # THE COPY IS BYTE-FOR-BYTE THE SAME SET OF NAMES, which is the fact the consolidation question
-    # turns on and the one no source file states: `/usr/bin` and `~/bin` are the same programs, and
-    # `src/bin/sh.mjs:34` leaves the second off `PATH` on purpose.
-    c["theSeededBinIsTheSameListingAsTheBases"] = (
-        bool(names_of(tree, "/usr/bin"))
-        and names_of(tree, "/usr/bin") == names_of(tree, f"{home}/bin"))
-    c["theSeededDocIsTheSameListingAsTheBases"] = (
-        bool(names_of(tree, "/usr/doc"))
-        and names_of(tree, "/usr/doc") == names_of(tree, f"{home}/doc"))
-    c["theSeededIconsAreTheSameListingAsTheBases"] = (
-        bool(names_of(tree, "/usr/icons"))
-        and names_of(tree, "/usr/icons") == names_of(tree, f"{home}/icons"))
+    # AND THE SHORTCUTS STILL ARRIVED, WHICH IS THE ONE THING MOVING THE SKEL COULD BREAK AND THE
+    # ONE A ROOT LISTING WOULD NOT SHOW. Two mechanisms, and this clause reads BOTH (constraint 328):
+    # `Computer` and `Home` are symlinks `src/bin/desktop.mjs`'s `SKEL_LINKS` creates, the two
+    # `.desktop` files are COPIED out of `std.SKEL_DESKTOP_DIR` — which is `/etc/skel/Desktop` now.
+    # A copy whose source is absent is NOT a failure in that program ("ENOENT is a base carrying no
+    # skel"), so a desktop missing its two launchers refuses nothing anywhere, which is exactly the
+    # shape `--control etc-unmounted` serves.
+    c["theDesktopHoldsBothKindsOfShortcut"] = names_of(tree, f"{home}/Desktop") == [
+        "Computer", "Home", "programs.desktop", "recycle-bin.desktop"]
+    # S2'S SUBJECT, AND IT IS THREE CLAUSES BECAUSE THE DUPLICATE WAS THREE DIRECTORIES.
+    #
+    # THIS IS WHAT THE SURVEY FOUND AND WHAT THE SLICE REMOVED. `/usr/bin` and `~/bin` held the same
+    # 35 programs, `~/doc` the same 3 help files, `~/icons` the same 11 PNGs — and nothing read any
+    # of the copies: `std.DOC_DIR` is `/usr/doc`, `std.ICON_ART_DIR` is `/usr/icons`, and
+    # `src/bin/sh.mjs`'s `defaultPath` leaves `~/bin` off the search path on purpose.
+    #
+    # EACH CLAUSE ASSERTS BOTH HALVES: the base STILL HOLDS the directory and the home does not.
+    # Asserting only the absence passes for a base that failed to mount, which is the one world in
+    # which every one of these is trivially satisfied and nothing works.
+    for leaf in ("bin", "doc", "icons"):
+        c[f"theBasesOwn{leaf.capitalize()}IsNotCopiedIntoTheHome"] = (
+            bool(names_of(tree, f"/usr/{leaf}")) and leaf not in session)
 
     # THE PATH, AND THE PREFIX THAT IS NOT THERE YET.
     #
@@ -457,15 +720,32 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
     c["theInstallPrefixDoesNotExistYet"] = "usr" not in session
     c["thePkgDatabaseDirectoryDoesNotExistYet"] = "var" not in session
 
-    # XDG. Nothing in the home is an XDG base directory, so a reader's settings have nowhere the
-    # spec names to go — `.taskbar-pins` is a bare dotfile at the top of the home.
-    c["noXdgBaseDirectoryExistsInTheHome"] = not (
-        {".config", ".cache", ".local"} & set(session))
+    # S3. XDG. The home holds the base directories the spec names, so a reader's settings have
+    # somewhere to go that is not a dotfile at the top of the home — which is the pollution the
+    # specification was written to stop (<http://specifications.freedesktop.org/basedir/latest/>).
+    #
+    # THE NAME IS READ OUT OF `src/libos/std.mjs` AND NEVER WRITTEN HERE, which is
+    # `bench/m19-advance/probe.py`'s discipline for the font pair and is the whole gate on a pair of
+    # constants the product cannot compare for itself: `HOME_DIRS` in `src/kernel/seed.mjs` CREATES
+    # these and `CONFIG_HOME_REL` in `src/libos/std.mjs` is what a program WRITES under, and a
+    # process may not import kernel code. A string comparison between the two would pass for a
+    # directory that is named right and is not there; this fails.
+    config_rel = _const_in("src/libos/std.mjs", "CONFIG_HOME_REL")
+    out["readings"]["configRel"] = config_rel
+    c["theHomesConfigDirectoryIsTheOneStdNames"] = bool(config_rel) and config_rel in session
+    # AND `.local` HOLDS THE SPEC'S TWO DEFAULTS AND NOTHING ELSE. `$XDG_DATA_HOME` is
+    # `$HOME/.local/share` and `$XDG_STATE_HOME` is `$HOME/.local/state`; `.local` itself is the
+    # parent they share and the spec gives it no meaning, which is why it has no row in `HOME_DIRS`
+    # and is created only as those two's ancestor.
+    c["theLocalDirectoryHoldsTheSpecsTwoDefaults"] = names_of(tree, f"{home}/.local") == [
+        "share", "state"]
 
-    # SIX mounts on the product URL, and the sixth is the one this probe went looking for the
-    # mountpoint of: the root, `/proc`, `/dev`, `/tmp`, `/usr`, `/bench`.
-    c["theMountTableIsTheSixProductRows"] = mounted == {
-        "/", "/proc", "/dev", "/tmp", "/usr", "/bench"}
+    # SEVEN mounts on the product URL. `/bench` is the one this probe went looking for the
+    # mountpoint of; `/etc` is S1's, and it is a mount rather than a directory on the writable root
+    # because its two files are PROVIDER-SERVED — a writable `/etc` would need them copied into the
+    # volume at boot, which is a second seed with constraint 28's question asked again.
+    c["theMountTableIsTheSevenProductRows"] = mounted == {
+        "/", "/proc", "/dev", "/tmp", "/usr", "/etc", "/bench"}
 
     present = set(tree)
     for path, what, src, verdict in SPEC:

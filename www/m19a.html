@@ -108,16 +108,17 @@ const BASE_EDIT = '/usr/share/readme.txt'
 const BASE_SOURCE = '/usr/share/logo.rgba'
 /** The copy's own top-level directories, in the order `ls` sorts them.
  *
- *  FOUR UNTIL THE DESKTOP'S SHORTCUTS BECAME FILES. `skel` is the fifth — `/etc/skel`'s job at the
- *  top of the base, because there is no `/etc` here — and it is at the TOP rather than under
- *  `share/` because a row under `share/` shifts that directory's listing and two registered checks
- *  sample it (`src/kernel/providerfs.mjs` carries what the shift cost them, measured).
+ *  `skel` WAS THE FIFTH AND IS GONE — it is `/etc/skel` now (`ETC_ENTRIES` in
+ *  `src/kernel/providerfs.mjs`), which is Debian Policy §10.7.5's place for it and which the
+ *  comment it carried here said did not exist. `/etc` is its own provider mount, so the base no
+ *  longer holds it and the seed no longer copies it: `~/skel` was a copy of install-media template
+ *  data that nothing read.
  *
- *  `icons` IS THE SIXTH (M26), and it is at the top for EXACTLY the reason `skel` is — the Icon
- *  Theme Specification's own directory is `$XDG_DATA_DIRS/icons`, and a `share/icons` row would
- *  have shifted `/usr/share` under the two checks that sample it by name and by cell index. It
- *  holds the eleven PNGs `src/bin/files.mjs` blits as type icons (`std.ICON_ART`). */
-const BASE_DIRS = Object.freeze(['bin', 'doc', 'icons', 'include', 'lib', 'share', 'skel'])
+ *  `icons` (M26) is at the top for the reason `skel` was — the Icon Theme Specification's own
+ *  directory is `$XDG_DATA_DIRS/icons`, and a `share/icons` row would have shifted `/usr/share`
+ *  under the two checks that sample it by name and by cell index. It holds the eleven PNGs
+ *  `src/bin/files.mjs` blits as type icons (`std.ICON_ART`). */
+const BASE_DIRS = Object.freeze(['bin', 'doc', 'icons', 'include', 'lib', 'share'])
 /**
  * HOW MANY FILES THE BASE HAS, and it is the ONE figure written here as a literal: it is
  * `USR_ENTRIES.length` in `src/kernel/providerfs.mjs`, which is a manifest a milestone adds a row
@@ -132,7 +133,7 @@ const BASE_DIRS = Object.freeze(['bin', 'doc', 'icons', 'include', 'lib', 'share
  * asserted against TWO independent readings instead: a walk of the base inside a real process,
  * and a `stat` of all 39 paths, with the chunk count derived from those sizes and `MAX_INLINE`.
  */
-const BASE_FILES = 58
+const BASE_FILES = 56
 /* 54 UNTIL THE PROGRAMS' HELP TEXT BECAME FILES: `doc/files.txt` and `doc/taskmgr.txt`, the two
  * descriptions `files` and `taskmgr` used to print and draw on their own faces. Measured over
  * `USR_ENTRIES`, not reasoned: 56 rows, and `doc` holds 2 of them. */
@@ -155,18 +156,18 @@ const BASE_FILES = 58
  * `BASE_FILES` still gates the two RECURSIVE readings, `chunksDerived` and `identical`.
  *
  * Measured with `node --experimental-loader ./bench/m20-verbs/loader.mjs` over `USR_ENTRIES`:
- * bin 35, doc 3, icons 11, include 1, lib 2, share 4, skel 1 — `bin` gained `oldhome`, the command
- * that moves a pre-M26 session tree into the current one. (It read `42` before `icons/`,
- * `53` before M26 took two `skel/Desktop` rows out, and `53` again until `doc/` arrived with the
- * two help files the programs used to describe themselves with.)
+ * bin 35, doc 3, icons 11, include 1, lib 2, share 4 — `bin` gained `oldhome`, the command that
+ * moves a pre-M26 session tree into the current one. (It read `42` before `icons/`, `53` before
+ * M26 took two `skel/Desktop` rows out, and `53` again until `doc/` arrived with the two help
+ * files the programs used to describe themselves with.)
  *
- * **55 AGAINST 56 FILES, AND THE GAP IS `skel/Desktop` HOLDING TWO ROWS.** M26 took two of the
- * four `.desktop` entries out — `Computer` and `Home` are symlinks `src/bin/desktop.mjs` creates,
- * which cannot be manifest rows (constraint 329 and `synth.mjs`'s LINK throw) — and left
- * `programs.desktop` and `recycle-bin.desktop`, which are real launchers. A one-level `ls` counts
- * `skel/Desktop` as ONE row whatever it holds, which is the whole reason these are two constants.
+ * **IT EQUALS `BASE_FILES` AGAIN, AND THESE ARE STILL TWO CONSTANTS.** The gap was `skel/Desktop`
+ * holding two rows where a one-level `ls` counts the directory as one, and `skel` is `/etc/skel`
+ * now. `share/archives` is the surviving nested directory and it holds exactly one file, which is
+ * the same coincidence that made these one number by luck before — the next nested directory with
+ * two files in it separates them again, so the two stay apart.
  */
-const BASE_TOP_ENTRIES = 57
+const BASE_TOP_ENTRIES = 56
 /** `/Users`, the staging root, the base's seven top-level directories, `share/archives`, and
  *  `skel/Desktop`. It said "five" for two milestones after it stopped being five. The seed
  *  never creates `SEED_DEST` itself — the rename makes it, which is what makes its appearance the
@@ -175,18 +176,49 @@ const BASE_TOP_ENTRIES = 57
  *  SIX UNTIL M24, and the seventh is MEASURED rather than reasoned: the sample package lives in
  *  `share/archives/`, so the seed has one more directory to make. It was put there because a `.deb`
  *  loose in `share/` sorts ahead of `logo.png` and shifted every row of the directory
- *  `www/m10.html` drags out of — so m10 dragged the wrong file at the right pixel. THE EIGHTH AND
- *  NINTH ARE `skel` AND `skel/Desktop`, where the desktop's four shortcuts live — and they are at
- *  the top of the base rather than under `share/` because of exactly the shift the sentence above
- *  describes, which this time also cost `check_m23` a thumbnail. */
-/* THE TENTH IS `icons` (M26), the base's artwork directory — the PNGs the file manager blits as
- * type icons. It is a top-level directory of the base for the reason the eighth and ninth are:
- * a row under `share/` shifts a listing two registered checks sample.
+ *  `www/m10.html` drags out of — so m10 dragged the wrong file at the right pixel. `skel` AND
+ *  `skel/Desktop` WERE THE EIGHTH AND NINTH AND ARE GONE: they are `/etc/skel` now, on a mount of
+ *  their own, so the seed has two fewer directories to make.
  *
- * THE ELEVENTH IS `doc`, the programs' help text, and it is in the base's top for that same
- * measured reason a third time. Counted over `USR_ENTRIES` rather than reasoned: nine directories
- * inside the base, plus `/Users` and the staging root the rename publishes from. */
-const SEED_DIRS = 11
+ * `icons` (M26) is the base's artwork directory — the PNGs the file manager blits as type icons —
+ * and `doc` is the programs' help text. Both are top-level directories of the base for the reason
+ * `share/archives` is not: a row under `share/` shifts a listing two registered checks sample.
+ *
+ * Counted over `USR_ENTRIES` rather than reasoned: SEVEN directories inside the base — `bin`,
+ * `doc`, `icons`, `include`, `lib`, `share`, `share/archives` — plus `/home` and the staging root
+ * the rename publishes from. */
+const SEED_DIRS = 2
+
+/** THE HOME'S OWN DIRECTORIES, top level, in the order `ls -a` sorts them.
+ *
+ *  THE SEED COPIES NONE OF THE BASE NOW (`BASE_IN_HOME` in `src/kernel/seed.mjs` is an empty
+ *  allowlist), so what a fresh home holds is what `ensureHome` makes: the XDG Base Directory
+ *  Specification's two defaults' parents (<http://specifications.freedesktop.org/basedir/latest/>).
+ *  `Desktop` is NOT here — `src/bin/desktop.mjs` makes that, and this page boots a bare kernel with
+ *  no shell in it, which is exactly why these clauses can be about the kernel's half alone. */
+const HOME_TOP = Object.freeze(['.config', '.local'])
+/** Every directory `ensureHome` makes under the home: `HOME_DIRS` in `src/kernel/seed.mjs`, which
+ *  this page cannot import (a process may not import kernel code) and which
+ *  `bench/m31-fhs/probe.py` gates against `std`'s own relative names at a real prompt. */
+const HOME_XDG = Object.freeze(['.config', '.local/share', '.local/state'])
+/** EVERY DIRECTORY INSIDE THE BASE, not only its top level: the six of `BASE_DIRS` plus
+ *  `share/archives`, where the sample package lives. It is what the bench program's RECURSIVE
+ *  walk reports and what its `verify` names as missing when the home holds none of the base, where
+ *  `BASE_DIRS` is what a ONE-LEVEL `ls` sees — the same two-constant split `BASE_FILES` and
+ *  `BASE_TOP_ENTRIES` make, and for the same reason: the first draft of the clause below used
+ *  `BASE_DIRS.length` and read 6 against a measured 7. */
+const BASE_DIRS_DEEP = 7
+/** What the seed REPORTS leaving behind, which is the base's top level with a leading slash. A
+ *  seed that copied nothing and said nothing about it cannot be told from a base that mounted
+ *  empty, which is why `left` is a published field and not a comment. */
+const BASE_LEFT = Object.freeze(BASE_DIRS.map((d) => `/${d}`))
+/** A FILE THIS PAGE MAKES AND KEEPS, and the only thing boot 2's persistence clause can be about
+ *  now. It used to be an EDIT to a seeded copy of `readme.txt`; nothing is seeded, so what must
+ *  survive a second boot is a reader's OWN file — which is the claim D40 was always making. */
+const MINE = 'm19a-mine.txt'
+/** Where boot 2's `O_EXCL` clause copies the base, twice. A directory this page owns, because the
+ *  home no longer holds a copy for a second one to collide with. */
+const EXCL_DIR = 'm19a-excl'
 /** A path nothing in the base has, used for the create that must land in the copy and the create
  *  that must be refused in the base. */
 const PROBE = 'm19a-probe.txt'
@@ -295,6 +327,14 @@ async function listed (k, ...paths) {
   return { exit: r.exit, listed: r.listed | 0 }
 }
 
+/** The same, WITH DOTFILES. The home's own directories are all dotted, so a plain `ls ~` on a
+ *  fresh volume reports ZERO rows over a directory whose `stat` says it holds two — measured, and
+ *  it is what the first draft of these clauses read as an empty home. */
+async function listedAll (k, ...paths) {
+  const r = await runProgram(k, LS, ['ls', '-a', ...paths])
+  return { exit: r.exit, listed: r.listed | 0 }
+}
+
 /** The volume's verdict, as the kernel reports it on the boot message. `mountable` and `mode` are
  *  BOTH read because they disagree on two fresh-volume paths — `bench/m19a-seed/probe.mjs`
  *  measured all six worlds, and `maySeed`'s three conjuncts are one per failure world. */
@@ -343,14 +383,25 @@ async function bootOne () {
     ev.ran = Boolean(seed && seed.ran === true && seed.why === '' && seed.rolledBack === null
       && seed.partial === null)
     ev.destAgrees = Boolean(seed && seed.dest === HOME_DIR)
-    ev.counts = Boolean(seed && seed.files === BASE_FILES && seed.dirs === SEED_DIRS
-      && seed.base === BASE)
+    /* THE SEED COPIED NO FILE, MADE THE TWO DIRECTORIES IT MAKES, AND SAID WHAT IT LEFT.
+     *
+     * ZERO IS A DECISION HERE AND NOT AN ABSENCE, and `left` is what makes it assertable:
+     * `BASE_IN_HOME` is an empty allowlist, so the seed walks the base, declines every top-level
+     * directory of it BY NAME and publishes the list. A clause reading only `files === 0` would
+     * pass against a base that mounted empty, which is the one world where nothing works and every
+     * count is zero. */
+    ev.counts = Boolean(seed && seed.files === 0 && seed.bytes === 0 && seed.chunks === 0
+      && seed.dirs === SEED_DIRS && seed.base === BASE
+      && JSON.stringify((seed.left || []).slice().sort()) === JSON.stringify([...BASE_LEFT].sort()))
 
-    // An INDEPENDENT reading of the same base, through real syscalls inside a real process: the
-    // kernel counting 39 files and the base holding 39 are two facts.
+    /* AN INDEPENDENT READING OF THE SAME BASE, through real syscalls inside a real process: the
+     * base HOLDING 56 files and the seed copying NONE of them are two facts, and only the pair
+     * says the home is empty of the base BY CHOICE. `walk` is the bench program's own walk of
+     * `/usr` and knows nothing about `BASE_IN_HOME`. */
     ev.walk = await runProgram(k, BENCH, ['walk'])
     ev.agrees = Boolean(ev.walk.ok === true && seed
-      && ev.walk.files === seed.files && ev.walk.bytes === seed.bytes)
+      && ev.walk.files === BASE_FILES && ev.walk.bytes > 0
+      && seed.files === 0 && seed.bytes === 0)
 
     /* A THIRD READING, and the only one that can price the CHUNKS: every base file's size out of
      * `stat`, summed, and turned into the write count `MAX_INLINE` implies. A seed that wrote one
@@ -361,41 +412,68 @@ async function bootOne () {
     const sumBytes = rows.reduce((n, r) => n + r.size, 0)
     const sumChunks = rows.reduce((n, r) => n + Math.ceil(r.size / MAX_INLINE), 0)
     ev.sizes = { count: sizes.count, exit: sizes.exit, sumBytes, sumChunks, maxInline: MAX_INLINE }
+    /* AND THE PRICE OF THE COPY THAT IS NOT MADE, which is what keeps this clause a reading of the
+     * CHUNKING rather than of a zero. The base's 56 files need `sumChunks` writes at `MAX_INLINE`
+     * — more than one per file, because the two largest take three and two — and the seed made
+     * none of them. A clause asserting only `chunks === 0` could not tell that from a base with no
+     * bytes in it. */
     ev.chunksDerived = sizes.exit === 0 && rows.length === BASE_FILES && Boolean(seed)
-      && seed.bytes === sumBytes && seed.chunks === sumChunks && sumChunks > BASE_FILES
+      && sumBytes > 0 && sumChunks > BASE_FILES
+      && seed.bytes === 0 && seed.chunks === 0
 
-    const top = await listed(k, dest)
+    /* `-a`, BECAUSE EVERY DIRECTORY THE HOME OWNS IS DOTTED. A plain `ls ~` here reports zero rows
+     * over a directory whose `stat` says it holds two. */
+    const top = await listedAll(k, dest)
     const deep = await listed(k, ...BASE_DIRS.map((d) => `${dest}/${d}`))
     const baseDeep = await listed(k, ...BASE_DIRS.map((d) => `${BASE}/${d}`))
     ev.top = top
     ev.deep = deep
     ev.baseDeep = baseDeep
-    ev.topLevel = top.exit === 0 && top.listed === BASE_DIRS.length
-    ev.entries = deep.exit === 0 && deep.listed === BASE_TOP_ENTRIES
-      && baseDeep.exit === 0 && baseDeep.listed === deep.listed
+    ev.topLevel = top.exit === 0 && top.listed === HOME_TOP.length
+    /* NONE OF THE BASE'S DIRECTORIES IS IN THE HOME, AND THE BASE'S OWN STILL HOLD EVERYTHING.
+     * `ls` over six absent paths exits NON-ZERO and lists nothing; the same six under `/usr` list
+     * `BASE_TOP_ENTRIES`. The second half is the anti-vacuity: without it this clause is satisfied
+     * by a `/usr` that failed to mount. */
+    /* `top.exit === 0` IS THE ANTI-VACUITY AND IT WAS ADDED BY A CONTROL RUN, NOT BY READING.
+     * Without it this clause is satisfied by a volume with NO HOME AT ALL — six absent paths under
+     * a home that is absent exit non-zero and list nothing exactly as six absent paths under a home
+     * that is there do — and `--negative no-seed`, whose whole world is that, stopped moving it. */
+    ev.entries = top.exit === 0
+      && deep.exit !== 0 && deep.listed === 0
+      && baseDeep.exit === 0 && baseDeep.listed === BASE_TOP_ENTRIES
 
-    const dirStat = await statOf(k, dest, ...BASE_DIRS.map((d) => `${dest}/${d}`))
+    const dirStat = await statOf(k, dest, ...HOME_XDG.map((d) => `${dest}/${d}`))
     ev.dirStat = dirStat
     ev.topLevelAreDirs = dirStat.exit === 0
-      && dirStat.count === BASE_DIRS.length + 1
+      && dirStat.count === HOME_XDG.length + 1
       && Object.values(dirStat.rows).every((r) => r.type === 'directory')
 
-    // BYTE FOR BYTE, every file, against the base it came from. A copy that reported a count and
-    // wrote the wrong bytes is the worst outcome available here.
+    /* AND NOT ONE OF THE BASE'S FILES IS UNDER THE HOME. `verify` is the bench program's own
+     * recursive comparison of the base against a destination, so a home holding none of it reports
+     * ZERO compared and names every base directory as missing — which is the same reading as
+     * `entries` taken by a different program over a recursive walk rather than a one-level `ls`. */
     ev.verify = await runProgram(k, BENCH, ['verify', dest])
-    ev.identical = ev.verify.ok === true && ev.verify.compared === BASE_FILES
-      && ev.verify.bytes === sumBytes && (ev.verify.dirsMissing || []).length === 0
+    // `top.exit === 0` for `entries`' measured reason: a home that is not there holds none of the
+    // base either, and this clause must be about the one that IS there.
+    ev.identical = top.exit === 0
+      && ev.verify.compared === 0 && ev.verify.files === BASE_FILES
+      && (ev.verify.dirsMissing || []).length === BASE_DIRS_DEEP
 
     /* CLAUSE 3, FIRST HALF: what the base reads as BEFORE anything is written in the copy. ----- */
     const baseBefore = await statOf(k, BASE_EDIT, BASE_SOURCE)
     ev.baseBefore = baseBefore
-    const copyBefore = await statOf(k, under(dest, BASE_EDIT))
+    const copyBefore = await statOf(k, `${dest}/${HOME_TOP[0]}`, `${BASE}/share`)
     ev.copyBefore = copyBefore
-    // THE OWNER WRITE BIT, which is the whole of what D40 buys: the base's data files are 0o444,
-    // and `src/kernel/seed.mjs` ORs 0o200 into the copy's mode, because a copy unmodifiable by its
-    // MODE where the base was unmodifiable by its MOUNT is the same refusal through another door.
-    const copyMode = (copyBefore.rows[under(dest, BASE_EDIT)] || {}).mode || ''
-    const baseMode = (baseBefore.rows[BASE_EDIT] || {}).mode || ''
+    /* THE OWNER WRITE BIT, which is the whole of what D40 buys: a session's tree must not be
+     * unmodifiable by its MODE where the base was unmodifiable by its MOUNT — the same refusal
+     * through another door.
+     *
+     * READ OFF A DIRECTORY NOW AND NOT OFF A COPIED FILE, because nothing is copied: `ensureHome`
+     * makes the home's own directories 0o755 and a provider mount's are 0o555
+     * (`src/kernel/providerfs.mjs`' `lookup`). Same invariant, same two sides, and the one pair
+     * that still exists. */
+    const copyMode = (copyBefore.rows[`${dest}/${HOME_TOP[0]}`] || {}).mode || ''
+    const baseMode = (copyBefore.rows[`${BASE}/share`] || {}).mode || ''
     ev.modes = { copy: copyMode, base: baseMode }
     ev.writeBit = copyMode !== '' && baseMode !== ''
       && (parseInt(copyMode, 8) & 0o200) !== 0 && (parseInt(baseMode, 8) & 0o200) === 0
@@ -457,10 +535,17 @@ async function bootOne () {
     ev.mountpoint = mountpoint.exit === 0 && mountpoint.count === 1
     ev.mountpointStat = mountpoint
 
-    /* THE EDIT CLAUSE 4 READS BACK. A DIFFERENT base file's bytes over a seeded one, so the
-     * surviving length is a number the seed never writes. */
-    const edited = await runProgram(k, CP, ['cp', BASE_SOURCE, under(dest, BASE_EDIT)])
-    ev.edited = { exit: edited.exit, bytes: edited.bytes, path: under(dest, BASE_EDIT) }
+    /* THE FILE CLAUSE 4 READS BACK, AND IT IS THE PAGE'S OWN NOW.
+     *
+     * It was an EDIT to a seeded copy of `readme.txt`, which is not expressible on a home that is
+     * not a copy of anything. A reader's OWN file surviving a second boot is the claim D40 was
+     * making all along, and the length is still `logo.rgba`'s — a number no seed writes anywhere,
+     * so this cannot pass against a volume that was re-copied and cannot pass against a fresh one.
+     *
+     * IT IS DELIBERATELY NOT DELETED. Clause 2's probe file is created and removed inside boot 1;
+     * this one is what boot 2 is about, and the page's final wipe is what takes it away. */
+    const edited = await runProgram(k, CP, ['cp', BASE_SOURCE, `${dest}/${MINE}`])
+    ev.edited = { exit: edited.exit, bytes: edited.bytes, path: `${dest}/${MINE}` }
     ev.editSize = sourceSize
 
     /* CLAUSE 3, SECOND HALF: the base, read again, after all of that. */
@@ -508,31 +593,55 @@ async function bootTwo (dest, editSize) {
     // three worlds `maySeed` refuses are not the same fact. This volume is the POPULATED one.
     ev.why = (seed && seed.why) || ''
     ev.whyNotFresh = /not a fresh read-write mount/.test(ev.why)
+    /* `!seed.dirs` IS THE TERM THAT MAKES THIS DISCRIMINATE, and it was added because
+     * `--negative reseed-always` stopped moving the clause. The seed copies no FILE from the base
+     * in any world now (`BASE_IN_HOME`), so a byte and chunk reading of zero is true of a boot
+     * that re-seeded as well as one that declined — but a seed that RAN still makes its staging
+     * root, and one that did not make nothing. Measured: 2 against 0. */
     ev.copiedNothing = Boolean(seed) && !seed.files && !seed.bytes && !seed.chunks
+      && !seed.dirs
     ev.noPartial = Boolean(seed) && !seed.partial
 
-    /* THE EDIT. `wc` reads the file to end of file, so this is the volume answering. The length is
-     * logo.rgba's, which is NOT what a seed writes at that path — so this clause cannot pass
-     * against a volume that was seeded again, and cannot pass against a fresh one either. */
-    const counted = await runProgram(k, WC, ['wc', '-c', under(dest, BASE_EDIT)])
+    /* THE READER'S OWN FILE. `wc` reads it to end of file, so this is the volume answering. The
+     * length is logo.rgba's, which no seed writes anywhere — so this clause cannot pass against a
+     * volume that was copied again, and cannot pass against a fresh one either. */
+    const counted = await runProgram(k, WC, ['wc', '-c', `${dest}/${MINE}`])
     ev.counted = { exit: counted.exit, total: counted.total || null, want: editSize }
     ev.editSurvived = counted.exit === 0 && Boolean(counted.total)
       && counted.total.bytes === editSize
 
-    /* AND NOTHING ELSE MOVED. `verify` compares every copied file against the base, so after one
-     * edit it must report EXACTLY ONE wrong row — the edited one — and 38 compared clean. A clean
-     * verify here is a tree that was copied again. */
+    /* AND THE BASE IS STILL NOT IN THE HOME. `verify` walks the base and compares each file
+     * against the home, so a second boot that copied the base would report 56 compared rows where
+     * this reports ZERO and names every base directory missing. It is the same reading boot 1
+     * takes, which is the point: the question constraint 28 asks is whether the SECOND boot
+     * changed the answer. */
+    /* AND THE HOME IS THERE TO HOLD NONE OF IT, which is `entries`' anti-vacuity on the second
+     * boot: `verify` reports nothing compared whether the home is empty of the base or absent
+     * altogether, and `--negative no-seed`'s world is the second. */
+    const homeStat = await statOf(k, dest)
+    ev.homeStat = homeStat
     ev.verify = await runProgram(k, BENCH, ['verify', dest])
-    const wrong = ev.verify.wrong || []
-    ev.restIntact = ev.verify.ok === false && ev.verify.compared === BASE_FILES - 1
-      && wrong.length === 1 && wrong[0].path === under(dest, BASE_EDIT)
+    ev.restIntact = homeStat.exit === 0 && homeStat.count === 1
+      && (Object.values(homeStat.rows)[0] || {}).type === 'directory'
+      && ev.verify.compared === 0 && ev.verify.files === BASE_FILES
+      && (ev.verify.dirsMissing || []).length === BASE_DIRS_DEEP
 
     /* A SECOND COPY MUST REFUSE, AND MUST HAVE WRITTEN NOTHING WHEN IT DOES.
      * `bench/m19a-seed/program.mjs` opens `O_WRONLY|O_CREAT|O_EXCL` deliberately: an
      * implementation that used `O_TRUNC` would overwrite silently and lose this failure. EEXIST
-     * BY NAME — it is 20 in this ABI, not Linux's 17. */
-    ev.secondCopy = await runProgram(k, BENCH, ['copy', dest])
-    ev.secondCopyRefused = ev.secondCopy.ok === false && ev.secondCopy.errnoName === 'EEXIST'
+     * BY NAME — it is 20 in this ABI, not Linux's 17.
+     *
+     * INTO A DIRECTORY THIS PAGE OWNS, AND TWICE, which is a correction the empty home forced and
+     * is a better reading than the one it replaces. The old clause ran ONE copy into the session's
+     * tree and relied on the SEED having put `bin/cat` there for the `O_EXCL` to trip over — so it
+     * was asserting the refusal while measuring the seed. The home holds none of the base now, so
+     * the first copy here SUCCEEDS; the clause asserts that it did and that the second refused
+     * having written nothing, which is the O_EXCL invariant with nothing else in it. */
+    const firstCopy = await runProgram(k, BENCH, ['copy', `${dest}/${EXCL_DIR}`])
+    ev.firstCopy = { ok: firstCopy.ok, files: firstCopy.files, written: firstCopy.written }
+    ev.secondCopy = await runProgram(k, BENCH, ['copy', `${dest}/${EXCL_DIR}`])
+    ev.secondCopyRefused = firstCopy.ok === true && firstCopy.files === BASE_FILES
+      && ev.secondCopy.ok === false && ev.secondCopy.errnoName === 'EEXIST'
       && ev.secondCopy.written === 0
   } finally {
     await shutdown(k, M)
@@ -569,7 +678,13 @@ async function bootThree () {
     // NO COUNTS AT ALL IS THE CORRECT STATE HERE, because the function that counts never ran — so
     // the reading is "nothing was copied", which absent and zero both satisfy, and not "the
     // counters read zero", which would assert a field this path does not publish.
+    /* `!seed.dirs` IS THE TERM THAT MAKES THIS DISCRIMINATE, and it was added because
+     * `--negative reseed-always` stopped moving the clause. The seed copies no FILE from the base
+     * in any world now (`BASE_IN_HOME`), so a byte and chunk reading of zero is true of a boot
+     * that re-seeded as well as one that declined — but a seed that RAN still makes its staging
+     * root, and one that did not make nothing. Measured: 2 against 0. */
     ev.copiedNothing = Boolean(seed) && !seed.files && !seed.bytes && !seed.chunks
+      && !seed.dirs
   } finally {
     await shutdown(k, M)
   }

@@ -204,7 +204,20 @@ const HIDDEN_FROM_MENU = new Set([NAME]);
  * the window `wc` does not open. `HIDDEN_FROM_MENU` therefore removes a program from the pinnable
  * set as well, and it is one test rather than two lists.
  */
-const PINS_LEAF = ".taskbar-pins";
+/* IT WAS `.taskbar-pins` AT THE TOP OF THE HOME, AND THE SPEC THIS RUNTIME FOLLOWS SAYS NO.
+ * `$XDG_CONFIG_HOME` — `~/.config` by default — is "the base directory relative to which
+ * user-specific configuration files should be stored", and the specification's own stated purpose
+ * is "to limit the pollution of the `$HOME` directory"
+ * (<http://specifications.freedesktop.org/basedir/latest/>). `std.CONFIG_HOME_REL` is that
+ * directory's one definition and `std.configPathFor` the one place a path under it is built, so the
+ * leaf here is a NAME and no longer a dotfile.
+ *
+ * A READER WHO ALREADY PINNED SOMETHING GETS THE DEFAULT LIST BACK, and that is stated rather than
+ * migrated. `readPins` treats an absent file as "nobody has pinned anything" and returns
+ * `PINS_DEFAULT`, so the cost is two default buttons where there were a reader's own — and the
+ * alternative is a program that moves a file at boot, which is the shape `src/bin/oldhome.mjs`
+ * exists to keep OUT of a boot path. The old file is left exactly where it is. */
+const PINS_LEAF = "taskbar-pins";
 
 /** The file's mode, and the cap on how much of it is read. A name per line over 4 KiB is not a pin
  *  list, and reading it whole into a process that holds only integers needs a bound. */
@@ -704,7 +717,7 @@ export function run(env) {
     /* M22. THE PIN LIST, RE-READ PER PUBLISH for `sessionDir`'s reason: it is a file a reader can
      * change — with this program's own menu, with `editor`, or with `rm` — and a cached copy is the
      * thing every one of those routes would have to remember to invalidate. */
-    const pinsPath = `${session.dir}/${PINS_LEAF}`;
+    const pinsPath = env.std.configPathFor(session.dir, PINS_LEAF);
     const asked = readPins(env, pinsPath, account);
     account.pinsPath = pinsPath;
     account.pinsFromFile = asked.fromFile;
@@ -977,7 +990,7 @@ export function run(env) {
    * program holds no second opinion about it.
    */
   const togglePin = (name) => {
-    const path = `${env.std.sessionDir(env).dir}/${PINS_LEAF}`;
+    const path = env.std.configPathFor(env.std.sessionDir(env).dir, PINS_LEAF);
     const have = readPins(env, path, account).names;
     const next = have.includes(name) ? have.filter((n) => n !== name) : [...have, name];
     const r = writePins(env, path, next, account);

@@ -135,7 +135,7 @@ import { TASK_BTN_MIN_W, BAND_CHEV_W, TASKBAR_H } from '/src/wm/aero.mjs'
 /* THE SESSION TREE'S ROOT, IMPORTED AND NEVER WRITTEN — `www/shell.mjs`'s own precedent. The pin
  * file and every fixture below live under it, and `/home/nchafy` spelled here would be the second
  * copy that puts a save somewhere the desktop process is not looking. */
-import { HOME_DIR } from '/src/libos/std.mjs'
+import { HOME_DIR, configPathFor } from '/src/libos/std.mjs'
 import {
   spawnProgram, resultOf, ask as askKernel, until, gestureAsker,
 } from '/www/pagekernel.mjs'
@@ -201,13 +201,19 @@ const RM = '/src/bin/rm.mjs'
  *  reader's save must be about the directory a reader's save lands in. */
 const ROOT = `${HOME_DIR}/m22`
 
-/** THE PIN FILE, spelled from `HOME_DIR` and the leaf `src/bin/desktop.mjs` owns. The LEAF is the
- *  one thing this page restates, and it restates it as a constant with that fact attached:
- *  `PINS_LEAF` is module-private in the program, so there is no binding to import. A drift arrives
- *  as `thePinFileHoldsTheList` going red with the button still on the bar, which is the loud end of
- *  the two failure modes. */
-const PINS_LEAF = '.taskbar-pins'
-const PINS_PATH = `${HOME_DIR}/${PINS_LEAF}`
+/** THE PIN FILE, spelled from `HOME_DIR`, `std.configPathFor` and the leaf
+ *  `src/bin/desktop.mjs` owns. The LEAF is the one thing this page restates, and it restates it as
+ *  a constant with that fact attached: `PINS_LEAF` is module-private in the program, so there is no
+ *  binding to import. A drift arrives as `thePinFileHoldsTheList` going red with the button still
+ *  on the bar, which is the loud end of the two failure modes.
+ *
+ *  THE DIRECTORY IS NO LONGER RESTATED. It was `${HOME_DIR}/${PINS_LEAF}` while the file was a bare
+ *  dotfile at the top of the home; it is `$XDG_CONFIG_HOME` now
+ *  (<http://specifications.freedesktop.org/basedir/latest/>), and `configPathFor` is the one place
+ *  that path is built — imported here rather than spelled, because `~/.config` written out twice is
+ *  how a page comes to read a file the program is not writing. */
+const PINS_LEAF = 'taskbar-pins'
+const PINS_PATH = configPathFor(HOME_DIR, PINS_LEAF)
 
 /**
  * THE PROGRAM THE GESTURE PINS, and the choice is the whole of clause 1's discriminating power.

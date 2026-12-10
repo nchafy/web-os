@@ -3933,3 +3933,45 @@ are SwiftShader at 60 Hz, not Aero**, and are quoted only as ratios at equal are
     in the same session, and a flake chased without a reproduction is a day spent the way the
     `pkill` one was. First seen by a delegate whose own change was in `sh.mjs`, which is exactly the
     reading the structural argument above refutes.
+
+339. **A RENAMED SYSTEM PATH LEAVES A TREE BEHIND, AND THE SILENCE IS A SECOND DEFECT — CONSTRAINT
+    28 FACING THE OTHER WAY.** `/Users/Default` was `SEED_DEST` until M26. The seed runs once per
+    volume and 28 forbids installing over a tree a reader has edited, so an existing volume is
+    correctly NOT migrated — and the only way to learn that two trees existed was to read the
+    filesystem, which is how the owner found it. So a rename of a path the system creates MUST
+    publish the old name's state at boot, and MUST say nothing when the old name is absent.
+    **A MIGRATION MUST NOT BE AUTOMATIC AND MUST REFUSE RATHER THAN OVERWRITE.** Measured at a real
+    prompt 2026-12-10: with `mine` in `~/note.txt`, `mv /Users/Default/note.txt ~/` left
+    `cat ~/note.txt` reading `old-note` — `vfs.rename` has no `RENAME_NOREPLACE` and over a plain
+    file refuses NOTHING (311), so the reader's current file is destroyed with no errno and nothing
+    on screen. A move from `/Users` to `/home` does NOT answer -EXDEV (same mount, so 329 does not
+    apply), which is what makes the hazard reachable at all. The command is `src/bin/oldhome.mjs`:
+    a RECURSIVE walk, because the old tree is a copy of the base and a top-level-only move refuses
+    every name and moves nothing a reader made; a userland pre-check per destination, in `apply` as
+    well as in `plan` because a plan trusted at the rename is a TOCTOU window as wide as the report
+    a reader was reading; and `rmdir` as the ONLY cleanup guard, because it answers ENOTEMPTY where
+    `rename` refuses nothing and a recursive delete would destroy the files the same run had just
+    refused to overwrite. `bench/legacy-home/probe.py` is the gate — 16 clauses over three loads of
+    the bare URL, six controls, and `--control merge-clobbers` is the world where the reader's bytes
+    are gone.
+
+340. **THE ROOT IS FHS-SHAPED, `/bin` IS A SYMLINK THAT REALLY LOADS A PROGRAM, AND `/etc` IS
+    READ-ONLY.** The root was `bench dev home proc tmp usr` and is now
+    `bench bin@ dev etc home proc tmp usr var`. `/bin -> /usr/bin` is the merged-`/usr` layout every
+    current distribution ships, and **the symlink was measured before it was trusted**, because
+    constraint 329 is this project's record of a cross-mount symlink resolving to nothing: at a real
+    prompt, `ls -la /bin` answers 35 rows identical to `/usr/bin`'s with a mode beginning `l`,
+    `/bin/ls /usr` lists the base, and `/bin/echo` RUNS — so resolution crosses the mount for
+    `readdir` and for `SYS_spawn`'s program load alike (`atPath` → `walkCrossings`). The cost is
+    329's own: `rename` and `link` answer -EXDEV through a crossing, so `mv /bin/x y` is refused
+    where the narrower EROFS would be the better reason. **`/var` IS EMPTY AND THAT IS THE CLAUSE**:
+    nothing here writes system-wide variable data and `src/bin/pkg.mjs` keeps its database
+    per-session under `<home>/var/lib/pkg`, mirroring `/var/lib/dpkg` correctly. **`/etc` IS A
+    SECOND PROVIDER MOUNT AND SO IS `MNT_RO`** — `mkdir /etc/x` answers EROFS — which is honest
+    about a system with no writable system configuration and is the thing to revisit the moment it
+    has any; the route was chosen because `/etc/skel`'s two `.desktop` files are provider-served
+    bytes, and a writable `/etc` would need them COPIED into the volume at boot, asking constraint
+    28's question a second time about a tree a reader may have edited. `bench/m31-fhs/probe.py` is
+    the gate: 30 clauses and 7 controls, `--control bin-as-a-directory` and `--control etc-unmounted`
+    each moving exactly its declared set. `/opt` and `/usr/local` are still absent and are recorded
+    in that probe's own spec table as measured absences rather than oversights.
