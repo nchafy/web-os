@@ -7,8 +7,8 @@
 // and `( subshell )` is unsupported.
 
 import {
-  DT_DIR, EINTR, ENOENT, O_APPEND, O_CREAT, O_RDONLY, O_TRUNC, O_WRONLY,
-  S_IFDIR, S_IFMT, SPAWN_CLOSE, SPAWN_DUP2, SIGNAL_NAME, WNOHANG,
+  DT_DIR, ECHO, EINTR, ENOENT, ICANON, O_APPEND, O_CREAT, O_RDONLY, O_TRUNC, O_WRONLY,
+  S_IFDIR, S_IFMT, SPAWN_CLOSE, SPAWN_DUP2, SIGNAL_NAME, VEOF, VERASE, VINTR, VKILL, WNOHANG,
   SIGINT, SIGQUIT, SIGTSTP, SIG_HANDLE, SIG_IGN,
 } from "/src/abi.mjs";
 
@@ -78,6 +78,15 @@ function makeSession(env) {
     path: envp.PATH || env.std.envOr(env, "PATH", defaultPath(env)),
     // The terminal this shell controls, or -1 — fd 0, whose foreground group is the one that matters.
     tty: -1,
+    /* WHETHER THIS SHELL OWNS ITS OWN LINE: raw mode, its own echo, and Tab completion. False for
+     * anything that is not a terminal, and cleared for the rest of the session if the terminal
+     * refuses to hand itself over — so the diagnosis is printed once and not once per prompt. */
+    edit: false,
+    /* BYTES THAT ARRIVED AFTER THE NEWLINE THAT ENDED A LINE, held for the next prompt. A raw read
+     * is not one line (`rawLine`'s `commit`), and the alternative to keeping them is losing the
+     * commands a reader typed ahead. It is a Uint8Array and never a string: a multi-byte character
+     * can straddle the cut. */
+    pending: null,
     pgid: 0,
     exiting: false,
     // A record of what ran, for the proofs: the page cannot see a pipeline from outside.
@@ -204,6 +213,44 @@ function commandNames(sh) {
 }
 
 /**
+ * What `shlex.complete` needs to answer: this session's command table and a directory lister.
+ *
+ * ONE DEFINITION FOR TWO CALLERS — the `complete` builtin and the Tab key in `rawLine` below. A
+ * second copy is how the two come to offer different candidates for the same typed word, which a
+ * reader would meet as Tab completing to something `complete` says does not exist.
+ */
+function completionCtx(sh) {
+  return {
+    commands: () => commandNames(sh),
+    home: sh.home,
+    list: (dir) => {
+      const entries = sh.env.std.listDir(sh.env, dir);
+      return typeof entries === "number"
+        ? null : entries.map((e) => ({ name: e.name, dir: e.type === DT_DIR }));
+    },
+  };
+}
+
+/** How a list of candidates is shown: one per line. ONE RENDERER for the `complete` builtin and
+ *  for a second Tab, so what a reader is shown does not depend on how they asked. */
+function sayMatches(sh, matches) {
+  for (const match of matches) sh.env.std.say(sh.env, `${match}\n`);
+}
+
+/** The longest string every candidate starts with. `""` for an empty list, and the single
+ *  candidate itself for a list of one — which is what makes a unique match complete in full. */
+function commonPrefix(list) {
+  if (!list.length) return "";
+  let out = list[0];
+  for (const s of list.slice(1)) {
+    let i = 0;
+    while (i < out.length && i < s.length && out[i] === s[i]) i += 1;
+    out = out.slice(0, i);
+  }
+  return out;
+}
+
+/**
  * The builtins, as a table; each returns an exit status. The membership rule is that a builtin is a
  * command that cannot be a program. Everything else lives in `/usr/bin`, or one fact has two
  * renderers.
@@ -324,17 +371,8 @@ const BUILTINS = {
   /** `complete <line>`: what Tab would offer. A builtin because the answer needs the builtin table
    *  and this session's PATH, neither of which a program can see. */
   complete(sh, args) {
-    const line = args.join(" ");
-    const r = sh.env.shlex.complete(line, {
-      commands: () => commandNames(sh),
-      home: sh.home,
-      list: (dir) => {
-        const entries = sh.env.std.listDir(sh.env, dir);
-        return typeof entries === "number"
-          ? null : entries.map((e) => ({ name: e.name, dir: e.type === DT_DIR }));
-      },
-    });
-    for (const match of r.matches) sh.env.std.say(sh.env, `${match}\n`);
+    const r = sh.env.shlex.complete(args.join(" "), completionCtx(sh));
+    sayMatches(sh, r.matches);
     return r.matches.length ? 0 : 1;
   },
 };
@@ -717,6 +755,296 @@ function writePrompt(sh) {
   return sh.env.std.say(sh.env, prompt(sh));
 }
 
+/* ------------------------------------------------------------------------------------------------
+   THE LINE EDITOR. `sh` owns echo and editing while — and only while — it is reading a line.
+
+   WHY IT HAS TO EXIST AT ALL. Tab is byte 9 (`bytesForKey` in `src/wm/terminal.mjs`) and in
+   canonical mode `src/kernel/pty.mjs` buffers byte 9 into the pending line as ordinary data. So the
+   shell is handed the Tab only after Enter, by which time completion is a command nobody can run:
+   measured, `ls Desk` + Tab + Enter printed `ls: Desk: ENOENT` with a literal tab on the screen.
+   Seeing a Tab AS IT IS TYPED means reading unbuffered, and reading unbuffered means ICANON off.
+
+   ICANON AND ECHO, AND ISIG STAYS ON. Turning off ICANON takes VERASE, VKILL and VEOF away from the
+   discipline, so this editor implements them — and reads the bytes OUT OF THE PTY'S OWN `cc` rather
+   than restating 127, 21 and 4, so a caller that changed `cc` cannot find the shell disagreeing
+   with the discipline about which key erases. ECHO goes off because the discipline would echo the
+   Tab and the completion both. ISIG is deliberately LEFT ON: Ctrl-C must keep reaching
+   `WinMgr.signalGroup` through the discipline, which is the one path that interrupts a parked
+   read — and `src/kernel/pty.mjs`'s ISIG branch is also what puts `^C` and a fresh line on screen.
+
+   THE DRAWING VOCABULARY IS FOUR BYTES. `src/wm/terminal.mjs` understands text, `\r`, `\n` and the
+   destructive erase `\b` space `\b`, and parses no escape sequence — it would render one as glyphs.
+   That is the whole reason there is no cursor movement within the line here: there is no sequence to
+   move it with, and inventing one means a parser in the widget.
+   ------------------------------------------------------------------------------------------------ */
+
+/** Enter. `bytesForKey` sends LINE FEED for the key, because the discipline commits a canonical line
+ *  on 10 and implements no ICRNL; CR is accepted as well, because a byte written into the master by
+ *  something other than that widget may carry either and a prompt that ignored it would hang. */
+const LF = 10;
+const CR = 13;
+/** Tab — the one byte this editor claims that the termios `cc` array has no slot for, because
+ *  completion is a SHELL policy and not a line-discipline function. There is no `VTAB` to read. */
+const TAB = 9;
+/** The destructive erase, and the newline the discipline writes for the same reasons. */
+const ERASE_SEQ = [8, 32, 8];
+const CRLF = [CR, LF];
+
+/**
+ * The caret form of a control byte: `^` + (b + 64), so VINTR 3 is `^C`.
+ *
+ * A SECOND COPY OF THE EXPRESSION IN `src/kernel/pty.mjs`'s ISIG BRANCH, AND IT IS NOT AVOIDABLE
+ * TODAY. With ECHO off that branch draws nothing, so in raw mode the cancel marker a reader was
+ * just given has exactly one producer left and it is this one — leaving ECHO on instead would
+ * double every character the editor draws. The one definition belongs in `src/abi.mjs`, which is
+ * the only module both the kernel and a process may import; `PROGRAM_IMPORTS` in
+ * `src/kernel/exec.mjs` is that allowlist and a program importing `src/kernel/pty.mjs` answers
+ * -ENOEXEC. Until the row moves, `bench/m30-term/ctrlc.py`'s control patches BOTH sites, which is
+ * what keeps a world with no caret from being half a world.
+ */
+const caretOf = (b) => [94, (b + 64) & 0xff];
+
+/** A bound on one typed line, so input with no newline in it cannot make this process allocate
+ *  without limit. Read by BOTH input paths, because they are one rule about one shell. */
+const MAX_LINE = 1024 * 1024;
+
+const ENC = new TextEncoder();
+
+/** Bytes straight at the terminal, retrying once past an -EINTR for `writePrompt`'s reason
+ *  (constraint 131). */
+function echoBytes(sh, bytes) {
+  const buf = new Uint8Array(bytes);
+  return sh.env.std.unInterrupted(() => sh.env.write(1, buf));
+}
+
+/**
+ * Take ICANON and ECHO off fd 0 and answer the termios that was there, or a negative errno.
+ *
+ * READ-MODIFY-WRITE AND NEVER A RECORD BUILT FROM SCRATCH, which is `ttySet`'s own documented
+ * contract: a flag a later milestone adds must survive a caller that has never heard of it, and the
+ * three reserved words plus the whole `cc` array are preserved by copying them forward.
+ */
+function ownTerminal(sh) {
+  const had = sh.env.tty.get(sh.tty);
+  if (typeof had !== "object") return had;
+  const next = { ...had, cc: had.cc.slice() };
+  next.lflag = had.lflag & ~(ICANON | ECHO);
+  const set = sh.env.tty.set(sh.tty, next);
+  if (set < 0) return set;
+  return had;
+}
+
+/**
+ * Hand the terminal back exactly as it was found.
+ *
+ * THIS IS WHAT KEEPS A CHILD OUT OF RAW MODE, and it is the defect to design against rather than to
+ * discover: a termios belongs to the PTY and not to the process, so a shell that spawned anything
+ * while ICANON was off would hand every program after it a terminal with no line discipline and no
+ * echo — `cat` with an invisible prompt, `editor` reading one byte at a time. `rawLine` restores in
+ * a `finally`, so a throw on the completion path cannot leave it off either.
+ */
+function releaseTerminal(sh, had) {
+  if (typeof had !== "object") return 0;
+  const r = sh.env.tty.set(sh.tty, had);
+  /* A FAILED RESTORE IS SAID OUT LOUD, because its only other symptom is the NEXT program behaving
+   * strangely — `cat` reading one byte at a time with nothing on screen — which names neither this
+   * call nor this shell. A swallowed failure here is the defect `releaseTerminal` exists to stop. */
+  if (r < 0) {
+    sh.env.std.warn(sh.env,
+      `${NAME}: could not restore the terminal: ${sh.env.std.errnoName(r)}`);
+  }
+  return r;
+}
+
+/**
+ * Tab: replace the word under the cursor with as much as the candidates agree on.
+ *
+ * A UNIQUE MATCH COMPLETES IN FULL, because `commonPrefix` of a list of one is that one. An
+ * AMBIGUOUS one advances to the common prefix and stops, and the SECOND consecutive Tab lists —
+ * which is readline's behaviour and the reason `tabs` is counted by the caller rather than inferred
+ * from whether anything was inserted.
+ *
+ * THE WORD IS REPLACED WHOLE, INCLUDING AN EXPANDED `~`, and that is the narrow choice rather than
+ * an oversight: `shlex.complete` answers candidates against the EXPANDED path, so `ls ~/Desk`
+ * completes to `ls /home/nchafy/Desktop/`. Keeping the `~` would mean re-folding the home prefix
+ * back into the answer here — a second place that knows what `~` means, which `sh.home` already is.
+ */
+function completeWord(sh, text) {
+  const r = sh.env.shlex.complete(text, completionCtx(sh));
+  const common = commonPrefix(r.matches);
+  // `shlex.complete` derives `prefix` as the trailing run after the last separator, so it is always
+  // a suffix of `text` and this arithmetic cannot cut into the word before it.
+  const kept = text.slice(0, text.length - r.prefix.length);
+  if (!r.matches.length || kept + common === text) {
+    return { text, moved: false, matches: r.matches };
+  }
+  return { text: kept + common, moved: true, matches: r.matches };
+}
+
+/**
+ * One line, typed. Answers `{line}`, or `{eof: true}`, or `{intr: true}` for a signal.
+ *
+ * -EINTR IS A NORMAL RETURN AND NOT AN ERROR (constraint 131): `unInterrupted` absorbs the second
+ * of the two a single signal costs, and a third means the signal arrived while this call was being
+ * entered — the half-typed line is discarded and the caller re-prompts, which is what the canonical
+ * path already does. Without this a Ctrl-C would end the editor instead of the line.
+ */
+function rawLine(sh) {
+  const env = sh.env;
+  const had = ownTerminal(sh);
+  if (typeof had !== "object") {
+    /* THE SHELL COULD NOT TAKE THE TERMINAL, said once and with the errno by name. The cooked path
+     * below still works — it is what every non-interactive shell uses — so this degrades to a
+     * prompt with no completion rather than to a shell that will not read. */
+    env.std.warn(env, `${NAME}: cannot take the terminal: ${env.std.errnoName(had)}`
+      + "; Tab completion is off");
+    sh.edit = false;
+    return { intr: true };
+  }
+  const erase = had.cc[VERASE];
+  const kill = had.cc[VKILL];
+  const eofByte = had.cc[VEOF];
+  const buf = new Uint8Array(64);
+  const dec = new TextDecoder();
+  let text = "";
+  let tabs = 0;
+
+  /**
+   * ONE LINE OUT OF A BUFFER, AND WHATEVER CAME AFTER IT IS KEPT FOR THE NEXT PROMPT.
+   *
+   * A RAW READ IS NOT ONE LINE, which is the whole difference from the cooked path. In canonical
+   * mode the discipline hands over exactly one committed line and holds the rest in its own ring;
+   * with ICANON off, `read` answers whatever has arrived — so a reader typing ahead of a running
+   * command, or a driver sending keys with no gap, puts two or three lines in ONE buffer.
+   *
+   * MEASURED: returning at the first newline and letting the rest of the buffer fall on the floor
+   * LOSES THOSE COMMANDS SILENTLY. `echo a1\necho a2\necho a3\n` as one burst ran a1, ran a2, and
+   * never ran a3 — with every character of a3 on screen, which is the worst available picture: the
+   * reader can see the command they typed and no sign that it did not run.
+   */
+  const commit = (bytes, from) => {
+    sh.pending = from < bytes.length ? bytes.slice(from) : null;
+    return { line: text };
+  };
+
+  /** One byte of input. A result ends the line; `null` means keep reading. */
+  const feed = (bytes, i) => {
+    const b = bytes[i];
+    if (b !== TAB) tabs = 0;
+    if (b === LF || b === CR) {
+      echoBytes(sh, CRLF);
+      return commit(bytes, i + 1);
+    }
+    if (b === erase) {
+      /* A WHOLE CHARACTER AND NOT A BYTE. `text` is decoded, so one slice drops the code point a
+       * reader sees; the terminal advances its column once per character too, so exactly one erase
+       * sequence puts the cursor back where it was. */
+      if (text) {
+        text = text.slice(0, -1);
+        echoBytes(sh, ERASE_SEQ);
+      }
+      return null;
+    }
+    if (b === kill) {
+      for (let k = 0; k < text.length; k += 1) echoBytes(sh, ERASE_SEQ);
+      text = "";
+      return null;
+    }
+    if (b === eofByte) {
+      /* ^D. AN EMPTY LINE IS END OF INPUT AND A TYPED ONE IS DELIVERED AS IT STANDS, which is the
+       * discipline's own rule (`src/kernel/pty.mjs`'s VEOF branch calls `#commitLine`) and not
+       * readline's — readline makes ^D a forward delete, and this editor has no cursor to delete
+       * at. Ignoring it instead would REMOVE something the cooked prompt did: measured, `echo dee`
+       * then ^D then `echo after` ran `echo deeecho after`. The CR LF is this editor's addition:
+       * the discipline echoed nothing here, so a command's output began in the middle of the line
+       * a reader had just typed. */
+      if (!text) return { eof: true };
+      echoBytes(sh, CRLF);
+      return commit(bytes, i + 1);
+    }
+    if (b === TAB) {
+      tabs += 1;
+      const got = completeWord(sh, text);
+      if (got.moved) {
+        /* REDRAWN FROM WHERE THE TWO LINES DIVERGE, and that is not the same as appending.
+         * A completion usually only ADDS — `ls Desk` to `ls Desktop/` shares the whole typed
+         * line — but an expanded `~` REPLACES: `ls ~/Desk` becomes `ls /home/nchafy/Desktop/`,
+         * which shares only `ls `. Appending there would draw `ls ~/Desk/home/nchafy/Desktop/`,
+         * a path that is not what the shell would run. */
+        const shared = commonPrefix([text, got.text]).length;
+        for (let k = text.length; k > shared; k -= 1) echoBytes(sh, ERASE_SEQ);
+        echoBytes(sh, ENC.encode(got.text.slice(shared)));
+        text = got.text;
+        tabs = 0;
+      } else if (tabs > 1 && got.matches.length > 1) {
+        // The SECOND Tab on an ambiguous word: list, then put the reader back where they were.
+        echoBytes(sh, CRLF);
+        sayMatches(sh, got.matches);
+        writePrompt(sh);
+        echoBytes(sh, ENC.encode(text));
+      }
+      return null;
+    }
+    // Any other control byte is dropped rather than echoed: the widget renders no escape
+    // sequence, so an Escape or a stray C0 byte on screen is a glyph the reader cannot erase.
+    if (b < 32) return null;
+    /* THE BOUND IS UNREACHABLE THROUGH A KEYBOARD AND IS NOT A DIAGNOSTIC, which is why it is
+     * silent where the cooked path below warns. That path reads a FILE and an unterminated one is
+     * a real input; here the only writer is a terminal whose input ring is `PTY_INPUT_BYTES`, so
+     * this exists only so a master writing a megabyte with no newline in it cannot grow this
+     * string without limit. A message per dropped byte would be the flood. */
+    if (text.length >= MAX_LINE) return null;
+    // A multi-byte character yields "" until its last byte, and the terminal's own decoder is
+    // streaming as well, so echoing the raw byte is right either way.
+    text += dec.decode(bytes.subarray(i, i + 1), { stream: true });
+    echoBytes(sh, [b]);
+    return null;
+  };
+
+  try {
+    for (let guard = 0; guard < MAX_LINE; guard += 1) {
+      /* TYPED-AHEAD BYTES FIRST AND ONLY THEN A READ, or a line already in hand would sit waiting
+       * behind a keystroke that may never come. */
+      let bytes = sh.pending;
+      if (bytes && bytes.length) {
+        sh.pending = null;
+      } else {
+        const n = env.std.unInterrupted(() => env.fs.read(sh.tty, buf, 0, buf.length));
+        // 0 is the master closing. A half-typed line is still a line, as the cooked path treats it.
+        if (n === 0) return text ? { line: text } : { eof: true };
+        if (n === -EINTR) {
+          /* THE CANCEL MARKER IS THIS EDITOR'S IN RAW MODE. `src/kernel/pty.mjs`'s ISIG branch
+           * draws `^C` and a fresh line, and it is gated on ECHO — which this function has just
+           * turned off, so without these two bytes a cancelled line keeps the abandoned text on
+           * screen with the next prompt glued to it: the picture `bench/m30-term/ctrlc.py` refuses.
+           *
+           * VINTR IS THE ONLY SIGNAL THAT CAN LAND HERE, so the letter is derivable. SIGQUIT and
+           * SIGTSTP are both `SIG_IGN` for this shell (see `run`), and an ignored signal does not
+           * interrupt a parked read — the same fact constraint 130's comment rests on.
+           *
+           * TYPED-AHEAD LINES ARE DROPPED WITH THE SIGNAL, as the discipline drops its pending
+           * line: a reader who cancels does not mean "and then run the three I queued". */
+          sh.pending = null;
+          echoBytes(sh, [...caretOf(had.cc[VINTR]), ...CRLF]);
+          return { intr: true };
+        }
+        if (n < 0) {
+          env.std.warn(env, `${NAME}: read: ${env.std.errnoName(n)}`);
+          return { eof: true };
+        }
+        bytes = buf.subarray(0, n);
+      }
+      for (let i = 0; i < bytes.length; i += 1) {
+        const got = feed(bytes, i);
+        if (got) return got;
+      }
+    }
+    return { line: text };
+  } finally {
+    releaseTerminal(sh, had);
+  }
+}
+
 /**
  * The read loop: a prompt, a line, a pipeline.
  *
@@ -725,13 +1053,17 @@ function writePrompt(sh) {
  * the seam and runs both halves. The decoder is per-loop with `{stream: true}`, so a character
  * split across two reads decodes once. `MAX_LINE` bounds `rest` rather than the file, so input with
  * no newline in it cannot make this process allocate without limit.
+ *
+ * TWO INPUT PATHS AND THE SPLIT IS `isatty`. A terminal gets `rawLine`, which owns echo and editing
+ * and is the only way a Tab can be seen as it is typed. Everything else — `cat script | sh`, a
+ * `-c` shell's stdin, a pipe — keeps this buffered read, because there is no line discipline on a
+ * pipe to take ICANON off and nothing is typing into it.
  */
 function interactive(sh) {
   const env = sh.env;
   const buf = new Uint8Array(4096);
   const dec = new TextDecoder();
   let rest = "";
-  const MAX_LINE = 1024 * 1024;
   for (let i = 0; i < MAX_LINES && !sh.exiting; i += 1) {
     reapJobs(sh);
     // Finished jobs are announced before the prompt is painted, not after.
@@ -744,6 +1076,15 @@ function interactive(sh) {
     // A prompt only when somebody is there to read it (constraint 132). `sh.tty` is `isatty(0)`,
     // asked once at startup.
     if (sh.tty >= 0) writePrompt(sh);
+    if (sh.edit) {
+      const got = rawLine(sh);
+      if (got.eof) break;
+      // A signal discarded the half-typed line; `rawLine` has already drawn the caret and the
+      // newline, so the next prompt starts clean.
+      if (got.intr) continue;
+      if (!sh.exiting) runLine(sh, got.line);
+      continue;
+    }
     const n = env.fs.read(0, buf, 0, buf.length);
     // 0 is end of input — the terminal closed, or Ctrl-D — and is not an error.
     if (n === 0) {
@@ -836,6 +1177,9 @@ export function run(env) {
   };
   // `tty_get` answering ENOTTY is `isatty()`: a `-c` shell on a pipe must not call `tcsetpgrp`.
   sh.tty = typeof env.tty.get(0) === "object" ? 0 : -1;
+  /* A TERMINAL IS WHAT MAKES A LINE EDITOR POSSIBLE, and `tty_get` having just answered a record is
+   * the whole test: ICANON and ECHO are pty state, so there is nothing to turn off on a pipe. */
+  sh.edit = sh.tty >= 0;
 
   const args = (env.argv || []).slice(1);
   if (args[0] === "-c") {

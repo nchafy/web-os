@@ -17,8 +17,16 @@ Measured, Chrome headless, 2026-12-10:
     fixed    'ls Desk^C\\n~$ '     -- bash's own picture
     control  'ls Desk~$ '          -- the defect, and the reader's screenshot
 
-`--control no-intr-echo` serves `src/kernel/pty.mjs` with the echo line removed and REQUIRES all
-three readings to move, because they are three readings of one echo; it exits 4 if any holds.
+`--control no-intr-echo` REQUIRES all three readings to move, because they are three readings of
+one echo; it exits 4 if any holds.
+
+IT PATCHES TWO SITES AND NOT ONE, AND THAT IS NOT BELT AND BRACES. Since `src/bin/sh.mjs` grew a
+line editor, an interactive prompt reads with `ECHO` OFF — so the discipline's ISIG branch is
+gated out and the caret a reader sees at THIS prompt is drawn by `rawLine`'s own -EINTR arm. With
+only `src/kernel/pty.mjs` patched this control moved NOTHING and said so (measured, 2026-12-10:
+`moved: []`, `the control proved nothing`). The caret has one producer per mode, so a world
+without it has to take both; the one definition belongs in `src/abi.mjs` and `caretOf`'s docstring
+in `src/bin/sh.mjs` records why it cannot go there yet.
 
 Reuses `bench/m26-desktop/probe.py`'s server, driver and screen reader, so neither the COOP/COEP
 headers nor the CDP connect sequence is written a second time here.
@@ -40,18 +48,29 @@ def screen(page) -> str:
     return page.evaluate(M26.SCREEN) or ""
 
 
-ECHO_LINE = "        if (this.#on(ECHO)) this.#echo([94, b + 64, 13, 10]);\n"
+#: The caret's two producers, one per terminal mode: the line discipline's for a COOKED reader, and
+#: the shell's editor for its own RAW one. Whole lines with their indent, so a patch cannot land
+#: inside a comment that quotes the same expression.
+ECHO_SITES = {
+    "src/kernel/pty.mjs": "        if (this.#on(ECHO)) this.#echo([94, b + 64, 13, 10]);\n",
+    "src/bin/sh.mjs": "        echoBytes(sh, [...caretOf(had.cc[VINTR]), ...CRLF]);\n",
+}
 
 
 def control_override():
-    """THE DEFECT AS A WORLD: the discipline consumes the byte and echoes nothing, which is the
-    tree as it shipped. Raises if the anchor is gone, so a patch that missed is not read as a pass.
+    """THE DEFECT AS A WORLD: the cancel is consumed and NOTHING is drawn, which is the tree as it
+    shipped. Raises if either anchor is gone, so a patch that missed is not read as a pass.
     """
-    p = REPO / "src/kernel/pty.mjs"
-    s = p.read_text()
-    if s.count(ECHO_LINE) != 1:
-        raise SystemExit("STALE AS A RIG: the echo line is not in src/kernel/pty.mjs as written")
-    return {"/src/kernel/pty.mjs": s.replace(ECHO_LINE, "").encode()}
+    out = {}
+    for rel, line in ECHO_SITES.items():
+        text = (REPO / rel).read_text()
+        if text.count(line) != 1:
+            raise SystemExit(
+                f"STALE AS A RIG: {rel} does not contain exactly one\n  {line!r}\n"
+                "so --control no-intr-echo cannot be served. Fix the anchor rather than dropping "
+                "the clause.")
+        out[f"/{rel}"] = text.replace(line, "", 1).encode()
+    return out
 
 
 def main() -> int:

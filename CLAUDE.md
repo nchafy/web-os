@@ -185,6 +185,22 @@ bench/
                   18 and exits 1**: `the pixels are the logo's` samples two px inside the op's
                   origin and the plate-centred blit is not there — see `MILESTONES.md` M23 §What is
                   owed. `firefox-files.py` is the eight-clause gate in Firefox
+  m30-term/       THE TERMINAL AS A READER USES IT. `ctrlc.py`: DOES A CANCELLED COMMAND LEAVE THE
+                  NEXT PROMPT ON A FRESH LINE? Reported as `~$ ;sl~$ ls~$ ls` — three prompts and
+                  two dead fragments on ONE line. **NO REGISTERED CHECK COULD SEE IT**:
+                  `www/m4a.html:386` sends the byte at an EMPTY prompt, where there is no abandoned
+                  text for a prompt to follow, and the clause it feeds tests
+                  `echo.text.includes("\u0003")` — the BYTE and not the rendering. Both were right
+                  about what they asserted. This types FIRST and then cancels. `tab.py`: DOES `Desk`
+                  COMPLETE TO `Desktop`? 7 clauses, 4 controls, and the ABI needed NOTHING — the
+                  lead's brief said raw mode was unreachable, having grepped `TCGETS`/`tcsetattr`,
+                  and this project named them `SYS_tty_get`/`SYS_tty_set` (`src/abi.mjs:125`), with
+                  `bench/m4b-fs/program.mjs:321` already turning `ISIG` off through them. **IT FOUND
+                  TWO DEFECTS IN ITS OWN CHANGE**, both now clauses: a raw read is not one line
+                  (337), and `^D` on a typed line stopped delivering it where the discipline's VEOF
+                  branch commits. Both probes import `bench/m26-desktop/probe.py`'s server, driver
+                  and screen reader, so the COOP/COEP headers and the CDP connect sequence are not
+                  written a second time
   m26-dragname/   WHAT FOLLOWS THE CURSOR WHEN A READER DRAGS A FILE? `probe.py` drives the LANDING
                   desktop, creates its own fixture at a real prompt and reads `[data-drag-image]`'s
                   TEXT and its COMPUTED STYLE mid-gesture — the chip read `obj 5` and nothing
@@ -529,6 +545,18 @@ RUN time), and both copies are needed at MODULE scope, `files`' being frozen int
 a renamed mark in one file leaves the other drawing a different glyph for the same fact, and
 `TASKMGR_METRICS.UNKNOWN_CELL`/`FILES_METRICS.UNKNOWN_CELL` are what keep a DRIVER out of the
 duplication even while the programs are in it.
+**M30 ADDED ONE, AND IT IS A TWO-LINE EXPRESSION WITH A STATED REASON IT CANNOT MOVE YET.** The
+CARET FORM of a control byte — `^` + (b + 64), so VINTR 3 is `^C` — now exists in
+`src/kernel/pty.mjs`'s `ISIG` branch for a COOKED reader and as `caretOf` in `src/bin/sh.mjs` for
+the shell's own RAW one. **BOTH ARE NEEDED AND NEITHER IS REDUNDANT**: with `ECHO` off the
+discipline's branch draws nothing, so in raw mode the editor is the only producer of the cancel
+marker, and leaving `ECHO` on instead would double every character the editor draws. The one
+definition belongs in `src/abi.mjs`, the only module both sides may import — it cannot be
+`pty.mjs`, because `PROGRAM_IMPORTS` in `src/kernel/exec.mjs` would answer -ENOEXEC. **THE COST OF
+THE COPY WAS MEASURED IMMEDIATELY AND BY THE HARNESS**: `bench/m30-term/ctrlc.py`'s control patched
+only the discipline's site and reported `moved: []` — a world with no caret that took only one
+producer is half a world and proves nothing. It patches BOTH sites now, each with its own
+STALE AS A RIG guard.
 `modeString` exists in both `src/fs/vfs.mjs` and `src/bin/ls.mjs`; `joinPath` in both
 `src/fs/vfs.mjs` and `src/bin/ls.mjs`; the `crossOriginIsolated` abort gate and `out`/`say` are
 pasted into nine `www/*.html` pages; `class Serving` and `chrome_full_version` are duplicated
@@ -769,6 +797,13 @@ Do not "fix" these. Each is load-bearing and each has a reason recorded.
   true of the gesture unless both ends cross to the same mount. `mv ~/Desktop/Programs/a b` is
   therefore EXDEV where the narrower EROFS would be the better reason; what it is NOT is a rename
   applied to the wrong tree. (329)
+- **A COMPLETION EXPANDS `~` VISIBLY.** `ls ~/Desk` + Tab draws `ls /home/nchafy/Desktop/` and not
+  `ls ~/Desktop/`. `shlex.complete` answers candidates against the EXPANDED path, so keeping the
+  tilde would mean re-folding the home prefix into the answer at the call site — a second place that
+  knows what `~` means, which `sh.home` already is. bash keeps the tilde; this is the narrow option,
+  and the path drawn is the one the shell will actually run. **And listing takes two further Tabs
+  after a completion that MOVED**, because the consecutive-Tab counter resets on a move; bash lists
+  after one.
 - **A credential is an argument on every path call, not instance state.** Otherwise every process
   shares one identity and the mode bits are decoration. (29)
 - **A clipboard payload and a drag payload are KERNEL-OWNED, and a process holds an fd.** Both

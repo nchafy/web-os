@@ -3906,3 +3906,30 @@ are SwiftShader at 60 Hz, not Aero**, and are quoted only as ratios at equal are
     no-kernel-name` declared that a nameless chip would still be a blank pill, and the run measured
     `{w: 0, h: 0}`. `bench/m26-dragname/probe.py --control undressed-chip` is the defect as a world,
     4 of 5, moving `theChipIsDressed` alone while both name clauses hold.
+
+337. **A RAW READ IS NOT ONE LINE, AND RETURNING AT THE FIRST NEWLINE DROPS EVERY LINE AFTER IT.**
+    With `ICANON` off, `read` answers whatever has ARRIVED — not one committed line, which is the
+    only thing the canonical discipline ever hands back. A reader typing ahead of a running command,
+    or a driver sending keys with no gap between them, puts two or three lines in one buffer.
+    Measured in `src/bin/sh.mjs`'s own line editor, Chrome headless, 2026-12-10: `echo a1\necho
+    a2\necho a3\n` typed as one burst ran `echo a1`, ran `echo a2`, and **never ran `echo a3`** —
+    with every character of a3 on screen. That is the worst picture available, because the reader
+    sees their command and no sign that it did not run. The unread tail must be STASHED and consumed
+    before the next read, and a signal must clear it, which is what the discipline does with its own
+    pending line. `bench/m30-term/tab.py --control drop-type-ahead` is that world, moving
+    `theTypeAheadLinesAllRan` alone.
+
+338. **A TERMINAL'S OWN `ls /usr/bin` ANSWERS ENOENT ABOUT ONCE IN FOUR RUNS, AND IT IS THE PROVIDER
+    MOUNT AND NOT THE SHELL.** `scripts/check.py --only m5` fails intermittently with
+    `pipeline ok - {'why': '/usr/bin: ENOENT'}`. Measured 2026-12-10 across six runs: **ok, BROKEN,
+    ok, FAIL, ok, ok, ok** — one genuine FAIL and one BROKEN (which measured nothing) in seven. The
+    address is `bench/m5-sh/program.mjs:144`, `env.std.listDir(env, "/usr/bin")` in the
+    ORCHESTRATOR, and `runSh` is at `:152` — so **the listing fails before any shell process starts
+    and `src/bin/sh.mjs` cannot be the cause, by construction**. `/usr` is mounted over the `local`
+    provider by genuine ranged GETs (`src/kernel/providerfs.mjs`), and `mountProvider`'s capability
+    probe refuses to mount at all when a server answers a range with the whole file — the hazard
+    `bench/m26-desktop/probe.py`'s `serve_repo` docstring already records from a different door. It
+    is RECORDED and not fixed: the symptom is a mount that did not happen, the suite passed 34 of 34
+    in the same session, and a flake chased without a reproduction is a day spent the way the
+    `pkill` one was. First seen by a delegate whose own change was in `sh.mjs`, which is exactly the
+    reading the structural argument above refutes.
