@@ -118,6 +118,21 @@ export class Pty {
         // THE WHOLE FOREGROUND GROUP, which reaches a wedged process (constraint 16).
         if (this.fgPgid > 0 && K) K.signalGroup(this.fgPgid, sig);
         if (this.#on(ICANON)) this.line.clear();
+        /* ECHO THE CONTROL CHARACTER AND END THE LINE, which is what puts the next prompt on a
+         * fresh one. This branch consumed the byte and echoed NOTHING, so the half-typed line stayed
+         * on screen with the cursor still after it and `sh`'s new prompt was appended to the text
+         * the reader had just abandoned. Reported from a real session as `~$ ;sl~$ ls~$ ls` — three
+         * prompts and two dead fragments on one line, which reads as a corrupted terminal rather
+         * than as a cancelled command.
+         *
+         * THE LETTER IS DERIVED AND NOT A TABLE: a control byte's caret form is `^` + (b + 64), so
+         * VINTR 3 is `^C`, VQUIT 28 is `^\` and VSUSP 26 is `^Z` — one expression that cannot
+         * disagree with a `cc` a caller changed. `ECHOCTL` is the flag that would gate this on a
+         * real tty and this ABI has no such bit; unconditional under `ECHO` is that flag's own
+         * default, so nothing here is a choice a termios could contradict.
+         *
+         * CR LF and not a bare LF, for line 164's reason: a bare LF leaves the column. */
+        if (this.#on(ECHO)) this.#echo([94, b + 64, 13, 10]);
         return true;
       }
     }

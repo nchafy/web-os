@@ -15604,8 +15604,16 @@ def check_m4b(env: Env) -> None:
                     i.get("killedByInt") is True,
                     {"child": i.get("child"), "fgPgid": i.get("fgPgid"),
                      "SIGINT": i.get("SIGINT")})
-    # The byte must be CONSUMED. Echoing it would put a stray ^C in the output; delivering it
-    # would hand the program its own interrupt as data.
+    # The RAW byte must be CONSUMED: delivering it would hand the program its own interrupt as data,
+    # and writing byte 3 to the screen asks the terminal to render a control character.
+    #
+    # THE CARET FORM IS A DIFFERENT FACT AND IS NOW DELIBERATELY ECHOED. The discipline writes
+    # `^C` + CR LF — bytes 94, 67, 13, 10 — so the next prompt starts on a fresh line; without it a
+    # cancelled command left its text on screen and `sh`'s new prompt was appended to it, reported
+    # as `~$ ;sl~$ ls~$ ls`. This clause is unaffected and did not need rewording, because
+    # `bench/m4b-fs/program.mjs:306` tests `echo.text.includes("\u0003")` — the byte, not the
+    # rendering. The comment above it DID argue against the caret form, which is why it is corrected
+    # here rather than left to read as a prohibition on what the code now does.
     env.expect_that("and the Ctrl-C byte was consumed, not echoed",
                     i.get("echoHasRawIntr") is False, i.get("echo"))
 
