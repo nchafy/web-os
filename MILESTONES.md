@@ -7164,9 +7164,17 @@ second place that has to know where the page is, living in config this repo cann
 was publishing `www/` as its root, so `/src/` and `/www/shell.mjs` both answered 404 and no
 isolation header was on the wire. Three independently fatal faults, a 200 at the root, and **every
 registered check green**, because `scripts/serve.py` serves the repository and the host served a
-subdirectory of it. `wrangler.toml` now carries `pages_build_output_dir = "build/publish"` so the
-output directory is a reviewable diff rather than a dashboard field; the build command,
-`python3 scripts/publish.py`, is the one thing the dashboard still owns.
+subdirectory of it. `wrangler.toml` now declares an ASSETS-ONLY WORKER —
+`[assets] directory = "./build/publish"`, no `main` — so the served directory is a reviewable diff
+rather than a dashboard field. The build command `python3 scripts/publish.py` and the deploy command
+`npx wrangler deploy` are what the host's build configuration still owns.
+
+**The second attempt failed too, and the build log is the whole diagnosis.** `publish.py` ran clean
+on Cloudflare's image — 113 files in 0.7 s, *"Success: Build command completed"* — and
+`npx wrangler deploy` then answered *"Missing entry-point to Worker script or to assets directory"*,
+because the config declared neither. The error printed the fix verbatim, so the `[assets]` block is
+confirmed by wrangler 4.173.1 itself; no local dry run was possible, this machine's Node being
+18.20.2 against wrangler 4's floor of 22.19.0.
 
 **What is owed.** `bench/m30-endpoint/probe.py` boots the assembled directory under
 `scripts/serve.py`, which is not the host. Unmeasured: a real static host's behaviour for the three

@@ -4066,10 +4066,36 @@ are SwiftShader at 60 Hz, not Aero**, and are quoted only as ratios at equal are
     `bench/m30-endpoint/probe.py` is the gate, and it boots the ASSEMBLED directory for exactly this
     reason — it is 18 of 18 on `scripts/publish.py`'s output and would be 0 on the directory that
     was deployed.
-    **THE OUTPUT DIRECTORY IS NOW A FILE IN THE REPOSITORY**: `wrangler.toml`'s
-    `pages_build_output_dir = "build/publish"`, so the one fact the host needs is reviewable in a
-    diff. The BUILD COMMAND cannot join it — Cloudflare Pages reads that from its dashboard only —
-    and the failure mode of forgetting it is a deploy that FAILS rather than one that publishes a
-    half-product, because `build/publish` will not exist. That asymmetry is the whole reason to
-    commit the file: a failed deploy leaves the previous one up and says so, where a silent
-    subdirectory upload serves a desktop that cannot boot.
+    **THE ORIGIN IS AN ASSETS-ONLY WORKER AND THE DIRECTORY IS NAMED IN THE REPOSITORY**:
+    `wrangler.toml`'s `[assets] directory = "./build/publish"`, with no `main`, because the whole
+    product is static files and there is no server-side code. The failure mode of forgetting the
+    build command is a deploy that FAILS rather than one that publishes a half-product, because
+    `build/publish` will not exist. That asymmetry is the whole reason to commit the file: a failed
+    deploy leaves the previous one up and says so, where a silent subdirectory upload serves a
+    desktop that cannot boot.
+    **THE FIRST ATTEMPT AT THIS FAILED FOR A THIRD REASON AND THE BUILD LOG IS WHAT NAMED IT.**
+    `python3 scripts/publish.py` ran clean on Cloudflare's own image — 113 files, 2.5 MiB, 0.7 s,
+    *"Success: Build command completed"* — and then the deploy command `npx wrangler deploy` answered
+    *"Missing entry-point to Worker script or to assets directory"*, because a Worker deploy wants a
+    script or an `[assets]` block and the file declared neither. **The error printed the fix
+    verbatim**, which is why that config is confirmed by wrangler 4.173.1 itself rather than by a
+    local dry run — the local Node here is 18.20.2 and wrangler 4 requires 22.19.0, so no dry run was
+    available and none was needed.
+
+345. **A WORKER SERVING STATIC ASSETS APPLIES `_headers`, AND THE TWO SETTINGS THAT WOULD SILENTLY
+    DISARM IT ARE BOTH LEFT AT THEIR DEFAULTS ON PURPOSE.**
+    [Cloudflare's static-asset headers](https://developers.cloudflare.com/workers/static-assets/headers/)
+    honour a `_headers` file at the assets root, in exactly the form `scripts/publish.py` generates
+    — which is what makes COOP and COEP, and therefore `SharedArrayBuffer`, reachable without a
+    Worker script. Two keys in `wrangler.toml` would take it away with no error anywhere:
+    - **`run_worker_first` MUST NOT be set.** Cloudflare does not apply `_headers` to a response a
+      Worker generates. Turning it on drops both isolation headers and with them every kernel in the
+      system, and the page's own preflight is the only thing that would report it.
+    - **`not_found_handling` MUST stay `"none"`.** `"single-page-application"` answers 200 with
+      `index.html` for every unmatched path, so `/CLAUDE.md` and `/docs/CONSTRAINTS.md` would serve
+      the operating system in their bodies. The twelve "is not published" clauses in
+      `bench/m30-endpoint/probe.py` are the gate; a reader without them sees a site that looks right
+      while every repository path is fetchable.
+    **Neither is a line of configuration, which is what makes them worth writing down**: an absent
+    key leaves no trace in a diff, so the reason it is absent has to live beside it. Both are
+    recorded in `wrangler.toml`'s own comments, where the reader meets them.
