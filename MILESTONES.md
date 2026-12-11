@@ -7160,6 +7160,20 @@ select a mode" by counting this page's `URLSearchParams`, and that count must st
 absolute path and it is still present under `www/` in the output. A host rewrite was rejected as a
 second place that has to know where the page is, living in config this repo cannot check.
 
+**WHAT THE DEPLOYED ORIGIN ACTUALLY SERVED, MEASURED AFTER THIS LANDED — constraint 344.** The host
+was publishing `www/` as its root, so `/src/` and `/www/shell.mjs` both answered 404 and no
+isolation header was on the wire. Three independently fatal faults, a 200 at the root, and **every
+registered check green**, because `scripts/serve.py` serves the repository and the host served a
+subdirectory of it. `wrangler.toml` now carries `pages_build_output_dir = "build/publish"` so the
+output directory is a reviewable diff rather than a dashboard field; the build command,
+`python3 scripts/publish.py`, is the one thing the dashboard still owns.
+
+**What is owed.** `bench/m30-endpoint/probe.py` boots the assembled directory under
+`scripts/serve.py`, which is not the host. Unmeasured: a real static host's behaviour for the three
+directory listings `serve.py` generates (`/www/`, `/src/`, `/bench/`) — nothing in the product
+fetches a listing, so they are expected to be 404s that cost nothing, and that is an expectation and
+not a reading. Also unmeasured: Firefox against the assembled directory.
+
 
 
 **The owner's words:** *"the final result of this package is that there should be one singular

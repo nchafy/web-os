@@ -112,6 +112,8 @@ MUST_404 = (
     "/scripts/check.py",
     "/bench/m26-desktop/probe.py",
     "/www/index.html",
+    "/wrangler.toml",
+    "/.gitignore",
 )
 
 #: The 404 rows grouped by the clause each belongs to, because "something 404'd" is not a finding.
@@ -122,6 +124,10 @@ FOUR_OH_FOUR_GROUPS = {
         "/mockups/", "/mockups/milestones.html", "/scripts/", "/scripts/check.py"),
     "noBenchHarnessIsPublished": ("/bench/m26-desktop/probe.py",),
     "thePageHasOneAddressAndItIsTheRoot": ("/www/index.html",),
+    # The host reads `wrangler.toml` out of the REPOSITORY, never out of the output directory, so a
+    # copy at the publish root would be a fetchable config file serving nothing. `.gitignore` is in
+    # the same clause for the same reason: both are repository tooling, and the product has neither.
+    "noRepositoryToolingConfigIsPublished": ("/wrangler.toml", "/.gitignore"),
 }
 
 #: THE ANCHOR THE `panel-shown` CONTROL REWRITES, in the assembled copy of the page. Its absence is

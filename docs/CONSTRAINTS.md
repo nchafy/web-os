@@ -4040,3 +4040,36 @@ are SwiftShader at 60 Hz, not Aero**, and are quoted only as ratios at equal are
     not see. The two remaining unfetched references are attack fixtures for capabilities
     `src/libos/lockdown.mjs` deletes, and each allowance carries a GUARD needle in that file so it
     expires loudly rather than becoming a stale exemption.
+
+344. **A DEPLOYED ORIGIN SERVING A SUBDIRECTORY OF THE REPOSITORY ANSWERS 200 AND BOOTS NOTHING,
+    AND THE WHOLE SUITE IS GREEN THROUGH IT, BECAUSE EVERY REGISTERED CHECK SERVES THE REPOSITORY.**
+    Measured 2026-12-11 against <https://nickchafy.com/>, whose Cloudflare Pages output directory
+    was `www`:
+
+    | request | answer | what it costs |
+    | --- | --- | --- |
+    | `/` | 200, `text/html`, 15,410 bytes | the landing page, so it LOOKS like the product |
+    | `/www/shell.mjs` | **404** | the ONE module `www/index.html` imports |
+    | `/src/abi.mjs` | **404** | the kernel, the ABI and the window manager, all of it |
+    | `/_headers` | **404** | so neither COOP nor COEP was on the wire |
+    | `Cross-Origin-Opener-Policy` | **absent** | `SharedArrayBuffer` is undefined — no kernel is constructible |
+    | `/shell.mjs` | 200 | which is what identifies the root as `www/` |
+
+    **Each of the three is independently fatal and all three were live at once.** The page's own
+    refusal text already named the cause — *"Serve the REPOSITORY ROOT (`scripts/serve.py`): `/src/`
+    sits outside `www/`"* — which is the one reason the failure reads as a sentence rather than a
+    blank screen (283's rule paying out at the host).
+    **`scripts/serve.py --root` IS WHY NO CHECK COULD SEE IT.** Every registered check and every
+    bench harness serves the repository root, where `/src/` and `/www/` are both reachable, so the
+    suite measures a world no reader visits. This is constraint 40's second-engine bill arriving for
+    the SERVER instead of the browser: a gate on the path a reader takes has to BE that path.
+    `bench/m30-endpoint/probe.py` is the gate, and it boots the ASSEMBLED directory for exactly this
+    reason — it is 18 of 18 on `scripts/publish.py`'s output and would be 0 on the directory that
+    was deployed.
+    **THE OUTPUT DIRECTORY IS NOW A FILE IN THE REPOSITORY**: `wrangler.toml`'s
+    `pages_build_output_dir = "build/publish"`, so the one fact the host needs is reviewable in a
+    diff. The BUILD COMMAND cannot join it — Cloudflare Pages reads that from its dashboard only —
+    and the failure mode of forgetting it is a deploy that FAILS rather than one that publishes a
+    half-product, because `build/publish` will not exist. That asymmetry is the whole reason to
+    commit the file: a failed deploy leaves the previous one up and says so, where a silent
+    subdirectory upload serves a desktop that cannot boot.

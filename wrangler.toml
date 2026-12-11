@@ -1,0 +1,35 @@
+# THE DEPLOYED ORIGIN'S OUTPUT DIRECTORY, AS A FILE IN THE REPOSITORY RATHER THAN A DASHBOARD
+# FIELD — so the one fact a host needs is reviewable in a diff.
+#
+# WHY THIS EXISTS, MEASURED 2026-12-11. https://nickchafy.com/ served `www/` as its root. The page
+# came back 200 and looked like the product, and:
+#
+#   /src/abi.mjs        404      the kernel and the window manager are not published at all
+#   /www/shell.mjs      404      the ONE module www/index.html imports
+#   /_headers           404      so neither COOP nor COEP was on the wire
+#
+# Each of those alone is fatal, and the whole suite was green through all three, because every
+# registered check serves the REPOSITORY and the deployed origin serves a subdirectory of it.
+# That is constraint 343's shape at the host: a site that answers 200 is not a site that boots.
+#
+# `scripts/publish.py` assembles the directory where none of those is true — index.html at the
+# root, `src/` and `www/` beneath it, the provider manifest's run-time rows, and `_headers`
+# GENERATED from `scripts/serve.py`'s own `ISOLATION_HEADERS` so the local server and the deployed
+# origin cannot disagree about isolation (341).
+#
+# THE BUILD COMMAND IS NOT HERE AND CANNOT BE. Cloudflare Pages reads the output directory from
+# this file and the build command from its dashboard only, so the deploy needs BOTH:
+#
+#   Build command:      python3 scripts/publish.py
+#   Output directory:   build/publish        <- this file sets it; the dashboard field is ignored
+#
+# With the command unset, the deploy FAILS rather than publishing a half-product, because
+# `build/publish` will not exist. That is the intended alarm: a failed deploy leaves the previous
+# one up and says so, where a silent subdirectory upload serves a desktop that cannot boot.
+#
+# `publish.py` is stdlib-only Python and copies files verbatim — nothing is compiled, bundled or
+# transformed, so "no build step" still holds for development (CLAUDE.md, Code conventions).
+
+name = "web-os"
+compatibility_date = "2026-12-11"
+pages_build_output_dir = "build/publish"
