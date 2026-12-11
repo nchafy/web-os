@@ -42,8 +42,17 @@ const CHECKS = [
    'needs COOP: same-origin + COEP: require-corp. Run scripts/serve.py, not python -m http.server.'],
   ['SharedArrayBuffer', () => typeof SharedArrayBuffer === 'function',
    'the syscall channel is a SAB. Without it there is no kernel.'],
-  ['Atomics.wait', () => typeof Atomics?.wait === 'function',
-   'how a process parks. Note it throws on this thread by design — a window agent cannot block.'],
+  /* `Atomics` is a global unconditionally, so probing the function proves nothing — it reported
+   * present in a context where SharedArrayBuffer was undefined and the kernel could not boot.
+   * What a process actually needs is an atomic op on a SAB-backed view, which only a
+   * crossOriginIsolated context can construct. Blocking cannot be proven from here at all:
+   * Atomics.wait always throws on a window agent, so `worker can block` below is that proof. */
+  ['Atomics on shared memory', () => {
+      const cell = new Int32Array(new SharedArrayBuffer(4))
+      Atomics.store(cell, 0, 1)
+      return typeof Atomics.wait === 'function' && Atomics.load(cell, 0) === 1
+    },
+   'a process parks on atomic ops over shared memory. Needs a crossOriginIsolated context.'],
   ['dedicated Worker', () => typeof Worker === 'function',
    'a process is a Worker. Also the kernel.'],
   ['OPFS', () => typeof navigator?.storage?.getDirectory === 'function',
