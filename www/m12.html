@@ -43,18 +43,17 @@ body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospac
  *            a hard seam — because `is-flat` in the DOM and a blur that is gone are different
  *            claims, and only one of them is the product
  *
- * WHY THE BUDGET IS LOWERED HERE. Under the four-strip ring M11 shipped, a 640×440 window filters
- * 109,040 device px, so `BLUR_OFF_AT` is 413 windows away and `WIN_CAP` is 32 per process. The real
+ * WHY THE BUDGET IS LOWERED HERE. Under the four-strip ring, a 640×440 window filters 109,040
+ * device px, so `BLUR_OFF_AT` is 413 windows away and `WIN_CAP` is 32 per process. The real
  * threshold is unreachable from a page — which is the MILESTONE'S FINDING, not a problem with the
  * check — so the degrade branch is driven through `cfg.blurBudgetPx`, the same bench-boot-only hook
  * M3 uses to build a 64 KiB trace ring. `bench/m12-governor/probe.mjs` asserts the real numbers
  * under node, where 500 windows cost nothing.
  *
- * AND THE REAL THRESHOLD IS ASSERTED TOO, as proof 1's last clause: at the shipped budget this
- * desktop is entirely glass. That clause is the finding stated as an assertion rather than as
- * prose. It has no negative control of its own and does not need one: the clause is about an
- * arithmetic over the shipped constants, and `bench/m12-governor/probe.mjs` is where those are
- * asserted at a fixed device-pixel ratio.
+ * AND THE REAL THRESHOLD IS ASSERTED TOO, as proof 1's last clause: at the real budget this desktop
+ * is entirely glass — the finding stated as an assertion rather than as prose. It has no negative
+ * control of its own and does not need one: the clause is an arithmetic over the ABI's constants,
+ * and `bench/m12-governor/probe.mjs` is where those are asserted at a fixed device-pixel ratio.
  */
 import { WinHost } from '/src/wm/winhost.mjs'
 import * as aero from '/src/wm/aero.mjs'
@@ -80,8 +79,8 @@ const CFG = {
   /** Degrade from the TOP instead of the bottom. The plausible implementation, and the one that
    *  takes the glass from the window the user is looking at. */
   topFirst: params.get('top_first') === '1',
-  /** The admission input becomes the CURRENT blurred total rather than the all-glass one: the
-   *  first version of this governor, and the feedback loop it was built to remove. */
+  /** The admission input becomes the CURRENT blurred total rather than the all-glass one, which is
+   *  the feedback loop the governor exists to avoid. */
   staleCosts: params.get('stale_costs') === '1',
   liveOnly: params.get('live') === '1',
 }
@@ -161,10 +160,10 @@ async function proofAccount (k, host) {
   const mismatched = Object.keys(rendered).filter((id) => {
     const want = rendered[id]
     const got = kernelCost[id] | 0
-    /* PER WINDOW, and it used to be `8 * live.length` — which let one window's cost be wrong by
-     * 48 device px once six were open, with the slack growing as the desktop did. The
-     * justification (a fractional rect against an integral formula) is a per-window quantity:
-     * four strips, a device pixel or two each. `www/m11.html` gets the analogous bound right. */
+    /* PER WINDOW AND NEVER `8 * live.length`, which lets one window's cost be wrong by 48 device px
+     * once six are open, with the slack growing as the desktop does. The justification (a fractional
+     * rect against an integral formula) is a per-window quantity: four strips, a device pixel or two
+     * each. */
     return Math.abs(want - got) > 8
   })
 
@@ -265,9 +264,9 @@ async function proofDegrade (k, host) {
    WHY IDEMPOTENCE IS THE ASSERTION AND NOT "BOTH EDGES OF THE HYSTERESIS". The governor's input is
    the ALL-GLASS cost, which does not respond to what the governor does — so there is no feedback
    loop for hysteresis to damp, and the band between the two edges cannot change which windows are
-   flat. `src/kernel/wins.mjs` carries the argument. The first version summed only the windows that
-   still had glass, which DID create the loop, and `--negative stale-costs` is that world: the
-   degrade counter climbs on every run over a desktop nobody touched.
+   flat. `src/kernel/wins.mjs` carries the argument. Summing only the windows that STILL have glass
+   does create the loop, and `--negative stale-costs` is that world: the degrade counter climbs on
+   every run over a desktop nobody touched.
    -------------------------------------------------------------------------------------------- */
 async function proofHysteresis (k, host) {
   const start = await winState(k)
@@ -355,12 +354,11 @@ async function proofHysteresis (k, host) {
 /**
  * Put exactly two windows where the seam is behind them — one flat, one glass.
  *
- * WHY THIS STAGING IS NECESSARY, and it is the thing that made the first version of proof 4
- * unsound. `src/bin/winopen.mjs` CASCADES its windows, so each one's caption sits over the
- * window below it — and a `backdrop-filter` filters WHAT IS BEHIND THE ELEMENT, which in a
- * cascade is another window's OPAQUE CLIENT AREA, not the desktop. Both sampled bands came back
- * uniform (span 0.86 luma) because they were reading white plastic, and the proof failed for a
- * reason that had nothing to do with the governor.
+ * WHY THIS STAGING IS NECESSARY. `src/bin/winopen.mjs` CASCADES its windows, so each one's caption
+ * sits over the window below it — and a `backdrop-filter` filters WHAT IS BEHIND THE ELEMENT, which
+ * in a cascade is another window's OPAQUE CLIENT AREA and not the desktop. Both sampled bands then
+ * come back uniform (measured, span 0.86 luma) because they are reading white plastic, and the
+ * proof fails for a reason that has nothing to do with the governor.
  *
  * So: two windows only, stacked vertically rather than cascaded, both straddling one hard seam,
  * with bare desktop behind each caption. The budget is then armed at ONE window's cost, so the
@@ -429,8 +427,8 @@ function proofPixels (host) {
   const deskRect = desktop.getBoundingClientRect()
   /* THE SEAM GOES WHERE BOTH KINDS OF CAPTION CROSS IT. The windows are cascaded by
    * `src/bin/winopen.mjs` and the flat ones are at the bottom of the stack, so a seam down the
-   * middle of the desktop crossed neither — the first version of this published no flat band at
-   * all and the proof failed for a reason that was about window placement. The step is placed in
+   * middle of the desktop crosses neither, publishing no flat band at all and failing the proof
+   * for a reason that is about window placement. The step is placed in
    * the horizontal OVERLAP of one flat caption and one glass caption, so one sample position
    * serves both. */
   const capsOf = (pred) => [...host.frames.values()]
@@ -524,10 +522,10 @@ function proofPixels (host) {
         left: Math.round(overlap.left), right: Math.round(overlap.right) }
       : null,
     /* The bare backdrop, for the reference step M11's check compares against — FOUND BY
-     * HIT-TESTING rather than computed as "near the bottom". The first version sampled 20 device
-     * px above the desk's bottom edge and landed on the Aero desktop's own gradient below the
-     * seam element, which is uniform: span 0.0, so the reference clause failed while the seam was
-     * perfectly fine. `elementFromPoint` asks the browser what is actually there. */
+     * HIT-TESTING rather than computed as "near the bottom". A sample 20 device px above the
+     * desk's bottom edge lands on the Aero desktop's own gradient below the seam element, which is
+     * uniform: span 0.0, so the reference clause fails while the seam is fine. `elementFromPoint`
+     * asks the browser what is actually there. */
     bareY: (() => {
       for (let y = Math.round(deskRect.bottom) - 4; y > deskRect.top + 4; y -= 6) {
         const el = document.elementFromPoint(seamAbs, y)
@@ -556,16 +554,14 @@ async function live () {
   const entry = host.newest()
   if (entry && entry.term) entry.term.focus()
 
-  /* ARM THE BUDGET, or this desktop's own instructions are a lie. `bootHost` stopped setting it
-   * when the proofs moved to arming it at a figure they MEASURE, and nothing re-armed it here — so
-   * the live desktop ran at the shipped 45 M budget, which is 413 windows away, while the log told
-   * the reader to type `winopen -n 4` and watch the bottom windows lose their glass. They did not.
-   * Found by typing it: `bench/m12-governor/shell.py`. */
-  /* ARMED AT EXACTLY WHAT IS ON SCREEN, not at "N windows' worth". A terminal is 560x360 and
-   * `src/bin/winopen.mjs` asks for 420x260, so a budget of four TERMINALS admitted five windows
-   * and nothing degraded — measured, and the reader was told to watch something that did not
-   * happen. Arming at the current total makes the claim true for any window size: the NEXT window
-   * is over the line, whatever it is. */
+  /* ARM THE BUDGET, or this desktop's own instructions are a lie: the ABI's 45 M budget is 413
+   * windows away, and the log tells the reader to type `winopen -n 4` and watch the bottom windows
+   * lose their glass. `bench/m12-governor/shell.py` is where that is typed.
+   *
+   * ARMED AT EXACTLY WHAT IS ON SCREEN, not at "N windows' worth". A terminal is 560x360 and
+   * `src/bin/winopen.mjs` asks for 420x260, so a budget of four TERMINALS admits five windows and
+   * nothing degrades — measured. Arming at the current total makes the claim true for any window
+   * size: the NEXT window is over the line, whatever it is. */
   const st = await winState(k)
   const total = (st.wins || {}).blurPxIfAllGlass | 0
   /* JUST ABOVE WHAT IS ON SCREEN, not exactly at it. The restore edge is 80% of the budget, so a
@@ -615,17 +611,17 @@ async function main () {
   await openWindows(k, host, ADMITS)
   await sleep(150)
   /* MEASURED, NOT GUESSED. `src/bin/winopen.mjs` asks for its own geometry and this page has no
-   * business knowing it — the first version of this hardcoded 640×440, the program opened 420×260
-   * windows, and the "budget" admitted six of them, so the degrade branch never ran and the proof
-   * failed for a reason that had nothing to do with the governor. The budget is now whatever the
-   * windows on screen actually cost, read out of the kernel's own accounting. */
+   * business knowing it: a hardcoded 640×440 against the program's 420×260 makes the "budget"
+   * admit six windows, so the degrade branch never runs and the proof fails for a reason that has
+   * nothing to do with the governor. The budget is whatever the windows on screen actually cost,
+   * read out of the kernel's own accounting. */
   const fitted = await winState(k)
   const costs = (((fitted.wins || {}).blur) || {}).cost || {}
   const armed = Object.values(costs).reduce((a, b) => a + (b | 0), 0)
   /* ARMED IN EVERY WORLD, INCLUDING `?no_governor=1`. A control must differ from the baseline in
-   * ONE thing — here, whether the governor acts — and skipping this under the control left it
-   * comparing against the shipped 45 M budget instead, so "the total lands back under the budget"
-   * held for a reason that had nothing to do with the governor. */
+   * ONE thing — here, whether the governor acts — and skipping this under the control compares
+   * against the ABI's 45 M budget instead, so "the total lands back under the budget" holds for a
+   * reason that has nothing to do with the governor. */
   k.post({ t: 'win-blur-budget', px: armed })
   await k.expect('win-blur-budget', 5000)
   say('budget armed at ' + (armed / 1e6).toFixed(3) + ' M dev px — exactly what these ' +
@@ -639,9 +635,9 @@ async function main () {
 
   /* AND THEN DEGRADE AGAIN, DELIBERATELY, because the driver photographs the page AFTER this
    * function returns. Proof 4 is read out of that screenshot, so it needs a flat window and a
-   * glass one on screen at the end — and proof 3's whole job was to put the glass back. Sampling
-   * the pixels before it would have published bands for a state the screenshot no longer shows,
-   * which still produces numbers. */
+   * glass one on screen at the end — and proof 3's whole job is to put the glass back. Sampling the
+   * pixels before it publishes bands for a state the screenshot does not show, which still
+   * produces numbers. */
   await stageForPixels(k, host)
   proofPixels(host)
 

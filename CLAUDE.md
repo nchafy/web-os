@@ -522,7 +522,7 @@ row below rather than restate it.
 | A CURSOR a process asks for | `WIN_SET_CURSOR` + `WCUR_*` (dense 0..`WCUR_MAX`) and `WCUR_CSS` in `src/abi.mjs`; the accounting is `WinMgr.setCursor` in `src/kernel/wins.mjs` and the rendering is `WinHost.#cursor` in `src/wm/winhost.mjs`, which MUST index `WCUR_CSS[v]` and never write a keyword of its own. A NUMBER and not a string, because `cursor` takes `url(...)` and a `url(...)` is a fetch (constraint 305). There is deliberately no `wait` |
 | The GLYPH ADVANCES, and the set of sizes they are priced at | `src/kernel/advance.mjs` holds the measured table and builds the string `/dev/advance` serves; `TEXT_SIZES`, `ADVANCE_PATH`, `encodeAdvances`/`decodeAdvances`, `advanceWidth`, `advanceKey` and `ADV_CP_MIN`/`ADV_CP_MAX` are in `src/abi.mjs`. The sizes are SURFACE px — the unit `DL_TEXT`'s `a2` carries — and DERIVED from the CSS sizes programs draw at, half-UP as `Math.round` is. A size outside the set has NO ROW on purpose (constraints 302, 303). These sit beside `TEXT_SIZES` and not in `INTS`, so the device's own header is the stale-copy gate rather than `ABI_FINGERPRINT` |
 | The two font stacks | `UI_FAMILY`/`MONO_FAMILY` in `src/abi.mjs`. The renderer and the advance table MUST agree about them or the table prices a font nothing draws — which is why `bench/m19-advance/probe.py` reads the pair out of `src/wm/surface.mjs` by regex and fails loudly if either stops being a quoted const. **`src/wm/surface.mjs:26-27` and `src/wm/taskbar.mjs:95` still carry copies**; that is the import this row is waiting for |
-| How a desktop shell is STAGED, and what is on it | `www/shell.mjs` — `PROGRAMS` (url, argv, window count, placement, per program) and `DESKTOP_HELP` are the DATA a milestone adds a row or a line to; `stageDesktop` is the order. `www/index.html` and every milestone page's live mode import it. It was `www/m14.html`'s `bootHost()`/`live()` with a copy on each other page, which is exactly how "the landing page is always up to date with the latest features" became a promise kept by hand: a program that landed in one page's copy was absent from the rest and nothing said so. It also enforces one ordering rule a copy cannot — `term` spawns `sh` by syscall, so a `spawnsChildren` program MUST be last in `programs`, and a bad list throws before the kernel boots |
+| How a desktop shell is STAGED, and what is on it | `www/shell.mjs` — `PROGRAMS` (url, argv, window count, placement, per program) and `DESKTOP_HELP` are the DATA a milestone adds a row or a line to; `stageDesktop` is the order. `www/index.html` and every milestone page's live mode import it. It was `www/m14.html`'s `bootHost()`/`live()` with a copy on each other page, which is exactly how "the landing page is always up to date with the latest features" became a promise kept by hand: a program that landed in one page's copy was absent from the rest and nothing said so. It also carries one ordering rule a copy cannot — `term` spawns `sh` by syscall, so a `spawnsChildren` program SHOULD be last in `programs`. **IT DOES NOT THROW, AND THIS ROW SAID IT DID FOR TWO MILESTONES**: `www/shell.mjs` pushes the order into `report.notes` and PROCEEDS, and the comment above it gives the reason — `bench/kernel-ready/probe.py` could not reproduce the fault the refusal existed for, four orders clean, and a guard that refuses a working order is its own defect. The only `throw` in `stageDesktop` is for a missing `report`. The claim had already propagated into a delegate's brief before it was caught |
 | A MENU A PROCESS RAISES | `SYS_win_menu` in `src/abi.mjs`, `HANDLERS.win_menu` in `src/kernel/calls.mjs` and `WinMgr.menu` in `src/kernel/wins.mjs` — and the ROW is `win_items`' row, `encodeWinItems`/`decodeWinItems`, reused verbatim so a menu row and a jump-list row cannot come to disagree. `x`/`y` are SURFACE px and SIGNED, the unit the `WEV_POINTER` that asked for the menu already carried (constraint 223) — device px is `win_surface`'s unit and `win_surface`'s alone. `Window.menu` holds the open menu SEPARATELY from the published `items`, because they are two lists and row 2 of one is not row 2 of the other. **A zero-length region answers -ENOENT and is NOT a withdrawal**, which is the one place this call parts from `win_items`: a menu is transient and there is nothing to withdraw. A process MUST NOT draw its own popup — `.window-body` is `overflow: hidden` (constraint 308) |
 | WHICH LIST AN ACTIVATION INDEXES, and what a dismissal is | `WITEM_CONTEXT` in `src/abi.mjs` (the seventh item flag; `WITEM_FLAGS_ALL` is `0x7f` and `selfTest` asserts it is the OR of the declared flags) + `itemAt(ev)`, and `WinMgr.activateItem` in `src/kernel/wins.mjs` is the one place the bit is read to pick the list. `itemAt` is the THIRD and last signed-field accessor, beside `pointerAt` and `wheelAt` — `WEV_ITEM`'s `a` is read with `getUint32`, so the kernel's `a = -1` arrives as `4294967295` to anything that does not go through it, and constraint 225 is the record of what the first one cost. **A dismissal is `index < 0`, not `=== -1`** (constraint 307), so a second reason to close a menu with nothing chosen is another negative value and not a second comparison at every call site |
 | THE SUBSTITUTE-CHORD TABLE, and which chords are forbidden | `src/wm/chords.mjs` — `CHORDS` (11 frozen rows), `BLOCKED` (4, each with its measured `why`), `SWITCH_NEXT`/`SWITCH_PREV`/`slotChord(n)`, `labelFor`, `chordAt` and `takeChord`. **In `src/wm/` and NOT in `src/abi.mjs`**, because a chord is not a fact the kernel and a process must agree on: both readers are page-side and `KeyboardEvent.code` is a browser string. The MODIFIER side is imported from the ABI, so the bits this table compares are `WinHost.modifierBits`' own. **THE BINDING IS ON `code` AND NEVER ON `key`** — Firefox delivers Shift+Backquote as `key: "~"`, Chrome as a backquote, both as `code: "Backquote"` (constraint 313), which is the opposite of the keysym table's rule and for the opposite reason (a chord is a gesture; a keysym is a character). `takeChord` calls `preventDefault` ITSELF so the match and the cancel cannot come apart, and `chordAt` matches an EXACT modifier word — a superset match makes Alt+Shift+\` fire Alt+\` and the reverse chord unreachable. **A LABEL IS DERIVED THROUGH `labelFor` AND NEVER WRITTEN OUT**: a menu advertising an accelerator the system cannot receive is the live-looking-button defect, and `selfTest` refuses to load the module if a bound row collides with a blocked chord OR wears its label (constraint 312, D41). **THE ONE DISPATCHER IS A CAPTURE-PHASE LISTENER IN `src/wm/taskbar.mjs`, AND THE PHASE IS NOT A DETAIL** — `src/wm/terminal.mjs` listens deeper in the tree and bubble-phase, so a bubble dispatcher is behind every focused widget and `preventDefault` does not help: it stops the BROWSER, not the page. Measured bubble-phase: `prevented: true`, `switches: 0`, `where: 'terminal'`, `screenGrew: 1`. `stopPropagation` goes with the match, an unbound key is left untouched, and `modifierBits` is imported from `src/wm/winhost.mjs` because `takeChord` takes the mods from its caller (constraint 315) |
@@ -530,6 +530,7 @@ row below rather than restate it.
 | WHETHER A PUBLISHED ROW IS A TRAY ICON OR A PINNED BUTTON | `WITEM_TRAY` (the **eighth** item flag, `0x80`; `WITEM_FLAGS_ALL` is `0xff` and `selfTest` asserts both the OR and that the flag list is 8 rows) + `isTrayRow`/`isPinnedRow` in `src/abi.mjs`, which are the ONLY readers. **The bit is a PLACE and not a kind**: `WITEM_TRAY` alone is a status icon, `WITEM_TRAY \| WITEM_MENU` is a pinned button, and the two are **exclusive over all 256 flag words, asserted at module load by a loop and not a fixture**. A status icon that carries `WITEM_MENU` is drawn in the BAND — a different picture rather than an error. A pinned row's LABEL must be the program's name as `progName` reports it, because that is the Superbar's group key and the only thing that merges a pin with the window the program later opens. The kernel needed NO change: `WinMgr.activateItem` passes `where` through unvalidated |
 | The shrink floor a taskbar button stops at, and the chevron's width | `TASK_BTN_MIN_W = 42` and `BAND_CHEV_W = 15` in `src/wm/aero.mjs`, with `.task-btn`'s `min-width` DERIVED from the first. The band is a real `overflow-x: auto` scroller (`.taskbar-band` inside `.taskbar-bandwrap`) and its scrollbar is suppressed in BOTH engines; it used to be `overflow: hidden` behind a comment claiming it scrolled, which is a button in the DOM with a non-zero rect that cannot be clicked. A wheel over it must carry **deltaX** — `deltaY` moves it 0 px in both engines (`bench/m22-band/probe.py`) |
 | A RATE, AND THE INTERVAL IT IS PER | `makeRates` in `src/bin/taskmgr.mjs`, and nowhere else. The kernel keeps MONOTONIC COUNTERS (`Slot.calls`/`serviceMs`/`readBytes`/`writeBytes`, published per read in `/proc/<pid>/status`) and the VIEWER subtracts two readings and divides — `top`'s own arithmetic, and the only one available: the kernel cannot know a reader's cadence, `/proc` is never cached and constraint 72 keeps the trace ring clock-free (constraint 332). **THE DIVISOR IS THE MEASURED INTERVAL AND NEVER `REFRESH_MS`** — the loop refreshes when AT LEAST that has passed, so the nominal figure over-reports by exactly the slip, four-fold at a 4 s refresh and with every cell looking plausible. `account.refreshMs` is what the program was TOLD and `account.sampleMs` what it MEASURED, two fields because P12 wants a clause to read the first and the division to use the second. `KRNL%` and krnlms/sec are ONE number scaled (`/ 10`), so only one of them is ever computed. **THE FIRST SAMPLE AND A BACKWARDS COUNTER BOTH ANSWER `UNKNOWN_CELL`, AND A MEASURED ZERO ANSWERS `0`** (constraint 333) — "idle" and "not yet measured" are two claims and a reader who cannot tell them apart kills the wrong process. The totals are NOT in the table: they are in `/proc/<pid>/status`, because a tenth column is paid for out of `PROG` (constraint 334) |
+| THE APPLY-THEN-JOURNAL-THEN-FREE TAIL | `journalMeta` in `src/kernel/seed.mjs`. **THREE CALLERS**: the seed, the kernel's mountpoint creation, and `mountOp` in `src/kernel/calls.mjs` — which hand-wrote the tail until the M30 crawl closed it. `mountOp` keeps its own `op === null` branch and now says why it must: `journalMeta`'s null branch would leave the call PENDING where this one answers 0 synchronously |
 | The numbered constraints, counted by `grep -c '^[0-9]\+\.' docs/CONSTRAINTS.md` and not written here | `docs/CONSTRAINTS.md`. Code cites by number and does not restate the argument |
 
 **Known second copies, not yet removed.** Each is a row this table cannot honestly claim yet:
@@ -569,28 +570,65 @@ with a note saying a drift "arrives as the WRONG FILE being dragged" — then M1
 both read `FILES_METRICS` now. The bench script's excuse was that it is outside the process and
 cannot import the module; that was true of the PROCESS and false of the page it drives.
 `docs/designs/REVIEW-CODE-2026-11.md` carries the addresses.
-**The desktop-staging copy left it with the landing page**, and the isolation gate now HAS a one
-definition it did not have: `requireIsolation`/`isolationFailure` in `www/shell.mjs`.
-`grep -ln crossOriginIsolated www/*.html` now names **28** files — the figure here read 22 for three
-milestones and then 26 for two more, going stale again each time, which is the row's own argument
-made by the row. **SIX pages reach the gate through that function**: `www/index.html`,
-`www/m20.html`, `www/m21.html`, `www/m22.html`, `www/m23.html` and `www/m25.html`
-(`grep -ln requireIsolation www/*.html`), so the row is partly closed rather than only understated,
-and the remaining twenty-two are older proof pages. **Both figures are hand-kept and both have now
-drifted twice; re-run the two greps rather than trusting them.**
+**The desktop-staging copy left it with the landing page**, and the isolation gate has a one
+definition: `requireIsolation`/`isolationFailure` in `www/shell.mjs`. **TWELVE pages reach it through
+that function** and five more were converted in the M30 crawl.
+
+**THE IDENTIFIER COUNT IN THIS ROW WAS HAND-KEPT, READ 22 THEN 26 THEN 28, AND WAS WRONG EVERY TIME
+— 29 IS THE ANSWER AND IT CANNOT GO TO ZERO.** Of those 29 hits, **12 pages carry only
+`isolated: self.crossOriginIsolated === true` inside a CLASSIC `<script>` BLOCK THAT RUNS BEFORE THE
+MODULE**, and a classic script cannot `import`. `www/shell.mjs`'s `newReport` docstring gives the
+reason that block exists: a module that fails to parse publishes nothing, and a harness with no
+object to read reports a TIMEOUT where there was a syntax error. So the identifier is obliged there.
+
+**THE METRIC FOR THIS ROW IS THEREFORE THE ABORT GATE AND NOT THE IDENTIFIER**:
+`grep -c "crossOriginIsolated !== true" www/*.html` names **17** files, down from 22. That one can
+reach zero. Re-run it rather than trusting this number — three successive hand-kept figures here
+were wrong, which is this list's own argument arriving inside the list for the second time.
+
+**WHAT IS STILL BLOCKED, MEASURED.** Eight of the seventeen (`m7`-`m13`, `m16`) import only
+`www/pagekernel.mjs`, so moving `requireIsolation` there with `www/shell.mjs` re-exporting it would
+close them at ZERO graph cost — and arguably belongs there, since the gate is about whether a
+`SharedArrayBuffer` and therefore a kernel is constructible, which is that module's subject. The
+other nine (`m0`-`m6`) import no page-side module at all, and giving a kernel or filesystem proof
+page a dependency on `www/shell.mjs` would pull in `src/wm/winhost.mjs`, `window.mjs`, `taskbar.mjs`,
+`aero.mjs`, `src/bin/files.mjs` and `www/deskgrid.mjs` — and `src/wm/chords.mjs` THROWS at module
+load if its selfTest fails, so a shell-unrelated page would acquire a new way to die.
+
+**`out`/`say` ARE NOT ONE FUNCTION AND SO ARE NOT A CLOSABLE COPY.** Five newer pages carry a
+scroll-to-bottom variant and the rest do not.
 **ONE MORE LEFT IT IN M18, AND IT WAS FOUR COPIES RATHER THAN TWO**: the extension split lived
 inside `formatForPath`, inside `iconForPath` and as `src/bin/desktop.mjs`'s own `extOf`, each
 spelling the same `lastIndexOf(".")` rule. It is `std.extOf` now, and the file-association table
 went with it — `OPENS_FILES` moved from `src/bin/desktop.mjs` to `src/libos/std.mjs` because
 `files` became its second reader, which is the rule for when an abstraction is earned rather than
 anticipated.
-**M19 ADDED A ROW TO THIS LIST AND IT IS A LIVE HAZARD, NOT A TIDINESS ONE.** `UI_FAMILY` and
-`MONO_FAMILY` now have their one definition in `src/abi.mjs`, and `src/wm/surface.mjs:26-27` and
-`src/wm/taskbar.mjs:95` still spell them out. The renderer and the published advance table MUST
-agree about the stack — a renamed font in one copy prices a font nothing draws, and every fitted
-column is then wrong with no error anywhere. `bench/m19-advance/probe.py` is the alarm: it reads
-`src/wm/surface.mjs`'s pair by regex at run time and refuses to conclude if either stops being a
-quoted const.
+**M19's FONT ROW IS CLOSED, AND TWO OF THE THREE ADDRESSES IT CARRIED WERE WRONG — WHICH IS THE
+ARGUMENT FOR THIS LIST AND AGAINST TRUSTING IT.** `UI_FAMILY` and `MONO_FAMILY` have their one
+definition in `src/abi.mjs:2317-2318` and `src/wm/surface.mjs` now IMPORTS them. The row named
+`src/wm/taskbar.mjs:95`, which never held a copy at all — line 95 is the `band-clips` comment. The
+real copies were `taskbar.mjs:113` (`THUMB_UI_FONT`, byte-identical to `UI_FAMILY`) and
+`taskbar.mjs:1121` (the mono stack inline in a `g.font` template), found by grepping for the stacks
+rather than by following the row. Both are gone. The coupling was real and not tidiness: a hover
+thumbnail is a PICTURE OF A WINDOW, so it must draw in the families the window's own renderer
+resolves.
+
+**TWO SPELLINGS REMAIN AND NEITHER IS THE SAME FACT.** `src/wm/aero.mjs`'s `UI_FONT` is a
+DELIBERATELY DIFFERENT STACK — it names Selawik for a licensing reason its own docstring gives
+(constraint 37) — and merging it would change the font the advance table is priced against, which is
+the hazard rather than the fix. **The cost of that divergence is worth stating: the DOM chrome falls
+back through Selawik and the canvas does not, so a reader without Segoe UI sees two typefaces on one
+window.** And `aero.mjs`'s `.terminal` CSS rule spells the mono stack a third time; that one is a
+one-line interpolation away from closed, and it is left only because editing a rendered stylesheet
+rule is a visual change.
+
+**THE ALARM MOVED WITH THE DEFINITION.** `bench/m19-advance/advance.html`'s `declaredFamilies` read
+the pair out of `src/wm/surface.mjs` by regex; it reads `src/abi.mjs` now AND asserts the renderer
+still NAMES the pair. Reading the ABI alone would be a tautology — the table is built from the ABI
+too, so the clause would compare the ABI against itself and hold for a renderer drawing in any font
+at all. **The old read did not fail silently when the import landed**: it answered "`UI_FAMILY` is
+not a quoted const in `src/wm/surface.mjs` any more" and the run went UNDECIDED, which is what that
+error string was written for.
 **AND M26 CLOSED THE QUESTION THAT ROW LEFT OPEN, BY ANSWERING IT `NO` RATHER THAN BY MOVING
 ANYTHING.** The Bin's location is still `src/bin/files.mjs`'s, and the move to `src/libos/std.mjs`
 this table prescribes is **BLOCKED AND NOT MERELY UNDONE**: `FILES_METRICS` is frozen at module
@@ -601,7 +639,7 @@ would answer **-ENOEXEC and not start**. That allowlist is M6's, and the owner w
 answered **NO**: its value is not any single entry's safety — `std.mjs` takes `env` everywhere and
 closes over nothing, so no capability would cross — but that it has ONE entry and every addition is
 a reviewed decision, which a desktop shortcut's icon target is not worth spending. **So this is a
-stated reason and no longer a "not yet": the three `BIN_DIR = "/usr/bin"` copies and the Bin's
+stated reason and no longer a "not yet": the TWO `BIN_DIR = "/usr/bin"` copies (`src/bin/files.mjs:448`, `src/bin/desktop.mjs:74` — this row said THREE until the M30 crawl counted them) and the Bin's
 constants stay where they are until something needs that allowlist entry on its own merits.**
 
 **M21 ADDED A ROW THAT IS A BROKEN FEATURE RATHER THAN A HAZARD, WHICH IS THE CHEAPEST FORM THIS
@@ -756,10 +794,17 @@ Do not "fix" these. Each is load-bearing and each has a reason recorded.
   the ring figure trustworthy. `D13`'s "~11× cheaper" is true of the ring and false of the box.
   Twelve DOM nodes per frame is the price, and it buys the only geometry in which constraint 49's
   governor can account the border box and still get the ring. (49, 255, D35)
-- **Minimize and maximize are drawn and DISABLED.** Windows 7's own rule for an inapplicable
-  caption command, and honest: there is nothing to minimize into until M14's taskbar, no snap
-  state to maximize to, and the window ABI has no state property — `WIN_SET_TITLE`, `WIN_SET_BOX`,
-  `WIN_SET_MODAL` and nothing else. A live-looking button that silently did nothing is the defect.
+- **Minimize and maximize WORK, and this entry used to say they were drawn and DISABLED.** It was
+  true when written and its own text named the condition that retired it — "there is nothing to
+  minimize into until M14's taskbar" — and M14 shipped. Measured: `src/wm/window.mjs:231` binds
+  `minBtn` to `askState(WST_MIN)` and `:233` binds `maxBtn` to `toggleMaximize()`, and
+  `www/m11.html` drives a real minimize and restore round trip through the kernel. The `disabled`
+  option on `#titleButton` had no caller and its stylesheet rule could only ever have turned
+  `www/m11.html`'s own `!r.disabled` clause red, so both are deleted. **The RULE the entry carried
+  survives and is why it is still here: a live-looking button that silently does nothing is the
+  defect** — Windows 7's answer for an inapplicable caption command is to draw it disabled, and
+  Alt+Tab's absence from `src/wm/chords.mjs` is the same rule honoured elsewhere. What is gone is
+  the claim about these two buttons.
 - **A DESKTOP DOES NOT NAVIGATE. Double-clicking a folder ON IT opens a new window, and that is
   not a convenience.** A desktop's chrome is suppressed (323), so it has no Back button and no
   address strip: a `relist` on the `WROLE_DESKTOP` window turns the wallpaper into a file listing

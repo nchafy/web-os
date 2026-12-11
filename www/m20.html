@@ -63,7 +63,7 @@ body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospac
  *            filesystem that refused for the wrong reason — M3's `truncate` answered ENOENT where
  *            it owed EROFS
  *
- * THE READ-ONLY CASE IS AN EDGE AND NO LONGER THE DEFAULT (D40, M19a). The session is a writable
+ * THE READ-ONLY CASE IS AN EDGE AND NOT THE DEFAULT (D40). The session is a writable
  * copy of the read-only base, so New folder, rename, Delete and Paste need no read-only branch in
  * the directory a reader lands in — and the mounts still exist, so proof 5 opens one deliberately
  * (`files /usr/share`) and asserts the EROFS there.
@@ -99,10 +99,9 @@ import { FILES_METRICS } from '/src/bin/files.mjs'
 import {
   spawnProgram, resultOf, ask as askKernel, until, gestureAsker, typeSynthetic,
 } from '/www/pagekernel.mjs'
-/* THE LIVE DESKTOP IS STAGED FROM HERE AND NOT BELOW, which is M17's lesson applied rather than
- * repeated: a page's own copy of "assemble the shell" is how a program that landed in one page's
- * copy came to be absent from every other. `bootShell` is the proofs path's half of the same
- * module — the host, the skin and the taskbar, in the order a defect taught it. */
+/* THE LIVE DESKTOP IS STAGED FROM HERE AND NOT BELOW: a page's own copy of "assemble the shell" is
+ * how a program lands in one page and is absent from every other. `bootShell` is the proofs path's
+ * half of the same module — the host, the skin and the taskbar, in that order. */
 import {
   bootShell, stageDesktop, place, requireIsolation, PROGRAMS, DESKTOP_HELP,
 } from '/www/shell.mjs'
@@ -248,8 +247,7 @@ const EMPTY_MENU_ROWS = 3
  * ONE NUMBER AND NOT A LITERAL PER CLAUSE. The run's picks are New folder, Copy, Paste, Rename,
  * Rename again, Delete on a full folder and Delete on a file — and three independent counters have
  * to agree about them (`Taskbar.contextClicks`, `WinHost.menuChoices`, `WinMgr.itemActivations`), so
- * a gesture added to `drive` moves one constant rather than three clauses. It was written out three
- * times as `6`, and the first run reported `7 activation(s)` against it.
+ * a gesture added to `drive` moves one constant rather than three clauses.
  *
  * `account.chosen` IS THE OTHER READING and is asserted against `FILES_METRICS.VERBS` by name
  * (`theProgramRanTheVerbsInOrder`), so this number says HOW MANY and that list says WHICH.
@@ -988,9 +986,9 @@ async function drive (k, host, shell) {
      branch earlier, by `to === from`, with no errno at all. So the clause the control turns has to
      be a SECOND paste into `SUB`, where the first one landed.
 
-     A control that turns nothing must be rescoped or replaced (CLAUDE.md), and this one turned
-     nothing until these two gestures existed: the run's only EEXIST was the RENAME's, which
-     `--paste-clobbers` does not touch. */
+     Without these two gestures `--paste-clobbers` turns nothing: the run's only other EEXIST is the
+     RENAME's, which that control does not touch, and a control that turns nothing verifies nothing
+     (CLAUDE.md). */
   const pasteAgainAt = pointLowOnEmptySpace(files, pasted, `the ${SUB} menu, a second time`)
   await gesture(files, { kind: 'rightclick', name: `right-click-empty-space-in-${SUB}-again`,
     at: pasteAgainAt }, { wait: 'menu' })
@@ -1103,11 +1101,11 @@ async function drive (k, host, shell) {
 /**
  * THE READ-ONLY MOUNT, IN ITS OWN WINDOW — the edge case D40 left standing.
  *
- * M19a made the session a writable copy of the read-only base, so there is no read-only case in the
+ * The session is a writable copy of the read-only base, so there is no read-only case in the
  * directory a reader lands in and a branch for one would be a branch no check can reach. The MOUNTS
- * are unchanged: `/usr/share` is still `MNT_RO` with `mutErrno: "EROFS"` and a reader browsing
- * `Computer` still reaches it, so a verb attempted THERE must refuse by name with the kernel's own
- * errno. That is what this stages, and it is the only reason this page opens a second window.
+ * still have one: `/usr/share` is `MNT_RO` with `mutErrno: "EROFS"` and a reader browsing `Computer`
+ * reaches it, so a verb attempted THERE must refuse by name with the kernel's own errno. That is
+ * what this stages, and it is the only reason this page opens a second window.
  *
  * THE FIRST WINDOW IS GONE BY NOW, and this one takes its box. A page that kept both would need a
  * second region of desktop, and every aim in it would have to clear the taskbar's strip and the
@@ -1155,9 +1153,9 @@ async function driveReadOnly (k, host, shell) {
    the kernel and `defaultPrevented` is true on the browser event."
 
    BOTH HALVES OR NEITHER, and they are separate clauses because they are separate failures. A
-   `win_menu` that reached the kernel with the browser's own menu still showing is M16/R8's reported
-   defect — a foreign menu over pixels a process drew — and a refused browser menu with no
-   `win_menu` is a right-click that does nothing at all, which is what this file did before M20.
+   `win_menu` that reached the kernel with the browser's own menu still showing is a foreign menu
+   over pixels a process drew (M16/R8); a refused browser menu with no `win_menu` is a right-click
+   that does nothing at all.
 
    FOUR READINGS OF ONE GESTURE, kept apart for `frameBlocked`'s reason: the KERNEL's raise count,
    the WINDOW's open-menu row count, the HOST's conversion, and the LABELS the shell drew. A clause
@@ -1577,10 +1575,10 @@ function proofVerbs (run, fs) {
    kernel named one, so a refusal that is the program's own carries no such key at all — and a clause
    that merely checked for a truthy `errno` would pass for a program that defaulted it.
 
-   THE EROFS ONE IS AN EDGE CASE AND NO LONGER THE DEFAULT. D40 and M19a made the session a writable
-   copy of the read-only base, so there is no read-only case in the directory a reader lands in. The
-   mounts are unchanged and a reader still reaches them, so the refusal is asserted where it lives —
-   in a second window opened on `/usr/share` (`driveReadOnly`).
+   THE EROFS ONE IS AN EDGE CASE AND NOT THE DEFAULT (D40). The session is a writable copy of the
+   read-only base, so there is no read-only case in the directory a reader lands in; the mounts have
+   one and a reader reaches them, so the refusal is asserted where it lives — in a second window
+   opened on `/usr/share` (`driveReadOnly`).
    -------------------------------------------------------------------------------------------- */
 function proofRefusals (run, rofs) {
   const { account } = run
@@ -1794,14 +1792,12 @@ async function live () {
  * WHAT THIS PAGE PUBLISHES FOR A DRIVER THAT IS NOT THIS PAGE, whichever path built the host.
  *
  * `LAST_BATCH` is module-private and the proofs read it directly, so a driver in ANOTHER ENGINE has
- * no other route to which rows a program drew or what a rename field holds. The precedent is
- * `FILES_METRICS` and the lesson is in CLAUDE.md: a bench script's excuse for restating a program's
- * geometry was that it sits outside the process and cannot import the module, which was "true of the
- * PROCESS and false of the page it drives".
+ * no other route to which rows a program drew or what a rename field holds. "Outside the process and
+ * cannot import the module" is true of the PROCESS and false of the page it drives (CLAUDE.md).
  *
- * AND THE AIM IS PUBLISHED BESIDE THE READING, which is the half M17's and M18's pages left out: a
- * second engine that can read the rows but has to compute a popup row's rect for itself is a second
- * engine with its own copy of that layout. `aimAt` hands back the VIEWPORT point, which is the only
+ * AND THE AIM IS PUBLISHED BESIDE THE READING: a second engine that can read the rows but has to
+ * compute a popup row's rect for itself is a second engine with its own copy of that layout.
+ * `aimAt` hands back the VIEWPORT point, which is the only
  * unit `input.performActions` and `Input.dispatchMouseEvent` both take, and reports the reason rather
  * than throwing across the evaluate boundary: a thrown error arrives at a driver as `null`.
  */
@@ -1934,19 +1930,13 @@ async function main () {
   globalThis.M20.state = 'done'
   globalThis.M20.phase = 'rendered'
 }
-/* THE ENTRY POINT RUNS AT THE BOTTOM OF THIS MODULE, and that is not a style choice (constraint
- * 301).
- *
- * `main()` is called synchronously, and on the BARE URL it reaches `live()` before the first
- * `await` — so an entry point above `LIVE_PROGRAMS` hands `stageDesktop` an object literal that
- * reads that `const` while it is still in its temporal dead zone:
- * `Cannot access 'LIVE_PROGRAMS' before initialization`, in BOTH engines. That is M17's bill, paid
- * once: the registered suite loads `?proofs=1`, whose branch of `main()` touches nothing live until
- * long after the module has evaluated, so the thing a reader opens was the one path with no check
- * on it at all.
- *
- * Below every declaration is the only position where a module's entry point cannot be in a dead
- * zone, so it is the position it keeps. */
+/* THE ENTRY POINT IS BELOW EVERY DECLARATION, which is the only position in which it cannot be in a
+ * temporal dead zone (constraint 301). `main()` is called synchronously and on the BARE URL reaches
+ * `live()` before the first `await`, so an entry point above `LIVE_PROGRAMS` hands `stageDesktop` an
+ * object literal that reads that `const` too early:
+ * `Cannot access 'LIVE_PROGRAMS' before initialization`, in BOTH engines — while the suite, which
+ * loads `?proofs=1`, stays green. `node --check` parses and does not execute, so
+ * `scripts/check_pages.py` cannot catch it (constraint 288). */
 if (requireIsolation(globalThis.M20, say, out)) {
   main().catch((e) => {
     globalThis.M20.state = 'error'

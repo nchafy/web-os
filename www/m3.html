@@ -340,10 +340,10 @@ async function main () {
     let gone = null
     /* BOUNDED IN ITERATIONS AND PACED, not a tight spin.
      *
-     * The first version polled as fast as it could for 15 s. Under the ?proc_cache=1 control the
-     * pid never vanishes, so it ran ~7,000 process round trips and issued enough syscalls to lap
-     * even the 16 MiB trace ring — which made that control ALSO fail `trace_dropped`. A control
-     * that breaks a proof it is not about cannot verify its own subject, so the loop is paced:
+     * Polling as fast as possible for 15 s laps even the 16 MiB trace ring: under the ?proc_cache=1
+     * control the pid never vanishes, so ~7,000 process round trips issue enough syscalls to make
+     * that control ALSO fail `trace_dropped`. A control that breaks a proof it is not about cannot
+     * verify its own subject, so the loop is paced:
      * what is being waited on is a ~2.2 s kernel timer, and nothing observes it sooner than it
      * fires. 40 polls at 150 ms is a 6 s budget against that 2.2 s. */
     const wait = (ms) => new Promise((r) => setTimeout(r, ms))

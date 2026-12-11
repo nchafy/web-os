@@ -170,7 +170,8 @@ code fix landed in `de8a68a` and `src/bin/taskmgr.mjs:341` already reads `ev.mod
 the check, since `grep -n taskmgr scripts/check.py` is empty and `bench/m14-shell/taskmgr.py` is a
 bench the suite does not run.
 
-**Deliverable beyond code.** None of this amends a constraint. It does add **proposed D40** (§4.4)
+**Deliverable beyond code.** None of this amends a constraint. It does add **M16's extent contract** (§4.4), which is a PROPOSAL and carries no decision
+number — `D40` is taken, by the writable-copy decision at `docs/DECISIONS.md:998`
 and it makes constraint 49's accounting readable from `/proc` for the first time.
 
 **Proof.** A new `check_m16` drives a **real resize grip** with `Input.dispatchMouseEvent` — the
@@ -1124,7 +1125,8 @@ because those genuinely are per-page looks.
 from a query parameter by the page, which is what makes `--negative no-surface-fill` re-runnable
 rather than a source edit.
 
-Record the placement as **proposed D40**, since it departs from `src/wm/window.mjs`'s standing rule
+Record the placement as **M16's extent contract**, unnumbered — `D40` is the writable-copy
+decision — since it departs from `src/wm/window.mjs`'s standing rule
 that the frame "names nothing about how it looks". Extent is not look; the departure is recorded where
 a reader meets it.
 

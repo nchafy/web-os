@@ -96,7 +96,7 @@ import {
  * copy of it would be identical to the line.
  * THE PROOFS PATH BOOTS ITS OWN BARE HOST: its clauses are measured against one fixture window on
  * an empty desktop, and a taskbar reserving a strip under it would be a different desktop. */
-import { stageDesktop, place, PROGRAMS, DESKTOP_HELP } from '/www/shell.mjs'
+import { stageDesktop, place, PROGRAMS, DESKTOP_HELP, requireIsolation } from '/www/shell.mjs'
 
 const out = document.getElementById('log')
 const desktop = document.getElementById('desktop')
@@ -245,12 +245,11 @@ function captureBatch (m) {
 /**
  * WHAT THIS PAGE PUBLISHES FOR A DRIVER THAT IS NOT THIS PAGE, whichever path built the host.
  *
- * `LAST_BATCH` is module-private and the proofs read it directly, so a driver in ANOTHER ENGINE had
- * no way to see which rows a program drew, where its cursor is, or which row is selected — and
- * M18's whole subject is a list being walked and a row being opened. The precedent is
- * `FILES_METRICS` and the lesson is recorded in CLAUDE.md: a bench script's excuse for restating a
- * program's geometry was that it sits outside the process and cannot import the module, which was
- * "true of the PROCESS and false of the page it drives".
+ * `LAST_BATCH` is module-private and the proofs read it directly, so without this a driver in
+ * ANOTHER ENGINE has no way to see which rows a program drew, where its cursor is, or which row is
+ * selected — and M18's whole subject is a list being walked and a row being opened. "Outside the
+ * process and cannot import the module" is true of the PROCESS and false of the page it drives
+ * (CLAUDE.md).
  */
 function publishHost (host) {
   HOST = host
@@ -923,8 +922,8 @@ function proofCursor (run) {
    away from every program that reads 127 today.
 
    THE THIRD BACK IS THE ONE THAT PROVES THE STACK IS A STACK. At the bottom there is nowhere to go,
-   and `files` refuses BY NAME and counts it rather than silently doing nothing — which is the
-   defect M14 shipped as an icon that launched a program that exited at once.
+   and `files` refuses BY NAME and counts it rather than silently doing nothing — which would read
+   as an icon that launches a program that exits at once.
    -------------------------------------------------------------------------------------------- */
 function proofBack (run) {
   const { at, account } = run
@@ -1004,9 +1003,9 @@ async function stage (k, host) {
  * publishes rows: a window at the desktop's left edge sits on top of the icons, which is constraint
  * 289's own failure. `aero.ICON_CELL_W` is the cell's width, imported rather than guessed at.
  *
- * `taskmgr` IS HERE BECAUSE IT INHERITED THE ARROW KEYS FOR FREE (plan §M18): its table is a list
- * and `src/wm/winhost.mjs` used to drop every key it could have been walked with. `term` is LAST
- * because it spawns `sh` by syscall (`PROGRAMS.term`).
+ * `taskmgr` IS HERE BECAUSE IT INHERITS THE ARROW KEYS FOR FREE (plan §M18): its table is a list,
+ * and the keys reach it only because `src/wm/winhost.mjs` delivers them. `term` is LAST because it
+ * spawns `sh` by syscall (`PROGRAMS.term`).
  */
 const LIVE_X = aero.ICON_CELL_W + 20
 const LIVE_PROGRAMS = [
@@ -1111,25 +1110,14 @@ async function main () {
   globalThis.M18.state = 'done'
   globalThis.M18.phase = 'rendered'
 }
-/* THE ENTRY POINT RUNS AT THE BOTTOM OF THIS MODULE, and that is not a style choice.
- *
- * `main()` is called synchronously, and on the BARE URL it reaches `live()` before the first
- * `await` — so an entry point above `LIVE_PROGRAMS` hands `stageDesktop` an object literal that
- * reads that `const` while it is still in its temporal dead zone:
- * `Cannot access 'LIVE_PROGRAMS' before initialization`, in BOTH engines. That is M17's bill, paid
- * once: the registered suite loads `?proofs=1`, whose branch of `main()` touches nothing live until
- * long after the module has evaluated, so the thing a reader opens was the one path with no check
- * on it at all.
- *
- * Below every declaration is the only position where a module's entry point cannot be in a dead
- * zone, so it is the position it keeps. */
-if (self.crossOriginIsolated !== true || typeof SharedArrayBuffer !== 'function') {
-  globalThis.M18.state = 'aborted'
-  globalThis.M18.why = 'crossOriginIsolated === ' + self.crossOriginIsolated
-    + '; SharedArrayBuffer is ' + typeof SharedArrayBuffer + '. No kernel, no process, no surface.'
-  out.className = 'bad'
-  say(globalThis.M18.why)
-} else {
+/* THE ENTRY POINT IS BELOW EVERY DECLARATION, which is the only position in which it cannot be in a
+ * temporal dead zone (constraint 301). `main()` is called synchronously and on the BARE URL reaches
+ * `live()` before the first `await`, so an entry point above `LIVE_PROGRAMS` hands `stageDesktop` an
+ * object literal that reads that `const` too early:
+ * `Cannot access 'LIVE_PROGRAMS' before initialization`, in BOTH engines — while the suite, which
+ * loads `?proofs=1`, stays green. `node --check` parses and does not execute, so
+ * `scripts/check_pages.py` cannot catch it (constraint 288). */
+if (requireIsolation(globalThis.M18, say, out)) {
   main().catch((e) => {
     globalThis.M18.state = 'error'
     /* THE MESSAGE AND THE STACK, in that order, because `e.stack` ALONE LOSES THE MESSAGE IN

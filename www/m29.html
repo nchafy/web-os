@@ -155,8 +155,8 @@ const pad2 = (n) => String(n).padStart(2, '0')
 /**
  * ONE LINE IS MUCH WIDER THAN THE WINDOW, and it is what makes the HORIZONTAL bar a measurement.
  *
- * The owner's words were "now i can scroll side to side", so the sideways half has to be driven —
- * and a document whose every line fits has a horizontal thumb that FILLS its track, which is the
+ * The sideways half has to be DRIVEN, not inferred: a document whose every line fits has a
+ * horizontal thumb that FILLS its track, which is the
  * right picture and asserts nothing about travel. 187 characters is about 1,351 CSS px of monospace
  * against a viewport near 490, so the axis overflows by roughly twice the viewport.
  *
@@ -186,8 +186,8 @@ const lineText = (i) => (i === LONG_AT
  */
 const EDIT_AT = 1
 /** The COLUMN the click aims at, as a CHARACTER index into `lineText`. Inside the run and not at
- *  either end: an insert at column 0 is an append seen from the other side, and one at the end is
- *  the append the owner reported. */
+ *  either end: an insert at column 0 or at the end of the line is an append, which is the gesture
+ *  this clause is NOT about. */
 const EDIT_COL = 12
 /** What is typed there. Four characters, so `account.inserts` is an exact count rather than a
  *  floor, and short enough that the edited line still fits the window at both ratios. */
@@ -404,9 +404,9 @@ async function shell (k, line) {
  * editor's.
  *
  * NO `-F`, AND THAT IS `src/bin/grep.mjs`'S SPEC AND NOT A CHOICE: its `getopt` string is
- * `"nvicEl"`, so `-F` is an unknown option and the process exits 2 before it opens anything —
- * which is what the first draft of this page did, and it read as four red clauses about bytes with
- * `{exit: 2, matched: 0}` under every one of them. The needles here are letters, digits and
+ * `"nvicEl"`, so `-F` is an unknown option and the process exits 2 before it opens anything, which
+ * reads as four red clauses about bytes with `{exit: 2, matched: 0}` under every one of them. The
+ * needles here are letters, digits and
  * hyphens, which mean themselves in a basic regular expression, so the match is the same one a
  * fixed-string flag would have made. A needle with a metacharacter in it would need that flag to
  * exist, and `--append-only` is the world that would have shown it: nothing here generates one.
@@ -414,9 +414,9 @@ async function shell (k, line) {
 async function linesWith (k, path, needle) {
   /* THE COUNT COMES OFF THE PROCESS'S OWN ACCOUNT AND NOT OUT OF ITS STDOUT. `src/bin/grep.mjs`
    * returns `{exit, matched}` and `www/m25.html` reads it the same way — a page parsing the digits
-   * it printed would be a second decoder of a number the program already published, and it reads
-   * `matched: 0` for a file whose every line matches, which is what the first draft of this page
-   * measured (`{exit: 0, matched: 0}` — exit 0 BECAUSE it matched). */
+   * it printed would be a second decoder of a number the program already published — and a page
+   * reading stdout measures `{exit: 0, matched: 0}` for a file whose every line matches, exit 0
+   * BECAUSE it matched. */
   const row = await runProgram(k, GREP, ['grep', '-c', needle, path])
   return { exit: row.exit | 0, matched: row.matched | 0 }
 }
@@ -428,13 +428,12 @@ async function makeTree (k) {
    * ONE `sh` PER LINE, AND THAT IS THE SHELL'S OWN LIMIT RATHER THAN A CHOICE.
    *
    * `src/libos/shlex.mjs` REFUSES `;` — "`;` is not supported — one pipeline per line" — so a
-   * single `sh -c` carrying forty appends exits 2, which is exactly what the first draft of this
-   * page did and what the fixture guard in `main` caught. `printf` is not in `/usr/bin` and `echo`
-   * writes one line, so forty lines is forty processes.
+   * single `sh -c` carrying forty appends exits 2, which the fixture guard in `main` catches.
+   * `printf` is not in `/usr/bin` and `echo` writes one line, so forty lines is forty processes.
    *
    * SEQUENTIAL AND NOT CONCURRENT: each is `>>` onto the same path, and two appends racing for the
    * same offset is a document whose lines are in an order nothing can predict. The first is `>`,
-   * which is what makes a re-run of this page mean the same thing as the first run.
+   * which is what makes every run of this page mean the same thing.
    *
    * THE LAST `echo` PUTS A TRAILING NEWLINE ON THE FILE, and that is what leaves an empty last line
    * for a caret to sit on (`splitDoc`).
@@ -1174,10 +1173,8 @@ async function live () {
   /* `stageDesktop` BOOTS ITS OWN SHELL AND IS THE WHOLE LIVE PATH, which is `www/m25.html`'s shape
    * and `www/m17.html`'s: it takes `into`/`report`/`say`/`label`/`tap` and hands back `{k, host}`.
    * Calling `bootShell` first and then handing it `{k, host, say}` is TWO kernels and a missing
-   * `report`, which is what the first draft of this branch did — Firefox reported
-   * `stageDesktop needs \`report\`` and the bare URL never reached `live`, while `?proofs=1`
-   * stayed green. That is M17's own bill (constraint 301) arriving through a different door, and it
-   * was found by the second engine exactly as CLAUDE.md says it would be. */
+   * `report`: it throws `stageDesktop needs \`report\`` and the bare URL never reaches `live`,
+   * while `?proofs=1` stays green. */
   const { k, host } = await stageDesktop({
     into: desktop,
     report: globalThis.M29,

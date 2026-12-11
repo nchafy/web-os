@@ -30,6 +30,7 @@ import { KIND_OPS, makeSink } from "./files.mjs";
 import { Pipe } from "./pipe.mjs";
 import { Pty } from "./pty.mjs";
 import { errnoOfFsError } from "./store.mjs";
+import { journalMeta } from "./seed.mjs";
 import {
   DIR, FILE, LINK, NAME_MAX, isAbsolute, joinPath, normalize,
 } from "../fs/vfs.mjs";
@@ -62,15 +63,22 @@ function dischargeFd(d) {
   d.inflight = Math.max(0, (d.inflight | 0) - 1);
 }
 
-/** The one path-argument reader; returns the path, or -errno. `TextDecoder.decode` REFUSES a view
- *  backed by a SharedArrayBuffer, so the copy into a fresh buffer makes the decode legal. */
 const DECODER = new TextDecoder("utf-8", { fatal: false });
 
-function readPath(p) {
+/** The ONE reader of an inline string argument; returns the text, or -errno. `TextDecoder.decode`
+ *  REFUSES a view backed by a SharedArrayBuffer, so the copy into a fresh buffer makes the decode
+ *  legal. */
+function readInlineText(p) {
   const length = Atomics.load(p.ctl, LEN_I32);
   if (length <= 0 || length > MAX_INLINE) return -EINVAL;
   const bytes = new Uint8Array(p.bytes.subarray(DATA_OFF, DATA_OFF + length));
-  const text = DECODER.decode(bytes);
+  return DECODER.decode(bytes);
+}
+
+/** One path argument. */
+function readPath(p) {
+  const text = readInlineText(p);
+  if (typeof text === "number") return text;
   if (text.includes("\0")) return -EINVAL;
   if (text.length > 4096) return -ENAMETOOLONG;
   return text;
@@ -78,10 +86,8 @@ function readPath(p) {
 
 /** Two paths, NUL-joined, as docs/ABI.md's `rename` specifies. */
 function readTwoPaths(p) {
-  const length = Atomics.load(p.ctl, LEN_I32);
-  if (length <= 0 || length > MAX_INLINE) return -EINVAL;
-  const bytes = new Uint8Array(p.bytes.subarray(DATA_OFF, DATA_OFF + length));
-  const text = DECODER.decode(bytes);
+  const text = readInlineText(p);
+  if (typeof text === "number") return text;
   const cut = text.indexOf("\0");
   if (cut <= 0 || cut === text.length - 1) return -EINVAL;
   const first = text.slice(0, cut);
@@ -125,10 +131,8 @@ function writeStat(p, info, dev = 0) {
 }
 
 /**
- * A metadata mutation: decide in the VFS, then journal. The append is NOT flushed — constraint 23's
- * flush points are fsync, snapshot and idle. `freed`, the inode whose last link went, is reclaimed
- * AFTER the op is journalled: a blob deleted ahead of the record that unlinks it reappears after
- * replay with nothing behind it.
+ * A metadata mutation: decide in the VFS, then journal through `journalMeta`. The append is NOT
+ * flushed — constraint 23's flush points are fsync, snapshot and idle.
  *
  * THE READ-ONLY TEST IS INSIDE THE WALK, which is what keeps a read-only mount read-only THROUGH A
  * LINK (constraint 329): the mount a crossing lands on is the one that may refuse, not the one the
@@ -151,15 +155,10 @@ function mountOp(p, k, mount, decide) {
   // A mount with no durable state has nothing to journal: journaling a tmpfs mkdir would append a
   // record describing the OPFS volume, and replay would invent the directory there.
   if (!mount.durable) return 0;
-  // `null` is a legal no-op: rename of a name onto itself. POSIX says that succeeds.
+  // `null` is a legal no-op: rename of a name onto itself. POSIX says that succeeds — and it must
+  // answer SYNCHRONOUSLY here, because `journalMeta`'s own null branch would make it PENDING.
   if (op === null) return 0;
-  const { freed, ...record } = op;
-  k.later(p, async () => {
-    const r = await k.store.journal(record);
-    if (r < 0) return r;
-    if (freed) await k.store.freeInode(freed);
-    return 0;
-  });
+  k.later(p, () => journalMeta(k.store, op));
   return PENDING;
 }
 
@@ -390,16 +389,15 @@ HANDLERS.open = (p, k) => {
   }
   /* `/dev/null` OPENED FOR WRITING IS A SINK, and it is the one generated file that may be.
    *
-   * `> /dev/null` is the most-used redirection in a shell and it did not work: `/dev` is a
-   * generated mount with `mutErrno: "EROFS"`, so `openDecision` refuses `wantW` on every row of
-   * it — which meant `yes > /dev/null` failed at the open and `yes` exited. Found while writing a
-   * task-manager gate that needed a deliberately busy process.
+   * `> /dev/null` is the most-used redirection in a shell, and `/dev` is a generated mount with
+   * `mutErrno: "EROFS"` — so without the sink row `openDecision` refuses `wantW` on every row of
+   * it, `yes > /dev/null` fails at the open and `yes` exits.
    *
-   * IT REUSES `makeSink` RATHER THAN REVIVING WHAT M7 DELETED. That was `/dev/console`: a name
-   * that opened to a KERNEL OBJECT, with a lifetime and a window behind it, and it went because
-   * `win_create` replaced its only caller (constraint 211). A sink has no object, no lifetime and
-   * no capability — it is a counter and a checksum — so the exception here is "this one name
-   * accepts bytes and forgets them", which is the whole semantics of the device.
+   * IT REUSES `makeSink` AND IS NOT A CHARACTER DEVICE. A character device opens to a KERNEL
+   * OBJECT, with a lifetime and a window behind it; `win_create` is this system's only route to
+   * one (constraint 211). A sink has no object, no lifetime and no capability — it is a counter and
+   * a checksum — so the exception here is "this one name accepts bytes and forgets them", which is
+   * the whole semantics of the device.
    *
    * THE CHECKSUM IS WHY IT IS NOT A NO-OP: `F_SINK` hashes what it is given, so a sink that
    * ignored its buffer would be visible as one (`src/kernel/files.mjs`). */
@@ -752,8 +750,8 @@ function msOfNs(lo, hi) {
 }
 
 /**
- * utimes(path, atime_ns, mtime_ns) -> 0. The VFS has journalled and replayed `OP.UTIMES` since M2a;
- * this is the route to it.
+ * utimes(path, atime_ns, mtime_ns) -> 0. The route to the VFS's `OP.UTIMES`, which it journals and
+ * replays.
  *
  * EACH REFUSAL, SEPARATELY: ENOENT a path with a missing component · EROFS a read-only mount, which
  * `metaOp` decides before the filesystem is asked, and `SynthFS` refuses a second time on its own
@@ -1038,7 +1036,7 @@ HANDLERS.ioctl = (p, k) => {
 };
 
 /* ----------------------------------------------------------------------------------------------
-   M7: the window calls. A WINDOW IS A FILE DESCRIPTION, so there are only three of them — creating
+   The window calls. A WINDOW IS A FILE DESCRIPTION, so there are only three of them — creating
    one, destroying one, and changing a field. Everything a window SAYS travels back through
    `read(2)` on the fd, and everything it SHOWS goes out through `write(2)`.
    ---------------------------------------------------------------------------------------------- */
@@ -1155,7 +1153,8 @@ HANDLERS.win_set = (p, k) => {
     k.post({ t: "win-modal", win: d.win.id, scope, mode });
     return 0;
   }
-  /* M14's two. THE RULES LIVE IN `WinMgr`, for the reason the modality rules do: this file reads
+  /* THE SHOW STATE AND THE ROLE. THE RULES LIVE IN `WinMgr`, for the reason the modality rules
+   * do: this file reads
    * registers and that one owns the window table. Both answer the state or role they SETTLED ON
    * rather than 0, because neither is always the one asked for — restoring a minimized window
    * gives back what it was, which is `SW_RESTORE` and what a taskbar button needs. */
@@ -1165,7 +1164,7 @@ HANDLERS.win_set = (p, k) => {
   if (what === WIN_SET_ROLE) {
     return k.wins.setRole(d.win, p.ctl[A2] | 0);
   }
-  /* M19's cursor, and the rules live in `WinMgr` for M14's two reasons again: the bound is
+  /* THE CURSOR, and the rules live in `WinMgr` for the two selectors' reasons again: the bound is
    * `WCUR_MAX`, which that file names, so a `want <= 7` written here would be the second copy of a
    * closed enum (constraint 234). 0 and not the value set — unlike the two above it, a cursor is
    * always the one asked for, because the kernel refuses every other value. */
@@ -1279,8 +1278,7 @@ HANDLERS.win_draw = (p, k) => {
    *
    * BUILT DURING VALIDATION AND NOT AFTER IT, because resolving the fd IS the validation: there is
    * no cheaper way to learn that fd 7 holds a whole bitmap than to decode the bitmap fd 7 holds.
-   * Null until the first blit, so a batch with no image allocates nothing — which is every batch
-   * every program sent before M23.
+   * Null until the first blit, so a batch with no image allocates nothing.
    *
    * NOT A COPY, WHICH IS THE OPPOSITE OF `WinMgr.draw`'S RULE FOR THE REGION, and the difference is
    * where the bytes live. The region is the CALLER'S SAB, which the caller may overwrite the
@@ -1426,7 +1424,7 @@ HANDLERS.win_menu = (p, k) => {
 };
 
 /* ----------------------------------------------------------------------------------------------
-   M10: the typed data object. FIVE CALLS — create, set, get, offer, open — and the two gestures a
+   The typed data object. FIVE CALLS — create, set, get, offer, open — and the two gestures a
    desktop is made of are both built from them: the clipboard is `offer` to one destination and
    `open` from it, and a drag is `offer` to the other (`src/kernel/dataobj.mjs`, constraint 240).
 
@@ -1588,18 +1586,16 @@ function pollOne(p, fd, events) {
     if (d.pty.writable(isMaster)) revents |= POLLOUT;
     if (isMaster ? d.pty.slaves === 0 : d.pty.masters === 0) revents |= POLLHUP;
   } else if (d.kind === F_WIN) {
-    // The row that makes a window waitable alongside a pty and a pipe (constraint 42). It survived
-    // M4a's console being replaced by `win_create` unchanged, which is the one decision M4a's
-    // special case was carrying.
+    // The row that makes a window waitable alongside a pty and a pipe (constraint 42).
     if (d.win.readable()) revents |= POLLIN;
     if (d.win.writable()) revents |= POLLOUT;
     if (d.win.hungUp()) revents |= POLLHUP;
   } else if (d.kind === F_DATA) {
-    /* M10. A DATA OBJECT IS NOT POLLABLE, AND SAYING SO IS THE POINT. Its `read` and `write` are
+    /* A DATA OBJECT IS NOT POLLABLE, AND SAYING SO IS THE POINT. Its `read` and `write` are
      * -EINVAL by design (the bytes are reached by `dataobj_get`), so the fallback below — which
-     * reports a file as always ready — told a program the fd was readable and then refused every
-     * read: a poll-then-read loop spins instead of parking. A critic found it in the one case that
-     * makes it reachable, a program holding a clipboard fd and its window fd in one set.
+     * reports a file as always ready — would tell a program the fd was readable and then refuse
+     * every read: a poll-then-read loop spins instead of parking. It is reachable by a program
+     * holding a clipboard fd and its window fd in one set.
      *
      * POLLNVAL and not 0: 0 would make `poll` park on an fd nothing will ever make ready, and the
      * honest answer is "this fd cannot be waited on", which POSIX reports whether or not it was
@@ -1830,17 +1826,16 @@ HANDLERS.chdir = (p, k) => {
   if (!k.store || !k.store.vfs) return -EIO;
   const path = readPath(p);
   if (typeof path === "number") return path;
-  /* THROUGH `atPath`, WHICH IS WHAT `ls` ALREADY USES. This call was the one path handler left on
-   * `resolveMount`, which follows no link — and constraint 329's fix made `VFS.#lookup` throw
-   * `CrossMount` for ANY absolute symlink target, including one that never leaves the volume. So
-   * `cd` answered -EXDEV on a path `ls` listed happily. Measured at the prompt on the landing
-   * desktop, 2026-12-04:
+  /* THROUGH `atPath`, WHICH IS WHAT `ls` ALREADY USES, AND NOT `resolveMount`. `resolveMount`
+   * follows no link, and `VFS.#lookup` throws `CrossMount` for ANY absolute symlink target —
+   * including one that never leaves the volume (constraint 329) — so on `resolveMount` this call
+   * answers -EXDEV on a path `ls` lists happily:
    *
    *     ~$ ls ~/Desktop/Home       Desktop/  bin/  icons/  include/  lib/  share/  skel/
    *     ~$ cd ~/Desktop/Home       cd: /home/nchafy/Desktop/Home: EXDEV
    *
-   * `Home` and `Computer` are `SKEL_LINKS` symlinks whose targets are both on dev 1, so NOTHING
-   * about this was a cross-device gesture. */
+   * `Home` and `Computer` are `SKEL_LINKS` symlinks whose targets are both on dev 1, so no such
+   * gesture is cross-device. */
   const walked = atPath(p, k, path, (mount, rel) => {
     /* THE TYPE FIRST, THEN THE PERMISSION. Asking for `wantX` in one call makes the VFS check the
      * execute bit on whatever is there, so `chdir("/tmp/notes.txt")` answers EACCES and the
@@ -1878,7 +1873,7 @@ function envNameErrno(name) {
 }
 
 /**
- * env_get(name) -> the value's length in r0, the value in the BYTE REGION. M27.
+ * env_get(name) -> the value's length in r0, the value in the BYTE REGION.
  *
  * A byte region and not a register, for `readlink`'s reason: a value is not an integer, and a
  * process may hold only integers plus whatever it copies out of its own region (constraint 15).
@@ -1902,7 +1897,7 @@ HANDLERS.env_get = (p) => {
 };
 
 /**
- * env_set(flags, name NUL value) -> 0. M27.
+ * env_set(flags, name NUL value) -> 0.
  *
  * `a0` carries `ENV_REMOVE` and nothing else: with the bit set the name is removed and the value is
  * ignored, without it the pair is stored. A flag rather than a third call, because the two differ

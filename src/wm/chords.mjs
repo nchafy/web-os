@@ -1,4 +1,4 @@
-// M22: A14's substitute-chord table. ONE DEFINITION, read by the menus that LABEL a chord and by
+// A14's substitute-chord table. ONE DEFINITION, read by the menus that LABEL a chord and by
 // the dispatcher that LISTENS for it.
 //
 // ## Why there is a substitute at all

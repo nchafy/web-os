@@ -51,7 +51,7 @@ body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospac
  *   PROOF 3  drag: A CROSS-WINDOW DRAG WITH CTRL HELD REPORTS `DOBJ_EFFECT_COPY` WITH THE SOURCE
  *            STILL PRESENT, and a PLAIN drag between two session-tree windows reports
  *            `DOBJ_EFFECT_MOVE` with the source gone AND IN THE BIN with its record. Both halves,
- *            because the shipped rule diverges from the row's wording and the divergence is the
+ *            because the rule diverges from the row's wording and the divergence is the
  *            Bin's: a MOVE source cannot verify the collection (constraint 245), so the original
  *            goes to the Bin rather than to `unlink` — no Bin, no safe move. A THIRD drag onto a
  *            name the target already holds is refused EEXIST, which is `--paste-clobbers` reaching
@@ -216,7 +216,7 @@ const MOVE_ME = 'move-me.txt'
 /** ONE ROW THE TARGET ALREADY HOLDS, AND IT IS NOT DECORATION. `src/bin/files.mjs` REFUSES an
  *  empty directory named on the command line and exits — "the only honest place for the message is
  *  stdout and the only honest outcome is an exit", because there is no window yet to say it in — so
- *  a drop target staged empty never surfaces at all. Measured: the first run of this page died with
+ *  a drop target staged empty never surfaces at all and the page dies with
  *  `the files window on .../dst never surfaced`. Nothing below drags or asserts this row; it exists
  *  so the target is a window. */
 const DST_FILLER = 'already-here.txt'
@@ -249,12 +249,12 @@ const CTRL_TEXT = 'M21-COPIED-BY-A-CTRL-DRAG'
  * WHAT THE SOURCE IS REWRITTEN TO BETWEEN THE FIRST DROP AND THE SECOND, AND IT IS WHAT MAKES THE
  * OCCUPIED-NAME CLAUSE DISCRIMINATE.
  *
- * MEASURED, AND THE FIRST VERSION OF THIS PAGE GOT IT WRONG. Dragging the same row twice with the
- * same bytes left `theTargetsCopySurvivedTheSecondDrop` GREEN under `--paste-clobbers`: the second
- * drop really did replace the target's file, and the replacement was byte-identical — so a clause
- * claiming "the reader's copy survived" was an assertion over a constant, which inverts and fires
- * and verifies nothing (CLAUDE.md on `--prove-failure`). `landOne` re-reads the source path at DROP
- * time, so rewriting it here is what makes a clobber visible as bytes.
+ * MEASURED. Dragging the same row twice with the same bytes leaves
+ * `theTargetsCopySurvivedTheSecondDrop` GREEN under `--paste-clobbers`: the second drop really does
+ * replace the target's file and the replacement is byte-identical, so a clause claiming "the
+ * reader's copy survived" is an assertion over a constant, which inverts and fires and verifies
+ * nothing (CLAUDE.md on `--prove-failure`). `landOne` re-reads the source path at DROP time, so
+ * rewriting it here is what makes a clobber visible as bytes.
  */
 const CTRL2_TEXT = 'M21-THE-SOURCE-WAS-REWRITTEN-BEFORE-THE-SECOND-DROP'
 const MOVE_TEXT = 'M21-MOVED-BY-A-PLAIN-DRAG-INTO-THE-BIN'
@@ -314,10 +314,10 @@ const CHROME_MOD_CTRL = 2
  * THE WINDOW BOXES, CSS px, and the two side-by-side ones are the drag proof's whole fixture.
  *
  * `WinHost.#dragRelease` HIT-TESTS THE RELEASE with `#frameAt`, so a target the source OVERLAPS
- * takes no drop — and a press on a file row RAISES the source, which is exactly how M10's fixture
- * came to drop back onto its own window and fail five clauses about the receiver with nothing wrong
- * in the product. So the two are disjoint by construction and `dropUnder` below reads back which
- * element the point really found.
+ * takes no drop — and a press on a file row RAISES the source, so an overlapping fixture drops back
+ * onto its own window and fails every clause about the receiver with nothing wrong in the product.
+ * So the two are disjoint by construction and `dropUnder` below reads back which element the point
+ * really found.
  *
  * AT THE TOP-LEFT, which is M18's, M19's and M20's corner and is here for its MEASURED reason: a
  * dispatched mouse event carries a VIEWPORT coordinate, so a point past `innerWidth`/`innerHeight`
@@ -446,8 +446,8 @@ function listState (entry) {
 
 /** THE VIEWPORT BOUND, as ONE test every aim applies. `Input.dispatchMouseEvent` takes a VIEWPORT
  *  coordinate, so a point past `innerWidth` is delivered to nothing — no error, no event, and a page
- *  that waited for a repaint simply reports a red clause. That is what the first run of M18's page
- *  did, eleven times. A harness MUST fail when it cannot reach what it was pointed at. */
+ *  that waits for a repaint simply reports a red clause about a gesture that never happened. A
+ *  harness MUST fail when it cannot reach what it was pointed at. */
 function onScreen (at, what, where = '') {
   if (!at) throw new Error(`${what}: there is no measurable rect to aim at`)
   if (at.x < 0 || at.y < 0 || at.x >= window.innerWidth || at.y >= window.innerHeight) {
@@ -538,8 +538,8 @@ function aimPopupRow (shell, label, what) {
 
 /** WHICH ELEMENT A DROP POINT REALLY FINDS, as a word. M10's own reading, and it is here for the
  *  same reason: what decides where a release lands is the hit test and not a rectangle this page
- *  computed, so a fixture whose windows came to overlap says which frame it found instead of failing
- *  the clauses about the receiver. */
+ *  computed, so a fixture whose windows overlap says which frame it found instead of failing the
+ *  clauses about the receiver. */
 function elementAt (entry, at) {
   const el = document.elementFromPoint(at.x, at.y)
   if (!el) return 'nothing'
@@ -1455,7 +1455,7 @@ function proofRefuse (binRun, fs) {
    the source still present."
 
    AND THE OTHER HALF DIVERGES FROM THE ROW'S WORDING, WHICH IS WHY IT IS ASSERTED HERE. The row
-   says "without it, a move"; what shipped is "Ctrl → COPY; otherwise MOVE iff the row is inside the
+   says "without it, a move"; the rule is "Ctrl → COPY; otherwise MOVE iff the row is inside the
    session tree, else COPY" — because a MOVE source cannot verify the COLLECTION. The kernel reports
    an effect for a drop that QUEUED and not for one a target took (constraint 245), so the original
    goes TO THE BIN rather than to `unlink`, and the Bin is the session tree's: no Bin, no safe move.
@@ -1955,16 +1955,13 @@ async function main () {
   globalThis.M21.state = 'done'
   globalThis.M21.phase = 'rendered'
 }
-/* THE ENTRY POINT RUNS AT THE BOTTOM OF THIS MODULE, and that is not a style choice (constraint
- * 301).
- *
- * `main()` is called synchronously, and on the BARE URL it reaches `live()` before the first
- * `await` — so an entry point above `LIVE_PROGRAMS` hands `stageDesktop` an object literal that
- * reads that `const` while it is still in its temporal dead zone:
- * `Cannot access 'LIVE_PROGRAMS' before initialization`, in BOTH engines. That is M17's bill, paid
- * once: the registered suite loads `?proofs=1`, whose branch of `main()` touches nothing live until
- * long after the module has evaluated, so the thing a reader opens was the one path with no check
- * on it at all. */
+/* THE ENTRY POINT IS BELOW EVERY DECLARATION, which is the only position in which it cannot be in a
+ * temporal dead zone (constraint 301). `main()` is called synchronously and on the BARE URL reaches
+ * `live()` before the first `await`, so an entry point above `LIVE_PROGRAMS` hands `stageDesktop` an
+ * object literal that reads that `const` too early:
+ * `Cannot access 'LIVE_PROGRAMS' before initialization`, in BOTH engines — while the suite, which
+ * loads `?proofs=1`, stays green. `node --check` parses and does not execute, so
+ * `scripts/check_pages.py` cannot catch it (constraint 288). */
 if (requireIsolation(globalThis.M21, say, out)) {
   main().catch((e) => {
     globalThis.M21.state = 'error'

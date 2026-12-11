@@ -93,7 +93,7 @@ import {
  * copy came to be absent from every other.
  * THE PROOFS PATH BOOTS ITS OWN BARE HOST: its clauses are measured against two fixture windows on
  * an empty desktop, and a taskbar reserving a strip under them would be a different desktop. */
-import { stageDesktop, place, PROGRAMS, DESKTOP_HELP } from '/www/shell.mjs'
+import { stageDesktop, place, PROGRAMS, DESKTOP_HELP, requireIsolation } from '/www/shell.mjs'
 
 const out = document.getElementById('log')
 const desktop = document.getElementById('desktop')
@@ -664,9 +664,9 @@ function listState (entry) {
  *
  * THE VIEWPORT BOUND IS THE HARNESS-HONESTY HALF, and it is a measurement rather than caution.
  * `Input.dispatchMouseEvent` takes a viewport coordinate, so a point past `innerWidth` is delivered
- * to nothing — no error, no event, and a page that waited for a repaint simply reports a red clause.
- * That is what the first run of M18's page did, eleven times. A harness must fail when it cannot
- * reach what it was pointed at.
+ * to nothing — no error, no event, and a page that waits for a repaint simply reports a red clause
+ * about a gesture that never happened. A harness must fail when it cannot reach what it was pointed
+ * at.
  */
 function viewportPoint (entry, xCss, yCss, what) {
   const r = entry.surface.el.getBoundingClientRect()
@@ -1199,9 +1199,9 @@ function proofCells (run) {
   cells.aFileHasBothCells = STAMP_RE.test(String((drawn['a.txt'] || {}).date || ''))
     && KB_RE.test(String((drawn['a.txt'] || {}).size || ''))
 
-  /* THE `lstat` WAS PAID FOR EVERY ROW, DIRECTORIES INCLUDED — the program's own count, which is
-   * the call that used to sit inside `if (!dir)`. `--no-dir-stat` drops `dirStats` to 0 and empties
-   * the folder date cells, and those two clauses are the whole of what it turns. */
+  /* THE `lstat` WAS PAID FOR EVERY ROW, DIRECTORIES INCLUDED — the program's own count, and the
+   * call must not sit inside `if (!dir)`. `--no-dir-stat` drops `dirStats` to 0 and empties the
+   * folder date cells, and those two clauses are the whole of what it turns. */
   cells.everyRowWasStatted = account.stats === ROW_COUNT && account.dirStats === DIRS.length
     && DIRS.every((d) => byName[d] && byName[d].statted === true && byName[d].mtimeMs > 0)
 
@@ -1799,26 +1799,14 @@ async function main () {
   globalThis.M19.state = 'done'
   globalThis.M19.phase = 'rendered'
 }
-/* THE ENTRY POINT RUNS AT THE BOTTOM OF THIS MODULE, and that is not a style choice (constraint
- * 301).
- *
- * `main()` is called synchronously, and on the BARE URL it reaches `live()` before the first
- * `await` — so an entry point above `LIVE_PROGRAMS` hands `stageDesktop` an object literal that
- * reads that `const` while it is still in its temporal dead zone:
- * `Cannot access 'LIVE_PROGRAMS' before initialization`, in BOTH engines. That is M17's bill, paid
- * once: the registered suite loads `?proofs=1`, whose branch of `main()` touches nothing live until
- * long after the module has evaluated, so the thing a reader opens was the one path with no check
- * on it at all.
- *
- * Below every declaration is the only position where a module's entry point cannot be in a dead
- * zone, so it is the position it keeps. */
-if (self.crossOriginIsolated !== true || typeof SharedArrayBuffer !== 'function') {
-  globalThis.M19.state = 'aborted'
-  globalThis.M19.why = 'crossOriginIsolated === ' + self.crossOriginIsolated
-    + '; SharedArrayBuffer is ' + typeof SharedArrayBuffer + '. No kernel, no process, no surface.'
-  out.className = 'bad'
-  say(globalThis.M19.why)
-} else {
+/* THE ENTRY POINT IS BELOW EVERY DECLARATION, which is the only position in which it cannot be in a
+ * temporal dead zone (constraint 301). `main()` is called synchronously and on the BARE URL reaches
+ * `live()` before the first `await`, so an entry point above `LIVE_PROGRAMS` hands `stageDesktop` an
+ * object literal that reads that `const` too early:
+ * `Cannot access 'LIVE_PROGRAMS' before initialization`, in BOTH engines — while the suite, which
+ * loads `?proofs=1`, stays green. `node --check` parses and does not execute, so
+ * `scripts/check_pages.py` cannot catch it (constraint 288). */
+if (requireIsolation(globalThis.M19, say, out)) {
   main().catch((e) => {
     globalThis.M19.state = 'error'
     /* THE MESSAGE AND THE STACK, in that order, because `e.stack` ALONE LOSES THE MESSAGE IN

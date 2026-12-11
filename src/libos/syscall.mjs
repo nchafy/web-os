@@ -481,7 +481,7 @@ export function realpath(path) {
 }
 
 /**
- * M27. The environment, which lives in the KERNEL keyed by pid (constraint 15) and reaches a child
+ * The environment, which lives in the KERNEL keyed by pid (constraint 15) and reaches a child
  * as a COPY taken at spawn.
  *
  * THE STRING OR A NEGATIVE ERRNO, which is `readlink`'s and `realpath`'s convention on this side.
@@ -705,7 +705,7 @@ export function poll(fds, timeoutMs = -1) {
   };
 }
 
-/* M7's window calls. A WINDOW IS A FILE DESCRIPTION: there is no `win_read` and no `win_poll`,
+/* The window calls. A WINDOW IS A FILE DESCRIPTION: there is no `win_read` and no `win_poll`,
    because `read` and `poll` already work on the fd `winCreate` returns. */
 
 /** win_create({title, w, h, owner, x, y}) -> {fd, win}, or a negative errno. TWO RETURNS: the fd
@@ -744,7 +744,7 @@ export function winSetBox(fd, box) {
   return syscall(SYS_win_set, fd, WIN_SET_BOX, box.x | 0, box.y | 0, box.w | 0, box.h | 0);
 }
 
-/** M9. The two axes of an owned window: `scope` is WHICH windows this one affects and `mode` is
+/** The two axes of an owned window: `scope` is WHICH windows this one affects and `mode` is
  *  WHAT happens to them. A window with no owner may only be system-modal or nothing, because both
  *  of the other scopes are defined by walking the owner chain. */
 export function winSetModal(fd, scope, mode) {
@@ -758,7 +758,7 @@ export function winRaise(fd) {
 }
 
 /**
- * M14. Ask for a SHOW STATE — normal, minimized, maximized, snapped left or right. Returns the
+ * Ask for a SHOW STATE — normal, minimized, maximized, snapped left or right. Returns the
  * state that was REACHED, which is not always the one asked for: restoring a minimized window
  * gives back what it was, so a window minimized while maximized comes back maximized (Win32's
  * `SW_RESTORE`). A caller that assumed its own argument would be wrong on the case a user hits
@@ -771,7 +771,7 @@ export function winSetState(fd, state) {
   return syscall(SYS_win_set, fd, WIN_SET_STATE, state | 0);
 }
 
-/** M14. Ask to BE something to the shell: an ordinary window, or the desktop. -EBUSY if another
+/** Ask to BE something to the shell: an ordinary window, or the desktop. -EBUSY if another
  *  window already holds the desktop role, -EINVAL for an owned window — the owner chain exists so
  *  a dialog rides above its owner, and the desktop is the one window nothing may ride above. */
 export function winSetRole(fd, role) {
@@ -779,7 +779,7 @@ export function winSetRole(fd, role) {
 }
 
 /**
- * M14. Publish this window's rows for the shell to draw: desktop icons, start-menu entries, or a
+ * Publish this window's rows for the shell to draw: desktop icons, start-menu entries, or a
  * jump list, by the `WITEM_*` flag on each row. Returns how many rows the kernel now holds.
  *
  * THE LIST IS REPLACED WHOLE and `[]` withdraws it, which is what a program shutting down owes: a
@@ -796,7 +796,7 @@ export function winItems(fd, items = []) {
 }
 
 /**
- * M20. Raise a context menu on this window at `x`, `y`. Returns the row count, or a negative errno.
+ * Raise a context menu on this window at `x`, `y`. Returns the row count, or a negative errno.
  *
  * `x`/`y` ARE SURFACE px — the unit the `WEV_POINTER` that asked for the menu already carried
  * (constraint 223), not the device px `winSurface` takes. Neither is bounded here or kernel-side:
@@ -852,9 +852,9 @@ export function winRead(fd, max = 32) {
   return decodeWinEvents(bytes, n);
 }
 
-/* M10's data-object calls. A TYPED PAYLOAD AND NOT A BYTE BLOB: `dataobj_get` takes the format it
+/* The data-object calls. A TYPED PAYLOAD AND NOT A BYTE BLOB: `dataobj_get` takes the format it
    wants and is REFUSED by name for one the object never offered, which is the whole difference
-   between this and the `clipboard_read` it replaces (constraint 240). */
+   between this and an untyped clipboard call (constraint 240). */
 
 /** dataobj_create(formats) -> {fd, offer}, or a negative errno. `formats` is a LIST OF FORMAT IDS
  *  and the mask is built here through `src/abi.mjs`'s one packing, so no program writes a bit
@@ -883,10 +883,9 @@ export function dataobjSet(fd, format, bytes) {
     if (r < 0) {
       /* AND A REFUSAL MID-PAYLOAD LEAVES NOTHING BEHIND IT. `src/abi.mjs` promises that an object
        * nothing can carry is a REFUSAL and not a short count — "the formats are a SET and a
-       * half-written image is not a smaller image" — and this loop was the one place that promise
-       * could be broken: sixteen 64 KiB chunks accepted and the seventeenth refused -EFBIG left a
-       * truncated bitmap readable under a format a receiver trusts. A critic found it while it was
-       * still latent, because every program here frees the object on a refusal.
+       * half-written image is not a smaller image" — and this loop is the one place that promise
+       * can be broken: sixteen 64 KiB chunks accepted and the seventeenth refused -EFBIG would
+       * leave a truncated bitmap readable under a format a receiver trusts.
        *
        * The format is REPLACED WITH ZERO BYTES rather than left: "present and empty" is a state
        * `dataobj_get` already distinguishes from absent, and it cannot be mistaken for an image. A

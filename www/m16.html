@@ -283,7 +283,7 @@ function gripAt (entry, name = 'se') {
 }
 
 /**
- * DRAG A REAL RESIZE GRIP, which nothing in this project had ever driven before M16.
+ * DRAG A REAL RESIZE GRIP.
  *
  * The gesture takes a pointer capture on the grip and then runs on `document` listeners
  * (`src/wm/window.mjs`), and the capture MAY THROW (constraint 175) — so the gesture's own
@@ -699,8 +699,7 @@ async function proofProc (k, host, pids) {
    * got right.
    *
    * `width`/`height` AND NOT `w`/`h`: a `DOMRect` has no `w` field, so `roundBox` over one reads
-   * `null` — which is how the first run of this proof reported a drag that had plainly happened as
-   * "not underway". */
+   * `null`, and a drag that plainly happened reports as "not underway". */
   const r = files.win.el.getBoundingClientRect()
   const heldRect = { x: Math.round(r.left), y: Math.round(r.top),
     w: Math.round(r.width), h: Math.round(r.height) }
@@ -1132,11 +1131,10 @@ async function live () {
   await spawnProgram(k, IMGVIEW, ['imgview', '-f', LOGO])
   const row = await spawnProgram(k, TERM, ['term', '--ceiling', '3600000'])
   await until(() => host.frames.size >= 3, 15000)
-  /* OUT OF EACH OTHER'S WAY, AND `Terminal` IS ITS TITLE AND NOT `term`. The first version of this
-   * matched `term`, found nothing, and left the terminal where the kernel's cascade had put it —
-   * on top of the file manager's bottom-right corner, which is exactly where a reader reaches for
-   * a resize grip. `bench/m16-resize/probe.py` reported the grip as undrivable for that reason and
-   * nothing else, which is what the probe is for. */
+  /* OUT OF EACH OTHER'S WAY, AND `Terminal` IS ITS TITLE AND NOT `term`. A match on `term` finds
+   * nothing and leaves the terminal where the kernel's cascade put it — on top of the file
+   * manager's bottom-right corner, which is exactly where a reader reaches for a resize grip, and
+   * `bench/m16-resize/probe.py` then reports the grip as undrivable. */
   for (const [title, box] of [
     ['files', { x: 20, y: 20, w: 460, h: 320 }],
     ['imgview', { x: 500, y: 20, w: 320, h: 300 }],

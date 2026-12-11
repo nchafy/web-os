@@ -26,10 +26,10 @@ import {
 import * as std from "./std.mjs";
 import * as shlex from "./shlex.mjs";
 import * as deb from "./deb.mjs";
-/** M6. The realm strip, run before any program text is evaluated. Constraints 41 and 53. */
+/** The realm strip, run before any program text is evaluated. Constraints 41 and 53. */
 import { lockdown } from "./lockdown.mjs";
 
-/** M2's file API, as one object on `env.fs`. Grouped rather than spread across nineteen more keys
+/** The file API, as one object on `env.fs`. Grouped rather than spread across nineteen more keys
  *  because constraint 15's seam is asserted by ENUMERATING what a program was handed: every value
  *  here is a function. `PROC`, `TTY`, `STD` and `SHLEX` below are grouped for the same reason. */
 const FS = Object.freeze({
@@ -38,12 +38,12 @@ const FS = Object.freeze({
   rename, readlink, realpath, readdir, statfs, dup, dup2, chdir, utimes, utimesNow,
 });
 
-/** M4's process and IPC calls, on `env.proc`. `spawn` + `pipe2` + `setpgid` is the whole of process
+/** The process and IPC calls, on `env.proc`. `spawn` + `pipe2` + `setpgid` is the whole of process
  *  creation; there is no `fork` (constraint 20). */
 const PROC = Object.freeze({
   pipe2, spawn, waitpid, kill, sigaction, setpgid, setsid, getpgid, getppid, exit,
   nanosleep,
-  /* M27. THE ENVIRONMENT IS HERE AND NOT ON `env.fs`, because it is a process attribute and not a
+  /* THE ENVIRONMENT IS HERE AND NOT ON `env.fs`, because it is a process attribute and not a
    * filesystem one: it lives in the process table keyed by pid, it touches no storage, and `spawn`
    * — three lines above — is what copies it into a child. POSIX puts `getenv` in stdlib rather than
    * in `unistd`'s file calls for the same reason. `/proc/<pid>/environ` is a READER of it and does
@@ -51,7 +51,7 @@ const PROC = Object.freeze({
   envGet, envSet, envUnset,
 });
 
-/** M4b's terminal and wait calls, on `env.tty`. */
+/** The terminal and wait calls, on `env.tty`. */
 const TTY = Object.freeze({
   ptyOpen, get: ttyGet, set: ttySet,
   winsizeGet: ttyWinsizeGet, winsizeSet: ttyWinsizeSet,
@@ -59,41 +59,41 @@ const TTY = Object.freeze({
   poll,
 });
 
-/** M7's window calls, on `env.win`. `read` is here as well as on `env.fs` because a window read
+/** The window calls, on `env.win`. `read` is here as well as on `env.fs` because a window read
  *  returns RECORDS: the same syscall, with the one decoder (`src/abi.mjs`) attached. */
 const WIN = Object.freeze({
   create: winCreate, destroy: winDestroy,
   setTitle: winSetTitle, setBox: winSetBox,
   read: winRead,
-  // M8. `surface` asks the KERNEL to allocate one; `draw` sends a display list. A program is never
+  // `surface` asks the KERNEL to allocate one; `draw` sends a display list. A program is never
   // handed a canvas — see `docs/DECISIONS.md` D31 and constraint 219.
   surface: winSurface, draw: winDraw,
-  // M9. The kernel owns the stack, so raising is a call and modality is enforced rather than drawn.
+  // The kernel owns the stack, so raising is a call and modality is enforced rather than drawn.
   setModal: winSetModal, raise: winRaise,
-  /* M14. What the SHELL does with this window: its show state, its role, and the rows it
+  /* What the SHELL does with this window: its show state, its role, and the rows it
    * publishes for a desktop, a start menu or a jump list. `setState` answers the state it
    * REACHED — restoring a minimized window gives back what it was. */
   setState: winSetState, setRole: winSetRole, items: winItems,
-  /* M20. The menu a process RAISES, at a point, as against the rows it PUBLISHES for the shell to
+  /* The menu a process RAISES, at a point, as against the rows it PUBLISHES for the shell to
    * keep. `menu` is transient and `items` is standing, which is why they are two calls over one
    * record: a popup a program could withdraw would be a popup nobody had chosen from yet. */
   menu: winMenu,
 });
 
 /**
- * M10's typed clipboard and drag-and-drop, on `env.data`. FIVE CALLS and one object: the clipboard
- * is `toClipboard` plus `open(DOBJ_WHERE_CLIPBOARD)`, and a drag is `drag` plus
+ * The typed clipboard and drag-and-drop, on `env.data`. FIVE CALLS and one object: the clipboard is
+ * `toClipboard` plus `open(DOBJ_WHERE_CLIPBOARD)`, and a drag is `drag` plus
  * `open(DOBJ_WHERE_DROP)` — the same payload published to two places (constraint 240).
  *
- * `clipboard_read`/`clipboard_write` are NOT here. They took bytes with no format tag, which left a
- * receiver unable to tell a pasted PNG from pasted UTF-8; that is the defect this group replaces.
+ * THERE IS NO UNTYPED CLIPBOARD CALL, and adding one is constraint 240's defect: bytes with no
+ * format tag leave a receiver unable to tell a pasted PNG from pasted UTF-8.
  */
 const DATA = Object.freeze({
   create: dataobjCreate, set: dataobjSet, get: dataobjGet,
   toClipboard: dataobjToClipboard, drag: dataobjDrag, open: dataobjOpen,
 });
 
-/** M5's two libraries. A module namespace object is non-writable per property but NOT frozen, so a
+/** The two libraries. A module namespace object is non-writable per property but NOT frozen, so a
  *  program could add to the object every later program in this worker then sees. */
 const STD = Object.freeze({ ...std });
 const SHLEX = Object.freeze({ ...shlex });
@@ -119,7 +119,7 @@ let pid = 0;
 let myIndex = 0;
 let program = null;
 let clock = null;
-/** M6's report on this realm. Carried in `ready` and in every result, because a check that could
+/** The report on this realm. Carried in `ready` and in every result, because a check that could
  *  only assert "the call failed" cannot tell a stripped realm from a broken one. */
 let realm = null;
 /** The process's own argv, from its spawn: a page driving several different programs against one

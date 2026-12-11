@@ -119,11 +119,10 @@ export class Pty {
         if (this.fgPgid > 0 && K) K.signalGroup(this.fgPgid, sig);
         if (this.#on(ICANON)) this.line.clear();
         /* ECHO THE CONTROL CHARACTER AND END THE LINE, which is what puts the next prompt on a
-         * fresh one. This branch consumed the byte and echoed NOTHING, so the half-typed line stayed
-         * on screen with the cursor still after it and `sh`'s new prompt was appended to the text
-         * the reader had just abandoned. Reported from a real session as `~$ ;sl~$ ls~$ ls` — three
-         * prompts and two dead fragments on one line, which reads as a corrupted terminal rather
-         * than as a cancelled command.
+         * fresh one. Consume the byte and echo nothing and the half-typed line stays on screen with
+         * the cursor still after it, so `sh`'s new prompt is appended to the text the reader just
+         * abandoned: `~$ ;sl~$ ls~$ ls`, three prompts and two dead fragments on one line, which
+         * reads as a corrupted terminal rather than as a cancelled command.
          *
          * THE LETTER IS DERIVED AND NOT A TABLE: a control byte's caret form is `^` + (b + 64), so
          * VINTR 3 is `^C`, VQUIT 28 is `^\` and VSUSP 26 is `^Z` — one expression that cannot

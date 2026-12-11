@@ -60,7 +60,7 @@ const PID_FILES = {
   cwd: (slot) => `${slot.cwd}\n`,
 
   /**
-   * M27. `NAME=VALUE\0` per entry, NUL-SEPARATED AS LINUX'S IS — not newline-separated, because a
+   * `NAME=VALUE\0` per entry, NUL-SEPARATED AS LINUX'S IS — not newline-separated, because a
    * value may legally contain a newline and could then not be told from the next entry.
    *
    * IT IS THE ONLY ROUTE TO THE WHOLE ENVIRONMENT, and that is deliberate rather than a gap:
@@ -108,7 +108,7 @@ function winLines(win, slot, mgr) {
     `children:\t${win.children.join(",")}`,
     `box:\t${win.box.x},${win.box.y},${win.box.w},${win.box.h}`,
     `cells:\t${win.cols}x${win.rows}`,
-    // M16. THE GRANTED SURFACE AND THE MEASURED CLIENT BOX, both DEVICE px, with the ratio that
+    // THE GRANTED SURFACE AND THE MEASURED CLIENT BOX, both DEVICE px, with the ratio that
     // relates them to `box:` above. A process MUST be able to read back the geometry it was
     // granted in the unit it was granted in, without waiting for an event — and `-` against
     // `-1x-1` is the difference between a window that asked for no surface and one whose box has
@@ -124,27 +124,27 @@ function winLines(win, slot, mgr) {
     // tell a working window from a wedged one.
     `pending:\t${win.events.length / WEV_BYTES}`,
     `dropped:\t${win.stats.dropped}`,
-    // M16. Client events REPLACED at the tail instead of appended, and M17's wheel notches SUMMED
+    // Client events REPLACED at the tail instead of appended, and wheel notches SUMMED
     // into it. BESIDE `dropped:` because it is the overflow `dropped` cannot see: coalescing keeps
     // the ring drained, so a full ring never happens and a broken merge would move nothing here.
     // It counts records MERGED, so `queued:` below stays the count of events OFFERED — a coalesced
     // 300-notch stream reads `queued: 1`, `coalesced: 299`, `dropped: 0`, and an appending one
     // reads 300 / 0 / 44.
-    // M19's hovers join them, and the three share this field: a reader that needs one of them apart
+    // Hovers join them, and the three share this field: a reader that needs one of them apart
     // settles the other two first, which is why `bench/m19-hover/hover.html` waits for the geometry
     // to stop reporting before it drives a move.
     `coalesced:\t${win.stats.coalesced}`,
     `parked:\t${win.waitingReaders.length}`,
     `level:\t${win.level}`,
-    // M9. Input a modal blocked, so a program whose keys stopped arriving can tell that from a
+    // Input a modal blocked, so a program whose keys stopped arriving can tell that from a
     // keyboard that stopped working (constraint 226).
     `scope:\t${win.scope}`,
     `mode:\t${win.mode}`,
     `suppressed:\t${win.stats.suppressed}`,
-    // M19. The cursor this window asked for, as a `WCUR_*` number — the page's CSS keyword is
+    // The cursor this window asked for, as a `WCUR_*` number — the page's CSS keyword is
     // `WCUR_CSS[cursor]` and is not published, because the number is what the ABI defines.
     `cursor:\t${win.cursor}`,
-    // M19. `WPTR_LEAVE` records OFFERED to this window, BESIDE `suppressed:` because they are the
+    // `WPTR_LEAVE` records OFFERED to this window, BESIDE `suppressed:` because they are the
     // pair that says what a modal did: a leave is the one input record suppression exempts, so a
     // leave that reached a blocked window moves this and not that (see `WinMgr.feed`).
     `leaves:\t${win.stats.leaves}`,

@@ -214,8 +214,8 @@ async function runCell(k, { n, call, windowMs, payloadBytes, warmupCalls, hbObse
    * The kernel must refuse that spawn and name the CAP (constraint 17), and the cell must report
    * INVALID with that reason. The clamp in main() is what makes an over-cap request unreachable
    * by accident; this flag is what keeps the refusal path exercised rather than assumed, because
-   * the symptom of a refused spawn — children that never report ready — is identical to the
-   * starvation it was once misreported as. */
+   * the symptom of a refused spawn — children that never report ready — is identical to
+   * starvation. */
   const count = overCap ? PROC_CAP + 1 : n + (hbObserver ? 1 : 0)
   const spawned = await spawnAll(k, count)
   /* The cap before the clock. A refused spawn is reported as itself, and no `ready` message is
@@ -270,9 +270,9 @@ async function main() {
   /* THE CELL'S ARITHMETIC AGAINST THE HARD CAP, done here because this is where the observer is
    * decided. The observer is a real process and occupies a real slot, so the cell asks the kernel
    * for n + 1 — and at n = PROC_CAP that is one more than the table has, which the kernel refuses
-   * by design (constraint 17). Measured: `--n 128 --hb` asked for 129 against a cap of 128, three
-   * runs out of three, and the refusal surfaced as "kernel-starved-children: 128/129", a
-   * diagnosis about yielding that was false.
+   * by design (constraint 17). Measured: `--n 128 --hb` asks for 129 against a cap of 128, three
+   * runs out of three, and the refusal surfaces as "kernel-starved-children: 128/129" — a
+   * diagnosis about yielding, and a false one.
    *
    * N is clamped, never the observer: N is what every figure is labelled with, and dropping the
    * instrumentation the caller asked for would leave the heartbeat distribution unmeasured with

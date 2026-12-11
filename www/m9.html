@@ -166,13 +166,12 @@ function keyTarget (entry) {
 }
 
 /**
- * HOW THE EDITOR'S DOCUMENT WINDOW IS FOUND, and it is the SAVE DESTINATION and no longer a word.
+ * HOW THE EDITOR'S DOCUMENT WINDOW IS FOUND, and it is the SAVE DESTINATION and not a word.
  *
- * It was `'notes'`, matching a hard-coded `editor — notes` caption. The caption is now
- * `editor — <savePath>`, with a `*` in front of the path while the document is modified — which is
- * where a reader learns which file they are in and whether it is saved, and is what replaced the
- * two lines of help text this program used to print on its own screen. With no operand the
- * destination is `std.sessionDir`'s directory plus `DEFAULT_NAME`, so this is the leaf of it.
+ * The caption is `editor — <savePath>`, with a `*` in front of the path while the document is
+ * modified — which is where a reader learns which file they are in and whether it is saved. With no
+ * operand the destination is `std.sessionDir`'s directory plus `DEFAULT_NAME`, so this is the leaf
+ * of it.
  *
  * A LEAF AND NOT A WHOLE PATH, because `sessionDir` falls back to the read-only base when there is
  * no session tree and the directory then differs; the leaf does not. It is still unique among this
@@ -255,12 +254,12 @@ async function pStacking (boot) {
 
     /* ---- A WINDOW CREATED AFTER A CLICK IS ON TOP OF IT ------------------------------------
      *
-     * MEASURED HERE BECAUSE THE PAGE IS THE ONLY PLACE IT IS VISIBLE. `create` put the new id on
-     * the kernel's stack and posted no order, so the kernel was right and the screen was wrong:
-     * `winhost` assigns a `z-index` only when it RENDERS an order, so a window that had been
-     * raised carried one and a window created afterwards carried none — and the new window painted
-     * behind it. The raises above have just given three windows a `z-index`, which is exactly the
-     * state that made it visible (constraint 230).
+     * MEASURED HERE BECAUSE THE PAGE IS THE ONLY PLACE IT IS VISIBLE. A `create` that puts the
+     * new id on the kernel's stack and posts no order leaves the kernel right and the screen wrong:
+     * `winhost` assigns a `z-index` only when it RENDERS an order, so a raised window carries one,
+     * a window created afterwards carries none, and the new window paints behind it. The raises
+     * above have just given three windows a `z-index`, which is the state that makes it visible
+     * (constraint 230).
      */
     const late = await spawnProgram(s.k, WINOPEN, ['winopen', '-n', '1', '-c', '40000'])
     ev.latePid = late.pid
@@ -655,10 +654,10 @@ async function pScope (boot) {
      * was closing the tab. End Process is offered on a system-modal blocker's own frame for as long
      * as it holds that scope (constraint 236).
      */
-    /* THE WAIT IS FOR THE FRAME AND THEN FOR THE SCOPE, and the first version waited for
-     * neither: "the editor is blocked" was ALREADY TRUE from the app-modal dialog, so `until`
-     * returned at once and everything below read a window that did not exist yet. A wait whose
-     * condition already holds measures nothing (constraint 214's shape). */
+    /* THE WAIT IS FOR THE FRAME AND THEN FOR THE SCOPE, AND NEITHER MAY BE SKIPPED. "The editor is
+     * blocked" is ALREADY TRUE from the app-modal dialog, so a wait on that returns at once and
+     * everything below reads a window that does not exist yet. A wait whose condition already holds
+     * measures nothing (constraint 214's shape). */
     const framesBefore = s.host.frames.size
     const sys = await spawnProgram(s.k, WINOPEN, ['winopen', '-S', '-n', '1', '-c', '40000'])
     ev.sysPid = sys.pid

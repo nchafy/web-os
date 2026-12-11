@@ -69,7 +69,7 @@ function makeSession(env) {
     jobs: [],
     nextJob: 1,
     cwd: "/",
-    /* M27: THE KERNEL'S ENVIRONMENT FIRST, then this shell's own default. `envp` is the spawn
+    /* THE KERNEL'S ENVIRONMENT FIRST, then this shell's own default. `envp` is the spawn
      * message's and is `{}` for every process — `encodeSpawnRequest` carries no such field — so it
      * is kept only as the page's override and the kernel is what a child actually inherits. A shell
      * started by a shell that `export`ed HOME lands in that HOME. */
@@ -108,7 +108,7 @@ function lookupVar(sh, name) {
   if (name === "!") return String(sh.lastBg);
   const v = sh.vars[name];
   if (v !== undefined) return String(v);
-  /* M27. A MISS FALLS THROUGH TO THE KERNEL'S ENVIRONMENT, which is what makes an INHERITED
+  /* A MISS FALLS THROUGH TO THE KERNEL'S ENVIRONMENT, which is what makes an INHERITED
    * variable expand in a child shell. `spawn` copies the parent's map, so a `sh` started by a `sh`
    * that exported `FOO` holds `FOO` in the kernel and nothing in `sh.vars` — without this, `$FOO`
    * would expand to the empty string in the child and the inheritance would be invisible to the
@@ -316,7 +316,7 @@ const BUILTINS = {
   },
 
   /**
-   * `export NAME=VALUE`. M27: IT NOW REACHES A CHILD, which is the whole gap this closed.
+   * `export NAME=VALUE`, AND IT REACHES A CHILD.
    *
    * It writes the KERNEL's environment and mirrors into `sh.vars`. Both, and the order matters:
    * the kernel is the one that a spawned child inherits a copy of (`spawn` copies the parent's
@@ -705,7 +705,7 @@ function runBuiltinStage(sh, stage, words) {
 }
 
 /** Run one line of input. Returns the status, and never throws for anything a user can type. */
-export function runLine(sh, line) {
+function runLine(sh, line) {
   const env = sh.env;
   if (!line.trim()) return sh.status;
   let parsed;

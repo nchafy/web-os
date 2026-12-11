@@ -1,5 +1,5 @@
-// M6. The realm a program is evaluated in, with everything that is not the syscall channel taken
-// out of it. Constraints 41 and 53.
+// The realm a program is evaluated in, with everything that is not the syscall channel taken out of
+// it. Constraints 41 and 53.
 //
 // IT IS HARDENING, NOT A SECURITY BOUNDARY. A reference that was never handed out cannot be
 // recovered, but nothing here stops the FIRST-party author of a program from doing anything the

@@ -2,49 +2,45 @@
 //
 // The contract this program is written against is in src/bin/true.mjs.
 //
-// THIS IS M14's HEADLINE AS A PROGRAM YOU CAN RUN, and the thing it demonstrates is that the shell
-// is DATA from a process rather than a page's hard-coded list. It opens one window, takes the
-// `WROLE_DOCK` role, reads the filesystem, and publishes what it found as rows: the programs in
-// `/usr/bin` flagged for the start menu, the jump lists, the tray and its pins. The page draws
-// those rows as menu entries, and when one is activated the kernel queues a `WEV_ITEM` on this
-// window's own fd — so this program decides what opening something means.
+// THE SHELL IS DATA FROM A PROCESS AND NOT A PAGE'S HARD-CODED LIST. This program opens one
+// window, takes the `WROLE_DOCK` role, reads the filesystem, and publishes what it found as rows:
+// the programs in `/usr/bin` flagged for the start menu, the jump lists, the tray and its pins. The
+// page draws those rows as menu entries, and when one is activated the kernel queues a `WEV_ITEM`
+// on this window's own fd — so this program decides what opening something means.
 //
 // WHY THAT DIVISION. A start-menu row needs a label and a picture the page can draw, and the page
 // cannot read a filesystem. The row is the seam: `docs/DECISIONS.md` D39.
 //
-// M25: THE DESKTOP'S ICONS ARE NO LONGER THIS PROGRAM'S, AND THE ROLE MOVED WITH THEM.
-// `files --desktop` holds `WROLE_DESKTOP` and draws `${sessionDir}/Desktop` onto a kernel-owned
-// surface with its own grid (D43). This process keeps `WROLE_DOCK` — EWMH's
-// `_NET_WM_WINDOW_TYPE_DOCK`, a window that exists to publish rows and renders nothing, which is
-// why `src/wm/aero.mjs` gives `.is-dock` `display: none` rather than an opacity. The two are
-// DIFFERENT EWMH TYPES on different clients and always were; sharing one role is what made the
-// switchover a conflict (see `MILESTONES.md` §M25).
+// THE DESKTOP'S ICONS ARE NOT THIS PROGRAM'S. `files --desktop` holds `WROLE_DESKTOP` and draws
+// `${sessionDir}/Desktop` onto a kernel-owned surface with its own grid (D43). This process holds
+// `WROLE_DOCK` — EWMH's `_NET_WM_WINDOW_TYPE_DOCK`, a window that exists to publish rows and
+// renders nothing, which is why `src/wm/aero.mjs` gives `.is-dock` `display: none` rather than an
+// opacity. They are DIFFERENT EWMH TYPES on different clients, and sharing one role makes the two
+// a conflict.
 //
-// IT STILL PUBLISHES `WITEM_DESKTOP` ROWS AND THEY ARE STILL DRAWN — by `src/wm/taskbar.mjs`, as
-// the start menu's right-hand places column. The flag names a PLACE a row may appear, and the
-// desktop's icon grid stopped being one of them; the column did not.
+// IT STILL PUBLISHES `WITEM_DESKTOP` ROWS AND THEY ARE DRAWN by `src/wm/taskbar.mjs`, as the start
+// menu's right-hand places column. The flag names a PLACE a row may appear, and the icon grid is
+// not one of them; the column is.
 //
-// M20: THE RIGHT-CLICK MENU OVER BARE DESKTOP IS THIS PROGRAM'S TOO, raised with `win_menu` and
+// THE RIGHT-CLICK MENU OVER BARE DESKTOP IS THIS PROGRAM'S TOO, raised with `win_menu` and
 // drawn by the shell. It is the same division one moment later — the rows are the item record
 // `encodeWinItems` already defines, the page draws the popup because `.window-body` is
 // `overflow: hidden` and a menu must extend past the frame, and the choice comes back as a
 // `WEV_ITEM` carrying `WITEM_CONTEXT`. A DISMISSAL comes back too, as a negative index read by
 // `itemAt`: a program that raised a menu and was never told it closed holds a mode for ever.
 //
-// THAT MENU IS STILL UNREACHABLE, AND M25 CHANGED THE REASON RATHER THAN REMOVING IT. A dock window
-// is `display: none`, so it receives no browser event of any kind and `#wirePointer` is wired on a
-// SURFACE only — this process gets no `WEV_POINTER` and `raiseMenu` below is never called. What
-// moved is who owns the gesture: the menu over bare desktop is now `files --desktop`'s, raised with
-// `win_menu` from a real `WEV_POINTER` on its own surface, which is the route M20 built and the
-// page-side view used to stand in for. The rows, the dismissal handling and the kernel path here
-// are correct and exercised by `files` in `www/m20.html`; nothing in `src/bin/` can give a
-// `display: none` window a pointer. Stated rather than left to be rediscovered.
+// **`raiseMenu` BELOW IS UNREACHABLE FROM THIS PROCESS, AND THE CODE IS KEPT DELIBERATELY.** A dock
+// window is `display: none`, so it receives no browser event of any kind and `#wirePointer` is
+// wired on a SURFACE only — this process gets no `WEV_POINTER`. The menu a reader meets over bare
+// desktop is `files --desktop`'s, raised with `win_menu` from a real `WEV_POINTER` on its own
+// surface. The rows, the dismissal handling and the kernel path here are correct and are exercised
+// by `files` in `www/m20.html`; nothing in `src/bin/` can give a `display: none` window a pointer.
 //
 // WHAT IT DOES NOT DO, stated here rather than discovered: it does not watch the filesystem. There
 // is no inotify in this ABI, so the desktop is re-read when a reader asks for it — the `Refresh`
 // row in the start menu — and not when something changes underneath.
 //
-// M22: THE TASKBAR'S PINS AND THE TRAY'S ONE ICON ARE ROWS TOO, which is the same division at the
+// THE TASKBAR'S PINS AND THE TRAY'S ONE ICON ARE ROWS TOO, which is the same division at the
 // one piece of chrome that had none. A pinned button is not a row of its own — it is `WITEM_TRAY`
 // set on the program's existing start-menu row (see `PINS_LEAF`) — and the tray's icon is
 // `WITEM_TRAY` alone. The shell cannot pin anything, because it renders rows it was published and
@@ -65,32 +61,6 @@ import {
 const NAME = "desktop";
 
 /**
- * Where a reader's own files live, UNDER THE SESSION'S TREE: `${std.sessionDir}/Desktop`. Created
- * if it is missing, and populated from the base's skel in THAT CASE ONLY — see `ensureDeskDir`,
- * which carries the once-only rule. A desktop that re-made its own icons would be a desktop that
- * disagreed with the filesystem.
- *
- * IT WAS A BARE `/desktop`, which was `docs/PLAN-SHELL.md` §7.3's proposal and predates D40. With
- * the whole base copied into the volume a home-shaped tree is expressible, and a directory at the
- * volume root beside it is a second place a reader's files could be. The seed creates no `Desktop`
- * — it copies the base and invents nothing — so this program still makes its own, which is why the
- * mkdir above is unchanged.
- *
- * ON A VOLUME WITH NO SESSION TREE it is under the read-only base, the mkdir is REFUSED by name in
- * `account.refusals`, and nothing is copied. That world now has ONE desktop row — the terminal,
- * which is the only shortcut still invented here — where it used to have five, because the other
- * four are files and there is nowhere to put them. The start menu, the jump lists and the tray are
- * unaffected: they are rows about `/usr/bin`, which is mounted either way.
- *
- * It is resolved inside `run` and not here, because the answer is a `stat` and a module body holds
- * no `env`.
- *
- * THE LEAF NAME MOVED TO `src/libos/std.mjs` IN M25 and is `std.DESK_LEAF`, with `std.desktopDir`
- * the one function that joins it. `files --desktop` draws this directory (D43), so it is the second
- * reader — and that is the condition `CLAUDE.md`'s table sets for a constant leaving a program.
- */
-
-/**
  * The mode a copied shortcut gets. 0o644 AND NOT THE BASE'S 0o444: the copy is the READER'S file
  * from the moment it lands, and one they could not rename, edit or delete would be a shortcut the
  * desktop owned rather than one they put there.
@@ -104,7 +74,7 @@ const DESK_ENTRY_MODE = 0o644;
 const BIN_DIR = "/usr/bin";
 
 /**
- * M26. THE SHORTCUTS THAT ARE **LOCATIONS A SYMLINK CAN REACH**, AND WHY THEY ARE NOT FILES OF INI.
+ * THE SHORTCUTS THAT ARE **LOCATIONS A SYMLINK CAN REACH**, AND WHY THEY ARE NOT FILES OF INI.
  *
  * The owner's words: *"these `.desktop` extensions should just be links to the actual
  * folder/process, not a different extension"*. The spec agrees — freedesktop reserves `.desktop`
@@ -125,16 +95,12 @@ const BIN_DIR = "/usr/bin";
  * `target` IS A FUNCTION OF THE SESSION and not a string, because one of the two IS the session's
  * own tree and `sessionDir` is a `stat` resolved per publish. `/` needs nothing.
  *
- * **TWO ROWS AND NOT THREE: `Programs` CANNOT BE A SYMLINK, AND THAT WAS MEASURED AFTER IT WAS.**
- * It was `-> BIN_DIR`, and the desktop drew it as a generic PAGE. At a real prompt the link was
- * there — `lrwxrwxrwx 1 0 0 8 Programs` — and `ls ~/Desktop/Programs` answered **ENOENT** while
- * `ls /usr/bin` listed. **A SYMLINK WHOSE TARGET CROSSES A MOUNT POINT DOES NOT RESOLVE IN THIS
- * ABI** (constraint 329): `/usr` is a separate filesystem (`provider /usr ro dev=5`), the link
- * lives on `opfs / rw dev=1`, and `src/fs/vfs.mjs` splices a target back into the path and goes on
- * resolving inside ITS OWN tree, which has no `/usr`. Both rows below stay on dev 1 and both
- * resolve. So `programs.desktop` keeps its `Exec=files /usr/bin`, which is a launcher the spec is
- * happy with, and teaching resolution to cross a mount is a change to the kernel's path walk that
- * this slice does not own.
+ * **TWO ROWS AND NOT THREE: `Programs` IS A LAUNCHER BY CHOICE AND NOT BY NECESSITY.** A symlink
+ * whose target crosses a mount point DOES resolve — `CrossMount` in `src/fs/vfs.mjs`,
+ * `walkCrossings` in `src/fs/mounts.mjs`, `atPath` in `src/kernel/calls.mjs` (constraint 329) — so
+ * `-> BIN_DIR` would work, where it once answered ENOENT and drew a generic PAGE.
+ * `programs.desktop` keeps its `Exec=files /usr/bin` because that is a launcher the spec is happy
+ * with; making it a symlink moves the icon, `_landing_shortcuts` and the Firefox gate together.
  *
  * THE RECYCLE BIN IS NOT HERE EITHER, AND THAT IS A DECISION WITH TWO REASONS. It stays
  * `src/skel/Desktop/recycle-bin.desktop` — a real launcher by the spec's own definition, `Exec`
@@ -152,23 +118,20 @@ const BIN_DIR = "/usr/bin";
 const SKEL_LINKS = Object.freeze([
   Object.freeze({ name: "Computer", target: () => "/" }),
   /* `Home` AND NOT THE LEAF OF THE PATH, which is what every Linux desktop labels it and what
-   * survives the home being renamed. It was `Default` — a Windows profile name read out of
-   * `home.desktop`'s `Name=` — and after M26's rename to `/home/nchafy` that label described
-   * nothing. A symlink has no `Name` field, so the FILENAME is the label (`src/bin/files.mjs`
-   * `makeRow`), and this is it. */
+   * survives the home being renamed. A symlink has no `Name` field, so the FILENAME is the label
+   * (`src/bin/files.mjs`'s `makeRow`), and this is it. */
   Object.freeze({ name: "Home", target: (session) => session.dir }),
 ]);
 
 /**
  * THE PROGRAMS THAT OPEN A WINDOW OF THEIR OWN. Everything else in `/usr/bin` writes to stdout and
- * owns nothing, so a menu row that spawned one bare started a process that wrote to a stdout
- * nobody was showing and exited: clicking `cat`, `ls`, `grep` or `wc` in the start menu did
- * NOTHING VISIBLE, which is most of the menu, and is how it was reported.
+ * owns nothing, so a menu row that spawned one bare would start a process writing to a stdout
+ * nobody is showing and then exit: clicking `cat`, `ls`, `grep` or `wc` in the start menu would do
+ * NOTHING VISIBLE, which is most of the menu.
  *
  * So the default is inverted. A row for a program not listed here runs it INSIDE a terminal —
  * `term --run <name>` — which is what Windows 7 does with a console program and what makes every
- * row in the menu open something a reader can see. `sh` was the only member of the old set, and it
- * was the same argument applied to one program instead of to the rule.
+ * row in the menu open something a reader can see.
  *
  * IT IS AN ALLOWLIST AND NOT A DENYLIST on purpose: a new program in `/usr/bin` gets a terminal
  * until someone says it draws its own window, and the failure of that default is a spare terminal
@@ -186,7 +149,7 @@ const OPENS_OWN_WINDOW = new Set([
 const HIDDEN_FROM_MENU = new Set([NAME]);
 
 /**
- * M22. WHERE THE TASKBAR'S PIN LIST LIVES: a file in the session's own tree, beside `Desktop`.
+ * WHERE THE TASKBAR'S PIN LIST LIVES: a file in the session's own tree, beside `Desktop`.
  *
  * `docs/PRD-SHELL.md` §10.2 asks where persisted shell CONFIGURATION lives and leaves it open, and
  * this does not close it: the session's tree is the only writable place D40 gives a process, so it
@@ -204,19 +167,18 @@ const HIDDEN_FROM_MENU = new Set([NAME]);
  * the window `wc` does not open. `HIDDEN_FROM_MENU` therefore removes a program from the pinnable
  * set as well, and it is one test rather than two lists.
  */
-/* IT WAS `.taskbar-pins` AT THE TOP OF THE HOME, AND THE SPEC THIS RUNTIME FOLLOWS SAYS NO.
+/* THE LEAF IS A NAME AND NOT A DOTFILE, BECAUSE THE DIRECTORY IS ALREADY HIDDEN.
  * `$XDG_CONFIG_HOME` — `~/.config` by default — is "the base directory relative to which
  * user-specific configuration files should be stored", and the specification's own stated purpose
  * is "to limit the pollution of the `$HOME` directory"
  * (<http://specifications.freedesktop.org/basedir/latest/>). `std.CONFIG_HOME_REL` is that
- * directory's one definition and `std.configPathFor` the one place a path under it is built, so the
- * leaf here is a NAME and no longer a dotfile.
+ * directory's one definition and `std.configPathFor` the one place a path under it is built.
  *
- * A READER WHO ALREADY PINNED SOMETHING GETS THE DEFAULT LIST BACK, and that is stated rather than
- * migrated. `readPins` treats an absent file as "nobody has pinned anything" and returns
- * `PINS_DEFAULT`, so the cost is two default buttons where there were a reader's own — and the
- * alternative is a program that moves a file at boot, which is the shape `src/bin/oldhome.mjs`
- * exists to keep OUT of a boot path. The old file is left exactly where it is. */
+ * THERE IS NO MIGRATION FROM AN OLDER LOCATION, AND THAT IS STATED RATHER THAN DONE. `readPins`
+ * treats an absent file as "nobody has pinned anything" and returns `DEFAULT_PINS`, so a reader who
+ * pinned something under an older leaf gets two default buttons back. The alternative is a program
+ * that moves a file at boot, which is the shape `src/bin/oldhome.mjs` exists to keep OUT of a boot
+ * path. Any older file is left exactly where it is. */
 const PINS_LEAF = "taskbar-pins";
 
 /** The file's mode, and the cap on how much of it is read. A name per line over 4 KiB is not a pin
@@ -299,7 +261,7 @@ function writePins(env, path, names, account) {
 }
 
 /**
- * M26. THE LOCATION SHORTCUTS, AS SYMLINKS, IN A DESKTOP FOLDER CREATED A MOMENT AGO.
+ * THE LOCATION SHORTCUTS, AS SYMLINKS, IN A DESKTOP FOLDER CREATED A MOMENT AGO.
  *
  * SAME GATE AS THE SKEL COPY AND FOR ITS REASON: the caller's guard is `mkdir` having just
  * succeeded, so a reader who deletes `Computer` keeps it deleted — a second creation over an edited
@@ -470,13 +432,6 @@ function label(name) {
   return `${cut.join("")}…`;
 }
 
-/* M26. `unInterrupted` MOVED TO `src/libos/std.mjs`, which is its one definition and the one place
- * the callers are counted — this comment deliberately states no number, because the sentence it
- * replaced was pasted into three programs and named itself as one of the other two
- * (docs/PRACTICES.md P9). It moved as a DEFECT and not as tidiness: `std.sessionDir` read a
- * first-syscall -EINTR as "there is no home directory" and sent every shell to the read-only
- * base, with no errno reaching a reader and the whole suite green (constraint 333). */
-
 export function run(env) {
   const argv = (env.argv || []).map(String);
   const { flags, bad, why: badWhy } = env.std.getopt(argv.slice(1), "c:");
@@ -490,22 +445,22 @@ export function run(env) {
   const account = {
     program: NAME, win: 0, fd: 0, role: 0, items: 0, publishes: 0,
     activations: 0, launched: [], refusals: [], states: [], why: "",
-    /* M20. THE MENU'S THREE COUNTS, SEPARATE FROM `activations`. A context menu's rows are not the
+    /* THE MENU'S THREE COUNTS, SEPARATE FROM `activations`. A context menu's rows are not the
      * published list (`win_menu` validates an index against its own), so one counter over both
      * would make a check unable to tell a row picked from a menu from an icon double-clicked —
      * which is the only difference between the two routes a reader has. `menuDismissals` is the
      * one that must be non-zero for Esc to be reported rather than swallowed. */
     menus: 0, menuChoices: 0, menuDismissals: 0,
-    /* M19a. BOTH DIRECTORIES AND THE REASON, because a driver reading `deskDir` alone cannot tell a
+    /* BOTH DIRECTORIES AND THE REASON, because a driver reading `deskDir` alone cannot tell a
      * desktop folder inside the session's tree from one under the read-only base (D40).
      * `sessionWhy` is "" exactly when the tree is there. */
     deskDir: "", madeDeskDir: false, sessionDir: "", sessionWhy: "",
-    /* M26. WHICH LOCATION SHORTCUTS WERE LINKED, beside `skelCopied` which is what was COPIED.
+    /* WHICH LOCATION SHORTCUTS WERE LINKED, beside `skelCopied` which is what was COPIED.
      * Two lists because they are two mechanisms with two failure modes: a copy can fail on bytes
      * and a symlink cannot, and a reader whose desktop is short needs to know which half is
      * missing. */
     skelLinked: [],
-    /* M22. THE PINS AS PUBLISHED, where the list came from, and how many times this process wrote
+    /* THE PINS AS PUBLISHED, where the list came from, and how many times this process wrote
      * it. `pinsFromFile` is false on a fresh desktop and on an unreadable list alike, which is why
      * `pins` is reported beside it: the two together tell the default apart from the empty set.
      * `trayActivations` is separate from `activations` for the menu counters' reason — a tray click
@@ -532,17 +487,17 @@ export function run(env) {
   }
   account.win = made.win;
   account.fd = made.fd;
-  /* `WROLE_DOCK` AND NOT `WROLE_DESKTOP` (M25, D43). The desktop's icons are a `files --desktop`
-   * process's now, and one role cannot serve both: the moment `files` takes `WROLE_DESKTOP` for the
-   * grid, every lookup that found THIS window by that role would find a window publishing no start
-   * menu, no jump list and no tray. `src/wm/taskbar.mjs`'s `dockEntry()` is the lookup for rows and
-   * `desktopEntry()` the lookup for the surface, which is the whole of why those two split.
+  /* `WROLE_DOCK` AND NOT `WROLE_DESKTOP` (D43). The desktop's icons are a `files --desktop`
+   * process's, and one role cannot serve both: `files` holds `WROLE_DESKTOP` for the grid, so a
+   * lookup that found THIS window by that role would find a window publishing no start menu, no
+   * jump list and no tray. `src/wm/taskbar.mjs`'s `dockEntry()` is the lookup for rows and
+   * `desktopEntry()` the lookup for the surface, which is why those two are split.
    *
    * THE UNIQUENESS CHECK DOES NOT APPLY HERE, and that is deliberate in the kernel rather than
    * incidental: `WinMgr.setRole` refuses a SECOND desktop with -EBUSY because one desktop is a
    * z-order fact, and allows a second dock because a second row provider is merely another process
-   * the shell can render (`src/kernel/wins.mjs`). So this process no longer races `files` for a
-   * role, and the two orders of staging are both legal. */
+   * the shell can render (`src/kernel/wins.mjs`). So this process does not race `files` for a role,
+   * and the two orders of staging are both legal. */
   const role = env.win.setRole(made.fd, WROLE_DOCK);
   if (role < 0) {
     env.win.destroy(made.fd);
@@ -564,11 +519,10 @@ export function run(env) {
    * a reader's files go. An existing directory is left as it is — EMPTY INCLUDED — because
    * a reader who deleted every shortcut deleted them (constraint 28).
    *
-   * IT WROTE NOTHING AT ALL UNTIL THE SHORTCUTS BECAME FILES. This program's four fixed rows were
-   * invented here, which is what the comment it replaced meant by "a program that wrote example
-   * files would be a program that invented a reader's documents" — the files are the base's now,
-   * so the desktop no longer holds an opinion the filesystem cannot show
-   * (`docs/research/10-freedesktop-shell.md` §4).
+   * ON A VOLUME WITH NO SESSION TREE the directory is under the read-only base, the `mkdir` is
+   * REFUSED by name in `account.refusals`, and nothing is copied — so the desktop has the one row
+   * this program still invents, the terminal. The start menu, the jump lists and the tray are
+   * unaffected: they are rows about `/usr/bin`, which is mounted either way.
    */
   const ensureDeskDir = (deskDir, session) => {
     const st = env.fs.stat(deskDir);
@@ -580,7 +534,7 @@ export function run(env) {
     }
     account.madeDeskDir = true;
     copySkelDesktop(env, deskDir, account);
-    // M26. AND THE LOCATIONS, AS SYMLINKS. After the copy, so a name the skel ships wins a
+    // AND THE LOCATIONS, AS SYMLINKS. After the copy, so a name the skel ships wins a
     // collision rather than being overwritten by a link — `O_EXCL` guards the copy and `symlink`
     // answers EEXIST, so whichever runs second is the one that is refused BY NAME.
     linkSkelDesktop(env, deskDir, session, account);
@@ -595,15 +549,15 @@ export function run(env) {
    * list be a desktop, a start menu and a jump list at once (`src/abi.mjs`).
    */
   const publish = () => {
-    /* M19a. RESOLVED PER PUBLISH AND NOT ONCE AT STARTUP. `Refresh` is this ABI's whole answer to
+    /* RESOLVED PER PUBLISH AND NOT ONCE AT STARTUP. `Refresh` is this ABI's whole answer to
      * having no inotify, so a reader who asks for a re-read must get the filesystem as it is now —
      * and the session's tree is a `stat`, which is exactly the kind of fact a cached copy gets
      * wrong. */
     const session = env.std.sessionDir(env);
-    /* `std.desktopDir` AND NOT A JOIN HERE (M25). `files --desktop` draws this directory's entries,
-     * so where the desktop is became a fact two programs need and the leaf moved to
-     * `src/libos/std.mjs` beside `sessionDir`/`HOME_DIR` — the precedent `CLAUDE.md`'s table names.
-     * The directory is still THIS program's to create and populate. */
+    /* `std.desktopDir` AND NOT A JOIN HERE. `files --desktop` draws this directory's entries, so
+     * where the desktop is is a fact TWO programs need and the leaf lives in `src/libos/std.mjs`
+     * beside `sessionDir`/`HOME_DIR`. The directory is still THIS program's to create and
+     * populate. */
     const deskDir = env.std.desktopDir(env).dir;
     account.sessionDir = session.dir;
     account.sessionWhy = session.why;
@@ -615,24 +569,20 @@ export function run(env) {
      * launched the wrong row. */
     const next = [];
     const rows = next;
-    /* FOUR OF THE FIVE SHORTCUTS ARE FILES NOW, and that is the whole of this slice.
+    /* FOUR OF THE FIVE SHORTCUTS ARE FILES, AND ONE IS A ROW THIS PROGRAM INVENTS.
      *
-     * Computer, Programs, the session folder and the Recycle Bin were rows invented here — a
-     * desktop whose icons the filesystem could not show, which is what stopped M25: `~/Desktop` is
-     * measured EMPTY, so a `files` process pointed at it draws nothing. They are
-     * `std.SKEL_DESKTOP_DIR`'s `.desktop` files now, copied into `~/Desktop` once, and `Exec` is
-     * the argv-bearing object this file's own §What is NOT done said the ABI lacked
-     * (`docs/research/10-freedesktop-shell.md` §4). The rows still go out under `WITEM_DESKTOP`,
-     * because `src/wm/taskbar.mjs` reads that flag for the start menu's places column as well as
-     * the desktop drawing them — two renderers, and this slice changes where the rows come from
-     * not who draws them.
+     * Computer, Programs, the session folder and the Recycle Bin are `std.SKEL_DESKTOP_DIR`'s
+     * `.desktop` files and `SKEL_LINKS`' symlinks, copied into `~/Desktop` once, because a desktop
+     * whose icons the filesystem cannot show is a desktop a `files` process draws nothing of — an
+     * empty `~/Desktop` is an empty window. The rows still go out under `WITEM_DESKTOP`, because
+     * `src/wm/taskbar.mjs` reads that flag for the start menu's places column: two renderers of one
+     * list, and where the rows come from is not who draws them.
      *
-     * THE TERMINAL IS THE ONE THAT STAYED, and it is a refusal rather than an oversight: its argv
-     * carries THIS PROCESS'S park ceiling (`-c`, which `www/shell.mjs` always passes), and an
-     * `Exec` in a file could only hold a constant. A shortcut that pinned the ceiling at this
-     * module's default would be a terminal that outlived or died before the desktop that opened it,
-     * so there is no entry for it. It is published LAST so the file rows keep the order a reader
-     * already had. */
+     * THE TERMINAL IS THE ONE THAT CANNOT BE A FILE. Its argv carries THIS PROCESS'S park ceiling
+     * (`-c`, which `www/shell.mjs` always passes), and an `Exec` in a file could only hold a
+     * constant — a shortcut pinning the ceiling at this module's default would be a terminal that
+     * outlived or died before the desktop that opened it. It is published LAST, so the file rows
+     * keep the order a reader already had. */
     ensureDeskDir(deskDir, session);
     const desk = env.std.listDir(env, deskDir);
     if (typeof desk === "number") {
@@ -642,7 +592,7 @@ export function run(env) {
         if (entry.name === "." || entry.name === "..") continue;
         const path = `${deskDir}/${entry.name}`;
         const isDir = entry.type === DT_DIR;
-        /* M26. A SYMLINK IS RESOLVED, AND WITHOUT THIS THE START MENU OPENS THE EDITOR ON ONE.
+        /* A SYMLINK IS RESOLVED, AND WITHOUT THIS THE START MENU OPENS THE EDITOR ON ONE.
          *
          * The location shortcuts are symlinks now (`SKEL_LINKS`), so `entry.type` is
          * `DT_LNK` and the ordinary branch below would ask `openerForPath("Computer")` — which
@@ -688,8 +638,8 @@ export function run(env) {
           continue;
         }
         // THE ASSOCIATION IS USERLAND'S AND IT HAS ONE DEFINITION, in `src/libos/std.mjs` beside
-        // `FORMAT_BY_EXT` and `iconForPath`. It lived here while the desktop was its only reader;
-        // M18 gives `files` an activation verb, and a second reader is what moved it.
+        // `FORMAT_BY_EXT` and `iconForPath`. Two programs read it: this one and `files`, whose
+        // activation verb opens the same association.
         const open = env.std.openerForPath(entry.name);
         rows.push({
           icon: env.std.iconForPath(path, { isDir }),
@@ -714,7 +664,7 @@ export function run(env) {
       run: () => ["term", "--ceiling", String(ceiling)],
     });
 
-    /* M22. THE PIN LIST, RE-READ PER PUBLISH for `sessionDir`'s reason: it is a file a reader can
+    /* THE PIN LIST, RE-READ PER PUBLISH for `sessionDir`'s reason: it is a file a reader can
      * change — with this program's own menu, with `editor`, or with `rm` — and a cached copy is the
      * thing every one of those routes would have to remember to invalidate. */
     const pinsPath = env.std.configPathFor(session.dir, PINS_LEAF);
@@ -841,17 +791,16 @@ export function run(env) {
     });
 
     /**
-     * M22. THE PIN GESTURE, AND IT IS A START MENU ROW BECAUSE THAT IS A ROUTE THAT EXISTS.
+     * THE PIN GESTURE, AND IT IS A START MENU ROW BECAUSE THAT IS A ROUTE THAT EXISTS.
      *
-     * IT WAS WRITTEN AS A `WITEM_CONTEXT` ROW FIRST AND THAT ROW COULD NEVER BE PRESSED.
-     * `src/wm/winhost.mjs:1320-1325` says why in as many words: `#wirePointer` is wired on a
-     * SURFACE, this window has none — the icons are drawn page-side from its rows — so the desktop
-     * process receives no `WEV_POINTER` at all, `raiseMenu` below never fires on a real desktop,
-     * and the menu over bare desktop is `src/wm/desktop.mjs`'s own. Do not move these rows there.
+     * **IT MUST NOT BE A `WITEM_CONTEXT` ROW: SUCH A ROW COULD NEVER BE PRESSED.** `#wirePointer`
+     * in `src/wm/winhost.mjs` is wired on a SURFACE and this window has none, so this process
+     * receives no `WEV_POINTER` at all and `raiseMenu` below never fires on a real desktop. The
+     * menu a reader meets over bare desktop is `files --desktop`'s.
      *
      * The three routes that DO reach this process are the three renderings of its published list:
-     * a start-menu row, a desktop icon, and now a tray icon. A pin is a program and not a file, so
-     * the menu is the one it belongs in.
+     * a start-menu row, a desktop icon, and a tray icon. A pin is a program and not a file, so the
+     * start menu is the one it belongs in.
      *
      * ONE TOGGLE PER PINNABLE PROGRAM, AND NOT A SUBMENU ON EACH PROGRAM'S OWN ROW: `win_menu` has
      * no submenu, and nothing in this ABI can raise a menu over a start-menu row — that row is the
@@ -884,7 +833,7 @@ export function run(env) {
       label: "Open a terminal",
       run: () => ["term", "--ceiling", String(ceiling)],
     });
-    /* M22. THE NOTIFICATION AREA'S ONE ICON: `WITEM_TRAY` AND NOTHING ELSE. With `WITEM_MENU` it
+    /* THE NOTIFICATION AREA'S ONE ICON: `WITEM_TRAY` AND NOTHING ELSE. With `WITEM_MENU` it
      * would be a PIN and be drawn in the band instead — `isTrayRow` and `isPinnedRow` are
      * exclusive over the whole mask, and the bit that separates them is this one (`src/abi.mjs`).
      *
@@ -926,7 +875,7 @@ export function run(env) {
   };
 
   /**
-   * M20. THE DESKTOP'S OWN CONTEXT MENU, as rows of exactly the shape `publish` builds — a label,
+   * THE DESKTOP'S OWN CONTEXT MENU, as rows of exactly the shape `publish` builds — a label,
    * an icon, `WITEM_*` flags, and what the row MEANS as a function this process runs.
    *
    * IT IS RAISED AND NOT DRAWN (`win_menu`), and that is what decides the contents: an activation
@@ -937,9 +886,9 @@ export function run(env) {
    *
    * ONE MENU AND NOT THE VIEW'S TWO. Windows 7 raises a second menu whose subject is the icon
    * under the pointer, and the ask this program receives cannot name one: a `WEV_POINTER` carries
-   * x, y and the button mask, and WHERE an icon sits is the view's own fact — the positions are a
-   * property of the display and not of this process (`src/wm/desktop.mjs`). So this is the menu
-   * over bare desktop, and the icon's menu stays with the selection it acts on.
+   * x, y and the button mask, and WHERE an icon sits is a fact of whatever draws the grid and not
+   * of this process. So this is the menu over bare desktop, and the icon's menu stays with the
+   * selection it acts on — `files --desktop`'s.
    *
    * THE SESSION DIRECTORY IS RESOLVED PER RAISE, for `publish`'s reason: it is a `stat`, and a
    * cached copy is the kind of fact that goes stale between two right-clicks.
@@ -1083,7 +1032,7 @@ export function run(env) {
     for (const ev of evs) {
       if (ev.type === WEV_RESIZE || ev.type === WEV_FOCUS) continue;
       if (ev.type === WEV_POINTER) {
-        /* M20. A RIGHT PRESS IS THE ASK FOR THE MENU, and the only pointer record this program
+        /* A RIGHT PRESS IS THE ASK FOR THE MENU, and the only pointer record this program
          * acts on. `pointerAt` and not `ev.a`/`ev.b`: the coordinates are signed and the record
          * reads them unsigned, so one place undoes that (constraint 225).
          *
@@ -1129,7 +1078,7 @@ export function run(env) {
           continue;
         }
         account.activations += 1;
-        /* M22. `where` AND NOT THE ROW'S FLAGS. A pinned row carries `WITEM_TRAY` too — that bit is
+        /* `where` AND NOT THE ROW'S FLAGS. A pinned row carries `WITEM_TRAY` too — that bit is
          * what makes it a pin — and the shell sends `WITEM_MENU` when it launches one
          * (`Taskbar.launchPin`), so reading the row would count a pinned launch as a tray click. */
         if (where & WITEM_TRAY) account.trayActivations += 1;

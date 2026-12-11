@@ -5,10 +5,8 @@
 // module draws and listens while the page holds the one route to the kernel. It is handed a `post`
 // and nothing else.
 //
-// It replaces `www/m4a.html`'s hand-wired console pair. M4a had ONE window, created by the page
-// before any process existed, so the page could keep its widget in a variable. A process creates
-// its own windows now and may create several, so the mapping winid -> {frame, widget} has to be a
-// table — and that table is the whole of this file.
+// A process creates its own windows and may create several, so the mapping
+// winid -> {frame, widget} is a table — and that table is the whole of this file.
 //
 //   kernel -> win-create  -> a frame and a widget appear
 //   kernel -> win-out     -> cells into the widget
@@ -25,16 +23,13 @@ import { Surface, surfaceControlsInForce } from "./surface.mjs";
 // A CAPTION'S ICON IS THE SHELL'S ANSWER TO "which program is this", and the same answer a taskbar
 // button uses — one table, in the module that owns the drawings.
 import { iconMarkup, iconForProgram } from "./icons.mjs";
-// M25 REMOVED THE THIRD CONTENT MODE. A window is TEXT or PIXELS — two renderers, one of them live
-// — and there is no longer a page-side one. `IconView` was the third: a `WROLE_DESKTOP` window's
-// inside was a set of rows this file drew, because a display list had no text op and no image op
-// and a hover was undeliverable. M15 added `DL_TEXT`, M19 the hover and M23 `DL_BLIT`, so a process
-// can draw a grid with labels and pictures in it — and `files --desktop` does (D43). A role no
-// longer decides what is inside a window; the PROCESS does, by asking for a surface. See `#role`.
+// A WINDOW IS TEXT OR PIXELS, and those are the only two content modes. A role does not decide
+// which; the PROCESS does, by asking for a surface — `files --desktop` surfaces and draws its own
+// grid (D43). See `#role`.
 import {
   WEV_KEY, WEV_CLOSE, WEV_FOCUS, WEV_POINTER, WMOD_SHIFT, WMOD_CTRL, WMOD_ALT, WMOD_META,
   WPTR_DOWN, WPTR_UP, WPTR_MOVE, WPTR_CLICK2, WPTR_CLICK3, WPTR_LEAVE, packKeyBytes,
-  // M19. The cursor's CSS keyword comes from the ABI, indexed by the `WCUR_*` the kernel sent. A
+  // The cursor's CSS keyword comes from the ABI, indexed by the `WCUR_*` the kernel sent. A
   // keyword list in this file would be a second table beside an enum the kernel enforces, and the
   // page renders what it was sent (constraint 226).
   WCUR_DEFAULT, WCUR_CSS,
@@ -43,7 +38,7 @@ import {
   WKEY_F1, WKEY_F2, WKEY_F3, WKEY_F4, WKEY_F5, WKEY_F6,
   WKEY_F7, WKEY_F8, WKEY_F9, WKEY_F10, WKEY_F11, WKEY_F12,
   WEV_WHEEL, WWHEEL_PAGE, packWheelPoint,
-  // M20. The `where` bit on every item report this file sends for a CONTEXT MENU, which is a
+  // The `where` bit on every item report this file sends for a CONTEXT MENU, which is a
   // different list from the published `items` and the kernel indexes it by this bit.
   WITEM_CONTEXT,
   WMODAL_SYSTEM, WMODE_BLOCKING,
@@ -62,14 +57,14 @@ export function modifierBits(event) {
   if (event.shiftKey) mods |= WMOD_SHIFT;
   if (event.ctrlKey) mods |= WMOD_CTRL;
   if (event.altKey) mods |= WMOD_ALT;
-  // M18. The fourth modifier. `metaKey` is Command on a Mac and the Windows key elsewhere; the BIT
+  // The fourth modifier. `metaKey` is Command on a Mac and the Windows key elsewhere; the BIT
   // is one thing and which physical key sets it is the platform's business (src/abi.mjs).
   if (event.metaKey) mods |= WMOD_META;
   return mods;
 }
 
 /**
- * `KeyboardEvent.key` -> a `WKEY_*` keysym. M18.
+ * `KeyboardEvent.key` -> a `WKEY_*` keysym.
  *
  * WHY A TABLE AND NOT A SWITCH: adding the next key is adding a row. `event.key` is the right
  * source rather than `code` or the long-deprecated `keyCode`, because it is the key's MEANING on
@@ -104,7 +99,7 @@ export function keysymForKey(event) {
   return KEYSYM_BY_KEY.get(event.key) || 0;
 }
 
-/** M18. The click count on a DOWN record, from the browser's own `detail`.
+/** The click count on a DOWN record, from the browser's own `detail`.
  *
  *  THE COUNT IS THE PLATFORM'S. A double-click has a threshold the reader configured, and a program
  *  that timed two presses itself would disagree with every other application on their machine.
@@ -161,41 +156,31 @@ function measureCell(into) {
 }
 
 /**
- * M13's SECOND NEGATIVE CONTROL. `#report` tells the kernel the box the process ASKED FOR instead
- * of the box the clamp settled on, so the kernel's record is a geometry no frame ever had.
+ * THE NEGATIVE CONTROLS THIS FILE OWNS, one named subset each. Module-level and page-side, which is
+ * `setGeometryControls`'s shape and for its reason: nothing here is reachable from a process.
  *
- * WHAT IT IS ABOUT: `src/kernel/wins.mjs` says "the kernel RECORDS geometry; it never decides it",
- * and the only thing making that true is this one post. Everything downstream of it — `/proc`, the
- * blur governor's area, a terminal's cell count — is arithmetic over a number the page supplied, so
- * a page that supplied the wrong one would be believed. Module-level for `setGeometryControls`'s
- * reason, and page-side for the same one: nothing here is reachable from a process.
- */
-/**
- * And M13's THIRD: the desktop changing size re-clamps nothing, which is the world this file was in
- * until M13 — frames hanging outside a desktop that shrank, with their captions out of reach, and
- * a kernel still accounting the boxes they used to have.
- */
-/**
- * And M17's: `#wheel` posts the BROWSER's delta rather than the window's own unit — the defect M16
- * cost a milestone for, in the one place M17 could repeat it.
+ * `staleGeom`: `#report` tells the kernel the box the process ASKED FOR instead of the box the
+ * clamp settled on, so the kernel's record is a geometry no frame ever had. `src/kernel/wins.mjs`
+ * records geometry and never decides it, and the only thing making that true is this one post —
+ * `/proc`, the blur governor's area and a terminal's cell count are all arithmetic over a number
+ * the page supplied.
  *
- * WHAT IT IS ABOUT: a wheel's delta and its position must be in one unit (constraint 248), and the
- * position is converted by `#dropPointAt` whether or not the delta is — so a run with the scale
- * dropped still aims at the right row and still clamps at both ends. It scrolls by the wrong
- * amount, which is the only clause that can tell the two worlds apart: at dpr 2 a surfaced window
- * moves half as far as the reader asked, and a text window moves a cell per pixel.
- */
-/**
- * And M20's TWO.
+ * `noRelayout`: the desktop changing size re-clamps nothing, so frames hang outside a desktop that
+ * shrank with their captions out of reach, and the kernel accounts boxes no frame still has.
  *
- * `noMenuGuard`: the `contextmenu` handler no longer refuses the host browser's own menu, which is
- * the world M16/R8 found this file in — a foreign menu drawn over pixels a process rendered. The
- * record is still written, so the control is readable as `defaultPrevented: false` rather than as
- * an absence, and the `WEV_POINTER` a right press sends is untouched: ONE clause moves.
+ * `rawWheel`: `#wheel` posts the BROWSER's delta rather than the window's own unit. A wheel's delta
+ * and its position must be in one unit (constraint 248), and the position is converted by
+ * `#dropPointAt` whether or not the delta is — so the run still aims at the right row and still
+ * clamps at both ends, and scrolls by the wrong amount. At dpr 2 a surfaced window moves half as
+ * far as the reader asked, and a text window moves a cell per pixel.
  *
- * `silentDismiss`: a context menu closed without a choice reports nothing. That is the plausible
- * implementation — a dismissal is not a choice, so there is nothing to say — and what it costs is
- * the program: it is parked in `poll` on the fd it raised the menu on, so Esc leaves a window that
+ * `noMenuGuard`: the `contextmenu` handler does not refuse the host browser's own menu, so a
+ * foreign menu is drawn over pixels a process rendered. The record is still written, so the control
+ * is readable as `defaultPrevented: false` rather than as an absence, and the `WEV_POINTER` a right
+ * press sends is untouched: ONE clause moves.
+ *
+ * `silentDismiss`: a context menu closed without a choice reports nothing. What it costs is the
+ * program: it is parked in `poll` on the fd it raised the menu on, so Esc leaves a window that
  * never comes back. See `activateItem`.
  */
 let hostControls = {
@@ -221,7 +206,7 @@ export class WinHost {
     /** winid -> {win: Win, term: Terminal, meta}. */
     this.frames = new Map();
     this.cell = measureCell(this.into);
-    /* M12. THE DEVICE-PIXEL RATIO, REPORTED ONCE. The kernel accounts blur in device px and has no
+    /* THE DEVICE-PIXEL RATIO, REPORTED ONCE. The kernel accounts blur in device px and has no
      * way to learn the ratio — it is a property of the display and the kernel is a worker. Same
      * division as the terminal cell above: the page measures what only the page can see. */
     this.post({ t: "win-dpr", dpr: window.devicePixelRatio || 1 });
@@ -234,37 +219,37 @@ export class WinHost {
      *  in this file would be the same fact with two renderers. See `keyCounts`. */
     this.stats = { creates: 0, destroys: 0, keys: 0, cells: 0, geoms: 0, closes: 0, focus: 0,
       dropped: 0, unknown: 0,
-      // M8: surfaces created, batches replayed, ops in them, and pointer events sent back.
+      // Surfaces created, batches replayed, ops in them, and pointer events sent back.
       surfaces: 0, batches: 0, ops: 0, pointers: 0,
-      // M9: stacks applied, raises asked for, and raises the kernel refused.
+      // Stacks applied, raises asked for, and raises the kernel refused.
       stacks: 0, raiseAsks: 0, blocked: 0,
-      // M10: drags begun, pointer reports sent, releases sent, target changes rendered, and
+      // Drags begun, pointer reports sent, releases sent, target changes rendered, and
       // clipboard publishes seen.
       drags: 0, dragAts: 0, dragDrops: 0, dragTargets: 0, copies: 0,
-      // M12: how many times the governor changed the flat set, and how many frames are flat now.
+      // How many times the governor changed the flat set, and how many frames are flat now.
       blurs: 0, flat: 0,
-      // M14: show-state changes rendered, roles rendered, item lists rendered, item activations
+      // Show-state changes rendered, roles rendered, item lists rendered, item activations
       // reported, and faults in a watcher — a shell that throws must not take the window table
       // down with it, and a fault nobody counted is a shell that silently stopped updating.
       shows: 0, roles: 0, itemLists: 0, itemAsks: 0, watcherFaults: 0,
-      // M16: surfaces rebuilt at a new size (as against created), geometry reports coalesced into
+      // Surfaces rebuilt at a new size (as against created), geometry reports coalesced into
       // an animation frame, and right-clicks whose browser menu was refused.
       resurfaces: 0, geomFrames: 0, contextmenus: 0,
-      // M17: wheel records routed into a window's queue. What the PAGE sent, as against what the
+      // Wheel records routed into a window's queue. What the PAGE sent, as against what the
       // kernel queued after coalescing — the two differ by design, so neither answers for the
       // other.
       wheels: 0,
-      /* M30: wheel notches this host spent scrolling a TEXT window's own scrollback, and the ones it
+      /* Wheel notches this host spent scrolling a TEXT window's own scrollback, and the ones it
        * had nowhere to spend. `termScrolls` counting while `termScrollable` stays 0 is a wheel
        * answered by a pre with nothing above its viewport — "there is no scrollback" told apart from
        * "the scroll did not arrive", which `wheels` alone cannot say. */
       termScrolls: 0, termScrollable: 0,
-      // M19: buttonless moves and leaves sent, and cursors rendered. `hovers` is a SUBSET of
+      // Buttonless moves and leaves sent, and cursors rendered. `hovers` is a SUBSET of
       // `pointers` and is counted separately because a drag's move and a hover are the same event
       // type: a check asserting the kernel coalesced a hover stream needs to know how many hovers
       // the page offered, and `pointers` answers for the presses too.
       hovers: 0, leaves: 0, cursors: 0,
-      // M20: context menus the kernel asked for, rows in them, choices reported, dismissals
+      // Context menus the kernel asked for, rows in them, choices reported, dismissals
       // reported, and menus NOTHING COULD DRAW. The last one is counted rather than silent because
       // a page with no shell has no popup element, and the program is parked on the answer — so
       // the honest outcome is a dismissal, and a count is how a reader tells that apart from a
@@ -322,17 +307,17 @@ export class WinHost {
     /** Which windows the KERNEL says are blocked, as of its last order. The page computes nothing
      *  here; it renders a set it was handed, for the reason it renders an order it was handed. */
     this.blockedSet = new Set();
-    /** M12. Which windows the GOVERNOR took the glass from, as the kernel decided it, plus the
+    /** Which windows the GOVERNOR took the glass from, as the kernel decided it, plus the
      *  arithmetic it decided on. RENDERED AND NOT COMPUTED, for `blockedSet`'s reason: only the
      *  kernel owns the z-order it degrades by, so a page choosing for itself would be making the
      *  policy it is supposed to be drawing (constraint 226). */
     this.flatSet = new Set();
     this.lastBlur = null;
-    /** M17. The last `WEV_WHEEL` this file sent, with the browser delta it came from. Declared
+    /** The last `WEV_WHEEL` this file sent, with the browser delta it came from. Declared
      *  here rather than left absent so "no wheel yet" and "a wheel whose conversion failed" are not
      *  the same reading. See `#wheel`. */
     this.lastWheel = null;
-    /** M20. The last `win-menu` this file rendered: the point the kernel sent in the WINDOW's unit,
+    /** The last `win-menu` this file rendered: the point the kernel sent in the WINDOW's unit,
      *  the client point it converted to, the row count, and whether a shell drew it. Declared here
      *  for `lastWheel`'s reason — "no menu yet" and "a menu whose conversion failed" must not read
      *  the same. */
@@ -346,7 +331,7 @@ export class WinHost {
      *  check asserts what the browser concluded and not what this file intended. */
     this.lastContextMenu = null;
     /** The kernel's receipt for each batch of events: offered against queued. SOMETHING READS IT —
-     *  an unread receipt is how M4a's silent input loss survived (constraint 160). */
+     *  an unread receipt is how input loss goes unnoticed (constraint 160). */
     this.fed = { offered: 0, queued: 0 };
     /** The key counts of windows that have GONE. Summed into `keyCounts` so a check that reads the
      *  count after a session ended does not read zero for keys that were really pressed. */
@@ -357,16 +342,16 @@ export class WinHost {
     this.skippedRelayouts = 0;
     this.lastRelayout = null;
     /**
-     * THE DESKTOP CHANGING SIZE IS A GEOMETRY EVENT, and until M13 nothing was listening.
+     * THE DESKTOP CHANGING SIZE IS A GEOMETRY EVENT.
      *
-     * `Win.apply` clamps against the desktop's CURRENT rect, so the clamp was correct at every
-     * gesture and stale at every resize: a desktop that shrank left frames hanging outside it with
-     * their title bars out of reach, and nothing reported a box that had stopped being true. The
+     * `Win.apply` clamps against the desktop's CURRENT rect, so a clamp correct at the gesture is
+     * stale at the next resize: without this, a desktop that shrinks leaves frames hanging outside
+     * it with their title bars out of reach and reports a box that has stopped being true. The
      * two-box design (`src/wm/window.mjs`) is what makes the recovery free — `box` is still what
      * the process asked for, so a desktop that grows back puts each window where the user put it.
      *
-     * M14 needs the same callback for a reason that is not a resize at all: the taskbar takes a
-     * strip off the bottom, so the WORK AREA changes when the shell appears.
+     * `reserve` is the second caller, for a reason that is not a resize: the taskbar takes a strip
+     * off the bottom, so the WORK AREA changes when the shell appears.
      */
     this.observer = typeof ResizeObserver === "function"
       ? new ResizeObserver(() => this.relayout("resize"))
@@ -374,7 +359,7 @@ export class WinHost {
     if (this.observer) this.observer.observe(this.into);
     this.#wireHostFiles();
     /**
-     * M14. HOW MUCH OF THE DESKTOP'S BOTTOM EDGE THE SHELL HAS TAKEN, in CSS px.
+     * HOW MUCH OF THE DESKTOP'S BOTTOM EDGE THE SHELL HAS TAKEN, in CSS px.
      *
      * The taskbar reserves it (`reserve`), and the WORK AREA is what is left. A maximized window
      * fills the work area and not the desktop, because a window covering the taskbar is a window a
@@ -392,8 +377,7 @@ export class WinHost {
    * Reserve a strip off the bottom of the desktop for the shell, and re-lay-out every frame.
    *
    * IT RE-CLAMPS, which is the half that is easy to leave out: a maximized window laid out before
-   * the taskbar appeared is a maximized window covering it. `relayout` is M13's own addition and
-   * this is the second caller it was written for.
+   * the taskbar appeared is a maximized window covering it.
    */
   reserve(px) {
     const want = Math.max(0, px | 0);
@@ -431,8 +415,7 @@ export class WinHost {
 
   /** Stop telling a watcher. A SHELL THAT WAS DISPOSED MUST NOT KEEP RENDERING: a page that boots
    *  a second kernel builds a second shell, and a callback nobody removed keeps rebuilding buttons
-   *  inside a band that is no longer in the document. A critic found `Taskbar.dispose` doing
-   *  exactly that, in the method whose docstring says it exists for this case. */
+   *  inside a band that is no longer in the document. */
   unwatch(fn) {
     const at = this.watchers.indexOf(fn);
     if (at >= 0) this.watchers.splice(at, 1);
@@ -503,19 +486,19 @@ export class WinHost {
     if (m.t === "win-surface") { this.#surface(m); return true; }
     if (m.t === "win-draw") { this.#draw(m); return true; }
     if (m.t === "win-blur") { this.#blur(m); return true; }
-    // M14. The three the shell renders: a show state, a role, and a window's published rows.
+    // The three the shell renders: a show state, a role, and a window's published rows.
     if (m.t === "win-show") { this.#show(m); return true; }
     if (m.t === "win-role") { this.#role(m); return true; }
     if (m.t === "win-items") { this.#items(m); return true; }
-    // M20. The fifth, and the only one that is TRANSIENT: a menu to raise now, at a point, rather
+    // The fifth, and the only one that is TRANSIENT: a menu to raise now, at a point, rather
     // than a list to hold until it is withdrawn.
     if (m.t === "win-menu") { this.#menu(m); return true; }
-    // M19. The fourth thing the page renders on a window's say-so and decides nothing about.
+    // The fourth thing the page renders on a window's say-so and decides nothing about.
     if (m.t === "win-cursor") { this.#cursor(m); return true; }
     if (m.t === "win-stack") { this.#stack(m); return true; }
     if (m.t === "win-blocked") { this.#blocked(m); return true; }
     if (m.t === "win-modal") { this.#modal(m); return true; }
-    // M10. The drag session, as the kernel decided it: it began, the target changed, it ended.
+    // The drag session, as the kernel decided it: it began, the target changed, it ended.
     if (m.t === "win-drag") { this.#dragBegan(m); return true; }
     if (m.t === "win-drag-target") { this.#dragTarget(m); return true; }
     if (m.t === "win-drag-end") { this.#dragEnded(m); return true; }
@@ -573,7 +556,7 @@ export class WinHost {
       title: m.title || `window ${id}`,
       into: this.into,
       x: m.x, y: m.y, w: m.w, h: m.h,
-      /* M14. THE CAPTION BUTTONS AND THE SNAP GESTURE ASK, and this is the one route: the kernel
+      /* THE CAPTION BUTTONS AND THE SNAP GESTURE ASK, and this is the one route: the kernel
        * owns the show state, so a frame that minimized itself would be a second authority on what
        * is on screen. `win-show` comes back and `Win.setState` renders it. */
       onState: (state) => this.askState(id, state),
@@ -590,19 +573,19 @@ export class WinHost {
        * at any moment, and a frame laid out against a stale work area is a maximized window
        * covering the taskbar. */
       workArea: () => this.workArea(),
-      /* M16, A2b. EVERY SAMPLE OF A GESTURE REPORTS, coalesced to one per animation frame. The
-       * frame changes its own box on every pointermove and the kernel learned nothing until the
-       * release, so `/proc` and the blur governor described the pre-drag rectangle for the whole
+      /* EVERY SAMPLE OF A GESTURE REPORTS, coalesced to one per animation frame. The frame changes
+       * its own box on every pointermove, so without this the kernel learns nothing until the
+       * release and `/proc` and the blur governor describe the pre-drag rectangle for the whole
        * drag — constraint 49's under-read in the direction constraint 49 exists to forbid. `this.get`
        * and not the `entry` below, which is still in its temporal dead zone here. */
       onGeom: () => this.#reportSoon(this.get(id)),
-      /* THE X BUTTON ASKS AND DOES NOT ACT, which is M9 and constraint 44: "a close MUST be a
+      /* THE X BUTTON ASKS AND DOES NOT ACT, which is constraint 44: "a close MUST be a
        * request the owner can refuse... without a close-request event, unsaved work is discarded
        * silently". It posts WEV_CLOSE and NOTHING ELSE — no `win-gone` — so the frame stays until
        * the window's own process calls `win_destroy`.
        *
-       * A PROCESS THAT IGNORES IT IS NOT A TRAP, and that falls out of M7 rather than needing
-       * anything new: the close event sits uncollected, the not-responding detector's clock starts,
+       * A PROCESS THAT IGNORES IT IS NOT A TRAP, and it needs nothing new: the close event sits
+       * uncollected, the not-responding detector's clock starts,
        * the caption greys at 1,000 ms and End Process appears at 5,000 ms. The user's escape hatch
        * is the one that was already there. */
       onClose: () => {
@@ -625,19 +608,19 @@ export class WinHost {
     // Exactly one of the two is set; see `#surface`.
     const entry = {
       id, win, term, surface: null, pid: m.pid | 0, owner: m.owner | 0, health: [],
-      // M14. What the shell needs about this window, as the KERNEL last said it: its show state,
+      // What the shell needs about this window, as the KERNEL last said it: its show state,
       // its role, the rows it published, and the program behind it — which is what a Superbar
       // groups buttons by. `prog` comes from the kernel's own `win-create`, because the page has
       // no way to learn what a pid is running.
       state: WST_NORMAL, role: WROLE_NORMAL, items: [],
       prog: String(m.prog || ""),
-      // M19. The cursor the kernel last set, as a `WCUR_*` and never a keyword. A NUMBER FROM
+      // The cursor the kernel last set, as a `WCUR_*` and never a keyword. A NUMBER FROM
       // BIRTH, so no reader has to tell `undefined` from a value: `WCUR_DEFAULT` is 0 precisely
       // because that is what a window nobody has set carries (`src/abi.mjs`). The STYLE is left
       // unwritten until a process asks, which keeps the stylesheet in charge of a window that
       // never asks — so `data-cursor` absent means "never set" and "0" means "set to the arrow".
       cursor: WCUR_DEFAULT,
-      // M16. The animation frame a gesture's geometry report is waiting on, or 0. Per entry and
+      // The animation frame a gesture's geometry report is waiting on, or 0. Per entry and
       // not per host, because two windows can be resized by two pointers.
       geomRaf: 0,
     };
@@ -648,8 +631,8 @@ export class WinHost {
      *
      * A frame cannot be born INTO the flat set. Winids are monotonic and the kernel posts
      * `win-create` before the `win-blur` that `governBlur` produces, so this id is never in the
-     * set that is current here — an earlier version toggled the class against that stale set,
-     * which could only ever be a no-op. The `win-blur` arriving next is what degrades it. */
+     * set that is current here, and toggling the class against it could only be a no-op. The
+     * `win-blur` arriving next is what degrades it. */
     win.el.dataset.flat = "0";
     // THE CAPTION'S ICON, from the program the KERNEL named: the page cannot learn what a pid is
     // running, which is why `win-create` carries `prog` at all.
@@ -671,7 +654,7 @@ export class WinHost {
       this.stats.raiseAsks += 1;
       this.post({ t: "win-raise", win: id });
     }, true);
-    /* M17. THE WHEEL, ON THE CLIENT AREA AND NOT ON THE CANVAS. `bodyEl` outlives every content
+    /* THE WHEEL, ON THE CLIENT AREA AND NOT ON THE CANVAS. `bodyEl` outlives every content
      * mode — a text widget, a surface, the desktop's icon view, and a surface replaced by the next
      * resize — so one listener here is the one route a wheel takes whatever is inside the window,
      * and `#wheel` asks `#dropPointAt` which unit that is. Wiring it beside the pointer listeners
@@ -681,7 +664,7 @@ export class WinHost {
      * gesture; without this the host document ALSO acts on it — the page scrolls under the desktop,
      * a terminal's `overflow: auto` pre scrolls itself (src/wm/aero.mjs), and Ctrl+wheel zooms the
      * browser — so one notch gets two responders and the frames move out from under the pointer
-     * that aimed at them. It is M16's refused context menu again (constraint 283's neighbour): a
+     * that aimed at them. It is the refused context menu again (constraint 283's neighbour): a
      * host behaviour drawn over the operating system. */
     win.bodyEl.addEventListener("wheel", (e) => {
       e.preventDefault();
@@ -693,13 +676,13 @@ export class WinHost {
     // Focus is an EVENT and not a query, because the process that wants it is asleep in `poll`.
     term.el.addEventListener("focus", () => this.#focus(id, 1));
     term.el.addEventListener("blur", () => this.#focus(id, 0));
-    // M14. The shell learns of the window here, and of its title and death below: a taskbar button
+    // The shell learns of the window here, and of its title and death below: a taskbar button
     // that appeared a message late would be a button for a window that is already gone.
     this.#changed("create");
     return entry;
   }
 
-  /** One key press into one window. `sym` is M18's keysym and is used only when there are no
+  /** One key press into one window. `sym` is the keysym and is used only when there are no
    *  bytes — the two are disjoint at the source as well as in the record. */
   #keys(id, bytes, event, sym = 0) {
     const entry = this.get(id);
@@ -763,13 +746,11 @@ export class WinHost {
     /* A RE-SURFACE MUST NOT STEAL FOCUS, AND MUST NOT DROP IT EITHER (A2d). Both facts are taken
      * before the destroy below, because removing the focused element moves focus to the body.
      *
-     * M16 makes a program re-ask on every resize, so the unconditional `focus()` this method used
-     * to end with — harmless while nothing re-asked — would yank the keyboard to this window on
-     * every animation frame of somebody else's drag. A2d's fix is to focus only a FIRST surface,
-     * and on its own that trades the defect for its mirror: the window being resized destroyed the
-     * canvas that held the keyboard, so its own program would stop receiving keys at its first
-     * resize and never recover. `hadFocus` is what distinguishes the two — the keyboard goes back
-     * where it was, and nowhere else. */
+     * A program re-asks for a surface on every resize, so an unconditional `focus()` would yank the
+     * keyboard to this window on every animation frame of somebody else's drag — and focusing only
+     * a FIRST surface is the mirror defect, because the resized window's own canvas held the
+     * keyboard and its program would never receive a key again. `hadFocus` is what distinguishes
+     * the two: the keyboard goes back where it was, and nowhere else. */
     const resurface = !!entry.surface;
     const hadFocus = resurface
       && entry.surface.el.ownerDocument.activeElement === entry.surface.el;
@@ -782,20 +763,14 @@ export class WinHost {
     }
     if (entry.term) {
       /* THE WIDGET'S KEY COUNTS ARE RETIRED, NOT LOST. `keyCounts()` skips an entry whose `term`
-       * is null, so a window that printed a banner, took a keystroke and then surfaced used to
-       * drop that keystroke out of both the live sum and the retired one — and the trusted count
-       * is what every real-key clause in this suite asserts on. */
+       * is null, so without this a window that printed a banner, took a keystroke and then
+       * surfaced drops that keystroke out of both the live sum and the retired one — and the
+       * trusted count is what every real-key clause in this suite asserts on. */
       this.retired.trusted += entry.term.trustedKeys;
       this.retired.synthetic += entry.term.synthKeys;
       entry.term.el.remove();
       entry.term = null;
     }
-    /* THERE WAS A THIRD RENDERER TO RETIRE HERE AND M25 DELETED IT. A `WROLE_DESKTOP` window that
-     * then asked for a surface kept its page-side `IconView` and got a canvas beside it: measured
-     * end to end at `bench/m25-role/probe.py`, `canvas=1 icon-view=1 renderers=2` in a window
-     * whose role the kernel had granted and whose draw it had accepted. The retirement is no
-     * longer needed because the renderer no longer exists — a desktop IS a surface now — and that
-     * is the honest form of this docstring's "exactly one": there are two modes, not three. */
     entry.surface = new Surface({
       into: entry.win.bodyEl, w: m.w, h: m.h, label: entry.win.titleText,
     });
@@ -807,12 +782,12 @@ export class WinHost {
     if (!resurface || hadFocus) {
       /* THE FOCUS IS RESTORED WITHOUT ANNOUNCING IT, and that is the whole of this branch's
        * subtlety. `.focus()` fires the canvas `focus` listener `#wirePointer` just installed,
-       * which posts a `WEV_FOCUS` — so during a resize each frame queued `WEV_CLIENT` then
-       * `WEV_FOCUS`, and `Window.pushClient`'s tail replacement found a focus record at the tail
-       * and appended instead of coalescing. Two records per frame against a 256-record ring, with
-       * `stats.coalesced` stuck at 0 and `push` dropping the NEWEST when it laps — which is the
-       * final client box. The keyboard must still come back to a window whose canvas was replaced
-       * under it, so the focus happens and the event does not. Finding 6 of the M16 review. */
+       * which posts a `WEV_FOCUS` — so an announced focus makes a resize queue `WEV_CLIENT` then
+       * `WEV_FOCUS` per frame, and `Window.pushClient`'s tail replacement finds a focus record at
+       * the tail and appends instead of coalescing. Two records per frame against a 256-record
+       * ring, with `push` dropping the NEWEST when it laps — which is the final client box. The
+       * keyboard must still come back to a window whose canvas was replaced under it, so the focus
+       * happens and the event does not. */
       entry.silentFocus = true;
       entry.surface.el.focus();
       entry.silentFocus = false;
@@ -825,25 +800,21 @@ export class WinHost {
     if (!entry.surface) { this.stats.unknown += 1; return; }
     const bytes = m.ops instanceof Uint8Array ? m.ops : new Uint8Array(m.ops || 0);
     this.stats.batches += 1;
-    /* M23. THE BLIT PAYLOADS RIDE THE SAME MESSAGE, `Map<fd, Uint8Array>` or absent. Forwarded and
+    /* THE BLIT PAYLOADS RIDE THE SAME MESSAGE, `Map<fd, Uint8Array>` or absent. Forwarded and
      * never inspected, which is this file's whole rule: the kernel resolved the fds and validated
      * the headers (`src/kernel/calls.mjs`), `src/wm/surface.mjs` is the one renderer, and the page
-     * decides nothing. A message carrying no map replays as every batch before M23 did. */
+     * decides nothing. A message carrying no map replays as a batch with no images in it. */
     this.stats.ops += entry.surface.replay(bytes, m.blits instanceof Map ? m.blits : null);
   }
 
   /**
    * Pointer events, in SURFACE pixels, as window events on the window's own fd.
    *
-   * M19. A BUTTONLESS MOVE IS SENT, AND THE OVERFLOW THIS FILE PREDICTED WAS THE APPEND AND NOT THE
-   * HOVER. It said "a second of hovering would overflow a queue the process is being asked to
-   * drain", and the prediction was right about the append: measured over 500 driven moves into one
-   * window, appending into a program that is not draining queues 501 records and drops 247 of them
-   * at `WIN_EVENT_CAP`'s 256 (constraint 213), losing 49% of the stream. With the kernel's tail
-   * replacement the SAME stream queues 2 and coalesces 499, with 4 records in the ring, and a
-   * DRAINING program drops nothing either way. `bench/m19-hover/probe.py`, confirmed in Firefox 156
-   * with trusted input at 2.7x the rate and identical counts — so the figure is a count and not a
-   * rate (constraint 223).
+   * A BUTTONLESS MOVE IS SENT, AND IT IS THE APPEND AND NOT THE HOVER THAT OVERFLOWS. Measured
+   * over 500 driven moves into one window: appended into a program that is not draining, the
+   * stream queues 501 records and drops 247 at `WIN_EVENT_CAP`'s 256; tail-replaced, the same
+   * stream queues 2 and coalesces 499. A DRAINING program drops nothing either way
+   * (constraint 223, `bench/m19-hover/probe.py`).
    *
    * THE COALESCING IS THE KERNEL'S AND NOT THIS FILE'S. `Window.pushPointer` replaces a tail
    * buttonless move the way `pushClient` replaces a tail client box; a page that merged samples
@@ -878,12 +849,11 @@ export class WinHost {
       }
       el.focus();
     });
-    /* M18. THE DOWN RECORD IS SENT FROM `mousedown`, BECAUSE THAT IS THE EVENT THAT CARRIES THE
-     * CLICK COUNT (constraint 300). It was sent from `pointerdown` above, and
-     * `bench/m18-keys/clickcount.py` measured what that cost: `pointerdown.detail` is `[0, 0]`
-     * across both presses of a driven double-click in Firefox AND Chrome, while `mousedown.detail`
-     * is `[1, 2]` — so the bits were always zero, for every driver and by hand, and `--only m18`
-     * was 15 of 38 red with `dblclicks: 0` in the program's own account.
+    /* THE DOWN RECORD IS SENT FROM `mousedown`, BECAUSE THAT IS THE EVENT THAT CARRIES THE CLICK
+     * COUNT (constraint 300). Measured in both engines over a driven double-click:
+     * `pointerdown.detail` is `[0, 0]` across the two presses and `mousedown.detail` is `[1, 2]`
+     * (`bench/m18-keys/clickcount.py`), so a record built from a pointer event carries no count at
+     * all and no double-click reaches any program.
      *
      * A LISTENER AND NOT AN ALGORITHM. Timing two presses here would disagree with the threshold
      * the reader configured for every other application on their machine, so the count stays the
@@ -896,7 +866,7 @@ export class WinHost {
      * `pointerdown` fires BEFORE `mousedown`, so the DOWN-then-UP order a program sees is
      * unchanged and the capture is already held when this record goes out. */
     el.addEventListener("mousedown", (e) => {
-      /* M20. A RIGHT PRESS TRAVELS AS AN ORDINARY DOWN RECORD, and that is the whole of what a
+      /* A RIGHT PRESS TRAVELS AS AN ORDINARY DOWN RECORD, and that is the whole of what a
        * program needs to ask for a menu: `c` carries `event.buttons`, so button 2 is already in the
        * record (`pointerAt(ev).buttons`, src/abi.mjs) and there is no second event type. A right
        * press delivers BOTH this and `contextmenu` (constraint 279), which is why the two handlers
@@ -915,12 +885,12 @@ export class WinHost {
         // outlive its button (constraint 244), so a buttonless sample is never one of its own.
         return;
       }
-      // M10. THE SAME CAPTURE CARRIES THE DRAG. `setPointerCapture` above is what makes a move
+      // THE SAME CAPTURE CARRIES THE DRAG. `setPointerCapture` above is what makes a move
       // that left the canvas keep arriving, which is exactly what a drag across the desktop needs
       // — so there is no second capture and no page-wide listener.
       this.#dragMove(entry, e);
     });
-    /* M19. THE POINTER LEFT, AND IT IS THE ONE RECORD WITH NO POSITION. Without it the last hover a
+    /* THE POINTER LEFT, AND IT IS THE ONE RECORD WITH NO POSITION. Without it the last hover a
      * window ever receives is the one nearest the edge, so a lit row stays lit for ever.
      *
      * IT CANNOT GO THROUGH `send`. `Surface.pointAt` answers null for a point outside the backing
@@ -962,13 +932,10 @@ export class WinHost {
     // A surface takes the keyboard too, through the same path a terminal's keys take.
     el.addEventListener("keydown", (e) => {
       const bytes = bytesForKey(e);
-      /* M18. A KEY THAT IS NOT BYTES IS NOW A KEYSYM, instead of being dropped here.
-       *
-       * `if (!bytes) return` was the one line that made every arrow, Home, End, Page and function
-       * key unreachable to a process: `bytesForKey` answers null for them, and nothing downstream
-       * ever heard the press. A list that cannot be walked with the arrow keys was the visible
-       * cost, and `src/bin/taskmgr.mjs` had a comment declining to advertise arrows because it
-       * could not receive them.
+      /* A KEY THAT IS NOT BYTES TRAVELS AS A KEYSYM, and must not be dropped here. `bytesForKey`
+       * answers null for every arrow, Home, End, Page and function key, so a `return` on `!bytes`
+       * alone makes all of them unreachable to a process — a list nothing can walk with the arrow
+       * keys, with nothing downstream ever hearing the press.
        *
        * `preventDefault` IS CALLED FOR A KEYSYM TOO, and it has to be: an unprevented Page Down or
        * F5 is the BROWSER's, and a reader walking a file list with Page Down would scroll the host
@@ -978,28 +945,25 @@ export class WinHost {
       e.preventDefault();
       /* COUNTED HERE, because the widget that counts them is gone. A synthesised `KeyboardEvent`
        * exercises this handler and nothing in front of it, and `isTrusted` is the only way to tell
-       * the two apart — which is what M4a's whole lesson rests on. Without this a surfaced window
-       * could satisfy a "real keystroke" clause with a key the page dispatched to itself. */
+       * the two apart. Without this a surfaced window could satisfy a "real keystroke" clause with
+       * a key the page dispatched to itself. */
       if (e.isTrusted) this.retired.trusted += 1; else this.retired.synthetic += 1;
       this.#keys(entry.id, bytes, e, sym);
     });
-    /* AND FOCUS, WHICH A SURFACE STOPPED EMITTING. The focus and blur listeners were the TERMINAL
-     * widget's, and `#surface` removes it — so a surfaced window never reported another focus
-     * change for the rest of its life, and a program that dimmed a caret on blur never recovered.
-     * `src/abi.mjs` calls focus "an EVENT and not a query, because the process that wants it is
-     * asleep in `poll`"; for a surface it was neither. */
+    /* AND FOCUS, WHICH ONLY THIS FILE CAN EMIT FOR A SURFACE. The other focus/blur pair is on the
+     * TERMINAL widget and `#surface` removes it, so without these a surfaced window never reports
+     * another focus change and a program that dimmed a caret on blur never recovers. Focus is an
+     * EVENT and not a query, because the process that wants it is asleep in `poll`. */
     el.addEventListener("focus", () => this.#focus(entry.id, 1));
     el.addEventListener("blur", () => this.#focus(entry.id, 0));
-    /* M16, R8. A FOREIGN MENU DRAWN OVER THE OPERATING SYSTEM is the clearest breach of the
-     * surface available, and `#wirePointer` wired pointerdown/move/up/cancel/keydown/focus/blur
-     * and not this one: a right-click inside a window raised the host browser's own menu, over
-     * pixels a process drew.
+    /* THIS HANDLER DOES EXACTLY ONE THING — REFUSE THE BROWSER'S OWN MENU. Without it a
+     * right-click inside a window raises a foreign menu over pixels a process drew, which is the
+     * clearest breach of the surface available.
      *
-     * M20 CLOSED THE OTHER HALF, and it needed no new event: the `mousedown` above already sends a
-     * `WEV_POINTER` whose `c` is `event.buttons`, so a right press is a DOWN record carrying button
-     * 2 and a program reads the gesture off the record it already receives. This handler still does
-     * exactly one thing — refuse the browser's menu — because the two arrive as separate events for
-     * one press (constraint 279) and a report sent from here would be a second DOWN for one press.
+     * IT SENDS NO REPORT. The `mousedown` above already sends a `WEV_POINTER` whose `c` is
+     * `event.buttons`, so a right press is a DOWN record carrying button 2 and a program reads the
+     * gesture off the record it already receives. The two arrive as separate events for one press
+     * (constraint 279), so a report from here would be a second DOWN.
      *
      * `defaultPrevented` IS READ BACK OFF THE EVENT. `noMenuGuard` skips the `preventDefault` and
      * keeps the record, so the control reads as `false` rather than as a missing reading — an
@@ -1044,7 +1008,7 @@ export class WinHost {
   }
 
   /**
-   * M19. The cursor over the window's CLIENT AREA, as the kernel set it.
+   * The cursor over the window's CLIENT AREA, as the kernel set it.
    *
    * ON `bodyEl` AND NOT ON THE CANVAS, and that is the whole of this method's subtlety: `#surface`
    * replaces the canvas on every resize to a new size, so a cursor written there would be lost by
@@ -1136,11 +1100,11 @@ export class WinHost {
   }
 
   /**
-   * Report at most once per animation frame. The route a GESTURE takes, because none of `#report`'s
-   * seven call sites is inside one: the drag and the resize end in `apply()` and post nothing, so
-   * the kernel held the pre-drag rectangle for the whole gesture — and permanently when
-   * `setPointerCapture` throws, since the release then never reaches the frame's own `pointerup`
-   * (constraint 175, A2b).
+   * Report at most once per animation frame. The route a GESTURE takes, because no direct call to
+   * `#report` sits inside a motion loop: the drag and the resize end in `apply()` and post nothing,
+   * so without this the kernel holds the pre-drag rectangle for the whole gesture — and permanently
+   * when `setPointerCapture` throws, since the release then never reaches the frame's own
+   * `pointerup` (constraint 175, A2b).
    *
    * ONE POST PER FRAME IS THE CEILING AND NOT ONE PER SAMPLE. A `win-geom` per `pointermove` is
    * the traffic constraint 243 refuses for a drag, and each one raises a client event into a
@@ -1214,7 +1178,7 @@ export class WinHost {
   }
 
   /**
-   * M12. The governor took glass from some windows, or gave it back.
+   * The governor took glass from some windows, or gave it back.
    *
    * THE WHOLE SET AND NOT A DELTA, which is why this assigns rather than toggles: a page applying
    * a delta can come to disagree with the kernel about the current state and nothing would say so
@@ -1237,7 +1201,7 @@ export class WinHost {
     }
   }
 
-  /* ---- M14: the three things a shell renders ------------------------------------------------- */
+  /* ---- The three things a shell renders ------------------------------------------------- */
 
   /**
    * The kernel changed a window's SHOW STATE. The frame follows, and the box it settled on is
@@ -1270,20 +1234,13 @@ export class WinHost {
     entry.role = m.role | 0;
     entry.win.setRole(m.role | 0);
     /**
-     * A ROLE NO LONGER DECIDES WHAT IS INSIDE A WINDOW, AND M25 IS WHERE IT STOPPED.
+     * A ROLE DOES NOT DECIDE WHAT IS INSIDE A WINDOW. The PROCESS does: `files --desktop` asks for
+     * a surface and draws its own grid (D43), and a live surface here is left alone — a role that
+     * replaced one would leave the kernel charging `SURFACE_BUDGET_PX` and accepting `win_draw`
+     * into a canvas that had gone, with nothing refused anywhere.
      *
-     * This method used to build an `IconView` here — the third content mode — and destroy a live
-     * surface to make room for it. The kernel was never told: measured end to end at
-     * `bench/m25-role/probe.py`, a process that surfaced and then took the role was left with
-     * `canvas=0 icon-view=1` while `win-state` still reported `surface: {w:320,h:200}`, so
-     * `win_draw` was ACCEPTED into a canvas that had gone, nothing was refused anywhere, and the
-     * kernel went on charging `SURFACE_BUDGET_PX` for pixels nothing could draw. Two sides
-     * disagreeing about whether a window is surfaced is worse than two renderers, because no
-     * reading anywhere says so.
-     *
-     * Now the PROCESS decides, always: `files --desktop` asks for a surface and draws its own grid
-     * (D43), and the TEXT WIDGET IS STILL RETIRED when a role arrives, because a window that is
-     * about to be the desktop or a dock must not keep a second thing able to take the keyboard.
+     * THE TEXT WIDGET IS STILL RETIRED when a role arrives, because a window about to be the
+     * desktop or a dock must not keep a second thing able to take the keyboard.
      * `src/bin/desktop.mjs` holds `WROLE_DOCK` and never surfaces — its frame is `display: none`,
      * so a kept widget would be a keyboard target a reader cannot see.
      */
@@ -1301,10 +1258,8 @@ export class WinHost {
    *  row appears — the start menu, a jump list, the tray, the start menu's places column — is the
    *  shell's reading of the flags on it.
    *
-   *  NOTHING IS REDRAWN SYNCHRONOUSLY ANY MORE. Every rendering of these rows is now a menu or a
-   *  band that reads them when it opens, so `#changed` is the whole of what this owes. It used to
-   *  push the list straight into the desktop's `IconView`, because those icons were on screen
-   *  already; a desktop's icons are a process's own drawing now (M25, D43). */
+   *  NOTHING IS REDRAWN SYNCHRONOUSLY. Every rendering of these rows is a menu or a band that
+   *  reads them when it opens, so `#changed` is the whole of what this owes. */
   #items(m) {
     const entry = this.get(m.win | 0);
     if (!entry) { this.stats.unknown += 1; return; }
@@ -1316,7 +1271,7 @@ export class WinHost {
   }
 
   /**
-   * M20. A PROCESS ASKED FOR A MENU AT A POINT, and the SHELL draws it.
+   * A PROCESS ASKED FOR A MENU AT A POINT, and the SHELL draws it.
    *
    * WHY IT IS NOT THE PROCESS'S TO DRAW: `.window-body` is `overflow: hidden` (`src/wm/aero.mjs`),
    * so a popup drawn into the surface is clipped to the client area and a menu raised near the
@@ -1360,7 +1315,7 @@ export class WinHost {
   }
 
   /**
-   * M20. A point in a window's OWN unit, back into client (viewport) CSS px.
+   * A point in a window's OWN unit, back into client (viewport) CSS px.
    *
    * THE DECLARED INVERSE OF `#dropPointAt`, and declared because that is what makes a menu land
    * under the pointer that asked for it: the process was handed surface px or cells by a
@@ -1371,16 +1326,8 @@ export class WinHost {
    * THE CENTRE OF THE CELL, like `clientAt`'s centre of the surface pixel: a cell is `cell.w` wide
    * and its left edge is the boundary between two of them.
    *
-   * THE THIRD CASE THIS USED TO WARN ABOUT IS GONE (M25). An icon-view window was neither surfaced
-   * nor text, so it fell down the cell path and got an answer in no unit anyone had handed it —
-   * stated as a known wrong answer because `#wirePointer` is wired on a SURFACE only and no
-   * `WEV_POINTER` ever reached such a window, so no program could raise a menu on one. There is no
-   * icon view now: a desktop asks for a surface and takes the `entry.surface` branch, and a DOCK is
-   * `display: none`, so it receives no browser event either and still has nothing to pass.
-   *
-   * THE ROLE MUST NOT BE USED TO PICK THE CELL PATH, and that rule survives the deletion. A
-   * `WROLE_DESKTOP` window IS surfaced, so a test on the role would send it down the cell branch —
-   * which is the defect `bench/m25-role/probe.py` measured when the role implied a renderer. The
+   * THE ROLE MUST NOT BE USED TO PICK THE CELL PATH. A `WROLE_DESKTOP` window IS surfaced, so a
+   * test on the role would send it down the cell branch and answer in a unit nobody handed it. The
    * only branch is `entry.surface`, which is the fact the unit depends on.
    */
   #clientPointAt(entry, x, y) {
@@ -1403,7 +1350,7 @@ export class WinHost {
    * The kernel validates the index against the list it holds — a page cannot name a row nothing
    * published.
    *
-   * M20. A NEGATIVE INDEX FROM A CONTEXT MENU IS A DISMISSAL and it goes out like any other
+   * A NEGATIVE INDEX FROM A CONTEXT MENU IS A DISMISSAL and it goes out like any other
    * report, because the program is parked on the answer: a swallowed dismissal is a window that
    * never wakes (`src/kernel/wins.mjs` holds the other half of that argument). It is the ONE route
    * for both, so the `silentDismiss` control has one place to sit — Esc and a click away are two
@@ -1457,7 +1404,7 @@ export class WinHost {
     this.#applyBlocked();
   }
 
-  /* ---- M10: the drag gesture, which is the page's half of it ---------------------------------
+  /* ---- The drag gesture, which is the page's half of it ---------------------------------
    *
    * THE DIVISION IS M9's, APPLIED TO A SECOND GESTURE. The page has the DOM, so it is the only
    * side that can hit-test a pointer against a frame; the kernel has the window table, so it is the
@@ -1499,7 +1446,7 @@ export class WinHost {
   }
 
   /**
-   * M17. THE WHEEL TURNED INSIDE A WINDOW: one `WEV_WHEEL` on that window's own fd.
+   * THE WHEEL TURNED INSIDE A WINDOW: one `WEV_WHEEL` on that window's own fd.
    *
    * THE UNIT CONVERSION IS THE WHOLE OF THIS METHOD. A `wheel` event's `deltaX`/`deltaY` and its
    * `clientX`/`clientY` are CSS px; a `WEV_WHEEL` carries SURFACE px for a surfaced window and
@@ -1517,16 +1464,14 @@ export class WinHost {
     const mode = event.deltaMode | 0;
 
     /**
-     * M30. A TEXT WINDOW'S SCROLLBACK IS SCROLLED HERE, BECAUSE NOTHING ELSE WAS LEFT TO DO IT.
+     * A TEXT WINDOW'S SCROLLBACK IS SCROLLED HERE, BECAUSE NOTHING ELSE CAN DO IT.
      *
-     * The listener that calls this method calls `preventDefault` first, and its own comment names
-     * the terminal: the host document would otherwise ALSO act on the notch and a pre with
-     * `overflow: auto` would scroll itself, so one gesture got two responders. That cancel was
-     * right. What it left behind is a terminal that cannot scroll AT ALL — the native scroll is
-     * refused, a `WEV_WHEEL` is posted for the window, and `src/wm/terminal.mjs` has no wheel
-     * reader (`grep -c wheel` answers 0), so the notch is consumed and dropped. A scrollport that
-     * exists, is styled `overflow: auto`, and is unreachable by any route is the live-looking-button
-     * defect this project keeps naming.
+     * The listener that calls this method calls `preventDefault` first — rightly, or the host
+     * document ALSO acts on the notch and a pre with `overflow: auto` scrolls itself, so one
+     * gesture gets two responders. That cancel refuses the native scroll, and
+     * `src/wm/terminal.mjs` installs no wheel listener, so without this branch the notch is
+     * consumed and dropped: a scrollport that exists, is styled `overflow: auto`, and is
+     * unreachable by any route.
      *
      * SO THE PAGE SCROLLS IT, which is `win_items`' own division: the terminal widget is page-side
      * chrome (D39) and `scrollTop` is its own business, so this needs no syscall, no ABI field and
@@ -1717,24 +1662,13 @@ export class WinHost {
   }
 
   /**
-   * Read `files` and offer them to whatever window is under the point. Returns a promise for the
-   * count OFFERED — not the count landed, which is the receiving program's to report.
-   *
-   * THE TARGET IS RESOLVED BEFORE THE AWAIT AND THAT IS LOAD-BEARING. `#frameAt` reads live DOM
-   * rectangles, so resolving it after reading the bytes would hit-test against a desktop the reader
-   * may have rearranged in the meantime — a file landing in a window that was not under the pointer
-   * when they let go. The point is taken once, here, for the same reason `files.mjs` takes its drop
-   * target once.
-   */
-  /**
    * DELIVER TO A WINDOW THAT IS ALREADY RESOLVED, with no second hit test.
    *
    * `dropHostFiles` takes a POINT because a drop is aimed with a pointer. The file PICKER has no
-   * pointer: it already knows its target, and converting that back into a coordinate meant
-   * `#frameAt` walked the stack top-first and handed the files to whatever overlapped that point —
-   * a maximized window covers the whole work area, so the pick landed in its directory, or nowhere
-   * at all if its program takes no drop. That was the only documented route for a reader who
-   * cannot drag.
+   * pointer and already knows its target, and converting that back into a coordinate would send
+   * `#frameAt` walking the stack top-first to whatever overlaps it — a maximized window covers the
+   * whole work area, so the pick would land in its directory, or nowhere at all if its program
+   * takes no drop.
    */
   async sendHostFilesTo(entry, files) {
     this.stats.hostDrops += 1;
@@ -1754,6 +1688,16 @@ export class WinHost {
     return this.#sendHostFiles(entry.id, 0, 0, list);
   }
 
+  /**
+   * Read `files` and offer them to whatever window is under the point. Returns a promise for the
+   * count OFFERED — not the count landed, which is the receiving program's to report.
+   *
+   * THE TARGET IS RESOLVED BEFORE THE AWAIT AND THAT IS LOAD-BEARING. `#frameAt` reads live DOM
+   * rectangles, so resolving it after reading the bytes would hit-test against a desktop the reader
+   * may have rearranged in the meantime — a file landing in a window that was not under the pointer
+   * when they let go. The point is taken once, here, for the same reason `files.mjs` takes its drop
+   * target once.
+   */
   async dropHostFiles(files, clientX, clientY) {
     this.stats.hostDrops += 1;
     const list = [...(files || [])];
@@ -1935,7 +1879,7 @@ export class WinHost {
       zIndex: Object.fromEntries([...this.frames].map(
         ([id, e]) => [id, Number(e.win.el.style.zIndex || 0)])),
       cell: this.cell,
-      // M14. What the shell is working from: the reserved strip, the work area it leaves, and the
+      // What the shell is working from: the reserved strip, the work area it leaves, and the
       // show state, role, program and row count of every live frame — the kernel's facts as this
       // file is rendering them, which is the second reading `frameBlocked` exists for.
       reserved: this.reserved,
@@ -1947,7 +1891,7 @@ export class WinHost {
         armed: Number(e.win.el.dataset.armed || 0),
       }])),
       lastWatcherFault: this.lastWatcherFault || null,
-      // M13. The desktop-resize re-clamp: how many times it ran, and what the last one moved.
+      // The desktop-resize re-clamp: how many times it ran, and what the last one moved.
       relayouts: this.relayouts,
       skippedRelayouts: this.skippedRelayouts,
       lastRelayout: this.lastRelayout || null,
@@ -1955,7 +1899,7 @@ export class WinHost {
       // page's own query parsing: a control a check believed was on and was not is a green run
       // over an unmodified world.
       controls: { ...hostControls, ...geometryControlsInForce(), ...surfaceControlsInForce() },
-      // M10. The drag as the kernel announced it, the target as this file RENDERED it, and the
+      // The drag as the kernel announced it, the target as this file RENDERED it, and the
       // end it reported. Two readings of the target on purpose, for `frameBlocked`'s reason: the
       // second is what a reader actually sees.
       drag: this.drag ? { ...this.drag } : null,
@@ -1971,16 +1915,16 @@ export class WinHost {
         .filter(([, e]) => e.win.el.dataset.dropTarget === "1").map(([id]) => id),
       lastDrag: this.lastDrag,
       clipboard: this.clipboard,
-      // M12. The kernel's flat set, and what the FRAMES now carry — two readings of one fact on
+      // The kernel's flat set, and what the FRAMES now carry — two readings of one fact on
       // purpose, `frameBlocked`'s reason: the second is what a reader actually sees.
       flatSet: [...this.flatSet],
       frameFlat: [...this.frames].filter(([, e]) => e.win.el.dataset.flat === "1").map(([id]) => id),
       lastBlur: this.lastBlur,
-      // M17. The last wheel record this file sent, and the browser delta it came from: what a
+      // The last wheel record this file sent, and the browser delta it came from: what a
       // driver asserts against, because a dispatched delta is not what the page received
       // (constraint 297).
       lastWheel: this.lastWheel,
-      // M20. The menu the kernel asked for in the WINDOW's unit and the client point it was drawn
+      // The menu the kernel asked for in the WINDOW's unit and the client point it was drawn
       // at, the item report that answered it, and the right press that asked. Three readings of one
       // gesture on purpose, `frameBlocked`'s reason: the conversion, the answer and the browser's
       // own conclusion about its menu are three different things to get wrong.

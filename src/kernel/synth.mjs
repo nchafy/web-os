@@ -59,8 +59,8 @@ export class SynthFS {
    *
    *  `sinks` is the set of relative names that may be opened for WRITING, and it exists for one
    *  row: `/dev/null`. The bytes go nowhere — the description is `makeSink`, with no object and no
-   *  lifetime behind it — which is why this is not the character-device mechanism M7 deleted
-   *  (constraint 211) coming back. Default empty, so every other generated mount is unchanged. */
+   *  lifetime behind it — which is why a sink is not a character device (constraint 211). Default
+   *  empty, so every other generated mount refuses every write. */
   constructor({ name, lookup, list, mutErrno = "EROFS", sinks = [] }) {
     this.name = name;
     this.dev = 0;
@@ -177,18 +177,17 @@ export class SynthFS {
     // `open("/proc/nope", O_WRONLY)` is EROFS before it and ENOENT after, and
     // `bench/m3-synth/probe.mjs` holds the former so a reorder is not silent.
     //
-    // M7 deleted the one exception. `/dev/console` was a CHARACTER DEVICE — a name that opened to a
-    // kernel object rather than to bytes, writable on a read-only mount — and it was the only row
-    // this mechanism ever had. A window is created by `win_create` now, so the mechanism had no
-    // caller and went with its row (constraint 211).
+    // THERE IS NO CHARACTER DEVICE HERE — no name that opens to a kernel object rather than to
+    // bytes, writable on a read-only mount. A window is created by `win_create` (constraint 211),
+    // and a SINK is not one: it keeps no bytes and holds no kernel object.
     /* A SINK ROW TAKES A WRITE-OPEN, and nothing else about it changes: it is still looked up,
      * still refuses `create`, and still answers `stat` out of its node. `calls.mjs` turns this
      * flag into an `F_SINK` description. */
     const isSink = this.isSink(rel);
-    /* `O_CREAT` IS ALLOWED ON A SINK ROW, and missing that was the whole of the first attempt at
-     * this: a shell's `>` opens with O_WRONLY|O_CREAT|O_TRUNC, so `echo hi > /dev/null` still
-     * answered EROFS with only `wantW` excused. The row EXISTS, so creating it is satisfied by
-     * finding it, and truncating something that keeps no bytes is a no-op. */
+    /* `O_CREAT` IS ALLOWED ON A SINK ROW, and excusing only `wantW` is not enough: a shell's `>`
+     * opens with O_WRONLY|O_CREAT|O_TRUNC, so `echo hi > /dev/null` would still answer EROFS. The
+     * row EXISTS, so creating it is satisfied by finding it, and truncating something that keeps no
+     * bytes is a no-op. */
     if (!isSink && (opts.create || opts.wantW)) throw new FsError(this.#mutErrno, rel);
     const n = this.#need(rel);
     if (n.type === DIR && !opts.dirOk) throw new FsError("EISDIR", rel);

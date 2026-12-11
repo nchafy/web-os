@@ -10804,7 +10804,7 @@ CONTROLS: Dict[str, NegativeControl] = {
         name="no-surface-fill",
         why="no_surface_fill=1: `Surface` appends its canvas with no CSS box of its own, so it "
             "renders at the backing store's intrinsic size (the `setSurfaceControls` hook in "
-            "src/wm/surface.mjs). The extent contract — proposed D40 — removed.\n"
+            "src/wm/surface.mjs). The extent contract, unnumbered — removed.\n"
             "WHAT MUST BREAK: the extent and the clipping, at BOTH ratios, and nothing else.\n"
             "WHERE IT BITES, because the declaration rests on this: a canvas is a REPLACED "
             "element, so when the backing store IS the client box a canvas with no width still "

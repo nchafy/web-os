@@ -121,12 +121,12 @@ const pad = (s, n) => {
 /**
  * Write an `ar` archive. `now` is the caller's, so the output is a function of the input.
  *
- * THE NAME CARRIES NO TRAILING SLASH, and this cost a bug. GNU `ar` appends `/` as a name
- * TERMINATOR, and a first draft here wrote `debian-binary/`. `readAr` strips a trailing slash — it
- * has to, to read GNU's output — so the round trip passed while BSD `ar` (macOS) read the member
- * as literally named `debian-binary/` and `ar x` then failed on every member. A codec wrong in the
- * same way twice round-trips perfectly, which is why `bench/m24-pkg/crosscheck.sh` hands the bytes
- * to a reader nobody here wrote. `dpkg-deb` emits plain space-padded names.
+ * THE NAME CARRIES NO TRAILING SLASH, and the round trip here cannot catch one. GNU `ar` appends
+ * `/` as a name TERMINATOR, so `readAr` must strip a trailing slash to read GNU's output — which
+ * means a writer that emitted `debian-binary/` would round-trip perfectly while BSD `ar` (macOS)
+ * read the member as literally named `debian-binary/` and `ar x` failed on every member. A codec
+ * wrong in the same way both ways is why `bench/m24-pkg/crosscheck.sh` hands the bytes to a reader
+ * nobody here wrote. `dpkg-deb` emits plain space-padded names.
  */
 export function writeAr(members, { now = 0 } = {}) {
   const parts = [ENC.encode(AR_MAGIC)];
@@ -271,11 +271,10 @@ export function writeTar(entries, { now = 0 } = {}) {
    RFC822-style `Key: value`, which is what a Debian `control` file and `/var/lib/dpkg/status` both
    are — one parser for those TWO, because they ARE one format.
 
-   A `.desktop` ENTRY IS NOT THIS FORMAT, and the comment here said it was. Desktop entries are
-   `Key=Value` under `[Group]` headers — INI-shaped — per the XDG Desktop Entry Specification, so
-   they need a reader of their own. The two look alike in a listing and are not interchangeable;
-   `bench/m24-pkg/codec.mjs`'s own clause is what caught the claim, by handing a desktop entry to
-   `parseControl` and being refused.
+   A `.desktop` ENTRY IS NOT THIS FORMAT. Desktop entries are `Key=Value` under `[Group]` headers —
+   INI-shaped — per the XDG Desktop Entry Specification, so they need a reader of their own
+   (`std.parseDesktopEntry`). The two look alike in a listing and are not interchangeable;
+   `bench/m24-pkg/codec.mjs` asserts the refusal both ways round.
    <http://specifications.freedesktop.org/desktop-entry/latest/>
    ---------------------------------------------------------------------------------------------- */
 

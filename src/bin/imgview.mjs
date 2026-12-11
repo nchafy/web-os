@@ -2,8 +2,8 @@
 //
 // The contract this program is written against is in src/bin/true.mjs.
 //
-// THE OTHER HALF OF M10's HEADLINE (`files` is the first). It is the receiver, and a receiver is
-// where a typed clipboard either works or is exposed:
+// THE RECEIVING HALF OF A TYPED CLIPBOARD (`files` is the sender), and a receiver is where a typed
+// clipboard either works or is exposed:
 //
 //   imgview            a window that waits for a drop
 //   imgview -p         paste from the clipboard at once, then wait
@@ -22,13 +22,11 @@
 // from the BITMAP, which is the one image format this program turns into pixels.
 //
 // A PNG THEREFORE GETS ITS TYPE ICON AND A NAMED REASON, and that is the point of `paintTypeIcon`.
-// The three things this window can be were two — "nothing arrived" and "something arrived that is
-// not an image" — and a PNG was neither: its header was read, its size was reported to the program
-// that spawned this one, and the window itself kept whatever it last painted. After a drag that is
-// the amber hover frame, and after `-f logo.png` it is an empty rectangle. A reader double-clicking
-// a PNG got a blank window and no sentence anywhere, which is the dishonest-success class this
-// project refuses — so the third state is drawn, and it says PNG, its size, and that nothing here
-// decodes it.
+// It is a THIRD state and not one of the other two: "nothing arrived" and "something arrived that
+// is not an image" both leave the window showing whatever it last painted — the amber hover frame
+// after a drag, an empty rectangle after `-f logo.png` — so a reader double-clicking a PNG would
+// get a blank window and no sentence anywhere, which is the dishonest-success class this project
+// refuses. The state is drawn, and it says PNG, its size, and that nothing here decodes it.
 //
 // WHERE AN HONEST DECODE WOULD GO, measured rather than assumed: `bench/m23-blit/` establishes that
 // a process CAN decode, in a stripped realm under M6's live CSS policy, with the pixels byte-exact
@@ -38,10 +36,9 @@
 // `scripts/check.py`'s "and it refuses to draw what it cannot decode" both assert that this program
 // does not draw a PNG, and a decode landing without those two moving is a red suite.
 //
-// M16/R34: A BIGGER WINDOW IS A BIGGER PICTURE, NOT A STRETCHED ONE. A reader reported that
-// "expanding just expands a png", which is a CSS stretch of a backing store that never changed:
-// the surface was asked for once, at 200x200, and a client area of any other size got it
-// interpolated. So this program answers `WEV_CLIENT` by re-asking for a surface at the measured
+// A BIGGER WINDOW IS A BIGGER PICTURE, NOT A STRETCHED ONE (R34). A surface asked for once, at
+// 200x200, is CSS-interpolated into a client area of any other size. So this program answers
+// `WEV_CLIENT` by re-asking for a surface at the measured
 // client box and re-rendering — `drawnBox` recomputes the integer scale from the new extent and
 // re-centres — and it keeps the DECODED bitmap to re-render FROM. The decoded copy is why a
 // resize still works after the source process was killed or the clipboard was replaced: the
@@ -105,7 +102,7 @@ const HOVER = 0xd8d14aff;
  * so.
  *
  * AND `DL_BLIT` DOES NOT RETIRE THIS CEILING, which is the thing to know before reaching for it.
- * M23's image op draws a data object's payload at the payload's OWN extent: it carries no
+ * `DL_BLIT` draws a data object's payload at the payload's OWN extent: it carries no
  * destination width or height, so the caller's only way to choose a size is to produce a payload at
  * that size. This window's entire picture is `drawnBox`'s INTEGER UPSCALE of a 16x16 source, and a
  * blit cannot express it. Upscaling in this process so that it could would cost, at the 496x448
@@ -220,11 +217,6 @@ export function iconBox(extent) {
   };
 }
 
-/* M26. `unInterrupted` MOVED TO `src/libos/std.mjs` — it was written out identically in SEVEN
- * programs, and `std.sessionDir` became the eighth caller as a DEFECT rather than as tidiness: that
- * function read a first-syscall -EINTR as "there is no home directory" and sent every shell to the
- * read-only base. One definition, `env.std.unInterrupted`. */
-
 /**
  * A PNG's declared size, from its signature and IHDR, or null.
  *
@@ -233,7 +225,7 @@ export function iconBox(extent) {
  * which is what a receiver needs to report that the bytes arrived intact. Format from the PNG
  * specification, https://www.w3.org/TR/png-3/#5PNG-file-signature.
  */
-export function pngSize(bytes) {
+function pngSize(bytes) {
   const SIG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
   if (!bytes || bytes.length < 24) return null;
   for (let i = 0; i < SIG.length; i += 1) if (bytes[i] !== SIG[i]) return null;
@@ -245,7 +237,7 @@ export function pngSize(bytes) {
 export function run(env) {
   const argv = (env.argv || []).map(String);
   /* `--no-resurface` IS A NEGATIVE CONTROL AND NOTHING ELSE: it drains a `WEV_CLIENT` and ignores
-   * it, which is this program before M16. R34's clause is that the drawn extent differs at two
+   * it. R34's clause is that the drawn extent differs at two
    * client sizes, and this is the world where it does not — while R1's clause, that the canvas
    * fills its client box, still holds, because the fill is the renderer's (`src/wm/surface.mjs`).
    * Two causes, two controls, and a control satisfied by either would verify neither. A shipped
@@ -273,7 +265,7 @@ export function run(env) {
   const account = {
     program: NAME, win: 0, fd: 0, enters: 0, leaves: 0, drops: 0, pastes: 0, opened: "",
     shown: [], refusals: [], why: "",
-    // M16/R34. `clients` counts the records drained, `resurfaced` the calls made: they differ by
+    // R34. `clients` counts the records drained, `resurfaced` the calls made: they differ by
     // the batches `lastClientEvent` collapsed, which is the only evidence this side holds that the
     // collapse happened at all. `extents` is R34's assertion as data — see `logExtent`.
     clients: 0, resurfaced: 0, repaints: 0, surfaceRefused: [],
@@ -560,9 +552,9 @@ export function run(env) {
       refuse(`${source}: no image here — it offers ${row.offered.join(", ") || "nothing"} `
         + `(${row.refused})`);
     }
-    /* AN IMAGE ARRIVED AND IS STILL NOT ON SCREEN. The one state this window used to leave blank:
-     * the header was read, the size went into the report, and nothing was painted — so the window
-     * kept the amber hover frame a drag had left, or the empty rectangle `-f` started with.
+    /* AN IMAGE ARRIVED AND IS STILL NOT ON SCREEN — the one state that would otherwise leave this
+     * window blank: the header is read, the size goes into the report, and nothing is painted, so
+     * the window keeps the amber hover frame a drag left or the empty rectangle `-f` started with.
      *
      * CONDITIONED ON A WHOLE HEADER AND NOT ON THE FORMAT BIT. Bytes that are not a PNG, and a PNG
      * the kernel refused to hand over, are REFUSALS and already painted as one above — a type icon
@@ -606,7 +598,7 @@ export function run(env) {
   };
 
   /**
-   * M14. `-f path`: SHOW A FILE, which is what a double-click on a desktop icon has to mean.
+   * `-f path`: SHOW A FILE, which is what a double-click on a desktop icon has to mean.
    *
    * IT GOES THROUGH `show`, the same renderer a drop and a paste go through, by making a data
    * object out of the file's bytes under the format its extension names (`std.formatForPath`). So

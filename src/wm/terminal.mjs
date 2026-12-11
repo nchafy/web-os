@@ -43,7 +43,7 @@ export function bytesForKey(event) {
 export class Terminal {
   /** `spec.into` is the window's client area; `spec.onKeys` takes a Uint8Array AND THE EVENT and is
    *  the one route off this widget. The event travels because a window event record carries the
-   *  modifiers that were held (M7), and `isTrusted` is readable nowhere else. */
+   *  modifiers that were held, and `isTrusted` is readable nowhere else. */
   constructor(spec) {
     this.onKeys = spec.onKeys;
     /** Kept apart because a single string has no cursor for `\r` and `\b` to move within. */
@@ -126,16 +126,10 @@ export class Terminal {
 
   /** Draw, and FOLLOW THE TAIL ONLY IF THE READER WAS ALREADY AT IT.
    *
-   *  This pinned `scrollTop = scrollHeight` unconditionally, on every render, which is every byte of
-   *  output. That is the right behaviour while a reader is watching the tail and it makes scrollback
-   *  unusable: scroll up, and the next line of output snaps the view back down, so a reader cannot
-   *  read what they scrolled to. Every terminal resolves this the same way — follow while pinned,
-   *  hold otherwise — so the test is taken BEFORE the write and applied after it.
-   *
-   *  `STICK_SLOP_PX` is not a style tweak. `scrollHeight - clientHeight - scrollTop` is not exactly
-   *  0 at the bottom: a fractional line height makes it a sub-pixel residue, and an exact test would
-   *  read "the reader has scrolled away" for a reader who never touched the wheel, which is the
-   *  defect this comment replaces wearing the opposite sign. */
+   *  An unconditional `scrollTop = scrollHeight` runs on every byte of output, which makes
+   *  scrollback unusable: scroll up, and the next line snaps the view back down. Every terminal
+   *  resolves it the same way — follow while pinned, hold otherwise — so the test is taken BEFORE
+   *  the write and applied after it. The tolerance is `STICK_SLOP_PX`. */
   render() {
     const el = this.el;
     const wasAtTail = el.scrollHeight - el.clientHeight - el.scrollTop <= STICK_SLOP_PX;

@@ -12,7 +12,7 @@ body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospac
 /* FIXED HEIGHT, and that is the fix for a measured defect rather than a layout preference: this
    log grows as the proofs run, and every device rect the page publishes is read BEFORE the driver
    takes its screenshot. A growing <pre> moved the desktop down between the two, so the driver
-   sampled bands that were no longer where it was told they were — and still produced numbers.
+   sampled bands that are not where it was told they are — and still produced numbers.
    A fixed box cannot move the desktop. */
 #log { margin:8px; white-space:pre-wrap; height:150px; overflow:auto }
 .ok { color:#8f8 } .bad { color:#f88 }
@@ -466,12 +466,11 @@ function proofBlur (entry, seamCssX) {
     bandRows,
     // Asserted, never assumed: a band that overlapped the glyphs would measure their edges.
     // The band is text-free when it lies entirely on one side of the glyphs.
-    /* THE GAP HAD TO FIT, AND THE BAND HAS TO BE IN THE CAPTION. Without the first clause, a
-     * caption whose text leaves no room either side fell through to the gap BELOW and placed the
-     * band past the caption's own bottom edge, inside the opaque client area — where
-     * "text-free" is true, because the client area has no glyphs in it. The proof then went green
-     * on a band sampling the wrong element, and the only thing that fired was the span clause,
-     * naming the wrong cause. */
+    /* THE GAP MUST FIT, AND THE BAND MUST BE IN THE CAPTION. Without the first clause, a caption
+     * whose text leaves no room either side falls through to the gap BELOW and places the band past
+     * the caption's own bottom edge, inside the opaque client area — where "text-free" is true,
+     * because the client area has no glyphs in it. The proof then goes green on a band sampling the
+     * wrong element, with only the span clause firing and naming the wrong cause. */
     bandFits: gap >= MIN_ROWS,
     bandInsideCaption: bandY >= capRect.y && bandY + bandRows <= capRect.y + capRect.h,
     bandIsTextFree: !textDev
@@ -552,15 +551,8 @@ function proofLegible (entry, blurEv) {
 /* --------------------------------------------------------------------------------------------
    PROOF 5: the caption's commands are LIVE, and a minimize round trip returns the window.
 
-   THIS PROOF SAID THE OPPOSITE UNTIL M14, and the change is the milestone rather than a correction.
-   Until then minimize and maximize were drawn and DISABLED — Windows 7's own rule for an
-   inapplicable command, and the honest state of the world: there was nothing to minimize into, no
-   snap state to maximize to, and the window ABI carried no state property at all. M14 added
-   `WIN_SET_STATE`, a taskbar to minimize into and a work area to maximize to, so all three reasons
-   are gone.
-
-   WHAT IS ASSERTED NOW IS THE WIRING AND THE ROUND TRIP. `disabled === false` on its own is the
-   defect the old clause existed to forbid — a live-looking button that does nothing — so the
+   WHAT IS ASSERTED IS THE WIRING AND THE ROUND TRIP. `disabled === false` on its own is the
+   defect this proof exists to forbid — a live-looking button that does nothing — so the
    button is CLICKED, the frame must go, and asking for the window back must return it to the SAME
    BOX. A minimize that lost the geometry would be a close with extra steps.
    -------------------------------------------------------------------------------------------- */
@@ -599,9 +591,9 @@ async function proofCaption (k, host, entry) {
   /* AND THE END PROCESS BOX MUST STILL BE HIDDEN ON A HEALTHY WINDOW. `src/wm/window.mjs` sets the
    * `hidden` attribute correctly and M7 asserts on that — but an AUTHOR `display` declaration beats
    * the UA stylesheet's `[hidden] { display: none }`, and `.title-box` carries `display: grid`. So
-   * the skin offered End Process on every healthy window the moment it existed, and M7's own check
-   * could not see it: M7's page is unskinned, so it asserts on a frame the rule never touched.
-   * Read off the COMPUTED style, because the attribute was never the thing that was wrong. */
+   * a skin can offer End Process on every healthy window while M7's own check sees nothing: M7's
+   * page is unskinned, so it asserts on a frame the rule never touches. Read off the COMPUTED
+   * style, because the ATTRIBUTE is not what goes wrong. */
   const endStyle = getComputedStyle(win.endBtn)
   const evidence = {
     buttons: rows, before, after,

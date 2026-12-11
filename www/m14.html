@@ -86,15 +86,13 @@ import {
 import {
   bootKernel, spawnProgram, ask as askKernel, until, sleep, gestureAsker,
 } from '/www/pagekernel.mjs'
-/* THE LIVE DESKTOP IS STAGED FROM HERE AND NOT BELOW. `live()` was the definition of "assemble the
- * full shell" and every other page carried a copy of it, so a feature that landed here reached the
- * other pages only when somebody remembered. `www/shell.mjs` is that definition now; THE PROOFS
- * PATH BELOW IS UNCHANGED and still boots its own host, because its staging is the fixture nine
- * checks measure and a shared one would be measuring a different desktop. */
-import { stageDesktop, appFrames, deskLabels } from '/www/shell.mjs'
-/* THE ONE READER OF A DRAWN `files` GRID. PROOF 6 and PROOF 7 used to measure `.desk-icon`
- * nodes; the desktop is a canvas now, so every label, cell and aim comes out of this module
- * and nothing here restates a pitch or a `VIEW_TOP` (M25, D43). */
+/* THE LIVE DESKTOP IS STAGED FROM HERE AND NOT BELOW: `www/shell.mjs` is the one definition of
+ * "assemble the full shell", so a feature that lands there reaches every page that imports it. THE
+ * PROOFS PATH BELOW BOOTS ITS OWN HOST, because its staging is the fixture nine checks measure and
+ * a shared one would be measuring a different desktop. */
+import { stageDesktop, appFrames, deskLabels, requireIsolation } from '/www/shell.mjs'
+/* THE ONE READER OF A DRAWN `files` GRID. The desktop is a canvas, so every label, cell and aim
+ * comes out of this module and nothing here restates a pitch or a `VIEW_TOP` (D43). */
 import {
   gridOf, labelPoints, namesOf, cellOfItem, sameCell, cellMid, itemMid, emptyMid,
   selectedNames, allCells as allGridCells, boxOf as boxOfCellCss, scaleOf, viewportPoint,
@@ -120,14 +118,11 @@ const CFG = {
   /** The kernel accepts a published item list and DISCARDS it: everything that carries the rows
    *  keeps working and what disappears is the rows. */
   noItems: params.get('no_items') === '1',
-  /** A dropped desktop icon keeps the raw pixel the pointer left it on, instead of taking a cell.
-   *  The world the grid clauses are about. */
-  /* THE DESKTOP IS THE DEFAULT, AND THE PROOFS ARE THE OPT-IN. It was the other way around and
-   * that was a defect, found the way this project's page defects are always found — a person
-   * opened the obvious URL. The proofs STAGE their own windows and then block in `ask` waiting for
-   * a driver to perform a gesture, so a human who opens `www/m14.html` gets fixture windows,
-   * buttons that belong to a half-run sequence, and `Error: nothing performed the … gesture`
-   * sixty seconds later. Every symptom reads as a broken desktop and none of them is one.
+  /* THE DESKTOP IS THE DEFAULT, AND THE PROOFS ARE THE OPT-IN (constraint 283). The proofs STAGE
+   * their own windows and then block in `ask` waiting for a driver to perform a gesture, so a human
+   * who opens `www/m14.html` with them on gets fixture windows, buttons that belong to a half-run
+   * sequence, and `Error: nothing performed the … gesture` sixty seconds later. Every symptom reads
+   * as a broken desktop and none of them is one.
    *
    * `?live=1` is still accepted, because it is written in CLAUDE.md, README.md and six bench
    * scripts, and a URL that silently changed meaning is worse than a redundant one. */
@@ -141,10 +136,6 @@ setGeometryControls({
 })
 setHostControls({})
 setShellControls({ noGroup: CFG.noGroup })
-/* `setViewControls` WENT WITH THE PAGE-SIDE VIEW (M25). Its one switch flipped `snapToGrid` in the
- * `IconView`, which is what `--negative no-icon-grid` was. The world it built is the program's own
- * `--arrange-loose` now — `--negative arrange-holds-pixel` on `check_m25` — because the arrangement
- * belongs to the process that draws it (D43). */
 
 const DESKTOP = '/src/bin/desktop.mjs'
 /* THE DESKTOP'S ICONS ARE THIS PROGRAM (M25, D43): `files --desktop` takes `WROLE_DESKTOP`, draws
@@ -163,13 +154,7 @@ const ask = gestureAsker(globalThis.M14)
 let HOST = null
 let SHELL = null
 
-if (self.crossOriginIsolated !== true || typeof SharedArrayBuffer !== 'function') {
-  globalThis.M14.state = 'aborted'
-  globalThis.M14.why = 'crossOriginIsolated === ' + self.crossOriginIsolated +
-    '; SharedArrayBuffer is ' + typeof SharedArrayBuffer + '. No kernel, no windows, no shell.'
-  out.className = 'bad'
-  say(globalThis.M14.why)
-} else {
+if (requireIsolation(globalThis.M14, say, out)) {
   main().catch((e) => {
     globalThis.M14.state = 'error'
     globalThis.M14.why = String((e && e.stack) || e)
@@ -302,9 +287,8 @@ async function proofSnap (k, host) {
   /* ---- THE DRAG-OUT, AT BOTH EDGES OF THE THRESHOLD. 19 px must hold and 21 px must release,
    * which is the pair `PLAN.md` §5 names and the pair `--negative no-snap-hysteresis` breaks. ---- */
   const hold = capPoint(entry)
-  // WHERE IT CAME FROM, kept so the drag-out can be asserted NOT to go back there: that is the
-  // critic's first finding, page-side — the `win-show` answering an undock used to overwrite the
-  // geometry the drag had just placed under the pointer.
+  // WHERE IT CAME FROM, kept so the drag-out can be asserted NOT to go back there: a `win-show`
+  // answering an undock can overwrite the geometry the drag has just placed under the pointer.
   evidence.preSnapBox = { x: 60, y: 60 }
   await ask({ kind: 'press', name: 'drag-out-press', at: hold })
   await ask({ kind: 'move', name: 'drag-out-19', at: { x: hold.x + SNAP_RELEASE_PX - 1, y: hold.y } })
@@ -563,10 +547,10 @@ async function proofSuperbar (k, host) {
    PROOF 5: A JUMP LIST IS THE PROGRAM'S OWN ROWS, and clicking one reaches the program.
    -------------------------------------------------------------------------------------------- */
 async function proofJumpList (k, host) {
-  /* THE SUBJECT IS AN ORDINARY PROGRAM'S WINDOW, and the first version of this proof used the
-   * DESKTOP's — which has no taskbar button at all, by design: the desktop is the surface the
-   * buttons sit on. Measured, as a `hasButton: false`. A jump list is only reachable from an
-   * ordinary button, so `winopen` publishes one and this is it. */
+  /* THE SUBJECT IS AN ORDINARY PROGRAM'S WINDOW AND NEVER THE DESKTOP'S, which has no taskbar
+   * button at all by design — the desktop is the surface the buttons sit on, and it measures as
+   * `hasButton: false`. A jump list is only reachable from an ordinary button, so `winopen`
+   * publishes one and this is it. */
   const subject = [...host.frames.values()]
     .filter((e) => e.role !== WROLE_DESKTOP && String(e.prog).endsWith('winopen.mjs'))
     .sort((a, b) => a.id - b.id)[0] || null
@@ -1061,14 +1045,14 @@ async function proofMouse (k, host) {
 
   /* ---- AND AN ICON WITH NOTHING TO OFFER MOVES TOO (M26) ----
    *
-   * THE DRAG ABOVE IS A `.desktop` FILE, WHICH IS THE EASY HALF AND WAS THE ONLY HALF.
-   * `std.FORMAT_BY_EXT` maps `.desktop` to `DOBJ_TEXT`, so that row HAS bytes to offer and
-   * `startDrag` publishes a data object for it — and the arrangement used to be taken from the
-   * `WEV_DROP` the kernel delivers for a published drag. A row with no format publishes nothing,
-   * gets no drop, and so could not be arranged at all. MEASURED on the bare URL with every
-   * expectation above green: `Computer {lane:0} -> {lane:0}` and `Home {lane:1} -> {lane:1}`, both
-   * with the kernel opening NO drag session, against `Programs {lane:2} -> {lane:4}` which moved.
-   * Two of the four shipped icons could not be moved and nothing here said so.
+   * THE DRAG ABOVE IS A `.desktop` FILE, WHICH IS THE EASY HALF. `std.FORMAT_BY_EXT` maps
+   * `.desktop` to `DOBJ_TEXT`, so that row HAS bytes to offer and `startDrag` publishes a data
+   * object for it. An arrangement taken from the `WEV_DROP` the kernel delivers for a published
+   * drag therefore cannot move a row with no format at all: it publishes nothing and gets no drop.
+   * MEASURED in that world (`--negative arrange-needs-bytes`), with every expectation above green:
+   * `Computer {lane:0} -> {lane:0}` and `Home {lane:1} -> {lane:1}`, both with the kernel opening
+   * NO drag session, against `Programs {lane:2} -> {lane:4}` which moved — two of the four icons
+   * unmovable and nothing saying so.
    *
    * THE PRECONDITION IS ASSERTED AND NOT ASSUMED. `host.stats.drags` is the kernel's count of
    * sessions opened, so a gesture that leaves it UNCHANGED is one no data object existed for — and
@@ -1217,13 +1201,11 @@ function proofPixels () {
   const seamCssX = Math.round(d.width / 2)
   seam.style.background =
     'linear-gradient(to right, #000 0 ' + seamCssX + 'px, #fff ' + seamCssX + 'px 100%)'
-  /* AND IT IS RAISED OVER THE DESKTOP, WHICH M25 MADE NECESSARY AND WHICH IS A FIXTURE REPAIR AND
-   * NOT A WEAKENING. The seam sits at `z-index: 0` — under every window — and that was enough while
-   * the desktop window rendered NOTHING: a transparent body holding a transparent icon view, so the
-   * page's gradient showed through it. The desktop is an OPAQUE CANVAS now (D43), so the seam was
-   * behind it and the bar filtered the canvas instead: MEASURED, 17 sampled rows all at luma 18.9,
-   * `span: 0.0`, with `under: 'surface'` — a FLAT backdrop, which is exactly the world constraint 50
-   * forbids sampling glass over, and the clause correctly went red rather than passing.
+  /* AND IT IS RAISED OVER THE DESKTOP, WHICH IS A FIXTURE REPAIR AND NOT A WEAKENING. The seam's
+   * own `z-index: 0` puts it under every window, and the desktop window is an OPAQUE CANVAS (D43):
+   * left there, the bar filters the canvas instead of the seam. MEASURED in that state, 17 sampled
+   * rows all at luma 18.9, `span: 0.0`, with `under: 'surface'` — a FLAT backdrop, which is the
+   * world constraint 50 forbids sampling glass over, and the clause goes red rather than passing.
    *
    * IT IS RAISED HERE AND NOT IN THE STYLESHEET, because an overlay over every window is an overlay
    * `document.elementFromPoint` returns: every hit test in proofs 1-8 would find the seam instead of
@@ -1260,14 +1242,12 @@ function proofPixels () {
       for (let y = Math.round(bar.top) - 12; y > d.top + 8; y -= 6) {
         const el = document.elementFromPoint(x, y)
         if (!el) continue
-        /* WHAT COUNTS AS BARE, and the first version of this got it wrong by asking for the seam
-         * element itself: the DESKTOP WINDOW covers the whole work area, and `elementFromPoint`
-         * returns the topmost BOX regardless of whether it paints anything — so the seam is never
-         * the answer inside the work area even though its pixels are what a reader sees through
-         * the transparent desktop. What must be absent is anything OPAQUE: an ordinary window's
-         * frame, an icon, the bar itself.
-         *
-         * Measured: asking for `#seam` found no row at all and the reference band came back null. */
+        /* WHAT COUNTS AS BARE, AND IT IS NOT "THE SEAM ELEMENT IS ON TOP". The DESKTOP WINDOW
+         * covers the whole work area and `elementFromPoint` returns the topmost BOX regardless of
+         * whether it paints anything, so the seam is never the answer inside the work area even
+         * though its pixels are what a reader sees through the transparent desktop — measured,
+         * asking for `#seam` finds no row at all and the reference band comes back null. What must
+         * be absent is anything OPAQUE: an ordinary window's frame, an icon, the bar itself. */
         const win = el.closest ? el.closest('.window') : null
         const opaque = (win && !win.classList.contains('is-desktop'))
           || (el.closest && (el.closest('.desk-icon') || el.closest('.taskbar')))
@@ -1280,18 +1260,14 @@ function proofPixels () {
   }
   evidence.barIsAStrip = SHELL.el.classList.contains('aero-strip')
   evidence.filterPresent = /blur\(/.test(evidence.barBand.filter)
-  /* THE HALO CLAUSE WAS DELETED IN M25 RATHER THAN RE-POINTED, and the reason is what it asserted.
+  /* THERE IS NO HALO CLAUSE HERE, AND THAT IS DELIBERATE. `getComputedStyle(el).textShadow` is a
+   * CSS PROPERTY — implementation and not behaviour — and the desktop's labels are drawn by a
+   * process, where `DL_TEXT` carries no shadow flag, so there is nothing for a process to ask for.
+   * The halo is OWED and recorded in `MILESTONES.md` §M25.
    *
-   * It read `getComputedStyle(el).textShadow` on `.desk-label` and `.task-label` — a CSS PROPERTY,
-   * which is implementation and not behaviour, and the one clause on this page a reader could not
-   * have seen the absence of. The desktop's labels are drawn by a process now and `DL_TEXT` carries
-   * no shadow flag, so there is nothing for a process to ask for: the halo is OWED and recorded in
-   * `MILESTONES.md` §M25 rather than asserted over the half of it that is left.
-   *
-   * THE BAR'S OWN LABEL STILL HAS ONE and it is still page-side CSS. It is not asserted here alone,
-   * because a clause over one element would be a weaker version of the clause that was deleted —
-   * `--negative no-halo` on `check_m11` is what covers a halo as MEASURED LOCAL CONTRAST, which is
-   * the form M14's own note already recorded as owed. */
+   * THE BAR'S OWN LABEL HAS ONE and it is page-side CSS, but asserting it here alone would be a
+   * clause over one element. `--negative no-halo` on `check_m11` covers a halo as MEASURED LOCAL
+   * CONTRAST, which is the form M14's own note records as owed. */
   evidence.ok = evidence.barIsAStrip && evidence.filterPresent
   globalThis.M14.proofs.pixels = { ok: evidence.ok, evidence }
   say((evidence.ok ? 'ok  ' : 'BAD ') + 'pixels: the bar asks for ' + evidence.barBand.filter +
@@ -1387,8 +1363,7 @@ async function main () {
   await proofMouse(k, host)
   await proofTray(k, host)
   /* THE PIXELS LAST, because the driver photographs the page AFTER this function returns: a band
-   * published for a state the screenshot no longer shows still produces numbers, which is the
-   * failure M12's proof 4 was unsound with twice. */
+   * published for a state the screenshot does not show still produces numbers. */
   proofPixels()
 
   const proofs = globalThis.M14.proofs

@@ -81,20 +81,18 @@ body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospac
  *      the desktop slice will inherit unchanged: the drop arbitration inside a `files` window, which
  *      is the same `WEV_DROP` branch a `WROLE_DESKTOP` window will run. `bench/m25-role/probe.py`
  *      carries the two-renderer measurement on a real kernel.
- *   2. THE TWO GRIDS ARE ONE GRID NOW, AND THIS PAGE STILL DOES NOT ASSERT THAT. Proof 1 asserts
- *      that `FILES_METRICS`' arranged layout and its auto layout are ONE arithmetic, which is a
- *      statement about this file's own exports and says nothing about the deletion. The page-side
- *      `IconView` IS deleted (M25, `docs/DECISIONS.md` D43) — this item read "it has not been"
- *      until that landed — and what says so is `check_m14`'s PROOF 6 and PROOF 7 reading a DRAWN
- *      desktop through `www/deskgrid.mjs`, plus `bench/m25-role/probe.py` counting the renderers in
- *      one body on a real kernel. M25's two-grid survey measured where the two used to
- *      disagree — fill order, pitch, overflow policy and what a point map owes — and it went
- *      STALE AS A RIG when its subject was deleted, so it is DELETED too rather than kept red:
- *      its numbers stand at `git show 21ccf39:bench/m25-grid/probe.mjs` and cannot be re-run.
+ *   2. THAT THE TWO GRIDS ARE ONE GRID. Proof 1 asserts that `FILES_METRICS`' arranged layout and
+ *      its auto layout are ONE arithmetic, which is a statement about this file's own exports and
+ *      says nothing about the page-side `IconView` being gone (`docs/DECISIONS.md` D43). What says
+ *      that is `check_m14`'s PROOF 6 and PROOF 7 reading a DRAWN desktop through
+ *      `www/deskgrid.mjs`, plus `bench/m25-role/probe.py` counting the renderers in one body on a
+ *      real kernel. The two-grid survey that measured where the two copies disagreed — fill order,
+ *      pitch, overflow policy and what a point map owes — cannot be re-run, its subject being
+ *      deleted; its numbers stand at `git show 21ccf39:bench/m25-grid/probe.mjs`.
  *   3. THAT THE DESKTOP HAS NO BREADCRUMB, NO SEARCH BOX, NO VIEW SWITCHER AND NO SCROLLBAR. The
- *      suppression HAS a reader since the switchover — `--desktop` applies it process-globally
- *      through `useDesktopChrome`, measured as 8 text runs for 4 icons where the chrome's own runs
- *      made it 15 — but it is not asserted on THIS page, and that is the honest statement of it: a
+ *      suppression HAS a reader — `--desktop` applies it process-globally through
+ *      `useDesktopChrome`, measured as 8 text runs for 4 icons where the chrome's own runs
+ *      make it 15 — but it is not asserted on THIS page, and that is the honest statement of it: a
  *      window driven here is an ORDINARY `files` window, so it wears the whole strip and every aim
  *      below accounts for it. `check_landing`'s skel clause and `check_m14`'s PROOF 6 read a
  *      chrome-less desktop; nothing here does. Measured cost of that chrome at 1280x760 by M25's
@@ -536,13 +534,12 @@ async function batchesQuiet (entry, quietMs = 400, ms = 10000) {
 /**
  * ASK FOR A GESTURE AND WAIT FOR WHAT IT WAS FOR.
  *
- * ONE BATCH IS NOT ENOUGH AND THAT IS A MEASURED DEFECT IN THE FIRST VERSION OF THIS PAGE. A drag
- * is a press, eight moves and a release, and the PRESS alone repaints — it selects the row — so
- * "wait until the batch count rises" is satisfied before the DROP has been drained. Two green runs
- * hid it and a loaded one did not: the second tidy drag then read `tidy.txt`'s pre-arrangement cell
- * out of the stale batch, aimed its press at a square the item had left, and the program started
- * two drag sessions for three gestures — `drags: 2, dropsIn: 2, arrangements: 1`, with nothing
- * thrown anywhere.
+ * ONE BATCH IS NOT ENOUGH, MEASURED. A drag is a press, eight moves and a release, and the PRESS
+ * alone repaints — it selects the row — so "wait until the batch count rises" is satisfied before
+ * the DROP has been drained. It passes in a quiet run and fails in a loaded one: the second tidy
+ * drag reads `tidy.txt`'s pre-arrangement cell out of the stale batch, aims its press at a square
+ * the item has left, and the program starts two drag sessions for three gestures —
+ * `drags: 2, dropsIn: 2, arrangements: 1`, with nothing thrown anywhere.
  *
  * SO THE WAIT IS AT LEAST ONE BATCH AND THEN QUIET, which is `geomsSettled`'s shape applied to the
  * drawing instead of to the geometry. It waits for the whole gesture's consequence without
@@ -1247,11 +1244,10 @@ function proofApart (account, run) {
    *
    * THE REFUSAL SET IS PART OF THE COUNT AND IT IS NOT ZERO, WHICH IS A FINDING RATHER THAN A
    * TOLERANCE. `src/bin/files.mjs:6133` records a refusal for every self-drop —
-   * "was dropped on its own window, so there is nothing to move" — and that line is M21's, written
-   * before free placement existed, when a drop back into a window's own listing really did mean a
-   * reader had asked for a move and got nothing. With `--arrange` the same gesture SUCCEEDS: the
-   * icon moved, and the program's own `refuse` is documented as being "for something a reader ASKED
-   * FOR and did not get". So the clause asserts the set EXACTLY — two entries, one per tidy drag,
+   * "was dropped on its own window, so there is nothing to move" — which is true of a drop back
+   * into a window's own listing WITHOUT `--arrange`. With `--arrange` the same gesture SUCCEEDS:
+   * the icon moved, while the program's own `refuse` is documented as being "for something a reader
+   * ASKED FOR and did not get". So the clause asserts the set EXACTLY — two entries, one per drag,
    * each naming its own row and carrying NO ERRNO — rather than asserting zero and going red over a
    * message, or dropping the reading and letting a refusal for a reason the kernel named pass
    * unnoticed. `src/bin/files.mjs` is not this slice's file; `M25.notes` carries the finding.
@@ -1636,16 +1632,13 @@ async function main () {
   globalThis.M25.state = 'done'
   globalThis.M25.phase = 'rendered'
 }
-/* THE ENTRY POINT RUNS AT THE BOTTOM OF THIS MODULE, and that is not a style choice (constraint
- * 301).
- *
- * `main()` is called synchronously, and on the BARE URL it reaches `live()` before the first
- * `await` — so an entry point above `LIVE_PROGRAMS` hands `stageDesktop` an object literal that
- * reads that `const` while it is still in its temporal dead zone:
- * `Cannot access 'LIVE_PROGRAMS' before initialization`, in BOTH engines. That is M17's bill, paid
- * once: the registered suite loads `?proofs=1`, whose branch of `main()` touches nothing live until
- * long after the module has evaluated, so the thing a reader opens was the one path with no check
- * on it at all. */
+/* THE ENTRY POINT IS BELOW EVERY DECLARATION, which is the only position in which it cannot be in a
+ * temporal dead zone (constraint 301). `main()` is called synchronously and on the BARE URL reaches
+ * `live()` before the first `await`, so an entry point above `LIVE_PROGRAMS` hands `stageDesktop` an
+ * object literal that reads that `const` too early:
+ * `Cannot access 'LIVE_PROGRAMS' before initialization`, in BOTH engines — while the suite, which
+ * loads `?proofs=1`, stays green. `node --check` parses and does not execute, so
+ * `scripts/check_pages.py` cannot catch it (constraint 288). */
 if (requireIsolation(globalThis.M25, say, out)) {
   main().catch((e) => {
     globalThis.M25.state = 'error'

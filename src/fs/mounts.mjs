@@ -122,7 +122,8 @@ export class MountTable {
  * for. If the filesystem it reaches throws `CrossMount` — resolution met a link whose target is a
  * path in the whole namespace rather than in that filesystem's tree — the target is re-routed
  * through the table and `step` runs again at whichever mount now owns it. A link to `/usr/bin`
- * therefore lists `/usr/bin`, where the walk used to answer ENOENT on the volume holding the link.
+ * therefore lists `/usr/bin`; without the re-route the walk answers ENOENT, having looked for
+ * `/usr/bin` on the volume that holds the link.
  *
  * IT IS HERE AND NOT IN THE KERNEL BECAUSE IT IS A TOTAL FUNCTION OVER A PATH AND A TABLE, which
  * is this module's whole reason for being in src/fs/: `node bench/fs-fuzz/hosttest.mjs` drives it

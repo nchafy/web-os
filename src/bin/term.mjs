@@ -8,9 +8,9 @@
 // the master, and the shell needs a real pty so Ctrl-C raises SIGINT on the foreground group
 // (constraint 16).
 //
-// M7 CHANGED THE SEAM AND NOTHING ELSE ABOUT THIS PROGRAM'S SHAPE. It used to open
-// `/dev/console` — a device the PAGE had created, one per kernel. It calls `win_create` now, so a
-// second terminal is a second process calling the same syscall, and the window it gets is its own.
+// IT CALLS `win_create` AND DOES NOT OPEN A PAGE-CREATED DEVICE, so a second terminal is a second
+// process calling the same syscall and the window it gets is its own. A single `/dev/console` would
+// be one device per kernel and so one terminal.
 //
 // The relay must `poll` both sources, because it has one futex word: parked in `read(master)` it is
 // deaf to the keyboard, and parked in `read(winfd)` the pty's 16 KiB output ring fills and the
@@ -56,7 +56,7 @@ function ensureStdin(env) {
   return fd;
 }
 
-/* M26. `env.std.unInterrupted` IS THE ONE DEFINITION and this program's copy is gone. The reason it
+/* `env.std.unInterrupted` IS THE ONE DEFINITION and this program's copy is gone. The reason it
  * is kept in a comment is this file's own: one signal costs two -EINTRs (constraint 131), so a
  * relay reading an interruption as the end of the session closes on the first Ctrl-C — which is the
  * eight call sites below, and the most of any program here. The move was earned by a DEFECT in an
@@ -121,7 +121,7 @@ export function run(env) {
     win: 0, keyBytes: 0, cellBytes: 0, events: 0, resizes: 0, closes: 0,
     polls: 0, wakes: 0, interrupted: 0,
     shellPid: 0, shellStatus: null, why: "",
-    // M14: jump-list rows acted on, and the terminals opened from one.
+    // jump-list rows acted on, and the terminals opened from one.
     items: 0, spawned: [],
   };
 
@@ -146,7 +146,7 @@ export function run(env) {
   account.win = made.win;
 
   /**
-   * M14. A JUMP LIST: "New terminal", which is Windows 7's own first row for most programs and is
+   * A JUMP LIST: "New terminal", which is Windows 7's own first row for most programs and is
    * a thing this one can really do — it is the program that owns a window, a pty and a shell, so
    * another terminal is another one of itself.
    *
@@ -280,8 +280,9 @@ export function run(env) {
             // through POSIX's own channel rather than through anything window-shaped.
             env.tty.winsizeSet(master, ev.b, ev.a);
           } else if (ev.type === WEV_CLOSE) {
-            // M7 DELIVERS THE REQUEST AND DOES NOT ENFORCE IT. The page still takes the frame down
-            // after posting this, so the session ends either way; M9 is what makes the refusal
+            // THE REQUEST IS DELIVERED AND NOT ENFORCED. The page still takes the frame down
+            // after posting this, so the session ends either way; the modality rules are what make
+            // the refusal
             // real, and until then a relay that pretended to refuse would be lying to the user.
             account.closes += 1;
             why = "the window asked to close";

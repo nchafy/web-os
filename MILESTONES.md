@@ -5969,8 +5969,13 @@ down. And a `files` process cannot replace it yet: `grep -ci wrole_desktop src/b
    and requires exactly once), `git show 21ccf39:bench/m25-grid/iconview.mjs` (`IconView` and the five now-duplicated pure
    functions go; `setViewControls` moves with the view), and `www/shell.mjs` (`PROGRAMS.desktop`'s
    argv; `sayState` reads `.desk-icon` DOM nodes and must read the display list).
-4. **`src/wm/aero.mjs`** — the `.desk-icon`/`.icon-view`/`.rubber`/`.shell-popup` styles go with the
+4. **`src/wm/aero.mjs`** — the `.desk-icon`/`.icon-view`/`.rubber` styles go with the
    removed feature, and the 92-px box against an 86-px pitch is a defect to fix on the way out.
+   **`.shell-popup` WAS LISTED HERE AND MUST NOT BE DELETED**: it is the jump list, the start menu
+   and the window list, live at 5 uses in `src/wm/taskbar.mjs` and 3 rules in `src/wm/aero.mjs`. It
+   was swept into this line because it sits beside the icon-view rules, and the line then read as
+   owed work — a reader finishing M25 from this list would have deleted a working panel. The icon
+   styles were correctly removed; this one was correctly left, and the list is what was wrong.
 5. **`scripts/check.py`** — `--negative no-items` **loses its grip on the desktop's icons** once a
    process draws them from the filesystem: dropping the published rows no longer empties the desktop.
    `_NO_ITEMS_FAILS` is **19 labels** and measured **19 red / 38 intact** on `check_m14`'s 57 today;

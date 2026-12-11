@@ -1,10 +1,10 @@
-// M10. THE TYPED DATA OBJECT: the clipboard and drag-and-drop, which are one thing twice.
+// THE TYPED DATA OBJECT: the clipboard and drag-and-drop, which are one thing twice.
 //
 // `docs/designs/REVIEW-FINDINGS.md` §2 is the finding this answers, and its sharpest line is not
 // about drag at all: `clipboard_write(bytes)` with no format tag "leaves a receiver structurally
 // unable to distinguish a pasted PNG from pasted UTF-8". That is an ABI defect rather than a missing
-// feature, so the untyped pair is DELETED and this is what replaces it — a kernel-owned, refcounted,
-// format-tagged payload reached through an fd (constraints 45, 240).
+// feature, so there is no untyped `clipboard_write`: a payload is kernel-owned, refcounted and
+// format-tagged, reached through an fd (constraints 45, 240).
 //
 // WHY THE KERNEL OWNS THE PAYLOAD, in one sentence each:
 //
@@ -83,8 +83,8 @@ export function setDropReaches(on) {
  *
  * AN OBJECT WITH NO PATH LIST HAS NO NAME, and the answer is the empty string rather than a format
  * word. `"paths"` or `"text"` following the cursor is a claim about an ENCODING and not about what
- * the reader picked up — the same category of answer as `obj 5`, which is the defect this replaces.
- * The page keeps drawing its chip, so the gesture still shows it is live while claiming no name.
+ * the reader picked up. The page keeps drawing its chip, so the gesture still shows it is live
+ * while claiming no name.
  *
  * IT IS TOTAL OVER A LIST BECAUSE THE PAYLOAD IS ONE. `DOBJ_PATHS` is NUL-separated with no
  * trailing NUL (`src/abi.mjs`), and `src/bin/files.mjs` publishes several paths that way for a
@@ -458,13 +458,12 @@ export class DataMgr {
    * A window that still exists, WHATEVER a modal is doing to it — which is a different question
    * from "may this be a target", and the LEAVE is why there are two.
    *
-   * A CRITIC FOUND THIS: `dragAt` resolved the window it was leaving through `#targetOf`, so a
-   * window that was entered and then became BLOCKED mid-drag never got its `WEV_DRAG_LEAVE` — its
-   * hover frame stayed on screen for the rest of its life and its own enter/leave counts went
-   * permanently out of balance. It is M9's own rule read correctly: an ENTER offers something and
-   * is input, so a modal refuses it; a LEAVE is the RETRACTION of something already delivered, and
-   * a window that missed it would be wrong about the world once the modal went away
-   * (constraint 226).
+   * Resolve the window being LEFT through `#targetOf` instead and a window that was entered and
+   * then became BLOCKED mid-drag never gets its `WEV_DRAG_LEAVE`: its hover frame stays on screen
+   * for the rest of its life and its enter/leave counts go permanently out of balance. It is M9's
+   * own rule read correctly — an ENTER offers something and is input, so a modal refuses it; a
+   * LEAVE is the RETRACTION of something already delivered, and a window that missed it would be
+   * wrong about the world once the modal went away (constraint 226).
    */
   #liveWindow(winid) {
     const wins = K.wins();
@@ -653,11 +652,11 @@ export class DataMgr {
   #endDrag(effect, targetId, why) {
     const session = this.drag;
     this.drag = null;
-    /* A TARGET THAT WAS ENTERED AND GOT NO DROP IS TOLD THE POINTER LEFT, and this is the second
-     * instance of the defect a critic found one function up: an idle cancellation, or a drop whose
-     * event could not queue, used to end the session while the target still believed the pointer
-     * was over it — so its hover frame stayed on screen for the rest of its life. A DROP is itself
-     * terminal, so the LEAVE is sent only when no drop reached that window. */
+    /* A TARGET THAT WAS ENTERED AND GOT NO DROP IS TOLD THE POINTER LEFT, which is `#liveWindow`'s
+     * subject one function up: without it an idle cancellation, or a drop whose event could not
+     * queue, ends the session while the target still believes the pointer is over it, and its hover
+     * frame stays on screen for the rest of its life. A DROP is itself terminal, so the LEAVE is
+     * sent only when no drop reached that window. */
     if (session.target && !(effect !== 0 && targetId === session.target)) {
       const over = this.#liveWindow(session.target);
       if (over) {

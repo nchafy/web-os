@@ -1,11 +1,10 @@
 // READING AND AIMING AT A `files` ICON GRID THAT IS DRAWN ON A SURFACE — the page-side half, once.
 //
-// WHY IT EXISTS. Since M25 the desktop's icons are a `files --desktop` process drawing on a
-// kernel-owned canvas (`docs/DECISIONS.md` D43), so "which icons are on the desktop", "where is the
-// one called Computer" and "which cell did that drop land on" have no DOM answer at all. They used
-// to be `querySelectorAll('.desk-icon')` against the page-side `IconView`. A page or a bench driver
-// that grew its own answer would be restating the program's geometry, which is the defect this
-// milestone is about — so there is one module and every reader imports it.
+// WHY IT EXISTS. The desktop's icons are a `files --desktop` process drawing on a kernel-owned
+// canvas (`docs/DECISIONS.md` D43), so "which icons are on the desktop", "where is the one called
+// Computer" and "which cell did that drop land on" have no DOM answer at all. A page or a bench
+// driver that grew its own answer would be restating the program's geometry — so there is one
+// module and every reader imports it.
 //
 // EVERY NUMBER COMES OUT OF `FILES_METRICS` OR OFF THE CANVAS. Nothing here restates a pitch, a
 // `VIEW_TOP` or a cell height: `cellBox`, `lanesIn`, `gridOf`, `cellOfSlot` and `cellKey` are the
@@ -91,13 +90,12 @@ export function labelPoints(entry) {
  * the EXPORTED fields cannot follow — so `itemBox`, `cellBox` and `lanesIn` imported into a page
  * answer for a window with an address strip, a header and a footer.
  *
- * WHAT THAT COSTS IF IT IS IGNORED WAS MEASURED, and it is a false green rather than a visible
- * error. The folder's `VIEW_TOP` is 50, so every cell box came out 50 CSS px LOW — and because a
- * grid label sits `icon + 2` = 50 px down its cell, every LABEL still landed in the
- * correctly-numbered box and `cellOfItem` answered right by arithmetic coincidence. What did not
- * survive was any clause comparing a FULL cell rectangle: the selection fill the program drew at
- * `{x:12, y:184}` surface px was looked for at `{x:12, y:112}`, so a selected icon read as no
- * selection at all, in every world, with nothing refused anywhere.
+ * IGNORING IT IS A FALSE GREEN RATHER THAN A VISIBLE ERROR, measured. The folder's `VIEW_TOP` is 50,
+ * so an uncorrected cell box is 50 CSS px LOW — and because a grid label sits `icon + 2` = 50 px
+ * down its cell, every LABEL still lands in the correctly-numbered box and `cellOfItem` answers
+ * right by arithmetic coincidence. What does not survive is any clause comparing a FULL cell
+ * rectangle: a selection fill drawn at `{x:12, y:184}` surface px is looked for at `{x:12, y:112}`,
+ * so a selected icon reads as no selection at all, in every world, with nothing refused anywhere.
  *
  * `chromeFor(true)` IS THE PROGRAM'S OWN ANSWER for a desktop and the fields are assigned FROM it,
  * so the two are one definition. The correction is a DELTA against the frozen fields — nothing here
@@ -192,7 +190,7 @@ export const cellOfItem = (entry, geom, name) =>
  * that refuses the gutter. A caller asserting where a DROP landed asks this one.
  *
  * `geom.h` AND A `y` WITH THE CORRECTION TAKEN OFF, which is the whole reason this wrapper exists
- * rather than callers reaching for `FILES_METRICS.cellAtPoint` themselves. A page that passed
+ * rather than callers reaching for `FILES_METRICS.cellAtPoint` themselves. A page that passes
  * `geom.hCss` and a raw desktop `y` computes in the FOLDER's space: `lanes` comes out
  * `(70 / pitch)` too many — 7 page-side against 6 program-side at `hCss = 620` — and when the
  * asked-for lane is the last one the clamp pulls it a lane short, so the clause goes RED over a
@@ -340,9 +338,8 @@ export function markedCells(entry, geom, scroll = 0) {
   return out;
 }
 
-/** The NAMES the program has selected, in layout order — what `.desk-icon.is-selected` used to be.
- *  A name whose cell carries a selection fill; a lit cell is not one, which is the whole point of
- *  `markedCells` reading the colour. */
+/** The NAMES the program has selected, in layout order: a name whose cell carries a selection fill.
+ *  A lit cell is not one, which is the whole point of `markedCells` reading the colour. */
 export function selectedNames(entry, geom, scroll = 0) {
   const marks = markedCells(entry, geom, scroll);
   if (!marks.selected.size) return [];

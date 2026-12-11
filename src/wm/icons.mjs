@@ -1,5 +1,11 @@
-// M14: THE ICON SET, redrawn. One definition, drawn as vectors, used by the desktop, the Superbar,
-// the start menu and every jump list.
+// THE ICON SET, redrawn. One definition, drawn as vectors, used by every place the shell renders a
+// row in the DOM: a window's caption, the Superbar, the start menu and every jump list.
+//
+// A DESKTOP ICON IS NOT ONE OF THEM, and the cost is recorded rather than hidden. A desktop icon is
+// a PNG decoded inside the `files --desktop` process (`ICON_ART` in `src/libos/std.mjs`), because
+// the display list has no path op and a process cannot emit SVG — so these eleven subjects have two
+// renderings, with `scripts/mkicons.py` transcribing this file's own 48-unit coordinates to keep
+// them one design (constraint 317, D42).
 //
 // WHY IT IS REDRAWN AND NOT SHIPPED. Windows 7's icons are Microsoft's and are not redistributable
 // (constraint 37, `docs/research/06-aero-spec.md`), so there is no legal way to ship the originals
@@ -331,12 +337,11 @@ export function selfTest() {
   return { drawn: drawn.length, limit: WICON_LIMIT };
 }
 
-/* RUN AT MODULE LOAD, and it was not. `selfTest` was exported and called by NOTHING, where
- * `src/abi.mjs` and `src/kernel/trace.mjs` both invoke theirs at the foot of the file — so the one
- * defect it exists to catch, a `WICON_*` the ABI declares and this file cannot draw, would have
- * reached a desktop as a silent page icon with every check green. An import is the only moment at
- * which that is cheap to find: it is a loop over the declared ids plus two `iconMarkup` calls, once
- * per realm.
+/* RUN AT MODULE LOAD, as `src/abi.mjs` and `src/kernel/trace.mjs` both run theirs at the foot of
+ * the file. Exported and called by nothing, the one defect it exists to catch — a `WICON_*` the ABI
+ * declares and this file cannot draw — reaches a desktop as a silent page icon with every check
+ * green. An import is the only moment at which that is cheap to find: a loop over the declared ids
+ * plus two `iconMarkup` calls, once per realm.
  *
  * IT THROWS RATHER THAN REPORTS, which is the whole of its value: a module that cannot draw the
  * table it is the other half of must not load, and the message names the ids. */

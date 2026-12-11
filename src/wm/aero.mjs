@@ -1,4 +1,4 @@
-// M11: the Aero skin. Every number Windows 7's glass is made of, once, and the stylesheet derived
+// THE AERO SKIN. Every number Windows 7's glass is made of, once, and the stylesheet derived
 // from them.
 //
 // THERE IS NO SYSCALL IN THIS FILE, and no DOM structure either: `src/wm/window.mjs` builds the
@@ -96,12 +96,12 @@ export const ADDITIVE_ALPHA = AFTERGLOW_BALANCE + COLOR_BALANCE;
  * https://github.com/khang-nd/7.css/blob/7d3958e707ba97a0718638c273ffeef27ebed73c/gui/_window.scss
  */
 
-/* THE CAPTION HEIGHT AND THE INSET COME FROM `src/abi.mjs` NOW, and they moved there in M12 for
- * the reason everything in that file is there: they became a fact both sides must agree on. The
- * blur governor is the kernel's — only the kernel owns the z-order it degrades by and sees every
- * area-changing call — and constraint 49 requires it to account each glass element's BORDER BOX.
- * So the ring's geometry is no longer the skin's private business. Re-exported under the names
- * this stylesheet has always used, because every rule below reads them. */
+/* THE CAPTION HEIGHT AND THE INSET LIVE IN `src/abi.mjs`, for the reason everything in that file
+ * does: they are a fact both sides must agree on. The blur governor is the kernel's — only the
+ * kernel owns the z-order it degrades by and sees every area-changing call — and constraint 49
+ * requires it to account each glass element's BORDER BOX, so the ring's geometry is not the skin's
+ * private business. Re-exported under the names this stylesheet uses, because every rule below
+ * reads them. */
 export const CAP_H = WIN_CAP_H;
 export const INSET = WIN_INSET;
 /** 7.css's window radius, on the top corners only — a Win7 frame's bottom corners are square. */
@@ -115,7 +115,7 @@ export const CLOSE_W = 48;
  *  font size or larger". */
 export const FONT_PX = 12;
 
-/* ---- M14: the shell's own metrics ---------------------------------------------------------
+/* ---- The shell's own metrics ---------------------------------------------------------
  *
  * THEY LIVE HERE FOR `CAP_H`'s REASON. The taskbar's height is not a look: it is the strip the
  * shell reserves, so `WinHost.reserve` subtracts it from the desktop and every maximized window is
@@ -152,7 +152,12 @@ export const BAND_CHEV_W = 15;
 export const ORB = TASKBAR_H - 4;
 
 /** A desktop icon's drawing, and the cell it sits in. Windows 7's own 48 px icon on a 75 px
- *  pitch, which is what makes two rows of labels fit without touching. */
+ *  pitch, which is what makes two rows of labels fit without touching.
+ *
+ *  THE CELL IS NOT DRAWN FROM HERE — `src/bin/files.mjs` owns the grid and draws it (D43) — but
+ *  `ICON_CELL_W` is READ, by `www/m17.html`, `www/m18.html` and `www/m19.html`, to place a live
+ *  window clear of the icon column (constraint 289). It is still the honest width: the desktop
+ *  view's own pitch is `cellW` 80 + `CELL_GAP` 6, the same 86. */
 export const ICON_PX = 48;
 export const ICON_CELL_W = 86;
 export const ICON_CELL_H = 88;
@@ -370,7 +375,7 @@ export function styleSheet() {
   padding: 0;
 }
 /* 7.css's radial cyan hover glow. Within the UX Guide's 50 ms hover budget. */
-.aero-desktop .title-box:hover:not([disabled]) {
+.aero-desktop .title-box:hover {
   background:
     radial-gradient(120% 160% at 50% 120%, rgba(120,225,255,.95) 0%, rgba(255,255,255,.55) 70%),
     linear-gradient(rgba(255,255,255,.85), rgba(255,255,255,.50));
@@ -382,31 +387,19 @@ export function styleSheet() {
     radial-gradient(120% 160% at 50% 120%, rgba(255,140,120,.95) 0%, rgba(255,235,230,.6) 70%),
     linear-gradient(rgba(255,210,200,.9), rgba(230,120,100,.75));
 }
-/* DISABLED AND VISIBLE, which is Windows 7's own rule for an inapplicable caption command. There
- * is no taskbar to minimize into and no snap state to maximize to until M14, so these two are
- * drawn and inert — and a check asserts they are inert, because a button that looks live and does
- * nothing is worse than one that says it cannot. */
-.aero-desktop .title-box[disabled] {
-  cursor: default;
-  color: rgba(11,27,43,.40);
-  background: linear-gradient(rgba(255,255,255,.42), rgba(255,255,255,.22));
-  box-shadow: 0 0 0 1px rgba(255,255,255,.28);
-}
 /* The End Process affordance the not-responding detector reveals. Red, because it kills. */
 .aero-desktop .window-end {
   width: auto; padding: 0 7px;
   background: linear-gradient(rgba(255,196,186,.92), rgba(206,72,52,.86));
   color: #fff;
 }
-/* AND 'hidden' MUST STILL HIDE IT. The rule above gives .title-box 'display: grid', and an AUTHOR
- * declaration of 'display' beats the UA stylesheet's '[hidden] { display: none }' — so the moment
- * this skin existed, End Process was offered on every healthy window, which is M7's
- * not-responding affordance permanently on and the escape hatch for a wedged process indistinguish-
- * able from an idle one.
+/* AND 'hidden' MUST STILL HIDE IT. '.title-box' carries 'display: grid', and an AUTHOR declaration
+ * of 'display' beats the UA stylesheet's '[hidden] { display: none }' — so without this rule End
+ * Process is offered on every healthy window, which is M7's not-responding affordance permanently
+ * on and the escape hatch for a wedged process indistinguishable from an idle one.
  *
- * Found by LOOKING AT IT: 'bench/m11-glass/shell.py''s screenshot, on the real desktop. No check
- * caught it, because 'src/wm/window.mjs' sets the attribute correctly and M7's page is unskinned —
- * so M7 asserts on a frame this rule never touched. 'scripts/check.py''s m11 check asserts it now. */
+ * 'src/wm/window.mjs' sets the attribute correctly and M7's page is unskinned, so M7's own clause
+ * asserts on a frame this rule never touches. 'scripts/check.py''s m11 check is what asserts it. */
 .aero-desktop .title-box[hidden] { display: none }
 
 /* ---- the client area ------------------------------------------------------------------ */
@@ -432,13 +425,11 @@ export function styleSheet() {
   white-space: pre-wrap; overflow: auto;
   outline-offset: -2px;
 }
-/* THE BACKGROUND IS THE SKIN'S AND THE EXTENT IS NOT, which is M16's proposed D40. A surface's
- * CSS box is its contract with the kernel — the accounted area has to be the visible area or
- * constraint 49's governor charges for a rectangle nobody renders — so 'src/wm/surface.mjs' sets
- * width, height, flex and both min-* floors inline, on every host. This file carried no sizing at
- * all while four proof pages each carried their own, so the shipped desktop was the one place a
- * surface did NOT fill its client area and no proof could see it. A copy here would make five
- * statements of a fact with one owner. */
+/* THE BACKGROUND IS THE SKIN'S AND THE EXTENT IS NOT. A surface's CSS box is its contract with the
+ * kernel — the accounted area has to be the visible area or constraint 49's governor charges for a
+ * rectangle nobody renders — so 'src/wm/surface.mjs' sets width, height, flex and both min-* floors
+ * inline, on every host. A copy here would be a second statement of a fact with one owner, and the
+ * hosts that do not load this sheet would not get it. */
 .aero-desktop .window-body canvas { background: #fff }
 
 /* ---- the states the kernel reports --------------------------------------------------- */
@@ -462,7 +453,7 @@ export function styleSheet() {
 .aero-desktop .window[data-drop-target="1"] .window-body {
   box-shadow: inset 0 0 0 2px rgba(120,205,255,.95);
 }
-/* ---- M12: a window the governor took the glass from ---------------------------------- */
+/* ---- A window the governor took the glass from ---------------------------------- */
 /* THE FILTER GOES AND A FLAT FILL TAKES ITS PLACE. The whole point is to stop paying for the blur,
  * so this must REMOVE 'backdrop-filter' rather than change it: 'blur(0px)' still costs an offscreen
  * buffer and a filter pass, which is the cost being shed.
@@ -478,29 +469,28 @@ export function styleSheet() {
  * compositing pass bought for nothing once there is no backdrop showing through. */
 .aero-desktop .window.is-flat .aero-sheen,
 .aero-desktop .window.is-flat .aero-light { display: none }
-/* A FLAT WINDOW STILL SHOWS WHETHER IT HAS THE KEYBOARD. The inactive look was carried by the
- * strip's brightness and the sheen, and this rule removes both — so a degraded unfocused caption
- * was pixel-identical to a degraded focused one, and a desktop under the governor lost the one cue
- * that says which window you are typing into. The fill carries it instead, on the same 0.4 scale
- * the glass uses. */
+/* A FLAT WINDOW STILL SHOWS WHETHER IT HAS THE KEYBOARD. The inactive look is carried by the
+ * strip's brightness and the sheen, and the two rules above remove both — so without this a
+ * degraded unfocused caption is pixel-identical to a degraded focused one, and a desktop under the
+ * governor loses the one cue that says which window you are typing into. The fill carries it
+ * instead, on the same 0.4 scale the glass uses. */
 .aero-desktop .window.is-flat:not(:focus-within) .aero-strip {
   background: ${additive(ADDITIVE_ALPHA * INACTIVE_COLOR_SCALE)};
 }
 
-/* THE DRAG CHIP IS NOT SCOPED TO .aero-desktop, AND THAT IS NOT AN OVERSIGHT CORRECTED THE LAZY
-   WAY. install() puts that class on the DESKTOP ELEMENT, and WinHost's #dragBegan appends the chip
-   to document.body -- so the chip is the desktop's SIBLING and a descendant selector never matched
-   it. Measured: dragme.txt drew an 84x21 box with no padding, unstyled text following the cursor,
-   and an empty name drew 0x0. Scoping by the SHEET is what keeps it Aero's: this stylesheet exists
-   only on the pages that call install(), and www/m10.html -- the one page carrying a .drag-image
-   rule of its own -- is not one of them (grep -c aero www/m10.html -> 0), so there is no selector
-   to collide with. Appending the chip inside the desktop instead would be the other fix and is
-   worse: position:fixed is relative to the viewport only while no ancestor establishes a containing
-   block, and the desktop is exactly the element this file keeps adding effects to.
+/* THE DRAG CHIP IS NOT SCOPED TO .aero-desktop, AND THE UNSCOPED SELECTOR IS LOAD-BEARING.
+   install() puts that class on the DESKTOP ELEMENT and WinHost's #dragBegan appends the chip to
+   document.body, so the chip is the desktop's SIBLING and a descendant selector matches nothing:
+   measured, dragme.txt then draws an 84x21 box of unstyled inherited monospace with no padding,
+   and an empty name draws 0x0. Scoping by the SHEET is what keeps it Aero's: this stylesheet
+   exists only on the pages that call install(), and www/m10.html -- the one page carrying a
+   .drag-image rule of its own -- is not one of them, so there is no selector to collide with.
+   Appending the chip inside the desktop instead is the other fix and is worse: position:fixed is
+   relative to the viewport only while no ancestor establishes a containing block, and the desktop
+   is exactly the element this file keeps adding effects to.
 
    NO BACKTICK MAY APPEAR IN THIS COMMENT. It sits inside styleSheet()'s template literal, so one
-   closes the string -- which is how the first version of this comment stopped the whole desktop
-   booting, with node --check naming the line. */
+   closes the string and nothing that imports this file loads. node --check names the line. */
 .drag-image {
   font: ${FONT_PX}px/1.3 ${UI_FONT};
   padding: 3px 7px; border-radius: 3px;
@@ -508,7 +498,7 @@ export function styleSheet() {
   box-shadow: 0 0 0 1px rgba(255,255,255,.45), 0 4px 12px rgba(0,0,0,.5);
 }
 
-/* ---- M14: Aero Snap's ghost ----------------------------------------------------------- */
+/* ---- Aero Snap's ghost ----------------------------------------------------------- */
 /* WHERE THE WINDOW WOULD LAND, drawn while the pointer holds an edge. Windows 7 shows a
    translucent pane with a bright border, and the border is the load-bearing half: over a dark
    desktop a translucent fill alone is nearly invisible.
@@ -534,7 +524,7 @@ export function styleSheet() {
 }
 .aero-desktop .snap-preview[hidden] { display: none }
 
-/* ---- M14: a window the shell has docked ----------------------------------------------- */
+/* ---- A window the shell has docked ----------------------------------------------- */
 /* A MAXIMIZED FRAME LOSES ITS ROUNDED TOP CORNERS, which is Windows 7's own behaviour and is not
    decoration: a rounded corner against the top of the work area shows a wedge of desktop through
    a window that is supposed to be filling it. */
@@ -555,7 +545,7 @@ export function styleSheet() {
    docs/research/10-freedesktop-shell.md. */
 .aero-desktop .window.is-dock { display: none }
 
-/* ---- M14: the desktop window ---------------------------------------------------------- */
+/* ---- The desktop window ---------------------------------------------------------- */
 /* NO FRAME AT ALL. The desktop is a window — it has an fd, a process and a place in the stack —
    and it is the one window that must look like none: no caption, no glass ring, no shadow, and a
    transparent client area so the wallpaper underneath is what a reader sees. */
@@ -574,15 +564,14 @@ export function styleSheet() {
 }
 /* AND THE CANVAS INSIDE IT, WHICH THE RULE ABOVE DOES NOT REACH. A transparent client area is not
    a transparent window: '.window-body canvas' carries 'background: #fff' for every OTHER window,
-   and since M25 the desktop IS a surfaced process (D43) — so its canvas covered the whole work
-   area with an opaque sheet and the wallpaper was gone. Reported as "black screen", because
-   'src/bin/files.mjs' then fills its own paper over the white.
+   and the desktop IS a surfaced process (D43) — so without this its canvas covers the whole work
+   area with an opaque sheet and the wallpaper is gone.
    BOTH HALVES ARE NEEDED AND NEITHER IS SUFFICIENT: this rule alone leaves the program's opaque
    DL_CLEAR, and a transparent DL_CLEAR alone leaves this white sheet. bench/m26-desktop/probe.py
    has one control per half for that reason. */
 .aero-desktop .window.is-desktop .window-body canvas { background: transparent }
 
-/* ---- M14: the Superbar ----------------------------------------------------------------- */
+/* ---- The Superbar ----------------------------------------------------------------- */
 /* THE TASKBAR IS A GLASS STRIP, and it carries the same '.aero-strip' class the frame's four
    strips do — one definition of what glass is, so the bar cannot drift from the windows above it.
    What is added here is only its geometry and the things that sit in it. */
@@ -633,7 +622,7 @@ export function styleSheet() {
    IT SHRINKS FIRST AND THEN SCROLLS: Windows 7 narrows its buttons to a floor and then gives the
    bar a scroll pane, and narrowing to nothing is how a label becomes unreadable. TASK_BTN_MIN_W
    is that floor, and overflow-x: auto is what makes the overflow past it REACHABLE rather than
-   clipped — which it was, under an overflow: hidden whose own comment claimed it scrolled.
+   clipped. A clipped button is in the DOM, has a non-zero rect, and cannot be clicked.
 
    THE SCROLLBAR IS HIDDEN AND THE CHEVRONS ARE THE AFFORDANCE. A horizontal scrollbar inside a
    40 px bar takes its height from the buttons, and on macOS it is an overlay a reader cannot see
@@ -641,7 +630,7 @@ export function styleSheet() {
    this element moves scrollLeft to 120 and the same event with deltaY: 120 moves it to 0, so a
    plain vertical-wheel mouse has no native route at all and the chevrons are not decoration.
 
-   .is-clipped IS M22's band-clips CONTROL — the world this element used to be in. */
+   .is-clipped IS THE band-clips NEGATIVE CONTROL. */
 .aero-desktop .taskbar-bandwrap {
   flex: 1 1 auto; min-width: 0;
   display: flex; align-items: center; gap: 2px;
@@ -676,8 +665,7 @@ export function styleSheet() {
   border-color: rgba(190,235,255,.6);
 }
 /* AT AN END, THE CHEVRON IS DRAWN AND DISABLED — this project's standing rule for an inapplicable
-   command (the caption's Minimize before M14 had a taskbar), and the alternative is a button that
-   moves nothing and says nothing. */
+   command, and the alternative is a button that moves nothing and says nothing. */
 .aero-desktop .band-chev:disabled { opacity: .35; cursor: default }
 .aero-desktop .band-chev[hidden] { display: none }
 
@@ -748,14 +736,14 @@ export function styleSheet() {
   background: rgba(10,30,52,.55); border: 1px solid rgba(255,255,255,.35);
 }
 
-/* ---- M14: the tray --------------------------------------------------------------------- */
+/* ---- The tray --------------------------------------------------------------------- */
 .aero-desktop .tray {
   flex: 0 0 auto;
   display: flex; align-items: center; gap: 6px;
   padding: 0 2px 0 8px;
   border-left: 1px solid rgba(255,255,255,.18);
 }
-/* M22: THE NOTIFICATION AREA. A strip of 16 px icons between the band and the clock, which is
+/* THE NOTIFICATION AREA. A strip of 16 px icons between the band and the clock, which is
    where Windows 7 puts it. It takes no width when no process has published one, so a desktop with
    an empty tray looks exactly like the one that had no tray at all. */
 .aero-desktop .tray-icons {
@@ -807,7 +795,7 @@ export function styleSheet() {
   box-shadow: inset 0 0 0 1px rgba(255,255,255,.8);
 }
 
-/* ---- M14: the popups — jump lists, the window list, the start menu --------------------- */
+/* ---- The popups — jump lists, the window list, the start menu --------------------- */
 /* ONE PANEL LOOK FOR ALL THREE, because they are one thing in Windows 7 too: a dark glass sheet
    with a bright rim, rows that light on hover, and a separator that is a line and not a gap. */
 .aero-desktop .shell-popup {
@@ -818,10 +806,10 @@ export function styleSheet() {
   border-radius: 4px;
   border: 1px solid rgba(255,255,255,.45);
   /* GLASS, LIKE THE BAR IT RISES FROM — Windows 7's own start menu is a blurred panel, and this
-     one has to be for a reason a screenshot made obvious: the fill is translucent, so without a
-     blur the DESKTOP'S ICON LABELS read straight through the rows and both became unreadable.
-     Blurring the backdrop is what makes a translucent panel legible, which is the whole argument
-     of constraint 34 applied to a menu rather than to a frame.
+     one has to be: the fill is translucent, so without a blur the DESKTOP'S ICON LABELS read
+     straight through the rows and both are unreadable. Blurring the backdrop is what makes a
+     translucent panel legible, which is constraint 34's argument applied to a menu rather than to
+     a frame.
 
      It is a filtered box the blur governor does not account, exactly like the taskbar — recorded
      in MILESTONES M14 under what is not done, and bounded: at most one popup exists at a time. */
@@ -850,7 +838,7 @@ export function styleSheet() {
   flex: 1 1 auto; min-width: 0;
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
 }
-/* M22: A14's ACCELERATOR, right of the label. DIMMER AND NOT GREY-AS-DISABLED — it names a live
+/* A14's ACCELERATOR, right of the label. DIMMER AND NOT GREY-AS-DISABLED — it names a live
    binding, and this project draws an inapplicable command greyed, so the two must not look alike.
    flex: 0 0 auto because the LABEL is what truncates: a chord cut to "Alt+Shi…" advertises a
    gesture nothing listens for. */
@@ -905,13 +893,11 @@ export function styleSheet() {
 /* A hover thumbnail: the panel, a canvas, and the window's title above it — which is the order
    Windows 7 uses, because the title is what tells two identical terminals apart.
 
-   THE STRIP WRAPS, AND THE PANEL IS NOT CAPPED AT A MENU'S WIDTH. It was, and the result was the
-   defect a reader photographed: the shell-popup max-width of 320px is right for a menu and wrong
-   for two 208 px thumbnails, so a group of two laid out 422 px of content inside a 218 px panel
-   and an overflow of visible painted the second one OUTSIDE the glass — a bare white canvas on
-   the desktop with no panel behind it. Measured at 1320x900: cell 2 at x=434 in a panel spanning
-   220..438. The cap is now derived from the thumbnail, and beyond ${THUMBS_PER_ROW} the strip
-   wraps to a second row instead of leaving the panel. */
+   THE STRIP WRAPS, AND THE PANEL IS NOT CAPPED AT A MENU'S WIDTH. A width right for a menu row is
+   wrong for a 208 px thumbnail, and an overflow of visible then paints the second one OUTSIDE the
+   glass -- a bare white canvas on the desktop with no panel behind it (constraint 285). The cap is
+   DERIVED from the thumbnail, and beyond ${THUMBS_PER_ROW} the strip wraps to a second row instead
+   of leaving the panel. */
 .aero-desktop .shell-popup[data-popup="thumbs"] {
   max-width: ${THUMBS_PER_ROW * (THUMB_W + 16) + 16}px;
 }
@@ -940,20 +926,13 @@ export function styleSheet() {
   max-width: ${THUMB_W}px;
 }
 
-/* ---- M14's DESKTOP ICONS WERE STYLED HERE AND M25 DELETED THE RULES WITH THE RENDERER -------
-   .icon-view, .desk-icon, .desk-label and .rubber dressed the page-side IconView. The desktop's
-   icons are drawn by a "files --desktop" process onto a kernel-owned canvas now (D43), so the
-   selection fill, the hover rim, the two-line clamp and the marquee are display-list ops in
-   src/bin/files.mjs and not CSS. That the hover survived the move at all is M19's buttonless
-   WPTR_MOVE: a canvas has no :hover.
-   THE LABEL'S HALO IS THE ONE THING THAT DID NOT SURVIVE, and it is recorded rather than quietly
-   dropped. It was a text-shadow over a wallpaper of unknown luminance (constraint 39's
-   neighbourhood); DL_TEXT has no shadow flag, so a process cannot ask for one. MILESTONES.md
-   section M25 carries it as owed, and check_m14's halo clause was DELETED rather than re-pointed
-   for the same reason: it asserted a CSS property, which is implementation and not behaviour.
-   ICON_CELL_W / ICON_CELL_H ARE STILL EXPORTED AND STILL READ: www/m17.html, www/m18.html and
-   www/m19.html place a live window clear of the icon column with ICON_CELL_W + 20, and that is
-   still an honest width -- DESKTOP_VIEW's own pitch is cellW 80 + CELL_GAP 6, the same 86. */
+/* THERE ARE NO DESKTOP-ICON RULES HERE. A desktop icon is drawn by a "files --desktop" process
+   onto a kernel-owned canvas (D43), so the selection fill, the hover rim, the two-line clamp and
+   the marquee are display-list ops in src/bin/files.mjs and not CSS. A canvas has no :hover; the
+   hover is a buttonless WPTR_MOVE (constraint 223).
+   WHAT CSS COULD DO AND A DISPLAY LIST CANNOT IS THE LABEL'S HALO -- a text-shadow over a
+   wallpaper of unknown luminance (constraint 39's neighbourhood). DL_TEXT has no shadow flag, so
+   a process cannot ask for one; MILESTONES.md section M25 carries it as owed. */
 `;
 }
 

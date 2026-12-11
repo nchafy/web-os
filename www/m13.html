@@ -85,7 +85,7 @@ const CFG = {
   /** The host reports the box the process ASKED FOR rather than the one the clamp settled on, so
    *  the kernel's record is a geometry no frame ever had. */
   staleGeom: params.get('stale_geom') === '1',
-  /** The desktop changing size re-clamps nothing, which is the world before M13. */
+  /** The desktop changing size re-clamps nothing. */
   noRelayout: params.get('no_relayout') === '1',
   liveOnly: params.get('live') === '1',
 }
@@ -144,11 +144,11 @@ function deskBox () {
 /**
  * MAKE SURE A WINDOW IS FLOATING before a section measures it.
  *
- * M14 made the caption's commands and the screen edges live, so a window can arrive at a section
+ * The caption's commands and the screen edges are live, so a window can arrive at a section
  * MAXIMIZED — and a docked window's geometry comes from `boxForState`, which means `place()` below
  * writes a box nothing reads and every number after it is about the wrong rectangle. Measured: the
- * clamp proof dragged to the top edge, which is now a maximize gesture, and the next section
- * reported a 1,264×520 "window".
+ * clamp proof drags to the top edge, which is a maximize gesture, and the next section reports a
+ * 1,264×520 "window".
  *
  * It asks through the shell's own route rather than writing `state` here: the kernel owns it.
  */
@@ -374,12 +374,11 @@ async function proofGesture (k, host) {
    -------------------------------------------------------------------------------------------- */
 async function proofRecord (k, host) {
   for (const entry of host.frames.values()) await float(entry)
-  /* THE FIXTURE HAS TO BE CLAMPED, and the first version of this proof was not — which a negative
-   * control found. With every window inside the desktop, `box` and `placed` are the same object's
-   * worth of numbers, so a host that reported the REQUESTED box instead of the PLACED one reported
-   * an identical number and `--negative stale-geom` came out green against a check that claims to
-   * be about exactly that. One window is asked for a position far outside the desktop, so the
-   * clamp has something to absorb and the two boxes differ by a measured amount.
+  /* THE FIXTURE HAS TO BE CLAMPED. With every window inside the desktop, `box` and `placed` are the
+   * same object's worth of numbers, so a host reporting the REQUESTED box instead of the PLACED one
+   * reports an identical number and `--negative stale-geom` comes out green against a check that
+   * claims to be about exactly that. One window is asked for a position far outside the desktop, so
+   * the clamp has something to absorb and the two boxes differ by a measured amount.
    *
    * It is asserted rather than arranged: `fixtureIsClamped` is part of the clause, so a future
    * desktop big enough to hold this request fails the proof instead of passing it vacuously. */
@@ -570,9 +569,9 @@ async function proofStack (k, host) {
 /* --------------------------------------------------------------------------------------------
    PROOF 6: THE DESKTOP CHANGING SIZE.
 
-   `Win.apply` clamps against the desktop's CURRENT rect, so until M13 the clamp was correct at
-   every gesture and stale at every resize. A desktop that shrank left frames outside it with their
-   captions out of reach, and the kernel was never told the boxes had stopped being true.
+   `Win.apply` clamps against the desktop's CURRENT rect, so without a relayout the clamp is
+   correct at every gesture and stale at every resize: a desktop that shrinks leaves frames outside
+   it with their captions out of reach, and the kernel is never told the boxes stopped being true.
    -------------------------------------------------------------------------------------------- */
 async function proofRelayout (k, host) {
   const entries = [...host.frames.values()].sort((a, b) => a.id - b.id)

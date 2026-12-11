@@ -739,19 +739,16 @@ async function journalSeqs() {
  *
  * It then drives the COW swing WHILE BOTH ARE OPEN, which is the interaction the milestone calls
  * the hard part: a third process overwrites the file, so two blobs briefly exist for one logical
- * file. The next opener must get the new generation — and so must the HELD fd, which is the clause
- * that changed.
+ * file. The next opener must get the new generation — and so must the HELD fd.
  *
- * WHY "THE SUPERSEDED BLOB OUTLIVES ITS READER" IS NO LONGER THE CLAIM HERE. It used to be, and
- * it was the stale read in assertion form: the holder stayed pinned to the generation it opened,
- * so the free deferred to its close — and that is exactly how one fd came to report `fstat` 40
- * while `pread` on the same fd returned 8. POSIX has two fds on one file sharing the FILE, not a
- * snapshot each, so the holder must follow the swing. `hreread` reads through the kept
+ * "THE SUPERSEDED BLOB OUTLIVES ITS READER" IS NOT THE CLAIM HERE, and the opposite of it is. A
+ * holder pinned to the generation it opened is the stale read in assertion form: one fd reports
+ * `fstat` 40 while `pread` on the same fd returns 8. POSIX has two fds on one file sharing the FILE,
+ * not a snapshot each, so the holder must follow the swing. `hreread` reads through the kept
  * description and is the clause a cached generation fails. The superseded generation then has no
- * reader left, so its removal is IMMEDIATE and that is the right outcome — the refcount table
- * still took the decision, which is what constraint 47 is about. The DEFERRED arm is reachable
- * where a reference genuinely outlives the free: an unlink under an open description, which the
- * `drop` section below measures.
+ * reader left, so its removal is IMMEDIATE — the refcount table still took the decision, which is
+ * what constraint 47 is about. The DEFERRED arm is reachable where a reference genuinely outlives
+ * the free: an unlink under an open description, which the `drop` section below measures.
  */
 async function proof_c() {
   say('--- proof (c): two concurrent opens of one file both succeed (constraint 47)')
@@ -983,8 +980,8 @@ async function pendingAppend() {
     if (!openA.ok || !openB.ok) return { ok: false, evidence: { at: 'wopen', openA, openB } }
 
     // B goes DIRTY WITH NO STAGED GENERATION. The append exception has two halves and both are
-    // read here, and the first one is NOT "a fresh description still sees the old size" — that
-    // was the stale read in assertion form. POSIX has two fds on one file sharing the file, so
+    // read here, and the first one is NOT "a fresh description still sees the old size" — that is
+    // the stale read in assertion form. POSIX has two fds on one file sharing the file, so
     // B's four bytes are in the file the moment `pwrite` returns a count for them and EVERY
     // description must see them.
     //
@@ -1236,15 +1233,14 @@ async function orphanedGeneration() {
  *     between a commit's flush and its journal record leaves. Nothing may see them: the extent
  *     came from `max(published size, blob length)`, so `stat` reported 40 over a published 8, a
  *     read returned 32 bytes nobody wrote, and the next `close()` published them. fsck must still
- *     REPORT them, which is the arm it did not have — it tested only `onDisk < entry.size`, and
- *     every silent case across four rounds of attacks ended with a blob at least as long as its
- *     published size.
+ *     REPORT them, which `onDisk < entry.size` alone cannot: every silent case across four rounds
+ *     of attacks ended with a blob at least as long as its published size.
  *
  * (5) `opens` — two processes opening ONE path with no await between their `go` messages, so the
  *     two opens overlap inside the kernel. The per-name refcount table could not arbitrate that:
  *     an open is not in the table until its handle exists, so the second `createSyncAccessHandle`
  *     threw and `open` returned -EBUSY — which the storage edge itself calls a kernel defect.
- *     Constraint 47's headline case, and the sequential version of it is what used to be tested.
+ *     Constraint 47's headline case, and the CONCURRENT form of it: the sequential one is weaker.
  *
  * THE COUNTERS ARE THE ANTI-VACUITY CLAUSE. `casRefusals` and `restages` must be non-zero in the
  * racing scenarios: a volume that happens to come out right because the race did not happen would
@@ -1448,13 +1444,12 @@ async function casRetry(path) {
   out.everyAcknowledgementWasDurable = a.liedTimes === 0 && a.acked > 0
   /* ANTI-VACUITY, READ OFF THE KERNEL'S COUNTERS RATHER THAN OFF THE CALLER'S REFUSALS.
    *
-   * It was `(a.refusals || 0) > 0` — the caller saw at least one -EBUSY — and that is no longer
-   * reachable, which is the point rather than an excuse. A commit now runs under the inode's lock,
-   * so its re-stage runs there too: the base cannot move again between the refusal and the retry,
-   * one re-stage is always enough, and a commit can lose its base at most ONCE. `casExhausted`
-   * needs four in a row. So the race must still be shown to have happened, and the stronger fact
-   * is now assertable beside it: no caller was refused at all. Measured at 200 rounds per writer:
-   * casRefusals 83, restages 83, casExhausted 0, refusals to the caller 0. */
+   * A CALLER SEEING -EBUSY IS NOT REACHABLE, which is the point rather than an excuse. A commit
+   * runs under the inode's lock, so its re-stage runs there too: the base cannot move again between
+   * the refusal and the retry, one re-stage is always enough, and a commit can lose its base at
+   * most ONCE. `casExhausted` needs four in a row. So the race is shown to have happened off the
+   * KERNEL's counters, with the stronger fact beside it: no caller was refused at all. Measured at
+   * 200 rounds per writer: casRefusals 83, restages 83, casExhausted 0, refusals to the caller 0. */
   out.theRaceHappened = ((out.stats || {}).casRefusals || 0) > 0
     && ((out.stats || {}).restages || 0) > 0
   out.noCallerWasRefused = (a.refusals || 0) === 0 && (b.refusals || 0) === 0
@@ -1857,8 +1852,8 @@ async function unreadableSlot() {
   const journalAfterOne = await waitForJournal()
   const blobsAfterOne = (await listBlobs()).map((x) => x.name + ':' + x.size).sort()
 
-  // Now every slot. The journal is still empty, so this is the shape that used to read as a volume
-  // nobody had ever written.
+  // Now every slot. The journal is still empty, so this is the shape that reads as a volume nobody
+  // has ever written.
   for (const name of SUPER_SLOTS) await slotToDirectory(name)
   const k3 = kernelBoot(BOOT_CFG)
   let all = null
@@ -1951,7 +1946,7 @@ const APPENDED = '/d/0/appended'
  *
  * One process, four calls, nothing concurrent: an 8-byte file, two descriptions opened for append,
  * one 4-byte write and one fsync through each. POSIX puts both ranges in the file. Read once at
- * open — which is what `calls.mjs` used to do — both descriptions get the same end, the second
+ * OPEN instead, both descriptions get the same end, the second
  * writes over the first, and every call returns success: 12 bytes where 16 were acknowledged, with
  * an explicit fsck reporting the volume clean. That last part is why this is a section and not a
  * row in `apicheck`: the failure is silent, so the clause has to read the BYTES back.
@@ -2106,9 +2101,9 @@ async function apiSurface() {
  *
  * (3) UNLINK UNDER AN OPEN DESCRIPTION. M2 does not implement POSIX's "the file lives until the
  *     last descriptor closes" — that needs an orphan table in the VFS and a journal that can
- *     replay one — so it REFUSES, and the clause is that it refuses CONSISTENTLY. The old mix of
- *     working reads and -EIO writes was the worst of both. The blob's directory entry still
- *     survives until the last close, which is where the DEFERRED free is now reachable.
+ *     replay one — so it REFUSES, and the clause is that it refuses CONSISTENTLY: a mix of working
+ *     reads and -EIO writes is the worst of both. The blob's directory entry survives until the
+ *     last close, which is where the DEFERRED free is reachable.
  *
  * (4) THE CALLER THAT CANNOT READ A RETURN VALUE. A writer is KILLED holding a staged generation
  *     while a second writer contends on the same inode, twelve times, each with its own byte.
@@ -2211,9 +2206,9 @@ async function dropAndClose() {
         }
         // THE GROW AND THE WRITE BOTH SURVIVED. `ftruncate` returned 0 and E's `fsync` returned
         // 0, so POSIX has a 72-byte file with E's bytes at the head and zeroes above the original
-        // length. Against the old code the grow was discarded entirely and `close` reported the
-        // loss — correct for a commit that could not be published, and the loss itself was the
-        // defect: the base had moved and nothing re-derived the staged generation from it.
+        // length. A commit whose base moved and was not re-derived from it discards the grow and
+        // reports the loss from `close` — correct for a commit that cannot be published, and the
+        // loss is the defect.
         evidence.bothChangesSurvived = merged.ok === true
           && st.stats.casRefusals > 0 && st.stats.restages > 0 && st.stats.casExhausted === 0
           && closeC.close === 0 && closeE.close === 0

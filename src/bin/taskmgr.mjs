@@ -6,7 +6,7 @@
 // understand about it: there is no scheduler here. A process is a Worker, the browser decides when
 // it runs, and nothing in this system is told how long it ran for. A "% CPU" column would be a
 // number invented in this file — and a plausible invented number is worse than an absent one,
-// which is the same argument M11 used for drawing a caption button DISABLED rather than live.
+// which is the same argument that draws a caption button DISABLED rather than live.
 //
 // THE FIGURE COLUMNS ARE RATES AND NOT LIFETIME TOTALS, and that is this program's second
 // correction after the CPU column it refuses. A cumulative counter answers "what has this process
@@ -55,8 +55,7 @@
 //            the one memory-shaped figure this kernel owns (`win_surface` charges it against a
 //            budget, constraint 219): the area is per-WINDOW and lives in
 //            `/proc/<pid>/win/<winid>`'s `surface:` line, so a column would cost a read per window
-//            per refresh to print a sum of unlike things. This header claimed a SURF column that no
-//            version of the table has had.
+//            per refresh to print a sum of unlike things.
 //
 // HOW A RATE IS ARRIVED AT, as five decisions rather than one. `makeRates` below is the whole of
 // it and each of these is a comment on the line that carries it:
@@ -98,16 +97,11 @@
 // column collides with `STAT`. `bench/m26-rates/probe.mjs` is that measurement and it reports the
 // tightest gap in the grid, so the refusal is re-runnable rather than remembered.
 //
-// IT SCROLLS, AND BEFORE M17 IT COULD NOT. The table drew the rows that fit and named the count it
-// was hiding, pointing a reader at `ps` for the rest. That was correct for the ABI as it stood:
-// no event delivered a wheel, and a row drawn above the viewport would have painted over the
-// column headers. Constraint 294 is the statement of it, and M17 removes its premise rather than
-// routing around it. `WEV_WHEEL` is the first half of the answer and `DL_CLIP` the second — the
-// offset moves the rows and the clip keeps them off the header. Neither works without the other:
-// an unclipped scroll is a table whose headers vanish under its own rows, which is exactly what
-// the `no-clip` world shows.
+// IT SCROLLS, AND THE TWO HALVES ARE BOTH NEEDED. `WEV_WHEEL` moves the offset and `DL_CLIP` keeps
+// the rows off the header. Neither works without the other: an unclipped scroll is a table whose
+// headers vanish under its own rows, which is exactly what the `no-clip` world shows.
 //
-// M19: THE LIT ROW, AND A SELECTION THAT IS MORE THAN ONE ROW. Three pieces, held apart because
+// THE LIT ROW, AND A SELECTION THAT IS MORE THAN ONE ROW. Three pieces, held apart because
 // they are three different facts about the table:
 //
 //   THE SELECTION is what `t` and `x` apply to, and it is a SET OF PIDS rather than a set of row
@@ -120,10 +114,9 @@
 //   its FILL. Two marks because a Ctrl+click that DESELECTS a row leaves the cursor standing on an
 //   unselected row, and one mark cannot show that state at all.
 //
-//   THE LIT ROW is the hover, and it arrives as a `WEV_POINTER` with no button in it — which this
-//   program could not receive before M19, because `src/wm/winhost.mjs` dropped every buttonless
-//   move (constraint 223's amendment). `WPTR_LEAVE` is the other half: without it the last hover a
-//   window ever gets is the one nearest the edge, so a row stays lit after the pointer has gone.
+//   THE LIT ROW is the hover, and it arrives as a `WEV_POINTER` with no button in it (constraint
+//   223). `WPTR_LEAVE` is the other half: without it the last hover a window ever gets is the one
+//   nearest the edge, so a row stays lit after the pointer has gone.
 //
 // THE TABLE FOLLOWS THE WINDOW. Its metrics are CSS pixels and the surface is the client box in
 // device pixels, so `S` converts and `px` is the only place it is applied. A reader who resizes the
@@ -140,8 +133,8 @@
 // USAGE
 //
 //   taskmgr [-c MS]        MS is how long an idle window stays open
-//   taskmgr --ev-b-pointer A NEGATIVE CONTROL AND NOTHING ELSE: it restores the pre-de8a68a
-//                          pointer test, which read a y coordinate as a button mask. The
+//   taskmgr --ev-b-pointer A NEGATIVE CONTROL AND NOTHING ELSE: the pointer test reads a y
+//                          coordinate as a button mask (the shape fixed in de8a68a). The
 //                          registered check's control is this flag rather than a source edit, so
 //                          it is re-runnable and scored.
 //   taskmgr --forget-samples  A NEGATIVE CONTROL AND NOTHING ELSE: the previous sample is dropped
@@ -189,8 +182,8 @@ const TEXT_DY = 3;
  *  one draws fewer columns correctly. */
 const TABLE_W = 560;
 /** How many rows the DEFAULT window is sized to fit. The live count is `maxRows`, derived from the
- *  client box, because the box is the thing a reader resizes. It is no longer how many rows are
- *  REACHABLE — the wheel reaches the rest (M17). */
+ *  client box, because the box is the thing a reader resizes. It is NOT how many rows are
+ *  REACHABLE — the wheel reaches the rest. */
 const ROWS_WANTED = 20;
 /** The surface height that fits `ROWS_WANTED`. `maxRows` inverts this arithmetic. */
 const DEFAULT_H = HEAD_H + ROWS_WANTED * ROW_H + FOOT_H;
@@ -230,7 +223,7 @@ const HOVER_INSET = 1;
    SCALING THE X VALUES WITH THE BOX WAS THE ALTERNATIVE AND IT IS WRONG. The glyphs do not scale
    with the client area, so a proportional grid overlaps its own numbers at a narrow width and
    spreads a six-digit column over 200 px of nothing at a wide one. Column widths a reader can drag
-   are a Details view's job (M19).
+   are a Details view's job.
 
    THE FOUR RATE ANCHORS MOVED WHEN THE HEADS GREW, AND THEY HAD TO MOVE TOGETHER. `CALLS/s` is
    two glyphs wider than `CALLS` and `WRITE/s` two wider than `WRITE`, and a right-anchored head
@@ -343,10 +336,9 @@ function percent(rates) {
    a display list over the limit does not scroll — the window goes BLANK. The cap keeps the list
    under it.
 
-   IT BOUNDS THE VIEWPORT NOW, NOT THE TABLE. Before M17 it was the last word on how many rows a
-   reader could ever see, and the rows past it were stated by an overflow line (constraint 294);
-   the wheel reaches them, so this is only the largest viewport one batch can fill — a client box
-   over about 1,250 CSS px tall stops gaining rows and keeps scrolling.
+   IT BOUNDS THE VIEWPORT AND NOT THE TABLE. The wheel reaches every row, so this is only the
+   largest viewport one batch can fill — a client box over about 1,250 CSS px tall stops gaining
+   rows and keeps scrolling.
 
    The worst case per row is one text run per cell with a program name at `NAME_MAX`, plus two
    rectangles: the selection's fill, which EVERY row may carry, and the cursor's outline, which
@@ -375,7 +367,7 @@ const maxScrollFor = (n, rowsFit) => Math.max(0, (n - rowsFit) * ROW_H);
  *
  * `bench/m14-shell/taskmgr.py` restates `40 + i * 18 + 9` and converts it with
  * `Surface.clientAt`, which was right while the surface was a CSS-px box handed to `win_surface`
- * unconverted and is wrong from M16 on: at dpr 2 a row's SURFACE y is twice its CSS y, so the
+ * unconverted and is wrong at any ratio but 1: at dpr 2 a row's SURFACE y is twice its CSS y, so the
  * unscaled value lands above the table. CSS px is the honest unit for a driver because the canvas
  * now fills the client content box — a row's CSS y IS its offset inside the canvas's own CSS rect,
  * with no surface arithmetic at all.
@@ -383,7 +375,7 @@ const maxScrollFor = (n, rowsFit) => Math.max(0, (n - rowsFit) * ROW_H);
  * `rowMid` is the partner of the `rowAt` inside `run`, which turns a y back into an index, and
  * `maxRows` is the partner of `DEFAULT_H`.
  *
- * THE SCROLL OFFSET IS A PARAMETER OF THE GEOMETRY FROM M17 ON, and that is why the `*At` pair
+ * THE SCROLL OFFSET IS A PARAMETER OF THE GEOMETRY, and that is why the `*At` pair
  * exists. `rowTop(i)` is where the i-th VIEWPORT SLOT is, which is where row i sits only while the
  * offset is 0; `rowTopAt(i, scroll)` is where the i-th row of the TABLE is at a given offset.
  * A driver that aims at row N of a scrolled table MUST use the second form with the offset the
@@ -609,10 +601,10 @@ export function run(env) {
 
   const account = {
     program: NAME, win: 0, fd: 0, refreshes: 0, rows: 0, kills: [], why: "",
-    // M16's units, as figures a harness can read: the box the kernel last granted in DEVICE px,
-    // the ratio it came with, and how many of each the box bought.
+    // THE GEOMETRY, as figures a harness can read: the box the kernel last granted in DEVICE px,
+    // the ratio it came with, and how many rows the box bought.
     resurfaces: 0, refusedSurface: 0, clientW: 0, clientH: 0, dpr: 1, maxRows: ROWS_WANTED,
-    /* M17'S SCROLL, as figures a driver can assert on. `scrollCss` is the live offset in CSS px —
+    /* THE SCROLL, as figures a driver can assert on. `scrollCss` is the live offset in CSS px —
        the second argument `TASKMGR_METRICS.rowTopAt` wants — and `firstRow` is the row at the
        viewport top, which is the clause the proof reads. `clampTop` and `clampEnd` are counted
        SEPARATELY because the two ends are two clauses: a run that only ever hit one of them has
@@ -621,7 +613,7 @@ export function run(env) {
        side's half of the `coalesced:` line in `/proc/<pid>/win/<winid>`. */
     scrollCss: 0, firstRow: 0, wheels: 0, wheelsCoalesced: 0, wheelPages: 0,
     clampTop: 0, clampEnd: 0, scrolledPx: 0,
-    /* M19'S SELECTION AND LIT ROW, as figures a driver can assert on. PIDS and not indices, for
+    /* THE SELECTION AND THE LIT ROW, as figures a driver can assert on. PIDS and not indices, for
        the reason the state below holds pids — a driver that asserted an index would be asserting
        whichever process is at that index when it reads. `cursorRow` is the one index here and it
        is derived, for the driver that wants to aim `TASKMGR_METRICS.rowMidAt` at the cursor.
@@ -776,7 +768,7 @@ export function run(env) {
   let scroll = 0;
 
   /** CSS px to surface px. THE ONE PLACE THE FACTOR IS APPLIED: a per-constant scaling is how two
-   *  of them come to disagree, which is the defect M16 removes. */
+   *  of them come to disagree. */
   const px = (v) => Math.round(v * S);
 
   /** The offset's legal range, both ends, in CSS px. SEPARATE FROM THE COUNTING in the wheel path:
@@ -897,9 +889,8 @@ export function run(env) {
    * the band from the anchor to where the cursor lands, which is the keyboard's half of the same
    * rule Shift+click follows — one range function, reached two ways.
    *
-   * THE CURSOR INDEXES THE TABLE AND NOT THE VIEWPORT, which was M17's change to these keys: `j`
-   * stopped at `maxRows - 1` because that was the last row on screen, so a reader could not reach
-   * — or signal — a process below the fold at all.
+   * THE CURSOR INDEXES THE TABLE AND NOT THE VIEWPORT. Stopping at `maxRows - 1` — the last row on
+   * screen — would leave a reader unable to reach, or signal, a process below the fold at all.
    *
    * Answers whether anything moved, so an unmodified key at either end of the table costs no
    * repaint. A SHIFTED one at an end still repaints: the range it asks for is the range it already
@@ -1050,13 +1041,11 @@ export function run(env) {
         x: px(PAD), y: px(footY), size: px(TEXT_PX - 1), rgba: INK_DIM,
       }));
     }
-    /* THERE IS NO LEGEND HERE ANY MORE, AND ITS ABSENCE IS THE POINT. A line of keybindings under
-     * the table was a string whose only reader is a reader who does not know the program yet, and
-     * it was length-bound rather than taste-bound: at the default width the room is `TABLE_W` less
-     * a `PAD` at each side, 544 CSS px, and the shipped wording summed to 483.9 px of M19's
-     * published advances against the 556.2 px of the fuller wording it had already been cut down
-     * from. A legend that can only be written in the space left over is a legend that will be
-     * wrong. The keys live in `/usr/doc/taskmgr.txt` now (`std.docPathFor`), which has no width. */
+    /* THERE IS NO LEGEND UNDER THE TABLE, AND THE REFUSAL IS LENGTH-BOUND RATHER THAN TASTE-BOUND.
+     * At the default width the room is `TABLE_W` less a `PAD` at each side, 544 CSS px; a terse
+     * wording of the keys measures 483.9 px of published advances and a fuller one 556.2 px. A
+     * legend that can only be written in the space left over is a legend that will be wrong. The
+     * keys live in `/usr/doc/taskmgr.txt` (`std.docPathFor`), which has no width. */
     return env.win.draw(made.fd, ops);
   };
 
@@ -1231,13 +1220,13 @@ export function run(env) {
          * following the reader's hand. Adding the delta is what makes that automatic.
          *
          * THE AIM POINT IS NOT CONSULTED, because this window has exactly one scrollable region.
-         * It rides the record for the program that has two (a Details view's panes, M19), and a
+         * It rides the record for the program that has two (a Details view's panes), and a
          * reader of this branch should not conclude the position is unavailable.
          *
          * `dx` IS DISCARDED AND THE TABLE DOES NOT SCROLL SIDEWAYS. A box narrower than `TABLE_W`
          * does clip the right of the grid, so an x offset would have something to reveal; what
          * this milestone claims is the vertical axis, and the narrow-box answer is column widths a
-         * reader can drag (M19). An undeclared half-working axis is the worse of the two. */
+         * reader can drag. An undeclared half-working axis is the worse of the two. */
         const w = wheelAt(ev);
         const paged = (ev.mods & WWHEEL_PAGE) !== 0;
         account.wheels += 1;
@@ -1295,27 +1284,23 @@ export function run(env) {
           if (setHover(over >= 0 ? rows[over].pid : 0)) paint();
           continue;
         }
-        /* `mods` AND NOT `b`. This read `ev.b & WPTR_DOWN`, and `ev.b` is the pointer's Y
-         * COORDINATE — `pointerAt` is `{x: ev.a, y: ev.b, buttons: ev.c}` (src/abi.mjs:1424) — so
-         * it tested bit 0x10 of a y value and selected a row only when the pointer happened to
-         * land in an alternating 16-pixel band. `src/bin/files.mjs:443` and
-         * `src/bin/paint.mjs:184` both have it right; this was the one copy that did not, and the
-         * audit found it. DOWN/UP/MOVE travel in `mods` beside the keyboard modifiers
-         * (src/abi.mjs:418, 463).
+        /* `mods` AND NOT `b`. `ev.b` is the pointer's Y COORDINATE — `pointerAt` is
+         * `{x: ev.a, y: ev.b, buttons: ev.c}` — so `ev.b & WPTR_DOWN` tests bit 0x10 of a y value
+         * and selects a row only when the pointer happens to land in an alternating 16-pixel band.
+         * DOWN/UP/MOVE travel in `mods`, beside the keyboard modifiers.
          *
-         * `--ev-b-pointer` PUTS THE DEFECT BACK, and that is its whole job: a negative control
-         * kept as a source mutation is a control nobody re-runs, so the suite's is a flag this
-         * program ships — the precedent is `cfg.blurBudgetPx` and `files --css-px-surface`. Five
-         * heights are needed to see it, because the failure is PERIODIC in y: with the selection
-         * starting at row 0, a press that lands where `y & 0x10` is set still works. */
+         * `--ev-b-pointer` IS THAT WORLD, and a flag rather than a source mutation because a
+         * control nobody can re-run is a control nobody re-runs. Five heights are needed to see
+         * it, because the failure is PERIODIC in y: with the selection starting at row 0, a press
+         * that lands where `y & 0x10` is set still works. */
         if (!(evBPointer ? ev.b & WPTR_DOWN : ev.mods & WPTR_DOWN)) continue;
         /* CSS PIXELS, AND `rowAt` HAS NO OTHER UNIT. A `WEV_POINTER` carries SURFACE pixels
          * (constraint 223) and this program's rows are CSS px, so an undivided y selects the wrong
          * row by a margin that grows down the table: at dpr 2 a press on row 0 at surface y 104
-         * resolves to row 3. It is the same unit error as the display side and it was invisible
-         * while the surface was a CSS-px box handed to `win_surface` unconverted — fixing only the
-         * output side is what would ship it. `std.cssPointAt` is the one converter, and it
-         * restores the sign too, which an inlined divide would not. */
+         * resolves to row 3. It is the same unit error as the display side, and it is INVISIBLE
+         * while the surface is a CSS-px box handed to `win_surface` unconverted — so fixing only
+         * the output side leaves it. `std.cssPointAt` is the one converter, and it restores the
+         * sign too, which an inlined divide would not. */
         const at = std.cssPointAt(ev, S);
         const hit = rowAt(at.y);
         /* A PRESS ON THE HEADER OR PAST THE LAST ROW CHANGES NOTHING, and does not clear the
@@ -1363,11 +1348,11 @@ export function run(env) {
       } else if (ev.type === WEV_DESTROYED) {
         why = "the window was destroyed";
       } else if (ev.type === WEV_RESIZE) {
-        /* DISCARDED, AND IT USED TO REPAINT. `WEV_RESIZE` carries CELLS (src/kernel/wins.mjs) and
-         * this program renders no cell grid; it repainted because it was the only signal that the
-         * frame had moved, and `WEV_CLIENT` is now that signal in the unit a surface is measured
-         * in. It also fires for changes `WEV_RESIZE` suppresses — a resize inside one cell changes
-         * every pixel of a table — so the repaint would be both late and incomplete. */
+        /* DISCARDED. `WEV_RESIZE` carries CELLS (src/kernel/wins.mjs) and this program renders no
+         * cell grid; `WEV_CLIENT` is the signal that the frame moved, in the unit a surface is
+         * measured in. It also fires for changes `WEV_RESIZE` suppresses — a resize inside one cell
+         * changes every pixel of a table — so repainting from here would be both late and
+         * incomplete. */
         continue;
       } else if (ev.type === WEV_FOCUS) {
         paint();

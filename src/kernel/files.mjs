@@ -253,7 +253,7 @@ export function installWins(mgr) {
   WINS = mgr;
 }
 
-/** F_WIN: a window as a file description (M7, `src/kernel/wins.mjs`). ONE kind, unlike the pipe and
+/** F_WIN: a window as a file description (`src/kernel/wins.mjs`). ONE kind, unlike the pipe and
  *  the pty: reading takes EVENT RECORDS and writing paints cells, through one description. `null`
  *  from `readEvents` means PARKED, and an idle window is the normal state (constraint 88).
  *
@@ -285,7 +285,7 @@ registerKind(F_WIN, {
   },
 });
 
-/** M10's object table, injected at boot like the two above it. */
+/** The data-object table, injected at boot like the two above it. */
 let DATA = null;
 
 export function installData(mgr) {
@@ -293,7 +293,7 @@ export function installData(mgr) {
 }
 
 /**
- * F_DATA: a typed data object as a file description (M10, `src/kernel/dataobj.mjs`).
+ * F_DATA: a typed data object as a file description (`src/kernel/dataobj.mjs`).
  *
  * `read` AND `write` ARE -EINVAL, AND THAT IS THE DESIGN. An untyped read of a typed object is the
  * exact defect this milestone removes — `clipboard_read` returning bytes with no format tag left a

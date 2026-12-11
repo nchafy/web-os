@@ -1,11 +1,11 @@
 // `oldhome`: what is still at the name the session's tree used to have, and the one command that
 // moves it into the tree a reader has now.
 //
-// WHY THERE IS A PROGRAM FOR THIS AT ALL. `/Users/Default` was `SEED_DEST` until M26. The seed runs
-// ONCE per volume and constraint 28 forbids installing over a tree a reader has edited, so an
-// existing volume was never migrated: it still holds that directory, and the kernel now REPORTS it
-// at every writable boot (`legacyTree` in src/kernel/seed.mjs, said by `www/shell.mjs`). Reporting
-// is where a boot stops. The move is deliberate, it is the owner's, and it is this.
+// WHY THERE IS A PROGRAM FOR THIS AT ALL. A volume seeded when `SEED_DEST` was `/Users/Default`
+// still holds that directory: the seed runs ONCE per volume and constraint 28 forbids installing
+// over a tree a reader has edited, so nothing migrates it. The kernel REPORTS it at every writable
+// boot (`legacyTree` in src/kernel/seed.mjs, said by `www/shell.mjs`), and reporting is where a
+// boot stops. The move is deliberate, it is the reader's, and it is this.
 //
 // `mv /Users/Default/* ~/` IS THE ADVICE THIS REPLACES, AND IT IS UNSAFE. Measured at a real prompt
 // on 2026-12-10: with `mine` in `~/note.txt`, `mv /Users/Default/note.txt ~/` left `cat ~/note.txt`

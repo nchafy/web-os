@@ -2,21 +2,18 @@
 //
 // The contract this program is written against is in src/bin/true.mjs.
 //
-// THIS IS M8's HEADLINE AS A PROGRAM YOU CAN RUN. The milestone's claim is that a process can put
-// pixels inside its own window — and that it does so WITHOUT HOLDING ANYTHING: no canvas, no
-// context, no handle. It asks the kernel for a surface, polls its window fd for pointer events,
-// and sends a display list back. A process holds only integers (constraint 15), and a transferred
+// A PROCESS PUTS PIXELS IN ITS OWN WINDOW WITHOUT HOLDING ANYTHING: no canvas, no context, no
+// handle. It asks the kernel for a surface, polls its window fd for pointer events, and sends a
+// display list back. A process holds only integers (constraint 15), and a transferred
 // `OffscreenCanvas` could not reach it anyway (constraint 219, `docs/DECISIONS.md` D31).
 //
-// M16: THE SURFACE NOW FOLLOWS THE FRAME, and that is the opposite of what this file used to say.
-// The branch at `WEV_RESIZE` below carries the old sentence and the reason it stopped being true.
-// A program learns its client content box in DEVICE pixels, with the ratio beside it, so it can
-// ask for a backing store that IS the box — and `paint` is the hard case, because it holds a
-// drawing and a re-surface destroys the canvas it was drawn on. What happens to the drawing is
-// decided and argued at THE PAPER below.
+// THE SURFACE FOLLOWS THE FRAME. A program learns its client content box in DEVICE pixels, with the
+// ratio beside it, so it can ask for a backing store that IS the box — and `paint` is the hard
+// case, because it holds a drawing and a re-surface destroys the canvas it was drawn on. What
+// happens to the drawing is decided and argued at THE PAPER below.
 //
 //   paint              a window you can draw in; q quits, c clears, 1-6 pick a colour
-//   paint -t           draw the TEST PATTERN and exit, which is what M8's own proof asserts on
+//   paint -t           draw the TEST PATTERN and exit, which is what `www/m8.html` asserts on
 //   paint -w 480 -h 320  PIN the surface at that many device pixels, so it does NOT follow the
 //                      frame. The page stretches it, which is the standing counter-example that a
 //                      surface pixel is not a device pixel (`src/wm/surface.mjs`, PRD §2).
@@ -79,10 +76,9 @@ const INK = [
   0xd84a7aff,   // 6  pink
 ];
 
-/** THE TEST PATTERN M8's PROOF ASSERTS ON, and the reason it is in the shipped program rather than
- *  in a bench fixture: the milestone's proof is "a process draws a known 4×4 pattern; screenshot
- *  and assert the pixels", and a pattern drawn by a program a user can also run is a proof about
- *  the real path. Four 4×4 squares at known coordinates, then a line across them.
+/** THE TEST PATTERN THE PIXEL PROOF ASSERTS ON, and it is in the shipped program rather than in a
+ *  bench fixture because a pattern drawn by a program a reader can also run is a proof about the
+ *  real path. Four 4×4 squares at known coordinates, then a line across them.
  *
  *  The coordinates and colours are returned as DATA so the check can derive what it expects
  *  instead of agreeing a list with the thing it is checking. */
@@ -114,7 +110,7 @@ export function testPattern() {
  * paper pixel IS a CSS pixel and `scale` is the dpr, which holds because `std.resurface` asks for
  * exactly the client content box in device pixels — the coincidence its own docstring states.
  * Under `-w`/`-h` the scale stays 1 and a paper pixel is a surface pixel, which is why the pinned
- * mode emits byte-identical ops to the pre-M16 program.
+ * mode emits byte-identical ops whether or not the surface followed the frame.
  *
  * WHY NOT SCALE THE DRAWING. A scale is a resample, and a resample at every resize destroys
  * information continuously: a 1-paper-px hair shrunk by a third is gone and no later growth brings
@@ -126,8 +122,8 @@ export function testPattern() {
  * "the resize ate my drawing".
  *
  * WHAT A READER LOSES, stated plainly. A stroke outside the new box is not drawn — the paper is
- * larger than the window and there is no scrolling until M17's wheel, so the only way back to it
- * is to grow the window again. That works, because a mark is independent of the box. What does
+ * larger than the window and this program does not scroll, so the only way back to it is to grow
+ * the window again. That works, because a mark is independent of the box. What does
  * NOT come back is a drawing past `MARKS_MAX` marks: its oldest marks are evicted and the next
  * re-surface is where the loss becomes visible, which is why it is counted in `forgotten` and said
  * once rather than discovered.
@@ -157,11 +153,6 @@ function opsForMark(m, scale) {
     a5: Math.max(1, Math.round(LINE_PX * scale)),
   };
 }
-
-/* M26. `unInterrupted` MOVED TO `src/libos/std.mjs` — it was written out identically in SEVEN
- * programs, and `std.sessionDir` became the eighth caller as a DEFECT rather than as tidiness: that
- * function read a first-syscall -EINTR as "there is no home directory" and sent every shell to the
- * read-only base. One definition, `env.std.unInterrupted`. */
 
 export function run(env) {
   const argv = (env.argv || []).map(String);
@@ -424,16 +415,10 @@ export function run(env) {
         // CELLS, NOT PIXELS, so a canvas program has nothing to do with this: `WEV_RESIZE` carries
         // a terminal's columns and rows, and the kernel suppresses it for any resize that changed
         // no cell count — which includes resizes that changed every pixel of a surface. The pixel
-        // box arrives as `WEV_CLIENT`, above.
-        //
-        // THIS BRANCH USED TO READ "THE SURFACE DOES NOT FOLLOW THE FRAME, and that is
-        // deliberate". It was true, and M16 ended it. A process could not learn its client box:
-        // the one dpr channel ran page to kernel, the kernel kept only the square, and no event
-        // carried the box — so a program's only honest option was to name its own resolution and
-        // let CSS stretch it. `WEV_CLIENT` carries the box in device pixels with the ratio beside
-        // it, so a surface can BE the client area and the stretch is what a reader sees DURING a
-        // drag rather than for ever after it. The old sentence survives as `-w`/`-h`, which is
-        // still the honest answer for a program that wants its own resolution.
+        // box arrives as `WEV_CLIENT`, above — in device pixels with the ratio beside it, so a
+        // surface can BE the client area and the CSS stretch is what a reader sees DURING a drag
+        // rather than for ever after it. `-w`/`-h` is the honest answer for a program that wants
+        // its own resolution instead.
         account.resizes += 1;
         continue;
       }

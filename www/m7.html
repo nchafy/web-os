@@ -25,10 +25,9 @@ body { background:#101216; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospac
 .terminal { flex:1 1 auto; margin:0; padding:4px; overflow:auto; white-space:pre-wrap;
   background:#000; color:#ddd; font:inherit }
 .terminal:focus { outline:1px solid #6a8 }
-/* ONLY THE LOOK. A surface FILLS its client area and is scaled to it, and since M16 that is
-   `src/wm/surface.mjs`'s own doing — the extent is the renderer's contract with the kernel, not a
-   page's choice, and this rule was one of four identical copies on four pages while the shipped
-   skin had none. `image-rendering:pixelated` stays, and genuinely is a look: a 4x4 proof pattern
+/* ONLY THE LOOK. A surface FILLS its client area and is scaled to it, which is
+   `src/wm/surface.mjs`'s own doing — the extent is the renderer's contract with the kernel and not
+   a page's choice. `image-rendering:pixelated` stays, and genuinely is a look: a 4x4 proof pattern
    scaled up reads as four squares rather than a blur, which matters because a check reads the
    pixels out of the canvas and a reader reads them off the screen. */
 .surface { background:#0b0d11; image-rendering:pixelated }
@@ -436,10 +435,9 @@ async function pCrossproc (boot) {
       'the two windows belong to different processes': ev.differentPids === true,
       "and the child's window names the other process's window as its owner":
         ev.childOwner === ownerWin,
-      // TWO CLAUSES AND NOT ONE. A single conjunction here reported FAIL once in five runs and
-      // could not say which half moved; the page's own log showed the cascade list was right, so
-      // it was the kernel's live set — which is now its own named row, with every row's state
-      // beside it in the evidence.
+      // TWO CLAUSES AND NOT ONE. A single conjunction here cannot say which half moved: the
+      // cascade list and the kernel's live set are two facts, so each is its own named row with
+      // every row's state beside it in the evidence.
       'one win_destroy reported both ids, across the process boundary':
         ev.ownerCascade.length === 2,
       'and the kernel has no live window left': ev.liveAfter.length === 0,
@@ -495,11 +493,10 @@ async function pClose (boot) {
        * posts the event and nothing else, so the frame is still there until the program calls
        * `win_destroy` — which is what the ids it reports prove it did.
        *
-       * This clause used to assert that a WEV_DESTROYED record arrived as well, and that was
-       * right when the PAGE destroyed the window: the program learned by event. A program that
-       * destroys its own window is not told about it, and does not need to be — the
-       * cross-process case, where another process's call takes your window down, is the one the
-       * notice is for and `crossproc` is where it is asserted. */
+       * IT DOES NOT ASSERT A WEV_DESTROYED RECORD. A program that destroys its own window is not
+       * told about it, and does not need to be — the cross-process case, where another process's
+       * call takes your window down, is the one the notice is for, and `crossproc` is where it is
+       * asserted. */
       'and the program is what acts on it, by destroying the window itself':
         Array.isArray(result.cascades) && result.cascades.length === 1
         && (result.cascades[0] || []).includes(ev.win),

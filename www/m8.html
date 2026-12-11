@@ -319,9 +319,9 @@ async function pBudget (boot) {
       'a surfaced window refuses cells with EINVAL': result.cellsRefused === 'EINVAL',
       'and still accepts a draw, so the refusal is about the mode and not the window':
         result.drewAfter === 'ESUCCESS',
-      // A BATCH THAT LIES ABOUT ITS OWN SIZE IS REFUSED, four ways. `win_draw` was the one
-      // handler that did not bound the byte length by MAX_INLINE, so an oversized batch was
-      // truncated and reported as a success (constraint 225).
+      // A BATCH THAT LIES ABOUT ITS OWN SIZE IS REFUSED, four ways. A handler that does not bound
+      // the byte length by MAX_INLINE truncates an oversized batch and reports success
+      // (constraint 225).
       'a batch that lies about its size is refused, and an honest one is not':
         !!result.badOps && result.badOps.tooMany === 'EINVAL'
         && result.badOps.tooFew === 'EINVAL' && result.badOps.zero === 'EINVAL'

@@ -1,10 +1,8 @@
 // THE PAGE'S HALF OF A KERNEL, as a module, because the second caller justifies the abstraction.
 //
-// `CLAUDE.md` records this machinery as a KNOWN SECOND COPY: "the `crossOriginIsolated` abort gate
-// and `out`/`say` are pasted into nine `www/*.html` pages". `www/m7.html` and `www/m8.html` both
-// need all of it — boot, retry, shut down, spawn a program by URL, collect its result — so it is
-// one definition here rather than a tenth paste. The older pages still carry their own copies;
-// that is a reduction, not a repair.
+// Boot, retry, shut down, spawn a program by URL, collect its result: one definition for every page
+// that needs them. `CLAUDE.md`'s "Known second copies" row carries which pages still paste their
+// own, and `grep -ln crossOriginIsolated www/*.html` is the count rather than a figure written here.
 //
 // THERE IS NO SYSCALL AND NO WINDOW LOGIC IN THIS FILE. It owns the message plumbing to one kernel
 // worker and nothing about what the kernel is for: `src/wm/winhost.mjs` is the window half, and a
@@ -13,18 +11,15 @@
 /** Every `win-*` message that is an EVENT rather than a reply to something.
  *
  *  QUEUEING ONE WOULD LEAK: a session's keystrokes, cells and frame reports arrive in the hundreds
- *  and `pending` only ever shrinks when something expects that exact kind. `win-state` is the only
- *  window reply, because something asks for it by name. `win-geom` was missing from this set once
- *  and every frame report sat in `pending` for the life of the page. */
+ *  and `pending` only ever shrinks when something expects that exact kind, so a kind missing from
+ *  this set sits in `pending` for the life of the page. `win-state` and `data-state` are the only
+ *  replies here, because something asks for each by name. */
 export const UNSOLICITED = new Set([
   "win-create", "win-out", "win-destroy", "win-title", "win-box", "win-health", "win-fed",
   "win-geom", "win-surface", "win-draw",
-  // M9. The stack, the refusal and the modality change are all events: the kernel posts them when
-  // it decides, not when asked, so nothing ever `expect`s one.
+  // The stack, the refusal, the modality change, the drag session and the clipboard are all events:
+  // the kernel posts them when it decides, not when asked, so nothing ever `expect`s one.
   "win-stack", "win-blocked", "win-modal",
-  // M10. The drag session and the clipboard are events for the same reason: the kernel posts them
-  // when it decides, and nothing `expect`s one. `data-state` is the only data reply, because
-  // something asks for it by name.
   "win-drag", "win-drag-target", "win-drag-end", "clipboard",
 ]);
 
@@ -33,9 +28,9 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /**
  * Poll a predicate until it holds. Returns the ms waited, or -1 on timeout.
  *
- * THE PREDICATE IS AWAITED, and once it was not: a `Promise` is always truthy, so an async
- * predicate returned TRUE IMMEDIATELY and its clause passed without measuring anything. Awaiting
- * is correct for a synchronous predicate too, which is why there is one spelling.
+ * THE PREDICATE IS AWAITED. A `Promise` is always truthy, so an un-awaited async predicate reads as
+ * TRUE IMMEDIATELY and its clause passes without measuring anything. Awaiting is correct for a
+ * synchronous predicate too, which is why there is one spelling.
  */
 export async function until(what, ms = 5000, step = 25) {
   const t0 = performance.now();
@@ -141,7 +136,7 @@ const BOOT_WAIT_MS = 12000;
  *
  * A Worker that will not start fires an error event with an EMPTY message (constraint 207), and
  * "the residual `up` stall is Chrome's worker startup under load" (constraint 155). A page that
- * boots six kernels in seventeen seconds hit it about one run in seven: `kernel worker: undefined`,
+ * boots six kernels in seventeen seconds hits it about one run in seven: `kernel worker: undefined`,
  * a BROKEN check and nothing to fix. So it is BOUNDED, COUNTED AND REPORTED — the shape
  * `docs/DECISIONS.md` D21 settled for the program fetch — because a silent retry turns a
  * measurable platform limit into a page that is mysteriously slow sometimes.
@@ -201,9 +196,8 @@ export async function shutdown(k, report) {
  * `USR_ENTRIES` or under `/bench`, so nothing about it is privileged.
  *
  * A SPAWN THAT DID NOT ANSWER NAMES WHAT THE KERNEL DID SAY. A bare "timed out waiting for
- * spawned" names the wait and not the cause, and that is what it reported the first time a page hit
- * the transport failure of constraint 212: the kinds the kernel HAD posted are the difference
- * between a stalled fetch, a refused program and a worker that never started.
+ * spawned" names the wait and not the cause; the kinds the kernel HAD posted are the difference
+ * between a stalled fetch, a refused program and a worker that never started (constraint 212).
  */
 export async function spawnProgram(k, url, argv) {
   k.post({
@@ -225,25 +219,17 @@ export async function spawnProgram(k, url, argv) {
   return { pid };
 }
 
-/** One program's result row, or a row that says why there is none. A stopped program raises no
- *  error — a parked `poll` is a legitimate state — so a timeout CARRIES STATE (constraint 122). */
 /**
- * One process's result row, waited for BY PID and not taken from the first batch that arrives.
+ * One process's result row, waited for BY PID and not taken from the first batch that arrives, or a
+ * row that says why there is none. A stopped program raises no error — a parked `poll` is a
+ * legitimate state — so a timeout CARRIES STATE (constraint 122).
  *
  * THE KERNEL POSTS `results` MORE THAN ONCE WHEN MORE THAN ONE PROCESS IS RUNNING, and the rows
  * accumulate: it posts as soon as `results.length >= (goCount || live.size)`, so two processes
- * dying in sequence produce `[A]` and then `[A, B]`. A single `expect` therefore consumed the
- * FIRST batch and gave up if the pid it wanted was not in it — permanently, with the other
- * process's row as the evidence.
- *
- * `www/m7.html`'s `pCrossproc` is where that bit. It asks for the OWNER's row first, and under
- * load the CHILD died first — its window went in the owner's destroy cascade — so the owner's
- * query ate `[child]`, answered `no row for pid 1`, and the clause `one win_destroy reported both
- * ids, across the process boundary` read FAIL over a cascade that had happened correctly. The
- * failure is ORDER-dependent and not duration-dependent, which is why the isolated re-run looked
- * clean at the same wall-clock: `scripts/check.py --only m7` passed in 18.36 s having failed in a
- * full suite at 18.15 s. That comment at `www/m7.html:439` — "a single conjunction here reported
- * FAIL once in five runs" — is the same race seen from the other end.
+ * dying in sequence produce `[A]` and then `[A, B]`. A single `expect` consumes the FIRST batch and
+ * gives up — permanently — if the pid it wanted was not in it, with the other process's row as the
+ * evidence. The failure is ORDER-dependent and not duration-dependent, so an isolated re-run of the
+ * same clause looks clean at the same wall-clock.
  *
  * So the batches are DRAINED until the pid appears or the deadline passes, and every row seen
  * across all of them goes into the diagnostic: a harness must fail when it is not reading what it
@@ -333,9 +319,8 @@ const DRIVER_HINT_MS = 2500;
  *
  * A proof page that blocks in `ask` looks exactly like a broken product: fixture windows it staged
  * itself, a caption button that belongs to a sequence halfway through, and a thrown
- * `nothing performed the … gesture` a minute later. That is how this page's defects have actually
- * been reported, twice, and the page had nothing on it that said so. The banner is removed the
- * moment anything drives the gesture, so a driven run never shows it.
+ * `nothing performed the … gesture` a minute later. The banner is removed the moment anything drives
+ * the gesture, so a driven run never shows it.
  */
 function driverHint(spec, live) {
   let hint = document.getElementById("driver-hint");

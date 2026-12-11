@@ -16,7 +16,7 @@ pre{white-space:pre-wrap}.ok{color:#8f8}.bad{color:#f88}</style>
 </script>
 <script type="module">
 /**
- * M6's page harness: the realm a program is evaluated in, and what it can no longer reach.
+ * M6's page harness: the realm a program is evaluated in, and what it cannot reach.
  *
  *   PROOF 1  realm       every binding constraint 41 names is absent, and every CALL fails
  *   PROOF 2  volume      the kernel's own bytes survive a uid-1000 process that tries to write
@@ -109,11 +109,11 @@ function kernelBoot (cfg) {
     const i = pending.findIndex((m) => m.t === t)
     if (i >= 0) return res(pending.splice(i, 1)[0])
     /* THE TIMER MUST ONLY RETIRE ITS OWN WAITER. `waiters` is keyed by message type, so a second
-     * `expect('results')` replaces the first — and the first's timer used to fire later and
-     * delete the SECOND one, after which the message landed in `pending`, which `expect` reads
-     * only on entry. The step then sat out its whole timeout and reported a timeout with nothing
-     * wrong. Reachable here and nowhere else in the suite, because the fault race below abandons
-     * a `results` waiter by design. Found by an adversarial review. */
+     * `expect('results')` replaces the first — and the first's timer, firing later, would delete
+     * the SECOND one, after which the message lands in `pending`, which `expect` reads only on
+     * entry: the step sits out its whole timeout and reports a timeout with nothing wrong.
+     * Reachable here and nowhere else in the suite, because the fault race below abandons a
+     * `results` waiter by design. */
     const entry = (m) => { clearTimeout(timer); if (m instanceof Error) rej(m); else res(m) }
     const timer = setTimeout(() => {
       if (waiters.get(t) === entry) waiters.delete(t)

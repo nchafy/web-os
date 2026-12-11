@@ -20,18 +20,15 @@ const DEC = new TextDecoder();
 /**
  * WHERE A WINDOW OPENS IF ITS PROGRAM HAS NO OPINION, and why it is not the top-left corner.
  *
- * THE DESKTOP'S ICON COLUMN IS THE LEFT EDGE. `src/wm/desktop.mjs` fills cells down the first
- * column before starting the second (Windows 7's own order), so the icons occupy roughly x 8..94
- * from the top down — and `files`, `editor` and `paint` all asked for x:40, which lands squarely
- * on them. Measured in Firefox with `elementFromPoint`: after ONE launch, 3 of 4 icons answered
- * `window:files — /usr/bin` instead of their own icon, so a double-click on the next icon hit the
- * new window and did nothing. That is what "I'm unable to open anything" turned out to be.
+ * THE DESKTOP'S ICON COLUMN IS THE LEFT EDGE: cells fill down the first column before the second
+ * starts (Windows 7's own order), so the icons occupy roughly x 8..94 from the top down. A window
+ * on that column takes the double-click a reader aimed at an icon, which looks like nothing at all
+ * (constraint 289).
  *
  * IT IS A USERLAND CONVENTION, which is why it lives here beside `FORMAT_BY_EXT` and
  * `iconForPath` rather than in the kernel or the shell: the kernel knows nothing about icons
- * (D39), and a program picks its own geometry. Three programs needed the same number, so it has
- * one definition. A program with a real opinion about where it belongs still states it —
- * `imgview` opens beside the file list on purpose.
+ * (D39), and a program picks its own geometry. A program with a real opinion about where it
+ * belongs still states it — `imgview` opens beside the file list on purpose.
  *
  * The KERNEL spreads what comes after: an exact corner collision steps down-right
  * (`WinMgr.#cascade`), so two windows from here do not land on the same pixel.
@@ -52,13 +49,12 @@ export function errnoName(r) {
 }
 
 /**
- * M27. An environment value, or `fallback` when the name is not set.
+ * An environment value, or `fallback` when the name is not set.
  *
  * THE SUGAR AND NOT A SECOND ROUTE. `env.proc.envGet` is the call; this collapses the one case most
  * callers have — "give me PATH or my own default" — so the `r < 0` test is written once instead of
  * at every reader. Anything that needs to tell -ENOENT from a value of `""` must use `envGet`
- * directly, which is why that distinction is not hidden here: it IS the distinction `export FOO=`
- * creates.
+ * directly: that IS the distinction `export FOO=` creates.
  *
  * EVERY negative errno takes the fallback, not only -ENOENT. A caller asking for a default has
  * nothing useful to do with -EINVAL over a malformed name either, and a branch that fell through on
@@ -139,15 +135,9 @@ export function readFileText(env, path, cap) {
   }
 }
 
-/** Split text into lines, without inventing a last empty one. `"a\nb\n".split("\n")` ends in `""`,
- *  which gives `wc -l` and `grep -c` one line too many: a trailing newline terminates the last line
- *  rather than starting another. Text with no trailing newline still has its last line. */
-/**
- * A whole file's BYTES by path, or a negative errno. `readFileText`'s sibling, and the second
- * caller is what justifies it being here: `src/bin/clip.mjs` had its own copy, and M14's `imgview
- * -f` needs the same three lines — a file's bytes under a format are what a typed clipboard is
- * about, and decoding them as text would corrupt every image.
- */
+/** A whole file's BYTES by path, or a negative errno. `readFileText`'s sibling: a file's bytes under
+ *  a format are what a typed clipboard and an image viewer are about, and decoding them as text
+ *  would corrupt every image. */
 export function readFileBytes(env, path, cap) {
   const fd = env.fs.open(path, O_RDONLY);
   if (fd < 0) return fd;
@@ -158,6 +148,9 @@ export function readFileBytes(env, path, cap) {
   }
 }
 
+/** Split text into lines, without inventing a last empty one. `"a\nb\n".split("\n")` ends in `""`,
+ *  which gives `wc -l` and `grep -c` one line too many: a trailing newline terminates the last line
+ *  rather than starting another. Text with no trailing newline still has its last line. */
 export function lines(s) {
   if (s === "") return [];
   const out2 = s.split("\n");
@@ -288,26 +281,11 @@ export const EXIT_USAGE = 2;
  *
  * `-EINTR` IS A NORMAL RETURN AND NOT A FAILURE (`src/libos/syscall.mjs`): the syscall entry check
  * INTERRUPTS rather than observes, so a pending signal bit answers -EINTR *without issuing the
- * call*. A caller that reads it as the call's verdict is reading a verdict that was never reached.
+ * call*. A caller that reads it as the call's verdict is reading a verdict that was never reached —
+ * and a FIRST syscall can be it, which is why `sessionDir` below retries (constraint 325).
  *
- * IT WAS WRITTEN OUT IN SEVEN PROGRAMS, identically — `files`, `desktop`, `editor`, `imgview`,
- * `paint`, `winopen` and `term`, which between them held 14 call sites — and the first reading of
- * that number was THREE, from the three files that happened to turn up in one grep. `docs/
- * PRACTICES.md` P9's rule arriving again: a count of call sites is re-grepped and never cited.
- * `sessionDir` below is the eighth caller and the one that earned the move — and it earned it as a
- * DEFECT rather than as tidiness.
- *
- * **MEASURED, 2026-12-03, and it is the whole of why `~` was `/usr/share`.** `src/bin/sh.mjs`
- * resolves its home ONCE at startup through `sessionDir`, and that `stat` is among the first
- * syscalls a freshly spawned process makes. On the landing desktop it answered **-EINTR**, read as
- * "there is no home", so the shell fell back to the read-only base: `pwd` -> `/usr/share`,
- * `echo $HOME` -> `/usr/share`, while `files` — whose first syscall is elsewhere — had the session
- * tree and the window title said so. The same call twenty lines later answered the directory. No
- * errno reached a reader, no refusal was recorded, and the suite was green.
- *
- * ONE RETRY AND NOT A LOOP, which is the seven copies' own convention and is what the measurement
- * supports: the second call answered. A bounded loop would be a different claim about how many
- * signals can be pending, and nothing here has measured that.
+ * ONE RETRY AND NOT A LOOP: the second call answers. A bounded loop would be a different claim
+ * about how many signals can be pending, and nothing here has measured that.
  */
 export function unInterrupted(call) {
   const first = call();
@@ -316,7 +294,7 @@ export function unInterrupted(call) {
 }
 
 /**
- * M10. WHICH DATA FORMAT A FILE'S BYTES ARE, by extension — the file association, as data.
+ * WHICH DATA FORMAT A FILE'S BYTES ARE, by extension — the file association, as data.
  *
  * IT IS USERLAND AND IT IS ONE TABLE. The kernel knows a format id and nothing about names, so the
  * mapping is a convention programs share — and three programs need it (`clip` copies a file,
@@ -332,24 +310,18 @@ export const FORMAT_BY_EXT = Object.freeze({
   md: DOBJ_TEXT,
   png: DOBJ_PNG,
   rgba: DOBJ_BITMAP,
-  // A SHORTCUT IS TEXT, and saying so is what gives its row a Type cell and a drag.
-  //
-  // Without this row `formatForPath` answers 0, so `kindOf` prints `UNKNOWN_CELL` and
-  // `startDrag` has no format to offer — a `.desktop` file was the only thing on the desktop a
-  // reader could neither read the type of nor pick up. `DESKTOP_ENTRY_EXT` is the mark and this
-  // is what the bytes ARE; the two are separate facts and a reader of entries wants the first.
-  //
-  // It does NOT make a shortcut open in an editor: that is `OPENS_FILES`, which has no row for
-  // `.desktop` on purpose — `src/bin/files.mjs:2554` activates one by its own `Exec`.
+  // A SHORTCUT IS TEXT, and saying so is what gives its row a Type cell and a drag: without this
+  // row `formatForPath` answers 0, so `kindOf` prints `UNKNOWN_CELL` and `startDrag` has no format
+  // to offer. `DESKTOP_ENTRY_EXT` is the mark and this is what the bytes ARE — two separate facts,
+  // and a reader of entries wants the first. It does NOT make a shortcut open in an editor: that is
+  // `OPENS_FILES`, which has no `.desktop` row because `src/bin/files.mjs` activates one by its
+  // own `Exec`.
   desktop: DOBJ_TEXT,
 });
 
 /**
- * A PATH'S EXTENSION, lowercased, or "" — and the ONE place that split is written.
- *
- * It existed four times: inside `formatForPath`, inside `iconForPath`, and as `extOf` in
- * `src/bin/desktop.mjs`, each spelling the same four lines. Every table that keys off an extension
- * now asks this, so a rule about leading dots or a trailing one is decided once.
+ * A PATH'S EXTENSION, lowercased, or "" — and the ONE place that split is written. Every table
+ * keyed off an extension asks this, so a rule about leading dots or a trailing one is decided once.
  *
  * A LEADING DOT IS NOT AN EXTENSION, which is what `dot > 0` means: `.profile` is a name, not a
  * file of type `profile`. A trailing dot yields "" for the same reason.
@@ -369,23 +341,18 @@ export function formatForPath(path) {
 }
 
 /**
- * M18. WHICH PROGRAM OPENS A FILE, and with what argv. The third table keyed by extension, beside
+ * WHICH PROGRAM OPENS A FILE, and with what argv. The third table keyed by extension, beside
  * `FORMAT_BY_EXT` and `ICON_BY_EXT`, and userland's for the same reason: the kernel knows nothing
- * about names and the shell draws rows it was published.
- *
- * IT MOVED HERE FROM `src/bin/desktop.mjs`, where it was `OPENS_FILES` and the desktop was its only
- * reader. M18 gives `files` an activation verb — a double-click or Enter on a row — so the
- * association has a second reader, and the second caller is what justifies the move. A copy in
- * `files` is how a `.rgba` comes to open in one program from the desktop and another from the file
- * list.
+ * about names and the shell draws rows it was published. Two programs read it — the desktop and
+ * `files`, which activates a row on a double-click or Enter — and a copy in either is how a `.rgba`
+ * comes to open in one program from the desktop and another from the file list.
  *
  * THE ARGV IS PART OF THE ASSOCIATION, not a caller's business: `imgview` wants `-f PATH` and
  * `editor` wants a bare path, and a caller that guessed would launch a program that reads its
  * operand as something else.
  *
  * AN EXTENSION ABSENT FROM THIS TABLE IS NOT UNOPENABLE. `openerForPath` falls back to the `txt`
- * row, so what this table says is which files need a program OTHER than the text editor — it is no
- * longer the whole set of files that can be opened.
+ * row, so what this table says is which files need a program OTHER than the text editor.
  */
 export const OPENS_FILES = Object.freeze({
   png: { prog: "imgview", argv: (path) => ["imgview", "-f", path] },
@@ -410,15 +377,13 @@ const DEFAULT_OPENER_EXT = "txt";
 /**
  * The opener for a path: the table's rule, else the default TEXT EDITOR, else null.
  *
- * IT ANSWERED NULL FOR AN UNRECOGNISED FILE UNTIL M24, and the reason it gave was the right one —
- * "launching an arbitrary program on unknown bytes is how a reader is shown a binary as text". What
- * changed is that the editor now TESTS the bytes and refuses them in a sentence (`notTextFault` in
- * `src/bin/editor.mjs`), so the default is safe where it was not: a `.log`, a `.conf` or a `README`
- * with no dot opens and is editable, and a file that is not text says so instead of arriving as
- * mojibake. A TABLE ENTRY STILL WINS — `.png` and `.rgba` open in `imgview`, which can show them.
+ * THE DEFAULT IS SAFE ONLY BECAUSE THE EDITOR TESTS THE BYTES. Launching an arbitrary program on
+ * unknown bytes is how a reader is shown a binary as text; `notTextFault` in `src/bin/editor.mjs`
+ * refuses non-text in a sentence, so a `.log`, a `.conf` or a `README` with no dot opens and is
+ * editable. A TABLE ENTRY STILL WINS — `.png` and `.rgba` open in `imgview`, which can show them.
  *
- * NULL REMAINS REACHABLE and still means "refuse by name": it is what an empty table answers, for
- * every path. A caller that stopped handling null would lose that refusal.
+ * NULL IS REACHABLE and means "refuse by name": it is what an empty table answers, for every path.
+ * A caller that stopped handling null would lose that refusal.
  */
 export function openerForPath(path) {
   const ext = extOf(path);
@@ -453,10 +418,8 @@ export const APPLICATIONS_REL = "usr/share/applications";
  * (<https://refspecs.linuxfoundation.org/FHS_3.0/fhs/ch04s11.html>), so `doc` is the spec's word
  * and `/usr/share/doc` would be the spec's place. A directory added under `/usr/share` SHIFTS
  * that directory's listing, and two registered checks sample it: `www/m10.html` drags a file out
- * of it BY NAME and `www/m23.html` reads a thumbnail's pixels out of it BY CELL INDEX, which is
- * what cost `check_m23` a thumbnail when `skel/` was first put there.
- * `src/kernel/providerfs.mjs`' `skel/` and `icons/` rows record that same decision twice over;
- * this is the third.
+ * of it BY NAME and `www/m23.html` reads a thumbnail's pixels out of it BY CELL INDEX, which cost
+ * `check_m23` a thumbnail the one time a directory was added there.
  *
  * A `.txt` IS WHAT MAKES IT OPENABLE AND NOT JUST READABLE. `FORMAT_BY_EXT` already routes the
  * extension and `openerForPath` already opens it in `editor`, so a reader reaches these from the
@@ -479,7 +442,7 @@ export function docPathFor(name) {
  * THE SUFFIX IS THE ONLY MARK. A desktop entry has no magic number and nothing in a `dirent`
  * carries its type, so `.desktop` is the whole test — which is why it is a constant and not a
  * literal in each reader: `src/bin/desktop.mjs` tests it twice (its desktop folder and its
- * applications directory) and `src/bin/files.mjs` once, and a third spelling is how one of them
+ * applications directory) and `src/bin/files.mjs` once, and a further spelling is how one of them
  * comes to miss a `.DESKTOP`.
  *
  * 4 KiB IS A BOUND AND NOT A FORMAT LIMIT. A reader of these runs inside a process that holds only
@@ -549,7 +512,7 @@ export function parseDesktopEntry(text) {
 }
 
 /**
- * M14. WHICH ICON A FILE GETS, by extension and by what it is — the other half of the file
+ * WHICH ICON A FILE GETS, by extension and by what it is — the other half of the file
  * association, and userland's for `FORMAT_BY_EXT`'s reason: the kernel carries an icon ID and knows
  * nothing about names (`src/abi.mjs` WICON_*), and the shell draws an ID and knows nothing about
  * files. The convention in between belongs to the programs that publish rows.
@@ -565,12 +528,12 @@ export const ICON_BY_EXT = Object.freeze({
 });
 
 /**
- * M26. THE ONE DIRECTORY THAT IS NOT A FOLDER.
+ * THE ONE DIRECTORY THAT IS NOT A FOLDER.
  *
  * `/` is the machine and every desktop draws it as one — freedesktop's own name for that icon is
- * `computer`, which `ICON_BY_NAME` above already maps. It needed no table while the desktop's
- * Computer shortcut was a `.desktop` file carrying `Icon=computer`; it is a SYMLINK now, and a
- * symlink has no `Icon` field, so the picture has to come from where it POINTS (constraint 328).
+ * `computer`, which `ICON_BY_NAME` below already maps. The desktop's Computer shortcut is a
+ * SYMLINK and a symlink has no `Icon` field, so the picture has to come from where it POINTS
+ * (constraint 328).
  *
  * ONE ROW, and it is a table rather than a condition so the next such directory is data. There is
  * deliberately no row for the session's tree: `user-home` exists in the spec and GNOME draws it,
@@ -631,22 +594,19 @@ export function iconForName(name) {
 }
 
 /**
- * M26. WHERE THE ICON ARTWORK IS, AS FILES A PROCESS CAN READ.
+ * WHERE THE ICON ARTWORK IS, AS FILES A PROCESS CAN READ.
  *
  * WHY THERE IS ARTWORK AT ALL. A process draws by sending a display list, and the display list has
- * no path op — so `src/wm/icons.mjs`'s SVG is unreachable from inside a program. M25 made the
- * desktop a `files` process (D43) and the icons silently became `glyph()`'s two rectangles: a
- * folder or a NOTCHED PAGE, for everything, with every `row.icon` resolved correctly and then
- * dropped by the renderer. `DL_BLIT` is the route back (constraints 317, 319, D42), and a blit
- * names a data object made of a decoded image — so the artwork has to be a FILE.
+ * no path op — so `src/wm/icons.mjs`'s SVG is unreachable from inside a program, and the desktop is
+ * a `files` process (D43). Without a file to blit, every mark falls back to `glyph()`'s two
+ * rectangles. `DL_BLIT` is the route (constraints 317, 319, 326, D42), and a blit names a data
+ * object made of a decoded image — so the artwork has to be a FILE.
  *
  * `/usr/icons` AND NOT `/usr/share/icons`, WHICH IS MEASURED AND NOT A PREFERENCE. The Icon Theme
  * Specification's directory is `$XDG_DATA_DIRS/icons`, so `share/icons` is the spec's answer and
- * this departs from it in LOCATION while keeping the NAME — as `/usr/skel` departed from
- * `/etc/skel` until `/etc` existed to hold it, and for the same recorded reason: a new row under `share/` SHIFTS that directory's
- * listing, and `www/m10.html` drags a file out of it BY NAME while `www/m23.html` reads a
- * thumbnail's pixels out of it BY CELL INDEX. `src/kernel/providerfs.mjs` carries what that cost
- * two registered checks the last time a directory was added there.
+ * this departs from it in LOCATION while keeping the NAME: a new row under `share/` SHIFTS that
+ * directory's listing, and `www/m10.html` drags a file out of it BY NAME while `www/m23.html` reads
+ * a thumbnail's pixels out of it BY CELL INDEX.
  *
  * IT IS USERLAND'S TABLE, beside `ICON_BY_NAME`, `ICON_BY_EXT` and `FORMAT_BY_EXT`, for the reason
  * all four are here: the kernel carries an icon ID and knows no names (D39), and which file holds
@@ -659,10 +619,10 @@ export function iconForName(name) {
  * `Icon=computer` resolves to `WICON_COMPUTER` resolves to `computer.png`, and the round trip is
  * visible instead of needing a third table.
  *
- * ELEVEN ROWS AND THE COUNT IS THE ABI'S. `WICON_LIMIT + 1` is asserted by
- * `scripts/check.py`, which reads this table and `scripts/mkicons.py`'s drawings and requires the
- * three to agree — an icon id with no artwork draws `glyph()`'s rectangle, which is the defect this
- * removes, and an artwork file no id names is a file nothing reads.
+ * ELEVEN ROWS AND THE COUNT IS THE ABI'S. `WICON_LIMIT + 1` is asserted by `scripts/check.py`,
+ * which reads this table and `scripts/mkicons.py`'s drawings and requires the three to agree — an
+ * icon id with no artwork draws `glyph()`'s rectangle, and an artwork file no id names is a file
+ * nothing reads.
  */
 export const ICON_ART_DIR = "/usr/icons";
 
@@ -689,7 +649,7 @@ export function iconArtPath(id) {
     : null;
 }
 
-/* ---- M19a: where a session's files are (D40) ------------------------------------------------ */
+/* ---- where a session's files are (D40) ------------------------------------------------------ */
 
 /**
  * THE SESSION'S OWN TREE: the writable copy of the read-only base, under userland's name for it.
@@ -708,27 +668,25 @@ export function iconArtPath(id) {
  * directory and `desktop` hangs its icon folder off it. The same path written in two programs is
  * how the file manager and the desktop come to disagree about where a reader's files are.
  *
- * IT WAS `/Users/Default`. `src/kernel/seed.mjs`'s `SEED_DEST` carries why it is not, and the two
- * MUST be changed together — `www/shell.mjs`'s `seedState` publishes `drifted` when they disagree,
- * which is the check that catches this rename going half-done.
+ * A RENAME MUST MOVE THIS AND `SEED_DEST` TOGETHER. `www/shell.mjs`'s `seedState` publishes
+ * `drifted` when they disagree, which is the check that catches one going half-done.
  */
 export const HOME_DIR = "/home/nchafy";
 
 /**
- * THE BASE'S DATA DIRECTORY, AND IT IS READ-ONLY. Where `files` opened before D40, and where it
- * opens again on a volume that carries no session tree — one booted with `cfg.noSeed`, or one whose
- * seed was refused and rolled back. A reader meets the pre-D40 world there: a mutating verb answers
- * EROFS. That is the state D40 removes, so it has to stay reachable rather than become unreachable.
+ * THE BASE'S DATA DIRECTORY, AND IT IS READ-ONLY. Where `files` opens on a volume that carries no
+ * session tree — one booted with `cfg.noSeed`, or one whose seed was refused and rolled back. Every
+ * mutating verb answers EROFS there, which is the world D40 removes, so it stays reachable on
+ * purpose rather than becoming unreachable.
  */
 export const BASE_DIR = "/usr/share";
 
 /**
- * WHERE THE SESSION'S TREE USED TO BE, ON A VOLUME THAT PREDATES M26 — and it is a name this
- * runtime READS and never writes.
+ * THE SESSION TREE AN OLDER VOLUME CARRIES — a name this runtime READS and never writes.
  *
- * `HOME_DIR` was `/Users/Default` until M26. The seed runs ONCE per volume and constraint 28 forbids
- * installing over a tree a reader has edited, so an existing volume was never migrated: it still
- * carries that directory with whatever was in it, and no code here creates one. A fresh volume has
+ * The seed runs ONCE per volume and constraint 28 forbids installing over a tree a reader has
+ * edited, so a volume made before `HOME_DIR` took its present value is never migrated: it still
+ * carries this directory with whatever was in it, and no code here creates one. A fresh volume has
  * no `/Users` at all — measured at a real prompt, `ls /` answers
  * `bench/ dev/ home/ proc/ tmp/ usr/`.
  *
@@ -750,10 +708,9 @@ export const LEGACY_HOME_DIR = "/Users/Default";
 /**
  * WHAT A NEW READER'S DESKTOP FOLDER STARTS WITH: `/etc/skel`'s job, AT `/etc/skel`.
  *
- * IT WAS `/usr/skel/Desktop`, at the top of the base, under a comment saying there was no `/etc`
- * here. There is now: `/etc` is its own provider mount and `src/kernel/providerfs.mjs`'
- * `ETC_ENTRIES` is the manifest. Debian Policy §10.7.5 is the place's authority — "files and
- * directories which should be in the home directory of a new user" live in `/etc/skel`
+ * `/etc` IS ITS OWN PROVIDER MOUNT and `src/kernel/providerfs.mjs`' `ETC_ENTRIES` is the manifest.
+ * Debian Policy §10.7.5 is the place's authority — "files and directories which should be in the
+ * home directory of a new user" live in `/etc/skel`
  * (<https://www.debian.org/doc/debian-policy/ch-files.html>) — and hier(7) is `/etc`'s
  * (<https://manpages.ubuntu.com/manpages/noble/man7/hier.7.html>).
  *
@@ -762,10 +719,8 @@ export const LEGACY_HOME_DIR = "/Users/Default";
  * reader who deleted a shortcut keeps it deleted — a second copy over an edited tree is
  * constraint 28's defect arriving through a new door.
  *
- * MOVING IT OUT OF `/usr` ALSO TOOK `~/skel` OFF A NEW READER'S HOME, as a consequence rather than
- * a second change: the seed copies the WHOLE base (D40), so install-media template data nothing
- * reads was appearing in the session's tree. This constant is its only reader and it names the
- * base's copy.
+ * IT MUST NOT SIT UNDER `/usr`: the seed copies the WHOLE base (D40), so install-media template
+ * data placed there lands in every session's tree where nothing reads it.
  *
  * THE OTHER SIDE OF THIS PATH IS `ETC_ENTRIES` IN `src/kernel/providerfs.mjs`, and the two cannot
  * be one constant for `HOME_DIR`'s reason: a process may not import kernel code. The mount
@@ -790,10 +745,9 @@ export const SKEL_DESKTOP_DIR = "/etc/skel/Desktop";
  * appears in `ls ~` and has no row here: a program writing to `~/.local` directly would be writing
  * to a directory the spec gives no meaning to.
  *
- * WHAT IT REPLACES: `src/bin/desktop.mjs` wrote the taskbar's pin list to a bare
- * `${session.dir}/.taskbar-pins`. That is the file this directory exists for, and a dotfile at the
- * top of a home is what the spec was written to stop — "it is desirable to limit the pollution of
- * the `$HOME` directory".
+ * A DOTFILE AT THE TOP OF A HOME IS WHAT THE SPEC WAS WRITTEN TO STOP — "it is desirable to limit
+ * the pollution of the `$HOME` directory" — and the taskbar's pin list is the file this directory
+ * exists for.
  *
  * THE OTHER SIDE OF THESE PATHS IS `HOME_DIRS` IN `src/kernel/seed.mjs`, which is what CREATES
  * them, and the two cannot be one constant for `HOME_DIR`'s reason: a process may not import kernel
@@ -841,12 +795,9 @@ export function sessionDir(env) {
 /**
  * THE DESKTOP FOLDER'S LEAF NAME. `Desktop`, and it is a CONSTANT because two programs need it.
  *
- * It lived in `src/bin/desktop.mjs` as `DESK_LEAF` while that program was the only one that could
- * name a desktop. `files --desktop` is the second reader (M25, D43): the icons on screen are the
- * entries of this directory, drawn by the file manager, and the directory is still CREATED and
- * populated by `desktop`. A copy in either program is how one comes to draw a folder the other did
- * not make — a desktop with nothing on it and no error anywhere, which is the exact symptom
- * `CLAUDE.md`'s single-source table records for `SEED_DEST` against `HOME_DIR`.
+ * `src/bin/desktop.mjs` CREATES and populates the directory; `files --desktop` DRAWS its entries,
+ * which are the icons on screen (D43). A copy in either program is how one comes to draw a folder
+ * the other did not make — a desktop with nothing on it and no error anywhere.
  */
 export const DESK_LEAF = "Desktop";
 
@@ -860,8 +811,8 @@ export const DESK_LEAF = "Desktop";
  *
  * THE SHAPE IS `sessionDir`'S, FIELD FOR FIELD, which is a requirement and not symmetry: a caller
  * picks between the two and then reads one object. `src/bin/files.mjs` chooses on `--desktop` and
- * then reads `.dir`, `.why` AND `.home` — so a `session` key here instead of `home` would have made
- * `dirFrom` report `fallback` for a desktop that resolved perfectly, with nothing refused anywhere.
+ * then reads `.dir`, `.why` AND `.home`, so a differently-named key here makes `dirFrom` report
+ * `fallback` for a desktop that resolved perfectly, with nothing refused anywhere.
  *
  * RESOLVED PER CALL AND NEVER CACHED, for `sessionDir`'s reason: the answer is a `stat`, and a
  * module body holds no `env`.
@@ -871,7 +822,7 @@ export function desktopDir(env) {
   return { dir: `${base.dir}/${DESK_LEAF}`, home: base.home, why: base.why };
 }
 
-/* ---- M16: a surfaced program's answer to WEV_CLIENT -----------------------------------------
+/* ---- a surfaced program's answer to WEV_CLIENT ----------------------------------------------
  *
  * THREE FUNCTIONS AND ONE FACTOR. `lastClientEvent` collapses a drained batch, `resurface` asks
  * the kernel for the new backing store, and `cssPointAt` converts an input coordinate back. The
@@ -957,7 +908,7 @@ export function lastClientEvent(evs) {
  * zero-sized box is unactionable — `win_surface` answers `-EINVAL` for it — so a program told one
  * has nothing to do but say so, and the only route by which a box reaches here is a record the
  * page's `win-event` route can also carry. A library that trusted the far side for a number it
- * then spends a syscall on is the shape M6 removed.
+ * then spends a syscall on is the shape M6's lockdown exists to refuse.
  */
 export function resurface(env, fd, ev) {
   const want = clientBoxAt(ev);

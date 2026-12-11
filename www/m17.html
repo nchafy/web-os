@@ -78,14 +78,11 @@ import { FILES_METRICS } from '/src/bin/files.mjs'
 import {
   bootKernel, spawnProgram, resultOf, ask as askKernel, until, gestureAsker, typeSynthetic,
 } from '/www/pagekernel.mjs'
-/* THE LIVE DESKTOP IS STAGED FROM HERE AND NOT BELOW. `live()` was this page's own copy of "assemble
- * the shell", so M14's Superbar, start menu and desktop icons were on M14's page and not on this
- * one — "the latest features" kept by hand. `www/shell.mjs` is the one definition now, and `place`
- * comes from it because this page's copy of it was identical to the line.
- * THE PROOFS PATH IS UNCHANGED and still boots its own bare host: its eleven clauses are measured
- * against fixture windows on an empty desktop, and a taskbar reserving a strip under them would be
- * a different desktop. */
-import { stageDesktop, place, PROGRAMS, DESKTOP_HELP } from '/www/shell.mjs'
+/* THE LIVE DESKTOP IS STAGED FROM HERE AND NOT BELOW: `www/shell.mjs` is the one definition of
+ * "assemble the shell", and `place` comes from it so a page holds no copy of either. THE PROOFS
+ * PATH BOOTS ITS OWN BARE HOST: its eleven clauses are measured against fixture windows on an empty
+ * desktop, and a taskbar reserving a strip under them would be a different desktop. */
+import { stageDesktop, place, PROGRAMS, DESKTOP_HELP, requireIsolation } from '/www/shell.mjs'
 
 const out = document.getElementById('log')
 const desktop = document.getElementById('desktop')
@@ -128,7 +125,7 @@ setSurfaceControls({ noClip: CFG.noClip })
 setHostControls({ rawWheel: CFG.rawWheel })
 
 /* THE PROOFS' OWN SPAWNS, and only theirs: the live desktop's URLs are `PROGRAMS` rows in
- * `www/shell.mjs`, so `term`'s is no longer named here. */
+ * `www/shell.mjs`, so `term`'s is not named here. */
 const FILES = '/src/bin/files.mjs'
 const TASKMGR = '/src/bin/taskmgr.mjs'
 const GREP = '/src/bin/grep.mjs'
@@ -717,7 +714,7 @@ async function proofScroll (k, host, pids) {
   /* THE CONTROL IS MEASURED, NOT ASSUMED, which is the same rule `no_wheel_coalesce` follows below
    * and for the same reason: `--unclamped-scroll` is passed on argv, and a program that ignored it
    * — a typo in the flag, a parse that fell through to the directory operand — would run the
-   * shipped clamp and let this page report the clamp clauses GREEN under a control whose whole job
+   * real clamp and let this page report the clamp clauses GREEN under a control whose whole job
    * is to turn them red. That is a control verifying nothing, so it fails closed with an address.
    * `clamped` is the program's own count and it must be zero in this world by construction. */
   if (CFG.unclampedScroll && scroll.account.clamped.bottom > 0) {
@@ -800,9 +797,8 @@ async function proofCoalesce (k, host) {
   const sent = await wheel(host, entry, NOTCH_CSS_PX, STREAM_NOTCHES, 'a-300-notch-stream')
   const after = await kernelWin(k, entry.id)
   /* THE FRAME AS IT STANDS, READ BEFORE THE QUIT. `quitAndReport` destroys the window, and a
-   * removed element's `clientWidth` is 0 — so a reading taken after it reports a client box of
-   * 0x0 and a scale of null for a window that was plainly there, which is how the first version
-   * of this evidence described the geometry the whole proof rests on. */
+   * removed element's `clientWidth` is 0 — so a reading taken after it describes the geometry the
+   * whole proof rests on as a 0x0 client box with a null scale. */
   const frame = { placed: { ...entry.win.placed },
     client: { w: entry.win.bodyEl.clientWidth, h: entry.win.bodyEl.clientHeight },
     store: { w: entry.surface.w, h: entry.surface.h },
@@ -977,7 +973,7 @@ async function stage (k, host) {
   /* TALLER THAN THE BOX PROOF 2 USES, and that is deliberate: proof 2 re-places this window and
    * then waits for a REPAINT at the new size. Staging it at its final geometry would make that
    * place a no-op, and the wait would be satisfied by whatever repaint happened next — or time out
-   * on a window that was already correct. */
+   * on a window that is already correct. */
   place(frameByTitle(host, 'files'), { x: 20, y: 20, w: 460, h: 360 })
   place(frameByTitle(host, 'Task Manager'), { x: 500, y: 20, w: 620, h: 440 })
   await geomsSettled(host)
@@ -1034,10 +1030,9 @@ async function live () {
     report: globalThis.M17,
     say,
     label: 'm17',
-    /* THE URL'S KERNEL CONTROL REACHES THE LIVE KERNEL TOO, because `live()` used to boot through
-     * `bootHost` and so carried it: a flag a page accepts on one path and drops on the other is how
-     * a reader comes to believe a world was selected when it was not. It is still unconsumed by
-     * `src/kernel/kernel.mjs` — `proofCoalesce` is what measures that, and it refuses. */
+    /* THE URL'S KERNEL CONTROL REACHES THE LIVE KERNEL TOO: a flag a page accepts on one path and
+     * drops on the other is how a reader comes to believe a world was selected when it was not. It
+     * is unconsumed by `src/kernel/kernel.mjs` — `proofCoalesce` measures that, and it refuses. */
     cfg: CFG.noWheelCoalesce ? { noWheelCoalesce: 1 } : {},
     tap: captureBatch,
     programs: LIVE_PROGRAMS,
@@ -1086,29 +1081,16 @@ async function main () {
   globalThis.M17.state = 'done'
   globalThis.M17.phase = 'rendered'
 }
-/* THE ENTRY POINT RUNS AT THE BOTTOM OF THIS MODULE, and that is not a style choice.
- *
- * It used to sit here, about 800 lines above `LIVE_PROGRAMS`. `main()` is called synchronously, and
- * on the BARE URL it reaches `live()` before the first `await` — so the object literal handed to
- * `stageDesktop` read `LIVE_PROGRAMS` while that `const` was still in its temporal dead zone:
- * `Cannot access 'LIVE_PROGRAMS' before initialization`, in BOTH engines.
- *
- * WHY NOTHING CAUGHT IT: the registered suite loads `?proofs=1`, whose branch of `main()` does not
- * touch `LIVE_PROGRAMS` until well after the module has finished evaluating. The live desktop at the
- * bare URL — the thing a reader opens — had no check at all, and
- * `bench/m17-wheel/firefox-scroll.py` is what found it by being the first gate to load that URL.
- * A page whose product path is only exercised by the opt-in harness is a page whose product is
- * unchecked (constraint 283's rule, from the other direction).
- *
- * Below every declaration is the only position where a module's entry point cannot be in a dead
- * zone, so it is the position it keeps. */
-if (self.crossOriginIsolated !== true || typeof SharedArrayBuffer !== 'function') {
-  globalThis.M17.state = 'aborted'
-  globalThis.M17.why = 'crossOriginIsolated === ' + self.crossOriginIsolated +
-    '; SharedArrayBuffer is ' + typeof SharedArrayBuffer + '. No kernel, no process, no surface.'
-  out.className = 'bad'
-  say(globalThis.M17.why)
-} else {
+/* THE ENTRY POINT IS BELOW EVERY DECLARATION, which is the only position in which it cannot be in a
+ * temporal dead zone (constraint 301). `main()` is called synchronously and on the BARE URL reaches
+ * `live()` before the first `await`, so an entry point above `LIVE_PROGRAMS` hands `stageDesktop` an
+ * object literal that reads that `const` too early:
+ * `Cannot access 'LIVE_PROGRAMS' before initialization`, in BOTH engines — while the suite, which
+ * loads `?proofs=1`, stays green. `node --check` parses and does not execute, so
+ * `scripts/check_pages.py` cannot catch it (constraint 288). A page whose product path is exercised
+ * only by the opt-in harness is a page whose product is unchecked;
+ * `bench/m17-wheel/firefox-scroll.py` is the gate that loads the bare URL. */
+if (requireIsolation(globalThis.M17, say, out)) {
   main().catch((e) => {
     globalThis.M17.state = 'error'
     /* THE MESSAGE AND THE STACK, in that order, because `e.stack` ALONE LOSES THE MESSAGE IN

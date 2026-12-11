@@ -6,45 +6,42 @@
 // it can revoke it (`docs/DECISIONS.md` D31) — and the pixels live here because this is the agent
 // with a compositor.
 //
-// WHY A DISPLAY LIST AND NOT A TRANSFERRED CANVAS. Measured, before any of this was built: a
-// transferred `OffscreenCanvas` does not arrive at a process that is spinning, and does not arrive
-// at one parked in `Atomics.wait` — which is the state a process is in during the very syscall
-// that would carry it (constraint 219). A surface handed over could also be neither accounted nor
-// revoked, which M12's blur governor needs.
+// WHY A DISPLAY LIST AND NOT A TRANSFERRED CANVAS. Measured: a transferred `OffscreenCanvas` does
+// not arrive at a process that is spinning, and does not arrive at one parked in `Atomics.wait` —
+// which is the state a process is in during the very syscall that would carry it (constraint 219).
+// A surface handed over could also be neither accounted nor revoked, which the blur governor needs.
 
 import {
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_LINE, DL_TEXT, DL_TEXT_DATA, DL_CLIP, DL_BLIT,
   DLT_BOLD, DLT_MONO, DLT_RIGHT, DLT_CENTER, DLC_RESET,
   decodeDrawOps, cssColor, unpackColor, textOfOps, blitFdOf, decodeBitmap,
+  /* THE TWO FAMILIES A DISPLAY LIST CAN ASK FOR, and the only typography in this file. A process
+     names a FAMILY and not a font: it cannot measure one, has no access to what is installed, and
+     a surface that honoured an arbitrary family would let a program's text reflow under it.
+     IMPORTED AND NEVER RESTATED, because `src/kernel/advance.mjs` prices the published advance
+     table against these exact strings — a second spelling here prices a font nothing draws, and
+     every fitted column is then wrong with no error anywhere. */
+  UI_FAMILY, MONO_FAMILY,
 } from "../abi.mjs";
 
-/* THE TWO FAMILIES A DISPLAY LIST CAN ASK FOR, and the only typography in this file. A process
-   names a FAMILY and not a font: it cannot measure one, has no access to what is installed, and a
-   surface that honoured an arbitrary family would let a program's text reflow under it. These
-   match `src/wm/aero.mjs`'s stacks so a surfaced window's text and the chrome around it are the
-   same typeface. */
-const UI_FAMILY = '"Segoe UI", system-ui, -apple-system, sans-serif';
-const MONO_FAMILY = 'ui-monospace, Menlo, Consolas, monospace';
-
-/** The pointer flags M8 sends, kept here so the host and this file agree on one spelling. */
+/** The pointer flags a `WEV_POINTER` carries, re-exported so the host and this file agree on one spelling. */
 export { WPTR_DOWN, WPTR_UP, WPTR_MOVE } from "../abi.mjs";
 
 /**
- * M16's FIRST NEGATIVE CONTROL. The canvas is appended with no CSS box of its own, so it renders
- * at its intrinsic size — the backing store's — and stops being its client area.
+ * THE TWO NEGATIVE CONTROLS THIS FILE OWNS, one named subset each. MODULE-LEVEL, which is
+ * `src/wm/window.mjs`'s shape for `geometryControls` and its reason: the headline path reads a
+ * plain boolean, and nothing here is reachable from a process.
  *
- * WHAT IT IS ABOUT: the extent contract below. With it on, a program that re-surfaces to the box
- * the kernel reported still draws into a canvas of the wrong size, so the geometry clause fails
- * while the re-surface, the row count and the pixel extent all hold. A control satisfied by any
- * of M16's four causes would verify none of them.
+ * `noFill`: the canvas is appended with no CSS box of its own, so it renders at its intrinsic size
+ * — the backing store's — and stops being its client area. It is about the extent contract below:
+ * a program that re-surfaces to the box the kernel reported still draws into a canvas of the wrong
+ * size, so the geometry clause fails while the re-surface, the row count and the pixel extent all
+ * hold.
  *
- * MODULE-LEVEL, which is `src/wm/window.mjs`'s shape for `geometryControls` and its reason: the
- * headline path reads a plain boolean, and nothing here is reachable from a process.
- *
- * `noClip` is M17's: the `DL_CLIP` op is COUNTED and not applied, so a scrolled row paints over
- * the header a program drew. Counted rather than dropped on purpose — the op did reach the
- * renderer, and a control that also zeroed the counter would move the clauses that assert the op
- * arrived as well as the pixel clause it is about (`CLAUDE.md`: a control moves a NAMED subset).
+ * `noClip`: the `DL_CLIP` op is COUNTED and not applied, so a scrolled row paints over the header
+ * a program drew. Counted rather than dropped on purpose — the op did reach the renderer, and a
+ * control that also zeroed the counter would move the clauses that assert the op arrived as well
+ * as the pixel clause it is about (a control moves a NAMED subset).
  */
 let surfaceControls = { noFill: false, noClip: false };
 
@@ -65,7 +62,7 @@ export class Surface {
    *  at all times once a batch has run — see `#resetClip`. */
   #clipScope = false;
 
-  /** M23's scratch surface a blit's pixels are staged on, and its context. Lazy, so a page that
+  /** The scratch surface a blit's pixels are staged on, and its context. Lazy, so a page that
    *  never blits never allocates one, and GROWN AND NEVER SHRUNK, because a list of thumbnails
    *  blits the same size on every repaint. */
   #blitEl = null;
@@ -88,16 +85,16 @@ export class Surface {
     /**
      * THE TEXT OF THE LAST BATCH, as `{x, y, size, text, flags}` per run, in draw order.
      *
-     * WHY THE STRINGS AND NOT ONLY THE COUNT (M25). A surfaced window's contents are not in the
-     * DOM, so "what does this window say" has no other answer — and with the desktop's icons drawn
-     * by a process (D43) that question is what every driver, every proof page and `sayState` itself
-     * now asks. Without it a reader is told "5 text runs" and a screenshot, which is exactly the
-     * "4 icons drawn and a desktop with none on it" reading constraint 40 is about.
+     * WHY THE STRINGS AND NOT ONLY THE COUNT. A surfaced window's contents are not in the DOM, so
+     * "what does this window say" has no other answer — and with the desktop's icons drawn by a
+     * process (D43) that is what every driver and every proof page asks. Without it a reader is
+     * told "5 text runs" and handed a screenshot, which is the "4 icons drawn and a desktop with
+     * none on it" reading constraint 40 is about.
      *
      * HERE AND NOT IN EACH READER, because this is the ONE place a `DL_TEXT` becomes pixels: a page
      * that captured batches and decoded them itself would be a second reader of `textOfOps` able to
-     * disagree with the renderer about what was drawn. `www/m19.html`'s own decoder predates this
-     * and reads the kernel's posts rather than the surface; it is not replaced here.
+     * disagree with the renderer about what was drawn. `www/m19.html` has such a decoder and reads
+     * the kernel's posts rather than the surface, which is a different question and not a copy.
      *
      * THE LAST BATCH ONLY, so this is bounded by one repaint rather than by a session. A program
      * repaints its whole surface per batch — the clip is reset at the top of `replay` for that
@@ -143,7 +140,7 @@ export class Surface {
      * `www/m19.html` reads, and the boolean says exactly that much.
      */
     this.rects = [];
-    /* M23. A BLIT DRAWN, and one ASKED FOR WITH NO PIXELS BEHIND IT. Two counters and not one for
+    /* A BLIT DRAWN, and one ASKED FOR WITH NO PIXELS BEHIND IT. Two counters and not one for
        the reason `clips` and `clipResets` are two: the states differ and a reader has to tell them
        apart. An unbacked blit is the shape of every way the payload side-channel can fail —
        `k.wins.draw` dropped the map, the message lost it in transit, or the bytes are corrupt under
@@ -164,10 +161,10 @@ export class Surface {
     /* THE CANVAS FILLS ITS CLIENT AREA, AND THIS IS NOT A SKIN CHOICE. The kernel accounts the
      * area it granted (`docs/DECISIONS.md` D31) and the governor accounts the ring around it
      * (constraint 49), so a canvas whose CSS box is not its client area makes both accounts
-     * describe a rectangle nobody renders. Set INLINE rather than in a stylesheet because five
-     * hosts render a surface — `src/wm/aero.mjs` and four unskinned proof pages — and a fact with
-     * five renderers has none. Recorded as proposed D40, because `src/wm/window.mjs`'s standing
-     * rule is that the frame names nothing about how it looks: an extent is not a look.
+     * describe a rectangle nobody renders. Set INLINE rather than in a stylesheet because several
+     * hosts render a surface — `src/wm/aero.mjs` and the unskinned proof pages — and a fact with
+     * several renderers has none. It does not breach `src/wm/window.mjs`'s standing rule that the
+     * frame names nothing about how it looks: an extent is not a look.
      *
      * BOTH AXES, AND THE HORIZONTAL ONE IS A DIFFERENT MECHANISM. `.window-body` is a flex row, so
      * a canvas in it is a flex item whose `min-width: auto` resolves to its INTRINSIC width — the
@@ -196,14 +193,13 @@ export class Surface {
    * `blits` is the batch's image payloads, `Map<fd, Uint8Array>`, resolved kernel-side because an
    * fd is meaningless here: this file holds no file table and must not acquire one. A `DL_BLIT`
    * whose fd is absent from the map is COUNTED and not drawn — see `blitsUnbacked`. Omitted means
-   * an empty map, which is every batch a program sent before M23.
+   * an empty map, which is a batch with no images in it.
    */
   replay(bytes, blits = null) {
-    /* THE WHOLE LENGTH, SO THE REFUSAL ABOVE IS REACHABLE. This rounded down to a whole number of
-     * ops, which made `decodeDrawOps`'s "not a whole number of ops" throw unreachable from the
-     * only caller that matters — and the docstring three lines up promised the opposite. A torn
-     * batch is a kernel defect and must fail loudly here rather than be replayed as partial
-     * garbage (`CLAUDE.md`, harness honesty). */
+    /* THE WHOLE LENGTH, SO THE REFUSAL ABOVE IS REACHABLE. Rounding down to a whole number of ops
+     * here would make `decodeDrawOps`'s "not a whole number of ops" throw unreachable from the
+     * only caller that matters. A torn batch is a kernel defect and must fail loudly rather than
+     * be replayed as partial garbage (harness honesty). */
     const ops = decodeDrawOps(bytes, bytes.length);
     this.batches += 1;
     // THE RUN LIST AND THE CLIP ARE THIS BATCH'S, so both are cleared here rather than appended
@@ -228,15 +224,15 @@ export class Surface {
       this.ops += 1;
       switch (op.op) {
         case DL_CLEAR:
-          /* CLEARED, THEN FILLED IF THE COLOUR IS NOT TRANSPARENT — so the op means "the surface
-           * IS this colour" at every alpha, which it did not before.
+          /* CLEARED, THEN FILLED IF THE COLOUR IS NOT TRANSPARENT, so the op means "the surface IS
+           * this colour" at every alpha.
            *
-           * THE FILL ALONE WAS THE WHOLE OF IT, and a fill is `source-over`: an alpha-0 clear
-           * composited nothing and left the PREVIOUS batch's pixels in place, so a process could
-           * not ask for a transparent surface at all — which is exactly what the desktop's own
-           * window needs, because an opaque one hides the wallpaper it is drawn over
-           * (`src/bin/files.mjs`'s `DESKTOP_PAPER`). A semi-transparent clear was worse than
-           * useless: it darkened a little per frame, with no error anywhere.
+           * A FILL ALONE CANNOT DO IT, because a fill is `source-over`: an alpha-0 fill composites
+           * nothing and leaves the PREVIOUS batch's pixels in place, so a process could not ask
+           * for a transparent surface at all — which is what the desktop's own window needs, since
+           * an opaque one hides the wallpaper it is drawn over (`src/bin/files.mjs`'s
+           * `DESKTOP_PAPER`). A semi-transparent fill is worse: it darkens a little per frame,
+           * with no error anywhere.
            *
            * STILL A FILL FOR AN OPAQUE COLOUR, which is the reason the op carries one: a process
            * that asked for white gets white and not transparency. */
@@ -384,9 +380,8 @@ export class Surface {
    * reason this staging step exists. It is defined to ignore the clipping region, the transform,
    * the global alpha and the composite operation
    * (<https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-putimagedata>), so a
-   * thumbnail in a scrolled list would paint straight over the header `DL_CLIP` exists to protect:
-   * M17's defect, back through a second door and with no error anywhere. `drawImage` honours all
-   * four.
+   * thumbnail in a scrolled list would paint straight over the header `DL_CLIP` exists to protect,
+   * with no error anywhere. `drawImage` honours all four.
    *
    * SYNCHRONOUS, and that is not an accident either. `createImageBitmap` is async, and a renderer
    * that awaited one could not finish the batch it is in the middle of — constraint 219's shape,

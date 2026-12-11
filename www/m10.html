@@ -241,12 +241,11 @@ async function pCopy (boot) {
       /* THE LOGO IS DRAWN SCALED AND CENTRED, so the pixel to read is derived from the bitmap's
        * own size rather than written as a number: 16x16 at scale 12 in a 200x200 surface puts the
        * corner pixel at (4,4) and the middle of the image at the middle of the surface. */
-      /* THE DRAWN BOX IS `imgview`'s OWN, AND BOTH AXES MATTER NOW. This computed a square box
-       * from the WIDTH alone, which was true while every surface was square and stopped being
-       * true in M16: the surface is the client CONTENT box, and a caption's height comes off one
-       * axis only. A probe that centres by width samples paper and the clause reads as "the image
-       * did not draw". `drawnBox` is the function the program centres with, exported for this.
-       * Findings 2 of the M16 review. */
+      /* THE DRAWN BOX IS `imgview`'s OWN, AND BOTH AXES MATTER. A square box computed from the
+       * WIDTH alone holds only while every surface is square, and the surface is the client CONTENT
+       * box with a caption's height coming off one axis only — so a probe that centres by width
+       * samples paper and the clause reads as "the image did not draw". `drawnBox` is the function
+       * the program centres with, exported for this. */
       const extent = { w: ev.surface.w, h: ev.surface.h }
       const box = drawnBox({ w: 16, h: 16 }, extent)
       ev.corner = view.surface.pixel(box.x + 2, box.y + 2)
@@ -318,36 +317,28 @@ async function pDrag (boot) {
      * program uses: sorted by name, `logo.png` `logo.rgba` `readme.txt`. The row index is published
      * and the check asserts the bytes that arrive, so a wrong guess here fails loudly rather than
      * passing against the wrong file. */
-    /* THE GEOMETRY IS THE PROGRAM'S, IMPORTED. It was restated here — `ROW_H = 22`, `ROW_GAP = 4`
-     * and a `rowMid` of its own — and CLAUDE.md listed it as a known second copy whose drift
-     * "arrives as the WRONG FILE being dragged". M15 moved the rows (a header appeared and the
-     * row shrank), which is that drift arriving, so the copy is gone: `FILES_METRICS.rowMid` is
-     * the function `src/bin/files.mjs` lays its own rows out with. */
-    /* THE ROW IS LOOKED UP BY NAME, AND THE MAGIC INDEX IS GONE.
+    /* THREE WAYS TO AIM AT THE WRONG ROW, AND EACH IS CLOSED HERE. The symptom of every one of
+     * them is the WRONG FILE being dragged, with no error anywhere (CLAUDE.md).
      *
-     * It was `const row = 1  // logo.rgba, second of the three`, and M24 added
-     * `share/archives/` to the base — so `archives` sorted first, row 1 became `logo.png`, and
-     * this proof dragged a PNG while asserting about the RGBA bitmap. A 16x16 146-byte PNG
-     * arrived, `imgview` had no decoder for it, and three clauses went red. That is the THIRD
-     * time the comment above has come true in this one place: first the restated row geometry,
-     * then the CSS-to-surface scale, now the index.
+     * THE GEOMETRY IS THE PROGRAM'S, IMPORTED. `FILES_METRICS.rowMid` is the function
+     * `src/bin/files.mjs` lays its own rows out with; a restated `ROW_H`/`ROW_GAP` drifts the
+     * moment the rows move.
      *
-     * `SHARE_ROWS` is still a restatement of a listing this page cannot read — `files` publishes
-     * its rows only in the account it returns on exit, which is after the drag. But the INTENT is
-     * now named: adding a row to the base means adding it to this list, and getting the list wrong
-     * fails loudly on the bytes that arrive rather than silently dragging a neighbour. */
+     * THE ROW IS LOOKED UP BY NAME AND NEVER BY INDEX. A row added to the base re-sorts the
+     * listing, so a literal index picks a neighbour. `SHARE_ROWS` is still a restatement of a
+     * listing this page cannot read — `files` publishes its rows only in the account it returns on
+     * exit, which is after the drag — but the INTENT is named: adding a row to the base means
+     * adding it here, and getting the list wrong fails loudly on the bytes that arrive. */
     const SHARE_ROWS = ['archives', 'logo.png', 'logo.rgba', 'readme.txt']
     const row = SHARE_ROWS.indexOf('logo.rgba')
     if (row < 0) throw new Error('SHARE_ROWS does not name logo.rgba')
     ev.rowNames = SHARE_ROWS
     ev.rowPicked = SHARE_ROWS[row]
-    /* CSS PX TO SURFACE PX, MEASURED. `rowMid` is a CSS-px length and `clientAt` takes SURFACE
-     * pixels; before M16 the two coincided and this line was right by accident. It is not any
-     * more — the surface is the client box in DEVICE pixels — so at dpr 2 an unconverted 60 lands
-     * in row 0 and this proof dragged `logo.png` while asserting about `logo.rgba`. Measured and
-     * not assumed, per `FILES_METRICS`'s own docstring: a driver reads the scale off the canvas.
-     * Finding 1 of the M16 review, and the exact "WRONG FILE being dragged" case CLAUDE.md
-     * predicted for this file. */
+    /* AND THE THIRD: CSS PX TO SURFACE PX, MEASURED. `rowMid` is a CSS-px length and `clientAt`
+     * takes SURFACE pixels, and the surface is the client box in DEVICE pixels — so at dpr 2 an
+     * unconverted 60 lands in row 0 and the drag takes `logo.png` while the clauses are about
+     * `logo.rgba`. Measured and not assumed, per `FILES_METRICS`'s own docstring: a driver reads
+     * the scale off the canvas. */
     const scale = files.surface.w / files.surface.extent().cssW
     const rowMid = FILES_METRICS.rowMid(row)
     const from = files.surface.clientAt(FILES_METRICS.toSurface(120, scale),

@@ -152,16 +152,15 @@ export class HostFiles {
   /**
    * The mount that owns the staging area, or null.
    *
-   * `resolve` AND NOT `at`, AND THE DIFFERENCE WAS A DEFECT THIS PROBE CAUGHT. `MountTable.at` is
-   * an EXACT mountpoint lookup — `at("/tmp/.upload")` is `undefined`, because the mountpoint is
-   * `/tmp` — so the first version of this refused every upload with `-EIO` and the message "no
+   * `resolve` AND NOT `at`. `MountTable.at` is an EXACT mountpoint lookup — `at("/tmp/.upload")` is
+   * `undefined`, because the mountpoint is `/tmp` — so it refuses every upload with `-EIO` and "no
    * staging mount", which reads as a kernel booted without a tmpfs rather than as a wrong lookup.
    * `resolve` is the longest-prefix one and is what every path call already goes through.
    *
    * IT ALSO ANSWERS THE RELATIVE PATH, which is why nothing here does string arithmetic on the
-   * mountpoint any more. A tmpfs's own VFS is rooted AT the mountpoint, so every call below needs
-   * the path relative to it — and `"/tmp".length` written here would be a second copy of where the
-   * mount is, stale the day it moves.
+   * mountpoint. A tmpfs's own VFS is rooted AT the mountpoint, so every call below needs the path
+   * relative to it — and `"/tmp".length` written here would be a second copy of where the mount
+   * is, stale the day it moves.
    */
   #stage(abs) {
     const mounts = this.mountsOf();
@@ -299,15 +298,15 @@ export class HostFiles {
       });
     }
     const max = hostFileMax(fs.limit);
-    /* THE GESTURE'S OWN CEILING, and without it `hostFileMax`'s derivation was not true.
+    /* THE GESTURE'S OWN CEILING, and `hostFileMax`'s derivation is not true without it.
      *
      * That constant is `limit / (STAGE_FRACTION * STAGE_KEEP)` and its docstring justifies itself
      * on "STAGE_KEEP gestures of one maximum-size file each". But `HOST_BATCH_MAX` is a COUNT of
-     * files, and the loop below checked each one against `max` alone — so one drop of 20 files at
-     * the per-file ceiling asks for 20x what the arithmetic allowed. The first few stage, the rest
-     * answer ENOSPC, the reader gets a partial landing, and the mount stays full for as long as
-     * the spool holds that gesture: the next STAGE_KEEP drops of ANY size are refused too. A
-     * ceiling that can be exceeded by obeying it is not a ceiling. */
+     * files, so checking each one against `max` alone lets one drop of 20 files at the per-file
+     * ceiling ask for 20x what the arithmetic allowed: the first few stage, the rest answer ENOSPC,
+     * the reader gets a partial landing, and the mount stays full for as long as the spool holds
+     * that gesture — the next STAGE_KEEP drops of ANY size are refused too. A ceiling that can be
+     * exceeded by obeying it is not a ceiling. */
     const gestureMax = Math.floor(fs.limit / STAGE_FRACTION);
     let asking = 0;
     this.seq += 1;

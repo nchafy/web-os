@@ -78,13 +78,28 @@ const opsToBytes = (ops) => {
  *  stack the renderer resolved. A parse that fails is reported and fails the run, because a probe
  *  that cannot read what it was pointed at must not report a number (CLAUDE.md, harness honesty). */
 async function declaredFamilies() {
-  const res = await fetch('/src/wm/surface.mjs')
-  if (!res.ok) throw new Error(`fetch /src/wm/surface.mjs -> ${res.status}`)
-  const src = await res.text()
+  /* THE PAIR IS READ OUT OF THE ABI, WHICH IS NOW ITS ONE DEFINITION, AND THE RENDERER IS CHECKED
+   * TO IMPORT IT. Reading `src/wm/surface.mjs` for the literals was right while the renderer
+   * declared them; it declares them no longer, so that read answered "not a quoted const any more"
+   * and the run went UNDECIDED -- loudly, which is the design, but it could not conclude.
+   *
+   * READING THE ABI ALONE WOULD BE A TAUTOLOGY: the table is built from the ABI too, so the clause
+   * would compare the ABI against itself and hold for a renderer drawing in any font at all. So the
+   * second half asserts the renderer NAMES the pair. That is what keeps the coupling the subject. */
+  const abi = await fetch('/src/abi.mjs')
+  if (!abi.ok) throw new Error(`fetch /src/abi.mjs -> ${abi.status}`)
+  const src = await abi.text()
   const grab = (name) => {
     const m = src.match(new RegExp(`const\\s+${name}\\s*=\\s*(['"\`])([\\s\\S]*?)\\1`))
-    if (!m) throw new Error(`${name} is not a quoted const in src/wm/surface.mjs any more`)
+    if (!m) throw new Error(`${name} is not a quoted const in src/abi.mjs any more`)
     return m[2]
+  }
+  const res = await fetch('/src/wm/surface.mjs')
+  if (!res.ok) throw new Error(`fetch /src/wm/surface.mjs -> ${res.status}`)
+  const renderer = await res.text()
+  if (!/UI_FAMILY/.test(renderer) || !/MONO_FAMILY/.test(renderer)) {
+    throw new Error('src/wm/surface.mjs names neither UI_FAMILY nor MONO_FAMILY: it cannot be '
+      + 'drawing in the stack this table is priced against')
   }
   return { ui: grab('UI_FAMILY'), mono: grab('MONO_FAMILY') }
 }

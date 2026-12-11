@@ -259,6 +259,18 @@ class Ctx {
 
   clip() {}
 
+  /** `DL_CLEAR`'s call. It ZEROES the pixels, as `fillRect` below writes them, because a stub that
+   *  only recorded the call would make "cleared" and "drew nothing" the same reading. This one
+   *  ignores the clip for the same reason `fillRect` here does. */
+  clearRect(x, y, w, h) {
+    for (let j = Math.max(0, y); j < Math.min(this.h, y + h); j += 1) {
+      for (let i = Math.max(0, x); i < Math.min(this.w, x + w); i += 1) {
+        const o = (j * this.w + i) * 4;
+        this.px[o] = 0; this.px[o + 1] = 0; this.px[o + 2] = 0; this.px[o + 3] = 0;
+      }
+    }
+  }
+
   fillRect(x, y, w, h) {
     const n = /rgba?\(([^)]*)\)/.exec(String(this.fillStyle))[1].split(",").map(Number);
     for (let j = Math.max(0, y); j < Math.min(this.h, y + h); j += 1) {

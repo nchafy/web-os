@@ -845,16 +845,14 @@ async function driveShell (k, host, gt) {
    * separator is — cannot appear in it. This takes the band as it was DRAWN and in order, so the
    * thing between two names is in the reading.
    *
-   * WHAT IT CATCHES. The separator was two `DL_FILL_RECT`s whose strokes ran upper-LEFT to
-   * lower-RIGHT: a BACKSLASH, reported by the owner as `/ \ usr \ bin`, under a comment that
-   * said chevron. No font was involved. A clause over fills could only have said "two small
-   * rectangles are there"; the runs say WHICH CHARACTER, which is the whole of the ask.
+   * WHAT IT CATCHES: a separator drawn as two `DL_FILL_RECT`s running upper-LEFT to lower-RIGHT,
+   * which is a BACKSLASH and reads as `/ \ usr \ bin` (constraint 331). A clause over fills can
+   * only say "two small rectangles are there"; the runs say WHICH CHARACTER, which is the ask.
    *
-   * THE BAND IS `CRUMB_TOP`..`CRUMB_TOP + CRUMB_H`, OUT OF THE PROGRAM'S OWN EXPORTS, and the
-   * first spelling took the SMALLEST `y` instead. That picked up
-   * `['Large icons · sorted by Name']` — the mode's own strip — and the clause went red over a
-   * trail that was perfectly correct. Measured, in this file's own first run. A run's `y` is
-   * SURFACE px, so it is divided by the scale once, which is the only unit conversion here.
+   * THE BAND IS `CRUMB_TOP`..`CRUMB_TOP + CRUMB_H`, OUT OF THE PROGRAM'S OWN EXPORTS, and NOT the
+   * smallest `y` — that picks up `['Large icons · sorted by Name']`, the mode's own strip, and
+   * turns the clause red over a correct trail. A run's `y` is SURFACE px, so it is divided by the
+   * scale once, which is the only unit conversion here.
    */
   const crumbBandOf = (runs, scale, widthCss) => runs
     .filter((t) => typeof t.text === 'string' && t.text !== ''
@@ -862,9 +860,9 @@ async function driveShell (k, host, gt) {
       && t.y / scale < FILES_METRICS.CRUMB_TOP + FILES_METRICS.CRUMB_H
       /* AND LEFT OF THE SEARCH FIELD, which is the bound `crumbSegments` lays the trail out
        * inside — `wCss - SEARCH_W - VIEWBTN_W` — so it is the program's own number and not one
-       * this page chose. Without it the band came back `['/', '/', 'usr', '/', 'share', 'Search']`:
-       * the field's placeholder shares the address strip's baseline by design, and the clause went
-       * red over a trail that was already correct. Measured, in this file's second run. */
+       * this page chose. Without it the band is `['/', '/', 'usr', '/', 'share', 'Search']`: the
+       * field's placeholder shares the address strip's baseline by design, and the clause goes red
+       * over a correct trail. */
       && t.x / scale < widthCss - FILES_METRICS.SEARCH_W - FILES_METRICS.VIEWBTN_W)
     .sort((a, b) => a.x - b.x)
     .map((t) => t.text)
@@ -913,11 +911,11 @@ async function driveShell (k, host, gt) {
   run.thumbPixels = []
   run.payloadVsFile = []
   run.sampled = []
-  /* M26. NOT EVERY BLIT IS A THUMBNAIL ANY MORE, and this filter is the correction that fact
-   * forced. `src/bin/files.mjs` now blits the TYPE ICON as real artwork out of `/usr/icons` in
-   * every mode whose icon box is at least `FILES_METRICS.ICON_ART_MIN`, which Large icons is — so
-   * the loop below used to compare an icon's pixels against `logo.rgba`'s and reported
-   * `got: 0, want: 1251727615` at `dx: 36`, an offset no 32-px thumbnail even has.
+  /* NOT EVERY BLIT IS A THUMBNAIL, WHICH IS WHAT THIS FILTER IS FOR. `src/bin/files.mjs` blits the
+   * TYPE ICON as real artwork out of `/usr/icons` in every mode whose icon box is at least
+   * `FILES_METRICS.ICON_ART_MIN`, which Large icons is — so without the filter the loop below
+   * compares an icon's pixels against `logo.rgba`'s and samples at `dx: 36`, an offset no 32-px
+   * thumbnail has.
    *
    * THE DISCRIMINATOR IS THE EXTENT `thumbFit` NAMES FOR THIS FILE, which is the program's own
    * exported function over the ground truth this page already read — so it is not a new constant
@@ -961,10 +959,10 @@ async function driveShell (k, host, gt) {
       /* THE PAYLOAD-AGAINST-CANVAS SAMPLES ARE TAKEN FOR EVERY BLIT, BEFORE ANY CLASSIFICATION,
        * because they do not depend on the ground truth: `payloadSamples` reads the payload's OWN
        * pixels and `pixelAt` reads where they landed, so the comparison is the renderer against the
-       * bytes it was handed. They used to sit under `isThumb`, which is false for every blit when
-       * `gt.why` is set — so an unreadable `/usr/share/logo.rgba` emptied `thumbPixels` and turned
-       * `theDrawnPixelsAreThePayloadsOwn` red over a file that clause never reads, while the printed
-       * diagnosis pointed at the artwork filter. An error path must name what failed. */
+       * bytes it was handed. Under `isThumb` — which is false for every blit when `gt.why` is set —
+       * an unreadable `/usr/share/logo.rgba` would empty `thumbPixels` and turn
+       * `theDrawnPixelsAreThePayloadsOwn` red over a file that clause never reads, with the printed
+       * diagnosis pointing at the artwork filter. An error path must name what failed. */
       for (const p of payloadSamples(bmp)) {
         taken.pixels += 1
         run.thumbPixels.push({ where, fd: b.fd, dx: p.dx, dy: p.dy,
@@ -1030,12 +1028,11 @@ async function driveShell (k, host, gt) {
      * program that genuinely never draws the query fails the clause WITH evidence instead of
      * hanging — the honest failure mode rather than a timeout with nothing in it.
      *
-     * NO CLAUSE ASSERTS THIS WAIT, AND THAT IS MEASURED RATHER THAN OVERLOOKED. One was written and
-     * then deleted: with the predicate replaced by `() => true` — no wait at all — `--only m23` was
-     * still GREEN at 48 of 48, because `gesture()`'s own CDP round trip already outlasts three
-     * repaints in a quiet run. So the ordering this replaces was not absent, it was INCIDENTAL, and
-     * a clause over it asserts something no control here can move. What the predicate buys is the
-     * tail: under load it waits where a batch count did not, bounded at 8 s, and says so. */
+     * NO CLAUSE ASSERTS THIS WAIT, AND THAT IS MEASURED RATHER THAN OVERLOOKED. With the predicate
+     * replaced by `() => true` — no wait at all — `--only m23` is still GREEN at 48 of 48, because
+     * `gesture()`'s own CDP round trip outlasts three repaints in a quiet run. The ordering is
+     * INCIDENTAL, so a clause over it asserts something no control here can move. What the
+     * predicate buys is the tail: under load it waits, bounded at 8 s, and says so. */
     const wholeQuery = new RegExp(`"${QUERY}"`)
     const sawQuery = () => read().runs.some((t) => wholeQuery.test(t.text))
     await gesture({ kind: 'type', name: 'type-query', text: QUERY },
@@ -1154,8 +1151,7 @@ function proofShell (run, gt) {
    * AN ACCOUNT IS A READING AT EXIT, and this run steps the mode half way through — so
    * `account.view` describes the mode the window ENDED in and cannot say what it opened in. What
    * can: `viewFrom`, which is `"argv"` exactly when a mode was named on the command line, and the
-   * LABEL the opening frame drew. The first clause this page shipped asserted `account.view` and
-   * was red against a run that had done everything right.
+   * LABEL the opening frame drew.
    */
   const want = FILES_METRICS.VIEW_BY_ID[OPEN_VIEW]
   const openedTexts = (run.opened && run.opened.texts) || []
@@ -1578,16 +1574,13 @@ async function main () {
   }
   await proofs()
 }
-/* THE ENTRY POINT RUNS AT THE BOTTOM OF THIS MODULE, and that is not a style choice (constraint
- * 301).
- *
- * `main()` is called synchronously and on the BARE URL it reaches `live()` before the first
- * `await` — so an entry point above `LIVE_PROGRAMS` hands `stageDesktop` an object literal that
- * reads that `const` while it is still in its temporal dead zone:
- * `Cannot access 'LIVE_PROGRAMS' before initialization`, in BOTH engines. That is M17's bill, paid
- * once: the registered suite loads `?proofs=1`, whose branch of `main()` touches nothing live until
- * long after the module has evaluated, so the thing a reader opens was the one path with no check
- * on it at all. */
+/* THE ENTRY POINT IS BELOW EVERY DECLARATION, which is the only position in which it cannot be in a
+ * temporal dead zone (constraint 301). `main()` is called synchronously and on the BARE URL reaches
+ * `live()` before the first `await`, so an entry point above `LIVE_PROGRAMS` hands `stageDesktop` an
+ * object literal that reads that `const` too early:
+ * `Cannot access 'LIVE_PROGRAMS' before initialization`, in BOTH engines — while the suite, which
+ * loads `?proofs=1`, stays green. `node --check` parses and does not execute, so
+ * `scripts/check_pages.py` cannot catch it (constraint 288). */
 if (requireIsolation(globalThis.M23, say, out)) {
   main().catch((e) => {
     globalThis.M23.state = 'error'

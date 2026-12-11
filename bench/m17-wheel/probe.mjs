@@ -104,6 +104,19 @@ class FakeCtx {
     this.clip_ = intersect(this.clip_, this.pending || { x: 0, y: 0, w: 0, h: 0 });
   }
 
+  /** `DL_CLEAR`'s call. It ZEROES the pixels and honours the clip, exactly as `fillRect` below
+   *  does, because a stub that only recorded the call would make "cleared" and "drew nothing" the
+   *  same reading -- and telling those apart is what this probe is for. */
+  clearRect(x, y, w, h) {
+    for (let py = Math.max(0, y | 0); py < Math.min(this.h, (y + h) | 0); py += 1) {
+      for (let pxx = Math.max(0, x | 0); pxx < Math.min(this.w, (x + w) | 0); pxx += 1) {
+        if (!inside(this.clip_, pxx, py)) continue;
+        const o = (py * this.w + pxx) * 4;
+        this.px[o] = 0; this.px[o + 1] = 0; this.px[o + 2] = 0; this.px[o + 3] = 0;
+      }
+    }
+  }
+
   fillRect(x, y, w, h) {
     const [r, g, b, a] = parseRgba(this.fillStyle);
     for (let py = Math.max(0, y | 0); py < Math.min(this.h, (y + h) | 0); py += 1) {

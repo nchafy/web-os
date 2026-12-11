@@ -130,41 +130,41 @@ const INTS = {
   SYS_ioctl: 46,
   // The write side of `/proc/<pid>/cwd`. There is no `getcwd`: that file already answers it.
   SYS_chdir: 47,
-  // M7. THREE CALLS AND NOT A `/dev/wm` DEVICE FILE: M8 transfers an OffscreenCanvas out of
-  // `win_create`, and a file write cannot transfer a handle (PLAN.md §5). A window's EVENTS travel
-  // the other way, through `read(2)` on the fd these return, so `poll` needs no window-specific
-  // wait (constraint 42).
+  // THREE CALLS AND NOT A `/dev/wm` DEVICE FILE: a window needs an identity, an owner and an fd,
+  // and a path under `/dev` carries none of the three. A window's EVENTS travel the other way,
+  // through `read(2)` on the fd these return, so `poll` needs no window-specific wait
+  // (constraint 42).
   SYS_win_create: 48,
   SYS_win_destroy: 49,
   SYS_win_set: 50,
-  // M8. The surface is KERNEL-OWNED and a process draws by sending a DISPLAY LIST, which is one
+  // The surface is KERNEL-OWNED and a process draws by sending a DISPLAY LIST, which is one
   // syscall per batch rather than one per operation. A transferred `OffscreenCanvas` was measured
   // first and rejected: it cannot reach a process that is spinning or parked in `Atomics.wait`,
   // so it cannot be the reply to the call that asked for it, and a surface given away can be
   // neither accounted nor revoked (constraint 219, `docs/DECISIONS.md` D31).
   SYS_win_surface: 51,
   SYS_win_draw: 52,
-  // M9. RAISING IS THE KERNEL'S, because modality has to be ENFORCED and not drawn: a page that
+  // RAISING IS THE KERNEL'S, because modality has to be ENFORCED and not drawn: a page that
   // owned the stack could be asked to put a window above the modal that blocks it, and would.
   // SerenityOS's server computes the blocker by walking the owner chain and suppresses input to
   // the blocked windows; this is the same division (constraint 226).
   SYS_win_raise: 53,
-  // M10. THE TYPED DATA OBJECT, which is the clipboard and drag-and-drop both: one kernel-owned,
-  // refcounted, format-tagged payload, reached through an fd. `clipboard_read`/`clipboard_write`
-  // were in docs/ABI.md's host group taking BYTES with no format tag, and that is the ABI defect
-  // `docs/designs/REVIEW-FINDINGS.md` §2 named — a receiver cannot tell a pasted PNG from a pasted
-  // UTF-8 string, so they are DELETED rather than kept beside these (constraint 240).
+  // THE TYPED DATA OBJECT, which is the clipboard and drag-and-drop both: one kernel-owned,
+  // refcounted, format-tagged payload, reached through an fd. THERE IS NO UNTYPED
+  // `clipboard_read`/`clipboard_write` beside these, and adding one is the ABI defect
+  // `docs/designs/REVIEW-FINDINGS.md` §2 names: a receiver cannot tell a pasted PNG from a pasted
+  // UTF-8 string (constraint 240).
   //
-  // FIVE CALLS AND NOT THREE. `create`/`set`/`get` is what `PLAN.md` §5 costed; `offer` and `open`
-  // are what makes the object reach another process at all — and they are two rather than four
-  // because the clipboard and a drag differ only in WHERE the object was published, which is an
-  // argument (constraint 240).
+  // FIVE CALLS AND NOT THREE. `create`/`set`/`get` is the payload; `offer` and `open` are what make
+  // the object reach another process at all — and they are two rather than four because the
+  // clipboard and a drag differ only in WHERE the object was published, which is an argument
+  // (constraint 240).
   SYS_dataobj_create: 54,
   SYS_dataobj_set: 55,
   SYS_dataobj_get: 56,
   SYS_dataobj_offer: 57,
   SYS_dataobj_open: 58,
-  // M14. A WINDOW'S ITEM LIST: the rows a shell renders ON THIS WINDOW'S BEHALF — desktop icons,
+  // A WINDOW'S ITEM LIST: the rows a shell renders ON THIS WINDOW'S BEHALF — desktop icons,
   // a start-menu entry, a jump-list command. ONE call and one list, because the three differ only
   // in WHERE the shell puts them, which is a flag on each row (`WITEM_*`).
   //
@@ -174,7 +174,7 @@ const INTS = {
   // label length, and a label the page sets as TEXT. Activation comes back as `WEV_ITEM` on the
   // window's own fd, which is the readiness the process is already parked on.
   SYS_win_items: 59,
-  // M20. A CONTEXT MENU A PROCESS RAISED, at a point in ITS OWN unit: `x`/`y` are SURFACE px, the
+  // A CONTEXT MENU A PROCESS RAISED, at a point in ITS OWN unit: `x`/`y` are SURFACE px, the
   // unit the `WEV_POINTER` that asked for the menu already carries (constraint 223). NOT device px
   // — that is `win_surface`'s unit and a surface is not obliged to be the client box — and the page
   // converts with `Surface.clientAt`, the declared inverse of the `pointAt` that produced the
@@ -186,10 +186,10 @@ const INTS = {
   // `win_items` already defines, so there is one definition of a row and one of its flags, and
   // activation comes back as `WEV_ITEM` on the fd the process is already parked on.
   SYS_win_menu: 60,
-  // M21. TWO CALLS THAT WERE ALREADY IMPLEMENTED AND UNREACHABLE. `src/fs/vfs.mjs` journals and
-  // replays `OP.UTIMES` and carries a full symlink-resolving `realpath`, and docs/ABI.md's path
-  // group has listed both since M3 — so these numbers expose what exists rather than adding an
-  // interface, and a second implementation of either would be the defect.
+  // TWO CALLS THAT EXPOSE WHAT THE FILESYSTEM ALREADY DOES. `src/fs/vfs.mjs` journals and replays
+  // `OP.UTIMES` and carries a full symlink-resolving `realpath`, and docs/ABI.md's path group
+  // lists both — so these numbers reach an implementation rather than add one, and a second
+  // implementation of either would be the defect.
   //
   // THE TIMES ARE NANOSECONDS, as (lo, hi) pairs: a0/a1 atime, a2/a3 mtime. That is the unit
   // `encodeFilestat` publishes, so a caller round-trips `stat`'s own field with no conversion. The
@@ -207,12 +207,9 @@ const INTS = {
   // the same reason: a path is not an integer, and a process may hold only integers (constraint 15)
   // plus whatever it copies out of its own byte region.
   SYS_realpath: 62,
-  // M27. THE ENVIRONMENT, and it is KERNEL-HELD because a process holds only integers
-  // (constraint 15). A string map inside a process would die with the process and reach no child,
-  // which is the gap that was there: `src/libos/process.mjs` hands a program `envp: m.envp || {}`
-  // and `encodeSpawnRequest` carries no `envp` field at all, so EVERY child's environment was `{}`
-  // whatever its parent had done. `src/bin/sh.mjs`'s `export` wrote a plain object in its own
-  // realm, so `$FOO` expanded inside that one shell and reached nothing it spawned.
+  // THE ENVIRONMENT, and it is KERNEL-HELD because a process holds only integers (constraint 15).
+  // A string map inside a process would die with the process and reach no child: a shell's
+  // `export` would expand `$FOO` inside that one shell and reach nothing it spawned.
   //
   // INHERITANCE IS A COPY TAKEN AT SPAWN, NOT A SHARE, which is POSIX's own contract and the whole
   // reason the spawn record needs no new field: the kernel already knows the parent, so `spawn`
@@ -263,7 +260,7 @@ const INTS = {
   // the MASTER, which behave oppositely (src/kernel/pty.mjs).
   F_SINK: 0, F_FILE: 1, F_PIPE_R: 2, F_PIPE_W: 3, F_TTY: 4, F_WIN: 5, F_SYNTH: 6, F_TMP: 7,
   F_PTY_M: 8,
-  // M10. A DATA OBJECT IS A FILE DESCRIPTION for the reason a window is one: it is a kernel-owned
+  // A DATA OBJECT IS A FILE DESCRIPTION for the reason a window is one: it is a kernel-owned
   // thing a process must be able to release, and `terminate()` offers no chance to finish — so the
   // fd table's existing refcount and teardown sweep are what free it (constraints 15, 241). It is
   // the one kind whose `read` and `write` are -EINVAL: an untyped read of a typed object is the
@@ -488,7 +485,7 @@ const INTS = {
   //: SEVERAL windows and a process whose window was a child learns of it here. Without this event
   //: that process's fd table silently disagrees with the kernel's (MILESTONES, ordering correction).
   WEV_DESTROYED: 5,
-  //: M8. A pointer inside the window's own surface, in SURFACE pixels — not CSS px and not page
+  //: A pointer inside the window's own surface, in SURFACE pixels — not CSS px and not page
   //: coordinates, because a process knows only its own surface. `a` and `b` are x and y, `c` is
   //: the button bitmask, and `mods` carries DOWN/UP/MOVE below beside the keyboard modifiers: one
   //: type rather than three, so a program that only wants movement need not know about the others.
@@ -498,7 +495,7 @@ const INTS = {
   //: reads -7 back as 4,294,967,289. `pointerAt` below is the one place that is undone; a program
   //: that read `ev.a` directly and clamped it would get a wildly wrong answer (constraint 225).
   WEV_POINTER: 6,
-  //: M10's drag events. FOUR AND NOT FIVE: there is NO `DRAG_OVER`, which every drag-and-drop API
+  //: The drag events. FOUR AND NOT FIVE: there is NO `DRAG_OVER`, which every drag-and-drop API
   //: this one borrows from has, and the reason is arithmetic rather than taste. A drag is a pointer
   //: with a button down, so an OVER per motion sample streams at full rate — and `WIN_EVENT_CAP` is
   //: 256 records, about a second of moves (constraint 223). A target that only wanted the drop
@@ -518,12 +515,12 @@ const INTS = {
   //: nothing), `b` the target winid or 0. Without it a MOVE source cannot know whether to delete
   //: what it moved.
   WEV_DRAG_DONE: 10,
-  //: M14. THE SHOW STATE CHANGED: `a` is the new state, `b` the one it came from. An EVENT and not
+  //: THE SHOW STATE CHANGED: `a` is the new state, `b` the one it came from. An EVENT and not
   //: a query, for `WEV_FOCUS`'s reason — the process that wants to know is asleep in `poll`. A
   //: minimized window is told, because a program that keeps drawing into a surface nobody is
   //: showing is a program paying for pixels no reader sees.
   WEV_STATE: 11,
-  //: M14. ONE OF THIS WINDOW'S PUBLISHED ITEMS WAS ACTIVATED: `a` is its INDEX in the list the
+  //: ONE OF THIS WINDOW'S PUBLISHED ITEMS WAS ACTIVATED: `a` is its INDEX in the list the
   //: window last published, `b` its flags, and `c` the `WITEM_*` bit saying WHERE it was activated
   //: from — a desktop icon, a start-menu row or a jump-list command are the same row in three
   //: places, and a program that cares can tell them apart.
@@ -533,13 +530,13 @@ const INTS = {
   //: own array. The kernel validates the index against the list it is holding, so a page cannot
   //: name a row that does not exist.
   //:
-  //: M20. A NEGATIVE `a` IS A DISMISSAL: the menu this window raised closed with nothing chosen.
+  //: A NEGATIVE `a` IS A DISMISSAL: the menu this window raised closed with nothing chosen.
   //: `itemAt` is what makes it arrive as one, because the field is read with `getUint32`. It is an
   //: EVENT and not a silence, because a program that raised a menu is parked waiting for the
   //: answer: with no dismissal record it waits for a row that is never coming, and a reader who
   //: pressed Esc has a frozen window.
   WEV_ITEM: 12,
-  //: M16. THE CLIENT CONTENT BOX CHANGED, in DEVICE pixels — the unit `win_surface` takes and the
+  //: THE CLIENT CONTENT BOX CHANGED, in DEVICE pixels — the unit `win_surface` takes and the
   //: unit `SURFACE_MAX_PX` is sized in. `a` = width, `b` = height, `c` = the device-pixel ratio in
   //: 16.16 fixed point. THE RATIO RIDES THE RECORD because a process has no other route to it:
   //: the only dpr channel runs page -> kernel (src/wm/winhost.mjs:95 -> kernel.mjs:2033) and the
@@ -556,7 +553,7 @@ const INTS = {
   //: reinterpretation would resize a terminal's grid to 640x440 columns. It also fires for changes
   //: `WEV_RESIZE` suppresses: a resize that changed no cell count changed every pixel of a surface.
   WEV_CLIENT: 13,
-  //: M17. THE WHEEL TURNED. `a` = the x delta, `b` = the y delta, both SIGNED, and `c` = the
+  //: THE WHEEL TURNED. `a` = the x delta, `b` = the y delta, both SIGNED, and `c` = the
   //: pointer's position packed by `packWheelPoint`. The deltas and the position are in the SAME
   //: unit, and that unit is the one `WEV_POINTER` and `WEV_RESIZE` already use (constraint 248):
   //: SURFACE px for a surfaced window, CELLS for a text one. NOT device px — that is
@@ -582,7 +579,7 @@ const INTS = {
   WPTR_DOWN: 0x10,
   WPTR_UP: 0x20,
   WPTR_MOVE: 0x40,
-  /** M18. HOW MANY CLICKS THIS PRESS IS, on the DOWN record, from the browser's `event.detail`.
+  /** HOW MANY CLICKS THIS PRESS IS, on the DOWN record, from the browser's `event.detail`.
    *
    *  THE COUNT IS THE BROWSER'S AND NOT A TIMER'S. A double-click is a platform gesture with a
    *  platform threshold — the reader has configured one and the page is told the answer — so a
@@ -593,7 +590,7 @@ const INTS = {
    *  double-click carries its own `detail` and a program reading both would open a row twice. */
   WPTR_CLICK2: 0x80,
   WPTR_CLICK3: 0x100,
-  /** M19. THE POINTER LEFT THIS WINDOW, and it is the only pointer record that carries no usable
+  /** THE POINTER LEFT THIS WINDOW, and it is the only pointer record that carries no usable
    *  position: the event fires at a point outside the surface, so `a` and `b` are whatever the
    *  page reported and a program MUST clear its hover rather than hit-test them. Without it a lit
    *  row stays lit forever — the last hover a window ever gets is the one nearest the edge.
@@ -608,9 +605,9 @@ const INTS = {
   WMOD_SHIFT: 0x1,
   WMOD_CTRL: 0x2,
   WMOD_ALT: 0x4,
-  //: M18. The fourth modifier, and the bit M17's wheel flags were pushed off 0x8 to reserve. Named
-  //: META and not CMD or WIN because `KeyboardEvent.metaKey` is what the page reads, and the key it
-  //: names differs by platform while the bit does not.
+  //: The fourth modifier, and the reason the wheel flags below sit at 0x400 rather than at 0x8.
+  //: Named META and not CMD or WIN because `KeyboardEvent.metaKey` is what the page reads, and the
+  //: key it names differs by platform while the bit does not.
   WMOD_META: 0x8,
 
   /** `mods` on a WEV_WHEEL.
@@ -621,7 +618,7 @@ const INTS = {
    *  held for a double-click flag on a pointer record. Taking either here would make a wheel with a
    *  modifier held indistinguishable from a different event's flag, and `selfTest` now asserts the
    *  whole namespace is pairwise disjoint and single-bit rather than checking the sub-tables
-   *  separately, which is how two of them could have overlapped at all.
+   *  separately.
    *
    *  `WWHEEL_PAGE` says the delta is in PAGES rather than the record's normal unit — a reader's
    *  `deltaMode` is not always pixels and a viewport-sized jump is not a rounding of one.
@@ -631,16 +628,14 @@ const INTS = {
   WWHEEL_PAGE: 0x400,
   WWHEEL_COALESCED: 0x800,
 
-  /* M18. A KEY THAT IS NOT BYTES, carried on a `WEV_KEY` whose byte length `a` is 0 and whose
-   * keysym is in `c`.
+  /* A KEY THAT IS NOT BYTES, carried on a `WEV_KEY` whose byte length `a` is 0 and whose keysym
+   * is in `c`.
    *
-   * `a == 0` IS THE DISCRIMINATOR, and it was measured before it was chosen. The hazard is a
-   * reader that treats an empty byte array as a printable key, so every `keyBytesOf` caller in
-   * `src/bin/` was read: `files`, `winopen`, `imgview` and `paint` all guard on
-   * `bytes.length === 1` or `!== 1`, and `taskmgr` decodes to a string and compares it against
-   * letters — where an empty array decodes to `""` and matches nothing. No caller treats an empty
-   * array as printable, so the discriminator is free. Had one done so, the plan's fallback was a
-   * `mods` bit instead, which is why the measurement came first.
+   * `a == 0` IS THE DISCRIMINATOR, AND IT IS FREE ONLY WHILE NO READER TREATS AN EMPTY BYTE ARRAY
+   * AS A PRINTABLE KEY. Measured over every `keyBytesOf` caller in `src/bin/`: `files`, `winopen`,
+   * `imgview` and `paint` all guard on `bytes.length === 1` or `!== 1`, and `taskmgr` decodes to a
+   * string and compares it against letters, where an empty array decodes to `""` and matches
+   * nothing. The alternative is a `mods` bit, which costs one of a shared namespace.
    *
    * DENSE AND FROM 1, because 0 is what `c` holds on a key that IS bytes, and a zeroed record
    * must not decode as a keysym. `keysymOf` returns 0 for anything that is not one.
@@ -661,7 +656,7 @@ const INTS = {
   WKEY_DELETE: 9,
   WKEY_INSERT: 10,
   //: The context-menu key. It is a KEY and not a gesture, so a menu raised from it is raised at the
-  //: selection rather than at a pointer — which is why M20's `win_menu` takes coordinates from the
+  //: selection rather than at a pointer — which is why `win_menu` takes coordinates from the
   //: caller and does not read the pointer itself.
   WKEY_MENU: 11,
   WKEY_F1: 12,
@@ -687,21 +682,21 @@ const INTS = {
   //: is "change a field of this window" and the kernel's answer is the same post to the page.
   WIN_SET_TITLE: 1,
   WIN_SET_BOX: 2,
-  //: M9. a2 = the SCOPE, a3 = the BEHAVIOUR. Two axes and not one, which is the correction
+  //: a2 = the SCOPE, a3 = the BEHAVIOUR. Two axes and not one, which is the correction
   //: `MILESTONES.md`'s ordering note makes to M9's own plan: `modal ∈ {none,window,app,system}`
   //: describes WHICH windows are affected, and SerenityOS's enforced `WindowMode` describes WHAT
   //: happens to them. An owned window needs both (constraint 226).
   WIN_SET_MODAL: 3,
-  //: M14. a2 = the SHOW STATE. Until M14 the window ABI had no state property at all, which is why
-  //: `src/wm/window.mjs` drew minimize and maximize DISABLED: there was nothing to minimize into
-  //: and no snap state to maximize to, and a live-looking button that silently did nothing is the
-  //: defect. One selector, because this is "change a field of this window" like the three above it.
+  //: a2 = the SHOW STATE. Without it there is nothing for a caption's minimize and maximize to
+  //: act on, and a live-looking button that silently does nothing is the defect those two were
+  //: drawn DISABLED to avoid. One selector, because this is "change a field of this window" like
+  //: the three above it.
   WIN_SET_STATE: 4,
-  //: M14. a2 = the ROLE. What a window IS to the shell, which is a different question from what it
+  //: a2 = the ROLE. What a window IS to the shell, which is a different question from what it
   //: looks like: the desktop is a window at the bottom of the stack with no frame and no taskbar
   //: button, and nothing about that is expressible as geometry.
   WIN_SET_ROLE: 5,
-  /** M19. a2 = a `WCUR_*` value, applied to this window's CLIENT AREA. One selector, like the five
+  /** a2 = a `WCUR_*` value, applied to this window's CLIENT AREA. One selector, like the five
    *  above it, because it is "change a field of this window".
    *
    *  A CLOSED ENUM AND NOT A STRING, for the reason `DL_TEXT` takes a family and not a font: a
@@ -768,8 +763,8 @@ const INTS = {
    * shell's menus were sharing one role and only one of them could keep it
    * (`docs/research/10-freedesktop-shell.md`).
    *
-   * THE NAME IS THE SPEC'S AND NOT THIS REPO'S ON PURPOSE. An invented `WROLE_SHELL` was the
-   * alternative and names the same thing in a word no other system uses.
+   * THE NAME IS THE SPEC'S AND NOT THIS REPO'S ON PURPOSE. An invented `WROLE_SHELL` would name
+   * the same thing in a word no other system uses.
    *
    * WHY IT IS A ROLE HERE AND A CLIENT THERE: a Linux panel reads `.desktop` files off disk
    * itself, but D39 draws this shell PAGE-SIDE and a page holds no syscalls — so a process must
@@ -783,7 +778,7 @@ const INTS = {
   WROLE_LIMIT: 2,
 
   /**
-   * M19's CURSOR, as a closed enum DENSE FROM 0, because 0 is the value a window nobody has set
+   * THE CURSOR, as a closed enum DENSE FROM 0, because 0 is the value a window nobody has set
    * carries and that value has to mean "the ordinary arrow". `WCUR_CSS` below names each one for
    * the page, indexed by the number, so a value and its CSS keyword cannot drift.
    *
@@ -876,12 +871,10 @@ const INTS = {
   /*
    * TEXT, AND WHY IT IS TWO OPS.
    *
-   * CLAUDE.md said for four milestones that "a display list has no text op", and that sentence was
-   * load-bearing in two arguments: why the taskbar is page-side (D39) and why a process cannot draw
-   * a desktop. Both still hold — a shell needs hover, menus and a rubber band, none of which is a
-   * drawing op. What did NOT hold is the consequence a reader hit: `files` could draw a row and not
-   * its NAME, so the file manager was columns of coloured bars, and a task manager was unwritable.
-   * A GUI whose windows cannot render a string cannot have a list in it.
+   * A GUI WHOSE WINDOWS CANNOT RENDER A STRING CANNOT HAVE A LIST IN IT. Without a text op a
+   * file manager draws a row and not its NAME — columns of coloured bars — and a task manager
+   * cannot be written at all. It does NOT make a process able to draw a shell: that needs hover,
+   * menus and a rubber band, none of which is a drawing op (D39).
    *
    * A RECORD IS 32 BYTES AND A STRING IS NOT. The three ways out were a string table appended to
    * the batch (changes the call's payload shape, and the kernel counts records), a kernel-side
@@ -902,10 +895,9 @@ const INTS = {
   /*
    * THE CLIP, AND WHY A LIST CANNOT SCROLL WITHOUT ONE.
    *
-   * A scrolled list draws rows at a negative offset, so the row above the viewport paints over the
-   * header and the row below paints past the bottom edge. `files` capped its rows and stated the
-   * overflow instead (constraint 294) because there was no wheel to scroll with AND no way to
-   * bound what a row may paint; this op is the second half.
+   * A scrolled list draws rows at a negative offset, so without a clip the row above the viewport
+   * paints over the header and the row below paints past the bottom edge. The alternative is a
+   * list that caps its rows and states the overflow (constraint 294).
    *
    * a0..a3 = x, y, w, h in SURFACE px, like every other display-list coordinate.
    *
@@ -919,7 +911,7 @@ const INTS = {
   DL_CLIP: 7,           // a0..a3 = x, y, w, h. flags & DLC_RESET drops the clip instead.
 
   /*
-   * M23'S IMAGE OP, AND IT CARRIES AN FD RATHER THAN PIXELS.
+   * THE IMAGE OP, AND IT CARRIES AN FD RATHER THAN PIXELS.
    *
    * A RECORD IS 32 BYTES AND AN IMAGE IS NOT — the same wall `DL_TEXT` hit, with a worse answer
    * available. Continuation records carry 24 bytes each, which is SIX PIXELS: a 32x32 thumbnail
@@ -969,9 +961,9 @@ const INTS = {
   DLT_RIGHT: 4,
   DLT_CENTER: 8,
   /**
-   * M19. `a5` IS A MAXIMUM WIDTH IN SURFACE PX, and a run wider than it is truncated with an
-   * ellipsis by the renderer. Without the flag `a5` is ignored, which is what keeps every run
-   * written before this additive: `encodeTextRun` wrote `a5: 0` and still does unless asked.
+   * `a5` IS A MAXIMUM WIDTH IN SURFACE PX, and a run wider than it is truncated with an
+   * ellipsis by the renderer. Without the flag `a5` is ignored, which is what makes it additive:
+   * `encodeTextRun` writes `a5: 0` unless asked.
    *
    * THE RENDERER TRUNCATES AND NOT THE PROGRAM, because only the renderer can measure. A process
    * can sum `/dev/advance` and get an UPPER BOUND on a proportional run — the renderer kerns, so
@@ -986,11 +978,8 @@ const INTS = {
    */
   DLT_ELLIPSIS: 16,
 
-  /** How many ops one `win_draw` may carry. Derived from MAX_INLINE and the record size at the
-   *  bottom of this file, never written as a number twice. */
-
   /**
-   * THE SURFACE BUDGET, in device pixels, across every window of every process. M12's blur
+   * THE SURFACE BUDGET, in device pixels, across every window of every process. The blur
    * governor is an admission controller over area (constraint 49) and constraint 17's process cap
    * exists because one renderer is shared — so the kernel refuses a surface it cannot account
    * rather than discovering the ceiling as a dead tab.
@@ -1009,7 +998,7 @@ const INTS = {
    *  DOM the way an unbounded worker count exhausts the renderer (constraint 17's shape). */
   WIN_CAP: 32,
 
-  /* ---- M14: a window's published items ------------------------------------------------------
+  /* ---- a window's published items ----------------------------------------------------------
    *
    * ONE LIST PER WINDOW, and the three places a shell shows it are a FLAG PER ROW rather than
    * three calls: a desktop icon, a start-menu row and a jump-list command are the same record in
@@ -1048,13 +1037,13 @@ const INTS = {
   //: this project already follows for the caption buttons: a live-looking row that does nothing is
   //: the defect.
   WITEM_DISABLED: 0x20,
-  //: M20. This row was shown in a CONTEXT MENU — the fourth place, after the desktop, the start
+  //: This row was shown in a CONTEXT MENU — the fourth place, after the desktop, the start
   //: menu and a jump list. It is a `WITEM_*` bit for their reason: a row belongs in a context menu
   //: and in a jump list both, and `WEV_ITEM`'s `c` reports WHICH place it was picked from, so a
   //: publisher that shows one row in two places can still tell the two gestures apart.
   WITEM_CONTEXT: 0x40,
   /**
-   * M22. THE TASKBAR'S OWN STRIP — the fifth place, after the desktop, the start menu, a jump list
+   * THE TASKBAR'S OWN STRIP — the fifth place, after the desktop, the start menu, a jump list
    * and a context menu. A row with this bit is drawn in the bar itself rather than in a popup, so
    * it is visible with nothing open and a click on it is the reader's first gesture, not their
    * second.
@@ -1100,20 +1089,20 @@ const INTS = {
   WICON_TRASH: 10,
   WICON_LIMIT: 10,
 
-  /* ---- M12: the frame's chrome, because the KERNEL now has to account it -------------------
+  /* ---- the frame's chrome, because the KERNEL has to account it ---------------------------
    *
-   * These two are here and not in `src/wm/aero.mjs` for the reason everything else in this file is
-   * here: they became a fact BOTH SIDES must agree on. Constraint 49 requires the blur governor to
-   * account each glass element's BORDER BOX, and the governor is the kernel's — only the kernel
-   * owns the z-order it degrades by (constraint 226) and only the kernel sees every area-changing
-   * call. But the ring's geometry is the skin's. So the area function has to be one definition
-   * imported by both, which is this file's whole job.
+   * These two are here and not in `src/wm/aero.mjs` because they are a fact BOTH SIDES must
+   * agree on. Constraint 49 requires the blur governor to account each glass element's BORDER
+   * BOX, and the governor is the kernel's — only the kernel owns the z-order it degrades by
+   * (constraint 226) and only the kernel sees every area-changing call. But the ring's geometry
+   * is the skin's. So the area function has to be one definition imported by both, which is this
+   * file's whole job.
    *
-   * THE CONSEQUENCE IS WORTH STATING: the kernel now knows a caption is 29 px tall. It is not
-   * drawing one — `src/wm/aero.mjs` does, and imports these — but a second skin with different
-   * chrome is a change to the ABI rather than to a stylesheet. That is the price of an admission
-   * controller that accounts what the compositor really filters, and constraint 49 leaves no
-   * cheaper way to pay it.
+   * THE CONSEQUENCE IS WORTH STATING: the kernel knows a caption is 29 px tall. It is not drawing
+   * one — `src/wm/aero.mjs` does, and imports these — but a second skin with different chrome is
+   * a change to the ABI rather than to a stylesheet. That is the price of an admission controller
+   * that accounts what the compositor really filters, and constraint 49 leaves no cheaper way to
+   * pay it.
    */
 
   /** The caption strip's height, in CSS px. 7.css's measured Win7 caption. */
@@ -1135,7 +1124,7 @@ const INTS = {
    * §3's correction, and they sit far enough below 58 M that a degrade happens before the cliff
    * rather than on it.
    *
-   * MEASURED CONSEQUENCE, stated where the number is: under the four-strip ring M11 shipped, a
+   * MEASURED CONSEQUENCE, stated where the number is: under the four-strip ring, a
    * 640×440 window filters 109,040 device px, so `BLUR_OFF_AT` is 413 windows away — past
    * `WIN_CAP` × `PROC_CAP` in any realistic desktop. **This governor does not fire in normal use,
    * and that is a property of the geometry rather than of the threshold.** `bench/m12-governor/`
@@ -1145,12 +1134,12 @@ const INTS = {
   BLUR_ON_AT: 36 * 1000 * 1000,
 
   /**
-   * M10's FORMATS. A CLOSED, DENSE TABLE AND NOT A REGISTRY, and the review that asked for this
-   * asked for a registerable one — so the departure is stated here rather than discovered. The
-   * reason is the OFFER: a drop target has to decide whether it can accept a payload during the
-   * gesture, before any bytes exist, so the offer travels as ONE WORD in a register and in an event
-   * record's `c` field. A bitmask of 31 formats is what fits there; a registry needs a call to
-   * enumerate, which nothing yet has a use for (constraint 240).
+   * THE FORMATS. A CLOSED, DENSE TABLE AND NOT A REGISTRY, which is a deliberate departure from
+   * the registerable table a review asked for. The reason is the OFFER: a drop target has to
+   * decide whether it can accept a payload during the gesture, before any bytes exist, so the
+   * offer travels as ONE WORD in a register and in an event record's `c` field. A bitmask of 31
+   * formats is what fits there; a registry needs a call to enumerate, which nothing yet has a use
+   * for (constraint 240).
    *
    * 0 IS NOT A FORMAT, so a zeroed register and an uninitialised event field are not one.
    */
@@ -1163,7 +1152,8 @@ const INTS = {
   //: as a path (constraint 247).
   DOBJ_PNG: 3,
   //: Windows' CF_BITMAP: a `[u32 w][u32 h]` header and then w x h RGBA8 rows, top row first. The
-  //: one image format anything here can actually RENDER, because a display list has no image op.
+  //: one image format anything here can actually RENDER: `DL_BLIT` names a payload in this shape
+  //: and the kernel validates it with `decodeBitmap` rather than with a decoder (constraint 317).
   DOBJ_BITMAP: 4,
   DOBJ_FMT_MAX: 4,
 
@@ -1197,7 +1187,8 @@ const INTS = {
    *  image is not a smaller image. */
   DOBJ_MAX_BYTES: 1024 * 1024,
 
-  /** Every live object's payload, together. -ENOMEM above it, which is M8's budget argument applied
+  /** Every live object's payload, together. -ENOMEM above it, which is the surface budget's
+   *  argument applied
    *  to the other kernel-owned allocation: the kernel refuses what it cannot account rather than
    *  discovering the ceiling as a dead tab (constraint 246). */
   DOBJ_BUDGET_BYTES: 8 * 1024 * 1024,
@@ -1442,7 +1433,7 @@ export const EFBIG = E.EFBIG;
 export const EBUSY = E.EBUSY;
 export const EXDEV = E.EXDEV;
 export const ESPIPE = E.ESPIPE;
-/** M8's surface budget refusal. A CEILING AND NOT A TRANSIENT, which is why it is not EAGAIN: a
+/** The surface budget's refusal. A CEILING AND NOT A TRANSIENT, which is why it is not EAGAIN: a
  *  caller told to try again would try for ever (constraint 220). */
 export const ENOMEM = E.ENOMEM;
 /** What `tty_get`, `tty_set` and `ioctl` answer for an fd that is not a pty, which is what makes
@@ -1454,7 +1445,7 @@ export const ENOEXEC = E.ENOEXEC;
  *  SIGPIPE. */
 export const EPIPE = E.EPIPE;
 export const EOVERFLOW = E.EOVERFLOW;
-/** M27. An environment VALUE past `ENV_VALUE_MAX`. POSIX's own errno for "argument list too long",
+/** An environment VALUE past `ENV_VALUE_MAX`. POSIX's own errno for "argument list too long",
  *  and it must not be ENAMETOOLONG: that is the NAME's refusal, and a caller told only "too long"
  *  cannot see which half to shorten. EFBIG is a file's and ENOBUFS is the per-fd in-flight
  *  budget's, so neither is free to borrow. */
@@ -1477,7 +1468,7 @@ export const ESTALE = E.ESTALE;
  * NOT EINVAL, and the separation is the point. EINVAL on a blit already means "that fd is not a
  * data object", so one errno for both would pass for a program that blitted a FILE descriptor —
  * which is the wrong-fd-kind bug, not the short-payload bug, and the two have different fixes.
- * M3's `truncate` answering ENOENT where it owed EROFS is the precedent (`CLAUDE.md`: assert each
+ * A `truncate` answering ENOENT where it owes EROFS is the shape (`CLAUDE.md`: assert each
  * refusal's errno separately).
  */
 export const EBADMSG = E.EBADMSG;
@@ -1856,7 +1847,7 @@ export function decodeWinsize(dv, off) {
 }
 
 /**
- * M7's window event record, declared once and used by the kernel that writes it, the libos that
+ * The window event record, declared once and used by the kernel that writes it, the libos that
  * decodes it and the host probe that checks it — the one-source-of-truth rule applied to the one
  * record that crosses the window boundary.
  *
@@ -1913,7 +1904,7 @@ export function itemAt(ev) {
 }
 
 /**
- * M22. IS THIS ROW A TRAY STATUS ICON? `WITEM_TRAY` without `WITEM_MENU`.
+ * IS THIS ROW A TRAY STATUS ICON? `WITEM_TRAY` without `WITEM_MENU`.
  *
  * A SEPARATOR IS NEITHER. The bar is a strip and not a column, so there is no line to draw across
  * it, and a shell that drew one would draw an unlabelled gap a reader can click.
@@ -1925,7 +1916,7 @@ export function isTrayRow(flags) {
 }
 
 /**
- * M22. IS THIS ROW A PINNED TASKBAR BUTTON? `WITEM_TRAY | WITEM_MENU`.
+ * IS THIS ROW A PINNED TASKBAR BUTTON? `WITEM_TRAY | WITEM_MENU`.
  *
  * `isTrayRow` AND THIS ARE EXCLUSIVE BY CONSTRUCTION — one tests `WITEM_MENU` clear and the other
  * set — and the self-test asserts it over all 256 flag words rather than over a fixture, because
@@ -2024,7 +2015,7 @@ export function keyBytesOf(ev) {
 }
 
 /**
- * A KEY event's KEYSYM, or 0 when the key is bytes. M18.
+ * A KEY event's KEYSYM, or 0 when the key is bytes.
  *
  * `a == 0` is the discriminator and this is the one place it is read, for the reason `keyBytesOf`
  * is the one place the bytes are unpacked: a program that tested it itself would get it wrong once
@@ -2065,7 +2056,7 @@ export function decodeWinEvents(bytes, length = bytes.length) {
   return out;
 }
 
-/* ---- M14: the item list, both directions ------------------------------------------------------
+/* ---- the item list, both directions ----------------------------------------------------------
  *
  * A PUBLISHER WRITES AND A SHELL READS, which are the two sides — a process encodes its rows into
  * the byte region and the page decodes them to draw. The kernel carries them and validates the
@@ -2162,7 +2153,7 @@ export function decodeWinItems(bytes, length = bytes.length) {
 export const DL_MAX_OPS = Math.floor(MAX_INLINE / DLOP_BYTES);
 
 /**
- * M8's display-list op, declared once and used by the process that writes it, the kernel that
+ * The display-list op, declared once and used by the process that writes it, the kernel that
  * counts it and the page that replays it.
  *
  * The arguments are SIGNED: a rectangle may legitimately start off the left edge of a surface, and
@@ -2288,7 +2279,7 @@ export function textOfOps(ops, index) {
   return { text: new TextDecoder().decode(bytes), records: 1 + need };
 }
 
-/* ---- M19: the cursor's names, the declared text sizes, and the advance table ------------------ */
+/* ---- the cursor's names, the declared text sizes, and the advance table ----------------------- */
 
 /**
  * One CSS cursor keyword per `WCUR_*` value, INDEXED BY THE NUMBER, which is `SYS_NAME`'s shape
@@ -2550,7 +2541,7 @@ export function advanceWidth(table, text, { size, flags = 0 }) {
   return width;
 }
 
-/* M10's format table, as the three functions every side needs. THE OFFER IS A BITMASK and the bit
+/* The format table, as the three functions every side needs. THE OFFER IS A BITMASK and the bit
    for a format is computed HERE: the kernel builds a mask from a process's request, the event record
    carries it to a target, and the target tests it — three readers of one packing (constraint 240). */
 
@@ -2650,7 +2641,7 @@ export function blitFdOf(op) {
  * The CSS px² a window's frame actually asks the compositor to filter: the sum of the four glass
  * strips' own border boxes.
  *
- * THE ONE DEFINITION, and M12's governor, M11's skin and every check call it. `backdrop-filter`
+ * THE ONE DEFINITION: the kernel's governor, the skin and every check call it. `backdrop-filter`
  * filters the element's border box, so a frame is only cheap if it is several boxes that sum to the
  * ring — one glass node with an opaque client child painted over its middle hides the blur and
  * saves none of it. A second copy of this arithmetic is how a governor comes to account a frame
@@ -2691,11 +2682,10 @@ export function cssColor(rgba) {
 /**
  * For a PIXEL READ BACK: `getImageData` gives alpha as a 0–255 byte.
  *
- * TWO RENDERINGS OF ONE COLOUR IS WHAT THIS EXISTS TO STOP, and it cost a run to learn: M8's
- * pattern proof compared `cssColor(op.a4)` against a pixel read out of the canvas and found
- * `rgba(74,155,216,1)` against `rgba(74,155,216,255)` — four clauses red over four pixels that
- * were exactly right. The alpha convention differs between the two APIs, and a check that renders
- * the colour itself will get one of them wrong.
+ * TWO RENDERINGS OF ONE COLOUR IS WHAT THIS EXISTS TO STOP. The alpha convention differs between
+ * the two APIs — `cssColor` answers `rgba(74,155,216,1)` where `getImageData` reads
+ * `rgba(74,155,216,255)` for the same pixel — so a check that renders the colour itself gets one
+ * of them wrong and goes red over pixels that are exactly right.
  */
 export function pixelColor(rgba) {
   const c = unpackColor(rgba);
@@ -3034,7 +3024,7 @@ export function selfTest() {
   }
   if (WS_YPIXEL + 2 !== WINSIZE_BYTES) fail("winsize fields do not fill the record");
 
-  // M7's window event record. The offsets are asserted CONTIGUOUS and FILLING, because a gap would
+  // The window event record. The offsets are asserted CONTIGUOUS and FILLING, because a gap would
   // be read as part of the next field by the side that computed its own offsets.
   if (WEV_TYPE + 2 !== WEV_MODS || WEV_MODS + 2 !== WEV_A
     || WEV_A + 4 !== WEV_B || WEV_B + 4 !== WEV_C) {
@@ -3058,7 +3048,7 @@ export function selfTest() {
   if (at.x !== -7 || at.y !== 3 || at.buttons !== 1) {
     fail(`pointerAt gave ${JSON.stringify(at)}`);
   }
-  /* M20. A DISMISSAL SURVIVES THE u32 FIELD, which it does not without `itemAt`: the kernel writes
+  /* A DISMISSAL SURVIVES THE u32 FIELD, which it does not without `itemAt`: the kernel writes
    * index -1 and the record reads back as 4,294,967,295, which every `index < rows.length` test
    * passes. The raw read is asserted to BE the wrong number first, so this clause cannot pass by
    * the field having quietly become signed — that would make `itemAt` dead code tested green. */
@@ -3086,7 +3076,7 @@ export function selfTest() {
     fail("a resize event yielded key bytes");
   }
 
-  /* M18's KEYSYM TABLE, and the one property that makes `a == 0` safe to discriminate on: bytes
+  /* THE KEYSYM TABLE, and the one property that makes `a == 0` safe to discriminate on: bytes
    * and keysyms are DISJOINT and EXHAUSTIVE over a `WEV_KEY`. Asserted both ways round, because a
    * record that answered to both would make every reader's `if` order matter. */
   const keysyms = Object.keys(INTS)
@@ -3121,7 +3111,7 @@ export function selfTest() {
   if (keysymOf({ type: WEV_POINTER, a: 0, b: 0, c: WKEY_UP }) !== 0) {
     fail("a pointer event yielded a keysym");
   }
-  // M16's CLIENT event, BOTH WAYS and at THREE ratios. dpr 1 and dpr 2 are the two the reference
+  // The CLIENT event, BOTH WAYS and at THREE ratios. dpr 1 and dpr 2 are the two the reference
   // machines render at (Firefox at 1, Chrome at 2, constraint 264) and 1.5 is the fractional case
   // a zoomed Chrome produces. The box is asserted UNCHANGED because it is device px and must reach
   // `win_surface` unscaled, and the raw `c` is asserted NOT to be the ratio, which is what makes
@@ -3194,7 +3184,7 @@ export function selfTest() {
       fail(`the ring and its complement do not partition ${w}x${h}`);
     }
   }
-  // M8's display-list op: contiguous, filling, and its colour slot unsigned on the way back.
+  // The display-list op: contiguous, filling, and its colour slot unsigned on the way back.
   if (DL_OP + 2 !== DL_FLAGS || DL_FLAGS + 2 !== DL_A0 || DL_A0 + 4 !== DL_A1
     || DL_A1 + 4 !== DL_A2 || DL_A2 + 4 !== DL_A3 || DL_A3 + 4 !== DL_A4
     || DL_A4 + 4 !== DL_A5) {
@@ -3215,8 +3205,8 @@ export function selfTest() {
   if (cssColor(dround.a4) !== "rgba(74,155,216,1)") fail(`cssColor gave ${cssColor(dround.a4)}`);
   if (cssColor(0x00000000) !== "rgba(0,0,0,0)") fail("a transparent colour did not round-trip");
   // THE TWO RENDERINGS DIFFER ONLY IN THE ALPHA, which is the whole point: `getImageData` reports
-  // a 0-255 byte and CSS wants 0-1, and a check that rendered the colour itself got one of them
-  // wrong — four correct pixels reported as four failures.
+  // a 0-255 byte and CSS wants 0-1, so a check that renders the colour itself gets one of them
+  // wrong and reports correct pixels as failures.
   if (pixelColor(dround.a4) !== "rgba(74,155,216,255)") {
     fail(`pixelColor gave ${pixelColor(dround.a4)}`);
   }
@@ -3316,11 +3306,12 @@ export function selfTest() {
     }
   }
 
-  /* ---- M19: THE CURSOR TABLE, THE DECLARED SIZES AND THE ADVANCE CODEC --------------------- */
+  /* ---- THE CURSOR TABLE, THE DECLARED SIZES AND THE ADVANCE CODEC ------------------------- */
 
   /* THE CURSOR ENUM IS DENSE FROM 0 AND ITS CSS NAMES ARE INDEXED BY IT. Dense from 0 for the
-   * reason M9's and M14's axes are: it is read out of a `win_set` argument, so a gap would make an
-   * unset argument mean something, and the quiet value must be the ordinary arrow. The name table
+   * reason the modality and state axes are: it is read out of a `win_set` argument, so a gap
+   * would make an unset argument mean something, and the quiet value must be the ordinary arrow.
+   * The name table
    * is asserted to be exactly as long, because a value with no keyword renders as `undefined` in a
    * style property — which a browser ignores, so the cursor silently does not change. */
   const cursors = [WCUR_DEFAULT, WCUR_TEXT, WCUR_POINTER, WCUR_CROSSHAIR, WCUR_MOVE,
@@ -3544,11 +3535,10 @@ export function selfTest() {
   // and a reader that tests a bit does not first switch on `type`, so a pointer flag, a modifier
   // and a wheel flag may not overlap even though no single event carries all three.
   //
-  // THIS REPLACED THREE SEPARATE CLAUSES, which is the defect and not a tidy-up: the pointer bits
-  // were checked against each other, the modifiers against each other, and the pointer bits
-  // against the modifiers — so a THIRD sub-table could be added and collide with either, unseen.
-  // M17's wheel bits were the third one, and 0x8 and 0x80 are held for a Meta modifier and a
-  // double-click flag that this clause will cover the day they are added.
+  // IT MUST NOT BE SPLIT BACK INTO ONE CLAUSE PER SUB-TABLE. Pointer bits against each other,
+  // modifiers against each other and pointer against modifier leave a FOURTH sub-table free to
+  // collide with any of them, unseen. Checked as one namespace, a new prefix is covered the day
+  // its first bit is added.
   //
   // THE TABLE IS DERIVED FROM `INTS` BY PREFIX, so adding the next bit is adding data. A list
   // written here would have been the same hazard one level up: a bit in INTS and not in the list.
@@ -3576,11 +3566,11 @@ export function selfTest() {
    * at the bottom of the table is `undefined` at every import site — the kernel ORs it in and
    * reads `NaN`, or a program tests `mods & undefined` and gets 0, with nothing thrown anywhere.
    *
-   * THIS IS NOT HYPOTHETICAL: M18's three bits were added to `INTS`, the clause above passed
-   * because it reads `INTS` directly, and `WPTR_CLICK2` imported as `undefined` until this clause
-   * existed. The map is hand-maintained for the reason `NOT_EV_TYPES` above it is — a module
-   * cannot enumerate its own bindings — so the cost of a new bit is naming it twice, and the
-   * benefit is that forgetting the second place fails the build instead of the feature. */
+   * THE CLAUSE ABOVE CANNOT CATCH IT, because it reads `INTS` directly: a bit present there and
+   * absent from the destructuring passes it and still imports as `undefined`. The map is
+   * hand-maintained for the reason `NOT_EV_TYPES` above it is — a module cannot enumerate its own
+   * bindings — so the cost of a new bit is naming it twice, and the benefit is that forgetting the
+   * second place fails the build instead of the feature. */
   const MODS_EXPORTED = {
     WPTR_DOWN, WPTR_UP, WPTR_MOVE, WPTR_CLICK2, WPTR_CLICK3, WPTR_LEAVE,
     WMOD_SHIFT, WMOD_CTRL, WMOD_ALT, WMOD_META,
@@ -3593,7 +3583,7 @@ export function selfTest() {
   }
   if (SURFACE_MAX_PX > SURFACE_BUDGET_PX) fail("one surface may exceed the whole budget");
 
-  // M9's two axes. DENSE AND DISTINCT, each from 0, because they are read out of the same call's
+  // The modality axes. DENSE AND DISTINCT, each from 0, because they are read out of the same call's
   // arguments and a gap would make an unset argument mean something.
   const scopes = [WMODAL_NONE, WMODAL_WINDOW, WMODAL_APP, WMODAL_SYSTEM];
   const modes = [WMODE_MODELESS, WMODE_PASSIVE, WMODE_RENDER_ABOVE, WMODE_BLOCKING];
@@ -3616,7 +3606,7 @@ export function selfTest() {
   // case. `calls.mjs` answers -EINVAL for an unknown one, which is what makes that true.
   if (selectors.includes(0)) fail("0 is a win_set selector: an unset argument would select it");
 
-  /* M14's SHOW STATE and ROLE. Dense from 0 and distinct, for the reason M9's two axes are: they
+  /* The SHOW STATE and ROLE. Dense from 0 and distinct, for the reason the modality axes are: they
    * are read out of the same call's arguments, so a gap would make an unset argument mean
    * something, and the quiet value must be 0 — a window nobody has minimized is normal. */
   const states = [WST_NORMAL, WST_MIN, WST_MAX, WST_SNAP_L, WST_SNAP_R];
@@ -3632,7 +3622,7 @@ export function selfTest() {
     fail("the quiet value of each M14 axis must be 0, so an unset window is an ordinary one");
   }
 
-  /* M14's ITEM RECORD. The header is contiguous and filling, every `WITEM_*` flag is a single bit
+  /* THE ITEM RECORD. The header is contiguous and filling, every `WITEM_*` flag is a single bit
    * inside `WITEM_FLAGS_ALL`, the icon table is dense from 0, and the codec round-trips — including
    * the padding, which is where a list of rows comes apart one row in. */
   if (WIT_ICON + 2 !== WIT_FLAGS || WIT_FLAGS + 2 !== WIT_LEN || WIT_LEN + 2 !== WIT_RESERVED) {
@@ -3662,7 +3652,7 @@ export function selfTest() {
   if (itemFlags.length !== 8) {
     fail(`the item-flag list has ${itemFlags.length} rows, expected 8`);
   }
-  /* M22's PAIR, OVER THE WHOLE MASK SPACE AND NOT A FIXTURE. `WITEM_TRAY` is a place bit composed
+  /* THE TRAY PAIR, OVER THE WHOLE MASK SPACE AND NOT A FIXTURE. `WITEM_TRAY` is a place bit composed
    * with `WITEM_MENU` to tell a pinned launcher from a status icon, so the two readings MUST be
    * exclusive for every flag word a publisher can legally send — 256 of them, which is cheap enough
    * to enumerate and is the only way to catch a predicate that agrees on the fixtures and overlaps
@@ -3727,7 +3717,7 @@ export function selfTest() {
     fail("a truncated item list was decoded");
   }
 
-  /* M10's FORMAT TABLE. The offer is a bitmask in ONE word, so the table must be dense from 1 and
+  /* THE FORMAT TABLE. The offer is a bitmask in ONE word, so the table must be dense from 1 and
    * must fit: the derivation is what is asserted, never a written-out 0b1111. */
   if (DOBJ_FORMATS.length !== DOBJ_FMT_MAX) fail("the format table is not dense from 1");
   if (DOBJ_FORMATS[0] !== 1) fail("format 0 exists: a zeroed register would name a format");
@@ -3788,7 +3778,7 @@ export function selfTest() {
     try { encodeBitmap(2, 2, px); } catch { threw = true; }
     if (!threw) fail("encodeBitmap accepted a pixel count that is not w*h*4");
 
-    /* M23: THE HEADER THROUGH A BLIT OP. A blit is the op and the payload TOGETHER — neither says
+    /* THE HEADER THROUGH A BLIT OP. A blit is the op and the payload TOGETHER — neither says
      * what gets drawn on its own — so the two are asserted as one statement here, through the wire
      * a real batch crosses rather than over the objects.
      *

@@ -2,19 +2,19 @@
 //
 // The contract this program is written against is in src/bin/true.mjs.
 //
-// THIS IS M7's HEADLINE AS A PROGRAM YOU CAN RUN. The milestone's claim is that a window is a file
+// A WINDOW IS A FILE
 // description and that `poll()` is the single wait primitive over fds — so the way to see it is one
 // process holding several window fds and a pipe, printing which fd woke it and why. A process has
 // ONE futex word (constraint 42), so with a per-window wait this program could not exist.
 //
-// It also demonstrates the two things M7 owes M9 and M10:
+// It also demonstrates the two things the window ABI owes modality and the clipboard:
 //
 //   winopen -n 2 -o   the second window is OWNED by the first, so closing the first destroys both
 //                     and `win_destroy` reports the cascade
 //   winopen -O 3      the first window is owned by WIN 3, WHICH MAY BELONG TO ANOTHER PROCESS —
 //                     run `winopen -n 1` in one terminal, note the winid it prints, and pass it
 //                     here from another. Closing win 3 then destroys this one too, which is what
-//                     a picker broker needs and what M9's owner chain is built on
+//                     a picker broker needs and what the owner chain is built on
 //   winopen -p        a pipe fd joins the poll set, so the set holds three KINDS of fd and one
 //                     wait primitive covers them all
 //
@@ -72,11 +72,6 @@ function describe(ev) {
   if (ev.type === WEV_DESTROYED) return `${name} win ${ev.a}`;
   return name;
 }
-
-/* M26. `unInterrupted` MOVED TO `src/libos/std.mjs` — it was written out identically in SEVEN
- * programs, and `std.sessionDir` became the eighth caller as a DEFECT rather than as tidiness: that
- * function read a first-syscall -EINTR as "there is no home directory" and sent every shell to the
- * read-only base. One definition, `env.std.unInterrupted`. */
 
 export function run(env) {
   const argv = (env.argv || []).map(String);
@@ -141,7 +136,7 @@ export function run(env) {
   }
 
   /**
-   * M14. A JUMP LIST, published on the first window.
+   * A JUMP LIST, published on the first window.
    *
    * WHY HERE AND NOT ONLY ON THE DESKTOP: the desktop has no taskbar button — it is the surface the
    * buttons sit on — so a jump list is only reachable at all from an ORDINARY program's button,
@@ -193,7 +188,7 @@ export function run(env) {
     // this process is the one thing an owner chain does to it, and `events` includes the geometry
     // the page reports the instant it builds a frame.
     destroyedSeen: 0, hangups: 0, resizes: 0, closes: 0,
-    // M14: jump-list rows acted on, and windows opened from one.
+    // jump-list rows acted on, and windows opened from one.
     items: 0, opened: 0,
   };
   for (;;) {
@@ -269,7 +264,7 @@ export function run(env) {
             }
           }
           if (ev.type === WEV_RESIZE) account.resizes += 1;
-          /* M14. A JUMP-LIST ROW WAS CLICKED. The index is into the list this process published
+          /* A JUMP-LIST ROW WAS CLICKED. The index is into the list this process published
            * (the kernel validated it against that list), so the switch is over this program's own
            * array and the shell never knew what either row meant. */
           if (ev.type === WEV_ITEM) {
@@ -306,7 +301,7 @@ export function run(env) {
           }
           /* THE CLOSE REQUEST, HONOURED. It is counted because it did not arrive at all until an
            * independent critic found that `destroy` cleared the queue the page had just put it in
-           * — and since M9 it is ACTED ON here rather than by the page: the X asks, and a program
+           * — and it is ACTED ON here rather than by the page: the X asks, and a program
            * that has nothing to save agrees by destroying the window (constraint 44, and
            * `src/bin/editor.mjs` is the program that refuses). */
           if (ev.type === WEV_CLOSE) {

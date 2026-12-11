@@ -51,7 +51,7 @@ export function makeDevFS(ctx) {
     trace: { mode: 0o444, volatile: true, make: () => renderTrace(ctx.trace()) },
     null: { mode: 0o666, make: () => new Uint8Array(0) },
     zero: { mode: 0o666, make: () => ZERO_BYTES },
-    /* M19's ADVANCE TABLE: per-family, per-size glyph widths in SURFACE px, as DATA. It adds no
+    /* THE ADVANCE TABLE: per-family, per-size glyph widths in SURFACE px, as DATA. It adds no
      * measuring capability to a process realm (constraint 41) — a program reads the numbers that
      * were measured once, and cannot ask for one that was not.
      *
@@ -84,10 +84,10 @@ export function makeDevFS(ctx) {
 
   const list = (rel) => (relParts(rel).length === 0 ? Object.keys(FILES) : null);
 
-  // `/dev/console` was here until M7 and is not a name on this filesystem any more: a window is
-  // created by `win_create`, not opened by path (constraint 211).
-  /* `null` IS THE ONE WRITABLE ROW. `cmd > /dev/null` is the most-used redirection a shell
-   * has and it answered EROFS, so `yes > /dev/null` failed at the open. See the `sinks`
-   * note in src/kernel/synth.mjs for why this is not the mechanism M7 deleted. */
+  // There is no `console` row: a window is created by `win_create`, not opened by path
+  // (constraint 211).
+  /* `null` IS THE ONE WRITABLE ROW. `cmd > /dev/null` is the most-used redirection a shell has, and
+   * without a sink row it answers EROFS at the open. See the `sinks` note in
+   * src/kernel/synth.mjs for why a sink is not a character device. */
   return new SynthFS({ name: "dev", lookup, list, mutErrno: "EROFS", sinks: ["null"] });
 }

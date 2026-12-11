@@ -95,7 +95,7 @@ function copy(env, files) {
   }
   try {
     /* WRITE WHAT THE KERNEL GRANTED, NOT WHAT WAS ASKED FOR. `dataobj_create` returns the offer it
-     * settled on and it may be narrower than the request — M10's own control forces TEXT alone — so
+     * settled on and it may be narrower than the request — a control can force TEXT alone — so
      * a program that wrote from its own list would be refused -ENOTSUP for a format it never held.
      *
      * AND IT NEVER SUBSTITUTES. If the only granted format is one this file has no content for,
@@ -115,7 +115,7 @@ function copy(env, files) {
       written.push(DOBJ_PATHS);
     }
     if (own && granted.includes(own)) {
-      // `env.std.readFileBytes` SINCE M14: this program had its own copy of the open-slurp-close
+      // `env.std.readFileBytes`, AND NOT A COPY OF THE OPEN-SLURP-CLOSE
       // loop, and `imgview -f` needed the same three lines. One definition, in the library.
       const body = env.std.readFileBytes(env, files[0]);
       if (typeof body === "number") {

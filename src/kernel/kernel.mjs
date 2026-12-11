@@ -97,11 +97,10 @@ let lateGeoms = 0;
  *  a SEPARATE number because the two diagnose different things. */
 let lateRaises = 0;
 
-/** M7. The window table. Built at boot and never null: a kernel with no windows is a kernel with
- *  an empty table, which is a state `win_create` can change — unlike M4a's single console, which
- *  the PAGE had to create before any process could open it. */
+/** The window table. Built at boot and never null: a kernel with no windows is a kernel with an
+ *  empty table, which is a state `win_create` can change. */
 let WINDOWS = null;
-/** M10. The typed data objects, the one clipboard slot and the one drag session. Built beside the
+/** The typed data objects, the one clipboard slot and the one drag session. Built beside the
  *  window table because a drag is a gesture over windows: `src/kernel/dataobj.mjs` reads the window
  *  table through a getter, and this file is the only place both exist. */
 let DATA = null;
@@ -122,12 +121,12 @@ let usrReport = null;
 let etcReport = null;
 /** The same for `/bench`, which exists only under a bench boot. Null reads as "no such mount". */
 let benchReport = null;
-/** M19a. What the session's copy of the read-only base did, or why it did not run (D40). Published
+/** What the session's copy of the read-only base did, or why it did not run (D40). Published
  *  in `fsState()`, because a step that silently did nothing is indistinguishable from one that
  *  silently did the wrong thing. Null only before the mount table is built. */
 let seedReport = null;
 /**
- * M26. WHETHER THE HOME DIRECTORY EXISTS, and who made it. Published beside `seed` for the same
+ * WHETHER THE HOME DIRECTORY EXISTS, and who made it. Published beside `seed` for the same
  * reason: a home that was already there and a home this boot created are the same volume from
  * outside, and the one state a reader must be told about is the third — refused, which sends every
  * program to the read-only base with nothing thrown anywhere. Null only before the mount table is
@@ -135,9 +134,9 @@ let seedReport = null;
  */
 let homeReport = null;
 /**
- * WHETHER THE OLD SESSION TREE IS STILL ON THIS VOLUME, and what is in it. `/Users/Default` was
- * `SEED_DEST` until M26 and an existing volume was never migrated (constraint 28), so a returning
- * reader has two trees and nothing used to say so.
+ * WHETHER THE OLD SESSION TREE IS STILL ON THIS VOLUME, and what is in it. A volume seeded at
+ * `LEGACY_DEST` is never migrated (constraint 28), so a returning reader has two trees and this
+ * field is the only thing that says so.
  *
  * A THIRD FIELD AND NOT A KEY INSIDE `seed`, for the reason `home` is a second one: the seed runs
  * once per volume, the home is ensured on every writable boot, and this is a READ taken on every
@@ -579,16 +578,15 @@ async function programText(url) {
       /* TWO RETRYABLE FAILURES AND ONE THAT IS NOT, and the split is by CAUSE rather than by
        * convenience:
        *
-       *   an abort           this deadline firing. Retried, as it always was.
+       *   an abort           this deadline firing. Retried.
        *   a TypeError        the TRANSPORT failed — a refused or reset connection. `fetch` reports
        *                      every network-level failure as `TypeError: Failed to fetch`, with no
-       *                      status, and it is the class one retry actually fixes. It was NOT
-       *                      retried, and a page that boots five kernels in seventeen seconds hit
-       *                      it about one run in three: the kernel PANICKED and the page reported
-       *                      `timed out waiting for spawned` with nothing naming the cause
-       *                      (constraint 212).
+       *                      status, and it is the class one retry actually fixes. Unretried, a
+       *                      page that boots five kernels in seventeen seconds hits it about one
+       *                      run in three: the kernel PANICS and the page reports `timed out
+       *                      waiting for spawned` with nothing naming the cause (constraint 212).
        *   anything else      an HTTP status, which `response.ok` above raises as a plain Error. A
-       *                      404 is not worth retrying and never was.
+       *                      404 is not worth retrying.
        */
       if (control.signal.aborted) {
         programFetchTimeouts += 1;
@@ -941,7 +939,7 @@ function tick() {
   dragSample();
 }
 
-/** M10. A drag session whose pointer has stopped reporting is cancelled, and the cancellation is
+/** A drag session whose pointer has stopped reporting is cancelled, and the cancellation is
  *  REPORTED: one live session refuses the next with -EBUSY, so a stuck one would refuse every drag
  *  for the life of the kernel. It rides the heartbeat for the reason the detector does — a timer
  *  per session is a timer per gesture (constraint 244). */
@@ -1039,18 +1037,18 @@ function fsState() {
     noteTexts: noteTexts.slice(),
     quota: QUOTA ? { usage: QUOTA.usage, quota: QUOTA.quota } : null,
     inline: !!(IO && IO.inline),
-    // M19a. WHETHER THE SESSION'S TREE WAS COPIED, and how much of it: a seed that ran and a seed
+    // WHETHER THE SESSION'S TREE WAS COPIED, and how much of it: a seed that ran and a seed
     // that was refused are the same boot from outside, and only one of them is constraint 28
     // working (D40).
     seed: seedReport,
-    // M26. AND WHETHER THE HOME DIRECTORY IS THERE. A separate field from `seed` because it is a
+    // AND WHETHER THE HOME DIRECTORY IS THERE. A separate field from `seed` because it is a
     // separate act: the seed COPIES and runs once per volume, this one only ensures a NAME and runs
     // on every writable boot. Folding it into the seed's report would make "nothing was copied" and
     // "there is nowhere to open" one sentence, and they are the states a reader has to tell apart.
     home: homeReport,
-    // AND WHETHER A TREE IS STILL AT THE NAME THE HOME USED TO HAVE. A READ, taken on every
-    // writable boot and acted on by nothing: the move is `src/bin/oldhome.mjs`'s and it is the
-    // owner's to run (constraint 28's rule facing the other way).
+    // AND WHETHER A TREE IS STILL AT `LEGACY_DEST`. A READ, taken on every writable boot and acted
+    // on by nothing: the move is `src/bin/oldhome.mjs`'s and it is the owner's to run (constraint
+    // 28's rule facing the other way).
     legacy: legacyReport,
   };
 }
@@ -1506,7 +1504,7 @@ async function handle(m) {
        * below when there is a volume to copy into. */
       seedReport = { ran: false, why: "the volume did not mount, so there is nothing to seed",
         dest: null };
-      // M26. The same rule, for the same reason: `home: null` reads as "no information".
+      // The same rule, for the same reason: `home: null` reads as "no information".
       homeReport = { dir: null, made: false, existed: false, xdg: [],
         why: "the volume did not mount, so there is nowhere to make a home" };
       // The same rule once more. `present: false` here means "not asked" rather than "absent",
@@ -1546,11 +1544,11 @@ async function handle(m) {
           flags: STORE.readOnly ? MNT_RO : 0,
         });
         /**
-         * A MOUNTPOINT IS A REAL DIRECTORY ON THE VOLUME BENEATH IT, and it was not.
+         * A MOUNTPOINT IS A REAL DIRECTORY ON THE VOLUME BENEATH IT.
          *
-         * The mount table short-circuits resolution by longest component prefix, so `/usr` worked
-         * without existing anywhere — until something asked the volume underneath about it. Two
-         * things did, and both are what a person types first:
+         * The mount table short-circuits resolution by longest component prefix, so `/usr` resolves
+         * without existing anywhere — until something asks the volume underneath about it. Two
+         * things do, and both are what a person types first:
          *
          *   `ls /`        the root volume has no entry for `/usr`, `/proc`, `/dev` or `/tmp`, so
          *                 the listing is EMPTY. Everything is there and nothing is visible.
@@ -1559,10 +1557,10 @@ async function handle(m) {
          *                 the only filesystem that resolves `..` against a real parent. So the
          *                 volume resolves `/usr/..` and answers ENOENT on `/usr`.
          *
-         * Making the directory fixes both at once, which is the shape of the right fix: the mount
-         * table stops being a second, invisible namespace. Done HERE and not in a fresh volume's
-         * image, because a volume seeded before this change exists and constraint 28 forbids
-         * reseeding it. Mode 0o555: a mountpoint is not a place to put files.
+         * Making the directory answers both at once: the mount table stops being a second,
+         * invisible namespace. Done HERE and not in a fresh volume's image, because a volume that
+         * predates a mountpoint still needs one and constraint 28 forbids reseeding it. Mode 0o555:
+         * a mountpoint is not a place to put files.
          *
          * A READ-ONLY VOLUME CANNOT BE GIVEN ONE, so the mount still happens and the gap is
          * REPORTED rather than silently tolerated (constraint 238).
@@ -1583,8 +1581,7 @@ async function handle(m) {
           }
           try {
             const op = STORE.vfs.mkdir(cred, where, { mode: 0o555 });
-            // `journalMeta` is the apply-then-journal-then-free tail, in one place: it was written
-            // out here and again in the seed before M19a made it one function.
+            // `journalMeta` is the apply-then-journal-then-free tail, in one place.
             const r = await journalMeta(STORE, op);
             mountpoints.push(r < 0
               ? { path: where, made: false, why: `journal errno ${-r}` }
@@ -1684,7 +1681,7 @@ async function handle(m) {
           // A getter, called per read: `/proc` is regenerated per read and never caches, and the
           // window table it reports is the live one.
           wins: () => WINDOWS,
-          // M10's object table, for `/proc/dataobj`. A getter, like the two above it.
+          // The data-object table, for `/proc/dataobj`. A getter, like the two above it.
           data: () => DATA,
           // M3's first negative control. False in every real boot.
           cache: cfg.procCache === true,
@@ -1731,8 +1728,7 @@ async function handle(m) {
         /* `/etc`: FHS's host-specific configuration, and today exactly `skel` (`ETC_ENTRIES`).
          *
          * A SEPARATE MOUNT FROM `/usr` AND NOT A DIRECTORY IN IT, which is `ETC_ENTRIES`' own
-         * header's subject: Debian Policy §10.7.5 puts skeleton files in `/etc/skel`, and three
-         * source files used to say there was no `/etc` to put them in.
+         * header's subject: Debian Policy §10.7.5 puts skeleton files in `/etc/skel`.
          *
          * ON THE `local` PROVIDER AND NEVER ON `cfg.usrProvider`. That hook points the BASE at a
          * 404 to measure a refused `/usr` (`www/m3.html`'s `usr_404`), and a control that also
@@ -1755,9 +1751,12 @@ async function handle(m) {
           }
         }
 
-        // `/bench`, UNDER A BENCH BOOT ONLY, so the orchestrator programs M4 and M4b spawn by path
-        // still resolve now that `SYS_spawn` loads from the filesystem: a milestone already proved
-        // must not have its proof edited to keep passing.
+        // `/bench`, so the orchestrator programs M4 and M4b spawn by path still resolve while
+        // `SYS_spawn` loads from the filesystem.
+        //
+        // `cfg.bench === 1` IS NOT A DEVELOPER-ONLY GATE: `www/shell.mjs`'s `bootShell` passes it
+        // for EVERY page that imports it, the landing desktop included, so `/bench` is mounted,
+        // listed by `ls /` and spawnable at the product URL (`bench/m31-fhs/probe.py`).
         if (cfg.bench === 1 && cfg.benchMount !== false) {
           try {
             const mounted = await mountProvider({ id: "local", entries: BENCH_ENTRIES });
@@ -1772,7 +1771,7 @@ async function handle(m) {
           }
         }
 
-        /* M19a: THE SESSION'S WRITABLE COPY OF THE READ-ONLY BASE (D40). Last in the mount table's
+        /* THE SESSION'S WRITABLE COPY OF THE READ-ONLY BASE (D40). Last in the mount table's
          * block, because it needs `/usr` mounted to read and the volume's root to write.
          *
          * SYNCHRONOUS AT BOOT, decided on the measurement and not on taste. The whole copy is
@@ -1794,7 +1793,7 @@ async function handle(m) {
          * product keeps it by default — a feature a page has to remember to request is a promise
          * kept by hand.
          */
-        /* M26. AND THE HOME DIRECTORY ITSELF, WHICH IS THE SEED'S GATE REUSED AND NOT A SECOND ONE.
+        /* AND THE HOME DIRECTORY ITSELF, WHICH IS THE SEED'S GATE REUSED AND NOT A SECOND ONE.
          * `cfg.noSeed` is the declared world with NO SESSION TREE — `--negative no-seed` is pointed
          * at it and asserts that every program falls back to the read-only base — so an empty home
          * created there would make `std.sessionDir` answer `home: true` over a tree with nothing in
@@ -1832,8 +1831,8 @@ async function handle(m) {
            * first makes the question unaskable rather than answered by luck. */
           homeReport = await ensureHome({ store: STORE, note: noteOut });
         }
-        /* M26b. AND WHAT IS STILL AT THE NAME THE HOME USED TO HAVE, which is a READ and so is
-         * OUTSIDE the `cfg.noSeed` branch rather than inside its `else`. The two above are acts and
+        /* AND WHAT IS STILL AT `LEGACY_DEST`, which is a READ and so is OUTSIDE the `cfg.noSeed`
+         * branch rather than inside its `else`. The two above are acts and
          * this is a question: `cfg.noSeed` declares a world with no session tree, and a bench page
          * that opted out of the copy still deserves to be told its volume carries an older one. It
          * costs one `lstat` when the answer is no, which is every fresh volume.
@@ -1880,10 +1879,10 @@ async function handle(m) {
         // after this object is built. One flag governs BOTH places re-evaluation happens, because
         // removing only the wake leaves the timeout answering correctly 5 seconds late.
         get pollReevaluates() { return pollWakeEnabled; },
-        // M7's window table, and the one post the window calls make: `win_create` and `win_set`
+        // The window table, and the one post the window calls make: `win_create` and `win_set`
         // tell the page to build or change a frame. A getter for the reason the mount table is one.
         get wins() { return WINDOWS; },
-        // M10's object table, a getter for the same reason.
+        // The data-object table, a getter for the same reason.
         get data() { return DATA; },
         post,
       });
@@ -1905,7 +1904,7 @@ async function handle(m) {
       // reply (constraint 160).
       WINDOWS = new WinMgr();
       installWins(WINDOWS);
-      /* M10. `wins` is a GETTER for the reason the mount table is one: the window table is built
+      /* `wins` is a GETTER for the reason the mount table is one: the window table is built
        * on the line above and a captured value would be whatever existed at install time. The
        * window manager calls back the other way through `windowGone`, so an uncollected drop is
        * released where the window's other resources are. */
@@ -1923,7 +1922,7 @@ async function handle(m) {
         now,
         pollWake: () => pollWakeAll(),
         windowGone: (id) => DATA.windowGone(id),
-        /* M14. WHICH PROGRAM A PID IS RUNNING, for the shell. A Superbar groups its buttons by
+        /* WHICH PROGRAM A PID IS RUNNING, for the shell. A Superbar groups its buttons by
          * program — two terminals are one button with two windows — and the page has no way to
          * learn that: it sees a pid and a title, and a title is whatever the program says it is.
          * The kernel already records argv for `/proc/<pid>/cmdline`, so this is a read of a fact
@@ -2012,7 +2011,7 @@ async function handle(m) {
         if (cfg.bench !== 1) throw new Error("noDraw requires bench=1");
         setDrawReaches(false);
       }
-      /* M9's two. `noOwnerChain` raises a window without the dialogs that ride with it, and
+      /* M9's two controls. `noOwnerChain` raises a window without the dialogs that ride with it, and
        * `noModal` makes nothing blocking — so a raise is granted and no input is suppressed. */
       if (cfg.noOwnerChain) {
         if (cfg.bench !== 1) throw new Error("noOwnerChain requires bench=1");
@@ -2158,19 +2157,19 @@ async function handle(m) {
     case "m3-state":
       post({ t: "m3-state", m3: m3State() });
       return;
-    /* M7: the page's half of every window. THESE FOUR ARE SERVED FROM THE PAGE'S PORT AND FROM
+    /* The page's half of every window. THESE FOUR ARE SERVED FROM THE PAGE'S PORT AND FROM
      * NOWHERE ELSE — a process's messages arrive on its own MessagePort and go to
      * `onProcessMessage` — so a process cannot forge a keystroke into another process's window or
      * destroy a frame it does not hold.
      *
-     * There is no `win-attach`: a window is created BY A PROCESS, through `win_create`, which is
-     * the whole of what M7 changed. The page builds a frame when the kernel tells it to. */
+     * There is no `win-attach`: a window is created BY A PROCESS, through `win_create`, so the
+     * page builds a frame when the kernel tells it to. */
     case "win-in":
     case "win-geom":
     case "win-gone":
     case "win-raise":
     case "win-state":
-    /* M10's two page reports and its one query. THEY ARE THE PAGE'S AND NOBODY ELSE'S, for the
+    /* THE DRAG'S TWO PAGE REPORTS AND ITS ONE QUERY. THEY ARE THE PAGE'S AND NOBODY ELSE'S, for the
      * reason the four above are: a process's messages arrive on its own MessagePort, so a process
      * cannot report a drop over another process's window. What the page sends is WHERE THE POINTER
      * IS; which window may receive a drop is the kernel's (constraint 243). */
@@ -2183,7 +2182,8 @@ async function handle(m) {
      * was; which window may receive them, and what object carries them, stay the kernel's
      * (`src/kernel/hostfiles.mjs`). It needs the window table, so it needs this guard. */
     case "host-files":
-    /* M12's two, and they belong here for exactly the reason the others do. `WinHost`'s
+    /* THE RATIO AND THE BUDGET HOOK, and they belong here for exactly the reason the others do.
+     * `WinHost`'s
      * constructor posts `win-dpr` unconditionally, so a page that built a host before awaiting
      * `up` would dereference `WINDOWS.dprSq` and panic the kernel instead of being told what it
      * did wrong. Every page here happens to construct the host after boot, which made it latent
@@ -2191,7 +2191,7 @@ async function handle(m) {
      * bench check. */
     case "win-dpr":
     case "win-blur-budget":
-    /* M14's two page reports, and they belong here for the reason every one above does: a
+    /* THE SHELL'S TWO PAGE REPORTS, and they belong here for the reason every one above does: a
      * process's messages arrive on its own MessagePort, so a process cannot minimize another
      * process's window or claim one of its rows was clicked. What the page sends is WHAT THE USER
      * DID — a taskbar button, an icon, a jump-list row — and the kernel decides what it means. */
@@ -2232,10 +2232,10 @@ async function handle(m) {
        * and dropping the ratio stamps a dpr-3 box with the boot dpr, so a program computes its CSS
        * size 1.5x too large and draws every constant at the wrong scale: the defect class M16
        * exists to remove. `setDpr` refuses a ratio the 16.16 field cannot carry, so a bad one is
-       * counted rather than silently believed. Finding 3 of the M16 review. */
+       * counted rather than silently believed. */
       if (m.dpr > 0) WINDOWS.setDpr(m.dpr);
       const geomWin = WINDOWS.get(m.win | 0);
-      /* A GEOMETRY FOR A WINDOW THAT IS GONE IS A RACE, NOT AN ERROR, and it was reported as one.
+      /* A GEOMETRY FOR A WINDOW THAT IS GONE IS A RACE, NOT AN ERROR.
        * The page builds a frame when the kernel tells it to and reports the box it settled on —
        * but a process can create and destroy a window while those two messages are still in the
        * page's queue, so the report arrives about a window the kernel has already forgotten.
@@ -2246,7 +2246,7 @@ async function handle(m) {
        * a defect, and the count is what tells the two apart. */
       if (!geomWin) { lateGeoms += 1; return; }
       geomWin.setBox(m);
-      /* M12: A REPORTED BOX IS AN AREA-CHANGING EVENT, and it is the one that carries maximize,
+      /* A REPORTED BOX IS AN AREA-CHANGING EVENT, and it is the one that carries maximize,
        * snap, restore and a plain drag-resize — every one of them reaches the kernel as the page
        * reporting the geometry it settled on. Constraint 49 names those events and forbids a drag
        * HOOK, which is exactly why the governor hangs off the report rather than off a gesture:
@@ -2348,7 +2348,7 @@ async function handle(m) {
       post({ t: "win-blur-budget", px: WINDOWS.blurBudget() });
       return;
     case "win-dpr":
-      /* M12. THE PAGE IS THE SIDE WITH THE DISPLAY, so it reports the device-pixel ratio and the
+      /* THE PAGE IS THE SIDE WITH THE DISPLAY, so it reports the device-pixel ratio and the
        * kernel squares it — a blur cost is an area. Same division as the terminal's cell count in
        * `win-geom`: the page measures what only the page can see, and the kernel accounts it.
        * Ignored unless it is a real ratio, because a 0 would make every cost 0 and silently
@@ -2437,10 +2437,9 @@ function starvedWhy(ready, want, timeoutMs) {
     + "yield between spawn and first use";
 }
 
-/** Phase 2's completion, polled on the kernel's own event loop. Its timeout is reported under its
- *  own name and never folded into latency. */
 /**
- * Wait until THIS BATCH'S OWN PROCESSES are running, and report.
+ * Wait until THIS BATCH'S OWN PROCESSES are running, and report. Polled on the kernel's own event
+ * loop, and the timeout is reported under its own name rather than folded into latency.
  *
  * IT WAITS ON PIDS AND NOT ON A COUNTER, which is the whole point. `G_READY` is one cumulative
  * word incremented by ANY process reaching `ready` — including a child created by `SYS_spawn`,
@@ -2452,18 +2451,15 @@ function starvedWhy(ready, want, timeoutMs) {
  *   worker faults with `TypeError: Cannot read properties of null (reading 'run')`
  *   (`src/libos/process.mjs:244`).
  *
- * THE REPORTED FAULT IS UNREPRODUCED, AND THAT IS STATED HERE RATHER THAN LEFT OUT. The sequence
- * above was reported while `www/shell.mjs` was extracted — staging `['term', 'files']` said to
- * fault, `['files', 'taskmgr', 'term']` not to — and `bench/kernel-ready/probe.py` could not
- * reproduce it. Four orders including that one, against a kernel whose wait was deliberately
- * restored to the cumulative counter (verified faithful by diffing the control's output), all came
- * up clean with no fault and every pid still in the table.
+ * THE FAULT ABOVE IS UNREPRODUCED, AND THAT IS LABELLED RATHER THAN LEFT OUT.
+ * `bench/kernel-ready/probe.py` drove four spawn orders — including `['term', 'files']`, the one
+ * reported to fault — against a kernel whose wait was deliberately restored to the cumulative
+ * counter, and all four came up clean with no fault and every pid still in the table.
  *
- * SO THIS CHANGE RESTS ON THE ARGUMENT AND NOT ON A MEASUREMENT: a batch must wait on its own
- * processes, because a counter shared with every other process cannot distinguish "mine came up"
- * from "one more came up", and only the pids can. The absolute-vs-relative half was already fixed
- * (see `spawnBatch`'s `already`); whose readiness it is was not. That is a correctness argument
- * about the accounting, which stands whether or not the original fault was what it looked like.
+ * SO THIS RESTS ON THE ARGUMENT AND NOT ON A MEASUREMENT: a batch must wait on its own processes,
+ * because a counter shared with every other process cannot distinguish "mine came up" from "one
+ * more came up", and only the pids can. That is a correctness argument about the accounting, and it
+ * stands whether or not the reported fault was what it looked like.
  *
  * `bench/kernel-ready/probe.py` is the regression gate for what IS assertable: that no spawn order
  * leaves a pid the kernel reported ready absent from its own process table.

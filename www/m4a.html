@@ -56,12 +56,11 @@ body { background:#101216; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospac
  * proof with no pty behind it at all. This control is the only thing in the suite that tells the
  * two apart, which is why `src/wm/terminal.mjs` carries the no-local-echo notice at the top.
  *
- * M7 MOVED THE SEAM AND ONE PROOF. `/dev/console` is gone: the relay calls `win_create` and the
- * window it gets is its own, so this page no longer creates a window at all — `src/wm/winhost.mjs`
- * builds a frame when the kernel says a process made one. The not-responding detector's proof went
- * with the seam, to `www/m7.html`: its fixture here was a window with NO process reading it, and
- * that state is no longer reachable. What stays is this milestone's own subject — a terminal in a
- * real frame, echoing through a real pty, driven by real keys.
+ * THIS PAGE CREATES NO WINDOW. The relay calls `win_create` and the window it gets is its own;
+ * `src/wm/winhost.mjs` builds a frame when the kernel says a process made one. The not-responding
+ * detector's proof is `www/m7.html`'s, because its fixture is a window with NO process reading it
+ * and that state is unreachable here. What is left is this milestone's own subject — a terminal in
+ * a real frame, echoing through a real pty, driven by real keys.
  */
 import { POLLIN, SIGINT, F_WIN, F_PTY_M } from '/src/abi.mjs'
 import { Win } from '/src/wm/window.mjs'
@@ -112,9 +111,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
  * Poll a predicate until it holds. Returns the ms waited, or -1 on timeout. A terminal that
  * stopped raises no error anywhere, so every wait here is bounded and reports.
  *
- * THE PREDICATE IS AWAITED, and it was not. A `Promise` is always truthy, so the first `async`
- * predicate passed to this — a check that the killed relay had released the device — returned
- * TRUE IMMEDIATELY and its clause passed without measuring anything. Awaiting is correct for a
+ * THE PREDICATE IS AWAITED. A `Promise` is always truthy, so an un-awaited async predicate reads
+ * as TRUE IMMEDIATELY and its clause passes without measuring anything. Awaiting is correct for a
  * synchronous predicate too, which is why there is one spelling and not two.
  */
 async function until (what, ms = 5000, step = 25) {
@@ -430,10 +428,9 @@ async function pEcho (boot) {
     return s
   } finally {
     /* THE FRAME GOES WITH THE KERNEL. Terminating the worker leaves a window that still takes
-     * keystrokes, still looks live, and has nothing behind it — which is how a reader came to
-     * report "I am unable to type into the terminals": every proof killed its own kernel and left
-     * its frame on the desktop. A dead terminal must not be indistinguishable from a working one,
-     * which is constraint 40's rule applied to the thing itself rather than to a check of it. */
+     * keystrokes, still looks live, and has nothing behind it, which reads as "I am unable to type
+     * into the terminals". A dead terminal must not be indistinguishable from a working one, which
+     * is constraint 40's rule applied to the thing itself rather than to a check of it. */
     for (const entry of [...s.host.frames.values()]) entry.win.destroy()
     /* REAP EVERY PROCESS BEFORE TERMINATING THE KERNEL. Terminating the kernel worker alone
      * ORPHANS its process workers, which `src/kernel/kernel.mjs`'s `shutdown` case exists for and
@@ -512,10 +509,9 @@ function pGeometry () {
     }))
     const r0 = win.barEl.getBoundingClientRect()
     drag('pointerdown', r0.left + 20, r0.top + 5)
-    /* WHAT `setPointerCapture` REFUSED, IF IT REFUSED. A drag that moves nothing used to be
-     * indistinguishable from a window that will not move; this was reported from a real browser
-     * as exactly that. The gesture records the error and the evidence carries it, so the next
-     * run names the cause instead of leaving it to be guessed. */
+    /* WHAT `setPointerCapture` REFUSED, IF IT REFUSED. A drag that moves nothing is otherwise
+     * indistinguishable from a window that will not move. The gesture records the error and the
+     * evidence carries it, so a run names the cause instead of leaving it to be guessed. */
     const captureError = (win.drag && win.drag.captureError) || ''
     drag('pointermove', r0.left + 60, r0.top + 35)
     drag('pointerup', r0.left + 60, r0.top + 35)
@@ -573,10 +569,10 @@ function pGeometry () {
 /**
  * Open one terminal and report, in detail, what it took to get there.
  *
- * EVERY STEP IS REPORTED, because "the terminal is not responding" has four possible causes and
- * the page used to distinguish none of them: the kernel did not come up, the mount the shell lives
- * on was refused, the relay was never spawned, or the relay is running and not reading. The last
- * one is the only genuine defect and it is the one a bare "not responding" caption cannot tell you.
+ * EVERY STEP IS REPORTED, because "the terminal is not responding" has four possible causes: the
+ * kernel did not come up, the mount the shell lives on was refused, the relay was never spawned, or
+ * the relay is running and not reading. The last one is the only genuine defect and it is the one a
+ * bare "not responding" caption cannot tell you.
  */
 async function liveOnly (boot) {
   say('live mode: one kernel, one window, one shell. No proofs.')

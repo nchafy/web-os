@@ -94,19 +94,17 @@ body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospac
  *      only BECAUSE the binding is on `code`: `Page.press` sends `key` and `code` as the same
  *      string, so the chord would arrive as `key: "Backquote"`, which no `key`-matching dispatcher
  *      would take. It is a file this slice does not own.
- *   2. THE WITHDRAWAL IS TWO READINGS AND THIS PAGE KEEPS BOTH, because the first one was RED and
- *      the second one explained why. Killing the publisher drew `reaped` out of the kernel and NO
- *      `win-destroy`: a window died on the last close of its DESCRIPTION, and `spawnChild`
- *      (`src/kernel/kernel.mjs`) inherits every fd into a child — window fds included — so a
- *      process with one living child was reaped with `refs` above zero and
- *      `src/kernel/files.mjs`'s `F_WIN.close`, the only thing that called `WinMgr.destroyTree`,
- *      never ran. The desktop spawns every program a reader starts, so ANY running program held
- *      its window, its rows and its tray icon. `WinMgr.reapPid` (`src/kernel/wins.mjs`), called
- *      from `teardown`, is what closed it: the windows a dying process CREATED go regardless of
- *      refs, which is constraint 14's "destroy windows" as a step of its own rather than a
- *      consequence of the fd walk. Both clauses are kept, because the second one is the only
- *      reading that would notice the fix being reverted to a refcount.
- *   3. `tray-outlives` HAS NO WORLD IN `src/wm/taskbar.mjs`, and the shipped shape is the reason:
+ *   2. THE WITHDRAWAL IS TWO READINGS AND THIS PAGE KEEPS BOTH: the kernel's `win-destroy` and the
+ *      shell's surviving row. A window must not die on the last close of its DESCRIPTION, because
+ *      `spawnChild` (`src/kernel/kernel.mjs`) inherits every fd into a child — window fds included
+ *      — so a process with one living child is reaped with `refs` above zero and
+ *      `src/kernel/files.mjs`'s `F_WIN.close` never reaches `WinMgr.destroyTree`. The desktop
+ *      spawns every program a reader starts, so that would leave ANY running program holding its
+ *      window, its rows and its tray icon. `WinMgr.reapPid` (`src/kernel/wins.mjs`), called from
+ *      `teardown`, destroys the windows a dying process CREATED regardless of refs: constraint 14's
+ *      "destroy windows" as a step of its own rather than a consequence of the fd walk. The second
+ *      clause is the only reading that would notice a revert to a refcount.
+ *   3. `tray-outlives` HAS NO WORLD IN `src/wm/taskbar.mjs`, and the real shape is the reason:
  *      `trayRows()` DERIVES the tray from `host.frames` every `sync`, so there is no withdrawal
  *      step to skip. A control that turns nothing verifies nothing (CLAUDE.md), so this page builds
  *      the world where the shell REMEMBERS its rows instead of deriving them — `?tray_outlives=1`
@@ -130,7 +128,7 @@ import {
 } from '/src/wm/chords.mjs'
 /* THE SHRINK FLOOR AND THE CHEVRON'S WIDTH, imported: the band proof's whole subject is the
  * overflow PAST that floor, and a page that wrote 42 would be asserting against a number the
- * stylesheet no longer uses. */
+ * stylesheet does not use. */
 import { TASK_BTN_MIN_W, BAND_CHEV_W, TASKBAR_H } from '/src/wm/aero.mjs'
 /* THE SESSION TREE'S ROOT, IMPORTED AND NEVER WRITTEN — `www/shell.mjs`'s own precedent. The pin
  * file and every fixture below live under it, and `/home/nchafy` spelled here would be the second
@@ -207,8 +205,7 @@ const ROOT = `${HOME_DIR}/m22`
  *  binding to import. A drift arrives as `thePinFileHoldsTheList` going red with the button still
  *  on the bar, which is the loud end of the two failure modes.
  *
- *  THE DIRECTORY IS NO LONGER RESTATED. It was `${HOME_DIR}/${PINS_LEAF}` while the file was a bare
- *  dotfile at the top of the home; it is `$XDG_CONFIG_HOME` now
+ *  THE DIRECTORY IS NOT RESTATED. It is `$XDG_CONFIG_HOME`
  *  (<http://specifications.freedesktop.org/basedir/latest/>), and `configPathFor` is the one place
  *  that path is built — imported here rather than spelled, because `~/.config` written out twice is
  *  how a page comes to read a file the program is not writing. */
@@ -285,9 +282,9 @@ const dpr = () => window.devicePixelRatio || 1
  *
  * THE TRAY PROOF IS A CLAIM ABOUT A KILL, and a kill is three messages: `reaped` for the process,
  * `win-destroy` for its windows, and `error` or `panic` for a kill that could not happen. Without
- * them, a tray icon that did not go looks identical to a message the kernel never received — which
- * is the first thing this page measured wrong, and `error: no such pid` is what it turned out to be
- * saying. `bootShell({tap})` registers this before the host's own listener.
+ * them, a tray icon that did not go looks identical to a message the kernel never received — and
+ * `error: no such pid` is a reading this page cannot otherwise reach. `bootShell({tap})` registers
+ * this before the host's own listener.
  */
 const KMSG = []
 const KMSG_KINDS = new Set(['reaped', 'win-destroy', 'error', 'panic', 'note'])
@@ -937,14 +934,11 @@ function accountOfEditor (row = {}) {
  * positive control for that reading, because the same `key` on a different `code` must arrive as a
  * byte.
  *
- * IT IS A SURFACED WINDOW NOW AND THE READING SURVIVED THE CHANGE, which is worth one sentence
- * because it could easily not have. `editor` used to echo into a TEXT window's transcript — a
- * string that only ever grows — and it now inserts at a caret and repaints. `screenOf` reads
- * `Surface.runs`, so a byte that arrived still lengthens the joined text (the document gained a
- * character) and a chord the shell took still leaves the LAST BATCH exactly as it was, because
- * nothing repaints. What would NOT survive is a clause reading a byte COUNT off the screen: an
- * insert in the middle of a line grows the drawn text by one character wherever it lands, and that
- * is all `screenGrew` is asked.
+ * THE WINDOW IS SURFACED AND `editor` INSERTS AT A CARET, so `screenOf` reads `Surface.runs`: a
+ * byte that arrived lengthens the joined text and a chord the shell took leaves the LAST BATCH
+ * exactly as it was, because nothing repaints. A clause reading a byte COUNT off the screen would
+ * NOT hold — an insert in the middle of a line grows the drawn text by one character wherever it
+ * lands, and that is all `screenGrew` is asked.
  */
 async function driveSwitch (k, host, shell) {
   const stackOf = async () => {
@@ -976,12 +970,12 @@ async function driveSwitch (k, host, shell) {
    * about a gesture that reached no handler. */
   /** THE WINDOWS THE CYCLE CAN REACH, as a predicate rather than as one excluded id.
    *
-   *  It was `id !== deskWin` with `deskWin` from `shell.desktopEntry()`, and M25 made that wrong by
-   *  giving the shell TWO windows: a `WROLE_DOCK` publishing the rows and a `WROLE_DESKTOP` drawing
-   *  the icons. `switchWindow` skips both — it tests `inWindowList`, which tests FOR `WROLE_NORMAL`
-   *  — so an expectation excluding only one of them owes a window the chord will never raise, and
-   *  every switch clause goes red against a working dispatcher. The predicate is imported from the
-   *  module that owns it so the page decides nothing about which windows are a reader's. */
+   *  The shell has TWO windows of its own — a `WROLE_DOCK` publishing the rows and a
+   *  `WROLE_DESKTOP` drawing the icons — and `switchWindow` skips both by testing `inWindowList`,
+   *  which tests FOR `WROLE_NORMAL`. An expectation excluding one id owes a window the chord will
+   *  never raise, and every switch clause goes red against a working dispatcher. The predicate is
+   *  imported from the module that owns it so the page decides nothing about which windows are a
+   *  reader's. */
   const switchable = (id) => inWindowList(host.get(id))
 
   const into = await framed(host, 'editor — ', null, 2000)
@@ -1017,8 +1011,8 @@ async function driveSwitch (k, host, shell) {
    * AND IT IS COMPUTED PER PRESS, because a RAISE RE-ORDERS THE STACK. Forward then reverse does
    * NOT return a reader to where they started, and that is a property of raising rather than a
    * defect in either direction — Windows 7 holds a transient order only while Alt is down, and this
-   * ABI has no held-chord state. The first version of this clause asserted the return and measured
-   * `4 -> 3 -> 2`, which is the order moving under it.
+   * ABI has no held-chord state. A clause asserting the return measures `4 -> 3 -> 2`, which is the
+   * order moving under it.
    */
   const owed = (stack, top, dir) => {
     const ids = stack.filter(switchable)
@@ -1157,10 +1151,10 @@ async function driveBand (k, host, shell) {
    * THE CHEVRONS GO FIRST, AND THE ORDER IS A MEASUREMENT RATHER THAN A PREFERENCE.
    *
    * Each chevron is DISABLED where it has nowhere to go, so each has to be pressed from a position
-   * where it is live: `next` from 0 and `prev` from somewhere past it. The first version of this
-   * proof wheeled first and then pressed `prev`, which under `band-clips` meant pressing a chevron
-   * that was correctly disabled at `scrollLeft: 0` — so a control scoped to the WHEEL turned two
-   * chevron clauses as well, and the scope the slice contract asks for was unreachable.
+   * where it is live: `next` from 0 and `prev` from somewhere past it. Wheeling first and then
+   * pressing `prev` means, under `band-clips`, pressing a chevron that is correctly disabled at
+   * `scrollLeft: 0` — so a control scoped to the WHEEL turns two chevron clauses as well, and the
+   * scope the slice contract asks for is unreachable.
    *
    * NO BRANCH ON THE POSITION, which would be a page deciding what to expect from the state the
    * control produced. Pressing `next` and then `prev` is live in BOTH worlds, because
@@ -1288,25 +1282,17 @@ async function driveTray (k, host, shell, heirs = []) {
   }
 
   /**
-   * THE KILL, IN TWO STEPS, AND THE SECOND ONE IS WHERE A DEFECT THIS PAGE FOUND USED TO LIVE.
+   * THE KILL, IN TWO STEPS, AND BOTH READINGS DISCRIMINATE.
    *
    * STEP 1 is the plan's sentence: kill the process that published the row. By PID, through the
    * page's own supervisor route — the same one the start menu's `Log off` row uses — so nothing is
-   * sent to the desktop's window and nothing is asked of the process.
+   * sent to the desktop's window and nothing is asked of the process. It must draw `win-destroy`
+   * out of the kernel, which is `WinMgr.reapPid` destroying the windows the dying process CREATED
+   * regardless of refs (constraint 14; the header's §2 carries why refs cannot carry this).
    *
-   * IT WAS NOT ENOUGH, AND `said` IS WHERE THAT WAS MEASURED: the kernel answered `reaped` and NO
-   * `win-destroy`. `src/kernel/kernel.mjs`'s `spawnChild` inherits EVERY fd of the caller into the
-   * child, window fds included, so the description's `refs` is 2 — and the fd walk in `teardown`
-   * only decrements, so `src/kernel/files.mjs`'s `F_WIN.close` never ran and `WinMgr.destroyTree`
-   * was never reached. The desktop spawns every program a reader starts, so ANY program running at
-   * the time held its window: the frame stayed, the rows stayed, and the tray icon outlived its
-   * process. `WinMgr.reapPid`, called from `teardown`, is the fix — constraint 14's "at
-   * `terminate()`: close fds, DESTROY WINDOWS, drop the taskbar button" as two steps and not one.
-   *
-   * STEP 2 IS KEPT, and it is now the discriminating reading rather than a way around the defect:
-   * the heirs hold descriptions on a window that is already gone, so killing them must leave the
-   * tray empty and the icon absent. A kernel that went back to trusting the last close would turn
-   * step 1 red and leave step 2 green, which is exactly the pair that located this in one run.
+   * STEP 2 kills the HEIRS, which hold descriptions on a window that is already gone, so the tray
+   * must be empty and the icon absent. A kernel that went back to trusting the last close turns
+   * step 1 red and leaves step 2 green, which is what makes the pair locate it.
    */
   const pid = desk.pid
   const deskWin = desk.id
@@ -1476,14 +1462,14 @@ function proofPins (load1, load2) {
    PROOF 2: THE SAVE — bytes in the file, read back through a fresh `open`.
 
    `docs/PLAN-SHELL.md` §M22: "`editor`'s save writes bytes to the file, read back through a fresh
-   `open`." And the defect it retires is named at `src/bin/editor.mjs:25`: the save wrote `[saved]`
-   to the WINDOW fd, so a reader was told their edit was saved and it was not.
+   `open`." The world it refuses is `[saved]` written to the WINDOW fd — a reader told their edit was
+   saved when it was not (`src/bin/editor.mjs:25`).
 
    SO EVERY BYTE FIGURE HERE COMES OUT OF A SEPARATE PROCESS. `commitSave` re-reads through its own
    fresh `open` before it reports — that is the program's clause — and `wc` and `grep` out of
    processes that were not alive when the write happened are the page's. `--save-to-window-fd` leaves
    the editor's own screen, the dialog, the cascade and the reported COUNT identical and moves only
-   these readings, which is exactly how the defect shipped.
+   these readings.
    ============================================================================================= */
 function proofSave (run, ro) {
   const save = {
@@ -1670,10 +1656,10 @@ function proofSwitch (run) {
    * on its own is satisfied by a switcher that picks at random, and the two chords differ by
    * nothing but their direction.
    *
-   * NOT "AND BACK", AND THE FIRST VERSION OF THIS CLAUSE SAID SO AND MEASURED `4 -> 3 -> 2`: a
-   * raise re-orders the stack, so the reverse chord steps up the NEW order rather than returning a
-   * reader to where they were. Windows 7 holds a transient order while Alt is down and this ABI has
-   * no held-chord state, so that is a property of raising and not a defect in a direction. */
+   * NOT "AND BACK", MEASURED AS `4 -> 3 -> 2`: a raise re-orders the stack, so the reverse chord
+   * steps up the NEW order rather than returning a reader to where they were. Windows 7 holds a
+   * transient order while Alt is down and this ABI has no held-chord state, so that is a property
+   * of raising and not a defect in a direction. */
   sw.theForwardChordSwitched = run.forward.topmost !== (run.before.counts.topmost | 0)
     && run.forward.topmost === run.forward.owed
     && run.forward.owed > 0
@@ -1740,29 +1726,22 @@ function proofSwitch (run) {
   sw.theSlotChordIsTheOneTheTablePublishes = slotChord(1).label === 'Alt+1'
     && run.table.slots === SELECT_SLOTS && run.table.rows === 2 + SELECT_SLOTS
 
-  /* AND EVERY ONE OF THESE KEYS WAS SYNTHETIC, said rather than claimed otherwise (header note 1).
-   * SIX DISPATCHES, SIX SYNTHETIC KEYS AND NO TRUSTED ONE: `scripts/cdp.py` carries no virtual key
-   * code for `Backquote` or a digit, so the arrival is `bench/m22-switch/probe.py`'s clause in both
-   * engines and the binding is this one. A difference and not a total, because every pointer
-   * gesture on this page is real and the counters are cumulative. */
-  /* READ OFF THE SHELL AND NOT OFF `host.keyCounts()`, because those two cannot both be true.
-   * `keyCounts()` sums what reached a WINDOW's widget, and `theTakenChordsNeverReachedTheProgram`
-   * above asserts a bound chord reaches no window at all — so a clause wanting the same six keys in
-   * `keyCounts` was asking the dispatcher to both consume them and not consume them. Measured: with
-   * the dispatcher wired, `keyCounts().synthetic` moves by 0 on a chord and the five switch clauses
-   * go green. The counter now lives where the consumer lives, and the question it answers is
-   * unchanged — a synthetic key must not pass for a reader's own. */
-  /* FOUR TO THE SHELL AND TWO TO THE PROGRAM, which is a sharper reading than the six this clause
-   * first asked for. Six chords are dispatched, but only FOUR are bound — `wrongCode` and
-   * `superset` exist precisely to assert that the wrong physical key and a modifier superset do
-   * NOTHING, and the dispatcher counts only what it takes. So the split IS the claim: the shell
-   * took the four bound ones and never the other two, and the two unbound ones reached a window's
-   * widget, which `theWrongPhysicalKeyReachedTheProgramInstead` reads from the other end.
+  /* EVERY ONE OF THESE KEYS IS SYNTHETIC, said rather than claimed otherwise (header note 1).
+   * `scripts/cdp.py` carries no virtual key code for `Backquote` or a digit, so the ARRIVAL is
+   * `bench/m22-switch/probe.py`'s clause in both engines and the BINDING is this one. Differences
+   * and not totals, because every pointer gesture on this page is real and the counters accumulate.
    *
-   * It was `keyCounts().synthetic + 6` against `host.keyCounts()`, and that could not hold once a
-   * dispatcher existed: `keyCounts` sums what reached a WINDOW, and a taken chord reaches none. The
-   * question is unchanged — a synthetic key must not pass for a reader's own — and both halves of
-   * it are now asserted at the layer that saw the key. */
+   * FOUR TO THE SHELL AND TWO TO THE PROGRAM, AND THE SPLIT IS THE CLAIM. Six chords are
+   * dispatched and only FOUR are bound — `wrongCode` and `superset` exist to assert that the wrong
+   * physical key and a modifier superset do NOTHING — so the shell takes four and the other two
+   * reach a window's widget, which `theWrongPhysicalKeyReachedTheProgramInstead` reads from the
+   * other end.
+   *
+   * THE CHORD COUNTS COME OFF THE SHELL AND NEVER OFF `host.keyCounts()`. That counter sums what
+   * reached a WINDOW's widget, and `theTakenChordsNeverReachedTheProgram` above asserts a bound
+   * chord reaches no window at all — measured, `keyCounts().synthetic` moves by 0 on a taken chord.
+   * Each half is asserted at the layer that saw the key, and the question is one: a synthetic key
+   * must not pass for a reader's own. */
   sw.theChordsWereSyntheticAndSaidSo =
     run.after.syntheticChords === run.before.counts.syntheticChords + 4
     && run.after.trustedChords === run.before.counts.trustedChords
@@ -2003,8 +1982,8 @@ function proofTray (run) {
    * process have different addresses and the same picture. `win-destroy` is the discriminator: with
    * it, the kernel tore the window down and what is still drawing a row is the SHELL; without it,
    * teardown did not destroy a window the dying process created. A note that asserted one cause
-   * would be wrong in the other world — this page shipped exactly that note and `--negative
-   * tray-outlives` printed it claiming "no win-destroy" beside a log containing one. */
+   * would be wrong in the other world: under `--negative tray-outlives` it claims "no
+   * win-destroy" beside a log containing one. */
   if (!tray.theIconWentWhenItsOwnProcessDied) {
     const said = JSON.stringify(run.saidOfOwner.map((m) => m.t))
     globalThis.M22.notes.push(tray.theKernelDestroyedItsWindowsToo
@@ -2243,7 +2222,7 @@ async function loadTwo () {
   }
 
   /* THE TRAY CONTROL, ARMED HERE AND NOWHERE ELSE (header note 3). `trayRows` is DERIVED from
-   * `host.frames` every `sync`, so the shipped shell has no withdrawal step to skip — and a control
+   * `host.frames` every `sync`, so the real shell has no withdrawal step to skip — and a control
    * that turns nothing verifies nothing. This is the defect written where it would live: a shell
    * that REMEMBERS its rows. The page is the supervisor and this is the shell the page built. */
   if (CFG.trayOutlives) {
@@ -2329,16 +2308,13 @@ async function main () {
   }
   await loadTwo()
 }
-/* THE ENTRY POINT RUNS AT THE BOTTOM OF THIS MODULE, and that is not a style choice (constraint
- * 301).
- *
- * `main()` is called synchronously and on the BARE URL it reaches `live()` before the first
- * `await` — so an entry point above `LIVE_PROGRAMS` hands `stageDesktop` an object literal that
- * reads that `const` while it is still in its temporal dead zone:
- * `Cannot access 'LIVE_PROGRAMS' before initialization`, in BOTH engines. That is M17's bill, paid
- * once: the registered suite loads `?proofs=1`, whose branch of `main()` touches nothing live until
- * long after the module has evaluated, so the thing a reader opens was the one path with no check
- * on it at all. */
+/* THE ENTRY POINT IS BELOW EVERY DECLARATION, which is the only position in which it cannot be in a
+ * temporal dead zone (constraint 301). `main()` is called synchronously and on the BARE URL reaches
+ * `live()` before the first `await`, so an entry point above `LIVE_PROGRAMS` hands `stageDesktop` an
+ * object literal that reads that `const` too early:
+ * `Cannot access 'LIVE_PROGRAMS' before initialization`, in BOTH engines — while the suite, which
+ * loads `?proofs=1`, stays green. `node --check` parses and does not execute, so
+ * `scripts/check_pages.py` cannot catch it (constraint 288). */
 if (requireIsolation(globalThis.M22, say, out)) {
   main().catch((e) => {
     globalThis.M22.state = 'error'
