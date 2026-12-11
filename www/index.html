@@ -34,11 +34,12 @@
   :where(#log) { color: #7d8da0; }
   #log { white-space: pre-wrap; margin: 1.5rem 0 0; }
 
-  /* LIVE: THE DESKTOP IS THE PAGE. The page at the obvious URL is the PRODUCT and a reader must
-     see it first (constraint 283), so the preflight becomes a one-line disclosure strip at the
-     bottom and the desktop takes the rest of the viewport. The strip STAYS, closed, because a
-     second engine gives no other channel than a log the page printed itself (CLAUDE.md's
-     second-engine rule) and because the refusal path renders into the same element. */
+  /* LIVE: THE DESKTOP IS THE PAGE, AND IT IS THE WHOLE PAGE. The page at the obvious URL is the
+     PRODUCT (constraint 283), so the desktop takes the viewport and the preflight is not on it at
+     all — the rule below hides the closed panel. The ELEMENT stays, and these rules with it,
+     because the refusal path and the error path both render into it and both make it `open`
+     again, and because a second engine gives no other channel than a log the page printed itself
+     (CLAUDE.md's second-engine rule). */
   body.live { display: flex; flex-direction: column; height: 100vh; min-height: 0;
               align-items: stretch; overflow: hidden; }
   body.live #desktop { display: block; flex: 1 1 auto; min-height: 0; }
@@ -46,6 +47,29 @@
                     border-top: 1px solid #1b2430; background: #070b10; }
   body.live #diag > summary { cursor: pointer; padding: 4px 10px; color: #7d8da0;
                               font-size: 12px; }
+  /* THE PRODUCT DOES NOT SHOW THE PANEL, AND THE ELEMENT IS STILL THERE. The owner's words are
+     "we should get rid of the diagnostics at the bottom as well for the final product", and
+     DELETING it is the one thing that cannot be done: `out`/`say` write into `#log`,
+     `requireIsolation` renders the refusal there, and `scripts/check.py`'s check_boot reads
+     `#checks`' rows and their painted colours. A removed element takes the harness's own channel
+     away (constraint 283's division, which `?proofs=1` already makes for www/m14.html).
+
+     `:not([open])` AND NOT A CLASS, A QUERY PARAMETER OR A `hidden` ATTRIBUTE, and each of those
+     was available:
+       * a query parameter is barred — `check_landing` asserts `and no query parameter can select
+         a mode` by counting this page's `URLSearchParams`, which is zero and must stay zero;
+       * a new class would be a second piece of state meaning what `open` already means;
+       * `[hidden]` would have to be set and cleared by script in three places.
+     The page ALREADY collapses the panel before the kernel boots (`diag.open = false`, below) and
+     ALREADY reopens it when the desktop fails to arrive (`diag.open = true` in the catch), so this
+     rule needs no new line of script and the error path recovers for free: a collapsed strip over
+     a desktop that never came up is a blank screen, and that is the case the reopen exists for.
+     A harness sets `.open = true` and reads it.
+
+     `display: none` AND NOT `visibility`/`height: 0`: the strip is a flex item, so anything that
+     left a box would take height off `#desktop` — which is what the taskbar reserves out of and
+     what every frame is clamped into. */
+  body.live #diag:not([open]) { display: none; }
   body.live #diag-body { padding: 0 10px 10px; }
   body.live h1 { margin: 10px 0 .75rem; }
 </style>
@@ -244,9 +268,13 @@ async function live () {
   /* Every page-side control, OFF. The product is the world with no control armed, and the four
    * setters are module-level state in this realm — naming them all is the only way to say so. */
   shell.applyControls({})
-  /* COLLAPSED BEFORE THE KERNEL BOOTS. `stageDesktop` adds `liveClass` and then measures: the
-   * desktop's height is what the taskbar reserves its strip out of and what every frame is
-   * clamped into, so this panel must already be its live size (M13's `WinHost.relayout` lesson). */
+  /* CLOSED BEFORE THE KERNEL BOOTS, AND CLOSED IS WHAT HIDES IT. `body.live #diag:not([open])`
+   * is `display: none`, so this one line is also what takes the panel off the product — and it
+   * has to happen HERE rather than after staging: `stageDesktop` adds `liveClass` and then
+   * measures, and the desktop's height is what the taskbar reserves its strip out of and what
+   * every frame is clamped into, so the panel must already be its live size (zero) before the
+   * measurement (M13's `WinHost.relayout` lesson). The catch above sets it back to `true`, which
+   * is what puts a failure back on screen. */
   diag.open = false
   say('desktop: staged by /www/shell.mjs, which is what every page\'s live mode imports.')
   await shell.stageDesktop({

@@ -4014,3 +4014,29 @@ are SwiftShader at 60 Hz, not Aero**, and are quoted only as ratios at equal are
     3 on a loaded machine). **All three are load-shaped and all three pass alone**, so a single red
     in a full sweep is not evidence about the tree until the check is re-run by itself — which is
     `docs/PRACTICES.md` P8's rule, and these are its three live signatures.
+
+343. **A PUBLISH MANIFEST DERIVED FROM IMPORTS SHIPS A HALF-PRODUCT THAT BOOTS, AND ONLY A CHECK
+    THAT BOOTS THE ASSEMBLED BYTES CAN SEE IT.** `www/index.html` names exactly one absolute path,
+    `/www/shell.mjs`, so a static scan of the page's module graph reaches `www/` and `src/` and
+    stops. **But the kernel fetches by URL at RUN TIME**, and `BENCH_ENTRIES` in
+    `src/kernel/providerfs.mjs` maps four `bench/*/program.mjs` files into `/bench`, mounted
+    whenever `cfg.bench === 1` — which `www/shell.mjs`'s `bootShell` passes for the landing desktop.
+    Those four files are OS filesystem content and not harness, however their path reads.
+    **Measured 2026-12-11 with those rows omitted from the manifest**: the site reported
+    `phase: live`, `errors: []`, drew its icons, and `/proc/mounts` came back ONE MOUNT SHORT —
+    `/bench` absent, nothing refused anywhere, no console error. A reader would meet a desktop that
+    works until they look for something that is not there.
+    So a publish manifest MUST name the run-time rows, and it MUST derive them from
+    `providerfs.mjs` rather than restate them — `scripts/publish.py`'s `PROVIDER_MANIFEST` parses
+    all 62 `path:` rows by regex and refuses an empty parse. The gate is
+    `bench/m30-endpoint/probe.py`'s `theKernelMountedEveryTreeItAdds`, and
+    `scripts/publish.py --omit providers` is the world: **16 of 17, moving exactly that one clause
+    while every other clause including the desktop's own icons stays green.** That narrowness IS the
+    finding — every reading short of booting the assembled directory calls this site shippable.
+    **Three defects in the publisher itself were found by RUNNING its refusal paths, not reading
+    them**: `shutil.rmtree` on an arbitrary `--out` (a planted `precious.txt` is what proved the
+    guard), a leak branch made unreachable because `md` and `js` were missing from the reference
+    extension set, and — once that was widened — a second unfetched reference the first draft could
+    not see. The two remaining unfetched references are attack fixtures for capabilities
+    `src/libos/lockdown.mjs` deletes, and each allowance carries a GUARD needle in that file so it
+    expires loudly rather than becoming a stale exemption.

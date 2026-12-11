@@ -1,0 +1,424 @@
+#!/usr/bin/env python3
+"""Assemble the PRODUCT: one directory whose root is the operating system and which holds nothing
+else.
+
+    scripts/publish.py                      # -> build/publish
+    scripts/publish.py --out /tmp/site      # ...somewhere else
+    scripts/publish.py --omit src           # a control: the page must then fail to boot
+    scripts/publish.py --json               # the manifest and the verdict, machine-readable
+
+THIS IS NOT A BUILD STEP, and `CLAUDE.md`'s "no dependencies, no build step, no framework" is
+intact. Nothing is compiled, bundled, minified, transpiled or rewritten: every file is copied
+BYTE FOR BYTE (`theServedBytesAreTheRepoBytes` in `bench/m30-endpoint/probe.py` asserts it), no
+path inside any file is edited, and development still serves the repository root exactly as it did
+— `scripts/serve.py`'s `--root` default is unchanged and must stay `REPO`, because `www/m0.html`
+imports `/src/abi.mjs` and `/bench/...` and cannot be served from `./www` (constraint 341(a)).
+What this script does is SELECT, which is the one operation a static host does not offer.
+
+WHY ASSEMBLY, MEASURED. A static host serves whatever directory it is pointed at and has no
+per-file exclusion, so the only way to serve ONLY the OS is for the directory to contain only the
+OS, and neither existing directory is that:
+
+  publish root = the repository   `/` is a directory listing, and `docs/`, `bench/`, `mockups/`,
+                                  `scripts/` and every `.md` are publicly fetchable.
+  publish root = `www/`           `/` IS the OS, and `/src/abi.mjs` 404s, because `src/` is above
+                                  `www/`. The page says so itself (www/index.html's `live()`).
+
+THE CLOSURE CANNOT BE DERIVED FROM IMPORTS ALONE, and that is the trap this file exists to avoid.
+A static scan from `www/index.html` reaches `www/` and `src/` and stops. The running kernel also
+fetches by URL at run time:
+
+  * `/src/kernel/kernel.mjs` as a Worker (www/pagekernel.mjs), `/src/libos/process.mjs` as every
+    process's Worker (`RUNTIME_URL`, src/kernel/kernel.mjs);
+  * every `path:` row of `USR_ENTRIES`, `ETC_ENTRIES` and `BENCH_ENTRIES`
+    (src/kernel/providerfs.mjs), turned into a URL by `urlFor("local", path)` — which is the
+    `local` provider's `/{path}` template (src/kernel/providers.mjs);
+  * `/src/libos/` as a PREFIX, because that is where the process realm's CSP is delivered
+    (scripts/serve.py's `PROCESS_REALM_PREFIX`) and what `PROGRAM_IMPORTS` allows
+    (src/kernel/exec.mjs).
+
+Four of those `path:` rows are under `bench/` — `BENCH_ENTRIES` — and `www/shell.mjs`'s `bootShell`
+passes `bench: 1` for every page it stages, the landing desktop included. So `/bench` is a mount
+of the product, `ls /` lists it, and `scripts/check.py`'s `check_landing` asserts it. A manifest
+without them still BOOTS: the kernel records `/bench not mounted` and carries on, which is exactly
+the silent half-product a static scan would have shipped. `--omit providers` is that world, and
+`bench/m30-endpoint/probe.py`'s `theKernelMountedEveryTreeItAdds` is the clause that sees it.
+
+So the provider rows are DERIVED from `src/kernel/providerfs.mjs` rather than listed here. A row a
+later milestone adds is published without this file being edited, and a row whose file is missing
+REFUSES the whole assembly rather than shrinking the manifest to what it understood — the rule
+`check_landing`'s own derivations follow.
+
+`_headers` IS GENERATED, NEVER WRITTEN. `scripts/serve.py`'s `ISOLATION_HEADERS` is the one
+definition of the pair and `scripts/check.py` imports it in four places; a hand-written `_headers`
+beside it is the second copy constraint 341(b) is about. It sits at the publish directory's OWN
+ROOT because that is where Cloudflare Pages and Netlify read it, and the placement is unambiguous
+for the reason 341(a) says it was not: the product root and the served root are now one directory.
+NOTE WHAT IS STILL OWED — `serve.py` does not READ this file, so the two agree by DERIVATION and
+not by reading one artifact. 341 is half closed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import pathlib
+import re
+import shutil
+import sys
+
+HERE = pathlib.Path(__file__).resolve()
+REPO = HERE.parent.parent
+sys.path.insert(0, str(HERE.parent))
+
+import serve as serve_mod  # noqa: E402  (scripts/ is on the path above)
+
+# ======================================================================================
+# THE MANIFEST, AS DATA. Four parts, each a named root `--omit` can take away.
+# ======================================================================================
+
+#: The product's one document. Copied to the publish root as `index.html`, UNCHANGED: it names
+#: exactly one absolute path of its own, `'/www/shell.mjs'` (www/index.html:230), which is present
+#: under `www/` in the assembled tree — so serving it from `/` needs no path edit and no host
+#: rewrite rule. Both alternatives were available and this is the one with nothing to go stale.
+PAGE = "www/index.html"
+
+#: WHERE THE PAGE LANDS. The root, and only the root: there is deliberately no `www/index.html` in
+#: the publish tree, so the product has exactly ONE document and `/www/` is not a second address
+#: for it. `onlyOneDocumentIsPublished` is the clause.
+PAGE_AS = "index.html"
+
+#: WHOLE TREES. `src/` is the operating system — the ABI, the filesystem codecs, the kernel, the
+#: libos, the window manager, the programs in `/usr/bin` and the data `/usr` mounts — and all of it
+#: is reached by URL at run time. `www/` is NOT a tree here: it is the closure of `PAGE` (below),
+#: because the twenty-nine milestone proof pages under it are the harness and not the product.
+TREES = ("src",)
+
+#: Suffixes no tree copy publishes. Prose is not the product; `src/README.md` is the only hit today
+#: and `noMarkdownIsPublished` is the clause.
+TREE_SKIP_SUFFIXES = (".md",)
+
+#: WHERE THE RUN-TIME-ONLY PATHS ARE DECLARED. Parsed for every `path:` row, which is the three
+#: provider manifests at once: a fourth added later needs no edit here.
+PROVIDER_MANIFEST = "src/kernel/providerfs.mjs"
+
+#: The file the deployed origin reads for response headers, and its one rule — every path.
+HEADERS_AS = "_headers"
+HEADERS_RULE = "/*"
+
+#: Roots `--omit` understands, each a control rather than an option.
+OMITTABLE = ("page", "src", "providers", "headers")
+
+#: Prefixes a published file must not reference. A reference here is a LEAK — the product naming a
+#: file only the repository has — and is reported separately from a DANGLING one, because the two
+#: are different mistakes: a leak means the manifest is too narrow for the code, a dangling
+#: reference means the code names something nothing has.
+NON_PRODUCT_PREFIXES = ("docs/", "scripts/", "mockups/")
+
+#: WHAT A SCANNED REFERENCE LOOKS LIKE. A leading slash is required, which is what separates a URL
+#: this server must answer from a path INSIDE the OS's own filesystem — `/usr/bin/ls` and
+#: `/home/nchafy` are not files of this repository and must not be looked for.
+#:
+#: `md` AND `py` ARE IN THE SET BECAUSE THE LEAK BRANCH IS WHAT NEEDS THEM, and they were missing
+#: from the first draft — a planted `"/docs/CONSTRAINTS.md"` was not matched at all, so the leak
+#: half of `verify` was unreachable and would have reported clean over any prose reference a
+#: program acquired. Found by running the branch rather than by reading it.
+REF = re.compile(
+    r"/(?:www|src|bench|mockups|docs|scripts)/"
+    r"[A-Za-z0-9_./-]+\.(?:mjs|js|html|png|rgba|txt|json|deb|desktop|wasm|css|py|md)")
+
+#: Text this scan reads. A `.png` names nothing.
+SCANNED_SUFFIXES = (".mjs", ".html")
+
+#: THE ONE REFERENCE THE PRODUCT MAY CARRY TO A FILE IT DOES NOT PUBLISH, AND IT CARRIES A GUARD
+#: SO IT CANNOT BECOME A STALE ALLOWANCE.
+#:
+#: `bench/m6-realm/program.mjs` is a mounted provider row (`BENCH_ENTRIES`), so it IS published —
+#: and inside it the `sharedWorker` row is an ATTACK that must be refused: `src/libos/lockdown.mjs`
+#: deletes `SharedWorker` from a process realm, so the constructor throws and the URL is never
+#: fetched. Publishing the fixture would be publishing a target for a capability that does not
+#: exist; leaving it out is correct and the dangling reference is the shape of the refusal.
+#:
+#: `guard` IS WHAT RETIRES THE ROW. If `SharedWorker` ever stops being stripped, the constructor
+#: reaches the network, the 404 becomes a real defect, and this assembly REFUSES — which is the
+#: difference between a reasoned exemption and `KNOWN_RED` left in a file nobody re-reads.
+#: THE SECOND ROW WAS FOUND BY WIDENING `REF`, NOT BY READING THE FILE: `csp-classic.js` is the
+#: `importScripts` attack and was invisible while `js` was missing from the extension set. Two rows
+#: in one file, both the same shape, and the first draft saw one of them.
+UNFETCHED = (
+    {"ref": "/bench/m6-realm/csp-shared.mjs",
+     "why": "an attack fixture for a SharedWorker a process realm cannot construct",
+     "guard": ("src/libos/lockdown.mjs", '"SharedWorker"')},
+    {"ref": "/bench/m6-realm/csp-classic.js",
+     "why": "an attack fixture for an importScripts a process realm does not have",
+     "guard": ("src/libos/lockdown.mjs", '"importScripts"')},
+)
+
+
+class Refused(SystemExit):
+    """The assembly refused, naming what it could not resolve. Never a partial publish."""
+
+    def __init__(self, why: str) -> None:
+        super().__init__("publish.py: %s" % why)
+
+
+def provider_rows(text: str) -> tuple[str, ...]:
+    """Every `path:` row of the provider manifests, in file order, de-duplicated.
+
+    REFUSES AN EMPTY RESULT. A regex that stops matching because the manifest was rewritten would
+    otherwise publish a tree with no programs in it and report success — `check_landing`'s
+    `_landing_facts` refuses the same way, for the same reason.
+    """
+    rows = tuple(dict.fromkeys(re.findall(r'path:\s*"([^"]+)"', text)))
+    if not rows:
+        raise Refused(
+            "%s holds no `path: \"...\"` rows, so the run-time manifest could not be derived. "
+            "The provider manifests moved or were rewritten; fix this parse rather than "
+            "publishing a tree with no /usr in it." % PROVIDER_MANIFEST)
+    return rows
+
+
+def page_closure(entry: str) -> tuple[str, ...]:
+    """`entry` and every file under `www/` it transitively names, by absolute URL.
+
+    The `/src/...` references it finds are deliberately NOT returned: `src/` is a whole tree in
+    `TREES`, and a closure that also listed its own members would be two answers to one question.
+    """
+    seen: dict[str, None] = {}
+    todo = [entry]
+    while todo:
+        rel = todo.pop()
+        if rel in seen:
+            continue
+        seen[rel] = None
+        path = REPO / rel
+        if not path.is_file():
+            raise Refused("%s is named by the product's page closure and is not a file" % rel)
+        if path.suffix not in SCANNED_SUFFIXES:
+            continue
+        for hit in REF.findall(path.read_text(encoding="utf-8", errors="replace")):
+            ref = hit.lstrip("/")
+            if ref.startswith("www/") and ref not in seen:
+                todo.append(ref)
+    return tuple(sorted(seen))
+
+
+def tree_files(root: str) -> tuple[str, ...]:
+    """Every publishable file under `root`, relative to the repo. Dot-prefixed names and
+    `TREE_SKIP_SUFFIXES` are left behind — `scripts/serve.py` 404s the first already, and the
+    deployed host would not."""
+    base = REPO / root
+    if not base.is_dir():
+        raise Refused("%s is in TREES and is not a directory" % root)
+    out = []
+    for path in sorted(base.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(REPO)
+        if any(part.startswith(".") for part in rel.parts):
+            continue
+        if path.suffix in TREE_SKIP_SUFFIXES:
+            continue
+        out.append(str(rel))
+    return tuple(out)
+
+
+def headers_text() -> str:
+    """`_headers`, DERIVED from `scripts/serve.py`'s `ISOLATION_HEADERS` and never written out."""
+    lines = [HEADERS_RULE]
+    lines += ["  %s: %s" % pair for pair in serve_mod.ISOLATION_HEADERS]
+    return "\n".join(lines) + "\n"
+
+
+def manifest(omit: tuple[str, ...]) -> dict:
+    """What this run publishes: `{dest: source}` plus the generated files, with the omissions."""
+    files: dict[str, str] = {}
+    rows: dict[str, tuple[str, ...]] = {}
+
+    if "page" not in omit:
+        closure = page_closure(PAGE)
+        rows["page"] = closure
+        files[PAGE_AS] = PAGE
+        for rel in closure:
+            if rel != PAGE:
+                files[rel] = rel
+
+    for root in TREES:
+        if root in omit:
+            rows[root] = ()
+            continue
+        got = tree_files(root)
+        rows[root] = got
+        for rel in got:
+            files[rel] = rel
+
+    if "providers" not in omit:
+        text = (REPO / PROVIDER_MANIFEST).read_text(encoding="utf-8")
+        got = provider_rows(text)
+        rows["providers"] = got
+        missing = [rel for rel in got if not (REPO / rel).is_file()]
+        if missing:
+            raise Refused(
+                "%d provider manifest row(s) name a file that is not in the tree: %s. The OS would "
+                "fetch them at boot, so the manifest is wrong or the files are gone — this is not "
+                "shrinkable to what resolved." % (len(missing), ", ".join(missing[:6])))
+        for rel in got:
+            files[rel] = rel
+    else:
+        rows["providers"] = ()
+
+    generated: dict[str, str] = {}
+    if "headers" not in omit:
+        generated[HEADERS_AS] = headers_text()
+
+    return {"files": files, "generated": generated, "rows": rows, "omitted": list(omit)}
+
+
+def verify(out: pathlib.Path) -> list[dict]:
+    """Every absolute reference in the published text, scored against the published tree.
+
+    THE STATIC HALF ONLY, and saying so is the point. This cannot see a provider row, a Worker URL
+    built from a constant, or anything the kernel fetches by a name it computes — which is why
+    `bench/m30-endpoint/probe.py` BOOTS the assembled directory instead of trusting this.
+    """
+    allowed = set()
+    for row in UNFETCHED:
+        rel, needle = row["guard"]
+        text = (REPO / rel).read_text(encoding="utf-8", errors="replace")
+        if needle not in text:
+            raise Refused(
+                "%s no longer contains %s, so the UNFETCHED allowance for %s has expired: that "
+                "reference would now be fetched and would 404. Publish the file or remove the "
+                "reference — do not widen this allowance." % (rel, needle, row["ref"]))
+        allowed.add(row["ref"])
+
+    bad = []
+    for path in sorted(out.rglob("*")):
+        if not path.is_file() or path.suffix not in SCANNED_SUFFIXES:
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for num, line in enumerate(text.splitlines(), 1):
+            for hit in REF.findall(line):
+                ref = hit.lstrip("/")
+                if hit in allowed:
+                    continue
+                if ref.startswith(NON_PRODUCT_PREFIXES):
+                    bad.append({"kind": "leak", "ref": hit,
+                                "in": str(path.relative_to(out)), "line": num})
+                elif not (out / ref).is_file():
+                    bad.append({"kind": "dangling", "ref": hit,
+                                "in": str(path.relative_to(out)), "line": num})
+    return bad
+
+
+def reusable(out: pathlib.Path) -> bool:
+    """May this script delete `out`? Only if it is empty, or is something this script wrote.
+
+    THE MARKER IS THE PAGE AND THE HEADERS, AND THIS GUARD IS A DEFECT FOUND IN THIS FILE BY
+    READING IT BACK. The first draft called `shutil.rmtree(out)` on whatever `--out` named, with
+    only the repository's own directory names refused — so `--out ~/Documents` would have deleted
+    a reader's documents to make room for a web page. A publish directory must be replaced and
+    never merged (a file dropped from the manifest would otherwise still be served), and those two
+    requirements meet exactly here: replace what this wrote, refuse everything else.
+    """
+    if not out.exists():
+        return True
+    if not out.is_dir():
+        return False
+    if not any(out.iterdir()):
+        return True
+    # EITHER MARKER AND NOT BOTH, because `--omit` can take one of them away: a second
+    # `--omit headers` run would otherwise refuse the directory its own first run produced.
+    return (out / PAGE_AS).is_file() or (out / HEADERS_AS).is_file()
+
+
+def publish(out: pathlib.Path, omit: tuple[str, ...]) -> dict:
+    plan = manifest(omit)
+    if not reusable(out):
+        raise Refused(
+            "%s is not empty and does not look like a publish directory (no %s beside a %s), so "
+            "it will not be replaced. Point --out at a new or previously published directory."
+            % (out, PAGE_AS, HEADERS_AS))
+
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+    for dest, src in sorted(plan["files"].items()):
+        target = out / dest
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(REPO / src, target)
+    for dest, text in sorted(plan["generated"].items()):
+        (out / dest).write_text(text, encoding="utf-8")
+
+    published = sorted(str(p.relative_to(out)) for p in out.rglob("*") if p.is_file())
+    docs = [rel for rel in published if rel.endswith(".html")]
+    report = {
+        "out": str(out),
+        "omitted": list(omit),
+        "files": len(published),
+        "bytes": sum((out / rel).stat().st_size for rel in published),
+        "documents": docs,
+        "markdown": [rel for rel in published if rel.endswith(".md")],
+        "rows": {name: len(got) for name, got in plan["rows"].items()},
+        "generated": sorted(plan["generated"]),
+        "page": {"from": PAGE, "to": PAGE_AS},
+        "pageClosure": list(plan["rows"].get("page", ())),
+        "providerRows": list(plan["rows"].get("providers", ())),
+        "trees": {root: len(plan["rows"].get(root, ())) for root in TREES},
+        "unresolved": verify(out),
+    }
+    return report
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument(
+        "--out", default=str(REPO / "build" / "publish"),
+        help="the publish directory. Replaced, never merged. The default is under `build/`, which "
+             "`.gitignore` already ignores, so an assembled product is never committed.")
+    ap.add_argument(
+        "--omit", action="append", default=[], choices=OMITTABLE, metavar="ROOT",
+        help="leave a manifest root out, to prove a gate fails without it. One of: %s. This is "
+             "`serve.py --no-isolation`'s role, not an option a product build uses."
+             % ", ".join(OMITTABLE))
+    ap.add_argument("--json", action="store_true", help="print the report as JSON and nothing else")
+    args = ap.parse_args(argv)
+
+    out = pathlib.Path(args.out).resolve()
+    if out == REPO or REPO in out.parents and out.name in ("src", "www", "bench", "docs",
+                                                           "scripts", "mockups"):
+        print("publish.py: refusing to write the product over %s" % out, file=sys.stderr)
+        return 2
+    report = publish(out, tuple(dict.fromkeys(args.omit)))
+
+    if args.json:
+        print(json.dumps(report, indent=2, sort_keys=True))
+    else:
+        print("publish.py: %s" % report["out"])
+        print("publish.py: %d files, %.1f MiB, %d document(s): %s"
+              % (report["files"], report["bytes"] / (1 << 20),
+                 len(report["documents"]), ", ".join(report["documents"]) or "none"))
+        print("publish.py:   page      %s -> /%s (%d file(s) under www/)"
+              % (PAGE, PAGE_AS, len(report["pageClosure"])))
+        for root, count in report["trees"].items():
+            print("publish.py:   tree      %s/ (%d file(s))" % (root, count))
+        print("publish.py:   providers %d row(s) derived from %s"
+              % (len(report["providerRows"]), PROVIDER_MANIFEST))
+        print("publish.py:   generated %s" % (", ".join(report["generated"]) or "none"))
+        if report["omitted"]:
+            print("publish.py: OMITTED %s — this is a control build, not a product"
+                  % ", ".join(report["omitted"]))
+        print("publish.py: serve it with   scripts/serve.py --root %s" % report["out"])
+    if report["unresolved"] and not report["omitted"]:
+        print("publish.py: %d unresolved reference(s) in the published text:"
+              % len(report["unresolved"]), file=sys.stderr)
+        for row in report["unresolved"][:20]:
+            print("publish.py:   %s %s (%s:%d)"
+                  % (row["kind"], row["ref"], row["in"], row["line"]), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -531,6 +531,8 @@ row below rather than restate it.
 | The shrink floor a taskbar button stops at, and the chevron's width | `TASK_BTN_MIN_W = 42` and `BAND_CHEV_W = 15` in `src/wm/aero.mjs`, with `.task-btn`'s `min-width` DERIVED from the first. The band is a real `overflow-x: auto` scroller (`.taskbar-band` inside `.taskbar-bandwrap`) and its scrollbar is suppressed in BOTH engines; it used to be `overflow: hidden` behind a comment claiming it scrolled, which is a button in the DOM with a non-zero rect that cannot be clicked. A wheel over it must carry **deltaX** — `deltaY` moves it 0 px in both engines (`bench/m22-band/probe.py`) |
 | A RATE, AND THE INTERVAL IT IS PER | `makeRates` in `src/bin/taskmgr.mjs`, and nowhere else. The kernel keeps MONOTONIC COUNTERS (`Slot.calls`/`serviceMs`/`readBytes`/`writeBytes`, published per read in `/proc/<pid>/status`) and the VIEWER subtracts two readings and divides — `top`'s own arithmetic, and the only one available: the kernel cannot know a reader's cadence, `/proc` is never cached and constraint 72 keeps the trace ring clock-free (constraint 332). **THE DIVISOR IS THE MEASURED INTERVAL AND NEVER `REFRESH_MS`** — the loop refreshes when AT LEAST that has passed, so the nominal figure over-reports by exactly the slip, four-fold at a 4 s refresh and with every cell looking plausible. `account.refreshMs` is what the program was TOLD and `account.sampleMs` what it MEASURED, two fields because P12 wants a clause to read the first and the division to use the second. `KRNL%` and krnlms/sec are ONE number scaled (`/ 10`), so only one of them is ever computed. **THE FIRST SAMPLE AND A BACKWARDS COUNTER BOTH ANSWER `UNKNOWN_CELL`, AND A MEASURED ZERO ANSWERS `0`** (constraint 333) — "idle" and "not yet measured" are two claims and a reader who cannot tell them apart kills the wrong process. The totals are NOT in the table: they are in `/proc/<pid>/status`, because a tenth column is paid for out of `PROG` (constraint 334) |
 | THE APPLY-THEN-JOURNAL-THEN-FREE TAIL | `journalMeta` in `src/kernel/seed.mjs`. **THREE CALLERS**: the seed, the kernel's mountpoint creation, and `mountOp` in `src/kernel/calls.mjs` — which hand-wrote the tail until the M30 crawl closed it. `mountOp` keeps its own `op === null` branch and now says why it must: `journalMeta`'s null branch would leave the call PENDING where this one answers 0 synchronously |
+| WHAT THE PRODUCT PUBLISHES, AND WHERE | `scripts/publish.py` — `PAGE`/`PAGE_AS` (the ONE document, served at `/`), `TREES`, `PROVIDER_MANIFEST` and `HEADERS_AS`. The deployed site is ONLY the operating system: `docs/`, `mockups/`, `scripts/`, the 28 proof pages and every markdown file are absent, asserted as 404s by `bench/m30-endpoint/probe.py`. **`PROVIDER_MANIFEST` IS DERIVED** from `src/kernel/providerfs.mjs`'s `path:` rows and refuses an empty parse, because those rows are fetched at RUN TIME and are invisible to a static scan — omitting them ships a site that boots and is a mount short (343). `_headers` is GENERATED from `scripts/serve.py`'s `ISOLATION_HEADERS`, so the deployed origin and the local server cannot disagree about isolation (341) |
+| THE ONE REFERENCE THE PRODUCT MAY CARRY TO A FILE IT DOES NOT PUBLISH | `UNFETCHED` in `scripts/publish.py`. Two rows, both attack fixtures for capabilities `src/libos/lockdown.mjs` DELETES, so the URL is never fetched — and each row carries a `guard` needle in `lockdown.mjs` that must still be present, so the allowance refuses the whole assembly when the capability comes back. That guard is what makes it an exemption with an expiry rather than a stale `KNOWN_RED` |
 | The numbered constraints, counted by `grep -c '^[0-9]\+\.' docs/CONSTRAINTS.md` and not written here | `docs/CONSTRAINTS.md`. Code cites by number and does not restate the argument |
 
 **Known second copies, not yet removed.** Each is a row this table cannot honestly claim yet:
@@ -1228,6 +1230,20 @@ are not geometry assertions — `check_boot`, `check_mount`, `check_filesystem`,
 ## Running it
 
 ```sh
+scripts/publish.py                  # ASSEMBLE THE PRODUCT: one endpoint, and it is the OS.
+                                  # 113 files into build/publish — index.html at the ROOT, plus
+                                  # www/, src/ and the provider manifest's run-time rows, and
+                                  # NOTHING else. No docs, no proof pages, no scripts, no markdown.
+                                  # Files are COPIED VERBATIM: nothing is compiled, bundled or
+                                  # transformed, so "no build step" still holds for development
+scripts/serve.py --root build/publish   # ...and http://127.0.0.1:8000/ IS the OS, one endpoint
+python3 bench/m30-endpoint/probe.py  # DOES THE ASSEMBLED SITE BOOT, AND IS IT ONLY THE OS? 17
+                                  # clauses over the PUBLISH DIRECTORY and not the repo, which is
+                                  # the whole point: a manifest derived from imports ships a site
+                                  # that boots a mount short (343). 12 paths asserted 404
+python3 bench/m30-endpoint/probe.py --prove-failure  # ...four controls, each moving its declared
+                                  # subset. `omit-providers` moves EXACTLY ONE clause while the
+                                  # desktop still comes up green, which is 343 as a world
 scripts/serve.py                    # ...then http://127.0.0.1:8000/www/ IS THE DESKTOP: the
                                   # preflight, and then the Windows 7 shell. No milestone page,
                                   # no query parameter. The server is the repo root with

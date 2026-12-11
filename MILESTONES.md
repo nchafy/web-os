@@ -7138,7 +7138,29 @@ takes the desktop with it.
 review; and `src/kernel/hostfiles.mjs` plus `bench/m28-upload/` have no row in `CLAUDE.md`'s
 §What is where or §Running it.
 
-## M30 — ONE ENDPOINT, AND IT IS THE PRODUCT · owed · ~1 day
+## M30 — ONE ENDPOINT, AND IT IS THE PRODUCT · done · 1 day
+
+**Proof.** `python3 bench/m30-endpoint/probe.py` — 17 clauses over the ASSEMBLED directory rather
+than the repo, ~45 s, all green. Four controls, each moving exactly its declared subset under
+`--prove-failure`: `omit-providers` (1), `panel-shown` (1), `leaks-docs` (2), `omit-src` (6). The two
+clauses this milestone owed are `theRootIsTheOsPageAndNotAListing` with `theRootServedTheOs`, and
+`theDiagnosticsPanelIsNotVisible` with `thePanelIsStillInTheDomAndReadable`; the two controls it owed
+are `leaks-docs` (a root that lists the repository) and `panel-shown` (a product still showing the
+panel). Suite 34 of 34 after the change.
+
+**The diagnostics panel is HIDDEN BY ONE CSS RULE and still in the DOM**:
+`body.live #diag:not([open]) { display: none }`. The page already sets `diag.open = false` before the
+kernel boots and `true` in its catch, so this needed no new script and the ERROR PATH RECOVERS FOR
+FREE — a boot that fails reopens the panel and says why. `#log`, `#checks` and `#verdict` stay
+readable, which is what keeps `scripts/check.py --only landing` and every page's `out`/`say` working.
+A query parameter was REFUSED rather than chosen: `check_landing` asserts "no query parameter can
+select a mode" by counting this page's `URLSearchParams`, and that count must stay zero (283).
+
+**`/` serves the page with no rewrite and no path edit**, because `www/index.html` names exactly one
+absolute path and it is still present under `www/` in the output. A host rewrite was rejected as a
+second place that has to know where the page is, living in config this repo cannot check.
+
+
 
 **The owner's words:** *"the final result of this package is that there should be one singular
 endpoint served. it should be the root, and it should just serve the web os. currently, that is in
