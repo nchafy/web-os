@@ -4099,3 +4099,92 @@ are SwiftShader at 60 Hz, not Aero**, and are quoted only as ratios at equal are
     **Neither is a line of configuration, which is what makes them worth writing down**: an absent
     key leaves no trace in a diff, so the reason it is absent has to live beside it. Both are
     recorded in `wrangler.toml`'s own comments, where the reader meets them.
+
+346. **M6 IS TWO HALVES AND ONLY ONE OF THEM TRAVELS IN THE FILES, SO THE DEPLOYED PROCESS REALM HAD
+    NO POLICY AT ALL AND EVERY REGISTERED CHECK WAS GREEN THROUGH IT.**
+    `src/libos/lockdown.mjs` strips a process realm's bindings and ships with `src/`. The realm's
+    Content-Security-Policy is a RESPONSE HEADER (187, 188), so it exists only where a server sends
+    it — and it was sent by `scripts/serve.py` and by nothing else. Measured 2026-12-11 against
+    <https://nickchafy.com/src/libos/process.mjs>: `HTTP/2 200`, both isolation headers on the wire,
+    **no `content-security-policy`**.
+    **WHAT THAT COST IS NAMEABLE, because `TARGETS` does not cover it.** `lockdown.mjs`'s list
+    removes `fetch`, `XMLHttpRequest`, `importScripts`, `indexedDB`, `caches`, `WebSocket` and
+    `Worker`; it does NOT remove `eval` or `Function`, and nothing in the realm bounds a computed
+    `import(expr)`. Those three are the policy's alone — `script-src 'self' blob:` carries no
+    `'unsafe-eval'` — so every deployed process realm could evaluate text no linker checked, which
+    is the whole of what 187 and 199 bought. 344's shape exactly: the fault is in a response header,
+    and every check serves `serve.py`.
+    `scripts/publish.py` now generates a SECOND `_headers` rule, `PROCESS_REALM_RULE`, derived from
+    `serve.py`'s `PROCESS_REALM_PREFIX` and carrying its `PROCESS_REALM_CSP`.
+    **THE SCOPE IS THE DESIGN AND A WIDER RULE WOULD BREAK THE SYSTEM rather than over-apply**:
+    `connect-src 'none'` on `/src/kernel/kernel.mjs` stops the kernel fetching a provider, and on the
+    document stops it loading at all. So `/*` MUST carry no policy, and that is a SEPARATE clause
+    from the policy being present — `bench/m30-endpoint/probe.py`'s
+    `theHeadersFileCarriesTheProcessRealmPolicy` and `theHeadersPolicyIsScopedToTheRealmAlone`, one
+    control each.
+    **WHAT IS UNMEASURED, AND IT IS THE SAME CLASS `_in_process_realm` EXISTS FOR.** `serve.py` tests
+    the RESOLVED FILE because an adversarial review measured `GET /%2fsrc/libos/process.mjs` serving
+    the realm's bytes with no policy. A host's `_headers` matcher is a PATH matcher, so the two agree
+    only as far as the host normalizes a path for header matching by the same rule it normalizes it
+    for asset selection, and
+    [Cloudflare](https://developers.cloudflare.com/workers/static-assets/headers/) documents neither
+    jointly. Measured on the live origin with `curl --path-as-is`, BEFORE the rule was deployed and
+    therefore about SELECTION only: `/src/kernel/../libos/process.mjs` answers 200 with 13,691 bytes
+    (the realm's own script), `/src/libos/../kernel/kernel.mjs` answers 200 with 121,085 bytes (the
+    kernel), `/%2fsrc/libos/process.mjs` and `/src//libos/process.mjs` answer 307 to the canonical
+    path, and `/SRC/libos/process.mjs` answers 404. So dot segments resolve before selection in both
+    directions and the `%2f` dodge is redirected rather than served. If matching and selection ever
+    disagree, the failure is silent in the direction that matters: realm bytes with no policy,
+    reachable as `/src/kernel/../libos/process.mjs`. The three `curl --path-as-is` commands that
+    settle it are in `MILESTONES.md` §M30; they need the rule deployed first.
+
+347. **A STATIC HOST MAY IGNORE `Range`, SO "EVERY 200 IS A BROKEN PROVIDER" IS A CLIENT DEFECT — AND
+    IT TOOK THE WHOLE FILESYSTEM DOWN ON THE DEPLOYED ORIGIN WITH THE SUITE GREEN.**
+    [RFC 9110 §14.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-14.2) says a server MAY
+    ignore a `Range` header. Measured 2026-12-11,
+    `curl -sSI -H 'Range: bytes=0-15' https://nickchafy.com/src/libos/syscall.mjs`: `HTTP/2 200`,
+    the whole 46,729-byte object, with no `Content-Range` and no `Accept-Ranges`. All 111 product
+    files answered 200, so nothing was missing, and the kernel's own notes read:
+
+        /usr not mounted:   ENODEV src/libos/syscall.mjs: provider local failed its capability probe: range-ignored (status 200)
+        /etc not mounted:   ENODEV src/skel/Desktop/programs.desktop: ... range-ignored (status 200)
+        /bench not mounted: ENODEV bench/m4-fs/program.mjs: ... range-ignored (status 200)
+
+    ...so `seed.why` read "there is no base to copy: /usr is not mounted" and the desktop died with
+    `Error: /src/bin/term.mjs opened 0 of 1 window(s) within 10000 ms`.
+    **The refusal was right for the host it was written against and wrong for a spec-compliant
+    one**: `REJECTED_PROVIDERS.unpkg` records a CDN that answered a 100 B request with 999 B, which
+    is a cost no caller can bound; the page's own origin is bytes the document already paid for. So
+    range-optionality is a DECLARED PER-ROW CAPABILITY (`rangeOptional` on `PROVIDERS.local`) and
+    never a fallback — a remote 200 is still `range-ignored` and still refuses the mount, and
+    `bench/range-optional/probe.mjs --control remote-declares` is the world that proves those clauses
+    are coupled to the row rather than to a constant.
+    **WHAT IT COSTS IS THE PROBE AND NOT THE MOUNT, measured at the socket**
+    (`bench/range-optional/probe.mjs`, node 18.20.2, two real `scripts/serve.py` origins, no cache):
+    `mountProvider` reads every object with `offset 0, length READ_CEILING` = 1 MiB and the largest
+    manifest object is 438,287 B, so a 206 already carries the whole object. The delta is exactly
+    each mount's probe, which asks for 64 B and is sent `entries[0]` whole:
+    **+46,665 / +15 / +14,511 = 61,191 B per boot, +4.53%**. The HTTP cache's effect on that figure
+    is NOT measured and is claimed nowhere.
+    **AND IT COSTS EVIDENCE, WHICH IS THE PART THAT IS NOT A BYTE COUNT.** A `Content-Range` says the
+    response IS the object asked for; a 200 says nothing. Three facts remain checkable and are
+    checked — not redirected, inside `maxObject`, covers the window — and the first was earned the
+    hard way: `scripts/serve.py` passes a DIRECTORY through to the whole-file path and 301s it, so
+    `probeProvider("local", "src/kernel")` answered ok with 1,254 B of `<!doctype html>`, acceptable
+    as a file's bytes and spawnable at the default `0o555`. **ONE CASE STAYS UNDETECTABLE**: a host
+    answering 200 with a fallback document for every unmatched path mounts 56 copies of it (measured:
+    13,216 B, verdict `range-ignored-sliced`). The capability probe used to be a second line of
+    defence against `not_found_handling = "single-page-application"` and no longer is — 345's comment
+    and `bench/m30-endpoint/probe.py`'s twelve "is not published" clauses are the only one.
+    **AND THERE IS A 15-BYTE MARGIN NOBODY WOULD SEE COMING.** The probe's window is 64 B, and a
+    manifest's `entries[0]` shorter than that reports `object-shorter-than-probe` from a
+    Range-ignoring origin. `ETC_ENTRIES[0]` is `src/skel/Desktop/programs.desktop` at **79 bytes** —
+    15 above the window — so shortening that file stops `/etc` mounting on the deployed origin.
+    `src/kernel/providerfs.mjs` and `providers.mjs`'s `want = 64` default are the two addresses.
+    **NO REGISTERED CHECK COULD SEE ANY OF IT, AND THAT IS 344's BILL AT A NEW DOOR**: every check in
+    `scripts/check.py` is served by `scripts/serve.py`, which implements 206, so the suite measured
+    the harness's own capabilities. `scripts/serve.py --ignore-range` is the world as a server
+    switch — the third one beside the headers and the policy — and `bench/range-optional/` is the
+    gate: `probe.mjs` is 22 clauses over two real origins with three controls, `drive.py` is 9 over
+    the bare URL in Chrome, and `drive.py --prove-failure` reproduces the three notes above
+    byte-identically.

@@ -2,10 +2,14 @@
 """THE ASSEMBLED PRODUCT, BOOTED — is the root the operating system, and is it the ONLY thing
 there?
 
-    python3 bench/m30-endpoint/probe.py                     # 16 clauses, exit 0 when all hold
+    python3 bench/m30-endpoint/probe.py                     # exit 0 when every clause holds
     python3 bench/m30-endpoint/probe.py --control omit-providers
-    python3 bench/m30-endpoint/probe.py --prove-failure     # all four controls, each scored
+    python3 bench/m30-endpoint/probe.py --prove-failure     # every control, each scored
     python3 bench/m30-endpoint/probe.py --headed            # watch it
+
+The clause and control COUNTS are not written here. The run prints both, and a figure in a
+docstring is a figure nobody updates — `CLAUDE.md`'s own practices carry three hand-kept counts
+that were wrong.
 
 WHY THIS BOOTS A DIRECTORY AND NOT THE REPOSITORY, AND IT IS THE WHOLE REASON THE PROBE EXISTS.
 `scripts/publish.py` SELECTS files, and the question a selection can get wrong is "did you select
@@ -32,7 +36,17 @@ than rewritten: it locates a row's path RELATIVE TO ITS `dev=` field because thi
 next prompt before `cat` flushes, and a fixed-column parse drops `/proc` — the one mount whose
 absence would otherwise read as a kernel defect.
 
-THE FOUR CONTROLS AND WHAT EACH MOVES ARE DECLARED IN `MOVES`, below, not in this docstring.
+AND IT GATES M6'S POLICY, WHICH IS THE ONE HALF OF THE SYSTEM THAT DOES NOT TRAVEL IN THE FILES.
+`src/libos/lockdown.mjs` strips a process realm's bindings and ships with `src/`; the realm's
+Content-Security-Policy is a RESPONSE HEADER, so it exists only where a server sends it. It was
+sent by `scripts/serve.py` and by nothing else — every deployed process realm's module loader was
+unbounded, with `eval`, `new Function` and a computed `import(expr)` all available, while every
+registered check served `serve.py` and stayed green. Four clauses here, in two pairs, because the
+file and the wire are two artifacts and "it is there" and "it is only there" are two facts:
+`theHeadersFileCarriesTheProcessRealmPolicy`, `theHeadersPolicyIsScopedToTheRealmAlone`,
+`theProcessRealmPolicyIsOnTheWire`, `nothingOutsideTheRealmCarriesThePolicy`.
+
+THE CONTROLS AND WHAT EACH MOVES ARE DECLARED IN `MOVES`, below, not in this docstring.
 """
 
 from __future__ import annotations
@@ -54,7 +68,10 @@ sys.path.insert(0, str(REPO / "scripts"))
 import cdp  # noqa: E402
 import publish as publish_mod  # noqa: E402  (scripts/publish.py — the subject)
 import serve as serve_mod  # noqa: E402
-from check import _landing_mount_paths  # noqa: E402
+# `PROCESS_REALM_SCRIPT` is IMPORTED and not respelled: `scripts/check.py:441` names it so that
+# its own wire gate and `check_m6` cannot disagree about which response M6's policy has to be on,
+# and a third spelling here would be a third thing to go wrong on its own.
+from check import _landing_mount_paths, PROCESS_REALM_SCRIPT  # noqa: E402
 
 
 def _m26():
@@ -130,6 +147,13 @@ FOUR_OH_FOUR_GROUPS = {
     "noRepositoryToolingConfigIsPublished": ("/wrangler.toml", "/.gitignore"),
 }
 
+#: Responses that MUST NOT carry the process realm's policy, and `/src/kernel/kernel.mjs` is the
+#: reason this is a clause rather than a remark. The policy's `connect-src 'none'` would stop the
+#: kernel fetching a provider, so a rule wide enough to reach the kernel's own worker script breaks
+#: `/usr` at boot; on the document it would stop the page loading at all. The product root and a
+#: userland module are here too, so the reading is not one file's accident.
+POLICY_FREE = ("/", "/src/kernel/kernel.mjs", "/src/abi.mjs", "/www/shell.mjs")
+
 #: THE ANCHOR THE `panel-shown` CONTROL REWRITES, in the assembled copy of the page. Its absence is
 #: a STALE RIG and not a passing control.
 PANEL_RULE = "body.live #diag:not([open]) { display: none; }"
@@ -143,6 +167,11 @@ MOVES = {
     # `/src/wm/winhost.mjs`, so `live()` throws, `state` is 'error' and the catch REOPENS the
     # panel. Six clauses, and the five that are about the OS are unmeasurable by construction once
     # there is no kernel: declared, not tolerated.
+    # `theProcessRealmPolicyIsOnTheWire` IS NOT IN THIS SET, AND IT WAS PUT HERE AND TAKEN BACK OUT
+    # BY RUNNING THE CONTROL. `src/libos/process.mjs` and `src/libos/syscall.mjs` are PROVIDER
+    # MANIFEST ROWS (`src/kernel/providerfs.mjs:36-37`, mounted as `/usr/lib/...`), so the process
+    # realm's own script is published by the `providers` root and survives `--omit src`: measured
+    # 200 with the policy on it in this world. Predicted red, observed green.
     "omit-src": {
         "theRootServedTheOs",
         "theDesktopDrewItsIconsAsPictures",
@@ -166,6 +195,34 @@ MOVES = {
     # clauses, because a leaked tree is two different failures — a path that answers 200 and prose
     # shipped as product.
     "leaks-docs": {"theDocsTreeIsNotPublished", "theRepoMarkdownIsNotPublished"},
+    # THE SHIPPED DEFECT, EXACTLY. `_headers` carried the COOP/COEP pair and nothing else, so every
+    # deployed process realm had an unbounded module loader while `scripts/serve.py` — which every
+    # registered check serves — sent the policy and every clause stayed green. The realm rule
+    # is cut out of the assembled file and EXACTLY ONE clause must move: the pair is still there,
+    # the file
+    # is still at the root, and the wire clauses still hold because `serve.py` does not read this
+    # file. That last fact is why the file and the wire are two clauses and not one.
+    "headers-without-csp": {"theHeadersFileCarriesTheProcessRealmPolicy"},
+    # ...and the other way the same file can be wrong: the policy on `/*`. A CSP line is ADDED to
+    # the broad rule and the realm rule is left intact, so the "it is there" clause
+    # holds beside it — which is what makes "it is there" and "it is only there" a division rather
+    # than one assertion twice. In the deployed origin this world stops the kernel fetching a
+    # provider and stops the document loading; here it is a file read, so the control stays one
+    # clause wide instead of taking the whole page down with it.
+    "headers-csp-everywhere": {"theHeadersPolicyIsScopedToTheRealmAlone"},
+    # THE WIRE HALF'S OWN CONTROL, and it is `scripts/serve.py --no-csp` applied to the assembled
+    # directory — the switch that file already carries for M6. EXACTLY ONE clause, and
+    # `nothingOutsideTheRealmCarriesThePolicy` must hold beside it: a world with no policy anywhere
+    # satisfies "not outside the realm", so the two clauses are not the same reading.
+    #
+    # `nothingOutsideTheRealmCarriesThePolicy` HAS NO NARROW CONTROL OF ITS OWN ON THE WIRE, and
+    # that is declared rather than quietly missing. Every response this origin serves is
+    # load-bearing — the document, the kernel's worker script, the ABI — so a world that puts
+    # the policy on one of them does not fail one clause, it fails the boot, which is the
+    # clause's own
+    # argument and a control satisfied by any failure verifies nothing. Its narrow control is
+    # `headers-csp-everywhere`, on the artifact the deployed origin actually reads.
+    "no-realm-csp": {"theProcessRealmPolicyIsOnTheWire"},
 }
 ALL_CONTROLS = tuple(sorted(MOVES))
 
@@ -209,8 +266,12 @@ STATE = ("(() => ({ phase: String((globalThis.INDEX||{}).phase||''),"
          " errors: ((globalThis.INDEX||{}).errors||[]).map(String) }))()")
 
 
-def serve_dir(root: pathlib.Path) -> tuple[object, int]:
+def serve_dir(root: pathlib.Path, csp: bool = True) -> tuple[object, int]:
     """`root` with COOP/COEP and the process realm's CSP, on a port the OS picks.
+
+    `csp=False` IS `scripts/serve.py --no-csp` AND NOT A SECOND MECHANISM: the same class
+    attribute that flag sets, which is what makes `--control no-realm-csp` a world this project
+    already ships a switch for rather than a mutation invented here.
 
     `serve_mod.Handler` SUBCLASSED RATHER THAN REIMPLEMENTED, for `bench/m26-desktop/probe.py`'s
     stated reason: the headers and the CSP have one definition and a second copy here is a world
@@ -220,7 +281,12 @@ def serve_dir(root: pathlib.Path) -> tuple[object, int]:
     import functools
 
     serve_mod.Handler.isolate = True
-    serve_mod.Handler.csp = True
+    serve_mod.Handler.csp = csp
+    # EXPLICIT, BECAUSE THE DOCSTRING ABOVE CLAIMS IT. `ranges` is a class attribute whose default
+    # is `True` and `scripts/serve.py --ignore-range` clears it, so the ranged-GET claim would
+    # otherwise hold only by the default's grace — and a `Handler` left in that mode by another
+    # probe in one process would silently serve this one a different world.
+    serve_mod.Handler.ranges = True
     handler = functools.partial(serve_mod.Handler, directory=str(root))
     httpd = serve_mod.Server(("127.0.0.1", 0), handler)
     import threading
@@ -239,6 +305,46 @@ def status_of(port: int, path: str) -> int | str:
         return err.code
     except Exception as err:  # noqa: BLE001 - reported, never swallowed
         return type(err).__name__
+
+
+def header_of(port: int, path: str, name: str) -> tuple[int | str, str | None]:
+    """`(status, header value)` for a bare GET, with `None` for a header that was not sent.
+
+    The STATUS IS RETURNED BESIDE THE VALUE because the two together are the fact, measured:
+    `GET /src/libos/nosuchfile.mjs` against this publish directory answers **404 WITH the policy
+    on it**, because `scripts/serve.py` resolves the realm prefix before it knows whether the file
+    exists. So "the policy is on the realm's script" scored on the header alone is satisfied by a
+    realm whose script is not published at all.
+    """
+    try:
+        with urllib.request.urlopen(
+                "http://127.0.0.1:%d%s" % (port, path), timeout=10) as res:
+            res.read()
+            return res.status, res.headers.get(name)
+    except urllib.error.HTTPError as err:
+        err.read()
+        return err.code, err.headers.get(name)
+    except Exception as err:  # noqa: BLE001 - reported, never swallowed
+        return type(err).__name__, None
+
+
+def headers_rules(text: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """`_headers` as `(rule, header lines)`, parsed out of the bytes that were written.
+
+    PARSED AND NOT COMPARED TO `publish.headers_text()`, which would be the tautology: this file
+    would then assert that a function equals itself and would hold over a `_headers` with no CSP
+    in it at all. An unindented line opens a rule and an indented one is a header, which is the
+    format a host reads.
+    """
+    out: list[tuple[str, list[str]]] = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        if line[:1].strip():
+            out.append((line.strip(), []))
+        elif out:
+            out[-1][1].append(line.strip())
+    return tuple((rule, tuple(lines)) for rule, lines in out)
 
 
 def body_of(port: int, path: str) -> str:
@@ -286,6 +392,35 @@ def assemble(control: str | None) -> tuple[pathlib.Path, dict, tuple[str, ...]]:
         # is named here and excluded there. A control that also broke the byte-identity clause
         # would be two clauses wide and would say nothing about the panel.
         return out, report, (publish_mod.PAGE_AS,)
+    if control in ("headers-without-csp", "headers-csp-everywhere"):
+        path = out / publish_mod.HEADERS_AS
+        rules = headers_rules(path.read_text())
+        realm = [lines for rule, lines in rules if rule == publish_mod.PROCESS_REALM_RULE]
+        if len(realm) != 1 or not any(
+                line.lower().startswith("content-security-policy:") for line in realm[0]):
+            raise SystemExit(
+                "bench/m30-endpoint/probe.py is STALE AS A RIG: the assembled %s has no single "
+                "%r rule carrying a Content-Security-Policy, so --control %s cannot be served. "
+                "Fix the anchor rather than dropping the clause.\n%s"
+                % (publish_mod.HEADERS_AS, publish_mod.PROCESS_REALM_RULE, control,
+                   path.read_text()))
+        kept = []
+        for rule, lines in rules:
+            if control == "headers-without-csp" and rule == publish_mod.PROCESS_REALM_RULE:
+                # THE WORLD THAT SHIPPED: the pair, and no policy anywhere.
+                continue
+            if control == "headers-csp-everywhere" and rule == publish_mod.HEADERS_RULE:
+                # ADDED to the broad rule and the realm rule left alone, so the "it is there"
+                # clause holds and only the "it is only there" clause can move.
+                lines = tuple(lines) + realm[0]
+            kept.append((rule, tuple(lines)))
+        path.write_text("\n\n".join(
+            "\n".join([rule, *("  %s" % line for line in lines)])
+            for rule, lines in kept) + "\n")
+        # `_headers` IS ALREADY EXCLUDED BY NAME from `theServedBytesAreTheRepoBytes` — it is the
+        # one generated file and has no source to be identical to — so it is not returned as a
+        # patched path. Returning it would be declaring an exclusion that is already declared.
+        return out, report, ()
     if control == "leaks-docs":
         shutil.copytree(REPO / "docs", out / "docs")
     return out, report, ()
@@ -311,7 +446,7 @@ def kernel_mounts() -> tuple[str, ...]:
 
 def run(control: str | None, headed: bool) -> dict:
     out_dir, report, patched = assemble(control)
-    httpd, port = serve_dir(out_dir)
+    httpd, port = serve_dir(out_dir, csp=control != "no-realm-csp")
     result: dict = {"control": control, "out": str(out_dir), "clauses": {}, "readings": {},
                     "patched": list(patched)}
     result["readings"]["publish"] = {
@@ -356,6 +491,30 @@ def run(control: str | None, headed: bool) -> dict:
             and headers_text.splitlines()[:1] == [publish_mod.HEADERS_RULE]
             and all(line in headers_text.splitlines() for line in want_pairs))
 
+        # M6'S SECOND HALF, IN THE ONE ARTIFACT THE DEPLOYED ORIGIN READS. The lockdown ships with
+        # the files; the process realm's Content-Security-Policy is a RESPONSE HEADER and exists
+        # only where a server sends it, so an `_headers` without it is a deployed realm whose
+        # module loader is unbounded. DERIVED from `scripts/serve.py`'s own constants, both the
+        # path and the policy — a literal here is the second copy that goes stale silently,
+        # because a rule matching nothing sends no header and raises nothing.
+        rules = headers_rules(headers_text)
+        result["readings"]["headersRules"] = [
+            {"rule": rule, "headers": list(lines)} for rule, lines in rules]
+        want_csp = "Content-Security-Policy: %s" % serve_mod.PROCESS_REALM_CSP
+        realm_rules = [lines for rule, lines in rules
+                       if rule == publish_mod.PROCESS_REALM_RULE]
+        result["clauses"]["theHeadersFileCarriesTheProcessRealmPolicy"] = (
+            len(realm_rules) == 1 and want_csp in realm_rules[0])
+        # ...AND NOWHERE ELSE IN THE FILE, which is a separate fact and the one that keeps the
+        # system working: `connect-src 'none'` reaching `/src/kernel/kernel.mjs` stops the kernel
+        # fetching a provider, and reaching the document stops the page loading.
+        elsewhere = [{"rule": rule, "header": line}
+                     for rule, lines in rules if rule != publish_mod.PROCESS_REALM_RULE
+                     for line in lines
+                     if line.lower().startswith("content-security-policy:")]
+        result["readings"]["policyOnOtherRules"] = elsewhere
+        result["clauses"]["theHeadersPolicyIsScopedToTheRealmAlone"] = not elsewhere
+
         # NO BENCH FILE OUTSIDE THE MOUNTED ROWS. A SUBSET TEST and not an equality: the rows are
         # DERIVED from `src/kernel/providerfs.mjs`, and `--omit providers` must leave this clause
         # green so that control stays one clause wide.
@@ -379,6 +538,24 @@ def run(control: str | None, headed: bool) -> dict:
                 result["clauses"][clause] = result["clauses"][clause] and got
             else:
                 result["clauses"][clause] = got
+
+        # THE POLICY ON THE WIRE, over the assembled bytes. This is `scripts/serve.py`'s
+        # resolved-file test applied to the publish directory, which is what says the realm is
+        # STILL AT THE REALM'S PATH after assembly: a `src/libos/` relocated or flattened by a
+        # manifest change would leave the `_headers` rule above matching nothing, and a rule that
+        # matches nothing sends no header and reports no error.
+        realm_status, realm_csp = header_of(port, PROCESS_REALM_SCRIPT,
+                                           "Content-Security-Policy")
+        result["readings"]["realmResponse"] = {
+            "path": PROCESS_REALM_SCRIPT, "status": realm_status, "csp": realm_csp}
+        result["clauses"]["theProcessRealmPolicyIsOnTheWire"] = (
+            realm_status == 200 and realm_csp == serve_mod.PROCESS_REALM_CSP)
+        policy_free = {path: header_of(port, path, "Content-Security-Policy")
+                       for path in POLICY_FREE}
+        result["readings"]["policyFree"] = {
+            path: {"status": status, "csp": csp} for path, (status, csp) in policy_free.items()}
+        result["clauses"]["nothingOutsideTheRealmCarriesThePolicy"] = all(
+            csp is None for _, csp in policy_free.values())
 
         root = body_of(port, "/")
         result["readings"]["rootHead"] = root[:120]

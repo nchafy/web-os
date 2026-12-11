@@ -7176,6 +7176,43 @@ because the config declared neither. The error printed the fix verbatim, so the 
 confirmed by wrangler 4.173.1 itself; no local dry run was possible, this machine's Node being
 18.20.2 against wrangler 4's floor of 22.19.0.
 
+**THE DEPLOY SUCCEEDED AND THE PRODUCT DID NOT BOOT, TWICE, FOR TWO FAULTS NEITHER OF WHICH IS IN
+THE FILES.** Both were in a RESPONSE HEADER, which is why 34 of 34 registered checks were green
+through them: every check is served by `scripts/serve.py`, so the suite measured the harness's own
+capabilities rather than a host's.
+
+1. **The filesystem did not mount** (347, **D46**). The origin ignores `Range`, which RFC 9110 §14.2
+   permits; the `local` provider's capability probe refused every 200; `/usr`, `/etc` and `/bench`
+   were all ENODEV, so `seed.why` read "there is no base to copy" and the desktop died on `term`.
+   `rangeOptional` on the `local` row is the fix. `bench/range-optional/` is the gate — 22 node
+   clauses over two real origins and 9 in Chrome over the bare URL — and its control reproduces the
+   three deployed notes BYTE-IDENTICALLY.
+2. **M6's process-realm policy was absent** (346). `lockdown.mjs` ships in `src/`; the CSP is a
+   header `serve.py` sent and nothing else did. `TARGETS` does not remove `eval` or `Function`, so
+   every deployed realm could evaluate text no linker checked. `publish.py` now generates a second
+   `_headers` rule derived from `serve.py`'s own prefix and policy, and the probe is 22 clauses with
+   seven controls.
+
+**A PREDICTION IN THAT SECOND CHANGE WAS FALSIFIED BY RUNNING THE CONTROL, AND THE SUBSET STAYED
+PUT.** `theProcessRealmPolicyIsOnTheWire` was added to `omit-src`'s declared set on the reasoning
+that a tree with no `src/` has no realm script — and `--control omit-src` reported it GREEN, because
+`src/libos/process.mjs` and `src/libos/syscall.mjs` are PROVIDER MANIFEST ROWS and are published by
+the `providers` root. The row was taken back out.
+
+**THE POST-DEPLOY VERIFICATION IS THREE COMMANDS**, and constraint 346's last paragraph is not
+measured until they run:
+
+```sh
+curl -sS --path-as-is -D- -o /dev/null https://nickchafy.com/src/libos/process.mjs                 # want: CSP present
+curl -sS --path-as-is -D- -o /dev/null https://nickchafy.com/src/kernel/../libos/process.mjs       # want: CSP present
+curl -sS --path-as-is -D- -o /dev/null https://nickchafy.com/src/libos/../kernel/kernel.mjs        # want: CSP ABSENT
+```
+
+**What is owed.** The suite has no Range-ignoring world and no policy-free world:
+`scripts/check.py`'s per-server `Recording` subclass and `Control.serve_kwargs` are the machinery,
+and `--negative ignore-range` is one `serve()` parameter away. Neither new gate is registered, so
+the blindness recurs for the next edit to `providers.mjs`.
+
 **What is owed.** `bench/m30-endpoint/probe.py` boots the assembled directory under
 `scripts/serve.py`, which is not the host. Unmeasured: a real static host's behaviour for the three
 directory listings `serve.py` generates (`/www/`, `/src/`, `/bench/`) — nothing in the product

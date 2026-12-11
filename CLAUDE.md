@@ -129,6 +129,13 @@ bench/
                   because a content-fitted `files` window has NO EMPTY PAPER inside its clip
                   (measured: client box 428x122 CSS px, viewBox `{y:22,h:74}`, last row 4 px past
                   it), so the empty-space menu is otherwise unreachable
+  range-optional/ THE DEPLOYED FILESYSTEM'S OWN FAILURE AS A GATE. `probe.mjs` runs the real
+                  `mountProvider` against TWO REAL `scripts/serve.py` ORIGINS under plain node — one
+                  honouring `Range`, one `--ignore-range` — and compares all 56 of /usr's objects
+                  byte for byte between them, because a count agreeing says nothing about which
+                  bytes arrived. It LAUNCHES the one server rather than implementing a second 206.
+                  `drive.py` is the browser half: the bare URL with `ranges = False`, and its control
+                  reproduces the deployed notes BYTE-IDENTICALLY
   m21-bin/        M21's measurement, TAKEN BEFORE THE BIN WAS DESIGNED. `probe.mjs` enumerates the
                   whole half-state space of a delete-to-Bin: four candidate origin stores x both
                   tear orders, torn at EVERY truncation offset and EVERY single-bit flip, replayed
@@ -533,6 +540,8 @@ row below rather than restate it.
 | THE APPLY-THEN-JOURNAL-THEN-FREE TAIL | `journalMeta` in `src/kernel/seed.mjs`. **THREE CALLERS**: the seed, the kernel's mountpoint creation, and `mountOp` in `src/kernel/calls.mjs` — which hand-wrote the tail until the M30 crawl closed it. `mountOp` keeps its own `op === null` branch and now says why it must: `journalMeta`'s null branch would leave the call PENDING where this one answers 0 synchronously |
 | WHAT THE PRODUCT PUBLISHES, AND WHERE | `scripts/publish.py` — `PAGE`/`PAGE_AS` (the ONE document, served at `/`), `TREES`, `PROVIDER_MANIFEST` and `HEADERS_AS`. The deployed site is ONLY the operating system: `docs/`, `mockups/`, `scripts/`, the 28 proof pages and every markdown file are absent, asserted as 404s by `bench/m30-endpoint/probe.py`. **`PROVIDER_MANIFEST` IS DERIVED** from `src/kernel/providerfs.mjs`'s `path:` rows and refuses an empty parse, because those rows are fetched at RUN TIME and are invisible to a static scan — omitting them ships a site that boots and is a mount short (343). `_headers` is GENERATED from `scripts/serve.py`'s `ISOLATION_HEADERS`, so the deployed origin and the local server cannot disagree about isolation (341) |
 | WHAT THE DEPLOYED ORIGIN IS, AND WHICH DIRECTORY IT SERVES | `wrangler.toml` — an ASSETS-ONLY Worker, `[assets] directory = "./build/publish"` and no `main`, because the product is static files and there is no server-side code. The host reads it from the REPOSITORY so it is reviewable in a diff. **TWO KEYS ARE ABSENT ON PURPOSE AND THE REASONS LIVE IN THAT FILE'S COMMENTS** — `run_worker_first` would stop `_headers` applying and silently drop COOP/COEP, and `not_found_handling = "single-page-application"` would answer 200 with the OS for every repository path (345). The build command `python3 scripts/publish.py` and the deploy command `npx wrangler deploy` live in the host's build configuration; with the build command unset the deploy FAILS rather than publishing a half-product (344). The file is not published: `bench/m30-endpoint/probe.py`'s `noRepositoryToolingConfigIsPublished` asserts it and `.gitignore` 404 together |
+| THE PROCESS REALM'S RULE IN THE DEPLOYED `_headers` | `PROCESS_REALM_RULE` in `scripts/publish.py`, and it is `serve_mod.PROCESS_REALM_PREFIX + "*"` — never the literal `/src/libos/*`. M6 is two halves and only the lockdown travels in the files: the policy is a RESPONSE HEADER, so a `_headers` without it is a deployed realm whose module loader is unbounded, which is what shipped (346). **A SECOND COPY HERE GOES STALE SILENTLY AND IS WORSE THAN MOST**: a rule matching nothing sends no header and raises nothing. The policy itself is `scripts/serve.py`'s `PROCESS_REALM_CSP`, imported. **THE RULE MUST BE ITS OWN AND `/*` MUST CARRY NO POLICY** — `connect-src 'none'` reaching `/src/kernel/kernel.mjs` stops the kernel fetching a provider — so "it is there" and "it is only there" are two clauses in `bench/m30-endpoint/probe.py` with one control each |
+| WHETHER A PROVIDER'S `Range` MAY BE IGNORED, and what is still asserted when it is | `rangeOptional` on a row of `PROVIDERS` in `src/kernel/providers.mjs`, read by `probeProvider` and `readRange` and nowhere else. **ONE ROW HAS IT** — `local`, the page's own origin — and `bench/range-optional/probe.mjs --control remote-declares` is what keeps that true: the three clauses holding the remote refusal were assertions over a constant until that control existed. A 200 from a declaring row is `PROBE.SLICED` and never `PROBE.OK`, because `readRange` pays a different price there and a caller that cannot see which world it is in cannot report it (347, D46) |
 | THE ONE REFERENCE THE PRODUCT MAY CARRY TO A FILE IT DOES NOT PUBLISH | `UNFETCHED` in `scripts/publish.py`. Two rows, both attack fixtures for capabilities `src/libos/lockdown.mjs` DELETES, so the URL is never fetched — and each row carries a `guard` needle in `lockdown.mjs` that must still be present, so the allowance refuses the whole assembly when the capability comes back. That guard is what makes it an exemption with an expiry rather than a stale `KNOWN_RED` |
 | The numbered constraints, counted by `grep -c '^[0-9]\+\.' docs/CONSTRAINTS.md` and not written here | `docs/CONSTRAINTS.md`. Code cites by number and does not restate the argument |
 
@@ -845,6 +854,17 @@ Do not "fix" these. Each is load-bearing and each has a reason recorded.
   true of the gesture unless both ends cross to the same mount. `mv ~/Desktop/Programs/a b` is
   therefore EXDEV where the narrower EROFS would be the better reason; what it is NOT is a rename
   applied to the wrong tree. (329)
+- **The page's own origin may answer a ranged GET with the whole object and the mount proceeds; a
+  CDN doing the same is refused. The asymmetry is the decision, not an oversight.** RFC 9110 §14.2
+  lets a server ignore `Range`, and the deployed Cloudflare origin does — so refusing every 200 left
+  `/usr`, `/etc` and `/bench` unmounted and the desktop dead, with the whole suite green because
+  every check is served by `scripts/serve.py`, which implements 206. What a 206 carries and a 200
+  does not is *identity*: `Content-Range` names the object and the interval. Three checks survive and
+  are made — not redirected, inside `maxObject`, covers the window — and the redirect one exists
+  because a manifest row naming a directory mounted an HTML listing as that file's bytes, spawnable.
+  **A host that answers 200 with a fallback document for every unmatched path is still undetectable
+  here** and `wrangler.toml`'s `not_found_handling` is the only thing standing in front of it.
+  (347, D46)
 - **A COMPLETION EXPANDS `~` VISIBLY.** `ls ~/Desk` + Tab draws `ls /home/nchafy/Desktop/` and not
   `ls ~/Desktop/`. `shlex.complete` answers candidates against the EXPANDED path, so keeping the
   tilde would mean re-folding the home prefix into the answer at the call site — a second place that
@@ -1231,6 +1251,33 @@ are not geometry assertions — `check_boot`, `check_mount`, `check_filesystem`,
 ## Running it
 
 ```sh
+scripts/serve.py --ignore-range     # answer a ranged GET with the whole object and a plain 200,
+                                  # as the deployed origin does (RFC 9110 §14.2). The world the
+                                  # `local` provider's `rangeOptional` declaration exists for (347)
+node bench/range-optional/probe.mjs  # DOES THE FILESYSTEM MOUNT FROM AN ORIGIN THAT IGNORES
+                                  # `Range`? Two real origins, 22 clauses, all 56 of /usr's objects
+                                  # compared BYTE FOR BYTE, and the cost measured at the socket
+                                  # (+61,191 B a boot, all of it the probes')
+node bench/range-optional/probe.mjs --prove-failure  # ...three controls. `whole-body` moves EXACTLY
+                                  # the two window clauses, which IS the finding: `mountProvider`
+                                  # always asks offset 0 for 1 MiB, so no product path can see a
+                                  # wrong slice. `remote-declares` gives `jsdelivr` the declaration
+                                  # and is the only world that proves the remote refusal is not a
+                                  # constant
+python3 bench/range-optional/drive.py  # ...and the BARE URL in Chrome served `ranges = False`: the
+                                  # three mounts, the seed, `ls /` and `cat` at a real prompt. 9 of 9
+python3 bench/range-optional/drive.py --prove-failure  # ...and with the declaration removed, the
+                                  # three deployed notes come back byte-identical: 8 move, 1 holds
+python3 bench/m30-endpoint/probe.py --control headers-without-csp  # THE OTHER WORLD THAT SHIPPED:
+                                  # the COOP/COEP pair in `_headers` and NO process-realm policy, so
+                                  # every deployed realm can `eval`. ONE clause, and the wire clauses
+                                  # hold beside it because `serve.py` does not read that file (346)
+python3 bench/m30-endpoint/probe.py --control headers-csp-everywhere  # ...and the same file wrong the
+                                  # other way: the policy on `/*`, which would stop the kernel
+                                  # fetching a provider. ONE clause
+python3 bench/m30-endpoint/probe.py --control no-realm-csp  # ...and `serve.py --no-csp` over the
+                                  # assembled bytes. ONE clause, with
+                                  # `nothingOutsideTheRealmCarriesThePolicy` GREEN beside it
 scripts/publish.py                  # ASSEMBLE THE PRODUCT: one endpoint, and it is the OS.
                                   # 113 files into build/publish — index.html at the ROOT, plus
                                   # www/, src/ and the provider manifest's run-time rows, and
