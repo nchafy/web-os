@@ -7138,6 +7138,48 @@ takes the desktop with it.
 review; and `src/kernel/hostfiles.mjs` plus `bench/m28-upload/` have no row in `CLAUDE.md`'s
 §What is where or §Running it.
 
+## M30 — ONE ENDPOINT, AND IT IS THE PRODUCT · owed · ~1 day
+
+**The owner's words:** *"the final result of this package is that there should be one singular
+endpoint served. it should be the root, and it should just serve the web os. currently, that is in
+www, and the root has multiple other things. i don't want that. i want ONLY the web-os page. and we
+should get rid of the diagnostics at the bottom as well for the final product. in that way, we need
+to devise a way where by default the served path is the one that only shows the final product."*
+
+**What is wrong today, measured.** `http://127.0.0.1:8000/` is a DIRECTORY LISTING of the repository
+— `bench/`, `docs/`, `mockups/`, `scripts/`, `src/`, `www/` — and the operating system is one click
+down at `/www/`. The landing page also ends in a `diagnostics` panel carrying the boot preflight,
+the kernel's log and what the shell has on it.
+
+**What makes this harder than moving a file, and it is the whole of the milestone.** `serve.py`
+serves the REPO ROOT deliberately: `www/m0.html` imports `/src/abi.mjs` and `/bench/...`, every
+harness under `bench/` assumes that root, and `/mockups/` is reachable from the same server. So the
+product cannot simply be served out of `www/`. **Two things are being conflated and the fix is to
+separate them:**
+
+- a DEVELOPMENT server, which must reach `/src/`, `/bench/`, `/mockups/` and every proof page;
+- a PRODUCT endpoint, which is one page at `/` and nothing else.
+
+**The shape this should take** (design, not built): `/` serves the desktop itself rather than a
+listing, `/src/` stays reachable because the running system fetches its own modules from there, and
+the proof pages stay where they are for the harness. A reader who opens the root gets the operating
+system; a listing of the repository is not a thing the product has.
+
+**The diagnostics panel is a HARNESS SURFACE and must not simply be deleted.** `out`/`say` write
+into `#log`, and registered checks read it; `scripts/check.py --only landing` is its gate. So the
+product hides it and the harness keeps it — the same division `?proofs=1` already makes for
+`www/m14.html` (constraint 283). Deleting the element outright would take the suite's own channel
+away, which is the defect this note exists to prevent.
+
+**Prerequisite.** Constraint 341. A single endpoint is also where the `_headers` work lands: a
+deployed origin publishing ONE directory is exactly what makes the header file unambiguous, and the
+placement argument in 341(a) disappears once the product root and the served root are the same
+directory.
+
+**What it owes:** a clause that the bare root serves the desktop and not a listing; a clause that
+the diagnostics panel is absent from the product and present for the harness; and a negative control
+for each — a root that lists the repository, and a product still showing the panel.
+
 ## M29 — a text editor you can edit the text in · done · 1 day
 
 **Not in `docs/PLAN-SHELL.md`.** The owner reported three things and then a fourth: *"for text editor

@@ -3975,3 +3975,42 @@ are SwiftShader at 60 Hz, not Aero**, and are quoted only as ratios at equal are
     the gate: 30 clauses and 7 controls, `--control bin-as-a-directory` and `--control etc-unmounted`
     each moving exactly its declared set. `/opt` and `/usr/local` are still absent and are recorded
     in that probe's own spec table as measured absences rather than oversights.
+
+341. **THE DEPLOYED ORIGIN AND `scripts/serve.py` MUST READ ONE `_headers` FILE, AND THE BRANCH THAT
+    DID IT CANNOT BE MERGED AS IT STANDS — MEASURED, 24 OF 34 CHECKS.**
+    `origin/worktree-preflight-isolation` (`33e35ec`, 2026-12-11) is the only branch in this
+    repository that carries functionality `main` lacks, and it is worth having: it reports that the
+    deployed origin sent neither COOP nor COEP, so `SharedArrayBuffer` was undefined and the
+    preflight failed four rows, and it makes `serve.py` read the same `_headers` the host reads so a
+    local context and production cannot disagree. **It also fixes a live-looking check**: the
+    preflight's Atomics row read PRESENT in that broken context, because `Atomics` is a global
+    whether or not shared memory can be constructed; it now asserts an atomic op on a SAB-backed
+    view.
+    **WHAT BLOCKS IT IS THREE COLLISIONS, each measured on 2026-12-11:**
+    (a) **That branch sets `--root` default to `www`**, and `main`'s is `REPO`. The repo-root default
+    is deliberate and documented — `www/m0.html` imports `/src/abi.mjs` and `/bench/...` and cannot
+    be served from `./www` — so the branch's `www/_headers` placement is right for ITS server and
+    wrong for `main`'s, which reads `<root>/_headers` and exits at startup when it is absent.
+    (b) **`ISOLATION_HEADERS` is a contract the branch deletes.** `scripts/check.py` imports it in
+    four places as "the one definition of the pair; it is imported, never restated", and the branch
+    replaces the constant with a loader. Deriving `ISOLATION_HEADERS` from `_headers` satisfies both
+    — one source, one importable name — and `check.py` then needs no edit.
+    (c) **`Handler.isolation_headers` defaulting to `()` puts nothing on the wire for the suite.**
+    `check.py` constructs `Handler` and `Server` directly and never runs `main()`, so the load in
+    `main()` never happens. **check.py's own preflight gate caught this and refused to measure**:
+    *"serve(isolate=True) did not put COOP and COEP on the wire … nothing was measured, so the
+    absence of failure means nothing"* — the harness-honesty rule earning its keep.
+    Resolving (a)-(c) still left **10 passed / 10 failed / 14 BROKEN**, so the remaining cause is in
+    `www/index.html`'s preflight rewrite and is unmeasured. The cherry-pick was reverted; `e379076`
+    is green at 33 of 34. The next attempt should port the IDEA — `_headers` as the one definition,
+    the Atomics row asserting an op — rather than the commit.
+
+342. **A DOUBLE-CLICK CAN FAIL TO RE-LIST UNDER SUITE LOAD, WHICH IS A THIRD INTERMITTENT AND NOT A
+    DEFECT IN `files`.** `scripts/check.py --only m18` is 38 of 38 run alone, twice, measured
+    2026-12-11 — and the same check inside a full sweep reported two clauses red,
+    `theTreeIsTheFixture` and `theDirectoryReListed`, with `childRows` identical to `rootRows`: the
+    double-click was delivered and the window did not re-list. It joins constraint 338's
+    `/usr/bin: ENOENT` (about 1 run in 4) and the `syscall` check's p99 latency ceiling (about 1 in
+    3 on a loaded machine). **All three are load-shaped and all three pass alone**, so a single red
+    in a full sweep is not evidence about the tree until the check is re-run by itself — which is
+    `docs/PRACTICES.md` P8's rule, and these are its three live signatures.
