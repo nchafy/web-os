@@ -425,6 +425,18 @@ someone else holds the machine.
 
 **A `BROKEN` run measured nothing, so it is never evidence about the tree.**
 
+**The invocation is `python3 scripts/check.py`. `python3 -I` dies instantly and reads like a broken
+harness.** `-I` is isolated mode, which drops site-packages, and `scripts/cdp.py` imports
+`websocket-client`; there is no `.venv` in this tree, so the dependency is on the system
+interpreter. The failure is a `ModuleNotFoundError` from an import three files deep, before any
+check runs. Two sessions hit it on 2026-12-12. Use `-I` for the pure-text gates — `check_links.py`,
+`check_practices.py`, `check_pages.py` — where it costs nothing, and not for anything that drives a
+browser.
+
+**`check_links.py` is no longer sub-second.** It blames every line anchor to compare the citation's
+age against its target's, which is about 8 s against 0.14 s before. Still cheap enough to run on
+every doc edit, but long enough that a reader who expects instant output may think it has hung.
+
 ---
 
 ## Where this file is silent
