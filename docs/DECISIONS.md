@@ -875,7 +875,7 @@ question a benchmark answers.
 
 **The question it settles.** `docs/PLAN-SHELL.md` §10.1 left one thing to a human: what Delete does
 when the volume is read-only. `/usr` is `FS_PROVIDER` with `MNT_RO` and `mutErrno: "EROFS"`
-(`src/kernel/providerfs.mjs:180`), and `src/bin/files.mjs` opened `/usr/share` — so every mutating
+(`src/kernel/providerfs.mjs:616`), and `src/bin/files.mjs` opened `/usr/share` — so every mutating
 verb M20 adds was unreachable from the one directory the file manager showed.
 
 **The answer, in the owner's words:** *"i would like all operating systems to be a copy of the read
@@ -1206,7 +1206,7 @@ EACH. One fact, two definitions.
 **Amendment, 2026-12-03: the desktop is an eighth view row, and it is not in `VIEWS`.**
 
 D43 rejected pointing the desktop at `VIEW_MEDIUM` and named no replacement, so the switchover
-walked into the gap: `src/bin/files.mjs:2117`'s `--desktop` sets `desktop` and `arranging` and sets
+walked into the gap: `src/bin/files.mjs:1290`'s `--desktop` sets `desktop` and `arranging` and sets
 **no view**, and `:2207` falls back to `VIEW_DEFAULT`, which is `VIEW_DETAILS`. Measured — a
 chrome-less details list, and `cellAtPoint` answers `null` in `FLOW_ROWS`, so `--desktop`'s implied
 `--arrange` arranges nothing and every grid clause the m14 `mouse` proof owns is unsatisfiable.
@@ -1228,7 +1228,7 @@ on the row.
 
 **The height stays derived and the desktop's pitch changes by 2 px.** `cellW` is declared, so
 `80 + CELL_GAP` is the 86 of `ICON_CELL_W` exactly. `cellH` is not declared —
-`src/bin/files.mjs:949` states why, the height being a function of the icon and the label lines
+`src/bin/files.mjs:487` states why, the height being a function of the icon and the label lines
 while the width is a judgement — so the pitch is `cellHOf + CELL_GAP` = `48 + 2*16 + 6` = **86**,
 against `ICON_CELL_H`'s **88**. The derivation cannot reach 88 at any line count (1 -> 70, 2 -> 86,
 3 -> 102). Overriding it with a declared `cellH` would buy two pixels and reintroduce the second

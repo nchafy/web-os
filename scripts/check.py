@@ -135,7 +135,12 @@ VIEWPORT_SCALE = 2.0
 #: show it refuses a missing one — so the 404 is the measurement, not an accident. One path, used
 #: by both the probe and the usr-404 control, so there is one allowance rather than two.
 PROBE_MISSING_PATH = "/src/does-not-exist.mjs"
-ALLOWED_404 = ("/favicon.ico", PROBE_MISSING_PATH)
+#: `scripts/publish.py` GENERATES the build manifest and the repository carries none, so every
+#: serving in this suite answers 404 for it and an absent manifest must not refuse a boot (359).
+#: The path is `src/abi.mjs`'s `BUILD_MANIFEST` and is restated here because Python cannot import
+#: it; `scripts/publish.py`'s `abi_const` is the derivation where one is available.
+BUILD_MANIFEST_PATH = "/build.json"
+ALLOWED_404 = ("/favicon.ico", PROBE_MISSING_PATH, BUILD_MANIFEST_PATH)
 
 #: A 404 THAT IS A PROPERTY OF THE DOCUMENT ROOT AND NOT OF THE TREE, which the flat list above
 #: cannot express: its own rule is that a path answering 200 is a failure, because the allowance
@@ -146,7 +151,14 @@ ALLOWED_404 = ("/favicon.ico", PROBE_MISSING_PATH)
 #: allowance is reported dead; under `Root.REPO` it is not allowed at all, so a shell this suite
 #: could not fetch is still an unexpected non-200 there.
 SHELL_MODULE_PATH = "/www/shell.mjs"
-ALLOWED_404_BY_ROOT: Dict[str, Tuple[str, ...]] = {Root.WWW: (SHELL_MODULE_PATH,)}
+#: THE SECOND PATH WITH THAT PROPERTY, AND FOR THE SAME REASON. `www/index.html` reads the build
+#: manifest in its classic block, and the path and the parse are `src/abi.mjs`'s (359) — so the
+#: page asks for that module directly, which answers 404 under `www/` and 200 under the repository
+#: root exactly as the shell does.
+ABI_MODULE_PATH = "/src/abi.mjs"
+ALLOWED_404_BY_ROOT: Dict[str, Tuple[str, ...]] = {
+    Root.WWW: (SHELL_MODULE_PATH, ABI_MODULE_PATH),
+}
 
 #: Every allowance, for the two readers that are already keyed on a status the server recorded and
 #: so cannot pre-forgive anything: `_unclaimed` intersects with this serving's own non-200s, and
@@ -1370,6 +1382,16 @@ MILESTONE_EXEMPT: Dict[str, str] = {
             "`check_m15`, rule 16 above and `--negative milestone-unchecked`. Its subject is this "
             "file, so a page-driven check could not be about it — the control that scores it is "
             "the one that runs `audit()` over a fixture and requires a refusal.",
+    "m26": "seven reader-reported defects, every one of them inside a subject another milestone "
+           "already gates: a check_m26 would re-assert `m20`'s and `m25`'s clauses under a new "
+           "name. bench/m26-desktop/probe.py looks at the bare URL (docs/PRACTICES.md P12).",
+    "m30": "its subject is the PUBLISH DIRECTORY and a deployed origin's response headers, and "
+           "scripts/serve.py cannot stand in for either — which is how two deployed boots failed "
+           "with the whole suite green. bench/m30-endpoint/probe.py is the gate: 29 clauses and 14 "
+           "controls, each moving its declared subset.",
+    "m31": "the run is ~13 minutes, longer than the whole suite, because it is one page load per "
+           "program for all 35 in /usr/bin. bench/m31-bin/probe.py is the gate, and it scores the "
+           "PAGE'S LATENCY rather than a returned prompt (constraint 349).",
     "m2a": "its gate is scripts/fsfuzz.py, which runs 10,000 torn journals in plain node in about "
            "three seconds BECAUSE nothing in src/fs/ touches OPFS, a SAB or a Worker (CLAUDE.md). "
            "A browser-driven check cannot reach that, and making one would be the second "

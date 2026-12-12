@@ -711,7 +711,14 @@ const passed = clauses.filter((c) => c.pass).length;
 for (const c of clauses) {
   console.log(`${c.pass ? "ok  " : "FAIL"}  ${c.name}\n        ${c.detail}`);
 }
-console.log(`\n${passed} of ${clauses.length} clauses`);
+/* THE VERDICT LINE CARRIES THE SKIP, BECAUSE THE VERDICT IS THE LINE A READER STOPS AT. The skip
+ * is declared where it happens, about 300 lines above here, with the exact re-run command — and
+ * that was not enough: a reader who read the tail of this output and inferred the head reported it
+ * as a harness-honesty violation, having seen `18 of 18 clauses` and exit 0 over a run that scored
+ * 18 of 42. The declaration was right and the LAST LINE was the one doing the lying. A footnote a
+ * reader has to scroll back for is not a disclosure. */
+console.log(`\n${passed} of ${clauses.length} clauses`
+  + (XRAY ? "" : " — src/bin/xray.mjs and the lesson corpus NOT SCORED, no loader"));
 
 if (CONTROL) {
   /* THE CONTROL IS AIMED AT THE ONE CLAUSE THAT IS ABOUT AN ALGORITHM rather than about a format:

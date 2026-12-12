@@ -40,12 +40,20 @@ only there" are two facts: `theHeadersFileCarriesTheProcessRealmPolicy`,
 `theHeadersPolicyIsScopedToTheRealmAlone`, `theProcessRealmPolicyIsOnTheWire`,
 `nothingOutsideTheRealmCarriesThePolicy`.
 
+IT GATES THE BUILD MANIFEST, AND THE DIGESTS ARE TAKEN OFF THE WIRE. A deploy is not atomic across
+objects and a boot reads dozens, so one load can be served two builds at once (358); `build.json`
+is the per-object check that detects it (359). `scripts/publish.py` already compared its own output
+against the plan, so a disk comparison here would re-assert that — what this file can add is what a
+reader actually receives. The acceptance test is the PRODUCT'S OWN `parseBuildManifest`, evaluated
+in the page: a Python implementation of the format would be a second renderer of it.
+
 THE CONTROLS AND WHAT EACH MOVES ARE DECLARED IN `MOVES`, below, not in this docstring.
 """
 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import pathlib
 import shutil
@@ -153,6 +161,29 @@ POLICY_FREE = ("/", "/src/kernel/kernel.mjs", "/src/abi.mjs", "/www/shell.mjs")
 PANEL_RULE = "body.live #diag:not([open]) { display: none; }"
 PANEL_RULE_SHOWN = "body.live #diag { display: block; }"
 
+#: THE PUBLISHED FILE `--control stale-digest` REWRITES, after the manifest has been written over
+#: it. It must be a file NO BOOT READS: the kernel refuses a provider row whose digest disagrees
+#: (ESTALE, src/kernel/providerfs.mjs) and a rewritten module breaks the link, either of which takes
+#: the desktop down and makes the control every clause wide instead of one. `assemble` checks it
+#: against the run's own report, so wiring this path into a mount makes the rig complain.
+STALE_TARGET = "src/share/packages/hello.control"
+
+#: A MANIFEST KEY NOTHING SERVES, for `--control manifest-row-extra`. Checked absent from the
+#: assembled tree before it is added, so the control cannot be satisfied by a file that exists.
+ABSENT_KEY = "src/no-such-object.mjs"
+
+#: A well-formed digest naming nothing. 64 hex, so `parseBuildManifest` still accepts the document
+#: and the controls that add a row stay one clause wide.
+FAKE_DIGEST = "ab" * 32
+
+#: Bytes that are neither JSON nor a manifest, for `--control manifest-malformed`.
+NOT_A_MANIFEST = "{ not a build manifest\n"
+
+#: The build.json worlds, each an edit to the manifest itself rather than to the tree it describes.
+MANIFEST_CONTROLS = (
+    "manifest-row-missing", "manifest-row-extra", "manifest-self-row", "manifest-malformed",
+    "build-id-unsorted")
+
 #: WHAT EACH CONTROL MUST MOVE, as a NAMED subset. A control satisfied by any failure verifies
 #: nothing (CLAUDE.md), so `--prove-failure` scores each world against exactly this.
 MOVES = {
@@ -217,6 +248,44 @@ MOVES = {
     # argument and a control satisfied by any failure verifies nothing. Its narrow control is
     # `headers-csp-everywhere`, on the artifact the deployed origin actually reads.
     "no-realm-csp": {"theProcessRealmPolicyIsOnTheWire"},
+    # ...and the same file's third rule cut out: the manifest served from a cache. A stale manifest
+    # describes a tree that has since been redeployed, so it mismatches every object and refuses
+    # every mount — a total outage where the mixed read it catches is intermittent (359). ONE
+    # clause, and the COOP/COEP and realm clauses hold beside it.
+    "headers-without-nostore": {"theHeadersFileTellsTheOriginNotToCacheTheManifest"},
+    # THE MEASURED FAILURE, AS A WORLD: one published byte rewritten AFTER the manifest was written
+    # over it, so a row is genuinely stale rather than absent (358). ONE clause. `STALE_TARGET` is
+    # a file no boot reads, for the reason given at that constant, and it is declared `patched` so
+    # `theServedBytesAreTheRepoBytes` cannot be the clause that catches this.
+    "stale-digest": {"everyManifestRowMatchesTheBytesServed"},
+    # A published object with no row: unverifiable, and invisible to every other clause. ONE
+    # clause, and the digest clause holds beside it — which is what makes the two directions of
+    # coverage two readings rather than one.
+    "manifest-row-missing": {"everyPublishedFileExceptTheManifestHasARow"},
+    # ...and the other direction: a row describing nothing. The digest clause scores only rows that
+    # came back 200, so it holds here and this stays ONE clause.
+    "manifest-row-extra": {"everyManifestRowNamesAFileTheOriginServes"},
+    # A row for the manifest itself. TWO clauses, declared rather than tolerated: the digest a self
+    # row names is unsatisfiable by construction — writing it changes the bytes it describes — so
+    # the world that has one necessarily fails the digest it names.
+    "manifest-self-row": {"theManifestCarriesNoRowForItself",
+                          "everyManifestRowMatchesTheBytesServed"},
+    # The manifest unreadable. EVERY MANIFEST CLAUSE AND NOTHING ELSE — the set below is the count:
+    # the desktop still boots, because an absent or malformed manifest leaves a boot UNVERIFIED and
+    # must not refuse it (359) — which is why the boot clauses holding here is the informative half.
+    "manifest-malformed": {
+        "theBuildManifestIsServedAndTheProductsParserAcceptsIt",
+        "everyManifestRowMatchesTheBytesServed",
+        "everyManifestRowNamesAFileTheOriginServes",
+        "everyPublishedFileExceptTheManifestHasARow",
+        "theManifestCarriesNoRowForItself",
+        "theBuildIdIsDerivedFromTheRowsItPublishes",
+    },
+    # `build_id` WITH ITS SORT REMOVED, which is the determinism failure as a world: the rows are
+    # untouched and every digest still matches, so the only thing wrong is that the label no longer
+    # identifies the listing. ONE clause. An order-dependent derivation would publish a different
+    # id for two identical trees and nothing else here would notice.
+    "build-id-unsorted": {"theBuildIdIsDerivedFromTheRowsItPublishes"},
 }
 ALL_CONTROLS = tuple(sorted(MOVES))
 
@@ -253,6 +322,27 @@ PANEL_REOPENED = r"""(() => {
   const r = diag.getBoundingClientRect()
   return { present: true, display: getComputedStyle(diag).display,
            box: { w: Math.round(r.width), h: Math.round(r.height) } }
+})()"""
+
+#: THE MANIFEST THROUGH THE PRODUCT'S OWN PARSER. `src/abi.mjs` holds the one definition of the
+#: format (359) and this imports it as a NAMESPACE, so a missing export is reported rather than
+#: thrown — `www/index.html`'s own reason. `cache: 'no-store'` is that page's option too. A Python
+#: parse would be a second renderer of the format and would accept what the product refuses.
+MANIFEST_PARSE = r"""(async () => {
+  try {
+    const abi = await import('/src/abi.mjs')
+    if (typeof abi.BUILD_MANIFEST !== 'string' || typeof abi.parseBuildManifest !== 'function') {
+      return { error: 'the /src/abi.mjs this origin served names no build manifest' }
+    }
+    const res = await fetch(abi.BUILD_MANIFEST, { cache: 'no-store' })
+    const text = await res.text()
+    const doc = abi.parseBuildManifest(text)
+    return { at: abi.BUILD_MANIFEST, status: res.status, accepted: doc !== null,
+             id: doc ? doc.id : null, rows: doc ? Object.keys(doc.files).length : 0,
+             head: text.slice(0, 80) }
+  } catch (e) {
+    return { error: String((e && e.message) || e) }
+  }
 })()"""
 
 STATE = ("(() => ({ phase: String((globalThis.INDEX||{}).phase||''),"
@@ -341,6 +431,23 @@ def headers_rules(text: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
     return tuple((rule, tuple(lines)) for rule, lines in out)
 
 
+def bytes_of(port: int, path: str) -> tuple[int | str, bytes]:
+    """`(status, body)` for a bare GET, with the exception's name for a transport failure.
+
+    THE BODY AND NOT A FILE, because the subject is the bytes a reader receives: `publish.py` has
+    already compared its own output to the plan, and a digest taken off disk here would re-assert
+    that run rather than read what the origin serves.
+    """
+    try:
+        with urllib.request.urlopen(
+                "http://127.0.0.1:%d%s" % (port, path), timeout=10) as res:
+            return res.status, res.read()
+    except urllib.error.HTTPError as err:
+        return err.code, err.read()
+    except Exception as err:  # noqa: BLE001 - reported, never swallowed
+        return type(err).__name__, b""
+
+
 def body_of(port: int, path: str) -> str:
     try:
         with urllib.request.urlopen(
@@ -350,12 +457,25 @@ def body_of(port: int, path: str) -> str:
         return "ERROR: %s" % err
 
 
+def headers_bytes(rules) -> str:
+    """`(rule, header lines)` back to the `_headers` shape: a blank line between rules."""
+    return "\n\n".join(
+        "\n".join([rule, *("  %s" % line for line in lines)]) for rule, lines in rules) + "\n"
+
+
 def assemble(control: str | None) -> tuple[pathlib.Path, dict, tuple[str, ...]]:
     """Build the world `control` names and return `(directory, publish report)`.
 
     THE PRODUCT BUILD IS `scripts/publish.py` RUN AS A SUBPROCESS, not a function call, so what is
     measured is the command a reader runs. The control mutations are applied AFTER it, on the
     assembled copy, which keeps `publish.py` free of a knob for `panel-shown` and `leaks-docs`.
+
+    A WORLD THAT EDITS THE TREE RE-DIGESTS IT, and that is `remanifest` below. `build.json` is
+    written over the tree `publish.py` produced, so a mutation applied afterwards leaves rows
+    describing bytes nobody serves — which reddens the manifest clauses on top of the control's own
+    subject and makes every such world several clauses wide. Re-writing the manifest is what a
+    deploy of that broken world would have published. The `MANIFEST_CONTROLS` do NOT re-digest: the
+    stale manifest is their subject.
     """
     out = OUT_ROOT / (control or "product")
     argv = ["--out", str(out), "--json"]
@@ -372,6 +492,9 @@ def assemble(control: str | None) -> tuple[pathlib.Path, dict, tuple[str, ...]]:
             "assembled and nothing below was measured:\n%s" % (run.returncode, run.stderr))
     report = json.loads(run.stdout) if run.stdout.strip().startswith("{") else {}
 
+    patched: tuple[str, ...] = ()
+    remanifest = False
+
     if control == "panel-shown":
         page = out / publish_mod.PAGE_AS
         text = page.read_text()
@@ -385,7 +508,8 @@ def assemble(control: str | None) -> tuple[pathlib.Path, dict, tuple[str, ...]]:
         # edits a published file, which is precisely what that clause is about — so the edited file
         # is named here and excluded there. A control that also broke the byte-identity clause
         # would be two clauses wide and would say nothing about the panel.
-        return out, report, (publish_mod.PAGE_AS,)
+        patched = (publish_mod.PAGE_AS,)
+        remanifest = True
     if control in ("headers-without-csp", "headers-csp-everywhere"):
         path = out / publish_mod.HEADERS_AS
         rules = headers_rules(path.read_text())
@@ -408,16 +532,89 @@ def assemble(control: str | None) -> tuple[pathlib.Path, dict, tuple[str, ...]]:
                 # clause holds and only the "it is only there" clause can move.
                 lines = tuple(lines) + realm[0]
             kept.append((rule, tuple(lines)))
-        path.write_text("\n\n".join(
-            "\n".join([rule, *("  %s" % line for line in lines)])
-            for rule, lines in kept) + "\n")
-        # `_headers` IS ALREADY EXCLUDED BY NAME from `theServedBytesAreTheRepoBytes` — it is the
-        # one generated file and has no source to be identical to — so it is not returned as a
-        # patched path. Returning it would be declaring an exclusion that is already declared.
-        return out, report, ()
+        path.write_text(headers_bytes(kept))
+        # `_headers` IS ALREADY EXCLUDED BY NAME from `theServedBytesAreTheRepoBytes` — it is
+        # generated and has no source to be identical to — so it is not returned as a patched path.
+        # Returning it would be declaring an exclusion that is already declared.
+        remanifest = True
+    if control == "headers-without-nostore":
+        path = out / publish_mod.HEADERS_AS
+        rules = headers_rules(path.read_text())
+        want = "Cache-Control: %s" % serve_mod.NO_STORE
+        if not any(rule == publish_mod.BUILD_RULE and want in lines for rule, lines in rules):
+            raise SystemExit(
+                "bench/m30-endpoint/probe.py is STALE AS A RIG: the assembled %s has no %r rule "
+                "carrying %r, so --control headers-without-nostore cannot be served. Fix the "
+                "anchor rather than dropping the clause.\n%s"
+                % (publish_mod.HEADERS_AS, publish_mod.BUILD_RULE, want, path.read_text()))
+        path.write_text(headers_bytes(
+            [(rule, lines) for rule, lines in rules if rule != publish_mod.BUILD_RULE]))
+        remanifest = True
+    if control == "stale-digest":
+        target = out / STALE_TARGET
+        rows = tuple(report.get("providerRows") or ()) + tuple(report.get("pageClosure") or ())
+        if not target.is_file() or STALE_TARGET in rows:
+            raise SystemExit(
+                "bench/m30-endpoint/probe.py is STALE AS A RIG: %s is not a published file that no "
+                "boot reads (published=%s, read at boot=%s), so --control stale-digest would take "
+                "the desktop down instead of moving one clause. Pick another file rather than "
+                "dropping the clause." % (STALE_TARGET, target.is_file(), STALE_TARGET in rows))
+        # ONE BYTE, AFTER THE DIGEST. A trailing newline is enough: the subject is a row that no
+        # longer describes what the origin serves, not the size of the difference.
+        target.write_bytes(target.read_bytes() + b"\n")
+        patched = (STALE_TARGET,)
+    if control in MANIFEST_CONTROLS:
+        path = out / publish_mod.BUILD_AS
+        doc = json.loads(path.read_text())
+        files = doc.get("files") or {}
+        if (ABSENT_KEY in files or publish_mod.BUILD_AS in files or STALE_TARGET not in files
+                or (out / ABSENT_KEY).exists()):
+            raise SystemExit(
+                "bench/m30-endpoint/probe.py is STALE AS A RIG: the assembled %s does not have the "
+                "shape --control %s mutates — it must carry a row for %s, no row for itself, and "
+                "none for %s, which must not be published. Fix the anchors rather than dropping "
+                "the clauses." % (publish_mod.BUILD_AS, control, STALE_TARGET, ABSENT_KEY))
+        if control == "manifest-malformed":
+            path.write_text(NOT_A_MANIFEST)
+            return out, report, patched
+        if control == "manifest-row-missing":
+            del files[STALE_TARGET]
+        if control == "manifest-row-extra":
+            files[ABSENT_KEY] = FAKE_DIGEST
+        if control == "manifest-self-row":
+            files[publish_mod.BUILD_AS] = FAKE_DIGEST
+        if control == "build-id-unsorted":
+            # THE REAL DERIVATION WITH ITS SORT TAKEN OUT, and never a second copy of the listing
+            # format. A module global shadows a builtin, so `publish.build_id`'s own `sorted`
+            # resolves to this stub for one call: the broken world is that function minus the line
+            # that makes it order-stable. Restating the accumulation here would be the second
+            # deriver the export exists to prevent, and it would go on passing if the format moved.
+            was = doc["id"]
+            publish_mod.sorted = lambda rows: list(rows)
+            try:
+                doc["id"] = publish_mod.build_id(dict(reversed(list(files.items()))))
+            finally:
+                del publish_mod.sorted
+            if doc["id"] == was:
+                raise SystemExit(
+                    "bench/m30-endpoint/probe.py is STALE AS A RIG: `build_id` with its sort "
+                    "removed answered the published id %s over the rows in reverse, so this world "
+                    "IS the product and the control asserts nothing. Either the stub no longer "
+                    "reaches the function or the derivation stopped reading order; fix that rather "
+                    "than dropping the clause." % was)
+        else:
+            # THE ID A PUBLISHER WITH THIS BUG WOULD HAVE WRITTEN. These three worlds edit the row
+            # list, so leaving the old id would also redden the id clause and make each control two
+            # clauses wide — "a row is wrong" and "the id is wrong" are different defects and a
+            # world should name one. Re-derived through the export, so no listing is restated.
+            doc["id"] = publish_mod.build_id(files)
+        path.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n")
     if control == "leaks-docs":
         shutil.copytree(REPO / "docs", out / "docs")
-    return out, report, ()
+        remanifest = True
+    if remanifest:
+        publish_mod.write_build(out)
+    return out, report, patched
 
 
 def kernel_mounts() -> tuple[str, ...]:
@@ -459,11 +656,12 @@ def run(control: str | None, headed: bool) -> dict:
         result["clauses"]["theRepoMarkdownIsNotPublished"] = not mds
 
         # EVERY PUBLISHED FILE AGAINST ITS SOURCE, BYTE FOR BYTE. This is the clause that says
-        # "no build step": nothing was minified, bundled or path-rewritten. `_headers` is the one
-        # generated file and is excluded by name, with its content asserted separately.
+        # "no build step": nothing was minified, bundled or path-rewritten. `_headers` and the build
+        # manifest are GENERATED and have no source to be identical to, so both are excluded BY
+        # NAME — a module constant each — and both are asserted separately below.
         rewritten = []
         for rel in published:
-            if rel == publish_mod.HEADERS_AS or rel in patched:
+            if rel in (publish_mod.HEADERS_AS, publish_mod.BUILD_AS) or rel in patched:
                 continue
             src = REPO / (publish_mod.PAGE if rel == publish_mod.PAGE_AS else rel)
             if not src.is_file():
@@ -509,6 +707,16 @@ def run(control: str | None, headed: bool) -> dict:
         result["readings"]["policyOnOtherRules"] = elsewhere
         result["clauses"]["theHeadersPolicyIsScopedToTheRealmAlone"] = not elsewhere
 
+        # THE ONE FILE WHOSE STALENESS IS FATAL IS THE ONE FILE THE ORIGIN IS TOLD NOT TO STORE. A
+        # cached manifest describes a tree that has since been redeployed, so it mismatches every
+        # object and refuses every mount — a total outage where the mixed read it catches is
+        # intermittent (359). The rule is `publish.py`'s and the value `serve.py`'s, so the deployed
+        # origin and the local server cannot disagree about that one file (341).
+        want_nostore = "Cache-Control: %s" % serve_mod.NO_STORE
+        build_rules = [lines for rule, lines in rules if rule == publish_mod.BUILD_RULE]
+        result["clauses"]["theHeadersFileTellsTheOriginNotToCacheTheManifest"] = (
+            len(build_rules) == 1 and want_nostore in build_rules[0])
+
         # NO BENCH FILE OUTSIDE THE MOUNTED ROWS. A SUBSET TEST and not an equality: the rows are
         # DERIVED from `src/kernel/providerfs.mjs`, and `--omit providers` must leave this clause
         # green so that control stays one clause wide.
@@ -550,6 +758,77 @@ def run(control: str | None, headed: bool) -> dict:
             path: {"status": status, "csp": csp} for path, (status, csp) in policy_free.items()}
         result["clauses"]["nothingOutsideTheRealmCarriesThePolicy"] = all(
             csp is None for _, csp in policy_free.values())
+
+        # ---- the build manifest, against the bytes this origin serves ----------------------
+        # FETCHED AND NOT READ OFF DISK, at the path the product asks for (`BUILD_RULE`). Every
+        # clause below is about what a reader receives, so the document they are scored against has
+        # to arrive the same way.
+        #
+        # `json.loads` HERE INDEXES THE MAP AND VALIDATES NOTHING. The format's one definition is
+        # `src/abi.mjs`'s and the acceptance test is the product's own `parseBuildManifest`, below,
+        # so there is no second parser of it (359).
+        manifest_file = out_dir / publish_mod.BUILD_AS
+        manifest_rows: dict = {}
+        manifest_id = None
+        status, manifest_body = bytes_of(port, publish_mod.BUILD_RULE)
+        try:
+            doc = json.loads(manifest_body.decode("utf-8"))
+            if isinstance(doc.get("files"), dict):
+                manifest_rows = doc["files"]
+            manifest_id = doc.get("id")
+        except Exception as err:  # noqa: BLE001 - reported, never swallowed
+            result["readings"]["manifestUnread"] = "HTTP %s, %s: %s" % (
+                status, type(err).__name__, err)
+
+        # EVERY ROW FETCHED, AND THE DIGEST TAKEN OFF WHAT CAME BACK. A row whose object the origin
+        # does not serve is scored by the coverage clause below and not here: a digest that could
+        # not be taken is not a digest that disagreed, and folding the two together would let one
+        # pass over the other's failure.
+        mismatched = []
+        unserved = []
+        for rel, want in sorted(manifest_rows.items()):
+            status, body = bytes_of(port, "/" + rel)
+            if status != 200:
+                unserved.append({"path": rel, "status": status})
+                continue
+            got = hashlib.sha256(body).hexdigest()
+            if got != want:
+                mismatched.append({"path": rel, "names": want, "serves": got})
+        uncovered = [rel for rel in published
+                     if rel != publish_mod.BUILD_AS and rel not in manifest_rows]
+        # THE ID IS A LABEL, AND THE ONE DERIVATION IS `publish.build_id`'s (359). It is IMPORTED
+        # and the canonical listing is not restated: a second deriver here could only disagree, and
+        # would agree with a broken publisher for exactly the reason it was written beside it. An id
+        # that names another tree sends whoever quotes it off the page's own report to the wrong
+        # bytes.
+        #
+        # DERIVED TWICE, FROM THE SAME ROWS IN OPPOSITE ORDERS, because one reading cannot see the
+        # determinism failure: `publish.py` feeds `build_id` a map built in sorted path order and
+        # the served document is written sorted too, so a derivation that had lost its sort would
+        # agree with itself here and publish two ids for one tree with nothing to say so. The fact
+        # is that the id answers to the ROWS and not to the order they arrive in.
+        reversed_rows = dict(reversed(list(manifest_rows.items())))
+        want_id = publish_mod.build_id(manifest_rows) if manifest_rows else None
+        want_id_reversed = publish_mod.build_id(reversed_rows) if manifest_rows else None
+        result["readings"]["manifest"] = {
+            "at": publish_mod.BUILD_AS, "status": status, "rows": len(manifest_rows),
+            "id": manifest_id, "derives": want_id, "derivesReversed": want_id_reversed,
+            "mismatched": mismatched[:8], "unserved": unserved[:8], "uncovered": uncovered[:8]}
+        result["clauses"]["theBuildIdIsDerivedFromTheRowsItPublishes"] = (
+            bool(manifest_rows) and isinstance(manifest_id, str)
+            and manifest_id == want_id == want_id_reversed)
+        result["clauses"]["everyManifestRowMatchesTheBytesServed"] = (
+            bool(manifest_rows) and not mismatched)
+        result["clauses"]["everyManifestRowNamesAFileTheOriginServes"] = (
+            bool(manifest_rows) and not unserved)
+        # ...AND THE OTHER DIRECTION, which is a separate fact: a published object with no row is
+        # unverifiable, and every clause above holds over it.
+        result["clauses"]["everyPublishedFileExceptTheManifestHasARow"] = (
+            bool(manifest_rows) and not uncovered)
+        # A SELF ROW IS UNSATISFIABLE BY CONSTRUCTION — writing it changes the bytes it describes —
+        # so its absence is what makes the other three answerable.
+        result["clauses"]["theManifestCarriesNoRowForItself"] = (
+            bool(manifest_rows) and publish_mod.BUILD_AS not in manifest_rows)
 
         root = body_of(port, "/")
         result["readings"]["rootHead"] = root[:120]
@@ -611,6 +890,17 @@ def run(control: str | None, headed: bool) -> dict:
                                                 "printed": printed[-300:]}
                 result["clauses"]["theKernelMountedEveryTreeItAdds"] = (
                     bool(seen) and not missing)
+
+            # THE MANIFEST THROUGH THE PRODUCT'S OWN PARSER, and not through a Python one. It runs
+            # whether or not the desktop came up, because an unreadable manifest must leave a boot
+            # unverified rather than refuse it (359) — so the two readings are independent.
+            parsed = page.evaluate(MANIFEST_PARSE, await_promise=True) or {}
+            result["readings"]["manifestParse"] = parsed
+            result["clauses"]["theBuildManifestIsServedAndTheProductsParserAcceptsIt"] = (
+                manifest_file.is_file()
+                and parsed.get("status") == 200
+                and parsed.get("accepted") is True
+                and int(parsed.get("rows") or 0) > 0)
 
             # ---- the panel, both halves --------------------------------------------------
             panel = page.evaluate(PANEL) or {}

@@ -5,7 +5,11 @@
 
 import { SynthFS, relParts } from "./synth.mjs";
 import { DIR, FILE, FsError } from "../fs/vfs.mjs";
-import { probeProvider, readRange, PROBE, PROVIDERS } from "./providers.mjs";
+import {
+  probeProvider, readRange, fetchBuildManifest, BUILD, MANIFEST_UNASKED, PROBE, PROVIDERS,
+  READ_CEILING,
+} from "./providers.mjs";
+import { buildKeyFor } from "../abi.mjs";
 
 /**
  * The mode a row gets when it does not name one: read and EXECUTE, no write.
@@ -292,9 +296,10 @@ export const BENCH_ENTRIES = Object.freeze([
   Object.freeze({ name: "m6-realm/program.mjs", path: "bench/m6-realm/program.mjs" }),
 ]);
 
-/** The manifest declares no sizes, so each object is read up to this and the real length is
- *  whatever came back. */
-const READ_CEILING = 1024 * 1024;
+/** Re-exported, not redefined: `src/kernel/providers.mjs` owns the number and reads the manifest
+ *  document with it too. A probe reading the ceiling's own branch asks here rather than restating
+ *  1024 * 1024 a third time. */
+export { READ_CEILING };
 
 /** Objects read at once. Serial cost one round trip each and overran the staging ceiling (350).
  *  Six is HTTP/1.1's per-origin ceiling; more risks a refused connection, which has no status (212). */
@@ -332,6 +337,17 @@ const throwWorthRetrying = (error) => !(error instanceof FsError)
 const probeWorthRetrying = (probe) => probe.why === PROBE.UNREACHABLE
   || (probe.why === PROBE.STATUS && TRANSIENT_STATUS.has(probe.status));
 
+/**
+ * ...AND A THIRD PREDICATE OVER THE SAME TABLE, for the manifest. It was once the only request in a
+ * mount that was not retried, and the cost of that is not a slower boot: the manifest IS the gate,
+ * so one transport blip left every object mounted unchecked — in the minutes after a deploy, which
+ * is the one window 358 is about.
+ *
+ * `BUILD.ABSENT` IS NOT RETRYABLE. A 404 is the development server's answer and "not ever" (347).
+ */
+const buildWorthRetrying = (build) => build.why === BUILD.UNREACHABLE
+  || (build.why === BUILD.UNREADABLE && TRANSIENT_STATUS.has(build.status));
+
 /** `readRange`, retried on a THROW. A row the provider genuinely lacks throws every attempt and
  *  still refuses the mount naming its own path, so nothing is masked — only delayed by two round
  *  trips. `onRetry` counts them, because a retry nothing can observe is a retry no check can
@@ -354,10 +370,83 @@ async function readRetrying(id, path, { fetchImpl, onRetry }) {
 }
 
 /**
+ * Whether this realm can take a digest at all. A boot without it is UNVERIFIED and not refused.
+ *
+ * ASKED PER MOUNT AND NOT AT MODULE LOAD, because the answer is not a property of this file: node
+ * 18 installs no WebCrypto global in a file-based module while the kernel Worker, which is a
+ * secure context, always has one. A constant captured at load would freeze a harness's answer
+ * before it could set itself up.
+ */
+const canDigest = () => typeof globalThis.crypto?.subtle?.digest === "function";
+
+/**
+ * THE BUILD MANIFEST, READ ONCE PER BOOT AND NOT ONCE PER MOUNT, with the bounded retry.
+ *
+ * ONE READ IS THE CORRECTNESS REQUIREMENT AND THE SAVED REQUESTS ARE A SIDE EFFECT. Three mounts
+ * reading three manifests could be served three builds, and each would compare its own objects to
+ * its own read and report `verified` — two mounts claiming a clean read against DIFFERENT build ids
+ * is a FALSE `verified`, which is 358's own failure landing inside the gate built to catch it.
+ * With one read there is nothing to disagree, so no reconciliation guard is written.
+ *
+ * `retries` RIDES THE VERDICT rather than a mount's `report.retries`: the read is the boot's and
+ * each mount's count must keep naming what that mount did.
+ */
+export async function readBuildManifest({ id, fetchImpl = fetch } = {}) {
+  let retries = 0;
+  let build = await fetchBuildManifest(id, { fetchImpl });
+  for (let attempt = 1;
+    attempt < READ_ATTEMPTS && !build.manifest && buildWorthRetrying(build);
+    attempt += 1) {
+    retries += 1;
+    await pause(backoffFor(attempt));
+    build = await fetchBuildManifest(id, { fetchImpl });
+  }
+  return { ...build, retries };
+}
+
+/** A sha256 as the lowercase hex `BUILD_MANIFEST` is written in. */
+async function digestHex(bytes) {
+  const sum = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes));
+  let out = "";
+  for (const b of sum) out += b.toString(16).padStart(2, "0");
+  return out;
+}
+
+/**
+ * WHICH DIGEST FAULT A REFUSED MOUNT IS, as the fields a mount report publishes (358).
+ *
+ * `mixed-build` and `every-row-disagrees` have OPPOSITE remedies — reload, and purge the manifest —
+ * and they are one code, one path and one sentence apart. So the discriminator is a FIELD: a page
+ * that recovered it by substring-matching `why` would break on a reworded message, and the
+ * rewording would look like prose.
+ *
+ * BOTH COUNTS TRAVEL, because `1 of 70` and `70 of 70` are different facts and the numerator is
+ * what a reader weighs. `null` on every other refusal: a read that never compared a row has no
+ * verdict to report, and a zero there would read as agreement.
+ *
+ * HERE AND NOT IN `kernel.mjs` so the thrower owns the shape, and so a probe outside the Worker can
+ * assert it over a real throw.
+ */
+export function buildFaultOf(error) {
+  const fault = error && typeof error.buildFault === "string" ? error.buildFault : null;
+  return {
+    buildFault: fault,
+    mismatched: fault === null ? null : error.mismatched,
+    checked: fault === null ? null : error.checked,
+  };
+}
+
+/**
  * `{ fs, report }`, or a THROW naming the reason — the caller (kernel boot) turns that into a
  * refused mount rather than an empty one. `id` is a key of PROVIDERS, never a URL.
+ *
+ * `build` IS `readBuildManifest`'s VERDICT AND THE CALLER OWNS THE READ, one per boot. Omitting it
+ * is not a quiet opt-out: the default is `MANIFEST_UNASKED`, which reports `manifest-not-read` and
+ * verifies nothing, so a caller that forgot reads differently from an origin that has none.
  */
-export async function mountProvider({ id, entries = USR_ENTRIES, fetchImpl = fetch } = {}) {
+export async function mountProvider({
+  id, entries = USR_ENTRIES, fetchImpl = fetch, build = MANIFEST_UNASKED,
+} = {}) {
   if (!PROVIDERS[id]) throw new FsError("ENODEV", "", `no provider ${JSON.stringify(id)}`);
   if (!entries.length) {
     // A tree with no rows is indistinguishable from a provider that served nothing.
@@ -383,11 +472,69 @@ export async function mountProvider({ id, entries = USR_ENTRIES, fetchImpl = fet
       `provider ${id} failed its capability probe: ${probe.why} (${probe.detail})`);
   }
 
+  // WHICH BUILD THE BYTES ARE FROM, BEFORE ANY BYTES ARE ACCEPTED (358). An absent, unreadable or
+  // unread manifest leaves every row unverified and mounts anyway — the repository has none.
+  const rows = build.manifest ? build.manifest.files : null;
+
+  /**
+   * What row `i`'s digest says: `null` for a match or a row nothing could check, `{fatal, error}`
+   * otherwise. `fatal` stops the sweep; a plain disagreement does NOT — see `mismatches` below.
+   *
+   * A MISMATCH IS NEVER RETRIED. Measured (358): asking twice during a mixed deploy returns the
+   * same mixed state, and the manifest was read once — so an edge that converged on a second ask
+   * would disagree with it just as much. It is a configuration fact, like `PROBE.REDIRECTED` (347).
+   *
+   * A ROW WITH NO MANIFEST ENTRY IS UNVERIFIED, NOT REFUSED. The alternative couples the mount to
+   * `scripts/publish.py`'s manifest coverage, which the kernel cannot see; `report.verified` is
+   * what makes the gap visible instead of silent.
+   */
+  const verified = new Array(entries.length).fill(false);
+  const digests = canDigest();
+  let checked = 0;
+  const verifyRow = async (i, bytes) => {
+    if (!rows || !digests) return null;
+    const want = rows[buildKeyFor(entries[i].path)];
+    if (want === undefined) return null;
+    checked += 1;
+    let got;
+    try {
+      got = await digestHex(bytes);
+    } catch (error) {
+      // NAMED, BECAUSE THIS IS THE ONE STEP IN THE LOOP OUTSIDE THE READ'S OWN WRAPPER. A rejecting
+      // `crypto.subtle.digest` throws a `DOMException` whose `.code` is 0, so `kernel.mjs`'s
+      // `error.code || "EIO"` would report a bare EIO with no path and no hint of a digest.
+      return { fatal: true, error: new FsError("EIO", entries[i].path,
+        `provider ${id} served ${entries[i].name} and its digest could not be taken: `
+        + `${(error && error.message) || error}`) };
+    }
+    if (got === want) {
+      verified[i] = true;
+      return null;
+    }
+    // A read that stopped exactly at the ceiling may be a truncated object rather than a foreign
+    // build, and "redeploy" is the wrong instruction for a file that outgrew READ_CEILING. FATAL
+    // rather than counted: it is not a claim about builds, so it must not join the tally below.
+    if (bytes.length === READ_CEILING) {
+      return { fatal: true, error: new FsError("EFBIG", entries[i].path,
+        `${BUILD.TRUNCATED}: ${entries[i].name} came back exactly ${READ_CEILING} B and its digest `
+        + `disagrees with build ${build.manifest.id}, so it may be truncated rather than foreign`) };
+    }
+    return { fatal: false, got, want };
+  };
+
   // Then every object, in full. One failure refuses the whole mount, and the LOWEST-INDEXED failure
   // is thrown: the path is in the message, so scheduling must not decide which row it names. Reads
   // already issued are discarded.
   const bytesAt = new Array(entries.length).fill(null);
   const failures = new Array(entries.length).fill(null);
+  /**
+   * DISAGREEING ROWS, COUNTED RATHER THAN THROWN ON SIGHT, because the count is the only thing that
+   * separates two refusals with OPPOSITE remedies: one row straddling a deploy converges on a
+   * RELOAD, and a stale or cached manifest makes EVERY row disagree and comes back identical on a
+   * reload. Both were the same code, the same path and the same sentence. The sweep was going to
+   * read these objects anyway, so finishing it costs nothing a mixed boot was not already paying.
+   */
+  const mismatches = new Array(entries.length).fill(null);
   let next = 0;
   let failed = false;
   const readWorker = async () => {
@@ -395,20 +542,64 @@ export async function mountProvider({ id, entries = USR_ENTRIES, fetchImpl = fet
       const i = next;
       next += 1;
       if (i >= entries.length) return;
+      let bytes = null;
       try {
-        bytesAt[i] = await readRetrying(id, entries[i].path,
+        bytes = await readRetrying(id, entries[i].path,
           { fetchImpl, onRetry: () => { retries += 1; } });
       } catch (error) {
         failures[i] = new FsError(error.code || "EIO", entries[i].path,
           `provider ${id} could not serve ${entries[i].name}: ${error.message}`);
         failed = true;
+        continue;
       }
+      const verdict = await verifyRow(i, bytes);
+      if (verdict && verdict.fatal) {
+        failures[i] = verdict.error;
+        failed = true;
+        continue;
+      }
+      if (verdict) {
+        mismatches[i] = verdict;
+        continue;
+      }
+      bytesAt[i] = bytes;
     }
   };
   await Promise.all(Array.from({ length: Math.min(READ_CONCURRENCY, entries.length) },
     () => readWorker()));
+  // A READ FAILURE WINS OVER A TALLY. It stopped the sweep, so the mismatch count below would be
+  // over however many rows happened to finish — a number that says nothing.
   const firstFailure = failures.find(Boolean);
   if (firstFailure) throw firstFailure;
+
+  /* THE REFUSAL SAYS WHICH WORLD IT IS, because the remedies are opposite (see `mismatches`).
+   * `checked` is the denominator and not `entries.length`: a row with no manifest entry was never
+   * compared, so counting it would dilute "every row disagrees" into "most of them". */
+  const firstMismatch = mismatches.findIndex(Boolean);
+  if (firstMismatch !== -1) {
+    const count = mismatches.reduce((n, m) => n + (m ? 1 : 0), 0);
+    const all = count === checked;
+    const row = mismatches[firstMismatch];
+    // ONE DERIVATION FOR THE SENTENCE AND THE FIELD. Two would be two things able to disagree
+    // about which world a reader is in, which is the defect this verdict exists to end.
+    const fault = all ? BUILD.ALL_MISMATCH : BUILD.MISMATCH;
+    const error = new FsError("ESTALE", entries[firstMismatch].path,
+      `${fault}: ${count} of ${checked} checked row(s) `
+      + `disagree with build ${build.manifest.id} — ${entries[firstMismatch].name} digests `
+      + `${row.got} and the manifest names ${row.want}. `
+      + (all
+        ? "EVERY row disagrees, so the manifest is the odd one out and a reload fetches the same "
+          + "one: the manifest is stale or cached, not the objects (358)"
+        : "Some rows agree, so this mount read more than one build and a reload lands inside "
+          + "one (358)"));
+    // The verdict and the counts ride the error too: a reader deciding between reload and purge
+    // must not have to parse the sentence (357's rule about a status). `buildFaultOf` is what
+    // carries them past `kernel.mjs`'s catch.
+    error.buildFault = fault;
+    error.mismatched = count;
+    error.checked = checked;
+    throw error;
+  }
 
   // In manifest order: the reads landed in whatever order the network gave them.
   const files = new Map();
@@ -450,6 +641,15 @@ export async function mountProvider({ id, entries = USR_ENTRIES, fetchImpl = fet
     return [...names].sort();
   };
 
+  // WHICH WORLD THE VERIFICATION IS IN, and never a claim it did not earn: `VERIFIED` needs every
+  // row, so one unmatched row reads `PARTIAL` and a manifest nobody could digest reads `NO_DIGEST`.
+  const verifiedCount = verified.reduce((n, ok) => n + (ok ? 1 : 0), 0);
+  let buildWhy = build.why;
+  if (build.manifest) {
+    if (!digests) buildWhy = BUILD.NO_DIGEST;
+    else buildWhy = verifiedCount === entries.length ? BUILD.VERIFIED : BUILD.PARTIAL;
+  }
+
   const fs = new SynthFS({ name: "provider", lookup, list, mutErrno: "EROFS" });
   return {
     fs,
@@ -459,7 +659,13 @@ export async function mountProvider({ id, entries = USR_ENTRIES, fetchImpl = fet
       bytes: [...files.values()].reduce((n, row) => n + row.bytes.length, 0),
       probe: probe.why,
       contentRange: probe.contentRange,
+      // THIS MOUNT'S PROBE AND READS, AND NOT THE MANIFEST'S. The manifest is read once for the
+      // boot, so its retries ride `readBuildManifest`'s verdict and are reported once beside it.
       retries,
+      build: buildWhy,
+      buildId: build.manifest ? build.manifest.id : null,
+      buildDetail: build.detail,
+      verified: verifiedCount,
     },
   };
 }

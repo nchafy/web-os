@@ -176,12 +176,13 @@ only context a delegate gets, so an error in it is an instruction.
 has a second renderer the brief did not know about — `src/wm/taskbar.mjs:1375-1393` filters it to
 build the start menu's right-hand places column, measured 5 rows with `data-places="5"` — so
 following the brief would have silently emptied it. The same brief named three registered sites
-reading the page-side desktop view when there are more: `scripts/check.py:5248` feeds
-`check_m15`'s `icons > 0`. Both defects were the author's and both were found by the delegate.
+reading the page-side desktop view when there are more: `check_m15`'s `icons > 0` clause
+(`scripts/check.py:18840`) reads it too. Both defects were the author's, and the delegate found
+both.
 
 This rule's own count drifted: it read "there are four" for one day. The second switchover delegate
-measured a fifth at `scripts/check.py:17952-17953`, where `READ_LANDING` calls `view.report()` on
-the page-side view, so `check_landing` reads it too. Verified at `f140ce2`:
+measured a fifth at `scripts/check.py:19412` — `READ_LANDING` does `const view = I.view; const
+seen = view.report()`, so `check_landing` reads the page-side view too. Verified at `f140ce2`:
 `git show f140ce2:scripts/check.py | grep -n "view.report()"` names exactly `:5248` and `:17953`.
 A count of call sites MUST be re-grepped and MUST NOT be cited from a file, including this one;
 `CLAUDE.md`'s own `--bin` row and its `crossOriginIsolated` figure drifted the same way.
@@ -399,6 +400,185 @@ a program would have returned, or a syscall that files a result without exiting 
 the pixels can come from one process and the comparison becomes sound.
 
 **Added:** 2026-12-11.
+
+---
+
+## P16 — A HARNESS MUST TELL "MY SUBJECT IS ABSENT" FROM "MY SUBJECT IS CORRECT"
+
+A proof MUST assert the fault it injected, and the existence of the thing it is about MUST itself be
+assertable. Two clauses, because the failure runs in both directions, and a rule naming one
+misses the other.
+
+Every mutant or control MUST declare the single problem it provokes, and the harness MUST assert the
+gate reported THAT problem. `caught = lint(mutated)` followed by `if caught:` MUST NOT be the score.
+And a control whose subject can stop existing MUST carry a clause refusing to let it quietly vanish:
+a world with nothing to break satisfies "it held" exactly as a correct world does.
+
+`--prove-failure` catches neither direction. An assertion over a constant still inverts and still
+fires, and an absent subject inverts as cleanly as a present one.
+
+This is `scripts/check.py`'s own discipline — a control MUST move a NAMED declared subset, which
+`audit()` enforces as *expects a failure and does not say WHICH expectation must fail, so any
+failure would satisfy it* — and it was absent from every gate written outside it.
+
+**Why:** `scripts/check_practices.py` spliced five mutants into `docs/PRACTICES.md` and scored each
+on whether the linter said anything at all. Every mutant numbered itself `P99`, which opens 83
+numbering gaps, so all five tripped the *missing from the rules AND from §Retired* clause and none
+was tested against its own subject. Measured 2026-12-12, both ways: with each mutant asserting its
+own problem and the fix under test reverted, **3 of 5 MISSED, exit 1**; with both reverted — the
+state that had shipped — **0 MISSED, exit 0**, a proof that was green over the hole it was pointed
+at.
+
+The hole it was green over was in the same file. `REQUIRED` tested the substring `Why:` while the
+address test split on `**Why:**` and guarded with `if why and not has_address`, so a rule written
+with an unbolded `Why:` and no address at all passed: the earlier gate saw the field, the address
+test saw an empty region, and the conjunction short-circuited. `**Added:**` required its bold and
+did go red, so the two fields disagreed about whether bold was load-bearing. Demonstrated by
+splicing such a rule and reading **exit 0, "every one with an incident"**.
+
+**The property failed in every standalone gate, and held only where `check.py` enforced it.** Three
+more instances, found by looking for the shape rather than the bug:
+
+`scripts/check_pages.py` counted how many modules failed under its poison and never asked why any of
+them did, then printed *every module reported its injected redeclaration*. A module already broken
+for an unrelated reason scored as a proof. With a poison that fails for the wrong reason the shipped
+gate exits 0 with that sentence; the fixed one exits 1 and names the discrepancy (`69d978b`).
+
+`scripts/check_links.py` had no `--prove-failure` at all, so the gate guarding every path reference
+in the normative docs had never been observed to fail. Its corpus was a hand-maintained `AUTHORED`
+list that five authored docs had never joined — `docs/PRACTICES.md` among them, so the file P1
+through P15 live in was outside the only gate that reads doc paths, for as long as it had existed.
+Widening it to 17 docs surfaced three dangling references on the first run.
+
+A fourth instance was found and fixed the same day in a style checker not yet on `main`, which is
+why this list is closed by a sweep rather than by inspection: `scripts/*.py` was searched for the
+field-test shape and no other site splits on a bolded markdown field.
+
+**The fifth instance fails in the opposite direction, and it is why the rule has two clauses.**
+M32's `--negative naive-pairing` had stopped failing altogether. Widening `TRACE_RENDER_LIMIT` from
+256 to 693 removed the orphan exit the control needed, so the clause it moves became true for a
+reason other than the one it names — and the run reported *it HELD under this control* rather than
+going red. Nothing had provoked anything, and the assertion was satisfied by the absence. The fix is
+the other half: a declared flag that makes the subject exist on demand, `xray --window N`, plus
+`theReadingWasNarrowedOnPurpose`, a clause that refuses to let the flag quietly do nothing.
+
+So the three directions are distinct and no single-clause rule reaches all of them: a control that
+passed on a failure it had not caused, a control scored against a clause it was not about, and a
+control whose subject had vanished.
+
+**The sixth instance is not a test harness at all, which is what shows the property is general.**
+`scripts/check_links.py` resolved a path and stopped, so it could not tell *the line I cite holds
+what I claim* from *the path exists* — subject absent against subject correct, in the one checker
+whose entire job is citations. Every `path:NNN` in every normative document had been unchecked since
+the first one was written. Five were stale: `scripts/check.py:5248` for a clause at `:18840` and
+`:17952` for one at `:19412`, both in **P9 above**, whose own subject is verifying a brief against
+the code and which already concedes that its count drifted; plus three in `docs/DECISIONS.md`
+naming `src/kernel/providerfs.mjs:180` for `:416`, `src/bin/files.mjs:2117` for `:1290`, and
+`:949` for `:487`.
+
+**The obvious version of that gate does not work, and the number is worth keeping.** A
+±300-character context window flagged **14 of 23** anchors, most of them the window's fault: it
+reads a neighbouring sentence's identifiers and reports the citation for a claim it was never
+making, so `src/fs/vfs.mjs:663` flagged from one document and came up clean from another.
+Restricting to the citation's own sentence, looking up where the identifier **actually is** rather
+than scanning a window for any mention, and refusing a vote from a name that is an English word —
+`files`, `detail`, `home`, `under` all match everywhere in a 20,000-line file — gave 3 flagged and
+0 false positives. The honest version of this gate is much narrower than the obvious one.
+
+**A checker that has only ever been run in its fast form has not been checked.** The gate above was
+written per-line, then batched to bring it from 13.8 s to about 8 s. Git porcelain repeats a
+commit's header only on its FIRST line, so a second line from the same commit carries a sha and no
+`author-time`; parsing them together dropped **19 of 35** anchors and the run still printed `ok`.
+A missing subject indistinguishable from a correct one, in the gate written to catch that, in the
+commit that added this rule. What found it was the DISAGREEMENT between the batched count and the
+unbatched one — neither method alone, and no mutant. So an optimisation of a checker MUST be
+cross-checked against the form it replaces, and the slow form MUST be kept runnable for that
+purpose.
+
+**The seventh instance is this rule's own gate, and it was found by a merge rather than by a run.**
+`check_links.py`'s suspect-anchor mutant asserted that the stale anchor already in the tree was
+still reported. It injected nothing. So it was green only while a real defect existed, and the day
+constraint 61's stale anchor was fixed on `main` the mutant went MISS and the proof failed — a
+`--prove-failure` that depended on the tree being broken. The fix gives `check_anchor_age` an
+`ages` override so the proof forces one cited line's timestamp past its citing sentence's and
+asserts exactly that pair appears, which no state of the tree can satisfy for it. **A mutant that
+reads its fault out of the corpus instead of writing it there is a regression detector for the fix,
+not a proof of the gate.**
+
+An eighth, same family and a different mechanism: `int(box.get("y") or -1)` reads `-1` for a banner
+at `y: 0`, because `0 or -1` is `-1` in Python. A banner measurably on screen — 60 px down a 980 px
+viewport, 297 characters of it — scored as absent, and the harness could not tell a **reading of
+zero** from a **missing reading**. Falsiness collapses the two states this rule exists to separate,
+so a measurement MUST be tested against `None` and never against truthiness.
+
+`scripts/check.py` is the one gate that never had the defect, because `audit()` refuses a control
+that does not name its subset. The rule is not that six files were careless. It is that the
+discipline existed in the repository and every gate written outside it lacked it.
+
+**What to do instead.** Give each mutant a declared needle and assert it. Derive the corpus a gate
+reads, or make leaving that corpus a reviewable diff carrying a reason — `NOT_AUTHORED` in
+`scripts/check_links.py` is that shape. Then revert the fix under test and confirm the mutant for it
+MISSES: a mutant that still scores "caught" with its subject broken is testing a different clause.
+
+**NOT what it covers.** It is not the rule that a check needs a negative control, which the suite
+already enforces. It is narrower and applies one level down: the control's own assertion must name
+the thing it is about. An inversion or a mutant that fires for any reason verifies that the gate has
+an error path, and nothing else.
+
+**Stale when:** the standalone checkers under `scripts/` share the suite's declared-subset
+machinery — an `Expect(failed=..)`-equivalent their proofs are audited against — so a mutant
+cannot be scored against a clause it is not about, a control cannot pass with its subject
+absent, and corpus membership is derived rather than listed, and every
+optimised checker is cross-checked against the slow form it replaced.
+
+**Added:** 2026-12-12.
+
+---
+
+## P17 — AN AUDIT MUST BE TAKEN AGAINST THE MERGE-BASE, AND RE-TAKEN AFTER A REBASE
+
+A diff or integrity audit MUST name the merge-base of the two revisions it compares, not the commit
+a branch was originally cut from. After a rebase the audit MUST be re-run: the base has moved and
+every earlier result describes a comparison that no longer exists.
+
+A clean result from a comparison that cannot see the change is void, and **nothing errors**, which
+is what makes this worse than a wrong instrument. A wrong instrument fails loudly. A stale base
+produces a correct answer to a question nobody asked.
+
+**Why:** a register pass across the 19 authored documents asserted that no fact crossed a file
+boundary and verified it by diffing the multiset of backticked tokens, constraint ids and URLs
+against its own starting commit. It reported clean, with one apparent loss run down and explained.
+Re-taken against the **merge-base**, the same pass had **six losses**: a single-sources-of-truth row
+deleted from `CLAUDE.md` outright, taking the table from 86 rows to 85 — the provider mount's
+`READ_CONCURRENCY`, `READ_ATTEMPTS`, `RETRY_BASE_MS`, `readRetrying` and `PROBE.UNREACHABLE`, with
+constraints 350 and 357; both `bench/m3-provider` invocations from §Running it; the `--negative
+no-census` and `--negative naive-pairing` commands, one of them D7's own control; the P14 paragraph
+above with its `$3` test and its 86-driver figure; the `xray.mjs` entry in the file map; and **M32's
+entire status row**. Every one of them had entered `main` *after* the branch point, so the original
+base could not see their absence — there was nothing there to go missing from.
+
+**The first external audit also under-reported, for a different reason, and that is the second
+instance.** It ran against the merge-base and found two of the six, because it read its own `MOVED`
+count as the headline. A MOVE is a matched pair — a fact leaves one file and ARRIVES in another — so
+a row deleted from `CLAUDE.md` whose content is duplicated in `docs/CONSTRAINTS.md` leaves and
+arrives nowhere, and files as `LOST`. **For `CLAUDE.md` specifically, `LOST` is the only channel
+that can see the damage**, because it is the pointer layer and nearly everything in it is duplicated
+somewhere by design. `MOVED 0` was true and carried none of the weight put on it.
+
+**What to do instead.** Compute the base rather than remembering it, with `git merge-base`, and
+state it beside the result, so a reader can tell which comparison produced the number. Triage the
+whole loss list item by item against the current tree; a token that survives with an identical count
+is a rewording artifact, and one that survives only in another file is a relocation the headline
+cannot see. Re-run after every rebase before reporting.
+
+**NOT what it covers.** It is not about choosing a good instrument. Both audits above used sound
+instruments and both were shown capable of failing first, on identity and on a fabricated
+relocation. The defect is in the ARGUMENT, not the tool.
+
+**Stale when:** the audit computes its own base from the two revisions and refuses a caller-supplied
+one, so a stale base cannot be passed in.
+
+**Added:** 2026-12-12.
 
 ---
 

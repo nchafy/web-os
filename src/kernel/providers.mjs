@@ -9,7 +9,7 @@
 // (constraint 41); this file refuses to be the indirect one. Outbound only — nothing here listens.
 
 import { FsError } from "../fs/vfs.mjs";
-import { NAME_MAX } from "../abi.mjs";
+import { BUILD_MANIFEST, NAME_MAX, parseBuildManifest, statusMeansNoManifest } from "../abi.mjs";
 
 /**
  * The committed provider table: id, URL template, range strategy, maximum object size, auth mode
@@ -66,10 +66,12 @@ export const PROVIDERS = Object.freeze({
    * cache):
    *   - NOTHING ON THE MOUNT PATH. `mountProvider` is `readRange`'s only caller and it asks for
    *     `offset 0, length READ_CEILING` = 1 MiB; the largest object in any manifest is
-   *     `src/bin/files.mjs` at 438,287 B, so a 206 already carries the whole object and the sliced
-   *     read transfers the same bytes. 1,349,548 B of manifest either way.
-   *   - 61,191 B ONCE PER BOOT ON THE PROBE, across the three mounts: the probe asks for 64 B and
-   *     is sent the whole first object of each manifest (46,729 + 79 + 14,575 B). That is +4.5% of
+   *     `src/bin/files.mjs` at 227,869 B, so a 206 already carries the whole object and the sliced
+   *     read transfers the same bytes. 1,203,930 B of manifest either way (that figure and the
+   *     227,869 are a `stat` sum over the three manifests' rows, re-measured 2026-12-12; the one
+   *     they replaced had drifted 1.9x and someone could have sized a buffer from it).
+   *   - 59,986 B ONCE PER BOOT ON THE PROBE, across the three mounts: the probe asks for 64 B and
+   *     is sent the whole first object of each manifest (46,427 + 79 + 13,672 B). That is +5.0% of
    *     a boot's provider traffic, paid before the HTTP cache has anything to reuse.
    * A nonzero-offset block read WOULD pay the whole object per read, and nothing in this tree issues
    * one; `bench/range-optional/probe.mjs`'s window clause is the only exercise of that path, which
@@ -349,4 +351,128 @@ export async function readRange(id, path, offset, length, { fetchImpl = fetch } 
     return offset === 0 && end === body.length ? body : body.slice(offset, end);
   }
   return body;
+}
+
+/**
+ * WHETHER THE OBJECTS A MOUNT READ BELONG TO ONE BUILD, as verdicts beside `PROBE`'s.
+ *
+ * Constraint 358: a deploy is not atomic across objects and a boot reads about 62 of them, so one
+ * page load can be served two builds and fail linking its own modules.
+ *
+ * UNVERIFIED IS NOT A REFUSAL, and that is the first four rows' whole purpose. `scripts/publish.py`
+ * writes the manifest at the published root and the repository has none, so a gate that refused a
+ * tree without one would be a gate nobody runs.
+ */
+export const BUILD = Object.freeze({
+  /** NOBODY READ ONE. A mount's caller owns the read (one per boot, not one per mount), so this is
+   *  what a mount handed nothing reports — and it is NOT `ABSENT`, which is a claim about the
+   *  origin. A caller that forgot must not look like a development server. */
+  UNASKED: "manifest-not-read",
+  /** `fetchBuildManifest` got one. Nothing is verified yet; `mountProvider` narrows this. */
+  READ: "manifest-read",
+  /** Every object read had a row and matched it. */
+  VERIFIED: "verified",
+  /** Every digest taken matched, and some objects had no row to check against. */
+  PARTIAL: "partly-verified",
+  /** THE ORIGIN SAID THERE IS NO MANIFEST: a 404 or a 410, which is a local tree's answer and
+   *  "not ever" (347). Nothing to retry and nothing wrong. */
+  ABSENT: "no-manifest",
+  /** The origin ANSWERED and the read was refused — a 503, a redirect, an oversize body, a 200
+   *  that did not cover the ask. Its own verdict and not `UNREACHABLE`, because a verdict saying
+   *  "the network failed" beside a detail saying the origin answered is a report nobody can act
+   *  on; and not `ABSENT`, because a development server's 404 must not read the same as a gate
+   *  that was disarmed by a blip in a deploy window. `status` rides it when there is one. */
+  UNREADABLE: "manifest-unreadable",
+  MALFORMED: "manifest-malformed",
+  /** THE FETCH ITSELF FAILED, with no status to read (212). Nothing else reaches this row. */
+  UNREACHABLE: "manifest-unreachable",
+  /** No `crypto.subtle` in this realm, so no digest can be taken. */
+  NO_DIGEST: "no-digest-api",
+  /** SOME rows' bytes are not the bytes the manifest names: objects from more than one build. */
+  MISMATCH: "mixed-build",
+  /** EVERY checked row disagrees. Told apart from `MISMATCH` because the two have OPPOSITE
+   *  remedies: one straddling row converges on a reload, and a manifest the whole tree disagrees
+   *  with comes back identical on a reload — the manifest is the odd one out, not the objects. A
+   *  reader told "reload" there is worse off than one told nothing. */
+  ALL_MISMATCH: "every-row-disagrees",
+  /** A mismatch on a read that stopped exactly at the read ceiling. Told apart from `MISMATCH`
+   *  because a truncated object and a foreign build want opposite actions from a reader. */
+  TRUNCATED: "read-hit-ceiling",
+});
+
+/**
+ * HOW MUCH OF ONE OBJECT A MOUNT READS. The manifest declares no sizes, so each object is read up
+ * to this and the real length is whatever came back.
+ *
+ * ONE DEFINITION FOR THE MANIFEST DOCUMENT AND FOR EVERY ROW, because it is one fact: the most a
+ * mount will accept from a single object. It lives HERE and not in `providerfs.mjs` only because
+ * that module imports this one, so this is the end that both sides can reach.
+ */
+export const READ_CEILING = 1024 * 1024;
+
+/* ASSERTED AT MODULE LOAD AND NOT IN A PROBE. Two verdicts sharing a word make a mount's report
+ * ambiguous, and the shape of that claim is `src/abi.mjs`'s `selfTest`: it holds over a constant
+ * table, so in a probe it would pass with the whole digest path deleted and no control could move
+ * it. Here a collision refuses to load the module. */
+if (new Set(Object.values(BUILD)).size !== Object.keys(BUILD).length) {
+  throw new Error("providers.mjs: two BUILD verdicts share a word");
+}
+
+/** What a mount reports when its caller handed it no manifest. A VERDICT and not `null`, so the
+ *  one world nobody checked still says which world it is. */
+export const MANIFEST_UNASKED = Object.freeze({
+  manifest: null, url: null, why: BUILD.UNASKED, status: undefined,
+  detail: `nothing read ${BUILD_MANIFEST}, so no object could be checked against a build`,
+});
+
+/**
+ * The build manifest, or the reason there is none. ONE FETCH, and the caller makes it before it
+ * accepts any bytes.
+ *
+ * THROUGH `readRange` AND NOT A PLAIN GET, so the manifest document is subject to the refusals
+ * every other object is — a redirect, an oversize body, a status — written once.
+ *
+ * `{manifest, why}` and never a throw: only `BUILD.READ` carries a manifest, and `parseBuildManifest`
+ * answers `null` for the same reason this does not throw.
+ */
+export async function fetchBuildManifest(id, { fetchImpl = fetch } = {}) {
+  let url = null;
+  let bytes;
+  try {
+    // INSIDE THE TRY, because `urlFor` throws for an unknown id and this function's contract is a
+    // verdict. `readBuildManifest` is an exported entry point with no provider guard of its own, so
+    // a throw here took a whole boot where the mount it belongs to would have refused ENODEV alone.
+    url = urlFor(id, BUILD_MANIFEST);
+    bytes = await readRange(id, BUILD_MANIFEST, 0, READ_CEILING, { fetchImpl });
+  } catch (error) {
+    /* THREE WORLDS AND NOT TWO, because `readRange` throws in three shapes and only one of them is
+     * the network. A `fetch` rejection is not an `FsError` at all (212). An `FsError` carrying
+     * status `statusMeansNoManifest` names is the origin saying there is none — and that test is
+     * `src/abi.mjs`'s, because the page decides the same thing about the same document.
+     * EVERYTHING ELSE IS A REFUSED READ OF A RESPONSE THAT ARRIVED — a 503, a redirect, an
+     * oversize body, a 200 that did not cover the ask — and those carry NO `.status`, so a two-way
+     * test reported them as a dead network beside a detail saying the origin answered. */
+    const status = error instanceof FsError ? error.status : undefined;
+    let why = BUILD.UNREADABLE;
+    if (!(error instanceof FsError)) why = BUILD.UNREACHABLE;
+    else if (statusMeansNoManifest(status)) why = BUILD.ABSENT;
+    return { manifest: null, url, why, status, detail: String((error && error.message) || error) };
+  }
+  const manifest = parseBuildManifest(new TextDecoder().decode(bytes));
+  if (!manifest) {
+    // A READ THAT STOPPED AT THE CEILING WAS CLAMPED, NOT MALFORMED. `readRange` clamps rather than
+    // refusing, so a manifest past the ceiling arrives cut mid-JSON and fails to parse — and
+    // "your manifest is not a manifest" sends a reader to fix a file that is correct.
+    const why = bytes.length === READ_CEILING ? BUILD.TRUNCATED : BUILD.MALFORMED;
+    const detail = why === BUILD.TRUNCATED
+      ? `${BUILD_MANIFEST} filled the ${READ_CEILING} B read ceiling and did not parse, so it is `
+        + "cut rather than malformed"
+      : `${bytes.length} B at ${BUILD_MANIFEST} is not a build manifest`;
+    return { manifest: null, url, why, detail };
+  }
+  // NOT the id, which rides the report's own field: one fact, one renderer.
+  return {
+    manifest, url, why: BUILD.READ,
+    detail: `${bytes.length} B naming ${Object.keys(manifest.files).length} file(s)`,
+  };
 }
