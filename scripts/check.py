@@ -18885,13 +18885,13 @@ _M15_PROMPT = re.compile(r"\$ $|\$\s*$")
 #: totals 1,234 lines over 28 pages against a 400-line ring. 240 characters is three or four lines
 #: of a page's own prose, which no two pages share.
 #:
-#: WHAT IS ESTABLISHED, and what is not. The ring and the splice are read off
+#: What is established, and what is not. The ring and the splice are read off
 #: `src/wm/terminal.mjs:10` and `:122`. The tail-anchored read is verified against a simulated
 #: lapping ring in both directions and on the `None` path. **The 28-page loop has NOT been driven
 #: through a real terminal**, so "the old offset would have lost rows from page nine on" is an
 #: inference from the code and not a measurement.
 #:
-#: AND ONE MEASUREMENT CONTRADICTS IT. The session that owns `src/doc/xray.txt` reports that at 429
+#: And one measurement contradicts it. The session that owns `src/doc/xray.txt` reports that at 429
 #: total doc lines the clause lost exactly three rows and at 426 it lost none — a one-line-in,
 #: one-row-out ratio. A ring lap does not produce that: at 426 the front has already dropped 26
 #: lines and the stale offset should have been losing rows there too. A fixed rendered viewport
@@ -18899,6 +18899,13 @@ _M15_PROMPT = re.compile(r"\$ $|\$\s*$")
 #: so there is no window smaller than the ring. So there is a second effect in this region that is
 #: not identified, and the four-page and 28-page failures may not be the same one. Do not cite this
 #: anchor as the explanation for a lost row without re-measuring.
+#:
+#: The constraint on any explanation, from the same report: the failing run echoed `ofRows: 32`
+#: against 29 found, the three missing rows were contiguous and at the START of that page's block,
+#: and `printed` held only the page's LAST paragraph. If `printed` was the tail, the slice lost most
+#: of a page and not three lines — the three rows are the visible edge of a much larger slice error,
+#: and the rest of the block survived by luck. So an account that explains "three" is wrong by
+#: construction. Explain the tail.
 _M15_ANCHOR = 240
 
 
