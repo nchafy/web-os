@@ -4250,17 +4250,39 @@ in the worker — exactly two, counted. A manifest answering a DIFFERENT id on i
 world is 358 with the gate for 358 reporting success, and an id comparison is the only thing that
 sees it.
 
-**THE BANNER HAS NO COMMITTED CHECK, AND THE THREE WORLDS THIS SECTION FIRST CLAIMED AS MEASURED ARE
-NOT CITABLE.** They were forced during development against a real origin with a real digest
-disagreement — a falsified row refusing `/usr` with ESTALE, the same rig with true digests as the
-negative control, and the two-id drift — but the rig was a throwaway under a job scratch directory
-and is in no tracked file. A scratch path is not a citation (`authoring-style`), so the measurement
-has no reproduction path and the claim has been withdrawn rather than dressed up. **`grep -c` for
-`mountState`, `idDrift`, `pageId` and `#alert` across `scripts/check.py`,
-`bench/m3-provider/probe.mjs` and `bench/m30-endpoint/probe.py` is 0, 0 and 0**: nothing asserts the
-banner is absent on a clean boot or present on a mixed one. `bench/m3-provider`'s 177 clauses stop at
-the kernel boundary, which is the honest edge of what is gated. **This is what the milestone owes**,
-and it is owed as a committed rig with a negative control, not as a re-run of the throwaway.
+**THE GATE IS `bench/mixed-deploy/probe.py`, AND IT REPLACED A CLAIM THIS SECTION SHOULD NOT HAVE
+MADE.** The three worlds first written here were forced during development against a real origin
+with a real digest disagreement — but by a throwaway under a job scratch directory, and a scratch
+path is not a citation (`authoring-style`). The claim was withdrawn before the rig existed rather
+than left standing, because `grep -c` for `mountState`, `idDrift`, `pageId` and `#alert` across
+`scripts/check.py`, `bench/m3-provider/probe.mjs` and `bench/m30-endpoint/probe.py` was 0, 0 and 0.
+
+**THE SUBJECT IS A DETECTOR, SO IT HAS TWO FAILURE DIRECTIONS AND ONLY ONE OF THEM IS A BROKEN
+PRODUCT**: silence on a mixed deploy, and a banner over a healthy boot. A product-plus-controls shape
+cannot hold both, so the rig declares EVERY clause's value in EVERY world and scores against that
+matrix — the clean world IS the banner's negative control and the faulted worlds ARE silence's, which
+is why the two banner clauses are opposite polarities of one invariant and not one conditional
+clause. `audit_matrix` REFUSES TO RUN a clause declared the same in every world, which is the
+structural replacement for inversion here: an assertion over a constant inverts, fires, and verifies
+nothing. **14 clauses over 8 worlds, 0 disagreeing, 0 stale**; under `--prove-failure` every world
+reports every clause red with 7 of 8 reaching `phase: live` and **0 timeouts**, so the proof is not a
+BROKEN run wearing a success. **No clause reads prose** — the verdict words are parsed from
+`src/kernel/providers.mjs`'s own `BUILD` table and the errno name comes from the running page's
+`abi.errName`, so the banner's wording can change without touching a clause.
+
+**`id-drift` IS THE WORLD WORTH THE MOST, because every other clause reads true in it.** A manifest
+answering a different id on its second read mismatches nothing: all three mounts report `verified`,
+`mixed` is false, and the page runs modules from another build in total silence. The id comparison is
+the only thing that sees it.
+
+**WHAT IS STILL OWED, STATED RATHER THAN IMPLIED.** It is NOT registered in `scripts/check.py`, and
+that is a decision with a reason: eight worlds need eight distinct origins including the repository
+root, which is not the suite's one-browser-one-origin model, and it would add ~46 s to a 437 s run
+(`docs/PRACTICES.md` P4). The committed probe plus `--prove-failure` is the failing-capable check,
+which is `bench/m30-endpoint`'s and `bench/m31-bin`'s own precedent. **A SECOND ENGINE IS OWED**:
+there is no `bench/mixed-deploy/firefox-*.py`, so every figure above is Chrome's. And one world is
+not forced — a mixed build across TWO providers, `mountState`'s `split` branch — because
+`cfg.usrProvider` is unset on the landing page, making it a drift risk rather than a live defect.
 
 **ONE FIX OF MINE WAS A TOTAL OUTAGE AND A CRITIC FOUND IT.** `parseBuildManifest` tested a digest's
 LENGTH and not its character class, so 64 `z`s — and correct digests spelled in uppercase — parsed,
