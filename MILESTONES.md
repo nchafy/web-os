@@ -4093,10 +4093,11 @@ would stop `_headers` applying and silently drop COOP/COEP, and
 path (**345**). With the build command unset the deploy FAILS rather than publishing a half-product
 (**344**).
 
-**The proof** is `bench/m30-endpoint/probe.py`: 17 clauses over the PUBLISH DIRECTORY and not the
-repo, with 12 paths asserted 404. `--prove-failure` runs four controls, each moving its declared
-subset; `omit-providers` moves EXACTLY ONE clause while the desktop still comes up green, which is
-343 as a world.
+**The proof** is `bench/m30-endpoint/probe.py`, over the PUBLISH DIRECTORY and not the repo, with
+every non-product path asserted 404. `--prove-failure` scores every control, each moving its
+declared subset; `omit-providers` moves EXACTLY ONE clause while the desktop still comes up green,
+which is 343 as a world. **The clause and control counts are not written here** — the run prints
+both, and the two figures that used to be in this section had each gone stale by a factor.
 
 **`UNFETCHED` in `scripts/publish.py` is the one reference the product may carry to a file it does not
 publish.** Two rows, both attack fixtures for capabilities `src/libos/lockdown.mjs` DELETES, so the
@@ -4121,8 +4122,8 @@ capabilities rather than a host's.
 2. **M6's process-realm policy was absent** (346). `lockdown.mjs` ships in `src/`; the CSP is a
    header `serve.py` sent and nothing else did. `TARGETS` does not remove `eval` or `Function`, so
    every deployed realm could evaluate text no linker checked. `publish.py` now generates a second
-   `_headers` rule derived from `serve.py`'s own prefix and policy, and the probe is 22 clauses with
-   seven controls.
+   `_headers` rule derived from `serve.py`'s own prefix and policy, and the probe asserts the
+   policy is THERE and that it is ONLY there — two clauses, one control each.
 
 **A PREDICTION IN THAT SECOND CHANGE WAS FALSIFIED BY RUNNING THE CONTROL, AND THE SUBSET STAYED
 PUT.** `theProcessRealmPolicyIsOnTheWire` was added to `omit-src`'s declared set on the reasoning
@@ -4219,6 +4220,40 @@ time it takes to confirm a deploy landed, and both failing runs had begun while 
 flight. The capture still owed is a FAILING boot with `report.retries` read off it: non-zero retries
 with EIO would mean the retry fired and was not enough, zero would mean the cause was never a
 transport failure. None has recurred in those 37, so there has been nothing to read.
+
+**THE ANSWER TO THAT QUESTION IS A BUILD MANIFEST, AND IT IS DETECTION AND NOT PREVENTION** (**359**).
+`scripts/publish.py` writes `/build.json` as `{id, files}` over the tree it has just assembled, and
+`src/abi.mjs` holds the path, the digest shape and the parser — the kernel and the page are the two
+readers, so the file can belong to neither. **`id` is a LABEL and `files` is the CHECK**: one stamp
+answers which build a load thinks it is, and only a per-object digest answers whether these bytes
+came from it. The id is derived in PYTHON ONLY, from the sorted `(path, digest)` listing, so there is
+one deriver in the one language that publishes. A mount whose object disagrees with its manifest row
+refuses **ESTALE**, and the page says the one thing that fixes it: reload.
+
+**WHAT CANNOT BE COVERED IS NAMED RATHER THAN IMPLIED.** The module graph is linked by the BROWSER,
+so `/www/shell.mjs` importing a symbol `/src/abi.mjs` does not export still fails exactly as it did —
+before the kernel starts, with no syscall and no mount involved. The manifest turns that from a
+sentence about a missing export into a sentence about a mixed deploy. **An absent manifest leaves a
+boot UNVERIFIED and MUST NOT refuse it**: the repository publishes none, so every check in the suite
+answers 404 for it, and a gate that refuses the development server is a gate nobody runs.
+
+**TWO READS OF ONE FILE IN ONE LOAD CAN LAND ON TWO BUILDS, AND THAT WORLD IS SILENT WITHOUT A
+COMPARISON.** The page reads the manifest from the window and the kernel reads it through `readRange`
+in the worker — exactly two, counted. Three worlds were forced against a real origin with a real
+digest disagreement rather than reasoned about: a falsified row refuses `/usr` with ESTALE and raises
+the banner while the other two mounts report `verified` beside it, which is what a deploy in flight
+looks like; the same rig with true digests is the negative control and the banner's height is 0; and
+a manifest answering a DIFFERENT id on its second read mismatches **nothing**, so every mount reports
+`verified` while the page runs modules from another build. That third world is 358 with the gate for
+358 reporting success, and an id comparison is the only thing that sees it.
+
+**ONE FIX OF MINE WAS A TOTAL OUTAGE AND A CRITIC FOUND IT.** `parseBuildManifest` tested a digest's
+LENGTH and not its character class, so 64 `z`s — and correct digests spelled in uppercase — parsed,
+then disagreed with every row, refused every mount and killed the desktop from a CORRECT origin. That
+is strictly worse than the intermittent mixed read it exists to catch. The hex class is now tested
+for the id and for every row, and removing the test makes `src/abi.mjs` refuse to load. **`/build.json`
+is also the one file `_headers` sends `no-store`**, for the same direction of reasoning: a cached
+manifest describing a tree that has since been redeployed mismatches everything.
 
 The suite still has no Range-ignoring world and no policy-free world:
 `scripts/check.py`'s per-server `Recording` subclass and `Control.serve_kwargs` are the machinery,

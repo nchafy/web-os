@@ -3,11 +3,186 @@
 // THE SUBJECT IS THE SSRF REFUSAL. `urlFor` is the only place a request URL is built, so every way
 // a path could escape the committed template's origin is tested here by asserting the refusal
 // CODE, not just that something threw.
+//
+// AND, SINCE 358, WHETHER THE BYTES BELONG TO ONE BUILD. The two controls below break the digest
+// comparison itself, in the two directions it can fail.
+//
+//   node bench/m3-provider/probe.mjs
+//   node bench/m3-provider/probe.mjs --control always-match
+//   node bench/m3-provider/probe.mjs --control wrong-field
 import {
-  PROVIDERS, REMOTE_PROVIDERS, REJECTED_PROVIDERS, urlFor, probeProvider, readRange, PROBE,
+  PROVIDERS, REMOTE_PROVIDERS, REJECTED_PROVIDERS, urlFor, probeProvider, readRange, PROBE, BUILD,
+  fetchBuildManifest,
 } from "../../src/kernel/providers.mjs";
-import { mountProvider, USR_ENTRIES } from "../../src/kernel/providerfs.mjs";
 import { DIR, FILE } from "../../src/fs/vfs.mjs";
+import { BUILD_MANIFEST, buildKeyFor, parseBuildManifest } from "../../src/abi.mjs";
+import { webcrypto } from "node:crypto";
+import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const PROVIDERFS = new URL("../../src/kernel/providerfs.mjs", import.meta.url);
+
+/**
+ * THE CONTROLS, AS SOURCE SUBSTITUTIONS over the module that ships — `bench/m28-upload/probe.mjs`'s
+ * idiom. A clause written against a hand-copied reproduction tests the copy.
+ *
+ * BOTH BREAK THE DIGEST COMPARISON AND NOT ITS SURROUNDINGS, because inverting an assertion over a
+ * constant fires in every world and verifies nothing. One always matches, which is 358's defect
+ * with the gate installed and asleep; the other compares the wrong field, which is verification
+ * that no correct build can pass.
+ */
+const CONTROLS = {
+  "always-match": {
+    why: "the digest comparison always matches, so a mixed build mounts silently",
+    find: "if (got === want) {",
+    with: "if (true) {",
+    moves: [
+      "a row that disagrees with the manifest refuses the mount",
+      "and names the path that disagreed",
+      "and says it was a mixed build",
+      "and carries both digests, so a reader can tell which build",
+      "one disagreeing row is counted as one",
+      "and the denominator is every row that was checked",
+      "a manifest the whole tree disagrees with still refuses",
+      "and every checked row is counted",
+      "and it is NOT reported as a mixed build",
+      "and it tells the reader a reload will not help",
+      "while one disagreeing row says a reload lands inside one build",
+      "and a disagreeing row is asked exactly once, never retried",
+      "a mixed build is told apart from a row the provider lacks",
+      "a read that stopped at the ceiling is EFBIG, not a mixed build",
+      "and says the object may be truncated",
+    ],
+  },
+  "wrong-field": {
+    why: "every row is digested against the manifest's id instead of its own row, so no correct "
+       + "build can be verified — and the row NAMED is whichever came first, not the one that "
+       + "actually disagrees",
+    find: "const want = rows[buildKeyFor(entries[i].path)];",
+    with: "const want = build.manifest.id;",
+    moves: [
+      "a mount whose bytes match the manifest verifies",
+      "and counts every row verified",
+      "and names the build it verified against",
+      "and names the path that disagreed",
+      "and says it was a mixed build",
+      "and carries both digests, so a reader can tell which build",
+      "one disagreeing row is counted as one",
+      "while one disagreeing row says a reload lands inside one build",
+      "a manifest missing a row still mounts",
+      "and says only part of the mount was verified",
+      "and the unverified row is the only one not counted",
+      "an origin that ignores Range still verifies, because the slice IS the object",
+      "and the mount it verified was the sliced one",
+      "the files that ship verify against a manifest of their own digests",
+      "and every provider row is counted, not most of them",
+      "a manifest that fails once is retried, so one blip does not disarm the gate",
+      "and the manifest retry is counted on the read",
+      "and the mount's own retry count stays its own",
+    ],
+  },
+  /* THE WORLD THAT SHIPPED FOR TWENTY MINUTES, which is the control worth keeping (357's own
+   * lesson): the manifest was the one request in a mount that was not retried, so a single
+   * transport blip left every object mounted unchecked. It does not break the digest — it
+   * disarms it. */
+  "manifest-unretried": {
+    why: "the manifest is asked once and never again, so one transport blip mounts every object "
+       + "unverified in the one window 358 is about",
+    find: "    attempt < READ_ATTEMPTS && !build.manifest && buildWorthRetrying(build);",
+    with: "    false;",
+    moves: [
+      "a manifest that fails once is retried, so one blip does not disarm the gate",
+      "and the manifest retry is counted on the read",
+      "and that read reports all three attempts",
+      "and the manifest is attempted exactly three times",
+    ],
+  },
+  /* THE WORLD BEFORE THE READ WAS HOISTED: every mount fetches its own manifest. Three mounts could
+   * then be served three builds and each would compare its own objects to its own read, so two
+   * could report `verified` against DIFFERENT build ids — a false clean verdict, which is the
+   * failure the gate exists to catch (358). What a single-mount probe can see of it is the EXTRA
+   * READ, so that is what these clauses hold. */
+  "mount-fetches-its-own": {
+    why: "each mount reads its own manifest again, which is the shape that let two mounts report "
+       + "`verified` against two different builds",
+    find: "  const rows = build.manifest ? build.manifest.files : null;",
+    with: "  const rows = (build.manifest || (await fetchBuildManifest(id, { fetchImpl })).manifest"
+        + " || { files: null }).files;",
+    // THE EXTRA READ ONLY HAPPENS WHERE THE PASSED VERDICT CARRIES NO MANIFEST, so the clean
+    // mount's own fetch count holds and these four move: the three unverified worlds, plus the
+    // two retry counters that see one ask more than the read made.
+    moves: [
+      "and verifies nothing",
+      "and a mount given no manifest fetches none itself",
+      "and the manifest is attempted exactly three times",
+      "and an absent manifest is NOT retried",
+    ],
+  },
+  /* THE WORLD WHERE BOTH REFUSALS READ THE SAME, which is how they shipped: a stale manifest and
+   * one straddling row produced the same code, the same path and the same sentence, and their
+   * remedies are opposite. */
+  "one-world-for-both": {
+    why: "a stale manifest is reported as a mixed build, so a reader is told to reload when a "
+       + "reload fetches the same manifest back",
+    find: "    const all = count === checked;",
+    with: "    const all = false;",
+    moves: [
+      "and it is NOT reported as a mixed build",
+      "and it tells the reader a reload will not help",
+    ],
+  },
+  /* ...AND THE OPT-OUT THAT WOULD TURN THE GATE OFF IN SILENCE. A forgotten `build` must report a
+   * VERDICT; a verdict-less default is a mount that verified nothing and said nothing about it. */
+  "unasked-is-silent": {
+    why: "a mount handed no manifest defaults to a verdict-less object, so the one world nobody "
+       + "checked reports no verdict at all",
+    find: "  id, entries = USR_ENTRIES, fetchImpl = fetch, build = MANIFEST_UNASKED,",
+    with: "  id, entries = USR_ENTRIES, fetchImpl = fetch, build = { manifest: null, detail: \"\" },",
+    moves: ["and says nobody read one"],
+  },
+};
+
+const argv = process.argv.slice(2);
+// `--control` WITH NO NAME IS AN ERROR AND NOT A CLEAN RUN. A harness that silently ignores the
+// flag it was pointed at reports green for a control nobody ran.
+const flagAt = argv.indexOf("--control");
+const wanted = flagAt === -1 ? null : argv[flagAt + 1] ?? "";
+if (wanted !== null && !CONTROLS[wanted]) {
+  console.error(`no control named ${JSON.stringify(wanted)}. Have: ${Object.keys(CONTROLS).join(", ")}`);
+  process.exit(2);
+}
+
+/** The module that ships, or a patched copy. The patch MUST match exactly once. */
+async function loadProviderFs(control) {
+  if (!control) return import(PROVIDERFS.href);
+  const src = readFileSync(PROVIDERFS, "utf8");
+  const hits = src.split(control.find).length - 1;
+  if (hits !== 1) {
+    console.error(`control patch matched ${hits} times, not once: ${JSON.stringify(control.find)}`);
+    process.exit(2);
+  }
+  // The copy lands outside the tree, so every relative import is re-pointed at the real file. One
+  // URL is one module instance, so `FsError` and `PROVIDERS` stay shared with this probe's.
+  const patched = src.replace(control.find, control.with).replace(
+    /from "(\.[^"]*)"/g,
+    (_, rel) => `from ${JSON.stringify(new URL(`../../src/kernel/${rel}`, import.meta.url).href)}`);
+  const at = join(mkdtempSync(join(tmpdir(), "m3-control-")), "providerfs.mjs");
+  writeFileSync(at, patched);
+  return import(pathToFileURL(at).href);
+}
+
+/* THE WEBCRYPTO GLOBAL, BECAUSE NODE 18 DOES NOT INSTALL ONE IN A FILE-BASED MODULE. Measured on
+ * node 18.20.2: `typeof globalThis.crypto` is `undefined` in a `.mjs` file and `object` under
+ * `node -e`. The kernel Worker is a secure context and always has it, so WITHOUT THIS LINE every
+ * digest clause below would measure a realm the product never runs in and report unverified —
+ * the stale-copy dishonesty `CLAUDE.md` names. It is installed, never faked: `webcrypto` is the
+ * platform's own implementation. */
+if (!globalThis.crypto) globalThis.crypto = webcrypto;
+
+const { mountProvider, readBuildManifest, USR_ENTRIES, READ_CEILING } =
+  await loadProviderFs(CONTROLS[wanted]);
 
 const results = [];
 const check = (name, got, want) => {
@@ -457,8 +632,465 @@ for (const row of [0, 7]) {
   try { got404 = await mountProvider({ id: "local", fetchImpl: permanent }); }
   catch (e) { got404 = null; }
   check(`and a 404 on ${where} is refused on the first ask`, permanent.attempts, 1);
-  checkThat(`and that refusal is reported, not mounted`, got404 === null, "it mounted anyway");
+  // NAMED FOR ITS ROW, because two clauses sharing a name cannot be addressed by a control.
+  checkThat(`and that refusal on ${where} is reported, not mounted`,
+    got404 === null, "it mounted anyway");
 }
+
+// ---- ONE BUILD, OR A LOUD REFUSAL (358) ---------------------------------------------------------
+// A deploy is not atomic across objects, so a mount that reads 62 of them can be served two builds
+// and link one against the other. `counted()` is reused for the bytes, so the manifest below prices
+// exactly what the mount reads rather than a second arithmetic.
+const BUILD_ID = "ab".repeat(32);
+const sha256Hex = async (bytes) => [...new Uint8Array(
+  await globalThis.crypto.subtle.digest("SHA-256", bytes))]
+  .map((b) => b.toString(16).padStart(2, "0")).join("");
+const bodyFor = (i) => {
+  const body = new Uint8Array(OBJECT_BYTES).fill(65);
+  body[0] = i & 0xff;
+  return body;
+};
+const trueDigests = [];
+for (let i = 0; i < USR_ENTRIES.length; i += 1) trueDigests.push(await sha256Hex(bodyFor(i)));
+const manifestFor = (edit = (files) => files) => JSON.stringify({
+  id: BUILD_ID,
+  files: edit(Object.fromEntries(
+    USR_ENTRIES.map((e, i) => [buildKeyFor(e.path), trueDigests[i]]))),
+});
+
+/** `counted()`, plus whatever the manifest path should answer. `null` is a 404: no manifest. */
+const serving = (manifestText) => {
+  const impl = async (url, init) => {
+    if (String(url).endsWith(BUILD_MANIFEST)) {
+      impl.manifestFetches += 1;
+      if (manifestText === null) {
+        return { status: 404, headers: { get: () => null },
+          arrayBuffer: async () => new ArrayBuffer(0) };
+      }
+      const bytes = new TextEncoder().encode(manifestText);
+      return {
+        status: 206,
+        headers: { get: (h) => (h === "Content-Range"
+          ? `bytes 0-${bytes.length - 1}/${bytes.length}` : null) },
+        arrayBuffer: async () => bytes.buffer,
+      };
+    }
+    return counted()(url, init);
+  };
+  impl.manifestFetches = 0;
+  return impl;
+};
+const mixedAt = (row) => serving(manifestFor((files) => {
+  files[buildKeyFor(USR_ENTRIES[row].path)] = "cd".repeat(32);
+  return files;
+}));
+
+/**
+ * THE BOOT'S TWO STEPS, IN THE ORDER `src/kernel/kernel.mjs` DOES THEM: read the manifest ONCE,
+ * then mount with that verdict. The read is the CALLER's, so a probe that let `mountProvider` fetch
+ * its own would be testing a path the product no longer has.
+ */
+const bootMount = async (fetchImpl, { id = "local", entries } = {}) => {
+  const build = await readBuildManifest({ id, fetchImpl });
+  const mounted = await mountProvider({ id, entries, fetchImpl, build });
+  return { ...mounted, build };
+};
+
+// Every mount GUARDED: a control that makes one throw must redden its declared clauses, not kill
+// the run before the later ones are reached.
+const clean = serving(manifestFor());
+let okBuild = null;
+let okBuildWhy = "<no throw>";
+try { okBuild = await bootMount(clean); }
+catch (e) { okBuildWhy = `${e.code}:${e.message}`; }
+checkThat("a mount whose bytes match the manifest verifies",
+  okBuild !== null && okBuild.report.build === BUILD.VERIFIED,
+  okBuild ? okBuild.report : okBuildWhy);
+check("and counts every row verified", okBuild ? okBuild.report.verified : -1, USR_ENTRIES.length);
+check("and names the build it verified against", okBuild ? okBuild.report.buildId : null, BUILD_ID);
+check("and the manifest is read once, not once per object", clean.manifestFetches, 1);
+
+/* ONE READ FOR THE WHOLE BOOT, AND A MOUNT HANDED NOTHING SAYS SO. `kernel.mjs` reads the manifest
+ * once and passes the verdict to all three mounts (358), so `mountProvider`'s `build` is a
+ * parameter — and a parameter that could be forgotten silently would be a gate that turns itself
+ * off. The default is a VERDICT, `manifest-not-read`, and it is not `no-manifest`: one is a caller
+ * that did not ask and the other a claim about the origin, and a reader acts differently on each. */
+// The ORIGIN HAS a manifest here, and the mount is still unverified — because nobody read it. A
+// stub with none would conflate this world with `ABSENT`.
+const unaskedServing = serving(manifestFor());
+let unasked = null;
+let unaskedWhy = "<no throw>";
+try { unasked = await mountProvider({ id: "local", fetchImpl: unaskedServing }); }
+catch (e) { unaskedWhy = `${e.code}:${e.message}`; }
+checkThat("a mount handed no manifest still mounts", unasked !== null, unaskedWhy);
+check("and says nobody read one", unasked ? unasked.report.build : null, BUILD.UNASKED);
+check("and verifies nothing", unasked ? unasked.report.verified : -1, 0);
+checkThat("and that is not the same verdict as an origin with no manifest",
+  BUILD.UNASKED !== BUILD.ABSENT, BUILD);
+// THE COUNTER OF THE INSTANCE THAT WAS ACTUALLY USED. A fresh `serving(...)` read here would be an
+// assertion over a constant: its counter is 0 in every world, including a mount that fetched twice.
+// `--control mount-fetches-its-own` is what found that.
+check("and a mount given no manifest fetches none itself", unaskedServing.manifestFetches, 0);
+
+// NO MANIFEST IS THE DEVELOPMENT SERVER, AND IT MUST MOUNT: a gate that refuses a tree without one
+// is a gate nobody runs. The report must still not claim a verification it did not do.
+const bare = serving(null);
+let bareBuild = null;
+let bareWhy = "<no throw>";
+try { bareBuild = await bootMount(bare); }
+catch (e) { bareWhy = `${e.code}:${e.message}`; }
+checkThat("a mount with no manifest still mounts", bareBuild !== null, bareWhy);
+check("and reports that there was none", bareBuild ? bareBuild.report.build : null, BUILD.ABSENT);
+check("and claims nothing verified", bareBuild ? bareBuild.report.verified : -1, 0);
+check("and names no build", bareBuild ? bareBuild.report.buildId : "<no mount>", null);
+
+// A document that is not a manifest is the same world. `parseBuildManifest` answers null for it.
+let garbled = null;
+let garbledWhy = "<no throw>";
+try { garbled = await bootMount(serving("<!doctype html>")); }
+catch (e) { garbledWhy = `${e.code}:${e.message}`; }
+checkThat("a malformed manifest leaves the mount unverified, not refused",
+  garbled !== null && garbled.report.build === BUILD.MALFORMED,
+  garbled ? garbled.report.build : garbledWhy);
+
+// A ROW WHOSE BYTES DISAGREE WITH THE MANIFEST: the measured deployed defect, as a refusal.
+const MIXED_ROW = 9;
+let mixedCode = "<no throw>";
+let mixedPath = "";
+let mixedMsg = "";
+try { await bootMount(mixedAt(MIXED_ROW)); }
+catch (e) { mixedCode = e.code; mixedPath = e.path; mixedMsg = e.message; }
+check("a row that disagrees with the manifest refuses the mount", mixedCode, "ESTALE");
+check("and names the path that disagreed", mixedPath, USR_ENTRIES[MIXED_ROW].path);
+checkThat("and says it was a mixed build", mixedMsg.includes(BUILD.MISMATCH), mixedMsg);
+checkThat("and carries both digests, so a reader can tell which build",
+  mixedMsg.includes("cd".repeat(32)) && mixedMsg.includes(trueDigests[MIXED_ROW]), mixedMsg);
+
+/* ONE ROW AGAINST ALL OF THEM: TWO REFUSALS WITH OPPOSITE REMEDIES, and they were byte-identical.
+ * One row straddling a deploy converges on a RELOAD. A stale or cached `/build.json` makes EVERY
+ * row disagree and a reload fetches the same manifest back, so the remedy is to purge it — and a
+ * reader told "reload" there is worse off than one told nothing. The count is the only thing that
+ * separates them, and finishing the sweep is what makes the count available. */
+let mixedCount = -1;
+let mixedChecked = -1;
+try { await bootMount(mixedAt(MIXED_ROW)); }
+catch (e) { mixedCount = e.mismatched; mixedChecked = e.checked; }
+check("one disagreeing row is counted as one", mixedCount, 1);
+check("and the denominator is every row that was checked", mixedChecked, USR_ENTRIES.length);
+
+const staleManifest = serving(JSON.stringify({
+  id: BUILD_ID,
+  files: Object.fromEntries(USR_ENTRIES.map((e) => [buildKeyFor(e.path), "cd".repeat(32)])),
+}));
+let staleCode = "<no throw>";
+let staleMsg = "";
+let staleCount = -1;
+try { await bootMount(staleManifest); }
+catch (e) { staleCode = e.code; staleMsg = e.message; staleCount = e.mismatched; }
+check("a manifest the whole tree disagrees with still refuses", staleCode, "ESTALE");
+check("and every checked row is counted", staleCount, USR_ENTRIES.length);
+checkThat("and it is NOT reported as a mixed build", staleMsg.includes(BUILD.ALL_MISMATCH)
+  && !staleMsg.includes(BUILD.MISMATCH), staleMsg);
+checkThat("and it tells the reader a reload will not help", staleMsg.includes("reload fetches"),
+  staleMsg);
+checkThat("while one disagreeing row says a reload lands inside one build",
+  mixedMsg.includes(BUILD.MISMATCH) && mixedMsg.includes("reload lands"), mixedMsg);
+
+// A MISMATCH IS NEVER RETRIED. 358 measured that asking twice during a mixed deploy returns the
+// same mixed state, and the manifest was fetched once — so an edge that converged on the second ask
+// would disagree with it just as much. It is a configuration fact, like PROBE.REDIRECTED (347).
+const watched = (inner, row) => {
+  const impl = async (url, init) => {
+    if (init.headers.Range !== PROBE_RANGE && entryFor(url) === row) impl.asks += 1;
+    return inner(url, init);
+  };
+  impl.asks = 0;
+  return impl;
+};
+const askWatch = watched(mixedAt(MIXED_ROW), MIXED_ROW);
+let askWhy = "<no throw>";
+try { await bootMount(askWatch); } catch (e) { askWhy = e.code; }
+checkThat("and a disagreeing row is asked exactly once, never retried",
+  askWhy === "ESTALE" && askWatch.asks === 1, `${askWhy}, asked ${askWatch.asks} time(s)`);
+
+// TWO INSTRUCTIONS TO A READER — reload, or redeploy — so the two refusals must not share a code or
+// a word.
+//
+// THE LACKS ARM CARRIES A VALID MANIFEST, AND THAT IS THE WHOLE POINT OF IT. It used to reuse
+// `probeOk404`, which 404s the manifest path too, so the arm ran with the digest check DISABLED and
+// compared a verified world against an unverified one. 357's measured world is a mount that HAS a
+// manifest and whose provider 404s a row, and the refusal there must still be the read's.
+const LACK_ROW = 1;
+const lacksRow = async (url, init) => {
+  if (init.headers.Range !== PROBE_RANGE && entryFor(url) === LACK_ROW) {
+    return { status: 404, headers: { get: () => null },
+      arrayBuffer: async () => new ArrayBuffer(0) };
+  }
+  return serving(manifestFor())(url, init);
+};
+let lacksCode = "<no throw>";
+let lacksMsg = "";
+let lacksPath = "";
+try { await bootMount(lacksRow); }
+catch (e) { lacksCode = e.code; lacksMsg = e.message; lacksPath = e.path; }
+check("a manifest-bearing mount still refuses a row the provider lacks", lacksCode, "EIO");
+check("and names that row, not a digest", lacksPath, USR_ENTRIES[LACK_ROW].path);
+checkThat("a mixed build is told apart from a row the provider lacks",
+  lacksCode === "EIO" && mixedCode === "ESTALE" && !lacksMsg.includes(BUILD.MISMATCH),
+  `lacks ${lacksCode} (${lacksMsg}) against mixed ${mixedCode}`);
+
+// A READ THAT STOPPED EXACTLY AT THE CEILING IS A TRUNCATED OBJECT AND NOT A FOREIGN BUILD. A
+// reader told the wrong one redeploys over a file that outgrew READ_CEILING.
+const CEIL_ROW = 2;
+const ceilBase = serving(manifestFor());
+const atCeiling = async (url, init) => {
+  if (init.headers.Range !== PROBE_RANGE && entryFor(url) === CEIL_ROW) {
+    const body = new Uint8Array(READ_CEILING).fill(66);
+    return {
+      status: 206,
+      headers: { get: (h) => (h === "Content-Range"
+        ? `bytes 0-${body.length - 1}/${body.length}` : null) },
+      arrayBuffer: async () => body.buffer,
+    };
+  }
+  return ceilBase(url, init);
+};
+let ceilCode = "<no throw>";
+let ceilMsg = "";
+try { await bootMount(atCeiling); }
+catch (e) { ceilCode = e.code; ceilMsg = e.message; }
+check("a read that stopped at the ceiling is EFBIG, not a mixed build", ceilCode, "EFBIG");
+checkThat("and says the object may be truncated", ceilMsg.includes(BUILD.TRUNCATED), ceilMsg);
+
+// A MANIFEST WITH NO ROW FOR AN OBJECT IS UNVERIFIED, NOT REFUSED. Refusing would couple the mount
+// to `scripts/publish.py`'s coverage, which the kernel cannot see; the count is what keeps the gap
+// from being silent.
+const GAP_ROW = 3;
+let gapped = null;
+let gappedWhy = "<no throw>";
+try {
+  gapped = await bootMount(serving(manifestFor((files) => {
+    delete files[buildKeyFor(USR_ENTRIES[GAP_ROW].path)];
+    return files;
+  })));
+} catch (e) { gappedWhy = `${e.code}:${e.message}`; }
+checkThat("a manifest missing a row still mounts", gapped !== null, gappedWhy);
+check("and says only part of the mount was verified",
+  gapped ? gapped.report.build : null, BUILD.PARTIAL);
+check("and the unverified row is the only one not counted",
+  gapped ? gapped.report.verified : -1, USR_ENTRIES.length - 1);
+
+// A SLICED 200 MUST NOT BE A FALSE MISMATCH, which is the one way this gate could refuse a correct
+// deployment. The deployed origin ignores `Range` (347), so every object arrives whole and
+// `readRange` slices it — and the slice IS the object, so the digest is the object's.
+const WHOLE_DIGEST = await sha256Hex(new Uint8Array(999));
+const slicedManifest = JSON.stringify({
+  id: BUILD_ID,
+  files: Object.fromEntries(USR_ENTRIES.map((e) => [buildKeyFor(e.path), WHOLE_DIGEST])),
+});
+const slicedServing = async (url, init) => {
+  if (String(url).endsWith(BUILD_MANIFEST)) {
+    const bytes = new TextEncoder().encode(slicedManifest);
+    return { status: 200, headers: { get: () => null }, arrayBuffer: async () => bytes.buffer };
+  }
+  return ignoresRange(url, init);
+};
+let slicedBuild = null;
+let slicedWhy = "<no throw>";
+try { slicedBuild = await bootMount(slicedServing); }
+catch (e) { slicedWhy = `${e.code}:${e.message}`; }
+checkThat("an origin that ignores Range still verifies, because the slice IS the object",
+  slicedBuild !== null && slicedBuild.report.build === BUILD.VERIFIED,
+  slicedBuild ? slicedBuild.report : slicedWhy);
+check("and the mount it verified was the sliced one",
+  slicedBuild ? slicedBuild.report.probe : null, PROBE.SLICED);
+
+/* THE REAL REPOSITORY BYTES, THROUGH THE REAL READ PATH, for every provider row.
+ *
+ * Every other clause here digests 500 identical stub bytes. This one digests the files that ship —
+ * 46 KB of JavaScript, a PNG, a `.deb`, a prose lesson — so the key lookup is exercised against
+ * every path SHAPE in the manifest (`lib/`, `bin/`, `share/archives/`, `lessons/`, `icons/`).
+ *
+ * IT DOES NOT EXERCISE `READ_CEILING`: the largest real object is 4x inside it, which is what the
+ * clause below reports and why the ceiling's own case is CONSTRUCTED rather than waited for.
+ *
+ * WHAT IT DOES NOT CLOSE, said plainly: both the manifest's keys and the mount's lookup go through
+ * `buildKeyFor`, so a change to that function moves both sides and this stays green. The gate for
+ * THAT needs `scripts/publish.py`'s own independent `rel` beside it — see the report. */
+const REPO = new URL("../../", import.meta.url);
+const diskBytes = (rel) => new Uint8Array(readFileSync(new URL(rel, REPO)));
+const asRange = (bytes, init) => {
+  const m = /bytes=(\d+)-(\d+)/.exec(init.headers.Range);
+  const start = Number(m[1]);
+  const end = Math.min(bytes.length - 1, Number(m[2]));
+  const slice = bytes.slice(start, end + 1);
+  return {
+    status: 206,
+    headers: { get: (h) => (h === "Content-Range"
+      ? `bytes ${start}-${end}/${bytes.length}` : null) },
+    arrayBuffer: async () => slice.buffer,
+  };
+};
+const realFiles = Object.create(null);
+for (const e of USR_ENTRIES) realFiles[buildKeyFor(e.path)] = await sha256Hex(diskBytes(e.path));
+const realManifest = JSON.stringify({ id: BUILD_ID, files: realFiles });
+const fromDisk = async (url, init) => {
+  const rel = buildKeyFor(url);
+  if (rel === buildKeyFor(BUILD_MANIFEST)) {
+    return asRange(new TextEncoder().encode(realManifest), init);
+  }
+  try { return asRange(diskBytes(rel), init); } catch {
+    return { status: 404, headers: { get: () => null },
+      arrayBuffer: async () => new ArrayBuffer(0) };
+  }
+};
+let real = null;
+let realWhy = "<no throw>";
+try { real = await bootMount(fromDisk); } catch (e) { realWhy = `${e.code}:${e.message}`; }
+checkThat("the files that ship verify against a manifest of their own digests",
+  real !== null && real.report.build === BUILD.VERIFIED,
+  real ? real.report.build : realWhy);
+check("and every provider row is counted, not most of them",
+  real ? real.report.verified : -1, USR_ENTRIES.length);
+// WHAT THE REAL BYTES LEAVE UNTESTED, reported rather than assumed: no real object is near the
+// ceiling, so the truncation branch is unreachable from this fixture.
+const biggestReal = Math.max(...USR_ENTRIES.map((e) => diskBytes(e.path).length));
+checkThat("and no real object comes near the read ceiling, so truncation needs a built one",
+  biggestReal * 2 < READ_CEILING, `largest real object: ${biggestReal} B`);
+
+// A REALM WITH NO DIGEST API IS UNVERIFIED AND NOT A REFUSAL, and it must not read as verified.
+// The world is reachable rather than hypothetical: it is the one node 18 gives before the install
+// above.
+const realCrypto = globalThis.crypto;
+delete globalThis.crypto;
+let blind = null;
+let blindWhy = "<no throw>";
+try { blind = await bootMount(serving(manifestFor())); }
+catch (e) { blindWhy = `${e.code}:${e.message}`; }
+globalThis.crypto = realCrypto;
+checkThat("a mount that cannot take a digest still mounts", blind !== null, blindWhy);
+check("and says so rather than claiming verification",
+  blind ? blind.report.build : null, BUILD.NO_DIGEST);
+check("and counts nothing verified", blind ? blind.report.verified : -1, 0);
+
+// `fetchBuildManifest`'s own verdicts: an answered status says the origin has no manifest, a dead
+// fetch says nothing at all (212), and the two must not read the same.
+const noManifest = await fetchBuildManifest("local", { fetchImpl: serving(null) });
+check("an origin with no manifest is absent, not unreachable", noManifest.why, BUILD.ABSENT);
+checkThat("and carries no manifest", noManifest.manifest === null, noManifest);
+check("a dead fetch is unreachable", (await fetchBuildManifest("local", { fetchImpl: dead })).why,
+  BUILD.UNREACHABLE);
+
+/* AN ANSWER THAT IS NOT A 404 IS NEITHER OF THOSE TWO, and reporting it as either is a report
+ * nobody can act on. `readRange` throws in three shapes and only one is the network: a 503 carries
+ * a status, while a redirect, an oversize body and a 200 that did not cover the ask carry NONE —
+ * so a test on `typeof status === "number"` called all three a dead network. */
+const answered = (res) => async () => ({
+  status: 200, headers: { get: () => null }, arrayBuffer: async () => new ArrayBuffer(0), ...res,
+});
+const EMPTY_200 = answered({});
+const REDIRECTED_200 = answered({ redirected: true, url: "https://elsewhere/build.json" });
+const STATUS_503 = answered({ status: 503 });
+for (const [what, id, impl, want] of [
+  ["a 503", "local", STATUS_503, BUILD.UNREADABLE],
+  ["a zero-length 200", "local", EMPTY_200, BUILD.UNREADABLE],
+  ["a 200 after a redirect", "local", REDIRECTED_200, BUILD.UNREADABLE],
+  ["a 200 where Range is not optional", "jsdelivr", EMPTY_200, BUILD.UNREADABLE],
+]) {
+  const v = await fetchBuildManifest(id, { fetchImpl: impl });
+  check(`${what} is unreadable, and neither absent nor unreachable`, v.why, want);
+}
+check("and a retryable status rides the verdict",
+  (await fetchBuildManifest("local", { fetchImpl: STATUS_503 })).status, 503);
+
+/* THE NEVER-THROW CONTRACT IS THE WHOLE INTERFACE, and `urlFor` throws for an unknown id. It used
+ * to sit outside the try, so an unknown provider rejected against a docstring promising a verdict —
+ * and `readBuildManifest` is an exported entry point with no provider guard, so that throw took a
+ * whole boot where the mount it belongs to refuses ENODEV on its own. */
+let badIdThrew = "<no throw>";
+let badIdWhy = null;
+try { badIdWhy = (await fetchBuildManifest("nope", { fetchImpl: good })).why; }
+catch (e) { badIdThrew = e.code; }
+check("an unknown provider id answers a verdict and does not throw", badIdThrew, "<no throw>");
+check("and that verdict is unreadable, not a dead network", badIdWhy, BUILD.UNREADABLE);
+let badIdRead = "<no throw>";
+try { await readBuildManifest({ id: "nope", fetchImpl: good }); }
+catch (e) { badIdRead = e.code; }
+check("and the retried read keeps the same contract", badIdRead, "<no throw>");
+
+/* A MANIFEST THAT FILLED THE READ CEILING WAS CUT, NOT MALFORMED. `readRange` clamps rather than
+ * refusing, so an oversized manifest arrives mid-JSON — and "this is not a manifest" sends a reader
+ * to fix a file that is correct.
+ *
+ * THE WORST CASE IS BUILT HERE, not observed. The largest object in any manifest today is 227,869 B
+ * (`src/bin/files.mjs`, measured below), so nothing in this tree comes within 4x of the ceiling and
+ * a clause that only reads today's sizes asserts nothing about the bound. This one pads a REAL
+ * manifest past it and serves it through the SAME `asRange` clamp every other read uses, so the cut
+ * is the kernel's and not a stub's claim. The whole text is asserted parseable first: without that,
+ * the clause passes over a manifest that was malformed anyway. */
+const padded = { ...realFiles };
+for (let i = 0; JSON.stringify({ id: BUILD_ID, files: padded }).length <= READ_CEILING; i += 1) {
+  for (let j = 0; j < 256; j += 1) padded[`src/pad/${i}-${j}.mjs`] = BUILD_ID;
+}
+const overCeiling = JSON.stringify({ id: BUILD_ID, files: padded });
+checkThat("a manifest can be built past the read ceiling", overCeiling.length > READ_CEILING,
+  `${overCeiling.length} B against a ${READ_CEILING} B ceiling`);
+checkThat("and it is a valid manifest whole, so only the cut can break it",
+  parseBuildManifest(overCeiling) !== null, "the padded manifest does not parse");
+const cut = await fetchBuildManifest("local", {
+  fetchImpl: async (url, init) => asRange(new TextEncoder().encode(overCeiling), init),
+});
+check("a manifest that filled the read ceiling is truncated, not malformed", cut.why,
+  BUILD.TRUNCATED);
+checkThat("and says so rather than blaming the publisher", cut.detail.includes("cut rather than"),
+  cut.detail);
+
+/* THE MANIFEST IS RETRIED ON THE SAME TABLE EVERY OTHER REQUEST USES. It was the one request in a
+ * mount that was not, and the cost is not a slower boot: the manifest IS the gate, so one blip left
+ * every object mounted unchecked — in the window 358 is about. */
+const manifestBlip = (times) => {
+  const impl = async (url, init) => {
+    if (String(url).endsWith(BUILD_MANIFEST)) {
+      impl.asks += 1;
+      if (impl.asks <= times) throw new TypeError("Failed to fetch");
+    }
+    return serving(manifestFor())(url, init);
+  };
+  impl.asks = 0;
+  return impl;
+};
+const oneManifestBlip = manifestBlip(1);
+let blipped = null;
+let blippedWhy = "<no throw>";
+try { blipped = await bootMount(oneManifestBlip); }
+catch (e) { blippedWhy = `${e.code}:${e.message}`; }
+checkThat("a manifest that fails once is retried, so one blip does not disarm the gate",
+  blipped !== null && blipped.report.build === BUILD.VERIFIED,
+  blipped ? blipped.report.build : blippedWhy);
+// THE READ'S RETRIES ARE THE BOOT'S AND NOT A MOUNT'S, which is why they are two numbers: the
+// manifest is read once for three mounts, so folding its count into each mount's would report one
+// blip three times and make `report.retries` stop naming what that mount did.
+check("and the manifest retry is counted on the read", blipped ? blipped.build.retries : -1, 1);
+check("and the mount's own retry count stays its own",
+  blipped ? blipped.report.retries : -1, 0);
+const everyManifestBlip = manifestBlip(99);
+let allBlipped = null;
+try { allBlipped = await bootMount(everyManifestBlip); }
+catch { allBlipped = null; }
+check("a manifest that fails every attempt leaves the mount unverified, not refused",
+  allBlipped ? allBlipped.report.build : "<refused>", BUILD.UNREACHABLE);
+check("and that read reports all three attempts", allBlipped ? allBlipped.build.retries : -1, 2);
+check("and the manifest is attempted exactly three times", everyManifestBlip.asks, 3);
+// A 404 IS "NOT EVER" AND MUST NOT EARN A SECOND ASK, or a development server pays three round
+// trips per mount for a file it will never have.
+const absent404 = serving(null);
+try { await bootMount(absent404); } catch { /* guarded */ }
+check("and an absent manifest is NOT retried", absent404.manifestFetches, 1);
+const readManifest = await fetchBuildManifest("local", { fetchImpl: serving(manifestFor()) });
+check("a manifest that parses is read, and claims no verification yet", readManifest.why, BUILD.READ);
+check("and carries the build id", readManifest.manifest ? readManifest.manifest.id : null, BUILD_ID);
+checkThat("every build verdict is its own word",
+  new Set(Object.values(BUILD)).size === Object.keys(BUILD).length, BUILD);
 
 // An unknown provider, and an empty manifest.
 let t5 = ""; try { await mountProvider({ id: "nope", fetchImpl: good }); } catch (e) { t5 = e.code; }
@@ -467,7 +1099,40 @@ let t6 = ""; try { await mountProvider({ id: "local", entries: [], fetchImpl: go
 check("an empty manifest is EINVAL", t6, "EINVAL");
 
 const failed = results.filter((r) => !r.ok);
-console.log(JSON.stringify({
-  ok: failed.length === 0, total: results.length, failed: failed.length, failures: failed,
-}, null, 2));
-process.exit(failed.length ? 1 : 0);
+const control = CONTROLS[wanted];
+if (!control) {
+  console.log(JSON.stringify({
+    ok: failed.length === 0, total: results.length, failed: failed.length, failures: failed,
+  }, null, 2));
+  process.exit(failed.length ? 1 : 0);
+}
+
+// Under a control the declared subset MUST move and everything else MUST hold — both halves,
+// because a control that takes the whole file down proves nothing about the clause it is about.
+const declared = new Set(control.moves);
+const names = new Set(results.map((r) => r.name));
+let problems = 0;
+for (const name of declared) {
+  if (!names.has(name)) {
+    console.log(`  [BAD ] ${name} — declared by the control and not a clause in this file`);
+    problems += 1;
+  }
+}
+// EVERY MOVED CLAUSE IS PRINTED, declared or not. Maintaining a `moves` list against a scorer that
+// only shows its own complaints means guessing at the set it is comparing against.
+for (const r of results) {
+  if (!r.ok) console.log(`  moved  ${r.name}`);
+}
+for (const r of results) {
+  if (!r.ok === declared.has(r.name)) continue;
+  console.log(`  [FAIL] ${r.ok ? "held  " : "moved "} ${r.name}`
+    + (r.ok ? " — declared to MOVE and it held" : " — not declared and it moved"));
+  problems += 1;
+}
+console.log(`control ${wanted}: ${control.why}`);
+console.log(`  ${failed.length} of ${results.length} clause(s) moved; ${declared.size} declared`);
+if (problems) {
+  console.log(`${problems} problem(s)`);
+  process.exit(1);
+}
+console.log("ok");

@@ -16,7 +16,7 @@ import {
 import { FILES_METRICS } from "/src/bin/files.mjs";
 import { HOME_DIR, LEGACY_HOME_DIR } from "/src/libos/std.mjs";
 import {
-  bootKernel, spawnProgram, until, sleep, gestureAsker, resultOf,
+  bootKernel, spawnProgram, until, sleep, gestureAsker, resultOf, ask,
 } from "/www/pagekernel.mjs";
 
 /** A desktop is meant to outlive the reader, so its programs get an hour. The default relay ceiling
@@ -213,6 +213,13 @@ export function newReport(extra = {}) {
     phase: "",
     fetches: { kernels: 0, fetches: 0, retries: 0, timeouts: 0, transport: 0 },
     bootRetries: 0,
+    /* WHICH BUILD THIS PAGE THINKS IT IS, or `null` for a page that did not look.
+     *
+     * THE FLOOR AND NOT THE READER. The read has to survive this module failing to link — that
+     * mismatch is the whole subject (358) — so it belongs in the page's classic block, and
+     * `www/index.html` is the one place it is done. A page that does not read one publishes
+     * `null`, which is neither "absent" nor an id. */
+    build: null,
     ...extra,
   };
 }
@@ -340,6 +347,91 @@ export function seedState(up, say = () => {}, report = null) {
     legacy, legacyHome: LEGACY_HOME_DIR, legacyDrift, legacyWhy };
 }
 
+/* ---- the provider mounts, and whether their bytes are one build (358) ----------------------- */
+
+/** The provider mounts a boot makes, as DATA: where each lands, and its field in `m3-state`.
+ *  A fourth provider mount is a row here. */
+const PROVIDER_MOUNTS = Object.freeze([
+  Object.freeze({ where: "/usr", field: "usr" }),
+  Object.freeze({ where: "/etc", field: "etc" }),
+  Object.freeze({ where: "/bench", field: "bench" }),
+]);
+
+/**
+ * THE ERRNO A MIXED DEPLOY REFUSES WITH, and the only one a reload answers.
+ *
+ * `src/kernel/providerfs.mjs` answers EFBIG for a digest that disagreed on a read that stopped at
+ * the read ceiling — a truncated object, where "reload" is the wrong instruction — so the CODE is
+ * the discriminator and the message is never parsed for one.
+ */
+const MIXED_BUILD_ERRNO = "ESTALE";
+
+/**
+ * WHETHER THE BYTES THIS BOOT MOUNTED BELONG TO ONE BUILD, and whether the page agrees.
+ *
+ * THE FACT AND NEVER THE SENTENCE. A reader's one instruction is `www/index.html`'s `midUpdate`,
+ * which has to be reachable when THIS module did not load, so it cannot live here. This publishes
+ * what that sentence is about.
+ *
+ * ASKED RATHER THAN READ OFF `up`: the mount reports are in `m3-state` and the `up` message carries
+ * only `fsState()`, whose `noteTexts` hold the same refusal as prose. A code is a fact and a note
+ * is a string, so the round trip buys structure.
+ *
+ * `idDrift` IS THE ONE DETECTION NEITHER SIDE CAN MAKE ALONE, and it is the reason both readings are
+ * kept. A mount verifies its objects against a manifest IT fetched; the page fetched that manifest
+ * separately for its own report. Two reads of one no-store file in one page load can land on two
+ * builds, and then every object agrees with the manifest beside it while the page's modules came
+ * from somewhere else — a mount that reports `verified` over bytes from another build. So the two
+ * readings CAN disagree, by construction, and the disagreement is the finding rather than a defect
+ * in the reading.
+ */
+export async function mountState(k, say = () => {}, report = null) {
+  let st = null;
+  let why = "";
+  try {
+    st = (await ask(k, "m3-state")).m3;
+  } catch (error) {
+    why = `the kernel did not answer m3-state, so no mount could be read: ${
+      (error && error.message) || error}`;
+    say(`MOUNTS: ${why}`);
+    if (report && Array.isArray(report.notes)) report.notes.push(`mounts: ${why}`);
+    return { rows: [], stale: [], mixed: false, ids: [], pageId: null, idDrift: false, why };
+  }
+  /* A MOUNT THE KERNEL DID NOT ATTEMPT IS DROPPED AND NOT REPORTED REFUSED. `cfg.usrMount: false`
+   * and `etcMount: false` leave the field null, and a page that asked for no `/usr` must not be
+   * told one failed. */
+  const rows = PROVIDER_MOUNTS
+    .map(({ where, field }) => ({ where, ...(st[field] || {}) }))
+    .filter((row) => row.ok !== undefined);
+  for (const row of rows) {
+    if (row.ok) continue;
+    /* EVERY REFUSAL IS SAID, not only a mixed build — and it is PRINTED rather than noted. The
+     * kernel already notes it; what nothing did was print it, so a `/usr` that did not mount was a
+     * desktop with an empty start menu and no sentence on screen anywhere. A second note would be
+     * the kernel's own, reworded. */
+    say(`MOUNT: ${row.where} not mounted — ${row.code} ${row.why}`);
+  }
+  const stale = rows.filter((row) => row.ok === false && row.code === MIXED_BUILD_ERRNO);
+  const ids = [...new Set(rows.map((row) => row.buildId).filter(Boolean))];
+  const pageId = (report && report.build && report.build.id) || null;
+  const idDrift = (pageId !== null && ids.some((id) => id !== pageId)) || ids.length > 1;
+  /* BOTH FINDINGS, IN ORDER, because they are independent and `why` must not describe one of two.
+   * A refused mount is a mismatch INSIDE one reading; a drift is two readings disagreeing, and a
+   * boot can have either, both or neither. */
+  const found = [];
+  if (stale.length) found.push(stale.map((row) => `${row.where}: ${row.why}`).join("; "));
+  if (idDrift) {
+    /* SAID HERE AND NOWHERE ELSE: this is the one finding the kernel cannot reach, so unlike a
+     * refusal it has no note of its own already. */
+    const drift = `the page read build ${pageId || "none"} and the mounts read ${ids.join(", ")}`;
+    found.push(drift);
+    say(`MOUNTS: ${drift}`);
+    if (report && Array.isArray(report.notes)) report.notes.push(`mounts: ${drift}`);
+  }
+  why = found.join(" — and ");
+  return { rows, stale, mixed: stale.length > 0, ids, pageId, idDrift, why };
+}
+
 /**
  * BOOT A KERNEL AND BUILD THE SHELL: the window host, the skin, the taskbar.
  *
@@ -371,6 +463,10 @@ export async function bootShell(opts) {
    * page's globals because the live desktop has no assertions on it and this is what a driver reads
    * the session's tree back through; `seedState` says anything wrong with it. */
   report.seed = seedState(k.events.find((m) => m.t === "up"), say, report);
+  /* AND WHETHER THE MOUNTED BYTES ARE ONE BUILD, HERE AND NOT AFTER THE STAGING. A refused `/usr`
+   * is known at boot and its only symptom later is a dock with no rows — a 10 s timeout standing in
+   * for a refusal the kernel already named (358). */
+  report.mounts = await mountState(k, say, report);
   if (tap) k.on(tap);
   const host = new WinHost({ into, post: (m) => k.post(m) });
   k.on((m) => { host.handle(m); });
