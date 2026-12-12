@@ -48,12 +48,18 @@ const check = (name, got, want) => {
  * The clauses the broken world below MUST turn red. Each one is about the identity of the page a
  * name resolves to, which is exactly what that world destroys.
  *
- * DECLARED AS FIVE AND WIDENED BY THE RUN TO TEN (docs/PRACTICES.md P3). In a world where every
- * open under `/usr/doc` answers the same bytes there is no such thing as an absent page, so the
- * refusal clauses and the status that follows them go with the identity clauses, and `-k` reports
- * every page under `man`'s own description. The five added here were measured, not guessed: a
+ * Declared as five and widened by the run to thirteen (docs/PRACTICES.md P3). In a world where
+ * every open under `/usr/doc` answers the same bytes there is no such thing as an absent page, so
+ * the refusal clauses and the status that follows them go with the identity clauses, and `-k`
+ * reports every page under `man`'s own description. The additions were measured, not guessed: a
  * clause that stops going red is a clause this probe cannot fail, and listing it as "also red"
  * rather than declaring it would leave that unnoticed.
+ *
+ * The three multi-keyword clauses are here because every page carries one description in that
+ * world, so a union over two keywords returns all four pages and a page matching two of them is
+ * returned once per page rather than once. Note which two are ABSENT: the joined-needle clause and
+ * the one asserting the refusal names every keyword both stay green, because that world has no
+ * page that matches nothing.
  */
 const MUST_BREAK = [
   "a page prints, and it is the page that was asked for",
@@ -66,6 +72,9 @@ const MUST_BREAK = [
   "and it finds one by name as well",
   "an installed page whose description cannot be read is listed with its errno",
   "`--` makes a name beginning with a dash a name",
+  "-k over several keywords is their union",
+  "a page matching two keywords is listed once",
+  "a keyword matching nothing does not veto one that does",
 ];
 
 /** The page that ships, byte for byte. Read rather than quoted: a page this probe carried its own
@@ -283,6 +292,43 @@ const run = (argv) => drive(argv, BREAK);
   const unreadable = run(["-k", "locked"]);
   check("an installed page whose description cannot be read is listed with its errno",
     [unreadable.out, unreadable.exit], ["locked -- unreadable (EACCES)\n", 0]);
+
+  // Several keywords are a union, and the joined needle is the defect this found. `apropos` was
+  // handed `operands.join(" ")`, so `man -k directory edit` searched for the literal
+  // "directory edit" — installed nowhere — and answered `nothing appropriate` about two pages that
+  // are both mounted and each findable alone. `directory` is in `ls`' title only and `edit` in
+  // `editor`'s name only, so neither keyword can satisfy this clause by itself.
+  const union = run(["-k", "directory", "edit"]);
+  check("-k over several keywords is their union",
+    [union.out, union.exit],
+    ["editor -- a barebones text editor.\nls -- list directory contents.\n", 0]);
+
+  // The joined world, asserted rather than mutated. This is byte for byte what the pre-fix program
+  // computed for the clause above, so it needs no lever: reverting the fix makes the clause above
+  // produce exactly this. A control that is already a reachable input is stronger than one a flag
+  // has to install.
+  const joined = run(["-k", "directory edit"]);
+  check("and the joined needle the defect searched for matches nothing",
+    [joined.out, joined.err, joined.exit],
+    ["", "man: nothing appropriate for \"directory edit\"\n", 1]);
+
+  // One page matching two keywords is listed once. `list` and `directory` are both in `ls`' title,
+  // so a loop testing per needle rather than per page would print it twice.
+  const twice = run(["-k", "list", "directory"]);
+  check("a page matching two keywords is listed once",
+    [twice.out, twice.exit], ["ls -- list directory contents.\n", 0]);
+
+  // A keyword that matches nothing does not veto one that does, which is what distinguishes a
+  // union from an intersection. Under AND this would answer `nothing appropriate`.
+  const orNot = run(["-k", "zzzzz", "edit"]);
+  check("a keyword matching nothing does not veto one that does",
+    [orNot.out, orNot.exit], ["editor -- a barebones text editor.\n", 0]);
+
+  // And the refusal names every keyword it tried. One quoted string standing for two is the
+  // swallowed failure docs/STYLE.md S5 is about: a reader cannot tell which word was wrong.
+  const neither = run(["-k", "zzzzz", "qqqqq"]);
+  check("nothing appropriate names every keyword, not a joined string",
+    [neither.err, neither.exit], ["man: nothing appropriate for \"zzzzz\", \"qqqqq\"\n", 1]);
 }
 
 // ---- no operand, and a flag that is not a flag -----------------------------------------------

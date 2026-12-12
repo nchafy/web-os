@@ -55,37 +55,55 @@ function titleOf(text) {
 }
 
 /**
- * `-k`: the pages whose name or description matches `pattern`, case-insensitively.
+ * `-k`: the pages whose name or description matches ANY of `keywords`, case-insensitively.
+ *
+ * Several keywords are a union and never one joined needle. `apropos clip sort` answers the clip
+ * hits and the sort hits; joining them searches for the literal "clip sort", which is installed
+ * nowhere, so a reader who types two words is told "nothing appropriate" about two pages that are
+ * both mounted and each findable alone. The defect hid behind a plausible pass: `man -k file
+ * manager` printed `files` anyway, because "file manager" happens to be a substring of that one
+ * description, so a clause written with that example is green over the bug.
+ *
+ * Matching is substring and not regex, which is what a real apropos does here despite man-db
+ * documenting `-r` as its default: measured on the host, `apropos '^wc$'` answers nothing
+ * appropriate.
  *
  * A PAGE THAT CANNOT BE READ IS STILL LISTED, by its name, with the errno where its description
  * would be. Skipping it would make an installed page invisible to the one command that searches
  * for pages — so a reader looking for `clip` would be told "nothing appropriate" about a page that
  * is mounted and right there, which is the swallowed failure docs/STYLE.md S5 is about. The NAME
- * comes from the listing and needs no read, so it is still matched; the description cannot be.
+ * comes from the listing and needs no read, so it is still matched against every keyword; the
+ * description cannot be. Testing it against only the first would make an unreadable page invisible
+ * to a multi-word search while a readable one is not.
  */
-function apropos(env, pattern) {
+function apropos(env, keywords) {
   const std = env.std;
   const names = pagesIn(env);
   if (typeof names === "number") {
     return std.complain(env, NAME, std.DOC_DIR, std.errnoName(names));
   }
-  const needle = pattern.toLowerCase();
+  const needles = keywords.map((k) => k.toLowerCase());
+  const hits = (haystack) => {
+    const low = haystack.toLowerCase();
+    return needles.some((n) => low.includes(n));
+  };
   let found = 0;
   for (const name of names) {
     const text = pageText(env, name);
     if (typeof text !== "string") {
-      if (!name.toLowerCase().includes(needle)) continue;
+      if (!hits(name)) continue;
       std.say(env, `${name}${TITLE_SEP}unreadable (${std.errnoName(text)})\n`);
       found += 1;
       continue;
     }
     const title = titleOf(text);
-    if (!name.toLowerCase().includes(needle) && !title.toLowerCase().includes(needle)) continue;
+    if (!hits(name) && !hits(title)) continue;
     std.say(env, `${name}${TITLE_SEP}${title}\n`);
     found += 1;
   }
   if (found === 0) {
-    std.warn(env, `${NAME}: nothing appropriate for ${JSON.stringify(pattern)}\n`);
+    const tried = keywords.map((k) => JSON.stringify(k)).join(", ");
+    std.warn(env, `${NAME}: nothing appropriate for ${tried}\n`);
     return 1;
   }
   return 0;
@@ -107,7 +125,7 @@ export function run(env) {
     return { exit: 1 };
   }
 
-  if (flags.k) return { exit: apropos(env, operands.join(" ")) };
+  if (flags.k) return { exit: apropos(env, operands) };
 
   let status = 0;
   for (const name of operands) {

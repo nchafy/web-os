@@ -8,13 +8,13 @@ opens a file and writes to standard output, the same as `cat`.
 SYNOPSIS
 
   man NAME...
-  man -k PATTERN
+  man -k KEYWORD...
   man -w NAME...
 
 
 OPTIONS
 
-  -k           search every page's name and description for PATTERN
+  -k           list the pages whose name or description contains any KEYWORD
   -w           print where a page is, without printing the page
   --           end the options, so a name beginning with a dash is a name
 
