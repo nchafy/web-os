@@ -16,7 +16,11 @@ HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent
 DOC = REPO / "docs" / "PRACTICES.md"
 
-REQUIRED = ("Why:", "Stale when:", "Added:")
+#: THE BOLD IS LOAD-BEARING AND THIS TEST IS WHY. The address test below splits on `**Why:**`, so
+#: an unbolded `Why:` yielded an empty region and `if why and not has_address` short-circuited: a
+#: reason of pure taste passed the gate through a formatting slip. Requiring the bolded form here
+#: makes the earlier gate catch it, which is the only place it can be caught once.
+REQUIRED = ("**Why:**", "**Stale when:**", "**Added:**")
 
 RULE_RE = re.compile(r"^## (P(\d+)) — (.+)$", re.M)
 RETIRED_RE = re.compile(r"^## Retired\s*$", re.M)
@@ -53,7 +57,7 @@ def lint(text: str) -> list[str]:
                     "%s (%s) has no `%s` — %s"
                     % (tag, title, field,
                        "a rule nobody can retire will not be"
-                       if field == "Stale when:" else
+                       if field == "**Stale when:**" else
                        "a rule with no incident is a preference"))
 
         why = body.split("**Why:**", 1)[1] if "**Why:**" in body else ""
@@ -92,22 +96,38 @@ def lint(text: str) -> list[str]:
     return problems
 
 
-#: What `--prove-failure` injects. Each MUST be caught (CLAUDE.md).
+#: What `--prove-failure` injects: a name, the rule text, and THE PROBLEM IT MUST PROVOKE.
+#: The needle is not decoration. Every mutant below numbers itself P99, which leaves a gap
+#: above the real rules, and the gap clause fires on its own — so a harness asking only
+#: "did anything go wrong" scored all of them caught while testing none of them (CLAUDE.md:
+#: a control satisfied by any failure verifies nothing).
 MUTANTS = (
     ("a rule with no staleness test",
      "\n## P99 — a rule that can never be retired\n\nSomething MUST happen.\n\n"
-     "**Why:** `src/nothing.mjs` did a thing on 2026-01-01.\n\n**Added:** 2026-01-01.\n"),
+     "**Why:** `src/nothing.mjs` did a thing on 2026-01-01.\n\n**Added:** 2026-01-01.\n",
+     "has no `**Stale when:**`"),
     ("a rule with no incident",
      "\n## P99 — a preference wearing a practice's clothes\n\nSomething MUST happen.\n\n"
-     "**Stale when:** never.\n\n**Added:** 2026-01-01.\n"),
+     "**Stale when:** never.\n\n**Added:** 2026-01-01.\n",
+     "has no `**Why:**`"),
     ("a reason with no address",
      "\n## P99 — a rule justified by taste\n\nSomething MUST happen.\n\n"
      "**Why:** it is simply better this way and everyone agrees.\n\n"
-     "**Stale when:** never.\n\n**Added:** 2026-01-01.\n"),
+     "**Stale when:** never.\n\n**Added:** 2026-01-01.\n",
+     "gives a reason with no ADDRESS"),
+    # THE GATE'S OWN BYPASS, AS A MUTANT. This is the taste mutant above reached by dropping two
+    # asterisks: the address test splits on `**Why:**`, so an unbolded field left an empty region
+    # and the `if why` guard waved it through. Without this row the fix has no proof.
+    ("a reason that evades the address test by not being bold",
+     "\n## P99 — a rule justified by taste in plain text\n\nSomething MUST happen.\n\n"
+     "Why: it is simply better this way and everyone agrees.\n\n"
+     "**Stale when:** never.\n\n**Added:** 2026-01-01.\n",
+     "has no `**Why:**`"),
     ("a duplicated number",
      "\n## P1 — a second rule claiming a taken number\n\nSomething MUST happen.\n\n"
      "**Why:** `src/nothing.mjs`, 2026-01-01.\n\n**Stale when:** never.\n\n"
-     "**Added:** 2026-01-01.\n"),
+     "**Added:** 2026-01-01.\n",
+     "is used twice"),
 )
 
 
@@ -131,15 +151,23 @@ def main(argv: list[str]) -> int:
                 print("  - %s" % p, file=sys.stderr)
             return 2
         failures = 0
-        for name, mutant in MUTANTS:
+        for name, mutant, needle in MUTANTS:
             # INJECTED BEFORE §Retired, so the mutant is a RULE and not a retired note.
             at = RETIRED_RE.search(text)
             spliced = text[:at.start()] + mutant + "\n" + text[at.start():]
             caught = lint(spliced)
-            if caught:
-                print("  caught  %-28s %s" % (name, caught[0]))
+            # THE DECLARED PROBLEM, not any problem. `if caught:` scored a mutant caught on the
+            # numbering gap its own P99 opens, so every row passed while none was tested.
+            hit = [p for p in caught if needle in p]
+            if hit:
+                print("  caught  %-28s %s" % (name, hit[0]))
             else:
-                print("  MISSED  %-28s the linter accepted it" % name, file=sys.stderr)
+                # THE FIRST TWO ONLY. A P99 mutant opens 83 numbering gaps, so the full list is
+                # 37 KB of noise around the one line a reader needs.
+                got = "; ".join(caught[:2]) + ("; …and %d more" % (len(caught) - 2)
+                                               if len(caught) > 2 else "")
+                print("  MISSED  %-28s expected %r, got: %s"
+                      % (name, needle, got or "the linter accepted it"), file=sys.stderr)
                 failures += 1
         if failures:
             print("%d mutant(s) were not caught, so this linter has not been shown capable of "
