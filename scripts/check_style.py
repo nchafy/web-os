@@ -86,8 +86,27 @@ STRING_RE = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"|`(?:[^`\\]|\\.)*
 BLOCK_RE = re.compile(r"/\*.*?\*/|<!--.*?-->|\"\"\".*?\"\"\"", re.S)
 HTML_TEXT_RE = re.compile(r">([^<>]{3,})<")
 #: A verbatim quotation keeps its source's words (S1, S3). A markdown blockquote is one.
-QUOTE_RE = re.compile(r"^\s*>.*$", re.M)
+#:
+#: The leading class is `[^\S\n]` and MUST NOT be `\s`. `\s` matches a newline, so with `re.M` the
+#: `^` anchors on a blank line above the quote and `\s*` then eats the newline between them. The
+#: substitution collapses a line and every address below the quote is reported one line early, one
+#: per blockquote. Measured: `docs/designs/hybrid-guest.md` reported :377 and :378 for rows that
+#: `grep -n` puts at :379 and :380. A lint pointing at the wrong line is the harness-honesty defect
+#: `CLAUDE.md` §Verification names, so the newline count is asserted in `selftest`.
+QUOTE_RE = re.compile(r"^[^\S\n]*>.*$", re.M)
 URL_RE = re.compile(r"https?://\S+")
+
+#: S1 hunts pronouns, and three things that are not pronouns match its spelling of them. Each is
+#: blanked before scoring rather than exempted per file, because all three recur tree-wide:
+#:
+#: - a URL path segment. `en-US` inside an MDN address matched `\bus\b` 123 times in
+#:   `docs/research/` alone, and a URL MUST NOT be edited to satisfy a prose rule.
+#: - `I/O`, and the `-I` flag this file is itself run with. 29 sites.
+#: - ASCII microseconds. `260 us` is a unit, not `us`. 126 sites.
+#:
+#: 278 of 318 S1 hits in `docs/designs/` and `docs/research/` were one of the three, so the
+#: unmasked count is not a work queue. Blanking preserves length, so addresses stay true.
+S1_NOISE = re.compile(r"https?://\S+|\bI/O\b|(?<=\d)\s*us\b|(?<=\s)-I\b")
 
 
 def prose_lines(path: str, text: str) -> list[tuple[int, str]]:
@@ -143,6 +162,31 @@ def shouted(fragment: str) -> list[str]:
     return hits
 
 
+def _assert_addresses_survive_a_quote() -> None:
+    """An address MUST survive a blockquote, asserted at module load.
+
+    `QUOTE_RE` carried `\\s*` and ate the newline above a quote, so every address below one was
+    reported a line early. That is silent: the lint stays green and sends a reader to the wrong
+    line. A mutant cannot catch it — a wrong address is not an uncaught violation — so the
+    invariant is asserted here, where it refuses to load rather than reporting a number.
+
+    The fixture needs the blank line above the quote. That blank line is the trigger: `^` anchors
+    on it and `\\s*` reaches forward across the newline. Without it the old regex passed.
+    """
+    fixture = "first\n\n> quoted\n\nI am the hit\n"
+    rows = prose_lines("fixture.md", fixture)
+    at = [n for n, frag in rows if "I am the hit" in frag]
+    if at != [5]:
+        raise SystemExit(
+            "check_style.py: a blockquote moves the addresses below it (hit at %s, want 5). "
+            "QUOTE_RE's leading class must be [^\\S\\n] and not \\s." % at)
+    if any("quoted" in frag for _, frag in rows):
+        raise SystemExit("check_style.py: a blockquote's words are being scored as prose")
+
+
+_assert_addresses_survive_a_quote()
+
+
 def overlong(path: str, text: str) -> list[int]:
     """Line numbers over `MAX_COLS`, with S6's exemptions applied."""
     bad, in_fence = [], False
@@ -189,7 +233,9 @@ def scan(paths: list[str] | None = None) -> dict[str, list[tuple[str, int, str]]
         if want1 or want3:
             for lineno, frag in prose_lines(p, text):
                 if want1:
-                    for m in FP_CASED.findall(frag) + FP_ANY.findall(frag):
+                    # Blanked, not deleted: a same-length replacement keeps every column true.
+                    clean = S1_NOISE.sub(lambda m: " " * len(m.group()), frag)
+                    for m in FP_CASED.findall(clean) + FP_ANY.findall(clean):
                         found["S1"].append((p, lineno, m))
                 if want3 and not is_doc_heading(p, frag):
                     for run in shouted(frag):

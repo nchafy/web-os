@@ -1,5 +1,9 @@
 {
-  "_": "Ceilings, not floors. A number here may only FALL. Measured by scripts/check_style.py --count; raising one is a reviewable diff. Baseline taken 2026-12-11 at 41e5cc5, before the first wording pass.",
+  "_": "Ceilings, not floors. A number here may only FALL. Measured by scripts/check_style.py --count; raising one is a reviewable diff.",
+  "_baseline": "Taken 2026-12-11 at 41e5cc5, before the first wording pass: S1 1235, S3 12648, S6 3497.",
+  "_s1_is_two_effects": "S1's drop from 1235 to 375 is NOT 860 sentences rewritten. Two causes, measured separately on one tree 2026-12-12: the wording pass removed 378 real hits (1235 -> 857 with the mask disabled), and S1_NOISE then removed 482 that were never pronouns -- a URL's en-US segment, I/O, the -I flag, and ASCII microseconds. Re-deriving the split needs scan() re-run with S1_NOISE replaced by a regex matching nothing; the figure is not recoverable from the ceiling alone.",
+  "_s6_is_not_a_reflow": "S6 3497 -> 3145 is the files whose lines were already near the limit. docs/designs/ and docs/research/ are written one paragraph per line -- 1726 overlong lines, median 271 columns, max 3346 -- and are NOT reflowed. A reflow there stales 163 <file>.md:NNN cross-references that nothing validates, so it owes one mechanical pass that rewrites them in the same change.",
+  "_not_yet_ratcheted": "These are still the 41e5cc5 baseline. Measured 2026-12-12 mid-pass: S1 375, S3 12231, S6 3145. Writing those in while agents were still editing read S6 3147 against a 3145 ceiling one minute later -- the ceiling cannot be ratcheted against a tree that is being written. The ratchet lands as one diff once the wording pass is in, which is also the only point the numbers mean anything.",
   "S1": 1235,
   "S3": 12648,
   "S6": 3497
