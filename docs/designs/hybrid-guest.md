@@ -20,7 +20,7 @@ The host-kernel-versus-real-Linux framing is a false dichotomy, but only in one 
 
 Running real Linux does not buy a kernel boundary. That is settled: every full-system
 emulator is a black box behind a serial cable, and the research says so in its summary
-([04-browser-linux-runtimes.md](../research/04-browser-linux-runtimes.md), VERDICT ROW on v86).
+([04-browser-linux-runtimes.md](../research/04-browser-linux-runtimes.md), verdict row on v86).
 But the converse is not true. **A kernel boundary makes real Linux a citizen** — because the
 one thing a host kernel owns that an emulator needs is a filesystem, and v86 hands you the
 hook to supply it:
@@ -94,7 +94,7 @@ guest processes or route a window to a guest PID.* Taken literally it is true of
 embed. Taken as a claim about what is *plumbable*, it is wrong in two places and right in one.
 Each of the three is taken in order and labelled.
 
-### 2.1 Shared filesystem — REAL ENGINEERING
+### 2.1 Shared filesystem — real engineering
 
 `handle9p` is a documented, first-class hook. The host JS implements 9P2000.L (the dialect
 Linux's `v9fs` speaks with `version=9p2000.L`) and the guest mounts it over virtio.
@@ -149,7 +149,7 @@ pinned sha before a line of M0 is written**, and the set Linux actually issues f
 insists on something outside the subset for a plain mount, that is a kill criterion, not a
 surprise.
 
-### 2.2 Guest process list into host `/proc` — REAL ENGINEERING, WITH A HONEST ASTERISK
+### 2.2 Guest process list into host `/proc` — real engineering, with an honest asterisk
 
 Yes. And the right transport is **not** virtio/serial — it is the 9p mount already in place.
 
@@ -442,7 +442,7 @@ Inode {
 - **Persisted** as an OPFS superblock snapshot (`sb.0`/`sb.1` alternating, `sb.ptr` carrying
   `{generation, slot, journalSeq, crc32}`) plus an append-only journal `j.log`. Boot is 7.2 ms
   at 10k inodes vs 23.4 ms for IndexedDB.
-- **File data in a FLAT OPFS directory `b/<ino>`.** Flat is forced: Chrome 157 has no
+- **File data in a flat OPFS directory `b/<ino>`.** Flat is forced: Chrome 157 has no
   `FileSystemDirectoryHandle.move()` and Safari 27.2 rejects the one-argument rename, so
   `fileHandle.move(dirHandle, name)` is the only portable primitive.
 - **Ordering per mutation:** write/extend `b/<ino>` → `flush()` → append journal record →

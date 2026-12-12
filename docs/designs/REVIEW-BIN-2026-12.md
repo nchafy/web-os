@@ -199,8 +199,8 @@ document's conclusion. Six findings; four were in this change and all four held.
 | 2 | `bench/m31-bin/probe.py` — `--help` text | **CONFIRMED** | FIXED |
 | 3 | `src/bin/yes.mjs` — the cap was in BYTES | **CONFIRMED** | FIXED |
 | 4 | `src/bin/yes.mjs` — a short write cuts a line | **CONFIRMED**, latent | FIXED |
-| 5 | `bench/m30-endpoint/probe.py:557` | not read | **OUT OF SCOPE** |
-| 6 | `bench/range-optional/drive.py:283` | not read | **OUT OF SCOPE** |
+| 5 | `bench/m30-endpoint/probe.py:557` | not read | **out of scope** |
+| 6 | `bench/range-optional/drive.py:283` | not read | **out of scope** |
 
 **3 is the one that mattered and it was a behaviour change nobody had asked for.** The first cap
 was 2,000,000 BYTES, which for `y` is THE SAME CAP — 2,000,000 bytes is 1,000,000 two-byte lines —

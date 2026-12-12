@@ -105,8 +105,8 @@ The index's extra fields over a package's own `control` stanza are specified in
 | `Provides`, `Replaces`, `Recommends`, `Suggests`, `Enhances` | **out of scope** | §8 |
 | `Description-md5`, `Installed-Size`, `Multi-Arch`, `Priority`, `Section` | ignored, preserved | Unknown fields MUST survive a read, as `orderedStanza` already does for the status database (`src/bin/pkg.mjs:118`) |
 
-**`SHA256` IS REQUIRED IN THE INDEX AND NOT CHECKED, AND THAT MUST BE SAID IN THE PROGRAM'S OWN
-OUTPUT.** The field is required now because adding it later is an index-format change, and a
+**`SHA256` is required in the index and is not checked, and the program's own output MUST
+say so.** The field is required now because adding it later is an index-format change, and a
 repository written without it would have to be rewritten. It is not verified because hashing is
 unmeasured here: `crypto` is **not** in `src/libos/lockdown.mjs`'s `TARGETS` (verified —
 `grep -oE 'name: "[A-Za-z_]+"' src/libos/lockdown.mjs` lists eleven rows and none is `crypto`), so
