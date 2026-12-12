@@ -275,10 +275,15 @@ def lint_doc(text: str) -> list[str]:
             problems.append("%s is used twice: %r and %r" % (tag, seen[number], title))
         seen[number] = title
 
+        # The BOLDED form is required, not the bare words. A plain-text `Why:` satisfied the
+        # presence test below and then missed the address test entirely, because the address test
+        # splits on `**Why:**` and fell back to an empty string, which `if why` skipped. So a rule
+        # whose reason was pure taste passed both tests. Carried in by imitation from
+        # `scripts/check_practices.py`, where the same hole was found and fixed in e993332.
         for field in REQUIRED:
-            if field not in body:
+            if ("**%s**" % field) not in body:
                 problems.append(
-                    "%s (%s) has no `%s` — %s"
+                    "%s (%s) has no bolded `**%s**` — %s"
                     % (tag, title, field,
                        "a rule nobody can retire will not be"
                        if field == "Stale when:" else
@@ -289,7 +294,13 @@ def lint_doc(text: str) -> list[str]:
         has_address = bool(re.search(
             r"(src/|www/|docs/|scripts/|bench/|README|CLAUDE|constraint \d+|check_[a-z0-9]+|"
             r"\d{4}-\d{2}-\d{2}|https?://|--prove-failure|--count)", why))
-        if why and not has_address:
+        if not why.strip():
+            # Reached only when `**Why:**` is absent or empty. The missing-field problem above
+            # already fired, so this adds the reason rather than a second copy of the complaint.
+            problems.append(
+                "%s (%s) has no reason to score: a `Why:` that is not bolded is not parsed, and an "
+                "unparsed reason is never tested for an address" % (tag, title))
+        elif not has_address:
             problems.append(
                 "%s (%s) gives a reason with no address: name a path, a measurement, a check, a "
                 "URL or a date, so a reviewer can tell whether it still holds" % (tag, title))
@@ -359,6 +370,14 @@ DOC_MUTANTS = (
     ("a reason with no address",
      "\n## S99 — a rule justified by taste\n\nSomething MUST happen.\n\n"
      "**Why:** it is simply better this way and everyone agrees.\n\n"
+     "**Stale when:** never.\n\n**Added:** 2026-01-01.\n"),
+    # The hole this one closes: an unbolded `Why:` satisfied the presence test and then missed the
+    # address test, because the address test splits on `**Why:**` and fell back to an empty string.
+    # So a reason of pure taste passed. The address here is taste with no path, so a run that
+    # parses this reason refuses it twice over and a run that does not parse it refuses it once.
+    ("a reason that is not bolded, so nothing parses it",
+     "\n## S99 — a rule whose reason is invisible to the scorer\n\nSomething MUST happen.\n\n"
+     "Why: it is simply better this way and everyone agrees.\n\n"
      "**Stale when:** never.\n\n**Added:** 2026-01-01.\n"),
     ("a duplicated number",
      "\n## S1 — a second rule claiming a taken number\n\nSomething MUST happen.\n\n"

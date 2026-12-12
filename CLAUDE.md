@@ -22,8 +22,8 @@ Read in this order. The first four are enough to start work.
 | --- | --- | --- |
 | 1 | `CONTEXT.md` | What a kernel, process and syscall *are*; why a browser makes this hard; what the predecessor got wrong. **Start here even if you know Unix** — §2 and §4 are project-specific. |
 | 2 | `docs/CONSTRAINTS.md` | The numbered constraints. **Normative.** Cite by number in code comments and commit messages. |
-| 2b | `docs/PRACTICES.md` | How the work is done, as numbered rules, each carrying the incident that earned it and the condition that retires it. **Normative.** `scripts/check_practices.py` lints that shape. |
-| 3 | `docs/ABI.md` | The syscall table, the SAB layout, the errno space, fd inheritance, and the five decisions that carry the design. §Two counts reconciles specified against realised; this file does not restate them. |
+| 2b | `docs/PRACTICES.md` | How the work is done, as numbered rules, each with its incident and its expiry. **Normative.** `scripts/check_practices.py` lints that shape. |
+| 3 | `docs/ABI.md` | The syscall table, the SAB layout, the errno space, fd inheritance, and the five decisions that carry the design. §Two counts reconciles specified against realised. |
 | 4 | `MILESTONES.md` | What is done, what is next, the proof and negative control each milestone owes. |
 | 5 | `docs/DECISIONS.md` | Each decision, what it rejected, and whether it rests on a measurement or a judgement. **Read before arguing with any of them.** |
 | 6 | `PLAN.md` | Why the order is the order; options A/B/C; §10 what is still unknown. |
@@ -83,10 +83,9 @@ scripts/
   mkicons.py      the icon artwork; the PNGs are its output. --check is the drift gate
   png.py          band_profile/transition/local_range: how a glass seam is sampled
   publish.py      assemble build/publish: the product is the OS and nothing else
-bench/            one directory per milestone, and a few named by subject instead —
-                  `range-optional/`, `shell-landing/`, `coep-tiles/`. Each holds the probe that
-                  ran before its code, its controls, and its second-engine gate.
-                  `MILESTONES.md` says what each found
+bench/            one directory per milestone, plus `range-optional/`, `shell-landing/` and
+                  `coep-tiles/` named by subject. Each holds the probe that ran before its code,
+                  its controls and its second-engine gate; `MILESTONES.md` says what each found
 mockups/
   milestones.html   what is on screen at each milestone
   learning-mode.html the three learning-page types + the coverage matrix
@@ -139,24 +138,22 @@ www/
                   proofs and reads no query string, so the bare URL is the product (283)
   m0.html … m32.html  one proof page per milestone. The bare URL is a live desktop where the page
                   has one; `?proofs=1` is the harness, which stages fixtures and blocks for a
-                  driver — so it is the harness's to open and not a reader's (283)
+                  driver, so it is the harness's to open (283)
   pagekernel.mjs  the page's half of a kernel, as a module, plus the gesture protocol
   shell.mjs       the one definition of staging the desktop shell: `PROGRAMS` and `DESKTOP_HELP`
                   as frozen data, `stageDesktop` as the order, `requireIsolation` as the gate
   deskgrid.mjs    reads a drawn grid back out of the renderer's own record
 ```
 
-**`src/abi.mjs` sits outside the three-directory layout deliberately.** A syscall number, errno or
-SAB offset has exactly one definition, imported on both sides, and the kernel and a process are the
-two sides — so the file belongs to neither. It holds integers and pure codecs, performs no reads or
-writes and closes over no capability, which is why a process may import it. Do not move it under
+**`src/abi.mjs` sits outside the three-directory layout deliberately.** The kernel and a process
+are its two sides, so it belongs to neither. It holds integers and pure codecs, performs no reads
+or writes and closes over no capability, which is why a process may import it. Do not move it under
 `kernel/` (a process must not import kernel code) and do not give it behaviour.
 
 **`src/fs/` is pure as a standing constraint, not a style.** The journal replay path is a parser
-over possibly-torn bytes, and it is a fuzz target only while it runs in plain Node in milliseconds.
-`scripts/fsfuzz.py` runs 10,000 torn journals in about three seconds because nothing in `src/fs/`
-touches OPFS, a SAB or a Worker. **A codec that reaches for storage inside its parse path breaks
-that gate**, which is the intended alarm. Every read and write lives at the edges, in
+over possibly-torn bytes. `scripts/fsfuzz.py` runs 10,000 torn journals in about three seconds
+because nothing in `src/fs/` touches OPFS, a SAB or a Worker, so **a codec that reaches for storage
+inside its parse path breaks that gate**. Every read and write lives at the edges, in
 `src/kernel/`.
 
 The predecessor is a sibling checkout at `../webxp`, and also
@@ -164,9 +161,8 @@ The predecessor is a sibling checkout at `../webxp`, and also
 present**, clone it beside this repo — the paths in `MILESTONES.md` assume it. Nothing in this
 repo *depends* on it at runtime.
 
-`docs/research/` is **append-only**: it records what was found when. If a finding turns out wrong,
-correct `docs/CONSTRAINTS.md` and note the correction there; do not quietly edit the research to
-match.
+`docs/research/` is **append-only**. If a finding turns out wrong, correct
+`docs/CONSTRAINTS.md` and note the correction there; do not quietly edit the research to match.
 
 ## Single sources of truth
 
@@ -175,75 +171,75 @@ row below rather than restate it.
 
 | Fact | Its one definition |
 | --- | --- |
-| Syscall numbers, errnos, SAB offsets, flag bits | `src/abi.mjs` — imported by the kernel and by a process, which are the only two sides |
+| Syscall numbers, errnos, SAB offsets, flag bits | `src/abi.mjs`, imported by the kernel and by a process |
 | The `filestat`, `statfs`, `dirent`, `termios`, `winsize` and `pollfd` records | `FST_*`, `SFS_*`, `DE_*`/`direntSize`, `TRM_*`, `WS_*`, `PFD_*` and their codecs in `src/abi.mjs` |
 | The longest component a name may be | `NAME_MAX` in `src/abi.mjs`. Every `statfs` publishes it; none restates 255 |
 | The largest inline payload | `MAX_INLINE` in `src/abi.mjs`. Program read buffers are sized from it, never from 65536 |
-| The trace render limit, and what a reader can lose | `TRACE_RENDER_LIMIT` in `src/kernel/devfs.mjs`, **DERIVED from `MAX_INLINE` and `TRACE_ROW_MAX` and never a round number** — any smaller window is a reader's loss and nothing else (352). `/dev/trace` and the page's `trace-read` are one renderer, so one limit, and `www/m32.html` IMPORTS it rather than spelling it. N records is N/2 COMPLETE calls and not a bound on rows: the window's edge splits pairs, so N records carry between N/2 and N rows. `TRACE_ROW_MAX` is a worst-case row the renderer BUILDS from its own field list, because two derivations that ADDED UP field widths were both wrong — `bench/m32-xray/probe.mjs` constructs its own and refuses a narrower kernel bound. THREE losses, drawn separately and only when there is one — the ring's `dropped`, a reader's gap between samples that `dropped` cannot see, and a growing history's own trim (352, 353) |
-| WHERE THE TEACHING CORPUS IS, and the syscall-to-lesson map | `LESSON_DIR` + `lessonPathFor` in `src/libos/std.mjs`, with the `lessons/*.txt` rows of `USR_ENTRIES` as the mount. The map is NOT written anywhere: `src/bin/xray.mjs` builds it at startup from each file's own `calls:` field, so a lesson is a file plus a manifest row and nothing in any program |
-| THE TWO HONESTY AXES, and the four verdicts | `VERDICTS` and `HONESTIES` in `src/bin/xray.mjs`, on `XRAY_METRICS`, with each lesson's own `verdict:`/`honesty:` field as the datum. TWO axes: `verdict` is about THE SYSTEM (live/partial/inverted/absent), `honesty` about THE VIEW (instrumented/emulated/simulated). Both are DRAWN, so a view cannot present a model as a reading |
+| The trace render limit, and what a reader can lose | `TRACE_RENDER_LIMIT` in `src/kernel/devfs.mjs`, **derived from `MAX_INLINE` and `TRACE_ROW_MAX` and never a round number** — any smaller window is a reader's loss and nothing else (352). `/dev/trace` and the page's `trace-read` are one renderer, so one limit, and `www/m32.html` imports it rather than spelling it. N records is N/2 complete calls and not a bound on rows: the window's edge splits pairs, so N records carry between N/2 and N rows. `TRACE_ROW_MAX` is a worst-case row the renderer builds from its own field list, because two derivations that added up field widths were both wrong — `bench/m32-xray/probe.mjs` constructs its own and refuses a narrower kernel bound. Three losses, drawn separately and only when there is one — the ring's `dropped`, a reader's gap between samples that `dropped` cannot see, and a growing history's own trim (352, 353) |
+| Where the teaching corpus is, and the syscall-to-lesson map | `LESSON_DIR` + `lessonPathFor` in `src/libos/std.mjs`, with the `lessons/*.txt` rows of `USR_ENTRIES` as the mount. The map is not written anywhere: `src/bin/xray.mjs` builds it at startup from each file's own `calls:` field, so a lesson is a file plus a manifest row and nothing in any program |
+| The two honesty axes, and the four verdicts | `VERDICTS` and `HONESTIES` in `src/bin/xray.mjs`, on `XRAY_METRICS`, with each lesson's own `verdict:`/`honesty:` field as the datum. Two axes: `verdict` is about the system (live/partial/inverted/absent), `honesty` about the view (instrumented/emulated/simulated). Both are drawn, so a view cannot present a model as a reading |
 | A window's event queue and its record | `WIN_EVENT_CAP` and `WEV_*` + `encodeWinEvent`/`decodeWinEvent`/`keyBytesOf`/`packKeyBytes` in `src/abi.mjs` |
-| A text run in a display list | `DL_TEXT` + `DL_TEXT_DATA`, `DLT_*` and `encodeTextRun`/`textOfOps`/`textOpCount` in `src/abi.mjs`. A header plus continuation records, declared inverses. The kernel validates a run with the same codec the renderer draws it with (293) |
+| A text run in a display list | `DL_TEXT` + `DL_TEXT_DATA`, `DLT_*` and `encodeTextRun`/`textOfOps`/`textOpCount` in `src/abi.mjs`. A header plus continuation records, declared inverses; the kernel validates with the renderer's own codec (293) |
 | A display-list op, and how many fit in a call | `DLOP_BYTES`, `DL_*` + `encodeDrawOp`/`decodeDrawOps` and `DL_MAX_OPS` in `src/abi.mjs`. `DL_MAX_OPS` is derived from `MAX_INLINE` |
-| The image op, and where its fd is spelled | `DL_BLIT` + `encodeBlit(fd, x, y)`/`blitFdOf(op)` in `src/abi.mjs`, declared inverses, with `EBADMSG` for bytes that contradict their own header. Pixels do not travel inline, so the op names a **data-object fd** (240, 241). **There is no destination extent**: the payload's `BMP_W`/`BMP_H` fix the size at decode time (319). The kernel validates with `decodeBitmap`, never with a decoder (317, D42) |
-| The `DOBJ_BITMAP` payload's header | `BMP_*` + `encodeBitmap`/`decodeBitmap` in `src/abi.mjs`. `8 + w*h*4` written a second time is the drift this exists to stop |
+| The image op, and where its fd is spelled | `DL_BLIT` + `encodeBlit(fd, x, y)`/`blitFdOf(op)` in `src/abi.mjs`, declared inverses, with `EBADMSG` for bytes that contradict their own header. The op names a **data-object fd** (240, 241). **No destination extent**: the payload's `BMP_W`/`BMP_H` fix the size at decode (319). The kernel validates with `decodeBitmap`, never a decoder (317, D42) |
+| The `DOBJ_BITMAP` payload's header | `BMP_*` + `encodeBitmap`/`decodeBitmap` in `src/abi.mjs`. `8 + w*h*4` written a second time is the drift |
 | A data format, its offer bit and its name | `DOBJ_*` + `fmtBit`/`fmtsOf`/`fmtName` and `DOBJ_FORMATS`/`DOBJ_FMT_ALL` in `src/abi.mjs`. The offer is a bitmask with one definition and three readers |
 | What `0xRRGGBBAA` means | `unpackColor` in `src/abi.mjs`, with `cssColor` for a canvas and `pixelColor` for a pixel read back. The two APIs disagree about alpha (224) |
 | The surface budget | `SURFACE_BUDGET_PX` and `SURFACE_MAX_PX` in `src/abi.mjs`; the accounting is `WinMgr.surface`/`releaseSurface` in `src/kernel/wins.mjs` |
 | The z-order, and who may be raised over whom | `WinMgr.stack` and `blockingFor` in `src/kernel/wins.mjs`. The page renders the order it is sent and decides nothing (226) |
-| What a modality means | `WMODAL_*` (scope) and `WMODE_*` (behaviour) in `src/abi.mjs`. Two axes; one cannot tell a tooltip from a save dialog |
-| Which bindings a process realm loses | `TARGETS` in `src/libos/lockdown.mjs`. A check enumerates it; `bench/m6-realm/program.mjs` MUST import it rather than list the names again |
-| The takers of the per-inode lock | `INODE_TAKERS` in `scripts/fsfuzz.py`, which lints the code in `src/kernel/store.mjs`: a `this.withInode(` call in a method that is not a declared taker fails, and so does a declared taker that takes it nowhere. The `withInode` docstring restates the list in prose and is a hand-kept second copy — `scripts/fsfuzz.py:141-144` strips comment lines before scanning, so the prose is not linted |
-| Where a symlink that leaves its filesystem is continued | `CrossMount` in `src/fs/vfs.mjs` is the signal, `walkCrossings` in `src/fs/mounts.mjs` the loop, `atPath` in `src/kernel/calls.mjs` the only driver (329). A symlink target is a path in the whole namespace, so a filesystem must not resolve an absolute one against its own root. The walk is a total function over a path and a table, which keeps it in `src/fs/` and inside `scripts/fsfuzz.py`'s gate. **The read-only test is inside the loop**: the mount that may refuse a write is the one the link points at. `rename` and `link` answer -EXDEV; `realpath` under `/tmp` is -ENOSYS. The bound is `MAX_LINKS` crossings |
+| What a modality means | `WMODAL_*` (scope) and `WMODE_*` (behaviour) in `src/abi.mjs`: two axes, because one cannot tell a tooltip from a save dialog |
+| Which bindings a process realm loses | `TARGETS` in `src/libos/lockdown.mjs`. A check enumerates it; `bench/m6-realm/program.mjs` MUST import it |
+| The takers of the per-inode lock | `INODE_TAKERS` in `scripts/fsfuzz.py`, linting `src/kernel/store.mjs`: an undeclared taker's `this.withInode(` call fails, as does a declared taker that takes it nowhere. The `withInode` docstring restates the list unlinted — `scripts/fsfuzz.py:141-144` strips comment lines before scanning |
+| Where a symlink that leaves its filesystem is continued | `CrossMount` in `src/fs/vfs.mjs` is the signal, `walkCrossings` in `src/fs/mounts.mjs` the loop, `atPath` in `src/kernel/calls.mjs` the only driver (329). A filesystem MUST NOT resolve an absolute symlink target against its own root. The walk is a total function over a path and a table, so it stays in `src/fs/` and inside `scripts/fsfuzz.py`'s gate. **The read-only test is inside the loop.** `rename` and `link` answer -EXDEV, `realpath` under `/tmp` -ENOSYS. The bound is `MAX_LINKS` crossings |
 | Where a provider request URL is built, and the provider table | `urlFor` and `PROVIDERS` in `src/kernel/providers.mjs`, and nowhere else |
-| What each check asserts, and its negative control | the check's own registration in `scripts/check.py`. Inversion is a per-check `Control.INVERT`, never a tuple maintained beside the checks |
-| The expectation floors | `scripts/check_floors.json`. Lowering one is a reviewable diff |
-| Every number Aero's glass is made of | `src/wm/aero.mjs` — the three balances, the colorization colour, the blur deviation, the caption and inset metrics, and the stylesheet derived from them. Generated rather than a `.css` file: `CAP_H` and `INSET` are the terms of `ringArea`, and there is no build step |
-| A frame's filtered area, and the chrome it is made of | `WIN_CAP_H`, `WIN_INSET` and `blurRingArea`/`blurBoxArea` in `src/abi.mjs` (**D37**). Constraint 49 makes the kernel account the border box, so the ring's geometry is not the skin's. `src/wm/aero.mjs` imports and re-exports them under its stylesheet's names |
-| The blur budget, and who is flat | `BLUR_OFF_AT`/`BLUR_ON_AT` in `src/abi.mjs` (two edges, because a threshold on a continuous input needs hysteresis); the accounting and degrade order are `WinMgr.governBlur` in `src/kernel/wins.mjs` (226) |
-| How a glass seam is sampled, and what separates a ramp from a step | `band_profile`, `transition` and `local_range` in `scripts/png.py`. `scripts/check.py` asserts with them and `bench/m11-glass/probe.py` chose the threshold with them, so the gate and the measurement behind it are one arithmetic |
+| What each check asserts, and its negative control | the check's own registration in `scripts/check.py`. Inversion is a per-check `Control.INVERT`, never a tuple beside the checks |
+| The expectation floors | `scripts/check_floors.json`; lowering one is a reviewable diff |
+| Every number Aero's glass is made of | `src/wm/aero.mjs` — the three balances, the colorization colour, the blur deviation, the caption and inset metrics, and the stylesheet derived from them. Generated, not a `.css` file: `CAP_H` and `INSET` are `ringArea`'s terms, and there is no build step |
+| A frame's filtered area, and the chrome it is made of | `WIN_CAP_H`, `WIN_INSET` and `blurRingArea`/`blurBoxArea` in `src/abi.mjs` (**D37**). Constraint 49 makes the kernel account the border box. `src/wm/aero.mjs` imports and re-exports them under its stylesheet's names |
+| The blur budget, and who is flat | `BLUR_OFF_AT`/`BLUR_ON_AT` in `src/abi.mjs` (two edges, for hysteresis); the accounting and degrade order are `WinMgr.governBlur` in `src/kernel/wins.mjs` (226) |
+| How a glass seam is sampled, and what separates a ramp from a step | `band_profile`, `transition` and `local_range` in `scripts/png.py`. `scripts/check.py` asserts with them and `bench/m11-glass/probe.py` chose the threshold with them |
 | A preview panel's width, and how many thumbnails fit a row | `THUMB_W`, `THUMB_H` and `THUMBS_PER_ROW` in `src/wm/aero.mjs`, with the panel's `max-width` derived from them (285) |
-| The shell's own metrics | `TASKBAR_H`, `TASK_BTN_*`, `ORB`, `ICON_PX`, `ICON_CELL_*`, `THUMB_*` in `src/wm/aero.mjs` — `TASKBAR_H` is not a look, it is the strip `reserve` subtracts |
+| The shell's own metrics | `TASKBAR_H`, `TASK_BTN_*`, `ORB`, `ICON_PX`, `ICON_CELL_*`, `THUMB_*` in `src/wm/aero.mjs` — `TASKBAR_H` is the strip `reserve` subtracts |
 | The shrink floor a taskbar button stops at, and the chevron's width | `TASK_BTN_MIN_W = 42` and `BAND_CHEV_W = 15` in `src/wm/aero.mjs`, with `.task-btn`'s `min-width` derived from the first. A wheel over the band must carry **deltaX** — `deltaY` moves it 0 px in both engines (`bench/m22-band/probe.py`) |
-| An icon's drawing | `src/wm/icons.mjs`, one function per `WICON_*`, with `selfTest` asserting the ABI's table is covered. Gradient ids are per-document |
-| Aero Snap's three thresholds | `SNAP_ARM_PX`, `SNAP_RELEASE_PX` and `MAX_RELEASE_PX` in `src/wm/window.mjs`, read by `releaseDistance`. The arm and the release are a hysteresis pair (273) |
-| What a docked state means as geometry | `Win.boxForState` in `src/wm/window.mjs`. The snap ghost and the layout both read it, so a preview cannot promise a rectangle the window will not take |
-| The work area, and the strip the shell reserved | `WinHost.reserve`/`workArea` in `src/wm/winhost.mjs`. Reserving re-clamps every existing frame |
+| An icon's drawing | `src/wm/icons.mjs`, one function per `WICON_*`, with `selfTest` asserting the ABI's table is covered; gradient ids are per-document |
+| Aero Snap's three thresholds | `SNAP_ARM_PX`, `SNAP_RELEASE_PX` and `MAX_RELEASE_PX` in `src/wm/window.mjs`, read by `releaseDistance`; the arm and the release are a hysteresis pair (273) |
+| What a docked state means as geometry | `Win.boxForState` in `src/wm/window.mjs`. The snap ghost and the layout both read it |
+| The work area, and the strip the shell reserved | `WinHost.reserve`/`workArea` in `src/wm/winhost.mjs`; reserving re-clamps every existing frame |
 | Where a drop landed, in a window's own unit | `WinHost.#dropPointAt` in `src/wm/winhost.mjs`: surface pixels for a surfaced window, cells for a text one |
 | A window's show state and role, and what a published row is | `WST_*`, `WROLE_*`, `WITEM_*`, `WICON_*` + `encodeWinItems`/`decodeWinItems`/`winItemSize` in `src/abi.mjs` |
 | Whether a published row is a tray icon or a pinned button | `WITEM_TRAY` + `isTrayRow`/`isPinnedRow` in `src/abi.mjs`, the only readers. The bit is a place and not a kind, and the two are exclusive over all 256 flag words, asserted at module load |
-| Which list an activation indexes, and what a dismissal is | `WITEM_CONTEXT` + `itemAt(ev)` in `src/abi.mjs`; `WinMgr.activateItem` in `src/kernel/wins.mjs` is the one place the bit is read. `itemAt` is a signed-field accessor beside `pointerAt` and `wheelAt`: `WEV_ITEM`'s `a` is read with `getUint32`, so `a = -1` arrives as `4294967295` to anything that bypasses it (225). **A dismissal is `index < 0`, not `=== -1`** (307) |
+| Which list an activation indexes, and what a dismissal is | `WITEM_CONTEXT` + `itemAt(ev)` in `src/abi.mjs`; `WinMgr.activateItem` in `src/kernel/wins.mjs` is the one place the bit is read. `itemAt` is a signed-field accessor beside `pointerAt` and `wheelAt`: `WEV_ITEM`'s `a` is read with `getUint32`, so `a = -1` arrives as `4294967295` without it (225). **A dismissal is `index < 0`, not `=== -1`** (307) |
 | A menu a process raises | `SYS_win_menu` in `src/abi.mjs`, `HANDLERS.win_menu` in `src/kernel/calls.mjs`, `WinMgr.menu` in `src/kernel/wins.mjs`; the row is `win_items`' row, reused verbatim. `x`/`y` are surface px and signed (223). A zero-length region answers -ENOENT and is not a withdrawal. A process MUST NOT draw its own popup — `.window-body` is `overflow: hidden` (308) |
-| A data object's lifetime, the clipboard slot and the drag session | `src/kernel/dataobj.mjs`. `WinMgr.pointer` is the one record of whether a button is down, because `feed` is the one place a pointer event enters the kernel |
-| A window's client box and the ratio that relates it to CSS px | `WEV_CLIENT` + `clientBoxAt`/`dprFixed` and `DPR_FIXED_ONE` in `src/abi.mjs`. The box is device px and the ratio rides the record, because a process has no other route to it |
+| A data object's lifetime, the clipboard slot and the drag session | `src/kernel/dataobj.mjs`. `WinMgr.pointer` is the one record of whether a button is down; `feed` is the one place a pointer event enters the kernel |
+| A window's client box and the ratio that relates it to CSS px | `WEV_CLIENT` + `clientBoxAt`/`dprFixed` and `DPR_FIXED_ONE` in `src/abi.mjs`. The box is device px and the ratio rides the record |
 | A wheel's deltas and the point it was aimed at | `WEV_WHEEL` + `wheelAt`/`packWheelPoint` and `WWHEEL_PAGE`/`WWHEEL_COALESCED` in `src/abi.mjs`. Surface px for a surfaced window, cells for a text one (248) — never device px |
-| The `mods` bit namespace, as one table | `selfTest` in `src/abi.mjs`, derived from `INTS` by the prefixes `WPTR_`/`WMOD_`/`WWHEEL_`, so a third sub-table cannot collide unseen |
-| A key that is not bytes | `WKEY_*` (dense 1..`WKEY_MAX`) + `keysymOf` in `src/abi.mjs`, and `KEYSYM_BY_KEY`/`keysymForKey` in `src/wm/winhost.mjs` — `event.key` and never `code`: `code` is a physical position, so an AZERTY keyboard would send the wrong keysym. `a == 0` is the discriminator; the spaces are disjoint and exhaustive, asserted both ways in `selfTest` (299). **Enter, Tab and Backspace are bytes** — `bytesForKey` in `src/wm/terminal.mjs` spells them 10, 9 and 127 |
-| A click count | `WPTR_CLICK2`/`WPTR_CLICK3` in `src/abi.mjs`, set by `clickBits` in `src/wm/winhost.mjs` on the down record only. The count is the platform's and must be read off the event that carries it: `pointerdown.detail` is 0 in both engines and only `mousedown` has it (`bench/m18-keys/clickcount.py`, 300) |
-| The clip, and who resets it | `DL_CLIP` + `DLC_RESET` in `src/abi.mjs`, applied in `Surface.replay` in `src/wm/surface.mjs`, which MUST reset at the top of every batch: a canvas clip only intersects, so a clip left by batch N makes batch N+1 draw nothing. `bench/m17-wheel/probe.mjs` proves the reset exists |
-| A leave, and the test that must not swallow it | `WPTR_LEAVE` in `src/abi.mjs`, sent as `mods` exactly that bit by `src/wm/winhost.mjs` and merged by `Window.pushPointer` in `src/kernel/wins.mjs` on full `mods` equality. A masked test lets a following hover swallow the leave (304). `a`/`b` are not a position on a leave |
+| The `mods` bit namespace, as one table | `selfTest` in `src/abi.mjs`, derived from `INTS` by the prefixes `WPTR_`/`WMOD_`/`WWHEEL_` |
+| A key that is not bytes | `WKEY_*` (dense 1..`WKEY_MAX`) + `keysymOf` in `src/abi.mjs`, and `KEYSYM_BY_KEY`/`keysymForKey` in `src/wm/winhost.mjs` — `event.key` and never `code` (§Verification). `a == 0` is the discriminator; the spaces are disjoint and exhaustive, asserted both ways in `selfTest` (299). **Enter, Tab and Backspace are bytes** — `bytesForKey` in `src/wm/terminal.mjs` spells them 10, 9 and 127 |
+| A click count | `WPTR_CLICK2`/`WPTR_CLICK3` in `src/abi.mjs`, set by `clickBits` in `src/wm/winhost.mjs` on the down record only. The count is the platform's, read off the event that carries it: `pointerdown.detail` is 0 in both engines and only `mousedown` has it (`bench/m18-keys/clickcount.py`, 300) |
+| The clip, and who resets it | `DL_CLIP` + `DLC_RESET` in `src/abi.mjs`, applied in `Surface.replay` in `src/wm/surface.mjs`, which MUST reset at the top of every batch. `bench/m17-wheel/probe.mjs` proves the reset exists |
+| A leave, and the test that must not swallow it | `WPTR_LEAVE` in `src/abi.mjs`, sent as `mods` exactly that bit by `src/wm/winhost.mjs` and merged by `Window.pushPointer` in `src/kernel/wins.mjs` on full `mods` equality, because a masked test lets a following hover swallow it (304). `a`/`b` are not a position on a leave |
 | Whether a buttonless move coalesces | `Window.pushPointer` in `src/kernel/wins.mjs`; `setHoverCoalesce(on)` is the one lever. A merge returns without calling `push`, so `queued` counts records that entered the ring and `coalesced` the offers that did not. 500 appended moves drop 247; tail-replaced drop 0 (`bench/m19-hover/`, 223) |
 | A cursor a process asks for | `WIN_SET_CURSOR` + `WCUR_*` (dense 0..`WCUR_MAX`) and `WCUR_CSS` in `src/abi.mjs`; accounting is `WinMgr.setCursor`, rendering is `WinHost.#cursor`, which MUST index `WCUR_CSS[v]`. A number and not a string: `cursor` takes `url(...)`, which is a fetch (305). There is deliberately no `wait` |
-| The glyph advances, and the sizes they are priced at | `src/kernel/advance.mjs` holds the measured table; `TEXT_SIZES`, `ADVANCE_PATH`, `encodeAdvances`/`decodeAdvances`, `advanceWidth`, `advanceKey` and `ADV_CP_MIN`/`ADV_CP_MAX` are in `src/abi.mjs`. The sizes are surface px — `DL_TEXT`'s `a2` — and derived from the CSS sizes programs draw at, half-up as `Math.round` is. A size outside the set has no row on purpose (302, 303) |
-| The two font stacks | `UI_FAMILY`/`MONO_FAMILY` in `src/abi.mjs`. The renderer and the advance table MUST agree, or the table prices a font nothing draws. `bench/m19-advance/probe.py` reads the pair out of the renderer and fails loudly if either stops being a quoted const |
-| `src/bin/files.mjs`'s row geometry | `FILES_METRICS` in that file, exported. `rowMid` is what a driver outside the process reads: a driver that asks here follows a new term, one that restated a formula does not |
-| An icon grid, in both directions — a desktop's and a folder's, which are one grid | `FILES_METRICS` in `src/bin/files.mjs`: `lanesIn`/`gridOf` for the shape, `itemBox`/`itemAtPoint` as declared inverses for the auto layout, and the arranged half — `slotOfCell`/`cellOfSlot`, `cellBox`/`boxOfCell`, `cellKey`, `cellAtPoint`, `nearestFreeCell`, `arrangeCells`, `focusInBox`. **A cell is `{lane, run}`**, `lane` the axis that fills first. **`cellAtPoint` and `itemAtPoint` are not a duplicate pair and MUST NOT be merged** (320; §Deliberate decisions carries the two shapes). **An arrangement is keyed by name and holds a cell** (284, 322). The page-side half of reading that grid is `www/deskgrid.mjs`, once |
-| The view modes, the address strip, the search and the thumbnails | `FILES_METRICS` in `src/bin/files.mjs`: `VIEWS` (largest first — the slider's order), `VIEW_BY_ID`, `VIEW_DEFAULT`, `axisOf`, `cellHOf`, `lanesOf`, `contentLength`, `crumbSegments`/`crumbHit` (declared inverses), `searchMatch` and the `SEARCH_*` bounds. **`scroll` is an offset along `axisOf(view)` and not a `y`** — List flows in columns and scrolls sideways, the whole distinction from Small Icons. `HEADER_MID` and `CRUMB_MID` are exported; `VIEW_TOP / 2` is not a point in either band. **The chrome is not decoration**: `CRUMB_H` + `HEAD_H` at the top and `FOOT_H` at the bottom cost a 1280x760 grid one whole icon row, so a desktop suppresses them. `VIEW_TOP` is a module `const` many geometry call sites read, so the suppression is a process-global default and never a new argument (323) |
-| Whether a row's mark is artwork or two rectangles | `ICON_ART_MIN = 48` in `src/bin/files.mjs`, exported on `FILES_METRICS`; `iconOf(row)` is the one expression for which icon a row has. 48 is derived from the view table. A separate test from `view.thumbs`: `DESKTOP_VIEW` declares `thumbs: false` and a 48 px icon, so the desktop wants artwork and not a picture of every file's bytes |
-| A thumbnail's size, its ceilings and its budget | `thumbFit`, `THUMB_MAX_SIDE`, `THUMB_CAP`, `THUMB_SOURCE_MAX`, `THUMB_FORMATS` on `FILES_METRICS`. Every number is derived, so none is written down. A clause reading a blit's pixels back MUST call `thumbFit`: a restated extent is right at dpr 1 and wrong by the ratio everywhere else, with every expectation green (319) |
-| The Details view's columns, in both directions | `COLUMNS` (frozen data) + `columnBoxes(wCss)` and `columnAt(xCss, wCss)` on `FILES_METRICS`. `columnAt` is the declared inverse of `columnBoxes`, so a header press sorts the column a reader is pointing at. `dateText`/`sizeText` are the cell formatters and `UNKNOWN_CELL` the mark for a statted row with a zero stamp |
-| Where the Recycle Bin is, and what an origin record is called | `BIN_NAME = "$Recycle.Bin"`, `ORIGIN_SUFFIX = ".origin"`, `binDirIn(home)` and `originRecordOf(payloadPath)` on `FILES_METRICS` in `src/bin/files.mjs`. Declared partners, so a driver outside the process asks rather than spelling `$Recycle.Bin` |
-| What a deleted file's origin record is | a **symlink** whose target is the origin path, beside the payload. `vfs.symlink` stores its target in one journal record carrying a CRC-32, while an OPFS blob carries none — so a symlink target is integrity-checked and inside `scripts/fsfuzz.py`'s gate, and a sidecar is neither (309) |
-| Whether a directory changed under a window | `dirSignature`/`markDirStamp`/`pollDir` in `src/bin/files.mjs`; the stamp is taken in `commitRows` and nowhere else, so it can never describe a listing the window is not showing. **`{mtimeMs, entries}` and both fields, measured**: `VFS.now()` is `Date.now()`, so a create and an unlink inside one millisecond need the count to separate them |
-| A path's extension | `extOf` in `src/libos/std.mjs`. Every table keyed by extension asks this one function, so the rule that `.profile` is a name and not a type is decided once |
+| The glyph advances, and the sizes they are priced at | `src/kernel/advance.mjs` holds the measured table; `TEXT_SIZES`, `ADVANCE_PATH`, `encodeAdvances`/`decodeAdvances`, `advanceWidth`, `advanceKey` and `ADV_CP_MIN`/`ADV_CP_MAX` are in `src/abi.mjs`. The sizes are surface px — `DL_TEXT`'s `a2` — derived from the CSS sizes programs draw at, half-up as `Math.round` is. A size outside the set has no row (302, 303) |
+| The two font stacks | `UI_FAMILY`/`MONO_FAMILY` in `src/abi.mjs`. The renderer and the advance table MUST agree. `bench/m19-advance/probe.py` reads the pair out of the renderer and fails if either stops being a quoted const |
+| `src/bin/files.mjs`'s row geometry | `FILES_METRICS` in that file, exported. `rowMid` is what a driver outside the process reads |
+| An icon grid — a desktop's and a folder's, which are one grid | `FILES_METRICS` in `src/bin/files.mjs`: `lanesIn`/`gridOf` for the shape, `itemBox`/`itemAtPoint` as declared inverses for the auto layout, and the arranged half — `slotOfCell`/`cellOfSlot`, `cellBox`/`boxOfCell`, `cellKey`, `cellAtPoint`, `nearestFreeCell`, `arrangeCells`, `focusInBox`. **A cell is `{lane, run}`**, `lane` the axis that fills first. **`cellAtPoint` and `itemAtPoint` MUST NOT be merged** (320). **An arrangement is keyed by name and holds a cell** (284, 322). The page-side half is `www/deskgrid.mjs`, once |
+| The view modes, the address strip, the search and the thumbnails | `FILES_METRICS` in `src/bin/files.mjs`: `VIEWS` (largest first — the slider's order), `VIEW_BY_ID`, `VIEW_DEFAULT`, `axisOf`, `cellHOf`, `lanesOf`, `contentLength`, `crumbSegments`/`crumbHit` (declared inverses), `searchMatch` and the `SEARCH_*` bounds. **`scroll` is an offset along `axisOf(view)` and not a `y`** — List flows in columns. `HEADER_MID` and `CRUMB_MID` are exported; `VIEW_TOP / 2` is not a point in either band. `CRUMB_H` + `HEAD_H` and `FOOT_H` cost a 1280x760 grid one whole icon row, so a desktop suppresses them. `VIEW_TOP` is a module `const` many geometry call sites read, so the suppression is a process-global default (323) |
+| Whether a row's mark is artwork or two rectangles | `ICON_ART_MIN = 48` in `src/bin/files.mjs`, exported on `FILES_METRICS`; `iconOf(row)` is the one expression for which icon a row has. 48 is derived from the view table. A separate test from `view.thumbs`: `DESKTOP_VIEW` declares `thumbs: false` and a 48 px icon |
+| A thumbnail's size, its ceilings and its budget | `thumbFit`, `THUMB_MAX_SIDE`, `THUMB_CAP`, `THUMB_SOURCE_MAX`, `THUMB_FORMATS` on `FILES_METRICS`. Every number is derived. A clause reading a blit's pixels back MUST call `thumbFit`: a restated extent is wrong by the ratio off dpr 1 (319) |
+| The Details view's columns, in both directions | `COLUMNS` (frozen data) + `columnBoxes(wCss)` and `columnAt(xCss, wCss)` on `FILES_METRICS`. `columnAt` is the declared inverse of `columnBoxes`. `dateText`/`sizeText` are the cell formatters and `UNKNOWN_CELL` the mark for a statted row with a zero stamp |
+| Where the Recycle Bin is, and what an origin record is called | `BIN_NAME = "$Recycle.Bin"`, `ORIGIN_SUFFIX = ".origin"`, `binDirIn(home)` and `originRecordOf(payloadPath)` on `FILES_METRICS` in `src/bin/files.mjs`, declared partners. A driver outside the process asks rather than spelling the name |
+| What a deleted file's origin record is | a **symlink** whose target is the origin path, beside the payload (309; §Deliberate decisions carries the measurement) |
+| Whether a directory changed under a window | `dirSignature`/`markDirStamp`/`pollDir` in `src/bin/files.mjs`; the stamp is taken in `commitRows` and nowhere else. **`{mtimeMs, entries}` and both fields, measured**: `VFS.now()` is `Date.now()`, so a create and an unlink inside one millisecond need the count |
+| A path's extension | `extOf` in `src/libos/std.mjs`. Every table keyed by extension asks this one function: `.profile` is a name and not a type |
 | Which format a file's bytes are | `FORMAT_BY_EXT` + `formatForPath` in `src/libos/std.mjs`. A userland convention — the kernel knows no names |
-| Which program opens a file, and with what argv | `OPENS_FILES` + `openerForPath` in `src/libos/std.mjs`. **The argv is part of the association**, not a caller's business. `null` and never a default: launching an arbitrary program on unknown bytes shows a reader a binary as text |
-| What marks a file as a shortcut, and how much of one may be read | `DESKTOP_ENTRY_EXT = ".desktop"` and `DESKTOP_ENTRY_MAX = 4096` in `src/libos/std.mjs`, with `parseDesktopEntry` the one parser. **The suffix is the whole test** — an entry has no magic number and a `dirent` carries no type. **It is `Key=Value` under `[Group]` and not RFC822**, so it does not reuse `deb.parseControl`. It returns `null` rather than throwing, so a menu reading a directory of entries skips a bad one. The 4 KiB is a bound: a bigger file is refused -EFBIG into the same branch |
-| Which icon an entry's `Icon=` names | `ICON_BY_NAME` + `iconForName` in `src/libos/std.mjs`. **An unknown name answers `null` and not a guess**, so the caller falls back to the icon it would have had from the path |
-| Which PNG an icon id is drawn from | `ICON_ART` + `ICON_ART_DIR = "/usr/icons"` and `iconArtPath(id)` in `src/libos/std.mjs`: the kernel carries an icon ID and knows no names (D39). **`scripts/mkicons.py` is the artwork and the PNGs are its output**, because a committed binary has no diff — `--check` re-renders and compares bytes. `/usr/icons` and not `/usr/share/icons`: a directory under `share/` shifts that listing, which two pages read by name and by cell index |
+| Which program opens a file, and with what argv | `OPENS_FILES` + `openerForPath` in `src/libos/std.mjs`. **The argv is part of the association.** `null` and never a default |
+| What marks a file as a shortcut, and how much of one may be read | `DESKTOP_ENTRY_EXT = ".desktop"` and `DESKTOP_ENTRY_MAX = 4096` in `src/libos/std.mjs`, with `parseDesktopEntry` the one parser. **The suffix is the whole test** — an entry has no magic number and a `dirent` carries no type. **It is `Key=Value` under `[Group]` and not RFC822**, so it does not reuse `deb.parseControl`. It returns `null` rather than throwing, and a file over 4 KiB is refused -EFBIG into the same branch |
+| Which icon an entry's `Icon=` names | `ICON_BY_NAME` + `iconForName` in `src/libos/std.mjs`. **An unknown name answers `null` and not a guess**; the caller falls back to the path's icon |
+| Which PNG an icon id is drawn from | `ICON_ART` + `ICON_ART_DIR = "/usr/icons"` and `iconArtPath(id)` in `src/libos/std.mjs`: the kernel carries an icon ID and knows no names (D39). **`scripts/mkicons.py` is the artwork and the PNGs are its output** — `--check` re-renders and compares bytes. `/usr/icons` and not `/usr/share/icons`: a directory under `share/` shifts a listing two pages read by name and by cell index |
 | Which icon a file gets, and which a program's button gets | `iconForPath` in `src/libos/std.mjs` (userland's convention) and `ICON_BY_PROG` in `src/wm/taskbar.mjs` (the shell's, for a window publishing no icon of its own) |
-| What a new reader's desktop starts with | Two mechanisms; which one a shortcut uses is decided by constraint 328 and measured by 329. `SKEL_LINKS` in `src/bin/desktop.mjs` is the locations, as symlinks; `SKEL_DESKTOP_DIR` in `src/libos/std.mjs` plus the `skel/Desktop/*` rows of `USR_ENTRIES` in `src/kernel/providerfs.mjs` is the launchers, as `.desktop` files. A symlink cannot be a manifest row: `synth.mjs`'s `lstat` throws EIO on a link node by design. **`scripts/check.py`'s `_landing_shortcuts` reads both sets** — the manifest alone would pass a desktop missing two icons. **The copy is once and the gate is the `mkdir`**, so a reader who deletes a shortcut does not get it back (28 at a smaller scale) |
-| Where a window opens when its program has no opinion | `WIN_ORIGIN_X`/`WIN_ORIGIN_Y` in `src/libos/std.mjs`. It is not the top-left corner: that is the desktop's icon column, and a window there makes the desktop stop working (289). The kernel spreads what comes after by stepping an exact corner collision down-right (`WinMgr.#cascade`, 291) |
+| What a new reader's desktop starts with | Two mechanisms; which one a shortcut uses is constraint 328, measured by 329. `SKEL_LINKS` in `src/bin/desktop.mjs` is the locations, as symlinks; `SKEL_DESKTOP_DIR` in `src/libos/std.mjs` plus the `skel/Desktop/*` rows of `USR_ENTRIES` in `src/kernel/providerfs.mjs` is the launchers, as `.desktop` files. A symlink cannot be a manifest row: `synth.mjs`'s `lstat` throws EIO on a link node. **`scripts/check.py`'s `_landing_shortcuts` reads both sets.** **The copy is once and the gate is the `mkdir`**, so a deleted shortcut does not come back (28) |
+| Where a window opens when its program has no opinion | `WIN_ORIGIN_X`/`WIN_ORIGIN_Y` in `src/libos/std.mjs`. It is not the top-left corner: that is the desktop's icon column (289). The kernel spreads what comes after by stepping an exact corner collision down-right (`WinMgr.#cascade`, 291) |
 | Which programs open a window of their own | `OPENS_OWN_WINDOW` in `src/bin/desktop.mjs`. An allowlist: everything else in `/usr/bin` writes to stdout, so a menu row runs it inside a terminal (290) |
 | A whole file's bytes by path | `readFileBytes` in `src/libos/std.mjs` |
 | One retry on -EINTR | `unInterrupted` in `src/libos/std.mjs`. `-EINTR` is a normal return and not a verdict: a first-syscall -EINTR read as "there is no home directory" sent every shell to the read-only base, measured |
@@ -254,9 +250,9 @@ row below rather than restate it.
 | How a desktop shell is staged, and what is on it | `www/shell.mjs` — `PROGRAMS` and `DESKTOP_HELP` are the data a milestone adds a row to; `stageDesktop` is the order; `requireIsolation`/`isolationFailure` is the one abort gate. It carries one ordering rule a copy cannot: `term` spawns `sh` by syscall, so a `spawnsChildren` program SHOULD be last. A bad order goes into `report.notes` and the staging proceeds rather than throwing — a guard that refuses a working order is its own defect |
 | What the product publishes, and where | `scripts/publish.py` — `PAGE`/`PAGE_AS` (the one document, served at `/`), `TREES`, `PROVIDER_MANIFEST` and `HEADERS_AS`. The deployed site is only the operating system, asserted as 404s by `bench/m30-endpoint/probe.py`. **`PROVIDER_MANIFEST` is derived** from `src/kernel/providerfs.mjs`'s `path:` rows and refuses an empty parse: those rows are fetched at run time and are invisible to a static scan (343). `_headers` is generated from `scripts/serve.py`'s `ISOLATION_HEADERS`, so the deployed origin and the local server cannot disagree about isolation (341) |
 | What the deployed origin is | `wrangler.toml` — an assets-only Worker, read from the repository so it is reviewable in a diff. **Two keys are absent on purpose and the reasons live in that file's comments**: `run_worker_first` would stop `_headers` applying and silently drop COOP/COEP, and `not_found_handling = "single-page-application"` would answer 200 with the OS for every repository path (345) |
-| The process realm's rule in the deployed `_headers` | `PROCESS_REALM_RULE` in `scripts/publish.py`, derived from `scripts/serve.py`'s `PROCESS_REALM_PREFIX` and `PROCESS_REALM_CSP` — never a literal `/src/libos/*`, because a rule matching nothing sends no header and raises nothing. M6 is two halves and only the lockdown travels in the files, so a `_headers` without the policy is a deployed realm whose module loader is unbounded (346). **The rule must be its own and `/*` must carry no policy** — `connect-src 'none'` reaching `/src/kernel/kernel.mjs` stops the kernel fetching a provider — so "it is there" and "it is only there" are two clauses in `bench/m30-endpoint/probe.py`, one control each |
-| Whether a provider's `Range` may be ignored | `rangeOptional` on a row of `PROVIDERS` in `src/kernel/providers.mjs`, read by `probeProvider` and `readRange` and nowhere else. One row has it — `local`, the page's own origin — and `bench/range-optional/probe.mjs --control remote-declares` keeps that true. A 200 from a declaring row is `PROBE.SLICED` and never `PROBE.OK`: `readRange` pays a different price there, and a caller that cannot see which world it is in cannot report it (347, D46) |
-| The one reference the product may carry to a file it does not publish | `UNFETCHED` in `scripts/publish.py`. Each row carries a `guard` needle in `src/libos/lockdown.mjs` that must still be present, so the allowance refuses the whole assembly when the capability comes back — an exemption with an expiry rather than a stale `KNOWN_RED` |
+| The process realm's rule in the deployed `_headers` | `PROCESS_REALM_RULE` in `scripts/publish.py`, derived from `scripts/serve.py`'s `PROCESS_REALM_PREFIX` and `PROCESS_REALM_CSP` — never a literal `/src/libos/*`: a rule matching nothing sends no header and raises nothing, and a `_headers` without the policy leaves a deployed realm's module loader unbounded (346). **The rule must be its own and `/*` must carry no policy** — `connect-src 'none'` reaching `/src/kernel/kernel.mjs` stops the kernel fetching a provider. "It is there" and "it is only there" are two clauses in `bench/m30-endpoint/probe.py`, one control each |
+| Whether a provider's `Range` may be ignored | `rangeOptional` on a row of `PROVIDERS` in `src/kernel/providers.mjs`, read by `probeProvider` and `readRange` and nowhere else. One row has it — `local`, the page's own origin — and `bench/range-optional/probe.mjs --control remote-declares` keeps that true. A 200 from a declaring row is `PROBE.SLICED`, never `PROBE.OK` (347, D46) |
+| The one reference the product may carry to a file it does not publish | `UNFETCHED` in `scripts/publish.py`. Each row carries a `guard` needle in `src/libos/lockdown.mjs` that must still be present, so the allowance refuses the whole assembly when the capability comes back — an expiry, not a stale `KNOWN_RED` |
 | The numbered constraints | `docs/CONSTRAINTS.md`. Code cites by number and does not restate the argument |
 
 **Known second copies, not yet removed.** Addresses, not arguments. Re-grep before trusting any
@@ -274,23 +270,23 @@ count here; three successive hand-kept figures in this section were wrong
   `src/kernel/exec.mjs` would answer -ENOEXEC. `bench/m30-term/ctrlc.py` patches both sites.
 - `BIN_DIR` in `src/bin/files.mjs` and `src/bin/desktop.mjs`. **Blocked by a stated decision, not a
   "not yet"**: closing it needs `files` to import `/src/libos/std.mjs` statically, and
-  `PROGRAM_IMPORTS` is `["/src/abi.mjs"]`. That allowlist is M6's, its value is its single entry,
-  and the owner was asked and answered no.
+  `PROGRAM_IMPORTS` is `["/src/abi.mjs"]`. That allowlist is M6's, and the owner was asked and
+  answered no.
 - `modeString` and `joinPath` in both `src/fs/vfs.mjs` and `src/bin/ls.mjs`.
 - `src/wm/aero.mjs`'s `UI_FONT` is a deliberately different stack — it names Selawik for a
   licensing reason its own docstring gives (37) — so merging it would change the font the advance
-  table is priced against. The divergence costs this: the DOM chrome falls back through Selawik and
-  the canvas does not, so a reader without Segoe UI sees two typefaces on one window. `aero.mjs`'s
-  `.terminal` rule spells the mono stack a third time.
+  table is priced against. The cost: the DOM chrome falls back through Selawik and the canvas does
+  not, so a reader without Segoe UI sees two typefaces on one window. `aero.mjs`'s `.terminal` rule
+  spells the mono stack a third time.
 - `class Serving` and `chrome_full_version` between `bench/fs-core/probe.py` and
   `bench/syscall-contention/probe.py`; four files hand-roll the CDP connect sequence
   `scripts/cdp.py` provides.
 - The `crossOriginIsolated` abort gate: `grep -c "crossOriginIsolated !== true" www/*.html` is the
   metric, and it can reach zero. The bare identifier cannot — a dozen pages carry
   `isolated: self.crossOriginIsolated === true` inside a classic `<script>` block that runs before
-  the module, and a classic script cannot `import`. `www/shell.mjs`'s `newReport` docstring gives
-  the reason: a module that fails to parse publishes nothing, and a harness with no object to read
-  reports a timeout where there was a syntax error.
+  the module, and a classic script cannot `import`. A module that fails to parse publishes nothing,
+  and a harness with no object to read reports a timeout where there was a syntax error
+  (`www/shell.mjs`'s `newReport` docstring).
 - `out`/`say` across `www/*.html` are not one function and so are not a closable copy: five newer
   pages carry a scroll-to-bottom variant and the rest do not.
 - `docs/designs/REVIEW-CODE-2026-11.md` carries the addresses.
@@ -298,9 +294,9 @@ count here; three successive hand-kept figures in this section were wrong
 **One hazard that is live.** `FILES_METRICS` is frozen at module load, so its
 `VIEW_TOP`/`HEAD_H`/`FOOT_H` are the folder's numbers while a `--desktop` process has reassigned
 its own to zero (`useDesktopChrome`, 323). A page that imports `cellBox` and aims at a desktop is
-50 CSS px low on every cell. A grid label sits 50 px down its cell, so every label still lands in
-the correctly-numbered box and a name lookup answers right by arithmetic coincidence; what does not
-survive is any clause comparing a full cell rectangle. `www/deskgrid.mjs`'s `TOP_DELTA` and `BANDS`
+50 CSS px low on every cell. A grid label sits 50 px down its cell, so a name lookup answers right
+by arithmetic coincidence and only a clause comparing a full cell rectangle fails.
+`www/deskgrid.mjs`'s `TOP_DELTA` and `BANDS`
 are the one correction, derived from `FILES_METRICS.chromeFor(true)`; a second reader of a
 desktop's geometry MUST go through that module rather than call `cellBox` itself.
 
@@ -318,22 +314,17 @@ These are the ones a plausible-looking change breaks. Each has a constraint numb
   window manager use the same syscalls as a third-party app. **The taskbar is the exception**: it
   needs cross-process window enumeration that no ordinary client may have, and a per-process window
   fd cannot name another process's window. The honest form is **a second, separately-gated
-  management interface** — still a capability the kernel granted, so the boundary survives, but it
-  is not the same interface. (`docs/research/09-hobbyist-os-actions.md` §4)
+  management interface** (`docs/research/09-hobbyist-os-actions.md` §4).
   **The Superbar, start menu, jump lists and desktop icons are rendered page-side** (`D39`), so no
-  such endpoint exists today: the page already holds every window's frame, and a shell reading
-  facts the page was already told adds no capability. What keeps the division honest is that **the
-  shell's contents are a process's** — `src/bin/desktop.mjs` reads the filesystem and publishes
-  rows through `win_items`, and `scripts/check.py --negative no-items` is the run that tells that
-  apart from a page drawing a hard-coded menu. Move those rows and the division loses its evidence.
-  (275, 223)
-  A popup is the structural half and does not go away: `.window-body` is `overflow: hidden`, so a
-  popup a process paints into its own surface is cut at the client rectangle and loses exactly the
-  rows a reader was reaching for. `win_menu` therefore hands the kernel rows and the page draws the
-  popup — `win_items`' division at a different moment. `--negative menu-in-surface` is the world
-  that demonstrates it. (308)
+  such endpoint exists today: the page already holds every window's frame. **The shell's contents
+  are a process's** — `src/bin/desktop.mjs` reads the filesystem and publishes rows through
+  `win_items`, and `scripts/check.py --negative no-items` tells that apart from a page drawing a
+  hard-coded menu. Move those rows and the division loses its evidence. (275, 223)
+  A popup is the structural half: `.window-body` is `overflow: hidden`, so a popup a process paints
+  into its own surface is cut at the client rectangle. `win_menu` hands the kernel rows and the page
+  draws the popup; `--negative menu-in-surface` is the world that demonstrates it. (308)
   The desktop's icons are the one part cashed in: a desktop icon is a directory entry, so it needs
-  no window enumeration and never did. The grid's arithmetic is `FILES_METRICS`' (320, **D43**).
+  no window enumeration. The grid's arithmetic is `FILES_METRICS`' (320, **D43**).
   **The taskbar exception above is unchanged and MUST NOT be collapsed into this.**
 - **No `fork`.** `spawn` + `pipe` + `setpgid` only. (20)
 - **Processes get fds, never paths.** Resolve a path to an inode once, in the kernel, and cache.
@@ -361,24 +352,22 @@ These are the ones a plausible-looking change breaks. Each has a constraint numb
 
 ## Deliberate decisions that look like bugs
 
-Do not "fix" these. Each is load-bearing and each has a reason recorded.
+Do not "fix" these. Each is load-bearing.
 
 - **The OPFS blob directory is flat, named by inode.** How a real filesystem works: it makes
   rename O(1) and hard links expressible. (26)
 - **Writes are buffered; only `fsync`, snapshot and idle flush.** `flush()` is 260 µs against a
   5 µs write. This is POSIX's own contract. (23)
-- **A bad superblock mounts read-only and reports.** It never reseeds. Reseeding is silent data
-  loss presented as success. (28)
+- **A bad superblock mounts read-only and reports.** It never reseeds (28).
 - **There are two copies of the base on a seeded volume, and that is the feature.** `/usr` is the
   read-only base — install media — and the session tree is a writable copy, made once at the first
   boot of a fresh volume (`src/kernel/seed.mjs`, D40, 306). The owner's words:
   *"all operating systems to be a copy of the read only base. then each session can be modified
-  freely."* Deleting the copy's half, or pointing the file manager back at the base, reinstates the
-  defect: every mutating verb unreachable from the one directory a reader lands in. **The seed is
+  freely."* Deleting the copy's half, or pointing the file manager back at the base, leaves every
+  mutating verb unreachable from the one directory a reader lands in. **The seed is
   once and the gate is `maySeed`'s three conjuncts on the fresh-volume signal**; a second copy over
-  an edited tree is constraint 28 through a new door, and `--negative reseed-always` is that world.
-  A half-copy is reported and never removed: tidying away a tree the reader did not ask to lose is
-  the same data loss wearing an apron.
+  an edited tree is constraint 28 again, and `--negative reseed-always` is that world.
+  A half-copy is reported and never removed.
 - **The home directory is ensured on every writable boot, and that is not a reseed.** `ensureHome`
   creates a name and stops, leaving an existing home as it is, empty included. **After the seed and
   never before it**, with a margin of one entry: measured over the real `src/fs/vfs.mjs`, `rename`
@@ -391,19 +380,18 @@ Do not "fix" these. Each is load-bearing and each has a reason recorded.
 - **The glass frame is four separately filtered strips, not one node with an opaque child.**
   `backdrop-filter` filters the element's border box, so an opaque client area hides the blur and
   saves none of it. Measured at 640×440: four strips filter 27,260 CSS px² against 281,600 for the
-  box, and the box figure reproduces gap-04's measured ~51 windows exactly, which makes the ring
-  figure trustworthy. Twelve DOM nodes per frame is the price, and it buys the only
-  geometry in which constraint 49's governor can account the border box and still get the ring.
+  box, and the box figure reproduces gap-04's measured ~51 windows exactly. Twelve DOM nodes per
+  frame is the price; constraint 49's governor can account the border box and still get the ring.
   (49, 255, D35)
-- **A live-looking button that silently does nothing is the defect.** Windows 7's answer for an
-  inapplicable caption command is to draw it disabled, and Alt+Tab's absence from
-  `src/wm/chords.mjs` is the same rule honoured elsewhere.
+- **A live-looking button that silently does nothing is the defect.** Windows 7 draws an
+  inapplicable caption command disabled; Alt+Tab's absence from `src/wm/chords.mjs` is the same
+  rule.
 - **A desktop does not navigate. Double-clicking a folder on it opens a new window.** A desktop's
   chrome is suppressed (323), so it has no Back button and no address strip: a `relist` on the
   `WROLE_DESKTOP` window turns the wallpaper into a file listing with no way out. (330)
 - **The address trail's separator is a text `/` and its width is not from the advance table.** The
   width is `MONO_ADVANCE_PER_PX`: `advanceWidth` is indexed in surface px and that block is all
-  CSS px, so the obvious source is the wrong one. (331)
+  CSS px. (331)
 - **A desktop shortcut is a symlink where a symlink can reach its target, and a `.desktop` launcher
   where it cannot. The split is the spec's, and the line between them was measured.** freedesktop
   reserves `.desktop` for an `Exec=` with arguments; a shortcut to a location is a plain symlink,
@@ -412,8 +400,8 @@ Do not "fix" these. Each is load-bearing and each has a reason recorded.
   its path cannot be imported by `desktop` anyway (`PROGRAM_IMPORTS`). (328, 329)
 - **A desktop icon is a PNG decoded in the process, and the shell's SVG is a second rendering of
   the same subjects.** `src/wm/icons.mjs` goes on drawing them as vectors for the taskbar, the
-  start menu and the jump lists, where a DOM renderer wants one. A process cannot emit SVG — the display list has no path op — so once the desktop
-  became a `files` process (D43) the only route from artwork to a row was pixels.
+  start menu and the jump lists. A process cannot emit SVG — the display list has no path op — so
+  once the desktop became a `files` process (D43) the only route from artwork to a row was pixels.
   `scripts/mkicons.py` keeps the two renderings one design by transcribing `icons.mjs`' own
   48-unit coordinates. **Rejected:** fill-rect art in the process (256 ops where a blit is one),
   and letting the shell draw over the process's canvas, which `WinHost.#surface`'s own docstring
@@ -423,26 +411,25 @@ Do not "fix" these. Each is load-bearing and each has a reason recorded.
   that moved the mount under `from` while `to` kept the rel it was resolved for would edit a
   directory nobody named. -EXDEV is already this call's answer for two paths on two mounts. (329)
 - **A completion expands `~` visibly.** `shlex.complete` answers candidates against the expanded
-  path, so keeping the tilde would mean re-folding the home prefix at the call site — a second
-  place that knows what `~` means. bash keeps the tilde; this is the narrow option, and the path
-  drawn is the one the shell will run.
+  path, so keeping the tilde would mean a second place that knows what `~` means. bash keeps the
+  tilde; the path drawn here is the one the shell will run.
 - **The page's own origin may answer a ranged GET with the whole object and the mount proceeds;
   a CDN doing the same is refused. The asymmetry is the decision.** RFC 9110 §14.2 lets a
   server ignore `Range`, and the deployed Cloudflare origin does, so refusing every 200 left
   `/usr`, `/etc` and `/bench` unmounted and the desktop dead with the whole suite green — every
   check is served by `scripts/serve.py`, which implements 206. What a 206 carries and a 200 does
-  not is *identity*: `Content-Range` names the object and the interval. Three checks survive and
-  are made: not redirected, inside `maxObject`, covers the window. The redirect one exists because
-  a manifest row naming a directory mounted an HTML listing as that file's bytes, spawnable.
+  not is *identity*: `Content-Range` names the object and the interval. Three checks survive: not
+  redirected, inside `maxObject`, covers the window. The redirect one exists because
+  a manifest row naming a directory mounted an HTML listing as that file's bytes.
   **A host that answers 200 with a fallback document for every unmatched path is still
   undetectable here**, and `wrangler.toml`'s `not_found_handling` is the only thing in front of it.
   (347, D46)
 - **A credential is an argument on every path call, not instance state.** Otherwise every process
   shares one identity and the mode bits are decoration. (29)
 - **A clipboard payload and a drag payload are kernel-owned, and a process holds an fd.** Both
-  gestures need the bytes to outlive the process that made them. So a data object is `F_DATA`:
+  gestures need the bytes to outlive the process that made them, so a data object is `F_DATA`:
   teardown releases it and a process still holds only integers. `read(2)` and `write(2)` on one are
-  -EINVAL, because an untyped read of a typed object is the ABI defect M10 removed. (240, 241)
+  -EINVAL — an untyped read of a typed object is the ABI defect M10 removed. (240, 241)
 - **The drag session is the kernel's; the page reports only where the pointer is.** The page
   hit-tests — it has the DOM — and the kernel decides which window may be a target: only the kernel
   knows a window is blocked. `WinMgr.feed` refuses the four drag records from the page's own route.
@@ -455,21 +442,20 @@ Do not "fix" these. Each is load-bearing and each has a reason recorded.
   D31). The window ABI is `win_*` calls rather than a `/dev/wm` device file because a window needs
   identity, an owner and an fd — not because of a transfer.
 - **`DL_BLIT` carries no destination width or height, and adding them is an ABI change rather than
-  a convenience.** The extent is the payload's own `BMP_W`/`BMP_H`, which puts the size where the
-  decode is. `src/bin/imgview.mjs` cannot use the op at all: its picture is an integer
-  upscale, and a payload for it is 802,824 bytes per repaint
-  against 8,224 bytes of fill-rects (319). **The same shape is why a decode is `await`ed and never
-  folded into a syscall reply**: measured, a decode promise does not settle in a process that is
-  parked or spinning (318, D42) — constraint 219's bill a second time, for a promise.
+  a convenience.** The extent is the payload's own `BMP_W`/`BMP_H`. `src/bin/imgview.mjs` cannot
+  use the op at all: its picture is an integer upscale, and a payload for it is 802,824 bytes per
+  repaint against 8,224 bytes of fill-rects (319). **The same shape is why a decode is `await`ed
+  and never folded into a syscall reply**: measured, a decode promise does not settle in a process
+  that is parked or spinning (318, D42).
 - **Enter, Tab and Backspace are not in the keysym table, and adding them is a regression.**
   `bytesForKey` already spells them 10, 9 and 127, so every program that reads them reads bytes,
   and a keysym row for one takes the key away from all of them. `selfTest` asserts the spaces
   disjoint both ways (299). **Enter cannot be the clause that proves the keysym path**: Enter
   reaches a process on a tree where the table does not exist.
 - **A double-click's count comes from the browser and rides the down record only.** The threshold
-  is the reader's own, so a program timing two presses itself would disagree with every other
-  application on their machine. `event.detail` is meaningful on the up of a double-click too, so a
-  program reading both would open a row twice for one gesture. (300)
+  is the reader's own, so a program timing two presses would disagree with every other application
+  on their machine. `event.detail` is meaningful on the up of a double-click too, so a program
+  reading both opens a row twice for one gesture. (300)
 - **A deleted file's origin is a symlink, not a file of bytes, and not an inode flag.** A symlink
   target rides one journal record and is covered by that record's CRC-32; an OPFS blob carries no
   integrity field, so an origin path held as file data is undetectably corruptible and outside
@@ -485,8 +471,8 @@ Do not "fix" these. Each is load-bearing and each has a reason recorded.
   original in there is no safe move. Ctrl is always a copy; outside the session tree a plain drag
   is a copy too.
 - **`realpath` answers -ENOSYS on `/tmp` rather than transforming the string.** `TmpFS` forwards
-  `symlink` to a real VFS, so a lexical answer there would be the wrong path returned with no error
-  — the one outcome worse than a refusal. `LEXICAL_REALPATH` in `src/kernel/calls.mjs` is the one
+  `symlink` to a real VFS, so a lexical answer there would be the wrong path returned with no
+  error. `LEXICAL_REALPATH` in `src/kernel/calls.mjs` is the one
   list of mounts that may be answered lexically, and it is data.
 - **Alt+Tab is not offered and is labelled nowhere, even though it is delivered in both engines.**
   Chrome's host acts on it unless the page cancels, so taking it means borrowing the window
@@ -495,8 +481,7 @@ Do not "fix" these. Each is load-bearing and each has a reason recorded.
 - **A forward chord followed by a reverse does not return a reader to where they were.** A raise
   re-orders the kernel's stack, so Alt+\` then Alt+Shift+\` walks `4 → 3 → 2`, measured. Each
   direction is asserted against the published stack **as it was at that press**. Windows 7's
-  held-chord transient order is not built, and the clause is written against the behaviour that
-  exists.
+  held-chord transient order is not built.
 - **The taskbar band only overflows in a narrow window, so the chevrons are a correctness fix with
   no visible change on a normal desktop.** A clipped button is in the DOM, has a non-zero rect, and
   cannot be clicked. The subject is a band narrower than its content, so both M22 probes search for
@@ -505,7 +490,7 @@ Do not "fix" these. Each is load-bearing and each has a reason recorded.
   a regression in both directions.** A drop quantizer owes an answer for every pixel a release can
   land on, so it rounds at a cell's midpoint and clamps past the edge — 19,947 of 19,947 sampled
   points answered. A hit test must select nothing when a press lands on paper or in the gutter, so
-  it floors and returns `-1` — 4,061 of the same points refused, which is the feature. Collapse
+  it floors and returns `-1` — 4,061 of the same points refused. Collapse
   them onto the quantizer and a press between two cells selects a neighbour; onto the hit test and
   a drop off the edge lands nowhere. (320)
 - **`--arrange` is off by default, and the desktop is the only caller that will want it.** Explorer
@@ -513,8 +498,8 @@ Do not "fix" these. Each is load-bearing and each has a reason recorded.
   control, and `--arrange-loose` is the separate control that holds the raw pixel instead of a cell
   — the world constraint 284 forbids, reachable only through the program's own declared flag.
 - **A self-drop still reports a refusal, and the count is asserted exactly rather than tolerated.**
-  Under `--arrange` a release back into a window's own listing succeeds as an arrangement, so the
-  refusal is reported for something a reader asked for and got. `check_m25` asserts the set is
+  Under `--arrange` a release back into a window's own listing succeeds as an arrangement.
+  `check_m25` asserts the set is
   exactly two, neither carrying an errno: zero would go red over a message, and dropping the
   reading would let a refusal the kernel named pass unnoticed.
 
@@ -534,18 +519,16 @@ Do not "fix" these. Each is load-bearing and each has a reason recorded.
   called `main()` about 800 lines above a `const` its live branch reads, so the bare URL threw
   `Cannot access 'LIVE_PROGRAMS' before initialization` in both engines while the suite — which
   loads `?proofs=1` — stayed green. `scripts/check_pages.py` cannot catch it: `node --check` parses
-  and does not execute (288), and a temporal dead zone is a runtime error. Below every declaration
-  is the only position in which an entry point cannot be in one. (301)
+  and does not execute (288), and a temporal dead zone is a runtime error. (301)
 
 ## Verification
 
 - **Every check needs a negative control** that breaks the thing the check is about. Breaking
   something adjacent proves nothing.
 - **Preserve `--prove-failure`**: it inverts every registered check's expectations so the run must
-  report failures. A harness nobody has seen fail is a harness nobody has checked. Inversion is a
-  **per-check declaration, not a maintained tuple** — `Control.INVERT` is mandatory and the opt-out
-  needs a reason string that `audit()` reads. It exits 0 when the proof *succeeded*; non-zero is
-  reserved for a proof that failed.
+  report failures. Inversion is a **per-check declaration, not a maintained tuple** —
+  `Control.INVERT` is mandatory and the opt-out needs a reason string that `audit()` reads. It
+  exits 0 when the proof *succeeded*; non-zero is reserved for a proof that failed.
 - **Inversion alone does not prove a check is coupled to its subject**, because an assertion over a
   constant still inverts and still fires. Only a negative control closes that.
 - **A check whose measurement does not exist without a capability must declare that**, with a
@@ -561,21 +544,20 @@ Do not "fix" these. Each is load-bearing and each has a reason recorded.
   measured, so every one of M11's own negative controls satisfies a monotonicity test (256). **The
   span floor is not redundant with the spread test**, because the viewport-anchored specular
   highlight has a gradient of its own and was found satisfying the spread assertion over a flat
-  desktop (259). `--negative flat-desk` is the run that found it, and `--prove-failure` could not
-  have.
+  desktop (259). `--negative flat-desk` is the run that found it.
 - **A threshold on a continuous input gets hysteresis, and both edges get checked. But ask first
   whether the input is continuous in the governor's own output.** M12's first blur governor summed
-  only the windows that still had glass, so flattening one lowered the input and re-admitted it — a
-  feedback loop that also created a stuck state no edge could fix. Summing the all-glass cost makes
-  the input independent of the action. The loop was the defect, not the absence of damping. (269)
+  only the windows that still had glass, so flattening one lowered the input and re-admitted it, a
+  feedback loop with a stuck state no edge could fix. Summing the all-glass cost makes
+  the input independent of the action. (269)
 - **A coalescing clause must use a held program, and must settle the geometry first.** Against a
   draining fixture every record goes straight to a parked reader, so there is no tail to replace
   and `coalesced` stays 0 in both worlds — the clause inverts, fires, and verifies nothing.
   `--no-drain` is what makes it assertable. And `coalesced` is shared by three mechanisms, so a
   clause that does not assert the geometry count unchanged across its stream may be reading a
   resize as a hover.
-- **A table indexed by a unit must be indexed in the unit the op carries**, and that is what
-  decides whether it is ratio-shaped. The advance table is indexed in surface px — `DL_TEXT`'s
+- **A table indexed by a unit must be indexed in the unit the op carries**, which decides whether
+  it is ratio-shaped. The advance table is indexed in surface px — `DL_TEXT`'s
   `a2`, the space `measureText` runs in — and moves 0.0000 px across dpr 1 / 1.5 / 2 within one
   engine while moving 0.4522 px across engines. (302)
 - **A size set derived in Python is not the set JavaScript draws at.** `Math.round` is half-up and
@@ -586,15 +568,13 @@ Do not "fix" these. Each is load-bearing and each has a reason recorded.
   already diverged and the divergence is what the merge costs. `bench/m25-grid/` ran before any
   source file was touched and found the desktop's grid and the file manager's disagree on fill
   order, pitch, what a point map owes and overflow — none visible from either file alone, one a
-  live defect, and one of them not a duplication at all. A merge designed from a reading of the two
-  files would have reversed the order every reader's icons sit in and called it tidying up. **The
-  size of a deduplication is not the size of the smaller copy.** (320)
+  live defect, and one of them not a duplication at all. **The size of a deduplication is not the
+  size of the smaller copy.** (320)
 - **A probe goes stale as a rig while its numbers stay good — and then it is deleted, not
-  annotated.** The red such a probe reports is not a finding. Git holds every byte, and a git
-  address is a stabler citation than a working-tree path: a path can be edited, a sha cannot. So a
-  rig that can no longer be re-run is removed and its measurement is cited from the commit that
-  holds it. **What is not deleted is a file a passing check still reads** — the test is whether a
-  passing check reads it, not whether its subject is old. `bench/m21-bin/sidecar.mjs` stays,
+  annotated.** The red such a probe reports is not a finding. A git address is a stabler citation
+  than a working-tree path: a path can be edited, a sha cannot. So a rig that can no longer be
+  re-run is removed and its measurement is cited from the commit that holds it. **What is not
+  deleted is a file a passing check still reads.** `bench/m21-bin/sidecar.mjs` stays,
   because `bench/m21-bin/probe.mjs` scores the designs constraint 309 rejected against it, and
   deleting it would remove two of four comparison arms from a passing probe.
 - **Assert each refusal's errno separately, and by name.** A single "it refused" passes for a
@@ -613,13 +593,12 @@ Do not "fix" these. Each is load-bearing and each has a reason recorded.
   surfaced in the browser as `worker.onerror` with the message `undefined`; node named it at once.
 - **A page's inline module needs the same gate, and `scripts/check_pages.py` is it.** A `const`
   shadowing a binding fifty lines above it took `--only m14` **420 seconds** to report, as BROKEN
-  with `never became true within 420.0s`: the page threw before it rendered, and a harness can only
-  wait for a state that will never arrive. `node --check` over the extracted module names the line
+  with `never became true within 420.0s`. `node --check` over the extracted module names the line
   in about a second. (288)
 - **The page at the obvious URL is the product, and the proofs are the opt-in.** `?proofs=1` is the
-  harness. It was the other way around and three reported defects came out of it, none of which was
-  a defect — the proofs stage fixture windows and then block in `gestureAsker`, which looks exactly
-  like a broken product. Any page blocking on a gesture now paints a banner saying so. (283)
+  harness. The proofs stage fixture windows and then block in `gestureAsker`, which looks exactly
+  like a broken product, and three reported defects came out of that. A page blocking on a gesture
+  paints a banner saying so. (283)
 - **A driven wheel's delta is not in the same unit in both drivers**, so a dispatched constant is
   not an assertable distance. CDP's `deltaY` is device px and the `wheel` event reports
   `deltaY / devicePixelRatio`; WebDriver BiDi's `scroll` takes CSS px (297). **A check that
@@ -664,9 +643,9 @@ Do not "fix" these. Each is load-bearing and each has a reason recorded.
 ### Running the suite: one at a time, and kill only what you started
 
 **Only one full `scripts/check.py` runs at a time, machine-wide**, and only one party starts it.
-Per-check `--only` runs get a fresh browser each and survive what full sweeps do not, which is what
-a worker iterates with. With agents in parallel, the lead owns the full run; a worker that wants a
-clean slate asks for one.
+Per-check `--only` runs get a fresh browser each and survive what full sweeps do not, so that is
+what a worker iterates with. With agents in parallel, the lead owns the full run; a worker that
+wants a clean slate asks for one.
 
 **The full suite is not reliably single-shot.** One of two full runs died mid-sweep with Chrome
 dropping the CDP connection. **The tell is a tail of checks reporting BROKEN at 0.00 s** — the
@@ -675,35 +654,33 @@ then every later check BROKEN at 0 expectations. Re-run rather than reading it a
 
 **`pkill -f "showup-chrome-"` is a shared weapon.** It means "a harness-started Chrome", not "the
 Chrome this run started", so it reaches a browser another run is driving. Measured 2026-12-05: two
-agents working in parallel ran it five and three times respectively, each obeying the rule, and
-each then diagnosed the other's kills as load. A whole day was spent calling it contention.
+agents in parallel ran it five and three times respectively, each obeying the rule, and each then
+diagnosed the other's kills as load, for a day.
 
 **Kill the stray harness too, which that command does not reach.** An interrupted
 `scripts/check.py` keeps driving Chrome, and `pkill -f "showup-chrome-"` only takes the browser it
 immediately relaunches. Measured 2026-12-04: an orphaned `--prove-failure` held ~1.5 GB of Chrome
 and the next three `--only m14` runs came back BROKEN at 9 s, 4 s and 0.41 s — shorter each time,
-which reads exactly like a page defect getting worse. Killing the orphan freed 48,000 pages and the
-same check came out ok in 8 s. So: `pgrep -f "scripts/check\.py"` before believing a BROKEN, and
+which reads like a page defect getting worse. Killing the orphan freed 48,000 pages and the same
+check came out ok in 8 s. So: `pgrep -f "scripts/check\.py"` before believing a BROKEN, and
 kill by PID. **A BROKEN run measured nothing, so it is never evidence about the tree.**
 
 **`pgrep` does not say whose run it is, and the argv usually cannot:** `lsof -p <pid> -a -d cwd`
 resolves a run to its worktree, which is the only reliable owner. Measured 2026-12-11, the
-2026-12-05 incident reproduced with two more agents: two sweeps started four seconds apart in
-different worktrees, both came back with "connection closed mid-frame" — one as a tail of checks at
-0.00 s, the other as a single check BROKEN at 13 s with 15 of 22 expectations recorded — and
-`pkill -f "showup-chrome-"` had been run in between. Each agent read the other's kill as a property
-of its own subject, and one wrote it up as harness flakiness before the other volunteered its
-timeline. **The second shape is the warning**: a BROKEN that is not a 0.00 s tail is still
-contention, so the signature above is sufficient and not necessary. With several agents on one
-machine, serialise by agreement — ask for the machine and say when the run is done — because the
-kill is shared and no signature names its own cause.
+2026-12-05 incident reproduced: two sweeps started four seconds apart in different worktrees, both
+came back with "connection closed mid-frame" — one as a tail of checks at 0.00 s, the other as a
+single check BROKEN at 13 s with 15 of 22 expectations recorded — with
+`pkill -f "showup-chrome-"` run in between. **The second shape is the warning**: a BROKEN that is
+not a 0.00 s tail is still contention, so the signature above is sufficient and not necessary. With
+several agents on one machine, serialise by agreement — ask for the machine and say when the run is
+done.
 
 **Kill Firefox by its automation profile — `pkill -9 -f "showup-firefox-"`, on its own line.**
 `pkill -f` matches the whole command line, so there are two hazards:
 
 1. **`firefox` matches the shell running the command.** A compound
    `pkill -9 -f firefox; python3 …` contains the string in its own argv, so the shell kills itself
-   and the run dies with exit 1 and no output at all, which reads as a broken gate.
+   and the run dies with exit 1 and no output at all.
 2. **`"Firefox.app"` matches every Firefox on the machine, including the reader's own browser.**
    Measured 2026-12-01: `pgrep -f "Firefox.app"` matched 12 live processes, all belonging to the
    reader's `default-release` profile, and the system log recorded four SIGKILLs of
@@ -722,22 +699,20 @@ negative control and what each proves. Measured 2026-12-11 from a full `python3 
 19.2 s the slowest.
 
 ```sh
-scripts/publish.py                   # assemble build/publish: the product is the OS and nothing
-                                     # else. Files are copied verbatim, so "no build step" holds
+scripts/publish.py                   # assemble build/publish: the OS and nothing else, copied
+                                     # verbatim, so "no build step" holds
 scripts/serve.py --root build/publish   # ...and http://127.0.0.1:8000/ is the OS, one endpoint
 python3 bench/m30-endpoint/probe.py  # does the assembled site boot, and is it only the OS? (343)
 python3 bench/m30-endpoint/probe.py --prove-failure   # ...four controls, each moving its subset
-python3 bench/m30-endpoint/probe.py --control headers-without-csp    # the other world that
-                                     # shipped: COOP/COEP in `_headers` and NO realm policy, so
-                                     # every deployed realm can `eval`. One clause, and the wire
-                                     # clauses hold beside it. `headers-csp-everywhere` is the
+python3 bench/m30-endpoint/probe.py --control headers-without-csp    # the world that shipped:
+                                     # COOP/COEP in `_headers` and no realm policy, so every
+                                     # deployed realm can `eval`. `headers-csp-everywhere` is the
                                      # same file wrong the other way, `no-realm-csp` the wire (346)
-python3 bench/m31-bin/probe.py       # can a reader run EVERY program in /usr/bin and still
-                                     # have a session? All 35 at the real prompt, one page
-                                     # load each (~13 min). Scored on the page's latency and
-                                     # never on a returned prompt: eight windowed programs
-                                     # hold it in the foreground. 0.3-2.8 ms, none took the
-                                     # session (349)
+python3 bench/m31-bin/probe.py       # can a reader run every program in /usr/bin and still
+                                     # have a session? All 35 at the real prompt, one page load
+                                     # each (~13 min). Scored on the page's latency, never on a
+                                     # returned prompt: eight windowed programs hold it in the
+                                     # foreground. 0.3-2.8 ms, none took the session (349)
 python3 bench/m31-bin/probe.py --prove-failure  # ...and `yes` writing a LINE per syscall,
                                      # which cannot answer `page.evaluate("1")` at all
 
@@ -745,8 +720,8 @@ python3 bench/m31-bin/probe.py --prove-failure  # ...and `yes` writing a LINE pe
 scripts/serve.py                     # then http://127.0.0.1:8000/www/ is the desktop
 scripts/serve.py --no-isolation      # omit the headers, to prove a check fails without them
 scripts/serve.py --no-csp            # omit the process realm's policy, same purpose
-scripts/serve.py --ignore-range      # answer a ranged GET with the whole object and a plain
-                                     # 200, as the deployed origin does (RFC 9110 §14.2, 347)
+scripts/serve.py --ignore-range      # answer a ranged GET with a plain 200 and the whole
+                                     # object, as the deployed origin does (347)
 
 scripts/check.py                     # the suite
 scripts/check.py --prove-failure     # invert every expectation; the run MUST report failures
@@ -867,8 +842,8 @@ rendering a blank screen.
 
 `python3 -m http.server` **will not work** — it cannot send COOP/COEP, so `SharedArrayBuffer` is
 undefined and nothing boots. `www/index.html` gates the desktop behind a preflight that refuses to
-proceed and says which capability is missing, which is the only reason that failure reads as a
-sentence rather than a blank page.
+proceed and says which capability is missing, so that failure reads as a sentence rather than a
+blank page.
 
 ## When a constraint looks wrong
 
@@ -878,8 +853,8 @@ because it is inconvenient.
 Every figure there names the harness that produced it, on Chrome 157 / macOS 26.7.2 / Apple M2
 Pro / 120 Hz / dpr 2. If your machine differs, say so beside the new number rather than replacing
 the old one. If a constraint is genuinely falsified, update it, cite the evidence, and note the
-correction — `docs/CONSTRAINTS.md` already carries one 4× arithmetic error that was caught and
-fixed that way, and the record of it is more useful than a clean file.
+correction — `docs/CONSTRAINTS.md` already carries one 4× arithmetic error caught and fixed that
+way.
 
 ## Scope
 
@@ -898,14 +873,13 @@ outlives the session that started it, so a reader following an old URL is pointe
 is working in. It does NOT make a reader's page current — `scripts/serve.py` already sends
 `Cache-Control: no-store` and reads from disk per request, so what goes stale is the LOADED page.
 
-**The practices are reviewed at the same moment**, which is deliberate: a review with its own
-schedule is a review that does not happen. The review deletes the rules whose `Stale when:` has
-come true, in that change, and records what it deleted.
+**The practices are reviewed at the same moment**: a review with its own schedule is a review that
+does not happen. The review deletes the rules whose `Stale when:` has come true, in that change,
+and records what it deleted.
 
 ## Path conventions in the docs
 
-Three kinds of path appear, and telling them apart matters because two of them do not exist in
-this repository.
+Three kinds of path appear, and two of them do not exist in this repository.
 
 - **`docs/…`, `scripts/…`, `src/…`, `bench/…`, `www/…` in `CLAUDE.md`, `README.md`, `CONTEXT.md`,
   `PLAN.md`, `MILESTONES.md`, `docs/CONSTRAINTS.md`, `docs/ABI.md`, `docs/DECISIONS.md`** — paths
@@ -917,5 +891,4 @@ this repository.
 - **Bare `src/…` or `scripts/…` inside `docs/designs/` and `docs/research/`** — these are
   generated artifacts kept verbatim as evidence, and a bare path in them usually means either a
   webxp file or a file that design proposed and which was never built. **Do not go looking for
-  them here.** Resolve against the surrounding text, and prefer the authored docs above as the
-  statement of what exists.
+  them here.** Resolve against the surrounding text; the authored docs above state what exists.
