@@ -9,9 +9,9 @@
 // `/src/abi.mjs`, which Node resolves against the filesystem root, and that hook is this
 // repository's one answer to it. Rewriting the import into a copy would test the copy.
 //
-// Why the whole stack rather than a fake `env`. `bench/m20-verbs/probe.mjs` drives `files` against a
-// path-map double because what it asserts is the program's DECISIONS. What this file asserts is
-// COST — how many syscalls a frame is and how many bytes get recopied on the way — and both are
+// Why the whole stack rather than a fake `env`. `bench/m20-verbs/probe.mjs` drives `files` against
+// a path-map double because what it asserts is the program's decisions. What this file asserts is
+// cost — how many syscalls a frame is and how many bytes get recopied on the way — and both are
 // properties of code the program does not contain:
 //
 //   `src/libos/syscall.mjs`'s `dataobjSet` SPLITS a payload at `MAX_INLINE` and appends the rest.
@@ -61,7 +61,7 @@ import {
   SEQ, STATUS, RLEN, R0, R1, NR, UID, ST_RETURN,
   A0, A2, MAX_INLINE, BITMAP_HEADER,
   DOBJ_BITMAP, DOBJ_CAP, DOBJ_MAX_BYTES,
-  F_SINK, SYS_clock_nanosleep, SYS_write, SYS_win_draw, SYS_dataobj_set,
+  F_SINK, SYS_clock_nanosleep, SYS_win_draw, SYS_dataobj_set, SYS_NAME,
   DLOP_BYTES, DL_CLEAR, decodeDrawOp, blitFdOf, packI64, errName,
 } from "../../src/abi.mjs";
 
@@ -82,9 +82,23 @@ const checkThat = (name, cond, detail) => {
 const errOf = (r) => (r < 0 ? errName(-r) : r);
 const round = (x, places = 2) => Math.round(x * 10 ** places) / 10 ** places;
 
+/** Every dispatch of the real table, counted under the name `src/abi.mjs` gives its number.
+ *
+ *  Named rather than subtracted, and the reason is a defect this file used to have: "startup is
+ *  six" was written as "every call that is not a `write`, minus five a frame". That form is one
+ *  equation in two unknowns, so when the program grew two `open` calls of its own the clause
+ *  reported startup as eight and said nothing about where the two came from. A trace keyed by name
+ *  cannot hide a call behind an arithmetic cancellation. */
+const traceOf = (dispatched) => {
+  const out = {};
+  for (const nr of dispatched) out[SYS_NAME[nr]] = (out[SYS_NAME[nr]] || 0) + 1;
+  return out;
+};
+
 /* ---- the rasterising 2D context ---------------------------------------------------------------
-   `bench/m23-blit/probe.mjs`'s `Ctx`, reduced to the calls a blit path makes. It WRITES PIXELS, so
-   a surface that cleared and drew nothing is distinguishable from one that drew the frame. */
+   `bench/m23-blit/probe.mjs`'s `Ctx`, reduced to the calls a blit path makes. It writes real
+   pixels into a real byte array, which is what makes "the surface cleared" and "the program drew
+   nothing" two readings here instead of one. */
 
 class Ctx {
   constructor(w, h) {
@@ -266,17 +280,22 @@ async function measure(argv, breaks = {}) {
     r1: 0, rlen: 0, inflight: null, replies: 0, errors: 0,
     readBytes: 0, writeBytes: 0, env: new Map(), cwd: "/",
   };
+  /* Two sinks, not one. fd 1 and fd 2 pointing at the same sink would make "the refusal went to
+     stderr" unassertable: every §12 clause would pass over a program that printed its usage errors
+     on stdout, which is the one place a pipeline would then carry them. */
   const sink = makeSink();
   sink.tee = [];
+  const errSink = makeSink();
+  errSink.tee = [];
   p.fds.set(1, sink);
-  p.fds.set(2, sink);
+  p.fds.set(2, errSink);
 
   const table = buildCalls({ wins, data, now: () => (now += 1) });
 
   /** How many times the real table was dispatched, and by which nr. The measurement this file
    *  exists for: "five syscalls per frame" is this counter divided by the frame count. */
   const dispatched = [];
-  /** Milliseconds inside the table, summed per syscall number. THE ONE WAY TO SEPARATE the two
+  /** Milliseconds inside the table, summed per syscall number. Nothing else here separates the two
    *  halves of a frame's handover. `dataobj_set` is the payload, and the only call a
    *  `DOBJ_F_APPEND` recopy can show up in; `win_draw` is the batch and, because this harness
    *  answers inline, the page's whole replay, which in the real system is another thread's time
@@ -300,7 +319,7 @@ async function measure(argv, breaks = {}) {
       if (r === PENDING) {
         throw new Error(`m33-fb: SYS ${nr} parked; this harness has one thread and nothing can `
           + "answer it. clock_nanosleep is the only such call fbtest makes and it is substituted "
-          + "(see THE THREE SUBSTITUTIONS)");
+          + "(see the three substitutions in this file's header)");
       }
       ctl[R0] = r | 0;
       ctl[R1] = r < 0 ? -1 : (p.r1 | 0);
@@ -359,13 +378,18 @@ async function measure(argv, breaks = {}) {
   const win = [...surfaces.keys()][0];
   return {
     account,
+    // The live `env`, so a clause may call an exported helper against the same stack the run used
+    // rather than against a second one assembled to suit the clause.
+    env,
     surface: surfaces.get(win) || null,
     data,
     wins,
     dispatched,
     nrMs,
     stdout: std.text(new Uint8Array(sink.tee.flatMap((c) => [...c]))),
+    stderr: std.text(new Uint8Array(errSink.tee.flatMap((c) => [...c]))),
     sink,
+    errSink,
     posts,
   };
 }
@@ -387,7 +411,8 @@ check("four strips of 320x50 are one byte region each, with nothing to spare",
    inside it — which is the margin a reader should know about, because a frame one pixel taller
    would not change the shape and 208 rows would. */
 check("51 rows is the last strip one syscall carries",
-  [BITMAP_HEADER + fbtest.W * 51 * 4 <= MAX_INLINE, BITMAP_HEADER + fbtest.W * 52 * 4 <= MAX_INLINE],
+  [BITMAP_HEADER + fbtest.W * 51 * 4 <= MAX_INLINE,
+    BITMAP_HEADER + fbtest.W * 52 * 4 <= MAX_INLINE],
   [true, false]);
 check("so four strips cost no DOBJ_F_APPEND recopy at all", S4.appendCopy, 0);
 check("and the controls do: one object recopies this much per frame, two strips this much",
@@ -446,17 +471,34 @@ const a4 = run4.account;
 check("fbtest exited 0 and drew every frame it was asked for",
   [a4.exit, a4.frames, a4.want], [0, FRAMES, FRAMES]);
 check("it refused nothing", [a4.refusals, a4.why], [0, `${FRAMES} frames flat out`]);
-/* `win_create`, `win_surface`, four `dataobj_create` — six calls before the first frame, and the
-   loop adds none. A per-frame `dataobj_create` is the shape this is here to rule out. */
+/* Every call the program made, in one clause, with each row a separate claim:
+     `win_create`, `win_surface` and one `dataobj_create` per strip are the six calls of startup,
+     and the loop adds none of them. A per-frame `dataobj_create` is the shape this rules out.
+     `dataobj_set` and `win_draw` are the loop, and §2 divides them by the frame count.
+     `open` twice is `kernelOf` reading `/proc/<pid>/status` either side of the loop. It is in the
+     trace and outside the loop window, which is the only honest place for it.
+     `write` is the report, checked separately below against the lines the program said. */
+const trace4 = traceOf(run4.dispatched);
 {
-  /* The report's own `write`s are excluded, and that is not a convenience: `std.say` is a real
-     syscall through the real `write` loop, so a count that included them would make "syscalls per
-     frame" depend on how long the report is. */
-  const loopAndStartup = run4.dispatched.filter((nr) => nr !== SYS_write).length;
-  const startup = loopAndStartup - FRAMES * S4.syscallsPerFrame;
-  check("startup is six syscalls: create, surface, and one object per strip", startup, 6);
-  check("and the report after the loop is eight writes, excluded from every count above",
-    run4.dispatched.filter((nr) => nr === SYS_write).length, 8);
+  const reportWrites = trace4.write;
+  delete trace4.write;
+  /* The key order is first-dispatch order and is part of the claim: `open` appears before
+     `dataobj_set`, so the `/proc` read that the libos histogram must not contain happened before
+     the reset, and §2's "the histogram counted the same loop" rests on that and not on a
+     coincidence of two totals. */
+  check("every call the program made, bar the report's writes, is startup or the loop", trace4, {
+    win_create: 1,
+    win_surface: 1,
+    dataobj_create: 4,
+    open: 2,
+    dataobj_set: FRAMES * 4,
+    win_draw: FRAMES,
+  });
+  /* Derived, not asserted at 9. `std.say` is a real syscall through the real `write` loop, so a
+     count of writes folded into "syscalls per frame" would make the headline depend on how long
+     the report is; what is worth asserting is that one line said is one call, which is what makes
+     the exclusion safe. */
+  check("and the report is one write per line said", reportWrites, std.lines(run4.stdout).length);
   check("and exactly four long-lived objects exist, created once each",
     [run4.data.stats.created, run4.data.ofPid(7).length], [4, 4]);
 }
@@ -466,23 +508,24 @@ check("it refused nothing", [a4.refusals, a4.why], [0, `${FRAMES} frames flat ou
    regressed to append chunks would show up here as 17 and nowhere else. The `write`s of the final
    report are after the loop and are excluded by frame count arithmetic below. */
 {
-  const perFrame = run4.dispatched.filter((nr) => nr !== SYS_write).length - 6;
+  const loop = trace4.dataobj_set + trace4.win_draw;
   check("the loop issued five syscalls a frame and not one more",
-    [perFrame, perFrame / FRAMES], [FRAMES * 5, 5]);
-  const byNr = {};
-  for (const nr of run4.dispatched) byNr[nr] = (byNr[nr] || 0) + 1;
+    [loop, loop / FRAMES], [FRAMES * 5, 5]);
   check("four of them are dataobj_set and one is win_draw",
-    [byNr[SYS_dataobj_set], byNr[SYS_win_draw]], [FRAMES * 4, FRAMES]);
+    [trace4.dataobj_set, trace4.win_draw], [FRAMES * 4, FRAMES]);
   /* The program's own reading, independently. `fbtest` resets the libos histogram after startup
-     and reads it before the report, so its count is the LOOP's alone — a second measurement of the
-     same thing, from the other side of the boundary. */
+     and after its own `/proc` read, and reads it before the report, so its count is the loop's
+     alone — a second measurement of the same thing, from the other side of the boundary. The two
+     agreeing is the clause; a reset one line earlier would make this 1,201 and the disagreement
+     would be the probe's arithmetic rather than the program's. */
   check("and the program's own libos histogram counted the same loop", a4.syscalls, FRAMES * 5);
 }
 
-/* ---- §3 the payload was REWRITTEN, never appended to and never re-created --------------------- */
+/* ---- §3 the payload was rewritten, never appended to and never re-created -------------------- */
 {
   const objs = run4.data.ofPid(7);
-  check("every object was set once per frame", objs.map((o) => o.stats.sets), [FRAMES, FRAMES, FRAMES, FRAMES]);
+  check("every object was set once per frame",
+    objs.map((o) => o.stats.sets), [FRAMES, FRAMES, FRAMES, FRAMES]);
   check("and appended to not once", objs.map((o) => o.stats.appends), [0, 0, 0, 0]);
   check("nothing was sealed, so nothing refused a rewrite",
     [objs.filter((o) => o.sealed).length, run4.data.stats.refusedSealed], [0, 0]);
@@ -562,6 +605,18 @@ check("it refused nothing", [a4.refusals, a4.why], [0, `${FRAMES} frames flat ou
     checkThat(`stdout says "${want}"`, text.includes(want), { stdout: text });
   }
   check("and the sink really took those bytes", run4.sink.bytes, std.bytes(text).length);
+  /* The two figures `fbtest` cannot have here, each refused by name rather than printed as a zero.
+     This harness passes `buildCalls` no `store`, so `src/kernel/calls.mjs:138` answers every path
+     call -EIO and `/proc/<pid>/status` does not exist to be read. A kernel service time therefore
+     needs a booted kernel, and the clause is that the program says so instead of reporting 0.000
+     ms of kernel time, which a reader would take for a measurement. */
+  checkThat("and it reports the missing kernel service time by errno name, not as a zero",
+    text.includes("kernel service time unavailable: /proc/7/status: EIO")
+      && !text.includes("0 ms of kernel service time"),
+    { kernelMs: a4.kernelMs, kernelWhy: a4.kernelWhy });
+  check("which is the errno the real table gives a path call with no store behind it",
+    [a4.kernelMs, a4.kernelCalls, errOf(fbtest.kernelOf({ ...run4.env, pid: 7 }, 7))],
+    [null, null, "EIO"]);
 }
 
 /* ---- §9 the throughput, measured ------------------------------------------------------------
@@ -593,11 +648,14 @@ const run1 = await measure(["-n", String(FRAMES), "-f", "0", "-s", "1"]);
 const a1 = run1.account;
 {
   /* The same five syscalls a frame, reached the other way: three startup calls instead of six
-     (one object, not four) and four APPEND chunks per set instead of one replacing write. */
+     (one object, not four) and four append chunks per set instead of one replacing write. */
+  const trace1 = traceOf(run1.dispatched);
   check("the one-object control drew the same frames with the same five syscalls a frame",
     [a1.exit, a1.frames, a1.syscalls, a1.syscalls / a1.frames], [0, FRAMES, FRAMES * 5, 5]);
-  check("but its startup is three calls, not six",
-    run1.dispatched.filter((nr) => nr !== SYS_write).length - FRAMES * 5, 3);
+  check("but its startup is three calls, not six: one object, not four",
+    [trace1.win_create, trace1.win_surface, trace1.dataobj_create], [1, 1, 1]);
+  check("and its four chunks a set are the same five calls a frame as four strips' one chunk each",
+    [trace1.dataobj_set, trace1.win_draw], [FRAMES * 4, FRAMES]);
   check("but it appended, and four strips never did",
     [run1.data.ofPid(7)[0].stats.appends, run4.data.ofPid(7)[0].stats.appends],
     [FRAMES * (S1.chunks - 1), 0]);
@@ -625,10 +683,41 @@ const a1 = run1.account;
 const runPaced = await measure(["-n", "20", "-f", "28", "-s", "4"]);
 {
   const a = runPaced.account;
-  check("a paced run drew every frame and refused nothing", [a.exit, a.frames, a.refusals], [0, 20, 0]);
+  check("a paced run drew every frame and refused nothing",
+    [a.exit, a.frames, a.refusals], [0, 20, 0]);
   checkThat("and landed at the interval it was asked for, not faster",
     a.fps <= 1000 / 28 + 1 && a.fps > 20,
     { fps: a.fps, ms: a.ms, interval: a.interval, lateFrames: a.lateFrames, sleepMs: a.sleepMs });
+}
+
+/* ---- §12 the option surface, driven rather than inspected ------------------------------------
+   `std.getopt` is shared, so what is worth asserting is this program's refusals: each one on
+   stderr, in `std.complain`'s one format, with exit 2 and no window created. A program that
+   accepted `-n banana` as zero frames would exit 0 having drawn nothing, which every clause above
+   would be green over. */
+for (const [argv, line] of [
+  [["-n", "banana"], "fbtest: banana: not a frame count"],
+  [["-f", "-3"], "fbtest: -3: not a frame interval in ms"],
+  [["-s", "3"], "fbtest: 3: does not divide 200 rows"],
+  [["-q"], "fbtest: -q: unknown"],
+  [["-n"], "fbtest: -n: missing-argument"],
+  [["doom.wad"], "fbtest: doom.wad: fbtest takes no operands"],
+]) {
+  const bad = await measure(argv);
+  check(`fbtest ${argv.join(" ")} is refused on stderr: "${line}"`,
+    [bad.account.exit, bad.stderr.trim(), bad.stdout, traceOf(bad.dispatched).win_create],
+    [std.EXIT_USAGE, line, "", undefined]);
+}
+/* `-f 0` is not a refusal and must not become one: zero means pacing off. Both edges of the
+   threshold, since the `-f` guard is the one place a falsy number and an absent flag could be
+   confused. */
+{
+  const off = await measure(["-n", "4", "-f", "0", "-s", "4"]);
+  const on = await measure(["-n", "4", "-f", "1", "-s", "4"]);
+  check("-f 0 means pacing off, and -f 1 is the smallest pace that is not off",
+    [off.account.exit, off.account.interval, off.account.why,
+      on.account.exit, on.account.interval, on.account.why],
+    [0, 0, "4 frames flat out", 0, 1, "4 frames paced at 1 ms"]);
 }
 
 /* ---- the three real breaks ------------------------------------------------------------------
@@ -656,7 +745,8 @@ async function breakRun(label, argv, breaks, mustRedden, mustStayGreen) {
     const objs = got.data.ofPid(7);
     const n = got.account.frames;
     const push = (name, ok, detail) => (ok ? green : red).push({ name, ...detail });
-    push("fbtest exited 0", got.account.exit === 0, { exit: got.account.exit, why: got.account.why });
+    push("fbtest exited 0", got.account.exit === 0,
+      { exit: got.account.exit, why: got.account.why });
     push("every blit drew and none was unbacked",
       s && s.blits > 0 && s.blitsUnbacked === 0,
       { blits: s && s.blits, blitsUnbacked: s && s.blitsUnbacked });
@@ -669,6 +759,18 @@ async function breakRun(label, argv, breaks, mustRedden, mustStayGreen) {
     push("no rewrite was refused",
       got.data.stats.refusedSealed === 0,
       { refusedSealed: got.data.stats.refusedSealed, refusals: got.account.refusals });
+    /* The headline's own apparatus, put where it can fail. `traceOf` and the five-a-frame
+       arithmetic carry §1 and §2, and a counting error there would make every number above a
+       fiction with no clause to catch it. The one-object break is the control: it keeps five calls
+       a frame — that is the floor the frame's size imposes and no shape beats it — and loses the
+       four long-lived objects, so the two claims come apart here and are asserted apart. */
+    const tr = traceOf(got.dispatched);
+    push("the loop was five syscalls a frame",
+      tr.dataobj_set + tr.win_draw === n * 5,
+      { dataobj_set: tr.dataobj_set, win_draw: tr.win_draw, frames: n });
+    push("and the frame is four long-lived objects, one per strip",
+      tr.dataobj_create === 4,
+      { dataobj_create: tr.dataobj_create });
   }
   results = before;
   const reddened = red.map((r) => r.name);
@@ -687,20 +789,27 @@ if (INVERT) {
     "the payload map does not survive the hop to the page",
     ["-n", "8", "-f", "0", "-s", "4"], { dropMap: true },
     ["every blit drew and none was unbacked", "the pixels are the frame the generator made"],
-    ["fbtest exited 0", "no object was appended to", "no rewrite was refused"],
+    ["fbtest exited 0", "no object was appended to", "no rewrite was refused",
+      "the loop was five syscalls a frame",
+      "and the frame is four long-lived objects, one per strip"],
   );
   await breakRun(
     "the data objects are sealed after the first frame",
     ["-n", "8", "-f", "0", "-s", "4"], { sealAfter: 1 },
-    ["fbtest exited 0", "no rewrite was refused"],
-    ["no object was appended to"],
+    /* The five-a-frame clause reddens here too, and declaring it is the point of asserting which
+       clauses move: the refused `dataobj_set` is a sixth call in a frame that drew nothing, so the
+       run leaves one frame against six calls. A break that aborts mid-frame is allowed to move the
+       per-frame count; one that did not move it would mean the refusal was never dispatched. */
+    ["fbtest exited 0", "no rewrite was refused", "the loop was five syscalls a frame"],
+    ["no object was appended to", "and the frame is four long-lived objects, one per strip"],
   );
   await breakRun(
     "the frame is one object instead of four strips",
     ["-n", "8", "-f", "0", "-s", "1"], {},
-    ["no object was appended to"],
+    ["no object was appended to", "and the frame is four long-lived objects, one per strip"],
     ["fbtest exited 0", "every blit drew and none was unbacked",
-      "the pixels are the frame the generator made", "no rewrite was refused"],
+      "the pixels are the frame the generator made", "no rewrite was refused",
+      "the loop was five syscalls a frame"],
   );
 }
 
@@ -713,7 +822,8 @@ const measured = {
   fourStrips: {
     fps: a4.fps, elapsedMs: a4.ms, meanMs: a4.meanMs, p95Ms: a4.p95Ms, maxMs: a4.maxMs,
     fillMs: a4.fillMs, callMs: a4.callMs,
-    fillMsPerFrame: round(a4.fillMs / a4.frames, 3), callMsPerFrame: round(a4.callMs / a4.frames, 3),
+    fillMsPerFrame: round(a4.fillMs / a4.frames, 3),
+    callMsPerFrame: round(a4.callMs / a4.frames, 3),
     syscalls: a4.syscalls, syscallMs: a4.syscallMs,
     setMsPerFrame: round(run4.nrMs[SYS_dataobj_set] / FRAMES, 4),
     drawMsPerFrame: round(run4.nrMs[SYS_win_draw] / FRAMES, 4),
