@@ -982,6 +982,13 @@ class Control:
     #: withheld figure reads as one the window cannot account for. Scored on `orphansDated`, which
     #: is 0 in every honest run: `orphanExits` moves in BOTH worlds and so cannot tell them apart.
     NAIVE_PAIRING = "naive-pairing"
+    #: M33. NOT A WORLD AT ALL: a parser control, `milestone-unchecked`'s shape. `_doc_table_rows`
+    #: takes its block as an ARGUMENT, so this runs it over `DOC_ROW_FIXTURE` — a committed page
+    #: whose two-column table carries one row separated from its gloss by ONE space — and the run
+    #: MUST raise `Unmeasurable` naming that line. A row the predicate skips is indistinguishable
+    #: from a row nobody wrote, which is how `src/doc/editor.txt` documented 14 keys while this
+    #: harness asserted 13 and nothing said so.
+    DOC_ROW_DROPPED = "doc-row-dropped"
     ONCE = "once"
 
 
@@ -1080,6 +1087,7 @@ CONTROL_RUNS = {
     Control.WORKER_UNMEASURED: ("worker-unmeasured",),
     Control.NO_CENSUS: ("no-census",),
     Control.NAIVE_PAIRING: ("naive-pairing",),
+    Control.DOC_ROW_DROPPED: ("doc-row-dropped",),
 }
 
 
@@ -5812,11 +5820,12 @@ LANDING_LABELS = (
     "the mount table carries every mount the kernel adds",
     # THE HELP A PROGRAM USED TO SAY ON ITS OWN FACE. The owner asked for the descriptions out of
     # the views; what is asserted is the ROUTE that replaced them, because a file nobody can open
-    # is worse than the sentence it replaced. Both clauses are DERIVED — the first from each help
-    # file's own rows, the second from `USR_ENTRIES` paired with the programs that call
-    # `std.docPathFor` — so neither can be green over a doc nobody can reach.
+    # is worse than the sentence it replaced. The route is `man <program>` typed at a real prompt.
+    # Both clauses are DERIVED — the first from each help file's own rows, the second from
+    # `USR_ENTRIES`' `doc/` rows paired against `src/doc/` and against `/usr/bin` — so neither can
+    # be green over a doc nobody can reach.
     "every program's help file is readable at a real prompt, keys and all",
-    "and each program that points at a help file is the one the base installs",
+    "and every help file the tree carries is installed, and names a program",
     "the start menu lists every program /usr carries",
     "every program that draws its own window has a row of its own",
     "and a real click on each one opened its own window",
@@ -11093,6 +11102,41 @@ CONTROLS: Dict[str, NegativeControl] = {
             held=held_rest(LANDING_LABELS, _WORKER_UNMEASURED_FAILS),
         )},
     ),
+    "doc-row-dropped": NegativeControl(
+        name="doc-row-dropped",
+        why="NOT A WORLD: a parser control, `milestone-unchecked`'s shape and the only other one "
+            "here that starts no browser. `_doc_table_rows` takes its block as an ARGUMENT, so "
+            "this runs it over `DOC_ROW_FIXTURE` — a committed page whose `OPTIONS` table carries "
+            "one row separated from its gloss by ONE space — and the run MUST raise `Unmeasurable` "
+            "NAMING that line.\n"
+            "WHY A ROW AND NOT A MISSING TABLE: a row the predicate skips is indistinguishable "
+            "from a row nobody wrote, and that is what shipped. `src/doc/editor.txt` documented "
+            "`ctrl-shift-S` with one space, so the page documented 14 keys and `check_landing` "
+            "asserted 13 — measured, and silent, because the only guard was `if not keys`, which "
+            "tests for ZERO rows. Fourteen rows minus one raised nothing.\n"
+            "WHY AN OPTION ROW AND NOT A CHORD: the predicate this replaced tested the LABEL'S "
+            "SHAPE — `ctrl`, `alt`, `shift`, `F<digit>`, `esc`, `tab`, `enter` — and 25 of the 28 "
+            "installed pages are prompt tools whose table is headed `OPTIONS` and whose labels are "
+            "flags. Measured: that predicate matches 23 of the tree's 111 rows and none of the 88 "
+            "on an `OPTIONS` page, so a single space on any of those 88 was still dropped in "
+            "silence. The control is the case the old guard could not see.\n"
+            "WHY NOT 'PUT THE SPACE BACK AND WATCH IT FIRE': that is a source edit nobody re-runs, "
+            "and a guard that certifies itself is a guard nobody has seen work. The fixture also "
+            "carries a `SYNOPSIS` line ABOVE its heading — two spaces of indent and legitimately "
+            "not a row — so the run shows the opener does not reach past the delimiter rather than "
+            "leaving that a thing to remember.\n"
+            "WHY A GATE AND NOT AN INVERSION: the refusal happens in the expectation-DERIVATION "
+            "pass, which holds no `Env` and can post no clause, so `--prove-failure` cannot reach "
+            "it — inversion inverts expectations, and there is no expectation here to invert.",
+        serve_kwargs={},
+        fixture=None,
+        expects={"landing": Expect(
+            gate_reason("doc-row-dropped"),
+            why="`_doc_table_rows` must refuse a two-column block holding a row its predicate "
+                "cannot read, and must name the row, before any phase starts. No check runs and "
+                "no expectation is recorded.",
+        )},
+    ),
     "one-click-opens": NegativeControl(
         name="one-click-opens",
         why="`clickBits` in the SERVED copy of src/wm/winhost.mjs answers a count of 2 for every "
@@ -14904,6 +14948,75 @@ def gate_milestone_unchecked(control: NegativeControl, selected: Tuple[str, ...]
     return 4
 
 
+def gate_doc_row_dropped(control: NegativeControl, selected: Tuple[str, ...]) -> int:
+    """M33's control, and the second that starts no browser: run `_doc_table_rows` over a committed
+    page whose two-column table carries a row the predicate cannot read, and require a refusal that
+    NAMES it.
+
+    IT GOES THROUGH `_doc_table_block` FIRST, so the control exercises the delimiter parser as well
+    as the guard — a fixture handing `_doc_table_rows` a ready-made block would leave the thing that
+    decides where the table starts unproven, and the `SYNOPSIS` line above the heading is the half
+    of that which matters: it is indented two spaces and is not a row.
+
+    THE SAME `score()` every other control goes through, so the declared outcome is read from
+    CONTROLS rather than asserted here.
+    """
+    scored = {name: expect for name, expect in control.expects.items() if name in selected}
+    if not scored:
+        print("--negative %s: --only deselected every check this control scores, so the run is "
+              "not evidence about the control." % control.name)
+        return 4
+    found = _doc_table_block(DOC_ROW_FIXTURE)
+    if found is None:
+        print("  gate: DOC_ROW_FIXTURE carries neither heading in `_DOC_TABLE_HEADINGS`, so there "
+              "is no block to harvest and this run is not evidence about the guard.")
+        return 4
+    block, first = found
+    # THE FIXTURE ITSELF IS CHECKED FIRST, `gate_milestone_unchecked`'s rule: a fixture whose rows
+    # all parse would make the guard look like it refused nothing, which is the control failing to
+    # apply rather than the guard failing to fire.
+    opens = [line for line in block.splitlines() if _DOC_ROW_OPENER.match(line)]
+    unreadable = [line for line in opens if _DOC_KEY_ROW.match(line) is None]
+    if DOC_ROW_FIXTURE_DROPPED not in unreadable:
+        print("  gate: DOC_ROW_FIXTURE's %r is not a line `_DOC_ROW_OPENER` opens and "
+              "`_DOC_KEY_ROW` refuses (it opens %d row(s), %d unreadable), so the fixture does not "
+              "carry the defect and this run is not evidence about the guard."
+              % (DOC_ROW_FIXTURE_DROPPED, len(opens), len(unreadable)))
+        return 4
+    try:
+        _doc_table_rows(block, first, "DOC_ROW_FIXTURE")
+    except Unmeasurable as error:
+        # THE REFUSAL MUST NAME THE ROW. "It refused" is satisfied by a refusal about the heading,
+        # about the `SYNOPSIS`, or about nothing in particular, and none of those would have caught
+        # `editor.txt`.
+        if DOC_ROW_FIXTURE_DROPPED not in str(error):
+            print("  gate: `_doc_table_rows` refused the fixture WITHOUT naming %r, so a reader is "
+                  "told a row is unreadable and not which one:\n%s"
+                  % (DOC_ROW_FIXTURE_DROPPED, error))
+            return 4
+        print("  gate: `_doc_table_rows` refused the fixture, naming the row:\n    %s"
+              % str(error).strip())
+        problems: List[str] = []
+        for name, expect in sorted(scored.items()):
+            problems.extend("negative control %r ran and %s" % (control.name, line)
+                            for line in score(expect, name, None,
+                                              gate_reason(control.name)))
+        if problems:
+            for line in problems:
+                print("  gate: " + line)
+            return 4
+        print("--negative %s: %s came out %s as required, over a committed fixture rather than a "
+              "source edit." % (control.name, ", ".join(sorted(scored)),
+                                gate_reason(control.name)))
+        return 0
+    print("  gate: `_doc_table_rows` ACCEPTED a block whose row %r its own predicate cannot read, "
+          "so it would assert %d rows over a table that documents %d. The guard cannot refuse, and "
+          "a page's next single-space row is dropped in silence — which is what `src/doc/"
+          "editor.txt` did." % (DOC_ROW_FIXTURE_DROPPED, len(opens) - len(unreadable), len(opens)))
+    print("--negative %s: the guard has not been shown capable of refusing." % control.name)
+    return 4
+
+
 def gate_negative(control: NegativeControl, run: Optional[PhaseRun], report: Report,
                   gated: str, selected: Tuple[str, ...]) -> int:
     results = run.results if run else []
@@ -15099,6 +15212,14 @@ def main(argv: Optional[List[str]] = None) -> int:
               % datetime.datetime.now().astimezone().isoformat(timespec="seconds"))
         return gate_milestone_unchecked(CONTROLS[args.negative],
                                         tuple(c.name for c in selected))
+
+    # AND A PARSER CONTROL, for the same reason: `_doc_table_rows`' subject is a block of text, so
+    # there is no world to build and nothing for a page to do.
+    if args.negative == Control.DOC_ROW_DROPPED:
+        print("check.py  %s  (no browser: this control's subject is a doc page's own table)"
+              % datetime.datetime.now().astimezone().isoformat(timespec="seconds"))
+        return gate_doc_row_dropped(CONTROLS[args.negative],
+                                    tuple(c.name for c in selected))
 
     out = pathlib.Path(args.out) if args.out else pathlib.Path(
         "/tmp/webos-check") / datetime.datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
@@ -18754,6 +18875,38 @@ M15_SCREEN = "(document.querySelector('.terminal') || {}).textContent || ''"
 _M15_PROMPT = re.compile(r"\$ $|\$\s*$")
 
 
+#: How much of the screen BEFORE a command is kept, to re-find where that command's output starts.
+#: `src/wm/terminal.mjs` is a 400-line ring (`MAX_LINES`) and `splice(0, ...)` drops lines off the
+#: FRONT, so a character OFFSET into the pre-command screen is stale the moment the ring laps — it
+#: then points past the start of the new output and the slice silently loses the beginning of it.
+#: The TAIL is what survives, because the ring only ever drops from the other end.
+#:
+#: MEASURED: `check_landing` types one `man` per installed page into ONE terminal, and
+#: `wc -l src/doc/*.txt` totals 1,234 lines over 28 pages — so the ring laps about nine pages in
+#: and every page after that would have been read with its first rows missing. Green at 4 pages,
+#: red at 28, for no defect in the product. 240 characters is three or four lines of a page's own
+#: prose, which no two pages share.
+_M15_ANCHOR = 240
+
+
+def _m15_since(before: str, screen: str) -> Optional[str]:
+    """What `screen` gained after `before`, located by `before`'s own TAIL rather than its length.
+
+    `None` when the anchor is gone, which is a ring that lapped the WHOLE previous screen inside one
+    command: the caller must then say so, because a slice this cannot place is indistinguishable
+    from a command that printed less than it did.
+    """
+    if screen.startswith(before):
+        return screen[len(before):]
+    anchor = before[-_M15_ANCHOR:]
+    if not anchor:
+        return screen
+    at = screen.rfind(anchor)
+    if at < 0:
+        return None
+    return screen[at + len(anchor):]
+
+
 def _m15_type(env: Env, cmd: str, timeout: float = 25.0, *, until: str = "") -> str:
     """Type one command at the real prompt and return what the shell printed for it.
 
@@ -18763,14 +18916,26 @@ def _m15_type(env: Env, cmd: str, timeout: float = 25.0, *, until: str = "") -> 
     table between them — and the six mount rows arrived about 250 ms later, so a caller that must
     PARSE the output names a string it has to see first. The prompt still has to come back either
     way; this only stops the loop accepting the prompt alone.
+
+    THE OUTPUT IS ANCHORED AND NOT OFFSET (`_m15_since`), because the widget is a ring that drops
+    lines off the front.
     """
-    before = len(env.page.evaluate(M15_SCREEN) or "")
+    before = env.page.evaluate(M15_SCREEN) or ""
     env.page.type_keys(cmd + "\n")
     deadline = time.monotonic() + timeout
     out = ""
     while True:
         screen = env.page.evaluate(M15_SCREEN) or ""
-        out = screen[before:]
+        fresh = _m15_since(before, screen)
+        if fresh is None:
+            # UNMEASURABLE AND NOT A SHORT READ. One command printed more than the whole 400-line
+            # ring, so what is on screen cannot be told from what was already there.
+            env.unmeasurable(
+                "%r printed past src/wm/terminal.mjs's whole scrollback ring (`MAX_LINES`), so the "
+                "screen no longer carries the %d characters this read was anchored to and the "
+                "command's own output cannot be told from what preceded it"
+                % (cmd, min(len(before), _M15_ANCHOR)))
+        out = fresh
         if (_M15_PROMPT.search(out) and len(out.strip()) > len(cmd)
                 and (not until or until in out)):
             return out
@@ -19689,6 +19854,26 @@ _DOC_KEY_ROW = re.compile(r"^  (\S.*?)\s{2,}(\S.*)$")
 #: A line that OPENS like a two-column row: the label starts at column 2. A gloss wrapped onto a
 #: second line is indented past its label and is deliberately not one of these, which is what makes
 #: the pair in `_doc_table_rows` a count of DROPPED rows rather than a count of wrapping.
+#:
+#: THE LABEL'S SHAPE IS NOT TESTED, AND THAT IS THE WHOLE DIFFERENCE between this and the
+#: chord-shaped predicate it supersedes — `^  (ctrl|alt|shift|F\d|esc|tab|enter)[-+\w]*\s`, which
+#: read a malformed row as prose unless its label was a key chord. Measured over the 28 installed
+#: pages: 111 rows below a delimiter, of which that predicate matches 23 — the key tables of
+#: `editor`, `files` and `taskmgr` — and NONE of the 88 rows on the 25 `OPTIONS` pages, whose labels
+#: are flags (`-r`, `-n COUNT`, `--`, `copy FILE...`). A single space on any of those 88 would have
+#: been dropped exactly as `editor.txt`'s `ctrl-shift-S` was, which is the defect surviving inside
+#: the half of the format it was closed for. `--negative doc-row-dropped` is an OPTION row for that
+#: reason.
+#:
+#: THE INDENTED NON-ROW IS THE PRICE, AND THE BLOCK'S START IS WHAT PAYS IT. A `SYNOPSIS` line is
+#: indented two spaces and is legitimately not a row (`  man -k PATTERN` has one space, by the same
+#: predicate `_DOC_KEY_ROW` reads rows with). Measured on this tree: `SYNOPSIS` is on 25 of the 28
+#: pages and sits ABOVE the first delimiter on all 25, so every one of them is outside the harvested
+#: block; the three without it — `editor`, `files`, `taskmgr` — carry none at all. Below a delimiter
+#: there are 111 indented lines and 111 parsed rows, so the count of false positives here is 0.
+#: A page that later puts a `SYNOPSIS` BELOW its table gets a refusal NAMING that line, which is a
+#: loud false alarm a reader resolves in one look — and the alternative is the silent drop this
+#: exists to end. An exemption for it would be a hole shaped like the defect.
 _DOC_ROW_OPENER = re.compile(r"^  \S")
 
 #: The headings a two-column block opens on. `KEYS` for a program whose table is keys, `OPTIONS` for
@@ -19756,6 +19941,33 @@ def _doc_table_rows(block: str, first: int, path: str) -> List[Any]:
     return rows
 
 
+#: THE PAGE `--negative doc-row-dropped` RUNS `_doc_table_rows` OVER, committed as data rather than
+#: as a file in `src/doc/`, because a page in there would be a page the suite also installs and
+#: assert about. The defect is `src/doc/editor.txt`'s, in the half of the format the chord-shaped
+#: predicate could not see: an OPTION row whose label is `-n COUNT` and whose gloss is one space
+#: away. The `SYNOPSIS` line above the heading is here on purpose too — two spaces of indent and
+#: NOT a row — so the control also shows the opener does not reach past the delimiter.
+DOC_ROW_FIXTURE = """fixture -- a page whose table carries one row that cannot be read.
+
+SYNOPSIS
+
+  fixture -n COUNT [FILE...]
+
+OPTIONS
+
+  -n COUNT  stop after COUNT lines
+  -r COUNT the same, from the end
+  --  end the options, so a FILE beginning with a dash is a FILE
+
+The last line of this fixture is its sentinel and is deliberately long and distinctive.
+"""
+
+#: WHICH LINE THE CONTROL REQUIRES NAMED, and it is one of the two single-space rows above. A gate
+#: that only required "it refused" would be satisfied by a refusal about the other row, or about the
+#: `SYNOPSIS`, or about no row at all.
+DOC_ROW_FIXTURE_DROPPED = "  -r COUNT the same, from the end"
+
+
 def _doc_flat(text: str) -> str:
     """One string with every run of whitespace collapsed, for comparing a file with a SCREEN.
 
@@ -19773,9 +19985,12 @@ def _landing_docs(manifest: str) -> Dict[str, Any]:
 
     THE BLOCK IS `KEYS` OR `OPTIONS` TO THE END OF THE FILE (`_doc_table_block`), not a heading to
     the next heading, so a second two-column table below it — `files`' pointer gestures are one —
-    is covered without this parser learning what a heading is. Measured on this tree: 14 rows for
-    `editor`, 29 for `files`, 12 for `taskmgr`, 3 for `man`. Widening the heading moved none of
-    them, because no page carries both; `_doc_table_rows` is what would say so out loud if one did.
+    is covered without this parser learning what a heading is. Measured over all 28 pages: 29 rows
+    for `files`, 14 for `editor`, 12 for `taskmgr`, 9 for `grep`, and one to four for each of the
+    rest — 111 in total, no two alike. Widening the heading to either one moved NONE of the three
+    `KEYS` pages' counts, because no page in this tree carries both; `_doc_table_rows` is what
+    would say so out loud if one did. What it moved is the other 25, which carry `OPTIONS` and
+    which this refused outright before.
 
     DERIVED FROM THE MANIFEST AND THEN FROM THE FILES, never from a list here. `USR_ENTRIES` is
     what decides whether a file in `src/doc/` reaches `/usr` at all — a file on disk that no row
@@ -19784,11 +19999,21 @@ def _landing_docs(manifest: str) -> Dict[str, Any]:
     sentence here would be exactly the drift this project tracks as a defect class: the check and
     the doc would then be wrong together.
 
-    AND THE PROGRAM MUST POINT AT ITS OWN FILE, which is the other half and a different failure.
-    `src/libos/std.mjs`'s `docPathFor` is the one spelling of a path under `DOC_DIR`, so a program
-    that documents itself in `/usr/doc` is a program whose source calls it; `cites` carries that
-    reading and the clause below pairs the two sets. A doc with no program and a program with no
-    doc are both silent today and both leave a reader with nowhere to look.
+    AND EVERY PAGE THE TREE CARRIES IS INSTALLED, AND NAMES A PROGRAM. That is the other half and
+    two different failures, and `onDisk` is the set the clause below pairs the rows against:
+    `src/doc/` exists for one purpose, so a `.txt` there with no `USR_ENTRIES` row is a page no
+    reader can reach, and a `doc/` row naming something `/usr/bin` does not carry is a page about
+    nothing. BOTH ARE SILENT TODAY, and the first is not hypothetical: 24 pages were written and
+    committed with four rows installed, so `man cat` answered ENOENT over a page that was in the
+    repository.
+
+    `docPathFor` IS NO LONGER THE DISCOVERY MECHANISM AND SO IS NO LONGER A CONTRACT. `man` is
+    (src/bin/man.mjs), which is what `ls` does on Linux: it does not print "see man ls". The clause
+    this replaced required every installed page's program to call `std.docPathFor` in its own
+    source, which was right while nothing could FIND a page — a program had to advertise its own.
+    With 28 pages that requirement is a line added to 25 programs to satisfy a check rather than a
+    reader. The three programs that still print their path (`editor`, `files`, `taskmgr`) keep
+    doing so as a courtesy; nothing here asserts it.
 
     REFUSES rather than shrinking, for `_landing_shortcuts`' reason: a doc row whose file cannot be
     read, one whose table this cannot find, and one whose table holds a row the predicate SKIPS are
@@ -19811,8 +20036,11 @@ def _landing_docs(manifest: str) -> Dict[str, Any]:
             "src/kernel/providerfs.mjs's `USR_ENTRIES` carries no `doc/` row, so the base installs "
             "no help file and the clauses below would be about nothing")
     programs = set(re.findall(r'name:\s*"bin/([^"/]+)"', manifest))
-    cites = {prog for prog in programs
-             if "docPathFor(" in _landing_source("src/bin/%s.mjs" % prog)}
+    # THE PAGES THE TREE CARRIES, and this is the ONE glob in this derivation. `_landing_shortcuts`
+    # deliberately refuses to glob `src/skel/`, because a file there can be installed by a second
+    # mechanism and so may legitimately have no row; `src/doc/` has exactly one consumer, so a page
+    # there with no row is unreachable and nothing else explains it.
+    on_disk = {p.name[:-len(doc_ext)] for p in (REPO / "src" / "doc").glob("*" + doc_ext)}
     out: List[Dict[str, Any]] = []
     for mounted, path in rows:
         text = _landing_source(path)
@@ -19843,10 +20071,11 @@ def _landing_docs(manifest: str) -> Dict[str, Any]:
             "rows": rows_flat,
             # THE LAST NON-EMPTY LINE, as the sentinel `_m15_type` waits for. Derived rather than
             # written, and it is the LAST one deliberately: a sentinel from the top of the file is
-            # satisfied by a `cat` that printed one line and then failed.
+            # satisfied by a `man` that printed one line and then failed.
             "tail": _doc_flat([line for line in text.splitlines() if line.strip()][-1]),
         })
-    return {"files": tuple(out), "cites": tuple(sorted(cites)), "dir": doc_dir}
+    return {"files": tuple(out), "onDisk": tuple(sorted(on_disk)),
+            "programs": tuple(sorted(programs)), "dir": doc_dir}
 
 
 def _landing_facts() -> Dict[str, Any]:
@@ -20030,7 +20259,7 @@ def _landing_reach(env: Env, name: str) -> Dict[str, Any]:
     name="landing",
     milestone="m17a",
     controls=(Control.INVERT, Control.NO_ISOLATION, Control.LAUNCHER_STALE, Control.NO_SKEL,
-              Control.WORKER_UNMEASURED),
+              Control.WORKER_UNMEASURED, Control.DOC_ROW_DROPPED),
     labels=LANDING_LABELS,
     requires_isolation=True,
     root=Root.REPO,
@@ -20298,18 +20527,25 @@ def check_landing(env: Env) -> None:
                     bool(docs["files"]) and not unreadable,
                     {"unreadable": unreadable,
                      "docs": [{"path": d["path"], "keys": list(d["keys"])} for d in docs["files"]]})
-    # AND THE PROGRAM POINTS AT ITS OWN FILE, which is a DIFFERENT failure from the one above and
-    # is derived from `src/libos/std.mjs`'s `docPathFor` being the one spelling of a path under
-    # `DOC_DIR`. A doc the base installs that no program names is a file nobody will find; a
-    # program that names one the base does not install prints a path that answers ENOENT. Both are
-    # silent, and the pairing is the only thing that sees either.
+    # AND EVERY PAGE THE TREE CARRIES IS INSTALLED AND NAMES A PROGRAM, which is a DIFFERENT
+    # failure from the one above and is where `man` replaced `docPathFor` as the thing being
+    # asserted. A page in `src/doc/` with no `USR_ENTRIES` row is not mounted, so `man <name>`
+    # answers ENOENT over a page that is in the repository — which is exactly what 24 of the 28
+    # pages did when they were written. A `doc/` row naming something `/usr/bin` does not carry is
+    # the other direction: a page about no program. Both are silent, and the pairing sees either.
+    #
+    # NOT `docPathFor`, DELIBERATELY. `man` is the discovery mechanism now, so a program printing
+    # its own path is a courtesy rather than the only route to the page — `_landing_docs` says why
+    # at length. On Linux `ls` does not print "see man ls" either.
     documented = {doc["program"] for doc in docs["files"]}
-    citing = set(docs["cites"])
-    env.expect_that("and each program that points at a help file is the one the base installs",
-                    bool(documented) and documented == citing,
-                    {"installed": sorted(documented), "citing": sorted(citing),
-                     "docWithNoProgram": sorted(documented - citing),
-                     "programWithNoDoc": sorted(citing - documented),
+    on_disk = set(docs["onDisk"])
+    orphan_rows = sorted(documented - set(docs["programs"]))
+    env.expect_that("and every help file the tree carries is installed, and names a program",
+                    bool(documented) and documented == on_disk and not orphan_rows,
+                    {"installed": sorted(documented), "onDisk": sorted(on_disk),
+                     "writtenButNotInstalled": sorted(on_disk - documented),
+                     "installedButNotWritten": sorted(documented - on_disk),
+                     "pageWithNoProgram": orphan_rows,
                      "dir": docs["dir"]})
 
     # ---- the start menu, against /usr's own manifest -------------------------------------------

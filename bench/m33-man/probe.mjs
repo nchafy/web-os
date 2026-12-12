@@ -24,8 +24,8 @@
 //
 // `--prove-failure` DOES NOT INVERT. It installs one broken world — every `open` under `/usr/doc`
 // succeeds and answers the same page's bytes, which is what a `docPathFor` that dropped its
-// argument would do — and then demands that the five clauses named in `MUST_BREAK` go red. A
-// clause that stays green under that world is a clause this probe cannot fail, so the proof exits
+// argument would do — and then demands that every clause named in `MUST_BREAK` go red. A clause
+// that stays green under that world is a clause this probe cannot fail, so the proof exits
 // non-zero. It exits 0 when the proof SUCCEEDED.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -44,14 +44,28 @@ const check = (name, got, want) => {
   results.push({ name, ok, got: ok ? undefined : got, want: ok ? undefined : want });
 };
 
-/** The clauses the broken world below MUST turn red. Each one is about the identity of the page a
- *  name resolves to, which is exactly what that world destroys. */
+/**
+ * The clauses the broken world below MUST turn red. Each one is about the identity of the page a
+ * name resolves to, which is exactly what that world destroys.
+ *
+ * DECLARED AS FIVE AND WIDENED BY THE RUN TO TEN (docs/PRACTICES.md P3). In a world where every
+ * open under `/usr/doc` answers the same bytes there is no such thing as an absent page, so the
+ * refusal clauses and the status that follows them go with the identity clauses, and `-k` reports
+ * every page under `man`'s own description. The five added here were measured, not guessed: a
+ * clause that stops going red is a clause this probe cannot fail, and listing it as "also red"
+ * rather than declaring it would leave that unnoticed.
+ */
 const MUST_BREAK = [
   "a page prints, and it is the page that was asked for",
+  "and nothing is printed on stdout, and the status is 1",
   "an absent page is refused BY ERRNO NAME",
   "and a page that cannot be read is refused by ITS errno, not by ENOENT",
+  "a failing name does not stop the names after it",
   "-w refuses a page that does not exist",
   "-k finds a page by its description",
+  "and it finds one by name as well",
+  "an installed page whose description cannot be read is listed with its errno",
+  "`--` makes a name beginning with a dash a name",
 ];
 
 /** The page that ships, byte for byte. Read rather than quoted: a page this probe carried its own
@@ -130,9 +144,10 @@ class DocFs {
     if (h.node.type !== T_DIR) return -E.ENOTDIR;
     const names = h.node.names;
     if (cookie >= names.length) return { entries: [], cookie, done: true };
-    const name = names[cookie];
-    const type = this.nodes.get(`${h.node.path || ""}`) ? 8 : 8;
-    return { entries: [{ name, ino: cookie + 1, type }], cookie: cookie + 1, done: false };
+    // `type` is DT_REG for every entry on purpose: `man` filters by `DOC_EXT` and by the dot
+    // names, never by the dirent's type, and a fake that typed them would hide that.
+    return { entries: [{ name: names[cookie], ino: cookie + 1, type: 8 }],
+      cookie: cookie + 1, done: false };
   }
 }
 
@@ -258,6 +273,16 @@ const run = (argv) => drive(argv, BREAK);
   check("and the listing it searches is the installed pages and nothing else",
     every.out.split("\n").filter((l) => l !== "").map((l) => l.split(" -- ")[0]),
     ["editor", "locked", "ls", "man"]);
+
+  // AND AN INSTALLED PAGE IT CANNOT READ IS LISTED RATHER THAN SKIPPED, WHICH THIS PROBE FOUND.
+  // `apropos` read each page to get its description and `continue`d on a negative errno, so
+  // `locked` — mounted, present, EACCES — was absent from every `-k` result and `man -k locked`
+  // answered `nothing appropriate` about a page that is right there. The name comes from the
+  // listing and needs no read, so it is matched; the description is what is unavailable, and the
+  // errno goes where it would have been (docs/STYLE.md S5).
+  const unreadable = run(["-k", "locked"]);
+  check("an installed page whose description cannot be read is listed with its errno",
+    [unreadable.out, unreadable.exit], ["locked -- unreadable (EACCES)\n", 0]);
 }
 
 // ---- no operand, and a flag that is not a flag -----------------------------------------------
