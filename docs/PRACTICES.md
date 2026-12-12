@@ -403,16 +403,23 @@ the pixels can come from one process and the comparison becomes sound.
 
 ---
 
-## P16 — A MUTANT MUST ASSERT THE PROBLEM IT PROVOKES, NOT MERELY PROVOKE ONE
+## P16 — A HARNESS MUST TELL "MY SUBJECT IS ABSENT" FROM "MY SUBJECT IS CORRECT"
 
-Every mutant in a `--prove-failure` harness MUST declare the single problem it exists to provoke, and
-the harness MUST assert that the gate reported THAT problem. `caught = lint(mutated)` followed by
-`if caught:` MUST NOT be the score. A mutant scored on "did the gate complain" passes while the gate
-complains about something else, so the proof reports a capability the gate does not have.
+A proof MUST assert the fault it injected, and the existence of the thing it is about MUST itself be
+assertable. Two clauses, because the failure runs in both directions, and a rule naming one
+misses the other.
+
+Every mutant or control MUST declare the single problem it provokes, and the harness MUST assert the
+gate reported THAT problem. `caught = lint(mutated)` followed by `if caught:` MUST NOT be the score.
+And a control whose subject can stop existing MUST carry a clause refusing to let it quietly vanish:
+a world with nothing to break satisfies "it held" exactly as a correct world does.
+
+`--prove-failure` catches neither direction. An assertion over a constant still inverts and still
+fires, and an absent subject inverts as cleanly as a present one.
 
 This is `scripts/check.py`'s own discipline — a control MUST move a NAMED declared subset, which
 `audit()` enforces as *expects a failure and does not say WHICH expectation must fail, so any
-failure would satisfy it* — and it was absent from every standalone doc checker.
+failure would satisfy it* — and it was absent from every gate written outside it.
 
 **Why:** `scripts/check_practices.py` spliced five mutants into `docs/PRACTICES.md` and scored each
 on whether the linter said anything at all. Every mutant numbered itself `P99`, which opens 83
@@ -447,8 +454,20 @@ A fourth instance was found and fixed the same day in a style checker not yet on
 why this list is closed by a sweep rather than by inspection: `scripts/*.py` was searched for the
 field-test shape and no other site splits on a bolded markdown field.
 
+**The fifth instance fails in the opposite direction, and it is why the rule has two clauses.**
+M32's `--negative naive-pairing` had stopped failing altogether. Widening `TRACE_RENDER_LIMIT` from
+256 to 693 removed the orphan exit the control needed, so the clause it moves became true for a
+reason other than the one it names — and the run reported *it HELD under this control* rather than
+going red. Nothing had provoked anything, and the assertion was satisfied by the absence. The fix is
+the other half: a declared flag that makes the subject exist on demand, `xray --window N`, plus
+`theReadingWasNarrowedOnPurpose`, a clause that refuses to let the flag quietly do nothing.
+
+So the three directions are distinct and no single-clause rule reaches all of them: a control that
+passed on a failure it had not caused, a control scored against a clause it was not about, and a
+control whose subject had vanished.
+
 `scripts/check.py` is the one gate that never had the defect, because `audit()` refuses a control
-that does not name its subset. The rule is not that these four files were careless. It is that the
+that does not name its subset. The rule is not that five files were careless. It is that the
 discipline existed in the repository and every gate written outside it lacked it.
 
 **What to do instead.** Give each mutant a declared needle and assert it. Derive the corpus a gate
@@ -462,8 +481,9 @@ the thing it is about. An inversion or a mutant that fires for any reason verifi
 an error path, and nothing else.
 
 **Stale when:** the standalone checkers under `scripts/` share the suite's declared-subset
-machinery — an `Expect(failed=..)`-equivalent their proofs are audited against — so a mutant cannot
-be scored against a clause it is not about, and corpus membership is derived rather than listed.
+machinery — an `Expect(failed=..)`-equivalent their proofs are audited against — so a mutant
+cannot be scored against a clause it is not about, a control cannot pass with its subject absent, and
+corpus membership is derived rather than listed.
 
 **Added:** 2026-12-12.
 
