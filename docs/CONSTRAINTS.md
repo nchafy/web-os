@@ -3816,3 +3816,30 @@ are quoted only as ratios at equal area — see 266.
     objects — and for the module graph the only honest move is to say, when a module fails to link,
     that a deployment mid-update is a likely cause and a reload is the fix. Detection, not
     prevention, and the distinction is the constraint.
+    **A DIGEST'S TEST IS THE HEX CLASS AND THE LENGTH, AND THE LENGTH ALONE IS A TOTAL OUTAGE.**
+    `parseBuildManifest` first tested only `length === DIGEST_HEX`. Measured: 64 `z`s parsed, and so
+    did correct digests spelled in UPPERCASE — both then disagreed with every row, refused every
+    mount, and killed the desktop from a CORRECT origin. That is strictly worse than the
+    intermittent mixed read this exists to catch, because it is total and it fires when nothing is
+    wrong. Lowercase is what both producers already emit — `hexdigest()` in Python,
+    `toString(16)` in `digestHex` — so the case was an undeclared contract held in two places and is
+    now checked in one. `src/abi.mjs`'s `selfTest` refuses to load the module without it, which is
+    the control: the length-only version names
+    `{"id":"aaaa…","files":{"a":"zzzz…"}}` as accepted and the module does not load.
+    **A STALE MANIFEST AND ONE MIXED OBJECT ARE DIFFERENT FAULTS WITH OPPOSITE REMEDIES**, so the
+    read loop counts mismatches and finishes its sweep before it throws. Every row disagreeing means
+    the manifest is from another build and a reload fetches the same one; a subset disagreeing means
+    the deploy is in flight and a reload lands inside one build. Measured on the published tree as
+    `1 of 70 | mixed-build` against `70 of 70 | every-row-disagreed`.
+    **THE PAGE AND THE KERNEL READ THE MANIFEST SEPARATELY, AND THE DISAGREEMENT IS THE DETECTION.**
+    Two reads of one `no-store` file in one load can land on two builds. Then every object agrees
+    with the manifest beside it, every mount reports `verified`, and the page is running modules from
+    somewhere else — 358 with the gate for 358 reporting success. Comparing the two ids is the only
+    thing that sees that world, which is why a mount's failure report carries its `buildId` as a
+    FIELD and not inside its message. `/build.json` is also the one file `_headers` sends `no-store`,
+    for the same direction of reasoning: a cached manifest describing a redeployed tree mismatches
+    everything and would refuse every mount.
+    The 62-object figure above is 358's, measured when it was taken; the same boot read 76 provider
+    rows on 2026-12-12 (70 `/usr`, 2 `/etc`, 4 `/bench`), and the manifest digests 127 published
+    files. The count grows with the tree, which is the point — it is not a constant to assert
+    against.

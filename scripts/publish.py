@@ -32,6 +32,12 @@ silent half-product a static scan would have shipped. `--omit providers` is that
 `providerfs.mjs`, and a row whose file is missing REFUSES the assembly rather than shrinking the
 manifest.
 
+`build.json` IS GENERATED AND IS NOT IN THE REPOSITORY. A deploy is not atomic across objects and a
+boot reads dozens, so a page can link one build's module against another's and fail at link time
+(358). The manifest digests every other published file, so a reader of the deployed bytes can tell
+whether they belong to one build. The id is derived HERE and nowhere else: `src/abi.mjs`'s
+`parseBuildManifest` reads it and never recomputes it.
+
 `_headers` IS GENERATED, NEVER WRITTEN, from `serve.py`'s `ISOLATION_HEADERS` — a hand-written copy
 beside it is what 341(b) is about. It sits at the publish root because that is where Cloudflare
 Pages and Netlify read it. STILL OWED: `serve.py` does not READ it, so the two agree by derivation
@@ -60,6 +66,7 @@ bytes served without the policy.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import pathlib
 import re
@@ -96,6 +103,10 @@ TREE_SKIP_SUFFIXES = (".md",)
 #: WHERE THE RUN-TIME-ONLY PATHS ARE DECLARED. Parsed for every `path:` row, which is the three
 #: provider manifests at once: a fourth added later needs no edit here.
 PROVIDER_MANIFEST = "src/kernel/providerfs.mjs"
+
+#: The one module the kernel and a process share, and so the one place a name both sides spell is
+#: declared. Parsed for `BUILD_MANIFEST` below.
+ABI_MODULE = "src/abi.mjs"
 
 #: The file the deployed origin reads for response headers, and the rule that matches every path.
 HEADERS_AS = "_headers"
@@ -153,6 +164,83 @@ class Refused(SystemExit):
 
     def __init__(self, why: str) -> None:
         super().__init__("publish.py: %s" % why)
+
+
+def abi_const(name: str) -> str:
+    """A string `export const` of `ABI_MODULE`, by name. Refuses rather than guessing a default."""
+    text = (REPO / ABI_MODULE).read_text(encoding="utf-8")
+    hit = re.search(r'export const %s = "([^"]*)";' % re.escape(name), text)
+    if not hit:
+        raise Refused(
+            "%s declares no `export const %s = \"...\"`, so the name both sides spell could not be "
+            "derived. Fix this parse rather than writing a literal beside it." % (ABI_MODULE, name))
+    return hit.group(1)
+
+
+#: WHERE THE BUILD MANIFEST LANDS, as a publish-root-relative name. DERIVED from the path the
+#: product fetches, because a literal here is the copy that goes stale in silence: `publish.py`
+#: would write a name nothing reads, `parseBuildManifest` answers `null` for an absent manifest by
+#: design, and the boot would go unverified with no error anywhere.
+BUILD_AS = abi_const("BUILD_MANIFEST").lstrip("/")
+
+#: ...and the THIRD rule: the build manifest, and only it. A cached manifest describing a tree that
+#: has since been redeployed mismatches every object and would refuse every mount — a total outage
+#: where the mixed read it catches is intermittent. So the one file whose staleness is fatal is the
+#: one file the deployed origin is told not to store (359).
+BUILD_RULE = "/" + BUILD_AS
+
+
+def digest_of(path: pathlib.Path) -> str:
+    """A file's sha256, as hex."""
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def build_id(files: dict[str, str]) -> str:
+    """The build id for a `{path: digest}` listing: sha256 over `"<path>\\n<digest>\\n"` per row, in
+    sorted path order, UTF-8.
+
+    A CONTENT ID AND DELIBERATELY NOT A GIT SHA. `publish.py` copies the working tree, so a git sha
+    would name a commit these bytes may not be. Identical input gives an identical id and any
+    published byte changing changes it.
+
+    THE ONE DERIVATION, in the one language that publishes. `src/abi.mjs` reads the id and never
+    recomputes it, so a second implementation could only disagree. A Python reader of a published
+    tree imports this rather than restating the format.
+    """
+    acc = hashlib.sha256()
+    for path in sorted(files):
+        acc.update(("%s\n%s\n" % (path, files[path])).encode("utf-8"))
+    return acc.hexdigest()
+
+
+def write_build(out: pathlib.Path) -> dict:
+    """Digest the published tree, write `BUILD_AS` into it, and return the manifest as written.
+
+    THE TREE IS RE-READ AND THE PLAN IS NOT TRUSTED. The digest has to describe the bytes a host
+    will serve: a copy that wrote short would otherwise be certified by the plan that asked for it.
+
+    `_headers` IS IN IT. A `_headers` from another build drops COOP/COEP or the realm's policy, so
+    it is exactly as dangerous as a module from one. Only `BUILD_AS` is left out, and only because
+    it cannot carry its own digest.
+    """
+    files = {}
+    for path in sorted(out.rglob("*")):
+        if not path.is_file():
+            continue
+        rel = str(path.relative_to(out))
+        if rel == BUILD_AS:
+            continue
+        files[rel] = digest_of(path)
+    if not files:
+        raise Refused(
+            "the published tree holds no files, so %s would certify nothing. An empty `files` map "
+            "tells a reader every object it holds belongs to this build, which is the opposite of "
+            "what the manifest is for — fix the omissions rather than publishing an id over "
+            "nothing." % BUILD_AS)
+
+    doc = {"id": build_id(files), "files": files}
+    (out / BUILD_AS).write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return doc
 
 
 def provider_rows(text: str) -> tuple[str, ...]:
@@ -219,15 +307,16 @@ def tree_files(root: str) -> tuple[str, ...]:
 def headers_blocks() -> tuple[tuple[str, tuple[str, ...]], ...]:
     """`_headers` as `(rule, header lines)`, DERIVED from `scripts/serve.py` and never written out.
 
-    TWO RULES, AND THE ORDER IS NOT COSMETIC. `/*` first, the process realm second: a host applies
-    the rules in file order and JOINS a repeated header name with a comma, so the narrow rule must
-    carry a name the broad one does not. `Content-Security-Policy` appears exactly once across the
-    two for that reason, and `bench/m30-endpoint/probe.py` asserts it.
+    THE BROAD RULE FIRST, THE NARROW ONES AFTER, AND THE ORDER IS NOT COSMETIC. A host applies the
+    rules in file order and JOINS a repeated header name with a comma, so each narrow rule must
+    carry a name `/*` does not. `Content-Security-Policy` appears exactly once across all three for
+    that reason, and `Cache-Control` once; `bench/m30-endpoint/probe.py` asserts both.
     """
     return (
         (HEADERS_RULE, tuple("%s: %s" % pair for pair in serve_mod.ISOLATION_HEADERS)),
         (PROCESS_REALM_RULE,
          ("Content-Security-Policy: %s" % serve_mod.PROCESS_REALM_CSP,)),
+        (BUILD_RULE, ("Cache-Control: %s" % serve_mod.NO_STORE,)),
     )
 
 
@@ -358,6 +447,8 @@ def publish(out: pathlib.Path, omit: tuple[str, ...]) -> dict:
         shutil.copyfile(REPO / src, target)
     for dest, text in sorted(plan["generated"].items()):
         (out / dest).write_text(text, encoding="utf-8")
+    # LAST, because it digests what the lines above wrote.
+    build = write_build(out)
 
     published = sorted(str(p.relative_to(out)) for p in out.rglob("*") if p.is_file())
     docs = [rel for rel in published if rel.endswith(".html")]
@@ -369,7 +460,9 @@ def publish(out: pathlib.Path, omit: tuple[str, ...]) -> dict:
         "documents": docs,
         "markdown": [rel for rel in published if rel.endswith(".md")],
         "rows": {name: len(got) for name, got in plan["rows"].items()},
-        "generated": sorted(plan["generated"]),
+        "generated": sorted([*plan["generated"], BUILD_AS]),
+        # THE ID, so a caller reads it off the run rather than re-parsing the file it just wrote.
+        "build": {"at": BUILD_AS, "id": build["id"], "files": len(build["files"])},
         "page": {"from": PAGE, "to": PAGE_AS},
         "pageClosure": list(plan["rows"].get("page", ())),
         "providerRows": list(plan["rows"].get("providers", ())),
@@ -415,6 +508,8 @@ def main(argv: list[str] | None = None) -> int:
         print("publish.py:   providers %d row(s) derived from %s"
               % (len(report["providerRows"]), PROVIDER_MANIFEST))
         print("publish.py:   generated %s" % (", ".join(report["generated"]) or "none"))
+        print("publish.py:   build     %d file(s) digested, id %s"
+              % (report["build"]["files"], report["build"]["id"]))
         if report["omitted"]:
             print("publish.py: OMITTED %s — this is a control build, not a product"
                   % ", ".join(report["omitted"]))
