@@ -495,6 +495,22 @@ unbatched one — neither method alone, and no mutant. So an optimisation of a c
 cross-checked against the form it replaces, and the slow form MUST be kept runnable for that
 purpose.
 
+**The seventh instance is this rule's own gate, and it was found by a merge rather than by a run.**
+`check_links.py`'s suspect-anchor mutant asserted that the stale anchor already in the tree was
+still reported. It injected nothing. So it was green only while a real defect existed, and the day
+constraint 61's stale anchor was fixed on `main` the mutant went MISS and the proof failed — a
+`--prove-failure` that depended on the tree being broken. The fix gives `check_anchor_age` an
+`ages` override so the proof forces one cited line's timestamp past its citing sentence's and
+asserts exactly that pair appears, which no state of the tree can satisfy for it. **A mutant that
+reads its fault out of the corpus instead of writing it there is a regression detector for the fix,
+not a proof of the gate.**
+
+An eighth, same family and a different mechanism: `int(box.get("y") or -1)` reads `-1` for a banner
+at `y: 0`, because `0 or -1` is `-1` in Python. A banner measurably on screen — 60 px down a 980 px
+viewport, 297 characters of it — scored as absent, and the harness could not tell a **reading of
+zero** from a **missing reading**. Falsiness collapses the two states this rule exists to separate,
+so a measurement MUST be tested against `None` and never against truthiness.
+
 `scripts/check.py` is the one gate that never had the defect, because `audit()` refuses a control
 that does not name its subset. The rule is not that six files were careless. It is that the
 discipline existed in the repository and every gate written outside it lacked it.
