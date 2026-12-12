@@ -155,27 +155,44 @@ rule writes it down so a new file does not have to be guessed at.
 
 ## S7 — A manual page obeys the harness's shape, and the length budget is shared
 
-A program's page is `src/doc/<program>.txt`, installed as `/usr/doc/<program>.txt`. There is no
-`man(1)`: a reader reads a page with `cat`, and the only parser of a page in the tree is
-`scripts/check.py`. A page MUST therefore be written to that parser's shape.
+A program's page is `src/doc/<program>.txt`, installed as `/usr/doc/<program>.txt`, and a reader
+reads it with `man <program>` (`src/bin/man.mjs`). One page per invocation, which is why the page
+length budget below is per page and not per session. A page has two parsers: `man` itself, and
+`scripts/check.py`. A page MUST be written to the second one's shape, because it is the one that
+can refuse.
 
-**Landing a page is three edits, all three or none.** `scripts/check.py:19936` asserts set equality
-between the installed pages and the programs whose source contains the literal `docPathFor(`:
+Addresses below are identifiers and not line numbers. Four line numbers cited in an earlier draft
+of this rule had all moved, and nothing caught it: `scripts/check_style.py` does not resolve a
+cited line, so a stale `file:NNN` in this document is invisible to its own lint.
+
+**Landing a page is two edits, both or neither.**
 
 1. `src/doc/<program>.txt`.
-2. a `doc/<program>.txt` row in `USR_ENTRIES`, `src/kernel/providerfs.mjs` after line 94.
-3. a `docPathFor(` call in `src/bin/<program>.mjs` that prints the path.
+2. a `doc/<program>.txt` row in `USR_ENTRIES`, `src/kernel/providerfs.mjs`.
 
-Any one alone turns the clause red. A page with a file and a row but no call is worse than red: it
-is outside the checked set and rots unobserved.
+`_landing_docs` in `scripts/check.py` derives three sets — the installed `doc/*` rows, the
+`src/doc/*.txt` stems on disk, and the `bin/*` rows — and asserts the installed set equals what is
+on disk and names a program. So a page written and never installed is red, which is the defect
+that actually happened: 24 pages were committed against 4 rows, and `man cat` answered ENOENT over
+a page sitting in the repository.
 
-**`KEYS` MUST be present and MUST be the last heading.** `scripts/check.py:19452` splits the file
-on `"\nKEYS\n"` and harvests every two-column row from there to end of file. A table above `KEYS`
-is never asserted — `src/doc/taskmgr.txt`'s nine-row column table is invisible to the check today.
+A `docPathFor(` call in the program is **not** a third edit and nothing asserts it. Four programs
+print their own path as a courtesy. An earlier draft of this rule made the call load-bearing and
+the check keyed its expected set on that literal; that coupled 25 programs to a harness string, so
+it was dropped in favour of the glob.
+
+**A delimiter heading MUST be present**, one of `KEYS` or `OPTIONS` — `_DOC_TABLE_HEADINGS` in
+`scripts/check.py`. The earliest one in the file wins, and every two-column row from there to end
+of file is harvested and asserted. A table **above** the delimiter is never asserted:
+`src/doc/taskmgr.txt`'s nine-row column table is invisible to the check, and the `SYNOPSIS` command
+forms on 25 pages are invisible for the same reason, which is why they are not defects.
 
 **A two-column row is exactly two spaces, the label, two or more spaces, then the gloss**, matching
 `_DOC_KEY_ROW` in `scripts/check.py`. The label is `\S.*?` — non-greedy and **bounded by nothing**.
-There is no label-length limit.
+There is no label-length limit; a 15-character label parses. **One space before the gloss is the
+defect**, because `_DOC_ROW_OPENER` admits the line as a row and `_DOC_KEY_ROW` then declines to
+match it, so the page documents one more thing than the check asserts. `--negative
+doc-row-dropped` is that world.
 
 **The invariant is the separator: two or more spaces before the gloss.** A row whose gloss is one
 space away from its label drops out of the expectation with no error. A label may be any length as
