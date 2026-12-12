@@ -28,7 +28,7 @@
 //      node bench/m32-xray/probe.mjs --control   (the worlds each clause is about; must move its own)
 
 import { TraceRing, TRACE_RECORD_BYTES, TR_ENTER, TR_EXIT } from "../../src/kernel/trace.mjs";
-import { renderTrace, TRACE_RENDER_LIMIT } from "../../src/kernel/devfs.mjs";
+import { renderTrace, TRACE_RENDER_LIMIT, TRACE_ROW_MAX } from "../../src/kernel/devfs.mjs";
 import { MAX_INLINE, SYS_NAME } from "../../src/abi.mjs";
 
 const CONTROL = process.argv.includes("--control");
@@ -78,6 +78,20 @@ ok("the worst-case row is measured and not assumed",
   WORST_ROW_BYTES > 0 && WORST_ROW_BYTES < 200,
   `worst row ${WORST_ROW_BYTES} B (widest syscall name ${JSON.stringify(WIDEST_SYS_NAME)}, `
   + `t bounded at a month of uptime: ${MONTH_MS.toFixed(3)})`);
+
+/* THE KERNEL'S OWN ROW BOUND MUST NOT BE OPTIMISTIC, and this clause exists because it WAS. The
+ * limit is derived in `src/kernel/devfs.mjs` now rather than written as 256, and the first two
+ * derivations of it under-counted the row — one by guessing eight field widths (6 B short, giving
+ * a limit 7.3% past `MAX_INLINE`), one by bounding `nr` and `pid` by what this system currently
+ * holds instead of by the record (2 B short). Both were caught HERE, by a construction that does
+ * not share the kernel's arithmetic.
+ *
+ * SO THIS IS THE CLAUSE THAT KEEPS THE TWO INDEPENDENT. The probe builds its own worst row and
+ * requires the kernel's figure to be at least as wide; it deliberately does NOT import it, because
+ * importing the constant would make the clause below an assertion over itself. */
+ok("the kernel's own row bound is not narrower than this measurement",
+  TRACE_ROW_MAX >= WORST_ROW_BYTES,
+  `devfs says ${TRACE_ROW_MAX} B/row, this probe measures ${WORST_ROW_BYTES} B/row`);
 
 ok("a render at the CURRENT limit fits one inline reply",
   TRACE_RENDER_LIMIT * WORST_ROW_BYTES + HEADER_BYTES <= MAX_INLINE,
@@ -184,6 +198,17 @@ function parseRendered(text) {
   return { head, rows };
 }
 
+/** THE WINDOW AS A WRAP LEAVES IT: advanced to the oldest EXIT, which is what makes an orphan.
+ *
+ *  **DERIVED AND NOT `slice(1)`.** Dropping one row unconditionally lands on an exit only while
+ *  `records - limit` is even. That held at a 256-record window and stopped holding the moment the
+ *  limit was derived from `MAX_INLINE`, and the orphan clauses then reported `0 orphan exit(s)` —
+ *  green arithmetic over an empty subject, which is the one failure a passing probe cannot show.
+ *  Every caller takes its window from here so there is one place that can go wrong. */
+function atExitEdge(rows) {
+  return rows[0] && rows[0].kind === "exit" ? rows : rows.slice(1);
+}
+
 /* ── Q3: PAIRING ACROSS THE WRAP ─────────────────────────────────────────────────────────────────
  * The window's oldest rows are exits whose enters are gone. The algorithm under test is the one
  * `src/bin/xray.mjs` will use, stated here FIRST because that is the order this repo measures in:
@@ -239,15 +264,26 @@ function pairCalls(rows, { naive = false } = {}) {
 }
 
 /* A ring filled past its own window, so the render's oldest rows are mid-call. To GUARANTEE an
- * orphan, the oldest record the window can reach must be an EXIT — which happens whenever the
- * limit is odd relative to the record stream, so the fixture parks nothing and takes an ODD limit. */
+ * orphan, the oldest record the window can reach must be an EXIT.
+ *
+ * **IT MUST NOT BE REACHED BY PARITY, AND THIS BLOCK DID IT BY PARITY UNTIL THE LIMIT MOVED.** It
+ * dropped the first row unconditionally, which lands on an exit only while `records - limit` is
+ * even: true at a 256-record window, false at the derived one, and the whole orphan family then
+ * reported `0 orphan exit(s)` — three clauses measuring nothing, with the pairing code untouched
+ * and correct. A fixture whose subject depends on a constant it does not own is a fixture that
+ * goes quiet when the constant is tuned.
+ *
+ * So the window is advanced to an exit by LOOKING, and the clause below asserts it got there. */
 {
   const { ring } = fixture({ calls: 400 });
-  const oddLimit = TRACE_RENDER_LIMIT - 1;
-  const text = renderTrace(ring, { limit: oddLimit + 1 });
+  const text = renderTrace(ring, { limit: TRACE_RENDER_LIMIT });
   const { head, rows } = parseRendered(text);
-  // Force the window to start on an exit by dropping the first row, which is what a wrap does.
-  const wrapped = rows.slice(1);
+  const wrapped = atExitEdge(rows);
+
+  ok("the fixture really did put an EXIT at the window's oldest edge",
+    wrapped.length > 0 && wrapped[0].kind === "exit",
+    `oldest row is a ${wrapped[0] ? wrapped[0].kind : "missing"} `
+    + `(limit ${TRACE_RENDER_LIMIT}, ${rows.length} rows rendered)`);
   const honest = pairCalls(wrapped);
   const naive = pairCalls(wrapped, { naive: true });
 
@@ -409,8 +445,8 @@ if (XRAY) {
    * about the program. */
   const { ring } = fixture({ calls: 400 });
   const text = renderTrace(ring, { limit: TRACE_RENDER_LIMIT });
-  const mineRows = parseRendered(text).rows.slice(1);
-  const theirs = XRAY.pairCalls(XRAY.parseTrace(text).rows.slice(1));
+  const mineRows = atExitEdge(parseRendered(text).rows);
+  const theirs = XRAY.pairCalls(atExitEdge(XRAY.parseTrace(text).rows));
   const ours = pairCalls(mineRows);
 
   ok("the SHIPPED `parseTrace` reads the served text the same way this probe does",
@@ -421,7 +457,7 @@ if (XRAY) {
    * the window's unit became a RECORD and not a call (see `src/bin/xray.mjs`' header). The RULE is
    * unchanged and is what this scores: an exit whose enter was lost gets NO figure. */
   const theirOrphans = theirs.tookAt.filter((v, i) => {
-    const r = XRAY.parseTrace(text).rows.slice(1)[i];
+    const r = atExitEdge(XRAY.parseTrace(text).rows)[i];
     return r && r.kind === "exit" && v === null;
   }).length;
   ok("the SHIPPED pairing agrees with the measured rule on orphans",
@@ -431,7 +467,7 @@ if (XRAY) {
 
   ok("every EXIT the shipped pairing could account for carries a POSITIVE duration",
     (() => {
-      const rows = XRAY.parseTrace(text).rows.slice(1);
+      const rows = atExitEdge(XRAY.parseTrace(text).rows);
       const dated = theirs.tookAt.filter((v, i) => rows[i] && rows[i].kind === "exit"
         && v !== null);
       return dated.length > 0 && dated.every((v) => v > 0);
@@ -440,7 +476,7 @@ if (XRAY) {
 
   ok("THE SHIPPED NAIVE WORLD INVENTS THE 0 us FIGURE, so `--naive-pairing` is that defect",
     (() => {
-      const n = XRAY.pairCalls(XRAY.parseTrace(text).rows.slice(1), { naive: true });
+      const n = XRAY.pairCalls(atExitEdge(XRAY.parseTrace(text).rows), { naive: true });
       return n.orphansDated > 0
         && n.tookAt.filter((v, i) => v === 0).length === n.orphansDated;
     })(),
@@ -684,7 +720,7 @@ if (CONTROL) {
    * the same answer is a fixture with no wrap in it, which proves nothing. */
   const { ring } = fixture({ calls: 400 });
   const { rows } = parseRendered(renderTrace(ring, { limit: TRACE_RENDER_LIMIT }));
-  const wrapped = rows.slice(1);
+  const wrapped = atExitEdge(rows);
   const h = pairCalls(wrapped);
   const n = pairCalls(wrapped, { naive: true });
   const hDur = h.calls.filter((c) => c.us !== null).length;

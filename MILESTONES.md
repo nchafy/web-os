@@ -3720,8 +3720,9 @@ browser tab, field for field.
 `bench/m32-xray/probe.mjs`, against the REAL `TraceRing` and the REAL `renderTrace` under plain
 node. Every one of these is a way a trace viewer draws a clean picture of a wrong reading:
 
-1. **THE VIEW IS A WINDOW, NOT A LOG.** `/dev/trace` renders the newest `TRACE_RENDER_LIMIT` = 256
-   records of a 524,288-record ring — **0.049%**. The census says so on screen, always.
+1. **THE VIEW IS A WINDOW, NOT A LOG.** `/dev/trace` renders the newest `TRACE_RENDER_LIMIT`
+   records of a 524,288-record ring. The census says so on screen, always. It was 256 records —
+   **0.049%** — and is now DERIVED from `MAX_INLINE`: see §The fifth figure, spent, below.
 2. **THE RENDERED ROW OMITS `callid`.** The 32-byte record carries `TR_CALLID`; `renderTrace` does
    not print it. So the join is by `(pid, nr)` over open calls — correct for every overlap this
    kernel can produce, since a process is parked in the one call it issued — and the limit is
@@ -3733,13 +3734,65 @@ node. Every one of these is a way a trace viewer draws a clean picture of a wron
    was falsified by its first run** — which is how the zero was found.
 4. **TWO LOSSES, AND `dropped` SEES ONLY ONE.** The ring's `dropped` counts records it overwrote. A
    reader sampling slower than its window is wide loses records the ring never dropped: measured,
-   **256 missed while `dropped` read 0**. `seq` closes it. Both are drawn.
+   **256 missed while `dropped` read 0**. `seq` closes it. Both are drawn — and the reader's own
+   trim is a THIRD, so three are drawn now, each only when there is one to report.
 
-**A fifth figure was measured and deliberately NOT spent.** 740 worst-case rows fit `MAX_INLINE`, so
-256 is **34.6%** of what one reply can carry — a free 2.9× more trace. It is not taken here:
-`TRACE_RENDER_LIMIT` is a shared constant two of M3's proofs read, and spending it inside a
-milestone whose own proofs are new would let an M3 regression arrive attributed to M32. **Owed, with
-its number.**
+### The fifth figure, spent
+
+**It was measured and deliberately NOT spent when M32 landed**: 740 worst-case rows fit
+`MAX_INLINE`, so 256 was **34.6%** of what one reply can carry — a free 2.9x more trace, held back
+because `TRACE_RENDER_LIMIT` is a shared constant two of M3's proofs read and an M3 regression would
+have arrived attributed to M32.
+
+**The owner spent it, asking the question the figure was hiding: why are records being lost at all?**
+They are not the ring's loss and not the trim's. `/dev/trace` served 256 records and `xray` samples
+every 500 ms, so anything busier than 128 syscalls per half-second scrolled past the window before
+the reader saw it, with `dropped` reading 0 throughout (353).
+
+`TRACE_RENDER_LIMIT` is now `(MAX_INLINE - TRACE_HEAD_MAX) / TRACE_ROW_MAX`: **693 records, 94 B per
+row, 346 complete calls — 2.7x the old window at 93.6% of the reply.** Widening is the only fix that
+costs no syscalls; sampling faster would add the observer's own calls to the trace it reads.
+
+**Two derivations of the row bound were wrong before one was right, and the probe caught both.**
+Adding up eight guessed field widths came out 6 B short — `t` is `toFixed(3)` on a month of uptime,
+14 B — which put the limit **7.3% past `MAX_INLINE`**. Bounding `nr` and `pid` by the largest values
+that exist today came out 2 B short: right about this system, wrong about the record. The renderer
+BUILDS its worst row now, `bench/m32-xray/probe.mjs` builds its own independently, and
+`the kernel's own row bound is not narrower than this measurement` is the clause that keeps them
+from converging on one mistake.
+
+**And the raise found a fixture that measured nothing.** Three orphan clauses passed by PARITY: they
+dropped one rendered row to land on an exit, which only works while `records - limit` is even. At
+693 they reported `0 orphan exit(s)` — green arithmetic over an empty subject, with the pairing code
+untouched and correct. `atExitEdge` advances to the oldest exit by LOOKING, and a new clause asserts
+the fixture got there. **A fixture whose subject depends on a constant it does not own goes quiet
+when that constant is tuned**, and only the tuning reveals it.
+
+**And it found two negative controls resting on the desktop being busy.** `--negative naive-pairing`
+reported *"m32 recorded 'no orphan exit is ever given a duration' and it HELD under this control"* —
+proving nothing over a tree it had correctly altered. The coupling is the same one: the control needs
+an orphan, an orphan needs a lost enter, and a 693-record window on a quiet page loses none. So
+`xray --window N` is a declared control flag — it narrows THIS READER's own window and lands it on an
+exit, which is the only route to an edge, because a process cannot ask `/dev/trace` for a narrower
+limit. `www/m32.html` passes it in EVERY world: a control can only move a clause the base world
+states for a real reason.
+
+Three things came out of wiring it, none of them about the flag:
+
+1. **The page read a census two captures stale.** `runs` is newest paint last and the search was
+   `find`, so every census clause read the line drawn by the FIRST capture — before any loss could
+   have happened. It takes the newest paint now.
+2. **The loss line had no clause in the loud direction at all.** *"No loss is reported when nothing
+   was lost"* is a disjunction a reader at an edge satisfies by its first term. The silent half is
+   `bench/m32-xray/drive.py`'s, over the bare URL where nothing is lost; the loud half is the page's,
+   where records provably were. **Neither half compares one phase's figures to another's pixels**,
+   which a biconditional over them did (`docs/PRACTICES.md` P15).
+3. **`--negative no-census` grew a fifth label.** Under a cap the reading always loses records, so
+   suppressing the census hides a loss that HAPPENED — which is D7's own sentence rather than an
+   extra casualty. Both declarations caught their own staleness and exited 4 rather than passing.
+
+The first cap tried was 24 records and it was too small, measured: the reading came out
+`24 of 24 records are mine`, so the anatomy pane held one process and had no idle one to name. 120.
 
 ### And the browser corrected the arithmetic
 

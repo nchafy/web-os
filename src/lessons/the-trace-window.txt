@@ -16,13 +16,18 @@ measured, against a 14 us syscall: 0.06% at two records a call, which is why it 
 rather than a mode you switch into. The ring reads no clock; the dispatcher passes the timestamp
 in, because a Date.now() among those nine stores cost 52.8 ns more than all of them together.
 
-But reading it is a WINDOW, not a log. /dev/trace renders the newest 256 records — about 128
-complete calls, and more rows than that when the window's edge splits a pair — which is 0.049% of
-the ring. The census at the top of this window says so, always, and it reports
-TWO different losses because they are two different claims: `ring dropped` is records the ring
-overwrote, and `I missed` is records that went by between two of this program's reads. The ring can
-drop nothing while this reader has a hole in its picture, so a view that published only the first
-would be lying by omission.
+But reading it is a WINDOW, not a log. /dev/trace renders only the newest few hundred records —
+roughly half that many complete calls, and more rows than that when the window's edge splits a
+pair — which is well under a thousandth of the ring. The window is as wide as one reply can
+carry and not a round number: it is derived from the largest inline reply and the widest row the
+renderer can emit, because any smaller figure is a reader's loss and nothing else.
+The census at the top of this window says so, always, and it reports
+THREE different losses, because they are three different claims with three different owners:
+`ring dropped` is records the ring overwrote, `I missed` is records that went by between two of this
+program's reads, and `trimmed` is records this program itself dropped off the old end of the history
+it keeps. The ring can drop nothing while this reader has a hole in its picture, so a view that
+published only the first would be lying by omission. Each is drawn only when there is one to
+report: a permanent `dropped 0` is a figure a reader learns to stop seeing.
 
 And the observer is in its own window. Reading the trace costs syscalls, and those syscalls land in
 the ring being read — about six a refresh, which the census reports as `mine`. Pressing `f` hides

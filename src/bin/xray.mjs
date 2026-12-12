@@ -1,124 +1,34 @@
 // `xray`: a FROZEN SNAPSHOT of the running system, stepped through one syscall record at a time.
 //
-// WHAT THIS IS FOR. `docs/LEARNING-MODE.md` §1 argues that every interactive OS tutorial animates a
-// fiction, and that this project's views can read actual state instead. It then specifies 35 web
-// PAGES. This program is that argument taken one step further, and the step matters: **a page that
-// reads kernel state proves nothing about the boundary, because a page is not a process.** It sits
-// in the window agent beside the kernel's own Worker and can be handed any structure the host
-// chooses. A PROCESS cannot. So the teaching layer is a program in `/usr/bin` with no privilege at
-// all — `/dev/trace` and `/proc` through `open`/`read`/`close`, the same files `cat` reads — and
-// `docs/LEARNING-MODE.md` §1's second consequence becomes a measurement rather than a claim:
+// A userland client of `/dev/trace` and `/proc` with no privilege of its own — `open`/`read`/
+// `close`, the same files `cat` reads. That is the point of it being a program rather than a page:
+// `docs/LEARNING-MODE.md` §1 argues these views PROVE the syscall boundary, and a page cannot be
+// evidence for that claim because a page is not a process. It sits beside the kernel's Worker and
+// can be handed whatever the host chooses.
 //
-//     "The views prove the boundary. Every view is an ordinary userland process using the same
-//      syscalls as any app. If the debugger needs a privilege it cannot express as a normal
-//      syscall, the boundary is fiction."
+// **WHAT IT SHOWS, WHY IT IS A SNAPSHOT AND NOT A TAIL, AND WHAT EACH COLUMN MEANS IS IN THE MAN
+// PAGE**, at `/usr/doc/xray.txt` (`std.docPathFor`). It lived in this header until the owner moved
+// it, for `top`'s reason: *"remove the comment about what top is. if anything, that should all be
+// in a man page."*
 //
-// ── IT IS A SNAPSHOT AND NOT A TAIL, WHICH IS THE OWNER'S OWN ASK AND ALSO THE BETTER DESIGN ────
+// What stays here is what a reader of the CODE needs, beside the code that needs it. Three facts
+// are load-bearing and are commented where they bite rather than summarised here:
 //
-// The first version of this window refreshed every second, like `top`. The owner's correction was
-// *"i want xray to be human readable. we should provide a snapshot view where i can look through
-// what's going on step by step. then i should be able to go into a given process and see what is
-// running in it at any given step. doesn't need to be live tracking like top/taskmgr."*
+//   A STEP IS ONE RECORD, not one call. The kernel writes two per syscall (`src/kernel/trace.mjs`),
+//   so the trace is a log of STATE TRANSITIONS and `stateAt` replays 0..i to reconstruct what every
+//   process is INSIDE at step i — the question a one-row-per-call view cannot answer.
 //
-// **`top` IS THE LIVE VIEW AND IT ALREADY EXISTS** (`src/bin/top.mjs`), so a second one was the
-// duplicated half. What a trace affords that a sampler cannot is HISTORY, and history wants a
-// cursor rather than a refresh.
+//   THE VIEW IS FROZEN AND THE HISTORY GROWS. `/dev/trace` serves a window, so capture appends by
+//   `seq` and an append touches nothing a reader owns. See `HISTORY_MAX` for the trim, and the trim
+//   block itself for why the cursor is anchored by `seq` and the scroll by its screen row.
 //
-// AND THE LIVE VERSION WAS FIGHTING ITSELF, measured: a trace window moves on its own, so a
-// selected call lapsed out of it about once a second on a busy desktop and the selection jumped to
-// the newest — which also reset the lesson a reader was half way through. Freezing removes that
-// whole class, and it removes the observer effect from BROWSING: stepping costs **zero syscalls**,
-// because every step is arithmetic over bytes already in hand.
+//   THE CENSUS IS NEVER OMITTED. Three losses, counted separately because they have three owners:
+//   the ring's `dropped`, this reader's `missed` between captures, and this history's own `trimmed`.
 //
-// ── A STEP IS ONE RECORD, AND THAT IS THE DECISION EVERYTHING ELSE FOLLOWS FROM ─────────────────
-//
-// The kernel writes TWO records per syscall — one on entry, one on exit (`src/kernel/trace.mjs`) —
-// so the trace is a log of STATE TRANSITIONS and not a list of events. Stepping record by record is
-// therefore not a rendering choice: replaying records 0..i RECONSTRUCTS, for every process, whether
-// it is *inside* a call at step i and which one. `stateAt` is that reconstruction and it is what
-// answers "what is running in it at any given step".
-//
-// A step is NOT a call, and pairing is not the unit, because a pair hides exactly the state worth
-// seeing: between an enter and its exit a process is PARKED, and that interval is most of what a
-// blocking system does. `read` entered at step 86 and still open at step 91 is five steps of a
-// process waiting, and a call-per-row view draws it as one line.
-//
-// ── THE FOUR THINGS THE MEASUREMENT CHANGED, before a line of this was written ──────────────────
-//
-// `bench/m32-xray/probe.mjs` ran first, against the real `TraceRing` and the real `renderTrace`.
-// Every one of these is a way a trace viewer draws a clean picture of a wrong reading:
-//
-//   1. THE SNAPSHOT IS A WINDOW OF 256 RECORDS, NOT A LOG. `/dev/trace` renders the newest
-//      `TRACE_RENDER_LIMIT` = 256 records and the ring holds 524,288, so one read shows 0.049% of
-//      the ring. A viewer that called itself a trace would be claiming the other 99.95%. The
-//      census says so on screen, always.
-//   2. THE RENDERED ROW OMITS `callid`, SO A DURATION IS JOINED BY `(pid, nr)`. The 32-byte record
-//      HAS `TR_CALLID` and `renderTrace` does not print it, so a reader of the text cannot tell two
-//      concurrent calls of the same pid and syscall apart. It is correct for every overlap this
-//      kernel can produce — a process issues one syscall at a time, which is the same fact
-//      `stateAt` rests on — and the limit is DECLARED rather than hidden.
-//   3. AN EXIT WHOSE ENTER WAS LOST GETS NO DURATION, AND THE NAIVE READING INVENTS **ZERO**.
-//      Measured: dating it from the window's own start stamp is its own stamp minus itself. A
-//      `0.0 us` figure reads as a call that returned instantly, where a withheld one reads as a
-//      call the window cannot account for. `--naive-pairing` is that world as a flag.
-//   4. TWO DIFFERENT LOSSES, AND `dropped` SEES ONLY ONE. The ring's `dropped` counts records the
-//      RING overwrote. A reader whose snapshots are further apart than the window is wide loses
-//      records the ring never dropped, so `dropped` stays 0 while the reader's own history has a
-//      hole. `seq` closes it: it is monotonic and survives the wrap, so `missed` is this program's
-//      own figure and sits beside the kernel's.
-//
-// ── THE TRACE IS READ FIRST, AND THE ORDER IS LOAD-BEARING ──────────────────────────────────────
-//
-// A snapshot is one `/dev/trace` read and then a `/proc` walk of every process the trace mentions.
-// **In that order, deliberately**: the walk is four reads per process and would otherwise be the
-// largest thing in the window it is being used to explain. Reading the trace first means the walk's
-// own calls are NOT in the snapshot they annotate — they land in the ring behind it and show up in
-// the NEXT snapshot, where they are honest history rather than noise a reader has to subtract.
-// `account.snapshotCalls` is what that cost, published rather than described.
-//
-// ── THE OBSERVER IS STILL IN ITS OWN WINDOW, AND NOW IT CAN BE COUNTED EXACTLY ──────────────────
-//
-// Reading the trace costs syscalls and those syscalls land in the ring being read; `strace` shows
-// itself and `htop` is in its own table. What a viewer owes a reader is the SPLIT, so the census
-// publishes `mine` as a count and a share. **Stepping adds nothing to it** — that is the whole
-// difference from the live version — so the number a reader sees is the cost of the SNAPSHOT and
-// not of looking at it.
-//
-// ── THE TWO HONESTY AXES, AND THEY ARE THE MOCKUP'S OWN ─────────────────────────────────────────
-//
-// `mockups/learning-mode.html` and `docs/LEARNING-MODE.md` §7 specify a page template, and this
-// program RENDERS THAT TEMPLATE INSIDE THE OS rather than inventing a layout. Its six sections map
-// onto a lesson file's fields one for one:
-//
-//   1 The principle       the file's body
-//   2 Verdict             `verdict:` AND `honesty:` — two different claims, see below
-//   3 Drill-down          the frozen stream, the process state at the step, and the anatomy pane
-//   4 Try it              `try:`, a real command for the terminal already on the desktop
-//   5 On real hardware    the body's `on real hardware:` section
-//   6 The check           `check:`, the assertion that fails if the lesson stops being true
-//
-// **THE TWO AXES ARE NOT ONE AND COLLAPSING THEM IS THE DEFECT.** `verdict:` is a claim about THE
-// SYSTEM — does web-os have this mechanism: `live`, `partial`, `inverted`, `absent` (§7 line 2;
-// §8 counts 22/8/2/3). `honesty:` is a claim about THE VIEW — is it reading or modelling:
-// `instrumented`, `emulated`, `simulated` (§2). A page can be an honest INSTRUMENTED reading of a
-// mechanism that is ABSENT, and that page is an essay about what is missing and what it costs —
-// which is the mockup's second page type and the most valuable thing here, because a teaching tool
-// that only shows what it has is a brochure.
-//
-// ── THE LESSONS ARE FILES, AND THE SYSCALL MAP IS DERIVED FROM THEM ────────────────────────────
-//
-// `/usr/lessons/<subject>.txt` (`std.LESSON_DIR`), one file per subject, each carrying a `calls:`
-// field naming the syscalls it covers. The syscall-to-subject map is BUILT FROM THAT FIELD at
-// startup and is written down nowhere in this file — so adding a lesson is a file in the base and a
-// row in `src/kernel/providerfs.mjs`, and a subject cannot come to disagree with the calls it
-// claims. It is the same rule freedesktop applies to a menu: "Information about each application
-// (menu item) is stored in a desktop entry" — the listing is built from files on disk, not from a
-// table in a program (<http://specifications.freedesktop.org/menu/latest/>).
-//
-// THE FORMAT IS `/proc/<pid>/status`'s, deliberately, and is not a new one: `key:\tvalue` lines, a
-// blank line, then prose. `src/kernel/procfs.mjs` chose that shape so "grep needs no parser", and a
-// lesson is read by the same four lines `src/bin/top.mjs`' `parseStatus` is. `CLAUDE.md`
-// §Known second copies carries the resulting 6-line copy.
+// The lesson corpus is files: `/usr/lessons/<subject>.txt` (`std.LESSON_DIR`), each naming the
+// syscalls it covers in its own `calls:` field, so no program carries a syscall-to-subject table.
+// The format is `/proc/<pid>/status`' — `key:\tvalue`, a blank line, then prose — so `grep` needs
+// no parser; `CLAUDE.md` §Known second copies carries the resulting 6-line parser copy.
 //
 // USAGE
 //
@@ -128,6 +38,13 @@
 //                           dated from the window's start instead of having its figure withheld,
 //                           which draws it as a 0.0 us call. Measured as the naive reading's real
 //                           output in `bench/m32-xray/probe.mjs`.
+//   xray --window N         A NEGATIVE CONTROL AND NOTHING ELSE: keep only the newest N records of
+//                           each reading, so this reader sits at a window's EDGE on demand. It is
+//                           the only way to get there: a process cannot ask `/dev/trace` for a
+//                           narrower limit. Widening the real window to 693 records (352) made
+//                           every orphan clause depend on how busy the desktop happened to be, and
+//                           `--negative naive-pairing` reported proving nothing over a tree it had
+//                           correctly altered. N must be 2 or more.
 //   xray --no-census        A NEGATIVE CONTROL AND NOTHING ELSE: the census omits `dropped` and
 //                           `missed`, which is D7's own control — "a trace view that silently drops
 //                           records shows a clean picture of a broken system"
@@ -612,7 +529,13 @@ export function sentenceFor(r, took) {
   if (r.kind === "enter") {
     const names = ARG0_IS[r.name];
     const what = names ? `calls ${r.name}(${names} ${r.r0})` : `calls ${r.name}`;
-    return { what, result: "...", took: UNKNOWN_CELL, failed: false, entering: true };
+    /* `IN CALL` AND NOT `...`, BECAUSE `clipTo` ALREADY SPENDS `...` ON TRUNCATION. An enter whose
+     * exit is not in this window read as three dots in a column whose neighbours were also
+     * truncated with three dots, so the one glyph meant both "no return seen" and "there is more
+     * text here". It says what it means now: no exit record for this call is in the window, which
+     * covers a call still running and a call whose exit was missed — two causes a reader cannot
+     * distinguish from a record and which this field must therefore not claim to. */
+    return { what, result: "in call", took: UNKNOWN_CELL, failed: false, entering: true };
   }
   /* AN EXIT'S `r0` IS THE RETURN, AND A NEGATIVE ONE IS `-errno`. `errName` is the ABI's own table,
    * so a refusal reads `EROFS` and not `-69` — and the numbers here are WASI preview1's and not
@@ -765,6 +688,7 @@ export function run(env) {
    * reaching it is refused as an unknown `-`. `src/bin/top.mjs` and `src/bin/files.mjs` strip
    * theirs the same way; `src/bin/term.mjs` is where the convention comes from. */
   let naivePairing = false;
+  let windowCap = 0;
   let noCensus = false;
   let learn = false;
   let wantPid = 0;
@@ -777,6 +701,26 @@ export function run(env) {
       if (arg === "--") { endOfOptions = true; rest.push(arg); continue; }
       if (arg === "--naive-pairing") { naivePairing = true; continue; }
       if (arg === "--no-census") { noCensus = true; continue; }
+      /* `--window N` NARROWS THIS READER'S OWN WINDOW TO THE NEWEST N RECORDS OF EACH READING.
+       * A DECLARED CONTROL FLAG AND NOT A FEATURE: a process cannot ask `/dev/trace` for a
+       * different limit, so this is the only way a reader can be put at a window's EDGE on demand.
+       *
+       * IT EXISTS BECAUSE WIDENING THE REAL WINDOW MADE THE ORPHAN PROOFS NON-DETERMINISTIC. An
+       * orphan exit needs a LOST enter, which needs more records between two captures than the
+       * window holds; at 693 a quiet desktop never gets there, so `--negative naive-pairing`
+       * reported PROVING NOTHING over a tree the control had correctly altered (352). The clauses
+       * had been passing on how busy the desktop happened to be. Now they do not. */
+      if (arg === "--window") {
+        const n = std.wholeNumber(argv[i + 1]);
+        if (n === null || n < 2) {
+          return {
+            exit: std.complain(env, NAME, null, "--window wants 2 or more", std.EXIT_USAGE),
+          };
+        }
+        windowCap = n;
+        i += 1;
+        continue;
+      }
       /* `--learn` IS A VIEW AND NOT A VERBOSITY. It adds the lesson band and the observer's own
        * figures; without it this window is an inspector and says nothing a reader did not ask
        * about. The default is the TOOL, which is the owner's split. */
@@ -822,7 +766,14 @@ export function run(env) {
        THIRD loss beside the ring's `dropped` and the reader's `missed`, and is counted for the same
        reason both of those are. `captureCalls` is the running cost of keeping the history whole;
        `stepCalls` stays 0 however long a reader browses. */
-    history: 0, appended: 0, windowRecords: 0, trimmed: 0, captureCalls: 0, scrubs: 0,
+    /* `windowRecordsOffered` IS WHAT `/dev/trace` HANDED OVER AND `windowRecords` WHAT THIS READER
+       KEPT. The two differ only under `--window`, and both are published because the narrowing is
+       a control: a clause about the KERNEL's render limit must read the offered figure, or it is a
+       page asserting a bound against a cap the page itself chose. */
+    history: 0, appended: 0, windowRecords: 0, windowRecordsOffered: 0,
+    trimmed: 0, cursorTrimmed: 0,
+    historyOldestSeq: -1, windowOldestSeq: -1,
+    captureCalls: 0, scrubs: 0,
     records: 0, enters: 0, shown: 0, written: 0,
     dropped: 0, missed: 0, mine: 0, minePct: 0, undersized: 0,
     orphanExits: 0, orphansDated: 0, inflight: 0, spanMs: 0,
@@ -864,7 +815,7 @@ export function run(env) {
     wheels: 0, wheelsCoalesced: 0, wheelPages: 0, wheelsOnSteps: 0, wheelsOnLesson: 0,
     clampTop: 0, clampEnd: 0, filterPid: wantPid,
     /* WHICH WORLD THIS RUN IS IN, so a control that forgot its flag cannot read as a pass. */
-    naivePairing, noCensus, learn,
+    naivePairing, noCensus, learn, windowCap,
     selfPid: env.pid,
   };
 
@@ -1170,7 +1121,21 @@ export function run(env) {
     spent += 3;
     if (typeof text === "number") return text;
 
-    const parsed = parseTrace(text);
+    const parsedFull = parseTrace(text);
+    /* THE NARROWED READING, under `--window` only. Dropping the OLDEST rows is exactly what a
+     * narrower render limit does, so the pairing sees a genuine wrap: the surviving oldest row is
+     * an exit whose enter this reader never had.
+     *
+     * IT LANDS ON AN EXIT, AND THAT IS THE FLAG'S WHOLE JOB RATHER THAN A TIDY-UP. A slice at a
+     * fixed offset lands on an enter or an exit by PARITY, so a cap that only counted records
+     * produced an orphan on some readings and not others — the probe's own fixture had exactly
+     * that bug, passing at a 256-record limit and measuring `0 orphan exit(s)` at 693. An edge
+     * this reader cannot be sure is an edge is not a control. */
+    let parsed = parsedFull;
+    if (windowCap && parsedFull.rows.length > windowCap) {
+      const rows = parsedFull.rows.slice(parsedFull.rows.length - windowCap);
+      parsed = { ...parsedFull, rows: rows[0] && rows[0].kind === "enter" ? rows.slice(1) : rows };
+    }
     traceHead = parsed.head;
 
     /* **THE HISTORY GROWS; A READING DOES NOT REPLACE IT.** The owner's ask is to scroll "all the
@@ -1188,12 +1153,39 @@ export function run(env) {
     records = first ? parsed.rows : records.concat(fresh);
     if (records.length > HISTORY_MAX) {
       const drop = records.length - HISTORY_MAX;
+      /* THE READER'S WINDOW IS ANCHORED BY IDENTITY AND NOT BY INDEX, and this is the trim's whole
+       * difficulty. A trim renumbers every record under the cursor, so `step - drop` is correct
+       * only while the cursor's OWN record survives and answers 0 — the OLDEST record — when it
+       * does not: a silent jump to a different call, which is the live version's defect arriving
+       * through a new door a second time.
+       *
+       * AND THE SCROLL CANNOT BE CORRECTED BY THE SAME NUMBER. `scroll` is a position in the
+       * VISIBLE list, and under `--pid` or a drill-down the number of VISIBLE rows trimmed is not
+       * `drop` — it is however many of the dropped records belonged to that process, which is any
+       * value from 0 to `drop`. Subtracting `drop` there would slide the viewport by up to a
+       * screenful while the cursor stayed put.
+       *
+       * So both are restored from identity: the cursor from its `seq`, and the viewport from the
+       * SCREEN ROW the cursor occupied, which is the thing a reader is actually looking at. */
+      const anchorSeq = records[step] ? records[step].seq : -1;
+      const atBefore = visible().indexOf(step);
+      const heldRow = atBefore >= 0 ? atBefore - Math.round(scroll / ROW_H) : -1;
       records = records.slice(drop);
       account.trimmed += drop;
-      /* THE CURSOR FOLLOWS THE TRIM, because the records under it moved: without this, a reader's
-       * step would silently become a different record — the live version's defect arriving through
-       * a new door. */
-      step = Math.max(0, step - drop);
+      const found = anchorSeq >= 0 ? records.findIndex((r) => r.seq === anchorSeq) : -1;
+      if (found >= 0) {
+        step = found;
+        const atAfter = visible().indexOf(step);
+        if (atAfter >= 0 && heldRow >= 0) setScroll(clamp((atAfter - heldRow) * ROW_H));
+        else if (atAfter >= 0) ensureVisible(atAfter);
+      } else {
+        /* THE ONE CASE THAT CANNOT BE PRESERVED: the cursor's own record was trimmed. It is
+         * COUNTED and never silently absorbed — a reader whose step moved because the history
+         * outran them is owed that fact, and `cursorTrimmed` is what a clause asserts on. */
+        account.cursorTrimmed += 1;
+        step = 0;
+        setScroll(0);
+      }
     }
     account.appended = fresh.length;
     account.history = records.length;
@@ -1205,6 +1197,7 @@ export function run(env) {
     account.records = records.length;
     account.enters = records.filter((r) => r.kind === "enter").length;
     account.windowRecords = parsed.rows.length;
+    account.windowRecordsOffered = parsedFull.rows.length;
     account.shown = Number(traceHead.shown || 0);
     account.written = Number(traceHead.written || 0);
     account.dropped = Number(traceHead.dropped || 0);
@@ -1215,6 +1208,17 @@ export function run(env) {
     account.mine = records.filter((r) => r.pid === env.pid).length;
     account.minePct = records.length ? (account.mine / records.length) * 100 : 0;
     account.spanMs = records.length ? records[records.length - 1].t - records[0].t : 0;
+    /* THE TWO OLDEST `seq`s: THE HISTORY'S AND THIS READING'S. They are what tell APPENDING from
+     * REPLACING without needing anything to have been lost. A replacing reader's history begins
+     * where its last reading begins, always; an appending one keeps records the window has since
+     * scrolled past, so `historyOldestSeq <= windowOldestSeq` — equal while the window still holds
+     * everything, strictly less once it does not.
+     *
+     * The clause this replaces asserted `history > windowRecords`, which REQUIRES records to have
+     * scrolled out, so widening the window to stop losing them turned it red. A clause that can
+     * only pass while the thing it is about is going wrong is a clause about the wrong thing. */
+    account.historyOldestSeq = records.length ? records[0].seq : -1;
+    account.windowOldestSeq = parsed.rows.length ? parsed.rows[0].seq : -1;
 
     /* `missed` — THE LOSS THE RING CANNOT SEE. The window is contiguous, so a gap can only be
      * between two snapshots: the oldest record of this one minus one past the newest of the last.
@@ -1378,6 +1382,25 @@ export function run(env) {
       op: DL_FILL_RECT, a0: px(PAD), a1: px(trackY), a2: px(trackW), a3: px(trackH),
       a4: TRACK_FILL,
     });
+    /* ── THE FOCUSED PROCESS'S OWN RECORDS, AS TICKS ────────────────────────────────────────
+     * WHERE IN THE HISTORY DID THIS PROCESS RUN? The step list cannot answer it: the list is one
+     * screenful of rows and the history is up to `HISTORY_MAX` records, so a process that was busy
+     * early and idle since looks identical to one that has only just started. On the track it is
+     * one glance.
+     *
+     * DRAWN BEFORE THE REFUSAL TICKS, so a failure is never hidden behind its own process's mark —
+     * the ticks share a track and the later fill wins. Same `xOfStep` as the thumb and the
+     * refusals, so a tick cannot sit where a press would not land. */
+    const litPid = mode === "process" ? intoPid : filterPid;
+    if (litPid) {
+      for (let i = 0; i < records.length; i += 1) {
+        if (records[i].pid !== litPid) continue;
+        ops.push({
+          op: DL_FILL_RECT, a0: px(XRAY_METRICS.xOfStep(i, records.length, tableW)),
+          a1: px(trackY), a2: Math.max(1, px(1)), a3: px(trackH), a4: INSIDE_INK,
+        });
+      }
+    }
     for (let i = 0; i < records.length; i += 1) {
       const r = records[i];
       if (r.kind !== "exit" || r.r0 >= 0) continue;

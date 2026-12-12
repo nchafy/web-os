@@ -3613,27 +3613,60 @@ are quoted only as ratios at equal area — see 266.
     first file still landed` beside it — the positive control that tells a reported refusal from a
     frame that died on file one.
 
-352. **READING `/dev/trace` IS A WINDOW OF 256 RECORDS OUT OF 524,288, AND 256 RECORDS IS 128
-    *COMPLETE* CALLS BUT NOT A BOUND ON ROWS.** `TRACE_RENDER_LIMIT` is 256
-    (`src/kernel/devfs.mjs`) and the ring holds 524,288 (`TRACE_FLOOR_BYTES / TRACE_RECORD_BYTES`),
-    so one read shows **0.049%** of what the ring has. Two records per syscall makes 128 complete
-    calls — but **the window's edge splits pairs**: an exit whose enter was overwritten and an enter
-    whose exit has not happened yet are each one row from one record, so a window of N records
-    carries between N/2 and N rows. Measured on a real desktop through `www/m32.html`: **256
-    records, 130 rows, 3 enters lost, 3 in flight**, which turned a clause written as
+352. **READING `/dev/trace` IS A WINDOW, AND THE WINDOW'S SIZE IS THE LARGEST THAT FITS ONE REPLY —
+    DERIVED, NOT CHOSEN. N RECORDS IS N/2 *COMPLETE* CALLS BUT NOT A BOUND ON ROWS.**
+    The ring holds 524,288 (`TRACE_FLOOR_BYTES / TRACE_RECORD_BYTES`) and one read cannot carry
+    them, so `TRACE_RENDER_LIMIT` (`src/kernel/devfs.mjs`) caps it. Two records per syscall makes
+    N/2 complete calls — but **the window's edge splits pairs**: an exit whose enter was overwritten
+    and an enter whose exit has not happened yet are each one row from one record, so a window of N
+    records carries between N/2 and N rows. Measured on a real desktop through `www/m32.html`:
+    **256 records, 130 rows, 3 enters lost, 3 in flight**, which turned a clause written as
     `windowCalls <= 128` red. The honest bound is `rows <= records`.
-    **AND 256 IS 34.6% OF WHAT ONE REPLY CAN CARRY**: the worst-case rendered row is 88 B (every
-    field at its type's width, the longest syscall name, and a timestamp bounded at a month of
-    uptime), so 740 rows fit `MAX_INLINE`. Raising the limit is a free 2.9×, measured by
-    `bench/m32-xray/probe.mjs` and deliberately unspent — it is a shared constant two of M3's
-    proofs read. `MILESTONES.md` §M32 carries it as owed.
+    **THE LIMIT WAS 256 AND IS NOW DERIVED FROM `MAX_INLINE`, WHICH THIS ENTRY RECORDED AS OWED AND
+    IS THE CORRECTION.** 256 was a round number using about a third of the reply; the cost was a
+    reader's, and only a reader's — see 353. It is now
+    `(MAX_INLINE - TRACE_HEAD_MAX) / TRACE_ROW_MAX`, where `TRACE_ROW_MAX` is a worst-case row the
+    renderer BUILDS from its own field list. **693 records, 94 B/row, 346 complete calls: 2.7× the
+    old window at 93.6% of the reply.**
+    **WIDENING THE WINDOW IS THE ONLY FIX FOR 353 THAT COSTS NO SYSCALLS** — it is more bytes in a
+    read a reader already pays for, where sampling faster adds calls of the observer's own to the
+    trace it is reading (`src/bin/xray.mjs`' census measures that share).
+    **AND A ROW BOUND MUST BE BUILT, NOT ADDED UP: TWO DERIVATIONS OF IT WERE WRONG BEFORE ONE WAS
+    RIGHT.** Summing eight guessed field widths came out 6 B short — `t` is `toFixed(3)` on a month
+    of uptime, 14 B and not the 10 a glance suggests — giving a limit **7.3% past `MAX_INLINE`**.
+    Bounding `nr` and `pid` by the highest syscall number and process id that exist TODAY came out
+    2 B short: right about this system, wrong about the record. Every field is bounded by its
+    record type now. **Both were caught by `bench/m32-xray/probe.mjs`, which constructs its own
+    worst row and does not import the kernel's**, and the clause that keeps them independent is
+    `the kernel's own row bound is not narrower than this measurement`.
+    **WIDENING IT BROKE TWO NEGATIVE CONTROLS, AND THAT IS THE PRICE OF A WINDOW NOTHING CAN
+    OUTRUN.** The orphan clauses were about a window's EDGE, and they had been reaching one by
+    accident: a 256-record window on a live desktop wrapped between captures, so an exit whose
+    enter was gone was always there to be found. At 693 a quiet desktop never gets there.
+    `scripts/check.py --negative naive-pairing` then reported *"it HELD under this control"* over a
+    tree the control had correctly altered, and `bench/m32-xray/probe.mjs`'s own fixture measured
+    `0 orphan exit(s)` — it had been dropping one rendered row to land on an exit, which is only
+    right while `records - limit` is even. **An edge a reader reaches by luck is not a control**, so
+    both ends now ASK for one: the probe lands on an exit by testing the row, and `xray --window N`
+    is a declared control flag that narrows the READER's own window and lands it on an exit too.
+    `www/m32.html` passes `--window 120` in every world, because a control can only move a clause
+    the base world states for a real reason.
 
 353. **A TRACE READER LOSES RECORDS THE RING NEVER DROPPED, AND `dropped` CANNOT SEE IT.**
     `TraceRing.dropped` is derived from how far the ring has lapped, so it counts records the RING
     overwrote. A reader that samples slower than its window is wide loses records the ring still
     holds — measured in `bench/m32-xray/probe.mjs`: **256 records missed between two reads while
-    `dropped` read 0**. The only thing that closes it is `seq`, which is monotonic and survives the
+    `dropped` read 0**, at the 256-record window of the time; 352's widening reduces the rate and
+    removes none of the mechanism, because a window of any size can be outrun. The only thing that closes it is `seq`, which is monotonic and survives the
     wrap, so the gap is `thisWindow.oldest.seq - (lastSeen.seq + 1)`.
+    **AND THE LOSS LINE OWES BOTH DIRECTIONS, EACH ASSERTED WHERE ITS WORLD EXISTS.** The page's
+    clause was *"no loss is reported when nothing was lost"* — a disjunction that a reader at an
+    edge satisfies by its FIRST term, so it stopped asserting anything the moment `www/m32.html`
+    started passing `--window`. The silent half is now `bench/m32-xray/drive.py`'s, over the BARE
+    URL where nothing is lost, and the loud half is the page's, where records provably were. **The
+    loud direction had no clause at all before**, and `www/m32.html`'s own reading of the census was
+    two captures stale: it took the FIRST line drawn and not the newest, which is the paint from
+    before any loss could have happened.
     **THEY ARE TWO DIFFERENT LOSSES AND A VIEW OWES BOTH.** `src/bin/xray.mjs`' census publishes
     `ring dropped` and `I missed` as separate figures for that reason, and
     `scripts/check.py --negative no-census` is the world that publishes neither — which is

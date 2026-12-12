@@ -38,7 +38,11 @@ KEYS
                    moves the mark
   drag             a press or a drag on the TIMELINE BAR scrubs: the bar spans the whole history,
                    left is the oldest record it holds and right the newest it has seen, and the
-                   mark on it is where you are
+                   mark on it is where you are. Ticks on the bar are refusals; when you are inside
+                   a process or filtered to one, its own records are ticked too, so you can see
+                   WHERE in the history that process ran. Your place on the bar survives the
+                   history growing and being trimmed: the cursor is held by record, not by
+                   position, and the rows under it stay where they were
   wheel            over the step list, scrolls it; over the bottom band, scrolls the lesson
 
 THE COLUMNS
@@ -52,7 +56,9 @@ THE COLUMNS
            is named only where the ABI fixes its meaning: `open`'s first is a pointer into the
            shared buffer, so nothing is said rather than printing a number with no referent.
   RESULT   what came back. A refusal is BY NAME — EROFS, ENOENT — from the ABI's own table, whose
-           numbers are WASI preview1's and not Linux's. "..." means it has not returned yet.
+           numbers are WASI preview1's and not Linux's. "in call" means no exit record for that
+           call is in the window: it is still running, or its exit was one of the lost. It read
+           "..." until that collided with the ellipsis a clipped cell ends in.
   us       microseconds between enter and return. An em dash means NOT MEASURED, which is not
            zero.
 
@@ -136,10 +142,10 @@ NEGATIVE CONTROLS, which are flags and not modes
                     having its figure withheld — which draws it as a 0.0 us call. Measured as the
                     naive reading's real output in bench/m32-xray/probe.mjs.
   --no-census       the census line is not drawn at all. That is D7's own control: a trace view
-                    that quietly loses records shows a clean picture of a broken system. The loss
-                    SEMANTICS are scored where a reader can be driven past its own window on
-                    demand — bench/m32-xray/probe.mjs, which measures 256 records missed while the
-                    ring's own `dropped` reads 0.
+                    that quietly loses records shows a clean picture of a broken system.
+  --window N        keep only the newest N records of each reading, which puts this reader at a
+                    window's edge on demand — the only route to one, since a process cannot ask
+                    /dev/trace for a narrower limit. Without it the orphan rows above are luck.
 
 WHY THIS IS A PROGRAM AND NOT A PAGE
 

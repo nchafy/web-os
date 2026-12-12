@@ -8783,8 +8783,12 @@ _M32_CLAUSES = (
     ("census", "theCensusNamesTheObserversShare", "the drawn census names the observer's share"),
     ("census", "theCensusNamesTheObserversCost", "the drawn census names what capturing cost"),
     ("census", "theCensusSaysSteppingIsFree", "and says that stepping costs nothing"),
-    ("census", "noLossIsReportedWhenNothingWasLost",
-     "and reports no loss on a run that lost nothing"),
+    ("census", "theReadingWasNarrowedOnPurpose",
+     "the reading really was narrowed to a window's edge"),
+    ("census", "theReadingReallyLostRecords",
+     "records really did go past between two captures"),
+    ("census", "theLossLineSaysSoWhenRecordsWereLost",
+     "and the loss line SAYS SO, in as many words"),
     ("census", "noOrphanIsEverGivenADuration", "no orphan exit is ever given a duration"),
     # PROOF 2: the steps — "human readable" and "step by step", as clauses.
     ("steps", "aStepIsARecordAndTheCursorIsOnOne", "a step is a record and the cursor is on one"),
@@ -8882,7 +8886,8 @@ M32_SHAPE = {
 _M32_ACCOUNT_KEYS = (
     "records", "enters", "mine", "minePct", "snapshots", "snapshotCalls", "stepCalls",
     "step", "steps", "seqAtStep", "pidAtStep", "insideAtStep", "mode", "intoPid", "procs",
-    "history", "appended", "windowRecords", "trimmed", "captureCalls", "scrubs", "learn",
+    "history", "appended", "windowRecords", "windowRecordsOffered", "windowCap", "trimmed",
+    "captureCalls", "scrubs", "learn",
     "openedAtStep",
     "lessonsErrno",
     "lessons", "lessonCalls", "lessonsBad", "lessonsDir",
@@ -8906,11 +8911,16 @@ _M32_ACCOUNT_KEYS = (
 #: where they can be produced on demand: `bench/m32-xray/probe.mjs` drives a reader past its own
 #: window (256 records missed while `dropped` reads 0) and an undersized ring (1,952 dropped). A
 #: browser clause that waited for a busy desktop to drop a record would be a flake, not a gate.
+#: **AND IT GREW TO FIVE WHEN THE PAGE STARTED READING AT AN EDGE.** `www/m32.html` now passes
+#: `--window 120` in every world, so the reading always loses records and the loss line always has
+#: something to say. Suppressing the census therefore hides a loss that DID happen, which is D7's
+#: own sentence rather than an extra casualty, and the fifth label is the one that says so.
 _NO_CENSUS_FAILS = (
     "the census is DRAWN and not merely accounted",
     "the drawn census names the observer's share",
     "the drawn census names what capturing cost",
     "and says that stepping costs nothing",
+    "and the loss line SAYS SO, in as many words",
     "the page's own verdict is ok",
 )
 
@@ -12453,12 +12463,16 @@ CONTROLS: Dict[str, NegativeControl] = {
             "SCORED ON `orphansDated` AND NOT ON `orphanExits`, which is the whole of why there "
             "are two counters: an orphan EXISTS in both worlds and only one of them dates it. A "
             "clause reading `orphanExits` could not tell the worlds apart.\n"
-            "IT NEEDS A WRAPPED WINDOW TO HAVE ANYTHING TO MISDATE, and a quiet desktop may carry "
-            "no orphan — so the page publishes the clause in EVERY world and records a note when "
-            "the world was unavailable. Measured on this page: the desktop is busy enough that an "
-            "orphan is present and the clause turns. `bench/m32-xray/probe.mjs` produces the world "
-            "deterministically, over 400 calls and a forced wrap, which is where the arithmetic "
-            "belongs.\n"
+            "IT NEEDS A WRAPPED WINDOW TO HAVE ANYTHING TO MISDATE, AND THAT WINDOW IS NOW ASKED "
+            "FOR RATHER THAN WAITED FOR. It used to rest on the desktop being busy: the page "
+            "published the clause in every world and noted when no orphan turned up. Widening the "
+            "render limit to 693 records (352) made the quiet case the normal one, and this "
+            "control went from turning a clause to reporting `it HELD under this control` — "
+            "proving nothing over a tree it had correctly altered. So `--window 24` is passed in "
+            "BOTH worlds at 120 records and lands the reader on an exit, which makes the orphan "
+            "structural; "
+            "`the reading really was narrowed to a window's edge` is the clause that refuses to "
+            "let the cap quietly do nothing.\n"
             "WHAT MUST HOLD: everything else. The census still reports both losses, the corpus "
             "still loads, the window still draws. Measured: 46 of 47.",
         serve_kwargs={},

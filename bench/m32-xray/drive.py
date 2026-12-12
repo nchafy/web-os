@@ -41,22 +41,28 @@ CONTROLS = {
     # AND BE DISPLAYED — a trace view that silently drops records shows a clean picture of a broken
     # system" (MILESTONES.md §D7).
     #
-    # **IT NAMED THE TWO LOSS CLAUSES AND THEY ARE NOT WHAT THIS WORLD MOVES ANY MORE.** The loss
-    # line is silent on a run that lost nothing, which is the correct picture and not a missing
-    # figure, so the browser proof asserts the OBSERVER figures and the ABSENCE of a warning — and
-    # the loss semantics are scored in `bench/m32-xray/probe.mjs`, where a reader can be driven past
-    # its own window on demand. A stale declaration here is caught rather than tolerated: the run
-    # reported BROKEN DECLARATION and exited 4.
+    # **IT NAMED THE TWO LOSS CLAUSES AND THEN THE WRONG THREE.** The declaration has been wrong
+    # twice, each time because the page's own reading of loss changed under it, and each time the
+    # run caught it rather than tolerating it — BROKEN DECLARATION, exit 4.
+    #
+    # It first named the loss figures, which stopped being this world's business when the loss line
+    # went silent on a run that lost nothing. It then named four clauses, which was right only while
+    # the page lost nothing: `www/m32.html` now passes `--window 120` in every world, so the proofs
+    # reader always loses records, the loss line always has something to say, and suppressing the
+    # census HIDES A LOSS THAT HAPPENED. That is D7's own sentence rather than an extra casualty,
+    # so the fifth clause belongs in the set.
     "no-census": {
         "census.theCensusIsDrawn",
         "census.theCensusNamesTheObserversShare",
         "census.theCensusNamesTheObserversCost",
         "census.theCensusSaysSteppingIsFree",
+        "census.theLossLineSaysSoWhenRecordsWereLost",
     },
     # The naive pairing, which dates an orphan from the window's own start stamp and so draws it as
-    # a 0.0 us call. IT NEEDS A WRAPPED WINDOW to have anything to move, which a quiet page may not
-    # produce — so the page declares the clause conditional and this control is scored as
-    # "moved its set OR recorded why it could not", with the note printed either way.
+    # a 0.0 us call. IT NEEDS A WRAPPED WINDOW to have anything to move, AND THAT WINDOW IS NOW
+    # ASKED FOR: `--window 120` puts the proofs reader at an edge and lands it on an exit, so the
+    # orphan is structural. It used to rest on the desktop being busy, which stopped being true when
+    # the render limit was widened to 693 records (352).
     "naive": {
         "census.noOrphanIsEverGivenADuration",
     },
@@ -436,6 +442,13 @@ def gestures(page, port):
         "theStepListDrawsSentencesAndNotColumns":
             "calls " in joined(first) and " returns" in joined(first),
         "theStepListIsHeaded": "OPERATION" in joined(first),
+        # **THE LOSS LINE'S SILENT HALF, AND THIS IS THE ONLY PLACE IT EXISTS.** The bare URL is
+        # `www/shell.mjs`'s spawn, with no `--window`, so the reader is not at an edge and nothing
+        # is lost -- and the banner MUST be absent. `www/m32.html` asserts the opposite direction,
+        # because it passes `--window 120` in every world so that the orphan clauses have an orphan
+        # to be about (352). One page cannot hold both halves: a reader either lost records or did
+        # not, and the clause that matters is the one whose world the run is in.
+        "theLossLineIsSilentWhenNothingWasLost": "RECORDS LOST" not in joined(first),
         "theProcessPaneNamesTheStep": "PROCESSES AT STEP" in joined(first),
         "aPressMovesTheCursorWithoutBreakingTheWindow": at_press[1] > 0,
         # LEFT GOES BACK ONE STEP AND RIGHT RETURNS, which is two clauses because a key that moved
