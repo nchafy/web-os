@@ -21,18 +21,28 @@ AUTHORED = [
 #: Directories whose markdown is a verbatim artifact kept as evidence, never authored prose.
 VERBATIM = ('docs/designs', 'docs/research', 'src/doc')
 
-#: A markdown file that is NOT authored prose, with the reason. An entry here MUST carry a reason
-#: a reader can disagree with, because the whole value of the coverage test above is that leaving
-#: the gate becomes a reviewable diff instead of an omission nobody made.
+#: A markdown file that is NOT authored prose: a point-in-time artifact superseded by the thing
+#: that got built, the class CLAUDE.md's "Path conventions in the docs" tells a reader not to go
+#: looking in. Same treatment as docs/designs/ and docs/research/.
+#:
+#: Each row carries a GUARD, not only a reason. The premise of every exclusion here is that
+#: CLAUDE.md routes no reader to the file — it is in neither the onboarding table nor the map —
+#: and `guard_exclusions` asserts exactly that, so adding one of these to the onboarding table
+#: turns the exclusion RED and demands reclassification. The model is `UNFETCHED` in
+#: `scripts/publish.py`, where an allowance refuses the assembly once its capability returns.
+#: Without the guard this dict is a KNOWN_RED with better manners: an entry that goes on printing
+#: a reason after the reason stops being true, which is P16 one level up.
 NOT_AUTHORED = {
-    'docs/PLAN-SHELL.md': 'a point-in-time plan, not normative. It describes a pre-D43 tree — '
-                          'its `src/wm/desktop.mjs` was deleted by 860e26c, which merged the '
-                          'desktop onto the file manager grid (320) — and CLAUDE.md lists it in '
-                          'neither the onboarding table nor the map. Same class as docs/designs/',
-    'docs/PRD-SHELL.md': 'a product requirements doc, not normative, and absent from CLAUDE.md. '
-                         'Its `www/m7-m10.html` is page-RANGE shorthand for four files and was '
-                         'never a filename, so the path regex is reading prose',
+    'docs/PLAN-SHELL.md': 'a superseded plan. It describes a pre-D43 tree — its '
+                          '`src/wm/desktop.mjs` was deleted by 860e26c, which merged the desktop '
+                          'onto the file manager grid (320)',
+    'docs/PRD-SHELL.md': 'a product requirements doc. Its `www/m7-m10.html` is page-RANGE '
+                         'shorthand for four files and was never a filename, so the path regex '
+                         'is reading prose rather than finding a defect',
 }
+
+#: Where CLAUDE.md routes a reader. An excluded doc named here has stopped being an artifact.
+ROUTER = 'CLAUDE.md'
 
 #: Referenced on purpose, not built yet. MILESTONES.md says which milestone owes each.
 OWED = set()
@@ -64,6 +74,16 @@ def discover(root):
             if name.endswith('.md'):
                 found.append(os.path.join(rel, name).replace(os.sep, '/').lstrip('./'))
     return sorted(found)
+
+
+def guard_exclusions(router_text, excluded):
+    """Refuse an exclusion whose premise has stopped holding.
+
+    An excluded doc is excused because CLAUDE.md routes nobody to it. The moment CLAUDE.md names
+    it, that is false, and the exclusion must go red rather than keep printing a reason that has
+    become untrue. Returns the rows whose guard has failed.
+    """
+    return sorted(d for d in excluded if d in router_text)
 
 
 def scan(authored, mutate=None):
@@ -110,6 +130,7 @@ def main() -> int:
     broken, checked, missing_docs, sibling = scan(AUTHORED)
     unguarded = [d for d in discover(root)
                  if d not in AUTHORED and d not in NOT_AUTHORED]
+    stale = guard_exclusions(open(ROUTER).read(), NOT_AUTHORED)
 
     for doc in missing_docs:
         print(f"  MISSING DOC  {doc}")
@@ -117,6 +138,8 @@ def main() -> int:
         print(f"  BROKEN       {doc} -> {target}")
     for doc in unguarded:
         print(f"  UNGUARDED    {doc} is authored prose and no gate reads it")
+    for doc in stale:
+        print(f"  STALE EXCUSE {doc} is excluded for not being in {ROUTER}, which now names it")
 
     print(f"checked {checked} path references across {len(AUTHORED)} authored docs")
     if OWED:
@@ -128,9 +151,9 @@ def main() -> int:
         here = os.path.isdir(os.path.join(parent, 'webxp'))
         state = 'present' if here else 'NOT CLONED — see CLAUDE.md, Path conventions'
         print(f"sibling repo refs: {len(sibling)} into ../webxp ({state})")
-    if broken or missing_docs or unguarded:
+    if broken or missing_docs or unguarded or stale:
         print(f"FAIL: {len(broken)} broken, {len(missing_docs)} missing, "
-              f"{len(unguarded)} unguarded")
+              f"{len(unguarded)} unguarded, {len(stale)} stale excuse(s)")
         return 1
     print("ok")
     return 0
@@ -145,6 +168,7 @@ MUTANTS = [
      lambda doc, text: text + '\n\nSee `docs/THIS-FILE-DOES-NOT-EXIST.md` for more.\n'),
     ('a doc listed in AUTHORED that is not on disk', 'MISSING DOC', None),
     ('an authored doc that no gate reads', 'UNGUARDED', None),
+    ('an exclusion whose premise has stopped holding', 'STALE EXCUSE', None),
 ]
 
 
@@ -176,6 +200,15 @@ def prove_failure(root):
     print(f"  {'ok  ' if ok else 'MISS'}  {MUTANTS[2][0]} -> {MUTANTS[2][1]} ({unguarded})")
     if not ok:
         missed.append(MUTANTS[2][0])
+
+    # The router is asked for ONE excluded doc, so the mutant proves the guard reads the premise
+    # rather than merely finding some string. A guard with no mutant is this file's own P16.
+    watched = sorted(NOT_AUTHORED)[0]
+    stale = guard_exclusions(f"| 9 | `{watched}` | a row that now routes a reader |", NOT_AUTHORED)
+    ok = stale == [watched]
+    print(f"  {'ok  ' if ok else 'MISS'}  {MUTANTS[3][0]} -> {MUTANTS[3][1]} ({stale})")
+    if not ok:
+        missed.append(MUTANTS[3][0])
 
     if missed:
         print(f"PROOF FAILED: {len(missed)} of {len(MUTANTS)} mutants went undetected")
