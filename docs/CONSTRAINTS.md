@@ -3775,8 +3775,16 @@ are quoted only as ratios at equal area — see 266.
     nothing carries a build id, so neither the preflight nor `mountProvider` can refuse a mixed
     read. Until something does, a reader who loads during a deploy may get a page that cannot link
     its own modules, and the only mitigation available is a reload.
-    **WHAT IS NOT YET KNOWN**, labelled rather than guessed: whether the three `WROLE_DESKTOP`
-    failures are the same cause as the module mismatch. They are deploy-correlated and the mismatch
-    proves mixing happens, but a failing boot with `report.retries` read off it has not been
-    captured — 12 boots after the deploy settled produced none. Non-zero retries with EIO would mean
-    the retry fired and was not enough; zero would mean the cause was never a transport failure.
+    **"DEPLOY-CORRELATED" IS AS FAR AS THE EVIDENCE GOES, AND A LATER RUN NARROWED IT FURTHER.**
+    25 boots started immediately AFTER a deploy was confirmed live — `curl` for a string only the new
+    build carries — came back **25 of 25 clean, max 2.36 s**. So the window is not "after a deploy"
+    but narrower than the time it takes to confirm one landed, and the two runs that failed had begun
+    while propagation was still in flight. 37 consecutive clean boots now stand on the settled
+    deployment.
+    **WHAT IS NOT KNOWN**, labelled rather than guessed: whether the three `WROLE_DESKTOP` failures
+    share the module mismatch's cause. The mismatch PROVES mixing happens; it does not prove mixing
+    is what refused those mounts. A failing boot with `report.retries` read off it has not been
+    captured, because no failure has recurred in 37 boots. Non-zero retries with EIO would mean the
+    retry fired and was not enough; zero would mean the cause was never a transport failure.
+    **A rate taken in the minutes after a deploy is an upper bound on the worst moment**, which is
+    357's own lesson arriving a second time in the same subject.

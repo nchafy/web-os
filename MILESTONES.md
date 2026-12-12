@@ -4159,10 +4159,13 @@ failure fell inside the window just after a deploy, and 30 boots then 12 boots l
 state, which is why the rate did not move.
 
 **What is owed, and it is now a different question.** Not "how often does the origin blip" but
-"what does the OS do while a deploy is in flight". The reading that would settle it is a failing boot
-captured during a deploy window with `report.retries` read off it: non-zero retries with EIO means
-the retry fired and was not enough; zero retries means the cause was never a transport failure. 12
-boots after the deploy settled produced no failure to read, so that capture is still owed.
+"what does the OS do while a deploy is in flight". **37 consecutive clean boots now stand on the
+settled deployment** — 12 after one deploy, then 25 started once a `curl` for a string only the new
+build carries confirmed the next was live, max 2.36 s. So the failure window is narrower than the
+time it takes to confirm a deploy landed, and both failing runs had begun while propagation was in
+flight. The capture still owed is a FAILING boot with `report.retries` read off it: non-zero retries
+with EIO would mean the retry fired and was not enough, zero would mean the cause was never a
+transport failure. None has recurred in those 37, so there has been nothing to read.
 
 The suite still has no Range-ignoring world and no policy-free world:
 `scripts/check.py`'s per-server `Recording` subclass and `Control.serve_kwargs` are the machinery,
