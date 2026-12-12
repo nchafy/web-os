@@ -736,6 +736,9 @@ scripts/check.py --list              # the registered checks and their floors
 scripts/check.py --controls          # what negative controls exist and what each proves
 scripts/check.py --only <name>       # one check, with a fresh browser
 scripts/check.py --negative <name>   # one control's world
+scripts/check.py --negative refusal-counter-undeclared  # the arm that counts a refused file tests
+                                     # an identifier no scope declares, so reporting ONE
+                                     # refusal PANICS the kernel. Moves exactly two (351)
 scripts/check.py --negative worker-unmeasured   # ONE worker fault drawn as THREE missing
                                      # capabilities. This control cannot assert the refusal — an
                                      # UNMEASURABLE check may name no labels — so its partner is
@@ -760,6 +763,10 @@ node bench/m19a-seed/probe.mjs       # the seed gate, scored against six mount w
 node bench/m21-bin/probe.mjs         # can a delete-to-Bin survive a torn journal? (309, 310)
 node bench/m21-abi/probe.mjs         # `utimes` and `realpath`, every refusal asserted separately
 node bench/m23-blit/probe.mjs        # `DL_BLIT`'s codec, its five refusals and the payload map
+node bench/m28-upload/probe.mjs      # what does a drop do when one of its files is REFUSED? a
+                                     # real TmpFS and a real mount table under node (351)
+node bench/m28-upload/probe.mjs --control broken-counter   # ...the typo as it shipped, with the
+                                     # subset it moves declared PER CLAUSE
 node bench/range-optional/probe.mjs  # does the filesystem mount from an origin that ignores
                                      # `Range`? Two real `serve.py` origins, all 56 of /usr's
                                      # objects compared BYTE FOR BYTE between them (347)

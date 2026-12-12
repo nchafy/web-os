@@ -934,6 +934,12 @@ class Control:
     #: process that never exits. A served-bytes fixture because there is no product flag for it and
     #: there must not be: a lifetime that races the receiver is not a mode to ship a switch for.
     STAGE_FREED_EARLY = "stage-freed-early"
+    #: M28's second, and it is THE DEFECT AS IT SHIPPED. `82f4e7c` split one refusal counter
+    #: into four and typed `r` for `at`; a module is strict, `deliver`'s loop is not inside a
+    #: `try`, and `handle()` turns a throw into `panic` — so reporting ONE refused file marked
+    #: every live process ST_KDOWN. A served-bytes fixture for `STAGE_FREED_EARLY`'s reason:
+    #: there is no product flag for a typo and there must not be one.
+    REFUSAL_COUNTER_UNDECLARED = "refusal-counter-undeclared"
     #: M29's three, and they are THE OWNER'S OWN THREE SENTENCES restored one at a time — "i can't
     #: edit the existing text. i can only append. it also loads at bottom of file instead of top.
     #: also, we should introduce scrolling." Each is a FLAG `src/bin/editor.mjs` declares, on
@@ -1058,6 +1064,7 @@ CONTROL_RUNS = {
     Control.LEAVES_ITS_TREE: ("leaves-its-tree",),
     Control.ARRANGE_NEEDS_BYTES: ("arrange-needs-bytes",),
     Control.STAGE_FREED_EARLY: ("stage-freed-early",),
+    Control.REFUSAL_COUNTER_UNDECLARED: ("refusal-counter-undeclared",),
     Control.WORKER_UNMEASURED: ("worker-unmeasured",),
 }
 
@@ -8919,6 +8926,8 @@ UPLOAD_LABELS = (
     "the oversized drop landed nothing at all",
     "it is STILL on the desktop after a reload",
     "and a second process still reads its bytes after the reload",
+    "two files of one name: the first lands and the second is refused EINVAL",
+    "...and the kernel survived reporting it",
     "the proof left nothing of its own in the shared session tree",
     "document COOP",
     "document COEP",
@@ -8946,6 +8955,24 @@ _STAGE_FREED_FAILS = (
     "it is STILL on the desktop after a reload",
     "and a second process still reads its bytes after the reload",
 )
+
+
+#: M28's second control: the refusal counter reads an identifier no scope declares.
+#:
+#: THE NEEDLE IS THE LINE THE FIX INTRODUCED, so an edit to that arm makes `_patch_tree` refuse
+#: rather than letting a control that patches nothing report a world it never produced.
+_COUNTER_AT = "else if (at === -ENAMETOOLONG) this.stats.refusedLongName += 1;"
+_COUNTER_R = "else if (r === -ENAMETOOLONG) this.stats.refusedLongName += 1;"
+_COUNTER_UNDECLARED_FAILS = (
+    "two files of one name: the first lands and the second is refused EINVAL",
+    "...and the kernel survived reporting it",
+)
+
+
+def _upload_counter_undeclared(source: pathlib.Path) -> pathlib.Path:
+    """The arm that counts a refused file tests `r`, which no scope declares — so reporting one
+    refused file is a ReferenceError, and `handle()` turns that into a kernel `panic`."""
+    return _patch_tree(source, "src/kernel/hostfiles.mjs", _COUNTER_AT, _COUNTER_R)
 
 
 def _upload_stage_freed_early(source: pathlib.Path) -> pathlib.Path:
@@ -11894,6 +11921,41 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "round to copying it; the gesture otherwise reports success and lands nothing",
             failed=_STAGE_FREED_FAILS,
             held=held_rest(UPLOAD_LABELS, _STAGE_FREED_FAILS),
+        )},
+    ),
+    "refusal-counter-undeclared": NegativeControl(
+        name="refusal-counter-undeclared",
+        why="the SERVED copy of `src/kernel/hostfiles.mjs` tests `r` where it must test `at` in the "
+            "arm that counts a refused file — an identifier no scope declares.\n"
+            "IT IS THE DEFECT AS IT SHIPPED AND NOT A MODEL OF ONE. `82f4e7c` (2026-12-04) split "
+            "one refusal counter into four and typed `r` for `at` in three of them; it sat in "
+            "`main` for a week. A module is strict, so reading an undeclared identifier is a "
+            "ReferenceError; `deliver`'s per-file loop is not inside a `try`; and "
+            "`src/kernel/kernel.mjs`'s `handle()` turns a throw into `panic`, which stores K_PANIC "
+            "and marks EVERY live process ST_KDOWN. So the branch that reports one refused file "
+            "killed the whole kernel.\n"
+            "WHY NOTHING SAW IT. -ENOSPC is the first arm and the only one that never evaluates "
+            "`r`, and every other clause in this check drops files that LAND — so the registered "
+            "suite, its inversion and both engines' gates were green over it. The one gesture that "
+            "reaches another arm is two files of one name, which `#stageOne`'s own docstring names "
+            "as reader-reachable (a Finder search view drags `a/x.txt` and `b/x.txt` as two "
+            "`x.txt`) and which no check made until now.\n"
+            "WHAT MUST BREAK: the duplicate-name clause and its liveness partner, and nothing "
+            "else.\n"
+            "WHAT MUST HOLD, AND IT IS WHAT MAKES THE CONTROL NARROW: every clause BEFORE the "
+            "duplicate gesture, because the panic happens at the end of the run. A control that "
+            "also moved those would mean the fixture had broken the page rather than this arm. "
+            "`bench/m28-upload/probe.mjs --control broken-counter` is the same world under node, "
+            "where the subset it moves is declared per clause.",
+        serve_kwargs={},
+        fixture=None,
+        repo_fixture=_upload_counter_undeclared,
+        expects={"upload": Expect(
+            Outcome.FAIL,
+            why="a refused file must be counted and reported; a kernel that dies reporting it "
+                "takes every running program with it, and the gesture was a reader's own drag",
+            failed=_COUNTER_UNDECLARED_FAILS,
+            held=held_rest(UPLOAD_LABELS, _COUNTER_UNDECLARED_FAILS),
         )},
     ),
     "no-install": NegativeControl(
@@ -21891,6 +21953,14 @@ UPLOAD_EMPTY = "no-extension-and-empty"
 #: a forged page message — which is why the kernel REFUSES it rather than quietly taking the
 #: basename, and why it is asserted here by errno name.
 UPLOAD_ESCAPE = "../escaped.txt"
+#: TWO FILES OF ONE NAME IN ONE GESTURE, which `#stageOne`'s docstring names as reader-reachable: a
+#: Finder search view drags `a/x.txt` and `b/x.txt` as two `x.txt`. It is the only route to -EINVAL
+#: from the STAGING path rather than from `checkName`, and the two are not the same branch —
+#: `UPLOAD_ESCAPE` above is refused before a byte is written. The arm that reports it threw a
+#: `ReferenceError` from `82f4e7c` until this clause existed, and `handle()` turns a throw into
+#: `panic`, which marks every live process ST_KDOWN. `bench/m28-upload/probe.mjs --control
+#: broken-counter` is the same world under node, with the subset it moves declared.
+UPLOAD_TWICE = "dropped-twice.txt"
 
 #: THE GESTURE. A real `DataTransfer` holding real `File`s, dispatched at the host's own root so the
 #: listener under test is the one that ships.
@@ -22051,7 +22121,8 @@ def _upload_labels(env: Env, want: str, wait: float = 8.0) -> dict:
 @check(
     name="upload",
     milestone="m28",
-    controls=(Control.INVERT, Control.NO_ISOLATION, Control.STAGE_FREED_EARLY),
+    controls=(Control.INVERT, Control.NO_ISOLATION, Control.STAGE_FREED_EARLY,
+              Control.REFUSAL_COUNTER_UNDECLARED),
     labels=UPLOAD_LABELS,
     requires_isolation=True,
     root=Root.REPO,
@@ -22201,14 +22272,44 @@ def check_upload(env: Env) -> None:
     env.expect_that("and a second process still reads its bytes after the reload",
                     UPLOAD_BODY in again, {"cat": again.strip()[:300]})
 
+    # TWO FILES OF ONE NAME, which is the only gesture that reaches -EINVAL from the STAGING path.
+    # LAST, and deliberately: the arm that reports this refusal threw a ReferenceError until this
+    # clause existed, and a throw here is a kernel `panic` that marks every live process ST_KDOWN —
+    # so an earlier placement would take every clause above down with it and the report would say
+    # nothing about which one failed.
+    twice = env.page.evaluate(
+        "(%s)(%s, false)" % (UPLOAD_DROP, json.dumps([
+            {"name": UPLOAD_TWICE, "body": UPLOAD_BODY, "size": 0},
+            {"name": UPLOAD_TWICE, "body": UPLOAD_BODY, "size": 0},
+        ])), await_promise=True) or {}
+    dup = (twice.get("result") or {}) if not twice.get("error") else {}
+    dup_refusals = dup.get("refusals") or []
+    env.expect_that("two files of one name: the first lands and the second is refused EINVAL",
+                    dup.get("ok") is True and dup.get("staged") == 1
+                    and [r.get("why") for r in dup_refusals] == ["EINVAL"]
+                    and [r.get("name") for r in dup_refusals] == [UPLOAD_TWICE],
+                    {"result": dup, "refusals": dup_refusals, "error": twice.get("error")})
+    # THE POSITIVE CONTROL FOR THE CLAUSE ABOVE: a kernel that panicked reporting that refusal
+    # answers nothing, so `result` is absent for a correct refusal and for a dead kernel alike and
+    # the clause above cannot tell them apart. This asks a SECOND PROCESS to do something, and
+    # deliberately something the drop did not touch — `ls ~` and not `ls ~/Desktop` — so it is a
+    # reading of whether the kernel is up and not a second reading of whether the file landed.
+    # That is also what keeps it orthogonal to `stage-freed-early`, which takes the staged bytes
+    # away and leaves the kernel running.
+    survived = _m15_type(env, "ls ~", until="$")
+    env.expect_that("...and the kernel survived reporting it",
+                    "Desktop" in survived, {"ls": survived.strip()[:400]})
+
     # AND IT TIDIES UP, which is a clause rather than a courtesy. The session tree is SHARED by
     # every check in the run (one OPFS volume, one browser), so a proof that leaves a file on the
     # desktop changes the picture `check_landing` and `check_m25` are asserting about. `--negative
     # leaves-its-tree` is M25's control for exactly this failure and this is the same discipline.
-    _m15_type(env, "rm ~/Desktop/%s ~/Desktop/%s" % (UPLOAD_FILE, UPLOAD_EMPTY), until="$")
+    _m15_type(env, "rm ~/Desktop/%s ~/Desktop/%s ~/Desktop/%s"
+              % (UPLOAD_FILE, UPLOAD_EMPTY, UPLOAD_TWICE), until="$")
     final = _m15_type(env, "ls ~/Desktop", until="$")
     env.expect_that("the proof left nothing of its own in the shared session tree",
-                    UPLOAD_FILE not in final and UPLOAD_EMPTY not in final,
+                    UPLOAD_FILE not in final and UPLOAD_EMPTY not in final
+                    and UPLOAD_TWICE not in final,
                     {"ls": final.strip()[:400]})
     env.shoot("upload")
 

@@ -3646,7 +3646,18 @@ list.
 
 ## M28 — a file from the reader's own computer · done · 1 day
 
-20 expectations over the landing page, with `stage-freed-early` as its control.
+22 expectations over the landing page, with `stage-freed-early` and
+`refusal-counter-undeclared` as its controls.
+
+**A KERNEL PANIC SHIPPED IN THIS MILESTONE AND LIVED IN `main` FOR A WEEK (351).** `82f4e7c` split
+one refusal counter into four and typed `r` for `at`; reporting a single refused file was a
+`ReferenceError`, and `handle()` turns a throw into `panic`. `-ENOSPC` is the first arm and the only
+one a drop that LANDS ever runs, so every clause here was green over it. The gesture that reaches it
+is two files of one name in one drop — `#stageOne`'s docstring had already named that case as
+reader-reachable, and no check made it. Two clauses now do, and
+`bench/m28-upload/probe.mjs --control broken-counter` is the same world under node with the subset
+declared per clause. The same measurement found `stats.refusedLongName` DEAD, recorded in 351 rather
+than asserted.
 
 ---
 

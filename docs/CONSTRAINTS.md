@@ -3530,3 +3530,36 @@ are quoted only as ratios at equal area — see 266.
     lengths once the cap counted lines: 1,013,762 / 1,002,800 / 1,001,715. A block-writing program
     converting between the two units is how a bound comes to depend on an argument nobody varied —
     the same shape as 302's "indexed in the unit the op carries".
+
+351. **THE BRANCH THAT REPORTS A REFUSAL IS THE ONE NOTHING EXERCISES, SO A TYPO IN IT IS A KERNEL
+    PANIC A READER REACHES BY DRAGGING TWO FILES.**
+    `82f4e7c` (2026-12-04) split `src/kernel/hostfiles.mjs`'s one refusal counter into four and
+    typed `r` where three arms needed `at`. A module is strict, so reading an identifier no scope
+    declares is a `ReferenceError`; `deliver`'s per-file loop is not inside a `try`; and
+    `src/kernel/kernel.mjs`'s `handle()` turns a throw into `panic`, which stores `K_PANIC` and
+    marks EVERY live process `ST_KDOWN`. So the code that reports one refused file killed the whole
+    operating system, and it sat in `main` for a week.
+    **WHAT HID IT IS THE ORDER OF THE ARMS.** `-ENOSPC` is tested first and is the only arm that
+    never evaluates the undeclared name, so every drop that LANDS — which is every drop any check
+    made — ran the one safe branch. 34 of 34 registered checks, their inversion and both engines'
+    gates were green over it.
+    **THE GESTURE THAT REACHES IT IS TWO FILES OF ONE NAME IN ONE DROP**, which `#stageOne`'s own
+    docstring already named as reader-reachable (a Finder search view drags `a/x.txt` and `b/x.txt`
+    as two `x.txt`). `excl: true` makes the staging mount answer EEXIST, which is the only route to
+    -EINVAL from the STAGING path rather than from `checkName` — and `UPLOAD_ESCAPE`, the EINVAL the
+    suite already asserted, is refused before a byte is written, so the two are not one branch.
+    Measured 2026-12-11, `bench/m28-upload/probe.mjs` under node 18.20.2 against a REAL `TmpFS` and
+    a real `MountTable`: `ReferenceError: r is not defined`, with the first file staged and the
+    gesture never delivered.
+    **A COUNTER IN THAT CHAIN IS DEAD AND THE SAME MEASUREMENT FOUND IT.** `stats.refusedLongName`
+    has no reachable caller: `checkName` bounds a name in BYTES (`src/kernel/hostfiles.mjs:78`,
+    deliberately — a `dirent`'s name field is bytes) and the VFS bounds it in CHARACTERS
+    (`src/fs/vfs.mjs:326`, `:596`, `:609`), and a string's byte length is never below its character
+    length. So a name the VFS would refuse ENAMETOOLONG was already refused before staging. It is
+    recorded rather than asserted: a clause over a counter that stays 0 forever is a tautology.
+    **BOTH GATES ARE NEEDED AND NEITHER ALONE COVERS IT.** `scripts/check.py --negative
+    refusal-counter-undeclared` serves the typo and moves EXACTLY the two duplicate-name clauses
+    with 20 intact, which is the product reading; `bench/m28-upload/probe.mjs --control
+    broken-counter` is the same world under node and declares the subset PER CLAUSE, holding `the
+    first file still landed` beside it — the positive control that tells a reported refusal from a
+    frame that died on file one.
