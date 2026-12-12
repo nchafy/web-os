@@ -568,10 +568,37 @@ async function accountSays(k, pid, fields = {}) {
   try {
     row = await resultOf(k, pid, 2000);
   } catch (error) {
-    return `its account could not be collected (${(error && error.message) || error}), which means `
-      + "the process had not exited — so it did not refuse, and the wait was about something else";
+    return `its account could not be collected: ${(error && error.message) || error}`;
   }
-  if (!row) return "it published no account at all";
+  /* `resultOf` DOES NOT THROW FOR A MISSING ROW — IT RETURNS A SYNTHETIC ONE, and printing that as
+   * the program's account is this function's own defect wearing the harness's words. Its tail
+   * answers `{why: "no row for pid 7 in 2000 ms (budget 2000 ms)", pid, pidsSeen, results, state,
+   * windows}`, which is a statement about the COLLECTION and not about the program; a reader shown
+   * it as `Its account:` is told the program said something it never said.
+   *
+   * `exit` IS THE DISCRIMINATOR, because every program in `/usr/bin` returns one and the synthetic
+   * row has none. It is also the whole diagnostic value of this call: a program that EXITED names
+   * the call that refused it, and a program that filed no row HAS NOT EXITED — so it did not
+   * refuse, and the missing window has some other cause. Those are the two branches of the reader's
+   * bug and they must not be rendered as one.
+   *
+   * `fields` IS NOT APPLIED TO A SYNTHETIC ROW. The readers are unconditional by construction, so
+   * on a missing row the `deskicons` call site printed `"rows":0` — a fabricated measurement
+   * reading as "the desktop process found no icons", which is worse than the bare timeout it
+   * replaced. */
+  /* THIS BRANCH IS NOT EXERCISED BY A CONTROL, AND THAT IS A STATED GAP RATHER THAN AN OVERSIGHT.
+   * `bench/shell-landing/stale-volume.py --control term-refused` drives the EXIT branch below by
+   * refusing `win_create`; reaching this one needs a process that is ALIVE with no window, and
+   * every cheap patch for that was worse than the gap. Skipping the create and letting the relay
+   * run gives it fd 0 — `/dev/zero`, always readable — so it spins, reads zeros and writes them to
+   * the pty master without bound; and a patch that makes the process FAULT files a row, which is
+   * the other branch. The honest statement is that the discrimination is asserted in one direction
+   * and reasoned in the other. */
+  if (!row || typeof row.exit !== "number") {
+    return "THE PROCESS FILED NO ACCOUNT, so it has not exited — it did not refuse, and the window "
+      + "is missing for some reason other than a syscall saying no"
+      + (row && row.why ? ` (the collector said: ${row.why})` : "");
+  }
   const seen = {};
   for (const key of ["program", "exit", "why", "errno"]) {
     if (row[key] !== undefined) seen[key] = row[key];
@@ -650,9 +677,23 @@ export async function stageDesktop(opts = {}) {
       return Boolean(d) && (noItems || d.items.length > 0);
     }, waitMs);
     if (got < 0) {
+      /* AND THE ACCOUNT HERE, WHICH IS THE THIRD OF THREE WAITS AND WAS THE ONE LEFT OUT. The fix
+       * below covered the role wait and the program loop, and this branch kept the bare timeout —
+       * which is the same asymmetry one wait further along, and `bench/shell-landing/
+       * stale-volume.py`'s `everyFailureNamedTheProgramsOwnAccount` asserts over EVERY failing
+       * load, so a run that died here scored that clause red with nothing to fix. `src/bin/
+       * desktop.mjs` reports `win_create` and `win_items` separately, so there is a real answer to
+       * print. */
+      /* `refusals` AND NOT ONLY `items`. `src/bin/desktop.mjs:409` publishes `items: 0` as a COUNT
+       * and pushes the reason onto `refusals` as `win_items: <errno>` (`:800`), so the count says a
+       * row was not published and the array says why. */
+      const account = await accountSays(k, pids.desktop, {
+        items: (row) => row.items,
+        refusals: (row) => row.refusals,
+      });
       throw new Error(`the dock process published no ${noItems ? "window" : "rows"} within `
         + `${waitMs} ms; the start menu, the jump lists and the tray are those rows, so there is `
-        + "nothing to show");
+        + `nothing to show. Its account: ${account}`);
     }
   }
 
@@ -699,8 +740,15 @@ export async function stageDesktop(opts = {}) {
          * reason on the page, in the kernel's notes or in the console — while `term` itself had
          * already returned the call that refused it and its errno. The asymmetry was the defect:
          * one wait in this function collected the account and the other discarded it. */
+        /* THE COUNT IS READ BEFORE THE ACCOUNT IS COLLECTED, and that order is the message's
+         * honesty. `accountSays` awaits, and `resultOf`'s own tail asks the kernel for `m4-state`
+         * and `win-state` at 5 s each, so the collection can take ~12 s — long enough for a window
+         * that was merely LATE to arrive while it runs. Read afterwards, the branch that exists to
+         * report an insufficient count would print `opened 1 of 1 window(s) within 10000 ms`,
+         * contradicting itself in the one sentence a reader gets. */
+        const opened = appFrames(host).length - before;
         const account = await accountSays(k, row.pid);
-        throw new Error(`${spec.url} opened ${appFrames(host).length - before} of ${wanted} `
+        throw new Error(`${spec.url} opened ${opened} of ${wanted} `
           + `window(s) within ${waitMs} ms. Its account: ${account}`);
       }
       const entry = host.newest();

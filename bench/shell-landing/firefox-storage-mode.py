@@ -109,7 +109,42 @@ def read_state(ff: bidi.Firefox, target: str, timeout: float = 45.0) -> dict:
     return last
 
 
-def run_mode(prefs: dict[str, object], *, url: str, headed: bool) -> dict:
+#: THE NEGATIVE CONTROL, and it is pointed at the one thing a pref sweep cannot check about itself:
+#: that the verdict is READ OFF THE PAGE and not inferred from the pref that was set. The worker's
+#: own call is replaced by a throw of the SAME exception class, and the run uses the DEFAULT profile
+#: — so a rig that was really reporting "I set a pref, therefore it refused" would call this world
+#: `present` and score every clause green.
+REFUSE_CONTROL = (
+    "        const h = await fh.createSyncAccessHandle()",
+    "        const h = await (async () => { throw new DOMException("
+    "'refused by control', 'SecurityError') })()",
+)
+
+
+def patched_tree() -> pathlib.Path:
+    """A COPY of the tree whose capability worker refuses the handle. A needle that has moved is
+    fatal: a control that patches nothing scores the healthy world as the fault world."""
+    import shutil
+    needle, replacement = REFUSE_CONTROL
+    tmp = pathlib.Path(os.environ.get("TMPDIR", "/tmp")) / "webos-storage-mode-control"
+    if tmp.exists():
+        shutil.rmtree(tmp)
+    shutil.copytree(REPO, tmp, ignore=shutil.ignore_patterns(
+        ".git", "node_modules", "build", ".venv", "__pycache__"))
+    target = tmp / PAGE
+    text = target.read_text()
+    hits = text.count(needle)
+    if hits != 1:
+        shutil.rmtree(tmp, ignore_errors=True)
+        raise SystemExit(
+            "STALE AS A RIG: the refusal control needs its needle exactly once in %s and found "
+            "%d.\n  needle: %s" % (PAGE, hits, needle))
+    target.write_text(text.replace(needle, replacement))
+    return tmp
+
+
+def run_mode(prefs: dict[str, object], *, url: str, headed: bool,
+             root: pathlib.Path | None = None) -> dict:
     """One browser in one storage mode, one read."""
     if url:
         with bidi.Firefox(headless=not headed, prefs=prefs) as ff:
@@ -117,7 +152,7 @@ def run_mode(prefs: dict[str, object], *, url: str, headed: bool) -> dict:
     cwd = os.getcwd()
     httpd = None
     try:
-        os.chdir(REPO)
+        os.chdir(root or REPO)
         httpd = serve.Server(("127.0.0.1", 0), serve.Handler)
         port = httpd.server_address[1]
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -145,8 +180,38 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--url", default="", help="an origin to point at instead of a served tree")
     ap.add_argument("--headed", action="store_true")
     ap.add_argument("--prove-failure", action="store_true",
-                    help="assert the refusing modes DO refuse; exits 0 when that was shown")
+                    help="the negative control: a DEFAULT profile against a tree whose worker "
+                         "throws SecurityError. Proves the verdict is read off the page and not "
+                         "inferred from the pref that was set. Serves a patched copy, so no --url")
     args = ap.parse_args(argv)
+    if args.prove_failure and args.url:
+        ap.error("--prove-failure patches the served www/index.html, and a deployment cannot be "
+                 "patched; run it against this tree")
+
+    if args.prove_failure:
+        tree = patched_tree()
+        print("the capability worker refuses the handle, on a DEFAULT profile (%s)" % tree)
+        st = run_mode({}, url="", headed=args.headed, root=tree)
+        sync = (st.get("sync") or {}).get("value")
+        rows = [
+            ("theRefusalWasSeen", sync == "MISSING",
+             "OPFS sync handle is %r (a rig inferring from prefs would say 'present')" % sync),
+            ("itTookExactlyThatRow", (st.get("missing") or []) == ["OPFS sync handle"],
+             "MISSING: %s" % (st.get("missing") or [])),
+            ("theBootRefused", st.get("preflight") == "fail",
+             "dataset.preflight is %r" % st.get("preflight")),
+            ("theWorkerStillRan", st.get("workerFault") is None,
+             "report.workerFault is %r — a fault here would mean the control broke the worker "
+             "instead of the call" % st.get("workerFault")),
+        ]
+        bad = 0
+        for tag, ok, why in rows:
+            if not ok:
+                bad += 1
+            print("  %-5s %-28s %s" % ("ok" if ok else "FAIL", tag, why))
+        print("\n  %s" % ("the read is coupled to the page" if not bad
+                          else "THE RIG IS NOT TRUSTWORTHY: it did not see a refusal it served"))
+        return 3 if bad else 0
 
     results: dict[str, dict] = {}
     print(args.url or "this tree")
@@ -172,6 +237,15 @@ def main(argv: list[str] | None = None) -> int:
         ("aDefaultProfileGetsTheHandle", base_sync == "present",
          "default-profile OPFS sync handle is %r" % base_sync),
     ]
+    #: EVERY MODE MUST HAVE BEEN READ, AND AN UNREAD MODE IS NOT A CLEAN MODE. `read_state` marks
+    #: `readFailed` when no verdict arrives, and printing that without scoring it let a run exit 0
+    #: having silently not measured one of the four profiles — a harness must fail when it is not
+    #: reading what it was pointed at, which is the rule this file's own subject is an instance of.
+    unread = [label for label, _p, _c in MODES if (results.get(label) or {}).get("readFailed")]
+    clauses.append((
+        "everyModePublishedAVerdict", not unread,
+        "modes that never settled: %s" % (unread or "none"),
+    ))
     #: THE READER'S WORLD, AND IT IS ONE ROW AND NOT TEN. A mode that refuses the handle must refuse
     #: EXACTLY that capability: the nine others were present in the report, and a mode that took
     #: several would be a different bug than the one filed.

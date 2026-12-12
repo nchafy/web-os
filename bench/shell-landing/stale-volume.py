@@ -21,13 +21,17 @@ product twice over one volume, which is what a reader does every single time.
 ONE BROWSER, ONE PROFILE, N CONSECUTIVE LOADS. That is the whole rig: load 2 meets the tree load 1
 seeded, with the seed's once-only gate now closed against it (`maySeed`, constraint 306, D40).
 
-THE CONTROLS ARE WHAT MAKE A RED ON LOAD 2 MEAN THE VOLUME.
-`--control wipe-between` wipes the OPFS from the page between loads, so every load meets a fresh
-volume and MUST come up clean. A rig that reported red on load 2 with this control too would be
-measuring the second LOAD and not the volume — a reused renderer, a leaked worker, a cached module.
-`--control fresh-profile` gives each load its own browser and profile, which is what the registered
-suite already does, and must likewise be clean. The two differ: the first keeps the renderer and
-changes the volume, the second changes both, and only the pair separates them.
+THREE CONTROLS, EACH REACHABLE BY NAME (`--control NAME`) OR ALL AT ONCE (`--prove-failure`).
+`term-refused` patches the SERVED src/bin/term.mjs so `win_create` short-circuits, and it is the
+ONE that can go RED — it is the check for `www/shell.mjs`'s account collection, and it asserts the
+thrown message carries the call and the errno rather than a bare window count. It cannot take a
+`--url`, because a deployment cannot be patched.
+`wipe-between` wipes the OPFS from the page between loads, so every load meets a fresh volume and
+MUST come up clean. A rig that reported red on load 2 with this control too would be measuring the
+second LOAD and not the volume — a reused renderer, a leaked worker, a cached module.
+`fresh-profile` gives each load its own browser and profile, which is what the registered suite
+already does, and must likewise be clean. The last two differ: one keeps the renderer and changes
+the volume, the other changes both, and only the pair separates them.
 
 WHAT IS NOT PROVEN HERE: that the reader's volume and a volume this rig made are the same volume.
 Theirs was written by older builds over weeks. A clean run means this shape of staleness is not the
@@ -445,13 +449,43 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--legacy-ref", default="",
                     help="a git ref to seed the volume with on load 1, before this tree boots on "
                          "it; the returning-reader path a fresh-volume gate cannot reach")
+    ap.add_argument("--control", choices=("term-refused", "wipe-between", "fresh-profile"),
+                    default="", help="run ONE control by name, which is what the docstring's "
+                                     "worlds are reachable as")
     ap.add_argument("--prove-failure", action="store_true",
-                    help="run both controls; each MUST come up clean")
+                    help="run all three controls: term-refused MUST go red, and wipe-between and "
+                         "fresh-profile MUST come up clean")
     args = ap.parse_args(argv)
     if args.boots < 2:
         ap.error("--boots must be at least 2: one load over one volume measures nothing new")
     if args.legacy_ref and args.url:
         ap.error("--legacy-ref serves two trees itself, so it cannot be pointed at --url")
+    # EVERY COMBINATION THAT WOULD SILENTLY IGNORE A FLAG IS REFUSED, because the earlier draft
+    # short-circuited on `--legacy-ref` before the `--prove-failure` branch and dropped it without
+    # a word, which is the quiet half of the harness-honesty rule.
+    if args.legacy_ref and (args.prove_failure or args.control):
+        ap.error("--legacy-ref builds its own two-tree world; it cannot be combined with "
+                 "--control or --prove-failure")
+    if args.control and args.prove_failure:
+        ap.error("--prove-failure runs all three controls; --control runs one. Pick one.")
+    # `term-refused` SERVES A PATCHED COPY OF THIS TREE, so there is no world in which it can be
+    # pointed at someone else's origin. Refused rather than quietly ignored: the earlier draft ran
+    # the red control locally and the two clean ones against --url, in one run, saying nothing.
+    if args.url and (args.prove_failure or args.control == "term-refused"):
+        ap.error("--url cannot be combined with the term-refused control: that world is a PATCH to "
+                 "the served src/bin/term.mjs, and a deployment cannot be patched. Run "
+                 "--control wipe-between or --control fresh-profile against a --url instead.")
+
+    if args.control:
+        if args.control == "term-refused":
+            loads = run_refused(boots=args.boots, headed=args.headed)
+            bad = report("control term-refused (`term` cannot open its window)", loads)
+            return 1 if bad else 0
+        loads = run_world(control=args.control, url=args.url, boots=args.boots,
+                          headed=args.headed)
+        bad = report("control %s (every load meets a fresh volume)" % args.control, loads,
+                     shared_volume=False)
+        return 1 if bad else 0
 
     if args.legacy_ref:
         loads = run_legacy(ref=args.legacy_ref, boots=args.boots, headed=args.headed)
@@ -464,7 +498,7 @@ def main(argv: list[str] | None = None) -> int:
         # THE RED WORLD FIRST, because it is the one that shows this run CAN fail. The two clean
         # controls after it are the positive controls for the volume; neither can report a red, so
         # a rig with only those has never been seen to fail (CLAUDE.md, Verification).
-        loads = run_refused(boots=2, headed=args.headed)
+        loads = run_refused(boots=args.boots, headed=args.headed)
         print("\n== control term-refused (`term` cannot open its window) ==")
         rows = clause_rows(loads)
         named = dict((tag, (ok, why)) for tag, ok, why in rows)
