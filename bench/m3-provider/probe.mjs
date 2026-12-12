@@ -45,15 +45,22 @@ const CONTROLS = {
       "and carries both digests, so a reader can tell which build",
       "one disagreeing row is counted as one",
       "and the denominator is every row that was checked",
+      "a mixed build names its verdict as a field, not only in the sentence",
+      "and the field carries both counts",
       "a manifest the whole tree disagrees with still refuses",
       "and every checked row is counted",
       "and it is NOT reported as a mixed build",
       "and it tells the reader a reload will not help",
       "while one disagreeing row says a reload lands inside one build",
+      "a stale manifest names the OTHER verdict as a field",
+      "and the field counts every checked row",
+      "the two refusals are different verdicts without reading either sentence",
+      "and each verdict is the word its own sentence used",
       "and a disagreeing row is asked exactly once, never retried",
       "a mixed build is told apart from a row the provider lacks",
       "a read that stopped at the ceiling is EFBIG, not a mixed build",
       "and says the object may be truncated",
+      "and a truncated object is not given one either",
     ],
   },
   "wrong-field": {
@@ -70,6 +77,9 @@ const CONTROLS = {
       "and says it was a mixed build",
       "and carries both digests, so a reader can tell which build",
       "one disagreeing row is counted as one",
+      "a mixed build names its verdict as a field, not only in the sentence",
+      "and the field carries both counts",
+      "the two refusals are different verdicts without reading either sentence",
       "while one disagreeing row says a reload lands inside one build",
       "a manifest missing a row still mounts",
       "and says only part of the mount was verified",
@@ -131,6 +141,39 @@ const CONTROLS = {
     moves: [
       "and it is NOT reported as a mixed build",
       "and it tells the reader a reload will not help",
+      "a stale manifest names the OTHER verdict as a field",
+      "the two refusals are different verdicts without reading either sentence",
+    ],
+  },
+  /* THE WORLD WHERE THE DISCRIMINATOR DIES AT THE KERNEL'S CATCH, which is how it shipped: both
+   * counts rode the thrown error and `kernel.mjs` built its report out of `code` and `why` alone,
+   * so the page had nothing but the sentence to go on and told a reader to reload in the one world
+   * where a reload cannot help. The verdict is still DERIVED here — only the carrying is broken. */
+  "fault-dies-at-the-catch": {
+    why: "the digest verdict and its counts do not survive the throw, so a reader outside the "
+       + "mount has only the prose to tell reload from purge",
+    find: "  const fault = error && typeof error.buildFault === \"string\" ? error.buildFault : null;",
+    with: "  const fault = null;",
+    moves: [
+      "a mixed build names its verdict as a field, not only in the sentence",
+      "and the field carries both counts",
+      "a stale manifest names the OTHER verdict as a field",
+      "and the field counts every checked row",
+      "the two refusals are different verdicts without reading either sentence",
+      "and each verdict is the word its own sentence used",
+    ],
+  },
+  /* ...AND THE SAME FIELD WRONG THE OTHER WAY. A verdict on every refusal is the opposite harm:
+   * a row the provider simply lacks, or an object that outgrew the read ceiling, is then reported
+   * as a build disagreement and a reader reloads over a missing file. */
+  "fault-on-every-refusal": {
+    why: "every refused mount is given a build verdict, so a read that compared no row is "
+       + "reported as a mixed build",
+    find: "  const fault = error && typeof error.buildFault === \"string\" ? error.buildFault : null;",
+    with: "  const fault = (error && error.buildFault) || BUILD.MISMATCH;",
+    moves: [
+      "a refusal that compared no row carries no verdict and no counts",
+      "and a truncated object is not given one either",
     ],
   },
   /* ...AND THE OPT-OUT THAT WOULD TURN THE GATE OFF IN SILENCE. A forgotten `build` must report a
@@ -181,7 +224,7 @@ async function loadProviderFs(control) {
  * platform's own implementation. */
 if (!globalThis.crypto) globalThis.crypto = webcrypto;
 
-const { mountProvider, readBuildManifest, USR_ENTRIES, READ_CEILING } =
+const { mountProvider, readBuildManifest, buildFaultOf, USR_ENTRIES, READ_CEILING } =
   await loadProviderFs(CONTROLS[wanted]);
 
 const results = [];
@@ -658,6 +701,11 @@ const manifestFor = (edit = (files) => files) => JSON.stringify({
     USR_ENTRIES.map((e, i) => [buildKeyFor(e.path), trueDigests[i]]))),
 });
 
+/* A MOUNT THAT DID NOT REFUSE HAS NO FAULT, and the sentinel is `buildFaultOf`'s own answer for an
+ * error carrying none. A hand-written `{buildFault: null, ...}` would be a second copy of the shape
+ * this is here to assert. */
+const noFault = () => buildFaultOf(new Error("the mount did not refuse"));
+
 /** `counted()`, plus whatever the manifest path should answer. `null` is a 404: no manifest. */
 const serving = (manifestText) => {
   const impl = async (url, init) => {
@@ -773,10 +821,19 @@ checkThat("and carries both digests, so a reader can tell which build",
  * separates them, and finishing the sweep is what makes the count available. */
 let mixedCount = -1;
 let mixedChecked = -1;
+let mixedFault = noFault();
 try { await bootMount(mixedAt(MIXED_ROW)); }
-catch (e) { mixedCount = e.mismatched; mixedChecked = e.checked; }
+catch (e) { mixedCount = e.mismatched; mixedChecked = e.checked; mixedFault = buildFaultOf(e); }
 check("one disagreeing row is counted as one", mixedCount, 1);
 check("and the denominator is every row that was checked", mixedChecked, USR_ENTRIES.length);
+/* AND THE SAME FACTS AS FIELDS, because the thrown error does not reach the page. `kernel.mjs`
+ * builds its mount report in a catch and `www/shell.mjs` reads that report, so a discriminator
+ * living only on the error is a discriminator the reader never gets — which is how a stale manifest
+ * came to be answered with "reload". `buildFaultOf` is the one shape both sides use. */
+check("a mixed build names its verdict as a field, not only in the sentence",
+  mixedFault.buildFault, BUILD.MISMATCH);
+check("and the field carries both counts",
+  [mixedFault.mismatched, mixedFault.checked], [1, USR_ENTRIES.length]);
 
 const staleManifest = serving(JSON.stringify({
   id: BUILD_ID,
@@ -785,8 +842,12 @@ const staleManifest = serving(JSON.stringify({
 let staleCode = "<no throw>";
 let staleMsg = "";
 let staleCount = -1;
+let staleFault = noFault();
 try { await bootMount(staleManifest); }
-catch (e) { staleCode = e.code; staleMsg = e.message; staleCount = e.mismatched; }
+catch (e) {
+  staleCode = e.code; staleMsg = e.message; staleCount = e.mismatched;
+  staleFault = buildFaultOf(e);
+}
 check("a manifest the whole tree disagrees with still refuses", staleCode, "ESTALE");
 check("and every checked row is counted", staleCount, USR_ENTRIES.length);
 checkThat("and it is NOT reported as a mixed build", staleMsg.includes(BUILD.ALL_MISMATCH)
@@ -795,6 +856,34 @@ checkThat("and it tells the reader a reload will not help", staleMsg.includes("r
   staleMsg);
 checkThat("while one disagreeing row says a reload lands inside one build",
   mixedMsg.includes(BUILD.MISMATCH) && mixedMsg.includes("reload lands"), mixedMsg);
+check("a stale manifest names the OTHER verdict as a field",
+  staleFault.buildFault, BUILD.ALL_MISMATCH);
+check("and the field counts every checked row",
+  [staleFault.mismatched, staleFault.checked], [USR_ENTRIES.length, USR_ENTRIES.length]);
+// THE PAIR, ASSERTED AS A PAIR. Each verdict alone is a constant; what a reader needs is that the
+// two worlds are not the same word, and the non-null test is what keeps "neither reported one"
+// from satisfying it.
+checkThat("the two refusals are different verdicts without reading either sentence",
+  mixedFault.buildFault !== null && staleFault.buildFault !== null
+  && mixedFault.buildFault !== staleFault.buildFault,
+  `${mixedFault.buildFault} against ${staleFault.buildFault}`);
+// ONE DERIVATION, so the field cannot drift from the prose beside it.
+checkThat("and each verdict is the word its own sentence used",
+  mixedFault.buildFault !== null && staleFault.buildFault !== null
+  && mixedMsg.includes(mixedFault.buildFault) && staleMsg.includes(staleFault.buildFault),
+  `${mixedFault.buildFault} / ${staleFault.buildFault}`);
+/* AND THAT EVERY REFUSED MOUNT ACTUALLY CARRIES IT. A SOURCE SCAN, because `kernel.mjs` is a
+ * Worker module that throws `self is not defined` under node — so this is the only reach this probe
+ * has into the three catch blocks, and no control here can move it. The DENOMINATOR IS DERIVED:
+ * `buildIdOf` marks a provider mount's failure report, so a fourth mount added without the fault
+ * reddens this instead of passing. The three is asserted too, since 0 of 0 would satisfy a ratio. */
+const KERNEL_SRC = readFileSync(new URL("../../src/kernel/kernel.mjs", import.meta.url), "utf8");
+const countIn = (hay, needle) => hay.split(needle).length - 1;
+const faultSpreads = countIn(KERNEL_SRC, "...buildFaultOf(error),");
+const failureReports = countIn(KERNEL_SRC, "buildId: buildIdOf(");
+checkThat("every refused provider mount carries the fault out of its catch",
+  failureReports === 3 && faultSpreads === failureReports,
+  `${faultSpreads} spread(s) over ${failureReports} mount failure report(s)`);
 
 // A MISMATCH IS NEVER RETRIED. 358 measured that asking twice during a mixed deploy returns the
 // same mixed state, and the manifest was fetched once — so an edge that converged on the second ask
@@ -831,13 +920,24 @@ const lacksRow = async (url, init) => {
 let lacksCode = "<no throw>";
 let lacksMsg = "";
 let lacksPath = "";
+let lacksFault = noFault();
 try { await bootMount(lacksRow); }
-catch (e) { lacksCode = e.code; lacksMsg = e.message; lacksPath = e.path; }
+catch (e) {
+  lacksCode = e.code; lacksMsg = e.message; lacksPath = e.path; lacksFault = buildFaultOf(e);
+}
 check("a manifest-bearing mount still refuses a row the provider lacks", lacksCode, "EIO");
 check("and names that row, not a digest", lacksPath, USR_ENTRIES[LACK_ROW].path);
 checkThat("a mixed build is told apart from a row the provider lacks",
   lacksCode === "EIO" && mixedCode === "ESTALE" && !lacksMsg.includes(BUILD.MISMATCH),
   `lacks ${lacksCode} (${lacksMsg}) against mixed ${mixedCode}`);
+/* ...AND IN THE FIELDS TOO, JOINTLY WITH THE CODE. A read that stopped the sweep compared no row,
+ * so a verdict there would send a reader to reload over a provider that is simply missing a file —
+ * and a zero count would read as agreement. The code is asserted in the same clause because a
+ * mount that did not refuse at all carries no verdict either, and would satisfy the nulls alone. */
+checkThat("a refusal that compared no row carries no verdict and no counts",
+  lacksCode === "EIO" && lacksFault.buildFault === null
+  && lacksFault.mismatched === null && lacksFault.checked === null,
+  `${lacksCode} with ${JSON.stringify(lacksFault)}`);
 
 // A READ THAT STOPPED EXACTLY AT THE CEILING IS A TRUNCATED OBJECT AND NOT A FOREIGN BUILD. A
 // reader told the wrong one redeploys over a file that outgrew READ_CEILING.
@@ -857,10 +957,16 @@ const atCeiling = async (url, init) => {
 };
 let ceilCode = "<no throw>";
 let ceilMsg = "";
+let ceilFault = noFault();
 try { await bootMount(atCeiling); }
-catch (e) { ceilCode = e.code; ceilMsg = e.message; }
+catch (e) { ceilCode = e.code; ceilMsg = e.message; ceilFault = buildFaultOf(e); }
 check("a read that stopped at the ceiling is EFBIG, not a mixed build", ceilCode, "EFBIG");
 checkThat("and says the object may be truncated", ceilMsg.includes(BUILD.TRUNCATED), ceilMsg);
+// A truncated object is not a claim about builds, so it joins neither the tally nor the field. The
+// code is the discriminator there, which is what `www/shell.mjs` already says.
+checkThat("and a truncated object is not given one either",
+  ceilCode === "EFBIG" && ceilFault.buildFault === null && ceilFault.mismatched === null,
+  `${ceilCode} with ${JSON.stringify(ceilFault)}`);
 
 // A MANIFEST WITH NO ROW FOR AN OBJECT IS UNVERIFIED, NOT REFUSED. Refusing would couple the mount
 // to `scripts/publish.py`'s coverage, which the kernel cannot see; the count is what keeps the gap

@@ -376,6 +376,30 @@ async function digestHex(bytes) {
 }
 
 /**
+ * WHICH DIGEST FAULT A REFUSED MOUNT IS, as the fields a mount report publishes (358).
+ *
+ * `mixed-build` and `every-row-disagrees` have OPPOSITE remedies — reload, and purge the manifest —
+ * and they are one code, one path and one sentence apart. So the discriminator is a FIELD: a page
+ * that recovered it by substring-matching `why` would break on a reworded message, and the
+ * rewording would look like prose.
+ *
+ * BOTH COUNTS TRAVEL, because `1 of 70` and `70 of 70` are different facts and the numerator is
+ * what a reader weighs. `null` on every other refusal: a read that never compared a row has no
+ * verdict to report, and a zero there would read as agreement.
+ *
+ * HERE AND NOT IN `kernel.mjs` so the thrower owns the shape, and so a probe outside the Worker can
+ * assert it over a real throw.
+ */
+export function buildFaultOf(error) {
+  const fault = error && typeof error.buildFault === "string" ? error.buildFault : null;
+  return {
+    buildFault: fault,
+    mismatched: fault === null ? null : error.mismatched,
+    checked: fault === null ? null : error.checked,
+  };
+}
+
+/**
  * `{ fs, report }`, or a THROW naming the reason — the caller (kernel boot) turns that into a
  * refused mount rather than an empty one. `id` is a key of PROVIDERS, never a URL.
  *
@@ -519,8 +543,11 @@ export async function mountProvider({
     const count = mismatches.reduce((n, m) => n + (m ? 1 : 0), 0);
     const all = count === checked;
     const row = mismatches[firstMismatch];
+    // ONE DERIVATION FOR THE SENTENCE AND THE FIELD. Two would be two things able to disagree
+    // about which world a reader is in, which is the defect this verdict exists to end.
+    const fault = all ? BUILD.ALL_MISMATCH : BUILD.MISMATCH;
     const error = new FsError("ESTALE", entries[firstMismatch].path,
-      `${all ? BUILD.ALL_MISMATCH : BUILD.MISMATCH}: ${count} of ${checked} checked row(s) `
+      `${fault}: ${count} of ${checked} checked row(s) `
       + `disagree with build ${build.manifest.id} — ${entries[firstMismatch].name} digests `
       + `${row.got} and the manifest names ${row.want}. `
       + (all
@@ -528,8 +555,10 @@ export async function mountProvider({
           + "one: the manifest is stale or cached, not the objects (358)"
         : "Some rows agree, so this mount read more than one build and a reload lands inside "
           + "one (358)"));
-    // The counts ride the error too: a reader deciding between reload and purge must not have to
-    // parse the sentence (357's rule about a status).
+    // The verdict and the counts ride the error too: a reader deciding between reload and purge
+    // must not have to parse the sentence (357's rule about a status). `buildFaultOf` is what
+    // carries them past `kernel.mjs`'s catch.
+    error.buildFault = fault;
     error.mismatched = count;
     error.checked = checked;
     throw error;

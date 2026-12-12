@@ -111,6 +111,9 @@
     state: 'starting', isolated: self.crossOriginIsolated === true, phase: '', errors: [],
     build: { manifest: 'unread', id: null, files: null, why: 'not read yet' },
   }
+  /* The manifest read's own ceiling. Shorter than the kernel's 12 s boot budget on purpose: this
+   * read answers a question ABOUT a boot and must never be the reason there is not one. */
+  var MANIFEST_BUDGET_MS = 5000
   /* THE BUILD IS READ HERE FOR THE SAME REASON, and not in the module below. A deploy is not
    * atomic across objects (constraint 358), so one load can link one build's module against
    * another's — and the module below is what fails when it does. A reader that lived there could
@@ -132,32 +135,66 @@
       return as('unreadable', '/src/abi.mjs did not load, so the manifest has no path: '
         + String((e && e.message) || e))
     }
-    if (typeof abi.BUILD_MANIFEST !== 'string' || typeof abi.parseBuildManifest !== 'function') {
-      return as('unreadable', 'the /src/abi.mjs this page loaded names no build manifest')
+    /* EVERY BINDING THIS READER USES, tested before any of them is called. The point of the
+     * namespace import is that a divergent `/src/abi.mjs` is REPORTED, and that only holds for
+     * the names actually listed here — one omitted name is a TypeError on the mixed-build path,
+     * which is the path this exists for. */
+    if (typeof abi.BUILD_MANIFEST !== 'string' || typeof abi.parseBuildManifest !== 'function'
+        || typeof abi.statusMeansNoManifest !== 'function') {
+      return as('unreadable', 'the /src/abi.mjs this page loaded does not carry this page\'s '
+        + 'build-manifest reader')
     }
     let res
     let text
+    const timer = new AbortController()
+    /* BOUNDED, because this read sits in front of the desktop. An origin that accepts the
+     * connection and never sends the head stalls `fetch` forever, and a manifest problem must
+     * never refuse a boot (359) — so an unbounded wait here is the one way this feature can cost a
+     * reader the product it was added to protect. */
+    const giveUp = setTimeout(() => timer.abort(), MANIFEST_BUDGET_MS)
     try {
       /* NO CACHE MODE HERE. Freshness is the response's — `scripts/serve.py`'s `NO_STORE`, and the
        * deployed `_headers` rule for this one file — so a request mode would be a second
        * declaration of it able to disagree. */
-      res = await fetch(abi.BUILD_MANIFEST)
+      res = await fetch(abi.BUILD_MANIFEST, { signal: timer.signal })
       text = await res.text()
     } catch (e) {
+      if (timer.signal.aborted) {
+        return as('unreadable', abi.BUILD_MANIFEST + ' did not answer within '
+          + MANIFEST_BUDGET_MS + ' ms')
+      }
       return as('unreadable', abi.BUILD_MANIFEST + ' could not be read: '
         + String((e && e.message) || e))
+    } finally {
+      clearTimeout(giveUp)
     }
-    /* ABSENT IS NOT AN ERROR. `scripts/publish.py` generates the manifest and the repository
-     * carries none, so every development server answers 404 here. */
-    if (res.status === 404) {
+    /* ABSENT IS NOT AN ERROR, and the test is `src/abi.mjs`'s so the kernel and this page cannot
+     * disagree about which status means it. A 410 read as unreadable here told a reader a reload
+     * was worth a try where the true sentence is that the origin publishes none. */
+    if (abi.statusMeansNoManifest(res.status)) {
       return as('absent', 'this origin publishes no ' + abi.BUILD_MANIFEST
         + ', so there is no build to name')
     }
     if (!res.ok) return as('unreadable', abi.BUILD_MANIFEST + ' answered HTTP ' + res.status)
-    const doc = abi.parseBuildManifest(text)
+    /* THE PARSER IS A FOREIGN MODULE'S. The namespace import above proves it EXISTS; nothing
+     * proves it honours its contract, and the world this feature is for is the one where
+     * `/src/abi.mjs` came from another build. A throw here rejected a promise whose docstring
+     * says it never rejects, which killed the page instead of reporting the mixed build. */
+    let doc
+    try {
+      doc = abi.parseBuildManifest(text)
+    } catch (e) {
+      return as('unreadable', abi.BUILD_MANIFEST + ' could not be parsed by this page\'s '
+        + 'own parser: ' + String((e && e.message) || e))
+    }
     if (!doc) return as('unreadable', abi.BUILD_MANIFEST + ' is not a build manifest')
+    /* The id is INTERPOLATED into the banner, so a parser that answered a doc without one made
+     * `midUpdate` throw a TypeError on the shell-failure path — the exact path this exists for. */
+    if (typeof doc.id !== 'string' || !doc.id) {
+      return as('unreadable', abi.BUILD_MANIFEST + ' parsed but names no build id')
+    }
     build.id = doc.id
-    build.files = Object.keys(doc.files).length
+    build.files = doc.files && typeof doc.files === 'object' ? Object.keys(doc.files).length : 0
     return as('present', '')
   })()
 </script>
@@ -446,9 +483,25 @@ function midUpdate (b, m = null) {
   const RELOAD = 'RELOAD THIS PAGE — that is the fix, and nothing inside this load is.'
   const DETAIL = ' The path and both digests are in the diagnostics below.'
   if (m && m.mixed) {
+    /* BOTH FINDINGS WHEN BOTH HOLD. `mountState` keeps them separately because they are
+     * independent, and a banner winning on `mixed` alone silently dropped the drift sentence in
+     * the one world where both are true. */
+    const also = m.idDrift ? ' The page and the kernel also read different manifests.' : ''
+    /* THE REMEDY IS NOT THE SAME IN BOTH WORLDS, and `RELOAD` was wrong in one of them. A manifest
+     * every row disagrees with is itself from another build, so a reload refetches it and the
+     * desktop dies again. `purge` is read off `buildFault`, never off this sentence. */
+    if (m.purge && m.purge.length) {
+      return 'DO NOT JUST RELOAD — a reload will fetch the same stale manifest. This origin\'s '
+        + 'build manifest disagrees with EVERY object it names, so the manifest is the stale half '
+        + `and ${m.purge.map((row) => row.where).join(', ')} would not mount again (constraint `
+        + `358). Empty this site's cache, or wait for the deploy to settle.${also}${DETAIL}`
+    }
+    /* FALL BACK TO EVERY STALE ROW. An ESTALE carrying no fault verdict belongs to neither list,
+     * and naming nothing would print a sentence with an empty mount list in it. */
+    const named = m.reloadable && m.reloadable.length ? m.reloadable : m.stale
     return `${RELOAD} This load was served more than one build: the kernel refused to mount `
-      + `${m.stale.map((row) => row.where).join(', ')} because the bytes it read and the manifest `
-      + `it read do not belong to one build (constraint 358).${DETAIL}`
+      + `${named.map((row) => row.where).join(', ')} because the bytes it read and the `
+      + `manifest it read do not belong to one build (constraint 358).${also}${DETAIL}`
   }
   if (m && m.idDrift) {
     return `${RELOAD} This page and the kernel read the build manifest separately and got `
@@ -459,8 +512,13 @@ function midUpdate (b, m = null) {
       + 'across objects (constraint 358), so this load may have read two builds at once.'
   }
   if (b && b.manifest === 'absent') {
-    return 'This origin publishes no build manifest, so there is no deployment that could be '
-      + 'mid-update: the serving root and the module graph are what is left.'
+    /* NOT AN ABSOLUTE, and the first version of this sentence was one. The manifest is itself a
+     * non-atomically-deployed object, so a deploy in which it has not landed yet reads as absent
+     * while the modules around it are already mixed — this branch cannot deny the condition it is
+     * looking for. A development server is the other world that reaches it. */
+    return 'This origin publishes no build manifest, so nothing here can name a build: on a '
+      + 'development server that is expected, and on a deployed origin the manifest may simply '
+      + 'not have landed yet. The serving root and the module graph are what is left.'
   }
   /* THE UNKNOWN BRANCH DOES NOT LEAD WITH `RELOAD`, and that is the asymmetry rather than an
    * oversight. It is reached when the manifest could not be read at all — which is also what a

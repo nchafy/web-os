@@ -9,7 +9,7 @@
 // (constraint 41); this file refuses to be the indirect one. Outbound only — nothing here listens.
 
 import { FsError } from "../fs/vfs.mjs";
-import { BUILD_MANIFEST, NAME_MAX, parseBuildManifest } from "../abi.mjs";
+import { BUILD_MANIFEST, NAME_MAX, parseBuildManifest, statusMeansNoManifest } from "../abi.mjs";
 
 /**
  * The committed provider table: id, URL template, range strategy, maximum object size, auth mode
@@ -447,14 +447,15 @@ export async function fetchBuildManifest(id, { fetchImpl = fetch } = {}) {
   } catch (error) {
     /* THREE WORLDS AND NOT TWO, because `readRange` throws in three shapes and only one of them is
      * the network. A `fetch` rejection is not an `FsError` at all (212). An `FsError` carrying
-     * 404 or 410 is the origin saying there is no manifest. EVERYTHING ELSE IS A REFUSED READ OF A
-     * RESPONSE THAT ARRIVED — a 503, a redirect, an oversize body, a 200 that did not cover the ask
-     * — and those carry NO `.status`, so a two-way test reported them as a dead network beside a
-     * detail saying the origin answered. */
+     * status `statusMeansNoManifest` names is the origin saying there is none — and that test is
+     * `src/abi.mjs`'s, because the page decides the same thing about the same document.
+     * EVERYTHING ELSE IS A REFUSED READ OF A RESPONSE THAT ARRIVED — a 503, a redirect, an
+     * oversize body, a 200 that did not cover the ask — and those carry NO `.status`, so a two-way
+     * test reported them as a dead network beside a detail saying the origin answered. */
     const status = error instanceof FsError ? error.status : undefined;
     let why = BUILD.UNREADABLE;
     if (!(error instanceof FsError)) why = BUILD.UNREACHABLE;
-    else if (status === 404 || status === 410) why = BUILD.ABSENT;
+    else if (statusMeansNoManifest(status)) why = BUILD.ABSENT;
     return { manifest: null, url, why, status, detail: String((error && error.message) || error) };
   }
   const manifest = parseBuildManifest(new TextDecoder().decode(bytes));

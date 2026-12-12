@@ -18,6 +18,12 @@ import { HOME_DIR, LEGACY_HOME_DIR } from "/src/libos/std.mjs";
 import {
   bootKernel, spawnProgram, until, sleep, gestureAsker, resultOf, ask,
 } from "/www/pagekernel.mjs";
+/* THE VERDICT WORDS, IMPORTED AND NOT RESTATED. A stale manifest and a mixed object refuse
+ * identically and want OPPOSITE remedies, so the page must compare against the thrower's own
+ * table; a string literal here is the drift that would send a reader to reload forever.
+ * `www/m3.html` is the precedent for the page reading this module — the no-kernel-imports rule is
+ * a PROCESS's, and the page already hosts the kernel. */
+import { BUILD } from "/src/kernel/providers.mjs";
 
 /** A desktop is meant to outlive the reader, so its programs get an hour. The default relay ceiling
  *  is 30 s, which is not one — `src/bin/term.mjs`'s own comment carries the measurement. */
@@ -389,7 +395,10 @@ export async function mountState(k, say = () => {}, report = null) {
   let st = null;
   let why = "";
   try {
-    st = (await ask(k, "m3-state")).m3;
+    /* `|| {}` AS SIX SIBLING CALL SITES DO. `st[field]` below is outside this try, so a reply
+     * carrying no `m3` threw out of here, out of `bootShell`, and killed the boot of every page
+     * that stages a desktop — a mount reading taking down the product it reports on. */
+    st = (await ask(k, "m3-state")).m3 || {};
   } catch (error) {
     why = `the kernel did not answer m3-state, so no mount could be read: ${
       (error && error.message) || error}`;
@@ -412,9 +421,32 @@ export async function mountState(k, say = () => {}, report = null) {
     say(`MOUNT: ${row.where} not mounted — ${row.code} ${row.why}`);
   }
   const stale = rows.filter((row) => row.ok === false && row.code === MIXED_BUILD_ERRNO);
+  /* WHICH REMEDY, read off a FIELD and never off the sentence. `every-row-disagrees` means the
+   * manifest itself is from another build, so a reload refetches the same one and the desktop dies
+   * again — the reader needs the cache purged, not the page reloaded. A subset disagreeing is a
+   * deploy in flight, where a reload does land inside one build. The two were byte-identical
+   * refusals and the banner gave both the wrong half of that. */
+  const purge = stale.filter((row) => row.buildFault === BUILD.ALL_MISMATCH);
+  const reloadable = stale.filter((row) => row.buildFault === BUILD.MISMATCH);
   const ids = [...new Set(rows.map((row) => row.buildId).filter(Boolean))];
   const pageId = (report && report.build && report.build.id) || null;
-  const idDrift = (pageId !== null && ids.some((id) => id !== pageId)) || ids.length > 1;
+  /* DRIFT IS SCOPED TO ONE ORIGIN, because `src/kernel/kernel.mjs` reads the manifest PER PROVIDER
+   * and says two origins carrying two build ids is correct and not a mix. A flat `ids.length > 1`
+   * restated that rule backwards: it would raise a RELOAD banner over a correct boot the moment
+   * `cfg.usrProvider` points `/usr` at a second origin. Not reachable from this page today, which
+   * is why it is a drift risk rather than a live defect.
+   *
+   * The page's own id is `local`'s, since that is the origin this document came from. */
+  const byProvider = new Map();
+  for (const row of rows) {
+    if (!row.buildId) continue;
+    if (!byProvider.has(row.provider)) byProvider.set(row.provider, new Set());
+    byProvider.get(row.provider).add(row.buildId);
+  }
+  const split = [...byProvider].filter(([, seen]) => seen.size > 1).map(([id]) => id);
+  const localIds = [...(byProvider.get("local") || [])];
+  const idDrift = split.length > 0
+    || (pageId !== null && localIds.some((id) => id !== pageId));
   /* BOTH FINDINGS, IN ORDER, because they are independent and `why` must not describe one of two.
    * A refused mount is a mismatch INSIDE one reading; a drift is two readings disagreeing, and a
    * boot can have either, both or neither. */
@@ -428,8 +460,28 @@ export async function mountState(k, say = () => {}, report = null) {
     say(`MOUNTS: ${drift}`);
     if (report && Array.isArray(report.notes)) report.notes.push(`mounts: ${drift}`);
   }
+  /* A MOUNT THAT CHECKED NOTHING WHILE THERE WAS SOMETHING TO CHECK. Three worlds reach it — the
+   * KERNEL's manifest read failed where the page's succeeded, the kernel realm has no
+   * `crypto.subtle`, or no row covered any object — and all three mounted cleanly and silently, so
+   * the gate was disarmed with nothing on screen. The test needs no verdict word: the page holding
+   * a manifest while a mount took zero digests over a non-empty tree is the fault.
+   *
+   * SAID AND NOTED, NOT BANNERED. "Could not verify" is not "was served two builds", and telling a
+   * reader to reload on it would be the overclaim the mixed-build wording already had. */
+  const pageHasManifest = !!(report && report.build && report.build.manifest === "present");
+  const unverified = pageHasManifest
+    ? rows.filter((row) => row.ok && row.entries > 0 && !row.verified)
+    : [];
+  if (unverified.length) {
+    const blind = `this origin publishes a build manifest but ${
+      unverified.map((row) => row.where).join(", ")} verified none of its objects`;
+    say(`MOUNTS: ${blind}`);
+    if (report && Array.isArray(report.notes)) report.notes.push(`mounts: ${blind}`);
+  }
   why = found.join(" — and ");
-  return { rows, stale, mixed: stale.length > 0, ids, pageId, idDrift, why };
+  return {
+    rows, stale, purge, reloadable, mixed: stale.length > 0, ids, pageId, idDrift, unverified, why,
+  };
 }
 
 /**
