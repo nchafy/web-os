@@ -19668,6 +19668,10 @@ def _js_set_members(text: str, name: str, consts: Mapping[str, str], where: str)
 #: parses to nothing and `_landing_docs` REFUSES rather than asserting about an empty set.
 _DOC_KEY_ROW = re.compile(r"^  (\S.*?)\s{2,}(\S.*)$")
 
+# A row that MEANT to be a key row: indented, and starting with something chord-shaped. Its only
+# use is to tell a malformed row from prose, so an unreadable row is reported rather than skipped.
+_DOC_KEY_CANDIDATE = re.compile(r"^  (ctrl|alt|shift|F\d|esc|tab|enter)[-+\w]*\s", re.I)
+
 
 def _doc_flat(text: str) -> str:
     """One string with every run of whitespace collapsed, for comparing a file with a SCREEN.
@@ -19731,8 +19735,19 @@ def _landing_docs(manifest: str) -> Dict[str, Any]:
             raise Unmeasurable(
                 "%s is mounted as %s/%s and carries no `KEYS` block, which is the section this "
                 "clause reads the documented keys out of" % (path, doc_dir, mounted[len("doc/"):]))
-        parsed = [row for row in (_DOC_KEY_ROW.match(line) for line in block[1].splitlines())
-                  if row is not None]
+        lines = block[1].splitlines()
+        parsed = [row for row in (_DOC_KEY_ROW.match(line) for line in lines) if row is not None]
+        # A ROW THAT DOES NOT PARSE MUST BE NAMED, NOT SKIPPED. `_DOC_KEY_ROW` needs TWO spaces
+        # between label and gloss; a row written with one was dropped, so `editor.txt` documented 14
+        # keys and this clause asserted 13 with nothing reported anywhere.
+        dropped = [line for line in lines
+                   if _DOC_KEY_ROW.match(line) is None
+                   and _DOC_KEY_CANDIDATE.match(line) is not None]
+        if dropped:
+            raise Unmeasurable(
+                "%s's `KEYS` block has %d row(s) this clause cannot read, so the count it asserts "
+                "is not the count the file documents. Label and gloss are separated by TWO spaces; "
+                "these have one: %s" % (path, len(dropped), ", ".join(repr(d) for d in dropped)))
         keys = tuple(dict.fromkeys(row.group(1) for row in parsed))
         rows_flat = tuple(dict.fromkeys(_doc_flat(row.group(0)) for row in parsed))
         if not keys:

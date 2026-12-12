@@ -3753,3 +3753,30 @@ are quoted only as ratios at equal area — see 266.
     predate this change; and **restoring the asymmetry above reddens exactly three** — `a 503 on the
     probed row is retried, not fatal` plus the two that catch a read retrying a 404. The last is the
     one worth keeping: it is the only control whose world shipped, briefly, and passed.
+
+358. **A DEPLOY IS NOT ATOMIC ACROSS OBJECTS, SO A BOOT THAT READS 62 OF THEM CAN BE SERVED TWO
+    BUILDS AT ONCE — AND NO RETRY FIXES THAT.**
+    Measured 2026-12-11, cold headless Chrome against `https://nickchafy.com/` carrying 357's retry:
+    one boot of 25 failed in 0.53 s with `/www/shell.mjs did not load … '/src/abi.mjs' does not
+    provide an export named 'MONO_ADVANCE_PER_PX'`. Both files exist and agree in the repository, so
+    the two objects came from two different builds in ONE page load.
+    **THIS IS WHAT 357's CLUSTERING WAS, AND 357 DOES NOT CLOSE IT.** The same run still failed 4 of
+    25 boots, three as `no process took WROLE_DESKTOP within 10000 ms`, against 4 of 52 before the
+    retry. In both measurement rounds every failure fell inside the window just after a deploy and
+    the 30 and 12 boots that followed were clean. **Asking twice during a mixed deploy returns the
+    same mixed state**, which is why a bounded retry moved the rate not at all — the retry answers a
+    transport failure, which was measured and is real, and not this.
+    **A MODULE GRAPH IS THE WORST SHAPE FOR IT.** `www/shell.mjs` and `src/abi.mjs` are one graph
+    with a named-export contract, so a mismatched pair is a hard `SyntaxError` at link time rather
+    than a stale byte — the page does not render at all. The failure is honest and loud, which is
+    the only good thing about it.
+    **WHAT THIS CONSTRAINS: a version stamp, not a retry.** The product has no way to tell that the
+    objects it is reading belong to one build. `scripts/publish.py` writes the tree verbatim and
+    nothing carries a build id, so neither the preflight nor `mountProvider` can refuse a mixed
+    read. Until something does, a reader who loads during a deploy may get a page that cannot link
+    its own modules, and the only mitigation available is a reload.
+    **WHAT IS NOT YET KNOWN**, labelled rather than guessed: whether the three `WROLE_DESKTOP`
+    failures are the same cause as the module mismatch. They are deploy-correlated and the mismatch
+    proves mixing happens, but a failing boot with `report.retries` read off it has not been
+    captured — 12 boots after the deploy settled produced none. Non-zero retries with EIO would mean
+    the retry fired and was not enough; zero would mean the cause was never a transport failure.

@@ -4119,9 +4119,9 @@ reader reported `Error: /src/bin/term.mjs opened 0 of 1 window(s) within 10000 m
 
 | | before | after 350 | after 357 |
 | --- | --- | --- | --- |
-| deployed boot | 5.21 / 6.39 / 6.32 s | 1.81–3.18 s, median 2.17 | owed, below |
-| boots that failed | 1 in 5 | 4 of 52 | owed, below |
-| loopback boot | 0.85–1.04 s | — | — |
+| deployed boot | 5.21 / 6.39 / 6.32 s | 1.81-3.18 s, median 2.17 | median 2.31 s |
+| boots that failed | 1 in 5 | 4 of 52 | **4 of 25** |
+| loopback boot | 0.85-1.04 s | - | - |
 
 **THE 4-OF-52 IS NOT A STEADY RATE AND THE FIRST READING SAID 4 OF 22.** All four failures fell
 inside the ~30 minutes after a deploy; 30 later boots on the same unretried code were clean, 20 of
@@ -4142,11 +4142,27 @@ by `bench/m3-provider/origin-blips.py`, with no status to read (212's shape). A 
 refuses on any one of 62 reads has no margin at any rate above zero, so the fix is justified by the
 failure mode rather than by the figure.
 
-**What is owed.** Two things, neither closed by the above.
+**THE RETRY DID NOT CLOSE IT, MEASURED. 4 OF 25 BOOTS STILL FAILED.** Taken 2026-12-11 against the
+deployed origin carrying `READ_ATTEMPTS = 3`: median 2.31 s, and failures at boots 7, 14, 15 and 22 —
+three of them the same `no process took WROLE_DESKTOP within 10000 ms` at ~16 s. So the retry is
+sound in itself and gated by 110 clauses, and it is NOT the fix for what a reader hits.
 
-The deployed boot has NOT been re-measured since the retry landed, so the `after 357` row above is a
-prediction and is marked as one. The reading that would settle it is 20+ cold boots against the
-deployed origin, and the number to beat is 4 failures in 22.
+**WHAT THE FOURTH FAILURE SHOWS, AND IT REFRAMES THE WHOLE DIAGNOSIS.** Boot 7 failed in 0.53 s with
+`/www/shell.mjs did not load … '/src/abi.mjs' does not provide an export named
+'MONO_ADVANCE_PER_PX'`. Both files exist and agree in the repository, so **the origin served two
+objects from two different builds in one page load**. A Cloudflare assets deploy is not atomic across
+objects, and the boot reads 62 of them.
+
+That explains the clustering a transport-blip rate never did: in both measurement rounds every
+failure fell inside the window just after a deploy, and 30 boots then 12 boots later were clean.
+**A retry cannot fix non-atomicity** — asking twice during a mixed deploy returns the same mixed
+state, which is why the rate did not move.
+
+**What is owed, and it is now a different question.** Not "how often does the origin blip" but
+"what does the OS do while a deploy is in flight". The reading that would settle it is a failing boot
+captured during a deploy window with `report.retries` read off it: non-zero retries with EIO means
+the retry fired and was not enough; zero retries means the cause was never a transport failure. 12
+boots after the deploy settled produced no failure to read, so that capture is still owed.
 
 The suite still has no Range-ignoring world and no policy-free world:
 `scripts/check.py`'s per-server `Recording` subclass and `Control.serve_kwargs` are the machinery,
