@@ -1,9 +1,22 @@
 #!/usr/bin/env python3
-"""WHICH FIREFOX STORAGE MODE REFUSES THE OPFS SYNC ACCESS HANDLE, AND DOES THE PAGE SAY WHICH?
+"""WHICH FIREFOX STORAGE MODE REFUSES THE OPFS SYNC ACCESS HANDLE, AND DOES A READER IN THAT MODE
+STILL GET A DESKTOP?
 
     python3 bench/shell-landing/firefox-storage-mode.py
     python3 bench/shell-landing/firefox-storage-mode.py --url https://nickchafy.com/
     python3 bench/shell-landing/firefox-storage-mode.py --prove-failure
+    python3 bench/shell-landing/firefox-storage-mode.py --control ram-forced
+
+TWO QUESTIONS, AND THE SECOND IS THE ONE THAT MATTERS TO A READER. The first is the diagnosis
+(constraint 360): which browser state produces the reported row. The second is the fix (constraint
+361): the kernel probes the handle itself and falls back to `src/kernel/ramdisk.mjs`, so a mode that
+refuses storage must still reach `state: done` with real windows — and must reach it ON THE RAMDISK,
+which is a separate clause because a desktop on OPFS would satisfy the first one while proving
+nothing about the fallback.
+
+MEASURED 2026-12-12, FIREFOX 156, THIS TREE: default and clear-on-shutdown get the handle and run
+on `store: 'opfs'`; `browser.privatebrowsing.autostart` and `network.cookie.cookieBehavior = 2`
+refuse it with `SecurityError` and run on `store: 'ram'`. Three windows in all four. 12 of 12.
 
 IT EXISTS BECAUSE A READER REPORTED THE DEPLOYED SITE REFUSING TO BOOT IN FIREFOX — in a private
 window AND in a normal one — with nine preflight rows present and exactly one missing:
@@ -22,7 +35,9 @@ fixture, so a page-side control could not produce the reader's world at all.
 
 THE BASELINE IS THE POSITIVE CONTROL AND IT RUNS EVERY TIME. A rig in which no mode produced a
 handle would report every mode as the cause; the default-profile row is what separates "this mode
-refuses it" from "this machine cannot do it".
+refuses it" from "this machine cannot do it". It carries the device's positive control too: with
+the fallback in place, a machine that could never get a handle would come up on the ramdisk in all
+four modes and every "still got a desktop" clause would pass having measured nothing.
 
 WHAT THIS DOES NOT ESTABLISH: which of the refusing modes the reader is actually in. Several Firefox
 settings land in the same storage mode — "Never remember history" sets
@@ -80,6 +95,11 @@ STATE = r"""JSON.stringify((() => {
     state: r.state || '',
     workerFault: typeof r.workerFault === 'string' ? r.workerFault : null,
     sync: by['OPFS sync handle'] || null,
+    storageRefused: typeof r.storageRefused === 'string' ? r.storageRefused : null,
+    store: (r.seed && r.seed.store) || null,
+    storeWhy: (r.seed && r.seed.storeWhy) || '',
+    windows: document.querySelectorAll('.window').length,
+    why: typeof r.why === 'string' ? r.why.slice(0, 400) : '',
     isolated: by['worker is isolated'] || null,
     blocks: by['worker can block'] || null,
     opfs: by['OPFS'] || null,
@@ -102,7 +122,14 @@ def read_state(ff: bidi.Firefox, target: str, timeout: float = 45.0) -> dict:
                 got = {}
         if isinstance(got, dict) and got:
             last = got
-            if got.get("preflight"):
+            #: `preflight` IS NO LONGER THE END OF THE LOAD. Constraint 361 made the sync-handle
+            #: row optional, so the verdict settles and the desktop then stages for seconds after
+            #: it — and a read taken at `preflight` would score every mode as having no windows.
+            #: TERMINAL AND NOT MERELY NON-EMPTY: `report.state` is initialised to 'starting' by
+            #: the page's classic stub, which runs before the preflight table exists, so a test
+            #: for truthiness returns on the first poll and reads an empty document. Measured —
+            #: it scored `preflight=''` and `windows=0` in a world that boots.
+            if got.get("state") in ("done", "aborted", "error"):
                 return got
         time.sleep(0.2)
     last["readFailed"] = "no verdict within %.0fs" % timeout
@@ -115,30 +142,44 @@ def read_state(ff: bidi.Firefox, target: str, timeout: float = 45.0) -> dict:
 #: — so a rig that was really reporting "I set a pref, therefore it refused" would call this world
 #: `present` and score every clause green.
 REFUSE_CONTROL = (
+    PAGE,
     "        const h = await fh.createSyncAccessHandle()",
     "        const h = await (async () => { throw new DOMException("
     "'refused by control', 'SecurityError') })()",
 )
 
+#: THE OTHER CONTROL, AND IT IS A DIFFERENT SUBJECT: the KERNEL's own capability probe refuses, on
+#: a DEFAULT profile, so RAM mode is exercised with no browser state involved. It is what separates
+#: "a desktop came up in a mode that refuses storage" from "a desktop came up ON THE RAMDISK" —
+#: a run of the pref modes alone cannot tell those apart on a machine where OPFS is simply absent.
+RAM_CONTROL = (
+    "src/kernel/ramdisk.mjs",
+    'export async function syncHandleWorks(root, name = ".ramdisk-probe") {',
+    'export async function syncHandleWorks(root, name = ".ramdisk-probe") {\n'
+    '  if (true) return { ok: false, why: "forced by a control" };',
+)
 
-def patched_tree() -> pathlib.Path:
-    """A COPY of the tree whose capability worker refuses the handle. A needle that has moved is
-    fatal: a control that patches nothing scores the healthy world as the fault world."""
+CONTROLS = {"refuse-page": REFUSE_CONTROL, "ram-forced": RAM_CONTROL}
+
+
+def patched_tree(control: tuple[str, str, str], tag: str) -> pathlib.Path:
+    """A COPY of the tree with one needle replaced. A needle that has moved is fatal: a control
+    that patches nothing scores the healthy world as the fault world."""
     import shutil
-    needle, replacement = REFUSE_CONTROL
-    tmp = pathlib.Path(os.environ.get("TMPDIR", "/tmp")) / "webos-storage-mode-control"
+    rel, needle, replacement = control
+    tmp = pathlib.Path(os.environ.get("TMPDIR", "/tmp")) / ("webos-storage-mode-%s" % tag)
     if tmp.exists():
         shutil.rmtree(tmp)
     shutil.copytree(REPO, tmp, ignore=shutil.ignore_patterns(
         ".git", "node_modules", "build", ".venv", "__pycache__"))
-    target = tmp / PAGE
+    target = tmp / rel
     text = target.read_text()
     hits = text.count(needle)
     if hits != 1:
         shutil.rmtree(tmp, ignore_errors=True)
         raise SystemExit(
-            "STALE AS A RIG: the refusal control needs its needle exactly once in %s and found "
-            "%d.\n  needle: %s" % (PAGE, hits, needle))
+            "STALE AS A RIG: this control needs its needle exactly once in %s and found "
+            "%d.\n  needle: %s" % (rel, hits, needle))
     target.write_text(text.replace(needle, replacement))
     return tmp
 
@@ -174,43 +215,109 @@ def cell(row: dict | None) -> str:
     return value if not why else "%s — %s" % (value, why[:120])
 
 
+#: WHAT EACH CONTROL OWES, AS DATA. A control is only worth running if it names the subset it
+#: moves, so each row carries the clauses that MUST go red in its world and the ones that MUST stay
+#: green beside them — a control satisfied by any failure verifies nothing. `None` means the clause
+#: is not scored in that world, with the reason beside it in the clause's own text.
+CONTROL_EXPECT: dict[str, dict[str, bool | None]] = {
+    # The page's worker throws: the ROW must read `absent`, and nothing else may move. The device
+    # is not scored — the kernel probes the handle itself and legitimately gets one here.
+    "refuse-page": {"theRefusalWasSeen": True, "itVetoedNothing": True,
+                    "theBootPROCEEDED": True, "theDesktopCameUpAnyway": True,
+                    "theWorkerStillRan": True, "itRanOnTheRamdisk": None},
+    # The kernel's probe refuses: the DEVICE must move and the page's own row must NOT, because
+    # the two probes are independent and a page that reported `absent` here would mean the control
+    # had reached further than it names.
+    "ram-forced": {"theRefusalWasSeen": False, "itVetoedNothing": True,
+                   "theBootPROCEEDED": True, "theDesktopCameUpAnyway": True,
+                   "theWorkerStillRan": True, "itRanOnTheRamdisk": True},
+}
+
+#: What each control is FOR, printed with its run so a reader does not have to infer the subject.
+CONTROL_PROVES = {
+    "refuse-page": "the verdict is READ OFF THE PAGE and not inferred from the pref that was set",
+    "ram-forced": "the desktop comes up ON THE RAMDISK, with no browser state involved (361)",
+}
+
+
+def run_control(name: str, *, headed: bool) -> int:
+    """One control's world, scored against `CONTROL_EXPECT[name]`. Returns the number of clauses
+    that did not land where the control says they must."""
+    tree = patched_tree(CONTROLS[name], name)
+    print("\n== control %s ==\n  proves: %s\n  tree: %s"
+          % (name, CONTROL_PROVES[name], tree))
+    st = run_mode({}, url="", headed=headed, root=tree)
+    sync = (st.get("sync") or {}).get("value")
+    got: dict[str, tuple[bool, str]] = {
+        "theRefusalWasSeen": (
+            sync == "absent",
+            "OPFS sync handle is %r (a rig inferring from prefs would say 'present')" % sync),
+        "itVetoedNothing": (
+            (st.get("missing") or []) == [],
+            "MISSING: %s — an optional row must not appear here (361)"
+            % (st.get("missing") or [])),
+        "theBootPROCEEDED": (
+            st.get("preflight") == "ok",
+            "dataset.preflight is %r. THE REGRESSION GATE for constraint 361: before it, this "
+            "same world scored 'fail' and nothing started" % st.get("preflight")),
+        "theDesktopCameUpAnyway": (
+            st.get("state") == "done" and (st.get("windows") or 0) > 0,
+            "state=%r windows=%s why=%r"
+            % (st.get("state"), st.get("windows"), (st.get("why") or "")[:160])),
+        "theWorkerStillRan": (
+            st.get("workerFault") is None,
+            "report.workerFault is %r — a fault here would mean the control broke the worker "
+            "instead of the call" % st.get("workerFault")),
+        "itRanOnTheRamdisk": (
+            (st.get("store") or "") == "ram",
+            "store=%r storeWhy=%r" % (st.get("store"), st.get("storeWhy"))),
+    }
+    expect = CONTROL_EXPECT[name]
+    if sorted(expect) != sorted(got):
+        raise SystemExit("STALE AS A RIG: control %r declares %s and the run scored %s"
+                         % (name, sorted(expect), sorted(got)))
+    bad = 0
+    for tag in got:
+        ok, why = got[tag]
+        want = expect[tag]
+        if want is None:
+            print("  %-5s %-24s %s" % ("--", tag, "not scored here. " + why))
+            continue
+        landed = ok is want
+        if not landed:
+            bad += 1
+        print("  %-5s %-24s %s%s" % ("ok" if landed else "FAIL", tag,
+                                     "" if want else "[must be red] ", why))
+    print("  %s" % ("the control moved exactly what it names" if not bad
+                    else "THE RIG IS NOT TRUSTWORTHY: %d clause(s) did not land" % bad))
+    return bad
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--url", default="", help="an origin to point at instead of a served tree")
     ap.add_argument("--headed", action="store_true")
     ap.add_argument("--prove-failure", action="store_true",
-                    help="the negative control: a DEFAULT profile against a tree whose worker "
-                         "throws SecurityError. Proves the verdict is read off the page and not "
-                         "inferred from the pref that was set. Serves a patched copy, so no --url")
+                    help="run every control in CONTROLS, each on a DEFAULT profile against a "
+                         "patched copy of the tree. Serves that copy, so no --url")
+    ap.add_argument("--control", default="", choices=sorted(CONTROLS),
+                    help="one control's world: refuse-page (the PAGE's worker throws "
+                         "SecurityError — proves the verdict is read off the page and not "
+                         "inferred from the pref that was set) or ram-forced (the KERNEL's probe "
+                         "refuses — proves the desktop runs on the ramdisk)")
     args = ap.parse_args(argv)
-    if args.prove_failure and args.url:
-        ap.error("--prove-failure patches the served www/index.html, and a deployment cannot be "
-                 "patched; run it against this tree")
+    wanted = sorted(CONTROLS) if args.prove_failure else ([args.control] if args.control else [])
+    if args.prove_failure and args.control:
+        ap.error("--prove-failure runs every control; --control names one. Pass one or the other")
+    if wanted and args.url:
+        ap.error("a control patches the served tree, and a deployment cannot be patched; run it "
+                 "against this tree")
 
-    if args.prove_failure:
-        tree = patched_tree()
-        print("the capability worker refuses the handle, on a DEFAULT profile (%s)" % tree)
-        st = run_mode({}, url="", headed=args.headed, root=tree)
-        sync = (st.get("sync") or {}).get("value")
-        rows = [
-            ("theRefusalWasSeen", sync == "MISSING",
-             "OPFS sync handle is %r (a rig inferring from prefs would say 'present')" % sync),
-            ("itTookExactlyThatRow", (st.get("missing") or []) == ["OPFS sync handle"],
-             "MISSING: %s" % (st.get("missing") or [])),
-            ("theBootRefused", st.get("preflight") == "fail",
-             "dataset.preflight is %r" % st.get("preflight")),
-            ("theWorkerStillRan", st.get("workerFault") is None,
-             "report.workerFault is %r — a fault here would mean the control broke the worker "
-             "instead of the call" % st.get("workerFault")),
-        ]
+    if wanted:
         bad = 0
-        for tag, ok, why in rows:
-            if not ok:
-                bad += 1
-            print("  %-5s %-28s %s" % ("ok" if ok else "FAIL", tag, why))
-        print("\n  %s" % ("the read is coupled to the page" if not bad
-                          else "THE RIG IS NOT TRUSTWORTHY: it did not see a refusal it served"))
+        for name in wanted:
+            bad += run_control(name, headed=args.headed)
         return 3 if bad else 0
 
     results: dict[str, dict] = {}
@@ -228,6 +335,8 @@ def main(argv: list[str] | None = None) -> int:
         print("  worker is isolated  %s" % cell(st.get("isolated")))
         print("  worker can block    %s" % cell(st.get("blocks")))
         print("  MISSING: %s" % (st.get("missing") or []))
+        print("  device: store=%r storeWhy=%r windows=%s"
+              % (st.get("store"), st.get("storeWhy"), st.get("windows")))
         if st.get("readFailed"):
             print("  READ FAILED: %s" % st["readFailed"])
 
@@ -246,6 +355,15 @@ def main(argv: list[str] | None = None) -> int:
         "everyModePublishedAVerdict", not unread,
         "modes that never settled: %s" % (unread or "none"),
     ))
+    #: `absent` AND NOT `MISSING`, SINCE CONSTRAINT 361. The row still measures and still prints
+    #: the exception; what changed is that it no longer vetoes the boot, so the page renders it the
+    #: way it renders `backdrop-filter`. A clause left testing `MISSING` would go red over the fix.
+    clauses.append((
+        "aDefaultProfileIsOnOpfs", (base.get("store") or "") == "opfs",
+        "default-profile store=%r — the POSITIVE CONTROL for the device: without it a machine that "
+        "never gets a handle would report the fallback as working everywhere and prove nothing"
+        % base.get("store"),
+    ))
     #: THE READER'S WORLD, AND IT IS ONE ROW AND NOT TEN. A mode that refuses the handle must refuse
     #: EXACTLY that capability: the nine others were present in the report, and a mode that took
     #: several would be a different bug than the one filed.
@@ -253,15 +371,43 @@ def main(argv: list[str] | None = None) -> int:
         st = results.get(label) or {}
         value = ((st.get("sync") or {}).get("value") or "")
         missing = st.get("missing") or []
-        if value == "MISSING":
-            clauses.append((
-                "%sRefusedOnlyTheSyncHandle" % label.replace("-", ""),
-                missing == ["OPFS sync handle"],
-                "MISSING: %s, detail %r" % (missing, (st.get("sync") or {}).get("why")),
-            ))
+        if value != "absent":
+            continue
+        tag = label.replace("-", "")
+        clauses.append((
+            "%sRefusedOnlyTheSyncHandle" % tag,
+            missing == [],
+            "MISSING: %s, detail %r" % (missing, (st.get("sync") or {}).get("why")),
+        ))
+        #: THE WHOLE POINT, AND THE CLAUSE THE READER'S BUG REPORT IS ABOUT: the browser state that
+        #: refused the handle must still get a DESKTOP. `state == 'done'` is the page's own terminal
+        #: field and `windows` counts real frames, because a page that aborted and a page that
+        #: staged nothing both leave an empty desktop and the two are different failures.
+        clauses.append((
+            "%sStillGotADesktop" % tag,
+            st.get("state") == "done" and (st.get("windows") or 0) > 0,
+            "state=%r windows=%s why=%r"
+            % (st.get("state"), st.get("windows"), (st.get("why") or "")[:160]),
+        ))
+        #: AND IT GOT THERE ON THE OTHER DEVICE. Without this the clause above is satisfied by a
+        #: desktop on OPFS, which is the world where nothing was refused at all — so the fallback
+        #: would be unverified by a run reporting it verified.
+        clauses.append((
+            "%sRanOnTheRamdisk" % tag,
+            (st.get("store") or "") == "ram",
+            "store=%r storeWhy=%r" % (st.get("store"), st.get("storeWhy")),
+        ))
+        #: THE REFUSAL IS STILL RECORDED AS DATA. Constraint 361 forbids mentioning the fallback in
+        #: the interface, which is exactly the condition under which a silent fallback becomes
+        #: undetectable — so the exception name has to survive somewhere a check can read it.
+        clauses.append((
+            "%sPublishedWhyAsData" % tag,
+            st.get("storageRefused") == "SecurityError",
+            "report.storageRefused=%r" % st.get("storageRefused"),
+        ))
 
     reproduced = [label for label, _p, _c in MODES[1:]
-                  if ((results.get(label) or {}).get("sync") or {}).get("value") == "MISSING"]
+                  if ((results.get(label) or {}).get("sync") or {}).get("value") == "absent"]
     clauses.append((
         "theReadersSymptomWasReproduced", bool(reproduced),
         "modes that refused the handle: %s" % (reproduced or "NONE"),

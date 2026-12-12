@@ -3969,11 +3969,61 @@ are quoted only as ratios at equal area — see 266.
     private browsing — so a reader in that mode has no non-private window to compare against and
     reads the site as broken. Without naming it, the row's bare exception name sends them looking
     for a missing capability they have.
-    **THE REFUSAL ITSELF IS CORRECT AND MUST NOT BE SOFTENED.** A filesystem needs storage that
-    outlives the tab, and constraint 28's rule — a volume that cannot be trusted is reported and
-    never papered over — is the same rule one layer down. What was wrong was the message, not the
-    gate.
+    **THE REFUSAL IS CORRECT AS A READING AND WAS WRONG AS A VETO — CORRECTED BY CONSTRAINT 361.**
+    As first written this clause said the gate must not be softened, on the argument that a
+    filesystem needs storage outliving the tab and that constraint 28's rule applies one layer
+    down. That argument holds for a volume whose bytes are SUSPECT; it does not hold here, because
+    the browser is not offering damaged storage, it is offering none, and the owner's call is that
+    persistence is not a requirement of this product. Constraint 361 carries the device that makes
+    the reading survive without the veto. What is unchanged: the row still measures, still prints,
+    and is never reported as present when it was refused.
     **THE DIAGNOSIS IS BRANCHED ON THE EXCEPTION NAME AND NOT ATTACHED TO EVERY FAILURE**, because
     `NoModificationAllowedError` (a lock another context holds) and a plain absence are different
     worlds, and a storage-settings paragraph printed under either would be the same mistake this
     constraint is about, inverted.
+
+361. **A BROWSER THAT REFUSES SYNCHRONOUS STORAGE MUST STILL GET A DESKTOP, SO THE KERNEL CARRIES A
+    DEVICE OF ITS OWN AND THE PREFLIGHT ROW STOPS BEING A VETO.** Constraint 360 measured the
+    refusal and named it; this one says what the system does about it. The owner's instruction:
+    *"ideally the website should not require to setup their browser in any special manner"*, and
+    then *"persistence is not a requirement"*.
+    **THE DEVICE IS `src/kernel/ramdisk.mjs`**, which answers the OPFS handle surface
+    `iocore.mjs` actually uses — `getFileHandle`/`getDirectoryHandle`/`removeEntry`/`entries` on a
+    directory, `createSyncAccessHandle`/`getFile` on a file, and
+    `read`/`write`/`truncate`/`getSize`/`flush`/`close` on a handle — in memory. It is a DEVICE and
+    not a filesystem: `src/fs/` is unchanged, the journal is appended for real, the superblock is
+    written for real, and `scripts/fsfuzz.py`'s gate is untouched. Named for Linux's `brd` because
+    `tmpfs` is already taken one layer up, at `/tmp`.
+    **IT MUST THROW WHAT OPFS THROWS, BECAUSE `iocore.errnoOf` SWITCHES ON `e.name`.** A device
+    that threw a plain `Error` would turn every refusal into the default errno, so
+    `NotFoundError`, `NoModificationAllowedError` and `InvalidModificationError` are raised by
+    name, via `DOMException` where the engine has one. The per-name exclusive handle is the one
+    behaviour a gentler double would have dropped, and constraint 47's arbitration is written
+    against it — `bench/ramdisk/probe.mjs --control no-lock` is the world without it, and it moves
+    exactly the clause that names it.
+    **THE CAPABILITY IS EXERCISED AND NEVER INFERRED FROM THE API'S PRESENCE.**
+    `createSyncAccessHandle` is a function in every engine this runs in and still answers
+    `SecurityError` in the modes constraint 360 measured, so the kernel creates a probe file at the
+    real root, takes a handle, closes it and removes it, once per boot, before the storage edge
+    starts. The happy path pays one create plus one handle plus one remove — about 0.6 ms by
+    constraints 22 and 24 — which is the price of not finding out by timing out.
+    **`NoModificationAllowedError` COUNTS AS WORKING.** It means another holder has the lock, so
+    handles ARE being granted; reading it as a refusal would put a reader with two tabs open onto a
+    ramdisk and silently lose the files in the volume they already had.
+    **RAM MODE FORCES THE STORAGE EDGE INLINE, AND THIS IS NOT THE M0b CONTROL.** OPFS is per
+    ORIGIN, which is the only reason the dispatch kernel and the I/O worker can share a volume at
+    all; a ramdisk is per AGENT, so an edge in its own worker would hold a second, empty disk and
+    the superblock this thread read would never be the one the journal was appended to.
+    `src/kernel/io-inline.mjs` already implements the same `request()` surface, so the cost is the
+    measured inline penalty (constraints 58, 59) and no second storage edge. The `bench=1` guard
+    stays on `cfg.ioInline` alone: the control is still a control, and RAM mode is a product path
+    that a page may not ask for.
+    **THE PREFLIGHT ROW BECOMES OPTIONAL AND `required` BECOMES DATA.** `www/index.html` had the
+    requirement as a test on the row's name (`name !== 'backdrop-filter'`); three of its ten rows
+    are now optional for three unrelated reasons, so it is a fourth field on the row instead — a
+    predicate spelling two reasons is where the third is forgotten.
+    **NOTHING ABOUT THE FALLBACK IS RENDERED, BY INSTRUCTION**: *"dont mention it in ui"*. The row
+    prints `absent` with the exception name and asks the reader for nothing, because asking them to
+    change a setting that no longer changes the outcome is worse than silence. The fact is
+    published as DATA for a gate instead — `report.storageRefused` on the page, and
+    `fsState().store` / `storeWhy` from the kernel, which is what a check asserts against.

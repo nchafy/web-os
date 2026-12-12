@@ -1006,7 +1006,7 @@ _CONTROL_NAMES = frozenset(
 CONTROL_RUNS = {
     Control.NO_ISOLATION: ("no-isolation",),
     Control.EMPTY_ROOT: ("empty-root",),
-    Control.PATCHED: ("patched-required", "patched-optional"),
+    Control.PATCHED: ("patched-required", "patched-optional", "patched-no-opfs"),
     Control.KERNEL_STALL: ("kernel-stall",),
     Control.REPLY_WITHOUT_NOTIFY: ("reply-without-notify",),
     Control.NO_SIGPEND: ("no-sigpend",),
@@ -2314,21 +2314,37 @@ def _patch_probe(source: pathlib.Path, needle: str) -> pathlib.Path:
     return _patch_tree(source, "index.html", needle, "() => false")
 
 
-#: www/index.html:49. Required: its absence must turn the verdict to 'fail'.
-_OPFS_PROBE = "() => typeof navigator?.storage?.getDirectory === 'function'"
-#: The four check_boot expectations a forced-false OPFS probe turns red: the row itself, and the
-#: page's verdict rendered three ways.
-_PATCHED_REQUIRED_FAILS = ("OPFS state", "verdict flag", "verdict class", "verdict text")
+#: THE REQUIRED ROW THIS CONTROL BREAKS, AND IT IS `OffscreenCanvas` RATHER THAN `OPFS`.
+#: It was `OPFS` until constraint 361 made that row optional: the kernel now carries a RAM device
+#: and a browser with no OPFS at all still gets a desktop, so forcing that probe false no longer
+#: turns any verdict and the control would have been satisfied by a page that boots. The comment on
+#: `patched-required` below predicted exactly this world and said to decide which side was right -
+#: the page is, and the control moves.
+#:
+#: `OffscreenCanvas` is required and has no fallback: a window surface IS an OffscreenCanvas
+#: (constraint 219), so there is nothing for the kernel to substitute. It is also a SYNCHRONOUS
+#: page-side probe, which is what `_patch_probe` can reach.
+_REQUIRED_PROBE = "() => typeof OffscreenCanvas === 'function'"
+#: The four check_boot expectations a forced-false required probe turns red: the row itself, and
+#: the page's verdict rendered three ways.
+_PATCHED_REQUIRED_FAILS = ("OffscreenCanvas state", "verdict flag", "verdict class",
+                           "verdict text")
 
-#: www/index.html:53. The only non-required row (www/index.html:63) - Aero is cosmetic and the
-#: kernel does not care. A check that cannot tell this from a required row is not checking the
-#: required/optional split, it is checking that ten rows read 'present'.
+#: www/index.html's optional rows, as PROBES rather than as a count, because there are now three
+#: and each is optional for its own reason: `backdrop-filter` is cosmetic, and `OPFS` and the sync
+#: handle are answered by the kernel's own device (constraint 361). A check that cannot tell an
+#: optional row from a required one is not checking the split, it is checking that ten rows read
+#: 'present'.
 _BACKDROP_PROBE = "() => CSS.supports('backdrop-filter', 'blur(9px)')"
+_OPFS_PROBE = "() => typeof navigator?.storage?.getDirectory === 'function'"
 
 #: The page's rows, in the page's order, with whether the page treats each as fatal. Rows 1-7
 #: are the synchronous probes (www/index.html:40-55); rows 8-10 are the three the page can only
 #: get from a worker, because createSyncAccessHandle exists nowhere else (www/index.html:73-74,
-#: :101-108). backdrop-filter is the only non-required row (www/index.html:63).
+#: :101-108). THREE ROWS ARE OPTIONAL and each for its own reason: backdrop-filter is cosmetic,
+#: and OPFS and the sync handle are answered by the kernel's own RAM device (constraint 361). The
+#: page holds the same flag as DATA on the row rather than as a test on its name, for the reason
+#: this tuple exists: two reasons spelled in a predicate is where a third is forgotten.
 #:
 #: This tuple is the harness's own expectation and is deliberately NOT read back from the page.
 #: An expectation derived from the subject is one the subject cannot fail. The cost is real and
@@ -2342,11 +2358,11 @@ PREFLIGHT_ROWS = (
     ("SharedArrayBuffer", True),
     ("Atomics.wait", True),
     ("dedicated Worker", True),
-    ("OPFS", True),
+    ("OPFS", False),
     ("OffscreenCanvas", True),
     ("backdrop-filter", False),
     ("worker is isolated", True),
-    ("OPFS sync handle", True),
+    ("OPFS sync handle", False),
     ("worker can block", True),
 )
 
@@ -9573,15 +9589,15 @@ CONTROLS: Dict[str, NegativeControl] = {
     ),
     "patched-required": NegativeControl(
         name="patched-required",
-        why="a copy of www/ whose OPFS probe is forced false",
+        why="a copy of www/ whose OffscreenCanvas probe is forced false",
         serve_kwargs={},
-        fixture=lambda source: _patch_probe(source, _OPFS_PROBE),
+        fixture=lambda source: _patch_probe(source, _REQUIRED_PROBE),
         # The REASON, not the outcome enum: the patched row must read MISSING and the page's own
-        # verdict must flip with it. A regression that downgraded OPFS to cosmetic leaves the row
-        # failing (the harness's PREFLIGHT_ROWS still calls it required) while all three verdict
-        # expectations hold - the page boots without a filesystem and the control is satisfied.
-        # `held` carries the other half: the row must be PAINTED as missing, in a colour that
-        # differs from a present row's, which is what a human actually reads.
+        # verdict must flip with it. The row it patches must be one with NO FALLBACK ANYWHERE: the
+        # control was pointed at OPFS and constraint 361 gave that row a kernel-side device, so the
+        # patched world began booting and the control would have been satisfied by a page that
+        # refuses nothing. `held` carries the other half: the row must be PAINTED as missing, in a
+        # colour that differs from a present row's, which is what a human actually reads.
         expects={"boot": Expect(
             Outcome.FAIL,
             why="a required capability's absence must turn the page's verdict to 'fail'",
@@ -9603,6 +9619,28 @@ CONTROLS: Dict[str, NegativeControl] = {
             why="a cosmetic capability's absence must not block the boot",
             # All 30: a control that must leave the check passing is a control under which every
             # label holds, so there is nothing to choose between here.
+            held=BOOT_LABELS,
+        )},
+    ),
+    #: CONSTRAINT 361'S OWN CONTROL, AND IT IS A SECOND OPTIONAL-ROW WORLD RATHER THAN A COPY OF
+    #: THE ONE ABOVE. `patched-optional` forces a COSMETIC row false; this forces a STORAGE row
+    #: false, which is a different claim: the page must proceed on a row whose capability the
+    #: kernel substitutes rather than one the kernel does not want. Before 361 this exact world
+    #: was `patched-required` and scored a refusal, so the two controls are each other's history
+    #: and keeping both is what makes the change visible as a diff rather than an edited constant.
+    #:
+    #: WHAT IT CANNOT SEE is which device the kernel then used: the boot check reads the preflight
+    #: table, and `store` is the shell's report. `bench/shell-landing/firefox-storage-mode.py
+    #: --control ram-forced` is the partner that asserts it, in the engine the bug was filed from.
+    "patched-no-opfs": NegativeControl(
+        name="patched-no-opfs",
+        why="a copy of www/ whose OPFS probe is forced false - optional since constraint 361, "
+            "because the kernel carries a RAM device, so the check must still pass",
+        serve_kwargs={},
+        fixture=lambda source: _patch_probe(source, _OPFS_PROBE),
+        expects={"boot": Expect(
+            Outcome.PASS,
+            why="a capability the kernel can substitute must not block the boot (361)",
             held=BOOT_LABELS,
         )},
     ),
@@ -12569,8 +12607,12 @@ SHAPE = {"verdict": (str, type(None)), "rows": list, "note": str,
          "crossOriginIsolated, SharedArrayBuffer, worker is isolated, worker can block - NOT "
          "OPFS sync handle, which stays 'present' because a sync access handle does not need "
          "cross-origin isolation; MILESTONES.md:54-57 records the same four) and the verdict to "
-         "'fail'; --negative patched-optional must still PASS; --negative empty-root must gate "
-         "before Chrome is pointed at the page",
+         "'fail'; --negative patched-required forces OffscreenCanvas false and must turn four "
+         "labels - it was pointed at OPFS until constraint 361 gave that row a kernel-side RAM "
+         "device and the patched world started booting; --negative patched-optional (cosmetic) "
+         "and --negative patched-no-opfs (substitutable, 361) must still PASS, and they are two "
+         "controls because they are two reasons; --negative empty-root must gate before Chrome "
+         "is pointed at the page",
 )
 def check_boot(env: Env) -> None:
     got = env.read(READ_PREFLIGHT, SHAPE)
@@ -15008,7 +15050,8 @@ def parse(argv: Optional[List[str]]):
 
 def runnable_controls(candidate: Check) -> str:
     """The controls column as something a reader can run. `patched` is a registry tag and
-    `--negative patched` exits 2; the runnable names are patched-required and patched-optional."""
+    `--negative patched` exits 2; the runnable names are patched-required, patched-optional and
+    patched-no-opfs."""
     out: List[str] = []
     for tag in candidate.controls:
         out.extend(CONTROL_RUNS.get(tag, (tag,)))

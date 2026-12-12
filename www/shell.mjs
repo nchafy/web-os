@@ -349,8 +349,17 @@ export function seedState(up, say = () => {}, report = null) {
     say(`LEGACY: the kernel looked in ${legacy.dir} and \`oldhome\` moves ${LEGACY_HOME_DIR}: the `
       + "notice and the command are about different directories");
   }
+  /* WHICH DEVICE THE VOLUME IS ON, carried through because this is already the one place the page
+   * reads `up.fs` and a second reader of the boot report is a second thing to keep in step. It is
+   * DATA FOR A GATE AND IS NEVER SAID: `say` is the reader's log, and constraint 361 is explicit
+   * that the fallback is not mentioned in the interface. What asserts on it is
+   * `bench/shell-landing/firefox-storage-mode.py`, which needs to tell a desktop that came up on
+   * OPFS from one that came up on the ramdisk — two worlds that look identical on screen, which
+   * is the whole reason the field has to exist. */
+  const store = (up && up.fs && up.fs.store) || null;
   return { seed, dest, home: HOME_DIR, drifted, homeReport: home, homeDrift, why,
-    legacy, legacyHome: LEGACY_HOME_DIR, legacyDrift, legacyWhy };
+    legacy, legacyHome: LEGACY_HOME_DIR, legacyDrift, legacyWhy,
+    store, storeWhy: (up && up.fs && up.fs.storeWhy) || "" };
 }
 
 /* ---- the provider mounts, and whether their bytes are one build (358) ----------------------- */
