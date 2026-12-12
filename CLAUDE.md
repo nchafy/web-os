@@ -838,10 +838,10 @@ python3 bench/m21-bin/firefox-bin.py             # can a file deleted by mistake
 python3 bench/m22-switch/firefox-shell.py        # the whole shell in a second engine
 python3 bench/m23-blit/firefox-views.py          # the file manager's views, search and trail
 python3 bench/m25-grid/firefox-desk.py           # can a reader drop a file and tidy an icon?
-python3 bench/m32-xray/firefox-xray.py           # the X-ray, running THE PAGE'S OWN clauses
+python3 bench/m32-xray/firefox-xray.py           # the X-ray, running the page's own clauses
                                                  # rather than a second opinion: 52 of 52 at
                                                  # dpr 1 where Chrome drives at dpr 2, plus
-                                                 # the BARE URL (301)
+                                                 # the bare URL (301)
 
 # Live desktops, to type into at a real prompt
 python3 bench/m7-win/drive.py --page m14 --live  # the Windows 7 desktop in a real headed Chrome
