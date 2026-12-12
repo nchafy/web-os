@@ -308,15 +308,35 @@ which `docs/PRACTICES.md` P11's own `m16` entry already does by hand.
 
 ## P14 — `pgrep -f` / `pkill -f` MUST NOT DECIDE WHETHER A RUN IS LIVE, FOR ANY VERB
 
-A test of whether `scripts/check.py` is running MUST NOT be a `-f` pattern match. It MUST test the
-EXECUTING argv and the ancestry:
+A test of whether a harness is running MUST NOT be a `-f` pattern match. It MUST test the EXECUTING
+argv and the ancestry:
 
 ```sh
-ps -ax -ww -o pid=,ppid=,command= | awk '$3=="python3" && $4 ~ /scripts\/check\.py/'
+ps -ax -ww -o pid=,ppid=,command= | awk '$3=="python3" && $4 ~ /^(scripts|bench)\//'
 ```
 
-One line is one sweep. This applies to KILLING, ATTRIBUTING and WAITING alike — a hold loop is the
+One line is one driver. This applies to KILLING, ATTRIBUTING and WAITING alike — a hold loop is the
 same test wearing a different verb.
+
+**THE DISCRIMINATOR IS THE ARGUMENT'S POSITION AND DIRECTORY, NEVER ITS NAME.** `$3=="python3"`
+with `$4` under `scripts/` or `bench/` is blind to `python3 -c` and to a wrapper shell, because
+neither has a script path in `$4`. **A name allowlist was tried and failed**: a first form matching
+`(probe|drive|shell|scan)\.py` missed **41 of 86** browser-driving files, every `firefox-*.py`
+second-engine gate among them, while answering SEEN for the four names it listed. Enumerating names
+cannot be kept true; the directory can.
+
+**THE CONTENDED RESOURCE IS THE BROWSER, NOT THE SWEEP.**
+`grep -rl "cdp.Browser\|showup-firefox-" bench scripts` is the population — **86** files, of which
+`scripts/check.py` is one — and both contention incidents this project has recorded were
+browser-vs-browser. A rule naming only the sweep reports "nothing live" while someone holds a
+harness Chrome, which is what `bench/m31-bin/probe.py` did, twice, during another agent's run.
+
+**AND THE FAILURE DIRECTION INVERTS WITH THE VERB.** For killing and attributing the hazard is
+OVER-counting: a reader or a wrapper mistaken for a runner, and someone cancels a live run. For
+WAITING it is UNDER-counting: a waiter that clears early launches a second browser onto a machine
+somebody else is driving. So the pattern is deliberately WIDE — it matches a `bench/` rig that drives
+no browser at all, and for a waiter that is the safe direction. **Killing is the one verb this
+instrument does not serve**: kill by PID, never by pattern.
 
 **Why:** `-f` matches the whole command line, so a process that merely NAMES the file is
 indistinguishable from one running it, and `lsof -p <pid> -a -d cwd` cannot separate them because a
@@ -334,9 +354,16 @@ session, because that warning is filed under killing. **The failure direction is
 over-counting**, so the rule is a disqualifier rather than a caution: a caution about one verb does
 not reach the other two.
 
-**Stale when:** a sweep takes a lock or writes a pidfile that a waiter can test — then liveness has
-one address and no pattern match is involved. `grep -rn 'pgrep -f\|pkill -f' scripts/ docs/` is the
-check that this rule is still needed and still obeyed.
+**Stale when:** a harness takes a lock or writes a pidfile that a waiter can test — then liveness has
+one address and no pattern match is involved. Two checks that this rule is still needed and still
+obeyed: `grep -rn 'pgrep -f\|pkill -f' scripts/ docs/`, and that every driver still lives under
+`scripts/` or `bench/` —
+
+```sh
+grep -rl "cdp.Browser\|showup-firefox-" bench scripts | grep '\.py$' | grep -cv '^\(scripts\|bench\)/'
+```
+
+must be 0. A driver added anywhere else falsifies the pattern, not the rule.
 
 **Added:** 2026-12-11.
 

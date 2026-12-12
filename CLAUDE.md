@@ -724,14 +724,11 @@ start, and a hold loop over-counts the same way — parking on a reader forever.
 not a warning: the session that wrote the hold loop had already read the `pkill -f` paragraph below,
 in the same session, and did not transfer it because that one is filed under killing.
 
-The instrument, which tests the EXECUTING argv rather than the command line:
-
-```sh
-ps -ax -ww -o pid=,ppid=,command= | awk '$3=="python3" && $4 ~ /scripts\/check\.py/'
-```
-
-One line is one sweep. A watcher, a `python3 -c` reader and a `/bin/zsh -c` wrapper all fail `$3`,
-and the `ppid` column attributes what survives.
+**The instrument is `docs/PRACTICES.md` P14's and is not restated here** — it tests the EXECUTING
+argv rather than the command line, and the contended resource it covers is every harness BROWSER and
+not the sweep alone (86 driver files, of which `scripts/check.py` is one). A watcher, a `python3 -c`
+reader and a `/bin/zsh -c` wrapper all fail its `$3` test, and the `ppid` column attributes what
+survives.
 
 **And a count of `showup-chrome-` does not settle it either.** `pgrep -fc "showup-chrome-"` was
 sampled at 0 twice during a live sweep and read as "pre-browser"; it is equally consistent with
