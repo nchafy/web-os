@@ -3760,6 +3760,15 @@ are quoted only as ratios at equal area — see 266.
     **THE FIX IS JUSTIFIED BY THE FAILURE MODE AND NOT BY THE RATE**, which is why the correction
     above changes nothing about it: a filesystem that refuses on any one of 62 reads has no margin
     at any rate above zero, and the retry costs a clean mount nothing (`report.retries` is 0).
+    **THE 62 IS THE FIGURE AT MEASUREMENT TIME AND THE COUNT ONLY GROWS.** On 2026-12-12 a boot
+    read **76** provider objects — 70 `/usr`, 2 `/etc`, 4 `/bench` — measured two ways that agree:
+    `scripts/publish.py` derives 76 rows from `src/kernel/providerfs.mjs`, and the manifest work's
+    wire instrumentation counted the same split per mount. The direction is what matters to the
+    argument above, not the number: every object added to a manifest removes margin, so the
+    no-margin claim gets stronger with the tree and never weaker. A per-boot rate still may not be
+    quoted from it. **And the count must be asked of a tool rather than grepped** — a hand-written
+    regex over `providerfs.mjs`'s `path:` rows answered 86 here, over-counting by 10 against both
+    real derivations, which is the arithmetic `docs/PRACTICES.md` P9 is about.
     **THE FIX IS A BOUNDED RETRY THAT MASKS NOTHING.** `READ_ATTEMPTS` is 3 and
     `RETRY_BASE_MS` 50, doubling, because a refused connection needs its backlog to drain (212) and
     zero would retry into the same refusal. A row the provider genuinely lacks is refused on the
