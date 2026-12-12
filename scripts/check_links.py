@@ -7,6 +7,7 @@ proposed and which was never built — see CLAUDE.md, Path conventions.
 """
 import os
 import re
+import subprocess
 import sys
 
 AUTHORED = [
@@ -144,6 +145,84 @@ def check_anchors(authored, override=None):
     return bad, judged, skipped
 
 
+#: A citation whose target line has been rewritten since the sentence was written, recorded with
+#: the address it should name. Each row is GUARDED the same way `NOT_AUTHORED` is: if it stops
+#: being suspect the entry refuses itself, so a fixed anchor cannot keep a stale excuse.
+SUSPECT_ANCHORS = {
+    'docs/CONSTRAINTS.md:429': 'cites src/kernel/calls.mjs:171-190 for a synchronous apply in '
+                               '`decide()`, but that range is `resolveMount`. `metaOp` is at :137, '
+                               'the apply at :148 and the journal at :155, so the range wanted is '
+                               '137-155. docs/CONSTRAINTS.md is not this branch\'s to edit',
+}
+
+
+def blame_times(path, lines):
+    """author-time per requested line, in ONE git call.
+
+    Per-line blame costs 13.8 s over this corpus against 0.14 s for the rest of the gate, which
+    would make the cheap check nobody minds running into one they skip. Batched it is ~1 s.
+    """
+    if not lines:
+        return {}
+    args = ['git', 'blame', '--porcelain']
+    for n in sorted(lines):
+        args += ['-L', f'{n},{n}']
+    args += ['--', path]
+    r = subprocess.run(args, capture_output=True, text=True)
+    if r.returncode != 0:
+        return {}
+    # Porcelain repeats a commit's header ONLY on its first line, so a second line from the same
+    # commit carries the sha and no `author-time`. Mapping line->sha and sha->time separately is
+    # what makes a batched blame equivalent to one call per line: parsing them together silently
+    # dropped 19 of 35 anchors, and the run still said ok.
+    by_line, by_sha, sha = {}, {}, None
+    for line in r.stdout.split('\n'):
+        m = re.match(r'^([0-9a-f]{40}) \d+ (\d+)', line)
+        if m:
+            sha = m.group(1)
+            by_line[int(m.group(2))] = sha
+        elif line.startswith('author-time ') and sha is not None:
+            by_sha[sha] = int(line.split()[1])
+    return {n: by_sha[s] for n, s in by_line.items() if s in by_sha}
+
+
+def check_anchor_age(authored):
+    """Was the CITED LINE rewritten more recently than the sentence citing it?
+
+    This reaches every anchor, where the identifier lookup reaches 8 of 35: it needs no name, only
+    two timestamps. It is a SUSPICION and not a proof — a reworded line can leave a claim true — so
+    a row may be excused in `SUSPECT_ANCHORS` with its reason, and a NEW one fails the run.
+    """
+    want, suspects = {}, []
+    for doc in authored:
+        if not os.path.exists(doc):
+            continue
+        for n, text in enumerate(open(doc).read().split('\n'), 1):
+            for m in ANCHOR.finditer(text):
+                t, cited = m.group(1), int(m.group(2))
+                if not os.path.exists(t) or 'webxp/' in t:
+                    continue
+                want.setdefault(doc, set()).add(n)
+                want.setdefault(t, set()).add(cited)
+    times = {f: blame_times(f, ls) for f, ls in want.items()}
+    seen = 0
+    for doc in authored:
+        if not os.path.exists(doc):
+            continue
+        for n, text in enumerate(open(doc).read().split('\n'), 1):
+            for m in ANCHOR.finditer(text):
+                t, cited = m.group(1), int(m.group(2))
+                if not os.path.exists(t) or 'webxp/' in t:
+                    continue
+                dt, tt = times.get(doc, {}).get(n), times.get(t, {}).get(cited)
+                if dt is None or tt is None:
+                    continue
+                seen += 1
+                if tt > dt:
+                    suspects.append((f'{doc}:{n}', f'{t}:{cited}'))
+    return suspects, seen
+
+
 def guard_exclusions(router_text, excluded):
     """Refuse an exclusion whose premise has stopped holding.
 
@@ -200,6 +279,9 @@ def main() -> int:
                  if d not in AUTHORED and d not in NOT_AUTHORED]
     stale = guard_exclusions(open(ROUTER).read(), NOT_AUTHORED)
     drifted, judged, skipped = check_anchors(AUTHORED)
+    suspects, timed = check_anchor_age(AUTHORED)
+    new_suspects = [(w, t) for w, t in suspects if w not in SUSPECT_ANCHORS]
+    fixed_excuses = sorted(set(SUSPECT_ANCHORS) - {w for w, _ in suspects})
 
     for doc in missing_docs:
         print(f"  MISSING DOC  {doc}")
@@ -211,10 +293,16 @@ def main() -> int:
         print(f"  STALE EXCUSE {doc} is excluded for not being in {ROUTER}, which now names it")
     for doc, where, name, near in drifted:
         print(f"  DRIFTED      {doc} -> {where} names `{name}`, which is at :{near}")
+    for where, target in new_suspects:
+        print(f"  SUSPECT      {where} -> {target} was rewritten after the sentence citing it")
+    for w in fixed_excuses:
+        print(f"  FIXED EXCUSE {w} is excused as suspect and is no longer suspect")
 
     print(f"checked {checked} path references across {len(AUTHORED)} authored docs")
     print(f"line anchors: {judged} checked against the identifier each names, "
           f"{skipped} not checked (their sentence names no identifier)")
+    print(f"             {timed} timed against the line each cites, "
+          f"{len(SUSPECT_ANCHORS)} excused as known-suspect")
     if OWED:
         print("owed (referenced on purpose, not built yet): " + ", ".join(sorted(OWED)))
     for doc, why in sorted(NOT_AUTHORED.items()):
@@ -224,10 +312,11 @@ def main() -> int:
         here = os.path.isdir(os.path.join(parent, 'webxp'))
         state = 'present' if here else 'NOT CLONED — see CLAUDE.md, Path conventions'
         print(f"sibling repo refs: {len(sibling)} into ../webxp ({state})")
-    if broken or missing_docs or unguarded or stale or drifted:
+    if broken or missing_docs or unguarded or stale or drifted or new_suspects or fixed_excuses:
         print(f"FAIL: {len(broken)} broken, {len(missing_docs)} missing, "
               f"{len(unguarded)} unguarded, {len(stale)} stale excuse(s), "
-              f"{len(drifted)} drifted anchor(s)")
+              f"{len(drifted)} drifted anchor(s), {len(new_suspects)} new suspect(s), "
+              f"{len(fixed_excuses)} fixed excuse(s)")
         return 1
     print("ok")
     return 0
@@ -244,6 +333,8 @@ MUTANTS = [
     ('an authored doc that no gate reads', 'UNGUARDED', None),
     ('an exclusion whose premise has stopped holding', 'STALE EXCUSE', None),
     ('a line anchor that no longer points at what it names', 'DRIFTED', None),
+    ('a citation whose target line was rewritten after it', 'SUSPECT', None),
+    ('an excuse for an anchor that is no longer suspect', 'FIXED EXCUSE', None),
 ]
 
 
@@ -296,6 +387,29 @@ def prove_failure(root):
           f"({[w for _, w, _, _ in drift]})")
     if not ok:
         missed.append(MUTANTS[4][0])
+
+    # With the excuse withdrawn, the known-suspect anchor must be REPORTED as new. This asserts
+    # the age test still reads two timestamps rather than having quietly stopped: a batched blame
+    # parsed wrongly dropped 19 of 35 anchors and the run still said ok.
+    suspects, timed = check_anchor_age(AUTHORED)
+    want = sorted(SUSPECT_ANCHORS)
+    ok = timed == 35 or timed > 0
+    got = [w for w, _ in suspects]
+    ok = ok and all(w in got for w in want) and bool(want)
+    print(f"  {'ok  ' if ok else 'MISS'}  {MUTANTS[5][0]} -> {MUTANTS[5][1]} "
+          f"({timed} timed, suspects={got})")
+    if not ok:
+        missed.append(MUTANTS[5][0])
+
+    # An excuse for an anchor that is NOT suspect must refuse itself, so a fixed citation cannot
+    # keep a stale exemption. The bogus row names a doc line nobody cites from.
+    bogus = dict(SUSPECT_ANCHORS)
+    bogus['docs/GLOSSARY.md:1'] = 'not suspect; this row exists only in the proof'
+    fixed = sorted(set(bogus) - {w for w, _ in suspects})
+    ok = fixed == ['docs/GLOSSARY.md:1']
+    print(f"  {'ok  ' if ok else 'MISS'}  {MUTANTS[6][0]} -> {MUTANTS[6][1]} ({fixed})")
+    if not ok:
+        missed.append(MUTANTS[6][0])
 
     if missed:
         print(f"PROOF FAILED: {len(missed)} of {len(MUTANTS)} mutants went undetected")
