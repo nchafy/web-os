@@ -428,11 +428,27 @@ test saw an empty region, and the conjunction short-circuited. `**Added:**` requ
 did go red, so the two fields disagreed about whether bold was load-bearing. Demonstrated by
 splicing such a rule and reading **exit 0, "every one with an incident"**.
 
-`scripts/check_links.py` was the same shape with the proof missing entirely rather than unsound. It
-had no `--prove-failure`, and its corpus was a hand-maintained `AUTHORED` list that five authored
-docs had never joined — `docs/PRACTICES.md` among them, so the file P1 through P15 live in was
-outside the only gate that reads doc paths, for as long as it had existed. Widening the corpus to 17
-docs surfaced three dangling references on the first run.
+**The property failed in every standalone gate, and held only where `check.py` enforced it.** Three
+more instances, found by looking for the shape rather than the bug:
+
+`scripts/check_pages.py` counted how many modules failed under its poison and never asked why any of
+them did, then printed *every module reported its injected redeclaration*. A module already broken
+for an unrelated reason scored as a proof. With a poison that fails for the wrong reason the shipped
+gate exits 0 with that sentence; the fixed one exits 1 and names the discrepancy (`69d978b`).
+
+`scripts/check_links.py` had no `--prove-failure` at all, so the gate guarding every path reference
+in the normative docs had never been observed to fail. Its corpus was a hand-maintained `AUTHORED`
+list that five authored docs had never joined — `docs/PRACTICES.md` among them, so the file P1
+through P15 live in was outside the only gate that reads doc paths, for as long as it had existed.
+Widening it to 17 docs surfaced three dangling references on the first run.
+
+A fourth instance was found and fixed the same day in a style checker not yet on `main`, which is
+why this list is closed by a sweep rather than by inspection: `scripts/*.py` was searched for the
+field-test shape and no other site splits on a bolded markdown field.
+
+`scripts/check.py` is the one gate that never had the defect, because `audit()` refuses a control
+that does not name its subset. The rule is not that these four files were careless. It is that the
+discipline existed in the repository and every gate written outside it lacked it.
 
 **What to do instead.** Give each mutant a declared needle and assert it. Derive the corpus a gate
 reads, or make leaving that corpus a reviewable diff carrying a reason — `NOT_AUTHORED` in
