@@ -14,9 +14,12 @@ taken the session cannot answer at all. See `one()`.
 WHY NO REGISTERED CHECK SAW IT. `scripts/check.py` runs `yes` only as `yes | head -1`
 (`bench/m4-fs/program.mjs` is M4's SIGPIPE proof), where `head` closes the read end and the signal
 kills the writer in two writes. A BARE `yes` has no peer to close anything, so nothing ever sends
-SIGPIPE and `src/bin/yes.mjs`'s `WRITE_CAP` of 1,000,000 is the only bound -- and every one of
-those writes is delivered to the terminal widget. The check asserts the PIPELINE and the defect is
-in the program alone.
+SIGPIPE and the program's own cap is the only bound -- and as that cap counted WRITES of one line,
+every one of a million of them was delivered to the terminal widget. The check asserts the PIPELINE
+and the defect is in the program alone.
+
+(The constant is `LINE_CAP` and the writes are blocks since the fix; this paragraph describes the
+world the probe was BUILT for, which is why it is in the past tense. `WRITE_CAP` is gone.)
 
 IT IS NOT AN EXIT CODE EITHER. A program that writes forever has not failed by any test the kernel
 applies: the process is alive, the writes succeed, `/proc` is healthy. What is lost is the reader's
@@ -265,7 +268,7 @@ def main(argv=None) -> int:
     ap.add_argument("--only", action="append", default=[],
                     help="run just this program; repeatable")
     ap.add_argument("--prove-failure", action="store_true",
-                    help=f"serve `{CANARY}` writing a line per syscall; it MUST then take the session")
+                    help=f"serve `{CANARY}` writing a line per syscall; it MUST take the session")
     ap.add_argument("--headed", action="store_true")
     ap.add_argument("--json", type=pathlib.Path)
     a = ap.parse_args(argv)

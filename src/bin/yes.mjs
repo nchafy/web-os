@@ -40,11 +40,12 @@ const NAME = "yes";
  *  two writes and a reader's Ctrl-C kills it at a terminal — so a broken dead-peer path reports
  *  instead of running with no end and no information.
  *
- *  IN LINES AND NOT IN BYTES, WHICH IS WHAT KEEPS IT THE SAME BOUND THE PER-LINE WRITER HAD. A
- *  2,000,000-BYTE cap was the first form of this and it was WRONG for every argument but the
- *  default: `yes hello` has a 6-byte line, so the same bytes are 337,900 lines where `y` gets
- *  1,013,762, and `yes hello | wc -l` would answer a different number before and after this
- *  change. A line cap holds the figure a pipeline actually consumes, whatever the argument is.
+ *  IN LINES AND NOT IN BYTES, AND THE SPREAD IS THE EVIDENCE RATHER THAN ANY ONE FIGURE. A
+ *  2,000,000-BYTE cap was the first form of this. For `y` the two are THE SAME CAP — 2,000,000
+ *  bytes IS 1,000,000 two-byte lines — so a reader checking the default argument sees no
+ *  difference at all and must not be shown one. What a line cap buys is every OTHER argument:
+ *  measured over `y` / `ab` / `hello`, a byte cap ranges 337,900 to 1,013,762 lines (3x) and a
+ *  line cap 1,000,000 exactly (0%), because the last block is CLAMPED below.
  *
  *  OFFERED AND NOT WRITTEN, WHICH IS THE ONLY COUNT THAT CAN BOUND THIS LOOP. Advancing by the
  *  write's RETURN would never advance at all against a sink that refuses every write — a
@@ -78,20 +79,28 @@ export function run(env) {
   // no measured need is one more thing to keep true. `run` MAY be async and the libos awaits it,
   // so a yield is available if a measurement ever asks for one; this one did not — see the header.
   while (offered < LINE_CAP) {
-    last = env.write(1, block);
+    /* THE LAST BLOCK IS CLAMPED, so the cap is the figure it says it is. Unclamped, `offered` could
+     * only land on a multiple of `perBlock` and overshot by up to `perBlock - 1` — measured
+     * 1,013,762 for `y` (+1.38%) and 1,002,800 for `yes hello` (+0.28%). A sub-multiple of
+     * `lineBytes.length` is still WHOLE LINES, which is the one property `blockOf` owes. */
+    const want = Math.min(perBlock, LINE_CAP - offered);
+    const out = want === perBlock ? block : block.subarray(0, want * lineBytes.length);
+    last = env.write(1, out);
     writes += 1;
-    offered += perBlock;
+    offered += want;
     if (last < 0) { errors += 1; continue; }
     wrote += last;
     /* A SHORT WRITE LEFT A PARTIAL LINE IN THE STREAM, so the REMAINDER goes next and not a fresh
      * block. `libos.write` is a short-count loop that returns the partial offset when a sink makes
-     * no progress (src/libos/syscall.mjs), so a count below `block.length` is in its contract —
-     * and starting the next write at line boundary zero would splice a half line into the middle
+     * no progress (src/libos/syscall.mjs), so a count below the write's length is in its contract
+     * — and starting the next write at line boundary zero would splice a half line into the middle
      * of the stream, which is exactly what `blockOf`'s WHOLE LINES note says must not happen.
      * UNREACHABLE THROUGH TODAY'S TWO SINKS, which both answer `n > 0` or park (pipe.mjs,
-     * pty.mjs), so this is the invariant kept HERE rather than borrowed from their internals. */
-    for (let at = last; at > 0 && at < block.length; ) {
-      const r = env.write(1, block.subarray(at));
+     * pty.mjs), so this is the invariant kept HERE rather than borrowed from their internals.
+     * BOUNDED BY `out` AND NOT BY `block`: on the clamped last block those differ, and finishing
+     * the full block would write past the cap this loop exists to hold. */
+    for (let at = last; at > 0 && at < out.length; ) {
+      const r = env.write(1, out.subarray(at));
       writes += 1;
       if (r <= 0) { if (r < 0) errors += 1; break; }
       wrote += r;

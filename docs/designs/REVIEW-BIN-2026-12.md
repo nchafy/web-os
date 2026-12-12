@@ -203,10 +203,45 @@ document's conclusion. Six findings; four were in this change and all four held.
 | 6 | `bench/range-optional/drive.py:283` | not read | **OUT OF SCOPE** |
 
 **3 is the one that mattered and it was a behaviour change nobody had asked for.** The first cap
-was 2,000,000 BYTES, which is 1,000,000 lines only for the default argument. `yes hello` has a
-6-byte line, so the same bytes are **337,900 lines** — `yes hello | wc -l` would have answered a
-different number before and after this change, silently. The cap counts LINES now, and the
-equivalence is measured across three argument lengths: 1,013,762 / 1,002,800 / 1,001,715.
+was 2,000,000 BYTES, which for `y` is THE SAME CAP — 2,000,000 bytes is 1,000,000 two-byte lines —
+and for nothing else. Measured over `y` / `ab` / `hello`: 1,013,762 / 675,831 / **337,900** lines,
+a 3x spread on an argument nobody varies. The cap counts LINES now, and with F7's clamp it answers
+**exactly 1,000,000 for every argument**.
+
+## F5–F8. A second pass, routed in by a peer session
+
+The comment-pruning session was handed two findings as its own, established by `git log -S` that
+they were mine, verified them against the code, and passed them on with the severity corrected
+DOWNWARD. Both held. Two more came out of fixing them.
+
+| # | Address | Verdict | Disposition |
+| --- | --- | --- | --- |
+| 5 | `src/bin/yes.mjs` — the line cap was never clamped | **CONFIRMED** | FIXED |
+| 6 | `bench/m31-bin/probe.py` — `WRITE_CAP` cited in the present tense | **CONFIRMED** | FIXED |
+| 7 | `src/bin/yes.mjs` — the docstring's contrast figure showed no contrast | **CONFIRMED** | FIXED |
+| 8 | `src/bin/yes.mjs` — the short-write resume was bounded by `block`, not `out` | **CONFIRMED** | FIXED |
+
+**5.** `while (offered < LINE_CAP)` with `offered += perBlock` can only land on a multiple of
+`perBlock`, so it overshot by up to `perBlock - 1`: **1,013,762 for `y` (+1.38%)**, 1,002,800 for
+`yes hello` (+0.28%). Clamped now; measured exactly 1,000,000 for four argument lengths.
+
+**The peer corrected the severity and was right to.** It had been passed along as "a live
+behaviour change"; it is not reachable through a pipeline, because the reader closes the read end
+during the first block, so SIGPIPE arrives on write 1 or 2 and the cap is never consulted.
+`offered` escapes only on the never-stopped path, which is the report the cap exists to print. **A
+wrong number in a diagnostic, not a changed stream** — worth fixing, not worth rushing.
+
+**7 is the one I would not have found, and it is the sharper lesson.** The docstring cited
+1,013,762 as what the rejected BYTE cap gave `y`. The LINE cap gave `y` 1,013,762 too —
+identically, by block granularity — so the figure offered as the difference *was* the present
+behaviour, and a reader checking the default argument would conclude nothing had changed. **A
+contrast must be stated on an input where the two actually differ.** Here that is the spread across
+arguments, not any single figure.
+
+**8 came out of writing 5's fix.** The clamp makes `out` a prefix of `block`, and the short-write
+resume loop still bounded itself by `block.length` — so on the clamped last block it would have
+finished the full block and written past the very cap the clamp exists to hold. Found by re-reading
+the loop after the edit rather than by a probe, and it is the same unreachable path finding 4 is on.
 
 **4 is latent and was fixed anyway, because the invariant moved house.** `libos.write` is a
 short-count loop that returns a partial offset when a sink makes no progress, so a count below

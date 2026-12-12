@@ -3825,9 +3825,27 @@ reasoned to hold the prompt and reads `ok`, because a nested shell prints a prom
 **TWO MORE DEFECTS CAME OUT OF THE REVIEW RATHER THAN THE CRASH.** `src/bin/sort.mjs:4` cited
 `MAX_SLURP` in `std.slurp` and there was no such identifier — the bound was an unnamed default
 parameter, so the one comment explaining why `sort` cannot stream pointed at nothing. It is a named
-export now. And the fix's own first cap was in BYTES, which equals 1,000,000 lines for `y\n` and
-for no other argument: `yes hello` would have emitted 337,900 lines, changing `yes hello | wc -l`
-silently. Found by a critic, not by the author.
+export now. And the fix's own first cap was in BYTES, which for `y\n` is the SAME cap and for
+nothing else: measured over `y` / `ab` / `hello`, 1,013,762 / 675,831 / 337,900 lines, a 3x spread
+on an argument nobody varies. Found by a critic, not by the author.
+
+**A PEER SESSION ROUTED IN TWO MORE, AND CORRECTED THE SEVERITY DOWNWARD ON THE WAY.** The
+comment-pruning session was handed them as its own, established by `git log -S` that the files were
+this work's, verified both against the code, and passed them on saying the headline overstated
+them. (1) The line cap was never CLAMPED — `offered += perBlock` can only land on a multiple of
+`perBlock`, so it overshot by up to `perBlock - 1`, 1,013,762 for `y`. It is clamped now and
+answers exactly 1,000,000 for four argument lengths. **Not reachable through a pipeline**: the
+reader closes during the first block, so SIGPIPE arrives on write 1 or 2 and the cap is never
+consulted — a wrong number in a diagnostic, not a changed stream. (2) `bench/m31-bin/probe.py`
+cited `WRITE_CAP` in the present tense, a constant gone since `d1ad3c6`.
+
+**AND THE FIGURE CHOSEN TO PROVE THE BYTE-CAP FIX PROVED NOTHING, which is the sharper find of the
+two.** The docstring cited 1,013,762 as the byte cap's answer for `y`; the line cap's answer for
+`y` was 1,013,762 as well, identically, so the number offered as the difference was also the
+present behaviour and a reader checking the default argument would read the claim as false. A
+contrast must be stated on an input where the two differ — the SPREAD here, never one figure.
+Fixing the clamp then exposed a fourth: the short-write resume still bounded itself by `block`
+rather than the clamped `out`, so it would have written past the cap the clamp exists to hold.
 
 **THE CONTROL REFUSED TO RUN RATHER THAN PROVE NOTHING, TWICE.** Its first version patched the
 write and not the accounting, so the loop still ran 31 times, wrote 62 bytes, and came back GREEN

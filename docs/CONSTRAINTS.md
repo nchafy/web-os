@@ -3523,10 +3523,23 @@ are quoted only as ratios at equal area — see 266.
     the PIPELINE and the defect is in the program alone. `bench/m4-fs/program.mjs` does not even use
     the file — it stages its own inline `yesStage` — so the one harness the old header named was
     never exercising it.
-    **AND THE BOUND ON SUCH A WRITER MUST BE IN THE UNIT ITS READER COUNTS, WHICH IS LINES.** The
-    fix's first cap was 2,000,000 BYTES, equal to the old 1,000,000-line figure for `y\n` and for
-    no other argument: `yes hello` has a 6-byte line, so the same bytes are **337,900 lines** and
-    `yes hello | wc -l` answers a different number before and after. Measured over three argument
-    lengths once the cap counted lines: 1,013,762 / 1,002,800 / 1,001,715. A block-writing program
-    converting between the two units is how a bound comes to depend on an argument nobody varied —
-    the same shape as 302's "indexed in the unit the op carries".
+    **AND THE BOUND ON SUCH A WRITER MUST BE IN THE UNIT ITS READER COUNTS, WHICH IS LINES, AND
+    THE LAST BLOCK MUST BE CLAMPED.** The fix's first cap was 2,000,000 BYTES, which for `y\n` is
+    THE SAME CAP — 2,000,000 bytes is 1,000,000 two-byte lines — and for nothing else: measured
+    over `y` / `ab` / `hello`, a byte cap gives 1,013,762 / 675,831 / **337,900** lines, a 3x
+    spread on an argument nobody varies. A block-writing program converting between the two units
+    is how that happens, which is 302's "indexed in the unit the op carries" at a new door.
+    **AND A CAP TESTED PER BLOCK IS NOT THE FIGURE IT NAMES.** `while (offered < LINE_CAP)` with
+    `offered += perBlock` can only land on a multiple of `perBlock`, so it overshot by up to
+    `perBlock - 1`: 1,013,762 for `y` (+1.38%) and 1,002,800 for `yes hello` (+0.28%). Clamping the
+    last block to `LINE_CAP - offered` lines answers exactly 1,000,000 for every argument,
+    measured, and a sub-multiple of the line length is still WHOLE LINES.
+    **THE OVERSHOOT WAS A WRONG NUMBER IN A DIAGNOSTIC AND NOT A CHANGED STREAM**, which is the
+    part worth getting right before rushing a fix: a pipeline's reader closes during the first
+    block, so SIGPIPE arrives on write 1 or 2 and the cap is never consulted. `offered` escapes
+    only on the never-stopped path, which is the report the cap exists to print.
+    **AND THE FIGURE CHOSEN TO SHOW THE DIFFERENCE SHOWED NONE.** The docstring cited 1,013,762 as
+    the byte cap's answer for `y`; the line cap's answer for `y` was 1,013,762 too, identically,
+    so a reader checking the default argument saw no change and the claim read as false. **A
+    contrast MUST be stated on an input where the two actually differ** — here the SPREAD across
+    arguments, not any one figure.
