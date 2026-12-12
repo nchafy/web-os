@@ -1,7 +1,6 @@
 # web-os: continue implementation
 
-This file carries only what the repository cannot tell you. Everything the repo settles, the
-repo settles.
+This file carries only what the repository cannot tell you.
 
 ## Where the work is
 
@@ -40,11 +39,11 @@ contains every commit in the repository, and it is pushed.
 ## Read these first, in this order
 
 `CLAUDE.md` has an onboarding table — follow it. Short version: `CONTEXT.md`, then
-`docs/CONSTRAINTS.md` (205 numbered constraints, **normative**, cite by number), `docs/ABI.md`,
+`docs/CONSTRAINTS.md` (351 numbered constraints, **normative**, cite by number), `docs/ABI.md`,
 `MILESTONES.md`. Then `docs/DECISIONS.md` before arguing with any decision.
 
 Do not re-derive anything those files settle. They are the product of adversarial review, and
-several record a specific mistake and its correction.
+several record a mistake and its correction.
 
 ## Done
 
@@ -183,7 +182,7 @@ Content-Security-Policy on the document is the answer**, and it belongs with con
 stripping in M6.
 
 **A process worker's error is now that process's fault, not a kernel panic** (constraint 140). If
-you add a second caller of `EXEC.load`, note that `linkProgram` can still throw for a specifier
+you add a second caller of `EXEC.load`, `linkProgram` can still throw for a specifier
 `new URL` refuses; `spawnChild` wraps it, and an unwrapped caller would be a kernel panic on a
 four-byte program.
 

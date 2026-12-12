@@ -410,8 +410,8 @@ able to move it. Constraint 128.*
 **M5.** A signal interrupts the call in flight and leaves its SIGPEND bit set, so the next call is
 interrupted too. The shell retries past it; the kernel was not changed.
 
-**Rejected: clearing the bit when the kernel interrupts an in-flight call**, which is arguably the
-correct fix — for a parked process the interruption is the delivery, and POSIX delivers once.
+**Rejected: clearing the bit when the kernel interrupts an in-flight call**, the correct fix by
+POSIX — for a parked process the interruption is the delivery, and POSIX delivers once.
 Rejected on cost: it moves a delivery rule that 332 existing expectations rest on, and
 `drainSignals`'s `onsignal(bits)` hook would stop seeing a signal that reached a parked process,
 which is M1's own mechanism.
@@ -658,7 +658,7 @@ for. Four formats, closed, dense from 1.
 
 *Evidence: judgement, over two sources. `docs/designs/REVIEW-FINDINGS.md` §2 for the defect, and
 Windows' own shell clipboard for the shape — a data object with a format tag, and CF_HDROP as a
-NUL-separated path list (https://learn.microsoft.com/en-us/windows/win32/shell/clipboard).
+NUL-separated path list (https://learn.microsoft.com/windows/win32/shell/clipboard).
 Constraints 240–242, 246, 247.*
 
 ## D34 — a drag has no `DRAG_OVER`, and the kernel owns the session

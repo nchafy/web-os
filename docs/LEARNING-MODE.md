@@ -3,7 +3,7 @@
 A second purpose for the same artifact: an interactive drill-down into every operating-system
 principle, against the *running* system rather than an animation of one.
 
-Scoped as **option D** in `../PLAN.md`. It follows the spine and must not precede M0.
+Scoped as **option D** in `../PLAN.md`.
 
 ---
 
@@ -19,12 +19,12 @@ genuinely exist. An `strace` showing calls that genuinely happened, at their gen
 
 ## 2. Where the honesty line sits
 
-Three categories, and each page states which it is:
+Three categories; each page states which it is:
 
 | | |
 | --- | --- |
 | **Instrumented** | The view reads real kernel state. Nothing is modelled. |
-| **Emulated** | The mechanism is real; a *timing* or a *device* is modelled. The model is declared on the page, and where possible it replays a measured distribution rather than an invented one. |
+| **Emulated** | The mechanism is real; a *timing* or a *device* is modelled. The model is declared on the page, and where possible replays a measured distribution rather than an invented one. |
 | **Simulated** | Nothing of this exists in web-os; the page runs a standalone model to show the algorithm. **Visibly fenced off** from the other two. |
 
 Only the scheduling-policy comparison pages are simulated, and only in tier 1.
@@ -51,9 +51,9 @@ Harness: `../bench/feasibility/` (`bench.html`, `run.py`), raw output in `result
 | Does the kernel-spawns-process futex handshake hold? | **p50 10 µs, p95 25, p99 30, max 840** over 20,000 round trips to a *nested* worker | Confirmed, and consistent with the 14–16 µs in `research/gap-04.md`. |
 
 **Caveat on the 455 MIPS figure:** the benchmark is a 5-instruction loop with a hot dispatch path
-and good branch prediction. A real program with more instruction variety and more memory traffic
-will be slower — plausibly 100–200 MIPS. Re-measure against the first real binary rather than
-trusting this number for a workload it did not run.
+and good branch prediction. A real program, with more instruction variety and more memory traffic,
+will be slower — plausibly 100–200 MIPS. Re-measure against the first real binary; this number did
+not run that workload.
 
 ## 4. The two tiers
 
@@ -80,7 +80,7 @@ into a shared buffer — and the difference is real code with a real instruction
 
 ## 5. External devices
 
-No WebSerial, no WebUSB — those require a dev board, so no visitor needs to own hardware.
+No WebSerial, no WebUSB: those require a dev board, and no visitor needs to own hardware.
 
 Storage devices are providers behind one interface, declared as data rather than written as code:
 
@@ -90,7 +90,7 @@ Storage devices are providers behind one interface, declared as data rather than
 
 Adding a provider is a row, not a driver.
 
-**Measured 2026-11-12** — whether each host can actually serve a block device:
+**Measured 2026-11-12** — whether each host can serve a block device:
 
 | Host | `Range` | CORS | |
 | --- | --- | --- | --- |
@@ -105,8 +105,8 @@ So the default external device is **free and account-less**. One owned bucket (R
 supplies the latency distribution, the live comparison, and the hot-unplug demo.
 
 A fixed 50 ms teaches the mechanism; a real bucket shows IO latency as a distribution with a long
-tail. So measure it, commit the distribution with its harness, and have the synthetic device replay
-it — the model is then measured rather than invented.
+tail. Measure it, commit the distribution with its harness, and have the synthetic device replay
+it: the model is then measured rather than invented.
 
 The bucket supplies hot-unplug: turn off wifi mid-read and watch a request in flight, a partially
 filled buffer, a retry, a timeout, and `EIO` propagating up through the cache to the process. OPFS
@@ -126,9 +126,9 @@ M6's deletion of `fetch` prevents.
 run by hand above; it belongs in the suite so the build fails instead.
 
 Before writing the R2 bucket policy, CORS config or public-read ACL: load the `builder-security`
-skill and check ARCC. Three things to settle there — that public-read is scoped to exactly those
-objects and nothing else shares the bucket, that CORS is restricted to the project's origins
-rather than `*`, and that a budget alarm exists even with zero egress.
+skill and check ARCC. Three things to settle there: public-read scoped to exactly those objects
+with nothing else in the bucket, CORS restricted to the project's origins rather than `*`, and a
+budget alarm even at zero egress.
 
 ## 7. The page template
 
@@ -148,7 +148,7 @@ Every page, identical structure. Mockup: `../mockups/learning-mode.html`.
 
 Line 6 makes every page a CI check. A page claiming the journal reports its discarded tail runs
 that scenario and asserts it, so a kernel change fails the build rather than leaving the lesson
-quietly false.
+false.
 
 ## 8. Coverage
 
@@ -166,7 +166,7 @@ Three topics absent from the original list:
   `postMessage` plus a futex park — one privilege transition, one thread handoff.
 - **Free-space management is separable from virtual memory.** OSTEP ch.17 is pure algorithm, so a
   real in-process allocator — first-fit vs best-fit, live fragmentation map — is faithful with no
-  MMU. Eleven VM chapters collapse to one essay; ch.17 survives intact.
+  MMU. Eleven VM chapters collapse to one essay; ch.17 survives.
 - **Event-based concurrency** (ch.33), where web-os is the reference implementation rather than a
   degraded case. Leads the Concurrency section.
 
@@ -200,15 +200,15 @@ Three topics absent from the original list:
 **Spine additions: 3 d. Option D standalone: 54 d. Total: 57 d.**
 
 The milestones — D0 to D8, each with its proof and its negative control — are in `../MILESTONES.md`
-under *Option D*. This file carries the rationale, the tracker carries the contract.
+under *Option D*. This file carries the rationale; the tracker carries the contract.
 
 ## 10. Sequencing
 
 **Option D comes after the spine. It MUST NOT precede M0.** An emulator built before the syscall
 channel is proven yields an excellent RISC-V machine and no operating system.
 
-The 3 days that fold into M3 and M5 are the exception: for the first 30 days the views are the only
-visible thing.
+The 3 days that fold into M3 and M5 are the exception: for the first 30 days the views are the
+only visible thing.
 
 Within option D the order is risk-first:
 
