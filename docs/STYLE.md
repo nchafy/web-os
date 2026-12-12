@@ -164,6 +164,14 @@ what it wanted is the swallowed-failure defect in a reader-facing coat.
 A prose line MUST be 100 characters or fewer. A markdown table row, a URL, a code fence and an
 indented block quote are exempt — none can be wrapped without changing what it means.
 
+**The unit is a character and not a byte, and the two disagree by about a factor of two here.**
+`scripts/check_style.py` measures `len()` over decoded text, so it counts characters. `awk
+'length>100'`, `wc -L` and anything else reading bytes count an em-dash as three, and this corpus
+is full of them: over the authored docs, 474 lines exceed 100 characters and 932 exceed 100 bytes.
+A terminal column is a character, which is why that is the unit. The committed ceilings in
+`scripts/check_style_budget.json` are character counts, so a figure reproduced with a byte-based
+tool reads as a prose regression that did not happen.
+
 **Why:** measured, not chosen. The 95th-percentile line length is 100 in `docs/CONSTRAINTS.md` and
 `docs/PRACTICES.md`, 101 in `README.md` and `docs/ABI.md`, and 100 across all comment lines in
 `src/**/*.mjs` (972 lines sampled). Two files miss it and both are table-heavy, where the exemption
