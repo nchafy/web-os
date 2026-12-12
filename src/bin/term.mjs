@@ -8,10 +8,6 @@
 // the master, and the shell needs a real pty so Ctrl-C raises SIGINT on the foreground group
 // (constraint 16).
 //
-// IT CALLS `win_create` AND DOES NOT OPEN A PAGE-CREATED DEVICE, so a second terminal is a second
-// process calling the same syscall and the window it gets is its own. A single `/dev/console` would
-// be one device per kernel and so one terminal.
-//
 // The relay must `poll` both sources, because it has one futex word: parked in `read(master)` it is
 // deaf to the keyboard, and parked in `read(winfd)` the pty's 16 KiB output ring fills and the
 // shell blocks in `write` (constraint 42).
@@ -33,11 +29,7 @@ const POLL_MS = 250;
 /**
  * How long the relay may be IDLE before it closes, overridable with `--ceiling`.
  *
- * IDLE AND NOT TOTAL, which is the fix for a real complaint: a terminal a person opened by typing
- * `term &` died after 30 seconds. Every page spawns its own terminal with `--ceiling 3600000`, so
- * the only caller left on the default was a HUMAN — and the default was sized for a check.
- *
- * The reason a deadline exists at all survives the change: a stopped terminal raises no error, a
+ * A stopped terminal raises no error, a
  * parked `poll` and a thinking shell are both legitimate, so the relay carries its own deadline and
  * reports with its counters attached. A STOPPED relay has no wakes, so it still reports; a relay
  * being used is never stopped (constraint 239).
@@ -78,16 +70,6 @@ export function run(env) {
       continue;
     }
     if (argv[i] === "--run") {
-      /* A COMMAND LINE TO HAND THE SHELL ONCE IT IS UP, which is what makes a start-menu row for a
-       * console program open something a reader can see. Most of `/usr/bin` writes to stdout and
-       * owns no window — `cat`, `ls`, `grep`, `wc` — so a menu row that spawned one bare produced
-       * a process that wrote to a stdout nobody was showing and exited. Clicking it did nothing,
-       * visibly, which is how it was reported.
-       *
-       * IT IS WRITTEN TO THE PTY MASTER AND NOT EXEC'D. The master is the input side: bytes
-       * written there run the LINE DISCIPLINE, so the shell reads the command the same way it
-       * reads a keystroke, echo happens, and the reader is left at a live prompt afterwards. An
-       * exec would give them the output and then a dead window. */
       const text = argv[i + 1];
       if (text === undefined) return { exit: 1, program: "term", why: "--run wants a command" };
       runCommand = text;
@@ -95,8 +77,6 @@ export function run(env) {
       continue;
     }
     if (argv[i] === "--owner") {
-      // A window id, from whoever spawned this relay. Parented onto ANOTHER PROCESS'S window is
-      // the normal case for a broker, so this is not restricted to ids this process made.
       const id = Number(argv[i + 1]);
       if (!Number.isInteger(id) || id < 0) {
         return { exit: 1, program: "term", why: `--owner wants a winid, got ${argv[i + 1]}` };
@@ -121,7 +101,6 @@ export function run(env) {
     win: 0, keyBytes: 0, cellBytes: 0, events: 0, resizes: 0, closes: 0,
     polls: 0, wakes: 0, interrupted: 0,
     shellPid: 0, shellStatus: null, why: "",
-    // jump-list rows acted on, and the terminals opened from one.
     items: 0, spawned: [],
   };
 
@@ -146,10 +125,6 @@ export function run(env) {
   account.win = made.win;
 
   /**
-   * A JUMP LIST: "New terminal", which is Windows 7's own first row for most programs and is
-   * a thing this one can really do — it is the program that owns a window, a pty and a shell, so
-   * another terminal is another one of itself.
-   *
    * IT IS PUBLISHED BEFORE THE PTY EXISTS, so a refusal is reported next to the window's own and
    * not after a shell has been started. A failure here is not fatal: a terminal with no jump list
    * is a terminal.
@@ -223,14 +198,6 @@ export function run(env) {
   let lastWake = performance.now();
   /** Whether the shell has already been reaped by its own exit, so the hangup below is not owed. */
   let shellGone = false;
-  /**
-   * `--run`'s command, waiting for the shell to be ready for it.
-   *
-   * NOT WRITTEN BEFORE THE FIRST OUTPUT. The shell has to have read its own startup and printed a
-   * prompt, or the bytes sit in the pty's input buffer ahead of a shell that is still starting and
-   * the first thing a reader sees is their command echoed above the banner. The first `POLLIN` on
-   * the master IS that readiness signal — it is the prompt — so the command goes out after it.
-   */
   let pending = runCommand ? `${runCommand}\n` : "";
 
   // Every exit from this loop names itself in `why`, or the reason for stopping is not reportable.
@@ -280,10 +247,6 @@ export function run(env) {
             // through POSIX's own channel rather than through anything window-shaped.
             env.tty.winsizeSet(master, ev.b, ev.a);
           } else if (ev.type === WEV_CLOSE) {
-            // THE REQUEST IS DELIVERED AND NOT ENFORCED. The page still takes the frame down
-            // after posting this, so the session ends either way; the modality rules are what make
-            // the refusal
-            // real, and until then a relay that pretended to refuse would be lying to the user.
             account.closes += 1;
             why = "the window asked to close";
           } else if (ev.type === WEV_ITEM) {

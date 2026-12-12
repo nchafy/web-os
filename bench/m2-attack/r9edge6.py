@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
 """Build bench/fs-core/edge6.mjs in a throwaway tree: edge.mjs plus one new case.
-
-f6 asks the question F5's volume lock does not answer. A metadata op APPLIES IN MEMORY on the
-dispatch thread and its journal record is appended in a later microtask. The volume lock covers
-the record. It does not cover the apply. So an apply that lands inside the snapshot's window is
-folded into the image, and its record is then appended at the sequence the image says the journal
-STARTS at — the same op in both places.
 """
 import pathlib
 import sys

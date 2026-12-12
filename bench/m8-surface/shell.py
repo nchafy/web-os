@@ -4,14 +4,6 @@
     python3 bench/m8-surface/shell.py
     python3 bench/m8-surface/shell.py --cmd "paint -w 200 -h 120"
 
-WHY THIS EXISTS. `scripts/check.py --only m8` spawns `paint` BY URL, which is the page's supervisor
-path (`docs/DECISIONS.md` D18) — not the path a person takes. A user opens the desktop, types
-`paint`, and the shell resolves it through the mount table, `exec` loads it from `/usr/bin`, and
-`win_create` and `win_surface` happen inside a process the SHELL spawned. Those are different
-loaders with different refusals, and M6's own history is the reason to care: a program that ran
-from the page was refused from the filesystem, and only running it from the shell found that
-(constraint 208).
-
 It asserts two things and prints the rest: that a surface appeared, and that something was drawn on
 it. The screenshot is evidence a reader looks at.
 """
@@ -45,13 +37,6 @@ def main(argv=None) -> int:
                     help="seconds to leave the browser open at the end")
     args = ap.parse_args(argv)
 
-    # THE SERVER IS BOUND HERE, ON A PORT THE OS PICKS. It used to spawn `scripts/serve.py` on a
-    # FIXED port with both streams sent to DEVNULL, so a port already in use arrived as a blank
-    # page with no message - and `bench/m10-data/shell.py` and `bench/shell-reports/repro.py` both
-    # claimed 8717, which is the collision stated as a fact. `serve.Server` is the same COOP/COEP
-    # handler `scripts/serve.py` installs; in process there is no second interpreter whose failure
-    # could go unread. This is the form `bench/m11-glass`, `m12-governor` and `m14-shell` already
-    # use.
     os.chdir(REPO)
     httpd = serve.Server(("127.0.0.1", args.port), serve.Handler)
     port = httpd.server_address[1]

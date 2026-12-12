@@ -29,9 +29,6 @@ PROBE = REPO / "bench" / "m7-win" / "probe.mjs"
 NODE = "node"
 
 #: name -> (what it does, the needle, its replacement, the checks it must move).
-#:
-#: THE MOVED SET IS THE DECLARATION. A mutation whose set is empty, or which moves a check outside
-#: it, fails this harness even though the probe "noticed something".
 MUTATIONS = {
     "unbounded": dict(
         why="the queue stops being bounded: the overflow check goes and `ByteRing.push` takes what "

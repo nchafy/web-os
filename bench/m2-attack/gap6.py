@@ -1,18 +1,6 @@
 #!/usr/bin/env python3
 """GAP 6: one failed journal append must not wedge the appender for the rest of the mount.
-
     gap6.py <tree>
-
-The appender refuses any record whose sequence is not the one it expects, and its expectation only
-advances on a SUCCESSFUL append — while src/kernel/store.mjs allocates the number before the append
-and burns it on failure. So the first transient append error used to make every later append refuse
-for the life of the mount.
-
-THE INJECTION IS A TRANSIENT WRITE FAILURE, placed after the appender's invariant check and before
-the bytes land, which is exactly the state a quota or I/O error leaves: the number was allocated,
-the record did not land, and nothing told the appender. It fires once, on the record that carries
-the name `g6-5`, so which op fails is deterministic rather than a count of appends nobody can
-predict.
 
 The measurement is the number of metadata ops that SUCCEED AFTER the injected failure.
 """

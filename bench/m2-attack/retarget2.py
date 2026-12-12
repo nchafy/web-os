@@ -1,7 +1,4 @@
 """Re-point the attack scripts' MAIN_OLD at www/m2.html's runner as it now reads.
-
-The attack PAYLOADS are untouched. m2.html's runner now carries nine sections, so the list
-literal the scripts replace has moved again; without this their own assert fires.
 """
 import pathlib
 import re

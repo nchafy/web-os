@@ -3,15 +3,6 @@
 
     python3 bench/m14-shell/input-probe.py
 
-M14's shell is driven by gestures a check sends over CDP, and two of them cost a run each because
-the DOM event a hand produces is not the DOM event a driver produces:
-
-  - a RIGHT press delivers `pointerdown` with `button: 2`, and whether it also delivers
-    `contextmenu` is the question the jump list's route depends on
-  - a double-click delivered as two press/release pairs with `clickCount` 1 then 2 delivers
-    `dblclick` — but AT WHICH ELEMENT, once a `pointerdown` handler has taken a pointer capture, is
-    what decided whether a desktop icon could be opened at all
-
 So this page records every event it receives, with its `target`, its `button` and whether a capture
 was active, and prints the table. It asserts NOTHING and scores nothing: it is a measurement, and
 `scripts/check.py --only m14` is the gate. Exit code 0 whenever the page answered.
@@ -39,10 +30,6 @@ Three of those decided code:
      element rather than at what is under the pointer. A desktop icon's press takes a capture so a
      drag can leave the view, so `dblclick.target` is the icon VIEW — which is why
      `src/wm/desktop.mjs` falls back to a coordinate hit test.
-
-And one of them corrected a hypothesis this probe was written to confirm: the jump list's real
-defect was in the DRIVER, which sent a left button for a gesture named `rightclick`. The measurement
-is what separated "the browser does not deliver this" from "we never sent it".
 """
 
 from __future__ import annotations

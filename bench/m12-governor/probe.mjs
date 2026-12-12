@@ -1,17 +1,6 @@
 // M12's governor, under node: the accounting, both edges of the hysteresis, and the degrade order.
 //
 //     node bench/m12-governor/probe.mjs
-//
-// WHY A HOST PROBE AT ALL, when `scripts/check.py --only m12` drives the real thing in a browser:
-// the browser cannot reach the arithmetic. `BLUR_OFF_AT` is 413 windows of 640×440 away under the
-// shipped ring geometry, and `WIN_CAP` is 32 per process — so the suite exercises the degrade
-// branch through a LOWERED budget, which is the right thing for a check and the wrong thing for
-// proving the real numbers. Here the manager is a plain object: 500 windows cost nothing, so the
-// thresholds can be crossed at their real values, in both directions, and the order the governor
-// degrades in can be read off a list.
-//
-// It is the same split `bench/m8-surface/probe.mjs` makes for the surface budget, and for the same
-// reason M8's notes give: a budget whose refusal nothing has reached is a budget nobody believes.
 
 import {
   Window, WinMgr, installWindowKernel,
@@ -58,7 +47,6 @@ function desktop(n, { w = 640, h = 440, budget = 0, dpr = 2 } = {}) {
 
 const flatOf = (mgr) => mgr.live().filter((w) => w.flat).map((w) => w.id);
 
-/* ---- 1. the accounting, against the ABI's own formula ------------------------------------- */
 {
   const mgr = desktop(1);
   const win = mgr.live()[0];
@@ -71,17 +59,14 @@ const flatOf = (mgr) => mgr.live().filter((w) => w.flat).map((w) => w.id);
   const ratio = blurBoxArea(640, 440) / blurRingArea(640, 440);
   ok("and the ring is 10.33x cheaper than the same window as one node", near(ratio, 10.33, 0.01),
     { ratio: Number(ratio.toFixed(2)) });
-  // A SURFACED WINDOW COSTS THE SAME, because the surface replaces an already-opaque client area.
   mgr.surface(win, 100, 100);
   ok("a surfaced window costs the same, because the ring is unchanged",
     mgr.blurCost(win) === want, { got: mgr.blurCost(win), want });
-  // AND A DETACHED ONE COSTS NOTHING: a frame the page has not built filters no pixels.
   win.attached = false;
   ok("a window with no frame costs nothing", mgr.blurCost(win) === 0,
     { got: mgr.blurCost(win) });
 }
 
-/* ---- 2. the real threshold is unreachable, which is the milestone's finding --------------- */
 {
   const per = blurRingArea(640, 440) * 4;
   const toWall = Math.ceil(BLUR_OFF_AT / per);
@@ -91,13 +76,11 @@ const flatOf = (mgr) => mgr.live().filter((w) => w.flat).map((w) => w.id);
   const perBox = blurBoxArea(640, 440) * 4;
   ok("and 40 away as one glass node per window", Math.ceil(BLUR_OFF_AT / perBox) === 40,
     { windowsToBudget: Math.ceil(BLUR_OFF_AT / perBox), perWindowDevicePx: perBox });
-  // So at any desktop a person could build, nothing is flat. ASSERTED, because it is the claim.
   const mgr = desktop(24);
   ok("so a 24-window desktop is entirely glass", flatOf(mgr).length === 0,
     { flat: flatOf(mgr), blurPx: mgr.stats.blurPx, budget: mgr.blurBudget() });
 }
 
-/* ---- 3. the degrade branch, at a lowered budget ------------------------------------------- */
 {
   const per = blurRingArea(640, 440) * 4;
   // A budget that fits exactly four windows, so the fifth must cost one of them its glass.
@@ -115,14 +98,12 @@ const flatOf = (mgr) => mgr.live().filter((w) => w.flat).map((w) => w.id);
     JSON.stringify(flat.slice().sort((a, b) => a - b))
       === JSON.stringify(bottom.slice().sort((a, b) => a - b)),
     { flat, bottomOfStack: bottom, stack: mgr.stack });
-  // The governor announced it, once, with the arithmetic attached.
   const blurPosts = posts.filter((m) => m.t === "win-blur");
   ok("and the page was told, with the budget it was decided against",
     blurPosts.length > 0 && blurPosts[blurPosts.length - 1].budget === mgr.blurBudget(),
     { posts: blurPosts.length, last: blurPosts[blurPosts.length - 1] });
 }
 
-/* ---- 4. hysteresis: BOTH edges, which is what a single threshold cannot have -------------- */
 {
   const per = blurRingArea(640, 440) * 4;
   const budget = per * 4;
@@ -163,7 +144,6 @@ const flatOf = (mgr) => mgr.live().filter((w) => w.flat).map((w) => w.id);
     { flat: flatOf(mgr), blurPx: mgr.stats.blurPx, restore: mgr.blurRestore() });
 }
 
-/* ---- 5. a window that GROWS is an area-changing event ------------------------------------- */
 {
   const per = blurRingArea(640, 440) * 4;
   const mgr = desktop(3, { budget: per * 3 });
@@ -183,15 +163,9 @@ const flatOf = (mgr) => mgr.live().filter((w) => w.flat).map((w) => w.id);
     { top: top.id, flat: flatOf(mgr), topCost: mgr.blurCost(top), budget: mgr.blurBudget() });
 }
 
-/* ---- 5b. and the top is the LAST to lose it, not exempt from the budget ------------------- */
 {
   const per = blurRingArea(640, 440) * 4;
   const mgr = desktop(3, { budget: per * 3 });
-  /* A WINDOW WHOSE OWN COST EXCEEDS THE WHOLE BUDGET GOES FLAT TOO, and the first version of this
-   * probe asserted the opposite — that the top window always keeps its glass. It does not, and it
-   * must not: the alternative is holding the budget open for one window, which is a budget that
-   * does not bind on the only window big enough to matter. "Degrade from the bottom" is an ORDER,
-   * not an exemption for the top. */
   const top = mgr.get(mgr.stack[mgr.stack.length - 1]);
   top.setBox({ x: 0, y: 0, w: 2560, h: 1440 });
   mgr.governBlur("geom");
@@ -202,7 +176,6 @@ const flatOf = (mgr) => mgr.live().filter((w) => w.flat).map((w) => w.id);
     { blurPx: mgr.stats.blurPx });
 }
 
-/* ---- 5c. A RAISE RE-ADMITS, which was a shipped defect ------------------------------------ */
 {
   const per = blurRingArea(640, 440) * 4;
   const mgr = desktop(6, { budget: per * 4 });
@@ -229,7 +202,6 @@ const flatOf = (mgr) => mgr.live().filter((w) => w.flat).map((w) => w.id);
       blurPx: mgr.stats.blurPx, budget: mgr.blurBudget() });
 }
 
-/* ---- 5d. and the governor is IDEMPOTENT, which the hysteresis no longer has to buy --------- */
 {
   const per = blurRingArea(640, 440) * 4;
   const mgr = desktop(7, { budget: per * 3 });
@@ -250,7 +222,6 @@ const flatOf = (mgr) => mgr.live().filter((w) => w.flat).map((w) => w.id);
     { ifAllGlass: mgr.stats.blurPxIfAllGlass, onGlass: mgr.stats.blurPx });
 }
 
-/* ---- 6. the bench hook can only TIGHTEN the budget ---------------------------------------- */
 {
   const mgr = desktop(1, { budget: BLUR_OFF_AT * 100 });
   ok("a hook asking for a LARGER budget gets the real one",
@@ -258,7 +229,6 @@ const flatOf = (mgr) => mgr.live().filter((w) => w.flat).map((w) => w.id);
     { budget: mgr.blurBudget(), asked: BLUR_OFF_AT * 100, real: BLUR_OFF_AT });
 }
 
-/* ---- 7. the chrome metrics are the ABI's, and the skin agrees ----------------------------- */
 {
   const aero = await import("../../src/wm/aero.mjs");
   ok("the skin's caption height IS the ABI's", aero.CAP_H === WIN_CAP_H,

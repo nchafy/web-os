@@ -1,12 +1,6 @@
 #!/usr/bin/env python3
 """Round 7c: the errno census on LIVE file descriptors.
 
-Round 7b proved the loss mechanism: `resolve()` closes the superseded handle while another
-operation is still holding that handle's id across an await, so `copy` cannot find it and answers
--EBADF. `restage` turns that into destroyed data. This asks what a process that is NOT dying sees
-from the same race: three writers, each looping pwrite below the published size, pread of the whole
-file, and fsync, with every errno recorded per call and the diagnostic notes collected.
-
 Same diagnostic patch as round 7b, in a throwaway tree.
 """
 import pathlib

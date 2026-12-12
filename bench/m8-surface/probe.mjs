@@ -1,14 +1,4 @@
 // M8's surface accounting and its display-list codec, under plain Node.
-//
-// What this CAN cover: the budget — what it grants, what it refuses, by which errno, and what it
-// gives back — and the record a display list is made of. All of it is the kernel's bookkeeping
-// over integers, so the fast loop costs milliseconds.
-//
-// What it CANNOT cover is a pixel. A surface's canvas lives in the page, so `src/wm/surface.mjs`
-// needs a DOM and `www/m8.html` drives it: the pattern proof reads pixels back out of the canvas
-// the browser painted, which is the only thing that can tell an inert canvas from a working one
-// (constraint 40).
-//
 // THE FAKE KERNEL IS NOT GENTLER THAN THE REAL ONE (constraint 98): `post` is recorded, so a
 // surface that was granted without telling the page would show up as a missing message rather
 // than as a pass.
@@ -45,7 +35,6 @@ const W = 1920;
 const H = 1920;
 const ONE = W * H;
 
-// ---- a surface is granted, posted, and accounted ------------------------------------------
 {
   const mgr = new WinMgr();
   reset();
@@ -62,8 +51,6 @@ const ONE = W * H;
   check("the window's report publishes the surface", w.report().surface, { w: 320, h: 200 });
 }
 
-// ---- a resize replaces rather than adds ----------------------------------------------------
-//
 // THE DEFECT THIS EXISTS FOR: charging the new area without releasing the old one would exhaust a
 // budget a program never exceeded — fifty resizes of one window and the system is full.
 {
@@ -81,7 +68,6 @@ const ONE = W * H;
   check("and the budget shrinks to the smaller area", mgr.report().surfacePx, 10000);
 }
 
-// ---- what is refused, and by which errno ---------------------------------------------------
 {
   const mgr = new WinMgr();
   const w = mgr.create(1, {});
@@ -96,7 +82,6 @@ const ONE = W * H;
   check("and the refusal is counted", mgr.report().refusedSurface, 3);
 }
 
-// ---- the budget is a ceiling, and it says so -----------------------------------------------
 {
   const mgr = new WinMgr();
   const wins = [];
@@ -126,7 +111,6 @@ const ONE = W * H;
   check("so the same size is granted again", mgr.surface(fresh, W, H), 0);
 }
 
-// ---- drawing: refused when there is nothing to draw on --------------------------------------
 {
   const mgr = new WinMgr();
   const w = mgr.create(1, {});
@@ -161,8 +145,6 @@ const ONE = W * H;
   check("a draw on a destroyed window is -EHOSTGONE", mgr.draw(w, ops), -EHOSTGONE);
 }
 
-// ---- a surfaced window refuses cells -------------------------------------------------------
-//
 // ONE CONTENT MODE PER WINDOW. The page replaces the text widget with a canvas, so cells have
 // nowhere to go — and accepting bytes nobody renders is the silent loss a user cannot diagnose.
 {
@@ -177,7 +159,6 @@ const ONE = W * H;
   check("while a draw still works", mgr.draw(w, new Uint8Array(DLOP_BYTES)), 0);
 }
 
-// ---- the record, and the one colour renderer -------------------------------------------------
 {
   const bytes = new Uint8Array(DLOP_BYTES * 3);
   const dv = new DataView(bytes.buffer);

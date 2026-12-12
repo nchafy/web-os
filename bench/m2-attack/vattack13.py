@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
 """Round 13: a SNAPSHOT taken while commits are in flight.
-
-`writeSnapshot` flushes the journal, encodes the in-memory image, writes the slot, and THEN
-truncates the journal and moves `journalFirstSeq` to `this.seq`. Three awaits sit between the
-encode and the truncate. A commit that appends its record inside that window is in neither place
-afterwards: not in the image (encoded before it), and not in the journal (truncated after it).
-
-One process fsyncs in a loop; the page posts snapshots while it runs. Every range whose `fsync`
-returned 0 must be in the file after a remount.
 """
 import pathlib
 import sys

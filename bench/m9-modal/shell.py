@@ -4,15 +4,6 @@
     python3 bench/m9-modal/shell.py
     python3 bench/m9-modal/shell.py --cmd "editor -a"
 
-WHY THIS EXISTS, as `bench/m8-surface/shell.py` says for `paint`: `scripts/check.py --only m9`
-spawns `editor` BY URL, which is the page's supervisor path (`docs/DECISIONS.md` D18) — not the
-path a person takes. A user opens the desktop, types `editor`, and the shell resolves it through
-the mount table while `exec` loads it from `/usr/bin`. Those are different loaders with different
-refusals, and M6's own history is the reason to care.
-
-It asserts the thing a person would check first: THE X DOES NOT CLOSE THE WINDOW. The screenshot is
-evidence a reader looks at.
-
 **`--clean` IS THE NEGATIVE CONTROL, and it is the same click.** Nothing is typed, so the editor's
 buffer is clean and its own contract says a close with nothing to save is honoured at once — so the
 window MUST go away. Without that run, "the window is still there" could be a click that never
@@ -63,13 +54,6 @@ def main(argv=None) -> int:
         args.out = str(REPO / "bench" / "m9-modal"
                        / ("shell-clean.png" if args.clean else "shell.png"))
 
-    # THE SERVER IS BOUND HERE, ON A PORT THE OS PICKS. It used to spawn `scripts/serve.py` on a
-    # FIXED port with both streams sent to DEVNULL, so a port already in use arrived as a blank
-    # page with no message - and `bench/m10-data/shell.py` and `bench/shell-reports/repro.py` both
-    # claimed 8717, which is the collision stated as a fact. `serve.Server` is the same COOP/COEP
-    # handler `scripts/serve.py` installs; in process there is no second interpreter whose failure
-    # could go unread. This is the form `bench/m11-glass`, `m12-governor` and `m14-shell` already
-    # use.
     os.chdir(REPO)
     httpd = serve.Server(("127.0.0.1", args.port), serve.Handler)
     port = httpd.server_address[1]
@@ -133,8 +117,6 @@ def main(argv=None) -> int:
                 page.type_keys("hello")
                 time.sleep(0.4)
 
-            # AND PRESS THE X. A real click on the real close box, at the coordinates the page
-            # reports for it.
             box = page.evaluate(
                 "(() => { const t = [...document.querySelectorAll('.window')]"
                 ".find((w) => (w.querySelector('h2')||{}).textContent.includes('notes'));"
@@ -166,9 +148,6 @@ def main(argv=None) -> int:
             print("png      %s" % args.out)
 
             if args.clean:
-                # THE CONTROL. A clean buffer is closed at once, and the palette goes with it
-                # through M7's cascade — so if the frame is still up, the click never landed and
-                # the headline run proves nothing.
                 if any("notes" in t for t in asked["titles"]):
                     print("CONTROL FAILED: the X did not close a CLEAN editor either, so the "
                           "headline run's 'still there' says nothing about the close contract")
@@ -188,7 +167,6 @@ def main(argv=None) -> int:
                 print("THE X CLOSED THE WINDOW, which is the whole thing M9 forbids: a close is a "
                       "REQUEST the program may refuse (constraint 228)")
                 return 1
-            # AND THE DIALOG IS ON TOP OF ITS OWNER, read out of the depth the kernel sent.
             depth = dict(zip(asked["titles"], asked["depth"]))
             dialog = next((t for t in asked["titles"] if "Save changes" in t), "")
             editor = next((t for t in asked["titles"] if "notes" in t), "")

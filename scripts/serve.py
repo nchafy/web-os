@@ -2,8 +2,7 @@
 """Static server that sends the two headers the kernel cannot exist without.
 
 `SharedArrayBuffer` is only constructible in a cross-origin isolated context, and the whole
-syscall channel is a SAB. Without these headers there is no kernel, so this file is not a
-convenience — it is the first dependency.
+syscall channel is a SAB.
 
     Cross-Origin-Opener-Policy: same-origin
     Cross-Origin-Embedder-Policy: require-corp
@@ -62,11 +61,6 @@ PROCESS_REALM_PREFIX = "/src/libos/"
 #: `process 1 runtime: error`. Chrome applies the directive to workers created BY the realm, which
 #: is what M6 wanted it for. Measured on Firefox 156.0.1 / Chrome 157.0.8103.52, both directions
 #: and against `child-src 'none'` too, which Firefox treats the same. Constraint 206.
-#: NOTHING IS LOST: `src/libos/lockdown.mjs` deletes `Worker`, `SharedWorker` AND
-#: `URL.createObjectURL`, so a process cannot construct a worker at all. The policy was belt and
-#: braces there, and the strip is the mechanism constraint 53 actually requires.
-#: The two halves are disjoint and both are needed: this policy does NOT touch OPFS, `indexedDB`,
-#: `caches` or `URL.createObjectURL` (measured), and the strip does not touch the module loader.
 PROCESS_REALM_CSP = (
     "default-src 'none'; script-src 'self' blob:; connect-src 'none'"
 )
@@ -120,9 +114,7 @@ class Server(ThreadingHTTPServer):
     `socketserver`'s default is 5. One page here boots six kernels; a `/usr` mount is fifteen
     ranged GETs and Chrome opens up to six connections per origin at once, so a SYN arriving while
     five are already queued is refused — and `fetch` reports a refused connection as
-    `TypeError: Failed to fetch`, with no status to tell it from anything else. Before the kernel
-    retried a transport failure that took the whole kernel down (constraint 212); after, it cost a
-    retry, and two consecutive refusals still took it down.
+    `TypeError: Failed to fetch`, with no status to tell it from anything else (constraint 212).
 
     128 is the conventional ceiling and costs nothing: a backlog is a queue length, not an
     allocation. `scripts/check.py` and `bench/kernel-churn/probe.py` build their own servers from
@@ -135,8 +127,7 @@ class Server(ThreadingHTTPServer):
 class Handler(SimpleHTTPRequestHandler):
     isolate = True
     #: M6. False omits the process realm's policy, to prove a check that needs it fails without
-    #: it. The same role `isolate` plays for COOP/COEP — a control that cannot be switched off has
-    #: not been shown to be the control.
+    #: it.
     csp = True
 
     def _in_process_realm(self) -> bool:
@@ -194,9 +185,7 @@ class Handler(SimpleHTTPRequestHandler):
         `/usr` over a provider that must serve genuine ranged block reads, and the `local`
         provider is this server — so a check of the provider interface against a server that
         ignored `Range` would be testing nothing, and `mountProvider`'s capability probe correctly
-        refused to mount at all. Measured 2026-11-15: before this, a ranged request for 64 B
-        returned 200 with the whole file, which is the `unpkg.com` failure
-        (docs/LEARNING-MODE.md §5) reproduced locally.
+        refused to mount at all (docs/LEARNING-MODE.md §5).
 
         Single range only, which is all a block device needs. A multipart range is refused rather
         than silently answered with the first part.
@@ -297,9 +286,7 @@ class Handler(SimpleHTTPRequestHandler):
         sys.stderr.write("  %s\n" % (fmt % args))
 
 
-#: Resolved from this file's own location, not the caller's cwd. `serve.py` has to work from
-#: anywhere — running it from a parent directory used to fail with "no such directory: ./www",
-#: which blamed the user for the script's assumption.
+#: Resolved from this file's own location, not the caller's cwd, so it works from anywhere.
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 

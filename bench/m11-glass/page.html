@@ -8,19 +8,11 @@
 
   THE BACKDROP IS A HARD BLACK/WHITE SEAM, which is constraint 50: over a flat backdrop
   `blur(flat) == flat`, so every assertion below would pass with the blur switched off.
-
-  Nothing here asserts. The driver samples the screenshot and decides; this file only renders and
-  reports geometry, because the question is what the COMPOSITOR did and the page cannot see that.
 -->
 <style>
   html, body { margin:0; background:#101014; color:#dde;
                font:13px/1.45 ui-monospace, Menlo, monospace }
-  /* The desk is the one BACKDROP ROOT every specimen blurs. It is NOT a stacking-context trick:
-     `html` is already a backdrop root, and the specimens are its descendants, so the chain reaches
-     the seam below. An ancestor carrying opacity / filter / mask / clip-path / mix-blend-mode
-     would sever it — which is what the `severed` specimen exists to demonstrate. */
   #desk { position:relative; width:900px; height:1180px; overflow:hidden; margin:12px }
-  /* The seam: left half black, right half white, a single hard step at SEAM_X. */
   #seam { position:absolute; inset:0;
           background:linear-gradient(to right, #000 0 50%, #fff 50% 100%) }
   .spec { position:absolute; box-sizing:border-box }
@@ -111,11 +103,6 @@
   /**
    * The OTHER geometry: one glass node at full window size, with an opaque client child painted
    * over its middle.
-   *
-   * This is the shape "frame-only glass" reads as in a stylesheet, and it is NOT frame-only in the
-   * unit that costs: `backdrop-filter` filters the element's border box, so the opaque child hides
-   * the blur without saving any of it. The specimen exists so the saving is a measured difference
-   * rather than a claim (`docs/designs/REVIEW-FINDINGS.md` §3).
    */
   function boxWindow(name, { y, w = WIN_W, h = WIN_H }) {
     const el = document.createElement('div');
@@ -152,7 +139,6 @@
     el.style.top = `${y}px`;
     el.style.width = `${w}px`;
     el.style.height = `${h}px`;
-    // caption, left, right, bottom — the ring, as four border boxes.
     const parts = [
       ['cap', { left: 0, top: 0, width: w, height: CAP_H }],
       ['left', { left: 0, top: CAP_H, width: INSET, height: h - CAP_H }],
@@ -178,12 +164,10 @@
     return el;
   }
 
-  // The five specimens, stacked down the seam. Order is the reading order of the report.
   spec('blur9', 'glass', { y: 20 });
   spec('blur0', 'glass noblur', { y: 70 });
   spec('nofilter', 'glass nofilter', { y: 120 });
   spec('severed', 'glass', { y: 170, wrap: 'severed-wrap' });
-  // The two geometries, at the SAME window size, which is the only way the ratio means anything.
   boxWindow('box640', { y: 230 });
   ring('ring640', { y: 700, w: WIN_W, h: WIN_H });
 

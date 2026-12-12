@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
 """tally7.py <json ...> — per-attack verdict, compressed to the fields that would mean a defect.
-
-An attack returns `ok: false` on purpose so the page prints its evidence, so the exit code and the
-proof-level ok say nothing. What says something is the shape of the field NAME: a `lost*` that is
-non-zero, a `kept*`/`intact*`/`clean*`/`survived*` that is false, a `reverted*`/`silent*` that is
-true. Everything else is printed only as a count, so a clean attack is one line.
-
 A json whose page did not reach `done` is reported as NOT RUN, which is not the same as clean.
 """
 import json

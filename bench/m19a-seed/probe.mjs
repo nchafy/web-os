@@ -6,19 +6,6 @@
 // a reader's edited tree. This file is that expression, run against every world it must tell
 // apart, in plain Node in milliseconds.
 //
-// THE WORLDS, and three of them are not reachable from a browser without breaking something:
-//
-//   fresh            no slot, no journal, no blob. The one world that may seed.
-//   populated        a volume with a snapshot. MUST NOT seed: the copy would land over a tree the
-//                    reader has edited, which is constraint 28's defect through a new door.
-//   refused          every superblock slot present and none decoding. MUST NOT seed.
-//   floor-unknown    FRESH BYTES, blob directory unreadable. `fsck` answers MOUNT_FRESH and
-//                    `Store.mount` then OVERWRITES `report.mountable` to MOUNT_RO
-//                    (src/kernel/store.mjs:221). The one world where the two fields disagree.
-//   sb-write-failed  fresh, and the initial superblock write refuses (store.mjs:246). Same
-//                    overwrite, different cause.
-//   no-boot-lock     another agent holds the journal. No VFS at all (store.mjs:184).
-//
 // `src/kernel/store.mjs` is IMPORTED, not ported: its only impure dependency is the `io` surface
 // (`request(t, body)`), so the subject below is the module the kernel loads with OPFS replaced by
 // a Map. Only the requests a MOUNT makes are implemented — `bench/fs-core/edge.mjs` carries a
@@ -77,10 +64,6 @@ function maySeed(store) {
 const GATE_SOURCE = CONTROL
   ? "!store.readOnly"
   : 'store.report.mountable === MOUNT_FRESH && store.mode === MOUNT_RW && !!store.vfs';
-
-/* --------------------------------------------------------------------------------------------
-   A volume, and the mount-only I/O surface over it.
-   -------------------------------------------------------------------------------------------- */
 
 function newVolume() {
   return {
@@ -176,10 +159,6 @@ async function mountOn(volume, faults = {}, cfg = {}) {
   await store.mount();
   return store;
 }
-
-/* --------------------------------------------------------------------------------------------
-   Clause A: the six worlds, told apart.
-   -------------------------------------------------------------------------------------------- */
 
 const rows = [];
 function record(clause, name, ok, detail) {
@@ -477,8 +456,6 @@ function clauseC(base) {
     treePaths: want.split("\n").length,
   };
 }
-
-/* -------------------------------------------------------------------------------------------- */
 
 const worlds = await clauseA();
 const base = clauseB();

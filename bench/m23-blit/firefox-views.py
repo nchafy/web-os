@@ -19,65 +19,6 @@ geometry derived from a dpr-2 constant (264), M14 a desktop a reader could not o
 (289), M17 a bare URL that threw in both engines while the suite stayed green. Firefox renders at
 **dpr 1** here, which is where every one of those hid.
 
-AND IT NO LONGER HAS TO. `scripts/bidi.py`'s `set_dpr` — measured, not assumed — chooses the
-CONTEXT's ratio, so `--dpr 2` drives this whole gate in Firefox at the ratio the four milestones
-above were wrong by. The two runs are the same arithmetic at two ratios: a 16x16 image owes a 16x16
-payload at dpr 1 and a 32x32 one at dpr 2, and nothing in this file multiplies anything by either
-figure.
-
-M23 IS THE WORST MILESTONE SO FAR FOR THAT CLASS, which is why the whole of this file's geometry is
-derived from MEASURED rects and from `FILES_METRICS`' own functions, and why not one number below is
-copied out of a Chrome run. `DL_BLIT` carries no destination extent (`src/abi.mjs`), so the PAYLOAD's
-size is the drawn size, and `thumbFit` multiplies by the display's ratio: a program that decoded at
-the wrong ratio draws a picture of the wrong size with nothing thrown anywhere, and at dpr 2 a
-dpr-1-sized payload is a quarter of the area it was asked for. The only honest assertion is the one
-below — the payload's extent predicted by the program's OWN `thumbFit` at the ratio this run
-measured, against the blit the program really emitted.
-
-WHAT A READER ACTUALLY DOES, and each of the four gestures is one clause or two:
-
-  1. `desktop`  the bare url is a desktop at all: a taskbar, a start orb, icons, and no driver
-                banner (constraint 283). The clause that collapses when there is no product, which
-                is what makes it the one every control must leave alone.
-  2. `views`    a real click on the VIEW BUTTON in the address strip steps Details -> Tiles. Two
-                readings, because they fail independently: the header stops carrying the four COLUMN
-                LABELS and starts carrying the mode's own name, and the LAYOUT becomes the grid —
-                every file's name is found inside the cell `itemBox` puts it in. A window that
-                renamed its header without re-laying out is a view mode in word only.
-  3. `thumbs`   in Tiles, the `.png` and the `.rgba` each drew ONE `DL_BLIT`, and the blit's
-                destination is where the payload's own extent — `thumbFit(w, h, icon, scale)` at the
-                MEASURED ratio — centres it in the plate the program drew under it. The two files
-                are the same 16x16 image by two different routes (the platform's PNG decoder and
-                `decodeBitmap`), so their extents must AGREE: that is what tells a correct fit from
-                a decoder that happened to produce something.
-  4. `icon`     ...and the `.txt`, which nothing can decode, drew NO blit and still has its TYPE
-                ICON and its NAME. R26's second half, and the half a `--thumb-no-fallback` world
-                takes away. Scored apart from `thumbs` because a picture that did not appear and a
-                row left blank are different defects.
-  5. `slider`   Ctrl+wheel is the OTHER route to a mode and the only one a reader with no pointer
-                has (`bytesForKey` drops Ctrl+Shift+1..7 before a `WEV_KEY` exists). BOTH EDGES: a
-                notch towards the reader at the END of the table steps NOTHING (`stepView` clamps
-                rather than wrapping) and a notch away from it steps back to Details. The clamp
-                alone is indistinguishable from a wheel that never arrived, which is why the step is
-                asserted beside it — and `devicePixelRatio` is read before and after, because
-                Ctrl+wheel is also the browser's zoom and a host that acted on it would move every
-                number in this file.
-  6. `search`   a real click on the SEARCH FIELD and a typed query narrows the listing to the one
-                name that matches, the field shows what was typed, and Escape puts the whole
-                directory back. Three readings: a field that took the keyboard, a filter that ran,
-                and an abandon that restored.
-  7. `crumb`    a real click on the PARENT SEGMENT of the trail arrives there: the window's own
-                title names the path THAT SEGMENT CARRIED, and the fixture directory is a row in the
-                new listing. Aimed through `crumbSegments`, which is the rectangle the label was
-                drawn inside, so a short name in a wide box still lands on its own segment.
-
-EVERY AIM POINT IS FOUND AND NOT SPELLED. The view button and the search field are located by
-SCANNING `crumbHit` across the strip and taking the one run of each kind — never by restating
-`wCss - VIEWBTN_W`, which is the second copy `www/m23.html`'s own note warns about. A cell is located
-by `itemBox` and a row by `rowTop`, both through `FILES_METRICS`, and the trail read out of the
-display list is asserted against `crumbSegments` so the drawing and the hit test are known to agree
-rather than assumed to.
-
 IT RUNS ON `www/index.html`, THE BARE URL, so what is driven is the product and not a proof page
 (constraint 283). The fixture is built by TYPING AT THE REAL PROMPT, in the session's writable tree
 (`INDEX.seed.dest`, read rather than spelled) because `/tmp` is a tmpfs and nothing there outlives a
@@ -88,30 +29,6 @@ reload:
     cp /usr/share/logo.rgba .../raw-<hex>.rgba    # `decodeBitmap`'s route, same image
     echo <nonce> > .../note-<hex>.txt             # nothing decodes this, so it keeps its icon
     files <session>/m23ff-<stamp> &
-
-THE TWO PICTURE FILES ARE THIS REPOSITORY'S OWN, and their intrinsic size is READ OUT OF THE BYTES
-here rather than written down: a PNG's IHDR and an `.rgba`'s `BMP_W`/`BMP_H` (little-endian, which
-`src/abi.mjs`'s `encodeBitmap` fixes). `thumbFit` is then asked, in the page, what extent that image
-owes at this run's cell and ratio. Nothing in this file multiplies anything by a ratio.
-
-THE FOUR CONTROLS, each re-runnable from the command line with no source edit — two are declared
-argv flags on `files` and two change the GESTURE, which is `bench/m21-bin/firefox-bin.py`'s own
-split:
-
-  `--control no-thumbs` (the default) RUNS `files --no-thumbs`. It decodes nothing, so no blit is
-      emitted at all while every row keeps the type icon it would have had: `thumbs` MUST fire and
-      `icon` MUST NOT. It is the default because it is the only world that proves the picture came
-      from a DECODE and not from something drawn near the cell.
-  `--control thumb-no-fallback` RUNS `files --thumb-no-fallback`. A thumbnail mode's row with no
-      picture draws NOTHING, so `icon` MUST fire and `thumbs` MUST NOT — the `.png` still blits. It
-      is what tells "every item has a mark" apart from "the pictures worked".
-  `--control crumb-here` PRESSES THE SEGMENT THE WINDOW IS ALREADY IN instead of its parent.
-      `goToCrumb` answers false for the directory it is already looking at, so nothing navigates:
-      `crumb` MUST fire and nothing else may. It is what tells a trail that NAVIGATES from one that
-      re-lists whatever is pressed.
-  `--control esc-not-type` OPENS THE SEARCH FIELD AND PRESSES ESCAPE instead of typing the query.
-      The field opens and closes and the listing is never narrowed, so `search` MUST fire alone. It
-      is what tells a filter that ran from a field that merely took a click.
 
 `--prove-failure` exits 0 when the proof SUCCEEDED, which is `scripts/check.py`'s convention.
 """
@@ -239,10 +156,6 @@ INSTALL = """(async () => {
 #: process publishes no mode to the page, so "the window is in Tiles" can only be read as "the names
 #: are inside the cells the Tiles layout puts them in". A caller that names the wrong mode finds no
 #: names, which is the clause failing for the right reason.
-#:
-#: EVERY LENGTH THAT CROSSES THE BOUNDARY IS CONVERTED BY `toSurface` AT THE MEASURED SCALE, which
-#: is the program's own converter at the ratio this run read off the canvas — not at a ratio any
-#: constant in this file believes in.
 READ = """JSON.stringify((() => {
   const want = %s
   const viewId = %s
@@ -366,11 +279,6 @@ READ = """JSON.stringify((() => {
 
 #: WHAT `thumbFit` OWES for an image of `imgW` x `imgH` in `viewId`'s cell at the MEASURED ratio, and
 #: where a blit of that extent lands when it is centred in the plate the program drew.
-#:
-#: THE PREDICTION IS THE PROGRAM'S OWN FUNCTION AND THE PLATE IS THE PROGRAM'S OWN RECTANGLE, so the
-#: only thing this file contributes is the image's intrinsic size — read out of the fixture's bytes.
-#: A prediction built from a ratio written down here is the M11/M12/M16 bill again, in a file whose
-#: whole purpose is to catch it.
 FIT = """JSON.stringify((() => {
   const G = globalThis.__M23FF
   if (!G || !G.M) return { error: 'the reader was never installed' }
@@ -402,10 +310,6 @@ UNDER = """JSON.stringify((() => {
 
 def png_extent(path: pathlib.Path) -> tuple[int, int]:
     """A PNG's intrinsic size, out of its IHDR. Big-endian, which is the format's own order.
-
-    REFUSED RATHER THAN GUESSED for anything that is not a PNG: the prediction below is only as good
-    as this pair, and a zero would make `thumbFit` answer for a 1x1 image and the clause pass over a
-    picture of the wrong size.
     """
     raw = path.read_bytes()
     if raw[:8] != b"\x89PNG\r\n\x1a\n" or raw[12:16] != b"IHDR":
@@ -416,10 +320,6 @@ def png_extent(path: pathlib.Path) -> tuple[int, int]:
 def rgba_extent(path: pathlib.Path) -> tuple[int, int]:
     """An `.rgba`'s intrinsic size, out of `encodeBitmap`'s header — LITTLE-endian (`src/abi.mjs`
     `BMP_W`/`BMP_H`), and the length checked against it.
-
-    THE LENGTH CHECK IS `decodeBitmap`'S OWN TEST, restated here as a refusal rather than as a
-    prediction: this is the file the program will hand to that function, so a fixture it would refuse
-    must stop this run instead of being asserted against.
     """
     raw = path.read_bytes()
     w, h = struct.unpack("<II", raw[:8])
@@ -465,10 +365,6 @@ def shq(path: str) -> str:
     single-quoted, so a bare path holding a `$` reaches the program with a variable expanded out of
     it — a path that does not exist, from a command that reported nothing wrong
     (`bench/m21-bin/firefox-bin.py` measured exactly that against the Bin's own name).
-
-    A single quote inside the path would need the `'\\''` dance and is REFUSED instead, because this
-    gate names no such path and a quoting routine nobody exercises is a quoting routine that is
-    wrong.
     """
     if "'" in path:
         raise ValueError("a path holding a single quote cannot be spelled at this prompt: %r"
@@ -524,10 +420,6 @@ def focus_terminal(ff, st: dict) -> str:
 
 def cell_of(state: dict, name: str):
     """The laid-out cell whose own text runs hold `name`, or None.
-
-    BY THE NAME AND NOT BY AN INDEX, which is `bench/m21-bin/firefox-bin.py`'s rule and this
-    milestone makes it sharper: the sort is the program's, a grid's cells are filled across before
-    down, and a driver indexing items asserts against whatever the layout put there.
     """
     for item in state.get("items") or []:
         if name in (item.get("texts") or []):
@@ -567,9 +459,6 @@ def main(argv: list[str] | None = None) -> int:
 
     proof_tags, kept_tags = CONTROLS[args.control]
     on = args.prove_failure
-    #: THE FOUR THINGS A CONTROL MAY CHANGE, and each world changes exactly one of them. Two are
-    #: argv on the program and two are the gesture, which is what keeps every one re-runnable from
-    #: the command line with no source edit.
     flags = []
     if on and args.control == "no-thumbs":
         flags.append("--no-thumbs")
@@ -656,9 +545,6 @@ def main(argv: list[str] | None = None) -> int:
             if st.get("search"):
                 print("\nthis is not the bare url: location.search is %r" % st["search"])
                 return 1
-            # A RATIO THAT WAS ASKED FOR AND DID NOT ARRIVE MAKES THIS RUN A dpr-1 RUN REPORTING A
-            # dpr-2 ONE, which is the worst outcome available (`CLAUDE.md` §Harness honesty): every
-            # clause below would pass, about a ratio nobody drove.
             if args.dpr > 0 and st.get("dpr") != args.dpr:
                 print("\n`--dpr %s` was asked for and the page reports %r, so this run is about a "
                       "ratio nobody chose." % (args.dpr, st.get("dpr")))
@@ -744,9 +630,6 @@ def main(argv: list[str] | None = None) -> int:
                       % (", ".join(missing), directory, " ".join(listed.split())[:200]))
                 ff.screenshot(args.shot)
                 return 1
-            # THE PICTURE FILES' SIZES ARE READ BACK ON THE VOLUME, because a `cp` that copied a
-            # short file is a decode that would fail for a reason this gate did not build. The
-            # figures come from the repository's own bytes, so this is a comparison and not a guess.
             sized = at_prompt(ff, "wc -c %s %s" % (shq("%s/%s" % (directory, png_name)),
                                                    shq("%s/%s" % (directory, rgba_name))))
             for name, want_bytes in ((png_name, (REPO / SOURCES["png"][0]).stat().st_size),
@@ -797,11 +680,6 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
 
             # ---- THE STRIP: the trail as DRAWN against the trail as COMPUTED -------------------
-            #
-            # `crumbSegments` IS THE DECLARED SOURCE OF BOTH, so this is the one reading that says
-            # the rectangle a press is tested against is the rectangle the label was drawn inside.
-            # It is a precondition and not a clause: with the two disagreeing, clause 7's aim point
-            # is meaningless and the failure belongs to the trail rather than to the navigation.
             drawn = [s["text"] for s in opened["strip"]]
             computed = [s["label"] for s in opened["segs"]]
             print("trail    computed %s" % computed)
@@ -842,9 +720,6 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             heads2 = [h["text"] for h in tiled["heads"]]
             print("header   %s" % heads2)
-            # THE FIRST THREE CELLS MUST BE ON THE SURFACE, and a run where they are not is BROKEN
-            # rather than red: a cell below the backing store is not drawn at all, and scoring that
-            # as a layout defect is what the first run of this gate did (see `pads`).
             room = [it for it in (tiled.get("items") or [])[:3]
                     if it["box"]["y"] + it["box"]["h"] > tiled["surface"]["h"]]
             if room:
@@ -882,10 +757,6 @@ def main(argv: list[str] | None = None) -> int:
                             % (opens_in, stepped, says_mode[0]))
 
             # ---- 3+4. THE PICTURES, AND THE ROW THAT CANNOT HAVE ONE -------------------------
-            #
-            # THE TWO ARE SCORED APART because they fail apart: a decode that did not happen and a
-            # row left blank are different defects with different fixes, and a single "the cell has
-            # something in it" passes for either.
             print("blits    %d in the batch" % tiled["blits"])
             pictures = []
             for name, imgW, imgH in ((png_name, png_w, png_h), (rgba_name, rgba_w, rgba_h)):
@@ -969,12 +840,6 @@ def main(argv: list[str] | None = None) -> int:
                             % (note_name, note_cell["fills"]))
 
             # ---- 5. CTRL+WHEEL, BOTH EDGES --------------------------------------------------
-            #
-            # THE CLAMP FIRST AND THE STEP SECOND. A notch at the end of the table must change
-            # nothing (`stepView` clamps rather than wrapping), and that reading alone is satisfied
-            # by a wheel that never arrived — so the step that follows is what makes it mean
-            # anything. `devicePixelRatio` is read across both, because Ctrl+wheel is the browser's
-            # own zoom and a host that acted on it would move every number above.
             lane = laid.get(png_name) or (tiled.get("items") or [None])[0]
             if not lane:
                 print("\nno cell to aim a wheel at, so clause 5 could not be run")
@@ -1173,8 +1038,6 @@ def main(argv: list[str] | None = None) -> int:
         if loose:
             print("\nunscoped and red: %s. Neither claimed nor kept by `%s`, so it is reported and "
                   "not scored." % (", ".join(loose), args.control))
-        # EXIT 0 WHEN THE PROOF SUCCEEDED, which is `scripts/check.py`'s convention: a non-zero exit
-        # is reserved for a proof that failed to fail.
         if collapsed:
             print("\nTHE PROOF FAILED: `%s` also moved %s, which it must not touch. A control "
                   "satisfied by any failure verifies nothing." % (args.control, collapsed))

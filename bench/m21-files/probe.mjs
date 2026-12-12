@@ -18,12 +18,6 @@
 //   `rmdir` ANSWERS ENOTEMPTY and `openDecision(create, excl)` answers EEXIST, so the refusals this
 //   program reports by name are the filesystem's own words.
 //
-// WHAT IS STILL A DOUBLE is the window and the clipboard: `FakeWin` plays a scripted batch per
-// poll and `FakeData` holds one clipboard slot and one drag session with the kernel's own
-// lifetimes. What a reader SEES is not assertable from here — a popup is a DOM node and a drop
-// point comes off a real hit test — so this probe asserts the filesystem and the account, and the
-// pixels and the gestures belong to the browser-driven page.
-//
 // `--prove-failure` inverts every expectation, so a run that reports no failures has not been
 // checked (CLAUDE.md). It exits 0 when the proof SUCCEEDED.
 import { run as runFiles, FILES_METRICS } from "../../src/bin/files.mjs";
@@ -46,8 +40,6 @@ const check = (name, got, want) => {
 };
 const checkThat = (name, cond, detail) =>
   results.push({ name, ok: !!cond, detail: cond ? undefined : detail });
-
-/* ---- the real VFS behind an `env.fs` ------------------------------------------------------- */
 
 /** Constraint 29: a credential is an argument on every path call, never instance state. */
 const CRED = { uid: 0, gid: 0 };
@@ -113,8 +105,6 @@ class RealFs {
   }
 
   linkAt(path) { return this.#try(() => this.vfs.readlink(CRED, path)); }
-
-  /* ---- the calls `src/bin/files.mjs` and `src/libos/std.mjs` make ---- */
 
   lstat(path) {
     return this.#try(() => {
@@ -226,8 +216,6 @@ class RealFs {
   }
 }
 
-/* ---- the clipboard and the drag session, with the kernel's lifetimes ----------------------- */
-
 class FakeData {
   constructor() {
     this.objects = new Map();
@@ -303,8 +291,6 @@ class FakeData {
     return { fd, offer: slot.offer };
   }
 }
-
-/* ---- the window, and the scripted event stream --------------------------------------------- */
 
 const WIN_ID = 7;
 
@@ -405,9 +391,6 @@ const yOf = (account, name) => FILES_METRICS.rowMid(rowOf(account, name));
 /** A listing the program is not involved in: what the filesystem holds, by name. */
 const listing = (fs, path) => fs.namesIn(path);
 
-/* =====================================================================================
-   1. A DELETE LEAVES THE BYTES REACHABLE FROM THE BIN, AND A RESTORE RETURNS THEM
-   ===================================================================================== */
 {
   const fs = freshFs();
   const data = new FakeData();
@@ -462,9 +445,6 @@ const listing = (fs, path) => fs.namesIn(path);
   check("and no record was stranded", restored.account.bin.stranded, 0);
 }
 
-/* =====================================================================================
-   2. A RESTORE ONTO AN OCCUPIED PATH REFUSES BY NAME, AND `--restore-overwrites` DOES NOT
-   ===================================================================================== */
 const occupied = (argv) => {
   const fs = freshFs();
   const data = new FakeData();
@@ -505,9 +485,6 @@ const occupied = (argv) => {
   check("and the control is reported in force", run.account.controls.restoreOverwrites, true);
 }
 
-/* =====================================================================================
-   3. A DELETE OUTSIDE THE SESSION TREE IS STILL FINAL, AND STILL ANSWERS ENOTEMPTY
-   ===================================================================================== */
 {
   const fs = freshFs();
   const data = new FakeData();
@@ -536,9 +513,6 @@ const occupied = (argv) => {
     [fs.kindAt("/tmp/out/full"), fs.textAt("/tmp/out/full/child.txt")], [T_DIR, "child\n"]);
 }
 
-/* =====================================================================================
-   4. A NON-EMPTY FOLDER IN THE SESSION TREE GOES TO THE BIN WHOLE
-   ===================================================================================== */
 {
   const fs = freshFs();
   const data = new FakeData();
@@ -557,9 +531,6 @@ const occupied = (argv) => {
     fs.linkAt(ORIGIN(`${BIN}/full`)), `${HOME}/full`);
 }
 
-/* =====================================================================================
-   5. A SECOND DELETE OF ONE NAME IS NUMBERED, AND THE RECORD'S NAME IS RESERVED
-   ===================================================================================== */
 {
   const fs = freshFs();
   const data = new FakeData();
@@ -596,9 +567,6 @@ const occupied = (argv) => {
     fs.textAt(`${BIN}/doomed.txt.origin (2)`), "not a record\n");
 }
 
-/* =====================================================================================
-   6. A DELETE INSIDE THE BIN IS FINAL — WHICH IS HOW A READER EMPTIES IT
-   ===================================================================================== */
 {
   const fs = freshFs();
   const data = new FakeData();
@@ -622,9 +590,6 @@ const occupied = (argv) => {
     [after.account.rows.length, after.account.bin.strandedRecords], [0, 1]);
 }
 
-/* =====================================================================================
-   7. F5 RE-LISTS, AND THE SELECTION SURVIVES FOR THE ROWS THAT SURVIVE
-   ===================================================================================== */
 {
   const fs = freshFs();
   const data = new FakeData();
@@ -701,9 +666,6 @@ const occupied = (argv) => {
   check("and the control is reported in force", account.controls.staleListing, true);
 }
 
-/* =====================================================================================
-   8. A DROP LANDS BYTES IN THIS DIRECTORY, AND INTO A DIRECTORY ROW UNDER THE POINTER
-   ===================================================================================== */
 {
   const fs = freshFs();
   const data = new FakeData();
@@ -763,9 +725,6 @@ const occupied = (argv) => {
   check("and nothing landed", run.account.dropped, []);
 }
 
-/* =====================================================================================
-   9. THE EFFECT A DRAG OFFERS, AND WHAT A MOVE RECEIPT DOES
-   ===================================================================================== */
 const dragFrom = (dirPath, name, argv, mods) => {
   const fs = freshFs();
   const data = new FakeData();
@@ -860,9 +819,6 @@ const dragFrom = (dirPath, name, argv, mods) => {
   check("and nothing was refused", run.account.refusals, []);
 }
 
-/* =====================================================================================
-   10. RESTORE IS A VERB OF THE BIN AND NOWHERE ELSE
-   ===================================================================================== */
 {
   const fs = freshFs();
   const data = new FakeData();
@@ -892,8 +848,6 @@ const dragFrom = (dirPath, name, argv, mods) => {
     refusal ? [refusal.what, refusal.errno] : null, ["orphan.txt", "ENOENT"]);
   check("and the payload is still in the Bin", fs.textAt(`${BIN}/orphan.txt`), "no record\n");
 }
-
-/* ---- the verdict --------------------------------------------------------------------------- */
 
 const scored = results.map((r) => ({ ...r, ok: INVERT ? !r.ok : r.ok }));
 const failed = scored.filter((r) => !r.ok);

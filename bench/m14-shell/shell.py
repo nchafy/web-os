@@ -13,13 +13,6 @@ is a different path with no assertions on it, and that is exactly where this pro
 bitten before: M12's live desktop never armed its governor and its own log told the reader to watch
 something that could not happen, M11's End Process button was offered on every healthy window the
 moment the skin existed, and both were found by a person opening the page rather than by a check.
-
-So this boots the live desktop, types at the shell, opens the Start menu, hovers a taskbar button
-for its thumbnail, snaps a window to the left edge with a real drag, and photographs the result. It
-asserts the few things that would be invisible in a picture — that the bar is there, that the icons
-came from a process, that a snap really changed the kernel's state — and leaves the AESTHETIC to
-whoever looks at the PNG, which is the honest division when the claim is "this looks like Windows
-7".
 """
 from __future__ import annotations
 
@@ -153,7 +146,6 @@ def main(argv: list[str]) -> int:
             if "$" not in state.get("screen", ""):
                 bad.append("no prompt appeared in the terminal")
 
-            # ---- TYPE AT IT, which is what a reader does first ----
             spot = at(page, TERMINAL_AT)
             if spot:
                 click(page, spot)
@@ -163,7 +155,6 @@ def main(argv: list[str]) -> int:
             if args.cmd.split()[0] not in after_typing["screen"]:
                 bad.append("the command never echoed: %r" % after_typing["screen"][-200:])
 
-            # ---- SNAP THE TOP WINDOW TO THE LEFT EDGE, with a real drag ----
             snapped = None
             if not args.no_snap:
                 plan = at(page, SNAP_PLAN)
@@ -189,7 +180,6 @@ def main(argv: list[str]) -> int:
                     if not snapped or snapped["state"] != 3:
                         bad.append("the drag to the left edge did not snap: %s" % snapped)
 
-            # ---- HOVER A TASKBAR BUTTON for its thumbnail ----
             buttons = at(page, STATE)["buttons"]
             if not buttons:
                 bad.append("the taskbar has no buttons")
@@ -207,7 +197,6 @@ def main(argv: list[str]) -> int:
                     click(page, where, button="right")
                     time.sleep(0.4)
 
-            # ---- OR THE START MENU ----
             if args.menu:
                 orb = at(page, """(() => {
                   const b = document.querySelector('[data-start]')
@@ -222,12 +211,6 @@ def main(argv: list[str]) -> int:
             # whole left edge of the desktop, which is the icon column - so a picture taken over
             # the snap shows a desktop with no icons on it, and in this harness's first two
             # screenshots the icons were behind the terminal the whole time.
-            #
-            # THIS USED TO POKE `style.left` AND `dataset.x` DIRECTLY, and that was a harness
-            # lying about its own subject: the kernel still held WST_SNAP_L while the dump below
-            # printed {'x': 660, 'y': 30}, a box no snapped window has, so the run reported a
-            # state and a geometry belonging to different worlds. `askState(WST_NORMAL)` is the
-            # route a caption button takes, so the restore is the kernel's and the two agree.
             restored = page.evaluate("""(() => {
               const host = globalThis.M14 && globalThis.M14.host
               if (!host) return -1

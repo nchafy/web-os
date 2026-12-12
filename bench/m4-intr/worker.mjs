@@ -1,10 +1,4 @@
 // The worker side of M4's owed experiment.
-//
-// THE QUESTION (MILESTONES.md §Open experiments, owed before M4): can `Atomics.notify` interrupt a
-// worker that is inside a SYNCHRONOUS OPFS read? If it cannot, then any syscall whose handler sits
-// inside such a read is uninterruptible for its duration, and docs/ABI.md's claim that `read()` is
-// INTR-capable needs qualifying.
-//
 // The worker holds its own `FileSystemSyncAccessHandle` here, which the real architecture forbids
 // (constraint 15 puts handles in the kernel's I/O worker). That is deliberate: this measures the
 // PRIMITIVE, and the primitive is what the architecture's conclusion has to rest on.

@@ -11,7 +11,6 @@ def patch(path, old, new, label, marker=None):
     print(f"  ok   {label}")
 
 
-# ---- 1. M1: the ABI growth item, WITHOUT a generator ----
 patch('MILESTONES.md',
 """> One thing deliberately *not* added: the "not responding" detector.""",
 """> **(e) The ABI needs a growth mechanism, and it is cheapest now.** AROS's ABI v1 break — a
@@ -41,7 +40,6 @@ patch('MILESTONES.md',
 "M1 ABI growth (no generator)", marker="derived at runtime — not generated")
 
 
-# ---- 2. D16's rationale is unsupported ----
 patch('docs/DECISIONS.md',
 """**Exception:** M4a puts a real window on screen at day ~22, because 30 days with nothing visible is
 how solo projects die.""",
@@ -66,7 +64,6 @@ The decision stands unchanged: M4a is two days and it deletes its own special ca
 "D16 rationale", marker="does not survive the evidence")
 
 
-# ---- 3. PLAN.md: the reviewable queue ----
 patch('PLAN.md',
 """## 10. Honest gaps""",
 """## 9b. Proposed constraints, queued for review

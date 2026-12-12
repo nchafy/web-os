@@ -1,9 +1,4 @@
 // The programs M1's four proofs need. Userland: reaches the system only through syscall().
-//
-//   spin     for(;;){}, no syscalls, so no SIGPEND check point exists and only terminate() ends it
-//   nap      clock_nanosleep in a loop, so signals have a syscall entry to land on
-//   sleeper  one long clock_nanosleep, parked in the kernel
-//
 // The kernel is the only writer of exit status: terminate() leaves the dying worker no way to
 // report, so the status is written at teardown or lost.
 
@@ -40,12 +35,6 @@ function sleeper(env) {
   return;
 }
 
-/** The 'intr' mode: install SIG_HANDLE for SIGINT, loop short sleeps, exit(99) on the first
- *  syscall that returns -EINTR. This is the ONE mode whose behaviour depends on the SIGPEND
- *  check at syscall entry being in place: with it, the signal arrives at the next sleep and
- *  EINTR fires; without it (M1 negative control), the process sleeps forever and the harness
- *  times out. The exit value 99 is arbitrary but non-zero, so a clean exit from any other path
- *  cannot be mistaken for the signal having been seen. */
 /**
  * The 'entry' mode: the ONE mode that isolates the SIGPEND check at syscall entry.
  *

@@ -2,8 +2,6 @@
 //
 // The contract this program is written against is in src/bin/true.mjs.
 //
-// THE RECEIVING HALF OF A TYPED CLIPBOARD (`files` is the sender), and a receiver is where a typed
-// clipboard either works or is exposed:
 //
 //   imgview            a window that waits for a drop
 //   imgview -p         paste from the clipboard at once, then wait
@@ -20,13 +18,6 @@
 //
 // IT DOES NOT DECODE PNG, and that is stated rather than hidden. The picture a reader sees comes
 // from the BITMAP, which is the one image format this program turns into pixels.
-//
-// A PNG THEREFORE GETS ITS TYPE ICON AND A NAMED REASON, and that is the point of `paintTypeIcon`.
-// It is a THIRD state and not one of the other two: "nothing arrived" and "something arrived that
-// is not an image" both leave the window showing whatever it last painted — the amber hover frame
-// after a drag, an empty rectangle after `-f logo.png` — so a reader double-clicking a PNG would
-// get a blank window and no sentence anywhere, which is the dishonest-success class this project
-// refuses. The state is drawn, and it says PNG, its size, and that nothing here decodes it.
 //
 // WHERE AN HONEST DECODE WOULD GO, measured rather than assumed: `bench/m23-blit/` establishes that
 // a process CAN decode, in a stripped realm under M6's live CSS policy, with the pixels byte-exact
@@ -101,16 +92,6 @@ const HOVER = 0xd8d14aff;
  * silently drawing the first thousand pixels of it would be a picture that is wrong without saying
  * so.
  *
- * AND `DL_BLIT` DOES NOT RETIRE THIS CEILING, which is the thing to know before reaching for it.
- * `DL_BLIT` draws a data object's payload at the payload's OWN extent: it carries no
- * destination width or height, so the caller's only way to choose a size is to produce a payload at
- * that size. This window's entire picture is `drawnBox`'s INTEGER UPSCALE of a 16x16 source, and a
- * blit cannot express it. Upscaling in this process so that it could would cost, at the 496x448
- * client `drawnBox` works through — scale 28, extent 448x448 — `BITMAP_HEADER + 448*448*4` =
- * 802,824 payload bytes through the byte region per repaint, against 257 ops × `DLOP_BYTES` = 8,224
- * for the rects that draw the same thing. So the op this program would want is a blit WITH a
- * destination extent, and that is an ABI change rather than a call site.
- *
  * IT BOUNDS THE SOURCE, AND R34 ADDS NO SECOND CEILING FOR THE BOX. `drawnBox` absorbs the client
  * extent into `scale`, so the op count is `bmp.w * bmp.h` whatever the window becomes — a
  * "box too large to draw" refusal here could never fire, and a refusal its own arithmetic makes
@@ -135,7 +116,7 @@ const MAX_DRAW_PX = 1024;
  * the surface is square, which is exactly what R34 stops being true. A page or a driven page can
  * import this module (the `FILES_METRICS` precedent in CLAUDE.md), so the arithmetic has one home.
  *
- * THE SIZE PAIR A HARNESS MUST DRIVE, named here because `docs/PRD-SHELL.md` §Residual 3 records
+ * THE SIZE PAIR A HARNESS MUST DRIVE, named here because `docs/PLAN-SHELL.md` §Residual 3 records
  * that nothing named one. For a square source of side `n` the extent along the limiting axis is
  * `n * floor(min(w,h) / n)` — `min(w,h)` floored to a multiple of `n`. **So the extent changes
  * only when the limiting client dimension crosses a multiple of `n` device pixels**, and a smaller
@@ -190,11 +171,6 @@ const ICON_LABEL_GAP = 0.16;
  * THE BLOCK IS CENTRED, NOT THE SHEET. Centring the sheet alone and hanging the reason line off its
  * bottom puts the pair low by the gap plus a line, which reads as a mistake rather than as a
  * margin.
- *
- * EXPORTED FOR THE REASON `drawnBox` IS. A clause that reads the glyph's pixels back has to locate
- * it, and `drawnBox`'s own comment records what happens when a driver outside the process has to
- * restate this program's arithmetic instead: three readers each computed `floor(c.width / 16)` and
- * all three were wrong the moment the surface stopped being square.
  */
 export function iconBox(extent) {
   const w = Math.max(2, Math.round(Math.min(extent.w, extent.h) * ICON_SPAN));
@@ -484,10 +460,6 @@ export function run(env) {
   /**
    * Show one object, by asking for the formats this program can use — IN ORDER OF PREFERENCE, and
    * refusing by name when none of them is there.
-   *
-   * THE ORDER IS THE POINT. A receiver asks for what it can USE rather than taking what it is
-   * given: bitmap first because it can be drawn, then PNG because its arrival can be proved, and a
-   * path list is not an image however much the object also carries one.
    */
   const show = (objFd, offer, source) => {
     const offered = fmtsOf(offer);

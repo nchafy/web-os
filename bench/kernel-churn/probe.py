@@ -1,17 +1,6 @@
 #!/usr/bin/env python3
 """Boot N kernels, report how many stalled and where. The lever is N.
 
-WHY. `scripts/check.py --only m4b` reports BROKEN about 1 run in 12 on a page-level
-`timed out waiting for spawned`, and it is the only check that does. It is also the only check
-that boots one kernel per proof — thirteen per run, where every other check boots one. Two
-explanations fit: a kernel boot has a small per-boot failure probability and m4b merely rolls the
-dice thirteen times, or something in m4b's own proofs is responsible. Running m4b at eleven proofs
-instead of thirteen cannot separate them, because a 15% change in the number of rolls is invisible
-in a dozen samples.
-
-This removes m4b from the question. It boots N kernels and does nothing else: no pty, no pipes, no
-signals, one trivial process each. Sweep N and see whether the failure rate tracks it.
-
     python3 bench/kernel-churn/probe.py --n 10 --runs 6
     python3 bench/kernel-churn/probe.py --n 10,60 --runs 4      # the comparison
 
@@ -53,14 +42,6 @@ STALL_PATH = "/__stall__/program.mjs"
 #: The path whose FIRST request is dropped at the transport — the connection is closed before any
 #: byte of a response — and whose second serves the real program. `fetch` reports that as
 #: `TypeError: Failed to fetch`, with no status.
-#:
-#: THE CLAIM THIS CONTROL CORRECTS WAS WRITTEN HERE. `STALL_PATH`'s note used to add that a
-#: dropped connection "would reject the fetch and `spawn` would already answer -ENOEXEC without
-#: any deadline, so a control built on a reset would prove nothing". That was wrong, and
-#: `www/m7.html` is where it cost something: a TypeError was NOT retried and NOT caught, so it
-#: escaped `programText` through `spawnBatch` to `self.onmessage`, which has no try/catch — the
-#: kernel PANICKED, and the page reported `timed out waiting for spawned` with nothing naming the
-#: cause. About one run in three on a page that boots five kernels. Constraint 212.
 DROP_PATH = "/__drop__/program.mjs"
 
 #: What the second request for DROP_PATH actually serves: a real program, so a kernel that got

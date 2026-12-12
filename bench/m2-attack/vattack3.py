@@ -3,16 +3,10 @@
 
 `store.mjs:160-164` calls its loop "the staging floor. Every generation already on disk is spoken
 for, committed or not" — but it reads `vfs.blobNames()`, which `vfs.mjs:948` builds from the
-COMMITTED generation of each inode. A generation that was staged and never committed is on disk
-and is NOT in that list, so after a reboot `nextGen` hands its name out again and the new
-generation opens the old one's file with `create: true`.
 
 The observable: `ftruncate` growing a file must read back as ZEROES. Against a reused generation
-the handle is truncated DOWN from the lost generation's length, so the grown range comes back
-carrying the lost generation's bytes.
 
   kernel 1: write 1000 bytes below the committed size -> copy-up stages ino.2 -> NO fsync, and
-            the kernel is terminated, so ino.2 is on disk and uncommitted.
   kernel 2: ftruncate the 8-byte file to 40. POSIX says bytes 8..40 are zero.
 """
 import pathlib

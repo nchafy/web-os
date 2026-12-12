@@ -1,60 +1,12 @@
 // THE SESSION'S TREE: a WRITABLE HOME made once per volume (D40), and the part of the read-only
 // base that belongs in it.
-//
-// `/usr` is `FS_PROVIDER` with `MNT_RO` and `mutErrno: "EROFS"`, which is what it already
-// resembles: install media. This module makes a WRITABLE tree beside it, so a session has a
-// directory every verb can reach and nothing a reader meets is read-only. It runs on a FRESH volume
-// and on no other.
-//
-// WHAT IS COPIED IS `BASE_IN_HOME`, AND IT IS EMPTY. Its own header carries why.
-//
-// CONSTRAINT 28 IS THE WHOLE DIFFICULTY. Seeding a fresh volume is not reseeding — `Store.mount`
-// already writes an initial superblock on one — but a SECOND copy over a reader's edited tree is
-// that defect through a new door. So `maySeed` is three conjuncts, one per failure world it has to
-// tell apart, and `bench/m19a-seed/probe.mjs` scores that expression against all six worlds under
-// plain Node.
-//
-// THE COPY IS NOT VISIBLE UNTIL IT IS COMPLETE. Every file lands under `SEED_STAGING` and the last
-// act is ONE rename onto `SEED_DEST`, which is one journal record: a reader's tree either is the
-// whole base or does not exist. A copy that refuses part way is rolled back in the same boot, and a
-// page killed mid-copy leaves the staging name — which the next boot finds, reports and does not
-// touch, because that volume is no longer fresh and nothing here may write over it.
 
 import { MAX_INLINE, EIO } from "../abi.mjs";
 import { DIR, FILE } from "../fs/vfs.mjs";
 import { MOUNT_FRESH, MOUNT_RW, errnoOfFsError } from "./store.mjs";
 
-/**
- * WHERE THE SESSION'S COPY LIVES.
- *
- * `/home/<name>` AND NOT `/Users/<name>`: `/usr` and `/Users` differ by two characters and sit
- * beside each other at the root, so the read-only base and the writable copy of it — the one
- * distinction D40 turns on — would be told apart by a capital letter and an `e`. The Windows 7
- * surface is the SKIN and not the filesystem (CONTEXT.md §2).
- *
- * THE LEAF IS A CONSTANT AND NOT AN ACCOUNT. Every process runs as uid 0 and `src/abi.mjs` has no
- * user table, so nothing here models who is logged in and a lookup would have nothing to look in.
- *
- * AN EXISTING VOLUME KEEPS ITS OLD TREE AND IS NOT MIGRATED. `MILESTONES.md` §M26 carries what that
- * costs a returning reader; nothing here moves a reader's files, because a move is the silent data
- * loss constraint 28 is about wearing a tidy-up's apron. `legacyTree` below reads the old name at
- * every writable boot and publishes what is in it, so a returning reader is told rather than left to
- * find it by reading the filesystem.
- *
- * ONE CONSTANT, and a program must not restate it. The kernel publishes it in the boot report
- * (`fsState().seed.dest`), which is the only route a process has to it: a process may not import
- * kernel code, so the shell reads the path it was told rather than carrying a second copy.
- *
- * Nothing here creates a `Desktop` subdirectory: which directory the shell treats as the desktop is
- * the shell's.
- */
 export const SEED_DEST = "/home/nchafy";
 
-/**
- * The name the copy is built under. DERIVED from `SEED_DEST`, because the two are one fact: the
- * seed's last act renames this onto that, and a hand-written pair is how a staging directory comes
- * to be left behind under a name nothing looks for.
- */
 export const SEED_STAGING = (() => {
   const cut = SEED_DEST.lastIndexOf("/");
   return `${SEED_DEST.slice(0, cut)}/.${SEED_DEST.slice(cut + 1)}.partial`;
@@ -81,52 +33,21 @@ const MAX_DEPTH = 16;
 
 /**
  * WHICH OF THE BASE'S TOP-LEVEL DIRECTORIES A HOME IS A COPY OF — AND IT IS NONE OF THEM.
- *
- * NOTHING READS A COPY IN THE HOME: `std.DOC_DIR` is `/usr/doc`, `std.ICON_ART_DIR` is
- * `/usr/icons`, `std.SKEL_DESKTOP_DIR` is under `/etc`, and `src/bin/sh.mjs`'s `defaultPath` leaves
- * `~/bin` off the search path deliberately. A copy of every system directory is 600 KB of bytes a
- * reader could rename and delete with nothing noticing, sitting where their own files go.
- *
- * AN ALLOWLIST AND NOT A DENYLIST, which is `OPENS_OWN_WINDOW`'s rule (constraint 290) and matters
- * in exactly one direction: under a denylist a directory ADDED to the base later would be copied
- * into every new reader's home until somebody noticed, and the symptom is a home with somebody
- * else's files in it. Under this, a new base directory is not copied and a directory that SHOULD
- * be is one row.
- *
  * IT IS EMPTY, AND EMPTY IS A DECISION RATHER THAN AN OMISSION. A row here would name a top-level
  * directory of `/usr` whose CONTENT belongs to a session rather than to the install — and there is
  * no such directory: every one of the six is either programs, libraries, headers, shared data or
  * documentation, which is what `/usr` means (hier(7),
  * <https://manpages.ubuntu.com/manpages/noble/man7/hier.7.html>).
- *
- * WHAT IT COSTS: a fresh home holds `Desktop` and the two XDG directories and no bytes at all, so
- * D40's content argument is spent. Every registered check that needs a tree builds its own under
- * `HOME_DIR` (`www/m20.html`, `www/m21.html`'s `${HOME_DIR}/m21`, `www/m25.html`'s
- * `${HOME_DIR}/m25`).
  */
 export const BASE_IN_HOME = Object.freeze([]);
 
 /**
  * THE HOME'S OWN DIRECTORIES, AND THEY ARE THE XDG BASE DIRECTORY SPEC'S.
- *
  * `$XDG_CONFIG_HOME` defaults to `$HOME/.config`, `$XDG_DATA_HOME` to `$HOME/.local/share` and
  * `$XDG_STATE_HOME` to `$HOME/.local/state` (XDG Base Directory Specification,
  * <http://specifications.freedesktop.org/basedir/latest/>). `.local` is therefore not itself an XDG
  * directory and is not listed as one: it is the parent the spec's two defaults share, and it
  * appears in `ls ~` because they are made under it.
- *
- * `std`'s `CONFIG_HOME_REL` is the other half of this path, and the pair is
- * `SEED_DEST`/`HOME_DIR`'s pair for its reason — a process may not import kernel code. The
- * taskbar's pin list (`src/bin/desktop.mjs`) is what goes there.
- *
- * **THE TWO HALVES ARE GATED BY MEASUREMENT AND NOT BY A DRIFT CHECK.** `bench/m31-fhs/probe.py`
- * reads `std`'s names and the home's real listing at a real prompt and asserts they agree, which is
- * a stronger reading than the string comparison `www/shell.mjs` makes over
- * `SEED_DEST`/`HOME_DIR`: it fails when the directory is named right and absent.
- *
- * CREATED BY `ensureHome` AND NOT BY THE SEED, which is what makes them exist on a volume that
- * predates them. The seed runs once per volume (constraint 28) and `ensureHome` runs on every
- * writable boot, so a returning reader gets `~/.config` and a seeded one does not get it twice.
  */
 export const HOME_DIRS = Object.freeze([".config", ".local/share", ".local/state"]);
 
@@ -146,9 +67,6 @@ const CRED = { uid: 0, gid: 0 };
  *     blob directory, so the staging floor is unknown; and a refused initial superblock write), and
  *     the measured `floor-unknown` world has `vfs` set with both fields `ro`.
  *   `vfs` — there is a tree to copy into. The boot-lock arm returns a report with no VFS at all.
- *
- * `!store.readOnly` is the expression a reader reaches for first and it is TRUE on a populated
- * volume; `probe.mjs --control` seeds one with it.
  */
 export function maySeed(store) {
   return !!store && store.report !== null
@@ -165,10 +83,6 @@ export function maySeed(store) {
  * boot that silently moved it would be that constraint facing the other way, with `rename`'s clobber
  * (311) destroying the file the reader has now. `legacyTree` below only LOOKS, which is why it is
  * synchronous: a function that takes no `store.journal` cannot write.
- *
- * ONE CONSTANT, and `src/libos/std.mjs`'s `LEGACY_HOME_DIR` is the other half of the pair for
- * `SEED_DEST`/`HOME_DIR`'s reason — a process may not import kernel code. `www/shell.mjs`'s
- * `seedState` compares them and publishes `legacyDrift`.
  */
 export const LEGACY_DEST = "/Users/Default";
 
@@ -183,18 +97,9 @@ export const LEGACY_NAMES_MAX = 24;
  * IS THERE STILL A TREE AT THE OLD NAME, AND IS ANY OF IT WORTH KEEPING? `{dir, present, kind,
  * entries, names, more, why}`.
  *
- * IT READS AND NEVER WRITES, which is the whole of its safety argument and is why it is sync: the
- * only calls it makes are `lstat` and `list`, neither of which produces a journal record. The
- * decision of what to do about the answer is the OWNER'S — `src/bin/oldhome.mjs` is the command —
- * because the investigation has to happen on a volume nobody here can see.
- *
  * `present: false` WITH AN EMPTY `why` IS THE COMMON CASE AND MUST STAY SILENT. A fresh volume has
  * no `/Users` at all, so ENOENT is not a problem to report; `why` is set only when the question
  * could not be ASKED (no read-write mount) or when the answer was something other than a directory.
- *
- * `entries` AND `names` BOTH, because neither alone lets a reader judge. A count says how much is
- * there and the names say whether any of it is theirs — a tree holding only the base's own
- * `bin include lib share skel` is a seed nobody edited, and one holding `notes.txt` is not.
  *
  * IT DOES NOT CALL `note`. The kernel's note channel is asserted at zero on workloads where nothing
  * may be refused (`fsState().notes`), and a legacy tree is a fact rather than a refusal. The field
@@ -261,10 +166,6 @@ export function legacyTree({ store }) {
  * The tail of a metadata mutation: the op the VFS has already applied, journalled, and the inode
  * whose last link went reclaimed AFTER the record is durable — a blob deleted ahead of the record
  * that unlinks it reappears after replay with nothing behind it (constraint 60).
- *
- * THE ONE DEFINITION of that tail, and it has three callers: this module's copy, the kernel's
- * mountpoint creation, and `mountOp` in `src/kernel/calls.mjs` — which calls it inside `k.later`,
- * so a syscall's journal append is the same arithmetic as the seed's.
  */
 export async function journalMeta(store, op) {
   // `null` is a legal no-op: rename of a name onto itself.
@@ -288,19 +189,6 @@ function ancestorsOf(path) {
 
 /**
  * THE HOME DIRECTORY EXISTS ON ANY WRITABLE VOLUME, BEFORE ANY PROCESS CAN ASK.
- *
- * IT RUNS WHERE THE VOLUME IS PREPARED and not in the first program that happens to need it. A lazy
- * `mkdir` is correct for whoever runs after it and wrong for whoever ran before: `std.sessionDir`
- * falls back to `BASE_DIR` when `stat(HOME_DIR)` refuses and `src/bin/sh.mjs` resolves its home ONCE
- * at startup, so a home created by a later program leaves the shell's `~` pointing at the read-only
- * base with nothing refusing anywhere. `src/bin/desktop.mjs` keeps its own guard — it creates
- * `Desktop`, not the home — which is belt-and-braces beside this.
- *
- * AN EMPTY DIRECTORY IS NOT A RESEED AND CONSTRAINT 28 IS UNTOUCHED. That constraint forbids
- * installing the base over a tree a reader has edited; this installs NOTHING. It creates a name and
- * stops — no file is written, nothing existing is touched, and a home that is already there is left
- * exactly as it is, empty included, because a reader who emptied it emptied it.
- *
  * `MOUNT_RW` AND NOTHING WEAKER. A volume that mounted read-only mounted read-only because its
  * superblock is bad, and writing a directory into one is constraint 28's refusal ignored. The
  * report says which conjunct refused, for `maySeed`'s reason.
@@ -326,9 +214,6 @@ export async function ensureHome({ store, note = () => {} }) {
     for (const dir of [...ancestorsOf(SEED_DEST), SEED_DEST]) {
       const r = await mkdirAt(store, dir, 0o755, made);
       if (r < 0) {
-        // NOT ROLLED BACK, unlike the seed's. What is left is an empty `/home` and nothing else —
-        // no bytes, no tree, no claim to be a session — and removing a directory in order to report
-        // that a directory could not be made is a second write on a volume that just refused one.
         report.why = `mkdir ${dir}: errno ${-r}`;
         note(`${SEED_DEST} could not be created, so every program will open the read-only base: `
           + report.why);
@@ -342,13 +227,6 @@ export async function ensureHome({ store, note = () => {} }) {
    * seeded before these existed has a home and no `~/.config`, and the one setting this system
    * writes (`src/bin/desktop.mjs`'s pin list) would have nowhere the spec names to go on exactly
    * the volumes a returning reader has.
-   *
-   * CONSTRAINT 28 IS UNTOUCHED FOR `ensureHome`'S OWN RECORDED REASON: this installs NOTHING. It
-   * creates names and stops, and `mkdirAt` leaves a directory that is already there exactly as it
-   * is. It DOES put back a `~/.config` a reader deleted, and that is deliberate and is the
-   * opposite of the skel rule: a desktop shortcut is a reader's to curate and `$XDG_CONFIG_HOME`
-   * is infrastructure, like the home itself. A reader who wants no settings empties the directory;
-   * one who deletes it gets an empty one back and loses nothing.
    *
    * REPORTED PER DIRECTORY AND NEVER FATAL. A refused `~/.config` costs the taskbar its pin list
    * and nothing else, so it must not take the home's report down with it — `fs.home.xdg` is what
@@ -372,16 +250,6 @@ export async function ensureHome({ store, note = () => {} }) {
 
 /**
  * The part of the base a HOME is a copy of: its directories (parent first) and its files.
- *
- * `BASE_IN_HOME` IS APPLIED AT THE TOP LEVEL ONLY — a row there names a directory of `/usr` and the
- * whole of it comes across — because what is being decided is which of `/usr`'s own subjects belong
- * to a session, and that question has no answer one level further down.
- *
- * WHAT IS LEFT BEHIND IS COUNTED AND REPORTED, NEVER SKIPPED SILENTLY, which is the same rule as for
- * an entry that is neither a directory nor a file — and the two lists are SEPARATE because they mean
- * opposite things: `skipped` refuses the whole seed and `left` is the design. A seed that reported
- * `files: 0` with nothing saying what it declined to copy is indistinguishable from a base that
- * failed to mount.
  *
  * `fs` is the `SynthFS` a provider mount is made of (`src/kernel/providerfs.mjs`): its bytes were
  * read in full at mount, so a walk here reaches no network and no OPFS.
@@ -439,12 +307,7 @@ export async function seedVolume({ store, fs, label, view, note = () => {} }) {
   };
 
   if (!maySeed(store)) {
-    // The field, not a description of it: a reader comparing two volumes needs to know WHICH
-    // conjunct refused.
     const mountable = store && store.report ? store.report.mountable : null;
-    // "not a fresh read-write mount" rather than "not fresh": one of the three worlds this refuses
-    // IS fresh and could not come up read-write, and a message that called it populated would send
-    // a reader looking for a tree that is not there.
     report.why = "this is not a fresh read-write mount "
       + `(mountable=${mountable}, mode=${store && store.mode}, vfs=${!!(store && store.vfs)})`;
     // A VOLUME THAT EXISTS MAY STILL CARRY A HALF-COPY, from a page killed mid-seed. It is
@@ -519,11 +382,6 @@ export async function seedVolume({ store, fs, label, view, note = () => {} }) {
     // file, and a copy that kept them would be unmodifiable by its mode where the base was
     // unmodifiable by its mount — the same refusal through a different door, which is the whole
     // thing D40 removes. The X bit is the source's, so a copied program is still a program.
-    //
-    // THE OWNER'S BIT IS ENOUGH ONLY BECAUSE THERE IS ONE IDENTITY. The copy is owned by uid 0
-    // (`CRED`) and `www/pagekernel.mjs` spawns every process as uid 0, so owner-write is the bit
-    // that answers. The day a process runs as anyone else, a 0o644 root-owned copy answers EACCES
-    // to the reader it was made for — then this has to chown to the session's uid, not widen.
     const written = await copyFile(store, path, bytes, mode | 0o200, view, made);
     if (written < 0) return fail(`copy ${label}${source}: errno ${-written}`);
     report.bytes += bytes.length;
@@ -532,7 +390,6 @@ export async function seedVolume({ store, fs, label, view, note = () => {} }) {
   }
   report.dirs = made.filter((m) => m.dir).length;
 
-  // THE ONE OP THAT MAKES THE COPY VISIBLE.
   let renamed;
   try {
     renamed = store.vfs.rename(CRED, SEED_STAGING, SEED_DEST);

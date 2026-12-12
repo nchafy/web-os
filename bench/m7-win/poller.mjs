@@ -74,8 +74,6 @@ export function run(env) {
   const zero = env.fs.open("/dev/zero", O_RDONLY);
   if (zero < 0) return { exit: 1, ...account, why: `/dev/zero: ${env.std.errnoName(zero)}` };
   if (zero > 0) env.fs.close(zero);
-
-  // TWO WINDOWS, side by side, from one process.
   const a = env.win.create({ title: "poller A", w: 360, h: 180, x: 40, y: 40 });
   if (typeof a === "number") return { exit: 2, ...account, why: `win_create A: ${-a}` };
   const b = env.win.create({ title: "poller B", w: 360, h: 180, x: 420, y: 150 });
@@ -214,8 +212,6 @@ export function run(env) {
       bump(row.fd);
       for (const ev of evs) {
         if (ev.type !== WEV_KEY) {
-          // Counted rather than ignored: the geometry the page reports back is an event too, and
-          // the first version of this loop mistook those for the keys it was waiting for.
           account.resizes += 1;
           continue;
         }
@@ -243,8 +239,6 @@ export function run(env) {
     const text = env.std.readFileText(env, `/proc/${env.pid}/win/${id}`);
     account.procWin.files[id] = typeof text === "number" ? { errno: -text } : fields(text);
   }
-  // A WINDOW OF ANOTHER PROCESS MUST NOT BE READABLE UNDER THIS ONE. The winid space is global, so
-  // a path that ignored the pid would make every window readable under every process.
   account.procWin.fdFile = env.std.readFileText(env, `/proc/${env.pid}/fd/${a.fd}`);
   if (other > 0) {
     const status = env.std.readFileText(env, `/proc/${other}/status`);

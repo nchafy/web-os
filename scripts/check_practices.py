@@ -3,19 +3,6 @@
 
     scripts/check_practices.py                 # lint the practices file
     scripts/check_practices.py --prove-failure # ...and it MUST report the rules it injects
-
-A file of development rules fails in one direction: it grows. Every rule looks reasonable when it
-is written, nothing says when one has stopped being true, and a reader eventually skips the file —
-at which point it is worse than nothing, because the rules it still carries are cited as if they
-were read.
-
-SO THE ONE THING THIS ENFORCES IS THE STALENESS TEST. A rule that cannot be retired will not be,
-and `Stale when:` is the field that makes a review something other than a matter of taste. The
-rest of the shape — `Why:` with an incident, `Added:` with a date — is what stops a preference
-being filed as a practice.
-
-NO BROWSER, NO KERNEL, NO NETWORK. This runs in milliseconds over one file, which is what makes it
-cheap enough to run on every commit that touches it.
 """
 from __future__ import annotations
 
@@ -29,8 +16,6 @@ HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent
 DOC = REPO / "docs" / "PRACTICES.md"
 
-#: Every field a rule owes. `Stale when` is the load-bearing one and the reason this script exists;
-#: the others keep a preference from being filed as a practice.
 REQUIRED = ("Why:", "Stale when:", "Added:")
 
 RULE_RE = re.compile(r"^## (P(\d+)) — (.+)$", re.M)
@@ -71,9 +56,6 @@ def lint(text: str) -> list[str]:
                        if field == "Stale when:" else
                        "a rule with no incident is a preference"))
 
-        # AN INCIDENT NEEDS AN ADDRESS. "because it is better" is not a why; a path, a constraint
-        # number, a check name or a date is. This is the same rule `CLAUDE.md` applies to a finding
-        # from an agent: one without an address must be sent back.
         why = body.split("**Why:**", 1)[1] if "**Why:**" in body else ""
         why = why.split("**Stale when:**", 1)[0]
         has_address = bool(re.search(
@@ -97,9 +79,6 @@ def lint(text: str) -> list[str]:
                     problems.append("%s (%s) is dated in the future (%s)"
                                     % (tag, title, added.group(1)))
 
-    # DENSE FROM 1, so a gap means a rule was DELETED rather than retired — and a deleted rule's
-    # number must stay spoken for, because a citation in an old commit has to keep meaning what it
-    # meant. A gap is only legitimate once §Retired accounts for it.
     retired_text = text[RETIRED_RE.search(text).start():] if RETIRED_RE.search(text) else ""
     for n in range(1, max(seen) + 1):
         if n not in seen and ("P%d" % n) not in retired_text:
@@ -113,8 +92,7 @@ def lint(text: str) -> list[str]:
     return problems
 
 
-#: What `--prove-failure` injects. Each MUST be caught; a linter nobody has seen fail is a linter
-#: nobody has checked (CLAUDE.md).
+#: What `--prove-failure` injects. Each MUST be caught (CLAUDE.md).
 MUTANTS = (
     ("a rule with no staleness test",
      "\n## P99 — a rule that can never be retired\n\nSomething MUST happen.\n\n"

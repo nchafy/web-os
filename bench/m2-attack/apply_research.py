@@ -13,7 +13,6 @@ def patch(path, old, new, label, marker=None):
 
 M = 'MILESTONES.md'
 
-# ---- 1. M1 gains four things that are cheaper now than later ----
 patch(M,
 """## M1 — Process lifecycle, signals, hard cap · 4 days · ~1100 LoC""",
 """## M1 — Process lifecycle, signals, hard cap · 4 days · ~1100 LoC
@@ -46,7 +45,6 @@ patch(M,
 > discovered at M9.""",
 "M1 header note", marker="Four additions from")
 
-# ---- 2. Harness before M2 ----
 patch(M,
 """## M2 — VFS core on OPFS · 8 days · ~1400 LoC""",
 """## M2a — A host-runnable kernel, before M2 · 1 day
@@ -75,7 +73,6 @@ record.
 ## M2 — VFS core on OPFS · 8 days · ~1400 LoC""",
 "M2a host-runnable kernel", marker="host-runnable kernel, before M2")
 
-# ---- 3. M2 data consistency ----
 patch(M,
 """**Proof.** (a) 10k files, reload, every byte and every mode bit intact; (b) truncate the journal""",
 """**Decide the data-consistency question in days 5-8.** File data is **not journalled — only
@@ -105,7 +102,6 @@ can leave zero valid copies. With three, constraint 28's "mounts read-only and r
 **Proof.** (a) 10k files, reload, every byte and every mode bit intact; (b) truncate the journal""",
 "M2 data consistency", marker="Decide the data-consistency question")
 
-# ---- 4. M8 -> M12 dependency reversal ----
 patch(M,
 """## The window half (option A) — M7 to M14""",
 """## Ordering corrections in the window half
@@ -146,7 +142,6 @@ computed by walking the chain. Those are different axes and an owned window need
 
 print("MILESTONES.md done")
 
-# ---- 5. CLAUDE.md: the taskbar claim is false ----
 C = 'CLAUDE.md'
 patch(C,
 """- **The shell is a userland client of the same ABI.** Explorer, the taskbar and the window manager

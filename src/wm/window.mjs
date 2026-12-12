@@ -16,7 +16,7 @@ import {
   WROLE_NORMAL, WROLE_DESKTOP, WROLE_DOCK,
 } from "../abi.mjs";
 
-/* ---- Aero Snap's thresholds, in CSS px -------------------------------------------------
+/* ---- Aero Snap's thresholds, in CSS px
  *
  * THREE NUMBERS AND NOT ONE, and `PLAN.md` §5 names all three: snap ARMS at a pointer within 1 px
  * of an edge, a snapped window RELEASES after 20 px of drag-out, and a maximized one releases
@@ -42,25 +42,14 @@ export const MIN_H = 120;
 const DEFAULT_W = 560;
 const DEFAULT_H = 360;
 
-/** How much of the title bar must stay on screen, so a window cannot be dragged out of reach.
- *
- *  EXPORTED, because the geometry harness asserts the clamp lands exactly here. A check
- *  carrying its own 72 would be the same number in a second place, and the clamp is the subject. */
+/** How much of the title bar must stay on screen, so a window cannot be dragged out of reach. */
 export const MIN_VISIBLE = 72;
 
-/** One arrow press, in CSS pixels. The keyboard equivalent of a drag. Exported for `MIN_VISIBLE`'s
- *  reason: M13 asserts both ends of the step, and Shift is the fine one. */
+/** One arrow press, in CSS pixels. The keyboard equivalent of a drag. */
 export const KEY_STEP = 10;
 
 /**
  * THE NEGATIVE CONTROLS THIS FILE OWNS, one named subset each.
- *
- * MODULE-LEVEL AND NOT PER-WINDOW, which is `src/kernel/wins.mjs`'s shape for its controls and for
- * its reason: the headline path reads a plain boolean and carries no control branch of its own.
- * They are NOT gated on a bench boot, and the difference is worth stating: the kernel's hooks are
- * gated because a PROCESS could otherwise ask for them, and nothing here is reachable from a
- * process. The page is the supervisor (`docs/DECISIONS.md` D18), so a page-side control is the
- * supervisor disabling its own clamp — `www/m13.html` is the only caller and reads `?no_clamp=1`.
  *
  * `noClamp`: `apply()` writes the requested box straight onto the element, so nothing holds a
  * window inside the desktop — a drag can put a title bar past the edge and leave it unreachable,
@@ -158,9 +147,7 @@ export class Win {
     /** Where a right-click on the caption goes: the shell, which owns every menu. */
     this.onMenu = spec.onMenu || null;
     /** Where "the box changed under a live gesture" goes: the host, which owns the one route
-     *  to the kernel. A callback for `onClose`'s and `onState`'s reason — this file holds no `post`
-     *  and no kernel object — and the host coalesces the calls, because a gesture produces one per
-     *  pointer sample. */
+     *  to the kernel. */
     this.onGeom = spec.onGeom || null;
     /** The WORK AREA, as a callback rather than a value: the shell may take a strip off the
      *  desktop at any moment (a taskbar appearing) and a window laid out against a stale work area
@@ -192,9 +179,7 @@ export class Win {
     el.setAttribute("aria-labelledby", `${this.id}-title`);
 
     /* THE CAPTION IS A GLASS STRIP AND IS STILL `.window-title`. One element with two skins: the
-     * skinned pages filter it, the unskinned ones lay it out as the flex row they always did. A
-     * second element would have been a second thing to keep in step with every check that reads
-     * the caption. */
+     * skinned pages filter it, the unskinned ones lay it out as the flex row they always did. */
     const bar = document.createElement("div");
     bar.className = "window-title aero-strip aero-cap";
     // The bar IS the move handle, so it must be reachable without a pointer (WCAG SC 2.1.1).
@@ -202,8 +187,7 @@ export class Win {
     bar.setAttribute("role", "toolbar");
     this.#glassLayers(bar);
 
-    /* THE CAPTION'S ICON, which is Windows 7's own arrangement: a frame draws the program's icon
-     * at the left of its caption, and the taskbar draws the same one.
+    /* THE CAPTION'S ICON.
      * It is `innerHTML` of markup from `src/wm/icons.mjs` — never of anything
      * a program supplied — and it is EMPTY until the host says which program this is, so an
      * unskinned page and a window whose program is unknown both get nothing rather than a guess. */
@@ -356,11 +340,6 @@ export class Win {
 
   /**
    * THE WORK AREA: the part of the desktop a maximized window may have, in desktop coordinates.
-   *
-   * Defaults to the whole desktop, which is what every page without a shell gets. The taskbar is
-   * what narrows it, and it does so through the callback rather than by writing a value here —
-   * a window laid out against a work area measured once is a maximized window covering a taskbar
-   * that appeared afterwards.
    */
   workArea() {
     const s = this.surface();
@@ -397,19 +376,14 @@ export class Win {
 
   /** Write `box`, clamped, onto the element. The ONLY writer of `placed` and of the style. */
   apply() {
-    /* A DOCKED WINDOW'S GEOMETRY IS THE STATE'S, NOT THE BOX'S, and `box` is left alone — which is
-     * the two-box design doing the same job it does for the clamp: a maximized window still
-     * remembers what it asked for, so a restore needs no stored geometry of its own. */
+    /* A DOCKED WINDOW'S GEOMETRY IS THE STATE'S, NOT THE BOX'S, and `box` is left alone. */
     const docked = this.boxForState();
-    // THE CONTROL IS HERE AND NOT INSIDE `clampBox`, so the pure function stays pure and a host
-    // probe can keep asserting on it under node while this world is running in a browser.
     this.placed = docked || (geometryControls.noClamp
       ? { ...this.box }
       : clampBox(this.box, this.surface()));
     /* A MINIMIZED WINDOW IS NOT ON SCREEN, and `hidden` is the whole of it: the frame keeps its
      * geometry, the window keeps its fd, its events keep queueing, and its process is told by
-     * `WEV_STATE` rather than by noticing. Nothing is torn down — a minimize that destroyed
-     * anything would be a close. */
+     * `WEV_STATE` rather than by noticing. */
     this.el.hidden = this.state === WST_MIN;
     const s = this.el.style;
     s.left = `${this.placed.x}px`;
@@ -421,21 +395,11 @@ export class Win {
     this.el.dataset.y = String(this.placed.y);
     this.el.dataset.w = String(this.placed.w);
     this.el.dataset.h = String(this.placed.h);
-    // THE STATE IS PUBLISHED AS DATA, for the reason every other kernel decision is: the class is
-    // the look and the dataset is the fact, and a check reads the fact.
     this.el.dataset.state = String(this.state);
     this.el.classList.toggle("is-maximized", this.state === WST_MAX);
     this.el.classList.toggle("is-snapped",
       this.state === WST_SNAP_L || this.state === WST_SNAP_R);
   }
-
-  /* ---- The show state ------------------------------------------------------------------
-   *
-   * EVERY ONE OF THESE ASKS. The kernel owns the state, the restore point and the blurred area a
-   * state change alters, so a button here posts an intent and the frame changes when the kernel
-   * says it did (constraint 271). A page that applied the change itself would be a second
-   * authority on what is maximized, and the two would disagree the first time one was refused.
-   */
 
   askState(state) {
     if (this.blocked) return false;
@@ -467,8 +431,7 @@ export class Win {
     this.el.classList.toggle("is-desktop", this.role === WROLE_DESKTOP);
     /* A DOCK IS NOT DRAWN AT ALL. It exists to publish rows (`WROLE_DOCK`, modelled on EWMH's
      * `_NET_WM_WINDOW_TYPE_DOCK`), and the shell renders those rows itself page-side — so the
-     * window is a handle and never a picture. Hidden by a class for the reason the desktop is
-     * frameless by one: the role is the fact and the stylesheet is the look. */
+     * window is a handle and never a picture. */
     this.el.classList.toggle("is-dock", this.role === WROLE_DOCK);
     this.apply();
     return this.role;
@@ -476,10 +439,6 @@ export class Win {
 
   /**
    * What the kernel said this window's state now is. The ONLY writer of `state`.
-   *
-   * A RESTORE PUTS THE BOX BACK, and the box comes from the KERNEL's record rather than from
-   * anything held here: the page is a renderer that may be re-laid-out at any moment, and a window
-   * whose restore point lived only in the page would come back to the wrong place after one.
    */
   setState(state, restore = null) {
     this.state = state | 0;
@@ -497,8 +456,7 @@ export class Win {
     if (this.state === WST_NORMAL && restore && restore.w > 0 && !undocking) {
       this.box = { ...restore };
     }
-    // The glyph says what the button WILL do, which is Windows 7's own behaviour: a maximized
-    // window's button restores, and it draws the overlapping-rectangles glyph to say so.
+    // The glyph says what the button WILL do.
     this.maxBtn.textContent = this.state === WST_MAX ? "❐" : "□";
     this.maxBtn.setAttribute("aria-label", this.state === WST_MAX ? "Restore" : "Maximize");
     this.#clearSnap();
@@ -553,9 +511,7 @@ export class Win {
       const dx = e.clientX - gesture.x;
       const dy = e.clientY - gesture.y;
       /* A DOCKED WINDOW HOLDS UNTIL THE DRAG IS MEANT. 20 px out of a snap, 50 px SIDEWAYS out of
-       * a maximize — see the thresholds at the top of this file. Below that the window does not
-       * move at all, which is what "it holds" means: a maximized window that crept downward by
-       * three pixels every time somebody brushed its caption would be unusable. */
+       * a maximize — see the thresholds at the top of this file. */
       if (gesture.docked) {
         const travelled = gesture.state === WST_MAX
           ? Math.abs(dx)
@@ -571,7 +527,6 @@ export class Win {
        * is the same path, and a window dragged onto a second display changes its device-pixel
        * ratio without changing its box at all. */
       if (this.onGeom) this.onGeom("drag");
-      // AND THE EDGES ARM AS THE POINTER REACHES THEM, which is the other half of the gesture.
       this.#armSnap(e);
     };
     const up = (e) => {
@@ -641,9 +596,7 @@ export class Win {
     this.box = { ...gesture.from };
     /* THE STATE CHANGE IS ASKED FOR AND THE GEOMETRY IS APPLIED NOW, which is the one place this
      * file moves before the kernel has answered — and it has to: the drag is live, and a window
-     * that waited a round trip would lag the pointer by one message. The kernel's `win-show` then
-     * arrives and `setState` renders the same thing, so the two agree a moment later rather than
-     * never. A refusal would put the window back, which is the correct outcome. */
+     * that waited a round trip would lag the pointer by one message. */
     this.state = WST_NORMAL;
     this.apply();
     this.askState(WST_NORMAL);
@@ -652,10 +605,6 @@ export class Win {
   /**
    * Arm or disarm the snap edge the pointer is over, and show the ghost of where the window would
    * land. Called on every motion sample of a title-bar drag.
-   *
-   * ONE PIXEL, which is `PLAN.md` §5's own figure and is not a tolerance to be widened: the edge
-   * of the screen is where a pointer STOPS, so a user who means to snap drags until the pointer
-   * cannot go further and lands exactly on it.
    */
   #armSnap(event) {
     const desk = this.surfaceEl.getBoundingClientRect();

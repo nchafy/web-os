@@ -3,9 +3,6 @@
 // PURE, and in src/fs/ for that reason: it is a total function over its own buffer and the bytes
 // handed to it, so `fsfuzz.py` can drive it without a browser. It names no capability, performs no
 // I/O and cannot suspend.
-//
-// `length` is explicit rather than derived from a head/tail pair. With two indices, "full" and
-// "empty" are the same state unless a byte of capacity is sacrificed or a flag is carried.
 
 export class ByteRing {
   constructor(capacity) {

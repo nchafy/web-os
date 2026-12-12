@@ -19,13 +19,6 @@ red clauses became ordinary failures the moment they left the set.
       m.KNOWN_RED = {'theTrayDrewAStatusIcon': 'a clause that is GREEN on this tree'}; \
       sys.exit(m.main([]))"
 
-WHY THIS FILE EXISTS. `CLAUDE.md` makes a second engine a condition of reporting a milestone done,
-and it records the bill: M4a shipped a window that could not be dragged in Firefox (constraint 175),
-M6 a policy under which no process started there (206), M11 a blur band placed at a dpr-2 constant,
-M12 a dpr-2 window count (264), M14 a desktop a reader could not open anything on (289), and M17 a
-bare URL that threw in both engines while the suite stayed green. Six milestones, every Chrome
-expectation green each time, every one found by a person opening the page.
-
 THE READER'S FIVE QUESTIONS, which are the five things M22 claims:
 
   1. can I reach every taskbar button when many windows are open?
@@ -34,20 +27,6 @@ THE READER'S FIVE QUESTIONS, which are the five things M22 claims:
   4. **if I save a file, is it actually saved?** — reopened and compared by BYTES, through `cat` at
      the real prompt, which is the only reader-visible route to the file's contents;
   5. does the switcher chord work, and does the menu show the right accelerator?
-
-THE CHORD IS THE ENGINE-SPECIFIC PART, and this file is where that is settled rather than assumed.
-`bench/m22-switch/probe.py` scored 25 candidates on five clauses in both engines and found Alt+` and
-Alt+Shift+` free, preventable and host-quiet in BOTH (`results-headless.json`). What a scored table
-cannot say is whether the SHELL receives them, and the one engine-shaped way this can still be wrong
-is the one the measurement itself found: **Firefox delivers Shift+Backquote as `key: "~"` where
-Chrome delivers `key: "`"`, and both deliver `code: "Backquote"`.** A dispatcher matching on
-`key` works in Chrome and silently misses Alt+Shift+` here — which is the exact shape of all six
-bills above. So this gate reads the `code` off the event that actually arrived and asserts it.
-
-THIS GATE PRESSES WHAT THE MENU SAYS. The chord table is read out of `/src/wm/chords.mjs` through the
-page, and the key to press is derived from each row's own published `label` — so the gesture driven
-is the one a reader is told to use. A label that drifted from its binding fails here rather than
-reading correctly in a screenshot. Nothing in this file spells a chord.
 
 WHAT IT IS NOT. It is not a second `scripts/check.py`, and it is not the other three M22 gates:
 `bench/m22-band/firefox-band.py` owns the band on `www/m14.html` and the wheel AXIS measurement,
@@ -71,27 +50,12 @@ owns — but a `KNOWN_RED` clause that comes back GREEN **fails** the gate, whic
 allowance outliving the defect. A clause weakened to pass is a clause that reports a defect as a
 feature; this one is measured, named and addressed every run.
 
-`--prove-failure` ARMS M22's OWN `save-to-window-fd` CONTROL, and it needs no source edit: it is
-per-process argv, so the editor is started as `editor --save-to-window-fd &` at the real prompt. That
-is the world the defect shipped in — `commitSave` writes `[saved]` to the WINDOW fd and reports the
-count it would have written — so the BYTES clause must die while every DRAWING clause lives. The
-gate reports that asymmetry by name and exits 0 when the proof SUCCEEDED.
-
 COMMITTED EVIDENCE, every clause with the reading behind it:
 `bench/m22-switch/results-firefox-shell.json` (25 of 32 green — the five chord-DISPATCH clauses and
 the two `KNOWN_RED` tray clauses are the rest) and `results-firefox-shell-control.json` (24 of 32:
 the bytes clause as well, which is the control). `firefox-shell.png` is the screenshot beside them —
 evidence, never the gate, because an inert frame and a working one are the same picture
 (constraint 40).
-
-WHAT THIS RUN FOUND, with the address, because it is a defect and not a limitation of the engine:
-**the chord ARRIVES in Firefox and nothing takes it.** `code: "Backquote"`, `altKey: true`,
-`isTrusted: true`, `defaultPrevented: true` — and `report().switches` stays at 0, because
-`src/wm/winhost.mjs`'s `#keys(id, bytes, event, sym)` has no `takeChord(event, modifierBits(event))`
-at its top. While it has none, `bytesForKey` answers a byte for Alt+` (Alt is not Ctrl), so the chord
-lands in the focused program as text: this gate's own first run typed `` `~`1editor & `` at the shell
-and read back `command not found`. `type_command` below is what keeps that defect from also failing
-the save clause.
 """
 from __future__ import annotations
 
@@ -517,7 +481,6 @@ def main(argv: list[str] | None = None) -> int:
                   % (st["buttons"], st["pins"], st["pinButtons"], st["trayIcons"],
                      desk, st["deskPid"]))
 
-            # ---- the chord table, out of the module both readers share --------------------------
             ff.evaluate(CHORDS, raw=True)
             table = {}
             for _ in range(40):
@@ -534,9 +497,7 @@ def main(argv: list[str] | None = None) -> int:
                                               [r["label"] for r in table["rows"]]))
             print("blocked  %s" % [b["label"] for b in table["blocked"]])
 
-            # =================================================================================
             # QUESTION 5a: DOES THE MENU SHOW THE RIGHT ACCELERATOR?
-            # =================================================================================
             ff.click(st["orb"]["x"], st["orb"]["y"])
             time.sleep(0.7)
             menu = ff.evaluate(STATE)
@@ -566,9 +527,7 @@ def main(argv: list[str] | None = None) -> int:
             ff.press("Escape")
             time.sleep(0.5)
 
-            # =================================================================================
             # QUESTION 2: DOES A PINNED BUTTON LAUNCH?
-            # =================================================================================
             pins = st.get("pinButtons") or []
             want_pin = PREFER_PIN if PREFER_PIN in pins else (pins[0] if pins else "")
             aim = ff.evaluate(PIN_AIM % json.dumps(want_pin)) if want_pin else None
@@ -589,8 +548,6 @@ def main(argv: list[str] | None = None) -> int:
                        after > before and launched.get("pinLaunches", 0) > st["pinLaunches"],
                        "the click left %s app window(s) and pinLaunches at %s"
                        % (after, launched.get("pinLaunches")))
-                # AND THE PIN BECAME THE RUNNING PROGRAM'S BUTTON rather than a second one beside
-                # it, which is Windows 7's own merge and the reason a pin's label is the group key.
                 slot_kinds = {s["key"]: s["kind"] for s in launched.get("slots", [])}
                 clause("theLaunchedPinMergedIntoItsWindowsButton",
                        slot_kinds.get(want_pin) == "group",
@@ -599,7 +556,6 @@ def main(argv: list[str] | None = None) -> int:
             out["pin"] = {"want": want_pin, "aim": aim,
                           "slots": launched.get("slots"), "pins": launched.get("pins")}
 
-            # ---- more windows, so there is something to switch BETWEEN -------------------------
             term = next((f for f in app_frames(launched, desk)
                          if f["term"] and "$" in frame(ff, f["id"]).get("screen", "")), None)
             if not term:
@@ -609,11 +565,6 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             print("term     win %s %r" % (term["id"], term["title"]))
             focus_frame(ff, term["id"], bad)
-            # `-c` IS NOT DECORATION. `winopen` exits on its own ceiling and closes its windows
-            # with it, and this run takes minutes — so without an explicit ceiling the windows
-            # staged here die of old age mid-gate and the liveness clause at the end reads as a
-            # kill that took too much. `www/shell.mjs`'s `PROGRAMS.winopen` passes `-c` for the
-            # same reason.
             type_command(ff, "winopen -n 2 -c %d &\n" % WINOPEN_CEILING_MS)
             staged = until(ff, lambda s: len(app_frames(s, desk)) >= 4, tries=60)
             wins = app_frames(staged, desk)
@@ -624,9 +575,7 @@ def main(argv: list[str] | None = None) -> int:
                 print("         the terminal said: %s" % frame(ff, term["id"]).get("screen", "")[-400:])
                 return 1
 
-            # =================================================================================
             # QUESTION 5b: DOES THE CHORD WORK?
-            # =================================================================================
             ff.evaluate(RECORDER, raw=True)
             focus_frame(ff, term["id"], bad)
             nxt = next(r for r in table["rows"] if r["label"] == table["next"])
@@ -714,7 +663,6 @@ def main(argv: list[str] | None = None) -> int:
                    % (fwd.get("switches"), rev.get("switches"),
                       fwd.get("topmost"), rev.get("topmost")))
 
-            # ---- THE INLINE NEGATIVE: an EXACT modifier word, not a superset or a bare key ------
             # A bare ` must not switch anything AND must still reach the program as a byte. The
             # second half is the positive control for the first: without it, "nothing switched" is
             # satisfied by "nothing arrived", which is the vacuous world CLAUDE.md names.
@@ -739,7 +687,6 @@ def main(argv: list[str] | None = None) -> int:
                    "without this the clause above is satisfied by a key that never arrived"
                    % (ev_bare.get("code"), len(grew) - len(ed_before)))
 
-            # ---- AND THE DIRECT-SELECT SET ----------------------------------------------------
             slot1 = next((r for r in table["rows"]
                           if r["action"] == table["select"] and r["arg"] == 1), None)
             sel_before = ff.evaluate(STATE)
@@ -766,9 +713,7 @@ def main(argv: list[str] | None = None) -> int:
                 out["slot"] = {"label": slot1["label"], "key": key1,
                                "state": (group1 or {}).get("state")}
 
-            # =================================================================================
             # QUESTION 4: IF I SAVE A FILE, IS IT ACTUALLY SAVED?
-            # =================================================================================
             focus_frame(ff, term["id"], bad)
             type_command(ff, "editor%s &\n"
                          % ((" " + SAVE_CONTROL) if args.prove_failure else ""))
@@ -824,9 +769,6 @@ def main(argv: list[str] | None = None) -> int:
                 # THE DRAWING CLAUSE, which is the one that HELD while the defect shipped.
                 clause("theEditorDrewASaveItsReaderCanSee", "[saved" in tail,
                        "ctrl-S drew nothing on the editor's screen: %r" % tail[-300:])
-                # AND IT SAVED WHERE IT SAID IT WOULD, which also cross-checks the parse above: a
-                # path read one character short reads back as ENOENT and would report the editor at
-                # fault for a save that worked. It has already done exactly that once.
                 told = re.search(r"\[saved \d+ byte\(s\) to (.+?)\]", tail)
                 save["reportedPath"] = told.group(1) if told else ""
                 clause("theSaveWentWhereTheEditorSaidItWould",
@@ -834,7 +776,6 @@ def main(argv: list[str] | None = None) -> int:
                        "the editor offered %r before the save and reported %r after it"
                        % (path, told.group(1) if told else None))
 
-                # ---- AND THE BYTES, THROUGH A READER'S OWN ROUTE ----
                 # `cat` at the real prompt is a FRESH `open` in a DIFFERENT process, which is the
                 # only reading that distinguishes "the ABI accepted the bytes" from "the bytes are
                 # in the file" — exactly the defect M22 retires.
@@ -858,9 +799,7 @@ def main(argv: list[str] | None = None) -> int:
                            % (path, marker, body[-300:]))
             out["save"] = save
 
-            # =================================================================================
             # QUESTION 1: CAN I REACH EVERY TASKBAR BUTTON?
-            # =================================================================================
             found = narrow_until_overflow(ff)
             out["band"] = {"width": found["width"], "tried": found["tried"]}
             if not found["width"]:
@@ -906,10 +845,8 @@ def main(argv: list[str] | None = None) -> int:
             ff.set_viewport(WIDE_W, WIDE_H)
             time.sleep(0.5)
 
-            # =================================================================================
             # QUESTION 3: DOES THE TRAY ICON GO WHEN I KILL THE PROGRAM?
             # LAST, because the kill it ends on takes the desktop process with it.
-            # =================================================================================
             st = ff.evaluate(STATE)
             tray_aim = ff.evaluate(TRAY_AIM)
             print("tray     %s icon(s) %s -> %s"
@@ -950,10 +887,6 @@ def main(argv: list[str] | None = None) -> int:
                            "iconsAfterKill": killed.get("trayIcons"),
                            "deskFrameStillUp": any(f["id"] == desk
                                                    for f in killed.get("frames", []))}
-            # THE `why` IS WRITTEN EVEN THOUGH THESE TWO ARE IN `KNOWN_RED`, because the day the
-            # kernel fix lands and the allowance is deleted this is the sentence the gate has to
-            # say. Two of them printed as a bare name with an empty reason in the run that proved
-            # the allowance is coupled, which is how this was noticed.
             clause("theTrayIconWentWhenItsOwnProcessDied",
                    (killed.get("trayIcons") or 0) == 0,
                    "killing pid %s left %s tray icon(s) on screen: the icon outlives the process "

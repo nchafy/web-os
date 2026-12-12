@@ -6,20 +6,10 @@ mouse, and read back what arrived.
     python3 bench/m10-data/shell.py --row 2      # readme.txt, which an image view must REFUSE
     python3 bench/m10-data/shell.py --clip       # the clipboard route: `clip copy` then `v`
 
-WHY THIS EXISTS. `scripts/check.py --only m10` spawns both programs BY URL, which is the page's
-supervisor path (`docs/DECISIONS.md` D18) and not the path a person takes: a user opens the desktop,
-types `files &`, and the shell resolves it through the mount table while `exec` loads it from
-`/usr/bin`. Those are different loaders with different refusals — and the two bugs a reader found in
-five minutes after M9 was reported done were both on this path, not the other one (constraints 238,
-239). `bench/shell-reports/repro.py` is where those live; this is the same discipline applied before
-the report rather than after it.
-
 **`--row 2` IS THE NEGATIVE CONTROL, and it is the SAME GESTURE.** The third row is `readme.txt`,
 whose format is TEXT — so an image view must refuse it BY NAME and draw no picture. Without that
 run, "the bitmap arrived" could be a window that draws whatever it is handed, and the assertion
 would pass against a receiver that renders a filename as an image (constraint 247).
-
-The screenshot is evidence a reader looks at.
 """
 
 from __future__ import annotations
@@ -65,13 +55,6 @@ SURFACE_AT = """(() => {
 })()"""
 
 #: `src/bin/files.mjs`'s OWN row geometry, ASKED FOR RATHER THAN RESTATED.
-#:
-#: This file used to carry `ROW_H = 22` and a `row_mid` of its own, with a note saying it could not
-#: import the program because it is outside the process. That was true of the PROCESS and false of
-#: the page: this script drives a browser, and a browser can import an ES module. M15 moved the
-#: rows — a header appeared and the row shrank by 2 px — which is exactly the drift CLAUDE.md said
-#: would "arrive as the WRONG FILE being dragged", so the copy is gone.
-#:
 #: `FILES_METRICS.rowMid` is the function the program lays its own rows out with.
 ROW_MID_JS = """(async () => {
   const m = await import('/src/bin/files.mjs')
@@ -104,13 +87,6 @@ def main(argv=None) -> int:
         name = "shell-clip.png" if args.clip else ("shell-row%d.png" % args.row)
         args.out = str(REPO / "bench" / "m10-data" / name)
 
-    # THE SERVER IS BOUND HERE, ON A PORT THE OS PICKS. It used to spawn `scripts/serve.py` on a
-    # FIXED port with both streams sent to DEVNULL, so a port already in use arrived as a blank
-    # page with no message - and `bench/m10-data/shell.py` and `bench/shell-reports/repro.py` both
-    # claimed 8717, which is the collision stated as a fact. `serve.Server` is the same COOP/COEP
-    # handler `scripts/serve.py` installs; in process there is no second interpreter whose failure
-    # could go unread. This is the form `bench/m11-glass`, `m12-governor` and `m14-shell` already
-    # use.
     os.chdir(REPO)
     httpd = serve.Server(("127.0.0.1", args.port), serve.Handler)
     port = httpd.server_address[1]
@@ -152,7 +128,6 @@ def main(argv=None) -> int:
                 print("could not focus the terminal")
                 return 1
 
-            # ---- THE CLIPBOARD ROUTE, which is the one a terminal can reach -----------------
             if args.clip:
                 # A DATA FILE IS NOT A PROGRAM, asserted at the prompt because that is where a
                 # person would find out. M10 added the first data files to `/usr`, and every row
@@ -185,7 +160,6 @@ def main(argv=None) -> int:
                 if not opened or not any("imgview" in t for t in json.loads(opened)["titles"]):
                     print("imgview did not open from the shell: %s" % opened)
                     return 1
-                # `v` INTO THE IMAGE VIEW's own canvas, which is where its key handler is.
                 at = page.evaluate(SURFACE_AT % "'imgview'")
                 if not at:
                     print("imgview has no canvas")
@@ -215,7 +189,6 @@ def main(argv=None) -> int:
                       "window, and the logo is on the canvas")
                 return 0
 
-            # ---- THE DRAG ROUTE -------------------------------------------------------------
             page.type_keys("files &\n")
             time.sleep(0.6)
             if focus_terminal():
@@ -247,15 +220,6 @@ def main(argv=None) -> int:
             d = json.loads(dst)
             # SURFACE PIXELS TO CLIENT PIXELS, through the canvas's own rectangle — the same
             # arithmetic `Surface.clientAt` does inside the page.
-            # NO SCALE AT ALL, AND M16 IS WHY.
-            #
-            # This computed `liveCssWidth / FILES_METRICS.SURFACE_W` — a ratio of the canvas's
-            # live CSS width to the program's OPENING width, which `src/bin/files.mjs` says
-            # nothing reads afterwards. Since M16 the canvas's CSS box IS the client area, so a
-            # CSS-px row midpoint maps to a page offset with a factor of ONE; the old ratio was
-            # right only at the opening size and drifted with every resize. `--row 2`'s refusal
-            # control depends on hitting the right row, so the drift arrives as the wrong file.
-            # Finding 5 of the M16 review.
             start = {"x": int(s["left"] + 120),
                      "y": int(s["top"] + row_mid(page, args.row))}
             end = {"x": int(d["left"] + d["width"] / 2), "y": int(d["top"] + d["height"] / 2)}
@@ -288,8 +252,6 @@ def main(argv=None) -> int:
             print("pixel    %s" % pixel)
             print("png      %s" % args.out)
 
-            # THE DRAG IMAGE AND THE TARGET HIGHLIGHT, mid-gesture. Both are the page's rendering
-            # of what the KERNEL said, so a reader can see the gesture happening.
             if not mid.get("dragImage"):
                 print("NO DRAG IMAGE mid-gesture: the page never saw `win-drag`, so no session "
                       "began — nothing below says anything about a drop")
@@ -300,8 +262,6 @@ def main(argv=None) -> int:
                 return 1
 
             if args.row == 2:
-                # THE CONTROL. A text file dragged into an image view must be refused BY NAME, and
-                # the window must NOT draw a picture of anything.
                 if pixel == "rgba(216,209,74,255)":
                     print("CONTROL FAILED: a TEXT file arrived and the image view drew the logo, "
                           "which means it draws whatever it is handed — the headline run proves "

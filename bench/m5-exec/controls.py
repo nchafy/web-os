@@ -1,29 +1,6 @@
 #!/usr/bin/env python3
 """Negative controls for the exec path, scored on WHICH LABELS MOVE.
 
-WHY THIS FILE EXISTS. `src/kernel/exec.mjs` is the module that decides what bytes a process may
-run, and three of its properties are invisible when they hold: the execute bit is checked, the
-image cache cannot serve the wrong program, and NOTHING reaches the network. A suite that passes
-over a loader which silently fetched would look exactly like this one. So each property gets a
-mutation that removes it, and the mutation has to turn a NAMED set of `check_m5` expectations red.
-
-`--negative spawn-self` is the browser control `scripts/check.py` owns, because its subject is
-reachable from the page through a `cfg` hook. These four are not: a permanent kernel hook for each
-would be four branches in the loader serving no caller. So the control edits the module IN PLACE
-and restores it in `finally` — in place, because a control that copied the file elsewhere would
-change the module graph and a crash is not a control.
-
-HOW A CONTROL IS SCORED. Not on "the check failed" — on the SET of expectations that moved. A
-control that moves a label it does not declare has broken something adjacent and proves nothing
-about its own subject. `held` is derived, never listed, so a new expectation cannot be quietly
-excused.
-
-TWO OF THESE ARE BROAD AND SAY SO. Removing the linker or collapsing the cache key stops nearly
-every program running, so they move most of the suite. That is declared rather than excused: a
-broad control still earns its place when the thing it removes is load-bearing everywhere, and the
-two NARROW controls — the execute bit and the network refusal — are what show the harness can tell
-one defect from another.
-
     python3 bench/m5-exec/controls.py                 # every control
     python3 bench/m5-exec/controls.py url-fallback
 """
@@ -35,12 +12,6 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 EXEC = ROOT / "src" / "kernel" / "exec.mjs"
-#: The interpreter `check.py` is re-run under: the repo's `.venv` where it exists, otherwise THIS
-#: one. A hardcoded `.venv/bin/python` made the control unrunnable from a worktree that had no
-#: venv of its own — it died with FileNotFoundError before mutating anything, which is a gate that
-#: cannot report rather than a gate that passed, but is still a gate nobody can run.
-#: `sys.executable` is a safe fallback precisely because this file is already running under it and
-#: `check.py` needs the same one dependency (`websocket-client`) this process has.
 _VENV = ROOT / ".venv" / "bin" / "python"
 PYTHON = _VENV if _VENV.exists() else pathlib.Path(sys.executable)
 CHECK = ROOT / "scripts" / "check.py"
@@ -49,10 +20,6 @@ CHECK = ROOT / "scripts" / "check.py"
 LABELS_FROM = ROOT / "scripts" / "check.py"
 
 #: name -> (why, edits, labels that MUST fail)
-#:
-#: `edits` is a LIST of (anchor, replacement) pairs, because one of these controls needs two: a
-#: cache defence has two halves and removing one of them proves nothing about the other. Every
-#: anchor must be present or the control reports BROKEN rather than quietly editing nothing.
 CONTROLS = {
     "no-exec-bit": (
         "`wantX` is dropped from the loader's `openDecision`, so the execute bit is not checked "
@@ -95,10 +62,6 @@ CONTROLS = {
         "its own accounting stays at zero loads while the CHILD's module loader fetches and "
         "evaluates remote code. `//example.invalid/p.mjs` resolves OFF-ORIGIN through `new URL`, "
         "measured, so the mutation puts a real off-origin specifier in a real program image.",
-        # RE-POINTED, and it was dead before this: the allowlist test became
-        # `f.specifier` when the scanner started carrying its findings as objects, so this
-        # control's anchor named a line that no longer existed and the harness refused to run it
-        # rather than reporting "nothing moved". That refusal is why it was caught at all.
         [("    if (!PROGRAM_IMPORTS.includes(f.specifier)) {", "    if (false) {")],
         ("no_url ok", "and every import naming a host was refused by the linker",
          "verdict is ok"),
@@ -135,8 +98,6 @@ MEASURED = {
     #: Measured on Chrome 157.0.8103.52 with `--learn`. The SHELL survives — it is the first
     #: program any proof loads, so it gets its own bytes and every program after it gets the
     #: shell's — which is why the builtins, the refusals and the URL refusals are NOT in this list.
-    #: That is the tell: a cache that serves one program for all of them leaves the one that was
-    #: loaded first working perfectly.
     "trust-the-hash": (
         "`ls /usr/bin | grep c | wc -l` printed the count this check worked out for itself",
         "`yes | head -1` terminated and printed one line",

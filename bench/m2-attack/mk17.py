@@ -1,11 +1,6 @@
 #!/usr/bin/env python3
 """Build vattack17.py from vattack16.py: what a caller that RETRIES a failed fsync is told.
-
 `commit` frees the staged generation before it returns -EBUSY (src/kernel/store.mjs:784). So the
-question a 6.5% EBUSY rate raises is whether a caller can recover. The reasonable reading of a
-failed `fsync` is "the flush did not happen, flush again" — `pwrite` already returned success, so
-re-issuing the write is not indicated. This writes a DISTINCT value per round so the final byte
-names which round survived, and retries only the fsync.
 """
 import pathlib
 import sys

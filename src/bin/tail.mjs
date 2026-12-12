@@ -1,10 +1,5 @@
 // `tail`: the last N lines of each operand, or of standard input.
 //
-// IT HOLDS A RING AND NOT THE FILE. `head` can stop reading; `tail` cannot know which line is the
-// last until the input ends, so the only choice is what it keeps while it reads. A ring of `want`
-// lines is bounded by the ANSWER's size rather than the input's, which is what lets
-// `yes | head -100000 | tail -2` run in a fixed amount of memory.
-//
 // The contract this program is written against is in src/bin/true.mjs.
 
 import { MAX_INLINE, O_RDONLY } from "/src/abi.mjs";

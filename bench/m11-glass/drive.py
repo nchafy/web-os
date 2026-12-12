@@ -10,10 +10,6 @@
     python3 bench/m11-glass/drive.py --live          # just the desktop, left open to type into
     python3 bench/m11-glass/drive.py --headed        # a real window rather than SwiftShader
 
-This is `bench/m7-win/drive.py`'s job for M11, and it exists for the same reason: the suite's own
-check runs the page once, headless, and prints a verdict, while a reader wants the log and the PNG.
-It samples the SAME bands and uses the SAME arithmetic as `scripts/check.py` (both import
-`scripts/png.py`), so a disagreement between them is a real disagreement and not two samplers.
 """
 from __future__ import annotations
 
@@ -65,9 +61,6 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--no-glass", action="store_true")
     ap.add_argument("--sever", action="store_true")
     ap.add_argument("--no-halo", action="store_true")
-    # The control `scripts/check.py`'s own comments credit with finding a defect in the check —
-    # the viewport-anchored highlight satisfying the spread assertion over a flat desktop. A bench
-    # that claims the same arithmetic as the suite has to be able to reproduce it.
     ap.add_argument("--flat-desk", action="store_true")
     ap.add_argument("--live", action="store_true", help="skip the proofs; leave a desktop open")
     ap.add_argument("--headed", action="store_true")
@@ -141,7 +134,6 @@ def main(argv: list[str]) -> int:
                           "why": report.get("why")}, indent=2))
         return 3
     if not data:
-        # NAMED, never a TypeError out of b64decode. `probe.py` guards this and these did not.
         print(json.dumps({"ok": False, "why": "Page.captureScreenshot returned no data, so no "
                                               "pixel below was measured"}, indent=2))
         return 3

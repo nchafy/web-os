@@ -15,21 +15,12 @@
 //   the arrangement survives a re-list where the item survives, and does NOT resurrect one that is
 //   gone (the M21 F5 distinction, applied to a cell instead of a selection).
 //
-// IT IMPORTS THE PROGRAM THAT SHIPS, through `bench/m20-verbs/loader.mjs` — the resolve hook that
-// makes `/src/abi.mjs` mean this repository's. A probe that rewrote the import would be testing its
-// own copy, which is the stale-copy dishonesty CLAUDE.md names.
-//
 // THE FILESYSTEM HERE IS A DOUBLE AND THE GRID IS NOT. Constraint 98 says a double must not be
 // gentler than the thing it stands for ABOUT THE THING UNDER TEST, and the thing under test is the
 // layout: no verb runs in this probe, nothing is renamed, nothing is clobbered, and the only
 // filesystem facts it needs are "these names are in this directory" and "one of them went away
 // between two polls". `bench/m21-files/probe.mjs` is where the real `src/fs/vfs.mjs` is driven,
 // for the facts that genuinely need it.
-//
-// EVERY GEOMETRY NUMBER COMES OUT OF `FILES_METRICS` AND THE PROGRAM'S OWN ACCOUNT. A probe that
-// restated `cellW + CELL_GAP` would assert the right square at one window width and the wrong one
-// at every other, with every expectation green — which is the ratio-shaped class of defect
-// CLAUDE.md records three times over.
 //
 // `--control` SUBSTITUTES `--arrange-loose` FOR `--arrange` and scores the run against the clause
 // set declared in `LOOSE_TURNS`: the world where the arrangement holds the raw PIXEL of the drop,
@@ -57,8 +48,6 @@ const check = (name, got, want) => {
 };
 const checkThat = (name, cond, detail) =>
   results.push({ name, ok: !!cond, detail: cond ? undefined : detail });
-
-/* ---- the filesystem double ----------------------------------------------------------------- */
 
 const DIR_MODE = S_IFDIR | 0o755;
 const FILE_MODE = S_IFREG | 0o644;
@@ -202,8 +191,6 @@ class FakeData {
   open() { return -E.ENOENT; }
 }
 
-/* ---- the window, and the scripted stream --------------------------------------------------- */
-
 const WIN_ID = 7;
 
 class FakeWin {
@@ -284,9 +271,6 @@ const freshFs = () => {
   return fs;
 };
 
-/* =====================================================================================
-   1. THE ARITHMETIC, WITH NO PROGRAM IN IT
-   ===================================================================================== */
 const M = FILES_METRICS;
 const V = M.VIEW_BY_ID[VIEW];
 /* A WINDOW SIZE WIDE ENOUGH FOR SEVERAL LANES AND SHORT ENOUGH TO SCROLL, so the clauses below are
@@ -394,10 +378,6 @@ const H = 300;
     [...held], [["d", { lane: M.lanesIn(V, W, H) - 1, run: 0 }]]);
 }
 
-/* =====================================================================================
-   2. THE PROGRAM, DRIVEN — AND THE CONTROL IS THE SAME CLAUSES IN THE LOOSE WORLD
-   ===================================================================================== */
-
 /** The clauses `--arrange-loose` MUST turn, and no others. A control satisfied by any failure
  *  verifies nothing (CLAUDE.md), so this is declared rather than observed. */
 const LOOSE_TURNS = [
@@ -413,8 +393,6 @@ const LOOSE_TURNS = [
  * an item nobody can click. A control that also took reachability away would be proving that
  * clause against "the mode works at all" instead of against the snapping. */
 
-/** Where item `name` is drawn, from the program's OWN report: its cell out of `account.cells`, put
- *  through the exported geometry at the box the program said it has. Never a constant of this file. */
 /**
  * WHERE EVERY ITEM SITS, name and cell, FOR EITHER LAYOUT.
  *
@@ -627,9 +605,6 @@ async function programClauses(flags) {
   }
 }
 
-/* =====================================================================================
-   3. THE MODE IS OFF BY DEFAULT, AND IT HAS NO GRID IN DETAILS
-   ===================================================================================== */
 async function modeClauses() {
   {
     const { run } = await dragWithin([], "f.txt",
@@ -674,8 +649,6 @@ async function modeClauses() {
       [run.account.relists >= 1, run.account.arranged], [true, []]);
   }
 }
-
-/* ---- the report ---------------------------------------------------------------------------- */
 
 await programClauses(CONTROL ? ["--arrange-loose"] : ["--arrange"]);
 if (!CONTROL) await modeClauses();

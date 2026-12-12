@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
 """Add f8: the snapshot's two durable steps, with the second one refusing.
-
-`snapshotHeld` writes the new slot, flushes it, and THEN truncates the journal — the order is
-right, and the comment says why. What it does not say is what happens when the truncate refuses:
-the new slot is on disk and carries the higher generation, so the next mount CHOOSES it, while the
-kernel's own `generation`, `slot` and `journalFirstSeq` were never advanced and the journal still
-holds the records the image says it starts past.
 """
 import pathlib
 import sys

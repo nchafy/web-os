@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
 """verdicts.py <json ...> — the per-scenario pass/fail fields each round's attacks set.
-
-Prints only the booleans and the small numbers, so a replay of twenty scenarios fits on a screen
-without the per-process boilerplate.
 """
 import json
 import sys

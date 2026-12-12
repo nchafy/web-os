@@ -7,19 +7,6 @@
 //
 // One orchestrator per proof, spawned by the page, which then spawns `sh`. The orchestrator is the
 // only thing here that is not a real program: it exists because the page cannot make syscalls.
-//
-// Orchestrator modes:
-//   p_pipeline     `ls /usr/bin | grep c | wc -l` through three processes, against a count this
-//                  program works out for itself
-//   p_jobs         `sleep 60 &`, `ps`, `kill %1`
-//   p_redirect     `>`, `>>`, `<`, and `echo a > f1 > f2` leaving f1 there and empty
-//   p_builtins     cd / pwd / $? / $$ / complete, which run IN the shell and spawn nothing
-//   p_exec         what `spawn` will and will not load: a program on a writable mount, a file
-//                  with no execute bit, a program that is not there, and argv in /proc
-//   p_refusals     the three things this shell refuses to guess at
-//   p_tty          the shell interactive on a pty: a typed line, Ctrl-C, Ctrl-D
-//   p_noturl       a process cannot make the kernel fetch a URL, by path OR by import (123)
-//   p_endless      `yes | head -1` terminates through a real shell — M4's headline, now sayable
 
 import {
   E, EACCES, ENOENT, MAX_INLINE, O_CREAT, O_RDONLY, O_TRUNC, O_WRONLY,
@@ -179,7 +166,6 @@ function pPipeline(env) {
     raw: r.output,
     status: r.status,
     shellPid: r.pid,
-    // Every name `ls` printed with no pipe, so a disagreement says WHICH listing was wrong.
     unpipedLines: typeof unpiped.output === "string"
       ? env.std.lines(unpiped.output).length : -1,
     allNames: names.length,
@@ -275,7 +261,6 @@ function pRedirect(env) {
   const counted = runSh(env, "wc -l < /tmp/m5a");
   add("input redirection feeds a program with no operands", counted.output.trim(), "2");
 
-  // `echo a > f1 > f2` must create both targets and write only to the last.
   runSh(env, "echo twice > /tmp/m5b > /tmp/m5c");
   const b = runSh(env, "wc -c < /tmp/m5b");
   const c = runSh(env, "cat /tmp/m5c");
@@ -309,12 +294,6 @@ function pBuiltins(env) {
   const add = (name, got, want) => rows.push({ name, got, want, ok: got === want });
 
   /* A SHELL STARTS IN ITS HOME, so `pwd` names the session tree and not `/`.
-   *
-   * This asserted `/` while `sh`'s `DEFAULT_HOME` was `/` — a `~` that meant the root of the
-   * filesystem, where a reader owns nothing: the mount points, a read-only `/usr`, `/proc`,
-   * `/dev`. `sh` now takes its home from `std.sessionDir`, which is the one function that chooses
-   * where a session lives, and chdirs there at startup as every terminal on every Unix does.
-   *
    * THE EXPECTATION ASKS `sessionDir` RATHER THAN SPELLING THE PATH, because a clause that wrote
    * `/home/nchafy` would be a second definition of it — and would go green on a volume whose
    * seed never ran, where the honest answer is the read-only base. */
@@ -710,7 +689,6 @@ function pNoUrl(env) {
       || row.errno === E.EINVAL),
     imports,
     importFailures,
-    // The positive control, named separately in the report.
     allowedStillRuns: !!(imports.find((row) => row.name === "allowed") || {}).ok,
     ENOEXEC: E.ENOEXEC,
   };

@@ -6,10 +6,6 @@ Round 7c's kernel note was
     commit of inode 22 generation 533 over 530 was refused: inode 22: commit moves generation
     534 back to 533
 
-which can only happen if `moved(base, now)` returned false across a generation that moved. This
-prints the two integers it compared, plus the generation it had just read and the generation the
-VFS actually holds, so the claim rests on the numbers rather than on the deduction.
-
 The hypothesis under test: `commitOnce` changes the generation at `applyOp` (store.mjs:1001) and
 stamps the counter at `row.mut += 1` (store.mjs:1062), with `await this.journal(op)`,
 `await this.flushJournal()` and `await this.closeBlob(previous)` in between — so for the width of
@@ -36,8 +32,6 @@ STORE = [
      '      this.note(`commit of inode ${d.ino} generation ${op.gen} over ${at.gen} was refused: `\n'
      '        + `${(error && error.message) || error}`);'),
     # And a stamp of the window itself: how far apart the publish and the bump are.
-    # RE-TARGETED round 8: the comment block between the step-4 banner and the append grew when
-    # the apply's undo landed, so the anchor is now the append statement alone. Still unique.
     ('    const appended = await this.journal(op);',
      '    this.diagApplied = (this.diagApplied || 0) + 1;\n'
      '    const appended = await this.journal(op);'),

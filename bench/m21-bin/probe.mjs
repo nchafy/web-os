@@ -1,10 +1,5 @@
 // M21's gate BEFORE M21 designs the Bin: can a sidecar survive a torn journal?
 //
-// docs/PLAN-SHELL.md:587-590 states M21's assumption — "a reserved directory plus a sidecar is
-// enough, no new filesystem concept" — and names this measurement as the thing that decides it: if
-// a sidecar cannot survive a tear, the Bin becomes a real inode flag, a week and a constraint
-// rather than two days. So the question is measured here rather than reasoned about.
-//
 // WHAT A DELETE-TO-BIN ACTUALLY IS, and why there is anything to measure: it is at least two
 // durable operations — move the bytes, write the record of where they came from — and
 // src/kernel/store.mjs journals ONE VFS op per journal record (`journalHeld`, :338). A crash
@@ -62,10 +57,6 @@ const KEY = "1";
 const args = process.argv.slice(2);
 const CONTROL = args.includes("--control");
 
-/* ---------------------------------------------------------------------------
-   The base: what the snapshot holds before the delete is journaled.
-   --------------------------------------------------------------------------- */
-
 /** A deterministic clock. `VFS` has NO default on purpose — a parse path that reads the wall clock
  *  is not a function of its input, so it is not fuzzable (src/fs/vfs.mjs:220). */
 function base() {
@@ -80,10 +71,6 @@ function base() {
   vfs.commit(idx.ino, 1, 64);
   return vfs;
 }
-
-/* ---------------------------------------------------------------------------
-   The ops each design journals, in each order.
-   --------------------------------------------------------------------------- */
 
 const DESIGNS = ["symlink", "file", "index", "name"];
 const ORDERS = ["origin-first", "payload-first"];
@@ -131,10 +118,6 @@ function journalFor(ops) {
   return { bytes: out, recordBytes: parts.map((p) => p.length) };
 }
 
-/* ---------------------------------------------------------------------------
-   The mount: replay a torn journal onto a fresh base, fsck's own rule.
-   --------------------------------------------------------------------------- */
-
 function mount(bytes) {
   const vfs = base();
   const played = replay(bytes, { firstSeq: 0 });
@@ -154,11 +137,6 @@ function mount(bytes) {
   }
   return { vfs, applied, rejected, stopped: played.stopped };
 }
-
-/* ---------------------------------------------------------------------------
-   What a reader sees. THIS is the subject: a Bin that lies, or bytes it cannot
-   see, is a defect whether or not the filesystem is consistent.
-   --------------------------------------------------------------------------- */
 
 /**
  * @param indexDriven When true the Bin's listing enumerates ORIGIN RECORDS and looks up payloads,
@@ -211,11 +189,6 @@ function observe(vfs, design, { indexDriven = false, checkCrc = true, checkMagic
   return {
     payload, stillHome, origin, originEmpty, originPath, visibleRows,
 
-    // THE FIVE THINGS A HALF-STATE CAN BE WRONG ABOUT, kept apart on purpose. "The Bin lies" is
-    // not one predicate: an entry pointing at bytes that are not there and bytes with no entry are
-    // different defects with different costs, and collapsing them is how the cheaper answer gets
-    // picked.
-    //
     // A row the reader IS SHOWN whose Restore cannot work. The reader asked for the file back and
     // the Bin cannot say where back is.
     shownUnrestorable: payload && (!origin || originEmpty || originPath !== VICTIM),
@@ -244,10 +217,6 @@ function observe(vfs, design, { indexDriven = false, checkCrc = true, checkMagic
       : (payload || origin || stillHome),
   };
 }
-
-/* ---------------------------------------------------------------------------
-   The sweep: every truncation and every single-bit flip.
-   --------------------------------------------------------------------------- */
 
 const STATES = ["complete", "nothing", "dangling", "orphan", "empty-origin", "wrong-path",
                 "broken"];
@@ -343,10 +312,6 @@ const ORIGIN_COVERAGE = Object.freeze({
   name: { where: "the RENAME journal record's `toName`", crc: true, insideFsfuzz: true },
 });
 
-/* ---------------------------------------------------------------------------
-   The sidecar record's own fuzz: a total function over torn bytes?
-   --------------------------------------------------------------------------- */
-
 const CODEC_CORPUS = [
   VICTIM,
   "/",
@@ -408,10 +373,6 @@ function codecFuzz({ checkCrc = true } = {}) {
   }
   return out;
 }
-
-/* ---------------------------------------------------------------------------
-   RESTORE, which is the other half of M21 and has an edge a delete does not.
-   --------------------------------------------------------------------------- */
 
 /**
  * `src/fs/vfs.mjs:658-667` refuses a rename over a DIRECTORY and over a non-empty one, and over a
@@ -508,10 +469,6 @@ function restoreSweep(order) {
            bytesLost: lost, unrestorable };
 }
 
-/* ---------------------------------------------------------------------------
-   Design `name`'s figure: what NAME_MAX permits.
-   --------------------------------------------------------------------------- */
-
 function nameBudget() {
   const probes = CODEC_CORPUS.map((path) => {
     const encoded = encodeInName(path);
@@ -537,10 +494,6 @@ function nameBudget() {
     probes,
   };
 }
-
-/* ---------------------------------------------------------------------------
-   Run.
-   --------------------------------------------------------------------------- */
 
 const self = crc32SelfTest();
 const problems = [];
@@ -607,7 +560,6 @@ if (clobber.renameRefused !== null || !clobber.clobbered) {
     + "longer the only thing standing between a restore and a reader's file — re-derive it");
 }
 
-// The clean run's obligations, each asserted separately rather than as one "it held".
 for (const s of sweeps) {
   if (s.threw) problems.push(`${s.design}/${s.order}: ${s.threw} mount(s) THREW rather than refusing`);
   if (s.doubleLoss) {
@@ -700,14 +652,6 @@ if (CONTROL) {
   //    reasoned: a zeroed buffer with a correct magic spliced in refuses as `short-time`, because
   //    the time field is digits-only and the CRC is over the path, so BOTH of them already reject
   //    it. The magic is therefore not load-bearing for REJECTION.
-  //
-  //    What it is load-bearing for is the refusal's NAME, which this project treats as a separate
-  //    obligation ("assert each refusal's errno separately — a single 'it refused' passes for a
-  //    filesystem that refused for the wrong reason"). A Bin that cannot tell "this is not a
-  //    sidecar" from "this sidecar is truncated" cannot tell a foreign file dropped in the origin
-  //    store from its own torn record, and those want different handling: sweep one, report the
-  //    other. So the control turns the reason, and a control satisfied by any failure is not
-  //    accepted here either.
   // The SAME three inputs the clean run asserts over, imported from there rather than restated:
   // a control over its own corpus is a control over a different question.
   const reasons = (opts) => NAMED_REFUSALS.map((c) => {
@@ -740,10 +684,6 @@ if (CONTROL) {
   }
 }
 
-/* ---------------------------------------------------------------------------
-   The verdict, stated rather than left to a reader of the counts.
-   --------------------------------------------------------------------------- */
-
 const byKey = Object.fromEntries(sweeps.map((s) => [`${s.design}/${s.order}`, s]));
 const halfStates = (k) => {
   const c = byKey[k].counts;
@@ -759,7 +699,6 @@ const verdict = {
     && !s.wrongPath && !s.unreconcilable)
     && byOrder["home-first"].unrestorable === 0 && byOrder["home-first"].bytesLost === 0,
   reachableHalfStates: Object.fromEntries(Object.keys(byKey).map((k) => [k, halfStates(k)])),
-  // The ordering result, stated as the asymmetry it is rather than left in the counts.
   orderMatters: Object.fromEntries(DESIGNS.filter((d) => d !== "name").map((d) => [d, {
     "origin-first": {
       shownUnrestorable: byKey[`${d}/origin-first`].shownUnrestorable,
@@ -771,7 +710,6 @@ const verdict = {
     },
   }])),
   originCoverage: ORIGIN_COVERAGE,
-  // Restore's order is forced, and a delete's is not. The two facts behind that.
   deleteOrderIsAJudgement: "both of a delete's half-states are recoverable: origin-first strands "
     + "an origin record a readdir join sweeps, payload-first shows a row whose Restore must refuse "
     + "by name. Neither destroys bytes and neither hides them",
@@ -780,7 +718,6 @@ const verdict = {
     + `${byOrder["origin-first"].cases} cases with bytes in the Bin that nothing names, which no `
     + "later pass can repair because the one fact needed to repair it is the fact that was lost",
   renameReplacesSilently: clobber,
-  // Why the space is this small, and the measured claim behind it.
   prefixAtomicity: "replay returns a PREFIX of the appended records (src/fs/journal.mjs:95) and "
     + "fsck stops at the first op that will not apply (src/fs/fsck.mjs:242), so no case in this "
     + "sweep observed a later record without its predecessor",

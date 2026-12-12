@@ -6,34 +6,6 @@
 //   node bench/m27-env/abi-probe.mjs --control=no-bounds      # see CONTROLS below
 //   node bench/m27-env/abi-probe.mjs --control=empty-is-unset
 //   node bench/m27-env/abi-probe.mjs --control=shared-not-copied
-//
-// WHAT IS REAL HERE, because that is the whole claim: `buildCalls` from `src/kernel/calls.mjs`
-// builds the dispatch table, so a handler is reached by its NUMBER and not by name; the slots come
-// from the real `ProcTable`, so the `env` map under test is the one a live process gets; and
-// `/proc/<pid>/environ` is rendered by the real `makeProcFS`. There is nothing for a filesystem to
-// do — the environment touches no storage — so this needs no volume and no fakes at all, which is
-// why it runs in milliseconds.
-//
-// EVERY REFUSAL IS ASSERTED BY ITS OWN ERRNO NAME. A single "it refused" passes for a call that
-// refused for the wrong reason, and the numbers here are WASI preview1's and not Linux's — EEXIST
-// is 20, ENOMEM 48, E2BIG 1 — so a clause written against a remembered number fails over a correct
-// refusal. `errOf` turns a return into a NAME, so a wrong errno reads as `EINVAL != E2BIG` rather
-// than as `-28 != -1`.
-//
-// THE FIVE REFUSALS ARE FIVE SEPARATE FACTS and each tells a caller something different to do:
-// EINVAL means the name is malformed and shortening it will not help, ENAMETOOLONG means the NAME
-// is too long, E2BIG means the VALUE is, ENOMEM means the table is full, and ENOENT means it was
-// never set. Collapsing any two of those is how a shell comes to retry for ever.
-//
-// WHAT THIS PROBE CANNOT ASSERT, stated rather than implied: THE INHERITANCE. `new Map(parent.env)`
-// lives in `src/kernel/kernel.mjs`'s `spawn`, which needs `self` and a Worker and so does not
-// import under Node. The `shared-not-copied` control below is the closest this rig gets — it
-// substitutes a SHARE for the copy at the one seam this file can reach, so the clause that would
-// catch a shared map is shown capable of firing — and the real spawn is asserted in the browser,
-// through `/proc/<pid>/environ`, by `bench/m27-env/proofs.html`.
-//
-// `--prove-failure` inverts every expectation, so a run that reports no failures has not been
-// checked (CLAUDE.md). It exits 0 when the proof SUCCEEDED.
 
 import { buildCalls } from "../../src/kernel/calls.mjs";
 import { ProcTable, RUNNING } from "../../src/kernel/table.mjs";
@@ -49,14 +21,6 @@ import {
 
 const INVERT = process.argv.includes("--prove-failure");
 
-/**
- * THE NEGATIVE CONTROLS, as DATA. Inversion alone does not prove a clause is coupled to its
- * subject — an assertion over a constant still inverts and still fires (CLAUDE.md) — so each
- * control names the EXACT set of expectations it must move, and one that moves a different set is a
- * control that verifies something else.
- *
- * All three are re-runnable from the command line with no source edit, which is the base rule.
- */
 const CONTROLS = Object.freeze({
   "no-bounds": {
     why: "stores an OVERSIZED name or value, and an entry past the cap, instead of refusing — the "
@@ -75,10 +39,6 @@ const CONTROLS = Object.freeze({
     why: "makes `env_set FOO=` DELETE instead of storing the empty string, which collapses the two "
       + "states `export FOO=` and `unset FOO` into one. It is the defect `encodeEnvSet` keeps its "
       + "trailing NUL to prevent",
-    /* THREE AND NOT TWO, and the third is declared because it was MEASURED rather than predicted.
-     * `and removing it makes it ENOENT too` removes a name this world never created, so its
-     * `envUnset` answers ENOENT where it owed 0 — a real consequence of the collapse and not noise,
-     * so it belongs in the declared set rather than being tolerated as an extra. */
     fails: [
       "a value set to the empty string reads back as the empty string, not ENOENT",
       "and it is PRESENT in /proc/<pid>/environ with nothing after the =",
@@ -90,9 +50,6 @@ const CONTROLS = Object.freeze({
       + "seam this rig can reach. A child's `export` then edits its parent's environment, which no "
       + "shell does and which would make every spawned program a way to rewrite the shell that "
       + "started it. The browser half asserts the same property against the REAL spawn",
-    /* THE THIRD IS THE DIVERGENCE CLAUSE, declared after measuring: with one shared map a parent's
-     * later change to an inherited name is visible to the child at once, which is the same defect
-     * read from the other direction. */
     fails: [
       "a child's own set does NOT appear in its parent",
       "and the parent's later set does NOT appear in the child",
@@ -121,8 +78,6 @@ const checkThat = (name, ok, detail) =>
  *  errno reads as `EINVAL != E2BIG` rather than as `-28 != -1`. */
 const errOf = (r) => (r < 0 ? (Object.keys(E).find((n) => E[n] === -r) || `errno ${-r}`) : r);
 
-/* ---- a process table, and two slots: a parent and the child it will spawn ------------------- */
-
 const table = new ProcTable(128);
 const parent = table.alloc();
 parent.state = RUNNING;
@@ -139,8 +94,6 @@ const procfs = makeProcFS({ table: () => table, mounts: () => mounts });
 procfs.setDev(mounts.add("/proc", { fs: procfs, type: FS_PROC, flags: MNT_RO }).dev);
 
 const calls = buildCalls({ table, mounts });
-
-/* ---- the call frame: the four fields these two handlers actually touch ---------------------- */
 
 const ENC = new TextEncoder();
 const DEC = new TextDecoder();
@@ -184,14 +137,6 @@ function envGet(frame, name) {
 }
 
 function envSet(frame, name, value) {
-  /* `no-bounds` ROUTES AROUND THE THREE SIZE LIMITS rather than editing them, which is what makes
-   * it a world and not a source change: an oversized pair goes straight into the slot's map,
-   * exactly as a handler with no bounds checking would have put it.
-   *
-   * SCOPED TO SIZE, AND THAT SCOPE WAS MEASURED. Bypassing EVERY set also stored a malformed name,
-   * so the three shape clauses moved too and the control became one that any refusal-shaped failure
-   * satisfied — six of 44 against three declared. A malformed name therefore still takes the real
-   * path here, and `shape` is what tells the two apart. */
   if (CONTROL === "no-bounds") {
     const n = String(name);
     const v = String(value);
@@ -203,9 +148,6 @@ function envSet(frame, name, value) {
       return 0;
     }
   }
-  /* `empty-is-unset` makes a set-to-empty a DELETE, which is the collapse the trailing NUL exists
-   * to prevent. Only the empty value is diverted; everything else takes the real path, so the
-   * control cannot be satisfied by a general failure. */
   if (CONTROL === "empty-is-unset" && String(value) === "") {
     frame.env.delete(String(name));
     return 0;
@@ -222,25 +164,18 @@ function environOf(slot) {
   return DEC.decode(d.bytes !== undefined ? d.bytes : d.data);
 }
 
-/* ---- PROOF 1: the table carries both calls, reached by number ------------------------------- */
-
 // `buildCalls` throws if a SYS_NAME entry has no handler, so reaching this line is the assertion.
-// Stated as a clause anyway, because "the import did not throw" is not a scored expectation.
 check("the dispatch table has one row per declared call", calls.length, NSYS);
 check("env_get and env_set dispatch by number",
   [typeof calls[SYS_env_get], typeof calls[SYS_env_set]], ["function", "function"]);
 check("and SYS_NAME names them at those numbers",
   [SYS_NAME[SYS_env_get], SYS_NAME[SYS_env_set]], ["env_get", "env_set"]);
 
-/* ---- PROOF 2: a fresh process has NO environment ------------------------------------------- */
-
 // The precondition of every clause below. A table that started populated would make "the set
 // landed" green for a value that was there all along.
 check("a fresh process holds no variables", parent.env.size, 0);
 check("and env_get on it is ENOENT", envGet(pFrame, "PATH"), "ENOENT");
 check("and /proc/<pid>/environ is empty", environOf(parent), "");
-
-/* ---- PROOF 3: set, get, and the round trip through the byte region ------------------------- */
 
 check("a set answers 0", envSet(pFrame, "PATH", "/usr/bin:/bin"), 0);
 check("and the value reads back exactly", envGet(pFrame, "PATH"), "/usr/bin:/bin");
@@ -254,9 +189,6 @@ check("a set over an existing name REPLACES it",
 check("/proc/<pid>/environ renders them NUL-separated",
   environOf(parent), "PATH=/bin\0HOME=/Users/Default\0");
 
-/* A VALUE MAY CONTAIN A NEWLINE, which is the whole reason the rendering above is NUL-separated.
- * Asserted rather than assumed, because a reader who takes the separator on trust would not find
- * out until a reader's value had one. */
 check("a value carrying a newline round-trips",
   [envSet(pFrame, "MULTI", "a\nb"), envGet(pFrame, "MULTI")], [0, "a\nb"]);
 checkThat("and /proc/<pid>/environ still has one record per name",
@@ -264,10 +196,6 @@ checkThat("and /proc/<pid>/environ still has one record per name",
   { environ: environOf(parent), size: parent.env.size });
 envUnset(pFrame, "MULTI");
 
-/* ---- PROOF 4: an EMPTY value is a state, and it is not `unset` ----------------------------- */
-
-// `export FOO=` is not `unset FOO`, and a design that answered a zero-length reply for both would
-// make a shell unable to tell them apart. It is what `encodeEnvSet`'s trailing NUL buys.
 check("a value set to the empty string reads back as the empty string, not ENOENT",
   [envSet(pFrame, "EMPTY", ""), envGet(pFrame, "EMPTY")], [0, ""]);
 check("and it is PRESENT in /proc/<pid>/environ with nothing after the =",
@@ -275,8 +203,6 @@ check("and it is PRESENT in /proc/<pid>/environ with nothing after the =",
 check("while a name that was never set is still ENOENT", envGet(pFrame, "NEVER"), "ENOENT");
 check("and removing it makes it ENOENT too",
   [envUnset(pFrame, "EMPTY"), envGet(pFrame, "EMPTY")], [0, "ENOENT"]);
-
-/* ---- PROOF 5: EVERY REFUSAL, SEPARATELY, BY NAME ------------------------------------------- */
 
 check("an empty name is EINVAL", envSet(pFrame, "", "x"), "EINVAL");
 check("a name containing '=' is EINVAL", envSet(pFrame, "A=B", "x"), "EINVAL");
@@ -302,15 +228,9 @@ check("a get of an over-long name is ENAMETOOLONG",
   envGet(pFrame, "x".repeat(ENV_NAME_MAX + 1)), "ENAMETOOLONG");
 check("a get of a malformed name is EINVAL", envGet(pFrame, "A=B"), "EINVAL");
 
-/* THE BOUNDS ARE THE ABI'S AND NOT THIS FILE'S. Read off `src/abi.mjs` so a clause cannot pass
- * against a number this probe invented, and the transport relation is asserted here as well as in
- * `selfTest` because that is what makes every "EXACTLY the max is accepted" clause above reachable
- * at all. */
 checkThat("a legal pair fits the byte region",
   ENV_NAME_MAX + 1 + ENV_VALUE_MAX <= MAX_INLINE,
   { need: ENV_NAME_MAX + 1 + ENV_VALUE_MAX, have: MAX_INLINE });
-
-/* ---- PROOF 6: the ENTRY CAP, and the state a reader must not be able to reach --------------- */
 
 // A fresh slot, so the fill starts from a known size rather than from whatever PROOF 5 left.
 const capped = table.alloc();
@@ -326,11 +246,8 @@ check("but REPLACING a name that is already there still works",
   [envSet(cFrame, "N0", "replaced"), envGet(cFrame, "N0")], [0, "replaced"]);
 check("and after a removal there is room for a new one again",
   [envUnset(cFrame, "N1"), envSet(cFrame, "ONE_MORE", "v")], [0, 0]);
-// The parent is untouched by any of that: two processes, two maps.
 check("the other process's table was not touched by the fill",
   envGet(pFrame, "HOME"), "/Users/Default");
-
-/* ---- PROOF 7: INHERITANCE IS A COPY, at the seam this rig can reach ------------------------ */
 
 /* `src/kernel/kernel.mjs`'s `spawn` does `slot.env = new Map(parent.env)`. That module needs `self`
  * and a Worker, so it does not import here — what this proof asserts is the PROPERTY the copy must
@@ -352,10 +269,6 @@ check("the child's view of an inherited name survives the parent CHANGING it",
   [envSet(pFrame, "PATH", "/sbin"), envGet(kFrame, "PATH"), envGet(pFrame, "PATH")],
   [0, "/bin", "/sbin"]);
 
-/* ---- PROOF 8: the codec and the name rule, as the kernel reaches them ---------------------- */
-
-// `src/abi.mjs`'s own selfTest asserts these too. They are here as well because this file is where
-// a reader looks to see what the kernel refuses, and the two assertions have different audiences.
 check("encodeEnvSet/decodeEnvSet are inverses over an empty value",
   decodeEnvSet(encodeEnvSet("K", "")), { name: "K", value: "" });
 check("a pair with a second NUL does not decode",
@@ -364,8 +277,6 @@ check("envNameReason accepts a legal name and refuses each illegal shape",
   [envNameReason("OK") === "", envNameReason("") !== "", envNameReason("A=B") !== "",
    envNameReason("A\0B") !== "", envNameReason("z".repeat(ENV_NAME_MAX + 1)) !== ""],
   [true, true, true, true, true]);
-
-/* ---- the verdict ---------------------------------------------------------------------------- */
 
 const scored = results.map((r) => ({ ...r, ok: INVERT ? !r.ok : r.ok }));
 const failed = scored.filter((r) => !r.ok);
@@ -388,8 +299,6 @@ if (INVERT) {
   process.exit(flipped === 0 ? 0 : 1);
 }
 if (CONTROL) {
-  // THE NAMED SET, IN BOTH DIRECTIONS. A control satisfied by any failure verifies nothing, so an
-  // extra failure is as much a defect as a missing one.
   const want = new Set(CONTROLS[CONTROL].fails);
   const got = new Set(failed.map((r) => r.name));
   const missing = [...want].filter((n) => !got.has(n));

@@ -1,81 +1,5 @@
 #!/usr/bin/env python3
 """WHAT FOLLOWS THE CURSOR WHEN A READER DRAGS A FILE? The bare URL, driven, and the chip read.
-
-WHY IT EXISTS. The owner dragged a desktop icon and reported: "when dragging them instead of
-showing icon/filename it shows 'obj5' or something". Measured on the bare URL before the fix, mid
-drag, at `document.querySelector('[data-drag-image]').textContent`:
-
-    Programs      ->  "obj 5"     (host.stats.drags 1, formats [DOBJ_TEXT, DOBJ_PATHS])
-    Recycle Bin   ->  "obj 6"     (host.stats.drags 2, same formats)
-
-`src/wm/winhost.mjs` was writing the DATA OBJECT'S INTEGER ID into the chip, because the page is the
-only side with pixels and it had no name to draw: the `DOBJ_PATHS` payload that holds the dragged
-path is kernel-owned and reached by fd (constraints 240, 241), and a page is not a process. The name
-is derived in `src/kernel/dataobj.mjs`' `dragLabel` now and rides the `win-drag` message the gesture
-already sends, which is `win_items`' division at a third moment (D39): the kernel owns what the
-words SAY and the page owns the pixels they are drawn with.
-
-NO REGISTERED CHECK COULD HAVE CAUGHT IT AND THAT IS THE POINT. `bench/m10-data/shell.py` reads
-`[data-drag-image="1"]:not([hidden])` as a BOOLEAN — "a chip is up" — and nothing anywhere read its
-text. An inert chip and a correct one are the same reading.
-
-THE FIXTURE IS A FILE THIS PROBE CREATES AT A REAL PROMPT, and the name is chosen rather than
-borrowed: `dragme.txt` is not a string the page has anywhere else, so a chip reading it cannot be a
-coincidence of some label that happened to be lying around. It is removed again at the end — a
-fixture left in the shared session tree is what `scripts/check.py --negative leaves-its-tree` is
-aimed at.
-
-WHAT EACH CONTROL MOVES, DECLARED HERE AND SCORED BY THE RUN:
-
-  --control obj-id-label   `src/wm/winhost.mjs` writes `obj ${this.drag.obj}` again, which is the
-                           defect exactly as it shipped. MOVES BOTH name clauses —
-                           `theChipCarriesTheFilesName` and `theChipIsTheKernelsOwnWords`.
-  --control no-kernel-name the `name:` field is dropped from `src/kernel/dataobj.mjs`' `win-drag`
-                           post, so the page is sent no name at all. MOVES
-                           `theChipCarriesTheFilesName` ALONE, and HOLDS
-                           `theChipIsTheKernelsOwnWords` — which is the whole reason there are two
-                           name clauses. The second one is the only thing that says the page draws
-                           WHAT IT WAS SENT and invents nothing: a fallback in `winhost.mjs` would
-                           keep the file's name on screen in this world and would turn that clause
-                           red, while the first clause would stay green and the division would be
-                           fiction with every expectation passing.
-  --control undressed-chip `src/wm/aero.mjs`' chip rule gets its `.aero-desktop ` ancestor back, so
-                           it matches nothing: `install()` puts that class on the DESKTOP ELEMENT
-                           and the chip is appended to `document.body`, which makes it that
-                           element's SIBLING. MOVES `theChipIsDressed` ALONE and HOLDS both name
-                           clauses, which is what says the WORDS and the DRESSING are two facts —
-                           the chip shipped with the right words and no plate, and a reader met
-                           system text over a dark wallpaper.
-  --prove-failure          every control, ONE AT A TIME, each scored against its own subset. NOT
-                           all at once, and that is measured: with the first two trees served
-                           together the chip reads `obj 6`, so `obj-id-label` writes words over the
-                           ones `no-kernel-name` removed and `theChipIsUp` comes back GREEN. A
-                           combined world is a third world, not the union of two.
-
-`theChipIsDressed` EXISTS BECAUSE A CONTROL HERE FOUND A SECOND DEFECT, which is the strongest
-argument this file carries for scoring a control rather than declaring one. `--control
-no-kernel-name` was declared to leave `theChipIsUp` alone, on the reasoning that a nameless chip is
-still a small blank pill — `padding: 3px 7px` and a background. It read `{w: 0, h: 0}`. The rule was
-`.aero-desktop .drag-image`, the class is on the DESKTOP ELEMENT, and `#dragBegan` appends the chip
-to `document.body`: the two are SIBLINGS, so the selector had never matched anything and the chip
-was the page's inherited 14 px MONOSPACE text with no plate under it. The selector is scoped by the
-SHEET now, and the same control reads `{w: 14, h: 6}` — so `theChipIsUp` holds in that world and the
-subsets above are what the runs score.
-
-`theChipIsUp` IS A CLAUSE ABOUT SPACE OCCUPIED AND NOT ABOUT LEGIBILITY, and 14x6 is why that is
-worth saying: a chip with no words is a plate a reader will not read anything off. The WORDS are
-`theChipCarriesTheFilesName`'s and the PLATE is `theChipIsDressed`'s. Three clauses because they are
-three facts, and each control above turns a different one of them.
-
-An object with NO path list has NO name (`dragLabel` answers `""`), and the path-less and
-multi-path answers are `bench/m26-dragname/probe.mjs`' eight clauses under plain node, because
-neither is reachable through the product: `startDrag` writes exactly one path and refuses a row with
-no format.
-
-THE RIG IS `bench/m26-desktop/probe.py`'s, IMPORTED AND NOT COPIED — the patched-tree server, the
-settle, the real press/move/release and the prompt typing. That probe drives the same URL for the
-same reason, and a second copy of a COOP/COEP server is a world that differs from the product in a
-way no clause here would see. If an anchor it owns moves, this run says STALE AS A RIG and stops.
 """
 from __future__ import annotations
 
@@ -96,9 +20,6 @@ import probe as m26  # noqa: E402
 #: THE FIXTURE'S NAME. A file created at the prompt, dragged, then removed.
 FIXTURE = "dragme.txt"
 
-#: The two tree patches, as `(path, find, replace)`. One line each, and each restores exactly one
-#: half of the shipped defect. A patch whose `find` is gone raises rather than silently serving the
-#: product, because a control that did not apply is a control that proved nothing.
 PATCHES: dict[str, tuple[str, str, str]] = {
     "obj-id-label": (
         "src/wm/winhost.mjs",
@@ -127,9 +48,6 @@ MOVES: dict[str, set[str]] = {
     "undressed-chip": {"theChipIsDressed"},
 }
 
-#: THE CHIP, AS A READER MEETS IT: the element `WinHost` builds, read out of the DOM mid-gesture.
-#: Its TEXT and not the host's record of it — the record is read separately, and the two being
-#: compared is what `theChipIsTheKernelsOwnWords` asserts.
 CHIP = r"""(() => {
   const el = document.querySelector('[data-drag-image]')
   if (!el) return { present: false }
@@ -157,9 +75,6 @@ BARE_BACKGROUND = "rgba(0, 0, 0, 0)"
 BARE_SHADOW = "none"
 BARE_PADDING = "0px"
 
-#: THE GESTURE, AS THE PAGE'S OWN NUMBERS. `drags` is how many sessions the KERNEL opened, so it is
-#: what says the fixture really had bytes to offer — the precondition the name clauses rest on, and
-#: a desktop is mostly made of rows that have none (`bench/m26-desktop/probe.py` §7b).
 SESSION = r"""(() => {
   const I = globalThis.INDEX
   const h = I && I.host
@@ -278,10 +193,6 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
             # session, and then there is no chip and the name clauses would pass vacuously.
             out["clauses"]["theDragWasPublished"] = (
                 int(session.get("drags") or 0) >= 1 and int(session.get("obj") or 0) > 0)
-            # THE CHIP OCCUPIES SPACE, which is what says the gesture put something on screen. It
-            # is NOT a legibility claim: `--control no-kernel-name` reads `{w: 14, h: 6}`, a plate
-            # with the padding and no words. The words are the next clause's and the plate the one
-            # after.
             out["clauses"]["theChipIsUp"] = bool(
                 chip.get("present") and not chip.get("hidden")
                 and int((chip.get("box") or {}).get("h") or 0) > 0)

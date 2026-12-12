@@ -5,23 +5,6 @@ Round 7c observed, in the kernel's own note:
 
     commit of inode 22 generation 533 over 530 was refused: inode 22: commit moves generation
     534 back to 533
-
-`applyOp`'s only assertion is monotonicity, so for it to fire the compare-and-swap must have
-PASSED over an inode whose generation had moved from 530 to 534. That is only possible if
-`row.mut` had not advanced across that publish — and it cannot have, because `commitOnce` bumps
-the stamp TWO AWAITS after `applyOp`: `await this.journal(op)` and `await this.flushJournal()`
-(the 260 us flush) sit between the generation changing and the counter recording it.
-
-The refused arm destroys the refusing description's own staged bytes under -EIO. This probes the
-OTHER arm, which is silent: a staged commit whose generation is HIGHER passes the same stale CAS,
-is accepted by `applyOp`, and publishes a size computed from a base that moved — reverting an
-append another description had already fsynced.
-
-  appender    writes a DISTINCT value into its own 4-byte slot at the end, fsyncs, and checks the
-              slot back through its own fd. Every acknowledged slot must hold its own value at the
-              end and after a remount.
-  rewriters   two descriptions writing BELOW the published size, so every round stages a copy-up
-              and publishes a size equal to the base it copied.
 """
 import pathlib
 import sys

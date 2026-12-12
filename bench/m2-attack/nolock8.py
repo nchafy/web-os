@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
 """Price the volume lock: remove it from a scratch tree and leave everything else alone.
-
-`withVolume` becomes a pass-through, so `journal`, `flushJournal` and `writeSnapshot` run exactly
-as they did before this round. One line, so the difference between the two trees' proof (a) write
-times is the lock and nothing else.
 """
 import pathlib
 import sys

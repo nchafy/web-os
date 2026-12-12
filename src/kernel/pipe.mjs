@@ -1,8 +1,6 @@
 // Pipes: the buffer is kernel-side (constraint 15), and a dead peer's wake is always the kernel's
 // to send (docs/ABI.md decision 5).
 //
-// THE ASYMMETRY, which is the thing readers get backwards:
-//
 //   a blocked READER whose last writer went  ->  0, meaning EOF. NOT an errno.
 //   a blocked WRITER whose last reader went  ->  -EPIPE, AND SIGPIPE.
 //

@@ -3,14 +3,8 @@
 
 `store.blobListing()` turns an errno from IO_LIST into an EMPTY ARRAY, and `fsck()` tests
 `if (input.blobs)` — `[]` is truthy, so a listing that FAILED is indistinguishable from a blob
-directory that is empty. Every committed blob is then "missing", which is the loudest verdict this
-filesystem has: "intact metadata pointing at torn data", the thing copy-on-write exists to prevent.
 
 The listing fails because `list` does a `getFile()` per name (constraint 33's 0.60 ms) and a
-copy-on-write swing REMOVES the superseded generation's directory entry. Enumerate while a writer
-is swinging and one of those `getFile()` calls lands on a name that has just gone:
-NotFoundError, which iocore correctly notes and converts to an errno — and which the Store then
-discards.
 
 The writer here does nothing exotic: pwrite at offset 0, fsync, in a loop. The page asks for an
 fsck while it runs, which is what constraint 33 says the explicit fsck is FOR.

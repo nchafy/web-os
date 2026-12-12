@@ -4,22 +4,6 @@
     scripts/check_pages.py                  # every www/*.html
     scripts/check_pages.py --prove-failure  # inject a syntax error; the run MUST report it
     scripts/check_pages.py www/m14.html     # one page
-
-WHY THIS EXISTS, and it is a cost rather than a principle. `CLAUDE.md` already names
-`node -e "import('./src/kernel/kernel.mjs')"` as the fast syntax check for a module, and the reason
-it names it is that a duplicate import surfaced in the browser as `worker.onerror` with the message
-`undefined` while node named it at once. The pages had no equivalent: their code is an inline
-`<script type="module">`, which no file-based tool reads.
-
-MEASURED, on the defect that prompted this: a `const` that shadowed a binding 50 lines above it in
-`www/m14.html` took `scripts/check.py --only m14` **420 seconds** to report, as BROKEN with
-`never became true within 420.0s` — correct, honest, and a four-hundred-fold waste, because the
-page threw before it rendered and the harness can only wait for a state that will never arrive.
-This script names the line in about a second.
-
-IT IS NOT A SUBSTITUTE FOR A RUN. `node --check` parses; it does not execute, does not resolve an
-import, and knows nothing about whether the page works. A green run here says only that the page
-can be parsed — which is exactly the class of failure that is most expensive to find any other way.
 """
 from __future__ import annotations
 

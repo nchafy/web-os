@@ -8,29 +8,9 @@
     python3 bench/m25-role/probe.py --prove-failure    # ...and that gate, fired on the plain world
     python3 bench/m25-role/probe.py --headed           # watch it
 
-`MILESTONES.md` §M25 §What is NOT done names this the first thing the next slice must MEASURE
-rather than assume:
-
-    "A `files` process taking `WROLE_DESKTOP` and surfacing END TO END is UNMEASURED. The only
-     reading taken went through `WinHost.handle`, which is the page's half alone — no process asked
-     for that surface and the kernel was not told."
-
-M25's grid survey (`git show 21ccf39:bench/m25-grid/probe.py`, deleted with its subject)
-reached `canvases=1, icon-views=1, icons=5` by posting a `win-surface`
-message to `WinHost.handle` by hand. That is a reading of the PAGE. It could not have caught a
-kernel that refuses the pair, and whether the kernel refuses is the question — so this runs a real
-process on a real kernel and names every refusal separately.
-
 BOTH ORDERS ARE RUN, because §What is owed's two candidate fixes are chosen between by exactly
 that: *"`files` must `setRole` BEFORE `win_surface` or `#role` must test `entry.surface`."* A probe
 that ran one order would answer half the question and look complete.
-
-THE EXPECTED RESULT IS NOT ALL-GREEN, AND `EXPECTED_RED` IS THE ONLY STATEMENT OF WHICH REDS ARE
-EXPECTED. This docstring used to name "clauses 4 through 7", which went stale the moment the fix it
-asked for landed in `src/wm/winhost.mjs` — so a reader following the prose expected four reds and
-would have read the single remaining one as a regression, which is the stale-allowance failure the
-paragraph was itself warning about. Read `EXPECTED_RED`: a red NOT in it is reported as a surprise,
-and a row in it that has gone green is reported as a STALE ALLOWANCE and must be DELETED.
 
 THE GATE ITSELF HAS FOUR BRANCHES AND ALL FOUR HAVE BEEN SEEN TO FIRE, which is the rule that
 applies to a harness as much as to the thing it measures: a branch nobody has watched fail is a
@@ -83,35 +63,15 @@ DOC = "/bench/m25-role/page.html"
 #: `src/abi.mjs`: WROLE_DESKTOP. Spelled once, here, because this file cannot import the ABI.
 WROLE_DESKTOP = 1
 
-#: The clauses this tree is KNOWN to fail, each with the address of what owes it. A red tag that is
-#: not in here is a regression and is reported as one.
 #: Clauses this tree is KNOWN to fail, each with the address of what owes it. A red tag that is
 #: not in here is a regression and is reported as one; a row in here that has gone green is
 #: reported as a STALE ALLOWANCE and must be deleted.
-#:
-#: EMPTY, AND IT HELD TWO ROWS THAT WERE BOTH WRONG FOR THE SAME REASON. Both the two-renderer
-#: defect and an apparent ORDER ASYMMETRY were recorded here. The first was real and is fixed. The
-#: second never existed: this page did not install the shell's stylesheet, so
-#: `.window.is-desktop .window-body`'s `position: absolute; inset: 0` was absent, the body WRAPPED
-#: its canvas instead of filling the frame, and `WinHost.#report` — which reads
-#: `bodyEl.clientHeight` — handed the kernel back the surface size the program had just asked for.
-#: Circular, and a fact about this rig rather than about the product. With the stylesheet installed
-#: BOTH orders receive 756 x 469. The lesson is `bench/m19-hover`'s: a probe can go wrong as a rig
-#: while every number in it is read correctly.
 EXPECTED_RED: dict[str, str] = {}
 
 #: THE CONTROL'S SUBJECT, DECLARED IN ADVANCE AND BY CLAUSE NAME. `--control-no-role` must turn
 #: EXACTLY these and nothing else; a control satisfied by any failure verifies nothing (CLAUDE.md),
 #: so the run scores its own declaration both ways — a subject that HELD is a control that does not
 #: discriminate, and a red OUTSIDE this list is a control that widened.
-#:
-#: THE FIRST SUBJECT WAS THE RENDERER COUNT AND M25 DELETED IT (docs/DECISIONS.md D43). A role no
-#: longer decides what is INSIDE a window, so "no role" changes nothing a reader can see there. What
-#: it still decides is the window's BOX: `Win.boxForState` returns the work area when
-#: `role === WROLE_DESKTOP`, ahead of every state test, and returns null for a `WST_NORMAL` window of
-#: any other role — so `apply()` clamps the box the program asked for instead. The role is the only
-#: difference between a frame that fills the desktop and one that sits where it was created, and a
-#: desktop that does not fill the work area leaves a strip of bare page no icon can be dropped on.
 #:
 #: `files-desktop` IS NOT IN HERE AND ITS WORK-AREA CLAUSE STAYS GREEN UNDER THE CONTROL. The
 #: control is a flag on the FIXTURE's argv and `files --desktop` takes the role itself, so the real
@@ -160,12 +120,6 @@ def clauses(res: dict) -> list[tuple[str, bool, str]]:
             # `${sessionDir}/Desktop` and does not create it; `src/bin/desktop.mjs` is the only
             # program that may (constraint 28's once-only rule), so this world stages the dock
             # ahead of the icons in the order `www/shell.mjs` stages them.
-            #
-            # IT IS A CLAUSE BECAUSE IT WAS A SILENT NOTE AND THE NOTE WAS WRONG. The page waited
-            # on `st.itemLists`, which is the PAGE's counter name and absent from the kernel's
-            # `win-state` — so the predicate was permanently false, the world burned the full 10 s
-            # on every run, recorded "the dock published nothing", and carried on to pass anyway.
-            # Nothing scored it, so nothing said so. `itemPublishes` is the kernel's name.
             add("%s: the dock published its rows before the icons were spawned" % name,
                 (phase.get("dockReadyMs") or -1) >= 0
                 and (phase.get("dockPublishes") or 0) > 0,
@@ -260,14 +214,6 @@ def clauses(res: dict) -> list[tuple[str, bool, str]]:
         # inside, so the canvas must be the survivor: a body holding exactly one renderer that is
         # NOT the canvas it drew into is a program whose pixels went nowhere with nothing refused
         # anywhere, which is worse than two renderers.
-        #
-        # THERE IS NO `else` HERE ANY MORE AND IT WAS DELETED RATHER THAN LEFT UNREACHED. It read
-        # `<world>'s one renderer is the icon view the page owes it` and required
-        # `icon-view=1 canvas=0` for the non-surfacing `role-only` world. That world left the page
-        # when M25 deleted the page-side `IconView` (docs/DECISIONS.md D43), so the branch was both
-        # dead and WRONG if reinstated — no icon view can be built now, so the clause would assert a
-        # renderer that cannot exist. It was also this control's first subject, which is how the
-        # control came to pass and fail over a clause no run scored.
         if surfacing:
             add("%s's one renderer is the canvas the program asked for" % name,
                 sample.get("renderers") == 1 and sample.get("canvasNodes") == 1
@@ -421,15 +367,6 @@ def main(argv: list[str]) -> int:
     stale = [t for t in EXPECTED_RED if t not in reds]
 
     # THE GATE, SCORED AGAINST `SUBJECTS` AND NOTHING ELSE.
-    #
-    # THE REFUSAL BELOW IS LOAD-BEARING AND MUST SURVIVE EVERY REPOINTING OF THIS CONTROL. Both
-    # gates used to test `subject in reds`, and a clause that is ABSENT is not red — so when M25
-    # deleted the renderer the first subject was about (docs/DECISIONS.md D43),
-    # `--control-no-role` printed CONTROL FAILED and `--prove-failure` printed PROOF SUCCEEDED,
-    # each over a clause this probe no longer records. A gate claiming success over a missing
-    # subject is the worst outcome available (CLAUDE.md, harness honesty), so a subject that is not
-    # in the run is a refusal to score and never a verdict.
-    #
     # THE SUBJECT IS THE BOX NOW AND NOT THE RENDERER. `Win.boxForState` returns the work area for
     # `WROLE_DESKTOP` ahead of every state test and null for a normal window, so the role is the
     # only difference between a frame that fills the desktop and one that sits where it was

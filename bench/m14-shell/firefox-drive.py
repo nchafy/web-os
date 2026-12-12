@@ -179,7 +179,6 @@ def main(argv: list[str] | None = None) -> int:
             def apps():
                 return [w["title"] for w in ff.evaluate(STATE)["windows"] if w["role"] != 1]
 
-            # ---- 1. EVERY ICON OPENS SOMETHING ----
             for icon in ff.evaluate(STATE)["icons"]:
                 before = len(apps())
                 ff.dblclick(icon["cx"], icon["cy"])
@@ -191,7 +190,6 @@ def main(argv: list[str] | None = None) -> int:
                 if not opened:
                     bad.append("a double-click on %r opened nothing" % icon["label"])
 
-                # ---- 2. AND THE ICONS ARE STILL REACHABLE ----
                 buried = [r for r in ff.evaluate(UNDER) if not r["reachable"]]
                 if buried:
                     for row in buried:
@@ -199,13 +197,11 @@ def main(argv: list[str] | None = None) -> int:
                     bad.append("after opening %r, %d icon(s) are no longer clickable"
                                % (icon["label"], len(buried)))
 
-            # ---- 4. TWO WINDOWS OF ONE PROGRAM DO NOT SHARE A PIXEL ----
             corners = [(w["x"], w["y"]) for w in ff.evaluate(STATE)["windows"] if w["role"] != 1]
             print("corners  %s" % corners)
             if len(set(corners)) != len(corners):
                 bad.append("two windows opened on the same corner: %s" % corners)
 
-            # ---- 3. A CONSOLE ROW OPENS A TERMINAL THAT RAN IT ----
             for name in ("ls", "cat"):
                 st = ff.evaluate(STATE)
                 if not st["popup"] and st["orb"]:
@@ -223,7 +219,6 @@ def main(argv: list[str] | None = None) -> int:
                 if len(after) <= before:
                     bad.append("the start-menu row %r opened nothing" % row["label"])
                     continue
-                # IT MUST HAVE RUN, not merely opened a bare shell: the command has to be on screen.
                 ran = any(name in text for text in ff.evaluate(SCREENS))
                 print("         ...and a terminal shows %r having run: %s" % (name, ran))
                 if not ran:

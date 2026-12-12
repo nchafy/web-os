@@ -1,11 +1,6 @@
 #!/usr/bin/env python3
 """Add a `twofd` program mode and wire it into proof_c, in the scratch copy only.
-
 The attack: two file descriptions on ONE inode (which constraint 47 exists to permit). fd1 appends
-at the committed size and fsyncs, so the metadata now publishes size0+32. fd2's `d.size` is still
-size0, so fd2's write at offset size0 is AT ITS OWN d.size and takes the append branch — into the
-blob generation the metadata currently points at, with no copy-up. If `copyUps` does not move and
-no new blob name appears, committed bytes were overwritten in place.
 """
 import pathlib
 import sys

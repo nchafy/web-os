@@ -1,54 +1,6 @@
 #!/usr/bin/env python3
 """DOES TAB COMPLETE A PATH AT A REAL PROMPT?
 
-Reported from a real session as `~$ ls Desk` sitting there doing nothing. Measured, Chrome
-headless, 2026-12-10, on the tree as it then stood:
-
-    before   'ls Desk\\t'                      -- Tab was echoed as a literal tab
-    before   'ls Desk\\t\\nls: Desk: ENOENT\\n~$ '  -- ...and ran as a word with a tab in it
-    after    'ls Desktop/'                    -- and Enter lists the Desktop's own entries
-
-WHY NO REGISTERED CHECK SAW IT: nothing in this project had ever typed a Tab at a prompt. The
-cause was that `sh` has no line editor -- it read whole lines out of fd 0 and relied on the pty's
-CANONICAL mode, and `src/kernel/pty.mjs` buffers byte 9 into the pending line as ordinary data. So
-the shell was handed the Tab only after Enter, by which time completion is a command nobody can
-run. The completion POLICY already existed and was already tested under node
-(`shlex.complete`, `bench/m5-sh/probe.mjs`); what was missing was anything that could see a Tab as
-it was typed, which means ICANON off, which means `sh` owning its own echo.
-
-SEVEN CLAUSES AND FOUR CONTROLS, each naming its own subset. TWO OF THE CLAUSES ARE DEFECTS THIS
-PROBE FOUND IN THE CHANGE IT WAS WRITTEN FOR, which is the only reason they are here:
-
-    `theTypeAheadLinesAllRan`     a raw `read` is NOT one line. The first editor returned at the
-                                  first newline and let the rest of the buffer fall on the floor,
-                                  so `echo a1\\necho a2\\necho a3\\n` typed as one burst ran a1 and
-                                  a2 and NEVER RAN a3 -- with every character of a3 on screen,
-                                  which is the worst available picture.
-    `theTypedLineCommitsOnEof`    the canonical discipline DELIVERS a typed line on ^D
-                                  (`src/kernel/pty.mjs`'s VEOF branch calls `#commitLine`). The
-                                  first editor ignored it, so `echo dee` ^D `echo after` ran
-                                  `echo deeecho after`.
-
-THE CONTROLS:
-
-    --control no-raw-mode   `sh.edit` forced false, so the shell never takes the terminal. This is
-                            the tree as it shipped. MUST move the three completion clauses AND
-                            `theTypedLineCommitsOnEof` -- see that row's note; the cooked path
-                            delivers a ^D-terminated line with no newline and the buffered loop
-                            never runs it. MUST HOLD `theTypedTextIsOnScreen`, which is the
-                            positive control for the whole rig: in that world the DISCIPLINE
-                            echoes, so a run that lost the text lost the terminal and is not
-                            measuring completion at all.
-    --control no-restore    the `finally` that hands the terminal back is removed. MUST move
-                            `theChildGetsACookedTerminal` and ONLY that one. It is the defect this
-                            change had to be designed against rather than discover: a termios
-                            belongs to the PTY, so a shell that spawned anything with ICANON off
-                            would hand every program after it a terminal with no line discipline.
-    --control drop-type-ahead        the buffer past the newline is discarded. MUST move
-                                     `theTypeAheadLinesAllRan` and ONLY that one.
-    --control eof-drops-a-typed-line ^D on a typed line does nothing. MUST move
-                                     `theTypedLineCommitsOnEof` and ONLY that one.
-
 HOW THE CHILD CLAUSE READS. `cat` echoes what it reads. In cooked mode the discipline echoes `hi`
 as it is typed AND `cat` prints it back, so `hi` appears TWICE; with raw mode leaked, `cat` is fed
 one byte per read and prints each once, so it appears ONCE. That is the whole distinction, and it
@@ -58,9 +10,6 @@ needs no `stty` -- which this ABI does not have.
 produces no screen change and no later command runs. MEASURED ON BOTH TREES -- HEAD's
 `src/bin/sh.mjs`, served in place, wedges identically -- so it is a standing defect and not this
 change's, and nothing after this step would be measuring anything.
-
-Reuses `bench/m26-desktop/probe.py`'s server, driver and screen reader, so neither the COOP/COEP
-headers nor the CDP connect sequence is written a second time here.
 """
 import sys
 import time
@@ -81,12 +30,6 @@ CONTROLS = {
         "src/bin/sh.mjs",
         "  sh.edit = sh.tty >= 0;\n",
         "  sh.edit = false;\n",
-        # THE FOURTH ENTRY IS NOT COLLATERAL AND WAS NOT PREDICTED. In cooked mode the discipline's
-        # VEOF branch DELIVERS a typed line, but it delivers it with NO TRAILING NEWLINE -- and the
-        # buffered read loop runs a line only when it finds one, so the bytes sit in `rest` and
-        # `echo dee` never runs. That is a standing defect of the cooked path, reachable through
-        # this control and no longer reachable at a terminal. Declared rather than tolerated: a
-        # control whose subset is guessed is a control that cannot fail.
         ("theLineCompleted", "theTabLeftNoLiteralTab", "theCompletedWordIsARealPath",
          "theTypedLineCommitsOnEof"),
     ),
@@ -96,16 +39,12 @@ CONTROLS = {
         "    void had;\n",
         ("theChildGetsACookedTerminal",),
     ),
-    # A RAW READ IS NOT ONE LINE, and this is the world where the rest of the buffer falls on the
-    # floor. It is the shape the editor was FIRST WRITTEN IN and the defect this probe caught.
     "drop-type-ahead": (
         "src/bin/sh.mjs",
         "    sh.pending = from < bytes.length ? bytes.slice(from) : null;\n",
         "    sh.pending = null;\n",
         ("theTypeAheadLinesAllRan",),
     ),
-    # ...and the world where ^D on a TYPED line does nothing, which is what the editor did until
-    # the canonical discipline's own VEOF branch was read properly.
     "eof-drops-a-typed-line": (
         "src/bin/sh.mjs",
         "      if (!text) return { eof: true };\n",

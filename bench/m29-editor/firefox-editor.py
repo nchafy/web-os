@@ -6,13 +6,6 @@
     python3 bench/m29-editor/firefox-editor.py --headed
     python3 bench/m29-editor/firefox-editor.py --prove-failure
 
-WHY THIS FILE EXISTS. CLAUDE.md makes a second engine a condition of reporting a milestone done and
-records the bill for skipping it: M4a shipped a window that could not be dragged in Firefox, M6
-shipped a policy under which no process started there, M11 and M12 each failed on an engine whose
-feature was fine because a geometry was derived from a CONSTANT measured at dpr 2, and M17's bare URL
-threw in BOTH engines while the `?proofs=1` suite stayed green. Five milestones, every Chrome
-expectation green each time, every one found by a human opening the page.
-
 WHAT MAKES THIS MILESTONE THE LIKELIEST REPEAT, AND IT IS NOT THE EDITING. The caret's x is a sum of
 advances out of `/dev/advance`, and that table is indexed in SURFACE px — so the row that prices the
 run is `round(TEXT_PX * dpr)`, which is 24 in Chrome here and 12 in Firefox (constraint 264). A caret
@@ -84,11 +77,6 @@ DOC_SOURCE = REPO / "src" / "doc" / "editor.txt"
 #: EMPTY line — it costs a run and draws nothing — and `src/doc/editor.txt`'s second line is blank,
 #: so drawn run 1 is document line 3. The first version of the clause below asserted `ln === 2` and
 #: went red over a click that had worked perfectly: measured `Ln 3, Col 2`.
-#:
-#: SO THE CLAUSE IS ON THE TEXT AND NOT ON THE NUMBER, which is the stronger statement anyway: the
-#: caret landed on the line whose GLYPHS were under the pointer. The driver has the file's lines off
-#: disk and the page publishes the drawn ones, so the two can be joined without either side
-#: restating the other's geometry.
 CLICK_AT = 1
 
 #: What is typed into the line the click reached. Short, and nothing a `.txt` of key bindings holds
@@ -211,19 +199,16 @@ def main(argv=None) -> int:
                  json.dumps(opened.get("thumbs", {}).get("h")),
                  json.dumps(opened.get("tracks"))))
 
-        # ---- 1. the product's own path ------------------------------------------------------
         clauses["theDesktopReachedLiveWithTheEditorDrawing"] = (
             live.get("phase") == "live" and not live.get("why")
             and int(opened.get("batches") or 0) > 0
             and bool(opened.get("clip")))
 
-        # ---- 2. it opens at the top ---------------------------------------------------------
         drawn = opened.get("lines") or []
         clauses["theFileOpensAtTheTop"] = (
             bool(drawn) and drawn[0] == first_line
             and opened.get("ln") == 1 and opened.get("col") == 1)
 
-        # ---- 3. both bars, both short -------------------------------------------------------
         vt = (opened.get("thumbs") or {}).get("v")
         ht = (opened.get("thumbs") or {}).get("h")
         tracks = opened.get("tracks") or {}
@@ -232,7 +217,6 @@ def main(argv=None) -> int:
             and vt["h"] < float(tracks.get("v") or 0) - 1
             and ht["w"] < float(tracks.get("h") or 0) - 1)
 
-        # ---- 4. a real click places the caret ------------------------------------------------
         # NOT THE FIRST DRAWN LINE, so "it found the line" is not satisfied by the line the caret
         # was already on. `aimAt('line', n)` is four CSS px into that run's own box, which is past
         # column 1 at every ratio — the page computes it, so this script needs no cell.
@@ -254,7 +238,6 @@ def main(argv=None) -> int:
             aimed_text is not None and caret_line == aimed_text
             and (placed.get("col") or 0) > 1)
 
-        # ---- 5. a real arrow moves it by one -------------------------------------------------
         fx.press("ArrowRight")
         stepped = settled(fx)
         report["arrow"] = stepped
@@ -263,7 +246,6 @@ def main(argv=None) -> int:
             stepped.get("ln") == placed.get("ln")
             and (stepped.get("col") or 0) == (placed.get("col") or 0) + 1)
 
-        # ---- 6. real typing changes that line and no other -----------------------------------
         before_lines = list(stepped.get("lines") or [])
         for ch in TYPED:
             fx.press(ch)
@@ -275,7 +257,6 @@ def main(argv=None) -> int:
         clauses["realTypingChangedThatLineAndNoOther"] = (
             changed == [1] and TYPED in (after_lines[1] if len(after_lines) > 1 else ""))
 
-        # ---- 7. a real wheel scrolls ---------------------------------------------------------
         # CSS PX, which is BiDi's own unit for `scroll` where CDP's is device px (constraint 297).
         # The clause is WHICH LINE IS FIRST and not a distance, so it needs no ratio either way.
         mid = aim(fx, "viewport")
@@ -287,7 +268,6 @@ def main(argv=None) -> int:
             bool(scrolled.get("lines"))
             and scrolled["lines"][0] != first_line)
 
-        # ---- 8. a real drag of the vertical thumb --------------------------------------------
         # BACK TO THE TOP FIRST, so the drag has somewhere to go and the reading is a direction.
         fx.wheel(mid["x"], mid["y"], -WHEEL_CSS * 8)
         atTop = settled(fx)
@@ -308,7 +288,6 @@ def main(argv=None) -> int:
         clauses["andTheThumbCameDownWithIt"] = (
             bool(v0) and bool(v1) and v1["y"] > v0["y"])
 
-        # ---- 9. a real drag of the horizontal thumb: the "side to side" half ------------------
         hBefore = settled(fx)
         hFrom = aim(fx, "hthumb")
         hPush = (hBefore.get("tracks") or {}).get("h", 0) / (hBefore.get("scale") or 1) / 4

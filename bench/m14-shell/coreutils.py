@@ -4,12 +4,6 @@
     python3 bench/m14-shell/coreutils.py            # the gate
     python3 bench/m14-shell/coreutils.py --headed    # ...in a window
 
-WHY THIS SHAPE. These programs are the one part of the system whose whole observable behaviour is
-TEXT, so the honest test is to type a command and assert what came back — and to do it through a
-pty, a line discipline and a real shell, because that is the path a reader uses. A unit test over
-`mkdir` would not have caught `mkdir: command not found`, which is what was actually wrong: the
-program did not exist, and the manifest is what makes one exist.
-
 EVERY CASE CARRIES ITS OWN NEGATIVE HALF. `mkdir` is checked by `ls` seeing the directory AND by
 `mkdir` on the same name failing; `rm -r` by the tree going AND by `rmdir` having refused it first.
 A row that only asserts the happy path passes for a program that prints a success it did not have.
@@ -42,7 +36,6 @@ SCREEN = "(document.querySelector('.terminal') || {}).textContent || ''"
 
 #: (command, [substrings that must appear], [substrings that must NOT])
 CASES = [
-    # ---- mkdir, and the refusal that proves it really made one ----
     ("mkdir /tmp/one", [], ["not found", "mkdir:"]),
     ("ls /tmp", ["one"], []),
     # THE ERRNO BY NAME, which is what `std.complainErrno` prints and what this project asserts
@@ -52,44 +45,36 @@ CASES = [
     ("mkdir -p /tmp/a/b/c", [], ["mkdir:"]),
     ("ls /tmp/a/b", ["c"], []),
 
-    # ---- touch, and a file that is a file ----
     ("touch /tmp/one/hello.txt", [], ["touch:"]),
     ("ls /tmp/one", ["hello.txt"], []),
     ("stat /tmp/one/hello.txt", ["regular file", "Size: 0"], []),
     ("stat /tmp/one", ["directory"], []),
 
-    # ---- writing, then reading it back ----
     ("echo hello > /tmp/one/hello.txt", [], ["sh:"]),
     ("cat /tmp/one/hello.txt", ["hello"], []),
     ("wc -l /tmp/one/hello.txt", ["1"], []),
 
-    # ---- cp, and that the copy has the same bytes ----
     ("cp /tmp/one/hello.txt /tmp/one/copy.txt", [], ["cp:"]),
     ("cat /tmp/one/copy.txt", ["hello"], []),
 
-    # ---- mv, and that the old name is gone ----
     ("mv /tmp/one/copy.txt /tmp/one/moved.txt", [], ["mv:"]),
     ("ls /tmp/one", ["moved.txt"], ["copy.txt"]),
     ("cat /tmp/one/copy.txt", ["ENOENT"], []),
 
-    # ---- rmdir refuses a full directory; rm -r does it ----
     ("rmdir /tmp/one", ["not empty"], []),
     ("rm /tmp/one", ["use -r"], []),
     ("rm -r /tmp/one", [], ["rm:"]),
     ("ls /tmp", [], ["one"]),
     ("rmdir /tmp/a/b/c", [], ["rmdir:"]),
 
-    # ---- rm -f is quiet about absence and only about absence ----
     ("rm /tmp/nothing-here", ["ENOENT"], []),
     ("rm -f /tmp/nothing-here", [], ["rm:"]),
 
-    # ---- pwd follows cd, which is what proves the cwd crossed spawn ----
     ("cd /usr/bin", [], ["sh:"]),
     ("pwd", ["/usr/bin"], []),
     ("cd /", [], ["sh:"]),
     ("pwd", ["/"], []),
 
-    # ---- the text tools, over a pipeline so the pipe is exercised too ----
     ("df -h", ["Filesystem", "Use%"], []),
     ("ls /usr/bin | sort | tail -3", ["yes"], []),
     ("ls /usr/bin | wc -l", [], ["wc:"]),
@@ -101,11 +86,6 @@ CASES = [
     ("sort -u /tmp/s.txt | wc -l", ["2"], []),
 
     # ---- /dev/null TAKES A WRITE, AND IT IS THE ONLY ROW OF /dev THAT DOES ----
-    #
-    # `cmd > /dev/null` is the most-used redirection a shell has and it answered EROFS: `/dev` is a
-    # generated mount and every row of it refused a write-open. Found while writing a task-manager
-    # gate that needed a deliberately busy process — `yes > /dev/null &` failed at the open, so
-    # there was no busy process and the column under test had nothing in it.
     ("echo hi > /dev/null", [], ["EROFS", "sh:"]),
     ("echo $?", ["0"], []),
     # AND THE EXCEPTION IS EXACTLY ONE ROW: `/dev/trace` is still read-only, which is what makes

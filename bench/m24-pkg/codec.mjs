@@ -11,10 +11,6 @@
 //      the one a reader cannot see.
 //   2  EVERY REFUSAL, SEPARATELY AND BY NAME. A single "it refused" passes for a parser that
 //      refused for the wrong reason, which is the rule M3's `truncate` was caught by.
-//
-// AND THE REAL TEST IS NOT HERE. `bench/m24-pkg/crosscheck.sh` hands the written archive to the
-// system's own `ar` and `tar`; if those can list it, the claim holds. This file is the half that
-// runs with no external tool.
 
 import {
   readAr, writeAr, readTar, writeTar, readDeb, writeDeb,
@@ -52,7 +48,6 @@ const FILES = [
 ];
 
 function main(control) {
-  /* ---- ar ---------------------------------------------------------------------------------- */
   const ar = writeAr([
     { name: "a", mode: 0o644, bytes: ENC.encode("one") },        // ODD length: the pad byte
     { name: "b", mode: 0o755, bytes: ENC.encode("four") },       // even: no pad
@@ -85,7 +80,6 @@ function main(control) {
   add("ar refuses a non-Uint8Array", refusal(() => readAr("string")) === "ENOTBYTES",
       refusal(() => readAr("string")));
 
-  /* ---- ustar ------------------------------------------------------------------------------- */
   const tar = writeTar([
     { name: "dir", mode: 0o755, type: TAR_DIR },
     { name: "dir/f", mode: 0o600, bytes: ENC.encode("x".repeat(513)) },  // spans two blocks
@@ -118,7 +112,6 @@ function main(control) {
     return refusal(() => readTar(bad)) === "ENOTUSTAR";
   })(), "a non-ustar magic with a correct checksum");
 
-  /* ---- the control stanza ------------------------------------------------------------------ */
   const ctl = parseControl(formatControl(CONTROL));
   add("a control stanza round-trips", ctl.Package === "hello" && ctl.Version === "1.0-1",
       `Package=${ctl.Package} Version=${ctl.Version}`);
@@ -135,7 +128,6 @@ function main(control) {
       parseStanzas("Package: a\nVersion: 1\n\nPackage: b\nVersion: 2\n").length === 2,
       "two stanzas");
 
-  /* ---- the whole package ------------------------------------------------------------------- */
   const files = control
     ? FILES.map((f) => ({ ...f, mode: 0o644 }))   // the control strips the execute bit
     : FILES;

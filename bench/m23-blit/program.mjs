@@ -1,10 +1,5 @@
 // M23's owed measurement, process side: CAN A PROCESS DECODE A PNG?
 //
-// `docs/PLAN-SHELL.md` §M23 "If the assumption is wrong" asserts that "a locked-down realm has no
-// `createImageBitmap` (src/libos/lockdown.mjs)". `createImageBitmap` is NOT in that file's
-// `TARGETS`, so the assertion is false and the page checks that against the single source of truth
-// rather than restating the list. This program answers the question the row did not ask:
-//
 //   A BINDING BEING PRESENT IS NOT A BINDING BEING USABLE. `createImageBitmap` is ASYNC, and
 //   constraint 219 is the precedent: M8 measured that a transferred `OffscreenCanvas` reaches a
 //   process only when the program AWAITS a macrotask — never while it spins and never while it is
@@ -13,23 +8,6 @@
 //
 // So the three phases are a process's three possible states, and each gets its OWN promise: a
 // phase reusing an earlier phase's promise would score a settle the earlier phase caused.
-//
-//   park     a fresh decode, then `nanosleep` — the process is in Atomics.wait inside a syscall
-//   spin     a fresh decode, then a synchronous busy loop — the stack never empties
-//   await    a fresh decode, then `await` — the one state M8 found a transfer arriving in
-//
-// And a settle is not a thumbnail. `PIXELS` closes the gap: an `ImageBitmap` cannot leave a process
-// (constraint 15 — a process holds only integers, and there is no transfer out), so the only route
-// to `DL_BLIT` is pixels read back as bytes. That is a second platform call — `OffscreenCanvas` and
-// `getImageData` — and a second thing that may or may not survive the realm strip and the process
-// realm's `default-src 'none'` policy. Measured against `/usr/share/logo.rgba`, which is the SAME
-// IMAGE as `/usr/share/logo.png` already stored as a `DOBJ_BITMAP` payload, so the comparison is
-// against this repo's own bytes and not against the decoder's own opinion.
-//
-// TWO CONTROLS RUN IN EVERY RUN, through the same watchdog as the subject: a promise that settles
-// at once must read `settled`, and one that never settles must read `unsettled`. A harness that
-// cannot tell those apart has measured nothing, and `--control-never` substitutes the second one
-// FOR THE SUBJECT so the verdict itself flips from the command line.
 
 import { BITMAP_HEADER, MAX_INLINE, decodeBitmap } from "/src/abi.mjs";
 
@@ -100,11 +78,6 @@ async function watch(h) {
 
 /**
  * HOW MANY MACROTASK TURNS A SETTLE COSTS, counted from here. -1 when `cap` turns were not enough.
- *
- * It is the figure that tells a blocked phase apart from a slow decoder, and the first run of this
- * probe needed it: one `await sleep(0)` after a 400 ms park was NOT enough, so a reading of
- * "one turn and it is there" would have been wrong. A design that wanted to fold a decode into a
- * syscall reply would need the answer to be zero.
  */
 async function turnsUntil(row, cap = 64) {
   for (let turns = 0; turns <= cap; turns += 1) {
@@ -363,7 +336,6 @@ export async function run(env) {
   } else {
     r.pixels = { skipped: `the awaited phase read ${r.awaited.verdict}` };
   }
-  // Every bitmap this run made, released, and a refusal RECORDED rather than swallowed.
   for (const h of [cold, parked, spun]) {
     const v = h.row.value;
     delete h.row.value;

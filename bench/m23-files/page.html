@@ -29,15 +29,6 @@
  *   R31  the search field is reached by Ctrl+F or by a press in the strip, neither of which any
  *        registered page performs.
  *
- * So this page exists to make those four assertable, as a measurement that PRECEDES M23's own
- * registered check rather than standing in for one — which is the shape `bench/m16-resize/probe.py`
- * has, and its header says the same thing.
- *
- * IT BOOTS A REAL KERNEL AND A REAL `WinHost`, because every one of the four questions is about a
- * display list that crossed the syscall channel and a pixel the page's own renderer drew. A double
- * would answer a different question: `Surface.replay` is the only place a `DL_BLIT` becomes a
- * drawing call, and the kernel's `win_draw` is the only place a blit's data-object fd is resolved.
- *
  * `?view=ID` and `?argv=…` ARE THE CONTROLS' ROUTE. Every world this page measures is reached by a
  * flag on the program, never by a source edit — `--no-thumbs` and `--thumb-no-fallback` are
  * `src/bin/files.mjs`'s own and are documented in its header.
@@ -123,8 +114,6 @@ async function repainted (entry, ms = 8000) {
   return (await until(() => (BATCHES.get(entry.id) || 0) > was, ms)) >= 0
 }
 
-/* ---- WHAT THIS PAGE CAN SEE OF ONE `files` WINDOW ---------------------------------------- */
-
 /** The text runs of the last batch, in order, with where each sits relative to the clip. */
 function textRuns (ops) {
   const runs = []
@@ -160,8 +149,6 @@ const clipOf = (ops) => {
   const c = ops.find((o) => o.op === DL_CLIP)
   return c ? { x: c.a0, y: c.a1, w: c.a2, h: c.a3 } : null
 }
-
-/* ---- the boot --------------------------------------------------------------------------- */
 
 if (self.crossOriginIsolated !== true || typeof SharedArrayBuffer !== 'function') {
   globalThis.M23F.state = 'aborted'
@@ -246,8 +233,6 @@ async function main () {
       corner: entry.surface.pixel(b.x + 2, b.y + 2),
       edge: entry.surface.pixel(b.x + 10, b.y + 10),
     }))
-
-    /* ---- THE GESTURES, DRIVEN AS REAL INPUT WHERE A GESTURE IS THE SUBJECT ---------------- */
 
     /**
      * A SYNTHETIC POINTER IS ALL THIS PAGE CLAIMS. `Input.dispatchMouseEvent` is the driver's and

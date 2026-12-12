@@ -4,12 +4,6 @@
     python3 bench/m6-realm/controls.py
     python3 bench/m6-realm/controls.py --only no-verify
 
-`scripts/check.py --negative no-lockdown` and `--negative no-csp` prove the two halves of M6 in a
-browser. They cannot reach the lockdown's own refusal: every target on Chrome 157 is configurable,
-so `lockdown()` never throws there and the branch that refuses to evaluate program text has no
-caller. `bench/m6-realm/probe.mjs` reaches it with a double; THIS file proves that probe is
-coupled to its subject, which inversion alone cannot (an assertion over a constant still fires).
-
 Each mutation patches `src/libos/lockdown.mjs` in place, runs the probe, and restores the file —
 the same discipline as `bench/m5-exec/controls.py`. SCORED ON WHICH CHECKS MOVE, never on
 pass/fail: a mutation satisfied by any failure verifies nothing about its own subject. The file is
@@ -29,9 +23,6 @@ SUBJECT = REPO / "src" / "libos" / "lockdown.mjs"
 PROBE = REPO / "bench" / "m6-realm" / "probe.mjs"
 
 #: name -> (what it does, the needle, its replacement, the checks it must move).
-#:
-#: THE MOVED SET IS THE DECLARATION. A mutation whose set is empty, or which moves a check outside
-#: it, fails this harness even though the probe "noticed something".
 MUTATIONS = {
     "shallow": dict(
         why="`removeDeep` deletes only an OWN property, which is what the obvious one-line "
@@ -82,9 +73,6 @@ MUTATIONS = {
             "an absent binding is reported absent",
             "and is not counted as stripped",
             "a second lockdown reports everything absent and strips nothing",
-            # The empty-scope section asserts the same property from the other end - every row in
-            # a realm with nothing in it is absent - so it is the same subject and is DECLARED
-            # rather than excused. The harness refused the control until it was.
             "and every row in that realm is reported absent",
         ),
     ),
@@ -133,8 +121,6 @@ def main(argv=None) -> int:
                 return 2
             spec = MUTATIONS[name]
             if spec["needle"] not in original:
-                # A MUTATION THAT DID NOT APPLY MUST SAY SO. Silently running the unmutated file
-                # and reporting "nothing moved" would read as a subject that is not covered.
                 problems.append("%s: its needle is not in the subject any more, so the mutation "
                                 "was never applied. The anchor moved; re-point it." % name)
                 print("%s: NEEDLE NOT FOUND - not applied" % name)

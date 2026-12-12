@@ -5,13 +5,6 @@
     python3 bench/m23-files/firefox-files.py --headed
     python3 bench/m23-files/firefox-files.py --prove-failure
 
-WHY THIS FILE EXISTS. CLAUDE.md makes a second engine a condition of reporting a milestone done and
-records the bill for skipping it: M4a shipped a window that could not be dragged in Firefox, M6
-shipped a policy under which no process started there, and M11 and M12 each failed on an engine
-whose feature was fine because a geometry was derived from a constant measured at dpr 2. Four
-milestones, every Chrome expectation green each time, every one found by a human opening the page.
-M17's bare URL was the fifth.
-
 WHAT MAKES M23 THE LIKELIEST REPEAT OF THAT BILL. Everything this slice added is a CONTROL IN A
 BAND, and two of its three bands are new:
 

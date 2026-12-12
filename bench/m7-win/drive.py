@@ -9,17 +9,6 @@ THE FAST LOOP FOR A WINDOW MILESTONE. `scripts/check.py --only m7` is the gate a
 this prints the page's own log and its evidence, which is what a defect is diagnosed from. It is
 NOT a check: it scores nothing and asserts nothing, and it says so in its exit code — 0 whenever
 the page reached a terminal state, whatever that state was.
-
-`--live` OPENS A WINDOW AND WAITS FOR YOU TO CLOSE IT. It did neither, and both were reported: this
-script took `cdp.Browser()` at its default, which is HEADLESS, so the command CLAUDE.md advertises
-as "the Windows 7 desktop, in a real Chrome, left open to type into" opened no window at all — and
-then span for 300 s waiting for a terminal state the live page never reaches. A session that exists
-to be used ends when the person using it closes it.
-
-THE SERVER IS BOUND HERE, ON A PORT THE OS PICKS. It used to spawn `scripts/serve.py --port 8711`
-with both streams sent to DEVNULL, which meant a port already in use arrived as a blank page with
-no message — and 8711 appeared in no document while `scripts/serve.py` on its own serves 8000, so
-the two numbers read as a contradiction. An ephemeral port cannot collide and is printed.
 """
 
 from __future__ import annotations

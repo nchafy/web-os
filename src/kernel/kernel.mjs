@@ -138,11 +138,6 @@ let homeReport = null;
  * `LEGACY_DEST` is never migrated (constraint 28), so a returning reader has two trees and this
  * field is the only thing that says so.
  *
- * A THIRD FIELD AND NOT A KEY INSIDE `seed`, for the reason `home` is a second one: the seed runs
- * once per volume, the home is ensured on every writable boot, and this is a READ taken on every
- * writable boot that reports a tree NEITHER of them made. Folding it in would make "nothing was
- * copied" and "there is an older tree here" one sentence.
- *
  * NEVER NULL once the mount table has been built, and `present: false` with an empty `why` is the
  * common case — a fresh volume has no `/Users` at all, and the page must then say nothing.
  */
@@ -472,7 +467,6 @@ function onSyscallNoDepth(p, posted) {
   if (r !== PENDING) finish(p, r);
   const spent = now() - tIn;
   kServiceMs += spent;
-  // PER PROCESS AS WELL AS GLOBALLY: the same measurement, attributed. See `Slot.serviceMs`.
   p.serviceMs += spent;
   kCalls += 1;
 }
@@ -503,7 +497,6 @@ function onSyscallNoSigpend(p, posted) {
   if (r !== PENDING) finish(p, r);
   const spent = now() - tIn;
   kServiceMs += spent;
-  // PER PROCESS AS WELL AS GLOBALLY: the same measurement, attributed. See `Slot.serviceMs`.
   p.serviceMs += spent;
   kCalls += 1;
 }
@@ -655,10 +648,6 @@ function spawn(image, programCfg, index = 0, parent = null) {
      * diverge: `new Map(parent.env)` is where that happens, and passing `parent.env` itself would
      * make a child's `export` visible to its parent — which no shell does, and which would turn
      * every spawned program into a way to edit the shell that started it.
-     *
-     * IT IS WHY THE SPAWN RECORD NEEDED NO NEW FIELD. The kernel already knows the parent, so the
-     * inheritance is a kernel-side copy rather than an `envp` array a process encodes, which also
-     * means a process cannot hand its child an environment it was not itself allowed to hold.
      *
      * `envShared` is M27's negative control and the one thing that makes the clause above
      * assertable: with it the child gets the parent's map ITSELF, so clauses 2, 3 and 4 of
@@ -1041,10 +1030,6 @@ function fsState() {
     // that was refused are the same boot from outside, and only one of them is constraint 28
     // working (D40).
     seed: seedReport,
-    // AND WHETHER THE HOME DIRECTORY IS THERE. A separate field from `seed` because it is a
-    // separate act: the seed COPIES and runs once per volume, this one only ensures a NAME and runs
-    // on every writable boot. Folding it into the seed's report would make "nothing was copied" and
-    // "there is nowhere to open" one sentence, and they are the states a reader has to tell apart.
     home: homeReport,
     // AND WHETHER A TREE IS STILL AT `LEGACY_DEST`. A READ, taken on every writable boot and acted
     // on by nothing: the move is `src/bin/oldhome.mjs`'s and it is the owner's to run (constraint
@@ -1280,7 +1265,6 @@ function parkParent(parent, askedPid) {
  *  (target < 0) or self (target === pid). Returns 0 or -errno. */
 function deliverSignal(caller, target, sig) {
   if (target === 0) {
-    // Whole process group of caller.
     for (const m of table.pgidMembers(caller.pgid)) raiseOne(m, sig);
     return 0;
   }
@@ -1308,7 +1292,6 @@ function raiseOne(slot, sig) {
   const disp = slot.sigDisp.get(sig) ?? SIG_DFL;
   if (disp === SIG_IGN) return;
   if (disp === SIG_DFL) {
-    // The POSIX default disposition, as data — see FATAL_DEFAULT.
     if (FATAL_DEFAULT.has(sig)) {
       reap(slot, STAT_KILLED, sig);
       return;
@@ -1504,7 +1487,6 @@ async function handle(m) {
        * below when there is a volume to copy into. */
       seedReport = { ran: false, why: "the volume did not mount, so there is nothing to seed",
         dest: null };
-      // The same rule, for the same reason: `home: null` reads as "no information".
       homeReport = { dir: null, made: false, existed: false, xdg: [],
         why: "the volume did not mount, so there is nowhere to make a home" };
       // The same rule once more. `present: false` here means "not asked" rather than "absent",
@@ -1556,11 +1538,6 @@ async function handle(m) {
          *                 root volume the path WITH the `..` intact, deliberately, because it is
          *                 the only filesystem that resolves `..` against a real parent. So the
          *                 volume resolves `/usr/..` and answers ENOENT on `/usr`.
-         *
-         * Making the directory answers both at once: the mount table stops being a second,
-         * invisible namespace. Done HERE and not in a fresh volume's image, because a volume that
-         * predates a mountpoint still needs one and constraint 28 forbids reseeding it. Mode 0o555:
-         * a mountpoint is not a place to put files.
          *
          * A READ-ONLY VOLUME CANNOT BE GIVEN ONE, so the mount still happens and the gap is
          * REPORTED rather than silently tolerated (constraint 238).
@@ -1614,10 +1591,6 @@ async function handle(m) {
          * WHAT IT DOES NOT BUY, STATED: `rename` and `link` answer -EXDEV through a crossing, so
          * `mv /bin/x y` is refused where the narrower EROFS would be the better reason. That is
          * already true of every absolute symlink into `/usr` and is not this link's own cost.
-         *
-         * DATA, AND IN THIS FILE BESIDE THE MOUNTPOINT LOOP, because these are the same act: a
-         * name on the volume beneath the mount table so that what resolves is also what `ls /`
-         * shows (constraint 238).
          */
         const ROOT_DIRS = [{ path: "/var", mode: 0o755 }];
         const ROOT_LINKS = [{ at: "/bin", to: "/usr/bin" }];
@@ -1774,15 +1747,6 @@ async function handle(m) {
         /* THE SESSION'S WRITABLE COPY OF THE READ-ONLY BASE (D40). Last in the mount table's
          * block, because it needs `/usr` mounted to read and the volume's root to write.
          *
-         * SYNCHRONOUS AT BOOT, decided on the measurement and not on taste. The whole copy is
-         * 131-164 ms without a per-file fsync (`bench/m19a-seed/probe.py`, headless Chrome 158),
-         * which is roughly a boot's budget again — but it is paid ONCE PER VOLUME and never again,
-         * because a volume that exists is never re-copied. Deferred, it would cost the same
-         * milliseconds and add a race no process can resolve: there is no change notification in
-         * this system, so a `files` that listed the tree before the copy finished has no way to
-         * learn it moved, and the first thing a reader does on a first boot is open the file
-         * manager. One slow first boot beats a tree that fills in under the reader's hands.
-         *
          * BEFORE ANY PROCESS EXISTS, which is also why it can hold no lock and race nothing: the
          * first process is created by a `spawn` message, and this runs inside `boot`.
          *
@@ -1882,7 +1846,6 @@ async function handle(m) {
         // The window table, and the one post the window calls make: `win_create` and `win_set`
         // tell the page to build or change a frame. A getter for the reason the mount table is one.
         get wins() { return WINDOWS; },
-        // The data-object table, a getter for the same reason.
         get data() { return DATA; },
         post,
       });
@@ -1904,10 +1867,6 @@ async function handle(m) {
       // reply (constraint 160).
       WINDOWS = new WinMgr();
       installWins(WINDOWS);
-      /* `wins` is a GETTER for the reason the mount table is one: the window table is built
-       * on the line above and a captured value would be whatever existed at install time. The
-       * window manager calls back the other way through `windowGone`, so an uncollected drop is
-       * released where the window's other resources are. */
       installDataKernel({ post, now, wins: () => WINDOWS });
       DATA = new DataMgr();
       installData(DATA);
@@ -2169,32 +2128,12 @@ async function handle(m) {
     case "win-gone":
     case "win-raise":
     case "win-state":
-    /* THE DRAG'S TWO PAGE REPORTS AND ITS ONE QUERY. THEY ARE THE PAGE'S AND NOBODY ELSE'S, for the
-     * reason the four above are: a process's messages arrive on its own MessagePort, so a process
-     * cannot report a drop over another process's window. What the page sends is WHERE THE POINTER
-     * IS; which window may receive a drop is the kernel's (constraint 243). */
     case "drag-at":
     case "drag-drop":
     case "data-state":
-    /* A FILE FROM OUTSIDE THE OS, and it belongs in this list for the reason all of them do: a
-     * process's messages arrive on its own MessagePort, so only the PAGE can send this — and only
-     * the page holds a `File` at all (constraint 15). What it sends is BYTES and where the pointer
-     * was; which window may receive them, and what object carries them, stay the kernel's
-     * (`src/kernel/hostfiles.mjs`). It needs the window table, so it needs this guard. */
     case "host-files":
-    /* THE RATIO AND THE BUDGET HOOK, and they belong here for exactly the reason the others do.
-     * `WinHost`'s
-     * constructor posts `win-dpr` unconditionally, so a page that built a host before awaiting
-     * `up` would dereference `WINDOWS.dprSq` and panic the kernel instead of being told what it
-     * did wrong. Every page here happens to construct the host after boot, which made it latent
-     * rather than absent — and `win-blur-budget` was protected only incidentally, by its own
-     * bench check. */
     case "win-dpr":
     case "win-blur-budget":
-    /* THE SHELL'S TWO PAGE REPORTS, and they belong here for the reason every one above does: a
-     * process's messages arrive on its own MessagePort, so a process cannot minimize another
-     * process's window or claim one of its rows was clicked. What the page sends is WHAT THE USER
-     * DID — a taskbar button, an icon, a jump-list row — and the kernel decides what it means. */
     case "win-show-ask":
     case "win-item-ask":
       /* THE ONE GUARD FOR ALL FOUR. `WINDOWS` is built in the `boot` case, and `handle()` turns a
@@ -2293,9 +2232,6 @@ async function handle(m) {
       return;
     }
     case "win-item-ask": {
-      /* A ROW WAS ACTIVATED. The INDEX is validated against the list the kernel holds, so a page
-       * cannot name a row nothing published — and a separator or a disabled row is refused there
-       * too, because the flags are the publisher's statement about its own list. */
       WINDOWS.activateItem(m.win | 0, m.index | 0, m.where | 0);
       return;
     }
@@ -2348,11 +2284,6 @@ async function handle(m) {
       post({ t: "win-blur-budget", px: WINDOWS.blurBudget() });
       return;
     case "win-dpr":
-      /* THE PAGE IS THE SIDE WITH THE DISPLAY, so it reports the device-pixel ratio and the
-       * kernel squares it — a blur cost is an area. Same division as the terminal's cell count in
-       * `win-geom`: the page measures what only the page can see, and the kernel accounts it.
-       * Ignored unless it is a real ratio, because a 0 would make every cost 0 and silently
-       * disarm the governor. */
       if (m.dpr > 0) WINDOWS.dprSq = m.dpr * m.dpr;
       return;
     case "win-state":
@@ -2455,11 +2386,6 @@ function starvedWhy(ready, want, timeoutMs) {
  * `bench/kernel-ready/probe.py` drove four spawn orders — including `['term', 'files']`, the one
  * reported to fault — against a kernel whose wait was deliberately restored to the cumulative
  * counter, and all four came up clean with no fault and every pid still in the table.
- *
- * SO THIS RESTS ON THE ARGUMENT AND NOT ON A MEASUREMENT: a batch must wait on its own processes,
- * because a counter shared with every other process cannot distinguish "mine came up" from "one
- * more came up", and only the pids can. That is a correctness argument about the accounting, and it
- * stands whether or not the reported fault was what it looked like.
  *
  * `bench/kernel-ready/probe.py` is the regression gate for what IS assertable: that no spawn order
  * leaves a pid the kernel reported ready absent from its own process table.

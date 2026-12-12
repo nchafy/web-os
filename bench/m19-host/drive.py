@@ -1,34 +1,6 @@
 #!/usr/bin/env python3
 """M19'S PAGE HALF, DRIVEN IN A REAL BROWSER: a hover, a leave, and a cursor.
 
-THREE THINGS `src/wm/winhost.mjs` NOW OWES A PROGRAM, and none of them is visible to a check that
-reads a screenshot:
-
-1. A BUTTONLESS MOVE IS A `WEV_POINTER`. `if (!e.buttons) return;` was the one line making the
-   hover case `src/abi.mjs` documents unreachable, and the overflow it was there to prevent was
-   measured to be the APPEND's and not the hover's (`bench/m19-hover/probe.py`, constraint 223).
-2. A `pointerleave` IS A `WPTR_LEAVE`. Without it the last hover a window ever gets is the one
-   nearest its edge, so a lit row stays lit for ever.
-3. A `win-cursor` IS RENDERED FROM `WCUR_CSS` AND NOTHING ELSE (constraint 226), on the window's
-   CLIENT AREA rather than on its canvas — a canvas is replaced on every resize to a new size, so
-   a cursor written there is lost by the next resize with nothing reporting it.
-
-WHY BOTH ENGINES. Driving Chrome only has cost this project five milestones, and a hover is exactly
-the shape that hides: the record is delivered by DOM hit-testing, so it is the engine's boundary
-events that decide whether a program hears anything. Firefox runs at dpr 1 here, where a unit error
-is numerically invisible — and this gate asserts COUNTS, which is what makes one answer serve both.
-
-WHY THE GEOMETRY MUST SETTLE FIRST, and it is not decoration. Measured: a sweep started while the
-live desktop was still placing frames read 10 hovers and 2 LEAVES from 12 moves that never left the
-client box — the frame moved out from under a stationary pointer, which is a real leave and not the
-one being counted. `pointerleave` is NOT fired by removing the element under the pointer (measured
-in Chrome 158: a node removed under a stationary pointer fires nothing), so a resurface emits no
-spurious leave and the host needs no suppression for one. The settle is for the MOVE, not the swap.
-
-WHAT THIS CANNOT YET DRIVE: no program calls `win_set(WIN_SET_CURSOR)`, so the cursor clause enters
-through `WinHost.handle` with the message `WinMgr.setCursor` posts — `{t: 'win-cursor', win, cursor}`
-(`src/kernel/wins.mjs`). When a program sets a cursor of its own, point this clause at that instead:
-a message this file composes proves the renderer and not the syscall.
 """
 from __future__ import annotations
 
@@ -48,8 +20,6 @@ import bidi  # noqa: E402
 import cdp  # noqa: E402
 import serve  # noqa: E402
 
-#: The live desktop, because it is the page that publishes its host to a driver that is not itself
-#: (`globalThis.M17.host`) — the same handle `bench/m17-wheel/firefox-scroll.py` drives.
 DOC = "/www/m17.html"
 
 #: WCUR_CROSSHAIR and its keyword. Read from the ABI rather than written here, so a renamed keyword
@@ -289,11 +259,6 @@ def main(argv: list[str] | None = None) -> int:
     rows: dict[str, dict] = {}
     try:
         for engine in engines:
-            # A FRESH BROWSER PER ENGINE, AND ONE RETRY THAT IS RECORDED. Measured once on this
-            # gate: Chrome's channel went away mid-run with `connection closed mid-frame`, which is
-            # a lost renderer and not a verdict. The retry is bounded at one and `attempts` goes in
-            # the row, so a flake is reported rather than hidden — `bench/m19-hover/probe.py`'s
-            # arrangement, for its reason.
             for attempt in (1, 2):
                 try:
                     rows[engine] = drive_once(engine, url, args, keyword)

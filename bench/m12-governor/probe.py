@@ -4,8 +4,6 @@
     python3 bench/m12-governor/probe.py --headed     # the only honest way to run it
     python3 bench/m12-governor/probe.py              # headless, and it says why that is not a number
 
-Two things make this the first thing M12 does, before a line of the governor is written.
-
 **1. The gate `PLAN.md` §5 and constraint 49 specify cannot fire.** Both size M12's kill gate at
 "52 glass terminals at 640×440 (53.7 M device px)". That figure is BOX accounting — one filtered
 node per window. M11 shipped the ring: four filtered strips whose border boxes sum to 27,260 CSS
@@ -15,12 +13,6 @@ needs 532 windows is a gate that cannot fail — which is the EXACT defect const
 corrected for once already (`docs/DECISIONS.md` §Corrections: the 4× dpr error that made the Aero
 gate structurally green). Twice is a pattern, and the pattern is sizing a gate from an arithmetic
 rather than from a run.
-
-**2. gap-04 never separated area from pass count.** Its conclusion — "the predictor is area, not
-layer count: 60 windows at 35 M is free" — varied both together. The ring geometry pays FOUR
-filtered boxes per window where gap-04's paid one, so 52 windows is 208 passes, past anything
-measured (`MILESTONES.md` M11 records this as owed). If passes cost, the thing that binds is not
-area and the governor must account something else.
 
 So this sweeps the two axes INDEPENDENTLY:
 
@@ -108,7 +100,6 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--out", default="")
     args = ap.parse_args(argv[1:])
 
-    # AXIS A: area up, four passes per frame — the geometry that shipped.
     area_ns = [1, 16, 52] if args.quick else [1, 16, 52, 120, 260, 400, 532]
     # AXIS B: passes up at FIXED total area. One frame's worth of ring area, carved finer and
     # finer, times a fixed frame count — so the device px filtered stays put and only the number
@@ -149,7 +140,6 @@ def main(argv: list[str]) -> int:
                       % (label, r["filteredDevicePx"] / 1e6, r["passes"], r["fps"],
                          r["p95Ms"]), file=sys.stderr)
 
-            # ---- axis A: area, at four passes per frame ----------------------------------
             for n in area_ns:
                 measure("ring n=%d" % n, "?mode=ring&n=%d" % n)
             # The same areas as ONE node per frame, which is gap-04's geometry and the control
@@ -157,12 +147,10 @@ def main(argv: list[str]) -> int:
             for n in ([1, 16, 52] if args.quick else [1, 16, 30, 52, 60]):
                 measure("box n=%d" % n, "?mode=box&n=%d" % n)
 
-            # ---- axis B: passes, at fixed total area -------------------------------------
             for parts in pass_parts:
                 measure("strips:%d n=%d" % (parts, pass_frames),
                         "?mode=strips:%d&n=%d" % (parts, pass_frames))
 
-            # ---- the two controls --------------------------------------------------------
             # Blur off at the heaviest geometry: must be flat, or the metric is not reading blur.
             measure("no-blur ring n=%d" % area_ns[-1],
                     "?mode=ring&n=%d&no_blur=1" % area_ns[-1])
@@ -183,7 +171,6 @@ def main(argv: list[str]) -> int:
     def fps(label):
         return by[label]["fps"] if label in by else None
 
-    # ---- the verdict, derived rather than asserted ------------------------------------------
     ring_rows = [r for r in ok if r["label"].startswith("ring n=")]
     box_rows = [r for r in ok if r["label"].startswith("box n=")]
     strip_rows = [r for r in ok if r["label"].startswith("strips:")]
@@ -197,7 +184,6 @@ def main(argv: list[str]) -> int:
 
     ring_wall = first_below(ring_rows)
     box_wall = first_below(box_rows)
-    # Axis B's question: at FIXED area, does multiplying the pass count cost anything?
     strip_spread = None
     if len(strip_rows) >= 2:
         areas = {round(r["filteredDevicePx"]) for r in strip_rows}
@@ -238,7 +224,6 @@ def main(argv: list[str]) -> int:
         "stallFired": (lambda v: v is not None and v < FPS_FLOOR)(
             fps("stall 20ms ring n=16")),
     }
-    # What it means for the gate, stated in the gate's own terms.
     if not args.headed:
         verdict["M12"] = ("SwiftShader: no row here is a number about Aero. Re-run with --headed "
                           "before concluding anything.")

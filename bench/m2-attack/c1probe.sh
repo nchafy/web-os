@@ -1,10 +1,5 @@
 #!/bin/bash
 # Is the duplicate sequence number reachable in the CURRENT tree with the C1 fix undone?
-#
-# The question the round-6 negative control raised: `casretry` with m8a applied produced 442
-# consecutive records, while vattack19's own program produced 443 with six duplicates against the
-# round-5 tree. So either the race has gone or the program's shape is what reaches it. This runs
-# vattack19's program against the m8a tree, which is the current tree with the C1 fix undone.
 set -u
 SRC=/Users/chafyni/claude/web-os/.claude/worktrees/webos-impl
 VENV=$SRC/.venv/bin/python

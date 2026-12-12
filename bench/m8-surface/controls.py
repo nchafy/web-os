@@ -4,12 +4,6 @@
     python3 bench/m8-surface/controls.py
     python3 bench/m8-surface/controls.py --only leak-on-resize
 
-`scripts/check.py --negative no-draw` proves M8 in a browser, where a real process draws real
-pixels. It cannot reach the accounting: a budget is arithmetic over integers, and
-`bench/m8-surface/probe.mjs` asserts it under node in milliseconds. THIS file proves that probe is
-coupled to its subject, which inversion alone cannot — an assertion over a constant still inverts
-and still fires.
-
 Each mutation patches `src/kernel/wins.mjs` in place, runs the probe, and restores the file. SCORED
 ON WHICH CHECKS MOVE, never on pass/fail: a mutation satisfied by any failure verifies nothing
 about its own subject. The file is restored in a `finally`, and the restore is verified
@@ -94,10 +88,6 @@ MUTATIONS = {
             "a draw on a window with no surface is EINVAL",
             "and nothing was posted",
             "and the refusal is counted on the window",
-            # AND THE COUNTS AFTER IT, declared rather than excused: the accepted batch is charged
-            # to the window and to the table, so every count in that section is one too high. A
-            # consequence of the one removal, and the harness refused this control until it was
-            # written down.
             "charged to the window",
             "by op count and not byte count",
             "and to the table",

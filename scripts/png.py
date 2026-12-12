@@ -6,13 +6,6 @@
     img.rgb(x, y)            # (r, g, b) at a DEVICE pixel
     img.column(x, y0, y1)    # a vertical run of them
 
-WHY THIS EXISTS RATHER THAN A DEPENDENCY. `CLAUDE.md` forbids dependencies without justification,
-and the question M11 has to answer is whether a `backdrop-filter` actually blurred — which is a
-property of the COMPOSITED output and so is unreachable from inside the page. `getImageData` reads a
-canvas, not the compositor; `html2canvas` re-renders the DOM and applies no filter at all. The one
-honest source is `Page.captureScreenshot`, and that arrives as a PNG. So a PNG decoder is the price
-of asking the question, and 8 bits of zlib plus five filter types is cheaper than Pillow.
-
 WHAT IT DOES NOT DO, deliberately: 16-bit samples, interlacing, palettes and gAMA/sRGB chunks.
 Chrome's screenshots are 8-bit non-interlaced RGBA, and a decoder that silently mishandled a format
 it had never seen would be worse than one that refuses. Every unsupported case RAISES.
@@ -162,10 +155,7 @@ def monotonic_run(values: List[float], *, slack: float = 0.0) -> bool:
     return True
 
 
-# ======================================================================================
 # Sampling a glass seam (M11)
-# ======================================================================================
-#
 # ONE DEFINITION, imported by `scripts/check.py` and by `bench/m11-glass/probe.py`. The suite's
 # assertion and the bench that chose its threshold have to be the same arithmetic, or the threshold
 # is a number about a function nobody runs.
@@ -229,8 +219,7 @@ def transition(lumas: List[float]) -> Transition:
     # ABSOLUTE, and a signed `max` was a hole in the gate. A run whose luminance FALLS across the
     # band yields a negative largest jump, so `concentration` came out negative and satisfied
     # `concentration <= M11_SPREAD_MAX` unconditionally — the discriminator stopped discriminating
-    # for exactly half of all possible runs. Which direction a seam ramps is a fact about which
-    # side of it the sample started, never about whether anything blurred.
+    # for exactly half of all possible runs.
     biggest = max((abs(j) for j in jumps), default=0.0)
     return Transition(
         span=span,
@@ -250,9 +239,8 @@ def local_range(img: Image, box) -> dict:
     WHY A RANGE AND NOT A RATIO AGAINST A DECLARED BACKGROUND. Caption text sits over a blurred
     backdrop whose luminance is unknown — the same caption crosses black and white in one drag — so
     no single pair of (colour, background) has a contrast ratio. Windows 7 answers that with a glow,
-    and a glow's contrast is LOCAL: between the glyph core and the halo a pixel or two away. Reading
-    a declared `color` against a declared `background` is webxp's own defect, a contrast assertion
-    that compared black against itself and passed on any stylesheet (constraint 39)."""
+    and a glow's contrast is LOCAL: between the glyph core and the halo a pixel or two away
+    (constraint 39)."""
     x, y, w, h = int(box["x"]), int(box["y"]), int(box["w"]), int(box["h"])
     values = []
     for row in range(max(0, h)):
@@ -263,12 +251,6 @@ def local_range(img: Image, box) -> dict:
     lo, hi = min(values), max(values)
     # WCAG 2's contrast ratio, on the two extremes found. Not a claim that every glyph pixel hits
     # it — a claim that the band contains both ends of a legible pair.
-    #
-    # THE CHANNELS ARE LINEARIZED FIRST, and the first version of this did not do that: it fed
-    # gamma-encoded luma straight into (L1+0.05)/(L2+0.05), which is not WCAG's figure and is
-    # consistently generous. A glyph/halo pair at luma (128, 0) reads 11.0:1 unlinearized and
-    # 5.3:1 correctly; (255, 128) reads 2.6:1 against 1.8:1. Both sit either side of the 4.5
-    # threshold, so the clause could have reported AA for a caption that does not meet AA.
     ratio = (_relative_luminance(hi) + 0.05) / (_relative_luminance(lo) + 0.05)
     return {"n": len(values), "min": round(lo, 1), "max": round(hi, 1),
             "range": round(hi - lo, 1), "ratio": round(ratio, 2)}
@@ -281,8 +263,7 @@ def _relative_luminance(value: float) -> float:
     while this weights first (`luma`) and linearizes after. The two agree exactly for grey and
     differ for saturated colour. Caption glyphs and their halo are near-neutral here — white text
     on a dark blue glow — so the error is small, and it is in the conservative direction for the
-    dark end. A per-channel version would need `local_range` to carry three ranges rather than one,
-    which is the shape to reach for if a coloured caption ever appears.
+    dark end.
     """
     c = max(0.0, min(1.0, value / 255.0))
     return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4

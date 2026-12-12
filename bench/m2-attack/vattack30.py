@@ -1,17 +1,6 @@
 #!/usr/bin/env python3
 """Round 9 (final review): O_APPEND under REAL concurrency, which the registered check does not do.
 
-The registered `append` proof is one process, four calls, serial. It cannot see whether the
-seek-to-end is atomic WITH the write — only that the two writes were ordered by the program. These
-four scenarios put the appends in different processes, so the only thing that can order them is the
-kernel:
-
-  A  two appenders, 40 appends each, one file
-  B  three appenders, 40 appends each
-  C  one appender racing a plain writer whose pwrite offsets START at the same end-of-file
-  D  one appender racing a plain writer BELOW the committed size, which forces a copy-up and puts
-     the append against the compare-and-swap rather than against the shared generation
-
 Every byte each writer was told it wrote must be in the file, live and after a remount, except
 where the plain writer's own offsets overwrote it (C, which is POSIX: pwrite writes where it says).
 

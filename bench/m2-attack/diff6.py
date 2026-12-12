@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
 """diff6.py <before.json> <after.json> — what an attack's own verdict fields did.
-
-The attack scripts each define their own clause names, so a fixed vocabulary of "loss fields"
-cannot judge them: `committedBytesIntact` means "the byte at S is writer A's" and in a scenario
-where A never wrote there, false is the correct answer. What CAN be judged mechanically is the
-CHANGE: the same script, the same page, two trees.
-
 Prints every boolean or small-integer leaf whose value moved, and nothing else. Timing, pids and
 sizes-in-bytes-of-the-journal move run to run and are dropped by name.
 """

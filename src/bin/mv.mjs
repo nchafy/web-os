@@ -1,10 +1,6 @@
 // `mv`: rename a file, or move it into a directory.
 //
-// RENAME AND NOT COPY-THEN-DELETE. `SYS_rename` is O(1) here because the OPFS blob directory is
-// flat and named by inode (constraint 26) — the name moves and the bytes do not — so a `mv` built
-// out of `cp` and `rm` would turn a pointer swap into a full read and write, and would not be
-// atomic. Across a mount boundary a rename cannot work, and the kernel refuses it rather than
-// this program silently falling back to a copy that is not what it was asked for.
+// Rename, not copy-then-delete: the OPFS blob directory is flat and named by inode (constraint 26).
 //
 // The contract this program is written against is in src/bin/true.mjs.
 

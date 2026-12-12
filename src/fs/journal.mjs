@@ -79,7 +79,6 @@ export function decodeRecord(bytes, off = 0, opts = {}) {
   }
   if (checkCrc) {
     const want = dv.getUint32(off + OFF_CRC, true);
-    // Recompute over a copy with the CRC field zeroed, which is how it was computed.
     const span = bytes.slice(off, off + size);
     new DataView(span.buffer).setUint32(OFF_CRC, 0, true);
     if (crc32(span) !== want) return { ok: false, why: REFUSE.BAD_CRC, at: off };

@@ -3,13 +3,7 @@
 //
 // The contract this program is written against is in src/bin/true.mjs.
 //
-// WHY IT IS A SURFACED PROGRAM. A TEXT window is a TRANSCRIPT: it has no cursor to put anywhere but
-// the end, no geometry to map a click onto, and no viewport to scroll — so append-only editing,
-// opening at the bottom of the file and the absence of scrolling are three readings of one missing
-// thing. A surface gives all three at once: a caret is a rectangle at a computed position, a click
-// is a point this program can invert into a line and a column, and a scroll is an offset.
-//
-// WHAT IS IN, AND IT IS NOTEPAD'S LIST AND NOT MORE:
+// WHAT IS IN:
 //
 //   a caret, moved with the arrows / Home / End / PageUp / PageDown, and PLACED BY A CLICK
 //   insert at the caret, Backspace before it, Delete after it, Enter splits the line
@@ -18,46 +12,14 @@
 //   TWO SCROLL BARS, with a DRAGGABLE thumb that says where in the file the view is
 //   ctrl-S saves, ctrl-shift-S is Save As, and the TITLE says which file and whether it is modified
 //
-// BOTH BARS ARE ALWAYS RESERVED AND THE THUMB IS DRAGGABLE. A wheel moves the view and says nothing
-// about where the view IS, which on a document longer than its window is the one thing a reader
-// needs; and a control that looks live and is not is this program's own named defect — it is why
-// minimize and maximize are drawn and visibly DISABLED. A press on the TRACK pages, for the same
-// reason. `BAR_W`'s block says why neither bar is ever hidden, and the reason is a feedback loop.
-// ARROW BUTTONS AT THE ENDS ARE OUT: two more hit targets and a repeat timer for no new
-// capability.
-//
-// WHAT IS OUT, STATED RATHER THAN HALF-BUILT: selection, copy/paste, undo, find, word wrap,
-// drag-select, and syntax anything. None of them is reachable from this program and none is
-// advertised by it. A horizontal WHEEL is out too — `scrollX` is moved by the CARET and by the
+// WHAT IS OUT: selection, copy/paste, undo, find, word wrap,
+// drag-select, and syntax anything.
+// A horizontal WHEEL is out too — `scrollX` is moved by the CARET and by the
 // horizontal bar's own thumb and track, and by nothing else — because the bar is the drivable
 // gesture and a sideways flick would fight `ensureVisible` for the same offset.
 //
 // THERE IS NO HELP TEXT ON THE WINDOW. A barebones editor does not narrate its own keybindings at
-// the reader; the TITLE and the STATUS STRIP carry what it has to say. The title is
-// `editor — <path>`, and `editor — *<path>` when the document is modified, which is where every
-// editor on every platform says which file a reader is in; the status strip says `Ln N, Col N` and
-// carries the one SENTENCE a save produces, which is a report of something that happened and not an
-// instruction.
-//
-// THE DIALOGS ARE TEXT WINDOWS, AND THAT IS NOT AN OVERSIGHT. A question is words. A window with no
-// surface shows what a process writes to it, so the close dialog and the Save As dialog need no
-// glyph geometry, no caret and no clip — and the two modality axes are about the OWNER and the
-// MODALITY, which a text window carries exactly as well as a canvas does. Only the DOCUMENT needs
-// pixels.
-//
-// THE MODALITY RULES ARE VISIBLE HERE IN ABOUT TEN SECONDS:
-//
-//   type something, then press the X          the editor does NOT close. A dialog appears, and the
-//                                             editor is still there behind it
-//   click the editor's title bar               it does not come up. The dialog is BLOCKING, so the
-//                                             kernel refuses the raise and flashes the dialog
-//   type into the editor                       nothing arrives. Input to a blocked window is
-//                                             suppressed by the kernel, and the editor's own
-//                                             counter says how much
-//   press Esc in the dialog                    the dialog goes and the editor is editable again —
-//                                             which is the REFUSAL: the close was asked and denied
-//   press y or n                               both windows go, because destroying the owner
-//                                             cascades
+// the reader; the TITLE and the STATUS STRIP carry what it has to say.
 //
 // A SAVE WRITES BYTES TO THE FILE, AND REPORTING ONE THAT DID NOT IS THE WORST FAILURE THIS PROJECT
 // HAS A NAME FOR (docs/PRD-SHELL.md R25). What a save is:
@@ -73,14 +35,11 @@
 //                          so `y` is not a blind write to somewhere a reader never saw.
 //
 // THE DOCUMENT IS NOT THE SCREEN, AND THE WINDOW SHOWS THE DOCUMENT AND ONLY THE DOCUMENT — one
-// drawn line per `lines[i]`. This program's own messages have exactly one place to live, which is
-// the status strip below the clip. A save writes `joinDoc(lines)` and there is nothing else on the
-// surface it could pick up.
+// drawn line per `lines[i]`.
 //
 // THERE IS NO UNNAMED DOCUMENT. `savePath` is set before the first key arrives — the operand, or
-// `std.sessionDir`'s directory plus `DEFAULT_NAME` — and it is in the TITLE where a reader will see
-// it. A program that waited until the save to decide where the bytes go is a program whose "saved"
-// means a different place on different volumes. `sessionDir` falls back to the read-only base
+// `std.sessionDir`'s directory plus `DEFAULT_NAME` — and it is in the TITLE.
+// `sessionDir` falls back to the read-only base
 // (`MNT_RO`, `mutErrno: EROFS`), and the fallback is NOT replaced here with somewhere writable: a
 // save there refuses by errno, which is the truth, and Save As is the way out of it.
 //
@@ -109,8 +68,7 @@
 // AND FOUR CONTROLS, ONE PER BEHAVIOUR THE CLAUSES ABOVE REST ON. They exist because a clause has
 // to be shown coupled to a behaviour and not to a constant, and the only run that can say so is one
 // with the behaviour switched off (`CLAUDE.md`: inversion alone does not prove a check is coupled
-// to its subject). Each names ITS OWN clause subset, so a control satisfied by any failure is
-// caught by its own declaration.
+// to its subject).
 //
 //   --append-only
 //        an insert goes to the END of the document instead of to the caret. The caret still moves,
@@ -180,11 +138,7 @@ const DEFAULT_NAME = "untitled.txt";
 /* ---- THE KEYS, AND WHICH SPACE EACH ONE LIVES IN ---------------------------------------------
  *
  * A KEYSYM AND A KEY'S BYTES ARE DISJOINT AND EXHAUSTIVE (`src/abi.mjs`'s `keysymOf`, constraint
- * 299), and a surfaced window receives BOTH — which is the whole reason the rewrite could bind
- * arrows at all. The previous program could not: every window it opened was a TEXT window, and
- * `Terminal.#key` returns early when `bytesForKey` produced no bytes, so an arrow was dropped by
- * the widget before any `WEV_KEY` existed. Its header recorded a real F4 leaving
- * `WinHost.stats.menus` at 0 as the measurement of that.
+ * 299), and a surfaced window receives BOTH.
  *
  * SO THE SPLIT HERE IS THE ABI'S AND NOT A PREFERENCE:
  *
@@ -276,14 +230,13 @@ const START_H = 340;
 
 /* ---- THE PALETTE ------------------------------------------------------------------------------
  *
- * A KNOWN SECOND COPY, DECLARED HERE RATHER THAN DISCOVERED LATER. These are the values
+ * A KNOWN SECOND COPY. These are the values
  * `src/bin/files.mjs` draws its own list with — `PAPER` 0x12161cff, `INK` 0xe8edf4ff, the dim ink
  * and the rule — and they are RESTATED because there is nowhere yet to import them from: a program
  * may not import kernel code, `src/wm/aero.mjs` is page-side and builds a stylesheet, and
  * `src/libos/std.mjs` has no palette. Two programs is the second caller that earns one
  * (`CLAUDE.md`: the second caller justifies the abstraction), so the condition that closes this row
- * is a `std` palette with these four names in it; until then a reader diffing the two files will
- * find the same four hex words and should be told why.
+ * is a `std` palette with these four names in it.
  */
 const PAPER = 0x12161cff;
 const INK = 0xe8edf4ff;
@@ -343,14 +296,6 @@ function expand(line, tabW = TAB_W) {
  * THE VISUAL COLUMN a character index sits at: how many CELLS of `expand(line)` come before it.
  * Equal to `cx` for a line with no tab, which is every line in most files.
  *
- * `chars(...).length` AND NOT `.length`, AND THAT IS A FIX RATHER THAN A FLOURISH.
- * `expand(...).length` counts CODE UNITS, so a line holding an astral character — an emoji, any
- * plane-1 glyph — was priced one cell too wide per character, and the caret was then drawn one cell
- * to the right of the glyph it was supposed to be before for the whole rest of the line. It also
- * broke this function's own declared inverse: `cxOfVisCol` walks CHARACTERS, so the two disagreed
- * about every column after the first surrogate pair. `bench/m29-editor/probe.mjs` found it by
- * asserting `visWidthOf` against this function over a sample with a pair in it.
- *
  * WHAT IS STILL A LIMIT, SAID HERE RATHER THAN DISCOVERED: a monospaced font may render an emoji
  * DOUBLE width, and the advance table prices `ADV_CP_MIN..ADV_CP_MAX` — printable ASCII — so this
  * program cannot know. One character is one cell to the caret and to the hit test, which keeps the
@@ -385,19 +330,7 @@ function cxOfVisCol(line, want) {
 /**
  * WHY THESE BYTES ARE NOT TEXT, as a sentence, or "" when they are.
  *
- * A SENTENCE AND NOT A BOOLEAN, because it is what the reader is shown: "not text" with no offset
- * is a claim they cannot check against the file, and this program is the one that refused to render
- * it. The offset is the evidence.
- *
  * IT IS THIS PROGRAM'S AND NOT `src/libos/std.mjs`'s, on `CLAUDE.md`'s rule: there is one caller.
- * The moment a second program needs to ask the same question of the same bytes — a preview pane, a
- * `file`-like verb — it belongs beside `formatForPath`, and the refusal text does not travel with
- * it.
- *
- * EXPORTED SO IT CAN BE ASSERTED WITHOUT A FAKE, which is `FILES_METRICS`' precedent in
- * `src/bin/files.mjs`: the alternative is a probe that re-spells the rule it is checking, and a
- * test double of a pure predicate is a second copy of the predicate (`CLAUDE.md`: a double MUST NOT
- * be gentler than the thing it stands for).
  */
 export function notTextFault(bytes) {
   const n = Math.min(bytes.length, SNIFF_BYTES);
@@ -507,8 +440,6 @@ function deleteForward(st) {
   return { lines, cy: st.cy, cx: st.cx, changed: true };
 }
 
-/* ---- THE VIEWPORT AND ITS TWO SCROLL BARS ----------------------------------------------------- */
-
 /** THE CLIPPED BOX, CSS px: everything but the padding, the status strip and the two bar gutters.
  *  The ONE definition of where the document is drawn, read by the `DL_CLIP` op, by the hit test, by
  *  `scrollMax`, by `linesThatFit` and by both bars — so a click cannot land in a row the clip
@@ -523,7 +454,7 @@ function viewBox(wCss, hCss) {
 }
 
 /**
- * BOTH BARS ARE ALWAYS RESERVED, AND REFUSING TO HIDE THEM IS THE WHOLE DESIGN DECISION.
+ * BOTH BARS ARE ALWAYS RESERVED.
  *
  * THE OBVIOUS DESIGN IS A FEEDBACK LOOP. Showing a bar only when its axis overflows makes the
  * viewport SMALLER, which can make the other axis overflow, which shows the other bar, which makes
@@ -531,10 +462,6 @@ function viewBox(wCss, hCss) {
  * shape that settles into a stuck state (`CLAUDE.md`, the blur governor). The correction is to make
  * the input independent of the action, and a reserved gutter is that in one line, with no settling
  * pass and no hysteresis.
- *
- * AND WHAT IS LOST IS NOTHING A READER WANTS. Notepad's own bars are always there. "There is
- * nowhere to go" is said by a THUMB THAT FILLS ITS TRACK, which is a picture rather than an absence
- * — and an absence is the one answer a reader cannot tell from a program that forgot to draw.
  */
 const BAR_W = 14;
 /** The shortest a thumb may be drawn, CSS px. A 50,000-line file's thumb is a fraction of a pixel
@@ -652,16 +579,6 @@ function lineAtY(yCss, scrollY, box) {
 }
 
 /**
- * EXPORTED FOR THE SAME REASON `FILES_METRICS` IS: a driver outside the process — a page, a bench
- * script, another engine — needs the caret's position and the row geometry, and the alternative is
- * every one of them restating the arithmetic. A restated row geometry drifts the moment the rows
- * move, and it arrives as the WRONG FILE being acted on.
- *
- * THE PURE EDIT MODEL IS HERE TOO, which is what `bench/m27-editor/probe.mjs` drives: an editing
- * rule asserted through a fake document is a rule asserted twice, and the second copy is the one
- * that is wrong.
- */
-/**
  * THE TWO BARS' RECTANGLES AND THE CORNER BETWEEN THEM, CSS px, from ONE viewport.
  *
  * THE DRAWING AND THE HIT TEST READ THIS AND NOTHING ELSE, which is `columnBoxes`/`columnAt`'s
@@ -725,8 +642,6 @@ export function run(env) {
    * is reachable. */
   let toWindowFd = false;
   let frozenSurface = false;
-  /* THE THREE CONTROL WORLDS, each the owner's own sentence as a flag. See the header for what each
-   * one is and why it is a flag rather than a source mutation. */
   let appendOnly = false;
   let caretAtEnd = false;
   let noClampScroll = false;
@@ -822,8 +737,6 @@ export function run(env) {
     scrollXOffset: 0, scrollXMax: 0, widest: 0, bars: null,
   };
 
-  /* ---- THE WINDOW AND ITS SURFACE ------------------------------------------------------------ */
-
   const made = env.win.create({
     // THE FRAME IS THE CLIENT BOX PLUS A GUESS AT THE CHROME, and the guess is all it may be: what
     // the chrome costs is the page's to measure, and the first `WEV_CLIENT` corrects it.
@@ -875,16 +788,10 @@ export function run(env) {
    * ARITHMETIC a program can do, and `/dev/advance` is the system's one answer to that: the
    * measured advances, as DATA, indexed in SURFACE px (constraints 302, 303).
    *
-   * THIS IS THE DEVICE'S FIRST READER IN `/usr/bin`. `src/bin/files.mjs` prices its address strip
-   * with a CSS-px constant instead, and it is right to: a column's width is a BOUND and a slack
-   * upper bound costs nothing, while a caret is a POSITION and a slack one is in the wrong place.
-   * The two needs are different, which is why the table exists and why this program reads it.
-   *
    * MONOSPACED, AND THAT IS WHAT MAKES THE SUM EXACT RATHER THAN A BOUND. Measured out of
    * `src/kernel/advance.mjs`: every mono row has exactly ONE distinct advance — one number per
    * size, 6.6226 at 11, 7.2246 at 12, 15.6533 at 26 — while the UI rows carry 67 distinct widths at
-   * 12 px. So a mono run's width is `cells × cellW` with no error term at all, and the proportional
-   * family's would be a sum whose per-glyph error the renderer alone can settle.
+   * 12 px. So a mono run's width is `cells × cellW` with no error term at all.
    *
    * A TABLE THAT CANNOT BE READ IS FATAL AND SAYS SO. There is no honest caret without it, and a
    * program that fell back to a guessed width would draw a caret in the wrong place at every size
@@ -954,8 +861,6 @@ export function run(env) {
     env.win.destroy(made.fd);
     return { exit: 4, ...account, why: account.advanceWhy };
   }
-
-  /* ---- THE DOCUMENT AND ITS DESTINATION ------------------------------------------------------ */
 
   /**
    * THE DOCUMENT. One string per line, and the ONLY thing a save writes.
@@ -1038,8 +943,6 @@ export function run(env) {
   }
   account.lines = lines.length;
   /**
-   * ONE ADDRESS LINE, AND IT IS WHAT THE THREE BLOCKS OF HELP TEXT BECAME.
-   *
    * A program must not describe itself in its own window (see the header). So the keys are a FILE —
    * `std.docPathFor(NAME)`, served read-only from the base — and all this program says about itself
    * is where it is. One line, in the status strip, replaced by the first thing that happens.
@@ -1112,8 +1015,6 @@ export function run(env) {
   /** The open Save As dialog, or null: `{ fd, win, dir, stem, ext, top, typeAt, menu }`. */
   let saveAs = null;
 
-  /* ---- SCROLLING AND THE CARET'S VISIBILITY -------------------------------------------------- */
-
   const box = () => viewBox(clientW, clientH);
 
   /** Clamp a scroll offset to its own axis and count the clamp. BOTH EDGES THROUGH ONE FUNCTION,
@@ -1161,8 +1062,6 @@ export function run(env) {
     scrollX = clampScrollX(scrollX + dCss);
     return scrollX !== was;
   };
-
-  /* ---- THE TWO SCROLL BARS, AS LIVE NUMBERS -------------------------------------------------- */
 
   /** BOTH AXES FROM ONE VIEWPORT, and the ONE place either is computed. The paint draws these, the
    *  hit test is handed these, and a drag converts with these — so a thumb cannot be drawn in one
@@ -1222,8 +1121,6 @@ export function run(env) {
     scrollY = clampScrollY(scrollY);
     scrollX = clampScrollX(scrollX);
   };
-
-  /* ---- THE DRAWING -------------------------------------------------------------------------- */
 
   const px = (v) => EDITOR_METRICS.toSurface(v, S);
 
@@ -1288,13 +1185,6 @@ export function run(env) {
      * THE TWO BARS, ALSO BEFORE THE CLIP AND FOR THE STATUS STRIP'S REASON: they sit OUTSIDE the
      * viewport, so a bar drawn after the clip would be cut away entirely and a reader would have
      * no bars and no error.
-     *
-     * A TRACK, A THUMB AND A CORNER, and the thumb is drawn with a lighter EDGE on its leading side
-     * so it reads as a raised object rather than as a stripe — this surface is Windows 7's and a
-     * reader will try to drag it, which is the whole reason it is draggable (`barDrag`).
-     *
-     * EVERY RECTANGLE COMES OUT OF `barBoxes` AND `axesNow`, which the hit test is handed too. Two
-     * readings of one rectangle are how a press lands somewhere the paint is not.
      */
     const axes = axesNow();
     const bars = barBoxes(b);
@@ -1371,8 +1261,6 @@ export function run(env) {
     return true;
   };
 
-  /* ---- THE HIT TEST, WHICH IS THE DRAWING READ BACKWARDS -------------------------------------- */
-
   /**
    * WHERE A CLICK PUT THE CARET. `lineAtY` is `yOfLine`'s declared inverse and `cxOfVisCol` is
    * `visColOf`'s, so the two halves of this function are the two halves of `paint` run the other
@@ -1388,8 +1276,6 @@ export function run(env) {
     const col = Math.round(((xCss + scrollX) - b.x) * S / cell.w);
     return { cy: line, cx: cxOfVisCol(lines[line], Math.max(0, col)) };
   };
-
-  /* ---- THE DOCUMENT'S BYTES ONTO A PATH ----------------------------------------------------- */
 
   /** Two byte arrays, compared. The read-back's whole point is that it is a comparison and not a
    *  length check: a torn write that kept the length is the case a length test passes. */
@@ -1499,8 +1385,6 @@ export function run(env) {
     return true;
   };
 
-  /* ---- THE SAVE AS DIALOG, WHICH IS STILL A TEXT WINDOW -------------------------------------- */
-
   /* THE SAVE AS DIALOG'S LABELS, and both are load-bearing rather than cosmetic. `SA_TYPE` is how
    * the type line is FOUND again when the menu is raised — the popup's point is derived from the
    * text that was written, so the two cannot drift — and its length is the column the type's value
@@ -1571,9 +1455,6 @@ export function run(env) {
   /**
    * THE SAVE AS DIALOG: owned by the editor and BLOCKING, which is the two modality axes used rather than
    * demonstrated — a name being typed must not race the document it is about to become.
-   *
-   * `win_create` THEN `win_set`, in that order and as two calls, for the close dialog's reason: a
-   * window must never be modal for an instant before its owner is known.
    */
   const openSaveAs = () => {
     // THE CLOSE DIALOG HOLDS THE KEYBOARD WHILE IT IS UP (the kernel suppresses input to a blocked
@@ -1727,8 +1608,6 @@ export function run(env) {
     return set;
   };
 
-  /* ---- THE KEYBOARD, AS ONE FUNCTION PER SPACE ---------------------------------------------- */
-
   /** A caret move. Returns whether anything moved, so a repaint is owed for a move and not for a
    *  key that did nothing — and `noops` counts the second, because a swallowed key and a key that
    *  was never delivered are the same silence otherwise. */
@@ -1857,8 +1736,6 @@ export function run(env) {
     ensureVisible();
     return true;
   };
-
-  /* ---- THE LOOP ----------------------------------------------------------------------------- */
 
   ensureVisible();
   paint();

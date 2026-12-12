@@ -12,12 +12,6 @@
 //              detail is the point of this mode.
 //   p_verify   uid 0: read the victim back through the syscall channel, then unlink it so a second
 //              run does not meet the first's tampered file.
-//   p_procfault uid 0: what /proc says about a pid that faulted — `state`, `exitkind`,
-//              `exitvalue`. Run on an already-live process, because the answer expires with the
-//              terminate quarantine (constraint 14).
-//   p_show     the realm printed to stdout, for a person at a shell.
-//   p_fault    uid 1000: MILESTONES.md's own shape — the bypass snippet with no try/catch. It
-//              must fault with the lockdown and must succeed without it.
 
 import {
   E, O_CREAT, O_RDONLY, O_TRUNC, O_WRONLY,

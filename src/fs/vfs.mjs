@@ -97,13 +97,6 @@ export const FS_CODES = Object.freeze(Object.keys(MESSAGES));
  * src/fs/mounts.mjs, which the kernel drives. A call site that forgets to use it gets -EXDEV, "a
  * path that left its device", rather than the -EIO an unknown throw would become. `rename` and
  * `link` are the two that deliberately do not continue it: see src/kernel/calls.mjs `twoPathOp`.
- *
- * THE LOOP BOUND IS THE CROSSING COUNT AND IT IS `MAX_LINKS` — see `walkCrossings`. The exact
- * POSIX reading, one budget of 40 over the whole walk, was rejected for its price: `hops` would
- * have to be threaded through the options of every mutating VFS method, every one of
- * src/kernel/calls.mjs' twelve `decide` closures, and `TmpFS`'s forwarding — about twenty-five
- * edits whose only effect is on chains no reader can produce. Both layers are bounded by the same
- * constant, so a cycle terminates whichever way it is built, which is what ELOOP owes.
  */
 export class CrossMount extends FsError {
   constructor(at, shown = "") {
@@ -112,11 +105,6 @@ export class CrossMount extends FsError {
     this.at = at;
   }
 }
-
-/* ---------------------------------------------------------------------------
-   Paths. Lexical only — nothing here touches the filesystem, so these are safe
-   on a path whose components do not exist yet.
-   --------------------------------------------------------------------------- */
 
 export function isAbsolute(path) {
   return path.startsWith("/");
@@ -187,14 +175,7 @@ export function modeString(type, mode) {
   return out;
 }
 
-/* ---------------------------------------------------------------------------
-   The op vocabulary. One journal record is one of these, JSON-encoded.
-   --------------------------------------------------------------------------- */
-
 /**
- * Strings rather than integers because the journal payload is JSON and fsck prints these: a reader
- * holding a corrupt image is better served by a name than by a number.
- *
  * COMMIT is the COW swing and the only op that touches file data, moving an inode's reference from
  * one blob generation to the next. Every other op is pure metadata.
  */
@@ -239,10 +220,6 @@ export function decodeOp(bytes) {
   }
 }
 
-/* ---------------------------------------------------------------------------
-   The filesystem.
-   --------------------------------------------------------------------------- */
-
 export class VFS {
   /**
    * @param {object} [options]
@@ -274,8 +251,6 @@ export class VFS {
       this.rootIno = root.ino;
     }
   }
-
-  /* --------------------------- inode plumbing --------------------------- */
 
   #alloc(type, { ino, mode, uid, gid, t }) {
     const stamp = t === undefined ? this.now() : t;
@@ -332,8 +307,6 @@ export class VFS {
   #need(cred, inode, bits, path) {
     if (!this.#may(cred, inode, bits)) throw new FsError("EACCES", path);
   }
-
-  /* --------------------------- resolution --------------------------- */
 
   /**
    * `ino` is `null` when the final name is free, which is what the create operations need.
@@ -435,8 +408,6 @@ export class VFS {
     if (dir.type !== DIR) throw new FsError("ENOTDIR", path);
     return { ...hit, dir };
   }
-
-  /* --------------------------- reading --------------------------- */
 
   stat(cred, path, options = {}) {
     return this.#info(this.#existing(cred, path, options).inode);
@@ -632,8 +603,6 @@ export class VFS {
     return { ino: op.ino, type: FILE, created: op, gen: 0, size: 0 };
   }
 
-  /* --------------------------- mutation: decide, then applyOp --------------------------- */
-
   mkdir(cred, path, { cwd = "/", mode = 0o755 } = {}) {
     const slot = this.#slot(cred, path, { cwd });
     if (slot.ino !== null) throw new FsError("EEXIST", path);
@@ -796,9 +765,6 @@ export class VFS {
    * (src/kernel/store.mjs `commitOnce`). The apply therefore precedes the journal append, and an
    * append that fails leaves the tree holding a generation no record names: the running kernel
    * publishes it and the next mount does not.
-   *
-   * It lives here and not in the kernel because `inode.gen` has one writer; a copy in the storage
-   * edge would drift the first time `applyOp`'s COMMIT arm moved a field this does not.
    *
    * Not journalled: the record it undoes never landed, so there is nothing for replay to be told.
    * It is also not reachable through `applyOp`, where a generation moving BACKWARDS is corruption
@@ -1009,8 +975,6 @@ export class VFS {
     return { freed };
   }
 
-  /* --------------------------- accounting --------------------------- */
-
   /** What `statfs` reports, minus the ceiling: byte totals are the committed blob sizes, and only
    *  the kernel can ask the storage quota, so it adds that. */
   stats() {
@@ -1040,8 +1004,6 @@ export class VFS {
     }
     return out;
   }
-
-  /* --------------------------- persistence --------------------------- */
 
   /**
    * A plain object `JSON.stringify` can take. Inode numbers are the whole structure.

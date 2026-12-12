@@ -18,45 +18,6 @@ away entirely and must move `desktop` instead:
 Measured: that run exits 1 with `preflight='fail'`, no taskbar, no orb, no icons, and clauses 2-4
 not run — which is the preflight refusing, and is the behaviour `www/index.html` must keep.
 
-WHY THIS FILE EXISTS. `CLAUDE.md` records that driving Chrome only has cost this project FOUR
-milestones: M4a shipped a window that could not be dragged in Firefox (constraint 175), M6 shipped
-a policy under which no process started there (206), and M11 and M12 asserted geometry derived from
-dpr-2 constants that is wrong at dpr 1 (264). Every one shipped with every Chrome expectation green
-and was found by a person opening the page. `www/index.html` is now the ONE url a reader opens, so
-it is the worst place in the repository for that to happen a fifth time.
-
-It is `bench/m14-shell/firefox-drive.py` pointed at the landing page, and it asks the four things a
-reader does in their first ten seconds:
-
-  1. THE DESKTOP IS THERE AT ALL — a taskbar, a start orb, at least one icon, and NO driver banner.
-     The banner clause is constraint 283 from the product side: `#driver-hint` on the url a reader
-     opens means the page they were given is a proof harness blocked on a gesture.
-  2. EVERY DESKTOP ICON OPENS A WINDOW when it is double-clicked. Every icon, enumerated from the
-     DOM — so an icon a later milestone publishes is covered the day it lands and no list here is
-     edited.
-  3. THE ICONS ARE STILL REACHABLE AFTER A LAUNCH, hit-tested with `elementFromPoint` on each
-     icon's own click point. A window covering the icon column is indistinguishable from a desktop
-     that stopped working, which is what a reader reported twice (constraint 289).
-  4. THE START MENU OPENS AND A ROW LAUNCHES SOMETHING, and a console row at that: most of
-     `/usr/bin` writes to stdout and owns no window, and those rows used to do nothing visible
-     (290). The row is CHOSEN FROM THE MENU, not named here — `src/bin/desktop.mjs` suffixes a row
-     "(in a terminal)" exactly when the program is outside its `OPENS_OWN_WINDOW` allowlist, so the
-     first suffixed row tracks that allowlist without a second copy of it. Today that is `cat`.
-
-NOTHING HERE READS A PAGE GLOBAL. `firefox-drive.py` reads `globalThis.M14`, which is fine for a
-page it was written beside; the landing page's own globals are not this file's to depend on, and a
-gate that needs them cannot be pointed at a second page. Every clause is read out of the DOM that
-`src/wm/` builds, so the selectors are the contract: `[data-taskbar]`, `[data-start]`,
-`.window[data-role]`, `.shell-popup[data-popup=start]`, `.shell-row`.
-
-THE DESKTOP'S ICONS ARE THE ONE THING THAT IS NOT A SELECTOR, and since M25 they cannot be: they are
-drawn by a `files --desktop` process onto a canvas (D43), so there is no `.desk-icon` node to measure
-and no DOM answer to "where is the icon called Computer". `www/index.html` publishes the one decoder
-for it — `INDEX.deskText()`, `INDEX.deskAimAt(name)` and `INDEX.deskSelected()`, which is the shape
-`M19.aimAt` and `M23.aimAt` set — and this gate ASKS rather than growing a display-list reader of its
-own. That is the one page global this file reads, and the note above is amended rather than wrong: a
-driver with its own copy of where an icon is asserts the wrong pixel the first time the grid moves.
-
 IT WAITS FOR THE LAYOUT TO SETTLE FIRST, for the reason `firefox-drive.py` does: the page prints its
 own log, the log grows, and the desktop is pushed down under it — measured on m14, an icon at y=65
 became y=249 — so an icon read before that and clicked after is clicked where the icon is not. Two
@@ -78,9 +39,6 @@ sys.path.insert(0, str(REPO / "scripts"))
 import bidi   # noqa: E402
 import serve  # noqa: E402
 
-#: WHAT IS ON SCREEN, in one read. `search` and `preflight` are read because the landing page is the
-#: BARE url plus a preflight that must still refuse (CLAUDE.md, and `www/index.html`'s own gate):
-#: a run against `?proofs=1` is a run against a different page and must not be reported as this one.
 STATE = """JSON.stringify((() => {
   const mid = (el) => { const r = el.getBoundingClientRect()
     return { cx: Math.round(r.left + r.width / 2), cy: Math.round(r.top + r.height / 2) } }
@@ -165,10 +123,6 @@ CONSOLE_ROW = """JSON.stringify((() => {
 SCREENS = """JSON.stringify([...document.querySelectorAll('.terminal')].map(
   (t) => (t.textContent || '').slice(-400)))"""
 
-#: THE CONTROL, as GEOMETRY rather than as a handle: where to grab an app window's caption and
-#: where to let go so the window lands on the icon column. Measured off the icons' own rects, so it
-#: parks the frame wherever the icons actually are.
-#:
 #: The grab point is 35% along the caption — right of the window icon, left of the three buttons —
 #: and at its vertical centre, because the top 4 px of a caption is the `n` resize grip
 #: (`src/wm/window.mjs` `#grips`). A grab there resizes instead of moving.
@@ -215,8 +169,6 @@ PARK = """JSON.stringify((() => {
   }
 })())"""
 
-#: Where the parked frame ended up, so a drag that did not move it is reported instead of being
-#: mistaken for a gate that cannot see burial.
 PARKED = """JSON.stringify([...document.querySelectorAll('.window')]
   .filter((w) => Number(w.dataset.role || 0) === 0)
   .map((w) => ({ x: Number(w.dataset.x), y: Number(w.dataset.y) })))"""

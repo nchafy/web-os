@@ -1,81 +1,6 @@
 #!/usr/bin/env python3
 """IS THE OLD SESSION TREE REPORTED, AND CAN IT BE CONSOLIDATED WITHOUT DESTROYING ANYTHING?
 
-WHY IT EXISTS. `/Users/Default` was `SEED_DEST` until M26. The seed runs ONCE per volume and
-constraint 28 forbids installing over a tree a reader has edited, so an existing volume was never
-migrated — and nothing anywhere SAID so, which is how the owner came to find a second tree by
-reading the filesystem. The no-migration half was right; the silence was the defect. This probe is
-the gate on both halves: the boot notice, and the one deliberate command that moves what it names.
-
-IT STAGES A REAL LEGACY TREE AT A REAL PROMPT. There is no fixture file and no injected kernel
-state: the directory is made with `mkdir -p`, the files are written with `echo` through the shell's
-own redirection, and the page is then RELOADED so the notice is produced by a kernel booting against
-a volume that really carries one. Nothing here can tell a staged tree from a reader's.
-
-THE COLLISION HALF IS THE IMPORTANT ONE, AND IT IS ASSERTED BY CONTENT. Measured at a prompt on
-2026-12-10, before any of this was written: with `mine` in `~/note.txt`, `mv /Users/Default/note.txt
-~/` left `cat ~/note.txt` reading `old-note`. `vfs.rename` has no `RENAME_NOREPLACE` and over a plain
-file refuses NOTHING (constraint 311), so the reader's file was destroyed silently with no errno
-anywhere. A clause that only checked that a refusal was REPORTED would pass for a program that
-reported one and clobbered anyway, so `theReadersBytesSurvived` reads the destination's BYTES back.
-
-THREE LOADS OF ONE DOCUMENT, and that shape is the subject's and not a convenience:
-
-  load 1  a volume with no `/Users` — the SILENCE, which is the common case and the one a notice
-          must not fire on. The legacy tree is then staged at the prompt.
-  load 2  the notice, read off the page's own log; then `oldhome`, which must move NOTHING; then
-          `oldhome --merge`, read for what moved, what was refused and whose bytes survived; then
-          the husk, kept because it still holds what was refused; then the refused file moved aside
-          by hand and a second `--merge`, which finds the tree empty and removes it.
-  load 3  the silence again, EARNED this time. It is the only reading that says the notice follows
-          the volume's state rather than firing once per build.
-
-WHAT EACH CONTROL MOVES, DECLARED IN `MOVES` AND SCORED BY THE RUN (`docs/PRACTICES.md` P3):
-
-  --control legacy-unseen   the kernel's `legacyTree` is handed no store, so it reports nothing.
-                            MOVES every notice clause — the said sentence AND the published report —
-                            plus `theSilenceIsAnAbsenceAndNotAnUnreadVolume`, which this control is
-                            what found: a kernel that could not look reports `present: false` WITH a
-                            reason, and that is not the silence load 1 is about. It HOLDS all nine
-                            merge clauses, because `oldhome` stats the tree itself and has never
-                            read the boot report.
-  --control silent-notice   the page drops the `say`, with the kernel's report untouched. MOVES the
-                            three SAID clauses and HOLDS `theKernelReportedTheTree`, which is the
-                            pair that tells the kernel's half from the page's.
-  --control notice-always   `legacyNotice`'s `present` guard is dropped, so a volume with no old
-                            tree is told it has one. MOVES the two SILENCE clauses alone — the only
-                            control that does, and the reason the silence clause is not a stray.
-  --control merge-clobbers  the destination pre-check is dropped on BOTH paths — the plan's refusal
-                            and the rename's own gate — which is constraint 311's defect restored.
-                            MOVES FIVE, measured: the three collision clauses, the keep-going clause,
-                            and the husk clause, because with nothing refused the old tree empties
-                            and is removed. It HOLDS `theUniqueFileMoved` — this world moves MORE
-                            rather than less, which is why a clause that only counted moves would
-                            have passed for it.
-  --control merge-stops     the walk RETURNS at the first collision instead of recording it and
-                            carrying on. MOVES `theRefusalDidNotStopTheRest` and
-                            `theUniqueFileMoved`, which is one collision stranding the rest — and
-                            `theColliderIsPlannedFirst` with them, because that clause reads the
-                            order of the rows the report PRINTED and a truncated walk prints no
-                            later row for the collider to be ahead of.
-  --control cleanup-unguarded
-                            `cleanUp` unlinks what is left before each `rmdir`, which is the
-                            recursive delete this command must never be. MOVES
-                            `theOriginalSurvivedToo` and `theTreeWasKeptWhileItHeldARefusedFile`.
-
-  --prove-failure           every control, ONE AT A TIME, each scored against its own declared set.
-                            NOT served together, which is `bench/m26-dragname/probe.py`'s rule and
-                            is forced here: `notice-always` writes a sentence over `silent-notice`'s
-                            absence of one, so a combined run cannot say what either did.
-
-THE CONTROLS ARE PATCHED COPIES OF THE TREE and never flags the product carries. `www/index.html`
-reads no query string (constraint 283), so there is no parameter to hang a world off — and a flag
-would have to be shipped for ever to keep a control runnable. `bench/m19-hover/` set the pattern and
-`bench/m26-desktop/probe.py` is the worked example this file reuses outright: its `serve_repo`,
-`focus_prompt`, `typed`, `settle` and viewport are imported rather than written again, so the
-COOP/COEP headers, the ranged-GET answer the `/usr` provider needs, and the CDP connect sequence
-have one definition.
-
 EVERY REFUSAL IS ASSERTED BY ERRNO NAME. The numbers here are WASI preview1's and not Linux's —
 `EEXIST` is 20 — so a clause written against a remembered number fails over a correct refusal
 (constraint 306). `oldhome` prints the name through `std.errnoName` and this reads the name.
@@ -122,17 +47,11 @@ SCREEN = M26.SCREEN
 VIEW_W = M26.VIEW_W
 VIEW_H = M26.VIEW_H
 
-#: THE PAGE'S OWN LOG, which is what a reader meets. `www/index.html` keeps it in an OPEN
-#: `<details>` panel under the live desktop, so this is a surface and not a debug channel — and it
-#: is the only channel a second engine has (CLAUDE.md's second-engine rule).
 LOG = r"""(() => {
   const el = document.getElementById('log')
   return el ? el.textContent : ''
 })()"""
 
-#: WHAT THE KERNEL SAID ABOUT THE OLD TREE, through `www/shell.mjs`'s `seedState` — the one place the
-#: kernel's `fs.legacy` and userland's `LEGACY_HOME_DIR` are both held. Read through the page's
-#: published object rather than rebuilt, so a driver carries no copy of either path.
 SEED = r"""(() => {
   const s = globalThis.INDEX && globalThis.INDEX.seed
   if (!s) return { error: 'the page published no seed state' }
@@ -151,11 +70,6 @@ SEED = r"""(() => {
   }
 })()"""
 
-#: THE PATCHES, as `name -> ((path, find, replace), ...)`. A patch whose `find` is gone RAISES rather
-#: than silently serving the product, because a control that did not apply is a control that proved
-#: nothing (CLAUDE.md, harness honesty). `bench/m26-desktop/probe.py` carries one edit per control;
-#: two of these need two, and `merge-clobbers` is why — the destination is checked on the plan's path
-#: and again on the write's, so a world with no pre-check has to drop both.
 PATCHES: dict[str, tuple[tuple[str, str, str], ...]] = {
     "legacy-unseen": ((
         "src/kernel/kernel.mjs",
@@ -198,56 +112,26 @@ PATCHES: dict[str, tuple[tuple[str, str, str], ...]] = {
     ),),
 }
 
-#: WHICH CLAUSES EACH CONTROL MUST MOVE. A control satisfied by any failure verifies nothing, so the
-#: run scores itself against this and exits 4 on a mismatch — naming what HELD and what TURNED.
 MOVES: dict[str, set[str]] = {
-    # THE WHOLE NOTICE GROUP, because a kernel that never looked publishes nothing for the page to
-    # say and nothing for a driver to read. The merge clauses are untouched: `oldhome` stats the old
-    # name itself and has never read the boot report, which is what this control measures.
-    # AND `theSilenceIsAnAbsenceAndNotAnUnreadVolume`, WHICH THIS CONTROL IS WHAT FOUND. A kernel
-    # handed no store reports `present: false` WITH a reason, so load 1's silence is still silence —
-    # but it is the silence of a question that could not be asked. The clause was one assertion over
-    # both claims until this run moved it; splitting it is the correction, and the split is what lets
-    # this control be narrow about the notice while still naming what it costs load 1.
     "legacy-unseen": {
         "theBootNoticeNamesTheLegacyTree", "theNoticeCountsItsEntries",
         "theNoticeNamesWhatIsInIt", "theKernelReportedTheTree",
         "theSilenceIsAnAbsenceAndNotAnUnreadVolume",
     },
-    # THE SAID HALF ALONE. `theKernelReportedTheTree` HOLDS beside it, which is the pair's whole
-    # purpose: the kernel's reading and the sentence a reader meets are two things to lose
-    # separately, and a single clause over both could not say which went.
     "silent-notice": {
         "theBootNoticeNamesTheLegacyTree", "theNoticeCountsItsEntries",
         "theNoticeNamesWhatIsInIt",
     },
-    # THE SILENCE CLAUSES, AND ONLY THEM. It is the one control that can move them, which is what
-    # keeps "it says nothing when there is nothing" from being an expectation nothing can falsify.
     "notice-always": {
         "theNoticeIsSilentWithNoLegacyTree", "theNoticeIsSilentAgainAfterTheMerge",
     },
-    # CONSTRAINT 311's DEFECT. The collider is planned as a move and the rename clobbers, so the
-    # refusal is never reported, the reader's bytes are gone and the original is gone with them.
-    # `theUniqueFileMoved` HOLDS — this world moves MORE, not less, which is exactly why a clause
-    # that only counted moves would have passed for it.
     "merge-clobbers": {
         "theCollisionWasRefusedByName", "theReadersBytesSurvived", "theOriginalSurvivedToo",
         "theRefusalDidNotStopTheRest", "theTreeWasKeptWhileItHeldARefusedFile",
     },
-    # ONE COLLISION STRANDING THE REST. The collider sorts first — the walk sorts its names, so this
-    # is by construction and not by luck, and `theColliderIsPlannedFirst` asserts it — so a walk that
-    # returns at the collision never reaches the file that would have moved.
-    # AND `theColliderIsPlannedFirst`, WHICH IS THIS CONTROL'S OWN PRECONDITION AND IS UNMEASURABLE
-    # IN IT — declared rather than tolerated, which is `bench/m26-desktop/probe.py`'s rule for a
-    # control that takes a later reading with it. That clause reads the order of the rows the REPORT
-    # printed, and a walk that returns at the collision prints no later row at all, so there is
-    # nothing for the collider to be ahead of. Measured, not anticipated: the first declaration said
-    # two clauses and the run scored CONTROL DID NOT MOVE WHAT IT DECLARES.
     "merge-stops": {
         "theUniqueFileMoved", "theRefusalDidNotStopTheRest", "theColliderIsPlannedFirst",
     },
-    # THE RECURSIVE DELETE THIS COMMAND MUST NEVER BE. The husk is emptied by hand and removed, so
-    # the file the run had just refused to overwrite is destroyed by the tidy-up instead.
     "cleanup-unguarded": {
         "theOriginalSurvivedToo", "theTreeWasKeptWhileItHeldARefusedFile",
     },
@@ -341,12 +225,6 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
                                 f"(home={home!r}, legacy={legacy!r}), so no path here can be built "
                                 "without restating a constant")
                 return out
-            # THE SILENCE, AND IT IS TWO CLAUSES BECAUSE A CONTROL SPLIT IT. The first draft asserted
-            # "nothing was said AND the kernel reports the name absent with no reason" as one thing,
-            # and `--control legacy-unseen` moved it: a kernel handed no store reports
-            # `present: false` WITH a `why`, and the page then correctly says nothing. That world's
-            # silence is real and is not the silence this gate is about — "it was not there" and "it
-            # could not be looked for" are two claims, and only the first is the common case.
             out["clauses"]["theNoticeIsSilentWithNoLegacyTree"] = (
                 not out["readings"]["said1"]
                 and not [n for n in (seed1.get("notes") or []) if n.startswith("legacy:")])
@@ -385,10 +263,6 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
             out["readings"]["seed2"] = seed2
             out["readings"]["said2"] = said2
             one = " ".join(said2)
-            # THE SENTENCE AND NOT THE PATH ALONE. `legacy-unseen` leaves `legacy.dir` set with a
-            # `why`, and `legacyNotice`'s refusal branch names the same path — so a clause that
-            # matched the path would pass in a world where the tree was never looked at. The command
-            # is in the sentence only on the path that counted the entries.
             out["clauses"]["theBootNoticeNamesTheLegacyTree"] = (
                 f"{legacy} is still on this volume" in one and "Run `oldhome`" in one)
             out["clauses"]["theNoticeCountsItsEntries"] = "2 entries" in one
@@ -405,8 +279,6 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
                 return out
             report = typed(page, "oldhome", want=10.0) or ""
             out["readings"]["report"] = " ".join(report.split())
-            # THE REPORT MOVED NOTHING, which is the half a reader runs first. Read off the
-            # FILESYSTEM and not off the report's own words.
             after_report = " ".join((typed(page, f"cat {home}/{uniq}") or "").split())
             out["readings"]["afterReport"] = after_report
             out["clauses"]["theReportMovedNothing"] = "ENOENT" in after_report
@@ -437,8 +309,6 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
             # written against a remembered number fails over a correct refusal (constraint 306).
             out["clauses"]["theCollisionWasRefusedByName"] = (
                 "EEXIST" in merged and f"{home}/{both}" in merged)
-            # THE BYTES, BOTH SIDES. A refusal that was reported and clobbered anyway passes every
-            # clause above this one.
             out["clauses"]["theReadersBytesSurvived"] = "mine-bytes" in reads["readersFile"]
             out["clauses"]["theOriginalSurvivedToo"] = "old-bytes" in reads["originalLeft"]
             out["clauses"]["theRefusalDidNotStopTheRest"] = (
@@ -467,9 +337,6 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
             out["readings"]["said3"] = said_legacy(log3)
             out["clauses"]["theNoticeIsSilentAgainAfterTheMerge"] = (
                 not out["readings"]["said3"] and seed3.get("present") is False)
-            # CLEANED UP. The profile is a temp directory and dies with the browser, so this is
-            # politeness rather than a requirement — but a probe that leaves rows behind is one the
-            # next gate has to tolerate.
             at = focus_prompt(page)
             if not at.get("error"):
                 out["readings"]["cleanup"] = " ".join(
@@ -549,10 +416,6 @@ def main(argv=None) -> int:
         return 0
 
     names = tuple(sorted(set(args.control)))
-    # ONE AT A TIME, REFUSED RATHER THAN UNIONED. `notice-always` writes a sentence over
-    # `silent-notice`'s absence of one, so a combined run cannot say what either did and a union
-    # declared for it would be a declaration no run can match. `--prove-failure` is the way to score
-    # them all (`bench/m26-dragname/probe.py`'s rule).
     if len(names) > 1:
         raise SystemExit(
             "--control takes ONE world per run here: two of these controls write over each other's "

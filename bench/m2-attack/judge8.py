@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
 """judge8.py <json ...> — one SUSPECT list per attack json.
-
-judge7.py prints every loss-shaped field and leaves the reading to a human. This adds the step a
-tally needs: a field is SUSPECT when its NAME says a loss and its value says that loss happened, or
-when its name says an invariant and the value says it did not hold. Everything else is printed only
-under --all.
-
-The polarity table is the whole of it, and it is per name rather than per attack because the
-attacks do not share a convention for `ok`.
 """
 import json
 import re

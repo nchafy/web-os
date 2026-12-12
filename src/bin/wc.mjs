@@ -12,9 +12,6 @@ const NAME = "wc";
  * Lines are newline characters, not pieces between them: a file with no final newline reports one
  * fewer line than it has text lines, and that is correct. `src/libos/std.mjs`'s `lines()` answers
  * the other question and is deliberately not used here.
- *
- * Words are counted in one pass rather than by splitting, which would allocate every word of the
- * stream to take only the array's length.
  */
 function count(env, fd) {
   const buf = new Uint8Array(MAX_INLINE);

@@ -9,14 +9,6 @@
 // gesture. A function whose refusal is unreachable through the product is still a function with a
 // refusal, and this is where it is asserted (`docs/PRACTICES.md`'s own shape: assert the thing where
 // it can fail).
-//
-// IT IMPORTS THE KERNEL'S OWN FUNCTION AND HOLDS NO COPY OF THE RULE. `src/kernel/dataobj.mjs` is
-// importable under plain node because `dragLabel` closes over nothing and the module's top level
-// only declares — the same property that lets `bench/m21-bin/probe.mjs` replay `VFS.applyOp`.
-//
-// EXIT 1 ON ANY FAILURE. `--prove-failure` inverts every expectation, so the run MUST report all
-// eight as failures and EXITS 0 WHEN IT DID — `scripts/check.py`'s own convention: non-zero is
-// reserved for a proof that failed.
 
 import { dragLabel } from "../../src/kernel/dataobj.mjs";
 

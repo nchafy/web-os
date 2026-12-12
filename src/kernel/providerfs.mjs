@@ -51,26 +51,13 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "bin/kill", path: "src/bin/kill.mjs" }),
   Object.freeze({ name: "bin/ps", path: "src/bin/ps.mjs" }),
   Object.freeze({ name: "bin/true", path: "src/bin/true.mjs" }),
-  /* THE CORE UTILITIES. Each is a program over the path group in `src/abi.mjs` — `mkdir`, `rmdir`,
-   * `unlink`, `rename`, `link`, `stat`, `chmod`, `truncate`, `statfs`, `utimes` — so none of them
-   * needed an ABI call of its own. `pwd` is the one with no call behind it: it reads
-   * `/proc/<pid>/cwd`, because there is no `getcwd`. */
   Object.freeze({ name: "bin/mkdir", path: "src/bin/mkdir.mjs" }),
   Object.freeze({ name: "bin/rmdir", path: "src/bin/rmdir.mjs" }),
   Object.freeze({ name: "bin/rm", path: "src/bin/rm.mjs" }),
   Object.freeze({ name: "bin/cp", path: "src/bin/cp.mjs" }),
   Object.freeze({ name: "bin/mv", path: "src/bin/mv.mjs" }),
   Object.freeze({ name: "bin/touch", path: "src/bin/touch.mjs" }),
-  /* `oldhome` IS A MIGRATION TOOL AND IT IS IN THE BASE ON PURPOSE. A volume carrying a session
-   * tree at `LEGACY_DEST` is never migrated by a boot (constraint 28), so a reader on one needs the
-   * command that moves it to be a program the base already has, not one they would have to install
-   * into the tree they are trying to consolidate. It refuses rather than overwrites by DESIGN
-   * (constraint 311) and the kernel's boot report is what tells a reader to run it (`legacyTree` in
-   * src/kernel/seed.mjs). */
   Object.freeze({ name: "bin/oldhome", path: "src/bin/oldhome.mjs" }),
-  /* `pkg` SHIPS WITH THE BASE AND CANNOT BE INSTALLED BY ITSELF, which is the same reason `dpkg`
-   * is part of a Debian base system rather than a package a reader fetches: the thing that unpacks
-   * packages has to exist before any package does. */
   Object.freeze({ name: "bin/pkg", path: "src/bin/pkg.mjs" }),
   Object.freeze({ name: "bin/pwd", path: "src/bin/pwd.mjs" }),
   Object.freeze({ name: "bin/stat", path: "src/bin/stat.mjs" }),
@@ -78,44 +65,19 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "bin/tail", path: "src/bin/tail.mjs" }),
   Object.freeze({ name: "bin/sort", path: "src/bin/sort.mjs" }),
   Object.freeze({ name: "bin/uniq", path: "src/bin/uniq.mjs" }),
-  /* EVERY PROCESS, WHAT IT IS DOING, AND WHAT IT HAS COST. A userland client of `/proc` with no
-   * privilege — the same files `ps` reads — which is the point of it being a program: a task
-   * manager that needed a capability would be evidence the boundary leaks. */
   Object.freeze({ name: "bin/taskmgr", path: "src/bin/taskmgr.mjs" }),
-  // `yes` is the system's only endless source, so it is what makes `yes | head -1` expressible.
   Object.freeze({ name: "bin/yes", path: "src/bin/yes.mjs" }),
   Object.freeze({ name: "bin/term", path: "src/bin/term.mjs" }),
   Object.freeze({ name: "bin/winopen", path: "src/bin/winopen.mjs" }),
   Object.freeze({ name: "bin/paint", path: "src/bin/paint.mjs" }),
   Object.freeze({ name: "bin/editor", path: "src/bin/editor.mjs" }),
-  // The clipboard from a prompt, a drag SOURCE and a drop TARGET.
   Object.freeze({ name: "bin/clip", path: "src/bin/clip.mjs" }),
   Object.freeze({ name: "bin/files", path: "src/bin/files.mjs" }),
   Object.freeze({ name: "bin/imgview", path: "src/bin/imgview.mjs" }),
-  // The process behind the desktop and the start menu. It is in `/usr/bin` like everything else
-  // because it IS like everything else — one window, the same syscalls, no privilege — and because
-  // the start menu is a listing of this directory, so it has to be here to be startable from a
-  // prompt at all.
   Object.freeze({ name: "bin/desktop", path: "src/bin/desktop.mjs" }),
-  /* `/usr/share`: THE DATA FILES. A typed clipboard has nothing to prove against text a program
-   * made up — the claim is that bytes of a format nothing here can decode (a PNG) cross two
-   * processes untouched, and that an image a display list CAN draw arrives as pixels rather than as
-   * a path. Both need a real file.
-   *
-   * The mount name keeps its extension where `bin/` drops it, because an extension is how a
-   * userland program picks a format (`std.formatForPath`) and `bin/ls` must not have to know a
-   * language to run a program. */
   Object.freeze({ name: "share/logo.png", path: "src/share/logo.png", mode: DATA_MODE }),
   Object.freeze({ name: "share/logo.rgba", path: "src/share/logo.rgba", mode: DATA_MODE }),
   Object.freeze({ name: "share/readme.txt", path: "src/share/readme.txt", mode: DATA_MODE }),
-  /* THE SAMPLE PACKAGE, AND IT IS `DATA_MODE` FOR THE REASON THAT MODE EXISTS: a `.deb` is bytes
-   * `pkg` reads, never a program the kernel runs. It carries `usr/bin/hello`, which is NOT in
-   * `USR_ENTRIES` — so `hello` cannot run on a fresh volume, and that is what makes installing it
-   * a measurement rather than a demonstration. Install media, served read-only like the base.
-   *
-   * IN `share/archives/` AND NOT LOOSE IN `share/`, which is where apt keeps the packages it has
-   * fetched (`/var/cache/apt/archives`) and is also the listing rule above: a `.deb` directly under
-   * `share/` sorts ahead of `logo.png` and moves every row below it. */
   Object.freeze({
     name: "share/archives/hello_1.0-1.deb",
     path: "src/share/archives/hello_1.0-1.deb",
@@ -126,10 +88,7 @@ export const USR_ENTRIES = Object.freeze([
    * `std.DOC_DIR`/`docPathFor` IS THE OTHER SIDE OF THESE PATHS, and the two cannot be one constant
    * for `HOME_DIR`'s reason: a process may not import kernel code. `check_landing` pairs the sets —
    * every `doc/*` row here against every `/usr/bin` program whose source calls `docPathFor` — so a
-   * row with no caller, or a caller with no row, says which program is missing which half.
-   *
-   * FHS's own place is `/usr/share/doc`; this keeps the NAME and moves the PLACE, under the listing
-   * rule on `USR_ENTRIES`. */
+   * row with no caller, or a caller with no row, says which program is missing which half. */
   Object.freeze({ name: "doc/editor.txt", path: "src/doc/editor.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/files.txt", path: "src/doc/files.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/taskmgr.txt", path: "src/doc/taskmgr.txt", mode: DATA_MODE }),
@@ -139,10 +98,7 @@ export const USR_ENTRIES = Object.freeze([
    * `src/wm/icons.mjs`'s SVG cannot be reached from inside `files` — and the desktop IS a `files`
    * process (D43). `DL_BLIT` names a data object made of a DECODED IMAGE (317, 319, D42), so the
    * artwork has to be a file in the base. `scripts/mkicons.py` is where the shapes live; the PNGs
-   * are its output and `--check` is the drift gate, because a committed binary has no diff.
-   *
-   * The Icon Theme Specification's own directory is `$XDG_DATA_DIRS/icons`; this keeps the NAME and
-   * moves the PLACE, under the listing rule on `USR_ENTRIES`. */
+   * are its output and `--check` is the drift gate, because a committed binary has no diff. */
   Object.freeze({ name: "icons/generic.png", path: "src/icons/generic.png", mode: DATA_MODE }),
   Object.freeze({ name: "icons/folder.png", path: "src/icons/folder.png", mode: DATA_MODE }),
   Object.freeze({
@@ -178,32 +134,9 @@ export const USR_ENTRIES = Object.freeze([
  * skeleton files for a new account in `/etc/skel`
  * (<https://www.debian.org/doc/debian-policy/ch-files.html>).
  *
- * A SECOND PROVIDER MOUNT AND NOT A DIRECTORY ON THE WRITABLE ROOT, which is the one decision in
- * this row and is made on where the BYTES are. These two files are served by a provider and read
- * in full at mount (`mountProvider`), exactly as the base's are; a writable `/etc` would need them
- * COPIED into the volume at boot, which is a second seed — with constraint 28's question asked
- * again about a tree a reader may have edited, and `src/kernel/seed.mjs`'s whole staging-and-one-
- * rename apparatus needed a second time to answer it. Nothing here configures anything yet, so
- * what a writable `/etc` would buy is a place to put a file nothing writes. `BENCH_ENTRIES` below
- * is the precedent for the shape: a manifest, one `mounts.add`, one mountpoint row.
- *
- * THE COST IS STATED: `/etc` IS `MNT_RO`, so `mkdir /etc/x` answers EROFS. That is honest about a
- * system with no writable system configuration and it is the thing to revisit the moment one has
- * any — the move is then `/etc` onto the root volume with these two files seeded into it, and this
- * paragraph is what says so.
- *
  * THE ROW NAMES ARE `skel/Desktop/*` because they are relative to the mount, and that is what
  * `scripts/check.py`'s `_landing_shortcuts` matches: `name: "skel/Desktop/..."` against this file's
  * whole text, not against `USR_ENTRIES`. `std.SKEL_DESKTOP_DIR` is the reader's side of the path.
- *
- * `DATA_MODE` FOR THE REASON THAT MODE EXISTS: a `.desktop` entry is bytes a program READS. Its
- * `Exec` names a program in `/usr/bin`, and the thing that must be executable is the program, not
- * the file that names it — a 0o555 entry would be spawnable, and spawning an INI file evaluates it
- * as a module.
- *
- * THERE IS NO `Terminal` ENTRY, and that is a refusal rather than an omission: the desktop's
- * terminal row carries the desktop's OWN park ceiling (`desktop -c`, which `www/shell.mjs` always
- * passes), and an `Exec` here could only hold a constant. It stays a published row.
  *
  * TWO ENTRIES, AND BOTH ARE LAUNCHERS. freedesktop reserves `.desktop` for a launcher — an `Exec=`
  * with arguments — while a shortcut to a LOCATION is a plain symlink, so `Computer` and `Home` are
@@ -211,13 +144,6 @@ export const USR_ENTRIES = Object.freeze([
  * **A SYMLINK COULD NOT BE A ROW HERE**, measured: `src/kernel/synth.mjs`'s `lstat` THROWS EIO on a
  * LINK node by design, and `src/kernel/seed.mjs`'s `walkBase` refuses the whole seed over anything
  * that is neither a directory nor a regular file.
- *
- * `recycle-bin.desktop` is the entry the extension exists for: `Exec=files --bin` is a program and
- * an argument. A symlink to the Bin would DANGLE on a fresh volume — the Bin is created by the
- * first delete — and its path's one definition is in `src/bin/files.mjs`, which
- * `src/bin/desktop.mjs` cannot import (`PROGRAM_IMPORTS`). `programs.desktop` is a launcher BY
- * CHOICE: resolution crosses mounts (constraint 329), so a symlink to `/usr/bin` would list it, and
- * making the swap needs the icon, the Firefox gate and `check_landing` looked at together.
  */
 export const ETC_ENTRIES = Object.freeze([
   Object.freeze({

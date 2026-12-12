@@ -7,19 +7,6 @@ cover, because the state it reads and mutates is not an inode: it serialises the
 createSyncAccessHandle, a write and a 260 us flush), and then TRUNCATES the journal. Every record
 appended inside that window is destroyed by the truncate and is not in the image either, because
 the image was serialised before it existed.
-
-Two arms, because the two outcomes are different defects:
-
-  rounds=1, snapshot posted first   — one record can be destroyed and nothing follows it, so the
-                                      journal is EMPTY at the next mount and fsck has nothing to
-                                      report. Acknowledged bytes gone, volume reported clean.
-  rounds=60, writer posted first    — k records are destroyed, so every later record's sequence is
-                                      k ahead of the image's journalFirstSeq. Replay stops at byte
-                                      0 with seq-gap and discards the WHOLE journal: the next mount
-                                      is read-only and every op after the snapshot is lost too.
-
-Both arms are ordinary calls: no crash, no planted blob, no patched kernel. Every pwrite and every
-fsync returns success.
 """
 import pathlib
 import sys

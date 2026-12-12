@@ -52,9 +52,6 @@ export function run(env) {
   const made = [];
   for (const path of operands) {
     if (flags.p) {
-      /* `-p` MAKES THE ANCESTORS AND IS NOT AN ERROR IF THEY EXIST, which is the whole of what it
-       * means. EEXIST on an ancestor is skipped; any other errno stops this operand, because a
-       * directory nobody could make is not a path to carry on building under. */
       let failed = false;
       for (const step of ancestors(path)) {
         const r = env.fs.mkdir(step, mode);

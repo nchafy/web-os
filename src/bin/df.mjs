@@ -1,10 +1,6 @@
 // `df`: how much of the volume is used.
 //
-// IT CALLS `statfs` AND PUBLISHES NO NUMBER OF ITS OWN. `src/abi.mjs`'s `SFS_*` record is the one
-// definition of a filesystem's own figures, and `NAME_MAX` is published there too — CLAUDE.md's
-// table says every `statfs` implementation publishes it and none restates 255. So this program
-// formats and does not compute: a `df` that multiplied blocks by a block size it had assumed would
-// be a second opinion about the volume.
+// `src/abi.mjs`'s `SFS_*` record is the one definition of the volume's figures; this formats.
 //
 // The contract this program is written against is in src/bin/true.mjs.
 

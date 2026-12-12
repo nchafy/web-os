@@ -4,18 +4,6 @@
     python3 bench/m9-modal/controls.py
     python3 bench/m9-modal/controls.py --only backwards-subtree
 
-`scripts/check.py --negative no-owner-chain` and `--negative no-modal` prove M9 in a browser, where
-a real click is refused and real keys do not arrive. They cannot reach the WALK: who blocks whom at
-each scope is a function of the table, and `bench/m9-modal/probe.mjs` asserts it under node in
-milliseconds. THIS file proves that probe is coupled to its subject, which inversion alone cannot —
-an assertion over a constant still inverts and still fires.
-
-THE FIRST MUTATION IS THE DEFECT THIS MILESTONE ACTUALLY SHIPPED FOR AN HOUR. The blocker walk
-excluded the RAISING window's subtree instead of the MODAL's — the same sentence read backwards —
-so a save dialog could not block the editor that owns it. The stack order looked right the whole
-time, because a dialog rides up with its owner either way; what gave it away was typing into the
-blocked window. It is a mutation now so it cannot come back quietly.
-
 Each mutation patches `src/kernel/wins.mjs` in place, runs the probe, and restores the file. SCORED
 ON WHICH CHECKS MOVE, never on pass/fail: a mutation satisfied by any failure verifies nothing
 about its own subject.
@@ -43,12 +31,7 @@ MUTATIONS = {
             "a dialog rides up with its owner either way.",
         needle="""      if (this.subtree(b).some((w) => w.id === win.id)) continue;""",
         replacement="""      if (this.subtree(win).some((w) => w.id === b.id)) continue;""",
-        # SCORED FROM THE RUN AND NOT FROM A GUESS. The mutation inverts the exclusion, so it
-        # does not merely stop blocking: it starts blocking the wrong windows. Both directions are
-        # declared — the clauses that go RED because a real block disappeared, and the ones that
-        # go red because a window that must stay free is now blocked.
         moves=(
-            # the blocks that disappear
             "a window-modal dialog blocks the window that owns it",
             "an app-modal dialog blocks the owner",
             "the topmost blocker is the one reported",
@@ -68,7 +51,6 @@ MUTATIONS = {
             "and its own child is still free",
             "and still not its own child",
             "nothing was queued",
-            # AND THE THREE-PROCESS CHAIN, which is the same exclusion read at depth 2.
             "an app-modal dialog blocks the window it is attached to",
             "a raise of the attached window is refused",
             "the order carries who is blocked",
@@ -234,11 +216,6 @@ def main(argv=None) -> int:
                 print("no mutation named %r; have %s" % (name, ", ".join(MUTATIONS)))
                 return 2
             spec = MUTATIONS[name]
-            # AN EMPTY `moves` IS A MIS-SCORE, NOT A PASS. `want` and `moved` were compared by set
-            # difference, so a mutation declaring nothing had no missing and no extra and printed
-            # `ok` — which is how `app-scope-is-own-pid` broke the APP-scope rule, moved zero
-            # checks, and was reported as verified for as long as it existed. A control must move a
-            # NAMED subset (CLAUDE.md), and the empty set is not one (constraint 237).
             if not spec["moves"]:
                 problems.append("%s: declares no checks to move, so it cannot verify anything. "
                                 "Give the probe a case this mutation breaks, or delete it." % name)

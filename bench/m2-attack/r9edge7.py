@@ -1,10 +1,6 @@
 #!/usr/bin/env python3
 """Add f7 to the edge harness copy: an errno from the SUPERBLOCK and JOURNAL reads.
-
-F2 (gap 63) fixed the blob listing. The same conversion is still on the other two reads
 (src/kernel/store.mjs:408 and :410-412, and :568 in `check`): an errno becomes `null` for a slot
-and an EMPTY Uint8Array for the journal, which is what iocore returns for ABSENT — and absent is
-the one state whose caller is allowed to write a superblock.
 """
 import pathlib
 import sys

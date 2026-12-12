@@ -2,11 +2,7 @@
 // from them.
 //
 // THERE IS NO SYSCALL IN THIS FILE, and no DOM structure either: `src/wm/window.mjs` builds the
-// frame and this file says what it looks like. The split is deliberate — the frame is behaviour a
-// check drives, the skin is pixels a check samples, and a milestone that mixed them would have no
-// way to run M7's geometry checks against an unskinned window.
-//
-// ## Why the frame is FOUR glass strips and not one glass node
+// frame and this file says what it looks like.
 //
 // `backdrop-filter` filters the element's BORDER BOX
 // (https://drafts.csswg.org/filter-effects-2/#BackdropFilterProperty), so one glass node with an
@@ -30,7 +26,7 @@
 
 import { WIN_CAP_H, WIN_INSET, blurRingArea, blurBoxArea } from "../abi.mjs";
 
-/* ---- The recipe ---------------------------------------------------------------------------
+/* ---- The recipe
  *
  * Aero is an ADDITIVE composite, not a translucent panel (constraint 34): blurred RGB scaled by
  * blurBalance, plus a Rec.709 luminance copy tinted by the afterglow colour, plus a flat
@@ -73,21 +69,19 @@ export const inactiveBlurBalance = (b = BLUR_BALANCE) => 0.4 * b + 0.6;
  * The afterglow term is `luminance709(blurredRGB) * afterglowRGB` — it depends on the blurred
  * backdrop's own luminance, and no CSS layer can read that: `backdrop-filter` produces one filtered
  * copy of the backdrop and a `plus-lighter` sibling layer sees a colour, never the pixels beneath
- * it. A second backdrop-filtered node would give a desaturated copy, but its backdrop would be the
- * FIRST node's output rather than the desktop, so the layering is wrong and the cost doubles.
+ * it.
  *
  * So the afterglow is approximated as a FLAT additive term. Under that approximation — and because
  * Windows 7 uses the same Sky colour for the afterglow and the colorization — the afterglow and
  * colorization terms sum to one additive layer, and collapsing them is exact rather than a second
- * simplification. The two balances stay named because they are the cited numbers; the alpha the
- * stylesheet uses is DERIVED from them and is never written down.
+ * simplification.
  *
  * What is lost: glass over a bright backdrop should afterglow more than glass over a dark one. It
  * does not. The blur, which is what constraint 50's check is about, is unaffected.
  */
 export const ADDITIVE_ALPHA = AFTERGLOW_BALANCE + COLOR_BALANCE;
 
-/* ---- The metrics -------------------------------------------------------------------------
+/* ---- The metrics
  *
  * Windows 7's own Aero frame metrics are NOT knowable from any primary source: they live in
  * aero.msstyles and are only readable from GetSystemMetrics / DWMWA_CAPTION_BUTTON_BOUNDS on a
@@ -100,8 +94,7 @@ export const ADDITIVE_ALPHA = AFTERGLOW_BALANCE + COLOR_BALANCE;
  * does: they are a fact both sides must agree on. The blur governor is the kernel's — only the
  * kernel owns the z-order it degrades by and sees every area-changing call — and constraint 49
  * requires it to account each glass element's BORDER BOX, so the ring's geometry is not the skin's
- * private business. Re-exported under the names this stylesheet uses, because every rule below
- * reads them. */
+ * private business. */
 export const CAP_H = WIN_CAP_H;
 export const INSET = WIN_INSET;
 /** 7.css's window radius, on the top corners only — a Win7 frame's bottom corners are square. */
@@ -115,7 +108,7 @@ export const CLOSE_W = 48;
  *  font size or larger". */
 export const FONT_PX = 12;
 
-/* ---- The shell's own metrics ---------------------------------------------------------
+/* ---- The shell's own metrics
  *
  * THEY LIVE HERE FOR `CAP_H`'s REASON. The taskbar's height is not a look: it is the strip the
  * shell reserves, so `WinHost.reserve` subtracts it from the desktop and every maximized window is
@@ -136,11 +129,7 @@ export const TASK_BTN_W = 160;
  * THE SHRINK FLOOR, in CSS px: how narrow a Superbar button is allowed to get before the band stops
  * shrinking and starts scrolling.
  *
- * Windows 7 narrows its buttons and then groups them, and narrowing to nothing is how a label
- * becomes unreadable — so this is a floor and not a minimum-nice-size. It is exported because the
- * floor and the overflow mechanism are one decision: `Taskbar` reads it to say how many buttons the
- * band can hold at its current width, which is what makes "past the floor" a measured state rather
- * than a guess. 42 px is the icon plus its gutters, which is a button with no label at all.
+ * 42 px is the icon plus its gutters, which is a button with no label at all.
  */
 export const TASK_BTN_MIN_W = 42;
 
@@ -212,16 +201,13 @@ const additive = (alpha) =>
  * Generated from the constants above rather than written as a `.css` file, for the reason
  * `CLAUDE.md`'s single-source table gives: `CAP_H` and `INSET` are the terms of `ringArea`, and a
  * stylesheet carrying 29 and 6 as literals is the drift that makes a governor account a frame
- * nobody renders. There is no build step here, so deriving at runtime is the only way the two can
- * be one definition.
- */
+ * nobody renders. */
 export function styleSheet() {
   /* THE CSS BELOW IS A TEMPLATE LITERAL, SO A BACKTICK IN A COMMENT ENDS IT. Every reference in
    * these comments uses 'single quotes' for that reason, and it has broken the module twice —
    * `node --check src/wm/aero.mjs` names the line at once, and the m11 check comes out BROKEN
    * rather than failing, because nothing that imports this file loads. */
   return `
-/* ---- the desktop ---------------------------------------------------------------------- */
 /* The one BACKDROP ROOT every strip blurs. Every window is a SIBLING under it: a wrapper per
  * window carrying opacity, a filter, a mask, a clip-path or a mix-blend-mode would become a
  * backdrop root and silently cut the blur chain for everything inside it — measured, and the
@@ -237,7 +223,6 @@ export function styleSheet() {
     linear-gradient(168deg, #3a74ab 0%, #1b4a78 52%, #0d2944 100%);
 }
 
-/* ---- the frame ------------------------------------------------------------------------ */
 /* NO backdrop-filter, no opacity, no transform-with-filter: the frame is a transparent box that
  * positions four strips and a client area. Its own border box is never filtered, which is the
  * whole of why the ring is 10.33x cheaper than the box. */
@@ -263,12 +248,9 @@ export function styleSheet() {
     0 12px 30px rgba(0,0,0,.45);
   color: #fff;
   font: ${FONT_PX}px/1.4 ${UI_FONT};
-  /* The frame positions its strips. 'display:flex' is what the unskinned pages use and it is
-   * overridden here, because the strips are absolute and the client area is inset on four sides. */
   display: block;
 }
 
-/* ---- the four glass strips ------------------------------------------------------------ */
 /* Each strip's own border box IS part of the ring, which is the point. The filter chain carries
  * brightness(${BLUR_BALANCE}) because Aero scales the blurred backdrop by blurBalance before
  * adding the other two terms; the additive layers add them back. */
@@ -332,7 +314,6 @@ export function styleSheet() {
   background: ${additive(ADDITIVE_ALPHA * INACTIVE_COLOR_SCALE)};
 }
 
-/* ---- the caption --------------------------------------------------------------------- */
 /* The GLOW is load-bearing, not decoration. Caption text sits over a blurred backdrop whose
  * luminance is unknown — the same caption crosses black and white in one drag — so no single text
  * colour has a contrast ratio. Windows 7 solves it with DrawThemeTextEx and a glow size; here that
@@ -387,7 +368,6 @@ export function styleSheet() {
     radial-gradient(120% 160% at 50% 120%, rgba(255,140,120,.95) 0%, rgba(255,235,230,.6) 70%),
     linear-gradient(rgba(255,210,200,.9), rgba(230,120,100,.75));
 }
-/* The End Process affordance the not-responding detector reveals. Red, because it kills. */
 .aero-desktop .window-end {
   width: auto; padding: 0 7px;
   background: linear-gradient(rgba(255,196,186,.92), rgba(206,72,52,.86));
@@ -402,7 +382,6 @@ export function styleSheet() {
  * asserts on a frame this rule never touches. 'scripts/check.py''s m11 check is what asserts it. */
 .aero-desktop .title-box[hidden] { display: none }
 
-/* ---- the client area ------------------------------------------------------------------ */
 /* OPAQUE, and inset on four sides so the strips surround it without overlapping — the ring area
  * is a sum of disjoint boxes or it is not the ring. Windows 7's own rule allows glass only in
  * "small regions touching the window frame without text", so an opaque client area is more
@@ -432,15 +411,10 @@ export function styleSheet() {
  * hosts that do not load this sheet would not get it. */
 .aero-desktop .window-body canvas { background: #fff }
 
-/* ---- the states the kernel reports --------------------------------------------------- */
-/* Each is a frame a reader can tell apart, and each is already published as a dataset flag by
- * src/wm/window.mjs — the class is the look and the dataset is the fact. */
 .aero-desktop .is-not-responding .window-title h2 { color: #d8dde2 }
 .aero-desktop .is-not-responding .aero-sheen { background: rgba(190,190,190,.28) }
 .aero-desktop .is-blocked { box-shadow: 0 0 0 1px rgba(0,0,0,.55), 0 8px 18px rgba(0,0,0,.35) }
 .aero-desktop .is-blocked .aero-sheen { background: ${additive(ADDITIVE_ALPHA * 0.25)} }
-/* The one-frame flash that marks a REFUSED raise. A click that did nothing reads as a broken
- * window, and the modal is where the user has to go. */
 .aero-desktop .is-blocking .aero-cap {
   background: rgba(255,236,150,.55);
 }
@@ -453,7 +427,6 @@ export function styleSheet() {
 .aero-desktop .window[data-drop-target="1"] .window-body {
   box-shadow: inset 0 0 0 2px rgba(120,205,255,.95);
 }
-/* ---- A window the governor took the glass from ---------------------------------- */
 /* THE FILTER GOES AND A FLAT FILL TAKES ITS PLACE. The whole point is to stop paying for the blur,
  * so this must REMOVE 'backdrop-filter' rather than change it: 'blur(0px)' still costs an offscreen
  * buffer and a filter pass, which is the cost being shed.
@@ -485,9 +458,6 @@ export function styleSheet() {
    and an empty name draws 0x0. Scoping by the SHEET is what keeps it Aero's: this stylesheet
    exists only on the pages that call install(), and www/m10.html -- the one page carrying a
    .drag-image rule of its own -- is not one of them, so there is no selector to collide with.
-   Appending the chip inside the desktop instead is the other fix and is worse: position:fixed is
-   relative to the viewport only while no ancestor establishes a containing block, and the desktop
-   is exactly the element this file keeps adding effects to.
 
    NO BACKTICK MAY APPEAR IN THIS COMMENT. It sits inside styleSheet()'s template literal, so one
    closes the string and nothing that imports this file loads. node --check names the line. */
@@ -498,7 +468,6 @@ export function styleSheet() {
   box-shadow: 0 0 0 1px rgba(255,255,255,.45), 0 4px 12px rgba(0,0,0,.5);
 }
 
-/* ---- Aero Snap's ghost ----------------------------------------------------------- */
 /* WHERE THE WINDOW WOULD LAND, drawn while the pointer holds an edge. Windows 7 shows a
    translucent pane with a bright border, and the border is the load-bearing half: over a dark
    desktop a translucent fill alone is nearly invisible.
@@ -524,7 +493,6 @@ export function styleSheet() {
 }
 .aero-desktop .snap-preview[hidden] { display: none }
 
-/* ---- A window the shell has docked ----------------------------------------------- */
 /* A MAXIMIZED FRAME LOSES ITS ROUNDED TOP CORNERS, which is Windows 7's own behaviour and is not
    decoration: a rounded corner against the top of the work area shows a wedge of desktop through
    a window that is supposed to be filling it. */
@@ -537,7 +505,6 @@ export function styleSheet() {
 .aero-desktop .window.is-snapped .window-grip,
 .aero-desktop .window.is-desktop .window-grip { display: none }
 
-/* ---- The dock window ------------------------------------------------------------------ */
 /* A DOCK WINDOW IS NEVER SEEN. WROLE_DOCK exists to publish rows the shell draws page-side and
    renders nothing of its own, so the frame leaves the LAYOUT rather than merely going transparent:
    a zero-opacity frame still takes pointer events, which would leave an invisible click target
@@ -545,10 +512,6 @@ export function styleSheet() {
    docs/research/10-freedesktop-shell.md. */
 .aero-desktop .window.is-dock { display: none }
 
-/* ---- The desktop window ---------------------------------------------------------- */
-/* NO FRAME AT ALL. The desktop is a window — it has an fd, a process and a place in the stack —
-   and it is the one window that must look like none: no caption, no glass ring, no shadow, and a
-   transparent client area so the wallpaper underneath is what a reader sees. */
 .aero-desktop .window.is-desktop {
   box-shadow: none;
   border-radius: 0;
@@ -571,7 +534,6 @@ export function styleSheet() {
    has one control per half for that reason. */
 .aero-desktop .window.is-desktop .window-body canvas { background: transparent }
 
-/* ---- The Superbar ----------------------------------------------------------------- */
 /* THE TASKBAR IS A GLASS STRIP, and it carries the same '.aero-strip' class the frame's four
    strips do — one definition of what glass is, so the bar cannot drift from the windows above it.
    What is added here is only its geometry and the things that sit in it. */
@@ -646,8 +608,6 @@ export function styleSheet() {
 .aero-desktop .taskbar-band::-webkit-scrollbar { height: 0; width: 0 }
 .aero-desktop .taskbar-band.is-clipped { overflow: hidden }
 
-/* A chevron pane: the same thin glass the Show desktop button is, because it does the same kind of
-   job — a bar-level control that is not a window. */
 .aero-desktop .band-chev {
   flex: 0 0 auto;
   width: ${BAND_CHEV_W}px; height: ${TASK_BTN_H}px;
@@ -681,8 +641,6 @@ export function styleSheet() {
   border-color: rgba(190,235,255,.5);
 }
 
-/* A Superbar button: a glass pane with a lit left edge, the icon, the label, and a stack edge when
-   it stands for more than one window. */
 .aero-desktop .task-btn {
   flex: 0 1 ${TASK_BTN_W}px;
   height: ${TASK_BTN_H}px;
@@ -725,7 +683,6 @@ export function styleSheet() {
   border-color: rgba(255,255,255,.12);
   color: #c9d8e6;
 }
-/* The group edge: Windows 7 draws a stacked-pane hint on a button standing for several windows. */
 .aero-desktop .task-btn.is-group {
   box-shadow: inset -3px 0 0 rgba(255,255,255,.18), inset -6px 0 0 rgba(255,255,255,.10);
 }
@@ -736,7 +693,6 @@ export function styleSheet() {
   background: rgba(10,30,52,.55); border: 1px solid rgba(255,255,255,.35);
 }
 
-/* ---- The tray --------------------------------------------------------------------- */
 .aero-desktop .tray {
   flex: 0 0 auto;
   display: flex; align-items: center; gap: 6px;
@@ -773,7 +729,6 @@ export function styleSheet() {
   cursor: default;
 }
 .aero-desktop .clock .clock-date { font-size: 10px; opacity: .85 }
-/* Show desktop: Windows 7's thin pane at the very end of the bar. */
 .aero-desktop .show-desktop {
   width: 14px; height: ${TASKBAR_H - 8}px;
   border-radius: 2px;
@@ -795,9 +750,6 @@ export function styleSheet() {
   box-shadow: inset 0 0 0 1px rgba(255,255,255,.8);
 }
 
-/* ---- The popups — jump lists, the window list, the start menu --------------------- */
-/* ONE PANEL LOOK FOR ALL THREE, because they are one thing in Windows 7 too: a dark glass sheet
-   with a bright rim, rows that light on hover, and a separator that is a line and not a gap. */
 .aero-desktop .shell-popup {
   position: absolute;
   z-index: 2147482500;
@@ -859,8 +811,6 @@ export function styleSheet() {
   color: #cfe6fb;
 }
 
-/* The start menu is the same panel, taller, with a search box at its foot — Windows 7's own
-   arrangement, where the search field is where the cursor already is. */
 .aero-desktop .startmenu { min-width: 420px; max-width: 460px; max-height: 440px;
   display: grid; gap: 2px }
 /* TWO COLUMNS, which is Windows 7's own menu: the programs on the left and the places on the

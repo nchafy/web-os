@@ -6,28 +6,6 @@
 //   node bench/m21-abi/probe.mjs --control=generated-tmpfs   # see CONTROLS below
 //   node bench/m21-abi/probe.mjs --control=ms-times
 //   python3 bench/m21-abi/mutate.py   # the two src/abi.mjs mutants the selfTest clauses own
-//
-// WHAT IS REAL HERE, because that is the whole claim: `buildCalls` from `src/kernel/calls.mjs`
-// builds the dispatch table, so a handler is reached by its NUMBER and not by name; the root mount
-// is a real `VFS`; `/proc` and `/dev` are the real generated filesystems; `/tmp` is the real
-// `TmpFS`; and the journal record a `utimes` produces is encoded and decoded with the real
-// `encodeOp`/`decodeOp` and replayed into a SECOND VFS. The two calls were already implemented and
-// unreachable (`docs/PLAN-SHELL.md` §M21), so what needs proving is the wiring and the refusals.
-//
-// THE FAKES, and neither is gentler than the thing it stands for:
-//
-//   `store.journal` appends the record and resolves 0, as `src/kernel/store.mjs` does on the happy
-//   path. It does NOT flush — constraint 23's flush points are fsync, snapshot and idle — and the
-//   records it collects are replayed below, so a record the real journal could not reconstruct from
-//   fails here.
-//   `later` mirrors `src/kernel/kernel.mjs:335`: the job runs off the dispatch path and a THROW
-//   inside it becomes -EIO rather than a rejected promise, so a handler that faults is scored.
-//
-// EVERY REFUSAL IS ASSERTED BY ITS OWN ERRNO. A single "it refused" passes for a filesystem that
-// refused for the wrong reason — M3's `truncate` answered ENOENT where it owed EROFS.
-//
-// `--prove-failure` inverts every expectation, so a run that reports no failures has not been
-// checked (CLAUDE.md). It exits 0 when the proof SUCCEEDED.
 
 import { buildCalls, PENDING } from "../../src/kernel/calls.mjs";
 import { VFS, encodeOp, decodeOp } from "../../src/fs/vfs.mjs";
@@ -44,15 +22,6 @@ import {
 
 const INVERT = process.argv.includes("--prove-failure");
 
-/**
- * THE NEGATIVE CONTROLS, as DATA, because inversion alone does not prove a clause is coupled to its
- * subject — an assertion over a constant still inverts and still fires (CLAUDE.md). Each names the
- * exact set of expectations it must move, and a control that moves a different set is a control
- * that verifies something else.
- *
- * Both are re-runnable from the command line with no source edit, which is the base rule a control
- * has to satisfy.
- */
 const CONTROLS = Object.freeze({
   "generated-tmpfs": {
     why: "mounts the real TmpFS with a GENERATED filesystem's type, which is the world "
@@ -199,11 +168,6 @@ const realpath = async (path) => {
 };
 
 const utimes = async (path, atimeNs, mtimeNs) => {
-  /* `ms-times` sends the value in the WRONG UNIT and changes nothing else, so the clauses that move
-   * are exactly the ones asserting the conversion. A NEGATIVE TIME IS LEFT ALONE: measured, the
-   * first version of this control divided it too, and `-1n / 1000000n` is `0n` — which moved the
-   * two EINVAL clauses as well and made the control one that "any failure" satisfies. The control
-   * is about the unit of a legal time, not about the sign. */
   const scale = CONTROL === "ms-times" ? 1000000n : 1n;
   const scaled = (v) => (BigInt(v) < 0n ? BigInt(v) : BigInt(v) / scale);
   const [alo, ahi] = packI64(scaled(atimeNs));
@@ -214,7 +178,6 @@ const utimes = async (path, atimeNs, mtimeNs) => {
 /* ---- PROOF 1: the table carries both calls, reached by number ------------------------------ */
 
 // `buildCalls` throws if a SYS_NAME entry has no handler, so reaching this line is the assertion.
-// Stated as a clause anyway, because "the import did not throw" is not a scored expectation.
 check("the dispatch table has one row per declared call", calls.length, NSYS);
 check("utimes and realpath dispatch by number",
   [typeof calls[SYS_utimes], typeof calls[SYS_realpath]], ["function", "function"]);
@@ -340,9 +303,6 @@ if (INVERT) {
   process.exit(flipped === 0 ? 0 : 1);
 }
 if (CONTROL) {
-  // THE NAMED SET, IN BOTH DIRECTIONS. A control satisfied by any failure verifies nothing, so an
-  // extra failure is as much a defect as a missing one — M3's first control lapped the trace ring
-  // and so also failed a proof it was not about.
   const want = new Set(CONTROLS[CONTROL].fails);
   const got = new Set(failed.map((r) => r.name));
   const missing = [...want].filter((n) => !got.has(n));

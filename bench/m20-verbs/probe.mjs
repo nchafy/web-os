@@ -56,8 +56,6 @@ const stateOf = (fs, path) => {
   return typeof st === "number" ? st : "present";
 };
 
-/* ---- the fake filesystem ------------------------------------------------------------------- */
-
 const DIR_MODE = S_IFDIR | 0o755;
 const FILE_MODE = S_IFREG | 0o644;
 
@@ -269,8 +267,6 @@ class FakeFs {
   }
 }
 
-/* ---- the fake clipboard, with the kernel's own lifetimes ----------------------------------- */
-
 class FakeData {
   constructor() {
     this.objects = new Map();
@@ -335,8 +331,6 @@ class FakeData {
     return got ? std.text(got).split("\0") : null;
   }
 }
-
-/* ---- the fake window, and the scripted event stream ---------------------------------------- */
 
 class FakeWin {
   /** `script` is a list of event BATCHES, delivered one per poll. A `q` key is appended, because a
@@ -451,12 +445,6 @@ const rowIndexOf = (account, name) => account.rows.findIndex((r) => r.name === n
 
 /**
  * THE PRESS POINT FOR THE ROW NAMED `name`, LEARNED FROM THE PROGRAM'S OWN LISTING.
- *
- * NOT AN INDEX THIS FILE PICKED. Seeding one more directory changes the order — directories sort
- * first — so a hard-coded `rowMid(1)` aims at a different file in a tree with a `into/` in it than
- * in one without, and the first draft of this probe copied `sub` while every clause said `a.txt`.
- * That is the WRONG FILE DRAGGED defect `FILES_METRICS` exists to stop, arriving in the driver
- * rather than in the program.
  */
 const rowYOf = (fs, dirPath, name) => {
   const probe = drive(fs, new FakeData(), dirPath ? [dirPath] : [], []);
@@ -465,7 +453,6 @@ const rowYOf = (fs, dirPath, name) => {
   return FILES_METRICS.rowMid(i);
 };
 
-/* ---- 1. NEW FOLDER: it appears in a fresh readdir ------------------------------------------ */
 {
   const fs = freshFs();
   const data = new FakeData();
@@ -487,14 +474,12 @@ const rowYOf = (fs, dirPath, name) => {
   check("new folder: nothing was refused", account.refusals, []);
 }
 
-/* ---- 2. F2 RENAME: the bytes move with the name -------------------------------------------- */
 {
   const fs = freshFs();
   const data = new FakeData();
   const script = [
     [pressEvent(60, rowY(1)), releaseEvent(60, rowY(1))],
     [keysymEvent(WKEY_F2)],
-    // The draft opens holding `a.txt`; six Backspaces clear it and `z.md` is typed.
     [byteEvent(127), byteEvent(127), byteEvent(127), byteEvent(127), byteEvent(127)],
     [...std.bytes("z.md")].map((b) => byteEvent(b)),
     [byteEvent(10)],
@@ -511,7 +496,6 @@ const rowYOf = (fs, dirPath, name) => {
   check("rename: the field is closed afterwards", account.renaming, null);
 }
 
-/* ---- 3. RENAME REFUSES BY NAME, AND EACH REFUSAL CARRIES ITS OWN ERRNO --------------------- */
 {
   const fs = freshFs();
   const data = new FakeData();
@@ -567,7 +551,6 @@ const rowYOf = (fs, dirPath, name) => {
     account.spawned.length, 1);
 }
 
-/* ---- 4. DELETE: gone from the filesystem; a non-empty folder refused ENOTEMPTY ------------- */
 {
   const fs = freshFs();
   const data = new FakeData();
@@ -596,7 +579,6 @@ const rowYOf = (fs, dirPath, name) => {
   check("delete a non-empty folder: nothing was deleted", account.deleted, []);
 }
 
-/* ---- 5. COPY AND PASTE: equal bytes, and the ONE clipboard --------------------------------- */
 {
   const fs = freshFs();
   fs.seedDir(`${HOME}/into`);
@@ -625,7 +607,6 @@ const rowYOf = (fs, dirPath, name) => {
     rowIndexOf(paste.account, "a.txt") >= 0, paste.account.rows.map((r) => r.name));
 }
 
-/* ---- 6. CUT AND PASTE IS A MOVE, AND THE SOURCE IS GONE ----------------------------------- */
 {
   const fs = freshFs();
   fs.seedDir(`${HOME}/into`);
@@ -651,7 +632,6 @@ const rowYOf = (fs, dirPath, name) => {
   check("cut+paste: a move spends the cut", account.clipboard, null);
 }
 
-/* ---- 7. PASTE ONTO AN OCCUPIED NAME IS REFUSED, AND `--paste-clobbers` IS THAT WORLD ------- */
 {
   const fs = freshFs();
   fs.seedDir(`${HOME}/into`);
@@ -677,7 +657,6 @@ const rowYOf = (fs, dirPath, name) => {
   check("--paste-clobbers: with no refusal anywhere", clobber.account.refusals, []);
 }
 
-/* ---- 8. A DIRECTORY IS MOVED AND NOT COPIED ------------------------------------------------ */
 {
   const fs = freshFs();
   fs.seedDir(`${HOME}/into`);
@@ -695,7 +674,6 @@ const rowYOf = (fs, dirPath, name) => {
   check("copying a directory: nothing was created", stateOf(fs, `${HOME}/into/sub`), -E.ENOENT);
 }
 
-/* ---- 9. THE READ-ONLY EDGE: EVERY VERB REFUSES BY NAME, WITH EROFS ------------------------- */
 {
   const BASE = "/usr/share";
   const mk = () => {
@@ -755,7 +733,6 @@ const rowYOf = (fs, dirPath, name) => {
   check("read-only: and nothing landed there", stateOf(crossFs, `${BASE}/bring.txt`), -E.ENOENT);
 }
 
-/* ---- 10. THE TWO MENUS, AS A `win_menu` CALL ---------------------------------------------- */
 {
   const fs = freshFs();
   const data = new FakeData();
@@ -795,7 +772,6 @@ const rowYOf = (fs, dirPath, name) => {
     (live.win.menus[0].items[2].flags & WITEM_DISABLED) !== 0, false);
 }
 
-/* ---- 11. A PICK RUNS THE VERB, AND A DISMISSAL IS REPORTED --------------------------------- */
 {
   const fs = freshFs();
   const data = new FakeData();
@@ -848,7 +824,6 @@ const rowYOf = (fs, dirPath, name) => {
     account.refusals.map((r) => r.what), ["item 0"]);
 }
 
-/* ---- 12. `win_menu` REFUSED: SAID BY NAME AND COUNTED ------------------------------------- */
 {
   const { account, win } = drive(freshFs(), new FakeData(), [], [[pressEvent(60, rowY(1), 2)]],
     { menuErrno: E.EHOSTGONE });
@@ -859,7 +834,6 @@ const rowYOf = (fs, dirPath, name) => {
     account.refusals.map((r) => [r.what, r.errno]), [["a context menu", "EHOSTGONE"]]);
 }
 
-/* ---- 13. `--menu-in-surface`: NO `win_menu`, AND THE LABELS ARE IN THE DISPLAY LIST ------- */
 {
   const plain = drive(freshFs(), new FakeData(), [], [[pressEvent(60, rowY(1), 2)]]);
   const control = drive(freshFs(), new FakeData(), ["--menu-in-surface"],
@@ -874,7 +848,6 @@ const rowYOf = (fs, dirPath, name) => {
     control.account.menuInSurfaceAt !== null, String(control.account.menuInSurfaceAt));
 }
 
-/* ---- 14. A PRESS CLOSES AN OPEN RENAME AND IS SPENT DOING IT ------------------------------ */
 {
   const fs = freshFs();
   const { account } = drive(fs, new FakeData(), [], [
@@ -890,7 +863,6 @@ const rowYOf = (fs, dirPath, name) => {
   check("the file is untouched", fs.textAt(`${HOME}/a.txt`), "alpha");
 }
 
-/* ---- 15. AN OPEN RENAME SWALLOWS THE KEYBOARD -------------------------------------------- */
 {
   const fs = freshFs();
   const { account } = drive(fs, new FakeData(), [], [
@@ -904,8 +876,6 @@ const rowYOf = (fs, dirPath, name) => {
   check("Ctrl+X while renaming publishes nothing", account.clipboard, null);
   check("the file is still there", fs.textAt(`${HOME}/a.txt`), "alpha");
 }
-
-/* ---- the report ---------------------------------------------------------------------------- */
 
 const scored = results.map((r) => ({ ...r, ok: INVERT ? !r.ok : r.ok }));
 const failed = scored.filter((r) => !r.ok);

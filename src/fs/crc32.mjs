@@ -1,9 +1,5 @@
 // CRC-32 (IEEE 802.3, reflected, poly 0xEDB88320), pure over byte arrays.
-//
-// A CRC and not the FNV-1a in src/abi.mjs: a journal record needs detection of the torn tail and
-// the flipped bit of a write that did not finish, and CRC-32's error-detection behaviour over
-// short runs is a known quantity. 0xCBF43926 is the published check value for CRC-32/ISO-HDLC
-// over the nine ASCII bytes "123456789"; a table verified only against itself proves nothing.
+// 0xCBF43926 is the published CRC-32/ISO-HDLC check value over "123456789". FNV-1a: src/abi.mjs.
 
 const TABLE = new Uint32Array(256);
 for (let n = 0; n < 256; n += 1) {

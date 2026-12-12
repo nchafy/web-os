@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """sum6.py <json ...> — the fields round 6 is about, one line each.
-
 C1: journalSeqs (records, firstBreakAt, around, duplicates) and the remount's mode.
 C3: the EBUSY retries and what the retry answered.
 C2: the slack scenarios' victimKept / lostSilently.

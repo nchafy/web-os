@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Print every expectation label a check recorded, and which did not hold, for one control run.
-
 Wraps the scratch tree's own check.py; it never edits it.
 """
 import sys

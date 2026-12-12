@@ -14,18 +14,6 @@ pre{white-space:pre-wrap}</style>
 <script type="module">
 /**
  * M6's measurement, BEFORE any of M6 is written.
- *
- * Two questions, neither of which may be answered from memory:
- *
- *   1. What does a same-origin dedicated MODULE worker actually reach? Constraint 41 lists the
- *      bindings to delete and constraint 53 says a nested worker defeats the process table's cap.
- *      Each row here is a CALL, not a `typeof`.
- *   2. WHERE must a Content-Security-Policy be delivered to bound that worker's module loader?
- *      A policy on the document and a policy on the worker script are different deliveries and
- *      the spec treats them differently. Constraint 139 names the document; this measures it.
- *
- * The worker stands in for a process worker: same origin, same `type: "module"`, no kernel. The
- * fast loop is one page load rather than a kernel boot, and nothing here is on the headline path.
  */
 const out = document.getElementById('log')
 const say = (s) => { out.textContent += s + '\n' }

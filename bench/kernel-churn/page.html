@@ -8,32 +8,12 @@
 <script type="module">
 /**
  * HOW RELIABLE IS ONE KERNEL BOOT? Nothing else.
- *
- * `www/m4b.html` reports BROKEN about 1 run in 12 on a page-level `timed out waiting for spawned`,
- * and it is the only check that does — it boots one kernel per proof, thirteen per run, where
- * every other check boots one. Either a kernel boot has a small per-boot failure probability and
- * m4b simply rolls the dice thirteen times, or something about m4b's own proofs is responsible.
- * Comparing m4b at eleven proofs with m4b at thirteen could not separate those: a 15% change in
- * the number of rolls is invisible in a dozen samples.
- *
- * So this boots N kernels and does NOTHING ELSE — no pty, no pipes, no signals, one trivial
- * process each — with N as the lever. If the failure rate tracks N, the per-boot model holds and
- * m4b is a victim rather than a cause. If it does not, the cause is in m4b's proofs.
- *
- * EVERY STEP IS TIMED AND NAMED. The kernel posts `up` before it loads anything, and `spawned`
- * only after `await programImage` has resolved its fetch, so WHICH step stalls separates a worker
- * that never started from a fetch that never settled from a child that never reported ready.
- * Only the last of those three would be a defect in the system rather than in this harness.
  */
 
 const out = document.getElementById('log')
 const say = (s) => { out.textContent += s + '\n' }
 const params = new URLSearchParams(location.search)
 const N = Math.max(1, Math.min(200, Number(params.get('n') || 10)))
-/* THE PROGRAM IS A LEVER, because the stall sits exactly on the fetch of it: the kernel posts
- * `up` before it loads anything and `spawned` only after `await programImage` resolves. m4b's
- * program is 40,557 bytes against m1's 8,071, and it is fetched with `cache: no-store` once per
- * kernel — so if size or the no-store refetch matters, pointing this at the larger one shows it. */
 const PROGRAM = params.get('program') || '/bench/m1-lifecycle/program.mjs'
 /* The mode the program is given. m4b's program needs one it recognises or it reports an unknown
  * mode — which is fine here, because this measures the BOOT, not the proof. */

@@ -5,10 +5,6 @@
     python3 bench/shell-reports/repro.py --only root
     python3 bench/shell-reports/repro.py --only terminals
 
-NEITHER WAS CAUGHT BY 494 PASSING EXPECTATIONS, and the reason is the same for both: every check
-reaches the filesystem and the terminal through the page's supervisor path, and a person reaches
-them by typing. So this file types.
-
 **`ls /` PRINTED NOTHING, AND `cd /usr/..` ANSWERED ENOENT.** The mount table resolves by longest
 component prefix, so `/usr` worked without existing on the volume beneath it — and that volume's
 root had no entry for it. One cause, two symptoms: an empty listing and a `..` that could not be
@@ -37,8 +33,6 @@ sys.path.insert(0, str(REPO / "scripts"))
 import cdp    # noqa: E402
 import serve  # noqa: E402
 
-#: Every frame, and the tail of each one's screen. One evaluate, so two frames are never read a
-#: moment apart.
 FRAMES = """(() => {
   const w = [...document.querySelectorAll('.window')]
   return JSON.stringify({
@@ -181,13 +175,6 @@ def main(argv=None) -> int:
     args = ap.parse_args(argv)
     wanted = args.only or ["root", "terminals"]
 
-    # THE SERVER IS BOUND HERE, ON A PORT THE OS PICKS. It used to spawn `scripts/serve.py` on a
-    # FIXED port with both streams sent to DEVNULL, so a port already in use arrived as a blank
-    # page with no message - and `bench/m10-data/shell.py` and `bench/shell-reports/repro.py` both
-    # claimed 8717, which is the collision stated as a fact. `serve.Server` is the same COOP/COEP
-    # handler `scripts/serve.py` installs; in process there is no second interpreter whose failure
-    # could go unread. This is the form `bench/m11-glass`, `m12-governor` and `m14-shell` already
-    # use.
     os.chdir(REPO)
     httpd = serve.Server(("127.0.0.1", args.port), serve.Handler)
     port = httpd.server_address[1]

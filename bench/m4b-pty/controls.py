@@ -1,25 +1,6 @@
 #!/usr/bin/env python3
 """Negative controls for the pty probe, scored on WHICH LABELS MOVE.
 
-WHY THIS FILE EXISTS. `bench/m4b-pty/probe.mjs` passed 94 assertions while three defects sat in
-`src/kernel/pty.mjs`: an over-long canonical line wedged the terminal permanently, a `^D` typed
-before the reader arrived was lost, and slave output past the 16 KiB ring was discarded with no
-errno. None of the three produced an error, so none of the 94 noticed. The assertions that now
-cover them are worth exactly as much as the demonstration that they can fail, which is this file.
-
-HOW A CONTROL IS SCORED. Not on "the probe failed" — on the SET of expectations that moved. A
-control that moves a label it does not claim has broken something adjacent and proves nothing
-about its own subject (`docs/CONSTRAINTS.md`, and the same rule `scripts/check.py`'s `score()`
-applies to the browser controls). So each row declares `moves`, and every other label in the probe
-MUST hold. `held` is derived rather than listed, so a new assertion cannot be quietly excused.
-
-WHY A MUTATION AND NOT A PAGE SWITCH. The browser controls in `scripts/check.py` arm a `cfg` hook
-because their subject is reachable from the page. These four defects are gone; a permanent kernel
-hook for each would be four branches in the line discipline's hot path serving no caller. So the
-control edits the module IN PLACE and restores it in `finally` — in place because a control that
-copied the file to a scratch directory produced `ERR_MODULE_NOT_FOUND`, which looked like a
-failing check and was a BROKEN harness. A crash is not a control.
-
     python3 bench/m4b-pty/controls.py            # every control
     python3 bench/m4b-pty/controls.py eof-not-latched
 """
@@ -121,11 +102,6 @@ CONTROLS = {
 
 def run_probe():
     """The probe's report, or (None, reason) when it did not produce one.
-
-    A PROBE THAT CRASHES UNDER ITS OWN CONTROL IS BROKEN, NOT FAILING. Two of these controls did
-    exactly that on first run — `slaveRead(...).n` on a parked read, and `groupSignals[0]` with no
-    signal raised — and a crash cannot be distinguished from the defect it was meant to catch. The
-    probe's accessors are total for that reason, and this function keeps the distinction visible.
     """
     r = subprocess.run(["node", str(PROBE)], capture_output=True, text=True, cwd=ROOT)
     if not r.stdout.strip():
@@ -149,8 +125,6 @@ def main(argv):
         print("BROKEN: %s" % why)
         return 2
     if not base["ok"]:
-        # A control against a failing baseline says nothing: the labels were already moving. This
-        # is the check that made M4's first interruptibility experiment reportable.
         print("BROKEN: the baseline must pass before a control means anything (%d failed)"
               % base["failed"])
         return 2
@@ -177,10 +151,6 @@ def main(argv):
             failed = {f["name"] for f in out["failures"]}
             recorded = set(out["labels"])
             declared = set(moves)
-            # A DECLARED LABEL THE PROBE DOES NOT RECORD IS A TYPO, not a passing check, and the
-            # two need different diagnoses: "it passed" sent a reader looking at the behaviour
-            # when the fault was in this file's spelling. Taken out of `missing` so each problem
-            # names what actually went wrong.
             unknown = sorted(declared - recorded)
             missing = sorted((declared & recorded) - failed)
             extra = sorted(failed - declared)

@@ -1,25 +1,8 @@
 #!/usr/bin/env python3
 """CAN A READER SCROLL THE TERMINAL BACK, AND DOES OUTPUT YANK THEM TO THE BOTTOM?
 
-Reported as "scrolling in terminal doesnt seem to work", and it did not, by any route. The cause is
-two halves that only read as a defect together:
-
-  1. `src/wm/winhost.mjs`'s wheel listener calls `preventDefault()` -- correctly, so the host
-     document does not ALSO act on the notch -- and `src/wm/terminal.mjs` had NO wheel reader
-     (`grep -c wheel` answered 0). So the native scroll was refused and the `WEV_WHEEL` was posted
-     to a window nothing read it on: the notch was consumed and dropped. A `pre` styled
-     `overflow: auto` that no gesture can reach is the live-looking-button defect.
-  2. `render()` pinned `scrollTop = scrollHeight` on EVERY render, which is every byte of output.
-     Even with (1) fixed, scrolling up and then receiving one line snaps the view back down, so the
-     scrollback cannot be read.
-
-Fixing only (1) leaves a terminal that scrolls and will not stay; fixing only (2) leaves one that
-cannot scroll at all. Hence two controls, one per half, each with its own declared subset.
-
 The CDP wheel delta is DEVICE px and the `wheel` event delivers `deltaY / devicePixelRatio`
 (constraint 297), so this asserts a DIRECTION and a SETTLED OFFSET and never a dispatched constant.
-
-Reuses bench/m26-desktop/probe.py's server, driver and screen reader.
 """
 import sys
 import time
@@ -37,15 +20,6 @@ SCROLL_BLOCK = "      if (want !== 0) {\n"
 
 CONTROLS = {
     # The wheel never reaches the pre: the half that shipped.
-    #
-    # IT MOVES THREE AND NOT TWO, AND THE THIRD IS DECLARED RATHER THAN TOLERATED. This control was
-    # first declared as moving the two scroll clauses, and the run exited 4 by name because
-    # `theScrollSurvivedNewOutput` turned too. That is right and is not a second defect: with the
-    # wheel unable to reach the pre the reader is still AT the tail, so `render` correctly follows it
-    # and `scrollTop` RISES with the new output (measured 291 -> 326). There was no scroll for the
-    # output to survive, so the clause is UNMEASURABLE in this world rather than failing in it --
-    # `bench/m26-desktop/probe.py`'s `fatal-refusal` control is the precedent for naming that
-    # instead of narrowing the clause to hide it.
     "no-term-wheel": {
         "file": "src/wm/winhost.mjs",
         "find": SCROLL_BLOCK,

@@ -16,25 +16,21 @@ strays() {
 
 cd "$SRC" || exit 9
 
-# ---------------------------------------------------------------- 0. the host gate
 "$VENV" scripts/fsfuzz.py > "$T/r9-fsfuzz.log" 2>&1
 say "FSFUZZ exit=$? :: $(grep -E 'purity|lint|store locks|lock ctl|host tests|edge|fuzz |control' "$T/r9-fsfuzz.log" | tr '\n' ' | ')"
 "$VENV" bench/fs-core/syntax.py > "$T/r9-syntax.log" 2>&1
 say "SYNTAX exit=$? :: $(tail -2 "$T/r9-syntax.log" | tr '\n' ' ')"
 
-# ---------------------------------------------------------------- 1. the suite
 strays suite
 "$VENV" scripts/check.py > "$T/r9-suite.log" 2>&1
 say "SUITE exit=$? :: $(grep -E '^(ran|[0-9]+ of|[0-9]+ failure|[0-9]+ check)' "$T/r9-suite.log" | tail -4 | tr '\n' ' ')"
 
-# ---------------------------------------------------------------- 2. --prove-failure, twice
 for i in 1 2; do
   strays "prove-failure $i"
   "$VENV" scripts/check.py --prove-failure > "$T/r9-prove-$i.log" 2>&1
   say "PROVE-FAILURE run $i exit=$? :: $(grep -cE 'FAIL' "$T/r9-prove-$i.log") FAIL line(s)"
 done
 
-# ---------------------------------------------------------------- 3. every re-runnable control
 for c in empty-root kernel-stall no-cow-order no-crc no-isolation no-sigpend patched-optional \
   patched-required; do
   strays "control $c"
@@ -42,7 +38,6 @@ for c in empty-root kernel-stall no-cow-order no-crc no-isolation no-sigpend pat
   say "CONTROL $c exit=$? :: $(grep -E '^--negative' "$T/r9-ctl-$c.log" | tail -1)"
 done
 
-# ---------------------------------------------------------------- 4. the seven mutations
 for m in m1_reseed m2_swing_before_flush m3_refcount_ignored m4_cred_ignored \
   m5_path_per_component m6_close_drops_refs m7_group_bits; do
   strays "mutation $m"
@@ -51,7 +46,6 @@ for m in m1_reseed m2_swing_before_flush m3_refcount_ignored m4_cred_ignored \
   echo "$out" > "$T/r9-mut-$m.log"
 done
 
-# ---------------------------------------------------------------- 5. every attack script
 one() {
   local script="$1" tree="$2"
   local dest="$T/mut/$tree"

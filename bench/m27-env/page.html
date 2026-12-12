@@ -14,26 +14,6 @@
 <script type="module">
 /**
  * M27's gate: IS A CLOCK OR AN ENTROPY SOURCE A CAPABILITY GAP AT ALL?
- *
- * The unit was briefed on the premise that a process has neither, so `clock_gettime` and `random`
- * are calls the ABI owes. `src/libos/lockdown.mjs`'s `TARGETS` is the one definition of what a
- * realm loses and it names only I/O and storage, so the premise is false as written — but reading
- * the list is not the measurement. M23 is the precedent: `createImageBitmap` is absent from
- * `TARGETS` and still unusable in two of a process's three states (constraint 318). A PRESENT
- * BINDING IS NOT A USABLE ONE, so the question is put to a real process on a real kernel.
- *
- * THIS PAGE OWNS THE DERIVATION AND THE PROGRAM OWNS THE READING. The control names come from
- * `TARGETS` here, because a program may import nothing but `/src/abi.mjs` and a second specifier
- * does not resolve inside a realm under `default-src 'none'` — that is what made `pkg` answer
- * ENOEXEC. They travel on argv, so a binding put back into the realm turns the control red rather
- * than quietly joining the subjects.
- *
- * AND THE PAGE BRACKETS THE WALL CLOCK, which is the one question the process cannot answer alone.
- * `src/abi.mjs`'s `SYS_utimes` comment asserts that "`Date.now()` is the same clock in every agent
- * in this renderer" and `src/libos/syscall.mjs`'s `utimesNow` is built on it. A reading taken here
- * before the spawn and here again after the result either does or does not contain the process's
- * own — which is the difference between "a process has a clock" and "a process has THE clock", and
- * the whole weight of the one-definition argument for a `clock_gettime` rests on it.
  */
 import { bootKernel, shutdown as shutdownKernel } from '/www/pagekernel.mjs'
 import { TARGETS } from '/src/libos/lockdown.mjs'

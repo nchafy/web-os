@@ -1,22 +1,5 @@
 #!/usr/bin/env python3
 """Round 7 (final audit): three attacks the five previous rounds did not drive.
-
-  shortread   ONE description's `fstat` and its own `read`, after another description publishes an
-              append. `extentFd` pairs `stagedEnd(d, live.end)` — the LIVE base — with
-              `d.stagingId` — a copy of the OLD base — so the number and the blob behind it come
-              from different states. The claim under test: `read` short-counts with no error while
-              `fstat` on the same fd reports the larger number.
-
-  metaflood   HEAVY CONCURRENT METADATA TRAFFIC, which is what C1's three journal callers are:
-              four processes looping mkdir + chmod + open(O_CREAT) + write + fsync + close, all
-              posted at once, plus two data writers committing. The journal is then read straight
-              off the disk with no kernel holding it: strictly consecutive, no duplicate, no gap.
-              Then remounted, and every acknowledged name must still be there.
-
-  killbusy    A WRITER THAT IS KILLED HOLDING A STAGED GENERATION, while another writer contends.
-              Teardown closes the fd, so `closeFd` commits; the commit may be refused, and nobody
-              reads the errno of a dead process's close. The claim under test: the acknowledged
-              bytes vanish and fsck reports the volume clean.
 """
 import pathlib
 import sys

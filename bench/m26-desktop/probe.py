@@ -1,22 +1,6 @@
 #!/usr/bin/env python3
 """THE BARE URL, LOOKED AT: are the icons pictures, is `~` the home, and does a touched file appear?
 
-WHY IT EXISTS, AND IT IS THE REASON `docs/PRACTICES.md` P12 was written. Five defects were reported
-by the owner opening `http://127.0.0.1:8000/www/` and looking at it, and the whole registered suite
-was green through every one of them — 31 of 31 checks, every expectation inverted and fired. Three
-of the five are things only a reader sees:
-
-  1. EVERY DESKTOP ICON WAS A NOTCHED PAGE. `src/bin/files.mjs`'s `glyph()` drew exactly two shapes
-     and never read `row.icon`, which `makeRow` had resolved correctly and handed to nothing. M25
-     deleted the page-side `IconView` that had been drawing the real art, and the switchover fell
-     back silently (D43). No clause anywhere asserted WHAT a mark looked like.
-  2. `~` WAS `/usr/share` AT THE PROMPT while the file manager was in the session tree. Measured:
-     `pwd` -> `/usr/share`, `echo $HOME` -> `/usr/share`, and `ls /home` -> `nchafy/`, so the
-     directory existed. `src/bin/sh.mjs` resolves its home ONCE at startup and the home was being
-     created LAZILY by `src/bin/desktop.mjs` after that.
-  3. A FILE CREATED AT THE PROMPT NEVER APPEARED on the desktop. There is no watch syscall in this
-     ABI, so nothing re-listed until F5.
-
 SO THE SUBJECT IS THE PRODUCT URL AND NOT A PROOF PAGE (constraint 283). `www/index.html` reads no
 query string by design, so a control cannot be a query parameter here: the two controls below are
 served as a PATCHED `/www/shell.mjs`, which is `bench/m19-hover/`'s pattern — a world served from a
@@ -66,49 +50,6 @@ WHAT EACH CONTROL MOVES, DECLARED HERE AND SCORED BY THE RUN (`docs/PRACTICES.md
                           is exactly how the defect survived a probe written for the other half of
                           the same gesture.
   --prove-failure         all seven at once, so the run MUST report twelve failures.
-
-  7. AND AN ICON COULD NOT LEAVE THE ICON COLUMN, which is what the owner reported as "i can't
-     really move files in the desktop in grid like manner" and which section 7 above was green
-     through. `gridOf` bounded the arrangement grid's runs by the LISTING — correct for a folder,
-     where everything past the listing is scrolled-to space — and a desktop's run is its COLUMN, so
-     four icons meant ONE column of a sixteen-column wallpaper and `cellAtPoint` clamped every
-     release into it. MEASURED on the bare URL before the fix, at 1400x980 / dpr 2:
-     `gridOf(desktop, 4, 1400, 913)` -> `{lanes: 11, runs: 1}`, a release at 630,502 quantized to
-     `{lane: 5, run: 0}`, and a drag of `Programs` released there landed in `{lane: 6, run: 0}` —
-     45% of the desktop from where it was dropped, with `host.stats.drags` +1 and the kernel
-     reporting `{effect: 2, target: 2, why: 'drop'}`. IT WAS NOT ABOUT BYTES: `Home`, which
-     publishes no data object, was clamped into the same column by the same arithmetic. Section 8
-     is that gesture and `--control desktop-one-column` is the world.
-
-M26b ADDED THE LAST THREE CONTROLS AND NONE OF THEM IS A PRODUCT FLAG, which is deliberate: each
-restores ONE line of a shipped defect, so the control is a patched copy of the tree
-(`bench/m19-hover/`'s pattern) rather than a mode `www/index.html` could be asked for. A flag would
-also have to be carried by the product for ever to keep a control runnable.
-
-THE TWO DEFECTS THE LAST THREE ARE ABOUT WERE BOTH REPORTED BY THE OWNER LOOKING AT THE BARE URL —
-"black screen, and then when i try to drag an icon it breaks" — and the whole registered suite was
-green through both, which is P12 a second time:
-
-  4. THE DESKTOP'S SURFACE HID THE WALLPAPER. Since M25 the desktop is a surfaced process (D43), so
-     its canvas covers the work area; `.aero-desktop .window-body canvas` gave it `background: #fff`
-     and `paint` then cleared it to `PAPER`. Measured on the bare URL: the canvas's own pixels read
-     `rgba(18,22,28,255)` at four icon-free points. No clause asserted what was BETWEEN the icons.
-  5. DRAGGING ANY DESKTOP ICON ENDED THE DESKTOP. `startDrag` reported "an unknown format has no
-     bytes to offer" by writing `account.why`, and that field is the main loop's exit condition — so
-     the program exited 0 and destroyed its window. Every icon in `~/Desktop` is a symlink or a
-     `.desktop` launcher, and a symlink's format is unknown, so the gesture was unconditionally
-     fatal. Measured: `exit: 0`, `why: "Home: an unknown format has no bytes to offer"`, and the
-     `WROLE_DESKTOP` window gone from the host.
-  6. AND THEN THE DRAG STILL MOVED NOTHING, which is the SECOND half of the same report and was
-     invisible once the crash was fixed. The arrangement was taken from the `WEV_DROP` the kernel
-     delivers for a published drag, so it was conditional on the dragged row having bytes to offer —
-     and it is the rows with no bytes that a desktop is MADE of. Measured on the bare URL with the
-     crash already gone, one drag of each icon onto the same free square:
-     `Computer {lane:0} -> {lane:0}  sessions +0`, `Home {lane:1} -> {lane:1}  sessions +0`,
-     `Programs {lane:2} -> {lane:4}  sessions +1`, `Recycle Bin -> moved  sessions +1`. Two of the
-     four icons could not be moved at all, and no clause anywhere asserted that one did.
-     A desktop rearrangement is a LAYOUT and not a transfer; `src/bin/files.mjs` takes it from the
-     RELEASE now when nothing was published, and `--control arrange-needs-bytes` is that world.
 
 AND THE WALLPAPER IS ASSERTED AS A RAMP AND NEVER AS A COLOUR, which is constraint 50's rule
 arriving at a new door: an opaque desktop IS a flat backdrop, and a clause that read one pixel and
@@ -167,12 +108,6 @@ VIEW_H = 980
 #: THE FOUR DESKTOP ITEMS, by the LABEL a reader sees — which `INDEX.deskText()` answers and
 #: `deskAimAt` takes. Not a path: a driver that spelled `computer.desktop` would be asserting about
 #: a filename the desktop deliberately does not show.
-#:
-#: THEY COME FROM TWO MECHANISMS SINCE M26 and the labels say which. `Computer` and `Home` are
-#: SYMLINKS created by `src/bin/desktop.mjs`'s `SKEL_LINKS`, so their label IS their filename — a
-#: symlink has no `Name` field. `Home` read `Default` until the home tree was renamed to
-#: `/home/nchafy`, where a Windows profile name described nothing.
-#:
 #: `Programs` AND `Recycle Bin` ARE STILL `.desktop` LAUNCHERS, each for a measured reason rather
 #: than for symmetry. A symlink to the Bin would DANGLE on a fresh volume (it is created by the
 #: first delete). And `Programs` -> `/usr/bin` CANNOT BE A SYMLINK AT ALL: a symlink whose target
@@ -271,18 +206,11 @@ PATCHES: dict[str, tuple[str, str, str]] = {
         "      account.why = `${row.name}: ${row.dir ? \"a directory\" : \"an unknown format\"}"
         " has no bytes to offer`;",
     ),
-    # THE ARRANGEMENT BACK ON THE DATA PATH, in one line: `dragged` is set only by a `startDrag`
-    # that published a data object, so requiring it makes moving an icon conditional on the icon
-    # having bytes to offer. It is the defect as it shipped, not an approximation of it.
     "arrange-needs-bytes": (
         "src/bin/files.mjs",
         "    if (!arrangeable() || !name) return false;",
         "    if (!arrangeable() || !name || !dragged) return false;",
     ),
-    # THE GRID BOUNDED BY THE LISTING ALONE, in one line: four icons need one run, so the desktop's
-    # arrangement grid is ONE COLUMN and `cellAtPoint` clamps every release into it. It is the
-    # defect as it shipped and not an approximation — this is the expression `DESKTOP_VIEW.fills`
-    # was added to, with the `fills` arm removed.
     "desktop-one-column": (
         "src/bin/files.mjs",
         "  return { lanes, runs: Math.max(1, dense, view.fills ? runsIn(view, wCss, hCss) : 0) };",
@@ -349,9 +277,6 @@ def serve_repo(override: dict[str, bytes]) -> tuple[object, int]:
     nothing about ranges — `Error: /src/bin/term.mjs opened 0 of 1 window(s) within 10000 ms`,
     identical for a patch and for a BYTE-IDENTICAL copy of the file, which is what said the rig and
     not the patch was wrong.
-
-    THE COOP/COEP LOOP IS GONE FROM HERE for the docstring's own reason: `serve_mod.Handler`'s
-    `end_headers` already sends them, and this sent a second copy of each.
     """
     class Patched(serve_mod.Handler):
         def send_head(self):  # noqa: N802 - BaseHTTPRequestHandler's own name
@@ -591,12 +516,6 @@ def drag(page, start: dict, end: dict, steps: int = 6) -> None:
 #: MEASURED AND NOT CHOSEN, in both worlds, on this probe (2026-12-04, Chrome headless, the bare URL
 #: at 1400x980 / dpr 2): the wallpaper reads 16.1-20.2 across four candidate strips, and the strip
 #: with `--control opaque-paper` reads 4.1. 8.0 is between them with room on both sides.
-#:
-#: THE FLAT WORLD IS 4.1 AND NOT 0.0, which is worth writing down because the first draft of this
-#: comment asserted 0.0 from the reasoning that a PNG is exact and a fill is one colour. The strip
-#: is 1,384 CSS px of a LIVE desktop and it picks up a window's shadow at its edges, so an opaque
-#: desktop is nearly flat rather than exactly flat. A floor derived from the reasoning rather than
-#: from the control's own run would have been set near zero and passed for the defect.
 WALLPAPER_RANGE_MIN = 8.0
 
 #: How wide a bare strip must be before the spread above means anything. The gradient is radial and
@@ -710,7 +629,6 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
                 "(() => { const m = globalThis.INDEX; return (m && m.seed) ? 1 : 0 })()")
             settle(page, 1200)
 
-            # ---- 1 and 2: the icons -------------------------------------------------------
             surf = page.evaluate(SURFACE) or {}
             out["readings"]["surface"] = surf
             labels = page.evaluate("globalThis.INDEX.deskText()") or []
@@ -736,7 +654,6 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
             out["clauses"]["theFourIconsAreOnTheDesktop"] = all(
                 n in labels for n in ICON_NAMES)
 
-            # ---- 3 and 4: THE WALLPAPER, BETWEEN THE ICONS --------------------------------
             bare = page.evaluate(BARE) or {}
             out["readings"]["bare"] = {k: v for k, v in bare.items() if k != "alphas"}
             out["readings"]["bareAlphas"] = bare.get("alphas")
@@ -801,7 +718,6 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
                 spread["range"] is not None and spread["range"] >= WALLPAPER_RANGE_MIN)
             out["clauses"]["theWallpaperShowsThrough"] = worst <= WALLPAPER_DELTA_MAX
 
-            # ---- 5: `~` at a real prompt ---------------------------------------------------
             at = None
             deadline = time.time() + 30
             while time.time() < deadline and not at:
@@ -836,15 +752,6 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
                 "/usr/share" not in said[c] for c in said)
             out["clauses"]["theKernelAndUserlandAgree"] = out["readings"]["drifted"] is False
 
-            # ---- the address trail's separator is NOT asserted here, and that is a move
-            # rather than an omission. It was two clauses on this probe and they belong on
-            # `check_m23`, whose `shell` proof already opens a real `files` window, already reads
-            # its crumb runs against `FILES_METRICS.crumbSegments`, and already imports that module
-            # so the expected band is derived rather than spelled. Reading it HERE cost a tenth
-            # window on a nine-window desktop and this machine lost the renderer part way through
-            # it twice — a clause that cannot be measured reliably is worse than the same clause
-            # one page along. `scripts/check.py --only m23` carries it now.
-            # ---- 5: a file created elsewhere appears, with no F5 ----------------------------
             tag = f"m26-{int(time.time()) % 100000}.txt"
             desk = f"{home}/Desktop"
             made = " ".join((typed(page, f"touch {desk}/{tag}") or "").split())
@@ -864,7 +771,6 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
             out["readings"]["cleanup"] = " ".join(
                 (typed(page, f"rm {desk}/{tag}") or "").split())
 
-            # ---- 6: A REAL DRAG OF AN ICON ------------------------------------------------
             # LAST, AND THE ORDER IS THE DECLARATION'S. The shipped defect ENDED the desktop
             # process, so a drag before the clauses above would have made `--control fatal-refusal`
             # move `touchedFileAppears` and the wallpaper clauses as well — a control whose subset
@@ -892,8 +798,6 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
             # row a desktop has. `drags` is the kernel's count of sessions opened, so zero is "no
             # data object existed for this gesture".
             out["clauses"]["theDraggedIconHasNoBytesToOffer"] = (after.get("drags") == 0)
-            # AND THE PROCESS IS STILL SERVICING ITS QUEUE, which a live window object does not say.
-            # A press on a DIFFERENT icon must move the drawn selection to it.
             other = page.evaluate(f"globalThis.INDEX.deskAimAt({json.dumps(CLICK_AFTER)})") or {}
             if other.get("at"):
                 click(page, other["at"]["x"], other["at"]["y"])
@@ -902,16 +806,6 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
             out["readings"]["selectedAfter"] = picked
             out["clauses"]["theDesktopStillTakesInput"] = picked == [CLICK_AFTER]
 
-            # ---- 7: THE GESTURE A READER MAKES — PUT THIS ICON ON THAT SQUARE -------------
-            #
-            # AIMED AT A CELL AND NOT AT A STRIP, which is what makes this a different clause from
-            # the one above rather than a second reading of it. Section 6 asks whether the desktop
-            # SURVIVES a refused drag; this asks whether the icon WENT WHERE IT WAS PUT.
-            #
-            # THE SAME ICON, AND IT IS A SYMLINK (see `DRAG_FROM`). `theDraggedIconHasNoBytesToOffer`
-            # above is this clause's precondition: the row publishes nothing, so a gesture that
-            # moves it cannot be riding a data object.
-            #
             # BOTH POINTS COME FROM THE PAGE'S OWN PUBLISHED AIMS. `deskFreeCell` names a square no
             # item is drawn in and `deskAimAt` names where the item is; a probe that differenced a
             # pitch of its own would be a second copy of the grid's arithmetic (constraint 320).
@@ -942,8 +836,6 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
                 # that accepted "it moved somewhere" would pass for an arrangement a lane off.
                 out["clauses"]["theDraggedIconTookTheEmptyCell"] = bool(
                     landed.get("cell")) and landed["cell"] == free["cell"]
-                # ---- AND IT IS STILL THERE AFTER A REDRAW ----------------------------------
-                #
                 # A REAL RE-LIST AND NOT A REPAINT, because an arrangement is keyed by NAME and
                 # the thing that can break that is a listing which renumbers every row
                 # (constraint 322). The poll is the trigger already proven in section 5: a file
@@ -972,29 +864,14 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
                     page.evaluate("globalThis.INDEX.deskText()") or [])
                 out["clauses"]["theArrangementSurvivedARelist"] = bool(arr["relisted"]) and bool(
                     again.get("cell")) and again["cell"] == free["cell"]
-                # CLEANED UP, for the reason section 5 is: this probe drives the SHARED session
-                # tree, so a file left behind is a row every later run has to tolerate.
                 arr["cleanup"] = " ".join((typed(page, f"rm {desk}/{tag2}") or "").split())
 
-            # ---- 8: AN ICON WITH BYTES, PUT IN A SQUARE THAT IS NOT IN THE ICON COLUMN ----
-            #
-            # IT IS TWO THINGS SECTION 7 CANNOT SAY, AND BOTH WERE DEFECTS NOBODY HERE COULD SEE.
-            #
             # THE OTHER PATH. `Home` publishes no data object, so its arrangement is taken from the
             # RELEASE; a `.desktop` launcher publishes one, so its arrangement is taken from the
             # kernel's `WEV_DROP`. Two branches of `src/bin/files.mjs`, and section 7 drives one of
             # them. `theDroppedIconHadBytesToOffer` is the precondition that says which — the
             # mirror of `theDraggedIconHasNoBytesToOffer` above, and it is why
             # `--control arrange-needs-bytes` moves section 7's clauses and NOT these.
-            #
-            # THE OTHER COLUMN, WHICH IS THE ONE A READER REPORTED. "i can't really move files in
-            # the desktop in grid like manner": every drop landed in the first column, because
-            # `gridOf` bounded the runs by the LISTING and four icons need one run — so
-            # `cellAtPoint` clamped `run` to 0 and 15 of a 16-column wallpaper could not be dropped
-            # on at all. MEASURED on the bare URL before the fix: a release at 630,502 — 45% across
-            # the desktop — landed `Programs` in `{lane: 6, run: 0}`, and `Home` in the same column
-            # beside it. Section 7 aims at the FIRST free cell, which is one lane below the icon
-            # column and inside run 0, so it was green through the whole of it.
             far = page.evaluate(FAR_CELL) or {}
             put: dict = {"icon": DRAG_WITH_BYTES, "aim": far.get("cell"),
                          "grid": far.get("grid"), "at": far.get("at"),
@@ -1005,9 +882,6 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
                 f"globalThis.INDEX.deskAimAt({json.dumps(DRAG_WITH_BYTES)})") or {}
             put["was"] = was.get("cell")
             pre = page.evaluate(AFTER_DRAG) or {}
-            # A MISSING AIM SCORES THESE RED AND DOES NOT END THE RUN, which is section 7's rule:
-            # `--control fatal-refusal` has killed the desktop process by here, and reporting CANNOT
-            # MEASURE would take that control's declared clauses away with it.
             if far.get("error") or was.get("error") or not was.get("at"):
                 put["error"] = (f"{far.get('error') or ''} {was.get('error') or ''}").strip()
                 out["clauses"]["theDroppedIconHadBytesToOffer"] = False
@@ -1034,9 +908,6 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
                 # accepted "it moved somewhere" would pass for the clamp itself.
                 out["clauses"]["theIconTookTheFarCell"] = bool(far.get("outside")) and bool(
                     landed.get("cell")) and landed["cell"] == far["cell"]
-                # ---- AND STILL THERE AFTER A RE-LIST -------------------------------------
-                # Section 7's trigger and section 7's reason: an arrangement is keyed by NAME, and
-                # what can break that is a listing which renumbers every row (constraint 322).
                 tag3 = f"m26-far-{int(time.time()) % 100000}.txt"
                 refocus = focus_prompt(page)
                 put["promptAt"] = refocus
@@ -1066,9 +937,6 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
 
 #: WHICH CLAUSES EACH CONTROL MUST MOVE, and the run scores itself against this rather than against
 #: "something failed" (`docs/PRACTICES.md` P3). A control satisfied by any failure verifies nothing.
-#: THE KEYS ARE SORTED TUPLES, because `names` below is built with `sorted` — an unsorted key here
-#: is a declaration the run can never match, and `--prove-failure` then exits 1 while having moved
-#: exactly the right three clauses. Measured once, in this file's own first run.
 #: WHAT EACH CONTROL MOVES, ONE SET PER CONTROL, and the combinations are DERIVED below as unions
 #: rather than written out. Five controls make 31 combinations and a hand-kept table of them is a
 #: table that is wrong for the ones nobody ran. THE UNION HOLDS ONLY BECAUSE NO CONTROL CAN MASK
@@ -1077,13 +945,6 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
 #: wallpaper clauses with it and the union was false.
 MOVES = {
     "no-icon-art": {"iconsArePictures", "iconsDiffer"},
-    # AND `theArrangementSurvivedARelist`, BECAUSE THE POLL IS THAT CLAUSE'S OWN TRIGGER. It is the
-    # only route to a re-list with no F5 — `scripts/cdp.py`'s `KEYS` has no `F5` row — so with the
-    # poll gone the re-list never happens and the clause reports that it could not be measured
-    # rather than that the arrangement held. MEASURED, not anticipated: the first declaration said
-    # `touchedFileAppears` alone and the run scored `CONTROL DID NOT MOVE WHAT IT DECLARES`. That is
-    # not a weakening of this control's narrowness — the clause it took is one whose mechanism is
-    # the poll, which is what this control removes.
     # AND `theFarPlacementSurvivedARelist` FOR THE SAME REASON AS SECTION 7's: the poll is the only
     # re-list either clause can trigger.
     "no-dir-poll": {"touchedFileAppears", "theArrangementSurvivedARelist",
@@ -1101,22 +962,8 @@ MOVES = {
                       "theDraggedIconTookTheEmptyCell", "theArrangementSurvivedARelist",
                       "theDroppedIconHadBytesToOffer", "theIconTookTheFarCell",
                       "theFarPlacementSurvivedARelist"},
-    # THE NARROW ONE, AND ITS NARROWNESS IS THE FINDING. The arrangement back on the data path moves
-    # exactly the two clauses about an icon going where it was put; the icons, the wallpaper, the
-    # poll, the home and the survival of a refused drag are all GREEN beside it, which is the shape
-    # the defect shipped in and the reason no existing clause caught it.
-    # THE NARROWNESS IS ALSO WHAT TELLS THE TWO PATHS APART, and section 8 is what makes that
-    # readable. `dragged` is set by a `startDrag` that PUBLISHED, so a `.desktop` row is unaffected
-    # by this world: section 8's three clauses stay GREEN here while section 7's two turn. A control
-    # that moved both pairs would be a control that could not say there are two branches.
     "arrange-needs-bytes": {"theDraggedIconTookTheEmptyCell",
                             "theArrangementSurvivedARelist"},
-    # THE ONE-COLUMN WORLD, AND IT IS THE MIRROR OF THE LINE ABOVE. It moves section 8's two
-    # placement clauses and leaves section 7's green, because the FIRST free cell is inside run 0
-    # and so is reachable in a grid that has only run 0 — which is exactly how the defect survived a
-    # probe written to catch the other half of the same gesture.
-    # `theDroppedIconHadBytesToOffer` HOLDS: the drag still publishes, the kernel still delivers the
-    # drop, and the icon still moves. What it cannot do is leave the column.
     "desktop-one-column": {"theIconTookTheFarCell", "theFarPlacementSurvivedARelist"},
 }
 

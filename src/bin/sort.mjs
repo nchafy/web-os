@@ -1,8 +1,6 @@
 // `sort`: order the lines of the input.
 //
-// IT SLURPS, AND THAT IS NOT A SHORTCUT. Sorting cannot emit its first line until it has seen its
-// last, so there is no streaming form of this program; the bound is `MAX_SLURP` in `std.slurp`,
-// and a file past it is reported rather than silently truncated.
+// It slurps; the bound is `MAX_SLURP` in `std.slurp`. A file past it is reported, not truncated.
 //
 // The contract this program is written against is in src/bin/true.mjs.
 

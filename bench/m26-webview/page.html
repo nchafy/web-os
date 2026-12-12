@@ -12,29 +12,6 @@
 <script type="module">
 /**
  * THE QUESTION A WEBVIEW MILESTONE WOULD REST ON, ASKED BEFORE ANY ABI IS DESIGNED.
- *
- * web-os needs `SharedArrayBuffer` — the syscall channel IS one (constraint 1) — and that needs
- * cross-origin isolation, which `scripts/serve.py` buys with
- * `Cross-Origin-Embedder-Policy: require-corp`. Under `require-corp` EVERY embedded resource,
- * iframes included, must itself send `Cross-Origin-Resource-Policy` — and no ordinary site does.
- * So the question is not "how would a webview be built" but whether one can exist here at all.
- *
- * `COEP: credentialless` is the candidate escape hatch: it is supposed to keep isolation while
- * letting cross-origin frames load WITHOUT their cooperation, by sending no credentials. Whether
- * it does, in both engines, is a measurement — and if it does not, a webview milestone collapses
- * from "browse the web" to "embed content that opted in", which is a different feature and a much
- * smaller one.
- *
- * THE SECOND ORIGIN IS A SECOND PORT, which is a genuine cross-origin by the same-origin rule and
- * needs no external site: a test that reached the real internet would measure somebody else's
- * headers and fail for reasons that are not about this system.
- *
- * WHAT IS ASSERTED, and the pair is the point:
- *   1  does `SharedArrayBuffer` survive this policy? Without it there is no kernel, so a webview
- *      that cost isolation would cost the operating system.
- *   2  does a cross-origin frame LOAD under it? Under `require-corp` it must not.
- *   3  what does the frame then HAVE? It reports its own bindings, because an embedded document is
- *      a capability increase and the size of it should be measured rather than asserted.
  */
 
 const out = document.getElementById('log')

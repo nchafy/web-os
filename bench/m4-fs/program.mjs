@@ -4,21 +4,6 @@
 // there is no shell until M5, so each is built out of `pipe2` + `spawn` with posix_spawn file
 // actions + `setpgid`, which is what replaces `fork` (constraint 20). One process orchestrates;
 // the others are the pipeline's stages.
-//
-// Orchestrator modes (argv[0]), each one proof:
-//   p_yeshead      `yes | head -1` terminates: the writer must die of SIGPIPE
-//   p_group        Ctrl-C on a pipeline kills both: kill(-pgid, SIGINT)
-//   p_killwriter   a writer killed -9 makes its blocked reader return 0 (EOF)
-//   p_killreader   a blocked writer whose reader died gets -EPIPE plus SIGPIPE
-//   p_basic        a pipe carries bytes between two processes at all
-//
-// Stage modes, each spawned by an orchestrator:
-//   yes            write "y\n" to fd 1 until something stops it
-//   head1          read fd 0 once, then exit — the reader that goes away
-//   catter         read fd 0 to EOF, report the total
-//   blockreader    read fd 0 once and report exactly what came back
-//   sleeper        clock_nanosleep, so the process is parked and interruptible
-//   fillwriter     write until the pipe will not take more, then report
 
 import {
   E, O_RDONLY, O_WRONLY, SPAWN_DUP2, SPAWN_CLOSE, SIGINT, SIGKILL, SIGPIPE, MAX_INLINE,

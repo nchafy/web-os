@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
 """Re-target the two mutations whose source lines the hardening pass changed.
-
-The originals patched `cell(pooled, 0.99, 1000)` and `depth >= satTarget`; both are gone, so
-these aim at whatever replaced them. If a mutation cannot be applied, that is reported rather
-than counted as caught.
 """
 import pathlib
 import subprocess

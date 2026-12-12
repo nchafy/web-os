@@ -1,28 +1,10 @@
 // READING AND AIMING AT A `files` ICON GRID THAT IS DRAWN ON A SURFACE — the page-side half, once.
 //
-// WHY IT EXISTS. The desktop's icons are a `files --desktop` process drawing on a kernel-owned
-// canvas (`docs/DECISIONS.md` D43), so "which icons are on the desktop", "where is the one called
-// Computer" and "which cell did that drop land on" have no DOM answer at all. A page or a bench
-// driver that grew its own answer would be restating the program's geometry — so there is one
-// module and every reader imports it.
-//
 // EVERY NUMBER COMES OUT OF `FILES_METRICS` OR OFF THE CANVAS. Nothing here restates a pitch, a
 // `VIEW_TOP` or a cell height: `cellBox`, `lanesIn`, `gridOf`, `cellOfSlot` and `cellKey` are the
 // program's own exported functions, and the scale and the client box are MEASURED off the surface,
 // which is what `FILES_METRICS`' own docstring prescribes for a driver. A restated extent is right
 // at dpr 1 and wrong by the ratio everywhere else, with every expectation green (constraint 319).
-//
-// IT READS WHAT WAS DRAWN AND NOT WHAT WAS SENT, AND THAT IS A CHOICE WITH A REASON.
-// `src/wm/surface.mjs` records the text runs and the clip of its LAST BATCH as it replays them
-// (`Surface.runs`, `Surface.clip`), so this module reads the ONE renderer's own account of what
-// landed on the canvas. `www/m25.html` reads the KERNEL'S posted batches instead, and that is a
-// different question rather than a second copy of this one: that page asserts what the program
-// SENT, and these clauses assert what a reader can SEE. The renderer is the only thing between the
-// two, so they cannot drift without it being the cause — which is `Surface.blits` against
-// `blitsUnbacked`, the same division one layer along.
-//
-// THERE IS NO SYSCALL AND NO CAPABILITY HERE. A `Surface` is a canvas the page built and
-// `FILES_METRICS` is pure arithmetic; this module adds nothing to what a page already holds.
 
 import { FILES_METRICS } from "/src/bin/files.mjs";
 import { DLT_RIGHT, DLT_MONO } from "/src/abi.mjs";
@@ -81,9 +63,6 @@ export function labelPoints(entry) {
 }
 
 /**
- * THE ONE CORRECTION THIS MODULE APPLIES, and it is a SUPPRESSED CHROME rather than a geometry of
- * its own.
- *
  * `FILES_METRICS` IS FROZEN AT MODULE LOAD AND CARRIES THE FOLDER'S NUMBERS. `useDesktopChrome`
  * says so in as many words: a `--desktop` process reassigns its own module-level `VIEW_TOP`,
  * `HEAD_H` and `FOOT_H` to zero (constraint 323 forbids threading them through 41 call sites), and
@@ -96,10 +75,6 @@ export function labelPoints(entry) {
  * right by arithmetic coincidence. What does not survive is any clause comparing a FULL cell
  * rectangle: a selection fill drawn at `{x:12, y:184}` surface px is looked for at `{x:12, y:112}`,
  * so a selected icon reads as no selection at all, in every world, with nothing refused anywhere.
- *
- * `chromeFor(true)` IS THE PROGRAM'S OWN ANSWER for a desktop and the fields are assigned FROM it,
- * so the two are one definition. The correction is a DELTA against the frozen fields — nothing here
- * restates a band's height, and a folder window (delta 0) is untouched by the same code.
  */
 const DESK_CHROME = FILES_METRICS.chromeFor(true);
 const TOP_DELTA = DESK_CHROME.VIEW_TOP - FILES_METRICS.VIEW_TOP;
@@ -224,8 +199,6 @@ export function namesOf(entry, geom) {
     .map((r) => r.name);
 }
 
-/* ---- aiming real input ---------------------------------------------------------------------- */
-
 /**
  * THE VIEWPORT BOUND, as ONE test every aim applies.
  *
@@ -288,8 +261,6 @@ export function emptyMid(entry, geom, what = "empty desktop") {
   if (slots <= geom.n) return null;
   return cellMid(entry, geom, FILES_METRICS.cellOfSlot(slots - 1, geom.lanes), what);
 }
-
-/* ---- reading the marks ---------------------------------------------------------------------- */
 
 /** How close two surface-px lengths have to be to be the same rectangle. ONE PIXEL, because a cell
  *  box is CSS px scaled by a measured ratio and `encodeDrawOp` truncates: at dpr 1.5 a 86 px pitch

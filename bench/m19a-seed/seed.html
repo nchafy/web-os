@@ -23,23 +23,6 @@ pre { white-space:pre-wrap; margin:0 }
 <script type="module">
 /**
  * M19a's browser half: THE COST OF THE COPY, AND THE TWO VOLUME STATES ON REAL OPFS.
- *
- * `bench/m19a-seed/probe.mjs` tells the six mount worlds apart under Node, which is the only
- * place three of them are reachable. This page answers the two questions Node cannot:
- *
- *   1. WHAT DOES THE COPY COST on a real volume, where `createSyncAccessHandle` is 495 us
- *      (constraint 22) rather than a Map insertion. That figure decides whether D40's seed runs
- *      synchronously at boot or is deferred, and the brief is explicit that it is not a silent
- *      call.
- *   2. IS THE SEED DURABLE AND NON-REPEATABLE — the copy survives a kernel reboot, the SECOND
- *      boot reports `rw` and not `fresh`, and a second copy over it REFUSES. The last one is the
- *      load-bearing half: it is what makes an ungated seed a visible failure rather than silent
- *      data loss (constraint 28).
- *
- * `scripts/cdp.py` hands every run a fresh `--user-data-dir`, so the FIRST kernel in a run meets
- * an empty OPFS. That is where the fresh world comes from; nothing here wipes storage, because a
- * page that could would be a page that can reseed.
- *
  * It carries no proofs for `scripts/check.py`. It is a bench page: the figures go to
  * `bench/m19a-seed/probe.py`, which prints the table.
  */
@@ -131,9 +114,6 @@ async function main () {
   say('second copy: ' + JSON.stringify(M.phases.secondCopy))
 
   if (UNGATED) {
-    // The control's world: the second copy is attempted into a DIFFERENT name, so it succeeds and
-    // the volume now holds two copies of the base. That is the cost an ungated seed pays, charged
-    // and reported rather than described.
     M.phases.ungated = await runProgram(k2, ['copy', '/base-again'])
     say('ungated second copy: ' + JSON.stringify(M.phases.ungated))
   }

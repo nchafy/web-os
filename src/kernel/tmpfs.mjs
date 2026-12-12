@@ -1,18 +1,11 @@
 // `/tmp`: a writable filesystem that lives in memory and does not survive a reload.
 //
-// IT REUSES THE VFS. A tmpfs needs the whole POSIX metadata surface `src/fs/vfs.mjs` already
-// implements over an in-memory inode table; a second implementation would be two renderers of one
-// fact, and the second would be the one with the permission bug.
-//
 // What the VFS does NOT have is anywhere to put bytes. So that is the whole of this file — a `Map`
 // from inode to bytes, and the generation bookkeeping to keep the VFS's own `size` honest.
 //
 // NO JOURNAL. A tmpfs has no durable state, so the mount table carries `durable: false` and
 // `calls.mjs`'s `metaOp` returns 0 without journalling: a record would describe the OPFS volume,
 // where the op did not happen, and replay would invent a directory on the wrong filesystem.
-//
-// THE SIZE GOES THROUGH OP.COMMIT, not a poke at `inode.size`. That op carries the generation
-// forward; reaching past it would put a second writer on a field the VFS maintains.
 
 import { NAME_MAX } from "../abi.mjs";
 import { VFS, FILE, DIR, OP, FsError } from "../fs/vfs.mjs";

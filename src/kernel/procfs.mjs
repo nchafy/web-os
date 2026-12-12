@@ -62,15 +62,6 @@ const PID_FILES = {
   /**
    * `NAME=VALUE\0` per entry, NUL-SEPARATED AS LINUX'S IS — not newline-separated, because a
    * value may legally contain a newline and could then not be told from the next entry.
-   *
-   * IT IS THE ONLY ROUTE TO THE WHOLE ENVIRONMENT, and that is deliberate rather than a gap:
-   * `env_get` answers one name, and there is no `environ` syscall to enumerate. A process reads its
-   * own here, a parent reads a child's, and a check reads either WITHOUT the process reporting it —
-   * which is what makes the copy-at-spawn inheritance assertable from outside rather than on a
-   * program's word for it.
-   *
-   * REGENERATED PER READ from the live map, like every row in this file: an environment cached here
-   * would show a reader the names a process had when something last looked.
    */
   environ: (slot) => {
     let out = "";
@@ -130,9 +121,6 @@ function winLines(win, slot, mgr) {
     // It counts records MERGED, so `queued:` below stays the count of events OFFERED — a coalesced
     // 300-notch stream reads `queued: 1`, `coalesced: 299`, `dropped: 0`, and an appending one
     // reads 300 / 0 / 44.
-    // Hovers join them, and the three share this field: a reader that needs one of them apart
-    // settles the other two first, which is why `bench/m19-hover/hover.html` waits for the geometry
-    // to stop reporting before it drives a move.
     `coalesced:\t${win.stats.coalesced}`,
     `parked:\t${win.waitingReaders.length}`,
     `level:\t${win.level}`,
@@ -227,9 +215,6 @@ export function makeProcFS(ctx) {
    * IT IS NOT UNDER A PID, and that is the point: the clipboard outlives the process that filled it
    * and a drag outlives the process that started it, so a file under `/proc/<pid>` could not name
    * either once its creator was reaped (constraint 241). The CREATOR is a column instead.
-   *
-   * A program needs this for the reason it needs `/proc/<pid>/win/<winid>`: a paste that found
-   * nothing and a paste that found the wrong format are the same silence from inside a process.
    */
   const dataText = () => {
     const mgr = ctx.data ? ctx.data() : null;

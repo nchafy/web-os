@@ -6,15 +6,6 @@
 <script>
 /**
  * THE DOCUMENT A WEBVIEW WOULD HOLD, served from a DIFFERENT ORIGIN than the host page.
- *
- * It reports its OWN capabilities to the parent, because that is the half of the question a host
- * page cannot read: an embedded document is cross-origin, so the parent cannot reach into it — and
- * that unreachability is exactly what would make a webview tolerable. `postMessage` is the one
- * channel that crosses, which is why the report comes back that way and not through the DOM.
- *
- * WHAT IT IS ASKED: whether the bindings `src/libos/lockdown.mjs` STRIPS from a process realm are
- * present here. If they are, an embedded frame is a capability increase and the honest thing is to
- * measure the size of it rather than describe it.
  */
 const report = {
   what: 'framed',

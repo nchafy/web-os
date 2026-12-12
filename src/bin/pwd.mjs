@@ -4,11 +4,6 @@
 // is declared — "the write side of /proc/<pid>/cwd. There is no getcwd: that file already answers
 // it" — and `src/bin/sh.mjs` reads the same file for its prompt. One publisher, two readers.
 //
-// WHICH MAKES THIS A CHECK AND NOT ONLY A CONVENIENCE. The cwd is the PROCESS's, held by the
-// kernel, and a spawned program inherits it; `cd` has to be a shell builtin because the shell
-// needs its own cwd to expand a relative path. So `pwd` printing something other than the
-// prompt's directory means the cwd did not travel across `spawn`.
-//
 // The contract this program is written against is in src/bin/true.mjs.
 
 const NAME = "pwd";

@@ -5,12 +5,6 @@
     python3 bench/m17-wheel/firefox-scroll.py --headed
     python3 bench/m17-wheel/firefox-scroll.py --prove-failure
 
-WHY THIS FILE EXISTS. CLAUDE.md makes a second engine a condition of reporting a milestone done,
-and it records the bill for skipping it: M4a shipped a window that could not be dragged in Firefox,
-M6 shipped a policy under which no process started there, and M11 and M12 each failed on an engine
-whose feature was fine because a geometry was derived from a constant taken at dpr 2. Four
-milestones, every Chrome expectation green each time, every one found by a human opening the page.
-
 M17's registered suite drives Chrome only, and M17's subject is a WHEEL — the one input class this
 project had never delivered. Two things make it the likeliest repeat of that bill yet:
 
@@ -22,17 +16,6 @@ project had never delivered. Two things make it the likeliest repeat of that bil
      device-px/CSS-px distinction M16 and M17 are built on collapses to multiplication by one. So
      this engine is where a unit error HIDES, which is exactly why the assertion has to be about a
      distance and not about a ratio.
-
-WHAT IS ASSERTED, all of it read back out of the display list the program actually drew — through
-`globalThis.M17.lastTextRuns`, which is the PAGE's own decoder rather than a second one that could
-disagree with it:
-
-  1. the list scrolls at all: the position line changes after a wheel over the window;
-  2. it scrolls DOWN for a positive delta — the sign, which is the one thing a mirrored conversion
-     gets wrong while every magnitude still looks right;
-  3. the header survives: `Name` is still drawn after the scroll, which is the clip doing its job;
-  4. it clamps at the END — a long stream stops, and the position line stops changing with it;
-  5. it clamps at the TOP and the first row comes back to 1.
 
 `--prove-failure` turns the wheel into a no-op by scrolling with a zero delta, and the gate MUST
 then report that nothing moved. A gate nobody has seen fail is a gate nobody has checked. It exits
@@ -194,7 +177,6 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             before = first_row(start["place"])
 
-            # ---- 1 and 2. IT SCROLLS, AND IT SCROLLS DOWN ----
             ff.wheel(f["cx"], f["cy"], notch, times=3, pause_ms=30)
             time.sleep(0.6)
             down = drawn(ff)
@@ -212,14 +194,12 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 moved.append("the top row went %d -> %d on three notches" % (before, after))
 
-            # ---- 3. THE HEADER SURVIVED ----
             if not down.get("header"):
                 bad.append("`Name` was not drawn after the scroll: an unclipped row painted over "
                            "the header, which is what DL_CLIP exists to stop")
             else:
                 moved.append("the header survived the scroll")
 
-            # ---- 4. IT CLAMPS AT THE END ----
             ff.wheel(f["cx"], f["cy"], notch, times=30, pause_ms=10)
             time.sleep(0.8)
             end1 = drawn(ff)
@@ -234,7 +214,6 @@ def main(argv: list[str] | None = None) -> int:
                 moved.append("it stopped at %r and ten more notches did not move it"
                              % end1.get("place"))
 
-            # ---- 5. AND BACK TO THE TOP ----
             ff.wheel(f["cx"], f["cy"], -notch, times=60, pause_ms=10)
             time.sleep(0.9)
             top = drawn(ff)

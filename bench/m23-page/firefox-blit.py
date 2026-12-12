@@ -5,13 +5,6 @@
     python3 bench/m23-page/firefox-blit.py --headed
     python3 bench/m23-page/firefox-blit.py --prove-failure
 
-WHY THIS FILE EXISTS. CLAUDE.md makes a second engine a condition of reporting a milestone done and
-records the bill for skipping it: M4a shipped a window that could not be dragged in Firefox, M6
-shipped a policy under which no process started there, M11 and M12 each failed on an engine whose
-feature was fine because a geometry was derived from a constant measured at dpr 2, and M17's bare
-URL threw in both engines while the `?proofs=1` suite stayed green. Five milestones, every Chrome
-expectation green each time, every one found by a human opening the page.
-
 WHAT MAKES THE BLIT THE LIKELIEST REPEAT. A payload's extent is `min(cell, imagePx) * dpr`, so at
 dpr 2 the logo's thumbnail is 32 device px square and at dpr 1 it is 16 — and Firefox renders at
 dpr 1 on this machine (constraint 264). THE RATIO IS ALSO WHERE THE ASSERTION WOULD HIDE: at dpr 1

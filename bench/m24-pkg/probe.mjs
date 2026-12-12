@@ -4,18 +4,6 @@
 //    node bench/m24-pkg/probe.mjs
 //    node bench/m24-pkg/probe.mjs --control    # ...and the worlds that must refuse
 //
-// `bench/m24-install/` (parked, `~/claude/web-os-m24-parked/`) measured four facts about where an
-// install can go, and recorded the execute bit as "THE HOLE": *"A program CAN create an executable
-// file; NO SHIPPED PROGRAM DOES, and there is no `chmod` in `/usr/bin` — so from a prompt the bit
-// has to be BORROWED from a program that already has one."*
-//
-// THAT IS TRUE OF THE PROGRAMS AND FALSE OF THE ABI, which is the distinction this file pins down
-// before any installer is written. `SYS_chmod` is syscall 32, `src/libos/syscall.mjs` exports
-// `chmod(path, mode)`, `src/kernel/calls.mjs` has `HANDLERS.chmod`, `src/fs/vfs.mjs` has
-// `chmod(cred, path, mode)`, and `open(path, flags, mode)` takes a mode at CREATE time. So an
-// installer does not borrow a bit from anybody: it sets the mode itself, which is what `dpkg` does
-// from a package's own metadata.
-//
 // UNDER PLAIN NODE, because `src/fs/` is pure (CLAUDE.md) and this question is entirely the
 // filesystem's. No browser, no kernel, no SAB — so it runs in milliseconds and can be fuzzed.
 //

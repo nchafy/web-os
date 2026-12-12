@@ -1,34 +1,10 @@
 // M27's gate, process side: WHAT TIME AND WHAT ENTROPY CAN A REAL PROCESS ALREADY READ?
 //
-// The lead's premise for this unit was that a process has no clock and no entropy, so
-// `clock_gettime` and `random` are capability gaps the ABI owes. `src/libos/lockdown.mjs`'s
-// `TARGETS` — the one definition of what a program's realm loses — names only `fetch`,
-// `XMLHttpRequest`, `importScripts`, `indexedDB`, `caches`, `WebSocket`, `Worker`, `SharedWorker`,
-// `navigator.storage` and the two `URL` object-URL halves. That is I/O and storage. `Date`,
-// `performance`, `crypto` and `Math.random` are not on it, so the premise is false as stated.
-//
 // READING THE LIST IS NOT THE MEASUREMENT, and M23 is the precedent that says why: `createImageBitmap`
 // is absent from `TARGETS` and still unusable in two of a process's three states, because a present
 // binding is not a usable one (constraint 318). So this runs as a genuine process on a real kernel,
 // inside the realm `lockdown` has already stripped and under the process realm's live
 // `default-src 'none'` policy, and reports per binding what it could actually DO.
-//
-// Four subjects, and each is scored on a CALL and not on a `typeof`:
-//
-//   Date.now                 does it return a plausible wall-clock ms, and does it ADVANCE?
-//   performance.now          does it advance, and is it monotonic across 1,000 reads?
-//   crypto.getRandomValues   does it FILL a buffer, do two calls DIFFER, and where is its ceiling?
-//   Math.random              do 1,000 draws come back distinct, in [0, 1)?
-//
-// THE CONTROL IS THE OTHER HALF OF THE SAME TABLE AND IT IS NOT OPTIONAL. Three bindings that ARE
-// in `TARGETS` — `fetch`, `indexedDB`, `navigator.storage` — are read through the SAME code path
-// and MUST come back absent. A probe that reported "present and usable" for every name it was
-// handed has measured its own optimism; the only thing that tells that run from this one is a name
-// which must read the other way. The names arrive ON ARGV from the page, which derives them FROM
-// `TARGETS` itself: a program may import nothing but `/src/abi.mjs` (the contract in
-// `src/bin/true.mjs`), and inside this realm under `default-src 'none'` a second specifier does not
-// resolve at all — that is what made `pkg` answer ENOEXEC. So the derivation sits in the one agent
-// that can import the list, and this side reads a `typeof` for whatever name it was handed.
 //
 // `cspRefusesEval` is the second half of M6 (constraint 187): the policy rides the worker script's
 // response and a program cannot read a header, but `script-src` without `'unsafe-eval'` makes
@@ -57,9 +33,6 @@ const msg = (e) => String((e && (e.message || e.name)) || e);
 
 /**
  * One subject, scored on what a CALL returned.
- *
- * `kind` is the `typeof` and is reported beside the call rather than instead of it, because the two
- * disagreeing is the whole finding M23 recorded: present, and not usable.
  */
 function probe(name, kind, run) {
   const row = { name, typeof: kind, usable: false, note: "", error: "" };
@@ -121,11 +94,6 @@ function perfNow(row) {
 
 /**
  * `crypto.getRandomValues`: does it FILL, do two calls DIFFER, and where does it refuse?
- *
- * All three, because each catches a different failure. A stub returning the buffer untouched passes
- * a presence test and leaves 32 zero bytes; a stub seeded once passes a fill test and returns the
- * same 32 bytes for ever. The ceiling is the ABI's own published number, read off the platform
- * instead of quoted from the document.
  */
 function getRandomValues(row) {
   const c = typeof crypto === "object" ? crypto : null;
@@ -185,10 +153,6 @@ function mathRandom(row) {
   return distinct.size > DRAWS / 2 && outOfRange === 0;
 }
 
-/** `crypto.subtle`: not a subject and not a control — a FINDING either way, reported because
- *  nothing in this repo has ever looked. It is a far larger capability than `getRandomValues` and
- *  it is secure-context-gated, so its presence is a fact about the realm worth having on the
- *  record before anything is built on the assumption that it is absent. */
 function subtleReport() {
   const c = typeof crypto === "object" ? crypto : null;
   const out = { "typeof crypto": typeof crypto, "typeof crypto.subtle": typeof (c && c.subtle) };
@@ -253,9 +217,6 @@ export async function run(env) {
   }
   r.lockdownStripped = "reported by the libos under `realm`, not restated here";
 
-  /* The whole point of the unit: is there an environment to read? Asked through the syscall stubs a
-   * program actually has, so a run on a tree where the calls landed answers differently from one
-   * where they did not — which is what makes this probe re-runnable as a regression. */
   r.env = {
     "proc.envGet is a function": typeof (env.fs && env.proc.envGet),
     "proc.envSet is a function": typeof (env.fs && env.proc.envSet),

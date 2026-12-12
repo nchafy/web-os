@@ -6,13 +6,6 @@
   high-contrast backdrop, animates them with a TRANSFORM so every one re-composites each frame, and
   reports rAF deltas.
 
-  SYNTHETIC FRAMES AND NOT REAL WINDOWS, deliberately. This measures the COMPOSITOR, and a real
-  window costs a process: `WIN_CAP` is 32 per process and `PROC_CAP` is 128, so the geometries this
-  has to reach (up to 532 frames) would need seventeen processes and would be measuring the kernel
-  at the same time. gap-04's own Aero bench was synthetic for the same reason. The frames are
-  structurally identical to `src/wm/window.mjs`'s — four filtered strips and an opaque client area,
-  with the same metrics imported from `src/wm/aero.mjs`.
-
   TRANSFORM ONLY. Animating opacity or a filter would make the wrapper a BACKDROP ROOT and sever
   every descendant's blur chain (constraint 259's neighbourhood), which would silently remove the
   very cost being measured and report a beautiful frame rate.
@@ -49,7 +42,6 @@
   }
 
   const CFG = {
-    //: How many frames.
     n: num('n', 16),
     //: Each frame's CSS size.
     w: num('w', 640),
@@ -115,12 +107,6 @@
 
   /**
    * The ring's area, carved into `parts` filtered boxes instead of 4.
-   *
-   * THIS IS THE SECOND AXIS, and the reason this bench exists. gap-04 concluded "the predictor is
-   * area, not layer count: 60 windows at 35 M is free" — but it never varied the two
-   * independently, and the ring geometry M11 shipped pays FOUR filtered boxes per window where
-   * gap-04's paid one. At 52 windows that is 208 passes, past anything measured. Holding the total
-   * area fixed and changing only `parts` is what separates them.
    */
   function stripsFrame(frame, w, h, parts) {
     const total = ringArea(w, h)

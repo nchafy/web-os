@@ -4,17 +4,6 @@
     pkill -9 -f "showup-firefox-"            # IN A SEPARATE COMMAND. See CLAUDE.md.
     python3 bench/m26-webview/firefox-coep.py
 
-`bench/m26-webview/probe.py` measured in Chrome that a web view is reachable, and that it takes
-BOTH `COEP: credentialless` on the document AND the `credentialless` attribute on the iframe. The
-attribute is a Chrome-originated feature. `CLAUDE.md` is blunt about what assuming otherwise costs:
-"The suite drives Chrome only, and that has now cost two milestones... It has now cost four...
-IT HAS NOW COST FIVE." A capability this milestone would be designed around has to be asked of the
-other engine before any of it is designed.
-
-EXIT 4 ON DISAGREEMENT, not on an answer. `bench/m23-blit/firefox-decode.py` set that precedent: a
-decode site available in one engine is not one, and the useful signal is whether the two engines
-agree — a web view that works in Chrome and is blank in Firefox is a feature this project does not
-have, by its own standard.
 """
 from __future__ import annotations
 

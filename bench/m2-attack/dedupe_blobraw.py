@@ -1,9 +1,4 @@
 """Drop vattack4.py's own writeBlobRaw: www/m2.html now carries it.
-
-The page grew the same helper for its `orphan` section, so the attack's copy is a SECOND
-declaration of one name in one module scope — a SyntaxError that left the page at state
-'starting' and the probe reporting "never reached a terminal state" after 600 s. The attack now
-calls the page's helper, which is also the only copy.
 """
 import pathlib
 

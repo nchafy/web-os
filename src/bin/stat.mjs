@@ -1,9 +1,6 @@
 // `stat`: what the filesystem knows about a path.
 //
-// `-L` follows a symlink, which is the DEFAULT here being made explicit; the default is `lstat`,
-// so `stat` on a link describes the LINK. That is the opposite of GNU stat and is deliberate: this
-// is the program a reader reaches for to find out whether something is a link at all, and a tool
-// that silently told them about the target instead could not answer that question.
+// The default is `lstat`, so `stat` on a link describes the LINK, not its target. `-L` follows.
 //
 // The contract this program is written against is in src/bin/true.mjs.
 

@@ -1,6 +1,4 @@
 // The program support library: what every program in `/usr/bin` would otherwise write out again.
-// It lives in src/libos/ and not src/bin/lib/ so that `src/libos/process.mjs` has it in its own
-// module graph: under src/bin/lib/ it would be fetched once per spawned process.
 //
 // EVERY FUNCTION HERE TAKES `env` AND HOLDS NOTHING — no module state, no cached fd, no capability
 // closed over. Constraint 15's seam is that a process holds only integers, and a helper library
@@ -18,17 +16,10 @@ const ENC = new TextEncoder();
 const DEC = new TextDecoder();
 
 /**
- * WHERE A WINDOW OPENS IF ITS PROGRAM HAS NO OPINION, and why it is not the top-left corner.
- *
  * THE DESKTOP'S ICON COLUMN IS THE LEFT EDGE: cells fill down the first column before the second
  * starts (Windows 7's own order), so the icons occupy roughly x 8..94 from the top down. A window
  * on that column takes the double-click a reader aimed at an icon, which looks like nothing at all
  * (constraint 289).
- *
- * IT IS A USERLAND CONVENTION, which is why it lives here beside `FORMAT_BY_EXT` and
- * `iconForPath` rather than in the kernel or the shell: the kernel knows nothing about icons
- * (D39), and a program picks its own geometry. A program with a real opinion about where it
- * belongs still states it — `imgview` opens beside the file list on purpose.
  *
  * The KERNEL spreads what comes after: an exact corner collision steps down-right
  * (`WinMgr.#cascade`), so two windows from here do not land on the same pixel.
@@ -50,11 +41,6 @@ export function errnoName(r) {
 
 /**
  * An environment value, or `fallback` when the name is not set.
- *
- * THE SUGAR AND NOT A SECOND ROUTE. `env.proc.envGet` is the call; this collapses the one case most
- * callers have — "give me PATH or my own default" — so the `r < 0` test is written once instead of
- * at every reader. Anything that needs to tell -ENOENT from a value of `""` must use `envGet`
- * directly: that IS the distinction `export FOO=` creates.
  *
  * EVERY negative errno takes the fallback, not only -ENOENT. A caller asking for a default has
  * nothing useful to do with -EINVAL over a malformed name either, and a branch that fell through on
@@ -296,12 +282,6 @@ export function unInterrupted(call) {
 /**
  * WHICH DATA FORMAT A FILE'S BYTES ARE, by extension — the file association, as data.
  *
- * IT IS USERLAND AND IT IS ONE TABLE. The kernel knows a format id and nothing about names, so the
- * mapping is a convention programs share — and three programs need it (`clip` copies a file,
- * `files` offers one, `imgview` is told what arrived). A second copy is how `clip` and `files` come
- * to disagree about what a `.rgba` is, which is a drag that offers a format the receiver cannot
- * read (constraint 240).
- *
  * `/usr`'s own mount drops the extension from a PROGRAM's name and keeps it on a data file, which
  * is what makes this table usable at all (`src/kernel/providerfs.mjs`).
  */
@@ -381,9 +361,6 @@ const DEFAULT_OPENER_EXT = "txt";
  * unknown bytes is how a reader is shown a binary as text; `notTextFault` in `src/bin/editor.mjs`
  * refuses non-text in a sentence, so a `.log`, a `.conf` or a `README` with no dot opens and is
  * editable. A TABLE ENTRY STILL WINS — `.png` and `.rgba` open in `imgview`, which can show them.
- *
- * NULL IS REACHABLE and means "refuse by name": it is what an empty table answers, for every path.
- * A caller that stopped handling null would lose that refusal.
  */
 export function openerForPath(path) {
   const ext = extOf(path);
@@ -407,12 +384,6 @@ export const APPLICATIONS_REL = "usr/share/applications";
 /**
  * WHERE A PROGRAM'S HELP TEXT LIVES, and the one function that names a file in it.
  *
- * A PROGRAM MUST NOT DESCRIBE ITSELF ON ITS OWN FACE. Keys, verbs and what a column means are
- * documentation, and documentation drawn into a window is a legend competing with the data for the
- * room the data needs — so it is a FILE a reader opens, and a program says only where that file
- * is. `docPathFor(NAME)` is that one sentence's one spelling, and it is derived from the program's
- * own name so a renamed program cannot point at a stale path.
- *
  * THE NAME IS THE SPEC'S AND THE PLACE IS NOT, WHICH IS A DEPARTURE WITH A MEASURED REASON. FHS
  * 3.0 §4.11.3 names `doc` — "Miscellaneous documentation" — as a directory of `/usr/share`
  * (<https://refspecs.linuxfoundation.org/FHS_3.0/fhs/ch04s11.html>), so `doc` is the spec's word
@@ -420,12 +391,6 @@ export const APPLICATIONS_REL = "usr/share/applications";
  * that directory's listing, and two registered checks sample it: `www/m10.html` drags a file out
  * of it BY NAME and `www/m23.html` reads a thumbnail's pixels out of it BY CELL INDEX, which cost
  * `check_m23` a thumbnail the one time a directory was added there.
- *
- * A `.txt` IS WHAT MAKES IT OPENABLE AND NOT JUST READABLE. `FORMAT_BY_EXT` already routes the
- * extension and `openerForPath` already opens it in `editor`, so a reader reaches these from the
- * file manager with a double-click and from a prompt with `cat` — two routes, neither of them new
- * code. The files are mounted read-only like the rest of the base, so an editor's save is refused
- * EROFS rather than silently rewriting the documentation.
  */
 export const DOC_DIR = "/usr/doc";
 /** The extension `DOC_DIR`'s files carry, which is what decides the program a double-click opens
@@ -437,8 +402,6 @@ export function docPathFor(name) {
 }
 
 /**
- * WHAT MARKS A FILE AS A SHORTCUT, and how much of one may be read.
- *
  * THE SUFFIX IS THE ONLY MARK. A desktop entry has no magic number and nothing in a `dirent`
  * carries its type, so `.desktop` is the whole test — which is why it is a constant and not a
  * literal in each reader: `src/bin/desktop.mjs` tests it twice (its desktop folder and its
@@ -473,7 +436,6 @@ export function parseDesktopEntry(text) {
   let group = "";
   for (const raw of String(text).split("\n")) {
     const line = raw.trim();
-    // A COMMENT IS `#` AND A BLANK LINE IS NOTHING. Neither may be read as a key.
     if (line === "" || line.startsWith("#")) continue;
     if (line.startsWith("[") && line.endsWith("]")) {
       group = line.slice(1, -1);
@@ -512,11 +474,6 @@ export function parseDesktopEntry(text) {
 }
 
 /**
- * WHICH ICON A FILE GETS, by extension and by what it is — the other half of the file
- * association, and userland's for `FORMAT_BY_EXT`'s reason: the kernel carries an icon ID and knows
- * nothing about names (`src/abi.mjs` WICON_*), and the shell draws an ID and knows nothing about
- * files. The convention in between belongs to the programs that publish rows.
- *
  * A DIRECTORY IS A FOLDER WHATEVER IT IS CALLED, which is why `isDir` is an argument rather than
  * another extension: `/usr/bin` has no extension and is not a generic file.
  */
@@ -528,17 +485,10 @@ export const ICON_BY_EXT = Object.freeze({
 });
 
 /**
- * THE ONE DIRECTORY THAT IS NOT A FOLDER.
- *
  * `/` is the machine and every desktop draws it as one — freedesktop's own name for that icon is
  * `computer`, which `ICON_BY_NAME` below already maps. The desktop's Computer shortcut is a
  * SYMLINK and a symlink has no `Icon` field, so the picture has to come from where it POINTS
  * (constraint 328).
- *
- * ONE ROW, and it is a table rather than a condition so the next such directory is data. There is
- * deliberately no row for the session's tree: `user-home` exists in the spec and GNOME draws it,
- * but the home here is an ordinary directory a reader can rename, and a path-keyed icon for it
- * would be a second definition of where the home is.
  */
 const ICON_BY_DIR = Object.freeze({ "/": WICON_COMPUTER });
 
@@ -594,31 +544,6 @@ export function iconForName(name) {
 }
 
 /**
- * WHERE THE ICON ARTWORK IS, AS FILES A PROCESS CAN READ.
- *
- * WHY THERE IS ARTWORK AT ALL. A process draws by sending a display list, and the display list has
- * no path op — so `src/wm/icons.mjs`'s SVG is unreachable from inside a program, and the desktop is
- * a `files` process (D43). Without a file to blit, every mark falls back to `glyph()`'s two
- * rectangles. `DL_BLIT` is the route (constraints 317, 319, 326, D42), and a blit names a data
- * object made of a decoded image — so the artwork has to be a FILE.
- *
- * `/usr/icons` AND NOT `/usr/share/icons`, WHICH IS MEASURED AND NOT A PREFERENCE. The Icon Theme
- * Specification's directory is `$XDG_DATA_DIRS/icons`, so `share/icons` is the spec's answer and
- * this departs from it in LOCATION while keeping the NAME: a new row under `share/` SHIFTS that
- * directory's listing, and `www/m10.html` drags a file out of it BY NAME while `www/m23.html` reads
- * a thumbnail's pixels out of it BY CELL INDEX.
- *
- * IT IS USERLAND'S TABLE, beside `ICON_BY_NAME`, `ICON_BY_EXT` and `FORMAT_BY_EXT`, for the reason
- * all four are here: the kernel carries an icon ID and knows no names (D39), and which file holds
- * which picture is a convention the programs that draw rows share.
- *
- * THE LEAVES ARE THE SPEC'S NAMES WHERE THE SPEC HAS ONE, and `ICON_BY_NAME` above is the audit
- * rather than a second list: every leaf here that is also a key there is a standard icon name, and
- * the four that are not — `generic`, `paint`, `editor`, `files` — are exactly the ids the Icon
- * Naming Specification does not name, which is the same four `ICON_BY_NAME` has no row for. So
- * `Icon=computer` resolves to `WICON_COMPUTER` resolves to `computer.png`, and the round trip is
- * visible instead of needing a third table.
- *
  * ELEVEN ROWS AND THE COUNT IS THE ABI'S. `WICON_LIMIT + 1` is asserted by `scripts/check.py`,
  * which reads this table and `scripts/mkicons.py`'s drawings and requires the three to agree — an
  * icon id with no artwork draws `glyph()`'s rectangle, and an artwork file no id names is a file
@@ -649,8 +574,6 @@ export function iconArtPath(id) {
     : null;
 }
 
-/* ---- where a session's files are (D40) ------------------------------------------------------ */
-
 /**
  * THE SESSION'S OWN TREE: the writable copy of the read-only base, under userland's name for it.
  *
@@ -658,15 +581,6 @@ export function iconArtPath(id) {
  * copies it into the journaled volume ONCE, on a fresh volume and on no other, and a session works
  * on the copy (D40). Delete, rename and paste then need no read-only case, because nothing a reader
  * lands in is read-only.
- *
- * IT IS THE SAME PATH AS `SEED_DEST` IN `src/kernel/seed.mjs`, UNDER A NAME A PROCESS MAY IMPORT.
- * A process may not import kernel code, so these two cannot be one constant from here; they MUST
- * agree, and `www/shell.mjs` is where they are compared, because it is the one place that holds
- * both this and the kernel's published `fs.seed.dest`.
- *
- * ONE DEFINITION FOR THE PROGRAMS, which is what it buys: `files` opens it when nobody named a
- * directory and `desktop` hangs its icon folder off it. The same path written in two programs is
- * how the file manager and the desktop come to disagree about where a reader's files are.
  *
  * A RENAME MUST MOVE THIS AND `SEED_DEST` TOGETHER. `www/shell.mjs`'s `seedState` publishes
  * `drifted` when they disagree, which is the check that catches one going half-done.
@@ -721,10 +635,6 @@ export const LEGACY_HOME_DIR = "/Users/Default";
  *
  * IT MUST NOT SIT UNDER `/usr`: the seed copies the WHOLE base (D40), so install-media template
  * data placed there lands in every session's tree where nothing reads it.
- *
- * THE OTHER SIDE OF THIS PATH IS `ETC_ENTRIES` IN `src/kernel/providerfs.mjs`, and the two cannot
- * be one constant for `HOME_DIR`'s reason: a process may not import kernel code. The mount
- * manifest names `skel/Desktop/*.desktop`; this is the same path under the mount point.
  */
 export const SKEL_DESKTOP_DIR = "/etc/skel/Desktop";
 
@@ -740,14 +650,6 @@ export const SKEL_DESKTOP_DIR = "/etc/skel/Desktop";
  * `$HOME/.local/state`. There are no environment variables to read here — `src/abi.mjs` has no
  * user table and nothing sets them — so the defaults are the whole of it, which is why these are
  * constants and not a lookup with a fallback.
- *
- * `.local` IS NOT ONE OF THEM. It is the parent the spec's two defaults share, which is why it
- * appears in `ls ~` and has no row here: a program writing to `~/.local` directly would be writing
- * to a directory the spec gives no meaning to.
- *
- * A DOTFILE AT THE TOP OF A HOME IS WHAT THE SPEC WAS WRITTEN TO STOP — "it is desirable to limit
- * the pollution of the `$HOME` directory" — and the taskbar's pin list is the file this directory
- * exists for.
  *
  * THE OTHER SIDE OF THESE PATHS IS `HOME_DIRS` IN `src/kernel/seed.mjs`, which is what CREATES
  * them, and the two cannot be one constant for `HOME_DIR`'s reason: a process may not import kernel
@@ -813,9 +715,6 @@ export const DESK_LEAF = "Desktop";
  * picks between the two and then reads one object. `src/bin/files.mjs` chooses on `--desktop` and
  * then reads `.dir`, `.why` AND `.home`, so a differently-named key here makes `dirFrom` report
  * `fallback` for a desktop that resolved perfectly, with nothing refused anywhere.
- *
- * RESOLVED PER CALL AND NEVER CACHED, for `sessionDir`'s reason: the answer is a `stat`, and a
- * module body holds no `env`.
  */
 export function desktopDir(env) {
   const base = sessionDir(env);
@@ -829,11 +728,6 @@ export function desktopDir(env) {
  * third is not an afterthought: fixing the OUTPUT side alone lands a press two rows off at dpr 2,
  * because `pointerAt` returns SURFACE pixels while a program's row heights are CSS pixels. Both
  * directions are the same unit error, so both live here.
- *
- * NO NEW CAPABILITY. `resurface` calls `env.win.surface`, which every windowed program already
- * holds; the other two are pure. This file runs inside a process (CLAUDE.md: the trust boundary in
- * file form), so a helper that reached for anything the kernel did not hand the caller would be
- * the breach.
  */
 
 /**
@@ -845,15 +739,6 @@ export function desktopDir(env) {
  * pointer interleaves `WEV_POINTER` records and the replacement no longer applies. A caller that
  * re-surfaced per event would then destroy and rebuild a canvas (`src/wm/winhost.mjs` `#surface`)
  * once per intermediate size and throw every one but the last away.
- *
- * The idiom, so five programs write the same three lines:
- *
- *     const client = env.std.lastClientEvent(evs);
- *     for (const ev of evs) {
- *       if (ev.type === WEV_CLIENT) { if (ev !== client) continue; ...resurface... }
- *
- * Identity and not an index, because `for (const ev of evs)` is what all five callers already
- * write and a record is the only handle that loop has.
  */
 export function lastClientEvent(evs) {
   if (!Array.isArray(evs)) return null;
@@ -867,10 +752,6 @@ export function lastClientEvent(evs) {
  * Re-ask for a surface at the client box a `WEV_CLIENT` reported, and return what the caller needs
  * to lay out. FIVE PROGRAMS NEED EXACTLY THIS — `files`, `editor`, `imgview`, `paint`, `taskmgr` —
  * so a second copy is how two of them come to disagree about whether a repaint is owed.
- *
- * TAKES THE EVENT AND THE WINDOW'S FD, AND NONE OF THE CALLER'S LAYOUT CONSTANTS. A program's
- * `ROW_H` is its own business and this function must not acquire an opinion about it; what it owns
- * is the unit boundary, which is the one thing all five share.
  *
  * RETURNS, on success (`ok: true`):
  *   `w`, `h`      the granted backing store, in DEVICE pixels — the unit `win_surface` takes and
@@ -900,9 +781,6 @@ export function lastClientEvent(evs) {
  * place on a refusal, so the caller's EXISTING layout and scale are still correct — it MUST keep
  * them and report, and MUST NOT lay out from a failed return. The derived CSS fields are zero
  * there for that reason: a layout built from them is wrong at a glance rather than subtly.
- *
- * THE CEILING IS NOT PRE-CHECKED HERE. `SURFACE_MAX_PX` is the kernel's to enforce and a copy of
- * the test inside a process is a second definition of a policy, which is worse than a round trip.
  *
  * THE POSITIVE-BOX GUARD IS THE PROGRAM'S OWN and does not rest on the kernel keeping its. A
  * zero-sized box is unactionable — `win_surface` answers `-EINVAL` for it — so a program told one

@@ -1,9 +1,5 @@
 // M2a's fuzz target: journal replay over torn and bit-flipped bytes, in plain Node.
 //
-// M2's negative control tests one hand-truncated journal; this tests ten thousand. It runs under
-// Node rather than in a browser because the codec is pure over byte arrays (src/fs/journal.mjs),
-// which is the property M2a exists to establish and to keep.
-//
 // Two failure modes, and they are not the same thing:
 //
 //   crash              replay threw, allocated on an unvalidated length, or did not terminate. A

@@ -1,10 +1,5 @@
 """p99 at several window lengths WITH competing CPU load on the machine.
 
-A short window's p99 is the 1% tail of few samples, so one multi-millisecond renderer hiccup can
-own it; a long window's p99 is the 1% tail of many, so one hiccup cannot. This puts hiccups on the
-machine on purpose and reads the p99 at each window length, which is the measurement the window
-choice rests on.
-
   windows_load.py 400,1000,2000,3000 5 6     # window list, runs per window, load processes
 """
 import json, subprocess, sys, time

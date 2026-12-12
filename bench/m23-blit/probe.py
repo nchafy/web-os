@@ -25,15 +25,6 @@ states and reports which of M23's three options the evidence permits:
                             kernel an image decoder, and DL_BLIT taking a data-object fd may make
                             it unnecessary
     (c) nowhere             R26 ships for `.rgba` and a PNG falls back to its type icon
-
-THE CONTROL IS NOT OPTIONAL. Two promises — one that settles at once, one that never does — go
-through the SAME watchdog as the subject in every run, and `--control-never` substitutes the second
-one FOR the subject so the verdict itself flips from the command line. A probe that reported
-`settled` for both has measured nothing.
-
-ABORTS rather than reporting a number from a non-isolated context, which `CLAUDE.md` requires of
-every harness here: without COOP/COEP there is no SharedArrayBuffer, so there is no kernel, no
-process and no `Atomics.wait` to park in.
 """
 from __future__ import annotations
 
@@ -96,8 +87,6 @@ def verdict_of(row: dict, stripped: bool, control: bool) -> dict:
         "payloadCeiling": row.get("payloadCeiling"),
     }
     if control:
-        # In the control run the subject is a promise that CANNOT settle, so the only thing being
-        # scored is whether the probe says so.
         v["M23"] = ("CONTROL: the subject was a promise that never settles, and the awaited phase "
                     "read %r" % awaited.get("verdict"))
         return v
@@ -159,8 +148,6 @@ def main(argv: list[str]) -> int:
                 time.sleep(0.25)
             if state != "done":
                 why = page.evaluate("String((globalThis.BLIT && globalThis.BLIT.why) || '')")
-                # NAMED, never swallowed: a probe that could not reach its subject must say so
-                # rather than print an empty result that reads as a clean run.
                 print(json.dumps({"ok": False, "state": state or "timeout", "why": why}, indent=2))
                 return 3
             got = page.evaluate("JSON.stringify(globalThis.BLIT.results)")
@@ -178,8 +165,6 @@ def main(argv: list[str]) -> int:
     print(log)
     print(json.dumps({"ok": True, "verdict": v, "measured": row}, indent=2))
 
-    # THE CONTROL'S OWN GATE, so a control that proved nothing is a non-zero exit and not a wall of
-    # green text: the subject cannot settle, so `unsettled` is the only honest reading.
     verdict = (row.get("awaited") or {}).get("verdict")
     if args.prove_failure:
         if verdict == "unsettled":

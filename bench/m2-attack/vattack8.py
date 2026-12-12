@@ -4,28 +4,6 @@
 The third pass's claim is that a description holds no cached durable state, and that the one
 remaining private pair — `dirtyGen` / `stagedSize` — "is invisible to every other description:
 nobody else can change it, so reading it is not a stale read" (store.mjs:31-34).
-
-These go after that claim. A staged generation's CONTENT is a copy of durable state taken at
-copy-up time, and `stagedSize` is derived from it. Nobody else can change the staged blob, but
-anybody can change the thing it is a copy OF — so publishing it later publishes a snapshot.
-
-  cowbase    the copy-up is staged FIRST, then another description appends and FSYNCS, then the
-             stager commits. Round 1's `shrink` had the append first, so the copy carried it.
-             Here the copy was taken before the append existed.
-
-  twostage   two descriptions each stage their own generation over DISJOINT ranges inside the
-             committed size, and each fsyncs. POSIX has both ranges in the file. Two staged
-             generations publish whole-file snapshots, so the second swing reverts the first.
-
-  cowbase2p  `cowbase` across two PROCESSES, so the result cannot be an artifact of one process's
-             fd table.
-
-  slack      the crash window inside `commit`: the blob is flushed (step 2) and the journal record
-             is not yet durable (step 5). That leaves a blob physically LONGER than the published
-             size, which `extent()` calls "reclaimable slack ... the file really is the shorter
-             length". But `extent()` returns max(size, bytes) whenever a description holds the
-             inode, so the next open publishes it. Injected page-side, which is the same method
-             round 4 used for a lost stage.
 """
 import pathlib
 import sys

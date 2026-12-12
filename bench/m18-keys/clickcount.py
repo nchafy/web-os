@@ -5,16 +5,6 @@
     python3 bench/m18-keys/clickcount.py --firefox    # one of them
     python3 bench/m18-keys/clickcount.py --chrome
 
-M18's activation verb is the PLATFORM's click count — a double-click has a threshold the reader
-configured, and a program that timed two presses itself would disagree with every other application
-on their machine (`src/wm/winhost.mjs`'s `clickBits`). The count is read off `event.detail`, and
-WHICH event it is read from is the question: `clickBits(e)` is called from a `pointerdown` listener.
-
-So this presses twice, in both engines, and prints `detail` for every event the press produces. It
-asserts nothing about this project's code and scores nothing: it is the measurement a code decision
-rests on, which is the same shape as `bench/m14-shell/input-probe.py`. Exit 0 whenever both engines
-answered.
-
 MEASURED, Firefox 156 / Chrome 157 / macOS 26.7.2, both with a pointer capture taken on the
 pointerdown exactly as `#wirePointer` takes one — re-run it rather than trusting this comment:
 

@@ -1,17 +1,5 @@
 #!/usr/bin/env python3
 """Two more verifier attacks, on a second scratch tree.
-
-  trunc   the truncate path's copy of the same stale-base defect. `truncateFd` re-reads the
-          inode's committed size only when `!Store.dirty(d)`, so a description made dirty by an
-          append copies up `keep = min(size, STALE d.size)` bytes — and the bytes between the
-          stale size and the real committed size come back as zeroes.
-
-  poison  a durable journal record the writer itself refused. `commit()` appends and FLUSHES the
-          record before `vfs.applyOp(op)`, and applyOp's COMMIT arm throws when the op moves the
-          generation backwards. Two fds reach that state with no crash: fd2 holds gen g while fd1
-          copies up to g+1 and commits, so fd2's commit op names g. The record is on disk, the
-          syscall returns -EIO, and the NEXT mount's replay stops at it — which fsck scores as a
-          problem, so `mountable` is read-only and every later record is discarded.
 """
 import pathlib
 import sys

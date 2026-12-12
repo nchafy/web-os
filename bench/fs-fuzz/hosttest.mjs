@@ -143,9 +143,6 @@ const allBad = slots.map((s) => { const c = s.slice(); c[0] ^= 0xff; return c; }
 checkThat("no valid slot is a refusal, not a reseed",
   chooseSuperblock(allBad).ok === false, chooseSuperblock(allBad));
 
-// ---- M2: the VFS port, the image container and fsck -------------------------------------
-//
-// Pure over byte arrays, so they run under plain Node in milliseconds.
 
 const ROOT = { uid: 0, gid: 0 };
 const ALICE = { uid: 1000, gid: 1000 };
@@ -187,8 +184,6 @@ checkThat("a non-root chown away from one's own uid is EPERM",
 checkThat("a non-owner cannot chmod",
   refuses(() => vfs.chmod(BOB, "/home/alice", 0o777), "EPERM"), "bob chmodded alice's directory");
 
-// ---- the permission model, in the fast gate ----------------------------------------------
-//
 // Without these rows, forcing `#may()` to return true passes all 84 host tests in three seconds
 // and only the 60-second browser run catches it. A gate that cannot see a permission model cannot
 // defend constraint 29.
@@ -559,8 +554,6 @@ function buildVolume(source, ops, firstSeq = 0n) {
   };
 }
 
-// ---- M3: the mount table -----------------------------------------------------------------
-//
 // The one defect this table exists to prevent is a longest prefix taken on the string rather than
 // on component boundaries, which puts `/usrlocal` inside the `/usr` mount. That reads fine and
 // writes to the wrong volume, so the boundary cases below are the subject and the rest is shape.

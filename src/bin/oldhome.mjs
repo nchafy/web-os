@@ -22,8 +22,6 @@
 // absent moves whole in ONE rename, a directory that exists on both sides is MERGED by descending
 // into it, and only a FILE whose destination is occupied is refused.
 //
-// THE PLAN IS BUILT BEFORE ANYTHING MOVES, which is what makes the report and the merge the same
-// decision rather than two descriptions of it: `plan()` reads and classifies, `apply()` renames.
 // `oldhome` prints the plan and writes nothing; `oldhome --merge` prints it and carries it out.
 //
 // The contract this program is written against is in src/bin/true.mjs.
@@ -138,9 +136,6 @@ function plan(env, from, to, depth, out) {
  * that would clobber. The window `rename` leaves open is one syscall wide and cannot be closed from
  * userland — there is no `RENAME_NOREPLACE` here (constraint 311) — but a plan built seconds ago and
  * trusted at the rename is a window as wide as the report a reader was reading.
- *
- * `failed` rows carry the errno the filesystem answered. A rename that refused for a reason the plan
- * did not predict is a fact, not a thing to swallow.
  */
 function apply(env, rows, account) {
   for (const row of rows) {
@@ -216,17 +211,10 @@ export function run(env) {
     legacy, dest: session.dir, merged: merge, rows: [], moved: [], failed: [],
     removed: [], kept: [], files: 0, dirsWhole: 0, tooDeep: [],
   };
-  /** THE RESULT CARRIES THE PLAN'S SIZE AND NOT THE PLAN. A process's result crosses `postMessage`
-   *  to the kernel and on to the page, and a merged tree can be any number of rows — `rows` is the
-   *  walk's working list, so the count is what a reader of the result can use and the lines on
-   *  stdout are where the rows themselves belong. */
   const result = (extra) => ({ ...account, ...extra, rows: account.rows.length });
 
   const st = env.fs.lstat(legacy);
   if (typeof st === "number") {
-    // THE ANSWER A FRESH VOLUME GIVES, and it is a success: the question was asked and there is
-    // nothing there. Named with its errno, so "there is no such tree" and "it could not be read"
-    // are not the same sentence.
     std.say(env, st === -ENOENT
       ? `${NAME}: ${legacy}: there is no older session tree on this volume\n`
       : `${NAME}: ${legacy}: ${std.errnoName(st)}\n`);
@@ -300,8 +288,6 @@ export function run(env) {
     std.say(env, `${NAME}: ${legacy} was empty and has been removed`
       + `${also > 0 ? `, and ${also} more empty director${also === 1 ? "y" : "ies"} with it` : ""}\n`);
   } else {
-    // THE HUSK IS REPORTED AND KEPT. It still holds what was refused, and a reader who moves those
-    // by hand can run this again — which is what makes the kept list worth printing.
     const kept = account.kept.find((k) => k.dir === legacy);
     const reason = kept ? std.errnoName(kept.errno) : "it is still there";
     std.say(env, `${NAME}: ${legacy} was kept (${reason}) — what was refused is still in it\n`);

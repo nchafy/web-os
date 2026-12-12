@@ -25,8 +25,6 @@ export function renderTrace(ring, { limit = TRACE_RENDER_LIMIT } = {}) {
     `bytes:\t${before.bytes}`,
     `capacity:\t${before.capacity}`,
     `written:\t${before.written}`,
-    // Never omitted when zero: a counter that appears only when non-zero is one a reader stops
-    // looking for.
     `dropped:\t${before.dropped}`,
     `available:\t${before.available}`,
     `undersized:\t${before.undersized ? 1 : 0}`,
@@ -54,11 +52,6 @@ export function makeDevFS(ctx) {
     /* THE ADVANCE TABLE: per-family, per-size glyph widths in SURFACE px, as DATA. It adds no
      * measuring capability to a process realm (constraint 41) — a program reads the numbers that
      * were measured once, and cannot ask for one that was not.
-     *
-     * 0o444 FOR THE REASON `trace` IS, one step weaker: nothing downstream of a forged advance is
-     * privileged, but a process that could rewrite the table could make every OTHER process lay
-     * out its columns wrongly, which is not a thing one program may do to another.
-     *
      * NOT VOLATILE, and the string is built once in `src/kernel/advance.mjs`: the table cannot
      * change while the kernel runs, so it publishes its real size and a `stat` then a `read` agree
      * — which is what lets a program size one buffer and fill it. */

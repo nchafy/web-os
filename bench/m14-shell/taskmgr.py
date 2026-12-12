@@ -144,12 +144,6 @@ def main(argv: list[str] | None = None) -> int:
 
             def run(cmd, settle=1.2):
                 """Type a command AT THE TERMINAL, and return what it printed.
-
-                IT CLICKS THE TERMINAL FIRST, EVERY TIME. Opening the task manager gives it the
-                focus — correctly: a new window is on top and takes the keyboard — so every
-                keystroke after that went to the task manager, which reads q/r/t/x/u/j as commands
-                of its own. The first version of this probe typed six shell commands into a table
-                widget and reported an empty screen, which looked like the product failing.
                 """
                 # RAISE IT FIRST, THEN HIT-TEST THE SPOT. The task manager opens over the
                 # terminal, so the terminal's own rectangle is a point the hit test resolves to
@@ -191,12 +185,9 @@ def main(argv: list[str] | None = None) -> int:
             if surf["unknown"]:
                 bad.append("the renderer saw %s unknown op(s)" % surf["unknown"])
 
-            # ---- 4. THE NUMBERS ARE /proc's ----
-            # Read the same files independently, through the shell, and compare the pid set.
             out = run("ls /proc | wc -l", 1.6)
             print("ls /proc | wc -l -> %r" % " ".join(out.split())[:80])
 
-            # ---- 3. KRNLms RISES for the busy process ----
             # `cat` AND NOT `grep ... /proc/*/status`: this shell does not glob, so the pattern
             # would be passed through as a literal path and match nothing.
             def krnl():
@@ -223,7 +214,6 @@ def main(argv: list[str] | None = None) -> int:
                 bad.append("kernel service time did not rise over two seconds with `yes` running: "
                            "%.3f -> %.3f" % (t1, t2))
 
-            # ---- 2. THE ROWS ARE THE KERNEL'S: kill `yes` and watch the count fall ----
             count_before = run("ps | wc -l", 1.4)
             listing = run("ps", 1.4)
             yes_pid = None
@@ -243,8 +233,6 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 bad.append("could not find `yes` in ps output, so the kill was not exercised")
 
-            # ---- 6. A CLICK ON A ROW MOVES THE SELECTION, AT SEVERAL HEIGHTS ----
-            #
             # THE BUG THIS EXISTS FOR: the pointer branch read `ev.b & WPTR_DOWN`, and `ev.b` is
             # the Y COORDINATE (`pointerAt` is `{x: ev.a, y: ev.b, buttons: ev.c}`,
             # src/abi.mjs:1424). Testing bit 0x10 of a y value selects a row only when the pointer

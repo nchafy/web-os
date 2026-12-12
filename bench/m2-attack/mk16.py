@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Build vattack16.py from vattack12_r5.py: the same two overlapping writers, 200 rounds.
-
 Round 9 ran 16 rounds and exhausted the CAS's retry bound once. Both of the remaining
 intra-operation windows the refactor permits — `writeFd` picking `live.id` and then awaiting the
 write, and `commitOnce` reading its base and then awaiting a 260 us flush — are a few microseconds

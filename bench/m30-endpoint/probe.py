@@ -7,32 +7,10 @@ there?
     python3 bench/m30-endpoint/probe.py --prove-failure     # all four controls, each scored
     python3 bench/m30-endpoint/probe.py --headed            # watch it
 
-WHY THIS BOOTS A DIRECTORY AND NOT THE REPOSITORY, AND IT IS THE WHOLE REASON THE PROBE EXISTS.
-`scripts/publish.py` SELECTS files, and the question a selection can get wrong is "did you select
-everything the running system fetches". A static import scan from `www/index.html` reaches `www/`
-and `src/` and stops; the kernel also fetches every `path:` row of `USR_ENTRIES`, `ETC_ENTRIES` and
-`BENCH_ENTRIES` by URL at run time (`urlFor`, src/kernel/providers.mjs), and FOUR of those rows are
-under `bench/`. A manifest without them still BOOTS — `src/kernel/kernel.mjs` records
-`/bench not mounted` and carries on — so the symptom is a desktop that looks completely right with
-one mount missing from `ls /`. `scripts/publish.py --omit providers` is that world and
-`theKernelMountedEveryTreeItAdds` is the ONE clause that sees it. Nothing short of starting a
-kernel against the assembled bytes could.
-
-WHAT IT REUSES, AND THE ONE THING IT COULD NOT. `settle`, `focus_prompt`, `typed`, `SURFACE`,
-`ICON_NAMES`, `VIEW_W` and `VIEW_H` are taken from `bench/m26-desktop/probe.py` — `typed` carries
-that file's own `SCREEN` and `click` with it — so the viewport, the prompt route and the desktop's
-own read-backs have one definition. Its `serve_repo` could NOT be: that function binds
-`functools.partial(Patched, directory=str(REPO))`, and the subject here is a different directory.
-`serve_dir` below is the same three lines over the same `serve_mod.Handler`, so the COOP/COEP
-headers and the process realm's CSP still have one definition (`scripts/serve.py`) — a second copy
-of those would be a world that differs from the product in a way no clause would see.
-
 AND THE MOUNT-TABLE PARSE IS `scripts/check.py`'s OWN. `_landing_mount_paths` is imported rather
 than rewritten: it locates a row's path RELATIVE TO ITS `dev=` field because this shell prints its
 next prompt before `cat` flushes, and a fixed-column parse drops `/proc` — the one mount whose
 absence would otherwise read as a kernel defect.
-
-THE FOUR CONTROLS AND WHAT EACH MOVES ARE DECLARED IN `MOVES`, below, not in this docstring.
 """
 
 from __future__ import annotations
@@ -84,21 +62,11 @@ focus_prompt = _M26.focus_prompt
 settle = _M26.settle
 typed = _M26.typed
 
-#: WHERE EACH WORLD IS ASSEMBLED. Under `build/`, which `.gitignore` already ignores, and one
-#: directory per world so a control run and the product run cannot be the same bytes. NOT under
-#: `/tmp`: a directory a reader can look at afterwards is worth more than one that vanishes, and
-#: `publish.py` replaces its output rather than merging into it.
 OUT_ROOT = REPO / "build" / "publish-probe"
 
 #: Paths that MUST NOT be fetchable from the product root. Each is a real file or directory of this
 #: repository, so a 200 here means the publish directory is the repository (the design this
 #: rejected) rather than the OS.
-#:
-#: `/bench/` IS DELIBERATELY NOT IN THIS LIST, and that is a finding rather than an omission.
-#: `BENCH_ENTRIES` mounts four `bench/*/program.mjs` files INTO the OS at the product URL, so the
-#: directory exists in the publish tree and `scripts/serve.py` lists it. What is assertable is that
-#: nothing ELSE under it is published — `noBenchFileOutsideTheMountedRowsIsPublished` — plus the
-#: 404 on a bench file that is not a mounted row, which is the row below.
 MUST_404 = (
     "/docs/",
     "/docs/CONSTRAINTS.md",
@@ -124,25 +92,13 @@ FOUR_OH_FOUR_GROUPS = {
         "/mockups/", "/mockups/milestones.html", "/scripts/", "/scripts/check.py"),
     "noBenchHarnessIsPublished": ("/bench/m26-desktop/probe.py",),
     "thePageHasOneAddressAndItIsTheRoot": ("/www/index.html",),
-    # The host reads `wrangler.toml` out of the REPOSITORY, never out of the output directory, so a
-    # copy at the publish root would be a fetchable config file serving nothing. `.gitignore` is in
-    # the same clause for the same reason: both are repository tooling, and the product has neither.
     "noRepositoryToolingConfigIsPublished": ("/wrangler.toml", "/.gitignore"),
 }
 
-#: THE ANCHOR THE `panel-shown` CONTROL REWRITES, in the assembled copy of the page. Its absence is
-#: a STALE RIG and not a passing control.
 PANEL_RULE = "body.live #diag:not([open]) { display: none; }"
 PANEL_RULE_SHOWN = "body.live #diag { display: block; }"
 
-#: WHAT EACH CONTROL MUST MOVE, as a NAMED subset. A control satisfied by any failure verifies
-#: nothing (CLAUDE.md), so `--prove-failure` scores each world against exactly this.
 MOVES = {
-    # The manifest with the operating system taken out. The page's own preflight still passes —
-    # every capability is the browser's — and then `/www/shell.mjs` cannot resolve
-    # `/src/wm/winhost.mjs`, so `live()` throws, `state` is 'error' and the catch REOPENS the
-    # panel. Six clauses, and the five that are about the OS are unmeasurable by construction once
-    # there is no kernel: declared, not tolerated.
     "omit-src": {
         "theRootServedTheOs",
         "theDesktopDrewItsIconsAsPictures",
@@ -151,20 +107,8 @@ MOVES = {
         "theKernelMountedEveryTreeItAdds",
         "theDiagnosticsPanelIsNotVisible",
     },
-    # THE HEADLINE CONTROL. The four `bench/*/program.mjs` rows are the only run-time-only paths in
-    # the manifest, and they are the ones a static scan cannot see. Omitting them must move EXACTLY
-    # ONE clause: the desktop comes up, draws its icons, shows no error, and `ls /` is one mount
-    # short. `noBenchFileOutsideTheMountedRowsIsPublished` is a SUBSET test on purpose, so it holds
-    # over an empty bench tree and this control stays one clause wide.
     "omit-providers": {"theKernelMountedEveryTreeItAdds"},
-    # The product still showing the panel: the assembled page's hide rule rewritten to show a
-    # closed `<details>`. EXACTLY ONE clause, and `thePanelIsStillInTheDomAndReadable` must hold
-    # beside it — which is what makes the two a division rather than one assertion twice.
     "panel-shown": {"theDiagnosticsPanelIsNotVisible"},
-    # One repository tree copied into the assembled directory after it was assembled: the publish
-    # root as a browsable repo, which is the design `scripts/publish.py`'s header rejects. TWO
-    # clauses, because a leaked tree is two different failures — a path that answers 200 and prose
-    # shipped as product.
     "leaks-docs": {"theDocsTreeIsNotPublished", "theRepoMarkdownIsNotPublished"},
 }
 ALL_CONTROLS = tuple(sorted(MOVES))
@@ -173,9 +117,6 @@ ALL_CONTROLS = tuple(sorted(MOVES))
 #: programs; `scripts/check.py`'s own landing check allows 240 s.
 LIVE_S = 150.0
 
-#: The panel, as a reader meets it and as a harness reads it. TWO readings in one evaluation,
-#: because "hidden" and "gone" are the pair this milestone turns on: `display` and the box say
-#: whether a reader can see it, `log`/`rows` say whether the harness still has its channel.
 PANEL = r"""(() => {
   const diag = document.getElementById('diag')
   if (!diag) return { present: false }
@@ -193,8 +134,6 @@ PANEL = r"""(() => {
   }
 })()"""
 
-#: ...and the same element after a harness asks for it. `.open = true` is the one lever, and it is
-#: the lever the page's own error path already pulls (www/index.html's catch).
 PANEL_REOPENED = r"""(() => {
   const diag = document.getElementById('diag')
   if (!diag) return { present: false }
@@ -426,9 +365,6 @@ def run(control: str | None, headed: bool) -> dict:
                 result["clauses"]["theFourIconsAreOnTheDesktop"] = all(
                     n in labels for n in ICON_NAMES)
 
-                # THE MOUNT TABLE AT A REAL PROMPT, which is the only route a page-side driver has
-                # to the kernel's own table — and the clause that sees a run-time-only path left
-                # out of the manifest.
                 want = kernel_mounts()
                 focused = focus_prompt(page)
                 result["readings"]["prompt"] = focused

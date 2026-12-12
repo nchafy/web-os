@@ -4,9 +4,6 @@
 Only the authored docs are checked. `docs/designs/` and `docs/research/` are verbatim artifacts
 kept as evidence, and a bare path in them often means a webxp file or a file a candidate design
 proposed and which was never built — see CLAUDE.md, Path conventions.
-
-Forward references to files a milestone has not created yet live in OWED, and are listed on
-success so they cannot be forgotten silently.
 """
 import os
 import re
@@ -16,16 +13,10 @@ AUTHORED = [
     'CLAUDE.md', 'README.md', 'CONTEXT.md', 'PLAN.md', 'MILESTONES.md',
     'docs/CONSTRAINTS.md', 'docs/ABI.md', 'docs/DECISIONS.md', 'docs/GLOSSARY.md',
     'docs/LEARNING-MODE.md', 'bench/coep-tiles/README.md', 'src/README.md',
-    # THE HANDOFF IS AN AUTHORED DOC, and it was not checked. It is the first file the next
-    # session reads and it is almost entirely path references — the commands to run and the files
-    # to read. A stale path there costs more than one in any other doc here.
     'docs/handoff/CONTINUE-HERE.md',
 ]
 
 #: Referenced on purpose, not built yet. MILESTONES.md says which milestone owes each.
-#: Forward references a milestone has not created yet. An entry here is a promise, so it is
-#: removed by the change that keeps the promise — an OWED set that outlives its files trains the
-#: reader to skim the line, and then a real forward reference hides in it.
 OWED = set()
 
 #: Only paths inside backticks or parentheses. A bare path in prose is a known blind spot:

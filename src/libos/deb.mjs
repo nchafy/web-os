@@ -7,20 +7,11 @@
 // `ar` is an 8-byte magic plus 60-byte ASCII member headers, and `ustar` is 512-byte headers with
 // octal fields and a checksum.
 //
-// WHY NOT A FORMAT OF OUR OWN. web-os is meant to be a Linux system, so a package a reader
-// installs should be a package, not a lookalike — the owner's rule, recorded in
-// `docs/research/10-freedesktop-shell.md`. A real `ar x` and `tar xf` can open what this writes,
-// and that is the test of whether the claim is true.
-//
 // PURE, AND THAT IS A STANDING CONSTRAINT RATHER THAN A STYLE. Nothing here reads a clock, touches
 // a filesystem, or closes over a capability: a parser over bytes somebody else wrote is a fuzz
 // target, and it is only a fuzz target while it runs in plain Node in milliseconds. The same
 // argument `CLAUDE.md` makes for `src/fs/`. The caller supplies `now` for a writer, so a written
 // archive is a function of its input.
-//
-// IT LIVES IN `src/libos/` because a package format is USERLAND's convention, like
-// `FORMAT_BY_EXT` and `openerForPath` in `std.mjs`: the kernel knows nothing about packages, and a
-// process may import this because it acquires no capability the kernel did not hand it.
 
 const ENC = new TextEncoder();
 const DEC = new TextDecoder();
@@ -321,8 +312,6 @@ export function parseStanzas(text) {
   return String(text).split(/\n[ \t]*\n/).map((s) => s.trim()).filter(Boolean)
     .map((s) => parseControl(s));
 }
-
-/* ---- the package --------------------------------------------------------------------------- */
 
 /** What `debian-binary` holds. The format version, and `dpkg` refuses a major it does not know. */
 export const DEB_VERSION = "2.0\n";

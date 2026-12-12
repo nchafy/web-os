@@ -51,12 +51,9 @@ async function loadProgram(rel) {
   return import(`data:text/javascript,${encodeURIComponent(linked)}`);
 }
 
-/* ---------------------------------------------------------------- words ----------------- */
-
 check("a plain line is words", tokenize("ls -l /usr").map((t) => t.text), ["ls", "-l", "/usr"]);
 check("single quotes hold a space", tokenize("echo 'a b'").map((t) => t.text), ["echo", "a b"]);
 check("double quotes hold a space", tokenize('echo "a b"').map((t) => t.text), ["echo", "a b"]);
-// The predecessor's bug, kept as a check: an escaped quote inside a double-quoted span.
 check('an escaped quote does not end the span', tokenize('echo "a\\"b"').map((t) => t.text),
   ["echo", 'a"b']);
 check("a backslash escapes a space", tokenize("echo a\\ b").map((t) => t.text), ["echo", "a b"]);
@@ -66,7 +63,6 @@ check("append is one operator", tokenize("a >> b").map((t) => t.text), ["a", ">>
 check("background is an operator", tokenize("sleep 60 &").map((t) => t.text),
   ["sleep", "60", "&"]);
 
-// QUOTING IS PER SPAN, which is what makes both halves of the glob rule work.
 check("an unquoted star is magic", tokenize("ls *").map((t) => t.magic), [false, true]);
 check("a quoted star is not", tokenize("ls '*'").map((t) => t.magic), [false, false]);
 check("a partly quoted word still globs", tokenize('ls "no"*').map((t) => t.magic),
@@ -83,8 +79,6 @@ check("an unterminated double quote is refused", threw(() => tokenize('echo "a')
   "unterminated double quote");
 check("a trailing backslash is refused", threw(() => tokenize("echo a\\")),
   "unexpected end of line after \\");
-
-/* ---------------------------------------------------------------- pipelines ------------- */
 
 const three = parse("ls /usr/bin | grep c | wc -l");
 check("three stages", three.stages.length, 3);
@@ -125,8 +119,6 @@ check("an fd-qualified redirection is refused", threw(() => parse("echo a 2> err
 check("and so is 2>>", threw(() => parse("echo a 2>> err")),
   "2>> is not supported — this shell has no fd-qualified redirection");
 check("a bare > still works", parse("echo a > err").stages[0].outs.length, 1);
-
-/* ---------------------------------------------------------------- expansion ------------- */
 
 check("~ alone is home", expandTilde("~", "/home/u"), "/home/u");
 check("~/x is under home", expandTilde("~/x", "/home/u"), "/home/u/x");
@@ -179,8 +171,6 @@ check("an unterminated brace is refused", threw(() => expandVars("${FOO", look))
 check("a bad name in braces is refused", threw(() => expandVars("${1x}", look)),
   "bad substitution: ${1x}");
 
-/* ---------------------------------------------------------------- globs ----------------- */
-
 const TREE = {
   "/usr/bin": ["ls", "cat", "grep", "wc", "sh", "echo"],
   "/usr": ["bin", "lib"],
@@ -210,14 +200,11 @@ check("an unmatched pattern comes back as itself",
 check("a dotfile is not matched by a leading star", expandGlob("*", ops).includes(".hidden"),
   false);
 check("a trailing slash means directories only", expandGlob("*/", ops), ["notes/"]);
-// The two bracket bugs the predecessor recorded, kept as checks.
 check("an unclosed bracket is a literal bracket", componentRegex("[").test("["), true);
 check("[]] matches a literal ]", componentRegex("[]]").test("]"), true);
 check("a negated class", [componentRegex("[!a]").test("b"), componentRegex("[!a]").test("a")],
   [true, false]);
 check("a star does not cross a separator", componentRegex("*").test("a/b"), false);
-
-/* ---------------------------------------------------------------- completion ------------ */
 
 const ctx = {
   commands: () => ["cat", "cd", "ls", "wc"],
@@ -243,8 +230,6 @@ check("a directory completes with its slash",
 check("an unreadable directory offers nothing",
   complete("cat /nope/x", ctx).matches, []);
 
-/* ---------------------------------------------------------------- signals --------------- */
-
 check("signalOf takes a number", signalOf("9"), SIGNALS.KILL);
 check("signalOf takes a name", signalOf("TERM"), SIGNALS.TERM);
 check("signalOf takes a SIG-prefixed name", signalOf("SIGINT"), SIGNALS.INT);
@@ -254,8 +239,6 @@ check("signalOf refuses a non-signal", [signalOf("NOPE"), signalOf("0"), signalO
 check("every signal names itself back",
   Object.entries(SIGNALS).every(([n, v]) => SIGNAL_NAME[v] === n), true);
 
-/* ---------------------------------------------------------------- the programs ---------- */
-
 const ls = await loadProgram("src/bin/ls.mjs");
 const ps = await loadProgram("src/bin/ps.mjs");
 const sleep = await loadProgram("src/bin/sleep.mjs");
@@ -264,7 +247,6 @@ const std = await import("../../src/libos/std.mjs");
 check("a mode word prints as POSIX permissions",
   [ls._modeString(0o040755 | 0), ls._modeString(0o100644), ls._modeString(0o100555)],
   ["drwxr-xr-x", "-rw-r--r--", "-r-xr-xr-x"]);
-// Column-major, which is what `ls` does: down the first column, then the second.
 check("names lay out down columns",
   ls._columnize(["a", "b", "c", "d"], 10), "a  c\nb  d\n");
 check("one name per line when nothing else fits",
@@ -290,16 +272,12 @@ check("sleep refuses an exponent", sleep.nanosecondsOf("1e9"), null);
 check("sleep refuses a word", sleep.nanosecondsOf("banana"), null);
 check("sleep refuses a negative", sleep.nanosecondsOf("-1"), null);
 
-/* ---------------------------------------------------------------- std ------------------- */
-
 check("lines does not invent a last empty line", std.lines("a\nb\n"), ["a", "b"]);
 check("lines keeps an unterminated last line", std.lines("a\nb"), ["a", "b"]);
 check("lines of nothing is nothing", std.lines(""), []);
 check("getopt separates flags from operands",
   std.getopt(["-l", "-a", "x", "y"], "la"),
   { flags: { l: true, a: true }, operands: ["x", "y"], bad: null, why: "" });
-// WHICH refusal it was, because a program cannot write a useful message without knowing: `head -n`
-// with no operand used to answer "unknown option -n (use -n n)".
 check("getopt says an unknown flag is unknown", std.getopt(["-Q"], "la").why, "unknown");
 check("and a missing argument is missing", std.getopt(["-n"], "n:").why, "missing-argument");
 check("getopt bundles flags", std.getopt(["-la"], "la").flags, { l: true, a: true });

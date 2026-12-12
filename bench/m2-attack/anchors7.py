@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
 """Does each attack script's patch anchor still exist in the worktree it would be pointed at?
-
-A reproduction whose anchor has drifted cannot be re-run, and an unrunnable reproduction MUST NOT
-be reported as closed. This reads each script's own MAIN_OLD / CASE constants and counts them in
-the current tree, so the tally can say "unrunnable" with a reason rather than guessing.
 """
 import importlib.util
 import pathlib

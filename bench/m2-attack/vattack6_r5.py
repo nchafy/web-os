@@ -8,17 +8,7 @@
               fresh empty file rather than an error. Injected from the page by DELETING one blob,
               which is the state a storage eviction or an interrupted free leaves.
 
-  unlinkopen  a description whose inode was unlinked under it. POSIX keeps the fd working until
-              close; `applyOp(UNLINK)` deletes the inode outright and the kernel frees every
-              generation, so every later decision on that fd reads an inode that is gone.
-
-  trunceq     ftruncate to EXACTLY the committed size. Nothing changes, so nothing should be
-              staged or published.
-
   fsyncnil    fsync with nothing staged and nothing appended.
-
-  growlost    the swallowed-errno path reached through ftruncate instead of an append: a staged
-              grow that another description's swing supersedes, discarded by close().
 """
 import pathlib
 import sys

@@ -4,30 +4,6 @@
     python3 bench/m23-blit/firefox-decode.py
     python3 bench/m23-blit/firefox-decode.py --headed
     python3 bench/m23-blit/firefox-decode.py --prove-failure
-
-WHY THIS FILE EXISTS. `bench/m23-blit/probe.py` answers "can a process decode a PNG?" in Chrome,
-and an ABI decision — whether `DL_BLIT` is fed by a process or by the kernel — would be taken on
-that one engine's answer. CLAUDE.md records the bill for exactly that: five milestones, every
-Chrome expectation green each time. Two of the three facts this probe rests on are platform
-behaviour and not arithmetic, so either could differ here:
-
-  1. **Is `createImageBitmap` even in a worker's realm?** It is not in `src/libos/lockdown.mjs`'s
-     `TARGETS`, so nothing in this project removes it — but nothing in this project put it there
-     either, and `importScripts` and `SharedWorker` are already in that file with the note that a
-     binding the platform happens not to expose is not a boundary.
-  2. **Does the promise settle only on an await?** Constraint 219's measurement — a transfer
-     reaching a process only when it awaits a macrotask — was taken in Chrome.
-  3. **Is `OffscreenCanvas` + `getImageData` the same round trip?** A 2d canvas stores
-     premultiplied alpha, and whether the un-premultiply is exact for an opaque pixel is the
-     engine's arithmetic, not this repo's.
-
-And constraint 206 is the reason the run is worth making even if all three agree: M6 shipped a
-policy under which NO PROCESS STARTED in Firefox, with the Chrome suite green. A spawn that fails
-here is itself the finding.
-
-`--prove-failure` drives `?control=never`, where the subject is a promise that cannot settle: the
-gate MUST then read `unsettled`. It exits 0 when the proof SUCCEEDED, which is this repo's
-convention — non-zero is reserved for a proof that failed.
 """
 from __future__ import annotations
 
@@ -142,8 +118,6 @@ def main(argv: list[str]) -> int:
         print("CONTROLS FAILED in Firefox: a settled and an unsettled promise read the same, so "
               "these figures are void", file=sys.stderr)
         return 4
-    # THE GATE IS THE AGREEMENT, not the answer: a Firefox that disagrees with Chrome about any of
-    # the three is the finding this file exists to surface, so it is a non-zero exit and not a note.
     disagreements = []
     if found["createImageBitmapInTheRealm"] != "function":
         disagreements.append("createImageBitmap is %s in a Firefox process realm"

@@ -2,13 +2,6 @@
 //
 //     node bench/m6-realm/probe.mjs
 //
-// WHY IT EXISTS, and it is not duplication of `scripts/check.py --only m6`. That check runs the
-// lockdown in a real process realm and proves what a program can no longer reach. It cannot reach
-// ONE path: the refusal. `lockdown()` throws when a binding it was asked to remove survives, and
-// in a browser nothing can make that happen — every target on Chrome 157 is configurable, so the
-// branch has no caller, and the handoff's own rule says a mechanism with no live caller is
-// unverified. Two milestones of latent bugs here were exactly that.
-//
 // A double, not a mock of a browser: `lockdown(scope)` takes the global as an argument for this
 // reason, and the shapes below are the shapes that matter — an accessor on a prototype (which is
 // how `fetch` and `navigator.storage` are really defined) and a NON-CONFIGURABLE property (which
@@ -89,8 +82,6 @@ check("every target carries a reason", TARGETS.every((t) => t.why && t.why.lengt
           const obj = t.on === "global" ? scope : (t.on === "navigator" ? scope.navigator : scope.URL);
           return t.name in obj;
         }).map((t) => t.name));
-  // Idempotent: a worker that runs a second program must not strip twice, and the second report
-  // reads as "there was nothing there", not as "it worked again".
   let second = { stripped: [], absent: [] };
   try {
     second = lockdown(scope);
@@ -150,11 +141,6 @@ check("every target carries a reason", TARGETS.every((t) => t.why && t.why.lengt
 /* 5. A ROW NAMING A CONTAINER THE REMOVER DOES NOT UNDERSTAND IS AN ERROR, never a silent skip.
  *    A typo in `on` would otherwise mean a target that is never stripped and never reported. */
 {
-  /* AN EMPTY SCOPE, deliberately: every target absent and `navigator` undefined, so the only
-   * question this section asks is what happens to a container that is not in the realm. Built
-   * with `omit: names` rather than from `realisticScope()` because the mutation harness caught
-   * the first version breaking under `shallow` as well — a section that moves under a mutation
-   * about something else is a section that cannot tell the reader which subject failed. */
   const bare = { navigator: undefined, URL: {} };
   let threw = null;
   let report = null;

@@ -1,35 +1,8 @@
 #!/usr/bin/env python3
 """DOES A CANCELLED COMMAND LEAVE THE NEXT PROMPT ON A FRESH LINE?
 
-Reported from a real session as `~$ ;sl~$ ls~$ ls` -- three prompts and two dead fragments on ONE
-line, which reads as a corrupted terminal rather than as a cancelled command.
-
-WHY NO REGISTERED CHECK SAW IT: `www/m4a.html:386` sends the Ctrl-C byte at an EMPTY prompt, so
-there is no abandoned text for a prompt to be appended to, and the clause it feeds
-(`and the Ctrl-C byte was consumed, not echoed`) tests `echo.text.includes("\\u0003")` -- the raw
-BYTE and not the rendering. Both were right about what they asserted. Neither could reach this.
-This probe types first and THEN cancels, which is the reader's own gesture.
-
 The cause was `src/kernel/pty.mjs`'s `ISIG` branch consuming the byte and echoing NOTHING. A real
 tty writes the caret form; the letter is derived as `^` + (b + 64), so VINTR 3 is `^C`.
-
-Measured, Chrome headless, 2026-12-10:
-    fixed    'ls Desk^C\\n~$ '     -- bash's own picture
-    control  'ls Desk~$ '          -- the defect, and the reader's screenshot
-
-`--control no-intr-echo` REQUIRES all three readings to move, because they are three readings of
-one echo; it exits 4 if any holds.
-
-IT PATCHES TWO SITES AND NOT ONE, AND THAT IS NOT BELT AND BRACES. Since `src/bin/sh.mjs` grew a
-line editor, an interactive prompt reads with `ECHO` OFF — so the discipline's ISIG branch is
-gated out and the caret a reader sees at THIS prompt is drawn by `rawLine`'s own -EINTR arm. With
-only `src/kernel/pty.mjs` patched this control moved NOTHING and said so (measured, 2026-12-10:
-`moved: []`, `the control proved nothing`). The caret has one producer per mode, so a world
-without it has to take both; the one definition belongs in `src/abi.mjs` and `caretOf`'s docstring
-in `src/bin/sh.mjs` records why it cannot go there yet.
-
-Reuses `bench/m26-desktop/probe.py`'s server, driver and screen reader, so neither the COOP/COEP
-headers nor the CDP connect sequence is written a second time here.
 """
 import re
 import sys

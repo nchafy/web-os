@@ -2,26 +2,6 @@
 """M22's half-day probe, run BEFORE the band's check: IS A BUTTON PAST THE SHRINK FLOOR REACHABLE,
 and what does `band-clips` actually take away?
 
-WHY THIS EXISTS. `src/wm/aero.mjs` carried a comment saying the taskbar band "SCROLLS RATHER THAN
-SHRINKS past its width" while its CSS was `overflow: hidden`. Those cannot both be true, and the
-clipped half is the one that shipped: past the 42 CSS px shrink floor (`TASK_BTN_MIN_W`) the band
-overflows and a running program's button is in the DOM, has a non-zero rect, and cannot be clicked.
-Three facts had to be measured before the fix could be designed, because each of them decides a
-clause:
-
-  1. WHICH WHEEL AXIS MOVES A HORIZONTAL SCROLLER. A `mouseWheel` is the only user gesture a driver
-     has for one, and if the answer is `deltaX` then a check dispatching `deltaY` asserts a constant
-     against a scroller that never moved — the shape of constraints 264 and 297.
-  2. WHETHER `overflow: hidden` STOPS A PROGRAMMATIC SCROLL. If it does not, then M22's `band-clips`
-     control cannot break a chevron that scrolls by `scrollLeft`, and the control's `Expect(failed=)`
-     has to name the wheel clause alone or it verifies nothing.
-  3. WHETHER THE REAL BAR, with the real stylesheet and the real `Taskbar`, reaches its last button.
-     A synthetic flex row proves the CSS; only the product proves the shell.
-
-HOW IT DRIVES THE PRODUCT. It opens `www/m14.html` — the bare URL, which is the desktop — and
-NARROWS THE VIEWPORT until the band overflows. Narrowing rather than opening a dozen windows is
-deliberate: the subject is a band narrower than its content, and the viewport is the one input that
-produces that state without depending on how many programs a desktop happens to stage.
 
     python3 bench/m22-band/probe.py                 # the table
     python3 bench/m22-band/probe.py --headed        # ...with the window on screen
@@ -48,9 +28,6 @@ sys.path.insert(0, str(REPO / "scripts"))
 import cdp  # noqa: E402
 import serve as serve_mod  # noqa: E402
 
-#: THE VIEWPORT IS SEARCHED AND NOT WRITTEN, and the reason is a clause that failed over a band
-#: that was working.
-#:
 #: The band needs TWO properties at once: narrower than its content, so it overflows, and wider than
 #: one button, so "the last button is wholly inside the band" is satisfiable by some scroll position
 #: at all. At a fixed 200 px viewport the orb, the two chevrons and the tray left the band 14 CSS px
@@ -139,10 +116,6 @@ WANT_BUTTONS = 2
 def stage_more_programs(page) -> dict:
     """Start one more program at the live desktop's real prompt, and wait for its button.
 
-    REAL KEYS, through Chrome's own input pipeline — `bench/m12-governor/shell.py`'s own gesture,
-    and the reason these numbers are the product's rather than a fixture's: every button here came
-    from a `win-create` and is grouped by program the way a reader's would be.
-
     `winopen -n 2` SO ONE BUTTON CARRIES A GROUP COUNT, which is the widest button the bar draws.
     """
     deadline = time.time() + 60
@@ -182,11 +155,6 @@ def stage_more_programs(page) -> dict:
 def narrow_until_overflow(page) -> dict:
     """Step the viewport down until the band overflows AND still holds one button, and report the
     width that produced it.
-
-    THE SEARCH IS THE MEASUREMENT. A fixed width would be a constant from this machine's clock
-    rendering, and the gap it has to land in is about ten pixels wide — see `WIDE_W` above. A run
-    that finds no such width REFUSES rather than scoring the clauses against a band that was never
-    in the state they are about.
     """
     tried = []
     width = WIDE_W
@@ -329,7 +297,6 @@ def score(out: dict) -> list[tuple[str, bool, str]]:
          (out.get("accels") or {}).get("chords", {}).get("next") == "Alt+`"
          and (out.get("accels") or {}).get("chords", {}).get("prev") == "Alt+Shift+`",
          json.dumps((out.get("accels") or {}).get("chords"))),
-        # AND WHAT THE CONTROL TAKES AWAY, which is narrower than it looks.
         ("band-clips makes it a clip", out.get("clipped_overflowX") == "hidden",
          f"computed overflow-x={out.get('clipped_overflowX')!r}"),
         ("band-clips KILLS the wheel", (out.get("clipped_wheel_deltaX") or 0) == 0,

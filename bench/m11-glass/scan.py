@@ -4,22 +4,6 @@
     python3 bench/m11-glass/scan.py                 # drive www/m11.html and scan its caption
     python3 bench/m11-glass/scan.py --shot a.png --cap-y 452 --cap-h 58 --seam 212
 
-`www/m11.html`'s blur proof samples ONE band and has to place it where nothing but glass is in the
-way. This prints the whole column, so the placement rule rests on a measurement rather than on an
-instinct about where a caption's text is.
-
-It is what found the asymmetry the rule now encodes. Measured on Chrome 157 at dpr 2:
-
-    caption rows  0- 8 CSS   conc 0.077-0.097   clean glass
-    caption rows  9-10 CSS   conc 0.137-0.171   the glyph tops beginning to tell
-    caption rows 11-21 CSS   conc 0.48 -0.95    THE GLYPHS
-    caption rows 22-27 CSS   conc 0.52 -0.74    still contaminated, and WORSENING downward
-
-The last row is the finding: the caption's `text-shadow` halo is a 10 px blur, so it spills ~10 CSS
-px BELOW the glyph box — past the caption's own bottom edge — carrying the glyphs' horizontal
-structure with it. The region below the text is inside the text, and a rule that treated the glyph
-box as the text's footprint would place the band there. Above the text only ascender tops reach up,
-and the measurement is clean from the caption's first row.
 """
 from __future__ import annotations
 

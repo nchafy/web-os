@@ -1,12 +1,4 @@
 // A WORKER SHAPED LIKE A PROCESS, and nothing else. No kernel, no syscall table, no program.
-//
-// `src/libos/process.mjs` is the thing this stands in for: a dedicated module worker that receives
-// one SAB and one MessagePort, then runs a program which blocks in `Atomics.wait` between
-// syscalls and never yields to its own event loop. The question M8 has to answer before it builds
-// anything is whether an `OffscreenCanvas` can be TRANSFERRED to such a worker after it has
-// started — `PLAN.md` §5 and `CLAUDE.md` both say a window's surface is a transferred
-// `OffscreenCanvas`, and nobody has measured whether it can arrive.
-//
 // THE DOUBLE IS NOT GENTLER THAN THE REAL THING (constraint 98): it blocks in the same primitive
 // for the same reason, and the three phases below are the three a program can actually be in.
 //
@@ -89,13 +81,10 @@ function spin(ms) {
 }
 
 async function run() {
-  // ---- PHASE 1: spinning, no await ------------------------------------------------------
   Atomics.store(ctl, W_PHASE, 1);
   spin(400);
   Atomics.store(ctl, W_SEEN_SPIN, state.canvas ? 1 : 0);
 
-  // ---- PHASE 2: parked in Atomics.wait, with a finite re-arm ----------------------------
-  //
   // THE ONE THAT MATTERS. Every blocking syscall in this system parks here (constraint 46), so if
   // a transfer cannot arrive during it, a process cannot be handed a surface while it waits for
   // the call that asked for one.
@@ -108,8 +97,6 @@ async function run() {
   }
   Atomics.store(ctl, W_SEEN_PARK, state.canvas ? 1 : 0);
 
-  // ---- PHASE 3: an awaited macrotask ----------------------------------------------------
-  //
   // The event loop turns here and nowhere else. A program's `run` MAY be async
   // (`src/libos/process.mjs`), so this phase is reachable — but only by a program written to
   // reach it, and never by one in the middle of a synchronous computation.
@@ -117,8 +104,6 @@ async function run() {
   await new Promise((resolve) => setTimeout(resolve, 0));
   Atomics.store(ctl, W_SEEN_YIELD, state.canvas ? 1 : 0);
 
-  // ---- AND CAN IT BE USED? --------------------------------------------------------------
-  //
   // A transfer that arrives and cannot be drawn on would be a worse answer than one that never
   // arrives, because it would look like success in every test that only counted the arrival.
   if (state.canvas) {

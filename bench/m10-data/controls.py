@@ -4,23 +4,7 @@
     python3 bench/m10-data/controls.py
     python3 bench/m10-data/controls.py --only leak-on-lost-drop
 
-`scripts/check.py --negative text-only` and `--negative no-drop` prove M10 in a browser, where a
-real mouse drags a real file between two processes. They cannot reach the ARITHMETIC: who holds a
-reference, when the budget comes back, what a full queue does to a drop and where the idle bound
-sits are functions of the table, and `bench/m10-data/probe.mjs` asserts them under node in
-milliseconds. THIS file proves that probe is coupled to its subject, which inversion alone cannot -
-an assertion over a constant still inverts and still fires.
-
-EVERY ONE OF THESE MUTATIONS IS A PLAUSIBLE IMPLEMENTATION. Retaining a payload for a drop that was
-never queued is what the obvious code does; releasing on a drop the target already collected is the
-other half of the same mistake; and a drag session bounded by its own age rather than by idle time
-is the bug `term` actually shipped (constraint 239). None of them has a symptom a user could
-describe: the clipboard works, the drag works, and the kernel's budget quietly stops coming back.
-
 Each mutation patches `src/kernel/dataobj.mjs` in place, runs the probe, and restores the file.
-SCORED ON WHICH CHECKS MOVE, never on pass/fail: a mutation satisfied by any failure verifies
-nothing about its own subject, and an EMPTY `moves` tuple is a mis-score rather than a pass
-(constraint 237).
 """
 
 from __future__ import annotations
@@ -48,9 +32,6 @@ MUTATIONS = {
       if (queued) {""",
         replacement="""      const queued = target.push({ type: WEV_DROP, a: x | 0, b: y | 0, c: obj.offer });
       if (true) {""",
-        # AND THE HOVER NEVER ENDS, which is the same mutation seen from the other side: with the
-        # drop reported as delivered, the session ends believing the target got it — so the window
-        # is never told the pointer left, and nothing ever will be.
         moves=(
             "the drop reports nothing happened",
             "it is counted as lost",
@@ -83,10 +64,6 @@ MUTATIONS = {
         replacement="""  seal(obj) {
     if (obj.sealed) return 0;
     obj.sealed = obj.id < 0;""",
-        # AND THE CONSEQUENCE OF THE WRITE GOING THROUGH, which is what makes this mutation
-        # worth having: the probe's next write REPLACES six bytes with one, so the clause that
-        # reads the payload back after the creator's fd closed moves too. Declared rather than
-        # trimmed away — it is the defect, observed one step later.
         moves=(
             "a published object is sealed",
             "so a write to it is EPERM",
@@ -106,20 +83,11 @@ MUTATIONS = {
       return -EPERM;
     }""",
         replacement="""    if (false) return -EPERM;""",
-        # THE SESSION THE UNGATED CALL TOOK IS THE SECOND HALF, and it is the user-visible one:
-        # the first `beginDrag` succeeds with no button down, so the LEGITIMATE drag that follows
-        # is refused -EBUSY. A program that never asked for a drag cannot start one, and a program
-        # that did cannot get one. (`and it is counted` is NOT declared: the refusal total happens
-        # to land on the same number by a different route, which is why a control is scored on
-        # named checks and not on a count.)
         moves=(
             "a drag with no button down is EPERM",
             "a press in ONE window does not arm a drag from another",
             "and the page is told, with the formats",
             "with a button down the drag begins",
-            # AND THE FAIL-CLOSED HALF: with no gate at all, a pointer record the suppression
-            # cleared is no longer consulted either, so the drag a stale `down` would have allowed
-            # is simply allowed outright.
             "so a drag from the window that WAS pressed is refused",
             "a fresh press arms it again",
         ),
@@ -148,15 +116,9 @@ MUTATIONS = {
             "bound catches what actually goes wrong - a pointer that stopped reporting.",
         needle="""    const idle = K.now() - this.drag.lastMs;""",
         replacement="""    const idle = K.now() - this.drag.startedMs;""",
-        # THE SECOND SAMPLE IS THE EDGE, and the later ones are not: the probe advances the clock
-        # by just under the bound each time, so an AGE bound fires on sample 2 — and from then on
-        # there is no session, so samples 3..6 hold for the wrong reason. Declaring them would have
-        # been declaring a cascade rather than a subject.
         moves=(
             "a drag used past the bound survives (sample 2)",
             "so a gesture far longer than the bound is still live",
-            # The cancellation then arrives EARLY, so the clause that asserts the ceiling fired at
-            # the right time reads a tick with nothing left to cancel.
             "an idle one is cancelled",
         ),
     ),
@@ -170,8 +132,6 @@ MUTATIONS = {
             "window that missed it would be wrong about the world once the modal went away.",
         needle="""    const was = this.drag.target ? this.#liveWindow(this.drag.target) : null;""",
         replacement="""    const was = this.drag.target ? this.#targetOf(this.drag.target) : null;""",
-        # "a sample elsewhere leaves it" is NOT declared: its assertion is `dragAt(0) === 0`,
-        # which is the new target's id and is 0 either way. The LEAVE record is the subject.
         moves=(
             "the LEAVE arrived",
             "and it is counted",
@@ -227,10 +187,6 @@ MUTATIONS = {
       return -EFBIG;""",
         replacement="""      this.stats.refusedBig += 1;
       return -ENOMEM;""",
-        # ONE CHECK MOVES, AND THAT IS THE RESULT: the global-budget clauses assert that ENOMEM
-        # appears and that EFBIG does NOT, and turning EFBIG into ENOMEM satisfies both. Only the
-        # per-call assertion on the object's own ceiling can tell the two facts apart, which is the
-        # whole argument for asserting each refusal by its own errno.
         moves=(
             "one byte past it is EFBIG",
         ),

@@ -4,10 +4,6 @@ The engineering plan for `docs/PRD-SHELL.md`, from the state M15 left. It schedu
 re-argue requirements. Requirements are cited as **R1**–**R34** and ABI additions as **A1**–**A14**
 from that document. Constraints are cited by number from `docs/CONSTRAINTS.md`.
 
-`PLAN.md` §8 is the rule this follows: the riskiest assumption is tested first, and that is the one
-scheduling rule that matters. §1 names which assumption that is here, and it is not the one the
-brief assumed.
-
 **Units are the PRD's §2 and are not restated.** Every size below names its unit. The short form:
 a frame's box and every `src/wm/aero.mjs` number are CSS px; `win_surface` and the surface budget
 are device px; every display-list coordinate and a pointer event's `a`/`b` are **surface** px — the
@@ -90,11 +86,9 @@ first, because without the `audit()` rule the registration does not prevent the 
 ## 2. The milestones
 
 Ten, M15a through M23, plus **M19a inserted** between M19 and M20 once the PRD's §10.1 was answered
-(D40). **23 days estimated**, and the inserted row's half-day is not in that figure. This project's
-history runs under estimate by 2–4×
-(M1 est 4 / actual 1; M2 est 8 / actual 3; M13 est 5 / actual 0.5), so the figure is an upper bound
-rather than a forecast — but the estimates are stated at the bar the earlier rows were estimated at,
-so the record stays comparable.
+(D40). **23 days estimated**, and the inserted row's half-day is not in that figure. Earlier rows
+ran under estimate by 2–4× (M1 est 4 / actual 1; M2 est 8 / actual 3; M13 est 5 / actual 0.5), so
+the figure is an upper bound rather than a forecast.
 
 Every row owes what CLAUDE.md requires and it is not restated per row: a registration through the
 one decorator, a label inventory, a committed floor, at least one negative control that breaks **the
@@ -105,20 +99,16 @@ inversion under `--prove-failure`, and a second engine before the row is reporte
 in which a dense table stays dense. `docs/PRD-SHELL.md` §6 assigns none, and fixes the field layout
 and the free space instead.
 
-**M25 IS NOT ONE OF THESE TEN AND IS NOT PLANNED HERE.** It came from the owner's question —
-*"shouldnt the desktop be essentialyl jsut another folder that is visualized?"* — after M23 landed,
-and it is a DEDUPLICATION of something this plan had already built twice rather than a row this plan
-forgot. **It is recorded in `MILESTONES.md` §M25 and decided in `docs/DECISIONS.md` D43**, and it is
-noted here because a reader looking for the desktop's icon grid in a plan that covers the file
-manager would otherwise find the plan silent about a milestone that exists.
+M25 is not one of these ten and is not planned here. It is a deduplication of something this plan
+built twice, recorded in `MILESTONES.md` §M25 and decided in `docs/DECISIONS.md` D43.
 
-What it depends on is this plan's own output, which is why it could not have been scheduled earlier:
-M15's `DL_TEXT`, M19's hover, M20's `win_menu` and M23's `DL_BLIT` are the four reasons D39 gave for
-a page-side shell, removed one row at a time. Its state is **PARTIAL** — `check_m25` is 33
-expectations green and the arranged grid is on `FILES_METRICS`, while `src/wm/desktop.mjs`'s
-`IconView` is still 669 lines and **nothing has been deleted yet**. The blocking edits are in
-`src/bin/files.mjs` (no `setRole`) and `src/wm/winhost.mjs` (`#surface` never retires `entry.icons`),
-and `MILESTONES.md` §M25 §What is owed carries the order they must land in. Constraints **320**–**323**.
+It depends on this plan's own output: M15's `DL_TEXT`, M19's hover, M20's `win_menu` and M23's
+`DL_BLIT` are the four reasons D39 gave for a page-side shell, removed one row at a time. Its state
+is **PARTIAL** — `check_m25` is 33 expectations green and the arranged grid is on `FILES_METRICS`,
+while `src/wm/desktop.mjs`'s `IconView` is still 669 lines and nothing has been deleted yet. The
+blocking edits are in `src/bin/files.mjs` (no `setRole`) and `src/wm/winhost.mjs` (`#surface` never
+retires `entry.icons`), and `MILESTONES.md` §M25 §What is owed carries the order they must land in.
+Constraints **320**–**323**.
 
 ---
 
@@ -142,15 +132,13 @@ is the defect constraint 295 records; the flyout clause MUST fail and the coreut
 hold.
 
 For the `audit()` rule the control is NOT "the rule firing on a deleted registration" — that is a
-source edit nobody re-runs, and it certifies itself. The rule takes its registry and its milestone
-list as **arguments**, so `--negative milestone-unchecked` runs `audit()` over a committed fixture
-whose milestone list carries one row no check claims, and the run MUST raise `RegistryError`. A rule
-that cannot be shown to refuse is a rule nobody has seen work.
+source edit nobody re-runs. The rule takes its registry and its milestone list as **arguments**, so
+`--negative milestone-unchecked` runs `audit()` over a committed fixture whose milestone list
+carries one row no check claims, and the run MUST raise `RegistryError`.
 
 **If the assumption is wrong.** The assumption is that M15's behaviour is assertable from the
-existing bench scripts. If the coreutils cases turn out to need a pty the registered harness cannot
-reach, the row shrinks to the `audit()` rule plus a declared reason, and the bench stays the only
-gate — which is worse but honest, and the reason is readable.
+existing bench scripts. If the coreutils cases need a pty the registered harness cannot reach, the
+row shrinks to the `audit()` rule plus a declared reason, and the bench stays the only gate.
 
 ---
 
@@ -225,10 +213,9 @@ clause to a second driver and the row says so.
 ### M17 — the wheel, the clip, and a list that scrolls · 2 d · DONE
 
 **Shipped.** What landed is in `MILESTONES.md` §M17: three driven proofs at 35 expectations, the
-two transport facts measured first (constraints 297 and 298), and **two of the three controls named
-below registered as UNMEASURABLE with the address of what they would need**, because no world in
-`src/` selects them. The specification below is unedited — it is what was asked for, and the
-tracker is what was delivered.
+two transport facts measured first (constraints 297 and 298), and two of the three controls named
+below registered as UNMEASURABLE with the address of what they would need, because no world in
+`src/` selects them.
 
 **Closes.** R3, R20, A1, A6.
 
@@ -260,8 +247,7 @@ R3 — "the window ABI delivers `WPTR_DOWN`, `WPTR_UP` and `WPTR_MOVE` and no wh
 would be a control the program cannot receive input for". This row removes the premise, so the
 constraint is updated in the same change, citing the driven-wheel check as the evidence and recording
 that the cap was correct for the ABI as it stood. Its second half — a type column must carry
-information — is untouched. CLAUDE.md: a falsified constraint is updated, cited and noted, never
-routed around.
+information — is untouched.
 
 **Proof.** A driven wheel over a directory of 40 entries: the row at the viewport top changed, the
 header is **still drawn** (a pixel read, because an unclipped row paints over it), and the offset
@@ -274,10 +260,9 @@ resuming equals the **full** summed delta.
 cannot turn the clause it claims.** A1's argument is that an uncoalesced stream laps the ring and
 `push` discards the **newest** record (`src/kernel/wins.mjs:298-301`) — the reader's latest notch.
 `WIN_EVENT_CAP` is 256 (`src/abi.mjs:477`), so a 200-notch stream into a ring that a polling program
-is draining never reaches that state: nothing is dropped whether or not the kernel coalesced, and an
-earlier draft of this row asserted a scroll direction no control could move. 300 notches against a
-non-draining program is the smallest stream that reaches it. `dropped:` is therefore a **second**
-instrument here and not the primary one — `queued:` and `coalesced:` carry the coalescing, and
+is draining never reaches that state: nothing is dropped whether or not the kernel coalesced. 300
+notches against a non-draining program is the smallest stream that reaches it. `dropped:` is
+therefore a **second** instrument here — `queued:` and `coalesced:` carry the coalescing, and
 `dropped:` carries the lapping.
 
 **Negative controls.** `no-clip` drops the `DL_CLIP` op: the header clause MUST fail, the clamp
@@ -287,9 +272,8 @@ clauses MUST hold. `unclamped-scroll` removes the end clamp: the clamp clauses M
 the full-delta clause MUST fail — the offset falls short by the most recent motion, which is why the
 list stops following the reader's hand and moves the wrong way on a direction change.
 
-> **CORRECTION, from the implementation.** Two sentences above this one are wrong, and the run that
-> found each is named beside it. The specification is left as written and corrected here rather than
-> edited, which is this repo's rule for a falsified claim.
+> **CORRECTION, from the implementation.** Two sentences above this one are wrong; the run that
+> found each is named beside it.
 >
 > 1. **The full-delta clause does not fail under `no-wheel-coalesce`, and cannot.**
 >    `account.dyTotal` is summed inside `scrollBy`, so it totals the deltas the program RECEIVED;
@@ -357,11 +341,9 @@ existing byte reader is unaffected. `keyBytesOf` returns an empty array for a le
 caller in `src/bin/` treats an empty array as a printable key, the discriminator moves to a `mods`
 bit instead — a half-day change, and `grep -rn keyBytesOf src/bin/` is the measurement.
 
-> **CORRECTION, from the implementation.** The specification above is left as written and corrected
-> here rather than edited, which is this repo's rule for a falsified claim. The assumption it names
-> HELD — the grep was run first, eight call sites across seven programs, every one guards on length
-> or decodes to a string, so the `mods`-bit fallback was never needed (constraint 299). Three other
-> sentences did not.
+> **CORRECTION, from the implementation.** The assumption this row names HELD — the grep was run
+> first, eight call sites across seven programs, every one guards on length or decodes to a string,
+> so the `mods`-bit fallback was never needed (constraint 299). Three other sentences did not.
 >
 > 1. **"`WPTR_CLICK2: 0x80` … from `event.detail`" is underspecified, and the obvious reading does
 >    not work.** `detail` is 0 on `pointerdown` in BOTH engines; only `mousedown` carries the
@@ -437,9 +419,8 @@ the renderer's real font to lay out a column. The cheapest check is in §5. If i
 `DLT_ELLIPSIS` carries R20 alone — the renderer has the real font — and the column widths stay
 proportional rather than fitted, which costs R30 and nothing in P0.
 
-> **CORRECTION, from the implementation.** The specification above is left as written and corrected
-> here rather than edited, which is this repo's rule for a falsified claim. **The assumption it
-> names was HALF right, and the split is by font family rather than by degree.**
+> **CORRECTION, from the implementation.** The assumption this row names was half right, and the
+> split is by font family rather than by degree.
 >
 > 1. **The advance table is EXACT for a monospaced run and cannot be made exact for a proportional
 >    one.** Measured by `bench/m19-advance/probe.py` in two engines at three ratios: a mono string's
@@ -474,19 +455,17 @@ proportional rather than fitted, which costs R30 and nothing in P0.
 
 ### M19a — the session is a writable copy of the read-only base · 0.5 d · DONE
 
-**AN INSERTED ROW, NOT IN THIS PLAN'S ORIGINAL ORDER.** It sits here because it answers the one
-question this plan left to a human and M20 is the row that needed the answer.
+An inserted row, not in this plan's original order. It answers the one question this plan left to a
+human, and M20 is the row that needed the answer.
 
-**Closes.** The PRD's §10.1, and `docs/DECISIONS.md` D40 is where the answer is recorded.
+**Closes.** The PRD's §10.1; `docs/DECISIONS.md` D40 records the answer.
 
-**§10.1 IS ANSWERED, AND NOT WITH THE REFUSAL THIS PLAN EXPECTED.** M20's row below says that if
-§10.1 is unresolved when the work starts, "Delete ships refusing by name and the refusal is
-asserted." The owner's answer removes the case instead: *"i would like all operating systems to be a
-copy of the read only base. then each session can be modified freely."* The base is copied once into
-the writable journaled volume (`src/kernel/seed.mjs`, `/Users/Default`), the session works on the
-copy, and **nothing a reader can reach is read-only** — so New folder, rename, Delete, Cut/Copy/Paste
-need **no read-only case at all**. M20's refusal-by-name fallback is not needed and must not be
-built: a branch for a world the product no longer has is a branch no check can reach.
+The owner's answer removes the read-only case rather than refusing it: *"i would like all operating
+systems to be a copy of the read only base. then each session can be modified freely."* The base is
+copied once into the writable journaled volume (`src/kernel/seed.mjs`, `/Users/Default`), the
+session works on the copy, and nothing a reader can reach is read-only — so New folder, rename,
+Delete, Cut/Copy/Paste need no read-only case. M20's refusal-by-name fallback MUST NOT be built: a
+branch for a world the product no longer has is a branch no check can reach.
 
 The read-only mounts are unchanged. `/usr` is still `MNT_RO` with `mutErrno: "EROFS"`, still
 reachable through `Computer` and `Programs`, and still refuses at two independent layers
@@ -554,20 +533,17 @@ answer is what Delete does when the volume is mounted read-only, which is the PR
 human's — if that is unresolved when the row starts, Delete ships refusing by name and the refusal
 is asserted, which is the safe default and reversible.
 
-> **CORRECTION, from the implementation. The paragraph above is OBSOLETE and is kept rather than
-> edited, which is this repo's rule for a falsified claim.** Two of its three sentences are now
-> wrong and the third landed somewhere else.
+> **CORRECTION, from the implementation.** The paragraph above is obsolete: two of its three
+> sentences are wrong and the third landed somewhere else.
 >
 > 1. **`/desktop` is not the answer; `/Users/Default` is.** §7.3's `/desktop` was never built.
 >    `std.sessionDir(env)` is the one definition of where a program lands, and M19a's seed puts a
 >    writable copy of the read-only base there (`src/kernel/seed.mjs`).
-> 2. **THE READ-ONLY CASE WAS REMOVED, NOT HANDLED, SO THE FALLBACK THIS PARAGRAPH PROMISED MUST
->    NOT EXIST.** `docs/PRD-SHELL.md` §10.1 is **CLOSED**, answered by the repository owner in his
->    own words and recorded as `docs/DECISIONS.md` **D40**: *"i would like all operating systems to
->    be a copy of the read only base. then each session can be modified freely."* So "Delete ships
->    refusing by name" was not built, and building it would be a branch for a world the product no
->    longer has — a branch no check can reach. §M19a above says the same thing prospectively; this
->    is the row it was about.
+> 2. **The read-only case was removed, not handled, so the promised fallback MUST NOT exist.**
+>    `docs/PRD-SHELL.md` §10.1 is CLOSED, recorded as `docs/DECISIONS.md` **D40**: *"i would like
+>    all operating systems to be a copy of the read only base. then each session can be modified
+>    freely."* "Delete ships refusing by name" was not built: a branch for a world the product no
+>    longer has is a branch no check can reach.
 > 3. **The refusals M20 DOES assert are the read-only MOUNTS, which §10.1 never was.** `/usr` is
 >    still `MNT_RO` with `mutErrno: "EROFS"` and still refuses at two independent layers, so
 >    `check_m20`'s `readOnly` proof navigates there deliberately and asserts **EROFS by name** —
@@ -605,33 +581,32 @@ MUST fail. `move-forced-copy` ignores the modifier: the effect clause MUST fail 
 in three seconds, and the Bin becomes a real inode flag, which is a week and a constraint rather than
 two days.
 
-> **CORRECTION, from the measurement. The assumption HELD, and the fallback was not needed — but
-> three of this row's statements were wrong and are corrected rather than edited away.**
-> `bench/m21-bin/probe.mjs` is the measurement, 26,403 cases in 0.54 s, and constraints **309**,
-> **310** and **311** carry what it established. M21 stayed 2.5 d.
+> **CORRECTION, from the measurement.** The assumption held and the fallback was not needed; three
+> of this row's statements were wrong. `bench/m21-bin/probe.mjs` is the measurement, 26,403 cases in
+> 0.54 s, and constraints **309**, **310** and **311** carry what it established. M21 stayed 2.5 d.
 >
-> 1. **A RESERVED DIRECTORY PLUS AN ORIGIN RECORD IS ENOUGH AND THE BIN NEEDS NO INODE FLAG** — but
->    only because the origin record is a **SYMLINK** and not the "sidecar" this row said. A symlink
+> 1. **A reserved directory plus an origin record is enough; the Bin needs no inode flag** — but
+>    only because the origin record is a **symlink** and not the "sidecar" this row said. A symlink
 >    target rides ONE journal record, is covered by that record's CRC-32, and is inside
 >    `scripts/fsfuzz.py`'s gate; a sidecar held as file data is an OPFS blob, and **a blob carries no
 >    integrity field at all** (`grep -n "crc\|checksum" src/kernel/store.mjs` → nothing). So a
 >    bit-rotted origin path would be undetectable and unfuzzable, and the fuzz gate this row named
 >    as the arbiter would never have been asked. It also costs three records instead of two and adds
 >    a half-state the symlink does not have (765 `empty-origin` cases). Constraint **309**.
-> 2. **THE ORDER MATTERS AND RESTORE'S IS FORCED, WHICH THIS ROW DID NOT ANTICIPATE.** A delete's
+> 2. **The order matters, and restore's is forced.** A delete's
 >    order is a judgement — both half-states are recoverable — but a restore MUST move the bytes
 >    home before dropping the origin record. The other order left **1,260 of 2,017** cases with
 >    bytes in the Bin that nothing names, and the one fact needed to repair that is the fact that was
 >    lost. It is the only irreversible half-state in the whole sweep, and it is in restore and not in
 >    delete. Constraint **310**.
-> 3. **"A RESTORE ONTO AN OCCUPIED PATH REFUSES BY NAME" MUST BE A USERLAND PRE-CHECK, AND NO TEAR
->    IS INVOLVED.** `vfs.rename` has no `RENAME_NOREPLACE`: over a plain file it refuses nothing and
+> 3. **"A restore onto an occupied path refuses by name" MUST be a userland pre-check, and no tear
+>    is involved.** `vfs.rename` has no `RENAME_NOREPLACE`: over a plain file it refuses nothing and
 >    `applyOp`'s RENAME arm clobbers the occupant and frees its inode in one record
 >    (`renameRefused: null`, `freedInode: 8`, `clobbered: true`). A restore that trusted the
 >    filesystem would destroy, silently, a file the reader created in the meantime. Constraint
 >    **311**.
 >
-> **THE ABI FIGURES IN THIS ROW'S §ABI WERE BOTH STALE AND ARE NOW RE-DERIVED.** "The document claims
+> **The ABI figures in this row's §ABI were stale and are re-derived.** "The document claims
 > 71 calls and `SYS_NAME` is 60" was wrong on both sides: `SYS_NAME` was 61 after M20 and is **63**
 > after this row, and `docs/ABI.md`'s own 71 was an arithmetic over `research/gap-03.md` rather than
 > a count of itself — the true figure is **75 SPECIFIED**. `docs/ABI.md` §The ABI now states both,
@@ -682,34 +657,32 @@ in one of the two engines, R22 ships as a published chord that works in one engi
 **labelled** as such in the menu — a menu showing an accelerator the system cannot receive is the
 live-looking-button defect, so the label is the requirement, not a nicety.
 
-> **CORRECTION, from the measurement and the implementation. THE ASSUMPTION HELD AND THE
-> ONE-ENGINE FALLBACK WAS NOT REACHED — and five of this row's statements need correcting rather
-> than editing away.** `bench/m22-switch/probe.py` is the measurement: 25 candidates × 2 engines ×
+> **CORRECTION, from the measurement and the implementation.** The assumption held, the one-engine
+> fallback was not reached, and five of this row's statements need correcting.
+> `bench/m22-switch/probe.py` is the measurement: 25 candidates × 2 engines ×
 > 2 runs, Chrome 158 over `scripts/cdp.py` and Firefox 156 over `scripts/bidi.py`. Constraints
 > **312**, **313** and **314** carry what it established and **`docs/DECISIONS.md` D41** is the
 > owner's decision. `scripts/check.py --only m22` is **73 expectations, 8 red, 15.77 s**; the
 > Firefox gate is **25 of 32**. M22 stayed 3 d.
 >
-> 1. **THE PRD's §10.3 IS CLOSED, AND THE OWNER'S RULE DECIDED THE METHOD AND NOT ONLY THE CHORD:**
->    pick whichever candidate the probe shows free in **both** engines, and **LABEL the real
->    accelerator in the menu**. **14 of 25 qualify** — Alt+\`, Ctrl+\`, Ctrl+F6, Alt+Shift+\`,
+> 1. **The PRD's §10.3 is closed, and the owner's rule decided the method as well as the chord:**
+>    pick whichever candidate the probe shows free in **both** engines, and label the real
+>    accelerator in the menu. **14 of 25 qualify** — Alt+\`, Ctrl+\`, Ctrl+F6, Alt+Shift+\`,
 >    Ctrl+Shift+\` and Alt+1..9 — and D41 takes **Alt+\` forward, Alt+Shift+\` backward, Alt+1..9
->    direct**. So **R22's one-engine fallback above was NOT built**: a branch for a world the
->    measurement ruled out is a branch no check can reach, which is this plan's own rule about
->    M20's refusal-by-name.
-> 2. **"WHICH CANDIDATES ARE FREE" IS TWO READINGS AND NOT ONE, which this row did not anticipate.**
+>    direct**. R22's one-engine fallback above was NOT built.
+> 2. **"Which candidates are free" is two readings and not one.**
 >    All 25 candidates are *delivered* in both engines with the right `code` and the right
 >    modifiers, so a probe that only logged `keydown` would have reported 25 free chords and chosen
 >    Alt+Tab. The second run — each chord again **with the listener cancelling nothing** — is what
 >    separates free from borrowed: Alt+Tab, Alt+Shift+Tab and F6 read `host: "stopped"` in Chrome
 >    and Shift+F6 reads `free: false, host: "anyway"`. **A chord the page can only suppress is
 >    borrowed, not free** (constraint 312).
-> 3. **THE DISPATCHER MUST BIND ON `KeyboardEvent.code` AND NOT ON `key`**, which no document here
->    said. Firefox delivers Shift+Backquote as `key: "~"` and Chrome as ``key: "`"``; both deliver
+> 3. **The dispatcher MUST bind on `KeyboardEvent.code` and not on `key`.**
+>    Firefox delivers Shift+Backquote as `key: "~"` and Chrome as ``key: "`"``; both deliver
 >    `code: "Backquote"`. A `key`-matching dispatcher works in Chrome and silently misses
 >    Alt+Shift+\` in Firefox with every Chrome expectation green — the shape of all five Chrome-only
 >    bills `CLAUDE.md` records. Constraint **313**.
-> 4. **`band-clips` CANNOT TURN THE REACHABILITY CLAUSE AND IS RESCOPED TO THE DRIVEN WHEEL.**
+> 4. **`band-clips` cannot turn the reachability clause and is rescoped to the driven wheel.**
 >    Measured in both engines: `overflow: hidden` still permits a programmatic `scrollLeft`
 >    (`inView: true, scrollLeft: 38` under the control), so the chevron and `revealSlot` clauses
 >    **HOLD** in that world and a control scoped to reachability would turn nothing. Its
@@ -717,8 +690,8 @@ live-looking-button defect, so the label is the requirement, not a nicety.
 >    else. **And a wheel over the band must carry `deltaX`** — a `deltaY` moves it 0 px in both
 >    engines. `bench/m22-band/probe.py` is the measurement, 13 clauses, run before the fix was
 >    designed.
-> 5. **`tray-outlives` IS SCOPED TO A DIFFERENT CLAUSE THAN THIS ROW ASKS FOR, BECAUSE THE PLAN'S
->    OWN PROOF SENTENCE IS ALREADY RED.** "A tray icon is withdrawn when its process dies" is not
+> 5. **`tray-outlives` is scoped to a different clause than this row asks for, because the plan's
+>    own proof sentence is already red.** "A tray icon is withdrawn when its process dies" is not
 >    true on this tree and was not made true: killing the publisher draws `reaped` out of the kernel
 >    and **no `win-destroy`**, because `spawnChild` copies every fd into a child — window fds
 >    included — so the description's `refs` never reaches 0 and `F_WIN.close`, the only caller of
@@ -728,9 +701,9 @@ live-looking-button defect, so the label is the requirement, not a nicety.
 >    `src/kernel/kernel.mjs` or `src/kernel/files.mjs`** and `MILESTONES.md` §M22 §What is owed
 >    carries both candidates.
 >
-> 6. **THE DISPATCHER'S SITE AND ITS PHASE ARE BOTH CORRECTIONS, AND THE PHASE IS THE FINDING.**
+> 6. **The dispatcher's site and its phase are both corrections, and the phase is the finding.**
 >    The table shipped with no dispatcher, and the contract this plan and `MILESTONES.md` both
->    wrote named `src/wm/winhost.mjs`'s `#keys`. **That site cannot work.** `#keys` is the funnel
+>    wrote named `src/wm/winhost.mjs`'s `#keys`. That site cannot work: `#keys` is the funnel
 >    both window kinds reach, and by the time it runs `src/wm/terminal.mjs` has already turned the
 >    keystroke into bytes — it listens on its own `pre`, deeper in the tree and therefore earlier
 >    in the bubble. Measured with the dispatcher first written bubble-phase: `prevented: true`,
@@ -739,11 +712,11 @@ live-looking-button defect, so the label is the requirement, not a nicety.
 >    a **CAPTURE-phase** listener on `src/wm/taskbar.mjs`'s own container, with `stopPropagation`
 >    beside the match, and an unbound key left untouched. Constraint **315**; D41's correction
 >    section carries it too.
-> 7. **AND A TAKEN CHORD CANNOT BE COUNTED BY WHAT REACHED A WINDOW.** `WinHost.keyCounts()` sums
+> 7. **A taken chord cannot be counted by what reached a window.** `WinHost.keyCounts()` sums
 >    the keys that reached a window's widget and a taken chord reaches none, so the shell counts
 >    its own (`stats.trustedChords` / `syntheticChords`) and the clause asserts the SPLIT: four
 >    bound chords taken by the shell, two unbound ones still reaching a window.
-> 8. **THE TRAY DEFECT WAS THE KERNEL'S AND THE PROOF WAS RIGHT.** `theRowIsTheDesktopProcesses`
+> 8. **The tray defect was the kernel's and the proof was right.** `theRowIsTheDesktopProcesses`
 >    and `theTrayDrewExactlyOneStatusIcon` were already green, so the icon was present and the kill
 >    was aimed. Constraint 14's "close fds, **destroy windows**" is two steps and only the first was
 >    implemented. `WinMgr.reapPid(pid)` is the second — the windows the dying process CREATED,
@@ -753,7 +726,7 @@ live-looking-button defect, so the label is the requirement, not a nicety.
 >    and replying to that stale park again would break the `issued == replied` identity
 >    `check_syscall` asserts. Constraint **316**; `src/bin/desktop.mjs` needed no change.
 >
-> **SO M22 IS CLOSED: `scripts/check.py --only m22` is 73 expectations, ALL GREEN, 11.30 s.** Point
+> **M22 is closed: `scripts/check.py --only m22` is 73 expectations, all green, 11.30 s.** Point
 > 5 above stands as written — `tray-outlives` is still scoped to the shell's own row cache and not
 > to the kernel's `win-destroy` clause, and with the kernel fixed it turns BOTH readings of the
 > withdrawal while leaving that clause green. **`src/bin/editor.mjs:247`'s defect IS retired** — the
@@ -790,44 +763,41 @@ and says "THIS IS NOT A DECODER" — and a locked-down realm has no `createImage
 (`src/libos/lockdown.mjs`). If no honest decode site is agreed, R26 ships for `.rgba` payloads only
 and a PNG falls back to its type icon, which is the stated fallback and not a silent one.
 
-> **CORRECTION, from the measurement. THE PARAGRAPH ABOVE CONTAINS ONE FALSE CLAIM AND IT IS THE
-> ONE THE WHOLE ROW RESTED ON: "a locked-down realm has no `createImageBitmap`" IS FALSE, IN BOTH
-> ENGINES.** `createImageBitmap` is **not among the 11 entries in `TARGETS`** in
-> `src/libos/lockdown.mjs`, so a process realm is not stripped of it — checked by importing the
-> exported data in the measuring page rather than by grepping the file, which is this repository's
-> own rule for that table. The paragraph's first sentence is true and unaffected:
-> `src/bin/imgview.mjs` is not a decoder. The row is kept and corrected here rather than edited,
-> as §M20's own obsolete paragraph was. `bench/m23-blit/` is the measurement and
-> **`docs/DECISIONS.md` D42** is the decision.
+> **CORRECTION, from the measurement.** The claim the row rested on — "a locked-down realm has no
+> `createImageBitmap`" — is false in both engines. `createImageBitmap` is not among the 11 entries
+> in `TARGETS` in `src/libos/lockdown.mjs`, so a process realm is not stripped of it; checked by
+> importing the exported data in the measuring page rather than by grepping the file. The
+> paragraph's first sentence is unaffected: `src/bin/imgview.mjs` is not a decoder.
+> `bench/m23-blit/` is the measurement and **`docs/DECISIONS.md` D42** is the decision.
 >
-> 1. **THE DECODE SITE IS THE PROCESS, AND THE EVIDENCE NEEDS NO OTHER.** A decode promise settles
+> 1. **The decode site is the process.** A decode promise settles
 >    inside a real program on a real kernel in the realm M6 ships — both halves confirmed live, 10
 >    bindings stripped with 0 remaining and `eval` refused by the CSP, with `--no-csp` flipping that
 >    second reading to `no: eval returned 2` so it is a measurement and not an assumption. The
 >    pixels come back **byte-exact** against this repo's own `/usr/share/logo.rgba`: maxDelta 0,
 >    256 of 256 opaque pixels identical, in Chrome 158 at dpr 2 and Firefox 156 at dpr 1, with
 >    the awaited decode settling in 0.30 ms and 0.12–0.18 ms respectively.
-> 2. **BUT ONLY IN AN AWAITED TURN, WHICH THIS ROW DID NOT ASK AND WHICH CONSTRAINS R26's DRAWING
->    PATH.** A present binding is not a usable one — constraint 219 is the precedent and its shape
+> 2. **Only in an awaited turn, which constrains R26's drawing path.**
+>    A present binding is not a usable one — constraint 219 is the precedent and its shape
 >    holds for a promise. Measured: NOT while parked in `nanosleep` (406.81 ms, nothing settled, and
 >    not after one microtask either), NOT while spinning (400 ms), and a cold decode needs **7**
 >    macrotask turns in Chrome / **5** in Firefox. So a decode MUST NOT be folded into a syscall
 >    reply, `files` MUST decode BETWEEN syscalls as `await`s, a synchronous thumbnail loop over a
 >    directory cannot exist, and `src/libos/syscall.mjs` needs no change and MUST NOT get one.
 >    Constraint **318**. `run` in `src/bin/files.mjs` is `async` for this reason.
-> 3. **THE KERNEL WAS THE OTHER CANDIDATE AND IS RECORDED AS REJECTED.** It awaits macrotasks so it
+> 3. **The kernel was the other candidate and is rejected.** It awaits macrotasks so it
 >    could decode; what that hands it is an image-format parser over untrusted bytes in the only
 >    privileged realm in the system. `DL_BLIT` taking a data-object fd makes it unnecessary — the
 >    payload is already kernel-owned and refcounted, so the kernel validates with `decodeBitmap` and
 >    never learns a format (D42, constraint 317).
-> 4. **THE `.rgba`-ONLY FALLBACK IS NOT THE DESIGN AND IS STILL OWED AS AN ERROR PATH.**
+> 4. **The `.rgba`-only fallback is not the design and is still owed as an error path.**
 >    `createImageBitmap` **rejects** on a format the platform will not take and on corrupt bytes,
 >    recorded as `rejected: <message>` rather than as a fault, so "a picture falls back to its type
 >    icon" is reached for an **undecodable file**. `files --thumb-no-fallback` is the world where it
 >    is absent, and `drewPictures + drewIcons === shownRows` is the arithmetic that tells a fallback
 >    from a blank cell.
-> 5. **R29 LANDED IN PART AND R30 DID NOT LAND AT ALL, so this row's "Closes R26–R31" is
->    overstated.** R29's Details-pane *content* — the selection's count and its summed size — is
+> 5. **R29 landed in part and R30 did not land at all, so "Closes R26–R31" is overstated.**
+>    R29's Details-pane *content* — the selection's count and its summed size — is
 >    drawn in the status strip that was already there rather than in a fourth band, and the sum is
 >    over FILES because a directory's `st_size` is its own entry table. **R29's navigation pane and
 >    its splitter do not exist** (`grep -c 'splitter' src/bin/files.mjs` → 0), and **R30's column
@@ -835,13 +805,13 @@ and a PNG falls back to its type icon, which is the stated fallback and not a si
 >    and R31 are closed. A10 was answered only as a COST — `account.statMs` beside `account.stats` —
 >    because A10's fix is a `readdir` that returns the stat beside the dirent, which is `src/abi.mjs`
 >    and a different row.
-> 6. **`DL_BLIT`'s DESTINATION HAS NO EXTENT, AND THAT DECIDES WHERE THE RATIO LIVES.** The extent is
+> 6. **`DL_BLIT`'s destination has no extent, and that decides where the ratio lives.** The extent is
 >    the payload's own `BMP_W`/`BMP_H`, so a thumbnail is produced at `cell × dpr` DEVICE px and the
 >    ratio enters the PAYLOAD and not the op. It also means `src/bin/imgview.mjs` CANNOT move to the
 >    op: its picture is an integer upscale, 802,824 payload bytes per repaint against 8,224 bytes of
 >    fill-rects for the same 496×448 client. Constraint **319**.
 >
-> **AND `blit-unvalidated` HAS NO BOOT CFG KEY.** `setBlitValidated` is exported from
+> **`blit-unvalidated` has no boot cfg key.** `setBlitValidated` is exported from
 > `src/kernel/calls.mjs` and nothing calls it — `src/kernel/kernel.mjs` reads no
 > `cfg.blitUnvalidated`, where every other bench-gated hook lives. The control is a `repo_fixture`
 > over the served bytes instead, needling that module's own initial value, and it refuses with
@@ -945,19 +915,17 @@ at `MIN_W` (`src/wm/window.mjs:109`, `MIN_W: 220` at `:40`), so no window the cl
 within 18× of the bound, and a sweep of `w ∈ [2·WIN_INSET, 2000]` against `h ∈ [0, 2000]` reports no
 failure.
 
-**`winClientBox(w, h)` is not added.** Its only caller would be that self-test, and a function that
-exists to be tested is dead weight — the identity's complement is a term in one assertion, written
-there, in the same file as `blurRingArea` and therefore not a second copy across any boundary.
-Nothing else in the system wants the modelled complement: `governBlur` accounts the ring
-(`src/kernel/wins.mjs:1091`), and the canvas's box is measured, which is Fact one above. The
-assertion says nothing about any element on the page, so it does not substitute for the measurement.
+**`winClientBox(w, h)` is not added.** Its only caller would be that self-test. Nothing else wants
+the modelled complement: `governBlur` accounts the ring (`src/kernel/wins.mjs:1091`), and the
+canvas's box is measured (Fact one). The assertion says nothing about any element on the page, so it
+does not substitute for the measurement.
 
 **Fact two: the kernel's resize path and the page's canvas rebuild already work** (§1, items 1 and 2).
 
 **Fact three: `MIN_H` is 120 CSS px and `CAP_H + INSET` is 35** (`src/wm/window.mjs:41`), so the
-modelled client box is never degenerate and no guard is needed for a negative height. Stated because
-a reader will look for one. The **measured** box still needs a positive-value guard, because a frame
-in a `display: none` subtree measures zero.
+modelled client box is never degenerate and no guard is needed for a negative height. The
+**measured** box still needs a positive-value guard, because a frame in a `display: none` subtree
+measures zero.
 
 ### 4.1 `src/abi.mjs`
 
@@ -1090,9 +1058,8 @@ The kernel already holds `win.surface = { w, h }` (`src/kernel/wins.mjs:1049`) a
 
 The canvas's CSS box belongs with the renderer that owns the canvas, not with a skin.
 `www/m7.html`, `m8.html`, `m9.html` and `m10.html` do not import `aero.mjs` at all —
-`grep -n aero www/m7.html` is empty — so their `.surface { width:100%; height:100% }` rules are not
-duplicates of an aero rule but four independent statements of the same fact, and an aero rule would
-make five.
+`grep -n aero www/m7.html` is empty — so their `.surface { width:100%; height:100% }` rules are four
+independent statements of the same fact, and an aero rule would make five.
 
 A surface's **extent** is its contract with the kernel: the accounted area must be the visible area,
 or constraint 49's governor accounts a rectangle nobody renders. That is not a skin choice. So it is
@@ -1144,7 +1111,7 @@ Capture the state before the destroy at `:503`:
 ```
 
 `#wirePointer(entry)` at `:524` stays as it is — it attaches to the **new** element, so there is no
-leak and no double delivery. Stated because a reader will check.
+leak and no double delivery.
 
 **R8 — the browser's menu.** One listener in `#wirePointer` (`:545`), beside the `pointerdown`
 listener at `:562` and matching the three existing `preventDefault` sites
@@ -1364,66 +1331,56 @@ run gains a dpr axis: the geometry clauses are asserted under `--force-device-sc
 | M22 | Every Alt+Tab substitute is taken by the host in one of the two engines | `bench/m22-switch/probe.py`: log `keydown` for each candidate chord in Chrome and in Firefox over `scripts/bidi.py`. Two hours. It **prices** the PRD's §10.3; the choice among the free ones stays a human's. **CLOSED, AND THE ASSUMPTION WAS WRONG IN THE SAFE DIRECTION: 14 of 25 candidates are free in BOTH engines**, so the one-engine fallback was not reached and not built. §10.3 is answered by **D41** — Alt+\` forward, Alt+Shift+\` backward, Alt+1..9 direct, with the real accelerator labelled. **Logging `keydown` would NOT have been enough**: all 25 are delivered, and only a second run with the listener cancelling nothing tells a free chord from a borrowed one (constraint 312). The two hours became a 25 × 2 × 2 sweep with three scored controls and a reachability gate — because headed Chrome here delivers no key at all, which an ungated probe would have reported as 25 taken chords. |
 | M23 | There is no honest site for a PNG decode: a locked-down realm has none and the kernel is not an image library | Read `src/libos/lockdown.mjs`'s `TARGETS` — the single definition of what a realm loses — and check for `createImageBitmap`. Minutes. If it is stripped, R26 ships for `.rgba` with a named fallback. |
 
-Two cross-cutting risks, and both have cost this project a milestone before.
+Two cross-cutting risks, each of which has cost a milestone before.
 
-- **A green Chrome suite over a product that does not work in Firefox.** It has happened four times
-  (M4a's undraggable window, M6's realm where no process started, M11's constant-offset blur band,
-  M12's dpr-2 budget figure) and all four were found by a human opening the page. Every row above is
-  opened in Firefox before it is reported done, and `bench/m14-shell/firefox-drive.py` — which exists
-  because a reader twice reported being unable to open anything on a green desktop — gains the file
-  manager's gestures over `scripts/bidi.py`'s trusted input. **Firefox renders at dpr 1 on the
-  reference machine**, which is why it catches a dpr-shaped defect that Chrome at dpr 2 hides, and
-  also why a clause written against one ratio fails there for a reason that is not a defect.
+- **A green Chrome suite over a product that does not work in Firefox** (M4a, M6, M11, M12; all four
+  found by a human opening the page). Every row above is opened in Firefox before it is reported
+  done, and `bench/m14-shell/firefox-drive.py` gains the file manager's gestures over
+  `scripts/bidi.py`'s trusted input. **Firefox renders at dpr 1 on the reference machine**, so it
+  catches a dpr-shaped defect that Chrome at dpr 2 hides, and a clause written against one ratio
+  fails there for a reason that is not a defect.
 - **A stray Chrome competing for the renderer.** `pkill -f "showup-chrome-"` between control runs. A
   twelve-control sweep without it reported a control BROKEN that passed alone.
 
 ---
 
-## 6. What this plan does NOT do, and why that is acceptable
+## 6. What this plan does NOT do
 
-**It does not land A13, the change notification.** R32 is served by M21's F5 and a focus-triggered
+**A13, the change notification, does not land.** R32 is served by M21's F5 and a focus-triggered
 re-read. A watch is the only item in the PRD that adds kernel state with a lifetime, and the
 directory-fd `poll` answer must be corrected first — `src/kernel/calls.mjs:1330-1332` reports
 `POLLIN|POLLOUT` for any directory fd, so a program that built a watch on `poll(dirfd, POLLIN, -1)`
 never parks and spins a syscall loop at full rate. The precedent two branches above it is `F_DATA`
 answering `POLLNVAL` expressly because an always-ready fallback made a poll-then-read loop spin
-(`:1319-1329`). Acceptable because two windows on one folder that disagree is a defect a reader can
-**fix with F5**, and a spinning watch is one they cannot see at all. R32 therefore owes no check and
-no control in this plan, and the PRD's §8 says so rather than listing one that cannot run.
+(`:1319-1329`). R32 owes no check and no control in this plan, and the PRD's §8 says so.
 
-**It does not add Libraries, a network location, Control Panel, or a per-process memory column.**
-The first is a userland convention over R5 and R27 and adds no primitive. The second cannot exist:
-the only network path is kernel-side through the committed provider table
-(`src/kernel/providers.mjs`), whose discipline exists because a caller-supplied URL would hand every
-process an SSRF primitive. The third changes `WIN_CAP_H` and `WIN_INSET`, which are terms in the
-kernel's blur accounting (D37), so it is a design question of its own. The fourth is impossible:
-`performance.measureUserAgentSpecificMemory` is per agent cluster, so it reports one number for every
-Worker together, and attributing it to whichever process asked is worse than nothing.
+**Libraries, a network location, Control Panel and a per-process memory column do not land.** The
+first is a userland convention over R5 and R27 and adds no primitive. The second cannot exist: the
+only network path is kernel-side through the committed provider table
+(`src/kernel/providers.mjs`), because a caller-supplied URL would hand every process an SSRF
+primitive. The third changes `WIN_CAP_H` and `WIN_INSET`, terms in the kernel's blur accounting
+(D37). The fourth is impossible: `performance.measureUserAgentSpecificMemory` is per agent cluster,
+so it reports one number for every Worker together.
 
-**It does not give the taskbar a second management endpoint.** D39 resolved that the other way and
-M22 stays inside it: the shell is page-side and its **contents** are a process's published rows.
-`--negative no-items` is the run that tells that apart from a page drawing a hard-coded menu.
+**The taskbar gets no second management endpoint.** D39 resolved that the other way and M22 stays
+inside it: the shell is page-side and its **contents** are a process's published rows.
+`--negative no-items` tells that apart from a page drawing a hard-coded menu.
 
-**It does not retire the known second copies CLAUDE.md lists**, beyond the ones its own rows touch
+**The known second copies CLAUDE.md lists are not retired**, beyond the ones its own rows touch
 (`src/bin/files.mjs`'s live metrics in M16, the surface sizing in M16, the extension table in M18).
 `modeString` and `joinPath` in two files each, the nine pasted isolation gates in `www/*.html`, the
-duplicated `class Serving`, and four hand-rolled CDP connects remain. Acceptable because each is a
-drift with no reader-visible failure mode today, and `docs/designs/REVIEW-CODE-2026-11.md` carries the
-addresses so none of them is lost.
+duplicated `class Serving`, and four hand-rolled CDP connects remain;
+`docs/designs/REVIEW-CODE-2026-11.md` carries the addresses.
 
-**It does not reorder any milestone to get something visible sooner.** CLAUDE.md's Scope rule, and
-M16 is visible anyway: the row a reader reported is fixed in the first row of the plan.
-
-**And it finishes one milestone's proof and negative control before starting the next.** A milestone
-without a failing-capable check is not done, however much of it is written.
+**No milestone is reordered to get something visible sooner**, and one milestone's proof and
+negative control finish before the next starts.
 
 ---
 
 ## 7. Decisions this plan takes
 
-Five questions the PRD's first draft listed as open are **decided here**, with the reason and the
-cost, so neither document claims them open. The three that need a human are the PRD's §10 and are
-not restated.
+Five questions the PRD's first draft listed as open are decided here, with the reason and the cost.
+The three that need a human are the PRD's §10.
 
 1. **The extension → program association is compiled in, at `src/libos/std.mjs`**, beside
    `FORMAT_BY_EXT` (`:278`) and `iconForPath` (`:315`), landing in M18. Reason: it matches the
@@ -1439,17 +1396,13 @@ not restated.
    (`src/kernel/providerfs.mjs:28-99`, `:133-145`, `:180`), M20 needs *a* writable location and not
    *that* one, and installing a program is out of the PRD's scope. Cost: `/desktop` is user data
    rather than configuration, so it is the right home for files and the wrong one for R24's pins.
-   **CORRECTED BY M19a: IT IS `/Users/Default`, AND IT IS A COPY OF THE WHOLE BASE.** This decision
-   predates D40. Once the base is copied, a home-shaped tree is expressible and a bare `/desktop` is
-   not one; the surface is Windows 7, so the shape is `C:\Users\<name>`, and the name is `Default`
-   because every process runs as uid 0 and `src/abi.mjs` has no user table — a directory named after
-   a user would be an account this system cannot name. `SEED_DEST` in `src/kernel/seed.mjs` and
-   `HOME_DIR` in `src/libos/std.mjs` are the pair, compared on every boot by `www/shell.mjs`'s
-   `seedState`. The desktop folder is `${std.sessionDir(env).dir}/Desktop`, created by the desktop
-   process rather than by the seed. The decision is kept and corrected rather than edited, the way
-   `docs/DECISIONS.md` §Corrections keeps its two. The cost sentence survives the correction intact:
-   the session's tree is the right home for files and still the wrong one for R24's pins, which is
-   the PRD's §10.2 and stays open.
+   **Corrected by M19a: it is `/Users/Default`, a copy of the whole base.** This decision predates
+   D40. The surface is Windows 7, so the shape is `C:\Users\<name>`, and the name is `Default`
+   because every process runs as uid 0 and `src/abi.mjs` has no user table. `SEED_DEST` in
+   `src/kernel/seed.mjs` and `HOME_DIR` in `src/libos/std.mjs` are the pair, compared on every boot
+   by `www/shell.mjs`'s `seedState`. The desktop folder is `${std.sessionDir(env).dir}/Desktop`,
+   created by the desktop process rather than by the seed. The session's tree is still the wrong
+   home for R24's pins, which is the PRD's §10.2 and stays open.
 4. **A13 does not land**; R32 is served by F5 and a focus-triggered re-read. §6 carries the reason and
    the cost in full.
 5. **The breadcrumb (R28) waits for A8's metric table**, which lands in M19, two rows before M23
@@ -1461,8 +1414,7 @@ not restated.
 
 `Window.push` does `this.stats.queued += 1` at `src/kernel/wins.mjs:278`, **above** the ring-full
 drop at `:298-301`. So `queued:` counts events **OFFERED**, not events that entered the ring, and
-`queued === delivered + dropped + pending` is the identity it participates in. Three rounds of
-review stated it the other way; the figures below are the corrected ones.
+`queued === delivered + dropped + pending` is the identity it participates in.
 
 For a 300-notch stream into a non-draining program:
 
@@ -1477,9 +1429,7 @@ and is the secondary instrument; the primary pair is `queued:`/`coalesced:`.
 
 ## Residual — what three review rounds did not settle
 
-This document went through an adversarial critic, a correction pass, and a second verification.
-Each round found fewer and smaller things; these are what the third round left open, recorded here
-rather than silently carried. **None of them blocks M16**, which is the only milestone specified to
+What three review rounds left open. **None of them blocks M16**, the only milestone specified to
 implementable detail.
 
 1. **The scroll offset's unit, and the wheel delta's.** A scroll offset is the program's own and a
@@ -1498,7 +1448,6 @@ implementable detail.
    browser delivers a 300-notch stream as 300 events rather than pre-coalescing them itself. Cheap
    to settle: `bench/m16-resize/probe.py` can count `wheel` events against notches driven.
 
-The three build-breakers the rounds DID settle are worth stating, because they are what the review
-bought: a dpr unit confusion under which M16's three clauses would all have passed over half-height
-illegible rows; a `blurRingArea` self-test specified over `w = 0`, which fails (852 against 0); and
-a coalescing control that could not turn its own clause.
+The three build-breakers the rounds settled: a dpr unit confusion under which M16's three clauses
+would all have passed over half-height illegible rows; a `blurRingArea` self-test specified over
+`w = 0`, which fails (852 against 0); and a coalescing control that could not turn its own clause.

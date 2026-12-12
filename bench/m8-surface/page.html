@@ -11,25 +11,6 @@
 <script type="module">
 /**
  * M8's owed experiment: CAN A WINDOW'S SURFACE BE A TRANSFERRED `OffscreenCanvas`?
- *
- * `PLAN.md` §5 and `CLAUDE.md` both say it is — "Window surfaces are transferred `OffscreenCanvas`,
- * which is why the window ABI is `win_*` calls and not a `/dev/wm` device file: a file write cannot
- * transfer a handle" — and nobody has measured whether the transfer can ARRIVE. A process is a
- * dedicated worker that blocks in `Atomics.wait` between syscalls (constraint 46) and runs no
- * event loop while a program computes, and `postMessage` delivery needs an event-loop turn.
- *
- * The answer changes what M8 builds, which is why it is owed first:
- *
- *   if it arrives while the worker is blocked     M8 can transfer a canvas on `win_create`
- *   if it arrives only when the program awaits    a surface forces every drawing program to be
- *                                                 async and to yield, and the libos has to
- *                                                 correlate a transfer with a syscall reply
- *   if it never arrives                           the surface must be KERNEL-OWNED and driven by
- *                                                 commands through the existing channel
- *
- * The second measurement is the one that decides it, and the third asks the question that a count
- * of arrivals cannot: once it is there, can it be DRAWN ON?
- *
  * MEASURED FROM THE WORKER'S OWN STATE, never from the page's: the page records when it posted
  * the transfer, and the worker records what it had at the end of each phase. Those are different
  * facts and the whole experiment is the gap between them.

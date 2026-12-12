@@ -6,20 +6,10 @@
 // is that `replay` resets the clip at the top of every batch; this file is what proves the reset
 // exists.
 //
-// AND IT PROVES IT BY REMOVING IT. A probe that passes whether or not the reset is there is worth
-// nothing, so §2 below runs the SAME two batches against a context whose `restore()` cannot pop —
-// and the reset is a `restore()` and nothing else (`src/wm/surface.mjs`'s `#resetClip`), so that
-// context is exactly the world with no reset. The clause flips. `#resetClip` is private and cannot
-// be monkey-patched, which is why the mutation is made at the only joint that is reachable.
-//
 // THE CANVAS STUB IS NOT GENTLER THAN A REAL ONE (constraint 98). It rasterises, it intersects a
 // clip, and it THROWS on a `restore()` with no `save()` outstanding — a stub that ignored `clip()`
 // would report the defect above as a pass, so §0 asserts the stub can show a clip at all before
 // anything else is asked of it.
-//
-// What this CANNOT cover is a font, a real `backdrop-filter`, the host's wheel route, or CDP's
-// delta unit: those need a browser, and `www/m17.html`, `bench/m17-wheel/probe.py` and
-// `scripts/check.py` carry them.
 import {
   Surface, setSurfaceControls, surfaceControlsInForce,
 } from "../../src/wm/surface.mjs";
@@ -40,8 +30,6 @@ const check = (n, g, w) => {
 };
 const checkThat = (n, c, d) => results.push({ name: n, ok: !!c, detail: c ? undefined : d });
 
-// ---- the canvas stub ------------------------------------------------------------------------
-//
 // A rect raster and a rect clip, which is all `DL_CLIP` can ask for. `fillStyle` arrives as
 // `cssColor`'s `rgba(r,g,b,a)` with a 0-1 alpha and `Surface.pixel` reads back a 0-255 one, so the
 // two ends of the comparison are `cssColor` and `pixelColor` and neither is written out here.
@@ -188,8 +176,6 @@ globalThis.document = {
     return el;
   },
 };
-
-// ---- the display lists ---------------------------------------------------------------------
 
 const batch = (ops) => {
   const bytes = new Uint8Array(ops.length * DLOP_BYTES);

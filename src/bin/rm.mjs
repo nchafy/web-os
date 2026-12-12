@@ -7,8 +7,6 @@ import { ENOENT, EISDIR, EPERM, S_IFMT, S_IFDIR, DT_DIR } from "/src/abi.mjs";
 const NAME = "rm";
 
 /**
- * HOW DEEP A RECURSIVE REMOVE MAY GO.
- *
  * Not a performance limit — a loop guard. A filesystem with a symlink cycle, or a `readdir` that
  * answered with `.` for any reason, would otherwise recurse until the stack went. Depth is cheap
  * to count and a real tree here is a handful deep, so exceeding this is a defect report rather

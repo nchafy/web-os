@@ -12,7 +12,7 @@ const MAX_LINES = 400;
 /** How near the bottom still counts AS the bottom, for `render`'s follow-the-tail test. One CSS px,
  *  because `scrollHeight - clientHeight - scrollTop` carries a sub-pixel residue from a fractional
  *  line height and an exact `=== 0` reads a reader who never touched the wheel as one who scrolled
- *  away. The slop is a measurement artefact, not a comfort margin. */
+ *  away. */
 const STICK_SLOP_PX = 1;
 
 /** Bytes for a key event, or null for a key this terminal does not send. Control characters are
@@ -66,7 +66,6 @@ export class Terminal {
 
     const pre = document.createElement("pre");
     pre.className = "terminal";
-    // Focusable: a terminal that cannot take the keyboard is a picture of a terminal.
     pre.tabIndex = 0;
     pre.setAttribute("role", "textbox");
     pre.setAttribute("aria-multiline", "true");
@@ -127,9 +126,7 @@ export class Terminal {
   /** Draw, and FOLLOW THE TAIL ONLY IF THE READER WAS ALREADY AT IT.
    *
    *  An unconditional `scrollTop = scrollHeight` runs on every byte of output, which makes
-   *  scrollback unusable: scroll up, and the next line snaps the view back down. Every terminal
-   *  resolves it the same way — follow while pinned, hold otherwise — so the test is taken BEFORE
-   *  the write and applied after it. The tolerance is `STICK_SLOP_PX`. */
+   *  scrollback unusable: scroll up, and the next line snaps the view back down. */
   render() {
     const el = this.el;
     const wasAtTail = el.scrollHeight - el.clientHeight - el.scrollTop <= STICK_SLOP_PX;

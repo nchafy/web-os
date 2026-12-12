@@ -1,10 +1,5 @@
 // The storage edge's failure paths, under plain Node, against a scripted I/O worker.
 //
-// It sits beside bench/fs-core/probe.py rather than inside it because the browser proofs are the
-// wrong instrument for an error path: there is no way to make a real `createSyncAccessHandle`
-// refuse on the fourth call, or to put an append inside the window a snapshot holds open. A failure
-// nobody can schedule is a path nobody has run.
-//
 // `src/kernel/store.mjs` is imported, not ported. Its only non-pure dependency is the `io`
 // surface — `request(t, m)` — so the subject is the same module the kernel loads, with the OPFS
 // replaced by a Map and a per-request hook that can return any errno at any point. The volume is
@@ -16,12 +11,6 @@
 //
 //     node bench/fs-core/edge.mjs                 the gate
 //     node bench/fs-core/edge.mjs --control       every fix put back the way it was found
-//
-// `--control` is the negative control. Each case's `unfix` reconstructs the defect at the one line
-// it lives on — an `O_APPEND` seek taken once at open, a refused listing converted to an empty
-// array, a revert that does nothing, a dirty flag cleared after the await, a volume lock that lets
-// anything through. The run must then report a failure in every family, which is what says these
-// assertions are coupled to their subjects rather than to a constant.
 
 import {
   IO_BLOB_OPEN, IO_WRITE, IO_READ, IO_FSYNC, IO_CLOSE, IO_TRUNCATE, IO_FREE, IO_LIST,
@@ -346,9 +335,6 @@ const FAMILIES = ["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8"];
  * One process, no race: an 8-byte file, two descriptions opened for append, one 4-byte write and
  * one fsync on each. POSIX puts both writers' bytes in the file, so the file is 16 bytes and the
  * first writer's four are still there.
- *
- * The control takes the offset once at open (`d.pos = endFd(d)`) and sets no flag on the
- * description, so nothing re-reads the end per write.
  */
 async function f1_append(unfix) {
   const h = await mountStore(newVolume());
@@ -400,8 +386,6 @@ async function f1_append(unfix) {
  * could not enumerate, not that every committed blob the metadata names is absent — the one verdict
  * that means data was never written. And the mount's staging floor must refuse to hand out
  * generation numbers it cannot see, which means mounting read-only.
- *
- * The control re-installs the errno-to-empty-array conversion on both methods.
  */
 async function f2_listing(unfix) {
   const volume = newVolume();
@@ -459,8 +443,6 @@ async function f2_listing(unfix) {
  * will ever name that generation and a tree that keeps it published disagrees with both the journal
  * and the next mount. The assertion is that disagreement, read as a number on both sides: what the
  * live kernel reports for the file, and what a kernel mounted over the same bytes reports.
- *
- * The control is a revert that does nothing.
  */
 async function f3_journal_fails(unfix) {
   const volume = newVolume();
@@ -593,9 +575,6 @@ async function f4_idle_flush(unfix) {
  *
  * The window is held open by a hook on the superblock write, which is where the real one is 260 us
  * of flush wide.
- *
- * The control is a volume lock that lets anything through, so `journal` and `writeSnapshot`
- * serialise against nothing.
  */
 async function f5_snapshot_lock(unfix) {
   const volume = newVolume();
@@ -767,9 +746,6 @@ async function f6_slot_errno(unfix) {
  *
  * The pair fails by undoing the durable half, which is `commitOnce`'s shape: the slot this call
  * wrote is invalidated with a zero-length write, and the volume stays where it was.
- *
- * The control drops the undo's write and nothing else, answering 0 without touching the file, so
- * the real `snapshotHeld` stays the subject.
  */
 async function f7_snapshot_truncate(unfix) {
   const volume = newVolume();

@@ -26,28 +26,11 @@
 <script type="module">
 /* WHAT THIS FIXTURE IS FOR.
  *
- * `spawnBatch` waited on `G_READY`, one cumulative word incremented by ANY process reaching
- * `ready` — including a child created by `SYS_spawn`, which no batch asked for. So a batch could be
- * reported ready on somebody else's child's increment, and the page would then post `go` to a
- * worker still inside `init`, where `program` is null:
- * `TypeError: Cannot read properties of null (reading 'run')` (`src/libos/process.mjs:244`).
- *
- * `term` is the program that makes it reachable, because it spawns `sh` by syscall. So staging
- * `term` and then anything else is the world, and this page stages exactly that on demand.
- *
  * IT SPAWNS IN THE ORDER THE DRIVER ASKS FOR, with no reordering and no guard. `www/shell.mjs`
  * REFUSES the bad order — correctly, since a silent reorder would hide the defect — so the
  * product's own staging cannot test the thing it protects against. This fixture is that world
  * without the guard, which is why it lives in `bench/` and not in `www/`.
  */
-/* `bootShell` AND NOT A HAND-WIRED HOST. It is the one definition of building a `WinHost` and
- * attaching it to a kernel (`www/shell.mjs`), and this page's first draft got that wiring wrong —
- * `new WinHost({ into, k })` instead of `{ into, post }` — which the probe reported as
- * `this.post is not a function`. A second copy of the wiring is how a fixture comes to test a
- * world the product is not in.
- *
- * `stageDesktop` is deliberately NOT imported: it is the thing that refuses the bad order, and
- * this page exists to drive that order. `bootShell` carries no such policy. */
 import { bootShell } from '/www/shell.mjs'
 import { spawnProgram, ask } from '/www/pagekernel.mjs'
 
@@ -62,10 +45,6 @@ const PROGRAMS = {
   term: { url: '/src/bin/term.mjs', argv: (ms) => ['term', '--ceiling', String(ms)] },
   files: { url: '/src/bin/files.mjs', argv: () => ['files', '/usr/share'] },
   taskmgr: { url: '/src/bin/taskmgr.mjs', argv: () => ['taskmgr'] },
-  /* `desktop` IS IN THE TABLE BECAUSE THE MEASURED WORLD STARTS WITH IT. `stageDesktop` always
-   * spawns it first, and the fault was found there — a fixture whose orders omitted it was
-   * reproducing a sequence nobody runs, which is why the first `--prove-failure` came out clean
-   * against a kernel the control had correctly made defective. */
   desktop: { url: '/src/bin/desktop.mjs', argv: (ms) => ['desktop', '-c', String(ms)] },
 }
 

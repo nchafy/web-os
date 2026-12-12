@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
 """Re-point an older round's m2.html anchor at the proof list the current tree actually has.
-
-The attack scripts assert their anchor matches exactly once, which is the right discipline — a
-patch that silently no-ops would run the UNMODIFIED page and report it clean. So the anchor is
-updated here rather than the assertion relaxed.
-
     fixanchor.py vattack.py vattack_r5.py
 """
 import re
