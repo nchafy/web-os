@@ -91,11 +91,11 @@ export const USR_ENTRIES = Object.freeze([
     path: "src/share/archives/hello_1.0-1.deb",
     mode: DATA_MODE,
   }),
-  /* `doc/`: WHERE A PROGRAM'S KEYS ARE WRITTEN DOWN, as files a reader can open.
+  /* `doc/`: where a program's keys are written down, as files a reader can open.
    *
-   * `std.DOC_DIR`/`docPathFor` IS THE OTHER SIDE OF THESE PATHS, and the two cannot be one constant
-   * for `HOME_DIR`'s reason: a process may not import kernel code. A ROW HERE IS WHAT INSTALLS A
-   * PAGE and `bin/man` is what finds it, so a `.txt` in `src/doc/` with no row below is a page
+   * `std.DOC_DIR`/`docPathFor` is the other side of these paths, and the two cannot be one constant
+   * for `HOME_DIR`'s reason: a process may not import kernel code. A row here is what installs a
+   * page and `bin/man` is what finds it, so a `.txt` in `src/doc/` with no row below is a page
    * `man` reports as ENOENT however finished it is. `check_landing` pairs these rows against
    * `src/doc/` in both directions and against the `bin/` rows above: a page nobody can reach, and
    * a page about no program, are both otherwise silent. */
