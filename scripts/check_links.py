@@ -148,12 +148,7 @@ def check_anchors(authored, override=None):
 #: A citation whose target line has been rewritten since the sentence was written, recorded with
 #: the address it should name. Each row is GUARDED the same way `NOT_AUTHORED` is: if it stops
 #: being suspect the entry refuses itself, so a fixed anchor cannot keep a stale excuse.
-SUSPECT_ANCHORS = {
-    'docs/CONSTRAINTS.md:429': 'cites src/kernel/calls.mjs:171-190 for a synchronous apply in '
-                               '`decide()`, but that range is `resolveMount`. `metaOp` is at :137, '
-                               'the apply at :148 and the journal at :155, so the range wanted is '
-                               '137-155. docs/CONSTRAINTS.md is not this branch\'s to edit',
-}
+SUSPECT_ANCHORS = {}
 
 
 def blame_times(path, lines):
@@ -186,12 +181,16 @@ def blame_times(path, lines):
     return {n: by_sha[s] for n, s in by_line.items() if s in by_sha}
 
 
-def check_anchor_age(authored):
+def check_anchor_age(authored, ages=None):
     """Was the CITED LINE rewritten more recently than the sentence citing it?
 
     This reaches every anchor, where the identifier lookup reaches 8 of 35: it needs no name, only
     two timestamps. It is a SUSPICION and not a proof — a reworded line can leave a claim true — so
     a row may be excused in `SUSPECT_ANCHORS` with its reason, and a NEW one fails the run.
+
+    `ages` overrides blame timestamps as `{path: {line: author_time}}`. The proof needs it to
+    INJECT a suspect: asserting that a suspect already in the tree is still found passes only
+    while a real defect exists, and went MISS the day one was fixed upstream.
     """
     want, suspects = {}, []
     for doc in authored:
@@ -205,6 +204,8 @@ def check_anchor_age(authored):
                 want.setdefault(doc, set()).add(n)
                 want.setdefault(t, set()).add(cited)
     times = {f: blame_times(f, ls) for f, ls in want.items()}
+    for f, rows in (ages or {}).items():
+        times.setdefault(f, {}).update(rows)
     seen = 0
     for doc in authored:
         if not os.path.exists(doc):
@@ -391,13 +392,24 @@ def prove_failure(root):
     # With the excuse withdrawn, the known-suspect anchor must be REPORTED as new. This asserts
     # the age test still reads two timestamps rather than having quietly stopped: a batched blame
     # parsed wrongly dropped 19 of 35 anchors and the run still said ok.
-    suspects, timed = check_anchor_age(AUTHORED)
-    want = sorted(SUSPECT_ANCHORS)
-    ok = timed == 35 or timed > 0
-    got = [w for w, _ in suspects]
-    ok = ok and all(w in got for w in want) and bool(want)
+    base, timed = check_anchor_age(AUTHORED)
+    pair = None
+    for doc in AUTHORED:
+        if pair or not os.path.exists(doc):
+            continue
+        for n, text in enumerate(open(doc).read().split('\n'), 1):
+            for m in ANCHOR.finditer(text):
+                t, cited = m.group(1), int(m.group(2))
+                if os.path.exists(t) and 'webxp/' not in t:
+                    pair = (f'{doc}:{n}', t, cited)
+                    break
+            if pair:
+                break
+    suspects, _ = check_anchor_age(AUTHORED, {pair[1]: {pair[2]: 2 ** 40}})
+    gained = sorted(set(suspects) - set(base))
+    ok = timed > 0 and gained == [(pair[0], f'{pair[1]}:{pair[2]}')]
     print(f"  {'ok  ' if ok else 'MISS'}  {MUTANTS[5][0]} -> {MUTANTS[5][1]} "
-          f"({timed} timed, suspects={got})")
+          f"({timed} timed, gained={[w for w, _ in gained]})")
     if not ok:
         missed.append(MUTANTS[5][0])
 
