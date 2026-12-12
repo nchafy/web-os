@@ -34,7 +34,11 @@ def check_source(body: str, label: str) -> str:
     """Parse one module body. Returns "" when it parses, else the error, with its line."""
     with tempfile.NamedTemporaryFile("w", suffix=".mjs", delete=False) as handle:
         handle.write(body)
-        path = handle.name
+        # RESOLVED, because node prints the real path and the substitution below is textual. On
+        # macOS `tempfile` answers `/var/folders/…` where node prints `/private/var/folders/…`, so
+        # an unresolved name matched only the tail and left `/private` glued to the label —
+        # `/privatewww/index.html`, a path no reader can open.
+        path = str(pathlib.Path(handle.name).resolve())
     try:
         done = subprocess.run(["node", "--check", path], capture_output=True, text=True)
         if done.returncode == 0:
