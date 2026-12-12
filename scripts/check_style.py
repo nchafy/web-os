@@ -359,31 +359,40 @@ def lint_budget(found: dict[str, list], budget: dict) -> list[str]:
     return problems
 
 
-#: What `--prove-failure` injects. Each MUST be caught.
+#: What `--prove-failure` injects. Each row is `(name, needle, mutant)` and each MUST be caught
+#: **by its own subject**: some reported problem MUST contain `needle`.
+#:
+#: The needle is the whole point of the row and MUST NOT be dropped. Scoring a mutant on "did
+#: anything fail" accepts a failure for the wrong reason and prints a confident false claim.
+#: Measured on this file: a mutant labelled "a reason with no address", injected as a rule carrying
+#: no fields at all, failed only the dangling-citation test — and the gate reported it caught, so
+#: the label was a fiction. The same defect was found the same day in `scripts/check_pages.py`,
+#: where a poison with an unterminated string and no redeclaration at all made the gate print
+#: "every module reported its injected redeclaration" and exit 0 (fixed in 69d978b).
 DOC_MUTANTS = (
-    ("a rule with no staleness test",
+    ("a rule with no staleness test", "has no bolded `**Stale when:**`",
      "\n## S99 — a rule that can never be retired\n\nSomething MUST happen.\n\n"
      "**Why:** `src/nothing.mjs` did a thing on 2026-01-01.\n\n**Added:** 2026-01-01.\n"),
-    ("a rule with no measurement",
+    ("a rule with no measurement", "has no bolded `**Why:**`",
      "\n## S99 — a preference wearing a rule's clothes\n\nSomething MUST happen.\n\n"
      "**Stale when:** never.\n\n**Added:** 2026-01-01.\n"),
-    ("a reason with no address",
+    ("a reason with no address", "gives a reason with no address",
      "\n## S99 — a rule justified by taste\n\nSomething MUST happen.\n\n"
      "**Why:** it is simply better this way and everyone agrees.\n\n"
      "**Stale when:** never.\n\n**Added:** 2026-01-01.\n"),
     # The hole this one closes: an unbolded `Why:` satisfied the presence test and then missed the
     # address test, because the address test splits on `**Why:**` and fell back to an empty string.
-    # So a reason of pure taste passed. The address here is taste with no path, so a run that
-    # parses this reason refuses it twice over and a run that does not parse it refuses it once.
-    ("a reason that is not bolded, so nothing parses it",
+    # So a reason of pure taste passed. Its needle is the unparsed-reason problem and not the
+    # missing-field one, because the missing-field problem fires for the row above too.
+    ("a reason that is not bolded, so nothing parses it", "has no reason to score",
      "\n## S99 — a rule whose reason is invisible to the scorer\n\nSomething MUST happen.\n\n"
      "Why: it is simply better this way and everyone agrees.\n\n"
      "**Stale when:** never.\n\n**Added:** 2026-01-01.\n"),
-    ("a duplicated number",
+    ("a duplicated number", "is used twice",
      "\n## S1 — a second rule claiming a taken number\n\nSomething MUST happen.\n\n"
      "**Why:** `src/nothing.mjs`, 2026-01-01.\n\n**Stale when:** never.\n\n"
      "**Added:** 2026-01-01.\n"),
-    ("a citation of a rule that does not exist",
+    ("a citation of a rule that does not exist", "S91 is cited in the prose",
      "\nA reader following S91 finds nothing, because there is no S91.\n"),
 )
 
@@ -450,13 +459,21 @@ def main(argv: list[str]) -> int:
                 print("  - %s" % p, file=sys.stderr)
             return 2
         failures = 0
-        for name, mutant in DOC_MUTANTS:
+        for name, needle, mutant in DOC_MUTANTS:
             at = RETIRED_RE.search(text)
             spliced = (text[:at.start()] + mutant + "\n" + text[at.start():]
                        if at else text + mutant)
             caught = lint_doc(spliced)
-            if caught:
-                print("  caught  %-38s %s" % (name, caught[0]))
+            # Scored on its own subject. "Something failed" is not evidence this mutant was
+            # caught: a mutant can fail a test it was not written for, and then the name printed
+            # beside it is a fiction.
+            onsubject = [p for p in caught if needle in p]
+            if onsubject:
+                print("  caught  %-38s %s" % (name, onsubject[0]))
+            elif caught:
+                print("  WRONG   %-38s failed, but for another reason: %s"
+                      % (name, caught[0]), file=sys.stderr)
+                failures += 1
             else:
                 print("  MISSED  %-38s the linter accepted it" % name, file=sys.stderr)
                 failures += 1
