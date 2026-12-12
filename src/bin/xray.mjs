@@ -38,6 +38,8 @@
 //                           dated from the window's start instead of having its figure withheld,
 //                           which draws it as a 0.0 us call. Measured as the naive reading's real
 //                           output in `bench/m32-xray/probe.mjs`.
+//   xray --paused           open with the live tail STOPPED. The history is captured once and does
+//                           not grow until a reader presses space or the button on the title row.
 //   xray --window N         A NEGATIVE CONTROL AND NOTHING ELSE: keep only the newest N records of
 //                           each reading, so this reader sits at a window's EDGE on demand. It is
 //                           the only way to get there: a process cannot ask `/dev/trace` for a
@@ -110,8 +112,33 @@ const TRACE_PATH = "/dev/trace";
  * `src/bin/top.mjs`' rule, for its reason: a table is READ, so its metrics belong in the reader's
  * unit, and the same integer handed to `win_surface` is half the size on the reference display. */
 
-/** The census band: the title line and the snapshot's own accounting under it. */
-const CENSUS_H = 36;
+/**
+ * THE CENSUS BAND: THREE FACTS, THREE BASELINES, DERIVED FROM ONE LEAD.
+ *
+ * The title, the snapshot's own accounting, and the loss/observer line. **It held two baselines and
+ * crammed three facts onto them**: the title was drawn at `PAD - 3` and the accounting line at
+ * `PAD - 2`, one pixel apart, the first left-anchored and the second right-anchored. That is the
+ * same visual line, so the two collided the moment both were long — measured on a real desktop,
+ * `snapshot — step 693 of 10539` drawn straight through `… 26507 ms · newest 693 of 11187 ever
+ * written`. Clipping cannot fix it: the title is clipped to 60 characters and the accounting to 74,
+ * and at 13 px mono the pair want about 912 CSS px of a 482 px row, so they overlap at FULL length
+ * by arithmetic rather than by accident.
+ *
+ * ONE LEAD AND NOT THREE CONSTANTS, so a band cannot grow without the rows below it moving:
+ * `STEPS_TOP` is derived and every row metric reads it.
+ */
+/* `DL_TEXT`'s `y` IS THE TOP OF THE TEXT AND NOT ITS BASELINE -- `src/wm/surface.mjs` sets
+   `textBaseline = "top"` before every run. So a row's extent is `y .. y + size`, and every figure
+   in this block is derived against that. Reading it as a baseline is how the first repair of this
+   band came out 3 px short and let the census lean into the timeline. */
+const CENSUS_LEAD = 15;
+const TITLE_Y = 4;
+/** The pause/play box on the title row. Wide enough for `paused` with its mark. */
+const TRANSPORT_W = 78;
+const TRANSPORT_H = 15;
+const STATS_Y = TITLE_Y + CENSUS_LEAD;
+const CENSUS_Y = STATS_Y + CENSUS_LEAD;
+const CENSUS_H = CENSUS_Y + 11;
 /**
  * THE TIMELINE BAND: a scrub bar across the whole history, with the cursor's position on it.
  *
@@ -120,11 +147,24 @@ const CENSUS_H = 36;
  * makes the WHOLE history one gesture wide, which is the owner's ask: "a timeline bar that lets us
  * scrub through time".
  */
-const TIMELINE_H = 22;
+const TIMELINE_H = 26;
 /** The column header over the step list. */
 const COLHEAD_H = 17;
 /** Where the step rows start. */
 const STEPS_TOP = CENSUS_H + TIMELINE_H + COLHEAD_H;
+/**
+ * THE COLUMN HEADER'S BASELINE, DERIVED FROM ITS OWN BAND.
+ *
+ * It was written `CENSUS_H + 2`, which ignores `TIMELINE_H` entirely and put the header 32 px above
+ * where it belongs — straight across the scrub track. Measured on a real desktop: `STEP SEQ PROCESS
+ * OPERATION RESULT us` drawn through the track's ticks, with the track's own end labels under it.
+ *
+ * **A BAND'S CONTENT MUST BE POSITIONED FROM THE BAND, NOT FROM THE BAND ABOVE IT.** `CENSUS_H + 2`
+ * reads like the top of the second band and is the top of the second band; the header is in the
+ * FOURTH. Deriving it back from `STEPS_TOP` means the three heights above it can change without
+ * this moving on its own.
+ */
+const COLHEAD_Y = STEPS_TOP - COLHEAD_H + 2;
 const ROW_H = 16;
 /**
  * THE BOTTOM BAND HAS TWO HEIGHTS, BECAUSE THE TEACHING IS A SEPARATE VIEW.
@@ -274,8 +314,81 @@ const colX = (col, right) => (col.fromRight === undefined ? col.x : right - col.
    goes BLANK. `CHROME_OPS` covers the clear, the census, the headers, the rules, the clips, the
    right pane's rows, the whole bottom band and the key line, with slack. */
 const OPS_PER_ROW = COLUMNS.reduce((n, c) => n + textOpCount(c.max), 0) + 2;
-const CHROME_OPS = 220;
+/**
+ * THE TIMELINE'S TWO TICK LAYERS, AND WHY THEY ARE IN THE BUDGET RATHER THAN OUTSIDE IT.
+ *
+ * `CHROME_OPS` used to be 220 "with slack" and the tick layers were not in it, because they were
+ * drawn ONE OP PER RECORD. That is bounded by the HISTORY — up to `HISTORY_MAX` — against a batch
+ * of `DL_MAX_OPS` = 2043, so at a full history one paint asked for about ten batches' worth.
+ *
+ * **THE SYMPTOM WAS THE ONE THE COMMENT BELOW PREDICTED, AND IT TOOK A SCREEN RECORDING TO SEE.**
+ * The step list went BLANK in the drill-down while the title, the census and the track still drew:
+ * everything pushed BEFORE the ticks survived and everything after them was lost. The track's
+ * focused-process mark also crept — its right edge sat at a different pixel on each capture —
+ * which is the op budget running out at a different record each time, not a moving measurement.
+ *
+ * SO A TICK LAYER IS BOUNDED BY THE TRACK AND NOT BY THE HISTORY: `tickRuns` collapses records to
+ * pixel-column COVERAGE and emits one op per contiguous run, which is what a reader can see anyway.
+ * `TICK_OPS_MAX` is the per-layer ceiling and `tickRuns` merges its smallest gaps until it fits,
+ * reporting how many it merged rather than silently coarsening.
+ */
+const TICK_LAYERS = 2;
+const TICK_OPS_MAX = 240;
+const CHROME_OPS = 220 + TICK_LAYERS * TICK_OPS_MAX;
 const ROWS_CAP = Math.floor((DL_MAX_OPS - CHROME_OPS) / OPS_PER_ROW) - 1;
+
+/**
+ * WHERE A SET OF RECORDS FALLS ON THE TRACK, AS CONTIGUOUS RUNS OF PIXEL COLUMNS.
+ *
+ * **BOUNDED BY THE TRACK AND NEVER BY THE HISTORY**, which is the whole point of it: the caller used
+ * to push one `DL_FILL_RECT` per matching record, so a full history asked for `HISTORY_MAX` ops
+ * against a batch of `DL_MAX_OPS`, and everything pushed after the ticks was lost. A track is at
+ * most a few thousand CSS px wide however long the history gets.
+ *
+ * IT IS ALSO THE HONEST RESOLUTION. Two records that land on one pixel column are one mark to a
+ * reader, so drawing them as two ops draws a distinction nobody can see — and 20,000 one-pixel
+ * ticks across a 1,300 px track is not a measurement, it is a solid block that flickers.
+ *
+ * THE MERGE IS REPORTED RATHER THAN SILENT. If the runs exceed `cap` the smallest GAPS close first,
+ * since a gap of one pixel is already invisible, and `merged` says how many closed. A view that
+ * coarsened its own mark without saying so would be the defect this program exists to show.
+ *
+ * `keep` decides the layer; it is called once per record and must not allocate.
+ */
+function tickRuns(records, keep, wCss, cap = TICK_OPS_MAX) {
+  const n = records.length;
+  const width = XRAY_METRICS.trackWidthFor(wCss);
+  if (!n) return { runs: [], merged: 0 };
+  const hit = new Uint8Array(width + 1);
+  for (let i = 0; i < n; i += 1) {
+    if (!keep(records[i])) continue;
+    const col = XRAY_METRICS.xOfStep(i, n, wCss) - PAD;
+    if (col >= 0 && col <= width) hit[col] = 1;
+  }
+  const runs = [];
+  for (let i = 0; i <= width;) {
+    if (!hit[i]) { i += 1; continue; }
+    let j = i;
+    while (j <= width && hit[j]) j += 1;
+    runs.push({ x: PAD + i, w: j - i });
+    i = j;
+  }
+  let merged = 0;
+  while (runs.length > cap) {
+    let at = 0;
+    let best = Infinity;
+    for (let k = 0; k + 1 < runs.length; k += 1) {
+      const gap = runs[k + 1].x - (runs[k].x + runs[k].w);
+      if (gap < best) { best = gap; at = k; }
+    }
+    const a = runs[at];
+    const b = runs[at + 1];
+    a.w = b.x + b.w - a.x;
+    runs.splice(at + 1, 1);
+    merged += 1;
+  }
+  return { runs, merged };
+}
 
 /** How many step rows a client box of `hCss` CSS px fits. The inverse of `DEFAULT_H`. */
 const maxRowsFor = (hCss, bandH = LEARN_BAND_H) => Math.max(1, Math.min(ROWS_CAP,
@@ -566,6 +679,11 @@ export function sentenceFor(r, took) {
  */
 export const XRAY_METRICS = Object.freeze({
   CENSUS_H, COLHEAD_H, STEPS_TOP, ROW_H, LEARN_BAND_H, PLAIN_BAND_H, FOOT_H, PAD, TABLE_W,
+  /* THE BAND BASELINES, EXPORTED so a check can assert the bands do not overlap without
+     re-deriving them. The collision this closes was found by a reader watching a screen
+     recording, which is the most expensive instrument available. */
+  TITLE_Y, STATS_Y, CENSUS_Y, COLHEAD_Y, TIMELINE_H, TEXT_PX_TITLE: TEXT_PX + 1,
+  TRANSPORT_W, TRANSPORT_H, TICK_OPS_MAX, TICK_LAYERS, CHROME_OPS, OPS_PER_ROW,
   PANE_W, PANE_GAP,
   ROWS_WANTED, ROWS_CAP, DEFAULT_H, TEXT_PX, UNKNOWN_CELL, NO_SELECTION,
   TRACE_PATH, MONO_ADVANCE_PER_PX, LESSON_LINES, LESSON_LEAD,
@@ -605,6 +723,29 @@ export const XRAY_METRICS = Object.freeze({
   TIMELINE_H,
   timelineTopFor: () => CENSUS_H,
   trackWidthFor: (wCss) => Math.max(1, Math.max(TABLE_W, wCss) - PAD - PANE_W - PANE_GAP - PAD),
+  /**
+   * THE PAUSE/PLAY BOX, AND ITS HIT TEST, AS A DECLARED PAIR.
+   *
+   * The owner asked for *"a pause/play button for starting and stopping live tail"*, so it is a
+   * BOX a press can land in and not only a key — and the box and the test come from one expression,
+   * because a control drawn in one place and hit-tested in another is a live-looking button that
+   * does nothing, which this project treats as the defect (`CLAUDE.md` §Deliberate decisions).
+   *
+   * It sits on the TITLE row at the list's right edge. That row is the only one with room: the
+   * accounting line and the census fill their own, and the timeline band belongs to the track,
+   * whose width `xOfStep` and `stepAtX` are both derived from — moving its right edge would move
+   * every tick and every scrub answer with it.
+   */
+  transportBoxFor: (wCss) => {
+    const right = XRAY_METRICS.paneLeftFor(wCss) - PANE_GAP;
+    return {
+      x: right - TRANSPORT_W, y: TITLE_Y - 1, w: TRANSPORT_W, h: TRANSPORT_H,
+    };
+  },
+  inTransport: (xCss, yCss, wCss) => {
+    const b = XRAY_METRICS.transportBoxFor(wCss);
+    return xCss >= b.x && xCss <= b.x + b.w && yCss >= b.y && yCss <= b.y + b.h;
+  },
   xOfStep: (i, n, wCss) => {
     const w = Math.max(1, Math.max(TABLE_W, wCss) - PAD - PANE_W - PANE_GAP - PAD);
     return n <= 1 ? PAD : PAD + Math.round((i / (n - 1)) * w);
@@ -689,6 +830,7 @@ export function run(env) {
    * theirs the same way; `src/bin/term.mjs` is where the convention comes from. */
   let naivePairing = false;
   let windowCap = 0;
+  let startPaused = false;
   let noCensus = false;
   let learn = false;
   let wantPid = 0;
@@ -701,6 +843,11 @@ export function run(env) {
       if (arg === "--") { endOfOptions = true; rest.push(arg); continue; }
       if (arg === "--naive-pairing") { naivePairing = true; continue; }
       if (arg === "--no-census") { noCensus = true; continue; }
+      /* `--paused` OPENS WITH THE TAIL STOPPED, which is a reader's flag and not a control: the
+       * owner asked for a pause/play button, and a window that has to be caught mid-growth before
+       * it can be stopped is a button arriving too late to use. It also makes the paused state
+       * assertable from a cold start, so a clause need not race the first capture. */
+      if (arg === "--paused") { startPaused = true; continue; }
       /* `--window N` NARROWS THIS READER'S OWN WINDOW TO THE NEWEST N RECORDS OF EACH READING.
        * A DECLARED CONTROL FLAG AND NOT A FEATURE: a process cannot ask `/dev/trace` for a
        * different limit, so this is the only way a reader can be put at a window's EDGE on demand.
@@ -774,6 +921,11 @@ export function run(env) {
     trimmed: 0, cursorTrimmed: 0,
     historyOldestSeq: -1, windowOldestSeq: -1,
     captureCalls: 0, scrubs: 0,
+    /* THE TRANSPORT, AS FIGURES. `paused` is the state and `pauses` counts the toggles, so a clause
+       can assert that a gesture reached the program and not merely that a flag has a value.
+       `tickRunsMerged` is how many invisible gaps the track's marks closed to stay inside the op
+       budget -- reported rather than silent, because a coarsened mark is still a claim. */
+    paused: 0, pauses: 0, tickRunsMerged: 0,
     records: 0, enters: 0, shown: 0, written: 0,
     dropped: 0, missed: 0, mine: 0, minePct: 0, undersized: 0,
     orphanExits: 0, orphansDated: 0, inflight: 0, spanMs: 0,
@@ -815,7 +967,7 @@ export function run(env) {
     wheels: 0, wheelsCoalesced: 0, wheelPages: 0, wheelsOnSteps: 0, wheelsOnLesson: 0,
     clampTop: 0, clampEnd: 0, filterPid: wantPid,
     /* WHICH WORLD THIS RUN IS IN, so a control that forgot its flag cannot read as a pass. */
-    naivePairing, noCensus, learn, windowCap,
+    naivePairing, noCensus, learn, windowCap, startPaused,
     selfPid: env.pid,
   };
 
@@ -869,6 +1021,21 @@ export function run(env) {
   let filterPid = wantPid;
   /** Which row of the process pane the mark is on. */
   let paneCursor = 0;
+  /**
+   * WHETHER THE LIVE TAIL IS RUNNING. The owner's ask: *"a pause/play button for starting and
+   * stopping live tail"*.
+   *
+   * **PAUSING STOPS THE CAPTURE, NOT THE RING**, and the difference is the whole honesty of it. The
+   * kernel keeps writing while this is paused, so records go past that this reader will never hold
+   * — and that is a GAP IN THIS READER'S HISTORY, counted by the same `seq` arithmetic that counts
+   * a gap between two captures. So a pause lights the loss line, deliberately. A transport control
+   * that silently cost a reader history would be exactly the defect D7 names.
+   *
+   * IT DOES NOT FREEZE THE VIEW, because the view is already frozen — stepping costs no syscalls
+   * and never did. What it freezes is the HISTORY GROWING UNDER the reader, which is the thing a
+   * reader actually wants held still while they read.
+   */
+  let paused = startPaused;
 
   let scroll = 0;
   let lessonScroll = 0;
@@ -1046,6 +1213,7 @@ export function run(env) {
     account.insideAtStep = inside && inside.inside ? inside.inside : "";
     account.sinceStep = inside && inside.inside ? inside.sinceStep : -1;
     account.mode = mode;
+    account.paused = paused ? 1 : 0;
     account.intoPid = intoPid;
     account.procs = live.size;
     account.paneCursor = paneCursor;
@@ -1070,6 +1238,23 @@ export function run(env) {
   /** Move the cursor by `delta` POSITIONS IN THE VISIBLE LIST, which is not the same as by `delta`
    *  records: under a filter the next visible step may be fifty records away, and a reader stepping
    *  through one process's history wants ITS next record and not the system's. */
+  /**
+   * START OR STOP THE LIVE TAIL. ONE DEFINITION FOR BOTH GESTURES — the key and the button.
+   *
+   * RESUMING CAPTURES AT ONCE rather than waiting out the rest of the interval, because a reader
+   * who presses play expects the window to catch up now. The catch-up cannot recover what went past
+   * while it was stopped: `snapshot`'s own `seq` arithmetic sees the gap and `missed` moves, which
+   * is what puts the loss on screen. Paying for the pause is the honest behaviour and hiding it
+   * would be the dishonest one.
+   */
+  const toggleTail = () => {
+    paused = !paused;
+    account.pauses += 1;
+    if (!paused) lastCapture = 0;
+    publish();
+    paint();
+  };
+
   const moveStep = (delta) => {
     const rows = visible();
     if (!rows.length) return false;
@@ -1311,16 +1496,49 @@ export function run(env) {
     /* THE CENSUS, AND IT IS THE ONE THING ON THIS WINDOW THAT IS NEVER OMITTED. D7's negative
      * control is the rule — "a trace view that silently drops records shows a clean picture of a
      * broken system". `--no-census` is that world. */
+    /* **THE COUNT IS THE LIST'S, NOT THE HISTORY'S.** It read `step + 1 of records.length` in both
+     * modes, and in the drill-down those are two different lists: `step` indexes the whole history
+     * and the rows shown are only the focused process's. Measured on a real desktop at a full
+     * history, the title read `xray(7) — step 1 of 20000` over a body with NOTHING in it — a view
+     * claiming twenty thousand steps and drawing none. The honest numerator is the cursor's place
+     * in the list a reader is looking at, which is what `visible` returns. */
+    const at = rows.indexOf(step);
+    const place = rows.length === 0
+      ? "no records held"
+      : at >= 0
+        ? `step ${at + 1} of ${rows.length}`
+        : `cursor outside this list, ${rows.length} records`;
     const title = mode === "process"
-      ? `${progOf(intoPid)}(${intoPid}) — step ${step + 1} of ${records.length}`
-      : `snapshot — step ${step + 1} of ${records.length}`;
-    ops.push(...encodeTextRun(clipTo(title, 60), {
-      x: px(PAD), y: px(PAD - 3), size: px(TEXT_PX + 1), rgba: INK, flags: DLT_BOLD | DLT_MONO,
+      ? `${progOf(intoPid)}(${intoPid}) — ${place}`
+      : `snapshot — ${place}`;
+    /* CLIPPED TO 44 AND NOT 60, because the transport box now holds the right end of this row. The
+     * figure is derived from what is left: at 13 px mono the box plus its margin takes 86 CSS px of
+     * a 482 px row, and 44 characters is what fits the rest. A longer clip would reach under the
+     * button, which is how this row came to overlap in the first place. */
+    ops.push(...encodeTextRun(clipTo(title, 44), {
+      x: px(PAD), y: px(TITLE_Y), size: px(TEXT_PX + 1), rgba: INK, flags: DLT_BOLD | DLT_MONO,
+    }));
+    /* ── THE PAUSE/PLAY BUTTON ───────────────────────────────────────────────────────────────
+     * The owner's ask, in as many words: *"a pause/play button for starting and stopping live
+     * tail"*. It is drawn from `transportBoxFor`, which `inTransport` hit-tests, so the box a
+     * reader presses and the box drawn are one expression.
+     *
+     * IT SAYS WHICH STATE IT IS IN AND NOT WHICH ACTION IT OFFERS. A button labelled `pause` while
+     * the tail is already stopped is the ambiguity every transport control has; this one reads
+     * `live` or `paused`, which is the thing a reader came to the window to find out. */
+    const tbox = XRAY_METRICS.transportBoxFor(tableW);
+    ops.push({
+      op: DL_FILL_RECT, a0: px(tbox.x), a1: px(tbox.y), a2: px(tbox.w), a3: px(tbox.h),
+      a4: paused ? FAIL_INK : TRACK_FILL,
+    });
+    ops.push(...encodeTextRun(clipTo(paused ? "|| paused" : "> live", 12), {
+      x: px(tbox.x + tbox.w - 5), y: px(TITLE_Y + 2), size: px(TEXT_PX - 2),
+      rgba: paused ? PAPER : OUTLINE, flags: DLT_MONO | DLT_BOLD | DLT_RIGHT,
     }));
     const span = account.spanMs > 0 ? `${account.spanMs.toFixed(0)} ms` : UNKNOWN_CELL;
     ops.push(...encodeTextRun(clipTo(`${records.length} records · ${account.enters} calls · `
       + `${span} · newest ${account.shown} of ${account.written} ever written`, 74), {
-      x: px(listRight), y: px(PAD - 2), size: px(TEXT_PX - 2), rgba: INK_DIM,
+      x: px(listRight), y: px(STATS_Y), size: px(TEXT_PX - 2), rgba: INK_DIM,
       flags: DLT_MONO | DLT_RIGHT,
     }));
 
@@ -1363,7 +1581,7 @@ export function run(env) {
     if (censusBits.length) {
       ops.push(...encodeTextRun(
         clipTo(censusBits.join(" · "), monoFit(tableW - PAD * 2, TEXT_PX - 2)), {
-          x: px(PAD), y: px(CENSUS_H - 16), size: px(TEXT_PX - 2),
+          x: px(PAD), y: px(CENSUS_Y), size: px(TEXT_PX - 2),
           rgba: lost.length ? FAIL_INK : INK_DIM, flags: DLT_MONO,
         }));
     }
@@ -1375,7 +1593,7 @@ export function run(env) {
      *
      * THE TICKS ARE DRAWN FROM THE SAME `xOfStep` THE THUMB USES, so a tick cannot sit somewhere a
      * press would not reach — the pairing `XRAY_METRICS`' own docstring measures. */
-    const trackY = CENSUS_H + 6;
+    const trackY = CENSUS_H + 4;
     const trackH = 8;
     const trackW = XRAY_METRICS.trackWidthFor(tableW);
     ops.push({
@@ -1392,23 +1610,26 @@ export function run(env) {
      * the ticks share a track and the later fill wins. Same `xOfStep` as the thumb and the
      * refusals, so a tick cannot sit where a press would not land. */
     const litPid = mode === "process" ? intoPid : filterPid;
+    let tickMerges = 0;
     if (litPid) {
-      for (let i = 0; i < records.length; i += 1) {
-        if (records[i].pid !== litPid) continue;
+      const lit = tickRuns(records, (r) => r.pid === litPid, tableW);
+      tickMerges += lit.merged;
+      for (const run of lit.runs) {
         ops.push({
-          op: DL_FILL_RECT, a0: px(XRAY_METRICS.xOfStep(i, records.length, tableW)),
-          a1: px(trackY), a2: Math.max(1, px(1)), a3: px(trackH), a4: INSIDE_INK,
+          op: DL_FILL_RECT, a0: px(run.x), a1: px(trackY),
+          a2: Math.max(1, px(run.w)), a3: px(trackH), a4: INSIDE_INK,
         });
       }
     }
-    for (let i = 0; i < records.length; i += 1) {
-      const r = records[i];
-      if (r.kind !== "exit" || r.r0 >= 0) continue;
+    const refused = tickRuns(records, (r) => r.kind === "exit" && r.r0 < 0, tableW);
+    tickMerges += refused.merged;
+    for (const run of refused.runs) {
       ops.push({
-        op: DL_FILL_RECT, a0: px(XRAY_METRICS.xOfStep(i, records.length, tableW)),
-        a1: px(trackY), a2: Math.max(1, px(1)), a3: px(trackH), a4: FAIL_INK,
+        op: DL_FILL_RECT, a0: px(run.x), a1: px(trackY),
+        a2: Math.max(1, px(run.w)), a3: px(trackH), a4: FAIL_INK,
       });
     }
+    account.tickRunsMerged = tickMerges;
     const thumbX = XRAY_METRICS.xOfStep(step, records.length, tableW);
     ops.push({
       op: DL_FILL_RECT, a0: px(thumbX - 1), a1: px(trackY - 3), a2: Math.max(1, px(3)),
@@ -1427,7 +1648,7 @@ export function run(env) {
 
     for (const col of COLUMNS) {
       ops.push(...encodeTextRun(clipTo(col.head, col.max), {
-        x: px(colX(col, listRight)), y: px(CENSUS_H + 2), size: px(TEXT_PX - 1), rgba: HEAD_INK,
+        x: px(colX(col, listRight)), y: px(COLHEAD_Y), size: px(TEXT_PX - 1), rgba: HEAD_INK,
         flags: DLT_BOLD | DLT_MONO | (col.right ? DLT_RIGHT : 0),
       }));
     }
@@ -1656,6 +1877,7 @@ export function run(env) {
        * live-looking-button defect in text. */
       (learn ? "" : "--learn for lessons · ")
       + "left/right step · home/end ends · drag bar to scrub · enter into a process · esc back"
+      + " · space live/paused"
       + ` · r capture${learn ? ` · [ ] lessons${pinnedSubject ? " · \\ unpin" : ""}` : ""}`
       + ` · q quit · ${std.docPathFor(NAME)}`, monoFit(tableW - PAD * 2, TEXT_PX - 2)), {
       x: px(PAD), y: px(viewH - FOOT_H + 2), size: px(TEXT_PX - 2), rgba: INK_DIM,
@@ -1696,7 +1918,7 @@ export function run(env) {
      *
      * IT REPAINTS, because the timeline's extent and the step count changed — and a repaint costs
      * one `win_draw` and no reading, which is why `stepCalls` can stay 0 while this runs. */
-    if (performance.now() - lastCapture >= CAPTURE_MS) {
+    if (!paused && performance.now() - lastCapture >= CAPTURE_MS) {
       lastCapture = performance.now();
       const r = snapshot();
       if (r < 0 && r !== -EINTR) { why = `${TRACE_PATH}: ${std.errnoName(r)}`; break; }
@@ -1749,6 +1971,7 @@ export function run(env) {
         }
         const text = new TextDecoder().decode(keyBytesOf(ev));
         if (text === "q") { why = "the reader asked to quit"; break; }
+        if (text === " ") { toggleTail(); continue; }
         if (text === "r") {
           /* A NEW SNAPSHOT, WHICH IS THE ONLY THING IN THIS WINDOW THAT COSTS SYSCALLS. `missed`
            * will move if more than a window went by since the last one, which is the honest record
@@ -1845,6 +2068,14 @@ export function run(env) {
          * restores the sign too, which an inlined divide would not. */
         const at = std.cssPointAt(ev, S);
         const paneLeft = XRAY_METRICS.paneLeftFor(tableW);
+        /* **THE PAUSE/PLAY BUTTON, AND IT TAKES THE DOWN ONLY.** Every other target in this window
+         * accepts a held button so a drag keeps working; a transport control must not, or one drag
+         * across it toggles the tail on every motion sample the queue delivers. `inTransport` is
+         * the hit test `transportBoxFor` declares, so this cannot drift from what was drawn. */
+        if ((ev.mods & WPTR_DOWN) && XRAY_METRICS.inTransport(at.x, at.y, tableW)) {
+          toggleTail();
+          continue;
+        }
         /* **A SCRUB IS A PRESS OR A DRAG ON THE TIMELINE BAND.** The drag half is what makes it a
          * scrub rather than a jump, and it needs no new event: `ev.c` carries `event.buttons`
          * (`pointerAt` in src/abi.mjs), so a MOVE with a button still held is a drag and arrives

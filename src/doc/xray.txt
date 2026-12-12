@@ -5,13 +5,11 @@ WHAT IT IS, AND WHAT IT IS NOT
   It is NOT a live view. `top` is the live view and it already exists. This FREEZES WHERE YOU ARE
   LOOKING: the cursor, the scroll, the mark and the lesson are yours and no reading touches them.
 
-  What keeps moving is the HISTORY BEHIND you. /dev/trace renders only the newest 256 records, so
-  a program that read it once could never show you the step you were on a minute ago. This reads
-  it every half second and APPENDS what is new, keeping up to 20,000. The list grows at its newest
-  end while you browse, and `end` reaches further each time you press it.
-
-  Browsing is free: every step is arithmetic over bytes already in hand, so stepping costs ZERO
-  syscalls. `--learn`'s census says so, and says what the captures cost.
+  What keeps moving is the HISTORY BEHIND you. /dev/trace renders only its newest few hundred
+  records -- as many as one reply can carry -- so a program that read it once could never show you
+  the step you were on a minute ago. This reads it every half second and APPENDS what is new,
+  keeping up to 20,000. Browsing is free: every step is arithmetic over bytes already in hand, so
+  stepping costs ZERO syscalls, and `--learn`'s census says what the captures cost.
 
 A STEP IS ONE RECORD
 
@@ -31,35 +29,36 @@ KEYS
   enter            go INTO the marked process: the list becomes its records alone
   escape           come back out to the whole snapshot
   r                capture now, rather than waiting for the next half second
+  space            start or stop the LIVE TAIL. Same control as the button on the title row, which
+                   reads `> live` or `|| paused`. Stopping does not freeze the view -- the view was
+                   always frozen -- it stops the history growing behind you. The kernel keeps
+                   writing, so records go past that you will never hold, and the loss line says so
   ]  [             step through the lessons, including the ones no call can select  (--learn)
   \                unpin, so the lesson follows the cursor again  (--learn)
   q                quit
-  click            a press on a step row moves the cursor to it; a press in the process pane
-                   moves the mark
+  click            a press on a step row moves the cursor; in the process pane, the mark
   drag             a press or a drag on the TIMELINE BAR scrubs: the bar spans the whole history,
-                   left is the oldest record it holds and right the newest it has seen, and the
-                   mark on it is where you are. Ticks on the bar are refusals; when you are inside
-                   a process or filtered to one, its own records are ticked too, so you can see
-                   WHERE in the history that process ran. Your place on the bar survives the
-                   history growing and being trimmed: the cursor is held by record, not by
-                   position, and the rows under it stay where they were
+                   left is the oldest record it holds, right the newest it has seen, and the mark
+                   is where you are. Ticks are refusals; inside a process, or filtered to one, its
+                   own records are ticked too, so you can see WHERE it ran. Your place survives the
+                   history growing and being trimmed -- the cursor is held by record, not position
   wheel            over the step list, scrolls it; over the bottom band, scrolls the lesson
 
 THE COLUMNS
 
-  STEP     which record this is, counting from 1. The cursor's own step is in the title.
-  SEQ      the kernel's own record number. Monotonic, and it survives the ring wrapping.
-  PROCESS  the program and its pid, as /proc had them when the snapshot was taken. `?` means the
+  STEP       which record this is, counting from 1. The cursor's own step is in the title.
+  SEQ        the kernel's own record number. Monotonic, and it survives the ring wrapping.
+  PROCESS    the program and its pid, as /proc had them when the snapshot was taken. `?` means the
            process had already exited — the trace outlives the process, which is what a trace is
            for.
-  OPERATION as a sentence. "calls read(fd 7)" is an ENTER, "read returns" the exit. An argument
+  OPERATION  as a sentence. "calls read(fd 7)" is an ENTER, "read returns" the exit. An argument
            is named only where the ABI fixes its meaning: `open`'s first is a pointer into the
            shared buffer, so nothing is said rather than printing a number with no referent.
-  RESULT   what came back. A refusal is BY NAME — EROFS, ENOENT — from the ABI's own table, whose
+  RESULT     what came back. A refusal is BY NAME — EROFS, ENOENT — from the ABI's own table, whose
            numbers are WASI preview1's and not Linux's. "in call" means no exit record for that
            call is in the window: it is still running, or its exit was one of the lost. It read
            "..." until that collided with the ellipsis a clipped cell ends in.
-  us       microseconds between enter and return. An em dash means NOT MEASURED, which is not
+  us         microseconds between enter and return. An em dash means NOT MEASURED, which is not
            zero.
 
   Amber: the process is INSIDE that call from here on. Warm orange: a refusal. Dim grey: this
@@ -93,8 +92,8 @@ WHAT A LOSS LOOKS LIKE, AND WHY IT IS SILENT WHEN THERE IS NONE
 
   A permanent `dropped 0` is a figure a reader learns to stop seeing. The silence is the reading.
 
-  One reading is 256 records of a ring that holds 524,288 — 0.049%. A 20,000-record history is
-  still 3.8%. A trace that called itself complete would be claiming the rest.
+  One reading is a few hundred records of a ring that holds 524,288, and a 20,000-record history
+  is still under 4% of it. A trace that called itself complete would be claiming the rest.
 
 THE ANATOMY LINE, AND --learn
 
@@ -134,6 +133,7 @@ FLAGS
 
   --learn           the lesson band and the observer census, above
   --pid N           open with the step list filtered to one process
+  --paused          open with the live tail already stopped
   -c MS             exit after MS milliseconds. The suite's ceiling, not a feature
 
 NEGATIVE CONTROLS, which are flags and not modes
