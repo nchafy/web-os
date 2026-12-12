@@ -429,7 +429,8 @@ the cause, which is why it reads as a broken harness. Two sessions hit it on 202
 3.8.19. So the dependency rule holds — stdlib only, plus `websocket-client` for CDP — but the
 `.venv` it names does not exist, and an agent that creates one gets an interpreter without the
 module. **Python 3.8 also means no builtin generics**: a `dict[str, str]` annotation at module
-scope raises `TypeError: 'type' object is not subscriptable` at import. Use `-I` for the pure-text gates — `check_links.py`,
+scope raises `TypeError: 'type' object is not subscriptable` at import. Use `-I` for the pure-text
+gates — `check_links.py`,
 `check_practices.py`, `check_pages.py` — where it costs nothing, and not for anything that drives a
 browser.
 
