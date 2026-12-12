@@ -1,0 +1,61 @@
+paint -- draw in a window with the mouse.
+
+Every pixel goes through a syscall. The process holds no canvas, no context
+and no handle: it asks the kernel for a surface, polls its window fd for
+pointer events, and sends a display list back. A process holds only integers
+(constraint 15), and a transferred canvas could not reach one anyway
+(constraint 219).
+
+
+SYNOPSIS
+
+  paint [-t] [-w PX] [-h PX] [-R]
+
+
+OPTIONS
+
+  -t           draw the test pattern and exit
+  -w PX        pin the surface to that many device pixels wide
+  -h PX        pin it that many high
+  -R           re-surface without replaying the drawing, as a control
+
+
+KEYS
+
+  q            quit
+  c            clear the paper, and the journal with it
+  1            paper white
+  2            blue
+  3            orange
+  4            green
+  5            yellow
+  6            pink
+
+Drag with the button down to draw. A clear empties the journal as well as the
+paper, because anything else would bring the drawing back at the next resize,
+which is a clear that did not clear.
+
+
+THE SURFACE FOLLOWS THE FRAME
+
+A program learns its client content box in device pixels with the ratio beside
+it, so it can ask for a backing store that is the box. `paint` is the hard
+case: it holds a drawing, and a re-surface destroys the canvas that drawing
+was on. So the marks are kept as a journal and replayed onto the new surface.
+
+`-w` and `-h` pin the surface instead, so it does not follow the frame. The
+page then stretches it, which is the standing counter-example that a surface
+pixel is not a device pixel.
+
+`-R` re-surfaces without the replay. It is a shipped negative control and
+nothing else -- the control a suite can re-run instead of a source mutation
+nobody re-runs. It is inert under `-w` and `-h`, because a pinned surface is
+never re-asked and there is no replay to suppress.
+
+
+WHAT THE TEST PATTERN IS FOR
+
+`-t` draws a known figure and exits, which is what a check reads back out of
+the canvas. A window manager cannot be checked by screenshot alone: an inert
+frame and a working one are the same picture, so the pattern exists to be
+compared against the display list that produced it.

@@ -1,0 +1,61 @@
+pkg -- install, list and remove packages.
+
+`dpkg`'s job, in `dpkg`'s format. A package is an archive with a control
+stanza and a payload, and the installed-package database is a file of RFC822
+stanzas separated by a blank line, as `dpkg` keeps at `/var/lib/dpkg/status`.
+
+
+SYNOPSIS
+
+  pkg [-r DIR] install FILE.deb
+  pkg [-r DIR] list
+  pkg [-r DIR] files NAME
+  pkg [-r DIR] remove NAME
+
+
+OPTIONS
+
+  -r DIR       install under DIR instead of the session tree
+
+
+THE ROOT IS NOT SLASH
+
+This is the one place `pkg` parts from `dpkg`. `/usr` is a provider-backed
+read-only mount built at boot from a frozen manifest, and there is no mount
+syscall -- a write there answers EROFS and no process can change it. The
+writable tree is the one the seed makes for the session, so that is the
+install root. `dpkg --root=DIR` is the precedent rather than an excuse:
+installing somewhere other than the root is a thing `dpkg` does.
+
+So `<root>/usr` is this system's `/usr/local`. The session tree's own `bin`,
+`lib`, `include` and `share` are the seed's copy of the base, and a package's
+files land beside them under `usr/`, never mixed in. That is the separation
+`/usr/local` exists for, and it is why `remove` can be sure every path it
+unlinks is one a package put there.
+
+A read-only root is refused before anything is read, because every write would
+otherwise answer EROFS one file at a time and leave a half-install behind.
+
+
+THE MODE IS THE PACKAGE'S
+
+Every payload file is set to the mode the archive declared, including on a
+re-install. The filesystem needs an execute bit even for root -- a file at
+0600 is refused exec for uid 0, measured -- so a program's mode is
+load-bearing rather than advisory, and this program never guesses it.
+
+The chmod happens on every install and not only on the first, because `open`
+applies its mode argument only when it creates the file.
+
+
+WHAT IT REFUSES
+
+A verb it does not know prints the usage and exits 2, and so does a verb with
+no operand where one is needed. `install` wants a file, `files` and `remove`
+want a package name.
+
+The archive codec arrives on the process environment and is not imported. A
+program may import nothing but the ABI, because any other specifier is a
+network fetch per spawned process and does not resolve inside the locked-down
+realm at all. Importing the codec directly made every `pkg` command answer
+ENOEXEC, with nothing else to say which import had failed.

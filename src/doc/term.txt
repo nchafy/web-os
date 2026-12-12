@@ -1,0 +1,60 @@
+term -- the terminal emulator, as a process.
+
+It owns a pty master and a window, and it moves bytes between them: a key
+event becomes a write to the master, where the line discipline sees it, and
+whatever the shell writes to the slave comes back as cells on the screen.
+
+A process and not the page. A window agent cannot park in `Atomics.wait`
+(constraint 1), so it cannot hold the master, and the shell needs a real pty
+for ctrl-C to raise SIGINT on the foreground group (constraint 16).
+
+
+SYNOPSIS
+
+  term [--title TEXT] [--run LINE] [--owner WINID] [--ceiling MS]
+
+
+OPTIONS
+
+  --title TEXT  the window's caption, "Terminal" when none is given
+  --run LINE    run that line instead of an interactive shell
+  --owner WINID  the window this one is owned by, so closing that closes this
+  --ceiling MS  how long the relay may sit idle before it closes
+
+
+A SECOND TERMINAL IS A SECOND PROCESS
+
+`term` calls `win_create` and does not open a page-created device, so the
+window it gets is its own. A single `/dev/console` would be one device per
+kernel and therefore one terminal, which is the shape this avoids.
+
+The window opens at 640 by 400, clear of the desktop's icon column. A window
+at the top-left corner covers every icon including the one that opened it,
+which was measured in Firefox with four of four icons answering the terminal
+(constraint 289).
+
+
+THE RELAY POLLS BOTH SIDES
+
+A process has one futex word (constraint 42). Parked in a read of the master
+it would be deaf to the keyboard, and parked in a read of the window the pty's
+output ring fills and the shell blocks in its own write. So the loop polls the
+window fd and the master together and acts on whichever woke it.
+
+The pty is 80 columns by 24 rows. A page wider than that wraps on the screen,
+which is why a manual page is written to 80.
+
+
+WHAT IT REPORTS
+
+The relay carries its own deadline because a stopped terminal raises no error:
+a parked poll and a thinking shell are the same picture from outside. On
+closing it reports its counters -- key bytes in, cell bytes out, events,
+resizes, polls, wakes, and the shell's pid and exit status.
+
+An idle relay still reports, because a relay nobody is typing into has no
+wakes. A relay being used is never stopped (constraint 239).
+
+Closing the window hangs up the pty, which sends SIGHUP to the shell. The
+terminal does not echo what is typed; the line discipline does, or the shell
+does while it owns the line.
