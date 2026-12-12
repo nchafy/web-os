@@ -14,7 +14,20 @@ more words than the claim needs.
 - A rule MUST carry four things: the rule, **Why** (the measurement or incident, with an address),
   **Stale when** (the condition that retires it), and **Added**.
 - `scripts/check_style.py` scores the tree against S1, S3 and S6, and lints this file's own shape.
-  S2, S4 and S5 are judgement and are enforced in review, not by a script.
+  S2, S4 and S5 are judgement and are enforced in review, not by a script. **Four rules of seven
+  are gated**, and a reader MUST NOT read a clean run as the whole file being met.
+- **S4 was tried as a gate and the attempt failed, which is why it is still judgement.** A word
+  list for revision-narrating prose — `used to be`, `formerly`, `no longer exists`, `the first
+  draft` — found 58 candidates across the tree, and a sample showed most describe the *system's*
+  history, which is legitimate and common here: "a desktop that no longer exists" and "a kernel
+  still accounting the boxes they used to have" are both states, not revisions. One hit was a real
+  violation (`docs/CONSTRAINTS.md:2633`). A gate at that false-positive rate forces wrong edits, as
+  a brief demanding a zero S1 count already did by overriding S1's own quotation exemption. The
+  English that narrates a document's history is the English that describes a system's.
+- **No gate in this repository resolves a `:NNN` line anchor**, so a citation keeps a green run
+  after the line moves. That is corpus-wide and not this file's: `scripts/check_links.py` resolves
+  the path and stops. It is why four line numbers in S7's first draft were all stale with nothing
+  reporting it, and why S7 now cites identifiers.
 - The tree is not clean and cannot be made clean in one change. `scripts/check_style_budget.json`
   holds a ceiling per scored rule, and a ceiling may only fall. Raising one is a reviewable diff,
   the way `scripts/check_floors.json` makes a lowered floor reviewable.

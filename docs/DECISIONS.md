@@ -658,7 +658,7 @@ for. Four formats, closed, dense from 1.
 
 *Evidence: judgement, over two sources. `docs/designs/REVIEW-FINDINGS.md` §2 for the defect, and
 Windows' own shell clipboard for the shape — a data object with a format tag, and CF_HDROP as a
-NUL-separated path list (https://learn.microsoft.com/windows/win32/shell/clipboard).
+NUL-separated path list (https://learn.microsoft.com/en-us/windows/win32/shell/clipboard).
 Constraints 240–242, 246, 247.*
 
 ## D34 — a drag has no `DRAG_OVER`, and the kernel owns the session
