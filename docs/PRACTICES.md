@@ -501,8 +501,8 @@ an error path, and nothing else.
 
 **Stale when:** the standalone checkers under `scripts/` share the suite's declared-subset
 machinery — an `Expect(failed=..)`-equivalent their proofs are audited against — so a mutant
-cannot be scored against a clause it is not about, a control cannot pass with its subject absent, and
-corpus membership is derived rather than listed.
+cannot be scored against a clause it is not about, a control cannot pass with its subject
+absent, and corpus membership is derived rather than listed.
 
 **Added:** 2026-12-12.
 
