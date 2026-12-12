@@ -675,7 +675,12 @@ const passed = clauses.filter((c) => c.pass).length;
 for (const c of clauses) {
   console.log(`${c.pass ? "ok  " : "FAIL"}  ${c.name}\n        ${c.detail}`);
 }
-console.log(`\n${passed} of ${clauses.length} clauses`);
+/* The skip is declared at the import above, 200 lines up. It is repeated HERE because the verdict
+ * is the line a reader stops at, and `16 of 16 clauses` is true of what ran while saying nothing
+ * about the program and the corpus going unscored. A declared skip that does not reach the verdict
+ * is declared to whoever read the whole log. */
+console.log(`\n${passed} of ${clauses.length} clauses`
+  + (XRAY ? "" : " — src/bin/xray.mjs and the lesson corpus NOT SCORED, no loader"));
 
 if (CONTROL) {
   /* THE CONTROL IS AIMED AT THE ONE CLAUSE THAT IS ABOUT AN ALGORITHM rather than about a format:
