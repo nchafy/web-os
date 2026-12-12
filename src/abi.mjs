@@ -2331,6 +2331,20 @@ export function buildKeyFor(path) {
 }
 
 /**
+ * Does this HTTP status mean the origin publishes no build manifest?
+ *
+ * HERE BECAUSE THE KERNEL AND THE PAGE BOTH ASK IT, which is why `BUILD_MANIFEST` and
+ * `parseBuildManifest` are here. The page tested 404 alone, so a 410 read as unreadable there told
+ * a reader a reload was worth a try where the true sentence is that there is no manifest to read.
+ *
+ * NOT 403 AND NOT A 5xx. A 503 is `buildWorthRetrying`'s transient blip in `providerfs.mjs`, so
+ * swallowing it here would turn one retryable moment into "this origin has no manifest" for good.
+ */
+export function statusMeansNoManifest(status) {
+  return status === 404 || status === 410;
+}
+
+/**
  * The manifest's bytes as `{id, files}`, or `null` for anything that is not one.
  *
  * `null` AND NEVER A THROW. A local tree publishes no manifest, so an absent or malformed one must
@@ -3470,6 +3484,14 @@ export function selfTest() {
   }
   if (buildKeyFor("/src/abi.mjs") !== "src/abi.mjs" || buildKeyFor("src/abi.mjs") !== "src/abi.mjs") {
     fail("buildKeyFor does not answer one key for both path forms");
+  }
+  for (const status of [404, 410]) {
+    if (!statusMeansNoManifest(status)) fail(`${status} must mean there is no manifest`);
+  }
+  // 503 IS THE ONE THAT MATTERS BELOW: it is the transient blip `providerfs.mjs` retries, so a
+  // predicate that swallowed it would disarm the digest gate for good on one bad moment.
+  for (const status of [200, 206, 301, 403, 500, 503, 0]) {
+    if (statusMeansNoManifest(status)) fail(`${status} must not mean there is no manifest`);
   }
 
   if (!ABI_FINGERPRINT) fail("fingerprint is zero");

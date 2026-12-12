@@ -30,7 +30,7 @@ import {
   MountTable, MNT_RO, FS_OPFS, FS_PROC, FS_DEV, FS_PROVIDER, FS_TMPFS,
 } from "../fs/mounts.mjs";
 import {
-  mountProvider, readBuildManifest, USR_ENTRIES, ETC_ENTRIES, BENCH_ENTRIES,
+  mountProvider, readBuildManifest, buildFaultOf, USR_ENTRIES, ETC_ENTRIES, BENCH_ENTRIES,
 } from "./providerfs.mjs";
 import { makeExec, EXEC_VIEW_ID, EXEC_CHUNK } from "./exec.mjs";
 import { seedVolume, ensureHome, legacyTree, journalMeta, LEGACY_DEST, SEED_VIEW_ID, SEED_CHUNK }
@@ -1722,7 +1722,8 @@ async function handle(m) {
         };
         // THE ID SURVIVES A REFUSAL TOO. The page compares the id the kernel read against the one
         // it read itself, and a refused mount is where that comparison says most — so it is a
-        // FIELD. A reader must not have to parse an id out of `why`.
+        // FIELD. A reader must not have to parse an id out of `why`. `buildFaultOf` carries the
+        // digest verdict and its two counts out of the same catch, for the same reason.
         const buildIdOf = (providerId) => {
           const read = manifests.get(providerId);
           return read && read.manifest ? read.manifest.id : null;
@@ -1744,6 +1745,7 @@ async function handle(m) {
             usrReport = {
               ok: false, provider: usrId, buildId: buildIdOf(usrId),
               code: error.code || "EIO", why: String(error.message || error),
+              ...buildFaultOf(error),
             };
             noteOut(`/usr not mounted: ${usrReport.code} ${usrReport.why}`);
           }
@@ -1773,6 +1775,7 @@ async function handle(m) {
             etcReport = {
               ok: false, buildId: buildIdOf("local"),
               code: error.code || "EIO", why: String(error.message || error),
+              ...buildFaultOf(error),
             };
             noteOut(`/etc not mounted: ${etcReport.code} ${etcReport.why}`);
           }
@@ -1796,6 +1799,7 @@ async function handle(m) {
             benchReport = {
               ok: false, buildId: buildIdOf("local"),
               code: error.code || "EIO", why: String(error.message || error),
+              ...buildFaultOf(error),
             };
             noteOut(`/bench not mounted: ${benchReport.code} ${benchReport.why}`);
           }

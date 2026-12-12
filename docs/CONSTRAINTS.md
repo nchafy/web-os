@@ -426,7 +426,7 @@ recorded decision with a cost. A **structural** item needs a mechanism M2 does n
 
 61. **STRUCTURAL — the in-memory apply is not under the volume lock.** A metadata op applied inside
     a snapshot's window lands in both the image and the journal, and the next mount refuses the
-    duplicate. `src/kernel/calls.mjs:171-190` applies synchronously in `decide()` and journals
+    duplicate. `src/kernel/calls.mjs:137-155` applies synchronously in `decide()` and journals
     after; the volume lock covers the record and not the apply. Closing it means `metaOp` taking the
     volume lock, which crosses the `calls`/`store` boundary. Reachable without a crash only while a
     snapshot is in flight. **Surfaced:** the next mount reports it.
