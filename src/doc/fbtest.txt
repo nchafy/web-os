@@ -1,0 +1,66 @@
+fbtest -- measure how fast a process can put a frame of its own pixels up.
+
+The blit op is the only route from a process's bytes to a surface's pixels:
+every other op draws a shape the kernel describes. So a software renderer -- a
+game, a video decoder, a terminal that scrolls by copying memory -- can reach
+the screen only as a bitmap payload. This program is the measurement of what
+that costs per frame.
+
+It is shaped so the two halves can be told apart: the time spent generating
+pixels, and the time spent handing them over. Only the second belongs to this
+system. The generator here is deliberately cheap so it does not hide the
+channel behind itself.
+
+
+SYNOPSIS
+
+  fbtest [-n FRAMES] [-f MS] [-s STRIPS]
+
+
+OPTIONS
+
+  -n FRAMES    how many frames to send, 120 by default
+  -f MS        milliseconds between frames, 28 by default; 0 turns pacing off
+  -s STRIPS    how many strips one frame is split into, 4 by default
+
+
+WHY FOUR STRIPS
+
+A 320 by 200 frame of RGBA is 256,008 payload bytes: an 8-byte header and
+256,000 of pixels. Three ceilings decide what one frame may be.
+
+  MAX_INLINE   65,404 bytes, which is one syscall's byte region
+  DOBJ_MAX_BYTES  1,048,576, far above a frame this size, so it does not bind
+  DOBJ_CAP     32 long-lived objects per process, which caps the strip count
+
+A payload above the inline region is split into a replacing first chunk and
+appending chunks after it, so a whole frame is four syscalls however it is
+written. An append reallocates and recopies the whole held payload each time,
+so one whole-frame object copies 392,424 bytes beyond the payload itself, and
+that total is quadratic in the chunk count.
+
+Four strips of 320 by 50 is where those stop fighting. Each strip is 64,008
+bytes, under the inline region, so each is one syscall with no append and no
+recopy -- and four is the floor the frame's size already imposed. One draw
+call carries all four blit ops, because a display list is one syscall per
+batch and not per op. Five syscalls per frame, and the arithmetic says no
+shape does better.
+
+A strip count that does not divide 200 rows is refused, as is one above the
+object cap.
+
+
+WHAT IT REPORTS
+
+Frames sent, elapsed milliseconds, frames per second, and the mean, 95th
+percentile and maximum frame time. Then the split that the whole program
+exists for: fill time against call time, with sleep time beside them, and the
+count of frames that missed their pacing deadline.
+
+The kernel's own syscall count and service time are read from `/proc` and
+reported alongside, so a figure measured inside the process can be checked
+against what the kernel thinks it was asked to do.
+
+The window is 640 by 480 while the surface is 320 by 200, on purpose: the page
+stretches the backing store to the frame, so a surface pixel is visibly not a
+device pixel. It takes no operands.

@@ -1,0 +1,68 @@
+desktop -- the process behind the start menu and the tray.
+
+It opens one window, takes the dock role, reads the filesystem, and publishes
+what it found as rows: the programs in `/usr/bin` flagged for the start menu,
+the jump lists, the tray and its pins. The page draws those rows, and when one
+is activated the kernel queues an event on this window's own fd. So this
+process decides what opening something means.
+
+The division is the point. A menu row needs a label and a picture the page can
+draw, and the page cannot read a filesystem. The row is the seam.
+
+
+SYNOPSIS
+
+  desktop [-c MS]
+
+
+OPTIONS
+
+  -c MS        how long the process may sit idle before it exits
+
+
+IT RENDERS NOTHING
+
+The window holds the dock role, which is freedesktop's dock or panel window
+type. A dock exists to publish rows, so the stylesheet hides it outright
+rather than making it transparent. That has a consequence worth knowing: the
+window receives no browser event of any kind, so this process never sees a
+pointer.
+
+The menu a reader meets over bare desktop is not this program's. It belongs to
+`files --desktop`, which holds the desktop window type and raises the menu
+from a real pointer event on its own surface. The two are different window
+types on different clients, and sharing one role would make them a conflict.
+
+
+THE DESKTOP'S ICONS ARE NOT THIS PROGRAM'S EITHER
+
+A desktop icon is a directory entry, drawn by `files --desktop` on a
+kernel-owned surface. This process publishes places rows, and they are drawn
+as the start menu's right-hand column. The flag names a place a row may
+appear, and the icon grid is not one of them.
+
+
+WHAT IT CREATES, ONCE
+
+A new reader's desktop starts with shortcuts, and the copy happens only when
+this program's own `mkdir` created the folder. A reader who deletes a shortcut
+does not get it back on the next boot, which is constraint 28's rule at a
+smaller scale.
+
+Two mechanisms, and which one a shortcut uses is not a style choice.
+`Computer` and `Home` are symlinks, because freedesktop reserves a desktop
+entry for a command with arguments and a shortcut to a location is a plain
+link. `Programs` and the Recycle Bin are desktop entries: the Bin is created
+by the first delete, so a link to it would dangle on a fresh volume.
+
+
+WHAT IT REFUSES
+
+A program that draws no window of its own gets a menu row reading `NAME (in a
+terminal)`, because launching it directly would spawn a process with nothing
+to show. The allowlist of programs that own a window is this program's, and a
+member missing from it is dropped with a recorded refusal rather than
+silently.
+
+A reader does not normally start this program by hand. The landing page stages
+it, and a second copy would publish a second set of rows for one shell.

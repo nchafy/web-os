@@ -1,0 +1,105 @@
+sh -- the shell.
+
+A userland client of the same syscalls as every other program. Pipelines are
+built from `pipe2`, `spawn` file actions and `setpgid`, because there is no
+`fork` (constraint 20). The front end is pure and lives apart from the half
+that makes the calls, in `src/libos/shlex.mjs`.
+
+
+SYNOPSIS
+
+  sh
+  sh -c LINE
+
+
+OPTIONS
+
+  -c LINE      run one line, then exit with its status
+
+
+KEYS
+
+While the shell is reading an interactive line it owns the terminal: canonical
+mode and echo are off, so these are the shell's own and not the line
+discipline's.
+
+  Backspace    erase the character before the caret
+  ctrl-U       erase the whole line
+  Tab          complete the word under the caret
+  Tab Tab      list the candidates when the word is still ambiguous
+  ctrl-C       cancel the line, which is drawn as `^C`
+  ctrl-D       end the shell on an empty line, deliver a typed one as it stands
+  Enter        run the line
+
+There is no caret movement, no history and no reverse search. The arrow keys
+are dropped rather than echoed, because the widget renders no escape sequence
+and a glyph on screen could not then be erased.
+
+A completion expands a tilde where it finds one, so `ls ~/Desk` and Tab draws
+`ls /home/nchafy/Desktop/`. The path shown is the one the shell will run.
+Keeping the tilde would need a second place that knows what it means.
+
+
+THE LANGUAGE
+
+One pipeline per line. `;`, `&&` and `||` are refused by name rather than read
+as words: read as four words, `mkdir d && echo x` makes four directories and
+reports success. There are no subshells, no functions, no command
+substitution and no arithmetic.
+
+  |            a pipeline stage
+  <            standard input from a file
+  >            standard output to a file, truncated
+  >>           standard output to a file, appended
+  &            run in the background and print the job
+  #            a comment, to end of line
+
+A leading file descriptor is refused, so `echo a 2> err` says so instead of
+running `echo a 2`.
+
+Quoting decides what expands. A bare word expands variables and globs, a
+double-quoted word expands variables only, and a single-quoted word expands
+nothing. A glob out of a variable's value is not a glob: `f='*'; echo $f`
+prints a star.
+
+  *            any run of characters, within one path component
+  ?            any one character
+  [abc]        any one of those characters
+  $NAME        a variable, or the empty string when unset
+  $?           the last command's status
+  $!           the last background pipeline's last pid
+  %1           job 1's process group, for `kill` and `wait`
+
+
+BUILTINS
+
+A builtin is a command that cannot be a program. Everything else is in
+`/usr/bin`, or one fact has two renderers.
+
+  :            succeed, saying nothing
+  cd [DIR]     change directory; no operand means home, `-` means back
+  pwd          print the working directory
+  exit [N]     leave, with N or the last status
+  export N=V   set a variable the kernel will pass to a child
+  unset NAME   remove one
+  jobs         the background pipelines, reporting each finish once
+  wait [SPEC]  wait for a job, a pid or all of them
+  complete L   what Tab would offer for that line
+
+A builtin cannot be a stage of a pipeline and cannot be backgrounded, both for
+the same reason: without `fork` there is no second process to run it in, and
+`cd` in a child would change a directory and then exit.
+
+
+CAVEATS
+
+`export` writes the kernel's environment and this session's cache in that
+order, so a refused write does not land in the cache. A variable set in the
+prompt and unset in everything the prompt starts is the defect that ordering
+prevents.
+
+The prompt is the working directory and `$ `, with the home directory drawn as
+a tilde. A cancelled prompt is reprinted, because one signal costs two EINTR
+returns on this ABI and the second lands on the write.
+
+`sh` with an operand that is not `-c` prints its usage and exits 2.
