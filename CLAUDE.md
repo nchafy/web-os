@@ -680,6 +680,18 @@ which reads exactly like a page defect getting worse. Killing the orphan freed 4
 same check came out ok in 8 s. So: `pgrep -f "scripts/check\.py"` before believing a BROKEN, and
 kill by PID. **A BROKEN run measured nothing, so it is never evidence about the tree.**
 
+**`pgrep` does not say WHOSE run it is, and the argv usually cannot:**
+`lsof -p <pid> -a -d cwd` resolves a run to its worktree, which is the only reliable owner. Measured
+2026-12-11, the 2026-12-05 incident reproduced with two more agents: two sweeps started FOUR SECONDS
+apart in different worktrees, both came back with "connection closed mid-frame" — one as a tail of
+checks at 0.00 s, the other as a single check BROKEN at 13 s with 15 of 22 expectations recorded —
+and `pkill -f "showup-chrome-"` had been run in between. Each agent read the other's kill as a
+property of its own subject, and one of them wrote it up as harness flakiness before the other
+volunteered its timeline. **The second shape is the warning**: a BROKEN that is NOT a 0.00 s tail is
+still contention, so the signature in the paragraph above is sufficient and not necessary. With
+several agents on one machine, serialise by AGREEMENT — ask for the machine and say when you are
+done — because the kill is shared and no signature names its own cause.
+
 **Kill Firefox by its automation profile — `pkill -9 -f "showup-firefox-"`, ON ITS OWN LINE.**
 `pkill -f` matches the whole command line, so there are two hazards:
 
