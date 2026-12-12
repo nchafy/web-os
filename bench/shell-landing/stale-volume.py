@@ -32,6 +32,25 @@ changes the volume, the second changes both, and only the pair separates them.
 WHAT IS NOT PROVEN HERE: that the reader's volume and a volume this rig made are the same volume.
 Theirs was written by older builds over weeks. A clean run means this shape of staleness is not the
 cause, not that no staleness is.
+
+WHAT HAS BEEN RULED OUT FOR THAT REPORT, SO IT IS NOT MEASURED AGAIN. All against
+https://nickchafy.com/ on 2026-12-12, headless Chrome 158, every one of them `state: done`:
+
+  - a fresh volume, and 3 consecutive loads over ONE volume — this rig
+  - a volume seeded by the PRE-M26 build (`--legacy-ref 4739cf6`, session tree at /Users/Default)
+    and then booted by this tree on the same origin
+  - deviceScaleFactor 1, 2, 3 and 4 at 1440x820 — a persisted per-site ZOOM is origin-scoped, is
+    ignored in incognito and survives clearing cookies and cache, which is the reader's signature
+    exactly. It boots at every ratio, including 18.9 Mpx of desktop, past `SURFACE_MAX_PX`
+  - `Emulation.setCPUThrottlingRate` at 1x, 4x, 10x and 20x. The whole boot takes 2.1 s unthrottled
+    and 3.9 s at 20x, against `STAGE_WAIT_MS` of 10000, so a loaded main thread has an order of
+    magnitude of headroom and the budget is not marginal
+
+WHAT IS LEFT is what none of those touches and incognito disables by default: EXTENSIONS. A content
+script that blocks or delays one module fetch gives a process that booted, linked nothing and sits
+there — no window, no exit, no error — which `accountSays` in www/shell.mjs now reports as an
+account that could not be collected BECAUSE THE PROCESS HAD NOT EXITED. That reading is the
+discrimination this bug needs and the reason the collection was added.
 """
 from __future__ import annotations
 
