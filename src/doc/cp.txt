@@ -1,0 +1,39 @@
+cp -- copy files, and with -r directories.
+
+Bytes, not a reference. A new file takes the source's permission bits, because a
+copy of an executable that was not executable is a copy nobody can run.
+
+
+SYNOPSIS
+
+  cp [-rR] SRC... DEST
+
+
+OPTIONS
+
+  -r           copy a directory and everything under it
+  -R           the same as -r
+
+
+NOTES
+
+Two or more sources need a directory destination. Anything else is refused by
+name with exit 2 before a byte moves. One source and a destination that is not
+a directory is a copy to that new name.
+
+A directory source without `-r` is refused with `is a directory; use -r`.
+
+A short write is finished rather than read as an error, so a copy is never
+silently truncated. A sink that accepts nothing at all answers EPERM.
+
+Each failure is reported as `src -> dest` with its errno, and the remaining
+sources are still copied.
+
+
+LIMITS
+
+A tree deeper than 64 levels answers EPERM instead of being walked. Depth is
+counted so a symlink cycle ends as a report rather than a blown stack.
+
+There is no `-i`, no `-p`, no `-a` and no `-n`. Nothing prompts, nothing is
+preserved but the mode, and an existing destination file is overwritten.

@@ -193,7 +193,7 @@ and the thing to transcribe
 | Goes in `src/libos/deb.mjs` | Goes in `src/bin/apt.mjs` |
 | --- | --- |
 | `parseVersion`, `compareVersions`, `satisfies`, `parseRelations` | the resolver (§5) |
-| what the strings MEAN — specified by Policy §5.6.12 and §7.1 | what we CHOOSE — specified by nobody |
+| what the strings MEAN — specified by Policy §5.6.12 and §7.1 | what this design chooses — specified by nobody |
 
 `deb.mjs`'s subject is the package format, and Policy §5.6.12 and §7.1 are part of that format. A
 resolution policy is not, and a module MUST have one subject. Two further facts settle it:
@@ -486,8 +486,8 @@ Each line is a refusal with a reason, not an omission.
   path→package index the status database does not have.
 - **`Recommends`, `Suggests`, `Enhances`.** Never installed. apt has `--no-install-recommends` and
   the configuration item `APT::Install-Recommends`
-  ([apt-get(8)](https://manpages.debian.org/trixie/apt/apt-get.8.en.html)); **I could not source
-  apt's shipped default for it**, so this is stated as this design's behaviour and not as a
+  ([apt-get(8)](https://manpages.debian.org/trixie/apt/apt-get.8.en.html)); **No source was found for
+  apt's shipped default**, so this is stated as this design's behaviour and not as a
   departure from apt's.
 - **Downgrades, pinning, `apt-mark`, holds.** `apt install` refuses to install an older version than
   the one recorded, naming both. A deliberate downgrade needs `pkg -r` directly.
@@ -645,7 +645,7 @@ The one-line move §7 forces, before there is a second reader.
   exceeds any ceiling reasonable here and names no number.
 - **The original NP-completeness result** — this document cites the SANER 2020 paper's own statement
   ([arXiv:2011.07851](https://arxiv.org/abs/2011.07851)) and no earlier source, because the paper
-  states it without citing one and I did not confirm the primary result.
+  states it without citing one and the primary result is unconfirmed here.
 - **Everything in §4's measured block was run in a scratch directory outside this tree and is not a
   committed harness.** It becomes one in step 2, and until then the figures are a prototype's and
   should be re-derived by the clauses rather than trusted from here.

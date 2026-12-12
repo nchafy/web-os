@@ -75,6 +75,8 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "bin/files", path: "src/bin/files.mjs" }),
   Object.freeze({ name: "bin/imgview", path: "src/bin/imgview.mjs" }),
   Object.freeze({ name: "bin/desktop", path: "src/bin/desktop.mjs" }),
+  Object.freeze({ name: "bin/fbtest", path: "src/bin/fbtest.mjs" }),
+  Object.freeze({ name: "bin/man", path: "src/bin/man.mjs" }),
   Object.freeze({ name: "share/logo.png", path: "src/share/logo.png", mode: DATA_MODE }),
   Object.freeze({ name: "share/logo.rgba", path: "src/share/logo.rgba", mode: DATA_MODE }),
   Object.freeze({ name: "share/readme.txt", path: "src/share/readme.txt", mode: DATA_MODE }),
@@ -91,6 +93,7 @@ export const USR_ENTRIES = Object.freeze([
    * row with no caller, or a caller with no row, says which program is missing which half. */
   Object.freeze({ name: "doc/editor.txt", path: "src/doc/editor.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/files.txt", path: "src/doc/files.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/man.txt", path: "src/doc/man.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/taskmgr.txt", path: "src/doc/taskmgr.txt", mode: DATA_MODE }),
   /* `icons/`: THE ARTWORK, AND IT IS WHY A DESKTOP ICON IS A PICTURE RATHER THAN A RECTANGLE.
    *

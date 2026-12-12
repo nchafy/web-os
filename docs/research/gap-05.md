@@ -1,4 +1,6 @@
-# GAP 5: deployability (can COOP/COEP actually be set on the hosts a solo builder would use, and what breaks) and the unstated threat model - the two constraints that pick web-os's architecture.
+# GAP 5 — COOP/COEP deployability, and the unstated threat model
+
+GAP 5: deployability (can COOP/COEP actually be set on the hosts a solo builder would use, and what breaks) and the unstated threat model - the two constraints that pick web-os's architecture.
 
 ## Verdict
 
@@ -162,11 +164,11 @@ Icons and bitmaps: **redraw, or use an openly licensed set.** Microsoft's permis
 
 ## Could not determine
 
-- Whether Selawik is metric-compatible with Segoe UI. Neither the microsoft/Selawik README nor learn.microsoft.com/typography/font-list/selawik claims it, and the README lists missing kerning as an open issue. I could not measure it: Segoe UI is not installed on this machine (Darwin 25.6.0 arm64) and cannot be legally obtained for comparison.
+- Whether Selawik is metric-compatible with Segoe UI. Neither the microsoft/Selawik README nor learn.microsoft.com/typography/font-list/selawik claims it, and the README lists missing kerning as an open issue. It could not be measured here: Segoe UI is not installed on this machine (Darwin 25.6.0 arm64) and cannot be legally obtained for comparison.
 - Whether Cloudflare Pages supports a *wildcard* custom domain on a project. The limits page documents 100 custom domains per project on Free but says nothing about wildcards, so the per-app-origin scheme on Cloudflare may need each subdomain enumerated.
 - Whether Chrome desktop's SharedArrayBuffer-without-isolation deprecation trial has ended. developer.chrome.com/blog/enabling-shared-array-buffer says it was extended 'until Chrome 124' and does not state the outcome.
-- Safari's behaviour with a service-worker-synthesized COOP/COEP response. The coi-serviceworker README does not mention Safari and I ran no browser test.
-- Puter's per-(user,app) token semantics beyond what the source shows. src/gui/src/helpers/launchApp.js passes `puter.auth.token` on the iframe URL and distinguishes 'godmode' tokens from per-app tokens, but I did not read the backend minting or scoping logic.
+- Safari's behaviour with a service-worker-synthesized COOP/COEP response. The coi-serviceworker README does not mention Safari, and no browser test was run.
+- Puter's per-(user,app) token semantics beyond what the source shows. src/gui/src/helpers/launchApp.js passes `puter.auth.token` on the iframe URL and distinguishes 'godmode' tokens from per-app tokens, but this gap did not read the backend minting or scoping logic.
 - Any runtime measurement of crossOriginIsolated, Atomics.wait latency, or sync-XHR syscall latency. No browser was run in this task; all browser-support figures come from mdn/browser-compat-data at commit f0ac50c21ebcebf37f2b4468a0c07de5fcc47577, not from execution.
 - Whether service workers are available in private/incognito windows in each engine, which bounds the coi-serviceworker fallback.
 - Netlify, Vercel and Firebase per-project subdomain/custom-domain counts, which would decide whether the per-app-origin scheme is portable off Cloudflare and CloudFront.

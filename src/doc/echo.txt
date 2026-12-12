@@ -1,0 +1,38 @@
+echo -- write the arguments, space-separated.
+
+The arguments joined by one space, with a trailing newline unless `-n`. No
+argument at all writes the newline alone.
+
+
+SYNOPSIS
+
+  echo [-n] [WORD...]
+
+
+OPTIONS
+
+  -n           omit the trailing newline, in first position only
+
+
+NOTES
+
+`-n` is an option only as the first word. `echo a -n` prints `a -n`, because a
+general option parser would eat the second one and a word in the middle of a
+line is a word.
+
+No escape is interpreted. `echo 'a\nb'` writes a backslash and an `n`, and
+there is no `-e` and no `-E` to change that.
+
+Arguments are joined by exactly one space whatever the command line looked
+like, so the shell's spacing is not the output's spacing.
+
+A failed write is an exit code and not a silent success. The reader of
+`echo x | head -1` can be gone, and a SIGPIPE whose disposition the caller
+ignored arrives here as EPIPE and exit 1.
+
+
+CAVEATS
+
+`sh` has its own `echo` builtin, and a pipeline of one builtin runs in the
+shell rather than here. `/usr/bin/echo` is the program a reader gets when the
+command is not the only stage.

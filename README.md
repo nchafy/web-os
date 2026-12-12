@@ -4,10 +4,10 @@ A browser-hosted operating system. Windows 7 surface, Linux-shaped runtime: proc
 syscall ABI, a POSIX-ish filesystem, a real shell.
 
 Research and plan first, kernel second. The predecessor
-([webxp](https://github.com/nchafy/webxp)) was built first and designed afterwards, and became a
-good window manager that was not an operating system.
+([webxp](https://github.com/nchafy/webxp)) was designed after it was built, and became a good
+window manager that was not an operating system.
 
-The spine and the window half are done, through M25 — see `MILESTONES.md` for the status table and
+The spine and the window half are done, through M25. `MILESTONES.md` carries the status table and
 what each milestone owes.
 
 ```sh
@@ -48,15 +48,14 @@ when nothing drives it. The landing page carries no proofs and reads no query st
 
 A kernel boundary in a browser is not a virtual machine. It is a **synchronous syscall channel from
 a process Worker into an asynchronous kernel Worker**: `postMessage` out, `Atomics.wait` on a
-SharedArrayBuffer for the reply. Measured at **14–16 µs** against an idle kernel, which is faster
-than asynchronous message passing.
+SharedArrayBuffer for the reply. Measured at **14–16 µs** against an idle kernel, faster than
+asynchronous message passing.
 
 The kernel is one thread serialising every syscall, so M0 measured the channel saturated:
 **p99 255 µs at 16 concurrent processes** against a 500 µs bar, and 3.06 ms at 128, where queueing
 dominates and the sharded-kernel question returns. The figure is
-`bench/syscall-contention/probe.py`'s. The same harness returns `KILL` at **29,673 µs** with a 2 ms
-stall in the kernel handler, which is what makes the number worth reading.
-`docs/CONSTRAINTS.md` constraint 51.
+`bench/syscall-contention/probe.py`'s. The same harness is the negative control: with a 2 ms stall
+in the kernel handler it returns `KILL` at **29,673 µs**. `docs/CONSTRAINTS.md` constraint 51.
 
 That one mechanism is what daedalOS, OS.js, win32.run and RipenOS lack, and building it forces a
 process table, fd tables, pipes, credentials, and a kill that kills. Running real Linux in a tab
@@ -71,9 +70,8 @@ Every measurement in `docs/CONSTRAINTS.md` and `docs/research/gap-04.md` was tak
 non-isolated context. Each row names the script that produced it.
 
 Published figures from elsewhere are labelled as such. Claims that could not be verified live in
-the `could_not_determine` sections of the research files and in `PLAN.md` §10. One 4× arithmetic
-error made during planning is recorded with its correction in `docs/CONSTRAINTS.md` constraint 49
-and `PLAN.md` §9.
+the `could_not_determine` sections of the research files and in `PLAN.md` §10. A 4× arithmetic
+error is recorded with its correction in `docs/CONSTRAINTS.md` constraint 49 and `PLAN.md` §9.
 
 ## What is already verified
 
@@ -94,13 +92,13 @@ and `PLAN.md` §9.
 - **There is a Windows 7 desktop, and everything on it is a process.** The icons and the start menu
   are rows `/usr/bin/desktop` published after reading the filesystem, a jump list is rows the
   program owning the window published, and a snap is a real drag the kernel records as a show
-  state — so the shell is a renderer, not an authority. `scripts/check.py --only m14` drives every
-  gesture with a real pointer or a real key, and `--negative no-items` has the kernel discard every
-  published row: the only run that tells this apart from a page drawing a hard-coded menu.
+  state, so the shell is a renderer rather than an authority. `scripts/check.py --only m14` drives
+  every gesture with a real pointer or a real key, and `--negative no-items` has the kernel discard
+  every published row: the only run that tells this apart from a page drawing a hard-coded menu.
 - **A second engine is asserted in, not just photographed.**
   `bench/m14-shell/firefox-drive.py` asks in real Firefox with real trusted input whether every
   icon opens a window, whether the icons stay reachable afterwards, and whether a start-menu row
-  for a console program opens a terminal that RAN it. It exists because no Chrome expectation
+  for a console program opens a terminal that ran it. It exists because no Chrome expectation
   covered those clauses while a reader twice reported being unable to open anything
   (constraints 289-292). `scripts/bidi.py` is what makes it possible: Firefox 156 speaks WebDriver
   BiDi.
@@ -156,15 +154,14 @@ Pages, Netlify, Vercel, Firebase and CloudFront all can.
 
 ## Re-deriving the numbers
 
-Every count in this file is a statistic, so each names the command that produces it. A number with
-no reproduction path is an assertion.
+Every count in this file is a statistic, so each names the command that produces it.
 
 ```sh
 # research-urls: distinct cited URLs in the raw evidence, and the file count beside it
 grep -ohE 'https?://[^ )>]+' docs/research/*.md | sort -u | wc -l
 ls docs/research/*.md | wc -l
 
-# constraints: the numbered, normative ones. The count and the highest NUMBER must agree, or a
+# constraints: the numbered, normative ones. The count and the highest number must agree, or a
 # constraint was deleted or duplicated and every citation to it is now ambiguous
 grep -cE '^[0-9]+\.' docs/CONSTRAINTS.md
 grep -oE '^[0-9]+\.' docs/CONSTRAINTS.md | tr -d '.' | sort -n | tail -1

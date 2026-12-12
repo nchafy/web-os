@@ -1,0 +1,38 @@
+uniq -- collapse adjacent identical lines.
+
+Adjacent and nothing else: a repeat that is not next to its twin survives, so
+`sort` comes first. With no operand it reads standard input, and `-` names
+standard input where a file would go.
+
+
+SYNOPSIS
+
+  uniq [-cdu] [FILE]
+
+
+OPTIONS
+
+  -c           prefix each run with how long it was
+  -d           print only the runs longer than one
+  -u           print only the runs of exactly one
+
+
+NOTES
+
+`-d` and `-u` are not exclusive, and both together print nothing. That falls
+out of what each one selects rather than being a case this program tests for.
+Neither of them means `every run once`, which is the default with no flag.
+
+A comparison is the whole line. There is no `-i`, no `-f` and no `-s`.
+
+An input that cannot be read is reported by name with its errno.
+
+
+CAVEATS
+
+It takes at most one file. A second operand is refused with `takes at most one
+file` and exit 2, where POSIX and GNU uniq would read the first and write the
+second. Nothing here passes an output operand, so accepting one would be a
+file quietly overwritten by a program that was asked to read it.
+
+It slurps, so the 8 MiB bound `sort` reports applies here too.

@@ -1,0 +1,44 @@
+wc -- count lines, words and bytes.
+
+One row per operand, and a total row when there was more than one. With no
+operand it reads standard input, and `-` names standard input where a file
+would go.
+
+
+SYNOPSIS
+
+  wc [-lwc] [FILE...]
+
+
+OPTIONS
+
+  -l           lines
+  -w           words
+  -c           bytes
+
+
+NOTES
+
+No flag means all three. The order printed is POSIX's -- lines, words, bytes --
+whatever order the flags arrived in, so `wc -cl` and `wc -lc` print the same
+thing.
+
+A line is a newline character and not a piece between them. A file whose last
+line has no newline therefore counts one fewer line than it has text lines,
+and that is the count POSIX asks for.
+
+A word is a run between the characters `isspace` calls space for ASCII: space,
+tab, newline, carriage return, vertical tab and form feed.
+
+The total row is printed only when more than one input was counted, so a run
+where one operand failed prints no total -- a total under one row is the sum of
+one number.
+
+A file that cannot be opened is reported with its errno and the remaining
+operands are still counted.
+
+
+CAVEATS
+
+There is no `-m` and no `-L`. A character count needs a decoder this program
+does not run, and bytes are what it measures.

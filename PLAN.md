@@ -2,9 +2,9 @@
 
 Windows 7 surface, Linux-shaped runtime, in a browser tab.
 
-Three options. They are not three different systems: **the first 30 working days are the same in
-all three**, so the choice gets made with working code in hand rather than from a document now.
-What differs is what gets built on top of the same kernel, and each gives up something real.
+Three options, not three systems: **the first 30 working days are the same in all three**, so the
+choice gets made with working code in hand rather than from a document now. What differs is what
+gets built on top of the same kernel, and each gives up something real.
 
 Evidence is in `docs/research/`, each claim labelled measured, spec-normative, documented, inferred
 or unverified; re-derive the URL and file counts with `README.md`'s `research-urls` recipe. The
@@ -40,15 +40,14 @@ weeks full-time, ~8 months at two days a week, ~17 months at one. The spine grew
 ran: +0.5 for **M0a** (M0's workload touched no storage, so it could not see the risk it existed to
 measure), +1 for **M2a** (a host-runnable kernel, because journal replay is a fuzz target and that
 is cheaper before M2 than after), and +2 on **M3** (the provider interface and `/dev/trace`, folded
-in from option D because both are OS work and the general version was otherwise built twice). Every other figure in this
-document is in **working days**; multiply once, using your own cadence, and write the answer at the
-top of §8's table.
+in from option D because both are OS work and the general version was otherwise built twice). Every
+other figure in this document is in **working days**; multiply once, using your own cadence, and
+write the answer at the top of §8's table.
 
-**Recommendation: start A.** Not because B and C are wrong, but because A's first 30 days are also
-B's and C's first 30 days, and A is the only one of the three that reaches a defensible operating
-system in a single-digit number of weeks of actual work. B and C are then extensions chosen at the
-end of the spine. A fourth candidate — a real Linux guest under the host kernel — should be
-demoted; §7 says why.
+**Recommendation: start A.** A's first 30 days are also B's and C's, and A is the only one of the
+three that reaches a defensible operating system in a single-digit number of weeks of actual work. B
+and C are then extensions chosen at the end of the spine. A fourth candidate — a real Linux guest
+under the host kernel — should be demoted; §7 says why.
 
 ---
 
@@ -105,8 +104,8 @@ and the Aero DOM differs enough that the selectors and the expected metrics all 
 
 ## 4. The shared spine — 30 working days
 
-Identical in A, B and C. Nothing here is discarded by any later choice, with one caveat stated
-honestly at the end of this section.
+Identical in A, B and C. Nothing here is discarded by any later choice, with one caveat at the end
+of this section.
 
 ### M0 — Prove the channel under contention (1 day, ~250 LoC)
 
@@ -242,8 +241,8 @@ background jobs, job control and `$(…)` all survive on `spawn` + `pipe` + `set
 and serialising deadlocks once the kernel pipe buffer fills. Every fork-free shell buys this back
 with a thread or a state-carrying re-exec (hush's `re_execute_shell`; busybox-w32's
 `spawn_forkshell`, ~730 lines). **Budget a second shell worker, or accept the deadlock and document
-it** — constraint 20a. Note also that `fg`/`bg`/`^Z` are limited by `Worker.terminate()` and
-constraint 21, not by fork; an earlier draft credited them to `spawn` without naming that bill.
+it** — constraint 20a. `fg`/`bg`/`^Z` are limited by `Worker.terminate()` and constraint 21, not
+by fork.
 
 - **Proof:** `ls /usr/bin | grep c | wc -l` returns the right count through three real processes;
   `sleep 60 &`, then `ps`, then `kill %1`.
@@ -296,10 +295,10 @@ a canvas surface. That is about 2 of the 30 days. Everything else survives C int
 
 ### The ABI is ~40 calls, not 34
 
-Stated plainly because the earlier draft of this plan got it wrong. `docs/designs/minimal-kernel.md`
-reaches 34 by deleting nine calls and routing windows through a device file; this plan restores
-`poll` and `dup2` (M7 needs them), adds `win_create` with a surface, and adds three `dataobj` calls.
-Count it honestly at ~40 and **pick one window ABI** — the `/dev/wm` device file *or* `win_*`
+`docs/designs/minimal-kernel.md` reaches 34 by deleting nine calls and routing windows through a
+device file; this plan restores `poll` and `dup2` (M7 needs them), adds `win_create` with a surface,
+and adds three `dataobj` calls. The count is ~40, and **one window ABI** is picked — the `/dev/wm`
+device file *or* `win_*`
 calls, never both. This plan picks `win_*`, because a surface handle has to be transferred and a
 device-file write cannot transfer an `OffscreenCanvas`.
 
@@ -317,8 +316,9 @@ device-file write cannot transfer an `OffscreenCanvas`.
 
 **37 days. With the 2.5 setup days and the 30-day spine: 70.**
 
-**What M11 corrected in its own row, both before any of it was written.** `bench/m11-glass/probe.py`
-measured the geometry and the control, for M0's reason: the riskiest assumption first.
+**What M11's own row got wrong, measured before any of it was written.**
+`bench/m11-glass/probe.py` measured the geometry and the control, for M0's reason: the riskiest
+assumption first.
 
 1. **"~11× cheaper" is a claim about a geometry this row did not name.** `backdrop-filter` filters
    the element's *border box*, so frame-only glass is only frame-only as four separately filtered
@@ -360,11 +360,12 @@ extended (266).
 
 **B — Glasswine (+65 days, ~135 total).** Everything in A plus unmodified `wasm32-wasip1` binaries
 as processes: a preview1 shim over the ABI, a per-process bounce buffer, a package format. The
-payoff is `busybox` or a real compiler running in a window. Read `docs/designs/wasi-userland.md` first:
-its riskiest assumption is that a stock wasip1 binary runs unpatched at full speed over this ABI,
-and three independent things could each falsify it. Note that Browsix already proved the obvious
-transport dead — mapping the process heap as the SAB did not survive a WebAssembly target — and its
-replacement bounce buffer measured 0.2% average overhead, so build that (`docs/research/gap-02.md`).
+payoff is `busybox` or a real compiler running in a window. Read `docs/designs/wasi-userland.md`
+first: its riskiest assumption is that a stock wasip1 binary runs unpatched at full speed over this
+ABI, and three independent things could each falsify it. Note that Browsix already proved the
+obvious transport dead — mapping the process heap as the SAB did not survive a WebAssembly target —
+and its replacement bounce buffer measured 0.2% average overhead, so build that
+(`docs/research/gap-02.md`).
 
 **C — Fidelity First (+100 days, ~170 total).** Everything in A plus a Canvas/WebGL compositor that
 owns the backdrop and renders the real additive composite per frame — which makes live thumbnails
@@ -447,7 +448,7 @@ and this project's rule is that every finding is verified against the code befor
 
 | | Landed as |
 | --- | --- |
-| A syscall that must wait must not hold the kernel thread | **M0a**, and constraint 57. M0's ACCEPT is a figure about a mix containing no I/O: its in-handler mean was 2.1–3.3 µs against `createSyncAccessHandle` at 495 µs, so 150–250×. The fallback is a kernel-side I/O worker, not a sharded kernel — much smaller, and legal under constraint 15 because the handles stay kernel-side. |
+| A syscall that must wait must not hold the kernel thread | **M0a**, and constraint 57. M0's ACCEPT is a figure about a mix containing no IO: its in-handler mean was 2.1–3.3 µs against `createSyncAccessHandle` at 495 µs, so 150–250×. The fallback is a kernel-side IO worker, not a sharded kernel — much smaller, and legal under constraint 15 because the handles stay kernel-side. |
 | File data is not journalled, only metadata | **M2 days 5–8.** Blobs mutate in place, so a torn blob leaves intact metadata pointing at it — ext4 `data=writeback`, which is not ext4's default precisely to avoid this. COW the blob or declare the guarantee metadata-only. |
 | The ABI has no growth mechanism | **M1 (e).** Format magic + version word, reserved numbers, one `perform` hatch. Derived at runtime, not generated — a generator would be a build step. |
 
@@ -456,8 +457,7 @@ client of the same ABI (`CLAUDE.md`); D16's rationale (`docs/DECISIONS.md`); M8 
 than following it, and M7 is missing the destroy cascade and cross-process ownership
 (`MILESTONES.md`).
 
-**Queued, in the order I would review them.** Each needs checking against the code before it
-becomes normative:
+**Queued, in review order.** Each needs checking against the code before it becomes normative:
 
 1. **A process is single-threaded by construction** — one futex word, one outstanding call, and M6
    deletes `Worker`. So no coroutine runtime, no background decode, and `await prompt()` as
@@ -495,7 +495,7 @@ becomes normative:
 8. **Pin the browser surface in writing** — the APIs and the version the spine depends on, as one
    list, so drift arrives as a diff rather than a bug report. SkyOS died because "catching up with
    the development for all this is just not possible anymore… not for one person", and its drivers
-   are our browser APIs.
+   are this project's browser APIs.
 
 **Proposed D17 — window surface ownership.** Kernel-allocated retained surfaces with a serial,
 versus M8's transferred `OffscreenCanvas`. Haiku and SerenityOS chose opposite sides. The terms
@@ -528,7 +528,8 @@ Not resolved, and load-bearing:
 - **The blur budget on other hardware.** One machine, one 120 Hz panel, dpr 2. A 60 Hz display has
   twice the per-frame budget; an integrated GPU has far less (`docs/research/gap-04.md`).
 - **Whether Selawik is metric-compatible with Segoe UI.** Not documented, not claimable, and not
-  measurable here — Segoe UI cannot legally be obtained for the comparison (`docs/research/gap-05.md`).
+  measurable here — Segoe UI cannot legally be obtained for the comparison
+  (`docs/research/gap-05.md`).
 - **The per-origin cost figures are n=1.** Chrome isolates by site, so ports do not count, and only
   `127.0.0.1`, `localhost` and `[::1]` are distinct sites on loopback without root. The 68–80 MiB
   and ~80 ms cold-start numbers that rule out per-app origins rest on two samples

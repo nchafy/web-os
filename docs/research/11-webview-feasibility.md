@@ -32,7 +32,7 @@ SharedArrayBuffer (constraint 1), so a policy that broke isolation would have en
    that shape exactly, caught before an ABI was written.
 2. **A WEB VIEW OVER CONTENT THIS SYSTEM SERVES NEEDS NOTHING NEW.** Same-origin, and any origin
    that sends `Cross-Origin-Resource-Policy: cross-origin`, load in **both** engines under the
-   policy already shipped — no header change, no Chrome-only attribute. So "embed a document we
+   policy already shipped — no header change, no Chrome-only attribute. So "embed a document this system
    serve" is available today and "browse the web" is not. Those are different features and the
    second is not a superset worth waiting for.
 3. **THE EMBEDDED FRAME HAS EVERY CAPABILITY M6 STRIPS FROM A PROCESS**, in both engines, measured

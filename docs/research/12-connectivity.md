@@ -143,7 +143,7 @@ deliberately leaves *how* a host grants the handle unspecified; `GrantingAccess.
 
 **UNSOURCED, and deliberately not claimed:** whether `wasi:sockets` shipped as part of the WASI 0.2
 / Preview 2 release. The `WebAssembly/WASI` README reachable today does not list proposals or
-versions, and I did not find a release manifest naming it. The Phase 3 status above is sourced; the
+versions, and this survey found no release manifest naming it. The Phase 3 status above is sourced; the
 "is it in 0.2" question is not, and a reader needing it should check the release notes rather than
 this line.
 
@@ -188,7 +188,7 @@ internet censorship"* and *"an experimental interception-based web proxy"*
 The mechanism, stated carefully because the READMEs do not spell it out: a service worker on the
 proxy's own origin intercepts requests, and the target URL is carried inside a URL on that origin,
 with HTML/CSS/JS rewritten so that the page's own links, imports and `fetch` calls stay inside the
-interception. **I could not source the exact URL encoding from either README** — Ultraviolet lists
+interception. **The exact URL encoding is sourced in neither README** — Ultraviolet lists
 *"URL encoding settings for added security"* as a feature and no more — so treat the encoding as
 unsourced; the *service-worker interception* is sourced and is the part that matters.
 
@@ -292,7 +292,7 @@ ships a `Peer` module with TURN tests beside its networking one, consistent with
 
 This is an architectural decision and it is the owner's. Each line is the trade-off, once.
 
-**(a) No network — where we are.** *Costs nothing and forecloses nothing; what stays impossible is
+**(a) No network — the state today.** *Costs nothing and forecloses nothing; what stays impossible is
 everything a reader would call "the internet".* Concretely unreachable: a web browser worth the
 name, a package manager that fetches, a clock that syncs, a map with tiles, email, any chat, `curl`,
 `git clone`, and `ssh`. What stays *reachable* is larger than it sounds — every program in
@@ -322,7 +322,7 @@ pays by not being a browser — it renders what this system already serves and n
 11 measured it green under the shipped headers; §Still open in 11 lists the real work (a fourth
 content mode, teardown, focus), none of it networking.
 
-## 9. What I would recommend, and what must be measured first
+## 9. The recommendation, and what must be measured first
 
 **Recommend (d) now and (c)-as-a-reader-run-relay as the milestone after, and do not build (b).**
 

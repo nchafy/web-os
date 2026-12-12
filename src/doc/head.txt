@@ -1,0 +1,40 @@
+head -- the first lines of each operand, or of standard input.
+
+Ten lines unless another count is asked for. With no operand it reads standard
+input, and `-` names standard input where a file would go.
+
+
+SYNOPSIS
+
+  head [-NUM] [-n COUNT] [FILE...]
+
+
+OPTIONS
+
+  -n COUNT     how many lines to print; the default is 10
+  -NUM         the same count written as a digit run, and only
+               as the first argument
+
+
+NOTES
+
+`head -5` is consumed before the option parser, because `-5` is not an option
+letter and a general parser can only read it as one. It is recognised in first
+position only, so `head file -5` opens a second file called `-5`. `-n` wins
+when both forms are written, as GNU head does.
+
+COUNT is matched against `^\d+$`. Anything else is refused as a bad line count
+with exit 2, rather than behaving like `-n 0` the way a bare `Number` would.
+`head -n 0` prints nothing and exits 0.
+
+It stops reading the moment it has what it was asked for, and that is the
+point rather than an optimisation: `yes | head -1` terminates because this end
+of the pipe closes and the writer dies of SIGPIPE.
+
+More than one operand announces each file with `==> path <==`. One operand gets
+no banner, so its output pipes cleanly.
+
+
+CAVEATS
+
+There is no `-c`, no `-q` and no `-v`. This program counts lines.

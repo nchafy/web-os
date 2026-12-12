@@ -163,7 +163,7 @@ product naming a command that does not exist. It is a one-time migration for a v
 purpose).
 
 It retires when no volume can still carry that tree, which is **not knowable from here** — a
-reader's OPFS is not ours to survey. So it stays, and the honest statement is that its expiry is
+reader's OPFS is not this project's to survey. So it stays, and the honest statement is that its expiry is
 unobservable rather than unmet.
 
 ## F4. `sort`'s one explanatory comment cited an identifier that did not exist

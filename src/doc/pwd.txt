@@ -1,0 +1,36 @@
+pwd -- print the working directory.
+
+The absolute path of this process's own working directory, on one line. It is
+the process's, not the shell's: a `cd` in `sh` changes the shell's.
+
+
+SYNOPSIS
+
+  pwd
+
+
+OPTIONS
+
+  none         there is nothing to select
+  --           end the options; what follows is discarded
+
+
+NOTES
+
+It reads `/proc/<pid>/cwd`, because there is no `getcwd`. `src/abi.mjs` says so
+where `SYS_chdir` is declared -- that file already answers it -- and `sh` reads
+the same file for its prompt. One publisher, two readers.
+
+A read that fails is reported as the path it failed on with its errno, which is
+the only way this program can fail.
+
+
+CAVEATS
+
+An operand is discarded without a word, where `ps` refuses one. A path
+argument could not mean anything here: this program's subject is its own
+process. `df` discards an operand too.
+
+There is no `-L` and no `-P`. `/proc/<pid>/cwd` holds one path and nothing
+here resolves a second one out of it, so the question those flags separate
+does not arise.

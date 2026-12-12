@@ -1,4 +1,6 @@
-# GAP 4: the hot path of "process = Worker" was unpriced. Null syscall round trip through a SharedArrayBuffer ring, OPFS synchronous I/O, Worker spawn and kill, live-worker memory and ceiling, cross-origin iframe cost, and the frame cost of Aero glass — all measured on real Chrome rather than estimated.
+# GAP 4 — the measured price of the "process = Worker" hot path
+
+GAP 4: the hot path of "process = Worker" was unpriced. Null syscall round trip through a SharedArrayBuffer ring, OPFS synchronous I/O, Worker spawn and kill, live-worker memory and ceiling, cross-origin iframe cost, and the frame cost of Aero glass — all measured on real Chrome rather than estimated.
 
 ## Verdict
 
@@ -56,7 +58,7 @@ Reads and writes are 1-2 syscall round trips; **opening a handle is 100x a sysca
 | 3200 | 846.4 MiB | 271 | 2673 MiB | 7.8 ms | 1211 ms |
 | 4800 | — | — | — | — | **renderer dead** |
 
-271 KiB/worker is exactly linear over 10→3200 (`measureUserAgentSpecificMemory`); renderer RSS slope is 617 KiB/worker (100→3200). Spawn stays under 8 ms throughout — **the wall is fan-out, 378 us per worker to round-trip all of them, not spawn or memory.** The 4800 failure was diagnosed by opening a fresh CDP session and failing to evaluate `1+1`, not inferred from a timeout; two earlier "ceilings" were my own socket timeout and are discarded.
+271 KiB/worker is exactly linear over 10→3200 (`measureUserAgentSpecificMemory`); renderer RSS slope is 617 KiB/worker (100→3200). Spawn stays under 8 ms throughout — **the wall is fan-out, 378 us per worker to round-trip all of them, not spawn or memory.** The 4800 failure was diagnosed by opening a fresh CDP session and failing to evaluate `1+1`, not inferred from a timeout; two earlier "ceilings" were the harness's own socket timeout and are discarded.
 
 **5. Cross-origin iframe (`run.py frames`)**
 

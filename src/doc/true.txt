@@ -1,0 +1,34 @@
+true -- succeed, saying nothing.
+
+Nothing is read, nothing is written, and the exit status is 0. It is the
+smallest program this system has.
+
+
+SYNOPSIS
+
+  true
+
+
+OPTIONS
+
+  none         every argument is ignored, so `true -x` exits 0
+
+
+NOTES
+
+Its source carries the program contract, because this is the smallest program
+that has one. A program in `/usr/bin` is an ES module exporting `run(env, go)`.
+It is handed `env`, which holds `argv`, `fs`, `proc`, `tty`, `std` and `pid`.
+It returns `{exit: code}`, and nothing means 0. It writes to fd 1, errors to fd
+2, and reads fd 0. It may import nothing but `/src/abi.mjs`, because any other
+specifier is a network fetch per spawned process. The whole of it is in
+src/bin/true.mjs, beside the twenty lines that obey it.
+
+
+CAVEATS
+
+There is no `false`. A command that fails on purpose is spelled with something
+that reports, such as `rm` on a path that is not there.
+
+`sh` has `:` as a builtin, which also succeeds and costs no process. This
+program is what a pipeline stage or an `exec` target needs instead.

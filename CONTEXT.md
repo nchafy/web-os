@@ -9,7 +9,7 @@ and has not seen the predecessor. Nothing here is normative — `docs/CONSTRAINT
 
 An operating system solves one problem: one computer, many programs that all want it. Without
 something in the middle, any program could read any other program's memory, overwrite any file, and
-hold the processor forever. The OS is that middle. It does it with about six ideas.
+hold the processor forever. The OS is that middle, and it is built from about six ideas.
 
 **A process** is a running program — the running instance, not the file on disk. Every process has
 a number, its **pid**, and that number is how everything else refers to it.
@@ -66,7 +66,7 @@ Nor can a browser **preempt**. A real kernel interrupts a running program thousa
 second to give someone else a turn. A browser cannot do that to JavaScript: a function that loops
 forever freezes the tab until it stops.
 
-Four primitives make it possible anyway, and the entire architecture is these four.
+Four primitives make it possible anyway, and the architecture is those four.
 
 **A Worker** is a separate thread with its own realm. It cannot touch the page's variables, only
 exchange messages, and it can be `terminate()`d. That is the kill.

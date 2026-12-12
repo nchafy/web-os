@@ -1,0 +1,37 @@
+touch -- set a file's times to now, and create it when it is absent.
+
+The access and modification times of each operand become the filesystem's own
+idea of now. A path that is not there becomes an empty file at mode 0644.
+
+
+SYNOPSIS
+
+  touch [-c] PATH...
+
+
+OPTIONS
+
+  -c           do not create, so only an existing file is stamped
+
+
+NOTES
+
+A file this program just created is not stamped a second time. `OP.CREATE`
+takes the time from the filesystem's own clock, so a `utimes` after it would
+journal a record for a time the inode already holds.
+
+`touch -c` on a path that is not there says nothing and exits 0, which is what
+`do not create` means.
+
+A path that appears between the stat and the open is handled as the existing
+file it now is, rather than reported EEXIST.
+
+
+CAVEATS
+
+The only time this program can name is now. There is no `-t`, no `-d` and no
+`-r`, and `-a` and `-m` are not separable: both times are set together.
+
+The nanosecond conversion lives behind `utimesNow` in src/libos/syscall.mjs,
+because the value must be a BigInt -- 2^53 nanoseconds is 104 days after the
+epoch, so a Number would run out inside 1970.

@@ -66,7 +66,7 @@ does not move. That is the point of having an ABI rather than a runtime.
 
 ### 2.2 What wasi-libc gives, and what it withholds
 
-wasi-libc is musl's top half over a WASI bottom half. What it **gives**, free, with no work from us:
+wasi-libc is musl's top half over a WASI bottom half. What it **gives**, free, with no work from this project:
 
 - `malloc`/`free` on `memory.grow`, the whole of stdio with its buffering, `printf`, `qsort`, math,
   `pthread`-free locale and time, `getopt`, `dirent`, `glob` (userspace), `fnmatch`, `regex`.
@@ -77,7 +77,7 @@ wasi-libc is musl's top half over a WASI bottom half. What it **gives**, free, w
 
 What it **withholds**, and each absence is load-bearing:
 
-| absent | what breaks | our answer |
+| absent | what breaks | this design's answer |
 |---|---|---|
 | `fork`, `vfork`, `clone` | stock `bash`, `ash`, `dash`, `make`, `git`, `xargs -P` | none. Permanent. §6 |
 | `execve` | re-exec, shebang dispatch from inside a program | `webos_unix.proc_spawn` + `proc_exec` |
@@ -92,7 +92,7 @@ What it **withholds**, and each absence is load-bearing:
 
 So: a binary that only reads stdin, writes stdout, takes argv, and touches files runs **unmodified**.
 A binary that wants processes needs an extra import module — which means it needs to be compiled
-against our libc additions, which means it is not unmodified. That line is the architecture.
+against this design's libc additions, which means it is not unmodified. That line is the architecture.
 
 ### 2.3 The three tiers of binary
 
@@ -103,7 +103,7 @@ useful lives: `uutils coreutils` (~75 utilities, MIT,
 `lua`, `jq`, `gzip`, `python` (minus `subprocess`), `cmark`, `sha256sum`. Tier A is the 80% and it
 is nearly free.
 
-**Tier B — process users. Need `webos_unix`, must be built against our libc shim.**
+**Tier B — process users. Need `webos_unix`, must be built against this design's libc shim.**
 Shells, supervisors, `tee`-like fan-out, test runners. `wsh` is here. Stock `bash` is **not** —
 it forks, and wasi-libc has no `fork`, so it does not even link against wasi-sdk.
 
@@ -122,16 +122,16 @@ That is the strongest single result in the research pool. Rejecting it needs a r
 
 The reason: **adopting `@wasmer/sdk` means adopting a second kernel.** Wasmer brings its own process
 table, its own fd table, its own VFS. Then there are two sources of truth for processes and two for
-files, and the window manager cannot address a WASIX process by *our* PID — which is precisely the
+files, and the window manager cannot address a WASIX process by *this kernel's* PID — which is precisely the
 failure gap-02 names for WebContainer ("exposes NO PID, no process table"). The research pool's own
 design consequence is "model the process table as a filesystem" so the host can enumerate and
 address a process; a nested opaque runtime forecloses that.
 
-Reimplementing the WASIX ABI on our kernel instead has a hard stop at `proc_fork`, which is built on
+Reimplementing the WASIX ABI on this kernel instead has a hard stop at `proc_fork`, which is built on
 `stack_checkpoint`/`stack_restore` — guest-side stack capture, one vendor, no specification, no
 second implementation.
 
-**But there is a cheap middle, and we take it.** The WASIX subset that is just "preview1 plus the
+**But there is a cheap middle, and this design takes it.** The WASIX subset that is just "preview1 plus the
 obvious missing calls" — `fd_pipe`, `fd_dup`, `proc_spawn`, `proc_join`, `proc_signal`, `tty_get`,
 `tty_set`, `chdir`, `getcwd`, `getpid` — maps 1:1 onto the 68-call ABI with no stack-capture magic.
 So `webos_unix` **uses WASIX's names and signatures wherever WASIX has one**, and explicitly refuses
@@ -297,7 +297,7 @@ constant.
 
 `proc_raise(sig)` → `kill(getpid(), sig)`. browser_wasi_shim does `throw 'raised signal ' + sig`
 ([wasi.ts#L882-L912](https://github.com/bjorn3/browser_wasi_shim/blob/b068ec2c22d68581c48f2592f8cca1681bf71a98/src/wasi.ts#L882-L912));
-we deliver a real signal.
+this kernel delivers a real signal.
 
 `sock_accept`, `sock_shutdown` → `ERRNO_NOTSUP` in v1. `sock_recv`/`sock_send` → ABI `recv`/`send`,
 which **do** work on `socketpair` fds; they fail `ENOTSOCK` on anything else.
@@ -413,8 +413,8 @@ colour behaviour, and nothing errors.
 
 The pipe row is the subtle one: `CHARACTER_DEVICE` with SEEK cleared would make `isatty` true for a
 pipe, so `ls | cat` would colourise and `ls` would line-buffer. `UNKNOWN` is what browser_wasi_shim
-uses and it is correct. The `/dev/null` row inverts it: a character device that *is* seekable in our
-model is not a tty. M4's check asserts both directions.
+uses and it is correct. The `/dev/null` row inverts it: a character device that *is* seekable in this
+design's model is not a tty. M4's check asserts both directions.
 
 ---
 
@@ -484,7 +484,7 @@ wanix and WebContainer all converge on spawn. **Do not design around fork.**
 **What is lost, permanently:**
 
 - **Stock `bash`, `ash`, `dash`, `zsh`.** They call `fork()`. wasi-libc has no `fork`, so they do not
-  link against wasi-sdk at all. This is why §1 insists the shell be ours.
+  link against wasi-sdk at all. This is why §1 insists the shell be this project's.
 - **`( subshell )` as a real process.** `wsh` snapshots its own variable table in-process. Observable
   difference: a variable assignment inside `( )` does not leak out (correct), but `( )` shares the
   shell's PID, so `echo $$` inside it is wrong and `kill` on it kills the shell.
@@ -494,7 +494,7 @@ wanix and WebContainer all converge on spawn. **Do not design around fork.**
 - **`xargs -P`, `parallel`, `timeout`** — anything that supervises by forking.
 - Any third-party binary that calls `fork()` without `exec()`.
 
-The honest framing: **we do not run a stock Linux userland. We run stock Linux *filters*, under our
+The honest framing: **this design does not run a stock Linux userland. It runs stock Linux *filters*, under its
 own shell.** That is a smaller claim than "Linux in a browser" and a much larger one than any JS web
 OS has made.
 
@@ -503,7 +503,7 @@ OS has made.
 ## 7. How a binary gets in: `wpk`, build-time only
 
 No runtime registry. Three of five packages in `@wasmer/sdk`'s own README are broken today; a
-runtime registry means someone else's rot becomes our boot failure.
+runtime registry means someone else's rot becomes this project's boot failure.
 
 **`/usr` is a copy-on-write overlay**, which is daedalOS's best idea
 ([`scripts/fs2json.js`](https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/scripts/fs2json.js)):
@@ -549,10 +549,10 @@ collected into `dist/LICENSES` at pack time.
 
 **First-party shipping list** (all built from pinned source, all permissive):
 `uutils coreutils` 0.13.0 (~75 utils, MIT), `ripgrep` as `grep` (MIT/Unlicense), `sqlite3` (public
-domain), `lua` (MIT), `jq` (MIT), `cmark` (BSD-2), `wsh` (ours).
+domain), `lua` (MIT), `jq` (MIT), `cmark` (BSD-2), `wsh` (this project's).
 
-**A real compiler** is the angle's headline claim and it is the one I cannot yet support. I did not
-verify a WASI-hosted `clang` artifact exists. `jprendes/emception` runs clang in wasm but via
+**A real compiler** is the angle's headline claim and it is the one this design cannot yet support. Nothing here
+verifies that a WASI-hosted `clang` artifact exists. `jprendes/emception` runs clang in wasm but via
 Emscripten with its own memfs, not WASI. `tcc` targets x86/ARM, not wasm. This is M7's job and it has
 a kill criterion: if no `wasm32-wasip1`-hosted compiler can be built in ~10 days, say so publicly and
 ship `lua` as the scripting story, rather than quietly redefining "compiler".
@@ -618,7 +618,7 @@ tested MIT TypeScript somebody already wrote.
 **Aero: fidelity Tier 2 — recipe-faithful, asset-redrawn.** Tier 1 (pixel-identical with Microsoft's
 bitmaps) is legally impossible: Microsoft permits product icons only in documentation, forbids them
 "as a graphical or design element" and "in software applications", and forbids shipping screenshots
-in a product UI. Tier 3 is "Aero-ish". We ship Tier 2:
+in a product UI. Tier 3 is "Aero-ish". This design ships Tier 2:
 
 - The composite is the documented recipe: additive (`plus-lighter`) over a Gaussian-blurred backdrop
   — blurred RGB scaled by `blurBalance` 0.49, a Rec.709 luminance copy tinted by `afterglow` 0.43,

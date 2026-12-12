@@ -1,0 +1,42 @@
+ls -- list directory contents.
+
+Names from each operand, or from the working directory when there are none.
+Output is columned down when fd 1 is a terminal and one name per line when it is
+not, which is what makes `ls | wc -l` count files rather than 1.
+
+
+SYNOPSIS
+
+  ls [-la1] [PATH...]
+
+
+OPTIONS
+
+  -l           one row per name: mode, links, uid, gid and size
+  -a           show the names that begin with a dot
+  -1           one name per line, which a pipe gets anyway
+
+
+NOTES
+
+A file operand is printed as itself rather than reported ENOTDIR, because the
+stat comes before the open. A directory that cannot be listed is reported by
+name with its errno and the remaining operands are still listed.
+
+More than one operand puts a `path:` header before each listing. One operand
+gets no header, so a single listing pipes cleanly.
+
+A directory is suffixed `/` and a symbolic link `@`. That is the one piece of
+`-F` worth having: a reader tells `bin` from `sh` without a second column.
+
+`.` and `..` are not entries in this system's directories -- the VFS keeps the
+parent as a field -- so `-a` shows only real dotfiles.
+
+
+CAVEATS
+
+There is no time column. There is no `strftime` here, so the field is omitted
+rather than invented (docs/CONSTRAINTS.md 138). A `-l` row whose lstat failed
+prints the errno name where the size would be, and `?????????` for the mode.
+
+Sorting is by code unit and knows nothing of a locale's collation.

@@ -19,7 +19,7 @@ KEYS
   Tab          a tab, eight columns wide
   wheel        scroll; it stops at both ends
   ctrl-S       save to the file in the title bar
-  ctrl-shift-S Save As, with ctrl-T for the type list
+  ctrl-shift-S  Save As, with ctrl-T for the type list
   Escape       clear the message in the status strip
 
 

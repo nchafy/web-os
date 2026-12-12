@@ -228,13 +228,13 @@ As an app it costs weeks rather than months, because it needs no protocol work a
 **Decided:** the riskiest assumption is tested first. M0 is one day and precedes everything.
 **Exception:** M4a puts a real window on screen at day ~22.
 
-The visibility argument for the exception does not survive the release record: **SkyOS** had the most
-visible cadence in this family — numbered builds to 6947, a paying beta from 2003, compositing demos
-in 2006 — and stopped in 2009, while **Haiku** went five years and eleven months with no release at
-all and still ships. That reading is `inferred`, n=4, and no source was found that tests it. The
-better-evidenced ground is the **AtheOS** record, whose author's farewell names tiredness, a theory
-course, flying lessons, a plane and a dead PC. So the claim is narrower: **a solo author's motivation
-is a load-bearing component with no redundancy.**
+The visibility argument for the exception does not survive the release record: **SkyOS** had the
+most visible cadence in this family — numbered builds to 6947, a paying beta from 2003, compositing
+demos in 2006 — and stopped in 2009, while **Haiku** went five years and eleven months with no
+release at all and still ships. That reading is `inferred`, n=4, and no source was found that tests
+it. The better-evidenced ground is the **AtheOS** record, whose author's farewell names tiredness, a
+theory course, flying lessons, a plane and a dead PC. So the claim is narrower: **a solo author's
+motivation is a load-bearing component with no redundancy.**
 `research/09-hobbyist-os-actions.md`, D16.
 
 M4a's window is special-cased rather than an ABI, and M7 deletes the special case. That has to be
@@ -346,8 +346,9 @@ the trace.
 
 **M5 narrowed what this covers.** `SYS_spawn` no longer fetches — `src/kernel/exec.mjs` resolves a
 program through the mount table and reads the bytes from the mount (D22, constraint 123) — so a
-PROCESS can no longer hang this way. What `programImage` still serves is the page's own `t: "spawn"`,
-the supervisor path every bench page boots through, and that is where the stall was measured.
+process can no longer hang this way. What `programImage` still serves is the page's own `t:
+"spawn"`, the supervisor path every bench page boots through, and that is where the stall was
+measured.
 
 Measured: `bench/kernel-churn/probe.py` boots kernels and does nothing else — **0 stalls in 360
 boots idle, 3 in 540 under threefold contention — 0.56% per boot**, two of the three on exactly this
@@ -406,11 +407,11 @@ able to move it. Constraint 128.*
 
 ## D24 — the two-EINTR delivery rule was left alone
 
-**M5.** A signal interrupts the call in flight AND leaves its SIGPEND bit set, so the next call is
+**M5.** A signal interrupts the call in flight and leaves its SIGPEND bit set, so the next call is
 interrupted too. The shell retries past it; the kernel was not changed.
 
 **Rejected: clearing the bit when the kernel interrupts an in-flight call**, which is arguably the
-correct fix — for a parked process the interruption IS the delivery, and POSIX delivers once.
+correct fix — for a parked process the interruption is the delivery, and POSIX delivers once.
 Rejected on cost: it moves a delivery rule that 332 existing expectations rest on, and
 `drainSignals`'s `onsignal(bits)` hook would stop seeing a signal that reached a parked process,
 which is M1's own mechanism.
@@ -425,7 +426,7 @@ read the next line. Constraint 131.*
 
 ## D25 — the window is a file description, and `/dev/console` is the special case
 
-**M4a.** A terminal process waits on its window and its pty master in ONE `poll`, because the
+**M4a.** A terminal process waits on its window and its pty master in one `poll`, because the
 window is an `F_WIN` file description with a row in the ops table and a row in `pollOne`. The
 special case is narrow: there is exactly one console, the kernel creates it when the page attaches a
 window, and `open("/dev/console")` is its only producer.
@@ -433,7 +434,7 @@ window, and `open("/dev/console")` is its only producer.
 **Rejected, three alternatives.**
 
 - **The page relays keystrokes straight into the pty master through the kernel's message port.**
-  It makes the KERNEL the terminal emulator, and leaves `poll` with nothing to wait on, so
+  It makes the kernel the terminal emulator, and leaves `poll` with nothing to wait on, so
   `docs/designs/REVIEW-FINDINGS.md` finding 1 would be re-opened by the next windowed program.
 - **`win_create` now, returning an fd and an `OffscreenCanvas`.** That is M7 and M8, and M4a's
   budget is two days.
@@ -497,7 +498,7 @@ had nothing to do with.*
 
 ## D28 — `blob:` stays allowed and `URL.createObjectURL` is deleted instead
 
-A program image IS a blob URL (`src/kernel/exec.mjs`), so `script-src` must permit the scheme or no
+A program image is a blob URL (`src/kernel/exec.mjs`), so `script-src` must permit the scheme or no
 program runs at all. With the scheme permitted, a process that can mint a blob URL can evaluate
 text no linker ever saw — measured, `import("blob:…")` succeeds under every policy delivery.
 
@@ -521,13 +522,13 @@ program text on the next line. The alternative — report it and continue — is
 at all: the check would be green and the realm would still reach the kernel's volume.
 
 **The branch has no caller in a browser.** Every target on Chrome 157 is configurable, so nothing a
-page can do makes a deletion fail. That makes it unverified, so `lockdown(scope)` takes the global as
-an argument and `bench/m6-realm/probe.mjs` reaches the refusal with a non-configurable double under
-Node. `bench/m6-realm/controls.py` then proves the probe is coupled to its subject with three
+page can do makes a deletion fail. That makes it unverified, so `lockdown(scope)` takes the global
+as an argument and `bench/m6-realm/probe.mjs` reaches the refusal with a non-configurable double
+under Node. `bench/m6-realm/controls.py` then proves the probe is coupled to its subject with three
 mutations.
 
 **Rejected: trusting `delete`'s return value.** `delete obj[name]` returns true when there was no
-OWN property to remove, which is the case for every binding here — `fetch` lives on
+own property to remove, which is the case for every binding here — `fetch` lives on
 `WorkerGlobalScope.prototype`. The shallow version reports success and removes nothing; it is the
 `shallow` mutation, and it exists because it is the obvious way to write this.
 
@@ -548,13 +549,13 @@ only "ok" keeps fds for windows the kernel has forgotten. SerenityOS's `destroy_
 same list. The rejected answer leaves the caller to infer it from the owner chain, which requires it
 to model the kernel's table — and the chain may include windows it does not own.
 
-**May an owner be in another process?** Yes. A picker broker parents its dialog onto the REQUESTING
+**May an owner be in another process?** Yes. A picker broker parents its dialog onto the requesting
 app's window. The authority is real: destroying your window may destroy a window belonging to
-another process. It is accepted BY THE CHILD when it names a parent, it travels in one direction
+another process. It is accepted by the child when it names a parent, it travels in one direction
 only — a child's destruction never reaches its parent — and the child is told on its own fd, through
 the one `WEV_DESTROYED` record a destroyed window keeps.
 
-**What was NOT decided here.** Whether a close can be REFUSED. `WEV_CLOSE` is delivered and the
+**What was not decided here.** Whether a close can be refused. `WEV_CLOSE` is delivered and the
 frame still goes; M9 owns the refusal. Said in `src/bin/term.mjs` where a reader meets it.
 
 *Evidence: judgement, with two references. SerenityOS's returned id list and Haiku's owner chain
@@ -573,7 +574,7 @@ opposite sides: Haiku's server allocates the bitmap and maps it to the client, S
 client allocate and hand over an fd.
 
 **What was measured.** `bench/m8-surface/probe.py`, against a worker shaped like a process: a
-transferred canvas does NOT arrive while the worker spins, and does NOT arrive while it is parked
+transferred canvas does not arrive while the worker spins, and does not arrive while it is parked
 in `Atomics.wait` — it arrives only after the worker awaits a macrotask, 594 ms after it was
 posted, which is exactly the length of the park it sat through. Constraint 219 has the table.
 
@@ -583,7 +584,7 @@ made to work with an `await` after `win_surface` and a libos that correlates a p
 syscall reply — but then every drawing program is async by obligation, and a releasable resource
 lives in a process worker (constraint 15).
 
-**What was chosen.** The kernel owns the surface. A process draws by writing a DISPLAY LIST into
+**What was chosen.** The kernel owns the surface. A process draws by writing a display list into
 the byte region it already has and calling `win_draw`, one syscall per batch. The page holds the
 canvas and replays the batch.
 
@@ -611,7 +612,7 @@ keeps the stack, `win_raise` is a syscall, and the page renders an order it is h
 ~100 µs against a 500 µs accept bar, so the cost is invisible beside the frame it lands in.
 
 **What it buys.** The whole order is posted on every change rather than a "raise this one"
-instruction, so the two sides cannot drift. A check reads the kernel's order AND the DOM's `z-index`
+instruction, so the two sides cannot drift. A check reads the kernel's order and the DOM's `z-index`
 and compares them, which is how an inert frame is told from a working one (constraint 40).
 
 **The close is advisory.** The X button posts an event and does nothing else. The rejected answer is
@@ -620,7 +621,7 @@ the defect constraint 44 names: unsaved work discarded silently. The cost is a w
 refuse to close for ever, and that is already paid for by M7's not-responding detector: an ignored
 close request is an uncollected event, so the caption greys and End Process appears.
 
-**What was NOT decided here.** Who may raise another process's window. The page asks on a user's
+**What was not decided here.** Who may raise another process's window. The page asks on a user's
 click, and a process may raise its own; a management interface that could raise anybody's is the
 second, separately-gated interface `CLAUDE.md` describes for the taskbar, and M14 owns it.
 
@@ -637,7 +638,7 @@ for drag-and-drop named that as the real defect: a receiver is "structurally una
 pasted PNG from pasted UTF-8". **Rejected:** keeping the untyped pair beside a typed one, which
 would have left two ways to put bytes on the clipboard and one of them wrong. The pair is deleted.
 
-**The clipboard and a drag are ONE OBJECT published to two destinations.** That is why there are
+**The clipboard and a drag are one object published to two destinations.** That is why there are
 five calls and not eight: `offer(fd, where, …)` and `open(where, …)` differ by an argument. The
 rejected shape is `clipboard_write(did)` plus `drag_begin(winid, did, effects)` — the review's own
 sketch — which is two spellings of "publish this".
@@ -650,7 +651,7 @@ own teardown path to get wrong. With `F_DATA`, `close(2)`, `dup`, spawn inherita
 teardown already release it, and a process still holds only integers (constraint 15). The cost is
 that `read(2)` and `write(2)` on the fd have to be refused with -EINVAL.
 
-**What was NOT decided here.** A registerable format table. The review asked for one; the offer is
+**What was not decided here.** A registerable format table. The review asked for one; the offer is
 a bitmask in a single register because a drop target must decide whether it can accept DURING the
 gesture, before any bytes exist, and a registry needs a call to enumerate that nothing yet has a use
 for. Four formats, closed, dense from 1.
@@ -663,14 +664,14 @@ Constraints 240–242, 246, 247.*
 ## D34 — a drag has no `DRAG_OVER`, and the kernel owns the session
 
 **Decided at M10, on arithmetic rather than taste.** Every drag-and-drop API this one borrows from
-streams a position event while the pointer moves. A drag IS a pointer with a button down, so an
+streams a position event while the pointer moves. A drag is a pointer with a button down, so an
 event per motion sample arrives at full rate — and `WIN_EVENT_CAP` is 256 records, about a second of
 moves (constraint 223). `push` drops the NEWEST event, so **the record discarded would be the drop
 itself**. **Rejected:** a coalescing queue per window, which is a second queue discipline for one
 event type; and a lower-rate OVER, which is a sample rate nobody can name a correct value for.
 Enter, leave and drop are edges — at most three per target per gesture.
 
-**The session is the KERNEL's, and the page reports only where the pointer is.** The page has the
+**The session is the kernel's, and the page reports only where the pointer is.** The page has the
 DOM, so it is the only side that can hit-test a pointer against a frame; the kernel has the window
 table, so it is the only side that knows a window is blocked, what the payload is and who may
 receive it. **Rejected:** letting the page name the target outright, which is M9's mistake in a new
@@ -719,7 +720,7 @@ not model would be invisible to it.
 
 *Evidence: measured. Constraints 49, 255; `designs/REVIEW-FINDINGS.md` §3; `MILESTONES.md` M11.*
 
-## D36 — a glass check asserts that the transition is SPREAD, not that it is monotonic
+## D36 — a glass check asserts that the transition is spread, not that it is monotonic
 
 **Decided:** the pixel proof asserts *concentration* — the share of a luminance transition falling
 between one adjacent pair of samples — plus a span floor. **Rejected:** `PLAN.md` §5's "assert a
@@ -793,7 +794,7 @@ under what is not done.
 ## D39 — the shell is page-side chrome, and its contents are a process's published rows
 
 **Decided:** the taskbar, the start menu, a jump list and the desktop's icons are rendered by the
-PAGE, and what they SHOW comes from a process through `win_items`. **Rejected:** a taskbar process
+page, and what they show comes from a process through `win_items`. **Rejected:** a taskbar process
 holding a second, separately gated management endpoint, which is what
 `docs/research/09-hobbyist-os-actions.md` §4 recommends and what SerenityOS does.
 
@@ -801,7 +802,7 @@ holding a second, separately gated management endpoint, which is what
 ordinary client may have — that is the research's point, and it stands. But in this architecture the
 page ALREADY holds every window's frame: `win-create` built it, `win-stack` ordered it, `win-title`
 named it. A taskbar rendered by the page reads facts the page was already told, so there is nothing
-to gate. A taskbar as a PROCESS would need the endpoint, and if one is ever written that is the
+to gate. A taskbar as a process would need the endpoint, and if one is ever written that is the
 design to follow.
 
 **And a process could not draw one.** The display list has `DL_CLEAR`, `DL_FILL_RECT`,
@@ -823,7 +824,7 @@ replacement shell is a change to `src/wm/` rather than a program somebody writes
 *Evidence: judgement, forced by two measurements. Constraints 223, 275; `MILESTONES.md` M14;
 `docs/research/09-hobbyist-os-actions.md` §4.*
 
-### Correction — M25 narrowed this a fifth time, and the TASKBAR half is untouched
+### Correction — M25 narrowed this a fifth time, and the taskbar half is untouched
 
 The paragraph headed *"And a process could not draw one"* has been overtaken. **M15** gave the
 display list `DL_TEXT`, so a process-drawn row can have a label. **M19** delivered hover as a
@@ -832,13 +833,13 @@ no longer true. **M20** gave any process `win_menu`, so a menu can outlive a but
 the process drawing a popup `.window-body`'s `overflow: hidden` would clip (constraint 308). **M23**
 gave it `DL_BLIT`, so a row can have a picture.
 
-**M25 cashed that in for the DESKTOP'S ICONS and for nothing else.** A desktop icon is a directory
+**M25 cashed that in for the desktop's icons and for nothing else.** A desktop icon is a directory
 entry, and a directory entry needs no enumeration of anybody's windows — so the grid's arithmetic
 moved into `src/bin/files.mjs` as `FILES_METRICS`' arranged-cell functions, measured by
 `bench/m25-arrange/probe.mjs` (37 of 37) and driven by `scripts/check.py --only m25` (33
 expectations).
 
-**The conclusion about the TASKBAR is unchanged.** The Superbar needs cross-process window
+**The conclusion about the taskbar is unchanged.** The Superbar needs cross-process window
 enumeration no ordinary client may have. The desktop's icons never needed it.
 
 **The start menu, the jump lists and the tray stay in `src/bin/desktop.mjs`, which is what keeps
@@ -867,7 +868,7 @@ criteria. Verified by reading the file. The harness is 2 days of work scheduled 
 A number that is not re-derived from its source is a number nobody checked, including when it comes
 from a critic.
 
-## D40 — the session is a WRITABLE COPY of a read-only base, seeded once
+## D40 — the session is a writable copy of a read-only base, seeded once
 
 **Evidence class: a product decision, taken by the owner.** What a reader may modify is not a
 question a benchmark answers.
@@ -888,7 +889,7 @@ read-only case at all.
 directory stays unmodifiable); hiding the verb; and treating Delete as a copy into the Bin while
 leaving the original, which reports a deletion that did not happen.
 
-**The seed is once, and constraint 28 is the trap here.** That constraint forbids RESEEDING. Seeding
+**The seed is once, and constraint 28 is the trap here.** That constraint forbids reseeding. Seeding
 a FRESH volume is not reseeding — `store.mjs:246` already writes an initial superblock on one — so
 the copy MUST be gated on the same fresh-volume signal and MUST NOT run against a volume that
 exists, nor against one that failed to mount. A second copy over a reader's edited tree is exactly
@@ -909,7 +910,7 @@ set are both readable rather than assumed equal.
 `/Users/Default` told the read-only base and the writable copy apart by a capital letter and an `e`.
 `/home/<name>` is Linux's answer and this is a Linux-shaped runtime (CONTEXT.md §2); `src/skel/` was
 already `/etc/skel`'s. The leaf is a CONSTANT and not an account — nothing here models who is logged
-in. **An existing volume keeps its tree at `/Users/Default` and is NOT migrated**; `MILESTONES.md`
+in. **An existing volume keeps its tree at `/Users/Default` and is not migrated**; `MILESTONES.md`
 §M26 §3 carries what that costs a returning reader.
 
 Userland's own constant is `HOME_DIR` in `src/libos/std.mjs` and the two MUST agree;
@@ -917,13 +918,13 @@ Userland's own constant is `HOME_DIR` in `src/libos/std.mjs` and the two MUST ag
 because a drift means every program opens a directory the seed did not create and the only symptom
 is an empty window.
 
-**What is copied: NOTHING OF THE BASE, since the FHS consolidation.** `BASE_IN_HOME` in
+**What is copied: nothing of the base, since the FHS consolidation.** `BASE_IN_HOME` in
 `src/kernel/seed.mjs` is the allowlist of the base's top-level directories a home is a copy of, and
-it is EMPTY. An allowlist and not a denylist, per constraint 290's rule: under a denylist a directory
-ADDED to the base later would land in every new reader's home until somebody noticed. What a fresh
-home holds is `Desktop` — made and populated by `src/bin/desktop.mjs` from `/etc/skel/Desktop`, once,
-under its own `mkdir` gate — and the XDG base directories `ensureHome` makes (`HOME_DIRS`:
-`.config`, `.local/share`, `.local/state`,
+it is empty. An allowlist and not a denylist, per constraint 290's rule: under a denylist a
+directory added to the base later would land in every new reader's home until somebody noticed. What
+a fresh home holds is `Desktop` — made and populated by `src/bin/desktop.mjs` from
+`/etc/skel/Desktop`, once, under its own `mkdir` gate — and the XDG base directories `ensureHome`
+makes (`HOME_DIRS`: `.config`, `.local/share`, `.local/state`,
 <http://specifications.freedesktop.org/basedir/latest/>).
 
 **The pair this decision is about is unchanged.** `/usr` is still `FS_PROVIDER` + `MNT_RO` +
@@ -933,7 +934,7 @@ such tree, in which `std.sessionDir` falls back to `BASE_DIR` and every mutating
 from the one directory a reader lands in.
 
 **What the whole-base copy actually produced, measured before it was changed**
-(`bench/m31-fhs/probe.py`, and its `tree-headless.json` IS that tree, kept unrewritten for the
+(`bench/m31-fhs/probe.py`, and its `tree-headless.json` is that tree, kept unrewritten for the
 reason `bench/m21-bin/sidecar.mjs` is kept): a reader's `~` listed
 `bin doc icons include lib share skel`. `~/bin` held the same 35 programs as `/usr/bin`, `~/doc` the
 same 3 help files, `~/icons` the same 11 PNGs — and **nothing read any of the copies**:
@@ -945,9 +946,9 @@ was ~600 KB a reader could rename and delete with nothing noticing.
 nothing can be measured on, and a fresh home now holds three directories and no bytes at all. Every
 registered check that needs a tree builds its own under `HOME_DIR` (`www/m20.html`'s fixture,
 `${HOME_DIR}/m21`, `${HOME_DIR}/m25`). `www/m19a.html`'s clauses were re-pointed at the new
-invariant: the base HAS 56 files and the home holds NONE of them.
+invariant: the base has 56 files and the home holds none of them.
 
-**A home whose only contents are dotdirs lists as EMPTY under plain `ls`.** `ls ~` reports 0 rows
+**A home whose only contents are dotdirs lists as empty under plain `ls`.** `ls ~` reports 0 rows
 over a directory whose `stat` says 2.
 
 **A volume that already has the copy keeps it.** The seed runs once per volume and constraint 28
@@ -956,11 +957,11 @@ holds `bin doc icons include lib share`, and one of those directories may hold a
 there. `src/bin/oldhome.mjs` is the precedent for how a migration is offered — a command the owner
 runs, never a boot path.
 
-**When it runs: once, after the mount, gated on `maySeed`** — three conjuncts, one per failure world,
-and constraint 306 carries the arithmetic. `cfg.noSeed` is a declared OPT-OUT so the world D40
-removes is re-runnable from a query string without a source edit; there is deliberately **no** kernel
-hook for the UNGATED world. The staged copy is published by ONE rename, so a reader's tree either is
-the whole base or does not exist, and a half-copy from a killed page is reported under
+**When it runs: once, after the mount, gated on `maySeed`** — three conjuncts, one per failure
+world, and constraint 306 carries the arithmetic. `cfg.noSeed` is a declared opt-out so the world
+D40 removes is re-runnable from a query string without a source edit; there is deliberately **no**
+kernel hook for the ungated world. The staged copy is published by one rename, so a reader's tree
+either is the whole base or does not exist, and a half-copy from a killed page is reported under
 `SEED_STAGING` and never removed.
 
 **The measured cost.** Three harnesses, and they do not measure the same thing, so each is named
@@ -976,12 +977,12 @@ beside its number.
 **The per-file `fsync` was measured and not spent, and that is the one cost decision here.** It is
 95 ms of the 247 and constraint 23 does not require it: the flush points are `fsync`, snapshot and
 idle, and `closeFd` already publishes the generation. So each file is created `O_EXCL`, written and
-closed, the rename is journalled, and the boot's only flush is ONE `writeSnapshot` — which is what
+closed, the rename is journalled, and the boot's only flush is one `writeSnapshot` — which is what
 makes the next boot mount the tree from a slot rather than replaying the copy's whole journal.
 
 **The plain reading of constraint 22 is wrong for a copy, measured.** `openFd` on a file the same
 call just created resolves at generation 0, so `resolve` returns without an `IO_BLOB_OPEN` and no
-`createSyncAccessHandle` is taken; the handle is created by `copyUp` on the FIRST WRITE. An
+`createSyncAccessHandle` is taken; the handle is created by `copyUp` on the first write. An
 implementation that budgets 22's 495 µs to `open` mis-attributes its own slow path.
 
 **`bytes` is not a constant and must not be asserted as one.** `USR_ENTRIES` maps mount names onto
@@ -997,9 +998,9 @@ readings, writing neither down.
 predates D40: with the base copied, a home-shaped tree is expressible and a bare `/desktop` is not
 one.
 
-**The copy adds the OWNER WRITE BIT.** The base's modes are `0o555` for a program and `0o444` for a
-data file, so a copy that preserved them would be unmodifiable by its MODE where the base was
-unmodifiable by its MOUNT. The X bit is the source's, so a copied program is still a program. **The
+**The copy adds the owner write bit.** The base's modes are `0o555` for a program and `0o444` for a
+data file, so a copy that preserved them would be unmodifiable by its mode where the base was
+unmodifiable by its mount. The X bit is the source's, so a copied program is still a program. **The
 owner's bit is enough only because there is one identity:** the copy is owned by uid 0 and every
 process is spawned as uid 0, so the day a process runs as anyone else this has to chown to the
 session's uid rather than widen the mode.
@@ -1097,13 +1098,13 @@ backtick. **`preventDefault` stops the browser and not the page**, so the cancel
 rested on says nothing about a widget in the same document. The dispatcher is a capture-phase
 listener on `src/wm/taskbar.mjs`'s own container with `stopPropagation` beside the match — capture
 runs ancestor-first, so the shell sees the chord before any window can. Constraint **315** carries
-it, with the corollary a capture listener owes: an unbound key MUST leave the event untouched, or the
-shell has quietly become the system's keyboard.
+it, with the corollary a capture listener owes: an unbound key MUST leave the event untouched, or
+the shell has quietly become the system's keyboard.
 
 **A taken chord cannot be counted by what reached a window.** `WinHost.keyCounts()` sums the keys
 that reached a window's widget and a taken chord reaches none, so the shell counts its own
 (`stats.trustedChords` / `syntheticChords`, published in `report()`) and the check asserts the
-SPLIT — four bound chords taken by the shell, two unbound ones still reaching a window. A single
+split — four bound chords taken by the shell, two unbound ones still reaching a window. A single
 total cannot tell a working dispatcher from one that ate everything. `scripts/check.py --only m22`
 is **73 expectations, all green**; `bench/m22-switch/firefox-shell.py`'s own five clauses go with
 it.
@@ -1119,7 +1120,7 @@ engine-shaped fact above. Constraints 312, 313, 315; `docs/PRD-SHELL.md` R22/§1
 
 ---
 
-## D42 — a picture is decoded IN THE PROCESS, and the kernel never learns an image format
+## D42 — a picture is decoded in the process, and the kernel never learns an image format
 
 **Evidence class: measured, and the measurement ran before `DL_BLIT` had a caller.**
 `bench/m23-blit/` is the probe.
@@ -1171,15 +1172,16 @@ parked or spinning, settled awaited, pixels exact.
 `results-control-headless.json`; constraints 317, 318, 319; `docs/PRD-SHELL.md` R26;
 `docs/PLAN-SHELL.md` §M23; `MILESTONES.md` M23.*
 
-## D43 — the desktop IS a directory, drawn by the file manager's own grid
+## D43 — the desktop is a directory, drawn by the file manager's own grid
 
 > *"shouldnt the desktop be essentialyl jsut another folder that is visualized?"* — the owner.
 
-**Decided:** yes, and the answer is a DEDUPLICATION rather than a feature. The desktop's icons are
+**Decided:** yes, and the answer is a deduplication rather than a feature. The desktop's icons are
 `${std.sessionDir(env).dir}/Desktop` laid out by `src/bin/files.mjs`' own grid, in a window wearing
-`WROLE_DESKTOP`, with an ARRANGED mode so an icon stays where a reader put it.
-**Rejected:** keeping `git show 21ccf39:bench/m25-grid/iconview.mjs`'s `IconView` as a second renderer of the same directory,
-and also rejected: pointing the desktop at the existing `VIEW_MEDIUM`.
+`WROLE_DESKTOP`, with an arranged mode so an icon stays where a reader put it.
+**Rejected:** keeping `git show 21ccf39:bench/m25-grid/iconview.mjs`'s `IconView` as a second
+renderer of the same directory, and also rejected: pointing the desktop at the existing
+`VIEW_MEDIUM`.
 
 **What was genuinely duplicated is the whole grid.** Both files answered "where does item `i` go"
 and "which item is at this point" with declared-inverse pairs — `#boxFor`/`#cellAt` on one side,
@@ -1188,16 +1190,16 @@ EACH. One fact, two definitions.
 
 **What was kept because it is genuinely different, and there are two things.**
 
-1. **ARRANGED CELLS.** `IconView` held `placed`, so an icon stayed where it was dropped and a resize
+1. **Arranged cells.** `IconView` held `placed`, so an icon stayed where it was dropped and a resize
    re-laid the others out around it (constraint 284). `files`' grid was auto-layout by index and had
    no equivalent, so a straight merge would have been a regression a reader notices on the first
    drag. The arrangement landed on `FILES_METRICS` as `lanesIn`/`gridOf`/`cellKey`/`slotOfCell`/
    `cellOfSlot`/`cellBox`/`boxOfCell`/`cellAtPoint`/`nearestFreeCell`/`arrangeCells`/`focusInBox`,
-   behind `--arrange`. **It is keyed by NAME and holds a CELL**, which is two requirements and not
+   behind `--arrange`. **It is keyed by name and holds a cell**, which is two requirements and not
    one: `placed` was keyed by publisher index, so a `mkdir` that sorted a directory above an
    arranged item moved an icon nobody touched (constraint 322).
-2. **THE SHELL'S OWN PUBLISHED ROWS.** `src/bin/desktop.mjs` publishes eight `WITEM_*` kinds and only
-   `WITEM_DESKTOP` is a folder visualized. The start menu, the jump lists and the tray are the
+2. **The shell's own published rows.** `src/bin/desktop.mjs` publishes eight `WITEM_*` kinds and
+   only `WITEM_DESKTOP` is a folder visualized. The start menu, the jump lists and the tray are the
    shell's content, they are what `--negative no-items` is pointed at, and they stay. D39's
    correction carries this.
 
@@ -1206,15 +1208,15 @@ EACH. One fact, two definitions.
 D43 rejected pointing the desktop at `VIEW_MEDIUM` and named no replacement, so the switchover
 walked into the gap: `src/bin/files.mjs:2117`'s `--desktop` sets `desktop` and `arranging` and sets
 **no view**, and `:2207` falls back to `VIEW_DEFAULT`, which is `VIEW_DETAILS`. Measured — a
-chrome-less DETAILS LIST, and `cellAtPoint` answers `null` in `FLOW_ROWS`, so `--desktop`'s implied
+chrome-less details list, and `cellAtPoint` answers `null` in `FLOW_ROWS`, so `--desktop`'s implied
 `--arrange` arranges nothing and every grid clause the m14 `mouse` proof owns is unsatisfiable.
 
 **Decided:** a row `VIEW_DESKTOP` — `flow: FLOW_COLUMNS`, `icon: 48`, `below: true`, `lines: 2`,
 `cellW: 80` — reachable by id and **not a member of `VIEWS`**, with `VIEW_BY_ID` built from `VIEWS`
 plus it.
-**Rejected:** adding it to `VIEWS` (that array's declared order IS the Ctrl+wheel slider's and the
+**Rejected:** adding it to `VIEWS` (that array's declared order is the Ctrl+wheel slider's and the
 View menu's, so a desktop row would offer every folder window a mode that means nothing there);
-reversing the fill order onto an existing `FLOW_GRID` row (the survey found the desktop fills DOWN a
+reversing the fill order onto an existing `FLOW_GRID` row (the survey found the desktop fills down a
 column and `MILESTONES.md` §Verification warns that a merge read off the two files "would have
 reversed the order every reader's icons sit in and called it tidying up"); and declaring a `cellH`
 on the row.
@@ -1225,7 +1227,7 @@ on the row.
 `below` nowhere; the drawing (`:3819-3851`) reads `below` and reads `flow` nowhere.
 
 **The height stays derived and the desktop's pitch changes by 2 px.** `cellW` is declared, so
-`80 + CELL_GAP` is the 86 of `ICON_CELL_W` exactly. `cellH` is NOT declared —
+`80 + CELL_GAP` is the 86 of `ICON_CELL_W` exactly. `cellH` is not declared —
 `src/bin/files.mjs:949` states why, the height being a function of the icon and the label lines
 while the width is a judgement — so the pitch is `cellHOf + CELL_GAP` = `48 + 2*16 + 6` = **86**,
 against `ICON_CELL_H`'s **88**. The derivation cannot reach 88 at any line count (1 -> 70, 2 -> 86,
@@ -1238,21 +1240,21 @@ on 2026-12-03 — `VIEW_DEFAULT` is `details`, `flow: rows`, `cellAtPoint(...) -
 page-side view used.*
 
 **The two grids were not one grid, which is why a survey ran before any source file was touched.**
-`git show 21ccf39:bench/m25-grid/probe.mjs` found they disagree on fill order (the desktop fills DOWN a
-column, which is `FLOW_COLUMNS`' order and not any icon view's), on pitch (86×88 pad 8 against
-medium's 98×86 pad 6, and `cellHOf` cannot reach the 82 the desktop needs), on what a point map owes
-(the quantizer answered 19,947 of 19,947 points; the hit test refused 4,061 of them, by design), and
-on overflow (the desktop clips item 128 off screen at x = 1384; a folder scrolls it). Constraint 320
-carries all four. **The point maps are the one pair that must NOT be merged**: a drop quantizer owes
-an answer for every pixel, and a hit test must select nothing on paper.
+`git show 21ccf39:bench/m25-grid/probe.mjs` found they disagree on fill order (the desktop fills
+down a column, which is `FLOW_COLUMNS`' order and not any icon view's), on pitch (86×88 pad 8
+against medium's 98×86 pad 6, and `cellHOf` cannot reach the 82 the desktop needs), on what a point
+map owes (the quantizer answered 19,947 of 19,947 points; the hit test refused 4,061 of them, by
+design), and on overflow (the desktop clips item 128 off screen at x = 1384; a folder scrolls it).
+Constraint 320 carries all four. **The point maps are the one pair that must not be merged**: a drop
+quantizer owes an answer for every pixel, and a hit test must select nothing on paper.
 
 **What this buys by deletion.** Drop-on-desktop becomes the same `WEV_DROP` branch a drop on any
 directory row already runs (M21); Ctrl+wheel between icon sizes and `WEV_CLIENT` come with the
 surface; and `src/bin/desktop.mjs`'s already-written `raiseMenu` becomes reachable.
 
 **What it costs, and the cost is in the harness rather than in `src/`.** `--negative no-items` loses
-its grip on the desktop's ICONS once a process draws them from the filesystem, so that control is
-RESCOPED to the start menu and the jump lists, not deleted. `check_m14`'s `icons` and `mouse` proofs
+its grip on the desktop's icons once a process draws them from the filesystem, so that control is
+rescoped to the start menu and the jump lists, not deleted. `check_m14`'s `icons` and `mouse` proofs
 read `.desk-icon` DOM nodes and become display-list clauses. Two clauses are implementation and are
 owed deletion rather than re-pointing: `hasView`, which asserts that `host.frames.get(desk).icons`
 is a truthy `IconView` and has no behavioural content, and the `.desk-label` halo, which asserts a
@@ -1263,10 +1265,11 @@ files, `ensureDeskDir` forbids inventing files, and the ABI has no argv-bearing 
 Deleting them, reversing the no-invented-files rule, and adding a shortcut to userland's association
 table are materially different options.
 
-*Evidence: measured, and the measurement came first. `git show 21ccf39:bench/m25-grid/probe.mjs` 17 of 18 (the one
-red is the probe's own staleness — see `MILESTONES.md` §M25), `bench/m25-arrange/probe.mjs` 37 of 37,
-`git show 21ccf39:bench/m25-grid/probe.py`, `scripts/check.py --only m25` 33 expectations in 8.57 s; constraints 320,
-321, 322, 323; D39's correction; `MILESTONES.md` M25.*
+*Evidence: measured, and the measurement came first. `git show 21ccf39:bench/m25-grid/probe.mjs` 17
+of 18 (the one red is the probe's own staleness — see `MILESTONES.md` §M25),
+`bench/m25-arrange/probe.mjs` 37 of 37, `git show 21ccf39:bench/m25-grid/probe.py`,
+`scripts/check.py --only m25` 33 expectations in 8.57 s; constraints 320, 321, 322, 323; D39's
+correction; `MILESTONES.md` M25.*
 
 ## D44 — a desktop icon is a PNG in the base, decoded in the process
 
@@ -1284,8 +1287,8 @@ that draws the desktop. `src/bin/files.mjs`'s `glyph()` is what was left: a fold
 notched page otherwise, and it **never read `row.icon`** — which `makeRow` resolves correctly from a
 `.desktop` entry's `Icon=` and handed to nothing. Measured on the landing page: four icons, correct
 labels, four identical notched pages. The deleted `IconView` had drawn the real art
-(`git show 21ccf39:bench/m25-grid/iconview.mjs:53,297`), so this is a REGRESSION the switchover paid for in
-silence.
+(`git show 21ccf39:bench/m25-grid/iconview.mjs:53,297`), so this is a regression the switchover paid
+for in silence.
 
 **(a) pixels in the base is taken.** `DL_BLIT` names a data-object fd whose payload is already
 kernel-owned and refcounted, a decode settles inside a process in an awaited turn (constraint 318,
@@ -1302,41 +1305,41 @@ and the result at 48 px would be blockier than the glyph it replaced.
 **(c) the shell draws the icons over the process's canvas — rejected, and it partly reverts D43.**
 `src/wm/winhost.mjs`'s `#surface` docstring forbids a second page-side renderer inside one window,
 and M25's whole measure was deleting the one that existed. It would also put the shell back in the
-business of knowing what a row IS.
+business of knowing what a row is.
 
 **What it costs: one subject now has two renderings in two media.** `src/wm/icons.mjs` goes on
 drawing the same eleven for the taskbar, the start menu and the jump lists, where a DOM renderer
 wants a vector. `CLAUDE.md`'s "one fact MUST NOT have two renderers" is the rule this bends; it
-REPLACES a worse duplicate (`glyph()` was already a second, cruder folder and page, and is still the
+replaces a worse duplicate (`glyph()` was already a second, cruder folder and page, and is still the
 fallback below `ICON_ART_MIN`), and the generator transcribes `icons.mjs`' own 48-unit viewBox
-coordinates, so the two are one design by construction. **The condition that closes it** is a display
-list with a path op, or a shell that renders from the PNGs — neither is priced.
+coordinates, so the two are one design by construction. **The condition that closes it** is a
+display list with a path op, or a shell that renders from the PNGs — neither is priced.
 
 **Where it is drawn is derived from the view table.** `ICON_ART_MIN` is 48 because `view.icon` is 16
 in Details, Small icons and List, and a `files` window in the DEFAULT mode creating **no data
 object** is load-bearing: `www/m10.html` reads the kernel's GLOBAL `DataMgr.bytes` as its proxy for
 "the drop's payload was released", so artwork in Details would turn that clause red over a program
-behaving correctly. It is a SEPARATE test from `view.thumbs` because `DESKTOP_VIEW` declares
+behaving correctly. It is a separate test from `view.thumbs` because `DESKTOP_VIEW` declares
 `thumbs: false` and has a 48 px icon — the desktop is precisely the mode that wants artwork and does
 not want a picture of every file's own bytes.
 
 **And it is counted as a type icon, not as a third kind.** R26's fallback clause is the arithmetic
 `drewPictures + drewIcons === shownRows`, asserted by `www/m23.html` and `bench/m23-files/probe.py`;
-an artwork mark IS the type icon, so it counts in `drewIcons` and `account.iconArt.drew` is the
+an artwork mark is the type icon, so it counts in `drewIcons` and `account.iconArt.drew` is the
 second reading.
 
 **`/usr/icons` and not `/usr/share/icons`, which is measured and not a preference.** The Icon Theme
-Specification's directory is `$XDG_DATA_DIRS/icons`; this keeps the NAME and moves the PLACE for
+Specification's directory is `$XDG_DATA_DIRS/icons`; this keeps the name and moves the place for
 `skel/`'s own recorded reason — a new directory under `share/` shifts that listing, and
-`www/m10.html` drags a file out of it BY NAME while `www/m23.html` reads a thumbnail's pixels out of
-it BY CELL INDEX.
+`www/m10.html` drags a file out of it by name while `www/m23.html` reads a thumbnail's pixels out of
+it by cell index.
 
 *Evidence: measured. `python3 bench/m26-desktop/probe.py` (7 of 7, `blits: 4`, `blitsUnbacked: 0`,
 three distinct icon hashes over four cells) and its `--control no-icon-art`;
 `python3 scripts/mkicons.py --check`; `scripts/check.py --only landing` (22 expectations);
 constraints 317, 319, 326; D42, D43; `MILESTONES.md` M26.*
 
-## D45 — the environment is a syscall; the clock and the entropy source are NOT
+## D45 — the environment is a syscall; the clock and the entropy source are not
 
 > *"add `clock_gettime`, `env_get`/`env_set`, `random` and `exec`"* — the owner, naming four of
 > `docs/ABI.md`'s documented-but-absent calls.
@@ -1347,11 +1350,11 @@ constraints 317, 319, 326; D42, D43; `MILESTONES.md` M26.*
 definition".
 
 **The premise the unit was given was false, and measuring it is what changed the answer.** The brief
-said a process has no clock and no entropy. `src/libos/lockdown.mjs`'s `TARGETS` — the one definition
-of what a program's realm loses — names only I/O and storage, so the premise is already doubtful from
-a read. **But a read is not the measurement**, and M23 is the precedent: `createImageBitmap` is also
-absent from `TARGETS` and is still unusable in two of the three states a process can be in
-(constraint 318).
+said a process has no clock and no entropy. `src/libos/lockdown.mjs`'s `TARGETS` — the one
+definition of what a program's realm loses — names only IO and storage, so the premise is already
+doubtful from a read. **But a read is not the measurement**, and M23 is the precedent:
+`createImageBitmap` is also absent from `TARGETS` and is still unusable in two of the three states a
+process can be in (constraint 318).
 
 `bench/m27-env/probe.py` put the question to a real program on a real kernel, in the realm
 `lockdown` had already stripped (10 bindings removed, 0 remaining) and under the process realm's
@@ -1399,16 +1402,16 @@ refused `QuotaExceededError`), but a call answering in the byte region is bounde
 is no `fork` (constraint 20), `win_poll` does not exist by design, and `clipboard_read`/
 `clipboard_write` were DELETED from the ABI rather than kept beside a better pair (constraint 240).
 The architecture rule is that *a capability a userland program needs arrives as a syscall*. These
-are capabilities a program already HAS. A syscall nobody needs is surface the trust boundary carries
+are capabilities a program already has. A syscall nobody needs is surface the trust boundary carries
 for ever.
 
 **What was a real gap.** `grep -c "env_get\|env_set" src/abi.mjs src/kernel/calls.mjs` was 0 and 0.
 The brief read that as "`export FOO=bar` cannot work", and that is wrong: `src/bin/sh.mjs`'s
 `export` wrote a plain object in its own realm, so `$FOO` expanded correctly **inside that one
 shell**. What it could not do is reach a child — `encodeSpawnRequest` carries no `envp` field and
-`src/libos/process.mjs` hands every program `envp: m.envp || {}`, which nothing anywhere sets. So the
-gap was the INHERITANCE, and the symptom was a variable that worked at the prompt and was absent from
-everything the prompt started.
+`src/libos/process.mjs` hands every program `envp: m.envp || {}`, which nothing anywhere sets. So
+the gap was the inheritance, and the symptom was a variable that worked at the prompt and was absent
+from everything the prompt started.
 
 **The environment is kernel-held and the copy is taken at spawn**, which is POSIX's contract and
 also why the spawn record needed no new field: the kernel already knows the parent, so

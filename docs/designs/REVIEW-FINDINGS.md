@@ -7,7 +7,9 @@ Severity is the verifier's corrected severity, not the critic's claim. "Applies 
 marks a finding the verifier judged to be a property of any design in this space, not of the one
 it was raised against — those are the ones that became constraints.
 
-## 1. A process can only ever be parked on one wait at a time and a winid is not an fd, so a process with two windows, or with one window plus a pipe/pty, has no way to be woken by both — which breaks acceptance criterion 2 outright and silently freezes the terminal.
+## 1. One wait at a time, and a winid is not an fd
+
+1. A process can only ever be parked on one wait at a time and a winid is not an fd, so a process with two windows, or with one window plus a pipe/pty, has no way to be woken by both — which breaks acceptance criterion 2 outright and silently freezes the terminal.
 
 - Severity: **major** (confidence high)
 - Raised against: `fidelity-first`
@@ -47,7 +49,9 @@ Sources read: the four local files above (design + gap-03 + gap-04 + the sibling
 
 Evidence: https://pubs.opengroup.org/onlinepubs/9699919799/functions/poll.html
 
-## 2. There is no way to drag a file from one app to another, and no way to copy anything that is not raw bytes of one unnamed type — the shell's two most-used verbs have no slot anywhere in the ABI, the widget vocabulary, or the compositor.
+## 2. No drag-and-drop, and a clipboard of one untyped kind
+
+2. There is no way to drag a file from one app to another, and no way to copy anything that is not raw bytes of one unnamed type — the shell's two most-used verbs have no slot anywhere in the ABI, the widget vocabulary, or the compositor.
 
 - Severity: **major** (confidence high)  —  **applies to every design**
 - Raised against: `fidelity-first`
@@ -73,7 +77,9 @@ CHECK 5 — shared, not universal. No candidate design has it: hybrid-guest line
 
 Evidence: https://learn.microsoft.com/en-us/windows/win32/shell/clipboard
 
-## 3. The "frame-only glass is 10.1x cheaper" headroom and the whole area governor are computed on the frame RING area, but backdrop-filter is filtered over the element's BORDER BOX, so a frame with an opaque client-area child still pays the full window area — the governor under-counts by ~10x and never fires.
+## 3. The area governor counts the frame ring, not the border box
+
+3. The "frame-only glass is 10.1x cheaper" headroom and the whole area governor are computed on the frame RING area, but backdrop-filter is filtered over the element's BORDER BOX, so a frame with an opaque client-area child still pays the full window area — the governor under-counts by ~10x and never fires.
 
 - Severity: **major** (confidence high)
 - Raised against: `fidelity-first`
@@ -99,7 +105,9 @@ Minor nit: the critic's ring figure 27,888 should be 27,960 CSS px^2 (27,960*4 =
 
 Evidence: https://drafts.csswg.org/filter-effects-2/#BackdropFilterProperty
 
-## 4. Linux 2.6.34 — the exact kernel in the measured v86 Buildroot image — has no 9P2000.L operations at all, so the entire .L server in M0/M3 (Tlopen, Tgetattr, Tsetattr, Treaddir, Treadlink) is a dialect the guest never speaks, and mounting with version=9p2000.L is strictly *less* capable than 9p2000.u.
+## 4. Linux 2.6.34 has no 9P2000.L operations at all
+
+4. Linux 2.6.34 — the exact kernel in the measured v86 Buildroot image — has no 9P2000.L operations at all, so the entire .L server in M0/M3 (Tlopen, Tgetattr, Tsetattr, Treaddir, Treadlink) is a dialect the guest never speaks, and mounting with version=9p2000.L is strictly *less* capable than 9p2000.u.
 
 - Severity: **major** (confidence high)
 - Raised against: `hybrid-guest`
@@ -134,7 +142,9 @@ Three concrete artifacts are wrong as written, not merely unverified: the M0 del
 
 Evidence: https://raw.githubusercontent.com/torvalds/linux/v2.6.34/include/net/9p/9p.h
 
-## 5. Tflush is absent from both the M0 and M3 message sets, but virtio-9p sends Tflush on *every* interrupted request and then waits for Rflush with TIF_SIGPENDING cleared — so Ctrl-C on a parked Tread wedges the guest task permanently instead of returning EINTR.
+## 5. Tflush is absent from the M0 message set
+
+5. Tflush is absent from both the M0 and M3 message sets, but virtio-9p sends Tflush on *every* interrupted request and then waits for Rflush with TIF_SIGPENDING cleared — so Ctrl-C on a parked Tread wedges the guest task permanently instead of returning EINTR.
 
 - Severity: **major** (confidence high)
 - Raised against: `hybrid-guest`
@@ -173,7 +183,9 @@ Files: /Users/chafyni/claude/web-os/designs/hybrid-guest.md (lines 95-96, 137-14
 
 Evidence: https://raw.githubusercontent.com/torvalds/linux/v2.6.34/net/9p/client.c
 
-## 6. Replacing gap-03's unbounded Atomics.wait with a finite TIMEOUT that "retries once then faults the process" makes every legitimately long block a process fault; no fixed TIMEOUT can separate "the kernel is dead" from "the call has not completed yet".
+## 6. A finite `Atomics.wait` timeout faults a legitimately long block
+
+6. Replacing gap-03's unbounded Atomics.wait with a finite TIMEOUT that "retries once then faults the process" makes every legitimately long block a process fault; no fixed TIMEOUT can separate "the kernel is dead" from "the call has not completed yet".
 
 - Severity: **major** (confidence high)
 - Raised against: `hybrid-guest`
@@ -187,7 +199,9 @@ Evidence: https://raw.githubusercontent.com/torvalds/linux/v2.6.34/net/9p/client
 
 Evidence: https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Atomics/wait
 
-## 7. There is no syscall that puts a pixel inside a window, so every app that is not a terminal has a kernel-owned Aero frame around nothing.
+## 7. No syscall puts a pixel inside a window
+
+7. There is no syscall that puts a pixel inside a window, so every app that is not a terminal has a kernel-owned Aero frame around nothing.
 
 - Severity: **major** (confidence high)
 - Raised against: `hybrid-guest`
@@ -213,7 +227,9 @@ The proposed fix is directionally right but over-prescribed: what MUST happen be
 
 Evidence: /Users/chafyni/claude/web-os/designs/hybrid-guest.md (§4.2 L349-385, §11 L823-842); /Users/chafyni/claude/web-os/docs/research/gap-03.md (host group, L36; design consequence, L99); /Users/chafyni/claude/web-os/designs/minimal-kernel.md §6 L402-424; /Users/chafyni/claude/web-os/designs/fidelity-first.md L360-371
 
-## 8. M5's Aero pixel proof cannot discriminate real glass from a flat tint: sampled over a "known backdrop" (necessarily flat, or the 2/255 tolerance is unreachable) the assertion passes identically with the blur switched off, which is the webxp contrast-check defect reproduced.
+## 8. M5's Aero pixel proof cannot discriminate glass from a flat tint
+
+8. M5's Aero pixel proof cannot discriminate real glass from a flat tint: sampled over a "known backdrop" (necessarily flat, or the 2/255 tolerance is unreachable) the assertion passes identically with the blur switched off, which is the webxp contrast-check defect reproduced.
 
 - Severity: **major** (confidence high)
 - Raised against: `hybrid-guest`
@@ -253,7 +269,9 @@ Severity: major, as claimed, not fatal. The architecture still works — DOM gla
 
 Evidence: https://www.w3.org/TR/SVG11/filters.html#feGaussianBlurElement
 
-## 9. OPFS sync access handles are keyed per open-file-description instead of per inode, so the second concurrent open() of any file throws NoModificationAllowedError — an error the 34-call ABI has no errno for.
+## 9. OPFS sync handles are keyed per description, not per inode
+
+9. OPFS sync access handles are keyed per open-file-description instead of per inode, so the second concurrent open() of any file throws NoModificationAllowedError — an error the 34-call ABI has no errno for.
 
 - Severity: **major** (confidence high)
 - Raised against: `minimal-kernel`
@@ -281,7 +299,9 @@ REFINEMENT the critic's fix misses: a plain open()-refcount on the OpenFile tabl
 
 Evidence: https://fs.spec.whatwg.org/#dom-filesystemfilehandle-createsyncaccesshandle
 
-## 10. A page reload races the previous kernel's exclusive lock on j.log, so the normal single-tab reboot intermittently comes up read-only, and M6's own proof cannot detect it.
+## 10. A page reload races the previous kernel's lock on `j.log`
+
+10. A page reload races the previous kernel's exclusive lock on j.log, so the normal single-tab reboot intermittently comes up read-only, and M6's own proof cannot detect it.
 
 - Severity: **major** (confidence high)
 - Raised against: `minimal-kernel`
@@ -307,7 +327,9 @@ Evidence: https://fs.spec.whatwg.org/#dom-filesystemfilehandle-createsyncaccessh
 
 Evidence: https://github.com/logseq/logseq/pull/13854
 
-## 11. The blur-area accountant's only mitigation fires on the one gesture where it recovers almost nothing, and no check in the plan ever drives it into its degrade branch.
+## 11. The blur-area accountant's mitigation recovers almost nothing
+
+11. The blur-area accountant's only mitigation fires on the one gesture where it recovers almost nothing, and no check in the plan ever drives it into its degrade branch.
 
 - Severity: **major** (confidence high)
 - Raised against: `minimal-kernel`
@@ -333,7 +355,9 @@ SEVERITY. Major stands, but narrowed: a stated budget with no mechanism that hol
 
 Evidence: https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwmwindowattribute
 
-## 12. A process worker is a same-origin dedicated worker, so it holds ambient OPFS access and can read and write the kernel's own backing store directly, bypassing the credential, the mode bits and the syscall channel entirely.
+## 12. A process worker holds ambient OPFS access
+
+12. A process worker is a same-origin dedicated worker, so it holds ambient OPFS access and can read and write the kernel's own backing store directly, bypassing the credential, the mode bits and the syscall channel entirely.
 
 - Severity: **major** (confidence high)  —  **applies to every design**
 - Raised against: `minimal-kernel`
@@ -361,7 +385,9 @@ NOT MEASURED HERE: I verified by reading spec IDL, not by running a probe in Chr
 
 Evidence: https://fs.spec.whatwg.org/#sandboxed-filesystem
 
-## 13. M1, the only milestone that prices the stated riskiest assumption, leaves the offered rate unspecified and asserts nothing about achieved concurrency, so it can report a clean p99 "at N=16" while never putting more than one caller in the kernel queue.
+## 13. M1 leaves the offered rate unspecified
+
+13. M1, the only milestone that prices the stated riskiest assumption, leaves the offered rate unspecified and asserts nothing about achieved concurrency, so it can report a clean p99 "at N=16" while never putting more than one caller in the kernel queue.
 
 - Severity: **major** (confidence high)
 - Raised against: `minimal-kernel`
@@ -391,7 +417,9 @@ Addresses here are local paths, not resolvable URLs; there is no public artifact
 
 Evidence: /Users/chafyni/claude/web-os/designs/minimal-kernel.md#L492 (M1 row), #L552-556 (§11.1 riskiest assumption), #L590-593 (kill criteria); /Users/chafyni/claude/web-os/docs/research/gap-01.md#L143; /Users/chafyni/claude/web-os/docs/research/gap-04.md#L144-153 (no contention protocol)
 
-## 14. win_create/win_set/win_poll define no client-area content protocol and v1 has no JS app tier, so no process other than the special-cased terminal can put anything inside a window — which removes file associations, Open With, drag-and-drop between apps, owned modals, and multi-window apps as expressible concepts.
+## 14. No client-area content protocol, and no JS app tier
+
+14. win_create/win_set/win_poll define no client-area content protocol and v1 has no JS app tier, so no process other than the special-cased terminal can put anything inside a window — which removes file associations, Open With, drag-and-drop between apps, owned modals, and multi-window apps as expressible concepts.
 
 - Severity: **major** (confidence high)
 - Raised against: `wasi-userland`
@@ -424,7 +452,9 @@ NOT UNIVERSAL CONTEXT: this is specific to the wasi-userland angle. fidelity-fir
 
 Evidence: https://raw.githubusercontent.com/MicrosoftDocs/win32/51c9b7cc54ef393b6406c8320a7840fdd88209d5/desktop-src/uxguide/winenv-taskbar.md
 
-## 15. The syscall entry parks on `Atomics.wait` with no timeout, so a dead kernel worker wedges every process forever, and M2's kernel-kill proof can never catch it because its recovery step is a page reload.
+## 15. The syscall entry parks with no timeout
+
+15. The syscall entry parks on `Atomics.wait` with no timeout, so a dead kernel worker wedges every process forever, and M2's kernel-kill proof can never catch it because its recovery step is a page reload.
 
 - Severity: **major** (confidence high)
 - Raised against: `wasi-userland`
@@ -448,7 +478,9 @@ Severity: major, as claimed, not fatal. The design is not invalidated and no dat
 
 Evidence: https://html.spec.whatwg.org/multipage/workers.html#terminate-a-worker
 
-## 16. win_create has no owner and no modality, so a dialog can be buried behind the window that owns it and the owner stays live underneath it — the File/Open dialog shipped in M7 is broken by M7's own design.
+## 16. `win_create` has no owner and no modality
+
+16. win_create has no owner and no modality, so a dialog can be buried behind the window that owns it and the owner stays live underneath it — the File/Open dialog shipped in M7 is broken by M7's own design.
 
 - Severity: **minor** (confidence high)  —  **applies to every design**
 - Raised against: `fidelity-first`
@@ -476,7 +508,9 @@ SCOPE: this is inherited from gap-03's ABI, and `grep -niE "owner|modal" designs
 
 Evidence: https://learn.microsoft.com/en-us/windows/win32/winmsg/window-features
 
-## 17. Window lifetime is decided entirely by the shell and process lifetime by the kernel, with nothing reconciling them: closing a window cannot be refused, so unsaved work is silently discarded, and after End Process the worker keeps issuing syscalls for ~2 s with no kernel fence.
+## 17. Nothing reconciles window lifetime with process lifetime
+
+17. Window lifetime is decided entirely by the shell and process lifetime by the kernel, with nothing reconciling them: closing a window cannot be refused, so unsaved work is silently discarded, and after End Process the worker keeps issuing syscalls for ~2 s with no kernel fence.
 
 - Severity: **minor** (confidence medium)
 - Raised against: `fidelity-first`
@@ -512,7 +546,9 @@ Net: leg (a) refuted, leg (b) real at minor. The proposed fix's WIN_CLOSE_REQUES
 
 Evidence: https://html.spec.whatwg.org/multipage/workers.html#terminate-a-worker
 
-## 18. The `guest` driver gives the v86 worker a blocking SAB channel (guest_ctl/win_*) while delivering 9p replies to the same worker by async postMessage — but a worker parked in Atomics.wait cannot service postMessage, so any blocking syscall from the VM worker freezes both the emulator and the entire 9p control plane.
+## 18. The `guest` driver mixes a blocking channel with async replies
+
+18. The `guest` driver gives the v86 worker a blocking SAB channel (guest_ctl/win_*) while delivering 9p replies to the same worker by async postMessage — but a worker parked in Atomics.wait cannot service postMessage, so any blocking syscall from the VM worker freezes both the emulator and the entire 9p control plane.
 
 - Severity: **minor** (confidence medium)
 - Raised against: `hybrid-guest`
@@ -538,7 +574,9 @@ Could not reach: no public URL applies — all evidence is local files, cited by
 
 Evidence: /Users/chafyni/claude/web-os/designs/hybrid-guest.md:261 (guest driver row), :313, :336-342, :567; /Users/chafyni/claude/web-os/docs/research/gap-03.md:36, :42, :99
 
-## 19. Glass is applied to whole windows, which is simultaneously less faithful to Windows 7 than frame-only glass and about eleven times the blur cost, so the 56 M cap and the degradation machinery exist to manage a self-inflicted bill.
+## 19. Glass is applied to whole windows
+
+19. Glass is applied to whole windows, which is simultaneously less faithful to Windows 7 than frame-only glass and about eleven times the blur cost, so the 56 M cap and the degradation machinery exist to manage a self-inflicted bill.
 
 - Severity: **minor** (confidence high)
 - Raised against: `hybrid-guest`
@@ -568,7 +606,9 @@ Net: a real, sourced, locally fixable M5 defect with an unreproducible illustrat
 
 Evidence: https://github.com/MicrosoftDocs/win32/blob/51c9b7cc54ef393b6406c8320a7840fdd88209d5/desktop-src/uxguide/win-window-frames.md
 
-## 20. The clipboard is a single untyped byte blob and there is no drag-and-drop at all, so the two gestures that make a set of windows feel like one OS cannot be expressed.
+## 20. An untyped clipboard, and no drag-and-drop at all
+
+20. The clipboard is a single untyped byte blob and there is no drag-and-drop at all, so the two gestures that make a set of windows feel like one OS cannot be expressed.
 
 - Severity: **minor** (confidence high)  —  **applies to every design**
 - Raised against: `hybrid-guest`
@@ -592,7 +632,9 @@ APPLIES TO ALL DESIGNS: yes. All four designs in /Users/chafyni/claude/web-os/de
 
 Evidence: https://w3c.github.io/clipboard-apis/#mandatory-data-types-x
 
-## 21. The 2200 ms DRAINING quarantine is allowed to hold the window on screen, and M9's own proof is written with a 2300 ms acceptance budget, so a check that passes is indistinguishable from a UI that lies to the user for 2.2 seconds.
+## 21. The DRAINING quarantine may hold the window on screen
+
+21. The 2200 ms DRAINING quarantine is allowed to hold the window on screen, and M9's own proof is written with a 2300 ms acceptance budget, so a check that passes is indistinguishable from a UI that lies to the user for 2.2 seconds.
 
 - Severity: **minor** (confidence high)
 - Raised against: `minimal-kernel`
@@ -624,7 +666,9 @@ Keep as a minor spec-precision item: pin teardown to the terminate() call with a
 
 Evidence: https://raw.githubusercontent.com/MicrosoftDocs/win32/51c9b7cc54ef393b6406c8320a7840fdd88209d5/desktop-src/uxguide/vis-animations.md
 
-## 22. The claim that check.py "ports almost unchanged" is an unexamined rewrite: all 82 of its checks assert window, menu, dialog and taskbar geometry, and M7 schedules the port for day 26 — before Narrowgate has any DOM at all.
+## 22. The claim that `check.py` ports almost unchanged
+
+22. The claim that check.py "ports almost unchanged" is an unexamined rewrite: all 82 of its checks assert window, menu, dialog and taskbar geometry, and M7 schedules the port for day 26 — before Narrowgate has any DOM at all.
 
 - Severity: **minor** (confidence high)
 - Raised against: `minimal-kernel`
@@ -652,7 +696,9 @@ SEVERITY. Nothing architectural collapses: no measured fact is contradicted, and
 
 Evidence: https://github.com/ (no remote; webxp is a local-only git repo, pinned at commit 7eb24f25955cf6e3596642b470ce509ada6d8154, 2026-11-11T17:08:06-05:00 — /Users/chafyni/claude/webxp/scripts/check.py lines 11576-11600, 11724-11731, 11915-11942)
 
-## 23. Aero Snap is absent from the design entirely, and the two Aero behaviours that are specified — one glass recipe for all windows, Peek with no capture mechanism — are respectively wrong for inactive windows and self-defeating against the backdrop-root rule the compositor depends on.
+## 23. Aero Snap is absent, and the two specified behaviours are wrong
+
+23. Aero Snap is absent from the design entirely, and the two Aero behaviours that are specified — one glass recipe for all windows, Peek with no capture mechanism — are respectively wrong for inactive windows and self-defeating against the backdrop-root rule the compositor depends on.
 
 - Severity: **minor** (confidence high)
 - Raised against: `wasi-userland`
@@ -690,7 +736,9 @@ CAVEAT: I could not read "acceptance criterion 6" — no numbered acceptance-cri
 
 Evidence: https://github.com/MicrosoftDocs/sdk-api/blob/656e9656bfaef34dd29cd7ee9e1146aec17e924c/sdk-api-src/content/winuser/nf-winuser-systemparametersinfoa.md
 
-## 24. Both of the plan's arithmetic kill gates are evaluated at M1 against a memory-only VFS, so the per-mutation double `flush()` that M2 introduces — ~520 us against a 5 us write, the exact cost gap-04 forbids — is never timed and the "abandon" decision has already been taken green.
+## 24. Both arithmetic kill gates are evaluated against a memory-only VFS
+
+24. Both of the plan's arithmetic kill gates are evaluated at M1 against a memory-only VFS, so the per-mutation double `flush()` that M2 introduces — ~520 us against a 5 us write, the exact cost gap-04 forbids — is never timed and the "abandon" decision has already been taken green.
 
 - Severity: **minor** (confidence high)
 - Raised against: `wasi-userland`

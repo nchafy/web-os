@@ -1,0 +1,42 @@
+rm -- remove files, and with -r directories.
+
+One `unlink` per operand, or a depth-first walk under `-r`. A directory cannot
+go while it still has children, so the walk removes the leaves first.
+
+
+SYNOPSIS
+
+  rm [-rRf] PATH...
+
+
+OPTIONS
+
+  -r           remove a directory and everything under it
+  -R           the same as -r
+  -f           say nothing about a path that is not there
+
+
+NOTES
+
+`-f` swallows a missing file and nothing else. EACCES and a directory that
+would not empty are still reported, because force is about absence and not
+about silence.
+
+`rm -f` with no operand succeeds and says nothing, which is POSIX's own rule.
+`rm` with no operand is a usage error with exit 2.
+
+A directory without `-r` is refused with `is a directory; use -r` rather than
+as a bare EISDIR.
+
+The walk stops at the first errno under a path and the next operand is still
+attempted. Carrying on under a directory that refused to open is walking a
+tree nobody can see.
+
+
+LIMITS
+
+A tree deeper than 64 levels answers EPERM. A symlink cycle, or a `readdir`
+that answered with `.`, would otherwise recurse until the stack went.
+
+Nothing prompts and there is no `-i`. Nothing here is a wastebasket either:
+the Recycle Bin belongs to `files`, and this program unlinks.

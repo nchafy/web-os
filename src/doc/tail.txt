@@ -1,0 +1,42 @@
+tail -- the last lines of each operand, or of standard input.
+
+Ten lines unless another count is asked for. With no operand it reads standard
+input, and `-` names standard input where a file would go.
+
+
+SYNOPSIS
+
+  tail [-NUM] [-n COUNT] [FILE...]
+
+
+OPTIONS
+
+  -n COUNT     how many lines to print; the default is 10
+  -NUM         the same count written as a digit run, and only
+               as the first argument
+
+
+NOTES
+
+The whole input is read and only COUNT lines are kept, in a ring of that size,
+so the memory this program costs is the lines asked for and not the file.
+
+A last line with no newline is still a line and is still printed.
+
+A multi-byte character may straddle two reads, so the decode is streaming: one
+character cut in half would otherwise print as two replacement marks.
+
+`tail -5` is recognised in first position only, for the reason `head` gives,
+and `-n` wins when both forms are written.
+
+More than one operand announces each file with `==> path <==`.
+
+
+CAVEATS
+
+There is no `-f`. Nothing here watches a file for bytes that have not arrived,
+and a `-f` that read once and exited would be a wrong answer rather than a
+missing one.
+
+There is no `-c`. This program counts lines, and it cannot seek to count them
+from the end -- it reads the input through.

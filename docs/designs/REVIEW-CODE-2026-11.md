@@ -11,11 +11,11 @@ sweep for duplication, dead code and hand-synced constants. 144 findings came ba
 ## How to read a row
 
 Every finding carries an **address** and a **failure scenario**; one without both was sent back
-rather than recorded. The **verdict** is mine, not the critic's:
+rather than recorded. The **verdict** is the reviewer's, not the critic's:
 
-- **CONFIRMED** — I reproduced it, or read the cited lines and the claim holds. The evidence is
+- **CONFIRMED** — the reviewer reproduced it, or read the cited lines and the claim holds. The evidence is
   named in the row.
-- **REPORTED** — the critic gave an address and a scenario and I have not independently
+- **REPORTED** — the critic gave an address and a scenario and the reviewer has not independently
   reproduced it. A REPORTED row is a lead, not a fact. Several will be wrong.
 - **REJECTED** — checked and the claim does not hold.
 
@@ -102,7 +102,9 @@ at both fresh-volume sites, and `src/kernel/tmpfs.mjs` already did.
 129/129 host tests, 42/42 edge assertions, 10,000 torn journals with 0 crashes and 0 silent
 acceptances, and the `--no-crc` control still finding 2,767.
 
-### C4. Five subprocess exit statuses were discarded, so the fs gate could report clean over an interpreter that failed
+### C4. Five discarded subprocess exit statuses
+
+C4. Five subprocess exit statuses were discarded, so the fs gate could report clean over an interpreter that failed
 
 - Severity: **major** (harness honesty)
 - Address: `scripts/fsfuzz.py:382, 392, 402, 412, 425`
@@ -180,7 +182,7 @@ stated rationale breaks silently.
 
 ## OPEN — confirmed, not fixed
 
-Each of these I verified at its address. None is fixed, and the reason is the same for all of
+The reviewer verified each of these at its address. None is fixed, and the reason is the same for all of
 them: **they change kernel behaviour that only the browser suite can validate, and the fix is a
 judgement about semantics rather than a mechanical correction.** They are recorded here with the
 evidence so the next session starts from the finding and not from the hunt.
@@ -380,7 +382,7 @@ list is the shape that would have caught it.
 
 ## OPEN — reported, not independently verified
 
-These came with addresses and scenarios. I have not reproduced them. Ordered by the severity the
+These came with addresses and scenarios. The reviewer has not reproduced them. Ordered by the severity the
 critic assigned. **A row here is a lead.**
 
 ### The kernel's devices and exec

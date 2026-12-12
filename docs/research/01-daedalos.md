@@ -1,4 +1,6 @@
-# daedalOS (DustinBrett/daedalOS) — process model, VFS, emulator integration, OS-feel mechanisms, and what is absent. Source read at pinned commit ed9c7a54cc50a6e9125333743164830ad56779a5 (2026-10-21), local clone at /tmp/daedalos-research/repo.
+# daedalOS — process model, VFS, emulator integration, and what is absent
+
+daedalOS (DustinBrett/daedalOS) — process model, VFS, emulator integration, OS-feel mechanisms, and what is absent. Source read at pinned commit ed9c7a54cc50a6e9125333743164830ad56779a5 (2026-10-21), local clone at /tmp/daedalos-research/repo.
 
 ## Summary
 
@@ -6,127 +8,169 @@ daedalOS is a very high-fidelity desktop shell with no kernel. A "process" is a 
 
 ## Findings
 
-### A daedalOS "process" is a plain record whose identity is a React component: `Process` is `ProcessArguments & ProcessElements & { Component: React.ComponentType<ComponentProcessProps>; icon; title; minimized?; maximized?; closing?; singleton?; hasWindow?; ... }`, and `Processes = Record<string, Process>`. There is no worker, no realm, no message port in the type.
+### A "process" is a React component reference
+
+A daedalOS "process" is a plain record whose identity is a React component: `Process` is `ProcessArguments & ProcessElements & { Component: React.ComponentType<ComponentProcessProps>; icon; title; minimized?; maximized?; closing?; singleton?; hasWindow?; ... }`, and `Processes = Record<string, Process>`. There is no worker, no realm, no message port in the type.
 
 - Evidence: https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/contexts/process/types.ts
 - Confidence: verified
 - Why it matters: Confirms the reference implementation does NOT solve the kernel-boundary problem. If you copy daedalOS's process model you inherit webxp's failure: nothing is isolated, and "kill" means unmounting a React subtree.
 
-### All processes render into one React tree in one realm: `AppsLoader` subscribes to the whole process map and renders `<RenderComponent Component={Component} id={id}/>` for each non-closing entry; `RenderComponent` wraps it in an `ErrorBoundary` and optionally a `Window`. The error boundary is the entire fault-isolation story — a crash shows `ComponentError` instead of taking the desktop down, but a runaway loop or memory leak is not contained.
+### Every process renders into one React tree in one realm
+
+All processes render into one React tree in one realm: `AppsLoader` subscribes to the whole process map and renders `<RenderComponent Component={Component} id={id}/>` for each non-closing entry; `RenderComponent` wraps it in an `ErrorBoundary` and optionally a `Window`. The error boundary is the entire fault-isolation story — a crash shows `ComponentError` instead of taking the desktop down, but a runaway loop or memory leak is not contained.
 
 - Evidence: https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/components/system/Apps/AppsLoader.tsx
 - Confidence: verified
 - Why it matters: An error boundary per app is cheap and worth copying, but it is not isolation. Anything stronger (worker, iframe, origin) has to be designed in at the registry level, not retrofitted per app.
 
-### The process registry is a single static object literal, `contexts/process/directory.ts`: 33 entries (BoxedWine, Browser, Chess, ClassiCube, DevTools, DXBall, Emulator, FileExplorer, IRC, JSDOS, Marked, Messenger, MonacoEditor, OpenType, OpenWith, Paint, PDF, Photos, Properties, Quake3, Ruffle, Run, ScreenSaver, SpaceCadet, StableDiffusion, Terminal, Tic80, TinyMCE, Transfer, V86, VideoPlayer, Vim, Webamp). Each entry declares `Component: dynamic(() => import(...))` plus declarative metadata: `defaultSize`, `backgroundColor`, `singleton`, `lockAspectRatio`, `libs` (script/CSS URLs under /Program Files), `dependantLibs` (wasm/data to preload).
+### The process registry is one static object literal
+
+The process registry is a single static object literal, `contexts/process/directory.ts`: 33 entries (BoxedWine, Browser, Chess, ClassiCube, DevTools, DXBall, Emulator, FileExplorer, IRC, JSDOS, Marked, Messenger, MonacoEditor, OpenType, OpenWith, Paint, PDF, Photos, Properties, Quake3, Ruffle, Run, ScreenSaver, SpaceCadet, StableDiffusion, Terminal, Tic80, TinyMCE, Transfer, V86, VideoPlayer, Vim, Webamp). Each entry declares `Component: dynamic(() => import(...))` plus declarative metadata: `defaultSize`, `backgroundColor`, `singleton`, `lockAspectRatio`, `libs` (script/CSS URLs under /Program Files), `dependantLibs` (wasm/data to preload).
 
 - Evidence: https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/contexts/process/directory.ts
 - Confidence: verified
 - Why it matters: This is the piece worth stealing wholesale: a declarative app manifest separated from the app's code, with code-splitting as the only link. It is the right shape for a registry even if the thing it points at should be a worker/iframe entrypoint instead of a component.
 
-### PIDs are structured strings, not numbers: `createPid` builds `${processId}__${url}` and appends `__${instance}` on collision (`PROCESS_DELIMITER = "__"`). `singleton: true` makes `open()` find any pid starting with `Name__` and just swap its `url` instead of spawning.
+### A PID is a structured string, not a number
+
+PIDs are structured strings, not numbers: `createPid` builds `${processId}__${url}` and appends `__${instance}` on collision (`PROCESS_DELIMITER = "__"`). `singleton: true` makes `open()` find any pid starting with `Name__` and just swap its `url` instead of spawning.
 
 - Evidence: https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/contexts/process/functions.ts
 - Confidence: verified
 - Why it matters: Pid-encodes-argv means a pid is a cache key, so session geometry, singleton routing and dedupe all fall out for free — but it also means a pid is not opaque and cannot be reassigned, and two instances of the same file are impossible to distinguish without the instance suffix.
 
-### The only isolation primitive in the codebase is `hooks/useIsolatedContentWindow.ts`: it creates an `<iframe>` with no `sandbox` attribute, writes `<!DOCTYPE html><head/><body/>` into it with `document.write`, and returns the same-origin `contentWindow`. Used by exactly 5 apps: Emulator (EmulatorJS), ClassiCube, Quake3, SpaceCadet, Tic80. It forwards click/focus/blur to `setForegroundId` and dragover/drop to the host file-drop handler.
+### The only isolation primitive is a same-origin iframe
+
+The only isolation primitive in the codebase is `hooks/useIsolatedContentWindow.ts`: it creates an `<iframe>` with no `sandbox` attribute, writes `<!DOCTYPE html><head/><body/>` into it with `document.write`, and returns the same-origin `contentWindow`. Used by exactly 5 apps: Emulator (EmulatorJS), ClassiCube, Quake3, SpaceCadet, Tic80. It forwards click/focus/blur to `setForegroundId` and dragover/drop to the host file-drop handler.
 
 - Evidence: https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/hooks/useIsolatedContentWindow.ts
 - Confidence: verified
 - Why it matters: A same-origin, un-sandboxed iframe is a fresh global namespace, not a security or resource boundary — the child can reach `parent.*` freely. Copy it for Emscripten apps that fight over `window.Module`; do not describe it to yourself as a sandbox.
 
-### The price of no isolation is paid explicitly in `utils/globals.ts`. `shareGlobal(key, callees, timeout)` replaces `window[key]` with a getter that calls `new Error()` and regex-matches the resulting `.stack` against registered callee names to decide which app's value to return; `MonacoEditor` uses it for the AMD `define` global with a 2.5 s window (`shareGlobal("define", "MonacoEditor", 2.5 * MILLISECONDS_IN_SECOND)`). `cleanUpGlobals(globals)` `delete`s a hand-maintained list of global names after JSDOS (`["__core-js_shared__", "compiled", "core", "emulatorsUi", "exports", "WDOSBOX", "worker"]`) and DX-Ball close.
+### The price of no isolation is paid in `utils/globals.ts`
+
+The price of no isolation is paid explicitly in `utils/globals.ts`. `shareGlobal(key, callees, timeout)` replaces `window[key]` with a getter that calls `new Error()` and regex-matches the resulting `.stack` against registered callee names to decide which app's value to return; `MonacoEditor` uses it for the AMD `define` global with a 2.5 s window (`shareGlobal("define", "MonacoEditor", 2.5 * MILLISECONDS_IN_SECOND)`). `cleanUpGlobals(globals)` `delete`s a hand-maintained list of global names after JSDOS (`["__core-js_shared__", "compiled", "core", "emulatorsUi", "exports", "WDOSBOX", "worker"]`) and DX-Ball close.
 
 - Evidence: https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/utils/globals.ts
 - Confidence: verified
 - Why it matters: This is the most decision-relevant artifact in the repo: stack-sniffing to route a global is what "no process boundary" actually costs once you have 30 third-party runtimes. One realm per foreign runtime removes this entire file.
 
-### Program loading is script-tag injection, not a loader: `loadFiles(libs)` sequentially calls `loadScript`/`loadStyle`, which create `<script src>` / `<link rel=stylesheet>` in `contentWindow.document.head` (defaulting to the top window), dedupe by matching an existing `document.scripts` src, and resolve on `load`. Nothing is removed when the process closes.
+### Program loading is script-tag injection
+
+Program loading is script-tag injection, not a loader: `loadFiles(libs)` sequentially calls `loadScript`/`loadStyle`, which create `<script src>` / `<link rel=stylesheet>` in `contentWindow.document.head` (defaulting to the top window), dedupe by matching an existing `document.scripts` src, and resolve on `load`. Nothing is removed when the process closes.
 
 - Evidence: https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/utils/functions.ts
 - Confidence: verified
 - Why it matters: "Launching" an app leaks its code and globals into the document for the lifetime of the page. Any teardown story (close, kill, restart) has to live somewhere other than the DOM, which is exactly what a realm or worker gives you.
 
-### The filesystem is BrowserFS, configured once as `MountableFileSystem` with `"/"` = `OverlayFS{ readable: HTTPRequest(index: fs9pToBfs()), writable: IndexedDB }`, falling back to `InMemory` as the writable layer when IndexedDB is unavailable (`FileSystemConfig(writeToMemory)`); `supportsIndexedDB()` decides.
+### The filesystem is BrowserFS over an IndexedDB overlay
+
+The filesystem is BrowserFS, configured once as `MountableFileSystem` with `"/"` = `OverlayFS{ readable: HTTPRequest(index: fs9pToBfs()), writable: IndexedDB }`, falling back to `InMemory` as the writable layer when IndexedDB is unavailable (`FileSystemConfig(writeToMemory)`); `supportsIndexedDB()` decides.
 
 - Evidence: https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/contexts/fileSystem/FileSystemConfig.ts
 - Confidence: verified
 - Why it matters: Read-only HTTP base tree + copy-on-write IndexedDB overlay is the cheapest credible POSIX-ish VFS on the web: shipping content costs nothing at runtime, user writes are small deltas, and reset = drop one IndexedDB database.
 
-### The read-only base tree is a build artifact, not a runtime crawl: `yarn build:fs:public` runs `scripts/fs2json.js` to emit `public/.index/fs.9p.json`, which `contexts/fileSystem/core.ts` imports as a static JSON module (`import index from "public/.index/fs.9p.json"`). The v4 format is `[name, mtime, size, children|target]`; `fs9pToBfs()` flattens it for BrowserFS's HTTPRequest backend, and `get9pSize`/`get9pModifiedTime` serve `stat()` from it with a memo cache when the backend returns size -1.
+### The read-only base tree is a build artifact
+
+The read-only base tree is a build artifact, not a runtime crawl: `yarn build:fs:public` runs `scripts/fs2json.js` to emit `public/.index/fs.9p.json`, which `contexts/fileSystem/core.ts` imports as a static JSON module (`import index from "public/.index/fs.9p.json"`). The v4 format is `[name, mtime, size, children|target]`; `fs9pToBfs()` flattens it for BrowserFS's HTTPRequest backend, and `get9pSize`/`get9pModifiedTime` serve `stat()` from it with a memo cache when the backend returns size -1.
 
 - Evidence: https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/contexts/fileSystem/core.ts
 - Confidence: verified
 - Why it matters: stat metadata for the whole shipped tree is compiled into the bundle, so directory listings and file sizes need zero round-trips — but the index is bundle weight and the tree is immutable per deploy.
 
-### Apps do not import the FS library; they call `useFileSystemActions()` (26 files under components/apps do). That hook exposes a promise-wrapped POSIX-ish surface — `exists, lstat, stat, readdir, readFile, writeFile, mkdir, rename, rmdir, unlink` plus `createPath, deletePath, mkdirRecursive, mapFs, unMapFs, mountFs, unMountFs, mountEmscriptenFs, mountHttpRequestFs, addFsWatcher, updateFolder, copyEntries/moveEntries` — over BrowserFS. Only `components/apps/Terminal/processGit.ts` and `utils/search.ts` touch browserfs directly. There is no path scoping, no per-app capability, and no permission check anywhere in the surface.
+### Apps reach the filesystem through a React hook
+
+Apps do not import the FS library; they call `useFileSystemActions()` (26 files under components/apps do). That hook exposes a promise-wrapped POSIX-ish surface — `exists, lstat, stat, readdir, readFile, writeFile, mkdir, rename, rmdir, unlink` plus `createPath, deletePath, mkdirRecursive, mapFs, unMapFs, mountFs, unMountFs, mountEmscriptenFs, mountHttpRequestFs, addFsWatcher, updateFolder, copyEntries/moveEntries` — over BrowserFS. Only `components/apps/Terminal/processGit.ts` and `utils/search.ts` touch browserfs directly. There is no path scoping, no per-app capability, and no permission check anywhere in the surface.
 
 - Evidence: https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/contexts/fileSystem/useFileSystemContextState.ts
 - Confidence: verified
 - Why it matters: Indirection without a boundary: the API shape is already syscall-like and could be dropped onto a MessagePort unchanged, which is the cheapest path from "ambient hook" to "real syscall". But as written any component can write any path, so there is nothing to restrict a hostile or buggy app to.
 
-### Five mount sources are wired into the one VFS: `.zip`/`.iso` files mounted as directories via BrowserFS `ZipFS`/`IsoFS` (`mountFs`, `MOUNTABLE_EXTENSIONS`); host directories via the File System Access API (`window.showDirectoryPicker({mode:"readwrite", startIn:"desktop"})`, handles persisted in an `idb` keyval store under `FS_HANDLES` and re-permissioned with `handle.requestPermission()`); OPFS via `navigator.storage.getDirectory()` for the reserved path `/OPFS`; remote 9p indexes via `mountHttpRequestFs(mountPoint, url)`; and a guest emulator's Emscripten FS via `mountEmscriptenFs(FS)`.
+### Five mount sources are wired into the one VFS
+
+Five mount sources are wired into the one VFS: `.zip`/`.iso` files mounted as directories via BrowserFS `ZipFS`/`IsoFS` (`mountFs`, `MOUNTABLE_EXTENSIONS`); host directories via the File System Access API (`window.showDirectoryPicker({mode:"readwrite", startIn:"desktop"})`, handles persisted in an `idb` keyval store under `FS_HANDLES` and re-permissioned with `handle.requestPermission()`); OPFS via `navigator.storage.getDirectory()` for the reserved path `/OPFS`; remote 9p indexes via `mountHttpRequestFs(mountPoint, url)`; and a guest emulator's Emscripten FS via `mountEmscriptenFs(FS)`.
 
 - Evidence: https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/contexts/fileSystem/useFileSystemContextState.ts
 - Confidence: verified
 - Why it matters: One mount table absorbing archives, host dirs, OPFS, remote trees and guest runtimes is the strongest architectural idea in the project, and it is the thing that makes the shell feel like an OS rather than a file picker.
 
-### Emulator FS bridging is generic and two-way-visible: `useEmscriptenMount` wraps `mountEmscriptenFs`, mounting the guest's Emscripten `FS` at `/<name>` in the host VFS (name defaults to the Emscripten IDB db+store name, else `JSDOS_<bundle>` / `EmulatorJs_<game>`), calls `updateFolder("/", name)` so the UI shows it, and unmounts on unmount via `unMapFs(path, true)`.
+### Emulator FS bridging is generic and two-way-visible
+
+Emulator FS bridging is generic and two-way-visible: `useEmscriptenMount` wraps `mountEmscriptenFs`, mounting the guest's Emscripten `FS` at `/<name>` in the host VFS (name defaults to the Emscripten IDB db+store name, else `JSDOS_<bundle>` / `EmulatorJs_<game>`), calls `updateFolder("/", name)` so the UI shows it, and unmounts on unmount via `unMapFs(path, true)`.
 
 - Evidence: https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/components/system/Files/FileManager/useEmscriptenMount.ts
 - Confidence: verified
 - Why it matters: This is the closest thing in the reference set to a foreign runtime participating in the host filesystem. It is ~40 lines and reusable for any Emscripten-based guest, which is most of the emulator ecosystem.
 
-### v86 is a bespoke window component, not a process abstraction: `useV86` injects `/Program Files/Virtual x86/*` scripts via `libs`, reads the picked disk image out of the VFS into a blob URL, sizes RAM from `navigator.deviceMemory` (`min(deviceMemory||0.25, 8) * 128MB`, VGA `* 8MB`), news up the global `window.V86Starter`, and crucially hands the guest the host's 9p index as its filesystem: `filesystem = { basefs: blob(JSON.stringify(fs9pV4ToV3())), baseurl: window.location.origin }`. On close it calls `save_state()`, screenshots the canvas (or `html-to-image` in text mode) and writes `<image>.bin.save` into the VFS via `createSnapshot`. Keyboard focus is multiplexed by hand: `keyboard_set_status(foregroundId === id && !minimized)`.
+### v86 is a bespoke window component, not a process
+
+v86 is a bespoke window component, not a process abstraction: `useV86` injects `/Program Files/Virtual x86/*` scripts via `libs`, reads the picked disk image out of the VFS into a blob URL, sizes RAM from `navigator.deviceMemory` (`min(deviceMemory||0.25, 8) * 128MB`, VGA `* 8MB`), news up the global `window.V86Starter`, and crucially hands the guest the host's 9p index as its filesystem: `filesystem = { basefs: blob(JSON.stringify(fs9pV4ToV3())), baseurl: window.location.origin }`. On close it calls `save_state()`, screenshots the canvas (or `html-to-image` in text mode) and writes `<image>.bin.save` into the VFS via `createSnapshot`. Keyboard focus is multiplexed by hand: `keyboard_set_status(foregroundId === id && !minimized)`.
 
 - Evidence: https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/components/apps/V86/useV86.ts
 - Confidence: verified
 - Why it matters: The guest Linux and the web OS share one file tree because the same build-time 9p index serves both (v4 is converted to v86's v3 shape by `fs9pV4ToV3`). That is a real integration, and it is also why the index format is load-bearing rather than incidental.
 
-### The three emulator integrations use three different host mechanisms, all hand-written per app. js-dos runs DOSBox in a worker (`dosOptions = { emulatorFunction: "dosWorker" }`) and detects guest exit by string-matching emulator log messages (`eventType.startsWith("[LOG_EXEC]")` then checking the parsed command is `EXIT`) to call `closeWithTransition(id)`. EmulatorJS is configured by assigning `EJS_*` globals onto the iframe's `contentWindow`, with `withWindowConstructor` reassigning each callback's `.constructor` to the iframe's `Function` so cross-realm checks pass. Ruffle is appended straight into the main document (`window.RufflePlayer.newest().createPlayer()`, `allowScriptAccess: false`) with no iframe at all.
+### Three emulator integrations use three host mechanisms
+
+The three emulator integrations use three different host mechanisms, all hand-written per app. js-dos runs DOSBox in a worker (`dosOptions = { emulatorFunction: "dosWorker" }`) and detects guest exit by string-matching emulator log messages (`eventType.startsWith("[LOG_EXEC]")` then checking the parsed command is `EXIT`) to call `closeWithTransition(id)`. EmulatorJS is configured by assigning `EJS_*` globals onto the iframe's `contentWindow`, with `withWindowConstructor` reassigning each callback's `.constructor` to the iframe's `Function` so cross-realm checks pass. Ruffle is appended straight into the main document (`window.RufflePlayer.newest().createPlayer()`, `allowScriptAccess: false`) with no iframe at all.
 
 - Evidence: https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/components/apps/JSDOS/useJSDOS.ts
 - Confidence: verified
 - Why it matters: There is no "foreign runtime" contract to reuse — each guest gets bespoke lifecycle, exit detection and save-state code. A web OS that intends to host several runtimes should define that contract once (spawn, stdin/out, exit code, snapshot) rather than per emulator.
 
-### File association is a static table plus an ordered candidate list: `components/system/Files/FileEntry/extensions.ts` maps each extension to `{ process: string[], icon?, type?, command? }` (e.g. `.iso` -> `["V86"]`, ROM extensions -> `["Emulator"]`, `.swf` -> `["Ruffle"]`, markdown -> Marked + text editors); `getProcessByFileExtension` returns the first entry and the rest populate Open With. Shortcuts are literal Windows `.url` INI files parsed and written with the `ini` package, where `BaseURL` holds the pid, `URL` the target and `IconFile` the icon (`getShortcutInfo` / `createShortcut`).
+### File association is a static table plus a candidate list
+
+File association is a static table plus an ordered candidate list: `components/system/Files/FileEntry/extensions.ts` maps each extension to `{ process: string[], icon?, type?, command? }` (e.g. `.iso` -> `["V86"]`, ROM extensions -> `["Emulator"]`, `.swf` -> `["Ruffle"]`, markdown -> Marked + text editors); `getProcessByFileExtension` returns the first entry and the rest populate Open With. Shortcuts are literal Windows `.url` INI files parsed and written with the `ini` package, where `BaseURL` holds the pid, `URL` the target and `IconFile` the icon (`getShortcutInfo` / `createShortcut`).
 
 - Evidence: https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/components/system/Files/FileEntry/extensions.ts
 - Confidence: verified
 - Why it matters: Associations as data (extension -> ordered pid list) and shortcuts as real files in the VFS are both cheap, and both are why the desktop behaves like a shell rather than a launcher. The `.url` choice means shortcuts survive export/import and are user-editable text.
 
-### Host-OS integration rests on four standard APIs, each used directly: drag-in via `dataTransfer.items` + `item.webkitGetAsEntry()` (with an internal `application/json` payload for intra-OS drags); paste-in via a document-level `paste` listener reading `event.clipboardData.files` gated on `foregroundId`; copy-out via `navigator.clipboard.write([new ClipboardItem({...})])`, with `image/jpeg` rewritten to `image/png` because Chromium refuses jpeg writes; and host directory mapping via File System Access handles persisted in IndexedDB.
+### Host-OS integration rests on four standard APIs
+
+Host-OS integration rests on four standard APIs, each used directly: drag-in via `dataTransfer.items` + `item.webkitGetAsEntry()` (with an internal `application/json` payload for intra-OS drags); paste-in via a document-level `paste` listener reading `event.clipboardData.files` gated on `foregroundId`; copy-out via `navigator.clipboard.write([new ClipboardItem({...})])`, with `image/jpeg` rewritten to `image/png` because Chromium refuses jpeg writes; and host directory mapping via File System Access handles persisted in IndexedDB.
 
 - Evidence: https://developer.mozilla.org/en-US/docs/Web/API/DataTransferItem/webkitGetAsEntry
 - Confidence: verified
 - Why it matters: The OS feeling comes from host-boundary crossings, not from the Aero chrome. All four are main-thread, document-level APIs, so whatever isolation model you choose must leave a path for the shell to receive a drop/paste and hand the bytes to an isolated app.
 
-### Session state lives in the VFS, not in localStorage: it is written to `/session.json` (`SESSION_FILE`) inside BrowserFS on an idle callback and read back on boot, with `public/session.json` (`{}` in the repo) as the shipped default. `SessionData` persists `windowStates` (per-pid position/size/maximized/columns), `iconPositions`, `sortOrders`, `views`, `themeName`, `wallpaperImage`/`wallpaperFit`, `cursor`, `closeEffect`, `clockSource`, `recentFiles`, `runHistory`, `aiEnabled` — and NOT the set of running processes.
+### Session state lives in the VFS, not in localStorage
+
+Session state lives in the VFS, not in localStorage: it is written to `/session.json` (`SESSION_FILE`) inside BrowserFS on an idle callback and read back on boot, with `public/session.json` (`{}` in the repo) as the shipped default. `SessionData` persists `windowStates` (per-pid position/size/maximized/columns), `iconPositions`, `sortOrders`, `views`, `themeName`, `wallpaperImage`/`wallpaperFit`, `cursor`, `closeEffect`, `clockSource`, `recentFiles`, `runHistory`, `aiEnabled` — and NOT the set of running processes.
 
 - Evidence: https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/contexts/session/types.ts
 - Confidence: verified
-- Why it matters: Window geometry keyed by pid is what makes reopening an app feel like restoring it, and putting session in the VFS means it is exportable/resettable like any file. But there is no session restore of processes: reload gives an empty desktop, so daedalOS has no answer for "my work was open".
+- Why it matters: Window geometry keyed by pid is what makes reopening an app feel like restoring it, and putting session in the VFS means it is exportable/resettable like any file. But there is no session restore of processes: reload gives an empty desktop, so daedalOS has no answer for "the work that was open".
 
-### There is no scheduler and no suspension. Minimizing keeps the component mounted and running; `Window` only sets `aria-hidden`/`inert` and runs a motion transition toward the taskbar entry, and `AppsLoader` keeps rendering every non-closing process. Backgrounded apps keep their timers, workers and emulators live, throttled only by the browser.
+### There is no scheduler and no suspension
+
+There is no scheduler and no suspension. Minimizing keeps the component mounted and running; `Window` only sets `aria-hidden`/`inert` and runs a motion transition toward the taskbar entry, and `AppsLoader` keeps rendering every non-closing process. Backgrounded apps keep their timers, workers and emulators live, throttled only by the browser.
 
 - Evidence: https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/components/system/Window/index.tsx
 - Confidence: verified
 - Why it matters: "Backgroundable" in daedalOS means "still running, just invisible". Real backgrounding (freeze, deprioritize, evict and restore from state) needs the state to be addressable outside the component, which this model forbids.
 
-### IPC is mutation of the shared process record. Apps publish function handles into their own process entry via `argument(id, "play", fn)` / `argument(id, "pause", fn)` and flags like `paused`, `muted`; the taskbar's `PeekWindow` reads `const { minimized, pause, paused, play, title } = useProcess(id)` and calls them. There is no `SharedWorker`, `MessageChannel`, `BroadcastChannel`, `navigator.locks` or signal mechanism anywhere in components/contexts/hooks/utils.
+### IPC is mutation of the shared process record
+
+IPC is mutation of the shared process record. Apps publish function handles into their own process entry via `argument(id, "play", fn)` / `argument(id, "pause", fn)` and flags like `paused`, `muted`; the taskbar's `PeekWindow` reads `const { minimized, pause, paused, play, title } = useProcess(id)` and calls them. There is no `SharedWorker`, `MessageChannel`, `BroadcastChannel`, `navigator.locks` or signal mechanism anywhere in components/contexts/hooks/utils.
 
 - Evidence: https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/contexts/process/useProcessContextState.ts
 - Confidence: verified
 - Why it matters: Storing live closures and DOM elements (`componentWindow`, `peekElement`, `taskbarEntry`) in the process table is why taskbar thumbnails and media controls work — and why the table can never be serialized, moved across a realm, or restored. It is the exact coupling that blocks a kernel boundary later.
 
-### The shell is a 1325-line React hook with one `switch` over ~81 `case` labels (`useCommandInterpreter`), running every builtin in the host realm with direct access to `useFileSystemActions`, `useProcessesActions`, `processDirectory` and `rootFs`. Foreign runtimes are embedded inside that same component: WASI binaries via `wasi-js` (`loadWapm.ts`, browser bindings, `lowerI64Imports`), JavaScript via `quickjs-emscripten` (`js.ts`), plus Python and `isomorphic-git`.
+### The shell is one React hook around a giant switch
+
+The shell is a 1325-line React hook with one `switch` over ~81 `case` labels (`useCommandInterpreter`), running every builtin in the host realm with direct access to `useFileSystemActions`, `useProcessesActions`, `processDirectory` and `rootFs`. Foreign runtimes are embedded inside that same component: WASI binaries via `wasi-js` (`loadWapm.ts`, browser bindings, `lowerI64Imports`), JavaScript via `quickjs-emscripten` (`js.ts`), plus Python and `isomorphic-git`.
 
 - Evidence: https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/components/apps/Terminal/useCommandInterpreter.ts
 - Confidence: verified
 - Why it matters: Commands are not processes: you cannot pipe, background, or kill them, and `ps` cannot see them. If the shell is meant to be the user-facing proof that a runtime exists, it has to spawn through the same mechanism apps do.
 
-### Licence is MIT (`LICENSE`, "Copyright (c) 2025 Dustin Brett"; `"license": "MIT"` in package.json). Framework coupling is deep: React 19.3 + Next 16.3 with `output: "export"` and `reactCompiler: true`, styled-components 6.5 for all chrome, `react-rnd` for window drag/resize, `motion` for transitions, and ~62k lines of TS/TSX across components/contexts/hooks/utils/pages/styles.
+### Licence is MIT, and framework coupling is deep
+
+Licence is MIT (`LICENSE`, "Copyright (c) 2025 Dustin Brett"; `"license": "MIT"` in package.json). Framework coupling is deep: React 19.3 + Next 16.3 with `output: "export"` and `reactCompiler: true`, styled-components 6.5 for all chrome, `react-rnd` for window drag/resize, `motion` for transitions, and ~62k lines of TS/TSX across components/contexts/hooks/utils/pages/styles.
 
 - Evidence: https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/package.json
 - Confidence: verified
@@ -138,7 +182,9 @@ daedalOS is a very high-fidelity desktop shell with no kernel. A "process" is a 
 - Confidence: verified
 - Why it matters: A full desktop shell with 33 apps boots on ~360 KB gz because everything heavy is behind the registry's `libs`/`dynamic`. The lazy-load discipline, not the framework choice, is what keeps it viable.
 
-### Shipped payload in the repo is 306 MB under `public/`, of which 244 MB is `public/Program Files` (emulator cores, BIOSes, wasm, game data) and 62 MB `public/System`; the BrowserFS runtime itself is two checked-in minified bundles, `public/System/BrowserFS/browserfs.min.js` (110 KB) and `extrafs.min.js` (124 KB, containing the FileSystemAccess, Emscripten, IsoFS and ZipFS backends). `vendor/browserfs.tgz` is a 34 KB types-only package (`browserfs` 2.0.0, MIT) carrying just `.d.ts` files.
+### The shipped payload in the repo, and the BrowserFS runtime
+
+Shipped payload in the repo is 306 MB under `public/`, of which 244 MB is `public/Program Files` (emulator cores, BIOSes, wasm, game data) and 62 MB `public/System`; the BrowserFS runtime itself is two checked-in minified bundles, `public/System/BrowserFS/browserfs.min.js` (110 KB) and `extrafs.min.js` (124 KB, containing the FileSystemAccess, Emscripten, IsoFS and ZipFS backends). `vendor/browserfs.tgz` is a 34 KB types-only package (`browserfs` 2.0.0, MIT) carrying just `.d.ts` files.
 
 - Evidence: https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/public/CREDITS.md
 - Confidence: verified
@@ -156,13 +202,17 @@ daedalOS is a very high-fidelity desktop shell with no kernel. A "process" is a 
 - Confidence: verified
 - Why it matters: The most-cited "web OS" demo does not register itself with the host OS at all. If you want double-clicking a file on Windows to open your web OS, that is unexplored ground here and you will be writing the manifest `file_handlers` + `launchQueue` path yourself.
 
-### Wallpapers are the one subsystem that genuinely runs off the main thread: `useWallpaper` checks `hasOffscreenCanvasSupport()`, transfers an `OffscreenCanvas` to a per-wallpaper dedicated worker (`Galaxy/wallpaper.worker.ts`, `hexells`, `vantaWaves`, `ShaderToy/CoastalLandscape`) and posts desktop rects on resize. The same pattern is used for the clock (`Clock/clock.worker.ts`), the AI chat (`AI/ai.worker.ts` with `@mlc-ai/web-llm`) and the Stockfish engine.
+### Wallpapers are the one subsystem off the main thread
+
+Wallpapers are the one subsystem that genuinely runs off the main thread: `useWallpaper` checks `hasOffscreenCanvasSupport()`, transfers an `OffscreenCanvas` to a per-wallpaper dedicated worker (`Galaxy/wallpaper.worker.ts`, `hexells`, `vantaWaves`, `ShaderToy/CoastalLandscape`) and posts desktop rects on resize. The same pattern is used for the clock (`Clock/clock.worker.ts`), the AI chat (`AI/ai.worker.ts` with `@mlc-ai/web-llm`) and the Stockfish engine.
 
 - Evidence: https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/components/system/Desktop/Wallpapers/useWallpaper.ts
 - Confidence: verified
 - Why it matters: The project already knows how to run work in a worker with a transferred canvas — it just never applies it to apps. That is the proof-of-concept for a worker-hosted app with an OffscreenCanvas surface, which is the obvious route to a real process boundary for graphical apps.
 
-### There is no permissions or accounts model. The only `requestPermission` in the tree is `FileSystemHandle.requestPermission()` for host directory handles; there is no app-level capability, no per-path policy, no notion of a user other than the `/Users/<name>` directory layout, and `resetStorage` (plus `resetStorageAndReload`) wipes the whole writable layer and a hardcoded `KNOWN_IDB_DBS` list of emulator databases.
+### There is no permissions or accounts model
+
+There is no permissions or accounts model. The only `requestPermission` in the tree is `FileSystemHandle.requestPermission()` for host directory handles; there is no app-level capability, no per-path policy, no notion of a user other than the `/Users/<name>` directory layout, and `resetStorage` (plus `resetStorageAndReload`) wipes the whole writable layer and a hardcoded `KNOWN_IDB_DBS` list of emulator databases.
 
 - Evidence: https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/contexts/fileSystem/functions.ts
 - Confidence: verified
@@ -198,10 +248,10 @@ daedalOS is a very high-fidelity desktop shell with no kernel. A "process" is a 
 
 ## Could not determine
 
-- The provenance of the BrowserFS build actually shipped at `public/System/BrowserFS/browserfs.min.js` and `extrafs.min.js`. The source is not in the daedalOS repo, `vendor/browserfs.tgz` contains only `.d.ts` files (browserfs 2.0.0, MIT), upstream jvilk/BrowserFS v1.4.3 has no `FileSystemAccess` backend, and `https://raw.githubusercontent.com/DustinBrett/BrowserFS/master/src/backend/FileSystemAccess.ts` returns 404. I could not locate the fork or confirm the licence terms of the modifications in that build (upstream BrowserFS is MIT; the modifications are unverified).
-- Whether the commit I read (ed9c7a54cc50a6e9125333743164830ad56779a5, 2026-10-21) is the commit deployed at dustinbrett.com. The live build id is 8DffDkjdfxdUuU1StcN1x with `last-modified: Thu, 22 Oct 2026`, which is consistent but not proof, so the bundle-size numbers and the header observation describe the deployment, not necessarily this tree.
-- Runtime memory and CPU cost per app, and whether any browser-level throttling meaningfully reduces the cost of a minimized app. I read the code and did not run the desktop, so "minimized apps keep running" is verified from source but unmeasured in practice.
-- Which of the 33 registry entries actually work on a given browser. `browserslist` targets Chrome/Edge >= 80, Firefox >= 74, Safari >= 13.1, but several mechanisms (File System Access `showDirectoryPicker`, OPFS, `crossOriginIsolated`+SharedArrayBuffer, `navigator.deviceMemory`) are Chromium-only or Chromium-first, and I did not test any browser.
-- Exact gzipped weight of the lazily-loaded per-app chunks and of the `/Program Files` payload each emulator pulls at launch. I measured only the 8 eagerly deferred scripts; per-app cost would require launching each app against the live site.
-- Whether the `e2e/` Playwright suite or `__tests__/` Jest suite assert anything about process lifecycle or filesystem isolation. I listed the files (accessibility, focus, index, keyboard specs) but did not read or run them.
+- The provenance of the BrowserFS build actually shipped at `public/System/BrowserFS/browserfs.min.js` and `extrafs.min.js`. The source is not in the daedalOS repo, `vendor/browserfs.tgz` contains only `.d.ts` files (browserfs 2.0.0, MIT), upstream jvilk/BrowserFS v1.4.3 has no `FileSystemAccess` backend, and `https://raw.githubusercontent.com/DustinBrett/BrowserFS/master/src/backend/FileSystemAccess.ts` returns 404. This survey could not locate the fork or confirm the licence terms of the modifications in that build (upstream BrowserFS is MIT; the modifications are unverified).
+- Whether the commit read here (ed9c7a54cc50a6e9125333743164830ad56779a5, 2026-10-21) is the commit deployed at dustinbrett.com. The live build id is 8DffDkjdfxdUuU1StcN1x with `last-modified: Thu, 22 Oct 2026`, which is consistent but not proof, so the bundle-size numbers and the header observation describe the deployment, not necessarily this tree.
+- Runtime memory and CPU cost per app, and whether any browser-level throttling meaningfully reduces the cost of a minimized app. This survey read the code and did not run the desktop, so "minimized apps keep running" is verified from source but unmeasured in practice.
+- Which of the 33 registry entries actually work on a given browser. `browserslist` targets Chrome/Edge >= 80, Firefox >= 74, Safari >= 13.1, but several mechanisms (File System Access `showDirectoryPicker`, OPFS, `crossOriginIsolated`+SharedArrayBuffer, `navigator.deviceMemory`) are Chromium-only or Chromium-first, and no browser was tested.
+- Exact gzipped weight of the lazily-loaded per-app chunks and of the `/Program Files` payload each emulator pulls at launch. This survey measured only the 8 eagerly deferred scripts; per-app cost would require launching each app against the live site.
+- Whether the `e2e/` Playwright suite or `__tests__/` Jest suite assert anything about process lifecycle or filesystem isolation. This survey listed the files (accessibility, focus, index, keyboard specs) but did not read or run them.
 

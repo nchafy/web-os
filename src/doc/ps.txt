@@ -1,0 +1,45 @@
+ps -- the process table, read out of /proc.
+
+One header and one row per process: pid, parent, process group, a state letter
+and the command line. It holds no privilege of its own -- `taskmgr` reads the
+same files through the same syscalls, in a window.
+
+
+SYNOPSIS
+
+  ps [-l]
+
+
+OPTIONS
+
+  -l           a second line per process: session, state, syscall
+               count and the syscall it is in
+
+
+NOTES
+
+With no option it shows every process, not those sharing a controlling
+terminal as POSIX specifies. There is one session and one terminal here, so
+the filter would be a no-op that read as a feature (docs/CONSTRAINTS.md 138).
+
+The state letter comes from the current syscall and not from the state field,
+which reports `running` for everything that is not a zombie: `S` is inside a
+syscall, `R` is computing, `Z` is a zombie waiting to be reaped.
+
+A pid that exits between the listing and the read drops out of the table
+rather than appearing with a command of `?`. That is the normal case for a
+`ps` that ran while something was exiting, and not an error.
+
+`/proc` carries `mounts` as well as the pids, so only the numeric names are
+read, and they are sorted as numbers -- a string sort puts pid 10 before 2.
+
+
+CAVEATS
+
+An operand is refused with exit 2 and not discarded. `ps 123` that listed every
+process and exited 0 would read as `pid 123 is one of these`. `df` and `pwd`
+discard an operand they cannot use; this program will not.
+
+There is no `-e`, no `-f`, no `-u` and no `-o`. There is no CPU column either,
+and `taskmgr` says why: the browser decides when a process runs and nothing
+here is told how long it ran for.

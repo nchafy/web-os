@@ -1,0 +1,45 @@
+clip -- the typed clipboard, from a prompt.
+
+One data object offering one or more formats, and the receiver picks which
+(constraint 240). The formats are text, paths, png and bitmap.
+
+
+SYNOPSIS
+
+  clip copy FILE...
+  clip copy -
+  clip paste [-f FORMAT]
+  clip list
+
+
+OPTIONS
+
+  -f FORMAT    which format `paste` should write
+
+
+NOTES
+
+`copy` publishes a path list always, and the file's own format too when there
+is exactly one file. `copy -` publishes the bytes on standard input as text.
+Paths are made absolute, because a relative path means nothing to another
+process whose working directory is its own.
+
+Every path is stat'ed before publishing, because a clipboard naming a file
+that is not there is worse than a refusal: the paste looks like it worked.
+
+What gets written is what the kernel granted, which may be narrower than what
+was asked for: a control can force text alone, so a program writing from its
+own list would be refused ENOTSUP for a format it never held (constraint 247).
+
+
+CAVEATS
+
+`paste` with no `-f` writes text if there is text and the path list otherwise.
+An image is not written by default: it has no sensible rendering on a terminal,
+and naming it with `-f` is how a caller says it can handle the bytes.
+
+A format that is not on the clipboard is refused with the errno and the list of
+what is offered, rather than handing back whatever bytes were held.
+
+`list` prints one row per offered format with its size, or that format's errno
+where the bytes cannot be read. An unknown verb prints the usage and exits 2.

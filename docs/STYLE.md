@@ -174,9 +174,14 @@ on `"\nKEYS\n"` and harvests every two-column row from there to end of file. A t
 is never asserted — `src/doc/taskmgr.txt`'s nine-row column table is invisible to the check today.
 
 **A two-column row is exactly two spaces, the label, two or more spaces, then the gloss**, matching
-`_DOC_KEY_ROW` at `scripts/check.py:19392`. The gloss begins at column 15, so **a label MUST be 11
-characters or fewer**. A 12-character label leaves one pad space, fails `\s{2,}`, and drops its own
-row from the expectation with no error.
+`_DOC_KEY_ROW` in `scripts/check.py`. The label is `\S.*?` — non-greedy and **bounded by nothing**.
+There is no label-length limit.
+
+**The invariant is the separator: two or more spaces before the gloss.** A row whose gloss is one
+space away from its label drops out of the expectation with no error. A label may be any length as
+long as two spaces follow it, so a page that pads every gloss to one column is obeying a
+convention, not the rule. Measured on this tree: a 12-character label matches when two spaces
+follow, and 15-character labels in `src/doc/xray.txt` are asserted for the same reason.
 
 **A page MUST wrap at 80 columns**, not S6's 100. 80 is the pty's default `cols`
 (`src/kernel/pty.mjs:65`), and a page at 100 wraps on the reader's terminal.
