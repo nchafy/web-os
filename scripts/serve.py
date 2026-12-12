@@ -38,6 +38,12 @@ ISOLATION_HEADERS = (
 #: named the file would be a second copy of a constant the kernel owns.
 PROCESS_REALM_PREFIX = "/src/libos/"
 
+#: What this server sends on everything, and what the deployed `_headers` sends on the build
+#: manifest alone. Named so the two cannot disagree about that one file: a cached manifest
+#: describing a tree that has since been redeployed mismatches every object and would refuse every
+#: mount, which is a worse failure than the mixed read it exists to catch (359).
+NO_STORE = "no-store"
+
 #: M6's second half. A Content-Security-Policy on the response that CREATES the process realm.
 #:
 #: WHERE IT IS DELIVERED IS A MEASURED FACT, not a preference. `bench/m6-realm/csp-probe.py`
@@ -172,6 +178,15 @@ class Handler(SimpleHTTPRequestHandler):
             return False
         return resolved == realm or resolved.startswith(realm + os.sep)
 
+    def send_error(self, code, message=None, explain=None):
+        # THE CODE AS AN INT, ALWAYS, BECAUSE IT IS INTERPOLATED INTO THE BODY. The stdlib's own
+        # `send_head` refuses a missing file with `HTTPStatus.NOT_FOUND`, which renders as that
+        # enum's repr, while this server's call sites pass `404` — two bodies 17 bytes apart for
+        # one missing file, and which one a reader gets depends on whether `Range` was honoured.
+        # `bench/range-optional/probe.mjs` differences two origins byte for byte and read those 17
+        # bytes as a cost of the mount.
+        super().send_error(int(code), message, explain)
+
     def send_head(self):
         # The default root is the repository root, which contains .git and .claude. Nothing
         # dot-prefixed is ever part of the OS being served, so refuse it rather than rely on
@@ -285,7 +300,7 @@ class Handler(SimpleHTTPRequestHandler):
         if self.csp and self._in_process_realm():
             self.send_header("Content-Security-Policy", PROCESS_REALM_CSP)
         # No-store, because a cached pre-isolation response is a confusing half-hour.
-        self.send_header("Cache-Control", "no-store")
+        self.send_header("Cache-Control", NO_STORE)
         super().end_headers()
 
     def guess_type(self, path):
