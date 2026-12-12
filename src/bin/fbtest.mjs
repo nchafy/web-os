@@ -208,12 +208,21 @@ const round = (x, places = 2) => {
 
 /* CLOCK. `performance.now()` below is the one binding this program uses that is not a syscall,
  * and it is used because this ABI has no clock call: `src/abi.mjs`'s table has `clock_nanosleep`
- * and nothing that reports a time. `src/libos/syscall.mjs` reads the same global for its own
- * histogram and `src/bin/paint.mjs` for its ceiling, and `src/libos/lockdown.mjs` does not strip
- * it, so this is the established in-realm clock rather than a reach around the channel. What
- * depends on it is named: the wall-clock elapsed time, the frame percentiles, and the split between
- * fill and call time. The syscall count and the kernel's own service time come from
- * `/proc/<pid>/status` and `env.samples()` instead. A `clock_gettime` row would make the whole
+ * and nothing that reports a time.
+ *
+ * It survives the realm strip, measured rather than assumed: `TARGETS` in src/libos/lockdown.mjs
+ * is eleven rows and none of them is `performance`, and `lockdown()` removes nothing that is not a
+ * row. So the binding a process realm is left with is this one. `src/libos/syscall.mjs:41` reads
+ * the same global for its own histogram and `src/bin/paint.mjs:159` for its ceiling, which makes
+ * it the established in-realm clock rather than a reach around the channel.
+ *
+ * Only differences are read, never an instant. `src/abi.mjs:239` records that `timeOrigin` differs
+ * per agent, so a `performance.now()` value means nothing outside the agent that took it; every
+ * figure below is one subtraction inside this process.
+ *
+ * What depends on it is named: the wall-clock elapsed time, the frame percentiles, and the split
+ * between fill and call time. The syscall count and the kernel's own service time come from
+ * `env.samples()` and `/proc/<pid>/status` instead. A `clock_gettime` row would make the whole
  * measurement internal to the ABI; adding one is a decision this program does not make. */
 
 export async function run(env) {
@@ -301,14 +310,19 @@ export async function run(env) {
   for (let s = 0; s < strips; s += 1) ops.push(encodeBlit(fds[s], 0, s * shape.rows));
 
   const frameMs = [];
+  /* The kernel's own account, read before and after so the report is a delta rather than a total
+   * that includes startup. A negative errno is carried through to the report by name.
+   *
+   * Read before the histogram is reset, not after. `kernelOf` is itself `open`, `read`, `close` on
+   * a synth file, and a reset placed above it would put those calls inside the window the report
+   * calls the loop's — which is the one figure in this file a reader is meant to divide by the
+   * frame count. `bench/m33-fb/probe.mjs` §2 asserts the window is exactly `frames * 5`. */
+  const kernelBefore = kernelOf(env, env.pid);
   /* The libos's own syscall histogram, if this process has one. It reaches a program on `env`
    * (src/libos/syscall.mjs); a harness that supplies its own `env` has none, and a zero printed in
    * that case would read as "no syscalls". */
   const hasSamples = typeof env.resetSamples === "function" && typeof env.samples === "function";
   if (hasSamples) env.resetSamples();
-  /* The kernel's own account, read before and after so the report is a delta rather than a total
-   * that includes startup. A negative errno is carried through to the report by name. */
-  const kernelBefore = kernelOf(env, env.pid);
 
   const t0 = performance.now();
   let deadline = t0;
