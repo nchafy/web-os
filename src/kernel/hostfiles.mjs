@@ -328,10 +328,19 @@ export class HostFiles {
       asking += bytes.length;
       const at = this.#stageOne(fs, dir, name, bytes);
       if (typeof at === "number") {
+        /* ONE COUNTER PER REASON, and every arm tests `at` — the errno `#stageOne` just answered
+         * with. A second name here is not a cosmetic slip: an undeclared identifier in a module is
+         * a ReferenceError, this frame is not inside a `try`, and `handle()` turns a throw into
+         * `panic`, which marks every live process ST_KDOWN. So the branch that reports one refused
+         * file took the whole kernel down instead, for a week (351).
+         *
+         * `-ENOSPC` IS FIRST AND THAT IS WHY NOTHING SAW IT: it is the only arm a drop that lands
+         * ever runs. `refusedLongName` is DEAD — `checkName` bounds a name in bytes and the VFS in
+         * characters, so the VFS can never be the first to refuse one (351). */
         if (at === -ENOSPC) this.stats.refusedSpace += 1;
-      else if (r === -ENAMETOOLONG) this.stats.refusedLongName += 1;
-      else if (r === -EIO) this.stats.stageFailed += 1;
-      else this.stats.refusedName += 1;
+        else if (at === -ENAMETOOLONG) this.stats.refusedLongName += 1;
+        else if (at === -EIO) this.stats.stageFailed += 1;
+        else this.stats.refusedName += 1;
         refusals.push({ name, errno: at, why: errName(-at), bytes: bytes.length });
         continue;
       }

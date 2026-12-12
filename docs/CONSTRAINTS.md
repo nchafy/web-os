@@ -3543,3 +3543,72 @@ are quoted only as ratios at equal area — see 266.
     so a reader checking the default argument saw no change and the claim read as false. **A
     contrast MUST be stated on an input where the two actually differ** — here the SPREAD across
     arguments, not any one figure.
+
+350. **A MOUNT READ ONE OBJECT PER ROUND TRIP, SO THE FILESYSTEM'S COST WAS LATENCY x MANIFEST
+    LENGTH — AND IT ONLY MISSED THE STAGING CEILING OVER A REAL NETWORK.**
+    `mountProvider` in `src/kernel/providerfs.mjs` awaited `readRange` inside a `for` over the
+    manifest, so a mount cost one round trip per object: 62 rows over three mounts (`USR_ENTRIES`
+    56, `ETC_ENTRIES` 2, `BENCH_ENTRIES` 4) plus one capability probe each. On loopback that is
+    free; on the deployed origin it is the boot.
+    Measured 2026-12-12, cold headless Chrome with the cache disabled, five boots each:
+    `https://nickchafy.com/` took **5.21 / 6.39 / 6.32 s** against **0.85-1.04 s** from
+    `scripts/serve.py --root build/publish --ignore-range` on loopback. `www/shell.mjs` stages a
+    program behind a 10,000 ms ceiling, so a GOOD deployed boot spent ~60% of its budget waiting and
+    **one boot in five crossed it** — reported by a reader as
+    `Error: /src/bin/term.mjs opened 0 of 1 window(s) within 10000 ms`, and once as
+    `no process took WROLE_DESKTOP within 10000 ms`.
+    **THE HOST WAS NOT AT FAULT AND THE FIRST MEASUREMENT SAID IT WAS.** A burst of all 62 manifest
+    rows answered **372/372 with a 200 and a body**. An earlier sweep reporting 403 on every
+    `src/bin/*.mjs` was the RIG: Cloudflare bot rules refuse `Python-urllib`, measured side by side
+    as urllib 403 against a browser UA 200 with 15,047 B.
+    **THE FIX IS BOUNDED CONCURRENCY, AND WHAT IT COSTS IS DETERMINISM OF THE ERROR.** Serially the
+    thrown failure was always the earliest failing object, because nothing after it was requested;
+    with reads in flight several fail in one batch, so `mountProvider` collects failures BY INDEX and
+    throws the lowest — the row a serial read would have stopped on. `bench/m3-provider/probe.mjs`
+    asserts the path in that message, and two objects failing together are scored over twelve runs
+    because a scheduling-dependent answer can agree by luck.
+    **WHAT IT BUYS IS ~5x AND IS MEASURABLE WITHOUT A NETWORK.** The real `mountProvider` against a
+    `fetchImpl` that sleeps a fixed interval, node 18.20.2: at 80 ms, `/usr`'s 57 requests took
+    **891 ms against 4,560 ms serial (5.12x)**; at 40 ms, **453 ms against 2,280 ms (5.03x)**. The
+    ceiling is `READ_CONCURRENCY` less the probe, which is serial by design.
+    **`READ_CONCURRENCY` IS 6 FOR A MEASURED REASON NOT ITS OWN**: constraint 212 records `fetch`
+    reporting a refused connection as `TypeError: Failed to fetch` with no status, and a page
+    outrunning a listen backlog is how that happens. Six is HTTP/1.1's per-origin ceiling, so it is
+    no more than the browser already opens for the page's modules.
+    **NO REGISTERED CHECK COULD SEE IT, WHICH IS 344's AND 347's BILL A THIRD TIME**: every check is
+    served from loopback, where 62 round trips cost under a second. The gate is
+    `bench/m3-provider/probe.mjs` for the mechanism, and the boot figure above is the only reading
+    that needed a real network.
+
+351. **THE BRANCH THAT REPORTS A REFUSAL IS THE ONE NOTHING EXERCISES, SO A TYPO IN IT IS A KERNEL
+    PANIC A READER REACHES BY DRAGGING TWO FILES.**
+    `82f4e7c` (2026-12-04) split `src/kernel/hostfiles.mjs`'s one refusal counter into four and
+    typed `r` where three arms needed `at`. A module is strict, so reading an identifier no scope
+    declares is a `ReferenceError`; `deliver`'s per-file loop is not inside a `try`; and
+    `src/kernel/kernel.mjs`'s `handle()` turns a throw into `panic`, which stores `K_PANIC` and
+    marks EVERY live process `ST_KDOWN`. So the code that reports one refused file killed the whole
+    operating system, and it sat in `main` for a week.
+    **WHAT HID IT IS THE ORDER OF THE ARMS.** `-ENOSPC` is tested first and is the only arm that
+    never evaluates the undeclared name, so every drop that LANDS — which is every drop any check
+    made — ran the one safe branch. 34 of 34 registered checks, their inversion and both engines'
+    gates were green over it.
+    **THE GESTURE THAT REACHES IT IS TWO FILES OF ONE NAME IN ONE DROP**, which `#stageOne`'s own
+    docstring already named as reader-reachable (a Finder search view drags `a/x.txt` and `b/x.txt`
+    as two `x.txt`). `excl: true` makes the staging mount answer EEXIST, which is the only route to
+    -EINVAL from the STAGING path rather than from `checkName` — and `UPLOAD_ESCAPE`, the EINVAL the
+    suite already asserted, is refused before a byte is written, so the two are not one branch.
+    Measured 2026-12-11, `bench/m28-upload/probe.mjs` under node 18.20.2 against a REAL `TmpFS` and
+    a real `MountTable`: `ReferenceError: r is not defined`, with the first file staged and the
+    gesture never delivered.
+    **A COUNTER IN THAT CHAIN IS DEAD AND THE SAME MEASUREMENT FOUND IT.** `stats.refusedLongName`
+    has no reachable caller: `checkName` bounds a name in BYTES (`src/kernel/hostfiles.mjs:78`,
+    deliberately — a `dirent`'s name field is bytes) and the VFS bounds it in CHARACTERS
+    (`src/fs/vfs.mjs:326`, `:596`, `:609`), and a string's byte length is never below its character
+    length. So a name the VFS would refuse ENAMETOOLONG was already refused before staging. It is
+    recorded rather than asserted: a clause over a counter that stays 0 forever is a tautology.
+    **BOTH GATES ARE NEEDED AND NEITHER ALONE COVERS IT.** `scripts/check.py --negative
+    refusal-counter-undeclared` serves the typo and moves EXACTLY the two duplicate-name clauses
+    with 20 intact, which is the product reading; `bench/m28-upload/probe.mjs --control
+    broken-counter` is the same world under node and declares the subset PER CLAUSE, holding `the
+    first file still landed` beside it — the positive control that tells a reported refusal from a
+    frame that died on file one.

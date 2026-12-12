@@ -172,6 +172,10 @@ export const BENCH_ENTRIES = Object.freeze([
  *  whatever came back. */
 const READ_CEILING = 1024 * 1024;
 
+/** Objects read at once. Serial cost one round trip each and overran the staging ceiling (350).
+ *  Six is HTTP/1.1's per-origin ceiling; more risks a refused connection, which has no status (212). */
+const READ_CONCURRENCY = 6;
+
 /**
  * `{ fs, report }`, or a THROW naming the reason — the caller (kernel boot) turns that into a
  * refused mount rather than an empty one. `id` is a key of PROVIDERS, never a URL.
@@ -191,18 +195,37 @@ export async function mountProvider({ id, entries = USR_ENTRIES, fetchImpl = fet
       `provider ${id} failed its capability probe: ${probe.why} (${probe.detail})`);
   }
 
-  // Then every object, in full. One failure refuses the whole mount.
-  const files = new Map();
-  for (const entry of entries) {
-    let bytes;
-    try {
-      bytes = await readRange(id, entry.path, 0, READ_CEILING, { fetchImpl });
-    } catch (error) {
-      throw new FsError(error.code || "EIO", entry.path,
-        `provider ${id} could not serve ${entry.name}: ${error.message}`);
+  // Then every object, in full. One failure refuses the whole mount, and the LOWEST-INDEXED failure
+  // is thrown: the path is in the message, so scheduling must not decide which row it names. Reads
+  // already issued are discarded.
+  const bytesAt = new Array(entries.length).fill(null);
+  const failures = new Array(entries.length).fill(null);
+  let next = 0;
+  let failed = false;
+  const readWorker = async () => {
+    while (!failed) {
+      const i = next;
+      next += 1;
+      if (i >= entries.length) return;
+      try {
+        bytesAt[i] = await readRange(id, entries[i].path, 0, READ_CEILING, { fetchImpl });
+      } catch (error) {
+        failures[i] = new FsError(error.code || "EIO", entries[i].path,
+          `provider ${id} could not serve ${entries[i].name}: ${error.message}`);
+        failed = true;
+      }
     }
+  };
+  await Promise.all(Array.from({ length: Math.min(READ_CONCURRENCY, entries.length) },
+    () => readWorker()));
+  const firstFailure = failures.find(Boolean);
+  if (firstFailure) throw firstFailure;
+
+  // In manifest order: the reads landed in whatever order the network gave them.
+  const files = new Map();
+  for (let i = 0; i < entries.length; i += 1) {
     // THE MODE IS THE ROW'S, defaulting to the executable one: see DEFAULT_MODE.
-    files.set(`/${entry.name}`, { bytes, mode: entry.mode ?? DEFAULT_MODE });
+    files.set(`/${entries[i].name}`, { bytes: bytesAt[i], mode: entries[i].mode ?? DEFAULT_MODE });
   }
 
   // The directories the manifest implies: `/usr/lib/syscall.mjs` means `/usr/lib` exists, and a

@@ -275,6 +275,74 @@ let t4 = "";
 try { await mountProvider({ id: "local", fetchImpl: dead }); } catch (e) { t4 = `${e.code}:${e.message}`; }
 checkThat("an unreachable provider refuses the mount with EIO", t4.startsWith("EIO"), t4 || "NO THROW");
 
+// ---- the mount reads concurrently, and still names ONE row when several fail (350) -----------
+// Serially the error was always the earliest failing object, since nothing after it was requested.
+// Concurrently several fail in one batch, so which row is named is what scheduling can change.
+let open = 0;
+let peak = 0;
+const settleAfter = (ticks, value) => new Promise((resolve) => {
+  let n = ticks;
+  const step = () => (n -= 1) <= 0 ? resolve(value) : setTimeout(step, 0);
+  setTimeout(step, 0);
+});
+const OBJECT_BYTES = 500;
+// Matched on the entry's own `path`: `urlFor` owns the URL's shape, so re-deriving it here would
+// assert this probe's arithmetic instead.
+const entryFor = (url) => USR_ENTRIES.findIndex((e) => String(url).endsWith(e.path));
+const counted = (failIndexes = []) => async (url, init) => {
+  open += 1;
+  peak = Math.max(peak, open);
+  const idx = entryFor(url);
+  // Unequal delays, so completions do not arrive in request order. Equal ones would let a serial
+  // implementation pass these clauses.
+  await settleAfter(1 + (idx % 5));
+  open -= 1;
+  const fail = failIndexes.includes(idx) ? 404 : null;
+  if (fail) {
+    return { status: fail, headers: { get: () => null }, arrayBuffer: async () => new ArrayBuffer(0) };
+  }
+  const m = /bytes=(\d+)-(\d+)/.exec(init.headers.Range);
+  const want = Number(m[2]) - Number(m[1]) + 1;
+  const body = new Uint8Array(Math.min(want, OBJECT_BYTES)).fill(65);
+  body[0] = idx & 0xff;
+  return {
+    status: 206,
+    headers: {
+      get: (h) => (h === "Content-Range" ? `bytes 0-${body.length - 1}/${OBJECT_BYTES}` : null),
+    },
+    arrayBuffer: async () => body.buffer,
+  };
+};
+
+open = 0; peak = 0;
+const conc = await mountProvider({ id: "local", fetchImpl: counted() });
+checkThat("a mount reads more than one object at a time",
+  peak > 1, `peak concurrent reads: ${peak}`);
+checkThat("and never more than the declared ceiling",
+  peak <= 6, `peak concurrent reads: ${peak}`);
+check("and mounts every row the manifest declares", conc.report.entries, USR_ENTRIES.length);
+
+// Reads complete out of order, so a mount pairing the nth response with the nth entry would count
+// right and serve the wrong bytes.
+const misfiled = USR_ENTRIES.filter(
+  (e, i) => conc.fs.bytesAt(`/${e.name}`)[0] !== (i & 0xff)).map((e) => e.name);
+checkThat("and no object is paired with another row's bytes",
+  misfiled.length === 0, `misfiled: ${misfiled.slice(0, 5).join(", ")}`);
+
+// Twelve runs, because a scheduling-dependent answer can agree with the wanted one by luck.
+const twoBad = [2, 4];
+const named = new Set();
+for (let run = 0; run < 12; run += 1) {
+  let why = "<no throw>";
+  try { await mountProvider({ id: "local", fetchImpl: counted(twoBad) }); }
+  catch (e) { why = e.path || e.message; }
+  named.add(why);
+}
+checkThat("two objects failing together name exactly one row",
+  named.size === 1, `rows named across 12 runs: ${[...named].join(" | ")}`);
+check("and it is the earlier of the two in the manifest",
+  [...named][0], USR_ENTRIES[twoBad[0]].path);
+
 // An unknown provider, and an empty manifest.
 let t5 = ""; try { await mountProvider({ id: "nope", fetchImpl: good }); } catch (e) { t5 = e.code; }
 check("an unknown provider is ENODEV", t5, "ENODEV");
