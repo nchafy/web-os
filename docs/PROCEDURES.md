@@ -8,10 +8,10 @@ This file says **what to do, in what order**, and is the only one of the three t
 
 Read the procedure you need. Do not read this file end to end.
 
-**Every gate named here is a script someone chooses to run.** There is no git hook and no CI:
-`ls $(git rev-parse --git-common-dir)/hooks` carries only `*.sample`, and there is no `.github/`.
-So a step marked **no gate** is enforced by nothing at all, and a step with a gate is enforced only
-if the command is run. Where a step has no gate, this file says so rather than implying one.
+**Every gate named here is a script someone chooses to run.** There is no git hook and no CI: `ls
+$(git rev-parse --git-common-dir)/hooks` carries only `*.sample`, and there is no `.github/`. So a
+step marked **no gate** is enforced by nothing at all, and a step with a gate is enforced only if
+the command is run. Where a step has no gate, this file says so rather than implying one.
 
 ## Where the answer lives
 
@@ -64,30 +64,28 @@ A syscall number, errno or SAB offset MUST have exactly one definition, imported
 kernel and a process are the two sides, which is why that definition lives in `src/abi.mjs` and not
 under `src/kernel/` — a process MUST NOT import kernel code.
 
-**Syscall numbers are dense from 0 and append-only. They are NEVER renumbered: renumbering is an
-ABI break.** Steps 1-4 are one atomic edit, because `selfTest()` runs at module load and nothing can
+**Syscall numbers are dense from 0 and append-only. They are NEVER renumbered: renumbering is an ABI
+break.** Steps 1-4 are one atomic edit, because `selfTest()` runs at module load and nothing can
 import `src/abi.mjs` until they agree.
 
 1. **Allocate the number** in `INTS` in `src/abi.mjs`, appended after the last `SYS_`.
-2. **Bump `NSYS`** in the same object.
-   *Gate:* `node -e "import('./src/abi.mjs')"` → `INTS declares N SYS_ numbers for M calls`.
+2. **Bump `NSYS`** in the same object. *Gate:* `node -e "import('./src/abi.mjs')"` → `INTS declares
+   N SYS_ numbers for M calls`.
 3. **Add the name to `SYS_NAME`.** The kernel's dispatch table is derived from this array, so it is
-   not optional.
-   *Gate:* `SYS_NAME has N names for M calls`; a name and constant that disagree give
+   not optional. *Gate:* `SYS_NAME has N names for M calls`; a name and constant that disagree give
    `SYS_foo is 65, which SYS_NAME calls bar`; a reused number gives `two syscall numbers collide:
    one call would dispatch to the other's handler`.
 4. **Re-export the constant** from the destructuring export block, then **raise the `NSYS` ratchet
-   literal** in `selfTest`.
-   *Gate on the export:* `node -e "import('./src/kernel/kernel.mjs')"` → *does not provide an export
-   named 'SYS_foo'*.
-   **No gate on the ratchet.** It is two hand-edited copies of the count in one expression. Its own
-   comment invokes `scripts/check_floors.json`'s discipline, but that file is written by `--bless`
-   and read by `audit()`, while this literal is maintained by hand and nothing detects a stale one.
-   Leave it low and the new number is simply unprotected.
-5. **Write the kernel handler** in `HANDLERS` in `src/kernel/calls.mjs`. A handler returns a value or
-   `PENDING`, and MUST NOT touch `SEQ`, `STATUS`, `RLEN`, the notify word or `G_INFLIGHT`.
-   *Gate:* the kernel panics **at boot**, not at first call — `buildCalls` throws
-   `SYS_NAME[65]=foo has no handler`. The reverse, a handler with no `SYS_NAME` row, also throws.
+   literal** in `selfTest`. *Gate on the export:* `node -e "import('./src/kernel/kernel.mjs')"` →
+   *does not provide an export named 'SYS_foo'*. **No gate on the ratchet.** It is two hand-edited
+   copies of the count in one expression. Its own comment invokes `scripts/check_floors.json`'s
+   discipline, but that file is written by `--bless` and read by `audit()`, while this literal is
+   maintained by hand and nothing detects a stale one. Leave it low and the new number is simply
+   unprotected.
+5. **Write the kernel handler** in `HANDLERS` in `src/kernel/calls.mjs`. A handler returns a value
+   or `PENDING`, and MUST NOT touch `SEQ`, `STATUS`, `RLEN`, the notify word or `G_INFLIGHT`.
+   *Gate:* the kernel panics **at boot**, not at first call — `buildCalls` throws `SYS_NAME[65]=foo
+   has no handler`. The reverse, a handler with no `SYS_NAME` row, also throws.
 6. **Import any new errno or flag** into `src/kernel/calls.mjs`. The errno names are **WASI
    preview1's, not Linux's** — `EEXIST` is 20, `ENOTDIR` 54, `EACCES` 2, `EROFS` 69 — so a clause
    written against a remembered number fails over a correct refusal.
@@ -97,11 +95,12 @@ import `src/abi.mjs` until they agree.
    `TTY`, `WIN` or `DATA`. **No gate:** a program cannot reach the call without this, and nothing
    reports its absence.
 9. **Claim the call in the lesson corpus** — add the name to a `calls:` field in
-   `src/lessons/<subject>.txt`, or add a lesson plus its manifest row.
-   *Gate:* `node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-xray/probe.mjs` →
-   `1 unclaimed: 65:foo`, exit 1. Claiming it twice fails too. The same fact is a label in
-   `scripts/check.py --only m32`.
-10. **Specify it in `docs/ABI.md`**, in the right group section, with args, return and errnos. If the
+   `src/lessons/<subject>.txt`, or add a lesson plus its manifest row. *Gate:* `node
+   --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-xray/probe.mjs` → `1 unclaimed:
+   65:foo`, exit 1. Claiming it twice fails too. The same fact is a label in `scripts/check.py
+   --only m32`.
+10. **Specify it in `docs/ABI.md`**, in the right group section, with args, return and errnos. If
+    the
     name was in the documented-but-absent list, delete it from there and from the identity array.
 11. **Update the realised count in all four places** in `docs/ABI.md`, then re-run the two commands
     in §Two counts. **No gate:** nothing in `scripts/` runs either command, and
@@ -139,47 +138,41 @@ page per *program*, not per syscall.
 guard fires even earlier, at module import, when a control names a label its check cannot record.
 
 1. **Declare the control name** on `class Control`, with a `#:` comment stating what world it builds
-   and why.
-   *Gate:* `<check> declares control 'foo', which is not a Control member`.
-2. **Map it to a `--negative` run** in `CONTROL_RUNS`.
-   *Gate:* `<check> declares no re-runnable control, so nothing re-runs it against a world where its
-   subject is broken`. `Control.INVERT` is deliberately absent from that table, so inversion alone
-   cannot satisfy this.
+   and why. *Gate:* `<check> declares control 'foo', which is not a Control member`.
+2. **Map it to a `--negative` run** in `CONTROL_RUNS`. *Gate:* `<check> declares no re-runnable
+   control, so nothing re-runs it against a world where its subject is broken`. `Control.INVERT` is
+   deliberately absent from that table, so inversion alone cannot satisfy this.
 3. **Declare the label inventory** as a module-level tuple, textually **before** `CONTROLS`.
-   **`min_expectations` is `len(labels)`** and is never written twice.
-   *Gate:* a duplicate label is refused by `audit()`; at run time a body whose recorded labels differ
-   from the declaration turns the check BROKEN — *recorded expectation labels its registry entry does
-   not declare*. Label **order is not enforced**; the comparison is `sorted`, despite the "in body
-   order" comment.
+   **`min_expectations` is `len(labels)`** and is never written twice. *Gate:* a duplicate label is
+   refused by `audit()`; at run time a body whose recorded labels differ from the declaration turns
+   the check BROKEN — *recorded expectation labels its registry entry does not declare*. Label
+   **order is not enforced**; the comparison is `sorted`, despite the "in body order" comment.
 4. **Declare the failing subset** as its own tuple, with a `#:` comment naming what the control must
    break.
 5. **Build the broken world** by exactly one of four mechanisms: `serve_kwargs=` (a server switch),
    `fixture=` (a one-occurrence patch of the served tree, which verifies its own patch),
    `repo_fixture=` (the same over the repository root), or `query=` (a flag the page itself reads).
    Prefer `query=` where the subject is the program's: a page-side patch would be a world in which
-   the program was innocent.
-   *Gate:* a fixture that cannot build its world exits **4** with `gate: the fixture could not build
-   its broken world`.
+   the program was innocent. *Gate:* a fixture that cannot build its world exits **4** with `gate:
+   the fixture could not build its broken world`.
 6. **Add the `CONTROLS` entry** with `name`, a `why` stating what must break **and what must hold**,
-   and `expects={"<check>": Expect(Outcome.FAIL, why=…, failed=_X_FAILS,
-   held=held_rest(X_LABELS, _X_FAILS))}`. **`held` MUST be derived through `held_rest`, never
-   hand-listed.**
-   *Gates:* `failed=()` with `FAIL` → *expects a failure and does not say WHICH expectation must
-   fail, so any failure would satisfy it*; `failed | held` not covering the inventory → *accounts for
-   N of M expectations and says nothing about …*; an `UNMEASURABLE` with no `why` → *declares the
+   and `expects={"<check>": Expect(Outcome.FAIL, why=…, failed=_X_FAILS, held=held_rest(X_LABELS,
+   _X_FAILS))}`. **`held` MUST be derived through `held_rest`, never hand-listed.** *Gates:*
+   `failed=()` with `FAIL` → *expects a failure and does not say WHICH expectation must fail, so any
+   failure would satisfy it*; `failed | held` not covering the inventory → *accounts for N of M
+   expectations and says nothing about …*; an `UNMEASURABLE` with no `why` → *declares the
    measurement unobtainable and gives no reason*; any overlap between `failed` and `held`.
 7. **Add the `no-isolation` expectation** if the check sets `requires_isolation=True` — usually
    `Expect(UNMEASURABLE, why=…)` with no labels, because without COOP/COEP there is no SAB and no
-   kernel.
-   *Gates:* three separate audit rules — requiring the control, requiring `CONTROLS["no-isolation"]`
-   to say something about this check, and requiring a `refusal_expr`/`refusal_want` for the gate to
-   read.
+   kernel. *Gates:* three separate audit rules — requiring the control, requiring
+   `CONTROLS["no-isolation"]` to say something about this check, and requiring a
+   `refusal_expr`/`refusal_want` for the gate to read.
 8. **Register with `@check(...)`** immediately above `def check_<name>(env)`. `Control.INVERT` is
    **mandatory** — a check carrying neither it nor a `no_invert_reason` is refused, because
    *`--prove-failure` would skip it and still report that every inversion fired*. `ready_expr`,
-   `ready_what` and `ready_timeout` are all three required; `document` must start with `/`.
-   *Gate:* a `check_*` callable that is never decorated is refused — *it was written and would never
-   run, and the report would still say every check passed*.
+   `ready_what` and `ready_timeout` are all three required; `document` must start with `/`. *Gate:*
+   a `check_*` callable that is never decorated is refused — *it was written and would never run,
+   and the report would still say every check passed*.
 9. **Claim the milestone** by adding its row to `MILESTONES.md`'s status table. See procedure 7 for
    the hole in this gate. **No gate the other direction:** a check declaring a milestone with no
    table row is accepted, because the rule iterates the document's milestones, not the registry's.
@@ -222,8 +215,8 @@ still fires. Only a negative control closes that, which is why step 12 runs both
 6. `python3 scripts/check.py --only <name>` — exact names only, substrings are rejected.
 7. `python3 scripts/check.py --only <name> --prove-failure` — inverts the expectations. **Exit 0
    means the proof succeeded**; non-zero is reserved for a proof that failed.
-8. `python3 scripts/check.py --negative <control>`, once per control. Confirm each moves **only** its
-   declared subset.
+8. `python3 scripts/check.py --negative <control>`, once per control. Confirm each moves **only**
+   its declared subset.
 
 **Inversion alone proves nothing about coupling.** An assertion over a constant still inverts and
 still fires. Only a negative control closes that, which is why step 8 is separate from step 7.
@@ -264,10 +257,10 @@ must not produce a green run.
 7. Cite the number at the call site in code. Do not restate the argument there.
 8. Commit the constraint, the code and its check together.
 
-**Gates.** Step 6 only, and it only sees a mistyped path. **No script reads
-`docs/CONSTRAINTS.md`** — so nothing checks the numbering, the register, the harness, or whether a
-cited number still names the constraint it meant. The citations are load-bearing anyway: roughly
-2,000 of them across about 275 files, measured by
+**Gates.** Step 6 only, and it only sees a mistyped path. **No script reads `docs/CONSTRAINTS.md`**
+— so nothing checks the numbering, the register, the harness, or whether a cited number still names
+the constraint it meant. The citations are load-bearing anyway: roughly 2,000 of them across about
+275 files, measured by
 
 ```sh
 git grep -ohE 'constraint [0-9]{2,3}' -- src scripts bench www docs CLAUDE.md MILESTONES.md | wc -l
@@ -290,20 +283,20 @@ rule with no staleness test cannot be retired, so it will not be.
    numbering — which reads as a different defect.
 4. Place it **before** `## Retired`. A rule after that heading is invisible to the linter.
 5. Write all four parts: the rule, then `**Why:**`, `**Stale when:**`, `**Added:** YYYY-MM-DD.`
-6. Put an address token inside the `**Why:**` region. The accepted forms are a path under
-   `src/ www/ docs/ scripts/ bench/`, the literal `constraint <n>`, a `check_*` script name, an ISO
-   date, or `--negative` / `--prove-failure`. **`CLAUDE.md`, `MILESTONES.md`, `README.md` and a bare
+6. Put an address token inside the `**Why:**` region. The accepted forms are a path under `src/ www/
+   docs/ scripts/ bench/`, the literal `constraint <n>`, a `check_*` script name, an ISO date, or
+   `--negative` / `--prove-failure`. **`CLAUDE.md`, `MILESTONES.md`, `README.md` and a bare
    `check.py` are not address tokens.**
 7. `python3 scripts/check_practices.py`, then `python3 scripts/check_practices.py --prove-failure`.
    The second refuses to run if the file is not already clean, because mutants spliced into a dirty
    file prove nothing.
 
-**Keep the asterisks on `**Why:**`.** The required-field test looks for the substring `Why:`, and the
-address test splits on the literal `**Why:**`. An unbolded `Why:` yields an empty region and the
+**Keep the asterisks on `**Why:**`.** The required-field test looks for the substring `Why:`, and
+the address test splits on the literal `**Why:**`. An unbolded `Why:` yields an empty region and the
 address check is skipped — measured 2026-12-12: a rule whose entire reason was "it is simply better
-this way and everyone agrees" linted clean at exit 0, while the same rule with the asterisks restored
-was caught. `**Added:**` does not share the hole, so the two fields disagree about whether the bold
-is load-bearing.
+this way and everyone agrees" linted clean at exit 0, while the same rule with the asterisks
+restored was caught. `**Added:**` does not share the hole, so the two fields disagree about whether
+the bold is load-bearing.
 
 **Gates.** Step 7. `scripts/check_links.py` does **not** read this file, so a broken path in a
 practice is caught by nothing.
@@ -319,32 +312,32 @@ practice is caught by nothing.
    `Object.freeze(["/src/abi.mjs"])`, matched by equality on the exact specifier. A miss answers
    **-ENOEXEC** at spawn, naming the specifier. A program therefore MUST NOT statically import
    `src/libos/std.mjs`; `std` arrives as `env.std` at run time.
-3. Add the manifest row to `USR_ENTRIES` in `src/kernel/providerfs.mjs`:
-   `{ name: "bin/<name>", path: "src/bin/<name>.mjs" }`. **The mount name carries no extension and
-   the provider path does.** Mode defaults to `0o555` and the X bit is what makes it runnable;
-   `DATA_MODE` (`0o444`) makes `spawn` answer -EACCES.
+3. Add the manifest row to `USR_ENTRIES` in `src/kernel/providerfs.mjs`: `{ name: "bin/<name>",
+   path: "src/bin/<name>.mjs" }`. **The mount name carries no extension and the provider path
+   does.** Mode defaults to `0o555` and the X bit is what makes it runnable; `DATA_MODE` (`0o444`)
+   makes `spawn` answer -EACCES.
 4. If it draws its own window, add the name to `OPENS_OWN_WINDOW` in `src/bin/desktop.mjs`. If it
    does not, add nothing — the default runs it as `term --run <name>`.
 5. If a double-click on a file should open it, add a row to `OPENS_FILES` in `src/libos/std.mjs`.
    The argv is part of the association, not the caller's business.
-6. `python3 scripts/check.py --only landing`. That check derives the program set from the `bin/` rows
-   of `USR_ENTRIES` and asserts the start menu lists every program `/usr` carries, so a manifest row
-   with no menu row fails it **by name**.
+6. `python3 scripts/check.py --only landing`. That check derives the program set from the `bin/`
+   rows of `USR_ENTRIES` and asserts the start menu lists every program `/usr` carries, so a
+   manifest row with no menu row fails it **by name**.
 7. `python3 bench/m31-bin/probe.py` — runs every program at a real prompt and scores **the page's
    latency**, never a returned prompt, because windowed programs legitimately hold the foreground.
    Its program set is a glob over `src/bin/*.mjs`, so a new file needs no edit here.
 
 **A missing manifest row does not fail loudly.** The mount is built from the manifest alone, so the
-file is simply never fetched. A row whose `path` is wrong is the opposite: `mountProvider` throws the
-lowest-indexed failure, `/usr` does not mount, and the desktop is dead — the intended alarm.
+file is simply never fetched. A row whose `path` is wrong is the opposite: `mountProvider` throws
+the lowest-indexed failure, `/usr` does not mount, and the desktop is dead — the intended alarm.
 
-**What a program may not do.** `TARGETS` in `src/libos/lockdown.mjs` is the list, each entry with its
-reason: `fetch`, `XMLHttpRequest`, `importScripts`, `indexedDB`, `caches`, `WebSocket`, `Worker`,
-`SharedWorker`, `navigator.storage`, `URL.createObjectURL`, `URL.revokeObjectURL`. The strip walks
-the prototype chain and **throws if anything it was asked to remove is still callable** — it fails
-closed. `Worker` is stripped as a correctness requirement and not only as hardening, because the
-process cap is unenforceable otherwise. This is **hardening, not a security boundary**; say so
-wherever it is described.
+**What a program may not do.** `TARGETS` in `src/libos/lockdown.mjs` is the list, each entry with
+its reason: `fetch`, `XMLHttpRequest`, `importScripts`, `indexedDB`, `caches`, `WebSocket`,
+`Worker`, `SharedWorker`, `navigator.storage`, `URL.createObjectURL`, `URL.revokeObjectURL`. The
+strip walks the prototype chain and **throws if anything it was asked to remove is still callable**
+— it fails closed. `Worker` is stripped as a correctness requirement and not only as hardening,
+because the process cap is unenforceable otherwise. This is **hardening, not a security boundary**;
+say so wherever it is described.
 
 **Gates.** Step 6 fails by name. Step 7 is not a registered check and is run by hand. Nothing
 asserts that `src/bin/*.mjs` and the manifest's `bin/` rows are the same set.
@@ -358,9 +351,9 @@ asserts that `src/bin/*.mjs` and the manifest's `bin/` rows are the same set.
 1. Write `src/doc/<name>.txt` with a `KEYS` block. Each row is two spaces of indent, the label,
    **two or more spaces**, then the gloss. A row with a single space is dropped from the parse; a
    file with no `KEYS` block makes the clause unmeasurable rather than red.
-2. Add the manifest row to `USR_ENTRIES` in `src/kernel/providerfs.mjs`:
-   `{ name: "doc/<name>.txt", path: "src/doc/<name>.txt", mode: DATA_MODE }`. `DATA_MODE` matters —
-   a `0o555` text file is spawnable.
+2. Add the manifest row to `USR_ENTRIES` in `src/kernel/providerfs.mjs`: `{ name: "doc/<name>.txt",
+   path: "src/doc/<name>.txt", mode: DATA_MODE }`. `DATA_MODE` matters — a `0o555` text file is
+   spawnable.
 3. **Call `std.docPathFor(NAME)` in the program's own source.** `scripts/check.py` decides a program
    is expected to have a doc by searching that program's source for the literal string
    `docPathFor(`. A program that does not call it is not expected to have a doc, so moving a header
@@ -371,8 +364,8 @@ there made this clause unmeasurable, measured on the first run after the rows we
 under `/usr/lessons`.
 
 **Gates.** The pairing clause asserts the documented set equals the citing set and names which
-direction is missing. A second clause `cat`s each page at a real prompt and asserts every row's words
-reach the screen.
+direction is missing. A second clause `cat`s each page at a real prompt and asserts every row's
+words reach the screen.
 
 ---
 
@@ -380,14 +373,14 @@ reach the screen.
 
 A milestone without a failing-capable check is not done, however much of it is written.
 
-1. Write the milestone's section in `MILESTONES.md` with a `**Proof.**` paragraph and a
-   `**Negative controls.**` list, one bullet per control naming the subset it moves. **No gate** —
-   nothing parses these headings.
+1. Write the milestone's section in `MILESTONES.md` with a `**Proof.**` paragraph and a `**Negative
+   controls.**` list, one bullet per control naming the subset it moves. **No gate** — nothing
+   parses these headings.
 2. **Add the status-table row.** `| M<n> | … |`. This row is what the gate reads.
 3. Register the check and its controls. Procedure 2.
-4. Run the milestone's second-engine gate, `python3 bench/<milestone>/firefox-*.py`, with
-   `pkill -9 -f "showup-firefox-"` on its **own line** first. **No gate** — the suite drives Chrome
-   only, and `CLAUDE.md` records five milestones this has cost.
+4. Run the milestone's second-engine gate, `python3 bench/<milestone>/firefox-*.py`, with `pkill -9
+   -f "showup-firefox-"` on its **own line** first. **No gate** — the suite drives Chrome only, and
+   `CLAUDE.md` records five milestones this has cost.
 5. Run the full suite with the tree frozen. Procedure 8.
 6. Restart the local server and report the URL. Its root is resolved at startup and fixed for the
    life of the process, so an old URL points at a tree nobody is working in.
@@ -401,8 +394,8 @@ give a reason. It is audited in reverse too: an exemption for a milestone that n
 itself a refusal.
 
 **A milestone with a `done` section heading and no table row is invisible to it.** Measured
-2026-12-12: M26, M30 and M31 each carry a `· done` heading, appear in zero table rows, are claimed by
-no registered check, and `audit()` passes. Step 2 is the step that is actually load-bearing.
+2026-12-12: M26, M30 and M31 each carry a `· done` heading, appear in zero table rows, are claimed
+by no registered check, and `audit()` passes. Step 2 is the step that is actually load-bearing.
 
 ---
 
@@ -412,8 +405,8 @@ Only **one** full `scripts/check.py` runs at a time, machine-wide. Per-check `--
 fresh browser each and survive what full sweeps do not, so `--only` is what to iterate with while
 someone else holds the machine.
 
-1. **Ask for the machine and say when you are done.** Serialising by agreement is the only thing that
-   works, because no failure signature names its own cause.
+1. **Ask for the machine and say when you are done.** Serialising by agreement is the only thing
+   that works, because no failure signature names its own cause.
 2. Before believing a `BROKEN`, establish whether a sweep is actually running. **`pgrep -f` cannot
    tell a runner from a reader from a waiter**, and `lsof -p <pid> -a -d cwd` answers which worktree
    a process is in, never what it is doing. The instrument is `docs/PRACTICES.md` P14's and is not
@@ -426,10 +419,17 @@ someone else holds the machine.
 **A `BROKEN` run measured nothing, so it is never evidence about the tree.**
 
 **The invocation is `python3 scripts/check.py`. `python3 -I` dies instantly and reads like a broken
-harness.** `-I` is isolated mode, which drops site-packages, and `scripts/cdp.py` imports
-`websocket-client`; there is no `.venv` in this tree, so the dependency is on the system
-interpreter. The failure is a `ModuleNotFoundError` from an import three files deep, before any
-check runs. Two sessions hit it on 2026-12-12. Use `-I` for the pure-text gates — `check_links.py`,
+harness.** `-I` is isolated mode, which drops site-packages, and `scripts/cdp.py:25` imports
+`websocket-client`. It dies as `ModuleNotFoundError: No module named 'websocket'`, with a
+traceback through `scripts/check.py:108`, before any check runs — so it names the import and never
+the cause, which is why it reads as a broken harness. Two sessions hit it on 2026-12-12.
+
+**There is no `.venv` in this repository, and `CLAUDE.md` says there is.** A search for
+`pyvenv.cfg` finds none; `websocket-client` is installed in the ambient interpreter, Python
+3.8.19. So the dependency rule holds — stdlib only, plus `websocket-client` for CDP — but the
+`.venv` it names does not exist, and an agent that creates one gets an interpreter without the
+module. **Python 3.8 also means no builtin generics**: a `dict[str, str]` annotation at module
+scope raises `TypeError: 'type' object is not subscriptable` at import. Use `-I` for the pure-text gates — `check_links.py`,
 `check_practices.py`, `check_pages.py` — where it costs nothing, and not for anything that drives a
 browser.
 
@@ -442,7 +442,7 @@ every doc edit, but long enough that a reader who expects instant output may thi
 ## Where this file is silent
 
 - **Nothing here is enforced by a hook or by CI.** Every gate is a command.
-- The register and the house style of the prose are a separate concern from this file, and are
-  owed a document of their own.
-- The reason behind a rule is `docs/CONSTRAINTS.md`'s or `docs/PRACTICES.md`'s. This file carries the
-  order and the gate, and cites rather than restates.
+- The register and the house style of the prose are a separate concern from this file, and are owed
+  a document of their own.
+- The reason behind a rule is `docs/CONSTRAINTS.md`'s or `docs/PRACTICES.md`'s. This file carries
+  the order and the gate, and cites rather than restates.
