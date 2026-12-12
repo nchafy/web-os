@@ -426,7 +426,7 @@ recorded decision with a cost. A **structural** item needs a mechanism M2 does n
 
 61. **STRUCTURAL — the in-memory apply is not under the volume lock.** A metadata op applied inside
     a snapshot's window lands in both the image and the journal, and the next mount refuses the
-    duplicate. `src/kernel/calls.mjs:171-190` applies synchronously in `decide()` and journals
+    duplicate. `src/kernel/calls.mjs:137-155` applies synchronously in `decide()` and journals
     after; the volume lock covers the record and not the apply. Closing it means `metaOp` taking the
     volume lock, which crosses the `calls`/`store` boundary. Reachable without a crash only while a
     snapshot is in flight. **Surfaced:** the next mount reports it.
@@ -3760,6 +3760,15 @@ are quoted only as ratios at equal area — see 266.
     **THE FIX IS JUSTIFIED BY THE FAILURE MODE AND NOT BY THE RATE**, which is why the correction
     above changes nothing about it: a filesystem that refuses on any one of 62 reads has no margin
     at any rate above zero, and the retry costs a clean mount nothing (`report.retries` is 0).
+    **THE 62 IS THE FIGURE AT MEASUREMENT TIME AND THE COUNT ONLY GROWS.** On 2026-12-12 a boot
+    read **76** provider objects — 70 `/usr`, 2 `/etc`, 4 `/bench` — measured two ways that agree:
+    `scripts/publish.py` derives 76 rows from `src/kernel/providerfs.mjs`, and the manifest work's
+    wire instrumentation counted the same split per mount. The direction is what matters to the
+    argument above, not the number: every object added to a manifest removes margin, so the
+    no-margin claim gets stronger with the tree and never weaker. A per-boot rate still may not be
+    quoted from it. **And the count must be asked of a tool rather than grepped** — a hand-written
+    regex over `providerfs.mjs`'s `path:` rows answered 86 here, over-counting by 10 against both
+    real derivations, which is the arithmetic `docs/PRACTICES.md` P9 is about.
     **THE FIX IS A BOUNDED RETRY THAT MASKS NOTHING.** `READ_ATTEMPTS` is 3 and
     `RETRY_BASE_MS` 50, doubling, because a refused connection needs its backlog to drain (212) and
     zero would retry into the same refusal. A row the provider genuinely lacks is refused on the
@@ -3849,3 +3858,30 @@ are quoted only as ratios at equal area — see 266.
     objects — and for the module graph the only honest move is to say, when a module fails to link,
     that a deployment mid-update is a likely cause and a reload is the fix. Detection, not
     prevention, and the distinction is the constraint.
+    **A DIGEST'S TEST IS THE HEX CLASS AND THE LENGTH, AND THE LENGTH ALONE IS A TOTAL OUTAGE.**
+    `parseBuildManifest` first tested only `length === DIGEST_HEX`. Measured: 64 `z`s parsed, and so
+    did correct digests spelled in UPPERCASE — both then disagreed with every row, refused every
+    mount, and killed the desktop from a CORRECT origin. That is strictly worse than the
+    intermittent mixed read this exists to catch, because it is total and it fires when nothing is
+    wrong. Lowercase is what both producers already emit — `hexdigest()` in Python,
+    `toString(16)` in `digestHex` — so the case was an undeclared contract held in two places and is
+    now checked in one. `src/abi.mjs`'s `selfTest` refuses to load the module without it, which is
+    the control: the length-only version names
+    `{"id":"aaaa…","files":{"a":"zzzz…"}}` as accepted and the module does not load.
+    **A STALE MANIFEST AND ONE MIXED OBJECT ARE DIFFERENT FAULTS WITH OPPOSITE REMEDIES**, so the
+    read loop counts mismatches and finishes its sweep before it throws. Every row disagreeing means
+    the manifest is from another build and a reload fetches the same one; a subset disagreeing means
+    the deploy is in flight and a reload lands inside one build. Measured on the published tree as
+    `1 of 70 | mixed-build` against `70 of 70 | every-row-disagreed`.
+    **THE PAGE AND THE KERNEL READ THE MANIFEST SEPARATELY, AND THE DISAGREEMENT IS THE DETECTION.**
+    Two reads of one `no-store` file in one load can land on two builds. Then every object agrees
+    with the manifest beside it, every mount reports `verified`, and the page is running modules from
+    somewhere else — 358 with the gate for 358 reporting success. Comparing the two ids is the only
+    thing that sees that world, which is why a mount's failure report carries its `buildId` as a
+    FIELD and not inside its message. `/build.json` is also the one file `_headers` sends `no-store`,
+    for the same direction of reasoning: a cached manifest describing a redeployed tree mismatches
+    everything and would refuse every mount.
+    The 62-object figure above is 358's, measured when it was taken; the same boot read 76 provider
+    rows on 2026-12-12 (70 `/usr`, 2 `/etc`, 4 `/bench`), and the manifest digests 127 published
+    files. The count grows with the tree, which is the point — it is not a constant to assert
+    against.

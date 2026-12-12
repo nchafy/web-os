@@ -29,7 +29,9 @@ import { TraceRing, TR_ENTER, TR_EXIT, TRACE_DEFAULT_BYTES } from "./trace.mjs";
 import {
   MountTable, MNT_RO, FS_OPFS, FS_PROC, FS_DEV, FS_PROVIDER, FS_TMPFS,
 } from "../fs/mounts.mjs";
-import { mountProvider, USR_ENTRIES, ETC_ENTRIES, BENCH_ENTRIES } from "./providerfs.mjs";
+import {
+  mountProvider, readBuildManifest, buildFaultOf, USR_ENTRIES, ETC_ENTRIES, BENCH_ENTRIES,
+} from "./providerfs.mjs";
 import { makeExec, EXEC_VIEW_ID, EXEC_CHUNK } from "./exec.mjs";
 import { seedVolume, ensureHome, legacyTree, journalMeta, LEGACY_DEST, SEED_VIEW_ID, SEED_CHUNK }
   from "./seed.mjs";
@@ -121,6 +123,15 @@ let usrReport = null;
 let etcReport = null;
 /** The same for `/bench`, which exists only under a bench boot. Null reads as "no such mount". */
 let benchReport = null;
+/**
+ * WHICH BUILD THIS BOOT READ, once per provider, as `readBuildManifest`'s verdict (358).
+ *
+ * PUBLISHED SEPARATELY FROM THE THREE MOUNTS because the read is the BOOT's: every mount's
+ * `build`/`buildId` comes from this one verdict, and its `retries` belongs to nothing else. Null
+ * only before the mount table is built, and one row per provider — more than one means
+ * `cfg.usrProvider` pointed `/usr` at another origin.
+ */
+let buildReport = null;
 /** What the session's copy of the read-only base did, or why it did not run (D40). Published
  *  in `fsState()`, because a step that silently did nothing is indistinguishable from one that
  *  silently did the wrong thing. Null only before the mount table is built. */
@@ -989,6 +1000,7 @@ function m3State() {
       : [],
     usr: usrReport,
     etc: etcReport,
+    build: buildReport ? [...buildReport] : null,
     mountpoints: [...mountpointReport],
     rootDirs: [...rootDirReport],
     rootLinks: [...rootLinkReport],
@@ -1678,11 +1690,51 @@ async function handle(m) {
           if (cfg.bench !== 1) throw new Error("usrProvider requires bench=1");
           return cfg.usrProvider;
         })() : "local";
+
+        /* WHICH BUILD THIS BOOT IS READING, read ONCE and handed to all three mounts (358).
+         *
+         * THREE READS WERE A FALSE `verified`. Each mount compared its own objects to its own read,
+         * so a deploy landing between two reads gave two mounts a clean verdict against DIFFERENT
+         * build ids, with nothing anywhere comparing them — 358's failure inside the gate for it.
+         * One read cannot disagree with itself, so there is no reconciliation guard here.
+         *
+         * KEYED BY PROVIDER because `cfg.usrProvider` can point `/usr` at another origin, and a
+         * `local` manifest says nothing about that origin's bytes. In the product every mount is
+         * `local`, so this is one read; two origins is two, and two build ids there is correct and
+         * not a mix.
+         *
+         * A FAILED READ IS NEVER A REFUSED BOOT (359): the verdict travels and each mount reports
+         * itself unverified. */
+        const manifests = new Map();
+        buildReport = [];
+        const buildFor = async (providerId) => {
+          if (!manifests.has(providerId)) {
+            const read = await readBuildManifest({ id: providerId });
+            manifests.set(providerId, read);
+            // The bytes stay in `manifests`; the report carries only what a reader can act on.
+            buildReport.push({
+              provider: providerId, why: read.why, detail: read.detail, retries: read.retries,
+              id: read.manifest ? read.manifest.id : null,
+              files: read.manifest ? Object.keys(read.manifest.files).length : 0,
+            });
+          }
+          return manifests.get(providerId);
+        };
+        // THE ID SURVIVES A REFUSAL TOO. The page compares the id the kernel read against the one
+        // it read itself, and a refused mount is where that comparison says most — so it is a
+        // FIELD. A reader must not have to parse an id out of `why`. `buildFaultOf` carries the
+        // digest verdict and its two counts out of the same catch, for the same reason.
+        const buildIdOf = (providerId) => {
+          const read = manifests.get(providerId);
+          return read && read.manifest ? read.manifest.id : null;
+        };
+
         if (cfg.usrMount !== false) {
           try {
             const mounted = await mountProvider({
               id: usrId,
               entries: cfg.usrEntries || USR_ENTRIES,
+              build: await buildFor(usrId),
             });
             mounted.fs.setDev(
               mounts.add("/usr", { fs: mounted.fs, type: FS_PROVIDER, flags: MNT_RO }).dev);
@@ -1691,8 +1743,9 @@ async function handle(m) {
             // LOUD, and specifically not a mount: with no `/usr` row a path under it falls to the
             // root volume and answers ENOENT rather than resolving into an empty directory.
             usrReport = {
-              ok: false, provider: usrId,
+              ok: false, provider: usrId, buildId: buildIdOf(usrId),
               code: error.code || "EIO", why: String(error.message || error),
+              ...buildFaultOf(error),
             };
             noteOut(`/usr not mounted: ${usrReport.code} ${usrReport.why}`);
           }
@@ -1712,13 +1765,17 @@ async function handle(m) {
          * skel copy finds nothing and says so rather than resolving into an empty directory. */
         if (cfg.etcMount !== false) {
           try {
-            const mounted = await mountProvider({ id: "local", entries: ETC_ENTRIES });
+            const mounted = await mountProvider({
+              id: "local", entries: ETC_ENTRIES, build: await buildFor("local"),
+            });
             mounted.fs.setDev(
               mounts.add("/etc", { fs: mounted.fs, type: FS_PROVIDER, flags: MNT_RO }).dev);
             etcReport = { ok: true, ...mounted.report };
           } catch (error) {
             etcReport = {
-              ok: false, code: error.code || "EIO", why: String(error.message || error),
+              ok: false, buildId: buildIdOf("local"),
+              code: error.code || "EIO", why: String(error.message || error),
+              ...buildFaultOf(error),
             };
             noteOut(`/etc not mounted: ${etcReport.code} ${etcReport.why}`);
           }
@@ -1732,13 +1789,17 @@ async function handle(m) {
         // listed by `ls /` and spawnable at the product URL (`bench/m31-fhs/probe.py`).
         if (cfg.bench === 1 && cfg.benchMount !== false) {
           try {
-            const mounted = await mountProvider({ id: "local", entries: BENCH_ENTRIES });
+            const mounted = await mountProvider({
+              id: "local", entries: BENCH_ENTRIES, build: await buildFor("local"),
+            });
             mounted.fs.setDev(
               mounts.add("/bench", { fs: mounted.fs, type: FS_PROVIDER, flags: MNT_RO }).dev);
             benchReport = { ok: true, ...mounted.report };
           } catch (error) {
             benchReport = {
-              ok: false, code: error.code || "EIO", why: String(error.message || error),
+              ok: false, buildId: buildIdOf("local"),
+              code: error.code || "EIO", why: String(error.message || error),
+              ...buildFaultOf(error),
             };
             noteOut(`/bench not mounted: ${benchReport.code} ${benchReport.why}`);
           }

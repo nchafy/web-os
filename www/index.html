@@ -70,11 +70,23 @@
      left a box would take height off `#desktop` — which is what the taskbar reserves out of and
      what every frame is clamped into. */
   body.live #diag:not([open]) { display: none; }
+
+  /* THE ONE THING A READER CAN DO, AND IT IS NOT IN THE PANEL. A mixed deploy is detected at boot
+     and a reload is the only fix (358), so the instruction must not be a line inside a collapsed
+     `<details>` under a blank desktop. Hidden until there is something to say, so a healthy boot
+     gives the desktop the whole viewport and this rule costs it nothing.
+     Every value is the panel's own: `#070b10`, `#1b2430` and `.bad`'s `#ff7b72`. */
+  #alert { display: none; }
+  body.live #alert:not([hidden]) {
+    display: block; flex: 0 0 auto; margin: 0; padding: .6rem .9rem;
+    background: #070b10; border-bottom: 1px solid #1b2430; color: #ff7b72;
+  }
   body.live #diag-body { padding: 0 10px 10px; }
   body.live h1 { margin: 10px 0 .75rem; }
 </style>
 </head>
 <body>
+<p id="alert" hidden></p>
 <div id="desktop"></div>
 <details id="diag" open>
   <summary>diagnostics &mdash; the boot preflight, the kernel's log, and what the shell has on it</summary>
@@ -97,7 +109,94 @@
    * `bench/m7-win/drive.py --page index` reads `globalThis.INDEX`. */
   globalThis.INDEX = {
     state: 'starting', isolated: self.crossOriginIsolated === true, phase: '', errors: [],
+    build: { manifest: 'unread', id: null, files: null, why: 'not read yet' },
   }
+  /* The manifest read's own ceiling. Shorter than the kernel's 12 s boot budget on purpose: this
+   * read answers a question ABOUT a boot and must never be the reason there is not one. */
+  var MANIFEST_BUDGET_MS = 5000
+  /* THE BUILD IS READ HERE FOR THE SAME REASON, and not in the module below. A deploy is not
+   * atomic across objects (constraint 358), so one load can link one build's module against
+   * another's — and the module below is what fails when it does. A reader that lived there could
+   * not name the build in the one case it is for.
+   *
+   * THE PATH AND THE PARSE ARE `src/abi.mjs`'s (359), and the import is a NAMESPACE one on
+   * purpose: a named import cannot survive the mismatch this exists to describe, so a missing
+   * constant is reported rather than thrown.
+   *
+   * IT NEVER REJECTS. The promise is published so the module can order itself after it; a
+   * rejection nothing awaited would be an unhandled one on the product's own landing page. */
+  globalThis.INDEX.buildRead = (async () => {
+    const build = globalThis.INDEX.build
+    const as = (manifest, why) => Object.assign(build, { manifest, why })
+    let abi
+    try {
+      abi = await import('/src/abi.mjs')
+    } catch (e) {
+      return as('unreadable', '/src/abi.mjs did not load, so the manifest has no path: '
+        + String((e && e.message) || e))
+    }
+    /* EVERY BINDING THIS READER USES, tested before any of them is called. The point of the
+     * namespace import is that a divergent `/src/abi.mjs` is REPORTED, and that only holds for
+     * the names actually listed here — one omitted name is a TypeError on the mixed-build path,
+     * which is the path this exists for. */
+    if (typeof abi.BUILD_MANIFEST !== 'string' || typeof abi.parseBuildManifest !== 'function'
+        || typeof abi.statusMeansNoManifest !== 'function') {
+      return as('unreadable', 'the /src/abi.mjs this page loaded does not carry this page\'s '
+        + 'build-manifest reader')
+    }
+    let res
+    let text
+    const timer = new AbortController()
+    /* BOUNDED, because this read sits in front of the desktop. An origin that accepts the
+     * connection and never sends the head stalls `fetch` forever, and a manifest problem must
+     * never refuse a boot (359) — so an unbounded wait here is the one way this feature can cost a
+     * reader the product it was added to protect. */
+    const giveUp = setTimeout(() => timer.abort(), MANIFEST_BUDGET_MS)
+    try {
+      /* NO CACHE MODE HERE. Freshness is the response's — `scripts/serve.py`'s `NO_STORE`, and the
+       * deployed `_headers` rule for this one file — so a request mode would be a second
+       * declaration of it able to disagree. */
+      res = await fetch(abi.BUILD_MANIFEST, { signal: timer.signal })
+      text = await res.text()
+    } catch (e) {
+      if (timer.signal.aborted) {
+        return as('unreadable', abi.BUILD_MANIFEST + ' did not answer within '
+          + MANIFEST_BUDGET_MS + ' ms')
+      }
+      return as('unreadable', abi.BUILD_MANIFEST + ' could not be read: '
+        + String((e && e.message) || e))
+    } finally {
+      clearTimeout(giveUp)
+    }
+    /* ABSENT IS NOT AN ERROR, and the test is `src/abi.mjs`'s so the kernel and this page cannot
+     * disagree about which status means it. A 410 read as unreadable here told a reader a reload
+     * was worth a try where the true sentence is that the origin publishes none. */
+    if (abi.statusMeansNoManifest(res.status)) {
+      return as('absent', 'this origin publishes no ' + abi.BUILD_MANIFEST
+        + ', so there is no build to name')
+    }
+    if (!res.ok) return as('unreadable', abi.BUILD_MANIFEST + ' answered HTTP ' + res.status)
+    /* THE PARSER IS A FOREIGN MODULE'S. The namespace import above proves it EXISTS; nothing
+     * proves it honours its contract, and the world this feature is for is the one where
+     * `/src/abi.mjs` came from another build. A throw here rejected a promise whose docstring
+     * says it never rejects, which killed the page instead of reporting the mixed build. */
+    let doc
+    try {
+      doc = abi.parseBuildManifest(text)
+    } catch (e) {
+      return as('unreadable', abi.BUILD_MANIFEST + ' could not be parsed by this page\'s '
+        + 'own parser: ' + String((e && e.message) || e))
+    }
+    if (!doc) return as('unreadable', abi.BUILD_MANIFEST + ' is not a build manifest')
+    /* The id is INTERPOLATED into the banner, so a parser that answered a doc without one made
+     * `midUpdate` throw a TypeError on the shell-failure path — the exact path this exists for. */
+    if (typeof doc.id !== 'string' || !doc.id) {
+      return as('unreadable', abi.BUILD_MANIFEST + ' parsed but names no build id')
+    }
+    build.id = doc.id
+    build.files = doc.files && typeof doc.files === 'object' ? Object.keys(doc.files).length : 0
+    return as('present', '')
+  })()
 </script>
 <script type="module">
 /* The boot gate, and then the desktop.
@@ -283,6 +382,11 @@ if (fatal > 0) {
 }
 
 async function live () {
+  /* THE BUILD FIRST, because the next statement is the one it explains. The read is the classic
+   * block's; this only waits for it and prints it, since in a second engine the log is the only
+   * channel there is. */
+  await report.buildRead
+  say('build:    ' + buildLine(report.build))
   /* THE SHELL IS IMPORTED DYNAMICALLY RATHER THAN LINKED, and that is load-bearing. A static
    * `import` would make this screen's own refusal depend on the shell's whole module graph
    * resolving: `scripts/check.py`'s boot check serves `www/` as the document root, where
@@ -295,7 +399,8 @@ async function live () {
     throw new Error('/www/shell.mjs did not load, so there is no desktop: '
       + String((error && error.message) || error)
       + ' — the preflight above passed, so this is a serving or a module error and not a browser '
-      + 'capability one. Serve the REPOSITORY ROOT (scripts/serve.py): /src/ sits outside www/.')
+      + 'capability one. ' + midUpdate(report.build)
+      + ' Serve the REPOSITORY ROOT (scripts/serve.py): /src/ sits outside www/.')
   }
   /* ONE SHAPE, FILLED IN rather than replaced: `newReport` owns what a page publishes, and the
    * classic stub above is the same object the kernel and the host are about to write to. */
@@ -316,11 +421,112 @@ async function live () {
    * is what puts a failure back on screen. */
   diag.open = false
   say('desktop: staged by /www/shell.mjs, which is what every page\'s live mode imports.')
-  await shell.stageDesktop({
-    into: desktop, report, say, label: 'index', liveClass: 'live',
-  })
+  /* BOOTED HERE AND STAGED BELOW, AS TWO STEPS OVER ONE OPTIONS OBJECT. `stageDesktop` already
+   * takes `booted`, so this adds no second definition of the order — it only puts the page between
+   * the kernel coming up and the first staging wait. That is where a mount refusal is ALREADY
+   * known, and ten seconds before its only other symptom: a dock that published no rows. */
+  const staging = { into: desktop, report, say, label: 'index', liveClass: 'live' }
+  staging.booted = await shell.bootShell(staging)
+  const mounts = report.mounts
+  if (mounts && (mounts.mixed || mounts.idDrift)) {
+    alertReader(midUpdate(report.build, mounts))
+  }
+  await shell.stageDesktop(staging)
   report.state = 'done'
   report.verdict = 'live'
+}
+
+/** The build, in one line. The three states are the reader's, printed as it found them. */
+function buildLine (b) {
+  if (!b) return 'not read'
+  if (b.manifest === 'present') return `${b.id} — ${b.files} published file(s)`
+  return `${b.manifest} — ${b.why}`
+}
+
+/**
+ * The one instruction, ON SCREEN and not in the panel.
+ *
+ * THE PANEL IS REOPENED WITH IT, because the banner names where the detail is and a banner that
+ * points at something collapsed is the defect it was written to fix. `diag.open` is the same lever
+ * the error path uses, so no new state means "there is something to say".
+ *
+ * SAID AS WELL AS SHOWN: in a second engine the log is the only channel there is.
+ */
+function alertReader (text) {
+  const el = document.getElementById('alert')
+  el.textContent = text
+  el.hidden = false
+  diag.open = true
+  say(text)
+}
+
+/**
+ * WHAT A MIXED DEPLOY MEANS, in the world this page is actually in.
+ *
+ * TWO ROUTES AND ONE SENTENCE. A module that would not link is one (the graph is linked by the
+ * BROWSER, so no digest can be interposed on an `import` and a mixed pair is only ever found by
+ * failing — 359); a mount the kernel REFUSED is the other, and it is the stronger of the two
+ * because the kernel took the digests. Both have the same fix, so there is one rendering of it.
+ *
+ * IT MUST STAY TRUE IN EVERY WORLD IT CAN APPEAR IN. A development server has no deployment, so it
+ * is never told one is updating: each branch makes only the claim its own evidence supports.
+ *
+ * WHICH SIDE IS STALE IS NOT CLAIMED, which is `src/kernel/providerfs.mjs`'s own discipline for the
+ * same fact: the object may be from another build or the manifest may be, and nothing can tell
+ * those apart. "They do not belong to one build" is true of both.
+ *
+ * THE ACTION LEADS AND NO DIGEST IS IN IT, measured: the kernel's own `why` carries two sha256s,
+ * and putting it in the banner made a 186 px block of hex with the one actionable clause at the
+ * bottom of it. The digests are printed in the panel, which this reopens.
+ */
+function midUpdate (b, m = null) {
+  const RELOAD = 'RELOAD THIS PAGE — that is the fix, and nothing inside this load is.'
+  const DETAIL = ' The path and both digests are in the diagnostics below.'
+  if (m && m.mixed) {
+    /* BOTH FINDINGS WHEN BOTH HOLD. `mountState` keeps them separately because they are
+     * independent, and a banner winning on `mixed` alone silently dropped the drift sentence in
+     * the one world where both are true. */
+    const also = m.idDrift ? ' The page and the kernel also read different manifests.' : ''
+    /* THE REMEDY IS NOT THE SAME IN BOTH WORLDS, and `RELOAD` was wrong in one of them. A manifest
+     * every row disagrees with is itself from another build, so a reload refetches it and the
+     * desktop dies again. `purge` is read off `buildFault`, never off this sentence. */
+    if (m.purge && m.purge.length) {
+      return 'DO NOT JUST RELOAD — a reload will fetch the same stale manifest. This origin\'s '
+        + 'build manifest disagrees with EVERY object it names, so the manifest is the stale half '
+        + `and ${m.purge.map((row) => row.where).join(', ')} would not mount again (constraint `
+        + `358). Empty this site's cache, or wait for the deploy to settle.${also}${DETAIL}`
+    }
+    /* FALL BACK TO EVERY STALE ROW. An ESTALE carrying no fault verdict belongs to neither list,
+     * and naming nothing would print a sentence with an empty mount list in it. */
+    const named = m.reloadable && m.reloadable.length ? m.reloadable : m.stale
+    return `${RELOAD} This load was served more than one build: the kernel refused to mount `
+      + `${named.map((row) => row.where).join(', ')} because the bytes it read and the `
+      + `manifest it read do not belong to one build (constraint 358).${also}${DETAIL}`
+  }
+  if (m && m.idDrift) {
+    return `${RELOAD} This page and the kernel read the build manifest separately and got `
+      + `different builds (constraint 358): ${m.why}.`
+  }
+  if (b && b.manifest === 'present') {
+    return `${RELOAD} This origin publishes build ${b.id.slice(0, 12)} and a deploy is not atomic `
+      + 'across objects (constraint 358), so this load may have read two builds at once.'
+  }
+  if (b && b.manifest === 'absent') {
+    /* NOT AN ABSOLUTE, and the first version of this sentence was one. The manifest is itself a
+     * non-atomically-deployed object, so a deploy in which it has not landed yet reads as absent
+     * while the modules around it are already mixed — this branch cannot deny the condition it is
+     * looking for. A development server is the other world that reaches it. */
+    return 'This origin publishes no build manifest, so nothing here can name a build: on a '
+      + 'development server that is expected, and on a deployed origin the manifest may simply '
+      + 'not have landed yet. The serving root and the module graph are what is left.'
+  }
+  /* THE UNKNOWN BRANCH DOES NOT LEAD WITH `RELOAD`, and that is the asymmetry rather than an
+   * oversight. It is reached when the manifest could not be read at all — which is also what a
+   * page served from `./www` looks like, where the fix is the serving root named after this. An
+   * instruction asserting "that is the fix" would be wrong there. */
+  return 'Whether this origin is mid-update is unknown'
+    + (b && b.why ? ` (${b.why})` : '')
+    + '. A mixed deploy fails exactly like this, so a reload is worth one try.'
 }
 </script>
 </body>

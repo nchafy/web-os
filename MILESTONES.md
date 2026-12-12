@@ -57,6 +57,12 @@ Counts of checks, controls and expectations are NOT written here — they go sta
 | M25 | The desktop IS a folder, visualized | — | — | **done** — the arithmetic landed AND the deletion did; from the owner's question *"shouldnt the desktop be essentialyl jsut another folder that is visualized?"*. 33 expectations over 3 driven proofs in an 8.57 s run, all green, **3 driven gestures asserted to an EXACT count**, 3 controls each moving its own named subset (7/26, 10/23, 1/32), 37 clauses under node for the arranged grid and **a two-grid survey taken BEFORE any source file was touched** that found the copies had diverged on FOUR axes nobody could see from either file — fill order (the desktop fills DOWN a column, which is `FLOW_COLUMNS`' order and not any icon view's), pitch (86×88 pad 8 against medium's 98×86 pad 6, and `cellHOf` cannot reach the 82 it needs), what a point map OWES (the quantizer answered 19,947 of 19,947 points; the hit test refused 4,061 of them, **by design, so that pair is not a duplication**), and overflow (item 128 at x = 1384 inside an `overflow: hidden` view, off screen and unclickable, where a folder scrolls it). The grid's one definition is now `FILES_METRICS`, with an ARRANGED mode **keyed by NAME and holding a CELL** — two requirements, not one (constraint 322). **THE PAGE-SIDE `IconView` IS DELETED FROM `src/wm/`**, and the three greps this row used to fail on now read the other way: `grep -rl iconview src/` names NOTHING, `grep -ci wrole_desktop src/bin/files.mjs` → 7, `grep -c setRole` → 2. `git show 21ccf39:bench/m25-grid/iconview.mjs` is 697 lines of FROZEN EVIDENCE imported by two bench probes and by nothing under `src/` — a survey whose subject is deleted cannot be re-run, which is `bench/m21-bin/sidecar.mjs`'s precedent. **The winhost half is DONE**: `#surface` now retires `entry.icons` and `#role` leaves a live surface alone, measured end to end in `bench/m25-role/` (25 of 26), where the pre-edit tree showed `renderers=2` one way round and a destroyed canvas the kernel still reported a surface for the other — so it was two edits and not the either/or §What is owed offered, and `files` must SURFACE FIRST because only that order ever receives a client box. The Firefox gate is **3 of 7 with FOUR `KNOWN_RED`, each carrying the address of what owes it**. Constraints **320**–**323**, **D43**, and D39 narrowed a fifth time with its taskbar half untouched; no syscall added, so `NSYS` stays **63** |
 | — | Icons and fonts, redrawn | 4 | 0.25 | ✅ done — 11 icons as vectors with a coverage self-test, **now CALLED at module load**; the font stack is M11's, referenced and never served. **The new surfaces' CONTRAST is structural, not sampled** — see M14 §What is not done |
 | | **Option A total** | **77.5** | **13.5** | **the window half is complete and so is the file manager's plan — M15a through M23 are all ✅. WHAT REMAINS IS NAMED AND NOT A REMAINDER: `docs/PRD-SHELL.md` R29's navigation pane and splitter, R30's column resize / auto-fit / persisted widths, R32's live update (which needs A13 or a directory-fd `poll` that parks), and the Bin's Empty verb (R15). Est/Actual above are the columns as the schedule was written and are NOT re-derived here** |
+| M26 | Seven things a reader saw, and the one the brief got wrong | — | 2 | **done** — seven reader-reported desktop defects, one of which the brief had described backwards and which was rescoped by measuring rather than by re-reading. **No check of its own, and `MILESTONE_EXEMPT` says why**: every fix landed inside a subject another milestone already gates, so a `check_m26` would re-assert `m20`'s and `m25`'s clauses under a new name. `bench/m26-desktop/probe.py` is THE BARE URL, LOOKED AT (`docs/PRACTICES.md` P12) |
+| M27 | The environment, and the two calls that were NOT added | — | 1 | ✅ done — claimed by `check_m27`, 31 expectations in a 1.05 s run. The row records what was REFUSED: two syscalls that an environment appears to need and does not, so `NSYS` did not move |
+| M28 | A file from the reader's own computer | — | 1 | ✅ done — claimed by `check_upload` (milestone id `m28`), 22 expectations. `bench/m28-upload/probe.mjs` answers what a drop does when one of its files is REFUSED, over a real `TmpFS` and a real mount table under node, with `--control broken-counter` declaring its subset PER CLAUSE. Constraint **351**, and `--negative refusal-counter-undeclared` is the world where reporting one refusal panics the kernel |
+| M29 | A text editor you can edit the text in | — | 1 | ✅ done — claimed by `check_m29`, 50 expectations, with six controls including `caret-at-end`, `no-clamp-scroll` and `thumb-at-top` |
+| M30 | ONE ENDPOINT, AND IT IS THE PRODUCT | — | 1 | **done** — `scripts/publish.py` assembles the OS and nothing else. **No registered check, and `MILESTONE_EXEMPT` says why**: its subject is the PUBLISH DIRECTORY and a deployed origin's response headers, neither of which `scripts/serve.py` can stand in for — which is exactly how two deployed boots failed with 34 of 34 green. `bench/m30-endpoint/probe.py` is the gate, 29 of 29 with 14 controls each moving its declared subset. Constraints **341**, **343**–**347**, **358**, **359**, **D46** |
+| M31 | EVERY PROGRAM A READER CAN TYPE | — | 1 | **done** — all 35 programs in `/usr/bin` run at the real prompt, one page load each, scored on the PAGE'S LATENCY and never on a returned prompt because eight windowed programs hold the foreground. 0.3–2.8 ms, none took the session. **No registered check, and `MILESTONE_EXEMPT` says why**: the run is ~13 minutes, which is longer than the whole suite. `bench/m31-bin/probe.py` is the gate. Constraint **349** |
 | M32 | `xray`: the teaching arm as a PROCESS — a frozen snapshot stepped record by record; `top` renamed to `top` | — | 1.5 | **done** — 58 expectations over 6 proofs in a real browser, all green, 2 controls each moving its own named subset (4 / 48, 1 / 51), 40 clauses under plain node against the REAL `TraceRing` and `renderTrace`, 15 gesture clauses with real keys including a TIMELINE SCRUB, a layout pass over `Surface.runs` in BOTH views with its own served-bytes control, and 52 of 52 in Firefox at dpr 1. **A PROGRAM AND NOT A PAGE, which is `docs/LEARNING-MODE.md` §1's own argument taken one step further**: that file claims these views PROVE the boundary because each is an ordinary userland process using the same syscalls as any app — and then specifies 35 web pages, which cannot be evidence for it, because a page is not a process. `xray` reads `/dev/trace` and `/proc` with `open`/`read`/`close` and holds no privilege. **AND IT IS A SNAPSHOT AND NOT A TAIL**, which is the owner's second ask and also the better design: `top` is the live view and already exists, so a second one was the duplicated half. **A STEP IS ONE RECORD** — the kernel writes two per syscall, so the trace is a log of state transitions and `stateAt` replays it to reconstruct what every process is INSIDE at a given step, which a one-row-per-call view cannot show. Stepping costs **0** syscalls and the figure is published; the snapshot is paid for once, measured at 39 calls, with the trace read FIRST so the `/proc` walk is not in the window it annotates. **FOUR MEASUREMENTS CHANGED THE DESIGN BEFORE A LINE OF IT WAS WRITTEN** (`bench/m32-xray/probe.mjs`): the view is a WINDOW of 256 records out of 524,288 (0.049%); the rendered row omits `callid`, so the join is `(pid, nr)` and the limit is DECLARED; an orphan exit gets NO duration and the naive reading invents **0.0 µs**, which reads as an instantaneous call; and there are TWO losses — the ring's `dropped` and the reader's own gap, which `dropped` cannot see — so both are drawn — and drawn only when there is a loss to report, because a permanent `0` is a figure a reader stops seeing. **THE LESSONS ARE FILES AND THE SYSCALL MAP IS DERIVED FROM THEM**: 12 files under `/usr/lessons`, claiming all **65** syscalls each exactly once, with `verdict:` (about the system) and `honesty:` (about the view) as two separate axes — and the two `absent` lessons are the most valuable in the corpus. **THE OBSERVER IS IN ITS OWN SNAPSHOT**, measured at 109 of 256 records. It also found and fixed a latent defect in `check_m19a` (a count read off a list truncated at 8), and recorded two defects in code it does not own: `DLT_ELLIPSIS` is specified and unimplemented (355) and a result row has fourteen field names a program may not use (356) |
 | D0 | RV32I interpreter + one real binary | 6 | | ⬜ D |
 | D1 | Sv32 MMU: page tables, TLB, faults | 3 | | ⬜ D |
@@ -4093,10 +4099,11 @@ would stop `_headers` applying and silently drop COOP/COEP, and
 path (**345**). With the build command unset the deploy FAILS rather than publishing a half-product
 (**344**).
 
-**The proof** is `bench/m30-endpoint/probe.py`: 17 clauses over the PUBLISH DIRECTORY and not the
-repo, with 12 paths asserted 404. `--prove-failure` runs four controls, each moving its declared
-subset; `omit-providers` moves EXACTLY ONE clause while the desktop still comes up green, which is
-343 as a world.
+**The proof** is `bench/m30-endpoint/probe.py`, over the PUBLISH DIRECTORY and not the repo, with
+every non-product path asserted 404. `--prove-failure` scores every control, each moving its
+declared subset; `omit-providers` moves EXACTLY ONE clause while the desktop still comes up green,
+which is 343 as a world. **The clause and control counts are not written here** — the run prints
+both, and the two figures that used to be in this section had each gone stale by a factor.
 
 **`UNFETCHED` in `scripts/publish.py` is the one reference the product may carry to a file it does not
 publish.** Two rows, both attack fixtures for capabilities `src/libos/lockdown.mjs` DELETES, so the
@@ -4121,8 +4128,8 @@ capabilities rather than a host's.
 2. **M6's process-realm policy was absent** (346). `lockdown.mjs` ships in `src/`; the CSP is a
    header `serve.py` sent and nothing else did. `TARGETS` does not remove `eval` or `Function`, so
    every deployed realm could evaluate text no linker checked. `publish.py` now generates a second
-   `_headers` rule derived from `serve.py`'s own prefix and policy, and the probe is 22 clauses with
-   seven controls.
+   `_headers` rule derived from `serve.py`'s own prefix and policy, and the probe asserts the
+   policy is THERE and that it is ONLY there — two clauses, one control each.
 
 **A PREDICTION IN THAT SECOND CHANGE WAS FALSIFIED BY RUNNING THE CONTROL, AND THE SUBSET STAYED
 PUT.** `theProcessRealmPolicyIsOnTheWire` was added to `omit-src`'s declared set on the reasoning
@@ -4219,6 +4226,71 @@ time it takes to confirm a deploy landed, and both failing runs had begun while 
 flight. The capture still owed is a FAILING boot with `report.retries` read off it: non-zero retries
 with EIO would mean the retry fired and was not enough, zero would mean the cause was never a
 transport failure. None has recurred in those 37, so there has been nothing to read.
+
+**THE ANSWER TO THAT QUESTION IS A BUILD MANIFEST, AND IT IS DETECTION AND NOT PREVENTION** (**359**).
+`scripts/publish.py` writes `/build.json` as `{id, files}` over the tree it has just assembled, and
+`src/abi.mjs` holds the path, the digest shape and the parser — the kernel and the page are the two
+readers, so the file can belong to neither. **`id` is a LABEL and `files` is the CHECK**: one stamp
+answers which build a load thinks it is, and only a per-object digest answers whether these bytes
+came from it. The id is derived in PYTHON ONLY, from the sorted `(path, digest)` listing, so there is
+one deriver in the one language that publishes. A mount whose object disagrees with its manifest row
+refuses **ESTALE**, and the page says the one thing that fixes it: reload.
+
+**WHAT CANNOT BE COVERED IS NAMED RATHER THAN IMPLIED.** The module graph is linked by the BROWSER,
+so `/www/shell.mjs` importing a symbol `/src/abi.mjs` does not export still fails exactly as it did —
+before the kernel starts, with no syscall and no mount involved. The manifest turns that from a
+sentence about a missing export into a sentence about a mixed deploy. **An absent manifest leaves a
+boot UNVERIFIED and MUST NOT refuse it**: the repository publishes none, so every check in the suite
+answers 404 for it, and a gate that refuses the development server is a gate nobody runs.
+
+**TWO READS OF ONE FILE IN ONE LOAD CAN LAND ON TWO BUILDS, AND THAT WORLD IS SILENT WITHOUT A
+COMPARISON.** The page reads the manifest from the window and the kernel reads it through `readRange`
+in the worker — exactly two, counted. A manifest answering a DIFFERENT id on its second read mismatches
+**nothing**, so every mount reports `verified` while the page runs modules from another build. That
+world is 358 with the gate for 358 reporting success, and an id comparison is the only thing that
+sees it.
+
+**THE GATE IS `bench/mixed-deploy/probe.py`, AND IT REPLACED A CLAIM THIS SECTION SHOULD NOT HAVE
+MADE.** The three worlds first written here were forced during development against a real origin
+with a real digest disagreement — but by a throwaway under a job scratch directory, and a scratch
+path is not a citation (`authoring-style`). The claim was withdrawn before the rig existed rather
+than left standing, because `grep -c` for `mountState`, `idDrift`, `pageId` and `#alert` across
+`scripts/check.py`, `bench/m3-provider/probe.mjs` and `bench/m30-endpoint/probe.py` was 0, 0 and 0.
+
+**THE SUBJECT IS A DETECTOR, SO IT HAS TWO FAILURE DIRECTIONS AND ONLY ONE OF THEM IS A BROKEN
+PRODUCT**: silence on a mixed deploy, and a banner over a healthy boot. A product-plus-controls shape
+cannot hold both, so the rig declares EVERY clause's value in EVERY world and scores against that
+matrix — the clean world IS the banner's negative control and the faulted worlds ARE silence's, which
+is why the two banner clauses are opposite polarities of one invariant and not one conditional
+clause. `audit_matrix` REFUSES TO RUN a clause declared the same in every world, which is the
+structural replacement for inversion here: an assertion over a constant inverts, fires, and verifies
+nothing. **14 clauses over 8 worlds, 0 disagreeing, 0 stale**; under `--prove-failure` every world
+reports every clause red with 7 of 8 reaching `phase: live` and **0 timeouts**, so the proof is not a
+BROKEN run wearing a success. **No clause reads prose** — the verdict words are parsed from
+`src/kernel/providers.mjs`'s own `BUILD` table and the errno name comes from the running page's
+`abi.errName`, so the banner's wording can change without touching a clause.
+
+**`id-drift` IS THE WORLD WORTH THE MOST, because every other clause reads true in it.** A manifest
+answering a different id on its second read mismatches nothing: all three mounts report `verified`,
+`mixed` is false, and the page runs modules from another build in total silence. The id comparison is
+the only thing that sees it.
+
+**WHAT IS STILL OWED, STATED RATHER THAN IMPLIED.** It is NOT registered in `scripts/check.py`, and
+that is a decision with a reason: eight worlds need eight distinct origins including the repository
+root, which is not the suite's one-browser-one-origin model, and it would add ~46 s to a 437 s run
+(`docs/PRACTICES.md` P4). The committed probe plus `--prove-failure` is the failing-capable check,
+which is `bench/m30-endpoint`'s and `bench/m31-bin`'s own precedent. **A SECOND ENGINE IS OWED**:
+there is no `bench/mixed-deploy/firefox-*.py`, so every figure above is Chrome's. And one world is
+not forced — a mixed build across TWO providers, `mountState`'s `split` branch — because
+`cfg.usrProvider` is unset on the landing page, making it a drift risk rather than a live defect.
+
+**ONE FIX OF MINE WAS A TOTAL OUTAGE AND A CRITIC FOUND IT.** `parseBuildManifest` tested a digest's
+LENGTH and not its character class, so 64 `z`s — and correct digests spelled in uppercase — parsed,
+then disagreed with every row, refused every mount and killed the desktop from a CORRECT origin. That
+is strictly worse than the intermittent mixed read it exists to catch. The hex class is now tested
+for the id and for every row, and removing the test makes `src/abi.mjs` refuse to load. **`/build.json`
+is also the one file `_headers` sends `no-store`**, for the same direction of reasoning: a cached
+manifest describing a tree that has since been redeployed mismatches everything.
 
 The suite still has no Range-ignoring world and no policy-free world:
 `scripts/check.py`'s per-server `Recording` subclass and `Control.serve_kwargs` are the machinery,
