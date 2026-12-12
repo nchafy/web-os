@@ -3531,6 +3531,37 @@ are quoted only as ratios at equal area — see 266.
     converting between the two units is how a bound comes to depend on an argument nobody varied —
     the same shape as 302's "indexed in the unit the op carries".
 
+350. **A MOUNT READ ONE OBJECT PER ROUND TRIP, SO THE FILESYSTEM'S COST WAS LATENCY x MANIFEST
+    LENGTH — AND IT ONLY MISSED THE STAGING CEILING OVER A REAL NETWORK.**
+    `mountProvider` in `src/kernel/providerfs.mjs` awaited `readRange` inside a `for` over the
+    manifest, so the three mounts cost 62 serial round trips. On loopback that is free; on the
+    deployed origin it is the boot.
+    Measured 2026-12-12, cold headless Chrome with the cache disabled, five boots each:
+    `https://nickchafy.com/` took **5.21 / 6.39 / 6.32 s** against **0.85-1.04 s** from
+    `scripts/serve.py --root build/publish --ignore-range` on loopback. `www/shell.mjs` stages a
+    program behind a 10,000 ms ceiling, so a GOOD deployed boot spent ~60% of its budget waiting and
+    **one boot in five crossed it** — reported by a reader as
+    `Error: /src/bin/term.mjs opened 0 of 1 window(s) within 10000 ms`, and once as
+    `no process took WROLE_DESKTOP within 10000 ms`.
+    **THE HOST WAS NOT AT FAULT AND THE FIRST MEASUREMENT SAID IT WAS.** A burst of all 62 manifest
+    rows answered **372/372 with a 200 and a body**. An earlier sweep reporting 403 on every
+    `src/bin/*.mjs` was the RIG: Cloudflare bot rules refuse `Python-urllib`, measured side by side
+    as urllib 403 against a browser UA 200 with 15,047 B.
+    **THE FIX IS BOUNDED CONCURRENCY, AND WHAT IT COSTS IS DETERMINISM OF THE ERROR.** Serially the
+    thrown failure was always the earliest failing object, because nothing after it was requested;
+    with reads in flight several fail in one batch, so `mountProvider` collects failures BY INDEX and
+    throws the lowest — the row a serial read would have stopped on. `bench/m3-provider/probe.mjs`
+    asserts the path in that message, and two objects failing together are scored over twelve runs
+    because a scheduling-dependent answer can agree by luck.
+    **`READ_CONCURRENCY` IS 6 FOR A MEASURED REASON NOT ITS OWN**: constraint 212 records `fetch`
+    reporting a refused connection as `TypeError: Failed to fetch` with no status, and a page
+    outrunning a listen backlog is how that happens. Six is HTTP/1.1's per-origin ceiling, so it is
+    no more than the browser already opens for the page's modules.
+    **NO REGISTERED CHECK COULD SEE IT, WHICH IS 344's AND 347's BILL A THIRD TIME**: every check is
+    served from loopback, where 62 round trips cost under a second. The gate is
+    `bench/m3-provider/probe.mjs` for the mechanism, and the boot figure above is the only reading
+    that needed a real network.
+
 351. **THE BRANCH THAT REPORTS A REFUSAL IS THE ONE NOTHING EXERCISES, SO A TYPO IN IT IS A KERNEL
     PANIC A READER REACHES BY DRAGGING TWO FILES.**
     `82f4e7c` (2026-12-04) split `src/kernel/hostfiles.mjs`'s one refusal counter into four and
