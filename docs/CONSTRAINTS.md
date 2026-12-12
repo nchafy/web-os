@@ -3204,6 +3204,16 @@ are quoted only as ratios at equal area — see 266.
     when a server answers a range with the whole file. RECORDED and not fixed: the symptom is a
     mount that did not happen, the suite passed 34 of 34 in the same session, and a flake chased
     without a reproduction is a day spent the way the `pkill` one was.
+    **IT IS NOT ONLY `/usr`, AND `--only m4` IS THE SECOND ADDRESS.** Measured 2026-12-11 over
+    seven runs: **ok, ok, FAIL, ok, BROKEN, ok, ok** — the same shape and about the same rate, with
+    `/bench` as the mount that did not happen. The reading is `yesPid: -44` (`-ENOENT` from
+    `env.proc.spawn(SELF, ...)` at `bench/m4-fs/program.mjs:112`, `SELF` being
+    `/bench/m4-fs/program.mjs`) and `head: -12` (`-ECHILD`, which only follows from it). So a FAIL
+    here is NOT evidence about `yes`, the pipe or the SIGPIPE disposition: the writer never started.
+    `BENCH_ENTRIES` is an explicit four-row list and not a glob, so adding a `bench/` directory
+    cannot shift `entries[0]` and cannot be a cause. The same seven runs on the parent commit
+    passed 4 of 4, which is too small a sample to separate the branches and is recorded so the next
+    reader does not mistake it for one.
 
 339. **A renamed system path leaves a tree behind, and the silence is a second defect — constraint
     28 facing the other way.** `/Users/Default` was `SEED_DEST` until M26. The seed runs once per
