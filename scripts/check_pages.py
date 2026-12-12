@@ -24,7 +24,10 @@ MODULE_RE = re.compile(r'<script type="module">(.*?)</script>', re.S)
 #: What `--prove-failure` injects. A redeclaration rather than a stray bracket, because the defect
 #: this script was written for was a redeclaration and a control must break the thing the check is
 #: about (CLAUDE.md).
-POISON = "\nconst __proveFailure = 1\nconst __proveFailure = 2\n"
+#: The identifier the poison redeclares, named once so the injection and the assertion that it was
+#: reported cannot drift apart.
+POISON_ID = "__proveFailure"
+POISON = "\nconst %s = 1\nconst %s = 2\n" % (POISON_ID, POISON_ID)
 
 
 def check_source(body: str, label: str) -> str:
@@ -81,11 +84,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.prove_failure:
         # EXIT 0 WHEN THE PROOF SUCCEEDED, which is `scripts/check.py`'s own convention: a
         # non-zero exit is reserved for a proof that FAILED to fail.
-        if len(bad) == checked and checked:
+        # THE INJECTED FAULT AND NOT MERELY A FAULT. Counting failures makes a module that was
+        # already broken score as a proof, and the line below then claims a redeclaration that was
+        # never reported. `POISON` names its own identifier, so the error must carry it.
+        named = [e for e in bad if POISON_ID in e]
+        if len(named) == checked and checked:
             print("the proof succeeded: every module reported its injected redeclaration")
             return 0
-        print("THE PROOF FAILED: %d of %d modules parsed with a redeclaration in them"
-              % (checked - len(bad), checked))
+        print("THE PROOF FAILED: %d of %d modules did not report the injected redeclaration "
+              "(%d failed for some other reason)"
+              % (checked - len(named), checked, len(bad) - len(named)))
         return 1
     return 1 if bad else 0
 
