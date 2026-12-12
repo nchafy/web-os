@@ -21077,9 +21077,13 @@ def _m19a_record(env: Env, got: Dict[str, Any], proof: str,
          "write path, which is recorded on the control. --negative no-isolation must come out "
          "BROKEN: no SAB, no kernel, no volume, so there is nothing to copy and nothing to copy "
          "it to.\n"
-         "MEASURED SUBSETS, one run each: 19 red / 25 intact for no-seed, 6 / 38 for "
+         "MEASURED SUBSETS, one run each: 19 red / 25 intact for no-seed, 5 / 39 for "
          "reseed-always, 2 / 42 for seed-moves-base. Each count includes `the page's own verdict "
-         "is ok`, which is `all five proofs passed` and so moves with any clause.",
+         "is ok`, which is `all five proofs passed` and so moves with any clause.\n"
+         "RESEED-ALWAYS READS 5 AND NOT 6 BECAUSE `_m19a_labels` TAKES THE PROOF NAME FIRST: "
+         "`_RESEED_ALWAYS_FAILS` spells `persists` as that argument, so the set is four clauses "
+         "plus the verdict. A reader counting its arguments gets 6 and concludes a clause stopped "
+         "being coupled, which is the reading this sentence exists to stop.",
 )
 def check_m19a(env: Env) -> None:
     got = env.read(READ_M19A, M19A_SHAPE)
