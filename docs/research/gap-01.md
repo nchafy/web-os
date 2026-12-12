@@ -1,4 +1,6 @@
-# GAP 1 — whether a SharedArrayBuffer blocking syscall channel requires the kernel to live on the main thread (and therefore whether one single worker must own all sync access handles), and whether a cross-origin or opaque-origin sandboxed iframe can be crossOriginIsolated and hold a SAB.
+# GAP 1 — does a SharedArrayBuffer syscall channel force the kernel onto the main thread
+
+GAP 1 — whether a SharedArrayBuffer blocking syscall channel requires the kernel to live on the main thread (and therefore whether one single worker must own all sync access handles), and whether a cross-origin or opaque-origin sandboxed iframe can be crossOriginIsolated and hold a SAB.
 
 ## Verdict
 
@@ -136,10 +138,10 @@ Harness: `/Users/chafyni/.claude/jobs/e856c39e/tmp/` (`server.py`, `run.py`–`r
 ## Could not determine
 
 - All empirical results are Chrome 157.0.8103.38 headless on macOS 26.7.2 / Apple M2 Pro only. Firefox and Safari were not available on this machine, so the iframe matrix, the ~2 s terminate() latency, and the syscall round-trip figures are unverified on Gecko and WebKit. The iframe/COI behaviour is spec-derived and should hold; the kill latency is almost certainly engine-specific.
-- The exact instant at which terminate() removes a worker parked in Atomics.wait is bracketed but not pinned: a waiter was still present at 303 ms and absent at 5000 ms. I did not bisect it, because each probe is itself a wake and destroys the state being measured; a clean bisection needs one fresh worker per sample point.
-- Whether the ~2.0 s abort latency for a spinning worker is a documented Chrome grace period or an artifact of this build. The number is tightly reproducible (2003-2051 ms, n=5) but I found no Chromium source or bug citation for it and will not guess one.
+- The exact instant at which terminate() removes a worker parked in Atomics.wait is bracketed but not pinned: a waiter was still present at 303 ms and absent at 5000 ms. It was not bisected, because each probe is itself a wake and destroys the state being measured; a clean bisection needs one fresh worker per sample point.
+- Whether the ~2.0 s abort latency for a spinning worker is a documented Chrome grace period or an artifact of this build. The number is tightly reproducible (2003-2051 ms, n=5) but this probe found no Chromium source or bug citation for it, and does not guess one.
 - COEP: credentialless was not tested as an alternative to require-corp for iframe processes. It could relax the per-app header requirement; unmeasured.
-- Whether OPFS createSyncAccessHandle and its locking behave identically in a nested worker versus a top-level dedicated worker. MDN says any dedicated worker qualifies, but I did not run a sync access handle in a nested worker, and the multiple-handle/`readwrite-unsafe` locking question that would decide whether the kernel can shard handles across workers is untested.
+- Whether OPFS createSyncAccessHandle and its locking behave identically in a nested worker versus a top-level dedicated worker. MDN says any dedicated worker qualifies, but no probe here ran a sync access handle in a nested worker, and the multiple-handle/`readwrite-unsafe` locking question that would decide whether the kernel can shard handles across workers is untested.
 - The ~15 us syscall figure is for a kernel whose work is a single `await Promise.resolve()`. A kernel doing a real OPFS read per syscall was not measured, so that number is a channel floor, not a filesystem syscall cost.
-- Whether a SharedWorker or ServiceWorker could act as the kernel: the spec explicitly places both outside the window's cluster, so no blocking channel is possible, but I did not test them.
-- Process-count limits. navigator.hardwareConcurrency reported 12 on this machine; I did not probe how many simultaneously parked workers Chrome will sustain before scheduling degrades, which bounds the practical process table size.
+- Whether a SharedWorker or ServiceWorker could act as the kernel: the spec explicitly places both outside the window's cluster, so no blocking channel is possible, but neither was tested.
+- Process-count limits. navigator.hardwareConcurrency reported 12 on this machine; this gap did not probe how many simultaneously parked workers Chrome will sustain before scheduling degrades, which bounds the practical process table size.

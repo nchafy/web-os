@@ -1,0 +1,38 @@
+stat -- what the filesystem knows about a path.
+
+Four lines per operand: the name, the size and type, the mode with its
+permission string and owner, then the inode number with its link count.
+
+
+SYNOPSIS
+
+  stat [-L] PATH...
+
+
+OPTIONS
+
+  -L           follow a symbolic link and describe its target
+
+
+NOTES
+
+The default is `lstat`, so a symbolic link is described as the link it is and
+not as what it points at. That is the opposite default from `ls`, which stats.
+
+A type this ABI has no constant for prints `?` as its letter and `unknown` as
+its name, rather than being guessed at.
+
+A path that cannot be stat'ed is reported by name with its errno and the
+remaining paths are still described, so one bad operand costs one line.
+
+
+CAVEATS
+
+There is no time field. Nothing here formats a timestamp, so the three times
+an inode carries are left out rather than printed as a raw nanosecond count
+(docs/CONSTRAINTS.md 138).
+
+There is no `--format` and no `--printf`. The shape of the output is fixed, so
+a script that wants one field reads it with `grep` and `sort`.
+
+There is no `-f`. The volume's own figures belong to `df`.

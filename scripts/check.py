@@ -19677,14 +19677,83 @@ def _js_set_members(text: str, name: str, consts: Mapping[str, str], where: str)
     return tuple(out)
 
 
-#: One documented key, as a row of a doc file's `KEYS` block: two spaces of indent, the key, two
-#: or more spaces, and what it does. The shape is the file's own, so a doc that stops using it
-#: parses to nothing and `_landing_docs` REFUSES rather than asserting about an empty set.
+#: One documented row of a doc file's two-column table: two spaces of indent, the label, two or
+#: more spaces, and what it does. The shape is the file's own, so a doc that stops using it parses
+#: to nothing and `_landing_docs` REFUSES rather than asserting about an empty set.
+#:
+#: THE SEPARATOR IS THE WHOLE INVARIANT. The label is `\S.*?` — non-greedy and bounded by nothing —
+#: so its LENGTH decides nothing and a 15-character label matches as happily as a 3-character one.
+#: What decides is `\s{2,}`: one space between label and gloss and the row is not a row.
 _DOC_KEY_ROW = re.compile(r"^  (\S.*?)\s{2,}(\S.*)$")
 
-# A row that MEANT to be a key row: indented, and starting with something chord-shaped. Its only
-# use is to tell a malformed row from prose, so an unreadable row is reported rather than skipped.
-_DOC_KEY_CANDIDATE = re.compile(r"^  (ctrl|alt|shift|F\d|esc|tab|enter)[-+\w]*\s", re.I)
+#: A line that OPENS like a two-column row: the label starts at column 2. A gloss wrapped onto a
+#: second line is indented past its label and is deliberately not one of these, which is what makes
+#: the pair in `_doc_table_rows` a count of DROPPED rows rather than a count of wrapping.
+_DOC_ROW_OPENER = re.compile(r"^  \S")
+
+#: The headings a two-column block opens on. `KEYS` for a program whose table is keys, `OPTIONS` for
+#: one whose table is flags: most of this tree's programs are prompt tools, and a flag table headed
+#: `KEYS` would be wrong for the reader the page is written for.
+_DOC_TABLE_HEADINGS = ("KEYS", "OPTIONS")
+
+
+def _doc_table_block(text: str) -> Optional[Tuple[str, int]]:
+    """A page's two-column block and the file line its first line is, or None when it has neither
+    heading.
+
+    THE BLOCK RUNS TO END OF FILE and not to the next heading, which is the property `_landing_docs`
+    is built on: a second two-column table below the first — `files`' pointer gestures are one — is
+    covered without this parser learning what a heading is. A table ABOVE the heading is outside it
+    and is asserted by nothing, which is why `src/doc/taskmgr.txt`'s column table is invisible here.
+
+    THE EARLIER OF THE TWO HEADINGS, so a page carrying both is read from the first and neither
+    table is dropped. No page in this tree carries both today; `min` is what keeps that from being
+    a thing to remember.
+    """
+    cuts = [(text.index(mark), len(mark))
+            for mark in ["\n%s\n" % head for head in _DOC_TABLE_HEADINGS] if mark in text]
+    if not cuts:
+        return None
+    start, width = min(cuts)
+    cut = start + width
+    return text[cut:], text[:cut].count("\n") + 1
+
+
+def _doc_table_rows(block: str, first: int, path: str) -> List[Any]:
+    """Every matched row of `block`, REFUSING when the predicate skipped a line that opens like one.
+
+    A ROW THE PARSER SKIPS IS INDISTINGUISHABLE FROM A ROW NOBODY WROTE, and that is the defect this
+    guard exists for: `src/doc/editor.txt` documented `ctrl-shift-S` with ONE space before its
+    gloss, so the page documented 14 keys and this harness asserted 13 — measured, and silent,
+    because the only guard was `if not keys`, which tests for ZERO rows. One dropped row out of
+    fourteen raised nothing, and adding the missing space without this guard would leave the next
+    single-space row just as quiet.
+
+    THE REFUSAL NAMES THE LINE, because "this page has a row the parser cannot read" is only
+    actionable with the row in hand. `Unmeasurable` and not a failed expectation: this runs in the
+    expectation-DERIVATION pass, which holds no `Env` and can post no clause, and every sibling
+    refusal here is already an `Unmeasurable` for the same reason — a clause quietly scoped to the
+    rows that parsed is a clause about whatever happened to parse.
+    """
+    rows: List[Any] = []
+    dropped: List[Tuple[int, str]] = []
+    for offset, line in enumerate(block.splitlines()):
+        if not _DOC_ROW_OPENER.match(line):
+            continue
+        row = _DOC_KEY_ROW.match(line)
+        if row is None:
+            dropped.append((first + offset, line))
+            continue
+        rows.append(row)
+    if dropped:
+        raise Unmeasurable(
+            "%s opens %d two-column row(s) that `_DOC_KEY_ROW` does not match, so the expectation "
+            "below would carry %d rows over a page that documents %d. The separator is the "
+            "invariant: a label needs TWO or more spaces before its gloss, and one space drops the "
+            "row with no error. %s"
+            % (path, len(dropped), len(rows), len(rows) + len(dropped),
+               "; ".join("line %d: %r" % (at, line) for at, line in dropped[:4])))
+    return rows
 
 
 def _doc_flat(text: str) -> str:
@@ -19702,13 +19771,15 @@ def _doc_flat(text: str) -> str:
 def _landing_docs(manifest: str) -> Dict[str, Any]:
     """Every help file the base carries, with the keys it documents — read from the tree on disk.
 
-    THE BLOCK IS `KEYS` TO THE END OF THE FILE, not `KEYS` to the next heading, so a second
-    two-column table below it — `files`' pointer gestures are one — is covered without this parser
-    learning what a heading is. 29 rows for `files` and 12 for `top`, measured.
+    THE BLOCK IS `KEYS` OR `OPTIONS` TO THE END OF THE FILE (`_doc_table_block`), not a heading to
+    the next heading, so a second two-column table below it — `files`' pointer gestures are one —
+    is covered without this parser learning what a heading is. Measured on this tree: 14 rows for
+    `editor`, 29 for `files`, 12 for `taskmgr`, 3 for `man`. Widening the heading moved none of
+    them, because no page carries both; `_doc_table_rows` is what would say so out loud if one did.
 
     DERIVED FROM THE MANIFEST AND THEN FROM THE FILES, never from a list here. `USR_ENTRIES` is
     what decides whether a file in `src/doc/` reaches `/usr` at all — a file on disk that no row
-    names is not installed — and the keys come out of each file's own `KEYS` block, so the
+    names is not installed — and the rows come out of each file's own table, so the
     expectation is the documentation rather than a second copy of it in this harness. A literal
     sentence here would be exactly the drift this project tracks as a defect class: the check and
     the doc would then be wrong together.
@@ -19720,9 +19791,10 @@ def _landing_docs(manifest: str) -> Dict[str, Any]:
     doc are both silent today and both leave a reader with nowhere to look.
 
     REFUSES rather than shrinking, for `_landing_shortcuts`' reason: a doc row whose file cannot be
-    read, or one whose `KEYS` block this cannot parse, is a file whose content cannot be predicted,
-    and a clause quietly scoped to the ones that parsed is a clause about whatever happened to
-    parse.
+    read, one whose table this cannot find, and one whose table holds a row the predicate SKIPS are
+    all files whose content cannot be predicted, and a clause quietly scoped to the ones that
+    parsed is a clause about whatever happened to parse. The skip is the sharpest of the three and
+    is `_doc_table_rows`' subject.
     """
     std = _landing_source("src/libos/std.mjs")
     found = re.search(r'const\s+DOC_DIR\s*=\s*"([^"]*)"', std)
@@ -19744,30 +19816,20 @@ def _landing_docs(manifest: str) -> Dict[str, Any]:
     out: List[Dict[str, Any]] = []
     for mounted, path in rows:
         text = _landing_source(path)
-        block = text.split("\nKEYS\n", 1)
-        if len(block) != 2:
+        found_block = _doc_table_block(text)
+        if found_block is None:
             raise Unmeasurable(
-                "%s is mounted as %s/%s and carries no `KEYS` block, which is the section this "
-                "clause reads the documented keys out of" % (path, doc_dir, mounted[len("doc/"):]))
-        lines = block[1].splitlines()
-        parsed = [row for row in (_DOC_KEY_ROW.match(line) for line in lines) if row is not None]
-        # A ROW THAT DOES NOT PARSE MUST BE NAMED, NOT SKIPPED. `_DOC_KEY_ROW` needs TWO spaces
-        # between label and gloss; a row written with one was dropped, so `editor.txt` documented 14
-        # keys and this clause asserted 13 with nothing reported anywhere.
-        dropped = [line for line in lines
-                   if _DOC_KEY_ROW.match(line) is None
-                   and _DOC_KEY_CANDIDATE.match(line) is not None]
-        if dropped:
-            raise Unmeasurable(
-                "%s's `KEYS` block has %d row(s) this clause cannot read, so the count it asserts "
-                "is not the count the file documents. Label and gloss are separated by TWO spaces; "
-                "these have one: %s" % (path, len(dropped), ", ".join(repr(d) for d in dropped)))
+                "%s is mounted as %s/%s and carries neither a `KEYS` nor an `OPTIONS` block, which "
+                "is the section this clause reads the documented rows out of"
+                % (path, doc_dir, mounted[len("doc/"):]))
+        block, block_first = found_block
+        parsed = _doc_table_rows(block, block_first, path)
         keys = tuple(dict.fromkeys(row.group(1) for row in parsed))
         rows_flat = tuple(dict.fromkeys(_doc_flat(row.group(0)) for row in parsed))
         if not keys:
             raise Unmeasurable(
-                "%s's `KEYS` block parsed to no rows, so 'it names the keys it documents' would be "
-                "an assertion about nothing" % path)
+                "%s's table parsed to no rows, so 'it names the rows it documents' would be an "
+                "assertion about nothing" % path)
         name = mounted[len("doc/"):]
         if not name.endswith(doc_ext):
             raise Unmeasurable(
@@ -20201,10 +20263,14 @@ def check_landing(env: Env) -> None:
     #
     # THE OWNER'S ASK, AND IT IS A ROUTE AND NOT A DELETION. The descriptions came off `top`'s
     # table and out of both programs' startup output; what has to be asserted is that a reader can
-    # still get at them. So the file is `cat`ted by a REAL process out of the read-only base, and
-    # every row of its own `KEYS` block has to come back — whitespace collapsed, because the screen
-    # is a `textContent` read of a terminal widget and its column padding is not the file's to
-    # promise.
+    # still get at them. So the page is read by a REAL process out of the read-only base, and every
+    # row of its own two-column table has to come back — whitespace collapsed, because the screen is
+    # a `textContent` read of a terminal widget and its column padding is not the file's to promise.
+    #
+    # `man <program>` AND NOT `cat <path>`, which is the route a reader has rather than the one this
+    # harness used to take. It asserts a second thing for free: `man` has to RESOLVE the path, so a
+    # `DOC_DIR` the harness and the program disagree about is a red clause rather than a `cat` of
+    # whatever this file computed.
     #
     # THE ROWS AND NOT THE KEYS ALONE. `q`, `r`, `t` and `x` are single letters, and "the output
     # contains `q`" is satisfied by any output at all.
@@ -20215,9 +20281,9 @@ def check_landing(env: Env) -> None:
     docs = want["docs"]
     unreadable: List[Dict[str, Any]] = []
     for doc in docs["files"]:
-        raw = _m15_type(env, "cat %s" % doc["path"], until=doc["tail"])
+        raw = _m15_type(env, "man %s" % doc["program"], until=doc["tail"])
         # `_m15_type` APPENDS ITS OWN COMPLAINT AND THE COMPLAINT QUOTES THE SENTINEL, so a naive
-        # `tail in shown` reads True over a `cat` that printed `ENOENT` — measured, with DOC_DIR
+        # `tail in shown` reads True over a read that printed `ENOENT` — measured, with DOC_DIR
         # drifted to `/usr/docs`. The timeout is therefore read off the marker and named.
         timed_out = "[no prompt" in raw
         shown = _doc_flat(raw)

@@ -554,7 +554,7 @@ true.
 
 ---
 
-## 11. Honesty: facts I depend on that are not yet measured
+## 11. Honesty: unmeasured facts this design depends on
 
 Nothing here requires a measured fact to be false. Five things it requires are *unmeasured*:
 
@@ -582,7 +582,7 @@ Nothing here requires a measured fact to be false. Five things it requires are *
    has twice the per-frame budget; an integrated GPU far less. M8's accountant makes the
    cap a constant, so a bad result is a config change rather than a redesign.
 
-Two places where I deviate from gap-03 deliberately, restated so the synthesis can argue:
+Two deliberate deviations from gap-03, restated so the synthesis can argue:
 SpawnSpec is JSON rather than packed (§3.5), and the entire `win_*`/`clipboard_*`/`notify`
 group is replaced by a device file (§6). Two places where gap-03 is incomplete: no
 `chdir`/`getcwd` despite specifying CWD-relative paths, and `SIGTSTP` left unresolved —

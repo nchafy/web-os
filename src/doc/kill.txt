@@ -1,0 +1,45 @@
+kill -- send a signal.
+
+SIGTERM by default, to each pid named. A pid is a process and a negative pid is
+a process group, which is how a shell interrupts a whole pipeline.
+
+
+SYNOPSIS
+
+  kill [-s SIG] PID...
+  kill -SIG PID...
+  kill -l
+
+
+OPTIONS
+
+  -s SIG       the signal to send, by name or by number
+  -SIG         the same signal, written as itself
+  -l           print every signal as number and name, and send
+               nothing
+  --           end the options, so a negative pid is a target
+
+
+NOTES
+
+A signal may be a number, a bare name or a `SIG`-prefixed name, in either
+case: `9`, `KILL`, `sigkill` and `SIGKILL` all name the same signal. A number
+this ABI does not define is refused as `not a signal`, so `kill -99` is a
+usage error rather than a call.
+
+A leading `-<digits>` that is not a signal is refused and never read as a
+target. `kill -9` with no pid must not quietly mean SIGTERM to group 9. A
+group is written `kill -TERM -3` or `kill -- -3`, and `sh` writes the second
+for every job spec so the ambiguity never arises.
+
+A pid that is not there answers ESRCH and the remaining pids are still
+signalled, so one dead target does not cost the rest.
+
+
+CAVEATS
+
+One option word is read, and it must be the first. `kill 1 -l` is a list of
+two targets, the second of which is refused as `not a pid`.
+
+The parsing is hand-rolled rather than the shared `getopt`, because `-9` is
+not an option letter and a general parser can only read it as an unknown one.

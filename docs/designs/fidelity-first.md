@@ -232,12 +232,12 @@ default of 20 is that app's taste and produces a Windows-11 look; it is not used
 ```
 
 **This is the riskiest assumption in the design.** `backdrop-filter` takes a
-`<filter-value-list>`, which includes `url()`, but I have no measurement that Chrome 157
+`<filter-value-list>`, which includes `url()`, but no measurement here shows that Chrome 157
 applies a referenced SVG filter in a `backdrop-filter` chain, nor which colour space it uses.
 The SVG filter declares `color-interpolation-filters="sRGB"` because D2D's PLUS composite is
 not in linear light; if the engine ignores it, every coefficient is wrong by a gamma.
 
-**What I would measure, first, before anything else is built (M1):** render a known synthetic
+**What to measure first, before anything else is built (M1):** render a known synthetic
 backdrop (a 16-step grey ramp plus three saturated patches), apply the chain, read the pixels
 back with CDP `Page.captureScreenshot`, and compare against a JS transcription of the HLSL
 formula. Pass is ±2/255 per channel. If `url()` is dropped, the fallback is the

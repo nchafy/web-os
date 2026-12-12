@@ -1,0 +1,43 @@
+yes -- write its argument, or y, until something stops it.
+
+The arguments joined by one space, or `y` when there are none, written over and
+over. A pipeline's reader closing is what stops it, and Ctrl-C is what stops it
+at a terminal.
+
+
+SYNOPSIS
+
+  yes [WORD...]
+
+
+OPTIONS
+
+  none         every argument is a word, so `yes -n` writes `-n`
+
+
+NOTES
+
+It writes a block and not a line, which is a correctness requirement here
+rather than a speed one. Every successful write to a pty wakes the terminal's
+relay, and `term` turns one read into one display list however few bytes it
+read, so a line-at-a-time writer asks for a render per line. Measured in Chrome
+headless on 2026-12-11 (bench/m31-bin/probe.py): no prompt ever came back and
+the page took 29.05 s to answer an 8 s poll loop. The same program writing
+blocks answered the same prompt in 0.21 s.
+
+A block carries whole lines only. Cut mid-line it would hand the next reader a
+short line, and `head -1` and `wc -l` would disagree about one stream.
+
+What the write returned is ignored, and that is the point. A writer that
+stopped on EPIPE would exit quietly and leave the SIGPIPE disposition
+unobservable; this is the naive program that keeps writing and dies of the
+signal.
+
+
+CAVEATS
+
+Forever is bounded at 1,000,000 lines offered. Reaching the bound is the
+failure the bound exists to report: a line goes to fd 2 saying how many lines
+were offered in how many writes and that nothing ever stopped it, and the exit
+status is 1. The count is lines offered and not bytes written, so the bound is
+the same whatever the argument's length is.

@@ -1,4 +1,6 @@
-# GAP 2 — Browsix (ASPLOS '17, not ATC '17), StackBlitz WebContainer, wanix's CallBuffer, and other shipped browser kernels: what is proven to work, with numbers, and what is proven not to.
+# GAP 2 — shipped browser kernels: Browsix, WebContainer, wanix
+
+GAP 2 — Browsix (ASPLOS '17, not ATC '17), StackBlitz WebContainer, wanix's CallBuffer, and other shipped browser kernels: what is proven to work, with numbers, and what is proven not to.
 
 ## Verdict
 
@@ -6,7 +8,7 @@ Your established syscall channel is correct but your first instinct for it is th
 
 ## Detail
 
-**Venue correction.** Browsix is ASPLOS '17, pp. 253–266, DOI 10.1145/3037697.3037727, by Bobby Powers, John Vilk, Emery D. Berger (Crossref metadata). Not ATC '17; "Vargas" and "Prato" are not authors. ATC '19 is the *successor*, Browsix-Wasm (Jangda, Powers, Berger, Guha). I read arXiv:1611.07862v2 (12pp) and arXiv:1901.09056v3; dl.acm.org returned 403.
+**Venue correction.** Browsix is ASPLOS '17, pp. 253–266, DOI 10.1145/3037697.3037727, by Bobby Powers, John Vilk, Emery D. Berger (Crossref metadata). Not ATC '17; "Vargas" and "Prato" are not authors. ATC '19 is the *successor*, Browsix-Wasm (Jangda, Powers, Berger, Guha). This gap read arXiv:1611.07862v2 (12pp) and arXiv:1901.09056v3; dl.acm.org returned 403.
 
 **attempted / outcome / number / citation**
 
@@ -130,15 +132,15 @@ Your established syscall channel is correct but your first instinct for it is th
 
 ## Could not determine
 
-- Browsix publishes no per-syscall latency table or figure. I searched arXiv:1611.07862v2 (12 pages) for 'latency', 'microbenchmark', 'lmbench', 'hbench' and microsecond units and found none; the only timing figures are Figure 9 (whole-utility runtimes) and the pdflatex/HTTP numbers in §5.2. The ACM camera-ready is 14 pages (pp. 253-266) versus 12 on arXiv, and dl.acm.org/doi/10.1145/3037697.3037727 returned HTTP 403, so I cannot rule out a latency table present only in the published version. Do not cite a Browsix per-syscall latency number to me; I did not find one.
-- The Browsix repo contains bench/hbench-os as a submodule (github.com/bpowers/HBench-OS), suggesting an OS microbenchmark suite was wired up, but I did not clone or run it and found no published results from it.
+- Browsix publishes no per-syscall latency table or figure. This gap searched arXiv:1611.07862v2 (12 pages) for 'latency', 'microbenchmark', 'lmbench', 'hbench' and microsecond units and found none; the only timing figures are Figure 9 (whole-utility runtimes) and the pdflatex/HTTP numbers in §5.2. The ACM camera-ready is 14 pages (pp. 253-266) versus 12 on arXiv, and dl.acm.org/doi/10.1145/3037697.3037727 returned HTTP 403, so a latency table cannot be ruled out a as present only in the published version. No Browsix per-syscall latency number may be attributed to this gap; none was found.
+- The Browsix repo contains bench/hbench-os as a submodule (github.com/bpowers/HBench-OS), suggesting an OS microbenchmark suite was wired up, but this gap did not clone or run it and found no published results from it.
 - Browsix's Figure 9 names the machine (Thinkpad X1 Carbon, i7-5600U, 8 GB, Linux 4.7.0) but no browser version, so those numbers have no full reproduction path.
-- Why Browsix stopped: I found no maintainer statement, no archive notice, and no deprecation note. The evidence is circumstantial - master frozen 2019-04-24 with the last commit converting it into the ATC'19 benchmark harness, zero releases, 49 open issues - plus two structural facts (SharedArrayBuffer disabled globally in Jan 2018, Emterpreter deleted in Emscripten 1.39.18). I did not verify a causal link.
-- Whether WebContainer is the upstream Node.js source tree recompiled to WebAssembly. StackBlitz says 'a novel WebAssembly-based operating system which enables Node.js to run entirely inside the browser' and 'Native Node.js inside the browser', and the docs say native addons must be compiled to WASM - but no public statement says the Node source is what is compiled, versus a Node-API-compatible reimplementation. The core is closed source so I could not check.
-- WebContainer boot and install times: no vendor measurement with a command, browser, or machine. Only 'in milliseconds', '>= 5x faster than yarn/npm', 'up to 20% faster builds', 'up to 10x faster than local'. I did not run my own benchmark.
+- Why Browsix stopped: this gap found no maintainer statement, no archive notice, and no deprecation note. The evidence is circumstantial - master frozen 2019-04-24 with the last commit converting it into the ATC'19 benchmark harness, zero releases, 49 open issues - plus two structural facts (SharedArrayBuffer disabled globally in Jan 2018, Emterpreter deleted in Emscripten 1.39.18). No causal link was verified.
+- Whether WebContainer is the upstream Node.js source tree recompiled to WebAssembly. StackBlitz says 'a novel WebAssembly-based operating system which enables Node.js to run entirely inside the browser' and 'Native Node.js inside the browser', and the docs say native addons must be compiled to WASM - but no public statement says the Node source is what is compiled, versus a Node-API-compatible reimplementation. The core is closed source and could not be checked.
+- WebContainer boot and install times: no vendor measurement with a command, browser, or machine. Only 'in milliseconds', '>= 5x faster than yarn/npm', 'up to 20% faster builds', 'up to 10x faster than local'. No benchmark was run here.
 - WebContainer pricing: no figures are published; the enterprise page is contact-only.
-- Whether WebContainer has an internal process table with PIDs. The public API exposes none; kill() and resize() imply per-process state and a pseudoterminal internally, but I could not inspect the closed-source core.
-- 'Nebula' as a browser-resident kernel: I could not identify any such project and did not guess at one.
-- The USENIX-hosted ATC'19 PDF (https://www.usenix.org/system/files/atc19-jangda.pdf) returned HTML/404 to both curl and WebFetch. I used arXiv:1901.09056v3 instead; section and figure numbers are from that version and may differ from the USENIX camera-ready.
-- wanix's gojs (Go js/wasm) task driver syscall encoding. I read only the WASI path's CallBuffer. The Go driver (gojs/driver.go) and the @progrium/duplex RPC it uses were not inspected, so the 12-method count applies to the WASI shim only, not to wanix as a whole.
-- No measurement of my own was taken. Every number above is someone else's published figure with its stated setup; I ran no benchmark on this machine.
+- Whether WebContainer has an internal process table with PIDs. The public API exposes none; kill() and resize() imply per-process state and a pseudoterminal internally, but the closed-source core could not be inspected.
+- 'Nebula' as a browser-resident kernel: No such project could be identified, and none is guessed at.
+- The USENIX-hosted ATC'19 PDF (https://www.usenix.org/system/files/atc19-jangda.pdf) returned HTML/404 to both curl and WebFetch. This gap used arXiv:1901.09056v3 instead; section and figure numbers are from that version and may differ from the USENIX camera-ready.
+- wanix's gojs (Go js/wasm) task driver syscall encoding. This gap read only the WASI path's CallBuffer. The Go driver (gojs/driver.go) and the @progrium/duplex RPC it uses were not inspected, so the 12-method count applies to the WASI shim only, not to wanix as a whole.
+- No measurement was taken here. Every number above is someone else's published figure with its stated setup; no benchmark was run on this machine.

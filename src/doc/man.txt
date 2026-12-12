@@ -1,0 +1,49 @@
+man -- show a program's manual page.
+
+A page is a plain text file under /usr/doc, one per program. `man ls` prints the
+page for `ls` and nothing else. The process holds no privilege of its own: it
+opens a file and writes to standard output, the same as `cat`.
+
+
+SYNOPSIS
+
+  man NAME...
+  man -k PATTERN
+  man -w NAME...
+
+
+OPTIONS
+
+  -k           search every page's name and description for PATTERN
+  -w           print where a page is, without printing the page
+  --           end the options, so a name beginning with a dash is a name
+
+
+THERE ARE NO SECTIONS
+
+A page is named by program and nothing else. This filesystem has one flat
+/usr/doc rather than man1 through man8, so `man 2 open` has no meaning here and
+no section argument is parsed. A name containing a slash is refused: a page is
+named by program, not by path, and `cat` already reads an arbitrary file.
+
+
+WHY ONE PAGE AT A TIME
+
+The terminal keeps the last 400 lines and discards the rest, so every page read
+into one terminal shares that budget and a new page costs the others their rows.
+Asking for one page shows one page.
+
+
+WHAT IT REFUSES
+
+A name with no page is refused by name, carrying the errno the open answered --
+ENOENT for a page that is not installed, EACCES for one that cannot be read. The
+two are different facts, and a reader who cannot tell them apart looks for the
+wrong cause. `man -w` refuses an absent page too, because a path printed for a
+page that is not there is a path that answers ENOENT.
+
+A page can exist on disk and still be unreachable. /usr is a provider mount, so
+a file under src/doc is installed only when src/kernel/providerfs.mjs carries a
+row naming it.
+
+An uninstalled page is a page this program reports as ENOENT and nothing else.

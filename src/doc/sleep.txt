@@ -1,0 +1,41 @@
+sleep -- do nothing, for a while.
+
+The process parks for the sum of its arguments. `clock_nanosleep` parks the
+worker in `Atomics.wait` with a finite re-arm (constraint 46), so a sleeping
+process costs no CPU and stays killable and interruptible.
+
+
+SYNOPSIS
+
+  sleep SECONDS...
+
+
+OPTIONS
+
+  none         every argument is a number of seconds
+
+
+NOTES
+
+Several arguments are summed, so `sleep 1 0.5` parks for a second and a half.
+
+SECONDS is matched against `^\d+(\.\d+)?$`. There is no unit suffix: `s`, `m`,
+`h` and `d` are not accepted, and a fraction is how a sub-second sleep is
+written.
+
+An exponent is refused. `Number('1e9')` is a billion seconds, so a typo that
+slept for thirty years would be a hang where it must be a usage error.
+
+A non-zero request that rounds to zero nanoseconds is refused too: a
+zero-nanosecond sleep is answered on the next macrotask, so a caller that meant
+to park never would. `sleep 0` is still a no-op and exits 0.
+
+No argument at all is a usage error with exit 2.
+
+
+CAVEATS
+
+A signal that was handled cuts the sleep short. That is reported in the exit
+status as EINTR with exit 1 and not on fd 2, because a waiting caller needs it
+and a reader does not. An unhandled signal is fatal and is reaped inside the
+call, so nothing comes back here to report.

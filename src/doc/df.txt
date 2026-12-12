@@ -1,0 +1,39 @@
+df -- how much of the volume is used.
+
+One header and one row, for the one volume there is. The figures come from
+`statfs`, whose record `src/abi.mjs` defines; this program only formats them.
+
+
+SYNOPSIS
+
+  df [-h]
+
+
+OPTIONS
+
+  -h           binary units -- B, K, M, G, T -- instead of 1 KiB
+               blocks
+
+
+NOTES
+
+Units are binary, because a filesystem's own blocks are.
+
+A volume reporting zero blocks prints `-` under Use% and not `0%`. `used / 0`
+is NaN, and a plausible invented figure beside figures that are real is worse
+than an absent one.
+
+`statfs` failing is reported with its errno and nothing else is printed.
+
+
+CAVEATS
+
+An operand is discarded without a word. `df /home` prints the same single row
+as `df`, because there is one volume and no path can select another. `ps`
+refuses an operand it cannot use and this program does not, and the asymmetry
+is real: `pwd` discards one too.
+
+There is no `-i`. The record carries the inode counts and this row has no
+column for them.
+
+The filesystem is always named `webos` and is always mounted on `/`.

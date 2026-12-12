@@ -1,0 +1,40 @@
+mv -- rename a file, or move it into a directory.
+
+One `rename` per source. Rename and not copy-then-delete: the blob directory is
+flat and named by inode (constraint 26), so a name change moves no bytes and a
+move of a large file costs the same as a move of an empty one.
+
+
+SYNOPSIS
+
+  mv SRC... DEST
+
+
+OPTIONS
+
+  none         every argument is a path
+  --           end the options, so a name beginning with a dash
+               is a name
+
+
+NOTES
+
+Two or more sources need a directory destination. Anything else is refused by
+name with exit 2 before anything moves.
+
+A rename across a mount boundary cannot be done, and it is refused in those
+words with the advice to copy instead rather than as a bare EXDEV. `/usr` is a
+provider mount, so a move out of it is the case a reader meets first.
+
+Each failure is reported as `src -> dest` with its errno, and the remaining
+sources are still moved.
+
+
+CAVEATS
+
+An existing destination file is replaced without a word. `rename` here has no
+RENAME_NOREPLACE and over a plain file refuses nothing, and this program adds
+no check of its own -- `files` is where that guard lives, on a restore out of
+the Recycle Bin.
+
+There is no `-i`, no `-n` and no `-f`, so nothing prompts and nothing declines.

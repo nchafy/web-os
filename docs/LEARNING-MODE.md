@@ -111,7 +111,7 @@ xv6 — the teaching kernel OSTEP's own labs use — has a RISC-V port. Sv32 pag
 timers and the `mtvec`/`mcause`/`mepc` trap registers are all specified.
 
 With a real trap mechanism, a synthetic device raising a completion interrupt is interrupt-driven
-I/O: the interrupt vectors through `mtvec`, saves `mepc`, runs a handler. Only the device is
+IO: the interrupt vectors through `mtvec`, saves `mepc`, runs a handler. Only the device is
 synthetic. For DMA, implement one device twice — once copying through a data register, once writing
 into a shared buffer — and the difference is real code with a real instruction count.
 
@@ -135,13 +135,13 @@ Adding a provider is a row, not a driver.
 | `cdn.jsdelivr.net` | 206 + `Content-Range`, exact | yes | **works, free, CDN-backed** |
 | `unpkg.com` | ignored it — 999 B for a 100 B request | yes | **unusable** |
 | `storage.googleapis.com` | 206 + `Content-Range` | no ACAO on that public object | works with your own bucket + CORS |
-| `s3.amazonaws.com` | 403 — the dataset I probed has moved | — | **inconclusive; my probe was wrong** |
+| `s3.amazonaws.com` | 403 — the probed dataset has moved | — | **inconclusive; the probe was wrong** |
 | `ipfs.io` | empty response | — | **inconclusive**, likely rate-limited |
 
 So the default external device is **free and account-less**. One owned bucket (R2, for zero egress)
 supplies the latency distribution, the live comparison, and the hot-unplug demo.
 
-A fixed 50 ms teaches the mechanism; a real bucket shows I/O latency as a distribution with a long
+A fixed 50 ms teaches the mechanism; a real bucket shows IO latency as a distribution with a long
 tail. So measure it, commit the distribution with its harness, and have the synthetic device replay
 it — the model is then measured rather than invented.
 

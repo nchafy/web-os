@@ -1,6 +1,6 @@
 # The ABI
 
-**75 SPECIFIED calls, and 65 REALISED.** §Two counts re-runs either one and carries the identity
+**75 specified calls, and 65 realised.** §Two counts re-runs either one and carries the identity
 that ties them together.
 
 The **specified** set is the calls this document gives args, a return and an errno set, group by
@@ -9,23 +9,23 @@ group, with the address of each:
 | group | address | calls |
 |---|---|---|
 | Process | `:176-184` | 12 |
-| fd | `:188-199` | 14 |
-| path | `:203-209` | 19 |
-| IPC | `:230-236` | 7 |
-| host | `:248-292` | 22 |
-| the menu | `:636` | 1 |
+| fd | `:188-200` | 14 |
+| path | `:209-215` | 19 |
+| IPC | `:236-242` | 7 |
+| host | `:254-298` | 22 |
+| the menu | `:643` | 1 |
 | | | **75** |
 
-`win_poll`, `clipboard_read` and `clipboard_write` are named in those sections as calls that **DO
-NOT EXIST** and are not counted.
+`win_poll`, `clipboard_read` and `clipboard_write` are named in those sections as calls that **do
+not exist** and are not counted.
 
 The **realised** surface is `SYS_NAME` in `src/abi.mjs`, and it is **65** as of M27. `selfTest()`
 asserts `SYS_NAME.length === NSYS`, that `INTS` declares exactly `NSYS` `SYS_` numbers, and that no
 two share one — so the realised number cannot drift from the code.
 
-The two sets are not nested, and the two difference sets are **DATA** rather than prose.
+The two sets are not nested, and the two difference sets are **data** rather than prose.
 
-**DOCUMENTED-BUT-ABSENT — 14 calls**, each specified here and missing from `SYS_NAME`, by this
+**Documented-but-absent — 14 calls**, each specified here and missing from `SYS_NAME`, by this
 document's own two-command criterion (`SYS_NAME.includes('<name>')` → `false` against a non-zero
 `grep -c <name> docs/ABI.md`):
 
@@ -38,10 +38,10 @@ mount umount socketpair send recv shutdown shm_create shm_attach
 D45.** `bench/m27-env/probe.py` measured a real process inside M6's stripped realm under its live
 CSP: `Date.now`, `performance.now`, `crypto.getRandomValues` and `Math.random` are all present and
 usable there, the wall clock is this renderer's own, and `src/libos/syscall.mjs`'s `utimesNow`
-already depends on that. `mount`/`umount` are specified at `:209` as the design rather than a gap.
+already depends on that. `mount`/`umount` are specified at `:215` as the design rather than a gap.
 
-**REALISED-BUT-UNSPECIFIED — 4 calls.** `setsid`, `perform` and `chdir` this document never names
-at all; `win_items` it names at `:646` and `:661` with no args/errno row anywhere, so it is
+**Realised-but-unspecified — 4 calls.** `setsid`, `perform` and `chdir` this document never names
+at all; `win_items` it names at `:653` and `:668` with no args/errno row anywhere, so it is
 described and not specified.
 
 ```
@@ -55,7 +55,7 @@ node -e "import('./src/abi.mjs').then(m => console.log(m.NSYS, m.SYS_NAME.filter
 # → 65 65   the realised surface, and the assertion that the array is dense
 ```
 
-**THE IDENTITY IS `specified = realised + documented-but-absent − realised-but-unspecified`.** A
+**The identity is `specified = realised + documented-but-absent − realised-but-unspecified`.** A
 call added to this document without a number, or given a number without a row here, breaks it. The
 two sets above are the two terms, so the command checks its own inputs rather than trusting them.
 
@@ -103,7 +103,7 @@ i32[6]  NR        the syscall number
 i32[8..15]        a0..a7. A 64-bit argument takes a (lo, hi) register pair.
 i32[16],[17]      r0, r1, together an i64 return
 byte 128          one variable-length argument: [u32 len][bytes]
-                  so the length word is AT byte 128 and the bytes start at 132
+                  so the length word is at byte 128 and the bytes start at 132
                   MAX_INLINE = 65404 B
 ```
 
@@ -153,7 +153,7 @@ object behind a host fd was destroyed. 77–99 are reserved for WASI.
 
 **The numbers are not Linux's, so a check MUST assert the name.** `EEXIST` is **20** here (17 on
 Linux), `ENOTDIR` 54, `EACCES` 2, `EROFS` 69. A clause written against a remembered number fails
-over a CORRECT refusal: M19a's first bench draft asserted 17 for EEXIST and the run went red on a
+over a correct refusal: M19a's first bench draft asserted 17 for EEXIST and the run went red on a
 filesystem that had refused exactly as it owed. `errName(errno)` in `src/abi.mjs` is the one table,
 and `std.errnoName(r)` in `src/libos/std.mjs` is what a program calls — it takes a negative return
 directly, so there is no sign to get wrong at the call site. (constraint 306)
@@ -195,8 +195,14 @@ kernel's own check is the only gate.
 `ftruncate(a0, lo, hi)` → 0 · BADF INVAL IO
 `dup(a0)` / `dup2(a0, a1)` → fd · BADF MFILE
 `fcntl(a0, cmd, arg)` — GETFL/SETFL only (O_NONBLOCK, O_APPEND) → val · BADF INVAL
-`ioctl(a0, req, arg)` → 0 or a value · BADF NOTTY INVAL PERM SRCH — **two requests**: `TIOCGPGRP` returns the foreground pgid, `TIOCSPGRP` takes it in `arg`. Every other request answers INVAL. `arg` is a REGISTER and not a byte region: both requests carry one integer, and `tty_winsize_set` takes its arguments the same way. A request needing a record is what the byte region is for, and none exists yet.
-`poll(nfds, byteregion = nfds × {i32 fd, u16 events, u16 revents}, timeout_ms)` → nready · BADF INTR INVAL
+`ioctl(a0, req, arg)` → 0 or a value · BADF NOTTY INVAL PERM SRCH
+`poll(nfds, byteregion = nfds × {i32 fd, u16 events, u16 revents}, timeout_ms)` → nready ·
+  BADF INTR INVAL
+
+**`ioctl` carries two requests.** `TIOCGPGRP` returns the foreground pgid and `TIOCSPGRP` takes it
+in `arg`. Every other request answers INVAL. `arg` is a register and not a byte region: both
+requests carry one integer, and `tty_winsize_set` takes its arguments the same way. A request
+needing a record is what the byte region is for, and none exists yet.
 
 ## path
 
@@ -252,9 +258,9 @@ drains it, and a write larger than the capacity makes progress in pieces — it 
 `env_get(nameB)` → the value's length in r0, the value in the byte region · INVAL (a malformed name:
 empty, a NUL, or an `=`) NAMETOOLONG **ENOENT** (not set)
 `env_set(flags, nameB NUL valueB)` → 0 · INVAL (a malformed name, an undecodable pair, or an unknown
-bit in `flags`) NAMETOOLONG (the NAME) **E2BIG** (the VALUE) **ENOMEM** (`ENV_MAX` entries already,
+bit in `flags`) NAMETOOLONG (the name) **E2BIG** (the value) **ENOMEM** (`ENV_MAX` entries already,
 and this would be a new one) ENOENT (`ENV_REMOVE` on a name that is not set).
-`flags` carries `ENV_REMOVE` and nothing else; with it set the byte region is the NAME ALONE.
+`flags` carries `ENV_REMOVE` and nothing else; with it set the byte region is the name alone.
 The bounds are `ENV_NAME_MAX` 255, `ENV_VALUE_MAX` 4096 and `ENV_MAX` 64 in `src/abi.mjs`, and
 **nothing is truncated** — a silently shortened `PATH` is the defect, not the protection.
 **ENOENT and not an empty answer for an unset name**: `export FOO=` sets `FOO` to the empty string,
@@ -266,14 +272,14 @@ contract). That is why `spawn`'s record carries no `envp` field. `teardown` rele
 INVAL NAMETOOLONG
 `win_destroy(fd)` → the number destroyed in r0, their winids as u32 in the byte region · BADF INVAL
 `win_set(fd, what, …)` → 0 · BADF INVAL **EHOSTGONE**
-`win_surface(fd, w, h)` → 0 · BADF INVAL **ENOMEM** **EHOSTGONE** — `w` × `h` DEVICE pixels, and
+`win_surface(fd, w, h)` → 0 · BADF INVAL **ENOMEM** **EHOSTGONE** — `w` × `h` device pixels, and
 the kernel allocates it
 `win_draw(fd, nops, byteregion = nops × 32 B)` → 0 · BADF INVAL **EHOSTGONE** — and, for a
 `DL_BLIT` in the list, **ENOTSUP** **ENOENT** **EBADMSG**; see §A `DL_BLIT` is validated five ways
 `win_raise(fd)` → 0 · BADF INVAL **EPERM** (a modal blocks it) **EHOSTGONE**
-`win_poll` DOES NOT EXIST, and that is the design: the fd `win_create` returns is read with
+`win_poll` does not exist, and that is the design: the fd `win_create` returns is read with
 `read(2)` and waited on with `poll(2)`
-`dataobj_create(offerMask)` → **fd** in r0, the offer the kernel SETTLED ON in r1 · INVAL EMFILE
+`dataobj_create(offerMask)` → **fd** in r0, the offer the kernel settled on in r1 · INVAL EMFILE
 `dataobj_set(fd, format, flags)` → bytes written, payload in the byte region · BADF INVAL **NOTSUP**
 (never offered) **PERM** (published, therefore sealed) **FBIG** **NOMEM**
 `dataobj_get(fd, format, offset)` → this chunk's count in r0, the format's TOTAL length in r1 ·
@@ -282,7 +288,7 @@ BADF INVAL **NOTSUP** **ENOENT** (offered, not yet written)
 drag at a time) **EHOSTGONE**
 `dataobj_open(where, winfd)` → **fd** in r0, the object's offer in r1 · INVAL **ENOENT** (empty
 clipboard, or no uncollected drop) EMFILE
-`clipboard_read` / `clipboard_write` **DO NOT EXIST**: they took bytes with no format tag, which is
+`clipboard_read` / `clipboard_write` **do not exist**: they took bytes with no format tag, which is
 the ABI defect `docs/designs/REVIEW-FINDINGS.md` §2 named (constraint 240)
 `notify(specB)` → id · ACCES
 `tty_get(fd)` / `tty_set(fd, termiosB)` — ICANON ECHO ISIG, VMIN VTIME VINTR VQUIT VSUSP ·
@@ -293,17 +299,17 @@ the slave's foreground pgrp
 
 ### The window group, as M7 built it
 
-**Three calls, numbers 48, 49 and 50**, appended and never renumbered. Everything a window SAYS
-comes back through `read(2)` on the fd, and everything it SHOWS goes out through `write(2)`, so
+**Three calls, numbers 48, 49 and 50**, appended and never renumbered. Everything a window says
+comes back through `read(2)` on the fd, and everything it shows goes out through `write(2)`, so
 there is no `win_read`, no `win_poll` and no `win_write`.
 
-**`win_create` returns BOTH an fd and a winid, and it needs both.** The fd is what the process
+**`win_create` returns both an fd and a winid, and it needs both.** The fd is what the process
 waits on — a process has one futex word and one outstanding call, so a bare winid would leave a
 process holding two windows unable to be woken by either (constraint 42). The winid is what
-ANOTHER process names to parent a window onto this one. `owner` MAY name a window in another
+another process names to parent a window onto this one. `owner` MAY name a window in another
 process; it must name a live one, and ENOENT says so.
 
-**`win_destroy` returns the LIST of winids it destroyed**, oldest ancestor first, and closes the
+**`win_destroy` returns the list of winids it destroyed**, oldest ancestor first, and closes the
 caller's fd. Destroying a parent destroys its children, so one call closes several windows — a
 caller told only "ok" would keep fds for windows the kernel has forgotten.
 
@@ -314,36 +320,36 @@ number of records and answers **EINVAL** — never a short read — for a buffer
 
 | type | carries |
 | --- | --- |
-| `WEV_KEY` | TWO KINDS, told apart by `a`. A key that is BYTES carries its UTF-8 INLINE: `a` is the length 1–4 and `b` the bytes, little-endian. A key that is a KEYSYM carries `a == 0` and a `WKEY_*` in `c` (M18, below). `mods` carries SHIFT/CTRL/ALT/META for a reader that wants them, never for deriving the byte |
-| `WEV_RESIZE` | `a` = columns, `b` = rows. CELLS and not pixels, because a terminal needs it for `tty_winsize_set`; the pixel box is published in `/proc/<pid>/win/<winid>` |
-| `WEV_CLOSE` | the X button was pressed. M7 DELIVERS it and the frame still goes; M9 is what lets the process refuse |
+| `WEV_KEY` | two kinds, told apart by `a`. A key that is bytes carries its UTF-8 inline: `a` is the length 1–4 and `b` the bytes, little-endian. A key that is a keysym carries `a == 0` and a `WKEY_*` in `c` (M18, below). `mods` carries SHIFT/CTRL/ALT/META for a reader that wants them, never for deriving the byte |
+| `WEV_RESIZE` | `a` = columns, `b` = rows. Cells and not pixels, because a terminal needs it for `tty_winsize_set`; the pixel box is published in `/proc/<pid>/win/<winid>` |
+| `WEV_CLOSE` | the X button was pressed. M7 delivers it and the frame still goes; M9 is what lets the process refuse |
 | `WEV_FOCUS` | `a` = 1 entering, 0 leaving |
-| `WEV_DESTROYED` | `a` = the winid that went. The last record a destroyed window holds, so a process whose window was destroyed by ANOTHER process's call learns why rather than reading a bare errno |
-| `WEV_DRAG_ENTER` / `WEV_DROP` | M10. `a`, `b` = the position in the window's own unit — surface pixels for a surfaced window, CELLS for a text one (constraint 248) — and **`c` = the OFFER MASK**, so a target can decide whether it can accept before any bytes exist |
-| `WEV_DRAG_LEAVE` | the pointer left. No payload: a target that got an ENTER must get this, or its highlight never goes away |
-| `WEV_DRAG_DONE` | to the SOURCE's window: `a` = the effect that took place (0 for nothing), `b` = the target winid or 0. A MOVE source cannot know whether to delete the original without it |
-| `WEV_CLIENT` | M16. `a`, `b` = the client CONTENT box in DEVICE pixels — the unit `win_surface` takes — and `c` = the device-pixel ratio in `DPR_FIXED_ONE` units, because a process has no other route to it. NOT `WEV_RESIZE`: that one carries cells, and a reinterpretation would resize a terminal's grid to 640×440 columns |
-| `WEV_WHEEL` | M17. `a` = the x delta, `b` = the y delta, both SIGNED, `c` = the aim point packed by `packWheelPoint`. **Deltas and point are in the window's own unit** — surface pixels for a surfaced window, CELLS for a text one (constraint 248) — and never device px. **A positive `b` scrolls toward the END of a list**, the DOM's sign; `wheelAt` restores it with `\| 0`, because a scroll up read with `>>> 0` is four billion (constraint 225). `mods` carries `WWHEEL_PAGE` when the delta is in PAGES instead, and `WWHEEL_COALESCED` when the record is the SUM of more than one notch |
+| `WEV_DESTROYED` | `a` = the winid that went. The last record a destroyed window holds, so a process whose window was destroyed by another process's call learns why rather than reading a bare errno |
+| `WEV_DRAG_ENTER` / `WEV_DROP` | M10. `a`, `b` = the position in the window's own unit — surface pixels for a surfaced window, cells for a text one (constraint 248) — and **`c` = the offer mask**, so a target can decide whether it can accept before any bytes exist |
+| `WEV_DRAG_LEAVE` | the pointer left. No payload: a target that got a `WEV_DRAG_ENTER` must get this, or its highlight never goes away |
+| `WEV_DRAG_DONE` | to the source's window: `a` = the effect that took place (0 for nothing), `b` = the target winid or 0. A move source cannot know whether to delete the original without it |
+| `WEV_CLIENT` | M16. `a`, `b` = the client content box in device pixels — the unit `win_surface` takes — and `c` = the device-pixel ratio in `DPR_FIXED_ONE` units, because a process has no other route to it. Not `WEV_RESIZE`: that one carries cells, and a reinterpretation would resize a terminal's grid to 640×440 columns |
+| `WEV_WHEEL` | M17. `a` = the x delta, `b` = the y delta, both signed, `c` = the aim point packed by `packWheelPoint`. **Deltas and point are in the window's own unit** — surface pixels for a surfaced window, cells for a text one (constraint 248) — and never device px. **A positive `b` scrolls toward the end of a list**, the DOM's sign; `wheelAt` restores it with `\| 0`, because a scroll up read with `>>> 0` is four billion (constraint 225). `mods` carries `WWHEEL_PAGE` when the delta is in pages instead, and `WWHEEL_COALESCED` when the record is the sum of more than one notch |
 
 **The queue is bounded and the overflow is defined**: `WIN_EVENT_CAP` records per window, the
-NEWEST dropped and counted, published as `dropped` in `/proc/<pid>/win/<winid>`. That is M1's
+newest dropped and counted, published as `dropped` in `/proc/<pid>/win/<winid>`. That is M1's
 per-fd event budget (constraint 42), charged against the fd that caused it, so a window nobody is
 reading does not starve the same process's pipe.
 
 **Two event types coalesce into the tail record rather than lap the queue**, counted as `coalesced`
-beside `dropped`. `WEV_CLIENT` REPLACES the tail; `WEV_WHEEL` SUMS into it, so a program MUST read a
+beside `dropped`. `WEV_CLIENT` replaces the tail; `WEV_WHEEL` sums into it, so a program MUST read a
 `WWHEEL_COALESCED` record as a sum or lose the rest of the gesture. Only the kernel may claim a
 merge, so `WinMgr.feed` masks `WWHEEL_COALESCED` out of anything the page posts. `queued` counts
-events OFFERED, so a merged notch does not raise it and a host MUST NOT read `offered - queued` as
+events offered, so a merged notch does not raise it and a host MUST NOT read `offered - queued` as
 notches lost.
 
 **A kernel-authored event type posted by the page is refused and counted** (`forgedKernelEvents`):
-`WEV_STATE`, `WEV_ITEM` and `WEV_CLIENT`. A wheel is NOT on that list — the page is its only honest
+`WEV_STATE`, `WEV_ITEM` and `WEV_CLIENT`. A wheel is not on that list — the page is its only honest
 source — which is why the bit the kernel owns there is masked instead.
 
 **`/proc/<pid>/win/<winid>` is a file**, named by winid and not by fd — a window may be held on
 several fds through `dup`, and an owner in another process has no fd for it at all. Each file
-publishes the fds that DO reach it.
+publishes the fds that do reach it.
 
 **`EHOSTGONE` is the window's hangup** (constraint 159): a read after the destroy notice, and
 every write, answer it. ENXIO is gone with `/dev/console`.
@@ -352,7 +358,7 @@ every write, answer it. ENXIO is gone with `/dev/console`.
 
 **The kernel owns it and a process draws by sending commands.** `win_surface` asks for `w` × `h`
 device pixels; the kernel allocates, accounts and may revoke them, and the process is handed
-NOTHING — it holds only integers (constraint 15). `win_draw` carries a DISPLAY LIST in the byte
+nothing — it holds only integers (constraint 15). `win_draw` carries a display list in the byte
 region it already has, which is one syscall per batch rather than one per operation.
 
 **A transferred `OffscreenCanvas` was measured and rejected.** It does not arrive at a process that
@@ -362,18 +368,18 @@ constraint 219 the record and `docs/DECISIONS.md` D31 the choice.
 
 **A display-list op is 32 bytes**, `DL_*` in `src/abi.mjs` with one codec used by the process that
 writes it, the kernel that counts it and the page that replays it. A u16 op, a u16 flags, six i32
-arguments and a reserved word. `DL_MAX_OPS` — how many fit in one call — is DERIVED from
+arguments and a reserved word. `DL_MAX_OPS` — how many fit in one call — is derived from
 `MAX_INLINE`, and the libos splits a longer list rather than refusing it.
 
 | op | arguments |
 | --- | --- |
-| `DL_CLEAR` | `a0` = rgba. The whole surface, FILLED and not cleared, so a process that asked for opaque white does not get transparency |
+| `DL_CLEAR` | `a0` = rgba. The whole surface, filled and not cleared, so a process that asked for opaque white does not get transparency |
 | `DL_FILL_RECT` | `a0..a3` = x, y, w, h; `a4` = rgba |
 | `DL_STROKE_RECT` | `a0..a3` = x, y, w, h; `a4` = rgba; `a5` = line width |
 | `DL_LINE` | `a0..a3` = x0, y0, x1, y1; `a4` = rgba; `a5` = line width |
-| `DL_TEXT` + `DL_TEXT_DATA` | M15. The header is `a0`, `a1` = x, y (TOP-left), `a2` = px size, `a3` = the byte length, `a4` = rgba, with `DLT_BOLD` / `DLT_MONO` / `DLT_RIGHT` / `DLT_CENTER` in flags; then `ceil(len / 24)` `DL_TEXT_DATA` records carrying the UTF-8 in `a0..a5` as little-endian words. A record is 32 bytes and a string is not, so the run is a header plus continuations — and a header whose data is missing is refused WHOLE by the kernel, because half a filename reads as a filename (constraint 293) |
-| `DL_BLIT` | M23. `a0`, `a1` = the destination's TOP-left in SURFACE px, **signed** — a scrolled list draws a row at a negative y; `a2` = a **data-object fd** whose `DOBJ_BITMAP` payload holds the pixels; `a3..a5` unused and written zero. **There is NO destination w/h**: the extent is the payload's own `BMP_W`/`BMP_H`, so a caller wanting a 32×32 thumbnail decodes at 32×32, and at `cell × dpr` for a dpr-2 surface using the ratio `WEV_CLIENT` handed it (constraint 319). `encodeBlit(fd, x, y)` and `blitFdOf(op)` are declared inverses and the only two places `a2` is spelled — the kernel's validator and `src/wm/surface.mjs` are the readers. Pixels MUST NOT travel inline: six i32 arguments is six pixels, worse than one `DL_FILL_RECT` each (constraint 317) |
-| `DL_CLIP` | M17. `a0..a3` = x, y, w, h in SURFACE px, like every other display-list coordinate. It INTERSECTS, as a canvas clip does, so two viewports in one batch need a `DLC_RESET` between them; `flags & DLC_RESET` drops the clip instead and `a0..a3` are then ignored. **It is the first op that outlives itself**, so `replay` resets the clip at the top of every batch — a clip left set by batch N would make batch N+1 draw nothing, which a reader sees as a window gone blank with no error anywhere |
+| `DL_TEXT` + `DL_TEXT_DATA` | M15. The header is `a0`, `a1` = x, y (top-left), `a2` = px size, `a3` = the byte length, `a4` = rgba, with `DLT_BOLD` / `DLT_MONO` / `DLT_RIGHT` / `DLT_CENTER` in flags; then `ceil(len / 24)` `DL_TEXT_DATA` records carrying the UTF-8 in `a0..a5` as little-endian words. A record is 32 bytes and a string is not, so the run is a header plus continuations — and a header whose data is missing is refused whole by the kernel, because half a filename reads as a filename (constraint 293) |
+| `DL_BLIT` | M23. `a0`, `a1` = the destination's top-left in surface px, **signed** — a scrolled list draws a row at a negative y; `a2` = a **data-object fd** whose `DOBJ_BITMAP` payload holds the pixels; `a3..a5` unused and written zero. **There is no destination w/h**: the extent is the payload's own `BMP_W`/`BMP_H`, so a caller wanting a 32×32 thumbnail decodes at 32×32, and at `cell × dpr` for a dpr-2 surface using the ratio `WEV_CLIENT` handed it (constraint 319). `encodeBlit(fd, x, y)` and `blitFdOf(op)` are declared inverses and the only two places `a2` is spelled — the kernel's validator and `src/wm/surface.mjs` are the readers. Pixels MUST NOT travel inline: six i32 arguments is six pixels, worse than one `DL_FILL_RECT` each (constraint 317) |
+| `DL_CLIP` | M17. `a0..a3` = x, y, w, h in surface px, like every other display-list coordinate. It intersects, as a canvas clip does, so two viewports in one batch need a `DLC_RESET` between them; `flags & DLC_RESET` drops the clip instead and `a0..a3` are then ignored. **It is the first op that outlives itself**, so `replay` resets the clip at the top of every batch — a clip left set by batch N would make batch N+1 draw nothing, which a reader sees as a window gone blank with no error anywhere |
 
 **Every colour is `0xRRGGBBAA`**, and `src/abi.mjs` renders it for both consumers: `cssColor` for a
 canvas (alpha 0–1) and `pixelColor` for a pixel read back with `getImageData` (alpha 0–255). The
@@ -385,7 +391,7 @@ edge of a surface, and `0xRRGGBBAA` with alpha set is negative as an i32.
 
 **A `DL_CLIP` that names no reachable pixel is refused, whole batch, EINVAL**: `w <= 0`, `h <= 0`,
 or a rectangle entirely outside `win_surface`'s extent. The check runs before anything is drawn and
-before the batch is charged. A PARTIALLY off-surface clip is ACCEPTED deliberately — a list view MAY
+before the batch is charged. A partially off-surface clip is accepted deliberately — a list view MAY
 name a viewport that overhangs — so containment is not required and the far edge is exclusive. A
 reset is not rect-validated. A window with no surface answers EINVAL without the clip rect being
 inspected.
@@ -404,23 +410,23 @@ refused" passes for a refusal for the wrong reason:
 
 **`EBADMSG` is 9**, WASI preview1's number and not Linux's (constraint 306). Each fd is resolved
 once per batch, so one sprite drawn N times costs one fetch, and the bytes handed to the page are a
-VIEW of the kernel-owned payload rather than a copy. The kernel validates with `decodeBitmap` and
+view of the kernel-owned payload rather than a copy. The kernel validates with `decodeBitmap` and
 never with an image decoder: a format parser over untrusted bytes in the only privileged realm in
 the system is the direction M6 exists to reverse (`docs/DECISIONS.md` D42).
 
-**`WEV_POINTER` is how a surface is reached**: `a` and `b` are x and y in SURFACE pixels, `c` is the
+**`WEV_POINTER` is how a surface is reached**: `a` and `b` are x and y in surface pixels, `c` is the
 button mask, and `mods` carries `WPTR_DOWN` / `WPTR_UP` / `WPTR_MOVE` beside the keyboard
 modifiers. A move is sent only while a button is down, because a hover would overflow the window's
 256-record queue in about a second (constraint 223). **M18 added `WPTR_CLICK2` and `WPTR_CLICK3` to
-the same field, on the DOWN record only** — see below.
+the same field, on the down record only** — see below.
 
 **One content mode per window**: `write(2)` on a surfaced window is EINVAL, because the page has
 replaced the text widget with a canvas and cells have nowhere to go (constraint 221).
 
 ### Modality and the close, as M9 built them
 
-**`win_set(fd, WIN_SET_MODAL, scope, mode)` sets TWO AXES**, because an owned window is two things
-at once (constraint 227). `scope` says WHICH windows are affected and `mode` says WHAT happens to
+**`win_set(fd, WIN_SET_MODAL, scope, mode)` sets two axes**, because an owned window is two things
+at once (constraint 227). `scope` says which windows are affected and `mode` says what happens to
 them; a window with no owner may not be window- or app-modal, and `win_set` answers EINVAL rather
 than storing a modality no rule covers.
 
@@ -428,7 +434,7 @@ than storing a modality no rule covers.
 | --- | --- |
 | `WMODAL_NONE` | nothing |
 | `WMODAL_WINDOW` | its owner, and the owner's ancestors |
-| `WMODAL_APP` | every window of the OWNER's process — not the dialog's |
+| `WMODAL_APP` | every window of the owner's process — not the dialog's |
 | `WMODAL_SYSTEM` | everything outside the modal's own subtree |
 
 | mode | behaviour |
@@ -436,12 +442,12 @@ than storing a modality no rule covers.
 | `WMODE_MODELESS` | ordinary; an owned window that happens to have an owner |
 | `WMODE_PASSIVE` | rides up with its owner, blocks nothing — a tooltip |
 | `WMODE_RENDER_ABOVE` | rides up with its owner, blocks nothing — a palette |
-| `WMODE_BLOCKING` | rides up AND refuses the raise, and its scope's windows get no input |
+| `WMODE_BLOCKING` | rides up and refuses the raise, and its scope's windows get no input |
 
 **`win_raise(fd)` is a syscall because the kernel owns the stack.** It answers **EPERM** when a
 modal blocks the window — a rule and not a transient, so there is nothing to retry — and the page
 is told which window refused, by `win-blocked`, so a click that does nothing can be explained. On a
-grant the kernel posts `win-stack` with the WHOLE order, bottom first: the page renders it and
+grant the kernel posts `win-stack` with the whole order, bottom first: the page renders it and
 never decides it (constraint 226, `docs/DECISIONS.md` D32).
 
 **Input to a blocked window is suppressed** — keys, pointers and (since M17) wheels. A resize, a
@@ -469,14 +475,14 @@ are what free it, and a process still holds only integers (constraints 15, 241).
 | format | carries |
 | --- | --- |
 | `DOBJ_TEXT` | UTF-8 |
-| `DOBJ_PATHS` | Windows' CF_HDROP as this filesystem spells it: ABSOLUTE paths, NUL-separated, no trailing NUL |
+| `DOBJ_PATHS` | Windows' CF_HDROP as this filesystem spells it: absolute paths, NUL-separated, no trailing NUL |
 | `DOBJ_PNG` | opaque PNG bytes. Nothing here decodes PNG — it is the proof that bytes of a format the system does not understand cross two processes untouched |
 | `DOBJ_BITMAP` | `[u32 w][u32 h]` then RGBA8 rows, top row first. The one image format a display list can draw — **by `DL_BLIT`, which names the object by fd**, since M23. Before that op existed the only route was one `DL_FILL_RECT` per pixel, which is 256 records for a 16×16 icon |
 
 **The offer is a bitmask, declared at create and never widened**, and it travels in a register and
-in an event record's `c` field — because a drop target must decide whether it can accept DURING the
+in an event record's `c` field — because a drop target must decide whether it can accept during the
 gesture, before any bytes exist. `fmtBit` / `fmtsOf` / `fmtName` in `src/abi.mjs` are the one
-packing. The table is CLOSED rather than registerable, which is a departure from the review that
+packing. The table is closed rather than registerable, which is a departure from the review that
 asked for this and is recorded as one (constraint 240).
 
 **Publishing seals**, so `dataobj_set` afterwards is -EPERM: two processes reading one object must
@@ -493,11 +499,11 @@ window a modal blocks — and posts `win-drag`, `win-drag-target` and `win-drag-
 renders a target it was handed. **There is no `DRAG_OVER`**, on queue arithmetic: 256 records is
 about a second of motion samples and `push` drops the newest, which would be the drop itself
 (constraint 243). A drag needs a button the kernel saw go down (-EPERM otherwise), there is one at
-a time (-EBUSY), and it is bounded by IDLE time rather than by its own age (constraint 244).
+a time (-EBUSY), and it is bounded by idle time rather than by its own age (constraint 244).
 
 **The payload outlives its source.** The clipboard slot holds a reference, so
 copy-then-quit-then-paste works; a live session holds one, so a source that dies mid-drag still
-delivers. A drop is retained ONLY if its event actually queued, and is collected exactly once
+delivers. A drop is retained only if its event actually queued, and is collected exactly once
 (constraints 241, 245).
 
 **`/proc/dataobj`** publishes every live object, the clipboard, the session and the budget. Not
@@ -506,7 +512,7 @@ instead.
 
 ### Keys that are not bytes, and the click count, as M18 built them
 
-**NO NEW SYSCALL.** Three additions to records that already exist: a keysym space on `WEV_KEY`, a
+**No new syscall.** Three additions to records that already exist: a keysym space on `WEV_KEY`, a
 fourth modifier bit, and two click-count bits on `WEV_POINTER`.
 
 **A `WEV_KEY` is either bytes or a keysym, and `a` says which.** `a` in 1..4 is a byte length;
@@ -526,7 +532,7 @@ picked.
 | function keys | `F1` 12 … `F12` 23 |
 
 **Dense and from 1, with `WKEY_MAX` 23.** Dense so a reader may switch on it and a table may be
-indexed by it; from 1 because 0 is what `c` holds on a key that IS bytes, and a zeroed record must
+indexed by it; from 1 because 0 is what `c` holds on a key that is bytes, and a zeroed record must
 not decode as a keysym. **`keysymOf` validates the range** rather than returning whatever `c` held:
 a sym past `WKEY_MAX` is a record this build cannot name, so 0 makes a program fall through to its
 default. There is no counterpart to `packKeyBytes`.
@@ -539,17 +545,17 @@ a keysym with `WMOD_ALT` on the record — the same verb over two mechanisms, wh
 
 **Enter therefore cannot prove the keysym path.** Enter reaches a process on a tree where the table
 does not exist, so an Enter clause is green with M18 unimplemented. The assertable claim is an arrow
-MOVING a cursor and Enter then opening the row the arrow reached (constraint 299).
+moving a cursor and Enter then opening the row the arrow reached (constraint 299).
 
 **`WMOD_META: 0x8` is the fourth modifier**, beside `WMOD_SHIFT` 0x1, `WMOD_CTRL` 0x2 and
 `WMOD_ALT` 0x4. Named META because `KeyboardEvent.metaKey` is what the page reads, and which
 physical key sets it differs by platform while the bit does not. The `mods` namespace is asserted as
-ONE table in `src/abi.mjs`'s `selfTest` — `WPTR_*`, `WMOD_*` and `WWHEEL_*` together — because three
+one table in `src/abi.mjs`'s `selfTest` — `WPTR_*`, `WMOD_*` and `WWHEEL_*` together — because three
 separate pairwise assertions let a third sub-table collide with either, unseen.
 
-**`WPTR_CLICK2: 0x80` and `WPTR_CLICK3: 0x100` ride the DOWN record and nothing else.** The count is
-the PLATFORM's, from the browser's `event.detail`: a program that timed two presses itself would
-disagree with every other application on the machine. DOWN only, because `detail` is meaningful on
+**`WPTR_CLICK2: 0x80` and `WPTR_CLICK3: 0x100` ride the down record and nothing else.** The count is
+the platform's, from the browser's `event.detail`: a program that timed two presses itself would
+disagree with every other application on the machine. Down only, because `detail` is meaningful on
 the UP of a double-click too and a program reading both would open a row twice for one gesture.
 There is no `WPTR_CLICK4`.
 
@@ -564,17 +570,18 @@ nothing thrown anywhere.
 already exists, plus one generated `/dev` row.
 
 **`WPTR_LEAVE: 0x200` is a `WEV_POINTER` whose `mods` is exactly that bit.** Exclusive of
-`WPTR_DOWN`, `WPTR_UP` and `WPTR_MOVE` — a record carrying LEAVE and any of the three is REFUSED by
-`WinMgr.feed` and counted in `badPointer`, because the two readings of such a record differ and
-neither is safe to pick. **`a` and `b` are not a usable position on a leave**: the event fires
-outside the surface, so the page sends 0/0 and a program MUST clear its hover rather than hit-test.
-`WMOD_*` bits are permitted on the record, which is why the merge test compares the FULL `mods` word
+`WPTR_DOWN`, `WPTR_UP` and `WPTR_MOVE` — a record carrying a leave and any of the three is
+refused by `WinMgr.feed` and counted in `badPointer`, because the two readings of such a record
+differ and neither is safe to pick. **`a` and `b` are not a usable position on a leave**: the
+event fires outside the surface, so the page sends 0/0 and a program MUST clear its hover rather
+than hit-test.
+`WMOD_*` bits are permitted on the record, which is why the merge test compares the full `mods` word
 (constraint 304) — masked equality would let a following hover swallow the leave.
 
 **A hover is defined by what it is not.** A buttonless move is `mods = WPTR_MOVE` with `c = 0`,
 where `c` carries `event.buttons`; the kernel's test is
 `!(mods & (WPTR_DOWN | WPTR_UP)) && !(ev.c | 0)`, so a drag's move is excluded by the record's own
-contents. A hover offered onto a tail hover REPLACES it and bumps `coalesced` without bumping
+contents. A hover offered onto a tail hover replaces it and bumps `coalesced` without bumping
 `queued`. 500 appended moves into a held program drop 247; tail-replaced they drop 0 — constraint
 223 carries the table and the bench. `/proc/<pid>/win/<winid>` gained `cursor:` and `leaves:` lines
 beside `suppressed:`.
@@ -597,8 +604,8 @@ must not wait for a second message. There is deliberately no `wait`: constraint 
 why `DEFAULT` is 0. `src/libos/syscall.mjs` has no stub for the selector yet, so no program can
 reach it today.
 
-**`DLT_ELLIPSIS: 16` makes `DL_TEXT`'s `a5` a maximum run width, in SURFACE px.** Read ONLY under
-the flag, 0 when absent. **The RENDERER truncates and a program MUST NOT pre-cut**: the renderer
+**`DLT_ELLIPSIS: 16` makes `DL_TEXT`'s `a5` a maximum run width, in surface px.** Read only under
+the flag, 0 when absent. **The renderer truncates and a program MUST NOT pre-cut**: the renderer
 has the real font, and a program's own cut would be taken on a summed width, which is high by up to
 8.555% (constraint 302) and would truncate text that fits. `encodeTextRun(text, {…, maxWidth})`
 writes the field. `src/bin/files.mjs` emits the limit on every cell; **`src/wm/surface.mjs` does not
@@ -615,16 +622,16 @@ the measurement and what it permits. `advanceKey(flags)` names the four variants
 capability to a process realm (constraint 41): a program reads numbers measured once and cannot ask
 for one that was not.
 
-**`TEXT_SIZES` is the declared set, in SURFACE px: `(10, 11, 12, 13, 15, 17, 18, 20, 22, 24, 26)`.**
+**`TEXT_SIZES` is the declared set, in surface px: `(10, 11, 12, 13, 15, 17, 18, 20, 22, 24, 26)`.**
 Surface px because that is the unit `a2` already carries and the space `measureText` runs in. The
-renderer still accepts any positive size; **a size outside the set has NO ROW, on purpose**, so a
+renderer still accepts any positive size; **a size outside the set has no row, on purpose**, so a
 program drawing at one lays out with `DLT_ELLIPSIS` alone rather than with a wrong advance.
 Constraint 303 carries why the set must be declared at all, and the half-up/half-even rounding that
 cost one wrong set.
 
 **These live beside `TEXT_SIZES` and not in `INTS`, so they are outside `ABI_FINGERPRINT`.** The
 device's own header — family stacks, code-point range, size list — is the stale-copy gate instead,
-and `encodeAdvances` THROWS rather than returning null on a table that disagrees with `TEXT_SIZES`,
+and `encodeAdvances` throws rather than returning null on a table that disagrees with `TEXT_SIZES`,
 because that input is the kernel's own data and a mismatch there is a defect rather than a bad read.
 `UI_FAMILY` and `MONO_FAMILY` now have their one definition in `src/abi.mjs`; `src/wm/surface.mjs`
 and `src/wm/taskbar.mjs` still carry copies.
@@ -635,8 +642,8 @@ and `src/wm/taskbar.mjs` still carry copies.
 |---|---|---|---|
 | `win_menu` | a0 window fd, a1 x, a2 y, byte region = `winItemSize(n)` of item records | rows the shell opened | BADF INVAL ENOENT EHOSTGONE |
 
-**`x` and `y` are SURFACE px.** That is the unit the `WEV_POINTER` that asked for the menu already
-carried (constraint 223), so a right-click's own coordinates pass straight through. **DEVICE px is
+**`x` and `y` are surface px.** That is the unit the `WEV_POINTER` that asked for the menu already
+carried (constraint 223), so a right-click's own coordinates pass straight through. **Device px is
 `win_surface`'s unit and `win_surface`'s alone**, and a program's own layout constants are CSS px.
 They are **signed**: read with `p.ctl[A1] | 0` and `p.ctl[A2] | 0`, stored the same way, so a point
 left of or above the origin arrives as a negative number. The page converts with `Surface.clientAt`,
@@ -644,7 +651,7 @@ the declared inverse of the `pointAt` that produced the point, and clamps the po
 Nothing here bounds them.
 
 **The row record is `win_items`' record, reused verbatim.** `decodeWinItems` is the one definition,
-and the decode is the validation: a malformed region is refused WHOLE rather than drawn as far as it
+and the decode is the validation: a malformed region is refused whole rather than drawn as far as it
 parsed.
 
 **Four refusals, four errnos, each asserted separately** — a single "it refused" passes for a
@@ -659,7 +666,7 @@ refusal for the wrong reason (M3's `truncate` answered ENOENT where it owed EROF
 
 **A zero-length region is not a withdrawal here, which is the one place this call parts from
 `win_items`.** A menu is transient and there is nothing to withdraw, so an empty list answers
-**-ENOENT** and the caller can still tell "I built an empty list" from "my bytes were wrong". The
+**-ENOENT** and the caller can still tell an empty list from malformed bytes. The
 empty case is not branched on in `calls.mjs`: `decodeWinItems` answers `[]` for a zero length and
 the refusal lives beside the cap it belongs with (`src/kernel/wins.mjs`), so an in-process caller
 gets the same errno as a syscall.
@@ -672,7 +679,7 @@ into**: `WITEM_CONTEXT` indexes the open menu's rows and everything else indexes
 
 **`itemAt(ev)` → `{ index: ev.a | 0, where: ev.c >>> 0 }`, and a dismissal is `index < 0`.**
 `decodeWinEvent` takes `a` with `getUint32`, so the kernel's `a = -1` reads back as `4294967295`
-without an accessor. `itemAt` is the ONE place that is undone (constraint 307, and constraint 225's
+without an accessor. `itemAt` is the one place that is undone (constraint 307, and constraint 225's
 record). `where` is a flag word and has no sign to restore, which is why only `index` is signed.
 **`< 0` and not `=== -1`** so a second reason to close a menu with nothing chosen is another
 negative value rather than a second comparison at every call site. A dismissal carries `b = 0`.
@@ -720,9 +727,9 @@ which is what `src/bin/touch.mjs` calls. The raw `utimes(path, atimeNs, mtimeNs)
 | **-EACCES** | no write permission on the inode, which is what `VFS.utimes` requires. The credential is **this call's argument**, never stored identity (constraint 29) |
 | **-EINVAL** | a negative time. The filestat time fields are written with `setBigUint64`, so a pre-epoch time would read back as ~1.8e19 ns rather than as the time asked for. **Zero is legal** and is asserted legal |
 
-A `utimes` on a mount with no durable state works and **journals nothing**: `/tmp` is a tmpfs, so the
-time is set and no record is appended. That is the clause that says the journal entry is the VFS's
-own op and not something this handler invented.
+A `utimes` on a mount with no durable state works and **journals nothing**: `/tmp` is a tmpfs,
+so the time is set and no record is appended. That is the clause that says the journal entry is
+the VFS's own op and not something this handler invented.
 
 **`realpath` returns bytes, for `readlink`'s reason.** A canonical path has no bound a register can
 carry, so the answer goes in the byte region with its length in r0 and `replyBytes`'s standing
@@ -732,12 +739,12 @@ already applied by the time the canonicalizer sees it, so the canonicalizer's ow
 never consulted.
 
 **`LEXICAL_REALPATH` in `src/kernel/calls.mjs` is the one definition of which mounts get the string
-transform**, held as DATA — `[FS_PROC, FS_DEV, FS_PROVIDER]` — so adding a generated filesystem is
-adding a row. Those three cannot hold a symlink at all: `SynthFS.stat` throws EIO on a LINK rather
+transform**, held as data — `[FS_PROC, FS_DEV, FS_PROVIDER]` — so adding a generated filesystem is
+adding a row. Those three cannot hold a symlink at all: `SynthFS.stat` throws EIO on a link rather
 than following one, and `procfs` publishes a plain file where Linux has a symlink. The lexical arm
-still pays a `stat`: a generated filesystem that ever grew a symlink answers EIO there instead of
-letting a wrong path be returned with no error, and a missing component becomes the ENOENT POSIX
-requires and a string transform alone cannot give.
+still pays a `stat`: a generated filesystem that ever grew a symlink answers EIO there instead
+of letting a wrong path be returned with no error, and a missing component becomes the ENOENT
+that POSIX requires and a string transform alone cannot give.
 
 **A mount that is not on that list and has no canonicalizer of its own is -ENOSYS, not answered
 lexically.** Today that is `/tmp` alone. `TmpFS` forwards `symlink` to a real VFS, so a lexical
@@ -746,12 +753,12 @@ ENOTSUP, because ENOSYS is already this file's answer for an operation a kind do
 (`ftruncate`, `perform`). Closing it is a two-line `realpath` forward on `TmpFS`, beside its
 existing `readlink` forward.
 
-**Cross-mount traversal is resolved** (constraint 329). A symlink's ABSOLUTE target is a path in the
+**Cross-mount traversal is resolved** (constraint 329). A symlink's absolute target is a path in the
 whole namespace and is not the holding filesystem's to resolve: `src/fs/vfs.mjs` hands it back as
 `CrossMount` and `walkCrossings` in `src/fs/mounts.mjs` re-routes it through the mount table, so
 `realpath` through a link to `/usr/bin` answers `/usr/bin` by the lexical branch above. **-ELOOP**
 is past `MAX_LINKS` (40) — the VFS's own hop limit inside one filesystem, and the number of
-CROSSINGS the walk will make, which is what bounds a cycle no single filesystem can see. `rename`
+crossings the walk will make, which is what bounds a cycle no single filesystem can see. `rename`
 and `link` are the two calls that do not continue a crossing: they hold two paths where a walk
 restarts with one, so a crossing met inside them answers **-EXDEV**.
 
@@ -760,7 +767,7 @@ restarts with one, so a crossing met inside them answers **-EXDEV**.
 negative number, which is `readlink`'s shape. All three reach a program through the frozen `env.fs`
 table in `src/libos/process.mjs`; a program must not import `syscall.mjs` itself.
 
-### The eighth item flag, as M22 built it — and the row that adds NO CALL
+### The eighth item flag, as M22 built it — and the row that adds no call
 
 **M22 adds no syscall, no errno and no record.** A pinned taskbar button and a tray status icon are
 two more kinds of **published row**, and the call that carries them — `win_items` — has existed
@@ -773,7 +780,7 @@ took the seventh (`WITEM_CONTEXT: 0x40`), so this is the last move the low byte 
 a ninth flag that forgot either fails under node.
 
 **The bit is a place and not a kind, which is why it is read through two functions and never
-directly.** `WITEM_TRAY` says *not in the start menu*; what the row IS depends on `WITEM_MENU`
+directly.** `WITEM_TRAY` says *not in the start menu*; what the row is depends on `WITEM_MENU`
 beside it:
 
 | flags | what the row is | where it is drawn |
@@ -881,8 +888,8 @@ workers**, against a baseline where the same notify woke 1 worker parked in `Ato
 nothing to wake.
 
 **`read()` is INTR-capable anyway, because of where the handles live.** Since M0b the sync access
-handles are in the kernel's I/O worker, so the *calling* process parks in `Atomics.wait` and is
-fully interruptible: the kernel replies `ST_INTR` and drops the late answer by CALLID. The I/O
+handles are in the kernel's IO worker, so the *calling* process parks in `Atomics.wait` and is
+fully interruptible: the kernel replies `ST_INTR` and drops the late answer by CALLID. The IO
 worker's read runs to completion and its result is discarded. What a signal waits for is the chunk
 in flight — **10 µs p99** at the 64 KiB `MAX_INLINE` cap, 0.005 ms median.
 

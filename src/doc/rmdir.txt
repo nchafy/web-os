@@ -1,0 +1,35 @@
+rmdir -- remove empty directories.
+
+One `rmdir` per operand. A directory with anything in it is refused, which is
+what separates this program from `rm -r`.
+
+
+SYNOPSIS
+
+  rmdir DIR...
+
+
+OPTIONS
+
+  none         every argument is a path
+  --           end the options, so a name beginning with a dash
+               is a name
+
+
+NOTES
+
+ENOTEMPTY carries the thing that would fix it: `not empty; use rm -r to remove
+what is in it`. Every other failure is reported by name with its errno --
+ENOENT for a path that is not there, ENOTDIR for a path that is a file.
+
+Every operand is attempted. A failure reports and does not stop the rest, and
+the exit status is 1 if any of them failed.
+
+
+CAVEATS
+
+There is no `-p`. Removing the ancestors of a directory is a second decision
+and `rmdir a/b/c a/b a` spells it in the order that works.
+
+There is no `--ignore-fail-on-non-empty`. A directory that would not empty is
+the reason this program exists, so it is always said out loud.

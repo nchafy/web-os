@@ -36,7 +36,7 @@ its only waker, which is what makes every blocking call cancellable.
 is. Distinct from the *name*, which lives in a directory. Two names for one inode is a hard link;
 delete the last name and the inode survives until the last fd closes.
 
-**journal** — an append-only log of "here is what I am about to change", written before the change.
+**journal** — an append-only log naming the change a writer is about to make, written before it.
 Replayed at boot to catch up. Damage is almost always at the tail, so replay stops at the first bad
 CRC and reports what it discarded.
 

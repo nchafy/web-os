@@ -120,6 +120,16 @@ def prose_lines(path: str, text: str) -> list[tuple[int, str]]:
     return out
 
 
+#: A manual page's section heading is all capitals, alone on its line at column 0 (S7). That is
+#: the format and not emphasis, so a line whose whole content is capitals is exempt under S7's
+#: own shape. Emphasis is capitals INSIDE a sentence, which this still scores.
+DOC_HEADING_RE = re.compile(r"^[A-Z][A-Z ,'-]*$")
+
+
+def is_doc_heading(path: str, line: str) -> bool:
+    return path.startswith("src/doc/") and bool(DOC_HEADING_RE.match(line.rstrip()))
+
+
 def shouted(fragment: str) -> list[str]:
     """Shouted runs in `fragment`, with RFC 2119 keywords and acronyms discounted."""
     hits = []
@@ -151,9 +161,16 @@ def overlong(path: str, text: str) -> list[int]:
 
 
 def tracked() -> list[str]:
-    out = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z"],
-                         capture_output=True, text=True, check=True).stdout
-    return [p for p in out.split("\0") if p]
+    """Every file git would keep: committed, staged, and new-but-not-ignored.
+
+    `--others --exclude-standard` is why a NEW file is scored. Scoring only `ls-files` read a
+    brand-new `src/bin/fbtest.mjs` as clean because it was not yet staged, which makes the check
+    report success over prose it never looked at.
+    """
+    out = subprocess.run(
+        ["git", "-C", str(REPO), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        capture_output=True, text=True, check=True).stdout
+    return sorted({p for p in out.split("\0") if p})
 
 
 def scan(paths: list[str] | None = None) -> dict[str, list[tuple[str, int, str]]]:
@@ -174,7 +191,7 @@ def scan(paths: list[str] | None = None) -> dict[str, list[tuple[str, int, str]]
                 if want1:
                     for m in FP_CASED.findall(frag) + FP_ANY.findall(frag):
                         found["S1"].append((p, lineno, m))
-                if want3:
+                if want3 and not is_doc_heading(p, frag):
                     for run in shouted(frag):
                         found["S3"].append((p, lineno, run))
         if not exempt_from(p, "S6"):

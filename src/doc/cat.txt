@@ -1,0 +1,34 @@
+cat -- concatenate files, or standard input when there are none.
+
+Each operand is copied to standard output in MAX_INLINE-sized pieces, so a file
+larger than this renderer's heap still cats. The process holds no privilege of
+its own: it opens a file and writes to fd 1.
+
+
+SYNOPSIS
+
+  cat [FILE...]
+
+
+OPTIONS
+
+  none         every argument is a file name
+  -            standard input, where an operand sits
+
+
+ERRORS
+
+A file that cannot be opened is reported by name with the errno the open
+answered -- ENOENT for a name that is not there, EACCES for one that cannot be
+read -- and the next operand is still copied. `cat missing present` prints
+`present` and exits 1, because stopping at the first failure would lose output
+the caller asked for.
+
+
+NOTES
+
+No option is parsed here, not even `--`. `cat -n` opens a file called `-n` and
+reports ENOENT, and `cat --` opens one called `--`.
+
+Nothing numbers lines, squeezes blank runs or marks ends. `grep -n` numbers and
+`uniq` collapses, so this program only moves bytes.

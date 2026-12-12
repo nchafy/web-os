@@ -1,0 +1,43 @@
+sort -- order the lines of the input.
+
+Every operand is read whole and concatenated, then the lines are compared and
+written to standard output. With no operand it reads standard input, and `-`
+names standard input where a file would go.
+
+
+SYNOPSIS
+
+  sort [-rnu] [FILE...]
+
+
+OPTIONS
+
+  -r           reverse the order
+  -n           compare as numbers
+  -u           drop a line equal to the one before it
+
+
+NOTES
+
+It slurps, and the bound is 8 MiB. An input past it answers EFBIG rather than
+being truncated into an answer that looks complete.
+
+A trailing newline terminates the last line and does not start an empty one.
+Splitting without that rule would give every well-formed file a blank line,
+which then sorts to the top.
+
+Under `-n` a line that is not a number sorts before every number, as GNU sort
+does. Comparing it as NaN would be false against everything and leave the
+order undefined.
+
+A file that cannot be read is reported with its errno and the rest of the
+operands are still sorted, so the output is a sort of what could be read.
+
+
+CAVEATS
+
+The default comparison is by code unit. It is not a locale's collation and it
+is not case-insensitive.
+
+There is no `-k`, no `-t`, no `-f`, no `-b` and no `-o`. There is one field,
+the whole line, and the output goes to fd 1.

@@ -14,7 +14,9 @@ Four angles, 16 agents, 2 soft claims refuted on verification.
 
 ---
 
-## ANGLE 1 — what Browsix actually did about fork, and what it actually concluded (source + paper + measurement)
+## ANGLE 1 — what Browsix did about fork, and what it concluded
+
+ANGLE 1 — what Browsix actually did about fork, and what it actually concluded (source + paper + measurement)
 
 ### Verdict
 
@@ -26,7 +28,7 @@ Constraint 20's conclusion is right but its stated reason is wrong, and the plan
 
 **2. The incompatibility is (c), not (a).** Two independent proofs. In code: the `_sync-syscalls` branch has both configurations side by side. `__syscall3` (read) on the sync path calls `SYSCALLS.browsix.syscall.sync(SYS_READ, …)` → `Atomics.store` / `postMessage` / `Atomics.wait` — your exact channel. `__syscall2` (fork) on that same path is `abort('fork not supported in sync Browsix')`, gated purely on `#if EMTERPRETIFY_ASYNC`. In the Browsix-Wasm-era branch it is `abort('TODO: fork not currently supported in sync Browsix')` and `abort('TODO: sync post-fork?')` — the authors wrote *TODO*, not *impossible*. In prose: §3.4 says "there is no way to re-wind or jump to a particular call stack in the child Web Worker", and §4.3 says async syscalls "require… the Emterpreter to save and restore the C stack… Synchronous system calls do not have this limitation." Then §6 Discussion, Stack Management, states the fix outright: a JS `setcontext`/`getcontext` equivalent plus SharedArrayBuffers "would let BROWSIX support fork… as a synchronous system call." The incompatibility was with *their 2016 toolchain*, not with blocking syscalls.
 
-**3. Emterpreter, and whether Asyncify has the property.** Emterpreter was a bytecode interpreter for asm.js whose call stack lived in linear memory (`EMTSTACKTOP`), which is why a memory copy carried the stack. Removal: commit `b43474f5` (2020-05-18), listed in `ChangeLog.md` **under the 1.39.17 section (06/05/2020)** — not 1.39.18 as gap-02 states; `tools/emterpretify.py` is 200 at tag 1.39.16 and 404 at 1.39.17. Asyncify **does** have the property. Binaryen's pass doc: the asyncify stack "is a representation of the call frame, as a list of indexes of calls… also used to save locals", in linear memory, pointed to by `__asyncify_data`; five exported controls (`asyncify_start_rewind` etc.). Emscripten `_malloc`s that struct and embeds the stack "in the same memory region". So memory-copy + one integer pointer + `asyncify_start_rewind` + calling the bottom-of-stack export reproduces a suspended stack in a second instance. Two gotchas I found by reading: the rewind entry point is an **interned id** resolved through `Asyncify.callStackIdToName`, a JS map built lazily by `getCallStackId`, so the child must be handed the parent's map; and `__asyncify_state` / `__asyncify_data` / `__stack_pointer` are **wasm globals, outside linear memory**, so a memory copy alone is insufficient. WASIX independently confirms that second one: its `proc_fork` calls `capture_store_snapshot`, whose entire payload is "Values of all globals". Also note `emscripten/fiber.h` (2019) is literally the primitive §6 asked for — `emscripten_fiber_init_from_current_context` / `emscripten_fiber_swap`.
+**3. Emterpreter, and whether Asyncify has the property.** Emterpreter was a bytecode interpreter for asm.js whose call stack lived in linear memory (`EMTSTACKTOP`), which is why a memory copy carried the stack. Removal: commit `b43474f5` (2020-05-18), listed in `ChangeLog.md` **under the 1.39.17 section (06/05/2020)** — not 1.39.18 as gap-02 states; `tools/emterpretify.py` is 200 at tag 1.39.16 and 404 at 1.39.17. Asyncify **does** have the property. Binaryen's pass doc: the asyncify stack "is a representation of the call frame, as a list of indexes of calls… also used to save locals", in linear memory, pointed to by `__asyncify_data`; five exported controls (`asyncify_start_rewind` etc.). Emscripten `_malloc`s that struct and embeds the stack "in the same memory region". So memory-copy + one integer pointer + `asyncify_start_rewind` + calling the bottom-of-stack export reproduces a suspended stack in a second instance. Two gotchas found by reading: the rewind entry point is an **interned id** resolved through `Asyncify.callStackIdToName`, a JS map built lazily by `getCallStackId`, so the child must be handed the parent's map; and `__asyncify_state` / `__asyncify_data` / `__stack_pointer` are **wasm globals, outside linear memory**, so a memory copy alone is insufficient. WASIX independently confirms that second one: its `proc_fork` calls `capture_store_snapshot`, whose entire payload is "Values of all globals". Also note `emscripten/fiber.h` (2019) is literally the primitive §6 asked for — `emscripten_fiber_init_from_current_context` / `emscripten_fiber_swap`.
 
 **4. Browsix-Wasm.** It dropped fork silently. The word "fork" appears **zero** times in arXiv:1901.09056, and the Browsix-Wasm-era Emscripten branch aborts on it. What broke was not fork specifically: §2 says heap-as-SAB was abandoned because "WebAssembly memory cannot be shared across WebWorkers and does not support the Atomic API", plus no on-demand heap growth and Chrome's ~2.2 GB per-context cap. **Both of the first two are now false, measured.** SPEC CPU is single-process, so nothing forced them back.
 
@@ -42,17 +44,17 @@ Harness, re-runnable: `/Users/chafyni/.claude/jobs/e856c39e/tmp/harness/{serve.p
 - wasm globals are outside linear memory. __stack_pointer, __asyncify_state and __asyncify_data are globals (binaryen Asyncify.cpp L1772-1793), so copying linear memory does not copy them. WASIX handles this with capture_store_snapshot/restore_store_snapshot over 'Values of all globals'; a JS-hosted kernel can only do this if the module exports its globals, which a stock toolchain output does not guarantee.
 - The Asyncify rewind entry point does not survive a fresh instance unaided. asyncify_data_s.rewind_id is an interned integer resolved through Asyncify.callStackIdToName, a plain JS object populated lazily by getCallStackId at first unwind (src/library_async.js L182-197, L263-270). A child worker starts with an empty map, so the parent's name<->id table must be shipped in the init message alongside memory.
 - wasm32-wasip1 has no fork in the ABI at all, so adopting fork means leaving wasip1 for WASIX - one vendor's non-standard extension with no second implementation. That is a dependency decision, not a transport one, and it contradicts Option B's stated premise of running unmodified wasip1 binaries.
-- Chrome's ~2.2 GB per-JS-context heap cap, cited in arXiv:1901.09056 §2, is the one 2019 objection I did not falsify. Browsix-Wasm's arithmetic still applies: fork doubles a process's resident memory at the instant of the call, so forking processes halve your concurrent-process ceiling.
+- Chrome's ~2.2 GB per-JS-context heap cap, cited in arXiv:1901.09056 §2, is the one 2019 objection not falsified here. Browsix-Wasm's arithmetic still applies: fork doubles a process's resident memory at the instant of the call, so forking processes halve your concurrent-process ceiling.
 
 ### Could not determine
 
-- Whether WASIX proc_fork actually works inside a browser tab. research/04-browser-linux-runtimes.md measured it under @wasmer/sdk on Node 20.19.0, not in Chrome, and I did not run it in a browser in this pass. Treat 'WASIX gives you fork in a tab' as unverified.
-- Whether JSPI — the documented successor to Asyncify — retains the property fork needs. Asyncify works for fork precisely because the suspended stack is in linear memory; JSPI suspends into a host-side continuation, which I would expect to be opaque and non-copyable, but I did not read the JSPI spec text or test it. If that expectation holds, migrating to JSPI would close the fork door that Asyncify leaves open — which is worth knowing before Option B commits to a toolchain.
-- Whether Asyncify's lazily-interned callStackIdToName map is deterministic across two instances of the same build. getCallStackId interns on first use, so it depends on execution order, not on the module; I read the code but did not construct the failing case.
-- Which Emscripten ref the published Browsix-Wasm artifact used. browsix.org links bpowers/emscripten generically and there are at least five candidate browsix branches; I read browsix-incoming-3 (2018-12-24) as the closest by date and cannot pin it to the ATC'19 artifact.
-- A discrepancy in research/gap-02.md I could not settle: the paper says the Browsix-Wasm auxiliary buffer is 64 MB, while the Emscripten branch's setting is `var BROWSIX_SHM_SIZE = 16777216` (16 MiB) at https://github.com/bpowers/emscripten/blob/c477d54b84aa90ef28b83a1907cae5ba1023d3d1/src/settings.js#L817 . Both are facts; the setting is configurable and I could not find the build that used 64 MB. Do not state 64 MB as the implemented default.
-- Why Browsix stopped. Unchanged from the earlier pass: no maintainer statement, no archive notice, no deprecation note. The Emterpreter removal and the 2018 SharedArrayBuffer disablement remain circumstantial, and I did not establish a causal link.
-- Chrome's current per-JS-context heap cap. arXiv:1901.09056 §2 cites ~2.2 GB for 2019 Chrome; I did not re-measure it in Chrome 157, so the concurrent-process arithmetic that follows from it is not verified for today.
+- Whether WASIX proc_fork actually works inside a browser tab. research/04-browser-linux-runtimes.md measured it under @wasmer/sdk on Node 20.19.0, not in Chrome, and it was not run in a browser in this pass. Treat 'WASIX gives you fork in a tab' as unverified.
+- Whether JSPI — the documented successor to Asyncify — retains the property fork needs. Asyncify works for fork precisely because the suspended stack is in linear memory; JSPI suspends into a host-side continuation, which this gap expects to be opaque and non-copyable, but the JSPI spec text was neither read nor tested. If that expectation holds, migrating to JSPI would close the fork door that Asyncify leaves open — which is worth knowing before Option B commits to a toolchain.
+- Whether Asyncify's lazily-interned callStackIdToName map is deterministic across two instances of the same build. getCallStackId interns on first use, so it depends on execution order, not on the module; This gap read the code but did not construct the failing case.
+- Which Emscripten ref the published Browsix-Wasm artifact used. browsix.org links bpowers/emscripten generically and there are at least five candidate browsix branches; This gap read browsix-incoming-3 (2018-12-24) as the closest by date and cannot pin it to the ATC'19 artifact.
+- A discrepancy in research/gap-02.md this gap could not settle: the paper says the Browsix-Wasm auxiliary buffer is 64 MB, while the Emscripten branch's setting is `var BROWSIX_SHM_SIZE = 16777216` (16 MiB) at https://github.com/bpowers/emscripten/blob/c477d54b84aa90ef28b83a1907cae5ba1023d3d1/src/settings.js#L817 . Both are facts; the setting is configurable and the build that used 64 MB was not found. Do not state 64 MB as the implemented default.
+- Why Browsix stopped. Unchanged from the earlier pass: no maintainer statement, no archive notice, no deprecation note. The Emterpreter removal and the 2018 SharedArrayBuffer disablement remain circumstantial, and no causal link is established.
+- Chrome's current per-JS-context heap cap. arXiv:1901.09056 §2 cites ~2.2 GB for 2019 Chrome; it was not re-measured in Chrome 157, so the concurrent-process arithmetic that follows from it is not verified for today.
 
 ### Claims
 
@@ -123,7 +125,7 @@ Harness, re-runnable: `/Users/chafyni/.claude/jobs/e856c39e/tmp/harness/{serve.p
 
 ### Verdict
 
-WASIX's fork is real, not aspirational, and I ran it in Chrome: `sharrattj/dash` performed command substitution and a subshell — both of which go through dash's `forkshell()` → `fork()` → `__wasi_proc_fork` — inside a cross-origin-isolated page under `@wasmer/sdk` 0.19.1, at a measured 2–5 ms per fork for a small heap rising to ~20 ms at a 32 MiB heap. So constraint 20's blanket "there is no fork" is false as stated. But the mechanism is Binaryen asyncify stack unwinding plus a full shared-memory copy, which means it requires a specially built guest (wasix-libc, `wasix_32v1` imports, `wasm-opt --asyncify`, imported *shared* memory) and is structurally incompatible with a process parked in `Atomics.wait`. Constraint 20 is correct for v1 JS processes and for stock `wasm32-wasip1`; it is wrong for a wasix-built guest.
+WASIX's fork is real, not aspirational, and this gap ran it in Chrome: `sharrattj/dash` performed command substitution and a subshell — both of which go through dash's `forkshell()` → `fork()` → `__wasi_proc_fork` — inside a cross-origin-isolated page under `@wasmer/sdk` 0.19.1, at a measured 2–5 ms per fork for a small heap rising to ~20 ms at a 32 MiB heap. So constraint 20's blanket "there is no fork" is false as stated. But the mechanism is Binaryen asyncify stack unwinding plus a full shared-memory copy, which means it requires a specially built guest (wasix-libc, `wasix_32v1` imports, `wasm-opt --asyncify`, imported *shared* memory) and is structurally incompatible with a process parked in `Atomics.wait`. Constraint 20 is correct for v1 JS processes and for stock `wasm32-wasip1`; it is wrong for a wasix-built guest.
 
 ### Detail
 
@@ -145,7 +147,7 @@ Bare `--asyncify` is Binaryen's conservative mode — "it assumes that any impor
 
 **5. Licences.** wasmer runtime and `lib/asyncify`: MIT. `@wasmer/sdk`: "Modified MIT" — standard MIT plus a requirement to "prominently display 'Wasmer' on the user interface" above 1 M MAU or $1 M monthly revenue. wasix-libc: Apache-2.0-with-LLVM-exception / Apache-2.0 / MIT tri-licence, with musl (MIT), dlmalloc (CC0), cloudlibc (BSD-2) inside. wasixcc: MIT. Binaryen: Apache-2.0.
 
-**6. Benchmark.** None published. The announcement post carries no numbers; the repo's CHANGELOG has none; the figures above are mine, reproducible from `/Users/chafyni/.claude/jobs/e856c39e/tmp/scripts/fork_bench2.py`.
+**6. Benchmark.** None published. The announcement post carries no numbers; the repo's CHANGELOG has none; the figures above are this gap's, reproducible from `/Users/chafyni/.claude/jobs/e856c39e/tmp/scripts/fork_bench2.py`.
 
 **Why this does not rescue fork for the current design (inferred).** Asyncify unwinding requires the host function serving `proc_fork` to drive `asyncify_start_unwind` on the guest instance and then return, so the guest's stack becomes bytes. A my-web-os process parked in `Atomics.wait` holds a live JS/native stack with no byte representation, and its kernel lives in a different agent, so it cannot drive the unwind at all. WASIX also pays for this everywhere else: `__asyncify_with_deep_sleep` unwinds any syscall that has not finished in 50 ms rather than blocking. That is the opposite of the 14–16 µs blocking channel the plan measured.
 
@@ -165,11 +167,11 @@ Bare `--asyncify` is Binaryen's conservative mode — "it assumes that any impor
 ### Could not determine
 
 - The exact concurrent-fork ceiling per tab. 64 live children allocated fine, 256 failed with WebAssembly.Memory allocation; the 96/128 probes ran in a sandbox already poisoned by the first failure, and a fresh-sandbox-per-N rerun lost the CDP channel. The ceiling is somewhere in 64-256 for dash's declared 4 GiB maximum.
-- Why `&` + `wait` hangs: dash's job-control path, WASIX proc_join, or the SDK's scheduler. I established the hang and a passing native control, not the cause.
+- Why `&` + `wait` hangs: dash's job-control path, WASIX proc_join, or the SDK's scheduler. This gap established the hang and a passing native control, not the cause.
 - Whether a currently built bash forks in the browser. sharrattj/bash fails earlier with `RuntimeError: function signature mismatch` on instantiation, which looks like a stale published build rather than a fork problem.
-- Whether Chrome's reservation of a shared memory's declared maximum is virtual or committed. I read the claim in wasmer's JS backend comment and observed the allocation failure; I did not verify it in V8's source.
-- Whether proc_fork can work at all when the host serving the syscall lives in a different agent from the guest (my-web-os's kernel-worker shape). Nothing in the wasmer source addresses it and I could not construct the test.
-- Any published Wasmer benchmark for proc_fork. I found none in the announcement post, the docs or the CHANGELOG.
+- Whether Chrome's reservation of a shared memory's declared maximum is virtual or committed. This gap read the claim in wasmer's JS backend comment and observed the allocation failure; it did not verify it in V8's source.
+- Whether proc_fork can work at all when the host serving the syscall lives in a different agent from the guest (my-web-os's kernel-worker shape). Nothing in the wasmer source addresses it and the test could not be constructed.
+- Any published Wasmer benchmark for proc_fork. This gap found none in the announcement post, the docs or the CHANGELOG.
 
 ### Claims
 
@@ -240,7 +242,7 @@ Bare `--asyncify` is Binaryen's conservative mode — "it assumes that any impor
 
 ---
 
-## Angle 3: could we implement fork ourselves, for a WASM process and for a JS process?
+## Angle 3: can fork be implemented here, for a WASM process and for a JS process?
 
 ### Verdict
 
@@ -254,7 +256,7 @@ Constraint 20 is wrong as stated for one of the four cases. Fork is impossible f
 
 **wasm-recompiled: YES, measured.** Asyncify's saved stack is *data in linear memory*: `__asyncify_data` is a pointer to {current stack location, stack end}, and the asyncify stack holds call indexes plus saved locals. So the fork primitive the brief says is missing is `asyncify_start_rewind` on a fresh instance over a copied memory.
 
-I built it. `/Users/chafyni/.claude/jobs/e856c39e/tmp/work/` — `forkee2.wat` (a 2-frame-deep call chain with locals set before the fork call), built with `wat2wasm` then `wasm-opt --asyncify --pass-arg=asyncify-imports@env.fork -O3`; `proc.js` is a my-web-os-shaped process worker whose syscall is `Atomics.wait` on a SAB; `probe3.js` is the kernel, which only ever stores and notifies.
+This gap built it. `/Users/chafyni/.claude/jobs/e856c39e/tmp/work/` — `forkee2.wat` (a 2-frame-deep call chain with locals set before the fork call), built with `wat2wasm` then `wasm-opt --asyncify --pass-arg=asyncify-imports@env.fork -O3`; `proc.js` is a my-web-os-shaped process worker whose syscall is `Atomics.wait` on a SAB; `probe3.js` is the kernel, which only ever stores and notifies.
 
 Measured, Chrome 157 headless, M2 Pro, `crossOriginIsolated === true`:
 
@@ -301,16 +303,16 @@ WASIX ships this. `wasixv2-tests/browser/v1/fork/build.sh` is literally `wasm-op
 - Unless every process memory is created shared:true, fork costs two memcpys instead of one (111 ms vs 30.6 ms at 256 MiB). That is a design decision the plan has to make before M5, not after.
 - js-arbitrary is impossible, not merely costly: closures, generators and Promises are all un-cloneable (measured DataCloneError), and no realm-snapshot API exists in any form (1,269 globals enumerated, ShadowRealm undefined).
 - js-cooperative moves the cost onto the program author: every forkable JS program must hold all state in one structuredClone-able object and its program counter as data. A regenerator-style transform gives you the PC but leaves locals in the outer closure where the state object cannot reach them, so the transform alone is not enough.
-- My measurement used a hand-written .wat with no C shadow stack. WASIX's proc_fork snapshots the memory stack AND the rewind stack AND a serialized store snapshot - three things, not one - which means a real clang-compiled binary's __stack_pointer region needs explicit handling that my test did not exercise.
+- The measurement here used a hand-written .wat with no C shadow stack. WASIX's proc_fork snapshots the memory stack AND the rewind stack AND a serialized store snapshot - three things, not one - which means a real clang-compiled binary's __stack_pointer region needs explicit handling that this test did not exercise.
 
 ### Could not determine
 
-- Whether an Asyncify fork survives a real clang-compiled wasm32-wasip1 binary's shadow stack in a browser. WASIX does it natively and passes LTP and Open POSIX suites, but the browser executor is not in wasmer main at c388f3aeef0f82e46fb851a98f6c88652291ecba - lib/wasixv2/host/tests/browser does not exist there, and the wasixv2-tests browser README says "No executor or syscall is implemented here." The fixture and the build recipe are committed and fork/default is required; the passing executor I could not find.
-- Stack-switching availability in Firefox and Safari in 2026. I measured only Chrome 157 (WebAssembly.Continuation undefined). The spec-level one-shot argument makes this moot for fork, but the availability claim itself is unverified outside Chrome.
-- The Asyncify code-size tax on a realistic binary. My 148-byte toy grew 5.01x (+594 B), which is dominated by the fixed asyncify runtime and is not representative. Emscripten's docs say only "can cause the Wasm output to be much larger" and "something like 50% or so" for combined overhead, with no numeric size figure.
-- Whether Asyncify's indirect-call imprecision forces whole-program instrumentation for a real OS process, and what that costs. The docs name indirect calls as an analysis limit; I did not measure a program that reaches syscalls through function pointers.
+- Whether an Asyncify fork survives a real clang-compiled wasm32-wasip1 binary's shadow stack in a browser. WASIX does it natively and passes LTP and Open POSIX suites, but the browser executor is not in wasmer main at c388f3aeef0f82e46fb851a98f6c88652291ecba - lib/wasixv2/host/tests/browser does not exist there, and the wasixv2-tests browser README says "No executor or syscall is implemented here." The fixture and the build recipe are committed and fork/default is required; the passing executor was not found.
+- Stack-switching availability in Firefox and Safari in 2026. This gap measured only Chrome 157 (WebAssembly.Continuation undefined). The spec-level one-shot argument makes this moot for fork, but the availability claim itself is unverified outside Chrome.
+- The Asyncify code-size tax on a realistic binary. The 148-byte toy here grew 5.01x (+594 B), which is dominated by the fixed asyncify runtime and is not representative. Emscripten's docs say only "can cause the Wasm output to be much larger" and "something like 50% or so" for combined overhead, with no numeric size figure.
+- Whether Asyncify's indirect-call imprecision forces whole-program instrumentation for a real OS process, and what that costs. The docs name indirect calls as an analysis limit; this gap did not measure a program that reaches syscalls through function pointers.
 - Whether the kernel's 144 ms memcpy for a 256 MiB fork can be moved off the kernel worker - e.g. to a third 'copier' worker holding both shared memories - and what that does to the fork latency. Not tested.
-- Whether the Asyncify rewind composes with a process that has multiple wasm threads. Real fork keeps only the calling thread; whether Asyncify's per-instance data block is safe when other threads of the same memory are live, I did not test.
+- Whether the Asyncify rewind composes with a process that has multiple wasm threads. Real fork keeps only the calling thread; whether Asyncify's per-instance data block is safe when other threads of the same memory are live, was not tested.
 
 ### Claims
 
@@ -373,7 +375,9 @@ WASIX ships this. `wasixv2-tests/browser/v1/fork/build.sh` is literally `wasm-op
 
 ---
 
-## Angle 4 — what the absence of fork actually costs, tested construct by construct against POSIX XCU 2.x, against three fork-free shells read from source (busybox hush, busybox-w32 ash, mvdan/sh as shipped by wanix), and against the Windows precedent (Cygwin).
+## Angle 4 — what the absence of fork costs, construct by construct
+
+Angle 4 — what the absence of fork actually costs, tested construct by construct against POSIX XCU 2.x, against three fork-free shells read from source (busybox hush, busybox-w32 ash, mvdan/sh as shipped by wanix), and against the Windows precedent (Cygwin).
 
 ### Verdict
 
@@ -425,10 +429,10 @@ Cygwin does emulate fork, and documents the result: a non-copy-on-write child bu
 
 ### Could not determine
 
-- Whether StackBlitz's `jsh` implements `( … )`, `coproc`, `<(…)` or job control, and what it does when two shell functions are piped together. `jsh` is closed source, is never named in the public docs, and the public issue tracker has no result for `subshell` or `jsh`. I had no API key to measure it. What IS established from the docs: the public API offers `spawn` only, and `WebContainerProcess` exposes exactly `exit`, `input`, `output`, `kill()` and `resize()` — no pid, no signal number, no fork.
-- Whether wasi-libc actually compiles musl's `process/fork.c` into libc.a. The declaration is guarded out of `unistd.h`, which is sufficient for the conclusion, but CMakeLists.txt at the pinned sha has no `fork` or `process/` string and I did not trace its source globbing.
-- The precise total line count of busybox-w32's fork emulation. I measured 901 lines (728 non-blank, non-comment-leading) between shell/ash.c:17280 and :18180 at sha ece38eb, which excludes the 60-line `struct forkshell` at :403-462 and the five call sites. Treat ~730 as a floor, not a total.
-- Whether Browsix's own shell (as opposed to its kernel) used fork for any construct. gap-02 covers the kernel's fork path; I did not read Browsify's shell, so I cannot say which constructs it degraded.
+- Whether StackBlitz's `jsh` implements `( … )`, `coproc`, `<(…)` or job control, and what it does when two shell functions are piped together. `jsh` is closed source, is never named in the public docs, and the public issue tracker has no result for `subshell` or `jsh`. No API key was available to measure it. What IS established from the docs: the public API offers `spawn` only, and `WebContainerProcess` exposes exactly `exit`, `input`, `output`, `kill()` and `resize()` — no pid, no signal number, no fork.
+- Whether wasi-libc actually compiles musl's `process/fork.c` into libc.a. The declaration is guarded out of `unistd.h`, which is sufficient for the conclusion, but CMakeLists.txt at the pinned sha has no `fork` or `process/` string and its source globbing was not traced.
+- The precise total line count of busybox-w32's fork emulation. This gap measured 901 lines (728 non-blank, non-comment-leading) between shell/ash.c:17280 and :18180 at sha ece38eb, which excludes the 60-line `struct forkshell` at :403-462 and the five call sites. Treat ~730 as a floor, not a total.
+- Whether Browsix's own shell (as opposed to its kernel) used fork for any construct. gap-02 covers the kernel's fork path; this gap did not read Browsify's shell, so it cannot say which constructs it degraded.
 
 ### Claims
 
@@ -501,7 +505,7 @@ Cygwin does emulate fork, and documents the result: a non-copy-on-write child bu
 
 - **§4.3 confirms the Emterpreter dependency and that the sync path is otherwise unencumbered: async syscalls 'require use of Emscripten's interpreter mode (named the "Emterpreter") to save and restore th**
   - cited: https://arxiv.org/abs/1611.07862
-  - verifier: What I read: the full Browsix paper text, extracted with pdftotext from https://arxiv.org/pdf/1611.07862v2 (md5 11f59f4c2062136b5895e5c1199db50d, identical to the default /pdf/1611.07862; arXiv 1611.07862 = Powers, Vilk, Berger, "Browsix: Bridging the Gap Between Unix and the Browser", ASPLOS 2017). Local extraction at /tmp/browsix-paper-check/v2.txt.
+  - verifier: What was read: the full Browsix paper text, extracted with pdftotext from https://arxiv.org/pdf/1611.07862v2 (md5 11f59f4c2062136b5895e5c1199db50d, identical to the default /pdf/1611.07862; arXiv 1611.07862 = Powers, Vilk, Berger, "Browsix: Bridging the Gap Between Unix and the Browser", ASPLOS 2017). Local extraction at /tmp/browsix-paper-check/v2.txt.
 
 PART 1 OF THE CLAIM — CONFIRMED, verbatim. The quoted sentences appear exactly as given, in the "C and C++" paragraph of §4.3 (Runtime-specific Integration): "When asynchronous system calls are used, it requires use of Emscripten's interpreter mode (named the 'Emterpreter') to save and restore the C stack. BROWSIX's asynchronous system calls require all functions that may be on the stack under a system call to be interpreted so that the stack can be restored when the system call completes. ... Synchronous system calls do not have this limi
 

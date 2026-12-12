@@ -1,0 +1,39 @@
+mkdir -- make directories.
+
+One directory per operand. With `-p`, every missing component of the path is
+made and an existing one is not an error.
+
+
+SYNOPSIS
+
+  mkdir [-p] [-m MODE] DIR...
+
+
+OPTIONS
+
+  -p           make every missing parent, and accept one that
+               already exists
+  -m MODE      the permission bits, in octal
+
+
+NOTES
+
+MODE is matched against `^[0-7]{1,4}$`, so a decimal `755` is refused with exit
+2 rather than taken as 0o1363 the way `Number` would take it. A missing
+argument to `-m` is reported as `option -m needs a mode`, which is a different
+fact from an unknown option.
+
+Without `-p`, ENOENT means a missing parent, and that is the one errno given a
+hint: `no such parent directory; use -p`. The bare errno reads as if the
+directory itself were missing.
+
+`-p` walks path components, never a rebuilt absolute path, so `mkdir -p a/b`
+makes `a/b` under the process's own working directory wherever it is run.
+
+A new directory is 0755, before any umask this system does not have.
+
+
+CAVEATS
+
+`-p` stops at the first component that refuses and the remaining operands are
+still attempted. A partial path is left behind, because what was made was made.

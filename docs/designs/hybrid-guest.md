@@ -14,7 +14,7 @@ become host processes with host PIDs and host windows.
 
 ---
 
-## 1. Thesis, and the position I am committing to
+## 1. Thesis, and the position this design commits to
 
 The host-kernel-versus-real-Linux framing is a false dichotomy, but only in one direction.
 
@@ -31,7 +31,7 @@ new V86({ filesystem: { handle9p: async (reqBuf, reply) => { /* host JS is the 9
 
 That hook is the whole attack on the objection. It is documented
 ([v86 docs/filesystem.md @315b2b0](https://github.com/copy/v86/blob/315b2b0b758703ef0e6cc7b4088d6068f83f3c20/docs/filesystem.md)),
-and it means the guest's root filesystem is *my in-memory inode table*. Not a copy of it. Not
+and it means the guest's root filesystem is *this kernel's in-memory inode table*. Not a copy of it. Not
 an import/export hatch. The same table, serviced per-request.
 
 Three claims follow, and they are the design:
@@ -39,7 +39,7 @@ Three claims follow, and they are the design:
 1. **The guest's `ls -l` is correct because the host owns the metadata.** OPFS has no mode
    bits, no uid/gid, no symlinks and no settable mtime
    ([gap-06](../research/gap-06.md); [fs.spec.whatwg.org](https://fs.spec.whatwg.org/#api-filesystemfilehandle-getfile)).
-   My kernel stores all four in RAM and journals them, because webxp's VFS already does
+   This kernel stores all four in RAM and journals them, because webxp's VFS already does
    ([webxp/shared/fs/vfs.mjs](/Users/chafyni/claude/webxp/shared/fs/vfs.mjs), 1,301 lines:
    inodes, symlinks, hard links, mode bits). A 9p `Tgetattr` reply carries exactly
    `mode, uid, gid, nlink, size, atime, mtime, ctime` — fields the browser cannot store and
@@ -49,23 +49,23 @@ Three claims follow, and they are the design:
    design consequence is that `this.uid`/`this.gid` must stop being instance state and become
    a per-call credential, "or processes cannot have different identities". A 9p server has
    N concurrent fids with different identities by construction. The guest requirement and the
-   correct host design coincide; that is not a coincidence I am exploiting, it is the reason I
-   believe the hybrid is cheap.
+   correct host design coincide; that is not a coincidence being exploited, it is why the
+   hybrid is cheap.
 3. **The guest is the only tier in v1 that holds against a hostile binary.** Threat model (i)
    — first-party only — has no boundary against untrusted code; gap-05 says per-app origins
    and the blocking channel are mutually exclusive. But a wasm module's reach is its imports,
-   and v86's imports are my 9p handler, a canvas, and a serial port. That is a narrower
+   and v86's imports are this kernel's 9p handler, a canvas, and a serial port. That is a narrower
    surface than an iframe. The compatibility story and the sandbox story are the same story.
 
-**What the other angles believe that I do not.** A pure-host-kernel design believes the
+**What the other angles believe and this design does not.** A pure-host-kernel design believes the
 emulator is dead weight, and pays for that belief by owning `grep`, `sed`, `awk`, `find`,
 `gcc`, `git`, `vim`, `fork`, `mmap`, `ptrace`, named pipes and working `SIGTSTP` forever. A
 pure-emulator design believes Linux is the OS, and pays by having no process table, no
-killable windows and no host-visible anything. I believe the host kernel is non-negotiable
+killable windows and no host-visible anything. The host kernel is non-negotiable here
 (the measurements leave no choice) and the guest is a 1,500-LoC addition *if and only if*
 three hooks are designed in on day one. Retrofitted, it is a rewrite of every VFS method.
 
-**And the honest answer to the question I was set.** Delete the guest and the OS still boots,
+**And the honest answer to the question set.** Delete the guest and the OS still boots,
 still has processes, windows, a shell and a VFS. By that test the guest is *a very good app*.
 But the kernel is not the same kernel if it was never meant to host one. So:
 
@@ -92,7 +92,7 @@ heterogeneous process kinds for a future wasm driver; OPFS `createSyncAccessHand
 The objection is: *an emulator is a black box behind a serial cable — the host cannot see
 guest processes or route a window to a guest PID.* Taken literally it is true of a stock v86
 embed. Taken as a claim about what is *plumbable*, it is wrong in two places and right in one.
-I will take the three in order and label each.
+Each of the three is taken in order and labelled.
 
 ### 2.1 Shared filesystem — REAL ENGINEERING
 
@@ -115,23 +115,23 @@ Linux's `v9fs` speaks with `version=9p2000.L`) and the guest mounts it over virt
   ([callbuffer.ts](https://github.com/tractordev/wanix/blob/dd17950e1d67d51c0b65d81d2597e0507ac67b89/wasi/callbuffer.ts)),
   and silent truncation of a filesystem read is the worst defect class available here.
 
-**The documented price, which I accept explicitly.** v86's own docs state that with
+**The documented price, accepted explicitly.** v86's own docs state that with
 `handle9p`: the filesystem "will not be cached (unless cached in the guest OS)",
 `create_file`/`read_file` "will not be available", and "you will be responsible for keeping
 its state in sync with any machine save states"
 ([docs/filesystem.md @315b2b0](https://github.com/copy/v86/blob/315b2b0b758703ef0e6cc7b4088d6068f83f3c20/docs/filesystem.md)).
-I lose convenient host file I/O (I do not need it — I have the VFS), and I own
+This design loses convenient host file I/O — the VFS replaces it — and owns
 snapshot/filesystem consistency (§6).
 
 **Precedent.** daedalOS already proves one index can serve host and guest: `useV86` hands the
 guest `filesystem = { basefs: blob(JSON.stringify(fs9pV4ToV3())), baseurl: origin }` — the
 same build-time 9p index that backs the host VFS
 ([useV86.ts @ed9c7a5](https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/components/apps/V86/useV86.ts)).
-daedalOS does it **read-only and statically**: a baked JSON tree, no live server. I take the
-idea and make it dynamic and writable, which is the whole difference between a shared image
+daedalOS does it **read-only and statically**: a baked JSON tree, no live server. This design takes the
+idea and makes it dynamic and writable, which is the whole difference between a shared image
 and a shared filesystem.
 
-**I keep daedalOS's build-time index too**, for a different job: a copy-on-write `/usr`. The
+**This design keeps daedalOS's build-time index too**, for a different job: a copy-on-write `/usr`. The
 `fs2json.js` v4 format is `[name, size, mtime, target]` where `target` is a symlink string or
 a child array
 ([fs2json.js @ed9c7a5](https://github.com/DustinBrett/daedalOS/blob/ed9c7a54cc50a6e9125333743164830ad56779a5/scripts/fs2json.js))
@@ -139,8 +139,8 @@ a child array
 is the right lower layer for an overlay mount (`/usr` = overlay{lower: httpimg ro, upper:
 `opfs:/.rw/usr`}, per gap-06 §5).
 
-**Unverified, and it gates M0.** I am naming the 9P2000.L message subset from memory, not from
-a source I read in this pass: Tversion, Tattach, Twalk, Tlopen, Tlcreate, Tread, Twrite,
+**Unverified, and it gates M0.** The 9P2000.L message subset below is named from memory, not from
+a source read in this pass: Tversion, Tattach, Twalk, Tlopen, Tlcreate, Tread, Twrite,
 Tclunk, Tremove, Tgetattr, Tsetattr, Treaddir, Tfsync, Tsymlink, Tlink, Tmkdir, Trenameat,
 Tunlinkat, Tstatfs, Treadlink, Tmknod, Tlock, Tgetlock, Txattrwalk, Tflush — roughly 24
 message types. **The authoritative list must be read out of v86's own 9p implementation at the
@@ -151,7 +151,7 @@ surprise.
 
 ### 2.2 Guest process list into host `/proc` — REAL ENGINEERING, WITH A HONEST ASTERISK
 
-Yes. And the right transport is **not** virtio/serial — it is the 9p mount I already have.
+Yes. And the right transport is **not** virtio/serial — it is the 9p mount already in place.
 
 A ~250-line statically-linked C agent, `guestd`, lives in the base image (Buildroot ships the
 toolchain; ~40 KB stripped). It is `init`'s first child. It does five things:
@@ -185,13 +185,13 @@ leave the kernel worker — and projects them into genfs at `/proc/guest/<gpid>/
 
 **The riskiest assumption in the whole design lives here**, and it is not the agent. It is step
 2: *can a host-implemented 9p server park a `Tread` indefinitely and have Linux's v9fs client
-tolerate it?* I need: no client-side timeout, no `-EIO`, the blocked task interruptible by a
-signal, and `umount` still possible afterwards. I have no measurement of this. It is milestone
+tolerate it?* The requirement: no client-side timeout, no `-EIO`, the blocked task interruptible by a
+signal, and `umount` still possible afterwards. No measurement of this exists. It is milestone
 zero, and §7 prices both fallbacks.
 
 ### 2.3 Guest X/Wayland client to a host window — FANTASY at this budget
 
-I was asked to be rigorous about which parts are hand-waving. This is the hand-waving part,
+The brief asked for rigour about which parts are hand-waving. This is the hand-waving part,
 and here is why, constructively.
 
 To make one guest GUI client become one host window you need all three of:
@@ -215,7 +215,7 @@ To make one guest GUI client become one host window you need all three of:
 Wayland is strictly worse: `wl_shm` is shared memory, and shared memory across the virtio
 boundary is a per-frame copy over the same transports.
 
-**Verdict: out of scope, permanently, and I am not pretending otherwise.**
+**Verdict: out of scope, permanently, and not pretended otherwise.**
 
 **What is real instead, and it is good:** per-guest-*command* terminal windows. The guest runs
 one display (v86's VGA canvas) which gets exactly one host window. Every other guest process
@@ -260,7 +260,7 @@ ProcDriver {
 }
 ```
 
-### 3.1 Three drivers, and the one I decline
+### 3.1 Three drivers, and the one declined
 
 | kind | What it is | Syscall path |
 |---|---|---|
@@ -268,16 +268,16 @@ ProcDriver {
 | `guest` | One row per VM. The v86 instance lives in its own dedicated worker. "Exit" is guest poweroff or a wasm trap. | Blocking SAB for `guest_ctl`/`win_*`; **async postMessage for 9p**. |
 | `guestexec` | One row per guest command the host launched. **Not a Worker.** `start` writes `SPAWN` to the parked `req` fid; `signal` writes `KILL`; stdio is a 9p-relayed PTY pair. | None — it makes no syscalls. The kernel acts on its behalf. |
 
-**I decline a WASIX driver, and that is a commitment, not an omission.** `@wasmer/sdk` is its
+**This design declines a WASIX driver, as a commitment, not an omission.** `@wasmer/sdk` is its
 own process manager with its own fd tables, its own filesystem and its own kernel; adopting it
 means two process tables and two VFSes in one OS, which violates the one-source-of-truth rule
 the rest of this design is built on. It is also measurably rotten at the edges: three of the
 five packages named in its own README fail today — `sharrattj/bash`, `sharrattj/coreutils` and
 the exact pinned `python/python@=3.13.20`
 ([04-browser-linux-runtimes.md](../research/04-browser-linux-runtimes.md), verified-by-execution
-registry section). So: **two runtimes, not three.** JS workers run native apps against my ABI;
+registry section). So: **two runtimes, not three.** JS workers run native apps against this ABI;
 real Linux runs real binaries. The thing WASIX was for — `grep`, `sed`, `awk`, `find`, a real
-`fork` — the guest already does, correctly, at 20× instead of 1.3×. I pay 20× and keep one
+`fork` — the guest already does, correctly, at 20× instead of 1.3×. This design pays 20× and keeps one
 kernel.
 
 ### 3.2 The process table is a filesystem
@@ -285,7 +285,7 @@ kernel.
 wanix's `#task/<tid>/` is the only surveyed design where the host can enumerate, inspect and
 address a process with no bespoke API
 ([task.go @dd17950](https://github.com/tractordev/wanix/blob/dd17950e1d67d51c0b65d81d2597e0507ac67b89/task.go)).
-I take it, and I add the two things it lacks — `kill` and real signals (wanix's `ctl` accepts
+This design takes it and adds the two things it lacks — `kill` and real signals (wanix's `ctl` accepts
 only `bind`, `unbind`, `start`).
 
 ```
@@ -339,7 +339,7 @@ Entry sequence, with the race handled explicitly because 0.2% of round trips hit
 const s = Atomics.load(ctl, SEQ);
 port.postMessage(callid);
 const r = Atomics.wait(ctl, SEQ, s, TIMEOUT_MS);   // never Infinity
-// r === "ok"        : kernel notified us
+// r === "ok"        : kernel notified the caller
 // r === "not-equal" : reply beat the park. Measured ~0.2% (gap-01: 4 of 2000). Fall through.
 // r === "timed-out" : kernel is wedged. Retry once, then fault the process.
 ```
@@ -355,7 +355,7 @@ with the main thread 60% busy a main-thread kernel stalled 52 of 20,000 syscalls
 
 ### 4.2 The table: 68 calls from gap-03, plus exactly three
 
-I adopt gap-03's table verbatim — process (`spawn`, `exec`, `waitpid`, `kill`, `getpid`,
+This design adopts gap-03's table verbatim — process (`spawn`, `exec`, `waitpid`, `kill`, `getpid`,
 `getppid`, `getpgid`, `setpgid`, `exit`, `sigaction`, `sigprocmask`, `sched_yield`), fd
 (`close`, `read`, `write`, `pread`, `pwrite`, `seek`, `fstat`, `fsync`, `ftruncate`, `dup`,
 `dup2`, `fcntl`, `ioctl`, `poll`), path (`open`, `mkdir`, `rmdir`, `unlink`, `rename`,
@@ -368,7 +368,7 @@ I adopt gap-03's table verbatim — process (`spawn`, `exec`, `waitpid`, `kill`,
 
 No `fork`. Browsix states fork is incompatible with a blocking syscall channel, and its only
 fork path required Emscripten's Emterpreter, deleted in 1.39.18
-([gap-02](../research/gap-02.md)). Browsix, wanix and WebContainer all converge on spawn. I do
+([gap-02](../research/gap-02.md)). Browsix, wanix and WebContainer all converge on spawn. This design does
 not relitigate it. **The guest is where fork works**, and that is a feature of this design
 rather than an excuse.
 
@@ -392,7 +392,7 @@ VmStat = [u32 state][u32 boot_ms][u32 agent_gen][u32 agent_age_ms]
 
 71 calls total. Keeping it near gap-03's number is deliberate: the cost anchor is a 27-syscall
 browser kernel at 2,249 LoC and 8,126 LoC with all runtime integrations (gap-02), and every
-call I add is LoC I have to verify.
+added call is LoC to verify.
 
 ### 4.3 Which calls a `guestexec` process answers
 
@@ -545,12 +545,12 @@ per-process stdout**
 — which makes §2.3's per-command terminal windows impossible; and it has no `handle9p`
 equivalent, so there is no shared filesystem, which is the entire thesis.
 
-**One thing I could not determine and would have to measure if anyone argued for CheerpX:**
+**One thing undetermined, to be measured if anyone argued for CheerpX:**
 whether `cxrtnc.leaningtech.com` sends `Cross-Origin-Resource-Policy` on its runtime-fetched
 chunks. A cross-origin ESM `import()` is a cors-mode request and so is not blocked by COEP, but
 no-cors subresources under `require-corp` need CORP. The research could not enumerate those
-chunk URLs. It does not change the decision — the licence already does — but I will not assert
-a header I did not read.
+chunk URLs. It does not change the decision — the licence already does — but this design asserts no
+header it did not read.
 
 **container2wasm: rejected.** Its own docs say the WASI-on-browser route "runs containers on
 emulators with interpreter approach with a single thread so the execution can be slower than
@@ -565,7 +565,7 @@ reloading the kernel's window reaps every process worker it owns (gap-01: 0 wait
 owner document was detached). The guest **can** be checkpointed: 32 MB in 38–59 ms.
 
 So `guest_ctl(vmid, SNAPSHOT)` gives the guest `SIGSTOP`-to-disk semantics the rest of the OS
-does not have. The consistency rule, because `handle9p` makes it my problem:
+does not have. The consistency rule, because `handle9p` makes it this kernel's problem:
 
 1. Quiesce: refuse new 9p requests, drain in-flight ones.
 2. Barrier: `flush()` the journal, record `journalSeq` in the snapshot header.
@@ -573,7 +573,7 @@ does not have. The consistency rule, because `handle9p` makes it my problem:
 4. Journal the snapshot inode. Resume 9p.
 
 On `RESTORE`, the guest's page cache may hold data the host has since changed. **Mount with
-`cache=none`** so v9fs does direct I/O and the problem mostly vanishes, at an I/O cost I accept
+`cache=none`** so v9fs does direct I/O and the problem mostly vanishes, at an I/O cost accepted
 because the guest is a compatibility container, not a throughput engine. M6's negative control
 is exactly this: mount with `cache=loose` and require the stale-content assertion to fail.
 
@@ -584,9 +584,9 @@ is exactly this: mount with `cache=loose` and require the stale-content assertio
    reports `wasi`, not Linux, so anything sniffing uname takes its non-Linux branch
    ([04-browser-linux-runtimes.md](../research/04-browser-linux-runtimes.md)). The guest has all
    of it, plus gcc, perl, python, git, man and `apt` (with a relay).
-2. **Semantics my ABI cannot have.** Real `fork`, `mmap`, named pipes, `ptrace`, real uid/gid
+2. **Semantics this ABI cannot have.** Real `fork`, `mmap`, named pipes, `ptrace`, real uid/gid
    enforcement, `SIGTSTP` that actually suspends, and preemption. gap-03 is explicit that a
-   compute loop issuing no syscalls is **uninterruptible** under my ABI and that SIGTSTP is
+   compute loop issuing no syscalls is **uninterruptible** under this ABI and that SIGTSTP is
    "not resolved". The guest preempts because Linux preempts.
 3. **Checkpoint/restore**, per §6.3.
 4. **A credible answer to "it is not a real OS."** One row in the process table is a real
@@ -598,7 +598,7 @@ is exactly this: mount with `cache=loose` and require the stale-content assertio
 
 **Riskiest assumption:** *a host-implemented 9P2000.L server can park a `Tread` indefinitely
 and Linux's v9fs client tolerates it* — no timeout, no `-EIO`, signal-interruptible, `umount`
-still possible after. The control plane (§2.2) and every PTY relay (§2.3) rest on it. I have no
+still possible after. The control plane (§2.2) and every PTY relay (§2.3) rest on it. There is no
 measurement. **Milestone 0 is nothing but this measurement.**
 
 If it is false, both fallbacks are survivable and both are much worse:
@@ -606,7 +606,7 @@ If it is false, both fallbacks are survivable and both are much worse:
 | Fallback | Mechanism | Cost |
 |---|---|---|
 | **Polling** | `guestd` polls `.ctl/req` at 10 Hz; the host 9p server returns 0 bytes when idle. | +~100 ms control latency, and a guest CPU burn at 20× native that shows up as a hot tab. A PTY at 10 Hz is unusable, so guest terminals would go to serial. |
-| **Serial** | Frame a multiplexed protocol over `serial0_send` / `serial0-output-byte`. | One stream, 10–13 ms per round trip, framing I write, and it competes with the console. One guest terminal at a time; the multi-window guest story dies. |
+| **Serial** | Frame a multiplexed protocol over `serial0_send` / `serial0-output-byte`. | One stream, 10–13 ms per round trip, framing written here, and it competes with the console. One guest terminal at a time; the multi-window guest story dies. |
 
 In the worst case the design degrades to: **shared writable filesystem (the thesis survives) +
 one framebuffer window + no process federation.** That loses M4's 24 days of value and keeps
@@ -647,12 +647,12 @@ It ports almost unchanged and is the most valuable artifact in the predecessor.
 | | **Total** | **133** | **~13,900** |
 
 **Against the cost anchor.** Browsix was 2,249 LoC for a 27-call kernel and 8,126 LoC with all
-runtime integrations (gap-02, Fig. 2). My kernel core plus drivers plus the 9p server is
+runtime integrations (gap-02, Fig. 2). This kernel core plus drivers plus the 9p server is
 ~5,800 LoC, which is 2.6× Browsix's kernel for 2.6× the calls plus a protocol server — the
 right order. The remaining ~8,100 is VFS, WM reskin, Aero and harness, most of it modification
 of 20,000+ reused lines rather than new code. At ~105 LoC/day of *finished, harnessed* code
 (not typed code — the verification habit is the cost), 13,900 LoC is ~132 days. The totals
-agree, which is the only reason I trust either.
+agree, which is the only reason either is trusted.
 
 ### M0 — 9p parked-read spike (8 days)
 
@@ -787,7 +787,7 @@ headers — COOP/COEP are not in the managed security-headers set) and nginx. **
 Pages or bare S3; the only path there is `coi-serviceworker`, which costs an unconditional
 reload and leaves first paint un-isolated.
 
-Consequences I accept:
+Consequences accepted:
 
 - Self-host every font, icon and asset. Every remote image needs `crossorigin="anonymous"`,
   routed through one helper so it cannot be forgotten.
@@ -811,7 +811,7 @@ Consequences I accept:
   scope permanently, and §2.3 says why rather than deferring it.
 - **No 64-bit guest.** Kernel 2.6.34.14, i386, a permanently shrinking package universe.
 - **Guest compute at ~18–20× native.** Nothing in the guest can hold a frame budget.
-- **No WASIX driver.** I decline near-native wasm binaries and the prebuilt uutils artifact to
+- **No WASIX driver.** This design declines near-native wasm binaries and the prebuilt uutils artifact to
   keep one process table and one VFS.
 - **Host-visible guest processes are a proxy**, ~200–600 ms stale, owned by `guestd`, not by the
   kernel.

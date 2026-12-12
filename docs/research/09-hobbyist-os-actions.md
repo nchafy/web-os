@@ -44,9 +44,9 @@ One futex word, one outstanding call, and M6 deletes `Worker` from the process r
 process can never have two operations in flight: no coroutine runtime doing background I/O, no
 decode while the UI services events, and none of the "looks synchronous, actually pumps the event
 loop" idioms that SerenityOS's entire GUI client library is built from (`Promise.h`,
-`Dialog::exec()`). HelenOS needed fibrils because its channel was async; we need nothing because
-ours blocks — and the symmetrical cost is that HelenOS can run other work while one operation is
-outstanding and we cannot.
+`Dialog::exec()`). HelenOS needed fibrils because its channel was async; this design needs nothing because
+its channel blocks — and the symmetrical cost is that HelenOS can run other work while one operation is
+outstanding and this design cannot.
 
 Constraint 20a's `f | g` deadlock is a **special case** of this, and its remedy — budget a second
 shell worker — is the general remedy: concurrency inside an app costs a second process, charged
@@ -54,7 +54,9 @@ against the cap. That changes the cap arithmetic for every app nobody has design
 `await prompt()` written as straight-line code inexpressible. Write it down before an app is designed
 around the assumption that it works.
 
-### 3. The ABI has no mechanism for growing, and three systems say that is the expensive mistake · **before M1** · ~1 day
+### 3. The ABI has no mechanism for growing · **before M1** · ~1 day
+
+3. The ABI has no mechanism for growing, and three systems say that is the expensive mistake · **before M1** · ~1 day
 
 - **AROS** declares each library's whole interface in one `.conf` file and *generates* the stubs, the
   vector table, the headers and the prototypes from it, with `.skip N` to retire a slot without
@@ -157,7 +159,7 @@ reader meets it. Discovering this after users have files is the bad outcome.
    - A **self-test boot mode**: SerenityOS's PID 1 reads a boot mode and starts the test runner
      instead of the desktop, so the thing under test is the real kernel, real VFS and real WM. CI then
      boots the OS, and fails unless a result file *on persisted storage* contains the exact string
-     `Failed: 0`, read back after the system is gone. Our version: write results into OPFS, tear the
+     `Failed: 0`, read back after the system is gone. This project's version: write results into OPFS, tear the
      page down, reopen from a fresh context, and treat a missing or short file as failure — which
      exercises the persistence path for free.
    - A **frame corpus**: Haiku checks real captured messages into the tree and replays them through a
@@ -180,7 +182,7 @@ reader meets it. Discovering this after users have files is the bad outcome.
    the bound is the cheap one: a fixed in-flight budget and a synchronous `ELIMIT` when it is
    exhausted, with the budget part of the ABI contract.
 5. **Pin the browser surface in writing.** SkyOS died after twelve years because "catching up with the
-   development for all this is just not possible anymore… not for one person". Its drivers are our
+   development for all this is just not possible anymore… not for one person". Its drivers are this project's
    browser APIs: OPFS semantics, clipboard and drag-and-drop, `backdrop-filter` across GPUs,
    `Atomics.wait`, and every Chrome release. `PLAN.md` §10 already meets this four times. Make it one
    list — the APIs and the version the spine depends on — so drift arrives as a diff rather than as a
@@ -267,7 +269,7 @@ line goes. This is the one finding that could reduce the window half's cost rath
 
 **New D19 — journal versus header ring.** RedoxFS has no journal: copy-on-write data plus a
 256-entry ring of self-validating headers with a monotonic generation, recovered by scanning for the
-highest valid one. No replay path to write and no torn-tail semantics to test. Against it: our
+highest valid one. No replay path to write and no torn-tail semantics to test. Against it: this project's
 metadata is small and numerous, and a journal makes a 10-byte edit cheap. Price it in M2 days 5–8
 rather than later. Either way, 57 applies.
 

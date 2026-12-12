@@ -1,7 +1,7 @@
 # Development practices
 
 **Normative.** Cite by number in commit messages, review comments and code comments, the way
-`docs/CONSTRAINTS.md` is cited. This file governs HOW the work is done; `docs/CONSTRAINTS.md`
+`docs/CONSTRAINTS.md` is cited. This file governs how the work is done; `docs/CONSTRAINTS.md`
 governs what the system must be, and `CLAUDE.md` what the code must look like.
 
 Every rule here was earned by an incident, and the incident is written beside it.
@@ -12,7 +12,7 @@ Every rule here was earned by an incident, and the incident is written beside it
   when** (the concrete condition that retires it), and **Added**.
 - A rule with no **Stale when** MUST NOT be added.
 - `scripts/check_practices.py` lints that shape.
-- Numbers are permanent. A retired rule's number is NOT reused. Retired rules move to §Retired with
+- Numbers are permanent. A retired rule's number is not reused. Retired rules move to §Retired with
   the date and the reason.
 
 ## Review
@@ -45,7 +45,7 @@ local server.
 
 ## P2 — A reader's page MUST be hard-reloaded before its state is believed
 
-When a reader reports something missing, the FIRST hypothesis MUST be an un-reloaded page, and it
+When a reader reports something missing, the first hypothesis MUST be an un-reloaded page, and it
 MUST be eliminated before any code is read.
 
 **Why:** the owner reported seeing no `~/Desktop`. It exists — measured, `ls ~` gives
@@ -58,10 +58,10 @@ server sends, so neither P1 nor `no-store` catches this.
 
 **Added:** 2026-12-02.
 
-## P3 — A control's declared subset is settled by the RUN, never by re-reading
+## P3 — A control's declared subset is settled by the run, never by re-reading
 
 A negative control MUST declare the expectations it moves, by name. When the run disagrees with the
-declaration, the DECLARATION MUST change and the reason MUST be recorded beside it. The declaration
+declaration, the declaration MUST change and the reason MUST be recorded beside it. The declaration
 MUST NOT be widened to "whatever failed".
 
 **Why:** `--negative no-install` was declared at ten clauses and is now thirteen, moved four times
@@ -99,10 +99,10 @@ A claim about behaviour MUST be run before it is stated to the owner. Reading th
 hypothesis, not a finding.
 
 **Why:** three wrong diagnoses in one session, all from reading. (1) `shlex.mjs`'s `i === 0` was
-read as "only the command word"; it indexes SPANS WITHIN ONE WORD and is correct POSIX. (2) `sh`
+read as "only the command word"; it indexes spans within one word and is correct POSIX. (2) `sh`
 was said not to pass `home` for argument words; `src/bin/sh.mjs:157` passes it. (3) An apparent
-ORDER REQUIREMENT — that `files` must surface before taking the desktop role — was measured,
-written into `MILESTONES.md` AND into a code comment, and was an artifact of a bench page that had
+ordering requirement — that `files` must surface before taking the desktop role — was measured,
+written into `MILESTONES.md` and into a code comment, and was an artifact of a bench page that had
 not installed the shell's stylesheet. All three were reported before they were run.
 
 A fourth, 2026-12-03, inside a delegation brief. The M26 brief told a delegate, as established fact,
@@ -170,18 +170,18 @@ earlier and reported as complete (`resultOf` discarding the rows it drained).
 ## P9 — A brief MUST be verified against the code before it is delegated
 
 Every factual claim in a delegation brief MUST be checked against the tree first. A brief is the
-ONLY context a delegate gets, so an error in it is an instruction.
+only context a delegate gets, so an error in it is an instruction.
 
 **Why:** the M25 switchover brief, 2026-12-02, told an agent to "DROP `WITEM_DESKTOP`". That flag
-has a SECOND renderer the brief did not know about — `src/wm/taskbar.mjs:1375-1393` filters it to
+has a second renderer the brief did not know about — `src/wm/taskbar.mjs:1375-1393` filters it to
 build the start menu's right-hand places column, measured 5 rows with `data-places="5"` — so
 following the brief would have silently emptied it. The same brief named three registered sites
-reading the page-side desktop view when there are MORE: `scripts/check.py:5248` feeds
+reading the page-side desktop view when there are more: `scripts/check.py:5248` feeds
 `check_m15`'s `icons > 0`. Both defects were the author's and both were found by the delegate.
 
 This rule's own count drifted: it read "there are four" for one day. The second switchover delegate
-measured a fifth at `scripts/check.py:17952-17953` — `READ_LANDING` does `const view = I.view; const
-seen = view.report()`, so `check_landing` reads the page-side view too. Verified at `f140ce2`:
+measured a fifth at `scripts/check.py:17952-17953`, where `READ_LANDING` calls `view.report()` on
+the page-side view, so `check_landing` reads it too. Verified at `f140ce2`:
 `git show f140ce2:scripts/check.py | grep -n "view.report()"` names exactly `:5248` and `:17953`.
 A count of call sites MUST be re-grepped and MUST NOT be cited from a file, including this one;
 `CLAUDE.md`'s own `--bin` row and its `crossOriginIsolated` figure drifted the same way.
@@ -190,7 +190,7 @@ A count of call sites MUST be re-grepped and MUST NOT be cited from a file, incl
 
 **Added:** 2026-12-02. Amended 2026-12-03 with the fifth site and the no-cited-counts rule.
 
-## P10 — A delegate that STOPS at a blocker has done the job
+## P10 — A delegate that stops at a blocker has done the job
 
 A brief MUST say that stopping is a success condition. A delegate MUST NOT choose between
 materially different options; it MUST stop, name the blocker with its address, and SHOULD narrow
@@ -209,13 +209,13 @@ deletion costs them nothing.
 
 **Added:** 2026-12-02.
 
-## P11 — A green suite is not a deterministic suite. An intermittent is RECORDED, never re-run until green
+## P11 — An intermittent is recorded, never re-run until green
 
-An intermittent failure MUST be written down with its SIGNATURE — the check, the clause, the
+An intermittent failure MUST be written down with its signature — the check, the clause, the
 wall-clock time, and whether it passes in isolation — before the run is repeated. A re-run that
 comes out green MUST NOT be reported as the answer.
 
-**Why:** three in one day, 2026-12-01/02, all in `--only` isolation at the SAME wall-clock speed as
+**Why:** three in one day, 2026-12-01/02, all in `--only` isolation at the same wall-clock speed as
 their full-suite failure, so the usual contention test said the wrong thing each time:
 
 - `m7` failed on `one win_destroy reported both ids` at 18.15 s and passed alone at 18.36 s. A real
@@ -252,11 +252,11 @@ variable; or an intermittent goes a month without recurring and the record is re
 
 **Added:** 2026-12-02.
 
-## P12 — A DEFECT SLOWER THAN THE SUITE IS INVISIBLE TO THE SUITE, INCLUDING ITS INVERSION
+## P12 — A defect slower than the suite is invisible to the suite, and to its inversion
 
-A program's own timeouts, ceilings, retry limits and expiries MUST be asserted as DATA — the
+A program's own timeouts, ceilings, retry limits and expiries MUST be asserted as data — the
 argument, the constant, the configured value — and MUST NOT be left to a check that waits for them.
-When a change gives a long-lived program a lifetime, the clause MUST read what it was TOLD, never
+When a change gives a long-lived program a lifetime, the clause MUST read what it was told, never
 how long it lived.
 
 **Why:** `www/shell.mjs` spawned the desktop with `argv: () => ["files", "--desktop"]` — an arrow
@@ -285,7 +285,7 @@ ceiling is inside the reach of a run.
 
 **Added:** 2026-12-03.
 
-## P13 — THE TREE MUST NOT BE EDITED WHILE THE SUITE IS RUNNING
+## P13 — The tree MUST NOT be edited while the suite is running
 
 No file the suite serves MUST be edited between the start and the end of a `scripts/check.py` run.
 A run that overlapped an edit MUST be discarded and re-run, and MUST NOT be reported as a baseline.
