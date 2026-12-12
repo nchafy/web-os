@@ -691,59 +691,24 @@ which reads exactly like a page defect getting worse. Killing the orphan freed 4
 same check came out ok in 8 s. So: `pgrep -f "scripts/check\.py"` before believing a BROKEN, and
 kill by PID. **A BROKEN run measured nothing, so it is never evidence about the tree.**
 
-**`pgrep` does not say WHOSE run it is, and the argv usually cannot:**
-`lsof -p <pid> -a -d cwd` resolves a run to its worktree, which is necessary and NOT sufficient: cwd
-answers which worktree a process is in, never what it is doing. Measured
-2026-12-11, the 2026-12-05 incident reproduced with two more agents: two sweeps started FOUR SECONDS
-apart in different worktrees, both came back with "connection closed mid-frame" — one as a tail of
-checks at 0.00 s, the other as a single check BROKEN at 13 s with 15 of 22 expectations recorded —
-and `pkill -f "showup-chrome-"` had been run in between. Each agent read the other's kill as a
-property of its own subject, and one of them wrote it up as harness flakiness before the other
-volunteered its timeline. **The second shape is the warning**: a BROKEN that is NOT a 0.00 s tail is
-still contention, so the signature in the paragraph above is sufficient and not necessary. With
-several agents on one machine, serialise by AGREEMENT — ask for the machine and say when you are
-done — because the kill is shared and no signature names its own cause.
+**`pgrep -f` / `pkill -f` MUST NOT decide whether a run is live, for ANY verb.** The instrument,
+its three misattribution incidents and the hold loop that parks forever on a reader are
+`docs/PRACTICES.md` P14's, which also carries what this file never did: the failure direction
+INVERTS with the verb, so one pattern is wrong in opposite ways for waiting and for killing. Kill by
+PID, never by pattern. `lsof -p <pid> -a -d cwd` names a worktree and never an activity, so it is
+necessary and not sufficient.
 
-**ANY TEST BUILT ON `pgrep -f` INHERITS THE `pkill -f` HAZARD — KILLING, ATTRIBUTING *AND
-WAITING*.** `-f` matches the whole command line, so a process that merely NAMES
-`scripts/check.py` is indistinguishable from one running it, and `lsof` cannot separate them because
-a script reading the file runs from the repo too. **The waiting case is the worst of the three**: an
-`until ! pgrep -f "scripts/check\.py"` hold loop parks forever on a process that is not a sweep, and
-the symptom — a wait that never ends — is indistinguishable from a long sweep. Two sessions wrote
-that loop on 2026-12-11, one of them *after* reading the `pkill -f` warning below in the same
-session, because the warning was filed under killing.
+**Contention has TWO signatures and the tidy one is not the only one.** Measured 2026-12-11: two
+sweeps started four seconds apart in different worktrees, one returning a tail of BROKEN at 0.00 s
+and the other a single check BROKEN at 13 s with 15 of 22 expectations recorded, with
+`pkill -f "showup-chrome-"` run in between. Each agent read the other's kill as a property of its
+own subject. So the 0.00 s tail above is SUFFICIENT and not NECESSARY — with several agents on one
+machine, serialise by AGREEMENT: ask for the machine, and say when you are done.
 
-**COUNT THE PROCESS TREE: `ps -o pid,ppid,lstart` PLUS `pgrep -P <pid>`.** Measured 2026-12-11,
-three sessions made the same misattribution within twenty minutes, each correctly applying the
-`lsof` rule above:
-
-1. A `python3 -c` that read `scripts/check.py` with `.read_text()` and regex-scanned it was counted
-   as a sweep. It had 0 children and launched no browser.
-2. A WATCHER shell polling for another agent's run to exit was counted as a sweep, because the
-   command it was waiting to run — `python3 scripts/check.py` — sits in its own argv. It was
-   deliberately not running it.
-3. That watcher and the `check.py` it eventually spawned were counted as TWO sweeps in one
-   worktree, seven minutes apart. The second's `ppid` was the first.
-
-**THE RULE IS A DISQUALIFIER, BECAUSE THE FAILURE DIRECTION IS OVER-COUNTING.** A process is a
-sweep only if its executing argv IS `python3 scripts/check.py` **and no ancestor of it names the
-same file**. All three mistakes above were a reader or a wrapper counted as a runner; none was a
-runner missed. Each would have had someone cancel a legitimate run or kill a process they did not
-start, and a hold loop over-counts the same way — parking on a reader forever.
-**A CAUTION ABOUT ONE VERB DOES NOT REACH THE OTHER TWO**, which is why this is a disqualifier and
-not a warning: the session that wrote the hold loop had already read the `pkill -f` paragraph below,
-in the same session, and did not transfer it because that one is filed under killing.
-
-**The instrument is `docs/PRACTICES.md` P14's and is not restated here** — it tests the EXECUTING
-argv rather than the command line, and the contended resource it covers is every harness BROWSER and
-not the sweep alone (86 driver files, of which `scripts/check.py` is one). A watcher, a `python3 -c`
-reader and a `/bin/zsh -c` wrapper all fail its `$3` test, and the `ppid` column attributes what
-survives.
-
-**And a count of `showup-chrome-` does not settle it either.** `pgrep -fc "showup-chrome-"` was
-sampled at 0 twice during a live sweep and read as "pre-browser"; it is equally consistent with
-BETWEEN browsers, since each check gets a fresh one. A single sample of a quantity that oscillates
-is not evidence about its state.
+**A count of `showup-chrome-` does not settle it either.** `pgrep -fc "showup-chrome-"` was sampled
+at 0 twice during a live sweep and read as "pre-browser"; it is equally consistent with BETWEEN
+browsers, since each check gets a fresh one. One sample of an oscillating quantity is not evidence
+about its state.
 
 **Kill Firefox by its automation profile — `pkill -9 -f "showup-firefox-"`, ON ITS OWN LINE.**
 `pkill -f` matches the whole command line, so there are two hazards:
