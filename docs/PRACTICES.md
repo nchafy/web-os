@@ -402,6 +402,56 @@ the pixels can come from one process and the comparison becomes sound.
 
 ---
 
+## P16 — A MUTANT MUST ASSERT THE PROBLEM IT PROVOKES, NOT MERELY PROVOKE ONE
+
+Every mutant in a `--prove-failure` harness MUST declare the single problem it exists to provoke, and
+the harness MUST assert that the gate reported THAT problem. `caught = lint(mutated)` followed by
+`if caught:` MUST NOT be the score. A mutant scored on "did the gate complain" passes while the gate
+complains about something else, so the proof reports a capability the gate does not have.
+
+This is `scripts/check.py`'s own discipline — a control MUST move a NAMED declared subset, which
+`audit()` enforces as *expects a failure and does not say WHICH expectation must fail, so any
+failure would satisfy it* — and it was absent from every standalone doc checker.
+
+**Why:** `scripts/check_practices.py` spliced five mutants into `docs/PRACTICES.md` and scored each
+on whether the linter said anything at all. Every mutant numbered itself `P99`, which opens 83
+numbering gaps, so all five tripped the *missing from the rules AND from §Retired* clause and none
+was tested against its own subject. Measured 2026-12-12, both ways: with each mutant asserting its
+own problem and the fix under test reverted, **3 of 5 MISSED, exit 1**; with both reverted — the
+state that had shipped — **0 MISSED, exit 0**, a proof that was green over the hole it was pointed
+at.
+
+The hole it was green over was in the same file. `REQUIRED` tested the substring `Why:` while the
+address test split on `**Why:**` and guarded with `if why and not has_address`, so a rule written
+with an unbolded `Why:` and no address at all passed: the earlier gate saw the field, the address
+test saw an empty region, and the conjunction short-circuited. `**Added:**` required its bold and
+did go red, so the two fields disagreed about whether bold was load-bearing. Demonstrated by
+splicing such a rule and reading **exit 0, "every one with an incident"**.
+
+`scripts/check_links.py` was the same shape with the proof missing entirely rather than unsound. It
+had no `--prove-failure`, and its corpus was a hand-maintained `AUTHORED` list that five authored
+docs had never joined — `docs/PRACTICES.md` among them, so the file P1 through P15 live in was
+outside the only gate that reads doc paths, for as long as it had existed. Widening the corpus to 17
+docs surfaced three dangling references on the first run.
+
+**What to do instead.** Give each mutant a declared needle and assert it. Derive the corpus a gate
+reads, or make leaving that corpus a reviewable diff carrying a reason — `NOT_AUTHORED` in
+`scripts/check_links.py` is that shape. Then revert the fix under test and confirm the mutant for it
+MISSES: a mutant that still scores "caught" with its subject broken is testing a different clause.
+
+**NOT what it covers.** It is not the rule that a check needs a negative control, which the suite
+already enforces. It is narrower and applies one level down: the control's own assertion must name
+the thing it is about. An inversion or a mutant that fires for any reason verifies that the gate has
+an error path, and nothing else.
+
+**Stale when:** the standalone checkers under `scripts/` share the suite's declared-subset
+machinery — an `Expect(failed=..)`-equivalent their proofs are audited against — so a mutant cannot
+be scored against a clause it is not about, and corpus membership is derived rather than listed.
+
+**Added:** 2026-12-12.
+
+---
+
 ## Retired
 
 None yet. A retired rule keeps its number and gains the date and the reason it stopped being true.
