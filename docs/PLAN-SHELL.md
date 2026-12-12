@@ -75,9 +75,9 @@ a program obeys.
 ### And one thing goes before it, because it is the gate
 
 **M15 shipped with zero registered checks and no floor.** `grep -ci m15 scripts/check.py` → 0, and
-`scripts/check_floors.json` holds `"m13": 38` and `"m14": 57` and no `m15` key. `audit()` has no rule
-demanding that a milestone **have** a check (`scripts/check.py:1014-1201`), which is how that
-happened. Every milestone below lands on top of `src/bin/files.mjs` and `src/bin/top.mjs` —
+`scripts/check_floors.json` holds `"m13": 38` and `"m14": 57` and no `m15` key. `audit()` has no
+rule demanding that a milestone **have** a check (`scripts/check.py:1014-1201`), which is how that
+happened. Every milestone below lands on top of `src/bin/files.mjs` and `src/bin/taskmgr.mjs` —
 1,000-odd lines with no registered assertion over them. The gate is half a day and it MUST land
 first, because without the `audit()` rule the registration does not prevent the next recurrence.
 
@@ -158,9 +158,10 @@ code fix landed in `de8a68a` and `src/bin/top.mjs:341` already reads `ev.mods`; 
 the check, since `grep -n top scripts/check.py` is empty and `bench/m14-shell/top.py` is a
 bench the suite does not run.
 
-**Deliverable beyond code.** None of this amends a constraint. It does add **M16's extent contract** (§4.4), which is a PROPOSAL and carries no decision
-number — `D40` is taken, by the writable-copy decision at `docs/DECISIONS.md:998`
-and it makes constraint 49's accounting readable from `/proc` for the first time.
+**Deliverable beyond code.** None of this amends a constraint. It does add **M16's extent contract**
+(§4.4), which is a proposal and carries no decision number, `D40` being taken by the writable-copy
+decision at `docs/DECISIONS.md:998`. It makes constraint 49's accounting readable from `/proc` for
+the first time.
 
 **Proof.** A new `check_m16` drives a **real resize grip** with `Input.dispatchMouseEvent` — the
 first thing in this project ever to do so — and asserts four separable things at four frame sizes
@@ -203,9 +204,9 @@ by any of them would verify none. Each is a declared flag, re-runnable, not a so
   the state a reader hit.
 
 **If the assumption is wrong.** The assumption is that a grip is drivable by CDP. If it is not, R1's
-geometry clause survives (a `WIN_SET_BOX` from a process reaches the same `apply()` path and needs no
-grip) but R2's and A2b's mid-drag clauses do not, and the mid-drag report becomes assertable only in
-Firefox through `scripts/bidi.py`'s trusted input. That reorders nothing below it; it moves one
+geometry clause survives (a `WIN_SET_BOX` from a process reaches the same `apply()` path and needs
+no grip) but R2's and A2b's mid-drag clauses do not, and the mid-drag report becomes assertable only
+in Firefox through `scripts/bidi.py`'s trusted input. That reorders nothing below it; it moves one
 clause to a second driver and the row says so.
 
 ---
@@ -245,9 +246,9 @@ for a shipped flag whose only job is to put the system in a state a check needs 
 **Deliverable beyond code: constraint 294 is amended.** It is normative and it says the opposite of
 R3 — "the window ABI delivers `WPTR_DOWN`, `WPTR_UP` and `WPTR_MOVE` and no wheel, so a scrollbar
 would be a control the program cannot receive input for". This row removes the premise, so the
-constraint is updated in the same change, citing the driven-wheel check as the evidence and recording
-that the cap was correct for the ABI as it stood. Its second half — a type column must carry
-information — is untouched.
+constraint is updated in the same change, citing the driven-wheel check as the evidence and
+recording that the cap was correct for the ABI as it stood. Its second half — a type column must
+carry information — is untouched.
 
 **Proof.** A driven wheel over a directory of 40 entries: the row at the viewport top changed, the
 header is **still drawn** (a pixel read, because an unclipped row paints over it), and the offset
@@ -294,8 +295,8 @@ list stops following the reader's hand and moves the wrong way on a direction ch
 wheel record it accepts. It is scheduled in this row rather than M16 because both halves are one
 edit to one function, and M16 declares that it does not claim it.
 
-**If the assumption is wrong.** The assumption is CDP `mouseWheel` → a `wheel` listener. If the probe
-says no, A1 still lands and is proven in Firefox only; the Chrome suite asserts the coalescing
+**If the assumption is wrong.** The assumption is CDP `mouseWheel` → a `wheel` listener. If the
+probe says no, A1 still lands and is proven in Firefox only; the Chrome suite asserts the coalescing
 arithmetic under node (`bench/m17-wheel/probe.mjs`) and declares the delivery clause unmeasurable
 with a reason, which is what `requires_isolation` already models for a SAB.
 
@@ -303,9 +304,9 @@ with a reason, which is what `requires_isolation` already models for a SAB.
 animation frame** during a drag, so `WEV_CLIENT` must coalesce by **replacing** the tail record — a
 stale size has no history worth keeping, unlike a drag sample. At 120 Hz over a two-second drag an
 appending client event is 240 records against `WIN_EVENT_CAP` 256. And the program must NOT
-re-surface per frame: one re-surface per drained batch is both the cheap answer and the faithful one,
-because a CSS-stretched canvas during the gesture is exactly what Windows 7 shows while a window is
-being dragged bigger.
+re-surface per frame: one re-surface per drained batch is both the cheap answer and the faithful
+one, because a CSS-stretched canvas during the gesture is exactly what Windows 7 shows while a
+window is being dragged bigger.
 
 ---
 
@@ -315,7 +316,8 @@ being dragged bigger.
 
 **ABI.** A dense `WKEY_*` table — four arrows, Home, End, PageUp, PageDown, Delete, Insert, F1–F12,
 Menu — delivered as `WEV_KEY` with `a == 0` and the keysym in `c`. `WMOD_META: 0x8`.
-`WPTR_CLICK2: 0x80` and `WPTR_CLICK3: 0x100` on the DOWN record, from `event.detail`. No new syscall.
+`WPTR_CLICK2: 0x80` and `WPTR_CLICK3: 0x100` on the DOWN record, from `event.detail`. No new
+syscall.
 
 **Programs.** `files` gains navigation and an activation verb; `src/libos/std.mjs` gains the
 extension → program table moved out of `src/bin/desktop.mjs:76`. `src/bin/desktop.mjs` imports it
@@ -330,16 +332,16 @@ moving the focus, then Enter opening the row the arrow reached: an arrow is `nul
 `bytesForKey` and is dropped at `src/wm/winhost.mjs:599-600`. Alt+Left goes back; Backspace goes
 back, because Windows 7 binds Backspace to Back and has no Up button.
 
-**Negative controls.** `one-click-opens` sets the click count on every DOWN: the "a single click only
-selects" clause MUST fail. `no-handler-table` empties the association: the spawn clause MUST fail **by
-name**, with the refusal counted rather than silent. `keysym-as-byte` has the page send a keysym as a
-byte: the arrow clauses MUST fail and the printable clauses MUST hold.
+**Negative controls.** `one-click-opens` sets the click count on every DOWN: the "a single click
+only selects" clause MUST fail. `no-handler-table` empties the association: the spawn clause MUST
+fail **by name**, with the refusal counted rather than silent. `keysym-as-byte` has the page send a
+keysym as a byte: the arrow clauses MUST fail and the printable clauses MUST hold.
 
 **If the assumption is wrong.** `a == 0` is the discriminator, and the assumption is that every
 existing byte reader is unaffected. `keyBytesOf` returns an empty array for a length outside 1..4
-(`src/abi.mjs:1428-1436`), so a program that does not know the table sees a key with no bytes. If any
-caller in `src/bin/` treats an empty array as a printable key, the discriminator moves to a `mods`
-bit instead — a half-day change, and `grep -rn keyBytesOf src/bin/` is the measurement.
+(`src/abi.mjs:1428-1436`), so a program that does not know the table sees a key with no bytes. If
+any caller in `src/bin/` treats an empty array as a printable key, the discriminator moves to a
+`mods` bit instead — a half-day change, and `grep -rn keyBytesOf src/bin/` is the measurement.
 
 > **CORRECTION, from the implementation.** The assumption this row names HELD — the grep was run
 > first, eight call sites across seven programs, every one guards on length or decodes to a string,
@@ -370,28 +372,30 @@ bit instead — a half-day change, and `grep -rn keyBytesOf src/bin/` is the mea
 
 **Closes.** R7, R11, R12, R13, R20's measured half, A5, A8, A12.
 
-**ABI.** `WPTR_LEAVE: 0x200`, and the removal of `if (!e.buttons) return;` (`src/wm/winhost.mjs:575`)
-which is the one line making the documented hover case unreachable (`src/abi.mjs:463`).
-`DLT_ELLIPSIS: 16`. `WIN_SET_CURSOR: 6` with a closed, dense `WCUR_*` enum. A generated `/dev` row
-carrying per-family, per-size advance widths, built on `src/kernel/synth.mjs`'s adapter — **data, not
-a measuring capability**, so constraint 41 and `src/libos/lockdown.mjs` are unchanged.
+**ABI.** `WPTR_LEAVE: 0x200`, and the removal of `if (!e.buttons) return;`
+(`src/wm/winhost.mjs:575`) which is the one line making the documented hover case unreachable
+(`src/abi.mjs:463`). `DLT_ELLIPSIS: 16`. `WIN_SET_CURSOR: 6` with a closed, dense `WCUR_*` enum. A
+generated `/dev` row carrying per-family, per-size advance widths, built on `src/kernel/synth.mjs`'s
+adapter — **data, not a measuring capability**, so constraint 41 and `src/libos/lockdown.mjs` are
+unchanged.
 
 **The table's set of sizes MUST be declared in `src/abi.mjs`, because the renderer has none.**
 `const size = Math.max(1, op.a2 | 0);` (`src/wm/surface.mjs:119`) accepts any positive i32, so "per
-size the renderer offers" is not a closed set and a table indexed by it cannot be built. One declared
-list, the renderer still accepting any size, and a size outside the list having **no row** — so a
-program drawing at one lays out with `DLT_ELLIPSIS` alone rather than with a wrong advance. The size
-is in **surface px**, which is the unit `a2` already is — `measureText` runs in the canvas's own
-coordinate space, which is the backing store, so the table is indexed in the unit the op carries.
+size the renderer offers" is not a closed set and a table indexed by it cannot be built. One
+declared list, the renderer still accepting any size, and a size outside the list having **no row**
+— so a program drawing at one lays out with `DLT_ELLIPSIS` alone rather than with a wrong advance.
+The size is in **surface px**, which is the unit `a2` already is — `measureText` runs in the
+canvas's own coordinate space, which is the backing store, so the table is indexed in the unit the
+op carries.
 
-**Programs.** `files` gains four columns, a header click, an anchor-based selection and a rubber band,
-and pays an `lstat` for **every** row: the call is inside `if (!dir)` today
+**Programs.** `files` gains four columns, a header click, an anchor-based selection and a rubber
+band, and pays an `lstat` for **every** row: the call is inside `if (!dir)` today
 (`src/bin/files.mjs:193-195`), so a folder's Date modified needs a call nothing currently pays, and
 the dead `dir ? …` ternary at `:194` goes with it. `top` gains hover and the same selection
 rules. `src/wm/icons.mjs`'s `selfTest` is **called** at module load — it is exported and invoked by
 nothing (`:307`), where `src/abi.mjs:2371` and `src/kernel/trace.mjs:166` call theirs.
 
-**Deliverable beyond code: constraint 223 is amended.** It says "A HOVER IS NOT SENT", on the
+**Deliverable beyond code: constraint 223 is amended.** It says a hover is not sent, on the
 argument that "a second of hovering would overflow a queue the process is being asked to drain",
 and A5 reverses it. Its own last sentence licenses that — "A program that needs hover can ask for it
 when there is a program that needs hover" — but the amendment MUST rest on the measurement, not the
@@ -469,8 +473,8 @@ branch for a world the product no longer has is a branch no check can reach.
 
 The read-only mounts are unchanged. `/usr` is still `MNT_RO` with `mutErrno: "EROFS"`, still
 reachable through `Computer` and `Programs`, and still refuses at two independent layers
-(`src/kernel/calls.mjs:297` and `src/kernel/synth.mjs:192`). What changed is that it is no longer the
-directory a reader lands in.
+(`src/kernel/calls.mjs:297` and `src/kernel/synth.mjs:192`). What changed is that it is no longer
+the directory a reader lands in.
 
 **The gate is constraint 28 at a new door**, and constraint 306 carries it:
 `store.report.mountable === MOUNT_FRESH && store.mode === MOUNT_RW && !!store.vfs`. A second copy
@@ -515,10 +519,11 @@ hard-coded path, which is what makes the new call load-bearing rather than decor
 
 **Proof.** Every verb asserts the **filesystem**, not the drawing: a created directory appears in a
 fresh `readdir`, a rename moves the inode, a paste produces equal bytes. A driven right-click raises
-**this** system's menu — a `win_menu` reached the kernel and `defaultPrevented` is true on the browser
-event. A row activates and the `WEV_ITEM` is read back. Esc dismisses and the dismissal is reported.
-**Each refusal's errno is asserted separately**, because a single "it refused" passes for a filesystem
-that refused for the wrong reason — M3's `truncate` answered ENOENT where it owed EROFS.
+**this** system's menu — a `win_menu` reached the kernel and `defaultPrevented` is true on the
+browser event. A row activates and the `WEV_ITEM` is read back. Esc dismisses and the dismissal is
+reported. **Each refusal's errno is asserted separately**, because a single "it refused" passes for
+a filesystem that refused for the wrong reason — M3's `truncate` answered ENOENT where it owed
+EROFS.
 
 **Negative controls.** `no-menu-guard` removes the `contextmenu` listener: the `defaultPrevented`
 clause MUST fail. `silent-dismiss` swallows the dismissal report: the Esc clause MUST fail alone.
@@ -560,26 +565,27 @@ is asserted, which is the safe default and reversible.
 **ABI.** `SYS_utimes: 61` and `SYS_realpath: 62`. Both are **implemented and unreachable**:
 `src/fs/vfs.mjs:702-706` journals `OP.UTIMES` and `:923-925` replays it; `src/fs/vfs.mjs:509` is a
 full symlink-resolving canonicalizer; `docs/ABI.md:134` lists both as if they existed. Plus the
-reconciliation check between `docs/ABI.md` and `SYS_NAME` — the document claims 71 calls and `SYS_NAME`
-is 60.
+reconciliation check between `docs/ABI.md` and `SYS_NAME` — the document claims 71 calls and
+`SYS_NAME` is 60.
 
-**Programs.** `files` becomes a drop **target** (it reads no `WEV_DROP` today — `:438-486`) and gains
-F5 and a Bin location. `src/bin/touch.mjs` loses the admission at `:3-8` that it cannot set a
+**Programs.** `files` becomes a drop **target** (it reads no `WEV_DROP` today — `:438-486`) and
+gains F5 and a Bin location. `src/bin/touch.mjs` loses the admission at `:3-8` that it cannot set a
 timestamp. `src/bin/desktop.mjs:187`'s "THERE IS NO RECYCLE BIN" comment goes with the thing it
 records.
 
-**Proof.** A delete leaves the bytes reachable from the Bin and a restore returns them. A restore onto
-an occupied path **refuses by name**. A cross-window drag with Ctrl held reports `DOBJ_EFFECT_COPY`
-with the source still present. F5 re-lists and the selection survives for the rows that survive.
+**Proof.** A delete leaves the bytes reachable from the Bin and a restore returns them. A restore
+onto an occupied path **refuses by name**. A cross-window drag with Ctrl held reports
+`DOBJ_EFFECT_COPY` with the source still present. F5 re-lists and the selection survives for the
+rows that survive.
 
-**Negative controls.** `restore-overwrites` lets a restore clobber an occupied path: the refusal clause
-MUST fail. `move-forced-copy` ignores the modifier: the effect clause MUST fail alone.
+**Negative controls.** `restore-overwrites` lets a restore clobber an occupied path: the refusal
+clause MUST fail. `move-forced-copy` ignores the modifier: the effect clause MUST fail alone.
 `stale-listing` serves the cached rows: the F5 content clause MUST fail alone.
 
 **If the assumption is wrong.** The assumption is that a reserved directory plus a sidecar is enough
 — no new filesystem concept. If a sidecar cannot survive a torn journal, `scripts/fsfuzz.py` says so
-in three seconds, and the Bin becomes a real inode flag, which is a week and a constraint rather than
-two days.
+in three seconds, and the Bin becomes a real inode flag, which is a week and a constraint rather
+than two days.
 
 > **CORRECTION, from the measurement.** The assumption held and the fallback was not needed; three
 > of this row's statements were wrong. `bench/m21-bin/probe.mjs` is the measurement, 26,403 cases in
@@ -631,13 +637,14 @@ both questions as open.
 **Depends on M18 and M20**, and on neither M19 nor M21 — see §3.
 
 **ABI.** An **eighth** `WITEM_*` bit for a tray icon, `0x80`, with `WITEM_FLAGS_ALL` going `0x7f` →
-`0xff`. M20 took the seventh (`WITEM_CONTEXT: 0x40`), so this row is the second move of that mask and
-not the first. `A14`'s substitute-chord table, one definition, read by the menus and the dispatcher.
+`0xff`. M20 took the seventh (`WITEM_CONTEXT: 0x40`), so this row is the second move of that mask
+and not the first. `A14`'s substitute-chord table, one definition, read by the menus and the
+dispatcher.
 
 **Programs.** `src/bin/desktop.mjs` publishes pinned rows and a tray row. `src/bin/editor.mjs` gets
-the shared Save As dialog — which needs M20's `win_menu` for the dialog's own menus — and that retires
-the defect at `:247`: its "save and close" writes `[saved]` to the **window** fd and not to the file,
-so a reader is told their edit was saved and it was not.
+the shared Save As dialog — which needs M20's `win_menu` for the dialog's own menus — and that
+retires the defect at `:247`: its "save and close" writes `[saved]` to the **window** fd and not to
+the file, so a reader is told their edit was saved and it was not.
 
 **Proof.** The taskbar band reaches every button past the 42 CSS px shrink floor
 (`src/wm/aero.mjs:577-583`, whose comment says it scrolls while its CSS clips it). A pinned button
@@ -645,10 +652,10 @@ survives a reload and launches. A tray icon is withdrawn when its process dies �
 the process, not by asking it to withdraw. `editor`'s save writes **bytes to the file**, read back
 through a fresh `open`.
 
-**Negative controls.** `tray-outlives` skips the teardown withdrawal: the tray clause MUST fail alone,
-which is the classic tray defect. `band-clips` restores `overflow: hidden`: the reachability clause
-MUST fail. `save-to-window-fd` restores the current `editor` behaviour: the bytes clause MUST fail and
-every drawing clause MUST hold — which is exactly how the defect shipped.
+**Negative controls.** `tray-outlives` skips the teardown withdrawal: the tray clause MUST fail
+alone, which is the classic tray defect. `band-clips` restores `overflow: hidden`: the reachability
+clause MUST fail. `save-to-window-fd` restores the current `editor` behaviour: the bytes clause MUST
+fail and every drawing clause MUST hold — which is exactly how the defect shipped.
 
 **If the assumption is wrong.** The assumption is that a chord substitutes acceptably for Alt+Tab.
 `bench/m22-switch/probe.py` reports which candidates are free in each engine; the choice among the
@@ -739,23 +746,23 @@ live-looking-button defect, so the label is the requirement, not a nicety.
 
 **Closes.** R26–R31, A7, A10. A13 is not landed — see §6.
 
-**ABI.** `DL_BLIT: 8`, taking a **data-object fd** holding a `DOBJ_BITMAP` payload — the header has one
-definition already (`BMP_*` + `encodeBitmap`/`decodeBitmap`, `src/abi.mjs:793`, `:1735`) and a data
-object's bytes are kernel-owned and refcounted, so the lifetime problem is solved rather than new.
-Destination coordinates are **surface px**, like every other display-list coordinate — not device
-px, which is `win_surface`'s unit (PRD §2). Pixels MUST NOT travel inline: 24 payload bytes is six pixels,
-worse than one `DL_FILL_RECT` each. A10's dirent-plus-stat is a **cost** fix, not a capability fix —
-M19 already pays an `lstat` per row.
+**ABI.** `DL_BLIT: 8`, taking a **data-object fd** holding a `DOBJ_BITMAP` payload — the header has
+one definition already (`BMP_*` + `encodeBitmap`/`decodeBitmap`, `src/abi.mjs:793`, `:1735`) and a
+data object's bytes are kernel-owned and refcounted, so the lifetime problem is solved rather than
+new. Destination coordinates are **surface px**, like every other display-list coordinate — not
+device px, which is `win_surface`'s unit (PRD §2). Pixels MUST NOT travel inline: 24 payload bytes
+is six pixels, worse than one `DL_FILL_RECT` each. A10's dirent-plus-stat is a **cost** fix, not a
+capability fix — M19 already pays an `lstat` per row.
 
 **Programs.** `files`, `imgview`.
 
 **Proof.** A `DL_BLIT` of a known bitmap, read back with `surface.pixel` in the shape `pixelColor`
-renders an asked-for colour into (constraint 224), plus the refusal path: a short payload and a wrong
-fd kind each assert **their own** errno, validated whole before anything is drawn — the rule
+renders an asked-for colour into (constraint 224), plus the refusal path: a short payload and a
+wrong fd kind each assert **their own** errno, validated whole before anything is drawn — the rule
 `src/kernel/calls.mjs:1103-1115` already applies to a malformed text run.
 
-**Negative control.** `blit-unvalidated` accepts a short payload: the errno clauses MUST fail and the
-drawn-pixel clause MUST hold, so the control is scoped to validation alone.
+**Negative control.** `blit-unvalidated` accepts a short payload: the errno clauses MUST fail and
+the drawn-pixel clause MUST hold, so the control is scoped to validation alone.
 
 **If the assumption is wrong.** The assumption is that a decode happens where a decoder exists.
 Nothing in this system decodes a PNG — `src/bin/imgview.mjs:76-82` reads the signature and the IHDR
@@ -868,9 +875,11 @@ Read as obligations:
 - **M17 unblocks M19 and M23.** `DL_CLIP` is what stops a scrolled row painting over a header and a
   long name overrunning its column; without it R7 and R27 draw outside their boxes. M17 also lands
   the forged-event guard that M16's event needs.
-- **M18 unblocks M19, M20 and M22.** Shift+click needs an anchor and a click count; F2, Delete and F5
+- **M18 unblocks M19, M20 and M22.** Shift+click needs an anchor and a click count; F2, Delete and
+F5
   need A3; R24's pinned launch and R25's dialogs need the association table.
-- **M19a unblocks M20, and it is the reason the row was inserted.** A mutating verb needs a directory
+- **M19a unblocks M20, and it is the reason the row was inserted.** A mutating verb needs a
+directory
   it can mutate, and the file manager's default was a read-only mount. It also deletes work rather
   than adding it: with nothing a reader reaches read-only, M20's verbs need no read-only branch.
 - **M20 unblocks M21 and M22.** A Bin with no menu and no confirm is a verb with no gesture; and
@@ -889,12 +898,12 @@ Enough to start from this section alone. Three facts carry it, and two are alrea
 
 **Fact one: the client box is MEASURED, page-side, and MUST NOT be derived from `WIN_CAP_H` and
 `WIN_INSET`.** The derivation is wrong twice over, and the PRD §2 carries both reasons: the
-`border-top: 1px solid` on `.aero-desktop .window-body` (`src/wm/aero.mjs:406`) against a box that is
-not `box-sizing: border-box`, so the content box the canvas fills is 1 px shorter than the model; and
-the four proof pages, which do not import `aero.mjs` at all (`grep -n aero www/m7.html` is empty), so
-on four of five hosts those constants describe no element. Constraint 264 and CLAUDE.md's finding are
-the rule: a geometry derived from a measured rect survives a second engine, one derived from a
-constant does not.
+`border-top: 1px solid` on `.aero-desktop .window-body` (`src/wm/aero.mjs:406`) against a box that
+is not `box-sizing: border-box`, so the content box the canvas fills is 1 px shorter than the model;
+and the four proof pages, which do not import `aero.mjs` at all (`grep -n aero www/m7.html` is
+empty), so on four of five hosts those constants describe no element. Constraint 264 and CLAUDE.md's
+finding are the rule: a geometry derived from a measured rect survives a second engine, one derived
+from a constant does not.
 
 The page already measures the right element. `#report` reads
 `entry.win.bodyEl.getBoundingClientRect()` (`src/wm/winhost.mjs:671`) for the terminal's cell count.
@@ -920,7 +929,8 @@ the modelled complement: `governBlur` accounts the ring (`src/kernel/wins.mjs:10
 canvas's box is measured (Fact one). The assertion says nothing about any element on the page, so it
 does not substitute for the measurement.
 
-**Fact two: the kernel's resize path and the page's canvas rebuild already work** (§1, items 1 and 2).
+**Fact two: the kernel's resize path and the page's canvas rebuild already work** (§1, items 1 and
+2).
 
 **Fact three: `MIN_H` is 120 CSS px and `CAP_H + INSET` is 35** (`src/wm/window.mjs:41`), so the
 modelled client box is never degenerate and no guard is needed for a negative height. The
@@ -937,7 +947,7 @@ measures zero.
   //: kernel kept only the square. A program's layout constants are CSS px; this is what converts
   //: them.
   //:
-  //: THE BOX IS THE PAGE'S MEASUREMENT of `bodyEl.clientWidth`/`clientHeight`, not a derivation
+  //: The box is the page's measurement of `bodyEl.clientWidth`/`clientHeight`, not a derivation
   //: from WIN_CAP_H and WIN_INSET: `.window-body` carries a 1 px border-top and is not
   //: border-box, so the model is a pixel taller than the box the canvas fills, and four proof
   //: pages do not load that stylesheet at all.
@@ -1008,17 +1018,18 @@ The `> 0` guard is the one Fact three says is needed: a frame measured in a hidd
 zero, and a zero-sized `win_surface` is `-EINVAL` (`src/kernel/wins.mjs:1031-1034`), so a program
 told zero would see a refusal it cannot act on.
 
-`pushClient` **REPLACES a tail `WEV_CLIENT` rather than appending.** A2b reports per animation frame,
-so an appending client event is ~240 records in a two-second drag against `WIN_EVENT_CAP` 256, and
-`push` drops the newest (`:298-301`) — the record discarded would be the final size. A stale size has
-no history worth keeping, which is the same argument constraint 243 makes against `DRAG_OVER` and the
-one A5 makes for hover. **The replacement MUST increment a `coalesced` counter, published in `/proc`
-beside `dropped:`.** `dropped` cannot see this: it moves only on a full ring, and a drained ring
-never fills, so without `coalesced` a control that broke the replacement would move no expectation.
+`pushClient` **REPLACES a tail `WEV_CLIENT` rather than appending.** A2b reports per animation
+frame, so an appending client event is ~240 records in a two-second drag against `WIN_EVENT_CAP`
+256, and `push` drops the newest (`:298-301`) — the record discarded would be the final size. A
+stale size has no history worth keeping, which is the same argument constraint 243 makes against
+`DRAG_OVER` and the one A5 makes for hover. **The replacement MUST increment a `coalesced` counter,
+published in `/proc` beside `dropped:`.** `dropped` cannot see this: it moves only on a full ring,
+and a drained ring never fills, so without `coalesced` a control that broke the replacement would
+move no expectation.
 
-`clientW`/`clientH` initialise to `-1`, so the first `setBox` **that measures a positive box** raises
-one — not simply the first, because the `> 0` guard above drops a measurement taken in a hidden
-subtree and leaves `clientW` at `-1` for the next one to raise. That is deliberate: a
+`clientW`/`clientH` initialise to `-1`, so the first `setBox` **that measures a positive box**
+raises one — not the first, because the `> 0` guard above drops a measurement taken in a
+hidden subtree and leaves `clientW` at `-1` for the next one to raise. That is deliberate: a
 program needs the box before its first paint, and A2c's `/proc` line is the pull route, not a
 substitute.
 
@@ -1035,7 +1046,7 @@ property. A `${K.wins.dpr}` in `winLines` is a `ReferenceError` at the first rea
 `/proc/<pid>/win/<winid>`, which is a kernel fault on a `/proc` path, not a missing line. So:
 
 ```js
-// `mgr` is the WinMgr, for the DPR ALONE — it is a display fact and not a window's, so it cannot
+// `mgr` is the WinMgr, for the dpr alone — it is a display fact and not a window's, so it cannot
 // come off `win`. The caller has already resolved `win` through `winOf`, which returns null when
 // `ctx.wins()` does, so `mgr` is non-null wherever this runs.
 function winLines(win, slot, mgr) {
@@ -1048,11 +1059,11 @@ function winLines(win, slot, mgr) {
 
 and the one call site (`:245`) becomes `content: winLines(win, slot, ctx.wins())`.
 
-`surface:` and `client:` are device px and MUST be labelled so in the docstring; `box:` above them is
-CSS px, and two unlabelled integers in two units in one file is the defect this milestone is about.
-The kernel already holds `win.surface = { w, h }` (`src/kernel/wins.mjs:1049`) and printed none of it.
-`mgr.dpr` is the field §4.2's `setDpr` introduces; there is no `dpr` on `WinMgr` today, only
-`dprSq` (`src/kernel/wins.mjs:545`), which is why that edit lands before this one.
+`surface:` and `client:` are device px and MUST be labelled so in the docstring; `box:` above them
+is CSS px, and two unlabelled integers in two units in one file is the defect this milestone is
+about. The kernel already holds `win.surface = { w, h }` (`src/kernel/wins.mjs:1049`) and printed
+none of it. `mgr.dpr` is the field §4.2's `setDpr` introduces; there is no `dpr` on `WinMgr` today,
+only `dprSq` (`src/kernel/wins.mjs:545`), which is why that edit lands before this one.
 
 ### 4.4 `src/wm/surface.mjs` — the sizing moves HERE, not into the skin
 
@@ -1094,14 +1105,14 @@ rather than a source edit.
 
 Record the placement as **M16's extent contract**, unnumbered — `D40` is the writable-copy
 decision — since it departs from `src/wm/window.mjs`'s standing rule
-that the frame "names nothing about how it looks". Extent is not look; the departure is recorded where
-a reader meets it.
+that the frame "names nothing about how it looks". Extent is not look; the departure is recorded
+where a reader meets it.
 
 ### 4.5 `src/wm/winhost.mjs`
 
 **A2d — the re-surface must not steal focus.** `#surface` ends with `entry.surface.el.focus()`
-(`:525`), on every `win-surface` including the resize branch that just destroyed the previous canvas.
-Capture the state before the destroy at `:503`:
+(`:525`), on every `win-surface` including the resize branch that just destroyed the previous
+canvas. Capture the state before the destroy at `:503`:
 
 ```js
     const resurface = !!entry.surface;
@@ -1118,7 +1129,7 @@ listener at `:562` and matching the three existing `preventDefault` sites
 (`src/wm/window.mjs:280`, `src/wm/desktop.mjs:174`, `src/wm/taskbar.mjs:347`):
 
 ```js
-    /* M16. A FOREIGN MENU DRAWN OVER THE OPERATING SYSTEM is the clearest breach available, and
+    /* M16. A foreign menu drawn over the operating system is the clearest breach available, and
      * `#wirePointer` wired pointerdown/move/up/cancel/keydown/focus/blur and not this one. The
      * menu a process raises is M20; this only stops the host's. */
     el.addEventListener("contextmenu", (e) => {
@@ -1127,10 +1138,10 @@ listener at `:562` and matching the three existing `preventDefault` sites
     });
 ```
 
-**`#report` sends the measured client box, and it has SEVEN call sites.** `#report(entry)` is defined
-at `:667` and called from `:277`, `:433`, `:446`, `:447`, `:653`, `:778` and `:813` — so adding two
-fields to its `win-geom` post covers every route a geometry already travels, which is the reason to
-put them there rather than in a new message:
+**`#report` sends the measured client box, and it has SEVEN call sites.** `#report(entry)` is
+defined at `:667` and called from `:277`, `:433`, `:446`, `:447`, `:653`, `:778` and `:813` — so
+adding two fields to its `win-geom` post covers every route a geometry already travels, which is the
+reason to put them there rather than in a new message:
 
 ```js
     const dpr = window.devicePixelRatio || 1;
@@ -1207,8 +1218,8 @@ export function resurface(env, fd, ev) {
 }
 ```
 
-A refusal MUST be surfaced by the caller and not swallowed: `-ENOMEM` from the budget is a ceiling, not
-a transient (`src/kernel/wins.mjs:1041-1046`), so a program that retried would retry for ever.
+A refusal MUST be surfaced by the caller and not swallowed: `-ENOMEM` from the budget is a ceiling,
+not a transient (`src/kernel/wins.mjs:1041-1046`), so a program that retried would retry for ever.
 
 ### 4.8 `src/bin/files.mjs` — and the unit conversion, in ONE place
 
@@ -1223,14 +1234,14 @@ conversion happens **once**, at the boundary:
       if (!CONTROL_FROZEN_SURFACE) { relayout(got.w / got.dpr, got.h / got.dpr, got.dpr); }
 ```
 
-`relayout(wCss, hCss, dpr)` recomputes `SURFACE_W = wCss`, `NAME_X`, `TYPE_RIGHT`, the live `S = dpr`,
-and `MAX_ROWS = Math.max(1, Math.floor((hCss - HEAD_H - PAD * 2 + ROW_GAP) / (ROW_H + ROW_GAP)))` —
-the inverse of the height arithmetic at `:229-230`, written once in one direction and read in both,
-which is what `rowAt`/`rowY` already do for a row's y.
+`relayout(wCss, hCss, dpr)` recomputes `SURFACE_W = wCss`, `NAME_X`, `TYPE_RIGHT`, the live `S =
+dpr`, and `MAX_ROWS = Math.max(1, Math.floor((hCss - HEAD_H - PAD * 2 + ROW_GAP) / (ROW_H +
+ROW_GAP)))` — the inverse of the height arithmetic at `:229-230`, written once in one direction and
+read in both, which is what `rowAt`/`rowY` already do for a row's y.
 
-**Every drawing coordinate is multiplied by `S` on the way into the display list, and nowhere else.**
-A per-constant scaling is how two of them come to disagree. A text op's `size` is multiplied too —
-`a2` is surface px (`src/wm/surface.mjs:119`).
+**Every drawing coordinate is multiplied by `S` on the way into the display list, and nowhere
+else.** A per-constant scaling is how two of them come to disagree. A text op's `size` is multiplied
+too — `a2` is surface px (`src/wm/surface.mjs:119`).
 
 **And `rowAt` MUST divide by `S`.** `pointerAt` returns **surface** pixels (constraint 223), and
 `S` is what converts between the program's CSS-px layout and its surface. Surface px are not device
@@ -1245,14 +1256,14 @@ display is wrong. The moment the surface becomes the real client box in device p
 `rowAt(at.y)` lands two rows off at dpr 2. This is the same unit error on the input side and it is
 invisible until the output side is fixed.
 
-`FILES_METRICS` (the export at `:71`, read by `www/m10.html` and `bench/m10-data/shell.py`) gains the
-live width **and the dpr**, so the two outside readers follow a resize instead of drifting; that is
-the single-source row CLAUDE.md already names, with its consequence spelled out — a drift there
-arrives as the WRONG FILE being dragged.
+`FILES_METRICS` (the export at `:71`, read by `www/m10.html` and `bench/m10-data/shell.py`) gains
+the live width **and the dpr**, so the two outside readers follow a resize instead of drifting; that
+is the single-source row CLAUDE.md already names, with its consequence spelled out — a drift there
+arrives as the wrong file being dragged.
 
 `src/bin/files.mjs:20-24`'s header comment — "THE ROWS HAVE NO LABELS AND THAT IS NOT AN OVERSIGHT …
-there is no text op" — is false since M15 and goes with this row: a stale comment in the file R7, R20
-and A8 all edit is a reader's first wrong turn.
+there is no text op" — is false since M15 and goes with this row: a stale comment in the file R7,
+R20 and A8 all edit is a reader's first wrong turn.
 
 The branch at `:439` splits:
 
@@ -1295,13 +1306,15 @@ already had rather than discarding — so it is an edit and not a new branch.
 `scripts/check_pages.py` — a `const` shadowing a binding fifty lines up cost `--only m14` **420
 seconds** to report as BROKEN, and the page gate names the line in about a second.
 
-It reads `no_surface_fill`, `frozen_surface`, `css_px_surface`, `report_on_release` and `ev_b_pointer`
-from `location.search` and passes them to `setSurfaceControls`, the program's argv, the program's
-argv, `setHostControls` and the program's argv respectively, exactly as `www/m13.html:84-98` does.
+It reads `no_surface_fill`, `frozen_surface`, `css_px_surface`, `report_on_release` and
+`ev_b_pointer` from `location.search` and passes them to `setSurfaceControls`, the program's argv,
+the program's argv, `setHostControls` and the program's argv respectively, exactly as
+`www/m13.html:84-98` does.
 
-`check_m16` registers through the one decorator with `M16_LABELS` as its inventory — `min_expectations`
-is `len(labels)` and never written twice — five `NegativeControl` entries with their own `_FAILS`
-tuples and `held_rest(M16_LABELS, ...)`, and a floor in `scripts/check_floors.json`.
+`check_m16` registers through the one decorator with `M16_LABELS` as its inventory —
+`min_expectations` is `len(labels)` and never written twice — five `NegativeControl` entries with
+their own `_FAILS` tuples and `held_rest(M16_LABELS, ...)`, and a floor in
+`scripts/check_floors.json`.
 
 `_perform_gesture` gains nothing for the grip: a grip drag is a `drag` gesture whose `from` is the
 grip's measured rect, and `mouse_drag` already exists. **The page measures the grip and the check
@@ -1326,9 +1339,9 @@ run gains a dpr axis: the geometry clauses are asserted under `--force-device-sc
 | M18 | `a == 0` collides with a reader that treats an empty byte array as printable | `grep -rn keyBytesOf src/bin/` and read each caller's length guard. Ten minutes, before the ABI change. |
 | M19 | The published advance table does not match the renderer's real font closely enough to lay out a column | One page that draws all 95 printable ASCII code points at each **declared** size and asserts `measureText` against the table within 0.5 px, in **both** engines and at **both** ratios. Half a day. CLAUDE.md's own finding is the reason: a geometry derived from a measured rect survives a second engine and one derived from a constant does not — M11 and M12 each cost a milestone to that. |
 | M19 | Removing `if (!e.buttons) return;` (`src/wm/winhost.mjs:575`) floods a queue that `push` drops the newest from | Drive 500 buttonless moves and read `/proc`'s `queued:` and `coalesced:` — **not `dropped:`**, which a drained ring never moves. The tail-replacement prediction is `queued:` near the batch count and `coalesced:` near 500. Twenty minutes, and it is also the `no-hover-coalesce` control and the evidence constraint 223's amendment rests on. |
-| M20 | No writable default location is agreed, so every mutating verb is unreachable from the desktop icon | `node -e` over `src/kernel/providerfs.mjs` printing the mount's write mode; then §7.3's decision. The measurement is minutes. What Delete does on a read-only mount is not measurable and is the PRD's §10.1. **CLOSED BY M19a**: the location is `/Users/Default`, a writable copy of the base, and §10.1 is answered by removing the read-only case rather than handling it (D40, constraint 306). |
+| M20 | No writable default location is agreed, so every mutating verb is unreachable from the desktop icon | `node -e` over `src/kernel/providerfs.mjs` printing the mount's write mode; then §7.3's decision. The measurement is minutes. What Delete does on a read-only mount is not measurable and is the PRD's §10.1. **Closed by M19a**: the location is `/Users/Default`, a writable copy of the base, and §10.1 is answered by removing the read-only case rather than handling it (D40, constraint 306). |
 | M21 | A Bin sidecar does not survive a torn journal | `scripts/fsfuzz.py` — 10,000 torn journals in about three seconds, in plain node, because nothing in `src/fs/` touches OPFS. This is the cheapest measurement in the whole plan and it is why `src/fs/` purity is a standing constraint. |
-| M22 | Every Alt+Tab substitute is taken by the host in one of the two engines | `bench/m22-switch/probe.py`: log `keydown` for each candidate chord in Chrome and in Firefox over `scripts/bidi.py`. Two hours. It **prices** the PRD's §10.3; the choice among the free ones stays a human's. **CLOSED, AND THE ASSUMPTION WAS WRONG IN THE SAFE DIRECTION: 14 of 25 candidates are free in BOTH engines**, so the one-engine fallback was not reached and not built. §10.3 is answered by **D41** — Alt+\` forward, Alt+Shift+\` backward, Alt+1..9 direct, with the real accelerator labelled. **Logging `keydown` would NOT have been enough**: all 25 are delivered, and only a second run with the listener cancelling nothing tells a free chord from a borrowed one (constraint 312). The two hours became a 25 × 2 × 2 sweep with three scored controls and a reachability gate — because headed Chrome here delivers no key at all, which an ungated probe would have reported as 25 taken chords. |
+| M22 | Every Alt+Tab substitute is taken by the host in one of the two engines | `bench/m22-switch/probe.py`: log `keydown` for each candidate chord in Chrome and in Firefox over `scripts/bidi.py`. Two hours. It **prices** the PRD's §10.3; the choice among the free ones stays a human's. **Closed, and the assumption was wrong in the safe direction: 14 of 25 candidates are free in both engines**, so the one-engine fallback was not reached and not built. §10.3 is answered by **D41** — Alt+\` forward, Alt+Shift+\` backward, Alt+1..9 direct, with the real accelerator labelled. **Logging `keydown` would NOT have been enough**: all 25 are delivered, and only a second run with the listener cancelling nothing tells a free chord from a borrowed one (constraint 312). The two hours became a 25 × 2 × 2 sweep with three scored controls and a reachability gate — because headed Chrome here delivers no key at all, which an ungated probe would have reported as 25 taken chords. |
 | M23 | There is no honest site for a PNG decode: a locked-down realm has none and the kernel is not an image library | Read `src/libos/lockdown.mjs`'s `TARGETS` — the single definition of what a realm loses — and check for `createImageBitmap`. Minutes. If it is stripped, R26 ships for `.rgba` with a named fallback. |
 
 Two cross-cutting risks, each of which has cost a milestone before.
@@ -1403,7 +1416,8 @@ The three that need a human are the PRD's §10.
    by `www/shell.mjs`'s `seedState`. The desktop folder is `${std.sessionDir(env).dir}/Desktop`,
    created by the desktop process rather than by the seed. The session's tree is still the wrong
    home for R24's pins, which is the PRD's §10.2 and stays open.
-4. **A13 does not land**; R32 is served by F5 and a focus-triggered re-read. §6 carries the reason and
+4. **A13 does not land**; R32 is served by F5 and a focus-triggered re-read. §6 carries the reason
+and
    the cost in full.
 5. **The breadcrumb (R28) waits for A8's metric table**, which lands in M19, two rows before M23
    needs it. Reason: CLAUDE.md's own finding — a geometry derived from a constant does not survive a

@@ -114,14 +114,15 @@ one home.
   takes device pixels.** R2's job is to make the two coincide at rest, which is what lets a program
   convert with the dpr alone; it does not merge the units.
 
-The factor between CSS px and device px is the device-pixel ratio, and **a process cannot learn it.**
-The only dpr channel runs page → kernel (`src/wm/winhost.mjs:95` → `src/kernel/kernel.mjs:2033`) and
-the kernel keeps only the square, `this.dprSq = 4` (`src/kernel/wins.mjs:545`). No syscall, no
-`/proc` row and no event carries the ratio. `grep -rn dpr src/` is **not** the evidence for that —
-re-run, it hits a comment at `src/abi.mjs:650` and the `dprobe`/`dround` locals in that file's own
-self-test (`:2082-2091`), and every process imports `src/abi.mjs`. The reproducible form is
-`grep -rn "dprSq\|devicePixelRatio\|win-dpr" src/`: three files, all of them the kernel or the page
-(`src/kernel/wins.mjs`, `src/kernel/kernel.mjs`, `src/wm/winhost.mjs`).
+The factor between CSS px and device px is the device-pixel ratio, and **a process cannot learn
+it.** The only dpr channel runs page → kernel (`src/wm/winhost.mjs:95` →
+`src/kernel/kernel.mjs:2033`) and the kernel keeps only the square, `this.dprSq = 4`
+(`src/kernel/wins.mjs:545`). No syscall, no `/proc` row and no event carries the ratio. `grep -rn
+dpr src/` is **not** the evidence for that — re-run, it hits a comment at `src/abi.mjs:650` and the
+`dprobe`/`dround` locals in that file's own self-test (`:2082-2091`), and every process imports
+`src/abi.mjs`. The reproducible form is `grep -rn "dprSq\|devicePixelRatio\|win-dpr" src/`: three
+files, all of them the kernel or the page (`src/kernel/wins.mjs`, `src/kernel/kernel.mjs`,
+`src/wm/winhost.mjs`).
 
 **Every surfaced program passes a CSS-px constant to `win_surface`, and the reference machine is
 dpr 2.** `files` declares `SURFACE_W = 420` (`src/bin/files.mjs:56`), hands it to `win_create` as
@@ -161,10 +162,11 @@ M11's blur band and M12's budget figure each cost a milestone to the other choic
 **The partition identity stays, and it is NOT universal.**
 `blurRingArea(w,h) + max(0, w - 2·INSET)·max(0, h - CAP_H - INSET) === blurBoxArea(w,h)` holds for
 every `h` **when `w >= 2·WIN_INSET`**, and fails otherwise. It fails for every
-`0 <= w < 2·WIN_INSET` with `h > WIN_CAP_H`, because `blurRingArea`'s `sides` term does not depend on
-width — `2 * WIN_INSET * Math.max(0, height - WIN_CAP_H)` (`src/abi.mjs:1765`) — while the
+`0 <= w < 2·WIN_INSET` with `h > WIN_CAP_H`, because `blurRingArea`'s `sides` term does not depend
+on width — `2 * WIN_INSET * Math.max(0, height - WIN_CAP_H)` (`src/abi.mjs:1765`) — while the
 complement clamps to zero. Measured, with
-`node -e "import('./src/abi.mjs').then(m=>{const c=(w,h)=>Math.max(0,w-2*m.WIN_INSET)*Math.max(0,h-m.WIN_CAP_H-m.WIN_INSET);for(const[w,h]of[[0,100],[6,100],[11,200],[640,440]])console.log(w,h,m.blurRingArea(w,h)+c(w,h),m.blurBoxArea(w,h))})"`:
+`node -e "import('./src/abi.mjs').then(m=>{const
+c=(w,h)=>Math.max(0,w-2*m.WIN_INSET)*Math.max(0,h-m.WIN_CAP_H-m.WIN_INSET);for(const[w,h]of[[0,100],[6,100],[11,200],[640,440]])console.log(w,h,m.blurRingArea(w,h)+c(w,h),m.blurBoxArea(w,h))})"`:
 
 | `w` | `h` | ring + complement | `blurBoxArea` |
 | --- | --- | --- | --- |
@@ -194,8 +196,8 @@ Short, per subsystem, so a reader can tell what works without opening the code.
 
 **The surface.** Kernel-owned, drawn by display list, one renderer (`src/wm/surface.mjs`).
 **Resizing a surface already works on both sides and is reachable by no input.** The kernel
-releases the held area before charging the new one (`src/kernel/wins.mjs:1040`, `:1047`) and the page
-destroys the old canvas and builds a new one (`src/wm/winhost.mjs:503-521`). No program in
+releases the held area before charging the new one (`src/kernel/wins.mjs:1040`, `:1047`) and the
+page destroys the old canvas and builds a new one (`src/wm/winhost.mjs:503-521`). No program in
 `src/bin/` calls `win_surface` twice — the only four call sites are startup code
 (`src/bin/files.mjs:242`, `src/bin/imgview.mjs:105`, `src/bin/paint.mjs:105`,
 `src/bin/top.mjs:179`). Hit-testing survives any CSS scale, because `pointAt`/`clientAt` divide
@@ -233,17 +235,18 @@ and is not a drop target — `WEV_DROP`, `WEV_STATE` and `WEV_ITEM` have no bran
 fall off the end uncounted (`:438-486`).
 
 **The filesystem.** Strong, and not the bottleneck. Every mutation verb a file manager needs already
-has a syscall: `mkdir`, `rmdir`, `unlink`, `rename`, `symlink`, `link`, `chmod` (`src/abi.mjs:106-116`).
-`filestat` already carries size and three nanosecond timestamps (`src/abi.mjs:1191-1194`) and the
-`lstat` `files` already calls returns them. Durability is proven end to end
-(`scripts/check.py` `check_m2`). The gaps are: the dirent carries name, inode and type only
-(`src/abi.mjs:312-313`), so a Details view costs one `stat` per row **including every directory row,
-which pays none today**; every file under `/usr`, `/proc` and `/dev` reports all three timestamps as
-0 (`src/kernel/synth.mjs:125-127`); `utimes` is implemented and journalled (`src/fs/vfs.mjs:702-706`)
-with no syscall number; `realpath` is implemented (`src/fs/vfs.mjs:509`) with no syscall number; the
-libos `statfs` stub sends no path (`src/libos/syscall.mjs:833-834`) so only the root mount's figures
-are reachable; there is no change notification of any kind; there is no trash; `/usr` is `EROFS` and
-its contents are a frozen array in kernel source (`src/kernel/providerfs.mjs:28-99`, `:180`).
+has a syscall: `mkdir`, `rmdir`, `unlink`, `rename`, `symlink`, `link`, `chmod`
+(`src/abi.mjs:106-116`). `filestat` already carries size and three nanosecond timestamps
+(`src/abi.mjs:1191-1194`) and the `lstat` `files` already calls returns them. Durability is proven
+end to end (`scripts/check.py` `check_m2`). The gaps are: the dirent carries name, inode and type
+only (`src/abi.mjs:312-313`), so a Details view costs one `stat` per row **including every directory
+row, which pays none today**; every file under `/usr`, `/proc` and `/dev` reports all three
+timestamps as 0 (`src/kernel/synth.mjs:125-127`); `utimes` is implemented and journalled
+(`src/fs/vfs.mjs:702-706`) with no syscall number; `realpath` is implemented (`src/fs/vfs.mjs:509`)
+with no syscall number; the libos `statfs` stub sends no path (`src/libos/syscall.mjs:833-834`) so
+only the root mount's figures are reachable; there is no change notification of any kind; there is
+no trash; `/usr` is `EROFS` and its contents are a frozen array in kernel source
+(`src/kernel/providerfs.mjs:28-99`, `:180`).
 
 **The shell.** Substantially complete as Windows 7 chrome, and page-side per D39: grouped Superbar
 buttons with the three-way click (`src/wm/taskbar.mjs:378`), a hover thumbnail flyout with a grace
@@ -428,10 +431,10 @@ wheel record it accepts, or a page can tell a program that twenty notches arrive
 window, **cells** for a text one, which are the two units `WEV_POINTER` and `WEV_RESIZE` already use
 (constraint 248). Surface pixels and not device pixels: a wheel delta is a coordinate in the
 process's own backing store, like every other coordinate it reads, and §2 carries why the two are
-not interchangeable. `c` = the pointer position, in surface pixels, packed as two i16. `mods` carries the
-modifier bits plus `WWHEEL_PAGE`, distinguishing a line delta from a page delta. Sign is restored by
-a new `wheelAt(ev)` beside `pointerAt` — `a` and `b` are u32 in the record, and constraint 225 is the
-existing record of what happens when a caller reads a signed coordinate raw.
+not interchangeable. `c` = the pointer position, in surface pixels, packed as two i16. `mods`
+carries the modifier bits plus `WWHEEL_PAGE`, distinguishing a line delta from a page delta. Sign is
+restored by a new `wheelAt(ev)` beside `pointerAt` — `a` and `b` are u32 in the record, and
+constraint 225 is the existing record of what happens when a caller reads a signed coordinate raw.
 
 **The constraint it must respect is constraint 243, the no-`DRAG_OVER` argument, applied again.**
 `WIN_EVENT_CAP` is 256 (`src/abi.mjs:477`) and `push` drops the **newest** record
@@ -516,8 +519,8 @@ translation; it gains a keysym return beside its byte return, and both callers
 
 ### A4 — a click count
 
-`WPTR_CLICK2` and `WPTR_CLICK3` in `mods`, set on the **DOWN** record, sourced from the browser's own
-`event.detail` so the page keeps owning the timing threshold it already owns for its `dblclick`
+`WPTR_CLICK2` and `WPTR_CLICK3` in `mods`, set on the **DOWN** record, sourced from the browser's
+own `event.detail` so the page keeps owning the timing threshold it already owns for its `dblclick`
 listeners (`src/wm/desktop.mjs:173`, `src/wm/window.mjs:285`).
 
 **It MUST NOT go in `c`.** `pointerAt` returns `buttons: ev.c >>> 0` (`src/abi.mjs:1424`), so a
@@ -551,7 +554,7 @@ This reverses constraint 223 — §9.
 `a0..a3` = x, y, w, h, in **surface pixels** — the unit every other display-list coordinate is in
 (§2). `flags` bit 1 = reset to the whole surface.
 
-**PER BATCH, NOT PERSISTENT.** The surface is persistent across batches — `replay` never clears and
+**Per batch, not persistent.** The surface is persistent across batches — `replay` never clears and
 `DL_CLEAR` is an explicit op the process sends (`src/abi.mjs:595`, `src/wm/surface.mjs:81-145`) — so
 a clip left set by batch N would make batch N+1 draw nothing, and the symptom is a window that goes
 blank on its next repaint with no error anywhere. `replay` MUST reset the canvas clip at the top of
@@ -610,8 +613,8 @@ each. The process receives **data**, never a measuring capability — constraint
 ### A9 — a menu a process can raise at a point
 
 One new syscall, `win_menu(fd, x, y, byteregion)` with `x`/`y` in **surface pixels**, reusing
-`encodeWinItems`/`decodeWinItems` verbatim (`src/abi.mjs:1483`, `:1526`) so the item record keeps one
-definition, plus a `WITEM_CONTEXT: 0x40` bit — the seventh.
+`encodeWinItems`/`decodeWinItems` verbatim (`src/abi.mjs:1483`, `:1526`) so the item record keeps
+one definition, plus a `WITEM_CONTEXT: 0x40` bit — the seventh.
 
 **Surface pixels and not device pixels, because the point a program has is the one it was given.**
 A program computes a menu position from the `WEV_POINTER` that asked for it, and that record carries
@@ -659,9 +662,9 @@ the next record starts with. There are two spare bytes at offset 10 today
 (`DE_NLEN: 9`, `DIRENT_HEADER: 12`).
 
 The source matters: `src/kernel/calls.mjs:775-776` routes synth and tmpfs directories through
-`listRel`, a different source from the VFS's `listIno` (`src/fs/vfs.mjs:491-497`) which already holds
-the child inode — so `/usr/bin` needs its own change, and every row there currently reports all
-three timestamps as 0 (`src/kernel/synth.mjs:125-127`).
+`listRel`, a different source from the VFS's `listIno` (`src/fs/vfs.mjs:491-497`) which already
+holds the child inode — so `/usr/bin` needs its own change, and every row there currently reports
+all three timestamps as 0 (`src/kernel/synth.mjs:125-127`).
 
 ### A11 — `utimes` and `realpath`
 
@@ -751,8 +754,8 @@ live-looking-button defect M11 already recorded.
 - **Handing a file to a host application.** There is no such channel.
 - **Several Windows 7 accelerators.** A page cannot intercept Ctrl+Shift+Esc or Win+L; the Win key
   is consumed by the host window manager on Windows and Linux; Alt+F4 closes the browser; Alt alone
-  focuses Firefox's menu bar. Alt+Tab, F2, F5 (with `preventDefault`), Delete and the Ctrl chords are
-  reachable. Hence A14.
+  focuses Firefox's menu bar. Alt+Tab, F2, F5 (with `preventDefault`), Delete and the Ctrl chords
+  are reachable. Hence A14.
 - **A per-process memory figure.** `performance.measureUserAgentSpecificMemory` is per agent
   cluster, so it reports one number for every Worker together; attributing it to whichever process
   asked is worse than nothing. Already recorded in `MILESTONES.md`.
@@ -822,13 +825,14 @@ Two constraints say the opposite of a requirement here. Each amendment is a **de
 milestone that earns it (`docs/PLAN-SHELL.md` M17 and M19), and neither is written before the
 evidence exists.
 
-- **223** — "A POINTER EVENT IS A WINDOW EVENT, IN SURFACE PIXELS, AND A HOVER IS NOT SENT", on the
+- **223** — a pointer event is a window event, in surface pixels, and a hover is not sent, on the
   argument that "a second of hovering would overflow a queue the process is being asked to drain".
   R11 and A5 reverse it, and the constraint's own last sentence licenses that: "A program that needs
   hover can ask for it when there is a program that needs hover." The evidence the amendment rests
   on is the tail-replacement coalescing and the measured `queued:`/`coalesced:` figures after a
   500-move stream — not the reversal itself, and not an argument.
-- **294** — "A LIST VIEW WITH NO WHEEL EVENT MUST STATE ITS OVERFLOW, NOT GROW", on the premise that
+- **294** — a list view with no wheel event must state its overflow and not grow, on the premise
+  that
   "the window ABI delivers `WPTR_DOWN`, `WPTR_UP` and `WPTR_MOVE` and no wheel, so a scrollbar would
   be a control the program cannot receive input for". R3 removes the premise. The amendment records
   that the cap was correct for the ABI as it stood and names the driven-wheel check as what replaced
@@ -843,7 +847,8 @@ Three need a human, and no measurement decides them.
 1. **What Delete does on a read-only mount.** Constraint 28's honest degraded mount means a volume
    can be mounted `EROFS` after a bad superblock. Refusing by name is the safe default; greying the
    verb is the Windows 7 behaviour. R14 and R15 both ride on the answer.
-2. **Where persisted shell configuration lives.** R24's pin list and R27's per-folder view state need
+2. **Where persisted shell configuration lives.** R24's pin list and R27's per-folder view state
+need
    a durable home and a format. `/desktop` on the root volume exists (`src/bin/desktop.mjs:36`) and
    is user data, not configuration; there is no `/etc`, and creating one introduces this system's
    first persisted configuration format.

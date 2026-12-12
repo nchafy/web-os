@@ -5,8 +5,8 @@ narrative version; this is the lookup.
 
 ## Operating system terms
 
-**ABI** — Application Binary Interface. The enumerated list of syscalls, their arguments, their
-returns and their errors. Here: `ABI.md`, 68 calls.
+**ABI** — Application Binary Interface. The enumerated list of syscalls, their arguments, returns
+and errors. Here: `ABI.md` — 75 specified, 65 realised.
 
 **agent cluster** — a set of threads that may share memory. Every dedicated Worker joins the cluster
 of whatever created it, so all workers descended from one window can share a `SharedArrayBuffer`. A
@@ -55,7 +55,7 @@ when the UI is wedged.
 never reused here, so a stale pid is an error rather than a different process.
 
 **pipe** — a one-way channel where one process's output is another's input. Every byte crosses the
-kernel: a direct worker-to-worker ring would be faster, but then nothing could wake a blocked reader
+kernel: a direct worker-to-worker ring would be faster, but nothing could then wake a blocked reader
 when the writer is killed.
 
 **preemption** — the kernel interrupting a running program to give someone else a turn. Not possible
@@ -75,11 +75,11 @@ be refused. Delivered here through a reserved `SharedArrayBuffer` word, because 
 **spawn** — create a new process from a program. Used instead of `fork`, which is not implementable
 here. Nothing is inherited; fds pass through an explicit action list. `ABI.md` §2–3.
 
-**superblock** — the small record at a known location describing the whole filesystem. Cannot be
-read, cannot find anything. Stored twice, alternating, with a CRC.
+**superblock** — the small record at a known location describing the whole filesystem. Unreadable,
+nothing in the filesystem can be found. Stored twice, alternating, with a CRC.
 
-**syscall** — how a process asks the kernel for something, and the only way it can. Here:
-`postMessage` out, park on a futex, kernel replies. 14–16 µs measured.
+**syscall** — a process's only route to the kernel. Here: `postMessage` out, park on a futex,
+kernel replies. 14–16 µs measured.
 
 **VFS** — virtual filesystem. The layer presenting many backing stores as one namespace with one
 set of operations.
@@ -112,8 +112,10 @@ terminable. A process is one. So is the kernel.
 access via `createSyncAccessHandle` — but only inside a dedicated Worker, and that call costs
 495 µs, 100× a syscall. Has no mode bits, no uid/gid, no symlinks, and no settable mtime.
 
-**`OffscreenCanvas`** — a canvas transferable to a Worker. A process's window surface. The reason
-the window ABI is calls rather than a device file: a file write cannot transfer a handle.
+**`OffscreenCanvas`** — a canvas transferable to a Worker. Measured unable to reach a spinning or
+parked process, so a window surface is kernel-owned instead and a process draws by display list
+(constraint 219). Still the reason the window ABI is calls rather than a device file: a file write
+cannot transfer a handle.
 
 **realm** — one JavaScript global environment. All scripts in one realm see each other's globals.
 The page is one realm; each Worker is another.
@@ -125,7 +127,7 @@ single agent cluster.
 identity do not survive it, so nothing clever can be passed to a process.
 
 **transferable** — an object whose ownership moves across a message boundary rather than being
-copied. `OffscreenCanvas` and `MessagePort` are transferable.
+copied. `OffscreenCanvas` and `MessagePort` are both.
 
 ## Project terms
 
@@ -150,7 +152,7 @@ two processes reading one object cannot be shown different bytes. Constraint 242
 **libos** — `src/libos/`, the code that runs *inside* a process: the synchronous syscall stubs and
 the realm lockdown. The trust boundary in file form.
 
-**negative control** — a deliberate break that must make a check fail. A check that reports success
+**negative control** — a deliberate break that MUST make a check fail. A check reporting success
 without one has not been shown capable of failing.
 
 **`--prove-failure`** — the harness mode that inverts the assertion of every check in an

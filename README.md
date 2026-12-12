@@ -23,12 +23,12 @@ process read it.
 `www/m14.html` and `www/m17.html` all import it, so a program that lands lands once.
 
 The preflight checks seven capabilities the kernel needs and refuses with the name of the missing
-one rather than a blank page. `scripts/serve.py --no-isolation` makes it fail on purpose.
+one rather than a blank page. `scripts/serve.py --no-isolation` fails it on purpose.
 
 The proof pages at `www/m0.html` through `www/m25.html` are the harness's to open, not a reader's.
 A proof stages its own windows and then blocks waiting for a driver, so a person who opens one gets
-fixture windows and a thrown `nothing performed the … gesture`. Each proof page says so in a banner
-when nothing drives it. The landing page carries no proofs and reads no query string.
+fixture windows and a thrown `nothing performed the … gesture`; each page says so in a banner when
+nothing drives it. The landing page carries no proofs and reads no query string.
 
 ## Read in this order
 
@@ -59,14 +59,14 @@ in the kernel handler it returns `KILL` at **29,673 µs**. `docs/CONSTRAINTS.md`
 
 That one mechanism is what daedalOS, OS.js, win32.run and RipenOS lack, and building it forces a
 process table, fd tables, pipes, credentials, and a kill that kills. Running real Linux in a tab
-(v86, CheerpX) answers a different question: it gives a real kernel as a black box behind a serial
-cable, where the host cannot see guest processes or route a window to a guest pid.
+(v86, CheerpX) answers a different question: a real kernel as a black box behind a serial cable,
+where the host cannot see guest processes or route a window to a guest pid.
 
 ## Where the numbers come from
 
 Every measurement in `docs/CONSTRAINTS.md` and `docs/research/gap-04.md` was taken on Chrome
 157.0.8103.38 headless, macOS 26.7.2, Apple M2 Pro, 120 Hz, dpr 2, by a harness that asserts
-`crossOriginIsolated === true` before timing anything and aborts rather than report figures from a
+`crossOriginIsolated === true` before timing anything and aborts rather than report a figure from a
 non-isolated context. Each row names the script that produced it.
 
 Published figures from elsewhere are labelled as such. Claims that could not be verified live in
@@ -102,7 +102,7 @@ error is recorded with its correction in `docs/CONSTRAINTS.md` constraint 49 and
   covered those clauses while a reader twice reported being unable to open anything
   (constraints 289-292). `scripts/bidi.py` is what makes it possible: Firefox 156 speaks WebDriver
   BiDi.
-- **The landing page gets the same question**, because it is the one URL a reader opens.
+- **The landing page gets the same question**, being the one URL a reader opens.
   `bench/shell-landing/firefox-landing.py` double-clicks each icon it found, watches the window
   count climb, hit-tests every icon's own click point afterwards, and launches the first
   "(in a terminal)" row read out of the menu rather than named in the script. Every clause comes
@@ -141,7 +141,7 @@ What remains undrawn in code is option D, the learning mode. Its intended shape 
 
 A Chromium-based browser, and Python for the tooling — stdlib only, except `websocket-client` for
 the CDP harnesses. Verified on Python 3.8.19 and Chrome 157 on macOS 26.7.2. No build step, no
-framework, and no dependencies in the shipped code.
+framework, no dependencies in the shipped code.
 
 ```sh
 python3 -m venv .venv && .venv/bin/pip install websocket-client
