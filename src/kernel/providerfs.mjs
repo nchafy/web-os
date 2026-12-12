@@ -88,13 +88,39 @@ export const USR_ENTRIES = Object.freeze([
   /* `doc/`: WHERE A PROGRAM'S KEYS ARE WRITTEN DOWN, as files a reader can open.
    *
    * `std.DOC_DIR`/`docPathFor` IS THE OTHER SIDE OF THESE PATHS, and the two cannot be one constant
-   * for `HOME_DIR`'s reason: a process may not import kernel code. `check_landing` pairs the sets —
-   * every `doc/*` row here against every `/usr/bin` program whose source calls `docPathFor` — so a
-   * row with no caller, or a caller with no row, says which program is missing which half. */
+   * for `HOME_DIR`'s reason: a process may not import kernel code. A ROW HERE IS WHAT INSTALLS A
+   * PAGE and `bin/man` is what finds it, so a `.txt` in `src/doc/` with no row below is a page
+   * `man` reports as ENOENT however finished it is. `check_landing` pairs these rows against
+   * `src/doc/` in both directions and against the `bin/` rows above: a page nobody can reach, and
+   * a page about no program, are both otherwise silent. */
+  Object.freeze({ name: "doc/cat.txt", path: "src/doc/cat.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/clip.txt", path: "src/doc/clip.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/cp.txt", path: "src/doc/cp.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/df.txt", path: "src/doc/df.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/echo.txt", path: "src/doc/echo.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/editor.txt", path: "src/doc/editor.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/files.txt", path: "src/doc/files.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/grep.txt", path: "src/doc/grep.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/head.txt", path: "src/doc/head.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/kill.txt", path: "src/doc/kill.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/ls.txt", path: "src/doc/ls.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/man.txt", path: "src/doc/man.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/mkdir.txt", path: "src/doc/mkdir.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/mv.txt", path: "src/doc/mv.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/ps.txt", path: "src/doc/ps.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/pwd.txt", path: "src/doc/pwd.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/rm.txt", path: "src/doc/rm.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/rmdir.txt", path: "src/doc/rmdir.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/sleep.txt", path: "src/doc/sleep.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/sort.txt", path: "src/doc/sort.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/stat.txt", path: "src/doc/stat.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/tail.txt", path: "src/doc/tail.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/taskmgr.txt", path: "src/doc/taskmgr.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/touch.txt", path: "src/doc/touch.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/true.txt", path: "src/doc/true.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/uniq.txt", path: "src/doc/uniq.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/wc.txt", path: "src/doc/wc.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/yes.txt", path: "src/doc/yes.txt", mode: DATA_MODE }),
   /* `icons/`: THE ARTWORK, AND IT IS WHY A DESKTOP ICON IS A PICTURE RATHER THAN A RECTANGLE.
    *
    * A process draws by sending a display list and the display list has no path op, so

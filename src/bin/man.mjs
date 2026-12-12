@@ -54,7 +54,15 @@ function titleOf(text) {
   return at < 0 ? first : first.slice(at + TITLE_SEP.length).trim();
 }
 
-/** `-k`: the pages whose name or description matches `pattern`, case-insensitively. */
+/**
+ * `-k`: the pages whose name or description matches `pattern`, case-insensitively.
+ *
+ * A PAGE THAT CANNOT BE READ IS STILL LISTED, by its name, with the errno where its description
+ * would be. Skipping it would make an installed page invisible to the one command that searches
+ * for pages — so a reader looking for `clip` would be told "nothing appropriate" about a page that
+ * is mounted and right there, which is the swallowed failure docs/STYLE.md S5 is about. The NAME
+ * comes from the listing and needs no read, so it is still matched; the description cannot be.
+ */
 function apropos(env, pattern) {
   const std = env.std;
   const names = pagesIn(env);
@@ -65,7 +73,12 @@ function apropos(env, pattern) {
   let found = 0;
   for (const name of names) {
     const text = pageText(env, name);
-    if (typeof text !== "string") continue;
+    if (typeof text !== "string") {
+      if (!name.toLowerCase().includes(needle)) continue;
+      std.say(env, `${name}${TITLE_SEP}unreadable (${std.errnoName(text)})\n`);
+      found += 1;
+      continue;
+    }
     const title = titleOf(text);
     if (!name.toLowerCase().includes(needle) && !title.toLowerCase().includes(needle)) continue;
     std.say(env, `${name}${TITLE_SEP}${title}\n`);
