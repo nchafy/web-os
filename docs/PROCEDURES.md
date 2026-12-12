@@ -13,6 +13,38 @@ Read the procedure you need. Do not read this file end to end.
 So a step marked **no gate** is enforced by nothing at all, and a step with a gate is enforced only
 if the command is run. Where a step has no gate, this file says so rather than implying one.
 
+## Where the answer lives
+
+`CLAUDE.md` is loaded into every session automatically. Every other document below is paid for only
+by a session that opens it, so the cheapest way to answer a question is to know which file owns it
+and grep that one.
+
+**Grep these; do not read them end to end.** Each is long enough to crowd out the work.
+
+| The question | Its owner |
+| --- | --- |
+| Is this true? What was the measured number? | `docs/CONSTRAINTS.md` — numbered. Cite the number; never restate the argument |
+| Why this way, and what was rejected? | `docs/DECISIONS.md` — each decision carries its evidence class |
+| Where is the ONE definition of this value? | `CLAUDE.md`, Single sources of truth. A second copy is a defect, not a convenience |
+| What is the signature, the errno, the record layout? | `docs/ABI.md`, and `src/abi.mjs` as the thing it describes |
+| What does this word mean here? | `docs/GLOSSARY.md` — lookup, not prose |
+| What is done, what is next, what proof does it owe? | `MILESTONES.md` |
+| How do I add one of these without breaking a gate? | this file |
+| How is the work done, and what incident earned the rule? | `docs/PRACTICES.md` — numbered, each with its expiry |
+| What has a critic already found here? | `docs/designs/REVIEW-FINDINGS.md` — several are traps walked into once |
+| Where is the raw evidence behind a figure? | `docs/research/` — **append-only**. Correct `docs/CONSTRAINTS.md` and note it; never edit the research to match |
+
+Two rules about the corpus itself, both of which have cost a session real work:
+
+- **A number in a document is not evidence.** Every figure in `docs/CONSTRAINTS.md` names the
+  harness that produced it. Re-run that harness rather than trusting the figure, and if your machine
+  differs, write the new number beside the old one instead of replacing it.
+- **An answer that disagrees with the code is the document's defect, not the code's.** Verify a
+  named file, function or flag still exists before acting on a document that names it. `CLAUDE.md`
+  carries a list of its own known-stale rows for this reason.
+
+---
+
 | I am going to… | Procedure |
 | --- | --- |
 | add a syscall | [1](#1-add-a-syscall) |
