@@ -61,9 +61,25 @@ CODE_EXT = frozenset({".mjs", ".js", ".py", ".sh", ".html"})
 
 #: A file whose subject genuinely is its authors, per S1's **Stale when**. Each row carries its
 #: reason, because an exemption with no reason is a hole nobody can close.
+#: Each row names the rules it is exempt from, never all of them, so an exemption cannot grow
+#: into a file nobody scores. `("*",)` is the whole set and MUST carry a reason that says why.
 EXEMPT = {
-    "LICENSE": "a licence is quoted verbatim and is not this project's prose",
+    "LICENSE": (("*",), "a licence is quoted verbatim and is not this project's prose"),
+    "scripts/check_style.py": (
+        ("S1", "S3"),
+        "the scanner has to spell the pronouns and the shouted runs it hunts for, in `FP_ANY` and "
+        "in `TREE_MUTANTS`. Scoring itself read 18 S1 violations, every one a fixture. S6 still "
+        "applies: nothing about hunting a pronoun needs a long line"),
+    "docs/STYLE.md": (
+        ("S1", "S3"),
+        "S1 has to name the pronouns it bans and S3 has to show a shouted run to ban it. Scoring "
+        "the rule file read 25 S1 violations, every one a citation of the rule. S6 still applies"),
 }
+
+
+def exempt_from(path: str, rule: str) -> bool:
+    row = EXEMPT.get(path)
+    return bool(row) and (rule in row[0] or "*" in row[0])
 
 LINE_COMMENT = {".mjs": "//", ".js": "//", ".py": "#", ".sh": "#"}
 STRING_RE = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"|`(?:[^`\\]|\\.)*`")
@@ -146,19 +162,24 @@ def scan(paths: list[str] | None = None) -> dict[str, list[tuple[str, int, str]]
     for p in paths if paths is not None else tracked():
         name = p.rsplit("/", 1)[-1]
         ext = p[p.rfind("."):] if "." in name else ""
-        if p in EXEMPT or (ext not in PROSE_EXT | CODE_EXT and name not in ("LICENSE",)):
+        if ext not in PROSE_EXT | CODE_EXT and name not in ("LICENSE",):
             continue
         try:
             text = (REPO / p).read_text(encoding="utf-8", errors="replace")
         except (IsADirectoryError, FileNotFoundError, OSError):
             continue
-        for lineno, frag in prose_lines(p, text):
-            for m in FP_CASED.findall(frag) + FP_ANY.findall(frag):
-                found["S1"].append((p, lineno, m))
-            for run in shouted(frag):
-                found["S3"].append((p, lineno, run))
-        for lineno in overlong(p, text):
-            found["S6"].append((p, lineno, "%d columns" % len(text.splitlines()[lineno - 1])))
+        want1, want3 = not exempt_from(p, "S1"), not exempt_from(p, "S3")
+        if want1 or want3:
+            for lineno, frag in prose_lines(p, text):
+                if want1:
+                    for m in FP_CASED.findall(frag) + FP_ANY.findall(frag):
+                        found["S1"].append((p, lineno, m))
+                if want3:
+                    for run in shouted(frag):
+                        found["S3"].append((p, lineno, run))
+        if not exempt_from(p, "S6"):
+            for lineno in overlong(p, text):
+                found["S6"].append((p, lineno, "%d columns" % len(text.splitlines()[lineno - 1])))
     return found
 
 
@@ -236,6 +257,15 @@ def lint_doc(text: str) -> list[str]:
             problems.append(
                 "%s is scored against the tree by this script but has no rule in docs/STYLE.md"
                 % scored)
+
+    # A rule number cited in the prose MUST resolve. The first draft of this file cited S7 in
+    # §Two departures while defining S1 through S6 only, and nothing caught it.
+    cited = {int(n) for n in re.findall(r"\bS(\d+)\b", RULE_RE.sub("", text))}
+    for n in sorted(cited - set(seen)):
+        if ("S%d" % n) not in retired_text:
+            problems.append(
+                "S%d is cited in the prose but no such rule is defined or retired. A dangling "
+                "rule number sends a reader looking for an obligation that is not there" % n)
     return problems
 
 
@@ -271,12 +301,14 @@ DOC_MUTANTS = (
      "\n## S1 — a second rule claiming a taken number\n\nSomething MUST happen.\n\n"
      "**Why:** `src/nothing.mjs`, 2026-01-01.\n\n**Stale when:** never.\n\n"
      "**Added:** 2026-01-01.\n"),
+    ("a citation of a rule that does not exist",
+     "\nA reader following S91 finds nothing, because there is no S91.\n"),
 )
 
 #: Prose mutants, scanned in memory. Each is one rule's violation and MUST be scored to it.
 TREE_MUTANTS = (
     ("S1", "a first-person sentence",
-     "doc.md", "We decided the kernel would run in a Worker, because I measured the main thread.\n"),
+     "doc.md", "We put the kernel in a Worker, because I measured the main thread.\n"),
     ("S1", "a first-person contraction in a comment",
      "mod.mjs", "// We'll reuse our own buffer here.\n"),
     ("S3", "a shouted run",
