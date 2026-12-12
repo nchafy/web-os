@@ -176,11 +176,12 @@ ONLY context a delegate gets, so an error in it is an instruction.
 has a SECOND renderer the brief did not know about — `src/wm/taskbar.mjs:1375-1393` filters it to
 build the start menu's right-hand places column, measured 5 rows with `data-places="5"` — so
 following the brief would have silently emptied it. The same brief named three registered sites
-reading the page-side desktop view when there are MORE: `scripts/check.py:5248` feeds
-`check_m15`'s `icons > 0`. Both defects were the author's and both were found by the delegate.
+reading the page-side desktop view when there are MORE: `check_m15`'s `icons > 0` clause
+(`scripts/check.py:18840`) reads it too. Both defects were the author's, and the delegate found
+both.
 
 This rule's own count drifted: it read "there are four" for one day. The second switchover delegate
-measured a fifth at `scripts/check.py:17952-17953` — `READ_LANDING` does `const view = I.view; const
+measured a fifth at `scripts/check.py:19412` — `READ_LANDING` does `const view = I.view; const
 seen = view.report()`, so `check_landing` reads the page-side view too. Verified at `f140ce2`:
 `git show f140ce2:scripts/check.py | grep -n "view.report()"` names exactly `:5248` and `:17953`.
 A count of call sites MUST be re-grepped and MUST NOT be cited from a file, including this one;

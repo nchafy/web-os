@@ -76,6 +76,67 @@ def discover(root):
     return sorted(found)
 
 
+#: A `path:NNN` citation, and the identifiers the same SENTENCE attributes to it. Resolving the
+#: path and stopping is what let two addresses in `docs/PRACTICES.md` P9 — the rule whose subject
+#: is verifying a brief against the code — drift by 13,500 and 1,460 lines unnoticed.
+ANCHOR = re.compile(r'`((?:docs|scripts|src|bench|www|mockups)/[A-Za-z0-9_./-]+'
+                    r'\.(?:md|py|mjs|html|json|txt)):(\d+)(?:-\d+)?`')
+NAMED = re.compile(r'`(--?[a-z][a-z0-9-]{1,30}|[A-Za-z_][A-Za-z0-9_]{2,40})`')
+
+#: How far a cited line may sit from the identifier it names. Generous on purpose: an edit above a
+#: function moves its address without making the citation wrong, and the defect this catches is a
+#: citation off by thousands of lines, not by twenty.
+ANCHOR_SLACK = 40
+
+#: An identifier, not an English word. `files`, `detail`, `home` and `under` appear in backticks as
+#: prose and match everywhere in a 20,000-line file, so they make the test fire at random. A name
+#: earns a vote only if it is shaped like code: an underscore, or an inner capital.
+CODE_SHAPED = re.compile(r"^--|_|[a-z][A-Z]")
+
+
+def check_anchors(authored, override=None):
+    """Assert a `path:NNN` citation lands near the identifier its own sentence names.
+
+    The window is searched for the identifier's REAL lines rather than scanned for any mention of
+    it, so the test is "is the thing I named here" and not "is the thing I named nearby". An
+    identifier absent from the target entirely is skipped: the sentence is talking about something
+    else, and guessing would make this a prose linter.
+    """
+    bad = []
+    for doc in authored:
+        if not os.path.exists(doc):
+            continue
+        text = (override or {}).get(doc) or open(doc).read()
+        for m in ANCHOR.finditer(text):
+            target, cited = m.group(1), int(m.group(2))
+            if not os.path.exists(target) or 'webxp/' in target:
+                continue
+            # The SAME SENTENCE only. A wider window reads a neighbour's identifiers and reports
+            # the citation for a claim it was never making — measured, 14 of 23 anchors flagged
+            # with a 300-character window, most of them the window's fault.
+            lo = max(text.rfind('.', 0, m.start()), text.rfind('\n\n', 0, m.start()))
+            hi = text.find('.', m.end())
+            names = set(NAMED.findall(text[lo + 1:hi if hi > 0 else len(text)]))
+            lines = open(target, errors='replace').read().splitlines()
+            # A sentence may name several identifiers and cite ONE line. The citation is right if
+            # ANY of them is there, so a miss is only a miss when every candidate is far away.
+            # Failing on the first absent name reported 5 anchors, 4 of them correct citations
+            # whose sentence happened to mention a second symbol from elsewhere in the file.
+            candidates = [n for n in sorted(names) if CODE_SHAPED.search(n)]
+            found = {}
+            for name in candidates:
+                at = [i + 1 for i, line in enumerate(lines) if name in line]
+                if at:
+                    found[name] = at
+            if found and not any(abs(n - cited) <= ANCHOR_SLACK
+                                 for at in found.values() for n in at):
+                name, at = min(found.items(),
+                               key=lambda kv: min(abs(n - cited) for n in kv[1]))
+                bad.append((doc, f"{target}:{cited}", name,
+                            min(at, key=lambda n: abs(n - cited))))
+    return bad
+
+
 def guard_exclusions(router_text, excluded):
     """Refuse an exclusion whose premise has stopped holding.
 
@@ -131,6 +192,7 @@ def main() -> int:
     unguarded = [d for d in discover(root)
                  if d not in AUTHORED and d not in NOT_AUTHORED]
     stale = guard_exclusions(open(ROUTER).read(), NOT_AUTHORED)
+    drifted = check_anchors(AUTHORED)
 
     for doc in missing_docs:
         print(f"  MISSING DOC  {doc}")
@@ -140,8 +202,11 @@ def main() -> int:
         print(f"  UNGUARDED    {doc} is authored prose and no gate reads it")
     for doc in stale:
         print(f"  STALE EXCUSE {doc} is excluded for not being in {ROUTER}, which now names it")
+    for doc, where, name, near in drifted:
+        print(f"  DRIFTED      {doc} -> {where} names `{name}`, which is at :{near}")
 
     print(f"checked {checked} path references across {len(AUTHORED)} authored docs")
+    print(f"line anchors verified against the identifier each names")
     if OWED:
         print("owed (referenced on purpose, not built yet): " + ", ".join(sorted(OWED)))
     for doc, why in sorted(NOT_AUTHORED.items()):
@@ -151,9 +216,10 @@ def main() -> int:
         here = os.path.isdir(os.path.join(parent, 'webxp'))
         state = 'present' if here else 'NOT CLONED — see CLAUDE.md, Path conventions'
         print(f"sibling repo refs: {len(sibling)} into ../webxp ({state})")
-    if broken or missing_docs or unguarded or stale:
+    if broken or missing_docs or unguarded or stale or drifted:
         print(f"FAIL: {len(broken)} broken, {len(missing_docs)} missing, "
-              f"{len(unguarded)} unguarded, {len(stale)} stale excuse(s)")
+              f"{len(unguarded)} unguarded, {len(stale)} stale excuse(s), "
+              f"{len(drifted)} drifted anchor(s)")
         return 1
     print("ok")
     return 0
@@ -169,6 +235,7 @@ MUTANTS = [
     ('a doc listed in AUTHORED that is not on disk', 'MISSING DOC', None),
     ('an authored doc that no gate reads', 'UNGUARDED', None),
     ('an exclusion whose premise has stopped holding', 'STALE EXCUSE', None),
+    ('a line anchor that no longer points at what it names', 'DRIFTED', None),
 ]
 
 
@@ -209,6 +276,18 @@ def prove_failure(root):
     print(f"  {'ok  ' if ok else 'MISS'}  {MUTANTS[3][0]} -> {MUTANTS[3][1]} ({stale})")
     if not ok:
         missed.append(MUTANTS[3][0])
+
+    # Move a REAL anchor and assert the report names that anchor, not merely some anchor. The
+    # mutant walks the citation 5,000 lines off rather than inventing one, so it exercises the same
+    # path a stale address takes: the identifier is still in the file, just nowhere near.
+    victim, want = 'docs/DECISIONS.md', 'src/bin/files.mjs:487'
+    moved = open(victim).read().replace('`' + want + '`', '`src/bin/files.mjs:5487`')
+    drift = check_anchors([victim], {victim: moved})
+    ok = any(w == 'src/bin/files.mjs:5487' for _, w, _, _ in drift)
+    print(f"  {'ok  ' if ok else 'MISS'}  {MUTANTS[4][0]} -> {MUTANTS[4][1]} "
+          f"({[w for _, w, _, _ in drift]})")
+    if not ok:
+        missed.append(MUTANTS[4][0])
 
     if missed:
         print(f"PROOF FAILED: {len(missed)} of {len(MUTANTS)} mutants went undetected")
