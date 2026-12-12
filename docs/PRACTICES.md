@@ -177,11 +177,11 @@ has a SECOND renderer the brief did not know about — `src/wm/taskbar.mjs:1375-
 build the start menu's right-hand places column, measured 5 rows with `data-places="5"` — so
 following the brief would have silently emptied it. The same brief named three registered sites
 reading the page-side desktop view when there are MORE: `check_m15`'s `icons > 0` clause
-(`scripts/check.py:18840`) reads it too. Both defects were the author's, and the delegate found
+(`scripts/check.py:18886`) reads it too. Both defects were the author's, and the delegate found
 both.
 
 This rule's own count drifted: it read "there are four" for one day. The second switchover delegate
-measured a fifth at `scripts/check.py:19412` — `READ_LANDING` does `const view = I.view; const
+measured a fifth at `scripts/check.py:19491` — `READ_LANDING` does `const view = I.view; const
 seen = view.report()`, so `check_landing` reads the page-side view too. Verified at `f140ce2`:
 `git show f140ce2:scripts/check.py | grep -n "view.report()"` names exactly `:5248` and `:17953`.
 A count of call sites MUST be re-grepped and MUST NOT be cited from a file, including this one;

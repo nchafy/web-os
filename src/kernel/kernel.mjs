@@ -64,7 +64,7 @@ let OPFS_ROOT = null;
 let opfsWhy = "";
 /** Whether this boot is on the RAMDISK rather than on OPFS, and the refusal that put it there.
  *  Published in the boot report so a check can tell the two devices apart; nothing renders it
- *  (`src/kernel/ramdisk.mjs`, constraint 360). */
+ *  (`src/kernel/ramdisk.mjs`, constraint 363). */
 let ramMode = false;
 let ramWhy = "";
 let IO = null;
@@ -1046,7 +1046,7 @@ function fsState() {
     quota: QUOTA ? { usage: QUOTA.usage, quota: QUOTA.quota } : null,
     /* WHICH DEVICE THIS SESSION IS ON, and why, as DATA for a check and for nothing else.
      * "ram" means `createSyncAccessHandle` was refused and the boot fell back to
-     * `src/kernel/ramdisk.mjs` (constraint 360), so this volume does not outlive the tab. IT IS
+     * `src/kernel/ramdisk.mjs` (constraint 363), so this volume does not outlive the tab. IT IS
      * NOT RENDERED ANYWHERE: the owner's decision is that persistence is not a requirement, and a
      * reader is not asked to care which device they got. The field exists because a gate must be
      * able to tell a RAM boot from an OPFS one — without it, a regression that put every reader on
@@ -1498,7 +1498,7 @@ async function handle(m) {
        *
        * `createSyncAccessHandle` is a function in every engine this runs in and still answers
        * SecurityError where the origin's storage is session-only — Firefox's "Never remember
-       * history", cookies blocked, or any private window (constraint 360). The presence of the API
+       * history", cookies blocked, or any private window (constraint 363). The presence of the API
        * therefore says nothing and the capability has to be exercised.
        *
        * ON REFUSAL THE BOOT DOES NOT FAIL, IT CHANGES DEVICE. A reader must not have to configure
@@ -1543,12 +1543,12 @@ async function handle(m) {
          * prices the seed per phase, and `check_m2` writes 10,000 files. Neither reads
          * `fsState().store`, and both would be about the ramdisk without saying so. They are not
          * covered here because this is the kernel and not their rig; the gap is recorded against
-         * constraint 361 with those two addresses, and `store` is published so each can gate on
+         * constraint 364 with those two addresses, and `store` is published so each can gate on
          * it. */
         if (cfg.ioInline && ramMode) {
           throw new Error("ioInline is a measurement of the OPFS storage edge and this volume is "
             + `on the ramdisk (${ramWhy}), so the run would price a different device under the `
-            + "name of this one. See constraint 361");
+            + "name of this one. See constraint 364");
         }
         IO = makeInlineIo(ROOT_OF, noteOut);
         ioBooted = await IO.start();
@@ -1586,7 +1586,7 @@ async function handle(m) {
          * not a quantity any API publishes, so the answer is UNKNOWN and not a guess. `statfs`
          * already has that shape — its `|| { usage: counted.bytes, quota: 0 }` fallback — and
          * `src/bin/df.mjs` already draws a zero-block volume as `-` rather than 0% full, with its
-         * own comment saying why. Constraint 361. */
+         * own comment saying why. Constraint 364. */
         STORE.quota = ramMode ? null : QUOTA;
         installStore(STORE);
         mountReport = await STORE.mount();

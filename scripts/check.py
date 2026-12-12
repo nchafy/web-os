@@ -2315,7 +2315,7 @@ def _patch_probe(source: pathlib.Path, needle: str) -> pathlib.Path:
 
 
 #: THE REQUIRED ROW THIS CONTROL BREAKS, AND IT IS `OffscreenCanvas` RATHER THAN `OPFS`.
-#: It was `OPFS` until constraint 361 made that row optional: the kernel now carries a RAM device
+#: It was `OPFS` until constraint 364 made that row optional: the kernel now carries a RAM device
 #: and a browser with no OPFS at all still gets a desktop, so forcing that probe false no longer
 #: turns any verdict and the control would have been satisfied by a page that boots. The comment on
 #: `patched-required` below predicted exactly this world and said to decide which side was right -
@@ -2332,7 +2332,7 @@ _PATCHED_REQUIRED_FAILS = ("OffscreenCanvas state", "verdict flag", "verdict cla
 
 #: www/index.html's optional rows, as PROBES rather than as a count, because there are now three
 #: and each is optional for its own reason: `backdrop-filter` is cosmetic, and `OPFS` and the sync
-#: handle are answered by the kernel's own device (constraint 361). A check that cannot tell an
+#: handle are answered by the kernel's own device (constraint 364). A check that cannot tell an
 #: optional row from a required one is not checking the split, it is checking that ten rows read
 #: 'present'.
 _BACKDROP_PROBE = "() => CSS.supports('backdrop-filter', 'blur(9px)')"
@@ -2342,7 +2342,7 @@ _OPFS_PROBE = "() => typeof navigator?.storage?.getDirectory === 'function'"
 #: are the synchronous probes (www/index.html:40-55); rows 8-10 are the three the page can only
 #: get from a worker, because createSyncAccessHandle exists nowhere else (www/index.html:73-74,
 #: :101-108). THREE ROWS ARE OPTIONAL and each for its own reason: backdrop-filter is cosmetic,
-#: and OPFS and the sync handle are answered by the kernel's own RAM device (constraint 361). The
+#: and OPFS and the sync handle are answered by the kernel's own RAM device (constraint 364). The
 #: page holds the same flag as DATA on the row rather than as a test on its name, for the reason
 #: this tuple exists: two reasons spelled in a predicate is where a third is forgotten.
 #:
@@ -9594,7 +9594,7 @@ CONTROLS: Dict[str, NegativeControl] = {
         fixture=lambda source: _patch_probe(source, _REQUIRED_PROBE),
         # The REASON, not the outcome enum: the patched row must read MISSING and the page's own
         # verdict must flip with it. The row it patches must be one with NO FALLBACK ANYWHERE: the
-        # control was pointed at OPFS and constraint 361 gave that row a kernel-side device, so the
+        # control was pointed at OPFS and constraint 364 gave that row a kernel-side device, so the
         # patched world began booting and the control would have been satisfied by a page that
         # refuses nothing. `held` carries the other half: the row must be PAINTED as missing, in a
         # colour that differs from a present row's, which is what a human actually reads.
@@ -9622,10 +9622,10 @@ CONTROLS: Dict[str, NegativeControl] = {
             held=BOOT_LABELS,
         )},
     ),
-    #: CONSTRAINT 361'S OWN CONTROL, AND IT IS A SECOND OPTIONAL-ROW WORLD RATHER THAN A COPY OF
+    #: CONSTRAINT 364'S OWN CONTROL, AND IT IS A SECOND OPTIONAL-ROW WORLD RATHER THAN A COPY OF
     #: THE ONE ABOVE. `patched-optional` forces a COSMETIC row false; this forces a STORAGE row
     #: false, which is a different claim: the page must proceed on a row whose capability the
-    #: kernel substitutes rather than one the kernel does not want. Before 361 this exact world
+    #: kernel substitutes rather than one the kernel does not want. Before 364 this exact world
     #: was `patched-required` and scored a refusal, so the two controls are each other's history
     #: and keeping both is what makes the change visible as a diff rather than an edited constant.
     #:
@@ -9634,13 +9634,13 @@ CONTROLS: Dict[str, NegativeControl] = {
     #: --control ram-forced` is the partner that asserts it, in the engine the bug was filed from.
     "patched-no-opfs": NegativeControl(
         name="patched-no-opfs",
-        why="a copy of www/ whose OPFS probe is forced false - optional since constraint 361, "
+        why="a copy of www/ whose OPFS probe is forced false - optional since constraint 364, "
             "because the kernel carries a RAM device, so the check must still pass",
         serve_kwargs={},
         fixture=lambda source: _patch_probe(source, _OPFS_PROBE),
         expects={"boot": Expect(
             Outcome.PASS,
-            why="a capability the kernel can substitute must not block the boot (361)",
+            why="a capability the kernel can substitute must not block the boot (364)",
             held=BOOT_LABELS,
         )},
     ),
@@ -12608,9 +12608,9 @@ SHAPE = {"verdict": (str, type(None)), "rows": list, "note": str,
          "OPFS sync handle, which stays 'present' because a sync access handle does not need "
          "cross-origin isolation; MILESTONES.md:54-57 records the same four) and the verdict to "
          "'fail'; --negative patched-required forces OffscreenCanvas false and must turn four "
-         "labels - it was pointed at OPFS until constraint 361 gave that row a kernel-side RAM "
+         "labels - it was pointed at OPFS until constraint 364 gave that row a kernel-side RAM "
          "device and the patched world started booting; --negative patched-optional (cosmetic) "
-         "and --negative patched-no-opfs (substitutable, 361) must still PASS, and they are two "
+         "and --negative patched-no-opfs (substitutable, 364) must still PASS, and they are two "
          "controls because they are two reasons; --negative empty-root must gate before Chrome "
          "is pointed at the page",
 )

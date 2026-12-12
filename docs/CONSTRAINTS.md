@@ -3969,12 +3969,12 @@ are quoted only as ratios at equal area — see 266.
     private browsing — so a reader in that mode has no non-private window to compare against and
     reads the site as broken. Without naming it, the row's bare exception name sends them looking
     for a missing capability they have.
-    **THE REFUSAL IS CORRECT AS A READING AND WAS WRONG AS A VETO — CORRECTED BY CONSTRAINT 361.**
+    **THE REFUSAL IS CORRECT AS A READING AND WAS WRONG AS A VETO — CORRECTED BY CONSTRAINT 364.**
     As first written this clause said the gate must not be softened, on the argument that a
     filesystem needs storage outliving the tab and that constraint 28's rule applies one layer
     down. That argument holds for a volume whose bytes are SUSPECT; it does not hold here, because
     the browser is not offering damaged storage, it is offering none, and the owner's call is that
-    persistence is not a requirement of this product. Constraint 361 carries the device that makes
+    persistence is not a requirement of this product. Constraint 364 carries the device that makes
     the reading survive without the veto. What is unchanged: the row still measures, still prints,
     and is never reported as present when it was refused.
     **THE DIAGNOSIS IS BRANCHED ON THE EXCEPTION NAME AND NOT ATTACHED TO EVERY FAILURE**, because
@@ -3982,8 +3982,8 @@ are quoted only as ratios at equal area — see 266.
     worlds, and a storage-settings paragraph printed under either would be the same mistake this
     constraint is about, inverted.
 
-361. **A BROWSER THAT REFUSES SYNCHRONOUS STORAGE MUST STILL GET A DESKTOP, SO THE KERNEL CARRIES A
-    DEVICE OF ITS OWN AND THE PREFLIGHT ROW STOPS BEING A VETO.** Constraint 360 measured the
+364. **A BROWSER THAT REFUSES SYNCHRONOUS STORAGE MUST STILL GET A DESKTOP, SO THE KERNEL CARRIES A
+    DEVICE OF ITS OWN AND THE PREFLIGHT ROW STOPS BEING A VETO.** Constraint 363 measured the
     refusal and named it; this one says what the system does about it. The owner's instruction:
     *"ideally the website should not require to setup their browser in any special manner"*, and
     then *"persistence is not a requirement"*.
@@ -4003,7 +4003,7 @@ are quoted only as ratios at equal area — see 266.
     exactly the clause that names it.
     **THE CAPABILITY IS EXERCISED AND NEVER INFERRED FROM THE API'S PRESENCE.**
     `createSyncAccessHandle` is a function in every engine this runs in and still answers
-    `SecurityError` in the modes constraint 360 measured, so the kernel creates a probe file at the
+    `SecurityError` in the modes constraint 363 measured, so the kernel creates a probe file at the
     real root, takes a handle, closes it and removes it, once per boot, before the storage edge
     starts. The happy path pays one create plus one handle plus one remove — about 0.6 ms by
     constraints 22 and 24 — which is the price of not finding out by timing out.

@@ -5,7 +5,7 @@
 // and exactly one depended on the reader's own settings: `createSyncAccessHandle` answers
 // `SecurityError` when the origin's storage is session-only, which Firefox's "Never remember
 // history" and "block all cookies" both produce, and a private window produces on its own
-// (constraint 360). That one row refused the boot, so a reader in any of those states met a refusal
+// (constraint 363). That one row refused the boot, so a reader in any of those states met a refusal
 // screen instead of an operating system.
 //
 // THIS IS A DEVICE AND NOT A FILESYSTEM, which is why it is shaped like OPFS and not like a mount.
@@ -260,7 +260,7 @@ export function resetRamRoot() {
  *
  * Asked against the ROOT it is handed, with a throwaway name it removes again, because the capability
  * is not a property of the API's presence: `createSyncAccessHandle` is a function in every engine
- * here and still answers `SecurityError` in the storage modes constraint 360 names.
+ * here and still answers `SecurityError` in the storage modes constraint 363 names.
  *
  * `NoModificationAllowedError` COUNTS AS WORKING AND THAT IS NOT A LENIENCY. It means some other
  * holder has the exclusive lock on the probe name — another tab's kernel — which is only possible

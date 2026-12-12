@@ -8,8 +8,8 @@ STILL GET A DESKTOP?
     python3 bench/shell-landing/firefox-storage-mode.py --control ram-forced
 
 TWO QUESTIONS, AND THE SECOND IS THE ONE THAT MATTERS TO A READER. The first is the diagnosis
-(constraint 360): which browser state produces the reported row. The second is the fix (constraint
-361): the kernel probes the handle itself and falls back to `src/kernel/ramdisk.mjs`, so a mode that
+(constraint 363): which browser state produces the reported row. The second is the fix (constraint
+364): the kernel probes the handle itself and falls back to `src/kernel/ramdisk.mjs`, so a mode that
 refuses storage must still reach `state: done` with real windows — and must reach it ON THE RAMDISK,
 which is a separate clause because a desktop on OPFS would satisfy the first one while proving
 nothing about the fallback.
@@ -104,7 +104,7 @@ STATE = r"""JSON.stringify((() => {
     blocks: by['worker can block'] || null,
     opfs: by['OPFS'] || null,
     missing: rows.filter((x) => x[1] === 'MISSING').map((x) => x[0]),
-    //: EVERY ROW THAT IS NOT `present`, AND `missing` CANNOT STAND IN FOR IT SINCE CONSTRAINT 361.
+    //: EVERY ROW THAT IS NOT `present`, AND `missing` CANNOT STAND IN FOR IT SINCE CONSTRAINT 364.
     //: An optional row renders `absent` and is excluded from `missing`, so a world that refused a
     //: SECOND optional capability would leave `missing` empty and a clause reading it green — the
     //: 'a mode that took several' world this probe exists to separate from the one that was filed.
@@ -127,7 +127,7 @@ def read_state(ff: bidi.Firefox, target: str, timeout: float = 45.0) -> dict:
                 got = {}
         if isinstance(got, dict) and got:
             last = got
-            #: `preflight` IS NO LONGER THE END OF THE LOAD. Constraint 361 made the sync-handle
+            #: `preflight` IS NO LONGER THE END OF THE LOAD. Constraint 364 made the sync-handle
             #: row optional, so the verdict settles and the desktop then stages for seconds after
             #: it — and a read taken at `preflight` would score every mode as having no windows.
             #: TERMINAL AND NOT MERELY NON-EMPTY: `report.state` is initialised to 'starting' by
@@ -251,7 +251,7 @@ CONTROL_TOUCHES = {
 #: What each control is FOR, printed with its run so a reader does not have to infer the subject.
 CONTROL_PROVES = {
     "refuse-page": "the verdict is READ OFF THE PAGE and not inferred from the pref that was set",
-    "ram-forced": "the desktop comes up ON THE RAMDISK, with no browser state involved (361)",
+    "ram-forced": "the desktop comes up ON THE RAMDISK, with no browser state involved (364)",
 }
 
 
@@ -278,7 +278,7 @@ def run_control(name: str, *, headed: bool) -> int:
             % (st.get("missing") or [], st.get("notPresent"), CONTROL_TOUCHES[name])),
         "theBootPROCEEDED": (
             st.get("preflight") == "ok",
-            "dataset.preflight is %r. THE REGRESSION GATE for constraint 361: before it, this "
+            "dataset.preflight is %r. THE REGRESSION GATE for constraint 364: before it, this "
             "same world scored 'fail' and nothing started" % st.get("preflight")),
         "theDesktopCameUpAnyway": (
             st.get("state") == "done" and (st.get("windows") or 0) > 0,
@@ -384,7 +384,7 @@ def main(argv: list[str] | None = None) -> int:
     #: THE READER'S WORLD, AND IT IS ONE ROW AND NOT TEN. A mode that refuses the handle must refuse
     #: EXACTLY that capability: the nine others were present in the report, and a mode that took
     #: several would be a different bug than the one filed.
-    #: `absent` AND NOT `MISSING`, SINCE CONSTRAINT 361. The row still measures and still prints
+    #: `absent` AND NOT `MISSING`, SINCE CONSTRAINT 364. The row still measures and still prints
     #: the exception; what changed is that it no longer vetoes the boot, so the page renders it the
     #: way it renders `backdrop-filter`. A clause left testing `MISSING` would go red over the fix
     #: — and one testing it the other way, `missing == []`, is true of every optional row and
@@ -420,7 +420,7 @@ def main(argv: list[str] | None = None) -> int:
             (st.get("store") or "") == "ram",
             "store=%r storeWhy=%r" % (st.get("store"), st.get("storeWhy")),
         ))
-        #: THE REFUSAL IS STILL RECORDED AS DATA. Constraint 361 forbids mentioning the fallback in
+        #: THE REFUSAL IS STILL RECORDED AS DATA. Constraint 364 forbids mentioning the fallback in
         #: the interface, which is exactly the condition under which a silent fallback becomes
         #: undetectable — so the exception name has to survive somewhere a check can read it.
         clauses.append((

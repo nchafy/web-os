@@ -351,7 +351,7 @@ export function seedState(up, say = () => {}, report = null) {
   }
   /* WHICH DEVICE THE VOLUME IS ON, carried through because this is already the one place the page
    * reads `up.fs` and a second reader of the boot report is a second thing to keep in step. It is
-   * DATA FOR A GATE AND IS NEVER SAID: `say` is the reader's log, and constraint 361 is explicit
+   * DATA FOR A GATE AND IS NEVER SAID: `say` is the reader's log, and constraint 364 is explicit
    * that the fallback is not mentioned in the interface. What asserts on it is
    * `bench/shell-landing/firefox-storage-mode.py`, which needs to tell a desktop that came up on
    * OPFS from one that came up on the ramdisk — two worlds that look identical on screen, which

@@ -241,7 +241,7 @@ const CHECKS = [
   ['dedicated Worker', () => typeof Worker === 'function',
    'a process is a Worker. Also the kernel.'],
   /* OPTIONAL because the kernel carries a device of its own: `src/kernel/ramdisk.mjs` answers the
-   * same shape in memory and is chosen at boot when OPFS is unavailable (constraint 361). */
+   * same shape in memory and is chosen at boot when OPFS is unavailable (constraint 364). */
   ['OPFS', () => typeof navigator?.storage?.getDirectory === 'function',
    'the filesystem backing store.', false],
   ['OffscreenCanvas', () => typeof OffscreenCanvas === 'function',
@@ -359,7 +359,7 @@ if (workerProbe.fault) {
    * nine present. `browser.privatebrowsing.autostart` is what "Never remember history" sets, and
    * it is the only thing that explains a NORMAL window failing the same way as a private one.
    *
-   * THE ROW IS OPTIONAL BECAUSE THE KERNEL ANSWERS IT (constraint 361): it probes the handle
+   * THE ROW IS OPTIONAL BECAUSE THE KERNEL ANSWERS IT (constraint 364): it probes the handle
    * itself and falls back to `src/kernel/ramdisk.mjs`, so the desktop comes up on a browser
    * configured either way and a reader is asked to change NOTHING. The detail is therefore a
    * statement of what was measured and not an instruction — the owner's call: a reader who did
@@ -395,7 +395,7 @@ if (fatal > 0) {
    * without, and these ten rows name every one a desktop needs. It is `fatal` and not a count of
    * red rows, because THREE of the ten are optional (`backdrop-filter`, `OPFS`, the sync handle)
    * and each is optional for its own reason — the first cosmetic, the other two answered by the
-   * kernel's own device (361). A row that measures something the kernel can supply itself must
+   * kernel's own device (364). A row that measures something the kernel can supply itself must
    * not refuse the boot, or the page vetoes a system that works. */
   report.state = 'aborted'
   report.why = `${fatal} required capabilit${fatal === 1 ? 'y' : 'ies'} missing; `
