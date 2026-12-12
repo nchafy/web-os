@@ -786,6 +786,31 @@ scripts/check.py --negative worker-unmeasured   # ONE worker fault drawn as THRE
                                      # UNMEASURABLE check may name no labels — so its partner is
                                      # `bench/shell-landing/firefox-preflight.py` (348)
 
+python3 bench/shell-landing/stale-volume.py   # DOES THE DESKTOP STILL COME UP ON A VOLUME A
+                                     # PREVIOUS BOOT LEFT? Chrome, one profile, N consecutive
+                                     # loads — the half of this product's lifetime NO REGISTERED
+                                     # CHECK REACHES, because `cdp.Browser`'s profile is a
+                                     # throwaway removed on exit and www/m19a.html WIPES the OPFS
+                                     # before it boots. A reader meets a used volume every time.
+                                     # `--legacy-ref 4739cf6` serves the PRE-M26 build on load 1
+                                     # and this tree after it ON ONE ORIGIN — the returning reader
+                                     # whose session tree is still at /Users/Default — and the
+                                     # origin must not change between the two, or the second build
+                                     # gets a fresh volume and the run measures nothing
+python3 bench/shell-landing/stale-volume.py --prove-failure  # ...three controls. `term-refused`
+                                     # patches the SERVED src/bin/term.mjs so win_create
+                                     # short-circuits to -33, and it is the ONE that can go RED:
+                                     # it is the check for www/shell.mjs's account collection, and
+                                     # it asserts the thrown message carries
+                                     # `{"why":"win_create: EMFILE","errno":33}` and not a bare
+                                     # window count. `wipe-between` and `fresh-profile` are the
+                                     # POSITIVE controls and must stay clean — they are what make
+                                     # a red on load 2 mean the VOLUME and not the second load.
+                                     # The wipe navigates to a same-origin 404 FIRST, because
+                                     # `createSyncAccessHandle` is an exclusive lock and a wipe in
+                                     # the document that just booted answers
+                                     # NoModificationAllowedError
+
 scripts/check_links.py               # every path reference in the 17 authored docs resolves, AND
                                      # every `path:NNN` anchor is verified two ways: against the
                                      # identifier its own sentence names, and against whether the
@@ -868,6 +893,20 @@ python3 bench/shell-landing/firefox-landing.py   # can a reader open the desktop
 python3 bench/shell-landing/firefox-preflight.py # does the capability worker run, and when it
                                                  # does not, does the page say so? `--url` reads
                                                  # the deployment with the same clauses (348)
+python3 bench/shell-landing/firefox-storage-mode.py  # WHICH BROWSER STATE REFUSES THE OPFS SYNC
+                                                 # HANDLE? Four profiles, each a `user.js` on a
+                                                 # throwaway profile — a storage mode is not
+                                                 # reachable from a page, a query parameter or a
+                                                 # served fixture, which is why `scripts/bidi.py`
+                                                 # grew `prefs=`. Measured: a default profile gets
+                                                 # the handle, `browser.privatebrowsing.autostart`
+                                                 # and `cookieBehavior = 2` each refuse it with
+                                                 # SecurityError and take EXACTLY that one row,
+                                                 # sanitizeOnShutdown does not refuse it at all.
+                                                 # The default-profile row is the positive control
+                                                 # and runs every time: without it a machine that
+                                                 # could not do OPFS would read as every mode
+                                                 # being the cause (360). `--url` for a deployment
 python3 bench/m14-shell/firefox-drive.py         # can a reader open anything? the launchers
 python3 bench/m14-shell/firefox-hover.py         # can the pointer reach a thumbnail?
 python3 bench/m17-wheel/firefox-scroll.py        # does the list scroll?
