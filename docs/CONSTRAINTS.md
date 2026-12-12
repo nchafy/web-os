@@ -4215,3 +4215,10 @@ are SwiftShader at 60 Hz, not Aero**, and are quoted only as ratios at equal are
     the PIPELINE and the defect is in the program alone. `bench/m4-fs/program.mjs` does not even use
     the file — it stages its own inline `yesStage` — so the one harness the old header named was
     never exercising it.
+    **AND THE BOUND ON SUCH A WRITER MUST BE IN THE UNIT ITS READER COUNTS, WHICH IS LINES.** The
+    fix's first cap was 2,000,000 BYTES, equal to the old 1,000,000-line figure for `y\n` and for
+    no other argument: `yes hello` has a 6-byte line, so the same bytes are **337,900 lines** and
+    `yes hello | wc -l` answers a different number before and after. Measured over three argument
+    lengths once the cap counted lines: 1,013,762 / 1,002,800 / 1,001,715. A block-writing program
+    converting between the two units is how a bound comes to depend on an argument nobody varied —
+    the same shape as 302's "indexed in the unit the op carries".

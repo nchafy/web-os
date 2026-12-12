@@ -36,17 +36,21 @@ import { MAX_INLINE } from "/src/abi.mjs";
 
 const NAME = "yes";
 
-/** A bound on "forever", in BYTES OFFERED because a write is now a block. Not a correctness
- *  bound — a pipeline's SIGPIPE kills a working `yes` in two writes and a reader's Ctrl-C kills it
- *  at a terminal — so a broken dead-peer path reports instead of running with no end and no
- *  information. It is the output the previous per-line cap allowed (1,000,000 lines of `y\n`), so
- *  a pipeline that consumed N lines still consumes N.
+/** A bound on "forever". Not a correctness bound — a pipeline's SIGPIPE kills a working `yes` in
+ *  two writes and a reader's Ctrl-C kills it at a terminal — so a broken dead-peer path reports
+ *  instead of running with no end and no information.
+ *
+ *  IN LINES AND NOT IN BYTES, WHICH IS WHAT KEEPS IT THE SAME BOUND THE PER-LINE WRITER HAD. A
+ *  2,000,000-BYTE cap was the first form of this and it was WRONG for every argument but the
+ *  default: `yes hello` has a 6-byte line, so the same bytes are 337,900 lines where `y` gets
+ *  1,013,762, and `yes hello | wc -l` would answer a different number before and after this
+ *  change. A line cap holds the figure a pipeline actually consumes, whatever the argument is.
  *
  *  OFFERED AND NOT WRITTEN, WHICH IS THE ONLY COUNT THAT CAN BOUND THIS LOOP. Advancing by the
  *  write's RETURN would never advance at all against a sink that refuses every write — a
  *  readerless pipe answers -EPIPE — and a bound that a failing sink turns into an infinite loop is
  *  worse than the one it replaced. */
-const OFFER_CAP = 2000000;
+const LINE_CAP = 1000000;
 
 /** One write's worth of `line`, repeated. WHOLE LINES ONLY: a block cut mid-line would hand the
  *  next reader a short last line, so `head -1` and `wc -l` would disagree about the same stream. */
@@ -64,6 +68,7 @@ export function run(env) {
   // of this program to patch to get a line-at-a-time writer back.
   const lineBytes = env.std.bytes(line);
   const block = blockOf(lineBytes);
+  const perBlock = block.length / lineBytes.length;
   let writes = 0;
   let errors = 0;
   let offered = 0;
@@ -72,17 +77,32 @@ export function run(env) {
   // NO YIELD BETWEEN BLOCKS, because the block size is the whole fix and a second mechanism with
   // no measured need is one more thing to keep true. `run` MAY be async and the libos awaits it,
   // so a yield is available if a measurement ever asks for one; this one did not — see the header.
-  while (offered < OFFER_CAP) {
+  while (offered < LINE_CAP) {
     last = env.write(1, block);
     writes += 1;
-    offered += block.length;
-    if (last < 0) errors += 1; else wrote += last;
+    offered += perBlock;
+    if (last < 0) { errors += 1; continue; }
+    wrote += last;
+    /* A SHORT WRITE LEFT A PARTIAL LINE IN THE STREAM, so the REMAINDER goes next and not a fresh
+     * block. `libos.write` is a short-count loop that returns the partial offset when a sink makes
+     * no progress (src/libos/syscall.mjs), so a count below `block.length` is in its contract —
+     * and starting the next write at line boundary zero would splice a half line into the middle
+     * of the stream, which is exactly what `blockOf`'s WHOLE LINES note says must not happen.
+     * UNREACHABLE THROUGH TODAY'S TWO SINKS, which both answer `n > 0` or park (pipe.mjs,
+     * pty.mjs), so this is the invariant kept HERE rather than borrowed from their internals. */
+    for (let at = last; at > 0 && at < block.length; ) {
+      const r = env.write(1, block.subarray(at));
+      writes += 1;
+      if (r <= 0) { if (r < 0) errors += 1; break; }
+      wrote += r;
+      at += r;
+    }
   }
   // Reached only if nothing ever stopped it, which is the failure the cap exists to report. The
-  // two counts are reported separately because a sink that refused every write offered the same
-  // bytes as one that took them, and "it was never stopped" is a different claim from "it got
-  // through".
-  env.std.warn(env, `${NAME}: offered ${offered} bytes in ${writes} writes and was never stopped`);
+  // two counts are reported separately because a sink that refused every write was offered the
+  // same lines as one that took them, and "it was never stopped" is a different claim from "it
+  // got through".
+  env.std.warn(env, `${NAME}: offered ${offered} lines in ${writes} writes and was never stopped`);
   return {
     exit: 1,
     writes,

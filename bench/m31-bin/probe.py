@@ -85,7 +85,7 @@ ARGV = {
     "pkg": ["list"],
 }
 
-#: The program `--prove-failure` lowers the cap on. It is the reported one.
+#: The program `--prove-failure` restores the defect in. It is the reported one.
 CANARY = "yes"
 
 
@@ -103,22 +103,26 @@ def lined_yes() -> dict[str, bytes]:
     """
     path = REPO / "src" / "bin" / "yes.mjs"
     src = path.read_text()
-    # BOTH SITES, AND THAT IS NOT BELT AND BRACES. Patching only the write left `offered` advancing
-    # by a whole block, so the loop still ran its 31 times and wrote 62 bytes -- and the control
-    # came back GREEN reporting the FIXED program's own 2,027,524-byte total. It proved nothing and
-    # said so. The defect is a line per write AND a million of them; one without the other is not
-    # it, and the half-world is indistinguishable from the fix.
+    # ONE PATCH POINT, AND IT IS THE BLOCK ITSELF -- a block of exactly one line. Every other
+    # quantity in the program is DERIVED from `block`: `perBlock` becomes 1 so the cap counts
+    # writes again, the write sends one line, and the short-write resume cannot fire because
+    # `at === block.length` immediately. So the defect is restored by changing the one fact it is
+    # about, and a half-world is not expressible.
+    #
+    # IT WAS TWO PATCH POINTS FIRST AND THAT VERSION PROVED NOTHING. Patching only the write left
+    # the accounting advancing by a whole block, so the loop still ran its 31 times, wrote 62
+    # bytes, and the control came back GREEN reporting the FIXED program's own total. A control
+    # that patches a SUBSET of a derived quantity is indistinguishable from the fix, which is why
+    # this one patches the thing the others are derived from.
     sites = {
-        "    last = env.write(1, block);\n":
-            "    last = env.write(1, block.subarray(0, lineBytes.length));\n",
-        "    offered += block.length;\n":
-            "    offered += lineBytes.length;\n",
+        "  const block = blockOf(lineBytes);\n":
+            "  const block = lineBytes;  // CONTROL: a block of one line\n",
     }
     missing = [k for k in sites if k not in src]
     if missing:
         raise SystemExit(
-            f"STALE AS A RIG: {path} no longer carries {missing}, so this control patches a "
-            "subset and would offer a half-world as proof of the defect"
+            f"STALE AS A RIG: {path} no longer carries {missing}, so this control patches "
+            "nothing and would offer the UNCHANGED program as proof of the defect"
         )
     patched = src
     for needle, repl in sites.items():
@@ -167,10 +171,9 @@ def one(page, name: str) -> dict:
     is in.
     """
     line = " ".join([name] + ARGV.get(name, []))
-    before = len(page.evaluate(M26.SCREEN) or "")
     started = time.time()
     page.type_keys(line + "\n")
-    gained, prompt, channel = "", False, ""
+    screen, prompt, channel = "", False, ""
     deadline = started + PROMPT_WAIT
     while time.time() < deadline:
         time.sleep(0.2)
@@ -179,8 +182,14 @@ def one(page, name: str) -> dict:
         except Exception as exc:  # the page itself went away, which is a reading and not an error
             channel = f"{type(exc).__name__}: {exc}"[:120]
             break
-        gained = screen[before:]
-        if re.search(r"\$\s*$", gained) and len(gained.strip()) > len(line):
+        # THE TAIL OF THE CURRENT SCREEN, NEVER A SLICE FROM A PRE-RUN OFFSET. The terminal is a
+        # SLIDING WINDOW of `MAX_LINES` 400 (`src/wm/terminal.mjs:123` splices the front off), so
+        # its text SHRINKS once a program passes 400 lines -- and the fixed `yes` emits a million.
+        # A `screen[before:]` slice is then empty, the regex cannot match, and a program whose
+        # prompt DID come back is reported as having taken the session. `drew` was wrong for the
+        # same reason: it measured an arbitrary offset into the window and not what the program
+        # wrote, which is 2 MB for `yes` and was reported as 860 characters.
+        if re.search(r"\$\s*$", screen) and line in screen:
             prompt = True
             break
     elapsed = round(time.time() - started, 2)
@@ -192,9 +201,11 @@ def one(page, name: str) -> dict:
         "latencyMs": None if ms == float("inf") else ms,
         "took_session": ms > RESPONSIVE_MS,
         "seconds": elapsed,
-        "drew": len(gained),
+        # THE WINDOW'S SIZE AND NOT THE PROGRAM'S OUTPUT, named for what it is. A program that
+        # wrote more than 400 lines reports the cap here, which is the terminal's figure.
+        "screenChars": len(screen),
         "channel": channel,
-        "tail": gained[-120:].replace("\n", "\\n"),
+        "tail": screen[-120:].replace("\n", "\\n"),
     }
 
 
@@ -236,7 +247,7 @@ def run(names: list[str], override: dict[str, bytes], headed: bool) -> dict:
             verdict = ("TOOK SESSION" if r["took_session"]
                        else "ok         " if r["prompt"] else "holds prompt")
             print(f"  {verdict} {name:<9} {str(r['latencyMs']):>8} ms  "
-                  f"{r['drew']:>7} chars", flush=True)
+                  f"{r['screenChars']:>7} on screen", flush=True)
     finally:
         httpd.shutdown()
     return {
@@ -254,7 +265,7 @@ def main(argv=None) -> int:
     ap.add_argument("--only", action="append", default=[],
                     help="run just this program; repeatable")
     ap.add_argument("--prove-failure", action="store_true",
-                    help=f"run `{CANARY}` with its cap lowered; it MUST then survive")
+                    help=f"serve `{CANARY}` writing a line per syscall; it MUST then take the session")
     ap.add_argument("--headed", action="store_true")
     ap.add_argument("--json", type=pathlib.Path)
     a = ap.parse_args(argv)

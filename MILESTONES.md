@@ -7548,6 +7548,55 @@ an assertion over four columns of constants inverts and fires just as happily.
 
 ---
 
+## M31 — EVERY PROGRAM A READER CAN TYPE, AND THE ONE THAT TOOK THE SESSION · done · 1 day
+
+Triggered by a report that `yes` crashes web-os, and the ask was which programs are worth keeping.
+**Nothing was cut.** 35 files in `src/bin/`, 35 rows mounted into `/usr/bin`, both set-differences
+empty — there is no program a reader cannot reach and no mount row without a file. The full review
+is `docs/designs/REVIEW-BIN-2026-12.md`.
+
+**Proof.** `python3 bench/m31-bin/probe.py` — all 35 programs at the REAL prompt on the landing
+desktop, one page load each, ~13 min. `tookSession: []`. Latency across the 35 is **0.3–1.9 ms**
+against a 150 ms ceiling. `--prove-failure` restores the defect and reports `latencyMs: null`.
+`scripts/check.py --only m4`, `--only m5` and `--only landing` all 1/1 after the change.
+
+**`yes` was not useless, it was broken** (constraint 348). A pty write is a main-thread render:
+`writeOutput` calls `#wakeMasters` on every push and `term` turns ONE `read(master)` into ONE
+display list however few bytes it read, so the cost of reaching a screen is paid PER WRITE. A cap
+counted in 1,000,000 WRITES of `y\n` asked for a million renders; the page could not answer a
+`page.evaluate("1")` at all. It writes a `MAX_INLINE` block of whole lines now and answers in
+1.0 ms. Deleting it was the wrong cut twice over: it is the system's only endless source, which is
+what makes `yes | head -1` expressible, and it backs `www/m4.html` PROOF 1 and `www/m5.html`
+PROOF 9.
+
+**THE PROBE'S FIRST CLAUSE WAS WRONG AND WOULD HAVE REPORTED EIGHT WORKING PROGRAMS AS BROKEN.**
+It scored on *did a prompt come back*; `desktop`, `editor`, `files`, `imgview`, `paint`, `taskmgr`,
+`term` and `winopen` open a window and poll, so in the foreground they hold the prompt as long as
+they run, which is what every shell does. In a table a reader was being asked to cut programs
+from, that is the worst available failure. The reading is the PAGE'S OWN LATENCY now — the thing
+the bug actually destroyed — and the two populations are three orders of magnitude apart, so the
+ceiling needs no tuning. **The prediction was nine and the measurement was eight**: `sh` was
+reasoned to hold the prompt and reads `ok`, because a nested shell prints a prompt of its own.
+
+**TWO MORE DEFECTS CAME OUT OF THE REVIEW RATHER THAN THE CRASH.** `src/bin/sort.mjs:4` cited
+`MAX_SLURP` in `std.slurp` and there was no such identifier — the bound was an unnamed default
+parameter, so the one comment explaining why `sort` cannot stream pointed at nothing. It is a named
+export now. And the fix's own first cap was in BYTES, which equals 1,000,000 lines for `y\n` and
+for no other argument: `yes hello` would have emitted 337,900 lines, changing `yes hello | wc -l`
+silently. Found by a critic, not by the author.
+
+**THE CONTROL REFUSED TO RUN RATHER THAN PROVE NOTHING, TWICE.** Its first version patched the
+write and not the accounting, so the loop still ran 31 times, wrote 62 bytes, and came back GREEN
+quoting the FIXED program's own total — a control that patches a SUBSET of a derived quantity is
+indistinguishable from the fix. When a rename then moved the second site, the `STALE AS A RIG`
+guard refused the whole run. It patches ONE line now, the block itself, and every other quantity
+is derived from it, so a half-world is not expressible.
+
+**What is owed.** The latency is read AFTER the 8 s wait, so this probe is a floor on the damage
+and not a measure of it: a program that freezes the desktop for seven seconds passes. And the
+review covers only whether the windowed programs gave the prompt back — their own surfaces are not
+reviewed by it.
+
 ## Open experiments
 
 Cheap measurements that should happen before the milestone that depends on them. `PLAN.md` §10 has

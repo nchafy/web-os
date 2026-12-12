@@ -111,19 +111,41 @@ reader's ability to do anything next.
 
 ### The first clause was wrong, and it would have reported nine working programs as broken
 
-The probe first scored on *did a prompt come back*. Nine programs here — `files`, `editor`,
-`paint`, `imgview`, `taskmgr`, `term`, `winopen`, `sh`, `desktop` — open a window or read fd 0 and
-then poll, so in the FOREGROUND they hold the prompt for as long as they run. That is what every
-shell does. Scoring on the prompt called all nine broken and would have buried the one that is
-not, in a table a reader was being asked to cut programs from.
+The probe first scored on *did a prompt come back*. Eight programs — `desktop`, `editor`, `files`,
+`imgview`, `paint`, `taskmgr`, `term`, `winopen` — open a window and then poll, so in the
+FOREGROUND they hold the prompt for as long as they run. That is what every shell does. Scoring on
+the prompt called all eight broken and would have buried the one that is not, in a table a reader
+was being asked to cut programs from.
 
-The discriminator is the one the reported bug actually destroyed. Measured: a program that holds
-the prompt leaves the desktop answering in **1.0 ms** (`files`), and `yes` fixed answers in
-**1.3 ms**, while the defect could not answer at all. **The two populations are three orders of
-magnitude apart**, so the 150 ms ceiling is not a tuned threshold and does not need to be.
+The discriminator is the one the reported bug actually destroyed: **the page's own latency.**
+
+**The prediction was nine and the measurement was eight**, which is worth recording because the
+ninth was reasoned about and not measured. `sh` was expected to hold the prompt — a nested shell
+reads fd 0 forever — and it reads `ok`, because the nested shell prints a prompt OF ITS OWN and
+the clause matches it. The clause is right either way; the prediction was not.
+
+| | measured |
+| --- | --- |
+| all 35 programs, latency range | **0.3 – 1.9 ms** |
+| the ceiling a responsive page must stay under | 150 ms |
+| the defect (`--prove-failure`) | **could not answer at all** |
+
+**The two populations are three orders of magnitude apart**, so the 150 ms ceiling is not a tuned
+threshold and does not need to be.
 
 `took_session` is the verdict and `prompt` is kept as a second reading, because the two together
 name which of the three states a program is in.
+
+### The result
+
+```
+python3 bench/m31-bin/probe.py      # 35 programs, one page load each, ~13 min
+  tookSession: []
+  heldPrompt:  desktop editor files imgview paint taskmgr term winopen
+```
+
+**No program in `/usr/bin` takes the session.** That is the sentence the review was asked for, and
+before `yes` was fixed it was false.
 
 **Every program gets its own page load**, because the failure under test takes the terminal with
 it and a second command typed into a flooded widget measures the flood. That is why the probe is
@@ -165,6 +187,58 @@ one explanation of `sort`'s design already assumed.
 **Found by verifying the addresses in this document rather than by reading the program.** The row
 in the table below was written first, citing `MAX_SLURP`, and the check that every address here
 resolves is what failed.
+
+## What the critic found in the fix
+
+A second agent was given the diff, the files and the acceptance criteria, and **not** this
+document's conclusion. Six findings; four were in this change and all four held.
+
+| # | Address | Verdict | Disposition |
+| --- | --- | --- | --- |
+| 1 | `bench/m31-bin/probe.py` — the screen slice | **CONFIRMED** | FIXED |
+| 2 | `bench/m31-bin/probe.py` — `--help` text | **CONFIRMED** | FIXED |
+| 3 | `src/bin/yes.mjs` — the cap was in BYTES | **CONFIRMED** | FIXED |
+| 4 | `src/bin/yes.mjs` — a short write cuts a line | **CONFIRMED**, latent | FIXED |
+| 5 | `bench/m30-endpoint/probe.py:557` | not read | **OUT OF SCOPE** |
+| 6 | `bench/range-optional/drive.py:283` | not read | **OUT OF SCOPE** |
+
+**3 is the one that mattered and it was a behaviour change nobody had asked for.** The first cap
+was 2,000,000 BYTES, which is 1,000,000 lines only for the default argument. `yes hello` has a
+6-byte line, so the same bytes are **337,900 lines** — `yes hello | wc -l` would have answered a
+different number before and after this change, silently. The cap counts LINES now, and the
+equivalence is measured across three argument lengths: 1,013,762 / 1,002,800 / 1,001,715.
+
+**4 is latent and was fixed anyway, because the invariant moved house.** `libos.write` is a
+short-count loop that returns a partial offset when a sink makes no progress, so a count below
+`block.length` is in its contract. The loop advanced past the whole block regardless, which would
+splice a half line into the stream — exactly what `blockOf`'s WHOLE LINES note forbids, and
+something the old 2-byte writer could not do. Today's pipe and pty both answer `n > 0` or park, so
+it is unreachable; it is fixed because the invariant should be kept in this loop rather than
+borrowed from two kinds' internals.
+
+**1 would have made the probe lie in the other direction.** The terminal is a sliding window of
+400 lines, so its text SHRINKS once a program passes that — and the fixed `yes` emits a million. A
+slice from a pre-run byte offset is then empty, the prompt regex cannot match, and a program whose
+prompt DID return reads as having taken the session. The same offset is why the old `drew` field
+reported `yes` as drawing 860 characters when it wrote 2 MB; it is `screenChars` now, named for
+what it measures.
+
+**5 and 6 are in files this change does not touch** and belong to work in flight elsewhere. They
+are recorded here and not acted on: each needs its own author.
+
+### The control refused to run rather than prove nothing, twice
+
+Both times the rig was patched, `--prove-failure` caught itself:
+
+1. Its first version patched the write and not the accounting, so the loop still ran 31 times,
+   wrote 62 bytes, and came back **GREEN quoting the FIXED program's own total**. A control that
+   patches a SUBSET of a derived quantity is indistinguishable from the fix.
+2. After finding 3 renamed the accounting line, the control's `STALE AS A RIG` guard **refused the
+   whole run** rather than patching a subset silently.
+
+It now patches ONE line — `const block = blockOf(lineBytes)` becomes a block of one line — and
+every other quantity is derived from it, so a half-world is not expressible. Measured:
+`latencyMs: null`, TOOK SESSION.
 
 ## What was checked and found sound
 
