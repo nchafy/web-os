@@ -306,6 +306,42 @@ which `docs/PRACTICES.md` P11's own `m16` entry already does by hand.
 
 ---
 
+## P14 — `pgrep -f` / `pkill -f` MUST NOT DECIDE WHETHER A RUN IS LIVE, FOR ANY VERB
+
+A test of whether `scripts/check.py` is running MUST NOT be a `-f` pattern match. It MUST test the
+EXECUTING argv and the ancestry:
+
+```sh
+ps -ax -ww -o pid=,ppid=,command= | awk '$3=="python3" && $4 ~ /scripts\/check\.py/'
+```
+
+One line is one sweep. This applies to KILLING, ATTRIBUTING and WAITING alike — a hold loop is the
+same test wearing a different verb.
+
+**Why:** `-f` matches the whole command line, so a process that merely NAMES the file is
+indistinguishable from one running it, and `lsof -p <pid> -a -d cwd` cannot separate them because a
+script reading the file runs from the repo too. On 2026-12-11 four sessions produced two independent
+instances within one day. Three misattributed: a `python3 -c` that read the file with `.read_text()`
+and regex-scanned it was counted as a sweep; a watcher shell polling for another agent's run was
+counted as a sweep, because the command it was waiting to run sat in its own argv; and that watcher
+plus the `check.py` it later spawned were counted as TWO sweeps seven minutes apart, when the
+second's `ppid` was the first. Each of the three told a peer to cancel or kill a legitimate run. The
+fourth is the worst and is the reason this is a practice and not a note: two sessions wrote
+`until ! pgrep -f "scripts/check\.py"` as a hold loop, which parks forever on a reader while the
+machine is free — and the symptom, a wait that never ends, is indistinguishable from a long sweep.
+One of those sessions wrote the loop AFTER reading `CLAUDE.md`'s `pkill -f` warning in the same
+session, because that warning is filed under killing. **The failure direction is always
+over-counting**, so the rule is a disqualifier rather than a caution: a caution about one verb does
+not reach the other two.
+
+**Stale when:** a sweep takes a lock or writes a pidfile that a waiter can test — then liveness has
+one address and no pattern match is involved. `grep -rn 'pgrep -f\|pkill -f' scripts/ docs/` is the
+check that this rule is still needed and still obeyed.
+
+**Added:** 2026-12-11.
+
+---
+
 ## Retired
 
 None yet. A retired rule keeps its number and gains the date and the reason it stopped being true.

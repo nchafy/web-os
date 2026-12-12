@@ -682,7 +682,8 @@ same check came out ok in 8 s. So: `pgrep -f "scripts/check\.py"` before believi
 kill by PID. **A BROKEN run measured nothing, so it is never evidence about the tree.**
 
 **`pgrep` does not say WHOSE run it is, and the argv usually cannot:**
-`lsof -p <pid> -a -d cwd` resolves a run to its worktree, which is the only reliable owner. Measured
+`lsof -p <pid> -a -d cwd` resolves a run to its worktree, which is necessary and NOT sufficient: cwd
+answers which worktree a process is in, never what it is doing. Measured
 2026-12-11, the 2026-12-05 incident reproduced with two more agents: two sweeps started FOUR SECONDS
 apart in different worktrees, both came back with "connection closed mid-frame" — one as a tail of
 checks at 0.00 s, the other as a single check BROKEN at 13 s with 15 of 22 expectations recorded —
@@ -693,10 +694,18 @@ still contention, so the signature in the paragraph above is sufficient and not 
 several agents on one machine, serialise by AGREEMENT — ask for the machine and say when you are
 done — because the kill is shared and no signature names its own cause.
 
-**AND THE WORKTREE IS NOT THE WHOLE ANSWER: COUNT THE PROCESS TREE, `ps -o pid,ppid,lstart` PLUS
-`pgrep -P <pid>`.** `lsof` separates worktrees and cannot separate ROLES inside one, while `pgrep -f`
-matches any process whose command line merely NAMES the file. Measured 2026-12-11, three sessions
-made the same mistake within twenty minutes, each correctly applying the `lsof` rule above:
+**ANY TEST BUILT ON `pgrep -f` INHERITS THE `pkill -f` HAZARD — KILLING, ATTRIBUTING *AND
+WAITING*.** `-f` matches the whole command line, so a process that merely NAMES
+`scripts/check.py` is indistinguishable from one running it, and `lsof` cannot separate them because
+a script reading the file runs from the repo too. **The waiting case is the worst of the three**: an
+`until ! pgrep -f "scripts/check\.py"` hold loop parks forever on a process that is not a sweep, and
+the symptom — a wait that never ends — is indistinguishable from a long sweep. Two sessions wrote
+that loop on 2026-12-11, one of them *after* reading the `pkill -f` warning below in the same
+session, because the warning was filed under killing.
+
+**COUNT THE PROCESS TREE: `ps -o pid,ppid,lstart` PLUS `pgrep -P <pid>`.** Measured 2026-12-11,
+three sessions made the same misattribution within twenty minutes, each correctly applying the
+`lsof` rule above:
 
 1. A `python3 -c` that read `scripts/check.py` with `.read_text()` and regex-scanned it was counted
    as a sweep. It had 0 children and launched no browser.
@@ -709,9 +718,11 @@ made the same mistake within twenty minutes, each correctly applying the `lsof` 
 **THE RULE IS A DISQUALIFIER, BECAUSE THE FAILURE DIRECTION IS OVER-COUNTING.** A process is a
 sweep only if its executing argv IS `python3 scripts/check.py` **and no ancestor of it names the
 same file**. All three mistakes above were a reader or a wrapper counted as a runner; none was a
-runner missed. So "resolve the cwd" reads as sufficient and is not — it answers which worktree, never
-what the process is doing. Each of the three would have had someone cancel a legitimate run, or kill
-a process they did not start.
+runner missed. Each would have had someone cancel a legitimate run or kill a process they did not
+start, and a hold loop over-counts the same way — parking on a reader forever.
+**A CAUTION ABOUT ONE VERB DOES NOT REACH THE OTHER TWO**, which is why this is a disqualifier and
+not a warning: the session that wrote the hold loop had already read the `pkill -f` paragraph below,
+in the same session, and did not transfer it because that one is filed under killing.
 
 The instrument, which tests the EXECUTING argv rather than the command line:
 
