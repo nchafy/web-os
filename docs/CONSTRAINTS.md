@@ -4122,7 +4122,16 @@ are SwiftShader at 60 Hz, not Aero**, and are quoted only as ratios at equal are
     from the policy being present — `bench/m30-endpoint/probe.py`'s
     `theHeadersFileCarriesTheProcessRealmPolicy` and `theHeadersPolicyIsScopedToTheRealmAlone`, one
     control each.
-    **WHAT IS UNMEASURED, AND IT IS THE SAME CLASS `_in_process_realm` EXISTS FOR.** `serve.py` tests
+    **AND IT IS MEASURED NOW: MATCHING AND SELECTION AGREE.** With the rule deployed, on
+    `https://nickchafy.com` with `curl --path-as-is -sSI`: `/src/libos/process.mjs` answers 200 with
+    13,691 bytes AND the policy; `/src/kernel/../libos/process.mjs` answers 200 with the SAME 13,691
+    bytes AND the policy; `/src/libos/../kernel/kernel.mjs` answers 200 with 121,085 bytes and NO
+    policy. So Cloudflare normalizes a path for `_headers` matching by the same rule it normalizes it
+    for asset selection, and the silent direction below — realm bytes with no policy, reached as
+    `/src/kernel/../libos/process.mjs` — does not exist on this host. It is a HOST BEHAVIOUR and not
+    a guarantee: Cloudflare documents the two separately, so a host change can reopen it, and the
+    three commands are kept in `MILESTONES.md` §M30 to be re-run rather than trusted.
+    **WHAT THIS LEAVES, AND IT IS THE SAME CLASS `_in_process_realm` EXISTS FOR.** `serve.py` tests
     the RESOLVED FILE because an adversarial review measured `GET /%2fsrc/libos/process.mjs` serving
     the realm's bytes with no policy. A host's `_headers` matcher is a PATH matcher, so the two agree
     only as far as the host normalizes a path for header matching by the same rule it normalizes it
@@ -4135,8 +4144,8 @@ are SwiftShader at 60 Hz, not Aero**, and are quoted only as ratios at equal are
     path, and `/SRC/libos/process.mjs` answers 404. So dot segments resolve before selection in both
     directions and the `%2f` dodge is redirected rather than served. If matching and selection ever
     disagree, the failure is silent in the direction that matters: realm bytes with no policy,
-    reachable as `/src/kernel/../libos/process.mjs`. The three `curl --path-as-is` commands that
-    settle it are in `MILESTONES.md` §M30; they need the rule deployed first.
+    reachable as `/src/kernel/../libos/process.mjs` — which is the reading taken above, and the
+    three `curl --path-as-is` commands that take it are in `MILESTONES.md` §M30.
 
 347. **A STATIC HOST MAY IGNORE `Range`, SO "EVERY 200 IS A BROKEN PROVIDER" IS A CLIENT DEFECT — AND
     IT TOOK THE WHOLE FILESYSTEM DOWN ON THE DEPLOYED ORIGIN WITH THE SUITE GREEN.**
@@ -4188,3 +4197,34 @@ are SwiftShader at 60 Hz, not Aero**, and are quoted only as ratios at equal are
     gate: `probe.mjs` is 22 clauses over two real origins with three controls, `drive.py` is 9 over
     the bare URL in Chrome, and `drive.py --prove-failure` reproduces the three notes above
     byte-identically.
+
+348. **ONE PROBE CARRYING N CAPABILITIES MUST REPORT ITS OWN FAULT, OR ONE FAULT IS RENDERED AS N
+    MISSING CAPABILITIES — AND THE READER IS SENT TO THE WRONG LAYER.** `www/index.html`'s preflight
+    measures three things inside a dedicated worker built from a `blob:` URL, because an OPFS sync
+    access handle and `Atomics.wait` exist nowhere else. Its failure paths were
+    `resolve({ error: true })` and `resolve({ timeout: true })`, both discarding the reason, so each
+    of the three rows fell back to its own "this capability is absent" string. A reader reported
+    *"3 required capabilities missing. The kernel cannot boot."* against `https://nickchafy.com/` in
+    Firefox, naming `worker is isolated`, `OPFS sync handle` and `createSyncAccessHandle failed in a
+    dedicated worker`, and `Atomics.wait is unavailable`.
+    **THE REPORT ITSELF CARRIED THE DIAGNOSIS AND THE PAGE DID NOT.** The two detail strings were the
+    FALLBACKS and not `workerProbe.syncError`/`blocksError`, so neither key was set, so the worker's
+    own `try` blocks never ran; and had the worker run un-isolated, `new SharedArrayBuffer(8)` would
+    have thrown and SET `blocksError`. One fault, three rows. The page-side rows were all green, so
+    that browser was isolated and SAB-capable.
+    **THE DEPLOYED ORIGIN WAS NOT THE CAUSE, MEASURED.** Firefox 156 headless over WebDriver BiDi
+    against `https://nickchafy.com/`, `build/publish` served locally, and the repo's `/www/`:
+    `crossOriginIsolated true`, `preflight: "ok"`, 10 rows, zero MISSING, and the capability worker
+    answering `{isolated: true, sync: true, blocks: true}` in all three. A classic worker built the
+    same way answered identically, so `type: "module"` is not the discriminator either.
+    **SO THE ROW IS NAMED ONCE AND SAYS UNMEASURED RATHER THAN ABSENT**, carrying the `ErrorEvent`'s
+    message, filename and line — and the no-message branch is written out rather than interpolated,
+    because 206 measured Firefox answering a policy refusal with an error event carrying no message,
+    no filename and line 0 — and `bench/shell-landing/firefox-preflight.py --control no-worker`
+    MEASURED that shape rather than trusting it: Firefox's event for a worker that cannot load
+    carries no message, so the fault reads "it failed to run, and the error event carried no
+    message". The boot still refuses: a kernel cannot start on three capabilities nobody
+    established. `report.workerFault` is what a harness reads, and the gate is
+    `bench/shell-landing/firefox-preflight.py` — 7 clauses, `--url` so the deployment and a local
+    tree are read by the same clauses, and two controls breaking the asynchronous and synchronous
+    branches separately because one `catch` is not the other.

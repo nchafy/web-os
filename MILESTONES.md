@@ -7199,14 +7199,42 @@ that a tree with no `src/` has no realm script — and `--control omit-src` repo
 `src/libos/process.mjs` and `src/libos/syscall.mjs` are PROVIDER MANIFEST ROWS and are published by
 the `providers` root. The row was taken back out.
 
-**THE POST-DEPLOY VERIFICATION IS THREE COMMANDS**, and constraint 346's last paragraph is not
-measured until they run:
+**THE POST-DEPLOY VERIFICATION IS THREE COMMANDS**, and they have been run — **all three as wanted**,
+so constraint 346's last paragraph is measured and the silent direction does not exist on this host:
 
 ```sh
-curl -sS --path-as-is -D- -o /dev/null https://nickchafy.com/src/libos/process.mjs                 # want: CSP present
-curl -sS --path-as-is -D- -o /dev/null https://nickchafy.com/src/kernel/../libos/process.mjs       # want: CSP present
-curl -sS --path-as-is -D- -o /dev/null https://nickchafy.com/src/libos/../kernel/kernel.mjs        # want: CSP ABSENT
+curl -sS --path-as-is -D- -o /dev/null https://nickchafy.com/src/libos/process.mjs                 # CSP present, 13,691 B
+curl -sS --path-as-is -D- -o /dev/null https://nickchafy.com/src/kernel/../libos/process.mjs       # CSP present, 13,691 B
+curl -sS --path-as-is -D- -o /dev/null https://nickchafy.com/src/libos/../kernel/kernel.mjs        # CSP ABSENT,  121,085 B
 ```
+
+The middle row is the one that mattered: the dot-segment spelling of a realm path is normalized
+before `_headers` matching, so it carries the policy rather than serving realm bytes bare. It is a
+HOST BEHAVIOUR and not a guarantee — Cloudflare documents matching and selection separately — so the
+block stays here to be re-run after a host change.
+
+**AND A READER THEN HIT A PREFLIGHT FAILURE IN FIREFOX THAT WAS NOT THIS, AND THE PAGE MISREPORTED
+IT (constraint 348).** The report was *"3 required capabilities missing. The kernel cannot boot."*
+naming `worker is isolated`, `OPFS sync handle` and `worker can block`. All three are probed inside
+ONE worker built from a `blob:` URL, and the two detail strings in the report were the FALLBACKS
+rather than `workerProbe.syncError`/`blocksError` — so neither key was set, so that worker never ran.
+One fault, three rows, and the rows pointed at OPFS and Atomics, neither of which had been asked.
+Measured against the deployment with Firefox 156 headless over WebDriver BiDi: `preflight: "ok"`,
+10 rows, zero MISSING, the worker answering `{isolated: true, sync: true, blocks: true}` — the same
+on `build/publish` served locally and on the repo's `/www/`, and the same for a CLASSIC worker built
+the same way. So the deployed origin and `type: "module"` are both excluded, and the remaining cause
+is local to that browser.
+**THE GATE IS `bench/shell-landing/firefox-preflight.py`**: 7 clauses, and it takes a `--url` so the
+deployment is read by the same clauses as a local tree — `7 of 7` against
+`https://nickchafy.com/` and `7 of 7` against the tree. Its two controls break the two branches
+SEPARATELY, because one `catch` is not the other: `no-worker` fails the load (the asynchronous
+`onerror` path) and `worker-refused` makes `URL.createObjectURL` throw (the synchronous path, which
+did not exist before the fix). Each moves EXACTLY the declared six and holds
+`preflightReachedAVerdict`, which is the positive control for the read — a page that threw before
+rendering moves every clause and would otherwise look like a well-reported fault.
+**AND `no-worker` CONFIRMED 206's SHAPE RATHER THAN ASSUMING IT**: Firefox's error event for a
+worker that cannot load carries no message at all, so the fault reads *"it failed to run, and the
+error event carried no message"*. That branch is load-bearing, not defensive.
 
 **What is owed.** The suite has no Range-ignoring world and no policy-free world:
 `scripts/check.py`'s per-server `Recording` subclass and `Control.serve_kwargs` are the machinery,

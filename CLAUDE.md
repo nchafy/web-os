@@ -1309,9 +1309,43 @@ scripts/check.py --negative no-skel # ...and the world where `ensureDeskDir` MAK
                                   # rows GREEN beside it. It found a product defect on its first
                                   # run — `files` refused an EMPTY directory, so a reader who
                                   # deleted every shortcut got NO DESKTOP rather than an empty one
+scripts/check.py --negative worker-unmeasured  # ...and THE WORLD A READER MET IN FIREFOX (348):
+                                  # the capability worker is refused, its reason is DISCARDED, and
+                                  # the three rows probed INSIDE it each fall back to "this
+                                  # capability is absent" — ONE fault drawn as THREE MISSING
+                                  # capabilities, pointing a reader at OPFS and Atomics when
+                                  # neither was asked. 2 / 24. The third patch (the rows are drawn
+                                  # and NOT counted) is the harness's: with `fatal` at 3 the page
+                                  # refuses, the check is UNMEASURABLE, and an UNMEASURABLE
+                                  # declaration may name NO labels — so the control would be
+                                  # satisfied by any breakage that aborts the page.
+                                  # SO THIS CONTROL CANNOT ASSERT THE REFUSAL, AND ITS PARTNER
+                                  # DOES: `bench/shell-landing/firefox-preflight.py
+                                  # --prove-failure` breaks only the WORKER and asserts
+                                  # `theBootStillRefuses` with `preflight: 'fail'`. The pair is
+                                  # the reporting SHAPE here and the refusal there; neither alone
+                                  # covers 348
 python3 bench/shell-landing/firefox-landing.py  # CAN A READER OPEN THE DESKTOP IN FIREFOX?
 python3 bench/shell-landing/firefox-landing.py --prove-failure  # ...and with a window parked on
                                   # the icon column, it cannot
+python3 bench/shell-landing/firefox-preflight.py  # DOES THE CAPABILITY WORKER RUN, AND WHEN IT DOES
+                                  # NOT, DOES THE PAGE SAY SO? 7 clauses. The preflight measures
+                                  # THREE things inside ONE blob: worker, and its failure paths
+                                  # discarded the reason — so one fault was rendered as three
+                                  # MISSING capabilities and a reader was pointed at OPFS and
+                                  # Atomics, neither of which had been asked (348)
+python3 bench/shell-landing/firefox-preflight.py --url https://nickchafy.com/  # ...THE DEPLOYMENT
+                                  # read by the SAME clauses. 7 of 7, which is what excluded the
+                                  # origin as the cause of a reader's Firefox report
+python3 bench/shell-landing/firefox-preflight.py --prove-failure  # ...and the two fault worlds, each
+                                  # moving EXACTLY the declared six while
+                                  # `preflightReachedAVerdict` HOLDS — the positive control for the
+                                  # read, because a page that threw before rendering moves every
+                                  # clause and looks like a well-reported fault. They break the two
+                                  # branches SEPARATELY, one `catch` not being the other:
+                                  # `no-worker` fails the LOAD and `worker-refused` makes
+                                  # `URL.createObjectURL` THROW. The first is what measured
+                                  # Firefox's empty error event (206) rather than trusting it
 scripts/serve.py --no-isolation     # omit the headers, to prove a check fails without them
 scripts/check.py                    # the suite
 scripts/check.py --prove-failure    # invert every expectation; the run MUST report failures

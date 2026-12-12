@@ -181,22 +181,40 @@ const workerProbe = await new Promise((resolve) => {
       } catch (e) { out.blocksError = String(e && e.name || e) }
       self.postMessage(out)
     }`
-  const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))
-  const w = new Worker(url, { type: 'module' })
-  const t = setTimeout(() => { w.terminate(); resolve({ timeout: true }) }, 4000)
-  w.onmessage = (e) => { clearTimeout(t); w.terminate(); URL.revokeObjectURL(url); resolve(e.data) }
-  w.onerror = () => { clearTimeout(t); w.terminate(); resolve({ error: true }) }
-  w.postMessage(0)
+  /* A FAULT HERE MUST NAME ITSELF. `{error: true}` and `{timeout: true}` carried no reason, so
+   * the three rows below — all probed inside this worker — each fell back to "the capability is
+   * absent" and ONE fault was reported as THREE missing capabilities, pointing a reader at OPFS
+   * and Atomics when neither had been asked. The construction can also refuse SYNCHRONOUSLY, so
+   * it is inside the try. The message may be empty: Firefox answers a policy refusal with an
+   * error event carrying no message, no filename and line 0 (constraint 206), which is why the
+   * no-message branch is written out rather than interpolated. */
+  let url = null
+  let w = null
+  let timer = null
+  const finish = (v) => {
+    if (timer !== null) clearTimeout(timer)
+    if (w) w.terminate()
+    if (url) URL.revokeObjectURL(url)
+    resolve(v)
+  }
+  try {
+    url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))
+    w = new Worker(url, { type: 'module' })
+    timer = setTimeout(() => finish({ fault: 'it did not answer within 4 s' }), 4000)
+    w.onmessage = (e) => finish(e.data)
+    w.onerror = (e) => {
+      const msg = (e && e.message) || ''
+      const at = e && e.filename ? ` at ${e.filename}:${e.lineno || 0}` : ''
+      finish({ fault: msg ? `it failed to run: ${msg}${at}`
+                          : 'it failed to run, and the error event carried no message' })
+    }
+    w.postMessage(0)
+  } catch (e) {
+    finish({ fault: `it could not be constructed: ${String((e && e.name) || e)}` })
+  }
 })
 
-for (const [name, ok, why] of [
-  ['worker is isolated', workerProbe.isolated === true,
-   'a worker in a different agent cluster cannot share the kernel SAB.'],
-  ['OPFS sync handle', workerProbe.sync === true,
-   workerProbe.syncError || 'createSyncAccessHandle failed in a dedicated worker.'],
-  ['worker can block', workerProbe.blocks === true,
-   workerProbe.blocksError || 'Atomics.wait is unavailable where a process needs it.'],
-]) {
+const addRow = (name, ok, why) => {
   if (!ok) fatal++
   const tr = table.insertRow()
   tr.insertCell().textContent = name
@@ -204,6 +222,27 @@ for (const [name, ok, why] of [
   v.textContent = ok ? 'present' : 'MISSING'
   v.className = ok ? 'ok' : 'bad'
   tr.insertCell().textContent = ok ? '' : why
+}
+
+if (workerProbe.fault) {
+  /* UNMEASURED IS NOT ABSENT, and reporting it as absent sends the reader to the wrong layer.
+   * All three capabilities below are probed inside that worker, so a worker that never ran
+   * leaves all three unknown — one row, named once. The boot still refuses, which is the point:
+   * a kernel cannot be started on three capabilities nobody established. */
+  report.workerFault = workerProbe.fault
+  addRow('capability worker', false,
+    `${workerProbe.fault}. Worker isolation, the OPFS sync handle and Atomics.wait are all `
+    + 'probed inside it, so none of the three was measured. A Content-Security-Policy that does '
+    + 'not allow a blob: worker produces exactly this, silently (constraint 206). Firefox’s '
+    + 'Troubleshoot Mode starts with extensions disabled, which separates an injected policy '
+    + 'from the browser itself.')
+} else {
+  addRow('worker is isolated', workerProbe.isolated === true,
+    'a worker in a different agent cluster cannot share the kernel SAB.')
+  addRow('OPFS sync handle', workerProbe.sync === true,
+    workerProbe.syncError || 'createSyncAccessHandle failed in a dedicated worker.')
+  addRow('worker can block', workerProbe.blocks === true,
+    workerProbe.blocksError || 'Atomics.wait is unavailable where a process needs it.')
 }
 
 const verdict = document.getElementById('verdict')

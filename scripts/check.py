@@ -1069,6 +1069,14 @@ class Control:
     #: control that looks live and is not, which is this program's own named defect. The DRAG still
     #: works under it, which is what scopes the world to the POSITION clauses.
     THUMB_AT_TOP = "thumb-at-top"
+    #: The landing page's capability worker, STOPPED, and its one reason DISCARDED — the world a
+    #: reader met in Firefox and reported as "3 required capabilities missing". Three capabilities
+    #: are probed inside one dedicated worker (www/index.html:166), so a worker that never ran
+    #: leaves all three UNMEASURED; the pre-fix failure paths resolved `{error: true}` and
+    #: `{timeout: true}`, discarding the reason, and each row then fell back to its own "this
+    #: capability is absent" string. ONE fault rendered as THREE MISSING capabilities, pointing a
+    #: reader at OPFS and Atomics when neither had been asked (constraint 348).
+    WORKER_UNMEASURED = "worker-unmeasured"
     ONCE = "once"
 
 
@@ -1163,6 +1171,7 @@ CONTROL_RUNS = {
     Control.LEAVES_ITS_TREE: ("leaves-its-tree",),
     Control.ARRANGE_NEEDS_BYTES: ("arrange-needs-bytes",),
     Control.STAGE_FREED_EARLY: ("stage-freed-early",),
+    Control.WORKER_UNMEASURED: ("worker-unmeasured",),
 }
 
 
@@ -2433,6 +2442,27 @@ PREFLIGHT_ROWS = (
     ("OPFS sync handle", True),
     ("worker can block", True),
 )
+
+#: The three rows the page can only get from INSIDE one dedicated worker — rows 8-10 above, named
+#: rather than sliced, because a position is not a fact about what they have in common.
+#:
+#: WHAT THEY HAVE IN COMMON IS THE WORKER, AND THAT IS THE WHOLE SUBJECT: `createSyncAccessHandle`
+#: exists nowhere else and `Atomics.wait` throws on this thread, so all three are measured by the
+#: ONE blob worker at www/index.html:166. They therefore cannot fail independently of each other —
+#: a worker that never started leaves all three UNMEASURED, and reporting that as three absent
+#: capabilities sends a reader to OPFS and to Atomics when neither was ever asked.
+#:
+#: A SUBSET OF `PREFLIGHT_ROWS`, ASSERTED AT IMPORT. The two are the harness's own expectation and
+#: are deliberately not read back from the page (see above), so a row renamed in www/index.html
+#: must fail loudly here rather than leave `check_landing`'s clause asserting a name that is on
+#: neither side.
+WORKER_PROBE_ROWS = ("worker is isolated", "OPFS sync handle", "worker can block")
+_unknown_worker_rows = sorted(set(WORKER_PROBE_ROWS) - {name for name, _ in PREFLIGHT_ROWS})
+if _unknown_worker_rows:
+    raise RegistryError(
+        "WORKER_PROBE_ROWS names %s, which PREFLIGHT_ROWS does not carry. One of the two was "
+        "renamed and the clause about one fault being named once would be about nothing"
+        % ", ".join(repr(name) for name in _unknown_worker_rows))
 
 #: state text -> the class the page paints it with (www/index.html:68-69 for the synchronous
 #: rows, :113-114 for the worker rows). The pairing is the assertion: a green MISSING, or a
@@ -5940,6 +5970,63 @@ _NO_SKEL_FAILS = (
     "and the desktop's icons are pictures rather than rectangles",
 )
 
+# ---- worker-unmeasured: ONE FAULT RENDERED AS THREE MISSING CAPABILITIES --------------------
+#
+# THE WORLD A READER MET (constraint 348), IN THREE PATCHES OVER `www/index.html`, each anchored
+# on its own line and each verified by `_patch_tree`. A `repo_fixture` for `launcher-stale`'s
+# reason: this page is the product and reads no control parameter at all (constraint 283), so the
+# only lever it leaves is the bytes it is served.
+#
+# (a) THE WORKER CANNOT BE CONSTRUCTED. Thrown rather than served: a Content-Security-Policy that
+#     forbids a `blob:` worker is what produced it in Firefox, and this page's policy is the
+#     SERVER's — `scripts/serve.py --no-csp` reaches `/src/libos/` and not the document. The throw
+#     is a `DOMException` with `name === 'SecurityError'`, which is what Chrome's own refusal
+#     raises, and it goes through the page's REAL fault path (`catch` -> `finish`), so the control
+#     exercises the reason-carrying code rather than faking its output. It is CAUGHT there, so it
+#     logs no console error and `_unclaimed` has nothing to attribute to the product.
+# (b) THE REASON IS DISCARDED. `if (workerProbe.fault)` becomes `if (false)`, which is the pre-fix
+#     page exactly: `report.workerFault` is never set, no `capability worker` row is drawn, and all
+#     three rows below fall back to their own "this capability is absent" string.
+# (c) THE THREE ROWS ARE DRAWN AND NOT COUNTED, so the page is MEASURABLE. This one is the harness's
+#     and not the reader's, and it is the narrowest patch that makes the world readable: `addRow` is
+#     called for the worker rows and for nothing else (the seven synchronous rows have their own
+#     inline counter), so no other row's fatality moves. Without it `fatal` is 3, the page refuses,
+#     `INDEX.state` is 'aborted' and `check_landing` is UNMEASURABLE — and an UNMEASURABLE
+#     declaration may name no labels at all (audit rule 10), so the control would be satisfied by
+#     any breakage that aborts the page, which is the "control satisfied by any failure" this file
+#     exists to forbid. THE REFUSAL ITSELF IS NOT UNASSERTED: `check_boot` reads the verdict three
+#     ways and gate N3 reads `refusal_want='fail'`.
+_WORKER_CONSTRUCT = "    w = new Worker(url, { type: 'module' })"
+_WORKER_REFUSED = (
+    "    /* --negative worker-unmeasured: a Content-Security-Policy that forbids a blob: worker\n"
+    "     * makes this constructor throw SecurityError, which is constraint 206's world. */\n"
+    "    w = (() => { throw new DOMException('blob: worker refused', 'SecurityError') })()")
+_WORKER_FAULT_READ = "if (workerProbe.fault) {"
+_WORKER_FAULT_IGNORED = "if (false) {  /* --negative worker-unmeasured: the reason, discarded */"
+_WORKER_ROW_FATAL = "  if (!ok) fatal++"
+_WORKER_ROW_NOT_FATAL = (
+    "  if (!ok && false) fatal++  /* --negative worker-unmeasured: drawn, not counted */")
+
+
+def _landing_worker_unmeasured(source: pathlib.Path) -> pathlib.Path:
+    # THREE PATCHES OVER ONE FILE, CHAINED — `_patch_tree` returns the patched root, so each call
+    # patches the previous one's output and all three reach the served bytes. `_landing_no_skel` is
+    # the precedent. Each anchor is asserted to occur exactly once by `_patch_tree` itself, so an
+    # edit that moves one is a loud refusal and never a half-made world.
+    one = _patch_tree(source, "www/index.html", _WORKER_CONSTRUCT, _WORKER_REFUSED)
+    two = _patch_tree(one, "www/index.html", _WORKER_FAULT_READ, _WORKER_FAULT_IGNORED)
+    return _patch_tree(two, "www/index.html", _WORKER_ROW_FATAL, _WORKER_ROW_NOT_FATAL)
+
+
+#: WHAT ONE DISCARDED FAULT MUST BREAK: the pair, and only the pair. Everything else on this page
+#: is untouched — the probe is a PROBE, and the kernel's own worker is a module URL and not a blob —
+#: so what a reader sees is a working desktop over a preflight that reported three capabilities
+#: absent after asking about none of them.
+_WORKER_UNMEASURED_FAILS = (
+    "a capability the preflight could not measure is named once",
+    "and each capability that worker measures has a row reading present",
+)
+
 #: Every expectation `check_landing` records. THE COUNT IS NOT WRITTEN HERE: this line read
 #: "Nineteen" while `scripts/check_floors.json`'s `landing` said 22, so the figure was stale and
 #: the floor beside it was not — a number in a comment is a copy nobody raises. The three
@@ -5949,6 +6036,11 @@ _NO_SKEL_FAILS = (
 LANDING_LABELS = (
     "the preflight passed",
     "page isolated",
+    # ONE FAULT IS NAMED ONCE. Three capabilities are probed inside ONE worker, so a worker that
+    # never ran leaves all three unmeasured — and the page used to report that as three MISSING
+    # capabilities. The second clause is what couples the first to the rendered table.
+    "a capability the preflight could not measure is named once",
+    "and each capability that worker measures has a row reading present",
     "the kernel raised no error",
     "no process faulted",
     # CONSTRAINT 283, both halves: nothing on this page asks for a gesture, and the page carries
@@ -11132,6 +11224,48 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "clause that counts rows cannot say so",
             failed=_NO_SKEL_FAILS,
             held=held_rest(LANDING_LABELS, _NO_SKEL_FAILS),
+        )},
+    ),
+    "worker-unmeasured": NegativeControl(
+        name="worker-unmeasured",
+        why="THE WORLD A READER MET, AND IT IS THE PAGE'S OWN WORDS: '3 required capabilities "
+            "missing'. Three patches over the SERVED copy of www/index.html — the capability "
+            "worker's constructor throws SecurityError (a policy forbidding a blob: worker, "
+            "constraint 206), `if (workerProbe.fault)` becomes `if (false)` so the reason is "
+            "DISCARDED, and `addRow`'s `fatal++` is suppressed so the three rows are drawn and not "
+            "counted. A served-bytes fixture (`repo_fixture`) for `launcher-stale`'s reason: this "
+            "page is the product and reads no control parameter at all (constraint 283).\n"
+            "WHAT MUST BREAK: the pair, and only the pair. `a capability the preflight could not "
+            "measure is named once` goes red because all three worker rows read MISSING and the "
+            "page named no fault, which is ONE cause reported as THREE; `and each capability that "
+            "worker measures has a row reading present` goes red beside it, and it is what makes "
+            "the first clause non-vacuous rather than a count over an empty set.\n"
+            "WHAT MUST HOLD: everything else on the page. The probe is a PROBE — the kernel's own "
+            "worker is a module URL and not a blob — so the desktop, the dock, the shortcuts, the "
+            "mount table and every launch are untouched. What a reader sees is a working Windows 7 "
+            "desktop over a preflight that reported OPFS and Atomics absent after asking about "
+            "neither.\n"
+            "WHY THE THIRD PATCH, AND WHAT IT COSTS: without it `fatal` is 3, the page refuses, "
+            "`INDEX.state` is 'aborted' and `check_landing` is UNMEASURABLE — and an UNMEASURABLE "
+            "declaration may name no labels at all (audit rule 10), so this control would be "
+            "satisfied by ANY breakage that aborts the page, which is the control-satisfied-by-any-"
+            "failure this file exists to forbid. The refusal is correct and stays asserted "
+            "elsewhere: `check_boot` reads the verdict three ways and gate N3 reads "
+            "`refusal_want='fail'`. `addRow` draws the worker rows and nothing else, so the patch "
+            "moves no other row's fatality.\n"
+            "WHY IT IS THE REALISTIC MISTAKE: the three failure paths out of that worker are a "
+            "timeout, an error event and a synchronous refusal, NONE of which the harness's Chrome "
+            "ever takes — so the rendering of a fault was unexercised code reachable only by a "
+            "reader in another engine, and the one that shipped named no cause at all.",
+        serve_kwargs={},
+        fixture=None,
+        repo_fixture=_landing_worker_unmeasured,
+        expects={"landing": Expect(
+            Outcome.FAIL,
+            why="a fault in the one worker three capabilities are probed inside must be named "
+                "once, and must not be rendered as three absent capabilities",
+            failed=_WORKER_UNMEASURED_FAILS,
+            held=held_rest(LANDING_LABELS, _WORKER_UNMEASURED_FAILS),
         )},
     ),
     "one-click-opens": NegativeControl(
@@ -19454,6 +19588,18 @@ READ_LANDING = """(async () => {
     },
     deskBlits: surf ? (surf.blits | 0) : -1,
     deskBlitsUnbacked: surf ? (surf.blitsUnbacked | 0) : -1,
+    /* THE PREFLIGHT'S OWN TABLE, AND THE ONE REASON IT RECORDS FOR THE WORKER IT PROBES THREE
+     * CAPABILITIES IN. `workerFault` is set by www/index.html's fault branch and by nothing else,
+     * so it is the page saying "none of the three was measured, and here is why" in one place;
+     * the rows are read AS RENDERED, name and state, because the defect this pair exists for is
+     * a RENDERING — one fault drawn as three MISSING capabilities. Every row and not a selection:
+     * which three are the worker's is the harness's expectation (`WORKER_PROBE_ROWS`), and an
+     * expectation derived from the subject is one the subject cannot fail. */
+    workerFault: String(I.workerFault || ''),
+    preflightRows: [...document.querySelectorAll('#checks tr')].map((tr) => ({
+      name: String((tr.cells[0] && tr.cells[0].textContent) || ''),
+      state: String((tr.cells[1] && tr.cells[1].textContent) || ''),
+    })),
     state: String(I.state || ''), why: String(I.why || ''), phase: String(I.phase || ''),
     verdict: String(I.verdict || ''),
     isolated: I.isolated === true,
@@ -19497,6 +19643,9 @@ LANDING_SHAPE = {
     "bar": (dict, type(None)), "orb": (dict, type(None)),
     # M26. The home the kernel ensured, and what the desktop's marks are made of.
     "home": dict, "deskBlits": int, "deskBlitsUnbacked": int,
+    # The preflight table as rendered, and the one reason the page records for the capability
+    # worker the last three of those rows are measured inside.
+    "workerFault": str, "preflightRows": list,
 }
 
 #: The centre of the Start orb, as the page measures it. One expression, because every menu this
@@ -19903,7 +20052,8 @@ def _landing_reach(env: Env, name: str) -> Dict[str, Any]:
 @check(
     name="landing",
     milestone="m17a",
-    controls=(Control.INVERT, Control.NO_ISOLATION, Control.LAUNCHER_STALE, Control.NO_SKEL),
+    controls=(Control.INVERT, Control.NO_ISOLATION, Control.LAUNCHER_STALE, Control.NO_SKEL,
+              Control.WORKER_UNMEASURED),
     labels=LANDING_LABELS,
     requires_isolation=True,
     root=Root.REPO,
@@ -19980,6 +20130,40 @@ def check_landing(env: Env) -> None:
 
     env.expect("the preflight passed", got["preflight"], "ok")
     env.expect("page isolated", got["isolated"], True)
+
+    # ---- ONE FAULT IS NAMED ONCE (www/index.html:166-246) --------------------------------------
+    #
+    # WHAT SHIPPED, AND A READER MET IT. Three capabilities are probed inside ONE dedicated worker,
+    # because a sync access handle exists nowhere else and `Atomics.wait` throws on this thread. The
+    # probe's failure paths resolved `{error: true}` and `{timeout: true}`, both discarding the
+    # reason, so each of the three rows fell back to its own "this capability is absent" string:
+    # ONE fault — the worker never starting — was rendered as THREE MISSING capabilities, and the
+    # page sent a reader to look at OPFS and at Atomics when neither had been asked. Reported as
+    # "3 required capabilities missing", in Firefox, with this whole suite green (constraint 348).
+    #
+    # TWO CLAUSES BECAUSE THEY ARE TWO FACTS, and the second is what couples the first to the page.
+    # The first is the invariant: capabilities measured inside one worker cannot be absent
+    # INDEPENDENTLY of each other, so more than one of them reading absent with no fault named is
+    # the page reporting a cause it did not establish. The second says the three rows are there and
+    # read 'present', which is what makes the first non-vacuous — a clause that only counted
+    # unmeasured rows would be satisfied by a table with no worker rows in it at all.
+    #
+    # WHY HERE AND NOT ON `check_boot`: that check pairs each row's state with the class it was
+    # painted (and would also go red in this world), but nothing anywhere asserted how MANY rows
+    # one fault may turn, which is the defect. --negative worker-unmeasured is the world that
+    # fires both: the worker is refused, its reason is discarded, and the three rows are drawn and
+    # not counted so the page can be read at all.
+    states = {row["name"]: row["state"] for row in got["preflightRows"]}
+    unmeasured = [name for name in WORKER_PROBE_ROWS if states.get(name) != "present"]
+    env.expect_that("a capability the preflight could not measure is named once",
+                    len(unmeasured) <= 1 or bool(got["workerFault"]),
+                    {"unmeasured": unmeasured, "workerFault": got["workerFault"],
+                     "rows": got["preflightRows"]})
+    env.expect_that("and each capability that worker measures has a row reading present",
+                    not unmeasured,
+                    {"unmeasured": unmeasured, "wanted": list(WORKER_PROBE_ROWS),
+                     "workerFault": got["workerFault"], "rows": got["preflightRows"]})
+
     env.expect_that("the kernel raised no error", not got["errors"],
                     "errors: %s" % "; ".join(got["errors"][:4]))
     env.expect_that("no process faulted", not got["faults"],
