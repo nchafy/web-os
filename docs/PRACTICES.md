@@ -466,8 +466,27 @@ So the three directions are distinct and no single-clause rule reaches all of th
 passed on a failure it had not caused, a control scored against a clause it was not about, and a
 control whose subject had vanished.
 
+**The sixth instance is not a test harness at all, which is what shows the property is general.**
+`scripts/check_links.py` resolved a path and stopped, so it could not tell *the line I cite holds
+what I claim* from *the path exists* — subject absent against subject correct, in the one checker
+whose entire job is citations. Every `path:NNN` in every normative document had been unchecked since
+the first one was written. Five were stale: `scripts/check.py:5248` for a clause at `:18840` and
+`:17952` for one at `:19412`, both in **P9 above**, whose own subject is verifying a brief against
+the code and which already concedes that its count drifted; plus three in `docs/DECISIONS.md`
+naming `src/kernel/providerfs.mjs:180` for `:416`, `src/bin/files.mjs:2117` for `:1290`, and
+`:949` for `:487`.
+
+**The obvious version of that gate does not work, and the number is worth keeping.** A
+±300-character context window flagged **14 of 23** anchors, most of them the window's fault: it
+reads a neighbouring sentence's identifiers and reports the citation for a claim it was never
+making, so `src/fs/vfs.mjs:663` flagged from one document and came up clean from another.
+Restricting to the citation's own sentence, looking up where the identifier **actually is** rather
+than scanning a window for any mention, and refusing a vote from a name that is an English word —
+`files`, `detail`, `home`, `under` all match everywhere in a 20,000-line file — gave 3 flagged and
+0 false positives. The honest version of this gate is much narrower than the obvious one.
+
 `scripts/check.py` is the one gate that never had the defect, because `audit()` refuses a control
-that does not name its subset. The rule is not that five files were careless. It is that the
+that does not name its subset. The rule is not that six files were careless. It is that the
 discipline existed in the repository and every gate written outside it lacked it.
 
 **What to do instead.** Give each mutant a declared needle and assert it. Derive the corpus a gate

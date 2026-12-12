@@ -102,7 +102,7 @@ def check_anchors(authored, override=None):
     identifier absent from the target entirely is skipped: the sentence is talking about something
     else, and guessing would make this a prose linter.
     """
-    bad = []
+    bad, judged, skipped = [], 0, 0
     for doc in authored:
         if not os.path.exists(doc):
             continue
@@ -128,13 +128,20 @@ def check_anchors(authored, override=None):
                 at = [i + 1 for i, line in enumerate(lines) if name in line]
                 if at:
                     found[name] = at
-            if found and not any(abs(n - cited) <= ANCHOR_SLACK
-                                 for at in found.values() for n in at):
+            if not found:
+                # NOT CHECKED, and the count is reported rather than folded into the pass. An
+                # anchor whose sentence names no code-shaped identifier gives this test nothing
+                # to look up, and calling that "verified" is the overclaim P16 is about.
+                skipped += 1
+                continue
+            judged += 1
+            if not any(abs(n - cited) <= ANCHOR_SLACK
+                       for at in found.values() for n in at):
                 name, at = min(found.items(),
                                key=lambda kv: min(abs(n - cited) for n in kv[1]))
                 bad.append((doc, f"{target}:{cited}", name,
                             min(at, key=lambda n: abs(n - cited))))
-    return bad
+    return bad, judged, skipped
 
 
 def guard_exclusions(router_text, excluded):
@@ -192,7 +199,7 @@ def main() -> int:
     unguarded = [d for d in discover(root)
                  if d not in AUTHORED and d not in NOT_AUTHORED]
     stale = guard_exclusions(open(ROUTER).read(), NOT_AUTHORED)
-    drifted = check_anchors(AUTHORED)
+    drifted, judged, skipped = check_anchors(AUTHORED)
 
     for doc in missing_docs:
         print(f"  MISSING DOC  {doc}")
@@ -206,7 +213,8 @@ def main() -> int:
         print(f"  DRIFTED      {doc} -> {where} names `{name}`, which is at :{near}")
 
     print(f"checked {checked} path references across {len(AUTHORED)} authored docs")
-    print(f"line anchors verified against the identifier each names")
+    print(f"line anchors: {judged} checked against the identifier each names, "
+          f"{skipped} not checked (their sentence names no identifier)")
     if OWED:
         print("owed (referenced on purpose, not built yet): " + ", ".join(sorted(OWED)))
     for doc, why in sorted(NOT_AUTHORED.items()):
@@ -282,7 +290,7 @@ def prove_failure(root):
     # path a stale address takes: the identifier is still in the file, just nowhere near.
     victim, want = 'docs/DECISIONS.md', 'src/bin/files.mjs:487'
     moved = open(victim).read().replace('`' + want + '`', '`src/bin/files.mjs:5487`')
-    drift = check_anchors([victim], {victim: moved})
+    drift, _, _ = check_anchors([victim], {victim: moved})
     ok = any(w == 'src/bin/files.mjs:5487' for _, w, _, _ in drift)
     print(f"  {'ok  ' if ok else 'MISS'}  {MUTANTS[4][0]} -> {MUTANTS[4][1]} "
           f"({[w for _, w, _, _ in drift]})")
