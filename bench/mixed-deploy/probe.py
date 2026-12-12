@@ -122,6 +122,31 @@ FALSE_DIGEST = "cd" * 32
 DRIFT_EXTRA_ROW = "src/not-in-this-build.mjs"
 
 
+def build_verdict(name: str) -> str:
+    """One `BUILD` verdict string of `src/kernel/providers.mjs`, by name.
+
+    DERIVED AND NOT TYPED. These are the words the kernel puts in `buildFault` and the page sorts
+    `purge` and `reloadable` by, so a literal here is a third spelling of a fact that already has
+    one definition — and a clause comparing against a stale copy would go red over a CORRECT
+    refusal. Refuses rather than guessing, which is `publish.abi_const`'s own rule.
+    """
+    text = (REPO / "src" / "kernel" / "providers.mjs").read_text()
+    hit = re.search(r"\b%s:\s*\"([^\"]+)\"" % re.escape(name), text)
+    if not hit:
+        raise SystemExit(
+            "bench/mixed-deploy/probe.py is STALE AS A RIG: src/kernel/providers.mjs declares no "
+            "`%s: \"...\"` in its BUILD table, so the verdict the page sorts a refusal by could "
+            "not be derived. Fix this parse rather than writing a literal beside it." % name)
+    return hit.group(1)
+
+
+#: The two digest-disagreement verdicts, which are the two REMEDIES. `ALL_MISMATCH` means the
+#: manifest is the odd one out and a reload fetches the same one; `MISMATCH` means a deploy is in
+#: flight and a reload lands inside one build.
+MISMATCH = build_verdict("MISMATCH")
+ALL_MISMATCH = build_verdict("ALL_MISMATCH")
+
+
 # ---- the worlds -------------------------------------------------------------------------------
 
 #: WHAT EACH WORLD IS, in one line each, and which mounts it must cost. `refused` is a RIG GATE and
@@ -149,6 +174,10 @@ WORLDS = {
     "bench-unreachable": (
         "a `bench/` object answers 503, so a mount is refused for a reason that is NOT a mixed "
         "build — the world that says the errno is load-bearing and not the refusal", ("/bench",)),
+    "kernel-manifest-unreadable": (
+        "the manifest answers 503 to the KERNEL's ranged read and the real document to the page's "
+        "plain one, so every mount mounts cleanly having checked nothing while the page holds a "
+        "manifest — the gate disarmed, with no refusal anywhere to say so", ()),
 }
 ALL_WORLDS = tuple(WORLDS)
 
@@ -159,21 +188,35 @@ ALL_WORLDS = tuple(WORLDS)
 #: constant. The two banner rows are deliberately opposite polarities of one invariant — the banner
 #: is shown exactly when there is a finding — split into two clauses so that each has the other's
 #: worlds as its control. A page that always hid it passes one and fails the other.
+#: THE TWO REMEDIES ARE A CLAUSE EACH, which is the fix for a defect a critic found in the banner:
+#: a reload refetches the same stale manifest, so the world where EVERY row disagrees needs the
+#: cache purged and the world where some do needs a reload. They were byte-identical refusals and
+#: the banner gave both the wrong half. `www/shell.mjs` now sorts them into `purge` and `reloadable`
+#: off the kernel's `buildFault` FIELD — so the classification that chooses the instruction is
+#: assertable without reading one word of the instruction.
 EXPECT = {
-    #                                       clean  b-row  b-all  usr    drift  none   503
-    "thePageReadTheOriginsBuildManifest": (  True,  True,  True,  True,  True,  False, True),
+    #                                       clean  b-row  b-all  usr    drift  none   503    kman
+    "thePageReadTheOriginsBuildManifest": (  True,  True,  True,  True,  True,  False, True,  True),
     "everyMountNamedTheBuildItCheckedAgainst": (
-                                             True,  True,  True,  True,  True,  False, True),
-    "everyProviderMountMounted": (           True,  False, False, False, True,  True,  False),
+                                             True,  True,  True,  True,  True,  False, True,  False),
+    "everyProviderMountMounted": (           True,  False, False, False, True,  True,  False, True),
     "everyMountThatMountedVerifiedEveryObjectItRead": (
-                                             True,  True,  True,  True,  True,  False, True),
-    "noMountWasRefusedForAMixedBuild": (     True,  False, False, False, True,  True,  True),
-    "everyRefusedMountNamedEstale": (        True,  True,  True,  True,  True,  True,  False),
-    "thePageAndItsMountsReadOneBuild": (     True,  True,  True,  True,  False, True,  True),
-    "theBannerIsHiddenAndCostsNoViewport": ( True,  False, False, False, False, True,  True),
+                                             True,  True,  True,  True,  True,  False, True,  False),
+    "noMountWasRefusedForAMixedBuild": (     True,  False, False, False, True,  True,  True,  True),
+    "everyRefusedMountNamedEstale": (        True,  True,  True,  True,  True,  True,  False, True),
+    "aSubsetDisagreementIsSortedAsReloadable": (
+                                             False, True,  False, True,  False, False, False, False),
+    "aWholeTreeDisagreementIsSortedAsAPurge": (
+                                             False, False, True,  False, False, False, False, False),
+    "aRefusalThatIsNoDigestFaultCarriesNoFaultOrCounts": (
+                                             False, False, False, False, False, False, True,  False),
+    "aMountThatCheckedNothingIsReportedUnverified": (
+                                             False, False, False, False, False, False, False, True),
+    "thePageAndItsMountsReadOneBuild": (     True,  True,  True,  True,  False, True,  True,  True),
+    "theBannerIsHiddenAndCostsNoViewport": ( True,  False, False, False, False, True,  True,  True),
     "theBannerIsOnScreenWithoutScrollingOrExpanding": (
-                                             False, True,  True,  True,  True,  False, False),
-    "theDesktopCameUpLive": (                True,  True,  True,  False, True,  True,  True),
+                                             False, True,  True,  True,  True,  False, False, False),
+    "theDesktopCameUpLive": (                True,  True,  True,  False, True,  True,  True,  True),
 }
 CLAUSES = tuple(EXPECT)
 
@@ -290,14 +333,20 @@ class Plan:
     clean.
     """
 
-    def __init__(self, ranged_manifest: bytes | None = None,
+    def __init__(self, ranged_manifest: bytes | None = None, ranged_manifest_status: int = 0,
                  fail_path: str | None = None, fail_status: int = 503):
         self.ranged_manifest = ranged_manifest
+        self.ranged_manifest_status = ranged_manifest_status
         self.fail_path = fail_path
         self.fail_status = fail_status
         self.plain_manifest_reads = 0
         self.ranged_manifest_reads = 0
         self.failed_reads = 0
+
+    @property
+    def splits_the_manifest(self) -> bool:
+        """Whether this world answers the manifest's two readers differently at all."""
+        return self.ranged_manifest is not None or self.ranged_manifest_status != 0
 
     def report(self) -> dict:
         return {"plainManifestReads": self.plain_manifest_reads,
@@ -320,12 +369,17 @@ def serve_world(root: pathlib.Path, plan: Plan) -> tuple[object, int]:
         def send_head(self):  # noqa: N802 - BaseHTTPRequestHandler's own name
             path = self.path.split("?")[0]
             asked = self.headers.get("Range")
-            if path == manifest_path and plan.ranged_manifest is not None:
+            if path == manifest_path and plan.splits_the_manifest:
                 # THE KERNEL IS THE RANGED READER AND THE PAGE IS THE PLAIN ONE, which is this
-                # file's one rig lever and is documented at the module docstring. Counted both
-                # ways, so a world where only one of them ever read is reported rather than scored.
+                # file's one rig lever and is documented at the module docstring. Measured, from
+                # this server's own log in one `id-drift` run: `GET /build.json` 200 once and 206
+                # once, in that order. Counted both ways, so a world where only one of them ever
+                # read is reported rather than scored.
                 if asked:
                     plan.ranged_manifest_reads += 1
+                    if plan.ranged_manifest_status:
+                        self.send_error(plan.ranged_manifest_status, "Service Unavailable")
+                        return None
                     return self._bytes(plan.ranged_manifest, asked, "application/json")
                 plan.plain_manifest_reads += 1
                 return super().send_head()
@@ -423,6 +477,12 @@ def stage(world: str) -> tuple[pathlib.Path, str, Plan]:
         return out, "/", Plan(ranged_manifest=body)
     if world == "bench-unreachable":
         return out, "/", Plan(fail_path="/" + bench_rows[0])
+    if world == "kernel-manifest-unreadable":
+        # THE SAME LEVER, ONE STEP FURTHER: the kernel's ranged read is refused where the page's
+        # plain one succeeds. 503 and not 404, because a 404 is the origin saying there is no
+        # manifest (`statusMeansNoManifest`) — which is `no-manifest`'s world and must not be
+        # confused with this one, where the page is holding the document the kernel could not get.
+        return out, "/", Plan(ranged_manifest_status=503)
     raise SystemExit("bench/mixed-deploy/probe.py: no such world %r" % world)
 
 
@@ -457,6 +517,20 @@ READINGS = r"""(async () => {
              w: Math.round(r.width), h: Math.round(r.height) }
   }
   const m = R.mounts || null
+  /* ONE ROW SHAPE FOR ALL FIVE LISTS, so `rows`, `stale`, `purge`, `reloadable` and `unverified`
+     cannot be read with four different ideas of what a row carries. `undefined` is mapped to null
+     and never to a zero: a count that was never taken and a count of zero are two facts, and the
+     null case is a clause of its own. */
+  const rowOf = (r) => ({
+    where: String(r.where), provider: r.provider === undefined ? null : String(r.provider),
+    ok: r.ok === true, code: String(r.code || ''),
+    build: String(r.build || ''), buildId: r.buildId === null ? null : String(r.buildId),
+    buildFault: r.buildFault === undefined || r.buildFault === null ? null : String(r.buildFault),
+    mismatched: r.mismatched === undefined || r.mismatched === null ? null : r.mismatched,
+    checked: r.checked === undefined || r.checked === null ? null : r.checked,
+    verified: r.verified === undefined ? null : r.verified,
+    entries: r.entries === undefined ? null : r.entries,
+  })
   return {
     estale,
     phase: String(R.phase || ''), state: String(R.state || ''),
@@ -467,12 +541,14 @@ READINGS = r"""(async () => {
       mixed: m.mixed === true, idDrift: m.idDrift === true,
       ids: (m.ids || []).map(String), pageId: m.pageId === null ? null : String(m.pageId),
       why: String(m.why || ''),
-      stale: (m.stale || []).map((r) => ({ where: String(r.where), code: String(r.code || '') })),
-      rows: (m.rows || []).map((r) => ({
-        where: String(r.where), ok: r.ok === true, code: String(r.code || ''),
-        build: String(r.build || ''), buildId: r.buildId === null ? null : String(r.buildId),
-        verified: r.verified === undefined ? null : r.verified,
-        entries: r.entries === undefined ? null : r.entries })),
+      stale: (m.stale || []).map(rowOf),
+      /* ABSENT IS NOT EMPTY. `mountState` has an early return that publishes neither list, and a
+         clause testing `purge == []` must not be satisfied by a page that published no `purge` at
+         all — so a missing list arrives as null and fails the clause. */
+      purge: m.purge === undefined ? null : m.purge.map(rowOf),
+      reloadable: m.reloadable === undefined ? null : m.reloadable.map(rowOf),
+      unverified: m.unverified === undefined ? null : m.unverified.map(rowOf),
+      rows: (m.rows || []).map(rowOf),
     },
     alert: el === null ? null : {
       present: true, hidden: el.hidden === true,
@@ -550,6 +626,58 @@ def score(r: dict) -> dict:
         mounts is not None and isinstance(estale, str) and estale != ""
         and all(row.get("code") == estale for row in stale)
         and {row.get("where") for row in refused} == {row.get("where") for row in stale})
+
+    # WHICH REMEDY THE PAGE SORTED THE REFUSAL INTO, read off `purge`/`reloadable` and the kernel's
+    # `buildFault` field — never off the banner's words, which are under correction. The COUNTS are
+    # asserted as the relation that defines each world and not as numbers: a subset is
+    # `mismatched < checked` and a whole tree is `mismatched == checked`, so neither clause carries
+    # a figure that would have to be edited when a provider table gains a row.
+    purge = (mounts or {}).get("purge")
+    reloadable = (mounts or {}).get("reloadable")
+
+    def fault_rows(rows_in, want_fault):
+        if not rows_in:
+            return False
+        for row in rows_in:
+            got, bad, seen = row.get("buildFault"), row.get("mismatched"), row.get("checked")
+            if got != want_fault or not isinstance(bad, int) or not isinstance(seen, int):
+                return False
+            if not 0 < bad <= seen:
+                return False
+            if want_fault == ALL_MISMATCH and bad != seen:
+                return False
+            if want_fault == MISMATCH and bad >= seen:
+                return False
+        return True
+
+    out["aSubsetDisagreementIsSortedAsReloadable"] = (
+        purge == [] and fault_rows(reloadable, MISMATCH)
+        and {row.get("where") for row in (reloadable or ())} == {row.get("where")
+                                                                 for row in stale})
+    out["aWholeTreeDisagreementIsSortedAsAPurge"] = (
+        reloadable == [] and fault_rows(purge, ALL_MISMATCH)
+        and {row.get("where") for row in (purge or ())} == {row.get("where") for row in stale})
+
+    # ...AND THE NULL CASE SAID EXPLICITLY. A refusal that is not a digest disagreement must carry
+    # NO fault and NO counts: a zero in either would read as "nothing disagreed out of nothing
+    # checked", which is a claim about builds that this refusal did not earn.
+    not_digest = [row for row in refused
+                  if row.get("where") not in {r.get("where") for r in stale}]
+    out["aRefusalThatIsNoDigestFaultCarriesNoFaultOrCounts"] = (
+        bool(not_digest)
+        and all(row.get("buildFault") is None and row.get("mismatched") is None
+                and row.get("checked") is None for row in not_digest))
+
+    # A MOUNT THAT MOUNTED HAVING CHECKED NOTHING, while the page itself holds a manifest. No
+    # refusal anywhere says so, which is why it needs a clause of its own: the digest gate is
+    # disarmed and every other reading on this page is green.
+    unverified = (mounts or {}).get("unverified")
+    out["aMountThatCheckedNothingIsReportedUnverified"] = (
+        bool(unverified) and bool(rows)
+        and {row.get("where") for row in unverified} == {row.get("where") for row in rows}
+        and all(row.get("ok") is True and (row.get("verified") or 0) == 0
+                and (row.get("entries") or 0) > 0 for row in unverified)
+        and build.get("manifest") == "present")
 
     ids = set((mounts or {}).get("ids") or ())
     page_id = (mounts or {}).get("pageId")
@@ -631,12 +759,12 @@ def run(world: str, headed: bool) -> dict:
 
     # ---- the rig's own gates, after the measurement and before it is believed ------------------
     complaints = []
-    if world == "id-drift":
+    if plan.splits_the_manifest:
         got = plan.report()
         if got["plainManifestReads"] < 1 or got["rangedManifestReads"] < 1:
             complaints.append(
-                "the two manifest documents were not both served (%s), so no drift was forced and "
-                "the clause scored a world that did not happen. The page reads the manifest with a "
+                "the manifest's two readers were not both served (%s), so this world did not "
+                "happen and its clauses scored something else. The page reads the manifest with a "
                 "plain fetch and the kernel through `readRange`; if that stopped being true, fix "
                 "the lever rather than dropping the clause." % got)
     if world == "bench-unreachable" and plan.report()["failedReads"] < 1:
