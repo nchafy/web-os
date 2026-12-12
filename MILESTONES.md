@@ -3765,10 +3765,48 @@ rendering moves every clause and would otherwise look like a well-reported fault
 worker that cannot load carries no message at all, so the fault reads *"it failed to run, and the
 error event carried no message"*. That branch is load-bearing, not defensive.
 
-**What is owed.** The suite has no Range-ignoring world and no policy-free world:
+**THE DEPLOYED BOOT FAILED FOR TWO REASONS, AND FIXING THE FIRST IS WHAT EXPOSED THE SECOND.** A
+reader reported `Error: /src/bin/term.mjs opened 0 of 1 window(s) within 10000 ms`.
+
+| | before | after 350 | after 357 |
+| --- | --- | --- | --- |
+| deployed boot | 5.21 / 6.39 / 6.32 s | 1.81–3.18 s, median 2.17 | owed, below |
+| boots that failed | 1 in 5 | 4 of 52 | owed, below |
+| loopback boot | 0.85–1.04 s | — | — |
+
+**THE 4-OF-52 IS NOT A STEADY RATE AND THE FIRST READING SAID 4 OF 22.** All four failures fell
+inside the ~30 minutes after a deploy; 30 later boots on the same unretried code were clean, 20 of
+them consecutively. The defect is established by a captured failing boot, not by a rate — see 357,
+which carries the correction and the reason a per-boot figure may not be quoted.
+
+**350 was LATENCY x MANIFEST LENGTH**: `mountProvider` read each of 62 objects in its own round trip,
+so a good deployed boot spent ~60% of a 10,000 ms staging ceiling waiting. `READ_CONCURRENCY = 6`
+closed it, and the cost is that the thrown failure is now collected BY INDEX and the lowest thrown,
+because several can fail in one batch and the path is in the message.
+
+**357 WAS THE ABSENCE OF A RETRY**, which 350's speed-up made visible as the only remaining failure.
+A captured failing boot carried `{"exit":1,"errno":29,"rows":0}` — EIO, from `files --desktop`'s own
+account — with `seed: null` and `providers: null`: one failed read refused the whole mount, so `/usr`
+was absent, nothing was seeded and the desktop had no icons. The origin does fail a request for an
+object that exists — **one transport failure in 930 requests pooled**, measured apart from the boot
+by `bench/m3-provider/origin-blips.py`, with no status to read (212's shape). A filesystem that
+refuses on any one of 62 reads has no margin at any rate above zero, so the fix is justified by the
+failure mode rather than by the figure.
+
+**What is owed.** Two things, neither closed by the above.
+
+The deployed boot has NOT been re-measured since the retry landed, so the `after 357` row above is a
+prediction and is marked as one. The reading that would settle it is 20+ cold boots against the
+deployed origin, and the number to beat is 4 failures in 22.
+
+The suite still has no Range-ignoring world and no policy-free world:
 `scripts/check.py`'s per-server `Recording` subclass and `Control.serve_kwargs` are the machinery,
-and `--negative ignore-range` is one `serve()` parameter away. Neither new gate is registered, so
-the blindness recurs for the next edit to `providers.mjs`.
+and `--negative ignore-range` is one `serve()` parameter away. **It also has no FLAKY-ORIGIN world**,
+which is the blindness 357 was found through rather than by: every registered check is served from
+loopback, which neither adds latency nor drops a request, so the suite could not see either defect
+and cannot see either fix. `bench/m3-provider/probe.mjs` is the gate for both mechanisms and
+`origin-blips.py` for the origin's own rate; the boot figures needed a real network and nothing
+else produces them.
 
 ---
 

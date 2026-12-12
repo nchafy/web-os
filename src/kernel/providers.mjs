@@ -309,7 +309,11 @@ export async function readRange(id, path, offset, length, { fetchImpl = fetch } 
   const url = urlFor(id, path);
   const res = await fetchImpl(url, { headers: { Range: `bytes=${offset}-${offset + length - 1}` } });
   if (res.status !== 206 && res.status !== 200) {
-    throw new FsError("EIO", path, `provider ${id} answered ${res.status}`);
+    // THE STATUS RIDES THE ERROR. `mountProvider` retries a 503 and refuses a 404, and parsing the
+    // number back out of the message would make that decision depend on the wording (357).
+    const error = new FsError("EIO", path, `provider ${id} answered ${res.status}`);
+    error.status = res.status;
+    throw error;
   }
   const body = new Uint8Array(await res.arrayBuffer());
   // A 200 means the range was ignored and the whole object arrived. Trimming it would turn a broken

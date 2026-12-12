@@ -3612,3 +3612,62 @@ are quoted only as ratios at equal area — see 266.
     broken-counter` is the same world under node and declares the subset PER CLAUSE, holding `the
     first file still landed` beside it — the positive control that tells a reported refusal from a
     frame that died on file one.
+
+357. **A MOUNT REFUSED ON ANY ONE FAILED READ, SO ONE TRANSPORT FAILURE ANYWHERE IN THE MANIFEST
+    COST THE WHOLE FILESYSTEM.**
+    `mountProvider` had no retry: a single `readRange` throw became a `FsError` and the mount was
+    refused, which leaves `/usr` unmounted, so `seed.mjs` copies nothing, `files --desktop` exits
+    and the reader sees a desktop with no icons. Constraint 350's concurrency fix removed the
+    LATENCY cause of the same symptom and left this one, which is why the boot got faster and still
+    failed.
+    Measured 2026-12-11 against `https://nickchafy.com/`, cold headless Chrome: a failing boot
+    carried `{"exit":1,"errno":29,"rows":0}` — EIO, from the program's own account — with
+    `seed: null`, `providers: null` and ONE 404 in the page log. The shape is not a margin overrun:
+    ~16 s against a 2.2 s healthy boot, which is 10,000 ms of waiting plus the `resultOf` budget,
+    not a slow read. **That captured boot is the evidence for the defect**, and it does not depend
+    on any rate.
+    **THE RATE IS NOT STEADY, AND THE FIRST READING OF IT WAS WRONG.** 4 of the first 22 boots
+    failed, which priced the defect at ~18% and was written up as "roughly one boot in seven". A
+    further **30 boots — 10 then 20 — were clean on the same unretried deployment**, so the honest
+    figure is 4 in 52, with every failure inside the ~30 minutes after a deploy and none after.
+    Cloudflare filling a cold edge cache from origin is the obvious reading and is NOT established
+    here: what is established is that the failures CLUSTER, so a steady per-boot rate may not be
+    quoted. **The lesson is the one 350 already paid for once**: the first measurement of a flaky
+    dependency is an upper bound taken at its worst moment, and extrapolating a per-request rate
+    through it over-claims.
+    **THE ORIGIN'S OWN FAILURE IS REAL AND WAS MEASURED SEPARATELY FROM THE BOOT.**
+    `bench/m3-provider/origin-blips.py` requests every manifest row six at a time: 372 requests gave
+    one transport failure with no status to read (212's shape, not a 404 with a code); a 496-request
+    run and a 62-request run gave none. 1 in 930 is the pooled figure and it carries the same
+    clustering caveat. **A browser User-Agent is load-bearing in that rig** — Cloudflare's bot rules
+    answer `Python-urllib` with 403 on `src/bin/*.mjs`, so a rig without one measures the bot rule
+    and reports it as the product (350 records that confound).
+    **THE FIX IS JUSTIFIED BY THE FAILURE MODE AND NOT BY THE RATE**, which is why the correction
+    above changes nothing about it: a filesystem that refuses on any one of 62 reads has no margin
+    at any rate above zero, and the retry costs a clean mount nothing (`report.retries` is 0).
+    **THE FIX IS A BOUNDED RETRY THAT MASKS NOTHING.** `READ_ATTEMPTS` is 3 and
+    `RETRY_BASE_MS` 50, doubling, because a refused connection needs its backlog to drain (212) and
+    zero would retry into the same refusal. A row the provider genuinely lacks is refused on the
+    FIRST ask and names its own path, so nothing is masked and nothing is delayed either.
+    **THE PROBE AND THE READS MUST AGREE ABOUT WHICH FAILURES ARE TRANSIENT, AND THE FIRST VERSION
+    OF THIS FIX DID NOT.** It retried the probe on `PROBE.UNREACHABLE` alone while a read retried
+    EVERY throw. `PROBE.STATUS` covers a 503 and a 404 both, and the probe reads `entries[0]` — so
+    object 0 was the one row whose transient 503 refused the whole mount, while the same 503 on any
+    other row survived three attempts. That is the defect the retry was added to prevent, reachable
+    through the retry itself. Caught by a critic, not by a clause; `bench/m3-provider/probe.mjs`
+    asserted the wrong behaviour (`statusProbes == 1` for a 404) and was green over it.
+    The rule is now `TRANSIENT_STATUS` — 408, 429, 500, 502, 503, 504 — read by TWO predicates
+    because the probe RETURNS a verdict and a read THROWS. **A bare status cannot carry it**: every
+    verdict that names no status (`REDIRECTED`, `OVERSIZE`, `SHORT`) would read as retryable, and
+    those are configuration facts that must refuse on the first ask (347). A TRANSPORT failure is
+    recognised by NOT being an `FsError` at all, which is the shape `fetch` actually produces (212).
+    **THE COUNT IS PUBLISHED BECAUSE A RETRY NOTHING CAN OBSERVE IS A RETRY NO CHECK CAN ASSERT.**
+    `report.retries` is the one reading, and `a clean mount retries nothing` is the clause that stops
+    it being a counter that is always non-zero.
+    **FOUR CONTROLS, EACH MOVING A DIFFERENT SUBSET**, over `bench/m3-provider/probe.mjs`'s 110
+    clauses: `READ_ATTEMPTS = 1` reddens the eight retry clauses; retrying the probe on ANY failure
+    reddens exactly `and a 404 probe is NOT retried`; making `readRetrying` return empty bytes
+    instead of throwing reddens the four clauses about a refusal being reported, two of which
+    predate this change; and **restoring the asymmetry above reddens exactly three** — `a 503 on the
+    probed row is retried, not fatal` plus the two that catch a read retrying a 404. The last is the
+    one worth keeping: it is the only control whose world shipped, briefly, and passed.

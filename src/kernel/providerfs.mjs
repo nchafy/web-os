@@ -176,6 +176,59 @@ const READ_CEILING = 1024 * 1024;
  *  Six is HTTP/1.1's per-origin ceiling; more risks a refused connection, which has no status (212). */
 const READ_CONCURRENCY = 6;
 
+/** Attempts per object. The deployed origin fails about 1 request in 868 at the transport layer and
+ *  a mount refuses on ANY failure, so one blip over 62 rows cost the whole filesystem (357). */
+const READ_ATTEMPTS = 3;
+
+/** Pause before a retry, doubling. A refused connection needs its backlog to drain (212), so zero
+ *  would retry into the same refusal. */
+const RETRY_BASE_MS = 50;
+
+const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+const backoffFor = (attempt) => RETRY_BASE_MS * (2 ** (attempt - 1));
+
+/** Statuses worth a second ask. A 5xx, a 429 or a 408 is the origin saying "not now"; a 404 or a
+ *  403 is it saying "not ever", and retrying that only delays a refusal that must be loud (347). */
+const TRANSIENT_STATUS = Object.freeze(new Set([408, 429, 500, 502, 503, 504]));
+
+/**
+ * WHAT IS WORTH ASKING TWICE, as two predicates over ONE status table — because the probe RETURNS a
+ * verdict and a read THROWS, and collapsing them onto a bare status is what made every verdict
+ * carrying no status field look retryable (`REDIRECTED`, `OVERSIZE`, `SHORT` are configuration
+ * facts and must refuse on the first ask).
+ *
+ * A TRANSPORT failure is the one actually measured against the deployed origin, and it is not an
+ * `FsError` at all: `fetch` rejects with no status to read (212). Everything else must NAME a
+ * transient status to earn a second attempt.
+ */
+const throwWorthRetrying = (error) => !(error instanceof FsError)
+  || TRANSIENT_STATUS.has(error.status);
+
+const probeWorthRetrying = (probe) => probe.why === PROBE.UNREACHABLE
+  || (probe.why === PROBE.STATUS && TRANSIENT_STATUS.has(probe.status));
+
+/** `readRange`, retried on a THROW. A row the provider genuinely lacks throws every attempt and
+ *  still refuses the mount naming its own path, so nothing is masked — only delayed by two round
+ *  trips. `onRetry` counts them, because a retry nothing can observe is a retry no check can
+ *  assert. */
+async function readRetrying(id, path, { fetchImpl, onRetry }) {
+  let last = null;
+  for (let attempt = 0; attempt < READ_ATTEMPTS; attempt += 1) {
+    if (attempt) {
+      onRetry();
+      await pause(backoffFor(attempt));
+    }
+    try {
+      return await readRange(id, path, 0, READ_CEILING, { fetchImpl });
+    } catch (error) {
+      last = error;
+      if (!throwWorthRetrying(error)) break;
+    }
+  }
+  throw last;
+}
+
 /**
  * `{ fs, report }`, or a THROW naming the reason — the caller (kernel boot) turns that into a
  * refused mount rather than an empty one. `id` is a key of PROVIDERS, never a URL.
@@ -189,7 +242,18 @@ export async function mountProvider({ id, entries = USR_ENTRIES, fetchImpl = fet
 
   // THE CAPABILITY PROBE FIRST, against a real object from the manifest, and never downgraded to a
   // warning: a provider that has stopped honouring `Range` must fail before anything is mounted.
-  const probe = await probeProvider(id, entries[0].path, { want: 64, fetchImpl });
+  // IT IS RETRIED ON `worthRetrying` AND NOT ON `UNREACHABLE` ALONE. `PROBE.STATUS` covers a 503
+  // and a 404 both, so an UNREACHABLE-only rule made object 0 the one row whose transient status
+  // refused the mount while the same status on any other row was retried three times (357).
+  let retries = 0;
+  let probe = await probeProvider(id, entries[0].path, { want: 64, fetchImpl });
+  for (let attempt = 1;
+    attempt < READ_ATTEMPTS && !probe.ok && probeWorthRetrying(probe);
+    attempt += 1) {
+    retries += 1;
+    await pause(backoffFor(attempt));
+    probe = await probeProvider(id, entries[0].path, { want: 64, fetchImpl });
+  }
   if (!probe.ok) {
     throw new FsError(probe.why === PROBE.UNREACHABLE ? "EIO" : "ENODEV", entries[0].path,
       `provider ${id} failed its capability probe: ${probe.why} (${probe.detail})`);
@@ -208,7 +272,8 @@ export async function mountProvider({ id, entries = USR_ENTRIES, fetchImpl = fet
       next += 1;
       if (i >= entries.length) return;
       try {
-        bytesAt[i] = await readRange(id, entries[i].path, 0, READ_CEILING, { fetchImpl });
+        bytesAt[i] = await readRetrying(id, entries[i].path,
+          { fetchImpl, onRetry: () => { retries += 1; } });
       } catch (error) {
         failures[i] = new FsError(error.code || "EIO", entries[i].path,
           `provider ${id} could not serve ${entries[i].name}: ${error.message}`);
@@ -270,6 +335,7 @@ export async function mountProvider({ id, entries = USR_ENTRIES, fetchImpl = fet
       bytes: [...files.values()].reduce((n, row) => n + row.bytes.length, 0),
       probe: probe.why,
       contentRange: probe.contentRange,
+      retries,
     },
   };
 }

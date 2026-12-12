@@ -343,6 +343,123 @@ checkThat("two objects failing together name exactly one row",
 check("and it is the earlier of the two in the manifest",
   [...named][0], USR_ENTRIES[twoBad[0]].path);
 
+// ---- a transport blip costs a retry, not the filesystem (357) --------------------------------
+// The deployed origin fails about 1 request in 868, and 62 rows per boot made that ~1 boot in 7
+// with no `/usr`, no seed and an empty desktop. The double THROWS rather than answering a status,
+// because that is what was measured: `TypeError: Failed to fetch`, no status to read (212).
+const PROBE_RANGE = "bytes=0-63";
+const blippy = (failRow, times) => {
+  const impl = async (url, init) => {
+    const isProbe = init.headers.Range === PROBE_RANGE;
+    if (!isProbe && entryFor(url) === failRow) {
+      impl.rowAttempts += 1;
+      if (impl.rowAttempts <= times) throw new TypeError("Failed to fetch");
+    }
+    return counted()(url, init);
+  };
+  impl.rowAttempts = 0;
+  return impl;
+};
+
+check("a clean mount retries nothing", conc.report.retries, 0);
+
+// Row 7 and not row 0: the probe reads row 0 too, so a failure there would conflate the two paths.
+const BLIP_ROW = 7;
+// Each mount is GUARDED, because a control that removes the retry makes these refuse — and a
+// control must redden its declared clauses, not kill the run before the later ones are reached.
+const oneBlip = blippy(BLIP_ROW, 1);
+let retried = null;
+let retriedWhy = "<no throw>";
+try { retried = await mountProvider({ id: "local", fetchImpl: oneBlip }); }
+catch (e) { retriedWhy = e.message; }
+checkThat("a row that fails once is retried, not fatal", retried !== null, retriedWhy);
+check("and the retry is counted", retried ? retried.report.retries : -1, 1);
+check("and the retried row serves its own bytes",
+  retried ? retried.fs.bytesAt(`/${USR_ENTRIES[BLIP_ROW].name}`)[0] : -1, BLIP_ROW & 0xff);
+
+// A row the provider genuinely lacks must still refuse. Nothing is masked, only delayed.
+const allBlips = blippy(BLIP_ROW, 99);
+let deadRow = "<no throw>";
+try { await mountProvider({ id: "local", fetchImpl: allBlips }); }
+catch (e) { deadRow = e.path; }
+check("a row that fails every attempt still refuses", deadRow, USR_ENTRIES[BLIP_ROW].path);
+
+// Attempts are BOUNDED. Without a ceiling a dead row hangs the boot instead of reporting, which is
+// worse than the refusal it replaces.
+check("and it is attempted exactly three times", allBlips.rowAttempts, 3);
+
+// THE PROBE IS RETRIED TOO, and only when it was UNREACHABLE: a provider that has stopped
+// honouring `Range` is not transient, so retrying it would delay a refusal that must be loud.
+let probeTries = 0;
+const probeBlip = async (url, init) => {
+  if (init.headers.Range === PROBE_RANGE) {
+    probeTries += 1;
+    if (probeTries === 1) throw new TypeError("Failed to fetch");
+  }
+  return counted()(url, init);
+};
+let probeRetried = null;
+let probeRetryWhy = "<no throw>";
+try { probeRetried = await mountProvider({ id: "local", fetchImpl: probeBlip }); }
+catch (e) { probeRetryWhy = e.message; }
+checkThat("an unreachable probe is retried", probeRetried !== null, probeRetryWhy);
+checkThat("and the probe really was asked twice", probeTries >= 2, `probe requests: ${probeTries}`);
+
+let statusProbes = 0;
+const probe404 = async (url, init) => {
+  if (init.headers.Range === PROBE_RANGE) {
+    statusProbes += 1;
+    return { status: 404, headers: { get: () => null }, arrayBuffer: async () => new ArrayBuffer(0) };
+  }
+  return counted()(url, init);
+};
+let probeWhy = "<no throw>";
+try { await mountProvider({ id: "local", fetchImpl: probe404 }); }
+catch (e) { probeWhy = e.message; }
+checkThat("a probe that failed for a non-transient reason is refused", probeWhy.includes(PROBE.STATUS),
+  probeWhy);
+check("and a 404 probe is NOT retried", statusProbes, 1);
+
+// ---- the two sides must agree about WHICH statuses are transient --------------------------------
+// They did not. The probe retried only UNREACHABLE while a read retried every throw, so object 0 —
+// the only row the probe reads — was the one row whose 503 refused the whole mount, and the same
+// 503 on any other row survived three attempts. Found by a critic, not by a clause.
+const statusAt = (row, status) => {
+  const impl = async (url, init) => {
+    const isProbe = init.headers.Range === PROBE_RANGE;
+    const idx = entryFor(url);
+    const mine = isProbe ? row === 0 : idx === row;
+    if (mine) {
+      impl.attempts += 1;
+      if (impl.attempts <= 1) {
+        return { status, headers: { get: () => null }, arrayBuffer: async () => new ArrayBuffer(0) };
+      }
+    }
+    return counted()(url, init);
+  };
+  impl.attempts = 0;
+  return impl;
+};
+
+for (const row of [0, 7]) {
+  const where = row === 0 ? "the probed row" : "a later row";
+  const flaky = statusAt(row, 503);
+  let mounted = null;
+  let why = "<no throw>";
+  try { mounted = await mountProvider({ id: "local", fetchImpl: flaky }); }
+  catch (e) { why = e.message; }
+  checkThat(`a 503 on ${where} is retried, not fatal`, mounted !== null, why);
+
+  const permanent = statusAt(row, 404);
+  // `statusAt` fails only the FIRST attempt, so a 404 here must be retried AND then succeed. What
+  // is asserted is the ATTEMPT COUNT: a 404 must not earn a second ask at all.
+  let got404 = null;
+  try { got404 = await mountProvider({ id: "local", fetchImpl: permanent }); }
+  catch (e) { got404 = null; }
+  check(`and a 404 on ${where} is refused on the first ask`, permanent.attempts, 1);
+  checkThat(`and that refusal is reported, not mounted`, got404 === null, "it mounted anyway");
+}
+
 // An unknown provider, and an empty manifest.
 let t5 = ""; try { await mountProvider({ id: "nope", fetchImpl: good }); } catch (e) { t5 = e.code; }
 check("an unknown provider is ENODEV", t5, "ENODEV");

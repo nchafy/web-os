@@ -250,6 +250,7 @@ row below rather than restate it.
 | WHAT THE DEPLOYED ORIGIN IS | `wrangler.toml` — an ASSETS-ONLY Worker, read from the REPOSITORY so it is reviewable in a diff. **Two keys are absent on purpose and the reasons live in that file's comments**: `run_worker_first` would stop `_headers` applying and silently drop COOP/COEP, and `not_found_handling = "single-page-application"` would answer 200 with the OS for every repository path (345) |
 | THE PROCESS REALM'S RULE IN THE DEPLOYED `_headers` | `PROCESS_REALM_RULE` in `scripts/publish.py`, DERIVED from `scripts/serve.py`'s `PROCESS_REALM_PREFIX` and `PROCESS_REALM_CSP` — never a literal `/src/libos/*`, because a rule matching nothing sends no header and raises nothing. M6 is two halves and only the lockdown travels in the files, so a `_headers` without the policy is a deployed realm whose module loader is unbounded (346). **The rule must be its own and `/*` must carry no policy** — `connect-src 'none'` reaching `/src/kernel/kernel.mjs` stops the kernel fetching a provider — so "it is there" and "it is only there" are two clauses in `bench/m30-endpoint/probe.py`, one control each |
 | WHETHER A PROVIDER'S `Range` MAY BE IGNORED | `rangeOptional` on a row of `PROVIDERS` in `src/kernel/providers.mjs`, read by `probeProvider` and `readRange` and nowhere else. ONE row has it — `local`, the page's own origin — and `bench/range-optional/probe.mjs --control remote-declares` is what keeps that true: the clauses holding the remote refusal were assertions over a constant until that control existed. A 200 from a declaring row is `PROBE.SLICED` and never `PROBE.OK`, because `readRange` pays a different price there and a caller that cannot see which world it is in cannot report it (347, D46) |
+| HOW MANY OBJECTS A MOUNT READS AT ONCE, AND HOW OFTEN IT RETRIES ONE | `READ_CONCURRENCY`, `READ_ATTEMPTS` and `RETRY_BASE_MS` in `src/kernel/providerfs.mjs`, with `readRetrying` the one retry loop and `report.retries` the one reading of what it did. Both numbers are DERIVED from constraint 212 rather than chosen: six is HTTP/1.1's per-origin ceiling, and the backoff exists because a refused connection needs its backlog to drain. **The probe retries only `PROBE.UNREACHABLE`** — a provider that has stopped honouring `Range` is not transient, so retrying it would delay a refusal that must be loud (350, 357) |
 | THE ONE REFERENCE THE PRODUCT MAY CARRY TO A FILE IT DOES NOT PUBLISH | `UNFETCHED` in `scripts/publish.py`. Each row carries a `guard` needle in `src/libos/lockdown.mjs` that must still be present, so the allowance refuses the whole assembly when the capability comes back — an exemption with an expiry rather than a stale `KNOWN_RED` |
 | The numbered constraints | `docs/CONSTRAINTS.md`. Code cites by number and does not restate the argument |
 
@@ -779,6 +780,12 @@ node bench/m28-upload/probe.mjs      # what does a drop do when one of its files
                                      # real TmpFS and a real mount table under node (351)
 node bench/m28-upload/probe.mjs --control broken-counter   # ...the typo as it shipped, with the
                                      # subset it moves declared PER CLAUSE
+node bench/m3-provider/probe.mjs     # the provider mount: reads six at a time, names the
+                                     # LOWEST-indexed failure (350), and retries a transport blip
+                                     # without masking a row the provider lacks (357)
+python3 bench/m3-provider/origin-blips.py   # does the DEPLOYED origin ever fail a request for an
+                                     # object that exists? 1 in 868, measured. A browser UA is
+                                     # load-bearing: Cloudflare 403s `Python-urllib` (350)
 node bench/range-optional/probe.mjs  # does the filesystem mount from an origin that ignores
                                      # `Range`? Two real `serve.py` origins, all 56 of /usr's
                                      # objects compared BYTE FOR BYTE between them (347)
