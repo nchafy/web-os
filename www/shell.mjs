@@ -544,6 +544,42 @@ export function appFrames(host) {
     .sort((a, b) => a.id - b.id);
 }
 
+/**
+ * ONE PROGRAM'S OWN ACCOUNT, FOR A STAGING WAIT THAT HAS ALREADY FAILED.
+ *
+ * EVERY PROGRAM HERE NAMES THE CALL THAT REFUSED IT AND THE ERRNO IT GOT — `src/bin/term.mjs`
+ * answers `{exit: 2, why: "win_create: EMFILE"}` and `src/bin/files.mjs` reports `win_create`,
+ * `win_surface` and `win_set ROLE` separately — and a wait that reports only "0 of 1 window(s)
+ * within 10000 ms" THROWS THAT AWAY. A reader on the deployed origin hit exactly that for `term`
+ * and the panel carried no reason anywhere, which is a timeout standing in for a refusal the
+ * program had already described (the harness-honesty rule: an error path must name what failed).
+ *
+ * THE BUDGET IS SHORT BECAUSE OF WHEN THIS IS ASKED. It is only reached once a wait has failed, so
+ * a program that never opened its window has exited and there is nothing to wait for. A program
+ * that is still alive produces the collection failure instead, and that is itself an answer: it did
+ * not refuse, so the wait was about something other than a refusal.
+ *
+ * `fields` maps a name onto a reader over the result row, for the per-program keys a caller wants
+ * beyond the four every program publishes. It is here rather than at the two call sites so the
+ * collection, its budget and both fallback strings have one definition.
+ */
+async function accountSays(k, pid, fields = {}) {
+  let row = null;
+  try {
+    row = await resultOf(k, pid, 2000);
+  } catch (error) {
+    return `its account could not be collected (${(error && error.message) || error}), which means `
+      + "the process had not exited — so it did not refuse, and the wait was about something else";
+  }
+  if (!row) return "it published no account at all";
+  const seen = {};
+  for (const key of ["program", "exit", "why", "errno"]) {
+    if (row[key] !== undefined) seen[key] = row[key];
+  }
+  for (const [key, read] of Object.entries(fields)) seen[key] = read(row);
+  return JSON.stringify(seen);
+}
+
 /** Put a frame where the shell wants it and tell it so. The synthetic `keyup` is the frame's own
  *  route for "your box changed outside a drag", which is what re-reports the geometry. */
 export function place(entry, box) {
@@ -633,20 +669,15 @@ export async function stageDesktop(opts = {}) {
        * that did not take the role has EXITED, and its account says which call refused and with
        * which errno — `win_create`, `win_surface` or `win_set ROLE`, each reported separately by
        * `src/bin/files.mjs`. Without this the only reading is "nothing took the role within 10 s",
-       * which is a timeout standing in for a refusal the program already described. `resultOf` is
-       * given a short budget: the process is already gone, so there is nothing to wait for. */
-      let account = null;
-      try {
-        account = await resultOf(k, pids.deskicons, 2000);
-      } catch (error) {
-        account = { why: `its account could not be collected: ${(error && error.message) || error}` };
-      }
+       * which is a timeout standing in for a refusal the program already described. The collection
+       * and its budget are `accountSays`', which the generic loop below reaches too. */
+      const account = await accountSays(k, pids.deskicons, {
+        dir: (row) => row.dir,
+        rows: (row) => (row.rows || []).length,
+      });
       throw new Error(`no process took WROLE_DESKTOP within ${waitMs} ms. The desktop's icons are `
         + "a `files --desktop` process drawing ${sessionDir}/Desktop, so there is nothing on the "
-        + `desktop. Its account: ${JSON.stringify(account && {
-          exit: account.exit, why: account.why, errno: account.errno,
-          dir: account.dir, rows: (account.rows || []).length,
-        })}`);
+        + `desktop. Its account: ${account}`);
     }
   }
 
@@ -662,8 +693,15 @@ export async function stageDesktop(opts = {}) {
     if (wanted > 0) {
       const got = await until(() => appFrames(host).length >= before + wanted, waitMs);
       if (got < 0) {
+        /* AND THE PROGRAM'S OWN ACCOUNT HERE TOO, for the `WROLE_DESKTOP` wait's reason above.
+         * This branch carried the bare count for two milestones, and a reader on the deployed
+         * origin met it as `/src/bin/term.mjs opened 0 of 1 window(s) within 10000 ms` with no
+         * reason on the page, in the kernel's notes or in the console — while `term` itself had
+         * already returned the call that refused it and its errno. The asymmetry was the defect:
+         * one wait in this function collected the account and the other discarded it. */
+        const account = await accountSays(k, row.pid);
         throw new Error(`${spec.url} opened ${appFrames(host).length - before} of ${wanted} `
-          + `window(s) within ${waitMs} ms`);
+          + `window(s) within ${waitMs} ms. Its account: ${account}`);
       }
       const entry = host.newest();
       if (entry && spec.box) {

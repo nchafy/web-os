@@ -338,8 +338,29 @@ if (workerProbe.fault) {
 } else {
   addRow('worker is isolated', workerProbe.isolated === true,
     'a worker in a different agent cluster cannot share the kernel SAB.')
+  /* A `SecurityError` HERE IS A BROWSER SETTING AND NOT A MISSING CAPABILITY, and the bare
+   * exception name sent a reader looking for one. Reported against this deployment: nine rows
+   * present and `OPFS sync handle MISSING SecurityError`, in a private window AND in a normal one.
+   * `bench/shell-landing/firefox-preflight.py --url https://nickchafy.com/` scored 7 of 7 against
+   * the same build on a throwaway profile at the same hour, so the page was never the cause.
+   *
+   * MEASURED, Firefox 156, `bench/shell-landing/firefox-storage-mode.py`: a default profile gets
+   * the handle; `browser.privatebrowsing.autostart` and `network.cookie.cookieBehavior = 2` each
+   * refuse it with this exact exception and take EXACTLY this one row, which is why the report had
+   * nine present. Both are reachable from Firefox's own Settings pane, and the first is what makes
+   * a NORMAL window behave like a private one — without it "private and normal both fail" has no
+   * explanation and the reader is left reading it as a broken site. */
   addRow('OPFS sync handle', workerProbe.sync === true,
-    workerProbe.syncError || 'createSyncAccessHandle failed in a dedicated worker.')
+    workerProbe.syncError === 'SecurityError'
+      ? 'SecurityError — the browser refused the handle, which it does when this origin\'s storage '
+        + 'is session-only. That is a BROWSER SETTING and not a missing capability: in Firefox, '
+        + '“Never remember history” (Settings → Privacy → History) puts every window in private '
+        + 'browsing, and “All cookies” under Enhanced Tracking Protection → Custom blocks it the '
+        + 'same way; a private window alone does it too. Measured in both, Firefox 156 — '
+        + 'bench/shell-landing/firefox-storage-mode.py. A filesystem needs storage that outlives '
+        + 'the tab, so this refusal is correct; turn either setting off, or allow site data for '
+        + 'this origin, and the same build boots.'
+      : (workerProbe.syncError || 'createSyncAccessHandle failed in a dedicated worker.'))
   addRow('worker can block', workerProbe.blocks === true,
     workerProbe.blocksError || 'Atomics.wait is unavailable where a process needs it.')
 }

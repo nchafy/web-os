@@ -3948,3 +3948,32 @@ are quoted only as ratios at equal area — see 266.
     The exit code was correct throughout, which is precisely why it survived: `scripts/check.py`
     reads the status and nothing automated reads the sentence. A tally MUST cover every clause its
     command ran, which is 77 here and was 54.
+
+363. **A `SecurityError` FROM `createSyncAccessHandle` IS A BROWSER STORAGE MODE AND NOT A MISSING
+    CAPABILITY, AND THE PREFLIGHT MUST SAY WHICH.** A reader reported the deployed origin refusing
+    to boot in Firefox — in a private window AND in a normal one — with nine preflight rows present
+    and exactly one missing: `OPFS sync handle MISSING SecurityError`.
+    **THE BUILD WAS NOT THE CAUSE AND WAS MEASURED NOT TO BE, AT THE SAME HOUR.**
+    `bench/shell-landing/firefox-preflight.py --url https://nickchafy.com/` scored 7 of 7 against
+    that same deployment on a throwaway profile, so nothing about the page, the headers or the
+    assembled site had to be investigated.
+    **MEASURED, FIREFOX 156, `bench/shell-landing/firefox-storage-mode.py`**, four profiles against
+    the deployment: a default profile gets the handle; `browser.privatebrowsing.autostart = true`
+    refuses it with `SecurityError`; `network.cookie.cookieBehavior = 2` refuses it with
+    `SecurityError`; `privacy.sanitize.sanitizeOnShutdown` + `clearOnShutdown_v2.cookiesAndStorage`
+    does NOT — clearing at shutdown leaves the handle available during the session. Each refusing
+    mode takes **exactly that one row** and leaves the other nine present, which is why the reader's
+    report had nine.
+    **`browser.privatebrowsing.autostart` IS WHAT MAKES "PRIVATE AND NORMAL BOTH FAIL" HAVE AN
+    EXPLANATION.** It is what Firefox's "Never remember history" sets, and it puts EVERY window in
+    private browsing — so a reader in that mode has no non-private window to compare against and
+    reads the site as broken. Without naming it, the row's bare exception name sends them looking
+    for a missing capability they have.
+    **THE REFUSAL ITSELF IS CORRECT AND MUST NOT BE SOFTENED.** A filesystem needs storage that
+    outlives the tab, and constraint 28's rule — a volume that cannot be trusted is reported and
+    never papered over — is the same rule one layer down. What was wrong was the message, not the
+    gate.
+    **THE DIAGNOSIS IS BRANCHED ON THE EXCEPTION NAME AND NOT ATTACHED TO EVERY FAILURE**, because
+    `NoModificationAllowedError` (a lock another context holds) and a plain absence are different
+    worlds, and a storage-settings paragraph printed under either would be the same mistake this
+    constraint is about, inverted.

@@ -65,10 +65,16 @@ class Firefox:
     """A Firefox on a throwaway profile, driven over BiDi, as a context manager."""
 
     def __init__(self, *, headless: bool = True, width: int = 1320, height: int = 900,
-                 timeout: float = 60.0) -> None:
+                 timeout: float = 60.0, prefs: dict[str, object] | None = None) -> None:
         self.timeout = timeout
         self._headless = headless
         self._size = (width, height)
+        #: PREFS ON THE THROWAWAY PROFILE, written as `user.js` before the process starts. Some
+        #: browser states cannot be reached any other way — a reader's Firefox that refuses the OPFS
+        #: sync access handle is in a STORAGE MODE, and `browser.privatebrowsing.autostart` is the
+        #: only way to put a driven Firefox in one. A pref is not a page-side control: it is the
+        #: browser the reader has, which is the thing being measured.
+        self._prefs = dict(prefs or {})
         self.profile: pathlib.Path | None = None
         self.proc: subprocess.Popen[str] | None = None
         self.ws = None
@@ -92,6 +98,19 @@ class Firefox:
         from websocket import create_connection  # imported here: only this path needs it
 
         self.profile = pathlib.Path(tempfile.mkdtemp(prefix="showup-firefox-"))
+        if self._prefs:
+            # `user.js` and not `prefs.js`: Firefox rewrites `prefs.js` at shutdown and reads
+            # `user.js` on every start, so a value written here is the value the run gets.
+            lines = []
+            for name, value in self._prefs.items():
+                if isinstance(value, bool):
+                    spelled = "true" if value else "false"
+                elif isinstance(value, (int, float)):
+                    spelled = str(value)
+                else:
+                    spelled = json.dumps(str(value))
+                lines.append('user_pref(%s, %s);' % (json.dumps(name), spelled))
+            (self.profile / "user.js").write_text("\n".join(lines) + "\n")
         width, height = self._size
         args = [binary, "--remote-debugging-port=0", "--profile", str(self.profile),
                 "--no-remote", "--width", str(width), "--height", str(height), "about:blank"]
