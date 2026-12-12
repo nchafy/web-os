@@ -3885,3 +3885,66 @@ are quoted only as ratios at equal area — see 266.
     rows on 2026-12-12 (70 `/usr`, 2 `/etc`, 4 `/bench`), and the manifest digests 127 published
     files. The count grows with the tree, which is the point — it is not a constant to assert
     against.
+
+360. **A DRIVER DISPATCHES A KEY'S `key` AND ITS `code` AS ONE STRING, SO THE ONE KEY WHERE THEY
+    DIFFER REACHES NO PROCESS.**
+    `scripts/cdp.py`'s `KEYS` is named by `code` and sent that one name as both fields. For every
+    other row the two coincide — "Enter", "Tab", "ArrowLeft", "Home" — so the conflation never
+    showed. Space is the one place they part: `code` is `Space`, `key` is a single space.
+    `bytesForKey` (`src/wm/terminal.mjs`) encodes a key only when `key.length === 1`, and the
+    keysym table has no `Space` row by design, so a press dispatched as `key: "Space"` yields no
+    bytes, matches no keysym, and is dropped by `winhost`'s keydown handler before any process
+    hears it. No error anywhere; the clause simply never fires.
+    Measured 2026-12-12: `bench/m32-xray/drive.py --gestures` refused LOUDLY with
+    `no virtual key code recorded for ' '`, which was the lucky half. The obvious repair — spelling
+    the call `press("Space")` — is the silent one, and it is the repair a reader reaches for because
+    the table is named that way.
+    **THE SPLIT IS NOT SYMMETRICAL WITH THE CHORD RULE AND MUST NOT BE COLLAPSED INTO IT.** A chord
+    binds on `code` because a chord is a physical gesture (313); a keysym and a byte come off `key`
+    because they are characters (299). A driver owes BOTH fields their own value for exactly that
+    reason: it is feeding two tables that disagree on purpose.
+    **AND THE TWO DRIVERS MUST TAKE THE SAME SPELLING.** `scripts/bidi.py`'s `press` already
+    accepted a bare single character, so `" "` worked in Firefox while Chrome needed `"Space"` — one
+    clause, two spellings, two different gestures, and a second-engine gate that passes while the
+    Chrome one silently does nothing. That is the engine-disagreement class arriving through the
+    DRIVER rather than through the engine, which is worse: the divergence is in the instrument.
+    `KEY_FOR_CODE` holds the one override and `CODE_FOR_KEY` is DERIVED from it, so a second
+    hand-kept map cannot drift from the first.
+
+361. **A PUSHED TEXT RUN IS NOT A VISIBLE TEXT RUN, SO A LAYOUT PASS OVER `Surface.runs` REPORTS
+    OVERLAPS OF PIXELS THAT WERE NEVER ON THE CANVAS.**
+    `Surface.runs` recorded `{x, y, size, text, flags}` and no clip, so it could not answer the
+    only question a layout check asks. Measured 2026-12-12 on the learn view: `'121'` x=[64,104],
+    `'881'` x=[176,216] and `'xray.mjs(4)'` x=[236,382] were all reported overlapping
+    `'/proc/4/fd  4 entries: 0 1 2 3'` x=[16,378]. All three are step rows inside the clip
+    `src/bin/xray.mjs` sets at `[0, STEPS_TOP, listRight, maxRows * ROW_H]`, all three sit past its
+    bottom edge, and none reached the canvas. The program draws `maxRows + 1` rows DELIBERATELY so
+    the list is cut at its viewport instead of ending in a gap, which means the extra row is not a
+    defect to be removed — the record was the defect.
+    **THE CLIP IS RECORDED IN THE RENDERER AND NOT RE-DERIVED IN THE CHECK.** A pass that computed
+    the clip from `XRAY_METRICS` would be a second renderer of one fact, and the first thing it
+    would stop tracking is a program that changed its own viewport.
+    **IT IS THE APPLIED CLIP AND NOT THE REQUESTED ONE**, which is the opposite of `Surface.clip`'s
+    rule and deliberate for the same reason. `Surface.clip` answers what the program ASKED for and
+    is set even when the `noClip` control stops the pixels following; the per-run field answers
+    whether a reader could SEE it, so under `noClip` it stays null and the overlap a clip was hiding
+    becomes real to whoever is reading. That is what keeps `noClip` a negative control for a
+    clip-aware pass rather than a world the pass agrees with silently.
+    **INTERSECTED, NEVER REPLACED**, because a canvas clip only ever narrows; a second clip stored
+    as a replacement widens the region a run is credited with and hands back the false positives the
+    field exists to remove. An EMPTY clip answers "invisible" and not "unclipped" — a run inside a
+    collapsed viewport is the most invisible run there is.
+    **AND THE PASS REFUSES RATHER THAN REVERTING.** With the field absent every clipped run reads as
+    unclipped and the pass returns to its three false positives, green or red for the wrong reason
+    with nothing naming the cause, so `bench/m32-xray/drive.py` prints FATAL and names
+    `src/wm/surface.mjs` instead.
+
+362. **A DRIVER'S OWN TALLY COUNTED ONLY THE CLAUSES THE PAGE REPORTED, SO ITS SENTENCE
+    CONTRADICTED ITS EXIT CODE.**
+    `bench/m32-xray/drive.py` took `good`/`bad` from `report(base, "proofs")` alone, while the
+    LAYOUT and GESTURE clauses set the exit code directly. Measured 2026-12-12 against a real
+    failing layout clause: the run printed `M32 drive: FAILED (54 pass, 0 fail)` — zero failures
+    beside the word FAILED. A reader who trusts the figures over the word reads a clean run.
+    The exit code was correct throughout, which is precisely why it survived: `scripts/check.py`
+    reads the status and nothing automated reads the sentence. A tally MUST cover every clause its
+    command ran, which is 77 here and was 54.

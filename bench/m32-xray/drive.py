@@ -201,6 +201,11 @@ LAYOUT_READ = """(() => {
       return {
         runs: e.surface.runs.map((r) => ({
           x: r.x, y: r.y, size: r.size, flags: r.flags, text: String(r.text),
+          /* THE CLIP IN FORCE FOR THAT RUN, or null. Carried because x/y alone cannot say
+           * whether a run reached the canvas, and `src/bin/xray.mjs` draws one row MORE than
+           * fits on purpose so a partial row is cut rather than left as a gap. */
+          clip: r.clip ? { x: r.clip.x, y: r.clip.y, w: r.clip.w, h: r.clip.h } : null,
+          hasClipField: Object.prototype.hasOwnProperty.call(r, 'clip'),
         })),
         w: e.surface.w, h: e.surface.h,
       };
@@ -275,6 +280,33 @@ def layout(page, port):
             return (r["x"] - w / 2, r["x"] + w / 2)
         return (r["x"], r["x"] + w)
 
+    def visible(r):
+        """The run's box AFTER ITS OWN CLIP, or None when the clip leaves nothing of it.
+
+        **A PUSHED RUN IS NOT A VISIBLE RUN, AND THIS PASS REPORTED THREE THAT WERE NOT.**
+        Measured on the learn view before this existed: `'121'` x=[64,104], `'881'` x=[176,216]
+        and `'xray.mjs(4)'` x=[236,382] were all flagged as overlapping the anatomy line
+        `'/proc/4/fd  4 entries: 0 1 2 3'` at y=726. Every one of the three is a step row drawn
+        INSIDE the clip `src/bin/xray.mjs` sets at `[0, STEPS_TOP, listRight, maxRows * ROW_H]`,
+        and all three are past its bottom edge: the program paints `maxRows + 1` rows on purpose
+        so the list is cut at the viewport instead of ending in a gap. None of them reached the
+        canvas. The report was a defect in the pass and the clip is what tells them apart.
+
+        An EMPTY clip is still a clip, so a zero-area region answers None rather than falling
+        through as unclipped — a run inside a collapsed viewport is the most invisible run there
+        is. (361)
+        """
+        x0, x1 = extent(r)
+        y0, y1 = r["y"], r["y"] + r["size"]
+        c = r.get("clip")
+        if c is None:
+            return (y0, y1, x0, x1)
+        x0, x1 = max(x0, c["x"]), min(x1, c["x"] + c["w"])
+        y0, y1 = max(y0, c["y"]), min(y1, c["y"] + c["h"])
+        if x1 - x0 <= 0 or y1 - y0 <= 0:
+            return None
+        return (y0, y1, x0, x1)
+
     # **PAIRS WHOSE ROWS INTERSECT, NOT PAIRS THAT SHARE AN EXACT `y`.** This grouped by
     # `(view, r["y"])` and that is why it passed over the defect it is named for.
     #
@@ -293,10 +325,20 @@ def layout(page, port):
     # STILL KEYED BY VIEW FIRST: two views are two canvases, and a shared bucket would invent
     # overlaps between runs that were never on screen together.
     overlaps = []
+    # THE RENDERER MUST BE RECORDING THE CLIP, AND A PASS THAT CANNOT SEE IT MUST SAY SO RATHER
+    # THAN REVERT. Without the field every clipped run reads as unclipped and this pass goes back
+    # to reporting the three false positives above — green or red for the wrong reason, with
+    # nothing anywhere naming the cause. `src/wm/surface.mjs` carries it per run.
+    if runs and not any(r.get("hasClipField") for r in runs):
+        print("FATAL Surface.runs carries no `clip` field, so no run can be told from a clipped "
+              "one; src/wm/surface.mjs must record the applied clip per run")
+        return {}
+
     for label, _got in views:
         items = sorted(
-            ((r["y"], r["y"] + r["size"]) + extent(r) + (r["text"],)
-             for r in runs if r["view"] == label),
+            (v + (r["text"],)
+             for r in runs if r["view"] == label
+             for v in (visible(r),) if v is not None),
             key=lambda it: (it[0], it[2]),
         )
         for i in range(len(items)):
@@ -650,6 +692,18 @@ def main(argv=None):
                     return 3
                 if any(not v for v in g.values()):
                     rc = 1
+
+            # **THE TALLY COUNTS EVERY CLAUSE THIS COMMAND RAN, AND IT COUNTED ONLY THE PAGE'S.**
+            # `good`/`bad` came from `report(base, "proofs")` alone, so a failing LAYOUT or GESTURE
+            # clause set `rc` and left the printed figures untouched. Measured: a real clipped-run
+            # false positive in the layout pass printed
+            # `M32 drive: FAILED (54 pass, 0 fail)` — a reader who trusts the numbers rather than
+            # the word sees a clean run, and `0 fail` beside `FAILED` is the harness contradicting
+            # itself in one line. The exit code was right throughout, which is exactly why this
+            # survived: nothing automated reads the sentence. (362)
+            for extra in (lay, g if want_gestures else {}):
+                good += sum(1 for v in extra.values() if v)
+                bad += sum(1 for v in extra.values() if not v)
 
             runs = sorted(CONTROLS) if prove else ([control] if control else [])
             for name in runs:
