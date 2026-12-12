@@ -693,6 +693,40 @@ still contention, so the signature in the paragraph above is sufficient and not 
 several agents on one machine, serialise by AGREEMENT — ask for the machine and say when you are
 done — because the kill is shared and no signature names its own cause.
 
+**AND THE WORKTREE IS NOT THE WHOLE ANSWER: COUNT THE PROCESS TREE, `ps -o pid,ppid,lstart` PLUS
+`pgrep -P <pid>`.** `lsof` separates worktrees and cannot separate ROLES inside one, while `pgrep -f`
+matches any process whose command line merely NAMES the file. Measured 2026-12-11, three sessions
+made the same mistake within twenty minutes, each correctly applying the `lsof` rule above:
+
+1. A `python3 -c` that read `scripts/check.py` with `.read_text()` and regex-scanned it was counted
+   as a sweep. It had 0 children and launched no browser.
+2. A WATCHER shell polling for another agent's run to exit was counted as a sweep, because the
+   command it was waiting to run — `python3 scripts/check.py` — sits in its own argv. It was
+   deliberately not running it.
+3. That watcher and the `check.py` it eventually spawned were counted as TWO sweeps in one
+   worktree, seven minutes apart. The second's `ppid` was the first.
+
+**THE RULE IS A DISQUALIFIER, BECAUSE THE FAILURE DIRECTION IS OVER-COUNTING.** A process is a
+sweep only if its executing argv IS `python3 scripts/check.py` **and no ancestor of it names the
+same file**. All three mistakes above were a reader or a wrapper counted as a runner; none was a
+runner missed. So "resolve the cwd" reads as sufficient and is not — it answers which worktree, never
+what the process is doing. Each of the three would have had someone cancel a legitimate run, or kill
+a process they did not start.
+
+The instrument, which tests the EXECUTING argv rather than the command line:
+
+```sh
+ps -ax -ww -o pid=,ppid=,command= | awk '$3=="python3" && $4 ~ /scripts\/check\.py/'
+```
+
+One line is one sweep. A watcher, a `python3 -c` reader and a `/bin/zsh -c` wrapper all fail `$3`,
+and the `ppid` column attributes what survives.
+
+**And a count of `showup-chrome-` does not settle it either.** `pgrep -fc "showup-chrome-"` was
+sampled at 0 twice during a live sweep and read as "pre-browser"; it is equally consistent with
+BETWEEN browsers, since each check gets a fresh one. A single sample of a quantity that oscillates
+is not evidence about its state.
+
 **Kill Firefox by its automation profile — `pkill -9 -f "showup-firefox-"`, ON ITS OWN LINE.**
 `pkill -f` matches the whole command line, so there are two hazards:
 
