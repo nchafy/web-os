@@ -1,52 +1,6 @@
 #!/usr/bin/env python3
 """M2a's gate: the fs codecs under plain Node, plus a fuzz run over torn journals.
 
-A host-side gate rather than a check in scripts/check.py, for the same reason check_links.py is
-one: there is no page and no browser here, and the whole value of M2a is that these codecs run in
-milliseconds without either. scripts/check.py drives Chrome; forcing a browserless check through
-it would mean launching one to ignore it.
-
-Nine things it enforces, and the controls beside them are what make the clean verdicts worth
-reading:
-
-  1. src/fs/ IS PURE                — no module there names a storage, SAB or Worker API, does
-                                      not suspend (no async/await), and imports nothing outside
-                                      src/fs/ and src/abi.mjs.
-  1b. THE LINT CAN FIRE             — each of its three rule families is run against a module
-                                      written to break it. A lint whose clean verdict has never
-                                      been shown capable of being dirty is a comment.
-  2. The host tests pass            — round-trips, every refusal reason named, and CONSTRAINT
-                                      29'S PERMISSION MODEL: three arms, both directions each.
-                                      That last one is here because of what its absence cost —
-                                      forcing `#may()` to return true passed every host test in
-                                      three seconds and was caught only by the 60-second browser
-                                      run, and deleting the group arm outright passed both.
-  3. The fuzzer finds nothing       — no crash, and no silent acceptance of a record that was
-                                      never encoded.
-  4. The fuzzer CAN find something  — run with the CRC check removed, it must immediately report
-                                      silent acceptances. A fuzzer nobody has seen find a bug is
-                                      a fuzzer nobody has checked (constraint 39's shape).
-  5. THE STORAGE EDGE'S LOCKS       — src/kernel/store.mjs takes the per-inode lock in its ten
-                                      declared takers and nowhere else, takes the VOLUME's in its
-                                      three, and reaches no taker from inside the module. A nested
-                                      acquisition is a syscall that never settles; a missing one is
-                                      lost bytes six rounds later.
-  5b. THAT LINT CAN FIRE            — all four of its families are run against a class written to
-                                      break them.
-  6. THE FAILURE PATHS RUN          — bench/fs-core/edge.mjs drives the real Store against a
-                                      scripted I/O worker, so an errno can land on one call and a
-                                      snapshot's window can be held open. These are paths the
-                                      browser proofs cannot schedule.
-  6b. AND CAN FAIL                  — `edge.mjs --control` puts each fix back the way it was found,
-                                      one line each, and every family must then report a failure.
-
-(1) IS A LINT AND NOT AN IMPLICATION, which is the correction M2 made to this file. The purity
-claim used to rest on "these modules run under Node", and that is not the same statement: Node
-loads a module that reads `navigator.storage` perfectly happily, because the read does not happen
-until something calls it. A codec could therefore reach for a sync access handle inside its parse
-path, keep passing this gate, and quietly become unfuzzable — which is the exact decay M2a exists
-to prevent. The lint checks the property directly.
-
 Usage:
     scripts/fsfuzz.py                 # the gate
     scripts/fsfuzz.py --cases 50000   # longer run
@@ -72,10 +26,7 @@ EDGE = REPO / "bench" / "fs-core" / "edge.mjs"
 FS_DIR = REPO / "src" / "fs"
 
 #: What a pure module over byte arrays cannot name. Each is a capability, not a style preference:
-#: reaching for any of them inside a parse path is what would make src/fs/ unfuzzable and turn this
-#: whole gate into a comment. `Atomics` and `SharedArrayBuffer` are here with the storage APIs
-#: because a codec that synchronised with another agent would stop being a total function over its
-#: input.
+#: reaching for any of them inside a parse path is what would make src/fs/ unfuzzable.
 FORBIDDEN = (
     "navigator.storage",
     "getDirectory",
@@ -104,14 +55,6 @@ FORBIDDEN = (
 
 #: Forbidden as WORDS rather than as substrings, so `awaited` and `asynchronously` in an
 #: identifier are not violations while `await x` is.
-#:
-#: WHY THEY ARE HERE WITH THE STORAGE APIS, and the point is that there is no violation today.
-#: The fuzzer calls these codecs 10,000 times and reads a return value; an `await` anywhere in a
-#: parse path turns that return value into a promise, every assertion over it into a truthy
-#: object, and the whole 10,000-case gate into a loop that measures nothing. It is also the
-#: cheapest way for a later change to reach for storage without naming it — `await
-#: handle.getFile()` needs one more import to become legal. A codec in src/fs/ is a total
-#: function over byte arrays, and a total function does not suspend.
 FORBIDDEN_WORDS = ("async", "await")
 
 #: The only modules src/fs/ may import. src/abi.mjs is permitted because it is pure integers and
@@ -124,9 +67,6 @@ IMPORT_RE = re.compile(r"""(?:\bfrom|\bimport)\s*["']([^"']+)["']""")
 
 def impurities(where: str, text: str) -> list[tuple[str, str]]:
     """Every way ONE module has stopped being a total function over byte arrays.
-
-    Takes the text rather than the path, which is what lets the lint's own control lint a module
-    that is not on disk. A lint nobody has seen fire is a lint nobody has checked.
 
     Each finding carries the RULE FAMILY that produced it, so the control below can be scored on
     which rules fired rather than on how many findings there were.
@@ -162,11 +102,6 @@ def impurities(where: str, text: str) -> list[tuple[str, str]]:
 #: runs inside one of these, and a `withInode` reached from anywhere else is either a second entry
 #: point nobody serialized against or a lock taken while one is already held — which deadlocks on
 #: a tail only the holder can release.
-#:
-#: Checked here rather than at runtime because the failure has no runtime symptom worth waiting
-#: for: a nested acquisition is a syscall that never settles, and a missing one is a race that
-#: shows up as lost bytes six rounds later. Six rounds of attacks each found one more unserialized
-#: sequence, so the set of them is the thing to hold still.
 INODE_TAKERS = (
     "openFd", "writeFd", "readFd", "fsyncFd", "truncateFd", "statFd", "endFd", "closeFd",
     "sizeOf", "freeInode",
@@ -177,11 +112,6 @@ INODE_TAKERS = (
 #: snapshot had nothing to hold that would exclude an append — measured as an op that returned
 #: success to userland, destroyed by the truncate, with replay reporting no gap and fsck reporting
 #: the volume clean.
-#:
-#: THE ORDER IS INODE THEN VOLUME, and it is the taker and nested rules above that hold it rather
-#: than a rule of its own: the inode queue is entered only by the ten takers, and calling any of
-#: them from inside this module is already a violation — so a volume-held body cannot reach one
-#: without failing `nested` first.
 VOLUME_TAKERS = ("journal", "flushJournal", "writeSnapshot")
 VOLUME_HELD = ("journalHeld", "flushJournalHeld", "snapshotHeld")
 
@@ -327,9 +257,7 @@ export async function parse(bytes) {
 }
 """
 
-#: Every rule family LINT_CONTROL must make fire. Scored per FAMILY and not on a count: a control
-#: scored on "it found something" passes with only the oldest rule still working, which is exactly
-#: the decay it exists to catch. `suspension` is the family added for async/await.
+#: Every rule family LINT_CONTROL must make fire. Scored per FAMILY and not on a count.
 LINT_CONTROL_FAMILIES = ("capability", "suspension", "import")
 
 

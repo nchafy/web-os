@@ -1,9 +1,5 @@
 // The superblock codec. PURE over byte arrays, for the same reason as the journal codec.
 //
-// `generation` and `major`/`minor` are written though nothing reads them yet: adding a version
-// field to a format already holding user data is the change that cannot be made compatibly, and
-// without a generation "which slot is newer" has no answer.
-//
 // Layout, little-endian:
 //   u32 MAGIC 'WS1\0' · u16 major · u16 minor · u64 generation · u64 inodeCount
 //   u64 nextIno · u32 crc (read as zero while computing) · u32 reserved (zero, CRC-covered)

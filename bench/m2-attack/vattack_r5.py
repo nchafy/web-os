@@ -1,21 +1,5 @@
 #!/usr/bin/env python3
 """The verifier's OWN attacks on M2's copy-on-write, patched into a scratch tree.
-
-Three scenarios, all through real syscalls from inside a real process:
-
-  b1     the triage's blocker, re-run from scratch. fd1 appends past the committed size and
-         fsyncs; fd2 then writes BELOW the new committed size. A correct COW stages a new
-         generation, so a THIRD fresh description reading the committed generation must still see
-         fd1's bytes before fd2 commits.
-
-  pend   the same shape with fd2 made DIRTY FIRST by an append that stages nothing. `writeFd`
-         re-reads the inode's committed size only when `!Store.dirty(d)`, and `appendPending`
-         makes a description dirty without a staged generation — so fd2's next write is decided
-         against its stale open-time snapshot and lands in the COMMITTED generation in place.
-
-  shrink the metadata half of the same root. fd2's commit publishes `d.stagedSize` computed from
-         the stale base, and vfs applyOp's COMMIT arm permits op.gen === inode.gen, so the
-         published size can move BACKWARDS over another description's fsynced bytes.
 """
 import pathlib
 import sys

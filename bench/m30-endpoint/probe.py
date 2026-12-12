@@ -7,44 +7,38 @@ there?
     python3 bench/m30-endpoint/probe.py --prove-failure     # every control, each scored
     python3 bench/m30-endpoint/probe.py --headed            # watch it
 
-The clause and control COUNTS are not written here. The run prints both, and a figure in a
-docstring is a figure nobody updates — `CLAUDE.md`'s own practices carry three hand-kept counts
-that were wrong.
+Clause and control COUNTS are not written here; the run prints both.
 
-WHY THIS BOOTS A DIRECTORY AND NOT THE REPOSITORY, AND IT IS THE WHOLE REASON THE PROBE EXISTS.
-`scripts/publish.py` SELECTS files, and the question a selection can get wrong is "did you select
-everything the running system fetches". A static import scan from `www/index.html` reaches `www/`
-and `src/` and stops; the kernel also fetches every `path:` row of `USR_ENTRIES`, `ETC_ENTRIES` and
-`BENCH_ENTRIES` by URL at run time (`urlFor`, src/kernel/providers.mjs), and FOUR of those rows are
-under `bench/`. A manifest without them still BOOTS — `src/kernel/kernel.mjs` records
-`/bench not mounted` and carries on — so the symptom is a desktop that looks completely right with
-one mount missing from `ls /`. `scripts/publish.py --omit providers` is that world and
-`theKernelMountedEveryTreeItAdds` is the ONE clause that sees it. Nothing short of starting a
-kernel against the assembled bytes could.
+IT BOOTS A DIRECTORY AND NOT THE REPOSITORY. `scripts/publish.py` SELECTS files, and a selection's
+failure mode is missing something the running system fetches. A static import scan from
+`www/index.html` reaches `www/` and `src/` and stops; the kernel also fetches every `path:` row of
+`USR_ENTRIES`, `ETC_ENTRIES` and `BENCH_ENTRIES` by URL at run time (`urlFor`,
+src/kernel/providers.mjs), and FOUR of those rows are under `bench/`. A manifest without them still
+BOOTS — `src/kernel/kernel.mjs` records `/bench not mounted` and carries on — so the symptom is a
+desktop that looks right with one mount missing from `ls /`. `scripts/publish.py --omit providers`
+is that world and `theKernelMountedEveryTreeItAdds` is the one clause that sees it.
 
-WHAT IT REUSES, AND THE ONE THING IT COULD NOT. `settle`, `focus_prompt`, `typed`, `SURFACE`,
-`ICON_NAMES`, `VIEW_W` and `VIEW_H` are taken from `bench/m26-desktop/probe.py` — `typed` carries
-that file's own `SCREEN` and `click` with it — so the viewport, the prompt route and the desktop's
-own read-backs have one definition. Its `serve_repo` could NOT be: that function binds
-`functools.partial(Patched, directory=str(REPO))`, and the subject here is a different directory.
-`serve_dir` below is the same three lines over the same `serve_mod.Handler`, so the COOP/COEP
-headers and the process realm's CSP still have one definition (`scripts/serve.py`) — a second copy
-of those would be a world that differs from the product in a way no clause would see.
+`settle`, `focus_prompt`, `typed`, `SURFACE`, `ICON_NAMES`, `VIEW_W` and `VIEW_H` come from
+`bench/m26-desktop/probe.py` (`typed` carries that file's `SCREEN` and `click`), so the viewport,
+the prompt route and the read-backs have one definition. Its `serve_repo` could not: that binds
+`functools.partial(Patched, directory=str(REPO))` and the subject here is a different directory.
+`serve_dir` below is the same three lines over the same `serve_mod.Handler`, so COOP/COEP and the
+realm's CSP still have one definition (`scripts/serve.py`).
 
-AND THE MOUNT-TABLE PARSE IS `scripts/check.py`'s OWN. `_landing_mount_paths` is imported rather
-than rewritten: it locates a row's path RELATIVE TO ITS `dev=` field because this shell prints its
-next prompt before `cat` flushes, and a fixed-column parse drops `/proc` — the one mount whose
-absence would otherwise read as a kernel defect.
+THE MOUNT-TABLE PARSE IS `scripts/check.py`'s OWN. `_landing_mount_paths` is imported rather than
+rewritten: it locates a row's path RELATIVE TO ITS `dev=` field, because this shell prints its next
+prompt before `cat` flushes and a fixed-column parse drops `/proc` — the one mount whose absence
+would read as a kernel defect.
 
-AND IT GATES M6'S POLICY, WHICH IS THE ONE HALF OF THE SYSTEM THAT DOES NOT TRAVEL IN THE FILES.
-`src/libos/lockdown.mjs` strips a process realm's bindings and ships with `src/`; the realm's
-Content-Security-Policy is a RESPONSE HEADER, so it exists only where a server sends it. It was
-sent by `scripts/serve.py` and by nothing else — every deployed process realm's module loader was
-unbounded, with `eval`, `new Function` and a computed `import(expr)` all available, while every
-registered check served `serve.py` and stayed green. Four clauses here, in two pairs, because the
-file and the wire are two artifacts and "it is there" and "it is only there" are two facts:
-`theHeadersFileCarriesTheProcessRealmPolicy`, `theHeadersPolicyIsScopedToTheRealmAlone`,
-`theProcessRealmPolicyIsOnTheWire`, `nothingOutsideTheRealmCarriesThePolicy`.
+IT GATES M6'S POLICY, THE HALF THAT DOES NOT TRAVEL IN THE FILES. `src/libos/lockdown.mjs` strips a
+process realm's bindings and ships with `src/`; the realm's Content-Security-Policy is a RESPONSE
+HEADER, so it exists only where a server sends it. It was sent by `scripts/serve.py` and nothing
+else, so every deployed process realm's module loader was unbounded — `eval`, `new Function`,
+computed `import(expr)` — while every registered check served `serve.py` and stayed green. Four
+clauses in two pairs, because the file and the wire are two artifacts and "it is there" and "it is
+only there" are two facts: `theHeadersFileCarriesTheProcessRealmPolicy`,
+`theHeadersPolicyIsScopedToTheRealmAlone`, `theProcessRealmPolicyIsOnTheWire`,
+`nothingOutsideTheRealmCarriesThePolicy`.
 
 THE CONTROLS AND WHAT EACH MOVES ARE DECLARED IN `MOVES`, below, not in this docstring.
 """

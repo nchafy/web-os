@@ -1,9 +1,6 @@
 // `kill`: send a signal.
 //
 // The contract this program is written against is in src/bin/true.mjs.
-//
-// `%1` is not handled here. A job spec names a job in the shell's table, which no program can see,
-// so `src/bin/sh.mjs` expands it to a pid before this runs.
 
 import { SIGNALS, SIGTERM, signalOf } from "/src/abi.mjs";
 

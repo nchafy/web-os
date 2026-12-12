@@ -5,12 +5,6 @@
 // property of a window is a gesture and needs a real browser; `www/m4a.html`'s geometry proof
 // drives those with real pointer and key events and reads the result out of the DOM, because an
 // inert frame and a working one are the same picture (constraint 40).
-//
-// WHAT THIS EXISTS FOR. The port dropped two guards webxp had, and both are about a surface
-// SMALLER than the window's own minimum — a `Win` built before its desktop is laid out, or inside
-// a hidden container, measures `{w: 0, h: 0}`. Without them the window came out 0x0 at x = -72:
-// off the left edge with NONE of the title bar on screen, which is the exact invariant
-// `MIN_VISIBLE` encodes, inverted. It then stayed there until some gesture re-ran `apply()`.
 import { clampBox, MIN_W, MIN_H } from "../../src/wm/window.mjs";
 
 const results = [];

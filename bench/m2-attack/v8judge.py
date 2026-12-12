@@ -1,14 +1,5 @@
 #!/usr/bin/env python3
 """v8judge.py <json ...> — each attack's OWN verdict, and nothing inferred from a field's name.
-
-WHY NOT tally7.py's regex sweep: these attacks overwrite bytes on purpose, so a mid-flight
-`committedBytesIntact: false` is the attack's own write and not a loss, and a `readstaleOk: true`
-is a PASS whose name happens to contain "stale". The regex cannot know the polarity, so it reports
-both as flags. What does know is the attack script: each one computes its own verdict booleans and
-puts them at the TOP of its evidence (`<case>Ok`), plus a `lostSilently` per case where it has one.
-
-So this reports exactly those two kinds of field, and the page errors. Anything it calls OPEN has
-to be read by hand; anything it calls CLOSED is the attack's own arithmetic saying so.
 """
 import json
 import re

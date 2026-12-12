@@ -5,12 +5,6 @@ M17's primary proof is arithmetic over summed deltas — "the offset the program
 equals the full summed delta" (`docs/PLAN-SHELL.md` §2 M17). That clause compares a number the
 DRIVER chose against a number the PROGRAM accumulated, so the two had better be in one unit.
 
-`bench/m16-resize/probe.py` answered M17's first assumption as a side-effect — the wheel IS
-delivered to a canvas listener — and in doing so recorded something it did not set out to measure:
-the SAME dispatched `deltaY=120` arrived as `dy: 60` at dpr 2 and `dy: 120` at dpr 1. Two samples
-at one dispatched value cannot tell "the delta is divided by the ratio" apart from "the delta is
-clamped at 60", and the difference decides whether M17's clause is dpr-shaped. So:
-
 **1. IS A DISPATCHED WHEEL DELTA IN DEVICE PIXELS?** Dispatch several distinct deltas at several
 ratios and fit the relationship, rather than inferring it from one point per ratio. If delivered ==
 dispatched / dpr holds across the grid, CDP's `deltaY` is device px and the `wheel` event's is CSS
@@ -24,9 +18,6 @@ not turn the clause it claims. Counted, not assumed.
 
 **3. WHAT IS `deltaMode`?** A line- or page-mode delta is not a pixel count, and `wheelAt`'s unit
 would have to say so.
-
-Neither question needs a kernel, a SAB or a process, so this page holds none: a failure here must
-be the transport's and not the boot's. Run it before writing `WEV_WHEEL`.
 
     python3 bench/m17-wheel/probe.py
     python3 bench/m17-wheel/probe.py --headed     # the same grid in a real window
@@ -50,8 +41,6 @@ import serve  # noqa: E402
 
 DOC = "/bench/m17-wheel/wheel.html"
 
-# THE SAME FLAGS M16'S PROBE USES HEADED, for the same reason: a headed run is for a human
-# watching, and the suite is headless, so headless is the world the clauses will run in.
 HEADED_FLAGS = ("--force-color-profile=srgb", "--disable-lcd-text")
 
 # DISTINCT AND NOT MULTIPLES OF ONE ANOTHER where it can be helped, so a fit cannot be satisfied
@@ -73,8 +62,6 @@ def read(page, expr):
 
 def measure(page, dpr: float) -> dict:
     """One ratio: the single-notch grid, then one burst."""
-    # THE RATIO IS ALREADY SET AND THE PAGE ALREADY LOADED when this is called — `main` does both,
-    # in that order, because a canvas measured at the previous ratio reports the previous rect.
     reported = page.evaluate("String(devicePixelRatio)")
     at = read(page, "JSON.stringify(__padAt())")
     row = {"askedDpr": dpr, "reportedDpr": reported, "padAt": at, "singles": [], "burst": None}
@@ -99,7 +86,6 @@ def measure(page, dpr: float) -> dict:
             "dprAtEvent": last.get("dpr"),
         })
 
-    # ---- the burst: does the transport coalesce? ----
     page.evaluate("String(__reset())")
     for _ in range(BURST):
         page.call("Input.dispatchMouseEvent", type="mouseWheel", x=at["x"], y=at["y"],

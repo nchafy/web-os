@@ -7,16 +7,10 @@
 //     pkg files NAME           what a package put on disk
 //     pkg remove NAME          take its files away and forget it
 //
-// WHY THE ROOT IS NOT `/`, WHICH IS THE ONE PLACE THIS PARTS FROM `dpkg`.
 // `/usr` is a provider-backed READ-ONLY mount built at boot from a frozen manifest, and there is no
 // `SYS_mount` — a write there answers EROFS and no process can change it. The writable tree is the
 // one D40 seeds for the session, so that is the install root, and `dpkg --root=DIR` is the
 // precedent rather than an excuse: installing somewhere other than `/` is a thing dpkg does.
-//
-// SO `<root>/usr` IS THIS SYSTEM'S `/usr/local`. The session tree's own `bin`, `lib`, `include` and
-// `share` are the SEED's copy of the base — the distribution's files — and a package's land beside
-// them under `usr/`, never mixed in. That is the same separation `/usr/local` exists for, and it is
-// why `pkg remove` can be sure every path it unlinks is one a package put there.
 //
 // THE MODE IS THE PACKAGE'S AND NEVER THIS PROGRAM'S GUESS. `bench/m24-pkg/probe.mjs` measured that
 // the filesystem needs an execute bit even for root — a 0o600 file is refused exec for uid 0 — so a
@@ -39,9 +33,6 @@ const NAME = "pkg";
  *  format (`src/libos/deb.mjs`). */
 const STATUS_REL = "var/lib/pkg/status";
 
-/** The fields `pkg` records for an installed package. `Files` is this database's own addition and
- *  is what makes `remove` possible: `dpkg` keeps the list in a separate `.list` file per package,
- *  and one stanza per package is the smaller thing that answers the same question. */
 const STATUS_FIELDS = ["Package", "Version", "Architecture", "Maintainer", "Description", "Files"];
 
 /** A path's parent, or "" at the top. Used to make the ancestors an unpack needs. */
@@ -63,8 +54,6 @@ function mkdirp(env, dir) {
   return 0;
 }
 
-/** Read a whole file, or a negative errno. `std.readFileBytes` opens and closes the fd itself — a
- *  wrapper here that opened one first would leak a description per call for no gain. */
 const slurp = (env, path) => env.std.readFileBytes(env, path);
 
 /** Write bytes, creating parents, then set the mode the package declared. */
@@ -147,11 +136,6 @@ function doInstall(env, root, file) {
     const target = `${root}/${f.name}`;
     const r = install1(env, target, f.bytes, f.mode);
     if (r < 0) {
-      /* A HALF-INSTALL IS REPORTED WITH WHAT IT MANAGED, and the files already written are LEFT.
-       * Rolling back would mean deleting paths that a previously installed version of the same
-       * package may own, and this program cannot tell those apart from the ones it just made —
-       * `dpkg` has the same failure mode and calls the result half-installed. The reader is told
-       * which path refused and what it had done, which is what makes the state recoverable. */
       std.complainErrno(env, NAME, target, r);
       return std.complain(env, NAME, name,
         `half-installed: ${installed.length} of ${deb.files.length} file(s) written`);
@@ -285,8 +269,6 @@ export function run(env) {
     }
     return { exit: doRemove(env, root, operands[1]), ...account, pkg: operands[1] };
   }
-  // REFUSED BY NAME AND NEVER DEFAULTED: a misspelled verb that silently listed would be a reader
-  // told nothing happened when nothing did.
   return {
     exit: std.complain(env, NAME, verb, "is not a pkg verb", std.EXIT_USAGE),
     ...account,

@@ -20,9 +20,6 @@ export function run(env) {
   for (const path of operands) {
     const r = env.fs.rmdir(path);
     if (r === 0) { removed += 1; continue; }
-    // ENOTEMPTY is the one a reader will hit, and the hint is what `rm -r` is for. Reported as
-    // itself rather than folded into a generic errno line, because "it refused" and "it refused
-    // because there is something in it" lead to different next actions.
     status = r === -ENOTEMPTY
       ? std.complain(env, NAME, path, "not empty; use rm -r to remove what is in it")
       : std.complainErrno(env, NAME, path, r);

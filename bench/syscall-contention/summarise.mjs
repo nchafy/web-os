@@ -185,8 +185,6 @@ export function agreementFraction(a, b) {
   return 1 - Math.abs(a - b) / larger;
 }
 
-/** The figure, shown capable of taking every value it claims. Called by the bench page at start-up
- *  and reported, because a ratio nobody has seen move is not a check. */
 export function agreementSelfTest() {
   return {
     identical: agreementFraction(29, 29),
@@ -216,8 +214,6 @@ export function agreementSelfTest() {
  *
  * cell()'s three outcomes are pinned on the LIN vector too: the printed band at p99, the
  * withholding rule at p50 (500 us is under 5 quanta = 2500 us), and the insufficient-sample rule.
- * The witness is shown taking both values over one vector — ok for the real p99, not ok for the
- * p50 presented as one — because a witness nobody has seen refuse is not a witness.
  */
 const KAT_LIN = {
   quantumMs: 0.5, linBins: 10, logBins: 2, logTopMs: 20,
@@ -388,8 +384,6 @@ export function gates({ n, depth, little, dutyMin, perProcessCalls, rho, overlap
     const medFloor = Math.max(GATE.medianFloor, Math.floor(GATE.medianFraction * n));
     add(`A2a depth_max >= ${GATE.satFraction}N`, depth.max >= satFloor,
       `max ${depth.max} vs ${satFloor}`);
-    // The median dispatch, not the minimum: depth_min reads 1 on a saturated kernel and on a
-    // rate-limited one alike, so it is a witness above and this is the gate.
     add(`A2b depth_p50 >= max(${GATE.medianFloor}, ${GATE.medianFraction}N)`, depth.p50 >= medFloor,
       `p50 ${depth.p50} vs floor ${medFloor}`);
     if (n >= GATE.queuedMinN) {
@@ -535,9 +529,6 @@ export function summariseCell({ n, samples, kernel, bars, windowMs }) {
   const meanUs = pooled.count ? (pooled.sum / pooled.count) * US : 0;
   const p50 = cell(pooled, 0.5, MIN_PERCENTILE_SAMPLES);
   const p95 = cell(pooled, 0.95, MIN_PERCENTILE_SAMPLES);
-  // The headline and the per-process column, at one quantile read from one place. The pooled
-  // figure is then checked against the pooled histogram by counting: the constant says which
-  // quantile was asked for, the witness says the printed number is that quantile.
   const p99 = cell(pooled, HEADLINE_QUANTILE, MIN_PERCENTILE_SAMPLES);
   const p99Witness = quantileWitness(pooled, HEADLINE_QUANTILE, p99.us);
   const perProcessP99 = hists.map((h) => percentileMs(h, HEADLINE_QUANTILE) ?? 0);
@@ -587,8 +578,6 @@ export function summariseCell({ n, samples, kernel, bars, windowMs }) {
     throughputPerS: pooled.count / (windowMs / 1000),
     meanUs,
     p50, p95, p99, split,
-    // The quantile every percentile above was read at, and the counting check on the printed
-    // headline, published rather than assumed.
     p99Quantile: HEADLINE_QUANTILE,
     p99Witness,
     minPercentileSamples: MIN_PERCENTILE_SAMPLES,

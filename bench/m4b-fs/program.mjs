@@ -65,11 +65,6 @@ const SPIN_CHUNK = 20000;
  * the time the orchestrator takes to send the keystroke, so on a fast machine the stage exits
  * normally before the Ctrl-C arrives and the proof fails with `killed: false, code: 0` — measured
  * at 1 failure in 4 runs of `scripts/check.py --only m4b`.
- *
- * Returning at all is a failure: a delivered SIGINT is fatal at SIG_DFL, so the kernel reaps this
- * process inside `env.syscall(0)` and there is no normal exit from a working run. The ceiling is
- * the error path, so a broken delivery path ends as a failing proof naming itself in the exit code
- * rather than as a harness timeout.
  */
 function ttyspinStage(env) {
   let i = 0;
@@ -78,9 +73,6 @@ function ttyspinStage(env) {
   for (;;) {
     acc += i % 7;
     i += 1;
-    // The syscall at which a pending signal is drained, rare enough that the process is genuinely
-    // compute-bound between them — which is the claim, since delivery travels through the SAB
-    // control word and not a message this process could not service (constraint 16).
     if (i % SPIN_CHUNK === 0) {
       env.syscall(0);
       // The clock is read on the same cadence, so the spin between syscalls stays pure compute.
@@ -217,8 +209,6 @@ function pCanon(env) {
   const started = awaitStarted(env, s.pid);
   // A partial line: in canonical mode the program must read nothing yet.
   env.fs.write(s.master, ENC.encode("par"));
-  // Waited for rather than sampled, on the two facts that mean parked: one call outstanding, and
-  // that call being SYS_read. `state === "running"` is true of every process that is not a zombie.
   const parked = awaitParkedIn(env, s.pid, SYS_read);
   const beforeStatus = readStatus(env, s.pid);
   env.fs.write(s.master, ENC.encode("tial\n"));
@@ -228,8 +218,6 @@ function pCanon(env) {
     ok: !!(started.ok && stat && stat.exited),
     pid: s.pid, started, child: stat,
     stateWhilePartial: beforeStatus.state,
-    // The child was parked in `read` while only half a line had been typed, which is what
-    // canonical mode means: the bytes are held until the line is terminated.
     parkedOnPartialLine: parked.ok,
     parkedIn: parked.syscall, parkedRounds: parked.rounds, parkedWhy: parked.why,
     callsWhileParked: beforeStatus.calls, repliesWhileParked: beforeStatus.replies,
@@ -335,7 +323,6 @@ function pRaw(env) {
   return {
     ok: !!(started.ok && set === 0 && stat && stat.exited),
     pid: s.pid, started, setResult: set, child: stat,
-    // The child exited normally, having read the ^C as a byte rather than dying of it.
     exitedNormally: !!(stat && stat.exited),
     lflagAfter: tm.lflag,
   };
@@ -347,7 +334,6 @@ function pTermios(env) {
   if (typeof pty === "number") return { ok: false, why: `pty_open ${-pty}` };
   const { master, slave } = pty;
   const before = env.tty.get(master);
-  // Set every word, including the three this milestone does not use, and the last cc slot.
   const next = {
     iflag: 0x11112222, oflag: 0x33334444, cflag: 0x55556666,
     lflag: ISIG, cc: before.cc.slice(),
@@ -411,11 +397,6 @@ function pWinsize(env) {
  * raises SIGWINCH on the caller itself. `raiseOne` interrupts the in-flight call, and replying to
  * the handler's return as well would be two SEQ bumps and two G_INFLIGHT decrements for one call:
  * the depth gauge goes negative and the issued == replied identity `check_syscall` asserts breaks.
- *
- * This is checked from here rather than only in the kernel's counters because the process must
- * still be able to make calls afterwards. A channel one reply ahead of itself is the user-visible
- * wreckage, and `getpgid` returning something other than this process's own group is how a program
- * meets it.
  */
 function pSelfwinch(env) {
   const pty = env.tty.ptyOpen();
@@ -477,7 +458,6 @@ function pPoll(env) {
   // 1. Nothing ready, timeout 0: a poll, not a wait.
   const idle = env.tty.poll(set, 0);
 
-  // 2. The pipe becomes ready.
   env.fs.write(pipe.wfd, ENC.encode("p"));
   const viaPipe = env.tty.poll(set, 0);
 
@@ -519,7 +499,6 @@ function pPollWait(env) {
   if (typeof pipe === "number") return { ok: false, why: `pipe2 ${-pipe}` };
   const pty = env.tty.ptyOpen();
   if (typeof pty === "number") return { ok: false, why: `pty_open ${-pty}` };
-  // The pipe's read end on fd 0 and the pty slave on fd 1, which is what the stage polls.
   const pid = env.proc.spawn(SELF, ["ttypoll"], [
     { op: SPAWN_DUP2, a: pipe.rfd, b: 0 },
     { op: SPAWN_DUP2, a: pty.slave, b: 1 },
@@ -527,7 +506,6 @@ function pPollWait(env) {
     { op: SPAWN_CLOSE, a: pty.master }, { op: SPAWN_CLOSE, a: pty.slave },
   ]);
   if (pid < 0) return { ok: false, why: `spawn ${-pid}` };
-  // The parent lets go of the ends it handed over, keeping only the pipe's writer and the master.
   env.fs.close(pipe.rfd);
   env.fs.close(pty.slave);
 
@@ -537,7 +515,6 @@ function pPollWait(env) {
   const parkedInPollObserved = awaitParkedIn(env, pid, SYS_poll);
   const statusWhileParked = readStatus(env, pid);
 
-  // Make exactly one of the two ready.
   env.fs.write(pipe.wfd, ENC.encode("wake"));
   const stat = env.proc.waitpid(pid);
   // The stage's own account, read off the master, so the orchestrator asserts on what the stage saw
@@ -645,8 +622,6 @@ function pFdLimit(env) {
     duped: copies.length, refusedErrno: refused,
     // The table really did fill: otherwise the refused dups never happened and nothing was tested.
     tableFilled: refused > 0,
-    // A pipe with no writer left is readable: the read returns 0, and EOF is a readable event
-    // rather than a condition a poller should sleep through.
     eofAfterRefusedDups: sawEof,
     pollResult: typeof ready === "number" ? ready : ready.nready,
     revents: typeof ready === "number" ? null : ready.fds[0].revents,
@@ -689,12 +664,6 @@ function awaitExit(env, pid, rounds = 400) {
  * pollable kind can forget it (constraint 109). Teardown is the one path that moves readiness and
  * does not reply: its only `reply` runs before the sweep that drops the dying process's pipe
  * `writers` to 0, leaving a peer parked over that pipe waiting forever.
- *
- * The orchestrator owns the deadline, not the kernel. The stage polls with an infinite timeout,
- * because a finite one would be answered by its own rescan and prove nothing, so a missing wake is
- * a process that never returns. Rather than let that become a harness timeout and a BROKEN check
- * carrying no expectations, this waits a bounded number of rounds and then SIGKILLs, so the failure
- * is reported as `wokenByTeardown: false` with the stage still parked.
  */
 function pTeardownWake(env) {
   ensureStdin(env);
@@ -758,7 +727,6 @@ function pOpenLeak(env) {
     copies.push(fd);
   }
   const refusedOpen = env.fs.open(path, O_RDONLY);
-  // Room again.
   for (const fd of copies) env.fs.close(fd);
   // The subject: the file must still be openable. A leaked handle makes this fail forever.
   const second = env.fs.open(path, O_RDONLY);
@@ -770,7 +738,6 @@ function pOpenLeak(env) {
     tableFilled: refused > 0, duped: copies.length, refusedErrno: refused,
     refusedOpenErrno: refusedOpen < 0 ? -refusedOpen : 0,
     openRefused: refusedOpen < 0,
-    // The file is still there and still readable.
     reopened: second >= 0, reopenErrno: second < 0 ? -second : 0,
     bytes: n, text: n > 0 ? DEC.decode(buf.subarray(0, n)) : "",
     EMFILE: E.EMFILE,
@@ -785,7 +752,6 @@ function pPgrp(env) {
   // Point the terminal at a group that does not exist: ESRCH, not a terminal whose Ctrl-C goes
   // nowhere observable.
   const bogus = env.tty.setPgrp(s.master, 99999);
-  // Then at my own group, and back.
   const mine = env.proc.getpgid(0);
   const toMine = env.tty.setPgrp(s.master, mine);
   const afterMine = env.tty.getPgrp(s.master);

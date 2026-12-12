@@ -9,10 +9,6 @@ up to a thumbnail crosses a gap where it is over NEITHER element. `pointerleave`
 to close the panel at once, so it closed in that gap, every time — and a reader reported being
 "unable to scroll up to focus on a specific process". There is nothing to scroll; the panel was
 being taken away mid-gesture.
-
-So this does the gesture: hover the button, wait for the panel, move ONTO a thumbnail through the
-gap, and assert the panel is still there and the thumbnail is what the hit test finds. Then click it
-and assert the window it names came to the front.
 """
 from __future__ import annotations
 
@@ -145,7 +141,6 @@ def main(argv: list[str] | None = None) -> int:
                 print("BAD: %s" % bad[-1])
                 return 1
 
-            # ---- HOVER THE BUTTON ----
             ff.move(group["cx"], group["cy"])
             panel = None
             for _ in range(20):
@@ -160,7 +155,6 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             print("thumbs   %s" % [(t["win"], t["title"], t["reachable"]) for t in panel["thumbs"]])
 
-            # ---- NOW MOVE UP ONTO A THUMBNAIL, THROUGH THE GAP ----
             want = panel["thumbs"][-1]
             gap_y = (group["cy"] + want["cy"]) // 2
             ff.move(group["cx"], gap_y)          # in the gap: over neither element
@@ -178,7 +172,6 @@ def main(argv: list[str] | None = None) -> int:
                     bad.append("the thumbnail is not what the hit test finds at its own centre: %s"
                                % mine)
                 else:
-                    # ---- AND CLICKING IT RAISES THAT WINDOW ----
                     ff.click(mine["cx"], mine["cy"])
                     time.sleep(1.0)
                     top = ff.evaluate(TOP_WIN)

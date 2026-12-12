@@ -15,11 +15,6 @@
 /**
  * M24: CAN A READER INSTALL A PROGRAM, AND DOES IT THEN RUN?
  *
- * The orchestrator is `bench/m24-pkg/program.mjs`, and it drives everything through `sh` — the
- * prompt a reader types at — rather than calling the installer's own functions. A page cannot do
- * that itself: it holds no syscalls, so it cannot read a filesystem or spawn a shell. What it does
- * is boot a kernel, spawn the orchestrator, and report what came back.
- *
  * THE VOLUME IS WIPED FIRST, and that is the whole reason this page exists rather than a node
  * probe. The proof's first clause is that `hello` CANNOT run before the install, and a volume
  * carrying a previous run's install would make every clause after it green for a program that was

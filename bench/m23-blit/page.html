@@ -15,22 +15,14 @@
 /**
  * M23's owed measurement: IS THERE AN HONEST SITE FOR A PNG DECODE?
  *
- * `docs/PLAN-SHELL.md` §M23 "If the assumption is wrong" rests on two claims. The first is true —
- * `src/bin/imgview.mjs` reads the signature and the IHDR and says so in capitals. The second is
  * "a locked-down realm has no `createImageBitmap` (src/libos/lockdown.mjs)", and this page checks
  * it AGAINST `TARGETS` ITSELF rather than restating the list: `TARGETS` is the one definition of
  * what a realm loses (CLAUDE.md), so a name absent from it is a name a process keeps.
  *
- * A PRESENT BINDING IS NOT A USABLE ONE, which is the question the row did not ask.
  * `createImageBitmap` is async, and constraint 219 is the precedent: M8 measured that a transferred
  * `OffscreenCanvas` reaches a process only in the one state where it AWAITS a macrotask. So the
  * decode is run in a REAL process on a REAL kernel, in all three states a process can be in, by
  * `bench/m23-blit/program.mjs`.
- *
- * A process double would have been cheaper and would have answered a different question: a double
- * has not had `src/libos/lockdown.mjs` run on its realm and is not served under the process
- * realm's `default-src 'none'` policy (`scripts/serve.py`), and either of those could be what
- * refuses a decode.
  */
 import { bootKernel, shutdown as shutdownKernel, ask } from '/www/pagekernel.mjs'
 import { TARGETS } from '/src/libos/lockdown.mjs'
@@ -63,8 +55,6 @@ if (self.crossOriginIsolated !== true || typeof SharedArrayBuffer !== 'function'
 async function main () {
   say('M23 decode-site probe' + (CONTROL_NEVER ? '   [CONTROL: subject never settles]' : ''))
 
-  /* THE PLAN'S CLAIM, CHECKED AGAINST THE SINGLE SOURCE OF TRUTH. Not a string search over the
-   * file: the data is exported for exactly this, and a grep would also match the prose. */
   const names = TARGETS.map((t) => t.on + '.' + t.name)
   const stripped = names.some((n) => n === 'global.createImageBitmap')
   say('')

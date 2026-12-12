@@ -1,40 +1,11 @@
 #!/usr/bin/env python3
 """THE DESKTOP'S ICON ARTWORK, AS THE ONE DEFINITION OF IT, AND THE PNGs ARE ITS OUTPUT.
 
-WHY THIS FILE EXISTS AT ALL. `src/bin/files.mjs` is a PROCESS: it draws by sending a display list,
-and the display list has `DL_FILL_RECT`, `DL_TEXT` and `DL_BLIT` and no path op. So a process cannot
-emit the SVG `src/wm/icons.mjs` draws the shell's chrome with, and the only route from artwork to a
-file row is PIXELS through `DL_BLIT` (constraints 317, 319, D42). M25 deleted the page-side
-`IconView` that had been drawing that SVG over the desktop, and the switchover fell back silently to
-`glyph()` — two rectangles — so every desktop icon became a notched page. These are the pixels that
-replace it.
-
-IT IS A GENERATOR AND NOT ELEVEN HAND-EDITED FILES, which is this repository's one-definition rule
-applied to a binary: a PNG is not reviewable and not editable, so the SHAPES live here as data and
-the PNGs are derived. `--check` re-renders and compares bytes, so a hand-edited asset is a failing
-gate rather than a silent divergence. There is no build step in this project (CLAUDE.md), so the
-output is committed; the check is what makes that honest.
-
-THE SECOND RENDERING IS A REAL COST AND IT IS NOT NEW. `src/wm/icons.mjs` draws the same eleven
-subjects as SVG for the taskbar, the start menu and the jump lists, where a DOM renderer wants a
-vector. So one subject has two renderings in two media — the thing CLAUDE.md's "one fact, one
-renderer" rule is about. It is recorded rather than hidden, and it REPLACES a worse duplicate rather
-than adding one: `files.mjs`'s `glyph()` was already a second, cruder drawing of the folder and the
-page. The shapes and colours below are the 48-unit viewBox coordinates of `src/wm/icons.mjs`'s own
-drawings, scaled, so the two renderings are the same picture by construction and a reader comparing
-a taskbar button with a desktop icon sees one design.
-
-NO DEPENDENCIES. `zlib` and `struct` are stdlib; the rasteriser is a scanline polygon fill at 3x
-with a box downsample, which is where the anti-aliasing comes from. A vector library would be a
-dependency to justify (CLAUDE.md) for eleven flat drawings.
-
 192x192 AND THE SIZE IS DERIVED, NOT CHOSEN. `thumbFit` in `src/bin/files.mjs` only ever SHRINKS —
 "an image pixel is a CSS pixel until the cell is smaller" — so a source narrower than the box it is
 drawn in is drawn SMALL rather than blown up. The largest box these are asked for is Large icons at
 96 CSS px, which at dpr 2 wants 192 device px. 192 therefore fills every box up to and including
 that one exactly, at both ratios, and a 48 CSS px desktop cell at dpr 2 gets a 96 px payload.
-Authoring at 48 would have been right at dpr 1 and half-size at dpr 2 with nothing refused anywhere,
-which is the ratio defect CLAUDE.md records costing M11, M12 and M16.
 
     scripts/mkicons.py            write src/icons/*.png
     scripts/mkicons.py --check    re-render and compare; non-zero on any drift
@@ -57,9 +28,7 @@ GRID = 48
 #: filter gives 10 coverage levels per pixel, which is enough for flat art and costs nine samples.
 SS = 3
 
-#: The repository root, resolved from this file rather than from the caller's cwd — `scripts/
-#: serve.py`'s rule, and for the same reason: a script that only works from one directory is a
-#: script someone will run from another.
+#: The repository root, resolved from this file rather than from the caller's cwd.
 REPO = pathlib.Path(__file__).resolve().parent.parent
 
 #: Where the artwork lands. The mount name is `icons/<leaf>.png` under `/usr`
@@ -70,8 +39,6 @@ REPO = pathlib.Path(__file__).resolve().parent.parent
 OUT_DIR = REPO / "src" / "icons"
 
 
-# ---- the rasteriser ---------------------------------------------------------------------------
-#
 # A canvas is a flat list of four floats per sample in the supersampled space. Compositing is
 # straight source-over in non-premultiplied form, which is what the flat art needs and is the same
 # arithmetic `unpackColor`'s `cssColor` gets from the canvas (`src/abi.mjs`).
@@ -97,9 +64,7 @@ class Canvas:
 
     def clear_polygon(self, pts):
         """A HOLE. Blending a transparent colour does nothing — source-over with `a == 0` is the
-        identity — so a cut-out has to write alpha 0, which is what the palette's thumb hole needs
-        and what `glyph()`'s notch fakes with a fill of the paper colour because a display list has
-        no way to do this at all."""
+        identity — so a cut-out has to write alpha 0."""
         self.fill_polygon(pts, None)
 
     def fill_polygon(self, pts, paint):
@@ -227,11 +192,6 @@ def circle_pts(cx, cy, r, steps=24):
 def outlined(canvas, pts, fill, stroke, width):
     """A shape with an outline, drawn as the shape GROWN by `width` in the stroke colour and then
     the shape itself on top.
-
-    IT IS NOT A STROKE AND THE DIFFERENCE IS VISIBLE ONLY ON A CONCAVE CORNER, where a grown
-    outline rounds what a stroke would have mitred. At the sizes these are drawn — the largest is a
-    96 CSS px cell — that is below one device pixel, and a real stroker is a lot of arithmetic for
-    it. Said rather than left for a reader to notice.
     """
     cx = sum(p[0] for p in pts) / len(pts)
     cy = sum(p[1] for p in pts) / len(pts)
@@ -244,8 +204,6 @@ def outlined(canvas, pts, fill, stroke, width):
     canvas.fill_polygon(pts, fill)
 
 
-# ---- the drawings -----------------------------------------------------------------------------
-#
 # One function per `WICON_*`, keyed by the LEAF the mount serves it under — which is
 # `src/libos/std.mjs`'s `ICON_ART` table, and the two are checked against each other by
 # `scripts/check.py`'s `the icon artwork covers every icon id` rather than kept in step by hand.
@@ -378,8 +336,6 @@ DRAWINGS = {
     "user-trash": draw_trash,
 }
 
-
-# ---- the PNG encoder --------------------------------------------------------------------------
 
 def png_bytes(rows):
     """8-bit RGBA, one IDAT, filter 0 on every scanline.

@@ -1,23 +1,11 @@
 // THE ONE RENDERER OF A DISPLAY LIST. A window's surface, as a canvas in the page, and the only
 // place a display-list op becomes a drawing call.
-//
-// THERE IS NO SYSCALL IN THIS FILE, and no kernel object either: it is handed bytes and a size.
-// The kernel owns the surface in the sense that matters — it allocated it, it accounts for it and
-// it can revoke it (`docs/DECISIONS.md` D31) — and the pixels live here because this is the agent
-// with a compositor.
-//
-// WHY A DISPLAY LIST AND NOT A TRANSFERRED CANVAS. Measured: a transferred `OffscreenCanvas` does
-// not arrive at a process that is spinning, and does not arrive at one parked in `Atomics.wait` —
-// which is the state a process is in during the very syscall that would carry it (constraint 219).
-// A surface handed over could also be neither accounted nor revoked, which the blur governor needs.
 
 import {
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_LINE, DL_TEXT, DL_TEXT_DATA, DL_CLIP, DL_BLIT,
   DLT_BOLD, DLT_MONO, DLT_RIGHT, DLT_CENTER, DLC_RESET,
   decodeDrawOps, cssColor, unpackColor, textOfOps, blitFdOf, decodeBitmap,
-  /* THE TWO FAMILIES A DISPLAY LIST CAN ASK FOR, and the only typography in this file. A process
-     names a FAMILY and not a font: it cannot measure one, has no access to what is installed, and
-     a surface that honoured an arbitrary family would let a program's text reflow under it.
+  /* THE TWO FAMILIES A DISPLAY LIST CAN ASK FOR, and the only typography in this file.
      IMPORTED AND NEVER RESTATED, because `src/kernel/advance.mjs` prices the published advance
      table against these exact strings — a second spelling here prices a font nothing draws, and
      every fitted column is then wrong with no error anywhere. */
@@ -28,20 +16,13 @@ import {
 export { WPTR_DOWN, WPTR_UP, WPTR_MOVE } from "../abi.mjs";
 
 /**
- * THE TWO NEGATIVE CONTROLS THIS FILE OWNS, one named subset each. MODULE-LEVEL, which is
- * `src/wm/window.mjs`'s shape for `geometryControls` and its reason: the headline path reads a
- * plain boolean, and nothing here is reachable from a process.
+ * THE TWO NEGATIVE CONTROLS THIS FILE OWNS, one named subset each.
  *
  * `noFill`: the canvas is appended with no CSS box of its own, so it renders at its intrinsic size
- * — the backing store's — and stops being its client area. It is about the extent contract below:
- * a program that re-surfaces to the box the kernel reported still draws into a canvas of the wrong
- * size, so the geometry clause fails while the re-surface, the row count and the pixel extent all
- * hold.
+ * — the backing store's — and stops being its client area.
  *
  * `noClip`: the `DL_CLIP` op is COUNTED and not applied, so a scrolled row paints over the header
- * a program drew. Counted rather than dropped on purpose — the op did reach the renderer, and a
- * control that also zeroed the counter would move the clauses that assert the op arrived as well
- * as the pixel clause it is about (a control moves a NAMED subset).
+ * a program drew.
  */
 let surfaceControls = { noFill: false, noClip: false };
 
@@ -84,22 +65,6 @@ export class Surface {
     this.text = 0;
     /**
      * THE TEXT OF THE LAST BATCH, as `{x, y, size, text, flags}` per run, in draw order.
-     *
-     * WHY THE STRINGS AND NOT ONLY THE COUNT. A surfaced window's contents are not in the DOM, so
-     * "what does this window say" has no other answer — and with the desktop's icons drawn by a
-     * process (D43) that is what every driver and every proof page asks. Without it a reader is
-     * told "5 text runs" and handed a screenshot, which is the "4 icons drawn and a desktop with
-     * none on it" reading constraint 40 is about.
-     *
-     * HERE AND NOT IN EACH READER, because this is the ONE place a `DL_TEXT` becomes pixels: a page
-     * that captured batches and decoded them itself would be a second reader of `textOfOps` able to
-     * disagree with the renderer about what was drawn. `www/m19.html` has such a decoder and reads
-     * the kernel's posts rather than the surface, which is a different question and not a copy.
-     *
-     * THE LAST BATCH ONLY, so this is bounded by one repaint rather than by a session. A program
-     * repaints its whole surface per batch — the clip is reset at the top of `replay` for that
-     * reason — so the last batch IS what is on screen, and keeping a history would be keeping what
-     * a reader can no longer see.
      */
     this.runs = [];
     /* HOW MANY CLIPS THE RENDERER WAS ASKED FOR, counted the way `text` is: a page cannot read a
@@ -111,12 +76,6 @@ export class Surface {
     /**
      * THE LAST BATCH'S CLIP RECTANGLE, surface px, or `null` for a batch that set none.
      *
-     * KEPT FOR `runs`' REASON AND IT IS THE SAME ARGUMENT: a surfaced window's contents are not in
-     * the DOM, and the clip is what separates a program's CHROME from its VIEWPORT — so a reader
-     * asking "which of these runs are items" needs the boundary the program itself drew. Taking it
-     * from the frame's box less an inset would be the harness restating a geometry the program owns
-     * (constraint 323: `VIEW_TOP` has one definition and it is in the program).
-     *
      * THE FIRST OF THE BATCH, because that is the one that opens the viewport; a second clip
      * intersects it and `DLC_RESET` is how a program leaves one. Set whether or not the `noClip`
      * control let the pixels follow, because the question is what the program ASKED for and the
@@ -126,46 +85,24 @@ export class Surface {
     /**
      * THE RECTANGLES OF THE LAST BATCH: `{fill, x, y, w, h, rgba}` per `DL_FILL_RECT` and
      * `DL_STROKE_RECT`, in draw order, surface px.
-     *
-     * KEPT FOR `runs`' REASON AND THEN ONE MORE. A surfaced window's marks are not in the DOM, so
-     * "which item is selected" has no other answer — and in a GRID the selected mark and the
-     * hovered mark are the SAME OP AT THE SAME RECTANGLE (`cellItem` fills the whole cell for
-     * both), so the `rgba` is the only thing that separates them. A reader that recorded the
-     * geometry and dropped the colour would report a hovered icon as a selected one.
-     * `src/bin/files.mjs` exports the three fills it draws so a reader asks rather than restates.
-     *
-     * `fill` IS A BOOLEAN AND NOT AN OP NUMBER, because the two ops are the whole space and this is
-     * a page-side read-back rather than a second copy of the ABI's table. In the `rows` flow they
-     * ARE the distinction — a selected row is stroked and a lit one filled — which is what
-     * `www/m19.html` reads, and the boolean says exactly that much.
      */
     this.rects = [];
     /* A BLIT DRAWN, and one ASKED FOR WITH NO PIXELS BEHIND IT. Two counters and not one for
        the reason `clips` and `clipResets` are two: the states differ and a reader has to tell them
-       apart. An unbacked blit is the shape of every way the payload side-channel can fail —
-       `k.wins.draw` dropped the map, the message lost it in transit, or the bytes are corrupt under
-       the `blit-unvalidated` control — and all of those look exactly like "the program drew
-       nothing" in a screenshot. NOT folded into `unknown`, which means an op this renderer does not
-       know: a blit it does know and cannot honour is a different fact. */
+       apart. */
     this.blits = 0;
     this.blitsUnbacked = 0;
     const canvas = document.createElement("canvas");
     canvas.className = "surface";
     canvas.width = this.w;
     canvas.height = this.h;
-    // Focusable, for the same reason the terminal widget is: a surface that cannot take the
-    // keyboard is a picture of an application.
     canvas.tabIndex = 0;
     canvas.setAttribute("role", "img");
     canvas.setAttribute("aria-label", spec.label || "Window surface");
     /* THE CANVAS FILLS ITS CLIENT AREA, AND THIS IS NOT A SKIN CHOICE. The kernel accounts the
      * area it granted (`docs/DECISIONS.md` D31) and the governor accounts the ring around it
      * (constraint 49), so a canvas whose CSS box is not its client area makes both accounts
-     * describe a rectangle nobody renders. Set INLINE rather than in a stylesheet because several
-     * hosts render a surface — `src/wm/aero.mjs` and the unskinned proof pages — and a fact with
-     * several renderers has none. It does not breach `src/wm/window.mjs`'s standing rule that the
-     * frame names nothing about how it looks: an extent is not a look.
-     *
+     * describe a rectangle nobody renders.
      * BOTH AXES, AND THE HORIZONTAL ONE IS A DIFFERENT MECHANISM. `.window-body` is a flex row, so
      * a canvas in it is a flex item whose `min-width: auto` resolves to its INTRINSIC width — the
      * backing store's. Without `minWidth: 0` the item refuses to shrink below it and the client
@@ -180,8 +117,6 @@ export class Surface {
     spec.into.append(canvas);
     this.el = canvas;
     // `alpha: false` is NOT used: a surface a process has not cleared should show as transparent
-    // rather than as black, because "nothing drawn yet" and "drawn black" are different states and
-    // a reader can tell them apart only if they look different.
     this.g = canvas.getContext("2d");
   }
 
@@ -202,8 +137,6 @@ export class Surface {
      * be replayed as partial garbage (harness honesty). */
     const ops = decodeDrawOps(bytes, bytes.length);
     this.batches += 1;
-    // THE RUN LIST AND THE CLIP ARE THIS BATCH'S, so both are cleared here rather than appended
-    // to. See `this.runs`.
     this.runs = [];
     this.clip = null;
     this.rects = [];
@@ -211,11 +144,7 @@ export class Surface {
      * left set by batch N makes batch N+1 draw NOTHING — a window that goes blank on its next
      * repaint, with no error anywhere to say why. A canvas `clip()` only ever intersects, so
      * `restore()` is the only way back out of one and a batch boundary is the only place the
-     * renderer knows a program is done with it.
-     *
-     * AT THE TOP RATHER THAN AT THE END, so a batch that throws part-way through the loop below
-     * cannot leave a clip armed either. The cost is that the baseline snapshot stays outstanding
-     * between batches, which nothing else can observe: this is the only writer of this canvas. */
+     * renderer knows a program is done with it. */
     this.#resetClip();
     /* INDEXED, because a text run is a header plus continuation records and the header has to
      * skip past its own data (`textOfOps` says how many). A `for..of` could not. */
@@ -225,17 +154,7 @@ export class Surface {
       switch (op.op) {
         case DL_CLEAR:
           /* CLEARED, THEN FILLED IF THE COLOUR IS NOT TRANSPARENT, so the op means "the surface IS
-           * this colour" at every alpha.
-           *
-           * A FILL ALONE CANNOT DO IT, because a fill is `source-over`: an alpha-0 fill composites
-           * nothing and leaves the PREVIOUS batch's pixels in place, so a process could not ask
-           * for a transparent surface at all — which is what the desktop's own window needs, since
-           * an opaque one hides the wallpaper it is drawn over (`src/bin/files.mjs`'s
-           * `DESKTOP_PAPER`). A semi-transparent fill is worse: it darkens a little per frame,
-           * with no error anywhere.
-           *
-           * STILL A FILL FOR AN OPAQUE COLOUR, which is the reason the op carries one: a process
-           * that asked for white gets white and not transparency. */
+           * this colour" at every alpha. */
           this.g.clearRect(0, 0, this.w, this.h);
           if (unpackColor(op.a0).a > 0) {
             this.g.fillStyle = cssColor(op.a0);
@@ -251,8 +170,7 @@ export class Surface {
           this.g.strokeStyle = cssColor(op.a4);
           this.g.lineWidth = Math.max(1, op.a5);
           // HALF-PIXEL OFFSET, because a 1 px stroke on an integer coordinate straddles two rows
-          // of pixels and renders as two grey lines. The op's coordinates are the rectangle a
-          // process asked for; this is how a canvas draws that rectangle sharply.
+          // of pixels and renders as two grey lines.
           this.g.strokeRect(op.a0 + 0.5, op.a1 + 0.5, op.a2 - 1, op.a3 - 1);
           this.#rect(false, op);
           break;
@@ -288,10 +206,6 @@ export class Surface {
             : op.flags & DLT_CENTER ? "center" : "left";
           this.g.fillText(got.text, op.a0, op.a1);
           this.text += 1;
-          /* RECORDED AFTER IT IS DRAWN, which is what makes it evidence rather than an intention:
-           * a run that `textOfOps` refused took the `unknown` branch above and never reaches here,
-           * so `runs` holds what is on the canvas and not what was asked for. SURFACE px, the unit
-           * the op carries. */
           this.runs.push({
             x: op.a0 | 0, y: op.a1 | 0, size, text: got.text, flags: op.flags | 0,
           });
@@ -317,9 +231,7 @@ export class Surface {
           }
           if (!surfaceControls.noClip) {
             /* `beginPath` IS NOT OPTIONAL. `DL_LINE` leaves its segment in the current path, and a
-               clip built on top of it would be the region of that path plus this rectangle. A
-               SECOND clip in one batch intersects, which is the canvas's own rule and the reason
-               `DLC_RESET` exists: two viewports in one window need a reset between them. */
+               clip built on top of it would be the region of that path plus this rectangle. */
             this.g.beginPath();
             this.g.rect(op.a0, op.a1, op.a2, op.a3);
             this.g.clip();
@@ -329,12 +241,7 @@ export class Surface {
           /* THE ONE PLACE A BITMAP BECOMES PIXELS. The op names a data-object fd and the kernel
            * resolved it into `blits`; this file decodes the header with the SAME `decodeBitmap` the
            * kernel validated with, so the two are not forming separate opinions about the layout
-           * (constraint 293's rule, as it already applies to a text run).
-           *
-           * A MISSING OR CORRUPT PAYLOAD DRAWS NOTHING AND IS COUNTED. The kernel refuses corrupt
-           * bytes before they get here; reaching this branch means either the payload channel
-           * dropped the map or the `blit-unvalidated` control is in force, and both are states a
-           * reader must be able to name rather than see as a blank window. */
+           * (constraint 293's rule, as it already applies to a text run). */
           const payload = blits ? blits.get(blitFdOf(op)) : null;
           const bmp = payload ? decodeBitmap(payload) : null;
           if (!bmp) {
@@ -428,12 +335,7 @@ export class Surface {
     };
   }
 
-  /** THE INVERSE of `pointAt`: where a surface pixel is on the page, in client coordinates.
-   *
-   *  It exists because a DRAG has to be driven at a point inside a window's own picture, and only
-   *  the page knows where that is — the canvas is positioned by the clamp and scaled by CSS. A
-   *  driver that computed it from a frame's box would be a second reading of the same scale, and
-   *  the two would disagree the first time a surface was not the size of its client area. */
+  /** THE INVERSE of `pointAt`: where a surface pixel is on the page, in client coordinates. */
   clientAt(x, y) {
     const r = this.el.getBoundingClientRect();
     if (!(r.width > 0) || !(r.height > 0)) return null;
@@ -445,10 +347,6 @@ export class Surface {
 
   /**
    * THE CANVAS'S CSS BOX, AND THE CLIENT AREA IT IS MEANT TO FILL. Both in CSS px, both measured.
-   *
-   * Two readings of one fact on purpose, which is `WinHost.report`'s rule for the blocked set: the
-   * constructor DECLARES that the canvas fills its client area, and a declaration that is in force
-   * and one that is overridden look the same in the source. This is the reading that answers it.
    *
    * `clientWidth`/`clientHeight` and not the parent's own rect: the rect is the BORDER box and
    * `.aero-desktop .window-body` carries a `border-top: 1px solid` (`src/wm/aero.mjs`), so the

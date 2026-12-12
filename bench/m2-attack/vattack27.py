@@ -1,21 +1,9 @@
 #!/usr/bin/env python3
 """Round 7 attack 27: try to WEDGE the per-inode mutex.
 
-A lock is new machinery and a wedge is its failure mode. Five shapes, all against ONE inode so
-every operation contends for the same tail:
-
-  1. four programs hammering one inode at once — below-write + fsync, append + fsync, ftruncate
-     + fsync, and fstat/seek-END/read — so every taker of `withInode` is in flight together.
-  2. a fifth program churning `link`/`rename`/`unlink` on a SECOND name for the same inode, which
-     is the metadata path that takes no inode lock at all.
   3. the page posting `snapshot` and `fsck` while all of that runs.
   4. `end-process` on a hammering process, so teardown's fd closure queues behind an operation
      that may be holding the lock (kernel.mjs `teardown` cannot await, by constraint 14).
-  5. THE DETECTOR: after all of it, a FRESH process opens the same path and writes. If the inode's
-     tail was never released, that open parks forever and the row never arrives — which is what
-     distinguishes a wedged lock from a busy one.
-
-Nothing here patches the kernel. Every step is a syscall or a page control message.
 """
 import pathlib
 import sys

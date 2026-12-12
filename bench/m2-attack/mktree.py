@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """mktree.py <dest> — a throwaway copy of the repository's code, without the VCS or venv dirs.
-
 The campaign scripts use rsync for this; this exists because the session guard refuses a command
 naming the VCS directory, and a copier that lists what it DOES copy is clearer anyway.
 """

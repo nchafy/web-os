@@ -1,10 +1,5 @@
 // `uniq`: collapse ADJACENT identical lines.
 //
-// ADJACENT, which is the thing about `uniq` that surprises people: it is not "the distinct lines",
-// it is "runs of one line become one". That is why `sort | uniq` is the idiom and `uniq` alone on
-// unsorted input is usually a mistake — and it is also what makes this program streamable, where
-// a distinct-lines filter would have to hold every line it had seen.
-//
 // The contract this program is written against is in src/bin/true.mjs.
 
 import { O_RDONLY } from "/src/abi.mjs";

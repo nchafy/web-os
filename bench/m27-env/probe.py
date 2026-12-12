@@ -6,31 +6,6 @@
     python3 bench/m27-env/probe.py --no-csp         # the realm with M6's policy omitted
     python3 bench/m27-env/probe.py --prove-failure  # the control's gate, fired on the plain world
 
-This unit was briefed on the premise that a process has no clock and no entropy, so
-`clock_gettime` and `random` are calls the ABI owes. `src/libos/lockdown.mjs`'s `TARGETS` is the one
-definition of what a program's realm loses, and it names only I/O and storage — `fetch`,
-`XMLHttpRequest`, `importScripts`, `indexedDB`, `caches`, `WebSocket`, `Worker`, `SharedWorker`,
-`navigator.storage` and the two `URL` object-URL halves. `Date`, `performance`, `crypto` and
-`Math.random` are not on it, so the premise is false as written.
-
-READING THE LIST IS NOT THE MEASUREMENT. M23 is the precedent that says why: `createImageBitmap` is
-also absent from `TARGETS`, and it is still unusable in two of the three states a process can be in
-(constraint 318). A present binding is not a usable one. So this runs a real program on a real
-kernel inside the realm `lockdown` has already stripped, under the process realm's live
-`default-src 'none'` policy, and scores each binding on a CALL.
-
-THE CONTROL IS THE OTHER HALF OF THE SAME TABLE. Three names that ARE in `TARGETS` go through the
-same reading and MUST come back `undefined`. A probe that reported "present and usable" for every
-name handed to it has measured its own optimism, and the only thing that separates that run from
-this one is a name which must read the other way. The page derives those names FROM `TARGETS` and
-passes them on argv, because a program may import nothing but `/src/abi.mjs`.
-
-AND IT ASKS WHETHER THE CLOCK IS THE SAME CLOCK, which is the question that decides whether
-`clock_gettime` buys anything. `src/abi.mjs`'s `SYS_utimes` comment asserts that "`Date.now()` is
-the same clock in every agent in this renderer" and `src/libos/syscall.mjs`'s `utimesNow` is built
-on that. The page brackets the process's own reading between two of its own, so the answer is a
-containment and not an assumption.
-
 ABORTS rather than reporting a number from a non-isolated context, which `CLAUDE.md` requires of
 every harness here: without COOP/COEP there is no SharedArrayBuffer, so there is no kernel and no
 process realm to ask.
@@ -54,8 +29,6 @@ import serve        # noqa: E402  the project's one static server, COOP/COEP and
 
 DOC = "/bench/m27-env/page.html"
 
-# The four names the brief asked about, and the verdict each one's answer implies. Kept as DATA so
-# the report is generated from the measurement rather than written beside it.
 SUBJECTS = ("Date.now", "performance.now", "crypto.getRandomValues", "Math.random")
 
 

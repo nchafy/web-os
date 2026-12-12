@@ -22,30 +22,12 @@
 // menu's right-hand places column. The flag names a PLACE a row may appear, and the icon grid is
 // not one of them; the column is.
 //
-// THE RIGHT-CLICK MENU OVER BARE DESKTOP IS THIS PROGRAM'S TOO, raised with `win_menu` and
-// drawn by the shell. It is the same division one moment later — the rows are the item record
-// `encodeWinItems` already defines, the page draws the popup because `.window-body` is
-// `overflow: hidden` and a menu must extend past the frame, and the choice comes back as a
-// `WEV_ITEM` carrying `WITEM_CONTEXT`. A DISMISSAL comes back too, as a negative index read by
-// `itemAt`: a program that raised a menu and was never told it closed holds a mode for ever.
-//
 // **`raiseMenu` BELOW IS UNREACHABLE FROM THIS PROCESS, AND THE CODE IS KEPT DELIBERATELY.** A dock
 // window is `display: none`, so it receives no browser event of any kind and `#wirePointer` is
 // wired on a SURFACE only — this process gets no `WEV_POINTER`. The menu a reader meets over bare
 // desktop is `files --desktop`'s, raised with `win_menu` from a real `WEV_POINTER` on its own
 // surface. The rows, the dismissal handling and the kernel path here are correct and are exercised
 // by `files` in `www/m20.html`; nothing in `src/bin/` can give a `display: none` window a pointer.
-//
-// WHAT IT DOES NOT DO, stated here rather than discovered: it does not watch the filesystem. There
-// is no inotify in this ABI, so the desktop is re-read when a reader asks for it — the `Refresh`
-// row in the start menu — and not when something changes underneath.
-//
-// THE TASKBAR'S PINS AND THE TRAY'S ONE ICON ARE ROWS TOO, which is the same division at the
-// one piece of chrome that had none. A pinned button is not a row of its own — it is `WITEM_TRAY`
-// set on the program's existing start-menu row (see `PINS_LEAF`) — and the tray's icon is
-// `WITEM_TRAY` alone. The shell cannot pin anything, because it renders rows it was published and
-// decides nothing about what they are (D39), so the pin GESTURE is a start-menu row this process
-// acts on by writing its own list.
 
 import {
   WITEM_LABEL_MAX, WIN_ITEM_CAP,
@@ -75,13 +57,6 @@ const BIN_DIR = "/usr/bin";
 
 /**
  * THE SHORTCUTS THAT ARE **LOCATIONS A SYMLINK CAN REACH**, AND WHY THEY ARE NOT FILES OF INI.
- *
- * The owner's words: *"these `.desktop` extensions should just be links to the actual
- * folder/process, not a different extension"*. The spec agrees — freedesktop reserves `.desktop`
- * for LAUNCHERS, an `Exec=` line with arguments, while a shortcut to a location is a plain symlink
- * — and this repository already prefers a symlink for exactly this reason: `vfs.symlink` stores its
- * target verbatim in ONE journal record under that record's CRC-32, where a file of bytes carries
- * no integrity field at all (constraint 309, the Recycle Bin's own origin record).
  *
  * THEY ARE CREATED HERE AND NOT SERVED BY THE BASE, AND THAT IS MEASURED. `src/kernel/synth.mjs`'s
  * `lstat` **throws EIO** on a LINK node by deliberate design — *"a generated filesystem grew a
@@ -132,10 +107,6 @@ const SKEL_LINKS = Object.freeze([
  * So the default is inverted. A row for a program not listed here runs it INSIDE a terminal —
  * `term --run <name>` — which is what Windows 7 does with a console program and what makes every
  * row in the menu open something a reader can see.
- *
- * IT IS AN ALLOWLIST AND NOT A DENYLIST on purpose: a new program in `/usr/bin` gets a terminal
- * until someone says it draws its own window, and the failure of that default is a spare terminal
- * rather than a row that silently does nothing.
  */
 const OPENS_OWN_WINDOW = new Set([
   "term", "winopen", "files", "imgview", "paint", "editor", "taskmgr", NAME,
@@ -161,11 +132,6 @@ const HIDDEN_FROM_MENU = new Set([NAME]);
  * which is what `isPinnedRow` tests for (`src/abi.mjs`). A second row carrying the same label would
  * put every pinned program in the start menu TWICE — the list is one list under three flags, and
  * that is the property being kept rather than a saving.
- *
- * SO ONLY A PROGRAM WITH A MENU ROW CAN BE PINNED, and only one that draws its own window: the
- * label is the Superbar's group key, and a row reading `wc (in a terminal)` could never merge with
- * the window `wc` does not open. `HIDDEN_FROM_MENU` therefore removes a program from the pinnable
- * set as well, and it is one test rather than two lists.
  */
 /* THE LEAF IS A NAME AND NOT A DOTFILE, BECAUSE THE DIRECTORY IS ALREADY HIDDEN.
  * `$XDG_CONFIG_HOME` — `~/.config` by default — is "the base directory relative to which
@@ -272,9 +238,6 @@ function writePins(env, path, names, account) {
  * booted volume and both are on the SAME filesystem as the link — `/` is the journaled volume's
  * own root and the session's tree is what `sessionDir` just answered — which is the condition
  * constraint 329 makes load-bearing, and is why `Programs` is a launcher instead.
- *
- * A REFUSED LINK IS NAMED AND THE REST STILL RUN, which is `copySkelDesktop`'s rule and `publish`'s
- * one layer up: one refusal must not cost a reader the others.
  *
  * NO `fsync`. There is nothing to flush — a symlink IS its journal record, and `vfs.symlink`'s
  * record is durable by the same path the Bin's origin records are (constraint 309). The skel COPY
@@ -473,10 +436,6 @@ export function run(env) {
     skelCopied: [],
   };
 
-  /* THE WINDOW FIRST, THEN THE ROLE. `win_create` carries no role — it has no spare register and
-   * `win_set` is where a field of a window changes — so there is one frame's worth of time in
-   * which this is an ordinary window. The alternative is a seventh argument to `win_create` for a
-   * case that happens once per session. */
   /* THE BOX IS A FORMALITY NOW AND NOT A LAYOUT. A dock window is `display: none`, so these
    * numbers describe nothing a reader sees; `win_create` has no zero-size case and asking for one
    * would be asking the clamp to invent a minimum. It is kept at what it was so the frame's own
@@ -513,11 +472,6 @@ export function run(env) {
 
   /**
    * Make the desktop folder if it is not there, and populate a NEW one from the base's skel.
-   *
-   * THE COPY HANGS OFF THE `mkdir` AND OFF NOTHING ELSE, which is the once-only condition
-   * `/etc/skel` uses on Linux and the only condition under which this program may put a file where
-   * a reader's files go. An existing directory is left as it is — EMPTY INCLUDED — because
-   * a reader who deleted every shortcut deleted them (constraint 28).
    *
    * ON A VOLUME WITH NO SESSION TREE the directory is under the read-only base, the `mkdir` is
    * REFUSED by name in `account.refusals`, and nothing is copied — so the desktop has the one row
@@ -570,13 +524,6 @@ export function run(env) {
     const next = [];
     const rows = next;
     /* FOUR OF THE FIVE SHORTCUTS ARE FILES, AND ONE IS A ROW THIS PROGRAM INVENTS.
-     *
-     * Computer, Programs, the session folder and the Recycle Bin are `std.SKEL_DESKTOP_DIR`'s
-     * `.desktop` files and `SKEL_LINKS`' symlinks, copied into `~/Desktop` once, because a desktop
-     * whose icons the filesystem cannot show is a desktop a `files` process draws nothing of — an
-     * empty `~/Desktop` is an empty window. The rows still go out under `WITEM_DESKTOP`, because
-     * `src/wm/taskbar.mjs` reads that flag for the start menu's places column: two renderers of one
-     * list, and where the rows come from is not who draws them.
      *
      * THE TERMINAL IS THE ONE THAT CANNOT BE A FILE. Its argv carries THIS PROCESS'S park ceiling
      * (`-c`, which `www/shell.mjs` always passes), and an `Exec` in a file could only hold a
@@ -710,11 +657,6 @@ export function run(env) {
        * `/usr/bin` IS NOT WHERE THESE LIVE and cannot be: it is a read-only provider mount, so a
        * package installs under the session tree. That is why this is a SECOND source of rows and
        * not more entries in the loop above.
-       *
-       * A BAD ENTRY IS SKIPPED AND RECORDED, never fatal. `parseDesktopEntry` answers `null`-ish
-       * rather than throwing for exactly this: one unreadable file in the directory must not cost
-       * a reader their whole start menu. `NoDisplay` is honoured — the spec's "this application
-       * exists, but don't display it in the menus".
        */
       const appsDir = `${env.std.sessionDir(env).dir}/${env.std.APPLICATIONS_REL}`;
       const apps = env.std.listDir(env, appsDir);
@@ -793,11 +735,6 @@ export function run(env) {
     /**
      * THE PIN GESTURE, AND IT IS A START MENU ROW BECAUSE THAT IS A ROUTE THAT EXISTS.
      *
-     * **IT MUST NOT BE A `WITEM_CONTEXT` ROW: SUCH A ROW COULD NEVER BE PRESSED.** `#wirePointer`
-     * in `src/wm/winhost.mjs` is wired on a SURFACE and this window has none, so this process
-     * receives no `WEV_POINTER` at all and `raiseMenu` below never fires on a real desktop. The
-     * menu a reader meets over bare desktop is `files --desktop`'s.
-     *
      * The three routes that DO reach this process are the three renderings of its published list:
      * a start-menu row, a desktop icon, and a tray icon. A pin is a program and not a file, so the
      * start menu is the one it belongs in.
@@ -806,9 +743,6 @@ export function run(env) {
      * no submenu, and nothing in this ABI can raise a menu over a start-menu row — that row is the
      * shell's DOM and a program never hears it was hovered. So a flat set is the reachable shape,
      * and every row names its program and says what pressing it will do.
-     *
-     * THE SHELL CANNOT DO THIS ITSELF. It renders rows it was published and decides nothing about
-     * what they are (D39), so a pin has to be a verb of the process that owns the list.
      */
     if (pinnables.length) {
       rows.push({ icon: 0, flags: WITEM_MENU | WITEM_SEPARATOR, label: "", run: null });
@@ -883,12 +817,6 @@ export function run(env) {
    * not be carried out from the event at all. Every row here is one of this program's own verbs,
    * which is the rule the published rows already follow — a row that opened nothing would be the
    * live-looking-button defect with a label on it.
-   *
-   * ONE MENU AND NOT THE VIEW'S TWO. Windows 7 raises a second menu whose subject is the icon
-   * under the pointer, and the ask this program receives cannot name one: a `WEV_POINTER` carries
-   * x, y and the button mask, and WHERE an icon sits is a fact of whatever draws the grid and not
-   * of this process. So this is the menu over bare desktop, and the icon's menu stays with the
-   * selection it acts on — `files --desktop`'s.
    *
    * THE SESSION DIRECTORY IS RESOLVED PER RAISE, for `publish`'s reason: it is a `stat`, and a
    * cached copy is the kind of fact that goes stale between two right-clicks.

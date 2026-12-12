@@ -7,32 +7,6 @@ LANDING page.
     python3 bench/m19-details/firefox-details.py --control stable-sort-off --prove-failure
     python3 bench/m19-details/firefox-details.py --headed         # in a window you can watch
 
-WHY THIS FILE EXISTS. `CLAUDE.md` makes a second engine a condition of reporting a milestone done,
-and records the bill for skipping it: M4a shipped a window that could not be dragged in Firefox
-(constraint 175), M6 a policy under which no process started there (206), M11 and M12 each a
-geometry derived from a dpr-2 constant (264), M14 a desktop a reader could not open anything on
-(289), and M17 a bare URL that threw in both engines while the suite stayed green. Six
-milestones, every Chrome expectation green each time, every one found by a person opening a page.
-
-M19'S THREE GESTURES ARE EXACTLY THE SHAPE THAT BILL COMES IN.
-
-  - A HEADER PRESS is a hit test against `columnAt` at a CSS-px x, and a column's box is a FRACTION
-    of the client width: a driver that handed it device pixels would sort the column next door, and
-    at dpr 1 the two numbers are equal and the defect is invisible. Firefox renders at dpr 1 here,
-    so this gate is the half of the pair where the bug HIDES. Every point it aims is derived from a
-    MEASURED rect and `src/bin/files.mjs`'s own `columnBoxes`, never from a constant — and this run
-    is why that is not pedantry: the client box measures 428 CSS px, not the 420 of `START_W`, so a
-    gate that had derived its column centres from the program's opening width would have aimed 4 px
-    off every boundary. That is the discipline constraints 264 and 297 were written out of.
-  - A HOVER is new plumbing end to end: a buttonless `pointermove` the page posted for the first
-    time in M19 (`src/wm/winhost.mjs`), a tail replacement in the kernel
-    (`Window.pushPointer`), and a lit row in the program. Three layers, no error anywhere if the
-    middle one drops the record, and a screenshot cannot tell an unlit row from an inert one
-    (constraint 40).
-  - A SHIFT+CLICK needs the modifier to survive the engine's own input plumbing. A dropped
-    modifier is a DIFFERENT gesture and not a weaker one: without it a Shift+press is a plain
-    press, which selects exactly one row and reports no error at all.
-
 IT RUNS ON `www/index.html`, THE BARE URL, so what is driven is the product and not a proof page
 (constraint 283). That costs a fixture — the landing desktop stages `term` and nothing else — so
 the fixture is built by TYPING AT THE REAL PROMPT with trusted keys:
@@ -75,28 +49,6 @@ there is no second copy of a row's geometry, a column's box or a cell's format h
   6. `leave`       moving the pointer off the window clears the light. Asserted as a TRANSITION —
                    something was lit, and then nothing was — so a world where nothing was ever lit
                    fails this clause rather than passing it vacuously.
-
-THE ORDER IS NOT ARBITRARY. `files` opens its window to exactly fit its content
-(`clientHeightFor`), so there is NO empty paper inside the viewport to click the selection off on.
-The restore between clause 3 and clause 4 is therefore a press on the `Name` header: `sortBy`
-clears the selection and the lit row on its way past (`src/bin/files.mjs`), which is both the
-cheapest way back to a known state and a fact worth seeing printed. It is reported loudly and not
-scored — a clause needs a reader who cares, and nobody clicks a header to deselect.
-
-THE TWO CONTROLS, each re-runnable from the command line with no source edit:
-
-  `--control held-button` (the default) HOLDS THE MOUSE BUTTON DOWN ACROSS THE TWO HOVER MOVES.
-      That is precisely the pre-M19 world: `src/wm/winhost.mjs` carried
-      `if (!e.buttons) return;` before this milestone, so the only moves that ever reached a
-      program had a button held, and the hover case documented in `src/abi.mjs` was unreachable.
-      `hover`, `hover-moved` and `leave` MUST fire; `sort`, `reverse` and `range` MUST NOT — they
-      run before the control's first gesture and nothing it does can reach back to them.
-  `--control stable-sort-off` SPAWNS `files --stable-sort-off`, the declared argv flag that
-      multiplies the stable name term by the direction (`compareRows` term 3). `reverse` MUST fire
-      — the `text` tie comes back as `c.txt a.txt`, measured — and `sort`, `hover`, `hover-moved`
-      and `leave` MUST NOT. `range` is UNSCOPED under it and the run says so: the selection is a
-      range of POSITIONS and the control changes which rows those positions hold, so a kept-green
-      claim about it would be a claim about the fixture rather than about the gesture.
 
 A control satisfied by any failure verifies nothing (`CLAUDE.md` §Verification), so each control
 names its own subset and the run fails when the other half moves. `--prove-failure` exits 0 when
@@ -511,7 +463,6 @@ def main(argv: list[str] | None = None) -> int:
                 ff.screenshot(args.shot)
                 return 1
 
-            # ---- the reader, then the fixture, typed at a REAL prompt ----
             got = ff.evaluate(INSTALL)
             print("reader   %s" % got)
             if not isinstance(got, dict) or not got.get("ok"):
@@ -554,7 +505,6 @@ def main(argv: list[str] | None = None) -> int:
                 ff.screenshot(args.shot)
                 return 1
 
-            # ---- 1. A PRESS ON THE `Type` HEADER SORTS BY IT ----
             head = aim(state, "header", SORT_COL)
             if not head:
                 print("\nthe page published no aim point for the %r column." % SORT_COL)
@@ -582,7 +532,6 @@ def main(argv: list[str] | None = None) -> int:
                 good.append("a press on the %r header sorted by it ascending: %s, caret %s"
                             % (SORT_COL, asc["names"], asc["caret"]["key"]))
 
-            # ---- 2. A SECOND PRESS REVERSES IT ----
             time.sleep(pause)
             ff.click(head["x"], head["y"])
             time.sleep(pause)
@@ -608,7 +557,6 @@ def main(argv: list[str] | None = None) -> int:
             # control's.
             order = list(desc.get("names") or TYPE_DESC)
 
-            # ---- 3. A PLAIN CLICK THEN A SHIFT+CLICK SELECTS THE RANGE ----
             time.sleep(pause)
             first = aim(desc, "row", order[RANGE_FROM]) if len(order) > RANGE_TO else None
             last = aim(desc, "row", order[RANGE_TO]) if len(order) > RANGE_TO else None
@@ -642,7 +590,6 @@ def main(argv: list[str] | None = None) -> int:
                 good.append("a plain click then a SHIFT+click selected the range %s, and the "
                             "program's own strip says %r" % (got_sel, ranged["count"]))
 
-            # ---- RESTORE, NOT A CLAUSE: a header press clears the selection and the light ----
             # `files` opens its window to exactly fit its content (`clientHeightFor`), so there is
             # no empty paper inside the viewport to click a selection off on. `sortBy` clears both
             # on its way past, which is the only route back to a known state from here.
@@ -668,7 +615,6 @@ def main(argv: list[str] | None = None) -> int:
                     print("BAD  [%s] %s" % (tag, line))
                 return 1
 
-            # ---- 4+5. A BUTTONLESS MOVE LIGHTS A ROW, AND A SECOND MOVES THE LIGHT ----
             time.sleep(pause)
             points = [aim(clean, "row", NAME_ASC[i]) for i in HOVER_ROWS]
             if any(p is None for p in points):
@@ -716,7 +662,6 @@ def main(argv: list[str] | None = None) -> int:
                                            "over passes a clause that only looks for the new one"
                             % (want_lit, second, moved.get("lit"))))
 
-            # ---- 6. THE POINTER LEAVES, AND THE LIGHT GOES ----
             was_lit = list(moved.get("lit") or []) or list(first_lit.get("lit") or [])
             time.sleep(pause)
             off = moved.get("off") or clean.get("off")

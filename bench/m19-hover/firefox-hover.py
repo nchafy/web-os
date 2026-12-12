@@ -6,11 +6,6 @@
     python3 bench/m19-hover/firefox-hover.py --headed
     python3 bench/m19-hover/firefox-hover.py --prove-failure
 
-WHY THIS FILE EXISTS. `bench/m19-hover/probe.py` drives Chrome, and `CLAUDE.md` records what
-driving Chrome alone has cost this project: M4a shipped a window that could not be dragged in
-Firefox, M6 shipped a policy under which no process started there, and M11 and M12 each failed on an
-engine whose feature was fine because a geometry came from a constant measured at dpr 2.
-
 ONE HALF OF THE CHROME FIGURE IS ENGINE-INDEPENDENT AND THE OTHER IS NOT, and that is the whole
 reason for this gate. `queued:` and `coalesced:` are the KERNEL's arithmetic over records it was
 handed, and no browser has an opinion about it. But "500 moves were handed to it" is the
@@ -29,9 +24,6 @@ WHAT IS ASSERTED:
 `--prove-failure` drives the same stream against the tree AS IT STANDS, where
 `if (!e.buttons) return;` is in place: no pointer record may reach any process. It exits 0 when that
 proof SUCCEEDED, which is this repo's convention for a proof-of-failure run.
-
-THE PATCHES ARE `probe.py`'S, imported rather than restated. A second copy of the one line being
-removed is how the two drivers come to measure two different worlds.
 """
 from __future__ import annotations
 

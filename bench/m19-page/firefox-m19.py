@@ -5,50 +5,6 @@
     python3 bench/m19-page/firefox-m19.py --headed
     python3 bench/m19-page/firefox-m19.py --prove-failure
 
-WHY THIS FILE EXISTS. CLAUDE.md makes a second engine a condition of reporting a milestone done,
-and it records the bill for skipping it: M4a shipped a window that could not be dragged in Firefox,
-M6 shipped a policy under which no process started there, M11 and M12 each failed on an engine
-whose feature was fine because a geometry was derived from a constant taken at dpr 2, and M17's
-bare URL threw in both engines while its `?proofs=1` suite stayed green. Five milestones, every
-Chrome expectation green each time, every one found by a human opening the page.
-
-M19 IS THE LIKELIEST REPEAT YET, for two reasons it shares with none of the earlier rows:
-
-  1. **A HOVER IS A NEW INPUT CLASS.** Until M19 `src/wm/winhost.mjs` dropped every buttonless
-     move (`if (!e.buttons) return`), so no engine had ever delivered one to a process. A driver
-     that cannot produce a trusted buttonless move cannot test it at all, and a synthesised
-     `PointerEvent` is `isTrusted === false` (constraint 175). `scripts/bidi.py`'s
-     `input.performActions` produces trusted ones.
-  2. **A `pointerleave` IS THE ONE RECORD WITH NO POSITION.** It fires outside the backing store,
-     where `Surface.pointAt` answers null — so it travels a different path from every other
-     pointer record and an engine that fired it differently would leave a row lit for ever with
-     nothing in any Chrome expectation to say so.
-
-WHAT IS ASSERTED, all of it read back through the PAGE's own `M19.listState` and aimed through the
-page's own `M19.aimAt`. This file owns no geometry and no palette on purpose: a gate that computed
-a column's x for itself would be a second copy of `columnBoxes`, and a driver aiming one column
-over sorts a column nobody pointed at with every reading still agreeing.
-
-  1. `hover-lights-a-row`        a driven buttonless move over a row lights THAT row
-  2. `hover-moves-the-light`     a second move over another row MOVES it, which is the newest
-                                 sample winning and is what a tail replacement owes
-  3. `leave-clears-the-light`    a move off the canvas clears it, rather than leaving the last row
-                                 nearest the edge lit for the life of the window
-  4. `a-header-click-sorts`      a click on the `Type` header reorders the rows and puts the caret
-                                 on that column, pointing up
-  5. `a-second-click-reverses`   a second click on the same header turns the caret over
-  6. `cells-sit-in-their-columns` every row drew a Type cell and no run landed outside a column,
-                                 which is the four-column layout arriving in this engine at all
-
-THE BARE URL IS WHAT IS DRIVEN, not `?proofs=1`. The product path is the one M17 shipped broken
-(constraint 283 from the other direction), and `/usr/share` is what the live desktop's `files`
-window opens on — three rows of three different formats, which is enough for a sort and for two
-distinct rows to hover.
-
-`--prove-failure` aims BOTH moves four pixels from the top-left corner of the viewport, which is
-outside the window: nothing may light, so clauses 1 and 2 MUST go red while 3 to 6 hold. That is a
-NAMED subset and not "some failure happened". A gate nobody has seen fail is a gate nobody has
-checked. It exits 0 when the proof SUCCEEDED.
 """
 from __future__ import annotations
 

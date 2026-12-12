@@ -1,12 +1,5 @@
 // A window whose process STOPS READING IT. The not-responding detector's fixture, and nothing else.
 //
-// WHY THIS IS A BENCH PROGRAM AND NOT AN OPTION ON A SHIPPED ONE. M4a's version of this proof
-// attached a window with no process at all, which M7 makes impossible: a window is created by the
-// process that will read it. The honest fixture is therefore a process that HAS a window and is not
-// collecting its events — a program computing for ten seconds is exactly that, and it is the real
-// case the caption is for. Adding a "wedge yourself" flag to `winopen` would have put test-only
-// behaviour in a program a user runs (M4a's own objection to its earlier fixture), so it lives here.
-//
 // It sleeps rather than spins, for one measured reason: a spinning process at 100% of its worker
 // starves the kernel it shares a renderer with, which is the defect M0's own anti-vacuity control
 // walked into (`MILESTONES.md` M0, "the first attempt at this control was itself broken"). A

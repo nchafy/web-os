@@ -1,34 +1,21 @@
 // The storage edge. Everything in src/fs/ is pure; every byte that reaches a disk goes through
 // here, and here is the only place in the filesystem that knows an OPFS exists.
-//
 // THE WRITE ORDERING, which is the whole of the milestone's data-consistency decision:
-//
 //     blob -> flush -> journal -> flush -> apply in memory
-//
 // and an overwrite allocates a NEW blob rather than mutating the one the metadata points at.
-// That is COPY-ON-WRITE, and it was chosen over "declare the guarantee metadata-only" because the
-// blob name is just an integer, so writing a new one and swinging the reference at commit is close
-// to free — and because a metadata-only guarantee is exactly ext4's `data=writeback`, which is not
-// ext4's default precisely to avoid leaving intact metadata pointing at torn data.
-//
-// THE COW RULE AS BUILT, stated precisely because the loose version is both slower and weaker:
-//
 //   * A write that would modify bytes BELOW the committed size copies up — a new generation is
 //     staged, the committed bytes are copied into it, and the write lands there. The committed
 //     generation is untouched until the swing.
 //   * A write entirely AT OR BEYOND the committed size appends into the current generation. The
 //     committed `size` does not name those bytes, so a torn append cannot damage committed data:
 //     a crash leaves the metadata pointing at the intact prefix it always pointed at.
-//
 // Without that split a sequential appender copies its whole file per fsync and the cost is
 // quadratic. With it, `fsync` in a loop costs one flush, which is what constraint 23 prices.
-//
 // "THE COMMITTED SIZE" IS THE INODE'S, never the description's. Constraint 47 makes two opens of
 // one file two descriptions over one inode, and POSIX has them sharing the file — so the rule's
 // input is read from the VFS per write (`syncToInode`). A description's own snapshot of a size
 // another description can change is a stale read by construction, and against it a write below a
 // published size takes the append branch and overwrites committed bytes in place.
-//
 // THE FLUSH POINTS ARE FSYNC, SNAPSHOT AND IDLE (constraint 23), and nothing else. `flush()` is
 // 260 us against a 5 us 4 KiB write; flushing per write makes the VFS 50x slower for durability
 // nobody asked for, and buffering is POSIX's own contract rather than a shortcut.
@@ -89,7 +76,6 @@ export class Store {
     return this.mode !== MOUNT_RW && this.mode !== MOUNT_FRESH;
   }
 
-  /* --------------------------- mount --------------------------- */
 
   /**
    * Take the boot lock, read the volume, run fsck, and decide how to mount.
@@ -207,7 +193,6 @@ export class Store {
     return out;
   }
 
-  /* --------------------------- the journal --------------------------- */
 
   /**
    * Append one op. NOT flushed: constraint 23's flush points are fsync, snapshot and idle.
@@ -247,7 +232,6 @@ export class Store {
     return r;
   }
 
-  /* --------------------------- blobs and the COW swing --------------------------- */
 
   /** The next generation for an inode. Never a generation this kernel has already staged. */
   nextGen(ino, committedGen) {
@@ -296,15 +280,6 @@ export class Store {
    * description's. POSIX has two fds on one file sharing the file, so a size another description
    * published is this description's committed size too — and a per-description snapshot of a
    * value another description can change is a stale read by construction.
-   *
-   * WHAT IT COSTS TO GET WRONG, observed with two fds on a 9-byte file: fd1 pwrites 32 B at
-   * offset 9 and fsyncs, publishing size 41. fd2 then pwrites at offset 9, which is 32 B BELOW
-   * the committed size, so a correct copy-on-write must stage a new generation. Against the
-   * description's own snapshot of 9 that write reads as an append, lands in the committed
-   * generation in place, and overwrites bytes the metadata already named — intact metadata
-   * pointing at overwritten data, which is the one outcome copy-on-write exists to prevent. The
-   * commit that followed then published a size computed from the same stale base and lost fd1's
-   * committed bytes outright.
    *
    * ONLY A CLEAN DESCRIPTION IS RE-POINTED, and the boundary is where the guarantee ends. A
    * description holding uncommitted bytes has a `stagedSize` that names them, and moving it would
@@ -370,11 +345,6 @@ export class Store {
 
   /**
    * THE COMMIT. blob -> flush -> journal -> flush -> apply in memory. Then the swing.
-   *
-   * One function for both shapes, because they differ only in which blob is flushed: a copy-up
-   * commits a STAGED generation and swings the inode onto it; an append commits the generation the
-   * inode is already on and only publishes the new size. A second function would be a second place
-   * to get the ordering wrong.
    *
    * THE NEGATIVE CONTROL, STAGE 1 (`noCowOrder`): the metadata commit lands and the data does not.
    *
@@ -455,7 +425,6 @@ export class Store {
     this.highestGen.delete(ino);
   }
 
-  /* --------------------------- the snapshot --------------------------- */
 
   /**
    * Write the in-memory table to the next superblock slot and reset the journal.
@@ -496,7 +465,6 @@ export class Store {
     return 0;
   }
 
-  /* --------------------------- fd-level data I/O --------------------------- */
 
   /**
    * One write through a file description. Returns a promise, which calls.mjs's settle() turns into

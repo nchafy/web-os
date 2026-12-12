@@ -15,20 +15,17 @@ strays() {
   [ "$n" = "0" ] || say "WARNING: $n stray chrome(s) before $1"
 }
 
-# ---------------------------------------------------------------- 1. the suite
 strays suite
 cd "$SRC" || exit 9
 "$VENV" scripts/check.py > "$T/v7-suite.log" 2>&1
 say "SUITE exit=$? :: $(grep -E '^(ran|[0-9]+ of)' "$T/v7-suite.log" | tail -2 | tr '\n' ' ')"
 
-# ---------------------------------------------------------------- 2. --prove-failure, twice
 for i in 1 2; do
   strays "prove-failure $i"
   "$VENV" scripts/check.py --prove-failure > "$T/v7-prove-$i.log" 2>&1
   say "PROVE-FAILURE run $i exit=$? :: $(tail -3 "$T/v7-prove-$i.log" | tr '\n' ' ')"
 done
 
-# ---------------------------------------------------------------- 3. every re-runnable control
 for c in empty-root kernel-stall no-cow-order no-crc no-isolation no-sigpend patched-optional \
   patched-required; do
   strays "control $c"
@@ -36,7 +33,6 @@ for c in empty-root kernel-stall no-cow-order no-crc no-isolation no-sigpend pat
   say "CONTROL $c exit=$? :: $(grep -E '^--negative' "$T/v7-ctl-$c.log" | tail -1)"
 done
 
-# ---------------------------------------------------------------- 4. the seven mutations
 for m in m1_reseed m2_swing_before_flush m3_refcount_ignored m4_cred_ignored \
   m5_path_per_component m6_close_drops_refs m7_group_bits; do
   strays "mutation $m"
@@ -45,7 +41,6 @@ for m in m1_reseed m2_swing_before_flush m3_refcount_ignored m4_cred_ignored \
   echo "$out" > "$T/v7-mut-$m.log"
 done
 
-# ---------------------------------------------------------------- 5. every attack script
 # The original first; the round-5 retarget only if the original's anchors are gone. A patch that
 # did not apply is reported as such — it is not an attack that found nothing.
 one() {

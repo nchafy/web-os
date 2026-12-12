@@ -2,7 +2,7 @@
 // src/bin/true.mjs.
 //
 // IT WRITES A BLOCK AND NOT A LINE, which is what GNU `yes` does and which is a CORRECTNESS
-// requirement here rather than a speed one (constraint 348). Every successful write to a pty calls
+// requirement here rather than a speed one (constraint 349). Every successful write to a pty calls
 // the kernel's `#wakeMasters` (`writeOutput` in src/kernel/pty.mjs), which wakes `term`'s relay,
 // and `term` turns ONE `read(master)` into ONE display list posted to the main thread however
 // few bytes it read (src/bin/term.mjs). So a two-byte write costs one wake and up to one render,

@@ -20,11 +20,10 @@ reported four defects.
 | 3 | Files cannot be opened from the file viewer | `files` has no activation path at all: its pointer arm only selects, its key arm accepts one key, and the ABI carries no click count | `src/bin/files.mjs:440-473`, `:478`, `src/wm/winhost.mjs:545-560` |
 | 4 | Resizing makes the content huge and blurry | Three causes, below. The canvas's CSS height is stretched to the client area by the flex cross axis, its backing store keeps the size the process asked for, and that size was already in the wrong unit | `src/wm/aero.mjs:401-409`, `src/wm/surface.mjs:48-49`, `src/bin/files.mjs:242` |
 
-**Bugs 2 and 4 are one defect with three causes, and the brief named one of them.** The brief
-attributed the stretch to every surfaced program discarding `WEV_RESIZE`. That discard is real
-(`src/bin/files.mjs:439`).
+**Bugs 2 and 4 are one defect with three causes.** The first is every surfaced program discarding
+`WEV_RESIZE` (`src/bin/files.mjs:439`).
 
-The second cause is that the shipped Aero stylesheet gives the canvas no CSS box:
+The second is that the shipped Aero stylesheet gives the canvas no CSS box:
 `.aero-desktop .window-body canvas { display: block; background: #fff }` (`src/wm/aero.mjs:419`) is
 the only canvas rule in the skin, while the four proof pages each paste
 `.surface { … width:100%; height:100% }` (`www/m7.html:32`, `www/m8.html:29`, `www/m9.html:31`,
@@ -100,8 +99,7 @@ one home.
 | **surface px** | every display-list coordinate, and `DL_TEXT`'s `a2` size (`src/wm/surface.mjs:119`); a `WEV_POINTER`'s `a`/`b` (constraint 223) | `Surface.pointAt`/`clientAt` (`src/wm/surface.mjs:164-186`) |
 | **cells** | `WEV_RESIZE`'s `a`/`b`, and `winsize` | `src/kernel/wins.mjs:387` |
 
-**A surface pixel and a device pixel are NOT the same unit, and this document used to treat them as
-synonyms.** The rule, stated once:
+**A surface pixel and a device pixel are not the same unit.** The rule, stated once:
 
 - A **surface** pixel is the **process's own** unit: a coordinate in the backing store it asked for.
   Its extent is whatever the process passed to `win_surface`, and nothing else in the system knows
@@ -729,13 +727,13 @@ live-looking-button defect M11 already recorded.
 
 ### Explicitly out of scope
 
-- **Libraries** (Documents, Pictures, Music, Videos as aggregated locations). They are the headline
-  Explorer feature of Windows 7 and a pure userland convention over several real directories; they
-  add no primitive and would be built on R5 and R27. Deferred until navigation and view modes exist.
-- **Network locations, a browser, mail, an updater.** No process can reach any URL and that is a
-  recorded position, not a gap to paper over (`docs/LEARNING-MODE.md:52-54`). The only network path
-  is kernel-side, through the committed provider table (`src/kernel/providers.mjs`), whose discipline
-  exists because a caller-supplied URL would hand every process an SSRF primitive.
+- **Libraries** (Documents, Pictures, Music, Videos as aggregated locations). A userland convention
+  over several real directories; adds no primitive, would be built on R5 and R27. Deferred until
+  navigation and view modes exist.
+- **Network locations, a browser, mail, an updater.** No process can reach any URL
+  (`docs/LEARNING-MODE.md:52-54`). The only network path is kernel-side, through the committed
+  provider table (`src/kernel/providers.mjs`), because a caller-supplied URL would hand every
+  process an SSRF primitive.
 - **Control Panel and Personalization.** The glass colour and blur deviation can be driven as live
   values, but `WIN_CAP_H` and `WIN_INSET` are terms in the kernel's blur accounting (D37,
   `src/abi.mjs:741-743`), so a theme that changes them MUST change them through the one definition
@@ -768,15 +766,10 @@ live-looking-button defect M11 already recorded.
 
 ## 8. How each requirement will be proven
 
-CLAUDE.md's rules apply in full and are not restated: every check registers in `scripts/check.py`
-through the one decorator, declares its label inventory, carries a floor in
-`scripts/check_floors.json`, declares at least one negative control that breaks **the thing the
-check is about** and is re-runnable as `--negative <name>` rather than a source edit, and inverts
-under `--prove-failure`. A control must move a **named** subset of expectations. A window manager
-cannot be checked by screenshot — drive real input and read the geometry back.
+CLAUDE.md's rules apply in full and are not restated. A window manager cannot be checked by
+screenshot: drive real input and read the geometry back.
 
-**Two harness gaps MUST be closed before any of this can be proven, and they are the reason all
-four bugs shipped green.**
+**Two harness gaps MUST be closed before any of this can be proven.**
 
 - **The driver cannot dispatch a wheel.** `_perform_gesture` (`scripts/check.py:1958-2026`) knows
   drag, press, move, release, click, rightclick, dblclick, hover, key and type, and raises
@@ -793,17 +786,14 @@ keeps up with ever moves it. Coalescing is asserted on `queued:` (`src/kernel/pr
 new `coalesced:` beside it. A `dropped == 0` clause and a control that breaks the coalescing would
 both pass, which is a check coupled to nothing.
 
-**And the wheel stream MUST be driven against a program that is not draining.** A1's argument is
-that an uncoalesced stream laps the queue and the record `push` discards is the newest
+**And the wheel stream MUST be driven against a program that is not draining.** An uncoalesced
+stream laps the queue and the record `push` discards is the newest
 (`src/kernel/wins.mjs:298-301`) — the reader's latest notch. A 200-notch stream into a 256-record
-ring that a polling program is draining never reaches that state, so a control over it could not
-turn the clause the argument is about, and the earlier draft asserted a scroll direction no control
-could move. So the proof holds the program in a declared `--no-drain` mode and sends **300**
-notches: coalesced they fold into one tail record, uncoalesced they fill the ring at 256 and drop
-the last 44. The assertable consequence is the **offset** — coalesced, the program's offset after
-the stream is the full summed delta; uncoalesced it is short by the most recent motion, which is why
-the list stops following the hand and reverses on a direction change. One control, two clauses, both
-turnable.
+ring that a polling program is draining never reaches that state, so a control over it turns no
+clause. The proof holds the program in a declared `--no-drain` mode and sends **300** notches:
+coalesced they fold into one tail record, uncoalesced they fill the ring at 256 and drop the last
+44. The assertable consequence is the **offset** — coalesced it is the full summed delta,
+uncoalesced it is short by the most recent motion.
 
 | Group | Check | Negative control |
 | --- | --- | --- |
@@ -820,19 +810,17 @@ turnable.
 | R10, A2b, A12 and every other one-line correction | Each becomes a clause in an existing check, per CLAUDE.md: a fixed bug MUST become a check that would have caught it. `taskmgr`'s row selection is driven at a y whose `0x10` bit is **clear** — the exact input the pre-`de8a68a` code dropped — and the clause is a **registration** of the cases `bench/m14-shell/taskmgr.py` already drives, which the suite does not run. A2b asserts `/proc`'s `box:` **mid-drag**, with the pointer released outside the frame, which is the Firefox-capture case. `selfTest` in `src/wm/icons.mjs` MUST be called at module load, like `src/abi.mjs:2371`'s and `src/kernel/trace.mjs:166`'s. | For `taskmgr`, `--negative ev-b-pointer` restores the `ev.b` test and the clause MUST fail. For A2b, `--negative report-on-release` restores the release-only report and the mid-drag clause MUST fail. |
 | Everything, in a second engine | `bench/m14-shell/firefox-drive.py` gains the file-manager gestures over `scripts/bidi.py`'s trusted input. Non-negotiable: the suite drives Chrome only, and that has now cost **four** milestones — M4a shipped a window that could not be dragged in Firefox, M6 shipped a policy under which no process started there, M11's blur band was placed at a constant pixel offset, M12's budget figure was a dpr-2 number. All four were green. **And §2's unit defect is dpr-shaped**, so every size clause above MUST be asserted at dpr 1 and dpr 2. | The existing `--prove-failure` in that driver. |
 
-One rule governs the whole table. **Inversion alone does not prove a check is coupled to its
-subject** — an assertion over a constant still inverts and still fires — so every group above
-declares a control that breaks the subject, and the resize group declares two because the defect has
-two independent causes.
+**Inversion alone does not prove a check is coupled to its subject** — an assertion over a constant
+still inverts and still fires — so every group above declares a control that breaks the subject,
+and the resize group declares two because the defect has two independent causes.
 
 ---
 
 ## 9. Constraints this work falsifies
 
-Two constraints say the opposite of a requirement here. CLAUDE.md's rule is that a falsified
-constraint is updated, the evidence cited and the correction noted — never routed around. Each
-amendment is a **deliverable** of the milestone that earns it (`docs/PLAN-SHELL.md` M17 and M19), and
-neither is written before the evidence exists.
+Two constraints say the opposite of a requirement here. Each amendment is a **deliverable** of the
+milestone that earns it (`docs/PLAN-SHELL.md` M17 and M19), and neither is written before the
+evidence exists.
 
 - **223** — "A POINTER EVENT IS A WINDOW EVENT, IN SURFACE PIXELS, AND A HOVER IS NOT SENT", on the
   argument that "a second of hovering would overflow a queue the process is being asked to drain".
@@ -867,48 +855,5 @@ Three need a human, and no measurement decides them.
 Every other question in this area is **decided** in `docs/PLAN-SHELL.md` §7, which states each
 decision, its reason and its cost — so it is not also listed as open here.
 
-### What `queued:` counts, measured
-
-`Window.push` does `this.stats.queued += 1` at `src/kernel/wins.mjs:278`, **above** the ring-full
-drop at `:298-301`. So `queued:` counts events **OFFERED**, not events that entered the ring, and
-`queued === delivered + dropped + pending` is the identity it participates in. Three rounds of
-review stated it the other way; the figures below are the corrected ones.
-
-For a 300-notch stream into a non-draining program:
-
-| | `queued:` | `coalesced:` | `dropped:` |
-| --- | --- | --- | --- |
-| coalescing on | 1 | 299 | 0 |
-| coalescing off | 300 | 0 | 44 |
-
-`queued:` is 300 and not 256 with coalescing off, because an offer that the ring refuses is still
-an offer. `dropped:` 44 = 300 − 256 is the ring's own ceiling (`WIN_EVENT_CAP`, `src/abi.mjs:477`)
-and is the secondary instrument; the primary pair is `queued:`/`coalesced:`.
-
-## Residual — what three review rounds did not settle
-
-This document went through an adversarial critic, a correction pass, and a second verification.
-Each round found fewer and smaller things; these are what the third round left open, recorded here
-rather than silently carried. **None of them blocks M16**, which is the only milestone specified to
-implementable detail.
-
-1. **The scroll offset's unit, and the wheel delta's.** A scroll offset is the program's own and a
-   wheel delta is the device's; the documents name surface px for both and have not shown that the
-   conversion belongs at the event rather than in each program. Settle it when A1 is written, with
-   one named conversion site, the way `rowAt` has one.
-2. **`taskmgr`'s layout constants are surface px under a CSS-px premise.** §4.8's rule covers
-   `files`; `src/bin/taskmgr.mjs`'s `COLUMNS` x-values were written against the surface it asks
-   for. They need the same treatment and are not in M16's named program list.
-3. **R34 has no implementable detail.** Its assertion — drawn extent differs at two client sizes —
-   bites only for a pair that straddles an integer `scale` boundary (`src/bin/imgview.mjs:134`),
-   and no size pair is named. Name one before M16 is started, or the clause passes on a window
-   whose image did not change.
-4. **The hover and wheel coalescing numbers share one unproven assumption:** that the page
-   coalesces before `push`, which is where A1 and A5 put it, but no measurement yet shows the
-   browser delivers a 300-notch stream as 300 events rather than pre-coalescing them itself. Cheap
-   to settle: `bench/m16-resize/probe.py` can count `wheel` events against notches driven.
-
-The three build-breakers the rounds DID settle are worth stating, because they are what the review
-bought: a dpr unit confusion under which M16's three clauses would all have passed over half-height
-illegible rows; a `blurRingArea` self-test specified over `w = 0`, which fails (852 against 0); and
-a coalescing control that could not turn its own clause.
+`queued:` counts, the 300-notch figures, and the residual questions three review rounds left open
+are in `docs/PLAN-SHELL.md` §7 and §Residual, stated once.

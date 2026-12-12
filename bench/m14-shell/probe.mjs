@@ -72,7 +72,6 @@ const drain = (win) => {
   return n > 0 ? decodeWinEvents(into.subarray(0, n), n) : [];
 };
 
-/* ---- the show state ------------------------------------------------------------------------- */
 {
   const m = new WinMgr();
   const w = m.create(7, { title: "a", w: 420, h: 260, x: 30, y: 40 });
@@ -149,7 +148,6 @@ const drain = (win) => {
   check("and it really went", gone, [w.id]);
 }
 
-/* ---- the role ------------------------------------------------------------------------------- */
 {
   const m = new WinMgr();
   const a = m.create(1, { title: "app", w: 420, h: 260 });
@@ -208,7 +206,6 @@ const drain = (win) => {
     [{ type: WEV_STATE, a: WST_NORMAL, b: WST_MIN }]);
 }
 
-/* ---- the item list ------------------------------------------------------------------------- */
 {
   const m = new WinMgr();
   const w = m.create(3, { title: "pub", w: 420, h: 260 });
@@ -260,10 +257,6 @@ const drain = (win) => {
    `src/bin/files.mjs` asks for x:40,y:40 every time — so two of them land on the same pixel and
    the second is a window a reader cannot see. It was reported as "a double-click on a folder does
    nothing", and what it had done was open a window perfectly behind the first.
-
-   The rule is narrow and this asserts the narrowness as much as the behaviour: an EXACT corner
-   collision steps, a mere overlap does not, and a minimized or docked window is not something to
-   step off because it is not where its box says.
    --------------------------------------------------------------------------------------------- */
 {
   const m = new WinMgr();

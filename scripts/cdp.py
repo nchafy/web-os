@@ -3,9 +3,7 @@
 Copied verbatim from the Show Up NYC project (`src/showup/cdp.py`), which is the
 author's own, and unmodified below this docstring so a fix there can be re-copied.
 
-Needs `websocket-client`; everything else is stdlib. A check harness that installs its
-own browser would be a bigger dependency than the site it checks, so this drives the
-system Chrome instead.
+Needs `websocket-client`; everything else is stdlib.
 """
 
 from __future__ import annotations
@@ -244,10 +242,6 @@ class Session:
         a trusted event with the right `key`, which `insertText` never delivers. `Enter` is sent
         as its own named key because its `key` is "Enter" and not "\\n", and a terminal's line
         discipline is driven by the byte that mapping produces.
-
-        The virtual key code is left at 0 for printable characters: Chrome does not need it to
-        deliver a `text`-carrying `keyDown`, and a table of codes per character would be a second
-        keyboard layout to keep correct.
         """
         for ch in text:
             if ch in ("\n", "\r"):
@@ -343,8 +337,7 @@ class Browser:
         #: Headless is the default and is what the suite runs. A HEADED window exists for the one
         #: question headless cannot answer honestly: `--disable-gpu` plus SwiftShader composites
         #: correctly but not at the speed a real GPU does, and gap-04's whole Aero budget was
-        #: measured in a headed window at 120 Hz. A frame-rate figure taken headless would be a
-        #: number about SwiftShader wearing the name of a number about Aero.
+        #: measured in a headed window at 120 Hz.
         self._headless = headless
         self._process: subprocess.Popen[bytes] | None = None
         self._profile: Path | None = None
@@ -369,8 +362,7 @@ class Browser:
 
     def _launch(self, chrome: str) -> None:
         self._profile = Path(tempfile.mkdtemp(prefix="showup-chrome-"))
-        # The two flags a headed run must NOT carry. `--disable-gpu` is the whole point of asking
-        # for a window: it routes compositing through SwiftShader, which is correct and slow.
+        # The two flags a headed run must NOT carry.
         mode = ["--headless=new", "--disable-gpu"] if self._headless else []
         self._process = subprocess.Popen(
             [
@@ -418,9 +410,7 @@ class Browser:
     def wait(self, timeout: float | None = None) -> int | None:
         """Block until the browser exits — a reader closing the window — and return its code.
 
-        WHAT A LIVE SESSION ENDS ON. A driver that holds a desktop open for a fixed number of
-        seconds is guessing how long somebody wants to use it; the honest end of an interactive
-        session is the reader closing the window. Returns None if `timeout` elapsed first, and
+        Returns None if `timeout` elapsed first, and
         None immediately if no browser was ever launched, so a caller cannot block for ever on a
         session that failed to start.
         """

@@ -1,5 +1,4 @@
 """Scratch: crash the browser in the middle of a check, two ways.
-
     python crash.py kill     # SIGKILL the Chrome this run spawned, mid-check
     python crash.py renderer # Page.crash: the renderer dies, the browser lives
 """

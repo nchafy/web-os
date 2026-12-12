@@ -5,10 +5,6 @@ MILESTONES.md §"Open experiments" owes this before M4 and calls it the weakest 
 cancellation design. `docs/ABI.md` marks `read()` INTR-capable without anyone having measured it.
 
 Run:  .venv/bin/python bench/m4-intr/probe.py
-
-ABORTS rather than reporting a number from a non-isolated context, which CLAUDE.md requires of
-every harness here: without COOP/COEP there is no SharedArrayBuffer, so there is no `Atomics.wait`
-to interrupt and any figure would be of something else.
 """
 from __future__ import annotations
 
@@ -74,12 +70,6 @@ def main(argv: list[str]) -> int:
     base = r["baseline"]
     during = r["notifyDuringRead"]
 
-    # THE VERDICT, derived rather than asserted. Three conditions, each named, so a reader can see
-    # which one carried it:
-    #   - the baseline must hold, or a negative result below means only that the notify never came
-    #   - `notify` must wake nobody during the read: a thread inside a synchronous call is not in
-    #     Atomics.wait, so there is nothing to wake
-    #   - the worker must not observe the flag before its current chunk finishes
     interrupted = base["ok"] and during["workersWoken"] > 0
     chunk_p99_us = r["readFloor"][str(during["chunk"])]["p99Ms"] * 1000
     big = r["readFloor"]["16777216"]

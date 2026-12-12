@@ -1,11 +1,4 @@
 // M9's modality rules, under plain Node. THE STACK, THE OWNER CHAIN AND THE BLOCKER WALK.
-//
-// WHY THIS FILE EXISTS, in one sentence: the blocker walk is a nest of "who is not affected by
-// whom", and the first version of it was WRITTEN BACKWARDS — it excluded the raising window's own
-// subtree instead of the modal's, so a save dialog could not block the editor that owns it. The
-// browser found that (the editor's keys arrived and `suppressed` stayed at 0), and it would have
-// been found here in milliseconds.
-//
 // What this CAN cover: every rule that is a function of the table — the stack's order, the owner
 // chain across processes, who blocks whom at each scope, which windows ride up with an owner, and
 // what input suppression does. What it CANNOT cover is a click: `www/m9.html` sends a real one.
@@ -64,8 +57,6 @@ const blockerOf = (mgr, win) => {
 };
 const key = (text) => ({ type: WEV_KEY, ...packKeyBytes(new TextEncoder().encode(text)) });
 
-/** A window and its modality in one call, the way a program sets them: create names the owner,
- *  then the two axes are set. */
 const modal = (mgr, pid, spec, scope, mode) => {
   const w = mgr.create(pid, spec);
   w.scope = scope;
@@ -73,7 +64,6 @@ const modal = (mgr, pid, spec, scope, mode) => {
   return w;
 };
 
-// ---- the stack: order, and who is on top ---------------------------------------------------
 {
   const mgr = new WinMgr();
   reset();
@@ -86,8 +76,6 @@ const modal = (mgr, pid, spec, scope, mode) => {
   reset();
   check("raising the bottom one answers 0", mgr.raise(a), 0);
   check("and it is on top", mgr.stack, [b.id, c.id, a.id]);
-  // THE WHOLE ORDER IS POSTED, not a "raise this one" instruction: the page renders the list, so
-  // the two sides cannot disagree about what is on top.
   check("the page is told the whole order", postsOf("win-stack").length, 1);
   check("bottom first", postAt("win-stack").ids, [b.id, c.id, a.id]);
   mgr.destroyTree(c.id);
@@ -96,7 +84,6 @@ const modal = (mgr, pid, spec, scope, mode) => {
   check("a raise of a destroyed window answers null, not 0", mgr.raise(c), null);
 }
 
-// ---- the owner chain, across processes ------------------------------------------------------
 {
   const mgr = new WinMgr();
   const app = mgr.create(10, { title: "app" });
@@ -109,8 +96,6 @@ const modal = (mgr, pid, spec, scope, mode) => {
   check("a window with no owner has none", mgr.ancestors(app), []);
   check("a subtree is the window and everything it owns",
     mgr.subtree(app).map((w) => w.id), [app.id, dialog.id, tip.id]);
-  // THE APP A MODALITY IS ABOUT IS THE OWNER'S, NOT THE DIALOG'S. A picker's dialog must block the
-  // app that asked for it, which is a different process from the picker.
   check("the app of an owned window is its OWNER's process", mgr.appOf(dialog), 10);
   check("and of an unowned one, its own", mgr.appOf(app), 10);
   /* THE OWNER'S AND NOT THE ROOT'S, and depth 1 cannot tell those apart — which is why this read
@@ -127,8 +112,6 @@ const modal = (mgr, pid, spec, scope, mode) => {
   app.owner = 0;
 }
 
-// ---- the blocker walk, at each scope --------------------------------------------------------
-//
 // THE RULE, STATED ONCE: a BLOCKING window blocks nobody in its own subtree — itself and anything
 // it owns must keep working — and beyond that, its SCOPE says who. The first version of this
 // excluded the raising window's subtree instead, which is the same sentence backwards: a save
@@ -171,16 +154,6 @@ const modal = (mgr, pid, spec, scope, mode) => {
   check("and a blocking window with no scope blocks nothing", mgr.blockingFor(editor), null);
 }
 
-// ---- A NEW WINDOW IS ON TOP, AND THE PAGE IS TOLD -------------------------------------------
-//
-// `create` pushed the new id onto the stack and posted nothing. The kernel's order was right and
-// the page never heard it — and since the page assigns a `z-index` ONLY when it renders an order, a
-// window that had been clicked carried one and a window created afterwards carried none, so the new
-// window painted BEHIND it (constraint 230).
-//
-// THE OLD PROBE COULD NOT SEE THIS: it called `reset()` after its creates, so the posts that were
-// missing had already been thrown away. The order of the two posts is asserted too, because the
-// page resolves an order into frames it must already know about.
 {
   const mgr = new WinMgr();
   reset();
@@ -196,12 +169,6 @@ const modal = (mgr, pid, spec, scope, mode) => {
   check("and nothing is blocked", postAt("win-stack", -1).blocked, []);
 }
 
-// ---- A PASSIVE WINDOW NEVER TAKES THE STACK -------------------------------------------------
-//
-// `src/abi.mjs` defines PASSIVE as "raised WITH its owner and never above a sibling", and only the
-// rider half of that was implemented. A click lands on a tooltip's frame like any other and the
-// page posts `win-raise` for it, so a passive window raised directly went to the top of the GLOBAL
-// stack — above its owner's siblings and above other processes' windows (constraint 232).
 {
   const mgr = new WinMgr();
   const owner = mgr.create(1, { title: "owner" });
@@ -214,30 +181,15 @@ const modal = (mgr, pid, spec, scope, mode) => {
     mgr.stack.slice(-2), [sibling.id, stranger.id]);
   reset();
   check("raising a PASSIVE window answers 0", mgr.raise(tip), 0);
-  // ITS OWNER CAME UP AND IT RODE ALONG, which is the whole definition: the pair moves, and the
-  // tooltip is directly above the window it belongs to and nowhere else.
   check("its owner came up with it", mgr.stack.slice(-2), [owner.id, tip.id]);
   checkThat("so it is not above a stranger on its own",
     mgr.stack.indexOf(tip.id) === mgr.stack.indexOf(owner.id) + 1, mgr.stack);
-  // AND A MODELESS CHILD IS NOT REDIRECTED, so the rule is about the mode and not about having an
-  // owner at all.
   const pane = modal(mgr, 1, { title: "pane", owner: owner.id }, WMODAL_NONE, WMODE_MODELESS);
   mgr.raise(stranger);
   check("a MODELESS owned window raises itself", mgr.raise(pane), 0);
   check("and goes on top alone", mgr.stack[mgr.stack.length - 1], pane.id);
 }
 
-// ---- APP SCOPE DOWN A THREE-PROCESS CHAIN ---------------------------------------------------
-//
-// THE CHECK THAT WOULD HAVE CAUGHT IT. Every other fixture here owns at depth 1, where "the owner's
-// process" and "the root's process" are the same number, so `appOf` could read the chain from the
-// wrong end and all 58 assertions agreed with it. Three processes, two levels:
-//
-//   pane (pid 10) ── owns ──▶ doc (pid 20) ── owns ──▶ ask (pid 30, APP + BLOCKING)
-//
-// `ask` is attached to `doc`, so the app it is about is pid 20. Reading the root instead freezes
-// pid 10 — a process that owns none of the windows in question — and leaves `doc`, which `ask` is
-// modal OVER, typable and raisable above it (constraint 229).
 {
   const mgr = new WinMgr();
   const pane = mgr.create(10, { title: "pane" });
@@ -249,7 +201,6 @@ const modal = (mgr, pid, spec, scope, mode) => {
   check("an app-modal dialog blocks the window it is attached to",
     blockerOf(mgr, doc), ask.id);
   check("and that window's process sibling", blockerOf(mgr, docTwo), ask.id);
-  // AND NOT THE ROOT'S PROCESS. This is the half that was wrong: pid 10 was frozen instead.
   check("and NOT the root owner's window", mgr.blockingFor(pane), null);
   check("nor the root owner's sibling", mgr.blockingFor(paneTwo), null);
   check("the app it is about is its owner's", mgr.appOf(ask), 20);
@@ -263,26 +214,20 @@ const modal = (mgr, pid, spec, scope, mode) => {
     [...postAt("win-stack").blocked].sort((x, y) => x - y), [doc.id, docTwo.id]);
   checkThat("and the modal itself is not in it",
     !postAt("win-stack").blocked.includes(ask.id), postAt("win-stack").blocked);
-  // AND THE REFUSAL FOLLOWS, because a blocker that names the wrong process refuses the wrong
-  // raise — which is what a user would actually hit.
   check("a raise of the attached window is refused", mgr.raise(doc) && mgr.raise(doc).id, ask.id);
   check("and a raise of the root owner's window is granted", mgr.raise(pane), 0);
 }
 
-// ---- the topmost blocker is the one reported ------------------------------------------------
 {
   const mgr = new WinMgr();
   const app = mgr.create(1, { title: "app" });
   const first = modal(mgr, 1, { title: "first", owner: app.id }, WMODAL_WINDOW, WMODE_BLOCKING);
   const second = modal(mgr, 1, { title: "second", owner: app.id }, WMODAL_WINDOW, WMODE_BLOCKING);
-  // TWO MODALS OVER ONE WINDOW is a real state — a dialog raised while another is up — and the
-  // user has to be sent to the one on TOP, not to whichever the walk happened to see first.
   check("the topmost blocker is the one reported", blockerOf(mgr, app), second.id);
   mgr.raise(first);
   check("and it follows the stack", blockerOf(mgr, app), first.id);
 }
 
-// ---- a raise, and what rides with it --------------------------------------------------------
 {
   const mgr = new WinMgr();
   const other = mgr.create(2, { title: "other" });
@@ -306,7 +251,6 @@ const modal = (mgr, pid, spec, scope, mode) => {
   check("the page is told the new order", postsOf("win-stack").length, 1);
 }
 
-// ---- a blocked raise is refused, and the page is told who refused ---------------------------
 {
   const mgr = new WinMgr();
   const app = mgr.create(1, { title: "app" });
@@ -317,18 +261,13 @@ const modal = (mgr, pid, spec, scope, mode) => {
   check("the raise is refused with the blocker", blocker ? blocker.id : null, save.id);
   check("the order did not change", mgr.stack, before);
   check("no stack was posted", postsOf("win-stack").length, 0);
-  // THE PAGE IS TOLD WHO REFUSED, so a click that does nothing can be explained to the user
-  // rather than swallowed.
   check("but the refusal was", postsOf("win-blocked").length, 1);
   check("naming both windows", [postAt("win-blocked").win, postAt("win-blocked").by],
     [app.id, save.id]);
   check("and it is counted", mgr.report().blocked, 1);
-  // AND THE DIALOG ITSELF CAN STILL BE RAISED, which is what makes the refusal about the rule
-  // rather than about a frozen desktop.
   check("the dialog can still be raised", mgr.raise(save), 0);
 }
 
-// ---- input suppression ----------------------------------------------------------------------
 {
   const mgr = new WinMgr();
   const app = mgr.create(1, { title: "app" });
@@ -339,20 +278,14 @@ const modal = (mgr, pid, spec, scope, mode) => {
   check("nothing was queued", app.report().pending, 0);
   check("a pointer is suppressed too",
     mgr.feed(app.id, { type: WEV_POINTER, a: 1, b: 1 }), false);
-  /* BUT NOT EVERYTHING. A blocked window must still learn that it was resized, that it was asked
-   * to close and that it was destroyed: those are not input, and a window that missed them would
-   * be wrong about the world once the modal went away. */
   check("a resize still arrives", mgr.feed(app.id, { type: WEV_RESIZE, a: 40, b: 12 }), true);
   check("a close request still arrives", mgr.feed(app.id, { type: WEV_CLOSE }), true);
   check("and the window has them", app.report().pending, 2);
-  // THE DIALOG'S OWN INPUT IS NOT SUPPRESSED, or it could never be answered.
   check("the dialog itself takes keys", mgr.feed(save.id, key("y")), true);
-  // AND THE SUPPRESSION LIFTS WITH THE MODAL, which is what makes it a state and not a latch.
   mgr.destroyTree(save.id);
   check("once the modal is gone the keys arrive again", mgr.feed(app.id, key("z")), true);
 }
 
-// ---- the window's own report carries both axes ----------------------------------------------
 {
   const mgr = new WinMgr();
   const app = mgr.create(1, {});

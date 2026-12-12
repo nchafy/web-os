@@ -2,9 +2,6 @@
 //
 // The contract this program is written against is in src/bin/true.mjs.
 //
-// This program has no privilege: it opens `/proc` and reads two files per pid, the same syscalls
-// any program may make.
-//
 // With no options it shows every process, not those sharing a controlling terminal as POSIX
 // specifies. There is one session and one terminal here, so the filter would be a no-op that reads
 // as a feature. docs/CONSTRAINTS.md 138.

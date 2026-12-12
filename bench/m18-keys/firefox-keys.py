@@ -6,19 +6,6 @@
     python3 bench/m18-keys/firefox-keys.py --headed          # in a window you can watch
     python3 bench/m18-keys/firefox-keys.py --url http://127.0.0.1:8000/www/index.html
 
-WHY THIS FILE EXISTS. `CLAUDE.md` makes a second engine a condition of reporting a milestone done
-and records the bill for skipping it: M4a shipped a window that could not be dragged in Firefox
-(constraint 175), M6 shipped a policy under which no process started there (206), M11 and M12 each
-asserted a geometry derived from a dpr-2 constant (264), and M14 shipped a desktop on which a reader
-could not open anything after the first launch (289). Five milestones, every Chrome expectation
-green each time, every one found by a person opening the page.
-
-M18's subject is the two gestures a file manager IS — a row that opens and a cursor that walks — and
-both arrive from the engine rather than from this project's own code: the ACTIVATION is the
-platform's click count off a DOM event, and the CURSOR is a `key` string looked up in a table. Those
-are exactly the two kinds of fact that differ between engines without anything erroring, so this is
-the likeliest repeat of that bill yet.
-
 IT RUNS ON `www/index.html`, THE BARE URL, so what is driven is the product and not a proof page
 (constraint 283). That costs a fixture — the landing desktop stages `term` and nothing else — so the
 fixture is built by TYPING AT THE REAL PROMPT with trusted keys, which is the same hand the gate is
@@ -46,27 +33,11 @@ there is no second copy of a row's geometry here (`CLAUDE.md`'s `FILES_METRICS` 
      that row and not the one the click had selected. A gate that only counted windows would pass
      for a keyboard that moved nothing.
 
-THE ORDER IS MEASURED AND NOT ARBITRARY. `enter` opens an `editor`, and `editor` opens at the same
-origin `files` did — measured, its frame covers the `files` header — so a clause that needed to
-re-focus the file list AFTER that clicked the editor instead and sent its Backspace to the wrong
-program. `back` therefore runs first, while nothing is on top, and `enter` is last because nothing
-needs the window afterwards.
-
 `--prove-failure` SENDS `j` WHERE THE ARROW GOES: a key the program binds nothing to, which is the
 pre-M18 world in which an arrow reached `files` as nothing. The `arrow` clause MUST then fire, and
 `enter` with it — Enter opens the row the CLICK selected, which is the defect stated as a wrong
 window title — while `relist`, `one-click` and `back` MUST stay green. A control satisfied by any
 failure verifies nothing (`CLAUDE.md` §Verification). It exits 0 when the proof SUCCEEDED.
-
-A MEASURED DEFECT THIS GATE REPORTS RATHER THAN WORKS AROUND. `src/wm/winhost.mjs:754` reads the
-click count off a `pointerdown`, and `pointerdown.detail` is 0 on BOTH presses of a double-click IN
-BOTH ENGINES while `mousedown.detail` is 1 then 2 — measured by this directory's own
-`python3 bench/m18-keys/clickcount.py`, and specified that way by Pointer Events Level 3, so no
-browser version will change it. `WPTR_CLICK2` therefore reaches no program anywhere, and clause 2 is
-RED until the DOWN record's bits come from a `mousedown` on the same element. When that clause fails
-the gate ENTERS THE DIRECTORY WITH ENTER INSTEAD, announces that it did, and runs clauses 3-5
-anyway: one named failure and four live clauses is worth more than five cascading ones, and the
-fallback is printed so it can never be mistaken for a pass.
 """
 from __future__ import annotations
 
@@ -333,7 +304,6 @@ def main(argv: list[str] | None = None) -> int:
                 ff.screenshot(args.shot)
                 return 1
 
-            # ---- the reader, then the fixture, typed at a REAL prompt ----
             got = ff.evaluate(INSTALL)
             print("reader   %s" % got)
             if not isinstance(got, dict) or not got.get("ok"):
@@ -370,7 +340,6 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             parent_title = state["title"]
 
-            # ---- 1. A SINGLE CLICK ON A FILE ROW OPENS NOTHING ----
             row = point_for(state, PARENT_FILE)
             hit = under(ff, row)
             print("click    %-10s at %s,%s  hit test finds %r"
@@ -393,7 +362,6 @@ def main(argv: list[str] | None = None) -> int:
                 good.append("a single click on %r opened nothing and selected it (cursor %r)"
                             % (PARENT_FILE, once.get("cursor")))
 
-            # ---- 2. A DOUBLE CLICK ON A DIRECTORY ROW RE-LISTS ----
             time.sleep(pause)
             state = read(ff)
             row = point_for(state, "sub")
@@ -431,8 +399,6 @@ def main(argv: list[str] | None = None) -> int:
                 good.append("a double-click on the `sub` row re-listed it: %r, rows %s"
                             % (child["title"], child["names"]))
 
-            # ---- 3. BACKSPACE GOES BACK ----
-            #
             # BEFORE THE KEYBOARD CLAUSES AND NOT AFTER THEM, because clause 5 OPENS A WINDOW and
             # `editor` opens at the same origin `files` did: measured, its frame covers the
             # `files` header, so a re-focusing click aimed there lands on the editor and the
@@ -450,7 +416,6 @@ def main(argv: list[str] | None = None) -> int:
                                     "(wanted %s)" % (end.get("title"), parent_title,
                                                      end.get("names"), parent_names)))
 
-            # ---- 4. BACK INTO THE CHILD, so the keyboard clauses have two rows to walk ----
             # NOT A CLAUSE. Enter on a directory row, which clause 2's fallback has already used
             # and clause 5 asserts on a file row; it is here to restore the state Backspace just
             # left, and a failure to restore it is reported as what it is rather than scored.
@@ -474,7 +439,6 @@ def main(argv: list[str] | None = None) -> int:
                 ff.screenshot(args.shot)
                 return 1
 
-            # ---- 5. A REAL DOWN ARROW MOVES THE CURSOR ----
             time.sleep(pause)
             row = point_for(child, CHILD_ROWS[0])
             if not row:
@@ -511,7 +475,6 @@ def main(argv: list[str] | None = None) -> int:
                                      "cursor and never activates"
                             % (wins_before, ff.evaluate(WINDOWS))))
 
-            # ---- 6. ENTER OPENS THE ROW THE ARROW REACHED, and it is LAST ----
             time.sleep(pause)
             before = ff.evaluate(WINDOWS)
             ff.press("Enter")

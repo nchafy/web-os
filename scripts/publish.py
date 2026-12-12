@@ -6,80 +6,55 @@ else.
     scripts/publish.py --out /tmp/site      # ...somewhere else
     scripts/publish.py --omit src           # a control: the page must then fail to boot
     scripts/publish.py --json               # the manifest and the verdict, machine-readable
+NOT A BUILD STEP. Nothing is compiled, bundled, minified or rewritten: every file is copied BYTE
+FOR BYTE (`theServedBytesAreTheRepoBytes` in `bench/m30-endpoint/probe.py` asserts it) and no path
+inside a file is edited. This script SELECTS, which is the one operation a static host does not
+offer. `scripts/serve.py`'s `--root` default MUST stay `REPO`: `www/m0.html` imports `/src/abi.mjs`
+and `/bench/...` and cannot be served from `./www` (341(a)).
 
-THIS IS NOT A BUILD STEP, and `CLAUDE.md`'s "no dependencies, no build step, no framework" is
-intact. Nothing is compiled, bundled, minified, transpiled or rewritten: every file is copied
-BYTE FOR BYTE (`theServedBytesAreTheRepoBytes` in `bench/m30-endpoint/probe.py` asserts it), no
-path inside any file is edited, and development still serves the repository root exactly as it did
-— `scripts/serve.py`'s `--root` default is unchanged and must stay `REPO`, because `www/m0.html`
-imports `/src/abi.mjs` and `/bench/...` and cannot be served from `./www` (constraint 341(a)).
-What this script does is SELECT, which is the one operation a static host does not offer.
+Neither existing directory is the product. Rooted at the repository, `/` is a listing and `docs/`,
+`bench/`, `mockups/`, `scripts/` and every `.md` are fetchable. Rooted at `www/`, `/src/abi.mjs`
+404s because `src/` is above `www/`.
 
-WHY ASSEMBLY, MEASURED. A static host serves whatever directory it is pointed at and has no
-per-file exclusion, so the only way to serve ONLY the OS is for the directory to contain only the
-OS, and neither existing directory is that:
+THE CLOSURE CANNOT BE DERIVED FROM IMPORTS. A static scan from `www/index.html` reaches `www/` and
+`src/` and stops; the running kernel also fetches by URL at run time — `/src/kernel/kernel.mjs` as
+a Worker (`www/pagekernel.mjs`), `/src/libos/process.mjs` as every process's Worker (`RUNTIME_URL`,
+`src/kernel/kernel.mjs`), every `path:` row of `USR_ENTRIES`/`ETC_ENTRIES`/`BENCH_ENTRIES`
+(`src/kernel/providerfs.mjs`) through `urlFor("local", path)` (`src/kernel/providers.mjs`), and
+`/src/libos/` as a PREFIX, where the process realm's CSP is delivered (`serve.py`'s
+`PROCESS_REALM_PREFIX`, `PROGRAM_IMPORTS` in `src/kernel/exec.mjs`).
 
-  publish root = the repository   `/` is a directory listing, and `docs/`, `bench/`, `mockups/`,
-                                  `scripts/` and every `.md` are publicly fetchable.
-  publish root = `www/`           `/` IS the OS, and `/src/abi.mjs` 404s, because `src/` is above
-                                  `www/`. The page says so itself (www/index.html's `live()`).
+Four `path:` rows are under `bench/`, and `www/shell.mjs`'s `bootShell` passes `bench: 1` for every
+page including the landing desktop — so `/bench` is a mount of the product and `ls /` lists it. A
+manifest without them still BOOTS: the kernel records `/bench not mounted` and carries on, the
+silent half-product a static scan would have shipped. `--omit providers` is that world and
+`theKernelMountedEveryTreeItAdds` is the clause that sees it. So the rows are DERIVED from
+`providerfs.mjs`, and a row whose file is missing REFUSES the assembly rather than shrinking the
+manifest.
 
-THE CLOSURE CANNOT BE DERIVED FROM IMPORTS ALONE, and that is the trap this file exists to avoid.
-A static scan from `www/index.html` reaches `www/` and `src/` and stops. The running kernel also
-fetches by URL at run time:
+`_headers` IS GENERATED, NEVER WRITTEN, from `serve.py`'s `ISOLATION_HEADERS` — a hand-written copy
+beside it is what 341(b) is about. It sits at the publish root because that is where Cloudflare
+Pages and Netlify read it. STILL OWED: `serve.py` does not READ it, so the two agree by derivation
+and not by reading one artifact, and 341 is half closed.
 
-  * `/src/kernel/kernel.mjs` as a Worker (www/pagekernel.mjs), `/src/libos/process.mjs` as every
-    process's Worker (`RUNTIME_URL`, src/kernel/kernel.mjs);
-  * every `path:` row of `USR_ENTRIES`, `ETC_ENTRIES` and `BENCH_ENTRIES`
-    (src/kernel/providerfs.mjs), turned into a URL by `urlFor("local", path)` — which is the
-    `local` provider's `/{path}` template (src/kernel/providers.mjs);
-  * `/src/libos/` as a PREFIX, because that is where the process realm's CSP is delivered
-    (scripts/serve.py's `PROCESS_REALM_PREFIX`) and what `PROGRAM_IMPORTS` allows
-    (src/kernel/exec.mjs).
+TWO RULES, NOT ONE, because M6 is two halves and only one travels in the code.
+`src/libos/lockdown.mjs` strips the bindings and ships with the files; the process realm's CSP is a
+RESPONSE HEADER, so it existed only where `serve.py` sent it. Every deployed process realm's module
+loader was therefore unbounded — `eval`, `new Function`, computed `import(expr)` — while every
+registered check, which serves `serve.py`, stayed green. A WIDER RULE WOULD BREAK THE SYSTEM rather
+than merely over-apply: `connect-src 'none'` on `/src/kernel/kernel.mjs` stops the kernel fetching
+providers, and on the document stops it loading. Hence one rule carrying the policy and a `/*` rule
+carrying none, asserted as two clauses with `--control headers-without-csp` and
+`--control headers-csp-everywhere`.
 
-Four of those `path:` rows are under `bench/` — `BENCH_ENTRIES` — and `www/shell.mjs`'s `bootShell`
-passes `bench: 1` for every page it stages, the landing desktop included. So `/bench` is a mount
-of the product, `ls /` lists it, and `scripts/check.py`'s `check_landing` asserts it. A manifest
-without them still BOOTS: the kernel records `/bench not mounted` and carries on, which is exactly
-the silent half-product a static scan would have shipped. `--omit providers` is that world, and
-`bench/m30-endpoint/probe.py`'s `theKernelMountedEveryTreeItAdds` is the clause that sees it.
-
-So the provider rows are DERIVED from `src/kernel/providerfs.mjs` rather than listed here. A row a
-later milestone adds is published without this file being edited, and a row whose file is missing
-REFUSES the whole assembly rather than shrinking the manifest to what it understood — the rule
-`check_landing`'s own derivations follow.
-
-`_headers` IS GENERATED, NEVER WRITTEN. `scripts/serve.py`'s `ISOLATION_HEADERS` is the one
-definition of the pair and `scripts/check.py` imports it in four places; a hand-written `_headers`
-beside it is the second copy constraint 341(b) is about. It sits at the publish directory's OWN
-ROOT because that is where Cloudflare Pages and Netlify read it, and the placement is unambiguous
-for the reason 341(a) says it was not: the product root and the served root are now one directory.
-NOTE WHAT IS STILL OWED — `serve.py` does not READ this file, so the two agree by DERIVATION and
-not by reading one artifact. 341 is half closed.
-
-AND IT IS TWO RULES, NOT ONE, BECAUSE M6 IS TWO HALVES AND ONLY ONE OF THEM TRAVELS IN THE CODE.
-`src/libos/lockdown.mjs` strips the bindings and ships with the files; the process realm's
-Content-Security-Policy is a RESPONSE HEADER, so it exists only where a server sends it. It was
-sent by `scripts/serve.py` and by nothing else, which made every deployed process realm's module
-loader unbounded — `eval`, `new Function` and a computed `import(expr)` all available — while
-every registered check, which serves `serve.py`, stayed green. The second rule closes it, scoped
-to `serve.py`'s own `PROCESS_REALM_PREFIX` and carrying `serve.py`'s own `PROCESS_REALM_CSP`.
-
-THE SCOPE IS THE WHOLE DESIGN AND A WIDER RULE WOULD BREAK THE SYSTEM, not merely over-apply:
-`connect-src 'none'` on `/src/kernel/kernel.mjs` would stop the kernel fetching providers, and
-on the document would stop it loading at all. So the policy must be on a rule of its own and the
-`/*` rule must carry none — `bench/m30-endpoint/probe.py` asserts those as two separate clauses,
-with `--control headers-without-csp` and `--control headers-csp-everywhere` one per clause.
-
-WHAT COULD NOT BE ESTABLISHED, AND IT IS A RESIDUAL RISK RATHER THAN A SETTLED FACT. `serve.py`'s
-test is of the RESOLVED FILE and deliberately not of the request's spelling, because an
-adversarial review measured `GET /%2fsrc/libos/process.mjs` serving the realm's own bytes with no
-policy (`_in_process_realm`'s docstring carries it). A host's `_headers` matcher is a PATH
-matcher, so the two agree only as far as the host normalizes a path before matching AND serves an
-asset by the same normalization. Cloudflare documents neither jointly
-(https://developers.cloudflare.com/workers/static-assets/headers/), and it was not measured
-against the deployed origin. If they ever disagree, the failure is silent in the one direction
-that matters — realm bytes served without the policy.
+RESIDUAL RISK, NOT A SETTLED FACT. `serve.py` tests the RESOLVED FILE and deliberately not the
+request's spelling, because a review measured `GET /%2fsrc/libos/process.mjs` serving realm bytes
+with no policy (`_in_process_realm`'s docstring carries it). A host's `_headers` matcher is a PATH
+matcher, so the two agree only as far as the host normalizes before matching AND serves by the same
+normalization. Cloudflare documents neither jointly
+(https://developers.cloudflare.com/workers/static-assets/headers/) and it was not measured against
+the deployed origin. If they disagree the failure is silent in the direction that matters: realm
+bytes served without the policy.
 """
 
 from __future__ import annotations
@@ -97,14 +72,10 @@ sys.path.insert(0, str(HERE.parent))
 
 import serve as serve_mod  # noqa: E402  (scripts/ is on the path above)
 
-# ======================================================================================
-# THE MANIFEST, AS DATA. Four parts, each a named root `--omit` can take away.
-# ======================================================================================
 
 #: The product's one document. Copied to the publish root as `index.html`, UNCHANGED: it names
 #: exactly one absolute path of its own, `'/www/shell.mjs'` (www/index.html:230), which is present
 #: under `www/` in the assembled tree — so serving it from `/` needs no path edit and no host
-#: rewrite rule. Both alternatives were available and this is the one with nothing to go stale.
 PAGE = "www/index.html"
 
 #: WHERE THE PAGE LANDS. The root, and only the root: there is deliberately no `www/index.html` in
@@ -148,11 +119,6 @@ NON_PRODUCT_PREFIXES = ("docs/", "scripts/", "mockups/")
 #: WHAT A SCANNED REFERENCE LOOKS LIKE. A leading slash is required, which is what separates a URL
 #: this server must answer from a path INSIDE the OS's own filesystem — `/usr/bin/ls` and
 #: `/home/nchafy` are not files of this repository and must not be looked for.
-#:
-#: `md` AND `py` ARE IN THE SET BECAUSE THE LEAK BRANCH IS WHAT NEEDS THEM, and they were missing
-#: from the first draft — a planted `"/docs/CONSTRAINTS.md"` was not matched at all, so the leak
-#: half of `verify` was unreachable and would have reported clean over any prose reference a
-#: program acquired. Found by running the branch rather than by reading it.
 REF = re.compile(
     r"/(?:www|src|bench|mockups|docs|scripts)/"
     r"[A-Za-z0-9_./-]+\.(?:mjs|js|html|png|rgba|txt|json|deb|desktop|wasm|css|py|md)")
@@ -172,9 +138,6 @@ SCANNED_SUFFIXES = (".mjs", ".html")
 #: `guard` IS WHAT RETIRES THE ROW. If `SharedWorker` ever stops being stripped, the constructor
 #: reaches the network, the 404 becomes a real defect, and this assembly REFUSES — which is the
 #: difference between a reasoned exemption and `KNOWN_RED` left in a file nobody re-reads.
-#: THE SECOND ROW WAS FOUND BY WIDENING `REF`, NOT BY READING THE FILE: `csp-classic.js` is the
-#: `importScripts` attack and was invisible while `js` was missing from the extension set. Two rows
-#: in one file, both the same shape, and the first draft saw one of them.
 UNFETCHED = (
     {"ref": "/bench/m6-realm/csp-shared.mjs",
      "why": "an attack fixture for a SharedWorker a process realm cannot construct",
@@ -363,10 +326,7 @@ def verify(out: pathlib.Path) -> list[dict]:
 def reusable(out: pathlib.Path) -> bool:
     """May this script delete `out`? Only if it is empty, or is something this script wrote.
 
-    THE MARKER IS THE PAGE AND THE HEADERS, AND THIS GUARD IS A DEFECT FOUND IN THIS FILE BY
-    READING IT BACK. The first draft called `shutil.rmtree(out)` on whatever `--out` named, with
-    only the repository's own directory names refused — so `--out ~/Documents` would have deleted
-    a reader's documents to make room for a web page. A publish directory must be replaced and
+    A publish directory must be replaced and
     never merged (a file dropped from the manifest would otherwise still be served), and those two
     requirements meet exactly here: replace what this wrote, refuse everything else.
     """

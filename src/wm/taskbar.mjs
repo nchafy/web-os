@@ -4,30 +4,7 @@
 // THERE IS NO SYSCALL IN THIS FILE. It is handed a `WinHost` and talks to the kernel only through
 // it: `askState` to minimize or restore, `win-raise` to bring a window up, `activateItem` to report
 // that one of a window's published rows was clicked. Every one of those is an ASK — the kernel owns
-// the stack, the show state and the meaning of a row (constraints 226, 271) — so nothing here
-// decides anything a program could disagree with.
-//
-// ## Why the shell is page-side, and what that costs
-//
-// `docs/research/09-hobbyist-os-actions.md` §4 records that a taskbar needs cross-process window
-// enumeration no ordinary client may have, and that SerenityOS answers it with a SECOND, separately
-// gated management endpoint. This project needs no such endpoint, for a reason that is specific to
-// its architecture rather than a shortcut: the page ALREADY holds every window's frame. `win-create`
-// built it, `win-stack` ordered it, `win-title` named it — so a taskbar rendered by the page reads
-// facts the page was already told, and adds no capability to anything. A taskbar as a PROCESS would
-// need the endpoint, and that is the trade recorded as `docs/DECISIONS.md` D39.
-//
-// WHAT A PROCESS-DRAWN SUPERBAR WOULD STILL LACK IS THE ENDPOINT AND NOT A DRAWING OP. `DL_TEXT`
-// and `DL_BLIT` exist (constraints 293, 317) and a buttonless hover is delivered (constraint 223),
-// so a process can draw a list with labels and pictures in it — what it cannot do is enumerate
-// another process's windows.
-//
-// ## What the kernel still owns
-//
-//   a click on a button      -> `win-raise` or `win-show-ask`, and the kernel answers
-//   a jump-list row          -> `win-item-ask`, and the kernel validates the INDEX
-//   Show desktop             -> one `win-show-ask` per window, each of which the kernel may refuse
-//   the window list          -> `host.frames`, which is the kernel's own `win-create` log
+// the stack, the show state and the meaning of a row (constraints 226, 271).
 //
 // The one thing this file decides for itself is WHICH BUTTON IS WHICH: windows are grouped by the
 // program behind them, which the kernel reports in `win-create` (`prog`) because the page cannot
@@ -42,16 +19,9 @@ import {
   // resolves. One definition, in the module the kernel and a process both import.
   UI_FAMILY, MONO_FAMILY,
 } from "../abi.mjs";
-// `progName` AND `iconForProgram` ARE THE ICON MODULE'S, because a window's CAPTION needs the
-// same answer this bar does — see `iconForProgram`'s own note.
 import { iconMarkup, iconForProgram, progName } from "./icons.mjs";
-// The ONE definition of how a KeyboardEvent becomes WMOD_* bits; `takeChord` takes it as an
-// argument rather than reading `altKey` a second time.
 import { modifierBits } from "./winhost.mjs";
 import { TASKBAR_H, THUMB_W, THUMB_H, TASK_BTN_MIN_W } from "./aero.mjs";
-// A14's chord table. THE MENU'S LABEL AND THE DISPATCHER'S BINDING ARE ONE ROW — see
-// `src/wm/chords.mjs`, whose whole reason is that a label written twice advertises an accelerator
-// nothing listens for.
 import {
   SWITCH_NEXT, SWITCH_PREV, SELECT_SLOTS, slotChord, takeChord,
   CHORD_SWITCH, CHORD_SELECT,
@@ -76,14 +46,6 @@ const HOVER_CLOSE_MS = 400;
 
 /**
  * THE `no-group` NEGATIVE CONTROL: the bar draws one button per WINDOW instead of one per program.
- *
- * That is the pre-Windows-7 taskbar, and it is the plausible implementation — every window is a
- * button, which is simpler and is what a page with no `prog` field could do. What it loses is the
- * whole of what a Superbar IS: two terminals become two buttons, the bar fills up at a dozen
- * windows, and the window list that answers "which of these three" never appears.
- *
- * Module-level and page-side, which is `setGeometryControls`'s shape and for its reason: nothing
- * in `src/wm/` is reachable from a process, and the page is the supervisor.
  */
 let shellControls = { noGroup: false, bandClips: false };
 
@@ -93,8 +55,7 @@ export function setShellControls(opts = {}) {
     /* `band-clips`: the band keeps `overflow: hidden`. MEASURED, because the control's world is
      * narrower than it looks: `overflow: hidden` still permits a PROGRAMMATIC `scrollLeft` —
      * 237 px of 237 in Chrome 157 (`bench/m22-band/probe.py`) — so the chevrons go on working and
-     * the clause that dies is the DRIVEN WHEEL. See `#syncChevrons` for which wheel axis moves a
-     * band at all. */
+     * the clause that dies is the DRIVEN WHEEL. */
     bandClips: opts.bandClips === true,
   };
   return { ...shellControls };
@@ -127,12 +88,6 @@ function rectOf(el) {
  * Desktop, the switch chord. EWMH's `_NET_CLIENT_LIST` is the same idea — a desktop and a dock are
  * windows, and neither is one a reader switches to.
  *
- * ONE PREDICATE, AND IT IS EXPORTED BECAUSE `www/shell.mjs` READS IT TOO. Written out as
- * `role !== WROLE_DESKTOP` at each call site instead, `WROLE_DOCK` has to be remembered at every
- * one of them — and `src/bin/desktop.mjs` IS a dock, so a copy that forgets it counts an invisible
- * window as an app frame: a taskbar button, a preview, a place in the switch order, and every
- * `windows:` wait in `stageDesktop` off by one.
- *
  * IT TESTS FOR `WROLE_NORMAL` RATHER THAN LISTING WHAT TO EXCLUDE, which is the safe direction:
  * EWMH has fourteen window types and a new one must not appear in a reader's taskbar by default
  * (`docs/research/10-freedesktop-shell.md`).
@@ -164,20 +119,12 @@ export class Taskbar {
       peeks: 0, showDesktops: 0, closes: 0,
       // Context menus a PROCESS raised, rows clicked in them, and menus closed without a
       // choice. `contextDismissals` counts the GESTURE and `WinHost`'s `menuDismisses` counts the
-      // REPORT, which is why they are two numbers: under `silentDismiss` this one still rises and
-      // that one does not, and the gap IS the control — a reader who pressed Esc and a program
-      // that was told are two facts, and the defect is exactly the case where only the first is
-      // true. Measured: 3 opens here against 2 reports there.
+      // REPORT.
       contextOpens: 0, contextClicks: 0, contextDismissals: 0,
       // The chord actions, the pinned launches, a click on a tray icon, and a chevron press.
-      // `switches` and `selects` rise whether the gesture came from a chord or from the menu row
-      // that LABELS it, because they are one route — which is the point of the chord table.
       switches: 0, selects: 0, pinLaunches: 0, trayClicks: 0, bandScrolls: 0,
       /* CHORDS THIS SHELL TOOK, SPLIT BY `isTrusted`, and the split is a harness-honesty
-       * requirement rather than a statistic. `WinHost.keyCounts()` sums what reached a WINDOW's
-       * widget, and a chord does not reach one — the dispatcher consumes it, which is the point. So
-       * a check that wants to know its synthetic chord did not pass for a real one has nowhere else
-       * to read: the counter has to live where the consumer lives. */
+       * requirement rather than a statistic. */
       trustedChords: 0, syntheticChords: 0,
     };
     /** What the band is showing, left to right, as `{kind, group, pin, btn}` — the index a
@@ -191,8 +138,6 @@ export class Taskbar {
     this.host.reserve(TASKBAR_H);
     /** The watcher, KEPT so `dispose` can take it off again. */
     this.watcher = this.host.watch(() => this.sync());
-    // THE HOST LEARNS OF THE SHELL HERE, which is what lets a right-click on a caption reach a
-    // menu: the frame asks the host and the host asks whatever shell exists.
     this.host.useShell(this);
     this.sync();
     this.#startClock();
@@ -200,8 +145,6 @@ export class Taskbar {
 
   #build() {
     const bar = document.createElement("div");
-    // `aero-strip` IS THE GLASS, shared with the window frame's four strips: one definition of what
-    // glass is, so the bar cannot drift from the windows above it.
     bar.className = "taskbar aero-strip";
     bar.dataset.taskbar = "1";
     bar.setAttribute("role", "toolbar");
@@ -235,13 +178,6 @@ export class Taskbar {
      * running program becomes unreachable with nothing reported: the button is in the DOM, has a
      * non-zero rect, and cannot be clicked.
      *
-     * WHY BOTH A SCROLLER AND BUTTONS, measured rather than chosen (Chrome 157, this machine):
-     * a `mouseWheel` carrying `deltaX: 120` over an `overflow-x: auto` band moves `scrollLeft` to
-     * 120, and the SAME event carrying `deltaY: 120` moves it to 0 — a vertical wheel is not mapped
-     * onto a horizontal-only scroller. So a reader holding a plain vertical-wheel mouse has no
-     * native route, and Windows 7's own answer is the one taken here: a chevron pane per direction,
-     * shown only while the band overflows.
-     *
      * DO NOT "FIX" THE VERTICAL WHEEL by scrolling the band from a `wheel` listener. That would be
      * a programmatic scroll, which `overflow: hidden` does NOT stop — so it would also take away
      * `band-clips`'s only world and leave the reachability clause passing over a clipped band.
@@ -271,10 +207,7 @@ export class Taskbar {
      * so without this listener narrowing the browser overflows the band with NO chevron shown
      * until the next window opens or the reader scrolls by some other means. Measured at a 234 px
      * viewport: the band read `over: 6` with both chevrons still hidden, and they appeared only
-     * once a driven wheel fired the listener above.
-     *
-     * KEPT so `dispose` can take it off: a second shell on one page would otherwise leave this one
-     * syncing a detached band, which is the defect `dispose`'s own note records. */
+     * once a driven wheel fired the listener above. */
     this.onViewportResize = () => this.#syncChevrons();
     const view = this.into.ownerDocument.defaultView;
     if (view) view.addEventListener("resize", this.onViewportResize);
@@ -366,10 +299,7 @@ export class Taskbar {
     }, true);
   }
 
-  /* ---- the clock ----------------------------------------------------------------------------- */
-
-  /** The tray clock, on a one-second interval. A REAL CLOCK and not a frozen picture of one: the
-   *  tray is the one part of this shell a reader checks against their own wrist. */
+  /** The tray clock, on a one-second interval. */
   #startClock() {
     const tick = () => {
       const now = new Date();
@@ -388,8 +318,6 @@ export class Taskbar {
     tick();
     this.clockTimer = setInterval(tick, 1000);
   }
-
-  /* ---- the buttons --------------------------------------------------------------------------- */
 
   /**
    * The window groups this bar is showing: one row per program, each holding its windows in winid
@@ -438,15 +366,6 @@ export class Taskbar {
   /**
    * THE PINNED ROWS, from the DESKTOP window's published items.
    *
-   * WHERE THE PIN LIST LIVES, and why it is not here. A pinned button must survive a RELOAD, and
-   * nothing page-side does: the page is rebuilt from zero every load, and a pin list in
-   * `localStorage` would be a second store with its own lifetime beside a filesystem that already
-   * has one. So the list is a FILE in the writable session tree (D40/M19a) and
-   * `src/bin/desktop.mjs` is what reads it — which also keeps the division this shell rests on:
-   * page-side chrome whose CONTENTS are a process's (D39). The shell renders rows it was published
-   * and decides nothing about what they are, so it cannot pin anything either; a pin gesture is a
-   * `WITEM_CONTEXT` row the desktop process acts on.
-   *
    * A PINNED ROW'S LABEL IS THE PROGRAM'S NAME, as `progName` reports it, because that is this
    * bar's group key — it is how a pinned button and the window that program later opens become ONE
    * button rather than two.
@@ -462,12 +381,6 @@ export class Taskbar {
   /**
    * THE TRAY'S ROWS: every window's items that are `WITEM_TRAY` status icons, from EVERY
    * process and not just the desktop's.
-   *
-   * THAT IS THE WITHDRAWAL. An icon exists because a live window publishes it, so killing the
-   * process destroys the window (constraint 14), the window leaves `host.frames`, and the next
-   * `sync` has nothing to draw — no withdraw call, and nothing for a dying process to forget to
-   * send. The classic tray defect is an icon that outlives its process, and this shape has no way
-   * to produce one.
    */
   trayRows() {
     const out = [];
@@ -592,8 +505,6 @@ export class Taskbar {
     return rows.length;
   }
 
-  /* ---- Reaching a button past the shrink floor ------------------------------------------ */
-
   /** How far the band's content exceeds its box, in CSS px. 0 when everything fits. */
   bandOverflow() {
     return Math.max(0, this.band.scrollWidth - this.band.clientWidth);
@@ -636,10 +547,6 @@ export class Taskbar {
   /**
    * Bring a slot's button WHOLLY inside the band's box and report where it landed, in client CSS
    * px.
-   *
-   * WHAT A CHECK READS. `inView` is the button's own rect against the band's, so it answers "could
-   * a hand click this" rather than "does the DOM contain it" — a clipped button is in the DOM, has
-   * a non-zero size, and is unreachable, which is the whole of the defect this milestone removes.
    */
   revealSlot(n) {
     const slot = this.slots[n - 1];
@@ -670,8 +577,6 @@ export class Taskbar {
       })(),
     };
   }
-
-  /* ---- The chord actions ---------------------------------------------------------------- */
 
   /**
    * SWITCH WINDOWS, forward or backward: A14's substitute for Alt+Tab.
@@ -786,8 +691,7 @@ export class Taskbar {
   }
 
   /**
-   * A click on a group's button. Windows 7's own three-way behaviour, which is the part people
-   * notice when it is missing:
+   * A click on a group's button. Windows 7's own three-way behaviour:
    *
    *   every window minimized  -> restore them and raise the last one
    *   the group is in front   -> minimize it
@@ -822,8 +726,6 @@ export class Taskbar {
     this.stats.raises += 1;
     return "raise";
   }
-
-  /* ---- the popups ---------------------------------------------------------------------------- */
 
   /**
    * A CLOSE THAT CHOSE NOTHING IS AN ANSWER, and it is reported from here because closing is
@@ -867,9 +769,7 @@ export class Taskbar {
    * THE CLAMP IS THE WHOLE REASON THIS IS A METHOD. The kernel bounds neither coordinate a process
    * passed to `win_menu` (`src/kernel/wins.mjs`) — only the page knows where the frame is and how
    * big the popup turned out — so a menu raised near an edge would run off the desktop and lose its
-   * last rows, which is the same defect as drawing it inside the surface. `4` is the margin
-   * `#placeAbove` keeps, and both are clamped against the DESKTOP and not the viewport, because a
-   * popup is a child of the desktop element.
+   * last rows, which is the same defect as drawing it inside the surface.
    *
    * It must be measured UNHIDDEN: a `display: none` element has a zero rect, so the clamp would
    * have nothing to subtract and every menu would sit at the point it was asked for.
@@ -899,10 +799,7 @@ export class Taskbar {
     text.textContent = label;
     row.append(text);
     /* THE ACCELERATOR, DRAWN WHERE WINDOWS 7 DRAWS IT — right-aligned, after the label. It is
-     * a `src/wm/chords.mjs` row's own `label` at every call site and never a string written here,
-     * because the owner's rule is that the menu publishes the REAL accelerator: a menu showing a
-     * chord the dispatcher does not listen for is the live-looking-button defect. `aria-keyshortcuts`
-     * as well as the text, so the binding is announced and not only drawn. */
+     * a `src/wm/chords.mjs` row's own `label` at every call site and never a string written here. */
     if (accel) {
       const key = document.createElement("span");
       key.className = "shell-accel";
@@ -930,10 +827,6 @@ export class Taskbar {
    * THE ROW DOES WHAT THE CHORD DOES. `switchWindow` is reached from both, so a reader who cannot
    * remember the accelerator still has the gesture and the accelerator they are shown is the one
    * `takeChord` listens for.
-   *
-   * Alt+Tab IS NOT HERE AND NO EDIT TO THIS FILE COULD PUT IT HERE. `src/wm/chords.mjs` keeps it in
-   * `BLOCKED` — Chrome's host acts on it unless the page cancels, measured — and that module's
-   * `selfTest` fails at load if any bound row wears a blocked chord's label.
    */
   #switchRows(parent) {
     for (const [chord, label] of [[SWITCH_NEXT, "Next window"], [SWITCH_PREV, "Previous window"]]) {
@@ -1055,8 +948,6 @@ export class Taskbar {
       strip.append(cell);
     }
     this.popup.append(strip);
-    // AND THE SWITCH ROWS, in the one panel whose whole subject is "which of these windows". See
-    // `#switchRows`.
     this.#separator(this.popup);
     this.#switchRows(this.popup);
     this.open = { kind: "thumbs", win: group.wins[0].id, group: group.key };
@@ -1089,11 +980,6 @@ export class Taskbar {
         canvas.dataset.thumbError = String(error && error.name);
       }
     }
-    /* A MINIATURE WINDOW AND NOT A PAGE OF SHRUNKEN PROSE. A preview at 196x120 cannot be legible
-     * and Windows 7's is not either — lines of 9 px text on a near-white fill read as a blank white
-     * rectangle at this size. What it has to be is RECOGNISABLE as the window it stands for, so it
-     * is drawn as one: a caption strip in the same blue, the title in it, and the text below as the
-     * texture it becomes at this scale. The line count is DERIVED from the space left. */
     const cap = THUMB_CAP_H;
     const grad = g.createLinearGradient(0, 0, 0, cap);
     grad.addColorStop(0, "#dceaf7");
@@ -1191,8 +1077,6 @@ export class Taskbar {
       onClick: () => { this.host.requestClose(entry.id); this.closePopup(); },
     });
     this.open = { kind: "window", win: entry.id };
-    // AT THE POINTER, which is where a context menu belongs — and inside the desktop, because a
-    // menu that opened off the edge is a menu with rows nobody can reach.
     this.#placeAt(at);
     return this.open;
   }
@@ -1376,8 +1260,7 @@ export class Taskbar {
     };
     /* WINDOWS 7's RIGHT COLUMN, which is the same list under a different flag: the rows the
      * desktop published for ITSELF are the places a reader goes — Computer, the folders, a
-     * terminal — and Windows 7 puts exactly those on the right of its menu. A fourth rendering of
-     * one mechanism, which is what `WITEM_*` being flags rather than an enum is for. */
+     * terminal — and Windows 7 puts exactly those on the right of its menu. */
     const places = (desk ? desk.items : [])
       .map((row, index) => ({ ...row, index }))
       .filter((row) => (row.flags & WITEM_DESKTOP) !== 0 && (row.flags & WITEM_SEPARATOR) === 0);
@@ -1424,9 +1307,6 @@ export class Taskbar {
         this.closePopup();
       },
     });
-    /* TWO COLUMNS, laid out by the skin: the programs on the left and the places on the right,
-     * which is Windows 7's own arrangement. The search box spans both, because it searches the
-     * left one. */
     const columns = document.createElement("div");
     columns.className = "start-columns";
     const left = document.createElement("div");
@@ -1442,8 +1322,6 @@ export class Taskbar {
     search.focus();
     return rows.length;
   }
-
-  /* ---- the tray's two actions ---------------------------------------------------------------- */
 
   /** Aero Peek: every window becomes an outline while the pointer rests on Show desktop. A LOOK
    *  AND NOT AN ACTION — nothing is minimized and no state changes, so there is nothing to undo. */
@@ -1473,8 +1351,6 @@ export class Taskbar {
     this.peek(false);
     return anyUp ? "minimized" : "restored";
   }
-
-  /* ---- for a check, and for a reader of a failure ------------------------------------------- */
 
   /** The client area of the window the open popup belongs to, or null. */
   #openBodyEl() {
@@ -1536,8 +1412,7 @@ export class Taskbar {
         win: Number(cell.dataset.thumbWin),
         kind: cell.querySelector("canvas")?.dataset.thumb || "",
       })),
-      /* ---- The band as a scroller ------------------------------------------------------------------------------
-       *
+      /*
        * THE BAND AS A SCROLLER, so "is every button reachable" is a number and not a picture.
        * `over` is how far the content exceeds the box; `fits` is the whole claim. A button is in
        * `slots` whether it fits or not — the DOM always has them all, which is why a reading off

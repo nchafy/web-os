@@ -6,87 +6,15 @@
     python3 bench/m25-grid/firefox-desk.py --prove-failure  # the control named by --control
     python3 bench/m25-grid/firefox-desk.py --headed         # watch it
 
-THE QUESTION IS THE OWNER'S, VERBATIM: "shouldnt the desktop be essentialyl jsut another folder
-that is visualized?" Five gestures answer it, and this file drives all five in FIREFOX, on the
-LANDING page, at its bare url, with input carrying `isTrusted === true`:
-
-  1. drag a file out of a `files` window and drop it on the DESKTOP. It lands, and it is in the
-     desktop's own directory afterwards.
-  2. drag a file onto a FOLDER icon on the desktop. It lands INSIDE that folder, not beside it.
-  3. double-click a file on the desktop and it opens.
-  4. drag a desktop icon to a new spot. THE ICON MOVES AND THE FILE DOES NOT.
-  5. after a reload, the arrangement and the moved file are both still what the reader left.
-
 WHY A SECOND ENGINE AT ALL, in one line each: the Chrome-only suite has shipped a window that could
 not be dragged in Firefox (constraint 175), a policy under which no process started there (206), a
 desktop nothing could be opened from (289) and a bare url that threw before it rendered (301). Every
 one was green in Chrome. `CLAUDE.md` §Verification carries the bill.
 
-WHAT THIS GATE IS ABOUT THAT NO `scripts/check.py` CLAUSE CAN BE. The registered suite stages its
-own fixture windows; a drop on the DESKTOP is a gesture whose target is the one window a reader
-never opened and cannot close. `--only m14` drives the desktop's icons through `.desk-icon` DOM
-nodes, which is the page-side view's own implementation; what a reader does is press a file in one
-window and let go over another, and the only reading that covers it is the FILESYSTEM afterwards.
-
-HOW CLAUSE 4 IS MADE CAPABLE OF GOING RED, because it is the one that would otherwise be written so
-it cannot fail. "The file did not move" is asserted as a DIFFERENCE between two readings of the same
-directory, taken at a real prompt either side of the gesture — `ls` plus a `cat` of the file's own
-nonce — and the run then PROVES that difference is live three ways:
-
-  - the SAME comparison reports a move when a file genuinely moves. Clauses 1 and 2 move files
-    through the UI and are read with it, in both directions: clause 1's `ls` GAINS a name and
-    clause 2's LOSES one.
-  - at the end of every normal run, the gate `mv`s the tidied file at a real prompt and re-takes
-    clause 4's own comparison. It MUST report the move. A run where it does not exits 1 and says the
-    reading is not coupled to the filesystem, because a harness that cannot see a `mv` cannot be
-    trusted to have seen its absence (`CLAUDE.md` §Harness honesty).
-  - `--prove-failure --control tidy-moves-file` puts that `mv` BETWEEN clause 4's two readings, so
-    the clause fires in the position the defect would occupy.
-
-A negative is not provable and this does not claim one. What is proved is that the clause reads the
-filesystem, in the unit the defect would change, and that it turns when the defect's effect is
-present.
-
 THE TREE IS NOT TOUCHED. Every path this gate writes is under the SESSION'S writable copy of the
 base (`src/kernel/seed.mjs`'s `dest`, D40), typed at a real prompt, and every name carries a nonce.
 
-THREE LOADS OF ONE DOCUMENT, and the first is not a convenience. There is NO inotify in this ABI —
-`src/bin/desktop.mjs`'s header says so — so the desktop is re-read when a reader asks, and a file
-created after the process published has no icon. So:
-
-  LOAD 1  type the fixture at a real prompt. No clause is scored.
-  LOAD 2  the gestures. Clauses 1-4.
-  LOAD 3  the reload. Clauses 5-6.
-
-Every gesture is aimed at a MEASURED rect — never at a constant, and never at a pitch this file
-spells. `ICON_CELL_W`/`ICON_CELL_H` are in `src/wm/aero.mjs` and are not restated here: the grid's
-pitch is DERIVED from the icons' own laid-out positions, which is the only form that survives a
-second engine and a ratio (constraints 264, 297). `--dpr` sets the context's ratio BEFORE the page
-loads, through `scripts/bidi.py`'s `set_dpr`.
-
-WHAT IS RED ON THIS TREE, AND WHY IT IS NOT THIS GATE'S DEFECT. M25 is not built. `src/bin/desktop.mjs`
-reads no drop event at all — `grep -o "WEV_[A-Z_]*" src/bin/desktop.mjs` names
-`WEV_CLOSE WEV_DESTROYED WEV_FOCUS WEV_ITEM WEV_KEY WEV_POINTER WEV_RESIZE WEV_STATE` and no
-`WEV_DROP` — and `src/wm/desktop.mjs`'s own header (lines 16-20) records that its arrangement is
-"nothing is persisted, and that is recorded as not done rather than half-built". So `dropDesk`,
-`dropFolder`, `persistsFile` and `persistsArrange` are expected RED here. They are in
-`KNOWN_RED` with the address of what owes each, they are UNSCOPED under every control, and the run
-prints the kernel's own answer beside them — `WinHost.lastDrag`'s `{effect, target, why}` — so the
-finding carries its address rather than "the drop did not work".
-
 `--prove-failure` exits 0 when the proof SUCCEEDED, which is `scripts/check.py`'s convention.
-
-Controls, and each moves exactly ONE clause:
-  `no-tidy-drag`     the icon tidy is a press and release with NO TRAVEL. `tidyIcon` MUST fire: an
-      icon that did not move is the other half of clause 4, and a clause asserting only "the file
-      stayed" would be satisfied by a gesture that did nothing at all. In that world clause 6 is
-      reported UNMEASURED rather than scored: an arrangement nobody made cannot be shown to
-      survive a reload.
-  `one-click`        clause 3 presses ONCE instead of twice. `openFile` MUST fire. It is the
-      positive control for the double-click: `src/wm/desktop.mjs`'s `#dblclick` is the only route
-      from an icon to an activation, so a single press must open nothing.
-  `tidy-moves-file`  the tidied file is RENAMED at a real prompt between clause 4's icon reading and
-      its file reading — the world where tidying an icon moved the file. `tidyIcon` MUST fire.
 
 KILL FIREFOX IN A SEPARATE COMMAND: `pkill -9 -f "showup-firefox-"`. `pkill -f firefox` matches this
 run's own argv and kills the shell that started it, which arrives as exit 1 with no output at all.
@@ -225,10 +153,6 @@ STATE = """JSON.stringify((() => {
 #: ONE WINDOW'S TERMINAL, AS TEXT, BY WINID. `src/bin/editor.mjs` is a TEXT window and not a
 #: surface — its own header says a question is words — so the file it opened is readable as
 #: characters, which is the one content in this system that can be asserted without a display list.
-#:
-#: BY WINID AND NEVER `querySelector('.terminal')`. This run has two terminals once the editor is
-#: up, and the first in the DOM is not the one a clause is about: a gate reading index 0 would
-#: assert the shell's scrollback against the editor's contents.
 TERM = """JSON.stringify((() => {
   const host = (globalThis.INDEX || {}).host
   const e = host ? host.frames.get(%d) : null
@@ -449,10 +373,6 @@ class Shell:
         shell that printed nothing. The scan walks the terminal's own measured body and asks
         `elementFromPoint` what is there, which is the only reading that can tell a covered pty from
         an unresponsive one (constraint 40).
-
-        THE PROBE IS THE REST OF THE POINT. A harness must fail when it is not reading what it was
-        pointed at, and a pty that has the caret is indistinguishable from one that does not until
-        something is typed into it.
         """
         st = self.ff.evaluate(STATE)
         frame = next((f for f in ((st or {}).get("frames") or []) if f["id"] == self.win), None)
@@ -588,13 +508,6 @@ def aim_row(state: dict, name: str):
 def free_point(st: dict, pitch: dict, *, avoid: list[dict]) -> dict | None:
     """A POINT ON BARE DESKTOP: inside the icon view, clear of every icon and every window.
 
-    SCANNED AND NOT COMPUTED. A point derived from the grid would be a point derived from the thing
-    under test, and on this tree an icon's hit box is 6 px WIDER than its cell — so a square the
-    grid calls free can still be inside a neighbour's box
-    (`git show 21ccf39:bench/m25-grid/probe.py`). The scan
-    walks the view on its own measured pitch and the caller then asks `elementFromPoint` what is
-    actually there, which is the only reading that cannot be wrong about it.
-
     `avoid` is every rectangle a drop must not land in: the frames on screen and the icons already
     drawn, each padded by half a pitch so a point is clear of a box rather than merely outside it.
     """
@@ -658,7 +571,6 @@ def main(argv: list[str] | None = None) -> int:
 
     proof_tags, kept_tags = CONTROLS[args.control]
     on = args.prove_failure
-    #: THE THREE THINGS A CONTROL MAY CHANGE, and each world changes exactly one of them.
     tidy_travels = not (on and args.control == "no-tidy-drag")
     open_clicks = 1 if (on and args.control == "one-click") else 2
     move_on_tidy = on and args.control == "tidy-moves-file"
@@ -703,10 +615,6 @@ def main(argv: list[str] | None = None) -> int:
 
     def bail(ff, why: str) -> int:
         """Stop, say why, AND PRINT WHAT WAS ALREADY SCORED.
-
-        A run that stops halfway has still measured everything before the stop, and throwing those
-        away is how a gate comes to report nothing about a gesture it in fact drove. The exit is 1
-        either way: a BROKEN run is not a red clause and must not be read as one.
         """
         print("\n%s" % why)
         for line in good:
@@ -759,10 +667,6 @@ def main(argv: list[str] | None = None) -> int:
                 for tag, line in bad:
                     print("BAD  [%s] %s" % (tag, line))
                 if not st.get("hasIconView") and st.get("deskWin"):
-                    # THE DIAGNOSIS NAMES ITS OWN CAUSE rather than blaming the desktop. A SURFACED
-                    # desktop window — M25 slice A — has no `.desk-icon` nodes at all, and this
-                    # gate's whole icon reader is those nodes. Saying "the desktop drew no icons"
-                    # there would be a gate reporting a milestone's success as a defect.
                     print("\nthe desktop window (%s) has no IconView: surfaced=%s. If M25 surfaced "
                           "it, THIS GATE needs re-pointing at the display list and the red above "
                           "is mine, not the shell's."
@@ -785,9 +689,6 @@ def main(argv: list[str] | None = None) -> int:
             desk_dir = "%s/%s" % (home, DESK_LEAF)
             src_dir = "%s/%s" % (home, src_leaf)
             box_dir = "%s/%s" % (desk_dir, box_name)
-            # THE BIN IS ASKED OF `FILES_METRICS.binDirIn(std.HOME_DIR)` — the same expression
-            # `src/bin/files.mjs` evaluates for its own `binRoot` — so this gate and the program
-            # cannot disagree about where a recycled file went. It is read and never typed.
             bin_dir = str(got["bin"])
             print("paths    home=%s  desktop=%s  bin=%s"
                   % (home, desk_dir, bin_dir))
@@ -824,9 +725,6 @@ def main(argv: list[str] | None = None) -> int:
                       "the writes were refused." % (desk_dir, desk_now, desk_dir))
                 ff.screenshot(args.shot)
                 return 1
-            # THE NONCE IS READ BACK BEFORE ANY GESTURE, so clause 4's `cat` is a comparison against
-            # bytes measured to be there rather than against a string this file hoped `echo` wrote.
-            # A `cat` that cannot pass here cannot fail there for the right reason.
             seeded = sh.cat("%s/%s" % (desk_dir, tidy_name))
             if nonce_tidy not in seeded:
                 print("\nthe tidied file's own bytes are not readable before anything moved: `cat` "
@@ -862,9 +760,6 @@ def main(argv: list[str] | None = None) -> int:
                   % (pitch, len(icons)))
             tidy_icon = icon_named(icons, tidy_name)
             box_icon = icon_named(icons, box_name)
-            # THE FIXTURE AS A PICTURE IS WHAT TIES THE DIRECTORY TO THE DESKTOP. Two files typed
-            # into `desk_dir` came back as two icons, so `DESK_LEAF` is the leaf this shell's
-            # desktop process reads — measured rather than restated-and-hoped.
             if not tidy_icon or not box_icon:
                 print("\nthe fixture is in %s and the desktop drew no icon for %s: %s. Either the "
                       "leaf is wrong or the desktop did not re-read on the reload."
@@ -912,12 +807,6 @@ def main(argv: list[str] | None = None) -> int:
             if sorted(win["names"]) != sorted((drop_name, into_name)):
                 return bail(ff, "the list is not the fixture this gate was written against: %s"
                                 % win["names"])
-            # THE NEW WINDOW TOOK THE CARET, so it has to be taken back before the readings either
-            # side of the drag are typed. Measured: without this the three `ls` commands below were
-            # typed INTO the `files` window and each Enter was an M18 ACTIVATION — the run printed
-            # `files: no row is focused: press a row or use the arrow keys first` where a directory
-            # listing should have been, and in one run the extra typing left `files` in a state
-            # where the drag press started no drag at all (`drags=0`).
             why = sh.focus()
             if why:
                 return bail(ff, why)
@@ -958,9 +847,6 @@ def main(argv: list[str] | None = None) -> int:
                      drag.get("targets"), drag.get("pointers"), drag.get("hovers"),
                      drag.get("leaves"), drag.get("unknown"), drag.get("last"),
                      st.get("deskWin")))
-            # THE CARET WENT TO THE WINDOW THE PRESS LANDED IN, so it has to be taken back before
-            # anything is typed. See `Shell.focus`: without this, `ls` is typed into `files` and
-            # the Enter is an ACTIVATION.
             why = sh.focus()
             if why:
                 return bail(ff, why)
@@ -980,11 +866,6 @@ def main(argv: list[str] | None = None) -> int:
                             % (drop_name, src_dir, desk_dir)))
             else:
                 last = drag.get("last") or {}
-                # WHERE THE FILE WENT IS A SECOND FACT, AND THE WORSE ONE. The kernel reports an
-                # effect for a drop that QUEUED and not one that was COLLECTED (constraint 245), so
-                # a source told MOVE by a target that never read the event would recycle the
-                # original for nothing. Reading the Bin is what tells "the drop did nothing" from
-                # "the drop lost the reader's file", and those are not the same defect.
                 lost = drop_name not in src_after
                 bad.append(("dropDesk",
                             "a real drag of %r onto bare desktop at %s,%s did not put it in %s: "
@@ -1020,11 +901,6 @@ def main(argv: list[str] | None = None) -> int:
                 return bail(ff, "the row %r is covered by %r — the click that re-focused the "
                                 "terminal raised it over the `files` window — so the press would "
                                 "go to the wrong place." % (into_name, row_hit.get("hits")))
-            # THE HIT-BOX OVERLAP IS WHY THIS IS ASSERTED AND NOT ASSUMED. A `.desk-icon` box is
-            # WIDER than its cell pitch on this tree, so the centre of one icon's box can be inside
-            # the next one's — and a drop reported against the wrong folder would be read as the
-            # program putting the file in the wrong place
-            # (`git show 21ccf39:bench/m25-grid/probe.py` measured it).
             if hit.get("label") != box_name:
                 return bail(ff, "the point at the centre of %r's measured box hit-tests as %r "
                                 "(%r), so clause 2 would be dropping on a different icon. The box "
@@ -1076,10 +952,6 @@ def main(argv: list[str] | None = None) -> int:
             # Measured: `editor` opens at userland's own origin (`WIN_ORIGIN_X`/`WIN_ORIGIN_Y`,
             # constraint 289), so it is clear of the icon COLUMN but not of the spot a tidy moves
             # an icon TO. Tidying first needs no window moved out of the way.
-            #
-            # TWO READINGS, AND THEY ARE TWO FACTS. The first is the picture: the icon's MEASURED
-            # box moved, and its centre landed within one measured step of where the hand let go.
-            # The second is the filesystem, taken at a real prompt either side of the gesture.
             time.sleep(pause)
             st = ff.evaluate(STATE)
             icons = st.get("icons") or []
@@ -1122,9 +994,6 @@ def main(argv: list[str] | None = None) -> int:
             if why:
                 return bail(ff, why)
             if move_on_tidy:
-                # THE DEFECT'S EFFECT, PUT WHERE THE DEFECT WOULD BE: between the icon reading and
-                # the file reading. If clause 4's second reading cannot see this, it could not have
-                # seen a tidy that moved the file either.
                 print("control  tidy-moves-file: renaming %r at a real prompt, BETWEEN clause 4's "
                       "two readings" % tidy_name)
                 sh.run("mv %s %s" % (shq("%s/%s" % (desk_dir, tidy_name)),
@@ -1175,11 +1044,6 @@ def main(argv: list[str] | None = None) -> int:
             # §Harness honesty), so clause 6 declares itself UNMEASURABLE there instead of scoring.
             arranged = icon_moved
             if move_on_tidy:
-                # THE NAME IS PUT BACK, AND THAT IS WHAT KEEPS THE CONTROL TO ONE CLAUSE. A control
-                # must move a NAMED subset of expectations; a file left renamed would take clause
-                # 3's subject and clause 6's arrangement key away with it, and a control satisfied
-                # by three failures verifies none of them. The reading it was built for has
-                # already been taken, two lines above.
                 print("control  and putting the name back, so `one-click`'s and the arrangement's "
                       "subject survives: the reading it was built for is already taken")
                 sh.run("mv %s %s" % (shq("%s/%s.moved" % (desk_dir, tidy_name)),
@@ -1259,9 +1123,6 @@ def main(argv: list[str] | None = None) -> int:
                 return bail(ff, why)
 
             # ---- 5. THE MOVED FILE IS STILL WHERE THE READER LEFT IT -------------------------
-            #
-            # THREE READINGS, because any two could agree while the third is what a reader sees:
-            # `ls` at a NEW prompt, `cat` of its bytes, and an ICON on the desktop.
             again = sh.ls(desk_dir)
             body_again = sh.cat("%s/%s" % (desk_dir, drop_name))
             drawn = icon_named(st.get("icons") or [], drop_name)
@@ -1304,11 +1165,6 @@ def main(argv: list[str] | None = None) -> int:
                                half, KNOWN_RED["persistsArrange"])))
 
             # ---- THE POSITIVE CONTROL FOR CLAUSE 4's FILE READING ----------------------------
-            #
-            # LAST, so it disturbs nothing, and ALWAYS, because a check that reports success must
-            # be shown capable of failing. The same two readings clause 4 took are re-taken across
-            # a REAL `mv` of the same file at a real prompt: if `ls` and `cat` cannot see that,
-            # clause 4's "the file did not move" was never a reading of the filesystem.
             if move_on_tidy:
                 coupling = (True, "not run: `--control tidy-moves-file` already moved the file, "
                                   "and the clause fired in the position the defect occupies")
@@ -1353,8 +1209,6 @@ def main(argv: list[str] | None = None) -> int:
             print("\nunscoped and red: %s. Neither claimed nor kept by `%s` — the four in "
                   "KNOWN_RED are red before M25 is built, so they are reported and not scored."
                   % (", ".join(loose), args.control))
-        # EXIT 0 WHEN THE PROOF SUCCEEDED, which is `scripts/check.py`'s convention: a non-zero
-        # exit is reserved for a proof that failed to fail.
         if collapsed:
             print("\nTHE PROOF FAILED: `%s` also moved %s, which it must not touch. A control "
                   "satisfied by any failure verifies nothing." % (args.control, collapsed))

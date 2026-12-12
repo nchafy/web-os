@@ -1,26 +1,4 @@
 // THE TYPED DATA OBJECT: the clipboard and drag-and-drop, which are one thing twice.
-//
-// `docs/designs/REVIEW-FINDINGS.md` §2 is the finding this answers, and its sharpest line is not
-// about drag at all: `clipboard_write(bytes)` with no format tag "leaves a receiver structurally
-// unable to distinguish a pasted PNG from pasted UTF-8". That is an ABI defect rather than a missing
-// feature, so there is no untyped `clipboard_write`: a payload is kernel-owned, refcounted and
-// format-tagged, reached through an fd (constraints 45, 240).
-//
-// WHY THE KERNEL OWNS THE PAYLOAD, in one sentence each:
-//
-//   the clipboard outlives its source      copy in an editor, close the editor, paste in a viewer.
-//                                          The object is referenced by the clipboard slot, so the
-//                                          source's teardown does not take it (constraint 241)
-//   a drag outlives its source             the review's own words: "the payload must be kernel-owned
-//                                          so a drag survives the source process entering DYING
-//                                          mid-drag". The session holds a reference
-//   a published object cannot change       it is SEALED on offer, so two processes reading one
-//                                          object cannot be shown different bytes (constraint 242)
-//   the gesture is not the page's to decide the page reports WHERE the pointer is; which window is
-//                                          the target, whether it may be one, and who gets the drop
-//                                          are this file's — the same division M9 made for the
-//                                          stack (constraint 226)
-//
 // WHAT IS A FILE DESCRIPTION AND WHAT IS NOT. The OBJECT is: `F_DATA`, so `close(2)`, `dup(2)`,
 // spawn inheritance and reap teardown already release it and a process holds only an integer
 // (constraint 15). The CLIPBOARD SLOT and the DRAG SESSION are not — they are one each, kernel-wide,
@@ -72,28 +50,6 @@ export function setDropReaches(on) {
 
 /**
  * THE WORDS A DRAG IMAGE SHOWS, derived from an object's own `DOBJ_PATHS` payload.
- *
- * IT IS DERIVED HERE AND NOWHERE ELSE, and that is the division rather than a convenience. The
- * payload is kernel-owned and reached by fd (constraints 240, 241), so the page — which is not a
- * process and holds no fd — has no route to it at all; and a page that named the file itself would
- * be deciding what a gesture carries, which is what constraint 226 forbids. The kernel already
- * reads a payload to validate `DL_BLIT` with `decodeBitmap`, so reading one here adds no capability
- * to anything. `src/wm/winhost.mjs` draws the string and supplies no name of its own — a fallback
- * there would be the page inventing a fact about a payload it cannot see.
- *
- * AN OBJECT WITH NO PATH LIST HAS NO NAME, and the answer is the empty string rather than a format
- * word. `"paths"` or `"text"` following the cursor is a claim about an ENCODING and not about what
- * the reader picked up. The page keeps drawing its chip, so the gesture still shows it is live
- * while claiming no name.
- *
- * IT IS TOTAL OVER A LIST BECAUSE THE PAYLOAD IS ONE. `DOBJ_PATHS` is NUL-separated with no
- * trailing NUL (`src/abi.mjs`), and `src/bin/files.mjs` publishes several paths that way for a
- * copy — so a second path is a shape of the payload and not a case invented for a caller that does
- * not exist. `+N more` and not a bare count: a reader dragging two files is shown the one they
- * pressed, which is the row their eye is on.
- *
- * `basename` is `src/fs/vfs.mjs`' — the one definition of a path's last component on this side of
- * the boundary, and pure, so importing it keeps this file's reach unchanged.
  */
 export function dragLabel(bytes) {
   if (!bytes || bytes.length === 0) return "";
@@ -134,8 +90,6 @@ export class DataObj {
       pid: this.pid,
       offer: this.offer,
       formats: fmtsOf(this.offer),
-      // The format NAMES beside the ids: a reader of `/proc/dataobj` must not have to go to the
-      // table to learn what format 3 is.
       names: fmtsOf(this.offer).map(fmtName),
       // What is actually SET, which is not the offer: an object mid-write offers more than it has.
       set: [...this.payload.keys()].sort((a, b) => a - b),
@@ -150,11 +104,6 @@ export class DataObj {
 
 /**
  * The object table, the one clipboard slot and the one drag session.
- *
- * EVERY RULE HERE IS A FUNCTION OF THE TABLE except the four that post, which is deliberate for the
- * reason `WinMgr`'s walk is: the lifetime arithmetic — who holds a reference, when the budget comes
- * back, what a drop does to a queue that is full — is the part most likely to be got wrong, so it is
- * host-testable without a browser (`bench/m10-data/probe.mjs`).
  */
 export class DataMgr {
   constructor() {
@@ -291,11 +240,6 @@ export class DataMgr {
   /**
    * Read one format, from `offset`. `{bytes, total}` or a negative errno.
    *
-   * `fetch` AND NOT `get`, because `get(id)` above is the table lookup every manager in this kernel
-   * has — and two methods of one name in a class body is the LATER one silently replacing the
-   * first. It was written that way for an hour: the lookup disappeared, and the first symptom was a
-   * TypeError inside a check about something else.
-   *
    * THE WINDOW IS THE CALLER'S, NOT THE OBJECT'S: a payload may be larger than one byte region, so
    * `total` travels beside the chunk and the libos loops — which is `write(2)`'s short-count
    * contract read the other way (docs/ABI.md decision 4).
@@ -316,8 +260,6 @@ export class DataMgr {
       return -ENOTSUP;
     }
     const held = obj.payload.get(f);
-    // OFFERED AND NOT YET WRITTEN IS -ENOENT. A different fact from -ENOTSUP: this one may become
-    // readable, and that one never will.
     if (!held) {
       obj.stats.refused += 1;
       return -ENOENT;
@@ -502,9 +444,6 @@ export class DataMgr {
       target.push({ type: WEV_DRAG_ENTER, a: x | 0, b: y | 0, c: this.drag.obj.offer });
       this.stats.enters += 1;
     }
-    /* THE PAGE RENDERS THE TARGET IT IS HANDED, for the reason it renders the stack it is handed:
-     * it hit-tested, but the kernel is the side that knows a window is blocked, so a highlight the
-     * page decided for itself would promise a drop that will not happen (constraint 226). */
     K.post({ t: "win-drag-target", win: id });
     return id;
   }
@@ -530,8 +469,6 @@ export class DataMgr {
       if (queued) {
         const old = this.pending.get(target.id);
         if (old) {
-          // NEWEST WINS, and the old one's reference goes with it: a target that ignores its drops
-          // must not be able to make the kernel hold payloads for ever.
           this.stats.pendingReplaced += 1;
           this.release(old);
         }
@@ -568,20 +505,6 @@ export class DataMgr {
    * indistinguishable from a drag out of another window, which is the whole reason it is shaped
    * this way. `src/bin/files.mjs` needed no change to receive it.
    *
-   * THERE IS NO SESSION, AND THAT IS NOT AN OVERSIGHT. `beginDrag` gates on a button the kernel saw
-   * go down (constraint 244), because a PROCESS that could start a drag unprompted would hold the
-   * one session for ever. Neither half of that applies here: the gesture is the browser's own
-   * `drop` event, no process is claiming anything, and nothing is held open — the object is
-   * delivered and pending in one call, so there is no session for a missing pointerup to strand.
-   * What the page supplies is BYTES; the object, the offer and the record are built here, so the
-   * rule `WinMgr.feed` enforces — a page may not post a `WEV_DROP` naming an offer no object
-   * carries — is kept rather than bypassed (constraint 243).
-   *
-   * THE CREATOR'S REFERENCE BECOMES THE PENDING ONE. `create` starts an object at one reference and
-   * no fd is ever made here, so that one reference is handed straight to `pending` and `openFrom`
-   * hands it on to the opener. A retain/release pair around a hand-off is two chances to get the
-   * count wrong, which is `openFrom`'s own note.
-   *
    * `pid` IS 0 — the kernel's own. Not cosmetic: `create` bounds objects per pid, so a reader
    * holding down a drop gesture is bounded by `DOBJ_CAP` exactly as a program is, and
    * `/proc/dataobj` can say whose object is holding the budget.
@@ -608,9 +531,6 @@ export class DataMgr {
     this.seal(obj);
     const queued = target.push({ type: WEV_DROP, a: x | 0, b: y | 0, c: obj.offer });
     if (!queued) {
-      /* A TARGET WHOSE QUEUE IS FULL DROPS ITS NEWEST EVENT, which would be this drop — so the
-       * object is released rather than left pending for a collection that can never happen
-       * (constraint 245). The reader is told nothing landed, which is the honest answer. */
       this.stats.dropsLost += 1;
       this.release(obj);
       return -EBUSY;
@@ -643,11 +563,6 @@ export class DataMgr {
 
   /**
    * End the session: tell the source, release the session's reference, post the end.
-   *
-   * THE SOURCE MAY BE GONE AND THAT IS NOT AN ERROR. A source window destroyed mid-drag is exactly
-   * the case the review asked for — "the payload must be kernel-owned so a drag survives the source
-   * process entering DYING mid-drag" — so the drop above has already happened and the only thing
-   * lost is the notification nobody is left to read.
    */
   #endDrag(effect, targetId, why) {
     const session = this.drag;
@@ -698,10 +613,6 @@ export class DataMgr {
       const obj = this.pending.get(win.id);
       if (!obj) return -ENOENT;
       this.pending.delete(win.id);
-      /* THE PENDING REFERENCE BECOMES THE OPENER'S, so nothing is retained and nothing released:
-       * the map held one reference, the fd will hold it, and a retain/release pair around a
-       * hand-off is two chances to get the count wrong. `calls.mjs` releases it if the fd cannot
-       * be made, which is the same contract as the clipboard arm above. */
       obj.stats.opens += 1;
       return obj;
     }

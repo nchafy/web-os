@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Render the mockups in headless Chrome, screenshot them, and fail loudly on a JS error.
 
-A mockup with a broken script is worse than no mockup, so this asserts the page actually
-rendered: it counts innerText and collects console errors and uncaught exceptions, and exits
-non-zero if any page produced one.
+A page counts as rendered only at over 600 innerText chars with no collected error, so a
+mockup whose script threw exits non-zero rather than shipping a blank screenshot.
 """
 import base64, json, os, pathlib, subprocess, sys, time, urllib.request
 
@@ -65,7 +64,6 @@ try:
     for name, url, extra in PAGES:
         send("Page.navigate", {"url": f"http://127.0.0.1:{PORT}/{url}"})
         time.sleep(2.0)
-        # install an error collector after load, then re-trigger by interacting
         ev("window.__errs=[];addEventListener('error',e=>window.__errs.push(String(e.message)));"
            "addEventListener('unhandledrejection',e=>window.__errs.push(String(e.reason)))")
         if extra:

@@ -5,24 +5,8 @@
 // defect — `src/bin/editor.mjs` was a TRANSCRIPT and not a document — and this probe asserts the
 // three readings that defect had, one clause each, against the program that ships.
 //
-// IT IMPORTS `src/bin/editor.mjs` ITSELF, through `bench/m20-verbs/loader.mjs`'s resolve hook. Not
-// a copy, not a rewritten import: `EDITOR_METRICS` is the editor's own edit model and its own
-// geometry, so a clause here asserts the rule the reader meets. A probe that re-spelled
-// `deleteBack` would be a second definition of Backspace, and the second definition is the one
-// that is wrong (`CLAUDE.md`: a double MUST NOT be gentler than the thing it stands for).
-//
-// WHAT IT CANNOT REACH, SAID HERE RATHER THAN IMPLIED. There is no kernel, no window and no
-// surface under plain Node, so nothing below asserts a `DL_TEXT` op, a `DL_CLIP`, a wheel record
-// or a save. Those are `www/m29.html`'s and `scripts/check.py --only m29`'s — driven with real
-// input, which is the only thing that can say a reader's gesture arrives. What is here is the
-// ARITHMETIC, which is where the defect was.
-//
 //   node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m29-editor/probe.mjs
 //   node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m29-editor/probe.mjs --control
-//
-// `--control` IS FIVE MUTATIONS OF THE MODEL, each scored on which clauses move. A clause set that
-// no mutation can turn is a clause set asserting a constant (`CLAUDE.md`: inversion alone does not
-// prove a check is coupled to its subject).
 
 import { EDITOR_METRICS as M } from "/src/bin/editor.mjs";
 
@@ -51,8 +35,6 @@ const state = (text, cy, cx) => {
   return { lines: doc.lines, cy: at.cy, cx: at.cx, eol: doc.eol };
 };
 const textOf = (st) => M.joinDoc(st.lines, st.eol || "\n");
-
-/* ---- 1. THE THREE SYMPTOMS, ONE CLAUSE EACH ------------------------------------------------- */
 
 /* "i can't edit the existing text. i can only append." The test is an insert in the MIDDLE of an
  * existing line, and the clause asserts the WHOLE document — a clause on the caret alone would
@@ -107,10 +89,6 @@ const textOf = (st) => M.joinDoc(st.lines, st.eol || "\n");
     M.scrollMax(3, box.h), 0);
 }
 
-/* ---- 2. BACKSPACE AT THE CARET, WHICH IS THE OWNER'S FIRST SENTENCE INVERTED ----------------- */
-
-/* THE CHARACTER BEFORE THE CARET AND NOT THE LAST ONE IN THE FILE. The old program erased with
- * `\b` space `\b` off the end of a transcript, so this is the clause that would have been red. */
 {
   const got = M.deleteBack(state("abcdef\ntail", 0, 3));
   clause("backspace-at-caret", "Backspace removes the character before the caret",
@@ -133,7 +111,6 @@ const textOf = (st) => M.joinDoc(st.lines, st.eol || "\n");
     { text: M.joinDoc(got.lines, "\n"), changed: got.changed }, { text: "abc", changed: false });
 }
 
-/* DELETE IS BACKSPACE SEEN FROM THE OTHER SIDE, and both of its cases are separate clauses. */
 {
   const mid = M.deleteForward(state("abcdef", 0, 2));
   const join = M.deleteForward(state("one\ntwo", 0, 3));
@@ -145,15 +122,12 @@ const textOf = (st) => M.joinDoc(st.lines, st.eol || "\n");
     { mid: "abdef", join: "onetwo", endText: "one", endChanged: false });
 }
 
-/* ENTER SPLITS THE LINE AND THE CARET GOES TO COLUMN 0 OF THE NEW ONE. */
 {
   const got = M.splitLine(state("hello world", 0, 5));
   clause("enter-splits", "Enter splits the line at the caret and lands at column 0 below",
     { text: M.joinDoc(got.lines, "\n"), cy: got.cy, cx: got.cx },
     { text: "hello\n world", cy: 1, cx: 0 });
 }
-
-/* ---- 3. THE DECLARED INVERSES, WHICH IS WHAT A CLICK RESTS ON -------------------------------- */
 
 /* `lineAtY` IS `yOfLine`'S INVERSE, AT EVERY LINE AND AT EVERY SCROLL — swept rather than sampled,
  * because a hit test that is right at scroll 0 and off by one at scroll 7 is the defect that is
@@ -171,8 +145,6 @@ const textOf = (st) => M.joinDoc(st.lines, st.eol || "\n");
     { checked: 2600, wrong: 0, first: null });
 }
 
-/* AND IT ANSWERS THE WHOLE BAND OF A LINE AND NOT ONLY ITS TOP, which is what a click anywhere
- * inside a line needs. */
 {
   const box = M.viewBox(520, 340);
   const scroll = 11;
@@ -211,16 +183,12 @@ const textOf = (st) => M.joinDoc(st.lines, st.eol || "\n");
     { checked: 47, wrong: 0, first: null });
 }
 
-/* AND A TAB REALLY IS WIDER THAN ONE CELL, which is what makes the clause above about tabs rather
- * than about a function that treats every character alike. */
 {
   clause("tab-expands", "a tab expands to the next stop and is drawn as what the caret counts",
     { indent: M.visColOf("\tx", 1), midline: M.visColOf("ab\tx", 3),
       drawn: M.expand("ab\tx"), width: M.TAB_W },
     { indent: 8, midline: 8, drawn: "ab      x", width: 8 });
 }
-
-/* ---- 4. THE ROUND TRIP, WHICH IS A READER'S FILE NOT BEING REWRITTEN ------------------------- */
 
 /* `joinDoc(splitDoc(t))` IS `t` FOR EITHER TERMINATOR. A CRLF file normalised to LF on save is
  * every line of a reader's file changed by a program they asked to edit one character of — and the
@@ -237,13 +205,10 @@ const textOf = (st) => M.joinDoc(st.lines, st.eol || "\n");
   clause("round-trip", "a document splits and joins back to the bytes it came from, LF or CRLF",
     { checked: samples.length, wrong }, { checked: 10, wrong: [] });
 }
-/* AND THE TRAILING TERMINATOR LEAVES AN EMPTY LAST LINE TO PUT A CARET ON. */
 {
   clause("trailing-line", "a file ending in a newline has an empty last line",
     M.splitDoc("a\nb\n").lines, ["a", "b", ""]);
 }
-
-/* ---- 5. THE CARET IS KEPT VISIBLE, WHICH IS THE SCROLL FOLLOWING THE KEYBOARD ---------------- */
 
 /* THE ARITHMETIC `ensureVisible` IS, RESTATED HERE AS THE ONE THING THIS PROBE CANNOT IMPORT —
  * `ensureVisible` closes over the live caret and the live window, so it is inside `run`. What is
@@ -272,8 +237,6 @@ const textOf = (st) => M.joinDoc(st.lines, st.eol || "\n");
     { checked: n * 4, outside: outside.length, first: outside[0] || null },
     { checked: 1600, outside: 0, first: null });
 }
-
-/* ---- 6. THE TWO SCROLL BARS ------------------------------------------------------------------ */
 
 /* THE RESERVED GUTTERS ARE IN THE VIEWPORT'S OWN ARITHMETIC, which is what makes the bars free of
  * the feedback loop `BAR_W`'s block describes: the decision is not a decision. */
@@ -443,8 +406,6 @@ const textOf = (st) => M.joinDoc(st.lines, st.eol || "\n");
   clause("widest-line", "and deleting the longest line shrinks it",
     M.widestVisCol(["ab", "abc"]), 3);
 }
-
-/* ---- the controls --------------------------------------------------------------------------- */
 
 /**
  * FIVE MUTATIONS, EACH NAMING THE CLAUSES IT MUST MOVE.

@@ -4,28 +4,6 @@
     python3 bench/m11-glass/probe.py            # headless, which is what the suite runs
     python3 bench/m11-glass/probe.py --headed   # the engine gap-04 measured Aero in
 
-Two questions, both of which decide code that would otherwise be written on an assumption.
-
-**1. Does `backdrop-filter: blur()` actually blur in the Chrome the suite drives?**
-`scripts/check.py` runs `--headless=new`. If the blur is a no-op there, M11's pixel proof cannot
-live in the suite at all and has to be a headed bench — and nobody has measured which. gap-04's
-Aero numbers were taken in a HEADED window at 120 Hz, so the question is open by construction.
-
-**2. Is a frame-only ring cheaper, measured in the unit constraint 49 requires?**
-`backdrop-filter` filters the element's BORDER BOX. So one glass node with an opaque client child
-pays the whole window and "frame-only glass is ~11x cheaper" (`docs/DECISIONS.md` D13) is false of
-that geometry; only four separately-filtered strips make the filtered area the ring
-(`docs/designs/REVIEW-FINDINGS.md` §3). This prints both areas so D13 rests on an arithmetic a
-reader can check rather than on the phrase "frame-only".
-
-**And the control that matters is not the one the plan named.** `PLAN.md` §5 gives M11's negative
-control as `backdrop-filter: none`. REVIEW-FINDINGS §8 measured that `none` also removes the
-isolated group the additive layers blend into, shifting the pixel by (31,46,71) for a reason that
-has nothing to do with blurring — so it would pass against a system with no blur. `blur(0px)` keeps
-the isolation and changes only the blur. This probe samples BOTH, so the choice is a measurement.
-
-ABORTS rather than reporting a number from a non-isolated context, which `CLAUDE.md` requires of
-every harness here.
 """
 from __future__ import annotations
 
@@ -44,9 +22,6 @@ sys.path.insert(0, str(REPO / "scripts"))
 
 import cdp          # noqa: E402  the project's one CDP driver
 import serve        # noqa: E402  the project's one static server
-# The project's one PNG reader, and the one seam sampler. `scripts/check.py` imports the same
-# three functions, so the suite's assertion and the bench that chose its threshold are the same
-# arithmetic rather than two copies of it.
 from png import Image, band_profile, transition  # noqa: E402
 
 DOC = "/bench/m11-glass/page.html"
@@ -87,7 +62,6 @@ def main(argv: list[str]) -> int:
             page.emulate_device(width=1000, height=1250, scale_factor=args.dpr, mobile=False)
             page.navigate(url, timeout=60)
             # The isolation gate, before any number is taken. A bench that reports a figure from a
-            # non-isolated context is the worst outcome available (CLAUDE.md).
             isolated = page.evaluate("Boolean(globalThis.crossOriginIsolated)")
             deadline = time.time() + 30
             state = ""
@@ -165,7 +139,6 @@ def main(argv: list[str]) -> int:
         # Q1. A ramp spread across the run is a blur; a step concentrated in one jump is not.
         "blurReachesTheCompositor":
             out["blur9"]["concentration"] < 0.5 and out["bare"]["concentration"] > 0.8,
-        # Q1b. Which control actually discriminates. Both are printed; neither is assumed.
         "blur0IsAStep": out["blur0"]["concentration"] > 0.5,
         "nofilterIsAStep": out["nofilter"]["concentration"] > 0.5,
         "severedIsAStep": out["severed"]["concentration"] > 0.5,

@@ -1,9 +1,4 @@
 """Does a blob module's absolute-URL import hit the worker's EXISTING module map?
-
-The worker script (served over HTTP, like src/libos/process.mjs) statically imports
-/src/abi.mjs. It then dynamically imports a blob whose abi specifier was rewritten to the
-absolute URL of the same module. If the module map dedupes, /src/abi.mjs is fetched once per
-worker and the two bindings are the same object.
 """
 import json, sys, time, collections, http.server, threading
 from pathlib import Path

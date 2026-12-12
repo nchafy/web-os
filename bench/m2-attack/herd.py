@@ -1,8 +1,5 @@
 """Isolate the thundering herd: 16 module workers importing the same program at once.
 
-The worker script is served over HTTP (synthetic path) so its base URL is hierarchical and a
-'/bench/...' specifier resolves exactly as it does in src/libos/process.mjs.
-
 Variants:
   http      16 workers each `await import('/bench/syscall-contention/loop.mjs')`
   blobhttp  one blob of the source with the abi specifier rewritten to an absolute HTTP URL

@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
 """judge7.py <json ...> — the per-attack verdict fields, and every loss-shaped field at any depth.
-
-The attacks do not share one convention: some return `ok` as "the system behaved correctly" and
-some return `ok: false` unconditionally so the page prints their evidence. So this prints BOTH the
-proof-level ok and the booleans the attack itself computed, and separately every field whose NAME
-says something about a loss, wherever it sits.
 """
 import json
 import re

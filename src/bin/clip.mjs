@@ -3,19 +3,12 @@
 // The contract this program is written against is in src/bin/true.mjs.
 //
 //   clip copy FILE...     publish a data object. A PATH LIST always, and the file's own format too
-//                         when there is exactly one file — so `clip copy /usr/share/logo.png`
-//                         offers both "that file" and "those bytes, as a PNG"
+//                         when there is exactly one file
 //   clip copy -           the bytes on stdin, as TEXT. `echo hi | clip copy -`
 //   clip paste [-f FMT]   write one format's bytes to stdout
 //   clip list             what the clipboard offers, and how big each one is
 //
-// WHY A PATH LIST AND THE BYTES BOTH. This is Windows' own answer and the reason is a receiver that
-// cannot read either one: a file manager wants the PATH (to move the file), an image view wants the
-// BYTES (it may not be able to open the path at all), and neither should have to ask the other what
-// it meant. One object, two formats, and the receiver picks (constraint 240).
-//
-// AND WHY THE FILE'S FORMAT ONLY FOR ONE FILE: two files of two formats cannot both be "the PNG in
-// this object". A format is a slot and not a list.
+// One object, two formats, and the receiver picks (constraint 240).
 
 import {
   DOBJ_TEXT, DOBJ_PATHS, DOBJ_PNG, DOBJ_BITMAP, DOBJ_WHERE_CLIPBOARD,
@@ -24,9 +17,6 @@ import {
 
 const NAME = "clip";
 
-/** A format NAME to its id, which is the inverse of `fmtName` for the one place a person types
- *  one. Derived from the table rather than written again: `-f png` must name format 3 for as long
- *  as `fmtName(3)` is "png". */
 const BY_NAME = Object.fromEntries(
   [DOBJ_TEXT, DOBJ_PATHS, DOBJ_PNG, DOBJ_BITMAP].map((f) => [fmtName(f), f]),
 );
@@ -55,7 +45,6 @@ function copy(env, files) {
   }
   const account = { program: NAME, verb: "copy", formats: [], bytes: 0, paths: [] };
 
-  // STDIN AS TEXT, which is what makes the clipboard reachable from a pipeline at all.
   if (files.length === 1 && files[0] === "-") {
     const text = env.std.slurp(env, 0);
     if (typeof text === "number") {
@@ -97,10 +86,6 @@ function copy(env, files) {
     /* WRITE WHAT THE KERNEL GRANTED, NOT WHAT WAS ASKED FOR. `dataobj_create` returns the offer it
      * settled on and it may be narrower than the request — a control can force TEXT alone — so
      * a program that wrote from its own list would be refused -ENOTSUP for a format it never held.
-     *
-     * AND IT NEVER SUBSTITUTES. If the only granted format is one this file has no content for,
-     * NOTHING is published and the exit code says so: writing the path as TEXT because TEXT is
-     * what was granted is precisely the "silently paste a path" this milestone exists to prevent
      * (constraint 247). */
     const granted = fmtsOf(made.offer);
     account.granted = granted.map(fmtName);
@@ -115,8 +100,6 @@ function copy(env, files) {
       written.push(DOBJ_PATHS);
     }
     if (own && granted.includes(own)) {
-      // `env.std.readFileBytes`, AND NOT A COPY OF THE OPEN-SLURP-CLOSE
-      // loop, and `imgview -f` needed the same three lines. One definition, in the library.
       const body = env.std.readFileBytes(env, files[0]);
       if (typeof body === "number") {
         return { exit: env.std.complainErrno(env, NAME, files[0], body), program: NAME };
@@ -183,8 +166,6 @@ function paste(env, want) {
         format: fmtName(format), offered: offered.map(fmtName),
       };
     }
-    // PATHS ARE NUL-SEPARATED IN THE OBJECT AND NEWLINE-SEPARATED ON A TERMINAL: the encoding is
-    // the object's and the rendering is this program's.
     const bytes = format === DOBJ_PATHS
       ? env.std.bytes(`${env.std.text(got).split("\0").join("\n")}\n`)
       : got;

@@ -1,20 +1,5 @@
 #!/usr/bin/env python3
 """Round 15: the slack-region revert, minimised and then moved across processes.
-
-Round 14's `slackrevert` showed the CAS's version stamp `(gen, end)` cannot see an in-place write
-into [published size, row.end) — the region an uncommitted append opens. These narrow it:
-
-  slack2fd    TWO descriptions, which is the minimum. The appender is also the victim: append a
-              record, stage elsewhere, then patch the record's first bytes and fsync. The patch
-              reverts to the pre-patch bytes.
-
-  slackwiden  THE ANTI-VACUITY CONTROL. The same ordering, except the victim's write extends ONE
-              byte PAST `row.end`, so the stamp does move and the CAS must fire. If this loses
-              bytes too, the finding is not about the slack; if it keeps them, the boundary is
-              exactly where `moved()` can see.
-
-  slack2p     the same ordering with three PROCESSES, so the result cannot be an artifact of one
-              process's fd table or of three fds in one description table.
 """
 import pathlib
 import sys

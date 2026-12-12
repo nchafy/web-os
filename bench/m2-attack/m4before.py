@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
 """M4's BEFORE, as a mutation of the fixed tree.
-
-A dirty description used to answer `fstat` and `SEEK_END` from its staged generation's own length —
-that is, from the log replayed onto the base the COPY was taken from — rather than onto the base the
-file is on now. This reverts exactly that and nothing else, so the `cas m4` clause's before/after is
-one variable.
-
-It is also that clause's negative control: if the clause passes with this applied, it is not coupled
-to its subject.
 """
 import pathlib
 import sys

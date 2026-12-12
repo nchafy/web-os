@@ -42,8 +42,6 @@ from serve import Handler  # noqa: E402
 HERE = Path(__file__).resolve().parent
 BARS = json.loads((HERE / "bars.json").read_text(encoding="utf-8"))
 
-#: The measurement names its own origin, and the repo's figures were taken on a DIFFERENT patch
-#: build, so every number printed here carries that sentence.
 PROVENANCE = (
     "docs/CONSTRAINTS.md's figures were taken on Chrome 157.0.8103.38; this run names its own "
     "build below. A different patch build is a different measurement."
@@ -99,7 +97,6 @@ def chrome_full_version(page) -> str:
     return match.group(1) if match else (product or "unknown")
 
 
-# --------------------------------------------------------------------------- quiescence
 
 
 def target_census(page) -> dict[str, int]:
@@ -135,7 +132,6 @@ def quiescence(page) -> dict:
     }
 
 
-# --------------------------------------------------------------------------- driving one cell
 
 
 def drive(page, url: str, *, timeout: float) -> dict:
@@ -224,7 +220,6 @@ def run_cell(args, serving: Serving, n: int, *, depth: bool, shared) -> dict:
     return m0
 
 
-# --------------------------------------------------------------------------- the kernel lint
 
 
 ATOMICS_WAIT = "Atomics.wait"
@@ -235,8 +230,6 @@ def _strip_comments(src: str) -> str:
 
     It fired on prose twice — `src/kernel/io-worker.mjs` and `src/kernel/kernel.mjs` both explain
     in a comment why a PROCESS parks, which is the opposite of the kernel parking. A lint that
-    cannot tell code from prose teaches people to delete the prose, and the comment it objected to
-    carries the argument for why a zero-copy write out of a parked process's SAB is safe.
     """
     out = re.sub(r"/\*.*?\*/", "", src, flags=re.S)
     return re.sub(r"^\s*//.*$|(?<=\s)//.*$", "", out, flags=re.M)
@@ -268,7 +261,6 @@ def kernel_never_parks() -> tuple[bool, str]:
     return ok, detail
 
 
-# --------------------------------------------------------------------------- printing
 
 
 #: Quiescence is asserted inside this browser only (CDP `Target.getTargets`), so load from any
@@ -512,9 +504,6 @@ def print_cells(cells: list[dict], m0: dict) -> None:
         print(f"         one named getpid round trip per process: returned "
               f"{c['firstGetpid']} for pids {c['pids']} -> "
               f"{'right pid' if c['firstGetpidOk'] else 'WRONG PID'}")
-        # Three sources for one fact, and the third is the only one outside the kernel: the pid
-        # the kernel's table holds, the pid its getpid answered, and the pid the PROCESS was
-        # handed at spawn and reports from userland.
         env_pids = c.get("envPids") or []
         print(f"         self-reported pid (env.pid, what a program reads): {env_pids} -> "
               f"{'agrees with the kernel' if env_pids == c['pids'] else 'DISAGREES WITH THE KERNEL'}"
@@ -631,16 +620,10 @@ def print_liveness(m0: dict) -> None:
               "kernel was gone, so the word was never written")
 
 
-# --------------------------------------------------------------------- across runs, pure
 
 
 def worst_rank(cell: dict) -> tuple[int, float]:
     """The sort key for "the worst run at the bar's N". ACCEPT is asserted on the maximum of this.
-
-    An UNPRINTABLE p99 ranks ABOVE every number. The version this replaces read
-    `cell["p99"]["us"] or 0`, which scored an unmeasurable cell as 0 µs — the best possible run —
-    so a run that failed to measure was silently superseded by any run that did, and the
-    across-runs line could report a verdict off a run with no figure in it.
     """
     us = cell["p99"]["us"]
     return (1, 0.0) if us is None else (0, us)
@@ -662,7 +645,6 @@ def across_runs_line(bar_cells: list[dict], runs: int, bar_n: int) -> str:
             f"{worst['verdict']} — {worst['why']}")
 
 
-# --------------------------------------------------------------------------- main
 
 
 def main(argv: list[str] | None = None) -> int:

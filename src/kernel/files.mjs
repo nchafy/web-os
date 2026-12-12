@@ -114,7 +114,6 @@ registerKind(F_SYNTH, {
     if (from >= d.bytes.length) return 0;        // EOF
     const n = Math.min(length, d.bytes.length - from);
     p.bytes.set(d.bytes.subarray(from, from + n), dstOff);
-    // A pread must not move the cursor, which is why `at` travels as an argument.
     if (at === undefined) d.pos = from + n;
     return n;
   },
@@ -274,7 +273,6 @@ registerKind(F_WIN, {
   },
   close(d) {
     d.win.close();
-    // WINS is injected, not imported: files.mjs is imported by the kernel that owns the manager.
     if (!WINS) return 0;
     if (d.win.opens <= 0) WINS.destroyTree(d.win.id);
     // THE SWEEP IS HERE AS WELL AS IN `destroyTree`, because the two events can arrive in either
@@ -294,13 +292,6 @@ export function installData(mgr) {
 
 /**
  * F_DATA: a typed data object as a file description (`src/kernel/dataobj.mjs`).
- *
- * `read` AND `write` ARE -EINVAL, AND THAT IS THE DESIGN. An untyped read of a typed object is the
- * exact defect this milestone removes — `clipboard_read` returning bytes with no format tag left a
- * receiver unable to tell a pasted PNG from pasted UTF-8 (constraint 240) — so the bytes are
- * reached by `dataobj_get(fd, format)` and this row refuses rather than picking a format for the
- * caller. -EINVAL and not -ENOSYS: the fd is fine, the operation is wrong for it, which is what
- * `winOf` answers for the same shape of mistake.
  *
  * `close` RELEASES ONE REFERENCE, which is the whole reason an object is an fd: `terminate()` runs
  * no cleanup, so a process's payloads come back through the fd table's own teardown sweep and a

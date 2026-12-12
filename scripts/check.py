@@ -1,50 +1,6 @@
 #!/usr/bin/env python3
 """The check harness. One entry point, one registry, one definition of inversion.
 
-A harness nobody has seen fail is a harness nobody has checked (docs/CONSTRAINTS.md
-constraint 39). Every row below is a way this harness could report a clean tree while
-measuring nothing, paired with the thing that detects it and the exit code it produces.
-If you add a mechanism, add its row. If you delete a row, you are claiming the failure
-mode is impossible.
-
-| failure mode                                        | detector                                          | exit |
-|---|---|---|
-| nothing listening                                   | serve() binds in-process; there is no port to miss | 3   |
-| a stale copy of www/, or a wrong --root             | matches_disk byte-compares against CANONICAL       | 1   |
-| server serving an empty root (200 + dir listing,    | serve()'s document preflight maps "/" to           | 3   |
-|   so "got 200" proves nothing)                      |   root/index.html and byte-compares                |     |
-| a check pointed at a document this tree does not    | the same preflight, over every document the        | 3   |
-|   have: a second root, a renamed page               |   phase's checks declare                           |     |
-| COOP/COEP absent, or a value isolating nothing      | serve() compares VALUES to ISOLATION_HEADERS       | 3   |
-| a --no-isolation server that still sends them       | the same assertion, inverted (gate N2)             | 3   |
-| no Chrome                                           | CDPError from cdp.find_chrome/_await_port          | 3   |
-| a half-built DOM read at load-event time            | Env.settle on a readiness predicate; no sleep      | 3   |
-| a navigate that was a no-op                         | Env.reload epoch stamp read back as None           | 3   |
-| a check precondition that never held                | Unmeasurable -> BROKEN, never PASS, never SKIP     | 3   |
-| a check body raising anything else                  | run_one catches Exception -> BROKEN, run continues | 3   |
-| a check that asserted nothing                       | min_expectations, and PASS with count 0 -> BROKEN  | 3   |
-| min_expectations lowered to match deleted asserts   | the committed floor in scripts/check_floors.json   | 3   |
-| a label renamed, added or dropped in a check body   | run_one compares recorded labels to Check.labels   | 3   |
-| a control that scores only some of a check's labels | audit rule 14: failed + held must cover the        | 3   |
-|                                                     |   inventory, and `held` is derived from it          |     |
-| an in-page table that did not run                   | boot's row-name set asserted before any row value  | 1   |
-| console errors nobody looked at                     | per-check drain of all three CDP error events      | 1   |
-| a check written and never registered                | registry.audit rules 1, 2 and 7                    | 3   |
-| a MILESTONE shipped with no check at all (M15 did)  | audit rule 16, over MILESTONES.md's own status      | 3   |
-|                                                     |   table; the exemption needs a written reason       |     |
-| that rule certifying itself on a source edit        | audit takes its registry and milestone list as     | 4   |
-|                                                     |   arguments; --negative milestone-unchecked        |     |
-| a check nothing can invert                          | INVERT is mandatory; the opt-out needs a reason    | 3   |
-| invert_query used to point the inversion phase at   | audit rule 15: every key must already be in the    | 3   |
-|   a different page, flag or mode                    |   check's own document                             |     |
-| a control declared and never expected to fire       | audit ties Check.controls to CONTROLS[..].expects  | 3   |
-| a page that did not refuse once isolation was gone  | gate N3, per document, off the registry's own      | 1   |
-|                                                     |   refusal_expr - audit rule 12 requires one        |     |
-| a --prove-failure that proved nothing               | gates I1/I2/I4: every inversion must fire          | 4   |
-| a dead FAIL-to-exit-code path                       | gate I5: status() of the inverted phase is non-0   | 4   |
-| a control phase that passed over its own strays     | one sweep (_strays) feeds every gate               | 4   |
-| a negative control that ran and the check passed    | --negative compares outcome to the declared expect | 4   |
-
 scripts/serve.py owns the server and the one definition of COOP/COEP. scripts/cdp.py owns
 the only CDP driver. This file opens no socket of its own and writes no second driver.
 
@@ -186,12 +142,6 @@ ALLOWED_404 = ("/favicon.ico", PROBE_MISSING_PATH)
 #: would pre-forgive a genuine 404 — and `/www/shell.mjs` answers 404 under `www/` and 200 under
 #: the repository root, so it belongs in neither column of that rule unqualified.
 #:
-#: `www/index.html` imports `/www/shell.mjs` DYNAMICALLY so that this screen's own refusal does not
-#: depend on the shell's module graph resolving (www/index.html:222-227 says so where it is done),
-#: and `check_boot` serves `www/` — where both that path and the `/src/` tree the shell imports sit
-#: outside the root. The 404 is the measured consequence of that decision, and what `check_boot`
-#: asserts is that all ten preflight rows render anyway.
-#:
 #: SCOPING KEEPS THE RULE'S TEETH IN BOTH DIRECTIONS. Under `Root.WWW` the path must 404 or the
 #: allowance is reported dead; under `Root.REPO` it is not allowed at all, so a shell this suite
 #: could not fetch is still an unexpected non-200 there.
@@ -217,12 +167,6 @@ def _allowed_404(root: str = "") -> Tuple[str, ...]:
 SERVED_OK = (200, 206)
 
 
-# ======================================================================================
-# serve.py additions (§2). Hosted here only because this task's path allowlist forbade
-# editing scripts/serve.py; see the deviation note at the end of this file. ISOLATION_HEADERS
-# is imported, not restated, so the COOP/COEP pair still has exactly one definition
-# (scripts/serve.py:29-32), and Handler is subclassed rather than copied.
-# ======================================================================================
 
 
 class ServeError(RuntimeError):
@@ -476,12 +420,6 @@ def _assert_policy(serving: Serving, csp: bool) -> None:
             "remove what it claims to remove."
             % (PROCESS_REALM_SCRIPT, header), reason=Gate.WIRE_HEADERS)
 
-    # THE SAME FILE, ASKED FOR ANOTHER WAY, and this is here because an adversarial review found
-    # the server answering the two spellings differently: `GET /%2fsrc/libos/process.mjs` served a
-    # byte-identical `process.mjs` with NO policy, because the prefix test read the request's
-    # spelling instead of the file it resolves to. A process worker created from that URL had an
-    # unbounded module loader. The policy must follow the BYTES; one spelling here keeps the class
-    # closed rather than the instance.
     dodge = "/%2f" + PROCESS_REALM_SCRIPT.lstrip("/")
     try:
         with _harness_get(serving.base + dodge) as response:
@@ -556,9 +494,7 @@ def _assert_serving(serving: Serving, document: str = "/") -> None:
             reason=Gate.NOT_THIS_TREE)
 
 
-# ======================================================================================
 # Registry (§3)
-# ======================================================================================
 
 
 class Control:
@@ -581,10 +517,6 @@ class Control:
     #: its flush land and the staged bytes are discarded, which is the state a crash between the
     #: two steps leaves. fsck must then report corruption. Installed through the cfg.noCowOrder
     #: hook, which refuses unless the page asked for a bench boot (src/kernel/kernel.mjs).
-    #:
-    #: It DISCARDS the bytes rather than only skipping flush() because skipping the flush alone
-    #: changed nothing observable: an unflushed FileSystemSyncAccessHandle write is still visible
-    #: to a later read in the same agent, and with blobFlushes at 0 fsck still came back clean.
     NO_COW_ORDER = "no-cow-order"
     #: M2, stage 2, and the one that makes stage 1 worth reading. The journal's and the snapshot
     #: image's CRC checks are removed, so a torn tail is ACCEPTED. The torn-journal proof must
@@ -593,10 +525,6 @@ class Control:
     #: M3, proof 1's control. `/proc`'s pid listing is served from a cache taken on first read
     #: instead of regenerated, through the cfg.procCache hook (src/kernel/procfs.mjs), which the
     #: kernel refuses without a bench boot. A killed pid must then LINGER in the listing.
-    #:
-    #: It caches the LISTING ONLY, not the per-pid lookup, and that is deliberately narrow: the
-    #: listing is what `ls /proc` reads, so a cache there is the realistic mistake, and leaving
-    #: `stat` live shows which of the two routes the proof was actually testing.
     PROC_CACHE = "proc-cache"
     #: M3, proof 2's control. `/usr`'s manifest is pointed at an object that is not there, so the
     #: provider answers 404. The MOUNT must fail and say so; an empty `/usr` that mounted
@@ -703,10 +631,6 @@ class Control:
     #: removes the isolated group the `plus-lighter` layers blend into, so it moves the pixel by a
     #: measured (31,46,71) for a reason that has nothing to do with blurring. Both are registered
     #: because the comparison IS the finding.
-    #:
-    #: It is a STYLE override and touches no kernel code, which is what keeps it inside M11: the
-    #: frame's structure is what M7-M10 check, and a control that changed it would move labels in
-    #: four other milestones and prove nothing about the glass.
     NO_BLUR = "no-blur"
     #: `backdrop-filter: none` — the control `PLAN.md` §5 named for M11, kept so the record shows
     #: what it does and does not catch. It takes the filter away entirely, so the strips stop
@@ -768,14 +692,6 @@ class Control:
     #: nothing to draw — the desktop's icons, the start menu's programs and a jump list's commands
     #: are all one mechanism, and this is the world where that mechanism carries nothing.
     NO_ITEMS = "no-items"
-    #: M14's fifth WAS `no-icon-grid` AND M25 RETIRED IT. It flipped `snapToGrid` in the page-side
-    #: `IconView` through `setViewControls`, and that view is deleted: there is no hook, no page
-    #: parameter and nothing left to turn off. Retired rather than re-pointed, because the world it
-    #: built already has a control that reaches it through the PROGRAM — `arrange-holds-pixel` on
-    #: `check_m25`, which is `files --arrange-loose`: an arrangement holding the raw pixel of the
-    #: drop, constraint 284's defect through the program's own declared flag. Keeping a dead switch
-    #: alive would be a control over an unmodified world, which is the one thing a control may not
-    #: be (`docs/PRACTICES.md` P3).
     #: M15a. The taskbar's thumbnail flyout loses its grace period, so `pointerleave` on the
     #: button closes the panel at once — and the panel sits `TASKBAR_H + 6` px above the bar, so
     #: it closes in the gap the pointer has to cross. Constraint 295's defect, which a reader
@@ -886,28 +802,12 @@ class Control:
     #: edit a reader made on the first boot is then at `/home/nchafy.replaced` and the tree they
     #: come back to is a pristine copy - silent data loss presented as success, which is webxp's
     #: behaviour and the thing D40 had to be gated against.
-    #:
-    #: IT IS TWO PATCHES AND THE SECOND ONE IS NOT DECORATION, measured rather than argued.
-    #: Dropping the gate ALONE loses no data: the seed stages its copy under `SEED_STAGING` and
-    #: publishes it with ONE rename, and `VFS.rename` answers ENOTEMPTY onto a non-empty directory
-    #: (src/fs/vfs.mjs:663) - so an ungated second seed copies 39 files, fails the rename, rolls
-    #: back and leaves the reader's tree alone. The staging-and-rename design is a SECOND guard
-    #: nobody wrote it to be. A one-patch control would have turned only the two clauses that read
-    #: the report, and the clause that matters - "the edit survived" - would have been coupled to
-    #: nothing.
     RESEED_ALWAYS = "reseed-always"
     #: M19a's third: the seed MOVES the base instead of copying it. Having copied `/usr`, it
     #: removes the mountpoint directory the base sits on from the volume beneath - the plausible
     #: tidy-up once install media has been installed, and precisely the difference between a move
     #: and a copy. `/usr` still resolves through the mount table, so the base still reads and still
     #: refuses; what goes is constraint 238's rule, and `/usr/..` answers ENOENT again.
-    #:
-    #: WHY NOT A WRITABLE BASE, which is the world a reader would reach for first: it is not
-    #: expressible. `/usr` refuses at TWO independent layers - `mountReadOnly` at
-    #: src/kernel/calls.mjs:297 and `SynthFS`'s own `mutErrno` at src/kernel/synth.mjs:192 - and
-    #: the generated filesystem has no write path at all, so no patch makes a write to the base
-    #: land. That is recorded here because it is also why clause 3's byte and mode readings rest on
-    #: inversion: the world in which one tree answers to two names does not exist in this VFS.
     SEED_MOVES_BASE = "seed-moves-base"
     #: M20's first: `src/wm/winhost.mjs`'s `contextmenu` handler no longer calls `preventDefault`,
     #: so the browser's own menu is NOT refused. A `win_menu` still reaches the kernel and the
@@ -976,10 +876,6 @@ class Control:
     #: `hello` CANNOT run, and without a world in which the later clauses also cannot pass, that
     #: first clause is the only thing separating this check from one that would be green for a
     #: program shipped in `/usr/bin` all along.
-    #:
-    #: IT TARGETS THE PACKAGE'S OWN PATH AND NOT EVERY `pkg install` LINE. A blanket suppression
-    #: also swallowed the two REFUSAL clauses — which install a non-package and a missing file on
-    #: purpose — and the bench's own gate reported "CONTROL TOO WIDE".
     NO_INSTALL = "no-install"
     NO_PAYLOADS = "no-payloads"
     #: M23's second: `m23blit --no-refusals` makes none of the six bad calls, which is what says the
@@ -1019,10 +915,6 @@ class Control:
     #: `new Map(parent.env)`. POSIX's contract broken, so a child's `export` edits the shell that
     #: started it — and, measured, a child's TEARDOWN then clears its parent's environment too,
     #: because `slot.env.clear()` is clearing the one map both of them hold.
-    #:
-    #: CLAUSE 1 MUST STAY GREEN UNDER IT, which is the whole reason it is the right control: a share
-    #: still INHERITS, so "the child saw what its parent set" is not on its own evidence that the
-    #: design is right. Only the divergence clauses can say that, and this is what moves them.
     ENV_SHARED = "env-shared"
     #: M26's: `arrangeDrop` requires `dragged` again, and `dragged` is set only by a `startDrag`
     #: that PUBLISHED a data object — so moving an icon becomes conditional on the icon having bytes
@@ -1048,11 +940,6 @@ class Control:
     #: `--save-to-window-fd`'s precedent and `src/bin/files.mjs`'s `--no-drain`: the world lives
     #: inside the program, so a served fixture would be patching the thing the flag already names
     #: and a control nobody can re-run is a control nobody re-runs.
-    #:
-    #: `--append-only` IS THE ONE THAT COULD NOT BE REPLACED BY INVERSION. Every drawing clause here
-    #: reads the program's own status strip and its own drawn runs, and an assertion over those
-    #: inverts and fires whatever the program does with a character — so the only run that says
-    #: "the text changed WHERE THE CARET IS" is a run where it does not.
     APPEND_ONLY = "append-only"
     #: M29's second: the document opens with the caret on the LAST line and the viewport scrolled to
     #: it. The world is the OPENING POSITION and nothing else — every edit still lands at the caret
@@ -1069,6 +956,14 @@ class Control:
     #: control that looks live and is not, which is this program's own named defect. The DRAG still
     #: works under it, which is what scopes the world to the POSITION clauses.
     THUMB_AT_TOP = "thumb-at-top"
+    #: The landing page's capability worker, STOPPED, and its one reason DISCARDED — the world a
+    #: reader met in Firefox and reported as "3 required capabilities missing". Three capabilities
+    #: are probed inside one dedicated worker (www/index.html:166), so a worker that never ran
+    #: leaves all three UNMEASURED; the pre-fix failure paths resolved `{error: true}` and
+    #: `{timeout: true}`, discarding the reason, and each row then fell back to its own "this
+    #: capability is absent" string. ONE fault rendered as THREE MISSING capabilities, pointing a
+    #: reader at OPFS and Atomics when neither had been asked (constraint 348).
+    WORKER_UNMEASURED = "worker-unmeasured"
     ONCE = "once"
 
 
@@ -1163,6 +1058,7 @@ CONTROL_RUNS = {
     Control.LEAVES_ITS_TREE: ("leaves-its-tree",),
     Control.ARRANGE_NEEDS_BYTES: ("arrange-needs-bytes",),
     Control.STAGE_FREED_EARLY: ("stage-freed-early",),
+    Control.WORKER_UNMEASURED: ("worker-unmeasured",),
 }
 
 
@@ -1200,13 +1096,6 @@ class Check:
     #: before Chrome starts, and the key env.request() reads the document's own response back by.
     document: str
     #: Query parameters that override `document`'s for the --prove-failure INVERT phase only.
-    #:
-    #: WHAT IT IS FOR, because it could be a way to disarm the mode and must not be: the invert
-    #: phase asks one question — does every expectation this check records invert and fire — and
-    #: the answer does not depend on the size of the page's workload. m2's 10,000-file proof paid
-    #: 73 s of a 300 s page-level budget to answer it in the run that passed and TIMED OUT in the
-    #: run that did not, so the suite's own self-proof reported itself broken one run in two. A
-    #: gate that flakes is a gate that gets ignored.
     #:
     #: Audit rule 15 holds the line: every key here must already appear in `document`, so this can
     #: only re-point a parameter the page already reads and can never introduce a mode, a flag or
@@ -1479,9 +1368,7 @@ MILESTONE_FIXTURE_TABLE = """
 
 def audit(checks: Optional[Tuple[Check, ...]] = None,
           milestones: Optional[Tuple[str, ...]] = None) -> None:
-    """Raised at import. Rules 1, 2 and 7 are the holes the predecessor had: nothing there
-    asserted that a new `def check_*` reached the registry, so an unregistered check never ran
-    and the run printed "all checks passed".
+    """Raised at import. Rules 1, 2 and 7 assert that a new `def check_*` reached the registry.
 
     THE REGISTRY AND THE MILESTONE LIST ARE ARGUMENTS, and that is rule 16's whole design: a rule
     whose inputs are module globals can only be shown to refuse by editing the module, which is a
@@ -1703,9 +1590,7 @@ def audit(checks: Optional[Tuple[Check, ...]] = None,
             + "\n  - ".join(problems))
 
 
-# ======================================================================================
 # Env (§4)
-# ======================================================================================
 
 
 class Unmeasurable(RuntimeError):
@@ -1986,9 +1871,6 @@ class Env:
 
         Measured for www/index.html; a check whose readiness predicate IS its measurement - the
         m0 cell - waits for as long as the cell takes.
-
-        Once there is a kernel this reset becomes a kernel reboot plus an OPFS wipe. Re-measure
-        the cost at M2 and record the decision there rather than discovering it at M5.
         """
         self.page.evaluate("window.__epoch = %d" % next(self._epochs))
         self.page.navigate(self.base + self.document)
@@ -2006,9 +1888,7 @@ class Env:
         return time.monotonic() - start
 
 
-# ======================================================================================
 # Report (§8)
-# ======================================================================================
 
 
 class Outcome:
@@ -2246,9 +2126,7 @@ def _relative(path: pathlib.Path) -> str:
         return str(path)
 
 
-# ======================================================================================
 # Negative controls (§6)
-# ======================================================================================
 
 
 #: A declared outcome that is not an Outcome member: without the capability this control removes
@@ -2292,11 +2170,6 @@ class NegativeControl:
     #: `fixture` because the two roots are genuinely different trees — `fixture` is handed the
     #: `--root` tree, which is `www/`, and a file under `src/` is not in it — and because
     #: `phase_roots` resolves `Root.REPO` from this file, never from a flag (see `Root`).
-    #:
-    #: IT IS THE ONLY LEVER A PAGE THAT READS NO QUERY STRING LEAVES. `www/index.html` is the
-    #: product and parses no control parameter at all (it calls `applyControls({})`), so the
-    #: `query` route below cannot reach it and a world for it has to be built out of the bytes it
-    #: is served.
     repo_fixture: Optional[Callable[[pathlib.Path], pathlib.Path]] = None
     #: Query parameters merged into every check's document for this control's phase. The third
     #: way to build a broken world, beside the headers and the fixture: the subject is behind a
@@ -2434,6 +2307,27 @@ PREFLIGHT_ROWS = (
     ("worker can block", True),
 )
 
+#: The three rows the page can only get from INSIDE one dedicated worker — rows 8-10 above, named
+#: rather than sliced, because a position is not a fact about what they have in common.
+#:
+#: WHAT THEY HAVE IN COMMON IS THE WORKER, AND THAT IS THE WHOLE SUBJECT: `createSyncAccessHandle`
+#: exists nowhere else and `Atomics.wait` throws on this thread, so all three are measured by the
+#: ONE blob worker at www/index.html:166. They therefore cannot fail independently of each other —
+#: a worker that never started leaves all three UNMEASURED, and reporting that as three absent
+#: capabilities sends a reader to OPFS and to Atomics when neither was ever asked.
+#:
+#: A SUBSET OF `PREFLIGHT_ROWS`, ASSERTED AT IMPORT. The two are the harness's own expectation and
+#: are deliberately not read back from the page (see above), so a row renamed in www/index.html
+#: must fail loudly here rather than leave `check_landing`'s clause asserting a name that is on
+#: neither side.
+WORKER_PROBE_ROWS = ("worker is isolated", "OPFS sync handle", "worker can block")
+_unknown_worker_rows = sorted(set(WORKER_PROBE_ROWS) - {name for name, _ in PREFLIGHT_ROWS})
+if _unknown_worker_rows:
+    raise RegistryError(
+        "WORKER_PROBE_ROWS names %s, which PREFLIGHT_ROWS does not carry. One of the two was "
+        "renamed and the clause about one fault being named once would be about nothing"
+        % ", ".join(repr(name) for name in _unknown_worker_rows))
+
 #: state text -> the class the page paints it with (www/index.html:68-69 for the synchronous
 #: rows, :113-114 for the worker rows). The pairing is the assertion: a green MISSING, or a
 #: 'present' with no class, is a page telling the DOM one thing and the human reading it
@@ -2566,10 +2460,6 @@ def _perform_gesture(page, want: Dict[str, Any], *, held: bool) -> bool:
                 time.sleep(gap)
         return held
     if kind == "key":
-        # THE MODIFIERS GO THROUGH, and this branch dropped them until M18. Every MOUSE gesture
-        # above already read `modifiers`; a key did not, and `cdp.Page.press` had only `shift`. A
-        # dropped Alt turns Alt+Left into a bare Left, which `src/bin/files.mjs` ignores by
-        # design — so the world the page asked for silently became a different one.
         for _ in range(max(1, int(want.get("times") or 1))):
             page.press(str(want["key"]), shift=bool(want.get("shift")), modifiers=modifiers)
         return held
@@ -2908,12 +2798,6 @@ M2_LABELS = (
 #: a_n=8 on Chrome 157.0.8103.52 (`bench/fs-core/probe.py --files 8 --no-cow-order`):
 #: bytesOk 0 of 8, modesOk 8 of 8, fsck "8 blob(s) are SHORTER than the size the metadata
 #: publishes", proof_c's three readers all summing 0.
-#:
-#: THE SHAPE OF THIS LIST IS THE FINDING. Every metadata clause HOLDS — the files are there, the
-#: modes are right, the mount is read-write, the boot lock was taken, fsck still wrote nothing —
-#: and only the data clauses move. That is exactly "intact metadata pointing at torn data", which
-#: is the outcome copy-on-write was chosen to prevent, and it is why `held` being derived matters:
-#: a hand-written list would have been a guess about which half survives.
 _NO_COW_ORDER_FAILS = (
     "proof_a ok",
     "proof_a every byte survived the reload",
@@ -3098,11 +2982,6 @@ def _reply_without_notify(source: pathlib.Path) -> pathlib.Path:
     EVERYTHING ELSE HOLDS, because 16 replies that only the re-arm could find were still
     delivered, still correct and still counted once. `every park returned its reply` holding
     beside that one red is the whole argument for the split.
-
-    A VACUOUS VERSION OF THIS CONTROL WOULD PASS, which is why it is scored on a failing label and
-    not on Outcome.PASS: a fixture that patched nothing, or a drop that no process ever reached,
-    leaves every expectation green. `_patch_tree` proves the BYTES changed; the red clause is what
-    proves the WORLD was reached.
     """
     return _patch_tree(source, "src/kernel/kernel.mjs", _NOTIFY_LINE, _NOTIFY_DROPPED)
 
@@ -3115,9 +2994,7 @@ _NO_NOTIFY_FAILS = ("re-arms under the ceiling",)
 _NO_NOTIFY_HOLDS = held_rest(SYSCALL_LABELS, _NO_NOTIFY_FAILS)
 
 
-# ======================================================================================
 # M3 — /proc, /dev, mounts, the provider interface, /dev/trace
-# ======================================================================================
 
 #: Clause-level, not one label per section, and for the reason M2's are: a control must be scored
 #: on WHICH expectations move. "proc_vanish ok" alone could not distinguish a cached listing from
@@ -3289,9 +3166,7 @@ _TRACE_TINY_FAILS = (
 )
 
 
-# ======================================================================================
 # M4 — pipes, process groups, and the dead-peer asymmetry
-# ======================================================================================
 
 #: Clause-level, so the control can be scored on WHICH expectations move. Both SIGPIPE proofs
 #: depend on the same fatal disposition, and nothing else does — which is what makes the control
@@ -3376,9 +3251,7 @@ _NO_SIGPIPE_FAILS = (
 )
 
 
-# ======================================================================================
 # M4b — the pty, the line discipline, poll
-# ======================================================================================
 
 #: Clause-level, so each control is scored on the labels it is about. The two Ctrl-C clauses and
 #: the blocking-poll clause are the subjects; everything else must hold under both controls.
@@ -3506,9 +3379,7 @@ M4B_SHAPE = {
 }
 
 
-# ======================================================================================
 # M5 - the shell and ten programs
-# ======================================================================================
 
 #: Clause-level, so the control is scored on the labels it is about. The builtins, the refusals and
 #: the URL refusals are the HELD set under `spawn-self`: none of them creates a process.
@@ -3639,9 +3510,7 @@ _SPAWN_SELF_FAILS = (
 )
 
 
-# ======================================================================================
 # M4a - the terminal gets a real window
-# ======================================================================================
 
 #: Clause-level, as every section here is. The HELD set under `pty-detach` is everything that is
 #: not the echo: the window still delivers the keystroke to the kernel, the relay is still parked
@@ -3755,11 +3624,6 @@ M7_SHAPE = {
 #: Window A still wakes the poller, the real keystroke still reaches it, `/proc/<pid>/win` still
 #: lists both windows, the cascade still cascades, and the detector still greys and clears — the
 #: wedge polls a ONE-fd set, so first-fd-only cannot touch it.
-#:
-#: THAT SPLIT IS THE WHOLE CONTROL. A `poll` that answered correctly for one fd and never for the
-#: others would satisfy every other label in this check, and nothing else in the suite can tell
-#: the two apart: M4b's `poll` sections use two fds of different kinds in ONE process, which is the
-#: same shape, but they are the pty's check and would go red for the pty's reasons.
 _WIN_FIRST_FD_FAILS = (
     "poll ok",
     "poll woke it for window B",
@@ -3884,10 +3748,6 @@ M8_SHAPE = {
 #: The process still gets its surface, still sends its batch, still SEES the real pointer events
 #: and still draws in response; the kernel still charges the ops to the window and still refuses
 #: the budget and the cells. What disappears is the pixels.
-#:
-#: THAT SPLIT IS THE WHOLE CONTROL. A page that drew something of its own — a canvas it filled, a
-#: pattern it knew — would satisfy every pixel clause with no process behind it, and nothing else
-#: in the suite can tell the two apart.
 _NO_DRAW_FAILS = (
     "pattern ok",
     "and every pixel of the pattern is on the canvas",
@@ -4087,13 +3947,6 @@ M10_SHAPE = {
 }
 
 #: What AN OBJECT THAT OFFERS ONLY TEXT must break, and only this.
-#:
-#: Measured on Chrome 157, and the first version of this control was WRONG in a way worth keeping
-#: on the record: it broke everything. Two programs treated a refused format as fatal, so under
-#: text-only `clip` published nothing and `files` never started a drag - the clipboard was empty,
-#: the gesture never ran, and twenty-one of twenty-five clauses went red. A control satisfied by
-#: that verifies nothing about TYPES. Both programs write what the kernel GRANTED now, so the
-#: gestures run end to end and what fails is the format and the format alone.
 _TEXT_ONLY_FAILS = (
     "copy ok",
     # AND THE `/proc` CLAUSE, which is in this list because of what it now greps for: `paths,bitmap`
@@ -4181,9 +4034,7 @@ _NO_MODAL_FAILS = (
 )
 
 
-# ======================================================================================
 # M11 — Aero glass, frame-only
-# ======================================================================================
 
 M11_LABELS = (
     "page isolated",
@@ -4327,13 +4178,6 @@ M11_CONTRAST_MIN = 4.5
 #: buttons are still inert and the focus pair still moves. Nothing reachable from script can see
 #: that the blur is gone — `getImageData` reads a canvas and a DOM rasteriser applies no filter — so
 #: the screenshot clauses are the only thing in this suite that can catch it.
-#:
-#: IT IS ONE LABEL, and the first draft of this tuple had three. The other two HELD, measured, and
-#: both for reasons worth keeping: the band is not FLAT under this control, it is a step with a span
-#: of 49 luma, so the flatness clause is about a different world (`--negative flat-desk`); and the
-#: page's own `verdict` stays `ok` because nothing the page can read has changed. So exactly one
-#: assertion in this entire suite can tell that the glass stopped blurring. That is the milestone,
-#: and a wider tuple would have hidden it.
 _NO_BLUR_FAILS = (
     "and the glass reads as a SPREAD ramp, which a step cannot fake",
 )
@@ -4347,13 +4191,6 @@ _NO_BLUR_FAILS = (
 #:
 #: This control is what shows the pixel clauses are COUPLED TO THE SEAM rather than to a constant.
 #: Inversion alone cannot: an assertion over a constant still inverts and still fires.
-#:
-#: AND RUNNING IT FOUND A DEFECT IN THIS CHECK, which is the reason it is worth its cost. The SPREAD
-#: clause HELD over a flat desktop. It should not have: with nothing to blur there is no ramp. The
-#: cause is `.aero-light`, the viewport-anchored specular highlight — a `background-attachment:
-#: fixed` gradient, so it varies horizontally across the band ON ITS OWN, and that variation reads
-#: as a spread transition with no backdrop involved at all. The highlight was satisfying the blur
-#: assertion.
 #:
 #: So the SPAN clause is not redundant with the spread clause: it is the one that couples this check
 #: to the seam, and without it `--negative flat-desk` would have reported a blurred desktop that
@@ -4405,8 +4242,6 @@ _SEVER_FAILS = (
 #: side they are white-on-white and have none (1.3:1), and the glow is the only thing that was
 #: giving them an edge. So this control demonstrates the claim the label makes: no single text
 #: colour manages both sides, which is why Windows 7 answers with DrawThemeTextEx and a glow.
-#:
-#: An earlier draft of this tuple listed the black side too. It held, and the gate said so.
 _NO_HALO_FAILS = (
     "legible ok",
     "the caption carries a halo, and its glyphs cross the seam",
@@ -4415,9 +4250,7 @@ _NO_HALO_FAILS = (
 )
 
 
-# ======================================================================================
 # M12 — the blur governor
-# ======================================================================================
 
 M12_LABELS = (
     "page isolated",
@@ -4529,12 +4362,6 @@ _TOP_FIRST_FAILS = (
 #: lowers it, the next run re-admits everything, and the run after that flattens again. So the
 #: degrade counter climbs over a desktop nobody touched, which is what oscillation looks like from
 #: outside — and it is the reason the shipped governor sums the ALL-GLASS cost instead.
-#:
-#: This control replaced a `no-hysteresis` one. That one collapsed the two edges into a single
-#: threshold and, under the corrected accounting, **broke nothing at all**: with an
-#: action-independent input the band between the edges cannot change which windows are flat. A
-#: control that cannot fail is worse than no control, so it was swapped for the defect that is
-#: really there.
 _STALE_COSTS_FAILS = (
     "hysteresis ok",
     "re-running the governor over an unchanged desktop changes nothing",
@@ -4542,14 +4369,7 @@ _STALE_COSTS_FAILS = (
 )
 
 
-# ======================================================================================
 # M13 — the geometry harness
-#
-# THE ONLY PROOF M7-M12 HAVE that the numbers they trade are about the window a reader can touch.
-# Every clause is read off a RENDERED rect and every gesture is REAL input, for constraint 40's
-# reason: an inert frame and a working one are the same picture, so no screenshot can tell a window
-# manager from a drawing of one.
-# ======================================================================================
 
 M13_LABELS = (
     "page isolated",
@@ -4717,13 +4537,7 @@ _NO_RELAYOUT_FAILS = (
 )
 
 
-# ======================================================================================
 # M14 — Aero Snap, the Superbar, jump lists, the tray and the desktop
-#
-# THE LAST ROW OF THE WINDOW HALF, and the one a reader actually sees. Every gesture below is real
-# input through `Input.dispatchMouseEvent`, and every clause is read off a RENDERED rect, a KERNEL
-# report, or a composited pixel — because an inert shell and a working one are the same picture.
-# ======================================================================================
 
 M14_LABELS = (
     "page isolated",
@@ -4803,10 +4617,6 @@ M14_LABELS = (
     # PROOF 9. The glass, read out of the pixels.
     "pixels ok",
     "the taskbar is a glass strip and asks for a blur",
-    # THE HALO CLAUSE IS GONE (M25). It asserted a CSS `text-shadow` on `.desk-label`, which is
-    # implementation rather than behaviour and has no subject left: a desktop label is a `DL_TEXT`
-    # run now and the op carries no shadow flag. `www/m14.html`'s `proofPixels` says so where a
-    # reader meets it, and `MILESTONES.md` §M25 carries the halo itself as owed.
     "the BARE backdrop reads as a hard step, so the seam is real",
     "and the taskbar's own band reads as a spread ramp",
     "verdict is ok",
@@ -4922,21 +4732,11 @@ _NO_GROUP_FAILS = (
 #: succeeds, the page is told a list arrived — so what disappears is the rows, and with them the
 #: start menu's programs and the jump list's commands.
 #:
-#: IT LOST ITS GRIP ON THE DESKTOP'S ICONS IN M25, AND THAT IS THE CONTROL NARROWING RATHER THAN
-#: WEAKENING. The icons were `WITEM_DESKTOP` rows the page drew; they are the entries of
-#: `${sessionDir}/Desktop` drawn by a `files --desktop` process now (D43), so a kernel that drops
-#: every published row leaves the desktop exactly as it was. That is the whole point of the
-#: switchover, and it is why this control can no longer be the one for PROOF 7 at all.
-#: `docs/PRACTICES.md` P3: the declaration follows the run and the reason is recorded beside it.
-#:
 #: WHAT IS LEFT IS THE DIVISION D39 IS ABOUT — the start menu, the jump lists and the tray are a
 #: process's rows rendered page-side, and this is the world where that mechanism carries nothing.
 #: PROOF 6 KEEPS ONE CLAUSE IN THE SET, `the start menu is a listing of /usr/bin`, which is a
 #: start-menu reading that happens to live there; so `icons ok` falls with it while the two clauses
 #: about the DRAWING hold. That asymmetry is the measurement and not an oversight.
-#:
-#: AND THE HALO CLAUSE LEFT THE SET BY BEING DELETED, not by holding: it asserted a CSS
-#: `text-shadow` on `.desk-label` and there is no such element.
 _NO_ITEMS_FAILS = (
     "jumplist ok",
     "the jump list shows the rows the program published, plus the shell's own Close",
@@ -4969,10 +4769,6 @@ M4A_LABELS = (
     "arrow keys on the title bar move the window",
     "a pointer drag moves the window",
     "and the clamp keeps the title bar reachable at both extremes",
-    # THE NOT-RESPONDING DETECTOR'S FOUR LABELS MOVED TO `m7`, with the proof. Its fixture here
-    # was a window with NO PROCESS READING IT, which M7 makes unreachable: a window is created by
-    # the process that will read it. `scripts/check_floors.json` carries the floor this lowered,
-    # and `check_m7` carries six labels where this had four.
     "verdict is ok",
     "document COOP",
     "document COEP",
@@ -5031,12 +4827,6 @@ M4A_SHAPE = {
 #: intact. The window still delivers the keystroke (the device's own byte counter moves), the relay
 #: is still parked in `poll` over both sources, the frame still moves and clamps, and the detector
 #: still greys and clears. Only the characters stop arriving.
-#:
-#: THAT IS THE DEFECT NOTHING ELSE IN THE SUITE CAN CATCH: a terminal widget that echoed its own
-#: keystrokes locally would satisfy "the pty echoed the typed line" with no pty behind it at all.
-#: With the master's input side discarding, a locally-echoing widget still paints the character and
-#: this control goes GREEN — which is why it is scored on labels and why `src/wm/terminal.mjs`
-#: carries the no-local-echo notice at the top of the file.
 _PTY_DETACH_FAILS = (
     "echo ok",
     "and the pty echoed the typed line back onto the screen",
@@ -5050,9 +4840,7 @@ _PTY_DETACH_FAILS = (
 )
 
 
-# ======================================================================================
 # M6 - neuter the process realm
-# ======================================================================================
 
 #: Clause-level, and split along the SEAM THE TWO HALVES SIT ON: the realm strip removes bindings
 #: (`src/libos/lockdown.mjs`) and the policy bounds the module loader (`scripts/serve.py`). The
@@ -5251,14 +5039,12 @@ _NO_WINCH_FAILS = (
 )
 
 
-# ======================================================================================
 # M15a — the registration debt, and the rule that stops it recurring
 #
 # M15 shipped with zero registered checks and no floor. What is assertable from the page M15
 # shipped into is its TWELVE CORE UTILITIES at a real prompt and the hover flyout's grace period
 # (constraint 295); the text op's own registered reading is `check_m16`'s row clause, because that
 # is where a display list is captured and decoded.
-# ======================================================================================
 
 #: THE PROMPT, AND WHAT THE SHELL PRINTED. `bench/m14-shell/coreutils.py`'s cases, grouped one
 #: group per expectation label so a failure names the PROGRAM rather than a line number — and
@@ -5448,7 +5234,6 @@ _NO_HOVER_GRACE_FAILS = (
 )
 
 
-# ======================================================================================
 # M16 — the client box IS the surface, in device pixels
 #
 # THE CLAUSES ARE PER DEVICE-PIXEL RATIO, because the defect is ratio-shaped: at dpr 1 a CSS-px box
@@ -5457,7 +5242,6 @@ _NO_HOVER_GRACE_FAILS = (
 # against each, which is what lets `--negative css-px-surface` be declared as the pair it is —
 # RED at dpr 2 and GREEN at dpr 1. M11 and M12 each cost a milestone to a figure taken at one
 # ratio (constraint 264).
-# ======================================================================================
 
 #: dpr 2 first, because that is the ratio every constraint in this project was measured at and the
 #: one `run_phase` has already set when the body starts.
@@ -5647,7 +5431,6 @@ _EV_B_POINTER_FAILS = (
 ) + tuple(_m16_label(dpr, "the page's own verdict is ok") for dpr in M16_RATIOS)
 
 
-# ======================================================================================
 # M17 — the wheel, the clip, and a list that scrolls
 #
 # EVERY CLAUSE IS ONE BOOLEAN THE PAGE PUBLISHES, paired here with the label this check records and
@@ -5659,7 +5442,6 @@ _EV_B_POINTER_FAILS = (
 # THE RATIO IS A CLAUSE HERE TOO, for `--negative raw-wheel`'s sake rather than for the geometry's:
 # dropping the surface scale is arithmetically a no-op at dpr 1, so a run that silently rendered at
 # ratio 1 would report that control as moving nothing. This suite's viewport is VIEWPORT_SCALE.
-# ======================================================================================
 
 #: (label, the page's boolean, the evidence keys a failure prints). Proof 1.
 _M17_CLIP = (
@@ -5809,14 +5591,6 @@ _RAW_WHEEL_FAILS = (
 
 #: What REMOVING THE END CLAMP must break: the two clauses about where the list STOPS AT THE
 #: BOTTOM, and nothing else.
-#:
-#: THE TOP CLAMP IS DELIBERATELY LEFT IN, and the first draft of this control is why. Removing both
-#: edges also turned `and the scroll matched the wheel the page received` — not a defect in the
-#: check but a consequence: the page establishes that clause by scrolling back to the top and
-#: measuring a known delta from there, and a list with no top cannot get there. The harness refused
-#: the control for moving a clause it claimed not to touch, which is `Expect(failed=..)` doing
-#: exactly the job CLAUDE.md gives it. `docs/PLAN-SHELL.md` §M17 asks for "the END clamp" in those
-#: words, and the narrower world is the one that makes "the clamp clauses fail alone" true.
 _UNCLAMPED_FAILS = (
     "it reached the end",
     "it clamped at both ends",
@@ -5847,9 +5621,7 @@ _NO_WHEEL_COALESCE_FAILS = (
     "the page's own verdict is ok",
 )
 
-# ======================================================================================
 # The landing desktop. www/index.html at its BARE URL, which is the product.
-# ======================================================================================
 
 #: THE PROGRAM THIS CHECK'S CONTROL HIDES FROM THE START MENU. Named once, because the fixture
 #: builds the world and the control's prose names it, and the two disagreeing would be a control
@@ -5888,11 +5660,6 @@ _LAUNCHER_STALE_FAILS = (
 #: `drawn: ['Computer', 'Home']`, `missing: ['Programs', 'Recycle Bin']`, `blits: 3 of 4`, and
 #: `the desktop drew its own icons onto a surface` legitimately HELD over a desktop with two icons
 #: on it. The gate said so — "1 expectation(s) about the control itself unmet".
-#:
-#: **THE WORLD IS RESTORED RATHER THAN THE DECLARATION NARROWED**, which is the choice P3 leaves
-#: open and the one that keeps the control's subject: `/etc/skel`'s job is "what a new reader's
-#: desktop starts with", and a control that suppressed half of it would be about half a question.
-#: The `held`/`failed` sets are therefore unchanged from before M26.
 _SKEL_CALL = ("    account.madeDeskDir = true;\n"
               "    copySkelDesktop(env, deskDir, account);")
 _SKEL_CALL_GONE = "    account.madeDeskDir = true;"
@@ -5912,24 +5679,10 @@ def _landing_no_skel(source: pathlib.Path) -> pathlib.Path:
 #: WHAT A DESKTOP FOLDER NOBODY POPULATED MUST BREAK: TWO CLAUSES WITH ONE CAUSE — and the set was
 #: DECLARED AS ONE AND WIDENED BY THE RUN, which is `docs/PRACTICES.md` P3 working.
 #:
-#: The first declaration listed only the skel clause, on the reading that `the desktop drew its own
-#: icons onto a surface` would hold over a desktop drawing SOMETHING. It does not: with nothing
-#: installed there is nothing in `~/Desktop` at all, so the desktop surfaces and legitimately draws
-#: no icon — measured `{'surfaced': True, 'runs': 0, 'labels': []}`. Two readings of one fact, which
-#: is honest rather than collateral.
-#:
 #: WHAT HOLDS AND IS WORTH NAMING: `the dock published the rows the shell's menus are made of`. The
 #: start menu, the jump lists and the tray are `/usr/bin`'s rows and are untouched — so what a
 #: reader sees is a working Windows 7 desktop with NOTHING ON IT, which is the state this control
 #: exists to stop the suite calling healthy.
-#:
-#: AND IT FOUND A PRODUCT DEFECT ON ITS FIRST RUN, which is the whole argument for having it.
-#: `src/bin/files.mjs` refused an EMPTY directory with exit 1 — a rule written for a typed operand —
-#: so an empty `~/Desktop` produced NO DESKTOP AT ALL: the page came out `state: error` with
-#: `no process took WROLE_DESKTOP within 10000 ms` and the program's own account read
-#: `{"exit":1,"why":"","dir":"/home/nchafy/Desktop","rows":0}`. A reader who deleted every
-#: shortcut would have lost the desktop with them. `--desktop` is now the same exception `--bin`
-#: already was, and this control is the check that would have caught it.
 _NO_SKEL_FAILS = (
     "the desktop drew its own icons onto a surface",
     "and every shortcut the skel installs is drawn by its own Name",
@@ -5938,6 +5691,63 @@ _NO_SKEL_FAILS = (
     # is decoded. The HOME clause is NOT here — this control does not touch where the home is, and
     # declaring it would be a control satisfied by a failure it is not about (P3).
     "and the desktop's icons are pictures rather than rectangles",
+)
+
+# ---- worker-unmeasured: ONE FAULT RENDERED AS THREE MISSING CAPABILITIES --------------------
+#
+# THE WORLD A READER MET (constraint 348), IN THREE PATCHES OVER `www/index.html`, each anchored
+# on its own line and each verified by `_patch_tree`. A `repo_fixture` for `launcher-stale`'s
+# reason: this page is the product and reads no control parameter at all (constraint 283), so the
+# only lever it leaves is the bytes it is served.
+#
+# (a) THE WORKER CANNOT BE CONSTRUCTED. Thrown rather than served: a Content-Security-Policy that
+#     forbids a `blob:` worker is what produced it in Firefox, and this page's policy is the
+#     SERVER's — `scripts/serve.py --no-csp` reaches `/src/libos/` and not the document. The throw
+#     is a `DOMException` with `name === 'SecurityError'`, which is what Chrome's own refusal
+#     raises, and it goes through the page's REAL fault path (`catch` -> `finish`), so the control
+#     exercises the reason-carrying code rather than faking its output. It is CAUGHT there, so it
+#     logs no console error and `_unclaimed` has nothing to attribute to the product.
+# (b) THE REASON IS DISCARDED. `if (workerProbe.fault)` becomes `if (false)`, which is the pre-fix
+#     page exactly: `report.workerFault` is never set, no `capability worker` row is drawn, and all
+#     three rows below fall back to their own "this capability is absent" string.
+# (c) THE THREE ROWS ARE DRAWN AND NOT COUNTED, so the page is MEASURABLE. This one is the harness's
+#     and not the reader's, and it is the narrowest patch that makes the world readable: `addRow` is
+#     called for the worker rows and for nothing else (the seven synchronous rows have their own
+#     inline counter), so no other row's fatality moves. Without it `fatal` is 3, the page refuses,
+#     `INDEX.state` is 'aborted' and `check_landing` is UNMEASURABLE — and an UNMEASURABLE
+#     declaration may name no labels at all (audit rule 10), so the control would be satisfied by
+#     any breakage that aborts the page, which is the "control satisfied by any failure" this file
+#     exists to forbid. THE REFUSAL ITSELF IS NOT UNASSERTED: `check_boot` reads the verdict three
+#     ways and gate N3 reads `refusal_want='fail'`.
+_WORKER_CONSTRUCT = "    w = new Worker(url, { type: 'module' })"
+_WORKER_REFUSED = (
+    "    /* --negative worker-unmeasured: a Content-Security-Policy that forbids a blob: worker\n"
+    "     * makes this constructor throw SecurityError, which is constraint 206's world. */\n"
+    "    w = (() => { throw new DOMException('blob: worker refused', 'SecurityError') })()")
+_WORKER_FAULT_READ = "if (workerProbe.fault) {"
+_WORKER_FAULT_IGNORED = "if (false) {  /* --negative worker-unmeasured: the reason, discarded */"
+_WORKER_ROW_FATAL = "  if (!ok) fatal++"
+_WORKER_ROW_NOT_FATAL = (
+    "  if (!ok && false) fatal++  /* --negative worker-unmeasured: drawn, not counted */")
+
+
+def _landing_worker_unmeasured(source: pathlib.Path) -> pathlib.Path:
+    # THREE PATCHES OVER ONE FILE, CHAINED — `_patch_tree` returns the patched root, so each call
+    # patches the previous one's output and all three reach the served bytes. `_landing_no_skel` is
+    # the precedent. Each anchor is asserted to occur exactly once by `_patch_tree` itself, so an
+    # edit that moves one is a loud refusal and never a half-made world.
+    one = _patch_tree(source, "www/index.html", _WORKER_CONSTRUCT, _WORKER_REFUSED)
+    two = _patch_tree(one, "www/index.html", _WORKER_FAULT_READ, _WORKER_FAULT_IGNORED)
+    return _patch_tree(two, "www/index.html", _WORKER_ROW_FATAL, _WORKER_ROW_NOT_FATAL)
+
+
+#: WHAT ONE DISCARDED FAULT MUST BREAK: the pair, and only the pair. Everything else on this page
+#: is untouched — the probe is a PROBE, and the kernel's own worker is a module URL and not a blob —
+#: so what a reader sees is a working desktop over a preflight that reported three capabilities
+#: absent after asking about none of them.
+_WORKER_UNMEASURED_FAILS = (
+    "a capability the preflight could not measure is named once",
+    "and each capability that worker measures has a row reading present",
 )
 
 #: Every expectation `check_landing` records. THE COUNT IS NOT WRITTEN HERE: this line read
@@ -5949,6 +5759,11 @@ _NO_SKEL_FAILS = (
 LANDING_LABELS = (
     "the preflight passed",
     "page isolated",
+    # ONE FAULT IS NAMED ONCE. Three capabilities are probed inside ONE worker, so a worker that
+    # never ran leaves all three unmeasured — and the page used to report that as three MISSING
+    # capabilities. The second clause is what couples the first to the rendered table.
+    "a capability the preflight could not measure is named once",
+    "and each capability that worker measures has a row reading present",
     "the kernel raised no error",
     "no process faulted",
     # CONSTRAINT 283, both halves: nothing on this page asks for a gesture, and the page carries
@@ -5989,13 +5804,7 @@ LANDING_LABELS = (
     "served index.html",
 )
 
-# ======================================================================================
 # M18 — keys that are not bytes, and a row that opens
-#
-# Every clause is one boolean www/m18.html publishes, paired here with the label this check
-# records and the evidence keys a failure prints. M17's table discipline, for M17's reason: a
-# label spelled in a control's declaration and a boolean spelled in the page are the two sides of
-# one fact, and only a table stops them drifting.
 #
 # THE THREE CONTROLS ARRIVE AS SERVED BYTES AND NOT AS A QUERY PARAMETER, which is the one
 # structural difference between this check and M17's. Each of the three worlds lives in a file the
@@ -6004,7 +5813,6 @@ LANDING_LABELS = (
 # nobody consumes is a GREEN RUN OVER AN UNMODIFIED WORLD (www/m17.html measured that twice). So
 # all three are `repo_fixture` patches, the hook `launcher-stale` introduced, and `the page takes
 # no control parameter` is the clause that keeps the design honest.
-# ======================================================================================
 
 #: (label, the page's boolean, the evidence keys a failure prints). Proof 1: the activation verb.
 _M18_OPEN = (
@@ -6253,7 +6061,6 @@ def _m18_keysym_as_byte(source: pathlib.Path) -> pathlib.Path:
     return _patch_tree(source, "src/wm/winhost.mjs", _KEYSYM_CALL, _KEYSYM_AS_BYTE)
 
 
-# ======================================================================================
 # THE WORLD CONSTRAINT 329 RECORDS: a symlink resolved inside the filesystem that holds it.
 #
 # `VFS.#lookup`'s absolute-target branch, verbatim, and the pre-329 spelling put back — the target
@@ -6309,10 +6116,6 @@ def _m3_no_cross_mount(source: pathlib.Path) -> pathlib.Path:
 #: `no_hover_coalesce=1`, so the page's own fail-closed guard runs and THROWS if the appending
 #: kernel did not arrive: two independent readings of "the control took", one in the fixture's
 #: occurrence count and one in the page's own measurement.
-#:
-#: WHEN THE BOOT BRANCH LANDS this needle is still here and still patches, so the control keeps
-#: working and should then be re-pointed at `cfg.noHoverCoalesce` — a `query`-only control is
-#: cheaper and reaches the kernel through its own declared interface.
 _HOVER_COALESCE = "let hoverCoalesce = true;"
 _HOVER_COALESCE_OFF = "let hoverCoalesce = false;"
 
@@ -6321,7 +6124,6 @@ def _m19_no_hover_coalesce(source: pathlib.Path) -> pathlib.Path:
     return _patch_tree(source, "src/kernel/wins.mjs", _HOVER_COALESCE, _HOVER_COALESCE_OFF)
 
 
-# ======================================================================================
 # M19a's two served-bytes worlds, over src/kernel/seed.mjs.
 #
 # A SERVED-BYTES FIXTURE AND NOT A BOOT KEY, for the reason M18's three and M19's fifth are:
@@ -6335,7 +6137,6 @@ def _m19_no_hover_coalesce(source: pathlib.Path) -> pathlib.Path:
 # page-side fail-closed guard could add, and a page that could select a seed world from its own URL
 # would be a product with a reseed path in its query string (constraint 28, through the door
 # constraint 283 opens).
-# ======================================================================================
 
 #: `maySeed`'s three conjuncts, verbatim (src/kernel/seed.mjs), and the gate with the FRESHNESS
 #: CONJUNCT GONE. What is left is `mode === MOUNT_RW && vfs`, which is true on a populated volume -
@@ -6383,13 +6184,7 @@ def _m19a_seed_moves_base(source: pathlib.Path) -> pathlib.Path:
     return _patch_tree(source, "src/kernel/seed.mjs", _SEED_PUBLISH, _SEED_PUBLISH_MOVING)
 
 
-# ======================================================================================
 # M19 — details, sort, selection, hover
-#
-# Every clause is one boolean www/m19.html publishes, paired here with the label this check
-# records and the evidence keys a failure prints. M17's and M18's table discipline, for their
-# reason: a label spelled in a control's declaration and a boolean spelled in the page are the two
-# sides of one fact, and only a table stops them drifting.
 #
 # ALL FIVE CONTROLS ARRIVE THROUGH THE PAGE'S OWN QUERY STRING, which is the structural difference
 # from M18's three. Four of them are `src/bin/files.mjs`'s declared argv flags — the worlds live
@@ -6397,7 +6192,6 @@ def _m19a_seed_moves_base(source: pathlib.Path) -> pathlib.Path:
 # switch — and the fifth is a boot cfg key. The page applies the four to BOTH spawns and MEASURES
 # the fifth, because a flag nobody consumes is a green run over an unmodified world (www/m17.html
 # measured exactly that, twice).
-# ======================================================================================
 
 #: (label, the page's boolean, the evidence keys a failure prints). Proof 1: the sort.
 _M19_SORT = (
@@ -6576,20 +6370,13 @@ M19_SHAPE = {
 M19_GESTURES = 56
 
 
-# ======================================================================================
 # M19a — the session is a WRITABLE COPY of the read-only base, seeded once (D40).
-#
-# One expectation per clause the page publishes, paired here with the label this check records and
-# the evidence keys a failure prints. M17's, M18's and M19's table discipline, for their reason: a
-# label spelled in a control's declaration and a boolean spelled in the page are the two halves of
-# a control's `failed` set, and a table is where they are kept in step.
 #
 # NO GESTURE IS ASKED FOR, unlike every page since M13: every clause here is a filesystem fact
 # read back out of a PROCESS'S RESULT ROW, and a seeded tree and an unseeded one are not the same
 # picture — `ls` answers ENOENT. So this page runs to completion on its own and the check never
 # calls `drive_gestures`. What it does instead is drive THREE KERNELS against one volume, which is
 # the shape `www/m2.html` established and the only way a "it was not copied again" clause exists.
-# ======================================================================================
 
 #: How long the driver waits for www/m19a.html to reach a terminal state.
 #:
@@ -6881,13 +6668,7 @@ _BAND_FROM_ROW_FAILS = (
 )
 
 
-# ======================================================================================
 # M20 — a menu a process raises, and the six mutating verbs
-#
-# Every clause is one boolean `www/m20.html` publishes, paired here with the label this check
-# records and the evidence keys a failure prints. M17's, M18's and M19's table discipline, for
-# their reason: a label spelled in a control's declaration and a boolean spelled in the page are
-# the two sides of one fact, and only a table stops them drifting.
 #
 # ALL FOUR CONTROLS ARRIVE THROUGH THE PAGE'S OWN QUERY STRING and none of them is a served-bytes
 # fixture, which is the structural difference from M18's three and M19's fifth. Two are
@@ -6900,7 +6681,6 @@ _BAND_FROM_ROW_FAILS = (
 # MODULE state: a page that set three of five would leave the other two holding whatever the last
 # page in this realm asked for, and a control a check believed was on and was not is a green run
 # over an unmodified world.
-# ======================================================================================
 
 #: How long the driver waits for www/m20.html to reach a terminal state.
 #:
@@ -7181,17 +6961,6 @@ _SILENT_DISMISS_FAILS = (
 #:
 #: `the page was really driven` HOLDS, and that is not slack: this check asserts
 #: `M20_GESTURES_IN_SURFACE` exactly in this world, so a drive that stopped anywhere else is red.
-#:
-#: AND `and no menu went unrendered` HOLDS VACUOUSLY HERE, which is a FINDING about that clause
-#: rather than about this control, recorded rather than worked around. `www/m20.html` reads it as
-#: `menusUnrendered === 0 && host.menus === shell.contextOpens`, and in this world no `win_menu`
-#: reaches the kernel at all — so all three counters are 0 and the equality holds over nothing.
-#: The clause is still coupled to its own subject: a host with NO SHELL counts `menusUnrendered`
-#: and that is the world it is written for, which is every page from M7 to M13 and not this one.
-#: It is kept out of the tuple because it really does not move, and a declaration that claimed it
-#: did would be red for a reason the control is not named for. Closing the vacuity needs a
-#: non-zero floor on `shell.contextOpens` in the page, and `www/m20.html` is not this check's to
-#: edit.
 _MENU_IN_SURFACE_FAILS = (
     # Proof 1's raise clauses. The press itself holds — it is a real right press either way — and
     # so does the browser-menu refusal, which is the guard and not the raise.
@@ -7268,7 +7037,6 @@ _PASTE_CLOBBERS_FAILS = (
 )
 
 
-# ======================================================================================
 # m21 (§M21). THE RECYCLE BIN, F5, AND A `files` WINDOW THAT IS A DROP TARGET.
 #
 # FOUR DRIVEN PROOFS over five `files` windows, 26 gestures, and every byte figure out of `wc` and
@@ -7282,7 +7050,6 @@ _PASTE_CLOBBERS_FAILS = (
 # AND THE PAGE SETS THE HOST'S AND THE SURFACE'S CONTROLS TO NOTHING, EXPLICITLY. They are MODULE
 # state, so a page that set none without saying so would be running under whatever the last page in
 # this realm asked for — `controlsInForce` is read BACK for that reason, as M20's check does it.
-# ======================================================================================
 
 #: How long the driver waits for www/m21.html to reach a terminal state.
 #:
@@ -7546,11 +7313,6 @@ M21_SHAPE = {
 #: popup clicks, one Esc), TWELVE in the drags — press, move, move, release, three times, because
 #: `mouse_drag` passes no `modifiers` and a Ctrl-drag therefore cannot be one `drag` gesture — and
 #: two selection clicks before the F5.
-#:
-#: NOT A FLOOR, FOR M20'S REASON: a `>=` would be green for a drive that died halfway, which is the
-#: failure a control world is otherwise indistinguishable from. None of M21's four worlds stops the
-#: drive early — every flag changes what a verb DOES and not whether a row can be picked — so one
-#: constant serves all five phases, and a world that did stop early is red here.
 M21_GESTURES = 26
 
 #: What DROPPING THE OCCUPIED-ORIGIN PRE-CHECK must break: proof 2's refusal, the occupant's bytes,
@@ -7635,7 +7397,6 @@ _M21_PASTE_CLOBBERS_FAILS = (
 )
 
 
-# ======================================================================================
 # m22. The shell's remainder: the band, the pins, the tray, the save and the chord.
 #
 # FIVE PROOFS ACROSS TWO LOADS OF ONE DOCUMENT, which is R24's own shape rather than a convenience:
@@ -7658,7 +7419,6 @@ _M21_PASTE_CLOBBERS_FAILS = (
 # `save_to_window_fd=1` travels on ONE editor's argv (`src/bin/editor.mjs`'s own declared flag),
 # which is what scopes it to the bytes clauses and leaves the EROFS refusal standing in a second
 # process that never saw the flag.
-# ======================================================================================
 
 #: How long the driver waits for www/m22.html to reach a terminal state.
 #:
@@ -8018,13 +7778,7 @@ _SAVE_TO_WINDOW_FD_FAILS = (
     "and nothing went to the window fd instead",
 )
 
-# ======================================================================================
 # m23. The blit, its five errnos, and the file manager's views.
-#
-# Every clause is one boolean www/m23.html publishes, paired here with the label this check
-# records and the evidence keys a failure prints. M18's through M22's table discipline, for their
-# reason: a label spelled in a control's declaration and a boolean spelled in the page are the two
-# sides of one fact, and only a table stops them drifting.
 #
 # FOUR OF THE FIVE WORLDS ARE QUERY PARAMETERS ON THE SAME DOCUMENT and the fifth is served bytes.
 # `no_refusals`, `whole_payload` and `no_thumbs` travel on a PROGRAM'S argv — `m23blit`'s and
@@ -8032,7 +7786,6 @@ _SAVE_TO_WINDOW_FD_FAILS = (
 # and `blit-unvalidated` is a `repo_fixture` over `src/kernel/calls.mjs` because the kernel has no
 # cfg key to reach `setBlitValidated` with. Each is re-runnable from the command line with no
 # source edit.
-# ======================================================================================
 
 #: How long the driver waits for www/m23.html to reach a terminal state.
 #:
@@ -8326,12 +8079,6 @@ _M24_CLAUSES = (
 )
 
 #: WHAT `--negative no-install` MOVES, and it is a NAMED SUBSET rather than "some clauses".
-#:
-#: DECLARED AS TEN AND NOW TWELVE, moved twice by the bench's own gate and not by re-reading:
-#: first the three `.desktop` clauses joined it (the entry exists only because the package put it
-#: there), and `and the file is gone from disk` LEFT it — with nothing installed there is nothing
-#: to remove, so its ENOENT is the file's ABSENCE and demanding it fall would pass for the wrong
-#: reason.
 _M24_NO_INSTALL_FAILS = (
     "pkg install succeeds",
     "and THEN `hello` runs, by name, off PATH",
@@ -8466,22 +8213,7 @@ _BLIT_UNVALIDATED_FAILS = (
 )
 
 
-# ======================================================================================
 # m25. The desktop is a folder: the arranged grid, and the two gestures that are not one.
-#
-# Every clause is one boolean www/m25.html publishes, paired here with the label this check
-# records and the evidence keys a failure prints. M18's through M23's table discipline, for their
-# reason: a label spelled in a control's declaration and a boolean spelled in the page are the two
-# sides of one fact, and only a table stops them drifting.
-#
-# WHAT THIS CHECK IS AND IS NOT ABOUT. The milestone's question is the owner's — "shouldn't the
-# desktop be essentially just another folder that is visualized?" — and the answer is a
-# DEDUPLICATION rather than a feature. Two things stood between `src/bin/files.mjs`'s grid and the
-# page-side `IconView` (`git show 21ccf39:bench/m25-grid/iconview.mjs`, deleted from the working
-# tree because git is the archive): an ARRANGED mode, which `files` did not have, and
-# the shell's own published rows, which are not a folder and stay where they are. This check is the
-# first half: the arranged grid, asserted through the PUBLISHED geometry, and the drop arbitration
-# the desktop window will inherit unchanged.
 #
 # WHAT IT DOES NOT ASSERT, AND THE PAGE SAYS SO IN ITS OWN HEADER: a drag onto the DESKTOP WINDOW.
 # `src/bin/files.mjs` has no `win.setRole` call and no `WROLE_DESKTOP`, and
@@ -8489,7 +8221,6 @@ _BLIT_UNVALIDATED_FAILS = (
 # renderers in one window, which that method's own docstring forbids and which
 # `bench/m25-role/probe.py` measures on a real kernel. Both files belong to other slices; a clause
 # here over a window that cannot exist would be a clause about nothing.
-# ======================================================================================
 
 #: How long the driver waits for www/m25.html to reach a terminal state.
 #:
@@ -8680,22 +8411,10 @@ M25_SHAPE = {
 #: THE TWO F5s AND THE `q` ARE NOT GESTURES AND ARE NOT COUNTED HERE. `scripts/cdp.py`'s `KEYS`
 #: table has no row for `F5`, so the page dispatches a `KeyboardEvent` itself and says in its own
 #: header that it did; what goes unproven is the BINDING and not the verb, which is M18's subject.
-#:
-#: NOT A FLOOR, for M20's through M23's reason: a `>=` would be green for a drive that died halfway,
-#: which is the failure a control world is otherwise indistinguishable from. Neither of M25's two
-#: worlds stops a drag happening — one changes what an arrangement HOLDS and the other what a drop
-#: DOES — so one constant serves all three runs.
 M25_GESTURES = 3
 
 
 # ---- M29: a text editor you can edit the text in ------------------------------------------------
-#
-# THE OWNER'S REPORT WAS THREE SENTENCES AND ONE DEFECT. `src/bin/editor.mjs` was a TRANSCRIPT: it
-# wrote CRLF into a TEXT window with `env.fs.write(made.fd, ...)` and erased with `\b` space `\b`.
-# A transcript has no cursor to put anywhere but the end, no geometry to invert a click into, and no
-# viewport to scroll — so "i can only append", "it loads at bottom of file instead of top" and "we
-# should introduce scrolling" are three readings of one missing thing, and a surfaced program
-# answers all three at once.
 #
 # EVERY LIVE CLAUSE READS `Surface.report()`, which is the RENDERER'S OWN record of what it put on
 # the canvas: `runs` is pushed after `fillText`, `rects` after `fillRect`, `clip` is the batch's
@@ -8722,17 +8441,6 @@ M29_TIMEOUT = 300.0
 #: AND THE CLIP IS THREE FACTS, NOT ONE. Where it is bounds the document area. The status strip
 #: being BELOW it is the second: a canvas clip only ever intersects, so a strip drawn after one and
 #: outside it would be cut away entirely and a reader would have no status line and no error.
-#:
-#: AND THE THIRD IS NOT THE ONE THIS CHECK FIRST ASSERTED, WHICH IS WORTH RECORDING. The clause read
-#: `clipResets >= batches`, on the belief that the per-batch reset shows up as a counter, and it
-#: measured `clipResets: 0, batches: 1`. `Surface.replay` resets the clip ITSELF at the top of every
-#: batch (`src/wm/surface.mjs:223`, with a comment saying the call is load-bearing); `clipResets`
-#: counts EXPLICIT `DLC_RESET` ops, which are the thing a program must NOT send — a trailing reset
-#: is a second definition of a rule the renderer owns, and `src/bin/files.mjs`'s own comment says
-#: so. So the assertable half is the PROGRAM's: exactly one clip op per batch and no reset at all.
-#: The RENDERER's half is `bench/m17-wheel/probe.mjs`'s, under node. What a reader would hit if the
-#: reset stopped is asserted here without a clause of its own: every clause in proofs 2 and 3 reads
-#: text drawn in a LATER batch, and a clip left set makes a later batch draw nothing.
 _M29_TOP = (
     ("the file opens with its FIRST line visible", "theFirstLineIsVisible"),
     ("and its last line is not drawn", "theLastLineIsNotDrawn"),
@@ -8814,15 +8522,6 @@ _M29_SCROLL = (
 #: notch and at the bottom, and handed to proof 4 to score. That is the page's one cross-proof
 #: dependency and it is deliberate: proof 3 is what moved the view to those three places, and taking
 #: them again would be three more gestures for a fact already measured.
-#:
-#: EVERY GESTURE CLAUSE IS SPLIT INTO "THE VIEW MOVED" AND "THE THUMB CAME WITH IT", AND THAT SPLIT
-#: IS A CORRECTION `--negative thumb-at-top` FORCED. Each was one clause reading both halves, on the
-#: reasoning that either alone is weak — which is true, and which made the VIEW half unreadable in
-#: the one world where it matters: a conjunction with a thumb that never moves goes red and says
-#: nothing about whether the drag worked. The control turned three clauses it did not claim and the
-#: gate named them. Split, the set says the sharper thing: in that world a reader can grab the bar,
-#: watch the document move and watch the thumb stay at the top, and that is one clause holding
-#: beside one clause failing rather than one clause red.
 #:
 #: `aGrabThatMovedNothingScrolledNothing` IS THE CLAUSE A SINGLE `drag` COULD NOT ASSERT, which is
 #: why the vertical thumb is driven as press/move/release. It is `offsetFor`'s whole design — the
@@ -8957,11 +8656,6 @@ M29_SHAPE = {
 #: `cell` came out 0 and TEN clauses of proof 2 fell over a world that changes none of the things
 #: they are about. The click needs no cell (a run's own `x` is column 0's boundary), so it is the
 #: one aim on the page independent of the advance.
-#:
-#: NOT A FLOOR, for M20's through M25's reason: a `>=` would be green for a drive that died halfway,
-#: which is the failure a control world is otherwise indistinguishable from. None of M29's three
-#: worlds stops a gesture happening — they change what an insert LANDS ON, where the caret OPENS,
-#: and whether a scroll STOPS — so one constant serves all four runs.
 M29_GESTURES = 14
 
 #: What APPENDING INSTEAD OF INSERTING must break: the owner's first sentence, restored.
@@ -8995,15 +8689,6 @@ _APPEND_ONLY_FAILS = (
 )
 
 #: What OPENING AT THE BOTTOM must break: the owner's second sentence, restored.
-#:
-#: EXACTLY PROOF 1's THREE POSITION CLAUSES, AND IT COST TWO CORRECTIONS TO THE PAGE TO KEEP IT
-#: THAT NARROW — which is the point of declaring the set before running it. The first draft aimed
-#: proof 2's click at a CONSTANT line index, and a document opened at line 60 does not draw line 2
-#: at all: the page threw and the world came out UNMEASURABLE, which is a control nobody can score.
-#: The aim is derived from the DRAWN SET now (`EDIT_AT`), so the clause says the stronger thing
-#: anyway — the word went to the line that was clicked, whichever it was. The second draft measured
-#: proof 3's step from wherever the document opened, so a world that opens at the bottom had no room
-#: for a down-notch; the proof takes the viewport to a known top first and says so.
 #:
 #: WHAT MUST HOLD: the three CLIP clauses, because the viewport's geometry has nothing to do with
 #: the offset; `and the document really is longer than the window`, which is about the fixture; all
@@ -9119,11 +8804,6 @@ _TIDY_MOVES_FILE_FAILS = (
 #: the removal — every one of those readings is taken before it — so a control that moved any of
 #: them would mean the cleanup had been put in the wrong place.
 #:
-#: IT EXISTS BECAUSE INVERSION CANNOT CLOSE THIS CLAUSE. `--prove-failure` inverts an assertion over
-#: a constant just as happily as one over a measurement, so the only run that says the clause is
-#: coupled to `clearTree` is a run with `clearTree` switched off. That is CLAUDE.md's rule at the
-#: one door a harness can point at itself.
-#:
 #: AND THE VERDICT HOLDS, which is the declaration a reader should check first: the cleanup is
 #: deliberately NOT scored into a proof. A page's verdict is about the milestone, and whether the
 #: harness tidied up is about the harness.
@@ -9192,10 +8872,6 @@ _ENV_SHARED_FAILS = (
     # clauses make it false by construction. Declaring it held was simply wrong, and `--negative
     # env-shared` reported exactly that — "recorded `the page's own verdict is ok` and it FAILED
     # under this control, which the control claims not to touch" — then exited 4.
-    #
-    # `m25`'s `leaves-its-tree` is the OPPOSITE case and the contrast is worth keeping: there the
-    # verdict HOLDS, because that control is aimed at the HARNESS and the cleanup is deliberately
-    # not scored into any proof. A control that turns a product clause must turn the verdict too.
     "the page's own verdict is ok",
 )
 
@@ -11134,6 +10810,48 @@ CONTROLS: Dict[str, NegativeControl] = {
             held=held_rest(LANDING_LABELS, _NO_SKEL_FAILS),
         )},
     ),
+    "worker-unmeasured": NegativeControl(
+        name="worker-unmeasured",
+        why="THE WORLD A READER MET, AND IT IS THE PAGE'S OWN WORDS: '3 required capabilities "
+            "missing'. Three patches over the SERVED copy of www/index.html — the capability "
+            "worker's constructor throws SecurityError (a policy forbidding a blob: worker, "
+            "constraint 206), `if (workerProbe.fault)` becomes `if (false)` so the reason is "
+            "DISCARDED, and `addRow`'s `fatal++` is suppressed so the three rows are drawn and not "
+            "counted. A served-bytes fixture (`repo_fixture`) for `launcher-stale`'s reason: this "
+            "page is the product and reads no control parameter at all (constraint 283).\n"
+            "WHAT MUST BREAK: the pair, and only the pair. `a capability the preflight could not "
+            "measure is named once` goes red because all three worker rows read MISSING and the "
+            "page named no fault, which is ONE cause reported as THREE; `and each capability that "
+            "worker measures has a row reading present` goes red beside it, and it is what makes "
+            "the first clause non-vacuous rather than a count over an empty set.\n"
+            "WHAT MUST HOLD: everything else on the page. The probe is a PROBE — the kernel's own "
+            "worker is a module URL and not a blob — so the desktop, the dock, the shortcuts, the "
+            "mount table and every launch are untouched. What a reader sees is a working Windows 7 "
+            "desktop over a preflight that reported OPFS and Atomics absent after asking about "
+            "neither.\n"
+            "WHY THE THIRD PATCH, AND WHAT IT COSTS: without it `fatal` is 3, the page refuses, "
+            "`INDEX.state` is 'aborted' and `check_landing` is UNMEASURABLE — and an UNMEASURABLE "
+            "declaration may name no labels at all (audit rule 10), so this control would be "
+            "satisfied by ANY breakage that aborts the page, which is the control-satisfied-by-any-"
+            "failure this file exists to forbid. The refusal is correct and stays asserted "
+            "elsewhere: `check_boot` reads the verdict three ways and gate N3 reads "
+            "`refusal_want='fail'`. `addRow` draws the worker rows and nothing else, so the patch "
+            "moves no other row's fatality.\n"
+            "WHY IT IS THE REALISTIC MISTAKE: the three failure paths out of that worker are a "
+            "timeout, an error event and a synchronous refusal, NONE of which the harness's Chrome "
+            "ever takes — so the rendering of a fault was unexercised code reachable only by a "
+            "reader in another engine, and the one that shipped named no cause at all.",
+        serve_kwargs={},
+        fixture=None,
+        repo_fixture=_landing_worker_unmeasured,
+        expects={"landing": Expect(
+            Outcome.FAIL,
+            why="a fault in the one worker three capabilities are probed inside must be named "
+                "once, and must not be rendered as three absent capabilities",
+            failed=_WORKER_UNMEASURED_FAILS,
+            held=held_rest(LANDING_LABELS, _WORKER_UNMEASURED_FAILS),
+        )},
+    ),
     "one-click-opens": NegativeControl(
         name="one-click-opens",
         why="`clickBits` in the SERVED copy of src/wm/winhost.mjs answers a count of 2 for every "
@@ -12419,18 +12137,12 @@ CONTROLS: Dict[str, NegativeControl] = {
 }
 
 
-# ======================================================================================
-# boot (§10). The design places this in scripts/checks/boot.py; the path allowlist for this
-# task permitted one file. scripts/checks/*.py are not entry points and would not resolve
-# `from harness import ...` if run directly.
-#
 # The boot gate: does this browser give the kernel what docs/CONSTRAINTS.md 1-13 and 30-33 say
 # it cannot exist without, and does the page say so in a way a later milestone can rely on.
 #
 # www/index.html is not the kernel. It is the screen in front of it, and the whole reason it
 # exists is to refuse. A harness that passes here on a page whose verdict reads 'fail' makes
 # every number downstream a number about a different system (constraint 39).
-# ======================================================================================
 
 READ_PREFLIGHT = """
 (() => {
@@ -12578,7 +12290,6 @@ def check_boot(env: Env) -> None:
     env.shoot("boot")
 
 
-# ======================================================================================
 # syscall (M0). The gate M0 exists to decide is already decided - the sweep ran, the verdict is
 # ACCEPT at N=16 - and this check is NOT that sweep. It asserts the invariants the sweep
 # established, at a size that runs in about a second, so a later milestone cannot quietly break
@@ -12598,7 +12309,6 @@ def check_boot(env: Env) -> None:
 # cell is the only one in its phase and its page is freshly navigated, so there is no previous
 # cell to inherit. If a second kernel check is ever added to this file, probe.py's
 # Target.getTargets census has to come with it.
-# ======================================================================================
 
 BARS_JSON = REPO / "bench" / "syscall-contention" / "bars.json"
 
@@ -14256,9 +13966,7 @@ def check_m2(env: Env) -> None:
     env.shoot("m2")
 
 
-# ======================================================================================
 # Phases, the loop and the gates (§5, §7, §9)
-# ======================================================================================
 
 MODE_NORMAL = "normal"
 MODE_INVERT = "invert"
@@ -17540,11 +17248,6 @@ def check_m11(env: Env) -> None:
 
     # ---- PROOF 5: the caption's commands are live, and a minimize round trip returns the box ----
     #
-    # UNTIL M14 THIS ASSERTED THE OPPOSITE, and the change is a milestone rather than a correction:
-    # the buttons were disabled because there was nothing to minimize into, no snap state to
-    # maximize to, and no state property in the window ABI. M14 added `WIN_SET_STATE`, a taskbar
-    # and a work area, so the three reasons are gone — and the clause had to move with the product,
-    # because a check that still demanded `disabled` would be demanding the feature back.
     i = ev("caption")
     env.expect_that("caption ok", section_ok("caption"), i)
     buttons = i.get("buttons") or []
@@ -18057,12 +17760,6 @@ def check_m6(env: Env) -> None:
     # whether a policy refused the load or nothing was listening at the other end. The
     # `securitypolicyviolation` event names the blocked URI and the directive, from inside the
     # process realm, so this is the clause that says the POLICY did it.
-    #
-    # FIRST WRITTEN AS env.expect_console AND THAT WAS WRONG: the needle
-    # "violates the following Content Security Policy directive" also matches the worker-src
-    # message the no-lockdown control provokes, which arrives FIRST, so the clause claimed the
-    # wrong entry and left the one it was about unclaimed. An in-realm event cannot be confused
-    # with another refusal in the same way.
     data_violations = [v for v in (lo.get("violations") or [])
                        if str(v.get("blockedURI", "")).startswith("data")
                        and "script-src" in str(v.get("directive", ""))]
@@ -18644,13 +18341,6 @@ def check_m14(env: Env) -> None:
                     px.get("barIsAStrip") is True and px.get("filterPresent") is True,
                     {"filter": (px.get("barBand") or {}).get("filter"),
                      "isStrip": px.get("barIsAStrip")})
-    # M11's ANSWER WAS ASSERTED HERE AND M25 DELETED THE CLAUSE RATHER THAN RE-POINTING IT. It read
-    # `getComputedStyle(el).textShadow` on `.desk-label` and `.task-label` — a CSS property, which
-    # is implementation and not behaviour — and the desktop half has no subject left: a desktop
-    # label is a `DL_TEXT` run drawn by a process, and that op carries no shadow flag, so there is
-    # nothing a process could ask for. The halo itself is OWED and `MILESTONES.md` §M25 carries it;
-    # `--negative no-halo` on `check_m11` is what covers a halo as MEASURED LOCAL CONTRAST, which
-    # is the form M14's own note had already recorded as the one owed.
 
     shot = env.shoot("m14-shell")
     try:
@@ -19367,9 +19057,7 @@ def check_m17(env: Env) -> None:
                     "the m17.html served does not match www/m17.html on disk")
 
 
-# ======================================================================================
 # landing. THE PRODUCT, at the bare URL: www/index.html's preflight and then the desktop.
-# ======================================================================================
 
 #: THE BARE URL, AND THAT IS THE WHOLE POINT. No query string, because the page at the obvious URL
 #: is the product (constraint 283) and because this page reads no parameter at all — there is no
@@ -19454,6 +19142,18 @@ READ_LANDING = """(async () => {
     },
     deskBlits: surf ? (surf.blits | 0) : -1,
     deskBlitsUnbacked: surf ? (surf.blitsUnbacked | 0) : -1,
+    /* THE PREFLIGHT'S OWN TABLE, AND THE ONE REASON IT RECORDS FOR THE WORKER IT PROBES THREE
+     * CAPABILITIES IN. `workerFault` is set by www/index.html's fault branch and by nothing else,
+     * so it is the page saying "none of the three was measured, and here is why" in one place;
+     * the rows are read AS RENDERED, name and state, because the defect this pair exists for is
+     * a RENDERING — one fault drawn as three MISSING capabilities. Every row and not a selection:
+     * which three are the worker's is the harness's expectation (`WORKER_PROBE_ROWS`), and an
+     * expectation derived from the subject is one the subject cannot fail. */
+    workerFault: String(I.workerFault || ''),
+    preflightRows: [...document.querySelectorAll('#checks tr')].map((tr) => ({
+      name: String((tr.cells[0] && tr.cells[0].textContent) || ''),
+      state: String((tr.cells[1] && tr.cells[1].textContent) || ''),
+    })),
     state: String(I.state || ''), why: String(I.why || ''), phase: String(I.phase || ''),
     verdict: String(I.verdict || ''),
     isolated: I.isolated === true,
@@ -19497,6 +19197,9 @@ LANDING_SHAPE = {
     "bar": (dict, type(None)), "orb": (dict, type(None)),
     # M26. The home the kernel ensured, and what the desktop's marks are made of.
     "home": dict, "deskBlits": int, "deskBlitsUnbacked": int,
+    # The preflight table as rendered, and the one reason the page records for the capability
+    # worker the last three of those rows are measured inside.
+    "workerFault": str, "preflightRows": list,
 }
 
 #: The centre of the Start orb, as the page measures it. One expression, because every menu this
@@ -19641,13 +19344,6 @@ def _doc_flat(text: str) -> str:
 
 def _landing_docs(manifest: str) -> Dict[str, Any]:
     """Every help file the base carries, with the keys it documents — read from the tree on disk.
-
-    WHY THIS EXISTS AT ALL. `taskmgr` drew a legend of keybindings under its table and printed four
-    paragraphs of description at a prompt; `files` printed six. Those are documentation, and the
-    owner asked for them out of the views and into files a reader opens. A file nobody can open is
-    worse than the sentence it replaced, so the ROUTE is what has to be asserted and not the
-    removal: `/usr/doc/<program>.txt` must exist, must be readable through the kernel by a real
-    process, and must still carry the keys the file on disk documents.
 
     THE BLOCK IS `KEYS` TO THE END OF THE FILE, not `KEYS` to the next heading, so a second
     two-column table below it — `files`' pointer gestures are one — is covered without this parser
@@ -19903,7 +19599,8 @@ def _landing_reach(env: Env, name: str) -> Dict[str, Any]:
 @check(
     name="landing",
     milestone="m17a",
-    controls=(Control.INVERT, Control.NO_ISOLATION, Control.LAUNCHER_STALE, Control.NO_SKEL),
+    controls=(Control.INVERT, Control.NO_ISOLATION, Control.LAUNCHER_STALE, Control.NO_SKEL,
+              Control.WORKER_UNMEASURED),
     labels=LANDING_LABELS,
     requires_isolation=True,
     root=Root.REPO,
@@ -19980,6 +19677,40 @@ def check_landing(env: Env) -> None:
 
     env.expect("the preflight passed", got["preflight"], "ok")
     env.expect("page isolated", got["isolated"], True)
+
+    # ---- ONE FAULT IS NAMED ONCE (www/index.html:166-246) --------------------------------------
+    #
+    # WHAT SHIPPED, AND A READER MET IT. Three capabilities are probed inside ONE dedicated worker,
+    # because a sync access handle exists nowhere else and `Atomics.wait` throws on this thread. The
+    # probe's failure paths resolved `{error: true}` and `{timeout: true}`, both discarding the
+    # reason, so each of the three rows fell back to its own "this capability is absent" string:
+    # ONE fault — the worker never starting — was rendered as THREE MISSING capabilities, and the
+    # page sent a reader to look at OPFS and at Atomics when neither had been asked. Reported as
+    # "3 required capabilities missing", in Firefox, with this whole suite green (constraint 348).
+    #
+    # TWO CLAUSES BECAUSE THEY ARE TWO FACTS, and the second is what couples the first to the page.
+    # The first is the invariant: capabilities measured inside one worker cannot be absent
+    # INDEPENDENTLY of each other, so more than one of them reading absent with no fault named is
+    # the page reporting a cause it did not establish. The second says the three rows are there and
+    # read 'present', which is what makes the first non-vacuous — a clause that only counted
+    # unmeasured rows would be satisfied by a table with no worker rows in it at all.
+    #
+    # WHY HERE AND NOT ON `check_boot`: that check pairs each row's state with the class it was
+    # painted (and would also go red in this world), but nothing anywhere asserted how MANY rows
+    # one fault may turn, which is the defect. --negative worker-unmeasured is the world that
+    # fires both: the worker is refused, its reason is discarded, and the three rows are drawn and
+    # not counted so the page can be read at all.
+    states = {row["name"]: row["state"] for row in got["preflightRows"]}
+    unmeasured = [name for name in WORKER_PROBE_ROWS if states.get(name) != "present"]
+    env.expect_that("a capability the preflight could not measure is named once",
+                    len(unmeasured) <= 1 or bool(got["workerFault"]),
+                    {"unmeasured": unmeasured, "workerFault": got["workerFault"],
+                     "rows": got["preflightRows"]})
+    env.expect_that("and each capability that worker measures has a row reading present",
+                    not unmeasured,
+                    {"unmeasured": unmeasured, "wanted": list(WORKER_PROBE_ROWS),
+                     "workerFault": got["workerFault"], "rows": got["preflightRows"]})
+
     env.expect_that("the kernel raised no error", not got["errors"],
                     "errors: %s" % "; ".join(got["errors"][:4]))
     env.expect_that("no process faulted", not got["faults"],
@@ -19994,11 +19725,6 @@ def check_landing(env: Env) -> None:
                     bool(bar) and bar.get("h", 0) > 0 and bar.get("w", 0) > 0,
                     {"bar": got["bar"], "frames": got["frames"]})
     # D39's HONESTY CLAUSE, AND M25 SPLIT IT IN TWO BECAUSE THE SHELL IS TWO PROCESSES.
-    #
-    # It read `icons == deskRows`: the page drew exactly the rows `src/bin/desktop.mjs` published,
-    # which was one claim while one process published the icons AND the menus. It is now two
-    # facts with two owners, and an identity between them would be asserting that a reader has as
-    # many files on their desktop as there are programs in /usr/bin.
     env.expect_that("the dock published the rows the shell's menus are made of",
                     got["deskRows"] > 0 and got["menuRows"] > 0,
                     {"deskRows": got["deskRows"], "menuRows": got["menuRows"]})
@@ -20215,9 +19941,7 @@ def check_landing(env: Env) -> None:
                     "the index.html served does not match the tree this phase serves on disk")
 
 
-# ======================================================================================
 # m18. Keys that are not bytes, and a row that opens.
-# ======================================================================================
 
 #: How long the driver waits for www/m18.html to reach a terminal state.
 #:
@@ -20389,9 +20113,7 @@ def check_m18(env: Env) -> None:
                     "the m18.html served does not match www/m18.html on disk")
 
 
-# ======================================================================================
 # m19. Details, sort, selection, hover.
-# ======================================================================================
 
 #: How long the driver waits for www/m19.html to reach a terminal state.
 #:
@@ -20580,9 +20302,7 @@ def check_m19(env: Env) -> None:
                     "the m19.html served does not match www/m19.html on disk")
 
 
-# ======================================================================================
 # m19a. The session is a writable copy of the read-only base, seeded once.
-# ======================================================================================
 
 
 def _m19a_record(env: Env, got: Dict[str, Any], proof: str,
@@ -20737,9 +20457,7 @@ def check_m19a(env: Env) -> None:
                     "the m19a.html served does not match www/m19a.html on disk")
 
 
-# ======================================================================================
 # m20. A menu a process raises, and the six mutating verbs.
-# ======================================================================================
 
 
 def _m20_record(env: Env, got: Dict[str, Any], proof: str,
@@ -20941,9 +20659,7 @@ def check_m20(env: Env) -> None:
                     "the m20.html served does not match www/m20.html on disk")
 
 
-# ======================================================================================
 # m21. The Recycle Bin, F5, and a `files` window that is a drop target.
-# ======================================================================================
 
 
 def _m21_record(env: Env, got: Dict[str, Any], proof: str,
@@ -21157,9 +20873,7 @@ def check_m21(env: Env) -> None:
                     "the m21.html served does not match www/m21.html on disk")
 
 
-# ======================================================================================
 # m22. The band, the pins, the tray, the save and the chord.
-# ======================================================================================
 
 
 def _m22_record(env: Env, got: Dict[str, Any], proof: str,
@@ -21380,9 +21094,7 @@ def check_m22(env: Env) -> None:
                     "the m22.html served does not match www/m22.html on disk")
 
 
-# ======================================================================================
 # m23. The blit, its five errnos, and the file manager's views.
-# ======================================================================================
 
 
 def _m23_record(env: Env, got: Dict[str, Any], proof: str,
@@ -21726,8 +21438,6 @@ def check_m24(env: Env) -> None:
     # keeping this check honest -- so whether the wipe happened is its own expectation.
     env.expect_that("the page wiped the volume before it measured anything",
                     bool(got["wiped"]) and "wiped" in got["wiped"], {"wiped": got["wiped"]})
-    # AND THE WORLD IS THE ONE ASKED FOR. A control the page did not apply is a green run over an
-    # unmodified system (the applied-ness reading every control in this suite owes).
     # THE APPLIED-NESS READING every control in this suite owes: a world the run ASKED for and the
     # page did not apply is a green pass over an unmodified system. `env.document` carries the
     # query the page was actually served, so this compares the page's own report against the URL
@@ -21748,7 +21458,6 @@ def check_m24(env: Env) -> None:
     env.expect_that("the page's own verdict is ok", got["ok"],
                     {"ok": got["ok"], "red": [c["tag"] for c in got["clauses"] if not c["ok"]][:6]})
 
-# ======================================================================================
 # m27 — the environment: two syscalls, and an inheritance that is a COPY.
 #
 # The unit this came from was briefed on the premise that a process has no clock and no entropy
@@ -21768,7 +21477,6 @@ def check_m24(env: Env) -> None:
 # both bounds at their exact edges, and three negative controls that each move exactly their
 # declared set. What it CANNOT reach is `new Map(parent.env)`, which lives in
 # `src/kernel/kernel.mjs` and needs `self` and a Worker. That is what this check is for.
-# ======================================================================================
 
 #: The clause tags `bench/m27-env/inherit.mjs` reports, by name. A MISSING ONE IS A FAILURE here and
 #: not a shorter run: the orchestrator names its clauses, so a renamed or dropped one must read as
@@ -22163,9 +21871,7 @@ def check_m25(env: Env) -> None:
                     "the m25.html served does not match www/m25.html on disk")
 
 
-# =====================================================================================
 # M28: A FILE FROM THE READER'S OWN COMPUTER
-# =====================================================================================
 
 #: THE PRODUCT'S OWN URL, and its ready expression is `landing`'s rather than a second copy: both
 #: checks drive `www/index.html`, so two spellings of "this page has finished booting" is exactly
@@ -22514,9 +22220,7 @@ def check_upload(env: Env) -> None:
                     {"first": got["errors"], "afterReload": kept["errors"]})
 
 
-# =====================================================================================
 # M29: A TEXT EDITOR YOU CAN EDIT THE TEXT IN
-# =====================================================================================
 
 
 @check(

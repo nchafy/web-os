@@ -1,18 +1,5 @@
 #!/usr/bin/env python3
 """Round 9 F2 (api variant): force a kernel-side exception inside an ASYNC SYSCALL BODY and read the report.
-
-`later()` is the completion path for open, write, fsync, truncate and close. Its rejection arm used
-to be a bare `fail(p, EIO)`: the rejection value dropped, nothing noted, no counter moved. This
-patch makes the FIRST `writeFd` on each Store throw a TypeError, which is the shape of any
-kernel-side defect in any of those bodies, and the run then shows:
-
-  * the note, naming the pid, the call number and the stack;
-  * the counter, `kstats().asyncFail`, summed over every kernel by the page's `shut()`;
-  * the suite's clause failing, which is what makes a zero on a clean run evidence.
-
-One throw per Store rather than per call: one is enough to move the counter, and a kernel that
-threw on every write would report the throw's consequences rather than the throw.
-
 Usage: f9inject.py <destination-tree>
 """
 import pathlib

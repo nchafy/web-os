@@ -5,21 +5,6 @@
     python3 bench/m12-governor/shell.py --cmd "winopen -n 6 -c 60000"
     python3 bench/m12-governor/shell.py --headed
 
-WHY THIS EXISTS, and it is not decoration: `scripts/check.py --only m12` drives the PROOFS path,
-which spawns `winopen` by URL and arms the budget itself. The live desktop is a different code path
-with its own arming, and **it was broken** — `bootHost` stopped setting the budget when the proofs
-moved to arming one they measure, nothing re-armed it in `live()`, and the desktop ran at the
-shipped 45 M budget. That is 413 windows away, so nothing ever degraded while the page's own log
-told the reader to type this command and watch the bottom windows lose their glass. They did not.
-
-No check could have caught it. The proofs arm their own budget and pass; the live path has no
-assertions. What caught it was typing the command.
-
-It then found a second one. The budget was armed at "four terminals' worth", a terminal is 560x360
-and `src/bin/winopen.mjs` asks for 420x260 — so four of the smaller windows fitted a four-terminal
-budget and five windows still showed no degrade. It is armed at exactly what is on screen now,
-which makes the claim true for any window size.
-
 WHAT IT ASSERTS: that a real keystroke at a real prompt drives the governor, that the glass comes
 off the BOTTOM of the stack, that the top window keeps it, and that closing the windows gives it
 back. The screenshot is evidence a reader looks at.
@@ -113,7 +98,6 @@ def main(argv: list[str]) -> int:
                 bad.append("the desktop was already degraded before anything was typed: %s"
                            % before["flat"])
 
-            # REAL KEYS, through Chrome's own input pipeline.
             page.type_keys(args.cmd + "\n")
             want = 1 + int(args.cmd.split("-n")[1].split()[0]) if "-n" in args.cmd else 2
             deadline = time.time() + 40
@@ -142,8 +126,6 @@ def main(argv: list[str]) -> int:
                 bad.append("the glass came off the wrong end: flat at depths %s, glass at %s"
                            % (flat_depths, glass_depths))
 
-            # AND CLOSING THEM GIVES IT BACK, which is the other edge of the hysteresis at a real
-            # prompt rather than through a kernel message.
             # ONE `q` CLOSES ONE WINDOW — `winopen -n 4` is one process holding four of them — so
             # this presses it until the desktop is back to what it started with. The restore edge
             # is below the budget, which is the point of having two, so the glass returns only

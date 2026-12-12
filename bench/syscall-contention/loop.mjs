@@ -71,9 +71,6 @@ function runWindow(env, { call, until, buf }) {
  * M0a's arrangement: a few processes do real OPFS work, the rest issue getpid. The subject is what
  * a getpid costs while someone else's file I/O is in flight, so the two groups run in the same
  * window and are reported separately — a pooled figure hides it.
- *
- * The split is by role rather than by alternating calls inside one process: a process that
- * interleaves its own cheap and expensive calls measures its own queue, not the kernel's.
  */
 function runIoWindow(env, { until, buf, ioRole }) {
   const t0 = now();

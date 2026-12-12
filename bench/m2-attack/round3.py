@@ -11,7 +11,6 @@ def patch(path, old, new, label, marker=None):
     print(f"  ok   {label}")
 
 
-# ---- 1. sid: field-plus-invariant, not a feature ----
 patch('MILESTONES.md',
 """> **(b) `sid` goes in the table now**, because M4's line discipline hangs SIGTTIN, SIGTTOU and
 > SIGHUP off the session. The ABI has `setpgid` and no session concept at all, so M4 would
@@ -30,7 +29,6 @@ patch('MILESTONES.md',
 "sid field-plus-invariant", marker="field plus an\n> invariant")
 
 
-# ---- 2. event backlog promoted out of the queue into M1 ----
 patch('MILESTONES.md',
 """> **(e) The ABI needs a growth mechanism, and it is cheapest now.**""",
 """> **(e) The per-process event backlog gets a bound and a defined overflow.** Promoted out of
@@ -51,7 +49,6 @@ patch('MILESTONES.md',
 "event backlog promoted to M1", marker="strictly worse than constraint 9")
 
 
-# ---- 3. M2a purity scope ----
 patch('MILESTONES.md',
 """Costs no dependency and no build step — the same `.mjs` files, imported by a script. This is why
 `src/abi.mjs` holding only integers and pure codecs matters: it is importable from Node.""",
@@ -67,7 +64,6 @@ to avoid. *(web-os-builder's addition, from M0's experience with `src/abi.mjs`.)
 "M2a purity scope", marker="same code, not a port")
 
 
-# ---- 4. PLAN 9b: record the promotion ----
 patch('PLAN.md',
 """2. **The per-process event backlog has no bound and no defined overflow** — constraint 9's unnamed
    sibling. A process parked in `Atomics.wait` cannot drain, so the kernel must buffer, unbounded.

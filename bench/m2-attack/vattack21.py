@@ -1,28 +1,11 @@
 #!/usr/bin/env python3
 """Round 7b: name the -EBADF.
-
-Round 7a measured an acknowledged 4-byte `pwrite` destroyed by a killed writer's teardown commit,
-with `close of inode 22 could not publish its write: errno 8` — EBADF, not EBUSY — and two
-`pwrite`s on live fds refused with the same errno under metadata load. -EBADF can only come from
-src/kernel/iocore.mjs's `handles.get(id)` missing (or `views.get(pid)` missing, which no commit
-uses), so the hypothesis is a stale handle id: `resolve()` re-points the per-inode row and closes
-the superseded handle while another operation is still holding that id across an await.
-
-THE DIAGNOSTIC IS IN A THROWAWAY TREE, not in the worktree. It only NAMES what already returns
--EBADF — the request kind and the id — so an observed errno can be attributed to a call site
-instead of deduced.
-
-  killvalue   the round-7a kill scenario with a DISTINCT byte per round, because the previous run
-              could only detect a loss in round 0: a round whose write vanished read back the
-              PREVIOUS round's byte, which looks like a survivor.
-  ebadf       two writers contending for 200 rounds each, to collect the -EBADF notes on live fds.
 """
 import pathlib
 import sys
 
 ROOT = pathlib.Path("/Users/chafyni/.claude/jobs/e856c39e/tmp/mut/vatk21")
 
-# --- the diagnostic: every -EBADF in iocore names the request and the id -----------------------
 IOCORE = [
     ("  function write(m) {\n    const h = handles.get(m.id);\n    if (!h) return -EBADF;",
      "  function write(m) {\n    const h = handles.get(m.id);\n"
@@ -49,7 +32,6 @@ IOCORE = [
      "    if (!h) { note(`DIAG close: no handle ${m.id}`); return -EBADF; }"),
 ]
 
-# --- and the store names which of its own calls the errno came back to -------------------------
 STORE = [
     ("      const r = await this.io.request(IO_COPY, { from: from.id, to: staged.id, limit: want });\n"
      "      if (typeof r === \"number\") {",

@@ -15,9 +15,6 @@ No race is needed. One process, two descriptions, four calls:
     fsync(fd1)                   -> 0     published: S+4
     write(fd2, 4 bytes of 0xd2)  -> 4     lands at S AGAIN, because fd2's cursor is still S
     fsync(fd2)                   -> 0
-
-Both writes return 4 and both fsyncs return 0. The second arm runs the same thing as TWO
-PROCESSES, which is the shape a shell's `cmd >> log` has.
 """
 import pathlib
 import sys

@@ -29,11 +29,6 @@ WHAT "FREE" MEANS HERE, as five readings and not one. A chord is free only if al
      browser chrome only as a `blur`. The probe opens a SECOND TAB first, so a tab-switching chord
      has somewhere to go — with one tab, Ctrl+Tab does nothing and would report free.
 
-Clause 5 then gets a PER-CHORD POSITIVE CONTROL, which is what makes it evidence rather than an
-assertion over a detector nobody saw fire: every chord is run a second time with the listener
-cancelling nothing, and the `host` column reports `never` / `stopped` / `anyway`. See
-`merge_uncancelled`.
-
 WHAT THIS CANNOT MEASURE, STATED PLAINLY. A CDP or BiDi keystroke is injected at the RENDERER, so
 it passes neither the host window manager nor — on the evidence below — the browser's own
 accelerator table reliably. Two classes of chord are therefore reported by this probe as arriving
@@ -131,11 +126,6 @@ MOD_ORDER = ("ctrl", "alt", "shift", "meta")
 #: took every chord". A harness MUST fail when it cannot reach what it was pointed at (CLAUDE.md),
 #: so an unreachable run refuses to print a table instead of printing a table of refusals.
 #:
-#: MEASURED, NOT ASSUMED, AND IT CAUGHT A REAL ONE: a HEADED Chrome on this machine opens behind
-#: the terminal, never takes the OS focus, and delivers no key at all. Without this gate that run
-#: reported every one of the 23 chords taken, which is the worst outcome available: a clean-looking
-#: table about a channel that was not carrying anything.
-#:
 #: It is also the POSITIVE CONTROL FOR `nodispatch`: the gate runs there too, so the channel is
 #: proven live and only then is nothing sent.
 REACH_KEY = "5"
@@ -155,9 +145,6 @@ class Chord:
               both inject at the renderer, so a `never` here is weak evidence exactly where the
               documentation is strong — and `F6` is the proof that it is weak rather than absent,
               because Chrome DID act on that one.
-
-    A chord is not selected over either field, however green its four measured clauses are. That is
-    the whole point of recording them beside the table rather than in a report nobody re-runs.
     """
 
     __slots__ = ("cid", "key", "mods", "why", "os", "browser")
@@ -173,9 +160,6 @@ class Chord:
 
     def code(self) -> str:
         """The `KeyboardEvent.code` this chord must arrive as.
-
-        READ OUT OF `CDP_KEY_WIRE` AND NOT RESTATED, because that table already holds the one
-        mapping from the key to its physical identity.
 
         WHY `code` AND NOT `key` IS THE IDENTITY, MEASURED: Firefox delivers a shifted backtick as
         `key: '~'` and Chrome, over CDP, as `key: '`'` — because `Input.dispatchKeyEvent` lets the
@@ -194,10 +178,6 @@ class Chord:
 
 def candidates() -> list[Chord]:
     """The table: the plan's eleven, plus six with a stated reason each.
-
-    A SWITCHER NEEDS A REVERSE, so every forward candidate worth taking is tested with its Shift
-    partner. A chord selected without one ships half a gesture: Windows 7's switcher goes both ways
-    and a reader who overshoots has no way back.
     """
     rows = [
         Chord("alt-tab", "Tab", ("alt",),
@@ -230,7 +210,6 @@ def candidates() -> list[Chord]:
               "both engines move focus between browser UI regions with it",
               browser="Chrome and Firefox: move focus between browser UI regions — and Chrome's "
                       "was MEASURED acting on it, uncancelled"),
-        # ---- six additions, each with a stated reason ----
         Chord("ctrl-alt-tab", "Tab", ("ctrl", "alt"),
               "Windows 7's OWN persistent switcher: the overlay that stays up",
               "Windows: the sticky Alt+Tab"),
@@ -257,10 +236,6 @@ def candidates() -> list[Chord]:
              for n in range(1, 10)]
     return rows
 
-
-# ---------------------------------------------------------------------------------------------
-# the page side, shared by both engines
-# ---------------------------------------------------------------------------------------------
 
 def snap(evaluate) -> dict:
     """`__snap()` as a dict. `evaluate` is whichever engine's one-argument evaluator."""
@@ -393,10 +368,6 @@ def merge_uncancelled(result: dict, loose: dict) -> None:
         row["clause4Proven"] = row["host"] == "stopped"
 
 
-# ---------------------------------------------------------------------------------------------
-# Chrome
-# ---------------------------------------------------------------------------------------------
-
 def chrome_send(page, chord: Chord, *, drop_mods: bool) -> None:
     """Dispatch the chord: the modifiers down, the key, then everything up.
 
@@ -435,8 +406,6 @@ def run_chrome(base: str, chords: list[Chord], *, headed: bool, control: str) ->
         if not await_ready(page.evaluate):
             out["notes"].append("the fixture never became ready; nothing was measured")
             return out
-        # A SECOND TAB, so a tab-switching chord has somewhere to go. With one tab Ctrl+Tab is a
-        # no-op and would be reported free.
         try:
             page.call("Target.createTarget", url="about:blank")
             out["tabs"] = 2
@@ -481,10 +450,6 @@ def run_chrome(base: str, chords: list[Chord], *, headed: bool, control: str) ->
             out["rows"].append(score(chord, snap(page.evaluate), baseline))
     return out
 
-
-# ---------------------------------------------------------------------------------------------
-# Firefox
-# ---------------------------------------------------------------------------------------------
 
 def firefox_send(ff, chord: Chord, *, drop_mods: bool) -> None:
     """`scripts/bidi.py`'s `press`, which holds each modifier down across the key.
@@ -552,10 +517,6 @@ def run_firefox(base: str, chords: list[Chord], *, headed: bool, control: str) -
             out["rows"].append(score(chord, snap(ff.evaluate), baseline))
     return out
 
-
-# ---------------------------------------------------------------------------------------------
-# reporting
-# ---------------------------------------------------------------------------------------------
 
 def yn(value) -> str:
     return "-" if value is None else ("yes" if value else "NO")
@@ -765,8 +726,6 @@ def main(argv: list[str]) -> int:
                     failures.append("%s driver failed: %s" % (engine, error))
                     continue
                 if control == "none" and not result.get("unreachable"):
-                    # THE UNCANCELLED PASS, which is what makes clause 5 evidence rather than an
-                    # assertion. Same engine, same chords, listener cancelling nothing.
                     try:
                         loose = runner(base, chords, headed=args.headed,
                                        control="nopreventdefault")

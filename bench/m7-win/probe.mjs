@@ -12,12 +12,6 @@
 // is what makes a record stale, and `pollWake` is counted — a window's whole wake path is one call
 // that nothing else makes, so a probe that let it be absent would be checking the opposite of the
 // point.
-//
-// It inherits M4a's console probe, which it replaces along with the device. Two of its sections are
-// kept verbatim in substance because they are REGRESSIONS, not features: "a destroyed window is not
-// a slow one", and "overflow is counted, never silent". The third, "starting is not wedged", is
-// GONE ON PURPOSE — a window is created by the process that will read it, so there is no window
-// waiting for a first opener and no caption for that state (constraint 210).
 import {
   Window, WinMgr, installWindowKernel, WIN_EVENT_BYTES, NOT_RESPONDING_MS, END_PROCESS_MS,
 } from "../../src/kernel/wins.mjs";
@@ -78,7 +72,6 @@ const keyText = (ev) => {
 const lone = (spec = {}) => new Window(1, 7, spec);
 const key = (text) => ({ type: WEV_KEY, ...packKeyBytes(new TextEncoder().encode(text)) });
 
-// ---- the event queue ---------------------------------------------------------------------
 {
   const w = lone({ title: "t" });
   const r = makeSlot();
@@ -98,8 +91,6 @@ const key = (text) => ({ type: WEV_KEY, ...packKeyBytes(new TextEncoder().encode
   check("the queue is empty again", w.report().pending, 0);
 }
 
-// ---- the record floor: whole records only ------------------------------------------------
-//
 // A fixed-width record exists so that nobody has to re-assemble one across two readiness edges, so
 // a buffer that could not hold one is an ERROR and not a short read.
 {
@@ -120,7 +111,6 @@ const key = (text) => ({ type: WEV_KEY, ...packKeyBytes(new TextEncoder().encode
   check("and the two that came out are whole", decode(into, n).length, 2);
 }
 
-// ---- parking, and the direct hand-off ----------------------------------------------------
 {
   const w = lone();
   const r = makeSlot();
@@ -140,7 +130,6 @@ const key = (text) => ({ type: WEV_KEY, ...packKeyBytes(new TextEncoder().encode
   check("the hand-off woke parked polls too", wakes, 1);
 }
 
-// ---- a stale record is skipped, never answered twice -------------------------------------
 {
   const w = lone();
   const r = makeSlot();
@@ -153,7 +142,6 @@ const key = (text) => ({ type: WEV_KEY, ...packKeyBytes(new TextEncoder().encode
   check("and the event was queued instead of lost", w.report().pending, 1);
 }
 
-// ---- the write side ----------------------------------------------------------------------
 {
   const w = lone();
   reset();
@@ -173,8 +161,6 @@ const key = (text) => ({ type: WEV_KEY, ...packKeyBytes(new TextEncoder().encode
   check("and really posts nothing", posts.length, 1);
 }
 
-// ---- destroy: the queue is kept, and the LAST record says why ----------------------------
-//
 // THE FIRST VERSION OF THIS SECTION ASSERTED THE OPPOSITE, and the opposite was a defect an
 // independent critic found: `destroy` cleared the ring before queueing its notice, and the page
 // posts `win-in [WEV_CLOSE]` and then `win-gone` as two messages — so a close event, whose entire
@@ -218,7 +204,6 @@ const key = (text) => ({ type: WEV_KEY, ...packKeyBytes(new TextEncoder().encode
   check("destroying twice answers nobody the second time", w.destroy(), 0);
 }
 
-// ---- a parked reader gets the notice, not a bare errno -----------------------------------
 {
   const w = lone();
   const a = makeSlot();
@@ -236,7 +221,6 @@ const key = (text) => ({ type: WEV_KEY, ...packKeyBytes(new TextEncoder().encode
   check("in the error convention r1 === -1", reply(1).r1, -1);
 }
 
-// ---- overflow is bounded and counted, never silent ---------------------------------------
 {
   const w = lone();
   reset();
@@ -263,7 +247,6 @@ const key = (text) => ({ type: WEV_KEY, ...packKeyBytes(new TextEncoder().encode
     keyText(first(into, got)), "1");
 }
 
-// ---- the not-responding detector, both edges ---------------------------------------------
 {
   const w = lone();
   const r = makeSlot();
@@ -297,8 +280,6 @@ const key = (text) => ({ type: WEV_KEY, ...packKeyBytes(new TextEncoder().encode
   check("a collected event leaves the window responding", w.staleMs(), 0);
 }
 
-// ---- a destroyed window is not a slow one ------------------------------------------------
-//
 // THE REGRESSION THIS EXISTS FOR, inherited from M4a's console. `detach` cleared the queue and left
 // `unreadSince` set, so `staleMs` kept growing against a window that no longer existed and `sample`
 // reported level 2 for it — a "(Not Responding)" caption on a frame that is gone.
@@ -322,14 +303,12 @@ const key = (text) => ({ type: WEV_KEY, ...packKeyBytes(new TextEncoder().encode
   check("however long it has been gone", w.sample(), -1);
 }
 
-// ---- close cannot drive the open count negative ------------------------------------------
 {
   const w = lone();
   w.close(); w.close(); w.close();
   check("opens never goes negative", w.report().opens, 0);
 }
 
-// ---- the resize event, and the move that is not one --------------------------------------
 {
   const w = lone();
   reset();
@@ -351,7 +330,6 @@ const key = (text) => ({ type: WEV_KEY, ...packKeyBytes(new TextEncoder().encode
   check("a changed cell count raises one", w.report().pending, 1);
 }
 
-// ---- the table: create, the cap, and the owner refusals ----------------------------------
 {
   const mgr = new WinMgr();
   reset();
@@ -379,7 +357,6 @@ const key = (text) => ({ type: WEV_KEY, ...packKeyBytes(new TextEncoder().encode
   check("and both refusals are counted", mgr.report().refusedOwner, 2);
 }
 
-// ---- the per-process cap -----------------------------------------------------------------
 {
   const mgr = new WinMgr();
   reset();
@@ -397,7 +374,6 @@ const key = (text) => ({ type: WEV_KEY, ...packKeyBytes(new TextEncoder().encode
   check("destroying one makes room again", typeof mgr.create(5, {}), "object");
 }
 
-// ---- the destroy cascade -----------------------------------------------------------------
 {
   const mgr = new WinMgr();
   reset();
@@ -431,7 +407,6 @@ const key = (text) => ({ type: WEV_KEY, ...packKeyBytes(new TextEncoder().encode
   check("destroying an already-destroyed window reports nothing", mgr.destroyTree(kid.id), []);
 }
 
-// ---- the health sweep is edge-triggered and over the interested set ----------------------
 {
   const mgr = new WinMgr();
   reset();
@@ -449,7 +424,6 @@ const key = (text) => ({ type: WEV_KEY, ...packKeyBytes(new TextEncoder().encode
   check("the other window's level never moved", b.level, 0);
 }
 
-// ---- the table drops rows nobody can reach ----------------------------------------------
 {
   const mgr = new WinMgr();
   reset();
@@ -467,7 +441,6 @@ const key = (text) => ({ type: WEV_KEY, ...packKeyBytes(new TextEncoder().encode
   checkThat("the next window gets a fresh id", b.id > a.id, { next: b.id, gone: a.id });
 }
 
-// ---- an unknown event type is refused, not queued ---------------------------------------
 {
   const mgr = new WinMgr();
   const w = mgr.create(1, {});

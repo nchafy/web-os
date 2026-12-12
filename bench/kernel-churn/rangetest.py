@@ -1,18 +1,6 @@
 #!/usr/bin/env python3
 """Is `scripts/serve.py`'s byte-range server byte-exact? And does it refuse what it cannot serve?
 
-WHY THIS IS NOT ONLY ABOUT THE PROVIDER. `_send_range` was written because the harness is the
-storage provider `/usr` mounts over (`src/kernel/providers.mjs`), so a ranged block read had to be
-genuine. But the server log shows Chrome issuing **206 requests for ES modules** —
-`GET /src/libos/syscall.mjs HTTP/1.1 206` — so the same hand-rolled code is on the module-loading
-path for the kernel and every process worker.
-
-That raises the stakes. A module served one byte short imports as a syntax error, and a worker
-whose module graph fails to load never posts anything at all: the page sees a kernel that never
-came up, with no error on any channel it watches. That is one candidate mechanism for the
-intermittent `timed out waiting for spawned` in `www/m4b.html`, and unlike a timing hypothesis it
-is decidable — either the ranges are byte-exact or they are not.
-
     python3 bench/kernel-churn/rangetest.py
 """
 

@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Put F1 back the way it was found, in a scratch tree: O_APPEND as a seek at open.
-
 Two edits, both at the line the fix lives on:
   * calls.mjs seeks to the end once, when `open` sees the flag.
   * store.mjs's writeHeld takes the offset from the cursor and never re-reads the end.

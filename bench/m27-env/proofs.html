@@ -15,17 +15,6 @@
 /**
  * M27's registered proof: DOES AN ENVIRONMENT REACH A CHILD, AND IS IT A COPY?
  *
- * `bench/m27-env/abi-probe.mjs` asserts both calls, all five refusals and both bounds through the
- * REAL dispatch table under plain Node — 44 clauses in milliseconds, with three negative controls.
- * It cannot assert the one thing that needs a kernel: `new Map(parent.env)` lives in
- * `src/kernel/kernel.mjs`'s `spawn`, which needs `self` and a Worker.
- *
- * So this page boots a real kernel and `bench/m27-env/inherit.mjs` runs as a real process that
- * spawns a real child. The four parts of POSIX's contract are its clauses, and the evidence is
- * taken BOTH ways: the child's own `env_get` from inside, and `/proc/<pid>/environ` read by the
- * PARENT from outside. A child that merely printed what it had been handed would satisfy a clause
- * about inheritance without inheriting anything, so the kernel's own map is read too.
- *
  * THE CONTROL IS `?shared=1`, and it is a world and not a source edit: the kernel is booted with
  * `envShared`, which makes `spawn` hand a child the parent's OWN map. Clauses 2, 3 and 4 must then
  * fall and clause 1 must stay green — a share still inherits, which is exactly why "the child saw

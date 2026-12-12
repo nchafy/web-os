@@ -8,10 +8,6 @@ const NAME = "cat";
 
 /**
  * Copy one fd to standard output, in MAX_INLINE-sized pieces.
- *
- * Streamed, not slurped: `cat` with no operands is a filter whose writer may never finish, so a
- * slurp would hold every byte until an EOF that never comes. That is `yes | cat` printing rather
- * than hanging.
  */
 function copy(env, fd) {
   const buf = new Uint8Array(MAX_INLINE);

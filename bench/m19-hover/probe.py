@@ -34,10 +34,6 @@ source it measures can leave the tree broken.
   coalesce   that, plus tail replacement for a buttonless move — `Window.pushPointer`, written in
              the shape `pushClient` and `pushWheel` already share. The world A5 builds.
 
-AND EACH IS MEASURED AGAINST A DRAINING PROGRAM AND A HELD ONE (`files --no-drain`), because 223's
-sentence is about "a queue the process is being asked to drain" and the two halves answer different
-questions. A held program is the bound: the ring fills and cannot empty, which is the only world in
-which a 256-record cap is reachable at all.
 """
 from __future__ import annotations
 
@@ -92,8 +88,6 @@ HOLD_MS = 120000
 WORLDS = ("off", "append", "coalesce")
 
 
-# ---- the patches ------------------------------------------------------------------------------
-#
 # Each asserts its needle and raises rather than patching nothing. A control that silently failed to
 # apply is a green run over an unmodified world, which is the failure mode every one of these
 # functions exists to make impossible.
@@ -186,7 +180,6 @@ def coalesce_hover(root: pathlib.Path) -> str:
 PATCHES = {"off": None, "append": deliver_hover, "coalesce": coalesce_hover}
 
 
-# ---- driving ----------------------------------------------------------------------------------
 
 
 def jload(raw):
@@ -313,7 +306,6 @@ def run_cell(page, base: str, world: str, hold_ms: int, moves: int, gap_ms: floa
     return row
 
 
-# ---- the verdict ------------------------------------------------------------------------------
 
 
 def judge(rows: list[dict], moves: int) -> tuple[bool, list[str], list[str]]:
@@ -391,7 +383,6 @@ def judge(rows: list[dict], moves: int) -> tuple[bool, list[str], list[str]]:
                            "the one `/proc` prints"
                            % (tag, got.get("pattern"), got.get("path"), got.get("exit")))
 
-    # ---- the figures the amendment cites ----
     for key in (("append", True), ("coalesce", True), ("append", False), ("coalesce", False)):
         row = by.get(key)
         if not row:
@@ -453,7 +444,6 @@ def main(argv: list[str] | None = None) -> int:
             tmp: pathlib.Path | None = None
             patch = PATCHES[world]
             if patch is not None:
-                # A COPY, so a patch cannot leave the repository holding a broken kernel.
                 tmp = pathlib.Path(os.environ.get("TMPDIR", "/tmp")) / ("webos-m19-hover-" + world)
                 if tmp.exists():
                     shutil.rmtree(tmp)
@@ -477,13 +467,6 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 for hold in holds:
                     # A FRESH BROWSER PER CELL, AND ONE RETRY IF THE CHANNEL GOES AWAY.
-                    #
-                    # ONE BROWSER FOR THE WHOLE WORLD IS WHAT THE FIRST VERSION DID, and it is how
-                    # a lost channel in the first cell became a traceback instead of five more rows:
-                    # the `with` block owned every cell, so the first `CDPError` ended the world. A
-                    # browser per cell also keeps one cell's renderer state out of the next, which
-                    # matters when the ceiling in the way is a renderer's.
-                    #
                     # THE RETRY IS BOUNDED AT ONE AND IS RECORDED: `attempts` goes in the row, so a
                     # flake is reported rather than hidden.
                     row: dict = {}

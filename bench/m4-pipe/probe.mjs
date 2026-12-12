@@ -1,9 +1,4 @@
 // The Pipe under plain Node, against hand-built slots.
-//
-// What this CAN cover: the ring, the park/wake bookkeeping, and the EOF-vs-EPIPE asymmetry that
-// docs/ABI.md decision 5 says is worth restating because getting it backwards makes
-// `yes | head -1` either hang or report a spurious error. What it CANNOT cover is the syscall path
-// into it — that needs the kernel, and www/m4.html drives it.
 import { Pipe, installPipeKernel } from "../../src/kernel/pipe.mjs";
 import { PIPE_CAPACITY, MAX_INLINE, EPIPE, SIGPIPE, ST_RETURN } from "../../src/abi.mjs";
 
@@ -16,7 +11,6 @@ const checkThat = (n, c, d) => results.push({ name: n, ok: !!c, detail: c ? unde
 
 // A fake slot: the three fields a Pipe touches. `ctl` truthy means "alive"; `seq` is what the
 // staleness guard compares. Nothing else of a process is reachable from a pipe, which is the
-// point worth checking as much as the behaviour.
 let nextPid = 1;
 const makeSlot = () => ({ pid: nextPid++, ctl: {}, seq: 1, bytes: new Uint8Array(MAX_INLINE * 2) });
 
@@ -30,10 +24,6 @@ installPipeKernel({
   raise: (slot, sig) => { signals.push({ pid: slot.pid, sig }); },
 });
 const reset = () => { replies.length = 0; signals.length = 0; };
-// SAFE ACCESSORS. Indexing `replies[0]` directly threw a TypeError under the mutation that
-// reverses the EOF/EPIPE asymmetry — no reply was made, so `reply(0).r0` crashed the probe and
-// it reported NOTHING instead of the failures it exists to report. A harness that dies on the
-// failure it is testing for is worse than no harness.
 const reply = (i = 0) => replies[i] || { pid: null, r0: "<no reply>", r1: null, status: null, rlen: null };
 const signal = (i = 0) => signals[i] || { pid: null, sig: "<no signal>" };
 const ENC = new TextEncoder(), DEC = new TextDecoder();

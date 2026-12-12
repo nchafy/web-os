@@ -8,20 +8,6 @@
     python3 bench/m23-files/probe.py --thumb-no-fallback # CONTROL: a refused decode draws NOTHING
     python3 bench/m23-files/probe.py --prove-failure     # every expectation inverted; MUST report red
 
-**WHY A BENCH AND NOT A REGISTERED CHECK.** The six checks over this program — m10 (37), m17 (35),
-m18 (38), m19 (60), m20 (61), m21 (72) — all drive the DETAILS view, which is the mode `files`
-opens in. Four of M23's five R-numbers are unreachable from there BY CONSTRUCTION:
-
-  * R26's thumbnails are scoped by the PRD to "Medium icons and larger", so the Details view draws
-    the type icon and emits no `DL_BLIT` at all.
-  * R27's other six modes have no registered driver.
-  * R28's address strip is a band the registered pages deliberately never press: `VIEW_TOP / 2` is
-    the one point they aim above the viewport and it is inside the COLUMN band.
-  * R31's search field is reached by Ctrl+F or by a press in that strip.
-
-This probe is therefore the INPUT to M23's registered check and not its gate, which is the shape
-`bench/m16-resize/probe.py` carries and says so in its own header.
-
 **THE FOUR THINGS IT MEASURES, each with its own failure.**
 
   1. A `DL_BLIT` CROSSED THE SYSCALL CHANNEL AND BECAME PIXELS. Three readings, because they are
@@ -210,7 +196,6 @@ def one_run(page, base: str, dpr: float, argv: str, control: str) -> dict:
     rect = live["rect"]
     centre = {"x": rect["x"] + rect["w"] // 2, "y": rect["y"] + rect["h"] // 2}
 
-    # ---- 1. THE BLIT AND ITS PIXELS --------------------------------------------------------
     out["blitAtStart"] = read(page, """JSON.stringify((() => {
       const s = (globalThis.M23F.entry || {}).surface
       const r = s ? s.report() : {}
@@ -221,7 +206,6 @@ def one_run(page, base: str, dpr: float, argv: str, control: str) -> dict:
     # rather than recomputed, because the page has the batch and this process does not.
     out["seenAtStart"] = read(page, "JSON.stringify((globalThis.M23F || {}).seen || null)")
 
-    # ---- 2. THE VIEW MODE, BY TWO REAL GESTURES --------------------------------------------
     views = []
     before = read(page, "JSON.stringify((globalThis.M23F.entry || {}).win.titleText || '')")
     wheel(page, centre, 120, modifiers=CTRL, times=1)
@@ -244,7 +228,6 @@ def one_run(page, base: str, dpr: float, argv: str, control: str) -> dict:
     out["views"] = views
     out["titleBefore"] = before
 
-    # ---- 3. A BREADCRUMB SEGMENT ------------------------------------------------------------
     segs = crumb_points(page, live)
     out["crumbs"] = segs
     out["crumbNav"] = None
@@ -256,7 +239,6 @@ def one_run(page, base: str, dpr: float, argv: str, control: str) -> dict:
         out["crumbNav"] = {"pressed": want["label"], "wanted": want["path"], "title": got,
                            "at": {"x": want["x"], "y": want["y"]}}
 
-    # ---- 4. SEARCH --------------------------------------------------------------------------
     page.call("Input.dispatchMouseEvent", type="mouseMoved", x=centre["x"], y=centre["y"],
               button="none", buttons=0)
     click(page, centre)
@@ -293,7 +275,6 @@ def one_run(page, base: str, dpr: float, argv: str, control: str) -> dict:
     time.sleep(1.4)
     out["lastFrame"] = live_view(page)
 
-    # ---- hand back, quit, read the account -------------------------------------------------
     page.evaluate("(globalThis.M23F.driven = true, 1)")
     deadline = time.time() + 40
     row = None
@@ -437,8 +418,6 @@ def verdict_of(rows, control, prove_failure):
                        % (len(turned), len(subject), len(held))}
 
     failed = [k for k, v in c.items() if not v]
-    # ---- THE ONE DIAGNOSIS THIS PROBE OWES, because the failure it found is not in the program --
-    #
     # A BATCH THE KERNEL ACCEPTED, WITH BLIT OPS IN IT, AND NOTHING DRAWN. `win_draw` resolves every
     # blit fd BEFORE it draws and answers one of five errnos if any is wrong, so a batch that
     # arrived at the page with `DL_BLIT` ops in it is a batch the kernel validated — the payload was

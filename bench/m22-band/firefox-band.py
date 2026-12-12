@@ -5,25 +5,6 @@
     python3 bench/m22-band/firefox-band.py --headed
     python3 bench/m22-band/firefox-band.py --prove-failure
 
-WHY THIS FILE EXISTS. CLAUDE.md makes a second engine a condition of reporting a milestone done and
-records the bill for skipping it: M4a shipped a window that could not be dragged in Firefox, M6 a
-policy under which no process started there, and M11 and M12 each failed on an engine whose feature
-was fine because a geometry was derived from a dpr-2 constant. Five milestones, every Chrome
-expectation green each time.
-
-M22's band is the likeliest repeat yet, for three reasons that are all engine-shaped:
-
-  1. **The affordance is CSS that the two engines spell differently.** The native scrollbar is
-     suppressed with `scrollbar-width: none` for Firefox and `::-webkit-scrollbar` for Chrome. If
-     one of them does not take, the bar gains a scrollbar's height out of a 40 px strip and the
-     buttons are cropped — visible instantly to a reader and invisible to every geometry assertion
-     that reads the band's own box.
-  2. **The wheel's delta is not in the same unit in the two drivers** (constraint 297): CDP's is
-     device px, BiDi's `scroll` is CSS px. `bench/m22-band/probe.py` measured in Chrome that a
-     `deltaX` moves the band and a `deltaY` does not; whether Firefox agrees about the AXIS is a
-     separate fact, and this gate reads it rather than assuming it.
-  3. **Firefox renders at dpr 1 here** (constraint 264), which is where a ratio error hides.
-
 WHAT IS ASSERTED, all of it read out of the shell's own `report().band` and `revealSlot`, which is
 what a registered check would read:
 
@@ -239,7 +220,6 @@ def main(argv: list[str] | None = None) -> int:
                 bad.append("computed overflow-x is %r, expected %r"
                            % (band["overflowX"], want_overflow))
 
-            # ---- WHICH WHEEL AXIS MOVES IT, in THIS engine ----
             axes = {}
             for name, dx, dy in (("deltaX", NOTCH, 0), ("deltaY", 0, NOTCH)):
                 ff.evaluate(RESET)
@@ -249,7 +229,6 @@ def main(argv: list[str] | None = None) -> int:
             print("wheel    %s  (CSS px of scrollLeft after one %s px notch on each axis)"
                   % (json.dumps(axes), NOTCH))
 
-            # ---- THE CHEVRON, with a REAL trusted click ----
             ff.evaluate(RESET)
             chevron = ff.evaluate(BAND)["chevron"]
             if chevron is None:
@@ -265,7 +244,6 @@ def main(argv: list[str] | None = None) -> int:
                 if not chev_left or chev_left <= 0:
                     bad.append("a real click on the chevron did not scroll the band")
 
-            # ---- AND THE LAST BUTTON ----
             ff.evaluate(RESET)
             reveal = ff.evaluate(REVEAL_LAST)
             print("reveal   %s" % json.dumps(reveal))

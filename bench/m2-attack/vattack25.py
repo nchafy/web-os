@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
 """Round 7f: does the suite's own concurrency reach the stale compare-and-swap?
-
-`www/m2.html`'s `casContend` and `casRetry` drive TWO writers for CAS_ROUNDS=200 rounds each, and
-`cas contention refuses only under EBUSY` is a registered clause that an -EIO from the stale-CAS
-refusal would turn red. The full suite passed, so either the clause is too weak or two writers do
-not reach the window. This runs the round-7c census at two writers and at three, on the same
-volume shape, and reports `refusedCommits` and the per-errno census for each — so "the suite does
-not reach it" is a measurement rather than an excuse.
 """
 import pathlib
 import sys

@@ -418,7 +418,6 @@ def score(out: dict) -> list[tuple[str, bool, str]]:
         f"filesRead={stats.get('hostFilesRead')}, noTarget={stats.get('hostDropsNoTarget')}, "
         f"readFailed={stats.get('hostReadFailed')}, offered={offered.get('names')}")
 
-    # 3. THE KERNEL ACCEPTED IT.
     row("the kernel delivered the drop to the desktop window (and refuses it in the control)",
         (stats.get("hostDelivered") == 1 and result.get("ok") is True)
         if want_landed else stats.get("hostDelivered") == 0,
@@ -433,7 +432,6 @@ def score(out: dict) -> list[tuple[str, bool, str]]:
         (result.get("refusals") == []) if want_landed else True,
         f"refusals={result.get('refusals')}")
 
-    # 4. A SECOND PROCESS SEES IT ON THE VOLUME.
     ls = out.get("afterLs") or ""
     cat = out.get("afterCat") or ""
     row("`ls ~/Desktop` at a real prompt lists the file a reader dropped",
@@ -445,7 +443,6 @@ def score(out: dict) -> list[tuple[str, bool, str]]:
         (DROP_BODY in cat) if want_landed else (DROP_BODY not in cat),
         f"cat={cat.strip()[:200]!r}")
 
-    # 5. A READER CAN SEE IT.
     labels = after.get("labels") or []
     row("the icon is DRAWN on the desktop a reader is looking at",
         (DROP_NAME in labels) if want_landed else (DROP_NAME not in labels),

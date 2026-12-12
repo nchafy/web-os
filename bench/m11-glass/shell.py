@@ -5,21 +5,6 @@
     python3 bench/m11-glass/shell.py --cmd "winopen -n 2"
     python3 bench/m11-glass/shell.py --headed        # a real window rather than SwiftShader
 
-WHY THIS EXISTS, as `bench/m9-modal/shell.py` says for `editor`: `scripts/check.py --only m11` runs
-the proofs page, which spawns `winopen` BY URL — the page's supervisor path (`docs/DECISIONS.md`
-D18), not the path a person takes. A user opens the desktop, types a command, and the shell resolves
-it through the mount table while `exec` loads it from `/usr/bin`.
-
-AND IT ASSERTS THE THING THE PROOFS PAGE CANNOT. The proofs run over a black/white seam, which is a
-test fixture — a reader never sees it. This runs on the SKIN'S OWN DESKTOP, the gradient
-`src/wm/aero.mjs` actually ships, and asks the question constraint 50 is about in the place it
-matters: is there a blur over a backdrop nobody chose for being measurable?
-
-The Aero desktop's own gradient is not flat but it is SMOOTH, so a concentration figure over it says
-little either way — which is exactly why the proofs page needs its seam. What this asserts instead
-is the pair the real desktop CAN answer: the caption's glass differs from the desktop immediately
-outside the frame (so something is compositing there), and the caption's text is legible against it.
-A flat caption over a flat desktop fails both.
 """
 
 from __future__ import annotations
@@ -42,8 +27,6 @@ import serve        # noqa: E402
 from png import Image, local_range, luma  # noqa: E402
 
 #: What the page can answer about itself in one evaluate, so the parts cannot be read a moment apart.
-#: `cdp.Session.evaluate` returns the value already deserialized, so this expression yields the
-#: object itself rather than a string to parse.
 STATE = """(() => {
   const wins = [...document.querySelectorAll('.window')]
   const cap = wins.length ? wins[0].querySelector('.aero-cap') : null
@@ -126,8 +109,6 @@ def main(argv: list[str]) -> int:
                 st = page.evaluate(STATE)
                 screen = st["screen"] or ""
                 echoed = echoed or args.cmd in screen
-                # Output, not just the echo: `args.expect` is a name the command must print, so the
-                # round trip is proved all the way through a real process and back.
                 produced = echoed and args.expect in screen.split(args.cmd, 1)[-1]
                 if produced:
                     break
@@ -149,7 +130,6 @@ def main(argv: list[str]) -> int:
         httpd.server_close()
 
     if not data:
-        # NAMED, never a TypeError out of b64decode. `probe.py` guards this and these did not.
         print(json.dumps({"ok": False, "why": "Page.captureScreenshot returned no data, so no "
                                               "pixel below was measured"}, indent=2))
         return 3
@@ -177,7 +157,6 @@ def main(argv: list[str]) -> int:
                    "(%.1f vs %.1f luma): nothing is compositing there"
                    % (in_mean, out_mean))
 
-    # And the caption's TEXT is legible against whatever that came out as.
     glyphs = {"x": cap["x"] + 8, "y": cap["y"] + cap["h"] // 4,
               "w": min(120, cap["w"] // 3), "h": max(4, cap["h"] // 2)}
     text_px = local_range(img, glyphs)

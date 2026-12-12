@@ -91,11 +91,6 @@ export function run(env) {
   const add = (tag, ok, why) => {
     account.clauses.push({ tag, ok: Boolean(ok), why: String(why) });
   };
-  /* `--no-install` SUPPRESSES EVERY `pkg install`, not merely the first one. It used to skip one
-   * call site, and the later "installing it twice" clause then performed a real install -- so
-   * `pkg remove succeeds` and `the file is gone from disk` were GREEN in a world declared to have
-   * no install in it. The suppression belongs at the ONE place a command is run, so a clause added
-   * later cannot reintroduce it. */
   const skipInstalls = (env.argv || []).includes("--no-install");
   /* IT SUPPRESSES INSTALLING *THIS PACKAGE*, AND NOT EVERY `pkg install` LINE.
    *
@@ -135,20 +130,12 @@ export function run(env) {
       missing.status !== 0 && !missing.output.includes("hello, world"),
       `sh said ${JSON.stringify(missing.output.trim())} status ${missing.status}`);
 
-  /* THE INSTALL, through the program a reader runs.
-   *
-   * `--no-install` IS THE CONTROL and it skips exactly this line. Every clause above it must hold
-   * and every clause below it must fall — which is what shows those clauses are reading an install
-   * and not a base that already had the program in it. */
   account.controlNoInstall = skipInstalls;
   const inst = shell(`pkg install ${PKG}`);
   if (skipInstalls) account.notes.push("CONTROL: no `pkg install` was run, at any call site.");
   add("pkg install succeeds", inst.status === 0 && inst.output.includes("installed hello"),
       `${JSON.stringify(inst.output.trim())} status ${inst.status}`);
 
-  /* AND NOW IT RUNS, BY NAME. This is the clause the whole feature exists for: not that a file
-   * appeared, but that the shell found it on PATH and the kernel executed it — which needs the
-   * mode the package declared and the install prefix ahead of /usr/bin. */
   const ran = shell("hello");
   add("and THEN `hello` runs, by name, off PATH",
       ran.status === 0 && ran.output.includes("hello, world"),
@@ -239,7 +226,6 @@ export function run(env) {
       && files.output.includes("usr/share/applications/hello.desktop"),
       JSON.stringify(files.output.trim()));
 
-  /* A SECOND INSTALL IS AN UPGRADE AND NOT A DUPLICATE, which is what the database is for. */
   const again = shell(`pkg install ${PKG}`);
   const listAgain = shell("pkg list");
   const count = (listAgain.output.match(/^hello /gm) || []).length;
@@ -247,8 +233,6 @@ export function run(env) {
       again.status === 0 && again.output.includes("upgraded") && count === 1,
       `${JSON.stringify(again.output.trim())}; ${count} hello row(s) in the database`);
 
-  /* REMOVE TAKES THE FILES AND FORGETS IT, and the program stops running — the inverse of the
-   * clause above, which is what shows that one was about the install and not about the base. */
   const rm = shell("pkg remove hello");
   add("pkg remove succeeds", rm.status === 0 && rm.output.includes("removed hello"),
       `${JSON.stringify(rm.output.trim())} status ${rm.status}`);

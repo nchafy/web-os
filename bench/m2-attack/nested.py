@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Independent check of M0: smallest kernel boot + one getpid, and who constructs the process worker.
-
 Serves the repository with scripts/serve.py's Handler (COOP/COEP) plus two virtual routes held in
 memory, so nothing is written into the repository. Drives Chrome through scripts/cdp.py.
 """

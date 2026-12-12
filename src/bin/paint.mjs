@@ -22,8 +22,6 @@
 //                      --no-isolation`: the control a suite can re-run instead of a source
 //                      mutation nobody re-runs. Inert under `-w`/`-h`: a pinned surface is never
 //                      re-asked, so there is no replay to suppress.
-//
-// The loop is the same shape as every other program here: one `poll`, one `read`, act, repeat.
 
 import {
   POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EHOSTGONE,
@@ -112,12 +110,6 @@ export function testPattern() {
  * Under `-w`/`-h` the scale stays 1 and a paper pixel is a surface pixel, which is why the pinned
  * mode emits byte-identical ops whether or not the surface followed the frame.
  *
- * WHY NOT SCALE THE DRAWING. A scale is a resample, and a resample at every resize destroys
- * information continuously: a 1-paper-px hair shrunk by a third is gone and no later growth brings
- * it back, where clipping loses nothing. It would also need a factor nobody asked for — two
- * factors, since the box moves in both axes independently, so a freehand line either shears or
- * stops reaching the pointer it was drawn under.
- *
  * WHY NOT CLIP AND FORGET. That is the `-R` world, and it is the one defect a reader reports as
  * "the resize ate my drawing".
  *
@@ -127,13 +119,6 @@ export function testPattern() {
  * NOT come back is a drawing past `MARKS_MAX` marks: its oldest marks are evicted and the next
  * re-surface is where the loss becomes visible, which is why it is counted in `forgotten` and said
  * once rather than discovered.
- *
- * THE CHEAPEST CHECK THAT CATCHES THIS REGRESSING. One real drag, one driven grip resize wider,
- * then two pixel reads: the stroke's own midpoint, at `paper * dpr` in the NEW backing store, must
- * still be ink, and a point inside the revealed room must be paper. Two reads separate all three
- * answers: a scaled drawing moves the midpoint off its own ink AND puts ink in the revealed room,
- * and a forgotten one leaves paper at the midpoint. `paint -R` is the negative control and must
- * fail the first read alone.
  */
 
 /** One mark as one display-list op. ONE RENDERER for the live stroke and the replay, so a resize

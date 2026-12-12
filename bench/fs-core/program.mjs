@@ -1,37 +1,6 @@
 // M2's process program. Every byte of every proof goes through a real syscall from inside a real
 // process worker, and this program holds nothing but integers and the functions the libos handed
 // it (constraint 15).
-//
-// Modes, chosen by argv[0]:
-//
-//   setup UID      (as root) make the directory tree and chown it to UID
-//   mkfiles N      create N files, each with its own bytes and its own mode, fsync and close
-//   verify N       reopen all N, read the bytes back, fstat the mode, report every mismatch
-//   hold PATH      open PATH, read it, and REPORT — then keep the fd open until told to let go
-//   hreread        read again through the fd `hold` kept, after somebody swung the inode
-//   reader PATH    open the same PATH while `hold` has it, read it, report what it saw
-//   overwrite PATH open PATH, rewrite it from offset 0, fsync (the copy-on-write path)
-//   modebits       one file per mode in a fixed list, chmod each, read every mode back
-//   deny PATH      open PATH expecting a refusal, and report the errno
-//   statmode PATH  report one path's mode word, for a proof that asserts on a permission
-//   apicheck       the rest of the ABI the three proofs do not reach, one row per call
-//   wopen PATH     open PATH for writing and KEEP the fd across this process's next go
-//   wwrite a|b     write this writer's range through the kept fd at the size it saw at open
-//   wcheck PATH    reopen and report whether BOTH writers' committed bytes are there
-//   wtail          an ACKNOWLEDGED append at the committed size, not fsynced
-//   wstage         grow with ftruncate and do not commit: a staged generation nobody published
-//   wclose         close the kept fd and REPORT WHAT CLOSE RETURNED
-//   wunlink PATH   unlink while this process holds a description, then try every call on the fd
-//   dcheck PATH    the drop proof's verifier: the below-write and the acknowledged append
-//   kstage PATH|V   one acknowledged write below the published size, fd KEPT open, for a
-//                   process the page is about to kill
-//   kham PATH|N     the contender: rewrite offset 0 and fsync, N rounds, every errno kept
-//   kread PATH      what the file holds now, through a fresh description
-//   append PATH     two O_APPEND descriptions on one file, and what a fresh reader finds
-//
-// The byte pattern is derived from the index, never random, so `verify` can compute what it should
-// see rather than being told. A verifier handed the expected bytes by the writer compares two
-// copies of the same mistake.
 
 // The kernel's loader resolves this specifier against the program's own URL, so the process gets
 // the same instance its libos stub holds rather than a second copy (src/kernel/kernel.mjs).
@@ -56,17 +25,6 @@ function modeFor(i) {
   return modes[i % modes.length];
 }
 
-/**
- * Constraint 29's group arm, as two fixtures and one byte. Every other file in this bench is owned
- * by the credential that opens it, so the owner arm answers first and deleting the group arm from
- * the VFS changes no result. These two are owned by a uid no process here runs as, and they are
- * checked in both directions: a fixture that only ever sees the group bits grant cannot tell the
- * group arm from a fallthrough to `other`.
- *
- *   grp-grant  mode 0040 — group may read, owner and other may not. Must open.
- *   grp-deny   mode 0004 — other may read, group may not. Must be refused, and a fallthrough to
- *              `other` is what would let it through.
- */
 export const GROUP_GRANT = "/d/2/grp-grant";
 export const GROUP_DENY = "/d/2/grp-deny";
 /** A uid nothing in this bench runs as, so neither file's owner arm can answer. */
@@ -146,8 +104,6 @@ function setup(env, owner) {
     if (made < 0 && made !== -E.EEXIST) errors.push({ path, at: "mkdir", errno: -made });
   }
   for (const path of paths) {
-    // Only root may give a directory away. A uid-1000 process asking for this gets -EPERM, which
-    // is the half of constraint 29 that a write test alone never reaches.
     const r = fs.chown(path, owner, owner);
     if (r < 0) errors.push({ path, at: "chown", errno: -r });
   }
@@ -279,8 +235,6 @@ function hold(env, path) {
   if (typeof st === "number") return { ok: false, at: "fstat", errno: -st };
   const got = fs.readAll(fd, Number(st.size));
   if (typeof got === "number") return { ok: false, at: "read", errno: -got };
-  // Kept so a later `go` can read through the same description: `hreread` is what makes the held
-  // fd's view of a swing observable at all.
   keptFd = fd;
   keptSize = Number(st.size);
   return {
@@ -370,8 +324,6 @@ function apicheck(env) {
   ok("seek SEEK_END", fs.seek(fd, 0, SEEK_END) === body.length);
   ok("seek before zero is EINVAL", fs.seek(fd, -1, SEEK_SET) === -E.EINVAL);
 
-  // pread must not move the cursor, which is the whole reason it exists. An implementation that
-  // moves it and puts it back across an await does not satisfy this.
   const at = fs.seek(fd, 10, SEEK_SET);
   const into = new Uint8Array(8);
   const n = fs.pread(fd, into, 32, 8);
@@ -393,7 +345,6 @@ function apicheck(env) {
   ok("close(dup)", fs.close(dup) === 0);
   ok("the original fd survives its dup", fs.seek(fd, 0, SEEK_CUR) === 3);
 
-  // ftruncate, which is a copy-up: the committed bytes below the new size must survive.
   ok("ftruncate", fs.ftruncate(fd, 16) === 0);
   const st = fs.fstat(fd);
   ok("ftruncate publishes the new size", typeof st !== "number" && Number(st.size) === 16,
@@ -459,7 +410,6 @@ function apicheck(env) {
   ok("statfs", typeof fsinfo !== "number" && fsinfo.namemax === 255 && fsinfo.files > 0n,
     typeof fsinfo === "number" ? fsinfo : { namemax: fsinfo.namemax, files: String(fsinfo.files) });
 
-  // Refusals. Each is a measurement: a path call that cannot say no has no permission model.
   ok("open of a missing name is ENOENT", fs.open(`${dir}/nope`, O_RDONLY) === -E.ENOENT);
   ok("O_EXCL over an existing name is EEXIST",
     fs.open(path, O_WRONLY | O_CREAT | O_EXCL, 0o644) === -E.EEXIST);
@@ -480,7 +430,6 @@ function apicheck(env) {
   if (granted >= 0) {
     const one = new Uint8Array(1);
     const n = fs.read(granted, one);
-    // What the reader would actually hit: the open succeeding is not the claim, the byte is.
     ok("the group-granted open reads the file's byte", n === 1 && one[0] === GROUP_BYTE,
       { n, got: one[0] });
     ok("close the group-granted fd", fs.close(granted) === 0);
@@ -512,7 +461,6 @@ function statmode(env, path) {
 function modebits(env) {
   const fs = env.fs;
   const rows = [];
-  // Under /d/0, which `setup` gave to this uid: a uid-1000 process cannot mkdir in a 0755 root.
   const dir = fs.mkdir("/d/0/modes", 0o755);
   if (dir < 0 && dir !== -E.EEXIST) return { ok: false, at: "mkdir", errno: -dir };
   for (let i = 0; i < 10; i += 1) {
@@ -541,11 +489,6 @@ function modebits(env) {
 }
 
 /**
- * Proof (d)'s plan, in one place because three parties read it: writer A, writer B, and the
- * verifier. Nothing here is passed between processes — each derives the layout from this object and
- * from `bytesFor`, because a verifier handed its expectations by the writer compares two copies of
- * one mistake.
- *
  * Both writers write at the size they saw at open, which is the configuration constraint 47 creates
  * and copy-on-write has to survive: A's range is an append past the committed size, so it lands in
  * place; B's range then starts `aLen` bytes below the size A published, so it must copy up.
@@ -953,11 +896,6 @@ function wwrite(env, which) {
 /**
  * The compare-and-swap's scenarios, each one two descriptions over one inode.
  *
- * Both descriptions live in this process, which is not where the defect lives: the same shapes
- * measured across two processes behave identically, because a description is kernel-side either way
- * and the race is between two commits rather than between two agents. One process keeps the
- * scenario in one call, so the interleaving is the program's rather than the page's.
- *
  * Every byte either description was told it wrote has to be in the file at the end. That is the
  * clause, and it is POSIX's: `pwrite` returned a count and `fsync` returned 0 to both.
  */
@@ -1046,7 +984,6 @@ function cas(env, spec) {
     row.appendKept = row.final.atS === CAS.tailByte;
     row.bothKept = row.final.size === row.wantFinalSize && row.belowKept && row.appendKept
       && (which !== "m4" || row.final.atS2 === CAS.thirdByte);
-    // The file stops where `fstat` says it does, which is the clause a read past the end fails.
     row.readStopsAtTheEnd = row.final.read === row.final.size;
     return row;
   }
@@ -1151,8 +1088,6 @@ function cas(env, spec) {
     row.wantFinalSize = CAS.len;
     row.everyCallSucceeded = row.w1 === CAS.len && row.t2 === 0 && row.fsync1 === 0
       && row.fsync2 === 0 && row.close1 === 0 && row.close2 === 0;
-    // One description, one answer. A read that stops short of the size the same fd reports, or runs
-    // past it, is two renderers disagreeing.
     row.threeAgree = row.fdSize === CAS.len && row.seekEnd === CAS.len
       && row.readLen === row.fdSize;
     row.bothKept = row.final.size === row.wantFinalSize && row.final.at0 === CAS.belowByte
@@ -1501,8 +1436,6 @@ function wcheck(env, path) {
     ok: size === want && prefixOk && bRangeOk && aTailOk,
     size, wantSize: want, read: got.length,
     prefixOk, bRangeOk, aTailOk,
-    // The bytes at each boundary, so a failure says what was there and not only that something
-    // was not.
     atS: size > S ? got[S] : -1,
     atBEnd: size > S + TWO_WRITERS.bLen ? got[S + TWO_WRITERS.bLen] : -1,
     last: size > 0 ? got[size - 1] : -1,

@@ -176,10 +176,6 @@ export class SynthFS {
     // EVERY GENERATED FILE IS READ-ONLY, and the refusal stays AHEAD OF THE LOOKUP:
     // `open("/proc/nope", O_WRONLY)` is EROFS before it and ENOENT after, and
     // `bench/m3-synth/probe.mjs` holds the former so a reorder is not silent.
-    //
-    // THERE IS NO CHARACTER DEVICE HERE — no name that opens to a kernel object rather than to
-    // bytes, writable on a read-only mount. A window is created by `win_create` (constraint 211),
-    // and a SINK is not one: it keeps no bytes and holds no kernel object.
     /* A SINK ROW TAKES A WRITE-OPEN, and nothing else about it changes: it is still looked up,
      * still refuses `create`, and still answers `stat` out of its node. `calls.mjs` turns this
      * flag into an `F_SINK` description. */

@@ -54,10 +54,6 @@ export function setCascade(on) {
 }
 
 /**
- * M12's three negative controls, boot-gated on bench=1 (`src/kernel/kernel.mjs`). Module-level and
- * not per-manager, which is `cascade`'s shape above and for its reason: the headline path reads a
- * plain boolean either way and carries no control branch of its own.
- *
  *   off          the governor never flattens anything. `PLAN.md` §5's own control for M12 —
  *                "disable the governor at the same geometry".
  *   topFirst     degrade from the TOP of the stack instead of the bottom. The plausible
@@ -105,11 +101,6 @@ export function setItemsReach(on) {
  * M17's NEGATIVE CONTROL, boot-gated on bench=1 (`src/kernel/kernel.mjs`): a wheel APPENDS instead
  * of summing into the tail. `setDrawReaches`'s shape and for its reason — every other part of the
  * route keeps working, so what disappears is the summing alone.
- *
- * It is the control that turns M17's coalescing clauses: against a 300-notch stream into a program
- * that is not draining, `queued:` reaches 300, `coalesced:` stays 0, the ring laps and `dropped:`
- * counts the reader's NEWEST notches (`push` discards those, not the oldest), so the offset the
- * program reaches falls short of the summed delta by the most recent motion.
  */
 let wheelCoalesce = true;
 
@@ -220,16 +211,10 @@ export class Window {
      * needs both: `scope` is WHICH windows this one affects — none, its owner, its owner's whole
      * app, or everything — and `mode` is WHAT happens to them. A tooltip and a save dialog are
      * both "owned by that window" and nothing else about them is the same.
-     *
-     * Both default to the quiet value, so a window nobody set up is ordinary.
      */
     this.scope = WMODAL_NONE;
     this.mode = WMODE_MODELESS;
     /**
-     * THE THIRD AND FOURTH AXES, and they are axes rather than more of the same: `scope` and
-     * `mode` say what this window does to OTHER windows, and these two say what the SHELL does
-     * with this one.
-     *
      * `state` is Win32's show state — normal, minimized, maximized, snapped left or right. `role`
      * is what the window IS: an ordinary window, or the desktop.
      *
@@ -260,11 +245,6 @@ export class Window {
     /**
      * The CONTEXT MENU this window currently has open, or null: `{x, y, rows}` with `x`/`y` in
      * SURFACE px, the unit the `WEV_POINTER` that asked for it carried (constraint 223).
-     *
-     * SEPARATE FROM `items`, and the separation is what makes an activation checkable. A menu's rows
-     * are the ones `win_menu` was handed and have nothing to do with the desktop icons and jump-list
-     * entries in `items` — so an index reported with `WITEM_CONTEXT` is validated against THIS list.
-     * One list for both would let a page name row 7 of a 3-row menu and have it land on an icon.
      *
      * AT MOST ONE AT A TIME, because a reader has one pointer: raising a second replaces the first,
      * which is also what makes a stale dismissal harmless.
@@ -302,9 +282,6 @@ export class Window {
      * has not asked for one. The pixels live in the page, the accounting lives here, and the
      * process holds neither — it sends a display list through the channel it already has
      * (`docs/DECISIONS.md` D31, constraint 219).
-     *
-     * A window without a surface is not broken: it shows what a process `write`s to it as text,
-     * which is what every terminal does.
      */
     this.surface = null;
     this.events = new ByteRing(WIN_EVENT_BYTES);
@@ -363,11 +340,6 @@ export class Window {
    * Queue one event. THE ONE READINESS IN THE SYSTEM WITH NO SYSCALL REPLY BEHIND IT, so it wakes
    * parked polls itself: `calls.mjs` hooks `pollWake` on `reply`, and without the explicit wake a
    * process parked in `poll` sleeps to its timeout — the lost wake of constraint 109.
-   *
-   * THE QUEUE IS BOUNDED AND THE OVERFLOW IS DEFINED, which is M1's item (e) charged per fd: a
-   * window whose process stopped reading drops its newest events and counts them, and the process's
-   * OTHER fds keep being serviced. Dropping the newest rather than the oldest is deliberate — the
-   * oldest event is the one whose age the not-responding detector is measuring.
    */
   push(ev) {
     if (this.destroyed) return false;
@@ -407,15 +379,6 @@ export class Window {
 
   /**
    * Remove the tail record and return its bytes, or null for a ring holding none.
-   *
-   * BYTE AT A TIME because `ByteRing` offers `popLast` and no record-wise tail accessor, and
-   * `src/fs/ring.mjs` is the ONE ring every kernel queue uses (constraint 112) — a tail-overwrite
-   * method there would be reachable by the pipe and the pty for this one caller's benefit, and the
-   * file is pure code `scripts/fsfuzz.py` drives without a browser.
-   *
-   * A WHOLE RECORD COMES OUT because a whole one went in: this queue's capacity is a whole number
-   * of records and every push and shift on it moves `WEV_BYTES`, which is the invariant `push`
-   * states.
    */
   #popTail() {
     if (this.events.length < WEV_BYTES) return null;
@@ -432,14 +395,6 @@ export class Window {
    * two-second drag against a `WIN_EVENT_CAP` of 256 — and `push` drops the NEWEST on a full ring,
    * so the record discarded would be the final size. Constraint 243 makes this argument against a
    * `DRAG_OVER` and A5 makes it for hover.
-   *
-   * THE TAIL IS READ BACK, NOT REMEMBERED. A flag saying "the tail is a client record" is a second
-   * copy of the ring's own state, and the two desynchronise on the first path that pushes without
-   * updating it.
-   *
-   * THE STALE CLOCK IS NOT RESTARTED, which falls out of replacing a tail: `unreadSince` dates the
-   * oldest uncollected event, and a program that is not draining is not draining however many
-   * times the size it has not read gets revised.
    */
   pushClient(w, h) {
     /* THE INVARIANT STATED, NOT A GUARD THAT FIRES — `push`'s `free === 0` test is written for the
@@ -479,20 +434,12 @@ export class Window {
    * loses the reader's latest notches — the list stops following the hand and moves the wrong way
    * on a direction change. 300 notches is the stream `setWheelCoalesce(false)` puts through it.
    *
-   * THE TAIL IS READ BACK, NOT REMEMBERED, for `pushClient`'s reason: a flag saying what the tail
-   * is desynchronises on the first path that pushes without updating it. The queue is ONE window's,
-   * so a tail wheel is this window's wheel by construction.
-   *
    * ONLY A LIKE RECORD MERGES — the mods must match apart from the coalesced bit. `WWHEEL_PAGE`
    * changes the UNIT of the deltas and a modifier changes what the gesture MEANS (a ctrl-wheel is a
    * zoom, not a scroll), so summing across either reports a total in no unit the reader produced.
    *
    * `WWHEEL_COALESCED` IS SET HERE AND NOWHERE ELSE, which is what makes it readable as a fact: a
    * program that sees the bit knows the KERNEL summed. `WinMgr.feed` masks it off the page's route.
-   *
-   * `queued` DOES NOT MOVE ON A MERGE and `unreadSince` is not restarted. A merged notch entered no
-   * new record, and the detector dates the OLDEST uncollected event — a program that is not
-   * draining is not draining however many notches it has not read.
    */
   pushWheel(ev) {
     if (this.destroyed) return false;
@@ -536,27 +483,10 @@ export class Window {
    * samples would make a drag path the straight line between its ends — `paint` would draw a chord
    * where the hand drew a curve, and a rubber band would be measured from a corner it never had.
    *
-   * REPLACED AND NOT SUMMED, which is `pushClient`'s argument and not `pushWheel`'s: the only
-   * question a program asks of a hover is which of its rows the pointer is over NOW, so a stale
-   * position has no history worth keeping, where a stale notch IS the history.
-   *
-   * THE OVERFLOW THIS REMOVES IS MEASURED, and it is the amendment constraint 223 carries.
-   * `bench/m19-hover/probe.py` drove 500 buttonless moves into one window: appended into a program
-   * that is NOT draining, `queued +501`, `coalesced +0`, `dropped +247` — 49% of the stream lost
-   * with the ring at its `WIN_EVENT_CAP` of 256, which is this constraint's own prediction
-   * confirmed. With this replacement, `queued +2`, `coalesced +499`, `dropped +0`, 4 records in the
-   * ring. A DRAINING program loses nothing either way and coalesces nothing: every record goes
-   * straight to a parked reader, so there is no tail to replace.
-   *
    * THE FULL `mods` WORD MUST MATCH, which is what keeps a `WPTR_LEAVE` from being swallowed by the
    * hover behind it: a window told the pointer had gone would be told it was back, over a row it
    * can no longer see. The modifier bits ride the same word, so a hover with Shift newly held
    * appends instead of merging — one extra record, which is the cheap direction to be wrong in.
-   *
-   * THE TAIL IS READ BACK, NOT REMEMBERED, for `pushClient`'s reason, and a merge returns WITHOUT
-   * calling `push`: `queued` counts records that entered the ring and `coalesced` counts the offers
-   * that did not. No `pollWake` — a ring holding a record was already readable, so no reader can be
-   * parked on it.
    */
   pushPointer(ev) {
     if (this.destroyed) return false;
@@ -572,7 +502,6 @@ export class Window {
         const like = prev.type === WEV_POINTER && (prev.mods | 0) === mods && !(prev.c | 0);
         if (like) {
           encodeWinEvent(dv, 0, { type: WEV_POINTER, mods, a: ev.a, b: ev.b, c: ev.c });
-          // The bytes go back where they came from: the pop freed exactly one record's room.
           this.events.push(tail);
           this.stats.coalesced += 1;
           return true;
@@ -669,9 +598,6 @@ export class Window {
     /* AND THE CLIENT CONTENT BOX, in DEVICE pixels, which `WEV_RESIZE` cannot carry: that
      * record is CELLS — `src/bin/term.mjs` feeds them to `winsizeSet` — and it is suppressed for a
      * resize that changed no cell count, which is a resize that changed every pixel of a surface.
-     *
-     * ON A CHANGE ONLY, which is `moved`'s rule above and for its reason: the page reports once
-     * per animation frame during a drag.
      *
      * THE `> 0` GUARD IS NOT DEFENSIVE DRESSING. A frame measured inside a `display: none` subtree
      * reports zero, and `win_surface` answers -EINVAL for a zero side — so a program told zero
@@ -798,17 +724,11 @@ export class Window {
       clientH: this.clientH,
       scope: this.scope,
       mode: this.mode,
-      // The two shell axes, the restore point, and how many rows this window published.
-      // The ROWS THEMSELVES ARE NOT HERE: `/proc/<pid>/win/<winid>` is a status file and a list of
-      // 64 labels in it would make every read of it a page of text.
       state: this.state,
       role: this.role,
       restore: this.restore ? { ...this.restore } : null,
       beforeMin: this.beforeMin,
       items: this.items.length,
-      // The rows in the context menu this window has open, 0 for none. A COUNT and not the
-      // rows, for `items`' reason above — and it is the only pull route to the fact that a menu is
-      // open at all, which a check driving a right-click has no other way to read.
       menu: this.menu ? this.menu.rows.length : 0,
       attached: this.attached,
       destroyed: this.destroyed,
@@ -836,9 +756,6 @@ export class WinMgr {
      * not drawn. A page that owned the order could be asked to put a window above the modal that
      * blocks it, and would — it has no way to know better. SerenityOS's server owns the same list
      * for the same reason (constraint 226).
-     *
-     * The page renders it and nothing else: `win-stack` carries the whole order rather than a
-     * "raise this one" instruction, so the two sides cannot disagree about what is on top.
      */
     this.stack = [];
     this.nextId = 1;
@@ -851,9 +768,6 @@ export class WinMgr {
      * reads it is `DataMgr.beginDrag`, which refuses a drag no button started — a program that
      * could begin one unprompted would hold the single session until a pointerup that is never
      * coming (constraint 244).
-     *
-     * A SUPPRESSED PRESS DOES NOT COUNT, which is why the update is below the blocker test: a
-     * press a modal refused never reached a program, so it cannot be the gesture a program claims.
      */
     this.pointer = { win: 0, down: false };
     /**
@@ -862,10 +776,6 @@ export class WinMgr {
      * every figure in `docs/CONSTRAINTS.md` was measured at. A kernel that assumed 1 would
      * under-read every blur budget by 4×.
      *
-     * THE RATIO AND NOT ITS SQUARE IS WHAT IS STORED. M12 needed only the square, because a blur
-     * cost is an area; M16's client event carries the ratio itself to a process, which has no
-     * other route to it. Two independently assigned fields is how a governor comes to square a
-     * ratio nobody reported, so `dprSq` is derived and `setDpr` is the one writer.
      */
     this.dpr = 2;
     /** A lowered blur budget, for a bench boot only. 0 means the real one. `blurBudget()` takes
@@ -878,10 +788,6 @@ export class WinMgr {
     this.stats = {
       created: 0, destroyed: 0, cascaded: 0, cascadedPlacements: 0,
       refusedCap: 0, refusedOwner: 0,
-      // Windows taken down by their CREATOR'S DEATH rather than by the last close of a
-      // description. Counted apart from `destroyed` because the two answer different questions —
-      // `destroyed` cannot distinguish a window a program closed from one `reapPid` took, and the
-      // whole point of that path is that it runs when no close ever arrives. See `reapPid`.
       reapedWindows: 0,
       // Pointer presses recorded, and drag-event records the PAGE tried to feed (see `feed`).
       presses: 0, forgedDrags: 0,
@@ -894,24 +800,14 @@ export class WinMgr {
       // what the same desktop would cost with every window on glass — two numbers, because the
       // difference between them is the only evidence the governor did anything.
       blurPx: 0, blurPxIfAllGlass: 0, flattened: 0, blurDegrades: 0,
-      // The shell axes. Every refusal counted apart from the others, for `refusedSurface`'s
-      // reason: a budget — or a rule — nobody can see refuse anything is one nobody believes.
       stateChanges: 0, roleChanges: 0, refusedState: 0, refusedRole: 0,
       desktopRaises: 0,
       itemPublishes: 0, itemActivations: 0, refusedItems: 0, badItems: 0,
       droppedItems: 0,
-      // The context menu. The raises, the refusals and the DISMISSALS, which are counted apart
-      // from `itemActivations` because they are the opposite outcome: a menu that was closed
-      // without a choice is the case a program forgets to handle, and a number that cannot be seen
-      // to move is a case nobody can prove is served.
       menus: 0, refusedMenus: 0, menuDismissals: 0,
       // Window events the PAGE tried to post that only the kernel may produce. See `feed`.
       forgedKernelEvents: 0,
-      // Device-pixel ratios refused. See `setDpr` — a refusal nobody can count is a display
-      // the kernel is wrong about with nothing saying so.
       refusedDpr: 0,
-      // The cursor, counted like the two shell axes: the changes, and the values refused for being
-      // outside the closed enum. See `setCursor`.
       cursorChanges: 0, refusedCursor: 0,
       // POINTER records refused for claiming a leave AND a press, release or move at once,
       // and leaves a modal let through. The second is the one input record suppression exempts, so
@@ -923,11 +819,6 @@ export class WinMgr {
   /**
    * The ratio SQUARED, which is what a blur cost is: an area (constraint 49). DERIVED, never
    * stored.
-   *
-   * THE SETTER IS ITS DECLARED INVERSE, and it exists for the two callers that predate `setDpr` —
-   * `src/kernel/kernel.mjs`'s `win-dpr` handler and `bench/m12-governor/probe.mjs`. A square is a
-   * LOSSY spelling of a ratio (`Math.sqrt(1.21)` is 1.0999999999999999), so a new caller MUST take
-   * `setDpr`. What the pair buys is that the square cannot be assigned apart from the ratio.
    */
   get dprSq() {
     return this.dpr * this.dpr;
@@ -954,13 +845,6 @@ export class WinMgr {
     return true;
   }
 
-
-  /* ---- The stack, the owner chain, and the blocker ------------------------------------------
-   *
-   * EVERY ONE OF THESE IS A PURE FUNCTION OVER THE TABLE except `raise`, which posts. That is
-   * deliberate: the modality rules are the part most likely to be got wrong, so they are
-   * host-testable without a browser (`bench/m9-modal/probe.mjs`).
-   */
 
   /** This window's ancestors, nearest first. An owner may live in ANOTHER PROCESS (M7), so this
    *  walk crosses processes and the cycle guard is not optional — a chain is built by two
@@ -994,10 +878,6 @@ export class WinMgr {
 
   /** The pid a window's modality is ABOUT: its owner's, or its own if it has no owner.
    *
-   *  THE OWNER'S AND NOT ITS OWN, and that is the whole point of a broker: a picker's dialog is
-   *  owned by the REQUESTING app's window and runs in the picker's process, and it is the app that
-   *  must be blocked. Measured against the plan in `docs/research/08-hobbyist-os-survey.md`.
-   *
    *  `ancestors()` IS NEAREST-FIRST, so the owner is `[0]` and the ROOT is the last element.
    *  Reading the last one instead blocks the process at the TOP of the chain and leaves a dialog's
    *  own owner typable and raisable over it (constraint 229). A depth-1 chain cannot tell the two
@@ -1015,12 +895,6 @@ export class WinMgr {
    * ran the whole table walk, including `subtree`'s quadratic membership test and two array
    * allocations per candidate, on every motion sample. Constraint 18 requires a sweep to be
    * O(interested), and with nothing blocking the interested set is empty (constraint 231).
-   *
-   * NO CACHE. An epoch counter bumped by `create`, `destroyTree` and `setModal` answers stale for
-   * any caller that writes `mode` directly — which the host probe does, so assertions about
-   * suppression go green against a kernel that is suppressing nothing. A `for` over `byId` with an
-   * early return allocates nothing and cannot be stale; the cost this is about is the subtree walk,
-   * not the mode test.
    */
   anyBlocking() {
     for (const w of this.byId.values()) {
@@ -1152,21 +1026,6 @@ export class WinMgr {
     return 0;
   }
 
-  /* ---- The show state, the role, and the published items ------------------------------------
-   *
-   * THE DIVISION IS THE ONE `WIN_SET_BOX` ALREADY MAKES. A maximized window fills the WORK AREA —
-   * the desktop minus whatever the shell has taken off it — and that is a fact only the page has.
-   * So this side records WHAT state a window is in, which window is the desktop, and where a
-   * maximized window came from; the page lays the frame out for it and reports the box through
-   * `win-geom` like every other box (constraint 271).
-   *
-   * WHY THE KERNEL AT ALL, since the page could track a flag: because minimizing changes the
-   * BLURRED AREA and the blur governor is an admission controller over it (constraint 49), because
-   * a desktop window's place at the bottom of the stack is the z-order and the z-order is the
-   * kernel's (constraint 226), and because "there is one desktop" is a uniqueness two processes
-   * that cannot see each other have no way to agree on.
-   */
-
   /** Whether any live window already holds the desktop role. */
   desktop() {
     return this.live().find((w) => w.role === WROLE_DESKTOP) || null;
@@ -1181,9 +1040,6 @@ export class WinMgr {
    * must come back. So a request for `WST_NORMAL` while minimized settles on `beforeMin`, and the
    * state that was really reached is what is returned and posted — a caller that assumed its own
    * argument would be wrong exactly once, on the case a user hits every day.
-   *
-   * THE DESKTOP HAS NO SHOW STATE. Minimizing the thing every other window sits on is not a
-   * gesture with a meaning, and maximizing it is what it already is.
    */
   setState(win, want) {
     if (!(want >= 0 && want <= WST_LIMIT)) return -EINVAL;
@@ -1205,11 +1061,6 @@ export class WinMgr {
      * AND IT IS CONSUMED BY THE RETURN IT PAYS FOR. A restore point answers one question — "where
      * was this window before it was docked" — and once the window is floating again the answer is
      * its own box, so the box travels with the post that uses it and is cleared behind it.
-     *
-     * A `restore` that survived every transition would move a window back to a geometry two
-     * gestures stale: maximize at (30,40), restore, DRAG to (500,300), minimize, then click the
-     * taskbar button, and the post carries (30,40). The page applies whatever box the post carries
-     * and then reports the box it settled on, so the kernel records the wrong place too.
      */
     const give = state === WST_NORMAL && win.restore ? { ...win.restore } : null;
     if (state === WST_NORMAL) win.restore = null;
@@ -1346,8 +1197,6 @@ export class WinMgr {
     if (want === win.cursor) return 0;
     win.cursor = want | 0;
     this.stats.cursorChanges += 1;
-    // THE PAGE RENDERS WHAT IT IS SENT AND DECIDES NOTHING (constraint 226): it indexes `WCUR_CSS`
-    // by the value this side has already bounded.
     K.post({ t: "win-cursor", win: win.id, cursor: win.cursor });
     return 0;
   }
@@ -1500,10 +1349,6 @@ export class WinMgr {
    * the client area. A drag and an arrow-key move are handled entirely page-side
    * (`src/wm/window.mjs`), so without the set a window under a save dialog can still be dragged
    * around and its `pointerup` posts a geometry the kernel accepts (constraint 233).
-   *
-   * It is computed HERE and not asked for per event, so the page never decides it and the two sides
-   * cannot disagree — the same reason the whole order is posted rather than a "raise this one".
-   * `anyBlocking()` makes it free when nothing is modal, which is the ordinary case.
    */
   postStack() {
     this.stats.stacks += 1;
@@ -1560,12 +1405,6 @@ export class WinMgr {
    * every event that can change the area — a window opening, the page reporting a new box after a
    * clamp or a resize, and a window being destroyed — and when the total crosses `BLUR_OFF_AT` it
    * takes glass away from the BOTTOM OF THE STACK upward until the total is under the budget.
-   *
-   * WHY THE KERNEL AND NOT THE PAGE. Only the kernel owns the z-order (constraint 226) and only
-   * the kernel sees every area-changing call; a page that chose for itself would be deciding which
-   * window is cheap enough to keep, which is a policy, and the page renders policy rather than
-   * making it. The page is told WHICH windows are flat and draws a cheap fill for them.
-   *
    * WHY IT DOES NOT FIRE IN PRACTICE, measured and stated here rather than discovered. A 640×440
    * window's four strips filter 109,040 device px at dpr 2, so `BLUR_OFF_AT` is 413 windows away —
    * past anything `WIN_CAP` × `PROC_CAP` makes reachable. That is a consequence of M11's geometry,
@@ -1679,10 +1518,6 @@ export class WinMgr {
     /* The degraded STATE carries the hysteresis: it takes the budget to enter and the restore edge
      * to leave. The keep-set is computed against the budget either way (see the note above), so
      * this is what a reader is told rather than what decides the pixels. */
-    /* THE CONTROL IS APPLIED TO THE INPUT, which is where a defect would be. `current` sums only
-     * the windows that still have glass, so flattening lowers it — and the governor then re-admits
-     * everything, which raises it again. `blurDegrades` climbs on every run over an unchanged
-     * desktop, which is what oscillation looks like from outside. */
     const current = live.reduce((s2, w) => s2 + (w.flat ? 0 : cost.get(w.id) || 0), 0);
     const input = governor.staleCosts ? current : full;
     this.blurDegraded = this.blurDegraded ? input > restore : input > budget;
@@ -1700,9 +1535,6 @@ export class WinMgr {
       || before.some((id, at) => id !== after[at]);
     if (changed) {
       this.stats.blurDegrades += 1;
-      /* THE PAGE IS TOLD WHICH, and the whole set rather than a delta — the same reason the whole
-       * stack is posted rather than a "raise this one" (constraint 226): a page applying a delta
-       * can disagree with the kernel about the current state and nothing would say so. */
       K.post({
         t: "win-blur",
         flat: after,
@@ -1788,10 +1620,6 @@ export class WinMgr {
    * non-desktop window steps down-right by `CASCADE_STEP` and tries again. A window that merely
    * overlaps is left alone — overlapping is what windows do, and a manager that spread them out
    * would be deciding a layout nobody asked for.
-   *
-   * The walk is bounded by the number of live windows: each step either finds a free corner or
-   * passes one occupied corner. A window that cannot be placed keeps what it asked for, because
-   * losing the window would be worse than stacking it.
    */
   #cascade(win) {
     if (win.role === WROLE_DESKTOP || win.state !== WST_NORMAL) return;
@@ -1853,9 +1681,6 @@ export class WinMgr {
       pid,
       title: win.title,
       owner: win.owner,
-      // THE PROGRAM, so a Superbar can group its buttons by it: two terminals are one button
-      // with two windows, and a page that only has a pid and a title cannot know that. The title
-      // is whatever the program says it is; this is what the user typed.
       prog: K.progOf ? K.progOf(pid) : "",
       x: win.box.x, y: win.box.y, w: win.box.w, h: win.box.h,
     });
@@ -2065,19 +1890,9 @@ export class WinMgr {
         this.pointer = { win: w.id, down: false };
       }
     }
-    /* THE WHEEL IS ACCEPTED AND `WWHEEL_COALESCED` IS MASKED OFF IT. A page saying it had
-     * coalesced would tell a program that twenty notches arrived as one, and the program would
-     * scroll by one notch's delta; the bit is `Window.pushWheel`'s to set. Masked rather than
-     * refused, because losing a reader's scroll over a bit the kernel overwrites anyway is the
-     * worse failure — and the record does not carry the sum, so there is nothing to disbelieve. */
     if (ev.type === WEV_WHEEL) {
       return w.pushWheel({ ...ev, mods: (ev.mods || 0) & ~WWHEEL_COALESCED });
     }
-    /* AND THE POINTER MUST NOT JOIN THE FORGERY LIST EITHER, for the wheel's reason: a
-     * pointer event is a browser event and the page is its only honest source. There is no bit to
-     * mask — `WPTR_LEAVE` is the page's to report and the kernel has no other way to know the
-     * pointer left a frame — so what this route owes is the exclusivity check above, and the tail
-     * replacement `pushPointer` performs. */
     if (ev.type === WEV_POINTER) return w.pushPointer(ev);
     return w.push(ev);
   }
@@ -2118,22 +1933,15 @@ export class WinMgr {
       live: this.live().length,
       rows: this.byId.size,
       nextId: this.nextId,
-      // THE DISPLAY'S RATIO, which `dprSq` below is derived from. A page reads it back to
-      // assert the kernel took what it posted; a process reads it off a client event or `/proc`.
       dpr: this.dpr,
-      // Which window is the desktop, and the show state of every live window — the two facts
-      // a shell renders and a check reads, in the kernel's own words rather than the page's.
       desktop: desk ? desk.id : 0,
       states: Object.fromEntries(this.live().map((w) => [w.id, w.state])),
       minimized: this.live().filter((w) => w.state === WST_MIN).map((w) => w.id),
-      // The governor's whole state, because a budget nobody can read is a budget nobody
-      // believes — the same reason `refusedSurface` is counted apart from the other refusals.
       blur: {
         budget: this.blurBudget(),
         restore: this.blurRestore(),
         dprSq: this.dprSq,
         flat: this.live().filter((w) => w.flat).map((w) => w.id),
-        // Per-window cost, so a check can assert the accounting rather than only its total.
         cost: Object.fromEntries(this.live().map((w) => [w.id, this.blurCost(w)])),
         lowered: this.blurBudgetPx > 0,
       },

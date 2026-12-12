@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
 """M6's measurement: what a process realm reaches, and where a policy has to be delivered.
 
-Run BEFORE writing M6, and again after, because two facts decide the whole design and neither
-may be answered from memory:
-
   1. Which of constraint 41's bindings a same-origin dedicated MODULE worker can actually USE.
      Every row is a call, not a `typeof`.
   2. Whether a Content-Security-Policy delivered on the DOCUMENT bounds that worker's module
@@ -17,11 +14,6 @@ Four modes, one page load each:
     worker      only /bench/m6-realm/csp-worker.mjs carries one
     document    only the document carries one
     both        both do
-
-THE OFF-ORIGIN ROW NEEDS A COOPERATING SERVER, so this probe starts a second one on a second
-port — a second origin — which sends `Access-Control-Allow-Origin: *`. Without it a cross-origin
-module fetch fails CORS and the row would read "refused" for a reason the policy had nothing to
-do with, which is a check that proves nothing. Constraint 139 records the same point.
 
     python3 bench/m6-realm/csp-probe.py
     python3 bench/m6-realm/csp-probe.py --modes none        # just the hole

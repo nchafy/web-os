@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
 """Round 9 F1, the browser-side BEFORE: put the pre-fix slot reader back and boot the real page.
-
-`Store.readWhole` is the one method the mount and the explicit fsck read superblock slots through.
-The pre-fix code collapsed an errno and an absent file onto the same `null`, which is what let a
-populated volume with an empty journal read as a FIRST BOOT. This patch restores exactly that line
-and nothing else, so www/m2.html's `unreadable` section runs against the old reader.
-
-What it is expected to show, and the reason the AFTER's evidence lives in edge.mjs instead: the
-reseed's own superblock write lands on a slot name the page turned into a DIRECTORY, and
-src/kernel/iocore.mjs `writeAll` has no try/catch — so the pre-fix kernel does not reseed here, it
-PANICS. Either outcome is a failure; which one it is, is the thing this run measures.
-
 Usage: f9unfix_slot.py <destination-tree>
 """
 import pathlib

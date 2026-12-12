@@ -6,21 +6,6 @@ The second engine, on the bare URL.
     python3 bench/m28-upload/firefox-upload.py --headed
     python3 bench/m28-upload/firefox-upload.py --prove-failure
 
-WHY THIS FILE EXISTS. CLAUDE.md makes a second engine a condition of reporting a milestone done and
-records the bill for skipping it: M4a shipped a window that could not be dragged in Firefox, M6
-shipped a policy under which no process started there, M11 and M12 each failed on an engine whose
-feature was fine because a geometry was derived from a constant measured at dpr 2, and M17's bare
-URL threw in BOTH engines while the `?proofs=1` suite stayed green. Five milestones, every Chrome
-expectation green each time, every one found by a person opening the page.
-
-WHAT MAKES AN UPLOAD A LIKELY REPEAT, and it is the reason this gate exists at all: the gesture is
-made of three browser APIs this project had never used anywhere — `DataTransfer`, `DragEvent` and
-`File.arrayBuffer()`. `grep -rn "DataTransfer\|dragover\|type=\"file\"" src/ www/ scripts/ bench/`
-returned NOTHING before this change, so there is no precedent in the tree to inherit confidence
-from. A `dropEffect` an engine ignores, a `DataTransfer` constructor one does not expose, or a
-`dragover` whose default one refuses to let a page prevent would each break the whole gesture in
-one engine with every Chrome clause green.
-
 WHAT THIS GATE CANNOT DO, STATED PLAINLY. Neither driver can deliver an OS-LEVEL file drop:
 WebDriver BiDi has no HTML5 drag-and-drop action (only pointer actions — see `scripts/bidi.py`'s
 method list) and `scripts/cdp.py` has no `Input.dispatchDragEvent`. So the `drop` here is

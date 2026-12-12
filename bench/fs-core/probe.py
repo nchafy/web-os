@@ -1,10 +1,6 @@
 #!/usr/bin/env python3
 """M2: the three proofs, driven in headless Chrome.
 
-Binds `scripts/serve.py`'s Handler on the REPOSITORY ROOT — `www/m2.html` imports `/src/abi.mjs`,
-`/src/fs/journal.mjs` and `/bench/fs-core/program.mjs`, and copying `src/` into `www/` would be the
-hand-synced-copy defect — then drives the page through `scripts/cdp.py`.
-
 IT ABORTS WITHOUT PRINTING A VERDICT unless `crossOriginIsolated` is true in the page AND in the
 kernel worker. The kernel's SharedArrayBuffer is not constructible otherwise, so there is no
 filesystem to mount and no proof to take; `--no-isolation` runs that path to prove it is taken.
@@ -101,11 +97,6 @@ def chrome_full_version(page) -> str:
 
 def settle(page, timeout: float, poll: float = 0.25):
     """Poll until the page is terminal.
-
-    `poll` is a parameter because the interval is not free and the harness has to be able to
-    price its own instrument: scripts/check.py polls at 20 ms, and every poll is a
-    `Runtime.evaluate` that runs on the page's main thread — the same thread the page's
-    `worker.onmessage` handlers and promise continuations run on.
     """
     t0 = time.monotonic()
     polls = 0
@@ -161,10 +152,6 @@ def main(argv: list[str] | None = None) -> int:
                 browser = stack.enter_context(Browser())
                 page = browser.page()
                 if args.like_check:
-                    # Exactly what scripts/check.py does to a page before it navigates. Here as a
-                    # switch rather than always-on because it is the only difference between this
-                    # probe and the suite, and a 5x gap between the two had to be attributed to
-                    # something rather than guessed at.
                     page.call("Runtime.enable")
                     page.call("Log.enable")
                     page.call("Page.enable")
@@ -178,9 +165,6 @@ def main(argv: list[str] | None = None) -> int:
                       f"{'  no-crc' if args.no_crc else ''}")
                 page.navigate(url, timeout=60)
                 state, waited, polls = settle(page, args.timeout, args.poll)
-                # Read it either way. A page that did not finish still knows which proof it was
-                # in, and the alternative measured here was a bare "never reached a terminal
-                # state" with no way to tell a hung kernel from a hung proof.
                 got = page.evaluate(READ)
                 if not state:
                     print(f"  the page never reached a terminal state in {waited:.1f}s; "
@@ -217,8 +201,6 @@ def main(argv: list[str] | None = None) -> int:
         args.json.write_text(json.dumps({"chrome": build, **got}, indent=2), encoding="utf-8")
 
     if args.no_isolation:
-        # The refusal IS the product here: a page that measured anything without COOP/COEP would
-        # be measuring a different system.
         ok = got["state"] == "aborted"
         print(f"  no-isolation: the page {'refused' if ok else 'DID NOT REFUSE'}")
         return 0 if ok else 1

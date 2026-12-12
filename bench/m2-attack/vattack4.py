@@ -1,13 +1,6 @@
 #!/usr/bin/env python3
 """Round 4: generation reuse after a lost stage, with the lost stage injected page-side.
 
-Round 3 could not produce the state: `shut()` ends each process first, the kernel's fd teardown
-runs `closeFd`, and `closeFd` COMMITS a dirty description — so the staged generation became the
-committed one. A real crash (tab closed, renderer killed) has no such teardown, which is why
-proof (b) injects its torn journal from the page rather than trying to crash a kernel. Same method
-here: the page writes `blobs/<ino>.2` directly, which is exactly the on-disk state a crash between
-`copyUp` and `commit` leaves behind.
-
 Then `ftruncate` grows the 8-byte file. `nextGen`'s floor comes from `vfs.blobNames()`, which is
 the COMMITTED generation of each inode — so it hands out gen 2 again, opens the lost generation's
 file, and truncates it DOWN from 1000 bytes to 40. POSIX says the grown range reads as zeroes.

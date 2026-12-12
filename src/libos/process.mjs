@@ -43,11 +43,6 @@ const FS = Object.freeze({
 const PROC = Object.freeze({
   pipe2, spawn, waitpid, kill, sigaction, setpgid, setsid, getpgid, getppid, exit,
   nanosleep,
-  /* THE ENVIRONMENT IS HERE AND NOT ON `env.fs`, because it is a process attribute and not a
-   * filesystem one: it lives in the process table keyed by pid, it touches no storage, and `spawn`
-   * — three lines above — is what copies it into a child. POSIX puts `getenv` in stdlib rather than
-   * in `unistd`'s file calls for the same reason. `/proc/<pid>/environ` is a READER of it and does
-   * not make it a file. */
   envGet, envSet, envUnset,
 });
 
@@ -70,13 +65,7 @@ const WIN = Object.freeze({
   surface: winSurface, draw: winDraw,
   // The kernel owns the stack, so raising is a call and modality is enforced rather than drawn.
   setModal: winSetModal, raise: winRaise,
-  /* What the SHELL does with this window: its show state, its role, and the rows it
-   * publishes for a desktop, a start menu or a jump list. `setState` answers the state it
-   * REACHED — restoring a minimized window gives back what it was. */
   setState: winSetState, setRole: winSetRole, items: winItems,
-  /* The menu a process RAISES, at a point, as against the rows it PUBLISHES for the shell to
-   * keep. `menu` is transient and `items` is standing, which is why they are two calls over one
-   * record: a popup a program could withdraw would be a popup nobody had chosen from yet. */
   menu: winMenu,
 });
 

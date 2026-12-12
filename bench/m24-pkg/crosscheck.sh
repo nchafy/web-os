@@ -3,11 +3,6 @@
 #
 #     sh bench/m24-pkg/crosscheck.sh
 #
-# `bench/m24-pkg/codec.mjs` round-trips `src/libos/deb.mjs` against itself, and a codec that is
-# wrong in the same way twice round-trips perfectly. So the claim in that file's header — that this
-# writes Debian's container and not an imitation of it — is only testable by a reader that was not
-# written here.
-#
 # `ar` and `tar` are POSIX tools present on macOS and on every Linux. `dpkg-deb` is NOT assumed:
 # it is not on a Mac, so it is used only when it happens to be there and its absence is reported
 # rather than skipped silently.

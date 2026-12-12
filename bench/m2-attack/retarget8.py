@@ -1,17 +1,5 @@
 #!/usr/bin/env python3
 """Re-target m2_swing_before_flush onto today's commitOnce, mechanically.
-
-The mutation's INTENT is fixed: the blob's flush moves to AFTER the journal record and its flush,
-so a record on disk points at data that is not durable. Its anchor is not — the commit body has
-changed four times, and this round added the apply's undo and the flush's errno, which is what
-broke all four existing candidates.
-
-So the candidate is GENERATED from the current src/kernel/store.mjs rather than typed: the span
-from the flush comment to `this.stats.swings += 1;` is lifted verbatim, the flush block is cut out
-of it and re-inserted immediately before the swing counter, and the pair is appended to mutate.py
-as one more candidate. A typed anchor would be wrong again next round; a generated one is wrong
-only if the span itself stops existing, and then it reports ANCHOR-GONE rather than a mutation the
-suite caught.
 """
 import pathlib
 import sys

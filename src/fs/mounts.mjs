@@ -125,12 +125,6 @@ export class MountTable {
  * therefore lists `/usr/bin`; without the re-route the walk answers ENOENT, having looked for
  * `/usr/bin` on the volume that holds the link.
  *
- * IT IS HERE AND NOT IN THE KERNEL BECAUSE IT IS A TOTAL FUNCTION OVER A PATH AND A TABLE, which
- * is this module's whole reason for being in src/fs/: `node bench/fs-fuzz/hosttest.mjs` drives it
- * against real VFS instances in milliseconds with no browser. It calls no filesystem object itself
- * — `step` is the caller's, so the read-only rule, the credential and the journal stay the
- * kernel's — and so this file still holds no capability.
- *
  * THE BOUND IS `MAX_LINKS` CROSSINGS, which is the same constant bounding the links followed
  * inside one filesystem (`VFS.#lookup`). A cycle built out of absolute links spends one crossing
  * per hop and is refused ELOOP; one built inside a single tree is refused by that filesystem. The

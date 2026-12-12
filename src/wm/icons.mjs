@@ -9,18 +9,7 @@
 //
 // WHY IT IS REDRAWN AND NOT SHIPPED. Windows 7's icons are Microsoft's and are not redistributable
 // (constraint 37, `docs/research/06-aero-spec.md`), so there is no legal way to ship the originals
-// and no honest way to pretend these are them. What is reproduced is the GRAMMAR of the Aero icon
-// style, which is observable and is not anybody's property:
-//
-//   - a 3/4 perspective, lit from the upper left, with the light edge on top
-//   - a vertical gloss gradient, strongest in the top third
-//   - a 1 px darker outline, so an icon reads against both a bright and a dark backdrop
-//   - saturated accents on a desaturated body, which is what makes a Win7 icon read at 16 px
-//
-// WHY VECTORS AND NOT A SPRITE SHEET. There is no build step in this project (`CLAUDE.md`), a
-// raster set would need one per device-pixel ratio, and `src/abi.mjs` gives a program an icon ID
-// rather than a file — so the page is the only side that needs to know what one looks like, and a
-// string of SVG is the cheapest thing that satisfies that.
+// and no honest way to pretend these are them.
 //
 // THERE IS NO SYSCALL IN THIS FILE and nothing here reads the filesystem. A program chooses an id
 // (`iconForPath` in `src/libos/std.mjs`, which is userland's convention); this file turns an id
@@ -31,21 +20,8 @@ import {
   WICON_PAINT, WICON_EDITOR, WICON_FILES, WICON_COMPUTER, WICON_TRASH, WICON_LIMIT,
 } from "../abi.mjs";
 
-/* THE PROGRAM TABLE IS BELOW THE IMPORTS AND ABOVE THE DRAWINGS, because it is the one thing in
- * this file that is about PROGRAMS rather than about pixels. */
-
 /**
  * WHICH ICON A PROGRAM GETS, and the basename it is keyed by.
- *
- * IT LIVES HERE AND NOT IN THE TASKBAR because two places need it: a taskbar button and a window's
- * CAPTION, which is Windows 7's own arrangement — the frame shows the program's icon at the left
- * of its caption and the bar shows the same icon. A second copy is how the two come to disagree
- * about what a terminal looks like.
- *
- * A SHELL CONVENTION, page-side, and the honest place for it: a window does not publish an icon
- * for itself — `win_create` has no spare register, and an icon is a property of the PROGRAM rather
- * than of a window — so the shell recognises the programs it ships with and falls back for
- * everything else. Same shape as `FORMAT_BY_EXT` in `src/libos/std.mjs`.
  */
 const ICON_BY_PROG = Object.freeze({
   term: WICON_TERMINAL,
@@ -113,10 +89,6 @@ export const ICON_NAME = Object.freeze({
  * The drawings. Each is a function of a unique suffix so its gradient ids are its own, and each
  * returns the INNER markup of a 48x48 `viewBox` — the wrapper is `iconMarkup`'s, so no drawing
  * repeats the box or the namespace.
- *
- * The shared vocabulary, so a reader can tell what is a drawing decision from what is the style:
- *   `sheet`   a page: white, a folded top-right corner, a grey outline
- *   `gloss`   the vertical highlight every Aero surface carries
  */
 const DRAWINGS = {
   [WICON_GENERIC]: (u) => `
@@ -340,9 +312,5 @@ export function selfTest() {
 /* RUN AT MODULE LOAD, as `src/abi.mjs` and `src/kernel/trace.mjs` both run theirs at the foot of
  * the file. Exported and called by nothing, the one defect it exists to catch — a `WICON_*` the ABI
  * declares and this file cannot draw — reaches a desktop as a silent page icon with every check
- * green. An import is the only moment at which that is cheap to find: a loop over the declared ids
- * plus two `iconMarkup` calls, once per realm.
- *
- * IT THROWS RATHER THAN REPORTS, which is the whole of its value: a module that cannot draw the
- * table it is the other half of must not load, and the message names the ids. */
+ * green. */
 selfTest();

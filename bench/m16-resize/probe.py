@@ -6,39 +6,6 @@ rests on one.
     python3 bench/m16-resize/probe.py --headed      # ...in a real window
     python3 bench/m16-resize/probe.py --dpr 2       # one ratio only
 
-**1. CAN A RESIZE GRIP BE DRIVEN AT ALL?** Nothing in this project had ever driven one:
-`grep -rn grip scripts bench www` returned nothing before this file. A grip takes a POINTER
-CAPTURE on the grip element and then runs the gesture on `document` listeners
-(`src/wm/window.mjs`), and `setPointerCapture` MAY THROW for a pointerId no live pointer owns
-(constraint 175). Whether `Input.dispatchMouseEvent` reaches that path was unmeasured, and M16's
-whole proof is built on it: if it cannot be driven, R1's geometry clause survives through
-`WIN_SET_BOX` and R2's mid-drag clauses move to Firefox over `scripts/bidi.py`.
-
-**2. CAN THE SUITE BE DRIVEN AT A CHOSEN DEVICE-PIXEL RATIO?** Every registered size clause runs at
-one ratio, and M16's defect is ratio-shaped: at dpr 1 a CSS-px box handed to `win_surface` is
-numerically right, so the unit error is INVISIBLE. M11 and M12 each cost a milestone to a figure
-measured at one ratio (constraint 264). `scripts/check.py` sets `deviceScaleFactor` through
-`Emulation.setDeviceMetricsOverride`, so the question is whether `devicePixelRatio`, a canvas's
-backing store and a frame's layout all follow it.
-
-**3. DOES `Input.dispatchMouseEvent` type=mouseWheel REACH A `wheel` LISTENER ON A CANVAS?** That is
-M17's A1, and `PLAN.md` §5 puts it in this probe rather than its own because answering it now is
-free: `_perform_gesture` (`scripts/check.py`) performs no wheel and
-`scripts/bidi.py` is pointer and key only, so if CDP cannot deliver one then R3 is unmeasurable in
-the registered suite by construction and A1's delivery route changes.
-
-**AND IT RE-DERIVES THE PRD's TABLE AT BOTH RATIOS**, which that table is owed: `docs/PRD-SHELL.md`
-§1's figures were taken at dpr 1 on a dpr-2 reference machine, so they UNDERSTATE the defect by 2x
-and the page that produced them is not committed. One row per surfaced window per ratio: the client
-content box in CSS px, the backing store the program asked for, and the factor between them — which
-is what a reader sees as half-size text.
-
-**HEADLESS IS THE SUITE'S OWN WORLD, so a geometry figure from it is a figure about the thing the
-suite will measure** — unlike `bench/m12-governor/probe.py`, whose frame times are about a
-rasteriser and refuse to conclude without `--headed`. What THIS probe refuses to conclude is a
-figure whose ratio was not the one it asked for: if `devicePixelRatio` does not come back as the
-ratio requested, every row under that label is a row about another machine and the verdict says so
-instead of reporting it (constraint 264).
 """
 from __future__ import annotations
 
@@ -57,9 +24,6 @@ sys.path.insert(0, str(REPO / "scripts"))
 import cdp     # noqa: E402
 import serve   # noqa: E402
 
-#: THE LIVE DESKTOP AND NOT THE PROOFS. `?proofs=1` stages fixtures and blocks in `gestureAsker`
-#: waiting for a driver that speaks the gesture protocol; this probe drives raw input at rects it
-#: measures itself, which is the question it is here to answer.
 DOC = "/www/m16.html"
 
 #: What a headed run needs to produce frames and events at all. Chrome throttles a window it
@@ -116,9 +80,6 @@ TABLE = """JSON.stringify((() => {
            resurfaces: h.report().resurfaces, geomFrames: h.report().geomFrames, rows }
 })())"""
 
-#: A `wheel` listener on one window's canvas, installed from outside and counting. M17's question,
-#: and the counter has to live in the page because a `wheel` event the page never saw is exactly
-#: the answer "no".
 WHEEL_ARM = """JSON.stringify((() => {
   const h = (globalThis.M16 || {}).host
   if (!h) return { armed: 0 }
@@ -255,7 +216,6 @@ def one_ratio(page, base: str, dpr: float) -> dict:
     armed = read(page, WHEEL_ARM)
     # THE CANVAS'S OWN CENTRE, IN CLIENT COORDINATES, re-read after the resize. A wheel dispatched
     # at `placed.x`/`placed.y` is dispatched at a DESKTOP coordinate, which lands on the page's log
-    # — the first run of this probe reported 0 of 3 delivered for that reason and nothing else.
     after_subject = next((r for r in (after or {}).get("rows", [])
                           if r["win"] == subject["win"]), subject)
     canvas_at = after_subject["canvasAt"]

@@ -9,34 +9,6 @@
 // carries `win-in`, `drag-at` and `drag-drop` — and it adds no call to `docs/ABI.md` and no
 // capability to any program. A process's only route to a dropped file is the one it already had:
 // `WEV_DROP`, then `dataobj_open(DOBJ_WHERE_DROP)` (constraints 240, 241).
-//
-// WHY THE BYTES ARE STAGED IN `/tmp` RATHER THAN CARRIED IN THE DATA OBJECT.
-//
-// `src/bin/files.mjs`'s `WEV_DROP` handler reads `DOBJ_PATHS` — a NUL-separated list of absolute
-// paths — and copies each one in with `landOne`. That is the format the drop ABI already has, and a
-// host file has no path until something gives it one. The two candidate designs were:
-//
-//   bytes in the object   a new `DOBJ_*` format for opaque bytes plus a name, a new branch in
-//                         `files.mjs`, and `DOBJ_MAX_BYTES` (1 MiB) as the upload ceiling. It
-//                         touches `src/abi.mjs` — a format id is a number both sides agree on and
-//                         `DOBJ_FMT_MAX` is asserted dense — so it widens the trust boundary's own
-//                         table for one gesture
-//   a path to staged bytes  this. The object carries PATHS, which is the format a drop already
-//                         speaks, so `files.mjs` is UNCHANGED: `landOne` copies the bytes, `lstat`
-//                         refuses an occupied name by errno, and the destination is the PROCESS's
-//                         own `dir` — which is the only side that knows what directory it has open
-//
-// The second needs no new format, no new syscall and no change to any program. The cost is that the
-// bytes are written twice — once into the tmpfs here, once into the session tree by the process —
-// and that cost is why the staging mount is `/tmp` and not the volume: a TmpFS is a kernel-side Map
-// with no journal and no blob store (`src/kernel/tmpfs.mjs`), so staging costs no journal records
-// and survives no reload, which is exactly the lifetime a staged copy should have.
-//
-// THE DESTINATION IS THE PROCESS'S AND THAT IS THE POINT. This file never writes to `~/Desktop`. It
-// writes to `/tmp` and hands a path list to whichever window the pointer was over; `files --desktop`
-// lands it in `${sessionDir}/Desktop` and a folder window lands it in the directory it has open,
-// each using machinery it already had. A kernel that chose the destination would be a kernel
-// deciding what a reader's window has open, which it cannot know.
 
 import {
   EFBIG, ENOSPC, EINVAL, ENAMETOOLONG, EMFILE, ENOENT, EIO,
@@ -48,26 +20,15 @@ import {
 export const STAGE_DIR = "/tmp/.upload";
 
 /**
- * THE PER-FILE CEILING, DERIVED FROM THE STAGING MOUNT'S OWN LIMIT AND NEVER WRITTEN DOWN.
- *
- * A number here would be a second copy of a bound `src/kernel/tmpfs.mjs` already owns — change the
- * tmpfs limit and the two disagree, with the symptom that a file this module accepted cannot be
- * staged. A quarter leaves room for three more uploads of the largest accepted size before the
- * mount is full, so a reader who drops one big file has not spent the whole staging area on it.
+ * THE DIVISOR, NOT A CEILING. One gesture may claim at most `limit / STAGE_FRACTION` of the
+ * staging mount (`gestureMax`), and one file at most `limit / (STAGE_FRACTION * STAGE_KEEP)`
+ * (`hostFileMax`). Raising it tightens both bounds; lowering it lets one gesture fill the mount
+ * and refuse the next `STAGE_KEEP` drops of any size.
  */
 export const STAGE_FRACTION = 2;
 
 /**
  * HOW MANY GESTURES' STAGED BYTES ARE KEPT, AND WHY A COUNT AND NOT A LIFETIME.
- *
- * THE FIRST DESIGN TIED THE STAGED BYTES TO THE DATA OBJECT AND IT WAS WRONG. `src/bin/files.mjs`
- * reads the path list and then closes the drop fd in a `finally` — BEFORE the loop that copies the
- * bytes, because for an ordinary drag the paths name the reader's own files and those do not depend
- * on the object at all. A reclaim on the object's last reference therefore deleted the staged file
- * between the read of its name and the read of its bytes: `lstat` answered ENOENT, the program
- * refused by name, and the symptom was a drop that staged, delivered and landed nothing, with no
- * error anywhere and the refusal only visible inside a process that never exits.
- * `bench/m28-upload/probe.py --diagnose desktop` is what found it.
  *
  * SO THE LIFETIME CANNOT BE THE OBJECT'S. A receiving program may be parked for an unbounded time
  * between taking the drop and copying the bytes, and nothing in the ABI reports "I have finished
@@ -120,10 +81,6 @@ export function checkName(name) {
 
 /**
  * The host-file importer. One per kernel, built at boot beside the other managers.
- *
- * EVERY REFUSAL IS PER FILE AND CARRIES THE FILE'S NAME, which is the half of a refusal a reader
- * needs: "the upload failed" over a selection of twelve says nothing about which one, and a drop
- * that silently landed eleven of twelve is the worst of the available outcomes.
  */
 export class HostFiles {
   constructor({ mounts, data, post, now }) {
@@ -135,14 +92,11 @@ export class HostFiles {
     /** The spool: `{dir, names}` per delivered gesture, oldest first. Bounded by `STAGE_KEEP`. */
     this.spool = [];
     this.stats = {
-      // Gestures seen, files staged, bytes staged, and staged files reclaimed when their data
-      // object was freed.
       drops: 0, staged: 0, bytes: 0, reclaimed: 0, spooled: 0,
       // Refusals, one counter per reason, because "it refused" passes for a refusal for the wrong
       // reason (CLAUDE.md §Verification).
       refusedTarget: 0, refusedBig: 0, refusedSpace: 0, refusedName: 0, refusedBatch: 0,
       refusedMount: 0, refusedObject: 0, reclaimFailed: 0,
-      // One per reason, split out of `refusedName` which had absorbed all three.
       refusedLongName: 0, stageFailed: 0,
     };
     /** The last gesture's outcome, for the page to render and a check to assert. */
@@ -375,9 +329,6 @@ export class HostFiles {
       const at = this.#stageOne(fs, dir, name, bytes);
       if (typeof at === "number") {
         if (at === -ENOSPC) this.stats.refusedSpace += 1;
-        /* ONE COUNTER PER REASON, which is this file's own rule twenty lines up and which this
-       * line broke: it absorbed -EINVAL (a name the tmpfs refused), -ENAMETOOLONG and -EIO, so
-       * an I/O fault inside the staging mount was published in /proc as a bad filename. */
       else if (r === -ENAMETOOLONG) this.stats.refusedLongName += 1;
       else if (r === -EIO) this.stats.stageFailed += 1;
       else this.stats.refusedName += 1;

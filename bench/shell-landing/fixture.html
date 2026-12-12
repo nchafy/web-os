@@ -32,10 +32,6 @@ body.live #desktop { flex:1 1 auto; height:auto; margin:0; overflow:hidden }
  * page is what the gate is shaken down against: it must be shown capable of PASSING on a desktop
  * that is known good, and the product page is not that while it is being written. It is not a
  * second product page and nothing links to it.
- *
- * It is also the narrower question underneath the landing page, asked on its own: does the ONE
- * staging definition produce a usable desktop in a second engine? Everything here comes from
- * `/www/shell.mjs`, so this page learns no program url, no argv and no boot order.
  */
 import { newReport, requireIsolation, stageDesktop } from "/www/shell.mjs";
 

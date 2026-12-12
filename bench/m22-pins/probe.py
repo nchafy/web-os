@@ -2,19 +2,6 @@
 """M22's publisher probe: ARE A PINNED BUTTON AND A TRAY ICON ROWS A PROCESS PUBLISHED, and does
 the pin a reader makes SURVIVE A RELOAD?
 
-WHY THIS EXISTS, and it is not the check's job. `src/bin/desktop.mjs` gained three things that
-cannot be read off the source: a `WITEM_TRAY|WITEM_MENU` bit on a program's own menu row, a
-`WITEM_TRAY` status row, and a pin gesture that writes a file. Each of them is a claim about a
-ROUTE, and this project's own record is that a route is the thing a reader finds missing while every
-expectation is green — constraints 289-292 are four of them in one milestone.
-
-ONE ROUTE WAS ALREADY WRONG WHEN THIS PROBE WAS WRITTEN, which is why it exists in this shape. The
-pin toggle was first published as a `WITEM_CONTEXT` row, raised with `win_menu` from a right press
-on bare desktop. That row can never be pressed: `src/wm/winhost.mjs:1320-1325` says the desktop
-window is neither surfaced nor text, `#wirePointer` is wired on a SURFACE only, so the desktop
-process receives no `WEV_POINTER` at all and `raiseMenu` never fires on a real desktop. The gesture
-is a START MENU row now, and this probe is what tells those two worlds apart — a source read cannot.
-
 IT DRIVES THE PRODUCT AND NOTHING ELSE: `www/index.html` at its bare URL, which is the desktop
 (constraint 283). Every gesture is a real Chrome input event and every reading is either the DOM a
 reader sees or the shell's own `report()`.
@@ -75,14 +62,6 @@ def pins_path() -> str:
     `src/bin/desktop.mjs`'s. A probe that wrote `/home/nchafy/.config/taskbar-pins` would be a
     fourth copy, and the drift CLAUDE.md predicts for that is this probe `cat`ing a file nothing
     writes and reporting an empty list as a defect.
-
-    **THAT DRIFT ARRIVED, AND READING TWO OF THE THREE IS WHAT LET IT.** The pin list moved into
-    `$XDG_CONFIG_HOME` (<http://specifications.freedesktop.org/basedir/latest/>) — it was a bare
-    `~/.taskbar-pins`, which is the dotfile the spec exists to stop — and this function JOINED the
-    home and the leaf itself, so it looked in `~/taskbar-pins` and read ENOENT while the band
-    showed the button and the reload kept it: 6 of 8, with both red clauses the ones that `cat` the
-    file. `std.configPathFor` is the one place the program builds that path, and the directory term
-    is read here rather than spelled for exactly the reason the paragraph above gives.
     """
     text = (REPO / "src/libos/std.mjs").read_text(encoding="utf-8")
     home = re.search(r'HOME_DIR\s*=\s*"([^"]+)"', text)

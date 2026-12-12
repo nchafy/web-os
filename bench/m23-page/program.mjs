@@ -3,12 +3,6 @@
 //
 // The contract this program is written against is in src/bin/true.mjs.
 //
-// WHY A PROGRAM AND NOT THE PAGE. A blit's payload is KERNEL-OWNED and named by a data-object fd
-// (constraints 240, 241), and a page holds no fd and makes no syscall — so the only side that can
-// ask for a blit, well-formed or not, is a process. `src/bin/files.mjs` blits real thumbnails and is
-// the product reading of M23; it cannot ask for a REFUSAL, and it cannot draw a bitmap whose every
-// pixel the page already knows. Both of those are what a proof needs, so they live here.
-//
 //   m23blit                 draw the known pattern and PARK until `q`. The page reads the pixels
 //                           back while the window is alive, then quits it and reads this account
 //   m23blit --once          draw it and exit at once, which is how the page learns WHAT THE PICTURE
@@ -29,11 +23,6 @@
 // mode and here it is load-bearing rather than a knob: every pixel this page asserts is at a surface
 // coordinate this program chose, so the whole proof holds at dpr 1 and dpr 2 without a ratio in it.
 // A surface pixel is not a device pixel and never was (PRD §2) — the page stretches this one.
-//
-// THE PICTURE IS RETURNED AS DATA, which is `src/bin/paint.mjs`'s `testPattern()` rule and the same
-// reason: a check that agreed a list of colours with the program it is checking has asserted that
-// two copies of a constant match. `account.pattern` carries the colour this program asked for at
-// every point it asks the page to read, so the page restates no colour and no coordinate.
 
 import {
   POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EHOSTGONE,
@@ -61,8 +50,6 @@ const POLL_MS = 200;
 /** A parked window outlives a nine-clause read but reaps itself if the driver walks away. The page
  *  quits it with a key; this is what happens when nothing does. */
 const CEILING_MS = 300000;
-
-/* ---- the picture, as numbers this file owns ---------------------------------------------------- */
 
 /** `0xRRGGBBAA`, which is the only encoding of a colour in this system (`unpackColor`). */
 const PAPER = 0x0b0d11ff;
@@ -115,8 +102,6 @@ const NO_SUCH_FD = 4096;
 /** The file whose fd is not a data object. A READ-ONLY data row of the provider mount, so the
  *  attempt costs nothing and the path exists on every boot (`src/kernel/providerfs.mjs`). */
 const NOT_A_DATA_OBJECT = "/usr/share/readme.txt";
-
-/* ---- the bitmaps ------------------------------------------------------------------------------ */
 
 /**
  * THE KNOWN BITMAP, and the points the page is asked to read it at.
@@ -171,8 +156,6 @@ function translucentBitmap() {
   }
   return { bytes: encodeBitmap(side, side, px), w: side, h: side };
 }
-
-/* ---- the program ------------------------------------------------------------------------------ */
 
 /** One data object holding one payload, or a `{ why }`. The fd is the thing a blit names. */
 function objectWith(env, formats, format, bytes) {
@@ -248,8 +231,6 @@ export async function run(env) {
 
   const known = knownBitmap();
   const over = translucentBitmap();
-
-  /* ---- every way a blit can be refused ------------------------------------------------------ */
 
   /** One attempt: draw a batch whose only op is a blit naming `fd`, and record what came back. */
   const attempt = (what, want, fd) => {
@@ -344,8 +325,6 @@ export async function run(env) {
     }
   }
 
-  /* ---- the two pictures --------------------------------------------------------------------- */
-
   const good = objectWith(env, [DOBJ_BITMAP], DOBJ_BITMAP, known.bytes);
   if (good.why) {
     env.win.destroy(made.fd);
@@ -385,8 +364,6 @@ export async function run(env) {
     + `${known.w}x${known.h} known bitmap at ${BLIT_X},${BLIT_Y}, `
     + `${account.refusals.length} refusal(s) attempted\n`);
   env.std.say(env, `${NAME}: q quits. The window parks until something does.\n`);
-
-  /* ---- park, so the pixels are still there when the page looks ------------------------------ */
 
   for (; !once;) {
     if (performance.now() - t0 > CEILING_MS) {

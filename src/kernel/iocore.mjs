@@ -560,8 +560,6 @@ export function makeIoCore({ note }) {
               trace: trace.map((e) => ({ ...e })), traced: traceN, dropped,
             };
           default:
-            // Named AND answered: the caller is parked, and an unimplemented request kind is a
-            // kernel defect worth reporting under its name.
             note(`unknown io request ${t}`);
             return -EINVAL;
         }

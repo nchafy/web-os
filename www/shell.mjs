@@ -1,9 +1,5 @@
 // THE ONE DEFINITION OF "STAGE THE FULL DESKTOP SHELL", page-side, beside `www/pagekernel.mjs`.
 //
-// A feature that lands here appears on every page that imports this file, which is the whole point:
-// the next milestone's window, program or wait goes in `PROGRAMS`, `DESKTOP_HELP` or the staging
-// below, ONCE.
-//
 // THERE IS NO KERNEL PLUMBING AND NO PROOF IN THIS FILE. `www/pagekernel.mjs` owns the message
 // transport, the boot retry and the GESTURE PROTOCOL with its driver banner (constraint 283); this
 // file owns the order in which a desktop is assembled and what is on it. The four names a page
@@ -14,9 +10,6 @@ import { WinHost, setHostControls } from "/src/wm/winhost.mjs";
 import { setGeometryControls } from "/src/wm/window.mjs";
 import { Taskbar, setShellControls, inWindowList } from "/src/wm/taskbar.mjs";
 import * as aero from "/src/wm/aero.mjs";
-/* THE ONE READER OF A DRAWN `files` GRID, and the one aim every driver asks. A desktop's icons are
- * a process's drawing now (D43), so "which icons are there" and "where is the one called Computer"
- * have no DOM answer — see `www/deskgrid.mjs`. */
 import {
   gridOf, labelPoints, namesOf, cellOfItem, cellMid, selectedNames, boxOf, allCells,
 } from "/www/deskgrid.mjs";
@@ -66,10 +59,6 @@ export const PROGRAMS = Object.freeze({
    * it waits for the ROLE instead, which is the fact that says the desktop is up. A `windows: 1`
    * here would wait for a frame that arrives and then stops counting the moment the role lands,
    * which is a race rather than a wait.
-   *
-   * NO DIRECTORY ARGUMENT, for `files`' reason below: the program resolves `std.sessionDir` itself
-   * and then appends `Desktop`. A page that passed a path would be the second definition of where a
-   * reader's desktop is.
    */
   deskicons: {
     url: "/src/bin/files.mjs",
@@ -155,8 +144,6 @@ export const DESKTOP_HELP = Object.freeze([
   "  type `files /usr`, `taskmgr` or `paint` at the prompt for more to open",
 ]);
 
-/* ---- the abort gate ------------------------------------------------------------------------- */
-
 /**
  * WHY THERE CAN BE NO KERNEL HERE, or `""` when there can.
  *
@@ -204,8 +191,6 @@ export function newReport(extra = {}) {
   };
 }
 
-/* ---- the controls -------------------------------------------------------------------------- */
-
 /**
  * Every page-side negative control, set in one call.
  *
@@ -239,10 +224,6 @@ export function applyControls(cfg = {}) {
  * IT NAMES THE COUNT AND THE NAMES, because neither alone answers "is there anything relevant in
  * it". A tree holding only `bin include lib share skel` is a seeded copy nobody edited while one
  * holding `notes.txt` is not — a count says how much and the names say whose.
- *
- * AND IT NAMES THE COMMAND RATHER THAN DOING IT. `oldhome` reports, `oldhome --merge` moves what does
- * not collide; a boot that migrated the tree itself would be constraint 28's silent install facing
- * the other way, over the files the reader has now.
  */
 function legacyNotice(legacy) {
   if (!legacy || legacy.present !== true) return "";
@@ -332,8 +313,6 @@ export function seedState(up, say = () => {}, report = null) {
   return { seed, dest, home: HOME_DIR, drifted, homeReport: home, homeDrift, why,
     legacy, legacyHome: LEGACY_HOME_DIR, legacyDrift, legacyWhy };
 }
-
-/* ---- the assembly -------------------------------------------------------------------------- */
 
 /**
  * BOOT A KERNEL AND BUILD THE SHELL: the window host, the skin, the taskbar.
@@ -440,24 +419,6 @@ export async function stageDesktop(opts = {}) {
   const report = opts.report;
   if (!report) throw new Error("stageDesktop needs `report`: the page's globals object");
   const specs = programs.map(specFor);
-  /* THE ORDERING RULE IS RECORDED AND NOT ENFORCED, and the evidence is why.
-   *
-   * A guard here would refuse staging a `spawnsChildren` program before another, on the argument
-   * that the kernel's cumulative ready count lets that child satisfy the next spawn's wait, so the
-   * `go` reaches a process still in `init` (`src/libos/process.mjs:244`).
-   *
-   * `bench/kernel-ready/probe.py` CANNOT REPRODUCE THAT. Four orders — including `['term', 'files']`
-   * and the `desktop`-first sequences this function stages — come up clean against a kernel whose
-   * wait is deliberately restored to the cumulative counter. The same probe DOES catch a kernel that
-   * skips the wait entirely, reporting the exact `Cannot read properties of null (reading 'run')`
-   * fault four times, so it is coupled to the symptom and the counter does not cause it.
-   *
-   * `src/kernel/kernel.mjs`'s `awaitReady` waits on the batch's own pids regardless, because a
-   * counter shared with every other process cannot tell "mine came up" from "one more came up".
-   *
-   * A guard that refuses a working order is its own defect: it would constrain every later
-   * milestone's staging on evidence that does not hold. The note travels in `report.notes` so a
-   * future fault has somewhere to be read from. */
   const early = specs.slice(0, -1).filter((s) => s.spawnsChildren);
   if (early.length && Array.isArray(report.notes)) {
     report.notes.push(`${early.map((s) => s.url).join(", ")} spawns a child by syscall and is `
@@ -467,10 +428,6 @@ export async function stageDesktop(opts = {}) {
   const booted = opts.booted || await bootShell(opts);
   const { k, host, shell } = booted;
 
-  /* TWO PROCESSES MAKE A SHELL, and they are staged in this order for one reason: the dock
-   * publishes the rows every menu is built from, and a taskbar with an empty menu is a state a page
-   * should not be rendering by accident. The icons do not depend on it — `files --desktop` reads the
-   * filesystem — so the order is the menu's requirement and not a dependency between the two. */
   const desk = specFor("desktop");
   const pids = {};
   pids.desktop = (await spawnProgram(k, desk.url, desk.argv(ceilingMs))).pid;
@@ -492,11 +449,7 @@ export async function stageDesktop(opts = {}) {
   /* AND THEN THE ICONS. `files --desktop` takes `WROLE_DESKTOP` and surfaces, so the wait is on the
    * ROLE: its frame arrives as an ordinary window and stops being one a moment later, which is a
    * race for `appFrames` to count and a fact for `desktopEntry` to report. `windows: 0` on the spec
-   * keeps the generic loop below from waiting for an app frame that will never be one.
-   *
-   * IT IS STAGED HERE RATHER THAN IN `programs`, for `desktop`'s reason: a page asking for a live
-   * desktop is asking for the shell, and the shell is these two. A page that wanted neither would
-   * pass `taskbar: false` and stage its own. */
+   * keeps the generic loop below from waiting for an app frame that will never be one. */
   const icons = specFor("deskicons");
   pids.deskicons = (await spawnProgram(k, icons.url, icons.argv(ceilingMs))).pid;
   if (shell) {
@@ -561,11 +514,6 @@ export async function stageDesktop(opts = {}) {
   report.deskText = () => deskLabels(deskEntry);
   /**
    * WHERE AN ICON IS, FOR A DRIVER IN ANY ENGINE: `{at: {x, y}, cell, names}` or `{error}`.
-   *
-   * ONE PUBLISHED AIM AND NO DRIVER GROWS ITS OWN, which is the shape `M19.aimAt` and
-   * `M23.aimAt` set and which `CLAUDE.md` states as the rule: a driver with its own copy of "where
-   * the icon is" asserts the wrong pixel the first time the grid changes. A surfaced desktop has no
-   * node to take a rect off, so this is every driver's only route to one.
    *
    * `{error}` AND NEVER A THROW, for `M23.aimAt`'s measured reason: a thrown exception arrives at a
    * CDP or BiDi driver as `null`, which reads as "the page has no aim" rather than as "that icon is
@@ -716,18 +664,12 @@ export function sayState({
       : `did not run — ${s.why || "no reason given"}`}`
       + (s.partial ? `; a half-copy is at ${s.partial}` : ""));
   }
-  /* AND THE HOME DIRECTORY, ON ITS OWN LINE, for the seed line's reason: in a second engine
-   * the log is the only channel, and a home that was not created looks from the outside exactly
-   * like one that was — every program simply opens the read-only base. */
   if (seed && seed.homeReport) {
     const h = seed.homeReport;
     say(`home:     ${h.dir || "(none)"} — ${h.made
       ? "created by this boot"
       : (h.existed ? "already there" : `NOT CREATED: ${h.why || "no reason given"}`)}`);
   }
-  /* TWO LINES BECAUSE TWO PROCESSES. The DOCK's number is a row count and the DESKTOP's is what it
-   * DREW, and neither answers for the other — a dock publishing twenty rows beside a desktop
-   * drawing nothing is a real and reportable state. */
   say("dock:     " + (dockEntry
     ? `win ${dockEntry.id}, ${dockEntry.items.length} rows published (start menu, jump lists, tray)`
     : "NO DOCK PROCESS — nothing published a row, so every menu is empty"));
@@ -755,9 +697,4 @@ export function sayState({
   say("");
 }
 
-/* RE-EXPORTED, NOT REDEFINED. A page that stages a desktop and asks for a gesture needs these four
- * and nothing else from the transport, and `gestureAsker` above all MUST stay one definition: it is
- * half of a handshake `scripts/check.py` is the other half of, and it owns the banner a page paints
- * when nothing is driving it (constraint 283). Everything else a page needs from the kernel —
- * `shutdown`, `resultOf`, `ask`, `typeSynthetic` — stays in `www/pagekernel.mjs`. */
 export { gestureAsker, spawnProgram, until, sleep };

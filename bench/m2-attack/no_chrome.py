@@ -1,5 +1,4 @@
 """Scratch: run check.py's main() with Chrome unavailable or pointed at a wrong binary.
-
     python no_chrome.py missing   # no Chrome on the machine
     python no_chrome.py wrong     # a path that exists but is not Chrome
 """

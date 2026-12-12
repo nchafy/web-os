@@ -1,11 +1,6 @@
 // M3's process program. Every assertion below goes through a real syscall from inside a real
 // process worker.
 //
-// That is the point rather than a formality: `/proc` read from the kernel's own thread would prove
-// the generator works and nothing about whether a PROCESS can reach it. The whole of M3 is a
-// mount table and two generated filesystems sitting underneath the path syscalls, so the only
-// honest place to test it is on the far side of those syscalls.
-//
 // Modes, chosen by argv[0]:
 //
 //   proclist          read /proc and report the pids it enumerates
@@ -128,7 +123,6 @@ function procread(env, pid) {
     cwd: cwd.ok ? cwd.text.replace(/\n$/, "") : null,
     fds: fdDir.names.map((e) => e.name),
     fd1: fd1.ok ? fields(fd1.text) : null,
-    // stat publishes 0 for a volatile file; fstat publishes the snapshot's exact length.
     statSize: typeof statted === "object" && statted !== null ? Number(statted.size) : null,
     statPublishesNoSize: typeof statted === "object" && statted !== null
       && Number(statted.size) === 0,
@@ -138,7 +132,6 @@ function procread(env, pid) {
       && Number(fstatted.size) === fdRead,
     readBytes: status.bytes,
     readIsNonEmpty: status.bytes > 0,
-    // A generated file is a regular file with the type bits set, like any other.
     isReg: typeof statted === "object" && statted !== null
       && (statted.mode & S_IFMT) === S_IFREG,
   };
@@ -223,7 +216,6 @@ function knownseq(env) {
       return { seq: Number(f[0]), pid: Number(f[1]), nr: Number(f[2]), name: f[3], kind: f[4] };
     });
   const mine = rows.filter((r) => r.pid === env.pid);
-  // Three getpid enter/exit pairs in a row, somewhere in my own records.
   const names = mine.map((r) => `${r.name}:${r.kind}`);
   const want = ["getpid:enter", "getpid:exit", "getpid:enter", "getpid:exit",
     "getpid:enter", "getpid:exit"];
@@ -453,17 +445,6 @@ function tmpfs(env) {
 /**
  * A SYMLINK WHOSE TARGET IS ON ANOTHER MOUNT (constraint 329), through real syscalls.
  *
- * The defect this replaces was reported by a reader looking at the desktop, not by a check:
- * `~/Desktop/Programs` was a symlink to `/usr/bin`, `ls /usr/bin` listed, and
- * `ls ~/Desktop/Programs` answered ENOENT. So the clause a reader would feel is the one asserted
- * first — a LISTING through the link, naming programs that are really there.
- *
- * THE LINKS LIVE IN `/tmp`, AND THAT IS THE STRONGER POSITION RATHER THAN A CONVENIENCE. `/tmp` is
- * the one mount besides the root a uid-1000 process may write to, so the permission walk is real;
- * and because it is a mount BELOW the root, it is also where resolving an absolute target against
- * the filesystem's own root would answer for the wrong file instead of merely failing. A link here
- * naming `/usr/bin` means the whole namespace's `/usr/bin` and nothing else.
- *
  * Every row is `{call, ok, detail}`, and each refusal is asserted BY ERRNO: "it refused" would pass
  * for a filesystem that refused for the wrong reason, and these are WASI preview1's numbers.
  */
@@ -564,17 +545,12 @@ function crossmount(env) {
   ok("but lstat still finds the link itself", typeof fs.lstat(nowhere) === "object", 0);
 
   /* (8) `realpath` ON A PATH UNDER `/tmp` IS -ENOSYS, AND THE CROSSING DOES NOT CHANGE THAT.
-   *
    * MEASURED HERE, NOT ASSUMED. The crossing clauses above all pass for these same paths, so the
    * tempting reading is that `realpath` would too — and it does not: `src/kernel/calls.mjs`'s
    * `LEXICAL_REALPATH` is `[proc, dev, provider]`, `TmpFS` carries no canonicalizer, and the
    * refusal is taken BEFORE the filesystem is called, so nothing is ever asked to cross. That is
    * the existing rule and it is the right one — a lexical answer for a path under `/tmp` would be
    * the wrong path returned with no error, which is worse than a refusal.
-   *
-   * THAT `realpath` DOES CROSS is measured where a link can live on the root mount:
-   * `bench/fs-fuzz/hosttest.mjs`, "realpath crosses too, instead of refusing what stat answers". A
-   * uid-1000 process cannot create one on this volume, so it cannot be asserted from here.
    * ENOSYS BY NAME, because an ENOENT here would be the crossing silently failing. */
   const rp = fs.realpath(toDev);
   ok("realpath under /tmp is ENOSYS, crossing or not", rp === -E.ENOSYS, rp);
@@ -627,10 +603,6 @@ function crossmount(env) {
 
 /**
  * The defects the M3 review found, each reduced to the syscalls that trip it.
- *
- * Every row here FAULTED THE KERNEL or lost a caller's bytes before it was fixed, and none of M3's
- * ten sections reached any of them — which is the argument for the mode existing. A fixed bug
- * becomes a check that would have caught it.
  */
 function regress(env) {
   const fs = env.fs;

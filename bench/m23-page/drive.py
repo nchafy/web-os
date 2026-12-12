@@ -1,17 +1,6 @@
 #!/usr/bin/env python3
 """Drive `www/m23.html` in a real Chrome and print what the page said, clause by clause.
 
-WHY THIS EXISTS RATHER THAN A REGISTERED CHECK. M23's page is a proof page and this is the driver
-that performs its gestures: the five pointer-and-key gestures the file-manager proof asks for cannot
-come from the page itself, because a synthesised `PointerEvent` is `isTrusted === false` and
-`setPointerCapture` refuses a pointerId no live pointer owns (constraint 175). If M23 lands a
-registered check, this run is its INPUT and not its gate.
-
-`_perform_gesture` IS IMPORTED FROM `scripts/check.py` AND NOT COPIED. It is the other half of
-`www/pagekernel.mjs`'s gesture protocol and it already knows which CDP events each kind is — a
-second copy here is the hand-rolled-CDP drift CLAUDE.md lists four files for. The ask/receipt loop
-below is this file's own, because `drive_gestures` takes a check `Env` and there is none here.
-
     bench/m23-page/drive.py                       the three proofs, headless
     bench/m23-page/drive.py --headed              ...in a window you can watch
     bench/m23-page/drive.py --live                the desktop only, left open
@@ -50,13 +39,6 @@ READ = ("(() => { const M = globalThis.%s || {}; return JSON.stringify({"
         "verdict: String(M.verdict || '') }) })()" % GLOB)
 
 #: THE FOUR WORLDS, AND THE CLAUSES EACH ONE IS DECLARED TO TURN — `{name: (query, (clauses…))}`.
-#:
-#: DECLARED HERE RATHER THAN TYPED AT THE COMMAND LINE, which is `Control.INVERT`'s own rule in
-#: miniature: a subset kept in a shell history is a subset nobody re-runs, and a clause added to the
-#: page is scored by `--control` the first time it runs rather than silently unscored. Each row
-#: names a world a reader can build with one flag, and the run FAILS if the world turns a clause it
-#: was not declared to turn.
-#:
 #: `blit_unvalidated` IS NOT HERE, and that is the finding rather than an omission: it has no world.
 #: `setBlitValidated` is exported from `src/kernel/calls.mjs` and nothing calls it — there is no
 #: `cfg.blitUnvalidated` in `src/kernel/kernel.mjs` — so the page measures the attempt and says so.
@@ -192,8 +174,6 @@ def main(argv=None) -> int:
         args.expect_bad = ",".join(turns)
 
     # BOUND BEFORE ANYTHING IS PRINTED, so the port in the URL is the port that is listening.
-    # `serve.Server` is the same COOP/COEP handler `scripts/serve.py` installs; in-process means
-    # there is no second interpreter whose failure could go unread.
     os.chdir(REPO)
     httpd = serve.Server(("127.0.0.1", args.port), serve.Handler)
     port = httpd.server_address[1]

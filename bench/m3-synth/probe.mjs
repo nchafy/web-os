@@ -1,8 +1,4 @@
 // `/proc` and `/dev` under plain Node, against a hand-built process table.
-//
-// No browser, no SAB, no OPFS: the generated filesystems read a ProcTable and a TraceRing and
-// nothing else, so the whole of M3's generated half is host-testable. What this CANNOT cover is
-// the syscall path into them — that needs the kernel, and www/m3.html drives it.
 import { ProcTable, RUNNING, ZOMBIE } from "../../src/kernel/table.mjs";
 import { makeProcFS } from "../../src/kernel/procfs.mjs";
 import { makeDevFS, renderTrace } from "../../src/kernel/devfs.mjs";
@@ -37,13 +33,6 @@ proc.setDev(mounts.add("/proc", { fs: proc, type: FS_PROC, flags: MNT_RO }).dev)
 dev.setDev(mounts.add("/dev", { fs: dev, type: FS_DEV, flags: MNT_RO }).dev);
 
 // ---- PROOF 1: ls /proc enumerates live pids ---------------------------------------------
-/* EVERY LIVE PID, AND NOT A FROZEN ROW LIST. This asserted the whole listing against
- * `[pids..., "mounts"]`, so it broke the day M10 added `/proc/dataobj` — a row this proof is not
- * about and whose arrival is correct. The clause is named "lists every live pid", so pid COVERAGE
- * is the assertion; a non-pid row is `/proc`'s own business and has its own proofs.
- *
- * IT STILL FAILS IF A PID GOES MISSING, which is the thing worth catching, and the superset is
- * checked in BOTH directions below: no live pid absent, and no numeric row that is not a live pid. */
 const pidRows = (fs) => fs.listRel("/").map((e) => e.name).filter((n) => /^[0-9]+$/.test(n));
 // All three are live here — the reap is below, and "the survivors are still there" is its clause.
 check("/proc lists every live pid", pidRows(proc).slice().sort(),
@@ -69,8 +58,6 @@ checkThat("a reaped pid is gone from the listing",
   !proc.listRel("/").some((e) => e.name === String(doomed)), "the killed pid lingered");
 check("and its directory is ENOENT", code(() => proc.stat({}, `/${doomed}`)), "ENOENT");
 check("and its status file is ENOENT", code(() => proc.bytesAt(`/${doomed}/status`)), "ENOENT");
-// PID COVERAGE AGAIN, for the same reason as the first listing: the reaped pid is gone and the
-// two survivors are there, which is this clause's whole subject.
 check("the survivors are still there", pidRows(proc).slice().sort(),
   [String(a.pid), String(b.pid)].slice().sort());
 
@@ -161,14 +148,6 @@ checkThat("a directory reports its entry count",
   proc.stat({}, "/").size === proc.listRel("/").length, proc.stat({}, "/").size);
 
 // ---- PROOF 3: /dev/trace, and the dropped counter ---------------------------------------
-// `console` WAS HERE AND IS NOT ANY MORE. M7 deleted `/dev/console` and the character-device
-// mechanism under it: a window is created by `win_create`, not opened by path (constraint 211).
-/* THE ROWS THIS PROOF IS ABOUT, PRESENT — not the whole listing. The frozen list broke when M19
- * added `/dev/advance` (the published advance table), a row whose arrival is correct and which this
- * proof says nothing about. `makeDevFS` does not export its row set, so the invariant asserted here
- * instead is SELF-CONSISTENCY: every name the directory lists resolves through `lookup`, and the
- * three rows the clauses below measure are among them. A device that appeared in the listing and
- * could not be opened would still fail. */
 const devNames = dev.listRel("/").map((e) => e.name);
 for (const want of ["trace", "null", "zero"]) {
   checkThat(`/dev lists ${want}`, devNames.includes(want), devNames.join(" "));
@@ -219,18 +198,6 @@ checkThat("and says how many of them it showed", /^shown:\t256$/m.test(bigText),
 check("/dev refuses unlink with EROFS", code(() => dev.unlink({}, "/trace")), "EROFS");
 check("/dev refuses an unknown device with ENOENT", code(() => dev.stat({}, "/sda")), "ENOENT");
 
-/* ---- THE CHARACTER DEVICE IS GONE, AND SO ARE ITS THIRTEEN CHECKS -----------------------
- *
- * M4a's `/dev/console` was the only row `CHARDEVS` ever had — a name whose `open` handed back a
- * kernel OBJECT rather than bytes, and the one thing on a read-only generated filesystem that
- * could be opened for writing. M7 deleted it, and with no row left the mechanism had no caller:
- * `SynthFS.chardevAt`, the `chardev` field on a node and the `chardev` branch in `open(2)` went
- * with it (constraint 211). A window is created by `win_create` now; its queue, its parks and the
- * not-responding detector are `bench/m7-win/probe.mjs`'s 123 host checks.
- *
- * What is asserted INSTEAD is the rule that is left, and it is simpler: EVERY generated file
- * refuses a write, with no exception to keep ahead of the lookup.
- */
 check("a generated filesystem refuses a write-opening with EROFS",
   code(() => dev.openDecision({}, "/trace", { wantW: true })), "EROFS");
 /* `/dev/null` TAKES THE WRITE NOW, AND THAT IS CONSTRAINT 296. M15 made it the ONE declared sink

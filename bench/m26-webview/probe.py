@@ -10,24 +10,6 @@ cross-origin isolation, which `scripts/serve.py` buys with
 included, must itself send `Cross-Origin-Resource-Policy`, and no ordinary site does. So before
 anyone designs a `WROLE_WEBVIEW` or a fourth window content mode, the question is whether a web
 view can exist here at all.
-
-`COEP: credentialless` is the candidate: it is meant to keep isolation while letting cross-origin
-frames load without their cooperation, by sending no credentials. THREE WORLDS ARE RUN AND THE
-COMPARISON IS THE MEASUREMENT:
-
-    require-corp                 the policy shipped today
-    credentialless               the candidate
-    credentialless + frame attr  the per-frame form of the same opt-in
-
-THE SECOND ORIGIN IS A SECOND PORT ON LOOPBACK, which is a genuine cross-origin by the same-origin
-rule. A probe that embedded a real website would be measuring somebody else's headers and would
-fail for reasons that are not about this system.
-
-WHAT A FAILURE HERE MEANS, stated up front so the result is not over-read: if isolation does not
-survive `credentialless`, a web view costs the kernel and the milestone is dead. If isolation
-survives but frames still do not load, the milestone collapses from "browse the web" to "embed
-content that opted in" — a different, much smaller feature. Either way that is worth an afternoon
-rather than a milestone.
 """
 from __future__ import annotations
 
@@ -188,10 +170,6 @@ def main(argv: list[str]) -> int:
         print("  DEAD: `credentialless` costs cross-origin isolation, so it costs the kernel.")
         print("  A web view cannot be had this way at any price.")
     elif attr and attr[1] and attr[2]:
-        # THE DOCUMENT HEADER ALONE IS NOT THE ANSWER, and reading only that row understated this
-        # run once: the header keeps isolation but loads nothing, and it is the header PLUS the
-        # per-frame `credentialless` attribute that loads a frame. BOTH are required, which is a
-        # sharper finding than either row alone.
         print("  OPEN, AND IT TAKES BOTH: `COEP: credentialless` on the DOCUMENT *and* the")
         print("  `credentialless` attribute on the IFRAME. Isolation and the SharedArrayBuffer")
         print("  survive, and a cross-origin frame loads with NO cooperation from it.")

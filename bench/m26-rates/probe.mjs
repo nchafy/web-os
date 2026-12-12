@@ -6,31 +6,6 @@
 //
 //   node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m26-rates/probe.mjs
 //   node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m26-rates/probe.mjs --control
-//
-// QUESTION 1 — THE GRID. The four figure heads grew by up to two glyphs when they became rates
-// (`CALLS` -> `CALLS/s`), and a right-anchored head grows LEFTWARD into the column before it. This
-// prices every column's occupied interval from `src/kernel/advance.mjs`'s own measured table — the
-// same table `/dev/advance` publishes and the same arithmetic the legend's fit is argued from — and
-// reports the tightest gap in the grid. It is what refused a tenth column: a cumulative `KRNLms`
-// beside `KRNL%`, which is htop's `TIME+`/`CPU%` pair, does not fit at `TABLE_W` and the figure
-// below is the refusal rather than a memory of it.
-//
-// WHY A SUM IS THE RIGHT BOUND HERE. The renderer kerns, so a sum of advances is a STRICT UPPER
-// BOUND on a proportional run's width — which is the only direction a bound is useful in: a run
-// PROVEN to fit fits, and one merely not proven to might. Every figure column is `DLT_MONO`, where
-// the sum is exact rather than an upper bound.
-//
-// QUESTION 2 — THE SAMPLING. The rate layer is reached through the program's own exported cell
-// formatters and a replica of its differencing contract, driven through the six worlds a pair of
-// samples can be in: no predecessor, a measured interval, a slipped interval, a zero interval, a
-// counter that went backwards, and a counter that did not move at all. The sixth is the one that
-// matters most and is the easiest to get wrong — a process that made no syscalls must read `0` and
-// NOT the unknown mark, because they are different claims about the same process.
-//
-// `--control` SUBSTITUTES THE DIVISOR: every rate is divided by the NOMINAL `REFRESH_MS` instead of
-// the measured interval, which is decision 2's defect. It must move the slipped-interval clause and
-// NOTHING ELSE — at a nominal-length interval the two divisors agree, so a control that moved more
-// than one clause would be measuring something other than the divisor.
 
 import { TASKMGR_METRICS } from "/src/bin/taskmgr.mjs";
 import { ADVANCES } from "/src/kernel/advance.mjs";

@@ -1,12 +1,4 @@
 // THE MEASURED ADVANCE TABLE, as DATA — the bytes `/dev/advance` serves.
-//
-// NOT A MEASURING CAPABILITY. A process reads numbers and cannot ask for a new one: there is no
-// `measureText` in a process realm and this adds none, so constraint 41 and
-// `src/libos/lockdown.mjs` are unchanged. The table is here rather than in `src/abi.mjs` for two
-// reasons — a process must not pay 31 KB of literals on every `import` of the ABI, and a table a
-// process could import would make the device a second renderer of one fact. The SIZE SET it is
-// indexed by is the ABI's (`TEXT_SIZES`), and `encodeAdvances` refuses to publish any other.
-//
 // WHAT PRODUCED IT: `bench/m19-advance/probe.py`, Chrome 158 headless / macOS 26.7.2 / Apple M2
 // Pro at dpr 2, replaying a real `DL_TEXT` op through `src/wm/surface.mjs`'s `Surface` and
 // measuring in the context the renderer left — so the font string appears nowhere in the
@@ -18,9 +10,6 @@
 // the table is engine-shaped and not ratio-shaped and needs no dpr dimension. Across engines the
 // worst disagreement is 0.4522 px and it is the SPACE alone (U+0020, at 20 px); the largest of the
 // other 94 code points is 0.0208 px.
-//
-// WHAT A SUM OF THESE IS WORTH is in `advanceWidth`'s own docstring: exact for a monospaced run,
-// and a strict UPPER BOUND for a proportional one, because the renderer kerns.
 
 import {
   ADVANCE_PATH, MAX_INLINE, UI_FAMILY, MONO_FAMILY, decodeAdvances, encodeAdvances,

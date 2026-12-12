@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
 """judge6.py <attack json ...> — every loss indicator an attack script sets, found mechanically.
-
-The attack scripts report their own verdicts under a small vocabulary of field names. This walks
-the evidence and prints every field whose value SAYS A LOSS HAPPENED, with its path. A script with
-no hits is closed against this tree; a script with hits names what is still open.
-
-The rule per field is written beside it. A field nobody set is not a pass and not a failure: it is
-absent, and absent is reported at the end so a renamed field cannot read as "closed".
 """
 import json
 import sys

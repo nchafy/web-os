@@ -563,7 +563,6 @@ def main(argv: list[str] | None = None) -> int:
     pause = max(0.2, args.settle)
     try:
         with bidi.Firefox(headless=not args.headed, width=args.w, height=args.h) as ff:
-            # ---- BOOT 1, and clause 1: IS THERE A DESKTOP AT ALL? ------------------------------
             ff.navigate(url)
             st = settle(ff)
             print("firefox  dpr %s  state=%r phase=%r search=%r preflight=%r"
@@ -596,7 +595,6 @@ def main(argv: list[str] | None = None) -> int:
             good.append("the bare url is a desktop: a taskbar, a start orb, %d icon(s) and no "
                         "driver banner" % len(st["icons"]))
 
-            # ---- THE SESSION'S WRITABLE TREE, READ AND NOT TYPED --------------------------------
             seed = st.get("seed") or {}
             print("seed     %s" % seed)
             if not seed.get("dest") or seed.get("drifted"):
@@ -616,7 +614,6 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             context_bit = int(got.get("context") or 0)
 
-            # ---- THE FIXTURE, TYPED AT A REAL PROMPT -------------------------------------------
             why = focus_terminal(ff, st)
             if why:
                 print("\n%s" % why)
@@ -663,7 +660,6 @@ def main(argv: list[str] | None = None) -> int:
             print("empty    aim %s,%s  (%s)"
                   % (state["empty"]["x"], state["empty"]["y"], state["emptyWhy"]))
 
-            # ---- 2. A REAL RIGHT-CLICK RAISES THIS SYSTEM'S MENU -------------------------------
             before = state["host"]["menus"]
             hit = under(ff, state["empty"])
             print("aim      hit test finds %r" % hit.get("hits"))
@@ -711,7 +707,6 @@ def main(argv: list[str] | None = None) -> int:
                             "(button %s, isTrusted %s)"
                             % (menu["labels"], ctx.get("button"), ctx.get("trusted")))
 
-            # ---- 3. A CLICK ON `New folder` REPORTS THAT ROW ----------------------------------
             pick = aim_popup(opened, NEW_FOLDER)
             if not pick:
                 bad.append(("chosen", "the popup has no single row labelled %r, so there is "
@@ -744,7 +739,6 @@ def main(argv: list[str] | None = None) -> int:
                     good.append("a real click on the %r row reported row %s with WITEM_CONTEXT set"
                                 % (NEW_FOLDER, rep["index"]))
 
-            # ---- 4. AND A DIRECTORY APPEARS IN THE PROGRAM'S OWN ROWS -------------------------
             print("rows     %s" % after.get("names"))
             print("cells    %s" % after.get("cells"))
             cells = cells_of(after, NEW_FOLDER)
@@ -765,7 +759,6 @@ def main(argv: list[str] | None = None) -> int:
                 good.append("a directory %r is in the list, with Type %r, an empty Size cell and "
                             "Date %r" % (NEW_FOLDER, cells["type"], cells["date"]))
 
-            # ---- 5. F2 ON A ROW RENAMES IT ---------------------------------------------------
             time.sleep(pause)
             target = aim_row(after, RENAME_FROM)
             if not target:
@@ -807,7 +800,6 @@ def main(argv: list[str] | None = None) -> int:
                     good.append("F2 on %r, the field cleared and %r typed, renamed it: the list is "
                                 "%s" % (RENAME_FROM, renamed_to, names))
 
-            # ---- 6. DELETE ON A ROW REMOVES IT -----------------------------------------------
             time.sleep(pause)
             doomed = aim_row(renamed, DOOMED)
             if not doomed:
@@ -829,7 +821,6 @@ def main(argv: list[str] | None = None) -> int:
                     good.append("a click on %r and the Delete key removed it: the list is %s"
                                 % (DOOMED, gone.get("names")))
 
-            # ---- THE RELOAD, and the control that goes in front of it -------------------------
             ff.evaluate(MARK)
             if wipe:
                 # THE VOLUME TAKEN AWAY, so the next boot meets a fresh one and the kernel seeds a
@@ -894,8 +885,6 @@ def main(argv: list[str] | None = None) -> int:
                 ff.screenshot(args.shot)
                 return 1
 
-            # ---- 7+8+9. THE READER'S THREE CHANGES, AFTER THE RELOAD -------------------------
-            #
             # TWO INDEPENDENT READINGS of one directory: `ls` at a new prompt, and a NEW `files`
             # window's own display list. Either alone could be right while the other is wrong, and
             # a reader sees the second.

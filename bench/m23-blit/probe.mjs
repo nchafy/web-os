@@ -11,13 +11,8 @@
 // another side disagreed about the fd slot.
 //
 // THE DOUBLES ARE NOT GENTLER THAN THE THINGS THEY STAND FOR (constraint 98):
-//   - the DataMgr is the REAL one, so the format errnos are the real ones. A fake `fetch` would
-//     have let this file invent ENOTSUP/ENOENT and agree with itself.
 //   - the syscall table is the REAL one, built through `buildCalls`, so `win_draw`'s region bound,
 //     op count and text/clip validation all still run around the blit path.
-//   - the canvas stub RASTERISES, so §1's pixels are read back out of a buffer a `drawImage`
-//     actually wrote, and it RECORDS its calls, so §1 can assert the surface never saw a
-//     `putImageData` — which is the whole reason `#stage` exists.
 //
 // WHAT THIS CANNOT COVER is whether a real `putImageData` would have escaped a real clip. That is
 // a property of the platform, cited at `#stage` and owed to a browser — `www/m23.html`'s own
@@ -204,8 +199,6 @@ check("and the five are five distinct errnos", new Set([
   const before = FDS.get(10).obj.stats.gets;
   draw([encodeBlit(10, 0, 0), encodeBlit(10, 9, 9), encodeBlit(10, 1, 1)]);
   check("the same fd three times is one map entry", [...captured.blits.keys()], [10]);
-  /* A SPRITE DRAWN 2,000 TIMES IS NOT 2,000 READS. `DataMgr.fetch` charges each resolution to the
-     object's `gets`, and a count that said 2,000 would be a count nobody could use. */
   check("and it is resolved once, not three times", FDS.get(10).obj.stats.gets - before, 1);
   seat(15, DOBJ_FMT_ALL, DOBJ_BITMAP, encodeBitmap(1, 1, new Uint8Array(4)));
   draw([encodeBlit(10, 0, 0), encodeBlit(15, 9, 9)]);
@@ -382,8 +375,6 @@ const BLACK = 0x000000ff;
   check("no map at all: unbacked, nothing drawn", [s.blits, s.blitsUnbacked], [0, 1]);
   check("the destination still shows the clear colour", s.pixel(5, 3), "rgba(0,0,0,255)");
   check("and drawImage was never reached", s.el.ctx.calls.includes("drawImage"), false);
-  /* NOT `unknown`, which means an op this renderer does not know. A blit it does know and cannot
-     honour is a different fact, and a reader has to be able to tell them apart. */
   check("it is not counted as an unknown op", s.unknown, 0);
 }
 

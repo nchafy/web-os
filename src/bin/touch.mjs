@@ -1,8 +1,5 @@
 // `touch`: set a file's access and modification times to now, and create it if it is not there.
 //
-// `-c` does not create, and the absence of a file is then not an error — the one behaviour that
-// does not need a clock.
-//
 // The contract this program is written against is in src/bin/true.mjs.
 
 import { O_WRONLY, O_CREAT, EEXIST } from "/src/abi.mjs";

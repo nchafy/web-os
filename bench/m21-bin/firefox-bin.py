@@ -19,22 +19,6 @@ geometry derived from a dpr-2 constant (264), M14 a desktop a reader could not o
 `check_m21`'s gesture table: that table is Chrome at dpr 2, and a point taken from it is right by a
 factor of two in exactly the direction nothing reports.
 
-WHAT MAKES THIS MILESTONE'S OWN QUESTION DIFFERENT FROM M20'S. M20 asked whether a reader can
-change the disk by pointing. M21 asks whether a change they did not mean can be UNDONE, which is
-four readings and not one, and the third of them is the only one a reader actually trusts:
-
-  1. a delete takes the row out of the list;
-  2. the Bin shows it;
-  3. a Restore puts it back where it was — with its BYTES, not just its name;
-  4. and after a RELOAD it is still there, because the session is a writable copy of the read-only
-     base and not a tab's memory (M19a, `docs/DECISIONS.md` D40).
-
-Reading 3 is the one this gate spends most of its gestures on. A name coming back is cheap: the
-restore is a `rename`, so a path that exists again says nothing about whether the bytes followed it.
-So each fixture file is written with a DISTINCT NONCE at a real prompt and the restored path is
-`cat`-ed back, with the OTHER file's nonce asserted absent — which is what makes the byte comparison
-capable of failing rather than a `length > 0` test wearing its clothes.
-
 THE DELETE IS A MULTIPLE SELECTION MADE BY A HELD MODIFIER, and that is the measurement this file
 needed from the driver rather than a flourish. `scripts/bidi.py`'s `press(..., ctrl=True)` opens and
 closes the modifier inside one KEY sequence, so no pointer action could happen under it, and
@@ -544,7 +528,6 @@ def main(argv: list[str] | None = None) -> int:
     pause = max(0.2, args.settle)
     try:
         with bidi.Firefox(headless=not args.headed, width=args.w, height=args.h) as ff:
-            # ---- BOOT 1, and clause 1: IS THERE A DESKTOP AT ALL? ------------------------------
             ff.navigate(url)
             st = settle(ff)
             print("firefox  dpr %s  state=%r phase=%r search=%r preflight=%r"
@@ -577,7 +560,6 @@ def main(argv: list[str] | None = None) -> int:
             good.append("the bare url is a desktop: a taskbar, a start orb, %d icon(s) and no "
                         "driver banner" % len(st["icons"]))
 
-            # ---- THE SESSION'S WRITABLE TREE AND THE BIN, BOTH READ AND NEITHER TYPED ----------
             seed = st.get("seed") or {}
             print("seed     %s" % seed)
             if not seed.get("dest") or seed.get("drifted"):
@@ -600,7 +582,6 @@ def main(argv: list[str] | None = None) -> int:
             suffix = str(got["suffix"])
             print("bin      %s   (asked of FILES_METRICS.binDirIn(std.HOME_DIR))" % bin_dir)
 
-            # ---- THE FIXTURE, TYPED AT A REAL PROMPT -------------------------------------------
             why = focus_terminal(ff, st)
             if why:
                 print("\n%s" % why)
@@ -651,7 +632,6 @@ def main(argv: list[str] | None = None) -> int:
                 ff.screenshot(args.shot)
                 return 1
 
-            # ---- 2. TWO ROWS, A HELD MODIFIER, AND THE DELETE KEY ------------------------------
             first = aim_row(state, kept_name)
             second = aim_row(state, back_name)
             if not first or not second:
@@ -701,11 +681,6 @@ def main(argv: list[str] | None = None) -> int:
                 good.append("a click, a Ctrl-click under a HELD modifier and the Delete key took "
                             "BOTH rows out, and the program said %r" % BINNED_TWO)
 
-            # ---- 3. THE DESKTOP'S OWN RECYCLE BIN ICON ---------------------------------------
-            #
-            # THE READER'S ONLY ROUTE, and it is scored on its own: every clause below asks what the
-            # Bin CONTAINS, and a Bin a reader cannot open is a different defect from a Bin that
-            # lost something. See this file's header for why it is unscoped under every control.
             time.sleep(pause)
             aims = [a for a in (st.get("iconAims") or []) if "Recycle" in str(a.get("label"))]
             bin_window = {"error": "the Bin was never opened"}
@@ -730,7 +705,6 @@ def main(argv: list[str] | None = None) -> int:
                     good.append("a double-click on the desktop's %r icon opened %r"
                                 % (icon["label"], bin_window["title"]))
 
-            # ---- ...AND THE FALLBACK, SAID OUT LOUD ------------------------------------------
             if bin_window.get("error"):
                 print("fallback the Bin is being opened by TYPING ITS PATH, because the icon did "
                       "not. Clauses 4-9 below are still measured; clause 3 is the one that failed")
@@ -756,7 +730,6 @@ def main(argv: list[str] | None = None) -> int:
                 ff.screenshot(args.shot)
                 return 1
 
-            # ---- 4. THE BIN SHOWS BOTH PAYLOADS ----------------------------------------------
             print("bin      title=%r rows %s place=%r"
                   % (bin_window["title"], bin_window.get("names"), bin_window.get("place")))
             bin_rows = bin_window.get("names") or []
@@ -777,7 +750,6 @@ def main(argv: list[str] | None = None) -> int:
                 good.append("the Bin shows both deleted files under the names they had: %s, with "
                             "no origin record among the rows" % bin_rows)
 
-            # ---- 5. A RIGHT-CLICK, THE `Restore` ROW, AND THE FILE BACK WHERE IT WAS ----------
             time.sleep(pause)
             target = aim_row(bin_window, back_name)
             if not target:
@@ -850,7 +822,6 @@ def main(argv: list[str] | None = None) -> int:
                                     "with %r, and a real click on it took the row out of the Bin "
                                     "and put the file back in %s" % (back_name, RESTORE, directory))
 
-            # ---- 6. AND THE BYTES CAME WITH IT ----------------------------------------------
             why = focus_terminal(ff, st)
             if why:
                 print("\n%s" % why)
@@ -871,7 +842,6 @@ def main(argv: list[str] | None = None) -> int:
                             "file's nonce absent — which is what makes this comparison capable of "
                             "failing" % nonce_back)
 
-            # ---- 7. THE OTHER PAYLOAD IS STILL IN THE BIN -----------------------------------
             still = at_prompt(ff, "ls %s" % shq(bin_dir))
             if kept_name not in still:
                 bad.append(("keptInBin", "%r is no longer in %s: `ls` printed %r. A restore moves "
@@ -887,7 +857,6 @@ def main(argv: list[str] | None = None) -> int:
                 good.append("%r is still in the Bin with its origin record %r beside it"
                             % (kept_name, kept_name + suffix))
 
-            # ---- THE RELOAD, and the control that goes in front of it -------------------------
             ff.evaluate(MARK)
             if wipe:
                 # THE VOLUME TAKEN AWAY, so the next boot meets a fresh one and the kernel seeds a
@@ -952,8 +921,6 @@ def main(argv: list[str] | None = None) -> int:
                 ff.screenshot(args.shot)
                 return 1
 
-            # ---- 8+9. THE RESTORE AND THE BIN, AFTER THE RELOAD -----------------------------
-            #
             # THREE INDEPENDENT READINGS of the restored file: `ls` at a new prompt, `cat` of its
             # bytes, and a NEW `files` window's own display list. Either of the first two could be
             # right while the list is wrong, and a reader sees the list.

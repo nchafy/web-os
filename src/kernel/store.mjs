@@ -8,18 +8,6 @@
 //
 // A description caches no durable state: it is read at the point of use through `resolve()`, and
 // every durable read-then-mutate runs under the per-inode mutex, whose rule is on `withInode`.
-//
-// STAGED BASE VERSUS LIVE BASE. A staged generation is private; the base it was copied from is not.
-// The description records that base — `baseMut`, the inode's mutation counter as the copy was
-// taken, and `baseEnd`, how far it reached — plus the ordered log of its own modifications, and
-// `stagedEnd()` replays the log onto a base. A size derived from the copy and published later
-// reverts bytes `pwrite` and `fsync` both acknowledged, with fsck reporting the volume clean.
-//
-// THE PUBLISHED SIZE IS THE ONLY AUTHORITY ON WHAT A FILE CONTAINS. An uncommitted append lives in
-// the generation the inode already points at, so "is there an append to publish" is the per-inode
-// handle row's `end` and never the blob's physical length: a crash leaves bytes above the published
-// size that nothing on disk distinguishes from committed data. The row's `end` starts at the
-// published size, so a crash takes the slack with it, and fsck reports those bytes as slack.
 
 import {
   IO_BLOB_OPEN, IO_WRITE, IO_READ, IO_FSYNC, IO_CLOSE, IO_TRUNCATE, IO_FREE, IO_LIST,
@@ -171,8 +159,6 @@ export class Store {
     return this.mode !== MOUNT_RW && this.mode !== MOUNT_FRESH;
   }
 
-  /* --------------------------- mount --------------------------- */
-
   /** Take the boot lock, read the volume, run fsck, and decide how to mount. Nothing is written on
    *  any path but MOUNT_FRESH, where there is no slot, no journal and no blob to lose. A volume
    *  whose bytes are present and do not decode mounts read-only and reports (constraint 28). */
@@ -323,8 +309,6 @@ export class Store {
     return out;
   }
 
-  /* --------------------------- the journal --------------------------- */
-
   /** Append one op, NOT flushed (constraint 23). The idle timer is armed here and nowhere else, so
    *  "idle" means "no metadata op for JOURNAL_IDLE_MS" and never a tick that could fall between a
    *  blob write and its commit record. */
@@ -333,8 +317,6 @@ export class Store {
     return this.withVolume(() => this.journalHeld(op));
   }
 
-  /** `journal`'s body, under the VOLUME's lock. The sequence it allocates and the snapshot's
-   *  `journalFirstSeq` are one number — see `VOLUME`. */
   async journalHeld(op) {
     const payload = encodeOp(op);
     // THE SEQUENCE IS ALLOCATED BEFORE ANY `await`, and the encode with it. Three callers in
@@ -395,8 +377,6 @@ export class Store {
     return r;
   }
 
-  /* --------------------------- blobs and the COW swing --------------------------- */
-
   /** The next generation for an inode. Never a generation this kernel has already staged. */
   nextGen(ino, committedGen) {
     const highest = Math.max(this.highestGen.get(ino) || 0, committedGen || 0);
@@ -432,8 +412,6 @@ export class Store {
   async closeBlob(id) {
     return this.io.request(IO_CLOSE, { id });
   }
-
-  /* --------------------------- reading durable state at the point of use --------------------- */
 
   acquire(ino) {
     const row = this.held.get(ino);
@@ -730,7 +708,6 @@ export class Store {
     // from, which is not the state read a line ago — that gap is what the validation below checks.
     // For an append it is the state read a line ago, because the op is computed from it.
     const base = staging ? { mut: d.baseMut } : { mut: at.mut };
-    // The size published: the log replayed onto the base, or for an append the file's extent.
     const op = {
       k: "commit", ino: d.ino,
       gen: staging ? d.dirtyGen : at.gen,
@@ -897,8 +874,6 @@ export class Store {
     });
   }
 
-  /* --------------------------- the snapshot --------------------------- */
-
   /** Write the in-memory table to the next superblock slot and reset the journal. Round-robin over
    *  three slots so the newest valid one is never the only valid one (src/fs/superblock.mjs).
    * ORDER:  slot written and flushed, THEN the journal truncated — truncating first leaves a window
@@ -908,7 +883,6 @@ export class Store {
     return this.withVolume(() => this.snapshotHeld());
   }
 
-  /** `writeSnapshot`'s body, under the volume's lock. */
   async snapshotHeld() {
     await this.flushJournalHeld();
     const generation = this.generation + 1n;
@@ -958,8 +932,6 @@ export class Store {
     return 0;
   }
 
-  /* --------------------------- fd-level data I/O --------------------------- */
-
   /** One write through a file description, as a promise calls.mjs's settle() turns into a PENDING
    *  syscall. `at` is the file offset: `undefined` means the description's cursor, and advance it;
    * a  number means `pwrite`, which must NOT touch the cursor — a PARAMETER and not a
@@ -969,8 +941,6 @@ export class Store {
     return this.withInode(d.ino, () => this.writeHeld(d, pid, srcOff, length, at));
   }
 
-  /** `writeFd`'s body, under the inode's lock: the COW decision reads the live state and the write
-   *  lands against it, with a copy-up, a handle open and a blob write in between. */
   async writeHeld(d, pid, srcOff, length, at) {
     const positional = at !== undefined;
     let from;
@@ -1101,8 +1071,6 @@ export class Store {
     return this.withInode(d.ino, () => this.fsyncHeld(d));
   }
 
-  /** `fsyncFd`'s body, under the inode's lock: the commit and the flush after it are one sequence,
-   *  and the flush's blob id comes from the state the commit left. */
   async fsyncHeld(d) {
     const published = await this.commit(d);
     if (published < 0) return published;
@@ -1126,7 +1094,6 @@ export class Store {
     return this.withInode(d.ino, () => this.truncateHeld(d, size));
   }
 
-  /** `truncateFd`'s body, under the inode's lock: the same read-then-mutate as a write. */
   async truncateHeld(d, size) {
     if (!d.dirtyGen) {
       const live = await this.resolve(d.ino);
@@ -1156,8 +1123,6 @@ export class Store {
     return this.withInode(d.ino, () => this.statHeld(d));
   }
 
-  /** `statFd`'s body, under the inode's lock: `extentFd` pairs an extent with the blob it is an
-   *  extent OF. */
   async statHeld(d) {
     if (!this.vfs) return -EIO;
     if (!this.vfs.holds(d.ino)) return -ESTALE;

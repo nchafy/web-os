@@ -5,28 +5,6 @@ The fourth pass made the commit a CAS. Its version stamp is the pair `(gen, end)
 generation the copy-up copied from, and how far that generation's bytes reached when it did
 (`moved()`, src/kernel/store.mjs:135-137). These attacks go after the stamp, not after the
 validation: a validation is only as good as the thing it compares.
-
-  slackrevert  THE STAMP'S BLIND SPOT. `writeFd` splits on `from < live.size` — the PUBLISHED
-               size — while the stamp's extent is `live.end`, which is higher whenever an
-               uncommitted append exists. A write into [size, end) is therefore an APPEND, lands
-               in the current generation IN PLACE, and raises nothing: the generation does not
-               move and `row.end` does not move. So (gen, end) is unchanged while the bytes under
-               the staged copy changed. The stager's commit then validates clean and publishes its
-               snapshot over bytes another description fsynced.
-
-  slackclose   the same ordering with the victim never calling fsync, only close(): the bytes were
-               acknowledged by pwrite and close() returns 0.
-
-  dirtyread    `readFd` clamps a dirty description to `stagedEnd(d, d.baseEnd)` — the base the copy
-               was taken FROM — while `statFd` and `endFd` use `stagedEnd(d, live.end)`, the base
-               read NOW. The refactor's own header calls the fstat/pread disagreement the defect it
-               removed; this is the arm it did not reach.
-
-  threeway     three descriptions stage from one base over three disjoint ranges and each fsyncs.
-               Two rebases in a row, which no previous scenario forced.
-
-  longwait     a description stages, then SIX unrelated commits advance the generation under it,
-               then it commits. Its base generation has been freed by then.
 """
 import pathlib
 import sys

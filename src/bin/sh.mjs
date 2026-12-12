@@ -819,10 +819,6 @@ function echoBytes(sh, bytes) {
 
 /**
  * Take ICANON and ECHO off fd 0 and answer the termios that was there, or a negative errno.
- *
- * READ-MODIFY-WRITE AND NEVER A RECORD BUILT FROM SCRATCH, which is `ttySet`'s own documented
- * contract: a flag a later milestone adds must survive a caller that has never heard of it, and the
- * three reserved words plus the whole `cc` array are preserved by copying them forward.
  */
 function ownTerminal(sh) {
   const had = sh.env.tty.get(sh.tty);
@@ -858,11 +854,6 @@ function releaseTerminal(sh, had) {
 
 /**
  * Tab: replace the word under the cursor with as much as the candidates agree on.
- *
- * A UNIQUE MATCH COMPLETES IN FULL, because `commonPrefix` of a list of one is that one. An
- * AMBIGUOUS one advances to the common prefix and stops, and the SECOND consecutive Tab lists —
- * which is readline's behaviour and the reason `tabs` is counted by the caller rather than inferred
- * from whether anything was inserted.
  *
  * THE WORD IS REPLACED WHOLE, INCLUDING AN EXPANDED `~`, and that is the narrow choice rather than
  * an oversight: `shlex.complete` answers candidates against the EXPANDED path, so `ls ~/Desk`
@@ -911,11 +902,6 @@ function rawLine(sh) {
 
   /**
    * ONE LINE OUT OF A BUFFER, AND WHATEVER CAME AFTER IT IS KEPT FOR THE NEXT PROMPT.
-   *
-   * A RAW READ IS NOT ONE LINE, which is the whole difference from the cooked path. In canonical
-   * mode the discipline hands over exactly one committed line and holds the rest in its own ring;
-   * with ICANON off, `read` answers whatever has arrived — so a reader typing ahead of a running
-   * command, or a driver sending keys with no gap, puts two or three lines in ONE buffer.
    *
    * MEASURED: returning at the first newline and letting the rest of the buffer fall on the floor
    * LOSES THOSE COMMANDS SILENTLY. `echo a1\necho a2\necho a3\n` as one burst ran a1, ran a2, and
@@ -1053,11 +1039,6 @@ function rawLine(sh) {
  * the seam and runs both halves. The decoder is per-loop with `{stream: true}`, so a character
  * split across two reads decodes once. `MAX_LINE` bounds `rest` rather than the file, so input with
  * no newline in it cannot make this process allocate without limit.
- *
- * TWO INPUT PATHS AND THE SPLIT IS `isatty`. A terminal gets `rawLine`, which owns echo and editing
- * and is the only way a Tab can be seen as it is typed. Everything else — `cat script | sh`, a
- * `-c` shell's stdin, a pipe — keeps this buffered read, because there is no line discipline on a
- * pipe to take ICANON off and nothing is typing into it.
  */
 function interactive(sh) {
   const env = sh.env;

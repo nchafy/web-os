@@ -1,14 +1,6 @@
 #!/usr/bin/env python3
 """WHAT SHAPE IS THIS FILESYSTEM, AND WHAT WOULD FHS CALL EACH DIRECTORY IN IT?
 
-THE MEASUREMENT THAT COMES BEFORE THE CONSOLIDATION. The owner asked to "walk the entire file
-system and consolidate everything down to what a basic linux file system is shaped like", and this
-project's own rule is that a deduplication is SURVEYED before it is designed: `bench/m25-grid/` ran
-before any source file was touched and found that the two icon grids disagreed on four axes nobody
-could see from either file alone, one of them a live defect and one pair not a duplication at all
-(constraint 320). A consolidation designed from a READING of the tree rather than a measurement of
-it would reverse decisions that have recorded, measured reasons.
-
 IT WALKS AND IT DOES NOT WRITE. The whole guest filesystem at a REAL PROMPT on the BARE URL —
 `ls -la` per directory, breadth first, through the same syscalls a reader's shell makes — printing
 the tree, the mount table, `$HOME`, `$PATH`, and a verdict per directory against a declared spec
@@ -27,87 +19,6 @@ them has now been flipped by the slice it was pointed at. The four slices are:
 The survey's numbers are still in `tree-headless.json`, which is the tree BEFORE any of this: it is
 the baseline and it is deliberately not re-written, for `bench/m21-bin/sidecar.mjs`'s reason — the
 evidence a design was chosen against cannot be re-run once the design has landed.
-
-WHY A DRIVEN WALK AND NOT A READ OF `USR_ENTRIES`. The manifest is what the base PROMISES; the tree
-is what a reader GETS. Three of the directories this survey was about existed only because
-something COPIED them — `src/kernel/seed.mjs` copied the whole base into `/home/nchafy` once
-(D40) — and the copy is invisible from any source file. A survey of the manifest would not have
-found that a reader's home held `bin/ doc/ icons/ include/ lib/ share/ skel/`, which is the shape
-the owner reacted to. The same is true of the fix: `BASE_IN_HOME` being empty is one line and what
-a reader's home actually holds is three `ls` calls away from it.
-
-WHAT THE CONTROLS MOVE, DECLARED HERE AND SCORED BY THE RUN (`docs/PRACTICES.md` P3). None is a
-product flag: each is a PATCHED COPY of the tree served from memory, which is `bench/m19-hover/`'s
-and `bench/m26-desktop/`'s pattern — `www/index.html` reads no query string by design
-(constraint 283), so a control here cannot be a URL parameter.
-
-  --control no-bench-mountpoint
-        `src/kernel/kernel.mjs`'s mountpoint loop loses `/bench`, so the root has five entries
-        instead of six AND THE MOUNT IS STILL THERE — the mount table is a separate structure, which
-        is `cfg.noMountpoints`' own recorded world ("the mounts still work, so what breaks is only
-        what a person sees"). MOVES `theRootHoldsTheSixKnownNames` and
-        `benchIsMountedAndListedOnTheProductUrl`, and HOLDS
-        `theBenchMountServesFourProgramDirectories`, which is the positive control: the two are
-        separate facts and a probe that conflated them would score this world green.
-
-  --control doc-under-share
-        **THE CANDIDATE MOVE ITSELF, SERVED.** `src/kernel/providerfs.mjs`'s two `doc/*.txt` rows
-        become `share/doc/*.txt`, which is where FHS puts them (`/usr/share/doc`, hier(7),
-        <https://manpages.ubuntu.com/manpages/noble/man7/hier.7.html>, which cites FHS 3.0). MOVES
-        FIVE clauses, listed in `MOVES`. It exists to MEASURE the blast radius the base's own
-        comments assert rather than to argue about it, and the measurement is:
-
-            baseline         /usr/share  [archives, logo.png, logo.rgba, readme.txt]
-            doc-under-share  /usr/share  [archives, doc, logo.png, logo.rgba, readme.txt]
-
-        `doc` sorts between `archives` and `logo.png` — directories first — so `logo.png` goes from
-        index 1 to 2, `logo.rgba` from 2 to 3 and `readme.txt` from 3 to 4. That is exactly the
-        shift `src/kernel/providerfs.mjs`' `skel/` note records costing `check_m23` three sampled
-        pixels, as a reading rather than a memory. `src/libos/std.mjs`'s `DOC_DIR` is NOT patched
-        with it, deliberately — the subject is the listing, and a half-done move is also the shape
-        a real slice would pass through.
-
-  --control etc-unmounted
-        **S1'S CONTROL.** `src/kernel/kernel.mjs`'s `mounts.add("/etc", ...)` never runs, so the
-        mountpoint DIRECTORY is still created by the loop above it and `/etc` is EMPTY. That split
-        is `no-bench-mountpoint`'s read from the other side, and it is why
-        `theRootHoldsTheSevenKnownNames` and `theRootHoldsAnEtc` are the positive controls here:
-        a probe that read the root's listing as proof of the mount would score this world green.
-        MOVES `theMountTableIsTheSevenProductRows`, `theEtcMountServesASkelDirectory` and
-        `theSkelTemplateHoldsTheTwoLaunchers`.
-
-  --control skel-in-usr
-        **S1'S OTHER HALF, AND IT IS A SEPARATE CONTROL BECAUSE IT IS A SEPARATE CHANGE.** The two
-        `skel/Desktop` rows go back into `USR_ENTRIES` with `/etc` still mounted, so the base holds
-        `skel` again and the seed copies it into the home again — while every `/etc` clause HOLDS.
-        That is what says `~/skel` went away because the BASE's contents changed and not because a
-        mount appeared. MOVES `theBaseHoldsSixTopLevelDirectories`,
-        `theBaseHoldsNoSkelDirectory` and `theSessionTreeHoldsNoCopyOfTheSkelTemplate`.
-
-  --control copy-the-whole-base
-        **S2'S CONTROL, AND THE WORLD THAT SLICE REMOVED.** `BASE_IN_HOME` in
-        `src/kernel/seed.mjs` names the base's six top-level directories again, so the seed copies
-        the whole of `/usr` into the session's tree — `~/bin` the same 35 programs as `/usr/bin`,
-        `~/doc` the same 3 help files, `~/icons` the same 11 PNGs, read by nothing. MOVES SIX
-        clauses, listed in `MOVES`. The XDG clauses and the `skel` clauses HOLD, which is what says
-        the three halves of the home's shape are three facts.
-
-  --control no-xdg-dirs
-        **S3'S CONTROL.** `HOME_DIRS` is empty, so `ensureHome` makes the home and nothing under it
-        and a reader's settings have nowhere the XDG spec names to go. MOVES
-        `theHomeHoldsExactlyDesktopAndTheXdgDirectories`,
-        `theHomesConfigDirectoryIsTheOneStdNames` and
-        `theLocalDirectoryHoldsTheSpecsTwoDefaults`.
-
-  --control bin-as-a-directory
-        **S4'S CONTROL.** `ROOT_LINKS` in `src/kernel/kernel.mjs` is empty, so no `/bin` is created
-        and `/bin/ls` is a path that names nothing. `theRootHoldsAnEmptyVar` HOLDS, which is the
-        positive control: the two root names are made by two loops and a probe that conflated them
-        would score this world green on `/var`. MOVES `theRootHoldsTheNineKnownNames`,
-        `theRootsBinIsASymlinkAndNotADirectory`, `theBinSymlinkListsTheBasesPrograms` and
-        `aProgramLoadedThroughTheBinSymlinkRuns`.
-
-  --prove-failure  all seven at once; the run MUST report the union of the declared sets.
 
 THE SPEC TABLE IS DATA AND EVERY ROW CARRIES ITS OWN CITATION, because a verdict asserted from
 memory of a standard is the thing this project calls an unsourced claim. The sources actually read
@@ -303,14 +214,6 @@ MOVES: dict[str, set[str]] = {
     # are two changes and only one of them took `~/skel` off a new reader's home. This world has
     # `/etc` mounted AND `skel` back in the base, so the `/etc` clauses HOLD — which is what says
     # the home's copy is a consequence of the base's contents and not of the mount.
-    # **IT DECLARED A THIRD CLAUSE AND THE RUN TOOK IT AWAY, WHICH IS A READING AND NOT A
-    # CORRECTION.** Moving `skel` out of `/usr` removed `~/skel` because the seed copied the whole
-    # base; the seed copies NOTHING now (`BASE_IN_HOME`), so `skel` back in the base no longer
-    # reaches the home and `theSessionTreeHoldsNoCopyOfTheSkelTemplate` HOLDS under this control.
-    # The clause is still worth having — it is what a reader would check — but it is S2's subject
-    # now and S2's control is the one that moves it. Declaring it here was true of the tree between
-    # the two slices and false after the second, measured by running the control rather than by
-    # reading the diff.
     "skel-in-usr": {
         "theBaseHoldsSixTopLevelDirectories",
         "theBaseHoldsNoSkelDirectory",
@@ -661,14 +564,6 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
     # pass over a home that happened to hold one of them under a different arrangement.
     c["theSessionTreeHoldsNoneOfTheBasesDirectories"] = bool(base) and not (
         set(base) & set(session))
-    # THERE WAS A `theSessionCopyHoldsNoDocDirectory` HERE AND IT IS DELETED, BECAUSE
-    # `--prove-failure` FALSIFIED ITS DECLARATION. It read `"doc" not in session`, which
-    # `copy-the-whole-base` moves on its own — but served TOGETHER with `doc-under-share` the base
-    # has no top-level `doc` for the copy to bring across, so the clause HELD and the run's union
-    # was wrong by one. It said strictly less than `theBasesOwnDocIsNotCopiedIntoTheHome`, which
-    # asserts the same absence AND that the base still holds the directory, so nothing is lost:
-    # deleting the weaker half of a redundant pair removes the interaction instead of loosening a
-    # clause to survive its own control.
     # S1'S FREE SIDE-EFFECT, MEASURED RATHER THAN ASSERTED IN PROSE. The seed copies the WHOLE of
     # `/usr` (D40), so install-media template data at the top of the base was copied into every new
     # reader's home — where nothing read it: `std.SKEL_DESKTOP_DIR` is its only reader and it names

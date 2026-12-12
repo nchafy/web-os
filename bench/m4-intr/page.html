@@ -11,18 +11,6 @@
 <script type="module">
 /**
  * M4's owed experiment: can `Atomics.notify` interrupt a worker inside a SYNCHRONOUS OPFS read?
- *
- * MILESTONES.md calls this the weakest point in the cancellation design, and the reason it is owed
- * BEFORE M4 is that the answer changes what M4 builds: if a handler sitting inside a synchronous
- * read cannot be interrupted, then a blocking call must park in `Atomics.wait` and never inside
- * the read, and `docs/ABI.md`'s claim that `read()` is INTR-capable needs qualifying.
- *
- * Three measurements, and the first exists so the other two mean something:
- *   1. baseline — a worker in `Atomics.wait` IS woken by a notify, and in how long
- *   2. the subject — a notify sent while the worker is inside a chunked synchronous read; when is
- *      the earliest the worker can observe it?
- *   3. the floor — how long ONE synchronous read blocks the thread, at the ABI's own 64 KiB cap
- *      and well past it
  */
 const out = document.getElementById('log')
 const say = (s) => { out.textContent += s + '\n' }

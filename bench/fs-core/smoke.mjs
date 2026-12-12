@@ -44,8 +44,6 @@ console.log("nlink", fs.stat(alice, "/home/alice/notes.txt").nlink);
 console.log("freed after one of two links:", j(fs.unlink(alice, "/home/alice/hard")).freed);
 console.log("blobNames", JSON.stringify(fs.blobNames()));
 
-// Replay starts from a SNAPSHOT, which is what the real boot path does: the bare root belongs to
-// the image, not to a constructor the replaying kernel never ran.
 const fresh = VFS.parse(base);
 for (const op of ops) {
   const { freed, ...record } = op;
@@ -116,9 +114,6 @@ console.log("b2 zero-padded,noCRC->", JSON.stringify(b2NoCrc.journal.stopped),
   "records", b2NoCrc.journal.records, "problems",
   b2NoCrc.problems.map((x) => x.what).join(","));
 
-// (b3) ONE FLIPPED DIGIT inside a whole record's payload, turning mode 0o750 into 0o710. Every
-// length is right and the record applies cleanly; the CRC is the only thing between this and a
-// tree that comes back with a permission nobody wrote.
 const flipped = volume(snapshot, [first, second], 0, { blobs: present });
 // Searched in the BYTES. A record's header holds bytes above 0x7F, which TextDecoder turns into
 // replacement characters, so a character index into the decoded form is not a byte index.

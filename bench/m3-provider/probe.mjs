@@ -209,10 +209,6 @@ check("the mount reports its provider", report.provider, "local");
 check("and how many entries it read", report.entries, USR_ENTRIES.length);
 checkThat("and how many bytes", report.bytes > 0, report.bytes);
 check("the mount root is a directory", fs.stat({}, "/").type, DIR);
-// DERIVED FROM THE MANIFEST, not written down. This read `["include","lib"]` as a literal and had
-// been FAILING since M5 put eleven `bin/*` rows in USR_ENTRIES — a stale expectation nobody saw go
-// red because the probe is not in `scripts/check.py`'s registry and is run by hand. A list that is
-// a copy of a table is a list that drifts from it; the table is the one source.
 const impliedDirs = [...new Set(USR_ENTRIES
   .filter((e) => e.name.includes("/"))
   .map((e) => e.name.split("/")[0]))].sort();

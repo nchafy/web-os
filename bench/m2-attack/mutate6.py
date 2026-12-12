@@ -1,12 +1,6 @@
 #!/usr/bin/env python3
 """Round 6's negative controls: undo one fix in a scratch copy and see the new clause fire.
-
 mutate6.py <name>   — patches ${TMP}/mut/<name>/, which sweep6.sh has just rsynced.
-
-Each mutation restores EXACTLY the state the fix changed, so a clause that still passes is a
-clause not coupled to its subject. Unlike mutate.py's seven, a mutation here may carry several
-edits and ALL of them must apply: m8a is the C1 defect plus the removal of the invariant that
-catches it, and either half alone is a different experiment.
 """
 import pathlib
 import sys

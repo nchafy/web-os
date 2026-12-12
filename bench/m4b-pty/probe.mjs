@@ -64,7 +64,6 @@ const slaveRead = (pty, slot, want = 4096) => {
 };
 const open = () => { const p = new Pty(); p.masters = 1; p.slaves = 1; p.fgPgid = 7; return p; };
 
-// ---- defaults -----------------------------------------------------------------------------
 {
   const pty = open();
   const r = pty.report();
@@ -75,7 +74,6 @@ const open = () => { const p = new Pty(); p.masters = 1; p.slaves = 1; p.fgPgid 
   check("and an 80x24 window", [r.winsize.rows, r.winsize.cols], [24, 80]);
 }
 
-// ---- CANONICAL MODE: nothing is readable until the line is terminated ---------------------
 {
   reset();
   const pty = open();
@@ -94,7 +92,6 @@ const open = () => { const p = new Pty(); p.masters = 1; p.slaves = 1; p.fgPgid 
   check("and the line buffer is empty again", pty.report().linePending, 0);
 }
 
-// ---- the bytes the reader actually gets ---------------------------------------------------
 {
   reset();
   const pty = open();
@@ -106,7 +103,6 @@ const open = () => { const p = new Pty(); p.masters = 1; p.slaves = 1; p.fgPgid 
   check("then there is nothing left", pty.report().inputPending, 0);
 }
 
-// ---- ECHO ---------------------------------------------------------------------------------
 {
   reset();
   const pty = open();
@@ -118,7 +114,6 @@ const open = () => { const p = new Pty(); p.masters = 1; p.slaves = 1; p.fgPgid 
   check("the echo is counted", pty.report().echoed, 4);
 }
 {
-  // ECHO OFF: the bytes still reach the program, and nothing reaches the master.
   reset();
   const pty = open();
   const s = makeSlot();
@@ -130,7 +125,6 @@ const open = () => { const p = new Pty(); p.masters = 1; p.slaves = 1; p.fgPgid 
   check("but the program still gets the line", slaveRead(pty, s).text, "secret\n");
 }
 
-// ---- ISIG: the whole point of the discipline being in the kernel --------------------------
 {
   reset();
   const pty = open();
@@ -141,7 +135,6 @@ const open = () => { const p = new Pty(); p.masters = 1; p.slaves = 1; p.fgPgid 
   check("Ctrl-C raised one signal", groupSignals.length, 1);
   check("to the foreground group", sig(0).pgid, 7);
   check("and it is SIGINT", sig(0).sig, SIGINT);
-  // THE BYTE IS CONSUMED. Delivering ^C to the program as data is the bug this asserts against.
   check("the byte never reaches the program", pty.report().inputPending, 0);
   // POSIX flushes pending input on a signal: the program being interrupted will not read it.
   check("and the half-typed line is abandoned", pty.report().linePending, 0);
@@ -154,7 +147,6 @@ const open = () => { const p = new Pty(); p.masters = 1; p.slaves = 1; p.fgPgid 
   check("three signals in total", groupSignals.length, 3);
 }
 {
-  // ISIG OFF: ^C is DATA. The control the milestone's proof turns on.
   reset();
   const pty = open();
   const s = makeSlot();
@@ -168,7 +160,6 @@ const open = () => { const p = new Pty(); p.masters = 1; p.slaves = 1; p.fgPgid 
   check("and the ^C arrives as a byte", [...ENC.encode(got.text)], [3, 10]);
 }
 {
-  // A pty with NO foreground group drops the signal rather than broadcasting it.
   reset();
   const pty = new Pty();
   pty.masters = 1; pty.slaves = 1;            // fgPgid stays 0
@@ -178,7 +169,6 @@ const open = () => { const p = new Pty(); p.masters = 1; p.slaves = 1; p.fgPgid 
     pty.report().signals);
 }
 
-// ---- canonical editing: ERASE and KILL ---------------------------------------------------
 {
   reset();
   const pty = open();
@@ -208,7 +198,6 @@ const open = () => { const p = new Pty(); p.masters = 1; p.slaves = 1; p.fgPgid 
   check("so the program reads only what was typed after", slaveRead(pty, s).text, "ok\n");
 }
 {
-  // An erase on an EMPTY line does nothing and echoes nothing: there is no byte to take back.
   reset();
   const pty = open();
   pty.writeInput(new Uint8Array([127]));
@@ -216,7 +205,6 @@ const open = () => { const p = new Pty(); p.masters = 1; p.slaves = 1; p.fgPgid 
   check("and echoes nothing", outText(pty), "");
 }
 
-// ---- VEOF ---------------------------------------------------------------------------------
 {
   reset();
   const pty = open();
@@ -238,7 +226,6 @@ const open = () => { const p = new Pty(); p.masters = 1; p.slaves = 1; p.fgPgid 
   check("one EOF counted", pty.report().eof, 1);
 }
 
-// ---- RAW MODE: every byte is readable at once --------------------------------------------
 {
   reset();
   const pty = open();
@@ -252,7 +239,6 @@ const open = () => { const p = new Pty(); p.masters = 1; p.slaves = 1; p.fgPgid 
   check("the line buffer is unused in raw mode", pty.report().linePending, 0);
 }
 {
-  // LEAVING canonical mode flushes the pending line rather than losing or stranding it.
   reset();
   const pty = open();
   const s = makeSlot();
@@ -266,7 +252,6 @@ const open = () => { const p = new Pty(); p.masters = 1; p.slaves = 1; p.fgPgid 
   check("so the typed bytes are not lost", slaveRead(pty, s).text, "half");
 }
 
-// ---- OUTPUT: the slave writes, the master reads -----------------------------------------
 {
   reset();
   const pty = open();
@@ -277,13 +262,11 @@ const open = () => { const p = new Pty(); p.masters = 1; p.slaves = 1; p.fgPgid 
   check("the slave's write wakes it", replies.length, 1);
   check("with the byte count", reply(0).r0, 22);
   check("and the bytes", DEC.decode(buf.subarray(0, 22)), "hello from the program");
-  // Output is NOT processed: no echo, no canonical buffering, no signal scanning.
   reset();
   pty.writeOutput(makeSlot(), 1, new Uint8Array([3]));
   check("a ^C in OUTPUT is data, not a signal", groupSignals.length, 0);
 }
 
-// ---- termios round-trips, including the words this milestone does not use ----------------
 {
   const pty = open();
   const tm = defaultTermios();
@@ -301,7 +284,6 @@ const open = () => { const p = new Pty(); p.masters = 1; p.slaves = 1; p.fgPgid 
     (() => { back.cc[VINTR] = 99; return pty.getTermios().cc[VINTR] === 3; })(), "it aliased");
 }
 
-// ---- winsize and SIGWINCH ---------------------------------------------------------------
 {
   reset();
   const pty = open();
@@ -318,7 +300,6 @@ const open = () => { const p = new Pty(); p.masters = 1; p.slaves = 1; p.fgPgid 
   check("setting the same size raises nothing", groupSignals.length, 0);
 }
 
-// ---- closing: both sides see EOF, neither sees EPIPE ------------------------------------
 {
   reset();
   const pty = open();
@@ -341,7 +322,6 @@ const open = () => { const p = new Pty(); p.masters = 1; p.slaves = 1; p.fgPgid 
   check("with EOF and not an errno", [reply(0).r0, reply(0).r1], [0, 0]);
 }
 
-// ---- readable(), which is what poll asks ------------------------------------------------
 {
   const pty = open();
   checkThat("an empty pty is not readable by the slave", pty.readable(false) === false, "readable");
@@ -355,14 +335,6 @@ const open = () => { const p = new Pty(); p.masters = 1; p.slaves = 1; p.fgPgid 
     pty2.readable(false), "not readable");
 }
 
-// ---- THE THREE DEFECTS A REVIEW FOUND, each as the bytes that trip it ------------------
-//
-// All three passed the 94 assertions above. None produced an error: each one left a terminal that
-// simply stopped, or lost output, which is why they needed finding by reading rather than running.
-
-// (1) An over-long canonical line used to WEDGE THE TERMINAL PERMANENTLY. The push failed, the
-//     branch returned, and the terminating newline was discarded with the overflow — so the line
-//     never committed, the buffer stayed full, and every later keystroke was discarded.
 {
   reset();
   const pty = open();
@@ -376,15 +348,12 @@ const open = () => { const p = new Pty(); p.masters = 1; p.slaves = 1; p.fgPgid 
   checkThat("and a line was committed", pty.report().linesReady >= 1, pty.report().linesReady);
   checkThat("the overflow is counted rather than silent", pty.report().overlong >= 1,
     pty.report().overlong);
-  // The terminal must still work afterwards, which is the property that was lost.
   reset();
   pty.writeInput(ENC.encode("after\n"));
   const next = readSlave(pty, s);
   checkThat("and the terminal still works afterwards", next.n > 0, next);
 }
 
-// (2) A ^D arriving BEFORE the reader was lost: EOF was only delivered to already-parked readers,
-//     so a program that was computing when the key was pressed parked forever.
 {
   reset();
   const pty = open();
@@ -403,9 +372,6 @@ const open = () => { const p = new Pty(); p.masters = 1; p.slaves = 1; p.fgPgid 
   check("and the reader gets the line, not EOF", readSlave(pty2, s2).text, "more\n");
 }
 
-// (3) Slave output past the ring was SILENTLY DROPPED: `writeOutput` returned a 0 count and
-//     nothing parked, so a program whose terminal was not being read lost its output with no
-//     errno. And `poll` claimed POLLOUT unconditionally, so a poll-then-write loop busy-spun.
 {
   reset();
   const pty = open();
@@ -460,7 +426,6 @@ const open = () => { const p = new Pty(); p.masters = 1; p.slaves = 1; p.fgPgid 
   fatalRaise = false;
 }
 
-// ---- a stale record is never replied into ----------------------------------------------
 {
   reset();
   const pty = open();

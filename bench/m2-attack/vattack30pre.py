@@ -3,7 +3,6 @@
 
 F1 is reverted in the throwaway tree — the per-write seek-to-end is switched off in
 `writeHeld` and `open` seeks to the end once, which is what calls.mjs:306 says it used to do — so
-a run that still reports every byte surviving would be a check that is not reading O_APPEND at all.
 
     python3 vattack30pre.py && cd mut/vatk30pre && .venv/bin/python bench/fs-core/probe.py --files 20
 """

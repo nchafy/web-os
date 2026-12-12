@@ -2,12 +2,8 @@
 //
 // The contract this program is written against is in src/bin/true.mjs.
 //
-// A WINDOW IS A FILE
-// description and that `poll()` is the single wait primitive over fds — so the way to see it is one
 // process holding several window fds and a pipe, printing which fd woke it and why. A process has
 // ONE futex word (constraint 42), so with a per-window wait this program could not exist.
-//
-// It also demonstrates the two things the window ABI owes modality and the clipboard:
 //
 //   winopen -n 2 -o   the second window is OWNED by the first, so closing the first destroys both
 //                     and `win_destroy` reports the cascade
@@ -17,9 +13,6 @@
 //                     a picker broker needs and what the owner chain is built on
 //   winopen -p        a pipe fd joins the poll set, so the set holds three KINDS of fd and one
 //                     wait primitive covers them all
-//
-// Every line it prints names the fd it came from, which is the whole point: the fd, not a winid, is
-// what a process waits on.
 
 import {
   POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EHOSTGONE,
@@ -85,8 +78,6 @@ export function run(env) {
       env.std.EXIT_USAGE);
   }
   const own = flags.o === true;
-  // A WINID FROM THE COMMAND LINE, which may name a window in ANOTHER PROCESS. Not restricted to
-  // ids this process made: that is the whole point of an owner chain a broker can use.
   const outerOwner = flags.O === undefined ? 0 : env.std.wholeNumber(flags.O);
   if (outerOwner === null) {
     return env.std.complain(env, NAME, `-O ${flags.O}`, "wants a winid", env.std.EXIT_USAGE);
@@ -98,9 +89,6 @@ export function run(env) {
   }
   const wantPipe = flags.p === true;
   /** `-S` MAKES THE FIRST WINDOW SYSTEM-MODAL AND BLOCKING, which freezes every window outside it.
-   *  It is here to be RUN: a scope that needs no privilege to take is easier to believe in when a
-   *  reader can take it, and the escape hatch it proves - End Process offered on the blocker's own
-   *  frame, whether or not it has gone stale - is the answer to "what if a program does this"
    *  (constraint 236). Without that hatch the only recovery is closing the tab. */
   const systemModal = flags.S === true;
   const label = operands.length ? operands[0] : NAME;
@@ -124,8 +112,6 @@ export function run(env) {
     }
     held.set(r.fd, { win: r.win, owner: spec.owner });
     made.push(r);
-    // A WRITE INTO THE WINDOW, so a fresh frame is not a blank rectangle and so this program
-    // exercises both directions of its own fd rather than only the readable one.
     env.fs.write(r.fd, env.std.bytes(
       `${spec.title}\r\n  fd ${r.fd}   win ${r.win}`
       + `${spec.owner ? `   owner win ${spec.owner}` : ""}\r\n`
@@ -137,15 +123,6 @@ export function run(env) {
 
   /**
    * A JUMP LIST, published on the first window.
-   *
-   * WHY HERE AND NOT ONLY ON THE DESKTOP: the desktop has no taskbar button — it is the surface the
-   * buttons sit on — so a jump list is only reachable at all from an ORDINARY program's button,
-   * which is what this is. Windows 7's own first row for most programs is "open another one", and
-   * that is a thing this program can really do.
-   *
-   * THE ROW IS A ROW AND THE MEANING IS HERE. `WEV_ITEM` reports an INDEX into the list below, so
-   * the shell never learns what "New window" does; the kernel validates the index against the list
-   * it is holding, and the loop acts on it.
    */
   const JUMP_NEW = 0;
   const JUMP_CLOSE_EXTRA = 1;
@@ -184,11 +161,7 @@ export function run(env) {
 
   const account = {
     program: NAME, polls: 0, wakes: 0, events: 0, keys: 0, cascades: [],
-    // DESTROY NOTICES AND HANGUPS, counted apart from `events`: a window being taken down under
-    // this process is the one thing an owner chain does to it, and `events` includes the geometry
-    // the page reports the instant it builds a frame.
     destroyedSeen: 0, hangups: 0, resizes: 0, closes: 0,
-    // jump-list rows acted on, and windows opened from one.
     items: 0, opened: 0,
   };
   for (;;) {

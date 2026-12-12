@@ -1,17 +1,6 @@
 #!/usr/bin/env python3
 """`node --check` over every module in the repository, plus a LINKER pass.
 
-Worth its own file because a worker's module graph is otherwise only validated by the browser, and
-the browser's report of a link failure is the single least useful string in this project: a named
-import that does not exist arrives as `kernel worker: undefined` with no file, no line and no
-binding. Both of this file's two findings so far were that:
-
-  * `calls.mjs` imported `PERM` from `src/abi.mjs`, where it does not exist (it is `src/fs/vfs.mjs`'s)
-  * `store.mjs` imported a constant from `src/kernel/io-worker.mjs`, which assigns `self.onmessage`
-    at module scope — so importing it into the DISPATCH kernel silently replaced the kernel's own
-    message handler. The constant moved to `src/abi.mjs` and the rule is now checked: nothing may
-    import a module that installs a global handler.
-
     python3 bench/fs-core/syntax.py
 """
 

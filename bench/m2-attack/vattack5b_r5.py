@@ -1,26 +1,5 @@
 #!/usr/bin/env python3
 """Round 5: four NEW attacks in the root cause's class, on a fresh scratch tree.
-
-The root cause the triage named is "a decision reads a stale or incomplete view of durable state".
-The fix changed the gate in writeFd and truncateFd. These four go after the decisions it did NOT
-change.
-
-  dropclose  the drop that close() reports as success. One description holds an ACKNOWLEDGED
-             append (pwrite returned 4, fstat on its own fd showed the bytes). Another description
-             writes BELOW the committed size, so it copies up `heldEnd(ITS OWN description)` and
-             SWINGS. The appending description's bytes are in the superseded generation and were
-             never copied. Its close() then runs `closeFd`, whose `await this.commit(d)` DISCARDS
-             the errno, so the syscall returns 0 and the bytes are gone with nothing reported.
-
-  readstale  readFd never calls syncToInode and reads `d.size` and `d.blobId` — the open-time
-             snapshot. A reader fd open across another description's fsync returns the OLD bytes,
-             while fstat on THAT SAME fd reports the new size, because fstat reads the live inode.
-
-  readswing  the same read path after a copy-up SWING rather than an append: the reader is still
-             pointed at the superseded blob, which the deferred free keeps alive for it.
-
-  otrunc     O_TRUNC stages a generation and does not commit it, so the truncation is invisible to
-             every other description until the truncating fd syncs or closes.
 """
 import pathlib
 import sys

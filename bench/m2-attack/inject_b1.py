@@ -1,9 +1,4 @@
 """Inject a kernel-shaped check into a scratch copy of check.py, to test B1 both directions.
-
-Direction (a): the check DECLARES that its measurement does not exist without cross-origin
-isolation. --prove-failure must stay green.
-Direction (b): the same check, equally unmeasurable, declares FAIL instead. The gate must fail,
-because an undeclared BROKEN is a stray (the hole FIX 2 closed).
 """
 import pathlib
 import sys

@@ -1,9 +1,4 @@
 // M26's owed measurement, as a REAL PROCESS: CAN A PROCESS HOLD `WROLE_DESKTOP` AND A SURFACE?
-//
-// `MILESTONES.md` §M25 §What is NOT done names this the first thing the next slice must MEASURE
-// rather than assume: the only reading taken went through `WinHost.handle`, which is the page's
-// half alone — no process asked for that surface and the kernel was not told.
-//
 // This program asks, for ONE order, named in argv. §What is owed says the fix is either "`files`
 // must `setRole` BEFORE `win_surface`" or "`#role` must test `entry.surface`", and which of those
 // is needed is a fact about which order survives — so both are run, as TWO PROCESSES one after

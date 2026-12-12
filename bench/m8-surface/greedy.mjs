@@ -3,15 +3,6 @@
 //
 // A BENCH PROGRAM AND NOT A SHIPPED ONE: asking for surfaces until one is refused is not
 // behaviour a user wants in `/usr/bin`, and `bench/m7-win/wedge.mjs` is here for the same reason.
-//
-// What it reports, and `www/m8.html` asserts on it:
-//
-//   tooBig        asking for more than one surface may be, by name
-//   budget        how many window-sized surfaces were granted before one was refused, and with
-//                 which errno — the budget is a CEILING, so it must be ENOMEM and never EAGAIN
-//   released      a surface the same size granted again after the windows were destroyed, which
-//                 is the half of accounting that revocation is
-//   cellsRefused  `write(2)` on a surfaced window, which has no text widget to render them
 
 import {
   EINVAL, ENOMEM, DL_CLEAR, DLOP_BYTES, DL_MAX_OPS, SYS_win_draw, encodeDrawOp,
@@ -30,7 +21,6 @@ export function run(env) {
     cellsRefused: "", why: "",
   };
 
-  // ---- a surface larger than any surface may be -------------------------------------------
   const first = env.win.create({ title: "greedy", w: 200, h: 140 });
   if (typeof first === "number") {
     return { exit: 2, ...account, why: `win_create: ${env.std.errnoName(first)}` };
@@ -40,13 +30,10 @@ export function run(env) {
   const huge = env.win.surface(first.fd, 8192, 8192);
   account.tooBig = env.std.errnoName(huge);
 
-  // ---- and one that is allowed ------------------------------------------------------------
   const ok = env.win.surface(first.fd, W, H);
   account.rounds.push({ win: first.win, r: env.std.errnoName(ok) });
   if (ok === 0) account.granted += 1;
 
-  // ---- `write` on a surfaced window -------------------------------------------------------
-  //
   // ONE CONTENT MODE PER WINDOW. The text widget is gone once a surface exists, so cells have
   // nowhere to go and are refused rather than accepted and dropped — accepting bytes nobody
   // renders is the silent loss a user cannot diagnose.
@@ -86,7 +73,6 @@ export function run(env) {
       SYS_win_draw, first.fd, 1, 0, 0, 0, 0, 0, 0, one, 0, one.length)),
   };
 
-  // ---- the budget -------------------------------------------------------------------------
   const held = [first.fd];
   for (let i = 0; i < 64; i += 1) {
     const made = env.win.create({ title: `greedy ${i + 2}`, w: 120, h: 90 });
@@ -106,8 +92,6 @@ export function run(env) {
   }
   if (!account.refusedWith) account.why = account.why || "the budget refused nothing in 64 rounds";
 
-  // ---- and the release --------------------------------------------------------------------
-  //
   // REVOCATION IS THE OTHER HALF OF ACCOUNTING. Destroying the windows must give the area back, or
   // a long session would run out of surface it no longer has. Asked for the same size that was
   // just refused, so a grant here is the release and nothing else.

@@ -1,15 +1,5 @@
 #!/usr/bin/env python3
 """Round 9: two processes whose syscalls OVERLAP inside the kernel.
-
-Everything up to here drove one syscall at a time, so no attack could land inside the window a
-kernel-side `await` opens. `writeFd` reads the live extent, picks `live.id`, and THEN awaits the
-write; `commit` reads its base and THEN awaits a 260 us flush before `applyOp` uses the numbers it
-read. Both are intra-operation caches, which the refactor explicitly permits.
-
-Two `go` messages are posted back to back and both processes run at once: one rewrites the first
-four bytes and fsyncs in a loop, the other appends four bytes and fsyncs in a loop. Every
-acknowledged byte has to be in the file at the end, the volume has to mount, and fsck has to
-account for whatever is on disk.
 """
 import pathlib
 import sys

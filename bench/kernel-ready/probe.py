@@ -5,31 +5,6 @@
     python3 bench/kernel-ready/probe.py --order term,files,taskmgr
     python3 bench/kernel-ready/probe.py --headed
 
-THE DEFECT THIS EXISTS FOR, as it was found. `src/kernel/kernel.mjs`'s `spawnBatch` waited on
-`G_READY` — one cumulative word incremented by ANY process reaching `ready`, children created by
-`SYS_spawn` included. It sampled the counter before the batch and waited for `already + count`, so
-an increment from a process no batch asked for satisfied the target. The page then posted `go` to a
-worker still inside `init`, where `program` is null, and the worker faulted with
-`TypeError: Cannot read properties of null (reading 'run')` (`src/libos/process.mjs:244`).
-
-`term` is what makes it reachable, because it spawns `sh` by syscall. So `term` followed by
-anything else is the world. `www/shell.mjs` found it while being extracted and REFUSES that order
-rather than reordering it silently; `bench/kernel-ready/fixture.html` is the same world without
-that guard, which is the only place the kernel's behaviour is observable.
-
-THE ABSOLUTE-VS-RELATIVE HALF WAS ALREADY FIXED and the comment at `spawnBatch` says so — "a
-second batch against one kernel otherwise finds the counter past its own count". What was missing
-is WHOSE readiness it is. A count cannot tell "mine came up" from "one more came up", so
-`awaitReady` now waits on the batch's own pids and asks the process table directly.
-
-WHAT IS ASSERTED: for each order, the page reports no fault AND every pid it spawned is still in
-`table.live`. The second half is the one the counter could be satisfied without — a pid reported
-ready whose worker then faulted is absent from the table, and a run that only counted spawns would
-show nothing wrong.
-
---prove-failure RESTORES THE COUNTER, in a copy of the kernel served to the page instead of the
-real one, and the bad order MUST then fault. A gate nobody has seen fail is a gate nobody has
-checked. It exits 0 when the proof succeeded.
 """
 from __future__ import annotations
 
@@ -101,12 +76,6 @@ def drive(page, base: str, order: str, timeout: float = 90.0) -> dict:
 def break_the_wait(root: pathlib.Path) -> str:
     """Make `awaitReady` report ready IMMEDIATELY, in a COPY of the tree served to the page.
 
-    WHY THIS CONTROL AND NOT "RESTORE THE OLD COUNTER". The first version of this control put the
-    cumulative-`G_READY` wait back, because that is the shape the reported fault was attributed to.
-    It was verified faithful — the generated kernel really did wait on
-    `Atomics.load(g, G_READY) >= already + m.count` — and FOUR spawn orders against it, including
-    the exact one reported to fault, came up clean. That control turned nothing, and a control that
-    turns nothing verifies nothing.
 
     What this probe can actually detect is the property `awaitReady` exists for: that the kernel
     does not announce a batch ready before the batch is running. So the control removes the wait
@@ -190,11 +159,6 @@ def main(argv: list[str] | None = None) -> int:
             continue
         if row.get("verdict") != "ok":
             bad.append("%s: %s" % (row["order"], row.get("verdict")))
-        # A FAULT IS A FAILURE HERE EVEN WHEN THE PAGE SAID `ok`, and this probe needed that
-        # lesson. A fault from a `go` posted too early arrives AFTER the spawn loop returns, so
-        # the page's own verdict is computed before it lands — the no-wait control printed
-        # `verdict=ok` beside `faults=4` and this function reported the run clean. The page is one
-        # witness and its timing is its own; the fault list is the other, and it is read here. 
         if row.get("faults"):
             bad.append("%s: %d fault(s), first: %s"
                        % (row["order"], len(row["faults"]),

@@ -5,18 +5,6 @@
     python3 bench/m19-advance/probe.py --headed          # a real Chrome window, for a human
     python3 bench/m19-advance/probe.py --prove-failure   # the clauses, shown capable of failing
 
-M19 wants fitted columns: a file manager that sizes `Name` to the longest name it is showing and
-right-aligns `Size` needs to know how wide a string will be BEFORE it draws it, and a process
-cannot measure a font — it has no canvas, and `src/libos/lockdown.mjs` is why. The plan's answer is
-a generated `/dev` row carrying per-family, per-size advance widths, published out of
-`src/abi.mjs` (`docs/PLAN-SHELL.md` §2 M19). That table is a CONSTANT, and this project's own
-finding is that a geometry derived from a measured rect survives a second engine while one derived
-from a constant does not: M11 placed a blur band at a constant offset and M12 asserted a dpr-2
-window count, and each cost a milestone with every expectation green (constraints 264, 297).
-
-So this runs BEFORE any code is written against the table (`docs/PLAN-SHELL.md` §5), and it asks
-three questions a design decision rests on:
-
 **1. DOES ONE TABLE SERVE BOTH ENGINES AND BOTH RATIOS?** All 95 printable ASCII code points, in
 each of the four variants a `DL_TEXT` op can ask for, at each declared size, in Chrome at dpr 1,
 1.5 and 2 and in Firefox — the engine that renders at dpr 1 on this machine, which is where a
@@ -114,8 +102,6 @@ REPORT_FLOOR_PX = 0.05
 REFERENCE = "chrome@dpr2"
 
 
-# ---- the page ---------------------------------------------------------------------------------
-
 def _await_ready(evaluate, deadline: float) -> bool:
     while time.time() < deadline:
         if evaluate("String(Boolean(globalThis.__ready))") == "true":
@@ -191,8 +177,6 @@ def measure_firefox(base: str, ratios: tuple[float, ...], headed: bool,
     return worlds
 
 
-# ---- the injections ---------------------------------------------------------------------------
-
 def injections(worlds: dict[str, dict]) -> list[dict]:
     """`--prove-failure`'s controls: one per clause, each with the clause it MAY move and no other.
 
@@ -254,8 +238,6 @@ def injections(worlds: dict[str, dict]) -> list[dict]:
     return out
 
 
-# ---- the artifacts ----------------------------------------------------------------------------
-
 def candidate_table(worlds: dict[str, dict], sizes: tuple[int, ...]) -> dict:
     """THE TABLE ITSELF, as `src/abi.mjs` would publish it: the reference world, declared sizes.
 
@@ -306,8 +288,6 @@ def thin(worlds: dict[str, dict]) -> dict:
     return out
 
 
-# ---- the verdict ------------------------------------------------------------------------------
-
 def _cells(world: dict):
     """(variant, size, index) -> advance, for every measured cell of one world."""
     for variant, bysize in (world.get("adv") or {}).items():
@@ -322,7 +302,6 @@ def score(worlds: dict[str, dict]) -> tuple[dict, list[str]]:
     live = {n: w for n, w in worlds.items() if "adv" in w and not w.get("error")}
     clauses: dict[str, dict] = {}
 
-    # ---- clause: every world reported a table ----
     missing = sorted(n for n, w in worlds.items() if n not in live)
     clauses["delivery"] = {
         "ok": not missing and len(live) >= 2,
@@ -334,7 +313,6 @@ def score(worlds: dict[str, dict]) -> tuple[dict, list[str]]:
     if not live:
         return clauses, notes + ["nothing was measured in any engine"]
 
-    # ---- clause: the renderer's font IS the declared stack ----
     bad_fonts = []
     checked = 0
     for n, w in live.items():
@@ -351,7 +329,6 @@ def score(worlds: dict[str, dict]) -> tuple[dict, list[str]]:
         notes.append("THE FONT MEASURED IS NOT THE FONT DECLARED, in %d of the cells; first: %s"
                      % (len(bad_fonts), bad_fonts[0]))
 
-    # ---- clause: one table serves every world, within the tolerance ----
     chars = next(iter(live.values()))["chars"]
     tables = {n: {(v, s, i): a for v, s, i, a in _cells(w)} for n, w in live.items()}
     keys = set.intersection(*(set(t) for t in tables.values())) if tables else set()
@@ -430,7 +407,6 @@ def score(worlds: dict[str, dict]) -> tuple[dict, list[str]]:
     clauses["cross-world"]["reportFloorPx"] = REPORT_FLOOR_PX
     clauses["cross-world"]["charsMeasured"] = len(chars)
 
-    # ---- clause: the table is not RATIO-shaped ----
     # THE DECOMPOSITION THAT DECIDES WHETHER A TABLE NEEDS A dpr DIMENSION, and the one CLAUDE.md's
     # standing finding predicts will bite: M11's blur band and M12's window count were each a
     # constant that was right at one ratio. Within ONE engine, across its ratios, nothing about a
@@ -462,7 +438,6 @@ def score(worlds: dict[str, dict]) -> tuple[dict, list[str]]:
         "perEngine": per_engine,
     }
 
-    # ---- clauses: a string's width IS the sum of its characters' advances ----
     # SCORED PER FAMILY, because the two families cannot give one answer: a monospaced advance is
     # the same for every code point and a proportional one is kerned per pair. One clause over
     # both would be satisfied by the mono half and hide the half M19's Name column lives in.
@@ -518,7 +493,6 @@ def score(worlds: dict[str, dict]) -> tuple[dict, list[str]]:
     clauses["kerning-mono"] = kern["mono"]
     clauses["kerning-proportional"] = kern["proportional"]
 
-    # ---- reported, NOT scored: is an advance linear in the size? ----
     # A scaled model needs one row per family instead of one per size. It is reported because the
     # plan already chose a per-size table; the figure says what that choice costs or saves.
     # THE LARGEST SIZE ACTUALLY MEASURED, not the default set: `--size` moves it, and the model is
@@ -544,7 +518,6 @@ def score(worlds: dict[str, dict]) -> tuple[dict, list[str]]:
     clauses["scaled-table"] = {"reported": True, "emSize": base, "worst": worst_linear,
                                "withinTolerance": worst_linear["px"] <= TOLERANCE_PX}
 
-    # ---- the lines a reader reads ----
     notes.append("worlds measured: %s   (reference %s)"
                  % (", ".join("%s dpr=%s" % (n, live[n].get("dpr")) for n in sorted(live)),
                     ref_name))

@@ -1,12 +1,4 @@
 """Re-point mutate.py's m2_swing_before_flush anchor at the commit body as it now reads.
-
-The mutation's INTENT is unchanged and so is what it breaks: the blob flush moves to AFTER the
-journal's flush, so the record on disk points at data that is not durable. Only the anchor moved,
-because the commit now validates in memory between the two steps — and the replacement keeps that
-validation, so the mutation still isolates exactly one change.
-
-The pre-fix anchor is kept as the first candidate, so the same mutate.py still applies to a tree
-that predates the reordering.
 """
 import pathlib
 

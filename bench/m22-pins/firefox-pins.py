@@ -8,20 +8,10 @@ engine, and the pin still there after a reload.
                                                             # row being clicked; the pin clauses
                                                             # MUST then fire. Exits 0 on success.
 
-WHY A SECOND ENGINE, which CLAUDE.md states as a bill rather than a principle: driving Chrome only
-has cost this project FIVE milestones, and every one of them was green in Chrome while a reader
-could not use the thing. This gesture is a start-menu row that WRITES A FILE, so the two
-engine-shaped ways it can fail are an input event that does not reach the row and a write whose
-durability the engine's OPFS does not honour across a reload. Both are invisible to a source read
-and to `scripts/check.py`, which drives Chrome.
-
 FIREFOX RENDERS AT dpr 1 ON THIS MACHINE, which is where a unit error hides. Nothing here is in
 device px: a row is found by its own `getBoundingClientRect`, hit-tested with `elementFromPoint` and
 clicked at that point, so the geometry is DERIVED FROM A MEASURED RECT and not from a constant —
 which is the one property that survived a second engine every time M11, M12 and M16 did not.
-
-`bench/m22-pins/probe.py` IS THE CHROME HALF and it asserts more: the bytes in the file, read by
-`cat` at a real prompt. This file asserts the ROUTE, which is the engine-shaped half.
 """
 from __future__ import annotations
 
@@ -164,7 +154,6 @@ def main(argv: list[str] | None = None) -> int:
                 bad.append("%s was ALREADY pinned before the gesture, so the clauses below would "
                            "pass without it" % SUBJECT)
 
-            # ---- THE GESTURE: a real trusted click on `Pin <prog>` ----
             kind = open_start(ff)
             print("menu     popup=%r" % kind)
             row = ff.evaluate(ROW % ('"Pin %s"' % SUBJECT))
@@ -189,7 +178,6 @@ def main(argv: list[str] | None = None) -> int:
                 bad.append("the click did not pin %s: the band has %s"
                            % (SUBJECT, after.get("pinButtons")))
 
-            # ---- AND IT SURVIVES A RELOAD, which is R24 and the half a page-side pin fails ----
             ff.navigate(url)
             back = settle(ff)
             kept = SUBJECT in (back.get("pinButtons") or [])

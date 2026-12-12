@@ -133,12 +133,6 @@ function writeStat(p, info, dev = 0) {
 /**
  * A metadata mutation: decide in the VFS, then journal through `journalMeta`. The append is NOT
  * flushed — constraint 23's flush points are fsync, snapshot and idle.
- *
- * THE READ-ONLY TEST IS INSIDE THE WALK, which is what keeps a read-only mount read-only THROUGH A
- * LINK (constraint 329): the mount a crossing lands on is the one that may refuse, not the one the
- * link lives on. Tested before the walk, `mkdir ~/Desktop/Programs/x` would have been admitted by
- * the writable volume holding the link and then refused by the provider's own `mutErrno` — the
- * right answer by luck, and EROFS from the wrong authority.
  */
 function metaOp(p, k, path, decide) {
   if (!k.store || !k.store.vfs) return -EIO;
@@ -260,15 +254,6 @@ function dirRead(p, k, d, read) {
 /**
  * `rename` and `link`: two paths that must land on ONE mount, else EXDEV. The VFS's rename is a
  * metadata edit and could not express a cross-mount copy-plus-unlink.
- *
- * THESE TWO DO NOT FOLLOW A LINK ACROSS A MOUNT, AND THAT IS A REFUSAL RATHER THAN AN OVERSIGHT
- * (constraint 329). A walk restarts with ONE path; these hold two, and a restart that moved the
- * mount under `from` while `to` kept the rel it was resolved for would edit a directory nobody
- * named. So a crossing met inside `fs.rename` is left to fall out as its own code — -EXDEV, "a
- * path that left its device", which is already this call's answer for two paths on two mounts and
- * is true of the gesture: a path reached through a crossing link is on another filesystem unless
- * both ends cross to the same one. `mv ~/Desktop/Programs/a b` is therefore EXDEV where the
- * narrower EROFS would be the better reason; what it is NOT is a rename applied to the wrong tree.
  */
 function twoPathOp(p, k, paths, decide) {
   if (!k.store || !k.store.vfs) return -EIO;
@@ -392,12 +377,6 @@ HANDLERS.open = (p, k) => {
    * `> /dev/null` is the most-used redirection in a shell, and `/dev` is a generated mount with
    * `mutErrno: "EROFS"` — so without the sink row `openDecision` refuses `wantW` on every row of
    * it, `yes > /dev/null` fails at the open and `yes` exits.
-   *
-   * IT REUSES `makeSink` AND IS NOT A CHARACTER DEVICE. A character device opens to a KERNEL
-   * OBJECT, with a lifetime and a window behind it; `win_create` is this system's only route to
-   * one (constraint 211). A sink has no object, no lifetime and no capability — it is a counter and
-   * a checksum — so the exception here is "this one name accepts bytes and forgets them", which is
-   * the whole semantics of the device.
    *
    * THE CHECKSUM IS WHY IT IS NOT A NO-OP: `F_SINK` hashes what it is given, so a sink that
    * ignored its buffer would be visible as one (`src/kernel/files.mjs`). */
@@ -785,11 +764,6 @@ HANDLERS.truncate = (p, k) => {
     return mount.fs.openDecision(credOf(p), rel, { wantW: true });
   });
   if (typeof decision === "number") return decision;
-  /* A GENERATED FILESYSTEM REACHES HERE FOR EXACTLY ONE ROW NOW. `openDecision` with `wantW` used
-   * to throw on all of them, which made this guard unreachable and said so; `/dev/null` is a sink
-   * and takes a write-open, so `truncate("/dev/null")` arrives here and is refused — correctly,
-   * because the lines below hand the decision to the blob store and a synthetic decision has no
-   * blob. The guard was right before it was reachable. */
   if (decision.synth) return -EROFS;
   // A path truncate is an open, a truncate and a close, so the COW rule has one implementation.
   k.later(p, async () => {
@@ -870,11 +844,6 @@ const LEXICAL_REALPATH = Object.freeze([FS_PROC, FS_DEV, FS_PROVIDER]);
  * VFS hands back an absolute target rather than canonicalizing a path it does not own, and the
  * mount it lands on answers — which for a provider is the lexical branch below, so `realpath` and
  * `stat` agree about where a link goes instead of one crossing and the other refusing.
- *
- * WHAT IS NOT REACHED BY THAT IS A LINK UNDER `/tmp`. The ENOSYS below is taken BEFORE the
- * filesystem is called, so nothing is ever asked to cross, and that is correct rather than a gap:
- * a lexical answer for a path under `/tmp` is the wrong path with no error. Measured in
- * `bench/m3-fs/program.mjs`'s `crossmount`, which asserts the ENOSYS by name.
  */
 HANDLERS.realpath = (p, k) => {
   const path = readPath(p);
@@ -1035,12 +1004,6 @@ HANDLERS.ioctl = (p, k) => {
   return 0;
 };
 
-/* ----------------------------------------------------------------------------------------------
-   The window calls. A WINDOW IS A FILE DESCRIPTION, so there are only three of them — creating
-   one, destroying one, and changing a field. Everything a window SAYS travels back through
-   `read(2)` on the fd, and everything it SHOWS goes out through `write(2)`.
-   ---------------------------------------------------------------------------------------------- */
-
 /** A title argument. Unlike `readPath` an EMPTY one is legal — an untitled window is a window —
  *  and a NUL is refused for the reason a path's is: the page would render the rest as text. */
 function readTitle(p) {
@@ -1065,11 +1028,6 @@ function winOf(p, fd) {
 
 /**
  * win_create(w, h, owner, flags, x, y, title bytes) -> fd in r0, winid in r1.
- *
- * TWO RETURNS, because the fd is what the process waits on and the winid is what another process
- * names to parent a window onto this one. A winid alone would leave a process with two windows
- * unable to be woken by both (constraint 42); an fd alone would make cross-process ownership
- * inexpressible, which is the gap MILESTONES' ordering correction names.
  */
 HANDLERS.win_create = (p, k) => {
   const title = readTitle(p);
@@ -1096,12 +1054,6 @@ HANDLERS.win_create = (p, k) => {
 
 /**
  * win_destroy(fd) -> the number destroyed in r0, their winids as u32 in the byte region.
- *
- * THE LIST IS THE POINT. Destroying a parent destroys its children, so one call closes several
- * windows, and a caller that had to infer which ones would keep fds for windows the kernel has
- * forgotten. The caller's own fd is closed here too: a window is a file description, and destroying
- * the thing an fd describes while leaving the fd open is the desynchronisation this call exists to
- * avoid.
  */
 HANDLERS.win_destroy = (p, k) => {
   const fd = p.ctl[A0] | 0;
@@ -1145,9 +1097,6 @@ HANDLERS.win_set = (p, k) => {
   if (what === WIN_SET_MODAL) {
     const scope = p.ctl[A2] | 0;
     const mode = p.ctl[A3] | 0;
-    // BOTH AXES OR NEITHER, and the rules live in `WinMgr.setModal` — the file that NAMES the
-    // scopes. The bounds and the ownerless refusal were spelled out here as `scope === 1 || scope
-    // === 2`, which is the enum's order copied into a second place (constraint 234).
     const set = k.wins.setModal(d.win, scope, mode);
     if (set < 0) return set;
     k.post({ t: "win-modal", win: d.win.id, scope, mode });
@@ -1178,11 +1127,6 @@ HANDLERS.win_set = (p, k) => {
 
 /**
  * win_raise(fd) -> 0, or -EPERM with the blocker named to the page.
- *
- * THE KERNEL DECIDES, which is the whole of M9: a page that owned the stack could be asked to put
- * a window above the modal that blocks it, and would. The refusal is -EPERM and not -EBUSY: a
- * blocked raise is not a transient to retry, it is a rule — the window stays where it is until the
- * modal above it is answered.
  */
 HANDLERS.win_raise = (p, k) => {
   const d = winOf(p, p.ctl[A0]);
@@ -1230,10 +1174,6 @@ export function setBlitValidated(on) {
  * win_draw(fd, nops) -> 0, with the ops in the byte region. ONE SYSCALL PER BATCH: a call per
  * operation would make a 2,000-op frame 2,000 round trips, and M0 measured a round trip at ~100 µs.
  *
- * The ops are NOT interpreted here. The kernel counts them, charges them to the window and
- * forwards the bytes; `src/wm/surface.mjs` is the one renderer, so the colour encoding and the op
- * vocabulary have exactly one reading. A kernel that drew would be a kernel that owned a canvas.
- *
  * THREE OPS ARE THE EXCEPTION AND ALL THREE ARE VALIDATION, NOT RENDERING: a text run must be
  * whole, a clip must leave something to draw on, and a blit's fd must name a whole bitmap. Each is
  * a batch the page could not refuse without drawing something wrong first.
@@ -1242,12 +1182,6 @@ HANDLERS.win_draw = (p, k) => {
   const d = winOf(p, p.ctl[A0]);
   if (typeof d === "number") return d;
   const nops = p.ctl[A1] | 0;
-  /* THE REGION IS THE BOUND, AND THIS WAS THE ONE HANDLER THAT DID NOT CHECK IT. Every sibling
-   * refuses a length outside `0 < len <= MAX_INLINE`; this one checked only that the length
-   * matched the declared op count, and `subarray` CLAMPS rather than throwing — so `nops = 3000`
-   * with a matching length passed the equality, the kernel charged 2,043.875 ops, the page
-   * replayed 2,043 ops of whatever the region last held, and the caller was told 0. Constraint 9
-   * is the rule and `DL_MAX_OPS` is its arithmetic for this call. */
   if (nops <= 0 || nops > DL_MAX_OPS) return -EINVAL;
   const length = Atomics.load(p.ctl, LEN_I32);
   if (length <= 0 || length > MAX_INLINE) return -EINVAL;
@@ -1269,10 +1203,7 @@ HANDLERS.win_draw = (p, k) => {
    * nowhere: the batch is charged, the caller is told 0, and the reader sees a window that went
    * blank. A canvas clipped to an empty region raises nothing, so there is no layer below this one
    * that could report it — the program cannot tell "I clipped to nothing" from "I drew and nothing
-   * showed". Refused whole, like a half-written text run.
-   *
-   * It is the only interpretation the kernel does of a display list, and it is validation rather
-   * than rendering: `src/wm/surface.mjs` is still the one renderer. */
+   * showed". Refused whole, like a half-written text run. */
   const decoded = decodeDrawOps(region, region.length);
   /* THE BLIT PAYLOADS THIS BATCH NAMES, fd -> a COPY of the data object's `DOBJ_BITMAP` bytes.
    *
@@ -1295,16 +1226,7 @@ HANDLERS.win_draw = (p, k) => {
      * not a data object), `DataMgr.fetch` for the format (ENOTSUP for an object that never offered
      * a bitmap, ENOENT for one that offered and never wrote it), and `decodeBitmap` for the bytes
      * (EBADMSG). A single "it refused" would pass for a program that blitted a FILE descriptor
-     * (`CLAUDE.md`: assert each refusal's errno separately).
-     *
-     * `fetch` AND NOT A SECOND READER of the payload map: it is the one definition of "these bytes,
-     * by format", it already owns those two errnos, and it charges the read to the object's own
-     * `gets` — which is honest, because this is a read.
-     *
-     * THE KERNEL LEARNS NOTHING ABOUT IMAGE FORMATS HERE. `decodeBitmap` checks a header against a
-     * length and nothing else; a PNG decoder in the only privileged realm in the system is the
-     * direction M6 exists to reverse, and `bench/m23-blit/` is the measurement that a process can
-     * do it instead. */
+     * (`CLAUDE.md`: assert each refusal's errno separately). */
     if (op === DL_BLIT) {
       const fd = blitFdOf(decoded[i]);
       /* ONCE PER FD PER BATCH, and that is not only a saving. A payload cannot change mid-batch —
@@ -1398,10 +1320,6 @@ HANDLERS.win_items = (p, k) => {
  * The page converts with `Surface.clientAt`, the declared inverse of the `pointAt` that produced
  * the point, so neither side restates the ratio.
  *
- * THE SAME CODEC AS `win_items`, deliberately: `decodeWinItems` is the one definition of a row, so
- * a menu row and a jump-list row cannot come to disagree about the record, and the decode is again
- * the validation — a malformed region is refused WHOLE rather than drawn as far as it parsed.
- *
  * A ZERO-LENGTH REGION IS NOT A WITHDRAWAL HERE, which is the one place this call parts from
  * `win_items`: a menu is transient and there is nothing to withdraw, so `wins.menu` answers -ENOENT
  * and the distinction between "my list was empty" and "my bytes were wrong" survives to the caller.
@@ -1422,15 +1340,6 @@ HANDLERS.win_menu = (p, k) => {
   if (rows === null) return -EINVAL;
   return k.wins.menu(d.win, p.ctl[A1] | 0, p.ctl[A2] | 0, rows);
 };
-
-/* ----------------------------------------------------------------------------------------------
-   The typed data object. FIVE CALLS — create, set, get, offer, open — and the two gestures a
-   desktop is made of are both built from them: the clipboard is `offer` to one destination and
-   `open` from it, and a drag is `offer` to the other (`src/kernel/dataobj.mjs`, constraint 240).
-
-   `clipboard_read` and `clipboard_write` are NOT here and are deleted from docs/ABI.md: a clipboard
-   call taking bytes with no format tag is the ABI defect this milestone exists to fix.
-   ---------------------------------------------------------------------------------------------- */
 
 /** The object behind an fd, or a negative errno. EBADF for no fd and EINVAL for an fd on something
  *  that is not a data object — `winOf`'s rule, for the same reason. */
@@ -1780,11 +1689,7 @@ HANDLERS.statfs = (p, k) => {
   if (supplied) {
     const path = readPath(p);
     if (typeof path === "number") return path;
-    /* THROUGH THE CROSSING WALK, so `df` through a shortcut names the filesystem `stat` names.
-     * `resolveMount` follows no link, so this reported the ROOT volume's block counts and
-     * `NAME_MAX` for a path whose `stat` reports the provider's device — the exact disagreement
-     * constraint 329's fix exists to remove, left behind in the one call that reports the
-     * filesystem itself. */
+    /* THROUGH THE CROSSING WALK, so `df` through a shortcut names the filesystem `stat` names. */
     let found = null;
     const walked = atPath(p, k, path, (m) => { found = m; return 0; });
     if (walked < 0) return walked;
@@ -1830,10 +1735,6 @@ HANDLERS.chdir = (p, k) => {
    * follows no link, and `VFS.#lookup` throws `CrossMount` for ANY absolute symlink target —
    * including one that never leaves the volume (constraint 329) — so on `resolveMount` this call
    * answers -EXDEV on a path `ls` lists happily:
-   *
-   *     ~$ ls ~/Desktop/Home       Desktop/  bin/  icons/  include/  lib/  share/  skel/
-   *     ~$ cd ~/Desktop/Home       cd: /home/nchafy/Desktop/Home: EXDEV
-   *
    * `Home` and `Computer` are `SKEL_LINKS` symlinks whose targets are both on dev 1, so no such
    * gesture is cross-device. */
   const walked = atPath(p, k, path, (mount, rel) => {
@@ -1875,9 +1776,6 @@ function envNameErrno(name) {
 /**
  * env_get(name) -> the value's length in r0, the value in the BYTE REGION.
  *
- * A byte region and not a register, for `readlink`'s reason: a value is not an integer, and a
- * process may hold only integers plus whatever it copies out of its own region (constraint 15).
- *
  * EACH REFUSAL, SEPARATELY: EINVAL a malformed name (empty, a NUL, an `=`) · ENAMETOOLONG a name
  * past `ENV_NAME_MAX` · ENOENT the name is not set.
  *
@@ -1910,10 +1808,6 @@ HANDLERS.env_get = (p) => {
  *   E2BIG         the VALUE is past `ENV_VALUE_MAX`
  *   ENOMEM        `ENV_MAX` entries already, and this would be a NEW one
  *   ENOENT        `ENV_REMOVE` on a name that is not set
- *
- * NOTHING IS TRUNCATED. A silently shortened PATH is the defect this bound exists to prevent, not
- * the protection — a caller that gets E2BIG knows its value did not land, and one handed back a
- * 4096-byte prefix does not.
  *
  * REPLACING AN EXISTING NAME AT THE CAP IS ALLOWED, which is why the ENOMEM test is `!has(name)`:
  * an `export PATH=...` that refused because the table was full would make the cap unescapable —

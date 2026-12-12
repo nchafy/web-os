@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
 """Does terminating the kernel worker reap its nested process workers?
-
-Boots the kernel, spawns one process, lists worker targets, terminates the kernel worker from the
-page, waits, and lists worker targets again.
 """
 from __future__ import annotations
 

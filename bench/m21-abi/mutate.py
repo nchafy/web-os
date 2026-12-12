@@ -9,18 +9,6 @@ other clause in the file can see, so the only way to show they are alive is to i
 
 Each mutant is written to a temp directory and IMPORTED, because `selfTest()` runs at module load:
 a clause that fires makes the import itself throw, which is the property the file claims.
-
-MUTANT A removes `realpath` from all three places and lowers NSYS to 62. The table is then
-internally consistent with 62 calls, so every clause that checks the table against itself passes —
-`SYS_NAME.length === NSYS`, the `INTS` prefix bijection, the uniqueness test — and only the ratchet
-can tell that a published number is about to be reused.
-
-MUTANT B renames the call on BOTH sides, `SYS_realpath` -> `SYS_canonpath` and the `SYS_NAME` row
-with it. The prefix loop asserts the two sides AGREE, so it passes; only the clause that pins the
-published NAME fires.
-
-Exits 0 when both mutants fired with the expected message, 1 otherwise. A mutant that does NOT
-throw is the finding: the clause it targets is dead.
 """
 import os
 import pathlib

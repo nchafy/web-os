@@ -8,413 +8,39 @@
 //   files --bin                 the Recycle Bin
 //   files --desktop             the desktop (`WROLE_DESKTOP`, no chrome, polled)
 //
-// WHAT IT OFFERS PER ROW: the PATH LIST always, and the file's own format from
-// `std.formatForPath` — `.png` as PNG, `.rgba` as a bitmap, `.txt` as text. Which is to say the
-// offer is a FILE ASSOCIATION, and it is one table in one place (`src/libos/std.mjs`). The kernel
-// owns a dragged payload in between, so this process may exit mid-drag and the drop still lands
-// (constraint 241).
+// UNITS. Every layout constant in this file is a CSS pixel. A surface coordinate is a DEVICE
+// pixel: `win_surface` is asked for device px, and `WEV_CLIENT` is a program's only route to the
+// ratio between them. `S` is that ratio: applied in `px` on the way out into the display list,
+// and in `relayout` on the way in. Every surface-px INPUT divides by it where it is read — a
+// wheel delta, `std.cssPointAt` for a pointer, and a drop's `ev.a`/`ev.b` (constraint 248).
+// One integer in two units is a 420-px list
+// stretched over an 856-px client area at dpr 2.
 //
-// UNITS. Every layout constant in this file is a CSS pixel, because a list view's metrics are what
-// a reader reasons about. A SURFACE coordinate is a different unit: `win_surface` is asked for
-// DEVICE pixels, and `WEV_CLIENT` is a program's only route to the ratio between them. So the
-// factor `S` exists once, is applied once — in `px`, on the way into the display list — and the
-// device-px box becomes CSS px at exactly one boundary, in `relayout`. One integer in two units is
-// a 420-pixel picture stretched over an 856-pixel client area at dpr 2, which no amount of resizing
-// can sharpen.
+// The kernel owns a dragged payload, so this process may exit mid-drag and the drop still lands
+// (constraint 241). `WEV_DROP` carries the position and the offer and no effect field, and there
+// is no negotiation (constraint 240); the kernel reports an effect for a drop that QUEUED and not
+// for one the target COLLECTED (constraint 245), so a MOVE source completes by moving the original
+// to the Bin rather than by `unlink`.
 //
-// THE WHEEL'S DELTAS ARE SURFACE PIXELS (constraint 248), like `WEV_POINTER`'s coordinates, so they
-// divide by `S` on the way in — the same border `cssPointAt` is on. `WWHEEL_PAGE` says the delta is
-// in PAGES instead, and a page here is the viewport's own height.
+// A file opens with the program `std.openerForPath` names, with the argv the association carries:
+// `imgview` wants `-f PATH` and `editor` wants a bare path, and a caller that guessed would hand
+// one program the other's operand.
 //
-// THE SCROLL AND THE CLIP ARE BOTH NEEDED. `WEV_WHEEL` moves a scroll offset and `DL_CLIP` bounds
-// what a row may paint to the list area below the header: without the clip a row scrolled half out
-// of the top paints over the header, and the row after the last visible one paints past the bottom
-// edge. The offset CLAMPS at both ends, so a wheel at the top of the list and a wheel at the bottom
-// both stop rather than running the content off the window.
+// A decode settles only in an AWAITED turn — not parked in a syscall, not spinning (constraint
+// 318, D42) — so `run` is async and `paint` never decodes. The type icon is real artwork: eleven
+// PNGs in the read-only base at `/usr/icons` (`std.ICON_ART`), drawn with `DL_BLIT` (D44,
+// constraint 326).
 //
-// THERE IS NO SCROLLBAR: a thumb is dragged, and a drag on one is a gesture this program cannot
-// route. The header names which rows are on screen instead, so a reader still knows where in the
-// list they are.
+// The directory is POLLED because there is no watch syscall: one `lstat` per `POLL_MS`, and BOTH
+// `mtime` and `size` are needed — a directory's `size` IS its entry count and `VFS.now()` has
+// millisecond resolution (constraint 327).
 //
-// NAVIGATION IS THREE PIECES, AND THEY ARE SEPARATE ON PURPOSE:
+// An arrangement holds a CELL and never a pixel (constraint 284), keyed by NAME, so a `mkdir` that
+// inserts a row above an arranged item does not move somebody else's icon.
 //
-//   THE KEYBOARD CURSOR is `focus`, moved by `WKEY_UP`/`WKEY_DOWN`/`WKEY_HOME`/`WKEY_END` and the
-//   two Page keysyms — a `WEV_KEY` with no bytes. It is NOT the selection: a press on the header
-//   clears the selection and must not clear the reader's place in the list, so the two are drawn
-//   differently and one can outlive the other. Moving it SCROLLS to it, because a cursor outside
-//   the viewport is a cursor on a row nobody can see.
-//
-//   THE ACTIVATION VERB is a DOUBLE-CLICK or Enter on the cursor. A single click only selects, and
-//   that is a real distinction rather than a convention: `WPTR_CLICK2` rides the DOWN record only,
-//   so the second click is the one place it can be read. A directory RE-LISTS IN THIS WINDOW — new
-//   rows, a title naming the child, the offset and the selection reset because they belonged to the
-//   directory that is gone. A file spawns the program `std.openerForPath` names, with the argv the
-//   association carries: `imgview` wants `-f PATH` and `editor` wants a bare path, and a caller
-//   that guessed would hand one program the other's operand.
-//
-//   BACK is Alt+Left or Backspace, because Windows 7 binds Backspace to Back and has no Up button.
-//   The history is a stack of directories and going back from the bottom of it is a REFUSAL — by
-//   name and counted, like every other thing this program declines to do.
-//
-// NOTHING IS FOCUSED AT STARTUP OR AFTER A RE-LIST, and `activate(-1)` refuses rather than opening
-// row 0. A first Enter that opened the first row would be this window acting on a choice the reader
-// never made, which is the same defect as a double-click that silently does nothing — so both ends
-// of it are counted in `refused` and named in `refusals`.
-//
-// THE DETAILS VIEW: four columns, a sort a reader chooses, a selection of more than one row, and a
-// lit row under the pointer.
-//
-//   EVERY ROW IS `lstat`ED, DIRECTORIES INCLUDED, because a Date modified column with an empty cell
-//   on every folder is a column that is lying about half its rows. A FOLDER'S SIZE CELL IS STILL
-//   EMPTY, and that is the distinction: a directory's `st_size` is the size of its own entry table,
-//   which is not what a reader asked, so it is drawn as nothing on purpose while the date beside it
-//   is drawn because the call was paid.
-//
-//   THE COLUMNS ARE DATA (`COLUMNS`), and their geometry is `columnBoxes` — one function, read by
-//   the header, by every cell, by the sort's hit test and by anything outside the process that
-//   wants to aim at a column. `columnAt` is its declared inverse, which is what makes a press land
-//   on the column a reader sees.
-//
-//   A HEADER CLICK CHOOSES THE SORT AND A SECOND CLICK ON THE SAME COLUMN REVERSES IT. The opening
-//   order is name-ascending and nobody chose it, so the first click on the `Name` header is a
-//   CHOICE and not a reversal: a reader looking at an ascending list who clicks `Name` expects what
-//   they are looking at, not its opposite. DIRECTORIES STAY FIRST either way, and the NAME is the
-//   secondary key ASCENDING either way — so the order within a group of equal dates or equal types
-//   does not depend on which way the primary sorted, which is the whole of what "stable" means
-//   here. A RE-LIST RESETS IT, for the reason `relist` resets everything else: a directory opened
-//   from the command line and the same directory navigated into must show the same rows in the same
-//   order, or row 1 is decided by a reader's history with a directory that is gone.
-//
-//   THE SELECTION IS A SET, WITH AN ANCHOR. A plain press replaces it and moves the anchor;
-//   Ctrl+press TOGGLES one row and MOVES THE ANCHOR THERE (so the next Shift+press ranges from the
-//   row the reader last touched); Shift+press selects the range between the anchor and the press in
-//   LAYOUT order. Layout order is index order in this program because the sort reorders `rows`
-//   ITSELF rather than an index beside it — which is the one design in which the two cannot
-//   disagree, and the reason there is no separate "display order" to get wrong.
-//
-//   A RUBBER BAND COMES FROM EMPTY SPACE AND A DRAG COMES FROM A ROW. That arbitration is taken at
-//   the press, once, from `rowUnder` alone, and nothing downstream re-decides it. The press branch
-//   carries why.
-//
-//   A LIT ROW IS THE HOVER, AND IT IS A BAND AND NOT AN INK. A pointer record with neither button
-//   bit and no buttons held is a hover (`WPTR_LEAVE`'s docstring in src/abi.mjs); `WPTR_LEAVE`
-//   clears it, because the last hover a window ever gets is the one nearest the edge and a lit row
-//   with the pointer gone is a lie. It is drawn as a fill UNDER the row's text rather than as a
-//   different ink, so "which row is lit" and "which row is selected" stay two readings — the
-//   selection is the only thing that changes a name's colour.
-//
-// THE SIX VERBS ARE REAL SYSCALLS AND NOTHING ELSE. New folder is `mkdir`, rename is `rename`,
-// Delete moves to the Bin — or is `unlink` for a file and `rmdir` for a directory where there is no
-// Bin to reach — Copy and Cut publish a `DOBJ_PATHS` object to the ONE clipboard, and Paste reads it
-// back and either copies the bytes or `rename`s the inode. Each one is followed by a fresh `readdir`
-// (`reread`), so what the window shows is what the filesystem now holds rather than what this
-// program believes it did — a listing patched in place would make a refused `mkdir`
-// indistinguishable from one that worked.
-//
-//   THE DESTINATION IS CHECKED BEFORE A MOVE AND NOT BEFORE A COPY, and the asymmetry is the two
-//   calls' own contracts. `rename(2)` REPLACES an occupied destination (`src/fs/vfs.mjs`), so the
-//   only place a file manager can refuse that is here, before the call; a copy opens with
-//   `O_CREAT | O_EXCL` and the KERNEL answers EEXIST, which has no race in it. The pre-check does,
-//   and says so where it is written.
-//
-//   THERE IS NO READ-ONLY CASE IN THE DIRECTORY A READER LANDS IN, because the session is a writable
-//   copy of the read-only base (D40) — a branch for "the default directory refuses" would be a
-//   branch no check can reach. THE READ-ONLY MOUNTS STILL EXIST — `files /usr/share` opens one, and
-//   a reader browsing `Computer` reaches it — so every verb REFUSES BY NAME THERE with the errno the
-//   kernel gave it, which is `refuse`'s third argument and is asserted per verb rather than as one
-//   "it refused".
-//
-//   CUT/COPY/PASTE USE THE SYSTEM CLIPBOARD AND NOT A SLOT OF THEIR OWN. `src/kernel/dataobj.mjs`
-//   owns the one slot and refcounts the payload (constraints 240-242), so a Copy here is a Paste in
-//   `clip`, and a Cut survives this process exiting. WHAT DOES NOT CROSS IS THE INTENT: a published
-//   object is SEALED and `dataobj_set` on it answers -EPERM by design, and the record carries no
-//   "this was a cut" field — so the move/copy intent is THIS PROCESS'S state, and a Cut in one
-//   `files` window pasted in another is a COPY. That is a limit of the ABI and it is stated rather
-//   than worked around; a second clipboard here would be the drift.
-//
-//   THE MENU IS RAISED AND NOT DRAWN. `win_menu` hands the kernel the rows `encodeWinItems` already
-//   defines and the page draws the popup, because `.window-body` is `overflow: hidden`
-//   (`src/wm/aero.mjs`) — a menu a process painted into its own surface loses every row past the
-//   frame's edge, and a context menu near the bottom of a window is exactly that case.
-//
-//   TWO MENUS, AND WHICH ONE IS DECIDED BY `rowUnder` AT THE PRESS — the same arbitration the drag
-//   and the band already take there, for the same reason: a gesture that re-decided downstream is a
-//   gesture that deletes a file the reader never pointed at. A right press on a row that is NOT
-//   selected selects it first, and one on a row that IS keeps the whole selection, which is what
-//   makes "Delete" mean the rows a reader can see highlighted.
-//
-//   A RIGHT PRESS IS `event.buttons`' SECONDARY BIT, carried in a `WEV_POINTER`'s `c`
-//   (`pointerAt`'s `buttons`). There is no `WPTR_*` bit for a button: the record already carries
-//   the browser's mask, and a second spelling of it in `mods` would be two fields to disagree.
-//
-// CTRL+X/C/V AND CTRL+N ARRIVE AS BYTES, NOT KEYSYMS, and F2 and Delete ARE keysyms because no
-// byte spells them. The key constants carry the numbers and the reason.
-//
-// WHAT CANNOT BE BOUND. A window receives bytes and keysyms, and nothing else: there is no modified
-// keysym in the record, so Ctrl+Shift+1 — Explorer's own view accelerator — has no spelling a
-// program can wait for. `--view ID` is how a reader, a desktop row or a driver names a view
-// instead.
-//
-// THE BIN IS A RESERVED DIRECTORY AND A DELETE LEAVES TWO RECORDS IN IT: the payload, moved by one
-// `rename`, and an ORIGIN RECORD beside it — a SYMLINK whose target is the absolute path the
-// payload came from. It is a symlink and not a file of bytes because `vfs.symlink` stores the
-// target verbatim in ONE journal record, and a journal record carries a CRC-32
-// (`src/fs/journal.mjs`) while an OPFS blob carries none (`src/kernel/store.mjs` has no checksum
-// field at all) — so an origin path held as a symlink target has the same integrity field as the
-// rest of the volume and is inside `scripts/fsfuzz.py`'s three-second gate, where the same path
-// held as file data would be neither and a bit-rotted origin would be undetectable. Measured over
-// 26,403 torn cases, `bench/m21-bin/probe.mjs`. There is NO NEW FILESYSTEM CONCEPT and no inode
-// flag.
-//
-//   THE PAYLOAD KEEPS ITS OWN NAME, numbered when the Bin already holds one — `freeFrom`, the same
-//   function New folder uses, with the origin record's name RESERVED beside it. A Bin whose rows
-//   were ids would need a name translation in the listing, and a translation is the one place a
-//   file manager can show a reader the wrong file.
-//
-//   THE LISTING IS A `readdir` OF THE BIN WITH THE ORIGIN STORE AS A LOOKUP, NEVER THE REVERSE.
-//   The payload entries ARE the rows and `readlink` answers where each came from; inverting the
-//   join turns 1,125 of the probe's cases from visible to INVISIBLE — bytes a reader can neither
-//   see nor reclaim. An origin record with no payload is therefore not a row: it names nothing a
-//   reader can act on, carries no bytes, and is counted rather than drawn.
-//
-//   THE TWO ORDERS, AND ONLY ONE OF THEM IS A JUDGEMENT. A DELETE writes the origin record first
-//   and moves the bytes second (`origin-first`: 0 unrestorable rows against 1,260 stranded
-//   records; `payload-first` is 1,125 against 0 — both recoverable, and this half-state shows the
-//   reader nothing wrong). A RESTORE IS FORCED THE OTHER WAY: the bytes go home first and the
-//   record is dropped second, because the other order leaves 1,260 of 2,017 torn cases with bytes
-//   in the Bin that nothing names — and the one fact needed to repair that is the fact that was
-//   lost. It is the only irreversible half-state the whole measurement found, and it is in restore.
-//
-//   A RESTORE ONTO AN OCCUPIED PATH IS REFUSED HERE, BY NAME, BECAUSE THE FILESYSTEM WILL NOT DO
-//   IT. `vfs.rename` has no `RENAME_NOREPLACE`: over a plain file it refuses nothing — `applyOp`'s
-//   RENAME arm deletes the standing entry, decrements nlink and FREES the inode, measured in one
-//   journal record (`renameRefused: null`, `freedInode: 8`, `clobbered: true`). A restore that
-//   trusted the call would destroy a file the reader made in the meantime, silently. The `lstat`
-//   races, which is `commitRename`'s trade written down again rather than hidden.
-//
-//   A DELETE OUTSIDE THE SESSION TREE IS PERMANENT AND SAYS SO. The Bin is `std.HOME_DIR`'s, so a
-//   row on a read-only mount or in `/tmp` has nowhere recoverable to go: a cross-volume Bin would
-//   be a `rename` the filesystem refuses, and a second Bin per mount is a second place to look for
-//   a file. So `/usr/share` answers EROFS by name and `/tmp` deletes finally, which is also what
-//   Windows does with a volume that has no Recycle Bin. A delete INSIDE the Bin is permanent for
-//   the same reason: that is where "where did it go" has already been answered.
-//
-// F5 RE-LISTS AND THE SELECTION SURVIVES FOR THE ROWS THAT SURVIVE. It is `reread`, which restores
-// a selection BY NAME — so a selected row that is gone is simply not re-selected, rather than
-// resurrected or crashed into. An index would be the defect: a mutation is exactly what moves index
-// order.
-//
-// A DROP LANDS WHERE THE POINTER IS, AND IT IS ALWAYS A COPY-IN. `WEV_DROP` carries the position
-// and the OFFER and nothing else — there is no effect field and no negotiation (constraint 240) —
-// so a target that renamed would be deciding an effect the SOURCE negotiated. The source completes
-// a move when the kernel tells it the effect was one, which is the division the ABI already has. A
-// drop on a DIRECTORY ROW lands in that directory; anywhere else in the viewport lands in the open
-// one.
-//
-// THE MODIFIER DECIDES THE EFFECT A DRAG OFFERS, AND SO DOES WHERE THE ROW IS. Ctrl forces a
-// COPY. Without it a row INSIDE THE SESSION TREE offers a MOVE and a row outside it still offers a
-// COPY — because a MOVE source cannot verify the collection (a queued drop reports its effect
-// whether or not the target took the bytes, constraint 245), so the original goes TO THE BIN and
-// not to `unlink`, and the Bin is the session tree's. No Bin, no safe move. That is also why
-// `files /usr/share` reports COPY for a plain drag: a move off a read-only mount is not a thing
-// this program could complete.
-//
-// A ROW'S ICON IS THE FILE, AND THE FALLBACK IS THE ICON IT ALREADY HAD.
-//
-//   A THUMBNAIL IS THE FILE'S OWN BYTES, DECODED IN THIS PROCESS. `DL_BLIT` names a data-object fd
-//   and draws the payload WHOLE at its own `BMP_W`/`BMP_H` in surface px — there is no destination
-//   size and no scaling in the renderer (`src/wm/surface.mjs`) — so the DECODE is what fits a
-//   picture to a cell, and the payload's extent is a function of the display's ratio. A cache keyed
-//   on the path alone would blit a half-size picture at dpr 2; `thumbFit` and the cache key are
-//   where that is handled.
-//
-//   THE DECODE IS AWAITED, AND WHERE IT HAPPENS IS THE DESIGN. `createImageBitmap` is present AND
-//   usable inside a locked-down realm under M6's live CSP, with the pixels byte-exact against
-//   `/usr/share/logo.rgba` in two engines — but only in an AWAITED turn. Not while parked in a
-//   syscall, not while spinning, and a cold decode needs seven macrotask turns (`bench/m23-blit/`,
-//   constraint 318, D42). So `run` is async, the decodes happen BEFORE the poll, and `paint` never
-//   decodes: a repaint that evicted an object whose fd it had already written into the batch would
-//   have the whole `win_draw` refused -EBADF.
-//
-//   THREE CEILINGS BOUND IT AND ONE OF THEM IS VISIBLE. `DOBJ_MAX_BYTES` fixes the largest square a
-//   payload can be (511 device px — eight bytes short of the Extra Large cell at dpr 2, so the
-//   clamp is real and counted); `THUMB_SOURCE_MAX` is the largest file read whole to make a picture
-//   of it; and `DOBJ_CAP` is a PER-PROCESS object count, which leaves 28 live thumbnails after the
-//   reserve the clipboard and a drag need. A view with more tiles than that draws the TYPE ICON on
-//   the remainder and says how many — because `DL_BLIT` has no source rectangle, so an atlas is
-//   unexpressible and one picture costs one object.
-//
-//   A FALLBACK IS NOT A REFUSAL. `refuse` is for something a reader asked for; a thumbnail nobody
-//   requested that degraded to the icon the row would have had anyway is a statement about a
-//   picture. It is counted in `account.thumbs` with the reason per path, and never in
-//   `account.refusals` — where it would be indistinguishable from a refused Delete.
-//
-//   THE TYPE ICON IS REAL ARTWORK, THROUGH THE SAME DECODE: eleven PNGs in the read-only base at
-//   `/usr/icons` (`std.ICON_ART`), drawn with `DL_BLIT` (D44, constraint 326). A process cannot emit
-//   SVG — the display list has no path op — so pixels are the only route from artwork to a row.
-//   `glyph()` below is the fallback beneath `ICON_ART_MIN`, and draws two shapes: a folder when
-//   `row.dir`, a notched page otherwise.
-//
-//   `iconOf` IS THE ONE EXPRESSION FOR WHICH ICON A ROW HAS, and the renderer and the context menu
-//   both ask it.
-//
-//   WHERE ARTWORK IS DRAWN IS `ICON_ART_MIN` AND IT IS DERIVED FROM THE VIEW TABLE, not chosen:
-//   `view.icon` is 16 in Details, Small icons and List, and a window in the DEFAULT mode creating
-//   NO data object is load-bearing (`www/m10.html` reads the kernel's GLOBAL `DataMgr.bytes`). It
-//   is a SEPARATE test from `view.thumbs`, because `DESKTOP_VIEW` declares `thumbs: false` and has
-//   a 48 px icon — the desktop wants artwork and does not want a picture of every file's own bytes.
-//
-//   ONE DECODE PER PASS, WHICH IS THE OPPOSITE OF `fillThumbs`' RULE AND WAS MEASURED. Four cold
-//   PNGs in one pass put the loop up to 28 macrotask turns from its poll, and a reader typing `log`
-//   into the search field read the strip saying `"l" — 2 of 4`. `artPending` plus a zero-timeout
-//   poll keeps a reader's keys one decode behind at worst.
-//
-//   A SECOND MAP AND NOT A SECOND MECHANISM. `bitmapFor`, `makeThumb` and `blit` are the
-//   thumbnails' and are shared; what differs is the KEY (an icon id, so four folder rows share one
-//   payload) and the LIFETIME (wanted in five of the eight modes, so it is not released when a
-//   viewport moves). Its objects come off `THUMB_CAP` through `artLive`, because `DOBJ_CAP` is a
-//   per-process count and eleven icons plus twenty-eight thumbnails is past it.
-//
-// THE DIRECTORY IS POLLED, BECAUSE THERE IS NO WATCH SYSCALL. `dirSignature` is one `lstat` per
-// `POLL_MS`: a directory's `mtime` moves when an entry is added or removed and its `size` IS its
-// entry count, both measured over the real `src/fs/vfs.mjs` (constraint 327). BOTH FIELDS ARE
-// NEEDED — `VFS.now()` is `Date.now()`, so a create and an unlink inside one millisecond need the
-// count to separate them. It re-reads only when the stamp MOVED, defers while a rename, a menu, a
-// band or a drag is open WITHOUT consuming the stamp, and runs for `--desktop` alone. `dirChanges`
-// against `dirPolls` is the reading that tells a poll from a display list rebuilt five times a
-// second.
-//
-// AN ARRANGEMENT HOLDS A CELL AND NEVER A PIXEL (constraint 284), AND IS KEYED BY NAME. The cell
-// is why a resize re-lays the arrangement out instead of stranding an item off the edge, and the
-// name is why a `mkdir` that inserts a row above an arranged item does not move somebody else's
-// icon — the same argument `reread` restores the SELECTION by name under. An item that leaves the
-// listing loses its cell (`commitRows`), so a file created later with a name that was once
-// arranged is not resurrected onto a square nobody chose for it.
-//
-//   A FOLDER'S GRID IS BOUNDED BY THE LISTING AND NOT BY THE VIEWPORT, because scrolled-to space
-//   is reachable and so counts. `gridOf` bounds the runs by `ceil(n / lanes)`, so an arrangement is
-//   a PERMUTATION of the auto-layout's own cells — every cell is inside what the scroll can reach,
-//   and `contentLength` and `scrollMaxFor` answer for an arranged view without being told anything.
-//   Bounding it by the VIEW instead puts an icon past the last cell inside an `overflow: hidden`
-//   element: drawn nowhere, clickable nowhere (measured, item 128 at x=1384 of a 1280 px box).
-//
-//   A DESKTOP IS BOUNDED BY BOTH. A desktop has no space past its own edges, so the listing's bound
-//   is a CEILING there rather than a floor — four icons mean one column, and fifteen of a
-//   sixteen-column wallpaper cannot be dropped on at all (`gridOf(desktop, 4, 1400, 913)` ->
-//   `{lanes: 11, runs: 1}`). `DESKTOP_VIEW.fills` is that difference as data and `gridOf` takes the
-//   larger of the two bounds, so every cell is on screen OR reachable by the scroll and
-//   `lanes * runs >= n` still holds.
-//
-//   THE GESTURE IS THE SELF-DROP. A drag that begins on a row and ends over this window's own paper
-//   does nothing and says so; with `--arrange` it is the arrangement. So free placement needs no
-//   second arbitration at the press: the drag OUT still publishes, still reports its effect and
-//   still moves a file when it lands elsewhere.
-//
-//   WHAT THE ARRANGED MODE COSTS, STATED RATHER THAN HIDDEN. The visible set stops being an
-//   interval, so `paint` draws from a LIST of intersecting items and `visible()`'s interval is used
-//   by the unarranged path alone; the hit test becomes a scan of the drawn boxes rather than one
-//   division (`itemUnder`), which is a desktop's few dozen icons and not a 4,000-entry folder; the
-//   position statement says a COUNT, because `3-12 of 40` would claim the indexes between them; and
-//   `fillThumbs` still chooses its pictures off `visible()`, so an arranged item outside that
-//   interval keeps its TYPE ICON — a stated fallback and never a refusal.
-//
-// WHAT THIS PROGRAM DOES NOT DO WITH `/dev/advance`: it does not read it. A column's width here is
-// a CSS-px constant, and the table is indexed in SURFACE px — so a column fitted to its widest cell
-// would be a width that moved with the display's ratio, which is the ratio-shaped defect that cost
-// M11, M12 and M16 (CLAUDE.md). A cell that does not fit its column is handed to the renderer as
-// `DLT_ELLIPSIS` plus the column's width in surface px, which is where the ABI puts that decision:
-// a program must not pre-cut, and a sum of published advances is only an upper bound for a
-// proportional run anyway (`advanceWidth` in src/abi.mjs).
-//
-// THE MODES, which are neither controls nor fixtures:
-//
-//   --bin               open the Bin instead of the session tree. `src/bin/desktop.mjs` publishes
-//                       the Recycle Bin row as this flag, so the row names the LOCATION and where
-//                       that location is stays in the one program that puts things there.
-//   --desktop           take `WROLE_DESKTOP`, suppress the chrome and poll the directory. The
-//                       suppression is worth one whole icon row of a 1280x760 grid (constraint 323).
-//                       It IMPLIES `--arrange`.
-//   --arrange           PLACE FREELY: a drop back into this window's own listing puts the dragged
-//                       item on the cell it was dropped on, and it stays there across a re-read.
-//                       Off by default, because Explorer auto-arranges a folder and only a desktop
-//                       lets a reader choose a square. It arranges nothing in Details, which has no
-//                       cell to arrange.
-//   --view ID           the mode the window OPENS in. An unknown id is refused BY NAME and never
-//                       silently defaulted.
-//
-// `--no-drain MS` IS A FIXTURE AND NOT A CONTROL. It holds the event loop for MS milliseconds
-// before the first poll, so a notch stream longer than `WIN_EVENT_CAP` laps a queue nobody is
-// draining — the state the kernel's wheel coalescing is proven in, and the state an uncoalesced
-// stream drops its NEWEST record in. It breaks nothing by itself: when the hold ends the program
-// drains the queue and applies the whole summed delta, which is the clause the proof asserts. The
-// precedent for a shipped flag whose only job is to put the system into a state a check needs is
-// `cfg.blurBudgetPx` and `scripts/serve.py --no-isolation`.
-//
-// THE REST EXIST ONLY TO BREAK A CLAUSE, as negative controls a check can re-run rather than source
-// mutations nobody re-runs (the precedent is `scripts/serve.py --no-isolation`):
-//
-//   --no-resurface      ignore `WEV_CLIENT` entirely: a backing store that never follows its
-//                       window, so a resize CSS-stretches a 420 px list over however much room the
-//                       reader just made.
-//   --css-px-surface    refit, but ask for the client box in CSS pixels and leave `S` at 1 — the
-//                       unit error on its own, with the resize path working.
-//   --unclamped-scroll  accept an offset past the END of the list, so it scrolls into blank paper
-//                       below its last row and nothing refuses. The TOP clamp stays — removing both
-//                       costs a clause this control is not about. It counts no bottom clamp,
-//                       because a clamp that did not happen must not be reported as one.
-//   --stable-sort-off   let the secondary key follow the sort's DIRECTION — `dir * (byKey ||
-//                       byName)`, which is the naive spelling. Names then descend inside a group of
-//                       equal dates or equal types whenever the primary descends. The ONLY clause
-//                       it moves is the stable-order one: the primary key still sorts and still
-//                       reverses.
-//   --folders-last      put directories after files instead of before them.
-//   --no-dir-stat       skip the `lstat` for a DIRECTORY. A folder's Date modified cell goes empty
-//                       and its Size cell — empty either way — does not move, so the clause this
-//                       breaks is the one that proves the directory stat is paid rather than the
-//                       one that proves the size is omitted.
-//   --band-from-row     start a RUBBER BAND from a press on a row: the drag never begins, and
-//                       dragging across rows selects them instead of publishing the pressed one.
-//   --menu-in-surface   DRAW the context menu into this window's own surface instead of calling
-//                       `win_menu`. `.window-body` is `overflow: hidden`, so the popup cannot
-//                       extend past the frame and a menu raised near the bottom edge loses its last
-//                       rows. No `win_menu` reaches the kernel either, so `menus` stays 0.
-//   --paste-clobbers    let a Paste REPLACE a name that is already here: the move's destination
-//                       pre-check goes and the copy drops `O_EXCL`. The clause asserting the EEXIST
-//                       refusal MUST fail, and this is the one world in which a reader's own file is
-//                       destroyed by a paste that reports success. It reaches a DROP too, because
-//                       `landOne` is one landing reached by two gestures and the decision — may a
-//                       landing replace a file — is one decision.
-//   --restore-overwrites  let a Restore clobber an occupied origin path: the userland pre-check
-//                       goes and `vfs.rename` frees the occupant's inode, measured. The clause
-//                       asserting the refusal MUST fail, and the reader's own file is destroyed by
-//                       a restore that reports success.
-//   --move-forced-copy  offer `DOBJ_EFFECT_COPY` whatever the modifier and wherever the row is. The
-//                       effect clause MUST fail alone: the gesture still runs, the drop still
-//                       lands, and the source is still there afterwards when it should not be.
-//   --stale-listing     serve the rows already in hand on F5 instead of re-reading the directory.
-//                       The F5 content clause MUST fail alone — the keysym still arrives and is
-//                       still counted, so what moves is what the window SHOWS.
-//   --no-dir-poll       make no `lstat` and no re-read on the poll, so the clause that says a file
-//                       created by another process appears can be seen to fail.
-//   --no-thumbs         decode nothing: every row keeps its type icon, so the clause asserting a
-//                       picture made of a file's own bytes MUST fail while the fallback clause
-//                       beside it MUST hold — `wanted` stays where it was and `decoded` goes to 0,
-//                       which is what tells this world apart from a directory with nothing to
-//                       decode.
-//   --thumb-no-fallback decode, and draw NOTHING for a row whose decode was refused, capped or
-//                       barred. The silent-blank world: the clause asserting that a row with no
-//                       thumbnail still has an icon MUST fail, and the thumbnails that DID decode
-//                       are unmoved — so the control is scoped to the fallback alone.
-//   --no-icon-art       resolve `row.icon` and read it with nothing, so every mark is `glyph()`'s
-//                       two rectangles.
-//   --arrange-loose     ARRANGE, and hold the raw PIXEL the drop landed on instead of a cell —
-//                       constraint 284's defect. The clause asserting that a drop landed exactly ON
-//                       a cell MUST fail, and a narrowed window then re-flows every auto cell
-//                       around an item that did not move, so the overlap a cell arrangement cannot
-//                       produce is reachable. It IMPLIES `--arrange`: a control whose world is the
-//                       default world verifies nothing.
-//
-// None belongs on a prompt. A reader who passes one gets a defect back.
+// `--desktop` suppresses the chrome, which is worth one whole icon row of a 1280x760 grid
+// (constraint 323). The other flags `run` parses are negative controls: each one breaks exactly
+// one clause, and none belongs on a prompt.
 
 import {
   POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EINVAL, EEXIST, ENOTDIR, EHOSTGONE,
@@ -484,19 +110,6 @@ const PRINTABLE_HI = 0x7e;
 const POLL_MS = 200;
 /**
  * HOW LONG THIS PROCESS PARKS BEFORE IT GIVES UP, and it is a DEFAULT and not a limit.
- *
- * Five minutes is right for a FOLDER WINDOW a reader opened and will close. It is wrong for the
- * DESKTOP, which `--desktop` makes this program, and the difference is not cosmetic: the event loop
- * breaks out of `for(;;)` at the ceiling, the process exits, and `reapPid` takes its window and its
- * surface with it. A reader who left the tab for five minutes came back to bare wallpaper — no
- * icons, no selection, no right-click menu, and NO ERROR ANYWHERE, because exiting at a declared
- * ceiling is this program working as designed.
- *
- * NO REGISTERED CHECK CAN SEE IT. The suite's longest check is about 93 s, so a 300 s ceiling is
- * past every one of them: the whole suite and its inversion stay green while the product loses its
- * desktop. That is why the ceiling is an ARGUMENT now — `src/bin/desktop.mjs:351` already defaults
- * to an hour AND takes `-c` for exactly this reason, and `www/shell.mjs` passes
- * `LIVE_CEILING_MS` to every long-lived program. A desktop is meant to outlive the reader.
  */
 const CEILING_MS = 300000;
 
@@ -509,37 +122,13 @@ const CEILING_MS = 300000;
 /* ONE ROW, IN CSS PIXELS — the unit a list view's metrics are reasoned about in, and the unit
  * every constant below shares. A surface coordinate is `S` times one of these and is produced
  * nowhere but `px`.
- *
- * The geometry is a list view's: a header row, then one row per entry, each with a small glyph, a
- * name, and the type right-aligned. */
+ */
 const ROW_H = 20;
 const ROW_GAP = 2;
 const PAD = 6;
 /**
  * THE ADDRESS STRIP, CSS px — the breadcrumb, the search field and the view button (R28, R31,
  * R27).
- *
- * IT IS BELOW THE COLUMN HEADER AND NOT ABOVE IT, AND THAT IS A DELIBERATE DEPARTURE FROM WINDOWS
- * 7, RECORDED HERE BECAUSE THIS IS WHERE A READER MEETS IT. Explorer's order is address bar, then
- * column headers, then list. This program's is column headers, then address strip, then list. The
- * reason is a reading in a file this slice does not own: `www/m19.html`'s `caretOf` finds the sort
- * wedge by filtering the batch for fills with `op.a1 <= px(4)` — "the top four CSS pixels of the
- * client area, where nothing else in the header is" — so an address strip ABOVE the header pushes
- * the wedge out of that window and turns three of `www/m19.html`'s clauses red over a program drawing it
- * correctly. MEASURED: with the strip on top, `--only m19` reported `caret: None` on all three.
- *
- * THE ONE-LINE CHANGE THAT WOULD LET IT MOVE is `caretOf`'s y window, from `[0, px(4)]` to
- * `[px(FILES_METRICS.CRUMB_TOP), px(FILES_METRICS.CRUMB_TOP + 4)]` — which is why `CRUMB_TOP` is
- * exported. Until then the strip is where it is and the order is wrong rather than the wedge.
- *
- * `CRUMB_H < HEAD_H` IS AN INVARIANT EITHER WAY AND IT IS LOAD-BEARING OUTSIDE THIS PROCESS. The
- * one point anything outside this program uses to mean "above the viewport" is
- * `FILES_METRICS.VIEW_TOP / 2`, and three proof pages aim real input at it — `www/m18.html`'s
- * `pointAtHeader`, `www/m19.html`'s column press, `www/m20.html`'s `pointOnHeader`. With the
- * COLUMN band first, that point is in it exactly when `VIEW_TOP / 2 < HEAD_H`, which reduces to
- * `CRUMB_H < HEAD_H`; the margin is `(HEAD_H - CRUMB_H) / 2`, three CSS px today, and
- * `HEAD_H = 22` would have left none. `HEADER_MID` and `CRUMB_MID` are exported so a driver names
- * a band instead of halving `VIEW_TOP`.
  */
 let CRUMB_H = 22;
 /** How far inside the address strip a segment's text sits, and the gap between two segments. */
@@ -548,21 +137,6 @@ const CRUMB_PAD = 4;
  * THE WIDTH OF ONE MONOSPACED CHARACTER AS A FRACTION OF THE FONT SIZE — and it is a MEASUREMENT,
  * which is what makes the breadcrumb's hit rectangles honest (PRD A8: "segment hit rectangles need
  * measured widths").
- *
- * THE MONO ADVANCE IS EXACTLY LINEAR IN THE SIZE AND THE PROPORTIONAL ONE IS NOT. Over the eleven
- * sizes `TEXT_SIZES` declares, `ADVANCES.adv.mono`'s advance divided by its size is 0.602050 to
- * 0.602055 — a spread of 5e-6 — while `ADVANCES.adv.ui`'s runs from 0.68555 at 10 px to 0.64160 at
- * 22 px, a 6.4% spread (read out of `src/kernel/advance.mjs` with
- * `node -e "import('./src/kernel/advance.mjs')…"`). THAT IS WHY THE SEGMENTS ARE MONOSPACED: a
- * width derived from a PROPORTIONAL advance moves with the display's ratio, because the table is
- * indexed in SURFACE px and a 12 CSS px run is 24 surface px at dpr 2 — which is the ratio-shaped
- * defect this file's header refuses to take on for a column, and refuses for the right reason. A
- * MONO width does not move, so it can be a CSS-px constant.
- *
- * 0.603 AND NOT 0.60205, because this is an UPPER bound: the box bounds the run (`DLT_ELLIPSIS`),
- * so slack leaves a glyph short of its edge and a deficit would let the renderer cut a name the box
- * claimed to hold. The cross-engine worst disagreement in that table is 0.0208 px for anything but
- * the space, so three thousandths is ample for Firefox too.
  */
 const MONO_ADVANCE_PER_PX = 0.603;
 /** THE SEARCH FIELD'S WIDTH, CSS px, at the right of the address strip — Explorer's own place for
@@ -575,9 +149,7 @@ const SEARCH_W = 132;
  *  not a C0 letter), so a reader with no wheel would have no route at all. */
 const VIEWBTN_W = 26;
 /** The column header, and it is still the TOP band of the client area.
- *
- *  IT IS 28 AND NOT 22, which is two things at once: a 28 px header is what Windows 7's own
- *  column header is, and it is what gives `CRUMB_H < HEAD_H` its margin (see `CRUMB_H`). */
+ */
 let HEAD_H = 28;
 /** WHERE THE ADDRESS STRIP STARTS, CSS px — below the column header. Exported, because it is the
  *  offset `www/m19.html`'s `caretOf` would need to move the strip above the header (see
@@ -585,22 +157,12 @@ let HEAD_H = 28;
 let CRUMB_TOP = HEAD_H;
 /**
  * THE PAPER LEFT BETWEEN THE STRIP'S PLATE AND THE VIEWPORT'S TOP EDGE, CSS px.
- *
- * THE VIEWPORT'S EDGE HAS TO BE PAPER AND NOT THE PLATE. A row scrolled half under the header is
- * CUT by the `DL_CLIP`, and what makes that cut visible is the colour on the other side of it: a
- * dark plate butted against the clip would hide the cut, so a reader could not tell a row the clip
- * removed from a row that is not there. `www/m17.html` reads exactly that pixel — one surface row
- * above the clip — and asserts it is the batch's own `DL_CLEAR` colour, which is the same fact
- * stated as a check.
  */
 const CRUMB_SKIRT = 2;
 /** THE STATUS STRIP, CSS px: the bottom line of the client area, below the viewport, carrying the
  *  position statement and the selection count. It is Windows 7's status bar, and it exists because
  *  a header holding four column labels has no room left for a sentence.
- *
- *  IT IS DRAWN BEFORE THE `DL_CLIP`, with the header, and that is load-bearing rather than tidy: a
- *  clip bounds the VIEWPORT, this sits below it, and a canvas clip only ever intersects — so a
- *  footer drawn after the clip would be cut away entirely. */
+ */
 let FOOT_H = 20;
 /** The glyph box at the left of a row: a folder or a page, drawn out of rectangles. */
 const GLYPH_W = 16;
@@ -627,10 +189,7 @@ const ROW_STRIDE = ROW_H + ROW_GAP;
  *  first row at `VIEW_TOP + PAD`, so a row scrolled under the header is cut here and the rule and
  *  its padding stay visible. It is the clip's edge and not a row's, which is why it is its own
  *  constant.
- *
- *  IT IS NOT `HEAD_H`. The address strip sits above the column band, so the viewport starts below
- *  BOTH, and `rowTop` reads this and not `HEAD_H`. Conflating the two costs fourteen of
- *  `www/m18.html`'s clauses. */
+ */
 let VIEW_TOP = CRUMB_H + HEAD_H;
 
 /**
@@ -652,9 +211,6 @@ let CRUMB_MID = CRUMB_TOP + CRUMB_H / 2;
  * and a status footer are a WINDOW's furniture and a desktop is not in a window — and the cost of
  * drawing them anyway is not cosmetic: `CRUMB_H + HEAD_H` at the top and `FOOT_H` at the bottom
  * take **76 of 760 px, which is one whole icon row (8 -> 7)** on a 1280x760 grid (constraint 323).
- *
- * `VIEW_TOP` IS DERIVED AND NEVER WRITTEN, here as everywhere: it is what sits above the viewport,
- * so it is the sum of the two bands that do.
  */
 const chromeFor = (desktop) => {
   const crumb = desktop ? 0 : 22;
@@ -672,19 +228,6 @@ const chromeFor = (desktop) => {
 
 /**
  * Suppress the chrome for this PROCESS, once, before any geometry is computed.
- *
- * A PROCESS-GLOBAL DEFAULT AND NEVER AN ARGUMENT, which constraint 323 requires rather than
- * prefers: `VIEW_TOP` is read from across the repository
- * (`grep -rn VIEW_TOP --exclude-dir=.git . | wc -l` is the count, deliberately not written here),
- * so threading a role through them would be that many call sites each able to disagree with the
- * others about where the viewport starts. The bindings above are `let` for exactly this one
- * assignment and nothing else reassigns them.
- *
- * `FILES_METRICS` CANNOT FOLLOW AND MUST NOT PRETEND TO. It is frozen at module load, so its
- * `VIEW_TOP`/`HEAD_H`/`FOOT_H` are the FOLDER numbers — which is what every page-side driver that
- * aims real input through it is aiming at (`grep -rln FILES_METRICS www bench scripts`). A driver
- * aiming at a DESKTOP window asks `FILES_METRICS.chromeFor(true)`; the frozen fields and that
- * function are one definition, because the fields are assigned from it.
  */
 const useDesktopChrome = () => {
   const c = chromeFor(true);
@@ -700,20 +243,6 @@ const useDesktopChrome = () => {
 /**
  * THE BREADCRUMB'S SEGMENTS for `path`, inside an address strip `wCss` wide — `{ label, path, x, w }`
  * per segment, in order, left to right, with the ROOT first.
- *
- * ONE DEFINITION, READ BY THE DRAWING AND BY THE HIT TEST, which is `rowTop`'s rule again and here
- * it is what makes "clicking a segment goes there" true rather than approximately true: the
- * rectangle a press is tested against is the rectangle the label was bounded by, so a short name in
- * a wide box still lands on its own segment.
- *
- * THE WIDTH IS `MONO_ADVANCE_PER_PX` AND NOT A MEASUREMENT OF THE DRAWN GLYPHS. A program cannot
- * measure a string; what it can do is bound one, and a box that bounds its own run can be wider
- * than the glyphs but never narrower. See `MONO_ADVANCE_PER_PX` for why a mono width is the one
- * kind that does not move with the display's ratio.
- *
- * THE SEGMENTS ARE DROPPED FROM THE LEFT WHEN THEY DO NOT FIT, which is what Explorer does: the
- * directory a reader is IN is the one they most need to see, and a trail cut at the right end would
- * hide it. The first surviving segment is marked `elided` so the drawing can say so.
  */
 const crumbSegments = (path, wCss) => {
   const trimmed = dirKey(path);
@@ -745,11 +274,6 @@ const crumbSegments = (path, wCss) => {
 /**
  * WHAT A CSS-PX POINT IN THE ADDRESS STRIP IS AIMED AT: `{ kind, index }`, where `kind` is
  * `"segment"`, `"search"`, `"view"` or `"empty"` and `index` is the segment's.
- *
- * `"empty"` IS A REAL ANSWER AND NOT A MISS, because R28's second half is that a click in the empty
- * strip turns the trail into an editable path. The order of the tests is the order the strip is
- * drawn in from the right, so a segment can never sit under the search field: the segments are laid
- * out inside `wCss - SEARCH_W - VIEWBTN_W` and the two controls own the remainder outright.
  */
 const crumbHit = (xCss, path, wCss) => {
   if (xCss >= wCss - VIEWBTN_W) return { kind: "view", index: -1 };
@@ -759,20 +283,8 @@ const crumbHit = (xCss, path, wCss) => {
   return at < 0 ? { kind: "empty", index: -1 } : { kind: "segment", index: at };
 };
 
-/* ---- SEARCH, AND EXACTLY WHAT IT LOOKS AT ------------------------------------------- */
-
 /**
  * WHETHER `name` MATCHES `query` — a CASE-FOLDED SUBSTRING, and nothing cleverer.
- *
- * NOT A GLOB AND NOT A REGULAR EXPRESSION, and that is a decision rather than an omission: a reader
- * typing into a box expects every keystroke to narrow what they are looking at, and an incomplete
- * glob (`*.tx`) matches nothing while an incomplete substring matches more. A regular expression
- * built from a reader's typing is also a way to spend unbounded time on a 40-character directory
- * name, which is a cost nothing here could bound.
- *
- * `toLowerCase` AND NOT A LOCALE FOLD. `toLocaleLowerCase` answers differently per host locale,
- * which would make the same query match different files on two machines — and a filter nobody can
- * predict is a filter a check cannot assert.
  */
 const searchMatch = (name, query) =>
   query === "" || String(name).toLowerCase().includes(query.toLowerCase());
@@ -780,11 +292,6 @@ const searchMatch = (name, query) =>
 /**
  * HOW DEEP A SEARCH WALK MAY GO, and HOW MANY ENTRIES IT MAY READ. Both are hard refusals with the
  * figure named, never a silent stop.
- *
- * 64 IS THE DEPTH `src/bin/rm.mjs` AND `src/bin/cp.mjs` ALREADY USE, each with its own copy of the
- * number (PRD R31 records both). This is a THIRD copy and it should not be: the PRD's answer is a
- * shared bounded walk in `src/libos/std.mjs`, which is not this slice's file — reported rather than
- * made.
  *
  * THE ENTRY CEILING IS WHAT MAKES THE WALK FINITE IN PRACTICE. Depth alone bounds nothing useful: a
  * tree 3 deep and 10,000 wide is inside every depth limit and is 10,000 `readdir` entries plus one
@@ -796,25 +303,12 @@ const SEARCH_MAX_ENTRIES = 20000;
 /**
  * How many entries one chunk of the walk reads before it returns to the event loop. R31 requires
  * the walk be chunked "so the window keeps servicing input", and this is the grain.
- *
- * THE GRAIN IS A DIRECTORY AND NOT AN ENTRY, which this number states rather than enforces: the
- * budget is checked between directories, so a chunk reads AT LEAST one whole directory and stops
- * once it has seen this many entries. A single directory of ten thousand entries is therefore one
- * chunk. The alternative — stopping mid-directory — needs a resume point inside a `readdir`, and
- * `std.listDir` returns a whole listing; a walker that re-read the directory to resume would pay
- * for it twice and could see it change between the two reads.
  */
 const SEARCH_CHUNK = 256;
 
 /** The y of a row's top, CSS px, measured inside the client area and MINUS THE SCROLL OFFSET.
  *  `scroll` defaults to 0, the unscrolled layout.
- *
- *  THE TERM IS `VIEW_TOP` AND NOT `HEAD_H`. `VIEW_TOP` is the top of the clipped viewport and the
- *  first row sits `PAD` below it; `HEAD_H` is only the COLUMN BAND'S height, so with the address
- *  strip above it the two differ by `CRUMB_H`. `HEAD_H` here puts the rows 22 CSS px above the
- *  viewport that bounds them, `inViewport` then rejects a press aimed at `rowMid`, and a driven
- *  double-click reaches no row at all — measured as `dblclicks: 0` and `relists: 0` across fourteen
- *  of `www/m18.html`'s clauses. */
+ */
 const rowTop = (i, scroll = 0) => VIEW_TOP + PAD + i * ROW_STRIDE - scroll;
 /** The middle of a row, CSS px: where a driver outside the process aims. */
 const rowMid = (i, scroll = 0) => rowTop(i, scroll) + ROW_H / 2;
@@ -823,9 +317,6 @@ const rowMid = (i, scroll = 0) => rowTop(i, scroll) + ROW_H / 2;
  * The row index a CSS-px `y` falls in at scroll offset `scroll`, or `-1` for the header, a gap
  * between two rows, or anything above the list. THE DECLARED INVERSE OF `rowTop`, which is what
  * makes a press land on the row a reader sees.
- *
- * IT IS NOT BOUNDED BY THE ROW COUNT OR BY THE VIEWPORT, because both are live and this object is
- * frozen. The caller bounds it; see `rowUnder` in `run`.
  */
 const rowAt = (yCss, scroll = 0) => {
   const i = Math.floor((yCss - rowTop(0, scroll)) / ROW_STRIDE);
@@ -854,15 +345,6 @@ const focusBox = (i, scroll = 0, wCss = 0) => ({
  * THE CLIPPED VIEWPORT, CSS px, inside a client area `wCss` x `hCss`. One rectangle, read in three
  * places — the `DL_CLIP` op, the hit test's bound, and whatever outside the process wants to aim
  * inside it — so a driver cannot pick a point the program would clip away.
- *
- * ITS BOTTOM KEEPS `PAD`, which is what makes the bottom edge a VIEWPORT edge rather than the
- * canvas's: a row cut there was cut by this rectangle, and a check reading the pixels can tell the
- * two apart. `scrollMax` is derived from the same `PAD`, so the last row's bottom lands exactly on
- * it at full scroll.
- *
- * AND `FOOT_H` BELOW THAT, because the status strip is part of the client area and not part of
- * the list. Every one of the four functions below carries the same term, which is what keeps
- * `rowsThatFit` and `clientHeightFor` declared inverses and `scrollMax(n, clientHeightFor(n))` zero.
  */
 const viewBox = (wCss, hCss) => ({
   x: 0, y: VIEW_TOP, w: Math.max(0, wCss), h: Math.max(0, hCss - VIEW_TOP - PAD - FOOT_H),
@@ -891,10 +373,6 @@ const clientHeightFor = (n) => VIEW_TOP + PAD * 2 + FOOT_H + n * ROW_STRIDE - RO
  * A RUBBER BAND AS A RECTANGLE, CSS px, from the two corners it was dragged between. The corners
  * are in CONTENT coordinates — `y` measured down the whole list rather than down the window —
  * which is what lets a band keep hold of the rows it was drawn over while the list scrolls.
- *
- * NORMALISED, because a band is dragged in all four directions and a negative width is a rectangle
- * nothing intersects. ONE definition, read by the drawing, by the hit test and by a driver outside
- * the process, so a reader cannot see a band over a row it did not select.
  */
 const bandBox = (band) => ({
   x: Math.min(band.x0, band.x1),
@@ -907,15 +385,6 @@ const bandBox = (band) => ({
  * THE ROWS A BAND TOUCHES, BY INTERSECTION — not by containment, which is the rule every file
  * manager uses: a band drawn across the middle of a list selects the rows it crosses rather than
  * only the ones it swallowed whole.
- *
- * A ROW'S RECTANGLE IS THE ONE `paint` FILLS, in content coordinates: `rowTop(i)` with no offset,
- * `PAD` to `wCss - PAD` across. A zero-width or zero-height band touches nothing, which is a press
- * that never moved — and is why a click on empty space clears the selection rather than selecting
- * whatever row the degenerate rectangle happens to graze.
- *
- * PURE, AND EXPORTED FOR `rowTop`'S REASON: a driver that wanted to assert which rows a band took
- * would otherwise restate the intersection, and an off-by-one in a restated edge is a check that
- * passes for the wrong set.
  */
 const bandRows = (band, n, wCss) => {
   const r = bandBox(band);
@@ -934,8 +403,6 @@ const bandRows = (band, n, wCss) => {
 /** A CSS-px length as a surface coordinate, rounded: `encodeDrawOp` truncates (`a0: op.a0 | 0`),
  *  and a truncated edge is a half-pixel seam at a fractional ratio. */
 const toSurface = (vCss, scale) => Math.round(vCss * scale);
-
-/* ---- THE SEVEN VIEW MODES, AS DATA -------------------------------------------------- */
 
 /**
  * THREE FLOWS AND NOT SEVEN LAYOUTS. Windows 7 ships seven view modes on a continuum, and the thing
@@ -967,12 +434,6 @@ const VIEW_DESKTOP = "desktop";
 
 /**
  * THE MODIFIERS THAT TOGGLE ONE ROW INTO A SELECTION, as one mask.
- *
- * TWO BITS BECAUSE TWO PLATFORMS. Ctrl is the modifier everywhere; on macOS a Ctrl+click IS the
- * secondary click, so a reader there presses Command and `src/wm/winhost.mjs` sets `WMOD_META`.
- *
- * IT IS THE SELECTION'S MASK AND NOT A GENERAL "ACCELERATOR" ONE. `effectFor`'s COPY modifier and
- * the Ctrl+wheel view slider stay Ctrl-only: Command means neither of those in any file manager.
  */
 const MULTI_SELECT_MODS = WMOD_CTRL | WMOD_META;
 
@@ -987,23 +448,6 @@ const LABEL_H = 16;
  * THE SEVEN MODES. One row each: what it is called, how it flows, how big its icon is, how wide its
  * cell is, whether a picture is drawn in it, how many label lines it has, and whether the label sits
  * BELOW the icon or beside it.
- *
- * THE ORDER IS THE SLIDER'S, largest first, which is Windows' own order in the View menu and the
- * direction Ctrl+wheel steps: a wheel AWAY from the reader makes the icons bigger. Adding a mode is
- * adding a row here and nothing else (CLAUDE.md: adding the next case should be adding data).
- *
- * SO MEMBERSHIP OF THIS ARRAY IS WHAT MAKES A MODE OFFERABLE, and `DESKTOP_VIEW` below is outside it
- * for exactly that reason (D43's amendment): it is reachable by id and the slider never reaches it.
- * A row added here is offered to every folder window.
- *
- * `thumbs` IS R26'S SCOPE AND NOT A PREFERENCE. The PRD says "thumbnails at Medium icons and
- * larger", which is Windows' own rule: Details, Small icons and List show the TYPE ICON, because a
- * 16 CSS px picture of a photograph is less informative than the icon that says what it is. It is
- * also what keeps a `files` window in the default mode holding no data object at all, which matters
- * beyond the look — see `fillThumbs`.
- *
- * `cellW` IS DECLARED AND `cellH` IS DERIVED (`cellHOf`), because the height is a function of the
- * icon and the label lines while the width is a judgement about how much room a name needs.
  */
 const VIEWS = Object.freeze([
   Object.freeze({ id: VIEW_XLARGE, label: "Extra large icons", flow: FLOW_GRID,
@@ -1024,36 +468,6 @@ const VIEWS = Object.freeze([
 
 /**
  * THE EIGHTH ROW, AND IT IS DELIBERATELY NOT IN `VIEWS` (D43's amendment, 2026-12-03).
- *
- * `VIEWS` IS THE SLIDER. Its declared order IS what Ctrl+wheel steps through and what the View menu
- * lists, so a desktop row inside it would offer every folder window a mode that means nothing there
- * — and the honest way to keep that property is for the array not to contain the row, rather than
- * for each reader to filter it out. `VIEW_BY_ID` below is `VIEWS` PLUS this one, so `--view desktop`
- * resolves and the slider never reaches it.
- *
- * WHY THIS COMBINATION EXISTS AND NO `VIEWS` ROW HAS IT: the desktop fills DOWN a column, which is
- * `FLOW_COLUMNS`' order and the List's, with a 48 px icon and the label BELOW it — and `List` is the
- * only `FLOW_COLUMNS` row, with a 16 px glyph and the label beside. `flow` and `below` are
- * orthogonal in this file (`cellHOf` reads `below`; every `FLOW_COLUMNS` branch is lane/run
- * transposition and reads it nowhere), so the pairing is data the geometry already supports.
- *
- * `cellH` IS NOT DECLARED HERE EITHER, which costs the desktop 2 px of vertical pitch and is the
- * price of one grid. `cellW: 80` makes the horizontal pitch `80 + CELL_GAP` = 86, which is
- * `src/wm/aero.mjs`'s `ICON_CELL_W` exactly; the vertical comes out `48 + 2 * LABEL_H + CELL_GAP` =
- * 86 against `ICON_CELL_H`'s 88, and the derivation cannot reach 88 at any line count
- * (1 -> 70, 2 -> 86, 3 -> 102). Declaring a `cellH` to buy those two pixels would reintroduce the
- * second definition D43 exists to remove.
- *
- * `thumbs: false` IS THE SPEC'S SILENCE WRITTEN DOWN. D43's amendment names five fields and not
- * this one, and an absent field is falsy — `thumbCellCss` is `view.thumbs ? view.icon : 0` — so
- * declaring it changes no behaviour and only stops this being the one row in the file a reader has
- * to infer a field for.
- *
- * `fills: true` IS THE ONE FIELD NO `VIEWS` ROW CARRIES, and it is the difference between a window
- * that shows a directory and a window that IS the surface a reader arranges on. A folder's grid
- * stops where its LISTING stops, because everything past that is scrolled-to space; a desktop has
- * no space past its own edges, so the cells a drop may reach are the cells that FIT. `gridOf`
- * carries the measurement of what omitting it cost — fifteen of sixteen columns.
  */
 const DESKTOP_VIEW = Object.freeze({
   id: VIEW_DESKTOP, label: "Desktop", flow: FLOW_COLUMNS,
@@ -1063,12 +477,6 @@ const DESKTOP_VIEW = Object.freeze({
 /**
  * id -> row. A mode named by argv or by a remembered folder is looked up here and an unknown one
  * is refused by name rather than silently defaulted.
- *
- * `Object.create(null)` AND NOT `Object.fromEntries`, which is a fix and not a style. A plain
- * object inherits `Object.prototype`, so `VIEW_BY_ID["toString"]` is a FUNCTION — truthy — and
- * `--view toString` passed the usage guard, became `view`, and gave `cellHOf` a row with no `flow`
- * and no `icon`: a NaN geometry and a window that draws nothing, from an argument the guard was
- * written to refuse by name. A prototype-less map has no key but the eight.
  */
 const VIEW_BY_ID = Object.freeze(Object.assign(Object.create(null),
   Object.fromEntries([...VIEWS, DESKTOP_VIEW].map((v) => [v.id, v]))));
@@ -1080,11 +488,6 @@ const VIEW_DEFAULT = VIEW_DETAILS;
 
 /**
  * ONE CELL'S HEIGHT, CSS px, DERIVED from the icon and the label.
- *
- * `below` STACKS AND BESIDE DOES NOT: a label under an icon adds its lines to the icon's height,
- * while a label beside one shares it — so a Tiles cell is as tall as the taller of its two halves
- * and a Large icons cell is the sum. The `rows` flow has no cell of its own: `ROW_H` is its height
- * and `ROW_STRIDE` its pitch, which is the one geometry the Details view has always had.
  */
 const cellHOf = (view) => (view.flow === FLOW_ROWS ? ROW_H
   : (view.below ? view.icon + view.lines * LABEL_H
@@ -1096,15 +499,6 @@ const cellHOf = (view) => (view.flow === FLOW_ROWS ? ROW_H
 
 /**
  * HOW MANY CELLS FIT ALONG THE FIXED AXIS, and the pitch on both — for `view` in a viewport `box`.
- *
- * `lanes` IS COLUMNS FOR A GRID AND ROWS FOR THE LIST, which is what makes one function answer for
- * both flows: a lane is the run of cells that fills before the layout wraps. At least one, because
- * a window narrower than one cell still owes a reader that cell rather than nothing — the canvas
- * cuts it, which is what Explorer does.
- *
- * THE `rows` FLOW HAS ONE LANE AND ITS PITCH IS `ROW_STRIDE`. Everything below it then falls out of
- * the same arithmetic the Details view already used, which is why `itemBox` and `itemAtPoint` can
- * delegate to `rowTop` and `rowAt` instead of agreeing with them.
  */
 const lanesOf = (view, box) => {
   if (view.flow === FLOW_ROWS) {
@@ -1127,10 +521,6 @@ const axisOf = (view) => (view.flow === FLOW_COLUMNS ? "x" : "y");
 /**
  * WHERE ITEM `i` SITS, CSS px, with `scroll` taken off the mode's own axis — the ONE definition,
  * read by the drawing, by the hit test, by the band and by anything outside the process.
- *
- * THE `rows` FLOW IS `rowTop` AND NOT A COPY OF IT. That is the whole reason this function has a
- * branch rather than a formula: the Details layout is exported, three proof pages aim at it, and a
- * second spelling of `VIEW_TOP + PAD + i * ROW_STRIDE` is how the two come to disagree by a pixel.
  */
 const itemBox = (view, i, scroll, wCss, hCss) => {
   if (view.flow === FLOW_ROWS) {
@@ -1155,10 +545,6 @@ const itemBox = (view, i, scroll, wCss, hCss) => {
 /**
  * THE ITEM UNDER A CSS-PX POINT, or `-1` — THE DECLARED INVERSE OF `itemBox`, which is what makes a
  * press land on the cell a reader is looking at.
- *
- * UNBOUNDED BY THE ITEM COUNT, like `rowAt`, because the count is live and this is a pure function;
- * the caller bounds it (`rowUnder` in `run`). THE GUTTER BELONGS TO NEITHER CELL, for `rowAt`'s own
- * reason: a press in the gap selects nothing rather than a neighbour by rounding.
  */
 const itemAtPoint = (view, xCss, yCss, scroll, wCss, hCss) => {
   if (view.flow === FLOW_ROWS) return rowAt(yCss, scroll);
@@ -1179,27 +565,13 @@ const itemAtPoint = (view, xCss, yCss, scroll, wCss, hCss) => {
   return run * lanes + lane;
 };
 
-/* ---- AN ARRANGEMENT — THE CELL A READER PUT AN ITEM ON ------------------------------- */
-
 /**
  * HOW MANY CELLS FIT ACROSS THE FLOW, for a window of this size — `lanesOf` without the pitches.
- *
- * It exists because every function below needs the lane count and none of them needs the two
- * pitches, and a second `lanesOf(view, viewBox(w, h)).lanes` at each site is the arithmetic this
- * file keeps in one place everywhere else.
  */
 const lanesIn = (view, wCss, hCss) => lanesOf(view, viewBox(wCss, hCss)).lanes;
 
 /**
  * HOW MANY RUNS FIT ACROSS THE OTHER AXIS — `lanesIn` with the two axes swapped.
- *
- * `lanesOf` divides the flow's own axis by its own pitch; this divides the CROSS axis by the cross
- * pitch, which for `FLOW_COLUMNS` is the width over `pitchW` and for `FLOW_GRID` the viewport's
- * height over `pitchH`. The `- PAD * 2 + CELL_GAP` is `lanesOf`'s own term and not a second rule:
- * the last cell in a run needs no gutter after it.
- *
- * `rows` HAS NO SECOND AXIS, so it answers one run — the same shape `cellAtPoint` answers `null`
- * for and `arrangeable()` refuses.
  */
 const runsIn = (view, wCss, hCss) => {
   if (view.flow === FLOW_ROWS) return 1;
@@ -1212,32 +584,6 @@ const runsIn = (view, wCss, hCss) => {
 
 /**
  * THE GRID AN ARRANGEMENT MAY USE: the lanes a window has, and every run a DROP CAN REACH.
- *
- * THE RUN BOUND IS `ceil(n / lanes)` AND THAT IS THE WHOLE REASON AN ARRANGED FOLDER STAYS
- * REACHABLE. Bounding the grid by the VIEWPORT puts an icon past the last cell at an x inside an
- * `overflow: hidden` view — drawn nowhere and clickable nowhere
- * (measured: item 128 at x=1384 in a 1280 px box). Bounding by the listing instead makes an
- * arrangement a PERMUTATION of the auto-layout's own cells, so `contentLength` and `scrollMaxFor`
- * answer for an arranged view without being told about it, and no cell is outside what the scroll
- * can reach.
- *
- * AND THAT BOUND ALONE TOOK 15 OF A DESKTOP'S 16 COLUMNS AWAY, WHICH IS WHY `fills` EXISTS. A view
- * that FILLS its window has no content past the viewport to scroll to, so the listing's own run
- * count is not what a drop can reach — it is the only thing a drop is ALLOWED to reach, and on a
- * four-icon desktop that is one column of a sixteen-column wallpaper. MEASURED on the bare URL at
- * 1400x980 / dpr 2 before this term existed: `gridOf(desktop, 4, 1400, 913)` answered
- * `{lanes: 11, runs: 1}`, `cellAtPoint` at the release point 630,502 answered `{lane: 5, run: 0}`,
- * and a drag of `Programs` released there landed in `{lane: 6, run: 0}` — the pointer's row of the
- * FIRST column, 45% of the desktop away from where it was dropped. A reader reported it as "i can't
- * really move files in the desktop in grid like manner", and it had nothing to do with the two
- * arrangement paths: `Home`, which publishes no data object, was clamped into the same column.
- *
- * THE MAXIMUM AND NOT THE FITTED COUNT, because `lanes * runs >= n` is what `arrangeCells` and
- * `nearestFreeCell` both rest on — a desktop holding more icons than fit on screen still owes every
- * one of them a cell. So the bound is "on screen, or reachable by the scroll", and the two arms are
- * the two ways a cell can be reached.
- *
- * At least one run, because an empty listing still has a grid a drop can be quantized into.
  */
 const gridOf = (view, n, wCss, hCss) => {
   const lanes = lanesIn(view, wCss, hCss);
@@ -1251,11 +597,6 @@ const cellKey = (cell) => `${cell.lane},${cell.run}`;
 
 /**
  * A CELL AND ITS AUTO-LAYOUT SLOT, in both directions — DECLARED INVERSES.
- *
- * `itemBox` lays item `i` out at `lane = i % lanes, run = floor(i / lanes)`, so a cell IS a slot
- * number in disguise and this is that identity written down once. It is what lets `cellBox` be
- * `itemBox` rather than a second spelling of it: an arranged cell is on exactly the pixels the
- * auto-layout would have used for the item that sits there.
  */
 const slotOfCell = (cell, lanes) => cell.run * lanes + cell.lane;
 const cellOfSlot = (slot, lanes) => ({ lane: slot % lanes, run: Math.floor(slot / lanes) });
@@ -1267,10 +608,6 @@ const cellBox = (view, cell, scroll, wCss, hCss) =>
 
 /**
  * WHERE AN ARRANGEMENT ENTRY IS, CSS px — a CELL, or the raw point `--arrange-loose` stored.
- *
- * A LOOSE ENTRY HOLDS CONTENT COORDINATES and the offset comes off the mode's own axis, the same
- * division `bandCorner` makes: a pixel held in window coordinates would slide across the content
- * as soon as the list scrolled.
  */
 const boxOfCell = (view, cell, scroll, wCss, hCss) => {
   if (!cell.loose) return cellBox(view, cell, scroll, wCss, hCss);
@@ -1285,18 +622,6 @@ const boxOfCell = (view, cell, scroll, wCss, hCss) => {
 
 /**
  * THE CELL A DROP ASKED FOR — ROUNDED and CLAMPED, so every point in the window answers one.
- *
- * IT IS NOT `itemAtPoint`'S INVERSE AND MUST NOT BE CONFUSED WITH IT. `itemAtPoint` is a HIT TEST:
- * it floors, and a press in a gutter must select nothing (`-1`). This is a QUANTIZER: a drop has
- * already happened and owes an answer for every pixel, so a point past a cell's midpoint takes the
- * next cell — which is what makes a short nudge read as "it snapped back" rather than as a move
- * that half happened — and a point outside the grid is clamped into it rather than refused.
- * A HIT TEST MUST NOT BE SUBSTITUTED FOR IT, and the gap is measured: the two answer differently
- * on 4,061 of 19,947 sampled points (`git show 21ccf39:bench/m25-grid/probe.mjs`), which is this
- * distinction as a number.
- *
- * `null` IN THE `rows` FLOW, because Details has no cell to arrange: one item per line is the
- * layout, and a caller that quantized a row into a lane would be inventing a grid.
  */
 const cellAtPoint = (view, xCss, yCss, scroll, wCss, hCss, n) => {
   if (view.flow === FLOW_ROWS) return null;
@@ -1316,19 +641,6 @@ const cellAtPoint = (view, xCss, yCss, scroll, wCss, hCss, n) => {
 
 /**
  * THE NEAREST FREE CELL TO THE ONE A DROP ASKED FOR, by Euclidean distance over `lane`/`run`.
- *
- * TWO ITEMS MUST NOT SHARE A SQUARE: a drop that silently overlapped would hide an item the
- * keyboard can still reach, and the label underneath would be unreadable. `taken` is a set of
- * `cellKey`s.
- *
- * DETERMINISTIC, AND THE TIE-BREAK IS THE LOWER SLOT — the earlier cell in the flow's own fill
- * order, which `slotOfCell` already defines. A check asserts WHICH cell a given drop takes, and
- * "whichever the scan found first" is not a rule.
- *
- * A FULL GRID KEEPS THE ASKED-FOR CELL, because refusing the drop loses the gesture and there is no
- * free square to honour it with. That arm is a property of this function rather than a state the
- * drop gesture can reach: `gridOf` never sizes the grid below the listing, so `lanes * runs >= n`
- * and one cell is always free — the item being moved has just vacated its own.
  */
 const nearestFreeCell = (want, taken, grid) => {
   if (!taken.has(cellKey(want))) return want;
@@ -1345,25 +657,6 @@ const nearestFreeCell = (want, taken, grid) => {
 
 /**
  * THE WHOLE LAYOUT UNDER AN ARRANGEMENT: one cell per name, index-aligned with `names`.
- *
- * `held` IS KEYED BY NAME AND HOLDS A CELL, WHICH IS CONSTRAINT 284 AND THE RE-LIST RULE AT ONCE.
- * A pixel-held arrangement leaves icons sitting between cells and drifting on a resize; an
- * INDEX-keyed one is the defect `reread` avoids for the selection — a `mkdir` inserts a row above
- * every arranged item, and an index would move somebody else's icon.
- *
- * THE ARRANGED CELLS ARE RESERVED FIRST, IN LISTING ORDER, AND THE REST FALL INTO THE FREE SLOTS.
- * Without the reservation an arranged item and an auto-laid-out one are given the same square — two
- * items in one place and one label unreadable — which is the state snapping to a grid makes
- * reachable, since an un-snapped drop never landed exactly on a cell.
- *
- * A LANE OR RUN THE WINDOW NO LONGER HAS IS CLAMPED FOR THE DRAWING AND NOT IN `held`, so
- * narrowing the window and widening it again returns an item to the cell its reader chose. A
- * collision made by that clamp is resolved by `nearestFreeCell`, which is why a resize cannot
- * stack two items.
- *
- * EVERY CELL IT RETURNS IS INSIDE THE GRID AND DISTINCT: `lanes * runs >= names.length`, the
- * reserved cells are distinct by `nearestFreeCell`, and the fill never revisits a slot — so the
- * scan cannot run out of free slots before the names run out.
  */
 const arrangeCells = (view, names, held, wCss, hCss) => {
   const grid = gridOf(view, names.length, wCss, hCss);
@@ -1396,10 +689,6 @@ const arrangeCells = (view, names, held, wCss, hCss) => {
 
 /**
  * HOW FAR THE CONTENT RUNS ALONG THE SCROLL AXIS, CSS px, measured from the viewport's own edge.
- *
- * `PAD` AT THE NEAR END AND NONE AT THE FAR ONE, because the last cell's gutter is not content —
- * which is what makes `scrollMaxFor` put the last cell's edge exactly on the viewport's, the same
- * promise `scrollMax` already makes for a row.
  */
 const contentLength = (view, n, wCss, hCss) => {
   const box = viewBox(wCss, hCss);
@@ -1465,15 +754,6 @@ const focusInBox = (box) => ({
 
 /**
  * THE ITEMS A BAND TOUCHES in `view`, by intersection. `bandRows` IS CALLED for the `rows` flow.
- *
- * THE BAND'S CORNERS ARE CONTENT COORDINATES ON THE SCROLL AXIS and window coordinates on the
- * other, which is what lets a band keep hold of what it was drawn over while the list scrolls — so
- * the comparison is made against each cell AT OFFSET ZERO, which is what `itemBox(view, i, 0, …)`
- * is. A band compared against the scrolled boxes would select whatever slid under it.
- *
- * `cells` IS AN ARRANGEMENT and the comparison is then against the box the item was DRAWN in;
- * omitted, it is the auto-layout. A band that intersected the auto cells of an arranged view would
- * select the items sitting on the squares a reader's icons were moved OFF.
  */
 const bandItems = (view, band, n, wCss, hCss, cells = null) => {
   if (view.flow === FLOW_ROWS) return bandRows(band, n, wCss);
@@ -1495,41 +775,22 @@ const bandItems = (view, band, n, wCss, hCss, cells = null) => {
  * and the stdout legend all said it separately, and the format is what decides whether a row can
  * be DRAGGED — so a reader who was shown one word and refused for another would have no way to
  * tell which of the three was lying (constraint 294).
- *
- * The execute bit is the fallback and not a guess at a format: `/usr/bin` is 32 files no extension
- * rule covers, and a column that read `fmt?0` thirty-two times carried no information at all.
  */
 /** WHAT A CELL SAYS WHEN THE SYSTEM KNOWS NOTHING, and it is a MARK rather than a blank for a
  *  measured reason: `/usr` is a provider mount whose files publish no modification time, so a
  *  Date column over `/usr/bin` — which is what the desktop's own `files` window opens on — was
  *  twenty-five empty cells. An empty cell reads as a column that is broken; this reads as a column
  *  saying it does not know. `kindOf` already used the same mark for a type nothing names.
- *
- *  AN EMPTY CELL STILL MEANS SOMETHING, which is why both spellings exist: no call was PAID. A
- *  directory's Size is empty because its `st_size` is not the question, and every cell of a row
- *  under `--no-dir-stat` is empty because nothing was asked. */
+ */
 const UNKNOWN_CELL = "—";
 
 /**
  * THE TYPE CELL. `DIR`, a format's name, `PROG`, `LINK`, or the mark for a type nothing names.
- *
- * `LINK` SAYS WHAT THE ROW **IS** AND THE ICON SAYS WHERE IT **GOES**, and they are two
- * readings on purpose. The desktop's location shortcuts are symlinks now, and before this a row
- * with no extension read `UNKNOWN_CELL` — the owner's report of that slice named those cells. The
- * cell could instead have carried the TARGET's kind, which would have read `DIR` for all three and
- * left nothing anywhere saying the row is a link; a reader deleting one needs to know it is a link,
- * because deleting it does not delete the directory. So the column says `LINK` and `iconOf` draws
- * the target's picture, which is the pair Explorer makes with "Shortcut" plus an overlaid arrow.
- *
- * IT IS TESTED BEFORE `format`, because a symlink HAS no format: there are no bytes under one, only
- * a path, and `startDrag` refusing it by name follows from that rather than from a second rule.
  */
 const kindOf = (row) => (row.dir ? "DIR"
   : row.link ? "LINK"
     : row.format ? fmtName(row.format)
       : row.exec ? "PROG" : UNKNOWN_CELL);
-
-/* ---- THE FOUR COLUMNS, AS DATA ------------------------------------------------------- */
 
 /** The three fixed column widths, CSS px, each sized to the widest cell it has to hold: a
  *  16-character timestamp, `BITMAP`, and a six-digit kilobyte count. They are written here rather
@@ -1547,16 +808,6 @@ const NAME_MIN_W = 48;
  * THE DETAILS VIEW'S COLUMNS. One row per column: the key a sort and a cell are named by, the
  * header's label, and the fixed width — `0` meaning "take whatever is left". Adding a column is
  * adding a row here.
- *
- * EVERY COLUMN BUT THE NAME IS RIGHT-ALIGNED, and that is structural as well as a look. A
- * metadata column is read down its own edge; and the NAME is then the only LEFT-aligned run after
- * the `DL_CLIP`, which is how a driver outside the process names the rows with no coordinate and no
- * scale in the test (`www/m18.html`'s `rowRuns`). A second left-aligned cell would make every date
- * read as a row name.
- *
- * `mono` IS NOT DECORATION EITHER: a monospaced column of dates and sizes lines its digits up, and
- * a monospaced run is the one kind whose width a published advance table prices EXACTLY
- * (`advanceWidth` in src/abi.mjs, measured over 2,448 samples).
  */
 const COLUMNS = Object.freeze([
   Object.freeze({ key: "name", label: "Name", w: 0, mono: false }),
@@ -1573,11 +824,6 @@ const SORT_DEFAULT = Object.freeze({ key: "name", dir: 1 });
  * WHERE EVERY COLUMN IS, CSS px, inside a client area `wCss` wide — the ONE definition, read by
  * the header's labels, by every cell, by the sort's hit test and by anything outside the process
  * that wants to aim at a column.
- *
- * `x`/`right` BOUND THE COLUMN AND `textX` IS WHERE ITS RUN IS DRAWN, and the two differ in both
- * directions: the Name column's box starts at `PAD` because the glyph belongs to it while its text
- * starts at `NAME_X`, and a right-aligned column's text sits AT its right edge, which is what
- * `DLT_RIGHT` means.
  */
 const columnBoxes = (wCss) => {
   const edge = Math.max(0, wCss - PAD - TYPE_INSET);
@@ -1606,12 +852,6 @@ const columnAt = (xCss, wCss) => {
 /**
  * A MODIFICATION TIME AS A CELL, or `""` for a stamp of zero. `cellOf` is what turns that into the
  * UNKNOWN mark for a row that WAS statted, so this stays a pure format of a number.
- *
- * `YYYY-MM-DD HH:MM` IN LOCAL TIME, AND THE FORMAT IS DELIBERATELY NOT THE HOST'S. A locale
- * rendering is whatever the browser's `toLocaleString` decides, which no driver outside the process
- * can predict and no check can assert; this one is 16 characters wide whatever the date, which is
- * also what lets `DATE_W` be a constant. The sort reads the NUMBER and never this string, so the
- * ordering does not depend on the spelling.
  */
 const dateText = (mtimeMs) => {
   if (!(mtimeMs > 0)) return "";
@@ -1623,13 +863,6 @@ const dateText = (mtimeMs) => {
 
 /**
  * A SIZE AS A CELL — kilobytes, rounded UP, which is Explorer's own Size column.
- *
- * A DIRECTORY'S CELL IS EMPTY, and that is a statement rather than a gap: `st_size` on a directory
- * is the size of its entry table, which is not the question "how big is this folder" that a reader
- * asked. The DATE beside it is drawn, and the pair is what says the stat was paid.
- *
- * ROUNDED UP SO NO NON-EMPTY FILE READS AS `0 KB`: a one-byte file occupies a block, and `0 KB`
- * beside a name is the spelling of "empty". An empty file is `0 KB` and is the only thing that is.
  */
 const sizeText = (row) => {
   if (row.dir || !row.statted) return "";
@@ -1640,16 +873,8 @@ const sizeText = (row) => {
 /**
  * ONE CELL'S TEXT, and the ONE place a column's key becomes a string. `paint` draws what this
  * returns and `account.rows` reports it, so what a check reads is what a reader saw.
- *
- * THE DATE IS WHERE "NOT ASKED" AND "ASKED AND UNKNOWN" PART. A row whose `lstat` was never paid
- * has an empty cell; a row that was statted and came back with a zero stamp gets the UNKNOWN mark.
- * Collapsing the two would make `--no-dir-stat` turn nothing on a provider mount, and a control
- * that turns nothing verifies nothing.
  */
 const cellOf = (row, key) => {
-  /* THE NAME CELL IS THE LABEL AND NOT THE FILENAME, which for every row but a shortcut is the
-   * same string. `makeRow` is the one place they part: a `.desktop` file's cell is its `Name`. The
-   * row's `name` is still what a rename, a delete and an arrangement key read. */
   if (key === "name") return row.label;
   if (key === "type") return kindOf(row);
   if (key === "date") return row.statted ? (dateText(row.mtimeMs) || UNKNOWN_CELL) : "";
@@ -1668,11 +893,6 @@ const cellOf = (row, key) => {
  * Anything a reader AIMS at — the search box, the sort order of the name column — must read this;
  * anything that IDENTIFIES the row — the arrangement key (constraint 322), the selection restore,
  * `freeName`, a rename, a delete, a drag — must read `row.name`, the filename.
- *
- * MERGING THE TWO IS A DEFECT IN EITHER DIRECTION. Keying identity on the label renames or moves
- * the wrong file when two shortcuts share a `Name`; keying display on the filename is what this
- * function was added to fix — a reader typing "Computer" matched nothing while "Computer" was on
- * screen.
  */
 const labelOf = (row) => row.label || row.name;
 
@@ -1680,7 +900,6 @@ const sortValue = (row, key) => {
   if (key === "date") return Number(row.mtimeMs) || 0;
   if (key === "size") return row.dir ? -1 : (Number(row.size) || 0);
   if (key === "type") return kindOf(row);
-  // THE LABEL, so the name column orders by what is drawn in it.
   return labelOf(row);
 };
 
@@ -1690,20 +909,6 @@ const compareValues = (a, b) => (a === b ? 0 : (a < b ? -1 : 1));
 
 /**
  * THE ORDER, AS ONE COMPARATOR — three terms, applied in this sequence and no other.
- *
- * 1. DIRECTORIES FIRST, and NOT multiplied by the direction: "folders before files" is not a
- *    reading of a column, so reversing the sort must not turn it over. `--folders-last` is the
- *    world where it is the other way, and nothing else moves.
- * 2. THE CHOSEN COLUMN, times the direction.
- * 3. THE NAME, ASCENDING WHICHEVER WAY THE PRIMARY SORTED. This is the stable term, and the
- *    sentence above is the whole of it: the order inside a group of equal dates or equal types is
- *    the same whether the dates ascend or descend, so a reader who reverses a sort does not find
- *    the rows inside each group shuffled as well. `--stable-sort-off` multiplies this term by the
- *    direction too — `dir * (byKey || byName)`, the naive spelling — and that is the only clause it
- *    moves.
- *
- * WHEN THE PRIMARY IS THE NAME there is no third term to apply, so the direction reaches the names
- * directly and a descending name sort descends.
  */
 const compareRows = (a, b, { key, dir }, { foldersLast = false, stableSortOff = false } = {}) => {
   if (a.dir !== b.dir) return (a.dir ? -1 : 1) * (foldersLast ? -1 : 1);
@@ -1713,15 +918,10 @@ const compareRows = (a, b, { key, dir }, { foldersLast = false, stableSortOff = 
   return stableSortOff ? byName * dir : byName;
 };
 
-/* ---- THE SIX VERBS, THE TWO MENUS AND WHAT A NAME MAY BE ----------------------------- */
-
 /**
  * THE VERBS, AS NAMES. A menu row carries one of these and `WEV_ITEM` reports an INDEX into the
  * rows this program published — so the index becomes a verb HERE and the page never learns what a
  * row does, which is `win_items`' division at a different moment (`src/bin/desktop.mjs`).
- *
- * STRINGS AND NOT SMALL INTEGERS, because they leave the process: `account.chosen` is what a check
- * reads to say which verb a driven click ran, and `2` in that array would need a table beside it.
  */
 const V_OPEN = "open";
 const V_NEW_FOLDER = "new-folder";
@@ -1744,8 +944,6 @@ const MENU_RULE = Object.freeze({
 /** What a newly created folder is called, and the stem `freeFrom` numbers from. Explorer's own
  *  wording, because a reader who has made one before knows what to look for. */
 const NEW_FOLDER_STEM = "New folder";
-
-/* ---- THE BIN, AND THE TWO RECORDS A DELETE LEAVES ---------------------------------------- */
 
 /** THE RESERVED DIRECTORY A DELETE MOVES BYTES INTO, in the session tree. Windows 7's own name for
  *  it at a volume root, because a reader who has seen `$Recycle.Bin` knows what it is. IT IS NOT
@@ -1787,11 +985,6 @@ const originRecordOf = (payloadPath) => `${payloadPath}${ORIGIN_SUFFIX}`;
 /**
  * A NAME NOTHING IN `taken` HOLDS: `stem`, then `stem (2)` — Explorer's own numbering, and `null`
  * past a thousand.
- *
- * ONE DEFINITION, because New folder and the Bin's payload naming are the same question asked of
- * two directories. `reserve` is what makes the Bin's answer leave room for the ORIGIN RECORD beside
- * the payload: a payload called `x` needs `x.origin` free as well, or the next delete of a file
- * actually named `x.origin` would overwrite a record.
  */
 const freeFrom = (taken, stem, reserve = null) => {
   const free = (c) => !taken.has(c) && (reserve === null || !taken.has(reserve(c)));
@@ -1814,12 +1007,6 @@ const NAME_ENC = new TextEncoder();
  * empty name and a name with a `/` in it are refused HERE because `rename` would otherwise be asked
  * to move a file to a path the reader did not type — `a/b` under a rename box is a MOVE, and a
  * rename field that silently moved a file into a subdirectory is the defect.
- *
- * `.` AND `..` ARE REFUSED BY NAME rather than left to the kernel's EEXIST/EINVAL, because what the
- * reader needs to be told is that those two are the directory itself and its parent.
- *
- * MEASURED IN BYTES AND NOT IN CHARACTERS: `NAME_MAX` is a byte count in `src/abi.mjs` and a
- * two-byte character would otherwise pass a length test and be refused by the kernel.
  */
 const nameFault = (name) => {
   if (name === "") return "a name cannot be empty";
@@ -1838,20 +1025,9 @@ const baseNameOf = (path) => {
   return cut < 0 ? trimmed : trimmed.slice(cut + 1);
 };
 
-/* ---- THUMBNAILS, AND THE THREE CEILINGS THAT BOUND THEM ------------------------------ */
-
 /**
  * WHICH FORMATS BECOME A PICTURE, as data — the only table in this program that says a file's bytes
  * can be drawn.
- *
- * TWO ENTRIES AND THEY ARRIVE BY DIFFERENT ROUTES. `DOBJ_PNG` goes through the PLATFORM's decoder,
- * which `bench/m23-blit/` measured is reachable from inside a locked-down process realm and only in
- * an AWAITED turn; `DOBJ_BITMAP` is this system's own `.rgba`, which is already an `encodeBitmap`
- * payload and needs `decodeBitmap` and no decoder at all. A format absent from this table is not a
- * failure and is not reported as one: there is nothing to decode, so the row keeps its type icon.
- *
- * THE KEYS ARE `src/libos/std.mjs`'S FORMAT IDS, which is the same association `formatForPath` and
- * `iconForPath` already read, so a `.png` here and a `.png` on the desktop are the same file.
  */
 const THUMBNAILED = Object.freeze({
   [DOBJ_PNG]: "platform",
@@ -1861,12 +1037,6 @@ const THUMBNAILED = Object.freeze({
 /**
  * THE LARGEST SQUARE ONE DATA OBJECT CAN HOLD, DEVICE px — DERIVED from the object ceiling and the
  * bitmap header, never written. 511 today.
- *
- * IT BINDS AT THE TOP OF THE VIEW-MODE RANGE AND NOT IN THEORY. `DOBJ_MAX_BYTES` is 1 MiB and a
- * pixel is four bytes, so a 512x512 payload is EIGHT BYTES over the ceiling — which is exactly the
- * Extra Large cell (256 CSS px) at dpr 2. A decode is clamped to this and the clamp is COUNTED,
- * because a thumbnail silently one pixel short of the cell it was asked for is a picture whose size
- * no reader could account for.
  */
 const THUMB_MAX_SIDE = Math.floor(Math.sqrt((DOBJ_MAX_BYTES - BITMAP_HEADER) / 4));
 
@@ -1875,49 +1045,22 @@ const THUMB_MAX_SIDE = Math.floor(Math.sqrt((DOBJ_MAX_BYTES - BITMAP_HEADER) / 4
  * each create one, and `DOBJ_CAP` is a PER-PROCESS count (`src/abi.mjs`) — so a thumbnail cache
  * allowed to fill it would make the next Copy answer -EMFILE, which is a file manager that stopped
  * being able to copy because a reader scrolled.
- *
- * FOUR AND NOT TWO: each of those three closes its fd inside the call that made it, so two would
- * do — the extra pair is headroom for a gesture that overlaps a repaint.
  */
 const DOBJ_RESERVE = 4;
 
 /**
  * HOW MANY THUMBNAILS MAY BE LIVE AT ONCE — `DOBJ_CAP` less the reserve, so 28.
- *
- * THIS IS THE ONE LIMIT A READER CAN SEE, and it is an ABI limit rather than a choice: `DL_BLIT`
- * draws a payload WHOLE and has no source rectangle, so an atlas is unexpressible and a picture
- * costs an object. A view showing more tiles than this draws the type icon on the remainder and
- * says how many — see `account.thumbs.capped`.
  */
 const THUMB_CAP = DOBJ_CAP - DOBJ_RESERVE;
 
 /**
  * THE LARGEST FILE THIS PROGRAM WILL READ WHOLE TO MAKE A PICTURE OF IT, bytes.
- *
- * A thumbnail needs the file's every byte — a decoder cannot start in the middle — and those bytes
- * cross the SAB `MAX_INLINE` at a time, so a 40 MiB PNG is 640 syscalls and 40 MiB of process heap
- * spent on a 16-pixel glyph. Above this the TYPE ICON is the honest answer and the size is said.
- * The row's own `lstat` already has the figure, so nothing is read to find out.
  */
 const THUMB_SOURCE_MAX = 4 * 1024 * 1024;
 
 /**
  * THE SMALLEST ICON BOX THE ARTWORK IS DRAWN IN, CSS px. Below it a row keeps `glyph()`'s
  * rectangles.
- *
- * WHY THERE IS A FLOOR AT ALL, AND IT IS NOT TASTE. R26 scopes a THUMBNAIL to "Medium icons and
- * larger" and `view.thumbs` is that scope as data; this is the same line drawn for the same reason
- * and it is a SEPARATE test rather than a reuse of that flag, because `DESKTOP_VIEW` declares
- * `thumbs: false` and has a 48 px icon — the desktop is precisely the mode that wants artwork and
- * does not want a picture of every file's own bytes.
- *
- * 48 AND NOT 16, WHICH IS A MEASURED CONSEQUENCE AND NOT A JUDGEMENT ABOUT LEGIBILITY. `view.icon`
- * is 16 in Details, Small icons and List, and a `files` window in the DEFAULT mode creating NO data
- * object is load-bearing: `www/m10.html` reads the kernel's GLOBAL `DataMgr.bytes` as its proxy for
- * "the drop's payload was released", so artwork in Details would turn that clause red over a
- * program behaving correctly — the consequence `thumbCellCss`'s own header already records for
- * thumbnails. 48 is the smallest `view.icon` above that set, so the floor is derived from the view
- * table rather than chosen: `Medium icons`, `Tiles`, `Large`, `Extra large` and the desktop.
  */
 const ICON_ART_MIN = 48;
 
@@ -1930,22 +1073,6 @@ const THUMB_MADE_CAP = 64;
 /**
  * THE DEVICE-PIXEL EXTENT A DECODE MUST PRODUCE for an `imgW` x `imgH` image in a `cellCss` square
  * at ratio `scale`. `{ w, h, clamped }`, both sides at least 1.
- *
- * IT IS THE PAYLOAD'S SIZE AND THEREFORE THE DRAWN SIZE, because `DL_BLIT` carries no destination
- * width or height — the renderer draws `BMP_W` x `BMP_H` surface pixels and scales nothing
- * (`src/wm/surface.mjs`). So the decode, and not the renderer, is what fits a picture to a cell,
- * and a dpr change invalidates every payload: a 16 CSS px glyph is 16 device px at dpr 1 and 32 at
- * dpr 2, and a cache that ignored the ratio would blit a half-size picture on half the displays —
- * the exact shape of defect that cost M11, M12 and M16 (CLAUDE.md).
- *
- * AN IMAGE PIXEL IS A CSS PIXEL UNTIL THE CELL IS SMALLER, which is the rule that decides what
- * "fit" means here: a 16x16 logo fills a 16 CSS px glyph box exactly and is NOT blown up to 256 in
- * the Extra Large view, because four hundred device pixels of interpolated 16x16 is a worse picture
- * than the icon it replaced. Only shrinking is a fit; growing is a guess.
- *
- * THE ASPECT RATIO IS KEPT. A letterboxed thumbnail is Explorer's own behaviour and the alternative
- * is a stretched one, which misreports the picture's shape — the one thing a thumbnail exists to
- * say.
  */
 const thumbFit = (imgW, imgH, cellCss, scale) => {
   const longest = Math.max(1, imgW, imgH);
@@ -1979,26 +1106,6 @@ const MENU_PAD = 4;
  * for a driver is MEASURED, not assumed: `canvas.width / canvas.getBoundingClientRect().width`. A
  * driver working in page coordinates needs no scale at all, because the canvas's CSS box IS the
  * client area these are measured in — `rect.left + xCss` is the point.
- *
- * `SURFACE_W` IS THE OPENING WIDTH AND NOT THE LIVE ONE, and it cannot be: a page imports this
- * module into its own realm and the running process has another, so no exported binding can carry
- * the program's state. The live width is readable where it is actually true, off the canvas.
- *
- * THE SCROLL OFFSET IS A PARAMETER OF THE ROW ARITHMETIC, for the same reason — it is the running
- * process's state. `rowTop`, `rowMid` and `rowAt` take it, defaulting to 0 for an unscrolled list.
- * A driver that scrolled the list reads the offset the program REPORTS (`scroll` in its account,
- * and the line it prints on exit) and passes it here; `scrollMax` is what the end clamps are, so a
- * driver can assert the clamp against the program's own arithmetic rather than a number of its own.
- *
- * WHAT ELSE IS EXPORTED, AND WHY EACH ONE: `focusBox`, because the keyboard cursor's ring is a
- * rectangle inset inside a row and a driver reading its pixels would otherwise restate the inset;
- * `columnBoxes`, which a header press must be aimed with, and `columnAt`, its declared inverse;
- * `dateText` and `sizeText`, so a driver can PREDICT a cell rather than restate the format; and
- * `bandBox`/`bandRows`, because which rows a rubber band took is an intersection and a driver
- * restating it is a driver asserting the wrong set. `FOOT_H` is a term in `viewBox`, `scrollMax`,
- * `rowsThatFit` and `clientHeightFor`, all four exported, so a driver that asks here follows it and
- * one that restated a formula does not. The cells the program actually drew are in its account, row
- * by row, so the two readings can be compared.
  */
 /**
  * THE THREE FILLS A ROW OR A CELL CAN WEAR — declared HERE and not in the palette below with the
@@ -2009,11 +1116,6 @@ const MENU_PAD = 4;
  * already be initialised. Declared in the palette these are in their temporal dead zone and the
  * module throws `Cannot access 'SELECT_FILL' before initialization` on import — constraint 301's
  * rule at another door: an entry point goes below every declaration it reads.
- *
- * THEY ARE EXPORTED because a grid cell's SELECTED mark and its LIT mark are the same op at the
- * same rectangle, so the colour is the only thing that tells them apart and a driver outside the
- * process must be able to ask rather than restate. A selected DIRECTORY wears its own, because a
- * folder is the one row whose kind is visible without text.
  */
 const SELECT_FILL = 0x9fd4a8ff;
 const SELECT_FILL_DIR = 0xe8aa3cff;
@@ -2028,84 +1130,26 @@ export const FILES_METRICS = Object.freeze({
   COLUMNS, SORT_DEFAULT, DATE_W, TYPE_W, SIZE_W, NAME_MIN_W, UNKNOWN_CELL,
   rowTop, rowMid, rowAt, toSurface, viewBox, scrollMax, rowsThatFit, clientHeightFor, focusBox,
   columnBoxes, columnAt, dateText, sizeText, bandBox, bandRows,
-  /* THE VERB NAMES, so a check asserts `account.chosen` against this table rather than against
-   * string literals of its own, and `nameFault` so a driver can predict which names this program
-   * will refuse. `MENU_*` are the `--menu-in-surface` control's drawing only — the real menu is the
-   * PAGE's popup and its metrics belong to the shell. */
   VERBS: Object.freeze({
     OPEN: V_OPEN, NEW_FOLDER: V_NEW_FOLDER, RENAME: V_RENAME, DELETE: V_DELETE,
     CUT: V_CUT, COPY: V_COPY, PASTE: V_PASTE, RESTORE: V_RESTORE,
   }),
   NEW_FOLDER_STEM, nameFault, baseNameOf,
   MENU_ROW_H, MENU_W, MENU_PAD,
-  /* THE BIN'S TWO NAMES AND THE TWO FUNCTIONS THAT BUILD THEM, for `rowTop`'s reason: a check
-   * asserting that a delete left a payload AND an origin record has to name both paths, and a
-   * driver that restated either would assert against a Bin this program does not have. */
   BIN_NAME, ORIGIN_SUFFIX, binDirIn, originRecordOf, freeFrom,
-  /* THE THUMBNAIL'S THREE CEILINGS AND ITS FIT, for `rowTop`'s reason: a check asserting that
-   * a blit drew the picture a reader asked for has to name the payload's EXTENT, and that extent is
-   * a function of the ratio — so a driver restating it is a driver asserting the wrong rectangle at
-   * every dpr but its own. `THUMB_CAP` is here because it is the one limit a reader can SEE: a view
-   * with more tiles than this has type icons on the remainder, by construction and not by failure.
-   *
-   * `THUMB_FORMATS` is the ids of `THUMBNAILED`'s rows, as numbers, so a driver can tell a row with
-   * nothing to decode from one whose decode was refused without restating the table. */
   THUMB_MAX_SIDE, THUMB_CAP, THUMB_SOURCE_MAX, thumbFit,
   THUMB_FORMATS: Object.freeze(Object.keys(THUMBNAILED).map(Number)),
-  /* THE FLOOR THE ARTWORK IS DRAWN ABOVE, exported for `THUMB_CAP`'s reason: it is a limit a
-   * reader can see — Details, Small icons and List draw rectangles and the five larger modes draw
-   * pictures — and a driver that restated 48 would be asserting about a view table it did not
-   * read. `std.ICON_ART` is where the files are; this is only when they are used. */
   ICON_ART_MIN,
-  /* THE VIEW MODES AND THE GENERALISED GEOMETRY, for `rowTop`'s reason once more — and with
-   * one extra obligation this time. The six functions below each DELEGATE to the exported Details
-   * function in the `rows` flow (`itemBox`→`rowTop`, `itemAtPoint`→`rowAt`, `scrollMaxFor`→
-   * `scrollMax`, `pageStepFor`→`rowsThatFit`, `focusBoxFor`→`focusBox`, `bandItems`→`bandRows`), so
-   * a driver that already aims with the old names is aiming at the same pixels and a driver in
-   * another mode has one place to ask. The `VIEWS` table is the data: `label` is what a reader is
-   * shown, `thumbs` is R26's scope, and `id` is what `--view` takes and `account.view` reports. */
   VIEWS, VIEW_BY_ID, VIEW_DEFAULT, CELL_GAP, LABEL_H,
   FLOW_ROWS, FLOW_GRID, FLOW_COLUMNS,
   cellHOf, lanesOf, axisOf, itemBox, itemAtPoint, contentLength, scrollMaxFor, pageStepFor,
   laneStepFor, focusBoxFor, bandItems,
-  /* THE ARRANGEMENT'S ARITHMETIC, for `rowTop`'s reason and one of its own: a check asserting
-   * that a dropped item landed on a CELL has to name which cell, and a driver that restated the
-   * quantizer would assert the wrong square at every window width but the one it was written at.
-   *
-   * `cellOfSlot`/`slotOfCell` are DECLARED INVERSES, and `cellBox` is `itemBox` at the cell's slot
-   * — so a driver can check an arranged box against the auto-layout box of the item that would
-   * otherwise be there, which is the identity that keeps the two layouts one arithmetic.
-   *
-   * `cellAtPoint` IS A QUANTIZER AND `itemAtPoint` IS A HIT TEST, and they are exported side by
-   * side on purpose: one rounds and clamps and answers for every point, the other floors and
-   * refuses the gutter. A driver that used the wrong one would aim a drop with a hit test and read
-   * `-1` for a gesture that landed. */
   lanesIn, gridOf, cellKey, slotOfCell, cellOfSlot, cellBox, boxOfCell, cellAtPoint,
   nearestFreeCell, arrangeCells, focusInBox,
-  /* THE ADDRESS STRIP AND THE SEARCH FIELD, for `rowTop`'s reason and one more: `HEADER_MID`
-   * and `CRUMB_MID` exist so that nothing outside this process has to halve `VIEW_TOP` to name a
-   * band. That arithmetic was right while the column header was the only thing above the viewport
-   * and is now a point whose band depends on `CRUMB_H < HEAD_H` — see `CRUMB_H`. `crumbSegments` is
-   * the rectangle a segment press must be aimed at and `crumbHit` is its declared inverse. */
   CRUMB_H, CRUMB_TOP, CRUMB_SKIRT, CRUMB_PAD, CRUMB_MID, HEADER_MID, SEARCH_W, VIEWBTN_W,
   MONO_ADVANCE_PER_PX,
   crumbSegments, crumbHit,
   searchMatch, SEARCH_MAX_DEPTH, SEARCH_MAX_ENTRIES, SEARCH_CHUNK,
-  /* THE TWO FILLS A CELL CAN WEAR, so a driver can read a SELECTION off a drawn grid.
-   *
-   * IT IS THE ONE FACT A GRID'S SELECTION CANNOT BE READ WITHOUT. In the `rows` flow the two marks
-   * are different OPS — `detailRow` strokes a selected row and fills a lit one, which is why
-   * `www/m19.html` tells them apart by `DL_FILL_RECT` against `DL_STROKE_RECT` and needs no colour.
-   * `cellItem` fills the WHOLE CELL for both, at the same rectangle, so the colour is the only
-   * difference there is: a driver that read "a fill at the cell box" would report a hovered icon as
-   * a selected one.
-   *
-   * THREE AND NOT TWO, because a selected DIRECTORY wears its own fill — a folder is the one row
-   * whose kind is visible without text, and `SELECT_FILL_DIR` is that rule applied to the mark.
-   *
-   * EXPORTED RATHER THAN RESTATED for `HEADER_MID`'s reason: a page holding `0x9fd4a8ff` is a page
-   * asserting against a colour this program may change, and the symptom is a selection clause that
-   * silently reads zero. */
   SELECT_FILL, SELECT_FILL_DIR, LIT_FILL,
 });
 
@@ -2113,21 +1157,6 @@ const PAPER = 0x12161cff;
 /**
  * A DESKTOP'S PAPER, AND IT IS NO PAPER AT ALL: fully transparent, so the WALLPAPER is what a
  * reader sees between the icons.
- *
- * THE DESKTOP IS A WINDOW LIKE ANY OTHER (D43), WHICH IS WHY IT NEEDS ITS OWN COLOUR. A folder
- * window is a sheet of paper with a list on it; the desktop's window covers the whole work area, so
- * paper there is a lid over `#desktop`'s gradient. Measured on the bare URL with `PAPER`: the
- * canvas's own pixels read `rgba(18,22,28,255)` at four icon-free points — opaque, which reads as a
- * black screen.
- *
- * IT IS ONLY HONEST BECAUSE `src/wm/surface.mjs` CLEARS BEFORE IT FILLS. A `DL_CLEAR` that is only
- * a fill composites nothing at alpha 0, so this colour would leave the previous frame's icons on
- * the surface for ever.
- *
- * `PAPER` IS STILL RIGHT WHERE IT IS STILL USED. An open rename's field needs a background on the
- * wallpaper exactly as it needs one in a folder, so `detailRow` and `cellItem` keep it; what
- * follows the mode is the SURFACE's clear and the notch `glyph` cuts out of a page, which is a fill
- * of the backdrop by construction and has no other way to say "nothing here".
  */
 const DESKTOP_PAPER = 0x00000000;
 const OUTLINE = 0xdde3ebff;
@@ -2155,17 +1184,6 @@ const BAND_DIR = 0xe8aa3cff;
 const FOCUS_RING = 0x8fd0ffff;
 /**
  * THE HOVER'S BAND, AND IT IS A FILL RATHER THAN AN INK.
- *
- * A lit row and a selected row must stay two readings. The selection already owns a name's COLOUR —
- * which is the only property a reader outside the surface can tell one row from another by
- * (`www/m18.html` reads the selection as the minority ink, with no geometry in the test) — so a
- * hover that changed an ink would make "lit" and "selected" the same fact seen twice, and a check
- * for either would answer for both. This sits UNDER the text and changes no ink at all.
- *
- * ONE STEP OFF `PAPER` AND NO MORE: a hover is a hint that the pointer is here, not a selection.
- *
- * DECLARED ABOVE `FILES_METRICS` with the two selection fills rather than here, and the note
- * there says why it has to be.
  */
 /** THE RUBBER BAND: a translucent wash inside a solid edge, which is what makes a band over a lit
  *  or selected row read as a band over it rather than as a third selection colour. The alpha is the
@@ -2185,20 +1203,6 @@ const THUMB_PLATE = 0x1a2027ff;
 
 /**
  * HOW FAR THE POINTER MUST MOVE BEFORE A PRESS BECOMES A DRAG, in CSS pixels.
- *
- * IT WAS SURFACE PIXELS AND THE NUMBER DID NOT MOVE, because the coordinate did. A pointer event
- * carries surface pixels and is converted once, at `cssPointAt`, so every comparison below it is
- * in the reader's unit — and a threshold that stayed in surface pixels would be 3 device pixels,
- * which is 1.5 CSS pixels at dpr 2: half a hand tremor, and every click a drag.
- *
- * A PRESS ALONE MUST NOT START ONE: every click on a row would otherwise begin a gesture that ends
- * on the next pointerup, and the kernel's single session would spend its life being started and
- * cancelled. Windows has the same threshold for the same reason.
- *
- * THE HYSTERESIS IS THE PRESS AND NOT A SECOND DISTANCE. The threshold arms once per press and the
- * release disarms it, so a drag that comes back inside 3 px is still a drag — a distance test on
- * the way down would make one gesture several. `www/m10.html` drives both edges: a 1 px move must
- * start nothing and a long one must start exactly one session.
  */
 const DRAG_THRESHOLD_CSS_PX = 3;
 
@@ -2213,20 +1217,6 @@ function readFile(env, path) {
   }
 }
 
-/**
- * IT IS ASYNC, AND THE REASON IS A MEASUREMENT RATHER THAN A STYLE.
- *
- * A thumbnail needs a decode, and `bench/m23-blit/` measured that a decode promise settles inside a
- * real process in M6's stripped realm under its live CSP — but ONLY in an awaited turn: not while
- * the process is parked in `nanosleep` (406 ms, nothing settled), not while it spins (400 ms), and
- * a cold decode needs seven macrotask turns in Chrome. So the decode cannot be folded into a
- * syscall reply — constraint 219's shape, already established for a transferred `OffscreenCanvas`,
- * holds for a promise too — and the only honest place for it is BETWEEN two syscalls, as an `await`
- * the event loop can reach. `src/libos/process.mjs` already awaits a program's `run`.
- *
- * NOTHING ELSE IN HERE BECAME ASYNCHRONOUS. Every syscall is still the blocking call it was; the
- * only suspension points are `fillThumbs`'s, and they are all before the poll.
- */
 export async function run(env) {
   const argv = (env.argv || []).map(String);
   /* THE TWO CONTROLS COME OFF ARGV BEFORE `getopt`, which knows single letters only — a
@@ -2252,12 +1242,6 @@ export async function run(env) {
   let thumbNoFallback = false;
   /**
    * THE CONTROL: THE ARTWORK IS NEVER DECODED, so every row falls back to `glyph()`.
-   *
-   * IT IS A REACHABLE WORLD AND NOT A MUTATION INVENTED FOR THE CHECK: the desktop draws a
-   * folder or a notched page for everything, with `row.icon` resolved correctly at `makeRow` and
-   * then read by nothing. `account.iconArt.drew`
-   * goes to 0 while `thumbs.drewIcons` stays where it was — the rows still get a mark, and the mark
-   * is rectangles — which is what tells this world from one with no rows in it.
    */
   let noIconArt = false;
   let noDrainMs = 0;
@@ -2265,26 +1249,11 @@ export async function run(env) {
   let ceilingMs = CEILING_MS;
   /**
    * THE ARRANGEMENT PAIR, and only the second of them is a control.
-   *
-   * `arranging` is the MODE: free placement, where a drop back into this window's own listing moves
-   * the item to the cell it was dropped on instead of doing nothing. It is off by default because
-   * Explorer auto-arranges a folder and only the DESKTOP lets a reader put an icon where they want
-   * it — and with it off, not one arithmetic in this file changes (`cellsNow` answers `null` and
-   * every call site takes the unarranged path).
-   *
-   * `arrangeLoose` is the control: the arrangement holds the raw PIXEL the drop landed on instead of
-   * a cell, which is constraint 284's defect restored — items between cells, and a resize that
-   * strands them where the reflowed neighbours now overlap them.
    */
   let arranging = false;
   let arrangeLoose = false;
   /**
    * THE CONTROL: THE DESKTOP STOPS NOTICING ITS OWN DIRECTORY.
-   *
-   * The world a reader reported — `touch ~/Desktop/hello.txt` at a prompt, and the icon never
-   * appeared. Measured: `INDEX.deskText()` unchanged at +5 s and +13 s, still the original four,
-   * and F5 was the only thing that brought it in. With this flag the poll makes no `lstat` and no
-   * re-read, so the clause that says a file created by another process appears can be seen to fail.
    */
   let noDirPoll = false;
   /** `--desktop`: this process IS the desktop — it takes `WROLE_DESKTOP` and draws no chrome.
@@ -2324,9 +1293,6 @@ export async function run(env) {
        * folder full of icons: Explorer auto-arranges a folder and only a desktop lets a reader
        * choose a square. */
       if (arg === "--desktop") { desktop = true; arranging = true; continue; }
-      /* The caller never names where the Bin is: `src/bin/desktop.mjs` publishes the Recycle Bin
-       * row as `["files", "--bin"]`, so the row names the LOCATION and `binDirIn` stays the one
-       * definition of where that is. */
       if (arg === "--bin") { openBin = true; continue; }
       if (arg === "--stale-listing") { staleListing = true; continue; }
       if (arg === "--no-dir-poll") { noDirPoll = true; continue; }
@@ -2334,9 +1300,6 @@ export async function run(env) {
       if (arg === "--thumb-no-fallback") { thumbNoFallback = true; continue; }
       if (arg === "--no-icon-art") { noIconArt = true; continue; }
       if (arg === "--arrange") { arranging = true; continue; }
-      /* THE CONTROL IMPLIES THE MODE. `--arrange-loose` alone must not be a run with no arrangement
-       * at all: a control whose world is the default world moves no expectation and verifies
-       * nothing (CLAUDE.md). */
       if (arg === "--arrange-loose") { arranging = true; arrangeLoose = true; continue; }
       if (arg === "-c") {
         // REFUSED AND NOT SILENTLY DEFAULTED, which is `--no-drain`'s rule below and `src/bin/
@@ -2422,12 +1385,7 @@ export async function run(env) {
          * launches this says WHAT, and where that is stays in one place. `std.desktopDir` is that
          * place (D43) — `src/bin/desktop.mjs` creates the directory and copies the base's skel
          * into it, this draws its entries, and neither spells `"Desktop"`.
-         *
-         * WITHOUT THIS LINE A DESKTOP SHOWS THE SESSION ROOT: `sessionDir` answers `/home/nchafy`,
-         * whose entries are `bin`, `include`, `lib`, `share`, `skel` and `Desktop` — the base's
-         * install tree drawn as a reader's desktop, which is a different (and wrong) picture rather
-         * than an error. An explicit operand still wins, so `files --desktop /usr/bin` is a desktop
-         * showing `/usr/bin`, which is what a reader who typed it asked for. */
+         */
         ? env.std.desktopDir(env)
         : env.std.sessionDir(env);
   if (opened.why) {
@@ -2452,22 +1410,12 @@ export async function run(env) {
    *  already in the Bin. The second half is not a detail — a Bin that recycled its own rows would
    *  be a delete a reader could never finish. */
   const binnable = (path) => underDir(path, env.std.HOME_DIR) && !underDir(path, binRoot);
-  /* ---- THE VIEW MODE, AND IT IS REMEMBERED PER FOLDER --------------------------------- */
 
   /** THE MODE THIS WINDOW IS IN — a row of `VIEWS` and never an id, so nothing downstream has to
    *  look one up and no call site can hold a string the table does not have. */
   let view = VIEW_BY_ID[openView] || VIEW_BY_ID[VIEW_DEFAULT];
   /**
    * dirKey -> mode id. R27's "remembered per folder", and it is THIS PROCESS'S memory and says so.
-   *
-   * IN MEMORY AND NOT ON DISK, which is a limit rather than a shortcut: there is no agreed place for
-   * persisted shell configuration (`docs/PLAN-SHELL.md` §6 lists it as open), and inventing a dotfile
-   * here would be a second answer to a question R24's pin list asks too. So a reader who sets Large
-   * icons on a folder, walks away and comes back in the SAME window finds Large icons; a new window
-   * opens in the default. That is stated on stdout rather than implied.
-   *
-   * KEYED ON `dirKey` so a path with a trailing slash and the same path without one are one folder,
-   * which is the same normalisation `inBin` compares with.
    */
   const viewByDir = new Map();
 
@@ -2485,228 +1433,51 @@ export async function run(env) {
     // kernel granted), `client` is CSS px (what the layout is in), `dpr` is the factor.
     clients: 0, resurfaces: 0, refusedSurfaces: 0, surfaceWhy: "",
     surface: { w: 0, h: 0 }, client: { w: 0, h: 0 }, dpr: 1,
-    /* THE SCROLL STATE, IN CSS PIXELS, AND WHAT THE WHEEL DID TO IT. `scroll` is where the
-     * list sits and `scrollMax` is its bottom clamp, so a driver reads both and needs neither
-     * restated. `dyTotal` is the SUM OF EVERY DELTA ASKED FOR, clamped or not — the clause "the
-     * offset equals the full summed delta" is `scroll === dyTotal`, and it separates a lost notch
-     * from a notch the clamp ate. `clamped` counts each end, because both edges are asserted and a
-     * single "it clamped" passes for a list that only ever hit one of them. */
     wheels: 0, coalescedWheels: 0, pageWheels: 0, scroll: 0, scrollMax: 0, dyTotal: 0,
     clamped: { top: 0, bottom: 0 },
-    /* THE VIEWPORT'S CONTENTS. `firstRow` is the row at the top of it and `shownRows` is how many
-     * were DRAWN, which is `maxRows` plus the one the clip cuts in half — a scrolled list almost
-     * always has a partial row at an edge, so the two numbers differ by design and neither is the
-     * other's bound. Nothing is HIDDEN any more: `rows.length - shownRows` is what the reader
-     * scrolls to rather than what they are told about. */
     maxRows: START_ROWS, shownRows: 0, firstRow: 0,
-    /* THE CURSOR, THE NAVIGATION AND EVERY REFUSAL. `focus` is the keyboard cursor's row and
-     * `-1` is "nothing is focused", which is a state and not an absence — a first Enter in it is a
-     * refusal and the count below is where that is visible. `refusals` carries each one BY NAME,
-     * because a counter alone passes for a window that refused the wrong thing. */
     focus: -1, keysyms: 0, dblclicks: 0, activations: 0, relists: 0, backs: 0,
     spawned: [], refused: 0, refusals: [], refusalWhy: "", history: 0,
-    /* THE SORT, THE SELECTION, THE BAND, THE HOVER AND WHAT THE `lstat` COST.
-     *
-     * `sort.chosen` is whether a reader has clicked a header at all, and it is a state rather than
-     * a convenience: the first click on the DEFAULT column is a choice and not a reversal, so
-     * without it that click would turn the list over.
-     *
-     * `selected` IS THE SET, IN ASCENDING INDEX ORDER, because a set of row indices read back out
-     * of a program is the only statement of a Shift range a check can assert, and `anchor` is the
-     * other half — a Ctrl+press that did not move the anchor is invisible in the set alone.
-     *
-     * `stats` AGAINST `dirStats` IS THE EVIDENCE THE DIRECTORY CALL IS PAID. One `lstat` per row,
-     * directories included, so `stats === rows.length` after a listing and `dirStats` is how many
-     * of them were for a DIRECTORY. `--no-dir-stat` drops the second to zero. */
     sort: { key: SORT_DEFAULT.key, dir: SORT_DEFAULT.dir, chosen: false }, sorts: 0,
     selected: [], anchor: -1, selects: 0,
     bands: 0, bandSelected: 0,
     hovers: 0, leaves: 0, lit: -1,
     stats: 0, dirStats: 0, cappedRows: 0,
-    /* THE MENUS, THE VERBS AND WHAT EACH ONE DID TO THE FILESYSTEM.
-     *
-     * `menus` against `refusedMenus` and `dismissals` is the menu's own arithmetic: a raise, a
-     * refused raise and a close with nothing chosen are three outcomes and a single counter passes
-     * for the wrong one. `menuRows` is the LABELS of the open menu, so a check can assert that a
-     * right-click on a row and one on empty space produce two different lists without reading the
-     * page's popup; `menuTarget` is the row it was raised on, `-1` for empty space.
-     *
-     * `created`/`renamed`/`deleted`/`pasted` ARE WHAT THE FILESYSTEM NOW HOLDS, by name, and
-     * `rows` beside them is a fresh `readdir` of the same directory — so "the directory appears in
-     * a fresh listing" is an assertion over two independent readings and not over this program's
-     * belief about its own `mkdir`.
-     *
-     * `clipboard` IS THE INTENT AND THE PATHS, and it is this process's own record for the reason
-     * in this file's header: the published object is sealed and carries no cut/copy field. */
     menus: 0, refusedMenus: 0, dismissals: 0, chosen: [],
     menuRows: [], menuTarget: -1, menuInSurfaceAt: null,
     created: [], renamed: [], deleted: [], pasted: [],
     clipboard: null, copies: 0, cuts: 0, pastes: 0,
     renaming: null, renames: 0,
-    /* THE BIN, THE REFRESH, AND BOTH ENDS OF A DRAG.
-     *
-     * `bin.binned` and `bin.restored` ARE THE PAIRS A CHECK READS: each entry names the payload and
-     * the path its origin record carries, so "a delete left the bytes reachable" and "a restore
-     * returned them" are two readings of two different records rather than one counter twice.
-     * `bin.permanent` is the other half of a Delete — a row outside the session tree, which has no
-     * Bin to reach — and `bin.stranded` counts an origin record this program could not take back,
-     * because a record whose payload is not there names nothing a reader can act on.
-     *
-     * `refreshes` AGAINST `refreshKept` is F5's whole clause: the keysym arrived, the directory was
-     * re-read, and the selection survived FOR THE ROWS THAT SURVIVED — `kept` is how many of the
-     * names asked for came back, which is the number a row that is gone must not raise.
-     *
-     * `effectsOffered` is what THIS program asked the kernel for, beside `effects` which is what
-     * the kernel reported back. Two readings, because the modifier decides the first and only the
-     * kernel decides the second (`src/kernel/dataobj.mjs` picks COPY whenever the mask holds it). */
     bin: {
       dir: binRoot, binned: [], restored: [], permanent: 0, stranded: 0, strandedRecords: 0,
       listing: false,
     },
-    /* THE VIEW MODE, AND BOTH HALVES OF IT.
-     *
-     * `view` is the id a reader is in and `viewLabel` is the words they are shown, because a check
-     * asserting "the window says Large icons" and one asserting "the layout is the large grid" are
-     * two readings and a single field would make them one. `lanes` is how many cells fit across the
-     * fixed axis, which is the number a driver needs to know where the second row of a grid is;
-     * `viewAxis` is which way the mode scrolls, because `scroll` is an offset along it and the List
-     * is the one mode where that is an x.
-     *
-     * `viewsRemembered` is R27's per-folder memory as a COUNT of folders, so a check can tell a
-     * window that remembered from one that happened to open in the same mode.
-     */
     view: view.id, viewLabel: view.label, viewFlow: view.flow, viewAxis: axisOf(view),
     viewSwitches: 0, viewFrom: openView ? "argv" : "default", lanes: 1, viewsRemembered: 0,
-    /* THE ARRANGEMENT, IN THREE READINGS THAT CANNOT STAND IN FOR EACH OTHER.
-     *
-     * `arranging` is whether this window places freely AT ALL, which a check needs in order to tell
-     * "the drop did nothing" from "the mode is off" — the Details flow makes the flag and the
-     * behaviour two different facts (`arrangeable`).
-     *
-     * `arranged` is what a READER chose: one entry per name they dropped. `cells` is where
-     * EVERYTHING sits, auto-laid-out items included, as the last frame drew it. A check asserting
-     * "the dropped item took that square" reads the first; one asserting "and nothing else moved
-     * onto it" reads the second, and a single field would make those one claim.
-     *
-     * `arrangements` counts the gestures, because an arrangement that resolved to the cell the item
-     * was already on is invisible in both lists. */
     arranging, arrangeLoose, arranged: [], cells: [], arrangements: 0,
     /* The role this process asked for, and the bands it suppressed. A driver outside the
      * process reads these rather than inferring a desktop from a missing header. */
     desktop, chrome: chromeFor(desktop),
-    /* THE ADDRESS STRIP AND THE SEARCH.
-     *
-     * `crumbs` IS THE TRAIL AS DRAWN, label and path per segment, so a check asserts that pressing
-     * the third segment went to the path the third segment NAMED rather than to a path it worked
-     * out itself. `crumbNav` counts the navigations that came from one, apart from `relists` — a
-     * breadcrumb that silently did nothing and a breadcrumb that re-listed look the same in the
-     * row count alone.
-     *
-     * `query` AGAINST `matched` AND `listed` IS R31'S WHOLE CLAUSE: what was typed, how many rows
-     * survived it, and how many there were. `searchCost` is what the row asked to be said plainly —
-     * `dirsRead` and `entriesSeen` are what a WALK paid, and both are 0 for the free filter, which
-     * is the distinction R31 is about.
-     *
-     * `strip` is which of the three states the strip is in, because an open path field and an open
-     * search field take the keyboard and a check needs to know which one it is typing into.
-     */
     crumbs: [], crumbNav: 0, pathEdits: 0, pathWas: "",
     strip: "trail", stripDraft: "",
     query: "", matched: 0, listed: 0, searches: 0, deepSearches: 0,
     searchCost: { dirsRead: 0, entriesSeen: 0, statted: 0, ms: 0, chunks: 0, why: "" },
     statMs: 0,
     refreshes: 0, refreshKept: 0,
-    /* THE DIRECTORY POLL, IN FOUR READINGS, AND NO SINGLE COUNTER WOULD DO.
-     *
-     * The defect: a file created at a prompt did not appear on the desktop, ever — only F5 brought
-     * it in. There is no watch syscall in this ABI, so the answer is a poll, and the whole question
-     * a check has to be able to ask is **which** of the two things the poll did.
-     *
-     * `dirPolls` is how many times the stamp was read and `dirChanges` how many of those re-read
-     * the directory. The DIVISION is the clause: a desktop that re-listed on every tick would
-     * rebuild its display list five times a second and `dirChanges === dirPolls` is what says so,
-     * which is the regression the brief for this slice names explicitly. One counter cannot
-     * distinguish "polled and found nothing" from "never polled".
-     *
-     * `dirDeferred` is a change SEEN and not acted on, because a gesture is in flight. `reread`
-     * closes an open rename and dismisses an open menu — it must, since both index a listing that
-     * is about to be replaced — so a poll that fired mid-rename would take a reader's half-typed
-     * name away for a file somebody else created. The stamp is NOT consumed on a deferral, so the
-     * change arrives on the next quiet tick rather than being lost.
-     *
-     * `dirPollWhy` names a refused `lstat`. A directory that has been deleted under the window is
-     * exactly the state in which the poll can no longer answer, and a swallowed failure is a defect
-     * (CLAUDE.md). */
     dirPolls: 0, dirChanges: 0, dirDeferred: 0, dirPollWhy: "",
     dragEnters: 0, dragLeaves: 0, dropsIn: 0,
     dragOffers: [], dropped: [], dropWhere: [],
     effectsOffered: [], movedOut: [],
-    /* THE THUMBNAILS, AND THE FALLBACK IS COUNTED APART FROM THEM.
-     *
-     * `ready` AGAINST `fellBack` IS THE WHOLE OF R26: a row whose picture is its own bytes, and a
-     * row that was asked for one and got the TYPE ICON instead with the reason named. The two are
-     * separate counters because a single "no thumbnail" passes for a program that never tried —
-     * which is `--no-thumbs`, and which moves `decoded` to 0 while leaving `wanted` where it was.
-     *
-     * A FALLBACK IS NOT A REFUSAL AND IS NOT IN `account.refusals`. `refuse` is for something a
-     * reader ASKED FOR and did not get; a thumbnail nobody requested that degraded to the icon the
-     * row would have had anyway is a statement about a picture, not a declined command — and
-     * putting it in `refusals` would make every window over a directory of broken images report
-     * refusals a check cannot tell from a refused Delete.
-     *
-     * `rows` NAMES EACH ONE: the path, the payload's DEVICE extent and the reason it fell back, so
-     * a check reads the extent the program really produced rather than the one it computed.
-     */
     thumbs: {
       wanted: 0, ready: 0, decoded: 0, fellBack: 0, capped: 0, clamped: 0,
       evicted: 0, released: 0,
-      /* `bytes` IS THE LAST FILL PASS'S AND `peakBytes` IS THE HIGH-WATER MARK, and the pair is
-       * needed rather than tidy: a reader who walks out of a directory of images leaves `bytes` at
-       * 0 while having held a megabyte, so a check that read only the live figure would be unable
-       * to tell that program from one that never decoded anything. */
       bytes: 0, peakBytes: 0, maxSide: THUMB_MAX_SIDE, cap: THUMB_CAP, decodeMs: 0,
       rows: [], why: "",
-      /* EVERY PAYLOAD EVER MADE, in order, capped — `{path, w, h, bytes}`.
-       *
-       * `rows` IS THE LIVE CACHE AND THIS IS THE CUMULATIVE RECORD, and the pair is needed for
-       * `peakBytes`'s reason: a window that walked out of the directory it decoded in has an empty
-       * `rows`, so nothing in the live reading says what extent a payload had. The EXTENT is the
-       * figure that matters — `thumbFit` is where the display's ratio enters, and a payload made at
-       * the wrong size is the ratio-shaped class of defect (CLAUDE.md).
-       *
-       * CAPPED, because a reader scrolling a directory of four thousand images would otherwise
-       * carry four thousand rows out of the process in the result. The cap is stated in
-       * `madeCapped`, so a short list is never mistaken for a short run. */
       made: [], madeCapped: 0,
-      /* WHAT THE LAST FRAME DREW: pictures and type icons. Their SUM is how many items were drawn
-       * with a mark of either kind, so `drewPictures + drewIcons === shownRows` is R26's fallback
-       * clause as arithmetic — and `--thumb-no-fallback` is the world where it does not hold. */
       drewPictures: 0, drewIcons: 0,
     },
-    /* THE TYPE-ICON ARTWORK, COUNTED APART FROM THE THUMBNAILS AND FROM THE RECTANGLES.
-     *
-     * `drew` IS NOT A THIRD CATEGORY IN `thumbs`, AND THAT IS A FIX RATHER THAN A FILING CHOICE.
-     * R26's fallback clause is the arithmetic `drewPictures + drewIcons === shownRows`, asserted by
-     * `www/m23.html:1102` and `bench/m23-files/probe.py` — so artwork counted as a third kind would
-     * break a clause about something else. An artwork icon IS the TYPE ICON: it is the picture a
-     * row gets when its own bytes are not the picture, which is `drewIcons`' own meaning. This
-     * block says how many of those marks were ARTWORK rather than two `DL_FILL_RECT`s, which is
-     * the reading `--no-icon-art` moves.
-     *
-     * `ids` NAMES WHICH ARTWORK THIS VIEW ASKED FOR, as sorted `WICON_*` numbers — the WANTED
-     * set and not the decoded one, fallbacks included — so a check can say the desktop asked for
-     * a computer and a bin rather than only that it asked for two of something. It said "is live"
-     * and was assigned `want.keys()`, which are different sets whenever a decode is refused;
-     * `ready` and `fellBack` are what separate them.
-     *
-     * `why` IS THE FIRST REFUSAL. Artwork is eleven files in the read-only base, so the realistic
-     * failure is the whole directory being absent — a volume seeded from a base without it — and
-     * that must read as a sentence rather than as rows that quietly went back to rectangles. */
     iconArt: {
       wanted: 0, ready: 0, decoded: 0, fellBack: 0, released: 0, drew: 0,
-      /* `pending` IS WHAT MAKES THE ONE-DECODE-PER-PASS RULE VISIBLE. Non-zero means the loop is
-       * polling with timeout 0 and the icons are still arriving, which is a state a reader of this
-       * account has to be able to tell from a window that has finished with four of them. */
       pending: 0,
       bytes: 0, ids: [], floor: ICON_ART_MIN, why: "",
     },
@@ -2717,22 +1488,9 @@ export async function run(env) {
       restoreOverwrites, moveForcedCopy, staleListing,
       noThumbs, thumbNoFallback, noDirPoll, noIconArt,
     },
-    // A FIXTURE AND NOT A CONTROL (see this file's header), so it is reported apart from them.
     noDrainMs, heldMs: 0,
   };
 
-  /* A ROW PER ENTRY, AND A DIRECTORY IS AN ENTRY. Listing only the files whose format it knows
-   * makes `files /` show NOTHING, because the root holds only directories — so a double-click on
-   * the desktop's Computer icon opens a program that exits at once with "no file here has a known
-   * format", and a reader sees a live-looking icon do nothing. A file manager that cannot show a
-   * folder is not a file manager.
-   *
-   * A DIRECTORY IS NOT A DRAG SOURCE. It has no format — there are no bytes to offer, and a
-   * program that put a directory's PATH under TEXT would be making the guess a typed clipboard
-   * exists to refuse (constraint 247) — so its band is drawn in the unknown colour and
-   * `startDrag` refuses it by name. A FILE no format rule covers is kept for the same reason the
-   * directory is: a row a reader can see and cannot drag is honest, and an invisible file is not.
-   */
   /** THE SORT A READER CHOSE, or the default nobody chose. `chosen` is what makes the first click
    *  on the `Name` header a choice rather than a reversal (this file's header). */
   let sort = { key: SORT_DEFAULT.key, dir: SORT_DEFAULT.dir, chosen: false };
@@ -2747,19 +1505,10 @@ export async function run(env) {
   /**
    * THE LIST AS THE ACCOUNT CARRIES IT: one entry per row, IN LAYOUT ORDER, with the four CELLS
    * THIS PROGRAM DREW.
-   *
-   * `cells` is `cellOf`'s output and nothing else, so what a check reads is what a reader saw — a
-   * driver that formatted a date of its own would be a second renderer of one fact. The numbers are
-   * beside them because a sort is asserted on the VALUE and not on the spelling. `format` is
-   * `kindOf`, which is the type cell.
    */
   const reportRows = () => rows.map((r) => ({
     name: r.name, format: kindOf(r), dir: r.dir, size: r.size, mtimeMs: r.mtimeMs,
     statted: r.statted,
-    /* THE TWO STRINGS, SEPARATELY, because a shortcut is the one row where they differ and a check
-     * that could only read one could not tell "the entry was parsed" from "the filename was
-     * drawn". `argv` is what makes it a LAUNCHER rather than a file that happens to be labelled.
-     * `cells.name` below is `label` — what a reader saw. */
     label: r.label, argv: r.argv ? [...r.argv] : null,
     // `""` outside the Bin and for a payload with no record: the two are told apart by
     // `bin.listing`, which says whether the lookup was paid at all.
@@ -2772,32 +1521,6 @@ export async function run(env) {
    * `buildRows` reads a directory with it and the search walk reads a whole TREE with it, so a
    * search result and a listing row describe a file the same way. Two copies would be two opinions
    * about what the Type cell says, and the type is what decides whether a row can be dragged.
-   *
-   * THE KIND, WHICH IS WHAT THE TYPE COLUMN SHOWS WHEN THERE IS NO FORMAT.
-   *
-   * It printed `fmt?0` for every row of `/usr/bin` — `fmtName(0)` for a file whose extension
-   * nothing maps, which is every program in the system. A column that reads `fmt?0` thirty-two
-   * times is a column carrying no information, and it was the first thing visible once the names
-   * were legible.
-   *
-   * One `lstat` per row buys it. That is 32 extra calls for a directory of 32 things, which is what
-   * `ls -l` already costs — and the alternative is a listing that cannot tell a program from a data
-   * file, which is the distinction a reader of `/usr/bin` most wants.
-   *
-   * AND THE CALL IS PAID FOR A DIRECTORY TOO, which is what a Date modified column costs. It
-   * sat inside `if (!isDir)`, so a folder had no modification time at all and the column would have
-   * had an empty cell on every one of them — a column lying about half its rows. `--no-dir-stat` is
-   * that world, kept as a control: the folder DATE cells go empty and nothing else moves, so the
-   * clause it breaks is exactly the one that says the call happens.
-   *
-   * A REFUSED STAT LEAVES THE ROW, with its cells empty. A listing that dropped the rows it could
-   * not stat would be a file manager hiding files. `statted` is what `cellOf` reads to tell an
-   * empty cell from an unknown one.
-   *
-   * THE TIME IS MEASURED, which is what A10 asked for and all this slice could answer. A10's
-   * fix is a `readdir` that returns the stat beside the dirent, and that is `src/abi.mjs`,
-   * `src/kernel/calls.mjs` and `src/kernel/synth.mjs` — three files this slice does not own. What
-   * it can do is price the call that would go away: `account.statMs` against `account.stats`.
    */
   const makeRow = (base, name, isDir, { bin = false } = {}) => {
     const format = isDir ? 0 : env.std.formatForPath(name);
@@ -2808,11 +1531,7 @@ export async function run(env) {
     let statted = false;
     /* A SYMLINK'S TARGET, AND WHETHER IT IS A DIRECTORY. `""` and `false` for every row that
      * is not a link, which is nearly all of them.
-     *
-     * THE TYPE COMES OFF THE MODE AND NOT OFF THE `dirent`, which is a choice and not an accident:
-     * the `lstat` below already happens for every row, `S_IFLNK` is authoritative where
-     * `entry.type` is a hint the synthetic filesystems fill in differently, and reading it here
-     * leaves all three `makeRow` call sites untouched. */
+     */
     let link = "";
     let linkDir = false;
     if (!isDir || !noDirStat) {
@@ -2834,11 +1553,7 @@ export async function run(env) {
          * know a link leads to a directory. The cost is paid by three rows on a desktop and by no
          * row anywhere else; the Bin's origin records never reach here, because `buildRows` filters
          * them out before the map (constraint 309).
-         *
-         * A DANGLING LINK IS A LEGAL STATE AND IS NOT AN ERROR. `vfs.symlink` stores its target
-         * verbatim and resolves nothing, so `stat` refusing means the target is not there (yet) —
-         * `linkDir` stays false, the row keeps its filename, and `iconOf` falls back to what the
-         * target's NAME implies. A file manager that dropped the row would be hiding a file. */
+         */
         if ((st.mode & S_IFMT) === S_IFLNK) {
           const target = env.fs.readlink(path);
           if (typeof target === "string") {
@@ -2860,22 +1575,6 @@ export async function run(env) {
       if (typeof target === "string") origin = target;
     }
     /* A `.desktop` FILE IS A SHORTCUT, AND WHAT A READER SEES IS ITS `Name` — never its filename.
-     *
-     * `label` IS A SECOND FIELD AND MERGING IT INTO `name` WOULD BREAK FOUR THINGS. `name` is this
-     * row's IDENTITY: the selection is restored by it, an arrangement is keyed by it (constraint
-     * 322), a rename renames it and a delete deletes it. `label` is the drawing. So the entry's
-     * `Name` goes in `label`, the entry's `Icon` in `icon`, and the entry's `Exec` in `argv` —
-     * which is what `activate` runs INSTEAD of asking `openerForPath` for a program to open the
-     * file WITH (`docs/research/10-freedesktop-shell.md` §4).
-     *
-     * ONE EXTRA READ PER `.desktop` ROW is what the three fields cost: an entry has no magic number
-     * and a `dirent` carries nothing of its contents, so the file has to be opened. A file that
-     * will not parse, or is over `DESKTOP_ENTRY_MAX`, keeps its filename and its editor: a broken
-     * shortcut a reader can open and fix, rather than one that is invisible.
-     *
-     * `NoDisplay`/`Hidden` IS NOT A HIDDEN FILE. A file manager that dropped rows would be hiding
-     * files, so the row stays; what it loses is being a LAUNCHER, which is what those keys mean.
-     * It is drawn and opened as the file it is.
      */
     let label = name;
     let icon = null;
@@ -2934,12 +1633,6 @@ export async function run(env) {
    *  a second window, so everything that indexes it — the selection, the press, the cursor — is
    *  reset by `relist` and not by its callers. */
   let rows = buildRows(dir);
-  /* A BIN THAT IS NOT THERE YET IS AN EMPTY BIN, NOT AN ERROR. The Bin directory is created by the
-   * first delete, so on a fresh volume it does not exist — and `--bin` is how the desktop's Recycle
-   * Bin icon launches this program, so refusing here is a double-click that opens nothing.
-   * Measured: `bench/shell-landing/firefox-landing.py` reported `Recycle Bin 4->4 NOTHING` while
-   * every other icon opened, and no Chrome check drove that icon at all, so it was unmeasured
-   * rather than green. A reader who has deleted nothing still gets a window that says so. */
   if (typeof rows === "number" && openBin) rows = [];
   if (typeof rows === "number") {
     return {
@@ -2948,34 +1641,17 @@ export async function run(env) {
   }
   allRows = rows;
   account.rows = reportRows();
-  /* AN EMPTY DIRECTORY ON THE COMMAND LINE IS STILL A REFUSAL, AND AN EMPTY ONE NAVIGATED INTO IS
-   * NOT. The difference is whether there is a window to say it in: here there is none, so the only
-   * honest place for the message is stdout and the only honest outcome is an exit. `relist` keeps
-   * the window and draws a header reading `0 items`, which is where a reader meets the same fact. */
-  /* AND `--bin` IS THE CASE WHERE THERE IS SOMETHING TO SAY IT IN, which is the distinction the
-   * note above draws rather than an exception to it. A typed operand is a question and stdout is
-   * where its answer belongs; the Recycle Bin is a PLACE a reader clicked, and an empty one is its
-   * ordinary state rather than a mistake. So the window opens and `relist`'s `0 items` header is
-   * where the same fact is met — the behaviour the note already describes for a navigated-into
-   * empty directory. */
   /* AND `--desktop` IS THE SAME EXCEPTION FOR THE SAME REASON, which the note above already states
    * rather than one this adds: a desktop is a PLACE a reader is looking at and an empty one is its
    * ordinary state — a reader who deleted every shortcut deleted them (constraint 28) and must
    * still have a desktop to put the next thing on.
-   *
-   * MEASURED AS A PRODUCT DEFECT AND NOT PREDICTED. `scripts/check.py --negative no-skel` suppresses
-   * the skel copy, so `~/Desktop` is created and left empty — and the landing page came out
-   * `state: error`, `no process took WROLE_DESKTOP within 10000 ms`, with the program's own account
-   * reading `{"exit":1,"why":"","dir":"/home/nchafy/Desktop","rows":0}`. No desktop at all, not an
-   * empty one, from a refusal written for a typed operand. The control is what found it. */
+   */
   if (rows.length === 0 && !openBin && !desktop) {
     return {
       exit: env.std.complain(env, NAME, dir, "this directory is empty"), program: NAME,
       ...account,
     };
   }
-
-  /* ---- THE LIVE LAYOUT ---------------------------------------------------------------------- */
 
   /** Surface pixels per CSS pixel. `1` until the first `WEV_CLIENT`, and the display's ratio after
    *  it: `std.resurface` asks for exactly the client box in device px, so the surface and the
@@ -3000,28 +1676,10 @@ export async function run(env) {
   let dragged = null;
   /**
    * WHETHER THE GESTURE IN FLIGHT OPENED A KERNEL DRAG SESSION.
-   *
-   * IT IS NOT `dragged !== null` AND THAT IS THE POINT. `dragged` outlives the gesture — the
-   * RECEIPT reads it, several events after the release — so it cannot answer "is a drop still
-   * coming for this release?". This can: it is set by the move that crossed the threshold and
-   * cleared by the release.
-   *
-   * WHAT READS IT: the release. A published drag ends in a `WEV_DROP` the kernel delivers, and the
-   * arrangement is taken from that record's position (`src/kernel/dataobj.mjs`). An UNPUBLISHED one
-   * — a symlink, a directory, any row with no bytes to offer — gets no drop at all, so the release
-   * itself is the only thing that can carry the arrangement. Exactly one of the two paths runs per
-   * gesture, and the ORDER is why they cannot both: `src/wm/winhost.mjs` sends `WPTR_UP` BEFORE it
-   * reports the drop, so the release is always read first and can see whether a drop is owed.
    */
   let dragPublished = false;
   /**
    * THE NAME THE GESTURE IN FLIGHT PICKED UP, `""` for none.
-   *
-   * A NAME AND NOT `press.row`, FOR CONSTRAINT 322's REASON. `press.row` is an index into `rows`,
-   * and the arrangement is keyed by name — so a release that looked the name up at the END of the
-   * gesture would arrange whatever row had taken that index. `pollDir` already defers while
-   * `dragging`, so no re-list can happen under a drag today; this makes the release independent of
-   * that fact rather than resting on it, which is exactly why `dragged` carries a name too.
    */
   let dragName = "";
   /** THE LAST DROP THIS WINDOW TOOK, or null — `{into, landed}`. Only the RECEIPT reads it, and only
@@ -3030,16 +1688,6 @@ export async function run(env) {
   let lastDrop = null;
   /**
    * THE SELECTION, AS A SET OF ROW INDICES, AND ITS ANCHOR.
-   *
-   * A SET because the selection rules need more than one row and an anchor-based range cannot be expressed
-   * with a single index. INDICES rather than names because `rows` IS the layout — the sort reorders
-   * the array itself — so an index is a position a reader can point at, and a Shift range over
-   * indices is a range in layout order by construction.
-   *
-   * THE ANCHOR IS WHERE A RANGE STARTS, and it is moved by a plain press AND by a Ctrl+press. The
-   * second half is the rule that is easy to miss: Ctrl+clicking three rows and then Shift+clicking
-   * a fourth must range from the third, not from the first, or the reader's last gesture is not
-   * where the next one starts from.
    */
   let sel = new Set();
   let anchor = -1;
@@ -3072,8 +1720,6 @@ export async function run(env) {
     reportSelection();
   };
 
-  /* ---- THE OPEN MENU, THE RENAME EDIT AND THIS PROCESS'S CLIPBOARD INTENT ------------------ */
-
   /** THE MENU THE KERNEL IS HOLDING FOR THIS WINDOW, or null: `{ rows, target }` where `rows` are
    *  this program's own records in the order they were published and `target` is the row the menu
    *  was raised on (`-1` for empty space). A `WEV_ITEM` carries an index into `rows` and nothing
@@ -3092,12 +1738,6 @@ export async function run(env) {
 
   /**
    * FORGET AN OPEN MENU, because the list its rows index is about to be replaced.
-   *
-   * THE KERNEL'S SIDE IS NOT CLOSED BY THIS, and it must not be: there is no "withdraw a menu"
-   * call, and inventing one would be an ABI change for a case the ABI already handles — a pick
-   * against a menu this program has forgotten arrives, finds no record, and is REFUSED BY NAME.
-   * The alternative is acting on `open.target` as an index into a listing that has gone, which is
-   * the wrong-file class of defect `relist` resets everything else to avoid.
    */
   const forgetMenu = () => {
     menu = null;
@@ -3106,19 +1746,8 @@ export async function run(env) {
     account.menuInSurfaceAt = null;
   };
 
-  /* ---- THE ARRANGEMENT ----------------------------------------------------------------- */
-
   /**
    * NAME -> THE CELL A READER DROPPED THIS ITEM ON. Empty unless `--arrange`.
-   *
-   * KEYED BY NAME, WHICH IS THE WHOLE OF THE RE-LIST RULE. `reread` restores the selection by name
-   * for the same reason and says why: index order is exactly what a mutation moves, so an
-   * index-keyed arrangement would move an icon a reader never touched when a `mkdir` inserted a row
-   * above it. An item that is GONE from the listing loses its entry (`commitRows`), so nothing is
-   * resurrected by a name coming back — and an item that SURVIVES keeps its cell.
-   *
-   * IT HOLDS A CELL AND NEVER A PIXEL (constraint 284), except under `--arrange-loose`, which is
-   * what that control is.
    */
   const held = new Map();
 
@@ -3129,14 +1758,6 @@ export async function run(env) {
 
   /**
    * THE LAYOUT NOW: one cell per visible row, or `null` for "the auto-layout, unchanged".
-   *
-   * `null` IS THE UNARRANGED PATH AND NOT AN ABSENCE. Every caller branches on it, so a run without
-   * `--arrange` reaches exactly the arithmetic it reached before — which is what keeps the seven
-   * checks that drive this program reading the same numbers.
-   *
-   * RECOMPUTED PER CALL, O(rows). The band already costs that per sample and the arrangement is a
-   * desktop's few dozen icons; a cached layout would need invalidating on the listing, the sort, the
-   * query, the window box and every drop, and a stale one puts a press on the wrong item.
    */
   const cellsNow = () => (arrangeable()
     ? arrangeCells(view, rows.map((r) => r.name), held, clientW, clientH)
@@ -3152,14 +1773,6 @@ export async function run(env) {
 
   /**
    * THE ITEM UNDER A CSS-PX POINT IN AN ARRANGED VIEW, or `-1` — `boxOfItem`'S PARTNER.
-   *
-   * IT TESTS THE BOX THE ITEM WAS DRAWN IN, which is a stronger pairing than the arithmetic inverse
-   * `itemAtPoint`/`itemBox` make: under an arrangement there is no formula from a point to an item,
-   * because the mapping is a permutation the reader chose. The gutter still belongs to neither
-   * item, for `itemAtPoint`'s own reason — a press in the gap selects nothing.
-   *
-   * THE LOWEST INDEX WINS AN OVERLAP. Cells cannot overlap, so this only decides the
-   * `--arrange-loose` world, where the overlap IS the defect the control restores.
    */
   const itemUnder = (xCss, yCss, cells) => {
     for (let i = 0; i < rows.length; i += 1) {
@@ -3178,16 +1791,6 @@ export async function run(env) {
 
   /**
    * WHERE A RELEASE AT `xCss,yCss` WOULD PUT SOMETHING — `{row, into}`, the ONE arbitration.
-   *
-   * A DIRECTORY ROW UNDER THE POINTER TAKES IT and everything else in the window — a file row, a
-   * gap, the header, the status strip — lands in the open directory. `into === dir` is therefore
-   * the test for "this release was over this window's own paper", which is what tells an
-   * ARRANGEMENT from a move INTO a folder.
-   *
-   * ONE DEFINITION BECAUSE THERE ARE TWO READERS AND THEY MUST NOT DISAGREE. `WEV_DROP` asks it of
-   * a drop the kernel delivered, and `WPTR_UP` asks it of a gesture that published no data object
-   * at all. A second spelling is how the released pointer comes to be read as paper by one
-   * and as a folder by the other, which is one gesture with two meanings.
    */
   const dropTargetAt = (xCss, yCss) => {
     const row = rowUnder(yCss, xCss);
@@ -3196,25 +1799,6 @@ export async function run(env) {
 
   /**
    * A DROP BACK INTO THIS WINDOW PUTS `name` ON THE CELL IT WAS DROPPED ON.
-   *
-   * THE CELL IS THE NEAREST FREE ONE TO THE CELL THE DROP ASKED FOR, and the occupancy is every
-   * OTHER item's cell as the frame has them — so the item can take the square it was dropped on
-   * when that square is free, and cannot be given one that is not.
-   *
-   * `held` IS WRITTEN HERE AND NOWHERE ELSE: the arrangement is what the item LANDED on, so
-   * nothing about a gesture in flight can become one.
-   *
-   * THE NAME IS A PARAMETER AND NOT `dragged.name`. `dragged` is set only by a `startDrag` that
-   * PUBLISHED a data object, and a symlink has no format — so reading the name off it makes an
-   * arrangement conditional on the item having bytes to offer, which two of the four desktop icons
-   * do not. Measured on the bare URL: a drag of `Computer` or `Home` then ends with the icon in the
-   * cell it started in and the kernel opening no drag session (`host.stats.drags` +0), while
-   * `Programs` and `Recycle Bin` — which are `.desktop` files, so `DOBJ_TEXT` — move. An
-   * arrangement is a LAYOUT and not a transfer.
-   *
-   * `--arrange-loose` STORES THE POINT, in content coordinates on the mode's own axis. A window
-   * narrowed after that re-flows every auto cell around a pixel that did not move, and the reader
-   * is left with an item overlapping its neighbours — constraint 284's defect, restored.
    */
   const arrangeDrop = (xCss, yCss, name) => {
     if (!arrangeable() || !name) return false;
@@ -3246,8 +1830,6 @@ export async function run(env) {
     return true;
   };
 
-  /* ---- THE SCROLL OFFSET -------------------------------------------------------------------- */
-
   /** How far down the list the viewport sits, CSS px. FRACTIONAL ON PURPOSE: a notch is surface px
    *  divided by `S`, so at dpr 2 an odd delta is a half CSS pixel, and rounding each notch would
    *  lose a pixel per notch over a long gesture. `px` rounds at the display boundary, which is the
@@ -3260,16 +1842,6 @@ export async function run(env) {
 
   /**
    * Move the offset by `dCss` and CLAMP IT AT BOTH ENDS, counting each end separately.
-   *
-   * BOTH EDGES ARE REAL AND BOTH ARE COUNTED, because both are asserted and a single "it clamped"
-   * passes for a list that only ever reached one of them. The top clamp is 0 — a list does not
-   * scroll above its first row — and the bottom is `scrollMax`, which puts the last row's bottom on
-   * the viewport's rather than leaving the content to run off the window.
-   *
-   * THE ASKED-FOR DELTA IS SUMMED WHETHER OR NOT IT LANDED (`dyTotal`), which is what makes "the
-   * offset equals the full summed delta" an assertion about COALESCING rather than about clamping:
-   * a notch the clamp ate is visible as the difference, and a notch the kernel dropped is not in
-   * either number.
    */
   const scrollBy = (dCss) => {
     if (dCss === 0) return false;
@@ -3277,23 +1849,6 @@ export async function run(env) {
     const want = scroll + dCss;
     const limit = maxScroll();
     let next = want;
-    /* THE COUNT IS OF CLAMPS AND NOT OF MOVES, so a wheel at an end that moves nothing still
-     * counts: the clamp is what stopped the delta, and a reader pushing at the top of a list gets
-     * one per notch. SAID ONCE PER EDGE, which is the rule the surface refusal in the event loop
-     * already follows: a line per notch is a flood, and the count carries the rest. */
-    /* `--unclamped-scroll` REMOVES THE END CLAMP, AND ONLY THAT ONE. It is a CONTROL rather than a
-     * fixture: the world in which the list scrolls past its last row into blank paper, and nothing
-     * refuses. Nothing counts a bottom clamp either, because a clamp that did not happen must not
-     * be reported as one — an `account.clamped` that rose while the offset ran past the end would
-     * make the program's own report disagree with its behaviour, and the check reads that report.
-     *
-     * THE TOP CLAMP STAYS, which is the difference between this control and a useless one.
-     * `docs/PLAN-SHELL.md` §M17 asks that "the clamp clauses MUST fail alone", and removing BOTH
-     * edges cannot deliver that: the page establishes its magnitude clause by scrolling back to
-     * the top and measuring a known delta from there, so a list that cannot reach the top loses a
-     * clause this control is not about. Measured, not reasoned — with both edges gone the control
-     * also turned `and the scroll matched the wheel the page received`, and the harness refused it
-     * for moving a clause it claims not to touch. */
     if (unclampedScroll && want > limit) {
       account.scrollMax = limit;
       if (want === scroll) return false;
@@ -3326,9 +1881,6 @@ export async function run(env) {
   const visible = () => {
     const box = FILES_METRICS.viewBox(clientW, clientH);
     if (box.h <= 0 || box.w <= 0) return { first: 0, last: -1 };
-    /* FLOORED TO THE PITCH, which can name a row whose last pixel sits just above the viewport. The
-     * clip discards that row and erring this way is how a PARTIALLY visible one is never missed;
-     * erring the other way is a blank strip under the header on every fractional offset. */
     if (view.flow === FLOW_ROWS) {
       const first = Math.max(0, Math.floor((scroll + VIEW_TOP - rowTop(0)) / ROW_STRIDE));
       let last = first - 1;
@@ -3355,22 +1907,12 @@ export async function run(env) {
 
   /* THE OPENING HEIGHT FITS WHAT IT CAN AND SCROLLS TO THE REST, so `START_ROWS` is a ceiling on
    * the opening HEIGHT and not on the list. */
-  /* AND THE OPENING HEIGHT IS THE DETAILS VIEW'S WHATEVER MODE `--view` NAMED. `clientHeightFor`
-   * is `rowsThatFit`'s declared inverse for the `rows` flow and there is no inverse for a grid — how
-   * tall a grid of n cells is depends on how WIDE the window is, and the width is not known until
-   * the first `WEV_CLIENT`. So a window opened in Large icons opens at the height the same directory
-   * would need in Details and then scrolls, which is honest: the opening size is a guess either way
-   * (see `win.create` below) and the measurement that corrects it is one event away. */
   clientH = clientHeightFor(Math.min(rows.length, START_ROWS));
   account.scrollMax = maxScroll();
   account.maxRows = pageStepFor(view, rows.length, clientW, clientH);
   account.lanes = lanesOf(view, FILES_METRICS.viewBox(clientW, clientH)).lanes;
 
   const made = env.win.create({
-    // THE FRAME IS THE CLIENT BOX PLUS A GUESS AT THE CHROME, and the guess is all it may be: what
-    // the chrome costs is the page's to measure, and `WIN_CAP_H`/`WIN_INSET` describe no element
-    // on four of the five hosts that render a surface (PRD §2). The first `WEV_CLIENT` corrects
-    // whatever this opened at.
     title: `${NAME} — ${dir}`, w: clientW + 20, h: clientH + 40,
     // CLEAR OF THE DESKTOP'S ICON COLUMN: see `WIN_ORIGIN_X` in src/libos/std.mjs.
     x: env.std.WIN_ORIGIN_X, y: env.std.WIN_ORIGIN_Y,
@@ -3384,26 +1926,9 @@ export async function run(env) {
    * DEVICE PIXELS: `WEV_CLIENT` is a program's only route to the ratio (PRD §2) and it has not
    * arrived yet. So the first frame is drawn at `S = 1` and CSS-stretched,
    * for as long as it takes one geometry report to cross — and then the client event refits it.
-   *
-   * DRAWN AT ONCE RATHER THAN WAITING FOR THE MEASUREMENT, because a host that reports no client
-   * box would otherwise leave a reader looking at an empty window for ever, and a program must not
-   * depend on an event to show anything at all. */
+   */
   /* THE ROLE IS TAKEN AFTER THE SURFACE, AND EITHER ORDER WORKS.
-   *
-   * `bench/m25-role/` runs both on a real kernel and both receive a client box of the full work
-   * area. This is simply the order the program already had — it surfaces as soon as it has a
-   * window, so that nothing waits on an event to show anything (see the comment on the
-   * `win_surface` call above) — and the role goes after it.
-   *
-   * AN EARLIER READING HERE CLAIMED THE OPPOSITE ORDER COULD NOT WORK, and it was wrong: the bench
-   * page had not installed the shell's stylesheet, so a desktop window's body wrapped its canvas
-   * instead of filling its frame and `WinHost.#report` fed the surface size back as the client
-   * box. `MILESTONES.md` §M25 carries the correction.
-   *
-   * A REFUSAL IS FATAL AND NAMED. -EBUSY means another window already holds the desktop (there is
-   * one, and `WinMgr.setRole` enforces it); -EINVAL means this window may never be one. Neither is
-   * retryable, and a `files` drawing a chrome-less grid in an ordinary window would be a window
-   * with no address strip and no way to get one. */
+   */
   const surf = env.win.surface(made.fd, Math.round(clientW), Math.round(clientH));
   if (surf < 0) {
     env.win.destroy(made.fd);
@@ -3428,18 +1953,9 @@ export async function run(env) {
   /** The row under a CSS-px `y`, or -1. `FILES_METRICS.rowAt` is the arithmetic — the declared
    *  inverse of the `rowTop` that `paint` draws with, at the SAME offset — and the BOUND is here
    *  because both the row count and the viewport are live.
-   *
-   *  A PRESS OUTSIDE THE VIEWPORT FINDS NOTHING. The clip is what makes that necessary: a row the
-   *  reader cannot see because it was clipped away is still at a `y` the arithmetic maps, and
-   *  selecting it would be a press landing on a row nobody can see — the hit test and the clip must
-   *  bound the same rectangle or one of them is lying. */
+   */
   const rowUnder = (yCss, xCss = PAD) => {
     if (!inViewport(yCss)) return -1;
-    /* `itemAtPoint` CALLS `FILES_METRICS.rowAt` IN THE `rows` FLOW, so the Details hit test is
-     * still the exported inverse and still ignores `x` — a press anywhere across a row finds it.
-     * In a grid the `x` decides which lane, so the parameter is real; it defaults to `PAD` so the
-     * callers that have only a `y` (the drop, which carries one point) keep working in Details and
-     * find the first lane in a grid, which is the only lane a single-coordinate caller can mean. */
     /* AN ARRANGED VIEW HAS NO POINT->INDEX FORMULA, because the mapping is the reader's own
      * permutation — so the hit test asks `itemUnder`, which tests the boxes the items were DRAWN
      * in. `cellsNow()` is `null` without `--arrange` and this is the unarranged line. */
@@ -3457,18 +1973,6 @@ export async function run(env) {
     const box = FILES_METRICS.viewBox(clientW, clientH);
     return yCss >= box.y && yCss < box.y + box.h;
   };
-
-  /**
-   * ONE CORNER OF A RUBBER BAND, from a CSS-px point — the START corner, or the MOVING one when
-   * `moving` is set.
-   *
-   * THE SCROLL OFFSET GOES ON THE MODE'S OWN AXIS AND ON NO OTHER. A band's corners are CONTENT
-   * coordinates along the axis the list scrolls, so that a band held open while the list moves
-   * keeps the items it was drawn over; on the other axis nothing scrolls, so adding
-   * the offset there would slide the rectangle across lanes the reader never crossed. In Details
-   * that is `y + scroll`, which is exactly the arithmetic that was written inline here before.
-   */
-  /* ---- THE ADDRESS STRIP'S THREE STATES ----------------------------------------------- */
 
   /**
    * WHAT THE ADDRESS STRIP IS DOING: `"trail"`, `"path"` or `"search"` — and only ONE of the three,
@@ -3492,22 +1996,11 @@ export async function run(env) {
    *  filter over the listing in hand, which costs no syscall at all. */
   let walk = null;
   /** THE QUERY A COMPLETED WALK PRODUCED THE LISTING WITH, `""` for none.
-   *
-   *  IT IS WHAT STOPS ESC UNDOING A SEARCH IT CANNOT UNDO. `closeStrip` puts the query back to what
-   *  the field opened holding, which is right while the listing is still this directory's — the
-   *  filter re-runs and the reader gets their folder back. After a WALK the listing is no longer
-   *  this directory's: `allRows` holds matches from all over the tree, and clearing the query would
-   *  leave a listing of files from nowhere in particular with nothing on screen to say why. So the
-   *  query stays, because it is the only description that listing has. Cleared by `relist`, which
-   *  is where the listing becomes a directory's again. */
+   */
   let walked = "";
 
   /**
    * NARROW `allRows` BY `query` AND COMMIT IT AS `rows`. Answers nothing; the caller repaints.
-   *
-   * THE SELECTION AND THE CURSOR ARE DROPPED, because both are indices into the list being replaced
-   * — which is `relist`'s own rule and the same reason. A reader who filters and finds their
-   * selection still highlighted would be looking at a highlight on whatever row took that index.
    */
   const applyFilter = () => {
     // MATCHED AGAINST THE LABEL: a reader types the word on screen, which for a
@@ -3538,12 +2031,6 @@ export async function run(env) {
   const commitRows = (built) => {
     allRows = built;
     rows = query === "" ? built : built.filter((r) => searchMatch(r.name, query));
-    /* AN ARRANGEMENT IS PRUNED TO WHAT THE DIRECTORY STILL HOLDS, AND AGAINST `allRows` AND
-     * NEVER `rows`. A name that is GONE must lose its cell — otherwise a file created with that
-     * name later is resurrected onto a square its reader never chose, which is the distinction the
-     * F5 clause already draws for the selection. A name merely FILTERED AWAY by a search is still
-     * in the directory, so pruning against the filtered list would lose a reader's arrangement for
-     * as long as they had a query typed. */
     if (held.size > 0) {
       const there = new Set(allRows.map((r) => r.name));
       for (const name of [...held.keys()]) if (!there.has(name)) held.delete(name);
@@ -3552,13 +2039,13 @@ export async function run(env) {
     account.query = query;
     account.matched = rows.length;
     account.listed = allRows.length;
-    /* AND THE STAMP THE POLL COMPARES AGAINST. HERE, because this is the one place rows are
-     * installed — so the stamp and the listing can never describe different moments, which is the
-     * only way the poll can tell "nothing changed" from "I have not looked yet". It costs one
-     * `lstat` per commit, which is a navigation, an F5 or a verb, and never a frame. */
     markDirStamp();
   };
 
+  /** One rubber-band corner from a CSS-px point: the START corner, or the MOVING one when `moving`.
+   *  The scroll offset goes on the scrolling axis and on no other — a band's corners are CONTENT
+   *  coordinates there, so one held open while the list moves keeps the items it was drawn over.
+   *  Adding the offset on the other axis would slide the rectangle across lanes nobody crossed. */
   const bandCorner = (at, moving = false) => {
     const onX = axisOf(view) === "x";
     return moving
@@ -3575,8 +2062,6 @@ export async function run(env) {
     return true;
   };
 
-  /* ---- THE THUMBNAIL CACHE, AND THE ONE PLACE A DECODE HAPPENS ------------------------ */
-
   /**
    * path -> `{ key, fd, w, h, bytes, why, usedAt }`, one entry per picture this program is holding.
    *
@@ -3584,14 +2069,6 @@ export async function run(env) {
    * refcounted (constraints 240, 241), so the picture outlives nothing of this program's except the
    * descriptor — and closing the fd is what returns the bytes to the budget. A process still holds
    * only integers (constraint 15).
-   *
-   * `key` CARRIES THE DEVICE EXTENT AND THE FILE'S OWN STAMP, which is what makes the entry
-   * invalidate rather than go stale: a dpr change needs a new payload at a new size (`thumbFit`),
-   * and a file rewritten under the window needs a new picture of new bytes. A cache keyed on the
-   * path alone is the same defect as `--no-resurface`, one layer down.
-   *
-   * `why` IS SET ON AN ENTRY WITH NO `fd`: the row fell back to its type icon, and this is the
-   * reason — kept so one broken PNG costs one decode and not one per frame.
    */
   const thumbs = new Map();
   /** Payload bytes this program is holding, summed. Reported, so a reader can see what a view mode
@@ -3600,14 +2077,6 @@ export async function run(env) {
   /**
    * THE SQUARE A THUMBNAIL IS FITTED INTO, CSS px — the current mode's icon box, or `0` for a mode
    * that has no thumbnails at all.
-   *
-   * `0` IS R26'S SCOPE AND IT IS LOAD-BEARING TWICE OVER. The PRD scopes thumbnails to "Medium
-   * icons and larger", so Details, Small icons and List show the type icon — which is Windows' own
-   * rule, and which also means a window in the DEFAULT mode creates no data object. That second
-   * consequence is not incidental: a `files` window holding live payloads raises the kernel's global
-   * `DataMgr.bytes`, and `www/m10.html` reads that global sum as its proxy for "the drop's payload
-   * was released". A thumbnail in Details would turn that clause red over a program behaving
-   * correctly — see this file's report to the lead.
    */
   const thumbCellCss = () => (view.thumbs ? view.icon : 0);
   /** A monotonic stamp, bumped once per fill pass, so the eviction order is "least recently wanted
@@ -3632,11 +2101,6 @@ export async function run(env) {
    * Every picture, released. The listing is about to be replaced, so every path in the cache names
    * a file this window is no longer showing — and a cache that outlived its directory would blit
    * the previous folder's image beside a name from this one.
-   *
-   * IT TOUCHES NO REPORT FIELD, WHICH IS A FIX AND NOT A STYLE. It set `ready`, `bytes` and `rows`
-   * to zero, and the exit path calls it — so the account a check reads on the way out said this
-   * window had never had a thumbnail, which is exactly the clause R26 owes. A release is not a
-   * measurement: `released` counts what went, and `ready` goes on describing the last fill pass.
    */
   const dropAllThumbs = () => {
     for (const path of [...thumbs.keys()]) dropThumb(path);
@@ -3674,11 +2138,6 @@ export async function run(env) {
    * while it spins, only in an AWAITED turn, and a cold one needs seven macrotask turns. So a
    * decode MUST NOT be folded into a syscall reply (constraint 219's shape, for a promise) and this
    * function is called between polls and never from `paint`.
-   *
-   * TWO ROUTES, FROM `THUMBNAILED`. A `.rgba` is already an `encodeBitmap` payload, so its header is
-   * checked with `decodeBitmap` — the same function the kernel validates a blit with (constraint
-   * 293's rule) — and its pixels go through `ImageData`, which needs no decoder at all. A `.png`
-   * goes through the platform's, which is what makes the realm measurement load-bearing.
    */
   const bitmapFor = async (row) => {
     const bytes = env.std.readFileBytes(env, row.path, THUMB_SOURCE_MAX);
@@ -3696,26 +2155,12 @@ export async function run(env) {
       }
       return { bmp: await createImageBitmap(new Blob([bytes])) };
     } catch (error) {
-      /* A REJECTION IS THE ERROR PATH R26 OWES, AND IT IS NOT A FAULT. `createImageBitmap` rejects
-       * on corrupt bytes and on a format the platform will not take, which is precisely the case
-       * "a PNG falls back to its type icon" was written for — so it is caught, named, and the row
-       * keeps the icon it already had. An uncaught rejection here would kill the window. */
       return { why: `decode: ${(error && error.message) || String(error)}` };
     }
   };
 
   /**
    * ONE PICTURE, AS A LIVE DATA OBJECT. Answers the entry, or `{ why }`.
-   *
-   * THE READBACK IS THE SECOND PLATFORM CALL AND IT IS NOT OPTIONAL. An `ImageBitmap` is a handle,
-   * and a process holds only integers (constraint 15) — there is no transfer out — so the only
-   * route from a decode to `DL_BLIT` is the pixels as bytes, through `OffscreenCanvas` +
-   * `getImageData`. `bench/m23-blit/` measured the round trip BYTE-EXACT against this repo's own
-   * `/usr/share/logo.rgba` over every fully opaque pixel, in both engines.
-   *
-   * `drawImage` SCALES AND `putImageData` DOES NOT, which is why the fit happens here: the scratch
-   * canvas is the payload's own size and the bitmap is drawn INTO it, so what comes back out is
-   * already the extent `DL_BLIT` will draw.
    */
   const makeThumb = async (row, cellCss) => {
     const got = await bitmapFor(row);
@@ -3759,21 +2204,6 @@ export async function run(env) {
   /**
    * DECODE WHAT THE VIEWPORT WANTS, AND RELEASE WHAT IT DOES NOT. Answers whether the cache changed,
    * which is whether a repaint is owed.
-   *
-   * THE WANTED SET IS THE VISIBLE ROWS AND NOTHING MORE. A directory of four thousand images is
-   * forty decodes, which is the same argument `visible` makes for the drawing: the rows a reader can
-   * see are the rows that cost anything.
-   *
-   * EVICTION IS BY PASS NUMBER AND ONLY AGAINST A CEILING. `THUMB_CAP` is an ABI limit
-   * (`DOBJ_CAP`), so the cache may hold more than one screenful but never more than that — and a
-   * viewport wanting more than the cap leaves the remainder on its type icon and COUNTS it, because
-   * a view that silently showed 28 pictures and 12 icons would read as 12 broken files.
-   *
-   * ONE DECODE PER CALL IS NOT THE RULE. A pass decodes everything the viewport is missing, because
-   * the alternative is one picture per `POLL_MS` — twenty-eight tiles would take five and a half
-   * seconds to appear, and each decode is 0.3 ms plus a few macrotask turns
-   * (`bench/m23-blit/results-headless.json`). Input is not starved by it: the loop polls after this
-   * returns, and a pass is bounded by the viewport.
    */
   const fillThumbs = async () => {
     if (noThumbs) {
@@ -3792,11 +2222,6 @@ export async function run(env) {
     }
     const cellCss = thumbCellCss();
     if (cellCss === 0) {
-      /* THE MODE HAS NO PICTURES, SO EVERY ONE IN HAND IS RELEASED. A reader who steps from Large
-       * icons down to Details must not leave twenty-eight live payloads behind them: the cache
-       * would be unreachable — no mode wants it — and it would hold `DOBJ_CAP` slots the next Copy
-       * needs. `wanted` goes to 0 because nothing is wanted, which is what tells this state apart
-       * from `--no-thumbs` (where `wanted` stands and `decoded` is 0). */
       if (thumbs.size > 0) {
         dropAllThumbs();
         account.thumbs.ready = 0;
@@ -3845,23 +2270,10 @@ export async function run(env) {
       const held = thumbs.get(row.path);
       if (held && held.key === key) {
         held.usedAt = thumbPass;
-        /* A CACHED FAILURE IS STILL A FALLBACK, AND COUNTING IT ONLY ON THE PASS THAT TRIED WAS
-         * THE DEFECT. `fellBack` is a per-pass figure — it says how many of the rows a reader can
-         * see now are on their type icon — and a refused decode is cached WITH its key, so the
-         * second pass over the same viewport took this fast path and reported 0. By exit, R26's
-         * `ready` against `fellBack` said no row had ever fallen back. The cache stops the DECODE
-         * being repeated, not the statement. */
         if (held.fd === 0) fellBack += 1;
         continue;
       }
       if (held) dropThumb(row.path);
-      /* THE ARTWORK'S SLOTS COME OFF THE CAP, and that is a correction and not a refinement:
-       * `DOBJ_CAP` is a PER-PROCESS count, so eleven type-icon payloads and twenty-eight thumbnails
-       * is thirty-nine objects against a cap of thirty-two — and the symptom would be the next Copy
-       * answering -EMFILE because a reader scrolled, which is the exact defect `DOBJ_RESERVE` exists
-       * to prevent. `THUMB_CAP` keeps its published value and its meaning; what gives way is a
-       * THUMBNAIL, because an icon a reader can see is wanted by every frame and a thumbnail is
-       * wanted by this one. */
       if (thumbs.size - countFallbacks() >= THUMB_CAP - artLive() && !evictOne(live)) {
         // NO ROOM AND NOTHING TO TAKE IT FROM: every live object is wanted by this same viewport.
         capped += 1;
@@ -3897,9 +2309,6 @@ export async function run(env) {
     account.thumbs.why = capped > 0
       ? `${capped} row(s) past the ${THUMB_CAP}-object cap`
       : (fellBack > 0 ? "see thumbs.rows" : "");
-    /* SUMMED OVER EVERY PASS AND ONLY WHEN ONE DECODED. A pass that found the cache warm costs a
-     * `visible()` and a map walk, and folding those in would hide what a decode really costs behind
-     * however many times the loop turned. */
     if (changed) account.thumbs.decodeMs += performance.now() - passFrom;
     return changed;
   };
@@ -3909,18 +2318,8 @@ export async function run(env) {
    *  twenty-ninth good one from ever being decoded. */
   const countFallbacks = () => [...thumbs.values()].filter((t) => t.fd === 0).length;
 
-  /* ---- THE TYPE-ICON ARTWORK, THROUGH THE SAME DECODE ------------------------------- */
-
   /**
    * `"<icon id>@<cellCss>@<scale>"` -> `{ fd, w, h, bytes, why }`, one entry per picture in hand.
-   *
-   * A SECOND MAP AND NOT A SECOND MECHANISM. The decode, the readback, the data object and the blit
-   * are `bitmapFor`, `makeThumb` and `blit` unchanged — what differs is the LIFETIME and the KEY,
-   * and those are the two things a shared map could not have carried:
-   *
-   *   THE KEY IS AN ICON ID, NOT A PATH. Four rows naming `WICON_FOLDER` share one payload, where
-   *   four thumbnails are four files and four payloads. A path-keyed cache would decode the same
-   *   folder eleven times for a directory of eleven folders.
    *
    *   THE LIFETIME IS THE WINDOW'S, NOT THE VIEWPORT'S. `fillThumbs` releases EVERYTHING when the
    *   mode has no pictures and evicts by pass number against `THUMB_CAP`; artwork is wanted in five
@@ -3935,16 +2334,6 @@ export async function run(env) {
    * HOW MANY WANTED ARTWORK PAYLOADS ARE STILL MISSING. Read by the park loop, which polls with
    * timeout 0 while it is non-zero — the same thing `walk` does, for the same reason and after the
    * same kind of measurement.
-   *
-   * **MEASURED AS A REGRESSION AND NOT PREDICTED.** `fillIconArt` first decoded EVERY missing
-   * icon in one pass, as `fillThumbs` does. A cold pass is four PNGs, and a cold decode needs
-   * seven macrotask turns (`bench/m23-blit/results-headless.json`) — so the loop went to the poll
-   * up to 28 turns late, and `scripts/check.py --only m23` typed `log` into the search field and
-   * read the strip saying **`"l" — 2 of 4`**: one of three keystrokes drained. It passed in
-   * isolation and failed in the full suite, which is `docs/PRACTICES.md` P11's shape with a real
-   * cause behind it. One decode per pass with a zero-timeout poll between them keeps a reader's
-   * keys one decode behind at worst, and the icons still arrive in a few milliseconds rather than
-   * in four `POLL_MS` ticks, because the poll does not WAIT while this is non-zero.
    */
   let artPending = 0;
 
@@ -3976,21 +2365,8 @@ export async function run(env) {
 
   /**
    * THE ICON ID A ROW GETS: the entry's own `Icon=` where it parsed, else the one the PATH implies.
-   *
-   * ONE DEFINITION, AND IT WAS TWO. `makeRow` resolves `row.icon` from a `.desktop` entry's `Icon=`
-   * and leaves it `null` for every other row; the context menu then spelled
-   * `row.icon ?? std.iconForPath(...)` to fill the gap, and the RENDERER spelled nothing at all —
-   * `glyph()` read `row.dir` and no more, which is why every desktop icon was a notched page with
-   * the right icon id sitting unused on the row. The menu and the drawing must agree about what a
-   * row's icon IS, so the expression is here and both ask.
    */
   const iconOf = (row) => row.icon
-    /* A SYMLINK WEARS ITS TARGET'S PICTURE, which is the whole of what a location shortcut
-     * is for: `Computer` leads to `/` and must look like a computer, not like the nameless file
-     * `iconForPath` would give a leaf with no extension. The TARGET's path is what is asked, so
-     * `/` answers `WICON_COMPUTER` through `std.ICON_BY_DIR` and the session's tree a folder. A
-     * DANGLING link has `linkDir` false and falls through to its target's name, which is honest:
-     * nothing here can know the kind of a thing that is not there. */
     ?? (row.link
       ? env.std.iconForPath(row.link, { isDir: row.linkDir })
       : env.std.iconForPath(row.path, { isDir: row.dir, isProgram: row.exec }));
@@ -4010,10 +2386,6 @@ export async function run(env) {
    * CALLED FROM THE LOOP AND NEVER FROM `paint`, which is constraint 318's rule: a decode promise
    * settles only in an AWAITED turn — not parked in a syscall, not spinning — so the one honest
    * place for it is between two polls (`bench/m23-blit/`, D42).
-   *
-   * THE WANTED SET IS THE VISIBLE ROWS' ICON IDS, which is at most eleven distinct values and
-   * usually four. There is no cap and no eviction by age: the whole table is smaller than
-   * `DOBJ_RESERVE` leaves spare, and an icon a reader can see is an icon the next frame wants.
    */
   const fillIconArt = async () => {
     const cellCss = view.icon;
@@ -4035,11 +2407,6 @@ export async function run(env) {
        * written down for that reason. */
       artPending = 0;
       account.iconArt.pending = 0;
-      /* `fellBack` IS RESET WITH THE REST, and it was the one field this branch left standing.
-       * It counts rows that asked for artwork and got the drawn glyph, which is meaningless in a
-       * mode that asks for no artwork: a reader stepping from Medium icons down to Details kept
-       * the old count beside a freshly recomputed `wanted`, so the account described a world
-       * where some of nothing had fallen back. */
       account.iconArt.fellBack = 0;
       if (iconArt.size === 0) return false;
       dropAllArt();
@@ -4094,10 +2461,6 @@ export async function run(env) {
       }
       artPending -= 1;
     }
-    /* THE FALLBACK COUNT IS READ OFF THE CACHE AND NOT OFF THIS PASS, which it has to be now that
-     * a pass decodes one: a per-pass counter would say "one row fell back" on the turn that tried
-     * and "none" on the next, which is the defect `fillThumbs`' own `fellBack` comment records for
-     * a cached failure. It is how many of the icons the viewport WANTS have no payload. */
     account.iconArt.fellBack = [...want.values()]
       .filter((key) => { const h = iconArt.get(key); return Boolean(h) && h.fd === 0; }).length;
     account.iconArt.pending = artPending;
@@ -4123,8 +2486,6 @@ export async function run(env) {
     account.thumbs.evicted += 1;
     return true;
   };
-
-  /* ---- THE ONE CONVERSION: CSS PIXELS INTO SURFACE PIXELS ---------------------------------- */
 
   /** A CSS-px length as a surface coordinate. THE ONLY MULTIPLICATION BY `S` IN THIS PROGRAM —
    *  everything above is CSS px and everything in a display list is surface px, so this function
@@ -4154,15 +2515,6 @@ export async function run(env) {
     }));
   /**
    * ONE CELL, CLIPPED TO ITS OWN COLUMN BY THE RENDERER.
-   *
-   * `DLT_ELLIPSIS` plus `a5` is the ABI's answer to "this run may be wider than the room it has",
-   * and the limit is handed over rather than applied here: a program cannot measure a string, and a
-   * sum of published advances is a strict UPPER bound for a proportional run — so a program that
-   * pre-cut would truncate early by up to 8.55% of the string (`advanceWidth` in src/abi.mjs). The
-   * renderer measures what it is about to draw and is the only thing that can.
-   *
-   * THE LIMIT IS THE COLUMN'S WIDTH LESS ONE `PAD`, so two neighbouring cells cannot touch. A
-   * right-aligned run's `x` is its right edge, so the width is what bounds it leftwards.
    */
   const cellRun = (ops, box, s, { y, size, rgba, mono = false }) => {
     if (s === "") return;
@@ -4204,16 +2556,6 @@ export async function run(env) {
 
   /**
    * A THUMBNAIL, CENTRED IN A `cell`-SQUARE WHOSE TOP-LEFT IS `x`, `y` (CSS px).
-   *
-   * THE CENTRING IS DONE IN DEVICE PIXELS AND THAT IS NOT FUSSINESS. The payload's extent is device
-   * px and `DL_BLIT` carries no destination size, so a CSS-px centre converted by `px` would put a
-   * picture of a measured width inside a box of a rounded one — half a device pixel off at every
-   * fractional ratio, which is where a letterboxed image shows a seam. `px(x)` and
-   * `px(x + cell) - px(x)` are the same two edges `fill` uses, so the plate below and the picture
-   * on it share them.
-   *
-   * ONE OP. A blit is the whole of a picture, against the 2-3 fills a type icon costs and the 256
-   * `DL_FILL_RECT`s a 16x16 image would have cost before `DL_BLIT` existed (PRD R26).
    */
   const blit = (ops, held, x, y, cell) => {
     const left = px(x);
@@ -4227,14 +2569,6 @@ export async function run(env) {
 
   /**
    * THE PICTURE FOR ONE ROW: its own bytes if there is a thumbnail, else THE TYPE ICON.
-   *
-   * THE FALLBACK IS THE WHOLE OF R26'S SECOND HALF and it is the icon the row would have had anyway
-   * — a blank square would be a file manager that showed less for knowing more. `--thumb-no-fallback`
-   * is the world where it is blank, which is the clause this function exists to make assertable.
-   *
-   * A LETTERBOXED THUMBNAIL GETS A PLATE and a square one does not. `thumbFit` keeps the aspect
-   * ratio, so a wide image in a square cell leaves two bars of paper; the plate is what makes those
-   * read as the picture's shape rather than as a drawing that failed halfway.
    */
   const picture = (ops, row, x, y, cell, inkWhenIcon) => {
     /* THE MODE DECIDES FIRST, AND READING THE CACHE WITHOUT ASKING WAS THE DEFECT. A view change
@@ -4252,13 +2586,6 @@ export async function run(env) {
       drewPictures += 1;
       return;
     }
-    /* `--thumb-no-fallback` IS SCOPED TO THE MODES THAT HAVE PICTURES, and not to a refused decode.
-     * Over this repository's own fixture NOTHING is refused — `logo.png` and `logo.rgba` both
-     * decode — so a flag keyed on refusal would turn nothing and verify nothing. The CLAUSE R26
-     * owes is "a row with no thumbnail still has its type icon", and WHY it has no thumbnail does
-     * not change that clause: a format nothing decodes reaches it with the same fixture a corrupt
-     * PNG would. In a mode with no pictures at all — Details, Small icons, List — the flag does
-     * nothing, which is what keeps it clear of every registered check. */
     if (thumbNoFallback && view.thumbs) return;
     /* THE TYPE ICON IS REAL ARTWORK WHERE THERE IS ROOM FOR IT, and `glyph()` is what is left
      * when there is not. THE SAME `drewIcons` COUNTER COVERS BOTH, because both are the same
@@ -4266,9 +2593,7 @@ export async function run(env) {
      * fallback arithmetic `drewPictures + drewIcons === shownRows` is asserted elsewhere
      * (`www/m23.html`, `bench/m23-files/probe.py`). `account.iconArt.drew` is the second reading:
      * how many of these marks were a blit rather than two fills.
-     *
-     * NO PLATE UNDER IT, unlike a letterboxed thumbnail. The artwork is SQUARE by construction
-     * (`scripts/mkicons.py` writes 192x192), so `thumbFit` leaves no bars for a plate to explain. */
+     */
     const art = artFor(row, cell);
     if (art) {
       blit(ops, art, x, y, cell);
@@ -4282,12 +2607,6 @@ export async function run(env) {
 
   /**
    * THE VIEWPORT AS A `DL_CLIP` OP, or `null` when the window has no room for one.
-   *
-   * SURFACE PIXELS, CONVERTED BY ITS EDGES like every other rectangle here. `win_draw` refuses the
-   * WHOLE batch for a clip whose width or height is not positive or whose origin is outside the
-   * surface, and a refused batch is a window that stopped repainting with no error a reader can
-   * see — so a viewport that small is not named at all, and `paint` draws no rows instead. A
-   * degenerate clip is also exactly what a window dragged to its minimum height produces.
    */
   const clipOp = () => {
     const box = FILES_METRICS.viewBox(clientW, clientH);
@@ -4303,18 +2622,11 @@ export async function run(env) {
    * THE SORT INDICATOR: a wedge at the TOP of the sorted column's header cell, pointing UP for
    * ascending. Windows 7 draws a triangle in that exact place, and the display list has no path op,
    * so it is three fills of descending width — the glyph's argument applied to four pixels.
-   *
-   * CENTRED ON THE COLUMN'S BOX, which is `columnBoxes`'s own rectangle, so a check can locate it
-   * from the export rather than from a number of its own.
    */
   const sortCaret = (ops, box, dir) => {
     const mid = box.x + box.w / 2;
     for (let r = 0; r < 3; r += 1) {
       const w = dir > 0 ? 5 - r * 2 : 1 + r * 2;
-      /* AT THE TOP OF THE CLIENT AREA, which is also the top of the COLUMN BAND: the column
-       * header is the first band and the address strip is below it (see `CRUMB_H`).
-       * `www/m19.html`'s `caretOf` finds this wedge by filtering the batch for fills inside the top
-       * four CSS pixels, so this `1 + r` is a number two files agree on. */
       fill(ops, mid - w / 2, 1 + r, w, 1, HEAD_INK);
     }
   };
@@ -4325,14 +2637,6 @@ export async function run(env) {
    */
   const detailRow = (rowOps, i, row, selected, cols) => {
     const top = rowTop(i, scroll);
-    /* A SELECTED ROW INVERTS, which is what a list view does and what makes the selection
-     * visible without a second colour to learn. The fill is the row's own KIND colour, so the
-     * amber/green distinction survives selection rather than being painted over by one
-     * highlight.
-     *
-     * THE HOVER'S BAND IS UNDER IT AND LOSES TO IT: a row that is both lit and selected reads as
-     * selected, because the selection is the reader's choice and the hover is only where their
-     * hand is. */
     if (selected) {
       fill(rowOps, PAD, top, clientW - PAD * 2, ROW_H,
         row.dir ? SELECT_FILL_DIR : SELECT_FILL);
@@ -4340,20 +2644,12 @@ export async function run(env) {
       fill(rowOps, PAD, top, clientW - PAD * 2, ROW_H, LIT_FILL);
     }
     const kind = row.dir ? BAND_DIR : (BAND[row.format] || BAND_UNKNOWN);
-    /* THE ROW'S PICTURE, WHICH IS ITS OWN BYTES WHERE THERE ARE ANY. In the Details view the
-     * thumbnail takes the glyph's box exactly, so the fallback is the icon that was there before
-     * and nothing moves — which is what makes R26 a change to what a row SHOWS and not to where
-     * anything is. */
     picture(rowOps, row, PAD + 2, top + 2, GLYPH_W, selected ? INK_SELECTED : kind);
     /* A CUT ROW IS DIMMED, which is Explorer's own statement that a move is pending — and
      * the only one available: the clipboard cannot be asked "is this row's path on you" per
      * frame, so the membership set `toClipboard` kept is what this reads. It changes the NAME's
      * ink only, so "cut" and "selected" stay two readings the way "lit" and "selected" do. */
     const cutOut = !!clip && clip.intent === V_CUT && clip.marked.has(row.path);
-    /* THE CELLS, ONE PER COLUMN AND IN COLUMN ORDER. `cellOf` decides every string and
-     * `columnBoxes` every rectangle, so the column a cell lands in is the column its header names.
-     * The NAME is drawn at the row's own size and the three metadata columns one pixel smaller and
-     * monospace, which is what makes a column of dates and sizes line its digits up. */
     /* AN OPEN RENAME REPLACES THE NAME CELL WITH A FIELD, and only for the row being
      * renamed: the other three columns still describe the file, which is what tells a reader
      * which row they are editing. */
@@ -4369,14 +2665,6 @@ export async function run(env) {
       });
     }
     if (field) {
-      /* THE FIELD, AND THE CARET IS AT ITS RIGHT EDGE AND NOT AFTER THE TEXT. A program cannot
-       * measure a string — the renderer has the font and a sum of published advances is only an
-       * upper bound for a proportional run (`advanceWidth` in src/abi.mjs) — so a caret drawn
-       * where the text is thought to end would sit in the wrong place at every size. The field's
-       * edge is a position both sides agree on.
-       *
-       * MONOSPACED, which is the one family whose width the advance table prices exactly, so a
-       * driver outside the process can predict where the draft's glyphs are. */
       // FROM THE NAME'S TEXT ORIGIN AND NOT FROM THE COLUMN'S LEFT EDGE, so the row's glyph stays
       // visible beside the field: the file being renamed is still the file, and hiding its icon
       // under the box loses the one mark that says whether it is a folder.
@@ -4392,11 +2680,6 @@ export async function run(env) {
     if (selected) {
       stroke(rowOps, PAD, top, clientW - PAD * 2, ROW_H, OUTLINE);
     }
-    /* THE KEYBOARD CURSOR, LAST AND INSIDE THE ROW. Windows 7 draws a dotted focus rectangle and
-     * the display list has no dash pattern, so this is a hairline inset by one CSS pixel — which
-     * is what lets a row that is both focused and selected show both rings instead of one hiding
-     * the other. Its ink follows the row: `INK_SELECTED` on an inverted band, `FOCUS_RING` on
-     * paper, for the contrast reason the selected text already has. */
     if (i === focus) {
       const ring = FILES_METRICS.focusBox(i, scroll, clientW);
       stroke(rowOps, ring.x, ring.y, ring.w, ring.h, selected ? INK_SELECTED : FOCUS_RING);
@@ -4405,29 +2688,8 @@ export async function run(env) {
 
   /**
    * ONE GRID OR LIST CELL: a picture, and the name under it or beside it.
-   *
-   * THE CELL IS HANDED IN AND NEVER WORKED OUT HERE, so what a press finds and what a reader sees
-   * are one rectangle: `paint` reads it from `boxOfItem` and so does the hit test, and a drawing
-   * that laid a cell out with arithmetic of its own is how a click comes to select the file next
-   * door. Without an arrangement `boxOfItem` is `itemBox`, whose declared inverse is `itemAtPoint`;
-   * with one it is the cell the reader chose and `itemUnder` is the partner.
-   *
-   * THE ICON IS CENTRED WHEN THE LABEL IS BELOW IT and flush left when the label is beside it,
-   * which is Windows' own pair of arrangements: icons under centred names read as a grid, icons
-   * before left-aligned names read as a list.
-   *
-   * THE LABEL IS ELLIPSIZED BY THE RENDERER AND NEVER CUT HERE. A program cannot measure a string
-   * and a sum of published advances is only an upper bound for a proportional run, so
-   * `DLT_ELLIPSIS` plus the room available is the ABI's answer (`cellRun` says it for a column).
-   *
-   * A SECOND LINE IS THE TYPE AND THE SIZE, in the modes that have two — which is the whole of what
-   * Explorer's Tiles view adds over Medium icons, and what makes a large grid usable at all: a
-   * picture with no words under it cannot say whether it is 2 KB or 2 MB.
    */
   const cellItem = (rowOps, i, row, selected, cell) => {
-    /* THE BAND IS THE WHOLE CELL, which is what a selected tile looks like in Explorer and is also
-     * the only shape a reader can tell from a hover: the cells have gutters between them, so a band
-     * narrower than the cell would read as a second kind of mark. */
     if (selected) {
       fill(rowOps, cell.x, cell.y, cell.w, cell.h, row.dir ? SELECT_FILL_DIR : SELECT_FILL);
     } else if (i === lit) {
@@ -4449,9 +2711,6 @@ export async function run(env) {
       fill(rowOps, labelX, labelY, labelW, LABEL_H, PAPER);
       stroke(rowOps, labelX, labelY, labelW, LABEL_H, FOCUS_RING);
     }
-    /* AN OPEN RENAME SHOWS THE FILENAME AND NOT THE LABEL, because a rename renames the FILE: a
-     * field pre-filled with a shortcut's `Name` would offer to rename something that is not a path.
-     * `editing.draft` is seeded from `row.name` for that reason. */
     text(rowOps, field ? editing.draft : row.label, {
       x: view.below ? cell.x + cell.w / 2 : labelX,
       y: labelY + 2,
@@ -4465,12 +2724,7 @@ export async function run(env) {
      * `icon + 2 * LABEL_H + CELL_GAP`. Deciding the subtitle off it too puts `text · 1 KB`
      * under every shortcut on the desktop, which needs the height and not the line; Windows 7's
      * desktop shows a NAME.
-     *
-     * THE SUBTITLE IS DRAWN IN THE FIVE MODES EXPLORER DRAWS IT IN: a folder of images in Large
-     * icons wants the kind and the size. `src/libos/std.mjs`'s `FORMAT_BY_EXT` keeps its
-     * `desktop: DOBJ_TEXT` row for a different reason — that row is what gives a `.desktop` file a
-     * Type cell in Details and a format to be DRAGGED under, both right for a launcher sitting in a
-     * folder. Which modes draw a subtitle is this flag and not that table. */
+     */
     if (view.sub) {
       const sized = sizeText(row);
       text(rowOps, sized ? `${kindOf(row)} \u00b7 ${sized}` : kindOf(row), {
@@ -4492,11 +2746,7 @@ export async function run(env) {
   };
 
   /** WHAT THE LAST FRAME DREW PER ITEM: a PICTURE made of the file's own bytes, or the TYPE ICON.
-   *
-   *  THE PAIR IS R26'S WHOLE CLAUSE AS A COUNT, and it has to be per-frame rather than cumulative:
-   *  "every item has one or the other" is a statement about a drawing, and a cumulative counter
-   *  cannot say whether the frame on screen now has a blank square in it. Reset at the top of
-   *  `paint` for that reason. */
+   */
   let drewPictures = 0;
   let drewIcons = 0;
   /** HOW MANY OF `drewIcons` WERE ARTWORK rather than `glyph()`'s two rectangles. A SUBSET and
@@ -4518,21 +2768,12 @@ export async function run(env) {
     /* THE CLIP DECIDES WHETHER THERE IS A LIST AT ALL, so it is built before the account is
      * written: no viewport means no rows drawn, and reporting rows nobody drew is the harness
      * dishonesty CLAUDE.md names.
-     *
-     * NAMED `clipRect` AND NOT `clip`, WHICH IS A FIX AND NOT A TIDY. It was `clip`, and it SHADOWED
-     * this program's clipboard record of the same name one scope out — so `clip.intent === V_CUT`
-     * below read a field off the viewport rectangle, was never true, and a cut row was never
-     * dimmed. The two spellings differ by a word; the two meanings do not. */
+     */
     const clipRect = clipOp();
     const { first, last } = visible();
     const cols = columnBoxes(clientW);
     /**
      * THE ARRANGEMENT, AND THE DRAWN SET IT MAKES NON-CONTIGUOUS.
-     *
-     * `visible()` returns an INTERVAL and says in its own docstring that the interval holds only
-     * because a lane fills before the layout wraps. An arrangement breaks that: item 0 can sit in
-     * the last run. So an arranged view is drawn from a LIST of indexes whose boxes intersect the
-     * viewport, and `order === null` is the interval path every run without `--arrange` takes.
      */
     const cells = cellsNow();
     /* NAMED `viewRect` AND NOT `box`, for the reason `clipRect` is not `clip`: the column-header
@@ -4548,39 +2789,6 @@ export async function run(env) {
       }, [])
       : null;
 
-    /* THE STATUS STRIP, BEFORE THE CLIP, because it sits BELOW the viewport and a canvas clip only
-     * ever intersects — drawn after the clip it would be cut away entirely.
-     *
-     * THE POSITION STATEMENT lives here because four column labels leave no room for it in the
-     * header: `a-b of N` while the list scrolls and `N items` while it does not, which is itself
-     * the statement "this list cannot scroll".
-     *
-     * IT MUST BE THE ONLY RIGHT-ALIGNED RUN BEFORE THE CLIP, AND THAT IS LOAD-BEARING OUTSIDE THIS
-     * PROCESS. `www/m18.html`'s `positionLine` reads this statement as "the first `DLT_RIGHT` run
-     * ahead of the clip". So the column labels below are LEFT-aligned at their own boxes — which is
-     * also what Explorer does with a column header over right-aligned values — and the selection
-     * count is left-aligned too. Give any of them `DLT_RIGHT` and a label is read as the list's
-     * position: the clause asserting "this list does not scroll" goes red over a list that does not
-     * scroll, which is the shape of defect that takes a day to find.
-     *
-     * THE SELECTION COUNT IS A SEPARATE RUN so neither reading can be mistaken for the other by
-     * something matching text — and `N selected` matches neither of that page's two regexes. */
-    /* A DESKTOP DRAWS NO CHROME, AND SUPPRESSING THE BANDS' HEIGHTS IS NOT THE SAME THING AS
-     * NOT DRAWING THEM. `useDesktopChrome` sets `CRUMB_H`/`HEAD_H`/`FOOT_H` to 0 so the viewport
-     * gets the whole client box (constraint 323), and every run below then drew at a zero-height
-     * band: MEASURED on the landing desktop, 15 text runs where there are 4 icons —
-     * `4 items`, `/`, `Users`, `Default`, `Desktop`, `Search` and `Desktop · sorted by Name` on
-     * top of the first icon row, because `CRUMB_TOP` and the header's `y: PAD` are now inside the
-     * grid and `footY` is `clientH + 4`, off the surface entirely.
-     *
-     * SO THE GATE IS THE MODE AND IT IS HERE, at the one place the chrome is emitted, rather than
-     * at each of the three blocks: a desktop is a folder visualized and an address strip, a column
-     * header and a status footer are a WINDOW's furniture (D43). `cols` is defined above this
-     * block and read by `detailRow` below it, so it stays outside.
-     *
-     * IT ALSO MAKES THE DRAWING READABLE FROM OUTSIDE. `www/deskgrid.mjs` names an item by its
-     * label run, and a breadcrumb segment called `Default` beside a shortcut called `Default` is
-     * two runs with one name — which that module drops rather than resolves. */
     if (!desktop) {
       const drawn = clipRect ? (order ? order.length : Math.max(0, last - first + 1)) : 0;
       /* AN ARRANGED VIEW SAYS A COUNT AND NOT A RANGE, because the items on screen are a SET and
@@ -4595,21 +2803,6 @@ export async function run(env) {
         x: clientW - PAD - TYPE_INSET, y: footY, size: TEXT_PX - 1, rgba: HEAD_INK,
         flags: DLT_RIGHT,
       });
-      /**
-       * THE SELECTION'S COUNT AND ITS SUMMED SIZE — R29's Details pane, in the strip that is
-       * already there rather than in a fourth band.
-       *
-       * THE SUMMED SIZE IS THE ONE THING R29 SAYS ONLY THIS PLACE CAN SHOW: no column holds it,
-       * because a column describes one row. The sum is over the FILES in the selection — a directory's
-       * `st_size` is the size of its own entry table and not the size of what is in it (`sizeText`
-       * says the same thing for the cell), so folders are counted as items and not as bytes, and the
-       * statement says which: `3 selected · 2 files, 5 KB`.
-       *
-       * A SEARCH SAYS WHAT IT LOOKED AT AND WHAT IT COST, which is R31's own requirement spelled as a
-       * sentence a reader can read: the query, how many matched of how many, and for a WALK the
-       * directories read and the entries seen. The free filter reports zero for both, which is the
-       * distinction — one costs no syscall and the other costs one `readdir` per directory.
-       */
       if (query !== "" || walk) {
         const cost = account.searchCost;
         const said = walk
@@ -4635,26 +2828,9 @@ export async function run(env) {
         });
       }
 
-      /**
-       * THE ADDRESS STRIP, FIRST AND ALSO BEFORE THE CLIP — the breadcrumb, the search field and
-       * the view button, in that order from the left.
-       *
-       * ONE GEOMETRY WITH THE HIT TEST. Every rectangle here comes out of `crumbSegments` and the two
-       * fixed widths `crumbHit` tests against, so a press lands on the thing a reader is pointing at —
-       * which is `rowTop`'s rule and here it is the whole of R28's "clicking a segment goes there".
-       *
-       * THE TRAIL AND THE PATH FIELD ARE THE SAME RECTANGLE IN TWO STATES, which is R28's dual
-       * nature: the strip either shows the trail or holds the text of the path, never both. The
-       * search field is beside it and keeps its own box, because a reader narrowing a listing has not
-       * stopped needing to know where they are.
-       */
       fill(ops, 0, CRUMB_TOP, clientW, CRUMB_H - CRUMB_SKIRT, CRUMB_FILL);
       const stripRoom = Math.max(0, clientW - SEARCH_W - VIEWBTN_W - CRUMB_PAD);
       if (strip === "path") {
-        /* THE PATH FIELD. MONOSPACED for the reason the rename field is: it is the one family whose
-         * width is predictable from outside the process, so a driver can say where a character is —
-         * and the caret sits at the field's RIGHT EDGE rather than after the text, because a program
-         * cannot measure a string (`detailRow`'s field says the same thing). */
         stroke(ops, CRUMB_PAD, CRUMB_TOP + 2, Math.max(1, stripRoom - CRUMB_PAD), CRUMB_H - 4,
           FOCUS_RING);
         text(ops, stripDraft, {
@@ -4676,40 +2852,6 @@ export async function run(env) {
             rgba: dirKey(seg.path) === dirKey(dir) ? INK : INK_DIM,
             flags: DLT_MONO | DLT_ELLIPSIS, maxWidth: Math.max(1, seg.w - CRUMB_PAD * 2),
           });
-          /**
-           * THE SEPARATOR IS A LITERAL `/`, DRAWN AS TEXT.
-           *
-           * **IT WAS TWO FILLS AND THEY DREW A BACKSLASH.** The comment said chevron; the
-           * arithmetic put the upper stroke at `x + 1` and the lower at `x + 2`, so it ran
-           * upper-LEFT to lower-RIGHT. A reader saw `/ \ usr \ bin` and asked for `/`. This is a
-           * defect and not a font artifact: no font was involved.
-           *
-           * A TEXT RUN AND NOT A CORRECTED CHEVRON, for three reasons that are not taste. `/` is
-           * the separator the PATHS themselves use, so the trail and the path field — the same
-           * rectangle in two states, which this block's own `strip` branch is about — stop
-           * disagreeing about what a separator looks like. It needs no hand-rolled geometry that
-           * can be wrong in a new way. And it is the character the owner asked for.
-           *
-           * **THE WIDTH IS `MONO_ADVANCE_PER_PX` AND NOT `advanceWidth`, WHICH IS A CORRECTION TO
-           * THE OBVIOUS CHOICE AND THE FILE ALREADY ARGUES IT.** The advance table is the measured truth
-           * about glyph widths, but it is INDEXED IN SURFACE PX — `MONO_ADVANCE_PER_PX`'s own
-           * docstring says a 12 CSS px run is 24 surface px at dpr 2 and that "a MONO width does
-           * not move, so it can be a CSS-px constant". Every number in this block is CSS px, so
-           * asking the surface-indexed table here would be the ratio-shaped error this file refuses
-           * three times over. `crumbSegments` sizes the segment boxes with the same constant one
-           * function away, so the separator and the boxes are one arithmetic.
-           *
-           * IT CHANGES NO SEGMENT'S `x` OR `w`, AND THAT IS LOAD-BEARING. `crumbSegments` leaves a
-           * `CRUMB_PAD` gap between boxes (`x += w + CRUMB_PAD`) and the glyph is centred in it, so
-           * `crumbHit` — its declared inverse — needs no edit and a press still lands where a
-           * reader points. The glyph's advance is wider than the 4 px gap at 12 px type, so it
-           * leans about 1.6 px into each neighbour's `CRUMB_PAD` of internal padding and never onto
-           * a label.
-           *
-           * AND IT IS NOT A SEGMENT. `account.crumbs` is what every driver reads
-           * (`bench/m23-files/firefox-files.py`, `www/m23.html`); a separator is decoration and a
-           * row for it there would put an unpressable entry in the list a press indexes.
-           */
           if (seg.path !== segs[segs.length - 1].path) {
             const adv = TEXT_PX * MONO_ADVANCE_PER_PX;
             text(ops, "/", {
@@ -4746,29 +2888,9 @@ export async function run(env) {
         fill(ops, btnX + 4 + (q % 2) * 6, CRUMB_TOP + 7 + Math.floor(q / 2) * 6, 4, 4, HEAD_INK);
       }
 
-      /* THE HEADER, ALSO BEFORE THE CLIP — which is the whole reason the clip exists. A scrolled
-       * row's top is above the header's baseline, so an unclipped list paints its name over these
-       * words; the check reads the header's pixels back for exactly that reason.
-       *
-       * IT IS FOUR COLUMN LABELS AND NOTHING ELSE, each over the column it names, with a
-       * wedge on the one the sort is on. A label is what tells a reader the right-hand text is a DATE
-       * and not part of the name, and it is also the thing a press on it sorts — so the labels and
-       * the hit test read one geometry (`columnBoxes`) and cannot disagree about which column a
-       * reader pointed at. There is no scrollbar — a thumb is dragged, and a drag on one would be a
-       * gesture this program cannot route. */
-      /* AND THE COLUMN LABELS BELONG TO THE DETAILS VIEW ALONE, because the columns do: a grid
-       * of icons has no Name column for a label to sit over, and a `Date modified` header above a
-       * row of pictures names nothing. WHAT REPLACES THEM IS A SORT STRIP, not blank paper — the
-       * header band keeps its height in every mode (see `VIEW_TOP`), so the space is there either
-       * way, and a reader in Large icons otherwise has no way at all to see which order they are
-       * looking at. A press on it still sorts, which keeps "a press above the viewport sorts" one
-       * rule in seven modes. */
       if (view.flow === FLOW_ROWS) {
         for (const box of cols) {
           text(ops, box.label, {
-            // The `Name` label keeps the column's own text origin, because the rows' names are there
-            // and a label over its values is the point. The other three have no left text origin of
-            // their own — their cells hang off the right edge — so the label takes the box's left.
             x: box.key === "name" ? box.textX : box.x + 2,
             y: PAD,
             size: TEXT_PX,
@@ -4813,11 +2935,7 @@ export async function run(env) {
        * the cap is refused WHOLE (`win_draw`), and a refused batch is a window that stopped
        * repainting with no error a reader can see. So the loop stops while there is still room and
        * SAYS HOW MANY ITEMS IT DROPPED, rather than sending a batch that draws nothing.
-       *
-       * AND THE TWO FLOWS COST DIFFERENT AMOUNTS. A Details row is four text runs plus its
-       * fills; a grid cell is ONE picture — a `DL_BLIT` is one op where a 16x16 image would have
-       * been 256 fills (PRD R26) — plus one or two label runs. The measurement is the same either
-       * way, which is why the cap is applied here and not inside the drawers. */
+       */
       const rowOps = [];
       /* THE MARK COUNTS ARE SNAPSHOTTED AND PUT BACK IF THE ITEM IS DISCARDED. `picture` raises one
        * of them as it builds the ops, and the cap below can then throw those ops away — so without
@@ -4840,12 +2958,7 @@ export async function run(env) {
       ops.push(...rowOps);
       shown += 1;
     }
-    /* THE LAYOUT THE FRAME USED, name and cell per item — the one reading that says where
-     * everything sits, including the items nobody arranged. It is written by `paint` and not by the
-     * drop because which cell an auto item falls into depends on the window's width, and this is
-     * the one place that is known to be the width the reader is looking at. */
     if (cells) account.cells = rows.map((r, k) => ({ name: r.name, ...cells[k] }));
-    // THE FIRST ITEM DRAWN, which under an arrangement is the first of the SET and not `first`.
     account.firstRow = shown > 0 ? (list ? list[0] : first) : 0;
     account.shownRows = shown;
     account.thumbs.drewPictures = drewPictures;
@@ -4858,21 +2971,12 @@ export async function run(env) {
       }
     }
 
-    /* THE RUBBER BAND, LAST AND INSIDE THE CLIP, because it is drawn over the rows it is selecting
-     * and bounded by the same viewport they are. Its corners are CONTENT coordinates, so the offset
-     * comes back off here — the one place that conversion happens. */
     if (band) {
       const r = bandBox(band);
       fill(ops, r.x, r.y - scroll, r.w, r.h, BAND_WASH);
       stroke(ops, r.x, r.y - scroll, r.w, r.h, BAND_EDGE);
     }
 
-    /* `--menu-in-surface`: THE MENU A PROCESS DRAWS ITSELF, which is the control and not the
-     * product. It is drawn here, last and INSIDE the clip, because that is where a program's
-     * drawing can go — and that is the whole demonstration: the popup is cut by the viewport
-     * rectangle and then again by `.window-body`'s `overflow: hidden`, so a menu raised near the
-     * bottom edge of a frame loses the rows a reader was about to pick from. `win_menu` exists
-     * because neither cut is avoidable from in here. */
     if (menuInSurface && menu) {
       const h = MENU_PAD * 2 + menu.rows.length * MENU_ROW_H;
       fill(ops, menu.at.x, menu.at.y, MENU_W, h, PAPER);
@@ -4897,19 +3001,12 @@ export async function run(env) {
 
   /** THE BOUNDARY, AND THE ONLY PLACE A DEVICE PIXEL BECOMES THIS PROGRAM'S OWN UNIT. `w` and `h`
    *  arrive from `std.resurface`, which divided the event's device-px box by the ratio the event
-   *  carried; from here down everything is CSS px again. Nothing else in this file touches `S`
-   *  except `px`, which is the other half of the same border. */
+   *  carried; from here down everything is CSS px again. `px` is the other half of the same
+   *  border; a surface-px input divides by `S` where it is read. */
   const relayout = (w, h, dpr) => {
     S = dpr;
     clientW = w;
     clientH = h;
-    /* HOW MANY ROWS THE VIEWPORT HOLDS, REPORTED AND NOT ENFORCED. Nothing reads it as a cap —
-     * `visible` bounds the drawn rows by the viewport itself, so a count and a geometry cannot
-     * disagree. It is in the account because "how much of this directory can a reader see at once"
-     * is the question a resize is about. */
-    /* `pageStepFor` CALLS `rowsThatFit` IN THE `rows` FLOW, so this is the same number it has
-     * always been in Details, and in a grid it is lanes times the rows that fit — which is what
-     * "how much of this directory can a reader see at once" means when a line holds four files. */
     account.maxRows = pageStepFor(view, rows.length, w, h);
     account.lanes = lanesOf(view, FILES_METRICS.viewBox(w, h)).lanes;
     account.client = { w, h };
@@ -4920,23 +3017,9 @@ export async function run(env) {
      * wheel can scroll away. `scrollBy(0)` is not that call — it returns early on a zero delta and
      * must, or every pointer move would count as a clamp. */
     const limit = maxScroll();
-    // `--unclamped-scroll` REACHES HERE TOO, because this is the SAME end clamp applied at a
-    // different moment. Gating only `scrollBy` left a control a resize silently undid: proof 2
-    // re-places this window, and the re-clamp pulled the offset back inside the range the control
-    // had just been asked to leave.
     if (scroll > limit && !unclampedScroll) scroll = limit;
     account.scroll = scroll;
     account.scrollMax = limit;
-    /* A SELECTION SURVIVES A RESIZE NOW, and that is the scroll's doing rather than an omission: a
-     * row the window got too short for is SCROLLED to, not gone, so dropping the selection would
-     * discard a choice the reader can still reach. Dropping it would only be right for a row that
-     * left the drawn list entirely, which a scroll means it never does. A press IS dropped if its
-     * row left the LIST, which only an empty directory could do.
-     *
-     * THE CURSOR IS NOT SCROLLED TO EITHER. A resize is the reader's gesture on the WINDOW,
-     * and moving the list under it to chase a cursor they are not using would be this program
-     * taking over a scroll they did not ask for. The next arrow key reveals it, which is the one
-     * moment the cursor's position is what the reader is thinking about. */
   };
 
   /* `--css-px-surface`: THE UNIT ERROR, ON PURPOSE, AND IT CANNOT GO THROUGH `std.resurface` —
@@ -4962,20 +3045,8 @@ export async function run(env) {
     relayout(w, h, 1);
   };
 
-  /* ---- THE CURSOR, THE ACTIVATION VERB AND BACK ---------------------------------------- */
-
   /**
    * SOMETHING THIS WINDOW WILL NOT DO, SAID BY NAME AND COUNTED.
-   *
-   * `account.why` is deliberately not touched. It is the EXIT reason and the event loop breaks on
-   * it, so a refusal written there KILLS THE PROCESS: a refused drag would end the desktop.
-   * Every refusal goes through this function instead, and
-   * `bench/m26-desktop/probe.py --control fatal-refusal` is that world as a patched defect — a
-   * refused open must leave a reader with a window they can go on using.
-   *
-   * THE NAME IS THE POINT. A count alone is satisfied by a window that refused the wrong row, so
-   * `refusals` carries what was asked for beside why it was declined, and a check reads the entry
-   * rather than the number.
    */
   /* AND THE ERRNO IS A SEPARATE FIELD, NOT PART OF `why`. Every mutating verb refuses for a
    * reason the KERNEL named — EROFS on a read-only mount, ENOTEMPTY on a folder with things in it,
@@ -4995,14 +3066,6 @@ export async function run(env) {
 
   /**
    * SCROLL THE LEAST THAT BRINGS ROW `i` FULLY INSIDE THE VIEWPORT, CSS px.
-   *
-   * IT IS NOT A CLAMP AND MUST NOT BE COUNTED AS ONE. `scrollBy` counts an end it refused to pass;
-   * here nothing was refused — the offset is CHOSEN — so `dyTotal` and `clamped` are untouched, and
-   * `scroll === dyTotal` stays an assertion about what the wheel did.
-   *
-   * THE REVEALED ROW KEEPS THE LIST'S OWN `PAD` beside it, which is what makes the two ends come
-   * out exact: revealing row 0 lands on offset 0, and revealing the last row lands on `scrollMax`
-   * (the pad takes the target past it and the clamp brings it back).
    */
   const revealRow = (i) => {
     if (i < 0 || i >= rows.length) return false;
@@ -5057,41 +3120,13 @@ export async function run(env) {
    * ENTER `next` IN THIS WINDOW: new rows, a new title, and a reader who has not lost their place
    * in a stack of windows. A re-list and not a spawn, because a file manager that opened a window
    * per folder is a window manager's problem rather than a file manager.
-   *
-   * EVERYTHING THAT INDEXES THE OLD LIST IS DROPPED HERE. The offset, the selection, the press and
-   * the cursor all named rows in a directory that is gone, and carrying any of them over is how a
-   * drag comes to publish the bytes of a file the reader never touched.
-   *
-   * THE LISTING IS DONE BEFORE ANYTHING IS COMMITTED, so a directory that cannot be read leaves the
-   * window exactly as it was — with the refusal named. A half-applied navigation would be a title
-   * naming one directory over the rows of another.
    */
   /**
    * SORT BY COLUMN `key`, OR REVERSE IT.
-   *
-   * A CLICK ON A COLUMN THAT IS NOT THE SORT COLUMN sorts ASCENDING by it. A click on the one that
-   * IS reverses it — EXCEPT the very first click, because the opening order is name-ascending and
-   * nobody chose it: a reader looking at an ascending list who clicks `Name` expects the order they
-   * are looking at and not its opposite. `sort.chosen` is the state that tells the two apart.
-   *
-   * THE SELECTION GOES AND THE CURSOR STAYS ON ITS ROW. The selection named POSITIONS in an order
-   * that no longer exists, so carrying it over would highlight rows the reader never chose — the
-   * same argument `relist` makes. The cursor is carried by IDENTITY instead of by index, because a
-   * reader's place in a list is the FILE they were on: an index would leave the ring on whatever
-   * happened to land in that slot.
    */
-  /* ---- THE BREADCRUMB, THE PATH FIELD AND THE SEARCH ---------------------------------- */
 
   /**
    * GO TO A BREADCRUMB SEGMENT. R28's headline: clicking a segment goes there.
-   *
-   * IT GOES THROUGH `relist`, WHICH IS WHERE THE BACK STACK LIVES, so a crumb press pushes
-   * exactly as a double-click on a folder does and Backspace undoes it. A segment that navigated by some other route would be a navigation Back could not
-   * reach, which is the one thing a trail must not be.
-   *
-   * THE SEGMENT A READER IS ALREADY IN IS NOT A NAVIGATION. Pressing it re-lists nothing and pushes
-   * nothing: a history entry for "where I already was" makes Back a no-op the reader has to press
-   * twice.
    */
   const goToCrumb = (seg) => {
     if (!seg) return false;
@@ -5107,11 +3142,6 @@ export async function run(env) {
       stripDraft = "";
       account.strip = strip;
       account.stripDraft = "";
-      /* A WALK'S RESULT SET IS NOT THIS DIRECTORY, SO IT IS RE-READ AND NOT RE-COMMITTED. After a
-       * walk `allRows` holds matches from all over the tree; clearing the query and re-committing
-       * it left the window showing files from elsewhere AS IF they were in this directory, with
-       * nothing on screen to say why — which is the wrong-file class of defect this program has
-       * paid for twice. `reread` is what makes "show me this folder" mean this folder. */
       if (hadWalked) return reread([]);
       commitRows(allRows);
       applyFilter();
@@ -5175,12 +3205,6 @@ export async function run(env) {
 
   /**
    * TYPE A BYTE INTO WHICHEVER FIELD IS OPEN. Answers whether a repaint is owed.
-   *
-   * THE SEARCH FILTERS AS IT IS TYPED (R31) AND THE PATH DOES NOT. A path is not a prefix of a
-   * place — `/home/nchaf` is not a directory — so re-listing per keystroke would be a `readdir`
-   * per character answering ENOENT; the path field commits on Enter. A query IS a prefix of a
-   * narrower query, so every keystroke is a legitimate narrower listing and costs no syscall at all:
-   * the filter runs over the rows already in hand.
    */
   const typeStrip = (b) => {
     if (b === KEY_BACKSPACE) {
@@ -5207,16 +3231,6 @@ export async function run(env) {
 
   /**
    * COMMIT WHICHEVER FIELD IS OPEN — Enter.
-   *
-   * THE PATH FIELD NAVIGATES, through `relist`, so a typed address is in the Back stack exactly as
-   * a crumb press and a double-click are. A path that cannot be read is REFUSED BY NAME with the
-   * kernel's own errno and the FIELD STAYS OPEN, which is the only useful thing to do with a typo:
-   * closing it would throw away what the reader typed and leave them to start again.
-   *
-   * THE SEARCH FIELD STARTS THE DEEP WALK. The filter has already run — every keystroke narrowed the
-   * listing — so Enter is the reader asking for the one thing the filter cannot give them: matches
-   * BELOW this directory. That is what `walk` is, and it is bounded and chunked and says what it
-   * cost.
    */
   const commitStrip = () => {
     if (strip === "path") {
@@ -5236,26 +3250,8 @@ export async function run(env) {
     return false;
   };
 
-  /* ---- THE BOUNDED, CHUNKED WALK (R31) ------------------------------------------------ */
-
   /**
    * START A DEEP SEARCH UNDER THE OPEN DIRECTORY.
-   *
-   * WHAT IT SEARCHES, PLAINLY: every entry's NAME, in this directory and in every directory under
-   * it, to a depth of `SEARCH_MAX_DEPTH` and a ceiling of `SEARCH_MAX_ENTRIES` entries. Not file
-   * CONTENTS — there is no index and no `grep`, and reading every byte of a tree to answer a
-   * keystroke is a cost nothing here could bound.
-   *
-   * WHAT IT COSTS, PLAINLY: one `readdir` per directory (which is `std.listDir`'s rounds, so a
-   * directory of 4,000 is several calls), plus ONE `lstat` PER MATCH AND NOT PER ENTRY. That second
-   * half is the one real cost decision in here and it is A10's argument applied where A10 cannot
-   * reach: a listing needs a stat for every row because the Date and Size columns describe every
-   * row, and a WALK needs one only for the rows it is going to show. A walk that statted every
-   * entry would pay 20,000 syscalls to display forty.
-   *
-   * THE RESULT REPLACES THE LISTING, and the rows carry paths from elsewhere in the tree — so the
-   * name cell is the file's name and the TYPE cell is still its type, which is what makes a search
-   * result a row a reader can act on with the same verbs.
    */
   const beginWalk = () => {
     query = stripDraft;
@@ -5283,16 +3279,6 @@ export async function run(env) {
 
   /**
    * ONE CHUNK OF THE WALK. Answers whether a repaint is owed, and clears `walk` when it is done.
-   *
-   * CHUNKED AT `SEARCH_CHUNK` ENTRIES, which is R31's own requirement — the window keeps servicing
-   * input because this returns to the event loop and the loop polls. A walk that ran to completion
-   * inside one turn would make a 20,000-entry tree an unresponsive window, and the only symptom
-   * would be a reader's keystroke arriving seconds late.
-   *
-   * BOTH CEILINGS REFUSE BY NAME AND NEITHER STOPS SILENTLY. `why` is what the status strip says, so
-   * a result list that is short because the walk was cut off is distinguishable from one that is
-   * short because the tree has little in it — which is the whole difference between a search a
-   * reader can trust and one they cannot.
    */
   const stepWalk = () => {
     if (!walk) return false;
@@ -5303,9 +3289,6 @@ export async function run(env) {
       const entries = env.std.listDir(env, at.path);
       walk.dirs += 1;
       if (typeof entries === "number") {
-        // A DIRECTORY THAT CANNOT BE READ IS SKIPPED AND COUNTED, not fatal: a walk that stopped at
-        // the first unreadable subtree would answer a reader's search with a silence that means
-        // "no matches" and is nothing of the kind.
         continue;
       }
       const base = at.path.endsWith("/") ? at.path : `${at.path}/`;
@@ -5340,9 +3323,6 @@ export async function run(env) {
       why: walk.why,
     };
     if (!done) return false;
-    /* THE RESULT IS COMMITTED AS THE LISTING AND THE FILTER IS NOT RE-APPLIED TO IT. Every row in
-     * `found` already matched, so filtering again would be the same test twice — and `commitRows`
-     * would apply it against `allRows`, which is now the result set. */
     allRows = walk.found;
     rows = walk.found;
     walked = walk.query;
@@ -5369,21 +3349,8 @@ export async function run(env) {
     return true;
   };
 
-  /* ---- SWITCHING THE VIEW ------------------------------------------------------------- */
-
   /**
    * GO TO VIEW `id`. Answers whether a repaint is owed; refuses an unknown id by name.
-   *
-   * THE OFFSET IS RESET AND NOT CONVERTED, and that is a decision rather than laziness. The two
-   * flows scroll along different axes and the cells have different pitches, so there is no offset in
-   * Large icons that means what a given offset meant in Details — a conversion would be a guess
-   * dressed as arithmetic, and it would put a reader somewhere neither mode's arithmetic names.
-   * THE SELECTION AND THE CURSOR SURVIVE, because both are indices into `rows` and `rows` has not
-   * changed: what the reader chose is still what they chose, in a different picture. The cursor is
-   * then REVEALED, which is the one thing a reader needs after the layout moves under them.
-   *
-   * THE FOLDER REMEMBERS, which is R27's last clause. Written on the way OUT of a mode as well as
-   * in, so the entry is the mode the reader was last in here and not the mode they first picked.
    */
   const setView = (id) => {
     const next = VIEW_BY_ID[id];
@@ -5391,22 +3358,7 @@ export async function run(env) {
       return refuse(String(id), `is not a view (${VIEWS.map((v) => v.id).join(", ")})`);
     }
     /* A DESKTOP'S VIEW IS FIXED, AND THIS GUARD IS WHAT MAKES D43'S AMENDMENT HOLD AT RUN TIME.
-     *
-     * `DESKTOP_VIEW` is outside `VIEWS`, so `VIEWS.findIndex` answers -1 for it — and `stepView(by)`
-     * then clamps to index 0 and `cycleView` computes `(-1 + 1) % VIEWS.length`, so BOTH routes land
-     * on Extra large icons. One Ctrl+wheel notch over the desktop would have moved it into a
-     * `FLOW_GRID` mode, reversing the column-first fill order the amendment preserved and leaving a
-     * reader's icons rearranged by a gesture that was asking for a bigger picture. Measured by
-     * reading the two call sites; the arithmetic is -1-in, 0-out at every `by`.
-     *
-     * THE TEST IS THE PROCESS'S MODE AND NOT THE ROW, because what fixes the view is being the
-     * desktop — the same thing that suppresses the chrome. `--view desktop` in an ordinary window is
-     * still a window a reader may switch out of. One guard here rather than one per caller: a route
-     * added later inherits it.
-     *
-     * Windows 7 does step desktop icon sizes on Ctrl+wheel. Offering that here means offering
-     * `FLOW_GRID`, which is the option the amendment rejected; a desktop slider that kept the fill
-     * order would need its own small-to-large family of rows, and that is not this change. */
+     */
     if (desktop && next.id !== view.id) {
       return refuse(String(id), "is not a view a desktop may take: the desktop's grid is its own "
         + "(docs/DECISIONS.md D43, amendment)");
@@ -5444,9 +3396,7 @@ export async function run(env) {
   /** STEP THE VIEW ALONG THE `VIEWS` TABLE — the slider A1 names, which is Ctrl+wheel. `by` is
    *  POSITIVE towards smaller icons, because the table is largest-first and a wheel TOWARDS the
    *  reader makes things smaller, which is the direction every zoom in every program uses.
-   *
-   *  IT STOPS AT BOTH ENDS RATHER THAN WRAPPING. A slider that jumped from Tiles back to Extra large
-   *  on one more notch is a reader's gesture producing the opposite of what it had been producing. */
+   */
   const stepView = (by) => {
     const at = VIEWS.findIndex((v) => v.id === view.id);
     const to = Math.max(0, Math.min(VIEWS.length - 1, at + by));
@@ -5457,14 +3407,6 @@ export async function run(env) {
   /**
    * THE NEXT VIEW, WRAPPING — what the button in the address strip does, and the ONE place the
    * button and the slider differ.
-   *
-   * A BUTTON CYCLES AND A SLIDER CLAMPS, and the asymmetry is the gestures' own. Ctrl+wheel is a
-   * continuous slider: wrapping it would make one more notch produce the opposite of what the
-   * previous notch produced, which is `stepView`'s stated reason for stopping at both ends. A
-   * BUTTON has one direction and no magnitude, so a button that clamped would be a control a
-   * reader can press once and then press for ever with no effect — which is what this was: from
-   * the Details default it reached Tiles and was INERT thereafter, so a reader with no wheel could
-   * never see an icon size at all. Windows 7's own view button cycles.
    */
   const cycleView = () => {
     const at = VIEWS.findIndex((v) => v.id === view.id);
@@ -5505,25 +3447,13 @@ export async function run(env) {
     if (typeof built === "number") return refuse(next, env.std.errnoName(built));
     if (push) history.push(dir);
     dir = next;
-    /* THE SEARCH GOES WITH THE DIRECTORY, AND THE WALK WITH IT. A query names files in the
-     * folder a reader has just left; carrying it into a new one would show them a filtered listing
-     * they never asked for and would make an empty directory indistinguishable from a query that
-     * matched nothing. A walk in flight is abandoned for the harder version of the same reason: its
-     * stack holds paths under the previous root. */
     query = "";
     walk = null;
     walked = "";
     strip = "trail";
     stripDraft = "";
-    // THE ACCOUNT IS TOLD, which the first spelling forgot: a typed-path navigation closes the
-    // field through these locals, so `account.strip` went on reporting `path` for the rest of the
-    // run and a check reading it would believe a field was open that is not.
     account.strip = strip;
     account.stripDraft = "";
-    /* AND THE ARRANGEMENT GOES WITH THE DIRECTORY. It is keyed by NAME, so a `logo.rgba` in the
-     * folder a reader has just left would hand its cell to a different file of the same name in the
-     * folder they opened. Cleared BEFORE `commitRows`, whose prune is then a no-op — a rebuild is
-     * handed a clean slate (CLAUDE.md) and needs no "is this the same directory?" guard. */
     held.clear();
     reportArrangement();
     commitRows(built);
@@ -5543,17 +3473,9 @@ export async function run(env) {
     press = null;
     dragging = false;
     forgetMenu();
-    /* AND AN OPEN RENAME GOES WITH THEM, for this function's own stated reason: `editing.row`
-     * is an index into the listing being replaced, so a commit afterwards renames whatever landed
-     * in that slot. Cleared here rather than guarded at the commit, because a rebuild should be
-     * handed a clean slate. */
     editing = null;
     account.renaming = null;
     setFocus(-1);
-    /* AND EVERY PICTURE GOES WITH THEM. Each cache entry is keyed by a PATH in the directory
-     * that is gone, so none of them can be wanted again — and a live data object nobody will ask
-     * for is a `DOBJ_CAP` slot the next directory's thumbnails cannot have, which is a cache that
-     * stops working after twenty-eight folders. A rebuild gets a clean slate (CLAUDE.md). */
     dropAllThumbs();
     account.thumbs.ready = 0;
     account.thumbs.wanted = 0;
@@ -5601,15 +3523,6 @@ export async function run(env) {
 
   /**
    * OPEN ROW `i`. A directory re-lists in place; a file spawns the program the association names.
-   *
-   * THE ASSOCIATION IS `std.openerForPath` AND NOT A TABLE OF THIS PROGRAM'S. It carries the ARGV
-   * as well as the program, because `imgview` wants `-f PATH` and `editor` wants a bare path — a
-   * caller that guessed would hand one of them the other's operand (`src/libos/std.mjs`).
-   *
-   * A FILE NOTHING OPENS IS REFUSED BY NAME AND COUNTED. Silently doing nothing reads to a reader
-   * as an icon that does not work. `openerForPath` answers null rather than defaulting, for the
-   * reason recorded there — launching an arbitrary program on unknown bytes shows a reader a binary
-   * as text.
    */
   const activate = (i) => {
     if (i < 0) return refuse("no row is focused", "press a row or use the arrow keys first");
@@ -5624,10 +3537,6 @@ export async function run(env) {
      * `files — /`, and the wallpaper has become a listing of the root with no way back — a desktop
      * has no Back button and no address strip to type in, because the chrome is suppressed
      * (constraint 323). Spawning is what every desktop on every system does.
-     *
-     * IT IS NOT ONLY THE SYMLINK. A plain FOLDER on the desktop reaches `row.dir` below and would
-     * navigate it in exactly the same way; it is unreachable by default only because the default
-     * desktop ships no folder. One test covers both, which is why this is one branch and not two.
      */
     const into = row.dir ? row.path : (row.link && row.linkDir ? row.link : "");
     if (into && desktop) {
@@ -5637,7 +3546,6 @@ export async function run(env) {
       account.activations += 1;
       account.spawned.push({ pid, argv });
       env.std.say(env, `${NAME}: ${argv.join(" ")} -> pid ${pid}\n`);
-      // NOTHING IN THIS WINDOW CHANGED, which is the whole point: the desktop stays the desktop.
       return false;
     }
     if (row.dir) {
@@ -5645,17 +3553,6 @@ export async function run(env) {
       account.activations += 1;
       return true;
     }
-    /* A SYMLINK TO A DIRECTORY OPENS IT, AND IT OPENS THE **TARGET** AND NOT THE LINK.
-     *
-     * `relist(row.path)` would also work — the VFS resolves the link — and would leave the
-     * breadcrumb reading `~/Desktop/Home`, so a reader pressing a segment in the trail would
-     * navigate inside their own desktop folder. The target is what a `.desktop` entry's
-     * `Exec=files <dir>` did and what the trail can honestly describe.
-     *
-     * `row.dir` IS NOT SET FOR A LINK, which is deliberate and is why this is a second branch
-     * rather than one condition: `row.dir` also decides whether Delete calls `rmdir`, and a
-     * symlink to a directory must be `unlink`ed. Merging them would make deleting a shortcut
-     * refuse ENOTEMPTY — or worse, succeed on the target. */
     if (row.link && row.linkDir) {
       if (!relist(row.link)) return false;
       account.activations += 1;
@@ -5677,40 +3574,21 @@ export async function run(env) {
     account.activations += 1;
     account.spawned.push({ pid, argv });
     env.std.say(env, `${NAME}: ${argv.join(" ")} -> pid ${pid}\n`);
-    // NOTHING IN THIS WINDOW CHANGED. The new process draws its own.
     return false;
   };
-
-  /* ---- THE SIX VERBS, EVERY ONE OF THEM A SYSCALL ------------------------------------- */
 
   /** A child of `base`, by name: exactly one trailing slash, which is `buildRows`' own rule — the
    *  root must not produce `//name`. `base` is a parameter because a DROP may land in a directory
    *  ROW rather than in the open directory. */
   const childIn = (base, name) => `${base.endsWith("/") ? base : `${base}/`}${name}`;
-  /** A child of the open directory, by name. */
   const childPath = (name) => childIn(dir, name);
 
   /**
    * RE-READ THIS DIRECTORY, KEEPING THE SORT AND THE READER'S PLACE IN IT.
-   *
-   * NOT `relist`, AND THE DIFFERENCE IS WHICH THING CHANGED. `relist` ENTERS a directory, so the
-   * sort, the offset, the selection and the cursor all named a listing that is gone and are reset.
-   * Here the directory is the same and its CONTENTS moved: the sort stays, the offset stays
-   * (re-clamped against the new row count) and the selection is restored BY NAME.
-   *
-   * BY NAME AND NOT BY INDEX, because index order is exactly what a mutation moves — a `mkdir`
-   * inserts a row above every selected one, and a restored index would highlight the wrong file.
-   * `sortBy` carries the cursor by identity for the same reason.
-   *
-   * THE LISTING IS BUILT BEFORE ANYTHING IS COMMITTED, like `relist`'s: a directory that cannot be
-   * re-read leaves the window exactly as it was, with the refusal named.
    */
   const reread = (select = []) => {
     const built = buildRows(dir, sort);
     if (typeof built === "number") return refuse(dir, env.std.errnoName(built), built);
-    /* THROUGH `commitRows`, SO A RE-READ KEEPS THE READER'S QUERY. A verb that re-listed the
-     * whole directory under an open search would answer a reader's Delete by showing them every
-     * file they had just filtered away. */
     commitRows(built);
     account.rows = reportRows();
     const wanted = new Set(select);
@@ -5740,28 +3618,9 @@ export async function run(env) {
     return true;
   };
 
-  /* ---- THE DIRECTORY, POLLED, BECAUSE THERE IS NO WATCH SYSCALL --------------------- */
-
   /**
    * WHAT THE LISTING IN HAND WAS READ FROM: `{ mtimeMs, entries }`, or `null` for a directory this
    * window can no longer `lstat`.
-   *
-   * THE TWO FIELDS WERE MEASURED AND NOT ASSUMED, which is the whole of why this is a stamp compare
-   * rather than a listing compare. Over the real `src/fs/vfs.mjs` under plain node, a directory's
-   * `mtime` MOVES on every op that adds or removes a name — `applyOp`'s `stamp(dir)` is called by
-   * MKDIR, CREATE, SYMLINK, LINK, RMDIR, UNLINK and both sides of RENAME — and a directory's `size`
-   * IS ITS ENTRY COUNT (`VFS.#info`: `inode.type === DIR ? inode.entries.size : inode.size`). So one
-   * `lstat` answers the question and a `readdir` plus a diff is not needed.
-   *
-   * BOTH FIELDS AND NOT JUST THE STAMP. `VFS.now()` is `Date.now()` — MILLISECOND resolution — so a
-   * create and an unlink inside one millisecond leave the mtime where it was; the entry count is
-   * what separates them. What neither field catches is a rename WITHIN this directory in the same
-   * millisecond as nothing else, which is a hole this says out loud rather than papers over: F5 is
-   * still there, and the honest fallback the brief names (compare the listing itself) costs a
-   * `readdir` per tick for a case a reader cannot produce by hand.
-   *
-   * `mtimeNs` IS A BigInt and is divided before it leaves, like `makeRow`'s: a BigInt does not
-   * survive the account's trip out of this process.
    */
   const dirSignature = () => {
     /* `unInterrupted`, FOR THE REASON THIS SLICE ADDED IT. A first syscall can answer -EINTR
@@ -5769,20 +3628,12 @@ export async function run(env) {
      * helper — which is the defect arriving inside its own fix. An interrupted stamp is not a
      * refusal to report, it is a call that never ran. */
     const st = env.std.unInterrupted(() => env.fs.lstat(dir));
-    // THE ERRNO GOES WITH THE REFUSAL. A null that said only "no" would make a deleted directory,
-    // a permission refusal and an interrupted call one sentence, and an error path that names
-    // nothing is a defect (CLAUDE.md).
     if (typeof st === "number") return { errno: st };
     return { mtimeMs: Number(st.mtimeNs / 1000000n), entries: Number(st.size) };
   };
 
   /**
    * THE STAMP THE LISTING IN HAND WAS READ AT. `null` until the first reading.
-   *
-   * IT IS TAKEN WHERE THE ROWS ARE INSTALLED AND NOWHERE ELSE, so it can never describe a listing
-   * this window is not showing. A stamp taken on the first POLL instead would adopt as the baseline
-   * any change that landed between the open and that tick — a file created in the 200 ms after the
-   * desktop started would be absorbed and never drawn.
    */
   let dirStamp = null;
   /* A REFUSAL LEAVES THE BASELINE NULL, and that is not tidiness. `dirSignature` answers two
@@ -5799,22 +3650,6 @@ export async function run(env) {
 
   /**
    * ONE POLL TICK. Answers whether a repaint is owed.
-   *
-   * POLLING AND NOT A WATCH, which is a limit of this ABI and not a choice: there is no `inotify`
-   * here, adding one is an ABI change nobody has priced, and this program already has a loop with a
-   * `POLL_MS` in it — so the cost is one `lstat` per 200 ms against a `readdir` plus a rebuild.
-   *
-   * IT RE-READS ONLY WHEN THE STAMP MOVED. A desktop that re-listed unconditionally would rebuild
-   * its display list five times a second for ever, and `account.dirChanges` against
-   * `account.dirPolls` is the reading that tells the two apart — see the account.
-   *
-   * A GESTURE IN FLIGHT WINS AND THE STAMP IS NOT CONSUMED. `reread` sets `editing = null` and
-   * calls `forgetMenu`, both of which it must, so firing during a rename or an open menu would take
-   * a reader's gesture away for something another process did. Deferring without consuming means
-   * the change arrives on the next quiet tick instead of being swallowed.
-   *
-   * THE SELECTION IS CARRIED BY NAME, which is `refresh`'s own rule and the reason it is reused: an
-   * index is exactly what a mutation under the window moves.
    */
   const pollDir = () => {
     account.dirPolls += 1;
@@ -5844,10 +3679,6 @@ export async function run(env) {
   /**
    * THE ROWS A VERB ACTS ON, in LAYOUT order: the selection if there is one, else the cursor's row,
    * else nothing.
-   *
-   * ONE DEFINITION, because Delete, Cut and Copy must take the same set. A Copy that read the
-   * selection and a Delete that read the cursor would remove a file the reader had not copied, and
-   * the two gestures look identical from outside.
    */
   const targetRows = () => {
     if (sel.size > 0) return [...sel].sort((a, b) => a - b).filter((i) => i < rows.length);
@@ -5860,15 +3691,10 @@ export async function run(env) {
    *  because the retry loop cannot tell a collision from a full disk. */
   const freeName = (stem) => freeFrom(new Set(rows.map((r) => r.name)), stem);
 
-  /* ---- THE BIN'S FOUR OPERATIONS ------------------------------------------------------- */
-
   /**
    * THE BIN EXISTS, OR THE ERRNO THAT SAYS WHY NOT. Made on the first delete that needs it and not
    * at startup: a window that created a directory in a reader's tree merely by being opened would
    * put a row on the desktop nobody asked for.
-   *
-   * A NON-DIRECTORY AT THE PATH IS ENOTDIR AND NOT AN `mkdir` — `mkdir` would answer EEXIST, which
-   * reads as "the Bin is there" and is the opposite of what a reader needs to be told.
    */
   const ensureBin = () => {
     const st = env.fs.lstat(binRoot);
@@ -5890,23 +3716,6 @@ export async function run(env) {
 
   /**
    * MOVE ONE ROW INTO THE BIN. Answers the payload's name, or `""` with the refusal already named.
-   *
-   * THE ORIGIN RECORD IS WRITTEN FIRST AND THE BYTES MOVE SECOND, which is a JUDGEMENT and is the
-   * only one of the two orders that is: both are recoverable, measured, and this one's half-state
-   * is a record naming a file that is still where the reader left it — nothing on screen is wrong
-   * and nothing is unreachable. The other order's half-state is a Bin row whose Restore has to
-   * refuse by name (`bench/m21-bin/probe.mjs`: 1,260 stranded records against 1,125 unrestorable
-   * rows).
-   *
-   * THE RECORD IS TAKEN BACK WHEN THE RENAME IS REFUSED, and that is an ERROR PATH rather than a
-   * tear: the call answered in front of us, so a record for a payload that never moved is garbage
-   * this process can still name. A TORN delete cannot reach here, and what it leaves is counted.
-   *
-   * AND IT IS THE RECORD THAT CLAIMS THE NAME, which is what makes two `files` windows deleting one
-   * name at the same moment safe without a lock: `taken` is a listing read before the gesture, so
-   * both may choose `x` — and `symlink` is `O_EXCL`-shaped, so the second one is refused EEXIST
-   * BEFORE any bytes move. Payload-first would have the two `rename`s race over one destination,
-   * which `vfs.rename` resolves by clobbering.
    */
   const binOne = (row, taken) => {
     const name = freeFrom(taken, row.name, (c) => `${c}${ORIGIN_SUFFIX}`);
@@ -5935,17 +3744,6 @@ export async function run(env) {
 
   /**
    * PUT ONE BIN ROW BACK WHERE ITS RECORD SAYS IT CAME FROM.
-   *
-   * THE ORDER IS FORCED AND IT IS THE OPPOSITE OF THE DELETE'S: the bytes go home FIRST and the
-   * record is dropped SECOND. The other order left 1,260 of 2,017 torn cases with bytes in the Bin
-   * that nothing names, and the fact needed to repair that is the fact that was lost — the only
-   * irreversible half-state the measurement found.
-   *
-   * THE OCCUPIED-PATH REFUSAL IS THIS PROGRAM'S BECAUSE THE FILESYSTEM HAS NONE. `vfs.rename` has
-   * no `RENAME_NOREPLACE` and over a plain file refuses nothing: `applyOp`'s RENAME arm deletes the
-   * standing entry, decrements nlink and FREES the inode, in one journal record. So the `lstat` is
-   * the only test there is, and it races — the same trade `commitRename` states, and the lesser
-   * fault against destroying a file the reader made in the meantime.
    */
   const restoreOne = (row) => {
     const record = originRecordOf(row.path);
@@ -5965,9 +3763,6 @@ export async function run(env) {
       refuse(row.name, `rename to ${origin}: ${env.std.errnoName(rc)}`, rc);
       return false;
     }
-    // THE RECORD GOES SECOND AND ITS REFUSAL IS NOT THE RESTORE'S. The bytes are home; a record
-    // left behind names a path that is occupied by the file it describes, which `buildRows` counts
-    // as stranded and no row is drawn for.
     if (env.fs.unlink(record) < 0) account.bin.stranded += 1;
     account.bin.restored.push({ name: row.name, to: origin });
     return true;
@@ -6029,20 +3824,6 @@ export async function run(env) {
 
   /**
    * COMMIT THE EDIT: one `rename`, then a fresh `readdir` with the new name selected.
-   *
-   * THE EDIT IS CLOSED BEFORE THE CALL, whatever happens. A refused rename that left the box open
-   * would leave a reader typing into a field whose last attempt they have already been told about,
-   * and the refusal names the file either way.
-   *
-   * AN UNCHANGED NAME PAYS NO CALL. `rename(a, a)` is a no-op in POSIX and in this VFS, but it also
-   * journals an op and stamps a time, and a reader who opened the box and pressed Enter changed
-   * nothing.
-   *
-   * THE DESTINATION IS CHECKED HERE AND THE RACE IS STATED. `rename(2)` REPLACES an occupied
-   * destination by contract (`src/fs/vfs.mjs`), so there is no flag that makes the kernel refuse —
-   * which means a file manager's only place to refuse is before the call, and between the `lstat`
-   * and the `rename` another process may create the name. The alternative is silently destroying a
-   * reader's file, so the race is the lesser fault and is written down rather than hidden.
    */
   const commitRename = () => {
     if (!editing) return false;
@@ -6074,24 +3855,6 @@ export async function run(env) {
 
   /**
    * DELETE: TO THE BIN where there is one, and `unlink`/`rmdir` where there is not.
-   *
-   * WHICH IT IS, IS THE PATH'S AND NOT THE READER'S. A row inside the session tree goes to the Bin
-   * — a folder with things in it included, because a `rename` relocates a whole subtree in one call
-   * and nothing is destroyed, so "recursing on a folder somebody selected by accident" costs the
-   * reader nothing they cannot undo. A row OUTSIDE it is removed: the Bin
-   * is `std.HOME_DIR`'s, a cross-volume `rename` is not a thing the filesystem does, and a second
-   * Bin per mount would be a second place to look for a file. So `/usr/share` still answers EROFS
-   * by name and `/tmp` is still final — and a non-empty folder there still answers ENOTEMPTY,
-   * because that is `rmdir` speaking.
-   *
-   * A ROW ALREADY IN THE BIN IS REMOVED, which is Windows' rule and is how a reader empties it:
-   * select the rows and press Delete. The Bin recycling its own rows would be a delete nobody could
-   * ever finish.
-   *
-   * THE WHOLE SET IS ATTEMPTED AND EVERY OUTCOME IS NAMED, rather than stopping at the first
-   * refusal: five selected files of which one is refused must delete four and say which one they
-   * would not. A BIN THAT CANNOT BE REACHED IS SAID ONCE and the rest of the set is left alone — a
-   * delete that silently became permanent because a `mkdir` failed is the worst reading available.
    */
   const deleteSelection = () => {
     const targets = targetRows();
@@ -6144,10 +3907,6 @@ export async function run(env) {
 
   /**
    * RESTORE: every target row back to the path its origin record names.
-   *
-   * A VERB OF THE BIN AND NOWHERE ELSE, refused by name elsewhere rather than absent: a row menu
-   * outside the Bin does not carry it, and a report against one that did would be acting on a list
-   * this window never published.
    */
   const restoreSelection = () => {
     if (!inBin()) {
@@ -6166,14 +3925,6 @@ export async function run(env) {
 
   /**
    * F5: RE-LIST, AND THE SELECTION SURVIVES FOR THE ROWS THAT SURVIVE.
-   *
-   * IT IS `reread`, which already restores a selection BY NAME — and by name rather than by index
-   * is the whole of the clause: index order is exactly what a mutation under the window moves, so a
-   * restored index would highlight whatever landed in the slot. A name that is gone is simply not
-   * re-selected: it must not resurrect a row and must not be indexed into a shorter list.
-   *
-   * `--stale-listing` SERVES THE ROWS ALREADY IN HAND. The keysym still arrives and is still
-   * counted, so what the control moves is what the window SHOWS and not whether F5 was delivered.
    */
   const refresh = () => {
     account.refreshes += 1;
@@ -6192,18 +3943,6 @@ export async function run(env) {
 
   /**
    * PUBLISH THE TARGET ROWS' PATHS TO THE ONE CLIPBOARD, as `DOBJ_PATHS`.
-   *
-   * NUL-SEPARATED AND ABSOLUTE, which is the format's own definition in `src/abi.mjs` and what
-   * `src/bin/clip.mjs` already writes — so `clip paste` reads back what this put there and neither
-   * side carries a second encoding. A row's `path` is absolute already: `buildRows` built it from
-   * the directory it listed.
-   *
-   * THE FD IS CLOSED AT ONCE AND THE OBJECT STAYS. The clipboard holds the kernel's own reference,
-   * which is the whole of "copy, close the window, paste" (constraint 241).
-   *
-   * WHAT THE KERNEL GRANTED IS WHAT IS WRITTEN, never what was asked for: `dataobj_create` settles
-   * the offer and may narrow it, and a program writing from its own list would be refused -ENOTSUP
-   * for a format it never held (`src/bin/clip.mjs` states the same rule).
    *
    * THE INTENT IS NOT WRITTEN INTO THE OBJECT, and cannot be: a published object is SEALED and
    * `dataobj_set` answers -EPERM by design (constraint 242), and the record carries no cut/copy
@@ -6245,23 +3984,6 @@ export async function run(env) {
   /**
    * BRING ONE PATH INTO `into`: a `rename` for a move, the bytes for a copy. Answers the name it
    * landed under, or `""` with the refusal already named.
-   *
-   * ONE DEFINITION, BECAUSE A PASTE AND A DROP ARE THE SAME LANDING REACHED BY TWO GESTURES. Two
-   * copies is how one of them comes to replace a file the other refuses to — and `--paste-clobbers`
-   * reaches both for the same reason: whether a landing may destroy a file the reader can see is
-   * ONE decision.
-   *
-   * AN OCCUPIED NAME IS REFUSED, AND THE TWO HALVES REFUSE DIFFERENTLY. A copy opens with
-   * `O_CREAT | O_EXCL` and the KERNEL answers EEXIST, with no window between a test and a create. A
-   * move cannot be written that way — `rename(2)` replaces its destination by contract — so its
-   * only test is an `lstat` first, which races; `commitRename` states the same trade.
-   *
-   * A DIRECTORY IS MOVED AND NOT COPIED. `rename` relocates a whole subtree in one call; copying
-   * one needs a recursive walk, which is a verb of its own — and a directory copied as an empty
-   * directory is worse than a refusal, so the refusal is by name.
-   *
-   * THE MODE TRAVELS WITH A COPY. `/usr/bin` holds 32 executables and a pasted program that lost
-   * its execute bit is a program that no longer runs, which nothing on screen would explain.
    */
   const landOne = (from, into, { moving, gesture }) => {
     const name = baseNameOf(from);
@@ -6318,18 +4040,6 @@ export async function run(env) {
   /**
    * PASTE: read the clipboard's path list and bring each entry here — `rename` for a cut, bytes for
    * a copy.
-   *
-   * THE PATHS COME OUT OF THE KERNEL'S OBJECT AND NOT OUT OF `clip`. The local record says only what
-   * the INTENT was; reading the list from this program's own copy would paste a stale selection
-   * after another process replaced the clipboard, and `clip copy /some/file` at a prompt must paste
-   * here.
-   *
-   * WHAT ONE PATH'S LANDING IS, is `landOne` — the same function a DROP lands through, so the two
-   * gestures cannot come to disagree about an occupied name.
-   *
-   * A CUT IS SPENT BY THE PASTE THAT MOVES IT. The source is gone, so a second paste of the same
-   * list would refuse ENOENT once per row; clearing the intent leaves the clipboard holding paths
-   * that name nothing, which is the state `clip list` already reports honestly.
    */
   const paste = () => {
     const opened = env.data.open(DOBJ_WHERE_CLIPBOARD);
@@ -6384,8 +4094,6 @@ export async function run(env) {
     return refuse(String(verb) || "a separator", "is not a verb this window has");
   };
 
-  /* ---- THE TWO MENUS -------------------------------------------------------------------- */
-
   /** Whether the clipboard has anything to paste, so Paste can be drawn DISABLED rather than
    *  live-and-silent — Windows 7's own rule for an inapplicable command, and this project's for a
    *  caption button. It costs one `dataobj_open` per right-click, which is what asking the one
@@ -6403,11 +4111,6 @@ export async function run(env) {
    * THE TWO MENUS, AS ROWS. One for a row and one for empty space, and which is built is decided by
    * `rowUnder` at the press — the same arbitration the drag and the band already take there, taken
    * once (this file's header).
-   *
-   * EVERY ROW CARRIES `WITEM_CONTEXT`, which the kernel does not require: `WEV_ITEM`'s `c` reports
-   * where the pick came from independently. It is set because the flags are the publisher's
-   * statement about its own rows, and a row that said nothing about where it belongs would be a row
-   * `/proc` could not describe.
    */
   const rowMenuFor = (i) => {
     const row = rows[i];
@@ -6425,14 +4128,6 @@ export async function run(env) {
       : [];
     return [
       ...restore,
-      /* THE ROW'S OWN ICON COMES FROM `std.iconForPath`, which is userland's ONE table of which
-       * picture a file gets (`src/libos/std.mjs`) — the same one the desktop's rows read, so a
-       * `.txt` in this menu and a `.txt` on the desktop are the same drawing.
-       *
-       * A SHORTCUT'S `Icon=` WINS, and this is NOT the only place the ABI's icon integer is drawn:
-       * the menu's rows are rendered page-side by `src/wm/icons.mjs` and the SURFACE draws the
-       * artwork itself. `iconOf` is the expression, once, and the renderer asks it too — so the
-       * picture in this menu and the picture on the desktop cannot disagree. */
       { verb: V_OPEN,
         icon: iconOf(row),
         label: "Open",
@@ -6441,10 +4136,6 @@ export async function run(env) {
       { verb: V_CUT, icon: WICON_GENERIC, label: "Cut" },
       { verb: V_COPY, icon: WICON_GENERIC, label: "Copy" },
       MENU_RULE,
-      /* THE LABEL IS STILL `Delete` WHERE THE DELETE IS FINAL, which is Windows' own wording:
-       * the word does not change, the confirmation does — and this window has no dialog to carry
-       * one. What a reader is told instead is where the bytes went, after the fact and by name, on
-       * the line `deleteSelection` prints. */
       { verb: V_DELETE, icon: WICON_TRASH,
         label: count > 1 ? `Delete ${count} items` : "Delete" },
       /* RENAME IS DISABLED FOR A MULTIPLE SELECTION, because there is one text box and `rename`
@@ -6466,23 +4157,12 @@ export async function run(env) {
    * multiplication by `S` in this program, used here exactly as the display list uses it. The
    * KERNEL bounds neither coordinate and must not: the page converts with `Surface.clientAt` and
    * clamps the popup, because only it knows where the frame sits on the desktop.
-   *
-   * THE ROWS SENT ARE THE ABI'S THREE FIELDS AND NOT THIS PROGRAM'S RECORDS. `verb` stays here: the
-   * kernel carries a label and an icon id and knows nothing about what a row means, which is the
-   * same division `win_items` makes.
-   *
-   * IT ANSWERS WHETHER A REPAINT IS OWED, which is true only under `--menu-in-surface`. The real
-   * menu is a popup in the page's DOM and this program draws nothing for it, so a successful raise
-   * changes no pixel of the surface.
    */
   const raiseMenu = (built, atCss, target) => {
     const rows2 = built.map((r) => ({
       icon: r.icon | 0, flags: (r.flags | 0) | WITEM_CONTEXT, label: String(r.label),
     }));
     if (menuInSurface) {
-      /* `--menu-in-surface`: THE WORLD WHERE A PROCESS DRAWS ITS OWN POPUP. No `win_menu` reaches
-       * the kernel, so `account.menus` stays 0 — and the drawing is bounded by `.window-body`'s
-       * `overflow: hidden`, which is the clause this control is here to break. */
       menu = { rows: built, target, at: atCss };
       account.menuInSurfaceAt = { x: atCss.x, y: atCss.y };
       account.menuRows = built.map((r) => r.label);
@@ -6504,34 +4184,12 @@ export async function run(env) {
   };
 
   env.std.say(env, `${NAME}: win ${made.win}, ${rows.length} row(s) in ${dir}\n`);
-  /* THE LABEL FIRST, AND THE FILENAME BESIDE IT ONLY WHERE THEY DIFFER. This line is the program's
-   * own statement of what it is showing, read at a prompt — so printing `computer.desktop` while
-   * the window draws `Computer` would be the dump and the surface disagreeing about one row. A
-   * shortcut is the only row where they part, and the path is what a reader needs to `rm` it. */
   rows.forEach((r, i) => env.std.say(env, `  row ${i + 1}  ${r.label}`
     + `${r.label === r.name ? "" : ` (${r.name})`}\t${kindOf(r)}\n`));
-  /* THE ADDRESS AND NOT THE DESCRIPTION. Six paragraphs stood here — the pointer, the sort, the
-   * view modes, the address strip, the menu's verbs and the Bin — and every one of them described
-   * the interface rather than reporting a fact about this run. They are `/usr/doc/files.txt` now,
-   * and this is the one line that has to stay: a file nobody can find is worse than the sentence
-   * it replaced. The path is DERIVED from the program's own name, so a rename cannot leave it
-   * pointing at nothing. */
   env.std.say(env, `keys, the views and the Bin: ${env.std.docPathFor(NAME)}\n`);
 
   /**
    * WHAT EFFECT A DRAG OF `row` OFFERS, under the modifiers the gesture is being made with.
-   *
-   * CTRL FORCES A COPY, which is Windows' own binding and the only explicit one a reader has here.
-   * Without it a row INSIDE THE SESSION TREE offers a MOVE and a row outside it still offers a
-   * COPY, and that asymmetry is the Bin's: the kernel reports an effect for a drop that QUEUED and
-   * not for one the target COLLECTED (constraint 245), so a MOVE source cannot verify the
-   * collection — the original goes TO THE BIN rather than to `unlink`, and the Bin is the session
-   * tree's. No Bin, no safe move. It is also why `files /usr/share` reports COPY for a plain drag:
-   * a move off a read-only mount is not a thing this program could complete, and offering one would
-   * be a promise the receipt cannot keep.
-   *
-   * A MOVE IS OFFERED ALONE AND NEVER AS `COPY | MOVE`, because the kernel picks COPY whenever the
-   * mask holds it (`src/kernel/dataobj.mjs`): a mask with both is a copy with extra words.
    */
   const effectFor = (row, mods) => {
     if (moveForcedCopy || (mods & WMOD_CTRL)) return DOBJ_EFFECT_COPY;
@@ -6542,21 +4200,9 @@ export async function run(env) {
    * Publish one row as a drag. The object's fd is CLOSED immediately and on purpose: the session
    * holds the kernel's own reference, so the payload outlives this program's handle on it — and
    * outlives this program (constraint 241).
-   *
-   * EVERY REFUSAL HERE GOES THROUGH `refuse` AND NONE OF THEM TOUCHES `account.why`, AND THAT IS A
-   * FIX RATHER THAN A TIDY. `account.why` is the program's TERMINATION reason — the main loop ends
-   * on `if (account.why) break` — so writing a drag's refusal into it QUIT THE PROGRAM. On the
-   * desktop that is the whole desktop: every icon in `~/Desktop` is a symlink (`format: LINK`,
-   * unknown) or a `.desktop` launcher, so a reader who dragged `Computer` or `Home` got
-   * `exit: 0, why: "Home: an unknown format has no bytes to offer"`, the window destroyed and a
-   * bare wallpaper. Measured on the bare URL; reported as "when i try to drag an icon it breaks".
-   * `refuse` is the channel every other refusal in this program already uses.
    */
   const startDrag = (i, mods = 0) => {
     const row = rows[i];
-    /* A DIRECTORY AND AN UNKNOWN FORMAT ARE REFUSED HERE, by name and counted: there are no bytes
-     * to offer for either, and a drag that published a path under TEXT would be the guess a typed
-     * clipboard exists to refuse. */
     if (row.dir || row.format === 0) {
       account.refusedDrags += 1;
       refuse("a drag", `${row.name}: ${row.dir ? "a directory" : "an unknown format"} has no `
@@ -6598,13 +4244,8 @@ export async function run(env) {
       }
       account.drags += 1;
       account.drops.push({ row: i, name: row.name, offered: granted.map(fmtName) });
-      /* WHAT WAS OFFERED, AND WHAT IS STILL OWED. `effectsOffered` is this program's ASK and
-       * `effects` is the kernel's answer, which are two different facts: the mask decides the
-       * first and only the kernel decides the second. `dragged` is what the receipt acts on — a
-       * MOVE completes by removing this path, so the path has to outlive the gesture's samples. */
       account.effectsOffered.push({ row: i, name: row.name, effect });
       dragged = { name: row.name, path: row.path };
-      // THE TITLE IS THE ONLY TEXT THIS WINDOW HAS, so it is what says which file is moving.
       env.win.setTitle(made.fd, `${NAME} — dragging ${row.name}`);
       return 0;
     } finally {
@@ -6637,10 +4278,6 @@ export async function run(env) {
     account.heldMs = performance.now() - heldFrom;
   }
 
-  /* THE BASELINE, TAKEN BEFORE THE FIRST TICK AND NOT ON IT. The startup listing does not go
-   * through `commitRows` — `rows = buildRows(dir)` runs far above, before any of these functions
-   * exist — so without this the first poll would adopt whatever it found as the baseline and a file
-   * created in the 200 ms after the desktop opened would be absorbed and never drawn. */
   markDirStamp();
 
   for (;;) {
@@ -6648,54 +4285,18 @@ export async function run(env) {
       account.why = `ceiling ${ceilingMs} ms reached`;
       break;
     }
-    /* THE DECODES, BEFORE THE POLL AND NOWHERE ELSE.
-     *
-     * HERE BECAUSE THIS IS THE ONE PLACE THE PROCESS IS NEITHER PARKED NOR SPINNING. The poll below
-     * parks it in `Atomics.wait` and nothing settles there (measured: 406 ms, zero promises); the
-     * event handlers below run between two syscalls but are reached from a drained batch, so a
-     * decode awaited inside one would suspend `run` with events still in hand. Before the poll, the
-     * cache is brought up to what the viewport wants and the window is repainted once for all of
-     * them — which is also why `paint` may never decode: a repaint that evicted an object whose fd
-     * it had already put in the batch would have the whole `win_draw` refused with -EBADF. */
-    /* DID ANYONE ELSE TOUCH THIS DIRECTORY? — before the thumbnails, so a file that arrived
-     * under the window is in `rows` by the time the fill pass decides what to decode, and one
-     * repaint covers both.
-     *
-     * THE DESKTOP ONLY, AND THE SCOPE IS DELIBERATE RATHER THAN CAUTIOUS. A desktop is the one
-     * window a reader leaves open while working somewhere else, which is the reported case: a file
-     * touched at a prompt never appeared. A folder window wants the same thing — Explorer does it —
-     * but it is also where a rename, a menu, a band and a drag happen, and `reread` ends all four;
-     * `pollDir` defers for them, so the remaining cost is a behaviour change under twenty-odd
-     * registered checks that create files and then assert a listing. It is owed, not refused:
-     * `MILESTONES.md` §M26 carries it. */
     if (desktop && !noDirPoll && pollDir()) paint();
     /* AND THE TYPE-ICON ARTWORK, BEFORE THE THUMBNAILS. Both are decodes and both must be
      * here rather than in `paint` (constraint 318), and the order matters by one slot: the artwork
      * takes its `DOBJ_CAP` objects first and `fillThumbs`' eviction test then subtracts them, so a
      * viewport wanting more thumbnails than the cap leaves gives up a THUMBNAIL and never an icon.
      * The other order would decode twenty-eight thumbnails and then fail to decode the icons.
-     *
-     * TWO CALLS AND ONE REPAINT, with `||` NOT SHORT-CIRCUITING THE SECOND: `a || b` would skip
-     * `fillThumbs` on any frame the artwork changed, which is the first frame of every window. */
+     */
     const artChanged = await fillIconArt();
     if (await fillThumbs() || artChanged) paint();
-    /* ONE CHUNK OF A SEARCH WALK PER TURN, which is R31's "chunked so the window keeps
-     * servicing input" as code: the chunk runs, the loop polls, a keystroke is read. A walk that ran
-     * to completion in one turn would make a 20,000-entry tree an unresponsive window whose only
-     * symptom is a reader's key arriving seconds late.
-     *
-     * AND THE POLL IS NOT WAITED OUT WHILE ONE IS IN FLIGHT. `POLL_MS` is 200 ms, so polling between
-     * chunks would stretch a 79-chunk walk to sixteen seconds; `continue` takes the next chunk at
-     * once and the window still drains its queue, because a chunk is about 1.3 ms. */
     if (walk) {
       if (stepWalk()) paint();
     }
-    /* AND THE POLL DOES NOT WAIT WHILE A WALK IS IN FLIGHT. `timeout 0` is a POLL and not a wait
-     * (`src/kernel/calls.mjs`), so the queue is drained between every chunk and a reader's Esc
-     * arrives within one chunk — about 1.3 ms. Waiting `POLL_MS` between chunks would stretch the
-     * 79 chunks of a full ceiling to sixteen seconds of a window that looks stuck; skipping the
-     * poll entirely would let a long walk lap a 256-record queue and drop the reader's newest
-     * event, which is the defect `WIN_EVENT_CAP`'s own docstring names. */
     /* AND THE ARTWORK IS THE SECOND REASON NOT TO WAIT, for the walk's reason exactly:
      * `timeout 0` is a POLL and not a wait, so the queue is drained between every decode and a
      * reader's keystroke arrives one decode late at worst. Waiting `POLL_MS` between the four cold
@@ -6743,15 +4344,6 @@ export async function run(env) {
         if (cssPxSurface) { askInCssPx(ev); repaint = true; continue; }
         const got = env.std.resurface(env, made.fd, ev);
         if (!got.ok) {
-          /* A REFUSAL IS REPORTED AND SURVIVED, NOT FATAL. `-ENOMEM` is the surface budget and
-           * `-EINVAL` is a box past `SURFACE_MAX_PX` — 4096x4096 device px, which a maximized
-           * window on a large display at dpr 2 can exceed — and both are permanent, so a retry
-           * would retry for ever. The kernel leaves the previous surface in place, so the layout
-           * already in hand is still the right one for it: a reader keeps a correct list, CSS
-           * stretched, instead of losing the program for making its window bigger.
-           *
-           * SAID ONCE. The refusal recurs per geometry report, so a message per event would be a
-           * line of stdout per animation frame; the count carries the rest. */
           account.refusedSurfaces += 1;
           account.surfaceWhy = `win_surface: ${env.std.errnoName(got.errno)} for `
             + `${got.w}x${got.h} device px`;
@@ -6771,34 +4363,8 @@ export async function run(env) {
       if (ev.type === WEV_WHEEL) {
         account.wheels += 1;
         const w = wheelAt(ev);
-        /* A COALESCED RECORD IS A SUM, NOT A NOTCH. The kernel merges a run of identical-mods
-         * notches into its tail record and says so with `WWHEEL_COALESCED`; a program that scrolled
-         * by one notch's worth per record would lose the rest of the reader's gesture, which is the
-         * whole of what the flag is for. So the delta is applied AS GIVEN and the flag is only
-         * counted — there is nothing else to do with it, and that is the honest reading. */
         if (ev.mods & WWHEEL_COALESCED) account.coalescedWheels += 1;
-        /* CTRL+WHEEL IS THE VIEW SLIDER (PRD A1), AND IT IS TESTED BEFORE THE SCROLL.
-         *
-         * IT IS THE ONLY GESTURE ROUTE TO A VIEW MODE, and that is an ABI fact rather than a choice:
-         * `bytesForKey` (`src/wm/terminal.mjs`) answers null for every Ctrl chord that is not a C0
-         * letter, so Windows' own Ctrl+Shift+1..7 cannot reach a program at all — the key event is
-         * dropped before `WEV_KEY` is built. The other two routes are the view button in the address
-         * strip and `--view` on argv; neither is a wheel.
-         *
-         * ONE STEP PER RECORD WHATEVER THE DELTA, which is the opposite of the scroll's rule below
-         * and right for the same reason: a scroll is a DISTANCE and a mode is a POSITION in a table
-         * of seven, so a coalesced run of four notches that scrolled four notches' worth must step
-         * the slider once — otherwise one flick of a trackpad crosses the whole table.
-         *
-         * THE SIGN IS THE SCROLL'S SIGN: a wheel towards the reader is a positive `dy` and makes
-         * the icons smaller, which is the direction every zoom in every program uses. */
         if (ev.mods & WMOD_CTRL) {
-          /* A CTRL+WHEEL WITH NO VERTICAL DELTA STEPS NOTHING, and `w.dy > 0 ? 1 : -1` made it
-           * step towards LARGER icons — a horizontal flick on a trackpad under Ctrl changed the
-           * view mode, which is not a gesture anybody made. It does not fall through to the scroll
-           * either: the modifier says the reader asked for the slider, and a Ctrl+wheel that
-           * scrolled sideways instead would be one gesture with two meanings. Counted as a wheel
-           * above, so a reader looking at the account can see it arrived. */
           if (w.dy !== 0 && stepView(w.dy > 0 ? 1 : -1)) repaint = true;
           continue;
         }
@@ -6806,20 +4372,11 @@ export async function run(env) {
          * unconverted scrolls twice as far as the reader's hand at dpr 2 — the same unit error as
          * the display side, on the way in (constraint 248). */
         const box = FILES_METRICS.viewBox(clientW, clientH);
-        /* `WWHEEL_PAGE` MEANS THE DELTA IS IN PAGES AND IS NOT SCALED, because a page is not a
-         * length the host measured — a reader's `deltaMode` said "a viewport", and the viewport is
-         * this program's to define. It is the CLIPPED height and not the client box: a page that
-         * jumped by the window's height would step over the rows under the header. */
         if (ev.mods & WWHEEL_PAGE) {
           account.pageWheels += 1;
           if (scrollBy(w.dy * box.h)) repaint = true;
           continue;
         }
-        /* `dx` IS READ AND IGNORED, deliberately and not by omission: the name column follows the
-         * window and the type column is right-aligned to it, so the list has no horizontal overflow
-         * for a horizontal wheel to reach. A program with a tree pane would use `w.x`/`w.y` to pick
-         * which pane the gesture was aimed at; this one has a single viewport, so the aim adds
-         * nothing and a wheel over the header scrolls the list — which is what Windows does. */
         if (scrollBy(w.dy / S)) repaint = true;
         continue;
       }
@@ -6830,12 +4387,6 @@ export async function run(env) {
         const at = env.std.cssPointAt(ev, S);
         if (ev.mods & WPTR_DOWN) {
           const i = rowUnder(at.y, at.x);
-          /* A PRESS OF ANY BUTTON CLOSES AN OPEN RENAME, AND IS SPENT DOING IT.
-           *
-           * CANCELLED AND NOT COMMITTED, which is a decision and not a shortcut: a commit renames a
-           * file, and a press somewhere else in the list is not a reader saying "rename it to
-           * this" — Enter is. The press does nothing else either, because a gesture that both
-           * abandoned an edit and selected a different row would make one click two actions. */
           if (editing) {
             if (cancelRename()) repaint = true;
             // AND IT ARMS NOTHING. A press that is spent closing an edit must not leave a drag
@@ -6845,20 +4396,6 @@ export async function run(env) {
             dragging = false;
             continue;
           }
-          /**
-           * AND A PRESS OUTSIDE THE ADDRESS STRIP CLOSES AN OPEN FIELD, AND IS SPENT DOING IT
-           * — the rule above, applied to the other two text fields.
-           *
-           * `closeStrip` was reachable only from Esc, so a reader who opened the search box and
-           * then clicked a row was left with a field that still owned the whole keyboard: every
-           * keysym after that — Delete, F2, F5, every arrow — was swallowed by the handler that
-           * takes the keyboard for an open field, silently. A press in the strip itself is NOT
-           * this case: that is the reader moving between the two fields, and `openPath`/`openSearch`
-           * swap them.
-           *
-           * SPENT, for `cancelRename`'s own reason: a gesture that both abandoned a half-typed
-           * address and selected a different row would make one click two actions.
-           */
           if (strip !== "trail" && !(at.y >= CRUMB_TOP && at.y < VIEW_TOP)) {
             if (closeStrip()) repaint = true;
             press = null;
@@ -6866,18 +4403,7 @@ export async function run(env) {
             dragging = false;
             continue;
           }
-          /* A RIGHT PRESS RAISES A MENU AND DOES NOTHING ELSE — no selection replaced by it, no
-           * drag armed, no band. `c` carries `event.buttons` and bit 1 is the secondary button
-           * (`pointerAt`'s `buttons`); there is no `WPTR_*` bit for a button, because a second
-           * spelling of a mask the record already holds is two fields to disagree.
-           *
-           * A ROW THAT IS NOT SELECTED IS SELECTED FIRST AND ONE THAT IS KEEPS THE WHOLE SELECTION,
-           * which is Windows' rule and is what makes "Delete 3 items" mean the three rows a reader
-           * can see highlighted. */
           if (at.buttons & BTN_RIGHT) {
-            // IT ARMS NOTHING, which is the half of "and does nothing else" that is state rather
-            // than behaviour: a drag threshold or a band left over from an earlier press would be
-            // picked up by the next move and publish a file the reader never dragged.
             press = null;
             band = null;
             dragging = false;
@@ -6899,30 +4425,14 @@ export async function run(env) {
            * threshold; a press inside the viewport that found none arms a BAND. Nothing downstream
            * re-decides it, because a gesture that could become either depending on how far the hand
            * moved is a gesture that publishes a file the reader never touched.
-           *
-           * `--band-from-row` IS THE WORLD WITHOUT IT: every press arms a band, so a press on a row
-           * and a drag across its neighbours selects them and no drag session ever begins. */
+           */
           const inView = inViewport(at.y);
           press = i >= 0 && !bandFromRow ? { row: i, x: at.x, y: at.y } : null;
-          /* THE BAND'S CORNERS ARE CONTENT COORDINATES ON THE MODE'S SCROLL AXIS and window
-           * coordinates on the other, which is `bandCorner`'s one definition — in Details that is
-           * `y + scroll` exactly as before, and in the List it is the `x` that carries the offset.
-           * A band that added the offset to the wrong axis would keep hold of a column it was never
-           * drawn over. */
           band = (i < 0 || bandFromRow) && inView
             ? { ...bandCorner(at), ...bandCorner(at, true) }
             : null;
           dragging = false;
           if (setLit(-1)) repaint = true;
-          /* A PRESS IN THE HEADER SORTS THE COLUMN UNDER IT. The hit test is `columnAt`, the
-           * declared inverse of the geometry the labels were drawn with, so the column a reader
-           * pointed at is the column that sorts. A press ABOVE the viewport that is not on a column
-           * clears the selection and does no more. */
-          /* A PRESS IN THE ADDRESS STRIP IS TESTED FIRST, AND IT IS A DIFFERENT BAND FROM THE
-           * COLUMN HEADER. `crumbHit` is `crumbSegments`'s declared inverse, so a press lands on the
-           * segment, the field or the button a reader can see. The four answers are exhaustive:
-           * `"empty"` is the strip's own background, and R28 says a click there turns the trail into
-           * an editable path. */
           if (at.y >= CRUMB_TOP && at.y < VIEW_TOP) {
             const hit = crumbHit(at.x, dir, clientW);
             if (hit.kind === "view") { if (cycleView()) repaint = true; continue; }
@@ -6937,11 +4447,6 @@ export async function run(env) {
           }
           if (at.y < CRUMB_TOP) {
             const key = columnAt(at.x, clientW);
-            /* AND A PRESS IN A MODE WITH NO COLUMNS SORTS BY THE NEXT KEY. The band holds a
-             * sort strip there rather than four labels (`paint`), so there is no column under the
-             * pointer to name — and a header a reader can press that does nothing is the defect the
-             * disabled caption buttons exist to avoid. Cycling is the only honest reading of a
-             * single target that stands for four. */
             if (view.flow !== FLOW_ROWS) {
               const at2 = COLUMNS.findIndex((c) => c.key === sort.key);
               if (sortBy(COLUMNS[(at2 + 1) % COLUMNS.length].key)) repaint = true;
@@ -6953,30 +4458,6 @@ export async function run(env) {
           }
           if (i >= 0) {
             account.presses += 1;
-            /* THE THREE SELECTION GESTURES, AND THE MODIFIER DECIDES WHICH.
-             *
-             * Shift RANGES from the anchor to this row in LAYOUT order, which is index order
-             * because the sort reorders `rows` itself. With no anchor there is no range, so a first
-             * Shift+press behaves as a plain one rather than selecting from row 0 — a range a
-             * reader never started one end of.
-             *
-             * Ctrl TOGGLES one row AND MOVES THE ANCHOR HERE. The second half is the rule that is
-             * easy to miss and is asserted on its own: three Ctrl+presses then a Shift+press must
-             * range from the third, or the reader's last gesture is not where the next starts.
-             *
-             * Neither modifier REPLACES the selection, which is the whole of what they are for.
-             *
-             * AND META TOGGLES TOO, WHICH IS A PLATFORM FACT AND NOT A CONVENIENCE. On macOS a
-             * Ctrl+click IS the secondary click, so a reader extending a selection presses Command
-             * — `src/wm/winhost.mjs:65` sets `WMOD_META` for it, and the page-side view this
-             * program replaces tested `event.ctrlKey || event.metaKey` in its own press handler and
-             * nowhere else. Accepting only `WMOD_CTRL` is a multi-select that does not work on the
-             * machine this is developed on, with nothing refused anywhere. `MULTI_SELECT_MODS` is
-             * the pair, named once.
-             *
-             * THE PAIR IS THE SELECTION'S ALONE. `effectFor` keeps Ctrl as the COPY modifier and
-             * the Ctrl+wheel slider keeps Ctrl, because Command means neither of those things in
-             * any file manager and widening them would be inventing a gesture. */
             if (ev.mods & WMOD_SHIFT) {
               if (anchor < 0) selectOnly(i);
               else {
@@ -7000,29 +4481,15 @@ export async function run(env) {
             // row other than the one the reader just highlighted.
             if (i !== focus) setFocus(i);
           } else if (sel.size > 0 || anchor >= 0) {
-            // A PRESS ON EMPTY SPACE CLEARS THE SELECTION, which is where the band starts from.
             selectOnly(-1);
             repaint = true;
           }
-          /* THE SECOND CLICK IS THE ACTIVATION VERB, AND THE FIRST ONE IS NOT. `WPTR_CLICK2` rides
-           * the DOWN record and nothing else (`src/wm/winhost.mjs`), so this is the only place it
-           * can be read — and a single click reaching here has already done the whole of what it
-           * may do, which is select. A double-click on blank paper is not a refusal: there is no
-           * row under it to refuse, which is a different thing from a row this program will not
-           * open. */
           if (ev.mods & WPTR_CLICK2) {
             account.dblclicks += 1;
             if (i >= 0 && activate(i)) repaint = true;
           }
           continue;
         }
-        /* THE POINTER LEFT THE SURFACE. It carries no usable position — the event fired outside the
-         * window — so the lit row is CLEARED rather than hit-tested, which is `WPTR_LEAVE`'s own
-         * contract (src/abi.mjs). Without it the last hover a window ever gets is the one nearest
-         * the edge, and that row stays lit for as long as the window is open.
-         *
-         * TESTED BEFORE THE MOVE, because a leave is not a move: the bits are exclusive and reading
-         * it as one would hit-test a coordinate the ABI says is meaningless. */
         if (ev.mods & WPTR_LEAVE) {
           account.leaves += 1;
           if (setLit(-1)) repaint = true;
@@ -7049,21 +4516,6 @@ export async function run(env) {
            * MEASURED on the bare URL without this branch: `Computer` and `Home` — the two
            * `SKEL_LINKS` symlinks — stay in their own cells with `host.stats.drags` +0, while the
            * two `.desktop` rows move. Two of the four desktop icons cannot be moved at all.
-           *
-           * ONLY WHEN NOTHING WAS PUBLISHED, so the two paths cannot both run for one gesture. A
-           * published drag's arrangement is taken from the `WEV_DROP` record below, which carries
-           * the kernel's own drop point; this one is taken from the release.
-           *
-           * AND ONLY OVER THIS WINDOW'S OWN PAPER. `dropTargetAt` is the same arbitration the drop
-           * takes, so a release on a FOLDER ROW is a move INTO that folder and not an arrangement —
-           * two different gestures, and with no data object the move is the refusal `startDrag`
-           * already reported by name rather than a silent rearrangement of the wrong thing.
-           *
-           * A `pointercancel` REACHES A PROCESS AS `WPTR_UP` (`src/wm/winhost.mjs`), so a gesture
-           * the browser took away commits its arrangement here. The ABI carries no bit that tells
-           * the two apart and the alternative loses every real release in an engine that cancels,
-           * so the cost is recorded rather than guessed at. It is the same reading the band above
-           * already takes — a cancelled band keeps the selection it made.
            */
           if (dragging && !dragPublished && dragName !== ""
               && dropTargetAt(at.x, at.y).into === dir
@@ -7076,10 +4528,6 @@ export async function run(env) {
           dragName = "";
           continue;
         }
-        /* A MOVE, AND IT IS ONE OF THREE THINGS: a band being dragged, a press becoming a drag, or
-         * A HOVER. `c` carries `event.buttons`, so a hover is a record with neither button bit and
-         * nothing held — which is what makes a drag's own motion samples NOT hovers without this
-         * program having to track whether a gesture is in flight. */
         if (band) {
           Object.assign(band, bandCorner(at, true));
           // THE ARRANGEMENT IS HANDED IN, so the band takes the items it is drawn over and not
@@ -7089,9 +4537,6 @@ export async function run(env) {
             sel = hit;
             reportSelection();
           }
-          /* A FRAME PER SAMPLE, AND IT IS OWED RATHER THAN WASTEFUL: the rectangle is the feedback,
-           * so a band that only repainted when the selection changed would lag the pointer by a
-           * whole row and read as the gesture not working. */
           repaint = true;
           continue;
         }
@@ -7100,16 +4545,6 @@ export async function run(env) {
             || Math.abs(at.y - press.y) >= DRAG_THRESHOLD_CSS_PX;
           if (!far) continue;
           dragging = true;
-          /* THE MODIFIERS ARE READ FROM THE MOVE THAT CROSSED THE THRESHOLD and not from the press:
-           * a reader who presses, then holds Ctrl, then drags has asked for a copy, and Windows
-           * reads the modifier at the same moment. The record carries them already
-           * (`modifierBits`), so there is nothing to track. */
-          /* A REFUSED DRAG IS REPORTED AND SURVIVED, which is the rule a refused SURFACE above
-           * already follows. This read `if (began < 0 && account.why) break` — and `account.why`
-           * is the loop's own exit condition, so the batch broke, the outer loop broke on the next
-           * line, and the program EXITED on a gesture that merely had no bytes to offer. The
-           * refusal lives in `account.refusals` now and the gesture simply does not become a drag;
-           * `dragging` stays set, so the rest of the motion is not retried once per sample. */
           // THE NAME IS TAKEN HERE, while the index is still known to name this row.
           dragName = press.row < rows.length ? rows[press.row].name : "";
           dragPublished = startDrag(press.row, ev.mods) === 0;
@@ -7139,46 +4574,15 @@ export async function run(env) {
       }
       /**
        * A DROP, AND IT IS ALWAYS A COPY-IN.
-       *
-       * `WEV_DROP` CARRIES THE POSITION AND THE OFFER AND NO EFFECT, and there is no negotiation in
-       * this ABI (constraint 240) — so a target that `rename`d would be deciding an effect the
-       * SOURCE negotiated. The source completes a move when the kernel tells it the effect was one,
-       * which is the division the ABI already has and the one place it can be made.
-       *
-       * WHERE IT LANDS IS TAKEN ONCE, THROUGH `dropTargetAt`: a DIRECTORY row under the pointer
-       * takes it, and everything else in the window — a file row, a gap, the header, the status
-       * strip — lands in the open directory. That is the same arbitration the press takes for the
-       * drag and the band, for the same reason: a gesture re-decided downstream is a gesture that
-       * writes a file somewhere the reader was not pointing. It is a named function because the
-       * RELEASE asks it too, for a gesture that published no data object.
        */
       if (ev.type === WEV_DROP) {
         account.dropsIn += 1;
         // SURFACE PIXELS INTO CSS PIXELS. `WinHost.#dropPointAt` hands a SURFACED window surface
         // px, which is `WEV_POINTER`'s unit and not the client box's (constraint 248).
         const { row: i, into } = dropTargetAt(ev.a / S, ev.b / S);
-        /* THIS WINDOW'S OWN DRAG, DROPPED BACK IN THE DIRECTORY IT CAME FROM, IS NOT A LANDING —
-         * AND IT IS NOT A REFUSAL EITHER. A drag's own window is a legitimate target, so the kernel
-         * delivers the drop (`src/kernel/dataobj.mjs`), and a gesture that began on a row here and
-         * ended over the list it began in arrives with every path already in `dir`. `landOne` would
-         * refuse once PER PATH for a reader who has made no choice at all, and the re-read behind it
-         * would cost a listing of a directory nothing changed. Saying so once and doing nothing is
-         * the answer; `WEV_DRAG_DONE` reads the same fact for the other half of the same gesture.
-         *
-         * A DROP ON A DIRECTORY ROW OF THIS SAME WINDOW IS STILL A MOVE-IN, which is why the test is
-         * `into === dir` and not "was this our drag". */
         if (dragged && into === dir) {
           /* AND IN AN ARRANGED VIEW IT IS THE ONE GESTURE THAT MOVES AN ICON.
-           *
-           * THIS IS WHERE A DRAG THAT BEGAN ON A ROW AND ENDED OVER THE WINDOW'S OWN PAPER
-           * ARRIVES, and without `--arrange` it means nothing. Giving it a meaning is what makes
-           * free placement reachable without a second arbitration: the drag out still publishes,
-           * still reports its effect, and still moves a file when it lands somewhere else.
-           *
-           * ONE POSITION FOR ONE ITEM. `WEV_DROP` carries a single point (constraint 243) and
-           * `dragged` is the single row the press published, so the arrangement is of that item and
-           * the rest of a selection are not moved — rather than guessing an offset per item from a
-           * position the record does not carry. */
+           */
           if (arrangeDrop(ev.a / S, ev.b / S, dragged.name)) repaint = true;
           lastDrop = { into, landed: 0 };
           account.dropWhere.push({ into, row: i, landed: 0, of: 0, self: true });
@@ -7222,9 +4626,6 @@ export async function run(env) {
         account.dropWhere.push({ into, row: i, landed: landed.length, of: list.length });
         for (const name of landed) account.dropped.push({ name, into });
         env.std.say(env, `${NAME}: a drop landed ${landed.length} of ${list.length} in ${into}\n`);
-        /* THE RE-READ IS PAID WHATEVER LANDED, which is `reread`'s own argument: a listing patched
-         * in place would make a refused landing indistinguishable from one that worked. A drop into
-         * a SUBDIRECTORY selects nothing here, because what it changed is not in this listing. */
         if (reread(into === dir ? landed : [])) repaint = true;
         continue;
       }
@@ -7237,22 +4638,7 @@ export async function run(env) {
         dragged = null;
         if ((ev.a | 0) !== DOBJ_EFFECT_MOVE || !moved) continue;
         /* A MOVE IS COMPLETED HERE, BY THE SOURCE, AND INTO THE BIN RATHER THAN BY `unlink`.
-         *
-         * THE RECEIPT SAYS THE DROP WAS DELIVERED AND NOT THAT IT WAS COLLECTED. The kernel reports
-         * an effect for an event that QUEUED (`src/kernel/dataobj.mjs`), and a target may still
-         * have refused the landing by name — an occupied destination, a format it cannot read. So
-         * an `unlink` here would destroy a file on the strength of a receipt that does not say what
-         * this program needs it to say, and the Bin is exactly the answer to that: the bytes leave
-         * the reader's directory, as a move must, and are one Restore away if nobody took them.
-         *
-         * A DROP ON THIS WINDOW'S OWN WINDOW MOVES NOTHING UNLESS IT LANDED SOMEWHERE ELSE. `b` is
-         * the target winid, so the one case where the source and the target are the same process is
-         * nameable — and it is TWO cases, not one: a gesture that ended over the list it began in
-         * landed nothing (the branch in `WEV_DROP` says so), while one that ended on a DIRECTORY ROW
-         * of this same list really did bring the file in, which is Explorer's commonest move. So the
-         * test is what the drop DID and not where it went, read from `lastDrop`: removing the
-         * original on the strength of a landing that did not happen is the defect, and leaving it on
-         * the strength of one that did turns a reader's move into a copy. */
+         */
         const ownWindow = (ev.b | 0) === made.win;
         const landedElsewhere = !!lastDrop && lastDrop.landed > 0 && lastDrop.into !== dir;
         lastDrop = null;
@@ -7267,23 +4653,6 @@ export async function run(env) {
         }
         continue;
       }
-      /**
-       * A ROW OF THE MENU WAS PICKED, OR THE MENU WAS CLOSED WITH NOTHING PICKED.
-       *
-       * `itemAt` IS WHAT MAKES A DISMISSAL ARRIVE AS ONE. `a` is read with `getUint32`, so the
-       * kernel's `-1` reads back as 4,294,967,295 without it — and the test is `index < 0` rather
-       * than `=== -1`, so a second reason to close a menu is another negative value and not a
-       * second comparison here (`src/abi.mjs`).
-       *
-       * THE OPEN MENU IS DROPPED BEFORE THE VERB RUNS, whichever outcome this is. The kernel has
-       * already closed its side on either report, so a `menu` left in hand would be a popup this
-       * program believed was on screen — and `beginRename`'s "a rename is already open" check is
-       * the kind of thing that then refuses for a reason that is not true.
-       *
-       * `where` IS TESTED AND NOT ASSUMED. This program publishes no `win_items`, so a `WEV_ITEM`
-       * without `WITEM_CONTEXT` indexes a list it never sent; acting on it would be acting on an
-       * index into the menu's rows that came from somewhere else entirely.
-       */
       if (ev.type === WEV_ITEM) {
         const picked = itemAt(ev);
         const open = menu;
@@ -7319,15 +4688,6 @@ export async function run(env) {
          * the keysym is tested first and the byte reader below it never sees an arrow. Reading the
          * bytes first would be reading an empty array for every navigation key. */
         const sym = keysymOf(ev);
-        /**
-         * AN OPEN ADDRESS OR SEARCH FIELD TAKES THE KEYBOARD, AND IT TAKES ALL OF IT — the
-         * same contract an open rename has below, for the same reason and tested FIRST because the
-         * two cannot be open together (`strip` is one value, not two booleans).
-         *
-         * EVERY KEYSYM IS SWALLOWED. A Delete key that reached the list while a reader was typing an
-         * address would delete the file the cursor happens to be on, and an arrow would move the
-         * cursor out from under the field they are looking at.
-         */
         if (strip !== "trail") {
           if (sym !== 0) { account.keysyms += 1; continue; }
           const typed = keyBytesOf(ev);
@@ -7335,20 +4695,12 @@ export async function run(env) {
           const b = typed[0];
           if (b === KEY_ENTER) { if (commitStrip()) repaint = true; continue; }
           if (b === KEY_ESCAPE) {
-            /* ESC CLEARS THE QUERY AS WELL AS CLOSING THE FIELD, when the field is the search one.
-             * `closeStrip` puts back what the field OPENED holding — which for a reader who opened
-             * an empty box and typed is the empty query, so this is one rule and not two. */
             if (closeStrip()) repaint = true;
             continue;
           }
           if (typeStrip(b)) repaint = true;
           continue;
         }
-        /* AN OPEN RENAME TAKES THE KEYBOARD FIRST, AND IT TAKES ALL OF IT. Enter commits, Esc
-         * abandons, Backspace deletes a character and a printable byte is typed; everything else —
-         * every keysym, every other chord — is SWALLOWED rather than passed through. A Delete key
-         * that reached the list while a rename box was open would delete the file being renamed,
-         * and a Down arrow would move the cursor out from under the field. */
         if (editing) {
           if (sym !== 0) { account.keysyms += 1; continue; }
           const typed = keyBytesOf(ev);
@@ -7379,9 +4731,6 @@ export async function run(env) {
         }
         if (sym !== 0) {
           account.keysyms += 1;
-          /* THE TWO VERB KEYSYMS. F2 opens a rename on the cursor's row and Delete removes the target
-           * set — the same two functions a context menu row runs, through `runVerb`, so a key and a
-           * menu cannot come to mean different things. */
           if (sym === WKEY_F2) {
             if (runVerb(V_RENAME, focus)) repaint = true;
             continue;
@@ -7390,21 +4739,10 @@ export async function run(env) {
             if (runVerb(V_DELETE, focus)) repaint = true;
             continue;
           }
-          /* THE REFRESH KEYSYM. F5 re-lists, which is Windows' binding, and it is NOT a verb of `runVerb`:
-           * no menu row runs it, so the one thing that function buys — a key and a row that cannot
-           * come to mean different things — has nothing to hold here. */
           if (sym === WKEY_F5) {
             if (refresh()) repaint = true;
             continue;
           }
-          /* ALT+LEFT IS BACK, AND IT IS TESTED BEFORE THE BARE KEYSYM. The modifier changes the
-           * verb and not the key, so a plain Left must not fall into it.
-           *
-           * AND A PLAIN LEFT MEANS SOMETHING IN EVERY MODE BUT DETAILS, which has one item per line
-           * and no horizontal overflow — so a bare Left there does nothing, which is what
-           * `www/m18.html` drives. In a grid a line holds several files, so Left and Right are the
-           * across-the-line step and Up and Down are the whole-line one; the List is the transpose
-           * of that, because its lanes run down. */
           /* A PAGE IS WHAT THE VIEWPORT HOLDS, read from the live client box and not from
            * `START_ROWS`: a reader who made the window taller gets a longer page, which is the
            * whole of what a page key means. `pageStepFor` calls `rowsThatFit` in the `rows` flow and
@@ -7434,9 +4772,6 @@ export async function run(env) {
         }
         const bytes = keyBytesOf(ev);
         if (bytes.length === 1) {
-          /* ENTER AND BACKSPACE ARE BYTES, NOT KEYSYMS, and that is the ABI's decision rather than
-           * this program's: `bytesForKey` already spells them 10 and 127, and a keysym row for
-           * either would take them away from every program that reads them as bytes today. */
           if (bytes[0] === KEY_ENTER) {
             if (activate(focus)) repaint = true;
             continue;
@@ -7445,9 +4780,6 @@ export async function run(env) {
             if (goBack()) repaint = true;
             continue;
           }
-          /* THE FOUR VERB CHORDS, AS BYTES. Each one runs the SAME `runVerb` a menu row does, which is
-           * the whole reason that function exists: Ctrl+C and a Copy row must publish the same
-           * paths, and two call sites is how they come to publish different ones. */
           if (bytes[0] === KEY_CTRL_X) { if (runVerb(V_CUT, focus)) repaint = true; continue; }
           if (bytes[0] === KEY_CTRL_C) { if (runVerb(V_COPY, focus)) repaint = true; continue; }
           if (bytes[0] === KEY_CTRL_V) { if (runVerb(V_PASTE, focus)) repaint = true; continue; }
@@ -7455,17 +4787,6 @@ export async function run(env) {
             if (runVerb(V_NEW_FOLDER, focus)) repaint = true;
             continue;
           }
-          /* THE TWO VIEW CHORDS, AND BOTH ARE WINDOWS' OWN BINDINGS.
-           *
-           * CTRL+F AND CTRL+E BOTH OPEN THE SEARCH FIELD, which is what Windows 7 does — two
-           * bindings for one box, because Ctrl+E was Explorer's and Ctrl+F is every other program's.
-           * They are C0 bytes (6 and 5), so `bytesForKey` delivers them; `keysymOf` answers 0.
-           *
-           * ALT+D FOCUSES THE ADDRESS BAR (R28's own clause) AND IT IS NOT A C0 BYTE. `bytesForKey`
-           * takes the Ctrl branch only when `ctrlKey && !altKey`, so an Alt chord falls through to
-           * `key.length === 1` and arrives as the PLAIN LETTER with `WMOD_ALT` in `mods` — which is
-           * why the modifier is tested here and the byte is `d` rather than 4. A reader typing a
-           * literal `d` into the list is not affected, because this branch requires the modifier. */
           if ((ev.mods & WMOD_ALT) && String.fromCharCode(bytes[0]).toLowerCase() === "d") {
             if (openPath()) repaint = true;
             continue;
@@ -7493,42 +4814,27 @@ export async function run(env) {
    * either way — what this buys is `released === ready`, which is the one statement that says THIS
    * PROGRAM gave back what it took rather than that the kernel did it for a program that leaked. */
   dropAllThumbs();
-  // AND THE ARTWORK, for `dropAllThumbs`' stated reason: `released === ready` is the one
-  // statement that says THIS PROGRAM gave back what it took rather than that teardown did it for a
-  // program that leaked.
   dropAllArt();
   const destroyed = env.win.destroy(made.fd);
   account.destroyed = Array.isArray(destroyed) ? destroyed : [];
   account.ms = performance.now() - t0;
   env.std.say(env, `${NAME}: ${account.why}. ${account.drags} drag(s) from ${account.presses} `
     + `press(es)\n`);
-  /* THE GEOMETRY, IN BOTH UNITS AND NAMED, because a reader looking at a window that is the wrong
-   * size needs to know which of the two numbers moved. `0x0 device px` here is a host that never
-   * reported a client box, which is a different fault from a ratio of 1 on a dpr-2 display. */
   env.std.say(env, `${NAME}: client ${account.client.w}x${account.client.h} CSS px at dpr `
     + `${account.dpr}, surface ${account.surface.w}x${account.surface.h} device px, `
     + `rows ${account.firstRow + 1}-${account.firstRow + account.shownRows} of ${rows.length} `
     + `shown, ${account.resurfaces} resurface(s)`
     + `${account.refusedSurfaces ? `, ${account.refusedSurfaces} refused` : ""}\n`);
-  /* THE SCROLL, AND BOTH ITS ENDS. `scroll` against `dyTotal` is where a delta went — equal means
-   * every notch landed, short means the clamp ate the difference — and the two clamp counts are
-   * reported separately because a run that only ever hit one end proves one edge. */
   env.std.say(env, `${NAME}: scroll ${Math.round(account.scroll)} of `
     + `${Math.round(account.scrollMax)} CSS px from ${account.wheels} wheel event(s) `
     + `(${account.coalescedWheels} coalesced, ${account.pageWheels} by the page), `
     + `${Math.round(account.dyTotal)} CSS px asked for, clamped ${account.clamped.top} at the top `
     + `and ${account.clamped.bottom} at the end\n`);
-  /* THE NAVIGATION, AND THE REFUSALS BESIDE IT. A reader looking at a window that did not open
-   * what they double-clicked needs the reason on the same line as the count, and the LAST one is
-   * printed because that is the one they just hit; `account.refusals` carries the rest. */
   env.std.say(env, `${NAME}: ${dir}, cursor ${account.focus < 0 ? "none" : account.focus + 1}, `
     + `${account.activations} opened from ${account.dblclicks} double-click(s), `
     + `${account.relists} re-list(s), ${account.backs} back, ${account.spawned.length} spawned, `
     + `${account.refused} refused`
     + `${account.refused ? ` (last: ${account.refusalWhy})` : ""}\n`);
-  /* THE COLUMNS' OWN LINE. The sort is where the reader left it; `selected` against `anchor`
-   * is the pair a range gesture is read from; `stats` against `dirStats` is the evidence the
-   * directory `lstat` was paid, which is the call the Date modified column exists on. */
   env.std.say(env, `${NAME}: sorted by ${account.sort.key} `
     + `${account.sort.dir > 0 ? "ascending" : "descending"}`
     + `${account.sort.chosen ? "" : " (the opening order, unchosen)"}`
@@ -7537,21 +4843,12 @@ export async function run(env) {
     + `${account.anchor < 0 ? "none" : account.anchor + 1}, `
     + `${account.bands} band(s), ${account.hovers} hover(s) and ${account.leaves} leave(s), `
     + `${account.stats} lstat(s) of which ${account.dirStats} on directories\n`);
-  /* THE MENUS AND THE VERBS, ON THEIR OWN LINE. `menus` against `refusedMenus` and
-   * `dismissals` is the popup's whole arithmetic, and the four name lists beside it are what the
-   * filesystem gained and lost — a reader whose Delete did nothing needs the count and the last
-   * refusal in the same place, which is `refusalWhy` on the line above. */
   env.std.say(env, `${NAME}: ${account.menus} menu(s) raised`
     + `${account.refusedMenus ? `, ${account.refusedMenus} refused` : ""}`
     + `, ${account.chosen.length} row(s) chosen and ${account.dismissals} dismissed; `
     + `${account.created.length} created, ${account.renames} renamed, `
     + `${account.deleted.length} deleted, ${account.copies} copy and ${account.cuts} cut to the `
     + `clipboard, ${account.pastes} paste(s) landing ${account.pasted.length} file(s)\n`);
-  /* THE BIN, THE REFRESH AND BOTH ENDS OF A DRAG, ON THEIR OWN LINE. `binned` against
-   * `permanent` is which delete a reader got; `restored` against the refusals on the line above is
-   * whether a Restore found its destination free; `refreshKept` is the half of F5 that is a clause.
-   * `stranded` is the record this process could not take back, which is a fact about the Bin's
-   * contents and not about the gesture that left it. */
   env.std.say(env, `${NAME}: ${account.bin.binned.length} to ${binRoot}, `
     + `${account.bin.permanent} permanently, ${account.bin.restored.length} restored, `
     + `${account.bin.stranded} record(s) stranded by this process and `
@@ -7559,39 +4856,17 @@ export async function run(env) {
     + `${account.refreshKept} selected row(s); ${account.dropsIn} drop(s) in from `
     + `${account.dragEnters} enter(s) landing ${account.dropped.length} file(s), `
     + `${account.movedOut.length} moved out\n`);
-  /* THE DIRECTORY POLL, ON ITS OWN LINE, AND BOTH NUMBERS. `dirChanges` of `dirPolls` is the
-   * whole clause — a desktop that re-listed on every tick and one that noticed a real change are
-   * the same single counter and a different pair. `dirDeferred` is a change held back because a
-   * rename or a menu was open, which is a thing that happened rather than a thing that did not. */
   env.std.say(env, `${NAME}: ${account.dirChanges} re-read(s) from ${account.dirPolls} `
     + `directory poll(s), ${account.dirDeferred} deferred`
     + `${account.dirPollWhy ? ` (${account.dirPollWhy})` : ""}\n`);
-  /* THE TYPE-ICON ARTWORK, ON ITS OWN LINE. `decoded` against `released` is whether this
-   * program gave back the objects it took; `drew` is how many marks in the LAST frame were a
-   * picture rather than two rectangles, which is the reading `--no-icon-art` moves to 0. `bytes` is
-   * 0 here by `dropAllArt` above, like the thumbnails'. */
   env.std.say(env, `${NAME}: ${account.iconArt.decoded} icon(s) of artwork decoded for `
     + `${account.iconArt.wanted} wanted, ${account.iconArt.released} released, `
     + `${account.iconArt.drew} drawn as a picture in the last frame`
     + `${account.iconArt.why ? ` (${account.iconArt.why})` : ""}\n`);
-  /* THE THUMBNAILS, ON THEIR OWN LINE. `ready` against `fellBack` is R26's whole clause — a
-   * picture made of a file's own bytes, against a row that was asked for one and kept its type icon
-   * with the reason named. `decoded` is how many times the platform's decoder ran, which is what
-   * `evicted` is the other half of: a reader scrolling a long directory pays a decode per picture
-   * per visit and the cap is why. `bytes` is 0 here by `dropAllThumbs` above, and the figure that
-   * matters is `thumbs.bytes` read while the window is open. */
-  /* THE VIEW MODE, ON ITS OWN LINE. `view` against `viewSwitches` is whether a reader got
-   * where they are by choosing or by opening; `lanes` and the axis are the layout's own statement
-   * of its shape, which is what a driver outside the process needs to find the second cell of a
-   * grid. */
   env.std.say(env, `${NAME}: ${account.viewLabel} (${account.view}), `
     + `${account.lanes} cell(s) across, scrolling ${account.viewAxis === "x" ? "sideways" : "down"}`
     + `, from ${account.viewSwitches} switch(es), ${account.viewsRemembered} folder(s) `
     + "remembered\n");
-  /* THE ADDRESS STRIP AND THE SEARCH, ON THEIR OWN LINE. `crumbNav` is how many navigations
-   * came from the trail or the typed path, against `relists` which counts every navigation; `query`
-   * with `matched` of `listed` is R31's whole statement, and `searchCost` says plainly what it
-   * cost — a filter over the rows in hand reads 0 directories, a walk reads one per directory. */
   env.std.say(env, `${NAME}: ${account.crumbs.length} crumb(s), ${account.crumbNav} navigation(s) `
     + `from the address strip, ${account.pathEdits} path edit(s); `
     + `${account.searches} narrowing(s) and ${account.deepSearches} walk(s), `
@@ -7600,11 +4875,6 @@ export async function run(env) {
     + `directory read(s), ${account.searchCost.entriesSeen} entries and `
     + `${Math.round(account.searchCost.ms)} ms`
     + `${account.searchCost.why ? ` (${account.searchCost.why})` : ""}\n`);
-  /* AND WHAT THE LISTING'S OWN `lstat`s COST, which is all A10 could be answered with from
-   * inside this program. One call per row is what R7's Date modified and Size columns are paid for;
-   * A10's fix is a `readdir` that returns the stat beside the dirent, which is `src/abi.mjs`,
-   * `src/kernel/calls.mjs` and `src/kernel/synth.mjs` — three files this slice does not own. The
-   * figure is what a reader of that change would be removing. */
   env.std.say(env, `${NAME}: ${account.stats} lstat(s) in `
     + `${account.statMs.toFixed(2)} ms`
     + `${account.stats > 0 ? `, ${(account.statMs * 1000 / account.stats).toFixed(1)} µs each` : ""}`

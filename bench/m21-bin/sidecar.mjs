@@ -15,8 +15,6 @@
 //   <crc32(path)>"\n"            8 lowercase hex, over the PATH BYTES ONLY
 //   <path bytes>                 the original absolute path, verbatim, TO THE END OF THE RECORD
 //
-// Three things about that shape carry the design, and each is a failure it removes:
-//
 //   THE PATH IS LAST AND UNTERMINATED, so the record needs no delimiter after it and no length
 //   field in front of it. `src/fs/vfs.mjs:93`'s `splitPath` forbids exactly one byte in a name —
 //   `/` — so a legal filename may contain "\n", "\0" or "%". Any delimiter after the path, and any
@@ -117,13 +115,6 @@ export function decodeOrigin(bytes, opts = {}) {
     deletedAt: Number(timeField),
   };
 }
-
-/* ---------------------------------------------------------------------------
-   Design D's alternative: NO sidecar, the origin encoded into the Bin entry's
-   own NAME. Measured beside the record above because it costs one journal
-   record where every sidecar costs two, and the figure that decides it is
-   NAME_MAX.
-   --------------------------------------------------------------------------- */
 
 /** `/` and `%` percent-escaped, so the result is one legal filename. Every other byte a name may
  *  hold is passed through: `splitPath` forbids only `/`, so escaping more would be escaping

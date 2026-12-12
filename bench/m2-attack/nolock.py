@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
 """Replace `withInode` with a pass-through, so proof (a) can be timed WITHOUT the per-inode mutex.
-
-This is the lock's cost in isolation and nothing else: the Held/taker split, the CAS, the stamp and
-every read-at-the-point-of-use stay exactly as they are. It is NOT the pre-lock tree — that tree
-also lacked the split — so it answers "what does serialization cost" and not "what did the previous
-commit measure".
 """
 import pathlib
 import sys

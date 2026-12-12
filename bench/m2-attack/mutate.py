@@ -131,17 +131,6 @@ MUTATIONS = {
         "    const shift = inode.uid === cred.uid ? 6 : 0;",
     )],
     # 6. A close releases the inode's handle while another description still rests on it.
-    #
-    # THE ANCHOR MOVED WITH THE PROPERTY, the third time that has happened in this file: the
-    # refcount arbitration was in src/kernel/io-worker.mjs, then in src/kernel/iocore.mjs, and the
-    # count of DESCRIPTIONS is now in src/kernel/store.mjs because a description no longer holds a
-    # handle at all — it holds an inode number and an offset, and iocore has never heard of a file
-    # description. Mutating iocore's per-NAME guard is now behaviourally inert on the fd path: the
-    # Store's row takes exactly one reference per inode, so `reusedOpens` is 0 across two opens of
-    # one file and refs never exceeds 1 for a blob. Left pointed there, this mutation SURVIVED
-    # both gates — a mutation of code the proofs no longer reach reads as a mutation nobody
-    # caught. Scored at the live site it is caught by proof (c)'s holder reading after the second
-    # description's close.
     "m6_close_drops_refs": [(
         "src/kernel/store.mjs",
         "    row.users -= 1;\n    if (row.users > 0) return 0;\n",

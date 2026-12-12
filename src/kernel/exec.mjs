@@ -97,7 +97,6 @@ function specifiersIn(text) {
       continue;
     }
     token = "";
-    // `import (` and `import(` keep the keyword live; anything else significant clears it.
     if (!/[\s(]/.test(c)) lastKeyword = "";
     member = c === "." || (member && /\s/.test(c));
     i += 1;
@@ -314,7 +313,6 @@ export function makeExec(ctx) {
       const key = `${hash}:${bytes.length}`;
       const cached = images.get(key);
       if (cached) {
-        // A collision is counted and the real bytes are linked instead; losing a hit costs a Blob.
         if (sameBytes(cached.source, bytes)) {
           cacheHits += 1;
           return { ...cached, source: undefined, url: path, reused: true };
@@ -344,7 +342,6 @@ export function makeExec(ctx) {
       const image = {
         url: path,
         imageUrl: URL.createObjectURL(new Blob([code], { type: "text/javascript" })),
-        // Kept so a later hit can be confirmed rather than believed; also what the ceiling counts.
         source: bytes,
         bytes: bytes.length,
         resolved,
@@ -358,7 +355,6 @@ export function makeExec(ctx) {
       return { ...image, source: undefined, reused: false };
     },
 
-    /** `fetches` is absent deliberately: there is no fetch in this file to count. */
     stats() {
       return {
         images: images.size, cachedBytes, loads, cacheHits, bytesRead,

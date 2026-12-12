@@ -6,15 +6,11 @@ Three options. They are not three different systems: **the first 30 working days
 all three**, so the choice gets made with working code in hand rather than from a document now.
 What differs is what gets built on top of the same kernel, and each gives up something real.
 
-Evidence is in `docs/research/` — 662 distinct cited URLs across 16 files (`grep -ohE 'https?://[^ )>]+' docs/research/*.md | sort -u | wc -l`): 192 exploration findings, 182
-claims from the gap-closing round, and 133 from the hobbyist-OS survey, each labelled measured,
-spec-normative, documented, inferred or unverified. The normative distillation is
-`docs/CONSTRAINTS.md` — 209 constraints every option must satisfy. The long-form candidate designs are
-in `docs/designs/`, and `docs/designs/REVIEW-FINDINGS.md` holds the 24 findings that survived an adversarial
-verifier whose default was to refute.
-
-This plan has itself been through that mill: four critics, 20 findings, 10 confirmed. §9 lists what
-they changed.
+Evidence is in `docs/research/`, each claim labelled measured, spec-normative, documented, inferred
+or unverified; re-derive the URL and file counts with `README.md`'s `research-urls` recipe. The
+normative distillation is `docs/CONSTRAINTS.md`, whose constraints every option must satisfy. The
+long-form candidate designs are in `docs/designs/`, and `docs/designs/REVIEW-FINDINGS.md` holds the
+findings that survived an adversarial verifier whose default was to refute.
 
 ---
 
@@ -58,8 +54,8 @@ demoted; §7 says why.
 
 ## 2. Day zero (half a day)
 
-M0 is the milestone that can invalidate everything, so nothing should stand between you and it.
-Three things do: a directory tree, a server that sets the isolation headers, and a driver.
+M0 is the milestone that can invalidate everything. Three things stand in front of it: a directory
+tree, a server that sets the isolation headers, and a driver.
 
 ```sh
 cd ~/claude/web-os
@@ -76,9 +72,9 @@ Cross-Origin-Embedder-Policy: require-corp
 ```
 
 Without both, `SharedArrayBuffer` does not exist and **nothing in this plan runs** (constraints
-30–32). The first line of `www/index.html` must be an assertion that `crossOriginIsolated === true`
-and a refusal to boot otherwise — a kernel that silently degrades to a non-isolated context is the
-worst outcome available, because every benchmark still reports a number.
+30–32). The first line of `www/index.html` must assert `crossOriginIsolated === true` and refuse to
+boot otherwise: a kernel that silently degrades to a non-isolated context still reports a number
+from every benchmark.
 
 **This is a product decision, not a deploy detail, and it is being made here:** `require-corp` is
 the only Safari-portable value, so every font, icon and asset is self-hosted, every remote image
@@ -99,8 +95,7 @@ is not something to port after the window manager exists; it is day-one infrastr
 
 - **Day 1:** `cdp.py` plus the mechanics — the console-error drain, the screenshot clip, `--only`,
   and **`--prove-failure`**, which inverts the assertion of every check in an `INVERTIBLE` tuple so
-  the run must report a failure. That mechanism is the reason webxp's harness can be trusted and it
-  is the single most valuable thing being carried forward.
+  the run must report a failure. That mechanism is why webxp's harness can be trusted.
 - **Day 2:** adapt the ~6 spine-relevant non-geometry checks so M2–M5 have somewhere to land.
 
 The 23 geometry checks are **new work in the window half**, not a port — webxp's are a template,
@@ -354,16 +349,10 @@ measured the geometry and the control, for M0's reason: the riskiest assumption 
    `bench/m12-governor/probe.py --headed` takes the measurement when a human runs it and refuses to
    conclude otherwise, and the suite gates on what it can actually read.
 
-**And M11 left M12 one thing to measure first, which is now measured.** At a fixed filtered area,
-52 → 208 filtered boxes costs nothing (29.3, 30.0, 28.0 fps) and 832 → 1664 halves it. Four strips
-per window is free at every window count the caps allow, so gap-04's "the predictor is area" stands
-with its range extended (266). The original note follows.
-
-**And M11 leaves M12 one thing to measure first.** Four strips is four offscreen buffers and four
-filter passes per window instead of one. gap-04 found *area* to be the predictor and layer count
-free up to 60 layers; four strips at 52 windows is 208. The governor's arithmetic is a sum over
-`aero.ringArea`, so a per-layer cost it does not model would be invisible to it — and no frame-rate
-figure can come from the suite, which is headless on SwiftShader.
+**M11's open question for M12 is measured.** At a fixed filtered area, 52 → 208 filtered boxes
+costs nothing (29.3, 30.0, 28.0 fps) and 832 → 1664 halves it. Four strips per window is free at
+every window count the caps allow, so gap-04's "the predictor is area" stands with its range
+extended (266).
 
 ---
 
@@ -386,8 +375,7 @@ assumption is the least verified in the research set — that `backdrop-filter: 
 url(#aero-glass)` applies a referenced SVG `feColorMatrix` in sRGB — and taking C discards all of
 `webxp/src/*.mjs`.
 
-**If C tempts you, spend one day spiking that assumption before the end of the spine, not on month
-four.**
+**C needs one day spiking that assumption before the end of the spine, not on month four.**
 
 ---
 
@@ -438,56 +426,22 @@ gate is at 52 windows, not 5; five maximized windows are 18.4 M device px, comfo
 
 ---
 
-## 9. What the critics changed
+## 9. The recorded arithmetic error
 
-Four lenses over this plan, 20 findings, 10 confirmed after adversarial verification. The ones that
-changed the document:
-
-1. **A 4× arithmetic error, propagated into a normative constraint.** An earlier draft asserted that
-   five maximized glass windows are 73.7 M device px and therefore past the blur wall. That applies
-   dpr² twice; the real figure is 18.4 M, and `docs/CONSTRAINTS.md` constraint 36 — a measured one — puts
-   the wall at ~13 full-screen windows, which contradicts it within the same file. Worse, the only
-   Aero kill gate was sized from it, so the gate was **structurally incapable of failing**: exactly
-   the defect class constraint 39 exists to forbid. Constraint 49 is corrected and the gate is now
-   52 windows.
-2. **`check.py` does not "port almost unchanged", and it is also not 82 geometry checks.** The first
-   draft said the former, a critic corrected it to the latter, and the latter is also wrong: 59 of
-   the 82 are not geometry assertions, and several *are* the spine's acceptance criteria. The
-   harness is now §3, 2 days, before M0.
-3. **Option A's ABI is ~40 calls, not 34**, once `poll`, `dup2`, a window surface and the data
-   objects are restored. The earlier draft kept the source design's headline number while importing
-   work it had explicitly deleted. And it mixed two window ABIs; now it picks one.
-4. **M7–M12 had no proofs and no negative controls** — 20 of the days and the entire visible
-   product, unchecked, while the harness that would check them had been cut. §5 is now a table in
-   which every row has both.
-5. **The arithmetic did not add up.** Milestones summed to 22 against a stated 30; "inside one
-   quarter" and "GUI apps by week 8" were both wrong at any realistic cadence. Days now sum, and the
-   calendar conversion happens once, in §1.
-6. **Day one could not be executed.** The `cp` targeted a directory that did not exist, and there
-   was no COOP/COEP server at all — so M0, the milestone that can invalidate everything, could not
-   have run. §2 is rewritten.
-7. **The deployment decision was being made silently.** `require-corp` means no third-party embeds
-   ever and every asset self-hosted. That is a product cut, and it is now stated in §2 where it is
-   visible rather than buried in the research.
-8. **Nothing was visible for 30 days.** M4a puts a real window on screen at day ~22, flagged as a
-   special case that M7 deletes.
-9. **The "finding N" cross-references did not resolve.** They are gone; constraints are cited by
-   number against `docs/CONSTRAINTS.md`, which is stable.
-10. **M5's programs are mostly new code.** webxp's 1,488 lines of builtins contribute ~230 across
-    six programs, and `kill` and `ps` have no equivalent because webxp had no process table.
-
-What the critics explicitly told me not to touch: **M0** (right assumption, right day, real kill
-criterion, a negative control that must fire) and **M6** (concrete exploit, enumerated fix, the
-correct negative control, and an honest label). Both stand unchanged.
+**A 4× error, propagated into a normative constraint.** Five maximized glass windows are 18.4 M
+device px, not the 73.7 M once asserted here — the wrong figure applied dpr² twice, and
+`docs/CONSTRAINTS.md` constraint 36 puts the wall at ~13 full-screen windows, contradicting it
+inside the same file. The only Aero kill gate was sized from it, so that gate was **structurally
+incapable of failing**, which is the defect class constraint 39 exists to forbid. Constraint 49
+carries the correction and the gate is 52 windows.
 
 ---
 
 ## 9b. Proposed constraints, queued for review
 
 `docs/research/09-hobbyist-os-actions.md` proposes 22 constraints (numbered 52–73 there) from a
-survey of 18 hobbyist operating systems. **They are not accepted.** The researcher labelled them a
-proposal, and this project's own rule is that every finding is verified against the code before it
-is acted on — two rounds have now produced a confident finding that was wrong on the code.
+survey of 18 hobbyist operating systems. **They are not accepted.** They are labelled a proposal,
+and this project's rule is that every finding is verified against the code before it is acted on.
 
 **Accepted and landed** (the three that were sequencing claims, cheap now and expensive later):
 
@@ -511,15 +465,13 @@ becomes normative:
    remedy is the general one: concurrency inside an app costs a second process, charged against
    the cap. **Free to write down, and it changes the cap arithmetic for every app not yet
    designed** — so this is first in the queue.
-2. ~~**The per-process event backlog has no bound and no defined overflow.**~~ **Promoted out of
-   this queue into M1 (e).** I had filed it as "constraint 9's unnamed sibling"; web-os-builder
-   pointed out that is an understatement. Constraint 9's overflow is bounded by one 64 KiB SAB and
-   visible at the call site. This one grows without limit on the *kernel's own heap* while the
-   process that caused it is asleep and cannot drain — reintroducing the renderer-death failure
-   mode that constraint 17's cap exists to prevent, with no cap on it. It wants the ABI contract,
-   so it lands with M1's other table fields — **charged per fd**, because constraint 42 already made
-   the fd the unit of wakeability and a budget charged against anything else disagrees with the wait
-   primitive about what an event source is.
+2. **The per-process event backlog — landed in M1 (e), not queued.** Constraint 9's overflow is
+   bounded by one 64 KiB SAB and visible at the call site. The backlog instead grows without limit
+   on the *kernel's own heap* while the process that caused it is asleep and cannot drain, which
+   reintroduces the renderer-death failure mode constraint 17's cap exists to prevent. It is
+   **charged per fd**, because constraint 42 already makes the fd the unit of wakeability and a
+   budget charged against anything else disagrees with the wait primitive about what an event
+   source is.
 3. **Capabilities that can only narrow** — the credential carries `caps` with nothing reading it.
    A bitmask in the process table, a `pledge`-shaped call that only clears bits, checked at
    dispatch. The asserted invariant is **monotonicity**, not a symptom. This is a genuine boundary

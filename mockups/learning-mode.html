@@ -119,14 +119,13 @@
 <main id="main"></main>
 
 <script type="module">
-/* Learning-mode mockup. Three page types, because they are the three honest cases:
+/* Learning-mode mockup. Three page types, one template:
  *   LIVE   — instrument the running system; the view reads real kernel state
  *   ABSENT — the hardware or primitive does not exist; explain the hole and what it costs
  *   MATRIX — the index, with a verdict per principle
- * The page template is identical in every case, so the shape itself teaches.
  */
 
-/* ---------------- LIVE: context switching ---------------- */
+/* LIVE: context switching */
 const liveFrames = [
   { t:'0.000', note:'sh is in user code. Nothing else runnable.',
     lanes:[['sh (2)',[['user',0,34,'user']]],['grep (8)',[]],['kernel',[]]],
@@ -235,7 +234,7 @@ function liveView(i) {
   </div></div>`
 }
 
-/* ---------------- ABSENT: virtual memory ---------------- */
+/* ABSENT: virtual memory */
 const absentView = () => `
   <h2 class="t">Virtual memory and address translation</h2>
   <div class="cite"><span class="badge abs">○ absent</span> &nbsp;
@@ -297,7 +296,7 @@ const absentView = () => `
   there is no MMU in this tier. see: lessons/vm-absent
   the teaching CPU has one:  machine run --mmu lessons/vm/translate.elf</span></div></div>`
 
-/* ---------------- MATRIX ---------------- */
+/* MATRIX */
 const MX = [
  ['grp','Kernel'],
  ['Kernel','live','● live','the kernel Worker, live SAB words, syscall histogram','kernel.check'],
@@ -366,7 +365,7 @@ const matrixView = () => `
   partial because they need the teaching CPU are absent until option D ships —
   the matrix shows the planned end state and the index marks what is built.</p>`
 
-/* ---------------- wiring ---------------- */
+/* wiring */
 const main = document.getElementById('main')
 let view = 'live', frame = 0
 function render() {

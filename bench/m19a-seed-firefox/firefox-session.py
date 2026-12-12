@@ -8,63 +8,12 @@
 
 Pipe stderr away for a quiet transcript: `serve.Handler` logs every request there.
 
-WHAT IT ASKS, and it is the reader's own question rather than the kernel's. D40 is "all operating
-systems a copy of the read only base, then each session modified freely", so the three things a
-reader finds out in their first minute are:
-
-  1. `desktop`  — the bare url is a desktop at all: a taskbar, a start orb, icons, no driver banner
-     (constraint 283). It is the clause that collapses when there is no product, which is what
-     makes it the one a control must leave alone.
-  2. `session`  — the directory a reader is pointed at is the WRITABLE COPY and not the read-only
-     mount. Asserted twice over, from both ends: the kernel's own seed report says it copied the
-     base to a destination outside the base, and a desktop icon named after that destination's
-     basename is on screen, so a reader can actually reach it.
-  3. `writable` — a write there lands, AND THE SAME WRITE ON THE BASE REFUSES `EROFS`. The second
-     half is not decoration: a run that only wrote to the copy would pass just as well on a system
-     where nothing is read-only, and would say nothing about which of the two a reader got.
-  4. `created`  — the file is in `ls` and in the FILE MANAGER'S OWN ROWS. The rows are canvas, so
-     they are read at `CanvasRenderingContext2D.prototype.fillText` — the one place a display-list
-     text run becomes pixels (`src/wm/surface.mjs`, constraint 293). That is the list a reader
-     looks at, and a DOM query cannot see it.
-  5. `reloaded` — the page really did reload. Infrastructure as a clause, because a "reload" that
-     did not navigate would make clause 7 a read of the still-live kernel.
-  6. `no-reseed` — the second boot reports `ran: false` with a reason. Constraint 28 directly: the
-     kernel must not copy the base over a tree that already exists.
-  7. `persists` — THE ONE THAT MATTERS. After the reload the file is still there, with its bytes.
-
-HOW CLAUSE 7 IS KEPT FALSIFIABLE, which is the whole difficulty: an assertion about persistence is
-trivially easy to write so that it cannot fail.
-
-  - IT ASSERTS THE CONTENT, NOT THE NAME. `cat <path>` echoes the path at the prompt, so a run that
-    looked for the filename in the terminal would find the string it had just typed and pass over an
-    empty volume. The file holds a second nonce that is NEVER typed after the reload, so the only
-    place it can come from is the volume. The name is asserted too, but only in `ls` output and in
-    the file manager's rows, where nothing typed it.
-  - IT PROVES THE PAGE IS NEW. A marker is set on `window` before the navigation and must be gone
-    after it, and the terminal on the reloaded page must carry NO TRACE of the first boot — neither
-    nonce anywhere in its scrollback — so the pty clause 7 types into cannot be the one clause 4
-    used. A window count could not say that: `www/shell.mjs` stages a terminal, so the reloaded
-    desktop legitimately has one.
-  - AND IT WAS SEEN TO FAIL. `--prove-failure` navigates to `bench/m19a-seed-firefox/wipe.html` and
-    removes the OPFS volume between the two boots, so the second boot meets a FRESH volume and the
-    kernel seeds a new copy of the base over what the reader had. That is constraint 28's defect as
-    a world, and it must turn `persists` and `no-reseed` and NOTHING ELSE: the desktop still comes
-    up, still on a writable copy, and a file can still be created on it. A control satisfied by any
-    failure verifies nothing (CLAUDE.md §Verification).
-
 THE SECOND CONTROL IS THE NO-ISOLATION WORLD, and it moves a different clause — `desktop` — which
 is what tells the two apart:
 
     python3 scripts/serve.py --no-isolation --port 8731 &
     python3 bench/m19a-seed-firefox/firefox-session.py \
         --url http://127.0.0.1:8731/www/index.html
-
-WHY FIREFOX. Driving Chrome only has cost this project five milestones, every one green in Chrome
-and found by a person opening the page (CLAUDE.md, constraints 175, 206, 264, 289). M19a is the
-first milestone whose subject is a WRITE that has to survive, and Firefox's OPFS is a different
-implementation of the one thing the claim rests on — so "the copy is durable" measured in one engine
-is a claim about that engine. Firefox also renders at dpr 1 here, which is where the unit errors of
-M11, M12 and M16 hid.
 """
 from __future__ import annotations
 
@@ -84,8 +33,6 @@ sys.path.insert(0, str(REPO / "scripts"))
 import bidi   # noqa: E402
 import serve  # noqa: E402
 
-#: WHAT IS ON SCREEN, in one read. Every selector is one `src/wm/` builds, which is what lets this
-#: file name no page global for the product half — `firefox-landing.py`'s rule, for its reason.
 STATE = """JSON.stringify((() => {
   const mid = (el) => { const r = el.getBoundingClientRect()
     return { cx: Math.round(r.left + r.width / 2), cy: Math.round(r.top + r.height / 2) } }
@@ -116,9 +63,6 @@ STATE = """JSON.stringify((() => {
   }
 })())"""
 
-#: THE KERNEL'S OWN SEED REPORT, at the address `www/shell.mjs`'s `seedState` publishes it. Read
-#: because no selector carries it: whether the copy RAN, and whether userland's `HOME_DIR` agrees
-#: with the kernel's `SEED_DEST`, are facts about two modules and not about the DOM.
 SEED = """JSON.stringify((() => {
   const g = globalThis.INDEX
   if (!g) return { none: 'the landing page published no globals' }
@@ -127,13 +71,8 @@ SEED = """JSON.stringify((() => {
   return { dest: s.dest, home: s.home, drifted: s.drifted, why: s.why, seed: s.seed }
 })())"""
 
-#: One terminal's screen, as text. A pty is the one surface in this system whose whole content is
-#: characters, which is why it is also the one a command's output can be asserted out of.
 SCREEN = "(document.querySelector('.terminal') || {}).textContent || ''"
 
-#: EVERY STRING THE FILE MANAGER ACTUALLY DREW. `src/wm/surface.mjs` turns a `DL_TEXT` run into
-#: exactly one `fillText`, so tapping the prototype reads the list a reader is looking at. A
-#: bounding box or a pixel sample could not say WHICH name is in the row.
 TAP = """(() => {
   const proto = CanvasRenderingContext2D.prototype
   if (!globalThis.__m19aTap) {
@@ -151,12 +90,8 @@ TAP = """(() => {
 
 DRAWN = "JSON.stringify(globalThis.__m19aTap || [])"
 
-#: The marker the reload has to destroy. Set on `window`, so it cannot survive a navigation and
-#: cannot be confused with anything the page itself keeps.
 MARK = "(() => { window.__m19aMark = 1; return 1 })()"
 
-#: The clauses `--prove-failure` must turn, and the clauses it must leave alone. NAMED, because a
-#: control satisfied by any failure verifies nothing.
 PROOF_TAGS = ("persists", "no-reseed")
 KEPT_TAGS = ("desktop", "session", "writable", "created", "reloaded", "bare-url")
 
@@ -179,11 +114,6 @@ def settle(ff, tries: int = 100):
     return state
 
 
-#: WHERE TO CLICK INSIDE THE ONE PTY ON SCREEN, and how many there are. The count is read with the
-#: point because `SCREEN` reads `querySelector`, which is the FIRST terminal: a second one would
-#: take the focus and every keystroke with it, while the assertions went on reading the first. That
-#: is not a hypothetical — it is what this gate did on its first run, and it reported the file
-#: manager at fault for a file that was never created.
 TERM_AT = """JSON.stringify((() => {
   const all = document.querySelectorAll('.terminal')
   if (!all.length) return null
@@ -198,10 +128,6 @@ def focus_terminal(ff, state, bad, tag: str):
     icon is double-clicked only when there is no pty at all, and the label is preferred rather than
     required — the rows are a process's (`src/bin/desktop.mjs`) and a gate that hard-required one
     would go red the day the label changed rather than the day the terminal stopped working.
-
-    THE PROBE IS THE POINT. A harness must fail when it is not reading what it was pointed at
-    (CLAUDE.md §Harness honesty), and a pty that has the caret is indistinguishable from one that
-    does not until something is typed into it.
     """
     at = ff.evaluate(TERM_AT)
     if not at:
@@ -455,12 +381,6 @@ def main(argv: list[str] | None = None) -> int:
                   % (st2["search"], st2["windows"], st2["terminals"], st2["mark"], len(scroll)))
 
             # ---- 5. THE PAGE REALLY RELOADED ----------------------------------------------------
-            #
-            # TWO SIGNALS, AND THE SECOND IS THE ONE THAT MATTERS. A window count cannot be it:
-            # `www/shell.mjs` stages a terminal on the landing desktop, so the reloaded page
-            # legitimately has one. What a page that never navigated WOULD have is the first boot's
-            # scrollback — the `echo` that wrote the file, carrying both nonces — so its absence is
-            # what says the pty below is a new pty and clause 7 is not reading clause 4's output.
             if st2["mark"]:
                 bad.append(("reloaded", "`window.__m19aMark` survived, so the page never navigated "
                                         "and everything below reads the FIRST boot's kernel"))

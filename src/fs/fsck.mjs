@@ -75,8 +75,6 @@ export function fsck(input) {
       why: "the caller did not enumerate the blob directory. Constraint 33 prices the sweep at "
         + "0.60 ms per name, so it runs on an EXPLICIT fsck, never at mount",
     },
-    // Reported so a caller can assert it: a reseed would have to appear as a write, and there is
-    // no writer here to make one.
     wrote: false,
     vfs: null,
   };
@@ -94,8 +92,6 @@ export function fsck(input) {
     return report;
   }
 
-  // Named before any verdict, so the report carries the reason whichever arm below returns. An
-  // unreadable slot is neither damaged — there are no bytes to call damaged — nor absent.
   if (unreadable.length) {
     problems.push({
       what: "superblock",
@@ -249,8 +245,6 @@ export function fsck(input) {
   // absent, or shorter than the size the metadata publishes, is intact metadata over torn data —
   // the outcome copy-on-write exists to prevent.
   if (refusedListing) {
-    // Unlike the `swept: false` default, the caller asked and the directory refused, so the one
-    // check that can find intact metadata over absent data was not taken.
     report.blobs = {
       swept: false, attempted: true, errno: input.blobs.errno,
       why: `the blob directory could not be enumerated: errno ${input.blobs.errno}`,

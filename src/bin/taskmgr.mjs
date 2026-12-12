@@ -1,21 +1,9 @@
 // `taskmgr`: every process, what it is doing, and what it has cost — in a window.
 //
-// WHAT IT CAN HONESTLY SHOW, AND WHAT IT REFUSES TO.
-//
-// Windows 7's Task Manager has a CPU column. THIS ONE DOES NOT, and that is the first thing to
-// understand about it: there is no scheduler here. A process is a Worker, the browser decides when
+// Windows 7's Task Manager has a CPU column. THIS ONE DOES NOT.
+// There is no scheduler here. A process is a Worker, the browser decides when
 // it runs, and nothing in this system is told how long it ran for. A "% CPU" column would be a
-// number invented in this file — and a plausible invented number is worse than an absent one,
-// which is the same argument that draws a caption button DISABLED rather than live.
-//
-// THE FIGURE COLUMNS ARE RATES AND NOT LIFETIME TOTALS, and that is this program's second
-// correction after the CPU column it refuses. A cumulative counter answers "what has this process
-// cost since it started" — a question about the past. A reader opening a task manager is asking
-// which process is busy NOW, and a total cannot answer it: a program that spun for a minute and has
-// been idle since outranks one saturating the kernel this second, and every figure climbs for ever
-// either way, so the column stops sorting anything useful about a minute in.
-//
-// WHAT THE REAL ONES DO, because the shape below is theirs and not an invention here:
+// number invented in this file.
 //
 //   `top`'s %CPU is "the task's share of the elapsed CPU time SINCE THE LAST SCREEN UPDATE"
 //   (<https://man7.org/linux/man-pages/man1/top.1.html>). So the window is the refresh interval,
@@ -24,20 +12,12 @@
 //   that an explicit mode: `-d`, "count events relative to the previous sample. Calculate CPU usage
 //   since the previous sample" (top(1), macOS 26.7.2). `iotop` names the same thing outright —
 //   `-D` "print delta times", `-P` "print %I/O (disk delta times)" (iotop(1), macOS 26.7.2) — so
-//   its percentage is a subtraction over an interval too. Windows 7's own Task Manager and Resource
-//   Monitor are the obvious fourth comparison and are NOT cited here: this machine cannot run them
-//   and a claim about their columns would be from memory, which is worse than an omitted one.
+//   its percentage is a subtraction over an interval too.
 //
 //   `htop` offers `CPU%` AND `TIME+` at once (htop(1) 3.5.3,
 //   <https://github.com/htop-dev/htop/blob/3.5.3/htop.1.in>): the rate and the lifetime total are
 //   two different facts and it discards neither. §WHERE THE TOTALS WENT, below, is why this table
 //   cannot follow it and what carries them instead.
-//
-//   AND THE CLOSEST ANALOGUE TO `KRNLms` IS NOT %CPU AT ALL — it is htop's `STIME`, "the amount of
-//   time the kernel has spent executing system calls on behalf of the process" (same page), which
-//   is `Slot.serviceMs`'s definition almost word for word. htop prices STIME cumulatively in clock
-//   ticks and offers no per-second form of it, so `KRNL%` below is the one column here with no
-//   column to copy; it is `top`'s arithmetic applied to htop's quantity.
 //
 // So the columns are what the kernel actually measures, under names that say so:
 //
@@ -68,8 +48,7 @@
 //      when at least `REFRESH_MS` has passed, so the real interval is >= 1000 ms and slips whenever
 //      the tab is backgrounded, this process is parked or the kernel is busy. Dividing by the
 //      nominal figure would report a rate nobody observed, and it would UNDER-report by exactly the
-//      amount of the slip — so a saturated system, the one case the column exists for, is the case
-//      it would lie about most.
+//      amount of the slip.
 //   3. THE FIRST SAMPLE HAS NO PREDECESSOR AND MUST NOT READ ZERO. `0` claims a process is idle;
 //      the truth is "not yet measured", and those are different enough that a reader would kill the
 //      wrong process. The mark is `UNKNOWN_CELL`, which is `src/bin/files.mjs`' mark for a statted
@@ -83,17 +62,16 @@
 //      shows and it is the one that needs no unit in the cell. IT IS NOT CLAMPED, and that is
 //      decision 5's whole content — see `kernelPct`.
 //
-// THIS PROGRAM IS IN ITS OWN TABLE AND MEASURES ITSELF, which totals hid and rates make plain. It
+// THIS PROGRAM IS IN ITS OWN TABLE AND MEASURES ITSELF. It
 // polls every `POLL_MS` and re-reads every `/proc/<pid>/status` in the system every `REFRESH_MS`,
 // so its own `CALLS/s` is the largest figure in a quiet table and is mostly the cost of drawing
-// that table. `htop` shows itself too and this does not hide it: the caption names the window the
-// rates were taken over, so a reader can see what they are a rate OF.
+// that table.
 //
-// WHERE THE TOTALS WENT, since htop would have kept them. They are in `/proc/<pid>/status`, which
+// WHERE THE TOTALS WENT. They are in `/proc/<pid>/status`, which
 // is where a cumulative counter belongs in a Linux-shaped system and where this program reads them
 // from — `cat /proc/<pid>/status` in the terminal that is already on the desktop prints all four.
 // A `KRNLms` column BESIDE `KRNL%`, which is htop's `TIME+`/`CPU%` pair exactly, was costed and
-// REFUSED ON A MEASUREMENT and not on taste: the grid is width-bound at `TABLE_W` and a tenth
+// REFUSED ON A MEASUREMENT: the grid is width-bound at `TABLE_W` and a tenth
 // column collides with `STAT`. `bench/m26-rates/probe.mjs` is that measurement and it reports the
 // tightest gap in the grid, so the refusal is re-runnable rather than remembered.
 //
@@ -101,11 +79,10 @@
 // the rows off the header. Neither works without the other: an unclipped scroll is a table whose
 // headers vanish under its own rows, which is exactly what the `no-clip` world shows.
 //
-// THE LIT ROW, AND A SELECTION THAT IS MORE THAN ONE ROW. Three pieces, held apart because
-// they are three different facts about the table:
+// THE LIT ROW, AND A SELECTION THAT IS MORE THAN ONE ROW. Three pieces:
 //
 //   THE SELECTION is what `t` and `x` apply to, and it is a SET OF PIDS rather than a set of row
-//   indices. That is the one decision here that is not a matter of taste: the table is re-read
+//   indices. The table is re-read
 //   every second and a process that exits slides every row below it up by one, so a selection held
 //   by index names a different process a second later — and the verbs this program offers are
 //   `kill(2)`. A pid is the kernel's own identity for a process and cannot slide.
@@ -119,30 +96,20 @@
 //   nearest the edge, so a row stays lit after the pointer has gone.
 //
 // THE TABLE FOLLOWS THE WINDOW. Its metrics are CSS pixels and the surface is the client box in
-// device pixels, so `S` converts and `px` is the only place it is applied. A reader who resizes the
-// window gets more rows and more room for a program name, not a stretched picture of the old one.
+// device pixels, so `S` converts and `px` is the only place it is applied.
 //
 // THERE IS NO PER-PROCESS HEAP FIGURE, and the window says so rather than leaving a gap a reader
 // fills in with a guess: `performance.measureUserAgentSpecificMemory` is per-AGENT, so it would
 // report one number for every Worker together, attributed to whichever process asked.
 //
-// IT IS A USERLAND CLIENT OF `/proc`, with no privilege at all — the same files `ps` reads. That
-// is the point of it being a program: a task manager that needed a capability would be evidence
-// the boundary leaks.
-//
 // USAGE
 //
 //   taskmgr [-c MS]        MS is how long an idle window stays open
 //   taskmgr --ev-b-pointer A NEGATIVE CONTROL AND NOTHING ELSE: the pointer test reads a y
-//                          coordinate as a button mask (the shape fixed in de8a68a). The
-//                          registered check's control is this flag rather than a source edit, so
-//                          it is re-runnable and scored.
+//                          coordinate as a button mask (the shape fixed in de8a68a).
 //   taskmgr --forget-samples  A NEGATIVE CONTROL AND NOTHING ELSE: the previous sample is dropped
 //                          after every read, so no pair is ever comparable and every figure cell
-//                          draws `UNKNOWN_CELL`. It is the FIRST-SAMPLE PICTURE held permanently,
-//                          which is what makes the rate clauses provably about the sampling rather
-//                          than about four columns of constants — an assertion over a constant
-//                          inverts and fires just as happily, so inversion alone cannot say it.
+//                          draws `UNKNOWN_CELL`. It is the FIRST-SAMPLE PICTURE held permanently.
 //
 // The contract this program is written against is in src/bin/true.mjs.
 
@@ -220,11 +187,6 @@ const HOVER_INSET = 1;
    wider grows the one gap that benefits from the room — after PROG, where a long program name goes
    — and every figure keeps the glyph room it was measured for.
 
-   SCALING THE X VALUES WITH THE BOX WAS THE ALTERNATIVE AND IT IS WRONG. The glyphs do not scale
-   with the client area, so a proportional grid overlaps its own numbers at a narrow width and
-   spreads a six-digit column over 200 px of nothing at a wide one. Column widths a reader can drag
-   are a Details view's job.
-
    THE FOUR RATE ANCHORS MOVED WHEN THE HEADS GREW, AND THEY HAD TO MOVE TOGETHER. `CALLS/s` is
    two glyphs wider than `CALLS` and `WRITE/s` two wider than `WRITE`, and a right-anchored head
    grows LEFTWARD into the column before it — so leaving the anchors alone would have drawn
@@ -256,11 +218,10 @@ const colX = (col, right) => (col.fromRight === undefined ? col.x : right - col.
  *  IT IS A SECOND COPY AND CLAUDE.md §Known second copies CARRIES IT. The one definition belongs in
  *  `src/libos/std.mjs`, beside `extOf` and `FORMAT_BY_EXT`, which is where this project moves a
  *  userland convention the moment it has a second reader — and this is that second reader. What
- *  stops the move being a one-line edit is measured and not an excuse: no program imports
+ *  stops the move being a one-line edit is measured: no program imports
  *  `src/libos/` statically (`grep -ln 'from "/src/libos' src/bin/*.mjs` answers nothing), std
  *  arrives as `env.std` at RUN time, and both copies are needed at MODULE scope — `files`' is
- *  frozen into its exported `FILES_METRICS`. So the move is a change to what `STD` publishes plus
- *  two readers, which is not this change's file.
+ *  frozen into its exported `FILES_METRICS`.
  *
  *  IT IS OUTSIDE THE PRICED ADVANCE RANGE, which is why its fit is argued and not summed:
  *  `advanceWidth` prices `ADV_CP_MIN..ADV_CP_MAX` — printable ASCII — and an em dash is neither, so
@@ -819,14 +780,6 @@ export function run(env) {
     }
   };
 
-  /* THE THREE SELECTION VERBS, AND THEY ARE THE FILE MANAGER'S RULES — Windows 7's, which is where
-     both got them. A reader who has learnt the gesture in one window must not have to learn a
-     second one here.
-
-     THEY TAKE A ROW INDEX AND STORE A PID, and that conversion is the whole of why they are three
-     named functions rather than three branches at the press: a range is computed in layout order,
-     which only indices have, and then held as identity, which only pids have. */
-
   /** A plain click and every unmodified key: the selection becomes this row alone, and the anchor
    *  follows — the next Shift+click measures from here. */
   const selectOnly = (i) => {
@@ -1095,12 +1048,6 @@ export function run(env) {
   selectOnly(0);
   paint();
   std.say(env, `${NAME}: win ${made.win}, ${rows.length} process(es)\n`);
-  /* THE ADDRESS AND NOT THE DESCRIPTION. Three lines stood here carrying four facts — what the
-   * figures are, where the totals went, what KRNL% is not, and which modifier takes a range — and
-   * every one of them described the interface rather than reporting a fact about this run. They are
-   * `/usr/doc/taskmgr.txt` now, and this is the one line that has to stay: a file nobody can find
-   * is worse than the sentence it replaced. The path is DERIVED from the program's own name, so a
-   * rename cannot leave it pointing at nothing. */
   std.say(env, `keys, the columns and what KRNL% is: ${std.docPathFor(NAME)}\n`);
 
   /**

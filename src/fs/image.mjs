@@ -7,9 +7,6 @@
 // Layout, little-endian:
 //   u32 MAGIC 'WI1\0' · u32 length · u32 crc (over [MAGIC .. body end) with this field zero)
 //   u32 reserved (zero, CRC-covered) · u8[length] body
-//
-// The CRC covers the header for the journal's reason: a flipped length is the field a parser is
-// most dangerous about trusting, and covering only the body would let a corrupt one through.
 
 import { crc32 } from "./crc32.mjs";
 

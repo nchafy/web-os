@@ -56,7 +56,7 @@ in `MILESTONES.md` with its actual cost and what it changed in the plan. Current
 
 | command | what it is |
 |---|---|
-| `scripts/check.py` | the suite — 13 checks, 494 expectations. Measured 2026-11-19 on Chrome 157.0.8103.79: boot 30, syscall 31, m1 14, m2 92, m3 55, m4 23, m4b 54, m5 38, m4a 22, m7 43, m8 30, m9 32, m6 31 |
+| `scripts/check.py` | the suite. `--list` prints the current check and expectation counts; a full run measured 34 of 34 green in 437 s on 2026-12-11, Chrome 158.0.8127.109 |
 | `scripts/check.py --negative win-first-fd` | M7's first control — a parked `poll` evaluates only the FIRST fd of its set. 6 red, 36 intact, and the real keystroke into window A must still arrive |
 | `scripts/check.py --negative no-cascade` | M7's second — destroying a parent destroys only the parent. 11 red, 31 intact, and every poll and `/proc` label must hold |
 | `node bench/m7-win/probe.mjs` | 128 host checks over the window table and one window: the event queue and its bounded overflow, the parks, the record floor, the cascade across processes, the owner refusals, the cap, the detector's two edges |
