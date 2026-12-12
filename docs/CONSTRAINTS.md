@@ -4027,3 +4027,20 @@ are quoted only as ratios at equal area — see 266.
     change a setting that no longer changes the outcome is worse than silence. The fact is
     published as DATA for a gate instead — `report.storageRefused` on the page, and
     `fsState().store` / `storeWhy` from the kernel, which is what a check asserts against.
+    **A RAM VOLUME PUBLISHES AN UNKNOWN CAPACITY, AND THAT IS THE HONEST FIGURE.**
+    `navigator.storage.estimate()` is about the ORIGIN's OPFS allowance, and `statfs` turns a
+    quota into `blocks` and `bfree` — so handing it to a volume living in the tab's heap tells
+    `df` the whole allowance is free, and a reader about to copy a file larger than the heap is
+    told it fits. There is no number to substitute: a ramdisk's ceiling is however much the tab
+    can allocate, which no API publishes. So `STORE.quota` is `null` under `ramMode` and `statfs`
+    falls through to its own `{ usage: counted.bytes, quota: 0 }`, which `src/bin/df.mjs` already
+    draws as `-` rather than 0% full. Found by a critic on the change that introduced it.
+    **A HARNESS THAT MEASURES STORAGE MUST GATE ON THE DEVICE, AND TWO DO NOT YET.** `cfg.ioInline`
+    refuses outright under `ramMode`, because M0b's control prices the inline edge against OPFS
+    (constraints 58, 59) and on a ramdisk there is no OPFS to price — the run would publish RAM
+    latencies under the other device's name with every expectation green, which is the stale-copy
+    failure CLAUDE.md names as the worst outcome available. **The guard is narrower than the
+    problem and the remainder is recorded rather than implied**: `bench/m19a-seed/probe.py` prices
+    the seed per phase and `check_m2` writes 10,000 files, neither reads `fsState().store`, and on
+    a browser that refuses the handle both would be about the ramdisk without saying so. They are
+    not gated here because this is the kernel and not their rig; `store` is published so each can.

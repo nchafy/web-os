@@ -290,6 +290,51 @@ ok("...and did not walk the blob directory per call",
   stats.counts.getDirectoryHandle <= 2,
   `getDirectoryHandle was called ${stats.counts.getDirectoryHandle} times for 2 starts`);
 
+// ---- what a reader is TOLD about a volume with no measurable ceiling ---------------------------
+//
+// THE FIXED BUG, AS A CHECK. `STORE.quota` was `navigator.storage.estimate()` on both devices, so
+// a ram volume published the ORIGIN's OPFS allowance: `statfs` sets `blocks = quota.quota`, and a
+// reader about to copy a file larger than the tab's heap was told the whole allowance was free.
+// The fix is `quota = null` under `ramMode`, which drops `statfs` through to its own
+// `{ usage: counted.bytes, quota: 0 }`. What that renders is the half nothing was asserting, so it
+// is exercised HERE through `src/bin/df.mjs` itself rather than restated: the arithmetic that
+// decides "unknown" from "0% full" is that program's and must not be written down twice.
+{
+  const df = await import("../../src/bin/df.mjs");
+  const lines = [];
+  // The statfs record a RAM volume now produces: no ceiling, real inode count. `bsize` is 1, so
+  // blocks are bytes (src/kernel/calls.mjs).
+  const RAM_STATFS = { blocks: 0, bfree: 0, files: 9, ffree: 0, bsize: 1, namemax: 255 };
+  const stdStub = {
+    getopt: () => ({ flags: { h: true }, bad: null }),
+    say: (_env, s) => lines.push(s),
+    complain: () => 1,
+    complainErrno: () => 1,
+    EXIT_USAGE: 2,
+  };
+  const out = df.run({ argv: ["df", "-h"], std: stdStub, fs: { statfs: () => RAM_STATFS } });
+  const text = lines.join("");
+  ok("a volume with no measurable ceiling reports its capacity as UNKNOWN",
+    out.percentUsed === null,
+    `df's percentUsed is ${JSON.stringify(out.percentUsed)}, wanted null — a number here is a `
+    + "claim about a ceiling nothing measured");
+  ok("...and draws it as a dash rather than as 0% full",
+    / - {2}\//.test(text) || text.includes("   -"),
+    `df printed ${JSON.stringify(text.split("\n")[1] || text)}`);
+  // THE NEGATIVE HALF, IN THE SAME CLAUSE SET: the same renderer over a volume that DOES have a
+  // ceiling must print a percentage. Without it the two clauses above are satisfied by a `df`
+  // that can only ever say "unknown", which would pass over the bug as readily as over the fix.
+  const lines2 = [];
+  const out2 = df.run({
+    argv: ["df", "-h"],
+    std: { ...stdStub, say: (_e, s) => lines2.push(s) },
+    fs: { statfs: () => ({ ...RAM_STATFS, blocks: 1000, bfree: 250 }) },
+  });
+  ok("...and the same renderer DOES report a percentage where there is a ceiling",
+    out2.percentUsed === 75,
+    `df's percentUsed over blocks=1000 bfree=250 is ${JSON.stringify(out2.percentUsed)}, wanted 75`);
+}
+
 // ---- report -----------------------------------------------------------------------------------
 
 console.log(`\nramdisk over the REAL src/kernel/iocore.mjs — control: ${control || "(none)"}`);

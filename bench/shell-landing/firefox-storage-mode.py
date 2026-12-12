@@ -104,6 +104,11 @@ STATE = r"""JSON.stringify((() => {
     blocks: by['worker can block'] || null,
     opfs: by['OPFS'] || null,
     missing: rows.filter((x) => x[1] === 'MISSING').map((x) => x[0]),
+    //: EVERY ROW THAT IS NOT `present`, AND `missing` CANNOT STAND IN FOR IT SINCE CONSTRAINT 361.
+    //: An optional row renders `absent` and is excluded from `missing`, so a world that refused a
+    //: SECOND optional capability would leave `missing` empty and a clause reading it green — the
+    //: 'a mode that took several' world this probe exists to separate from the one that was filed.
+    notPresent: rows.filter((x) => x[1] !== 'present').map((x) => x[0]),
   }
 })())"""
 
@@ -233,6 +238,16 @@ CONTROL_EXPECT: dict[str, dict[str, bool | None]] = {
                    "theWorkerStillRan": True, "itRanOnTheRamdisk": True},
 }
 
+#: WHICH ROWS EACH CONTROL MAY LEAVE NOT-`present`, as data. A control that reached a row it does
+#: not name has done something its declaration does not cover, and `itVetoedNothing` reads this
+#: rather than merely checking that nothing went MISSING.
+CONTROL_TOUCHES = {
+    # The page's own probe throws, so the row it feeds is the only one that moves.
+    "refuse-page": ["OPFS sync handle"],
+    # The KERNEL's probe is patched and the page's is untouched, so no row moves at all.
+    "ram-forced": [],
+}
+
 #: What each control is FOR, printed with its run so a reader does not have to infer the subject.
 CONTROL_PROVES = {
     "refuse-page": "the verdict is READ OFF THE PAGE and not inferred from the pref that was set",
@@ -252,10 +267,15 @@ def run_control(name: str, *, headed: bool) -> int:
         "theRefusalWasSeen": (
             sync == "absent",
             "OPFS sync handle is %r (a rig inferring from prefs would say 'present')" % sync),
+        #: TWO TERMS, BECAUSE `missing == []` ALONE IS TRUE OF EVERY OPTIONAL ROW. The first says
+        #: the control vetoed nothing; the second says it REACHED only the row it names. A clause
+        #: on `missing` alone would be green in a world where the control had knocked out a second
+        #: optional capability as collateral, which is the one thing a control must not do unseen.
         "itVetoedNothing": (
-            (st.get("missing") or []) == [],
-            "MISSING: %s — an optional row must not appear here (361)"
-            % (st.get("missing") or [])),
+            (st.get("missing") or []) == []
+            and (st.get("notPresent") or []) == CONTROL_TOUCHES[name],
+            "MISSING: %s, not present: %s (want %s)"
+            % (st.get("missing") or [], st.get("notPresent"), CONTROL_TOUCHES[name])),
         "theBootPROCEEDED": (
             st.get("preflight") == "ok",
             "dataset.preflight is %r. THE REGRESSION GATE for constraint 361: before it, this "
@@ -355,9 +375,6 @@ def main(argv: list[str] | None = None) -> int:
         "everyModePublishedAVerdict", not unread,
         "modes that never settled: %s" % (unread or "none"),
     ))
-    #: `absent` AND NOT `MISSING`, SINCE CONSTRAINT 361. The row still measures and still prints
-    #: the exception; what changed is that it no longer vetoes the boot, so the page renders it the
-    #: way it renders `backdrop-filter`. A clause left testing `MISSING` would go red over the fix.
     clauses.append((
         "aDefaultProfileIsOnOpfs", (base.get("store") or "") == "opfs",
         "default-profile store=%r — the POSITIVE CONTROL for the device: without it a machine that "
@@ -367,6 +384,11 @@ def main(argv: list[str] | None = None) -> int:
     #: THE READER'S WORLD, AND IT IS ONE ROW AND NOT TEN. A mode that refuses the handle must refuse
     #: EXACTLY that capability: the nine others were present in the report, and a mode that took
     #: several would be a different bug than the one filed.
+    #: `absent` AND NOT `MISSING`, SINCE CONSTRAINT 361. The row still measures and still prints
+    #: the exception; what changed is that it no longer vetoes the boot, so the page renders it the
+    #: way it renders `backdrop-filter`. A clause left testing `MISSING` would go red over the fix
+    #: — and one testing it the other way, `missing == []`, is true of every optional row and
+    #: therefore asserts nothing. `notPresent` is what carries the claim.
     for label, _prefs, _clicked in MODES[1:]:
         st = results.get(label) or {}
         value = ((st.get("sync") or {}).get("value") or "")
@@ -376,8 +398,9 @@ def main(argv: list[str] | None = None) -> int:
         tag = label.replace("-", "")
         clauses.append((
             "%sRefusedOnlyTheSyncHandle" % tag,
-            missing == [],
-            "MISSING: %s, detail %r" % (missing, (st.get("sync") or {}).get("why")),
+            (st.get("notPresent") or []) == ["OPFS sync handle"] and missing == [],
+            "not present: %s (want exactly the sync handle), MISSING: %s, detail %r"
+            % (st.get("notPresent"), missing, (st.get("sync") or {}).get("why")),
         ))
         #: THE WHOLE POINT, AND THE CLAUSE THE READER'S BUG REPORT IS ABOUT: the browser state that
         #: refused the handle must still get a DESKTOP. `state == 'done'` is the page's own terminal

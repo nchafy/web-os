@@ -1529,9 +1529,27 @@ async function handle(m) {
       // request() surface synchronously — so neither store.mjs nor files.mjs carries a branch.
       if (cfg.ioInline || ramMode) {
         // THE BENCH GUARD STAYS ON THE CONTROL AND NOT ON THE FALLBACK. `cfg.ioInline` is M0b's
-        // negative control and still means what it meant; `ramMode` is a product path and is not
-        // a thing a page may ask for.
+        // negative control; `ramMode` is a product path and is not a thing a page may ask for.
         if (cfg.ioInline && cfg.bench !== 1) throw new Error("ioInline requires bench=1");
+        /* AND THE CONTROL REFUSES OUTRIGHT ON THE RAMDISK, rather than measuring a different
+         * device under its own name. `cfg.ioInline` exists to price the inline storage edge
+         * against OPFS (constraints 58, 59); under `ramMode` there is no OPFS to price, so the run
+         * would publish RAM latencies as OPFS ones with every expectation green — "testing a stale
+         * copy and reporting clean", which CLAUDE.md names as the worst outcome available. A
+         * harness must fail when it is not reading what it was pointed at.
+         *
+         * THIS GUARD IS NARROWER THAN THE PROBLEM AND SAYS SO. Any harness that measures storage
+         * is exposed the same way on a browser that refuses the handle — `bench/m19a-seed/probe.py`
+         * prices the seed per phase, and `check_m2` writes 10,000 files. Neither reads
+         * `fsState().store`, and both would be about the ramdisk without saying so. They are not
+         * covered here because this is the kernel and not their rig; the gap is recorded against
+         * constraint 361 with those two addresses, and `store` is published so each can gate on
+         * it. */
+        if (cfg.ioInline && ramMode) {
+          throw new Error("ioInline is a measurement of the OPFS storage edge and this volume is "
+            + `on the ramdisk (${ramWhy}), so the run would price a different device under the `
+            + "name of this one. See constraint 361");
+        }
         IO = makeInlineIo(ROOT_OF, noteOut);
         ioBooted = await IO.start();
         if (!ioBooted) ioWhy = ramMode ? `the ramdisk did not start (${ramWhy})` : (opfsWhy || "no OPFS root");
@@ -1559,7 +1577,17 @@ async function handle(m) {
       // half-mounted filesystem has no honest answer for it.
       if (ioBooted) {
         STORE = new Store(IO, cfg, noteOut);
-        STORE.quota = QUOTA;
+        /* NULL ON THE RAMDISK, BECAUSE `navigator.storage.estimate()` IS A FIGURE ABOUT A DEVICE
+         * THE SESSION IS NOT ON. `statfs` turns this into `blocks = quota.quota` and
+         * `bfree = quota - usage`, so passing the origin's OPFS quota here would tell `df` that a
+         * volume living in this tab's heap has the whole origin's allowance free — and a reader
+         * about to copy a file larger than the heap would be told it fits. There is no honest
+         * number to substitute: a ramdisk's ceiling is however much the tab can allocate, which is
+         * not a quantity any API publishes, so the answer is UNKNOWN and not a guess. `statfs`
+         * already has that shape — its `|| { usage: counted.bytes, quota: 0 }` fallback — and
+         * `src/bin/df.mjs` already draws a zero-block volume as `-` rather than 0% full, with its
+         * own comment saying why. Constraint 361. */
+        STORE.quota = ramMode ? null : QUOTA;
         installStore(STORE);
         mountReport = await STORE.mount();
       } else {

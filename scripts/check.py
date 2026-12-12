@@ -9602,9 +9602,9 @@ CONTROLS: Dict[str, NegativeControl] = {
             Outcome.FAIL,
             why="a required capability's absence must turn the page's verdict to 'fail'",
             failed=_PATCHED_REQUIRED_FAILS,
-            # The other 26, derived. "OPFS cell" is the one the comment above is about and it is
-            # in here: the row must be PAINTED as missing, in a colour that differs from a
-            # present row's. Measured under the control: exactly these 4 red.
+            # The other 26, derived. "OffscreenCanvas cell" is the one the comment above is
+            # about and it is in here: the row must be PAINTED as missing, in a colour that
+            # differs from a present row's. Measured under the control: exactly these 4 red.
             held=held_rest(BOOT_LABELS, _PATCHED_REQUIRED_FAILS),
         )},
     ),
