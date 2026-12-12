@@ -485,6 +485,16 @@ than scanning a window for any mention, and refusing a vote from a name that is 
 `files`, `detail`, `home`, `under` all match everywhere in a 20,000-line file — gave 3 flagged and
 0 false positives. The honest version of this gate is much narrower than the obvious one.
 
+**A checker that has only ever been run in its fast form has not been checked.** The gate above was
+written per-line, then batched to bring it from 13.8 s to about 8 s. Git porcelain repeats a
+commit's header only on its FIRST line, so a second line from the same commit carries a sha and no
+`author-time`; parsing them together dropped **19 of 35** anchors and the run still printed `ok`.
+A missing subject indistinguishable from a correct one, in the gate written to catch that, in the
+commit that added this rule. What found it was the DISAGREEMENT between the batched count and the
+unbatched one — neither method alone, and no mutant. So an optimisation of a checker MUST be
+cross-checked against the form it replaces, and the slow form MUST be kept runnable for that
+purpose.
+
 `scripts/check.py` is the one gate that never had the defect, because `audit()` refuses a control
 that does not name its subset. The rule is not that six files were careless. It is that the
 discipline existed in the repository and every gate written outside it lacked it.
@@ -502,7 +512,8 @@ an error path, and nothing else.
 **Stale when:** the standalone checkers under `scripts/` share the suite's declared-subset
 machinery — an `Expect(failed=..)`-equivalent their proofs are audited against — so a mutant
 cannot be scored against a clause it is not about, a control cannot pass with its subject
-absent, and corpus membership is derived rather than listed.
+absent, and corpus membership is derived rather than listed, and every
+optimised checker is cross-checked against the slow form it replaced.
 
 **Added:** 2026-12-12.
 
