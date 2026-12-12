@@ -57,7 +57,7 @@ Counts of checks, controls and expectations are NOT written here — they go sta
 | M25 | The desktop IS a folder, visualized | — | — | **done** — the arithmetic landed AND the deletion did; from the owner's question *"shouldnt the desktop be essentialyl jsut another folder that is visualized?"*. 33 expectations over 3 driven proofs in an 8.57 s run, all green, **3 driven gestures asserted to an EXACT count**, 3 controls each moving its own named subset (7/26, 10/23, 1/32), 37 clauses under node for the arranged grid and **a two-grid survey taken BEFORE any source file was touched** that found the copies had diverged on FOUR axes nobody could see from either file — fill order (the desktop fills DOWN a column, which is `FLOW_COLUMNS`' order and not any icon view's), pitch (86×88 pad 8 against medium's 98×86 pad 6, and `cellHOf` cannot reach the 82 it needs), what a point map OWES (the quantizer answered 19,947 of 19,947 points; the hit test refused 4,061 of them, **by design, so that pair is not a duplication**), and overflow (item 128 at x = 1384 inside an `overflow: hidden` view, off screen and unclickable, where a folder scrolls it). The grid's one definition is now `FILES_METRICS`, with an ARRANGED mode **keyed by NAME and holding a CELL** — two requirements, not one (constraint 322). **THE PAGE-SIDE `IconView` IS DELETED FROM `src/wm/`**, and the three greps this row used to fail on now read the other way: `grep -rl iconview src/` names NOTHING, `grep -ci wrole_desktop src/bin/files.mjs` → 7, `grep -c setRole` → 2. `git show 21ccf39:bench/m25-grid/iconview.mjs` is 697 lines of FROZEN EVIDENCE imported by two bench probes and by nothing under `src/` — a survey whose subject is deleted cannot be re-run, which is `bench/m21-bin/sidecar.mjs`'s precedent. **The winhost half is DONE**: `#surface` now retires `entry.icons` and `#role` leaves a live surface alone, measured end to end in `bench/m25-role/` (25 of 26), where the pre-edit tree showed `renderers=2` one way round and a destroyed canvas the kernel still reported a surface for the other — so it was two edits and not the either/or §What is owed offered, and `files` must SURFACE FIRST because only that order ever receives a client box. The Firefox gate is **3 of 7 with FOUR `KNOWN_RED`, each carrying the address of what owes it**. Constraints **320**–**323**, **D43**, and D39 narrowed a fifth time with its taskbar half untouched; no syscall added, so `NSYS` stays **63** |
 | — | Icons and fonts, redrawn | 4 | 0.25 | ✅ done — 11 icons as vectors with a coverage self-test, **now CALLED at module load**; the font stack is M11's, referenced and never served. **The new surfaces' CONTRAST is structural, not sampled** — see M14 §What is not done |
 | | **Option A total** | **77.5** | **13.5** | **the window half is complete and so is the file manager's plan — M15a through M23 are all ✅. WHAT REMAINS IS NAMED AND NOT A REMAINDER: `docs/PRD-SHELL.md` R29's navigation pane and splitter, R30's column resize / auto-fit / persisted widths, R32's live update (which needs A13 or a directory-fd `poll` that parks), and the Bin's Empty verb (R15). Est/Actual above are the columns as the schedule was written and are NOT re-derived here** |
-| M32 | `xray`: the teaching, traceability and observability arm, as a PROCESS | — | 1 | **done** — 39 expectations over 4 proofs in a real browser, all green, 2 controls each moving its own named subset (2 / 37, 1 / 38), 32 clauses under plain node against the REAL `TraceRing` and `renderTrace`, and 6 gesture clauses with real keys. **A PROGRAM AND NOT A PAGE, which is `docs/LEARNING-MODE.md` §1's own argument taken one step further**: that file claims these views PROVE the boundary because each is an ordinary userland process using the same syscalls as any app — and then specifies 35 web pages, which cannot be evidence for it, because a page is not a process. `xray` reads `/dev/trace` and `/proc` with `open`/`read`/`close` and holds no privilege. **FOUR MEASUREMENTS CHANGED THE DESIGN BEFORE A LINE OF IT WAS WRITTEN** (`bench/m32-xray/probe.mjs`): the view is a WINDOW of 256 records out of 524,288 (0.049%); the rendered row omits `callid`, so the join is `(pid, nr)` and the limit is DECLARED; an orphan exit gets NO duration and the naive reading invents **0.0 µs**, which reads as an instantaneous call; and there are TWO losses — the ring's `dropped` and the reader's own gap, which `dropped` cannot see — so both are drawn, always. **THE LESSONS ARE FILES AND THE SYSCALL MAP IS DERIVED FROM THEM**: 12 files under `/usr/lessons`, claiming all **65** syscalls each exactly once, with `verdict:` (about the system) and `honesty:` (about the view) as two separate axes — and the two `absent` lessons are the most valuable in the corpus. **THE OBSERVER IS IN ITS OWN WINDOW**, measured at 93 of 130 calls, and `f` hides them without giving the window back. It also found and fixed a latent defect in `check_m19a`: a count read off a list `bench/m19a-seed/program.mjs` truncates at 8 |
+| M32 | `xray`: the teaching arm as a PROCESS — a frozen snapshot stepped record by record; `top` renamed to `top` | — | 1.5 | **done** — 58 expectations over 6 proofs in a real browser, all green, 2 controls each moving its own named subset (4 / 48, 1 / 51), 40 clauses under plain node against the REAL `TraceRing` and `renderTrace`, 15 gesture clauses with real keys including a TIMELINE SCRUB, a layout pass over `Surface.runs` in BOTH views with its own served-bytes control, and 52 of 52 in Firefox at dpr 1. **A PROGRAM AND NOT A PAGE, which is `docs/LEARNING-MODE.md` §1's own argument taken one step further**: that file claims these views PROVE the boundary because each is an ordinary userland process using the same syscalls as any app — and then specifies 35 web pages, which cannot be evidence for it, because a page is not a process. `xray` reads `/dev/trace` and `/proc` with `open`/`read`/`close` and holds no privilege. **AND IT IS A SNAPSHOT AND NOT A TAIL**, which is the owner's second ask and also the better design: `top` is the live view and already exists, so a second one was the duplicated half. **A STEP IS ONE RECORD** — the kernel writes two per syscall, so the trace is a log of state transitions and `stateAt` replays it to reconstruct what every process is INSIDE at a given step, which a one-row-per-call view cannot show. Stepping costs **0** syscalls and the figure is published; the snapshot is paid for once, measured at 39 calls, with the trace read FIRST so the `/proc` walk is not in the window it annotates. **FOUR MEASUREMENTS CHANGED THE DESIGN BEFORE A LINE OF IT WAS WRITTEN** (`bench/m32-xray/probe.mjs`): the view is a WINDOW of 256 records out of 524,288 (0.049%); the rendered row omits `callid`, so the join is `(pid, nr)` and the limit is DECLARED; an orphan exit gets NO duration and the naive reading invents **0.0 µs**, which reads as an instantaneous call; and there are TWO losses — the ring's `dropped` and the reader's own gap, which `dropped` cannot see — so both are drawn — and drawn only when there is a loss to report, because a permanent `0` is a figure a reader stops seeing. **THE LESSONS ARE FILES AND THE SYSCALL MAP IS DERIVED FROM THEM**: 12 files under `/usr/lessons`, claiming all **65** syscalls each exactly once, with `verdict:` (about the system) and `honesty:` (about the view) as two separate axes — and the two `absent` lessons are the most valuable in the corpus. **THE OBSERVER IS IN ITS OWN SNAPSHOT**, measured at 109 of 256 records. It also found and fixed a latent defect in `check_m19a` (a count read off a list truncated at 8), and recorded two defects in code it does not own: `DLT_ELLIPSIS` is specified and unimplemented (355) and a result row has fourteen field names a program may not use (356) |
 | D0 | RV32I interpreter + one real binary | 6 | | ⬜ D |
 | D1 | Sv32 MMU: page tables, TLB, faults | 3 | | ⬜ D |
 | D2 | Traps, timer, real preemption | 2 | | ⬜ D |
@@ -2310,7 +2310,7 @@ dash now, at one `lstat` per row, and the height is capped with the remainder st
 
 Windows 7's has one. **This system has no scheduler**: a process is a Worker, the browser decides when
 it runs, and nothing here is told how long it ran for. A "% CPU" column would be a number invented in
-`src/bin/taskmgr.mjs`, and a plausible invented number is worse than an absent one — the same
+`src/bin/top.mjs`, and a plausible invented number is worse than an absent one — the same
 argument M11 used for drawing a caption button DISABLED rather than live.
 
 So the columns are what the kernel measures, under names that say what they are. `Slot.serviceMs` is
@@ -2336,13 +2336,13 @@ broke nothing. The gate said so rather than passing.
 
 ### One bug the M16 audit found in this milestone's own code
 
-**`taskmgr` tested the pointer flag against the Y coordinate.** `src/bin/taskmgr.mjs` read
+**`top` tested the pointer flag against the Y coordinate.** `src/bin/top.mjs` read
 `ev.b & WPTR_DOWN`, and `ev.b` is the pointer's y — DOWN/UP/MOVE travel in `mods`, which
 `src/bin/files.mjs` and `src/bin/paint.mjs` both get right; this was the one copy that did not. The
 effect was periodic in y: bit 0x10 of the row's own centre, so clicking a row worked in alternating
 16-pixel bands and the rows between them were dead.
 
-**It shipped because the gate clicked no row.** `bench/m14-shell/taskmgr.py` asserted the table was
+**It shipped because the gate clicked no row.** `bench/m14-shell/top.py` asserted the table was
 drawn, that the rows were `/proc`'s, and that kernel time rose — and never pressed one. It clicks five
 rows now and asserts the selection followed, read out of the PIXELS the program drew rather than out
 of a state channel it does not have. Five heights and not one, because the failure was periodic: at
@@ -2487,7 +2487,7 @@ by the extent clause.
 | `no-surface-fill` | 6 | 36 | the canvas loses its own CSS box, at both ratios. The unit, the row count, the pixel extent, `/proc`, the menu and the selection all hold — the surface still follows the frame, and what goes is the box it is presented in |
 | `frozen-surface` | 10 | 32 | `files` and `imgview` ignore `WEV_CLIENT` through their own `--no-resurface` flag: the pre-M16 programs exactly. The extent holds, because the fill is the renderer's |
 | `css-px-surface` | 2 | 40 | THE UNIT ERROR: one clause red at dpr 2 and the whole page green at dpr 1 |
-| `ev-b-pointer` | 3 | 39 | `taskmgr` reads the pointer's Y as a flag word again. At dpr 2 four of the five presses have bit 4 clear and are dropped; at dpr 1 two of five are |
+| `ev-b-pointer` | 3 | 39 | `top` reads the pointer's Y as a flag word again. At dpr 2 four of the five presses have bit 4 clear and are dropped; at dpr 1 two of five are |
 
 ### Two controls could not break the thing they were named for, and both were found by running them
 
@@ -2531,7 +2531,7 @@ it will show.
 ## M17 — the wheel, the clip, and a list that scrolls · done
 
 A surfaced window receives `WEV_WHEEL`, a display list can bound what a row may paint with `DL_CLIP`,
-and `files` and `taskmgr` scroll instead of capping — so **constraint 294 is amended in the same
+and `files` and `top` scroll instead of capping — so **constraint 294 is amended in the same
 change**, which is the deliverable this row owed beyond code. The wall-clock figure is not recorded:
 this row was written as ten parallel slices in one session.
 
@@ -2567,7 +2567,7 @@ pixel from one that broke the clamp.
 
 | | proof | what it asserts |
 | --- | --- | --- |
-| 1 | the clip, as a display list | `files` sends exactly ONE `DL_CLIP` and no reset; `taskmgr` sends a setter and then a `DLC_RESET` before its footer; and the renderer COUNTED them, read back as `surface.clips` / `surface.clipResets`. Two shapes, because a batch with one viewport and a batch with two are different arithmetic |
+| 1 | the clip, as a display list | `files` sends exactly ONE `DL_CLIP` and no reset; `top` sends a setter and then a `DLC_RESET` before its footer; and the renderer COUNTED them, read back as `surface.clips` / `surface.clipResets`. Two shapes, because a batch with one viewport and a batch with two are different arithmetic |
 | 2 | the list scrolls, the header survives it, and it clamps | a 40-entry directory in `/tmp/m17` built by two ordinary programs, in a frame placed at 460×260. Five stages of real `wheel` events: down 3 × 60 CSS px, then single-CSS-px nudges until a row OVERHANGS the header, then 20 notches past the end, 30 past the top, then 3 × 60 again — and the offset lands within **1 CSS px** of 180. The top row changed, both clamps counted, and the header pixel reads the batch's own `DL_CLEAR` colour where the overhanging fill asked for a different one |
 | 3 | coalescing, over a queue nobody is draining | 300 notches — more than `WIN_EVENT_CAP`'s 256 — into `files --no-drain 28000`, which holds its event loop after the window is painted and before the first `win_read`. `queued` rose by **1**, `coalesced` by **299**, `dropped` by **0**, `grep` over `/proc/<pid>/win/<winid>` publishes the same three numbers, the program drained ONE summed record, and the offset it reached equals the FULL summed delta |
 
@@ -2674,7 +2674,7 @@ so adding a query-string read here turns that clause red by design. **Changing t
 derivation point needs the parser repointed; changing its CONTENTS needs nothing.**
 
 **The negative control.** `--negative launcher-stale` — re-runnable, and it edits no source file. It
-copies the repository to a tmpdir (`repo_fixture`, new here) and adds `taskmgr` to `HIDDEN_FROM_MENU`
+copies the repository to a tmpdir (`repo_fixture`, new here) and adds `top` to `HIDDEN_FROM_MENU`
 in the SERVED copy of `src/bin/desktop.mjs`, so a program that is in `/usr/bin` and in
 `OPENS_OWN_WINDOW` has no row in the start menu. It takes a served-bytes fixture rather than a query
 parameter because the product reads no control parameter, and giving it one would be giving it a proof
@@ -3662,7 +3662,43 @@ than asserted.
 
 ---
 
-## M32 — `xray`: THE TEACHING ARM IS A PROCESS · done · 1 day
+## M32 — `xray`: THE TEACHING ARM IS A PROCESS, AND IT IS A SNAPSHOT YOU STEP THROUGH · done · 1 day
+
+**THE SECOND ASK REPLACED THE FIRST DESIGN, AND `top` IS WHY.** The window shipped as a live tail
+that refreshed every second, and the owner's correction was *"i want xray to be human readable. we
+should provide a snapshot view where i can look through what's going on step by step. then i should
+be able to go into a given process and see what is running in it at any given step. doesn't need to
+be live tracking like top/top."* In the same breath **`top` was renamed to `top`** — the
+Linux name for the thing that does live sampling — and once that program has the name, a second
+live view is the duplicated half. What a trace affords that a sampler cannot is HISTORY, and history
+wants a cursor.
+
+**A STEP IS ONE RECORD, AND THAT DECISION IS WHAT MAKES THE THIRD SENTENCE ANSWERABLE.** The kernel
+writes two records per syscall, so the trace is a log of state transitions rather than a list of
+events — and replaying records 0..i RECONSTRUCTS, for every process, whether it is *inside* a call
+at step i and which one. `stateAt` is that replay. A pair would have hidden exactly the state worth
+seeing: between an enter and its exit a process is PARKED, and `read` entered at step 86 and still
+open at 91 is five steps of a process waiting, which a one-row-per-call view draws as one line.
+
+**AND FREEZING REMOVED A WHOLE CLASS OF DEFECT RATHER THAN ONLY ANSWERING A PREFERENCE.** The live
+version fought itself, measured: a trace window moves on its own, so a selected call lapsed out of it
+about once a second on a busy desktop and the selection jumped to the newest — which also reset the
+lesson a reader was half way through. A frozen snapshot is an index into an array that cannot slide.
+**It also removes the observer effect from BROWSING**: `stepCalls` is **0** and is published as a
+figure, because every step is arithmetic over bytes already in hand. The snapshot is paid for once —
+measured at 39 calls — and the trace is read FIRST so the `/proc` walk that follows is not in the
+window it annotates.
+
+**HUMAN READABLE IS A CLAUSE AND NOT A TASTE.** The version this replaced drew `SEQ PID NR NAME KIND
+R0 EXTRA T` — the record's layout rather than a reading of it. A row is now a sentence:
+`calls read(fd 7)` … `read returns 64` in 14.0 µs, `open returns EROFS`. An argument is named ONLY
+where the ABI fixes its meaning, and `ARG0_IS` omits the rest rather than guessing — `open`'s first
+argument is a pointer into the shared buffer, so printing `open(99999)` would be a number with no
+referent dressed as an argument, which is the defect `top` refuses a CPU column for.
+
+Measured on the proof page: **256 records, 129 enters, 109 of them this program's own (43%), 3
+processes, cursor at step 255, the step's process inside `open`, snapshot 39 calls, stepping 0.**
+
 
 From the owner's ask: *"implement the teaching/traceability/observability arm of web-os. make sure
 it is something that is accessible by the operating system itself. in my eyes it should be an
@@ -3744,21 +3780,38 @@ the program after the ring was written. That is the lesson, not a shortcoming �
 one clause a page-side view could never satisfy, since a page's reads are not syscalls and would
 appear in no ring.
 
-**Proof.** `scripts/check.py --only m32` — **39 expectations over 4 proofs in 3.1 s, all green**.
-`--prove-failure` inverts all 39 and every one fires. It asks for **no driven gesture**
+**Proof.** `scripts/check.py --only m32` — **53 expectations over 6 proofs in 2.8 s, all green**.
+`--prove-failure` inverts all 53 and every one fires. Two of the six proofs are the redesign's:
+`steps` asserts that a step is a record, that the cursor opens on the newest one and that the rows
+are SENTENCES (the clause the numeric-column version would fail), and `processes` asserts that the
+pane names the step it describes, lists the processes the trace had seen by then and offers the
+drill-down. It asks for **no driven gesture**
 (`www/m19a.html`'s shape): every clause is about what the program read and what the renderer drew on
 its own. **Two phases**, because an account arrives on a process's DEATH and `reapPid` takes its
 window with it (`www/m23.html`'s measured shape) — phase 1 runs `xray -c 1200` to completion and
 reads its result row, phase 2 leaves one running and reads `Surface.runs`, the renderer's own record
 of what it put on the canvas.
 
-`node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-xray/probe.mjs` — **32 clauses**,
-the arithmetic and the corpus audit, no browser.
-`python3 bench/m32-xray/drive.py --gestures` — **6 clauses with real keys** on a live window: a
-press selects, `]` and `[` step the corpus, `f` flips the program's own legend.
+`node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-xray/probe.mjs` — **40 clauses**,
+the arithmetic and the corpus audit, no browser. Eight of them are the redesign's two algorithms:
+`stateAt` is scored against a fixture whose answer is known by construction — including **two
+processes inside a call at one step**, the state a pair hides — and `sentenceFor` is scored on the
+three things that make a row readable: an errno by name, an argument named where its meaning is
+fixed, and **nothing said where it is not**.
+`python3 bench/m32-xray/drive.py --gestures` — **11 clauses with real keys**, and they drive the
+feature rather than its edges: Left walks one record back and Right returns (two clauses, because a
+key that moved in one direction only would satisfy one), Home and End reach the ends, **Enter goes
+INTO a process** — measured, the title became `desktop.mjs(1) — step 4 of 256` — and Escape comes
+back out. `scripts/cdp.py` gained `Home` and `End` rows to drive it, which is the same shape as the
+`F1`-`F12` rows `scripts/bidi.py` gained for M20.
+A LAYOUT PASS runs on every invocation and is not behind a flag: it reads every run out of
+`Surface.runs` and asks whether two share a baseline and overlap, or leave the surface. It caught
+the redesign's own first defect immediately — the lesson prose was wrapped at one type size and
+drawn one point larger, so every line ran about 10% long and off the edge
+(`x=[16,1634] outside [0,1536]`).
 
 **THE SECOND ENGINE, AND IT IS THE PAGE'S OWN CLAUSES RATHER THAN A SECOND OPINION.**
-`python3 bench/m32-xray/firefox-xray.py` — **33 of 33 in Firefox 156 at dpr 1**, with the bare URL
+`python3 bench/m32-xray/firefox-xray.py` — **47 of 47 in Firefox 156 at dpr 1**, with the bare URL
 reaching `live`, and `--prove-failure` moving exactly the two census clauses there too. The ratio is
 the point: Chrome drives this suite at **dpr 2** and Firefox defaults to **1**, which is precisely
 the shape that cost M11 a blur band placed at a constant offset and M12 an assertion on a dpr-2
@@ -3768,11 +3821,11 @@ window count. The census line comes back byte-identical, and the PROOF 1 clauses
 run stayed green (constraint 301).
 
 **Negative controls.** Each moves exactly its declared subset:
-- `--negative no-census` — **2 of 39**. D7's own control, in its words: *"the dropped-record counter
+- `--negative no-census` — **2 of 53**. D7's own control, in its words: *"the dropped-record counter
   must become non-zero AND BE DISPLAYED — a trace view that silently drops records shows a clean
   picture of a broken system."* The drawn census visibly loses `ring dropped 0 · I missed 0` and
   **everything else holds**: the trace is still read, paired and drawn.
-- `--negative naive-pairing` — **1 of 39**, the narrowest in this check. Scored on `orphansDated`
+- `--negative naive-pairing` — **1 of 53**, the narrowest in this check. Scored on `orphansDated`
   and not `orphanExits`, which is why there are two counters: an orphan EXISTS in both worlds and
   only one of them dates it.
 - `--negative no-isolation` — UNMEASURABLE as declared, with gate N3 reading the page's own
@@ -3835,6 +3888,22 @@ doc-`cat` loop now reads 339 lines into a terminal whose scrollback is capped at
 trimming starts it reads the wrong window and reports a readable doc as unreadable. `src/doc/xray.txt`
 contributed the last 118 lines. A fifth doc file crosses it. It does not fire today.
 
+### `top` IS `top`, AND THE RENAME IS 230 REFERENCES ACROSS 39 FILES
+
+The program is `src/bin/top.mjs` and the mount row is `/usr/bin/top`; `TOP_METRICS` is
+`TOP_METRICS`; the help file is `src/doc/top.txt` and the bench driver `bench/m14-shell/top.py`.
+The four old paths are not written here as paths, because `scripts/check_links.py` resolves every
+one it finds and a milestone that cited its own deleted filenames would fail that gate — which it
+did, and the three it named are why this sentence is phrased this way. **The WINDOW is still titled "Task Manager"**, which is this project's dual
+identity rather than a missed reference: a Windows 7 surface over a Linux-shaped runtime, so the
+binary in `/usr/bin` takes the Unix name and the frame keeps the one a reader of that desktop
+expects. One line reverses it if that reads wrong.
+
+**THE COMMITTED RESULT JSONs WERE DELIBERATELY NOT REWRITTEN.** `bench/m19a-seed/results-*.json`,
+`bench/m22-pins/results-*.json` and `bench/m31-fhs/tree-headless.json` are RECORDED MEASUREMENTS —
+what the tree was when the number was taken — and editing them to match a later rename would be
+forging evidence. They say `top` and they are right to.
+
 ### What this change found in code it did not own
 
 - **A latent silent-pass in `check_m19a`.** Its clause read `verify.dirsMissing.length` as a COUNT,
@@ -3852,9 +3921,78 @@ contributed the last 118 lines. A fifth doc file crosses it. It does not fire to
 - **A result row's `win` and `fd` are not a program's to name**, and a process spawned with no fd
   map gets **fd 0** for its window. A clause reading `fd > 0` was red on a healthy program.
 
+### The third and fourth asks, and the harness defect the second of them exposed
+
+**THE OWNER ASKED FOR THREE THINGS AND EACH ONE WAS A DESIGN QUESTION RATHER THAN A LABEL.**
+*"'what happened' should be renamed to operation. i should also be able to scroll through all the
+steps, including the ones since opening xray. we should have a timeline bar that let's us scrub
+through time."*
+
+1. **`WHAT HAPPENED` -> `OPERATION`.** The column header and the man page, and `src/doc/xray.txt` is
+   where the sentence grammar is documented.
+2. **THE HISTORY GROWS AND THE VIEW STAYS FROZEN, WHICH IS NOT A CONTRADICTION BUT IT HAD TO BE
+   BUILT AS ONE.** `/dev/trace` renders only the newest 256 records, so a program that read once
+   could never show the step a reader was on a minute ago — the records are *gone from the
+   rendering*, not from the ring. So capture continues on a **500 ms** timer and APPENDS records
+   whose `seq` is new, up to `HISTORY_MAX` = **20,000** (3.8% of the ring against one reading's
+   0.049%); what is trimmed off the old end is counted in `trimmed` and drawn as a THIRD loss,
+   because it is this program's loss and neither the ring's nor the sampler's. **Browsing is
+   untouched by an append**: the cursor, the scroll, the mark, the drill-down and the pinned lesson
+   are all a reader's, `openedAtStep` is published so a clause can assert the cursor did not move,
+   and `stepCalls` is still **0**.
+3. **THE TIMELINE IS AN INVERSE PAIR, AND ONE DIRECTION IS EXACT ONLY WHILE THE STEPS FIT THE
+   TRACK.** `xOfStep`/`stepAtX` are declared partners, the same pairing `cellBox`/`cellAtPoint` and
+   `columnBoxes`/`columnAt` make. Measured: `x -> step -> x` is stable for **every** pixel of the
+   track (467/467 at 500 records, 987/987 at 20,000), and `step -> x -> step` is exact only while
+   there are no more steps than pixels (50/50 at n=50; **987 of 20,000** at n=20,000). That is
+   stated on the metric rather than discovered by a caller: a scrub is a pixel asking for a step and
+   is always honest; a step asking for its pixel quantizes, which is what a 20,000-record history on
+   a 987 px track means.
+
+**THE FOURTH ASK SPLIT THE WINDOW INTO AN INSTRUMENT AND A TUTORIAL.** *"the top blurb of 'x of x
+records are mine...' should be removed, the info blurb at the bottom should be separated. perhaps we
+can have a `--learn` view of xray that provides descriptions of things."* So `--learn` carries the
+lesson band AND the observer census, and the plain view carries the timeline, the steps, the
+processes and the anatomy line. The division is not cosmetic: the census and the lesson are both
+claims about THE OBSERVER AND THE TEACHING, while everything else is a reading of the system under
+observation. **The integrity half was NOT deleted with the blurb** — a loss draws `RECORDS LOST` in
+warm orange in every view, and is silent when nothing was lost, which is a better reading of D7's
+rule than a permanent `dropped 0` a reader learns to stop seeing. The loss SEMANTICS stay scored
+where they can be produced on demand (`bench/m32-xray/probe.mjs`: 256 records missed while the
+ring's `dropped` reads 0).
+
+**AND THE LAYOUT PASS WAS SCORING A WINDOW THAT DOES NOT DRAW THE BAND IT WAS WRITTEN FOR.** That
+pass exists because a critic found two runs on one baseline in the lesson band, and it navigated to
+the BARE URL — which, correctly, does not pass `--learn`. So after the split it read a view with no
+lesson in it, and **`--control overlap` patched a line nothing rendered and reported PROVING
+NOTHING**: the control caught a defect in the harness rather than in the program. It reads BOTH
+views now, keyed by `(view, baseline)` so a run in one can never be compared against a run in the
+other, and the plain view is kept because its key line is a different string. Two further things
+fell out of fixing the patch, and both are the rig-honesty rule arriving twice: a patch naming
+`right` — the step list's anchor, which is `listRight` — threw at module evaluation and the page
+never reached a terminal state *at all*; and a patch spelling `DLT_ELLIPSIS` threw for the same
+reason, because the program stopped importing a flag the renderer never read (355). The control
+serves the GEOMETRY alone, left-anchored on the verdict's own baseline, which overlaps by ~190 px
+for every lesson in the corpus — a right-anchored one cleared the verdict by about nine pixels on
+the current longest citation line and so would have passed by luck.
+
+**TWO STALE CONTROL DECLARATIONS WERE CAUGHT BY THE CONTROLS THEMSELVES, in both engines.**
+`no-census` declared the two loss clauses, which the silence removed; `bench/m32-xray/drive.py`
+reported `BROKEN DECLARATION` and exited 4, and `bench/m32-xray/firefox-xray.py` reported
+`PROVED NOTHING` and exited 4. Neither was found by reading.
+
 **What is owed.**
+- **`src/doc/xray.txt` IS THE LONGEST HELP FILE IN THE OS AND IT SITS AGAINST A BUDGET NOBODY HAD
+  WRITTEN DOWN.** `check_landing`'s *every program's help file is readable at a real prompt, keys
+  and all* reads what the TERMINAL still holds, and `src/wm/terminal.mjs`'s `MAX_LINES` is 400 —
+  of WRAPPED lines, so a 100-column source line costs two. Measured: at **177** source lines the
+  first six key rows had scrolled off and the clause went red naming them; at **161**, four; at
+  **149** it is green. The clause derives 31 rows from this file (every two-column line, not only
+  the `KEYS` block), so a new flag or loss row costs budget too. The proper fix is a pager — `less`
+  does not exist here — and until then the clause is what catches the next addition, which is the
+  right place for it rather than a comment in the file.
 - The render limit: 256 against the 740 that fit, measured and unspent (above).
-- **`taskmgr` and `xray` now hold a third and fourth copy of `UNKNOWN_CELL`**, and `CLAUDE.md`
+- **`top` and `xray` now hold a third and fourth copy of `UNKNOWN_CELL`**, and `CLAUDE.md`
   §Known second copies carries why the move to `src/libos/std.mjs` is blocked.
 - The corpus covers the 65 syscalls and **not** `docs/LEARNING-MODE.md` §8's 35 subjects. Twelve
   lessons is where the syscall table ran out, not where the teaching did.
@@ -4021,12 +4159,12 @@ else produces them.
 
 ---
 
-## `taskmgr` shows RATES and not lifetime totals · done
+## `top` shows RATES and not lifetime totals · done
 
 **The kernel keeps MONOTONIC COUNTERS and the VIEWER subtracts two readings and divides** — `top`'s
 own arithmetic, and the only one available: the kernel cannot know a reader's cadence, `/proc` is
 never cached and constraint 72 keeps the trace ring clock-free (**332**). `makeRates` in
-`src/bin/taskmgr.mjs` is the one rate arithmetic.
+`src/bin/top.mjs` is the one rate arithmetic.
 
 **The divisor is the MEASURED interval and never `REFRESH_MS`** — the loop refreshes when AT LEAST
 that has passed, so the nominal figure over-reports by exactly the slip, four-fold at a 4 s refresh
@@ -4040,7 +4178,7 @@ computed.
 apart kills the wrong process. **The totals are NOT in the table**: they are in `/proc/<pid>/status`,
 because a tenth column is paid for out of `PROG` (**334**).
 
-**The gate.** `bench/m26-rates/probe.mjs` is 20 clauses against the REAL `src/bin/taskmgr.mjs` and
+**The gate.** `bench/m26-rates/probe.mjs` is 20 clauses against the REAL `src/bin/top.mjs` and
 `src/kernel/advance.mjs`'s own table. It prices the grid in CSS px — the pre-rates gap between `STAT`
 and `CALLS` was 0.02 px and is now 4.66 — and REFUSES the tenth column htop's `TIME+`/`CPU%` pair
 would need: 46.4 px paid out of `PROG`, 20 characters of program name instead of 28. **It also found a
@@ -4074,7 +4212,7 @@ what makes `yes | head -1` expressible, and it backs `www/m4.html` PROOF 1 and `
 PROOF 9.
 
 **THE PROBE'S FIRST CLAUSE WAS WRONG AND WOULD HAVE REPORTED EIGHT WORKING PROGRAMS AS BROKEN.**
-It scored on *did a prompt come back*; `desktop`, `editor`, `files`, `imgview`, `paint`, `taskmgr`,
+It scored on *did a prompt come back*; `desktop`, `editor`, `files`, `imgview`, `paint`, `top`,
 `term` and `winopen` open a window and poll, so in the foreground they hold the prompt as long as
 they run, which is what every shell does. In a table a reader was being asked to cut programs
 from, that is the worst available failure. The reading is the PAGE'S OWN LATENCY now — the thing

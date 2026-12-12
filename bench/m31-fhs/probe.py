@@ -172,9 +172,9 @@ EXTRA: dict[str, tuple[tuple[str, str], ...]] = {
         ('Object.freeze({ name: "doc/files.txt", path: "src/doc/files.txt", mode: DATA_MODE }),',
          'Object.freeze({ name: "share/doc/files.txt", path: "src/doc/files.txt",'
          " mode: DATA_MODE }),"),
-        ('Object.freeze({ name: "doc/taskmgr.txt", path: "src/doc/taskmgr.txt",'
+        ('Object.freeze({ name: "doc/top.txt", path: "src/doc/top.txt",'
          " mode: DATA_MODE }),",
-         'Object.freeze({ name: "share/doc/taskmgr.txt", path: "src/doc/taskmgr.txt",'
+         'Object.freeze({ name: "share/doc/top.txt", path: "src/doc/top.txt",'
          " mode: DATA_MODE }),"),
     ),
 }

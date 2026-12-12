@@ -41,11 +41,19 @@ sys.path.insert(0, str(REPO / "scripts"))
 import probe as M26  # noqa: E402
 import bidi  # noqa: E402
 
-#: The two clauses `?no_census=1` must turn, and nothing else. Named one by one for the reason every
+#: The clauses `?no_census=1` must turn, and nothing else. Named one by one for the reason every
 #: control in this project is: a control satisfied by any failure verifies nothing.
+#:
+#: **IT NAMED THE TWO LOSS CLAUSES UNTIL THE CENSUS WENT SILENT ON A RUN THAT LOST NOTHING**, which
+#: is the correct picture rather than a missing figure — so the browser proof asserts the OBSERVER
+#: figures and the ABSENCE of a loss warning, and the loss semantics are scored where a reader can
+#: be driven past its own window on demand (`bench/m32-xray/probe.mjs`). The stale set was caught by
+#: this gate rather than by a reading of it: the run reported PROVED NOTHING and exited 4.
 NO_CENSUS_MOVES = {
-    "census.theCensusNamesTheRingsOwnLoss",
-    "census.theCensusNamesTheReadersOwnLoss",
+    "census.theCensusIsDrawn",
+    "census.theCensusNamesTheObserversShare",
+    "census.theCensusNamesTheObserversCost",
+    "census.theCensusSaysSteppingIsFree",
 }
 
 STATE = """JSON.stringify((() => {

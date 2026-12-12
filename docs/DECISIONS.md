@@ -1378,7 +1378,7 @@ already built on.
 **(a) `clock_gettime` for one definition — rejected, and it is the argument inverted.** A syscall
 would be a second way to ask a question a process can already answer, more slowly, **with the first
 way still present**. Removing the first way means putting `Date` and `performance` into `TARGETS`,
-which breaks `utimesNow` and every ceiling loop in `taskmgr`, `files`, `desktop`, `term`, `imgview`
+which breaks `utimesNow` and every ceiling loop in `top`, `files`, `desktop`, `term`, `imgview`
 and `winopen`. So the call CREATES a second renderer of one fact rather than removing one.
 
 **There is also no kernel clock for a process's clock to disagree with.** Constraint 72 is a COST
@@ -1502,4 +1502,4 @@ what a page can be evidence for rather than on a number. MEASURED for everything
 on: `bench/m32-xray/probe.mjs` (32 clauses) took the window's size, the pairing across a wrap, the
 orphan's invented `0 µs`, and the gap `dropped` cannot see, all before the program was written;
 `scripts/check.py --only m32` is 39 expectations in a real browser with two controls each moving its
-own declared subset. Constraints **346**, **347** and **348**.
+own declared subset. Constraints **352**, **353** and **354**.

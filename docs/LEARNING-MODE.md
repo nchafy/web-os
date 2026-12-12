@@ -33,7 +33,7 @@ Scoped as **option D** in `../PLAN.md`. It follows the spine and must not preced
 > `../MILESTONES.md` §M32 carries that as owed, along with the absence of a Firefox gate.
 >
 > **§9's "`top`, `strace` as real programs — 2 d — into M5" is the line this delivers**, late and
-> larger: `src/bin/taskmgr.mjs` is the `top` half (M15) and `src/bin/xray.mjs` is the `strace` half
+> larger: `src/bin/top.mjs` is the `top` half (M15) and `src/bin/xray.mjs` is the `strace` half
 > plus the lessons. The `/dev/trace` ring folded into M3 as §9 prescribed and has been there since.
 >
 > **Three of §3's figures were re-measured against the renderer rather than the ring**, and one of

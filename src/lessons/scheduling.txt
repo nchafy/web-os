@@ -5,7 +5,7 @@ calls:	clock_nanosleep,sched_yield
 reads:	/proc/<pid>/status
 constraints:	16,18
 ostep:	ch.7-ch.9 Scheduling
-try:	taskmgr
+try:	top
 check:	scripts/check.py --only m32
 
 There is no scheduler here, and this page is the essay on what that costs rather than a view of a

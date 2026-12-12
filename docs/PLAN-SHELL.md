@@ -33,9 +33,9 @@ once."
    (`src/wm/winhost.mjs:507-508`), then `entry.surface = new Surface({...})` at `:520`.
 3. **The programs are five files and one shared branch, not a design.**
    `grep -n "WEV_RESIZE || ev.type === WEV_FOCUS" src/bin/*.mjs` returns five hits —
-   `desktop.mjs:361`, `files.mjs:439`, `editor.mjs:210`, `imgview.mjs:314`, `taskmgr.mjs:349`.
+   `desktop.mjs:361`, `files.mjs:439`, `editor.mjs:210`, `imgview.mjs:314`, `top.mjs:349`.
    **Three of the five are a bare `continue` and two are not**, and the distinction does not change
-   the conclusion: `taskmgr:349` repaints at the size it already had, and `paint` — which that grep
+   the conclusion: `top:349` repaints at the size it already had, and `paint` — which that grep
    does **not** reach — has its own branch at `src/bin/paint.mjs:215` that counts the event and
    discards it, with a comment stating the discard is deliberate. So the shared branch is
    `files`/`editor`/`desktop` and two programs need their own edit. Five files either way.
@@ -77,7 +77,7 @@ a program obeys.
 **M15 shipped with zero registered checks and no floor.** `grep -ci m15 scripts/check.py` → 0, and
 `scripts/check_floors.json` holds `"m13": 38` and `"m14": 57` and no `m15` key. `audit()` has no rule
 demanding that a milestone **have** a check (`scripts/check.py:1014-1201`), which is how that
-happened. Every milestone below lands on top of `src/bin/files.mjs` and `src/bin/taskmgr.mjs` —
+happened. Every milestone below lands on top of `src/bin/files.mjs` and `src/bin/top.mjs` —
 1,000-odd lines with no registered assertion over them. The gate is half a day and it MUST land
 first, because without the `audit()` rule the registration does not prevent the next recurrence.
 
@@ -150,12 +150,12 @@ row shrinks to the `audit()` rule plus a declared reason, and the bench stays th
 **ABI.** `WEV_CLIENT: 13`, `WEV_MAX: 13`, `clientBoxAt(ev)`. Additive; no record widens. `a` and `b`
 are the client **content** box in **device pixels**, `c` is the dpr in 16.16 fixed point.
 
-**Programs.** All five surfaced programs: `files`, `editor`, `imgview`, `paint`, `taskmgr`, through
-one shared helper in `src/libos/std.mjs`. **`paint` and `taskmgr` each have their own existing
-branch** (`src/bin/paint.mjs:215`, `src/bin/taskmgr.mjs:349`) rather than the shared
+**Programs.** All five surfaced programs: `files`, `editor`, `imgview`, `paint`, `top`, through
+one shared helper in `src/libos/std.mjs`. **`paint` and `top` each have their own existing
+branch** (`src/bin/paint.mjs:215`, `src/bin/top.mjs:349`) rather than the shared
 `WEV_RESIZE || WEV_FOCUS` discard, so each takes its own edit. Plus R10's **registration** — the
-code fix landed in `de8a68a` and `src/bin/taskmgr.mjs:341` already reads `ev.mods`; what is owed is
-the check, since `grep -n taskmgr scripts/check.py` is empty and `bench/m14-shell/taskmgr.py` is a
+code fix landed in `de8a68a` and `src/bin/top.mjs:341` already reads `ev.mods`; what is owed is
+the check, since `grep -n top scripts/check.py` is empty and `bench/m14-shell/top.py` is a
 bench the suite does not run.
 
 **Deliverable beyond code.** None of this amends a constraint. It does add **M16's extent contract** (§4.4), which is a PROPOSAL and carries no decision
@@ -182,10 +182,10 @@ Equal geometry over a frozen backing store is the bug, and only (c) separates th
 at the wrong dpr is the unit bug, and only (b) separates that.
 A fifth clause reads `/proc/<pid>/win/<winid>`'s new `client:` and `dpr:` lines **mid-drag**, with
 the pointer released outside the frame — the Firefox-capture case (constraint 175). A sixth asserts
-`defaultPrevented` on a right-click inside a surface. A seventh drives `taskmgr`'s row selection at
+`defaultPrevented` on a right-click inside a surface. A seventh drives `top`'s row selection at
 five heights including a y whose `0x10` bit is **clear**, which is the exact input the
 pre-`de8a68a` code dropped; five and not one because the old failure was periodic in y, so one row
-would have passed by luck — the cases are `bench/m14-shell/taskmgr.py`'s and this clause registers
+would have passed by luck — the cases are `bench/m14-shell/top.py`'s and this clause registers
 them.
 
 **Negative controls.** Four, because the defect has four independent causes and a control satisfied
@@ -197,7 +197,7 @@ by any of them would verify none. Each is a declared flag, re-runnable, not a so
   today's behaviour: (b) MUST fail at dpr 2 and MUST **hold** at dpr 1, which is the clause that
   proves the suite can see a unit error at all.
 - `report-on-release` restores the release-only `win-geom`: the mid-drag clause MUST fail alone.
-- `ev-b-pointer` restores `taskmgr`'s pre-`de8a68a` `ev.b` test: the selection clause MUST fail
+- `ev-b-pointer` restores `top`'s pre-`de8a68a` `ev.b` test: the selection clause MUST fail
   alone. This is the one control here whose subject is a defect already fixed, which is what makes
   it a genuine negative control rather than a source mutation — it puts committed code back into
   the state a reader hit.
@@ -235,7 +235,7 @@ by every event type (PRD §6): `0x8` is `WMOD_META`, reserved on every type, and
 single-bit — `src/abi.mjs:2145` does that for the three pointer bits and `:2152`/`:2322` for the
 modifiers, **separately**, which is how two sub-tables could overlap at all.
 
-**Programs.** `files` and `taskmgr` gain a scroll offset and a clipped viewport; both currently cap
+**Programs.** `files` and `top` gain a scroll offset and a clipped viewport; both currently cap
 and state the overflow (`src/bin/files.mjs:228`, constraint 294). `files` also gains a declared
 `--no-drain` argv flag that holds its event loop for a stated number of milliseconds — not a
 control, a **fixture**: the lapping clause needs a window that is not being read, and the precedent
@@ -319,7 +319,7 @@ Menu — delivered as `WEV_KEY` with `a == 0` and the keysym in `c`. `WMOD_META:
 
 **Programs.** `files` gains navigation and an activation verb; `src/libos/std.mjs` gains the
 extension → program table moved out of `src/bin/desktop.mjs:76`. `src/bin/desktop.mjs` imports it
-back. `editor` and `taskmgr` inherit arrow keys for free.
+back. `editor` and `top` inherit arrow keys for free.
 
 **Proof.** A driven **double-click** on a directory row: the window re-listed (its row set changed)
 and the title names the child. On a file row: a new pid appeared in `/proc` running the expected
@@ -352,12 +352,12 @@ bit instead — a half-day change, and `grep -rn keyBytesOf src/bin/` is the mea
 >    `pointerdown` listener, so **no double-click reaches any program**, and the proof this row
 >    specifies is 15 of 38 expectations red on the tree as it stands. The ABI and the program are
 >    both correct; one listener is not.
-> 2. **"`editor` and `taskmgr` inherit arrow keys for free" is true of the DELIVERY and false of the
+> 2. **"`editor` and `top` inherit arrow keys for free" is true of the DELIVERY and false of the
 >    behaviour.** Both now receive a keysym record, and neither binds one: `grep -rn keysymOf
 >    src/bin/` names `src/bin/files.mjs` and nothing else. What they inherited is a key they can
 >    read when someone writes the binding, which is M19's to do.
 > 3. **"The arrows belong to the frame" is narrower than it was written.** `src/abi.mjs`'s keysym
->    comment and `src/bin/taskmgr.mjs:578` both say a process never sees an arrow because
+>    comment and `src/bin/top.mjs:578` both say a process never sees an arrow because
 >    `src/wm/window.mjs` binds it. That binding is on the TITLE BAR (`src/wm/window.mjs:286`,
 >    `bar.addEventListener("keydown", …)`), not the frame, so a window whose SURFACE has focus
 >    receives arrows — measured, in Chrome by `www/m18.html` proof 2 and in Firefox by
@@ -387,7 +387,7 @@ coordinate space, which is the backing store, so the table is indexed in the uni
 **Programs.** `files` gains four columns, a header click, an anchor-based selection and a rubber band,
 and pays an `lstat` for **every** row: the call is inside `if (!dir)` today
 (`src/bin/files.mjs:193-195`), so a folder's Date modified needs a call nothing currently pays, and
-the dead `dir ? …` ternary at `:194` goes with it. `taskmgr` gains hover and the same selection
+the dead `dir ? …` ternary at `:194` goes with it. `top` gains hover and the same selection
 rules. `src/wm/icons.mjs`'s `selfTest` is **called** at module load — it is exported and invoked by
 nothing (`:307`), where `src/abi.mjs:2371` and `src/kernel/trace.mjs:166` call theirs.
 
@@ -1182,10 +1182,10 @@ The drag `move` handler gets the same call, for the same reason.
 ```js
 /**
  * A surfaced program's answer to WEV_CLIENT: re-ask for a surface at the new size and report what
- * changed. FIVE PROGRAMS NEED EXACTLY THIS — files, editor, imgview, paint, taskmgr — so a second
+ * changed. FIVE PROGRAMS NEED EXACTLY THIS — files, editor, imgview, paint, top — so a second
  * copy is how two of them come to disagree about whether a repaint is owed. Three of them share
  * one discard branch (`grep -n "WEV_RESIZE || ev.type === WEV_FOCUS" src/bin/*.mjs`); `paint`
- * (src/bin/paint.mjs:215) and `taskmgr` (:349) each have their own, which is why the grep names
+ * (src/bin/paint.mjs:215) and `top` (:349) each have their own, which is why the grep names
  * four of the five and `desktop`.
  *
  * THE EVENT'S w/h ARE ALREADY DEVICE PIXELS, which is the unit `win_surface` takes, so they are
@@ -1270,22 +1270,22 @@ same bench-boot-only hook M3 uses") and `scripts/serve.py --no-isolation`: a shi
 job is to break something, so the control is re-runnable and scored rather than a source mutation
 nobody re-runs.
 
-### 4.9 `src/bin/taskmgr.mjs` — R10 is the REGISTRATION, not the fix
+### 4.9 `src/bin/top.mjs` — R10 is the REGISTRATION, not the fix
 
 **The code fix has landed.** `de8a68a` replaced `if (!(ev.b & WPTR_DOWN)) continue;` with
-`if (!(ev.mods & WPTR_DOWN)) continue;` (`src/bin/taskmgr.mjs:341`) and kept the reason as a comment
+`if (!(ev.mods & WPTR_DOWN)) continue;` (`src/bin/top.mjs:341`) and kept the reason as a comment
 at `:334-340`. `ev.b` is **y** (`src/abi.mjs:402`, `pointerAt` at `:1424`) and `WPTR_DOWN` is `0x10`
-(`:464`); rows are 18 px from y = 40 (`src/bin/taskmgr.mjs:54`), so the old test selected a row only
+(`:464`); rows are 18 px from y = 40 (`src/bin/top.mjs:54`), so the old test selected a row only
 where `y & 0x10` was set — and `t` and `x` kill whatever that landed on (`:270-281`).
 
-**What this row owes is the registered check.** `grep -n taskmgr scripts/check.py` is empty: the
-gate is `bench/m14-shell/taskmgr.py`, which the suite does not run, so the fix rests on a bench and
+**What this row owes is the registered check.** `grep -n top scripts/check.py` is empty: the
+gate is `bench/m14-shell/top.py`, which the suite does not run, so the fix rests on a bench and
 the next regression ships green exactly the way the original did. The clause drives five heights —
 the failure was periodic in y, so one row passes by luck — and reads the selection out of the
-**pixels the program drew**, because `taskmgr` has no state channel to ask. The `ev-b-pointer`
+**pixels the program drew**, because `top` has no state channel to ask. The `ev-b-pointer`
 control restores the old test.
 
-This row also takes `taskmgr`'s own `WEV_RESIZE` branch (`:349`), which repaints at the size it
+This row also takes `top`'s own `WEV_RESIZE` branch (`:349`), which repaints at the size it
 already had rather than discarding — so it is an edit and not a new branch.
 
 ### 4.10 `www/m16.html`, `scripts/check.py`, `scripts/check_floors.json`
@@ -1436,8 +1436,8 @@ implementable detail.
    wheel delta is the device's; the documents name surface px for both and have not shown that the
    conversion belongs at the event rather than in each program. Settle it when A1 is written, with
    one named conversion site, the way `rowAt` has one.
-2. **`taskmgr`'s layout constants are surface px under a CSS-px premise.** §4.8's rule covers
-   `files`; `src/bin/taskmgr.mjs`'s `COLUMNS` x-values were written against the surface it asks
+2. **`top`'s layout constants are surface px under a CSS-px premise.** §4.8's rule covers
+   `files`; `src/bin/top.mjs`'s `COLUMNS` x-values were written against the surface it asks
    for. They need the same treatment and are not in M16's named program list.
 3. **R34 has no implementable detail.** Its assertion — drawn extent differs at two client sizes —
    bites only for a pair that straddles an integer `scale` boundary (`src/bin/imgview.mjs:134`),

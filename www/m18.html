@@ -1003,7 +1003,7 @@ async function stage (k, host) {
  * publishes rows: a window at the desktop's left edge sits on top of the icons, which is constraint
  * 289's own failure. `aero.ICON_CELL_W` is the cell's width, imported rather than guessed at.
  *
- * `taskmgr` IS HERE BECAUSE IT INHERITS THE ARROW KEYS FOR FREE (plan §M18): its table is a list,
+ * `top` IS HERE BECAUSE IT INHERITS THE ARROW KEYS FOR FREE (plan §M18): its table is a list,
  * and the keys reach it only because `src/wm/winhost.mjs` delivers them. `term` is LAST because it
  * spawns `sh` by syscall (`PROGRAMS.term`).
  */
@@ -1016,8 +1016,8 @@ const LIVE_PROGRAMS = [
     box: () => ({ x: LIVE_X, y: 20, w: 460, h: 260 }),
   },
   {
-    ...PROGRAMS.taskmgr,
-    name: 'taskmgr',
+    ...PROGRAMS.top,
+    name: 'top',
     box: (wa) => ({ x: LIVE_X + 480, y: 20, w: 620, h: Math.max(240, wa.h - 40) }),
   },
   {

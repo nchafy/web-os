@@ -1705,7 +1705,7 @@ async function stage (k, host) {
  * publishes rows: a window at the desktop's left edge sits on top of the icons, which is constraint
  * 289's own failure. `aero.ICON_CELL_W` is the cell's width, imported rather than guessed at.
  *
- * `taskmgr` IS HERE BECAUSE IT HAS THE SAME SELECTION RULES NOW (plan §M19) and its table is the
+ * `top` IS HERE BECAUSE IT HAS THE SAME SELECTION RULES NOW (plan §M19) and its table is the
  * other list a reader can hover, band and Shift-click. `term` is LAST because it spawns `sh` by
  * syscall (`PROGRAMS.term`).
  */
@@ -1718,8 +1718,8 @@ const LIVE_PROGRAMS = [
     box: () => ({ x: LIVE_X, y: 20, w: 560, h: 280 }),
   },
   {
-    ...PROGRAMS.taskmgr,
-    name: 'taskmgr',
+    ...PROGRAMS.top,
+    name: 'top',
     box: (wa) => ({ x: LIVE_X + 580, y: 20, w: 620, h: Math.max(240, wa.h - 40) }),
   },
   {
@@ -1735,7 +1735,7 @@ const M19_HELP = [
   '  click a column header to sort by it, click it again to reverse — folders stay first',
   '  the row under the pointer lights up, and the light goes out when the pointer leaves',
   '  shift-click for a range, ctrl-click to add one row, drag from empty space to band-select',
-  '  `taskmgr` has the same selection rules, and t or x signals every selected process',
+  '  `top` has the same selection rules, and t or x signals every selected process',
 ]
 
 async function live () {

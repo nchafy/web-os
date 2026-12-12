@@ -65,7 +65,7 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "bin/tail", path: "src/bin/tail.mjs" }),
   Object.freeze({ name: "bin/sort", path: "src/bin/sort.mjs" }),
   Object.freeze({ name: "bin/uniq", path: "src/bin/uniq.mjs" }),
-  Object.freeze({ name: "bin/taskmgr", path: "src/bin/taskmgr.mjs" }),
+  Object.freeze({ name: "bin/top", path: "src/bin/top.mjs" }),
   /* THE SYSCALL STREAM, THE STRUCTURE EACH CALL TOUCHED, AND THE PRINCIPLE IT IS AN INSTANCE OF.
    * A userland client of `/dev/trace` and `/proc` with no privilege — the same files `cat` reads —
    * and that is the point of it being a program rather than a page: `docs/LEARNING-MODE.md` §1
@@ -97,7 +97,7 @@ export const USR_ENTRIES = Object.freeze([
    * row with no caller, or a caller with no row, says which program is missing which half. */
   Object.freeze({ name: "doc/editor.txt", path: "src/doc/editor.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/files.txt", path: "src/doc/files.txt", mode: DATA_MODE }),
-  Object.freeze({ name: "doc/taskmgr.txt", path: "src/doc/taskmgr.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/top.txt", path: "src/doc/top.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/xray.txt", path: "src/doc/xray.txt", mode: DATA_MODE }),
   /* `lessons/`: THE TEACHING CORPUS. A TOP-LEVEL DIRECTORY, WHICH IS THIS BLOCK'S OWN RULE, AND THE
    * FIRST DRAFT PUT IT UNDER `doc/` AND BROKE A CHECK — measured. `scripts/check.py`'s doc clause

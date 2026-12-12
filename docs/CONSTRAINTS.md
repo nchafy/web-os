@@ -2334,7 +2334,7 @@ are quoted only as ratios at equal area — see 266.
     `MAX_ROWS` and the remainder SAID "+8 more — run `ls /usr/bin` to see them all". That was
     correct for the ABI as it stood.
     **`WEV_WHEEL` and `DL_CLIP` remove the premise.** `START_ROWS` in `src/bin/files.mjs` and
-    `ROWS_WANTED` in `src/bin/taskmgr.mjs` now bound the OPENING HEIGHT and no longer the list. The
+    `ROWS_WANTED` in `src/bin/top.mjs` now bound the OPENING HEIGHT and no longer the list. The
     obligation that replaces it has two halves and the second is not optional — a list that scrolls
     and does not say where it is is a list a reader is lost in — so the header carries
     `<first>-<last> of <total>` right aligned beside the column names, and the clip is what stops
@@ -2422,7 +2422,7 @@ are quoted only as ratios at equal area — see 266.
     `docs/PLAN-SHELL.md` §M18 scheduled, and it was run first: **eight call sites across seven
     programs**, and every one guards — `imgview` and `paint` on `bytes.length !== 1`, `winopen` on
     `bytes.length === 1`, `term` and `editor` on `bytes.length === 0`, `files` on
-    `bytes.length === 1`, and `taskmgr` decodes to a string and compares it against letters, where
+    `bytes.length === 1`, and `top` decodes to a string and compares it against letters, where
     `[]` decodes to `""`. The eighth, `winopen`'s `describe`, renders `''`. No caller reads an empty
     array as a key, so the discriminator is free; had one done so the fallback was a `mods` bit,
     which is why the grep came before the ABI.
@@ -2518,7 +2518,7 @@ are quoted only as ratios at equal area — see 266.
     size the renderer offers" is not a closed set. `TEXT_SIZES` in `src/abi.mjs` is that set —
     `(10, 11, 12, 13, 15, 17, 18, 20, 22, 24, 26)`, SURFACE px, frozen — and it is DERIVED:
     `Math.round(css * ratio)` over the CSS sizes programs draw at today (`src/bin/files.mjs` and
-    `src/bin/taskmgr.mjs`) times the ratios {1, 1.5, 2}. **A size outside the set has NO ROW, on
+    `src/bin/top.mjs`) times the ratios {1, 1.5, 2}. **A size outside the set has NO ROW, on
     purpose**, so a program drawing at one lays out with `DLT_ELLIPSIS` alone rather than with a
     wrong advance, and the renderer still accepts it.
     **The rounding is a trap and it cost one wrong set.** `Math.round` is half-UP; Python's `round`
@@ -3113,7 +3113,7 @@ are quoted only as ratios at equal area — see 266.
     macOS 26.7.2). Neither kernel publishes a rate, and this one must not either: it cannot know a
     reader's sampling cadence, `/proc` is regenerated per read and never cached, and constraint 72
     keeps the trace ring clock-free. **The divisor is the measured interval and never the nominal
-    one.** `src/bin/taskmgr.mjs` refreshes when AT LEAST `REFRESH_MS` has passed, so the real
+    one.** `src/bin/top.mjs` refreshes when AT LEAST `REFRESH_MS` has passed, so the real
     interval slips whenever the tab is backgrounded, the process is parked or the kernel is busy —
     and dividing by the nominal figure OVER-reports by exactly the slip, which makes a saturated
     system the case it lies about worst. Measured: the same counter deltas over 4,000 ms read **125

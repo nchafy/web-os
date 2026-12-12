@@ -271,7 +271,7 @@ The suite's longest check is about 93 s (`m2`), so a 300 s ceiling is past every
 run can reach the defect. `--prove-failure` cannot help either: it inverts expectations, and no
 expectation was about this.
 
-Designing the clause found two more rows already wrong: `PROGRAMS.files` and `PROGRAMS.taskmgr`
+Designing the clause found two more rows already wrong: `PROGRAMS.files` and `PROGRAMS.top`
 passed no ceiling at all, so a file manager opened from the start menu died at 300 s and a task
 manager at 600 s, both with the window reaped and no error.
 

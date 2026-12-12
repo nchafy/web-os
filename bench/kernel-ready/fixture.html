@@ -44,7 +44,7 @@ const say = (s) => { lines.push(String(s)); log.textContent = lines.join('\n') }
 const PROGRAMS = {
   term: { url: '/src/bin/term.mjs', argv: (ms) => ['term', '--ceiling', String(ms)] },
   files: { url: '/src/bin/files.mjs', argv: () => ['files', '/usr/share'] },
-  taskmgr: { url: '/src/bin/taskmgr.mjs', argv: () => ['taskmgr'] },
+  top: { url: '/src/bin/top.mjs', argv: () => ['top'] },
   desktop: { url: '/src/bin/desktop.mjs', argv: (ms) => ['desktop', '-c', String(ms)] },
 }
 

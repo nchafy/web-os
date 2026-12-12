@@ -33,7 +33,7 @@ body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospac
  * THE PRODUCT IS AT THE BARE URL and `?proofs=1` is the harness (constraint 283). The proofs stage
  * fixture windows and then block in `gestureAsker`, which looks exactly like a broken product.
  *
- *   PROOF 1  THE CLIP, AS OPS. `files` sends exactly one `DL_CLIP` and no reset; `taskmgr` sends a
+ *   PROOF 1  THE CLIP, AS OPS. `files` sends exactly one `DL_CLIP` and no reset; `top` sends a
  *            setter and then a `DLC_RESET`, because its position line and legend sit OUTSIDE the
  *            table it clipped and a second clip would intersect rather than replace. The renderer's
  *            own `clips`/`clipResets` are read beside them: the op having reached the renderer and
@@ -127,7 +127,7 @@ setHostControls({ rawWheel: CFG.rawWheel })
 /* THE PROOFS' OWN SPAWNS, and only theirs: the live desktop's URLs are `PROGRAMS` rows in
  * `www/shell.mjs`, so `term`'s is not named here. */
 const FILES = '/src/bin/files.mjs'
-const TASKMGR = '/src/bin/taskmgr.mjs'
+const TOP_URL = '/src/bin/top.mjs'
 const GREP = '/src/bin/grep.mjs'
 const MKDIR = '/src/bin/mkdir.mjs'
 const TOUCH = '/src/bin/touch.mjs'
@@ -537,7 +537,7 @@ async function makeScrollDir (k) {
 
    TWO PROGRAMS BECAUSE THERE ARE TWO SHAPES. `files` has one viewport and sends one `DL_CLIP` with
    no reset, because `Surface.replay` resets at the top of every batch and a trailing reset would be
-   a second definition of that rule. `taskmgr` has a table AND a position line below it, so it sends
+   a second definition of that rule. `top` has a table AND a position line below it, so it sends
    a setter and then a `DLC_RESET`: `DL_CLIP` INTERSECTS (the canvas's own rule), so a second
    viewport in one batch is unreachable without one.
 
@@ -548,13 +548,13 @@ async function makeScrollDir (k) {
 async function proofClip (k, host) {
   const files = frameByTitle(host, 'files')
   const mgr = frameByTitle(host, 'Task Manager')
-  if (!files || !mgr) throw new Error('proofClip wants both a files and a taskmgr window')
+  if (!files || !mgr) throw new Error('proofClip wants both a files and a top window')
   const filesClips = clipOps(LAST_BATCH.get(files.id))
   const mgrClips = clipOps(LAST_BATCH.get(mgr.id))
   const clip = {
     files: { clips: filesClips, surface: { clips: files.surface.clips,
       clipResets: files.surface.clipResets, batches: files.surface.batches } },
-    taskmgr: { clips: mgrClips, surface: { clips: mgr.surface.clips,
+    top: { clips: mgrClips, surface: { clips: mgr.surface.clips,
       clipResets: mgr.surface.clipResets, batches: mgr.surface.batches } },
     /* NESTED, so it is not read as a clause. It is a STATE: what the renderer says is in force,
      * read back out of the module that owns it rather than out of this page's query parsing. */
@@ -562,19 +562,19 @@ async function proofClip (k, host) {
   }
   clip.filesSendsOneSetterAndNoReset = filesClips.length === 1 && filesClips[0].reset === false
     && filesClips[0].w > 0 && filesClips[0].h > 0
-  clip.taskmgrSendsASetterThenAReset = mgrClips.length === 2
+  clip.topSendsASetterThenAReset = mgrClips.length === 2
     && mgrClips[0].reset === false && mgrClips[1].reset === true
   /* THE OPS REACHED THE RENDERER, which is a different fact from the pixels having been clipped —
    * and it is the fact that must HOLD under `no-clip`, or the control moves everything and
    * separates nothing. */
   clip.theRendererCountedThem = files.surface.clips >= 1 && files.surface.clipResets === 0
     && mgr.surface.clips >= 1 && mgr.surface.clipResets >= 1
-  clip.ok = clip.filesSendsOneSetterAndNoReset && clip.taskmgrSendsASetterThenAReset
+  clip.ok = clip.filesSendsOneSetterAndNoReset && clip.topSendsASetterThenAReset
     && clip.theRendererCountedThem
   globalThis.M17.proofs.clip = { ok: clip.ok, evidence: clip }
   say((clip.ok ? 'ok  ' : 'BAD ') + 'clip: files sends ' +
     filesClips.map((c) => (c.reset ? 'reset' : `${c.w}x${c.h}@${c.x},${c.y}`)).join(' + ') +
-    '; taskmgr sends ' +
+    '; top sends ' +
     mgrClips.map((c) => (c.reset ? 'reset' : `${c.w}x${c.h}@${c.x},${c.y}`)).join(' + ') +
     '; renderer counted ' + files.surface.clips + '/' + files.surface.clipResets + ' and ' +
     mgr.surface.clips + '/' + mgr.surface.clipResets + ' (set/reset)')
@@ -966,7 +966,7 @@ async function stage (k, host) {
     ? ['files', '--unclamped-scroll', SCROLL_DIR]
     : ['files', SCROLL_DIR]
   pids.files = (await spawnProgram(k, FILES, filesArgv)).pid
-  pids.taskmgr = (await spawnProgram(k, TASKMGR, ['taskmgr'])).pid
+  pids.top = (await spawnProgram(k, TOP_URL, ['top'])).pid
   for (const title of ['files', 'Task Manager']) {
     if (!await surfaced(host, title)) throw new Error(`${title} never surfaced`)
   }
@@ -996,7 +996,7 @@ async function stage (k, host) {
  * clamp moves after the fact.
  *
  * SHORT ENOUGH TO SCROLL, which is the point of this desktop: `/usr/bin` is 33 rows and a frame this
- * tall shows about nine of them. NONE OF THE THREE OVERLAPS — a frame over `taskmgr`'s footer hides
+ * tall shows about nine of them. NONE OF THE THREE OVERLAPS — a frame over `top`'s footer hides
  * the `rows A-B of N` line that says the table scrolled, which is the one thing a reader came here
  * to see. `term` is LAST because it spawns `sh` by syscall (`PROGRAMS.term`).
  */
@@ -1004,8 +1004,8 @@ const LIVE_X = aero.ICON_CELL_W + 20
 const LIVE_PROGRAMS = [
   { ...PROGRAMS.files, name: 'files', box: () => ({ x: LIVE_X, y: 20, w: 460, h: 260 }) },
   {
-    ...PROGRAMS.taskmgr,
-    name: 'taskmgr',
+    ...PROGRAMS.top,
+    name: 'top',
     box: (wa) => ({ x: LIVE_X + 480, y: 20, w: 620, h: Math.max(240, wa.h - 40) }),
   },
   {

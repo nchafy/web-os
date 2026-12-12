@@ -1,13 +1,13 @@
 // DOES A RATE COLUMN FIT, AND DOES THE SAMPLING SAY "NOT YET MEASURED" WHEN IT IS NOT?
 //
-// Two questions, run under plain Node against `src/bin/taskmgr.mjs` ITSELF — not a copy of its
+// Two questions, run under plain Node against `src/bin/top.mjs` ITSELF — not a copy of its
 // arithmetic. `bench/m20-verbs/loader.mjs` is the resolve hook that makes `/src/abi.mjs` mean this
 // repo's, so the module under measurement is the module that ships:
 //
 //   node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m26-rates/probe.mjs
 //   node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m26-rates/probe.mjs --control
 
-import { TASKMGR_METRICS } from "/src/bin/taskmgr.mjs";
+import { TOP_METRICS } from "/src/bin/top.mjs";
 import { ADVANCES } from "/src/kernel/advance.mjs";
 import {
   advanceWidth, DLT_MONO, DLT_BOLD, DL_MAX_OPS, textOpCount, NAME_MAX,
@@ -34,7 +34,7 @@ const clause = (name, pass, note) => {
 const SIZE = 11;
 const w = (text, flags) => advanceWidth(ADVANCES, text, { size: SIZE, flags });
 
-const { COLUMNS, colX, TABLE_W, PAD, UNKNOWN_CELL, REFRESH_MS } = TASKMGR_METRICS;
+const { COLUMNS, colX, TABLE_W, PAD, UNKNOWN_CELL, REFRESH_MS } = TOP_METRICS;
 
 /** The widest cell each column can hold, as DATA. A rate's worst case is `perSec`'s own ceiling —
  *  three significant figures and a unit letter — and `KRNL%` is budgeted at six glyphs rather than
@@ -71,7 +71,7 @@ clause("every head and worst-case cell is priced by the table",
 
 /* THE UNKNOWN MARK IS *NOT* PRICED, and this asserts the absence rather than leaving it to be
    discovered. `advanceWidth` answers `null` outside printable ASCII, so the mark's fit is argued in
-   `src/bin/taskmgr.mjs` and not summed — a clause that quietly summed `null` would report a width
+   `src/bin/top.mjs` and not summed — a clause that quietly summed `null` would report a width
    of 0 for it and call the grid proven. */
 clause("the unknown mark is outside the priced range, so its fit is argued and not summed",
   w(UNKNOWN_CELL, DLT_MONO) === null && w("-", DLT_MONO) !== null,
@@ -90,7 +90,7 @@ clause("no two columns overlap at the design width",
   gaps.map((g) => `${g.after}|${g.before}=${g.gap.toFixed(2)}`).join(" "));
 
 /* THE FIGURE THE HEADER CITES. It is reported whether or not it passes, because the number is the
-   point: the pre-rates grid had 0.02 CSS px here and `src/bin/taskmgr.mjs` claims 4.66. */
+   point: the pre-rates grid had 0.02 CSS px here and `src/bin/top.mjs` claims 4.66. */
 clause("the tightest gap in the grid is at least 2 CSS px",
   tightest.gap >= 2,
   `${tightest.after}|${tightest.before} = ${tightest.gap.toFixed(2)} CSS px`);
@@ -145,7 +145,7 @@ clause("the column count is unchanged, so the row cap is unchanged",
    `run` for the reason its own header gives — so this replicates the four lines of arithmetic and
    scores the PROGRAM'S OWN formatters against the result. That split is deliberate and it is where
    the honesty of this half sits: the thing a reader sees is the CELL, and the cell is
-   `src/bin/taskmgr.mjs`' `perSec`/`percent` reached through `COLUMNS[i].of`, so a formatter that
+   `src/bin/top.mjs`' `perSec`/`percent` reached through `COLUMNS[i].of`, so a formatter that
    collapsed `0` onto the unknown mark fails here even though the arithmetic above it is this
    file's. What is replicated is the subtraction; what is asserted is the program's. */
 const cellOf = (head, row) => COLUMNS.find((c) => c.head === head).of(row);

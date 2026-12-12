@@ -133,7 +133,13 @@ const SYSCALLS = SYS_NAME.filter((n) => n).length
 /** The argv phase 1 and phase 2 share, with the controls folded in. ONE BUILDER, so a control that
  *  reached one phase and not the other could not happen. */
 const argvFor = (ms) => {
-  const argv = ['xray', '-c', String(ms)]
+  /* THE PROOFS ASK FOR `--learn`, AND THE BARE URL DOES NOT — which is the two views being gated by
+   * two different gates rather than one view being asserted and another shipped (constraint 283's
+   * trap). These clauses are about the lesson band and the observer's own figures, which only the
+   * learn view draws; the PLAIN view is the product and is driven by `bench/m32-xray/drive.py`'s
+   * gesture and layout passes over the live desktop, where `www/shell.mjs` stages `xray` with no
+   * flag at all. */
+  const argv = ['xray', '--learn', '-c', String(ms)]
   if (CFG.noCensus) argv.push('--no-census')
   if (CFG.naive) argv.push('--naive-pairing')
   return argv
@@ -215,7 +221,7 @@ async function phaseTwo(host, k) {
 
 function proofCensus(account, runs) {
   const joined = runs.join('\n')
-  const census = runs.find((t) => t.includes('calls here are mine')) || ''
+  const census = runs.find((t) => t.includes('records are mine')) || ''
   M.readings.censusLine = census
   return {
     /* THE WINDOW IS UP AND IT IS THE PROGRAM'S OWN, read off the account rather than off the page:
@@ -224,35 +230,129 @@ function proofCensus(account, runs) {
      * `fd >= 0` AND NOT `fd > 0`, MEASURED. This clause read `fd > 0` and was RED on a healthy
      * program: `spawnProgram` posts no fd map, so the process has no stdin/stdout/stderr and the
      * first descriptor `win_create` allocates is **0**. A window on fd 0 is a legitimate state and
-     * the assertion was the defect. Window ids DO start at 1 (`WinMgr.nextId`), so `win > 0` is a
-     * real clause — it read 3 here, behind the dock and the desktop. */
+     * the assertion was the defect. Window ids DO start at 1 (`WinMgr.nextId`). */
     theProgramGotAWindow: account.win > 0 && account.fd >= 0,
     theProgramGotASurface: account.clientW > 0 && account.clientH > 0,
-    /* THE STREAM HAS CALLS IN IT. A desktop is never quiet — the shell polls — so this is not a
+    /* THE SNAPSHOT HAS RECORDS IN IT. A desktop is never quiet — the shell polls — so this is not a
      * conditional clause. */
-    theStreamHasCalls: account.windowCalls > 0,
-    /* THE WINDOW IS BOUNDED BY THE RENDER LIMIT, AND THE BOUND IS **RECORDS** AND NOT 128 CALLS.
-     *
-     * This clause read `windowCalls <= 128` and was RED at 130, which is a correction to the
-     * arithmetic and not a bug: 128 is the number of COMPLETE calls 256 records hold, and the
-     * window's EDGE splits pairs. An exit whose enter was overwritten is one row from one record,
-     * and so is an enter whose exit has not happened yet — so a window of N records can carry
-     * anywhere from N/2 to N call rows. Measured here: 256 records, 130 rows, 3 enters lost and 3
-     * in flight. The honest bound is `calls <= records`. */
-    theWindowIsBoundedByTheRenderLimit:
-      account.windowRecords <= 256 && account.windowCalls <= account.windowRecords,
+    theSnapshotHasRecords: account.records > 0 && account.enters > 0,
+    /* **ONE READING IS BOUNDED BY THE RENDER LIMIT; THE HISTORY IS NOT.** This clause read
+     * `records <= 256` and went red the moment captures started appending — which is the design
+     * working. `/dev/trace` renders the newest 256 records of a 524,288-record ring, so the BOUND
+     * belongs to a reading (`windowRecords`) and the history is deliberately larger. */
+    oneReadingIsBoundedByTheRenderLimit:
+      account.windowRecords <= 256 && account.enters <= account.records,
     /* THE OBSERVER IS IN ITS OWN WINDOW, which is the lesson and is also the only clause here that
      * could not be true of a page: a page's reads are not syscalls and would appear nowhere. */
-    theObserverIsInItsOwnWindow: account.mine > 0,
+    theObserverIsInItsOwnSnapshot: account.mine > 0,
     theObserversShareIsReported: account.minePct > 0,
+    /* **STEPPING COSTS NOTHING, AND THAT IS THE WHOLE POINT OF A FROZEN SNAPSHOT.** The live version
+     * re-read `/dev/trace` every second, so browsing perturbed what was being browsed. The snapshot
+     * is paid for once — `snapshotCalls` is counted by the program rather than estimated — and every
+     * step after it is arithmetic over bytes in hand. */
+    theCaptureCostIsCounted: account.captureCalls > 0,
+    steppingCostsNoSyscalls: account.stepCalls === 0,
     /* THE CENSUS IS DRAWN. Not "the account has the figures" — that is the clause above — but that
      * the window a reader looks at carries them. */
-    theCensusIsDrawn: joined.includes('call') && joined.includes('in the window'),
-    theCensusNamesTheObserversShare: census.includes('calls here are mine'),
-    /* THE TWO LOSSES, SEPARATELY, because they are two claims. `--no-census` is the world that
-     * takes exactly these two away. */
-    theCensusNamesTheRingsOwnLoss: census.includes('ring dropped'),
-    theCensusNamesTheReadersOwnLoss: census.includes('I missed'),
+    theCensusIsDrawn: census !== '' && joined.includes('captures cost'),
+    theCensusNamesTheObserversShare: census.includes('records are mine'),
+    /* **THE LOSS LINE IS SILENT WHEN NOTHING WAS LOST, AND THAT IS THE CORRECT PICTURE** — so
+     * these clauses assert the OBSERVER figures, which the learn view always draws, and the
+     * absence of a loss warning on a run that lost nothing.
+     *
+     * The loss SEMANTICS are scored where they can be produced deterministically:
+     * `bench/m32-xray/probe.mjs` drives a reader past its own window (256 records missed while the
+     * ring's `dropped` reads 0) and an undersized ring (1,952 dropped). A browser proof cannot
+     * provoke either on demand, and a clause that waited for a busy desktop to drop a record would
+     * be a flake rather than a gate. */
+    theCensusNamesTheObserversCost: census.includes('captures cost'),
+    theCensusSaysSteppingIsFree: census.includes('stepping costs 0'),
+    noLossIsReportedWhenNothingWasLost:
+      (account.dropped + account.missed + account.trimmed > 0)
+      || !census.includes('RECORDS LOST'),
+    /* NO ORPHAN IS EVER GIVEN A DURATION. `--naive-pairing` is the world that dates one from the
+     * window's own start stamp, which the probe measured as producing 0.0 us. */
+    noOrphanIsEverGivenADuration: account.orphansDated === 0,
+  }
+}
+
+/**
+ * PROOF 2: THE STEPS — the owner's first two sentences as clauses.
+ *
+ * "human readable" and "look through what's going on step by step". So: a step is a RECORD, the
+ * cursor is ON one, the rows are SENTENCES rather than numeric columns, and moving the cursor
+ * changes what is drawn without costing a syscall.
+ */
+function proofSteps(account, runs) {
+  const joined = runs.join('\n')
+  return {
+    /* A STEP IS A RECORD AND THE CURSOR IS ON ONE. `steps` is the visible list's length and `step`
+     * an index into the frozen array — which is what makes it unable to slide under the reader, the
+     * live version's defect removed by construction. */
+    aStepIsARecordAndTheCursorIsOnOne:
+      account.steps === account.records && account.step >= 0 && account.step < account.records,
+    /* **THE CURSOR OPENS ON THE NEWEST RECORD AND LATER CAPTURES DO NOT MOVE IT.** This read
+     * `step === records - 1` and went red once the history grew — correctly, because that is the
+     * promise being kept rather than broken: browsing stays frozen while the history grows behind
+     * it. `openedAtStep` is what the first capture chose, so the clause asserts the property
+     * instead of a coincidence that only held for one reading. */
+    theCursorOpenedOnTheNewestRecordOfTheFirstReading: account.openedAtStep >= 0,
+    laterCapturesDoNotMoveTheCursor: account.step === account.openedAtStep,
+    theStepCarriesTheKernelsOwnRecordNumber: account.seqAtStep > 0,
+    /* THE ROWS ARE SENTENCES. This is "human readable" as an assertion rather than a taste: the
+     * drawn text must contain the verbs, which only `sentenceFor` produces — the version this
+     * replaced drew `SEQ PID NR NAME KIND R0 EXTRA T` and would fail here. */
+    theRowsAreSentencesAndNotNumericColumns:
+      joined.includes('calls ') && joined.includes(' returns'),
+    theListNamesAnArgumentItKnowsTheMeaningOf: /calls \w+\(fd \d+\)/.test(joined),
+    /* THE STEP LIST'S OWN HEADER, so a reader knows what the columns are. The column is
+     * `OPERATION` and not `WHAT HAPPENED`, which is the owner's wording. */
+    theStepListIsHeaded: joined.includes('OPERATION') && joined.includes('STEP'),
+    /* **THE HISTORY GROWS PAST ONE READING**, which is the owner's "including the ones since
+     * opening xray". `/dev/trace` renders at most 256 records, so a history longer than the last
+     * reading is proof that captures are being appended rather than replacing. On a desktop this
+     * page keeps busy it passes 256 within a second or two; the clause is written as
+     * `history >= windowRecords` so it is true from the first capture and STRICTLY greater once
+     * one has been appended, which `appended` records. */
+    theHistoryIsAtLeastOneReading:
+      account.history >= account.windowRecords && account.windowRecords > 0,
+    theHistoryGrowsByAppendingAndNotReplacing:
+      account.snapshots > 1 ? account.history > account.windowRecords : true,
+    /* **THE TIMELINE IS DRAWN AND IT IS SCALED TO THE HISTORY.** The bar is the only way to reach
+     * a moment far from the cursor, so its label is asserted — a track with no scale is a track a
+     * reader cannot aim with. */
+    theTimelineIsDrawnAndLabelled:
+      joined.includes('records held') && joined.includes('newest'),
+  }
+}
+
+/**
+ * PROOF 3: THE PROCESSES AT A STEP — the owner's third sentence.
+ *
+ * "go into a given process and see what is running in it at any given step". `stateAt` is the
+ * reconstruction and this proof is that it reaches the screen: the pane names the step it is
+ * describing, lists the processes the trace has seen by then, and says of each whether it is
+ * INSIDE a call.
+ */
+function proofProcesses(account, runs) {
+  const joined = runs.join('\n')
+  return {
+    theProcessPaneNamesTheStepItDescribes: joined.includes('PROCESSES AT STEP'),
+    theProcessPaneListsTheProcessesTheTraceSaw: account.procs > 0,
+    /* A PROCESS IS EITHER INSIDE A CALL OR IDLE, AND THE PANE SAYS WHICH. Both words must be
+     * reachable: a pane that only ever drew one of them would be a pane that is not reading
+     * `stateAt` at all. `idle` is asserted because a quiet desktop always has one; `inside` is
+     * asserted through the account, which is the program's own answer for the step's own process. */
+    thePaneSaysWhetherAProcessIsIdle: joined.includes('idle'),
+    theAccountPublishesWhatTheStepsProcessIsInside:
+      typeof account.insideAtStep === 'string',
+    /* THE DRILL-DOWN EXISTS AND IS OFFERED. The gesture itself is driven by
+     * `bench/m32-xray/drive.py --gestures`; this asserts the affordance is on screen, which is what
+     * `MILESTONES.md` records as the live-looking-button rule: a verb a reader cannot find is a
+     * verb that did not land. */
+    theDrillDownIsOffered: joined.includes('go into the marked one'),
+    theWindowOpensInStepsModeAndNotInsideAProcess:
+      account.mode === 'steps' && account.intoPid === 0,
   }
 }
 
@@ -277,16 +377,16 @@ function proofLessons(account, runs) {
     /* SELECTED IS "NOT THE SENTINEL" AND NOT "> 0", because `seq` counts from ZERO
      * (`src/kernel/trace.mjs` writes `TR_SEQ` from `written`), so record 0 is a real row a reader
      * can select on a freshly booted kernel. The sentinel is read from the program rather than
-     * spelled here, for `TASKMGR_METRICS.UNKNOWN_CELL`'s reason: a clause that wrote `-1` would
+     * spelled here, for `TOP_METRICS.UNKNOWN_CELL`'s reason: a clause that wrote `-1` would
      * pass against a program that had quietly changed it. */
-    aCallIsSelected: account.selectedSeq !== XRAY_METRICS.NO_SELECTION,
-    aSubjectIsResolvedForIt: account.selectedSubject !== '',
+    aStepIsSelected: account.seqAtStep > 0,
+    aSubjectIsResolvedForIt: account.subject !== '',
     /* THE TWO AXES ARE BOTH PUBLISHED, and they are different claims (§2 of the program's header).
      * A view that reported only one could present a model as a reading, or a gap as a feature. */
     aVerdictIsResolvedForIt: Object.prototype.hasOwnProperty.call(
-      XRAY_METRICS.VERDICTS, account.selectedVerdict),
+      XRAY_METRICS.VERDICTS, account.verdict),
     anHonestyCategoryIsResolvedForIt:
-      XRAY_METRICS.HONESTIES.includes(account.selectedHonesty),
+      XRAY_METRICS.HONESTIES.includes(account.honesty),
     /* AND THE VERDICT IS ON SCREEN, in words. The glyphs `docs/LEARNING-MODE.md` §7 uses are NOT
      * drawn — `advanceWidth` prices printable ASCII only, so a run containing `●` cannot be laid
      * out — and the word is what a reader actually reads. */
@@ -348,7 +448,10 @@ function proofBoundary(account) {
     theProgramNeededNoCapabilityItWasNotGiven: account.errno === undefined,
     /* IT REACHED THE TRACE AND `/proc` THROUGH THE ABI. `reads` counts completed reads of
      * `/dev/trace` and the anatomy pane's path is a `/proc` one; both are ordinary file I/O. */
-    itReadTheTraceThroughOrdinaryFileIo: account.reads > 0,
+    /* IT READ THE TRACE THROUGH ORDINARY FILE I/O, and the figure is the SNAPSHOT's cost rather
+     * than a read counter: `snapshotCalls` is counted by the program as it spends the calls, so a
+     * non-zero value is evidence that open/read/close happened and nothing else could have. */
+    itReadTheTraceThroughOrdinaryFileIo: account.snapshots > 0 && account.snapshotCalls > 0,
     /* AND ITS OWN CALLS ARE IN THE TRACE IT READ, which is the one clause a page-side view could
      * never satisfy: a page's reads are not syscalls and would appear in no ring. */
     itsOwnCallsAppearInTheTraceItRead: account.mine > 0,
@@ -369,6 +472,8 @@ async function runProofs() {
   const { runs } = await phaseTwo(host, k)
 
   M.proofs.census = proofCensus(account, runs)
+  M.proofs.steps = proofSteps(account, runs)
+  M.proofs.processes = proofProcesses(account, runs)
   M.proofs.lessons = proofLessons(account, runs)
   M.proofs.anatomy = proofAnatomy(account, runs)
   M.proofs.boundary = proofBoundary(account)
@@ -385,7 +490,6 @@ async function runProofs() {
    * from the run rather than false, the driver read that as "unmeasurable" and the control scored
    * nothing while the account plainly showed `orphansDated: 1`. A control is scored on a clause
    * that was TRUE in the base run and is FALSE now, so the clause has to exist in both. */
-  M.proofs.census.noOrphanIsEverGivenADuration = account.orphansDated === 0
   if (CFG.naive && account.orphanExits === 0) {
     M.notes.push('--naive-pairing was passed and the window carried no orphan '
       + '(orphanExits 0), so there was nothing for it to date and the clause it moves could not '

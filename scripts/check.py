@@ -714,12 +714,12 @@ class Control:
     #: M16's third, and THE UNIT CONTROL. `files` passes its CSS-px constants to `win_surface`
     #: unscaled — today's behaviour — which is a no-op at dpr 1 and a half-size surface at dpr 2.
     FROZEN_SURFACE = "frozen-surface"
-    #: M16's fourth: `taskmgr` tests `ev.b & WPTR_DOWN` again, which is the pointer's Y read as a
+    #: M16's fourth: `top` tests `ev.b & WPTR_DOWN` again, which is the pointer's Y read as a
     #: flag word. The one control here whose subject is a defect ALREADY FIXED (`de8a68a`), which
     #: is what makes it a negative control rather than a source mutation — it puts committed code
     #: back into the state a reader hit.
     EV_B_POINTER = "ev-b-pointer"
-    #: M16's fifth: `taskmgr` DROPS THE PREVIOUS SAMPLE after every `/proc` read, through its own
+    #: M16's fifth: `top` DROPS THE PREVIOUS SAMPLE after every `/proc` read, through its own
     #: declared `--forget-samples` flag. No pair is ever comparable, so every figure cell draws
     #: `UNKNOWN_CELL` — the FIRST-SAMPLE PICTURE held permanently. It is the only world that can say
     #: the rate clauses are coupled to the SAMPLING: an assertion over four columns of constants
@@ -5468,13 +5468,13 @@ _EV_B_POINTER_FAILS = (
 _M17_CLIP = (
     ("files sends one DL_CLIP setter and no reset",
      "filesSendsOneSetterAndNoReset", ("files",)),
-    ("taskmgr sends a setter and then a DLC_RESET",
-     "taskmgrSendsASetterThenAReset", ("taskmgr",)),
+    ("top sends a setter and then a DLC_RESET",
+     "topSendsASetterThenAReset", ("top",)),
     # THE OP REACHING THE RENDERER IS NOT THE PIXELS BEING CLIPPED, and `Surface.clips` counts
     # before the control is consulted — which is what makes `no-clip` a control over a named
     # subset rather than one that moves everything and separates nothing.
     ("and the renderer counted the ops",
-     "theRendererCountedThem", ("files", "taskmgr", "controls")),
+     "theRendererCountedThem", ("files", "top", "controls")),
 )
 
 #: Proof 2. The three fixture clauses first: each of the readings below is vacuous without a
@@ -5647,7 +5647,7 @@ _NO_WHEEL_COALESCE_FAILS = (
 #: THE PROGRAM THIS CHECK'S CONTROL HIDES FROM THE START MENU. Named once, because the fixture
 #: builds the world and the control's prose names it, and the two disagreeing would be a control
 #: described as breaking something else.
-LANDING_STALE_PROG = "taskmgr"
+LANDING_STALE_PROG = "top"
 
 #: `src/bin/desktop.mjs:64`'s one-member set, verbatim, and the same line with one program added.
 #: The fixture asserts this needle occurs exactly once before it writes anything.
@@ -8771,23 +8771,56 @@ _M32_CLAUSES = (
     # PROOF 1: the census, which is the one thing on that window that is never omitted.
     ("census", "theProgramGotAWindow", "the program got a window and a descriptor of its own"),
     ("census", "theProgramGotASurface", "and a surface, measured in device pixels"),
-    ("census", "theStreamHasCalls", "the stream carries calls"),
-    ("census", "theWindowIsBoundedByTheRenderLimit",
-     "and no more rows than the render limit has records"),
-    ("census", "theObserverIsInItsOwnWindow",
-     "the observer's own calls are in the window it read"),
-    ("census", "theObserversShareIsReported", "and its share of that window is reported"),
+    ("census", "theSnapshotHasRecords", "the snapshot carries records and calls"),
+    ("census", "oneReadingIsBoundedByTheRenderLimit",
+     "one reading holds no more than the render limit has records"),
+    ("census", "theObserverIsInItsOwnSnapshot",
+     "the observer's own records are in the snapshot it took"),
+    ("census", "theObserversShareIsReported", "and its share of that snapshot is reported"),
+    ("census", "theCaptureCostIsCounted", "what the captures cost in syscalls is COUNTED"),
+    ("census", "steppingCostsNoSyscalls", "and stepping through it costs none"),
     ("census", "theCensusIsDrawn", "the census is DRAWN and not merely accounted"),
     ("census", "theCensusNamesTheObserversShare", "the drawn census names the observer's share"),
-    ("census", "theCensusNamesTheRingsOwnLoss", "the drawn census names the RING's own loss"),
-    ("census", "theCensusNamesTheReadersOwnLoss", "the drawn census names the READER's own loss"),
+    ("census", "theCensusNamesTheObserversCost", "the drawn census names what capturing cost"),
+    ("census", "theCensusSaysSteppingIsFree", "and says that stepping costs nothing"),
+    ("census", "noLossIsReportedWhenNothingWasLost",
+     "and reports no loss on a run that lost nothing"),
     ("census", "noOrphanIsEverGivenADuration", "no orphan exit is ever given a duration"),
-    # PROOF 2: the corpus is in the OS, and the program holds no table of its own.
+    # PROOF 2: the steps — "human readable" and "step by step", as clauses.
+    ("steps", "aStepIsARecordAndTheCursorIsOnOne", "a step is a record and the cursor is on one"),
+    ("steps", "theCursorOpenedOnTheNewestRecordOfTheFirstReading",
+     "the cursor opened on the newest record of the first reading"),
+    ("steps", "laterCapturesDoNotMoveTheCursor",
+     "and a later capture does not move it"),
+    ("steps", "theStepCarriesTheKernelsOwnRecordNumber",
+     "and the step carries the kernel's own record number"),
+    ("steps", "theRowsAreSentencesAndNotNumericColumns",
+     "the rows are SENTENCES and not numeric columns"),
+    ("steps", "theListNamesAnArgumentItKnowsTheMeaningOf",
+     "and a row names an argument whose meaning the ABI fixes"),
+    ("steps", "theStepListIsHeaded", "the step list is headed, and the column is OPERATION"),
+    ("steps", "theHistoryIsAtLeastOneReading",
+     "the history holds at least a whole reading of the trace"),
+    ("steps", "theHistoryGrowsByAppendingAndNotReplacing",
+     "and a second capture APPENDS to it rather than replacing it"),
+    ("steps", "theTimelineIsDrawnAndLabelled", "the timeline is drawn and carries its scale"),
+    # PROOF 3: the processes at a step — "what is running in it at any given step".
+    ("processes", "theProcessPaneNamesTheStepItDescribes",
+     "the process pane names the step it describes"),
+    ("processes", "theProcessPaneListsTheProcessesTheTraceSaw",
+     "and lists the processes the trace had seen by then"),
+    ("processes", "thePaneSaysWhetherAProcessIsIdle", "it says whether a process is idle"),
+    ("processes", "theAccountPublishesWhatTheStepsProcessIsInside",
+     "and publishes what the step's own process is inside"),
+    ("processes", "theDrillDownIsOffered", "the drill-down into a process is offered on screen"),
+    ("processes", "theWindowOpensInStepsModeAndNotInsideAProcess",
+     "and the window opens on the steps and not inside one"),
+    # PROOF 4: the corpus is in the OS, and the program holds no table of its own.
     ("lessons", "everyLessonIsMounted", "every lesson file is mounted in the base"),
     ("lessons", "noLessonFailedToParse", "and every one of them parsed"),
     ("lessons", "theCorpusIsReadFromTheBase", "the corpus is read from /usr/lessons"),
     ("lessons", "everySyscallInTheAbiHasALesson", "every syscall the ABI names has a lesson"),
-    ("lessons", "aCallIsSelected", "a call is selected with no gesture"),
+    ("lessons", "aStepIsSelected", "a step is selected with no gesture"),
     ("lessons", "aSubjectIsResolvedForIt", "and a subject is resolved for it"),
     ("lessons", "aVerdictIsResolvedForIt", "with a verdict from the declared four"),
     ("lessons", "anHonestyCategoryIsResolvedForIt",
@@ -8795,13 +8828,13 @@ _M32_CLAUSES = (
     ("lessons", "theVerdictIsDrawnAsAWord", "the verdict is DRAWN, as a word"),
     ("lessons", "theTryItSectionIsDrawn", "the lesson's `try it` command is drawn"),
     ("lessons", "theHonestyCategoryIsDrawn", "and the honesty category with it"),
-    # PROOF 3: the structure under the selected call, read live through /proc.
+    # PROOF 5: the structure under the step's call, read live through /proc.
     ("anatomy", "theAnatomyPaneNamesAProcPath", "the anatomy pane names a /proc path"),
     ("anatomy", "theAnatomyPaneIsDrawn", "and that path is drawn"),
     ("anatomy", "theAnatomyPaneReadAStructure", "it read a real structure, file or directory"),
     ("anatomy", "theAnatomyPaneReportsItsKind", "and says WHICH of the three it got"),
     ("anatomy", "theAnatomyPaneCarriesFields", "with fields in it"),
-    # PROOF 4: the claim the milestone rests on.
+    # PROOF 6: the claim the milestone rests on.
     ("boundary", "theProgramExitedCleanly", "the program exited 0"),
     ("boundary", "theProgramStoppedBecauseItWasIdleAndNotBecauseACallRefused",
      "because it went idle and not because a call refused"),
@@ -8810,7 +8843,7 @@ _M32_CLAUSES = (
     ("boundary", "itReadTheTraceThroughOrdinaryFileIo",
      "it read the trace through ordinary file I/O"),
     ("boundary", "itsOwnCallsAppearInTheTraceItRead",
-     "and its own calls appear in the trace it read"),
+     "and its own records appear in the trace it read"),
     ("boundary", "itIsAnOrdinaryProgram", "it is an ordinary program in /usr/bin"),
 )
 
@@ -8847,22 +8880,37 @@ M32_SHAPE = {
 #: The account fields worth attaching to a failed clause. A whole account is ~60 keys and most of
 #: them say nothing about why a clause turned; these are the ones a reader would ask for first.
 _M32_ACCOUNT_KEYS = (
-    "windowCalls", "windowRecords", "mine", "minePct", "lessons", "lessonCalls", "lessonsBad",
-    "lessonsDir", "anatomyPath", "anatomyKind", "anatomyFields", "selectedSubject",
-    "selectedVerdict", "selectedHonesty", "exit", "why", "win", "fd", "clientW", "clientH",
-    "reads", "orphanExits", "orphansDated",
+    "records", "enters", "mine", "minePct", "snapshots", "snapshotCalls", "stepCalls",
+    "step", "steps", "seqAtStep", "pidAtStep", "insideAtStep", "mode", "intoPid", "procs",
+    "history", "appended", "windowRecords", "trimmed", "captureCalls", "scrubs", "learn",
+    "openedAtStep",
+    "lessonsErrno",
+    "lessons", "lessonCalls", "lessonsBad", "lessonsDir",
+    "anatomyPath", "anatomyKind", "anatomyFields",
+    "subject", "verdict", "honesty", "exit", "why", "win", "fd", "clientW", "clientH",
+    "orphanExits", "orphansDated",
 )
 
 
-#: WHAT `--negative no-census` MUST BREAK: exactly the two labels that read the two losses.
+#: WHAT `--negative no-census` MUST BREAK: the whole census line, which is four labels.
 #:
-#: TWO AND NOT ONE, because they are two different losses and the window owes both. `ring dropped`
-#: is records the RING overwrote when it filled; `I missed` is records that went past between two
-#: of this reader's own samples, which the ring never dropped and its counter cannot see. A control
-#: that moved one would leave the other coupled to nothing.
+#: **IT GREW FROM TWO TO FOUR WHEN THE CENSUS SPLIT, AND THE REASON IS WORTH THE WORDS.** The line
+#: used to carry the losses AND the observer's figures together and always read
+#: `N of M records are mine · ring dropped 0 · I missed 0 · ...`. The owner separated them: the
+#: observer's figures are `--learn`'s and the LOSS half is now SILENT WHEN NOTHING IS LOST, which
+#: is a better reading of D7's rule rather than a weakening of it — a warm sentence that was not
+#: there a moment ago cannot be ignored, where a permanent `0` can.
+#:
+#: SO THIS CONTROL SUPPRESSES THE WHOLE LINE and is scored on the four labels that read it, all of
+#: which the learn view draws on every run. **THE LOSS SEMANTICS ARE SCORED IN NODE INSTEAD**,
+#: where they can be produced on demand: `bench/m32-xray/probe.mjs` drives a reader past its own
+#: window (256 records missed while `dropped` reads 0) and an undersized ring (1,952 dropped). A
+#: browser clause that waited for a busy desktop to drop a record would be a flake, not a gate.
 _NO_CENSUS_FAILS = (
-    "the drawn census names the RING's own loss",
-    "the drawn census names the READER's own loss",
+    "the census is DRAWN and not merely accounted",
+    "the drawn census names the observer's share",
+    "the drawn census names what capturing cost",
+    "and says that stepping costs nothing",
     "the page's own verdict is ok",
 )
 
@@ -10738,7 +10786,7 @@ CONTROLS: Dict[str, NegativeControl] = {
     ),
     "ev-b-pointer": NegativeControl(
         name="ev-b-pointer",
-        why="ev_b_pointer=1: `taskmgr` is spawned with its own declared `--ev-b-pointer` flag, "
+        why="ev_b_pointer=1: `top` is spawned with its own declared `--ev-b-pointer` flag, "
             "which restores `if (!(ev.b & WPTR_DOWN))`. `ev.b` is the pointer's Y and `WPTR_DOWN` "
             "is 0x10, so a press selects a row only where bit 4 of the y happens to be set.\n"
             "THE ONE CONTROL HERE WHOSE SUBJECT IS ALREADY FIXED, which is what makes it a "
@@ -10763,7 +10811,7 @@ CONTROLS: Dict[str, NegativeControl] = {
     ),
     "forget-samples": NegativeControl(
         name="forget-samples",
-        why="forget_samples=1: `taskmgr` is spawned with its own declared `--forget-samples` flag, "
+        why="forget_samples=1: `top` is spawned with its own declared `--forget-samples` flag, "
             "which drops the PREVIOUS sample after every `/proc` read. No pair is ever comparable, "
             "so every rate divides by nothing and every figure cell draws the unknown mark.\n"
             "IT IS THE FIRST-SAMPLE PICTURE HELD PERMANENTLY, and that is the shape that makes it "
@@ -12363,16 +12411,21 @@ CONTROLS: Dict[str, NegativeControl] = {
             "mutation of the page: `www/m32.html` passes `--no-census` on the spawn and the "
             "clauses then read what the renderer actually drew. A page-side patch would have been "
             "a world in which the program was innocent.\n"
-            "WHAT MUST BREAK: exactly two labels, and they are two because they are two CLAIMS. "
-            "`ring dropped` is records the RING overwrote; `I missed` is records that went past "
-            "between two of this reader's own samples, which the ring's counter cannot see "
-            "(`bench/m32-xray/probe.mjs` measures a reader missing 256 records while `dropped` "
-            "reads 0). A view publishing one of them lies by omission, so a control that moved "
-            "only one would leave the other coupled to nothing.\n"
+            "WHAT MUST BREAK: the whole census line, which the program does not draw at all "
+            "under this flag — the observer's share, what the captures cost, and that stepping is "
+            "free.\n"
+            "**IT DECLARED THE TWO LOSS LABELS AND THAT DECLARATION WENT STALE, WHICH THE CONTROL "
+            "ITSELF CAUGHT.** `RECORDS LOST` is now silent on a run that lost nothing, which is "
+            "the correct picture rather than a missing figure, so a browser proof cannot assert it "
+            "— the loss SEMANTICS are scored in `bench/m32-xray/probe.mjs`, which drives a reader "
+            "past its own window (256 records missed while the ring's `dropped` reads 0) and an "
+            "undersized ring (1,952 dropped). `bench/m32-xray/drive.py` reported BROKEN "
+            "DECLARATION and exited 4; `bench/m32-xray/firefox-xray.py` reported PROVED NOTHING "
+            "and exited 4. Neither was found by reading.\n"
             "WHAT MUST HOLD, and it is the informative half: EVERYTHING ELSE. The trace is still "
             "read, still paired, still drawn; the corpus still loads; the anatomy pane still "
-            "reads `/proc`; the boundary clauses are untouched. Measured: 31 of 33 clauses green "
-            "under it. That narrowness is the declaration to check first — a control satisfied by "
+            "reads `/proc`; the boundary clauses are untouched. Measured: 5 red and 53 intact. "
+            "That narrowness is the declaration to check first — a control satisfied by "
             "any failure verifies nothing.",
         serve_kwargs={},
         fixture=None,
@@ -12407,7 +12460,7 @@ CONTROLS: Dict[str, NegativeControl] = {
             "deterministically, over 400 calls and a forced wrap, which is where the arithmetic "
             "belongs.\n"
             "WHAT MUST HOLD: everything else. The census still reports both losses, the corpus "
-            "still loads, the window still draws. Measured: 32 of 33.",
+            "still loads, the window still draws. Measured: 46 of 47.",
         serve_kwargs={},
         fixture=None,
         query=(("naive", "1"),),
@@ -18885,9 +18938,9 @@ def _page_blame(got: Dict[str, Any]) -> str:
     honesty), and this is the swallow.
 
     SHOWN CAPABLE OF FIRING, and the staging is one line: `if (typeof document === "undefined")
-    throw new Error("...")` at the top of src/bin/taskmgr.mjs faults pid 4 during its own init and
+    throw new Error("...")` at the top of src/bin/top.mjs faults pid 4 during its own init and
     nothing else. The GATE is load-bearing — www/m16.html imports that module for
-    `TASKMGR_METRICS`, so an unconditional throw breaks the PAGE and never reaches a process.
+    `TOP_METRICS`, so an unconditional throw breaks the PAGE and never reaches a process.
     """
     parts = []
     if got.get("faults"):
@@ -19052,11 +19105,11 @@ def _m16_record(env: Env, dpr: float, got: Dict[str, Any]) -> None:
          "its client area, since a canvas is a replaced element and otherwise lands on the client "
          "box anyway. --negative frozen-surface makes `files` and `imgview` ignore `WEV_CLIENT` "
          "through their own flag. --negative css-px-surface is the unit error. --negative "
-         "forget-samples makes `taskmgr` drop the PREVIOUS sample after every `/proc` read, through "
+         "forget-samples makes `top` drop the PREVIOUS sample after every `/proc` read, through "
          "its own declared flag, so no pair is comparable and every figure cell draws the unknown "
          "mark — the first-sample picture held permanently, and the only world that can say the "
          "rate clauses are about the SAMPLING rather than about four columns of text. "
-         "ev-b-pointer restores `taskmgr`'s `ev.b & WPTR_DOWN`, which is the pointer's Y read as a "
+         "ev-b-pointer restores `top`'s `ev.b & WPTR_DOWN`, which is the pointer's Y read as a "
          "flag word — the one control here whose subject is a defect already fixed by `de8a68a`. "
          "--negative no-isolation must come out BROKEN: no SAB, no kernel, no surface.",
 )
@@ -19633,7 +19686,7 @@ def _landing_docs(manifest: str) -> Dict[str, Any]:
 
     THE BLOCK IS `KEYS` TO THE END OF THE FILE, not `KEYS` to the next heading, so a second
     two-column table below it — `files`' pointer gestures are one — is covered without this parser
-    learning what a heading is. 29 rows for `files` and 12 for `taskmgr`, measured.
+    learning what a heading is. 29 rows for `files` and 12 for `top`, measured.
 
     DERIVED FROM THE MANIFEST AND THEN FROM THE FILES, never from a list here. `USR_ENTRIES` is
     what decides whether a file in `src/doc/` reaches `/usr` at all — a file on disk that no row
@@ -20090,7 +20143,7 @@ def check_landing(env: Env) -> None:
     #
     # DERIVED OVER THE WHOLE TABLE, so a row a later milestone adds is covered with this file
     # unedited. TWO MORE ROWS WERE ALREADY WRONG when the clause was written: `files` (its own
-    # 300000) and `taskmgr` (600000), both staged with no `-c` at all — so a file manager or a task
+    # 300000) and `top` (600000), both staged with no `-c` at all — so a file manager or a task
     # manager a reader left open vanished exactly as the desktop did, and nobody had looked because
     # the desktop's disappearance was the louder symptom. Every row here is a long-lived window
     # program; a future row that genuinely is not will turn this red, which is the right
@@ -20117,7 +20170,7 @@ def check_landing(env: Env) -> None:
 
     # ---- the help a program used to say on its own face, read at a REAL PROMPT ----------------
     #
-    # THE OWNER'S ASK, AND IT IS A ROUTE AND NOT A DELETION. The descriptions came off `taskmgr`'s
+    # THE OWNER'S ASK, AND IT IS A ROUTE AND NOT A DELETION. The descriptions came off `top`'s
     # table and out of both programs' startup output; what has to be asserted is that a reader can
     # still get at them. So the file is `cat`ted by a REAL process out of the read-only base, and
     # every row of its own `KEYS` block has to come back — whitespace collapsed, because the screen

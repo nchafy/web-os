@@ -21,6 +21,7 @@ kernel in a Worker, a surface on a canvas and real input, which is this file.
 EXIT CODES follow `scripts/check.py`'s convention: 0 ok, 1 a clause failed, 3 the page never
 reached a terminal state, 4 a control proved nothing.
 """
+import re
 import sys
 import time
 import pathlib
@@ -38,11 +39,19 @@ import cdp  # noqa: E402
 CONTROLS = {
     # D7's own negative control, in as many words: "the dropped-record counter must become non-zero
     # AND BE DISPLAYED — a trace view that silently drops records shows a clean picture of a broken
-    # system" (MILESTONES.md §D7). The two losses are two clauses because they are two claims: the
-    # ring's own overwrite and this reader's gap between samples.
+    # system" (MILESTONES.md §D7).
+    #
+    # **IT NAMED THE TWO LOSS CLAUSES AND THEY ARE NOT WHAT THIS WORLD MOVES ANY MORE.** The loss
+    # line is silent on a run that lost nothing, which is the correct picture and not a missing
+    # figure, so the browser proof asserts the OBSERVER figures and the ABSENCE of a warning — and
+    # the loss semantics are scored in `bench/m32-xray/probe.mjs`, where a reader can be driven past
+    # its own window on demand. A stale declaration here is caught rather than tolerated: the run
+    # reported BROKEN DECLARATION and exited 4.
     "no-census": {
-        "census.theCensusNamesTheRingsOwnLoss",
-        "census.theCensusNamesTheReadersOwnLoss",
+        "census.theCensusIsDrawn",
+        "census.theCensusNamesTheObserversShare",
+        "census.theCensusNamesTheObserversCost",
+        "census.theCensusSaysSteppingIsFree",
     },
     # The naive pairing, which dates an orphan from the window's own start stamp and so draws it as
     # a 0.0 us call. IT NEEDS A WRAPPED WINDOW to have anything to move, which a quiet page may not
@@ -74,9 +83,23 @@ STATE = """(() => {
 _OVERLAP_ANCHOR = """        x: px(PAD), y: px(bottomTop + LESSON_LEAD * 2 + 3), size: px(TEXT_PX - 2),
         rgba: INK_DIM, flags: DLT_MONO,
 """
-_OVERLAP_PATCH = """        x: px(right), y: px(bottomTop + LESSON_LEAD + 3), size: px(TEXT_PX - 2),
-        rgba: INK_DIM, flags: DLT_MONO | DLT_RIGHT | DLT_ELLIPSIS,
-        maxWidth: px(tableW / 2),
+#:
+#: THE RIGHT ANCHOR IS `tableW - PAD` AND NOT THE LIST'S, because the band spans the whole window
+#: while the step list stops at the pane. A patch naming a binding that is not in this scope throws
+#: at module evaluation and the page never reaches a terminal state at all — which is what the first
+#: spelling of this patch did (it said `right`, the step list's own anchor, which is `listRight`).
+#:
+#: IT MOVES THE BASELINE AND NOTHING ELSE, AND TWO RICHER PATCHES WERE TRIED AND REJECTED FIRST.
+#: The original line was right-anchored with `DLT_ELLIPSIS` and a `maxWidth`, and reproducing that
+#: literally fails twice over: the program no longer imports `DLT_ELLIPSIS`, so the patch throws at
+#: use and the page never reaches a terminal state at all; and the renderer reads neither the flag
+#: nor `maxWidth` (constraint 355), so a right-anchored run only overlaps when the two strings
+#: happen to be long enough — measured, the current corpus's longest citation line clears the
+#: verdict by about nine pixels and the control reported PROVING NOTHING over a tree it had
+#: genuinely broken. A left-anchored run on the verdict's own baseline overlaps it by ~190 px for
+#: every lesson in the corpus, which is a control that cannot pass by luck.
+_OVERLAP_PATCH = """        x: px(PAD), y: px(bottomTop + LESSON_LEAD + 3), size: px(TEXT_PX - 2),
+        rgba: INK_DIM, flags: DLT_MONO,
 """
 
 
@@ -142,12 +165,16 @@ def report(st, label):
               f"orphanExits={r.get('orphanExits')} orphansDated={r.get('orphansDated')}")
         account = r.get("account") or {}
         if account:
-            print(f"  account: windowCalls={account.get('windowCalls')} "
+            print(f"  account: records={account.get('records')} "
+                  f"enters={account.get('enters')} "
                   f"mine={account.get('mine')} ({round(account.get('minePct') or 0)}%) "
-                  f"lessons={account.get('lessons')} lessonCalls={account.get('lessonCalls')} "
-                  f"anatomy={account.get('anatomyPath')!r} kind={account.get('anatomyKind')!r} "
-                  f"subject={account.get('selectedSubject')!r} "
-                  f"verdict={account.get('selectedVerdict')!r}")
+                  f"step={account.get('step')}/{account.get('steps')} "
+                  f"inside={account.get('insideAtStep')!r} procs={account.get('procs')} "
+                  f"snapshotCalls={account.get('snapshotCalls')} "
+                  f"stepCalls={account.get('stepCalls')} "
+                  f"lessons={account.get('lessons')}/{account.get('lessonCalls')} "
+                  f"anatomy={account.get('anatomyPath')!r} "
+                  f"subject={account.get('subject')!r} verdict={account.get('verdict')!r}")
     return len(good), len(bad), flat
 
 
@@ -194,25 +221,39 @@ def layout(page, port):
     because the account is right about every figure while the pixels sit on each other.
 
     Runs come from `Surface.runs`, which is the renderer's own record of what it put on the canvas.
-    """
-    page.navigate(f"http://127.0.0.1:{port}/www/m32.html")
-    deadline = time.time() + 180
-    while time.time() < deadline:
-        st = page.evaluate("(() => ({ v: String((globalThis.M32||{}).verdict||'') }))()") or {}
-        if st.get("v") == "live":
-            break
-        time.sleep(0.5)
-    else:
-        print("FATAL the live page never went live")
-        return {}
-    M26.settle(page, 2500)
-    got = page.evaluate(LAYOUT_READ) or {}
-    if got.get("error"):
-        print("FATAL could not read the X-ray surface:", got["error"])
-        return {}
 
-    runs = got["runs"]
-    width = got["w"]
+    **IT READS BOTH VIEWS, AND READING ONE WAS A DEFECT IN THIS PASS.** The band the overlap was
+    measured in is `--learn`'s, and the bare URL does not pass that flag — so a pass that loaded
+    only the product URL scored a window in which the three runs it is named for ARE NOT DRAWN, and
+    `--control overlap` patched a line nothing rendered and reported PROVING NOTHING. The learn view
+    is reached through the proofs URL, which leaves one running; the plain view is the bare URL, and
+    it is kept because its key line is a different string from the learn view's.
+    """
+    views = []
+    for label, query, want in (("learn", "proofs=1", ("green", "red")),
+                               ("plain", "", ("live",))):
+        page.navigate(f"http://127.0.0.1:{port}/www/m32.html"
+                      + (f"?{query}" if query else ""))
+        deadline = time.time() + 180
+        while time.time() < deadline:
+            st = page.evaluate(
+                "(() => ({ v: String((globalThis.M32||{}).verdict||'') }))()") or {}
+            if st.get("v") in want:
+                break
+            time.sleep(0.5)
+        else:
+            print(f"FATAL the {label} view never reached {want}")
+            return {}
+        M26.settle(page, 2500)
+        got = page.evaluate(LAYOUT_READ) or {}
+        if got.get("error"):
+            print(f"FATAL could not read the {label} X-ray surface:", got["error"])
+            return {}
+        views.append((label, got))
+
+    runs = [dict(r, view=label) for label, got in views for r in got["runs"]]
+    width = max(got["w"] for _, got in views)
+    got = {"runs": runs, "w": width, "h": max(g["h"] for _, g in views)}
 
     # `DLT_RIGHT` IS 4 AND `DLT_CENTER` IS 8 (`src/abi.mjs`), AND THE ALIGNMENT DECIDES WHAT `x`
     # MEANS. This pass's first version added the width to `x` for every run, which is only true of
@@ -232,17 +273,19 @@ def layout(page, port):
     for r in runs:
         # A MONO WIDTH, WHICH UNDER-ESTIMATES A PROPORTIONAL RUN AND SO CANNOT INVENT AN OVERLAP.
         x0, x1 = extent(r)
-        by_y.setdefault(r["y"], []).append((x0, x1, r["text"]))
+        # KEYED BY (VIEW, BASELINE): two views are two canvases, so a run in one can never sit on
+        # a run in the other, and a shared key would invent overlaps between them.
+        by_y.setdefault((r["view"], r["y"]), []).append((x0, x1, r["text"]))
 
     overlaps = []
-    for y, items in sorted(by_y.items()):
+    for (view, y), items in sorted(by_y.items()):
         items.sort()
         for i in range(len(items) - 1):
             a, b = items[i], items[i + 1]
             # ONE PIXEL OF SLACK, because a right-aligned run's start is the renderer's and this
             # width is an upper bound; a true overlap is tens of pixels, as the measured one was.
             if b[0] < a[1] - 1:
-                overlaps.append((y, a, b))
+                overlaps.append((f"{view} y={y}", a, b))
 
     # PAST EITHER EDGE: a right-aligned run that is too long runs off the LEFT, which is just as
     # unreadable as running off the right and which the first version could not have seen.
@@ -252,9 +295,11 @@ def layout(page, port):
         if x1 > width + 1 or x0 < -1:
             past.append((r, x0, x1))
 
-    print(f"\nlayout: {len(runs)} runs on a {width}x{got['h']} device-px surface")
+    print(f"\nlayout: {len(runs)} runs over "
+          + ", ".join(f"{label} ({len(g['runs'])})" for label, g in views)
+          + f" on a {width}x{got['h']} device-px surface")
     for y, a, b in overlaps:
-        print(f"  OVERLAP y={y}: {a[2][:38]!r} x=[{a[0]:.0f},{a[1]:.0f}] OVER "
+        print(f"  OVERLAP {y}: {a[2][:38]!r} x=[{a[0]:.0f},{a[1]:.0f}] OVER "
               f"{b[2][:38]!r} x=[{b[0]:.0f},{b[1]:.0f}]")
     for r, x0, x1 in past:
         print(f"  PAST EDGE y={r['y']} x=[{x0:.0f},{x1:.0f}] outside [0,{width}]: "
@@ -302,6 +347,11 @@ def gestures(page, port):
           return {
             runs: e.surface.runs.map((x) => String(x.text)),
             at: { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + 80) },
+            // THE CANVAS'S OWN VIEWPORT RECT, so a scrub can be aimed at the timeline band
+            // without this script restating where the band is: it reads the surface's box and
+            // the program's own layout decides the rest.
+            rect: { left: Math.round(r.left), top: Math.round(r.top),
+                    w: Math.round(r.width), h: Math.round(r.height) },
           };
         }
       }
@@ -313,42 +363,113 @@ def gestures(page, port):
         print("FATAL could not read the X-ray surface:", first["error"])
         return {}
 
-    # A PRESS ON THE STREAM FIRST, which is what gives the surface the focus a key needs. It also
-    # selects whatever row is under it, which is a gesture worth having on its own.
-    M26.click(page, first["at"]["x"], first["at"]["y"])
-    M26.settle(page, 400)
-    picked = page.evaluate(read) or {}
-
-    # `]` PINS THE FIRST LESSON. The subject drawn must change to one of the corpus's, and it must
-    # be reachable WITHOUT a call being selected for it — which is the whole reason the pin exists.
-    page.type_keys("]")
-    M26.settle(page, 500)
-    pinned = page.evaluate(read) or {}
-    page.type_keys("]")
-    M26.settle(page, 500)
-    stepped = page.evaluate(read) or {}
-    page.type_keys("f")
-    M26.settle(page, 500)
-    filtered = page.evaluate(read) or {}
-
     def joined(x):
         return "\n".join(x.get("runs") or [])
 
+    def account():
+        st = page.evaluate(STATE) or {}
+        return (st.get("readings") or {}).get("liveAccount") or {}
+
+    # A PRESS ON THE STEP LIST FIRST, which is what gives the surface the focus a key needs. It
+    # also moves the cursor to the row under it, which is a gesture worth having on its own.
+    M26.click(page, first["at"]["x"], first["at"]["y"])
+    M26.settle(page, 400)
+    pressed = page.evaluate(read) or {}
+
+    # **STEPPING.** Left is backward through history, which is the direction a trace is read in.
+    # The clause reads the DRAWN title, which carries `step N of M` — so it is the pixels and not a
+    # figure the page could be wrong about on its own.
+    def step_no(x):
+        m = re.search(r"step (\d+) of (\d+)", joined(x))
+        return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+    at_press = step_no(pressed)
+    page.press("ArrowLeft")          # Left
+    M26.settle(page, 300)
+    back_one = page.evaluate(read) or {}
+    at_back = step_no(back_one)
+    page.press("ArrowRight")          # Right
+    M26.settle(page, 300)
+    at_fwd = step_no(page.evaluate(read) or {})
+    page.press("Home")          # Home
+    M26.settle(page, 300)
+    at_home = step_no(page.evaluate(read) or {})
+    page.press("End")          # End
+    M26.settle(page, 300)
+    ended = page.evaluate(read) or {}
+    at_end = step_no(ended)
+
+    # **GOING INTO A PROCESS**, which is the owner's second sentence. `enter` takes the marked
+    # process; the title then names it, which is what says the drill-down happened rather than a
+    # filter being applied somewhere invisible.
+    page.press("Enter")          # Enter
+    M26.settle(page, 400)
+    inside = page.evaluate(read) or {}
+    page.press("Escape")          # Escape
+    M26.settle(page, 400)
+    backout = page.evaluate(read) or {}
+
+    # **A SCRUB ON THE TIMELINE**, which is the owner's third ask and the only way to reach a
+    # moment far from the cursor. The bar is drawn across the step list's width just under the
+    # census, so a press near its left end must land near the oldest record it holds.
+    surf = page.evaluate(read) or {}
+    rect = surf.get("rect") or {}
+    if rect:
+        bar_y = rect["top"] + 46
+        page_left = rect["left"] + 20
+        page_right = rect["left"] + int(rect["w"] * 0.5)
+        M26.click(page, page_left, bar_y)
+        M26.settle(page, 350)
+        at_left = step_no(page.evaluate(read) or {})
+        M26.click(page, page_right, bar_y)
+        M26.settle(page, 350)
+        at_mid = step_no(page.evaluate(read) or {})
+    else:
+        at_left = at_mid = (0, 0)
+
+    # THE LESSON STEPPER is `--learn`'s, and the bare URL runs the PLAIN view — so it is asserted
+    # on the page's own proofs rather than here. What this run can say is that the plain view does
+    # NOT draw a lesson, which is the separation the owner asked for.
+    plain = page.evaluate(read) or {}
+
     c = {
-        "theStreamDrawsSyscallRows": "CALL" in joined(first) and "SEQ" in joined(first),
-        "aPressSelectsWithoutBreakingTheWindow": bool(picked.get("runs")),
-        # The pin is observable as a verdict word appearing for a subject nothing selected.
-        "steppingTheCorpusDrawsALesson": any(
-            f"{v} here" in joined(pinned) for v in ("live", "partial", "inverted", "absent")),
-        "steppingAgainMovesToAnotherLesson": joined(pinned) != joined(stepped),
-        "theUnpinHintAppearsOncePinned": "unpin" in joined(pinned),
-        # `f` flips the legend's own wording, which is the program reporting the filter it applied.
-        "theFilterKeyFlipsItsOwnLegend": ("hide mine" in joined(stepped)
-                                          and "show mine" in joined(filtered)),
+        "theStepListDrawsSentencesAndNotColumns":
+            "calls " in joined(first) and " returns" in joined(first),
+        "theStepListIsHeaded": "OPERATION" in joined(first),
+        "theProcessPaneNamesTheStep": "PROCESSES AT STEP" in joined(first),
+        "aPressMovesTheCursorWithoutBreakingTheWindow": at_press[1] > 0,
+        # LEFT GOES BACK ONE STEP AND RIGHT RETURNS, which is two clauses because a key that moved
+        # the cursor in only one direction would satisfy a single one of them.
+        "leftStepsBackwardThroughHistory": at_back[0] == at_press[0] - 1,
+        "rightStepsForwardAgain": at_fwd[0] == at_press[0],
+        "homeReachesTheOldestRecord": at_home[0] == 1,
+        # **END CANNOT BE COMPARED AGAINST A TOTAL READ AFTERWARDS**, and that is the capture
+        # working rather than the key failing: the history grows while the gesture runs — measured
+        # 838 records at the first press and 1,494 by the last read — so `step == total` is a race
+        # by construction. What holds is that End moved the cursor far forward from Home.
+        "endMovesForwardFromTheOldest": at_end[0] > at_home[0] and at_end[0] > at_fwd[0],
+        # AND THE GROWTH ITSELF IS THE OWNER'S SECOND ASK, so it is a clause rather than a note:
+        # the totals seen across the run must increase, which only an APPENDING capture produces.
+        "theHistoryGrewWhileTheWindowWasOpen": at_end[1] > at_press[1],
+        # THE DRILL-DOWN: the title names a process, and escape gives the snapshot back.
+        "enterGoesIntoAProcess": "snapshot" not in joined(inside).split("\n")[0],
+        "escapeComesBackToTheSnapshot": "snapshot" in joined(backout),
+        # THE TIMELINE SCRUBS. Two presses at different x must land on different steps, and the
+        # left end must be nearer the oldest record than the middle is — which is the bar being
+        # scaled to the history rather than merely clickable.
+        "aPressOnTheTimelineScrubs": at_left[0] != at_mid[0],
+        "theTimelineIsScaledToTheHistory": 0 < at_left[0] < at_mid[0],
+        # THE PLAIN VIEW IS A TOOL AND NOT A TUTORIAL: no verdict word, no `try it`.
+        "thePlainViewDrawsNoLesson": not any(
+            f"{v} here" in joined(plain) for v in ("live", "partial", "inverted", "absent")),
+        "thePlainViewPointsAtTheLearnFlag": "--learn for lessons" in joined(plain),
     }
     print("\ngestures:")
     for k, v in c.items():
         print(f"  {'ok  ' if v else 'FAIL'}  {k}")
+    print(f"  steps walked: press={at_press} left={at_back} right={at_fwd} "
+          f"home={at_home} end={at_end}")
+    print(f"  drill-down title: {joined(inside).split(chr(10))[0][:60]!r}")
     return c
 
 

@@ -66,15 +66,15 @@ Three further defects were found during the audit and are included because they 
 gesture and the same files. **One of the three has since been fixed in code and is kept here
 because its check has not landed:**
 
-- **`taskmgr` tested the pointer modifier against the y coordinate. FIXED, in commit `de8a68a`,
+- **`top` tested the pointer modifier against the y coordinate. FIXED, in commit `de8a68a`,
   and only the registration is still owed.** The defect was `if (!(ev.b & WPTR_DOWN)) continue;`:
   `ev.b` is y (`src/abi.mjs:402`, `pointerAt` at `:1424`) and `WPTR_DOWN` is `0x10`
   (`src/abi.mjs:464`), so a press selected a row only in the band of each 18-px row
-  (`src/bin/taskmgr.mjs:54`) where `y & 0x10` was set. The current line is
-  `if (!(ev.mods & WPTR_DOWN)) continue;` (`src/bin/taskmgr.mjs:341`), matching
+  (`src/bin/top.mjs:54`) where `y & 0x10` was set. The current line is
+  `if (!(ev.mods & WPTR_DOWN)) continue;` (`src/bin/top.mjs:341`), matching
   `src/bin/files.mjs:443` and `src/bin/paint.mjs:184`, with the history kept as a comment at
   `:334-340`. **What has not landed is a registered check**: the gate is
-  `bench/m14-shell/taskmgr.py`, and `grep -n taskmgr scripts/check.py` is empty, so the fix rests on
+  `bench/m14-shell/top.py`, and `grep -n top scripts/check.py` is empty, so the fix rests on
   a bench nobody re-runs in the suite. R10 is that registration.
 - **A right-click inside a surfaced window raises the browser's own menu over the OS.**
   `#wirePointer` (`src/wm/winhost.mjs:545`) wires pointerdown/move/up/cancel/keydown/focus/blur from
@@ -128,7 +128,7 @@ dpr 2.** `files` declares `SURFACE_W = 420` (`src/bin/files.mjs:56`), hands it t
 `SURFACE_W + 20` (`:232`) and to `win_surface` unchanged (`:242`) — the same integer in two units.
 At dpr 2 a 420-device-px backing store is painted into a 428-CSS-px client area, which is 856 device
 px: **a 2× upscale before any resize happens.** The other four do the same — `imgview` 200×200
-(`src/bin/imgview.mjs:40-41`, `:105`), `taskmgr` 560 (`src/bin/taskmgr.mjs:57`, `:179`), `paint` and
+(`src/bin/imgview.mjs:40-41`, `:105`), `top` 560 (`src/bin/top.mjs:57`, `:179`), `paint` and
 `editor` from their own frame arithmetic.
 
 Three obligations follow, and they bind every section below.
@@ -198,7 +198,7 @@ releases the held area before charging the new one (`src/kernel/wins.mjs:1040`, 
 destroys the old canvas and builds a new one (`src/wm/winhost.mjs:503-521`). No program in
 `src/bin/` calls `win_surface` twice — the only four call sites are startup code
 (`src/bin/files.mjs:242`, `src/bin/imgview.mjs:105`, `src/bin/paint.mjs:105`,
-`src/bin/taskmgr.mjs:179`). Hit-testing survives any CSS scale, because `pointAt`/`clientAt` divide
+`src/bin/top.mjs:179`). Hit-testing survives any CSS scale, because `pointAt`/`clientAt` divide
 by the live `getBoundingClientRect` (`src/wm/surface.mjs:164-186`) — which is also why no existing
 geometry check could have caught bugs 2 and 4.
 
@@ -320,7 +320,7 @@ found beside them.
 | R7 | A Details view MUST show Name, Date modified, Type and Size, and clicking a header MUST sort — ascending, then descending, with directories always first and Size blank for a directory. | Details is the default Explorer view for non-media folders and the only one in which size and date are readable. The data is partly in hand: `files` pays an `lstat` per non-directory row and discards `size` and `mtimeNs` (`src/bin/files.mjs:193-195` against `decodeFilestat`, `src/abi.mjs:1185-1195`). | One `lstat` per row, for **every** row — a folder's Date modified needs a call nothing currently pays, and the dead `dir ? …` ternary inside `if (!dir)` at `:194` goes with it. **A10** is the cost fix, not the capability. |
 | R8 | A right-click inside a surfaced window MUST NOT raise the browser's context menu. | A foreign menu drawn over the operating system is the clearest possible breach, and it blocks R16 from being testable. | One `contextmenu` listener in `#wirePointer` (`src/wm/winhost.mjs:545`), matching the three existing call sites. |
 | R9 | The extension → program association MUST have exactly one definition, reachable by every program. | It lives inside one program today: `OPENS_FILES` at `src/bin/desktop.mjs:76`, unreachable from `files`, a shell `open` verb or a context menu. Its two siblings `FORMAT_BY_EXT` and `iconForPath` are in `src/libos/std.mjs:278`, `:315` for exactly this reason. | No ABI change. |
-| R10 | `taskmgr`'s row selection MUST carry a **registered** check. The code fix has landed (`de8a68a`, `src/bin/taskmgr.mjs:341`); the gate is `bench/m14-shell/taskmgr.py` and the suite does not run it. | The keys `t` and `x` kill whatever the selection landed on (`src/bin/taskmgr.mjs:270-281`), so a regression here kills the wrong process. CLAUDE.md: a fixed bug MUST become a check — a bench is not the suite, and `grep -n taskmgr scripts/check.py` is empty. | Nothing in the product. One registration, and the `ev-b-pointer` control that restores the defect. |
+| R10 | `top`'s row selection MUST carry a **registered** check. The code fix has landed (`de8a68a`, `src/bin/top.mjs:341`); the gate is `bench/m14-shell/top.py` and the suite does not run it. | The keys `t` and `x` kill whatever the selection landed on (`src/bin/top.mjs:270-281`), so a regression here kills the wrong process. CLAUDE.md: a fixed bug MUST become a check — a bench is not the suite, and `grep -n top scripts/check.py` is empty. | Nothing in the product. One registration, and the `ev-b-pointer` control that restores the defect. |
 
 **R1 is about the canvas's CSS box, and it does not forbid scaling.** A backing store smaller than
 that box is still stretched to it, by design — `src/wm/surface.mjs:33-35` states that contract, and
@@ -742,7 +742,7 @@ live-looking-button defect M11 already recorded.
   in full at boot (`src/kernel/providerfs.mjs:28-99`, `:133-145`, `:180`).
 - **A per-process memory column in Task Manager.** Not a shortfall — see below.
 - **CPU %, priority, a scheduler.** Constraint 21: there is no preemption. A process is killable and
-  not interruptible, and `src/bin/taskmgr.mjs:266` already says what its one timing column means.
+  not interruptible, and `src/bin/top.mjs:266` already says what its one timing column means.
 
 ### Impossible in a browser, and never to be promised
 
@@ -807,7 +807,7 @@ uncoalesced it is short by the most recent motion.
 | R14, R15, R17, R18 (mutations, trash, clipboard, drag) | Each verb asserts the **filesystem**, not the drawing: a created directory appears in a fresh `readdir`, a rename moves the inode, a delete leaves the bytes reachable from the Bin and a restore returns them, a paste produces equal bytes, and a cross-window drag with Ctrl held reports `DOBJ_EFFECT_COPY` with the source still present. Each refusal's errno is asserted **separately** — a single "it refused" passes for a filesystem that refused for the wrong reason, which is how M3's `truncate` answered ENOENT where it owed EROFS. | `--negative restore-overwrites` lets a restore clobber an occupied path: the refusal clause MUST fail. `--negative move-forced-copy` ignores the modifier: the effect clause MUST fail alone. |
 | R19 (refresh) | F5 re-lists and the selection survives for the rows that survive. | `--negative stale-listing` serves the cached rows: the content clause MUST fail. R32's live update is not scheduled, so neither it nor its control is owed yet — `docs/PLAN-SHELL.md` §6 carries why, and the directory-fd `poll` correction it depends on goes with it. |
 | R26 (thumbnails) | A blit of a known bitmap, read back with `surface.pixel` in the shape `pixelColor` renders an asked-for colour into (constraint 224), plus the refusal path: a short payload and a wrong fd kind each assert their own errno. | `--negative blit-unvalidated` accepts a short payload: the errno clauses MUST fail, and the drawn-pixel clause MUST hold, so the control is scoped to validation alone. |
-| R10, A2b, A12 and every other one-line correction | Each becomes a clause in an existing check, per CLAUDE.md: a fixed bug MUST become a check that would have caught it. `taskmgr`'s row selection is driven at a y whose `0x10` bit is **clear** — the exact input the pre-`de8a68a` code dropped — and the clause is a **registration** of the cases `bench/m14-shell/taskmgr.py` already drives, which the suite does not run. A2b asserts `/proc`'s `box:` **mid-drag**, with the pointer released outside the frame, which is the Firefox-capture case. `selfTest` in `src/wm/icons.mjs` MUST be called at module load, like `src/abi.mjs:2371`'s and `src/kernel/trace.mjs:166`'s. | For `taskmgr`, `--negative ev-b-pointer` restores the `ev.b` test and the clause MUST fail. For A2b, `--negative report-on-release` restores the release-only report and the mid-drag clause MUST fail. |
+| R10, A2b, A12 and every other one-line correction | Each becomes a clause in an existing check, per CLAUDE.md: a fixed bug MUST become a check that would have caught it. `top`'s row selection is driven at a y whose `0x10` bit is **clear** — the exact input the pre-`de8a68a` code dropped — and the clause is a **registration** of the cases `bench/m14-shell/top.py` already drives, which the suite does not run. A2b asserts `/proc`'s `box:` **mid-drag**, with the pointer released outside the frame, which is the Firefox-capture case. `selfTest` in `src/wm/icons.mjs` MUST be called at module load, like `src/abi.mjs:2371`'s and `src/kernel/trace.mjs:166`'s. | For `top`, `--negative ev-b-pointer` restores the `ev.b` test and the clause MUST fail. For A2b, `--negative report-on-release` restores the release-only report and the mid-drag clause MUST fail. |
 | Everything, in a second engine | `bench/m14-shell/firefox-drive.py` gains the file-manager gestures over `scripts/bidi.py`'s trusted input. Non-negotiable: the suite drives Chrome only, and that has now cost **four** milestones — M4a shipped a window that could not be dragged in Firefox, M6 shipped a policy under which no process started there, M11's blur band was placed at a constant pixel offset, M12's budget figure was a dpr-2 number. All four were green. **And §2's unit defect is dpr-shaped**, so every size clause above MUST be asserted at dpr 1 and dpr 2. | The existing `--prove-failure` in that driver. |
 
 **Inversion alone does not prove a check is coupled to its subject** — an assertion over a constant

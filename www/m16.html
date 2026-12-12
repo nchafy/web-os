@@ -78,7 +78,7 @@ import { MIN_W, MIN_H } from '/src/wm/window.mjs'
 import * as aero from '/src/wm/aero.mjs'
 import { DL_TEXT, DL_FILL_RECT, decodeDrawOps, textOfOps, pixelColor } from '/src/abi.mjs'
 import { FILES_METRICS } from '/src/bin/files.mjs'
-import { TASKMGR_METRICS } from '/src/bin/taskmgr.mjs'
+import { TOP_METRICS } from '/src/bin/top.mjs'
 import { drawnBox } from '/src/bin/imgview.mjs'
 import {
   bootKernel, spawnProgram, resultOf, ask as askKernel, until, sleep, gestureAsker,
@@ -102,10 +102,10 @@ const CFG = {
    *  a no-op at dpr 1 by construction, which is the pair that proves the suite can see a unit
    *  error at all. */
   cssPxSurface: params.get('css_px_surface') === '1',
-  /** `taskmgr` tests `ev.b & WPTR_DOWN` again — the y coordinate read as a flag word, which is
+  /** `top` tests `ev.b & WPTR_DOWN` again — the y coordinate read as a flag word, which is
    *  the defect `de8a68a` fixed and the one control here whose subject is committed code. */
   evBPointer: params.get('ev_b_pointer') === '1',
-  /** `taskmgr` drops the previous sample after every read, so no pair is ever comparable and every
+  /** `top` drops the previous sample after every read, so no pair is ever comparable and every
    *  figure cell draws the unknown mark — the FIRST-SAMPLE PICTURE held permanently. Its own
    *  declared `--forget-samples` flag, so the control is re-runnable rather than a source edit. */
   forgetSamples: params.get('forget_samples') === '1',
@@ -124,7 +124,7 @@ setHostControls({})
 const FILES = '/src/bin/files.mjs'
 const IMGVIEW = '/src/bin/imgview.mjs'
 const PAINT = '/src/bin/paint.mjs'
-const TASKMGR = '/src/bin/taskmgr.mjs'
+const TOP_URL = '/src/bin/top.mjs'
 const TERM = '/src/bin/term.mjs'
 const GREP = '/src/bin/grep.mjs'
 
@@ -765,7 +765,7 @@ async function resultRow (k, pid) {
    -------------------------------------------------------------------------------------------- */
 async function proofSelect (k, host) {
   const mgr = frameByTitle(host, 'Task Manager')
-  if (!mgr) throw new Error('no taskmgr window')
+  if (!mgr) throw new Error('no top window')
   const desk = deskBox()
   await raise(k, mgr)
   place(mgr, { x: 20, y: 20, w: 620, h: 520 })
@@ -792,7 +792,7 @@ async function proofSelect (k, host) {
   for (const dy of heights) {
     if (dy) {
       const g = gripAt(mgr)
-      await dragGrip(k, mgr, { x: g.x, y: g.y + dy }, `taskmgr-height${dy}`)
+      await dragGrip(k, mgr, { x: g.x, y: g.y + dy }, `top-height${dy}`)
     } else {
       await raise(k, mgr)
     }
@@ -817,11 +817,11 @@ async function proofSelect (k, host) {
     const settled = BATCHES.get(mgr.id) || 0
     await until(() => (BATCHES.get(mgr.id) || 0) > settled, 3000)
     /* THE SCALE IS MEASURED off the canvas, which is what `FILES_METRICS`'s docstring prescribes
-     * for a driver and what `bench/m14-shell/taskmgr.py` restated as a constant. */
+     * for a driver and what `bench/m14-shell/top.py` restated as a constant. */
     const scale = mgr.surface.w / mgr.surface.extent().cssW
-    const fits = TASKMGR_METRICS.maxRows(mgr.win.bodyEl.clientHeight)
+    const fits = TOP_METRICS.maxRows(mgr.win.bodyEl.clientHeight)
     const rowIndex = Math.max(0, Math.min(fits - 1, order[cases.length]))
-    const ySurface = Math.round(TASKMGR_METRICS.rowMid(rowIndex) * scale)
+    const ySurface = Math.round(TOP_METRICS.rowMid(rowIndex) * scale)
     const xSurface = Math.round(mgr.surface.w / 2)
     const at = mgr.surface.clientAt(xSurface, ySurface)
     const had = BATCHES.get(mgr.id) || 0
@@ -868,21 +868,21 @@ async function proofSelect (k, host) {
 }
 
 /**
- * WHICH ROW `taskmgr` DREW AS SELECTED, out of its own last batch, plus the pixel.
+ * WHICH ROW `top` DREW AS SELECTED, out of its own last batch, plus the pixel.
  *
  * The selection is a full-width band one row tall — the only fill rect that is both — so it is
  * found by its SHAPE rather than by a colour this page would have to restate. The row index comes
- * back through `TASKMGR_METRICS.rowTop`'s inverse, in CSS px, which is the program's own
+ * back through `TOP_METRICS.rowTop`'s inverse, in CSS px, which is the program's own
  * arithmetic.
  */
 function selectedRow (entry, scale) {
   const rects = fillRects(LAST_BATCH.get(entry.id))
-  const rowH = Math.round(TASKMGR_METRICS.ROW_H * scale)
+  const rowH = Math.round(TOP_METRICS.ROW_H * scale)
   const band = rects.find((op) => Math.abs(op.a3 - rowH) <= 1
     && op.a2 > entry.surface.w * 0.5)
   if (!band) return { index: -1, band: null, pixel: null }
   const topCss = band.a1 / scale
-  const index = Math.round((topCss - TASKMGR_METRICS.HEAD_H) / TASKMGR_METRICS.ROW_H)
+  const index = Math.round((topCss - TOP_METRICS.HEAD_H) / TOP_METRICS.ROW_H)
   // AND THE PIXELS, inside the band and clear of its own outline, because a band the program sent
   // and the page did not paint is not a selection a reader can see (constraint 40).
   const x = Math.round(band.a0 + band.a2 / 2)
@@ -948,7 +948,7 @@ async function proofMenu (k, host) {
 /* --------------------------------------------------------------------------------------------
    PROOF 8: THE FIGURES ARE RATES, AND A RATE CANNOT BE READ FROM ONE SAMPLE.
 
-   `taskmgr`'s four figure columns were LIFETIME TOTALS and are now per-second rates, computed in
+   `top`'s four figure columns were LIFETIME TOTALS and are now per-second rates, computed in
    the program between two reads of `/proc` — which is `top`'s arithmetic and not a number the
    kernel was asked for (see that file's header).
 
@@ -958,7 +958,7 @@ async function proofMenu (k, host) {
    previous one would satisfy every assertion over its own report. The cells come out of the display
    list the kernel announced, through `textOfOps` — the program's own strings.
 
-   WHY IT CANNOT PASS ON ONE SAMPLE, which is the clause's whole claim. The first table `taskmgr`
+   WHY IT CANNOT PASS ON ONE SAMPLE, which is the clause's whole claim. The first table `top`
    draws has no predecessor to difference against, so every figure cell is `UNKNOWN_CELL` by
    construction. A measured non-zero rate therefore proves two reads happened, were stamped, and
    were divided — none of which a constant could fake. `--negative forget-samples` is the world
@@ -972,11 +972,11 @@ async function proofMenu (k, host) {
 
 /** The four heads whose cells are rates. Read off the program's own `COLUMNS` rather than listed,
  *  so a renamed head cannot leave this proof quietly asserting nothing. */
-const RATE_HEADS = TASKMGR_METRICS.COLUMNS
+const RATE_HEADS = TOP_METRICS.COLUMNS
   .filter((c) => c.head.endsWith('/s') || c.head.endsWith('%')).map((c) => c.head)
 
 /**
- * `taskmgr`'s drawn table, decoded into rows of CELLS keyed by column head, plus its caption.
+ * `top`'s drawn table, decoded into rows of CELLS keyed by column head, plus its caption.
  *
  * A CELL IS BELOW THE HEADER BAND *AND* ON A COLUMN ANCHOR, and both tests are load-bearing. The
  * header row sits on every anchor, so the y test is what keeps `CALLS/s` the head out of the cells;
@@ -985,7 +985,7 @@ const RATE_HEADS = TASKMGR_METRICS.COLUMNS
  * index, which means this needs neither the scroll offset nor the program's text baseline.
  */
 function drawnTable (entry) {
-  const M = TASKMGR_METRICS
+  const M = TOP_METRICS
   const cssW = entry.surface.extent().cssW
   const scale = entry.surface.w / cssW
   const right = Math.max(cssW, M.TABLE_W) - M.PAD
@@ -1021,8 +1021,8 @@ function drawnTable (entry) {
 
 async function proofRates (k, host) {
   const mgr = frameByTitle(host, 'Task Manager')
-  if (!mgr) throw new Error('proofRates wants a taskmgr window')
-  const M = TASKMGR_METRICS
+  if (!mgr) throw new Error('proofRates wants a top window')
+  const M = TOP_METRICS
   const cellsIn = (table) => table.rows.flatMap(
     (row) => RATE_HEADS.filter((h) => row.cells[h] !== undefined)
       .map((h) => ({ head: h, text: row.cells[h] })))
@@ -1067,7 +1067,7 @@ async function proofRates (k, host) {
   rates.everyCellIsAFigureOrTheMark = cells.length > 0
     && cells.every((c) => c.text === M.UNKNOWN_CELL || FIGURE.test(c.text))
     && cells.every((c) => !c.text.includes('-'))
-  /* A MEASURED NON-ZERO, which no single sample can produce. `taskmgr` itself is the row that
+  /* A MEASURED NON-ZERO, which no single sample can produce. `top` itself is the row that
    * guarantees it — it polls and re-reads the whole of `/proc` every second — so this does not
    * depend on any other process on the desktop being busy. */
   rates.aRateIsMeasuredAndNonZero = measured.some(
@@ -1097,7 +1097,7 @@ async function stage (k, host) {
   if (CFG.cssPxSurface) filesArgv.push('--css-px-surface')
   const imgArgv = ['imgview', '-f', LOGO]
   if (CFG.frozenSurface) imgArgv.push('--no-resurface')
-  const mgrArgv = ['taskmgr']
+  const mgrArgv = ['top']
   if (CFG.evBPointer) mgrArgv.push('--ev-b-pointer')
   if (CFG.forgetSamples) mgrArgv.push('--forget-samples')
 
@@ -1108,7 +1108,7 @@ async function stage (k, host) {
   // so its store does not follow the frame. It is this page's aspect-ratio fixture.
   pids.paint = (await spawnProgram(k, PAINT, ['paint', '-w', String(PINNED_W),
     '-h', String(PINNED_H)])).pid
-  pids.taskmgr = (await spawnProgram(k, TASKMGR, mgrArgv)).pid
+  pids.top = (await spawnProgram(k, TOP_URL, mgrArgv)).pid
 
   for (const title of ['files', 'imgview', 'paint', 'Task Manager']) {
     if (!await surfaced(host, title)) throw new Error(`${title} never surfaced`)
@@ -1150,7 +1150,7 @@ async function live () {
   say('  drag any window\'s corner or edge: the file list shows MORE FILES when it is taller,')
   say('  and the image is re-rendered at the new size rather than stretched')
   say('  the surface is the client box in DEVICE pixels, so the text is the size it says it is')
-  say('  type `taskmgr &` or `paint &` at the prompt for two more surfaced programs')
+  say('  type `top &` or `paint &` at the prompt for two more surfaced programs')
   say('  `cat /proc/<pid>/win/<winid>` prints box: (CSS px), surface: and client: (device px)')
   say('  and dpr:, which is the factor between them')
   globalThis.M16.phase = 'live'
@@ -1172,7 +1172,7 @@ async function main () {
       : CFG.cssPxSurface
         ? 'CONTROL: css_px_surface (`files` asks for the client box in CSS px — the unit error).'
         : CFG.evBPointer
-          ? 'CONTROL: ev_b_pointer (`taskmgr` reads the pointer\'s Y as a flag word again).'
+          ? 'CONTROL: ev_b_pointer (`top` reads the pointer\'s Y as a flag word again).'
           : ''
   say('M16 — the client box IS the surface, in device pixels. ' + which)
   say('dpr ' + (window.devicePixelRatio || 1) + '. Every gesture below is REAL input and every')

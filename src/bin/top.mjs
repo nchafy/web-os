@@ -1,118 +1,30 @@
-// `taskmgr`: every process, what it is doing, and what it has cost — in a window.
+// `top`: every process, what it is doing, and what it has cost — in a window.
 //
-// Windows 7's Task Manager has a CPU column. THIS ONE DOES NOT.
-// There is no scheduler here. A process is a Worker, the browser decides when
-// it runs, and nothing in this system is told how long it ran for. A "% CPU" column would be a
-// number invented in this file.
+// A userland client of `/proc` with no privilege of its own: the same files `ps` reads. That is the
+// point of it being a program — a task manager that needed a capability would be evidence the
+// syscall boundary leaks.
 //
-//   `top`'s %CPU is "the task's share of the elapsed CPU time SINCE THE LAST SCREEN UPDATE"
-//   (<https://man7.org/linux/man-pages/man1/top.1.html>). So the window is the refresh interval,
-//   and the division happens in the VIEWER — the kernel is never asked for a rate, it keeps
-//   monotonic counters and the viewer subtracts two readings of them. macOS `top` makes exactly
-//   that an explicit mode: `-d`, "count events relative to the previous sample. Calculate CPU usage
-//   since the previous sample" (top(1), macOS 26.7.2). `iotop` names the same thing outright —
-//   `-D` "print delta times", `-P` "print %I/O (disk delta times)" (iotop(1), macOS 26.7.2) — so
-//   its percentage is a subtraction over an interval too.
+// **WHAT IT SHOWS, WHAT IT REFUSES TO SHOW, AND WHY THE FIGURES ARE RATES IS IN THE MAN PAGE**, at
+// `/usr/doc/top.txt` (`std.docPathFor`) — including the absent CPU column, what `KRNL%` is and is
+// not, the refused `KRNLms` column and the measurement that refused it, and the three marks a row
+// can carry. It is a reader's documentation and it lived in this header until the owner moved it:
+// *"remove the comment about what top is. if anything, that should all be in a man page."*
 //
-//   `htop` offers `CPU%` AND `TIME+` at once (htop(1) 3.5.3,
-//   <https://github.com/htop-dev/htop/blob/3.5.3/htop.1.in>): the rate and the lifetime total are
-//   two different facts and it discards neither. §WHERE THE TOTALS WENT, below, is why this table
-//   cannot follow it and what carries them instead.
-//
-// So the columns are what the kernel actually measures, under names that say so:
-//
-//   CALLS/s  syscalls issued per second of wall clock. The other half of busy — a thousand cheap
-//            calls and one expensive one are different shapes of load and this tells them apart.
-//   KRNL%    the share of wall clock the KERNEL spent servicing this process's syscalls
-//            (`Slot.serviceMs`). Not the process's own compute: a program spinning in a tight JS
-//            loop makes no syscalls and accrues none of this. It is the "busy" a kernel can see.
-//   READ /   bytes per second across `read` and `write`, counted at the one funnel every answered
-//   WRITE/s  call passes through (`finish` in src/kernel/kernel.mjs).
-//   FD       open file descriptions, which is the handle leak a long-running program shows first.
-//            A LEVEL AND NOT A RATE, so it stays as it is — the question about an fd count is how
-//            many are open, and a derivative of it would hide a leak that has stopped growing.
-//   WIN      windows, a level for `FD`'s reason. NOT their accounted surface area, although that is
-//            the one memory-shaped figure this kernel owns (`win_surface` charges it against a
-//            budget, constraint 219): the area is per-WINDOW and lives in
-//            `/proc/<pid>/win/<winid>`'s `surface:` line, so a column would cost a read per window
-//            per refresh to print a sum of unlike things.
-//
-// HOW A RATE IS ARRIVED AT, as five decisions rather than one. `makeRates` below is the whole of
-// it and each of these is a comment on the line that carries it:
-//
-//   1. THE KERNEL KEEPS MONOTONIC COUNTERS AND THIS PROGRAM DIVIDES. A kernel-maintained rate was
-//      the alternative and it is unavailable in principle, not merely unidiomatic: the kernel
-//      cannot know a reader's sampling cadence, `/proc` is regenerated per read and never cached,
-//      and constraint 72 keeps the trace ring clock-free. It is also what every tool above does.
-//   2. THE DIVISOR IS THE MEASURED INTERVAL, NEVER `REFRESH_MS`. The loop below fires a refresh
-//      when at least `REFRESH_MS` has passed, so the real interval is >= 1000 ms and slips whenever
-//      the tab is backgrounded, this process is parked or the kernel is busy. Dividing by the
-//      nominal figure would report a rate nobody observed, and it would UNDER-report by exactly the
-//      amount of the slip.
-//   3. THE FIRST SAMPLE HAS NO PREDECESSOR AND MUST NOT READ ZERO. `0` claims a process is idle;
-//      the truth is "not yet measured", and those are different enough that a reader would kill the
-//      wrong process. The mark is `UNKNOWN_CELL`, which is `src/bin/files.mjs`' mark for a statted
-//      row with a zero stamp, for the same reason and read the same way.
-//   4. A COUNTER THAT WENT BACKWARDS IS A SAMPLE THAT IS NOT COMPARABLE. One interval of unknown,
-//      then it recovers. A table that can print `-4000` calls/s is worse than one that prints
-//      nothing. The comment on the guard says what can actually produce it here, which is NOT pid
-//      reuse — see it before deleting the guard as dead.
-//   5. `KRNL%` AND krnlms/sec ARE ONE NUMBER SCALED: 1000 ms of service per second of wall clock
-//      is 100%, so the percent is the ms/sec figure over ten. Percent is what every tool above
-//      shows and it is the one that needs no unit in the cell. IT IS NOT CLAMPED, and that is
-//      decision 5's whole content — see `kernelPct`.
-//
-// THIS PROGRAM IS IN ITS OWN TABLE AND MEASURES ITSELF. It
-// polls every `POLL_MS` and re-reads every `/proc/<pid>/status` in the system every `REFRESH_MS`,
-// so its own `CALLS/s` is the largest figure in a quiet table and is mostly the cost of drawing
-// that table.
-//
-// WHERE THE TOTALS WENT. They are in `/proc/<pid>/status`, which
-// is where a cumulative counter belongs in a Linux-shaped system and where this program reads them
-// from — `cat /proc/<pid>/status` in the terminal that is already on the desktop prints all four.
-// A `KRNLms` column BESIDE `KRNL%`, which is htop's `TIME+`/`CPU%` pair exactly, was costed and
-// REFUSED ON A MEASUREMENT: the grid is width-bound at `TABLE_W` and a tenth
-// column collides with `STAT`. `bench/m26-rates/probe.mjs` is that measurement and it reports the
-// tightest gap in the grid, so the refusal is re-runnable rather than remembered.
-//
-// IT SCROLLS, AND THE TWO HALVES ARE BOTH NEEDED. `WEV_WHEEL` moves the offset and `DL_CLIP` keeps
-// the rows off the header. Neither works without the other: an unclipped scroll is a table whose
-// headers vanish under its own rows, which is exactly what the `no-clip` world shows.
-//
-// THE LIT ROW, AND A SELECTION THAT IS MORE THAN ONE ROW. Three pieces:
-//
-//   THE SELECTION is what `t` and `x` apply to, and it is a SET OF PIDS rather than a set of row
-//   indices. The table is re-read
-//   every second and a process that exits slides every row below it up by one, so a selection held
-//   by index names a different process a second later — and the verbs this program offers are
-//   `kill(2)`. A pid is the kernel's own identity for a process and cannot slide.
-//
-//   THE CURSOR is where the keys are, drawn as the row's OUTLINE where the selection is drawn as
-//   its FILL. Two marks because a Ctrl+click that DESELECTS a row leaves the cursor standing on an
-//   unselected row, and one mark cannot show that state at all.
-//
-//   THE LIT ROW is the hover, and it arrives as a `WEV_POINTER` with no button in it (constraint
-//   223). `WPTR_LEAVE` is the other half: without it the last hover a window ever gets is the one
-//   nearest the edge, so a row stays lit after the pointer has gone.
-//
-// THE TABLE FOLLOWS THE WINDOW. Its metrics are CSS pixels and the surface is the client box in
-// device pixels, so `S` converts and `px` is the only place it is applied.
-//
-// THERE IS NO PER-PROCESS HEAP FIGURE, and the window says so rather than leaving a gap a reader
-// fills in with a guess: `performance.measureUserAgentSpecificMemory` is per-AGENT, so it would
-// report one number for every Worker together, attributed to whichever process asked.
+// What stays here is what a reader of the CODE needs, beside the code that needs it. The five
+// decisions behind a rate are comments on the lines that make them, in `makeRates`.
 //
 // USAGE
 //
-//   taskmgr [-c MS]        MS is how long an idle window stays open
-//   taskmgr --ev-b-pointer A NEGATIVE CONTROL AND NOTHING ELSE: the pointer test reads a y
-//                          coordinate as a button mask (the shape fixed in de8a68a).
-//   taskmgr --forget-samples  A NEGATIVE CONTROL AND NOTHING ELSE: the previous sample is dropped
+//   top [-c MS]            MS is how long an idle window stays open
+//   top --ev-b-pointer     A NEGATIVE CONTROL AND NOTHING ELSE: the pointer test reads a y
+//                          coordinate as a button mask (the shape fixed in de8a68a). A flag rather
+//                          than a source edit, so the registered check's control is re-runnable
+//                          and scored.
+//   top --forget-samples   A NEGATIVE CONTROL AND NOTHING ELSE: the previous sample is dropped
 //                          after every read, so no pair is ever comparable and every figure cell
 //                          draws `UNKNOWN_CELL`. It is the FIRST-SAMPLE PICTURE held permanently.
 //
 // The contract this program is written against is in src/bin/true.mjs.
-
 import {
   POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EHOSTGONE,
   WEV_KEY, WEV_CLOSE, WEV_DESTROYED, WEV_RESIZE, WEV_FOCUS, WEV_POINTER, WEV_CLIENT, WEV_WHEEL,
@@ -124,7 +36,7 @@ import {
   SIGTERM, SIGKILL,
 } from "/src/abi.mjs";
 
-const NAME = "taskmgr";
+const NAME = "top";
 
 const POLL_MS = 100;
 const CEILING_MS = 600000;
@@ -316,7 +228,7 @@ const maxRowsFor = (hCss) =>
   Math.max(1, Math.min(ROWS_CAP, Math.floor((hCss - HEAD_H - FOOT_H) / ROW_H)));
 
 /** THE FURTHEST THE TABLE MAY SCROLL, in CSS px: the rows that do not fit, and not one pixel more.
- *  One arithmetic with two callers — the live clamp inside `run` and `TASKMGR_METRICS.maxScroll`
+ *  One arithmetic with two callers — the live clamp inside `run` and `TOP_METRICS.maxScroll`
  *  for a driver outside the process — because a clamp a driver computes differently is a driver
  *  that aims past the end and reports the program wrong. */
 const maxScrollFor = (n, rowsFit) => Math.max(0, (n - rowsFit) * ROW_H);
@@ -326,7 +238,7 @@ const maxScrollFor = (n, rowsFit) => Math.max(0, (n - rowsFit) * ROW_H);
  * (`src/bin/files.mjs`): a driver outside the process has to know where a row is, and a copy of
  * these numbers is a copy that drifts.
  *
- * `bench/m14-shell/taskmgr.py` restates `40 + i * 18 + 9` and converts it with
+ * `bench/m14-shell/top.py` restates `40 + i * 18 + 9` and converts it with
  * `Surface.clientAt`, which was right while the surface was a CSS-px box handed to `win_surface`
  * unconverted and is wrong at any ratio but 1: at dpr 2 a row's SURFACE y is twice its CSS y, so the
  * unscaled value lands above the table. CSS px is the honest unit for a driver because the canvas
@@ -343,7 +255,7 @@ const maxScrollFor = (n, rowsFit) => Math.max(0, (n - rowsFit) * ROW_H);
  * program reports (`scrollCss` in its account), or it clicks whichever row happens to be in slot N.
  * `rowAt` is the declared inverse of `rowTopAt` and takes the same offset.
  */
-export const TASKMGR_METRICS = Object.freeze({
+export const TOP_METRICS = Object.freeze({
   ROW_H, HEAD_H, FOOT_H, PAD, TABLE_W, ROWS_WANTED, ROWS_CAP, DEFAULT_H,
   rowTop: (i) => HEAD_H + i * ROW_H,
   rowMid: (i) => HEAD_H + i * ROW_H + ROW_H / 2,
@@ -434,7 +346,8 @@ function readTable(env) {
 const COUNTERS = ["calls", "kernelMs", "readBytes", "writeBytes"];
 
 /**
- * THE RATE LAYER — the whole of §HOW A RATE IS ARRIVED AT, as one closure with one method.
+ * THE RATE LAYER, as one closure with one method. The five decisions it makes are the
+ * comments inside it; the reader-facing half is `/usr/doc/top.txt`.
  *
  * It holds the previous reading of every counter and the clock stamp it was taken at, and nothing
  * else. It is a CLOSURE AND NOT MODULE STATE because two task managers in one worker would
@@ -566,7 +479,7 @@ export function run(env) {
     // the ratio it came with, and how many rows the box bought.
     resurfaces: 0, refusedSurface: 0, clientW: 0, clientH: 0, dpr: 1, maxRows: ROWS_WANTED,
     /* THE SCROLL, as figures a driver can assert on. `scrollCss` is the live offset in CSS px —
-       the second argument `TASKMGR_METRICS.rowTopAt` wants — and `firstRow` is the row at the
+       the second argument `TOP_METRICS.rowTopAt` wants — and `firstRow` is the row at the
        viewport top, which is the clause the proof reads. `clampTop` and `clampEnd` are counted
        SEPARATELY because the two ends are two clauses: a run that only ever hit one of them has
        not shown the clamp works, and an unclamped build leaves both at 0 while the offset runs
@@ -577,7 +490,7 @@ export function run(env) {
     /* THE SELECTION AND THE LIT ROW, as figures a driver can assert on. PIDS and not indices, for
        the reason the state below holds pids — a driver that asserted an index would be asserting
        whichever process is at that index when it reads. `cursorRow` is the one index here and it
-       is derived, for the driver that wants to aim `TASKMGR_METRICS.rowMidAt` at the cursor.
+       is derived, for the driver that wants to aim `TOP_METRICS.rowMidAt` at the cursor.
        `hoverPid` is 0 for "nothing is lit", which no process can be: `src/kernel/table.mjs`
        allocates pids from 1.
        `hovers` counts the buttonless records this program RECEIVED and `hoverChanges` the times
@@ -741,7 +654,7 @@ export function run(env) {
   const setScroll = (v) => {
     scroll = v;
     account.scrollCss = scroll;
-    account.firstRow = TASKMGR_METRICS.firstRowAt(scroll);
+    account.firstRow = TOP_METRICS.firstRowAt(scroll);
   };
 
   const relayout = (wCss, hCss, dpr) => {
@@ -750,7 +663,7 @@ export function run(env) {
     S = dpr;
     // THE INVERSE OF `DEFAULT_H`, written once in one direction and read in both — the same
     // relationship `rowTop` and `rowAt` have for a row's y.
-    maxRows = TASKMGR_METRICS.maxRows(hCss);
+    maxRows = TOP_METRICS.maxRows(hCss);
     account.maxRows = maxRows;
     /* A TALLER BOX SHORTENS THE SCROLL RANGE, so an offset that was legal is now past the end and
      * the table would be drawn against empty space below its last row. The selection is NOT
@@ -766,7 +679,7 @@ export function run(env) {
    *  either, which is what a reader sees. */
   const rowAt = (y) => {
     if (y < HEAD_H || y >= HEAD_H + maxRows * ROW_H) return -1;
-    const i = TASKMGR_METRICS.rowAt(y, scroll);
+    const i = TOP_METRICS.rowAt(y, scroll);
     return i >= 0 && i < rows.length ? i : -1;
   };
 
@@ -863,7 +776,7 @@ export function run(env) {
   const paint = () => {
     /** The first row the viewport shows, and one more than fits: a mid-row offset exposes the top
      *  of the row after the last whole one, and `ROWS_CAP` holds a slot for it. */
-    const first = TASKMGR_METRICS.firstRowAt(scroll);
+    const first = TOP_METRICS.firstRowAt(scroll);
     const shown = rows.slice(first, first + maxRows + 1);
     /** The rows band in CSS px, floored at the last row when the table is shorter than the box —
      *  so the position line and the legend sit under the table rather than under empty space. */
@@ -926,7 +839,7 @@ export function run(env) {
 
     /* THE LIT ROW GOES UNDER EVERYTHING ELSE IN THE BAND, which is the only order that works: a
      * wash drawn after a row's figures would be drawn OVER them, and a wash drawn after the
-     * selection's fill would change the one pixel `bench/m14-shell/taskmgr.py` reads the selection
+     * selection's fill would change the one pixel `bench/m14-shell/top.py` reads the selection
      * out of. A row that is already selected is already lit, so it gets no wash at all — the
      * selection says more than the hover does, and leaving the fill unblended is what keeps that
      * pixel readable. */
@@ -934,7 +847,7 @@ export function run(env) {
     if (litAt >= first && litAt <= first + maxRows && !selection.has(hoverPid)) {
       ops.push({
         op: DL_FILL_RECT,
-        a0: px(PAD), a1: px(TASKMGR_METRICS.rowTopAt(litAt, scroll) + HOVER_INSET),
+        a0: px(PAD), a1: px(TOP_METRICS.rowTopAt(litAt, scroll) + HOVER_INSET),
         a2: px(tableW - PAD * 2), a3: Math.max(1, px(ROW_H - HOVER_INSET * 2)), a4: HOVER_FILL,
       });
     }
@@ -942,7 +855,7 @@ export function run(env) {
     shown.forEach((row, n) => {
       /** The row's own index in the TABLE, which is what the scroll offset is relative to. */
       const i = first + n;
-      const top = TASKMGR_METRICS.rowTopAt(i, scroll);
+      const top = TOP_METRICS.rowTopAt(i, scroll);
       /* THE FILL SAYS SELECTED AND THE OUTLINE SAYS WHERE THE KEYS ARE. Two marks for two facts:
        * a Ctrl+click that deselects a row leaves the cursor on an unselected row, and a Shift
        * range leaves it at the end of a band whose other rows are equally selected. A reader who
@@ -998,7 +911,7 @@ export function run(env) {
      * At the default width the room is `TABLE_W` less a `PAD` at each side, 544 CSS px; a terse
      * wording of the keys measures 483.9 px of published advances and a fuller one 556.2 px. A
      * legend that can only be written in the space left over is a legend that will be wrong. The
-     * keys live in `/usr/doc/taskmgr.txt` (`std.docPathFor`), which has no width. */
+     * keys live in `/usr/doc/top.txt` (`std.docPathFor`), which has no width. */
     return env.win.draw(made.fd, ops);
   };
 
@@ -1048,6 +961,12 @@ export function run(env) {
   selectOnly(0);
   paint();
   std.say(env, `${NAME}: win ${made.win}, ${rows.length} process(es)\n`);
+  /* THE ADDRESS AND NOT THE DESCRIPTION. Three lines stood here carrying four facts — what the
+   * figures are, where the totals went, what KRNL% is not, and which modifier takes a range — and
+   * every one of them described the interface rather than reporting a fact about this run. They are
+   * `/usr/doc/top.txt` now, and this is the one line that has to stay: a file nobody can find
+   * is worse than the sentence it replaced. The path is DERIVED from the program's own name, so a
+   * rename cannot leave it pointing at nothing. */
   std.say(env, `keys, the columns and what KRNL% is: ${std.docPathFor(NAME)}\n`);
 
   /**

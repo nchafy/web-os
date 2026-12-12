@@ -1921,7 +1921,7 @@ export const MONO_FAMILY = 'ui-monospace, Menlo, Consolas, monospace';
  * store.
  *
  * DERIVED AND NOT CHOSEN: `Math.round(css * ratio)` over the CSS sizes programs draw at today
- * (`src/bin/files.mjs` TEXT_PX and TEXT_PX-1, `src/bin/taskmgr.mjs` TEXT_PX+1, TEXT_PX-1,
+ * (`src/bin/files.mjs` TEXT_PX and TEXT_PX-1, `src/bin/top.mjs` TEXT_PX+1, TEXT_PX-1,
  * TEXT_PX-2) times the ratios {1, 1.5, 2}. **The rounding is half-UP, which is JavaScript's and
  * not Python's**: 11 CSS px at dpr 1.5 is 16.5, so the set contains 17 and not the 16 a
  * `round()`-derived list publishes. A Python-derived set publishes a row nothing draws at and

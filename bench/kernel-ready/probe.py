@@ -2,7 +2,7 @@
 """WHOSE READINESS IS IT? The kernel's spawn-ready accounting, driven in a real isolated Chrome.
 
     python3 bench/kernel-ready/probe.py                  # the gate
-    python3 bench/kernel-ready/probe.py --order term,files,taskmgr
+    python3 bench/kernel-ready/probe.py --order term,files,top
     python3 bench/kernel-ready/probe.py --headed
 
 """
@@ -31,9 +31,9 @@ DOC = "/bench/kernel-ready/fixture.html"
 #: is the world the defect lived in; the three-program order is the same hazard with a batch in
 #: between, which is where a fix that only special-cased "the next spawn" would still fail.
 ORDERS = (
-    "desktop,files,taskmgr,term",   # the shipped staging's rule: a child-spawner LAST
+    "desktop,files,top,term",   # the shipped staging's rule: a child-spawner LAST
     "desktop,term,files",           # THE MEASURED FAULT: `stageDesktop` spawns `desktop` first
-    "desktop,term,files,taskmgr",   # the same hazard with a batch after it
+    "desktop,term,files,top",   # the same hazard with a batch after it
     "term,files",                   # and without `desktop`, which is NOT the world it was found in
 )
 

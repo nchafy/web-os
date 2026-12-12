@@ -1,5 +1,4 @@
-// `xray`: the system, seen through — the syscall stream, the structure each call touched, and the
-// principle it is an instance of, against the RUNNING kernel.
+// `xray`: a FROZEN SNAPSHOT of the running system, stepped through one syscall record at a time.
 //
 // WHAT THIS IS FOR. `docs/LEARNING-MODE.md` §1 argues that every interactive OS tutorial animates a
 // fiction, and that this project's views can read actual state instead. It then specifies 35 web
@@ -14,64 +13,78 @@
 //      syscalls as any app. If the debugger needs a privilege it cannot express as a normal
 //      syscall, the boundary is fiction."
 //
-// If this program ever needs a capability `true.mjs`'s contract does not give it, that is the
-// finding, and it is a finding about the kernel rather than about this file.
+// ── IT IS A SNAPSHOT AND NOT A TAIL, WHICH IS THE OWNER'S OWN ASK AND ALSO THE BETTER DESIGN ────
 //
-// WHY IT IS NOT `taskmgr`. `src/bin/taskmgr.mjs` answers "which process is busy now" — a table of
-// rates over the process table. This answers "what just happened, to what, and why is it shaped
-// like that" — a stream of CALLS, the structure under the selected one, and the lesson. Neither
-// subsumes the other and the division is the same one `top` and `strace` have.
+// The first version of this window refreshed every second, like `top`. The owner's correction was
+// *"i want xray to be human readable. we should provide a snapshot view where i can look through
+// what's going on step by step. then i should be able to go into a given process and see what is
+// running in it at any given step. doesn't need to be live tracking like top/taskmgr."*
+//
+// **`top` IS THE LIVE VIEW AND IT ALREADY EXISTS** (`src/bin/top.mjs`), so a second one was the
+// duplicated half. What a trace affords that a sampler cannot is HISTORY, and history wants a
+// cursor rather than a refresh.
+//
+// AND THE LIVE VERSION WAS FIGHTING ITSELF, measured: a trace window moves on its own, so a
+// selected call lapsed out of it about once a second on a busy desktop and the selection jumped to
+// the newest — which also reset the lesson a reader was half way through. Freezing removes that
+// whole class, and it removes the observer effect from BROWSING: stepping costs **zero syscalls**,
+// because every step is arithmetic over bytes already in hand.
+//
+// ── A STEP IS ONE RECORD, AND THAT IS THE DECISION EVERYTHING ELSE FOLLOWS FROM ─────────────────
+//
+// The kernel writes TWO records per syscall — one on entry, one on exit (`src/kernel/trace.mjs`) —
+// so the trace is a log of STATE TRANSITIONS and not a list of events. Stepping record by record is
+// therefore not a rendering choice: replaying records 0..i RECONSTRUCTS, for every process, whether
+// it is *inside* a call at step i and which one. `stateAt` is that reconstruction and it is what
+// answers "what is running in it at any given step".
+//
+// A step is NOT a call, and pairing is not the unit, because a pair hides exactly the state worth
+// seeing: between an enter and its exit a process is PARKED, and that interval is most of what a
+// blocking system does. `read` entered at step 86 and still open at step 91 is five steps of a
+// process waiting, and a call-per-row view draws it as one line.
 //
 // ── THE FOUR THINGS THE MEASUREMENT CHANGED, before a line of this was written ──────────────────
 //
 // `bench/m32-xray/probe.mjs` ran first, against the real `TraceRing` and the real `renderTrace`.
 // Every one of these is a way a trace viewer draws a clean picture of a wrong reading:
 //
-//   1. THE VIEW IS A WINDOW OF 128 CALLS, NOT A LOG. `/dev/trace` renders the newest
+//   1. THE SNAPSHOT IS A WINDOW OF 256 RECORDS, NOT A LOG. `/dev/trace` renders the newest
 //      `TRACE_RENDER_LIMIT` = 256 records and the ring holds 524,288, so one read shows 0.049% of
-//      the ring — and two records per syscall makes that 128 COMPLETE calls. A viewer that called
-//      itself a trace would be claiming the other 99.95%. `CENSUS` says so on screen, always.
-//      **128 IS NOT A BOUND ON ROWS**: the window's edge splits pairs, so an exit whose enter was
-//      overwritten and an enter whose exit has not happened are each one row from one record, and a
-//      window of N records carries between N/2 and N rows. Measured on a real desktop: 256 records,
-//      130 rows, 3 enters lost and 3 in flight.
-//      **And the limit is not where it has to be**: 740 worst-case rows fit `MAX_INLINE`, so 256 is
-//      34.6% of what one reply can carry. Raising it is a real 2.9x and it is NOT taken here — it is
-//      a shared constant two of M3's proofs read, and spending it inside a milestone whose own
-//      proofs are new would let an M3 regression arrive attributed to M32. `MILESTONES.md` §M32
-//      carries the number as owed work.
-//   2. THE RENDERED ROW OMITS `callid`, SO THE JOIN IS BY `(pid, nr)`. The 32-byte record HAS
-//      `TR_CALLID` and `renderTrace` does not print it, so a reader of the text cannot tell two
-//      concurrent calls of the same pid and syscall apart. `pairCalls` joins an exit to the most
-//      recent OPEN enter of its `(pid, nr)`, which is correct for every call this kernel can
-//      actually overlap — a process issues one syscall at a time (it is parked in the one it is in)
-//      — and the limit is DECLARED rather than hidden, because a second kernel-side issuer would
-//      break it silently.
-//   3. AN ORPHAN EXIT GETS NO DURATION, AND THE NAIVE READING INVENTS **ZERO**. The window's oldest
-//      rows can be exits whose enters were overwritten. Dating them from the window's own start
-//      stamp gives `0.0 us` — measured — which reads as a call that returned instantly, where a
-//      withheld figure reads as a call the window cannot account for. `--naive-pairing` is that
-//      world as a flag.
+//      the ring. A viewer that called itself a trace would be claiming the other 99.95%. The
+//      census says so on screen, always.
+//   2. THE RENDERED ROW OMITS `callid`, SO A DURATION IS JOINED BY `(pid, nr)`. The 32-byte record
+//      HAS `TR_CALLID` and `renderTrace` does not print it, so a reader of the text cannot tell two
+//      concurrent calls of the same pid and syscall apart. It is correct for every overlap this
+//      kernel can produce — a process issues one syscall at a time, which is the same fact
+//      `stateAt` rests on — and the limit is DECLARED rather than hidden.
+//   3. AN EXIT WHOSE ENTER WAS LOST GETS NO DURATION, AND THE NAIVE READING INVENTS **ZERO**.
+//      Measured: dating it from the window's own start stamp is its own stamp minus itself. A
+//      `0.0 us` figure reads as a call that returned instantly, where a withheld one reads as a
+//      call the window cannot account for. `--naive-pairing` is that world as a flag.
 //   4. TWO DIFFERENT LOSSES, AND `dropped` SEES ONLY ONE. The ring's `dropped` counts records the
-//      RING overwrote. A reader that sampled slower than its window is wide loses records the ring
-//      never dropped, so `dropped` stays 0 while the reader's own picture has a hole. `seq` closes
-//      it: it is monotonic and survives the wrap, so `missed` is this program's own figure and sits
-//      beside the kernel's. Reporting one and not the other is a trace view that lies by omission.
+//      RING overwrote. A reader whose snapshots are further apart than the window is wide loses
+//      records the ring never dropped, so `dropped` stays 0 while the reader's own history has a
+//      hole. `seq` closes it: it is monotonic and survives the wrap, so `missed` is this program's
+//      own figure and sits beside the kernel's.
 //
-// ── THE OBSERVER IS IN ITS OWN WINDOW, AND THAT IS THE DEEPEST LESSON AVAILABLE HERE ───────────
+// ── THE TRACE IS READ FIRST, AND THE ORDER IS LOAD-BEARING ──────────────────────────────────────
 //
-// Reading the trace costs syscalls, and those syscalls land in the ring being read. `strace` shows
-// itself; `htop` is in its own table (`src/bin/taskmgr.mjs` §THIS PROGRAM IS IN ITS OWN TABLE).
-// What a viewer owes a reader is the SPLIT, so the census publishes `mine` as a count and a
-// percentage of the window. Steady state is six calls per refresh — three for `/dev/trace`, three
-// for the anatomy pane's `/proc` read — which is 4.7% of a 128-call window.
+// A snapshot is one `/dev/trace` read and then a `/proc` walk of every process the trace mentions.
+// **In that order, deliberately**: the walk is four reads per process and would otherwise be the
+// largest thing in the window it is being used to explain. Reading the trace first means the walk's
+// own calls are NOT in the snapshot they annotate — they land in the ring behind it and show up in
+// the NEXT snapshot, where they are honest history rather than noise a reader has to subtract.
+// `account.snapshotCalls` is what that cost, published rather than described.
 //
-// `f` HIDES THEM AND DOES NOT RECOVER THEM, which is the point rather than a shortcoming: a filter
-// runs in this program, after the ring has already been written, so the records the observation
-// cost are gone from the window whether or not they are drawn. A reader who presses `f` and sees the
-// window stay the same size has learnt what instrumentation costs.
+// ── THE OBSERVER IS STILL IN ITS OWN WINDOW, AND NOW IT CAN BE COUNTED EXACTLY ──────────────────
 //
-// ── THE TWO HONESTY AXES, AND THEY ARE THE MOCKUP'S OWN ────────────────────────────────────────
+// Reading the trace costs syscalls and those syscalls land in the ring being read; `strace` shows
+// itself and `htop` is in its own table. What a viewer owes a reader is the SPLIT, so the census
+// publishes `mine` as a count and a share. **Stepping adds nothing to it** — that is the whole
+// difference from the live version — so the number a reader sees is the cost of the SNAPSHOT and
+// not of looking at it.
+//
+// ── THE TWO HONESTY AXES, AND THEY ARE THE MOCKUP'S OWN ─────────────────────────────────────────
 //
 // `mockups/learning-mode.html` and `docs/LEARNING-MODE.md` §7 specify a page template, and this
 // program RENDERS THAT TEMPLATE INSIDE THE OS rather than inventing a layout. Its six sections map
@@ -79,52 +92,48 @@
 //
 //   1 The principle       the file's body
 //   2 Verdict             `verdict:` AND `honesty:` — two different claims, see below
-//   3 Drill-down          the live stream and the anatomy pane, against the running kernel
+//   3 Drill-down          the frozen stream, the process state at the step, and the anatomy pane
 //   4 Try it              `try:`, a real command for the terminal already on the desktop
 //   5 On real hardware    the body's `on real hardware:` section
 //   6 The check           `check:`, the assertion that fails if the lesson stops being true
 //
 // **THE TWO AXES ARE NOT ONE AND COLLAPSING THEM IS THE DEFECT.** `verdict:` is a claim about THE
-// SYSTEM — does web-os have this mechanism: `live`, `partial`, `inverted`, `absent`
-// (§7 line 2; §8 counts 22/8/2/3). `honesty:` is a claim about THE VIEW — is it reading or
-// modelling: `instrumented`, `emulated`, `simulated` (§2). A page can be an honest INSTRUMENTED
-// reading of a mechanism that is ABSENT, and that page is an essay about what is missing and what
-// it costs — which is the mockup's second page type and the most valuable thing here, because a
-// teaching tool that only shows what it has is a brochure.
-//
-// Both are DRAWN, from the file's own fields, so a view cannot quietly present a model as a reading
-// or a gap as a feature.
+// SYSTEM — does web-os have this mechanism: `live`, `partial`, `inverted`, `absent` (§7 line 2;
+// §8 counts 22/8/2/3). `honesty:` is a claim about THE VIEW — is it reading or modelling:
+// `instrumented`, `emulated`, `simulated` (§2). A page can be an honest INSTRUMENTED reading of a
+// mechanism that is ABSENT, and that page is an essay about what is missing and what it costs —
+// which is the mockup's second page type and the most valuable thing here, because a teaching tool
+// that only shows what it has is a brochure.
 //
 // ── THE LESSONS ARE FILES, AND THE SYSCALL MAP IS DERIVED FROM THEM ────────────────────────────
 //
 // `/usr/lessons/<subject>.txt` (`std.LESSON_DIR`), one file per subject, each carrying a `calls:`
-// field naming the
-// syscalls it covers. The syscall-to-subject map is BUILT FROM THAT FIELD at startup and is written
-// down nowhere in this file — so adding a lesson is a file in the base and a row in
-// `src/kernel/providerfs.mjs`, and a subject cannot come to disagree with the calls it claims.
-// It is the same rule freedesktop applies to a menu: "Information about each application (menu item)
-// is stored in a desktop entry" — the listing is built from files on disk, not from a table in a
-// program (<http://specifications.freedesktop.org/menu/latest/>).
+// field naming the syscalls it covers. The syscall-to-subject map is BUILT FROM THAT FIELD at
+// startup and is written down nowhere in this file — so adding a lesson is a file in the base and a
+// row in `src/kernel/providerfs.mjs`, and a subject cannot come to disagree with the calls it
+// claims. It is the same rule freedesktop applies to a menu: "Information about each application
+// (menu item) is stored in a desktop entry" — the listing is built from files on disk, not from a
+// table in a program (<http://specifications.freedesktop.org/menu/latest/>).
 //
 // THE FORMAT IS `/proc/<pid>/status`'s, deliberately, and is not a new one: `key:\tvalue` lines, a
 // blank line, then prose. `src/kernel/procfs.mjs` chose that shape so "grep needs no parser", and a
-// lesson is read by the same four lines `src/bin/taskmgr.mjs`' `parseStatus` is. `CLAUDE.md`
+// lesson is read by the same four lines `src/bin/top.mjs`' `parseStatus` is. `CLAUDE.md`
 // §Known second copies carries the resulting 6-line copy.
 //
 // USAGE
 //
 //   xray [-c MS]            MS is how long an idle window stays open
-//   xray --pid N            open with the stream filtered to pid N
-//   xray --naive-pairing    A NEGATIVE CONTROL AND NOTHING ELSE: an orphan exit is dated from the
-//                           window's start stamp instead of being withheld, which draws it as a
-//                           0.0 us call. Measured as the naive reading's real output in
-//                           `bench/m32-xray/probe.mjs`.
+//   xray --pid N            open with the step list filtered to pid N
+//   xray --naive-pairing    A NEGATIVE CONTROL AND NOTHING ELSE: an exit whose enter was lost is
+//                           dated from the window's start instead of having its figure withheld,
+//                           which draws it as a 0.0 us call. Measured as the naive reading's real
+//                           output in `bench/m32-xray/probe.mjs`.
 //   xray --no-census        A NEGATIVE CONTROL AND NOTHING ELSE: the census omits `dropped` and
 //                           `missed`, which is D7's own control — "a trace view that silently drops
 //                           records shows a clean picture of a broken system"
 //                           (`MILESTONES.md` §D7).
 //
-// KEYS are in `/usr/doc/xray.txt` (`std.docPathFor`), for the reason `taskmgr`'s are: a legend that
+// KEYS are in `/usr/doc/xray.txt` (`std.docPathFor`), for the reason `top`'s are: a legend that
 // can only be written in the space left over is a legend that will be wrong.
 //
 // The contract this program is written against is in src/bin/true.mjs.
@@ -133,9 +142,10 @@ import {
   POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EHOSTGONE,
   WEV_KEY, WEV_CLOSE, WEV_DESTROYED, WEV_RESIZE, WEV_FOCUS, WEV_POINTER, WEV_CLIENT, WEV_WHEEL,
   WPTR_DOWN, WPTR_LEAVE, WWHEEL_PAGE, WWHEEL_COALESCED,
-  WKEY_UP, WKEY_DOWN, WKEY_PAGE_UP, WKEY_PAGE_DOWN, keyBytesOf, keysymOf, wheelAt,
+  WKEY_UP, WKEY_DOWN, WKEY_LEFT, WKEY_RIGHT, WKEY_HOME, WKEY_END,
+  WKEY_PAGE_UP, WKEY_PAGE_DOWN, keyBytesOf, keysymOf, wheelAt,
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_CLIP, DLC_RESET,
-  DLT_BOLD, DLT_MONO, DLT_RIGHT, DLT_ELLIPSIS, encodeTextRun,
+  DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun,
   DL_MAX_OPS, textOpCount, MONO_ADVANCE_PER_PX, SYS_NAME, errName,
 } from "/src/abi.mjs";
 
@@ -144,10 +154,33 @@ const NAME = "xray";
 const POLL_MS = 100;
 const CEILING_MS = 600000;
 
-/** How often the trace is re-read and the window redrawn. A faster refresh would mostly measure
- *  this program's own syscalls — `taskmgr`'s reason for the same figure, and here it is sharper,
- *  because this program's refresh lands in the very window it is reading. */
-const REFRESH_MS = 1000;
+/**
+ * HOW OFTEN THE HISTORY IS TOPPED UP, and this is the one thing in this window that costs syscalls
+ * on a timer.
+ *
+ * **IT IS NOT A REFRESH OF THE VIEW AND IT MUST NOT MOVE THE CURSOR.** `/dev/trace` renders only
+ * the newest 256 records, so records the program never collects are GONE — and the owner's ask is
+ * to be able to scroll "all the steps, including the ones since opening xray", which is only
+ * possible if something keeps collecting them. So capture continues and BROWSING stays frozen: a
+ * reader's step, scroll and drill-down are untouched by an append.
+ *
+ * 500 ms IS A TRADE AND THE CENSUS REPORTS BOTH SIDES OF IT. Faster costs more calls, which land in
+ * the ring being read; slower risks the window lapping between appends, which loses records the
+ * ring never dropped. `missed` is what says it happened, so the cadence is answerable from the
+ * window rather than from this comment.
+ */
+const CAPTURE_MS = 500;
+
+/**
+ * THE MOST RECORDS THE HISTORY KEEPS, and dropping the oldest is a THIRD kind of loss that this
+ * program owns — distinct from the ring's `dropped` and from the reader's `missed`.
+ *
+ * A window left open for an hour on a busy desktop would otherwise grow without bound inside a
+ * process whose whole premise is that it holds only integers. 20,000 records is about 40 times a
+ * render window and is counted in `trimmed` when it bites, because a history that silently forgot
+ * its beginning is the same defect as a census that silently drops records.
+ */
+const HISTORY_MAX = 20000;
 
 /** WHERE THE TRACE IS. `src/kernel/devfs.mjs`' own row, and this program holds no other route to
  *  it. The LESSON directory is `std.LESSON_DIR` and is not spelled here: it is a userland
@@ -157,68 +190,93 @@ const TRACE_PATH = "/dev/trace";
 
 /* ── THE LAYOUT, IN CSS PIXELS ──────────────────────────────────────────────────────────────────
  * Every number in this block is CSS px and `px` below is the one place they become surface px —
- * `src/bin/taskmgr.mjs`' rule, for its reason: a table is READ, so its metrics belong in the
- * reader's unit, and the same integer handed to `win_surface` is half the size on the reference
- * display. */
+ * `src/bin/top.mjs`' rule, for its reason: a table is READ, so its metrics belong in the reader's
+ * unit, and the same integer handed to `win_surface` is half the size on the reference display. */
 
-/** The census band: the title line and the window's own accounting under it. */
-const CENSUS_H = 38;
-/** The stream's column header. */
-const COLHEAD_H = 18;
-/** Where the stream's rows start. */
-const STREAM_TOP = CENSUS_H + COLHEAD_H;
-const ROW_H = 16;
-/** The bottom band: one anatomy line, then the lesson. A FIXED height rather than a fraction,
- *  because prose wrapped to a width that changes with every resize re-wraps under the reader.
+/** The census band: the title line and the snapshot's own accounting under it. */
+const CENSUS_H = 36;
+/**
+ * THE TIMELINE BAND: a scrub bar across the whole history, with the cursor's position on it.
  *
- *  IT IS SIZED FROM `LESSON_LINES`' DERIVATION AND NOT THE OTHER WAY ROUND: four of the band's
- *  lines are chrome — the anatomy, the subject-and-verdict, "try it" and the line counter — so the
- *  prose gets what is left, and 190 is the smallest height that leaves it nine lines. */
-const BOTTOM_H = 190;
+ * It exists because a step list can only ever show a screenful, and the history grows past that
+ * immediately — so without a bar the only way to reach a moment is to hold an arrow key. The bar
+ * makes the WHOLE history one gesture wide, which is the owner's ask: "a timeline bar that lets us
+ * scrub through time".
+ */
+const TIMELINE_H = 22;
+/** The column header over the step list. */
+const COLHEAD_H = 17;
+/** Where the step rows start. */
+const STEPS_TOP = CENSUS_H + TIMELINE_H + COLHEAD_H;
+const ROW_H = 16;
+/**
+ * THE BOTTOM BAND HAS TWO HEIGHTS, BECAUSE THE TEACHING IS A SEPARATE VIEW.
+ *
+ * `LEARN_BAND_H` carries the lesson: the subject and its verdict, the citations, the prose, "try
+ * it" and the line counter. `PLAIN_BAND_H` carries only the ANATOMY LINE — the `/proc` structure
+ * the step's call touched — which is inspector data and not tutorial text.
+ *
+ * **THE SPLIT IS THE OWNER'S**: *"the info blurb at the bottom should be separated. perhaps we can
+ * have a `--learn` view of xray that provides descriptions of things."* So the default window is a
+ * tool and `--learn` is the tutorial, and the 150 CSS px the lesson wanted go to the step list —
+ * about nine more steps on screen at the default size.
+ *
+ * A FIXED height rather than a fraction either way, because prose wrapped to a width that changes
+ * with every resize re-wraps under the reader.
+ */
+const LEARN_BAND_H = 176;
+const PLAIN_BAND_H = 26;
 /** The key-line strip at the very bottom. */
 const FOOT_H = 16;
 const PAD = 8;
 const TEXT_PX = 12;
 const TEXT_DY = 3;
 
-/** The column grid's designed width and the FLOOR it is laid out at, for `taskmgr`'s reason: the
- *  glyphs do not shrink with the box, so a narrower client area CLIPS the right of the stream
- *  rather than squeezing its figures over each other. */
-const TABLE_W = 640;
-/** How many stream rows the DEFAULT window is sized to fit. */
-const ROWS_WANTED = 18;
-const DEFAULT_H = STREAM_TOP + ROWS_WANTED * ROW_H + BOTTOM_H + FOOT_H;
+/** THE RIGHT-HAND PANE'S WIDTH, CSS px: the process list in STEPS mode and the selected process's
+ *  own facts in PROCESS mode. Fixed rather than proportional, for `top`'s column reason — the
+ *  glyphs do not shrink with the box, so a pane that narrowed with the window would draw its rows
+ *  over each other rather than showing fewer. */
+const PANE_W = 268;
+/** The gap between the step list and the pane. */
+const PANE_GAP = 10;
+
+/** The step list's designed width and the FLOOR the whole grid is laid out at. */
+const TABLE_W = 760;
+/** How many step rows the DEFAULT window is sized to fit. */
+const ROWS_WANTED = 17;
+const DEFAULT_H = STEPS_TOP + ROWS_WANTED * ROW_H + LEARN_BAND_H + FOOT_H;
 
 const PAPER = 0x0e1217ff;
 const INK = 0xe8edf4ff;
 const INK_DIM = 0x9aa5b4ff;
 const HEAD_INK = 0xbcc8d6ff;
 const RULE = 0x29313cff;
-const SELECT_FILL = 0x2d4a6bff;
+const CURSOR_FILL = 0x2d4a6bff;
 const OUTLINE = 0x9fc6f0ff;
-/** The lesson band's paper, a shade off `PAPER` so the split reads as two regions without a
- *  second rule. */
-const LESSON_PAPER = 0x141a21ff;
-/** A FAILED CALL'S INK. A negative `r0` is an errno and is the one thing in the stream a reader
- *  scans for, so it gets the one warm colour — `src/bin/taskmgr.mjs`' zombie ink, for the same
+/** The bottom band's paper and the right pane's, a shade off `PAPER` so a split reads as two
+ *  regions without a second rule. */
+const BAND_PAPER = 0x141a21ff;
+/** THE TIMELINE'S TRACK: darker than the band so the refusal ticks on it read. */
+const TRACK_FILL = 0x1d242dff;
+/** A FAILED CALL'S INK. A negative `r0` is an errno and is the one thing in the list a reader
+ *  scans for, so it gets the one warm colour — `src/bin/top.mjs`' zombie ink, for the same
  *  reason: the colour is the only way a table says that at a glance. */
 const FAIL_INK = 0xe8946cff;
-/** THE OBSERVER'S OWN CALLS, dimmer than everything else. They are honest rows and not noise, so
- *  they are drawn rather than hidden by default — but a reader scanning for what the SYSTEM did
- *  should not have to subtract this program by eye. */
+/** THE OBSERVER'S OWN RECORDS, dimmer than everything else. They are honest rows and not noise, so
+ *  they are drawn rather than hidden — but a reader looking for what the SYSTEM did should not have
+ *  to subtract this program by eye. */
 const SELF_INK = 0x6b7684ff;
-/** A call still in flight: no exit, so no duration and no result. */
-const INFLIGHT_INK = 0xc8b06cff;
+/** A PROCESS THAT IS INSIDE A CALL at the current step — the amber of a thing in flight. */
+const INSIDE_INK = 0xc8b06cff;
 
 /**
  * THE FOUR VERDICTS AND THEIR MARKS, which are `docs/LEARNING-MODE.md` §7's own — `● live
  * ◐ partial ◑ inverted ○ absent`. A claim about THE SYSTEM.
  *
  * THE GLYPHS ARE NOT DRAWN AND THE WORD IS. `advanceWidth` prices printable ASCII only
- * (`ADV_CP_MIN..ADV_CP_MAX`), so `●` has no advance and a run containing one cannot be laid out —
- * the same reason `UNKNOWN_CELL`'s fit is argued rather than summed in `src/bin/taskmgr.mjs`. The
- * marks are kept here because they are the document's vocabulary and a reader of this file should
- * find them; `ink` is what the window actually distinguishes them by.
+ * (`ADV_CP_MIN..ADV_CP_MAX`), so `●` has no advance and a run containing one cannot be laid out.
+ * The marks are kept here because they are the document's vocabulary and a reader of this file
+ * should find them; `ink` is what the window actually distinguishes them by.
  *
  * `inverted` IS THE ONE THAT NEEDS SAYING: the mechanism exists here but runs the other way round
  * from a native system — not missing, not faithful, reversed. It gets its own ink because a reader
@@ -232,101 +290,82 @@ const VERDICTS = Object.freeze({
 });
 
 /** THE THREE HONESTY CATEGORIES, `docs/LEARNING-MODE.md` §2's own. A claim about THE VIEW. An
- *  array because the order is the document's and a lesson's value is matched against it, not
- *  looked up. */
+ *  array because the order is the document's and a lesson's value is matched against it. */
 const HONESTIES = Object.freeze(["instrumented", "emulated", "simulated"]);
 
-/** "NOTHING IS SELECTED", and it is -1 because **0 IS A REAL RECORD NUMBER** — `TR_SEQ` counts from
- *  zero (`src/kernel/trace.mjs`), so a boot's first record is `seq: 0` and sits in the window for
- *  the first 256 records. `src/bin/taskmgr.mjs` can use 0 for the same job because no process has
- *  pid 0; a trace record numbered 0 does exist. */
+/** "NOTHING IS SELECTED", and it is -1 because **0 IS A REAL STEP NUMBER**. */
 const NO_SELECTION = -1;
 
 /** THE MARK FOR A FIGURE THAT IS NOT MEASURED, and it is `src/bin/files.mjs`' and
- *  `src/bin/taskmgr.mjs`' mark for the same question — a cell whose figure was never taken. An
- *  empty cell reads as a broken column and a `0` reads as a measurement. `CLAUDE.md` §Known second
+ *  `src/bin/top.mjs`' mark for the same question — a cell whose figure was never taken. An empty
+ *  cell reads as a broken column and a `0` reads as a measurement. `CLAUDE.md` §Known second
  *  copies carries the third copy and what blocks the move. */
 const UNKNOWN_CELL = "—";
 
-/* ── THE STREAM'S COLUMNS, AS DATA ──────────────────────────────────────────────────────────────
- * A column is a header, an ANCHOR, an alignment and a function of a call — `taskmgr`'s shape, so
- * the header cannot drift from the cell under it. `x` is a distance from the left edge and
- * `fromRight` from the right; a column declares exactly one and `colX` resolves it.
+/**
+ * WHAT A SYSCALL'S FIRST ARGUMENT NAMES, so a step can be written as a sentence.
  *
- * `CALL` ABSORBS THE SLACK. `SEQ`, `PID` and `PROG` are left-anchored and the three figure columns
- * right-anchored, so a wider window grows the gap after the syscall name — where a long `ARG` goes
- * — and every figure keeps the glyph room it was priced for. */
+ * **THE TRACE CARRIES `a0` AND NOT ITS MEANING.** `src/kernel/trace.mjs` stores the first argument
+ * on entry and the return on exit; what `a0` IS depends entirely on the call — a descriptor for
+ * `read`, a pid for `kill`, a POINTER INTO THE SHARED BUFFER for `open`. So this table names the
+ * ones that are meaningful to a reader and says NOTHING about the rest.
+ *
+ * **A ROW IS OMITTED RATHER THAN GUESSED, WHICH IS THE WHOLE POINT.** Printing `open(140737488)`
+ * would be a number with no referent dressed as an argument — the defect `src/bin/top.mjs` refuses
+ * a CPU column for. A call with no row here is drawn as bare `open` and the reader is told nothing
+ * instead of something false.
+ *
+ * It is keyed by NAME and not by number, so it reads against `src/abi.mjs`' table rather than
+ * against a column of integers, and a syscall that is renumbered does not silently relabel.
+ */
+const ARG0_IS = Object.freeze({
+  read: "fd", write: "fd", pread: "fd", pwrite: "fd", close: "fd", fsync: "fd", seek: "fd",
+  fstat: "fd", ftruncate: "fd", readdir: "fd", dup: "fd", dup2: "fd", ioctl: "fd",
+  tty_get: "fd", tty_set: "fd", tty_winsize_get: "fd", tty_winsize_set: "fd",
+  win_destroy: "fd", win_set: "fd", win_surface: "fd", win_draw: "fd", win_raise: "fd",
+  win_items: "fd", win_menu: "fd",
+  dataobj_set: "fd", dataobj_get: "fd", dataobj_offer: "fd", dataobj_open: "fd",
+  kill: "pid", waitpid: "pid", setpgid: "pid", getpgid: "pid",
+});
+
+/* ── THE STEP LIST'S COLUMNS, AS DATA ───────────────────────────────────────────────────────────
+ * A column is a header, an ANCHOR, an alignment, a character budget and a function of a step —
+ * `top`'s shape, so the header cannot drift from the cell under it. `x` is a distance from the
+ * left edge and `fromRight` from the right; a column declares exactly one and `colX` resolves it.
+ *
+ * `max` IS IN CHARACTERS AND IS NOT DECORATION: the renderer does not clip (see `clipTo`), so a
+ * cell longer than its room overruns its neighbour in silence. Measured on a real desktop before
+ * these budgets existed: `2340 (enter lost)` ran out of a `RESULT` column priced for 16.5.
+ *
+ * `OPERATION` ABSORBS THE SLACK, because it is the sentence and the only cell that is prose. */
 const COLUMNS = [
-  { head: "SEQ", x: 58, right: true, max: 10, of: (c) => String(c.seq) },
-  { head: "PID", x: 88, right: true, max: 4, of: (c) => String(c.pid) },
-  { head: "PROG", x: 96, right: false, max: 12, of: (c) => c.prog },
-  { head: "CALL", x: 184, right: false, max: 22, of: (c) => c.name },
-  {
-    head: "ARG", fromRight: 196, right: true, max: 11,
-    of: (c) => (c.a0 === null ? UNKNOWN_CELL : String(c.a0)),
-  },
-  { head: "RESULT", fromRight: 188, right: false, max: 20, of: (c) => resultCell(c) },
-  {
-    head: "us", fromRight: 0, right: true, max: 8,
-    of: (c) => (c.us === null ? UNKNOWN_CELL : c.us.toFixed(1)),
-  },
+  { head: "STEP", x: 52, right: true, max: 7, of: (s) => String(s.step) },
+  { head: "SEQ", x: 108, right: true, max: 10, of: (s) => String(s.seq) },
+  { head: "PROCESS", x: 118, right: false, max: 16, of: (s) => `${s.prog}(${s.pid})` },
+  { head: "OPERATION", x: 236, right: false, max: 44, of: (s) => s.what },
+  { head: "RESULT", fromRight: 86, right: false, max: 14, of: (s) => s.result },
+  { head: "us", fromRight: 0, right: true, max: 8, of: (s) => s.took },
 ];
 
-/** A column's x in CSS px given the table's right anchor. The ONE resolver, so a header and the
+/** A column's x in CSS px given the list's right anchor. The ONE resolver, so a header and the
  *  cells under it cannot resolve the same entry two ways. */
 const colX = (col, right) => (col.fromRight === undefined ? col.x : right - col.fromRight);
 
-/**
- * WHAT A CALL RETURNED, AND AN ERRNO BY NAME. A negative `r0` is `-errno` and `errName` is the
- * ABI's own table, so a refusal reads `EROFS` and not `-69`.
- *
- * THE THREE STATES ARE THREE CELLS AND NOT ONE. `done` has a result; `inflight` has none YET and
- * says `…`; `orphan` has one but no entry, and says so — see §4 of the header. A single "no result"
- * cell for all three is the collapse the measurement was taken to prevent.
- */
-function resultCell(c) {
-  if (c.state === "inflight") return "... in flight";
-  if (c.state === "orphan") return `${fmtResult(c.r0)} (enter lost)`;
-  return fmtResult(c.r0);
-}
-
-function fmtResult(r0) {
-  if (r0 === null) return UNKNOWN_CELL;
-  return r0 < 0 ? errName(-r0) : String(r0);
-}
-
-/* HOW MANY ROWS ONE DRAW CAN CARRY, derived rather than chosen — `taskmgr`'s derivation, for its
+/* HOW MANY ROWS ONE DRAW CAN CARRY, derived rather than chosen — `top`'s derivation, for its
    reason: `winDraw` splits a batch at `DL_MAX_OPS` and the kernel refuses a batch whose `DL_TEXT`
    header is parted from its data (constraint 293), so a list over the limit does not scroll, it
-   goes BLANK. The worst case per row is one text run per cell plus the selection fill and the
-   cursor outline. `CHROME_OPS` covers the clear, the two census lines, the seven column headers,
-   two rules, the clip and its reset, the two band papers, the anatomy line, the lesson's own
-   `LESSON_LINES` runs and the key line, with slack. */
-const OPS_PER_ROW = COLUMNS.length * textOpCount(24) + 2;
-const CHROME_OPS = 140;
+   goes BLANK. `CHROME_OPS` covers the clear, the census, the headers, the rules, the clips, the
+   right pane's rows, the whole bottom band and the key line, with slack. */
+const OPS_PER_ROW = COLUMNS.reduce((n, c) => n + textOpCount(c.max), 0) + 2;
+const CHROME_OPS = 220;
 const ROWS_CAP = Math.floor((DL_MAX_OPS - CHROME_OPS) / OPS_PER_ROW) - 1;
 
-/** How many stream rows a client box of `hCss` CSS px fits. The inverse of `DEFAULT_H`. */
-const maxRowsFor = (hCss) => Math.max(1, Math.min(ROWS_CAP,
-  Math.floor((hCss - STREAM_TOP - BOTTOM_H - FOOT_H) / ROW_H)));
+/** How many step rows a client box of `hCss` CSS px fits. The inverse of `DEFAULT_H`. */
+const maxRowsFor = (hCss, bandH = LEARN_BAND_H) => Math.max(1, Math.min(ROWS_CAP,
+  Math.floor((hCss - STEPS_TOP - bandH - FOOT_H) / ROW_H)));
 
-/** The furthest the stream may scroll, in CSS px: the rows that do not fit and not one px more. */
+/** The furthest the step list may scroll, in CSS px: the rows that do not fit and not one more. */
 const maxScrollFor = (n, rowsFit) => Math.max(0, (n - rowsFit) * ROW_H);
-
-/** How many lesson lines the bottom band can show. DERIVED, so `BOTTOM_H` is the only number to
- *  change: FIVE of the band's lines are chrome — the anatomy line, the subject-and-verdict line,
- *  the citations line, "try it" and the line counter — and the prose gets the rest. It was FOUR
- *  until the citations stopped sharing a baseline with the verdict (see the overlap `paint` records). Getting this wrong does not throw;
- *  it draws prose over the "try it" line, which is why the subtrahend is spelled out.
- *
- *  IT IS DECLARED **ABOVE** `XRAY_METRICS`, WHICH PUBLISHES IT, and that is constraint 301 and not
- *  a preference: a `const` read by an object literal above its own declaration is a temporal dead
- *  zone, which `node --check` parses happily and which throws at module load — the defect
- *  `www/m17.html` shipped with, where the bare URL threw in both engines while the suite was green. */
-const LESSON_LEAD = 14;
-const LESSON_CHROME_LINES = 5;
-const LESSON_LINES = Math.max(1,
-  Math.floor((BOTTOM_H - LESSON_CHROME_LINES * LESSON_LEAD - 6) / LESSON_LEAD));
 
 /** How many characters of MONOSPACE text fit `wCss` CSS px at `sizeCss`. The one wrap arithmetic,
  *  and it is ratio-free because `MONO_ADVANCE_PER_PX` is (see its docstring in `src/abi.mjs`). */
@@ -346,18 +385,31 @@ const monoFit = (wCss, sizeCss) =>
  * **THIS IS NOT THIS PROGRAM'S DEFECT AND IT IS NOT THIS PROGRAM'S TO FIX**: `src/bin/files.mjs`
  * (a filename in a column), `src/bin/editor.mjs` (a line past the viewport) and
  * `src/bin/imgview.mjs` all pass the flag and believe it, so Explorer's columns overflow today.
- * `MILESTONES.md` §M32 §What this change found carries it with the address. What this function
- * does is make THIS program correct whether or not that is fixed — and if the renderer learns the
- * flag, this clips to the same width and nothing moves.
+ * `MILESTONES.md` §M32 and constraint 355 carry it with the address. What this function does is
+ * make THIS program correct whether or not that is fixed — and if the renderer learns the flag,
+ * this clips to the same width and nothing moves.
  *
- * THREE ASCII DOTS AND NOT `…`: `advanceWidth` prices `ADV_CP_MIN..ADV_CP_MAX` — printable ASCII —
- * so an ellipsis character has no advance and cannot be priced by any caller measuring the result.
+ * THREE ASCII DOTS AND NOT `…`: `advanceWidth` prices printable ASCII, so an ellipsis character has
+ * no advance and cannot be priced by any caller measuring the result.
  */
 const clipTo = (text, cols) => {
   const s = String(text);
   if (cols <= 3) return s.slice(0, Math.max(0, cols));
   return s.length <= cols ? s : `${s.slice(0, cols - 3)}...`;
 };
+
+/** How many lesson prose lines the bottom band shows. DERIVED, so `BOTTOM_H` is the only number to
+ *  change: FIVE of the band's lines are chrome — the anatomy line, the subject-and-verdict line,
+ *  the citations, "try it" and the line counter — and the prose gets the rest. Getting this wrong
+ *  does not throw; it draws prose over the "try it" line, which is why it is spelled out.
+ *
+ *  IT IS DECLARED ABOVE `XRAY_METRICS`, WHICH PUBLISHES IT, and that is constraint 301 and not a
+ *  preference: a `const` read by an object literal above its own declaration is a temporal dead
+ *  zone, which `node --check` parses happily and which throws at module load. */
+const LESSON_LEAD = 14;
+const LESSON_CHROME_LINES = 5;
+const LESSON_LINES = Math.max(1,
+  Math.floor((LEARN_BAND_H - LESSON_CHROME_LINES * LESSON_LEAD - 6) / LESSON_LEAD));
 
 /**
  * GREEDY WORD WRAP to `cols` characters. A word longer than the line is broken rather than allowed
@@ -366,17 +418,16 @@ const clipTo = (text, cols) => {
  *
  * **A PARAGRAPH IS SEPARATED BY A BLANK LINE AND NOT BY EVERY NEWLINE, AND THE DIFFERENCE WAS
  * MEASURED ON THE SHIPPED CORPUS.** The lesson files are hard-wrapped at 93-100 columns, as every
- * authored file in this repository is, and the pane's own width is 94 — so splitting on `\\n`
+ * authored file in this repository is, and the pane's own width is 94 — so splitting on `\n`
  * re-wrapped each physical line into a full line plus a 5-to-7 character remnant. Measured on
- * `windows-are-files.txt`: 43 lines of 91, 7, 91, 7, 91, 7, 50, 0, 89, 7, 94, 5 … so an 8-line
- * viewport showed about four lines of prose and four orphans. Joining a paragraph's physical lines
- * before wrapping is what makes the file's own line breaks invisible to the reader, which is what a
- * reader expects of prose.
+ * `windows-are-files.txt`: 43 lines of 91, 7, 91, 7, 91, 7, 50, 0, 89, 7, 94, 5 … so the viewport
+ * showed about four lines of prose and four orphans. Joining a paragraph's physical lines before
+ * wrapping is what makes the file's own line breaks invisible to the reader.
  */
 function wrap(text, cols) {
   const out = [];
-  /* SPLIT ON BLANK LINES. `\\n\\s*\\n` and not `\\n\\n`, because a "blank" line in an authored file
-   * may carry trailing spaces, and one that did would otherwise glue two paragraphs together. */
+  /* SPLIT ON BLANK LINES. `\n\s*\n` and not `\n\n`, because a "blank" line in an authored file may
+   * carry trailing spaces, and one that did would otherwise glue two paragraphs together. */
   for (const block of String(text).split(/\n\s*\n/)) {
     if (!block.trim()) continue;
     // A BLANK LINE BETWEEN PARAGRAPHS AND NEVER BEFORE THE FIRST, so the pane opens on prose
@@ -388,14 +439,9 @@ function wrap(text, cols) {
     let line = "";
     for (const word of para.split(/\s+/)) {
       if (!word) continue;
-      if (!line.length) {
-        line = word;
-      } else if (line.length + 1 + word.length <= cols) {
-        line += ` ${word}`;
-      } else {
-        out.push(line);
-        line = word;
-      }
+      if (!line.length) line = word;
+      else if (line.length + 1 + word.length <= cols) line += ` ${word}`;
+      else { out.push(line); line = word; }
       while (line.length > cols) {
         out.push(line.slice(0, cols));
         line = line.slice(cols);
@@ -411,8 +457,8 @@ function wrap(text, cols) {
  * both written in — `src/kernel/procfs.mjs` chose it so "grep needs no parser".
  *
  * IT STOPS AT THE FIRST BLANK LINE AND RETURNS THE REST AS `body`, which is the one thing it adds
- * over `src/bin/taskmgr.mjs`' `parseStatus`: a `/proc` file is all header and a lesson file is a
- * header and then prose. A `/proc` read through this gets an empty body and is unaffected.
+ * over `src/bin/top.mjs`' `parseStatus`: a `/proc` file is all header and a lesson file is a header
+ * and then prose. A `/proc` read through this gets an empty body and is unaffected.
  */
 function parseKeyed(text) {
   const head = Object.create(null);
@@ -456,116 +502,205 @@ function parseTrace(text) {
 }
 
 /**
- * ENTER/EXIT RECORDS INTO CALLS — the whole of §2, §3 and §5 of the header, in one walk.
+ * ENTER/EXIT RECORDS INTO DURATIONS, SO AN EXIT CAN CARRY THE `us` IT TOOK.
  *
- * OLDEST FIRST. An ENTER opens a call in `inflight`; an EXIT closes the most recent OPEN call of
- * its `(pid, nr)`. An EXIT with no open enter is an ORPHAN: its enter was overwritten before this
- * window began, so it has a result and NO duration.
+ * It is NOT the display unit — a step is a RECORD, see the header — but a pair is the only thing a
+ * duration can be computed from, so this walk exists to hand each exit its figure and to count the
+ * records a window could not account for. `tookAt` is aligned with `rows` BY INDEX, which is what
+ * lets the draw loop stay a map over records.
  *
  * THE JOIN IS `(pid, nr)` AND NOT `callid`, BECAUSE THE RENDERED ROW HAS NO `callid` — the 32-byte
  * record carries `TR_CALLID` and `renderTrace` does not print it. It is correct for every overlap
- * this kernel can produce (a process is parked in the one call it has issued) and it is the one
- * assumption here that a change elsewhere could break silently, which is why it is written down.
- *
- * A CALL STILL IN FLIGHT IS ITS PID'S LAST RECORD, which is how it is told from a call whose exit
- * the reader lost: the kernel writes the exit as soon as the handler returns, so nothing of that pid
- * can sit between an enter and its exit. `lastSeqOfPid` is that test and `parked` is its answer.
+ * this kernel can produce (a process is parked in the one call it issued, which is the same fact
+ * `stateAt` rests on) and it is the one assumption here that a change elsewhere could break
+ * silently, which is why it is written down.
  *
  * `naive` IS THE NEGATIVE CONTROL AND NOT A MODE. It dates an orphan from the window's start stamp,
  * which the probe measured as producing `0.0 us` — a call that reads as instantaneous.
  */
 export function pairCalls(rows, { naive = false } = {}) {
-  const calls = [];
-  const lastSeqOfPid = new Map();
-  for (const r of rows) lastSeqOfPid.set(r.pid, r.seq);
+  const open = new Map();
   const t0 = rows.length ? rows[0].t : 0;
+  const tookAt = new Array(rows.length).fill(null);
   let orphanExits = 0;
-  let inflight = 0;
-  /** ORPHANS GIVEN A DURATION, which is 0 in every honest run and non-zero only under `naive`.
-   *  It is the figure `--naive-pairing` is scored on: `orphanExits` moves in BOTH worlds, so a
-   *  clause reading it could not tell them apart. */
   let orphansDated = 0;
+  let inflight = 0;
 
-  for (const r of rows) {
+  rows.forEach((r, i) => {
+    const key = `${r.pid}:${r.nr}`;
     if (r.kind === "enter") {
-      calls.push({
-        seq: r.seq, pid: r.pid, nr: r.nr, name: r.name, a0: r.r0, extra: r.extra,
-        enterT: r.t, exitT: null, r0: null, us: null, state: "inflight",
-        parked: lastSeqOfPid.get(r.pid) === r.seq,
-      });
+      open.set(key, { at: i, t: r.t });
       inflight += 1;
-      continue;
+      return;
     }
-    let at = -1;
-    for (let i = calls.length - 1; i >= 0; i -= 1) {
-      const c = calls[i];
-      if (c.state === "inflight" && c.pid === r.pid && c.nr === r.nr) { at = i; break; }
-    }
-    if (at < 0) {
+    const had = open.get(key);
+    if (!had) {
       orphanExits += 1;
-      calls.push({
-        seq: r.seq, pid: r.pid, nr: r.nr, name: r.name,
-        a0: null, extra: r.extra,
-        enterT: naive ? t0 : null, exitT: r.t, r0: r.r0,
-        us: naive ? (r.t - t0) * 1000 : null,
-        state: naive ? "done" : "orphan", parked: false,
-      });
-      if (naive) orphansDated += 1;
-      continue;
+      if (naive) {
+        tookAt[i] = (r.t - t0) * 1000;
+        orphansDated += 1;
+      }
+      return;
     }
-    const c = calls[at];
-    c.exitT = r.t;
-    c.r0 = r.r0;
-    c.us = (r.t - c.enterT) * 1000;
-    c.state = "done";
-    c.parked = false;
+    open.delete(key);
     inflight -= 1;
-  }
-  return { calls, orphanExits, inflight, orphansDated };
+    tookAt[i] = (r.t - had.t) * 1000;
+  });
+
+  return { tookAt, orphanExits, orphansDated, inflight: Math.max(0, inflight) };
 }
 
 /**
- * THIS PROGRAM'S GEOMETRY AND ITS TWO ALGORITHMS, EXPORTED, IN CSS PIXELS — for the reason
- * `FILES_METRICS` and `TASKMGR_METRICS` are: a driver outside the process has to know where a row
- * is, and a copy of these numbers is a copy that drifts.
+ * **WHAT EVERY PROCESS IS DOING AT STEP `i`, RECONSTRUCTED FROM THE RECORDS.**
+ *
+ * This is the function the owner's ask turns on — *"go into a given process and see what is running
+ * in it at any given step"* — and it is a REPLAY and not a sample: walk records 0..i, and a process
+ * is INSIDE a call if its last record was an `enter` that no `exit` has closed.
+ *
+ * IT RESTS ON ONE FACT ABOUT THIS KERNEL: a process issues one syscall at a time, because it is
+ * parked in the one it issued (`src/libos/syscall.mjs`). That is what makes "the call it is inside"
+ * a single value rather than a stack, and it is the same assumption `pairCalls`' `(pid, nr)` join
+ * makes — so if it ever stops being true, both read wrong together and this says so.
+ *
+ * IT COSTS NO SYSCALLS. Every step is arithmetic over bytes already in hand, which is the whole
+ * difference between a frozen snapshot and the refreshing version this replaced: a reader browsing
+ * does not perturb what they are browsing.
+ *
+ * `sinceStep` IS WHAT MAKES A PARKED CALL LEGIBLE: "inside `read` since step 86" at step 91 is five
+ * steps of a process waiting, which is most of what a blocking system does and what a call-per-row
+ * view draws as one line.
+ */
+export function stateAt(rows, i) {
+  const byPid = new Map();
+  const upto = Math.min(i, rows.length - 1);
+  for (let n = 0; n <= upto; n += 1) {
+    const r = rows[n];
+    let row = byPid.get(r.pid);
+    if (!row) {
+      row = { pid: r.pid, inside: null, nr: -1, sinceStep: -1, calls: 0, errors: 0, records: 0 };
+      byPid.set(r.pid, row);
+    }
+    row.records += 1;
+    if (r.kind === "enter") {
+      row.inside = r.name;
+      row.nr = r.nr;
+      row.sinceStep = n;
+      row.calls += 1;
+    } else {
+      row.inside = null;
+      row.nr = -1;
+      row.sinceStep = -1;
+      if (r.r0 < 0) row.errors += 1;
+    }
+  }
+  return byPid;
+}
+
+/**
+ * ONE RECORD AS A SENTENCE: `{what, result, took, failed, entering}`.
+ *
+ * **HUMAN READABLE IS THE WHOLE REQUIREMENT HERE**, and the first version of this window failed it:
+ * it drew `SEQ PID NR NAME KIND R0 EXTRA T` as seven numeric columns, which is the record's layout
+ * and not a reading of it. A reader should not have to know that `kind: 2` is an exit or that a
+ * negative `r0` is an errno.
+ *
+ * SO: an ENTER says what was asked and names its first argument ONLY where `ARG0_IS` knows what
+ * that argument is; an EXIT says what came back, with an errno BY NAME out of the ABI's own table.
+ * A figure that was not measured is the unknown mark and never a zero.
+ */
+export function sentenceFor(r, took) {
+  if (r.kind === "enter") {
+    const names = ARG0_IS[r.name];
+    const what = names ? `calls ${r.name}(${names} ${r.r0})` : `calls ${r.name}`;
+    return { what, result: "...", took: UNKNOWN_CELL, failed: false, entering: true };
+  }
+  /* AN EXIT'S `r0` IS THE RETURN, AND A NEGATIVE ONE IS `-errno`. `errName` is the ABI's own table,
+   * so a refusal reads `EROFS` and not `-69` — and the numbers here are WASI preview1's and not
+   * Linux's, which is exactly why no caller may spell one. */
+  const failed = r.r0 < 0;
+  return {
+    what: `${r.name} returns`,
+    result: failed ? errName(-r.r0) : String(r.r0),
+    took: took === null ? UNKNOWN_CELL : took.toFixed(1),
+    failed,
+    entering: false,
+  };
+}
+
+/**
+ * THIS PROGRAM'S GEOMETRY AND ITS ALGORITHMS, EXPORTED, IN CSS PIXELS — for the reason
+ * `FILES_METRICS` and `TOP_METRICS` are: a driver outside the process has to know where a row is,
+ * and a copy of these numbers is a copy that drifts.
  *
  * `rowAt` is the declared inverse of `rowTopAt` and takes the same scroll offset, so a driver that
- * aims at call N of a scrolled stream MUST use the offset the program reports (`scrollCss` in its
+ * aims at step N of a scrolled list MUST use the offset the program reports (`scrollCss` in its
  * account) rather than assume 0.
  *
- * `pairCalls`, `parseTrace` AND `wrap` ARE HERE BECAUSE A CLAUSE MUST NOT RESTATE THEM. A check
- * that wrote its own pairing would assert its own belief about orphans; one that wrote its own
- * wrap would assert its own belief about the lesson pane's line count.
+ * `stateAt`, `pairCalls`, `parseTrace`, `wrap` AND `sentenceFor` ARE HERE BECAUSE A CLAUSE MUST NOT
+ * RESTATE THEM. A check that wrote its own state reconstruction would assert its own belief about
+ * what a process is doing; one that wrote its own sentence would assert its own belief about what
+ * human-readable means.
  */
 export const XRAY_METRICS = Object.freeze({
-  CENSUS_H, COLHEAD_H, STREAM_TOP, ROW_H, BOTTOM_H, FOOT_H, PAD, TABLE_W,
-  ROWS_WANTED, ROWS_CAP, DEFAULT_H, TEXT_PX, UNKNOWN_CELL, REFRESH_MS,
-  TRACE_PATH, MONO_ADVANCE_PER_PX,
-  rowTop: (i) => STREAM_TOP + i * ROW_H,
-  rowMid: (i) => STREAM_TOP + i * ROW_H + ROW_H / 2,
-  rowTopAt: (i, scroll = 0) => STREAM_TOP + i * ROW_H - scroll,
-  rowMidAt: (i, scroll = 0) => STREAM_TOP + i * ROW_H + ROW_H / 2 - scroll,
-  rowAt: (yCss, scroll = 0) => Math.floor((yCss + scroll - STREAM_TOP) / ROW_H),
+  CENSUS_H, COLHEAD_H, STEPS_TOP, ROW_H, LEARN_BAND_H, PLAIN_BAND_H, FOOT_H, PAD, TABLE_W,
+  PANE_W, PANE_GAP,
+  ROWS_WANTED, ROWS_CAP, DEFAULT_H, TEXT_PX, UNKNOWN_CELL, NO_SELECTION,
+  TRACE_PATH, MONO_ADVANCE_PER_PX, LESSON_LINES, LESSON_LEAD,
+  rowTop: (i) => STEPS_TOP + i * ROW_H,
+  rowMid: (i) => STEPS_TOP + i * ROW_H + ROW_H / 2,
+  rowTopAt: (i, scroll = 0) => STEPS_TOP + i * ROW_H - scroll,
+  rowMidAt: (i, scroll = 0) => STEPS_TOP + i * ROW_H + ROW_H / 2 - scroll,
+  rowAt: (yCss, scroll = 0) => Math.floor((yCss + scroll - STEPS_TOP) / ROW_H),
   firstRowAt: (scroll = 0) => Math.max(0, Math.floor(scroll / ROW_H)),
   maxRows: maxRowsFor,
-  maxScroll: (n, hCss) => maxScrollFor(n, maxRowsFor(hCss)),
-  /** Where the bottom band starts, given the live client height — the boundary a wheel's aim is
-   *  tested against to decide WHICH pane it scrolls. */
-  bottomTopFor: (hCss) => hCss - FOOT_H - BOTTOM_H,
-  COLUMNS, colX,
+  maxScroll: (n, hCss, bandH = LEARN_BAND_H) => maxScrollFor(n, maxRowsFor(hCss, bandH)),
+  /** Where the bottom band starts, given the live client height and WHICH band is in play — the
+   *  boundary a wheel's aim is tested against to decide which region it scrolls. `bandH` defaults
+   *  to the LEARN band, because that is the view the registered proofs assert in. */
+  bottomTopFor: (hCss, bandH = LEARN_BAND_H) => hCss - FOOT_H - bandH,
+  /** Where the right-hand pane starts, given the live grid width. */
+  paneLeftFor: (wCss) => Math.max(TABLE_W, wCss) - PAD - PANE_W,
+  /* ── THE TIMELINE, IN BOTH DIRECTIONS, AND THE INVERSE HOLDS ONE WAY ROUND ──────────────────
+   * `xOfStep` DRAWS the thumb and `stepAtX` reads a SCRUB, which is the pairing this project
+   * requires of any geometry a gesture touches (`FILES_METRICS`' `itemBox`/`itemAtPoint`,
+   * `crumbSegments`/`crumbHit`). **THEY ARE NOT INVERSES IN BOTH DIRECTIONS AND SAYING SO WOULD BE
+   * WRONG**, which was measured rather than reasoned:
+   *
+   *   `x -> step -> x -> step` IS STABLE FOR EVERY PIXEL OF THE TRACK, at every history size —
+   *   467 of 467 pixels at 500 records, 987 of 987 at 20,000. That is the property a scrub needs:
+   *   pressing one pixel twice lands on one step, and the thumb drawn for that step reads back as
+   *   the same step.
+   *
+   *   `step -> x -> step` IS EXACT ONLY WHILE THE STEPS FIT THE TRACK. 50 records over a 466 px
+   *   track: 50 of 50. **20,000 records over a 986 px track: 987 of 20,000** — because a bar
+   *   cannot address more records than it has pixels. So the bar is for REACHING A MOMENT and the
+   *   arrow keys are for reaching a RECORD, and a reader who needs the exact one steps to it.
+   *
+   * A ONE-RECORD HISTORY HAS NO SPAN, so `xOfStep` puts it at the left edge rather than dividing
+   * by zero — and `stepAtX` CLAMPS and ROUNDS, because a press owes an answer for every pixel of
+   * the track (`cellAtPoint`'s rule, and its reason for rounding rather than flooring). */
+  TIMELINE_H,
+  timelineTopFor: () => CENSUS_H,
+  trackWidthFor: (wCss) => Math.max(1, Math.max(TABLE_W, wCss) - PAD - PANE_W - PANE_GAP - PAD),
+  xOfStep: (i, n, wCss) => {
+    const w = Math.max(1, Math.max(TABLE_W, wCss) - PAD - PANE_W - PANE_GAP - PAD);
+    return n <= 1 ? PAD : PAD + Math.round((i / (n - 1)) * w);
+  },
+  stepAtX: (xCss, n, wCss) => {
+    const w = Math.max(1, Math.max(TABLE_W, wCss) - PAD - PANE_W - PANE_GAP - PAD);
+    if (n <= 1) return 0;
+    return Math.max(0, Math.min(n - 1, Math.round(((xCss - PAD) / w) * (n - 1))));
+  },
+  COLUMNS, colX, ARG0_IS,
   columnOfX: (xCss, right) => COLUMNS.find((c) => Math.abs(colX(c, right) - xCss) < 0.5) || null,
-  monoFit, wrap, parseTrace, pairCalls, parseKeyed,
-  /* THE TWO VOCABULARIES, EXPORTED, so a check that audits the corpus does not restate them. A
-   * clause that spelled `["live","partial","inverted","absent"]` itself would pass against a
-   * program that had quietly accepted a fifth verdict — `TASKMGR_METRICS`' reason for publishing
-   * `UNKNOWN_CELL` rather than letting a driver write the glyph. */
-  VERDICTS, HONESTIES, LESSON_LINES, LESSON_LEAD, NO_SELECTION, clipTo,
+  monoFit, clipTo, wrap, parseTrace, parseKeyed, pairCalls, stateAt, sentenceFor,
+  VERDICTS, HONESTIES,
 });
 
 /**
  * EVERY LESSON IN THE BASE, AND THE SYSCALL MAP DERIVED FROM THEM. Read once at startup: the lesson
- * corpus is on a read-only provider mount (`src/kernel/providerfs.mjs`), so re-reading it per
- * refresh would spend the window on bytes that cannot have changed.
+ * corpus is on a read-only provider mount (`src/kernel/providerfs.mjs`), so re-reading it would
+ * spend calls on bytes that cannot have changed.
  *
  * A FILE THAT WILL NOT PARSE IS SKIPPED AND COUNTED, never fatal — `std.parseDesktopEntry`'s rule
  * and the spec's behind it: a reader walking a directory of entries must skip a bad one and keep
@@ -584,18 +719,17 @@ function readLessons(env) {
   for (const entry of names) {
     if (!/\.txt$/.test(entry.name)) continue;
     /* THROUGH `std.lessonPathFor` AND NOT BY INTERPOLATION, which makes that function's own claim
-     * to be "the ONE place a program spells a path under `LESSON_DIR`" true rather than aspirational
-     * — it had NO callers and said that, which is a dead export asserting a rule it does not hold.
-     * The stem is the filename's, because the `subject:` INSIDE the file is prose. */
+     * to be "the ONE place a program spells a path under `LESSON_DIR`" true rather than
+     * aspirational. The stem is the filename's, because the `subject:` INSIDE the file is prose. */
     const stem = entry.name.replace(/\.txt$/, "");
     const text = env.std.readFileText(env, env.std.lessonPathFor(stem));
     if (typeof text === "number") { bad += 1; continue; }
     const { head, body } = parseKeyed(text);
-    /* THE THREE REQUIRED FIELDS, AND A FILE MISSING ONE IS SKIPPED. `subject` is the key,
-     * `verdict` is the claim about the system and `honesty` the claim about the view — a lesson
-     * without both of the last two is exactly the thing `docs/LEARNING-MODE.md` §2 forbids, a view
-     * that does not say what kind of view it is. Refusing it here is cheaper than rendering it with
-     * a default, which would put the word "instrumented" under a page nobody vouched for. */
+    /* THE THREE REQUIRED FIELDS, AND A FILE MISSING ONE IS SKIPPED. `subject` is the key, `verdict`
+     * is the claim about the system and `honesty` the claim about the view — a lesson without both
+     * of the last two is exactly what `docs/LEARNING-MODE.md` §2 forbids, a view that does not say
+     * what kind of view it is. Refusing it is cheaper than rendering it with a default, which would
+     * put the word "instrumented" under a page nobody vouched for. */
     if (!head.subject || !head.honesty || !head.verdict) { bad += 1; continue; }
     if (!VERDICTS[head.verdict] || !HONESTIES.includes(head.honesty)) { bad += 1; continue; }
     const lesson = {
@@ -628,10 +762,11 @@ function readLessons(env) {
 export function run(env) {
   const std = env.std;
   /* THE LONG OPTIONS COME OFF ARGV BEFORE `getopt`, which knows single letters only — a long option
-   * reaching it is refused as an unknown `-`. `src/bin/taskmgr.mjs` and `src/bin/files.mjs` strip
+   * reaching it is refused as an unknown `-`. `src/bin/top.mjs` and `src/bin/files.mjs` strip
    * theirs the same way; `src/bin/term.mjs` is where the convention comes from. */
   let naivePairing = false;
   let noCensus = false;
+  let learn = false;
   let wantPid = 0;
   const rest = [];
   let endOfOptions = false;
@@ -642,10 +777,14 @@ export function run(env) {
       if (arg === "--") { endOfOptions = true; rest.push(arg); continue; }
       if (arg === "--naive-pairing") { naivePairing = true; continue; }
       if (arg === "--no-census") { noCensus = true; continue; }
+      /* `--learn` IS A VIEW AND NOT A VERBOSITY. It adds the lesson band and the observer's own
+       * figures; without it this window is an inspector and says nothing a reader did not ask
+       * about. The default is the TOOL, which is the owner's split. */
+      if (arg === "--learn") { learn = true; continue; }
       if (arg === "--pid") {
         const n = std.wholeNumber(argv[i + 1]);
         if (n === null) {
-          return { exit: std.complain(env, NAME, null, `--pid wants a number`, std.EXIT_USAGE) };
+          return { exit: std.complain(env, NAME, null, "--pid wants a number", std.EXIT_USAGE) };
         }
         wantPid = n;
         i += 1;
@@ -671,50 +810,70 @@ export function run(env) {
 
   const account = {
     program: NAME, win: 0, fd: 0, why: "",
-    /* THE WINDOW'S OWN CENSUS, which is what §1 and §4 of the header are about as figures.
-       `windowCalls` is how many calls one read showed, `windowRecords` the records behind them,
-       `mine` the observer's own share, and `dropped` AND `missed` are the TWO losses — the ring's
-       and this reader's. They are separate fields because they are separate claims and a view that
-       published one would be the control's own world. */
-    reads: 0, windowCalls: 0, windowRecords: 0, shown: 0, written: 0,
+    /* THE SNAPSHOT'S OWN CENSUS. `snapshots` is how many readings have been taken — `r` retakes one
+       — and `snapshotCalls` is what the last one COST in syscalls, which is the figure that
+       replaces the live version's per-second drip. `stepCalls` is 0 and is published BECAUSE it is
+       0: stepping is arithmetic over bytes in hand, and a reader should be able to read that off
+       the account rather than take this file's word for it. */
+    snapshots: 0, snapshotCalls: 0, stepCalls: 0,
+    /* THE HISTORY, AND THE THREE THINGS THAT CAN BE LOST FROM IT. `history` is how many records are
+       held, `appended` what the last capture added, `windowRecords` what one reading of
+       `/dev/trace` offered, and `trimmed` what this program dropped at `HISTORY_MAX` — which is a
+       THIRD loss beside the ring's `dropped` and the reader's `missed`, and is counted for the same
+       reason both of those are. `captureCalls` is the running cost of keeping the history whole;
+       `stepCalls` stays 0 however long a reader browses. */
+    history: 0, appended: 0, windowRecords: 0, trimmed: 0, captureCalls: 0, scrubs: 0,
+    records: 0, enters: 0, shown: 0, written: 0,
     dropped: 0, missed: 0, mine: 0, minePct: 0, undersized: 0,
     orphanExits: 0, orphansDated: 0, inflight: 0, spanMs: 0,
-    /* THE SELECTION, AS A `seq` AND NOT AN INDEX. `src/bin/taskmgr.mjs` holds a pid for this
-       reason and the reason transfers: the stream is re-read every second and every row's index
-       moves, so a selection held by index names a different call a second later. `seq` is the
-       kernel's own record number, it is monotonic and it survives the ring's wrap. */
-    selectedSeq: NO_SELECTION, selectedSubject: "", selectedHonesty: "", selectedVerdict: "",
-    cursorRow: -1,
-    /* THE PINNED SUBJECT, which is how an `absent` lesson is reachable at all — it claims no
-       syscall, so nothing in the stream can select it. "" means the pane follows the selection. */
-    pinnedSubject: "", subjects: 0,
-    /* THE FILTERS. `filterSelf` is `f` and `filterPid` is `p`; both run in THIS program, after the
-       ring has been written, which is the header's point about what a filter cannot recover. */
-    filterSelf: false, filterPid: wantPid, filtered: 0,
+    /* THE CURSOR. `step` is the record the reader is on and is the ONE piece of state the whole
+       window is a function of. It is an INDEX INTO A FROZEN ARRAY and so cannot slide under the
+       reader, which is the live version's defect removed by construction rather than guarded.
+       `insideAtStep` is `stateAt`'s answer for the step's own process — the owner's sentence as a
+       figure a clause can read. */
+    step: 0, steps: 0, seqAtStep: 0, insideAtStep: "", pidAtStep: 0, sinceStep: -1,
+    /* WHERE THE CURSOR OPENED. Published so that "a later capture does not move it" is a reading
+       and not a promise: the history grows behind the reader, so `step === steps - 1` stops being
+       true the moment anything is appended — which is the design working, not a defect. */
+    openedAtStep: -1,
+    /* THE MODE AND THE DRILL-DOWN. `mode` is `steps` or `process`; `pid` is the process a reader
+       went INTO, which is the owner's second sentence. */
+    /* `intoPid` AND NOT `pid`, AND `enters` AND NOT `calls`, BECAUSE THE KERNEL RESERVES BOTH.
+       `src/kernel/kernel.mjs` builds a result row as `{...m.data, pid, calls, replies, errors,
+       sinkBytes, sinkSum, sinkWrites}` with its own comment saying "THE KERNEL'S OWN FIELDS GO
+       LAST, so a program cannot forge them". So an account field called `pid` comes back as the
+       process's OWN pid and one called `calls` as its lifetime syscall count — both plausible
+       figures standing where this program's answers should be, which is the worst shape a wrong
+       number can have. Measured: `pid` read 3 where this program had set 0. */
+    mode: "steps", intoPid: 0, procs: 0, paneCursor: 0,
+    /* THE LESSON, and the two axes it carries. */
+    subject: "", verdict: "", honesty: "", pinnedSubject: "", subjects: 0,
+    lessons: lessons.bySubject.size, lessonCalls: lessons.byNr.size, lessonsBad: lessons.bad,
+    lessonsDir: lessons.dir, lessonLines: LESSON_LINES,
+    /* THE CORPUS'S OWN ERRNO, PUBLISHED. It was said with `std.say` and nothing else — and a
+       program the page spawns has NO fd map, so fd 1 does not exist and that sentence went
+       nowhere. An absent corpus then read as `lessons: 0` with no reason attached, which is the
+       swallowed-failure shape this project treats as a defect. */
+    lessonsErrno: lessons.errno ? -lessons.errno : 0,
+    /* THE ANATOMY PANE: the path it read and whether it answered. `anatomyPath` is DERIVED from the
+       lesson's `reads:` field, so this program holds no table of structures either. */
+    anatomyPath: "", anatomyKind: "", anatomyOk: 0, anatomyErrno: 0, anatomyFields: 0,
     /* THE GEOMETRY, as figures a harness can read. */
     resurfaces: 0, refusedSurface: 0, clientW: 0, clientH: 0, dpr: 1, maxRows: ROWS_WANTED,
     scrollCss: 0, firstRow: 0, lessonScroll: 0,
-    wheels: 0, wheelsCoalesced: 0, wheelPages: 0, wheelsOnStream: 0, wheelsOnLesson: 0,
-    clampTop: 0, clampEnd: 0,
-    /* THE LESSON CORPUS, as figures: how many files parsed, how many syscalls they claim between
-       them, and how many were skipped. A corpus that failed to mount reads as `lessons: 0` rather
-       than as a program with no lessons in it. */
-    lessons: lessons.bySubject.size, lessonCalls: lessons.byNr.size, lessonsBad: lessons.bad,
-    lessonsDir: lessons.dir, lessonLines: LESSON_LINES,
-    /* THE ANATOMY PANE: the path it read and whether it answered. `anatomyPath` is DERIVED from the
-       selected lesson's `reads:` field, so this program holds no table of structures either. */
-    anatomyPath: "", anatomyKind: "", anatomyOk: 0, anatomyErrno: 0, anatomyFields: 0,
+    wheels: 0, wheelsCoalesced: 0, wheelPages: 0, wheelsOnSteps: 0, wheelsOnLesson: 0,
+    clampTop: 0, clampEnd: 0, filterPid: wantPid,
     /* WHICH WORLD THIS RUN IS IN, so a control that forgot its flag cannot read as a pass. */
-    naivePairing, noCensus,
+    naivePairing, noCensus, learn,
     selfPid: env.pid,
   };
 
   if (lessons.errno) {
-    /* A CORPUS THAT WILL NOT LIST IS SAID ONCE AND IS NOT FATAL. The stream is the half of this
-     * program that needs no lesson, and a window that refused to open because the corpus
-     * was missing would take the trace view away over the teaching text. */
+    /* A CORPUS THAT WILL NOT LIST IS SAID ONCE AND IS NOT FATAL. The step list is the half of this
+     * program that needs no lesson, and a window that refused to open because the corpus was
+     * missing would take the trace view away over the teaching text. */
     std.say(env, `${NAME}: ${lessons.dir}: ${std.errnoName(lessons.errno)}`
-      + ` — the stream works, the lessons are absent\n`);
+      + " — the snapshot works, the lessons are absent\n");
   }
 
   const made = env.win.create({
@@ -726,7 +885,7 @@ export function run(env) {
   }
   account.win = made.win;
   account.fd = made.fd;
-  /* THE FIRST SURFACE IS ASKED FOR AT SCALE 1 AND IT HAS TO BE — `src/bin/taskmgr.mjs`' reason:
+  /* THE FIRST SURFACE IS ASKED FOR AT SCALE 1 AND IT HAS TO BE — `src/bin/top.mjs`' reason:
    * `win_surface` takes device px and the only route to the ratio is a `WEV_CLIENT` this window has
    * not had yet, so the opening store is a CSS-px box read as device px. The kernel initialises a
    * client box to -1, so the page's first geometry report raises the event and this is replaced
@@ -737,110 +896,32 @@ export function run(env) {
     return { exit: 3, ...account, why: `win_surface: ${std.errnoName(surf)}`, errno: -surf };
   }
 
-  /* ── LIVE STATE ─────────────────────────────────────────────────────────────────────────────── */
+  /* ── THE SNAPSHOT: FROZEN STATE ─────────────────────────────────────────────────────────────── */
 
-  /** Every call in the newest window, oldest first, as `pairCalls` built it. */
-  let calls = [];
-  /** The rows actually drawn, after the filters. SEPARATE from `calls` because the census counts
-   *  the WINDOW and the stream draws the FILTERED view, and conflating them is how a filter comes
-   *  to look like a smaller window. */
-  let view = [];
-  /** The trace header of the last read, as served. */
+  /** Every record of the last reading, oldest first. FROZEN between snapshots. */
+  let records = [];
+  /** `pairCalls`' per-record durations, aligned with `records` by index. */
+  let tookAt = [];
+  /** The trace header of the last reading, as served. */
   let traceHead = Object.create(null);
-  /** The highest `seq` any read has seen, which is what makes `missed` computable: the ring's own
-   *  `dropped` cannot see a record this reader skipped (header §4). */
+  /** pid → `/proc` facts as they were AT SNAPSHOT TIME. */
+  let procs = new Map();
+  /** The highest `seq` any snapshot has seen, which is what makes `missed` computable. */
   let seenSeq = -1;
 
-  /** THE SELECTED CALL'S RECORD NUMBER, OR `NO_SELECTION`.
-   *
-   *  **THE SENTINEL IS -1 AND NOT 0, BECAUSE 0 IS A REAL `seq`.** `src/kernel/trace.mjs` writes
-   *  `TR_SEQ` from `written`, which starts at ZERO — so record 0 exists, and for the first 256
-   *  records of a boot it is still inside the window. With 0 as the sentinel, a reader who arrowed
-   *  onto the oldest row of a freshly booted kernel selected record 0, and the next re-read one
-   *  second later took the "nothing is selected" branch and yanked the selection to the newest
-   *  call. `account.selectedSeq > 0` — the page's own clause — would have read false beside it.
-   *  Not reachable on `www/m32.html`, whose desktop writes far more than 256 records before `xray`
-   *  starts; reachable on a bare kernel, which is where a reader of this file would meet it. */
-  let selectedSeq = NO_SELECTION;
+  /** THE CURSOR: which record the reader is on. */
+  let step = 0;
+  /** `steps` or `process`. */
+  let mode = "steps";
+  /** The process a reader went INTO, or 0. */
+  let intoPid = 0;
+  let filterPid = wantPid;
+  /** Which row of the process pane the mark is on. */
+  let paneCursor = 0;
+
   let scroll = 0;
   let lessonScroll = 0;
-  let filterSelf = false;
-  let filterPid = wantPid;
-
-  /** pid → program name, from `/proc/<pid>/cmdline`.
-   *
-   *  CACHED, AND IT CAN NEVER BE WRONG: pids in this kernel are MONOTONIC AND NEVER REUSED
-   *  (`src/kernel/table.mjs`), so a pid names one process for ever. Re-reading every pid in the
-   *  window each refresh would cost three syscalls per distinct pid — twelve percent of a 128-call
-   *  window for five processes — and those syscalls land in the window being read, so the cost is
-   *  not merely time. First sighting costs three calls; steady state costs none.
-   *
-   *  THE CAP IS THE LEAK'S ANSWER. A map only ever written to grows by one entry per process the
-   *  system has ever spawned, in a window whose whole point is to be left open. Past the cap it is
-   *  cleared wholesale rather than evicted one by one: every entry is re-derivable from a file, so
-   *  the cost of being wrong is three syscalls and never a wrong name. */
-  const PROG_CACHE_MAX = 256;
-  const progByPid = new Map();
-
-  const progOf = (pid) => {
-    const got = progByPid.get(pid);
-    if (got !== undefined) return got;
-    if (progByPid.size >= PROG_CACHE_MAX) progByPid.clear();
-    const cmdline = std.readFileText(env, `/proc/${pid}/cmdline`);
-    /* A PID THAT HAS EXITED IS `?` AND IS CACHED AS `?`. The trace outlives the process — that is
-     * what a trace is for — so a window routinely names pids `/proc` no longer has, and retrying
-     * the read every refresh would spend the window on a file that will never come back. */
-    const name = typeof cmdline === "string"
-      ? ((cmdline.split("\u0000").filter((s) => s.length)[0] || "?").replace(/^.*\//, ""))
-      : "?";
-    progByPid.set(pid, name);
-    return name;
-  };
-
-  /**
-   * THE PINNED SUBJECT, OR "" TO FOLLOW THE SELECTION.
-   *
-   * IT EXISTS BECAUSE AN `absent` LESSON HAS NO SYSCALL, AND THOSE ARE THE HONEST ONES. A lesson is
-   * reached from the stream by the call it claims, so a subject the system does NOT have — no
-   * scheduler, no virtual memory — claims no call and would be unreachable in this window, leaving
-   * the view able to show only what web-os happens to implement. That is the brochure failure
-   * `docs/LEARNING-MODE.md` §8 spends three of its 35 pages refusing, and the mockup's second page
-   * type is precisely the essay on a gap.
-   *
-   * `]` and `[` step the corpus in subject order and `\` unpins. The corpus is also reachable with
-   * `cat` and in the file manager, because the lessons are FILES — but a reader in this window
-   * should not have to leave it to find the three pages that say what is missing.
-   */
   let pinnedSubject = "";
-  /** Subject order for `[`/`]`: sorted, so stepping is the same walk twice and a new lesson file
-   *  lands in a predictable place rather than wherever the directory listing put it. */
-  const subjectOrder = [...lessons.bySubject.keys()].sort();
-
-  /** The lesson for a call, or null. DERIVED from the corpus's `calls:` fields. */
-  const lessonForCall = (c) => (c ? lessons.byNr.get(c.nr) || null : null);
-
-  /** THE ONE RESOLVER OF WHICH LESSON IS ON SCREEN: the pin outranks the selection. One function,
-   *  so the pane, the anatomy read and the account cannot disagree about which lesson is showing. */
-  const lessonFor = (c) => (pinnedSubject
-    ? lessons.bySubject.get(pinnedSubject) || null
-    : lessonForCall(c));
-
-  /** Step the corpus. From unpinned, `]` pins the first subject and `[` the last, so one keypress
-   *  always lands somewhere rather than needing a pin first. */
-  const stepLesson = (delta) => {
-    if (!subjectOrder.length) return false;
-    if (!pinnedSubject) {
-      pinnedSubject = delta > 0 ? subjectOrder[0] : subjectOrder[subjectOrder.length - 1];
-    } else {
-      const at = subjectOrder.indexOf(pinnedSubject);
-      const to = (at + delta + subjectOrder.length) % subjectOrder.length;
-      pinnedSubject = subjectOrder[to];
-    }
-    setLessonScroll(0);
-    return true;
-  };
-
-  const selectedCall = () => view.find((c) => c.seq === selectedSeq) || null;
 
   /* ── THE LAYOUT, FOLLOWING THE WINDOW ──────────────────────────────────────────────────────── */
   let tableW = TABLE_W;
@@ -849,12 +930,27 @@ export function run(env) {
    *  device px. */
   let S = 1;
   let maxRows = ROWS_WANTED;
+  /** WHICH BOTTOM BAND IS IN PLAY, decided once by the flag. Every geometry below reads this
+   *  rather than a constant, so the plain view's extra rows are not a second layout. */
+  const bandH = learn ? LEARN_BAND_H : PLAIN_BAND_H;
 
   /** CSS px to surface px. THE ONE PLACE THE FACTOR IS APPLIED: a per-constant scaling is how two
    *  of them come to disagree (constraint 264's shape). */
   const px = (v) => Math.round(v * S);
 
-  const clamp = (v) => Math.min(Math.max(0, v), maxScrollFor(view.length, maxRows));
+  /** THE ROWS THE STEP LIST SHOWS, as indices into `records`: every record, or one process's under
+   *  `--pid` or the drill-down. */
+  const visible = () => {
+    const want = mode === "process" ? intoPid : filterPid;
+    if (!want) return records.map((r, i) => i);
+    const out = [];
+    records.forEach((r, i) => { if (r.pid === want) out.push(i); });
+    return out;
+  };
+
+  const clamp = (v) => Math.min(Math.max(0, v), maxScrollFor(visible().length, maxRows));
+  /** The bottom band's top edge, in CSS px, for the band this run is drawing. */
+  const bandTop = () => XRAY_METRICS.bottomTopFor(viewH, bandH);
 
   const setScroll = (v) => {
     scroll = v;
@@ -871,93 +967,52 @@ export function run(env) {
     tableW = Math.max(wCss, TABLE_W);
     viewH = hCss;
     S = dpr;
-    maxRows = XRAY_METRICS.maxRows(hCss);
+    maxRows = XRAY_METRICS.maxRows(hCss, bandH);
     account.maxRows = maxRows;
-    // A TALLER BOX SHORTENS THE SCROLL RANGE, so an offset that was legal is now past the end and
-    // the stream would be drawn against empty space below its last row.
     setScroll(clamp(scroll));
   };
 
-  /** The inverse of `rowTopAt`, bounded by the VIEWPORT BAND and not by the stream: a press on the
-   *  census, on a column header or in the bottom band must find nothing. */
-  const rowAt = (yCss) => {
-    if (yCss < STREAM_TOP || yCss >= STREAM_TOP + maxRows * ROW_H) return -1;
-    const i = XRAY_METRICS.rowAt(yCss, scroll);
-    return i >= 0 && i < view.length ? i : -1;
+  /** The lesson for the record at the cursor, or the pinned one. DERIVED from the corpus. */
+  const lessonAt = () => {
+    if (pinnedSubject) return lessons.bySubject.get(pinnedSubject) || null;
+    const r = records[step];
+    return r ? lessons.byNr.get(r.nr) || null : null;
   };
 
-  /** THE ONE WRITER OF THE ACCOUNT'S SELECTION FIELDS, so a figure a driver reads cannot disagree
-   *  with what was drawn. */
-  const publish = () => {
-    account.selectedSeq = selectedSeq;
-    account.cursorRow = view.findIndex((c) => c.seq === selectedSeq);
-    const lesson = lessonFor(selectedCall());
-    account.selectedSubject = lesson ? lesson.subject : "";
-    account.selectedHonesty = lesson ? lesson.honesty : "";
-    account.selectedVerdict = lesson ? lesson.verdict : "";
-    account.pinnedSubject = pinnedSubject;
-    account.subjects = subjectOrder.length;
-    account.filterSelf = filterSelf;
-    account.filterPid = filterPid;
-    account.filtered = calls.length - view.length;
-  };
+  /**
+   * THE PINNED SUBJECT, OR "" TO FOLLOW THE CURSOR.
+   *
+   * IT EXISTS BECAUSE AN `absent` LESSON HAS NO SYSCALL, AND THOSE ARE THE HONEST ONES. A lesson is
+   * reached from the list by the call it claims, so a subject the system does NOT have — no
+   * scheduler, no virtual memory — claims no call and would be unreachable in this window, leaving
+   * the view able to show only what web-os happens to implement. That is the brochure failure
+   * `docs/LEARNING-MODE.md` §8 spends three of its 35 pages refusing.
+   */
+  const subjectOrder = [...lessons.bySubject.keys()].sort();
 
-  /** Scroll the least that puts row `i` wholly inside the viewport. */
-  const ensureVisible = (i) => {
-    const top = i * ROW_H;
-    if (top < scroll) setScroll(clamp(top));
-    else if (top + ROW_H > scroll + maxRows * ROW_H) {
-      setScroll(clamp(top + ROW_H - maxRows * ROW_H));
+  const stepLesson = (delta) => {
+    if (!subjectOrder.length) return false;
+    if (!pinnedSubject) {
+      pinnedSubject = delta > 0 ? subjectOrder[0] : subjectOrder[subjectOrder.length - 1];
+    } else {
+      const at = subjectOrder.indexOf(pinnedSubject);
+      pinnedSubject = subjectOrder[(at + delta + subjectOrder.length) % subjectOrder.length];
     }
-  };
-
-  const selectRow = (i) => {
-    const c = view[i];
-    if (!c) return false;
-    if (c.seq === selectedSeq) return false;
-    selectedSeq = c.seq;
-    // A NEW SUBJECT STARTS AT THE TOP OF ITS OWN TEXT. Carrying the offset over would open the next
-    // lesson halfway down a paragraph a reader has not seen.
     setLessonScroll(0);
-    publish();
     return true;
-  };
-
-  const moveCursor = (delta) => {
-    if (!view.length) return false;
-    const at = view.findIndex((c) => c.seq === selectedSeq);
-    const to = Math.max(0, Math.min(view.length - 1, (at >= 0 ? at : 0) + delta));
-    if (to === at) return false;
-    if (!selectRow(to)) return false;
-    ensureVisible(to);
-    return true;
-  };
-
-  /** THE FILTERS, APPLIED HERE AND NOWHERE ELSE. A filter is a VIEW over the window and never a
-   *  second read, which is the header's point: the records this program's own reads cost are in the
-   *  ring whether or not they are drawn. */
-  const applyFilters = () => {
-    view = calls.filter((c) => {
-      if (filterSelf && c.pid === env.pid) return false;
-      if (filterPid && c.pid !== filterPid) return false;
-      return true;
-    });
   };
 
   /* ── THE ANATOMY PANE ──────────────────────────────────────────────────────────────────────────
-   * The live structure the selected call touched, read out of `/proc`. The PATH comes from the
+   * The kernel structure the step's call touched, read out of `/proc`. The PATH comes from the
    * lesson's `reads:` field with `<pid>` substituted, so this program holds no map from a syscall to
-   * a kernel structure — the corpus does, beside the prose that explains it.
-   *
-   * IT IS RE-READ PER REFRESH WHILE A CALL IS SELECTED, and that is deliberate rather than
-   * incidental: a structure drawn once is a screenshot, and the thing an X-ray is for is watching it
-   * move. It costs three syscalls per refresh, which the census publishes as part of `mine`. */
+   * a kernel structure — the corpus does, beside the prose that explains it. */
   let anatomy = { path: "", lines: [], errno: 0 };
 
   const readAnatomy = () => {
-    const c = selectedCall();
-    const lesson = lessonFor(c);
-    if (!c || !lesson || !lesson.reads) {
+    const r = records[step];
+    const lesson = lessonAt();
+    const pid = mode === "process" && intoPid ? intoPid : (r ? r.pid : 0);
+    if (!lesson || !lesson.reads || !pid) {
       anatomy = { path: "", lines: [], errno: 0 };
       account.anatomyPath = "";
       account.anatomyKind = "";
@@ -966,23 +1021,14 @@ export function run(env) {
       account.anatomyFields = 0;
       return;
     }
-    const path = lesson.reads.replace(/<pid>/g, String(c.pid));
+    const path = lesson.reads.replace(/<pid>/g, String(pid));
     account.anatomyPath = path;
 
     /* A `reads:` PATH MAY NAME A FILE **OR** A DIRECTORY, AND BOTH ARE REAL KERNEL STRUCTURES.
-     * `/proc/<pid>/status` and `/proc/mounts` are files of `key:\tvalue` lines; `/proc/<pid>/fd`
-     * and `/proc/<pid>/win` are DIRECTORIES whose entries are the descriptors and the windows —
-     * which is precisely the structure those two lessons are about, so pointing them at a file
-     * instead would be pointing them away from their own subject.
-     *
-     * SO THE READ IS TRIED AS A FILE AND THEN AS A LISTING, and the FAILED first call is left in
-     * place deliberately rather than avoided with a `stat`: it costs one syscall, it appears in the
-     * stream above as a refusal with its errno, and a reader who notices `xray` refusing its own
-     * read of a directory has been shown the file/directory distinction by the window whose subject
-     * that is. A `stat` first would cost the same call and show less.
-     *
-     * `anatomyKind` IS WHAT A CLAUSE READS, because "the pane is empty" has three causes — a file,
-     * a listing, and a structure that is gone — and one boolean cannot tell them apart. */
+     * `/proc/<pid>/status` and `/proc/mounts` are files; `/proc/<pid>/fd` and `/proc/<pid>/win` are
+     * DIRECTORIES whose entries are the descriptors and the windows — which is precisely the
+     * structure those two lessons are about, so pointing them at a file would aim them away from
+     * their own subject. The read is tried as a file and then as a listing. */
     const text = std.readFileText(env, path);
     if (typeof text !== "number") {
       const { head } = parseKeyed(text);
@@ -995,17 +1041,12 @@ export function run(env) {
         account.anatomyFields = fields.length;
         return;
       }
-      /* **A `/proc` FILE THAT IS NOT `key:\tvalue` IS SHOWN AS ITS ROWS, AND THIS BRANCH IS A FIX
-       * RATHER THAN A FALLBACK.** `/proc/mounts` is TAB-SEPARATED WITH NO COLON —
-       * `type\tpath\tro|rw\tdev=N` (`src/kernel/procfs.mjs`) — so `parseKeyed` returns an empty
-       * head for it. Without this, the two lessons that point there (`the-namespace`, which claims
-       * every path call, and `durability`, which claims `fsync`) drew the PATH and nothing else,
-       * with `anatomyFields: 0` beside `anatomyOk: 1` and no error ink: "the live structure the
-       * selected call touched" rendered as a bare string, on the rows a live desktop produces most.
-       * It is NOT a different KIND of structure — it is a file — so the rows are the fields and
-       * the count is the count. */
+      /* **A `/proc` FILE THAT IS NOT `key:\tvalue` IS SHOWN AS ITS ROWS.** `/proc/mounts` is
+       * TAB-SEPARATED WITH NO COLON — `type\tpath\tro|rw\tdev=N` (`src/kernel/procfs.mjs`) — so
+       * `parseKeyed` returns an empty head for it, and without this branch the two lessons that
+       * point there drew the PATH and nothing else with `anatomyFields: 0` beside `anatomyOk: 1`. */
       const rows = String(text).split("\n").map((l) => l.trim()).filter((l) => l.length);
-      anatomy = { path, lines: rows.map((r) => r.replace(/\t+/g, " ")), errno: 0 };
+      anatomy = { path, lines: rows.map((x) => x.replace(/\t+/g, " ")), errno: 0 };
       account.anatomyKind = "file";
       account.anatomyOk = rows.length ? 1 : 0;
       account.anatomyErrno = 0;
@@ -1015,9 +1056,6 @@ export function run(env) {
 
     const names = std.listDir(env, path);
     if (Array.isArray(names)) {
-      /* A DIRECTORY'S ENTRIES, WITH ITS OWN COUNT. `fd` and `win` are both namespaces of small
-       * integers, so the listing IS the answer — "this process is holding 7, 8 and 9" — and the
-       * count is what a reader watches for a leak. */
       const entries = names.map((e) => e.name).sort();
       anatomy = {
         path,
@@ -1033,10 +1071,9 @@ export function run(env) {
     }
 
     /* A STRUCTURE THAT IS GONE IS REPORTED BY NAME AND IS NOT A BLANK PANE. The trace outlives the
-     * process, so a call's pid is routinely one `/proc` no longer has — ENOENT here is the NORMAL
+     * process, so a record's pid is routinely one `/proc` no longer has — ENOENT here is the NORMAL
      * case rather than a fault, and a reader who sees it has learnt that a trace is a record and
-     * `/proc` is a snapshot. The errno reported is the LISTING's, because that is the call that
-     * decided: the file read's own refusal may only have meant "this is a directory". */
+     * `/proc` is a snapshot. */
     anatomy = { path, lines: [`${std.errnoName(names)} — the structure is gone`], errno: names };
     account.anatomyKind = "gone";
     account.anatomyOk = 0;
@@ -1044,20 +1081,130 @@ export function run(env) {
     account.anatomyFields = 0;
   };
 
-  /* ── THE READ ──────────────────────────────────────────────────────────────────────────────── */
+  /** THE ONE WRITER OF THE ACCOUNT'S CURSOR FIELDS, so a figure a driver reads cannot disagree with
+   *  what was drawn. */
+  const publish = () => {
+    const rows = visible();
+    const r = records[step] || null;
+    const live = stateAt(records, step);
+    const inside = r ? live.get(r.pid) : null;
+    account.step = step;
+    account.steps = rows.length;
+    account.seqAtStep = r ? r.seq : 0;
+    account.pidAtStep = r ? r.pid : 0;
+    account.insideAtStep = inside && inside.inside ? inside.inside : "";
+    account.sinceStep = inside && inside.inside ? inside.sinceStep : -1;
+    account.mode = mode;
+    account.intoPid = intoPid;
+    account.procs = live.size;
+    account.paneCursor = paneCursor;
+    account.filterPid = filterPid;
+    const lesson = lessonAt();
+    account.subject = lesson ? lesson.subject : "";
+    account.verdict = lesson ? lesson.verdict : "";
+    account.honesty = lesson ? lesson.honesty : "";
+    account.pinnedSubject = pinnedSubject;
+    account.subjects = subjectOrder.length;
+  };
 
-  const reread = () => {
+  /** Scroll the least that puts row `i` of the visible list wholly inside the viewport. */
+  const ensureVisible = (i) => {
+    const top = i * ROW_H;
+    if (top < scroll) setScroll(clamp(top));
+    else if (top + ROW_H > scroll + maxRows * ROW_H) {
+      setScroll(clamp(top + ROW_H - maxRows * ROW_H));
+    }
+  };
+
+  /** Move the cursor by `delta` POSITIONS IN THE VISIBLE LIST, which is not the same as by `delta`
+   *  records: under a filter the next visible step may be fifty records away, and a reader stepping
+   *  through one process's history wants ITS next record and not the system's. */
+  const moveStep = (delta) => {
+    const rows = visible();
+    if (!rows.length) return false;
+    let at = rows.indexOf(step);
+    if (at < 0) {
+      /* THE CURSOR IS OUTSIDE THE FILTER, so a step moves it to the first visible record rather
+       * than refusing: entering a drill-down from a record of another process must land somewhere. */
+      at = 0;
+      step = rows[0];
+    } else {
+      const to = Math.max(0, Math.min(rows.length - 1, at + delta));
+      if (to === at) return false;
+      at = to;
+      step = rows[at];
+    }
+    ensureVisible(at);
+    setLessonScroll(0);
+    publish();
+    readAnatomy();
+    return true;
+  };
+
+  const setStepTo = (recordIndex) => {
+    const rows = visible();
+    const at = rows.indexOf(recordIndex);
+    if (at < 0 || step === recordIndex) return false;
+    step = recordIndex;
+    ensureVisible(at);
+    setLessonScroll(0);
+    publish();
+    readAnatomy();
+    return true;
+  };
+
+  /* ── THE SNAPSHOT ──────────────────────────────────────────────────────────────────────────── */
+
+  /**
+   * ONE READING, FROZEN. The trace FIRST and the `/proc` walk second — see the header: the walk is
+   * four reads per process and reading it first would make the observer the largest thing in the
+   * window it is meant to explain.
+   *
+   * `spent` IS COUNTED AND NOT ESTIMATED, so `account.snapshotCalls` is a figure rather than a
+   * comment's claim. Each `std.readFileText` is an open, at least one read and a close, so THREE is
+   * its floor — the number is labelled a floor in the doc rather than dressed as exact.
+   */
+  const snapshot = ({ first = false } = {}) => {
+    let spent = 0;
     const text = std.readFileText(env, TRACE_PATH);
+    spent += 3;
     if (typeof text === "number") return text;
-    account.reads += 1;
+
     const parsed = parseTrace(text);
     traceHead = parsed.head;
-    const paired = pairCalls(parsed.rows, { naive: naivePairing });
-    for (const c of paired.calls) c.prog = progOf(c.pid);
-    calls = paired.calls;
 
+    /* **THE HISTORY GROWS; A READING DOES NOT REPLACE IT.** The owner's ask is to scroll "all the
+     * steps, including the ones since opening xray", and `/dev/trace` only ever renders the newest
+     * 256 records — so the program keeps what it has already seen and APPENDS what is new.
+     *
+     * THE JOIN IS `seq` AND NOTHING ELSE. It is monotonic and survives the ring's wrap
+     * (`src/kernel/trace.mjs`), so "new" is exactly `seq > seenSeq` — no timestamps, no content
+     * comparison, no guessing at overlap. Two readings of an idle system append nothing and cost
+     * three calls, which is why the cadence is affordable.
+     *
+     * AND THE OLDEST ARE DROPPED AT `HISTORY_MAX`, counted. A buffer that silently forgot its
+     * beginning would be the census defect this window exists to refuse, one layer up. */
+    const fresh = parsed.rows.filter((r) => r.seq > seenSeq);
+    records = first ? parsed.rows : records.concat(fresh);
+    if (records.length > HISTORY_MAX) {
+      const drop = records.length - HISTORY_MAX;
+      records = records.slice(drop);
+      account.trimmed += drop;
+      /* THE CURSOR FOLLOWS THE TRIM, because the records under it moved: without this, a reader's
+       * step would silently become a different record — the live version's defect arriving through
+       * a new door. */
+      step = Math.max(0, step - drop);
+    }
+    account.appended = fresh.length;
+    account.history = records.length;
+
+    const paired = pairCalls(records, { naive: naivePairing });
+    tookAt = paired.tookAt;
+
+    account.snapshots += 1;
+    account.records = records.length;
+    account.enters = records.filter((r) => r.kind === "enter").length;
     account.windowRecords = parsed.rows.length;
-    account.windowCalls = calls.length;
     account.shown = Number(traceHead.shown || 0);
     account.written = Number(traceHead.written || 0);
     account.dropped = Number(traceHead.dropped || 0);
@@ -1065,210 +1212,351 @@ export function run(env) {
     account.orphanExits = paired.orphanExits;
     account.orphansDated = paired.orphansDated;
     account.inflight = paired.inflight;
-    account.mine = calls.filter((c) => c.pid === env.pid).length;
-    account.minePct = calls.length ? (account.mine / calls.length) * 100 : 0;
-    account.spanMs = parsed.rows.length
-      ? parsed.rows[parsed.rows.length - 1].t - parsed.rows[0].t
-      : 0;
+    account.mine = records.filter((r) => r.pid === env.pid).length;
+    account.minePct = records.length ? (account.mine / records.length) * 100 : 0;
+    account.spanMs = records.length ? records[records.length - 1].t - records[0].t : 0;
 
     /* `missed` — THE LOSS THE RING CANNOT SEE. The window is contiguous, so a gap can only be
-     * between two reads: the oldest record of this window minus one past the newest of the last.
-     * It is CUMULATIVE because the question a reader has is "has this view been continuous", and a
-     * per-read figure that went back to 0 would answer it only for the last second. */
+     * between two snapshots: the oldest record of this one minus one past the newest of the last.
+     * It is CUMULATIVE because the question a reader has is "has this history been continuous". */
     if (parsed.rows.length) {
+      /* `missed` IS MEASURED AGAINST THE READING AND NOT THE HISTORY. The gap that matters is
+       * between what this program had already seen and the oldest record the ring still offers:
+       * if the window lapped between two captures, those records are gone from the ring and were
+       * never in the history. `dropped` cannot see it — the RING dropped nothing. */
       const oldest = parsed.rows[0].seq;
       if (seenSeq >= 0 && oldest > seenSeq + 1) account.missed += oldest - (seenSeq + 1);
       seenSeq = parsed.rows[parsed.rows.length - 1].seq;
     }
 
-    applyFilters();
-    /* A SELECTION WHOSE CALL HAS LEFT THE WINDOW IS DROPPED, and nothing slides into its place.
-     * A trace window moves on its own, so the selected call leaving is the normal case rather than
-     * an error — and re-pointing the selection at whatever now occupies that row would put the
-     * lesson pane on a subject the reader never chose. */
-    if (selectedSeq !== NO_SELECTION && !view.some((c) => c.seq === selectedSeq)) {
-      selectedSeq = NO_SELECTION;
+    /* THE `/proc` WALK, AFTER THE TRACE. Every pid the TRACE mentions, so a process that exited
+     * before the snapshot is in the list with its absence recorded — the trace outlives the
+     * process, and a drill-down into a dead pid must say so rather than draw nothing. */
+    procs = new Map();
+    const pids = [...new Set(records.map((r) => r.pid))].sort((a, b) => a - b);
+    for (const pid of pids) {
+      const row = { pid, prog: "?", state: "gone", fds: [], wins: [], status: null };
+      const status = std.readFileText(env, `/proc/${pid}/status`);
+      spent += 3;
+      if (typeof status === "string") {
+        const { head } = parseKeyed(status);
+        row.status = head;
+        row.state = head.state || "?";
+        const cmdline = std.readFileText(env, `/proc/${pid}/cmdline`);
+        spent += 3;
+        if (typeof cmdline === "string") {
+          row.prog = (cmdline.split("\u0000").filter((s) => s.length)[0] || "?")
+            .replace(/^.*\//, "");
+        }
+        const fds = std.listDir(env, `/proc/${pid}/fd`);
+        spent += 3;
+        if (Array.isArray(fds)) row.fds = fds.map((e) => e.name).sort();
+        const wins = std.listDir(env, `/proc/${pid}/win`);
+        spent += 3;
+        if (Array.isArray(wins)) row.wins = wins.map((e) => e.name).sort();
+      }
+      procs.set(pid, row);
     }
-    if (selectedSeq === NO_SELECTION && view.length) {
-      /* THE NEWEST CALL IS SELECTED WHEN NOTHING IS, which is what makes the window useful without
-       * a gesture: the lesson pane shows the principle behind the most recent thing the system did.
-       * `taskmgr` selects row 0 at startup for the kindred reason. */
-      selectedSeq = view[view.length - 1].seq;
-      /* THE LESSON'S OWN SCROLL IS RESET ONLY WHEN THE LESSON ON SCREEN CAN HAVE CHANGED, AND A
-       * PINNED ONE CANNOT.
-       *
-       * THE UNGUARDED VERSION WAS A DEFECT A READER WOULD HIT IN THE FIRST MINUTE: the trace window
-       * moves on its own, so a selected call lapses out of it about once a second on a busy
-       * desktop, and this branch then fires. With a lesson PINNED the pane is showing the pinned
-       * subject — `lessonFor` ignores the selection entirely — so resetting the offset scrolled a
-       * reader back to line 1 of a nine-line viewport over a forty-line text, every second,
-       * while nothing on screen had changed. The pin exists so the `absent` lessons can be READ,
-       * and they are the longest in the corpus. */
-      if (!pinnedSubject) setLessonScroll(0);
+    account.snapshotCalls = spent;
+
+    /* **ONLY THE FIRST READING MOVES THE CURSOR.** It goes to the newest record, which is where a
+     * reader asking "what is going on" starts before walking backward. Every later capture leaves
+     * the step, the scroll, the mark and the drill-down exactly as the reader left them — that is
+     * what keeps browsing frozen while the history behind it grows, and it is the whole reason an
+     * append is not a refresh. */
+    if (first) {
+      const rows = visible();
+      step = rows.length ? rows[rows.length - 1] : 0;
+      account.openedAtStep = step;
+      paneCursor = 0;
+      setScroll(clamp(maxScrollFor(rows.length, maxRows)));
+      setLessonScroll(0);
+    } else {
+      // The scroll is re-clamped only because the list got LONGER, which cannot move it.
+      setScroll(clamp(scroll));
     }
-    setScroll(clamp(scroll));
+    account.captureCalls += spent;
     publish();
     readAnatomy();
     return 0;
   };
 
+  /** A process's program name as the snapshot has it. */
+  const progOf = (pid) => {
+    const row = procs.get(pid);
+    return row ? row.prog : "?";
+  };
+
+  /** The process list the pane draws and `enter` indexes — ONE definition, so the mark and the pid
+   *  a drill-down takes cannot come apart. */
+  const procList = () => [...stateAt(records, step).values()].sort((a, b) => a.pid - b.pid);
+
   /* ── THE PAINT ─────────────────────────────────────────────────────────────────────────────── */
 
   const paint = () => {
+    const rows = visible();
     const first = XRAY_METRICS.firstRowAt(scroll);
-    const shown = view.slice(first, first + maxRows + 1);
-    const right = tableW - PAD;
+    const shown = rows.slice(first, first + maxRows + 1);
+    const paneLeft = XRAY_METRICS.paneLeftFor(tableW);
+    const listRight = paneLeft - PANE_GAP;
     const hair = Math.max(1, px(1));
-    const bottomTop = XRAY_METRICS.bottomTopFor(viewH);
+    const bottomTop = bandTop();
+    const live = stateAt(records, step);
     const ops = [{ op: DL_CLEAR, a0: PAPER }];
 
-    /* THE CENSUS, AND IT IS THE ONE THING ON THIS WINDOW THAT IS NEVER OMITTED. §1 and §4 of the
-     * header are the argument; D7's negative control is the rule — "a trace view that silently
-     * drops records shows a clean picture of a broken system". `--no-census` is that world. */
-    ops.push(...encodeTextRun(
-      `${view.length} call${view.length === 1 ? "" : "s"} in the window`, {
-        x: px(PAD), y: px(PAD - 3), size: px(TEXT_PX + 1), rgba: INK, flags: DLT_BOLD,
-      }));
+    /* THE CENSUS, AND IT IS THE ONE THING ON THIS WINDOW THAT IS NEVER OMITTED. D7's negative
+     * control is the rule — "a trace view that silently drops records shows a clean picture of a
+     * broken system". `--no-census` is that world. */
+    const title = mode === "process"
+      ? `${progOf(intoPid)}(${intoPid}) — step ${step + 1} of ${records.length}`
+      : `snapshot — step ${step + 1} of ${records.length}`;
+    ops.push(...encodeTextRun(clipTo(title, 60), {
+      x: px(PAD), y: px(PAD - 3), size: px(TEXT_PX + 1), rgba: INK, flags: DLT_BOLD | DLT_MONO,
+    }));
     const span = account.spanMs > 0 ? `${account.spanMs.toFixed(0)} ms` : UNKNOWN_CELL;
-    ops.push(...encodeTextRun(`window ${span} · newest ${account.shown} of ${account.written}`
-      + ` records ever written`, {
-      x: px(right), y: px(PAD - 2), size: px(TEXT_PX - 2), rgba: INK_DIM, flags: DLT_RIGHT,
+    ops.push(...encodeTextRun(clipTo(`${records.length} records · ${account.enters} calls · `
+      + `${span} · newest ${account.shown} of ${account.written} ever written`, 74), {
+      x: px(listRight), y: px(PAD - 2), size: px(TEXT_PX - 2), rgba: INK_DIM,
+      flags: DLT_MONO | DLT_RIGHT,
     }));
 
-    /* THE SECOND CENSUS LINE: the observer's share and BOTH losses. The two losses are named
-     * separately because they are two claims — see the header's §4. */
-    const censusBits = [
-      `${account.mine} of ${calls.length} calls here are mine (${account.minePct.toFixed(0)}%)`,
-    ];
+    /* ── WHAT THE SECOND LINE SAYS, AND IT IS TWO DIFFERENT KINDS OF FACT ────────────────────
+     *
+     * **INTEGRITY stays in every view and TEACHING moved to `--learn`**, which is the owner's
+     * split applied to a line that had both in it. The old line always read
+     * `N of M records are mine · ring dropped 0 · I missed 0 · snapshot cost N calls · stepping
+     * costs 0`, and most of that is interesting exactly once.
+     *
+     * THE LOSS LINE IS SILENT WHEN NOTHING IS LOST, and that is not a weakening of D7's control —
+     * *"a trace view that silently drops records shows a clean picture of a broken system"*. A
+     * line that appears ONLY when records went missing is strictly more legible than one that
+     * always reads zero: a reader learns to ignore a permanent `0`, and cannot ignore a warm
+     * sentence that was not there a moment ago. `--no-census` suppresses it even when there IS
+     * loss, which is the world that control names.
+     *
+     * THREE LOSSES AND EACH IS NAMED SEPARATELY, because they are three different failures: the
+     * RING overwrote records, this reader's captures were too far apart, and this program trimmed
+     * its own history at `HISTORY_MAX`. */
+    const lost = [];
     if (!noCensus) {
-      censusBits.push(`ring dropped ${account.dropped}`);
-      censusBits.push(`I missed ${account.missed}`);
-      if (account.undersized) censusBits.push("RING UNDERSIZED");
+      if (account.dropped) lost.push(`the ring overwrote ${account.dropped}`);
+      if (account.missed) lost.push(`${account.missed} went past between captures`);
+      if (account.trimmed) lost.push(`${account.trimmed} trimmed from this history`);
+      if (account.undersized) lost.push("THE RING IS UNDERSIZED");
     }
-    if (account.orphanExits) censusBits.push(`${account.orphanExits} enter(s) lost`);
-    if (account.inflight) censusBits.push(`${account.inflight} in flight`);
-    if (filterSelf) censusBits.push("self hidden (f)");
-    if (filterPid) censusBits.push(`pid ${filterPid} only (p)`);
-    ops.push(...encodeTextRun(censusBits.join(" · "), {
-      x: px(PAD), y: px(CENSUS_H - 17), size: px(TEXT_PX - 2),
-      rgba: account.undersized && !noCensus ? FAIL_INK : INK_DIM, flags: DLT_MONO,
+    const censusBits = [];
+    if (lost.length) censusBits.push(`RECORDS LOST: ${lost.join(" · ")}`);
+    if (learn && !noCensus) {
+      /* THE OBSERVER'S OWN FIGURES, which are the teaching half: reading a trace costs syscalls and
+       * they land in the ring being read, so a reader is owed the SPLIT — and `stepping costs 0` is
+       * the figure that says browsing a frozen history is free. */
+      censusBits.push(`${account.mine} of ${records.length} records are mine`);
+      censusBits.push(`captures cost ${account.captureCalls} calls`);
+      censusBits.push(`stepping costs ${account.stepCalls}`);
+      if (account.orphanExits) censusBits.push(`${account.orphanExits} enter(s) lost`);
+    }
+    if (filterPid && mode !== "process") censusBits.push(`pid ${filterPid} only`);
+    if (censusBits.length) {
+      ops.push(...encodeTextRun(
+        clipTo(censusBits.join(" · "), monoFit(tableW - PAD * 2, TEXT_PX - 2)), {
+          x: px(PAD), y: px(CENSUS_H - 16), size: px(TEXT_PX - 2),
+          rgba: lost.length ? FAIL_INK : INK_DIM, flags: DLT_MONO,
+        }));
+    }
+
+    /* ── THE TIMELINE: THE WHOLE HISTORY, ONE GESTURE WIDE ───────────────────────────────────
+     * A track, a tick for every refusal, and a thumb at the cursor. The ticks are what make
+     * scrubbing useful rather than merely possible: a reader looking for where something went
+     * wrong can see the failures before deciding where to land.
+     *
+     * THE TICKS ARE DRAWN FROM THE SAME `xOfStep` THE THUMB USES, so a tick cannot sit somewhere a
+     * press would not reach — the pairing `XRAY_METRICS`' own docstring measures. */
+    const trackY = CENSUS_H + 6;
+    const trackH = 8;
+    const trackW = XRAY_METRICS.trackWidthFor(tableW);
+    ops.push({
+      op: DL_FILL_RECT, a0: px(PAD), a1: px(trackY), a2: px(trackW), a3: px(trackH),
+      a4: TRACK_FILL,
+    });
+    for (let i = 0; i < records.length; i += 1) {
+      const r = records[i];
+      if (r.kind !== "exit" || r.r0 >= 0) continue;
+      ops.push({
+        op: DL_FILL_RECT, a0: px(XRAY_METRICS.xOfStep(i, records.length, tableW)),
+        a1: px(trackY), a2: Math.max(1, px(1)), a3: px(trackH), a4: FAIL_INK,
+      });
+    }
+    const thumbX = XRAY_METRICS.xOfStep(step, records.length, tableW);
+    ops.push({
+      op: DL_FILL_RECT, a0: px(thumbX - 1), a1: px(trackY - 3), a2: Math.max(1, px(3)),
+      a3: px(trackH + 6), a4: OUTLINE,
+    });
+    /* THE ENDS, LABELLED, because a bar with no scale is a bar a reader cannot aim with. The left
+     * is the oldest record the history still holds and the right is the newest it has seen. */
+    ops.push(...encodeTextRun(clipTo(`${records.length} records held`, 24), {
+      x: px(PAD), y: px(trackY + trackH + 2), size: px(TEXT_PX - 3), rgba: INK_DIM,
+      flags: DLT_MONO,
+    }));
+    ops.push(...encodeTextRun(clipTo(learn ? "newest · drag to scrub" : "newest", 24), {
+      x: px(PAD + trackW), y: px(trackY + trackH + 2), size: px(TEXT_PX - 3), rgba: INK_DIM,
+      flags: DLT_MONO | DLT_RIGHT,
     }));
 
     for (const col of COLUMNS) {
       ops.push(...encodeTextRun(clipTo(col.head, col.max), {
-        x: px(colX(col, right)), y: px(CENSUS_H + 2), size: px(TEXT_PX - 1), rgba: HEAD_INK,
+        x: px(colX(col, listRight)), y: px(CENSUS_H + 2), size: px(TEXT_PX - 1), rgba: HEAD_INK,
         flags: DLT_BOLD | DLT_MONO | (col.right ? DLT_RIGHT : 0),
       }));
     }
     ops.push({
-      op: DL_FILL_RECT, a0: px(PAD), a1: px(STREAM_TOP - 3), a2: px(tableW - PAD * 2), a3: hair,
+      op: DL_FILL_RECT, a0: px(PAD), a1: px(STEPS_TOP - 3), a2: px(listRight - PAD), a3: hair,
       a4: RULE,
     });
 
-    /* THE VIEWPORT, AND THE ROWS MAY ONLY PAINT INSIDE IT. Both extents floor at one surface px:
-     * the kernel refuses a degenerate clip and the refusal takes the WHOLE batch, so the window
-     * would go blank with no error anywhere (`src/bin/taskmgr.mjs`' note, same hazard). */
+    /* THE STEP LIST'S VIEWPORT. Both extents floor at one surface px: the kernel refuses a
+     * degenerate clip and the refusal takes the WHOLE batch, so the window would go blank with no
+     * error anywhere. */
     ops.push({
       op: DL_CLIP,
-      a0: 0, a1: px(STREAM_TOP), a2: Math.max(1, px(tableW)),
+      a0: 0, a1: px(STEPS_TOP), a2: Math.max(1, px(listRight)),
       a3: Math.max(1, px(maxRows * ROW_H)),
     });
 
-    shown.forEach((c, n) => {
+    shown.forEach((recordIndex, n) => {
       const i = first + n;
       const top = XRAY_METRICS.rowTopAt(i, scroll);
-      if (c.seq === selectedSeq) {
+      const r = records[recordIndex];
+      const say = sentenceFor(r, tookAt[recordIndex]);
+      const cell = {
+        step: recordIndex + 1, seq: r.seq, pid: r.pid, prog: progOf(r.pid),
+        what: say.what, result: say.result, took: say.took,
+      };
+      if (recordIndex === step) {
         ops.push({
-          op: DL_FILL_RECT, a0: px(PAD), a1: px(top), a2: px(tableW - PAD * 2), a3: px(ROW_H),
-          a4: SELECT_FILL,
+          op: DL_FILL_RECT, a0: px(PAD), a1: px(top), a2: px(listRight - PAD), a3: px(ROW_H),
+          a4: CURSOR_FILL,
         });
         ops.push({
-          op: DL_STROKE_RECT, a0: px(PAD), a1: px(top), a2: px(tableW - PAD * 2), a3: px(ROW_H),
+          op: DL_STROKE_RECT, a0: px(PAD), a1: px(top), a2: px(listRight - PAD), a3: px(ROW_H),
           a4: OUTLINE, a5: hair,
         });
       }
-      /* FOUR INKS, AND EACH SAYS ONE THING. The observer's own rows are dimmed, a refusal is warm,
-       * a call still in flight is amber, and everything else is the paper's ink. A reader scanning
-       * for what the SYSTEM did should not have to subtract this program by eye. */
-      const rowInk = c.pid === env.pid
+      /* FOUR INKS, AND EACH SAYS ONE THING. The observer's own records are dimmed, a refusal is
+       * warm, an ENTER is amber because the process is inside that call from here on, and
+       * everything else is the paper's ink. */
+      const rowInk = r.pid === env.pid
         ? SELF_INK
-        : (c.state === "inflight"
-          ? INFLIGHT_INK
-          : (c.r0 !== null && c.r0 < 0 ? FAIL_INK : INK));
+        : (say.failed ? FAIL_INK : (say.entering ? INSIDE_INK : INK));
       for (const col of COLUMNS) {
-        /* EVERY CELL IS CLIPPED TO ITS COLUMN'S OWN ROOM, and that is a fix rather than a belt:
-         * `bench/m32-xray/drive.py`'s layout pass measured `'2340 (enter lost)'` — 17 characters in
-         * a column priced for 16.5 — running INTO the right-anchored `us` column beside it. It is
-         * intermittent by nature, because only an ORPHAN produces a result cell that long, which is
-         * why a clean run had already passed over it. `max` is in characters and is derived from the
-         * gap to the next anchor; `clipTo` is what the renderer will not do. */
-        ops.push(...encodeTextRun(clipTo(col.of(c), col.max), {
-          x: px(colX(col, right)), y: px(top + TEXT_DY), size: px(TEXT_PX - 1),
-          rgba: col.head === "CALL" ? rowInk : (rowInk === INK ? INK_DIM : rowInk),
+        ops.push(...encodeTextRun(clipTo(col.of(cell), col.max), {
+          x: px(colX(col, listRight)), y: px(top + TEXT_DY), size: px(TEXT_PX - 1),
+          rgba: col.head === "OPERATION" ? rowInk : (rowInk === INK ? INK_DIM : rowInk),
           flags: DLT_MONO | (col.right ? DLT_RIGHT : 0),
         }));
       }
     });
 
-    // THE CLIP IS DROPPED BEFORE THE BOTTOM BAND, because a clip only ever intersects and the band
-    // sits below the rows — it would be clipped away entirely.
     ops.push({ op: DL_CLIP, flags: DLC_RESET });
+
+    /* ── THE RIGHT PANE ──────────────────────────────────────────────────────────────────────
+     * In STEPS mode: every process the snapshot saw, and WHAT IT IS DOING AT THIS STEP. That is
+     * the owner's own sentence, and `stateAt` is what answers it.
+     * In PROCESS mode: the one process a reader went into, with its `/proc` facts. */
+    ops.push({
+      op: DL_FILL_RECT, a0: px(paneLeft - PANE_GAP / 2), a1: px(CENSUS_H),
+      a2: Math.max(1, px(tableW - paneLeft + PANE_GAP / 2)),
+      a3: Math.max(1, px(bottomTop - CENSUS_H)), a4: BAND_PAPER,
+    });
+    const paneCols = monoFit(PANE_W - PAD, TEXT_PX - 2);
+    let paneY = CENSUS_H + 6;
+    const paneLine = (text, rgba, bold = false) => {
+      ops.push(...encodeTextRun(clipTo(text, paneCols), {
+        x: px(paneLeft), y: px(paneY), size: px(TEXT_PX - 2), rgba,
+        flags: DLT_MONO | (bold ? DLT_BOLD : 0),
+      }));
+      paneY += LESSON_LEAD;
+    };
+
+    if (mode === "process") {
+      const row = procs.get(intoPid);
+      const inside = live.get(intoPid);
+      paneLine(`pid ${intoPid}  ${row ? row.prog : "?"}`, INK, true);
+      paneLine(`state: ${row ? row.state : "gone"}`, INK_DIM);
+      paneLine(inside && inside.inside
+        ? `INSIDE ${inside.inside} since step ${inside.sinceStep + 1}`
+        : "not inside a call at this step",
+      inside && inside.inside ? INSIDE_INK : INK_DIM);
+      paneLine(`calls by this step: ${inside ? inside.calls : 0}`, INK_DIM);
+      paneLine(`refusals by this step: ${inside ? inside.errors : 0}`, INK_DIM);
+      paneLine("", INK_DIM);
+      if (row && row.status) {
+        paneLine(`fds now: ${row.fds.join(" ") || "(none)"}`, INK_DIM);
+        paneLine(`windows now: ${row.wins.join(" ") || "(none)"}`, INK_DIM);
+        paneLine(`kernel ms: ${row.status.kernelms ?? UNKNOWN_CELL}`, INK_DIM);
+        paneLine(`calls (lifetime): ${row.status.calls ?? UNKNOWN_CELL}`, INK_DIM);
+        paneLine(`parked in syscall: ${row.status.syscall ?? UNKNOWN_CELL}`, INK_DIM);
+      } else {
+        /* A PID THE TRACE HAS AND `/proc` DOES NOT, said in a sentence. The trace outlives the
+         * process, so this is the ordinary case for anything short-lived — and it is the clearest
+         * demonstration in the window that a trace is a RECORD and `/proc` is a SNAPSHOT. */
+        paneLine("this process had already exited", FAIL_INK);
+        paneLine("when the snapshot was taken, so", INK_DIM);
+        paneLine("/proc has no row for it. Its", INK_DIM);
+        paneLine("records are still here: a trace", INK_DIM);
+        paneLine("outlives the process.", INK_DIM);
+      }
+      paneLine("", INK_DIM);
+      paneLine("[esc] back to all processes", HEAD_INK);
+    } else {
+      paneLine(`PROCESSES AT STEP ${step + 1}`, HEAD_INK, true);
+      paneY += 2;
+      const list = procList();
+      list.forEach((p, n) => {
+        const row = procs.get(p.pid);
+        const mark = n === paneCursor ? ">" : " ";
+        const what = p.inside
+          ? `inside ${p.inside}`
+          : (row && row.status ? "idle" : "idle (exited)");
+        paneLine(`${mark} ${p.pid} ${row ? row.prog : "?"}`.padEnd(15).slice(0, 15) + ` ${what}`,
+          p.inside ? INSIDE_INK : INK_DIM, n === paneCursor);
+      });
+      paneY += 4;
+      paneLine("[enter] go into the marked one", HEAD_INK);
+      paneLine("[up/down] move that mark", INK_DIM);
+    }
 
     /* ── THE BOTTOM BAND: the anatomy, then the lesson ──────────────────────────────────────── */
     ops.push({
       op: DL_FILL_RECT, a0: 0, a1: px(bottomTop), a2: Math.max(1, px(tableW)),
-      a3: Math.max(1, px(BOTTOM_H)), a4: LESSON_PAPER,
+      a3: Math.max(1, px(bandH)), a4: BAND_PAPER,
     });
     ops.push({
       op: DL_FILL_RECT, a0: px(PAD), a1: px(bottomTop), a2: px(tableW - PAD * 2), a3: hair,
       a4: RULE,
     });
 
-    const cols = monoFit(tableW - PAD * 2, TEXT_PX - 1);
-    const sel = selectedCall();
-    const lesson = lessonFor(sel);
-
-    /* THE ANATOMY LINE: the path and the fields, on ONE line, truncated by the renderer. A pane of
-     * stacked fields was the alternative and it costs the lesson half its lines; the whole file is
-     * `cat`-able at the path this line names, which is the same division `taskmgr` makes with its
-     * doc file. */
-    /** How many characters a full-width line of the band's small mono text fits. Every run below is
-     *  clipped to it, because the renderer does not clip (see `clipTo`). */
     const bandCols = monoFit(tableW - PAD * 2, TEXT_PX - 2);
+    const lesson = lessonAt();
+
     const anatomyText = anatomy.path
       ? `${anatomy.path}  ${anatomy.lines.join("  ")}`
-      : (sel ? "no structure declared for this subject" : "nothing selected");
+      : (lesson ? "no structure declared for this subject" : "no lesson for this call");
     ops.push(...encodeTextRun(clipTo(anatomyText, bandCols), {
       x: px(PAD), y: px(bottomTop + 4), size: px(TEXT_PX - 2),
-      rgba: anatomy.errno ? FAIL_INK : INK_DIM,
-      flags: DLT_MONO,
+      rgba: anatomy.errno ? FAIL_INK : INK_DIM, flags: DLT_MONO,
     }));
 
-    /* THE SUBJECT AND ITS HONESTY CATEGORY, which `docs/LEARNING-MODE.md` §2 requires every view to
-     * state. It is drawn and not inferred: the category is the lesson file's own `honesty:` field,
-     * so a view cannot quietly present a model as a reading. */
-    if (lesson) {
-      /* THE SUBJECT AND THE VERDICT ON ONE LINE, the verdict's WORD in the verdict's own ink. It
-       * leads because it is the sentence that decides how everything to its right should be read:
-       * an `absent` lesson's prose is an essay about a gap and a `live` one's is a description of
-       * what the stream above just did. */
+    /* **THE LESSON IS `--learn`'s AND THE ANATOMY LINE IS EVERY VIEW'S.** The structure a call
+     * touched is inspector data; the principle behind it is a tutorial. That is the separation the
+     * owner asked for, and it is why the plain band is one line tall. */
+    if (learn && lesson) {
       const vd = VERDICTS[lesson.verdict] || VERDICTS.absent;
-      /* THE SUBJECT AND THE VERDICT ARE **ONE RUN**, AND THE CITATIONS ARE A SECOND LINE BELOW —
-       * WHICH IS A CORRECTION TO A MEASURED OVERLAP.
-       *
-       * The first version drew three runs: the subject at the left, the verdict positioned after it
-       * by `subject.length * TEXT_PX * MONO_ADVANCE_PER_PX`, and the citations RIGHT-ANCHORED on the
-       * same baseline with `DLT_ELLIPSIS` to keep them apart. Measured on the live page at dpr 2
-       * (1296 px surface, lesson `windows-are-files`): the verdict run occupied x=[479,828] and the
-       * citation run x=[485,1280] — **on top of each other, at the same y, for eleven of the twelve
-       * lessons.** Two causes: the renderer ignores `maxWidth` entirely (see `clipTo`), and the
-       * right-anchored run's LEFT edge lands wherever its own length puts it, which no `x` on the
-       * other run can be chosen to avoid.
-       *
-       * Two runs on two baselines cannot overlap, and that is the whole reason for the shape. The
-       * verdict keeps its own ink, so a separate run is still needed — the colour is the fastest
-       * thing on the window to read — but it is now the only other run on that line and it follows
-       * a string whose width this program computed, in a face it chose MONO for exactly that. */
+      /* THE SUBJECT AND THE VERDICT ARE ONE LINE AND THE CITATIONS ARE A SECOND BELOW — a
+       * correction to a MEASURED overlap. The first version right-anchored the citations on the
+       * verdict's own baseline with `DLT_ELLIPSIS` to keep them apart; the renderer ignores that
+       * flag (see `clipTo`), and measured at dpr 2 the two runs occupied x=[479,828] and
+       * x=[485,1280] — on top of each other, for eleven of the twelve lessons. Two runs on two
+       * baselines cannot overlap, which is the whole reason for the shape. */
       const head = `${lesson.subject}  —  `;
       ops.push(...encodeTextRun(clipTo(head, bandCols), {
         x: px(PAD), y: px(bottomTop + LESSON_LEAD + 2), size: px(TEXT_PX),
@@ -1281,9 +1569,6 @@ export function run(env) {
           y: px(bottomTop + LESSON_LEAD + 3), size: px(TEXT_PX - 2),
           rgba: vd.ink, flags: DLT_MONO | DLT_BOLD,
         }));
-      /* THE CITATIONS, ON THEIR OWN LINE AND LEFT-ALIGNED. `OSTEP —` is dropped rather than drawn:
-       * two of the twelve lessons have no OSTEP chapter and an em dash there is a citation to
-       * nothing. */
       const tag = [];
       if (lesson.constraints) tag.push(`constraints ${lesson.constraints}`);
       if (lesson.ostep && lesson.ostep !== "—") tag.push(`OSTEP ${lesson.ostep}`);
@@ -1293,80 +1578,72 @@ export function run(env) {
         rgba: INK_DIM, flags: DLT_MONO,
       }));
 
-      const body = wrap(lesson.body, cols);
-      /* A WHOLE NUMBER OF LINES. `lessonScroll` accumulates fractionally on purpose — a notch is
-       * surface px over `S` over the leading, so at dpr 2 a small gesture is a fraction of a line
-       * and rounding each notch would lose it, which is the stream's own reason for keeping the
-       * remainder. What `slice` must be handed is an integer: it truncates silently, so the floor
-       * is written rather than relied on. */
+      /* THE PROSE IS WRAPPED AT THE SIZE IT IS DRAWN AT, and that is a fix the layout pass
+       * caught: `bandCols` is priced at `TEXT_PX - 2` for the band's small chrome, and the prose
+       * draws one point larger — so every wrapped line was about 10% too long and ran past the
+       * surface edge. Measured by `bench/m32-xray/drive.py`'s layout pass:
+       * `x=[16,1634] outside [0,1536]`. One size, one width. */
+      const proseCols = monoFit(tableW - PAD * 2, TEXT_PX - 1);
+      const body = wrap(lesson.body, proseCols);
       const from = Math.floor(Math.min(lessonScroll, Math.max(0, body.length - 1)));
-      const slice = body.slice(from, from + LESSON_LINES);
-      slice.forEach((line, n) => {
-        ops.push(...encodeTextRun(line, {
+      body.slice(from, from + LESSON_LINES).forEach((line, n) => {
+        ops.push(...encodeTextRun(clipTo(line, proseCols), {
           x: px(PAD), y: px(bottomTop + LESSON_LEAD * 3 + 4 + n * LESSON_LEAD),
           size: px(TEXT_PX - 1), rgba: INK_DIM, flags: DLT_MONO,
         }));
       });
 
-      /* ── "TRY IT", AND IT IS THE ONE SECTION THAT MAKES THIS A SHELL AND NOT A BOOK ──────────
-       * A real command, for the terminal that is already on the desktop. The mockup's own fourth
-       * section, and the reason it belongs INSIDE the OS rather than on a web page: a reader can
-       * read the principle, see the call in the stream above, and then type the command — in one
-       * place, against the one running system. The web page could only ever have shown the text. */
       if (lesson.try) {
-        ops.push(...encodeTextRun(`try it:  ${lesson.try}`, {
-          x: px(PAD), y: px(bottomTop + BOTTOM_H - LESSON_LEAD * 2),
-          size: px(TEXT_PX - 1), rgba: HEAD_INK,
-          flags: DLT_MONO | DLT_ELLIPSIS, maxWidth: px(tableW - PAD * 2),
+        ops.push(...encodeTextRun(clipTo(`try it:  ${lesson.try}`, proseCols), {
+          x: px(PAD), y: px(bottomTop + bandH - LESSON_LEAD * 2),
+          size: px(TEXT_PX - 1), rgba: HEAD_INK, flags: DLT_MONO,
         }));
       }
-      /* HOW MUCH OF THE LESSON IS OFF SCREEN, and the FILE. A pane that showed four lines of a
-       * twenty-line text with nothing saying so is a lesson a reader believes they have read. */
       if (body.length > LESSON_LINES) {
-        ops.push(...encodeTextRun(
+        ops.push(...encodeTextRun(clipTo(
           `lines ${from + 1}-${Math.min(body.length, from + LESSON_LINES)} of ${body.length}`
-          + ` · wheel here to read on · ${lesson.file}`, {
-            x: px(right), y: px(bottomTop + BOTTOM_H - LESSON_LEAD),
-            size: px(TEXT_PX - 2), rgba: INK_DIM,
-            flags: DLT_MONO | DLT_RIGHT | DLT_ELLIPSIS, maxWidth: px(tableW - PAD * 2),
-          }));
+          + ` · wheel here to read on · ${lesson.file}`, bandCols), {
+          x: px(PAD), y: px(bottomTop + bandH - LESSON_LEAD),
+          size: px(TEXT_PX - 2), rgba: INK_DIM, flags: DLT_MONO,
+        }));
       }
-    } else {
-      /* NO LESSON IS A SENTENCE AND NOT AN EMPTY PANE, and it names the two reasons it can happen:
-       * nothing selected, or a call no lesson in the corpus claims. The second is a gap in the
-       * corpus and saying so is what makes it fixable — a blank pane reads as a broken program. */
-      const why = sel
-        ? `no lesson claims ${sel.name} — add a calls: row under ${lessons.dir}`
-        : "select a call to see the principle it is an instance of";
-      ops.push(...encodeTextRun(why, {
+    } else if (learn) {
+      const why = records.length
+        ? `no lesson claims ${records[step] ? records[step].name : "this call"} — `
+          + `add a calls: row under ${lessons.dir}`
+        : "take a snapshot with r";
+      ops.push(...encodeTextRun(clipTo(why, bandCols), {
         x: px(PAD), y: px(bottomTop + LESSON_LEAD + 2), size: px(TEXT_PX - 1),
-        rgba: INK_DIM, flags: DLT_MONO | DLT_ELLIPSIS, maxWidth: px(tableW - PAD * 2),
+        rgba: INK_DIM, flags: DLT_MONO,
       }));
       if (lessons.bySubject.size === 0) {
-        ops.push(...encodeTextRun(
-          `${lessons.dir}: ${lessons.errno ? std.errnoName(lessons.errno) : "no lessons"}`, {
-            x: px(PAD), y: px(bottomTop + LESSON_LEAD * 2 + 4), size: px(TEXT_PX - 2),
-            rgba: FAIL_INK, flags: DLT_MONO,
-          }));
+        ops.push(...encodeTextRun(clipTo(
+          `${lessons.dir}: ${lessons.errno ? std.errnoName(lessons.errno) : "no lessons"}`,
+          bandCols), {
+          x: px(PAD), y: px(bottomTop + LESSON_LEAD * 2 + 4), size: px(TEXT_PX - 2),
+          rgba: FAIL_INK, flags: DLT_MONO,
+        }));
       }
     }
 
-    /* THE KEY LINE. It is the one piece of chrome that is a LEGEND, and it fits because it is one
-     * short line of mono at a known width — `taskmgr` refused its legend on a measurement, and the
-     * refusal there was about a legend that needed two lines of prose. The full set is the doc. */
-    ops.push(...encodeTextRun(
-      `q quit · r reread · up/down select · f ${filterSelf ? "show" : "hide"} mine`
-      + ` · p pid · a all · [ ] lessons${pinnedSubject ? " · \\ unpin" : ""}`
-      + ` · ${std.docPathFor(NAME)}`, {
-        x: px(PAD), y: px(viewH - FOOT_H + 2), size: px(TEXT_PX - 2), rgba: INK_DIM,
-        flags: DLT_MONO | DLT_ELLIPSIS, maxWidth: px(tableW - PAD * 2),
-      }));
+    ops.push(...encodeTextRun(clipTo(
+      /* THE HINT COMES EARLY, BECAUSE THE LINE IS CLIPPED AND NOT WRAPPED. It sat last and was
+       * cut off at the default width — measured by `bench/m32-xray/drive.py`, whose clause looked
+       * for it and could not find it. A discoverability hint a reader cannot see is the
+       * live-looking-button defect in text. */
+      (learn ? "" : "--learn for lessons · ")
+      + "left/right step · home/end ends · drag bar to scrub · enter into a process · esc back"
+      + ` · r capture${learn ? ` · [ ] lessons${pinnedSubject ? " · \\ unpin" : ""}` : ""}`
+      + ` · q quit · ${std.docPathFor(NAME)}`, monoFit(tableW - PAD * 2, TEXT_PX - 2)), {
+      x: px(PAD), y: px(viewH - FOOT_H + 2), size: px(TEXT_PX - 2), rgba: INK_DIM,
+      flags: DLT_MONO,
+    }));
 
     return env.win.draw(made.fd, ops);
   };
 
-  /* ── THE OPENING READ ──────────────────────────────────────────────────────────────────────── */
-  const opening = reread();
+  /* ── THE OPENING SNAPSHOT ──────────────────────────────────────────────────────────────────── */
+  const opening = snapshot({ first: true });
   if (opening < 0) {
     env.win.destroy(made.fd);
     return {
@@ -1374,22 +1651,31 @@ export function run(env) {
     };
   }
   paint();
-  std.say(env, `${NAME}: win ${made.win}, ${account.windowCalls} call(s) in the window, `
-    + `${account.mine} mine, ${lessons.bySubject.size} lesson(s)\n`);
-  std.say(env, `the keys, the columns and what the window is: ${std.docPathFor(NAME)}\n`);
+  std.say(env, `${NAME}: win ${made.win}, ${account.records} record(s) in the snapshot, `
+    + `${account.mine} mine, ${account.procs} process(es), ${lessons.bySubject.size} lesson(s)\n`);
+  std.say(env, `the keys and what a step is: ${std.docPathFor(NAME)}\n`);
 
-  /* ── THE LOOP ──────────────────────────────────────────────────────────────────────────────── */
-  let lastRefresh = performance.now();
+  /* ── THE LOOP. IT WAITS; IT DOES NOT POLL A CLOCK ────────────────────────────────────────────
+   * There is no refresh timer. The window is a function of a frozen snapshot and a cursor, so
+   * nothing redraws unless a key, a wheel or a resize asks — which is what makes `stepCalls` 0. */
   let lastWake = performance.now();
+  let lastCapture = performance.now();
   let why = "";
   for (;;) {
     if (performance.now() - lastWake > ceiling) {
       why = `idle for ${ceiling} ms`;
       break;
     }
-    if (performance.now() - lastRefresh >= REFRESH_MS) {
-      lastRefresh = performance.now();
-      const r = reread();
+    /* **THE HISTORY IS TOPPED UP ON A TIMER AND THE CURSOR IS NOT TOUCHED.** This is the only
+     * thing here that spends syscalls without a reader asking, and it is what makes "scroll
+     * through all the steps, including the ones since opening xray" possible at all: the ring
+     * renders 256 records and anything nobody collected is gone.
+     *
+     * IT REPAINTS, because the timeline's extent and the step count changed — and a repaint costs
+     * one `win_draw` and no reading, which is why `stepCalls` can stay 0 while this runs. */
+    if (performance.now() - lastCapture >= CAPTURE_MS) {
+      lastCapture = performance.now();
+      const r = snapshot();
       if (r < 0 && r !== -EINTR) { why = `${TRACE_PATH}: ${std.errnoName(r)}`; break; }
       paint();
     }
@@ -1408,9 +1694,6 @@ export function run(env) {
       if (evs < 0 && evs !== -EINTR) { why = `read(win): ${std.errnoName(evs)}`; break; }
       continue;
     }
-    /* ONE RE-SURFACE PER DRAINED BATCH — `std.lastClientEvent`'s reason: `win_surface` destroys and
-     * rebuilds the canvas page-side, so re-surfacing per event pays a rebuild for every
-     * intermediate size of a drag and throws all but the last away. */
     const client = std.lastClientEvent(evs);
     for (const ev of evs) {
       lastWake = performance.now();
@@ -1419,52 +1702,63 @@ export function run(env) {
         // (`keysymOf` in src/abi.mjs), so the byte reader below never sees an arrow.
         const sym = keysymOf(ev);
         if (sym) {
-          if (sym === WKEY_DOWN) { if (moveCursor(1)) paint(); }
-          else if (sym === WKEY_UP) { if (moveCursor(-1)) paint(); }
-          else if (sym === WKEY_PAGE_DOWN) { if (moveCursor(maxRows)) paint(); }
-          else if (sym === WKEY_PAGE_UP) { if (moveCursor(-maxRows)) paint(); }
+          const rows = visible();
+          if (sym === WKEY_RIGHT) { if (moveStep(1)) paint(); }
+          else if (sym === WKEY_LEFT) { if (moveStep(-1)) paint(); }
+          else if (sym === WKEY_PAGE_DOWN) { if (moveStep(maxRows)) paint(); }
+          else if (sym === WKEY_PAGE_UP) { if (moveStep(-maxRows)) paint(); }
+          else if (sym === WKEY_HOME) { if (rows.length && setStepTo(rows[0])) paint(); }
+          else if (sym === WKEY_END) {
+            if (rows.length && setStepTo(rows[rows.length - 1])) paint();
+          } else if (sym === WKEY_DOWN || sym === WKEY_UP) {
+            /* UP AND DOWN MOVE THE **PROCESS** MARK, NOT THE STEP, and that is the drill-down's
+             * whole affordance: left/right walk TIME and up/down walk the processes alive at this
+             * moment in it. In PROCESS mode there is one process, so they step instead. */
+            if (mode === "process") {
+              if (moveStep(sym === WKEY_DOWN ? 1 : -1)) paint();
+            } else {
+              const n = procList().length;
+              const to = Math.max(0, Math.min(n - 1, paneCursor + (sym === WKEY_DOWN ? 1 : -1)));
+              if (to !== paneCursor) { paneCursor = to; publish(); paint(); }
+            }
+          }
           continue;
         }
         const text = new TextDecoder().decode(keyBytesOf(ev));
         if (text === "q") { why = "the reader asked to quit"; break; }
-        if (text === "r") { reread(); paint(); }
-        else if (text === "f") {
-          /* HIDING THE OBSERVER DOES NOT RECOVER THE WINDOW IT COST, which is the header's lesson
-           * and is visible precisely here: the census goes on counting `mine` out of the whole
-           * window, so a reader watches the row count fall while the window's span does not grow. */
-          filterSelf = !filterSelf;
-          applyFilters();
-          if (selectedSeq !== NO_SELECTION && !view.some((c) => c.seq === selectedSeq)) {
-            selectedSeq = NO_SELECTION;
-          }
-          if (selectedSeq === NO_SELECTION && view.length) {
-            selectedSeq = view[view.length - 1].seq;
-          }
-          setScroll(clamp(scroll));
-          publish();
-          readAnatomy();
+        if (text === "r") {
+          /* A NEW SNAPSHOT, WHICH IS THE ONLY THING IN THIS WINDOW THAT COSTS SYSCALLS. `missed`
+           * will move if more than a window went by since the last one, which is the honest record
+           * of a reader's own gap in history. */
+          const r = snapshot();
+          if (r < 0 && r !== -EINTR) { why = `${TRACE_PATH}: ${std.errnoName(r)}`; break; }
           paint();
-        } else if (text === "p") {
-          const c = selectedCall();
-          if (c) {
-            filterPid = filterPid === c.pid ? 0 : c.pid;
-            applyFilters();
+        } else if (text === "\r" || text === "\n") {
+          /* GO INTO THE MARKED PROCESS — the owner's second sentence. `procList` is what the pane
+           * drew, so the mark and the pid cannot come apart. */
+          if (mode === "steps") {
+            const pick = procList()[paneCursor];
+            if (pick) {
+              mode = "process";
+              intoPid = pick.pid;
+              const rows = visible();
+              if (rows.length && !rows.includes(step)) step = rows[rows.length - 1];
+              setScroll(clamp(maxScrollFor(rows.length, maxRows)));
+              publish();
+              readAnatomy();
+              paint();
+            }
+          }
+        } else if (text === "\u001b" || text === "b") {
+          if (mode === "process") {
+            mode = "steps";
+            intoPid = 0;
             setScroll(clamp(scroll));
             publish();
+            readAnatomy();
             paint();
           }
-        } else if (text === "a") {
-          filterSelf = false;
-          filterPid = 0;
-          applyFilters();
-          setScroll(clamp(scroll));
-          publish();
-          paint();
         } else if (text === "]" || text === "[") {
-          /* STEPPING THE CORPUS, which is the only route to a lesson no call can select. The
-           * anatomy pane is re-read because a pinned lesson declares its own `reads:` and the
-           * structure it names is read against the SELECTED call's pid — so pinning changes what
-           * the pane is pointed at even though the selection did not move. */
           if (stepLesson(text === "]" ? 1 : -1)) { publish(); readAnatomy(); paint(); }
         } else if (text === "\\") {
           if (pinnedSubject) {
@@ -1476,24 +1770,23 @@ export function run(env) {
           }
         }
       } else if (ev.type === WEV_WHEEL) {
-        /* THE WHEEL, AND **THE AIM DECIDES WHICH PANE IT SCROLLS**. `src/bin/taskmgr.mjs` discards
-         * the aim point and says why — it has exactly one scrollable region — and its note names
-         * this case: "It rides the record for the program that has two (a Details view's panes)".
-         * This is that program. The deltas are SURFACE px for a surfaced window, so `/ S` is the
-         * same border `px` guards in the other direction; a `WWHEEL_PAGE` delta is in PAGES and
-         * must NOT be divided. A COALESCED record is a SUM and is added whole, or a fast gesture
-         * loses everything but its last notch. */
+        /* THE WHEEL, AND **THE AIM DECIDES WHICH PANE IT SCROLLS**. `src/bin/top.mjs` discards the
+         * aim point and says why — it has exactly one scrollable region — and its note names this
+         * case: "It rides the record for the program that has two". The deltas are SURFACE px for a
+         * surfaced window, so `/ S` is the same border `px` guards in the other direction; a
+         * `WWHEEL_PAGE` delta is in PAGES and must NOT be divided. A COALESCED record is a SUM and
+         * is added whole, or a fast gesture loses everything but its last notch. */
         const w = wheelAt(ev);
         const paged = (ev.mods & WWHEEL_PAGE) !== 0;
         account.wheels += 1;
         if (ev.mods & WWHEEL_COALESCED) account.wheelsCoalesced += 1;
         if (paged) account.wheelPages += 1;
         const aimY = w.y / S;
-        if (aimY >= XRAY_METRICS.bottomTopFor(viewH)) {
+        if (aimY >= bandTop()) {
           account.wheelsOnLesson += 1;
           const by = paged ? w.dy * LESSON_LINES : w.dy / S / LESSON_LEAD;
           if (!by) continue;
-          const lesson = lessonFor(selectedCall());
+          const lesson = lessonAt();
           if (!lesson) continue;
           const body = wrap(lesson.body, monoFit(tableW - PAD * 2, TEXT_PX - 1));
           const most = Math.max(0, body.length - LESSON_LINES);
@@ -1503,13 +1796,11 @@ export function run(env) {
           paint();
           continue;
         }
-        account.wheelsOnStream += 1;
+        account.wheelsOnSteps += 1;
         const by = paged ? w.dy * maxRows * ROW_H : w.dy / S;
         if (!by) continue;
         const want = scroll + by;
         const next = clamp(want);
-        // THE TWO ENDS ARE COUNTED SEPARATELY, because they are two clauses: a run that only ever
-        // reached one end has not shown the other clamps.
         if (next !== want) {
           if (want < 0) account.clampTop += 1;
           else account.clampEnd += 1;
@@ -1522,23 +1813,53 @@ export function run(env) {
          * lights no row on hover, so there is nothing to clear — the branch exists to keep the
          * leave OUT of the press test below, whose `mods` shape it does not match. */
         if (ev.mods & WPTR_LEAVE) continue;
-        if (!(ev.mods & WPTR_DOWN)) continue;
+        /* A DOWN **OR** A HELD BUTTON. The original test took only the DOWN record, which makes a
+         * press work and a drag do nothing — and a timeline you cannot drag is a jump bar. */
+        if (!(ev.mods & WPTR_DOWN) && !(ev.c | 0)) continue;
         /* CSS PIXELS, AND `rowAt` HAS NO OTHER UNIT. A `WEV_POINTER` carries SURFACE px
-         * (constraint 223) and this program's rows are CSS px, so an undivided y selects the wrong
-         * row by a margin that grows down the stream. `std.cssPointAt` is the one converter and it
+         * (constraint 223) and this program's rows are CSS px, so an undivided y picks the wrong
+         * row by a margin that grows down the list. `std.cssPointAt` is the one converter and it
          * restores the sign too, which an inlined divide would not. */
         const at = std.cssPointAt(ev, S);
-        const hit = rowAt(at.y);
-        if (hit < 0) continue;
-        if (selectRow(hit)) { readAnatomy(); paint(); }
+        const paneLeft = XRAY_METRICS.paneLeftFor(tableW);
+        /* **A SCRUB IS A PRESS OR A DRAG ON THE TIMELINE BAND.** The drag half is what makes it a
+         * scrub rather than a jump, and it needs no new event: `ev.c` carries `event.buttons`
+         * (`pointerAt` in src/abi.mjs), so a MOVE with a button still held is a drag and arrives
+         * here already — the same field `src/bin/top.mjs` uses to tell a hover from a drag. */
+        if (at.y >= CENSUS_H && at.y < STEPS_TOP - COLHEAD_H
+            && at.x >= PAD - 4 && at.x <= PAD + XRAY_METRICS.trackWidthFor(tableW) + 4) {
+          const to = XRAY_METRICS.stepAtX(at.x, records.length, tableW);
+          account.scrubs += 1;
+          if (setStepTo(to)) paint();
+          continue;
+        }
+        if (mode === "steps" && at.x >= paneLeft - PANE_GAP
+            && at.y < bandTop()) {
+          /* A PRESS IN THE PROCESS PANE MOVES THE MARK, which is the pointer's half of up/down. The
+           * arithmetic is the pane's own line stepping — the first process row sits one line below
+           * the heading plus its 2 px gap — so a press lands on the line it looks like it lands on. */
+          const firstLineY = CENSUS_H + 6 + LESSON_LEAD + 2;
+          const n = Math.floor((at.y - firstLineY) / LESSON_LEAD);
+          if (n >= 0 && n < procList().length && n !== paneCursor) {
+            paneCursor = n;
+            publish();
+            paint();
+          }
+          continue;
+        }
+        if (at.y < STEPS_TOP || at.y >= STEPS_TOP + maxRows * ROW_H) continue;
+        const rows = visible();
+        const hit = XRAY_METRICS.rowAt(at.y, scroll);
+        if (hit < 0 || hit >= rows.length) continue;
+        if (setStepTo(rows[hit])) paint();
       } else if (ev.type === WEV_CLIENT) {
         if (ev !== client) continue;
         const got2 = std.resurface(env, made.fd, ev);
         if (!got2.ok) {
-          /* A REFUSED SURFACE DOES NOT CLOSE THE WINDOW — `src/bin/taskmgr.mjs`' reason: `-ENOMEM`
-           * is the surface budget and `-EINVAL` the ceiling, and both leave the PREVIOUS surface in
+          /* A REFUSED SURFACE DOES NOT CLOSE THE WINDOW — `src/bin/top.mjs`' reason: `-ENOMEM` is
+           * the surface budget and `-EINVAL` the ceiling, and both leave the PREVIOUS surface in
            * place, so the existing layout and `S` are still right for the canvas that is still
-           * there. Said once and then counted: during a drag the page reports per animation frame. */
+           * there. Said once and then counted: during a drag the page reports per frame. */
           if (account.refusedSurface === 0) {
             std.say(env, `${NAME}: win_surface ${std.errnoName(got2.errno)} at `
               + `${got2.w}x${got2.h} device px — keeping the surface it has\n`);

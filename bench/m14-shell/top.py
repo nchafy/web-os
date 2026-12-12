@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """THE TASK MANAGER, opened at a real prompt and read back out of its own canvas.
 
-    python3 bench/m14-shell/taskmgr.py            # the gate
-    python3 bench/m14-shell/taskmgr.py --headed   # ...in a window
+    python3 bench/m14-shell/top.py            # the gate
+    python3 bench/m14-shell/top.py --headed   # ...in a window
 
 WHAT IT ASSERTS, and why each one needs asserting:
 
@@ -170,7 +170,7 @@ def main(argv: list[str] | None = None) -> int:
             # makes one and then waits.
             run("yes > /dev/null &", 0.8)
             run("sleep 600 &", 0.8)
-            run("taskmgr -c 600000 &", 4.0)
+            run("top -c 600000 &", 4.0)
 
             surf = ff.evaluate(SURFACE)
             print("surface  %s" % surf)
@@ -249,7 +249,7 @@ def main(argv: list[str] | None = None) -> int:
                     # fed it to `clientAt`, which takes SURFACE px. Before M16 those coincided; the
                     # surface is the client box in DEVICE pixels now, so at dpr 2 every row resolved
                     # to about half its offset and the gesture clicked the header or row 0 whatever
-                    # `i` was. `src/bin/taskmgr.mjs`'s `TASKMGR_METRICS` docstring names this file
+                    # `i` was. `src/bin/top.mjs`'s `TOP_METRICS` docstring names this file
                     # as wrong from M16 on and exports the arithmetic; finding 4 of the review.
                     # THE STRINGIFY HAPPENS INSIDE THE ASYNC FUNCTION, because the import makes
                     # this expression return a Promise. `JSON.stringify(promise)` is `"{}"` —
@@ -257,7 +257,7 @@ def main(argv: list[str] | None = None) -> int:
                     # row and the gate passed by pressing nothing. `scripts/bidi.py` already sets
                     # `awaitPromise`, so a promise OF a string is what it wants.
                     at = ff.evaluate("""(async () => {
-                      const m = await import('/src/bin/taskmgr.mjs')
+                      const m = await import('/src/bin/top.mjs')
                       const host = globalThis.M14 && globalThis.M14.host
                       for (const e of host.frames.values()) {
                         const t = ((e.win.el.querySelector('h2')||{}).textContent||'').trim()
@@ -265,7 +265,7 @@ def main(argv: list[str] | None = None) -> int:
                         const scale = e.surface.w / e.surface.extent().cssW
                         const p = e.surface.clientAt(
                           Math.round(e.surface.w / 2),
-                          Math.round(m.TASKMGR_METRICS.rowMid(%d) * scale))
+                          Math.round(m.TOP_METRICS.rowMid(%d) * scale))
                         return JSON.stringify(p ? { x: Math.round(p.x), y: Math.round(p.y) } : null)
                       }
                       return JSON.stringify(null)
@@ -295,8 +295,8 @@ def main(argv: list[str] | None = None) -> int:
                                % (len(moved), len(tried), tried))
             else:
                 bad.append("the task manager's surface was never found, so no row was clicked")
-            ff.screenshot(HERE / "taskmgr.png")
-            print("shot     %s" % (HERE / "taskmgr.png"))
+            ff.screenshot(HERE / "top.png")
+            print("shot     %s" % (HERE / "top.png"))
     finally:
         if httpd is not None:
             httpd.shutdown()

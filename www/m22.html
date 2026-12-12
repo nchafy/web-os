@@ -1237,7 +1237,7 @@ async function driveBand (k, host, shell) {
  *
  * THE CLICK COMES FIRST, because an icon that does nothing is not a tray icon. It is the third
  * rendering of one published list (a start-menu row, a desktop icon, a tray icon), and the verb it
- * runs is `spawn /usr/bin/taskmgr` — so the proof that the click worked is a WINDOW, and the proof
+ * runs is `spawn /usr/bin/top` — so the proof that the click worked is a WINDOW, and the proof
  * that the kill was aimed at the desktop and not at everything is that the window is still there
  * afterwards.
  */
@@ -1275,7 +1275,7 @@ async function driveTray (k, host, shell, heirs = []) {
     const known = new Set(host.frames.keys())
     await gesture({ kind: 'click', name: 'click-the-tray-icon', at: aim.at },
       { wait: () => [...host.frames.values()].some((e) => !known.has(e.id)), ms: 20000 })
-    /* THE WINDOW `src/bin/taskmgr.mjs` OPENS IS TITLED "Task Manager", which is also the tray row's
+    /* THE WINDOW `src/bin/top.mjs` OPENS IS TITLED "Task Manager", which is also the tray row's
      * own label — the row names the program it starts, which is what makes the icon legible. */
     opened = await framed(host, 'Task Manager', known, 5000)
     clicked = { aim: { box: aim.box, hits: aim.hits, found: aim.found }, counts: shellCounts(shell) }

@@ -286,7 +286,7 @@ def run(headed: bool, control: bool) -> dict:
             out["afterUnpin"] = page.evaluate(READ, await_promise=True)
             out["afterUnpinFile"] = type_at_prompt(page, f"cat {path}", until="$")
 
-            # AND THE TRAY ICON, CLICKED WHERE A READER WOULD. The row's verb is `taskmgr`, so the
+            # AND THE TRAY ICON, CLICKED WHERE A READER WOULD. The row's verb is `top`, so the
             # evidence is a window that was not there before.
             tray = out["afterUnpin"].get("traySpot")
             if tray and tray.get("onTop"):

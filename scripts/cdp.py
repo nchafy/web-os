@@ -188,6 +188,11 @@ class Session:
         # (src/wm/terminal.mjs) produces byte 127 off `event.key` alone, and a `text`-carrying
         # keyDown would also put the character into whatever the focus is.
         "Backspace": (8, ""),
+        # M32 steps a frozen trace with these: Left/Right walk one record and these walk to the
+        # ends of the snapshot. They carry NO inserted text for `Backspace`'s reason — a
+        # text-carrying keyDown would also put a character into whatever has the focus.
+        "Home": (36, ""),
+        "End": (35, ""),
     }
 
     @staticmethod

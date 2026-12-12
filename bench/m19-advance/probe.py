@@ -60,7 +60,7 @@ DOC = "/bench/m19-advance/advance.html"
 HEADED_FLAGS = ("--force-color-profile=srgb", "--disable-lcd-text")
 
 #: THE SIZES PROGRAMS DRAW AT TODAY, in CSS px: `src/bin/files.mjs:153` draws `TEXT_PX` and
-#: `TEXT_PX - 1`, and `src/bin/taskmgr.mjs:85` draws `TEXT_PX + 1`, `TEXT_PX - 1` and `TEXT_PX - 2`.
+#: `TEXT_PX - 1`, and `src/bin/top.mjs:85` draws `TEXT_PX + 1`, `TEXT_PX - 1` and `TEXT_PX - 2`.
 #: A program's own layout constants are CSS px and `toSurface` rounds them (`files.mjs:246`), so
 #: the surface-px set a table must hold is these times the ratios in use.
 DECLARED_CSS = (10, 11, 12, 13)

@@ -782,7 +782,7 @@ export function lastClientEvent(evs) {
 
 /**
  * Re-ask for a surface at the client box a `WEV_CLIENT` reported, and return what the caller needs
- * to lay out. FIVE PROGRAMS NEED EXACTLY THIS — `files`, `editor`, `imgview`, `paint`, `taskmgr` —
+ * to lay out. FIVE PROGRAMS NEED EXACTLY THIS — `files`, `editor`, `imgview`, `paint`, `top` —
  * so a second copy is how two of them come to disagree about whether a repaint is owed.
  *
  * RETURNS, on success (`ok: true`):

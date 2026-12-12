@@ -109,7 +109,7 @@ const SKEL_LINKS = Object.freeze([
  * row in the menu open something a reader can see.
  */
 const OPENS_OWN_WINDOW = new Set([
-  "term", "winopen", "files", "imgview", "paint", "editor", "taskmgr", "xray", NAME,
+  "term", "winopen", "files", "imgview", "paint", "editor", "top", "xray", NAME,
 ]);
 
 /** Programs the menu does not list. ONE ENTRY AND A REASON: a second `desktop` is refused by the
@@ -161,7 +161,7 @@ const DEFAULT_PINS = Object.freeze(["files", "term"]);
 
 /** The program the tray's one status icon stands for. The icon stands for THIS process — the shell
  *  is running — and the one verb worth a status icon is show me what else is. */
-const TRAY_PROG = "taskmgr";
+const TRAY_PROG = "top";
 
 /**
  * The pin list as NAMES in the file's order: `{names, fromFile}`.

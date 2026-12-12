@@ -354,7 +354,7 @@ function pairCalls(rows, { naive = false } = {}) {
 }
 
 /* ── The viewer's own calls are IN the window, which is the lesson and not a defect ──────────────
- * `strace` shows itself; `htop` is in its own table (`src/bin/taskmgr.mjs` §THIS PROGRAM IS IN ITS
+ * `strace` shows itself; `htop` is in its own table (`src/bin/top.mjs` §THIS PROGRAM IS IN ITS
  * OWN TABLE). What a viewer owes a reader is the SPLIT: how much of this window is mine. */
 {
   const ring = new TraceRing(undefined, { enforce: true });
@@ -417,31 +417,91 @@ if (XRAY) {
     XRAY.parseTrace(text).rows.length === parseRendered(text).rows.length,
     `${XRAY.parseTrace(text).rows.length} rows both ways`);
 
-  ok("the SHIPPED `pairCalls` agrees with the measured rule on orphans and durations",
-    theirs.orphanExits === ours.orphanExits
-      && theirs.calls.filter((c) => c.state === "orphan").every((c) => c.us === null)
-      && theirs.calls.filter((c) => c.state === "done").length
-         === ours.calls.filter((c) => c.state === "done").length,
-    `shipped: ${theirs.orphanExits} orphan(s), `
-    + `${theirs.calls.filter((c) => c.state === "done").length} complete; `
-    + `probe: ${ours.orphanExits} / ${ours.calls.filter((c) => c.state === "done").length}`);
+  /* THE SHIPPED PAIRING NOW ANSWERS `tookAt` — A DURATION PER RECORD, ALIGNED BY INDEX — because
+   * the window's unit became a RECORD and not a call (see `src/bin/xray.mjs`' header). The RULE is
+   * unchanged and is what this scores: an exit whose enter was lost gets NO figure. */
+  const theirOrphans = theirs.tookAt.filter((v, i) => {
+    const r = XRAY.parseTrace(text).rows.slice(1)[i];
+    return r && r.kind === "exit" && v === null;
+  }).length;
+  ok("the SHIPPED pairing agrees with the measured rule on orphans",
+    theirs.orphanExits === ours.orphanExits && theirOrphans === theirs.orphanExits,
+    `shipped: ${theirs.orphanExits} orphan(s), ${theirOrphans} exit(s) with no figure; `
+    + `probe: ${ours.orphanExits}`);
+
+  ok("every EXIT the shipped pairing could account for carries a POSITIVE duration",
+    (() => {
+      const rows = XRAY.parseTrace(text).rows.slice(1);
+      const dated = theirs.tookAt.filter((v, i) => rows[i] && rows[i].kind === "exit"
+        && v !== null);
+      return dated.length > 0 && dated.every((v) => v > 0);
+    })(),
+    "a measured duration is never 0, which is what makes the naive world's 0 legible as invented");
 
   ok("THE SHIPPED NAIVE WORLD INVENTS THE 0 us FIGURE, so `--naive-pairing` is that defect",
     (() => {
       const n = XRAY.pairCalls(XRAY.parseTrace(text).rows.slice(1), { naive: true });
-      const made = n.calls.filter((c) => c.state === "done" && c.a0 === null);
-      return made.length > 0 && made.every((c) => c.us === 0);
+      return n.orphansDated > 0
+        && n.tookAt.filter((v, i) => v === 0).length === n.orphansDated;
     })(),
-    "an orphan comes back `done` with us === 0 under the flag and `orphan` with us === null "
-    + "without it");
+    "under the flag every orphan is dated and every invented figure is exactly 0");
 
-  /* A CALL IN FLIGHT MUST SURVIVE THE SHIPPED PAIRING AS `inflight` AND BE MARKED `parked`. */
-  const { ring: parkedRing } = fixture({ calls: 40, parkedAt: [39] });
-  const parked = XRAY.pairCalls(XRAY.parseTrace(renderTrace(parkedRing, { limit: 1024 })).rows);
-  ok("the SHIPPED pairing reports a parked call as in flight and as its pid's last record",
-    parked.inflight === 1
-      && parked.calls.filter((c) => c.state === "inflight").every((c) => c.parked === true),
-    `inflight ${parked.inflight}, parked flag set on all of them`);
+  /* ── `stateAt`: WHAT IS RUNNING IN A PROCESS AT A GIVEN STEP ───────────────────────────────────
+   * The function the owner's ask turns on, scored against a fixture whose answer is known by
+   * construction: pid 2 enters, pid 3 enters, pid 2 exits. The clause asserts the OVERLAP — that
+   * two processes can both be inside a call at one step — because that is the state a
+   * call-per-row view cannot show and the whole reason a step is a record. */
+  {
+    const rows = [
+      { seq: 0, pid: 2, nr: 17, name: "read", kind: "enter", r0: 7, extra: 0, t: 1.0 },
+      { seq: 1, pid: 3, nr: 45, name: "poll", kind: "enter", r0: 5, extra: 0, t: 1.1 },
+      { seq: 2, pid: 2, nr: 17, name: "read", kind: "exit", r0: 64, extra: 0, t: 1.2 },
+    ];
+    const at0 = XRAY.stateAt(rows, 0);
+    const at1 = XRAY.stateAt(rows, 1);
+    const at2 = XRAY.stateAt(rows, 2);
+    ok("`stateAt` reports a process INSIDE the call it entered, with the step it entered at",
+      at0.get(2).inside === "read" && at0.get(2).sinceStep === 0 && at0.size === 1,
+      `at step 1: pid 2 inside read since step 1, and it is the only process the trace has seen`);
+    ok("TWO PROCESSES CAN BE INSIDE A CALL AT ONE STEP, which is the state a pair hides",
+      at1.get(2).inside === "read" && at1.get(3).inside === "poll" && at1.size === 2,
+      "at step 2: pid 2 inside read, pid 3 inside poll");
+    ok("an exit puts its own process back to idle and leaves the other one inside",
+      at2.get(2).inside === null && at2.get(3).inside === "poll",
+      "at step 3: pid 2 idle, pid 3 still inside poll since step 2");
+    ok("`stateAt` counts a process's calls and refusals up to the step and no further",
+      at2.get(2).calls === 1 && at2.get(2).errors === 0 && at0.get(2).records === 1,
+      `pid 2 by step 3: 1 call, 0 refusals`);
+  }
+
+  /* ── `sentenceFor`: HUMAN READABLE, WHICH IS A CLAUSE AND NOT A TASTE ─────────────────────────
+   * The owner's first word was "human readable", and the defect it replaced was seven numeric
+   * columns. Three things make a row readable and each is asserted: an ERRNO BY NAME rather than a
+   * negative integer, an ARGUMENT NAMED where its meaning is known, and NOTHING SAID where it is
+   * not — `open`'s `a0` is a pointer into the shared buffer, so printing it would be a number with
+   * no referent dressed as an argument. */
+  {
+    const enterRead = { seq: 0, pid: 2, nr: 17, name: "read", kind: "enter", r0: 7, extra: 0, t: 1 };
+    const enterOpen = { seq: 1, pid: 2, nr: 3, name: "open", kind: "enter", r0: 99999, extra: 0, t: 1 };
+    const failOpen = { seq: 2, pid: 2, nr: 3, name: "open", kind: "exit", r0: -69, extra: 0, t: 1 };
+    const okRead = { seq: 3, pid: 2, nr: 17, name: "read", kind: "exit", r0: 64, extra: 0, t: 1 };
+    const a = XRAY.sentenceFor(enterRead, null);
+    const b = XRAY.sentenceFor(enterOpen, null);
+    const c = XRAY.sentenceFor(failOpen, 10);
+    const d = XRAY.sentenceFor(okRead, 14);
+    ok("a step NAMES its first argument where the ABI's own convention is known",
+      a.what === "calls read(fd 7)" && XRAY.ARG0_IS.read === "fd",
+      `read's enter reads: ${a.what}`);
+    ok("and SAYS NOTHING about it where it is a pointer, rather than printing a number",
+      b.what === "calls open" && XRAY.ARG0_IS.open === undefined,
+      `open's enter reads ${b.what} — the 99999 is a shared-buffer offset and is withheld`);
+    ok("a refusal is drawn BY NAME out of the ABI's own errno table",
+      c.result === "EROFS" && c.failed === true,
+      `-69 reads ${c.result}, and the numbers here are WASI preview1's and not Linux's`);
+    ok("a measured duration is a figure and an unmeasured one is the unknown mark",
+      d.took === "14.0" && a.took === XRAY.UNKNOWN_CELL && a.entering === true,
+      `an exit reads ${d.took} us; an enter has no duration yet and reads ${a.took}`);
+  }
 
   /* ── THE CORPUS, AUDITED AGAINST THE ABI AND AGAINST THE MANIFEST ──────────────────────────── */
   const fs = await import("node:fs");
@@ -553,7 +613,7 @@ if (XRAY) {
   /* THE PROSE MUST FIT THE PANE'S WRAP WITHOUT A WORD BEING BROKEN, which is a readability claim
    * the program cannot make for itself: `wrap` breaks an over-long word rather than overrunning,
    * so a 90-character unbroken token would be split mid-word with nothing refused anywhere. */
-  const cols = XRAY.monoFit(XRAY.TABLE_W - XRAY.PAD * 2, XRAY.TEXT_PX - 1);
+  const cols = XRAY.monoFit(XRAY.TABLE_W - XRAY.PAD * 2, XRAY.TEXT_PX - 2);
   const overlong = [];
   for (const l of parsedLessons) {
     for (const word of l.body.split(/\s+/)) {

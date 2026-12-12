@@ -161,7 +161,7 @@ def one(page, name: str) -> dict:
     """Run `name` at the prompt and report whether it LEFT THE SESSION USABLE.
 
     THE SUBJECT IS NOT WHETHER A PROMPT CAME BACK, and getting that wrong is a false positive on a
-    third of this directory. `files`, `editor`, `paint`, `imgview`, `taskmgr`, `term`, `winopen`,
+    third of this directory. `files`, `editor`, `paint`, `imgview`, `top`, `term`, `winopen`,
     `sh` and `desktop` open a window or read fd 0 and then poll; in the FOREGROUND they hold the
     prompt for as long as they run, which is what every shell does and is not a defect. A clause
     reading "no prompt" as "hung" would have reported nine working programs as broken and buried

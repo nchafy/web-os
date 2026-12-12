@@ -98,12 +98,12 @@ export const PROGRAMS = Object.freeze({
      * loop at `ceilingMs` unconditionally and defaults to 300000. */
     argv: (ms) => ["files", "-c", String(ms)],
   },
-  taskmgr: {
-    url: "/src/bin/taskmgr.mjs",
-    /* THE CEILING, for `files`' reason and against `taskmgr`'s own default of 600000. Its flag is
-     * `-c` and it REFUSES a bad value (`src/bin/taskmgr.mjs`), so a mistyped ceiling is a usage
+  top: {
+    url: "/src/bin/top.mjs",
+    /* THE CEILING, for `files`' reason and against `top`'s own default of 600000. Its flag is
+     * `-c` and it REFUSES a bad value (`src/bin/top.mjs`), so a mistyped ceiling is a usage
      * complaint and not a silent ten minutes. */
-    argv: (ms) => ["taskmgr", "-c", String(ms)],
+    argv: (ms) => ["top", "-c", String(ms)],
   },
   /**
    * THE SYSCALL STREAM, THE STRUCTURE EACH CALL TOUCHED, AND THE LESSON (M32).
@@ -116,7 +116,7 @@ export const PROGRAMS = Object.freeze({
    * own window rather than inside a terminal — and from a prompt. The row is HERE so a page or a
    * bench can stage it by name, and so the ceiling rule below covers it when one does.
    *
-   * THE CEILING, for `taskmgr`'s reason and against `xray`'s own default of 600000: its flag is
+   * THE CEILING, for `top`'s reason and against `xray`'s own default of 600000: its flag is
    * `-c` and it REFUSES a bad value, so a mistyped ceiling is a usage complaint and not a silent
    * ten minutes.
    */
@@ -167,7 +167,7 @@ export const DESKTOP_HELP = Object.freeze([
   "  run `xray` to watch the syscalls the desktop is making right now, select one, and read the",
   "  principle it is an instance of — `]` and `[` step the lessons, including the ones about what",
   "  this system does NOT have (no scheduler, no virtual memory, no fork)",
-  "  type `files /usr`, `taskmgr`, `xray` or `paint` at the prompt for more to open",
+  "  type `files /usr`, `top`, `xray` or `paint` at the prompt for more to open",
 ]);
 
 /**
