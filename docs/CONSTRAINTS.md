@@ -3534,8 +3534,9 @@ are quoted only as ratios at equal area — see 266.
 350. **A MOUNT READ ONE OBJECT PER ROUND TRIP, SO THE FILESYSTEM'S COST WAS LATENCY x MANIFEST
     LENGTH — AND IT ONLY MISSED THE STAGING CEILING OVER A REAL NETWORK.**
     `mountProvider` in `src/kernel/providerfs.mjs` awaited `readRange` inside a `for` over the
-    manifest, so the three mounts cost 62 serial round trips. On loopback that is free; on the
-    deployed origin it is the boot.
+    manifest, so a mount cost one round trip per object: 62 rows over three mounts (`USR_ENTRIES`
+    56, `ETC_ENTRIES` 2, `BENCH_ENTRIES` 4) plus one capability probe each. On loopback that is
+    free; on the deployed origin it is the boot.
     Measured 2026-12-12, cold headless Chrome with the cache disabled, five boots each:
     `https://nickchafy.com/` took **5.21 / 6.39 / 6.32 s** against **0.85-1.04 s** from
     `scripts/serve.py --root build/publish --ignore-range` on loopback. `www/shell.mjs` stages a
@@ -3553,6 +3554,10 @@ are quoted only as ratios at equal area — see 266.
     throws the lowest — the row a serial read would have stopped on. `bench/m3-provider/probe.mjs`
     asserts the path in that message, and two objects failing together are scored over twelve runs
     because a scheduling-dependent answer can agree by luck.
+    **WHAT IT BUYS IS ~5x AND IS MEASURABLE WITHOUT A NETWORK.** The real `mountProvider` against a
+    `fetchImpl` that sleeps a fixed interval, node 18.20.2: at 80 ms, `/usr`'s 57 requests took
+    **891 ms against 4,560 ms serial (5.12x)**; at 40 ms, **453 ms against 2,280 ms (5.03x)**. The
+    ceiling is `READ_CONCURRENCY` less the probe, which is serial by design.
     **`READ_CONCURRENCY` IS 6 FOR A MEASURED REASON NOT ITS OWN**: constraint 212 records `fetch`
     reporting a refused connection as `TypeError: Failed to fetch` with no status, and a page
     outrunning a listen backlog is how that happens. Six is HTTP/1.1's per-origin ceiling, so it is
