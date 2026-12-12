@@ -1929,6 +1929,30 @@ export const MONO_FAMILY = 'ui-monospace, Menlo, Consolas, monospace';
  */
 export const TEXT_SIZES = Object.freeze([10, 11, 12, 13, 15, 17, 18, 20, 22, 24, 26]);
 
+/**
+ * ONE MONOSPACE ADVANCE, AS A FRACTION OF THE TYPE SIZE — so a mono width can be computed in CSS px
+ * with no table read at all. It sits beside `TEXT_SIZES` because it is the same subject from the
+ * other end: that table is indexed in SURFACE px and prices a PROPORTIONAL face, and this is the
+ * one number that does not need an index because a monospace face has a single advance.
+ *
+ * THAT IS WHY IT CAN BE A CSS-PX CONSTANT AND THE TABLE CANNOT. `advanceWidth` is indexed in surface
+ * px, so a 12 CSS px run is 24 surface px at dpr 2 and a width derived from it MOVES WITH THE
+ * DISPLAY — the ratio-shaped defect constraints 264, 297 and 302 each record once. A mono width is
+ * `chars x size x this`, in whatever unit `size` is, and is ratio-free.
+ *
+ * 0.603 AND NOT 0.60205, BECAUSE IT IS AN UPPER BOUND. A caller uses it to decide what FITS, so
+ * slack leaves a glyph short of its edge while a deficit lets the renderer cut text the caller
+ * believed it had room for. The cross-engine worst disagreement in `src/kernel/advance.mjs`'s table
+ * is 0.0208 px for anything but the space, so three thousandths covers Firefox too.
+ *
+ * IT MOVED HERE FROM `src/bin/files.mjs` IN M32, WHICH IS THE RULE AND NOT A TIDY-UP: `xray` wraps
+ * prose to a pixel width and so became the second reader, and `src/abi.mjs` is the ONLY module two
+ * programs may both import (`PROGRAM_IMPORTS` in `src/kernel/exec.mjs` is `["/src/abi.mjs"]`), so it
+ * is the one place the constant can be shared at module scope. `FILES_METRICS` re-exports it under
+ * the name its own callers already use.
+ */
+export const MONO_ADVANCE_PER_PX = 0.603;
+
 /** The code points the table prices: printable ASCII. A character outside it makes `advanceWidth`
  *  answer null rather than guess, because a substituted advance would break the one property the
  *  sum has — see `advanceWidth`. */

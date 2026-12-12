@@ -1,0 +1,41 @@
+subject:	process creation, inverted
+verdict:	inverted
+honesty:	instrumented
+calls:	spawn
+reads:	/proc/<pid>/status
+constraints:	20
+ostep:	ch.5 Process API
+try:	ls /usr/bin | wc -l
+check:	scripts/check.py --only m32
+
+Every Unix creates a process by cloning the one that asked. fork returns twice — zero in the child,
+the child's pid in the parent — and the child is a duplicate that then usually throws itself away by
+calling exec. The reason that odd design survived fifty years is that it puts the child's setup in
+the CHILD: between fork and exec the child is an ordinary program that can redirect its own fds,
+change its own process group and drop its own privileges, using the same ordinary calls as anyone.
+
+This system has no fork, and that is the one place its mechanism runs the OPPOSITE way round rather
+than merely being absent. A Worker cannot be duplicated: there is no way to copy a JavaScript heap,
+a module graph and a call stack into a new agent. So creation is spawn — a new process from a path,
+with its fds, environment and process group passed as ARGUMENTS by the parent.
+
+What a shell loses is exactly the between: it cannot run arbitrary code in the child before the
+program starts. Everything the child needs has to be expressible in spawn's parameters. That is why
+this spawn takes an fd map, an argv, an environment and a pgid, and why adding a new kind of child
+setup means an ABI change rather than three lines in the shell.
+
+The command above is the whole argument in one line. A pipeline is two processes and a pipe, and on
+Linux it is also two forks — the shell clones itself twice and each clone replaces itself with a
+program. Here it is two spawns, the pipe's two descriptors handed over as arguments, and no clone
+anywhere. Select either call in the stream above and the ARG column shows the fd map going in.
+
+on real hardware:
+fork is copy-on-write: the child's page tables point at the parent's physical frames marked
+read-only, and a write faults and copies one page. So the duplicate is nearly free until it is
+touched, which is what makes fork-then-exec affordable. posix_spawn exists for the same reason this
+system only has spawn — it is fork and exec fused, for platforms where the clone is expensive or
+impossible.
+
+The honest summary is that this is a vfork/posix_spawn world. docs/research/gap-07-fork.md records
+why the first answer to "can we have fork" was wrong, which is worth reading before proposing it
+again.

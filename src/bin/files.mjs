@@ -64,6 +64,7 @@ import {
   DOBJ_PATHS, DOBJ_TEXT, DOBJ_PNG, DOBJ_BITMAP, DOBJ_MAX_BYTES, DOBJ_CAP,
   DOBJ_EFFECT_COPY, DOBJ_EFFECT_MOVE, DOBJ_WHERE_CLIPBOARD, DOBJ_WHERE_DROP,
   O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, S_IFMT, S_IFDIR, S_IFLNK, fmtName, fmtsOf,
+  MONO_ADVANCE_PER_PX,
 } from "/src/abi.mjs";
 
 const NAME = "files";
@@ -133,12 +134,6 @@ const PAD = 6;
 let CRUMB_H = 22;
 /** How far inside the address strip a segment's text sits, and the gap between two segments. */
 const CRUMB_PAD = 4;
-/**
- * THE WIDTH OF ONE MONOSPACED CHARACTER AS A FRACTION OF THE FONT SIZE — and it is a MEASUREMENT,
- * which is what makes the breadcrumb's hit rectangles honest (PRD A8: "segment hit rectangles need
- * measured widths").
- */
-const MONO_ADVANCE_PER_PX = 0.603;
 /** THE SEARCH FIELD'S WIDTH, CSS px, at the right of the address strip — Explorer's own place for
  *  it. Fixed rather than proportional, because a field that shrank with the window would stop
  *  holding a query a reader could read back. */

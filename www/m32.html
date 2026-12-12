@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>web-os M32 — the system, seen through</title>
+<style>
+/* STRUCTURAL ONLY. The Aero skin comes from `src/wm/aero.mjs`, as every page from M11 on does it. */
+body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospace; margin:0 }
+/* FIXED HEIGHT, M13's measured reason: this log grows as the proofs run, and a growing <pre>
+   moves the desktop out from under every rect a page publishes. */
+#log { margin:8px; white-space:pre-wrap; height:150px; overflow:auto }
+.ok { color:#8f8 } .bad { color:#f88 }
+#desktop { position:relative; height:620px; margin:8px; overflow:hidden }
+/* THE LIVE COLUMN, for the bare URL: the log capped and the desktop taking the rest, which is the
+   defect M26 §3 records — the proofs' fixed geometry applied to the live page left bare background
+   under a Windows 7 taskbar. */
+body.live { display:flex; flex-direction:column; height:100vh }
+body.live #log { height:auto; max-height:22vh; flex:0 0 auto }
+body.live #desktop { flex:1 1 auto; height:auto }
+</style>
+</head>
+<body>
+<pre id="log">M32 starting…</pre>
+<div id="desktop"></div>
+<script>
+  /* PUBLISHED FROM A CLASSIC SCRIPT, before the module runs: a module that fails to parse
+     publishes nothing, and a harness with no object to read reports a TIMEOUT where there was a
+     syntax error (`www/shell.mjs`'s `newReport` docstring). A classic script cannot `import`, which
+     is why the isolation flag is spelled here rather than taken from `requireIsolation`. */
+  globalThis.M32 = {
+    state: 'starting', isolated: self.crossOriginIsolated === true,
+    proofs: {}, errors: [], faults: [], notes: [], phase: '', readings: {},
+  }
+</script>
+<script type="module">
+/**
+ * M32's page: THE TEACHING, TRACEABILITY AND OBSERVABILITY ARM, AS A PROCESS.
+ *
+ * THE PRODUCT IS AT THE BARE URL — a live desktop with `xray` open — and `?proofs=1` is the
+ * harness (constraint 283).
+ *
+ * WHAT IS BEING ASSERTED, AND WHY IT TAKES TWO SPAWNS.
+ *
+ * A program's account arrives on its DEATH (`src/bin/true.mjs`'s contract: the kernel reaps on the
+ * result and takes `data.exit` as the status) and `reapPid` takes its window with it. So the
+ * FIGURES and the PIXELS cannot come from one process — which is `www/m23.html`'s measured shape,
+ * where `m23blit` runs twice for the same reason:
+ *
+ *   PHASE 1  `xray -c 1200` is spawned and allowed to EXIT. Its result row is the account, and
+ *            every figure clause reads it. A row and not a page reading: the account is what the
+ *            program itself measured, so a clause over it is a clause about the program.
+ *   PHASE 2  `xray` is spawned with a live ceiling and LEFT RUNNING. Its window's `Surface.runs`
+ *            are the text a reader can actually SEE, which is a different claim from the account —
+ *            `www/deskgrid.mjs`' division exactly: that page asserts what the program SENT and
+ *            these clauses assert what the renderer PUT ON THE CANVAS, with nothing between them.
+ *
+ *   PROOF 1  `census`  — the window is up, the stream has calls, the observer is in its own
+ *            window, and the census that says so is DRAWN. The two losses are named separately,
+ *            because `dropped` is the ring's and `missed` is this reader's and a view publishing
+ *            one lies by omission (`bench/m32-xray/probe.mjs` Q4).
+ *   PROOF 2  `lessons` — the corpus is IN the OS: twelve files mounted under `/usr/lessons`, every
+ *            one parsed, every syscall in the ABI claimed by one of them, and a subject with its
+ *            VERDICT drawn in the pane. The syscall map is built from the files' own `calls:`
+ *            fields, so this proof is also the evidence that no table in the program can drift.
+ *   PROOF 3  `anatomy` — the structure the selected call touched is read live through `/proc`, by
+ *            path, and the pane says WHICH KIND it got: a file of fields or a directory listing.
+ *            Both are real kernel structures and a pane that could only read one would be pointed
+ *            away from its own subject for two of the twelve lessons.
+ *   PROOF 4  `boundary` — THE CLAIM THE WHOLE MILESTONE RESTS ON. `docs/LEARNING-MODE.md` §1 says
+ *            these views prove the boundary because each is an ordinary userland process using the
+ *            same syscalls as any app. So: the program ran to completion under M6's stripped realm
+ *            with `uid 0` and no capability of its own, reached `/dev/trace` and `/proc` through
+ *            `open`/`read`/`close`, and its own calls are IN the trace it read. A page could not
+ *            be evidence for any of that, which is why this is a program.
+ *
+ * TWO QUERY CONTROLS, BOTH FORWARDED TO THE PROGRAM'S ARGV, so each is a world the PROGRAM is in
+ * and not a mutation of this page:
+ *
+ *   `?no_census=1`  → `--no-census`. D7's own negative control: the census stops reporting
+ *                     `ring dropped` and `I missed`. It must move the two census clauses and leave
+ *                     every other one green — a trace view that silently drops records shows a
+ *                     clean picture of a broken system.
+ *   `?naive=1`      → `--naive-pairing`. An orphan exit is dated from the window's start instead of
+ *                     having its figure withheld. It is scored on `orphansDated`, which is 0 in
+ *                     every honest run; `orphanExits` moves in BOTH worlds and so cannot tell them
+ *                     apart. **It needs a WRAPPED window to have anything to move**, which a quiet
+ *                     page may not produce — so the clause is declared conditional on
+ *                     `orphanExits > 0` and `bench/m32-xray/probe.mjs` is where that world is
+ *                     produced deterministically, over 400 calls and a forced wrap.
+ *
+ * ASKS FOR NO DRIVEN GESTURE, which is `www/m19a.html`'s shape and for a kindred reason: every
+ * clause here is about what the program READ and what the renderer DREW on its own, and a gesture
+ * would only move a selection the program already makes for itself (`reread` selects the newest
+ * call when nothing is selected). The keys, the wheel's two panes and the lesson pin are driven by
+ * `bench/m32-xray/drive.py`, which is where a gesture belongs.
+ */
+import { stageDesktop, requireIsolation, DESKTOP_HELP } from '/www/shell.mjs'
+import { spawnProgram, resultOf, until } from '/www/pagekernel.mjs'
+import { XRAY_METRICS } from '/src/bin/xray.mjs'
+import { LESSON_DIR } from '/src/libos/std.mjs'
+import { SYS_NAME } from '/src/abi.mjs'
+
+const out = document.getElementById('log')
+const desktop = document.getElementById('desktop')
+const say = (s) => { out.textContent += s + '\n'; out.scrollTop = out.scrollHeight }
+const M = globalThis.M32
+const params = new URLSearchParams(location.search)
+
+const CFG = Object.freeze({
+  proofs: params.get('proofs') === '1',
+  noCensus: params.get('no_census') === '1',
+  naive: params.get('naive') === '1',
+})
+
+const XRAY_URL = '/src/bin/xray.mjs'
+
+/** THE SHORT CEILING PHASE 1 USES. It must be long enough for the program to open its window, read
+ *  the trace, read the anatomy and paint — one `REFRESH_MS` plus slack — and short enough that the
+ *  page is not waiting on it. `xray` breaks out of its loop at `ceiling` ms of IDLE, and a page that
+ *  sends it no events is idle from its first poll, so this is very nearly the whole lifetime. */
+const SHORT_CEILING_MS = 1200
+
+/** How many lessons the base carries. `USR_ENTRIES`' `lessons/*.txt` rows in
+ *  `src/kernel/providerfs.mjs`, which is a manifest a milestone adds a row to and not a measurement
+ *  of content — so this is stated, for `www/m19a.html`'s `BASE_FILES` reason: an expectation derived
+ *  from its own subject is one the subject cannot fail. */
+const LESSONS = 12
+
+/** How many syscalls the ABI names, DERIVED — this one is not stated, because `SYS_NAME` is the
+ *  table itself and the claim is that the corpus covers all of it. */
+const SYSCALLS = SYS_NAME.filter((n) => n).length
+
+/** The argv phase 1 and phase 2 share, with the controls folded in. ONE BUILDER, so a control that
+ *  reached one phase and not the other could not happen. */
+const argvFor = (ms) => {
+  const argv = ['xray', '-c', String(ms)]
+  if (CFG.noCensus) argv.push('--no-census')
+  if (CFG.naive) argv.push('--naive-pairing')
+  return argv
+}
+
+/** Every text run the window has drawn, newest paint last, as plain strings.
+ *
+ *  IT READS `Surface.runs`, WHICH IS THE RENDERER'S OWN RECORD OF WHAT IT PUT ON THE CANVAS — not a
+ *  second decoder of the kernel's batches. That distinction is `www/deskgrid.mjs`' and it is what
+ *  makes these clauses about what a reader can SEE: the display list, the kernel's validation and
+ *  the renderer all sit between the program and this reading. */
+const drawnText = (entry) => {
+  if (!entry || !entry.surface || !Array.isArray(entry.surface.runs)) return []
+  return entry.surface.runs.map((r) => String(r.text))
+}
+
+/** The window `xray` opened, found by TITLE and not by recency.
+ *
+ *  `host.newest()` was the obvious route and it is the wrong one here: phase 2 stages a desktop
+ *  whose own windows are created in the same batch, so "newest" is a race. The title is the
+ *  program's own (`win_create({title: 'X-ray'})`) and is the only stable handle a page has.
+ *
+ *  THE PROPERTY IS `titleText` AND NOT `title`, measured: the first draft read `entry.win.title`,
+ *  which is `undefined` on every frame, so the search reported three windows with empty names and
+ *  the phase failed with `drew nothing readable`. `src/wm/window.mjs:130` is where it is set and
+ *  `setTitle` is its one writer. */
+const xrayEntry = (host) => {
+  for (const entry of host.frames.values()) {
+    if (entry && entry.win && entry.win.titleText === 'X-ray') return entry
+  }
+  return null
+}
+
+/* ---- the proofs ------------------------------------------------------------------------------ */
+
+/**
+ * PHASE 1: run `xray` to completion and read its account.
+ *
+ * THE EXIT IS WAITED FOR AND NOT ASSUMED. `resultOf` waits BY PID, so a program that faulted files
+ * no row and the wait says so rather than this page reading a stale one.
+ */
+async function phaseOne(k) {
+  M.phase = 'account'
+  const { pid } = await spawnProgram(k, XRAY_URL, argvFor(SHORT_CEILING_MS))
+  say(`xray spawned as pid ${pid} with a ${SHORT_CEILING_MS} ms ceiling; waiting for its account…`)
+  const row = await resultOf(k, pid, 30000)
+  if (!row) throw new Error(`xray (pid ${pid}) filed no result row`)
+  M.readings.account = row
+  say(`account: ${row.windowCalls} call(s) in the window, ${row.mine} mine, `
+    + `${row.lessons} lesson(s), ${row.lessonCalls} syscall(s) claimed, why="${row.why}"`)
+  return row
+}
+
+/**
+ * PHASE 2: leave one running and read what it DREW.
+ *
+ * It waits for a run to appear rather than for a fixed time: the program paints on its own
+ * schedule and a sleep would be a race this page could not report.
+ */
+async function phaseTwo(host, k) {
+  M.phase = 'drawn'
+  const { pid } = await spawnProgram(k, XRAY_URL, argvFor(300000))
+  say(`xray spawned as pid ${pid} and left running; waiting for its window to paint…`)
+  const ok = await until(() => {
+    const entry = xrayEntry(host)
+    return Boolean(entry) && drawnText(entry).some((t) => t.includes('call'))
+  }, 20000)
+  const entry = xrayEntry(host)
+  if (!ok || !entry) {
+    throw new Error(`xray (pid ${pid}) drew nothing readable; frames: `
+      + `${[...host.frames.values()].map((e) => (e.win ? e.win.titleText : '?')).join(', ')}`)
+  }
+  const runs = drawnText(entry)
+  M.readings.runs = runs
+  M.readings.drawnPid = pid
+  say(`drawn: ${runs.length} text run(s) on the X-ray surface`)
+  return { entry, runs }
+}
+
+function proofCensus(account, runs) {
+  const joined = runs.join('\n')
+  const census = runs.find((t) => t.includes('calls here are mine')) || ''
+  M.readings.censusLine = census
+  return {
+    /* THE WINDOW IS UP AND IT IS THE PROGRAM'S OWN, read off the account rather than off the page:
+     * a frame the page can see is not the same claim as a window the kernel granted.
+     *
+     * `fd >= 0` AND NOT `fd > 0`, MEASURED. This clause read `fd > 0` and was RED on a healthy
+     * program: `spawnProgram` posts no fd map, so the process has no stdin/stdout/stderr and the
+     * first descriptor `win_create` allocates is **0**. A window on fd 0 is a legitimate state and
+     * the assertion was the defect. Window ids DO start at 1 (`WinMgr.nextId`), so `win > 0` is a
+     * real clause — it read 3 here, behind the dock and the desktop. */
+    theProgramGotAWindow: account.win > 0 && account.fd >= 0,
+    theProgramGotASurface: account.clientW > 0 && account.clientH > 0,
+    /* THE STREAM HAS CALLS IN IT. A desktop is never quiet — the shell polls — so this is not a
+     * conditional clause. */
+    theStreamHasCalls: account.windowCalls > 0,
+    /* THE WINDOW IS BOUNDED BY THE RENDER LIMIT, AND THE BOUND IS **RECORDS** AND NOT 128 CALLS.
+     *
+     * This clause read `windowCalls <= 128` and was RED at 130, which is a correction to the
+     * arithmetic and not a bug: 128 is the number of COMPLETE calls 256 records hold, and the
+     * window's EDGE splits pairs. An exit whose enter was overwritten is one row from one record,
+     * and so is an enter whose exit has not happened yet — so a window of N records can carry
+     * anywhere from N/2 to N call rows. Measured here: 256 records, 130 rows, 3 enters lost and 3
+     * in flight. The honest bound is `calls <= records`. */
+    theWindowIsBoundedByTheRenderLimit:
+      account.windowRecords <= 256 && account.windowCalls <= account.windowRecords,
+    /* THE OBSERVER IS IN ITS OWN WINDOW, which is the lesson and is also the only clause here that
+     * could not be true of a page: a page's reads are not syscalls and would appear nowhere. */
+    theObserverIsInItsOwnWindow: account.mine > 0,
+    theObserversShareIsReported: account.minePct > 0,
+    /* THE CENSUS IS DRAWN. Not "the account has the figures" — that is the clause above — but that
+     * the window a reader looks at carries them. */
+    theCensusIsDrawn: joined.includes('call') && joined.includes('in the window'),
+    theCensusNamesTheObserversShare: census.includes('calls here are mine'),
+    /* THE TWO LOSSES, SEPARATELY, because they are two claims. `--no-census` is the world that
+     * takes exactly these two away. */
+    theCensusNamesTheRingsOwnLoss: census.includes('ring dropped'),
+    theCensusNamesTheReadersOwnLoss: census.includes('I missed'),
+  }
+}
+
+function proofLessons(account, runs) {
+  const joined = runs.join('\n')
+  const verdicts = Object.keys(XRAY_METRICS.VERDICTS)
+  const drawnVerdict = verdicts.find((v) => joined.includes(`${v} here`)) || ''
+  M.readings.drawnVerdict = drawnVerdict
+  return {
+    /* THE CORPUS IS MOUNTED AND COMPLETE. `lessonsBad` is the parse-refusal counter: a lesson
+     * missing a verdict or an honesty category is SKIPPED by the program, so a corpus that half
+     * parsed would otherwise read as a smaller one. */
+    everyLessonIsMounted: account.lessons === LESSONS,
+    noLessonFailedToParse: account.lessonsBad === 0,
+    theCorpusIsReadFromTheBase: account.lessonsDir === LESSON_DIR,
+    /* EVERY SYSCALL THE ABI NAMES HAS A LESSON, so no row the stream can draw is unexplained. The
+     * figure is the program's count of its DERIVED map, against the ABI's own table. */
+    everySyscallInTheAbiHasALesson: account.lessonCalls === SYSCALLS,
+    /* A SUBJECT IS SELECTED WITHOUT A GESTURE, because `reread` selects the newest call when
+     * nothing is selected — which is what makes the lesson pane useful on a window that just
+     * opened. */
+    /* SELECTED IS "NOT THE SENTINEL" AND NOT "> 0", because `seq` counts from ZERO
+     * (`src/kernel/trace.mjs` writes `TR_SEQ` from `written`), so record 0 is a real row a reader
+     * can select on a freshly booted kernel. The sentinel is read from the program rather than
+     * spelled here, for `TASKMGR_METRICS.UNKNOWN_CELL`'s reason: a clause that wrote `-1` would
+     * pass against a program that had quietly changed it. */
+    aCallIsSelected: account.selectedSeq !== XRAY_METRICS.NO_SELECTION,
+    aSubjectIsResolvedForIt: account.selectedSubject !== '',
+    /* THE TWO AXES ARE BOTH PUBLISHED, and they are different claims (§2 of the program's header).
+     * A view that reported only one could present a model as a reading, or a gap as a feature. */
+    aVerdictIsResolvedForIt: Object.prototype.hasOwnProperty.call(
+      XRAY_METRICS.VERDICTS, account.selectedVerdict),
+    anHonestyCategoryIsResolvedForIt:
+      XRAY_METRICS.HONESTIES.includes(account.selectedHonesty),
+    /* AND THE VERDICT IS ON SCREEN, in words. The glyphs `docs/LEARNING-MODE.md` §7 uses are NOT
+     * drawn — `advanceWidth` prices printable ASCII only, so a run containing `●` cannot be laid
+     * out — and the word is what a reader actually reads. */
+    theVerdictIsDrawnAsAWord: drawnVerdict !== '',
+    /* THE LESSON RENDERED WITH ITS FIELDS, and this clause REPLACES one that compared the drawn
+     * text against PHASE 1's `selectedSubject`. That comparison was green here and was unsound for
+     * the anatomy clause's reason — two different processes — so it was green by luck rather than
+     * by construction. "try it:" is the mockup's fourth section and is drawn only when a lesson
+     * resolved and carried a `try:` field, which is the same thing asserted without crossing
+     * processes to do it. */
+    theTryItSectionIsDrawn: joined.includes('try it:'),
+    /* THE HONESTY CATEGORY IS DRAWN, AND THE CLAUSE NAMES THE VOCABULARY RATHER THAN A WORD.
+     * It read `joined.includes('view')` first, which any lesson body containing the word "view"
+     * would satisfy — an assertion over a constant in all but name. It is matched against
+     * `XRAY_METRICS.HONESTIES` now, which is the program's own declared set, and NOT against the
+     * account's `selectedHonesty`: that figure belongs to phase 1's process and these pixels to
+     * phase 2's, which is the comparison `docs/PRACTICES.md` P15 forbids. */
+    theHonestyCategoryIsDrawn: XRAY_METRICS.HONESTIES.some((h) => joined.includes(`${h} view`)),
+  }
+}
+
+function proofAnatomy(account, runs) {
+  const joined = runs.join('\n')
+  return {
+    /* THE PANE IS POINTED AT A `/proc` PATH, and the path came from the LESSON's `reads:` field —
+     * so the program holds no map from a syscall to a kernel structure either. */
+    theAnatomyPaneNamesAProcPath: typeof account.anatomyPath === 'string'
+      && account.anatomyPath.startsWith('/proc/'),
+    /* THE DRAWN PANE NAMES A `/proc` PATH — AND IT IS NOT COMPARED TO THE ACCOUNT'S, which is a
+     * correction. The account is PHASE 1's process and the runs are PHASE 2's, so the two paths
+     * carry different pids by construction: this clause read `joined.includes(account.anatomyPath)`
+     * and was red for `/proc/3/fd` against a window drawing `/proc/4/fd`. Comparing a figure from
+     * one process against the pixels of another is unsound however it comes out, and it came out
+     * GREEN for the subject clause beside it — which was the same mistake passing by luck, because
+     * both processes happened to select the same subject. */
+    theAnatomyPaneIsDrawn: /\/proc\/\d+\//.test(joined),
+    /* IT READ SOMETHING, AND IT SAYS WHICH KIND. `file` is a `key:\tvalue` structure and `dir` is a
+     * namespace listing; both are real, and two of the twelve lessons are ABOUT directories
+     * (`/proc/<pid>/fd`, `/proc/<pid>/win`), so a pane that could only read a file would be aimed
+     * away from its own subject. `gone` is the honest third state — the trace outlives the
+     * process — and is NOT asserted against here, because a window whose selected call belongs to
+     * a live process is the ordinary case and a page cannot force the other. */
+    theAnatomyPaneReadAStructure: account.anatomyKind === 'file' || account.anatomyKind === 'dir',
+    theAnatomyPaneReportsItsKind:
+      ['file', 'dir', 'gone'].includes(account.anatomyKind),
+    theAnatomyPaneCarriesFields: account.anatomyOk === 1 && account.anatomyFields > 0,
+  }
+}
+
+function proofBoundary(account) {
+  return {
+    /* IT RAN TO COMPLETION AS AN ORDINARY PROCESS. `exit: 0` and a `why` that is the ceiling and
+     * not an errno: every refusal path in the program returns a non-zero exit and names the call
+     * that refused, so a zero exit with an idle reason is the whole of "it needed nothing it was
+     * not given". */
+    theProgramExitedCleanly: account.exit === 0,
+    theProgramStoppedBecauseItWasIdleAndNotBecauseACallRefused:
+      typeof account.why === 'string' && account.why.startsWith('idle for'),
+    theProgramNeededNoCapabilityItWasNotGiven: account.errno === undefined,
+    /* IT REACHED THE TRACE AND `/proc` THROUGH THE ABI. `reads` counts completed reads of
+     * `/dev/trace` and the anatomy pane's path is a `/proc` one; both are ordinary file I/O. */
+    itReadTheTraceThroughOrdinaryFileIo: account.reads > 0,
+    /* AND ITS OWN CALLS ARE IN THE TRACE IT READ, which is the one clause a page-side view could
+     * never satisfy: a page's reads are not syscalls and would appear in no ring. */
+    itsOwnCallsAppearInTheTraceItRead: account.mine > 0,
+    /* THE PROGRAM IS IN `/usr/bin` LIKE EVERYTHING ELSE, read off the account's own program name
+     * rather than off this page's URL constant. */
+    itIsAnOrdinaryProgram: account.program === 'xray',
+  }
+}
+
+/* ---- the run --------------------------------------------------------------------------------- */
+
+async function runProofs() {
+  const booted = await stageDesktop({
+    into: desktop, report: M, say, label: 'm32', programs: [],
+  })
+  const { k, host } = booted
+  const account = await phaseOne(k)
+  const { runs } = await phaseTwo(host, k)
+
+  M.proofs.census = proofCensus(account, runs)
+  M.proofs.lessons = proofLessons(account, runs)
+  M.proofs.anatomy = proofAnatomy(account, runs)
+  M.proofs.boundary = proofBoundary(account)
+
+  /* THE NAIVE-PAIRING CLAUSE IS CONDITIONAL AND SAYS SO. It needs an orphan to exist, and an orphan
+   * needs the window to have WRAPPED between two reads — which a quiet page may never produce. A
+   * clause that asserted `orphansDated > 0` unconditionally would be red on a quiet desktop and
+   * green on a busy one, which is a flake rather than a gate. `bench/m32-xray/probe.mjs` produces
+   * the world deterministically; this records what was actually available. */
+  M.readings.orphanExits = account.orphanExits
+  M.readings.orphansDated = account.orphansDated
+  /* ONE CLAUSE, PUBLISHED IN EVERY WORLD, AND THAT IS THE CORRECTION. The first draft published a
+   * DIFFERENTLY NAMED clause under the control — so the clause the control declared was ABSENT
+   * from the run rather than false, the driver read that as "unmeasurable" and the control scored
+   * nothing while the account plainly showed `orphansDated: 1`. A control is scored on a clause
+   * that was TRUE in the base run and is FALSE now, so the clause has to exist in both. */
+  M.proofs.census.noOrphanIsEverGivenADuration = account.orphansDated === 0
+  if (CFG.naive && account.orphanExits === 0) {
+    M.notes.push('--naive-pairing was passed and the window carried no orphan '
+      + '(orphanExits 0), so there was nothing for it to date and the clause it moves could not '
+      + 'turn. bench/m32-xray/probe.mjs produces that world deterministically, over 400 calls '
+      + 'and a forced wrap.')
+  }
+
+  let pass = 0
+  let fail = 0
+  for (const [name, clauses] of Object.entries(M.proofs)) {
+    for (const [clause, ok] of Object.entries(clauses)) {
+      if (ok) { pass += 1 } else { fail += 1; say(`  BAD  ${name}.${clause}`) }
+    }
+  }
+  say(`\nM32: ${pass} of ${pass + fail} expectations`)
+  M.readings.pass = pass
+  M.readings.fail = fail
+  M.state = fail ? 'failed' : 'done'
+  M.verdict = fail ? 'red' : 'green'
+}
+
+async function runLive() {
+  say('desktop: staged by /www/shell.mjs, which is what every page\'s live mode imports.')
+  document.body.classList.add('live')
+  await stageDesktop({
+    into: desktop, report: M, say, label: 'm32', liveClass: 'live',
+    programs: ['xray'],
+    help: [...DESKTOP_HELP,
+      '  THIS PAGE OPENS `xray` FOR YOU. Select a call in the stream and read the principle under',
+      '  it; `]` and `[` step the lessons, including the ones about what this OS does NOT have'],
+  })
+  M.state = 'done'
+  M.verdict = 'live'
+}
+
+/* THE ENTRY POINT IS BELOW EVERY DECLARATION, which is constraint 301 and not a convention:
+ * `www/m17.html` called `main()` about 800 lines above a `const` its live branch read, so the bare
+ * URL threw `Cannot access … before initialization` in BOTH engines while the suite — which loads
+ * `?proofs=1` — stayed green. `node --check` parses and does not execute, so nothing but position
+ * prevents it. */
+async function main() {
+  /* THE GATE ANSWERS WHETHER TO PROCEED, and it is `true` for "isolation is fine" — not a reason
+   * string. The first draft of this page read it the other way round and ABORTED ON A HEALTHY
+   * PAGE, reporting `ERROR: true`, which is a message that names nothing. It takes the report and
+   * the log element because it records the refusal on the page's own globals and marks the log —
+   * so a driver reads `state: 'aborted'` with a `why`, rather than a timeout. */
+  if (!requireIsolation(M, say, out)) return
+  out.textContent = CFG.proofs ? 'M32 — the proofs\n' : 'M32 — xray, live\n'
+  try {
+    if (CFG.proofs) await runProofs()
+    else await runLive()
+  } catch (error) {
+    const message = String((error && error.stack) || error)
+    say(`ERROR: ${message}`)
+    M.errors.push(message)
+    M.state = 'error'
+  }
+}
+
+main()
+</script>
+</body>
+</html>

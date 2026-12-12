@@ -1,0 +1,37 @@
+subject:	pipes, the tty and blocking
+verdict:	live
+honesty:	instrumented
+calls:	pipe2,pty_open,tty_get,tty_set,tty_winsize_get,tty_winsize_set,poll,ioctl
+reads:	/proc/<pid>/fd
+constraints:	46,161
+ostep:	ch.5 Process API, ch.33 Event-based Concurrency
+try:	yes | head -3 && ls /usr/bin | wc -l
+check:	scripts/check.py --only m32
+
+A pipe is a kernel-side buffer with two descriptors on it, and its two failure modes are not
+symmetric. A reader on a pipe whose writers have all closed gets end of file — zero bytes, no error.
+A writer on a pipe whose readers have all closed gets EPIPE. That asymmetry is the whole of why a
+shell pipeline terminates cleanly: `yes | head -3` ends because head exits, the read end closes,
+and yes is refused its next write rather than running for ever.
+
+Blocking is the other half. A read with no data parks the process, and a parked process is
+indistinguishable from a wedged one unless you can read the counts — a parked reader and a parked
+writer are both legitimate states and neither raises an error anywhere. That is why a timeout in
+this project must carry state, and why /proc publishes the call a process is parked in: `calls`
+minus `replies` gives the depth, `syscall` gives the identity.
+
+The terminal is a pty with a line discipline, and the discipline is in the kernel rather than in
+the terminal program. Ctrl-C is a byte that the discipline turns into a signal for the foreground
+process group; echo is the discipline's job, which is why the terminal widget does not echo. Turn
+ISIG off with tty_set and Ctrl-C becomes an ordinary byte, which is how the shell's own line editor
+reads a raw key.
+
+on real hardware:
+The same, down to the names — termios, VINTR, ISIG, ICANON. Linux's pipe is a circular buffer of
+pages with a 64 KiB default capacity and the identical EOF/EPIPE split, and SIGPIPE's default
+disposition is to kill the process, which is why a program that handles it has to say so.
+
+poll here is the real thing and not a convenience: this system has no threads a program can block
+one of, so a program waiting on a window and a pipe at once has no option but to poll both. OSTEP
+ch.33 calls event-based concurrency a specialism; here it is the only concurrency a process has, so
+this is the one chapter where web-os is the reference implementation rather than a degraded case.

@@ -1447,3 +1447,59 @@ The control is the declaration removed, which reproduces the three deployed note
 
 **What it gives up is written on the row**: a 206's `Content-Range` is identity evidence and a 200
 has none. See constraint 347's last paragraphs — including the one case that stays undetectable.
+
+## D47 — the teaching arm is a PROCESS, and the lessons are FILES
+
+**The question.** `LEARNING-MODE.md` scopes the learning layer as 35 web **pages** (§7's template,
+§9's 14-day line). The owner asked for "the teaching/traceability/observability arm… accessible by
+the operating system itself… an xray". Pages, or a program?
+
+**The decision.** A program: `/usr/bin/xray`, with the lesson corpus as files under `/usr/lessons`.
+
+**Why, and it is `LEARNING-MODE.md` §1's own argument rather than a departure from it.** That
+section makes the strongest claim in the document — *"The views prove the boundary. Every view is an
+ordinary userland process using the same syscalls as any app. If the debugger needs a privilege it
+cannot express as a normal syscall, the boundary is fiction."* — and then specifies pages. **A page
+cannot be evidence for that sentence.** It runs in the window agent beside the kernel's Worker, it
+already holds every window's frame (D39), and it can be handed any structure the host chooses. So a
+page showing the process table demonstrates that *the host* can see the process table, which was
+never in doubt. A process showing it demonstrates what the ABI actually affords.
+
+`xray` therefore holds no privilege: `/dev/trace` and `/proc` through `open`, `read` and `close`,
+which is what `cat` does. `check_m32`'s PROOF 4 is the claim as six clauses — it exited 0 because it
+went idle and not because a call refused, it needed no capability it was not given, and **its own
+calls appear in the trace it read**, which is the one clause a page-side view could never satisfy
+because a page's reads are not syscalls.
+
+**And the lessons are files for the reason a menu is files.** Each names the syscalls it covers in a
+`calls:` field and the syscall-to-lesson map is BUILT FROM THOSE FIELDS at startup, so the program
+carries no table and a subject cannot come to disagree with the calls it claims. That is
+freedesktop's rule, which this project already follows for the start menu: *"Information about each
+application (menu item) is stored in a desktop entry"* — the listing is built from files on disk,
+not from a table in a program
+(<http://specifications.freedesktop.org/menu/latest/>). Adding a lesson is a file plus a manifest
+row and nothing in any program. The corpus is also readable with `cat` and openable in the file
+manager, because the lessons are ordinary files.
+
+**Rejected: the page template, as pages.** It would have been cheaper — no process, no display
+list, no window — and it would have cost the one property the whole arm is for. §7's six sections
+are kept, field for field, as the fields of a lesson file.
+
+**Rejected: a kernel-side "debug" endpoint.** Faster to write and it is the thing §1 names as the
+failure: a view needing a privilege it cannot express as a normal syscall means the boundary is
+fiction. Nothing here needed one.
+
+**Kept from §7 and made two axes rather than one.** `verdict:` is a claim about THE SYSTEM —
+`live`, `partial`, `inverted`, `absent` — and `honesty:` a claim about THE VIEW — `instrumented`,
+`emulated`, `simulated` (§2). Collapsing them is the defect: a page can be an honest INSTRUMENTED
+reading of a mechanism that is ABSENT, and that page is the essay on what is missing and what it
+costs. Both are drawn, so a view cannot present a model as a reading or a gap as a feature, and the
+two `absent` lessons — no scheduler, no virtual memory — are the most valuable in the corpus,
+because a teaching tool that documents only what it has is a brochure.
+
+**Evidence class:** JUDGEMENT for the page-versus-process choice, which rests on an argument about
+what a page can be evidence for rather than on a number. MEASURED for everything the design turns
+on: `bench/m32-xray/probe.mjs` (32 clauses) took the window's size, the pairing across a wrap, the
+orphan's invented `0 µs`, and the gap `dropped` cannot see, all before the program was written;
+`scripts/check.py --only m32` is 39 expectations in a real browser with two controls each moving its
+own declared subset. Constraints **346**, **347** and **348**.

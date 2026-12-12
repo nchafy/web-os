@@ -1,0 +1,34 @@
+subject:	paths, inodes and mounts
+verdict:	live
+honesty:	instrumented
+calls:	mkdir,rmdir,unlink,rename,symlink,readlink,link,stat,lstat,chmod,chown,readdir,truncate,statfs,chdir,utimes,realpath
+reads:	/proc/mounts
+constraints:	24,26,329
+ostep:	ch.39-ch.40 Files, Directories, Implementation
+try:	cat /proc/mounts && ls -l ~/Desktop
+check:	scripts/check.py --only m32
+
+A file is an inode. A name is a directory entry pointing at one. Those are different things, and
+almost every surprising property of a Unix filesystem follows from the difference: a file can have
+two names (link), a name can be moved without touching the file (rename is O(1)), and unlink
+removes a NAME — the inode survives until its last name and its last open descriptor are gone.
+
+The blob directory underneath is flat and named by inode. That is not a workaround; it is how a
+real filesystem works, and it is what makes rename cheap and hard links expressible at all. A tree
+of directories on the host would make rename a recursive copy.
+
+/proc/mounts is the other half. A path is resolved against a MOUNT TABLE, so / and /usr and /proc
+and /dev are different filesystems with different rules — /usr is read-only install media, /proc is
+regenerated per read and never cached, / is the writable volume. A symlink target is a path in the
+whole namespace, which is why resolution has to be able to cross a mount point, and why rename and
+link answer EXDEV when they would have to: they hold two paths where a crossing restarts with one.
+
+on real hardware:
+Identical in shape, and the names in this lesson are Linux's own. What Linux adds is a dentry cache
+in front of the walk, so a hot path costs a hash lookup instead of a directory read; here each
+component costs about 85 us, which is why open is designed to be rare.
+
+The one real divergence is integrity. A journal record here carries a CRC-32 and a stored blob does
+not, which is why a deleted file's origin is a symlink and not a sidecar file: a symlink target
+rides one journal record and is covered by its checksum. ext4 and friends checksum metadata for the
+same reason and leave file data to the application.

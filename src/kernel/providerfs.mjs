@@ -66,6 +66,12 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "bin/sort", path: "src/bin/sort.mjs" }),
   Object.freeze({ name: "bin/uniq", path: "src/bin/uniq.mjs" }),
   Object.freeze({ name: "bin/taskmgr", path: "src/bin/taskmgr.mjs" }),
+  /* THE SYSCALL STREAM, THE STRUCTURE EACH CALL TOUCHED, AND THE PRINCIPLE IT IS AN INSTANCE OF.
+   * A userland client of `/dev/trace` and `/proc` with no privilege — the same files `cat` reads —
+   * and that is the point of it being a program rather than a page: `docs/LEARNING-MODE.md` §1
+   * claims these views PROVE the boundary, and a page cannot, because a page is not a process and
+   * can be handed anything the host chooses. See `src/bin/xray.mjs`' header. */
+  Object.freeze({ name: "bin/xray", path: "src/bin/xray.mjs" }),
   Object.freeze({ name: "bin/yes", path: "src/bin/yes.mjs" }),
   Object.freeze({ name: "bin/term", path: "src/bin/term.mjs" }),
   Object.freeze({ name: "bin/winopen", path: "src/bin/winopen.mjs" }),
@@ -92,6 +98,87 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "doc/editor.txt", path: "src/doc/editor.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/files.txt", path: "src/doc/files.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/taskmgr.txt", path: "src/doc/taskmgr.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/xray.txt", path: "src/doc/xray.txt", mode: DATA_MODE }),
+  /* `lessons/`: THE TEACHING CORPUS. A TOP-LEVEL DIRECTORY, WHICH IS THIS BLOCK'S OWN RULE, AND THE
+   * FIRST DRAFT PUT IT UNDER `doc/` AND BROKE A CHECK — measured. `scripts/check.py`'s doc clause
+   * walks EVERY `doc/` row, requires each to carry a `KEYS` block, derives a program name from the
+   * filename and pairs the set against the programs whose source calls `docPathFor`. A lesson has
+   * no keys and is not a program's help file, so twelve rows under `doc/` made that clause
+   * Unmeasurable. `std.LESSON_DIR` is the reader's side of this path.
+   *
+   * AND `src/bin/xray.mjs` BUILDS ITS SYSCALL MAP FROM THESE
+   * FILES rather than carrying a table. Each one names the calls it covers in a `calls:` field, so
+   * a subject cannot come to disagree with the calls it claims — the same rule freedesktop applies
+   * to a menu, where "Information about each application (menu item) is stored in a desktop entry"
+   * and the listing is built from files on disk
+   * (<http://specifications.freedesktop.org/menu/latest/>).
+   *
+   * SO ADDING A LESSON IS A FILE AND A ROW HERE, and nothing in any program. A row with no file
+   * fails the mount loudly (`mountProvider` refuses the whole mount on one 404), which is the
+   * intended alarm: a half-installed corpus would otherwise read as a program with fewer lessons.
+   *
+   * THEY ARE `DATA_MODE` FOR THE REASON THAT MODE EXISTS — a lesson is bytes a program reads, and
+   * a 0o555 text file is spawnable, which would evaluate prose as a module.
+   *
+   * THE COST OF A NEW TOP-LEVEL DIRECTORY IS ONE SHIFTED LISTING AND IT IS PAID HERE: `/usr`'s own
+   * listing gains `lessons` between `include` and `lib`, which `www/m19a.html`'s `BASE_DIRS`
+   * asserts by name. That file is updated in this change. `/usr/share`'s listing — the one read by
+   * NAME and by CELL INDEX (docs/DECISIONS.md D44) — is untouched, which is the listing the rule
+   * above `USR_ENTRIES` is really about. */
+  Object.freeze({
+    name: "lessons/syscall-boundary.txt",
+    path: "src/lessons/syscall-boundary.txt",
+    mode: DATA_MODE,
+  }),
+  Object.freeze({
+    name: "lessons/process-lifecycle.txt",
+    path: "src/lessons/process-lifecycle.txt",
+    mode: DATA_MODE,
+  }),
+  Object.freeze({
+    name: "lessons/no-fork.txt", path: "src/lessons/no-fork.txt", mode: DATA_MODE,
+  }),
+  Object.freeze({
+    name: "lessons/file-descriptors.txt",
+    path: "src/lessons/file-descriptors.txt",
+    mode: DATA_MODE,
+  }),
+  Object.freeze({
+    name: "lessons/the-namespace.txt",
+    path: "src/lessons/the-namespace.txt",
+    mode: DATA_MODE,
+  }),
+  Object.freeze({
+    name: "lessons/durability.txt", path: "src/lessons/durability.txt", mode: DATA_MODE,
+  }),
+  Object.freeze({
+    name: "lessons/pipes-and-tty.txt",
+    path: "src/lessons/pipes-and-tty.txt",
+    mode: DATA_MODE,
+  }),
+  Object.freeze({
+    name: "lessons/windows-are-files.txt",
+    path: "src/lessons/windows-are-files.txt",
+    mode: DATA_MODE,
+  }),
+  Object.freeze({
+    name: "lessons/typed-transfer.txt",
+    path: "src/lessons/typed-transfer.txt",
+    mode: DATA_MODE,
+  }),
+  Object.freeze({
+    name: "lessons/scheduling.txt", path: "src/lessons/scheduling.txt", mode: DATA_MODE,
+  }),
+  Object.freeze({
+    name: "lessons/virtual-memory.txt",
+    path: "src/lessons/virtual-memory.txt",
+    mode: DATA_MODE,
+  }),
+  Object.freeze({
+    name: "lessons/the-trace-window.txt",
+    path: "src/lessons/the-trace-window.txt",
+    mode: DATA_MODE,
+  }),
   /* `icons/`: THE ARTWORK, AND IT IS WHY A DESKTOP ICON IS A PICTURE RATHER THAN A RECTANGLE.
    *
    * A process draws by sending a display list and the display list has no path op, so

@@ -1,0 +1,38 @@
+subject:	durability and the journal
+verdict:	partial
+honesty:	instrumented
+calls:	fsync
+reads:	/proc/mounts
+constraints:	23,28
+ostep:	ch.42 Crash Consistency: FSCK and Journaling
+try:	df && echo hi > ~/note.txt && cat ~/note.txt
+check:	scripts/check.py --only m32
+
+A write does not mean the bytes are stored. It means the system has accepted them. The gap between
+those two is where every filesystem corruption bug lives, and the call that closes it is fsync —
+which is why fsync is a separate syscall here and not a flag on write. Writes are buffered; only
+fsync, a snapshot and the idle flush actually push. Flushing costs 260 us against a 5 us write, so
+buffering is not laziness, it is the difference between a usable filesystem and an unusable one.
+This is POSIX's own contract, not a shortcut.
+
+The crash this system actually has is a tab closing mid-write. So metadata changes go to a journal
+first, each record carrying a CRC-32, and replay stops at the first record that does not check out.
+The codecs are pure and run under plain Node, which is what lets 10,000 deliberately torn journals
+be replayed in about three seconds — none accepted.
+
+The verdict is PARTIAL for one honest reason: a bad superblock mounts the volume READ-ONLY and
+reports, and it never reseeds. The predecessor reseeded, which is silent data loss presented as
+success. Refusing is the correct behaviour and it is also an admission — there is no repair path, so
+a damaged volume is readable and not fixable.
+
+on real hardware:
+A disk lies to you. A drive's write cache acknowledges a write before the platter or the flash has
+it, so fsync has to issue a cache-flush command and real filesystems grew barriers and FUA writes
+to order the journal against it. Journaling modes exist because the full version is expensive:
+ext4's ordered mode journals metadata only and writes data in place, which is the same bargain made
+here.
+
+What this cannot show you is a torn SECTOR — the storage underneath is an opaque blob store with no
+sector model — so the tearing fuzzed here is at record boundaries and bit flips in the journal, not
+a half-written 512-byte sector. Flash translation layers, wear levelling and write amplification
+are absent entirely and are one of the three pages option D marks absent.

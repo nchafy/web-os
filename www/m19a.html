@@ -112,7 +112,7 @@ const BASE_SOURCE = '/usr/share/logo.rgba'
  *  `$XDG_DATA_DIRS/icons`, and a `share/icons` row shifts `/usr/share` under the two checks that
  *  sample it by name and by cell index. It holds the eleven PNGs `src/bin/files.mjs` blits as type
  *  icons (`std.ICON_ART`). */
-const BASE_DIRS = Object.freeze(['bin', 'doc', 'icons', 'include', 'lib', 'share'])
+const BASE_DIRS = Object.freeze(['bin', 'doc', 'icons', 'include', 'lessons', 'lib', 'share'])
 /**
  * HOW MANY FILES THE BASE HAS, and it is the ONE figure written here as a literal: it is
  * `USR_ENTRIES.length` in `src/kernel/providerfs.mjs`, which is a manifest a milestone adds a row
@@ -127,7 +127,7 @@ const BASE_DIRS = Object.freeze(['bin', 'doc', 'icons', 'include', 'lib', 'share
  * asserted against TWO independent readings instead: a walk of the base inside a real process,
  * and a `stat` of all 39 paths, with the chunk count derived from those sizes and `MAX_INLINE`.
  */
-const BASE_FILES = 56
+const BASE_FILES = 70
 /**
  * HOW MANY ENTRIES THOSE TOP DIRECTORIES HOLD ONE LEVEL DEEP, which is a DIFFERENT NUMBER from
  * `BASE_FILES` even while the two coincide.
@@ -139,10 +139,17 @@ const BASE_FILES = 56
  * it anyway — the copy's listing must equal the BASE's, which is a comparison and not a literal —
  * and `BASE_FILES` gates the two RECURSIVE readings, `chunksDerived` and `identical`.
  *
- * Measured with `node --experimental-loader ./bench/m20-verbs/loader.mjs` over `USR_ENTRIES`:
- * bin 35, doc 3, icons 11, include 1, lib 2, share 4.
+ * Measured over `USR_ENTRIES` with
+ * `node -e "import('./src/kernel/providerfs.mjs').then(…)"`:
+ * bin 36, doc 4, icons 11, include 1, lessons 12, lib 2, share 4.
+ *
+ * M32 MOVED BOTH FIGURES FROM 56 TO 70 — one `bin/xray`, one `doc/xray.txt` and twelve
+ * `lessons/*.txt` — and `lessons` is a new row in `BASE_DIRS` above. The two constants still
+ * coincide because `lessons/` is a TOP-LEVEL directory rather than a nested one, so its twelve
+ * files are twelve one-level entries; `share/archives` remains the only nested directory, which is
+ * what the paragraph above turns on.
  */
-const BASE_TOP_ENTRIES = 56
+const BASE_TOP_ENTRIES = 70
 /** HOW MANY DIRECTORIES THE SEED MAKES: `/home` and the staging root the rename publishes from,
  *  and nothing of the base — `BASE_IN_HOME` in `src/kernel/seed.mjs` is an empty allowlist. The
  *  seed never creates `SEED_DEST` itself; the rename makes it, which is what makes its appearance
@@ -161,13 +168,19 @@ const HOME_TOP = Object.freeze(['.config', '.local'])
  *  this page cannot import (a process may not import kernel code) and which
  *  `bench/m31-fhs/probe.py` gates against `std`'s own relative names at a real prompt. */
 const HOME_XDG = Object.freeze(['.config', '.local/share', '.local/state'])
-/** EVERY DIRECTORY INSIDE THE BASE, not only its top level: the six of `BASE_DIRS` plus
+/** EVERY DIRECTORY INSIDE THE BASE, not only its top level: the SEVEN of `BASE_DIRS` plus
  *  `share/archives`, where the sample package lives. It is what the bench program's RECURSIVE
  *  walk reports and what its `verify` names as missing when the home holds none of the base, where
  *  `BASE_DIRS` is what a ONE-LEVEL `ls` sees — the same two-constant split `BASE_FILES` and
- *  `BASE_TOP_ENTRIES` make, and for the same reason. `BASE_DIRS.length` is 6 here and the measured
- *  figure is 7. */
-const BASE_DIRS_DEEP = 7
+ *  `BASE_TOP_ENTRIES` make, and for the same reason. `BASE_DIRS.length` is 7 here and the measured
+ *  figure is 8.
+ *
+ *  M32 MOVED IT FROM 7 TO 8 by adding `/usr/lessons`, and the clause that reads it was CHANGED in
+ *  the same edit: it compared `dirsMissing.length`, which `bench/m19a-seed/program.mjs` truncates
+ *  at 8 for diagnostics, so eight directories sat exactly on the cap and a ninth would have left
+ *  the figure at 8 and the clause passing against whatever this constant said. It reads
+ *  `dirsMissingCount` now, which is the real count. */
+const BASE_DIRS_DEEP = 8
 /** What the seed REPORTS leaving behind, which is the base's top level with a leading slash. A
  *  seed that copied nothing and said nothing about it cannot be told from a base that mounted
  *  empty, which is why `left` is a published field and not a comment. */
@@ -417,7 +430,7 @@ async function bootOne () {
     // base either, and this clause must be about the one that IS there.
     ev.identical = top.exit === 0
       && ev.verify.compared === 0 && ev.verify.files === BASE_FILES
-      && (ev.verify.dirsMissing || []).length === BASE_DIRS_DEEP
+      && ev.verify.dirsMissingCount === BASE_DIRS_DEEP
 
     /* CLAUSE 3, FIRST HALF: what the base reads as BEFORE anything is written in the copy. ----- */
     const baseBefore = await statOf(k, BASE_EDIT, BASE_SOURCE)
@@ -584,7 +597,7 @@ async function bootTwo (dest, editSize) {
     ev.restIntact = homeStat.exit === 0 && homeStat.count === 1
       && (Object.values(homeStat.rows)[0] || {}).type === 'directory'
       && ev.verify.compared === 0 && ev.verify.files === BASE_FILES
-      && (ev.verify.dirsMissing || []).length === BASE_DIRS_DEEP
+      && ev.verify.dirsMissingCount === BASE_DIRS_DEEP
 
     /* A SECOND COPY MUST REFUSE, AND MUST HAVE WRITTEN NOTHING WHEN IT DOES.
      * `bench/m19a-seed/program.mjs` opens `O_WRONLY|O_CREAT|O_EXCL` deliberately: an

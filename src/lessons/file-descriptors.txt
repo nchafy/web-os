@@ -1,0 +1,35 @@
+subject:	file descriptors
+verdict:	live
+honesty:	instrumented
+calls:	open,close,read,write,pread,pwrite,seek,fstat,ftruncate,dup,dup2
+reads:	/proc/<pid>/fd
+constraints:	22,24,15
+ostep:	ch.39 Files and Directories
+try:	ls /proc/$$/fd && cat /proc/$$/fd/1
+check:	scripts/check.py --only m32
+
+A process never holds a path. It calls open once, the kernel resolves the path to an inode, and the
+process gets back a small integer. Every read and write after that names the integer. The integer
+is an index into a per-process table whose entries the kernel owns.
+
+That indirection buys three things. The kernel can revoke an entry without the process noticing a
+dangling pointer. Two descriptors can share one open file with its own position, which is what dup
+and dup2 do and what makes shell redirection expressible. And a path that is renamed under an open
+descriptor does not break it, because the descriptor names the inode and not the name.
+
+The split matters for cost here. Resolving a path costs about 85 us per component because each
+component is a getDirectoryHandle, and opening the underlying storage costs 495 us — a hundred
+times a syscall. So open is rare and fd I/O is common, by design: the expensive work happens once.
+The fd column in the stream above is the ARG of an open's exit, and /proc/<pid>/fd lists what the
+process is holding right now.
+
+on real hardware:
+Linux does exactly this, and the names are the same. A descriptor indexes a struct files_struct;
+the entry points at a struct file with its own f_pos; several struct files may point at one inode.
+/proc/<pid>/fd on Linux is a directory of symlinks to the paths the inodes currently have, which is
+a convenience this system cannot offer — an fd on a pipe or a window has no path to point at, so
+the entries here are lines of facts instead.
+
+The one real difference is that a Linux process can exhaust the descriptor table and get EMFILE,
+and the limit is a tunable. Here the table is bounded too, and a leak shows up as a growing FD
+count in the task manager long before anything refuses.

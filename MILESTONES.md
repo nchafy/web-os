@@ -57,6 +57,7 @@ Counts of checks, controls and expectations are NOT written here — they go sta
 | M25 | The desktop IS a folder, visualized | — | — | **done** — the arithmetic landed AND the deletion did; from the owner's question *"shouldnt the desktop be essentialyl jsut another folder that is visualized?"*. 33 expectations over 3 driven proofs in an 8.57 s run, all green, **3 driven gestures asserted to an EXACT count**, 3 controls each moving its own named subset (7/26, 10/23, 1/32), 37 clauses under node for the arranged grid and **a two-grid survey taken BEFORE any source file was touched** that found the copies had diverged on FOUR axes nobody could see from either file — fill order (the desktop fills DOWN a column, which is `FLOW_COLUMNS`' order and not any icon view's), pitch (86×88 pad 8 against medium's 98×86 pad 6, and `cellHOf` cannot reach the 82 it needs), what a point map OWES (the quantizer answered 19,947 of 19,947 points; the hit test refused 4,061 of them, **by design, so that pair is not a duplication**), and overflow (item 128 at x = 1384 inside an `overflow: hidden` view, off screen and unclickable, where a folder scrolls it). The grid's one definition is now `FILES_METRICS`, with an ARRANGED mode **keyed by NAME and holding a CELL** — two requirements, not one (constraint 322). **THE PAGE-SIDE `IconView` IS DELETED FROM `src/wm/`**, and the three greps this row used to fail on now read the other way: `grep -rl iconview src/` names NOTHING, `grep -ci wrole_desktop src/bin/files.mjs` → 7, `grep -c setRole` → 2. `git show 21ccf39:bench/m25-grid/iconview.mjs` is 697 lines of FROZEN EVIDENCE imported by two bench probes and by nothing under `src/` — a survey whose subject is deleted cannot be re-run, which is `bench/m21-bin/sidecar.mjs`'s precedent. **The winhost half is DONE**: `#surface` now retires `entry.icons` and `#role` leaves a live surface alone, measured end to end in `bench/m25-role/` (25 of 26), where the pre-edit tree showed `renderers=2` one way round and a destroyed canvas the kernel still reported a surface for the other — so it was two edits and not the either/or §What is owed offered, and `files` must SURFACE FIRST because only that order ever receives a client box. The Firefox gate is **3 of 7 with FOUR `KNOWN_RED`, each carrying the address of what owes it**. Constraints **320**–**323**, **D43**, and D39 narrowed a fifth time with its taskbar half untouched; no syscall added, so `NSYS` stays **63** |
 | — | Icons and fonts, redrawn | 4 | 0.25 | ✅ done — 11 icons as vectors with a coverage self-test, **now CALLED at module load**; the font stack is M11's, referenced and never served. **The new surfaces' CONTRAST is structural, not sampled** — see M14 §What is not done |
 | | **Option A total** | **77.5** | **13.5** | **the window half is complete and so is the file manager's plan — M15a through M23 are all ✅. WHAT REMAINS IS NAMED AND NOT A REMAINDER: `docs/PRD-SHELL.md` R29's navigation pane and splitter, R30's column resize / auto-fit / persisted widths, R32's live update (which needs A13 or a directory-fd `poll` that parks), and the Bin's Empty verb (R15). Est/Actual above are the columns as the schedule was written and are NOT re-derived here** |
+| M32 | `xray`: the teaching, traceability and observability arm, as a PROCESS | — | 1 | **done** — 39 expectations over 4 proofs in a real browser, all green, 2 controls each moving its own named subset (2 / 37, 1 / 38), 32 clauses under plain node against the REAL `TraceRing` and `renderTrace`, and 6 gesture clauses with real keys. **A PROGRAM AND NOT A PAGE, which is `docs/LEARNING-MODE.md` §1's own argument taken one step further**: that file claims these views PROVE the boundary because each is an ordinary userland process using the same syscalls as any app — and then specifies 35 web pages, which cannot be evidence for it, because a page is not a process. `xray` reads `/dev/trace` and `/proc` with `open`/`read`/`close` and holds no privilege. **FOUR MEASUREMENTS CHANGED THE DESIGN BEFORE A LINE OF IT WAS WRITTEN** (`bench/m32-xray/probe.mjs`): the view is a WINDOW of 256 records out of 524,288 (0.049%); the rendered row omits `callid`, so the join is `(pid, nr)` and the limit is DECLARED; an orphan exit gets NO duration and the naive reading invents **0.0 µs**, which reads as an instantaneous call; and there are TWO losses — the ring's `dropped` and the reader's own gap, which `dropped` cannot see — so both are drawn, always. **THE LESSONS ARE FILES AND THE SYSCALL MAP IS DERIVED FROM THEM**: 12 files under `/usr/lessons`, claiming all **65** syscalls each exactly once, with `verdict:` (about the system) and `honesty:` (about the view) as two separate axes — and the two `absent` lessons are the most valuable in the corpus. **THE OBSERVER IS IN ITS OWN WINDOW**, measured at 93 of 130 calls, and `f` hides them without giving the window back. It also found and fixed a latent defect in `check_m19a`: a count read off a list `bench/m19a-seed/program.mjs` truncates at 8 |
 | D0 | RV32I interpreter + one real binary | 6 | | ⬜ D |
 | D1 | Sv32 MMU: page tables, TLB, faults | 3 | | ⬜ D |
 | D2 | Traps, timer, real preemption | 2 | | ⬜ D |
@@ -3658,6 +3659,216 @@ reader-reachable, and no check made it. Two clauses now do, and
 `bench/m28-upload/probe.mjs --control broken-counter` is the same world under node with the subset
 declared per clause. The same measurement found `stats.refusedLongName` DEAD, recorded in 351 rather
 than asserted.
+
+---
+
+## M32 — `xray`: THE TEACHING ARM IS A PROCESS · done · 1 day
+
+From the owner's ask: *"implement the teaching/traceability/observability arm of web-os. make sure
+it is something that is accessible by the operating system itself. in my eyes it should be an
+xray."*
+
+**The one-line answer to "why a program and not the 35 pages option D specifies".**
+`docs/LEARNING-MODE.md` §1 makes a strong claim for these views — *"The views prove the boundary.
+Every view is an ordinary userland process using the same syscalls as any app. If the debugger needs
+a privilege it cannot express as a normal syscall, the boundary is fiction."* — and then specifies
+**web pages**, which cannot be evidence for it. A page is not a process: it runs in the window agent
+beside the kernel's Worker and can be handed any structure the host chooses. So the arm is
+`/usr/bin/xray`, reading `/dev/trace` and `/proc` with `open`, `read` and `close` — what `cat` does
+— and PROOF 4 below is that sentence as six clauses. **This is §1's own argument carried one step
+further, not a departure from it**; §7's page template is rendered *inside* the OS instead of in a
+browser tab, field for field.
+
+### The probe ran first, and four of its findings changed the design
+
+`bench/m32-xray/probe.mjs`, against the REAL `TraceRing` and the REAL `renderTrace` under plain
+node. Every one of these is a way a trace viewer draws a clean picture of a wrong reading:
+
+1. **THE VIEW IS A WINDOW, NOT A LOG.** `/dev/trace` renders the newest `TRACE_RENDER_LIMIT` = 256
+   records of a 524,288-record ring — **0.049%**. The census says so on screen, always.
+2. **THE RENDERED ROW OMITS `callid`.** The 32-byte record carries `TR_CALLID`; `renderTrace` does
+   not print it. So the join is by `(pid, nr)` over open calls — correct for every overlap this
+   kernel can produce, since a process is parked in the one call it issued — and the limit is
+   **declared** in the program rather than hidden.
+3. **AN ORPHAN EXIT GETS NO DURATION, AND THE NAIVE READING INVENTS `0.0 µs`.** The orphan is the
+   oldest row a wrapped window has, so dating it from the window's start is its own stamp minus
+   itself. A `0.0 µs` cell reads as a call that returned instantly; a withheld figure reads as one
+   the window cannot account for. **The probe's own clause asserted a POSITIVE invented duration and
+   was falsified by its first run** — which is how the zero was found.
+4. **TWO LOSSES, AND `dropped` SEES ONLY ONE.** The ring's `dropped` counts records it overwrote. A
+   reader sampling slower than its window is wide loses records the ring never dropped: measured,
+   **256 missed while `dropped` read 0**. `seq` closes it. Both are drawn.
+
+**A fifth figure was measured and deliberately NOT spent.** 740 worst-case rows fit `MAX_INLINE`, so
+256 is **34.6%** of what one reply can carry — a free 2.9× more trace. It is not taken here:
+`TRACE_RENDER_LIMIT` is a shared constant two of M3's proofs read, and spending it inside a
+milestone whose own proofs are new would let an M3 regression arrive attributed to M32. **Owed, with
+its number.**
+
+### And the browser corrected the arithmetic
+
+`windowCalls <= 128` was red at **130** on a real desktop. 128 is the number of *complete* calls 256
+records hold; the window's **edge splits pairs**, so an orphan exit and an in-flight enter are each
+one row from one record. A window of N records carries between N/2 and N rows — measured: 256
+records, 130 rows, 3 enters lost, 3 in flight. The program's header, `/usr/doc/xray.txt`, the lesson
+and the probe all carry the correction.
+
+### The lessons are files, and the syscall map is derived from them
+
+`/usr/lessons/<subject>.txt` (`std.LESSON_DIR`), one per subject, each naming the calls it covers in
+a `calls:` field — **so the program holds no syscall table at all** and a subject cannot come to
+disagree with the calls it claims. freedesktop's own rule for a menu, where the listing is built
+from files on disk. The audit: **12 lessons claim all 65 syscalls the ABI names, each exactly once**,
+so no row the stream can draw is unexplained.
+
+**TWO AXES, AND COLLAPSING THEM IS THE DEFECT.** `verdict:` is about THE SYSTEM — `live`,
+`partial`, `inverted`, `absent` (§7) — and `honesty:` about THE VIEW — `instrumented`, `emulated`,
+`simulated` (§2). Both are drawn, so a view cannot present a model as a reading or a gap as a
+feature. **The two `absent` lessons are the most valuable in the corpus**: a teaching tool that
+documents only what it has is a brochure, and `scheduling` and `virtual-memory` are where this
+system's honesty lives. `no-fork` is the `inverted` one.
+
+**`absent` DOES NOT MEAN "CLAIMS NO SYSCALL", and the probe falsified that clause too.**
+`scheduling` is absent as a mechanism and still claims `sched_yield` and `clock_nanosleep`, because
+those calls exist — and that pairing is the best row in the corpus: a reader who selects a real
+`sched_yield` and is told the scheduler it belongs to is absent has learnt something no
+pin-only page could tell them. What justifies the `[`/`]` pin is narrower: two lessons claim no call
+at all and are unreachable from the stream without it.
+
+### The observer is in its own window
+
+Reading the trace costs syscalls and those syscalls land in the ring being read. Measured on the
+proof page: **93 of 130 calls in the window were the observer's own (72%)**; on the live desktop,
+55 of 131 (42%). `f` hides them and **does not give the window back**, because the filter runs in
+the program after the ring was written. That is the lesson, not a shortcoming — and it is also the
+one clause a page-side view could never satisfy, since a page's reads are not syscalls and would
+appear in no ring.
+
+**Proof.** `scripts/check.py --only m32` — **39 expectations over 4 proofs in 3.1 s, all green**.
+`--prove-failure` inverts all 39 and every one fires. It asks for **no driven gesture**
+(`www/m19a.html`'s shape): every clause is about what the program read and what the renderer drew on
+its own. **Two phases**, because an account arrives on a process's DEATH and `reapPid` takes its
+window with it (`www/m23.html`'s measured shape) — phase 1 runs `xray -c 1200` to completion and
+reads its result row, phase 2 leaves one running and reads `Surface.runs`, the renderer's own record
+of what it put on the canvas.
+
+`node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-xray/probe.mjs` — **32 clauses**,
+the arithmetic and the corpus audit, no browser.
+`python3 bench/m32-xray/drive.py --gestures` — **6 clauses with real keys** on a live window: a
+press selects, `]` and `[` step the corpus, `f` flips the program's own legend.
+
+**THE SECOND ENGINE, AND IT IS THE PAGE'S OWN CLAUSES RATHER THAN A SECOND OPINION.**
+`python3 bench/m32-xray/firefox-xray.py` — **33 of 33 in Firefox 156 at dpr 1**, with the bare URL
+reaching `live`, and `--prove-failure` moving exactly the two census clauses there too. The ratio is
+the point: Chrome drives this suite at **dpr 2** and Firefox defaults to **1**, which is precisely
+the shape that cost M11 a blur band placed at a constant offset and M12 an assertion on a dpr-2
+window count. The census line comes back byte-identical, and the PROOF 1 clauses read
+`Surface.runs`, so a text op that drew differently here would have turned them. The bare URL half is
+`www/m17.html`'s lesson: that page threw before it rendered in BOTH engines while every `?proofs=1`
+run stayed green (constraint 301).
+
+**Negative controls.** Each moves exactly its declared subset:
+- `--negative no-census` — **2 of 39**. D7's own control, in its words: *"the dropped-record counter
+  must become non-zero AND BE DISPLAYED — a trace view that silently drops records shows a clean
+  picture of a broken system."* The drawn census visibly loses `ring dropped 0 · I missed 0` and
+  **everything else holds**: the trace is still read, paired and drawn.
+- `--negative naive-pairing` — **1 of 39**, the narrowest in this check. Scored on `orphansDated`
+  and not `orphanExits`, which is why there are two counters: an orphan EXISTS in both worlds and
+  only one of them dates it.
+- `--negative no-isolation` — UNMEASURABLE as declared, with gate N3 reading the page's own
+  refusal. The arithmetic survives it: the node probe needs no isolation.
+
+### What the critic found, and the one finding that is bigger than this milestone
+
+A `/code-review high` pass over the diff returned **12 findings; 11 were real and are fixed, and the
+first one is a defect in code this milestone does not own.**
+
+**`DLT_ELLIPSIS` AND `maxWidth` ARE DECLARED IN THE ABI AND THE RENDERER NEVER READS THEM.**
+`src/abi.mjs` says of a `DL_TEXT` run that "a5 IS READ ONLY UNDER `DLT_ELLIPSIS`, where it is the
+run's maximum width in surface px". `src/wm/surface.mjs`'s text path is a bare
+`fillText(got.text, op.a0, op.a1)` and nothing there touches `op.a5` for a text op at all — so
+**every `maxWidth` in every program bounds nothing.** `src/bin/files.mjs` passes the flag at nine
+sites and its own comment calls it "the ABI's answer to 'this run may be wider than the room it
+has'"; `src/bin/editor.mjs` and `src/bin/imgview.mjs` pass it too. **Explorer's columns overflow
+today**, and a reader with a long filename sees it. That is not this slice's to fix — it is a
+renderer change under every drawing check in the suite — and it is recorded here with its address
+rather than left in a review transcript. `xray` clips its own strings (`clipTo`) so it is correct
+either way, and if the renderer learns the flag nothing in this window moves.
+
+**The overlap it caused here, measured:** at dpr 2 the verdict run `live here · instrumented view`
+occupied x=[479,828] and the citations run x=[485,1280] — **the same baseline, on top of each other,
+for eleven of the twelve lessons** — and the key line ran 20 px past the surface edge, cutting its
+own trailing path. The citations have their own line now and every run is clipped by the program.
+
+**AND THE FIX FOR IT BECAME A CHECK, which found a second defect the suite had passed over by
+luck.** `bench/m32-xray/drive.py`'s layout pass reads every run out of `Surface.runs` and asks
+whether any two share a baseline and overlap, or leave the surface. It immediately caught
+`2340 (enter lost)` — 17 characters in a `RESULT` column priced for 16.5 — running into the
+right-anchored `us` column. **Intermittent by construction**: only an orphan exit produces a result
+cell that long, so the first clean run had already passed over it. The grid is repriced
+(`RESULT` moved from `fromRight: 110` to `188`) and every cell and header carries a `max` in
+characters.
+
+`--control overlap` is that pass's negative control, as served bytes: it puts the citations back on
+the verdict's baseline and **moves exactly one clause while all 33 proof clauses stay green**, which
+is the whole argument for the pass existing — the account is right about every figure while the
+pixels sit on each other.
+
+**The other ten, each fixed:** the lesson pane re-wrapped the corpus's own hard line breaks into
+alternating 91-and-7-character lines (a paragraph is a BLANK line now, not every `\n` — 27 readable
+lines where there were 43); `/usr/doc/xray.txt` pointed readers at `/usr/doc/lessons/`, which is
+ENOENT; the anatomy pane could not parse `/proc/mounts`, which is tab-separated with no colon, so
+two lessons drew a bare path with `anatomyFields: 0` beside `anatomyOk: 1`; `--prove-failure`
+returned 0 even when the base run was red, and that command is m32's registered `control_address`;
+the `naive` control's UNMEASURABLE escape fired on ANY page note, including `stageDesktop`'s own
+`home:` and `seed:` ones; `www/m19a.html` carried two JSDoc blocks on one constant with the first
+one's numbers stale; `lessonPathFor` was a dead export claiming to be the one place a path is
+spelled (the program routes through it now); **`selectedSeq = 0` was both the "nothing selected"
+sentinel and a real record number** — `TR_SEQ` counts from zero, so a reader on a bare kernel could
+select record 0 and have the selection yanked a second later (`NO_SELECTION = -1` now);
+`bench/m31-fhs/probe.py`'s own prose counted 35 programs and 3 help files; and `WPTR_UP` was
+imported and unused.
+
+**One finding is recorded and NOT fixed, because it is latent and not mine.** `check_landing`'s
+doc-`cat` loop now reads 339 lines into a terminal whose scrollback is capped at 400
+(`src/wm/terminal.mjs` `MAX_LINES`), and `_m15_type` slices the screen by CHARACTER OFFSET — so once
+trimming starts it reads the wrong window and reports a readable doc as unreadable. `src/doc/xray.txt`
+contributed the last 118 lines. A fifth doc file crosses it. It does not fire today.
+
+### What this change found in code it did not own
+
+- **A latent silent-pass in `check_m19a`.** Its clause read `verify.dirsMissing.length` as a COUNT,
+  and `bench/m19a-seed/program.mjs` truncates that list at **8** for diagnostics. With seven base
+  directories the two agreed; `/usr/lessons` made eight — exactly the cap — and a ninth would have
+  left the figure at 8 and the clause passing against whatever `BASE_DIRS_DEEP` said. The program
+  publishes `dirsMissingCount` now and the clause reads that.
+- **`/usr/doc` has a checked contract and the corpus broke it.** `scripts/check.py` walks EVERY
+  `doc/` row, requires a `KEYS` block, derives a program name from the filename and pairs the set
+  against programs calling `docPathFor`. Twelve lessons under `doc/` made that clause Unmeasurable.
+  `USR_ENTRIES`' own rule already prescribed the fix: a new subject is a top-level directory.
+- **`MONO_ADVANCE_PER_PX` was a second copy waiting to happen.** `xray` wraps prose to a pixel
+  width and became its second reader, so it moved to `src/abi.mjs` — the only module two programs
+  may both import — with `FILES_METRICS` re-exporting it.
+- **A result row's `win` and `fd` are not a program's to name**, and a process spawned with no fd
+  map gets **fd 0** for its window. A clause reading `fd > 0` was red on a healthy program.
+
+**What is owed.**
+- The render limit: 256 against the 740 that fit, measured and unspent (above).
+- **`taskmgr` and `xray` now hold a third and fourth copy of `UNKNOWN_CELL`**, and `CLAUDE.md`
+  §Known second copies carries why the move to `src/libos/std.mjs` is blocked.
+- The corpus covers the 65 syscalls and **not** `docs/LEARNING-MODE.md` §8's 35 subjects. Twelve
+  lessons is where the syscall table ran out, not where the teaching did.
+- A desktop ICON. `xray` is reachable from the Start menu (asserted with a real click by
+  `check_landing`, whose launchable set is DERIVED from `OPENS_OWN_WINDOW`), from a prompt, and the
+  lessons are files `cat` and the file manager open — so "accessible by the operating system
+  itself" is met three ways. A `.desktop` launcher in `/etc/skel` is deliberately NOT added: the
+  copy is once-only and gated on `mkdir`, so it would reach fresh volumes only, and it moves
+  `_landing_shortcuts`' expectations and the first-run desktop. A decision, not an oversight.
+- **A FIREFOX GATE EXISTS AND IS GREEN** (above), so the five-milestone class is covered — but it
+  drives the PROOF page and the bare URL and NOT the gestures. `]`/`[`, the wheel's two panes and
+  `f` are Chrome-only, and `scripts/bidi.py` can drive all three (`press`, `wheel`, `held`).
+- `--naive-pairing`'s world needs a WRAPPED window; on a quiet page the clause cannot turn, and the
+  deterministic world is the node probe's. The page records a note when that happens.
 
 ---
 

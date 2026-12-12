@@ -1,0 +1,42 @@
+subject:	tracing, and what observing costs
+verdict:	partial
+honesty:	instrumented
+reads:	/proc/<pid>/status
+constraints:	72
+ostep:	—
+try:	cat /dev/trace | head -8
+check:	node bench/m32-xray/probe.mjs
+
+Instrumentation is not free and is not neutral. This window is the clearest place in the system to
+see both, because the thing it reads is the thing it perturbs.
+
+The ring is always on. The kernel writes two records per syscall — one on entry, one on exit — into
+a fixed 16 MiB ring of 32-byte records, which is 524,288 of them. It costs about 4 ns per record,
+measured, against a 14 us syscall: 0.06% at two records a call, which is why it can be always on
+rather than a mode you switch into. The ring reads no clock; the dispatcher passes the timestamp
+in, because a Date.now() among those nine stores cost 52.8 ns more than all of them together.
+
+But reading it is a WINDOW, not a log. /dev/trace renders the newest 256 records — about 128
+complete calls, and more rows than that when the window's edge splits a pair — which is 0.049% of
+the ring. The census at the top of this window says so, always, and it reports
+TWO different losses because they are two different claims: `ring dropped` is records the ring
+overwrote, and `I missed` is records that went by between two of this program's reads. The ring can
+drop nothing while this reader has a hole in its picture, so a view that published only the first
+would be lying by omission.
+
+And the observer is in its own window. Reading the trace costs syscalls, and those syscalls land in
+the ring being read — about six a refresh, which the census reports as `mine`. Pressing `f` hides
+them and does NOT give the window back: the filter runs here, after the ring was written. That is
+the lesson, not a shortcoming.
+
+on real hardware:
+This is ftrace and perf, and the costs are the same shape. A ring buffer per CPU, records written
+with a timestamp from a cheap clock source, and a reader that can fall behind — perf reports LOST
+events and ftrace an overrun count for exactly the reason the census here reports two numbers. A
+reader that ignored them would show a clean picture of a broken measurement, which is this
+milestone's own negative control.
+
+strace is the other relative, and it is far more invasive than this: it uses ptrace, so every
+traced syscall stops the process twice and round-trips through the tracer. Programs run an order of
+magnitude slower under strace. An always-on ring at 0.06% is the modern answer to that cost, and it
+is why ftrace exists alongside ptrace rather than replacing it.

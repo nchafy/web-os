@@ -406,6 +406,34 @@ export function docPathFor(name) {
 }
 
 /**
+ * WHERE THE TEACHING CORPUS IS — one file per subject, read by `src/bin/xray.mjs` (M32).
+ *
+ * **A TOP-LEVEL DIRECTORY AND NOT A ROW UNDER `doc/`, AND THE REASON IS A CHECKED CONTRACT RATHER
+ * THAN TASTE.** `/usr/doc` means "one program's help file, named after the program, carrying a
+ * `KEYS` block": `scripts/check.py`'s doc clause walks EVERY `doc/` row in the manifest, requires
+ * each to carry that block, derives a program name from the filename and pairs the set against the
+ * programs whose source calls `docPathFor`. A lesson is none of those things, so mounting the
+ * corpus under `doc/` made that clause Unmeasurable — measured, on the first run after the rows
+ * were added. `USR_ENTRIES`' own rule already prescribes the answer: a new subject is a top-level
+ * directory, which is what `doc/` and `icons/` each are.
+ *
+ * `DOC_EXT` IS REUSED AND NOT RESPELLED, because the consequence is the same one it was chosen for:
+ * a `.txt` lesson opens in `editor` on a double-click (`openerForPath`) and `cat`s at a prompt, so
+ * the corpus is reachable without `xray` at all. Read-only like the rest of the base, so an
+ * editor's save is refused EROFS rather than quietly rewriting a lesson.
+ */
+export const LESSON_DIR = "/usr/lessons";
+
+/** Where `subject`'s lesson is. The ONE place a program spells a path under `LESSON_DIR`, and the
+ *  partner of `docPathFor`. The leaf is the file's own stem and NOT the `subject:` field inside it
+ *  — that field is prose ("the syscall boundary") and this is a filename. */
+export function lessonPathFor(stem) {
+  return `${LESSON_DIR}/${stem}${DOC_EXT}`;
+}
+
+/**
+ * WHAT MARKS A FILE AS A SHORTCUT, and how much of one may be read.
+ *
  * THE SUFFIX IS THE ONLY MARK. A desktop entry has no magic number and nothing in a `dirent`
  * carries its type, so `.desktop` is the whole test — which is why it is a constant and not a
  * literal in each reader: `src/bin/desktop.mjs` tests it twice (its desktop folder and its

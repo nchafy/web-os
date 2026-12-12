@@ -105,6 +105,25 @@ export const PROGRAMS = Object.freeze({
      * complaint and not a silent ten minutes. */
     argv: (ms) => ["taskmgr", "-c", String(ms)],
   },
+  /**
+   * THE SYSCALL STREAM, THE STRUCTURE EACH CALL TOUCHED, AND THE LESSON (M32).
+   *
+   * NOT IN THE LANDING PAGE'S STAGED LIST, and that is deliberate rather than an omission. The
+   * default is `programs = ["term"]` and a third window on a first-run desktop would sit on the
+   * icon column it is there to show (constraint 289's lesson, which `term`'s own `box` already
+   * answers for one window). It is reachable from the Start menu — the menu is a listing of
+   * `/usr/bin` and `OPENS_OWN_WINDOW` in `src/bin/desktop.mjs` now names it, so it spawns as its
+   * own window rather than inside a terminal — and from a prompt. The row is HERE so a page or a
+   * bench can stage it by name, and so the ceiling rule below covers it when one does.
+   *
+   * THE CEILING, for `taskmgr`'s reason and against `xray`'s own default of 600000: its flag is
+   * `-c` and it REFUSES a bad value, so a mistyped ceiling is a usage complaint and not a silent
+   * ten minutes.
+   */
+  xray: {
+    url: "/src/bin/xray.mjs",
+    argv: (ms) => ["xray", "-c", String(ms)],
+  },
   winopen: {
     url: "/src/bin/winopen.mjs",
     argv: (ms, n = 1) => ["winopen", "-n", String(n), "-c", String(ms)],
@@ -141,7 +160,14 @@ export const DESKTOP_HELP = Object.freeze([
    * reader what it can do, and it is the only channel a second engine has. */
   "  no drag? run `INDEX.host.pickHostFiles()` in the console for a file dialog — the same path,",
   "  aimed at the desktop. A clickable button for it is still owed",
-  "  type `files /usr`, `taskmgr` or `paint` at the prompt for more to open",
+  /* M32's LINE. The trace view is the one window that explains the rest of the system, so the help
+   * names what it is FOR rather than what it is called — and it names the keys that reach the
+   * lessons no syscall can select, because those are the pages that say what this OS does not
+   * have. */
+  "  run `xray` to watch the syscalls the desktop is making right now, select one, and read the",
+  "  principle it is an instance of — `]` and `[` step the lessons, including the ones about what",
+  "  this system does NOT have (no scheduler, no virtual memory, no fork)",
+  "  type `files /usr`, `taskmgr`, `xray` or `paint` at the prompt for more to open",
 ]);
 
 /**

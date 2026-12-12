@@ -1,0 +1,36 @@
+subject:	scheduling and preemption
+verdict:	absent
+honesty:	instrumented
+calls:	clock_nanosleep,sched_yield
+reads:	/proc/<pid>/status
+constraints:	16,18
+ostep:	ch.7-ch.9 Scheduling
+try:	taskmgr
+check:	scripts/check.py --only m32
+
+There is no scheduler here, and this page is the essay on what that costs rather than a view of a
+mechanism. A process is a Worker. The browser decides when it runs, with a policy this system is
+not told and cannot inspect. Nothing here chooses which process runs next, nothing counts a
+quantum, and nothing can take the CPU away from a process that does not ask.
+
+So the figures a scheduler would give you are all absent. There is no %CPU anywhere in this system
+— the task manager refuses the column and says so — because nothing is told how long a process ran
+for. What the kernel CAN attribute is the time it spent servicing a process's syscalls, which is
+the KRNL% column and is a different quantity: a program spinning in a tight JavaScript loop makes
+no syscalls and accrues none of it while using the machine completely.
+
+The consequence a reader can reproduce: a process that issues no syscalls cannot be interrupted,
+cannot be preempted, and cannot be signalled. Signals are checked at syscall entry. A spinner with
+no calls in it is unkillable until it finishes.
+
+on real hardware:
+A timer interrupt arrives every few milliseconds whatever the running program is doing. It vectors
+through the interrupt table, saves the registers, and the scheduler picks again. That one mechanism
+is what makes preemption, timeslicing, priorities, fairness and a responsive shell possible, and
+every one of them follows from it rather than from policy.
+
+Where you can see it for real: option D's teaching machine (docs/LEARNING-MODE.md, milestones
+D2 and D3) is an RV32I interpreter with mtime/mtimecmp and mtvec, where a quantum is expressed in
+instructions and four scheduler policies are swappable modules. There the proof is that a process
+issuing no syscalls at all is still switched away from, which is the thing this tier cannot do. The
+declarable limit even there: mechanism and policy are faithful, performance is not.

@@ -187,7 +187,7 @@ MOVES: dict[str, set[str]] = {
         "benchIsMountedAndListedOnTheProductUrl",
     },
     "doc-under-share": {
-        "theBaseHoldsSixTopLevelDirectories",
+        "theBaseHoldsSevenTopLevelDirectories",
         "theBaseHoldsADocDirectory",
         "theShareListingIsTheFourKnownNames",
         # The pairing clause goes with them and is not a surprise: it asserts the base STILL HOLDS
@@ -215,7 +215,7 @@ MOVES: dict[str, set[str]] = {
     # `/etc` mounted AND `skel` back in the base, so the `/etc` clauses HOLD — which is what says
     # the home's copy is a consequence of the base's contents and not of the mount.
     "skel-in-usr": {
-        "theBaseHoldsSixTopLevelDirectories",
+        "theBaseHoldsSevenTopLevelDirectories",
         "theBaseHoldsNoSkelDirectory",
     },
     # S2's control, and it is the WORLD THIS SLICE REMOVED served back: `BASE_IN_HOME` names the
@@ -544,11 +544,19 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
         and (out["readings"].get("binEcho") or "").strip() == "m31-bin-link")
     c["theRootHoldsNoOpt"] = "opt" not in root
 
-    # THE BASE. Six top-level directories, two of which the base's own comments record as
-    # departures from a spec's PLACE while keeping its NAME. `skel` was a third and is `/etc/skel`
+    # THE BASE. SEVEN top-level directories, three of which the base's own comments record as
+    # departures from a spec's PLACE while keeping its NAME. `skel` was a fourth and is `/etc/skel`
     # now, which is the spec's place and not merely the spec's name.
-    c["theBaseHoldsSixTopLevelDirectories"] = base == [
-        "bin", "doc", "icons", "include", "lib", "share"]
+    #
+    # `lessons` IS M32'S, and the clause is RENAMED rather than widened: a count in a clause name
+    # that no longer matches the list beside it is the stale-constant defect this repo tracks, and
+    # a reader who saw `Six` pass over seven entries would trust the wrong thing. The corpus is a
+    # top-level directory because `/usr/doc` means "one program's help file with a KEYS block" and
+    # `scripts/check.py` enforces exactly that over every `doc/` row — measured, see
+    # `src/libos/std.mjs`'s `LESSON_DIR`.
+    c["theBaseHoldsSevenTopLevelDirectories"] = base == [
+        "bin", "doc", "icons", "include", "lessons", "lib", "share"]
+    c["theBaseHoldsALessonsDirectory"] = "lessons" in base
     c["theBaseHoldsADocDirectory"] = "doc" in base
     c["theBaseHoldsAnIconsDirectory"] = "icons" in base
     c["theBaseHoldsNoSkelDirectory"] = "skel" not in base
@@ -589,7 +597,7 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
     # S2'S SUBJECT, AND IT IS THREE CLAUSES BECAUSE THE DUPLICATE WAS THREE DIRECTORIES.
     #
     # THIS IS WHAT THE SURVEY FOUND AND WHAT THE SLICE REMOVED. `/usr/bin` and `~/bin` held the same
-    # 35 programs, `~/doc` the same 3 help files, `~/icons` the same 11 PNGs — and nothing read any
+    # 36 programs, `~/doc` the same 4 help files, `~/icons` the same 11 PNGs — and nothing read any
     # of the copies: `std.DOC_DIR` is `/usr/doc`, `std.ICON_ART_DIR` is `/usr/icons`, and
     # `src/bin/sh.mjs`'s `defaultPath` leaves `~/bin` off the search path on purpose.
     #

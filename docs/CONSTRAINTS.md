@@ -3613,6 +3613,88 @@ are quoted only as ratios at equal area — see 266.
     first file still landed` beside it — the positive control that tells a reported refusal from a
     frame that died on file one.
 
+352. **READING `/dev/trace` IS A WINDOW OF 256 RECORDS OUT OF 524,288, AND 256 RECORDS IS 128
+    *COMPLETE* CALLS BUT NOT A BOUND ON ROWS.** `TRACE_RENDER_LIMIT` is 256
+    (`src/kernel/devfs.mjs`) and the ring holds 524,288 (`TRACE_FLOOR_BYTES / TRACE_RECORD_BYTES`),
+    so one read shows **0.049%** of what the ring has. Two records per syscall makes 128 complete
+    calls — but **the window's edge splits pairs**: an exit whose enter was overwritten and an enter
+    whose exit has not happened yet are each one row from one record, so a window of N records
+    carries between N/2 and N rows. Measured on a real desktop through `www/m32.html`: **256
+    records, 130 rows, 3 enters lost, 3 in flight**, which turned a clause written as
+    `windowCalls <= 128` red. The honest bound is `rows <= records`.
+    **AND 256 IS 34.6% OF WHAT ONE REPLY CAN CARRY**: the worst-case rendered row is 88 B (every
+    field at its type's width, the longest syscall name, and a timestamp bounded at a month of
+    uptime), so 740 rows fit `MAX_INLINE`. Raising the limit is a free 2.9×, measured by
+    `bench/m32-xray/probe.mjs` and deliberately unspent — it is a shared constant two of M3's
+    proofs read. `MILESTONES.md` §M32 carries it as owed.
+
+353. **A TRACE READER LOSES RECORDS THE RING NEVER DROPPED, AND `dropped` CANNOT SEE IT.**
+    `TraceRing.dropped` is derived from how far the ring has lapped, so it counts records the RING
+    overwrote. A reader that samples slower than its window is wide loses records the ring still
+    holds — measured in `bench/m32-xray/probe.mjs`: **256 records missed between two reads while
+    `dropped` read 0**. The only thing that closes it is `seq`, which is monotonic and survives the
+    wrap, so the gap is `thisWindow.oldest.seq - (lastSeen.seq + 1)`.
+    **THEY ARE TWO DIFFERENT LOSSES AND A VIEW OWES BOTH.** `src/bin/xray.mjs`' census publishes
+    `ring dropped` and `I missed` as separate figures for that reason, and
+    `scripts/check.py --negative no-census` is the world that publishes neither — which is
+    `MILESTONES.md` §D7's own negative control: *"a trace view that silently drops records shows a
+    clean picture of a broken system."*
+
+354. **`renderTrace` OMITS `callid`, SO A READER OF THE TEXT JOINS AN EXIT TO AN ENTER BY
+    `(pid, nr)` — AND AN ORPHAN EXIT MUST BE GIVEN NO DURATION, BECAUSE THE NAIVE READING INVENTS
+    ZERO.** The 32-byte record carries `TR_CALLID` (`src/kernel/trace.mjs`) and the rendered row
+    does not print it, so two concurrent calls of the same pid and syscall cannot be told apart from
+    outside. The join is correct for every overlap this kernel can produce — a process is parked in
+    the one call it issued — and that assumption is DECLARED in `src/bin/xray.mjs` rather than
+    hidden, because a second kernel-side issuer would break it silently.
+    **THE ORPHAN IS THE MEASURED HALF.** A window's oldest rows can be exits whose enters were
+    overwritten. Dating one from the window's own start stamp gives **`0.0 µs`** — the orphan IS the
+    window's oldest row, so the subtraction is its own stamp minus itself — and a `0.0 µs` cell
+    reads as a call that returned instantly, where a withheld figure reads as one the window cannot
+    account for. `bench/m32-xray/probe.mjs` asserted a POSITIVE invented duration first and was
+    falsified by its own run; `--negative naive-pairing` is that world, scored on `orphansDated`
+    rather than `orphanExits` because an orphan EXISTS in both worlds and only one dates it.
+
+355. **`DLT_ELLIPSIS` AND A TEXT RUN'S `a5` ARE SPECIFIED BY THE ABI AND NOT IMPLEMENTED BY THE
+    RENDERER, SO EVERY `maxWidth` IN EVERY PROGRAM BOUNDS NOTHING.** `src/abi.mjs` states of a
+    `DL_TEXT` op that "a5 IS READ ONLY UNDER `DLT_ELLIPSIS`, where it is the run's maximum width in
+    surface px". `src/wm/surface.mjs`'s text path is `this.g.fillText(got.text, op.a0, op.a1)` and
+    nothing in that file reads `op.a5` for a text op — `grep -n a5 src/wm/surface.mjs` answers only
+    the two `lineWidth` reads for the stroke ops.
+    **FOUR PROGRAMS PASS THE FLAG AND BELIEVE IT**, so the defect is live and visible:
+    `src/bin/files.mjs` at nine sites, including a Details column whose own comment calls the flag
+    "the ABI's answer to 'this run may be wider than the room it has'", plus
+    `src/bin/editor.mjs` and `src/bin/imgview.mjs`. A long filename overruns its column, its
+    neighbour and the surface edge in silence.
+    **MEASURED on `www/m32.html` at dpr 2** before the program clipped its own strings: two runs
+    the flag was supposed to keep apart sat on one baseline at x=[479,828] and x=[485,1280] for
+    eleven of twelve lessons, and a key line ran 20 px past a 1296 px surface. The only check in
+    this repository that can see the class is `bench/m32-xray/drive.py`'s layout pass, which reads
+    `Surface.runs` — the renderer's own record — and asks whether two runs share a baseline and
+    overlap; an account cannot, because the figures are all correct while the pixels are on each
+    other. `src/bin/xray.mjs`' `clipTo` is the per-program answer until the renderer learns the
+    flag, at which point it clips to the same width and nothing moves.
+
+356. **A RESULT ROW HAS SEVEN FIELD NAMES THE KERNEL OWNS, AND A PROGRAM THAT USES ONE GETS THE
+    KERNEL'S VALUE WITH NO ERROR ANYWHERE.** `src/kernel/kernel.mjs` builds a process's result row
+    as `{...m.data, pid, calls, replies, errors, sinkBytes, sinkSum, sinkWrites}` — the spread
+    FIRST and the kernel's own fields LAST, under its own comment: *"THE KERNEL'S OWN FIELDS GO
+    LAST, so a program cannot forge them"*. That is deliberate and correct; what it also means is
+    that an account field of the same name is silently replaced.
+    **MEASURED IN M32**: `src/bin/xray.mjs` published `pid` for the process a reader had drilled
+    INTO and `calls` for the number of enters in its snapshot. Both came back as the kernel's —
+    `pid` read 3 where the program had set 0, and `calls` read a lifetime syscall count where the
+    program meant a window's enter count. **Both are plausible integers standing where the
+    program's answers should be, which is the worst shape a wrong number can take**: a clause over
+    either asserts the kernel's fact while naming the program's. They are `intoPid` and `enters`
+    now.
+    `src/libos/process.mjs` reserves SEVEN MORE the same way — `clock`, `realm`, `abiFingerprint`,
+    `isolated`, `exiting`, `envKeys`, `envKinds` — spread after the program's data for the same
+    reason. **Fourteen names in total, and a program's account MUST avoid all of them.** The
+    earlier `win`/`fd` scare was NOT this: those are the program's own and came back intact
+    (`win` 3, `fd` 0); what made `fd` read oddly is that a process spawned with no fd map gets 0
+    for its first descriptor, which is a different fact and is recorded where it was found.
+
 357. **A MOUNT REFUSED ON ANY ONE FAILED READ, SO ONE TRANSPORT FAILURE ANYWHERE IN THE MANIFEST
     COST THE WHOLE FILESYSTEM.**
     `mountProvider` had no retry: a single `readRange` throw became a `FsError` and the mount was

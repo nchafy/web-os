@@ -264,9 +264,17 @@ function verify(env, dest) {
     const st = env.fs.stat(under(dest, dir));
     if (typeof st === "number") dirsMissing.push({ dir, errno: -st });
   }
+  /* THE COUNTS ARE PUBLISHED BESIDE THE TRUNCATED LISTS, AND THAT IS A FIX RATHER THAN A FIELD.
+   * `wrong` and `dirsMissing` are capped at 8 so a wholly-uncopied base does not return 70 rows
+   * into a result row — a diagnostic cap. But `www/m19a.html` read `dirsMissing.length` AS THE
+   * COUNT, which is a count taken off a truncated list: with seven base directories the two agreed,
+   * and M32's `/usr/lessons` made eight — exactly the cap. A ninth would have left the length at 8
+   * and the clause would have gone on passing against a stale constant with nothing refused
+   * anywhere. The clause reads `dirsMissingCount` now, which cannot be capped. */
   return {
     ok: wrong.length === 0 && dirsMissing.length === 0,
     compared, bytes, files: found.files.length,
+    wrongCount: wrong.length, dirsMissingCount: dirsMissing.length,
     wrong: wrong.slice(0, 8), dirsMissing: dirsMissing.slice(0, 8),
   };
 }

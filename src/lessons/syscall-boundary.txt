@@ -1,0 +1,35 @@
+subject:	the syscall boundary
+verdict:	live
+honesty:	instrumented
+calls:	getpid,getppid,perform,env_get,env_set
+reads:	/proc/<pid>/status
+constraints:	1,3,15,16
+ostep:	ch.6 Direct Execution
+try:	cat /proc/$$/status
+check:	scripts/check.py --only m32
+
+A syscall is the only way a program asks the system for anything. The program cannot touch the
+disk, the screen or another process; it can only ask. That asking has to be a hardware-enforced
+transition, or the boundary is a convention and any program can step over it.
+
+Here the transition is a SharedArrayBuffer and a futex. A process writes its arguments into the
+shared control words, wakes the kernel's Worker, and parks in Atomics.wait until a reply lands.
+It holds no file descriptor, no storage handle and no window — only integers. Every row in the
+stream above crossed that boundary, and the kernel's own service time for each is in its
+/proc/<pid>/status under kernelms.
+
+This is why the kernel is a dedicated Worker and never the main thread: Atomics.wait throws in a
+window agent, and a main-thread kernel inherits every long main-thread task as syscall latency.
+Measured at 14-16 us per call, p99 255 us under sixteen-way contention.
+
+on real hardware:
+On x86-64 a syscall is the `syscall` instruction. It raises the privilege level, jumps through
+MSR_LSTAR into ring 0, and the kernel runs on the same thread that asked. The transition is a
+privilege change; here it is a thread handoff. Both are "stop being me, start being the kernel",
+and both cost a few microseconds for the same reason: the expensive part is not the arithmetic, it
+is the synchronisation.
+
+What a real CPU adds is that the boundary is enforced by the MMU and the privilege ring, so a
+process that tries to read kernel memory faults. Here it is enforced by construction — the process
+has no reference to reach through — which is hardening and not a security boundary. Say so
+wherever it is described.

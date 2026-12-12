@@ -1,0 +1,37 @@
+subject:	a window is a file description
+verdict:	live
+honesty:	instrumented
+calls:	win_create,win_destroy,win_set,win_surface,win_draw,win_raise,win_items,win_menu
+reads:	/proc/<pid>/win
+constraints:	219,226,15
+ostep:	—
+try:	ls /proc/$$/win ; winopen -n 2 ; ls /proc
+check:	scripts/check.py --only m32
+
+A window here is a file description. win_create returns an fd; the window's events are read from it
+with read; closing it destroys the window. That is not an analogy for tidiness — it is what makes a
+window releasable on teardown without the kernel keeping a second table of who owns what. A process
+holds the integer and the kernel holds the window.
+
+The surface is the part worth understanding. A process does not get a drawing context. It sends a
+DISPLAY LIST — a batch of fixed-size records, each a rectangle, a text run, a clip or an image — and
+the kernel validates them and hands them to the one renderer. The first design transferred an
+OffscreenCanvas to the process, and that was measured and reversed: a transferred canvas does not
+arrive at a process that is spinning or parked, only at one awaiting a macrotask, so it cannot be
+the reply to the call that asked for it. A surface given away also cannot be accounted or revoked.
+
+/proc/<pid>/win/<winid> is the whole window as facts, and it is named by window id rather than by fd
+because a window can be held on several fds through dup, and an owner in another process names the
+id and has no fd for it at all. Three units appear there and each is labelled: the frame box in CSS
+px, the surface and client box in device px, and the cell grid in cells.
+
+on real hardware:
+X11 and Wayland both put the window system in userland and reach it over a socket, so a window is a
+connection object rather than a file description — but the socket IS an fd, so the shape is closer
+than it looks. Wayland's protocol is a stream of batched requests over that fd, which is what the
+display list here is.
+
+Where this genuinely differs: a real compositor gives a client a shared buffer and the client draws
+pixels into it with whatever library it likes. That is impossible here for the measured reason
+above, so the drawing vocabulary is the kernel's and a program cannot draw a shape the display list
+has no op for — there is no path op, so a program cannot emit a curve or an SVG.

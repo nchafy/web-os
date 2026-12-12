@@ -1,0 +1,39 @@
+subject:	the clipboard and drag, as kernel objects
+verdict:	live
+honesty:	instrumented
+calls:	dataobj_create,dataobj_set,dataobj_get,dataobj_offer,dataobj_open
+reads:	/proc/dataobj
+constraints:	240,241,242,245
+ostep:	—
+try:	cat /proc/dataobj
+check:	scripts/check.py --only m32
+
+A clipboard is a lifetime problem wearing a user-interface hat. The bytes have to outlive the
+process that produced them — a clipboard whose payload lived in the copying program is empty the
+moment that program exits, and a drag has to survive its source dying halfway through the gesture.
+So the payload is a KERNEL object and the process holds an fd on it, which is the same answer this
+system gives for a window and for the same reason: a process holds only integers, so teardown can
+release everything.
+
+The object is typed and refcounted. One object can offer several formats at once as a bitmask, and
+a target tests the mask rather than guessing from bytes — which is what makes a refusal name the
+format instead of failing silently. read and write on one are EINVAL, deliberately: an untyped read
+of a typed object is exactly the ABI defect this replaced.
+
+A published object is SEALED, and dataobj_set on it answers EPERM. Two processes reading one object
+must not be shown different bytes, so a source cannot rewrite what it put on the clipboard.
+
+/proc/dataobj is the live table: every object with its creator, refcount, size and formats, plus the
+one clipboard slot, the one drag session and any drop nobody has collected. It is NOT under a pid —
+the clipboard outlives its creator, so a file under /proc/<pid> could not name it once that process
+was reaped. The creator is a column instead.
+
+on real hardware:
+X11 selections are the closest relative and they are notoriously the opposite: the selection OWNER
+keeps the data and serves it on request, so the clipboard really does empty when the owning program
+exits — the thing clipboard managers exist to work around. Wayland's data-device protocol moves the
+handoff into the compositor, which is the design here.
+
+The honest limit is that a drop reports an effect for a drop that QUEUED and not one that was
+COLLECTED, so a MOVE's source cannot verify the collection. That is why a move sends the original
+to the Recycle Bin instead of unlinking it: without a bin there is no safe move.

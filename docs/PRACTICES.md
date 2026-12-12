@@ -367,6 +367,39 @@ must be 0. A driver added anywhere else falsifies the pattern, not the rule.
 
 **Added:** 2026-12-11.
 
+
+## P15 — A CLAUSE MUST NOT COMPARE A FIGURE FROM ONE PROCESS AGAINST THE PIXELS OF ANOTHER
+
+A clause that reads a figure out of process A's account and looks for it in process B's drawing MUST
+be rewritten to assert a SHAPE rather than an identity, or to take both readings from one process. A
+cross-process identity comparison is unsound HOWEVER IT COMES OUT — a red is not evidence of a
+defect and a green is not evidence of correctness.
+
+**Why:** `www/m32.html` runs the program under test TWICE, because an account arrives on a process's
+DEATH and `reapPid` takes its window with it (`www/m23.html`'s measured shape): phase 1 runs it to
+completion and reads the result row, phase 2 leaves one running and reads `Surface.runs`. Two
+clauses then compared the two. `theAnatomyPathIsDrawn` asserted that phase 2's canvas contained
+phase 1's `anatomyPath` — `/proc/3/fd` against a window drawing `/proc/4/fd` — and went **red on a
+correct program**. `theSubjectIsDrawn` made the identical mistake and went **green**, because both
+processes happened to select the same subject on a quiet desktop. The green one is the dangerous
+half: it would have gone red the first time the desktop was busy enough for the two windows to
+differ, and the diagnosis would have pointed at the program.
+
+**What to do instead.** Assert the shape the pixels must have — a `/proc/<n>/` path is drawn, a
+verdict word is drawn, the `try it:` line is drawn — or publish the second process's own account and
+compare like with like. The shape clauses are not weaker: they are what a reader can actually see,
+which is the thing a drawing clause is for.
+
+**NOT what it covers.** It is not about reading the drawn output, which is exactly right and is
+`www/deskgrid.mjs`' whole division (what the program SENT against what a reader can SEE). The
+failure is joining two readings whose SUBJECTS are different processes.
+
+**Stale when:** a page can read an account from a LIVE process — a `/proc/<pid>/` row carrying what
+a program would have returned, or a syscall that files a result without exiting — so the figures and
+the pixels can come from one process and the comparison becomes sound.
+
+**Added:** 2026-12-11.
+
 ---
 
 ## Retired

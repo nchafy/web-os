@@ -5,6 +5,43 @@ principle, against the *running* system rather than an animation of one.
 
 Scoped as **option D** in `../PLAN.md`. It follows the spine and must not precede M0.
 
+> ## AMENDMENT — M32 SHIPPED THIS ARM AS A PROCESS, NOT AS PAGES
+>
+> §7 below specifies a **page template** and §9 budgets 14 days for 35 **pages**. The first slice of
+> this arm shipped instead as `/usr/bin/xray`, a program, and the reason is **§1's own second
+> consequence turned on §7**:
+>
+> > "The views prove the boundary. Every view is an ordinary userland process using the same
+> > syscalls as any app. If the debugger needs a privilege it cannot express as a normal syscall,
+> > the boundary is fiction."
+>
+> **A page cannot be evidence for that sentence.** A page runs in the window agent beside the
+> kernel's Worker, holds every window's frame already, and can be handed any structure the host
+> chooses — so a page reading the process table proves nothing about what a *process* may reach.
+> `xray` reads `/dev/trace` and `/proc` with `open`, `read` and `close`, which is what `cat` does,
+> and `check_m32`'s PROOF 4 is that claim as six clauses.
+>
+> **What is kept, exactly.** §2's three honesty categories and §7's six sections are both
+> implemented, field for field, as the fields of a lesson file — and §7's *verdict* line is kept as
+> a **separate axis** from §2's category, because they are different claims: `verdict` is about the
+> system (`live`/`partial`/`inverted`/`absent`) and `honesty` is about the view
+> (`instrumented`/`emulated`/`simulated`). Both are drawn, so a view cannot present a model as a
+> reading or a gap as a feature.
+>
+> **What is NOT kept.** The corpus covers the **65 syscalls** of this ABI across 12 lessons rather
+> than §8's 35 subjects. Twelve is where the syscall table ran out, not where the teaching did —
+> `../MILESTONES.md` §M32 carries that as owed, along with the absence of a Firefox gate.
+>
+> **§9's "`top`, `strace` as real programs — 2 d — into M5" is the line this delivers**, late and
+> larger: `src/bin/taskmgr.mjs` is the `top` half (M15) and `src/bin/xray.mjs` is the `strace` half
+> plus the lessons. The `/dev/trace` ring folded into M3 as §9 prescribed and has been there since.
+>
+> **Three of §3's figures were re-measured against the renderer rather than the ring**, and one of
+> them corrects a claim this document implies. The ring affords tracing at 4 ns/record, as §3 says;
+> what §3 does not say is that *reading* it is a 256-record window out of 524,288 — 0.049% — and
+> that the reader's own calls land in the window it reads (measured: 93 of 130). `bench/m32-xray/`
+> carries both. D7's scrubber is therefore still owed: this is the window, not the scrubber.
+
 ---
 
 ## 1. The thesis

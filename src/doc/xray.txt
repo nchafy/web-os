@@ -1,0 +1,118 @@
+xray — the system, seen through
+
+WHAT THE WINDOW IS
+
+Three regions, top to bottom.
+
+  THE CENSUS       what this view can and cannot see. Never omitted.
+  THE STREAM       one row per syscall, newest at the bottom, scrollable.
+  THE BOTTOM BAND  the structure the selected call touched, then the principle it is an
+                   instance of.
+
+KEYS
+
+  up / down        select a call
+  page up / down   select a page at a time
+  r                re-read the trace now
+  f                hide / show this program's own calls
+  p                show only the selected call's pid; press again to clear
+  a                clear every filter
+  ]  [             step through the lessons, including the ones no call can select
+  \                unpin, so the lesson follows the selection again
+  q                quit
+  wheel            over the stream, scrolls the stream. over the bottom band, scrolls the
+                   lesson. The pointer decides which.
+
+THE COLUMNS
+
+  SEQ      the kernel's own record number. Monotonic, and it survives the ring wrapping, which
+           is why the selection is held as a SEQ and not as a row index: the stream is re-read
+           every second and every index moves.
+  PID      the process that made the call.
+  PROG     its program name, from /proc/<pid>/cmdline. `?` means the process has exited — the
+           trace outlives the process, which is what a trace is for.
+  CALL     the syscall. Amber means the call is still in flight. Dim grey means it is this
+           program's own.
+  ARG      the first argument, as the entry record carried it.
+  RESULT   what it returned. A negative return is an errno and is shown BY NAME, in warm ink.
+           "... in flight" means no exit record yet. "(enter lost)" means the exit is in this
+           window and its entry is not — see THE WINDOW below.
+  us       microseconds between the entry and the exit record. An em dash means the figure was
+           not measured, which is NOT the same as zero.
+
+THE CENSUS, AND WHY IT IS ALWAYS THERE
+
+  N calls in the window      how many calls one read of /dev/trace showed. The device renders the
+                             newest 256 records and a syscall is two of them, so 128 is the number
+                             of COMPLETE calls that fits — but the window's edge splits pairs, so
+                             the row count runs between 128 and 256. The ring holds 524,288.
+  window NNN ms              the wall-clock span those calls cover. On a busy desktop this is a
+                             fraction of a second.
+  M of N calls here are mine this program's own syscalls, as a count and a share. Reading the
+                             trace costs about six calls a refresh and they land in the ring
+                             being read. `f` hides them; it does not give the window back.
+  ring dropped D             records the RING overwrote because it filled.
+  I missed G                 records that went past between two of this program's reads. The
+                             ring dropped nothing in that case — this is a different loss and
+                             that is why there are two numbers.
+  RING UNDERSIZED            the ring was built below its 16 MiB floor. Only a negative control
+                             does that.
+  K enter(s) lost            exits in this window whose entries were overwritten before it began.
+  K in flight                calls with no exit record yet. A parked read is the usual cause.
+
+THE WINDOW IS NOT A LOG
+
+One read shows the newest 256 records — about 128 complete calls — and not the last second, and not
+the whole run. Everything the census reports is about that. A trace that called itself complete
+would be claiming the other 99.95% of the ring.
+
+THE BOTTOM BAND
+
+The first line is the live kernel structure the selected call touched — /proc/<pid>/fd for a
+descriptor call, /proc/<pid>/win for a window call, /proc/mounts for a path call, /proc/dataobj
+for the clipboard. It is re-read every refresh, so it moves while you watch it. An errno there is
+normal rather than a fault: the trace outlives the process, so a call's pid is routinely one
+/proc no longer has.
+
+Below it is the lesson, and it carries TWO verdicts because they are two different claims.
+
+  live / partial / inverted / absent   about THE SYSTEM. Does web-os have this mechanism?
+                                       `inverted` means it has it and it runs the opposite way
+                                       round from a native system.
+  instrumented / emulated / simulated  about THIS VIEW. Is it reading real state, or modelling?
+
+An `absent` lesson claims no syscall, so nothing in the stream can select it — `]` and `[` are
+how you reach those, and they are the three or four pages that say what this system does not
+have and what that costs. They are the most honest pages here.
+
+"try it:" is a real command. The terminal is already on the desktop.
+
+THE LESSONS ARE FILES
+
+  /usr/lessons/*.txt
+
+One file per subject, each naming the syscalls it covers in a `calls:` field — and the map from a
+syscall to its lesson is BUILT FROM THOSE FIELDS at startup, so this program carries no table of
+its own. Adding a lesson is a file plus a row in src/kernel/providerfs.mjs. Read them with `cat`,
+or open them in the file manager; they are ordinary files.
+
+The format is /proc's: `key:<tab>value` lines, a blank line, then prose with an
+`on real hardware:` section. Nothing here needs a parser.
+
+NEGATIVE CONTROLS, which are flags and not modes
+
+  --naive-pairing   an exit whose entry was lost is dated from the window's start instead of
+                    having its figure withheld — which draws it as a 0.0 us call. Measured as
+                    the naive reading's real output in bench/m32-xray/probe.mjs.
+  --no-census       the census stops reporting `ring dropped` and `I missed`. That is D7's own
+                    control: a trace view that silently drops records shows a clean picture of a
+                    broken system.
+
+WHY THIS IS A PROGRAM AND NOT A PAGE
+
+docs/LEARNING-MODE.md argues that these views prove the boundary: every one of them is an
+ordinary userland process using the same syscalls as any application, so if the debugger ever
+needs a privilege it cannot express as a normal syscall, the boundary is fiction. A web page
+reading kernel state proves nothing of the kind, because a page is not a process — it sits in the
+window agent beside the kernel and can be handed anything. This has no privilege at all. It reads
+/dev/trace and /proc with open, read and close, which is what `cat` does.

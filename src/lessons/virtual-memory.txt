@@ -1,0 +1,40 @@
+subject:	virtual memory
+verdict:	absent
+honesty:	instrumented
+constraints:	41
+ostep:	ch.13-ch.23 Virtualization of Memory
+try:	cat /usr/doc/lessons/virtual-memory.txt
+check:	scripts/check.py --only m32
+
+This page claims no syscall, because there is no syscall to claim. There is no address translation
+in this system. A process's memory is a JavaScript heap inside a Worker, isolated by the engine
+rather than by page tables, and no part of the kernel here knows a physical frame from a virtual
+one. mmap does not exist. There is no page fault, no TLB, no copy-on-write and no swap.
+
+What that takes away is eleven chapters of OSTEP, and it is worth being specific rather than
+waving: no translation, so two processes cannot be shown writing the same virtual address and
+reading back different values — the one demonstration that IS virtual memory. No copy-on-write, so
+no cheap fork. No shared mappings, so no two processes over one physical copy. No overcommit, no
+guard pages, so no stack-overflow trap. No ASLR.
+
+The cheap way was tried and it failed. A Proxy-based software MMU — intercepting every read and
+write in JavaScript — was measured at 66x slower than plain access (262 ms against 4 ms for two
+million read-and-writes, checksums matching, bench/feasibility/). That is a negative result that
+SIMPLIFIED the plan: there is no cheap virtual memory, so the only honest route is an interpreter,
+and two options collapsed into one.
+
+One chapter survives intact. Free-space management (OSTEP ch.17) is pure algorithm and needs no
+MMU at all, so a real allocator in-process — first-fit against best-fit, with a live fragmentation
+map — is fully faithful here.
+
+on real hardware:
+Every load and store goes through the MMU. The page tables are a radix tree the hardware walks; the
+TLB caches the walk, and a miss costs about 100 cycles against an L1 hit's 4. A reference to an
+unmapped page traps into the kernel, which either maps something and resumes or kills the process.
+
+Where you can see it for real: option D's teaching machine implements Sv32 — two-level page tables,
+4 KiB pages, a TLB and faults vectoring through the trap mechanism (milestone D1). Its proof is the
+one named above: two processes write the same virtual address and read back different values. Note
+the limit that stays even there — a TLB miss costs about 100 cycles on silicon and "some
+JavaScript" in an interpreter, so cycle charges give the shape of a curve and are labelled
+synthetic. There are no "why is this cache-hostile loop slow" lessons anywhere in this project.

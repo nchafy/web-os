@@ -970,6 +970,18 @@ class Control:
     #: capability is absent" string. ONE fault rendered as THREE MISSING capabilities, pointing a
     #: reader at OPFS and Atomics when neither had been asked (constraint 348).
     WORKER_UNMEASURED = "worker-unmeasured"
+    #: M32's first, and it is D7's own negative control written as a flag: the census stops
+    #: reporting `ring dropped` and `I missed`, which MILESTONES.md §D7 states in as many words —
+    #: "a trace view that silently drops records shows a clean picture of a broken system". It is
+    #: the NARROW world deliberately: the trace is still read, still paired and still drawn, so
+    #: every clause except the two that read those two figures must hold.
+    NO_CENSUS = "no-census"
+    #: M32's second: an exit whose entry was overwritten is dated from the window's own start stamp
+    #: instead of having its figure withheld. The invented duration is **0.0 us**, measured in
+    #: `bench/m32-xray/probe.mjs` — a call that reads as having returned instantly, where a
+    #: withheld figure reads as one the window cannot account for. Scored on `orphansDated`, which
+    #: is 0 in every honest run: `orphanExits` moves in BOTH worlds and so cannot tell them apart.
+    NAIVE_PAIRING = "naive-pairing"
     ONCE = "once"
 
 
@@ -1066,6 +1078,8 @@ CONTROL_RUNS = {
     Control.STAGE_FREED_EARLY: ("stage-freed-early",),
     Control.REFUSAL_COUNTER_UNDECLARED: ("refusal-counter-undeclared",),
     Control.WORKER_UNMEASURED: ("worker-unmeasured",),
+    Control.NO_CENSUS: ("no-census",),
+    Control.NAIVE_PAIRING: ("naive-pairing",),
 }
 
 
@@ -8738,6 +8752,132 @@ _NO_CLAMP_SCROLL_FAILS = (
 #: pointer moved. A reader in this world can drag the bar, watch the document move, and watch the
 #: thumb stay at the top — which is precisely the half the owner was missing, and it is now
 #: readable as three clauses holding beside three failing.
+# ---------------------------------------------------------------------------------------------
+# M32 - the teaching, traceability and observability arm, as a PROCESS
+# ---------------------------------------------------------------------------------------------
+
+M32_TIMEOUT = 240.0
+M32_DOCUMENT = "/www/m32.html?proofs=1"
+
+M32_READY = ("(() => { const M = globalThis.M32 || {}; const s = M.state; "
+             "return (s === 'done' || s === 'failed' || s === 'aborted' || s === 'error') "
+             "? 1 : 0 })()")
+
+#: EVERY CLAUSE THE PAGE PUBLISHES, AS `(proof, key, label)`. ONE DECLARATION: the labels this
+#: check records and the keys it reads come out of the same table, so a clause renamed in the page
+#: cannot leave a label asserting nothing - the body REFUSES a key the page did not publish, which
+#: is the harness-honesty rule (`CLAUDE.md` §Verification) applied to a page's own vocabulary.
+_M32_CLAUSES = (
+    # PROOF 1: the census, which is the one thing on that window that is never omitted.
+    ("census", "theProgramGotAWindow", "the program got a window and a descriptor of its own"),
+    ("census", "theProgramGotASurface", "and a surface, measured in device pixels"),
+    ("census", "theStreamHasCalls", "the stream carries calls"),
+    ("census", "theWindowIsBoundedByTheRenderLimit",
+     "and no more rows than the render limit has records"),
+    ("census", "theObserverIsInItsOwnWindow",
+     "the observer's own calls are in the window it read"),
+    ("census", "theObserversShareIsReported", "and its share of that window is reported"),
+    ("census", "theCensusIsDrawn", "the census is DRAWN and not merely accounted"),
+    ("census", "theCensusNamesTheObserversShare", "the drawn census names the observer's share"),
+    ("census", "theCensusNamesTheRingsOwnLoss", "the drawn census names the RING's own loss"),
+    ("census", "theCensusNamesTheReadersOwnLoss", "the drawn census names the READER's own loss"),
+    ("census", "noOrphanIsEverGivenADuration", "no orphan exit is ever given a duration"),
+    # PROOF 2: the corpus is in the OS, and the program holds no table of its own.
+    ("lessons", "everyLessonIsMounted", "every lesson file is mounted in the base"),
+    ("lessons", "noLessonFailedToParse", "and every one of them parsed"),
+    ("lessons", "theCorpusIsReadFromTheBase", "the corpus is read from /usr/lessons"),
+    ("lessons", "everySyscallInTheAbiHasALesson", "every syscall the ABI names has a lesson"),
+    ("lessons", "aCallIsSelected", "a call is selected with no gesture"),
+    ("lessons", "aSubjectIsResolvedForIt", "and a subject is resolved for it"),
+    ("lessons", "aVerdictIsResolvedForIt", "with a verdict from the declared four"),
+    ("lessons", "anHonestyCategoryIsResolvedForIt",
+     "and an honesty category from the declared three"),
+    ("lessons", "theVerdictIsDrawnAsAWord", "the verdict is DRAWN, as a word"),
+    ("lessons", "theTryItSectionIsDrawn", "the lesson's `try it` command is drawn"),
+    ("lessons", "theHonestyCategoryIsDrawn", "and the honesty category with it"),
+    # PROOF 3: the structure under the selected call, read live through /proc.
+    ("anatomy", "theAnatomyPaneNamesAProcPath", "the anatomy pane names a /proc path"),
+    ("anatomy", "theAnatomyPaneIsDrawn", "and that path is drawn"),
+    ("anatomy", "theAnatomyPaneReadAStructure", "it read a real structure, file or directory"),
+    ("anatomy", "theAnatomyPaneReportsItsKind", "and says WHICH of the three it got"),
+    ("anatomy", "theAnatomyPaneCarriesFields", "with fields in it"),
+    # PROOF 4: the claim the milestone rests on.
+    ("boundary", "theProgramExitedCleanly", "the program exited 0"),
+    ("boundary", "theProgramStoppedBecauseItWasIdleAndNotBecauseACallRefused",
+     "because it went idle and not because a call refused"),
+    ("boundary", "theProgramNeededNoCapabilityItWasNotGiven",
+     "it needed no capability it was not given"),
+    ("boundary", "itReadTheTraceThroughOrdinaryFileIo",
+     "it read the trace through ordinary file I/O"),
+    ("boundary", "itsOwnCallsAppearInTheTraceItRead",
+     "and its own calls appear in the trace it read"),
+    ("boundary", "itIsAnOrdinaryProgram", "it is an ordinary program in /usr/bin"),
+)
+
+M32_LABELS = (
+    "page isolated",
+    "the page raised no error",
+    "no process faulted",
+) + tuple(label for _, _, label in _M32_CLAUSES) + (
+    "the page's own verdict is ok",
+    "document COOP",
+    "document COEP",
+)
+
+READ_M32 = """(() => {
+  const M = globalThis.M32 || {}
+  return {
+    state: String(M.state || ''),
+    verdict: String(M.verdict || ''),
+    phase: String(M.phase || ''),
+    isolated: M.isolated === true,
+    errors: (M.errors || []).map(String),
+    faults: (M.faults || []).map(String),
+    notes: (M.notes || []).map(String),
+    proofs: M.proofs || {},
+    readings: M.readings || {},
+  }
+})()"""
+
+M32_SHAPE = {
+    "state": str, "verdict": str, "phase": str, "isolated": bool,
+    "errors": list, "faults": list, "notes": list, "proofs": dict, "readings": dict,
+}
+
+#: The account fields worth attaching to a failed clause. A whole account is ~60 keys and most of
+#: them say nothing about why a clause turned; these are the ones a reader would ask for first.
+_M32_ACCOUNT_KEYS = (
+    "windowCalls", "windowRecords", "mine", "minePct", "lessons", "lessonCalls", "lessonsBad",
+    "lessonsDir", "anatomyPath", "anatomyKind", "anatomyFields", "selectedSubject",
+    "selectedVerdict", "selectedHonesty", "exit", "why", "win", "fd", "clientW", "clientH",
+    "reads", "orphanExits", "orphansDated",
+)
+
+
+#: WHAT `--negative no-census` MUST BREAK: exactly the two labels that read the two losses.
+#:
+#: TWO AND NOT ONE, because they are two different losses and the window owes both. `ring dropped`
+#: is records the RING overwrote when it filled; `I missed` is records that went past between two
+#: of this reader's own samples, which the ring never dropped and its counter cannot see. A control
+#: that moved one would leave the other coupled to nothing.
+_NO_CENSUS_FAILS = (
+    "the drawn census names the RING's own loss",
+    "the drawn census names the READER's own loss",
+    "the page's own verdict is ok",
+)
+
+#: WHAT `--negative naive-pairing` MUST BREAK: one label, and it is the one that cannot be read off
+#: `orphanExits`.
+#:
+#: An orphan EXISTS in both worlds — the window's edge makes them — and only one of the two worlds
+#: DATES it. So the clause is about `orphansDated`, which is 0 in every honest run, and the control
+#: is deliberately the narrowest in this check: a single misdated figure, with the census, the
+#: corpus, the anatomy pane and every boundary clause untouched beside it.
+_NAIVE_PAIRING_FAILS = (
+    "no orphan exit is ever given a duration",
+    "the page's own verdict is ok",
+)
+
 _THUMB_AT_TOP_FAILS = (
     "and at the bottom when the view is",
     "and one measured notch moves it strictly between the two",
@@ -9252,6 +9392,22 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "refusal_expr/refusal_want, not by a label here. UNMEASURABLE rather than FAIL, "
                 "because a FAIL would claim the launchable programs were enumerated and found "
                 "unreachable, when the desktop never existed.",
+        ), "m32": Expect(
+            UNMEASURABLE,
+            why="the same mechanism, and it takes the whole subject: without COOP/COEP there is "
+                "no SAB, so no kernel boots, no `xray` process runs, THERE IS NO TRACE RING TO "
+                "READ and no surface to draw a census on. `www/m32.html` goes through "
+                "`requireIsolation` and reports `aborted` before it boots anything; gate N3 "
+                "asserts that refusal through refusal_expr/refusal_want.\n"
+                "UNMEASURABLE RATHER THAN FAIL, because a FAIL would claim the trace was read and "
+                "its census found wanting — and the census is this check's subject, so that would "
+                "be the most misleading row the suite could print.\n"
+                "AND THE ARITHMETIC IS STILL PROVABLE WITH NO BROWSER AT ALL, which is why this "
+                "declaration is honest rather than a hole: `bench/m32-xray/probe.mjs` drives the "
+                "real `TraceRing` and the real `renderTrace` under plain node — the window's size "
+                "in records, the enter/exit pairing across a wrap, the orphan that must be given "
+                "no duration, the gap `dropped` cannot see, and an audit of the whole lesson "
+                "corpus against the ABI. 32 clauses, no isolation required.",
         ), "m15": Expect(
             UNMEASURABLE,
             why="the same mechanism: without COOP/COEP there is no SAB, so no kernel boots and "
@@ -12194,6 +12350,74 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "file they happen to be at the top of",
             failed=_THUMB_AT_TOP_FAILS,
             held=held_rest(M29_LABELS, _THUMB_AT_TOP_FAILS),
+        )},
+    ),
+    "no-census": NegativeControl(
+        name="no-census",
+        why="no_census=1: the census stops reporting `ring dropped` and `I missed`, forwarded to "
+            "the program as `--no-census`. THIS IS D7'S OWN NEGATIVE CONTROL, in its own words — "
+            "\"the dropped-record counter must become non-zero AND BE DISPLAYED: a trace view that "
+            "silently drops records shows a clean picture of a broken system\" "
+            "(MILESTONES.md §D7).\n"
+            "A QUERY PARAMETER FORWARDED TO ARGV, so the world is the PROGRAM's and not a "
+            "mutation of the page: `www/m32.html` passes `--no-census` on the spawn and the "
+            "clauses then read what the renderer actually drew. A page-side patch would have been "
+            "a world in which the program was innocent.\n"
+            "WHAT MUST BREAK: exactly two labels, and they are two because they are two CLAIMS. "
+            "`ring dropped` is records the RING overwrote; `I missed` is records that went past "
+            "between two of this reader's own samples, which the ring's counter cannot see "
+            "(`bench/m32-xray/probe.mjs` measures a reader missing 256 records while `dropped` "
+            "reads 0). A view publishing one of them lies by omission, so a control that moved "
+            "only one would leave the other coupled to nothing.\n"
+            "WHAT MUST HOLD, and it is the informative half: EVERYTHING ELSE. The trace is still "
+            "read, still paired, still drawn; the corpus still loads; the anatomy pane still "
+            "reads `/proc`; the boundary clauses are untouched. Measured: 31 of 33 clauses green "
+            "under it. That narrowness is the declaration to check first — a control satisfied by "
+            "any failure verifies nothing.",
+        serve_kwargs={},
+        fixture=None,
+        query=(("no_census", "1"),),
+        expects={"m32": Expect(
+            Outcome.FAIL,
+            why="a census that does not report what it lost is the one defect this window exists "
+                "to refuse, and both losses are named separately because they are two different "
+                "losses",
+            failed=_NO_CENSUS_FAILS,
+            held=held_rest(M32_LABELS, _NO_CENSUS_FAILS),
+        )},
+    ),
+    "naive-pairing": NegativeControl(
+        name="naive-pairing",
+        why="naive=1: an exit whose ENTRY was overwritten before the window began is dated from "
+            "the window's own start stamp instead of having its figure withheld. Forwarded to the "
+            "program as `--naive-pairing`.\n"
+            "THE INVENTED FIGURE IS **ZERO**, AND THAT IS WHY THE CONTROL IS WORTH HAVING. "
+            "`bench/m32-xray/probe.mjs` measured it: the orphan is the oldest row the wrapped "
+            "window has, so `exit.t - window.start.t` is its own stamp minus itself. A `0.0 us` "
+            "cell reads as a call that returned instantly; a withheld one reads as a call the "
+            "window cannot account for. The probe's clause asserted a POSITIVE invented duration "
+            "first and was falsified by its own run, which is how the zero was found.\n"
+            "SCORED ON `orphansDated` AND NOT ON `orphanExits`, which is the whole of why there "
+            "are two counters: an orphan EXISTS in both worlds and only one of them dates it. A "
+            "clause reading `orphanExits` could not tell the worlds apart.\n"
+            "IT NEEDS A WRAPPED WINDOW TO HAVE ANYTHING TO MISDATE, and a quiet desktop may carry "
+            "no orphan — so the page publishes the clause in EVERY world and records a note when "
+            "the world was unavailable. Measured on this page: the desktop is busy enough that an "
+            "orphan is present and the clause turns. `bench/m32-xray/probe.mjs` produces the world "
+            "deterministically, over 400 calls and a forced wrap, which is where the arithmetic "
+            "belongs.\n"
+            "WHAT MUST HOLD: everything else. The census still reports both losses, the corpus "
+            "still loads, the window still draws. Measured: 32 of 33.",
+        serve_kwargs={},
+        fixture=None,
+        query=(("naive", "1"),),
+        expects={"m32": Expect(
+            Outcome.FAIL,
+            why="a trace view that manufactures a duration for a call it cannot account for is "
+                "reporting a measurement it did not take, and the figure it invents reads as the "
+                "fastest syscall in the window",
+            failed=_NAIVE_PAIRING_FAILS,
+            held=held_rest(M32_LABELS, _NAIVE_PAIRING_FAILS),
         )},
     ),
 }
@@ -22575,6 +22799,134 @@ def check_m29(env: Env) -> None:
     env.expect("document COEP", served.headers.get("Cross-Origin-Embedder-Policy"), "require-corp")
     env.expect_that("served m29.html", env.served_matches_disk(env.document),
                     "the m29.html served does not match www/m29.html on disk")
+
+
+@check(
+    name="m32",
+    milestone="m32",
+    controls=(Control.INVERT, Control.NO_ISOLATION, Control.NO_CENSUS, Control.NAIVE_PAIRING),
+    labels=M32_LABELS,
+    requires_isolation=True,
+    # Root.REPO: this page imports `/src/bin/xray.mjs`, `/src/libos/std.mjs` and `/src/abi.mjs` by
+    # ROOT-RELATIVE url, so a server rooted at `www/` 404s every import it makes.
+    root=Root.REPO,
+    document=M32_DOCUMENT,
+    ready_expr=M32_READY,
+    ready_what="globalThis.M32 reaching done/failed/aborted/error (www/m32.html?proofs=1)",
+    ready_timeout=M32_TIMEOUT,
+    refusal_expr="globalThis.M32 && globalThis.M32.state",
+    refusal_want="aborted",
+    control_address="bench/m32-xray/drive.py --prove-failure",
+    note="THE TEACHING ARM IS A PROCESS, AND THAT IS THE WHOLE CLAIM. `docs/LEARNING-MODE.md` §1 "
+         "argues that this project's views can read ACTUAL kernel state where every other "
+         "interactive OS tutorial animates a fiction, and that the views therefore PROVE the "
+         "boundary: \"every view is an ordinary userland process using the same syscalls as any "
+         "app. If the debugger needs a privilege it cannot express as a normal syscall, the "
+         "boundary is fiction.\" It then specifies 35 web PAGES - and a page cannot be evidence "
+         "for that sentence, because a page is not a process. It sits in the window agent beside "
+         "the kernel's Worker and can be handed any structure the host chooses. So `xray` is a "
+         "program in /usr/bin with no privilege: `/dev/trace` and `/proc` through open, read and "
+         "close, which is what `cat` does. PROOF 4 is that claim as six clauses.\n"
+         "FOUR THINGS THE MEASUREMENT CHANGED BEFORE A LINE OF THE PROGRAM WAS WRITTEN, and all "
+         "four are ways a trace viewer draws a clean picture of a wrong reading. "
+         "`bench/m32-xray/probe.mjs` ran first, against the real `TraceRing` and the real "
+         "`renderTrace`. (1) THE VIEW IS A WINDOW: /dev/trace renders the newest 256 records of a "
+         "524,288-record ring, so one read shows 0.049% of it - and 256 records is 128 COMPLETE "
+         "calls but NOT 128 rows, because the window's edge splits pairs. That correction came "
+         "from this page: the clause read `windowCalls <= 128` and went red at 130 on a real "
+         "desktop, with 3 enters lost and 3 in flight. (2) THE RENDERED ROW OMITS `callid`, so the "
+         "join is by (pid, nr) over open calls - correct for every overlap this kernel can "
+         "produce, and DECLARED rather than hidden. (3) AN ORPHAN EXIT GETS NO DURATION, and the "
+         "naive reading invents **zero** - measured - which reads as a call that returned "
+         "instantly where a withheld figure reads as one the window cannot account for. (4) TWO "
+         "DIFFERENT LOSSES: the ring's `dropped` and the reader's own gap between samples, which "
+         "`dropped` cannot see. Both are drawn, always.\n"
+         "THE OBSERVER IS IN ITS OWN WINDOW, which is the deepest lesson here and is also a "
+         "clause a page-side view could not satisfy: reading the trace costs syscalls and those "
+         "syscalls land in the ring being read. Measured on this page: 93 of 130 calls in the "
+         "window were the observer's own. `f` hides them and does NOT give the window back, "
+         "because the filter runs after the ring was written.\n"
+         "THE LESSONS ARE FILES AND THE SYSCALL MAP IS DERIVED FROM THEM. `/usr/lessons/*.txt`, "
+         "one per subject, each naming the calls it covers in a `calls:` field - so the program "
+         "carries no table and a subject cannot come to disagree with the calls it claims. It is "
+         "freedesktop's own rule for a menu, where the listing is built from files on disk. The "
+         "node probe audits the corpus against the ABI: 12 lessons claim all 65 syscalls, each "
+         "exactly once, so no row the stream can draw is unexplained. TWO AXES AND THEY ARE "
+         "DIFFERENT CLAIMS: `verdict` is about THE SYSTEM (live / partial / inverted / absent) "
+         "and `honesty` about THE VIEW (instrumented / emulated / simulated), per "
+         "docs/LEARNING-MODE.md §2 and §7. Both are drawn, so a view cannot present a model as a "
+         "reading or a gap as a feature - and the two `absent` lessons are the most valuable "
+         "pages in the corpus, because a teaching tool that documents only what it has is a "
+         "brochure.\n"
+         "IT ASKS FOR NO DRIVEN GESTURE, which is www/m19a.html's shape: every clause is about "
+         "what the program READ and what the renderer DREW on its own. The keys, the wheel's two "
+         "panes and the lesson pin are driven by `bench/m32-xray/drive.py --gestures`, which is "
+         "where a gesture belongs. TWO PHASES, because an account arrives on a process's DEATH "
+         "and `reapPid` takes its window with it (www/m23.html's measured shape): phase 1 runs "
+         "`xray -c 1200` to completion and reads its result row, phase 2 leaves one running and "
+         "reads `Surface.runs` - the renderer's own record of what it put on the canvas.",
+)
+def check_m32(env: Env) -> None:
+    got = env.read(READ_M32, M32_SHAPE)
+    if got["state"] == "aborted":
+        env.unmeasurable(
+            "www/m32.html aborted: without cross-origin isolation the kernel's SAB is not "
+            "constructible, so no `xray` process runs, there is no trace for it to read and no "
+            "surface to draw a census on. notes=%r" % (got["notes"][:3],))
+    if got["state"] == "error":
+        env.unmeasurable(
+            "www/m32.html reported state 'error' in phase %r before producing proofs: %s. "
+            "Nothing below was measured." % (got["phase"], got["errors"][:2]))
+    if got["state"] not in ("done", "failed"):
+        env.unmeasurable("www/m32.html never reached a terminal state (state=%r, phase=%r)"
+                         % (got["state"], got["phase"]))
+
+    env.expect("page isolated", got["isolated"], True)
+    env.expect_that("the page raised no error", not got["errors"],
+                    {"errors": got["errors"][:4]})
+    # A PROCESS THAT FAULTED DURING ITS OWN INIT READS DOWNSTREAM AS "THE WINDOW NEVER OPENED",
+    # and this page runs two `xray` processes beside the shell's own. A swallowed failure is a
+    # defect (CLAUDE.md, harness honesty).
+    env.expect_that("no process faulted", not got["faults"],
+                    {"faults": got["faults"][:4]})
+
+    proofs = got["proofs"]
+    readings = got["readings"]
+    account = {k: v for k, v in (readings.get("account") or {}).items()
+               if k in _M32_ACCOUNT_KEYS}
+    for proof, key, label in _M32_CLAUSES:
+        table = proofs.get(proof)
+        if not isinstance(table, dict):
+            env.unmeasurable(
+                "www/m32.html published no %r proof, so %r was never measured. Published: %r"
+                % (proof, label, sorted(proofs)))
+        if key not in table:
+            # A LABEL WITH NO CLAUSE IS A BROKEN DECLARATION AND NEVER A PASS. The page's keys and
+            # this table are two halves of one contract, so a key renamed on either side has to
+            # stop the run rather than quietly record an expectation about nothing.
+            env.unmeasurable(
+                "www/m32.html's %r proof published no %r clause, so %r asserts nothing. "
+                "Published: %r" % (proof, key, label, sorted(table)))
+        env.expect_that(label, table[key] is True, {
+            "proof": proof, "clause": key,
+            "censusLine": readings.get("censusLine"),
+            "drawnVerdict": readings.get("drawnVerdict"),
+            "account": account,
+        })
+
+    env.expect_that("the page's own verdict is ok", got["verdict"] == "green",
+                    {"verdict": got["verdict"], "state": got["state"],
+                     "pass": readings.get("pass"), "fail": readings.get("fail"),
+                     "notes": got["notes"][:3]})
+
+    # THE HEADERS ON THE WIRE, asserted here as every other check asserts them: everything above
+    # needs a SharedArrayBuffer, and a SAB is not constructible without these two. A run that
+    # measured a trace without them would be measuring something this product cannot be.
+    document = env.request(env.document)
+    env.expect("document COOP", document.headers.get("Cross-Origin-Opener-Policy"),
+               "same-origin")
+    env.expect("document COEP", document.headers.get("Cross-Origin-Embedder-Policy"),
+               "require-corp")
 
 
 _STATUS_PROBE = Check(name="status-probe", func=lambda env: None, milestone="-", controls=(),

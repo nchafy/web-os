@@ -1,0 +1,37 @@
+subject:	process lifecycle
+verdict:	live
+honesty:	instrumented
+calls:	exit,waitpid,kill,sigaction,setpgid,getpgid,setsid
+reads:	/proc/<pid>/status
+constraints:	14,17,18,16
+ostep:	ch.4 The Abstraction: A Process
+try:	sleep 30 & ps && kill %1 && ps
+check:	scripts/check.py --only m32
+
+A process is created, runs, exits, and then still exists. The last part is the one nobody expects.
+When a process exits, its exit status has to go somewhere, and the only thing entitled to it is its
+parent — so the kernel keeps the pid and the status and nothing else. That is a zombie. It is not a
+leak and not an error; it is a mailbox waiting to be read. waitpid reads it, and the pid is then
+free.
+
+Watch the state field in /proc/<pid>/status. spawning, running, zombie, dead. A pid in this kernel
+is monotonic and never reused, so a pid names one process for ever and a stale pid can never point
+at a new one. That is why the task manager holds selections as pids and why this window holds the
+trace selection as a record number.
+
+Teardown is not reap. At terminate the kernel closes the fds, destroys the windows and drops the
+taskbar button; the pid and the shared buffer stay quarantined for about two seconds. The
+quarantine protects the pid and the buffer, never the pixels.
+
+on real hardware:
+Linux is the same shape with different spellings: fork and exec where this has spawn, SIGCHLD to
+tell a parent there is something to wait for, and a reparent to init when a parent dies first so
+no zombie is orphaned for ever. The states in /proc/<pid>/stat are R, S, D, Z, T — this has four
+where Linux has seven, and the missing ones are all about blocking in the kernel, which is a
+distinction a Worker cannot make.
+
+Signals here arrive through the shared control word and are checked at syscall entry, which is a
+real constraint rather than a shortcut: a process parked in Atomics.wait cannot service a message,
+so a signal that needed delivery while parked would never arrive. A process spinning in a tight
+loop with no syscalls cannot be interrupted at all. On real hardware a timer interrupt takes the
+CPU away and runs the handler. See the `scheduling` lesson for what that costs here.

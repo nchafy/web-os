@@ -114,8 +114,15 @@ src/
   bin/            the programs in /usr/bin, one file each. `true.mjs` states the program contract
     desktop.mjs   the shell's CONTENTS as a process: it publishes the `WITEM_*` rows
     files.mjs     the file manager, and the ONE icon-grid arithmetic (`FILES_METRICS`)
-    taskmgr.mjs   the task manager, and `makeRates` — the one rate arithmetic
+    top.mjs       the live sampler, and `makeRates` — the one rate arithmetic
+    xray.mjs      M32: a FROZEN view of a GROWING trace history, stepped one record at a time.
+                  A step is a RECORD, so `stateAt` can say what each process is INSIDE at a step.
+                  Stepping costs 0 syscalls; `--learn` adds the lesson band and the census
     sh.mjs        the shell
+  lessons/        M32: the teaching corpus, one file per subject, mounted at `/usr/lessons`.
+                  `src/bin/xray.mjs` builds its syscall map from these files' own `calls:`
+                  fields, so no program carries a table. A TOP-LEVEL directory and not a `doc/`
+                  row, measured: `/usr/doc` means one program's help file with a KEYS block
   share/          the data files /usr/share mounts. M10's proofs need real bytes
   skel/           what a new reader's home starts with, as FILES
   wm/             userland window manager
@@ -133,7 +140,7 @@ src/
 www/
   index.html      THE LANDING PAGE: the boot preflight, and then the desktop. It carries NO
                   proofs and reads no query string, so the bare URL is the product (283)
-  m0.html … m25.html  one proof page per milestone. The bare URL is a live desktop where the page
+  m0.html … m32.html  one proof page per milestone. The bare URL is a live desktop where the page
                   has one; `?proofs=1` is the HARNESS, which stages fixtures and blocks for a
                   driver — so it is the harness's to open and not a reader's (283)
   pagekernel.mjs  the page's half of a kernel, as a module, plus the GESTURE PROTOCOL
@@ -175,7 +182,9 @@ row below rather than restate it.
 | The `filestat`, `statfs`, `dirent`, `termios`, `winsize` and `pollfd` records | `FST_*`, `SFS_*`, `DE_*`/`direntSize`, `TRM_*`, `WS_*`, `PFD_*` and their codecs in `src/abi.mjs` |
 | The longest component a name may be | `NAME_MAX` in `src/abi.mjs`. Every `statfs` publishes it; none restates 255 |
 | The largest inline payload | `MAX_INLINE` in `src/abi.mjs`. Program read buffers are sized from it, never from 65536 |
-| The trace render limit | `TRACE_RENDER_LIMIT` in `src/kernel/devfs.mjs`. `/dev/trace` and the page's `trace-read` are one renderer, so one limit |
+| The trace render limit, and what a reader can lose | `TRACE_RENDER_LIMIT` in `src/kernel/devfs.mjs`. `/dev/trace` and the page's `trace-read` are one renderer, so one limit. 256 records is 128 COMPLETE calls and not a bound on rows: the window's edge splits pairs, so N records carry between N/2 and N rows. THREE losses, drawn separately and only when there is one — the ring's `dropped`, a reader's gap between samples that `dropped` cannot see, and a growing history's own trim (352, 353) |
+| WHERE THE TEACHING CORPUS IS, and the syscall-to-lesson map | `LESSON_DIR` + `lessonPathFor` in `src/libos/std.mjs`, with the `lessons/*.txt` rows of `USR_ENTRIES` as the mount. The map is NOT written anywhere: `src/bin/xray.mjs` builds it at startup from each file's own `calls:` field, so a lesson is a file plus a manifest row and nothing in any program |
+| THE TWO HONESTY AXES, and the four verdicts | `VERDICTS` and `HONESTIES` in `src/bin/xray.mjs`, on `XRAY_METRICS`, with each lesson's own `verdict:`/`honesty:` field as the datum. TWO axes: `verdict` is about THE SYSTEM (live/partial/inverted/absent), `honesty` about THE VIEW (instrumented/emulated/simulated). Both are DRAWN, so a view cannot present a model as a reading |
 | A window's event queue and its record | `WIN_EVENT_CAP` and `WEV_*` + `encodeWinEvent`/`decodeWinEvent`/`keyBytesOf`/`packKeyBytes` in `src/abi.mjs` |
 | A text run in a display list | `DL_TEXT` + `DL_TEXT_DATA`, `DLT_*` and `encodeTextRun`/`textOfOps`/`textOpCount` in `src/abi.mjs`. A header plus continuation records, declared inverses. The kernel validates a run with the SAME codec the renderer draws it with (293) |
 | A display-list op, and how many fit in a call | `DLOP_BYTES`, `DL_*` + `encodeDrawOp`/`decodeDrawOps` and `DL_MAX_OPS` in `src/abi.mjs`. `DL_MAX_OPS` is DERIVED from `MAX_INLINE` |
@@ -242,7 +251,7 @@ row below rather than restate it.
 | A whole file's bytes by path | `readFileBytes` in `src/libos/std.mjs` |
 | ONE RETRY ON -EINTR | `unInterrupted` in `src/libos/std.mjs`. `-EINTR` is a NORMAL RETURN and not a verdict: a first-syscall -EINTR read as "there is no home directory" sent every shell to the read-only base, measured |
 | WHERE A PROGRAM LANDS — the session's own tree | `SEED_DEST` in `src/kernel/seed.mjs` is where the copy LANDS; `HOME_DIR` in `src/libos/std.mjs` is what userland OPENS, with `BASE_DIR` the fallback and `sessionDir(env)` the one function that chooses and says `why`. **Two constants that must be EQUAL**, and not an evadable copy: a process may not import kernel code, so the kernel publishes `dest` in the boot report and `www/shell.mjs`'s `seedState` compares them on every boot and publishes `drifted`. A drift means every program opens a directory the seed did not create, and the only symptom is an empty window. The kernel also ENSURES the home on every writable boot (`ensureHome`), with `homeDrift` for it — the seed runs once per volume and the ensure every boot, so a rename can go half-done (306, D40) |
-| A RATE, AND THE INTERVAL IT IS PER | `makeRates` in `src/bin/taskmgr.mjs`. The kernel keeps MONOTONIC COUNTERS and the VIEWER subtracts two readings and divides — `top`'s own arithmetic, and the only one available (332). **The divisor is the MEASURED interval and never `REFRESH_MS`**: the loop refreshes when at least that has passed, so the nominal figure over-reports by exactly the slip with every cell looking plausible. **The first sample and a backwards counter both answer `UNKNOWN_CELL`, and a measured zero answers `0`** (333) — "idle" and "not yet measured" are two claims, and a reader who cannot tell them apart kills the wrong process |
+| A RATE, AND THE INTERVAL IT IS PER | `makeRates` in `src/bin/top.mjs`. The kernel keeps MONOTONIC COUNTERS and the VIEWER subtracts two readings and divides — `top`'s own arithmetic, and the only one available (332). **The divisor is the MEASURED interval and never `REFRESH_MS`**: the loop refreshes when at least that has passed, so the nominal figure over-reports by exactly the slip with every cell looking plausible. **The first sample and a backwards counter both answer `UNKNOWN_CELL`, and a measured zero answers `0`** (333) — "idle" and "not yet measured" are two claims, and a reader who cannot tell them apart kills the wrong process |
 | THE SUBSTITUTE-CHORD TABLE, and which chords are forbidden | `src/wm/chords.mjs` — `CHORDS`, `BLOCKED` (each with its measured `why`), `SWITCH_NEXT`/`SWITCH_PREV`/`slotChord(n)`, `labelFor`, `chordAt`, `takeChord`. **In `src/wm/` and not `src/abi.mjs`**, because a chord is not a fact the kernel and a process must agree on. **The binding is on `code` and never on `key`** — Firefox delivers Shift+Backquote as `key: "~"`, both engines as `code: "Backquote"` (313) — which is the opposite of the keysym table's rule, for the opposite reason: a chord is a gesture, a keysym is a character. `takeChord` calls `preventDefault` ITSELF so the match and the cancel cannot come apart, and `chordAt` matches an EXACT modifier word. **A label is DERIVED through `labelFor` and never written out**, and `selfTest` refuses to load the module if a bound row collides with a blocked chord or wears its label (312, D41). **The one dispatcher is a CAPTURE-phase listener in `src/wm/taskbar.mjs`, and the phase is not a detail** — `src/wm/terminal.mjs` listens deeper and bubble-phase, so a bubble dispatcher sits behind every focused widget and `preventDefault` stops the BROWSER, not the page (315) |
 | THE APPLY-THEN-JOURNAL-THEN-FREE TAIL | `journalMeta` in `src/kernel/seed.mjs`, with three callers. `mountOp` in `src/kernel/calls.mjs` keeps its own `op === null` branch and says why: `journalMeta`'s null branch would leave the call PENDING where this one answers 0 synchronously |
 | How a desktop shell is STAGED, and what is on it | `www/shell.mjs` — `PROGRAMS` and `DESKTOP_HELP` are the DATA a milestone adds a row to; `stageDesktop` is the order; `requireIsolation`/`isolationFailure` is the one abort gate. It carries one ordering rule a copy cannot: `term` spawns `sh` by syscall, so a `spawnsChildren` program SHOULD be last. It pushes a bad order into `report.notes` and PROCEEDS rather than throwing — a guard that refuses a working order is its own defect |
@@ -258,7 +267,8 @@ row below rather than restate it.
 count here; three successive hand-kept figures in this section were wrong
 (`docs/PRACTICES.md` P9).
 
-- `UNKNOWN_CELL` in both `src/bin/files.mjs` and `src/bin/taskmgr.mjs`. The one definition belongs
+- `UNKNOWN_CELL` in `src/bin/files.mjs`, `src/bin/top.mjs` AND `src/bin/xray.mjs`. The one
+  definition belongs
   in `src/libos/std.mjs`. **Blocked, measured**: no program imports `src/libos/` statically — std
   arrives as `env.std` at RUN time — and both copies are needed at MODULE scope (333).
 - The CARET FORM of a control byte (`^` + (b + 64)) in `src/kernel/pty.mjs`'s `ISIG` branch and as
@@ -794,6 +804,13 @@ scripts/check.py --negative <name>   # one control's world
 scripts/check.py --negative refusal-counter-undeclared  # the arm that counts a refused file tests
                                      # an identifier no scope declares, so reporting ONE
                                      # refusal PANICS the kernel. Moves exactly two (351)
+scripts/check.py --negative no-census    # D7'S OWN CONTROL: the census is not drawn at all.
+                                     # 5 red and 53 intact — the trace is still read, paired and
+                                     # drawn, which is the informative half
+scripts/check.py --negative naive-pairing  # ...and an orphan exit dated from the window's start
+                                     # instead of having its figure withheld: the invented
+                                     # duration is 0.0 us, which reads as an instant call. 2 red
+                                     # and 56 intact, the narrowest in this suite (354)
 scripts/check.py --negative worker-unmeasured   # ONE worker fault drawn as THREE missing
                                      # capabilities. This control cannot assert the refusal — an
                                      # UNMEASURABLE check may name no labels — so its partner is
@@ -818,6 +835,16 @@ node bench/m19a-seed/probe.mjs       # the seed gate, scored against six mount w
 node bench/m21-bin/probe.mjs         # can a delete-to-Bin survive a torn journal? (309, 310)
 node bench/m21-abi/probe.mjs         # `utimes` and `realpath`, every refusal asserted separately
 node bench/m23-blit/probe.mjs        # `DL_BLIT`'s codec, its five refusals and the payload map
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-xray/probe.mjs
+                                     # M32's measurement, TAKEN BEFORE THE PROGRAM EXISTED: five
+                                     # ways a trace viewer draws a clean picture of a wrong
+                                     # reading, against the REAL TraceRing and renderTrace. 40
+                                     # clauses, and it AUDITS the corpus — 12 lessons claim all 65
+                                     # syscalls, each exactly once (352-355)
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-xray/probe.mjs --control
+                                     # ...the naive pairing beside the honest one; it REFUSES
+                                     # (exit 4) if the two agree, since a fixture with no orphan
+                                     # in it proves nothing
 node bench/m28-upload/probe.mjs      # what does a drop do when one of its files is REFUSED? a
                                      # real TmpFS and a real mount table under node (351)
 node bench/m28-upload/probe.mjs --control broken-counter   # ...the typo as it shipped, with the
@@ -846,6 +873,15 @@ python3 bench/m21-bin/probe.mjs --control      # three control families over the
 python3 bench/m22-switch/probe.py    # which Alt+Tab substitute is FREE? two runs per chord (312)
 python3 bench/m23-blit/probe.py      # can a process decode an image, and in which state? (318)
 python3 bench/m26-desktop/probe.py   # THE BARE URL, LOOKED AT (docs/PRACTICES.md P12)
+python3 bench/m32-xray/drive.py      # the X-ray page driven directly: the account, the drawn
+                                     # census, and a LAYOUT PASS over `Surface.runs` in BOTH
+                                     # views — two runs sharing a baseline, or leaving the surface
+python3 bench/m32-xray/drive.py --gestures  # ...and REAL KEYS on a live window: 15 clauses.
+                                     # Left/Right walk one record, Home/End the ends, Enter goes
+                                     # INTO a process, and a press on the TIMELINE scrubs
+python3 bench/m32-xray/drive.py --control overlap  # the layout pass's own served-bytes control.
+                                     # It found a defect in the PASS: the lesson band is
+                                     # `--learn`'s and the pass read only the bare URL
 python3 bench/m30-term/ctrlc.py      # does a cancelled command leave the next prompt on a line?
 python3 bench/coep-tiles/probe.py    # the worked example: a real harness with a negative control
 
@@ -866,6 +902,10 @@ python3 bench/m21-bin/firefox-bin.py             # if I delete something by mist
 python3 bench/m22-switch/firefox-shell.py        # the whole shell in a second engine
 python3 bench/m23-blit/firefox-views.py          # the file manager's views, search and trail
 python3 bench/m25-grid/firefox-desk.py           # can a reader drop a file and tidy an icon?
+python3 bench/m32-xray/firefox-xray.py           # the X-ray, running THE PAGE'S OWN clauses
+                                                 # rather than a second opinion: 52 of 52 at
+                                                 # dpr 1 where Chrome drives at dpr 2, plus
+                                                 # the BARE URL (301)
 
 # Live desktops, to type into at a real prompt
 python3 bench/m7-win/drive.py --page m14 --live  # the Windows 7 desktop in a real headed Chrome
