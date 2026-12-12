@@ -93,11 +93,17 @@ export function complainErrno(env, name, subject, r, code = 1) {
   return complain(env, name, subject, errnoName(r), code);
 }
 
+/** THE DEFAULT BOUND ON A WHOLE-INPUT READ. Named because `src/bin/sort.mjs`'s header already
+ *  cited it by this name and there was no such identifier to cite — the figure was an unnamed
+ *  default parameter, so the one comment that explains why `sort` cannot stream pointed at
+ *  nothing. 8 MiB: a program's own input must not exhaust the renderer's heap. */
+export const MAX_SLURP = 8 * 1024 * 1024;
+
 /** Read `fd` to end of file. Returns bytes, or a NEGATIVE ERRNO. No size is asked for: a pipe and a
  *  terminal have none, and the short-count loop is what makes it correct over a slow writer —
  *  `read` returning 3 bytes is not end of file. `cap` stops a program's own input exhausting the
  *  renderer's heap, and hitting it is -EFBIG rather than a short read that looks like EOF. */
-export function slurp(env, fd, cap = 8 * 1024 * 1024) {
+export function slurp(env, fd, cap = MAX_SLURP) {
   const chunk = new Uint8Array(MAX_INLINE);
   const parts = [];
   let total = 0;

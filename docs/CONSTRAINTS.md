@@ -4188,3 +4188,30 @@ are SwiftShader at 60 Hz, not Aero**, and are quoted only as ratios at equal are
     gate: `probe.mjs` is 22 clauses over two real origins with three controls, `drive.py` is 9 over
     the bare URL in Chrome, and `drive.py --prove-failure` reproduces the three notes above
     byte-identically.
+
+348. **A PTY WRITE IS A MAIN-THREAD RENDER, SO A PROGRAM'S WRITE SIZE IS THE DESKTOP'S
+    RESPONSIVENESS — AND A PER-LINE WRITER AT A PROMPT TOOK THE WHOLE SESSION.**
+    `writeOutput` in `src/kernel/pty.mjs` calls `#wakeMasters` on every successful push, and
+    `src/bin/term.mjs` turns ONE `read(master)` into ONE display list posted to the main thread
+    however few bytes it read. So the cost of reaching a reader's screen is paid PER WRITE and not
+    per byte, and a program's choice of write size is not a performance detail — it is how much of
+    the main thread the program spends.
+    Measured 2026-12-11, Chrome headless, `bench/m31-bin/probe.py`: `src/bin/yes.mjs` with a cap of
+    1,000,000 WRITES of `y\n` at the landing prompt never returned a prompt and the page **could not
+    answer a `page.evaluate("1")` at all**, against **1.3 ms** for the same program writing a
+    `MAX_INLINE` block. The terminal was never the problem — it held 797 characters, its own
+    `MAX_LINES` 400-line cap — and lowering the cap to 10 writes brought the prompt back in 0.21 s,
+    which is what put the cause in the loop rather than downstream of it.
+    **THE REDUCTION IS BOUNDED BY `PTY_OUTPUT_BYTES` AND NOT BY THE BLOCK**, which are two numbers
+    and only the second one bounds the renders: `libos.write` is a short-count loop and the ring is
+    16,384 bytes, so a 65,404-byte block is four syscalls and four wakes. A bigger block cannot
+    improve on it and a smaller one would.
+    **AND IT IS WHY RESPONSIVENESS IS THE PROGRAM'S BUSINESS AND NOT ONLY THE SHELL'S.** The
+    reader's stop is Ctrl-C; SIGINT is fatal by default so the kernel applies the disposition
+    itself, but the byte has to travel the main thread to get there. A program that starves the main
+    thread has taken away the only thing that stops it.
+    **NO REGISTERED CHECK COULD SEE IT**: the suite runs `yes` only inside `yes | head -1`, where
+    the reader closes the read end and SIGPIPE kills the writer in two writes, so the check asserts
+    the PIPELINE and the defect is in the program alone. `bench/m4-fs/program.mjs` does not even use
+    the file — it stages its own inline `yesStage` — so the one harness the old header named was
+    never exercising it.

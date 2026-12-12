@@ -1,0 +1,193 @@
+# The programs in `/usr/bin`, reviewed, 2026-12
+
+A review of **every program a reader can run at a prompt**, triggered by a report that `yes`
+crashes web-os. The question asked was which of them are worth keeping.
+
+`REVIEW-CODE-2026-11.md` is the implementation pass and is not superseded by this.
+
+## The answer, first
+
+**Nothing is cut.** 35 files in `src/bin/`, 35 rows mounted into `/usr/bin` by
+`src/kernel/providerfs.mjs`, and the two sets are equal — there is no program a reader cannot
+reach and no mount row without a file:
+
+```sh
+# both halves empty, measured 2026-12-11
+comm -13 <(grep -o 'name: "bin/[a-z]*"' src/kernel/providerfs.mjs | sed 's/.*bin\///;s/"//' | sort) \
+         <(ls src/bin/*.mjs | xargs -n1 basename | sed 's/.mjs//' | sort)
+```
+
+So the review found no dead program. **What it found was a broken one**, and `yes` was not
+useless — it was the only endless source in the system, which is what makes `yes | head -1`
+expressible (`src/kernel/providerfs.mjs:85`), and it is PROOF 1 of `www/m4.html` and PROOF 9 of
+`www/m5.html`. Deleting it would have deleted two committed proofs of the SIGPIPE disposition.
+
+**The useful-or-not question turned out to be the wrong cut.** Every program here carries a
+header stating its role and, where it departs from POSIX, why — `stat` defaulting to `lstat`,
+`uniq` collapsing only ADJACENT lines, `mv` refusing rather than falling back to copy-then-delete.
+The axis on which they differ is not usefulness but **whether anything had ever run them at a
+prompt**, and that is the axis the reported crash lay on.
+
+## F1. `yes` at a bare prompt took the whole session
+
+- Severity: **high** (the product, reachable by typing four characters)
+- Address: `src/bin/yes.mjs` as it was — `WRITE_CAP = 1000000` and `env.write(1, bytes)` per line
+- Verdict: **CONFIRMED by measurement**, `bench/m31-bin/probe.py`
+- Disposition: **FIXED**, with a control that reproduces it
+
+### The failure
+
+Typing `yes` at the landing desktop's prompt. No prompt ever returns, and the page stops
+answering: measured Chrome headless 2026-12-11, **the page took 29.05 s to answer an 8 s poll
+loop** and the terminal held 797 characters — its own 400-line cap, so the terminal was never the
+problem. Lowering the cap to 10 writes brought the same prompt back **in 0.21 s**, which is what
+located the cause in the loop rather than anywhere downstream of it.
+
+### Why it is not a slow program
+
+Every successful write to a pty calls the kernel's `#wakeMasters` (`writeOutput` in
+`src/kernel/pty.mjs`), which wakes `term`'s relay; `term` turns ONE `read(master)` into ONE
+display list posted to the main thread however few bytes it read (`src/bin/term.mjs:310-320`). A
+two-byte write therefore costs one wake and up to one main-thread render, and a cap counted in
+WRITES asked for a million of them.
+
+The reader's only stop is Ctrl-C, and that is the trap: SIGINT is fatal by default so the kernel
+applies the disposition itself, but the byte has to travel the main thread to get there. **A
+program that starves the main thread has taken away the only thing that stops it.**
+
+### Why no registered check saw it
+
+`scripts/check.py` runs `yes` only inside `yes | head -1`, where `head` closes the read end and
+the signal kills the writer in two writes. The check asserts the PIPELINE; the defect is in the
+program alone. `bench/m4-fs/program.mjs` does not even use this file — it stages its own inline
+`yesStage`, so the one harness named in the old header was never exercising it.
+
+### The fix
+
+`yes` writes a `MAX_INLINE` block of WHOLE lines instead of a line, which is what GNU `yes` does.
+Measured after: **0.25 s and the prompt returns.**
+
+The reduction is bounded by `PTY_OUTPUT_BYTES` and not by the block: `libos.write` is a
+short-count loop and the ring is 16,384 bytes, so a 65,404-byte block is four syscalls and four
+wakes rather than one — 8,192 lines per render where the old writer bought one.
+
+Ignoring the write's return is UNCHANGED and is a separate fact from the block size: that is what
+keeps the SIGPIPE disposition observable. A pipeline's reader closes during the first block, so
+the signal still arrives on write 1 or 2 and the block cannot reach that path.
+`src/kernel/pipe.mjs:178-185` gives every PARKED writer -EPIPE and SIGPIPE when the last reader
+closes, which is what makes a block-writer die of the signal exactly as a line-writer did.
+
+The cap is now counted in bytes OFFERED rather than written. Advancing by the write's return would
+never advance against a sink that refuses every write, and a bound a failing sink turns into an
+infinite loop is worse than the one it replaced.
+
+### The control
+
+`bench/m31-bin/probe.py --prove-failure` serves a `yes` that writes a line per syscall and
+REQUIRES the run to report it took the session. Measured: **`latencyMs: null`** — the page could
+not answer a `page.evaluate("1")` at all, against **1.3 ms** for the fixed program. That is the
+reported bug's own shape.
+
+**The control found a defect in itself first, and that is why it is scored rather than trusted.**
+Its first version patched only the write and left the byte accounting advancing by a whole block,
+so the loop still ran 31 times, wrote 62 bytes, and came back GREEN reporting the FIXED program's
+own 2,027,524-byte total. A half-world was indistinguishable from the fix. It patches both sites
+now, each behind a STALE AS A RIG guard.
+
+## F2. Nothing had ever run most of these at a prompt
+
+- Severity: **medium** (a coverage gap, and F1 is what was in it)
+- Verdict: **CONFIRMED** — F1 is the existence proof
+- Disposition: **FIXED** by `bench/m31-bin/probe.py`, which runs all 35
+
+The gap F1 sat in is structural rather than specific to `yes`: the suite exercises programs
+through the proofs that need them, so a program is covered in the shape some milestone wanted and
+not in the shape a reader types. `bench/m31-bin/probe.py` closes it by running every program in
+`/usr/bin` at the real prompt and measuring **the page's own latency afterwards**.
+
+**It is not an exit code.** A program that writes forever has not failed by any test the kernel
+applies: the process is alive, the writes succeed, `/proc` is healthy. What is lost is the
+reader's ability to do anything next.
+
+### The first clause was wrong, and it would have reported nine working programs as broken
+
+The probe first scored on *did a prompt come back*. Nine programs here — `files`, `editor`,
+`paint`, `imgview`, `taskmgr`, `term`, `winopen`, `sh`, `desktop` — open a window or read fd 0 and
+then poll, so in the FOREGROUND they hold the prompt for as long as they run. That is what every
+shell does. Scoring on the prompt called all nine broken and would have buried the one that is
+not, in a table a reader was being asked to cut programs from.
+
+The discriminator is the one the reported bug actually destroyed. Measured: a program that holds
+the prompt leaves the desktop answering in **1.0 ms** (`files`), and `yes` fixed answers in
+**1.3 ms**, while the defect could not answer at all. **The two populations are three orders of
+magnitude apart**, so the 150 ms ceiling is not a tuned threshold and does not need to be.
+
+`took_session` is the verdict and `prompt` is kept as a second reading, because the two together
+name which of the three states a program is in.
+
+**Every program gets its own page load**, because the failure under test takes the terminal with
+it and a second command typed into a flooded widget measures the flood. That is why the probe is
+slow and why it is not a registered check.
+
+## F3. `oldhome` has no registered check, and is NOT a removal candidate
+
+- Verdict: **REJECTED** as a cut
+- Disposition: **OPEN**, with a stated retirement condition
+
+`oldhome` is the only program no registered check names. It is still live: `www/shell.mjs:259`
+prints a boot notice that tells a returning reader to run it, so deleting it would leave the
+product naming a command that does not exist. It is a one-time migration for a volume seeded when
+`SEED_DEST` was `/Users/Default` (`src/kernel/providerfs.mjs:64` says it is in the base on
+purpose).
+
+It retires when no volume can still carry that tree, which is **not knowable from here** — a
+reader's OPFS is not ours to survey. So it stays, and the honest statement is that its expiry is
+unobservable rather than unmet.
+
+## F4. `sort`'s one explanatory comment cited an identifier that did not exist
+
+- Severity: **low** (a comment, but the one comment that answers "why can `sort` not stream?")
+- Address: `src/bin/sort.mjs:4` — "the bound is `MAX_SLURP` in `std.slurp`"
+- Verdict: **CONFIRMED.** `grep -rn MAX_SLURP src/` answered ONE line, that comment.
+  `std.slurp`'s bound was an unnamed default parameter, `cap = 8 * 1024 * 1024`
+- Disposition: **FIXED** — `MAX_SLURP` is now a named export in `src/libos/std.mjs` and `slurp`
+  defaults to it, so the citation resolves
+
+A reader following that comment to find the limit found nothing by that name and a bare literal in
+a signature. `STD` is `Object.freeze({ ...std })` (`src/libos/process.mjs:98`), so the export
+reaches `env.std.MAX_SLURP` with no registration.
+
+The comment was not wrong about the BEHAVIOUR — `slurp` does cap and does answer -EFBIG — only
+about there being a name for the figure. That is the cheapest shape a stale citation has, and the
+reason to fix it in the direction of the comment rather than the other way: the name is what the
+one explanation of `sort`'s design already assumed.
+
+**Found by verifying the addresses in this document rather than by reading the program.** The row
+in the table below was written first, citing `MAX_SLURP`, and the check that every address here
+resolves is what failed.
+
+## What was checked and found sound
+
+Read in full, with no finding: the departures from POSIX are deliberate and each says so where a
+reader meets it.
+
+| Program | The departure, and where its reason is |
+| --- | --- |
+| `stat` | defaults to `lstat`, the OPPOSITE of GNU — this is the tool for finding out whether a thing is a link at all |
+| `uniq` | ADJACENT lines only, which is what keeps it streamable |
+| `mv` | `SYS_rename` and never copy-then-delete; refuses across a mount rather than silently copying |
+| `sort` | slurps, because sorting cannot emit its first line until it has seen its last; the bound is `MAX_SLURP` |
+| `tail` | holds a ring of `want` lines, bounded by the ANSWER and not the input |
+| `df` | calls `statfs` and publishes no figure of its own |
+| `pwd` | reads `/proc/<pid>/cwd` because there is no `getcwd` — which makes it a CHECK that the cwd crossed `spawn` |
+| `grep` | fixed string by default, `-E` for a JS regexp, because POSIX BRE is not JavaScript's syntax |
+| `echo` | `-n` only as the first word |
+| `kill` | no `%1`; a job spec is the shell's table, so `sh` expands it to a pid first |
+| `true` | carries the program contract, being the smallest program that has one |
+
+## What this review does not cover
+
+The windowed programs — `files`, `editor`, `taskmgr`, `desktop`, `paint`, `imgview`, `term`,
+`winopen`, `clip`, `pkg`, `sh` — were run at a prompt here and asked only whether they gave the
+prompt back. **Their own surfaces are not reviewed by this.** `files` alone is 7,619 lines and has
+its own milestones; nothing here is evidence about what it draws.
