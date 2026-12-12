@@ -5,8 +5,14 @@
   "_the_gate_was_once_stricter_than_the_rule": "An agent brief demanded a zero S1 count, which S1's own quotation exemption does not require. Reaching zero cost three recorded data in docs/CONSTRAINTS.md: two verbatim bug reports and the literal content a mv test wrote. All three are restored and the lint now implements the exemption instead. One residual is left standing at docs/CONSTRAINTS.md:2281, where the quotation wraps across a line break, because a quote regex allowed to cross a newline swallows everything between two unrelated quote marks.",
   "_s6_is_not_a_reflow": "S6 3497 -> 3145 is the files whose lines were already near the limit. docs/designs/ and docs/research/ are written one paragraph per line -- 1726 overlong lines, median 271 columns, max 3346 -- and are NOT reflowed. A reflow there stales 163 <file>.md:NNN cross-references that nothing validates, so it owes one mechanical pass that rewrites them in the same change.",
   "_the_word_gates_were_invented_and_one_was_impossible": "CLAUDE.md was given an 11000-word gate by the coordinator, from 13567, with no derivation. It landed at 12382. Measured on the result: 296 prose sentences, mean 23.3 words, and only 80 of them carry no identifier, number, path or RFC 2119 keyword, totalling 1228 words. Cutting EVERY one of those 80 lands at 11165 -- still above the gate -- and they include 'A process reaches the system only through the syscall channel', which is the project's stated one invariant. So 11000 was unreachable without deleting the thing the document exists to say. A word ceiling on a document that is 11 percent addresses is not a style gate; the per-rule counts below are.",
-  "_ratcheted_when_the_tree_stopped_moving": "An earlier attempt to write these mid-pass read S6 3147 against the 3145 ceiling it had just set, one minute later, because an agent was still editing CLAUDE.md. A ceiling cannot be measured against a tree being written. These are the figures after all six passes landed.",
-  "S1": 205,
-  "S3": 12066,
-  "S6": 3041
+  "_ratcheted_when_the_tree_stopped_moving": "Re-baselined 2026-12-12 after rebasing onto origin/main, which added 15 commits. The tree-wide figures rose with no prose edited -- S3 12066 to 12984 -- because the new commits add code, and the top contributors are main's files (scripts/check.py, src/bin/xray.mjs new at 266). That is why `docs` exists below: a single tree-wide ceiling cannot tell main's code churn from a prose pass being given back.",
+  "S1": 225,
+  "S3": 12984,
+  "S6": 3085,
+  "_what_the_pass_actually_did": "Measured on the same 45 authored .md files, origin/main against this branch: S1 346 -> 28, S3 980 -> 301, S6 2206 -> 1751. Those are the figures the `docs` ceilings freeze. Re-derive by scoring each file's origin/main blob with this linter rather than trusting these numbers.",
+  "docs": {
+    "S1": 28,
+    "S3": 301,
+    "S6": 1751
+  }
 }

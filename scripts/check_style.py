@@ -369,6 +369,17 @@ def lint_doc(text: str) -> list[str]:
 
 
 def lint_budget(found: dict[str, list], budget: dict) -> list[str]:
+    """Score the tree against its ceilings, and the authored prose against its own tighter set.
+
+    TWO scopes, because one ceiling over everything cannot hold a prose gain. The tree-wide figure
+    moves whenever `src/`, `www/`, `scripts/` or `bench/` gains code, and a wording pass does not
+    touch those: rebasing onto fifteen commits took S3 from 12,066 to 12,984 with no prose edited
+    at all, which under a single ceiling is indistinguishable from giving the pass back. Measured
+    on the same 45 authored `.md` files, that rebase moved the docs figures not at all.
+
+    So `docs` is the gate on what a register pass owns, and the tree-wide one is the gate on the
+    whole corpus. A doc regression has to clear the tighter number, whatever the code is doing.
+    """
     problems = []
     for rule, hits in sorted(found.items()):
         ceiling = budget.get(rule)
@@ -381,6 +392,23 @@ def lint_budget(found: dict[str, list], budget: dict) -> list[str]:
             problems.append(
                 "%s is over its ceiling: %d violations against %d allowed.%s"
                 % (rule, len(hits), ceiling, where))
+
+    docs_ceilings = budget.get("docs")
+    if not isinstance(docs_ceilings, dict):
+        return problems + ["%s carries no `docs` ceilings, so a prose regression is only visible "
+                           "against a tree-wide figure that code churn moves" % BUDGET.name]
+    for rule, hits in sorted(found.items()):
+        ceiling = docs_ceilings.get(rule)
+        if ceiling is None:
+            problems.append("%s has no `docs` ceiling in %s" % (rule, BUDGET.name))
+            continue
+        in_docs = [h for h in hits if h[0].endswith(".md")]
+        if len(in_docs) > ceiling:
+            worst = in_docs[0]
+            problems.append(
+                "%s is over its ceiling IN THE AUTHORED DOCS: %d against %d allowed. first at "
+                "%s:%d (%s). The tree-wide figure can be green while this is red, which is the "
+                "point of having both" % ((rule, len(in_docs), ceiling) + worst))
     return problems
 
 
