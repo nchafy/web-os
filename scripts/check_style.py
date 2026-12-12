@@ -1,0 +1,387 @@
+#!/usr/bin/env python3
+"""`docs/STYLE.md` has the shape that lets it be pruned, and the tree obeys it.
+
+    scripts/check_style.py                 # lint the style file AND the tree
+    scripts/check_style.py --count         # print the tree's totals, exit 0
+    scripts/check_style.py --list S1       # every S1 violation, with addresses
+    scripts/check_style.py --prove-failure # inject a violation per mutant, require each caught
+
+The tree is not clean and cannot be made clean in one change: the counts in
+`scripts/check_style_budget.json` are CEILINGS that may only fall. A change that raises one is a
+reviewable diff, the way `scripts/check_floors.json` makes a lowered floor reviewable.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import pathlib
+import re
+import subprocess
+import sys
+
+HERE = pathlib.Path(__file__).resolve().parent
+REPO = HERE.parent
+DOC = REPO / "docs" / "STYLE.md"
+BUDGET = HERE / "check_style_budget.json"
+
+REQUIRED = ("Why:", "Stale when:", "Added:")
+
+RULE_RE = re.compile(r"^## (S(\d+)) — (.+)$", re.M)
+RETIRED_RE = re.compile(r"^## Retired\s*$", re.M)
+
+# ---------------------------------------------------------------------------
+# S1, S3, S6: what the tree is scored on.
+# ---------------------------------------------------------------------------
+
+#: `I` is matched case-sensitively. Matching it case-insensitively reads every `for (let i = 0`
+#: as a first-person pronoun and over-reports by roughly 2.7x (4136 against 1543, measured
+#: 2026-12-11 over the same tree).
+FP_CASED = re.compile(r"\bI\b|\bI'(?:m|ve|ll|d)\b")
+FP_ANY = re.compile(
+    r"\b(?:we|we're|we've|we'll|we'd|us|our|ours|ourselves|my|mine|myself|let's)\b", re.I)
+
+#: Two or more consecutive all-capital words. An underscored identifier cannot match: `_` is a
+#: word character, so `WITEM_TRAY` offers no word boundary after `WITEM`.
+SHOUT = re.compile(r"\b[A-Z]{2,}(?:[ '](?:[A-Z]{2,}))+\b")
+
+#: An RFC 2119 keyword is a keyword, not emphasis (S3). An acronym is not emphasis either.
+SHOUT_EXEMPT = frozenset("""
+MUST NOT SHOULD MAY SHALL REQUIRED OPTIONAL RECOMMENDED
+ABI API CPU CSS CSP COOP COEP DOM DPR FD GPU HTML HTTP IO JS JSON MIME OS PID PNG POSIX RAM RGB
+RGBA RPC SAB SVG TTY UI URL UTF VFS WASM WASI WM XDG EWMH ID OK TODO FIXME BSD GNU IEEE ISO RFC
+NAME SYNOPSIS DESCRIPTION OPTIONS FILES ERRORS EXAMPLES NOTES BUGS AUTHORS STANDARDS HISTORY
+SEE ALSO EXIT STATUS RETURN VALUE ENVIRONMENT CAVEATS CONFIGURATION LIBRARY ATTRIBUTES PARAMETERS
+""".split())
+
+MAX_COLS = 100
+
+PROSE_EXT = frozenset({".md", ".txt"})
+CODE_EXT = frozenset({".mjs", ".js", ".py", ".sh", ".html"})
+
+#: A file whose subject genuinely is its authors, per S1's **Stale when**. Each row carries its
+#: reason, because an exemption with no reason is a hole nobody can close.
+EXEMPT = {
+    "LICENSE": "a licence is quoted verbatim and is not this project's prose",
+}
+
+LINE_COMMENT = {".mjs": "//", ".js": "//", ".py": "#", ".sh": "#"}
+STRING_RE = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"|`(?:[^`\\]|\\.)*`")
+BLOCK_RE = re.compile(r"/\*.*?\*/|<!--.*?-->|\"\"\".*?\"\"\"", re.S)
+HTML_TEXT_RE = re.compile(r">([^<>]{3,})<")
+#: A verbatim quotation keeps its source's words (S1, S3). A markdown blockquote is one.
+QUOTE_RE = re.compile(r"^\s*>.*$", re.M)
+URL_RE = re.compile(r"https?://\S+")
+
+
+def prose_lines(path: str, text: str) -> list[tuple[int, str]]:
+    """The `(lineno, text)` pairs a human reads as prose, quotations removed.
+
+    For `.md` and `.txt` that is every line. For code it is comment lines, string literals and
+    HTML text nodes only, so a loop variable and an identifier are never scored.
+    """
+    ext = path[path.rfind("."):] if "." in path.rsplit("/", 1)[-1] else ""
+    text = QUOTE_RE.sub("", text)
+    if ext in PROSE_EXT:
+        return [(i + 1, ln) for i, ln in enumerate(text.splitlines())]
+
+    out: list[tuple[int, str]] = []
+    marker = LINE_COMMENT.get(ext)
+    for i, line in enumerate(text.splitlines()):
+        if marker:
+            at = line.find(marker)
+            if at >= 0:
+                out.append((i + 1, line[at:]))
+                continue
+        frag = " ".join(STRING_RE.findall(line))
+        if ext == ".html":
+            frag += " " + " ".join(HTML_TEXT_RE.findall(line))
+        if frag.strip():
+            out.append((i + 1, frag))
+    # Block comments and docstrings are scored whole, attributed to their opening line.
+    for m in BLOCK_RE.finditer(text):
+        out.append((text.count("\n", 0, m.start()) + 1, m.group(0)))
+    return out
+
+
+def shouted(fragment: str) -> list[str]:
+    """Shouted runs in `fragment`, with RFC 2119 keywords and acronyms discounted."""
+    hits = []
+    for run in SHOUT.findall(fragment):
+        words = run.replace("'", " ").split()
+        if all(w in SHOUT_EXEMPT for w in words):
+            continue
+        if not any(len(w) >= 4 and w not in SHOUT_EXEMPT for w in words):
+            continue
+        hits.append(run)
+    return hits
+
+
+def overlong(path: str, text: str) -> list[int]:
+    """Line numbers over `MAX_COLS`, with S6's exemptions applied."""
+    bad, in_fence = [], False
+    for i, line in enumerate(text.splitlines(), 1):
+        stripped = line.strip()
+        if stripped.startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence or stripped.startswith("|") or stripped.startswith(">"):
+            continue
+        if URL_RE.search(line):
+            continue
+        if len(line) > MAX_COLS:
+            bad.append(i)
+    return bad
+
+
+def tracked() -> list[str]:
+    out = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z"],
+                         capture_output=True, text=True, check=True).stdout
+    return [p for p in out.split("\0") if p]
+
+
+def scan(paths: list[str] | None = None) -> dict[str, list[tuple[str, int, str]]]:
+    """Every violation as `{rule: [(path, lineno, evidence), ...]}`."""
+    found: dict[str, list[tuple[str, int, str]]] = {"S1": [], "S3": [], "S6": []}
+    for p in paths if paths is not None else tracked():
+        name = p.rsplit("/", 1)[-1]
+        ext = p[p.rfind("."):] if "." in name else ""
+        if p in EXEMPT or (ext not in PROSE_EXT | CODE_EXT and name not in ("LICENSE",)):
+            continue
+        try:
+            text = (REPO / p).read_text(encoding="utf-8", errors="replace")
+        except (IsADirectoryError, FileNotFoundError, OSError):
+            continue
+        for lineno, frag in prose_lines(p, text):
+            for m in FP_CASED.findall(frag) + FP_ANY.findall(frag):
+                found["S1"].append((p, lineno, m))
+            for run in shouted(frag):
+                found["S3"].append((p, lineno, run))
+        for lineno in overlong(p, text):
+            found["S6"].append((p, lineno, "%d columns" % len(text.splitlines()[lineno - 1])))
+    return found
+
+
+# ---------------------------------------------------------------------------
+# docs/STYLE.md's own shape, on `check_practices.py`'s model.
+# ---------------------------------------------------------------------------
+
+def rules(text: str):
+    """Each rule as `(number, title, body)`, body ending at the next rule or at §Retired."""
+    retired_at = RETIRED_RE.search(text)
+    limit = retired_at.start() if retired_at else len(text)
+    found = [m for m in RULE_RE.finditer(text) if m.start() < limit]
+    out = []
+    for i, m in enumerate(found):
+        end = found[i + 1].start() if i + 1 < len(found) else limit
+        out.append((int(m.group(2)), m.group(3).strip(), text[m.end():end]))
+    return out
+
+
+def lint_doc(text: str) -> list[str]:
+    problems: list[str] = []
+    found = rules(text)
+    if not found:
+        return ["docs/STYLE.md carries no `## SN — ` rules at all"]
+
+    seen: dict[int, str] = {}
+    for number, title, body in found:
+        tag = "S%d" % number
+        if number in seen:
+            problems.append("%s is used twice: %r and %r" % (tag, seen[number], title))
+        seen[number] = title
+
+        for field in REQUIRED:
+            if field not in body:
+                problems.append(
+                    "%s (%s) has no `%s` — %s"
+                    % (tag, title, field,
+                       "a rule nobody can retire will not be"
+                       if field == "Stale when:" else
+                       "a rule with no measurement is a preference"))
+
+        why = body.split("**Why:**", 1)[1] if "**Why:**" in body else ""
+        why = why.split("**Stale when:**", 1)[0]
+        has_address = bool(re.search(
+            r"(src/|www/|docs/|scripts/|bench/|README|CLAUDE|constraint \d+|check_[a-z0-9]+|"
+            r"\d{4}-\d{2}-\d{2}|https?://|--prove-failure|--count)", why))
+        if why and not has_address:
+            problems.append(
+                "%s (%s) gives a reason with no address: name a path, a measurement, a check, a "
+                "URL or a date, so a reviewer can tell whether it still holds" % (tag, title))
+
+        added = re.search(r"\*\*Added:\*\*\s*(\d{4}-\d{2}-\d{2})", body)
+        if "Added:" in body and not added:
+            problems.append("%s (%s) has an `Added:` that is not an ISO date" % (tag, title))
+        elif added:
+            try:
+                when = datetime.date.fromisoformat(added.group(1))
+            except ValueError:
+                problems.append("%s (%s) has an unparseable Added date" % (tag, title))
+            else:
+                if when > datetime.date.today():
+                    problems.append("%s (%s) is dated in the future (%s)"
+                                    % (tag, title, added.group(1)))
+
+    retired_text = text[RETIRED_RE.search(text).start():] if RETIRED_RE.search(text) else ""
+    for n in range(1, max(seen) + 1):
+        if n not in seen and ("S%d" % n) not in retired_text:
+            problems.append(
+                "S%d is missing from the rules and from §Retired. A number is permanent: move the "
+                "rule to §Retired with its date and reason rather than deleting it" % n)
+
+    # Every rule the scanner scores MUST exist in the file, or the budget names a dead rule.
+    for scored in ("S1", "S3", "S6"):
+        if int(scored[1:]) not in seen:
+            problems.append(
+                "%s is scored against the tree by this script but has no rule in docs/STYLE.md"
+                % scored)
+    return problems
+
+
+def lint_budget(found: dict[str, list], budget: dict) -> list[str]:
+    problems = []
+    for rule, hits in sorted(found.items()):
+        ceiling = budget.get(rule)
+        if ceiling is None:
+            problems.append("%s has no ceiling in %s" % (rule, BUDGET.name))
+            continue
+        if len(hits) > ceiling:
+            worst = hits[0] if hits else None
+            where = " first at %s:%d (%s)" % worst if worst else ""
+            problems.append(
+                "%s is over its ceiling: %d violations against %d allowed.%s"
+                % (rule, len(hits), ceiling, where))
+    return problems
+
+
+#: What `--prove-failure` injects. Each MUST be caught.
+DOC_MUTANTS = (
+    ("a rule with no staleness test",
+     "\n## S99 — a rule that can never be retired\n\nSomething MUST happen.\n\n"
+     "**Why:** `src/nothing.mjs` did a thing on 2026-01-01.\n\n**Added:** 2026-01-01.\n"),
+    ("a rule with no measurement",
+     "\n## S99 — a preference wearing a rule's clothes\n\nSomething MUST happen.\n\n"
+     "**Stale when:** never.\n\n**Added:** 2026-01-01.\n"),
+    ("a reason with no address",
+     "\n## S99 — a rule justified by taste\n\nSomething MUST happen.\n\n"
+     "**Why:** it is simply better this way and everyone agrees.\n\n"
+     "**Stale when:** never.\n\n**Added:** 2026-01-01.\n"),
+    ("a duplicated number",
+     "\n## S1 — a second rule claiming a taken number\n\nSomething MUST happen.\n\n"
+     "**Why:** `src/nothing.mjs`, 2026-01-01.\n\n**Stale when:** never.\n\n"
+     "**Added:** 2026-01-01.\n"),
+)
+
+#: Prose mutants, scanned in memory. Each is one rule's violation and MUST be scored to it.
+TREE_MUTANTS = (
+    ("S1", "a first-person sentence",
+     "doc.md", "We decided the kernel would run in a Worker, because I measured the main thread.\n"),
+    ("S1", "a first-person contraction in a comment",
+     "mod.mjs", "// We'll reuse our own buffer here.\n"),
+    ("S3", "a shouted run",
+     "doc.md", "THE TREE MUST NOT BE EDITED while the suite is running.\n"),
+    ("S6", "a line over the column limit",
+     "doc.md", "x" * (MAX_COLS + 1) + "\n"),
+)
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--count", action="store_true",
+                    help="print the tree's totals against their ceilings and exit 0")
+    ap.add_argument("--list", metavar="RULE",
+                    help="print every violation of RULE (S1, S3, S6) with its address")
+    ap.add_argument("--prove-failure", action="store_true",
+                    help="inject a violation per mutant and require each to be caught")
+    args = ap.parse_args(argv[1:])
+
+    if not DOC.exists():
+        print("docs/STYLE.md is absent", file=sys.stderr)
+        return 2
+    text = DOC.read_text()
+    if not BUDGET.exists():
+        print("%s is absent, so nothing says what the tree is allowed" % BUDGET.name,
+              file=sys.stderr)
+        return 2
+    budget = json.loads(BUDGET.read_text())
+
+    if args.list:
+        rule = args.list.upper()
+        found = scan()
+        if rule not in found:
+            print("no such scored rule: %s (have %s)" % (rule, ", ".join(sorted(found))),
+                  file=sys.stderr)
+            return 2
+        for path, lineno, evidence in found[rule]:
+            print("%s:%d\t%s" % (path, lineno, evidence))
+        print("\n%s: %d violation(s), ceiling %s" % (rule, len(found[rule]), budget.get(rule)))
+        return 0
+
+    if args.count:
+        found = scan()
+        print("%-4s %-10s %-9s %s" % ("rule", "violations", "ceiling", "files"))
+        for rule in sorted(found):
+            files = len({p for p, _, _ in found[rule]})
+            print("%-4s %-10d %-9s %d" % (rule, len(found[rule]), budget.get(rule, "—"), files))
+        return 0
+
+    if args.prove_failure:
+        doc_problems = lint_doc(text)
+        found = scan()
+        if doc_problems:
+            print("docs/STYLE.md does not lint clean, so the mutants below prove nothing:",
+                  file=sys.stderr)
+            for p in doc_problems:
+                print("  - %s" % p, file=sys.stderr)
+            return 2
+        failures = 0
+        for name, mutant in DOC_MUTANTS:
+            at = RETIRED_RE.search(text)
+            spliced = (text[:at.start()] + mutant + "\n" + text[at.start():]
+                       if at else text + mutant)
+            caught = lint_doc(spliced)
+            if caught:
+                print("  caught  %-38s %s" % (name, caught[0]))
+            else:
+                print("  MISSED  %-38s the linter accepted it" % name, file=sys.stderr)
+                failures += 1
+
+        for rule, name, fname, body in TREE_MUTANTS:
+            tmp = REPO / ("__style_mutant__" + fname)
+            tmp.write_text(body)
+            try:
+                hits = scan([tmp.name])[rule]
+            finally:
+                tmp.unlink()
+            if hits:
+                print("  caught  %-38s %s scored %s" % (name, rule, repr(hits[0][2])))
+            else:
+                print("  MISSED  %-38s %s scored nothing" % (name, rule), file=sys.stderr)
+                failures += 1
+
+        if failures:
+            print("%d mutant(s) were not caught, so this linter has not been shown capable of "
+                  "failing" % failures, file=sys.stderr)
+            return 1
+        print("\nall %d mutant(s) caught; docs/STYLE.md lints clean"
+              % (len(DOC_MUTANTS) + len(TREE_MUTANTS)))
+        return 0
+
+    problems = lint_doc(text)
+    found = scan()
+    problems += lint_budget(found, budget)
+    for p in problems:
+        print("  - %s" % p, file=sys.stderr)
+    if problems:
+        print("style: %d problem(s)" % len(problems), file=sys.stderr)
+        return 1
+    print("docs/STYLE.md: %d rule(s), every one with a measurement and a staleness test"
+          % len(rules(text)))
+    print("the tree is within every ceiling: " + ", ".join(
+        "%s %d/%s" % (r, len(found[r]), budget.get(r)) for r in sorted(found)))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

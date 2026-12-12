@@ -1,0 +1,6 @@
+{
+  "_": "Ceilings, not floors. A number here may only FALL. Measured by scripts/check_style.py --count; raising one is a reviewable diff. Baseline taken 2026-12-11 at 41e5cc5, before the first wording pass.",
+  "S1": 1235,
+  "S3": 12648,
+  "S6": 3497
+}
