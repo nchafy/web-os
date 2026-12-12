@@ -1,7 +1,7 @@
 // `man` under plain Node, against the program and the page that ship.
 //
-//   node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m33-man/probe.mjs
-//   node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m33-man/probe.mjs --prove-failure
+//   node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m34-man/probe.mjs
+//   node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m34-man/probe.mjs --prove-failure
 //
 // THE PROGRAM IS IMPORTED, NOT COPIED. `bench/m20-verbs/loader.mjs` makes `/src/abi.mjs` resolve to
 // this repository's, which is the only reason `src/bin/man.mjs` can be imported at all outside a

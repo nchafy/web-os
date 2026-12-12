@@ -994,7 +994,15 @@ class Control:
     #: withheld figure reads as one the window cannot account for. Scored on `orphansDated`, which
     #: is 0 in every honest run: `orphanExits` moves in BOTH worlds and so cannot tell them apart.
     NAIVE_PAIRING = "naive-pairing"
-    #: M33. NOT A WORLD AT ALL: a parser control, `milestone-unchecked`'s shape. `_doc_table_rows`
+    #: The framebuffer milestone's own control, forwarded to `src/bin/fbtest.mjs`'s argv as `-s 1`:
+    #: ONE whole-frame data object instead of four strips. The frame is then written in four
+    #: `DOBJ_F_APPEND` chunks and `DataMgr.set` recopies the whole held payload on each one -
+    #: 392,424 bytes a frame, which `shapeOf(1).appendCopy` derives. It is still five syscalls a
+    #: frame, so what must move is the shape and the blit count and nothing else: the call count,
+    #: the frame rate, the pixels and the renderer's own cost are identical in both worlds, which
+    #: is the finding rather than a weakness in the control.
+    ONE_OBJECT_FRAME = "one-object-frame"
+    #: M34. Not a world at all: a parser control, `milestone-unchecked`'s shape. `_doc_table_rows`
     #: takes its block as an ARGUMENT, so this runs it over `DOC_ROW_FIXTURE` — a committed page
     #: whose two-column table carries one row separated from its gloss by ONE space — and the run
     #: MUST raise `Unmeasurable` naming that line. A row the predicate skips is indistinguishable
@@ -1099,6 +1107,7 @@ CONTROL_RUNS = {
     Control.WORKER_UNMEASURED: ("worker-unmeasured",),
     Control.NO_CENSUS: ("no-census",),
     Control.NAIVE_PAIRING: ("naive-pairing",),
+    Control.ONE_OBJECT_FRAME: ("one-object-frame",),
     Control.DOC_ROW_DROPPED: ("doc-row-dropped",),
 }
 
@@ -1392,6 +1401,15 @@ MILESTONE_EXEMPT: Dict[str, str] = {
     "m31": "the run is ~13 minutes, longer than the whole suite, because it is one page load per "
            "program for all 35 in /usr/bin. bench/m31-bin/probe.py is the gate, and it scores the "
            "PAGE'S LATENCY rather than a returned prompt (constraint 349).",
+    "m34": "its subject is already inside `landing`'s expectations and a check_m34 would re-drive "
+           "one page to re-assert them. `_landing_docs` derives the installed doc/* rows, the "
+           "src/doc/*.txt stems on disk and the bin/* rows, and requires the installed set to "
+           "equal what is on disk and to name a program -- so a page written and never installed "
+           "is red there, which is the defect that actually happened. `_doc_table_rows` refuses a "
+           "page whose table it cannot read, and `--negative doc-row-dropped` scores that refusal "
+           "over a committed fixture. What those cannot reach is `man` itself, and its gate is "
+           "bench/m34-man/probe.mjs: 28 clauses with 13 inverting, in plain node, because `man` "
+           "is a program and not a page.",
     "m2a": "its gate is scripts/fsfuzz.py, which runs 10,000 torn journals in plain node in about "
            "three seconds BECAUSE nothing in src/fs/ touches OPFS, a SAB or a Worker (CLAUDE.md). "
            "A browser-driven check cannot reach that, and making one would be the second "
@@ -8967,6 +8985,159 @@ _NAIVE_PAIRING_FAILS = (
     "the page's own verdict is ok",
 )
 
+# M33: a frame of a process's own pixels, priced in a browser.
+#
+# `bench/m33-fb/probe.mjs` already measures the four-strip shape against the real stub, the real
+# table, the real DataMgr, the real WinMgr and the real Surface - under node, where the probe's own
+# header says its 0.675 ms frame is an upper bound and not a prediction: that harness answers every
+# call inline on one thread, so it carries no structured clone of the payload map, no real
+# putImageData, no real drawImage, no compositor and no real Atomics.wait park. This check is the
+# same program in a browser, which is the only place those four exist.
+
+M33_TIMEOUT = 240.0
+M33_DOCUMENT = "/www/m33.html?proofs=1"
+
+M33_READY = ("(() => { const M = globalThis.M33 || {}; const s = M.state; "
+             "return (s === 'done' || s === 'failed' || s === 'aborted' || s === 'error') "
+             "? 1 : 0 })()")
+
+#: Every clause the page publishes, as `(proof, key, label)`, on `_M32_CLAUSES`' model: the labels
+#: this check records and the keys it reads come out of one table, and the body REFUSES a key the
+#: page did not publish rather than recording an expectation about nothing.
+_M33_CLAUSES = (
+    # PROOF 1: it ran as an ordinary process, twice, and got what it asked for.
+    ("program", "theProgramRanAsAProcessAndExitedCleanly",
+     "the program ran as an ordinary process and exited 0, twice"),
+    ("program", "itGotAWindowAndADescriptorOfItsOwn",
+     "it got a window and a descriptor of its own"),
+    ("program", "theSurfaceIsTheFrameTheQuestionIsAbout",
+     "and a surface of exactly the frame the question is about"),
+    ("program", "itDrewEveryFrameItWasAskedFor",
+     "it drew every frame it was asked for, in both runs"),
+    ("program", "itRefusedNothing", "and refused nothing"),
+    ("program", "thePacedRunIsTheShippedDefault",
+     "the paced run is the program's own shipped default"),
+    ("program", "theFlatOutRunReallyTurnedPacingOff",
+     "and the flat-out run really did turn pacing off"),
+    # PROOF 2: the four-strip shape and the call count it buys. The control lives here.
+    ("shape", "theFrameIsFourStripsEachOneByteRegion",
+     "the frame is four strips and each is one byte region"),
+    ("shape", "soNothingIsEverAppendedTo", "so no payload is ever appended to"),
+    ("shape", "fourLongLivedObjectsAreRewrittenInPlace",
+     "four long-lived objects are rewritten in place"),
+    ("shape", "theDerivedShapeIsFiveSyscallsAFrame",
+     "the shape derives five syscalls a frame"),
+    ("shape", "andTheHistogramCountedExactlyThat",
+     "and the program's own histogram counted exactly that many"),
+    ("shape", "theKernelCountedAtLeastTheLoopsCalls",
+     "the kernel's own account carries at least the loop's calls"),
+    ("shape", "theKernelsServiceTimeWasReadable",
+     "and its service time was readable through /proc"),
+    # PROOF 3: the pixels a reader would see, read back off the canvas the browser painted.
+    ("pixels", "theLiveWindowHasASurfaceOfTheRightSize",
+     "the live window's surface is the size the program asked for"),
+    ("pixels", "everyBlitLandedAndNoneWasUnbacked",
+     "every blit landed, none was unbacked and no op was unknown"),
+    ("pixels", "fourBlitsLandInEveryBatch", "four blits land in every batch"),
+    ("pixels", "theBatchIsOneOpPerStripAndNothingElse",
+     "and a batch is one op per strip and nothing else"),
+    ("pixels", "thePixelsAreTheProgramsOwnGenerator",
+     "the pixels on the canvas are the program's own generator"),
+    ("pixels", "theStripsOnScreenAreOneFrameAndNotAMixture",
+     "and the strips on screen are one frame, not a mixture"),
+    ("pixels", "theProcessCouldNotReadTheBlitCountersAndSaidSo",
+     "the process could not read the blit counters and said so"),
+    ("pixels", "andThePageSuppliesThemInstead", "and this page supplies them instead"),
+    # PROOF 4: the four costs node could not price.
+    ("browser", "thePaceWasKeptInABrowser",
+     "the 28 ms budget covers the p95 frame in a browser"),
+    ("browser", "flatOutTheChannelClearsThatPace", "flat out, the channel clears that pace"),
+    ("browser", "aPacedRunNeverBeatsItsOwnPace", "and a paced run never beats its own pace"),
+    ("browser", "theGeneratorAndTheHandoverAreReportedApart",
+     "the generator and the handover are reported apart"),
+    ("browser", "theParkIsRealAndItsTimeIsInsideTheCallTime",
+     "the park is real and its time is inside the call time"),
+    ("browser", "thePayloadCrossedTheBoundaryAsAMap",
+     "the payload crossed the worker boundary as a map"),
+    ("browser", "andItArrivedAsAWholeBitmapPerStrip",
+     "and arrived as a whole bitmap per strip"),
+    ("browser", "thePageRanTheRealRenderer", "the page ran the real renderer over every batch"),
+    ("browser", "andOneBatchFitsTheFrameBudget",
+     "and one batch's render fits the frame budget"),
+    ("browser", "thePageKeptPresentingWhileTheProcessDrew",
+     "the page kept presenting frames while the process drew"),
+)
+
+M33_LABELS = (
+    "page isolated",
+    "the page raised no error",
+    "no process faulted",
+) + tuple(label for _, _, label in _M33_CLAUSES) + (
+    "the page's own verdict is ok",
+    "served m33.html",
+    "document COOP",
+    "document COEP",
+)
+
+READ_M33 = """(() => {
+  const M = globalThis.M33 || {}
+  return {
+    state: String(M.state || ''),
+    verdict: String(M.verdict || ''),
+    phase: String(M.phase || ''),
+    isolated: M.isolated === true,
+    errors: (M.errors || []).map(String),
+    faults: (M.faults || []).map(String),
+    notes: (M.notes || []).map(String),
+    proofs: M.proofs || {},
+    readings: M.readings || {},
+  }
+})()"""
+
+M33_SHAPE = {
+    "state": str, "verdict": str, "phase": str, "isolated": bool,
+    "errors": list, "faults": list, "notes": list, "proofs": dict, "readings": dict,
+}
+
+#: The readings worth attaching to a failed clause: the two accounts' headline figures, what the
+#: canvas had on it, and the browser-only costs. The whole reading is the four costs plus two
+#: forty-key accounts, and most of it says nothing about why a clause turned.
+_M33_ACCOUNT_KEYS = (
+    "exit", "why", "strips", "rows", "bytes", "chunks", "appendCopy", "frameBytes",
+    "syscallsPerFrame", "frames", "want", "interval", "ms", "fps", "meanMs", "p95Ms", "maxMs",
+    "fillMs", "callMs", "sleepMs", "lateFrames", "refusals", "syscalls", "syscallMs",
+    "kernelMs", "kernelCalls", "kernelWhy", "blits", "blitsUnbacked", "win", "fd", "objs",
+)
+
+#: What `--negative one-object-frame` must break: the shape, and the blit count that follows from
+#: it. Five labels, and the narrowness is the whole value of this control.
+#:
+#: `-s 1` asks the program for ONE whole-frame data object instead of four strips, which is the
+#: shape `src/bin/fbtest.mjs`' own header argues against: `src/libos/syscall.mjs`'s `dataobjSet`
+#: splits a payload above `MAX_INLINE` into a replacing chunk and `DOBJ_F_APPEND` chunks after it,
+#: and `DataMgr.set` reallocates and recopies the whole held payload on every append - 0 + 65,404
+#: + 130,808 + 196,212 = 392,424 bytes a frame, which `shapeOf(1).appendCopy` derives and
+#: `bench/m33-fb/probe.mjs` §10 measures as real time.
+#:
+#: What must hold is the informative half, and it is why this control is worth having over a
+#: payload-dropping one. One object is five syscalls a frame too - four append chunks and one draw
+#: against four replacing sets and one draw - so `the shape derives five syscalls a frame` and `and
+#: the program's own histogram counted exactly that many` are green in both worlds, and so are the
+#: fps clauses, the pixel clauses and the renderer's own cost. The recopy is invisible in the call
+#: count and visible only in the bytes, which is exactly the reading a check over syscalls alone
+#: would miss: a reader who saw only the call count would conclude the strips buy nothing.
+#:
+#: It is a world the program is in and not a mutation of the page: `?one_object=1` is forwarded to
+#: all three phases' argv through the page's one `argvFor`, so the measured subject is the program
+#: running in the other shape rather than this page's arithmetic about it.
+_ONE_OBJECT_FRAME_FAILS = (
+    "the frame is four strips and each is one byte region",
+    "so no payload is ever appended to",
+    "four long-lived objects are rewritten in place",
+    "four blits land in every batch",
+    "the page's own verdict is ok",
+)
+
 _THUMB_AT_TOP_FAILS = (
     "and at the bottom when the view is",
     "and one measured notch moves it strictly between the two",
@@ -9497,6 +9668,25 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "in records, the enter/exit pairing across a wrap, the orphan that must be given "
                 "no duration, the gap `dropped` cannot see, and an audit of the whole lesson "
                 "corpus against the ABI. 32 clauses, no isolation required.",
+        ), "m33": Expect(
+            UNMEASURABLE,
+            why="the same mechanism, and it takes every figure: without COOP/COEP there is no "
+                "SAB, so no kernel boots, no `fbtest` process runs, no payload crosses the worker "
+                "boundary and there is no canvas to blit onto. `www/m33.html` goes through "
+                "`requireIsolation` and reports `aborted` before it boots anything; gate N3 "
+                "asserts that refusal through refusal_expr/refusal_want.\n"
+                "Unmeasurable rather than a failure, because a failure would claim a frame rate "
+                "was measured and found wanting. A frame rate is exactly what this check adds, "
+                "so reporting one for a system with no syscall channel at all would be the "
+                "most misleading row the suite could print.\n"
+                "The arithmetic is still provable with no browser at all, which is what makes "
+                "this declaration honest rather than a hole: `bench/m33-fb/probe.mjs` drives "
+                "`src/bin/fbtest.mjs` against the real syscall stub, the real table, the real "
+                "`DataMgr`, the real `WinMgr` and the real `Surface` under plain node — the "
+                "four-strip arithmetic, five syscalls a frame, the append recopy the shape exists "
+                "to make zero, the pixels on the surface and every option refusal by errno. 73 "
+                "clauses, no isolation required. What it CANNOT have is the four costs this check "
+                "is for, so the two are not substitutes.",
         ), "m15": Expect(
             UNMEASURABLE,
             why="the same mechanism: without COOP/COEP there is no SAB, so no kernel boots and "
@@ -12553,6 +12743,42 @@ CONTROLS: Dict[str, NegativeControl] = {
             held=held_rest(M32_LABELS, _NAIVE_PAIRING_FAILS),
         )},
     ),
+    "one-object-frame": NegativeControl(
+        name="one-object-frame",
+        why="one_object=1: `fbtest` is asked for ONE whole-frame data object instead of four "
+            "strips, on every one of the page's three phases. Forwarded to the program as `-s 1` "
+            "through the page's one `argvFor`, so the world is one the PROGRAM is in rather than a "
+            "mutation of the page's arithmetic about it.\n"
+            "What it breaks. A 320x200 RGBA frame is 256,008 payload bytes and `MAX_INLINE` is "
+            "65,404, so `src/libos/syscall.mjs`'s `dataobjSet` writes one whole-frame object as a "
+            "replacing chunk and three `DOBJ_F_APPEND` chunks - and `DataMgr.set` reallocates and "
+            "recopies the WHOLE held payload on each append: 0 + 65,404 + 130,808 + 196,212 = "
+            "392,424 bytes a frame, derived by `shapeOf(1).appendCopy` and measured as real time "
+            "by `bench/m33-fb/probe.mjs` §10. Four strips of 320x50 are 64,008 bytes each, under "
+            "the ceiling, so each is one replacing write and the recopy is zero.\n"
+            "What must hold, and it is why this control was chosen over a payload-dropping "
+            "one. One object is five syscalls a frame too - four append chunks plus one draw "
+            "against "
+            "four replacing sets plus one draw - so the call-count clauses, the frame-rate "
+            "clauses, the pixel clauses and the page's own render cost are green in BOTH worlds. "
+            "The recopy is invisible in the call count and visible only in the bytes. A check "
+            "over syscalls alone would report both shapes identical, and a reader would conclude "
+            "the strips buy nothing.\n"
+            "Five labels: the strip shape, the recopy, the four long-lived objects, four blits a "
+            "batch, and the page's own verdict.",
+        serve_kwargs={},
+        fixture=None,
+        query=(("one_object", "1"),),
+        expects={"m33": Expect(
+            Outcome.FAIL,
+            why="the four-strip shape is the whole measurement: it is the one shape where the "
+                "byte-region ceiling, the append recopy and the object cap stop fighting, and a "
+                "check that could not tell it from the shape that recopies a frame and a half per "
+                "frame would be asserting nothing about it",
+            failed=_ONE_OBJECT_FRAME_FAILS,
+            held=held_rest(M33_LABELS, _ONE_OBJECT_FRAME_FAILS),
+        )},
+    ),
 }
 
 
@@ -14971,7 +15197,7 @@ def gate_milestone_unchecked(control: NegativeControl, selected: Tuple[str, ...]
 
 
 def gate_doc_row_dropped(control: NegativeControl, selected: Tuple[str, ...]) -> int:
-    """M33's control, and the second that starts no browser: run `_doc_table_rows` over a committed
+    """M34's control, and the second that starts no browser: run `_doc_table_rows` over a committed
     page whose two-column table carries a row the predicate cannot read, and require a refusal that
     NAMES it.
 
@@ -23368,6 +23594,145 @@ def check_m32(env: Env) -> None:
     # THE HEADERS ON THE WIRE, asserted here as every other check asserts them: everything above
     # needs a SharedArrayBuffer, and a SAB is not constructible without these two. A run that
     # measured a trace without them would be measuring something this product cannot be.
+    document = env.request(env.document)
+    env.expect("document COOP", document.headers.get("Cross-Origin-Opener-Policy"),
+               "same-origin")
+    env.expect("document COEP", document.headers.get("Cross-Origin-Embedder-Policy"),
+               "require-corp")
+
+
+@check(
+    name="m33",
+    milestone="m33",
+    controls=(Control.INVERT, Control.NO_ISOLATION, Control.ONE_OBJECT_FRAME),
+    labels=M33_LABELS,
+    requires_isolation=True,
+    # Root.REPO: this page imports `/src/bin/fbtest.mjs` and `/src/abi.mjs` by ROOT-RELATIVE url,
+    # so a server rooted at `www/` 404s every import it makes.
+    root=Root.REPO,
+    document=M33_DOCUMENT,
+    ready_expr=M33_READY,
+    ready_what="globalThis.M33 reaching done/failed/aborted/error (www/m33.html?proofs=1)",
+    ready_timeout=M33_TIMEOUT,
+    refusal_expr="globalThis.M33 && globalThis.M33.state",
+    refusal_want="aborted",
+    control_address="node --experimental-loader ./bench/m20-verbs/loader.mjs "
+                    "bench/m33-fb/probe.mjs --prove-failure",
+    note="Can a process put a 320x200 frame of its own pixels on a surface 35 times a second, "
+         "in a browser? `DL_BLIT` is the only route from a process's bytes to a surface's pixels - "
+         "every other op draws a shape the kernel describes - so a software renderer, a game, a "
+         "video decoder, a terminal that scrolls by memmove, can reach the screen only as a "
+         "bitmap payload. `src/bin/fbtest.mjs` is that measurement as a program and "
+         "`bench/m33-fb/probe.mjs` is it under node: 73 clauses over the real syscall stub, the "
+         "real table, the real DataMgr, the real WinMgr and the real Surface, 5 syscalls a frame "
+         "and 0 late frames at a 28 ms pace.\n"
+         "Why that figure cannot be the answer, in the probe's own words: it is an upper bound "
+         "and not a prediction. That harness answers every call INLINE on one thread, so four "
+         "costs this system really pays are absent from its 0.675 ms frame - the structured clone "
+         "of the payload map across the worker boundary, a real putImageData into a real "
+         "OffscreenCanvas, a real drawImage plus the compositor, and the real Atomics.wait park "
+         "at every syscall. Only a served page can price them, which is why the measurement could "
+         "not be registered as it stood.\n"
+         "What this page adds, and what it does not. Three of the four are priced: the park as "
+         "the program's own libos histogram over real futex waits, and putImageData and drawImage "
+         "together as the page's own handling of one `win-draw` - timed between a tap registered "
+         "before the window host's listener and one registered after it, so no product module is "
+         "wrapped and the figure is not a measurement of an instrument. The CLONE is priced in "
+         "half and the page says so: its serialize half is inside win_draw's own service time, "
+         "because `K.post` runs in the kernel agent inside the handler the calling process is "
+         "parked on, and its deserialize half happens before this page's onmessage with no "
+         "page-readable stamp around it (src/abi.mjs's timeOrigin note). The COMPOSITOR is not "
+         "priced at all - a canvas is committed after the task that drew it and no timestamp is "
+         "offered - so what is read instead is whether the page went on presenting animation "
+         "frames while a process drew into it, which is the failure a reader would actually meet. "
+         "`readings.costs` carries all four rows with a verdict each, so a cost that stopped "
+         "being measured has to be edited rather than quietly dropped.\n"
+         "Three processes, because an account arrives on a process's death and `reapPid` takes "
+         "its window with it (www/m23.html's measured shape). `paced` runs `fbtest` with no "
+         "flags at all "
+         "- the shipped 120 frames at 28 ms, so the headline is measured on what a reader gets. "
+         "`flatOut` runs `-f 0`, which is the channel's ceiling and the only world where the "
+         "syscall count is clean: `clock_nanosleep` is a real syscall here and lands in the same "
+         "histogram, so a paced run counts six a frame and the program says so itself. `live` is "
+         "left running, paced, and is the window the pixels and the render cost are read off.\n"
+         "Every threshold asserted is the program's own derived constant. 28 ms is the smallest "
+         "whole millisecond at or above 35 fps and `clock_nanosleep` truncates to whole "
+         "milliseconds, so there is no step between it and 34.48. The node figures are PRINTED "
+         "beside the browser's and are never asserted on: one run of one harness on one machine "
+         "is not a floor.",
+)
+def check_m33(env: Env) -> None:
+    got = env.read(READ_M33, M33_SHAPE)
+    if got["state"] == "aborted":
+        env.unmeasurable(
+            "www/m33.html aborted: without cross-origin isolation the kernel's SAB is not "
+            "constructible, so no `fbtest` process runs, there is no window for it to blit into "
+            "and no frame to price. notes=%r" % (got["notes"][:3],))
+    if got["state"] == "error":
+        env.unmeasurable(
+            "www/m33.html reported state 'error' in phase %r before producing proofs: %s. "
+            "Nothing below was measured." % (got["phase"], got["errors"][:2]))
+    if got["state"] not in ("done", "failed"):
+        env.unmeasurable("www/m33.html never reached a terminal state (state=%r, phase=%r)"
+                         % (got["state"], got["phase"]))
+
+    env.expect("page isolated", got["isolated"], True)
+    env.expect_that("the page raised no error", not got["errors"],
+                    {"errors": got["errors"][:4]})
+    # A process that faulted during its own init reads downstream as "the window never opened",
+    # and this page runs three `fbtest` processes beside the shell's own two. A swallowed failure
+    # is a defect (CLAUDE.md, harness honesty).
+    env.expect_that("no process faulted", not got["faults"],
+                    {"faults": got["faults"][:4]})
+
+    proofs = got["proofs"]
+    readings = got["readings"]
+    # The two accounts' headline figures, trimmed to the fields a reader would ask for first, and
+    # the browser-only readings whole: those are what this check exists to add to the node probe.
+    detail = {
+        "paced": {k: v for k, v in (readings.get("paced") or {}).items()
+                  if k in _M33_ACCOUNT_KEYS},
+        "flatOut": {k: v for k, v in (readings.get("flatOut") or {}).items()
+                    if k in _M33_ACCOUNT_KEYS},
+        "render": readings.get("render"),
+        "receive": readings.get("receive"),
+        "clone": readings.get("clone"),
+        "park": readings.get("park"),
+        "present": readings.get("present"),
+        "gap": readings.get("gap"),
+        "pixelFrame": (readings.get("pixels") or {}).get("frame"),
+        "pixelsMatched": (readings.get("pixels") or {}).get("matched"),
+    }
+    for proof, key, label in _M33_CLAUSES:
+        table = proofs.get(proof)
+        if not isinstance(table, dict):
+            env.unmeasurable(
+                "www/m33.html published no %r proof, so %r was never measured. Published: %r"
+                % (proof, label, sorted(proofs)))
+        if key not in table:
+            # A label with no clause is a broken declaration and never a pass. The page's keys
+            # and this table are two halves of one contract, so a key renamed on either side has
+            # to stop the run rather than quietly record an expectation about nothing.
+            env.unmeasurable(
+                "www/m33.html's %r proof published no %r clause, so %r asserts nothing. "
+                "Published: %r" % (proof, key, label, sorted(table)))
+        env.expect_that(label, table[key] is True, {"proof": proof, "clause": key, **detail})
+
+    env.expect_that("the page's own verdict is ok", got["verdict"] == "green",
+                    {"verdict": got["verdict"], "state": got["state"],
+                     "pass": readings.get("pass"), "fail": readings.get("fail"),
+                     "notes": got["notes"][:3]})
+
+    # The bytes that ran, against the file on disk. A harness must fail when it is not reading
+    # what it was pointed at: a figure measured from a stale copy and reported clean is the worst
+    # outcome available (CLAUDE.md, harness honesty).
+    env.expect_that(
+        "served m33.html", env.served_matches_disk(env.document),
+        "the bytes served for %s differ from the file on disk, so this run measured something "
+        "other than this tree" % env.document)
+    # The headers on the wire. Every figure above needs a SharedArrayBuffer, and a SAB is not
+    # constructible without these two; a frame rate measured without them would be a frame rate
+    # for a system this product cannot be.
     document = env.request(env.document)
     env.expect("document COOP", document.headers.get("Cross-Origin-Opener-Policy"),
                "same-origin")

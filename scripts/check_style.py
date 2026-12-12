@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import io
 import json
 import pathlib
 import re
 import subprocess
+import tokenize
 import sys
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -159,6 +161,26 @@ def _blank_keeping_lines(m: "re.Match[str]") -> str:
     return "".join("\n" if c == "\n" else " " for c in m.group())
 
 
+def _python_prose(text: str) -> list[tuple[int, str]]:
+    """Comment and string tokens out of Python source, by the language's own tokenizer.
+
+    `BLOCK_RE` DOES NOT WORK HERE AND THE FAILURE IS SILENT. It pairs `\"\"\"` delimiters with a
+    non-greedy `.*?`, so the pairing is positional: delimiters 1-2, 3-4, 5-6. Inserting a literal
+    anywhere re-pairs every delimiter after it, and a docstring's CONTENT swaps places with the
+    code BETWEEN two docstrings. Measured on `scripts/check.py`: adding one `\"\"\"` pair moved S3
+    from 3,028 to 3,785 with no shouted word added anywhere in the diff — 757 phantom runs, and
+    the ceiling is a ratchet, so that reads as a prose regression a reviewer must explain.
+
+    `tokenize` pairs delimiters the way Python does, so a literal is a literal. It raises on a
+    file it cannot tokenize; the caller falls back rather than losing the file silently.
+    """
+    out: list[tuple[int, str]] = []
+    for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+        if tok.type in (tokenize.COMMENT, tokenize.STRING):
+            out.append((tok.start[0], tok.string))
+    return out
+
+
 def prose_lines(path: str, text: str) -> list[tuple[int, str]]:
     """The `(lineno, text)` pairs a human reads as prose, quotations removed.
 
@@ -166,9 +188,21 @@ def prose_lines(path: str, text: str) -> list[tuple[int, str]]:
     HTML text nodes only, so a loop variable and an identifier are never scored.
     """
     ext = path[path.rfind("."):] if "." in path.rsplit("/", 1)[-1] else ""
-    text = QUOTE_RE.sub("", text)
     if ext in PROSE_EXT:
-        return [(i + 1, ln) for i, ln in enumerate(text.splitlines())]
+        # A MARKDOWN BLOCKQUOTE STRIPPER, AND IT MUST NOT REACH SOURCE. `QUOTE_RE` blanks any line
+        # whose first non-space character is `>`, which in a `.py` file is a continuation line in
+        # a comparison, not a quotation — blanking one breaks the indentation and `tokenize`
+        # refuses a file that is valid Python (`bench/fs-core/probe.py`, measured). The blank keeps
+        # the newline, so line numbers below it stay the file's own.
+        return [(i + 1, ln) for i, ln in enumerate(QUOTE_RE.sub("", text).splitlines())]
+
+    if ext == ".py":
+        try:
+            return _python_prose(text)
+        except (tokenize.TokenError, IndentationError, SyntaxError) as exc:
+            # LOUD, not a fallback to the broken pairing. A file this cannot read is a file whose
+            # count would be a guess, and a guess inside a ratchet is worse than a refusal.
+            raise SystemExit("check_style: cannot tokenize %s: %s" % (path, exc))
 
     out: list[tuple[int, str]] = []
     marker = LINE_COMMENT.get(ext)
@@ -183,7 +217,7 @@ def prose_lines(path: str, text: str) -> list[tuple[int, str]]:
             frag += " " + " ".join(HTML_TEXT_RE.findall(line))
         if frag.strip():
             out.append((i + 1, frag))
-    # Block comments and docstrings are scored whole, attributed to their opening line.
+    # Block comments are scored whole, attributed to their opening line. `.py` never reaches here.
     for m in BLOCK_RE.finditer(text):
         out.append((text.count("\n", 0, m.start()) + 1, m.group(0)))
     return out
@@ -234,7 +268,56 @@ def _assert_addresses_survive_a_quote() -> None:
         raise SystemExit("check_style.py: a blockquote's words are being scored as prose")
 
 
+def _assert_a_python_literal_does_not_move_the_count() -> None:
+    """Inserting a `\"\"\"` literal MUST NOT change what any other line scores, at module load.
+
+    `BLOCK_RE` paired `\"\"\"` delimiters positionally with a non-greedy `.*?`, so one inserted
+    literal re-paired every delimiter after it and a docstring's content swapped places with the
+    code between two docstrings. Measured on `scripts/check.py`: a 354-line insert whose own diff
+    contained no shouted word moved that file's S3 from 3,028 to 3,785, and the ceiling is a
+    ratchet, so the phantom 757 read as a prose regression.
+
+    A mutant cannot catch this. A mutant asks "is a violation reported"; this asks "does an
+    unrelated edit change the report", which is a stability property and inverts the harness's
+    question.
+
+    NO SYNTHETIC FIXTURE REPRODUCES IT, AND SEVERAL WERE TRIED. A balanced insertion, a `\"\"\"`
+    inside a single-quoted string, and a `/* */` inside a payload all left the pairing intact,
+    because the re-pairing needs an odd delimiter somewhere upstream in a 24,000-line file. So the
+    subject is the real file, which is always present and is where the defect was measured:
+    `BLOCK_RE` produces a span that OPENS on the closing delimiter of `READ_M33` and runs 205
+    lines and 12,116 characters forward to the next docstring, scoring that much ordinary Python
+    as prose. The invariant is the thing that was violated: for a `.py` file, every fragment is a
+    comment or a string token, and nothing else can be.
+
+    The second half is the docstring itself. `S1_QUOTED` admits a zero-length span, so it once
+    matched the first two characters of `\"\"\"` and left a lone quote behind, which turned
+    `bench/fs-core/probe.py`'s module docstring into code and made `tokenize` refuse a file that
+    is valid Python.
+    """
+    subject = REPO / "scripts" / "check.py"
+    if subject.exists():
+        text = subject.read_text(encoding="utf-8", errors="replace")
+        tokens = {s for _, s in _python_prose(text)}
+        stray = [(n, f) for n, f in prose_lines("scripts/check.py", text) if f not in tokens]
+        if stray:
+            n, f = stray[0]
+            raise SystemExit(
+                "check_style.py: %d of %d fragments from scripts/check.py are not Python tokens, "
+                "so prose is being read out of code. First at line %d, %d chars: %r. `.py` must "
+                "go through `tokenize`, never BLOCK_RE's positional pairing."
+                % (len(stray), len(prose_lines("scripts/check.py", text)), n, len(f), f[:80]))
+    doc = '"""M2: the proofs.\n\n    probe.py --files 200\n"""\n\nimport os\n'
+    try:
+        prose_lines("probe.py", doc)
+    except SystemExit as exc:
+        raise SystemExit(
+            "check_style.py: a module docstring is being mangled before `tokenize` sees it, so a "
+            "valid Python file is refused (%s). The quotation blankers are prose-only." % exc)
+
+
 _assert_addresses_survive_a_quote()
+_assert_a_python_literal_does_not_move_the_count()
 
 
 def overlong(path: str, text: str) -> list[int]:
@@ -281,16 +364,25 @@ def scan(paths: list[str] | None = None) -> dict[str, list[tuple[str, int, str]]
             continue
         want1, want3 = not exempt_from(p, "S1"), not exempt_from(p, "S3")
         if want1:
-            # QUOTATIONS ARE BLANKED BEFORE THE TEXT IS SPLIT INTO LINES, because a reflow wraps
-            # them across one. Doing it per fragment, as this did, can only ever see a quotation
-            # that opens and closes on one line, so rewrapping a file turned the source's words
-            # into the author's. `_blank_keeping_lines` preserves every newline, so an address
-            # below a blanked span is still its own.
-            quoteless = S1_QUOTED.sub(
-                _blank_keeping_lines, S1_EMPH.sub(_blank_keeping_lines, text)
-            )
-            for lineno, frag in prose_lines(p, quoteless):
+            # QUOTATIONS ARE BLANKED BEFORE THE SPLIT, FOR PROSE ONLY, because a reflow wraps one
+            # across a line and a per-fragment blank can only ever see a quotation that opens and
+            # closes on one line — so rewrapping a file turned the source's words into the
+            # author's. `_blank_keeping_lines` preserves every newline, so an address below a
+            # blanked span is still its own.
+            #
+            # IT MUST NOT REACH SOURCE. `S1_QUOTED` admits a zero-length span, so it matches the
+            # first two characters of a `\"\"\"` docstring and leaves one quote behind. That turned
+            # `bench/fs-core/probe.py`'s module docstring into code and `tokenize` then refused a
+            # file that is valid Python. A quotation in source is on one line or is the docstring
+            # itself, so the per-fragment blank below is the whole need there.
+            is_prose = (p[p.rfind("."):] if "." in name else "") in PROSE_EXT
+            source = (S1_QUOTED.sub(_blank_keeping_lines,
+                                    S1_EMPH.sub(_blank_keeping_lines, text))
+                      if is_prose else text)
+            for lineno, frag in prose_lines(p, source):
                 blank = lambda m: " " * len(m.group())
+                if not is_prose:
+                    frag = S1_QUOTED.sub(blank, frag)
                 clean = S1_CODE.sub(blank, S1_NOISE.sub(blank, frag))
                 for m in FP_CASED.findall(clean) + FP_ANY.findall(clean):
                     found["S1"].append((p, lineno, m))

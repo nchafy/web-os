@@ -1,0 +1,834 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>web-os M33 — a frame of a process's own pixels, priced in a browser</title>
+<style>
+/* Structural only. The Aero skin comes from `src/wm/aero.mjs`, as every page from M11 on
+   does it. */
+body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospace; margin:0 }
+/* Fixed height, M13's measured reason: this log grows as the proofs run, and a growing <pre>
+   moves the desktop — and every window and every surface pixel on it — out from under the page. */
+#log { margin:8px; white-space:pre-wrap; height:150px; overflow:auto }
+.ok { color:#8f8 } .bad { color:#f88 }
+/* 620 px because `fbtest` opens a 640x480 frame at `WIN_ORIGIN_Y` (48), and a frame clamped out of
+   the work area is a frame no gesture can reach. */
+#desktop { position:relative; height:620px; margin:8px; overflow:hidden }
+/* The live column, for the bare URL: the log capped and the desktop taking the rest, which is the
+   defect M26 §3 records — the proofs' fixed geometry applied to the live page left bare background
+   under a Windows 7 taskbar. */
+body.live { display:flex; flex-direction:column; height:100vh }
+body.live #log { height:auto; max-height:22vh; flex:0 0 auto }
+body.live #desktop { flex:1 1 auto; height:auto }
+</style>
+</head>
+<body>
+<pre id="log">M33 starting…</pre>
+<div id="desktop"></div>
+<script>
+  /* Published from a classic script, before the module runs: a module that fails to parse
+     publishes nothing, and a harness with no object to read reports a timeout where there was a
+     syntax error (`www/shell.mjs`'s `newReport` docstring). A classic script cannot `import`,
+     which is why the isolation flag is spelled here rather than taken from `requireIsolation`. */
+  globalThis.M33 = {
+    state: 'starting', isolated: self.crossOriginIsolated === true,
+    proofs: {}, errors: [], faults: [], notes: [], phase: '', readings: {},
+    fetches: { kernels: 0, fetches: 0, retries: 0, timeouts: 0, transport: 0 },
+    bootRetries: 0,
+  }
+</script>
+<script type="module">
+/**
+ * M33's page: what a frame of a process's own pixels costs in a real browser.
+ *
+ * The product is at the bare URL — a live desktop with `fbtest` drawing in a window of its own —
+ * and `?proofs=1` is the harness (constraint 283).
+ *
+ * ## Why this page has to exist at all
+ *
+ * `bench/m33-fb/probe.mjs` already drives `src/bin/fbtest.mjs` against the real syscall stub, the
+ * real table, the real `DataMgr`, the real `WinMgr` and the real `Surface` under node, and its 73
+ * clauses are the arithmetic of the four-strip shape. Its throughput figure is an *upper bound* and
+ * not a prediction, because node has none of four costs this system really pays:
+ *
+ *   1. the structured clone of the payload map across the worker boundary,
+ *   2. a real `putImageData` into a real `OffscreenCanvas`,
+ *   3. a real `drawImage` onto an on-screen canvas, and the compositor pass after it,
+ *   4. the real `Atomics.wait` park at every syscall.
+ *
+ * That probe answers its calls inline on one thread, so all four are absent from its 0.675 ms
+ * frame. Only a served page in a real browser can price them, which is why the measurement cannot
+ * be registered as it stands and why `scripts/check.py` drives this document instead.
+ *
+ * `readings.costs` is where they are reported, each with a verdict: which this page prices, which
+ * it can only evidence, and why. The park is priced; `putImageData` and `drawImage` are priced
+ * together; the clone is priced in half; and the compositor pass that follows the third is not
+ * priced at all. `COSTS` carries five rows for those four costs, because the third is two
+ * different things and only one of them is reachable from a page — and each row carries its
+ * reason, rather than leaving a reader to infer one from a missing number.
+ *
+ * ## Three processes, and why it cannot be fewer
+ *
+ * An account arrives on a process's *death* — `src/bin/true.mjs`'s contract, and `WinMgr.reapPid`
+ * takes the window with it (constraint 14) — so figures and pixels cannot come from one process.
+ * That is `www/m23.html`'s measured shape and `www/m32.html`'s. This page needs a third, because
+ * the two accounts answer different questions:
+ *
+ *   phase `paced`    `fbtest` with no flags at all, which is 120 frames at 28 ms: the shipped
+ *                    default, so what is measured is what a reader gets. This is the headline —
+ *                    35.71 fps is what 28 ms means — and the p95 clause is the one that says the
+ *                    budget covers the work rather than the average covering it.
+ *   phase `flatOut`  `fbtest -f 0`. Pacing off, so the channel's own ceiling, and the only world
+ *                    where the syscall count is clean: `clock_nanosleep` is a real syscall here and
+ *                    lands in the same libos histogram, so a paced run counts six a frame and the
+ *                    program says so itself.
+ *   phase `live`     `fbtest -n 6000`, left running and paced, which is the window the pixels and
+ *                    the renderer's own cost are read off. Paced and not flat out on purpose: a
+ *                    process drawing flat out keeps the page's main thread busy for as long as the
+ *                    driver is still reading, and the ceiling is already phase `flatOut`'s.
+ *
+ * ## How the page's own half of a frame is timed, without patching the renderer
+ *
+ * `kernelBoot` calls its listeners in registration order, synchronously, inside one `onmessage`.
+ * `bootShell` registers the page's `tap` *before* the window host's listener, so a listener added
+ * after `stageDesktop` returns runs immediately after `WinHost.handle` for the same message. The
+ * two stamps bracket exactly one thing: the host's handling of one `win-draw`, which is
+ * `Surface.replay` — `putImageData` into the scratch and `drawImage` onto the canvas — and a map
+ * lookup. No product module is wrapped, so the figure is not a measurement of an instrument.
+ *
+ * The serialize half of the clone is inside `win_draw`'s own service time: `K.post` runs in the
+ * kernel agent inside the handler the calling process is parked on. The deserialize half happens
+ * between that post and this page's `onmessage`, and no page-readable stamp brackets it —
+ * `src/abi.mjs`'s `timeOrigin` note says a `performance.now()` from another agent means nothing
+ * here. So the clone is evidenced rather than priced, and `COSTS` says that in as many words.
+ *
+ * ## One query control, forwarded to the program's argv
+ *
+ *   `?one_object=1` → `-s 1` on all three phases. One whole-frame data object instead of four
+ *   strips, which is the shape the program's header argues against: 392,424 bytes recopied per
+ *   frame by `DOBJ_F_APPEND`, and still five syscalls a frame. It must move the four shape clauses
+ *   and the four-blits clause and nothing else — the syscall count, the fps, the pixels and the
+ *   renderer's own cost are the same in both worlds, which is the finding rather than a weakness
+ *   in the control: the recopy is invisible in the call count and visible only in the bytes.
+ *
+ * ## What this page does not assert, stated rather than quietly skipped
+ *
+ *   1. The compositor's own pass is not priced. A canvas's commit happens after the task that drew
+ *      it and the page is handed no timestamp for it. What is asserted instead is that the page
+ *      went on presenting animation frames while a process drew into a surface, which is the
+ *      failure a reader would actually meet — a program that starves the shell.
+ *   2. No figure here is compared against a committed number from another machine. `NODE` is
+ *      printed beside the browser's figures so a reader can see the gap, and it is never asserted
+ *      on: it is one run of one harness on one machine, and its address is in the row itself.
+ *   3. Every threshold that is asserted is the *program's own* constant — `INTERVAL_MS_DEFAULT`
+ *      and the frame rate it means — and never a figure this page chose.
+ */
+import { stageDesktop, requireIsolation, DESKTOP_HELP } from '/www/shell.mjs'
+import { spawnProgram, resultOf, until, ask } from '/www/pagekernel.mjs'
+/* The program's own constants, its own derivation of the shape, and its own generator. Imported
+ * and never restated: `bench/m33-fb/probe.mjs` calls `fillStrip` to derive the pixels it expects
+ * for the same reason, so a page and a program cannot drift into agreeing about a picture neither
+ * draws. */
+import {
+  W, H, STRIPS_DEFAULT, INTERVAL_MS_DEFAULT, FRAMES_DEFAULT, shapeOf, fillStrip,
+} from '/src/bin/fbtest.mjs'
+import { BITMAP_HEADER, MAX_INLINE, DLOP_BYTES, decodeBitmap } from '/src/abi.mjs'
+
+const out = document.getElementById('log')
+const desktop = document.getElementById('desktop')
+const say = (s) => { out.textContent += s + '\n'; out.scrollTop = out.scrollHeight }
+const M = globalThis.M33
+const params = new URLSearchParams(location.search)
+
+const CFG = Object.freeze({
+  proofs: params.get('proofs') === '1',
+  oneObject: params.get('one_object') === '1',
+})
+M.config = CFG
+
+const FB_URL = '/src/bin/fbtest.mjs'
+
+/** How many frames the live phase is asked for. At the shipped 28 ms pace that is about 168
+ *  seconds of window, which has to outlast the sampling below and the driver's own read of this
+ *  page's globals. A process still drawing when the browser closes is `www/m32.html`'s shape. */
+const LIVE_FRAMES = 6000
+
+/** How many batches the live window must have replayed before its pixels and its render cost are
+ *  read. Batches and not blits, because a batch is one frame in both worlds and a blit is four in
+ *  one of them. Sixty is about two seconds at the shipped pace. */
+const WARM_BATCHES = 60
+
+/** How long the live window is given to reach `WARM_BATCHES`. Sixty frames at 28 ms is 1.7 s; the
+ *  budget is generous because a kernel boot, two dead processes and a desktop come first. */
+const WARM_MS = 30000
+
+/** The most per-batch samples kept. A paced run files about 36 a second and the arrays are only
+ *  ever reduced to statistics, so an uncapped recorder would hold megabytes to answer a p95. */
+const RECORD_CAP = 1200
+
+/**
+ * One run of `bench/m33-fb/probe.mjs` under node, printed beside the browser's figures and never
+ * asserted on.
+ *
+ * It is a citation and not a constant this page depends on: a figure from another engine on
+ * somebody else's machine is not a floor, and the clause that tried to be one would go red over a
+ * correct browser. `where` and `how` are what make it re-runnable, which is the only thing that
+ * makes it worth carrying.
+ */
+const NODE = Object.freeze({
+  where: 'bench/m33-fb/probe.mjs',
+  how: 'node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m33-fb/probe.mjs',
+  when: '2026-12-12',
+  machine: 'node v18.20.2 / macOS 26.7.2 / Apple M2 Pro',
+  /* Two different runs, and the frame counts are the probe's own: §9 measures the ceiling over 240
+   * frames with pacing off and §11 the paced world over 20. A single `frames` field here would
+   * attach one of them to both figures. */
+  flatOutFrames: 240,
+  pacedFrames: 20,
+  flatOutFps: 1479.42,
+  flatOutMeanMs: 0.675,
+  flatOutP95Ms: 0.797,
+  fillMsPerFrame: 0.131,
+  callMsPerFrame: 0.544,
+  syscallMsPerCall: 0.0855,
+  pacedFps: 35.63,
+  pacedLateFrames: 0,
+  why: 'an upper bound: no structured clone, no putImageData, no drawImage, no compositor and no '
+    + 'Atomics.wait park, because that harness answers every call inline on one thread',
+})
+
+/**
+ * The costs node cannot price, as data, each with what this page did about it.
+ *
+ * Five rows for four costs: `drawImage` and the compositor pass after it are one line in the
+ * probe's header and two different things here, because one of them is reachable from a page and
+ * the other is not.
+ *
+ * `priced` is `'yes'`, `'half'` or `'no'`, and a `'no'` carries the reason it is a no. The table is
+ * declared rather than narrated so the report a driver reads carries the same rows the prose above
+ * does, and a cost that stopped being measured would have to be edited here.
+ */
+const COSTS = Object.freeze([
+  Object.freeze({
+    cost: 'the structured clone of the payload map across the worker boundary',
+    priced: 'half',
+    reading: 'clone',
+    why: 'the serialize half is inside win_draw\'s own service time, because K.post runs in the '
+      + 'kernel agent inside the handler the calling process is parked on, and that time is in '
+      + 'the account\'s callMs. The deserialize half happens before this page\'s onmessage and no '
+      + 'page-readable stamp brackets it: a performance.now() from another agent means nothing '
+      + 'here (src/abi.mjs, timeOrigin). So the bytes are evidenced — a Map of whole bitmaps, one '
+      + 'per strip — and the latency is not.',
+  }),
+  Object.freeze({
+    cost: 'a real putImageData into a real OffscreenCanvas',
+    priced: 'yes',
+    reading: 'render',
+    why: 'inside the page\'s own handling of one win-draw, timed between the tap and a listener '
+      + 'registered after the host. Surface.#stage is the only putImageData on this path.',
+  }),
+  Object.freeze({
+    cost: 'a real drawImage onto an on-screen canvas',
+    priced: 'yes',
+    reading: 'render',
+    why: 'the same bracket: Surface.replay stages and draws inside it, so the figure is the two '
+      + 'together and splitting them would mean wrapping the renderer.',
+  }),
+  Object.freeze({
+    cost: 'the compositor pass after the frame is drawn',
+    priced: 'no',
+    reading: 'present',
+    why: 'a canvas is committed after the task that drew it and a page is given no timestamp for '
+      + 'the commit or the compositor. What is read instead is whether the page went on '
+      + 'presenting animation frames while a process drew, which is the failure a reader meets.',
+  }),
+  Object.freeze({
+    cost: 'the real Atomics.wait park at every syscall',
+    priced: 'yes',
+    reading: 'park',
+    why: 'the program\'s own libos histogram sums the time of every call it made, and a call here '
+      + 'is a real park on the futex word. The sum is inside the wall-clock time around the same '
+      + 'calls, which is the clause that says the two readings are of one thing.',
+  }),
+])
+
+/** Where the canvas is sampled. Eight points: both horizontal edges, both vertical edges, and a
+ *  pair straddling every strip seam at the shipped four-strip shape (49/50, 99/100, 149/150). The
+ *  generator moves a different channel with x, with y and with the frame number, so a transposed,
+ *  mirrored, offset or frozen frame cannot pass at this many points. */
+const SAMPLES = Object.freeze([
+  Object.freeze([0, 0]), Object.freeze([319, 49]), Object.freeze([7, 50]),
+  Object.freeze([160, 99]), Object.freeze([1, 100]), Object.freeze([255, 149]),
+  Object.freeze([318, 150]), Object.freeze([99, 199]),
+])
+
+const round = (x, places = 3) => Math.round(x * 10 ** places) / 10 ** places
+
+/**
+ * Nearest-rank statistics over a sample list.
+ *
+ * `src/bin/fbtest.mjs` has a `percentile` of its own and it is module-private, so this is the
+ * page's own with the same rule rather than a second renderer of one fact: the program's
+ * percentiles are over frames inside the process and these are over batches inside the page, and
+ * the two are never compared. A p95 over 20 samples is the 20th, which is the maximum, and that is
+ * the honest answer for a sample that small.
+ */
+const stats = (xs) => {
+  if (!xs.length) return { n: 0, meanMs: 0, p50Ms: 0, p95Ms: 0, maxMs: 0 }
+  const s = [...xs].sort((a, b) => a - b)
+  const at = (p) => s[Math.min(s.length - 1, Math.max(0, Math.ceil(p * s.length) - 1))]
+  return {
+    n: s.length,
+    meanMs: round(xs.reduce((a, b) => a + b, 0) / s.length),
+    p50Ms: round(at(0.5)),
+    p95Ms: round(at(0.95)),
+    maxMs: round(s[s.length - 1]),
+  }
+}
+
+/** The argv for one phase, with the control folded in. One builder, so a control that reached one
+ *  phase and not another could not happen — `www/m32.html`'s rule. */
+const argvFor = (flags) => {
+  const argv = ['fbtest', ...flags]
+  if (CFG.oneObject) argv.push('-s', '1')
+  return argv
+}
+
+/**
+ * The kernel's own state, for a wait that ran out.
+ *
+ * A timeout must carry state (constraint 122): a stopped pipeline raises no error anywhere, and a
+ * process parked in `Atomics.wait` and a process that never drew are the same silence. `m4-state`
+ * says who is parked on what and `win-state` what every window holds, which is what located
+ * constraint 92 in one run on `www/m4.html`.
+ */
+const stateDump = async (k) => {
+  const dump = {}
+  try {
+    const m4 = await ask(k, 'm4-state')
+    /* `inflight` is the call a process is parked on, as a name: the kernel renders it through
+       `SYS_NAME` so a reader is not sent to the table. That one field is the difference between a
+       process that is waiting and a process that is gone. */
+    dump.procs = (m4.procs || []).map((p) => ({
+      pid: p.pid, state: p.state, inflight: p.inflight, waitingFor: p.waitingFor,
+      calls: p.calls, replies: p.replies, errors: p.errors, fds: (p.fds || []).length,
+    }))
+    dump.pipes = m4.pipes || []
+  } catch (error) { dump.procs = String((error && error.message) || error) }
+  try {
+    const w = await ask(k, 'win-state')
+    dump.wins = w.wins || null
+    /* `Win.report` spreads the window's own stats at the top level, so `batches` and
+       `refusedDraws` are read from the row itself and not from a `stats` field. */
+    dump.windows = (w.windows || []).map((x) => ({
+      id: x.id, pid: x.pid, surface: x.surface || null,
+      batches: x.batches, ops: x.ops, refusedDraws: x.refusedDraws, destroyed: x.destroyed,
+    }))
+  } catch (error) { dump.wins = String((error && error.message) || error) }
+  return dump
+}
+
+/* ---- the per-batch recorder ------------------------------------------------------------------
+   Two listeners and one slot between them. Messages are handled one at a time, synchronously, so
+   a slot filled by the tap is read by the listener after the host before any other message can
+   touch it; a queue here would be a queue that is never more than one deep. */
+
+const BATCHES = new Map()
+let inFlight = null
+
+const rowFor = (win) => {
+  if (!BATCHES.has(win)) {
+    BATCHES.set(win, { count: 0, mapped: 0, kept: 0, render: [], recvAt: [], shapes: [] })
+  }
+  return BATCHES.get(win)
+}
+
+/** Registered before the host's listener, so it runs before the replay. */
+const tapDraw = (m) => {
+  if (m.t !== 'win-draw') return
+  inFlight = { win: m.win | 0, t0: performance.now(), m }
+}
+
+/** Registered after `stageDesktop` returns, so it runs immediately after `WinHost.handle`. */
+const afterDraw = (m) => {
+  if (m.t !== 'win-draw' || !inFlight || inFlight.m !== m) return
+  const t1 = performance.now()
+  const row = rowFor(inFlight.win)
+  row.count += 1
+  const map = m.blits instanceof Map ? m.blits : null
+  if (map) row.mapped += 1
+  if (row.kept < RECORD_CAP) {
+    row.kept += 1
+    row.render.push(t1 - inFlight.t0)
+    row.recvAt.push(inFlight.t0)
+    /* The shape of what crossed the boundary, per batch: how many payloads, how many bytes in
+       total, and what the first one decodes as. `decodeBitmap` is the kernel's own validator
+       (D42), so a payload that arrived short is a null here rather than a wrong picture. */
+    let bytes = 0
+    let first = null
+    if (map) {
+      for (const payload of map.values()) {
+        bytes += payload.byteLength
+        if (!first) first = decodeBitmap(payload)
+      }
+    }
+    row.shapes.push({
+      ops: m.ops ? m.ops.byteLength / DLOP_BYTES : 0,
+      payloads: map ? map.size : -1,
+      bytes,
+      bmp: first ? { w: first.w, h: first.h } : null,
+    })
+  }
+  inFlight = null
+}
+
+/* ---- the live window ------------------------------------------------------------------------- */
+
+/**
+ * Every live window whose surface is exactly the frame this program asks for, by id.
+ *
+ * The surface is the program's own declared geometry — `win_surface(fd, W, H)` with the two
+ * constants this module imports — so the search restates nothing. A title would mean spelling the
+ * program's own format string a second time, and `www/m32.html` records that `entry.win.title` is
+ * `undefined` on every frame in any case.
+ *
+ * `WinHost` deletes a frame when the kernel destroys its window, and a dying process takes its
+ * windows with it (constraint 14), so a live frame here is a live process's. That is not enough on
+ * its own: the two account phases each had a window of exactly this size, and whether their
+ * `win-destroy` has been handled yet when the third spawns is a race. So the caller excludes the
+ * ids it saw before, which is the only form of "the newest one" that is not a guess.
+ */
+const fbFrames = (host) => {
+  const out = []
+  for (const entry of host.frames.values()) {
+    if (entry && entry.surface && entry.surface.w === W && entry.surface.h === H) out.push(entry)
+  }
+  return out
+}
+
+const fbEntry = (host, exclude) => fbFrames(host).find((e) => !exclude.has(e.id)) || null
+
+/** One pixel of frame `frame`, as the program's own generator writes it, in the shape
+ *  `Surface.pixel` reads one back. One row is filled rather than a whole strip: `fillStrip` takes
+ *  the first row's y and a row count, so `(y, 1)` is exactly the row wanted. */
+const expectedPixel = (x, y, frame) => {
+  const buf = new Uint8Array(BITMAP_HEADER + W * 4)
+  fillStrip(buf, y, 1, frame)
+  const o = BITMAP_HEADER + x * 4
+  return `rgba(${buf[o]},${buf[o + 1]},${buf[o + 2]},${buf[o + 3]})`
+}
+
+/**
+ * The canvas, read back at `SAMPLES`, and the frame number that explains it.
+ *
+ * Every read is synchronous and there is no `await` in here, which is what makes the eight points
+ * one frame: a replay can only run in its own message task, so nothing can repaint the canvas
+ * between the first `pixel` call and the last. A sampler that awaited between points would be
+ * comparing two frames and calling the difference a defect.
+ *
+ * The frame number is inferred rather than counted, because the page cannot know which frame is on
+ * screen. The red channel is `(x * 2 + frame) & 255`, so the first sample fixes `frame` modulo 256
+ * and the other two channels at that point, and every other point, are the test of it.
+ */
+const samplePixels = (surf) => {
+  const got = SAMPLES.map(([x, y]) => ({ x, y, got: surf.pixel(x, y) }))
+  const head = /^rgba\((\d+),/.exec(got[0].got)
+  const frame = head ? ((Number(head[1]) - 2 * got[0].x) & 255) : -1
+  for (const row of got) row.want = frame < 0 ? '' : expectedPixel(row.x, row.y, frame)
+  return { frame, points: got, matched: got.filter((r) => r.got === r.want).length }
+}
+
+/* ---- the phases ------------------------------------------------------------------------------ */
+
+/**
+ * Run `fbtest` to completion and return its account.
+ *
+ * The exit is waited for and not assumed: `resultOf` waits by pid, so a program that faulted files
+ * no row and the wait says so rather than this page reading another process's.
+ */
+async function accountPhase(k, label, flags) {
+  M.phase = label
+  const argv = argvFor(flags)
+  const { pid } = await spawnProgram(k, FB_URL, argv)
+  say(`${label}: \`${argv.join(' ')}\` spawned as pid ${pid}; waiting for its account…`)
+  const row = await resultOf(k, pid, 60000)
+  if (!row || typeof row.frames !== 'number') {
+    throw new Error(`${label}: fbtest (pid ${pid}) filed no account: ${JSON.stringify(row)
+      .slice(0, 400)}; kernel: ${JSON.stringify(await stateDump(k)).slice(0, 600)}`)
+  }
+  say(`${label}: ${row.frames} frames in ${row.ms} ms -> ${row.fps} fps, mean ${row.meanMs} ms, `
+    + `p95 ${row.p95Ms} ms, fill ${row.fillMs} ms, calls ${row.callMs} ms, `
+    + `${row.syscalls} syscalls, ${row.lateFrames} late, exit ${row.exit}`)
+  return row
+}
+
+/**
+ * Leave one running, let it warm up, and read what the page and the canvas have.
+ *
+ * It waits for a batch count rather than for a time: the program paints on its own schedule and a
+ * sleep would be a race this page could not report. The window not arriving at all is a throw,
+ * because there is then nothing to measure; a window that arrived and drew too few batches is
+ * scored by a clause, because a clause that goes red says what was missing and a broken check
+ * measured nothing.
+ */
+async function livePhase(k, host) {
+  M.phase = 'live'
+  /* The two dead phases' windows, by id, taken BEFORE the spawn: whichever of them the host has
+   * not yet been told to destroy is a window this phase must not read. */
+  const before = new Set(fbFrames(host).map((e) => e.id))
+  const argv = argvFor(['-n', String(LIVE_FRAMES)])
+  const { pid } = await spawnProgram(k, FB_URL, argv)
+  say(`live: \`${argv.join(' ')}\` spawned as pid ${pid} and left running…`)
+  const found = await until(() => Boolean(fbEntry(host, before)), WARM_MS)
+  const entry = fbEntry(host, before)
+  if (found < 0 || !entry) {
+    throw new Error(`live: fbtest (pid ${pid}) opened no new ${W}x${H} surface within `
+      + `${WARM_MS} ms; frames: ${[...host.frames.values()].map((e) => (e.surface
+        ? `win ${e.id} ${e.surface.w}x${e.surface.h}` : `win ${e.id} no surface`)).join(', ')}; `
+      + `already seen: ${[...before].join(', ') || 'none'}; `
+      + `kernel: ${JSON.stringify(await stateDump(k)).slice(0, 600)}`)
+  }
+  /* Animation frames, counted across the warm-up only. The compositor is not priceable here, so
+     what is read is whether this page went on being presented while a process drew into it. */
+  let presented = 0
+  let presenting = true
+  const tick = () => {
+    presented += 1
+    if (presenting) requestAnimationFrame(tick)
+  }
+  requestAnimationFrame(tick)
+  const warm = await until(() => entry.surface.batches >= WARM_BATCHES, WARM_MS)
+  presenting = false
+  if (warm < 0) {
+    M.notes.push(`the live window replayed ${entry.surface.batches} of ${WARM_BATCHES} batches in `
+      + `${WARM_MS} ms, so the render figures are over a short sample`)
+  }
+  const pixels = samplePixels(entry.surface)
+  const surface = entry.surface.report()
+  const row = BATCHES.get(entry.id) || rowFor(entry.id)
+  say(`live: ${surface.batches} batch(es), ${surface.blits} blit(s) `
+    + `(${surface.blitsUnbacked} unbacked, ${surface.unknown} unknown), `
+    + `${presented} animation frame(s) presented, frame ${pixels.frame} on the canvas, `
+    + `${pixels.matched} of ${SAMPLES.length} sampled pixels as the generator writes them`)
+  return { pid, entry, pixels, surface, row, presented, warmedMs: warm }
+}
+
+/* ---- the proofs ------------------------------------------------------------------------------ */
+
+/** Proof 1: it ran as an ordinary process, twice, and got what it asked for. */
+function proofProgram(paced, flat) {
+  return {
+    /* Exit 0 from both, which is the whole of "it needed nothing it was not given": every refusal
+     * path in the program returns a distinct non-zero exit and names the call that refused. */
+    theProgramRanAsAProcessAndExitedCleanly: paced.exit === 0 && flat.exit === 0,
+    /* `fd >= 0` and not `fd > 0`, which is `www/m32.html`'s measured correction: `spawnProgram`
+     * posts no fd map, so the first descriptor `win_create` allocates is 0. Window ids do start
+     * at 1 (`WinMgr.nextId`). */
+    itGotAWindowAndADescriptorOfItsOwn:
+      paced.win > 0 && paced.fd >= 0 && flat.win > 0 && flat.fd >= 0,
+    theSurfaceIsTheFrameTheQuestionIsAbout: paced.w === W && paced.h === H,
+    itDrewEveryFrameItWasAskedFor:
+      paced.frames === paced.want && paced.want === FRAMES_DEFAULT
+      && flat.frames === flat.want,
+    itRefusedNothing: paced.refusals === 0 && flat.refusals === 0,
+    /* The paced phase passes no flags, so this clause is what says the headline was measured on
+     * the shipped defaults and not on a pace this page picked. */
+    thePacedRunIsTheShippedDefault: paced.interval === INTERVAL_MS_DEFAULT,
+    /* And pacing off really is off: no sleep at all, rather than a zero-millisecond park. */
+    theFlatOutRunReallyTurnedPacingOff: flat.interval === 0 && flat.sleepMs === 0,
+  }
+}
+
+/**
+ * Proof 2: the four-strip shape, and the call count it buys, in a browser.
+ *
+ * Two kinds of clause live here and the control tells them apart. The ones naming
+ * `STRIPS_DEFAULT` are about the shipped shape and `?one_object=1` turns them. The ones derived
+ * from the account's own `strips` hold in both worlds on purpose: five syscalls a frame is what
+ * one whole-frame object costs too, and a reader who saw only the call count would conclude the
+ * strips buy nothing.
+ */
+function proofShape(flat) {
+  const want = shapeOf(STRIPS_DEFAULT)
+  return {
+    theFrameIsFourStripsEachOneByteRegion:
+      flat.strips === STRIPS_DEFAULT && flat.rows === want.rows && flat.bytes === want.bytes
+      && flat.chunks === 1 && flat.bytes <= MAX_INLINE,
+    soNothingIsEverAppendedTo: flat.appendCopy === 0,
+    fourLongLivedObjectsAreRewrittenInPlace:
+      Array.isArray(flat.objs) && flat.objs.length === STRIPS_DEFAULT
+      && new Set(flat.objs).size === STRIPS_DEFAULT,
+    /* The program's own derivation against this page's recomputation of it from the same
+     * function, which is what says the figure below is divided by the right number. */
+    theDerivedShapeIsFiveSyscallsAFrame:
+      flat.syscallsPerFrame === shapeOf(flat.strips).syscallsPerFrame,
+    /* The headline count, measured by the program's own libos histogram over the loop alone —
+     * reset after startup and after its `/proc` read, and read before its report is written. In a
+     * browser these are real parks on a real futex word, which is what node cannot say. */
+    andTheHistogramCountedExactlyThat: flat.syscalls === flat.frames * flat.syscallsPerFrame,
+    /* And the kernel's own count of the same calls, through `/proc/<pid>/status`. A lower bound
+     * and not an equality: the closing read of that file is itself three calls, and the figure is
+     * taken after them. */
+    theKernelCountedAtLeastTheLoopsCalls:
+      Number.isFinite(flat.kernelCalls)
+      && flat.kernelCalls >= flat.frames * flat.syscallsPerFrame,
+    /* `Number.isFinite` and not `!== null`, because `kernelOf` parses the fields out of
+     * `/proc/<pid>/status` with `Number` — a renamed key would arrive as a NaN, and a NaN is not
+     * null, so the weaker test would pass over a figure that had stopped being read. The field is
+     * `kernelms` (`src/kernel/procfs.mjs`) and the delta is over the loop alone. */
+    theKernelsServiceTimeWasReadable:
+      Number.isFinite(flat.kernelMs) && flat.kernelWhy === '',
+  }
+}
+
+/** Proof 3: the pixels a reader would see, read back off the canvas the browser painted. */
+function proofPixels(paced, live) {
+  const s = live.surface
+  const shapes = live.row.shapes
+  /* The live process is still running, so it has filed no account and its strip count has to come
+   * from somewhere else. `argvFor` is the one builder for all three phases, so the dead paced
+   * process's figure is the live one's by construction — and that is why there is one builder. */
+  const strips = paced.strips
+  return {
+    theLiveWindowHasASurfaceOfTheRightSize: s.w === W && s.h === H,
+    /* Both counters, which is the pair that separates "the payload channel dropped the frame"
+     * from "the program drew nothing", and the unknown-op counter with them: a renderer that did
+     * not know the op would count it rather than report a drawing bug. */
+    everyBlitLandedAndNoneWasUnbacked:
+      s.blits > 0 && s.blitsUnbacked === 0 && s.unknown === 0,
+    /* Four blits per batch, which the one-object control turns. `STRIPS_DEFAULT` on purpose. */
+    fourBlitsLandInEveryBatch:
+      s.batches > 0 && s.blits === s.batches * STRIPS_DEFAULT,
+    /* And the batch carries nothing else: one op per strip, no clear, because the strips tile the
+     * surface exactly. Derived from the account's own strip count, so it holds in both worlds. */
+    theBatchIsOneOpPerStripAndNothingElse:
+      shapes.length > 0 && shapes.every((b) => b.ops === strips),
+    /* The picture, against the program's own generator at eight points. */
+    thePixelsAreTheProgramsOwnGenerator:
+      live.pixels.frame >= 0 && live.pixels.matched === SAMPLES.length,
+    /* One frame and not a mixture: every sample was read in one synchronous pass and they all
+     * agree on the same frame number, which is also what says a batch of four strips lands
+     * atomically rather than a strip at a time. */
+    theStripsOnScreenAreOneFrameAndNotAMixture:
+      live.pixels.points.length === SAMPLES.length
+      && live.pixels.points.every((p) => p.got === p.want),
+    /* The two numbers a process cannot have, reported as absent by the program rather than as a
+     * zero a reader would take for a measurement. */
+    theProcessCouldNotReadTheBlitCountersAndSaidSo:
+      paced.blits === null && paced.blitsUnbacked === null,
+    andThePageSuppliesThemInstead:
+      typeof s.blits === 'number' && typeof s.blitsUnbacked === 'number',
+  }
+}
+
+/**
+ * Proof 4: the four costs node could not price.
+ *
+ * Every threshold here is `INTERVAL_MS_DEFAULT` or the frame rate it means, which are the
+ * program's own derived constants: 28 ms is the smallest whole millisecond at or above 35 fps and
+ * `clock_nanosleep` truncates to whole milliseconds, so there is no step between it and 34.48.
+ */
+function proofBrowser(paced, flat, live) {
+  const render = stats(live.row.render)
+  const strips = paced.strips
+  const frameBytes = shapeOf(strips).frameBytes
+  const shapes = live.row.shapes
+  return {
+    /* The budget covers the p95 frame, not just the mean — `bench/m33-fb/probe.mjs` §9's clause,
+     * asked of a browser. The p95 and not the max: one slow frame in a hundred and twenty is a
+     * first-frame allocation, and a maximum would be asserting that a browser never pauses. */
+    thePaceWasKeptInABrowser: paced.p95Ms <= paced.interval,
+    /* And the ceiling clears the pace it is asked to keep. If flat out cannot beat the pace, the
+     * pace is not available, which is the question the milestone asks. */
+    flatOutTheChannelClearsThatPace: flat.fps >= 1000 / INTERVAL_MS_DEFAULT,
+    /* The other direction, and it is a property rather than a figure: the pace is a deadline, so
+     * a paced run cannot land faster than the interval it was given. One millisecond of slack is
+     * the program's own flooring of the sleep. */
+    aPacedRunNeverBeatsItsOwnPace:
+      paced.frames > 0 && paced.ms / paced.frames >= paced.interval - 1,
+    /* The split that transfers. `fill` is whatever renderer a reader brings and `calls` is this
+     * system's share, so a reader substituting their own generator needs the two apart. */
+    theGeneratorAndTheHandoverAreReportedApart: flat.fillMs > 0 && flat.callMs > 0,
+    /* The park, priced. The histogram's sum is the time inside the calls and `callMs` is the wall
+     * clock around the same calls, so the first must fit inside the second — which is what says
+     * the two readings are of one thing rather than two accidentally similar numbers. */
+    theParkIsRealAndItsTimeIsInsideTheCallTime:
+      flat.syscallMs > 0 && flat.syscallMs <= flat.callMs,
+    /* The clone, evidenced: a Map with one entry per strip on every batch the page recorded. The
+     * host's own guard is `m.blits instanceof Map` (`src/wm/winhost.mjs`), so a boundary that did
+     * not carry a Map lands as an unbacked blit and nothing else. */
+    thePayloadCrossedTheBoundaryAsAMap:
+      live.row.count > 0 && live.row.mapped === live.row.count
+      && shapes.every((b) => b.payloads === strips),
+    /* And what crossed is a whole bitmap per strip, decoded with the kernel's own validator and
+     * summed against the shape's own byte count. */
+    andItArrivedAsAWholeBitmapPerStrip:
+      shapes.length > 0
+      && shapes.every((b) => b.bytes === frameBytes && b.bmp
+        && b.bmp.w === W && b.bmp.h === shapeOf(strips).rows),
+    /* The renderer, priced: `putImageData` plus `drawImage` for every batch the page saw. */
+    thePageRanTheRealRenderer: render.n > 0 && render.meanMs > 0,
+    /* And the page's own half of a frame fits the frame budget. A page that spent the whole
+     * interval replaying would leave a reader a desktop that could not be used. */
+    andOneBatchFitsTheFrameBudget: render.p95Ms < INTERVAL_MS_DEFAULT,
+    /* The compositor is not priced; this is what is read instead. */
+    thePageKeptPresentingWhileTheProcessDrew: live.presented > 0,
+  }
+}
+
+/* ---- the run --------------------------------------------------------------------------------- */
+
+/** The account fields worth publishing. The whole row is some forty keys and a driver reading a
+ *  failed clause wants these; the rest are in the log line the phase printed. */
+function pick(row) {
+  const keys = [
+    'exit', 'why', 'w', 'h', 'strips', 'rows', 'bytes', 'chunks', 'appendCopy', 'frameBytes',
+    'syscallsPerFrame', 'frames', 'want', 'interval', 'ms', 'fps', 'meanMs', 'p95Ms', 'maxMs',
+    'fillMs', 'callMs', 'sleepMs', 'lateFrames', 'refusals', 'syscalls', 'syscallMs',
+    'kernelMs', 'kernelCalls', 'kernelWhy', 'blits', 'blitsUnbacked', 'win', 'fd', 'objs',
+    'pid', 'calls', 'replies', 'errors',
+  ]
+  const kept = {}
+  for (const key of keys) if (key in row) kept[key] = row[key]
+  return kept
+}
+
+/** The four costs, printed with what happened to each. In a second engine the log is the only
+ *  channel there is, and a cost reported only into `globalThis` is a cost nobody reads. */
+function sayCosts(readings) {
+  say('')
+  say(`node, for comparison and never for assertion: ${NODE.flatOutFps} fps flat out, `
+    + `${NODE.pacedFps} fps paced, ${NODE.flatOutMeanMs} ms a frame `
+    + `(${NODE.where}, ${NODE.when}, ${NODE.machine})`)
+  say(`this browser: ${readings.flatOut.fps} fps flat out, ${readings.paced.fps} fps paced, `
+    + `${readings.flatOut.meanMs} ms a frame, ${readings.paced.lateFrames} late frame(s)`)
+  say(`the gap flat out is ${readings.gap.flatOutRatio}x, and ${NODE.why}`)
+  for (const row of COSTS) {
+    say(`  [${row.priced}] ${row.cost}`)
+    say(`        ${JSON.stringify(readings[row.reading])}`)
+  }
+  say('')
+}
+
+async function runProofs() {
+  const booted = await stageDesktop({
+    into: desktop, report: M, say, label: 'm33', programs: [], tap: tapDraw,
+  })
+  const { k, host } = booted
+  /* After the host's listener, which is the second half of the bracket. Registered here and not
+   * in `stageDesktop`'s options, because `bootShell` adds the host's listener after the tap and
+   * order is the whole instrument. */
+  k.on(afterDraw)
+
+  const paced = await accountPhase(k, 'paced', [])
+  const flat = await accountPhase(k, 'flatOut', ['-f', '0'])
+  const live = await livePhase(k, host)
+
+  const render = stats(live.row.render)
+  const gaps = []
+  for (let i = 1; i < live.row.recvAt.length; i += 1) {
+    gaps.push(live.row.recvAt[i] - live.row.recvAt[i - 1])
+  }
+  M.readings = {
+    node: NODE,
+    costs: COSTS,
+    paced: pick(paced),
+    flatOut: pick(flat),
+    surface: live.surface,
+    pixels: live.pixels,
+    render,
+    receive: stats(gaps),
+    present: { animationFrames: live.presented, batches: live.surface.batches },
+    clone: {
+      batches: live.row.count,
+      withAMap: live.row.mapped,
+      bytesPerBatch: live.row.shapes.length ? live.row.shapes[0].bytes : 0,
+      payloadsPerBatch: live.row.shapes.length ? live.row.shapes[0].payloads : -1,
+    },
+    park: {
+      syscalls: flat.syscalls,
+      syscallMs: flat.syscallMs,
+      msPerCall: flat.syscalls ? round(flat.syscallMs / flat.syscalls) : 0,
+      kernelMs: flat.kernelMs,
+      kernelCalls: flat.kernelCalls,
+    },
+    /* The gap, computed and printed rather than asserted. A ratio and not a difference: the two
+     * figures are from two engines and only their order of magnitude transfers. */
+    gap: {
+      flatOutFpsNode: NODE.flatOutFps,
+      flatOutFpsBrowser: flat.fps,
+      flatOutRatio: flat.fps > 0 ? round(NODE.flatOutFps / flat.fps, 2) : 0,
+      frameMsNode: NODE.flatOutMeanMs,
+      frameMsBrowser: flat.meanMs,
+      callMsPerFrameNode: NODE.callMsPerFrame,
+      callMsPerFrameBrowser: flat.frames ? round(flat.callMs / flat.frames) : 0,
+      renderMsPerBatchBrowser: render.meanMs,
+      renderMsPerBatchNode: 0,
+      whyNodeHasNoRenderFigure: 'its Surface draws into a rasterising double, so there is no '
+        + 'putImageData, no drawImage and no compositor in that figure at all',
+    },
+  }
+
+  M.proofs.program = proofProgram(paced, flat)
+  M.proofs.shape = proofShape(flat)
+  M.proofs.pixels = proofPixels(paced, live)
+  M.proofs.browser = proofBrowser(paced, flat, live)
+
+  sayCosts(M.readings)
+
+  let pass = 0
+  let fail = 0
+  for (const [name, clauses] of Object.entries(M.proofs)) {
+    for (const [clause, ok] of Object.entries(clauses)) {
+      if (ok) { pass += 1 } else { fail += 1; say(`  BAD  ${name}.${clause}`) }
+    }
+  }
+  say(`\nM33: ${pass} of ${pass + fail} expectations`)
+  M.readings.pass = pass
+  M.readings.fail = fail
+  M.state = fail ? 'failed' : 'done'
+  M.verdict = fail ? 'red' : 'green'
+}
+
+async function runLive() {
+  say('desktop: staged by /www/shell.mjs, which is what every page\'s live mode imports.')
+  document.body.classList.add('live')
+  await stageDesktop({
+    into: desktop, report: M, say, label: 'm33', liveClass: 'live',
+    programs: ['fbtest', 'term'],
+    help: [...DESKTOP_HELP,
+      '  this page opens `fbtest` for you: a 320x200 frame of its own pixels, four strips and one',
+      '  display list a frame, paced at 28 ms. Type `fbtest -f 0` at the prompt for the ceiling,',
+      '  or `fbtest -s 1` for the shape that recopies 392,424 bytes a frame, and read the report'],
+  })
+  M.state = 'done'
+  M.verdict = 'live'
+}
+
+/* The entry point is below every declaration, which is constraint 301 and not a convention:
+ * `www/m17.html` called `main()` about 800 lines above a `const` its live branch read, so the bare
+ * URL threw `Cannot access … before initialization` in both engines while the suite — which loads
+ * `?proofs=1` — stayed green. `node --check` parses and does not execute, so nothing but position
+ * prevents it. */
+async function main() {
+  /* The gate answers whether to proceed, and it is `true` for "isolation is fine". It takes the
+   * report and the log element because it records the refusal on the page's own globals and marks
+   * the log, so a driver reads `state: 'aborted'` with a `why` rather than a timeout.
+   * `scripts/serve.py --no-isolation` is the run that proves this path. */
+  if (!requireIsolation(M, say, out)) return
+  out.textContent = CFG.proofs ? 'M33 — the proofs\n' : 'M33 — fbtest, live\n'
+  try {
+    if (CFG.proofs) await runProofs()
+    else await runLive()
+  } catch (error) {
+    const message = String((error && error.stack) || error)
+    say(`ERROR: ${message}`)
+    M.errors.push(message)
+    M.state = 'error'
+  }
+}
+
+main()
+</script>
+</body>
+</html>

@@ -14,6 +14,10 @@ import {
   gridOf, labelPoints, namesOf, cellOfItem, cellMid, selectedNames, boxOf, allCells,
 } from "/www/deskgrid.mjs";
 import { FILES_METRICS } from "/src/bin/files.mjs";
+/* `fbtest`'s own pace, for the `fbtest` row below: that program takes a frame count and not a
+ * ceiling, so the ms budget every other row takes has to be divided by the interval it draws at.
+ * Imported for `FILES_METRICS`' reason — the figure is the program's to declare. */
+import { INTERVAL_MS_DEFAULT } from "/src/bin/fbtest.mjs";
 import { HOME_DIR, LEGACY_HOME_DIR } from "/src/libos/std.mjs";
 import {
   bootKernel, spawnProgram, until, sleep, gestureAsker, resultOf, ask,
@@ -129,6 +133,23 @@ export const PROGRAMS = Object.freeze({
   xray: {
     url: "/src/bin/xray.mjs",
     argv: (ms) => ["xray", "-c", String(ms)],
+  },
+  /**
+   * A frame of a process's own pixels, as fast as the channel will take it (M33).
+   *
+   * The ceiling becomes a frame count, because this is the one program here with no ceiling flag:
+   * it draws `-n` frames at `-f` ms and exits, so a ms budget only reaches it as the number of
+   * frames that budget buys at the pace it is paced at. `INTERVAL_MS_DEFAULT` is imported for the
+   * division — a page that wrote 28 here would silently stage a program that ran for the wrong
+   * length the moment the program's own default moved.
+   *
+   * The pace is the program's own default and is not passed: `-f 0` would draw flat out, which
+   * keeps a core busy for as long as the window is up and is a ceiling measurement rather than a
+   * desktop. `bench/m33-fb/probe.mjs` and `www/m33.html` are where the ceiling is asked for.
+   */
+  fbtest: {
+    url: "/src/bin/fbtest.mjs",
+    argv: (ms) => ["fbtest", "-n", String(Math.max(1, Math.round(ms / INTERVAL_MS_DEFAULT)))],
   },
   winopen: {
     url: "/src/bin/winopen.mjs",
