@@ -14,6 +14,8 @@ Usage:
     scripts/serve.py                 # serve the REPOSITORY ROOT on 8000; preflight at /www/
     scripts/serve.py --port 8771 --root www
     scripts/serve.py --no-isolation  # deliberately omit the headers, to prove a check fails
+    scripts/serve.py --ignore-range  # answer a ranged GET with the whole object, as the deployed
+                                     # Cloudflare origin does (RFC 9110 §14.2)
 """
 
 from __future__ import annotations
@@ -129,6 +131,16 @@ class Handler(SimpleHTTPRequestHandler):
     #: M6. False omits the process realm's policy, to prove a check that needs it fails without
     #: it.
     csp = True
+    #: False IGNORES `Range` and answers the whole object with a plain 200, which is what the
+    #: deployed Cloudflare origin does (measured 2026-12-11: `HTTP/2 200`, `content-length: 46729`,
+    #: no `Content-Range`, no `Accept-Ranges`) and what RFC 9110 §14.2 permits. The third world this
+    #: server can build, beside the headers and the policy, and a server-side one for their reason:
+    #: a range is a response, not something a page can choose. `src/kernel/providers.mjs`'s `local`
+    #: row declares `rangeOptional` so a mount survives it; with that declaration removed, `/usr`,
+    #: `/etc` and `/bench` are all refused ENODEV `range-ignored` and the desktop dies with
+    #: `Error: /src/bin/term.mjs opened 0 of 1 window(s) within 10000 ms`.
+    #: `bench/range-optional/drive.py` is the gate that drives this mode.
+    ranges = True
 
     def _in_process_realm(self) -> bool:
         """Does this response create, or sit inside, the process realm?
@@ -169,7 +181,7 @@ class Handler(SimpleHTTPRequestHandler):
         if any(seg.startswith(".") and seg not in ("", ".") for seg in path.split("/")):
             self.send_error(404, "Not Found")
             return None
-        if self.headers.get("Range"):
+        if self.ranges and self.headers.get("Range"):
             handled = self._send_range(self.headers["Range"])
             # None means "not a range this server serves" AND no response sent, so fall through
             # to the whole-file path. A range that WAS handled, or refused with 416, has already
@@ -312,6 +324,13 @@ def main(argv: list[str] | None = None) -> int:
         "control: a program's computed `import(expr)` and its `eval` must then SUCCEED."
         % PROCESS_REALM_PREFIX,
     )
+    ap.add_argument(
+        "--ignore-range",
+        action="store_true",
+        help="answer a ranged GET with the whole object and a plain 200, which RFC 9110 §14.2 "
+        "permits and the deployed Cloudflare origin does. The world the `local` provider's "
+        "`rangeOptional` declaration exists for; without it nothing mounts.",
+    )
     args = ap.parse_args(argv)
 
     root = os.path.abspath(args.root)
@@ -323,9 +342,12 @@ def main(argv: list[str] | None = None) -> int:
 
     Handler.isolate = not args.no_isolation
     Handler.csp = not args.no_csp
+    Handler.ranges = not args.ignore_range
     state = "ISOLATED" if Handler.isolate else "NOT ISOLATED (--no-isolation)"
     if not Handler.csp:
         state += ", NO PROCESS-REALM CSP (--no-csp)"
+    if not Handler.ranges:
+        state += ", RANGE IGNORED (--ignore-range)"
     print(f"serve.py: {root}", file=sys.stderr)
     print(f"serve.py: http://127.0.0.1:{args.port}/  [{state}]", file=sys.stderr)
     if os.path.isdir(os.path.join(root, "www")):

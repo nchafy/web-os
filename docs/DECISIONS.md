@@ -1426,3 +1426,24 @@ deliberately no `environ` call to enumerate.
 (`python3 bench/m27-env/probe.py`, with `--no-csp` and `--prove-failure` as its controls);
 JUDGEMENT for (c). The environment's own behaviour is `node bench/m27-env/abi-probe.mjs` (44
 clauses, three controls) and `scripts/check.py --only m27` (31 expectations, 25 driven clauses).
+
+## D46 — range-optionality is a declared per-provider capability
+
+> *"make the `local` provider work against an origin that ignores HTTP `Range`, WITHOUT weakening the
+> verdict for the remote CDN providers"* — after the deployed OS booted with no filesystem.
+
+**Decided:** `rangeOptional` is a field on a `PROVIDERS` row, set only on `local`. A 200 from a row
+that declares it is `PROBE.SLICED` — a separate verdict, never `PROBE.OK` — and `readRange` slices
+the window out of the whole object. For every other row a 200 is `PROBE.NO_RANGE` and `EIO`,
+unchanged.
+
+**Rejected:** a global fallback that trims any 200 (it turns `unpkg` into a working provider and
+hides the cost); dropping the probe (a mount that comes up empty is constraint 28's shape); a
+`Content-Length`-based identity check (self-consistent for the wrong body too).
+
+**Evidence class: measured.** The deployed origin's behaviour by `curl`; the cost at the socket by
+`bench/range-optional/probe.mjs`; the restored product by `bench/range-optional/drive.py` in Chrome.
+The control is the declaration removed, which reproduces the three deployed notes byte-identically.
+
+**What it gives up is written on the row**: a 206's `Content-Range` is identity evidence and a 200
+has none. See constraint 347's last paragraphs — including the one case that stays undetectable.

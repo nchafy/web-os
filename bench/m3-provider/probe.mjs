@@ -23,6 +23,13 @@ checkThat("every row carries the five declared fields",
   Object.values(PROVIDERS).every((r) =>
     r.id && r.template && r.range && typeof r.maxObject === "number" && r.auth),
   Object.values(PROVIDERS));
+// RANGE-OPTIONALITY IS ONE ROW'S AND IS ASSERTED AS A SET, not as `local.rangeOptional === true`:
+// the claim is that the relaxation did not reach a provider that fetches the public internet, and
+// a per-row assertion cannot say that about a row added later.
+check("only the page's own origin may have its Range ignored",
+  Object.values(PROVIDERS).filter((r) => r.rangeOptional === true).map((r) => r.id), ["local"]);
+checkThat("and no remote provider declares it",
+  REMOTE_PROVIDERS.every((id) => PROVIDERS[id].rangeOptional !== true), REMOTE_PROVIDERS);
 checkThat("every row is frozen, so a caller cannot retarget one",
   Object.values(PROVIDERS).every(Object.isFrozen) && Object.isFrozen(PROVIDERS), "a row was mutable");
 checkThat("unpkg is recorded as rejected, with the measurement",
@@ -88,12 +95,43 @@ const stub = (status, headers, bytes) => async () => ({
   arrayBuffer: async () => new Uint8Array(bytes).buffer,
 });
 const probe = (f, want = 64) => probeProvider("local", "x", { want, fetchImpl: f });
+/* THE SAME PROBE AGAINST A PROVIDER THAT DOES NOT DECLARE `rangeOptional`, which is where the
+ * 200-is-a-refusal clauses live now. They used to be asked of `local`, and `local` is precisely the
+ * row that was given the relaxation — so asking them of it would have turned the project's record of
+ * the `unpkg` failure into a record of the new behaviour, with no clause left anywhere saying a
+ * remote CDN is still refused. */
+const strict = (f, want = 64) => probeProvider("jsdelivr", "npm/x", { want, fetchImpl: f });
 
 check("a correct ranged read passes",
   (await probe(stub(206, { "Content-Range": "bytes 0-63/1000" }, 64))).why, PROBE.OK);
-// THE unpkg FAILURE: 200 with the whole object.
+checkThat("and says it did not have to slice",
+  (await probe(stub(206, { "Content-Range": "bytes 0-63/1000" }, 64))).sliced === false, "sliced");
+// THE unpkg FAILURE: 200 with the whole object, asked of a provider that reaches the internet.
 check("a 200 for a ranged request is range-ignored",
-  (await probe(stub(200, {}, 999))).why, PROBE.NO_RANGE);
+  (await strict(stub(200, {}, 999))).why, PROBE.NO_RANGE);
+checkThat("and the mount-refusing verdict is not ok",
+  (await strict(stub(200, {}, 999))).ok === false, "a remote 200 passed the probe");
+// ...AND THE ONE ROW THAT DECLARED IT: a separate verdict, never PROBE.OK.
+const sliced = await probe(stub(200, {}, 999));
+check("a 200 from the page's own origin is a sliced verdict", sliced.why, PROBE.SLICED);
+checkThat("which is OK but says ranges were ignored",
+  sliced.ok === true && sliced.sliced === true && sliced.why !== PROBE.OK, sliced);
+check("and a whole object shorter than the probe's window is still refused",
+  (await probe(stub(200, {}, 10))).why, PROBE.SHORT_OBJECT);
+/* THE EVIDENCE A PLAIN 200 DOES NOT CARRY. A 206 names the object and the interval in
+ * `Content-Range`; a 200 names nothing, so the two facts still checkable are that the URL was not
+ * changed under us and that the object is inside the row's ceiling. A redirected 200 is how a
+ * manifest row naming a DIRECTORY came back as an HTML listing — measured, 1,254 B of
+ * `<!doctype html>` accepted as a file's bytes, on a range-honouring server at that. */
+const redirected = async () => ({
+  status: 200, redirected: true, url: "/src/kernel/",
+  headers: { get: () => null }, arrayBuffer: async () => new Uint8Array(1254).buffer,
+});
+check("a 200 that arrived after a redirect is not evidence of the object",
+  (await probeProvider("local", "src/kernel", { want: 64, fetchImpl: redirected })).why,
+  PROBE.REDIRECTED);
+check("and a whole object past the row's maximum is refused",
+  (await probe(stub(200, {}, PROVIDERS.local.maxObject + 1))).why, PROBE.OVERSIZE);
 check("a 404 is a bad status", (await probe(stub(404, {}, 0))).why, PROBE.STATUS);
 check("a 403 is a bad status", (await probe(stub(403, {}, 0))).why, PROBE.STATUS);
 check("206 with no Content-Range is refused",
@@ -109,8 +147,11 @@ const short = await probe(stub(206, { "Content-Range": "bytes 0-63/1000" }, 10))
 checkThat("a wrong byte count reports both numbers",
   short.got === 10 && short.want === 64, short);
 checkThat("every refusal names which capability was missing",
-  new Set([PROBE.NO_RANGE, PROBE.STATUS, PROBE.NO_CONTENT_RANGE, PROBE.SHORT, PROBE.UNREACHABLE])
-    .size === 5, "two refusals share a reason");
+  new Set([PROBE.NO_RANGE, PROBE.STATUS, PROBE.NO_CONTENT_RANGE, PROBE.SHORT, PROBE.UNREACHABLE,
+    PROBE.SHORT_OBJECT, PROBE.REDIRECTED, PROBE.OVERSIZE]).size === 8,
+  "two refusals share a reason");
+checkThat("and the two 200 verdicts are not one word",
+  PROBE.SLICED !== PROBE.NO_RANGE && PROBE.SLICED !== PROBE.OK, PROBE);
 
 // ---- readRange: a broken provider is never silently repaired ---------------------------
 const got = await readRange("local", "x", 0, 4, {
@@ -119,10 +160,22 @@ const got = await readRange("local", "x", 0, 4, {
 check("a ranged read returns its bytes", [...got], [1, 2, 3, 4]);
 let why = "";
 try {
-  await readRange("local", "x", 0, 4, { fetchImpl: stub(200, {}, [1, 2, 3, 4, 5, 6, 7, 8, 9]) });
+  await readRange("jsdelivr", "npm/x", 0, 4,
+    { fetchImpl: stub(200, {}, [1, 2, 3, 4, 5, 6, 7, 8, 9]) });
 } catch (e) { why = e.code + ":" + e.message; }
 checkThat("a provider that ignored Range is EIO, not trimmed to look correct",
   why.startsWith("EIO") && why.includes("ignored Range"), why);
+// ...and the declared one IS trimmed, which is the whole of the deployed fix.
+const wholeObject = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+const win = await readRange("local", "x", 3, 4, { fetchImpl: stub(200, {}, wholeObject) });
+check("the page's own origin is sliced to the window asked for", [...win], [4, 5, 6, 7]);
+const tail = await readRange("local", "x", 7, 4, { fetchImpl: stub(200, {}, wholeObject) });
+check("a window past the end is clamped, as a 206 origin clamps it", [...tail], [8, 9]);
+let past = "";
+try { await readRange("local", "x", 9, 4, { fetchImpl: stub(200, {}, wholeObject) }); }
+catch (e) { past = e.code + ":" + e.message; }
+checkThat("an offset at or past the end is EIO and never a zero-byte read",
+  past.startsWith("EIO") && past.includes("past the end"), past || "NO THROW");
 const big = PROVIDERS.local.maxObject;
 let fbig = "";
 try {
@@ -188,13 +241,33 @@ try { await mountProvider({ id: "local", fetchImpl: all404 }); } catch (e) { t2 
 checkThat("a 404 on the probe refuses the mount", t2.startsWith("ENODEV"), t2 || "NO THROW");
 checkThat("and says the probe failed", t2.includes("capability probe"), t2);
 
-// A provider that ignores Range (the unpkg failure) must refuse the mount, not degrade it.
+// A REMOTE provider that ignores Range (the unpkg failure) must refuse the mount, not degrade it.
 const ignoresRange = async () => ({ status: 200, headers: { get: () => null },
   arrayBuffer: async () => new Uint8Array(999).buffer });
 let t3 = "";
-try { await mountProvider({ id: "local", fetchImpl: ignoresRange }); } catch (e) { t3 = `${e.code}:${e.message}`; }
+try { await mountProvider({ id: "jsdelivr", fetchImpl: ignoresRange }); }
+catch (e) { t3 = `${e.code}:${e.message}`; }
 checkThat("a provider ignoring Range refuses the mount", t3.startsWith("ENODEV"), t3 || "NO THROW");
 checkThat("and names range-ignored", t3.includes("range-ignored"), t3);
+
+// ...AND THE PAGE'S OWN ORIGIN MOUNTS THROUGH IT, which is the deployed defect as a clause. The
+// stub answers 200 with a whole object for every request, which is `--ignore-range` in miniature.
+const localIgnored = await mountProvider({ id: "local", fetchImpl: ignoresRange });
+check("the page's own origin mounts over an origin that ignores Range",
+  localIgnored.report.entries, USR_ENTRIES.length);
+check("and the mount report says every read was sliced", localIgnored.report.probe, PROBE.SLICED);
+checkThat("and there is no Content-Range to report", localIgnored.report.contentRange === null,
+  localIgnored.report);
+// A 200 whose whole object is shorter than the probe's window: usable for nothing, so the mount
+// must refuse, and by a reason that is not `range-ignored`.
+const tinyObject = async () => ({ status: 200, headers: { get: () => null },
+  arrayBuffer: async () => new Uint8Array(10).buffer });
+let t3b = "";
+try { await mountProvider({ id: "local", fetchImpl: tinyObject }); }
+catch (e) { t3b = `${e.code}:${e.message}`; }
+checkThat("an object shorter than the probe's window refuses the mount",
+  t3b.startsWith("ENODEV"), t3b || "NO THROW");
+checkThat("and names the object, not the host", t3b.includes(PROBE.SHORT_OBJECT), t3b);
 
 // An unreachable provider.
 const dead = async () => { throw new TypeError("Failed to fetch"); };

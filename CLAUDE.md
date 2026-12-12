@@ -83,8 +83,10 @@ scripts/
   mkicons.py      the icon artwork; the PNGs are its output. --check is the drift gate
   png.py          band_profile/transition/local_range: how a glass seam is sampled
   publish.py      assemble build/publish: the product is the OS and nothing else
-bench/            one directory per milestone; each holds the probe that ran BEFORE its code,
-                  its controls, and its second-engine gate. `MILESTONES.md` says what each found
+bench/            one directory per milestone, and a few named by subject instead —
+                  `range-optional/`, `shell-landing/`, `coep-tiles/`. Each holds the probe that
+                  ran BEFORE its code, its controls, and its second-engine gate.
+                  `MILESTONES.md` says what each found
 mockups/
   milestones.html   what is on screen at each milestone
   learning-mode.html the three learning-page types + the coverage matrix
@@ -246,6 +248,8 @@ row below rather than restate it.
 | How a desktop shell is STAGED, and what is on it | `www/shell.mjs` — `PROGRAMS` and `DESKTOP_HELP` are the DATA a milestone adds a row to; `stageDesktop` is the order; `requireIsolation`/`isolationFailure` is the one abort gate. It carries one ordering rule a copy cannot: `term` spawns `sh` by syscall, so a `spawnsChildren` program SHOULD be last. It pushes a bad order into `report.notes` and PROCEEDS rather than throwing — a guard that refuses a working order is its own defect |
 | WHAT THE PRODUCT PUBLISHES, AND WHERE | `scripts/publish.py` — `PAGE`/`PAGE_AS` (the ONE document, served at `/`), `TREES`, `PROVIDER_MANIFEST` and `HEADERS_AS`. The deployed site is ONLY the operating system, asserted as 404s by `bench/m30-endpoint/probe.py`. **`PROVIDER_MANIFEST` is DERIVED** from `src/kernel/providerfs.mjs`'s `path:` rows and refuses an empty parse, because those rows are fetched at RUN TIME and are invisible to a static scan (343). `_headers` is GENERATED from `scripts/serve.py`'s `ISOLATION_HEADERS`, so the deployed origin and the local server cannot disagree about isolation (341) |
 | WHAT THE DEPLOYED ORIGIN IS | `wrangler.toml` — an ASSETS-ONLY Worker, read from the REPOSITORY so it is reviewable in a diff. **Two keys are absent on purpose and the reasons live in that file's comments**: `run_worker_first` would stop `_headers` applying and silently drop COOP/COEP, and `not_found_handling = "single-page-application"` would answer 200 with the OS for every repository path (345) |
+| THE PROCESS REALM'S RULE IN THE DEPLOYED `_headers` | `PROCESS_REALM_RULE` in `scripts/publish.py`, DERIVED from `scripts/serve.py`'s `PROCESS_REALM_PREFIX` and `PROCESS_REALM_CSP` — never a literal `/src/libos/*`, because a rule matching nothing sends no header and raises nothing. M6 is two halves and only the lockdown travels in the files, so a `_headers` without the policy is a deployed realm whose module loader is unbounded (346). **The rule must be its own and `/*` must carry no policy** — `connect-src 'none'` reaching `/src/kernel/kernel.mjs` stops the kernel fetching a provider — so "it is there" and "it is only there" are two clauses in `bench/m30-endpoint/probe.py`, one control each |
+| WHETHER A PROVIDER'S `Range` MAY BE IGNORED | `rangeOptional` on a row of `PROVIDERS` in `src/kernel/providers.mjs`, read by `probeProvider` and `readRange` and nowhere else. ONE row has it — `local`, the page's own origin — and `bench/range-optional/probe.mjs --control remote-declares` is what keeps that true: the clauses holding the remote refusal were assertions over a constant until that control existed. A 200 from a declaring row is `PROBE.SLICED` and never `PROBE.OK`, because `readRange` pays a different price there and a caller that cannot see which world it is in cannot report it (347, D46) |
 | THE ONE REFERENCE THE PRODUCT MAY CARRY TO A FILE IT DOES NOT PUBLISH | `UNFETCHED` in `scripts/publish.py`. Each row carries a `guard` needle in `src/libos/lockdown.mjs` that must still be present, so the allowance refuses the whole assembly when the capability comes back — an exemption with an expiry rather than a stale `KNOWN_RED` |
 | The numbered constraints | `docs/CONSTRAINTS.md`. Code cites by number and does not restate the argument |
 
@@ -416,6 +420,17 @@ Do not "fix" these. Each is load-bearing and each has a reason recorded.
   path, so keeping the tilde would mean re-folding the home prefix at the call site — a second
   place that knows what `~` means. bash keeps the tilde; this is the narrow option, and the path
   drawn is the one the shell will actually run.
+- **The page's own origin may answer a ranged GET with the whole object and the mount proceeds;
+  a CDN doing the same is refused. The asymmetry is the decision.** RFC 9110 §14.2 lets a
+  server ignore `Range`, and the deployed Cloudflare origin does — so refusing every 200 left
+  `/usr`, `/etc` and `/bench` unmounted and the desktop dead, with the whole suite green
+  because every check is served by `scripts/serve.py`, which implements 206. What a 206 carries
+  and a 200 does not is *identity*: `Content-Range` names the object and the interval. Three
+  checks survive and are made — not redirected, inside `maxObject`, covers the window — and the
+  redirect one exists because a manifest row naming a directory mounted an HTML listing as that
+  file's bytes, spawnable. **A host that answers 200 with a fallback document for every
+  unmatched path is still undetectable here**, and `wrangler.toml`'s `not_found_handling` is the
+  only thing standing in front of it. (347, D46)
 - **A credential is an argument on every path call, not instance state.** Otherwise every process
   shares one identity and the mode bits are decoration. (29)
 - **A clipboard payload and a drag payload are KERNEL-OWNED, and a process holds an fd.** Both
@@ -694,10 +709,17 @@ scripts/publish.py                   # assemble build/publish: the product is th
 scripts/serve.py --root build/publish   # ...and http://127.0.0.1:8000/ IS the OS, one endpoint
 python3 bench/m30-endpoint/probe.py  # does the assembled site boot, and is it ONLY the OS? (343)
 python3 bench/m30-endpoint/probe.py --prove-failure   # ...four controls, each moving its subset
+python3 bench/m30-endpoint/probe.py --control headers-without-csp    # the other world that
+                                     # shipped: COOP/COEP in `_headers` and NO realm policy, so
+                                     # every deployed realm can `eval`. One clause, and the wire
+                                     # clauses hold beside it. `headers-csp-everywhere` is the
+                                     # same file wrong the other way, `no-realm-csp` the wire (346)
 
 scripts/serve.py                     # then http://127.0.0.1:8000/www/ IS THE DESKTOP
 scripts/serve.py --no-isolation      # omit the headers, to prove a check fails without them
 scripts/serve.py --no-csp            # omit the process realm's policy, same purpose
+scripts/serve.py --ignore-range      # answer a ranged GET with the whole object and a plain
+                                     # 200, as the deployed origin does (RFC 9110 §14.2, 347)
 
 scripts/check.py                     # the suite
 scripts/check.py --prove-failure     # invert every expectation; the run MUST report failures
@@ -705,6 +727,10 @@ scripts/check.py --list              # the registered checks and their floors
 scripts/check.py --controls          # what negative controls exist and what each proves
 scripts/check.py --only <name>       # one check, with a fresh browser
 scripts/check.py --negative <name>   # one control's world
+scripts/check.py --negative worker-unmeasured   # ONE worker fault drawn as THREE missing
+                                     # capabilities. This control cannot assert the refusal — an
+                                     # UNMEASURABLE check may name no labels — so its partner is
+                                     # `bench/shell-landing/firefox-preflight.py` (348)
 
 scripts/check_links.py               # every path reference in the authored docs resolves
 scripts/check_pages.py               # node --check over every www/*.html inline module (1 s)
@@ -725,6 +751,10 @@ node bench/m19a-seed/probe.mjs       # the seed gate, scored against six mount w
 node bench/m21-bin/probe.mjs         # can a delete-to-Bin survive a torn journal? (309, 310)
 node bench/m21-abi/probe.mjs         # `utimes` and `realpath`, every refusal asserted separately
 node bench/m23-blit/probe.mjs        # `DL_BLIT`'s codec, its five refusals and the payload map
+node bench/range-optional/probe.mjs  # does the filesystem mount from an origin that ignores
+                                     # `Range`? Two real `serve.py` origins, all 56 of /usr's
+                                     # objects compared BYTE FOR BYTE between them (347)
+python3 bench/range-optional/drive.py   # ...and the BARE URL in Chrome served `ranges = False`
 node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m20-verbs/probe.mjs
                                      # the six verbs against fakes no gentler than the real thing
 
@@ -745,6 +775,9 @@ python3 bench/coep-tiles/probe.py    # the worked example: a real harness with a
 # Second-engine gates. Each takes --prove-failure. Run `pkill -9 -f "showup-firefox-"` on its
 # OWN LINE first, never in a compound command.
 python3 bench/shell-landing/firefox-landing.py   # can a reader open the desktop in Firefox?
+python3 bench/shell-landing/firefox-preflight.py # does the capability worker run, and when it
+                                                 # does not, does the page say so? `--url` reads
+                                                 # the deployment with the same clauses (348)
 python3 bench/m14-shell/firefox-drive.py         # can a reader open anything? the launchers
 python3 bench/m14-shell/firefox-hover.py         # can the pointer reach a thumbnail?
 python3 bench/m17-wheel/firefox-scroll.py        # does the list scroll?

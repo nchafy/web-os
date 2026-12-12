@@ -6,6 +6,55 @@ else.
     scripts/publish.py --out /tmp/site      # ...somewhere else
     scripts/publish.py --omit src           # a control: the page must then fail to boot
     scripts/publish.py --json               # the manifest and the verdict, machine-readable
+NOT A BUILD STEP. Nothing is compiled, bundled, minified or rewritten: every file is copied BYTE
+FOR BYTE (`theServedBytesAreTheRepoBytes` in `bench/m30-endpoint/probe.py` asserts it) and no path
+inside a file is edited. This script SELECTS, which is the one operation a static host does not
+offer. `scripts/serve.py`'s `--root` default MUST stay `REPO`: `www/m0.html` imports `/src/abi.mjs`
+and `/bench/...` and cannot be served from `./www` (341(a)).
+
+Neither existing directory is the product. Rooted at the repository, `/` is a listing and `docs/`,
+`bench/`, `mockups/`, `scripts/` and every `.md` are fetchable. Rooted at `www/`, `/src/abi.mjs`
+404s because `src/` is above `www/`.
+
+THE CLOSURE CANNOT BE DERIVED FROM IMPORTS. A static scan from `www/index.html` reaches `www/` and
+`src/` and stops; the running kernel also fetches by URL at run time — `/src/kernel/kernel.mjs` as
+a Worker (`www/pagekernel.mjs`), `/src/libos/process.mjs` as every process's Worker (`RUNTIME_URL`,
+`src/kernel/kernel.mjs`), every `path:` row of `USR_ENTRIES`/`ETC_ENTRIES`/`BENCH_ENTRIES`
+(`src/kernel/providerfs.mjs`) through `urlFor("local", path)` (`src/kernel/providers.mjs`), and
+`/src/libos/` as a PREFIX, where the process realm's CSP is delivered (`serve.py`'s
+`PROCESS_REALM_PREFIX`, `PROGRAM_IMPORTS` in `src/kernel/exec.mjs`).
+
+Four `path:` rows are under `bench/`, and `www/shell.mjs`'s `bootShell` passes `bench: 1` for every
+page including the landing desktop — so `/bench` is a mount of the product and `ls /` lists it. A
+manifest without them still BOOTS: the kernel records `/bench not mounted` and carries on, the
+silent half-product a static scan would have shipped. `--omit providers` is that world and
+`theKernelMountedEveryTreeItAdds` is the clause that sees it. So the rows are DERIVED from
+`providerfs.mjs`, and a row whose file is missing REFUSES the assembly rather than shrinking the
+manifest.
+
+`_headers` IS GENERATED, NEVER WRITTEN, from `serve.py`'s `ISOLATION_HEADERS` — a hand-written copy
+beside it is what 341(b) is about. It sits at the publish root because that is where Cloudflare
+Pages and Netlify read it. STILL OWED: `serve.py` does not READ it, so the two agree by derivation
+and not by reading one artifact, and 341 is half closed.
+
+TWO RULES, NOT ONE, because M6 is two halves and only one travels in the code.
+`src/libos/lockdown.mjs` strips the bindings and ships with the files; the process realm's CSP is a
+RESPONSE HEADER, so it existed only where `serve.py` sent it. Every deployed process realm's module
+loader was therefore unbounded — `eval`, `new Function`, computed `import(expr)` — while every
+registered check, which serves `serve.py`, stayed green. A WIDER RULE WOULD BREAK THE SYSTEM rather
+than merely over-apply: `connect-src 'none'` on `/src/kernel/kernel.mjs` stops the kernel fetching
+providers, and on the document stops it loading. Hence one rule carrying the policy and a `/*` rule
+carrying none, asserted as two clauses with `--control headers-without-csp` and
+`--control headers-csp-everywhere`.
+
+RESIDUAL RISK, NOT A SETTLED FACT. `serve.py` tests the RESOLVED FILE and deliberately not the
+request's spelling, because a review measured `GET /%2fsrc/libos/process.mjs` serving realm bytes
+with no policy (`_in_process_realm`'s docstring carries it). A host's `_headers` matcher is a PATH
+matcher, so the two agree only as far as the host normalizes before matching AND serves by the same
+normalization. Cloudflare documents neither jointly
+(https://developers.cloudflare.com/workers/static-assets/headers/) and it was not measured against
+the deployed origin. If they disagree the failure is silent in the direction that matters: realm
+bytes served without the policy.
 """
 
 from __future__ import annotations
@@ -48,9 +97,15 @@ TREE_SKIP_SUFFIXES = (".md",)
 #: provider manifests at once: a fourth added later needs no edit here.
 PROVIDER_MANIFEST = "src/kernel/providerfs.mjs"
 
-#: The file the deployed origin reads for response headers, and its one rule — every path.
+#: The file the deployed origin reads for response headers, and the rule that matches every path.
 HEADERS_AS = "_headers"
 HEADERS_RULE = "/*"
+
+#: ...and the SECOND rule: the process realm, and only the process realm. Derived from
+#: `scripts/serve.py`'s `PROCESS_REALM_PREFIX`, which is the one definition of where the realm
+#: lives — a literal `/src/libos/*` here would be the second copy, and the one that goes stale
+#: silently because a rule matching nothing sends no header and raises nothing.
+PROCESS_REALM_RULE = serve_mod.PROCESS_REALM_PREFIX + "*"
 
 #: Roots `--omit` understands, each a control rather than an option.
 OMITTABLE = ("page", "src", "providers", "headers")
@@ -161,11 +216,30 @@ def tree_files(root: str) -> tuple[str, ...]:
     return tuple(out)
 
 
+def headers_blocks() -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """`_headers` as `(rule, header lines)`, DERIVED from `scripts/serve.py` and never written out.
+
+    TWO RULES, AND THE ORDER IS NOT COSMETIC. `/*` first, the process realm second: a host applies
+    the rules in file order and JOINS a repeated header name with a comma, so the narrow rule must
+    carry a name the broad one does not. `Content-Security-Policy` appears exactly once across the
+    two for that reason, and `bench/m30-endpoint/probe.py` asserts it.
+    """
+    return (
+        (HEADERS_RULE, tuple("%s: %s" % pair for pair in serve_mod.ISOLATION_HEADERS)),
+        (PROCESS_REALM_RULE,
+         ("Content-Security-Policy: %s" % serve_mod.PROCESS_REALM_CSP,)),
+    )
+
+
 def headers_text() -> str:
-    """`_headers`, DERIVED from `scripts/serve.py`'s `ISOLATION_HEADERS` and never written out."""
-    lines = [HEADERS_RULE]
-    lines += ["  %s: %s" % pair for pair in serve_mod.ISOLATION_HEADERS]
-    return "\n".join(lines) + "\n"
+    """The bytes of `_headers`. A blank line between rules, which is the documented shape."""
+    out: list[str] = []
+    for rule, lines in headers_blocks():
+        if out:
+            out.append("")
+        out.append(rule)
+        out += ["  %s" % line for line in lines]
+    return "\n".join(out) + "\n"
 
 
 def manifest(omit: tuple[str, ...]) -> dict:
