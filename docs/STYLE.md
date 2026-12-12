@@ -153,6 +153,58 @@ rule writes it down so a new file does not have to be guessed at.
 
 **Added:** 2026-12-11.
 
+## S7 — A manual page obeys the harness's shape, and the length budget is shared
+
+A program's page is `src/doc/<program>.txt`, installed as `/usr/doc/<program>.txt`. There is no
+`man(1)`: a reader reads a page with `cat`, and the only parser of a page in the tree is
+`scripts/check.py`. A page MUST therefore be written to that parser's shape.
+
+**Landing a page is three edits, all three or none.** `scripts/check.py:19936` asserts set equality
+between the installed pages and the programs whose source contains the literal `docPathFor(`:
+
+1. `src/doc/<program>.txt`.
+2. a `doc/<program>.txt` row in `USR_ENTRIES`, `src/kernel/providerfs.mjs` after line 94.
+3. a `docPathFor(` call in `src/bin/<program>.mjs` that prints the path.
+
+Any one alone turns the clause red. A page with a file and a row but no call is worse than red: it
+is outside the checked set and rots unobserved.
+
+**`KEYS` MUST be present and MUST be the last heading.** `scripts/check.py:19452` splits the file
+on `"\nKEYS\n"` and harvests every two-column row from there to end of file. A table above `KEYS`
+is never asserted — `src/doc/taskmgr.txt`'s nine-row column table is invisible to the check today.
+
+**A two-column row is exactly two spaces, the label, two or more spaces, then the gloss**, matching
+`_DOC_KEY_ROW` at `scripts/check.py:19392`. The gloss begins at column 15, so **a label MUST be 11
+characters or fewer**. A 12-character label leaves one pad space, fails `\s{2,}`, and drops its own
+row from the expectation with no error.
+
+**A page MUST wrap at 80 columns**, not S6's 100. 80 is the pty's default `cols`
+(`src/kernel/pty.mjs:65`), and a page at 100 wraps on the reader's terminal.
+
+**The length budget is cumulative across every page, not per page.** `src/wm/terminal.mjs:10` caps
+the widget at 400 lines and `:122` splices to the last 400. The unit is LOGICAL lines: `:106`
+pushes only on `"\n"`, and wrapping is CSS (`src/wm/aero.mjs:404`, `white-space: pre-wrap`), so a
+long line costs one line. `scripts/check.py:19887` and `:19911` cat every installed page into ONE
+terminal with no clear between, so all pages share the 400. The three existing pages are 221 lines,
+about 240 with command echo and prompts, leaving roughly 160 lines for every page still unwritten.
+
+**The last non-empty line is the harness's sentinel** (`scripts/check.py:19479`), so it MUST be a
+distinctive full sentence and MUST NOT be a substring of `cat /usr/doc/<program>.txt`.
+
+**Why:** every clause above is a silent failure already present or already reachable.
+`src/doc/editor.txt:22` documents `ctrl-shift-S`, a 12-character label, so the page documents 14
+keys and the check asserts 13 — measured, and unnoticed because `_landing_docs`' own docstring
+records row counts for `files` and `taskmgr` and none for `editor`. The shared budget is the
+sharper edge: 32 of this tree's 35 programs have no page, and 32 pages cannot fit in 160 lines. The
+fix for a batch that will not fit is a `clear` between cats in `scripts/check.py`, never a page too
+short to say what the program refuses.
+
+**Stale when:** `scripts/check.py` clears the terminal between pages, which makes the budget
+per-page; or a `man` program exists that pages a doc instead of catting it, which replaces this
+whole shape.
+
+**Added:** 2026-12-11.
+
 ## Retired
 
 Nothing yet. A rule that stops being true moves here with the date and the reason, keeping its
