@@ -7556,7 +7556,7 @@ empty — there is no program a reader cannot reach and no mount row without a f
 is `docs/designs/REVIEW-BIN-2026-12.md`.
 
 **Proof.** `python3 bench/m31-bin/probe.py` — all 35 programs at the REAL prompt on the landing
-desktop, one page load each, ~13 min. `tookSession: []`. Latency across the 35 is **0.3–1.9 ms**
+desktop, one page load each, ~13 min. `tookSession: []`. Latency across the 35 is **0.3–2.8 ms**
 against a 150 ms ceiling. `--prove-failure` restores the defect and reports `latencyMs: null`.
 `scripts/check.py --only m4`, `--only m5` and `--only landing` all 1/1 after the change.
 

@@ -30,7 +30,7 @@ prompt**, and that is the axis the reported crash lay on.
 
 ## F1. `yes` at a bare prompt took the whole session
 
-- Severity: **high** (the product, reachable by typing four characters)
+- Severity: **high** (the product, reachable by typing three characters at the bare URL)
 - Address: `src/bin/yes.mjs` as it was — `WRITE_CAP = 1000000` and `env.write(1, bytes)` per line
 - Verdict: **CONFIRMED by measurement**, `bench/m31-bin/probe.py`
 - Disposition: **FIXED**, with a control that reproduces it
@@ -126,7 +126,7 @@ the clause matches it. The clause is right either way; the prediction was not.
 
 | | measured |
 | --- | --- |
-| all 35 programs, latency range | **0.3 – 1.9 ms** |
+| all 35 programs, latency range | **0.3 – 2.8 ms** |
 | the ceiling a responsive page must stay under | 150 ms |
 | the defect (`--prove-failure`) | **could not answer at all** |
 

@@ -1292,6 +1292,16 @@ python3 bench/m30-endpoint/probe.py  # DOES THE ASSEMBLED SITE BOOT, AND IS IT O
 python3 bench/m30-endpoint/probe.py --prove-failure  # ...four controls, each moving its declared
                                   # subset. `omit-providers` moves EXACTLY ONE clause while the
                                   # desktop still comes up green, which is 343 as a world
+python3 bench/m31-bin/probe.py       # CAN A READER RUN EVERY PROGRAM IN /usr/bin AND STILL HAVE A
+                                  # SESSION? All 35 at the REAL prompt, ONE PAGE LOAD EACH (~13
+                                  # min), scored on THE PAGE'S OWN LATENCY and never on a returned
+                                  # prompt -- eight windowed programs correctly hold the prompt in
+                                  # the foreground, and scoring on it called all eight broken.
+                                  # 0.3-2.8 ms across the 35; `tookSession: []` (348)
+python3 bench/m31-bin/probe.py --prove-failure  # ...and `yes` writing a LINE per syscall, which
+                                  # cannot answer a `page.evaluate("1")` at all. ONE patch point,
+                                  # the block itself, because a control that patched a SUBSET of a
+                                  # derived quantity came back green quoting the FIXED program
 scripts/serve.py                    # ...then http://127.0.0.1:8000/www/ IS THE DESKTOP: the
                                   # preflight, and then the Windows 7 shell. No milestone page,
                                   # no query parameter. The server is the repo root with
