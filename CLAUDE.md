@@ -113,7 +113,10 @@ src/
   bin/            the programs in /usr/bin, one file each. `true.mjs` states the program contract
     desktop.mjs   the shell's contents as a process: it publishes the `WITEM_*` rows
     files.mjs     the file manager, and the one icon-grid arithmetic (`FILES_METRICS`)
-    top.mjs   the task manager, and `makeRates` — the one rate arithmetic
+    top.mjs       the live sampler, and `makeRates` — the one rate arithmetic
+    xray.mjs      M32: a frozen view of a growing trace history, stepped one record at a time.
+                  A step is a record, so `stateAt` can say what each process is inside at a step.
+                  Stepping costs 0 syscalls; `--learn` adds the lesson band and the census
     sh.mjs        the shell
   lessons/        M32: the teaching corpus, one file per subject, mounted at `/usr/lessons`.
                   `src/bin/xray.mjs` builds its syscall map from these files' own `calls:`
@@ -251,6 +254,7 @@ row below rather than restate it.
 | What the product publishes, and where | `scripts/publish.py` — `PAGE`/`PAGE_AS` (the one document, served at `/`), `TREES`, `PROVIDER_MANIFEST` and `HEADERS_AS`. The deployed site is only the operating system, asserted as 404s by `bench/m30-endpoint/probe.py`. **`PROVIDER_MANIFEST` is derived** from `src/kernel/providerfs.mjs`'s `path:` rows and refuses an empty parse: those rows are fetched at run time and are invisible to a static scan (343). `_headers` is generated from `scripts/serve.py`'s `ISOLATION_HEADERS`, so the deployed origin and the local server cannot disagree about isolation (341) |
 | What the deployed origin is | `wrangler.toml` — an assets-only Worker, read from the repository so it is reviewable in a diff. **Two keys are absent on purpose and the reasons live in that file's comments**: `run_worker_first` would stop `_headers` applying and silently drop COOP/COEP, and `not_found_handling = "single-page-application"` would answer 200 with the OS for every repository path (345) |
 | The process realm's rule in the deployed `_headers` | `PROCESS_REALM_RULE` in `scripts/publish.py`, derived from `scripts/serve.py`'s `PROCESS_REALM_PREFIX` and `PROCESS_REALM_CSP` — never a literal `/src/libos/*`: a rule matching nothing sends no header and raises nothing, and a `_headers` without the policy leaves a deployed realm's module loader unbounded (346). **The rule must be its own and `/*` must carry no policy** — `connect-src 'none'` reaching `/src/kernel/kernel.mjs` stops the kernel fetching a provider. "It is there" and "it is only there" are two clauses in `bench/m30-endpoint/probe.py`, one control each |
+| How many objects a mount reads at once, and how often it retries one | `READ_CONCURRENCY`, `READ_ATTEMPTS` and `RETRY_BASE_MS` in `src/kernel/providerfs.mjs`, with `readRetrying` the one retry loop and `report.retries` the one reading of what it did. Both numbers are derived from constraint 212 rather than chosen: six is HTTP/1.1's per-origin ceiling, and the backoff exists because a refused connection needs its backlog to drain. **The probe retries only `PROBE.UNREACHABLE`** — a provider that has stopped honouring `Range` is not transient, so retrying it would delay a refusal that must be loud (350, 357) |
 | Whether a provider's `Range` may be ignored | `rangeOptional` on a row of `PROVIDERS` in `src/kernel/providers.mjs`, read by `probeProvider` and `readRange` and nowhere else. One row has it — `local`, the page's own origin — and `bench/range-optional/probe.mjs --control remote-declares` keeps that true. A 200 from a declaring row is `PROBE.SLICED`, never `PROBE.OK` (347, D46) |
 | The one reference the product may carry to a file it does not publish | `UNFETCHED` in `scripts/publish.py`. Each row carries a `guard` needle in `src/libos/lockdown.mjs` that must still be present, so the allowance refuses the whole assembly when the capability comes back — an expiry, not a stale `KNOWN_RED` |
 | The numbered constraints | `docs/CONSTRAINTS.md`. Code cites by number and does not restate the argument |
@@ -675,6 +679,12 @@ not a 0.00 s tail is still contention, so the signature above is sufficient and 
 several agents on one machine, serialise by agreement — ask for the machine and say when the run is
 done.
 
+**The instrument is `docs/PRACTICES.md` P14's and is not restated here** — it tests the executing
+argv rather than the command line, and the contended resource it covers is every harness browser and
+not the sweep alone (86 driver files, of which `scripts/check.py` is one). A watcher, a `python3 -c`
+reader and a `/bin/zsh -c` wrapper all fail its `$3` test, and the `ppid` column attributes what
+survives.
+
 **Kill Firefox by its automation profile — `pkill -9 -f "showup-firefox-"`, on its own line.**
 `pkill -f` matches the whole command line, so there are two hazards:
 
@@ -732,6 +742,12 @@ scripts/check.py --negative <name>   # one control's world
 scripts/check.py --negative refusal-counter-undeclared  # the arm that counts a refused file tests
                                      # an identifier no scope declares, so reporting one
                                      # refusal panics the kernel. Moves exactly two (351)
+scripts/check.py --negative no-census    # D7's own control: the census is not drawn at all.
+                                     # 5 red and 53 intact — the trace is still read, paired and
+                                     # drawn, which is the informative half
+scripts/check.py --negative naive-pairing  # ...and an orphan exit dated from the window's start
+                                     # instead of having its figure withheld: the invented
+                                     # duration is 0.0 us, which reads as an instant call. 2 red
 scripts/check.py --negative worker-unmeasured   # one worker fault drawn as three missing
                                      # capabilities. This control cannot assert the refusal — an
                                      # unmeasurable check may name no labels — so its partner is
@@ -769,6 +785,12 @@ node bench/m28-upload/probe.mjs      # what does a drop do when one of its files
                                      # real TmpFS and a real mount table under node (351)
 node bench/m28-upload/probe.mjs --control broken-counter   # ...the typo as it shipped, with the
                                      # subset it moves declared per clause
+node bench/m3-provider/probe.mjs     # the provider mount: reads six at a time, names the
+                                     # lowest-indexed failure (350), and retries a transport
+                                     # blip without masking a row the provider lacks (357)
+python3 bench/m3-provider/origin-blips.py   # does the deployed origin ever fail a request for
+                                     # an object that exists? 1 in 868, measured. A browser UA
+                                     # is load-bearing: Cloudflare 403s `Python-urllib` (350)
 node bench/range-optional/probe.mjs  # does the filesystem mount from an origin that ignores
                                      # `Range`? Two real `serve.py` origins, all 56 of /usr's
                                      # objects compared byte for byte between them (347)
