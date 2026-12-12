@@ -514,8 +514,8 @@ A diff or integrity audit MUST name the merge-base of the two revisions it compa
 a branch was originally cut from. After a rebase the audit MUST be re-run: the base has moved and
 every earlier result describes a comparison that no longer exists.
 
-A clean result from a comparison that cannot see the change is void, and **nothing errors**,
-which is what makes this worse than a wrong instrument. A wrong instrument fails loudly. A stale base
+A clean result from a comparison that cannot see the change is void, and **nothing errors**, which
+is what makes this worse than a wrong instrument. A wrong instrument fails loudly. A stale base
 produces a correct answer to a question nobody asked.
 
 **Why:** a register pass across the 19 authored documents asserted that no fact crossed a file
@@ -524,25 +524,25 @@ against its own starting commit. It reported clean, with one apparent loss run d
 Re-taken against the **merge-base**, the same pass had **six losses**: a single-sources-of-truth row
 deleted from `CLAUDE.md` outright, taking the table from 86 rows to 85 — the provider mount's
 `READ_CONCURRENCY`, `READ_ATTEMPTS`, `RETRY_BASE_MS`, `readRetrying` and `PROBE.UNREACHABLE`, with
-constraints 350 and 357; both `bench/m3-provider` invocations from §Running it; the
-`--negative no-census` and `--negative naive-pairing` commands, one of them D7's own control; the
-P14 paragraph above with its `$3` test and its 86-driver figure; the `xray.mjs` entry in the file
-map; and **M32's entire status row**. Every one of them had entered `main` *after* the branch point,
-so the original base could not see their absence — there was nothing there to go missing from.
+constraints 350 and 357; both `bench/m3-provider` invocations from §Running it; the `--negative
+no-census` and `--negative naive-pairing` commands, one of them D7's own control; the P14 paragraph
+above with its `$3` test and its 86-driver figure; the `xray.mjs` entry in the file map; and **M32's
+entire status row**. Every one of them had entered `main` *after* the branch point, so the original
+base could not see their absence — there was nothing there to go missing from.
 
 **The first external audit also under-reported, for a different reason, and that is the second
 instance.** It ran against the merge-base and found two of the six, because it read its own `MOVED`
-count as the headline. A MOVE is a matched pair — a fact leaves one file and ARRIVES in
-another — so a row deleted from `CLAUDE.md` whose content is duplicated in `docs/CONSTRAINTS.md` leaves and
+count as the headline. A MOVE is a matched pair — a fact leaves one file and ARRIVES in another — so
+a row deleted from `CLAUDE.md` whose content is duplicated in `docs/CONSTRAINTS.md` leaves and
 arrives nowhere, and files as `LOST`. **For `CLAUDE.md` specifically, `LOST` is the only channel
 that can see the damage**, because it is the pointer layer and nearly everything in it is duplicated
 somewhere by design. `MOVED 0` was true and carried none of the weight put on it.
 
 **What to do instead.** Compute the base rather than remembering it, with `git merge-base`, and
-state it beside the result, so a reader can tell which comparison produced the number. Triage the whole
-loss list item by item against the current tree; a token that survives with an identical count is a
-rewording artifact, and one that survives only in another file is a relocation the headline cannot
-see. Re-run after every rebase before reporting.
+state it beside the result, so a reader can tell which comparison produced the number. Triage the
+whole loss list item by item against the current tree; a token that survives with an identical count
+is a rewording artifact, and one that survives only in another file is a relocation the headline
+cannot see. Re-run after every rebase before reporting.
 
 **NOT what it covers.** It is not about choosing a good instrument. Both audits above used sound
 instruments and both were shown capable of failing first, on identity and on a fabricated
