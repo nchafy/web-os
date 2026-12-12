@@ -8,7 +8,7 @@ window by `entry.role === WROLE_DESKTOP`, so only one of the two jobs can keep t
 runtimes. A grep for `ewmh`, `xdg`, `freedesktop`, `nautilus` or `_NET_WM` across `docs/` returned
 **0 hits** before this file. The standards that govern exactly this question had never been read.
 
-## 1. A desktop and a panel are different WINDOW TYPES on different clients
+## 1. A desktop and a panel are different window types on different clients
 
 The Extended Window Manager Hints spec defines `_NET_WM_WINDOW_TYPE`, and it has **14 values**
 ([wm-spec §5](http://specifications.freedesktop.org/wm/latest/ar01s05.html)). The two that matter:
@@ -28,7 +28,7 @@ other twelve are `TOOLBAR`, `MENU`, `UTILITY`, `SPLASH`, `DIALOG`, `DROPDOWN_MEN
 `WROLE_LIMIT: 1` in `src/abi.mjs`). The conflict M25 hit is the direct consequence: two distinct
 EWMH types were being asked to share one role.
 
-## 2. The FILE MANAGER drawing the desktop is the Linux norm, not a novelty
+## 2. The file manager drawing the desktop is the Linux norm, not a novelty
 
 The DESKTOP type's own description — a full-screen window of desktop icons — is what a file manager
 puts there. `nautilus --force-desktop` and `pcmanfm --desktop` are the two best-known. So M25's
@@ -36,7 +36,7 @@ direction, from the owner's *"shouldnt the desktop be essentialyl jsut another f
 visualized?"*, is the mainstream Linux arrangement and not an experiment. **D43 is independently
 corroborated.**
 
-## 3. A MENU is built from FILES ON DISK, not from a running program
+## 3. A menu is built from files on disk, not from a running program
 
 The Desktop Menu Specification: "Information about each application (menu item) is stored in a
 desktop entry", and "an XML configuration file defines the hierarchical arrangement (layout) of
@@ -45,7 +45,7 @@ menu items" ([menu-spec](http://specifications.freedesktop.org/menu/latest/)).
 So in Linux the panel does **not** ask the desktop for its menu. Both read the filesystem
 independently, and neither is the other's source.
 
-## 4. A SHORTCUT IS A FILE, and it carries argv
+## 4. A shortcut is a file, and it carries argv
 
 A desktop entry is a "configuration file describing how a particular program is to be launched, how
 it appears in menus"
@@ -61,7 +61,7 @@ it appears in menus"
 | `Hidden` | the user deleted it at their level; equivalent to the file not existing |
 | `Categories` | "Categories in which the entry should be shown in a menu" |
 
-**THIS ANSWERS A QUESTION `MILESTONES.md` §M25 RECORDED AS UNDETERMINED.** That section says of the
+**This answers a question `MILESTONES.md` §M25 recorded as undetermined.** That section says of the
 desktop's five synthetic shortcuts: *"All five live desktop icons are non-files, `ensureDeskDir`
 forbids inventing files, and no argv-bearing shortcut object exists in the ABI. Delete them,
 reverse the no-invented-files rule, or add a shortcut to userland's association table — materially
@@ -82,7 +82,7 @@ and has no window — and a page cannot reach the VFS, because only a process ho
 menu cannot come off disk the way a Linux panel's does. Some process must read the filesystem and
 hand rows over, and that is exactly what `win_items` is and what `src/bin/desktop.mjs` does.
 
-**So the Linux-shaped resolution is a SECOND ROLE, and the spec supplies its name.**
+**So the Linux-shaped resolution is a second role, and the spec supplies its name.**
 `src/bin/desktop.mjs` minus the icons is the panel's data provider — a dock. It takes
 `WROLE_DOCK`, modelled on `_NET_WM_WINDOW_TYPE_DOCK`: frameless, absent from the window list and
 from the taskbar's own buttons, never raised. `files --desktop` keeps `WROLE_DESKTOP`, modelled on

@@ -160,7 +160,7 @@ Settings default to localStorage, not the server. `createAdapter` picks `default
 
 - Evidence: https://github.com/os-js/osjs-client/blob/12717e22f2a6c8ea2021afc302a91dd2c66f25cb/src/core.js#L483-L507
 - Confidence: verified
-- Why it matters: This is the price of the design, stated precisely. A static OS.js boots, shows a desktop, and launches apps — and has no filesystem. Every OS.js package that touches files (FileManager, Textpad, Preview, Settings-wallpaper) is dead. If you want static-first, your DEFAULT VFS adapter must be browser-local (OPFS/IndexedDB) and the HTTP adapter must be the opt-in mount, i.e. the exact inverse of OS.js's choice.
+- Why it matters: This is the price of the design, stated precisely. A static OS.js boots, shows a desktop, and launches apps — and has no filesystem. Every OS.js package that touches files (FileManager, Textpad, Preview, Settings-wallpaper) is dead. If you want static-first, your default VFS adapter must be browser-local (OPFS/IndexedDB) and the HTTP adapter must be the opt-in mount, i.e. the exact inverse of OS.js's choice.
 
 ### No browser-local VFS adapter exists in the organisation
 

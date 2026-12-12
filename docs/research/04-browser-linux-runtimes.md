@@ -14,7 +14,7 @@ Two separate decisions, then: what runs the binaries (WASIX gives real `fork`/`e
 
 ### Verdict row — v86
 
-VERDICT ROW — v86: boot 3.5s to a shell, engine 476 KB gzipped + 5.7 MB image, ~20x native, BSD-2-Clause, hosts a real shell, cannot host JS apps in the same process tree. Single reason to reject: the guest is opaque to the host — JS sees a serial byte stream and a 9p channel, never a PID.
+Verdict row — v86: boot 3.5s to a shell, engine 476 KB gzipped + 5.7 MB image, ~20x native, BSD-2-Clause, hosts a real shell, cannot host JS apps in the same process tree. Single reason to reject: the guest is opaque to the host — JS sees a serial byte stream and a 9p channel, never a PID.
 
 - Evidence: https://github.com/copy/v86/blob/315b2b0b758703ef0e6cc7b4088d6068f83f3c20/LICENSE
 - Confidence: verified
@@ -78,7 +78,7 @@ v86 cannot run a 64-bit kernel: 'Linux works pretty well. 64-bit kernels are not
 
 ### Verdict row — CheerpX/WebVM
 
-VERDICT ROW — CheerpX/WebVM: faster than v86 (JIT, unquantified here), 600 MiB-1.9 GiB disk image, proprietary, hosts a real shell, cannot host JS apps. Single reason to reject: the engine is a closed binary you may only load from `cxrtnc.leaningtech.com`. 'Self hosting CheerpX... you will need a Commercial License.' Your whole OS would hard-depend on one company's CDN staying up and staying free.
+Verdict row — CheerpX/WebVM: faster than v86 (JIT, unquantified here), 600 MiB-1.9 GiB disk image, proprietary, hosts a real shell, cannot host JS apps. Single reason to reject: the engine is a closed binary you may only load from `cxrtnc.leaningtech.com`. 'Self hosting CheerpX... you will need a Commercial License.' Your whole OS would hard-depend on one company's CDN staying up and staying free.
 
 - Evidence: https://github.com/leaningtech/labs/blob/main/sites/cheerpx/src/content/docs/23-licensing.md
 - Confidence: verified
@@ -132,7 +132,7 @@ CheerpX requires cross-origin isolation, confirmed from two independent places i
 
 ### Verdict row — container2wasm
 
-VERDICT ROW — container2wasm: Apache-2.0, boots real OCI containers, 64-bit guests, two backends. Single reason to reject: the browser path is an emulator inside an emulator. The project's own docs say the WASI-on-browser route 'runs containers on emulators with interpreter approach with a single thread so the execution can be slower than the emscripten example' — i.e. Bochs interpreting x86 inside wasm, no JIT. The faster route is QEMU-TCG-in-emscripten, which is a much heavier dependency than v86 for the same outcome.
+Verdict row — container2wasm: Apache-2.0, boots real OCI containers, 64-bit guests, two backends. Single reason to reject: the browser path is an emulator inside an emulator. The project's own docs say the WASI-on-browser route 'runs containers on emulators with interpreter approach with a single thread so the execution can be slower than the emscripten example' — i.e. Bochs interpreting x86 inside wasm, no JIT. The faster route is QEMU-TCG-in-emscripten, which is a much heavier dependency than v86 for the same outcome.
 
 - Evidence: https://github.com/container2wasm/container2wasm/blob/3f0f9be4d5ee201ea1a12f9700e6e3ef52c8b345/examples/wasi-browser/README.md
 - Confidence: verified
@@ -156,7 +156,7 @@ Worth stealing regardless of verdict: container2wasm's browser demo uses `coi-se
 
 ### Verdict row — WASI preview 1 plus browser_wasi_shim
 
-VERDICT ROW — WASI preview 1 + browser_wasi_shim: ~100 KB of JS, near-native speed, MIT/Apache-2.0 dual, CANNOT host a shell, composes perfectly with JS apps. Single reason to reject as a shell substrate: preview 1 has exactly 46 functions and not one of them creates a process or a pipe.
+Verdict row — WASI preview 1 + browser_wasi_shim: ~100 KB of JS, near-native speed, MIT/Apache-2.0 dual, CANNOT host a shell, composes perfectly with JS apps. Single reason to reject as a shell substrate: preview 1 has exactly 46 functions and not one of them creates a process or a pipe.
 
 - Evidence: https://github.com/WebAssembly/WASI/blob/snapshot-01/phases/snapshot/docs.md
 - Confidence: verified
@@ -188,7 +188,7 @@ browser_wasi_shim is honest about being partial — 'A subset of wasi_snapshot_p
 
 ### Verdict row — WASIX via @wasmer/sdk
 
-VERDICT ROW — WASIX via @wasmer/sdk: the surprise winner for 'real binaries + real shell'. Measured: 150-202 ms sandbox creation, ~1s first command (cold), 20-180 ms warm, real pipes, real fork/exec, real signals, Modified-MIT licence, hosts a shell AND composes with JS. Single reason to reject: WASIX is one vendor's non-standard extension with no second implementation, and the registry rots under you.
+Verdict row — WASIX via @wasmer/sdk: the surprise winner for 'real binaries + real shell'. Measured: 150-202 ms sandbox creation, ~1s first command (cold), 20-180 ms warm, real pipes, real fork/exec, real signals, Modified-MIT licence, hosts a shell AND composes with JS. Single reason to reject: WASIX is one vendor's non-standard extension with no second implementation, and the registry rots under you.
 
 - Evidence: https://github.com/wasmerio/wasmer-js/blob/ddbd6cda7ae1ddc7f744ae42225137c859e9b981/js/README.md
 - Confidence: verified
@@ -196,7 +196,7 @@ VERDICT ROW — WASIX via @wasmer/sdk: the surprise winner for 'real binaries + 
 
 ### Verified by execution: a multi-stage pipeline works under WASIX
 
-VERIFIED BY EXECUTION: a real multi-stage pipeline works under WASIX. Running `bash -c "echo a b c | tr ' ' '\n' | sort -r | head -2; echo CODE=$?"` in a `wasmer/bash` sandbox returned exactly `"c\nb\nCODE=0\n"` in 996 ms (cold) under @wasmer/sdk/node on Node 20.19.0. That requires fd_pipe, proc_fork, proc_exec and waitpid to all actually work. Further probes in the same sandbox: `sleep 1 & P=$!; wait $P` returned `BG=2` then `WAITED=0` (background jobs and waitpid work); `trap 'echo GOT_TERM' TERM; kill -TERM $$` printed `GOT_TERM` then `AFTER` (signal handlers work); `/dev` contains `null shm stderr stdin stdout tty urandom zero` and `tty` returns `/dev/tty` with rc=0; file I/O works (`echo data > /tmp/x && ls -la` shows `-rwxrwxrwx 1 somebody somegroup 5`).
+Verified by execution: a real multi-stage pipeline works under WASIX. Running `bash -c "echo a b c | tr ' ' '\n' | sort -r | head -2; echo CODE=$?"` in a `wasmer/bash` sandbox returned exactly `"c\nb\nCODE=0\n"` in 996 ms (cold) under @wasmer/sdk/node on Node 20.19.0. That requires fd_pipe, proc_fork, proc_exec and waitpid to all actually work. Further probes in the same sandbox: `sleep 1 & P=$!; wait $P` returned `BG=2` then `WAITED=0` (background jobs and waitpid work); `trap 'echo GOT_TERM' TERM; kill -TERM $$` printed `GOT_TERM` then `AFTER` (signal handlers work); `/dev` contains `null shm stderr stdin stdout tty urandom zero` and `tty` returns `/dev/tty` with rc=0; file I/O works (`echo data > /tmp/x && ls -la` shows `-rwxrwxrwx 1 somebody somegroup 5`).
 
 - Evidence: https://github.com/wasmerio/wasmer-js/blob/ddbd6cda7ae1ddc7f744ae42225137c859e9b981/js/README.md
 - Confidence: verified
@@ -204,7 +204,7 @@ VERIFIED BY EXECUTION: a real multi-stage pipeline works under WASIX. Running `b
 
 ### Measured: WASIX fork/exec is near parity with native macOS exec
 
-MEASURED, AND IT CORRECTS THE OBVIOUS ASSUMPTION: WASIX fork/exec is roughly at parity with native macOS exec, not 10x slower. 100 sequential `/bin/true` execs from bash inside the sandbox took 1,090 ms (~11 ms each). The same loop with `/usr/bin/true` in native macOS bash took 844 ms (~8.4 ms each). The expectation was a large penalty; the measurement is ~1.3x.
+Measured, and it corrects the obvious assumption: WASIX fork/exec is roughly at parity with native macOS exec, not 10x slower. 100 sequential `/bin/true` execs from bash inside the sandbox took 1,090 ms (~11 ms each). The same loop with `/usr/bin/true` in native macOS bash took 844 ms (~8.4 ms each). The expectation was a large penalty; the measurement is ~1.3x.
 
 - Evidence: https://github.com/wasmerio/wasmer-js/blob/ddbd6cda7ae1ddc7f744ae42225137c859e9b981/js/README.md
 - Confidence: verified
@@ -260,7 +260,7 @@ WASIX in the browser requires cross-origin isolation, and the SDK fails loudly w
 
 ### The key mechanism, and it is about 50 lines
 
-THE KEY MECHANISM, and it is ~50 lines. Synchronous syscalls from a Worker into an async host kernel work like this, as implemented in wanix's `CallBuffer`: allocate a SharedArrayBuffer laid out as [Int32Array ctrl(2), Int32Array len(1), Uint8Array data]. In the Worker, `this.ctrl[0] = 0; postMessage(params); Atomics.wait(this.ctrl, 0, 0); return decode(this.data.slice(0, this.len[0]))`. On the host, after awaiting whatever async work the syscall needed: write the CBOR reply into `data`, set `len[0]`, then `Atomics.store(this.ctrl, 0, 1); Atomics.notify(this.ctrl, 0)`. The guest blocks in a real synchronous call; the host serviced it with `await`.
+The key mechanism, and it is ~50 lines. Synchronous syscalls from a Worker into an async host kernel work like this, as implemented in wanix's `CallBuffer`: allocate a SharedArrayBuffer laid out as [Int32Array ctrl(2), Int32Array len(1), Uint8Array data]. In the Worker, `this.ctrl[0] = 0; postMessage(params); Atomics.wait(this.ctrl, 0, 0); return decode(this.data.slice(0, this.len[0]))`. On the host, after awaiting whatever async work the syscall needed: write the CBOR reply into `data`, set `len[0]`, then `Atomics.store(this.ctrl, 0, 1); Atomics.notify(this.ctrl, 0)`. The guest blocks in a real synchronous call; the host serviced it with `await`.
 
 - Evidence: https://github.com/tractordev/wanix/blob/dd17950e1d67d51c0b65d81d2597e0507ac67b89/wasi/callbuffer.ts
 - Confidence: verified
@@ -308,7 +308,7 @@ xterm-pty (MIT, 126 stars, last pushed 2026-04-07) is a real termios implementat
 
 ### Prior art, the closest match — wanix
 
-PRIOR ART, THE CLOSEST MATCH — wanix (MIT, 857 stars, pushed 2026-10-26) is a Plan 9-style browser runtime that has already built the kernel boundary webxp lacked. Its `Task` struct carries `driver TaskDriver, parent *Task, ns *vfs.NS, id int, kind, cmd, args, env, exit, dir, fds map[int]*openFile, fdIdx, closer, worker, export fs.FS` — an honest process table with per-process fd tables and per-process namespaces. Pluggable drivers run Go/TinyGo, WASI wasm, JS workers, and x86 Linux via v86 as tasks in the same namespace. Processes and terminals are files (`#task/1/term`). It requires COOP/COEP (set in `cmd/wanix/serve.go` and its service worker) and persists via OPFS.
+Prior art, the closest match — wanix (MIT, 857 stars, pushed 2026-10-26) is a Plan 9-style browser runtime that has already built the kernel boundary webxp lacked. Its `Task` struct carries `driver TaskDriver, parent *Task, ns *vfs.NS, id int, kind, cmd, args, env, exit, dir, fds map[int]*openFile, fdIdx, closer, worker, export fs.FS` — an honest process table with per-process fd tables and per-process namespaces. Pluggable drivers run Go/TinyGo, WASI wasm, JS workers, and x86 Linux via v86 as tasks in the same namespace. Processes and terminals are files (`#task/1/term`). It requires COOP/COEP (set in `cmd/wanix/serve.go` and its service worker) and persists via OPFS.
 
 - Evidence: https://github.com/tractordev/wanix/blob/dd17950e1d67d51c0b65d81d2597e0507ac67b89/task.go
 - Confidence: verified
@@ -324,7 +324,7 @@ But wanix does NOT implement fork — a grep of the whole tree finds no `proc_fo
 
 ### Prior art — JSLinux: reject
 
-PRIOR ART — JSLinux: reject. It is TinyEMU compiled with emscripten, emulating a 64-bit x86 (SSE4.2, AVX2, AVX-512) or RISC-V, at 'about 100 MIPS' on a 2017 desktop in Firefox. But only the RISC-V version's source is available (in TinyEMU); the page states no licence terms for the x86 version; there is no documented host API; and its networking is a shared public websocket VPN 'capped to 40 kB/s and at most two connections per public IP' with 'Please don't abuse the service.'
+Prior art — JSLinux: reject. It is TinyEMU compiled with emscripten, emulating a 64-bit x86 (SSE4.2, AVX2, AVX-512) or RISC-V, at 'about 100 MIPS' on a 2017 desktop in Firefox. But only the RISC-V version's source is available (in TinyEMU); the page states no licence terms for the x86 version; there is no documented host API; and its networking is a shared public websocket VPN 'capped to 40 kB/s and at most two connections per public IP' with 'Please don't abuse the service.'
 
 - Evidence: https://bellard.org/jslinux/tech.html
 - Confidence: verified
@@ -332,7 +332,7 @@ PRIOR ART — JSLinux: reject. It is TinyEMU compiled with emscripten, emulating
 
 ### Prior art — BrowserFS is dead and ZenFS is its successor
 
-PRIOR ART — BrowserFS is dead and ZenFS is its LGPL-3.0 successor. BrowserFS last saw a push on 2024-07-12 and GitHub reports its licence as NOASSERTION. ZenFS core (`zen-fs/core`, 431 stars) was pushed 2026-11-10 and is LGPL-3.0.
+Prior art — BrowserFS is dead and ZenFS is its LGPL-3.0 successor. BrowserFS last saw a push on 2024-07-12 and GitHub reports its licence as NOASSERTION. ZenFS core (`zen-fs/core`, 431 stars) was pushed 2026-11-10 and is LGPL-3.0.
 
 - Evidence: https://github.com/zen-fs/core
 - Confidence: verified
@@ -340,7 +340,7 @@ PRIOR ART — BrowserFS is dead and ZenFS is its LGPL-3.0 successor. BrowserFS l
 
 ### Prior art — Emscripten's FS fakes the process model outright
 
-PRIOR ART — Emscripten's FS is the most mature POSIX-in-JS layer and it fakes the process model outright. `emscripten_syscall_stubs.c` hardcodes `static int g_pid = 42; static int g_pgid = 42; static int g_ppid = 1;` and declares `UNIMPLEMENTED(wait4, ...)`, `UNIMPLEMENTED(pipe2, ...)`, `UNIMPLEMENTED(socketpair, ...)` — all returning `-ENOSYS` with a runtime warning. There is no clone/fork/execve syscall at all, so musl's `fork.c` cannot work. `__syscall_uname` returns sysname 'Emscripten'. The file's own header classifies its contents as '1. Fake it... 2. Fake it, as above but warn... 3. Return ENOSYS and warn.'
+Prior art — Emscripten's FS is the most mature POSIX-in-JS layer and it fakes the process model outright. `emscripten_syscall_stubs.c` hardcodes `static int g_pid = 42; static int g_pgid = 42; static int g_ppid = 1;` and declares `UNIMPLEMENTED(wait4, ...)`, `UNIMPLEMENTED(pipe2, ...)`, `UNIMPLEMENTED(socketpair, ...)` — all returning `-ENOSYS` with a runtime warning. There is no clone/fork/execve syscall at all, so musl's `fork.c` cannot work. `__syscall_uname` returns sysname 'Emscripten'. The file's own header classifies its contents as '1. Fake it... 2. Fake it, as above but warn... 3. Return ENOSYS and warn.'
 
 - Evidence: https://github.com/emscripten-core/emscripten/blob/4.0.17/system/lib/libc/emscripten_syscall_stubs.c
 - Confidence: verified

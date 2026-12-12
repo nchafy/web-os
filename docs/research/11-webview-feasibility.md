@@ -25,17 +25,17 @@ SharedArrayBuffer (constraint 1), so a policy that broke isolation would have en
 
 ## Three conclusions, and the first two are what the owner asked for
 
-1. **BROWSING THE OPEN WEB IS NOT REACHABLE CROSS-ENGINE.** It works in Chrome and only in Chrome,
+1. **Browsing the open web is not reachable cross-engine.** It works in Chrome and only in Chrome,
    through `<iframe credentialless>` — and **the document header alone loads nothing**, so a design
    that set `COEP: credentialless` and no attribute would ship a web view that is permanently
    blank in both engines. `CLAUDE.md` records five milestones lost to Chrome-only readings; this is
    that shape exactly, caught before an ABI was written.
-2. **A WEB VIEW OVER CONTENT THIS SYSTEM SERVES NEEDS NOTHING NEW.** Same-origin, and any origin
+2. **A web view over content this system serves needs nothing new.** Same-origin, and any origin
    that sends `Cross-Origin-Resource-Policy: cross-origin`, load in **both** engines under the
    policy already shipped — no header change, no Chrome-only attribute. So "embed a document this system
    serve" is available today and "browse the web" is not. Those are different features and the
    second is not a superset worth waiting for.
-3. **THE EMBEDDED FRAME HAS EVERY CAPABILITY M6 STRIPS FROM A PROCESS**, in both engines, measured
+3. **The embedded frame has every capability M6 strips from a process**, in both engines, measured
    by asking the frame itself through `postMessage` (the parent cannot read into it, which is the
    point): `fetch`, `XMLHttpRequest`, `WebSocket`, `indexedDB`, `caches`, `Worker`,
    `navigator.storage`, `URL.createObjectURL` — all eight of `src/libos/lockdown.mjs`'s `TARGETS`.

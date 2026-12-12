@@ -558,7 +558,7 @@ back to back, one Chrome each, about one check per full sweep comes back BROKEN 
 `www/m<n>.html reported state 'error' before producing proofs: Error: kernel worker: undefined` at
 `worker.onerror`, 0 expectations. It moves between checks run to run — observed on `m4a` in one
 sweep and `m1` in the next — and each passes on its own immediately afterwards, so it is Chrome
-failing to start a worker rather than anything in the tree. It FAILS CLOSED: the check reports a
+failing to start a worker rather than anything in the tree. It fails closed: the check reports a
 run it could not measure, never a pass. A sweep is only evidence when every row is green or
 re-run individually.
 
