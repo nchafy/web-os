@@ -18881,11 +18881,24 @@ _M15_PROMPT = re.compile(r"\$ $|\$\s*$")
 #: then points past the start of the new output and the slice silently loses the beginning of it.
 #: The TAIL is what survives, because the ring only ever drops from the other end.
 #:
-#: MEASURED: `check_landing` types one `man` per installed page into ONE terminal, and
-#: `wc -l src/doc/*.txt` totals 1,234 lines over 28 pages — so the ring laps about nine pages in
-#: and every page after that would have been read with its first rows missing. Green at 4 pages,
-#: red at 28, for no defect in the product. 240 characters is three or four lines of a page's own
-#: prose, which no two pages share.
+#: `check_landing` types one `man` per installed page into ONE terminal, and `wc -l src/doc/*.txt`
+#: totals 1,234 lines over 28 pages against a 400-line ring. 240 characters is three or four lines
+#: of a page's own prose, which no two pages share.
+#:
+#: WHAT IS ESTABLISHED, and what is not. The ring and the splice are read off
+#: `src/wm/terminal.mjs:10` and `:122`. The tail-anchored read is verified against a simulated
+#: lapping ring in both directions and on the `None` path. **The 28-page loop has NOT been driven
+#: through a real terminal**, so "the old offset would have lost rows from page nine on" is an
+#: inference from the code and not a measurement.
+#:
+#: AND ONE MEASUREMENT CONTRADICTS IT. The session that owns `src/doc/xray.txt` reports that at 429
+#: total doc lines the clause lost exactly three rows and at 426 it lost none — a one-line-in,
+#: one-row-out ratio. A ring lap does not produce that: at 426 the front has already dropped 26
+#: lines and the stale offset should have been losing rows there too. A fixed rendered viewport
+#: would produce it, and that is ruled out — `M15_SCREEN` reads the whole element's `textContent`,
+#: so there is no window smaller than the ring. So there is a second effect in this region that is
+#: not identified, and the four-page and 28-page failures may not be the same one. Do not cite this
+#: anchor as the explanation for a lost row without re-measuring.
 _M15_ANCHOR = 240
 
 
