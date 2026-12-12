@@ -92,10 +92,18 @@ An identifier keeps its own case: `WITEM_TRAY`, `DL_BLIT`, `MAX_INLINE`, `EEXIST
 keyword — MUST, MUST NOT, SHOULD, SHOULD NOT, MAY — is a keyword and not emphasis, and is exempt.
 An acronym is exempt.
 
-**Why:** emphasis that is everywhere marks nothing. Two of this file's sibling rules shout their
-own headings — `docs/PRACTICES.md` P12 "A DEFECT SLOWER THAN THE SUITE IS INVISIBLE TO THE SUITE"
-and P13 "THE TREE MUST NOT BE EDITED WHILE THE SUITE IS RUNNING" — and they are not more binding
-than P1, which does not. `scripts/check_style.py --count` prints the current totals.
+**Why:** emphasis that is everywhere marks nothing. `scripts/check_style.py --count` measures
+12,066 shouted runs over 382 files, and they are not 12,066 things a reader must not miss. The
+shouting is in the code and not the prose: 3,094 runs under `src/`, 3,017 under `scripts/`, 75 in
+`docs/`. A whole clause goes up in capitals — `src/wm/surface.mjs:102` opens "THE CANVAS FILLS ITS
+CLIENT AREA, AND THIS IS NOT A SKIN CHOICE", `src/bin/imgview.mjs:199` "THIS IS NOT A DECODER" —
+where the sentence that follows it is the one carrying the reason.
+
+This rule's first citation was two `docs/PRACTICES.md` headings, and both had been rewritten to
+sentence case before anyone read the rule again. Nothing caught it: `scripts/check_style.py` tests
+a `**Why:**` for the presence of an address, never for whether the address still says what is
+claimed. So a rule can keep a green lint over dead evidence, and a quoted string is the form of
+address most likely to rot.
 
 **Stale when:** the count reaches zero outside the exempt classes and stays there for three
 milestone reviews.

@@ -108,6 +108,30 @@ URL_RE = re.compile(r"https?://\S+")
 #: unmasked count is not a work queue. Blanking preserves length, so addresses stay true.
 S1_NOISE = re.compile(r"https?://\S+|\bI/O\b|(?<=\d)\s*us\b|(?<=\s)-I\b")
 
+#: S1's own text exempts a cited quotation: the pronoun is the source's and MUST NOT be edited.
+#: `QUOTE_RE` implemented that for a markdown blockquote only, so an INLINE quotation was still
+#: scored — and a brief that asked for a zero S1 count got three recorded data paraphrased out of
+#: `docs/CONSTRAINTS.md` to reach it: two verbatim bug reports ("I am unable to type into the
+#: terminals", "I'm unable to open anything") and the literal file content a `mv` test wrote. All
+#: three are restored, so the lint has to implement the exemption the rule states.
+#:
+#: Deliberately narrow: a double-quoted span on one line, 4 to 200 characters. A span longer than
+#: that is prose someone quoted a paragraph of, and a span crossing a newline would swallow a whole
+#: file between two unrelated quote marks. Single quotes are NOT a quotation mark here — they are
+#: apostrophes in this corpus, and `don't` would open a span that never closes.
+#: A backticked span is an identifier, a path or a literal, and never prose. `mine` as the content
+#: a `mv` test wrote to a file scored as the pronoun; so would a variable named `my_buf`. Blanked
+#: for S1 only — S3 and S6 still score a backticked span, because a shouted identifier is still
+#: shouting and a long line is long whatever is on it.
+S1_CODE = re.compile(r"`[^`\n]+`")
+
+#: Single-line by design. A span allowed to cross a newline swallows everything between two
+#: unrelated quote marks, which on this corpus is most of a file. The cost is a quotation wrapped
+#: across two lines: `docs/CONSTRAINTS.md:2281` splits "I'm / unable to open anything" over a line
+#: break and is still scored. That residual is left standing rather than bought with a regex that
+#: can eat a file.
+S1_QUOTED = re.compile(r"\"[^\"\n]{4,200}\"")
+
 
 def prose_lines(path: str, text: str) -> list[tuple[int, str]]:
     """The `(lineno, text)` pairs a human reads as prose, quotations removed.
@@ -234,7 +258,8 @@ def scan(paths: list[str] | None = None) -> dict[str, list[tuple[str, int, str]]
             for lineno, frag in prose_lines(p, text):
                 if want1:
                     # Blanked, not deleted: a same-length replacement keeps every column true.
-                    clean = S1_NOISE.sub(lambda m: " " * len(m.group()), frag)
+                    blank = lambda m: " " * len(m.group())
+                    clean = S1_QUOTED.sub(blank, S1_CODE.sub(blank, S1_NOISE.sub(blank, frag)))
                     for m in FP_CASED.findall(clean) + FP_ANY.findall(clean):
                         found["S1"].append((p, lineno, m))
                 if want3 and not is_doc_heading(p, frag):
