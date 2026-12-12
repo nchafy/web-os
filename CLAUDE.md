@@ -529,7 +529,11 @@ Do not "fix" these. Each is load-bearing and each has a reason recorded.
 - **No dependencies, no build step, no framework.** ES modules served as files. A dependency must
   be justified where it is introduced, and vendored with its licence beside it.
 - **`.mjs` for modules, `.py` for tooling.** Python is stdlib-only except `websocket-client` for
-  CDP, in a `.venv`.
+  CDP, which lives in the AMBIENT interpreter's user site-packages. **There is no `.venv` in this
+  tree** — no `pyvenv.cfg` anywhere — so **`python3 -I` MUST NOT be used for anything that drives
+  a browser**: isolated mode drops user site-packages and `scripts/cdp.py` dies as
+  `ModuleNotFoundError: No module named 'websocket'`, with the traceback pointing into
+  `scripts/check.py` rather than at the flag.
 - Layout: `src/kernel/` (the only privileged code), `src/libos/` (the in-process syscall stubs and
   the realm lockdown), `src/wm/` (userland), `scripts/` (tooling), `bench/` (harnesses that
   produce numbers), `www/` (what the browser loads).
@@ -782,11 +786,18 @@ scripts/check.py --negative worker-unmeasured   # ONE worker fault drawn as THRE
                                      # UNMEASURABLE check may name no labels — so its partner is
                                      # `bench/shell-landing/firefox-preflight.py` (348)
 
-scripts/check_links.py               # every path reference in the authored docs resolves
+scripts/check_links.py               # every path reference in the 17 authored docs resolves, AND
+                                     # every `path:NNN` anchor is verified two ways: against the
+                                     # identifier its own sentence names, and against whether the
+                                     # cited line was rewritten after the sentence citing it. ~8 s,
+                                     # not sub-second — the second method is `git blame`
+scripts/check_links.py --prove-failure    # ...7 mutants, each asserting its OWN declared problem
 scripts/check_pages.py               # node --check over every www/*.html inline module (1 s)
 scripts/check_pages.py --prove-failure    # ...and it MUST report the redeclaration it injects
 scripts/check_practices.py           # docs/PRACTICES.md carries an incident and a staleness test
-scripts/check_practices.py --prove-failure   # ...and it MUST catch the four bad rules it injects
+scripts/check_practices.py --prove-failure   # ...and it MUST catch the five bad rules it injects,
+                                     # each scored against the clause it is about and not on
+                                     # whether the linter said anything at all (P16)
 scripts/fsfuzz.py                    # the fs codecs under node + 10k torn journals. No browser
 scripts/mkicons.py                   # write the icons; --check is the drift gate
 scripts/bidi.py                      # FIREFOX WITH REAL TRUSTED INPUT, and its own self-test

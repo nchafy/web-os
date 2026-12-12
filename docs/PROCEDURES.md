@@ -424,15 +424,13 @@ harness.** `-I` is isolated mode, which drops site-packages, and `scripts/cdp.py
 traceback through `scripts/check.py:108`, before any check runs — so it names the import and never
 the cause, which is why it reads as a broken harness. Two sessions hit it on 2026-12-12.
 
-**There is no `.venv` in this repository, and `CLAUDE.md` says there is.** A search for
-`pyvenv.cfg` finds none; `websocket-client` is installed in the ambient interpreter, Python
-3.8.19. So the dependency rule holds — stdlib only, plus `websocket-client` for CDP — but the
-`.venv` it names does not exist, and an agent that creates one gets an interpreter without the
-module. **Python 3.8 also means no builtin generics**: a `dict[str, str]` annotation at module
-scope raises `TypeError: 'type' object is not subscriptable` at import. Use `-I` for the pure-text
-gates — `check_links.py`,
-`check_practices.py`, `check_pages.py` — where it costs nothing, and not for anything that drives a
-browser.
+**There is no `.venv` in this repository.** A search for `pyvenv.cfg` finds none;
+`websocket-client` is installed in the ambient interpreter's user site-packages, Python 3.8.19. So
+the dependency rule holds — stdlib only, plus `websocket-client` for CDP — and an agent that
+creates a `.venv` gets an interpreter without the module. **Python 3.8 also means no builtin
+generics**: a `dict[str, str]` annotation at module scope raises `TypeError: 'type' object is not
+subscriptable` at import. Use `-I` for the pure-text gates — `check_links.py`, `check_practices.py`,
+`check_pages.py` — where it costs nothing, and not for anything that drives a browser.
 
 **`check_links.py` is no longer sub-second.** It blames every line anchor to compare the citation's
 age against its target's, which is about 8 s against 0.14 s before. Still cheap enough to run on
