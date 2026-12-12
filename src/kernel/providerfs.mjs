@@ -220,6 +220,7 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "doc/pkg.txt", path: "src/doc/pkg.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/sh.txt", path: "src/doc/sh.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/term.txt", path: "src/doc/term.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/winopen.txt", path: "src/doc/winopen.txt", mode: DATA_MODE }),
   /* `icons/`: THE ARTWORK, AND IT IS WHY A DESKTOP ICON IS A PICTURE RATHER THAN A RECTANGLE.
    *
    * A process draws by sending a display list and the display list has no path op, so

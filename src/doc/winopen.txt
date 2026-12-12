@@ -1,0 +1,69 @@
+winopen -- open several windows and wait on all of them with one poll.
+
+A demonstration, not a tool. It opens COUNT windows, optionally a pipe, and
+polls the whole set, printing which fd woke it and why. A process has one futex
+word (constraint 42), so a per-window wait would make this program impossible to
+write -- which is the fact it exists to show.
+
+Each window prints its own fd, its winid and its /proc path when it opens.
+
+
+SYNOPSIS
+
+  winopen [-n COUNT] [-o] [-O WINID] [-p] [-S] [-c MS] [LABEL]
+
+LABEL is the title prefix; each window gets LABEL and its index. The default is
+the program's own name.
+
+
+OPTIONS
+
+  -n COUNT     open COUNT windows, 1 to 8. The default is 1
+  -o           own the rest: windows 2..COUNT are owned by window 1
+  -O WINID     window 1 is owned by WINID, which may be another process's
+  -p           put a pipe's read end in the poll set as well
+  -S           make window 1 system-modal and blocking
+  -c MS        end the session after MS milliseconds. The default is 60000
+
+
+KEYS
+
+  q            close the window the key went to
+  Q            the same as q
+  ctrl-c       end the session, in the terminal rather than in a window
+
+The jump list on window 1 carries two rows: one opens another window, one closes
+every window but the first.
+
+
+The limit is 8 and not the kernel's. `WIN_CAP` is the kernel's refusal; 8 is
+this program's, because a reader who asks for 32 windows wants the mistake
+caught rather than a desktop full of frames.
+
+The poll set holds three kinds of fd under -p: window fds, a pipe fd, and
+nothing else is needed to show that one wait primitive covers them. The pipe's
+write end is closed as soon as it is made, so the read end is at end of input
+immediately and no second process has to feed it.
+
+A ceiling is carried because a parked poll raises nothing. A window nobody types
+into is a legitimate state, so the program names its own deadline in its report
+rather than waiting forever. -c is what lets a harness run it under a control
+where the window it expected to go does not.
+
+Closing an owner destroys what it owns, and the destroy reports the list. Every
+fd whose window the cascade took is closed here too -- a process that kept
+polling fds for windows the kernel has forgotten is the desynchronisation the
+destroy list exists to prevent. With -O the owner may belong to another process:
+run `winopen -n 1` in one terminal, note the winid, and pass it to a second.
+
+The X button asks and this program agrees. A close request is a request the
+owner answers (constraint 44); a program with nothing to save destroys the
+window, and `src/doc/editor.txt` describes the one that refuses.
+
+-S freezes every window outside the first, including the terminal this was typed
+in. System scope needs no privilege (constraint 236), so End Process on the
+modal window's own frame is the way back out.
+
+The report names why the loop ended, then the event count over the wake count.
+Four endings are reachable: every window gone, the ceiling, an interrupt, and a
+poll that failed by name.

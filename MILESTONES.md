@@ -44,26 +44,26 @@ Counts of checks, controls and expectations are NOT written here — they go sta
 | M15 | The shell's own programs: coreutils, a text op, a readable Explorer, a task manager | — | 1 | ✅ done — **ACCEPT**, 4 reader-reported items, 38 prompt cases, a display-list TEXT op (293), and two second copies retired |
 | M15a | The registration debt, and the rule that stops it recurring | 0.5 | 0.25 | ✅ done — **ACCEPT**, `check_m15` at a real prompt (24 expectations), `audit()` rule 16 over this file's own status table, and `--negative milestone-unchecked` |
 | M16 | The client box IS the surface, in device pixels | 2.5 | 0.5 | ✅ done — **ACCEPT**, 42 expectations at **two device-pixel ratios**, 4 controls, the first driven resize grip in this project, and 3 measurement assumptions retired by a probe |
-| M17 | The wheel, the clip, and a list that scrolls | 2 | — | ✅ done — **ACCEPT**, 35 expectations over 3 driven proofs, **the first REAL WHEEL this suite has dispatched**, 57 clauses under node, 2 controls wired and 2 registered UNMEASURABLE with an address, constraint 294 amended and 298 qualified by the proof itself |
+| M17 | The wheel, the clip, and a list that scrolls | 2 | — | ✅ done — **ACCEPT**, 35 expectations over 3 driven proofs, **the first real wheel this suite has dispatched**, 57 clauses under node, 2 controls wired and 2 registered UNMEASURABLE with an address, constraint 294 amended and 298 qualified by the proof itself |
 | M17a | **A consolidation, not a feature**: one landing desktop, one staging definition | — | 0.5 | ✅ done — the bare URL is the product, `www/shell.mjs` is the only copy of the staging, 17 expectations DERIVED from `/usr/bin` and the mount table, `--negative launcher-stale`, and a Firefox gate with real trusted input |
 | M18 | Keys that are not bytes, and a row that opens | 2.5 | — | **done** — 38 expectations over 3 driven proofs, **all green** (6.28 s). It stood at 23 green and **15 red on one listener** until `clickBits` was moved off `pointerdown`, whose `detail` is 0 in BOTH engines, onto the `mousedown` that carries the count (constraint 300) — which is the whole of why that constraint exists. The keysym half was green throughout; `--negative one-click-opens` scores 8 red / 30 intact, the other two controls REFUSE and name the clauses they cannot hold; a Firefox gate with real trusted keys and a `--prove-failure` half |
 | M19 | Details, sort, selection, hover | 3 | — | ✅ done — **ACCEPT**, 60 expectations over 5 driven proofs in one 20.3 s run, 5 controls each moving its own named subset (2/58, 2/58, 3/57, 2/58, 4/56), a Firefox gate with real trusted input and a `--prove-failure` half, **constraint 223 reversed on a measurement** — 500 appended moves drop 247 and tail-replaced drop 0 — and an advance table measured in two engines at three ratios before a byte of it was published (302, 303) |
-| M19a | The session is a WRITABLE COPY of the read-only base, seeded once | — | 0.5 | ✅ done — **ACCEPT**, 44 expectations over 5 proofs and **three kernels against one volume in one page load**, 3 controls each moving its own named subset (19/25, 6/38, 2/42), 21 clauses under node over **six mount worlds** with a `--control` that reseeds a populated volume, a seeded journal replayed at all 7,763 truncations and 1,109 bit flips, and a Firefox gate with real trusted input and a `--prove-failure` half. **Constraint 28 at a new door, which is constraint 306** |
-| M20 | A menu a process can raise, and the mutating verbs | 3 | — | ✅ done — **ACCEPT**, 61 expectations over 5 driven proofs in a 12.7–13.6 s run, **30 driven gestures asserted to an EXACT count**, 4 controls each moving its own named subset (2/59, 3/58, 46/15, 4/57), 99 clauses under node against a fake kernel no gentler than the real one, four errnos asserted BY NAME and separately — EEXIST twice from two different layers, ENOTEMPTY, EROFS — plus a fifth refusal that must carry **no errno key at all**, a Firefox gate with real trusted input over the LANDING page and a `--prove-failure` half, and **constraint 225 promoted to a standing rule, which is constraint 307** |
-| M21 | The Recycle Bin, refresh, and a drop target | 2.5 | — | **PARTIAL — the suite is GREEN and the reader's own route is RED** — 72 expectations over 4 driven proofs in a 15.28 s run, all green, **26 driven gestures asserted to an EXACT count**, 4 controls each moving its own named subset (8/64, 7/65, 4/68, 4/68), 87 clauses under node against the REAL `src/fs/vfs.mjs` and 34 more over the two new syscalls with every refusal asserted separately, and **a 26,403-case half-state measurement taken BEFORE the design** that made the origin record a symlink and found restore's order forced. The Firefox gate on the LANDING page scored **8 of 9 green with the ninth RED BY NAME** — the Recycle Bin icon opened nothing, because `src/bin/desktop.mjs` publishes `["files", "--bin"]` and `files` had no `--bin`. **THE FLAG EXISTS NOW** (`grep -c '"--bin"' src/bin/files.mjs` → 2) and the icon opens; the GATE has not been re-run since, so 9 of 9 is expected and unmeasured, which is a different claim. Constraints **309**, **310** and **311**, and `docs/ABI.md`'s 71 corrected to **75 specified / 63 realised** |
-| M22 | The shell's remainder: pins, a tray, a reachable band, a real save, and a chord | 3 | — | ✅ done — **ACCEPT**, 73 expectations over 5 driven proofs across **TWO LOADS of one document** in an 11.63 s run, all green, 19 driven gestures asserted to an EXACT count, 3 controls each moving its own named subset (3/70, 3/70, 5/68), and **a 25-chord × 2-engine × 2-run measurement that found freedom is two readings and not one** — all 25 candidates are delivered and only the uncancelled run tells a free chord from a borrowed one (constraint 312). 14 qualify; **D41 takes Alt+\` forward, Alt+Shift+\` backward, Alt+1..9 direct**, and the menu publishes the accelerator the dispatcher listens for. **THE CHORD TABLE SHIPPED WITH NO DISPATCHER AND THE PREDICTED SITE COULD NOT WORK: THE PHASE IS THE FINDING** — `src/wm/terminal.mjs` listens deeper and bubble-phase, so it ate every chord first (`prevented: true`, `switches: 0`, `where: 'terminal'`, `screenGrew: 1`), and the fix is a CAPTURE-phase listener in `src/wm/taskbar.mjs` with `stopPropagation` (constraint 315). **AND THE TRAY DEFECT WAS THE KERNEL'S**: constraint 14's "close fds, destroy windows" is two steps and only the first existed, so `WinMgr.reapPid` is the second (constraint 316). Constraints **312**–**316**; no syscall added, so `NSYS` stays **63** |
-| M23 | Thumbnails, views, the breadcrumb, search — and the display list's image op | 4 | — | ✅ done — **ACCEPT**, 45 expectations over 3 driven proofs in a 10.06 s run, 5 driven gestures asserted to an EXACT count, 5 controls each moving its own named subset (6/39, 9/36, 5/40, 6/39, 5/40), **five blit refusals asserted BY NAME and separately** — EBADF twice from two spellings of "no fd", EINVAL, ENOTSUP, ENOENT, EBADMSG — 53 clauses under node, and **a decode measurement taken BEFORE the drawing path that falsified the plan's own premise**: `createImageBitmap` is NOT in `src/libos/lockdown.mjs`'s `TARGETS`, a decode settles inside a real process in M6's stripped realm under its live CSP and the pixels come back byte-exact in BOTH engines — but **only in an awaited turn**, never parked and never spinning, 7 cold macrotask turns (constraint 318, **D42**). `DL_BLIT: 8` names a data-object fd and carries no destination extent, so pixels never travel inline and the ratio enters the PAYLOAD (constraints 317, 319). R26, R27, R28 and R31 closed; **R29 in part and R30 not built** — see §What is NOT done. Constraints **317**, **318** and **319**; no syscall added, so `NSYS` stays **63** |
-| M24 | A package installer, with Debian's format | — | — | **done** — from the owner's *"i want programs like neovim, map viewing, etc. to be able to be pluggable into the os"* and then *"i want to complete the package installer."* **A reader installs a `.deb` and the program it carried runs BY NAME**: `check_m24` is 36 expectations in a 3.75 s run, all green, driven through `sh` on a volume the page WIPES first — because the clause that makes the rest evidence is that `hello` CANNOT run before the install, and a volume carrying a previous run's would answer the same way. `src/libos/deb.mjs` reads and writes **Debian's own container** — `ar` wrapping `ustar`, with an RFC822 control stanza — and `bench/m24-pkg/crosscheck.sh` hands the bytes to **the system's own `ar` and `tar`**, which read it; that script caught the one bug a round trip could not, a GNU trailing-slash name terminator that `readAr` stripped and BSD `ar` did not. **The mode is the package's**: this filesystem needs an execute bit EVEN FOR ROOT (a 0o600 file is refused exec for uid 0), so a declared mode is load-bearing, which corrects the parked note calling the execute bit "the hole" — true of the programs, false of the ABI, since `SYS_chmod` is syscall 32. The root is the session tree and not `/` (`/usr` is a read-only provider mount with no `SYS_mount`), so `<root>/usr` is this system's `/usr/local` and `dpkg --root` is the precedent. `std.parseDesktopEntry` reads an XDG entry — `Key=Value` under `[Group]`, which is **NOT** the RFC822 a control file is — and `src/bin/desktop.mjs` LISTS `usr/share/applications`, so a second package reaches the menu for free. **AND `~` WAS THE ROOT OF THE FILESYSTEM**: `sh`'s `DEFAULT_HOME` was `/`, and it now comes from `std.sessionDir` with the shell starting there, asserted through `pwd`, `$HOME` and a bare `cd` because those are three code paths. One control (`--negative no-install`) moving **13** named clauses, rescoped four times by its own gates and never by re-reading. **What it is NOT**: no dependencies, no version comparison, no repository, no WASM, and the start menu's DRAWING is unasserted — a row appears only after a shell restarts |
-| M25 | The desktop IS a folder, visualized | — | — | **done** — the arithmetic landed AND the deletion did; from the owner's question *"shouldnt the desktop be essentialyl jsut another folder that is visualized?"*. 33 expectations over 3 driven proofs in an 8.57 s run, all green, **3 driven gestures asserted to an EXACT count**, 3 controls each moving its own named subset (7/26, 10/23, 1/32), 37 clauses under node for the arranged grid and **a two-grid survey taken BEFORE any source file was touched** that found the copies had diverged on FOUR axes nobody could see from either file — fill order (the desktop fills DOWN a column, which is `FLOW_COLUMNS`' order and not any icon view's), pitch (86×88 pad 8 against medium's 98×86 pad 6, and `cellHOf` cannot reach the 82 it needs), what a point map OWES (the quantizer answered 19,947 of 19,947 points; the hit test refused 4,061 of them, **by design, so that pair is not a duplication**), and overflow (item 128 at x = 1384 inside an `overflow: hidden` view, off screen and unclickable, where a folder scrolls it). The grid's one definition is now `FILES_METRICS`, with an ARRANGED mode **keyed by NAME and holding a CELL** — two requirements, not one (constraint 322). **THE PAGE-SIDE `IconView` IS DELETED FROM `src/wm/`**, and the three greps this row used to fail on now read the other way: `grep -rl iconview src/` names NOTHING, `grep -ci wrole_desktop src/bin/files.mjs` → 7, `grep -c setRole` → 2. `git show 21ccf39:bench/m25-grid/iconview.mjs` is 697 lines of FROZEN EVIDENCE imported by two bench probes and by nothing under `src/` — a survey whose subject is deleted cannot be re-run, which is `bench/m21-bin/sidecar.mjs`'s precedent. **The winhost half is DONE**: `#surface` now retires `entry.icons` and `#role` leaves a live surface alone, measured end to end in `bench/m25-role/` (25 of 26), where the pre-edit tree showed `renderers=2` one way round and a destroyed canvas the kernel still reported a surface for the other — so it was two edits and not the either/or §What is owed offered, and `files` must SURFACE FIRST because only that order ever receives a client box. The Firefox gate is **3 of 7 with FOUR `KNOWN_RED`, each carrying the address of what owes it**. Constraints **320**–**323**, **D43**, and D39 narrowed a fifth time with its taskbar half untouched; no syscall added, so `NSYS` stays **63** |
+| M19a | The session is a writable copy of the read-only base, seeded once | — | 0.5 | ✅ done — **ACCEPT**, 44 expectations over 5 proofs and **three kernels against one volume in one page load**, 3 controls each moving its own named subset (19/25, 6/38, 2/42), 21 clauses under node over **six mount worlds** with a `--control` that reseeds a populated volume, a seeded journal replayed at all 7,763 truncations and 1,109 bit flips, and a Firefox gate with real trusted input and a `--prove-failure` half. **Constraint 28 at a new door, which is constraint 306** |
+| M20 | A menu a process can raise, and the mutating verbs | 3 | — | ✅ done — **ACCEPT**, 61 expectations over 5 driven proofs in a 12.7–13.6 s run, **30 driven gestures asserted to an EXACT count**, 4 controls each moving its own named subset (2/59, 3/58, 46/15, 4/57), 99 clauses under node against a fake kernel no gentler than the real one, four errnos asserted by name and separately — EEXIST twice from two different layers, ENOTEMPTY, EROFS — plus a fifth refusal that must carry **no errno key at all**, a Firefox gate with real trusted input over the LANDING page and a `--prove-failure` half, and **constraint 225 promoted to a standing rule, which is constraint 307** |
+| M21 | The Recycle Bin, refresh, and a drop target | 2.5 | — | **PARTIAL — the suite is GREEN and the reader's own route is RED** — 72 expectations over 4 driven proofs in a 15.28 s run, all green, **26 driven gestures asserted to an EXACT count**, 4 controls each moving its own named subset (8/64, 7/65, 4/68, 4/68), 87 clauses under node against the REAL `src/fs/vfs.mjs` and 34 more over the two new syscalls with every refusal asserted separately, and **a 26,403-case half-state measurement taken BEFORE the design** that made the origin record a symlink and found restore's order forced. The Firefox gate on the LANDING page scored **8 of 9 green with the ninth red by name** — the Recycle Bin icon opened nothing, because `src/bin/desktop.mjs` publishes `["files", "--bin"]` and `files` had no `--bin`. **The flag exists now** (`grep -c '"--bin"' src/bin/files.mjs` → 2) and the icon opens; the GATE has not been re-run since, so 9 of 9 is expected and unmeasured, which is a different claim. Constraints **309**, **310** and **311**, and `docs/ABI.md`'s 71 corrected to **75 specified / 63 realised** |
+| M22 | The shell's remainder: pins, a tray, a reachable band, a real save, and a chord | 3 | — | ✅ done — **ACCEPT**, 73 expectations over 5 driven proofs across **two loads of one document** in an 11.63 s run, all green, 19 driven gestures asserted to an EXACT count, 3 controls each moving its own named subset (3/70, 3/70, 5/68), and **a 25-chord × 2-engine × 2-run measurement that found freedom is two readings and not one** — all 25 candidates are delivered and only the uncancelled run tells a free chord from a borrowed one (constraint 312). 14 qualify; **D41 takes Alt+\` forward, Alt+Shift+\` backward, Alt+1..9 direct**, and the menu publishes the accelerator the dispatcher listens for. **The chord table shipped with no dispatcher and the predicted site could NOT work: the phase is the finding** — `src/wm/terminal.mjs` listens deeper and bubble-phase, so it ate every chord first (`prevented: true`, `switches: 0`, `where: 'terminal'`, `screenGrew: 1`), and the fix is a CAPTURE-phase listener in `src/wm/taskbar.mjs` with `stopPropagation` (constraint 315). **And the tray defect was the kernel's**: constraint 14's "close fds, destroy windows" is two steps and only the first existed, so `WinMgr.reapPid` is the second (constraint 316). Constraints **312**–**316**; no syscall added, so `NSYS` stays **63** |
+| M23 | Thumbnails, views, the breadcrumb, search — and the display list's image op | 4 | — | ✅ done — **ACCEPT**, 45 expectations over 3 driven proofs in a 10.06 s run, 5 driven gestures asserted to an EXACT count, 5 controls each moving its own named subset (6/39, 9/36, 5/40, 6/39, 5/40), **five blit refusals asserted by name and separately** — EBADF twice from two spellings of "no fd", EINVAL, ENOTSUP, ENOENT, EBADMSG — 53 clauses under node, and **a decode measurement taken BEFORE the drawing path that falsified the plan's own premise**: `createImageBitmap` is NOT in `src/libos/lockdown.mjs`'s `TARGETS`, a decode settles inside a real process in M6's stripped realm under its live CSP and the pixels come back byte-exact in BOTH engines — but **only in an awaited turn**, never parked and never spinning, 7 cold macrotask turns (constraint 318, **D42**). `DL_BLIT: 8` names a data-object fd and carries no destination extent, so pixels never travel inline and the ratio enters the PAYLOAD (constraints 317, 319). R26, R27, R28 and R31 closed; **R29 in part and R30 not built** — see §What is NOT done. Constraints **317**, **318** and **319**; no syscall added, so `NSYS` stays **63** |
+| M24 | A package installer, with Debian's format | — | — | **done** — from the owner's *"i want programs like neovim, map viewing, etc. to be able to be pluggable into the os"* and then *"i want to complete the package installer."* **A reader installs a `.deb` and the program it carried runs by name**: `check_m24` is 36 expectations in a 3.75 s run, all green, driven through `sh` on a volume the page WIPES first — because the clause that makes the rest evidence is that `hello` CANNOT run before the install, and a volume carrying a previous run's would answer the same way. `src/libos/deb.mjs` reads and writes **Debian's own container** — `ar` wrapping `ustar`, with an RFC822 control stanza — and `bench/m24-pkg/crosscheck.sh` hands the bytes to **the system's own `ar` and `tar`**, which read it; that script caught the one bug a round trip could not, a GNU trailing-slash name terminator that `readAr` stripped and BSD `ar` did not. **The mode is the package's**: this filesystem needs an execute bit even for root (a 0o600 file is refused exec for uid 0), so a declared mode is load-bearing, which corrects the parked note calling the execute bit "the hole" — true of the programs, false of the ABI, since `SYS_chmod` is syscall 32. The root is the session tree and not `/` (`/usr` is a read-only provider mount with no `SYS_mount`), so `<root>/usr` is this system's `/usr/local` and `dpkg --root` is the precedent. `std.parseDesktopEntry` reads an XDG entry — `Key=Value` under `[Group]`, which is **NOT** the RFC822 a control file is — and `src/bin/desktop.mjs` LISTS `usr/share/applications`, so a second package reaches the menu for free. **And `~` was the root of the filesystem**: `sh`'s `DEFAULT_HOME` was `/`, and it now comes from `std.sessionDir` with the shell starting there, asserted through `pwd`, `$HOME` and a bare `cd` because those are three code paths. One control (`--negative no-install`) moving **13** named clauses, rescoped four times by its own gates and never by re-reading. **What it is NOT**: no dependencies, no version comparison, no repository, no WASM, and the start menu's DRAWING is unasserted — a row appears only after a shell restarts |
+| M25 | The desktop IS a folder, visualized | — | — | **done** — the arithmetic landed AND the deletion did; from the owner's question *"shouldnt the desktop be essentialyl jsut another folder that is visualized?"*. 33 expectations over 3 driven proofs in an 8.57 s run, all green, **3 driven gestures asserted to an EXACT count**, 3 controls each moving its own named subset (7/26, 10/23, 1/32), 37 clauses under node for the arranged grid and **a two-grid survey taken BEFORE any source file was touched** that found the copies had diverged on FOUR axes nobody could see from either file — fill order (the desktop fills DOWN a column, which is `FLOW_COLUMNS`' order and not any icon view's), pitch (86×88 pad 8 against medium's 98×86 pad 6, and `cellHOf` cannot reach the 82 it needs), what a point map OWES (the quantizer answered 19,947 of 19,947 points; the hit test refused 4,061 of them, **by design, so that pair is not a duplication**), and overflow (item 128 at x = 1384 inside an `overflow: hidden` view, off screen and unclickable, where a folder scrolls it). The grid's one definition is now `FILES_METRICS`, with an ARRANGED mode **keyed by NAME and holding a CELL** — two requirements, not one (constraint 322). **The page-side `IconView` is deleted from `src/wm/`**, and the three greps this row used to fail on now read the other way: `grep -rl iconview src/` names NOTHING, `grep -ci wrole_desktop src/bin/files.mjs` → 7, `grep -c setRole` → 2. `git show 21ccf39:bench/m25-grid/iconview.mjs` is 697 lines of frozen evidence imported by two bench probes and by nothing under `src/` — a survey whose subject is deleted cannot be re-run, which is `bench/m21-bin/sidecar.mjs`'s precedent. **The winhost half is DONE**: `#surface` now retires `entry.icons` and `#role` leaves a live surface alone, measured end to end in `bench/m25-role/` (25 of 26), where the pre-edit tree showed `renderers=2` one way round and a destroyed canvas the kernel still reported a surface for the other — so it was two edits and not the either/or §What is owed offered, and `files` must surface first because only that order ever receives a client box. The Firefox gate is **3 of 7 with FOUR `KNOWN_RED`, each carrying the address of what owes it**. Constraints **320**–**323**, **D43**, and D39 narrowed a fifth time with its taskbar half untouched; no syscall added, so `NSYS` stays **63** |
 | — | Icons and fonts, redrawn | 4 | 0.25 | ✅ done — 11 icons as vectors with a coverage self-test, **now CALLED at module load**; the font stack is M11's, referenced and never served. **The new surfaces' CONTRAST is structural, not sampled** — see M14 §What is not done |
-| | **Option A total** | **77.5** | **13.5** | **the window half is complete and so is the file manager's plan — M15a through M23 are all ✅. WHAT REMAINS IS NAMED AND NOT A REMAINDER: `docs/PRD-SHELL.md` R29's navigation pane and splitter, R30's column resize / auto-fit / persisted widths, R32's live update (which needs A13 or a directory-fd `poll` that parks), and the Bin's Empty verb (R15). Est/Actual above are the columns as the schedule was written and are NOT re-derived here** |
-| M26 | Seven things a reader saw, and the one the brief got wrong | — | 2 | **done** — seven reader-reported desktop defects, one of which the brief had described backwards and which was rescoped by measuring rather than by re-reading. **No check of its own, and `MILESTONE_EXEMPT` says why**: every fix landed inside a subject another milestone already gates, so a `check_m26` would re-assert `m20`'s and `m25`'s clauses under a new name. `bench/m26-desktop/probe.py` is THE BARE URL, LOOKED AT (`docs/PRACTICES.md` P12) |
+| | **Option A total** | **77.5** | **13.5** | **the window half is complete and so is the file manager's plan — M15a through M23 are all ✅. What remains is named and NOT a remainder: `docs/PRD-SHELL.md` R29's navigation pane and splitter, R30's column resize / auto-fit / persisted widths, R32's live update (which needs A13 or a directory-fd `poll` that parks), and the Bin's Empty verb (R15). Est/Actual above are the columns as the schedule was written and are NOT re-derived here** |
+| M26 | Seven things a reader saw, and the one the brief got wrong | — | 2 | **done** — seven reader-reported desktop defects, one of which the brief had described backwards and which was rescoped by measuring rather than by re-reading. **No check of its own, and `MILESTONE_EXEMPT` says why**: every fix landed inside a subject another milestone already gates, so a `check_m26` would re-assert `m20`'s and `m25`'s clauses under a new name. `bench/m26-desktop/probe.py` is the bare URL, looked at (`docs/PRACTICES.md` P12) |
 | M27 | The environment, and the two calls that were NOT added | — | 1 | ✅ done — claimed by `check_m27`, 31 expectations in a 1.05 s run. The row records what was REFUSED: two syscalls that an environment appears to need and does not, so `NSYS` did not move |
-| M28 | A file from the reader's own computer | — | 1 | ✅ done — claimed by `check_upload` (milestone id `m28`), 22 expectations. `bench/m28-upload/probe.mjs` answers what a drop does when one of its files is REFUSED, over a real `TmpFS` and a real mount table under node, with `--control broken-counter` declaring its subset PER CLAUSE. Constraint **351**, and `--negative refusal-counter-undeclared` is the world where reporting one refusal panics the kernel |
+| M28 | A file from the reader's own computer | — | 1 | ✅ done — claimed by `check_upload` (milestone id `m28`), 22 expectations. `bench/m28-upload/probe.mjs` answers what a drop does when one of its files is REFUSED, over a real `TmpFS` and a real mount table under node, with `--control broken-counter` declaring its subset per clause. Constraint **351**, and `--negative refusal-counter-undeclared` is the world where reporting one refusal panics the kernel |
 | M29 | A text editor you can edit the text in | — | 1 | ✅ done — claimed by `check_m29`, 50 expectations, with six controls including `caret-at-end`, `no-clamp-scroll` and `thumb-at-top` |
-| M30 | ONE ENDPOINT, AND IT IS THE PRODUCT | — | 1 | **done** — `scripts/publish.py` assembles the OS and nothing else. **No registered check, and `MILESTONE_EXEMPT` says why**: its subject is the PUBLISH DIRECTORY and a deployed origin's response headers, neither of which `scripts/serve.py` can stand in for — which is exactly how two deployed boots failed with 34 of 34 green. `bench/m30-endpoint/probe.py` is the gate, 29 of 29 with 14 controls each moving its declared subset. Constraints **341**, **343**–**347**, **358**, **359**, **D46** |
-| M31 | EVERY PROGRAM A READER CAN TYPE | — | 1 | **done** — all 35 programs in `/usr/bin` run at the real prompt, one page load each, scored on the PAGE'S LATENCY and never on a returned prompt because eight windowed programs hold the foreground. 0.3–2.8 ms, none took the session. **No registered check, and `MILESTONE_EXEMPT` says why**: the run is ~13 minutes, which is longer than the whole suite. `bench/m31-bin/probe.py` is the gate. Constraint **349** |
-| M32 | `xray`: the teaching arm as a PROCESS — a frozen snapshot stepped record by record; `top` renamed to `top` | — | 1.5 | **done** — 58 expectations over 6 proofs in a real browser, all green, 2 controls each moving its own named subset (4 / 48, 1 / 51), 40 clauses under plain node against the REAL `TraceRing` and `renderTrace`, 15 gesture clauses with real keys including a TIMELINE SCRUB, a layout pass over `Surface.runs` in BOTH views with its own served-bytes control, and 52 of 52 in Firefox at dpr 1. **A PROGRAM AND NOT A PAGE, which is `docs/LEARNING-MODE.md` §1's own argument taken one step further**: that file claims these views PROVE the boundary because each is an ordinary userland process using the same syscalls as any app — and then specifies 35 web pages, which cannot be evidence for it, because a page is not a process. `xray` reads `/dev/trace` and `/proc` with `open`/`read`/`close` and holds no privilege. **AND IT IS A SNAPSHOT AND NOT A TAIL**, which is the owner's second ask and also the better design: `top` is the live view and already exists, so a second one was the duplicated half. **A STEP IS ONE RECORD** — the kernel writes two per syscall, so the trace is a log of state transitions and `stateAt` replays it to reconstruct what every process is INSIDE at a given step, which a one-row-per-call view cannot show. Stepping costs **0** syscalls and the figure is published; the snapshot is paid for once, measured at 39 calls, with the trace read FIRST so the `/proc` walk is not in the window it annotates. **FOUR MEASUREMENTS CHANGED THE DESIGN BEFORE A LINE OF IT WAS WRITTEN** (`bench/m32-xray/probe.mjs`): the view is a WINDOW of 256 records out of 524,288 (0.049%); the rendered row omits `callid`, so the join is `(pid, nr)` and the limit is DECLARED; an orphan exit gets NO duration and the naive reading invents **0.0 µs**, which reads as an instantaneous call; and there are TWO losses — the ring's `dropped` and the reader's own gap, which `dropped` cannot see — so both are drawn — and drawn only when there is a loss to report, because a permanent `0` is a figure a reader stops seeing. **THE LESSONS ARE FILES AND THE SYSCALL MAP IS DERIVED FROM THEM**: 12 files under `/usr/lessons`, claiming all **65** syscalls each exactly once, with `verdict:` (about the system) and `honesty:` (about the view) as two separate axes — and the two `absent` lessons are the most valuable in the corpus. **THE OBSERVER IS IN ITS OWN SNAPSHOT**, measured at 109 of 256 records. It also found and fixed a latent defect in `check_m19a` (a count read off a list truncated at 8), and recorded two defects in code it does not own: `DLT_ELLIPSIS` is specified and unimplemented (355) and a result row has fourteen field names a program may not use (356) |
+| M30 | One endpoint, and it is the product | — | 1 | **done** — `scripts/publish.py` assembles the OS and nothing else. **No registered check, and `MILESTONE_EXEMPT` says why**: its subject is the publish directory and a deployed origin's response headers, neither of which `scripts/serve.py` can stand in for — which is exactly how two deployed boots failed with 34 of 34 green. `bench/m30-endpoint/probe.py` is the gate, 29 of 29 with 14 controls each moving its declared subset. Constraints **341**, **343**–**347**, **358**, **359**, **D46** |
+| M31 | Every program a reader can type | — | 1 | **done** — all 35 programs in `/usr/bin` run at the real prompt, one page load each, scored on the PAGE'S LATENCY and never on a returned prompt because eight windowed programs hold the foreground. 0.3–2.8 ms, none took the session. **No registered check, and `MILESTONE_EXEMPT` says why**: the run is ~13 minutes, which is longer than the whole suite. `bench/m31-bin/probe.py` is the gate. Constraint **349** |
+| M32 | `xray`: the teaching arm as a PROCESS — a frozen snapshot stepped record by record; `top` renamed to `top` | — | 1.5 | **done** — 58 expectations over 6 proofs in a real browser, all green, 2 controls each moving its own named subset (4 / 48, 1 / 51), 40 clauses under plain node against the REAL `TraceRing` and `renderTrace`, 15 gesture clauses with real keys including a timeline scrub, a layout pass over `Surface.runs` in BOTH views with its own served-bytes control, and 52 of 52 in Firefox at dpr 1. **A program and NOT a page, which is `docs/LEARNING-MODE.md` §1's own argument taken one step further**: that file claims these views PROVE the boundary because each is an ordinary userland process using the same syscalls as any app — and then specifies 35 web pages, which cannot be evidence for it, because a page is not a process. `xray` reads `/dev/trace` and `/proc` with `open`/`read`/`close` and holds no privilege. **And it is a snapshot and NOT a tail**, which is the owner's second ask and also the better design: `top` is the live view and already exists, so a second one was the duplicated half. **A step is one record** — the kernel writes two per syscall, so the trace is a log of state transitions and `stateAt` replays it to reconstruct what every process is INSIDE at a given step, which a one-row-per-call view cannot show. Stepping costs **0** syscalls and the figure is published; the snapshot is paid for once, measured at 39 calls, with the trace read FIRST so the `/proc` walk is not in the window it annotates. **Four measurements changed the design before a line of it was written** (`bench/m32-xray/probe.mjs`): the view is a WINDOW of 256 records out of 524,288 (0.049%); the rendered row omits `callid`, so the join is `(pid, nr)` and the limit is DECLARED; an orphan exit gets NO duration and the naive reading invents **0.0 µs**, which reads as an instantaneous call; and there are TWO losses — the ring's `dropped` and the reader's own gap, which `dropped` cannot see — so both are drawn — and drawn only when there is a loss to report, because a permanent `0` is a figure a reader stops seeing. **The lessons are files and the syscall map is derived from them**: 12 files under `/usr/lessons`, claiming all **65** syscalls each exactly once, with `verdict:` (about the system) and `honesty:` (about the view) as two separate axes — and the two `absent` lessons are the most valuable in the corpus. **The observer is in its own snapshot**, measured at 109 of 256 records. It also found and fixed a latent defect in `check_m19a` (a count read off a list truncated at 8), and recorded two defects in code it does not own: `DLT_ELLIPSIS` is specified and unimplemented (355) and a result row has fourteen field names a program may not use (356) |
 | D0 | RV32I interpreter + one real binary | 6 | | ⬜ D |
 | D1 | Sv32 MMU: page tables, TLB, faults | 3 | | ⬜ D |
 | D2 | Traps, timer, real preemption | 2 | | ⬜ D |
@@ -161,7 +161,7 @@ KILL. `--negative kernel-stall` keeps it re-runnable.
 **The anti-vacuity control.** A rate-limited process loop must fail the concurrency gates *while
 the latency stays sane*, or a harness that never saturated the kernel could report a clean p99 at
 "N=16". Clean N=16 gives depth_p50 13 of 16 and queued-fraction 0.999; rate-limited gives 0 and
-0.000, failing seven of nine gates and producing NO VERDICT. It is an idle park, not a busy-spin:
+0.000, failing seven of nine gates and producing no verdict. It is an idle park, not a busy-spin:
 sixteen spinning workers on twelve cores starved the kernel and destroyed the latency the control
 was meant to leave alone (p99 8,270 µs).
 
@@ -287,9 +287,9 @@ that every process faults, none early, and the slowest is within the threshold p
 the second re-arm is measured scheduler slip (205–215 ms alone, some 50 ms longer when sharing a
 browser with the rest of the suite).
 
-**(d)'s bar is `REARM_MS × (HB_MISS_LIMIT + 1)` = 200 ms**, not "2× the re-arm interval": M0 measured
-the kernel's own tick gap under saturation at p999 58.5 ms against a nominal 10 ms period, so a
-100 ms bar would fault live processes under load (56).
+**(d)'s bar is `REARM_MS × (HB_MISS_LIMIT + 1)` = 200 ms**, not "2× the re-arm interval": M0
+measured the kernel's own tick gap under saturation at p999 58.5 ms against a nominal 10 ms period,
+so a 100 ms bar would fault live processes under load (56).
 
 **What the negative control cost to make honest.** Proof (e) first raised a signal at a process
 parked in `clock_nanosleep`, which the kernel delivers by interrupting the in-flight call — a path
@@ -328,14 +328,14 @@ hook, and there is no UI to hook until M4a.
 
 ## M2a — A host-runnable kernel, before M2 · ✅ done · est 1 d, actual 0.5
 
-**10,000 torn and bit-flipped journals: 0 crashes, 0 silent acceptances.** With the CRC check removed
-the same corpus yields **2,767** silent acceptances and the first is case 0, so the clean run is
-evidence rather than an absence. `scripts/fsfuzz.py` is the gate; it runs in about three seconds with
-no browser.
+**10,000 torn and bit-flipped journals: 0 crashes, 0 silent acceptances.** With the CRC check
+removed the same corpus yields **2,767** silent acceptances and the first is case 0, so the clean
+run is evidence rather than an absence. `scripts/fsfuzz.py` is the gate; it runs in about three
+seconds with no browser.
 
-**Built, and these are M2's real codecs rather than test doubles:** `src/fs/crc32.mjs` (pinned to the
-published CRC-32/ISO-HDLC check value 0xCBF43926, plus the empty-input case so a table that happened
-to suit nine bytes is not mistaken for a correct one), `src/fs/journal.mjs` and
+**Built, and these are M2's real codecs rather than test doubles:** `src/fs/crc32.mjs` (pinned to
+the published CRC-32/ISO-HDLC check value 0xCBF43926, plus the empty-input case so a table that
+happened to suit nine bytes is not mistaken for a correct one), `src/fs/journal.mjs` and
 `src/fs/superblock.mjs`. `bench/fs-fuzz/hosttest.mjs` is 24 assertions under plain Node.
 
 **The scope condition is structural, and it is the whole value of the milestone.** `src/fs/` is pure
@@ -347,12 +347,12 @@ running — the intended alarm, rather than a silent decay into a maintained sec
 the payload, so a flipped length field is caught — and a length is checked against `MAX_PAYLOAD`
 before it is used for any arithmetic, with nothing allocated on the strength of it. A refusal is a
 named reason, never a bare false: short header, bad magic, bad length, short payload, bad CRC,
-non-zero reserved. Both tear shapes are tested separately, since a tear inside a header cannot read a
-length at all while one after it has a length that over-runs the buffer. A sequence gap stops replay,
-because records after a missing one are records whose predecessor is gone. And there are **three**
-superblock slots, newest valid wins: against two alternating slots a bad write to the older one
-during a commit can leave zero valid copies. The generation counter and the major/minor version are
-in the format now because neither can be added once it holds user data.
+non-zero reserved. Both tear shapes are tested separately, since a tear inside a header cannot read
+a length at all while one after it has a length that over-runs the buffer. A sequence gap stops
+replay, because records after a missing one are records whose predecessor is gone. And there are
+**three** superblock slots, newest valid wins: against two alternating slots a bad write to the
+older one during a commit can leave zero valid copies. The generation counter and the major/minor
+version are in the format now because neither can be added once it holds user data.
 
 **Control, two.** `--no-crc` finds 2,767 silent acceptances, so the fuzzer can fail. And the *gate*
 was shown to fail: with the CRC comparison deleted from the codec in a scratch tree, `fsfuzz.py`
@@ -397,10 +397,10 @@ one property:
 | 5 | the stamp becomes a monotonic mutation counter | **the bump is not atomic with the mutation it stamps** |
 
 **Round 6 found the cause: this kernel yields at every `await`, and nothing serialized operations on
-one inode.** Every durable read-then-mutate spanning an await was a race, so each correct fix exposed
-the next site. The signal was that an *exhaustive* enumeration of mutation sites still found the
-hazard — when an exhaustive search of the obvious shape keeps finding new instances, the shape is
-wrong.
+one inode.** Every durable read-then-mutate spanning an await was a race, so each correct fix
+exposed the next site. The signal was that an *exhaustive* enumeration of mutation sites still found
+the hazard — when an exhaustive search of the obvious shape keeps finding new instances, the shape
+is wrong.
 
 The fix is one async mutex per inode, held across the whole read-modify-write, verified mechanically
 rather than argued: **all 81 awaits in `src/kernel/store.mjs` enumerated — 59 inside a lock, 20
@@ -422,8 +422,8 @@ actually read.
 
 ### The two decisions the spec required here
 
-**Copy-on-write, not metadata-only durability** (60, `docs/DECISIONS.md` D17). The rejected answer is
-ext4's `data=writeback`, which is not ext4's default precisely because it leaves intact metadata
+**Copy-on-write, not metadata-only durability** (60, `docs/DECISIONS.md` D17). The rejected answer
+is ext4's `data=writeback`, which is not ext4's default precisely because it leaves intact metadata
 pointing at torn data. COW is nearly free here because a blob is named `ino.gen`, so the swing is a
 reference change. The append exception — a write at or beyond the committed size goes in place,
 because the committed size does not name those bytes — keeps a sequential appender from copying its
@@ -442,8 +442,8 @@ with an address and a reproduction, sorted into defect / permitted-by-decision /
 **Verdict: ACCEPT.** All three proofs pass, each of the three controls moves a named subset and
 nothing else, and the nine findings an adversarial review returned are fixed with a check per fixed
 defect. The headline page run is **3.3 s** for twelve sections. Every assertion is taken from inside
-a process worker through real syscalls: reading the generators on the kernel's own thread would prove
-they work and nothing about whether a process can reach them.
+a process worker through real syscalls: reading the generators on the kernel's own thread would
+prove they work and nothing about whether a process can reach them.
 
 Host gates, no browser: `bench/m3-synth/probe.mjs` 84 assertions, `bench/m3-provider/probe.mjs` 70,
 `bench/m3-trace/probe.mjs` 40 plus the record cost, `bench/m3-tmpfs/probe.mjs` 61.
@@ -451,27 +451,28 @@ Host gates, no browser: `bench/m3-synth/probe.mjs` 84 assertions, `bench/m3-prov
 ### What was built
 
 **The mount table** is `src/fs/mounts.mjs`, pure and in `src/fs/` for that reason — resolution is a
-total function over a path and a table, so `fsfuzz.py` drives it without a browser. Longest prefix is
-taken on **component boundaries, never on the string**: a string match puts `/usrlocal` inside the
-`/usr` mount, which reads fine and writes to the wrong volume. Mutating `resolve` to a string-prefix
-match fails exactly the four host labels naming `/usrlocal` and `/usrx`.
+total function over a path and a table, so `fsfuzz.py` drives it without a browser. Longest prefix
+is taken on **component boundaries, never on the string**: a string match puts `/usrlocal` inside
+the `/usr` mount, which reads fine and writes to the wrong volume. Mutating `resolve` to a
+string-prefix match fails exactly the four host labels naming `/usrlocal` and `/usrx`.
 
 Device numbers start at 1, which is load-bearing: `encodeFilestat` writes `st.dev || 0`, so a zero
 device and a filesystem that never set one would be the same bytes.
 
 **Resolution happens once, at the kernel edge** — the cwd join and then the mount lookup, in that
 order, in `resolveMount`, because asking which filesystem owns `../x` has no answer. The twelve path
-syscalls keep one renderer each through `metaOp` and `metaRead`, and a read-only mount refuses in one
-place. The two-path calls (`rename`, `link`) require both ends on one mount and answer EXDEV.
+syscalls keep one renderer each through `metaOp` and `metaRead`, and a read-only mount refuses in
+one place. The two-path calls (`rename`, `link`) require both ends on one mount and answer EXDEV.
 
 **`/proc` and `/dev` are one adapter**, `src/kernel/synth.mjs`, so each filesystem is a pair of pure
 functions over a relative path rather than fourteen VFS methods. Adding a generated file is a row in
-a table, and a generated file is `F_SYNTH` — a row in the existing `KIND_OPS` table — so `read(2)` is
-the same call for `/proc/<pid>/status` as for a real file.
+a table, and a generated file is `F_SYNTH` — a row in the existing `KIND_OPS` table — so `read(2)`
+is the same call for `/proc/<pid>/status` as for a real file.
 
 **The provider table** is data: `{id, template, range, maxObject, auth}`, with `/usr` its first
-consumer. A process cannot reach it at all — there is no `SYS_mount` — and `urlFor` is the only place
-a request URL is built, from a committed template whose origin is a literal. Path validation is a
+consumer. A process cannot reach it at all — there is no `SYS_mount` — and `urlFor` is the only
+place a request URL is built, from a committed template whose origin is a literal. Path validation
+is a
 **closed list** rather than escaping, because escaping answers "can I make this safe" and this
 answers "is this a filesystem path": scheme, authority, percent-encoding, dotdot, NUL, query and
 fragment each refused by name. Reducing it to a dotdot substring check lets through 15 of the 17
@@ -481,9 +482,9 @@ refusals, including the cloud metadata endpoint and a localhost admin port.
 far the ring has been lapped, not accumulated, so there is no counter to forget to increment.
 
 **`/tmp` reuses the VFS.** `src/kernel/tmpfs.mjs` is a `VFS` instance plus a `Map` from inode to
-bytes, and `F_TMP` is a writable synchronous description kind. Writing a second filesystem would have
-been two renderers of one fact and the second would be the one with the permission bug. Bounded at
-64 MiB for the same reason the process table is capped.
+bytes, and `F_TMP` is a writable synchronous description kind. Writing a second filesystem would
+have been two renderers of one fact and the second would be the one with the permission bug. Bounded
+at 64 MiB for the same reason the process table is capped.
 
 ### The three proofs, and what each control moved
 
@@ -493,10 +494,11 @@ been two renderers of one fact and the second would be the one with the permissi
 | 2 | a ranged GET returns exactly the requested bytes with `Content-Range` | `usr-404` points the manifest at a missing object | 4 labels. The MOUNT fails and records why; the probe itself still passes, because a missing object does not remove the provider's `Range` support |
 | 3 | `/dev/trace` replays a known syscall sequence, counter visible | `trace-tiny` builds the ring at 64 KiB | 4 labels. `dropped` goes to 6,315 and `undersized` to true, while **"the counter is displayed" HOLDS** — that split is the whole control |
 
-Proof 1 asserts **two transitions, not one**, because POSIX has two: a killed-but-unreaped process is
-a ZOMBIE and still has a `/proc` entry, and the entry goes when the slot is freed. This kernel frees
-it after the ~2.2 s terminate quarantine, so the wait is a bounded, paced poll on the real listing —
-40 × 150 ms — and not a sleep, which would pass for a `/proc` that had never listed the pid at all.
+Proof 1 asserts **two transitions, not one**, because POSIX has two: a killed-but-unreaped process
+is a ZOMBIE and still has a `/proc` entry, and the entry goes when the slot is freed. This kernel
+frees it after the ~2.2 s terminate quarantine, so the wait is a bounded, paced poll on the real
+listing — 40 × 150 ms — and not a sleep, which would pass for a `/proc` that had never listed the
+pid at all.
 
 ### What the proofs and the review caught
 
@@ -508,12 +510,12 @@ the caller had just read — caught only because the read-only proof asserts **e
 separately** (74 covers the pair); a `stat` of `/dev/trace` consumed trace records, because size and
 content each re-ran the generator; and `statfs` ignored the path the ABI gives it.
 
-Two measurements corrected a figure in this file: the trace record is **19.4 ns, not 4 ns** (72), and
-a volatile generated file **publishes no size** because a published one is already stale (74).
+Two measurements corrected a figure in this file: the trace record is **19.4 ns, not 4 ns** (72),
+and a volatile generated file **publishes no size** because a published one is already stale (74).
 
-The review returned nine findings and a prose error; all ten verified against the code and all fixed.
-Three were reachable from an unprivileged process and faulted the kernel worker — the class M3 was
-least likely to find by reading:
+The review returned nine findings and a prose error; all ten verified against the code and all
+fixed. Three were reachable from an unprivileged process and faulted the kernel worker — the class
+M3 was least likely to find by reading:
 
 | | Finding |
 | --- | --- |
@@ -535,8 +537,8 @@ computed **per serving**, so a 404 only one root serves was reported as deletabl
 
 ### What is not done
 
-There is no `chdir`, so every cwd is `/` (81). `/usr` costs its whole size in memory and the mount is
-atomic, which is what makes control 2 possible and is not a design for a large volume (78). **A
+There is no `chdir`, so every cwd is `/` (81). `/usr` costs its whole size in memory and the mount
+is atomic, which is what makes control 2 possible and is not a design for a large volume (78). **A
 symlink can cross a mount now (77, 329)**: an absolute target is handed back as `CrossMount` and
 re-routed through the mount table by `walkCrossings`. A `..` that lands in another mount is still
 lexical (84). **The mountpoints have no backing directory, so `ls /` does not list them (85)** — a
@@ -547,15 +549,15 @@ all.
 
 ## M4 — Pipes and process groups · ✅ done · est 5 d, actual 1 · **ACCEPT**
 
-**Verdict: ACCEPT.** All four stated proofs pass. The pty, the line discipline and `poll` are **M4b**.
-The page run is **1.1 s** over five fresh kernels — one per proof, because each spawns and kills
-several processes and leaves zombies in a ~2.2 s quarantine. `bench/m4-pipe/probe.mjs` is 79 host
-assertions over the Pipe with no browser.
+**Verdict: ACCEPT.** All four stated proofs pass. The pty, the line discipline and `poll` are
+**M4b**. The page run is **1.1 s** over five fresh kernels — one per proof, because each spawns and
+kills several processes and leaves zombies in a ~2.2 s quarantine. `bench/m4-pipe/probe.mjs` is 79
+host assertions over the Pipe with no browser.
 
-The milestone states the proofs in shell syntax and there is no shell until M5, so each is built from
-the mechanism the shell will use: `pipe2` + `spawn` with posix_spawn file actions + `setpgid`, which
-is what replaces `fork` (20). An orchestrator process spawns its own stages, so every byte and every
-signal crosses a real syscall from inside a real process worker.
+The milestone states the proofs in shell syntax and there is no shell until M5, so each is built
+from the mechanism the shell will use: `pipe2` + `spawn` with posix_spawn file actions + `setpgid`,
+which is what replaces `fork` (20). An orchestrator process spawns its own stages, so every byte and
+every signal crosses a real syscall from inside a real process worker.
 
 | | Proof | Result |
 | --- | --- | --- |
@@ -570,36 +572,36 @@ of `docs/ABI.md` decision 5 and has nothing to do with SIGPIPE, so a control tha
 would mean the two directions were sharing an implementation.
 
 **The review returned twelve findings; all twelve verified and fixed.** Three would have corrupted
-the kernel's own accounting and **four meant proofs that passed were not testing what they claimed.**
-Constraints 97–102 carry the kernel half: a process slot that was never reclaimed, so after
-`PROC_CAP` such children every `spawn` fails forever (97); a fatal SIGPIPE answering a call the pipe
-then answered **again**, so `G_INFLIGHT` drifted negative (98); `getpgid` ignoring its argument (99);
-no fd ceiling, so a `dup2` to fd 2^30 grew the fd array to a billion entries two kernel-thread loops
-then walked (100); a faulting process becoming a ZOMBIE without teardown, keeping its fds open and
-its pipeline peer parked on an EOF that could never arrive (101); and an interrupted `spawn` leaving
-an orphan child running (102).
+the kernel's own accounting and **four meant proofs that passed were not testing what they
+claimed.** Constraints 97–102 carry the kernel half: a process slot that was never reclaimed, so
+after `PROC_CAP` such children every `spawn` fails forever (97); a fatal SIGPIPE answering a call
+the pipe then answered **again**, so `G_INFLIGHT` drifted negative (98); `getpgid` ignoring its
+argument (99); no fd ceiling, so a `dup2` to fd 2^30 grew the fd array to a billion entries two
+kernel-thread loops then walked (100); a faulting process becoming a ZOMBIE without teardown,
+keeping its fds open and its pipeline peer parked on an EOF that could never arrive (101); and an
+interrupted `spawn` leaving an orphan child running (102).
 
 **The four proofs that were not testing their subject** were all in the harness: the "sleeper" stage
 slept **0 ns**, so the two proofs that kill it were racing worker startup; proof 2 sent two separate
 `kill(pid)` calls rather than `kill(-pgid)`, leaving `deliverSignal`'s `target < 0` branch and this
 milestone's pgid inheritance untested while the check's own note claimed "the SIGINT sweep over a
 process group" — it now verifies the group by reading it back and sends ONE negative-pid kill, which
-is what caught finding 99; both kill proofs signalled stages still `SPAWNING`, and now wait until the
-stage has issued a syscall **observed through `/proc/<pid>/status`**; and the control's documented
-hang never happened, because `yes` broke on the first `-EPIPE`.
+is what caught finding 99; both kill proofs signalled stages still `SPAWNING`, and now wait until
+the stage has issued a syscall **observed through `/proc/<pid>/status`**; and the control's
+documented hang never happened, because `yes` broke on the first `-EPIPE`.
 
 **The probe could not see finding 98 at all**, because its fake `raise` did not reap — 68 assertions
-passed over a double-reply bug. A test double gentler than the real thing tests a world that does not
-exist (98).
+passed over a double-reply bug. A test double gentler than the real thing tests a world that does
+not exist (98).
 
 **Six defects in the code this built on**, constraints 90–96. Four were in mechanisms that had
 **never run**: `ppid` was assigned nowhere, so `waitpid`, `parkParent` and teardown's parent-wake
 were all unreachable, and the moment they became reachable two of them were wrong. The pipe's
 open-end counts were raised per HOLDER and dropped per DESCRIPTION (92), and the pipe descriptions
-carried their **creator's** slot (93) — **both presented as a pipeline that simply stopped**, with no
-error anywhere, because a parked reader and a parked writer are each a legitimate state. What located
-them was making the page's timeout carry the kernel's park and refcount dump: one run then read
-`readers: 2, writers: 1` for one reader and a dead writer.
+carried their **creator's** slot (93) — **both presented as a pipeline that simply stopped**, with
+no error anywhere, because a parked reader and a parked writer are each a legitimate state. What
+located them was making the page's timeout carry the kernel's park and refcount dump: one run then
+read `readers: 2, writers: 1` for one reader and a dead writer.
 
 ---
 
@@ -610,40 +612,40 @@ Thirteen sections over thirteen fresh kernels, **3.5–6.0 s**. Controls: `no-is
 `bench/m4b-pty/probe.mjs` is 124 host assertions over the discipline with no browser.
 
 **The flake that was open here is root-caused, and it found a real defect.** This check reported
-BROKEN about 1 run in 12, and it is the only check that boots one kernel per proof — thirteen per run
-against every other check's one. `bench/kernel-churn/probe.py` boots N kernels and does nothing else
-and reproduces the identical stall at the identical step: **0 stalls in 360 boots idle, 3 in 540
-under threefold contention, 0.56% per boot**. At that rate a thirteen-kernel page fails about 1 run
-in 14, against the 1 in 12 observed. The arithmetic closing is why this explanation is believed where
-five earlier ones were not.
+BROKEN about 1 run in 12, and it is the only check that boots one kernel per proof — thirteen per
+run against every other check's one. `bench/kernel-churn/probe.py` boots N kernels and does nothing
+else and reproduces the identical stall at the identical step: **0 stalls in 360 boots idle, 3 in
+540 under threefold contention, 0.56% per boot**. At that rate a thirteen-kernel page fails about 1
+run in 14, against the 1 in 12 observed. The arithmetic closing is why this explanation is believed
+where five earlier ones were not.
 
-THE DEFECT: `programImage` awaited `fetch` with no timeout, and the caller cannot be answered until
-that load resolves — so a stalled program fetch made `spawn` HANG rather than fail, with no errno and
-nothing in the trace. **M5 narrowed what this covers and the bound still holds:** `SYS_spawn` no
+The defect: `programImage` awaited `fetch` with no timeout, and the caller cannot be answered until
+that load resolves — so a stalled program fetch made `spawn` HANG rather than fail, with no errno
+and nothing in the trace. **M5 narrowed what this covers and the bound still holds:** `SYS_spawn` no
 longer fetches at all — `src/kernel/exec.mjs` reads a program through the mount table (123) — so a
 process cannot hang this way, and what `programImage` still serves is the page's own `t: "spawn"`,
 the supervisor path every bench page boots through and where the stall was measured. Bounded at 5 s
-through `AbortController`, retried once (155, `docs/DECISIONS.md` D21), and demonstrated both ways by
-`bench/kernel-churn/probe.py --stall`. The residual `up` stall is Chrome's worker startup under load,
-it is not ours, and it fails closed — a run the harness could not measure, never a pass.
+through `AbortController`, retried once (155, `docs/DECISIONS.md` D21), and demonstrated both ways
+by `bench/kernel-churn/probe.py --stall`. The residual `up` stall is Chrome's worker startup under
+load, not this project's, and it fails closed — a run the harness could not measure, never a pass.
 
 **What the documents specify, and what they do not.** M4 specifies **exactly one** behaviour of the
 discipline: ISIG with VINTR must raise SIGINT on the foreground group *"even when the UI is wedged"*
 — the `wedged_intr` section, proved against a stage spinning in a compute loop and issuing a syscall
-only every 20,000 iterations. **`ICANON` and `ECHO` semantics are specified in no authored document**
-(106): line buffering, ERASE, KILL, VEOF, the CR LF echo and the destructive
+only every 20,000 iterations. **`ICANON` and `ECHO` semantics are specified in no authored
+document** (106): line buffering, ERASE, KILL, VEOF, the cr lf echo and the destructive
 backspace-space-backspace are POSIX's defaults taken as an assumption, and `src/kernel/pty.mjs` says
 so where they are implemented rather than presenting them as design. `docs/ABI.md` also requires
 `VMIN` and `VTIME` in the struct; they are carried and **nothing reads them**, stated at the
 declaration.
 
-**`poll` is here because a constraint required it, not because the build list did.** Constraint 42 is
-normative — "`poll()` MUST be the single wait primitive over fds" — and M4's build list omits it. A
-process has one futex word and one outstanding call, so one terminal plus a pipe cannot otherwise
-wake it. Both halves are proved: `poll_ready` reports readiness and answers POLLNVAL for a closed fd;
-`poll_wait` parks a process over a pipe and a terminal and is woken by the one that became ready,
-with the stage reporting what it saw down the pty in its exit code — so the assertion is on what it
-observed rather than on its having finished.
+**`poll` is here because a constraint required it, not because the build list did.** Constraint 42
+is normative — "`poll()` MUST be the single wait primitive over fds" — and M4's build list omits it.
+A process has one futex word and one outstanding call, so one terminal plus a pipe cannot otherwise
+wake it. Both halves are proved: `poll_ready` reports readiness and answers POLLNVAL for a closed
+fd; `poll_wait` parks a process over a pipe and a terminal and is woken by the one that became
+ready, with the stage reporting what it saw down the pty in its exit code — so the assertion is on
+what it observed rather than on its having finished.
 
 **The adversarial review returned thirteen findings.** Three were live defects that 94 passing
 assertions did not notice, and each failed by STOPPING rather than by erring:
@@ -668,11 +670,11 @@ The rest: a leaked reference and a leaked OPFS sync handle on `-EMFILE` (113), a
 changed readiness without waking parked polls (115), a `poll` timeout that republished a stale scan,
 `poll(NULL, 0, -1)` answering immediately instead of blocking (116), a dead `peekLast` and a
 docstring describing the wrong method. Four had no check, because they were found by reading rather
-than by failing; they have one now, each demonstrated by putting its own defect back. Two needed care
-about HOW they fail — a leaked description reference leaves a reader with no EOF, so the fd proof asks
-through `poll` with a deadline rather than through `read`, which would park forever and end the check
-as BROKEN with no expectations. Where an infinite park is the only way to assert the subject at all,
-the orchestrator owns the deadline and reports `wokenByTeardown: false` (122).
+than by failing; they have one now, each demonstrated by putting its own defect back. Two needed
+care about HOW they fail — a leaked description reference leaves a reader with no EOF, so the fd
+proof asks through `poll` with a deadline rather than through `read`, which would park forever and
+end the check as BROKEN with no expectations. Where an infinite park is the only way to assert the
+subject at all, the orchestrator owns the deadline and reports `wokenByTeardown: false` (122).
 
 ### Four checks that were passing without asserting their subject
 
@@ -722,33 +724,34 @@ character on the screen. 26 expectations in 6.38 s over two fresh kernels.
 
 **Built.** `src/kernel/wins.mjs`'s ancestor was `/dev/console`: one host-backed device, a keystroke
 queue one way and a post to the page the other, with a row in `src/kernel/files.mjs`'s ops table
-(`F_WIN`) and a row in `pollOne`. `src/bin/term.mjs` is the terminal emulator AS A PROCESS — it opens
-the console, opens a pty, spawns `/usr/bin/sh` on the slave in its own foreground group, and polls
-BOTH sources. `src/wm/window.mjs` is `../webxp/src/window.mjs` ported unstyled. `src/wm/terminal.mjs`
-is the widget, and **it draws nothing on a keypress**. `www/m4a.html` wires the four together.
+(`F_WIN`) and a row in `pollOne`. `src/bin/term.mjs` is the terminal emulator AS A PROCESS — it
+opens the console, opens a pty, spawns `/usr/bin/sh` on the slave in its own foreground group, and
+polls BOTH sources. `src/wm/window.mjs` is `../webxp/src/window.mjs` ported unstyled.
+`src/wm/terminal.mjs` is the widget, and **it draws nothing on a keypress**. `www/m4a.html` wires
+the four together.
 
 **The special case, and its expiry.** One console, created by the kernel when the page attaches a
 window, with `open("/dev/console")` as its only producer — said in that device's header, in
 `src/bin/term.mjs`'s, and in `docs/DECISIONS.md` D25. What M7 keeps is the ONE decision underneath
 it: **a window is a file description, so `poll` is the single wait primitive.**
 
-**`poll` was built in M4b for this milestone and this is the bill.** Parked in `read(master)` at idle
-with nothing flowing, the keys are dead indefinitely. Asserted from the kernel's own park state and
-not from the keystroke having worked — `inflight: "poll"`, holding fd 3 kind 5 (`F_WIN`) and fd 4
-kind 8 (`F_PTY_M`). Constraint 157.
+**`poll` was built in M4b for this milestone and this is the bill.** Parked in `read(master)` at
+idle with nothing flowing, the keys are dead indefinitely. Asserted from the kernel's own park state
+and not from the keystroke having worked — `inflight: "poll"`, holding fd 3 kind 5 (`F_WIN`) and fd
+4 kind 8 (`F_PTY_M`). Constraint 157.
 
 **The not-responding detector landed here**, deferred from M1 for want of a UI to hook. It measures
-the AGE OF THE OLDEST UNCOLLECTED KEYSTROKE, not syscall silence — a process in `sleep 60` is silent
-and healthy. Caption at 1,000 ms, End Process at 5,000 ms, measured at 1,020 ms and 4,006 ms, cleared
-in 26 ms. Hysteresis is the DRAIN and not a second time, and both edges are checked on the DOM
-caption (163, D26).
+the age of the oldest uncollected keystroke, not syscall silence — a process in `sleep 60` is silent
+and healthy. Caption at 1,000 ms, End Process at 5,000 ms, measured at 1,020 ms and 4,006 ms,
+cleared in 26 ms. Hysteresis is the DRAIN and not a second time, and both edges are checked on the
+DOM caption (163, D26).
 
-**Proof.** `--only m4a`, four sections: the echo, the park state, the frame's geometry at both clamped
-extremes, and the detector's two edges. **THE KEYS ARE REAL:** the page announces
-`phase: await-keys` and stops; the check focuses the terminal and presses them through
+**Proof.** `--only m4a`, four sections: the echo, the park state, the frame's geometry at both
+clamped extremes, and the detector's two edges. **The keys are real:** the page announces `phase:
+await-keys` and stops; the check focuses the terminal and presses them through
 `Input.dispatchKeyEvent`, so the widget receives `isTrusted` events — `src/wm/terminal.mjs` counts
-trusted and synthesised keys separately and the check asserts on the trusted count. Measured 11 real,
-0 synthetic.
+trusted and synthesised keys separately and the check asserts on the trusted count. Measured 11
+real, 0 synthetic.
 
 **Negative control.** `--negative pty-detach` — a write to the pty master accepts its bytes and
 DISCARDS them. 6 red, 20 intact. What disappears is the echo and nothing else;
@@ -756,10 +759,10 @@ DISCARDS them. 6 red, 20 intact. What disappears is the echo and nothing else;
 widget that echoed locally would satisfy this milestone's proof with no pty behind it at all, and
 nothing else in the suite can tell the two apart.
 
-**Two defects it found in code it built on.** `Enter` as carriage return types a line the shell never
-receives: the discipline commits on byte 10 and implements no `ICRNL`, so the prompt accepted typing
-and never answered (162). And `bench/m3-provider/probe.mjs`'s `implied directories exist` had been
-RED since M5 — a literal `["include","lib"]` against a manifest that grew eleven `bin/*` rows —
+**Two defects it found in code it built on.** `Enter` as carriage return types a line the shell
+never receives: the discipline commits on byte 10 and implements no `ICRNL`, so the prompt accepted
+typing and never answered (162). And `bench/m3-provider/probe.mjs`'s `implied directories exist` had
+been RED since M5 — a literal `["include","lib"]` against a manifest that grew eleven `bin/*` rows —
 unseen because the host probes are not in the registry (164).
 
 **Nine critic findings, constraints 166–174**, each with the failure it produces. Five were the SAME
@@ -770,23 +773,23 @@ not a window milestone's business.
 
 **Two defects the build found in ITSELF, by reading rather than by a failing proof, and both are
 checks now.** `detach` cleared the keystroke queue and left the stale clock running, so a DESTROYED
-window reported "(Not Responding)". And `waitpid` came after the loop unconditionally, so the CEILING
-path — the one that exists to report a session that stopped — would have hung in the act of reporting
-it; that is why `term` hangs up on its shell before waiting for it.
+window reported "(Not Responding)". And `waitpid` came after the loop unconditionally, so the
+CEILING path — the one that exists to report a session that stopped — would have hung in the act of
+reporting it; that is why `term` hangs up on its shell before waiting for it.
 
 **Then the operator ran it in a real browser and found six more**, constraints 175–180. All six were
-in the HARNESS or in a browser assumption, none was reachable from `scripts/check.py` as written, and
-the suite was green at 26 expectations throughout. The two that matter most:
+in the HARNESS or in a browser assumption, none was reachable from `scripts/check.py` as written,
+and the suite was green at 26 expectations throughout. The two that matter most:
 
-- **`setPointerCapture` throws on an untrusted pointerId in Firefox and it was load-bearing**, so the
-  title bar was dead to the mouse there while green here. A critic had raised that exact call and the
-  author dismissed it because the label was green — a green check on one engine is not evidence about
-  another (175).
-- **The page left dead windows on screen.** Every proof terminated its own kernel and kept its frame,
-  so the page finished showing terminals that took keystrokes and had nothing behind them — reported
-  as "I am unable to type into the terminals". A dead terminal must not be indistinguishable from a
-  working one, which is constraint 40 applied to the product. The page ends by opening ONE live
-  session now (179).
+- **`setPointerCapture` throws on an untrusted pointerId in Firefox and it was load-bearing**, so
+the title bar was dead to the mouse there while green here. A critic had raised that exact call and
+the author dismissed it because the label was green — a green check on one engine is not evidence
+about another (175).
+- **The page left dead windows on screen.** Every proof terminated its own kernel and kept its
+frame, so the page finished showing terminals that took keystrokes and had nothing behind them —
+reported as "I am unable to type into the terminals". A dead terminal must not be indistinguishable
+from a working one, which is constraint 40 applied to the product. The page ends by opening ONE live
+session now (179).
 
 **Cost.** ~1,250 lines against the plan's ~200. The window is 240 lines; the device, the relay
 process, the widget, the detector and the check are the other thousand.
@@ -796,20 +799,21 @@ process, the widget, the detector and the check are the other thousand.
 ## M5 — The shell and ten programs · done · 1 day · ~3,600 LoC
 
 **ACCEPT.** `ls /usr/bin | grep c | wc -l` answers 3 through three real processes, against a count
-the check derives for itself by listing `/usr/bin` through syscalls; `/dev/trace` shows four distinct
-pids doing it. Then `sleep 60 &`, `ps`, `kill %1`: the job is announced, `ps` lists the sleeper by pid
-with `sleep 60` as its command from `/proc/<pid>/cmdline`, and the job dies of SIGTERM. 38
-expectations over nine fresh kernels in 39 s.
+the check derives for itself by listing `/usr/bin` through syscalls; `/dev/trace` shows four
+distinct pids doing it. Then `sleep 60 &`, `ps`, `kill %1`: the job is announced, `ps` lists the
+sleeper by pid with `sleep 60` as its command from `/proc/<pid>/cmdline`, and the job dies of
+SIGTERM. 38 expectations over nine fresh kernels in 39 s.
 
-**Built.** `src/libos/shlex.mjs` carries the front end ported from `../webxp/apps/terminal/shell.mjs`
-and `glob.mjs` — tokenize, parse, expand, glob, complete — PURE, so `bench/m5-sh/probe.mjs` checks it
-under `node` in milliseconds. `src/bin/sh.mjs` is a new executor: `pipe2` + `spawn` with posix_spawn
-file actions + `setpgid`, redirections opened by the shell, background jobs with `%N` specs, and
-builtins for the commands that cannot be programs (`cd`, `pwd`, `exit`, `jobs`, `wait`, `export`,
-`unset`, `complete`). Ten programs in `/usr/bin` plus `sh` — and `yes`, an eleventh the review
-required: without an endless source, the no-hang property `cat`, `head`, `grep` and `eachLine` are
-all written around had no spelling in this system (152). `src/libos/std.mjs` is the program support
-library, handed over as `env.std` so a program imports nothing.
+**Built.** `src/libos/shlex.mjs` carries the front end ported from
+`../webxp/apps/terminal/shell.mjs` and `glob.mjs` — tokenize, parse, expand, glob, complete — PURE,
+so `bench/m5-sh/probe.mjs` checks it under `node` in milliseconds. `src/bin/sh.mjs` is a new
+executor: `pipe2` + `spawn` with posix_spawn file actions + `setpgid`, redirections opened by the
+shell, background jobs with `%N` specs, and builtins for the commands that cannot be programs (`cd`,
+`pwd`, `exit`, `jobs`, `wait`, `export`, `unset`, `complete`). Ten programs in `/usr/bin` plus `sh`
+— and `yes`, an eleventh the review required: without an endless source, the no-hang property `cat`,
+`head`, `grep` and `eachLine` are all written around had no spelling in this system (152).
+`src/libos/std.mjs` is the program support library, handed over as `env.std` so a program imports
+nothing.
 
 **What the milestone did not ask for and could not avoid.** `/usr/bin` meant `spawn` had to load a
 program from the FILESYSTEM, and the call was loading it from the NETWORK: `new URL(path, location)`
@@ -820,22 +824,22 @@ record. `SYS_chdir` is 47, appended, because `cd` was not otherwise expressible 
 **Proof.** `--only m5` — eight sections: the pipeline, job control, redirection, the builtins, the
 exec path, the refusals, the shell on a real pty, and six URL spellings refused by the mount table.
 **Negative control.** `--negative spawn-self` — `spawn` answers the caller's own pid and creates
-nothing, for a caller that itself has a parent. 18 red, 20 intact: the builtins, the refusals and the
-URL refusals hold because none of them creates a process.
+nothing, for a caller that itself has a parent. 18 red, 20 intact: the builtins, the refusals and
+the URL refusals hold because none of them creates a process.
 
-**What it cost elsewhere.** M4's and M4b's stage programs imported `"../../src/abi.mjs"`, which a Blob
-image cannot resolve — every stage faulted with SIGABRT until the specifier became absolute (125).
-The loader refuses such a program by name now rather than letting it fault.
+**What it cost elsewhere.** M4's and M4b's stage programs imported `"../../src/abi.mjs"`, which a
+Blob image cannot resolve — every stage faulted with SIGABRT until the specifier became absolute
+(125). The loader refuses such a program by name now rather than letting it fault.
 
 **Eleven fixes from two critics, constraints 139–152**, each with the measurement that produced it.
 The two worst defeated M5's own central claim and are worth reading before trusting any similar fix:
-the loader had MOVED the network hole rather than closing it — a program's own `import "//host/x.mjs"`
-had the CHILD fetch and evaluate remote code while the kernel's accounting stayed at zero loads (139)
-— and a four-line program could panic the whole kernel (140).
+the loader had MOVED the network hole rather than closing it — a program's own `import
+"//host/x.mjs"` had the CHILD fetch and evaluate remote code while the kernel's accounting stayed at
+zero loads (139) — and a four-line program could panic the whole kernel (140).
 
-**Recorded limitations** are constraint 138, sorted into permitted-by-decision and structural; the one
-thing left open is a dynamic `import(expr)` with a computed argument, which no scanner can catch and
-which a Content-Security-Policy answers — M6 owns it (139).
+**Recorded limitations** are constraint 138, sorted into permitted-by-decision and structural; the
+one thing left open is a dynamic `import(expr)` with a computed argument, which no scanner can catch
+and which a Content-Security-Policy answers — M6 owns it (139).
 
 **Gates.** `node bench/m5-sh/probe.mjs` (111 host checks, no browser) and
 `python3 bench/m5-exec/controls.py` — 5 mutations of the loader, each scored on which labels move,
@@ -860,24 +864,24 @@ changed the build.
   nothing, because nothing here is an own property.
 - `scripts/serve.py` sends a Content-Security-Policy over `src/libos/`:
   `default-src 'none'; script-src 'self' blob:; connect-src 'none'`. That is constraint 139's open
-  half — a computed `import(expr)` is the module loader, not `fetch`, so no scanner over program text
-  and no deletion can reach it.
+  half — a computed `import(expr)` is the module loader, not `fetch`, so no scanner over program
+  text and no deletion can reach it.
 
 **WHERE the policy goes was measured, and 139 had it wrong.** 139 says "a Content-Security-Policy on
-the document is the answer". The policy is the answer; the document is not the place — on a dedicated
-module worker's loader a document policy changes NOTHING, measured across four deliveries with zero
-violations reported (`bench/m6-realm/csp-probe.py`, 187; the correction is 188). It goes on the
-response that creates the realm.
+the document is the answer". The policy is the answer; the document is not the place — on a
+dedicated module worker's loader a document policy changes NOTHING, measured across four deliveries
+with zero violations reported (`bench/m6-realm/csp-probe.py`, 187; the correction is 188). It goes
+on the response that creates the realm.
 
 **Proof,** `--only m6` — 31 expectations, 1.1 s:
 
-- **the volume, which is the headline.** uid 0 writes a 0600 file and closes it; a uid-1000 process is
-  told EACCES by the syscall channel, then opens the kernel's blob BY INODE through ambient OPFS and
-  writes it; a third process, uid 0, reads the file back through the syscall channel. The bytes must
-  be unchanged.
-- **the realm.** Every binding in constraint 41's list, asserted as an absent BINDING and as a failed
-  CALL — both, because the policy refuses `fetch` at the network while an unstripped process still
-  holds it.
+- **the volume, which is the headline.** uid 0 writes a 0600 file and closes it; a uid-1000 process
+is told EACCES by the syscall channel, then opens the kernel's blob by inode through ambient OPFS
+and writes it; a third process, uid 0, reads the file back through the syscall channel. The bytes
+must be unchanged.
+- **the realm.** Every binding in constraint 41's list, asserted as an absent BINDING and as a
+failed CALL — both, because the policy refuses `fetch` at the network while an unstripped process
+still holds it.
 - **the loader.** A computed `data:` import, `eval` and `new Function` all refused, with the realm's
   own `securitypolicyviolation` event naming `script-src` — the throw cannot attribute the refusal,
   the event can. Positive control: the one same-origin specifier still loads.
@@ -888,12 +892,12 @@ response that creates the realm.
 **Negative controls, one per half, and neither is satisfiable by the other's mechanism.**
 `--negative no-lockdown` skips the strip: 14 red, 17 intact — the tamper succeeds and the kernel
 serves the tampered bytes, and the bypass program RETURNS instead of dying.
-`--negative no-csp` withholds the policy: 8 red, 23 intact — the computed import and `eval` come back
-while the realm stays stripped and the volume stays intact.
+`--negative no-csp` withholds the policy: 8 red, 23 intact — the computed import and `eval` come
+back while the realm stays stripped and the volume stays intact.
 
 **Plus a host gate the browser cannot reach.** `lockdown()` refuses to continue when a binding
-survives, and on Chrome 157 every target is configurable, so that branch has no caller in a browser —
-an unverified mechanism by this repo's own rule. `node bench/m6-realm/probe.mjs` reaches it with a
+survives, and on Chrome 157 every target is configurable, so that branch has no caller in a browser
+— an unverified mechanism by this repo's own rule. `node bench/m6-realm/probe.mjs` reaches it with a
 double (25 checks) and `bench/m6-realm/controls.py` proves the coupling with three mutations: a
 shallow delete, the verification removed, and an absent binding credited as stripped. The mutation
 harness paid for itself on the first run by catching a clause in the probe that passed over a report
@@ -910,24 +914,24 @@ after `urlparse`, `normpath` keeps the two leading slashes, and `translate_path`
 serves the file anyway — so a process worker created from that URL had an unbounded module loader.
 The commit that was supposed to have closed the spelling question claimed "including
 percent-encoded", which was true of an encoded slash in the middle of the path and not of a leading
-one. Fixed by asking the resolved FILE rather than the spelling, and the `%2f` form is asserted on the
-wire before Chrome starts.
+one. Fixed by asking the resolved FILE rather than the spelling, and the `%2f` form is asserted on
+the wire before Chrome starts.
 
-**AND THEN AN OPERATOR OPENED IT IN FIREFOX, where no process would start at all.** The policy carried
-`worker-src 'none'`, and Firefox applies a worker script's own `worker-src` to that worker's own
-creation — so it refused to start the very worker the policy describes. The symptom was
-`FAULT pid 1: process 1 runtime: error`, because a worker that will not start fires an error event
-with an empty message, no filename and line 0: a swallowed failure in the one path this repository's
-rules say must name what failed. 394 green expectations could not see it; a human opening the page saw
-it immediately (206, 207). The directive is out and nothing is lost — the strip deletes `Worker`,
-`SharedWorker` and `URL.createObjectURL`, which is the mechanism constraint 53 asked for. **M6 passes
-end to end in Firefox 156 as well as Chrome 157:** verdict ok in 530 ms, same refusals, same intact
-volume.
+**And then an operator opened it in Firefox, where no process would start at all.** The policy
+carried `worker-src 'none'`, and Firefox applies a worker script's own `worker-src` to that worker's
+own creation — so it refused to start the very worker the policy describes. The symptom was `FAULT
+pid 1: process 1 runtime: error`, because a worker that will not start fires an error event with an
+empty message, no filename and line 0: a swallowed failure in the one path this repository's rules
+say must name what failed. 394 green expectations could not see it; a human opening the page saw it
+immediately (206, 207). The directive is out and nothing is lost — the strip deletes `Worker`,
+`SharedWorker` and `URL.createObjectURL`, which is the mechanism constraint 53 asked for. **M6
+passes end to end in Firefox 156 as well as Chrome 157:** verdict ok in 530 ms, same refusals, same
+intact volume.
 
-**Label honestly, and the docs do:** hardening, not a security boundary. Same-origin is not a security
-boundary and the threat model is first-party only for v1. What remains open is written down rather
-than implied — `script-src 'self'` still permits any same-origin module (199) — and M6 ships no
-document policy on purpose (200).
+**Label honestly, and the docs do:** hardening, not a security boundary. Same-origin is not a
+security boundary and the threat model is first-party only for v1. What remains open is written down
+rather than implied — `script-src 'self'` still permits any same-origin module (199) — and M6 ships
+no document policy on purpose (200).
 
 ---
 
@@ -939,16 +943,16 @@ was typed into. 42 expectations over six fresh kernels in 17.8 s. Controls: `win
 36 intact, `no-cascade` 11 / 31. `node bench/m7-win/probe.mjs` is 128 host checks over the window
 table with no browser; `bench/m7-win/controls.py` is 5 mutations, each scored on which checks move.
 
-**AND IT PASSES IN FIREFOX, which is a condition of saying it is done.**
+**And it passes in Firefox, which is a condition of saying it is done.**
 `bench/m7-win/firefox.py` renders the page headless and keeps the PNG, because these pages print
-their own log as text. The one trick is a slow subresource injected into the served HTML, which holds
-the load event open until the proofs have finished; the file on disk is untouched. **Firefox 156:
-verdict ok in 18.8 s, all six sections.** Standing alone the page types for itself, so the
-real-keystroke clause reports NOT MEASURED rather than passing on a synthetic event. It also found
+their own log as text. The one trick is a slow subresource injected into the served HTML, which
+holds the load event open until the proofs have finished; the file on disk is untouched. **Firefox
+156: verdict ok in 18.8 s, all six sections.** Standing alone the page types for itself, so the
+real-keystroke clause reports NOT measured rather than passing on a synthetic event. It also found
 the one defect Chrome did not: the window table's own `win` column was empty, because
 `Window.report()` calls that field `id`.
 
-**`/dev/console` IS DELETED, WITH THE MECHANISM UNDER IT.** That is what the milestone was for: it
+**`/dev/console` is deleted, with the mechanism under it.** That is what the milestone was for: it
 was ONE window, created by the PAGE before any process existed, and a process has one futex word, so
 a process holding two windows could not be woken by both (42). `win_create` returns an fd and a
 winid; the window's events are that fd's readable set; `read`, `write`, `poll` and `close` are the
@@ -961,8 +965,8 @@ unchanged is the ONE decision M4a's special case was carrying: the `F_WIN` ops r
 cascade, the not-responding detector), three appended calls — `win_create` 48, `win_destroy` 49,
 `win_set` 50 — the 16-byte `WEV_*` event record with one codec in `src/abi.mjs`,
 `/proc/<pid>/win/<winid>` as a file, `src/wm/winhost.mjs`, `src/bin/winopen.mjs`, `www/m7.html`, and
-the migration of `src/bin/term.mjs` and `www/m4a.html` off the device. `www/m7.html` ends with a live
-desktop; `?live=1` skips the proofs.
+the migration of `src/bin/term.mjs` and `www/m4a.html` off the device. `www/m7.html` ends with a
+live desktop; `?live=1` skips the proofs.
 
 ### The five proofs, and what each control moved
 
@@ -971,13 +975,13 @@ desktop; `?live=1` skips the proofs.
 | 1 | one process, two windows and a pipe, each waking one `poll` | `win-first-fd` evaluates only the FIRST fd of a set | 6 labels — window B, the pipe, the per-fd key identity, the program's reason for exiting, the verdict. Window A still wakes it and the REAL keystroke still arrives |
 | 2 | `/proc/<pid>/win` lists the winids; each file names its window, its pid and the fds that reach it | — | held by both controls, which is what says the directory is not the thing being tested |
 | 3 | destroying an owner destroys its children, and `win_destroy` returns the list | `no-cascade` destroys a parent alone | 11 labels across proofs 3 and 4 |
-| 4 | an owner may name a window in ANOTHER PROCESS, and the cascade crosses the boundary | `no-cascade` | the child survives its owner, and the child process is told nothing |
+| 4 | an owner may name a window in another process, and the cascade crosses the boundary | `no-cascade` | the child survives its owner, and the child process is told nothing |
 | 5 | the not-responding detector, both edges | neither | greys at 985–1,009 ms, End Process at 3,990–4,013 ms, clears 4,157–4,224 ms after the process drains |
 
-Proof 5's FIXTURE CHANGED WITH THE MILESTONE and is more honest for it. M4a attached a window with
-NO PROCESS READING IT, which `win_create` makes unreachable. The subject is `bench/m7-win/wedge.mjs`
-now: a process that creates a window, stops reading it for nine seconds, then comes back and drains —
-a program that was busy and then resumed, which is the case the caption is actually for. It sleeps
+Proof 5's fixture changed with the milestone and is more honest for it. M4a attached a window with
+no process reading it, which `win_create` makes unreachable. The subject is `bench/m7-win/wedge.mjs`
+now: a process that creates a window, stops reading it for nine seconds, then comes back and drains
+— a program that was busy and then resumed, which is the case the caption is actually for. It sleeps
 rather than spins, because a spinning process starves the kernel it shares a renderer with.
 
 **The detector lost a state.** "(Starting…)" existed because M4a's window had no process yet; with
@@ -988,9 +992,9 @@ unreachable and the caption, `openedEver` and `starting()` are deleted (210).
 
 **The headline proof's exit condition was VACUOUS, and it passed.** `poller.mjs` ran until every fd
 had woken it once — and the page reports each frame's geometry the instant it builds it, so both
-windows had a `WEV_RESIZE` queued before anything was typed and all three fds were ready on the first
-poll. Measured: `wokeBy {0:1, 3:1}` with `keysSeen {}`, the program exiting before a key was pressed.
-It runs until each window has delivered a KEY and the pipe bytes or EOF now (214).
+windows had a `WEV_RESIZE` queued before anything was typed and all three fds were ready on the
+first poll. Measured: `wokeBy {0:1, 3:1}` with `keysSeen {}`, the program exiting before a key was
+pressed. It runs until each window has delivered a KEY and the pipe bytes or EOF now (214).
 
 **The first window landed on fd 0**, because `spawn` leaves fd 0 free and nothing held it — and in
 the same run the pipe in the poll set was `undefined`, because `pipe2` answers `{rfd, wfd}` and the
@@ -1010,25 +1014,26 @@ retry waits 60 ms (218).
 
 ### What the mutation harness found, which is three defects in the probe it was scoring
 
-`bench/m7-win/controls.py` mutates `src/kernel/wins.mjs` five ways and scores WHICH host checks move.
-On its first run it found that **three of its five mutations were mis-scored because the probe was
-weak**, not because the subject was: an overflow fixture that pushed 256 IDENTICAL events, so "the
-oldest came out" held under a mutation that dropped the oldest to make room; a cascade clause
-comparing the posted id list against the ids the same call returned, which is constraint 120's
-`None == None` in a new place; and a probe that DIED on three of the mutations, because
-`decodeWinEvents` refuses a torn length and the probe handed it a negative errno.
+`bench/m7-win/controls.py` mutates `src/kernel/wins.mjs` five ways and scores WHICH host checks
+move. On its first run it found that **three of its five mutations were mis-scored because the probe
+was weak**, not because the subject was: an overflow fixture that pushed 256 IDENTICAL events, so
+"the oldest came out" held under a mutation that dropped the oldest to make room; a cascade clause
+comparing the posted id list against the ids the same call returned, which is constraint 120's `None
+== None` in a new place; and a probe that DIED on three of the mutations, because `decodeWinEvents`
+refuses a torn length and the probe handed it a negative errno.
 
-One mutation returned a RESULT rather than a failure: making the whole-record guard `free <= 0` moved
-nothing, because the ring's capacity is a whole number of records and every push and shift is whole,
-so the two tests are the same test. The guard is kept as the statement of that invariant and
+One mutation returned a RESULT rather than a failure: making the whole-record guard `free <= 0`
+moved nothing, because the ring's capacity is a whole number of records and every push and shift is
+whole, so the two tests are the same test. The guard is kept as the statement of that invariant and
 `src/kernel/wins.mjs` says so where it sits.
 
 ### Six critic findings, all fixed
 
-**`WEV_CLOSE` could never be read** (217): `destroy()` cleared the event ring before queueing its own
-notice, and the page posts `win-in [WEV_CLOSE]` then `win-gone` as two messages — so the close record
-was wiped two messages later and `src/bin/term.mjs`'s arm for it was dead code. **Nothing in the page
-or the suite asserted it**, which is why there is a sixth proof that clicks the real close box.
+**`WEV_CLOSE` could never be read** (217): `destroy()` cleared the event ring before queueing its
+own notice, and the page posts `win-in [WEV_CLOSE]` then `win-gone` as two messages — so the close
+record was wiped two messages later and `src/bin/term.mjs`'s arm for it was dead code. **Nothing in
+the page or the suite asserted it**, which is why there is a sixth proof that clicks the real close
+box.
 
 The other five were an uncalled `WinMgr.sweep()` leaking a 4 KiB ring per destroyed window
 (constraint 18 failing by accumulation), four unguarded `win-*` page handlers that let a message
@@ -1039,9 +1044,9 @@ state surviving the commit that cites 210 to delete it.
 ## M8 — the window surface · done · 0.5 days · ~1,800 LoC
 
 **ACCEPT.** A process draws a known pattern and the pixels are on the canvas, read back out of the
-canvas the browser painted; a REAL MOUSE DRAG reaches the process as pointer events and what it draws
-lands where the pointer went. 30 expectations over four fresh kernels in 1.7 s — the fastest window
-check, because nothing here waits on a threshold. `--negative no-draw` → 7 red, 23 intact.
+canvas the browser painted; a real mouse drag reaches the process as pointer events and what it
+draws lands where the pointer went. 30 expectations over four fresh kernels in 1.7 s — the fastest
+window check, because nothing here waits on a threshold. `--negative no-draw` → 7 red, 23 intact.
 `node bench/m8-surface/probe.mjs` is 51 host checks; `bench/m8-surface/controls.py` is 5 mutations.
 Firefox: verdict ok in 3.4 s, four of four.
 
@@ -1061,12 +1066,12 @@ a worker shaped like a process:
 
 `postMessage` needs an event-loop turn and a process turns its loop only where a program `await`s —
 which no synchronous program does and which the syscall stub cannot do, being synchronous by
-construction. **So a surface cannot be the reply to the syscall that asked for it.** It could be made
-to work, and the cost would be that every drawing program is async by obligation, that the kernel has
-given away something it can neither account nor revoke (which M12's governor needs), and that a
-releasable resource lives in a process worker (15).
+construction. **So a surface cannot be the reply to the syscall that asked for it.** It could be
+made to work, and the cost would be that every drawing program is async by obligation, that the
+kernel has given away something it can neither account nor revoke (which M12's governor needs), and
+that a releasable resource lives in a process worker (15).
 
-**The surface is therefore kernel-owned, and a process draws by sending a DISPLAY LIST** through the
+**The surface is therefore kernel-owned, and a process draws by sending a display list** through the
 byte region it already has — one syscall per batch, not per operation. Constraint 219 and
 `docs/DECISIONS.md` D31; `CLAUDE.md`, `PLAN.md` §5 and `docs/ABI.md` are corrected where they said
 otherwise.
@@ -1081,16 +1086,16 @@ because M7's page and M8's both need all of it.
 
 | | Proof | |
 | --- | --- | --- |
-| 1 | a process draws a known pattern and EVERY PIXEL IS ON THE CANVAS | read back at the centre of each square, plus one pixel NOTHING drew on — which is what stops a canvas filled with the pattern's own colour from satisfying the rest |
-| 2 | a REAL MOUSE DRAG reaches the process and the pixels under it change | `Input.dispatchMouseEvent` at coordinates the page publishes from the canvas's own rectangle; several moves, because a program drawing from its last point needs two points. A corner the drag never reached must NOT change |
+| 1 | a process draws a known pattern and every pixel is on the canvas | read back at the centre of each square, plus one pixel NOTHING drew on — which is what stops a canvas filled with the pattern's own colour from satisfying the rest |
+| 2 | a real mouse drag reaches the process and the pixels under it change | `Input.dispatchMouseEvent` at coordinates the page publishes from the canvas's own rectangle; several moves, because a program drawing from its last point needs two points. A corner the drag never reached must NOT change |
 | 3 | the budget refuses by name and gives the area back | 18 window-sized surfaces granted, the 19th ENOMEM, EINVAL for one past the per-surface cap, and the same size granted again after the windows were destroyed |
 | 4 | one content mode per window | `write(2)` on a surfaced window is EINVAL while a draw still succeeds |
 
 **`--negative no-draw`** makes `win_draw` accept its batch, count it and discard it — `PLAN.md` §5's
-own words, "draw nothing; the pattern assertion must fail". The process still gets its surface, still
-reports the batch it sent, still SEES the real pointer events and still draws in response; the budget
-and the cell refusal are untouched. What disappears is the pixels, which is the only cut that tells a
-working surface from a page that drew something of its own.
+own words, "draw nothing; the pattern assertion must fail". The process still gets its surface,
+still reports the batch it sent, still SEES the real pointer events and still draws in response; the
+budget and the cell refusal are untouched. What disappears is the pixels, which is the only cut that
+tells a working surface from a page that drew something of its own.
 
 ### What the first runs found, and both looked like failures
 
@@ -1099,16 +1104,16 @@ working surface from a page that drew something of its own.
 Four clauses red over four pixels that were exactly right. `src/abi.mjs` renders both from one
 unpacking now and `selfTest` asserts they differ only in the alpha (224).
 
-**A frame report for a window that is gone is a race, not an error.** The kernel posted an `error` for
-it, and a program that created and destroyed eighteen windows turned a green check red with four of
-them. The page cannot avoid it — it builds a frame when the kernel says so and reports the box its
-clamp settled on, and a process can destroy the window while both messages are still queued. Counted
-as `lateGeoms` now, because a page reporting geometry for windows that never existed WOULD be a
-defect.
+**A frame report for a window that is gone is a race, not an error.** The kernel posted an `error`
+for it, and a program that created and destroyed eighteen windows turned a green check red with four
+of them. The page cannot avoid it — it builds a frame when the kernel says so and reports the box
+its clamp settled on, and a process can destroy the window while both messages are still queued.
+Counted as `lateGeoms` now, because a page reporting geometry for windows that never existed WOULD
+be a defect.
 
-**And the mutation harness found three weak assertions in its own probe**, as M7's did: a clause named
-after the area it did not check, a mutation that crashed the probe instead of scoring it, and three
-counts that moved as a consequence of one removal and had to be declared rather than excused.
+**And the mutation harness found three weak assertions in its own probe**, as M7's did: a clause
+named after the area it did not check, a mutation that crashed the probe instead of scoring it, and
+three counts that moved as a consequence of one removal and had to be declared rather than excused.
 
 ### Twelve critic findings, all fixed
 
@@ -1123,10 +1128,10 @@ surfaced window silently stopping emitting focus events, so it could have satisf
 keystroke" clause with a key the page dispatched to itself.
 
 The other eight were a record size written as a literal twice (admitting a fractional op count), the
-content-mode refusal counted as a dead frame's, two harness clauses naming more than they asserted, a
-mutation whose name did not match its substitution, dead code the `pagekernel.mjs` extraction left
-behind, a comment naming a field the record does not have, and a screenshot taken twice. **Two became
-checks rather than just fixes**: the lying batch is four refusals and one acceptance through
+content-mode refusal counted as a dead frame's, two harness clauses naming more than they asserted,
+a mutation whose name did not match its substitution, dead code the `pagekernel.mjs` extraction left
+behind, a comment naming a field the record does not have, and a screenshot taken twice. **Two
+became checks rather than just fixes**: the lying batch is four refusals and one acceptance through
 `env.syscall` — the libos would never send a lying count, so the only way to reach the guard is to
 make the call it protects the kernel from.
 
@@ -1134,8 +1139,8 @@ make the call it protects the kernel from.
 
 **ACCEPT.** A dialog stays above the window that owns it; a REAL mouse click on that window is
 refused by the kernel, which names the blocker; typing into the blocked window changes nothing and
-the kernel says how much it ate; and the X button asks instead of acting — Esc refuses the close, the
-editor is editable again, and answering destroys every owned window through M7's cascade.
+the kernel says how much it ate; and the X button asks instead of acting — Esc refuses the close,
+the editor is editable again, and answering destroys every owned window through M7's cascade.
 
 After the review below: 41 expectations (was 32), 79 host checks in `node bench/m9-modal/probe.mjs`
 (was 58), 8 mutations in `bench/m9-modal/controls.py` (was 5). Controls: `no-owner-chain` 3 red / 38
@@ -1146,18 +1151,19 @@ intact, `no-modal` 15 / 26.
 Modality is a rule about which window may be on top and which may receive input. Both are the page's
 natural business — it has the DOM — and neither can be left there: **a page asked to raise a window
 above the modal that blocks it has no way to know better, and would.** So `win_raise` (53) is a
-syscall, the kernel computes the blocker by walking the owner chain, and `win-stack` carries the WHOLE
-order to the page rather than a "raise this one" instruction. The page renders an order it is handed
-and never decides it. Constraint 226, `docs/DECISIONS.md` D32, and SerenityOS's server does the same
-thing in `Window::blocking_modal_window`.
+syscall, the kernel computes the blocker by walking the owner chain, and `win-stack` carries the
+WHOLE order to the page rather than a "raise this one" instruction. The page renders an order it is
+handed and never decides it. Constraint 226, `docs/DECISIONS.md` D32, and SerenityOS's server does
+the same thing in `Window::blocking_modal_window`.
 
-**INPUT SUPPRESSION IS THE OTHER HALF, and without it "modal" means only "stays on top."** A key or a
-pointer to a blocked window is refused and counted in `/proc/<pid>/win/<winid>`; a resize, a focus
+**Input suppression is the other half, and without it "modal" means only "stays on top."** A key or
+a pointer to a blocked window is refused and counted in `/proc/<pid>/win/<winid>`; a resize, a focus
 change, a close request and a destroy notice are NOT, because a window that missed those would be
 wrong about the world once the modal went away.
 
-**AN OWNED WINDOW IS TWO AXES, AND THIS MILESTONE'S PLAN HAD ONE.** `modal ∈ {none, window, app,
-system}` is the SCOPE; SerenityOS's `WindowMode` is the BEHAVIOUR. The editor is the proof: it opens a
+**An owned window is two axes, and this milestone's plan had one.** `modal ∈ {none, window, app,
+system}` is the SCOPE; SerenityOS's `WindowMode` is the BEHAVIOUR. The editor is the proof: it opens
+a
 **palette** that is `RENDER_ABOVE` and blocks nothing, and a **dialog** that is `BLOCKING`. Both are
 "owned by that window" and nothing else about them is the same (227).
 
@@ -1166,12 +1172,12 @@ system}` is the SCOPE; SerenityOS's `WindowMode` is the BEHAVIOUR. The editor is
 `src/wm/winhost.mjs`, `/usr/bin/editor`, `www/m9.html`, and `/proc`'s `scope`, `mode` and
 `suppressed` fields.
 
-**AND IT WAS RUN FROM A REAL PROMPT, NOT SPAWNED BY URL.** `bench/m9-modal/shell.py` types `editor`
-at the desktop's prompt, types into the window, clicks the real close box, and reads the frames back:
-3 frames become 4, the dialog sits at depth 3 over an editor at depth 1, and the editor is still
-there. **`--clean` is its negative control and it is the SAME CLICK** — nothing typed, so a clean
-buffer closes at once and 3 frames become 1. Without that run, "the window is still there" would also
-be what a close box that does nothing looks like.
+**And it was run from a real prompt, NOT spawned by URL.** `bench/m9-modal/shell.py` types `editor`
+at the desktop's prompt, types into the window, clicks the real close box, and reads the frames
+back: 3 frames become 4, the dialog sits at depth 3 over an editor at depth 1, and the editor is
+still there. **`--clean` is its negative control and it is the same click** — nothing typed, so a
+clean buffer closes at once and 3 frames become 1. Without that run, "the window is still there"
+would also be what a close box that does nothing looks like.
 
 ### The four proofs
 
@@ -1183,32 +1189,32 @@ be what a close box that does nothing looks like.
 | 4 | the two axes are two | an APP-modal dialog refuses a raise of a SIBLING window of the same process and suppresses its input — which a window-modal one does not |
 
 `--negative no-owner-chain` raises a window without the dialogs that ride with it; the refusal still
-happens, because the modal still blocks. `--negative no-modal` makes nothing blocking, and what HOLDS
-is the whole close contract, because that half of M9 has nothing to do with modality.
+happens, because the modal still blocks. `--negative no-modal` makes nothing blocking, and what
+HOLDS is the whole close contract, because that half of M9 has nothing to do with modality.
 
 ### What the controls found, and the first one was a defect
 
-**THE BLOCKER WALK WAS WRITTEN BACKWARDS.** A blocking window blocks nobody in ITS OWN subtree; the
+**The blocker walk was written backwards.** A blocking window blocks nobody in its own subtree; the
 first version excluded the RAISING window's subtree instead, which is the same sentence read
 backwards — so a save dialog, being its editor's child, could not block the editor that owns it.
-**The stack order looked right the whole time**, because a dialog rides up with its owner either way;
-what gave it away was typing into the blocked window and watching the characters arrive. It is
-`bench/m9-modal/controls.py --only backwards-subtree` now, and it moves 17 checks in both directions —
-the blocks that disappear AND the windows that become wrongly blocked.
+**The stack order looked right the whole time**, because a dialog rides up with its owner either
+way; what gave it away was typing into the blocked window and watching the characters arrive. It is
+`bench/m9-modal/controls.py --only backwards-subtree` now, and it moves 17 checks in both directions
+— the blocks that disappear AND the windows that become wrongly blocked.
 
-**AND THE CONTROLS FOUND TWO PROOFS THAT COULD NOT SEE THEIR OWN SUBJECT.**
+**And the controls found two proofs that could NOT see their own subject.**
 `--negative no-owner-chain` came out GREEN against a check that claimed to be about the chain: with
 the modal already up, a raise of the editor is REFUSED, so removing the riders changed nothing. The
 chain is only observable when a raise is GRANTED, which is why the editor has a palette now and the
 proof raises the editor *before* the dialog exists. And `--negative no-modal` held a clause that
-asserted the order had not changed, twice over — first because the clause checked only the TOP of the
-stack, then because the editor was already above the stranger, so a granted raise produced the same
-order as a refused one. The clause compares the whole order now, and the proof buries the editor
-first.
+asserted the order had not changed, twice over — first because the clause checked only the TOP of
+the stack, then because the editor was already above the stranger, so a granted raise produced the
+same order as a refused one. The clause compares the whole order now, and the proof buries the
+editor first.
 
 Two harness defects went with them, both the repo's own documented traps: the probe indexed
-`postsOf(t)[0]` directly and DIED on the failure it was testing for, and its failure report grew past
-64 KiB under one mutation so the pipe truncated the JSON.
+`postsOf(t)[0]` directly and DIED on the failure it was testing for, and its failure report grew
+past 64 KiB under one mutation so the pipe truncated the JSON.
 
 **What this changed in M7.** M7's close proof asserted the old contract — it required a
 `WEV_DESTROYED` record as well as the close, which was right when the PAGE destroyed the window.
@@ -1219,28 +1225,28 @@ subject: the cross-process cascade.
 ### Nine critic findings, and two bugs a reader found
 
 Constraints 229–237 carry all nine, each with the failure it produces. Two were user-visible and
-neither had anything to do with modality: **`appOf` read the owner chain FROM THE WRONG END** (229),
+neither had anything to do with modality: **`appOf` read the owner chain from the wrong end** (229),
 so an APP-modal dialog three deep froze the process at the TOP of the chain and left its own owner
-typable and raisable over itself — and depth-1 chains cannot tell the two readings apart, which every
-fixture was; and **`create` grew the stack and posted no ORDER** (230), so a clicked window had a
-`z-index` and a window created afterwards had none, and painted behind it.
+typable and raisable over itself — and depth-1 chains cannot tell the two readings apart, which
+every fixture was; and **`create` grew the stack and posted no ORDER** (230), so a clicked window
+had a `z-index` and a window created afterwards had none, and painted behind it.
 
-**ONE FIX WAS WRONG ON THE FIRST ATTEMPT AND THE PROBE CAUGHT IT.** `anyBlocking()` started as an
+**One fix was wrong on the first attempt and the probe caught it.** `anyBlocking()` started as an
 epoch-invalidated cache and answered stale for every caller that writes `mode` directly — which the
 host probe does, so twelve assertions about suppression went green against a kernel that was
 suppressing nothing. A derived value is recomputed from its source. The cost that fix is about was
 the subtree walk, never the mode test.
 
-**AND TWO BUGS CAME FROM A READER USING THE DESKTOP**, which the whole green suite had not touched —
-because every check reaches the filesystem and the terminal through the page's supervisor path, and a
-person reaches them by typing.
+**And two bugs came from a reader using the desktop**, which the whole green suite had not touched —
+because every check reaches the filesystem and the terminal through the page's supervisor path, and
+a person reaches them by typing.
 
-- **`ls /` PRINTED NOTHING, AND `cd /usr/..` ANSWERED ENOENT.** The mount table resolves by longest
+- **`ls /` printed nothing, AND `cd /usr/..` answered ENOENT.** The mount table resolves by longest
   component prefix, so `/usr` worked without existing on the volume beneath it. One cause, two
   symptoms. The kernel creates each mountpoint as a directory before mounting over it, and the mount
-  table stops being a second, invisible namespace (238). `--negative no-mountpoints` is the world the
-  reader met: one red, 38 intact.
-- **A SECOND TERMINAL DIED AFTER 30 SECONDS.** `term`'s ceiling bounded the whole session, and every
+  table stops being a second, invisible namespace (238). `--negative no-mountpoints` is the world
+  the reader met: one red, 38 intact.
+- **A second terminal died after 30 SECONDS.** `term`'s ceiling bounded the whole session, and every
   page passes `--ceiling 3600000` — so the only caller left on the 30-second default was a human
   typing `term &`. It bounds IDLE time now, measured from after setup rather than from entry, and
   both edges are checked (239).
@@ -1252,9 +1258,9 @@ extend the next time a milestone is reported done and a reader finds something i
 
 **ACCEPT.** `clip copy /usr/share/logo.rgba` at a real prompt, `imgview &`, press `v` — and the logo
 is on the canvas, drawn one `DL_FILL_RECT` per pixel from bytes the kernel carried. `files &` beside
-it, and a REAL MOUSE drags a file row from one process's window into another's: the title reads
+it, and a real mouse drags a file row from one process's window into another's: the title reads
 "dragging logo.rgba", the kernel names the target, the page draws the highlight, and the receiver
-reports a 16x16 bitmap and paints it. Drag `readme.txt` instead and it refuses BY NAME rather than
+reports a 16x16 bitmap and paints it. Drag `readme.txt` instead and it refuses by name rather than
 drawing a filename as a picture. 37 expectations over five fresh kernels in 5.3 s.
 
 Controls: `text-only` 17 red / 20 intact, `no-drop` 7 / 30. `node bench/m10-data/probe.mjs` is 164
@@ -1269,60 +1275,60 @@ unable to distinguish a pasted PNG from pasted UTF-8". That is a defect in a pub
 missing feature — so the two untyped `clipboard_*` calls are **DELETED** and five typed `dataobj_*`
 calls replace them (240).
 
-**THE CLIPBOARD AND A DRAG ARE ONE OBJECT PUBLISHED TO TWO PLACES**, which is why `offer` and `open`
+**The clipboard and a drag are one object published to two places**, which is why `offer` and `open`
 are two calls rather than four: they differ by an argument, and one knob controls one behaviour.
 
-**AND THE PAYLOAD IS KERNEL-OWNED, which is what makes either gesture work at all.** A clipboard whose
-bytes lived in the copying process is empty the moment that process exits; the review's own
+**And the payload is kernel-owned, which is what makes either gesture work at all.** A clipboard
+whose bytes lived in the copying process is empty the moment that process exits; the review's own
 requirement is that a drag survive its source "entering DYING mid-drag". So an object is refcounted
 kernel-side and a process holds an **fd** — `F_DATA` — which means `close(2)`, `dup`, spawn
 inheritance and reap teardown already release it and a process still holds only integers (15, 241).
 `read(2)` and `write(2)` on one are -EINVAL, which is the deleted call's defect stated as code.
 
 **Built.** `src/kernel/dataobj.mjs` (the objects, the clipboard slot, the drag session, the budget),
-five handlers in `src/kernel/calls.mjs`, the `F_DATA` row in `src/kernel/files.mjs`, the format table
-and codecs in `src/abi.mjs`, `/proc/dataobj`, `env.data` in the libos, the page's half of the gesture
-in `src/wm/winhost.mjs`, `Surface.clientAt`, `/usr/bin/clip`, `/usr/bin/files`, `/usr/bin/imgview`,
-the first three data files in `/usr/share`, and `www/m10.html`.
+five handlers in `src/kernel/calls.mjs`, the `F_DATA` row in `src/kernel/files.mjs`, the format
+table and codecs in `src/abi.mjs`, `/proc/dataobj`, `env.data` in the libos, the page's half of the
+gesture in `src/wm/winhost.mjs`, `Surface.clientAt`, `/usr/bin/clip`, `/usr/bin/files`,
+`/usr/bin/imgview`, the first three data files in `/usr/share`, and `www/m10.html`.
 
 ### The four proofs
 
 | | Proof | |
 | --- | --- | --- |
 | 1 | the clipboard carries an IMAGE across processes | `clip` publishes a path list AND a bitmap, is KILLED with End Process, and a third process pastes and draws it — the logo's amber corner pixel beside its blue neighbour, read back out of the canvas |
-| 2 | a REAL MOUSE drags a row between two processes' windows | one session, one enter, one drop; the bytes arrive under the IMAGE format, the receiver draws them, the source is told the effect, and the payload is released when the receiver closes its fd |
-| 3 | a text-only object offered to an image view is refused BY NAME | -ENOTSUP, naming what the object did offer, and NOTHING is drawn as an image |
+| 2 | a real mouse drags a row between two processes' windows | one session, one enter, one drop; the bytes arrive under the IMAGE format, the receiver draws them, the source is told the effect, and the payload is released when the receiver closes its fd |
+| 3 | a text-only object offered to an image view is refused by name | -ENOTSUP, naming what the object did offer, and NOTHING is drawn as an image |
 | 4 | the payload is accounted and the page cannot forge a drop | a PNG is carried without being decoded (its IHDR is read back), the budget holds while anything references it, and two `WEV_DROP` records fed through the page's own route are refused and counted |
 
-**`--negative text-only`** makes every object offer TEXT alone — `PLAN.md` §5's own words, "offer only
-the text format; the image paste must fail cleanly, not silently paste a path". **Both gestures still
-run end to end**, and the whole REFUSAL proof holds, because a clean ENOTSUP is exactly what that
-world should produce. **`--negative no-drop`** delivers no drop, and what holds is the entire
+**`--negative text-only`** makes every object offer TEXT alone — `PLAN.md` §5's own words, "offer
+only the text format; the image paste must fail cleanly, not silently paste a path". **Both gestures
+still run end to end**, and the whole REFUSAL proof holds, because a clean ENOTSUP is exactly what
+that world should produce. **`--negative no-drop`** delivers no drop, and what holds is the entire
 clipboard half. A control that broke both gestures could not say which one it removed.
 
 ### What the controls found, and the first one broke the world
 
-**THE FIRST `text-only` RUN TURNED 21 OF 25 CLAUSES RED, and that was a defect in two programs rather
-than a control working.** `clip` and `files` treated a refused format as fatal, so under text-only
-`clip` published nothing and `files` never started a drag: the clipboard was empty, the gesture never
-ran, and the control was satisfied by a world with no clipboard in it. Both programs **write what the
-kernel GRANTED, not what they asked for** now — `dataobj_create` returns the offer it settled on and
-it may be narrower — and they never SUBSTITUTE: writing the path as TEXT because TEXT is what was
-granted is precisely the failure being prevented (247).
+**The first `text-only` run turned 21 OF 25 clauses red, and that was a defect in two programs
+rather than a control working.** `clip` and `files` treated a refused format as fatal, so under
+text-only `clip` published nothing and `files` never started a drag: the clipboard was empty, the
+gesture never ran, and the control was satisfied by a world with no clipboard in it. Both programs
+**write what the kernel GRANTED, not what they asked for** now — `dataobj_create` returns the offer
+it settled on and it may be narrower — and they never SUBSTITUTE: writing the path as TEXT because
+TEXT is what was granted is precisely the failure being prevented (247).
 
-**AND IT FOUND A CLAUSE THAT COULD NOT SEE ITS OWN SUBJECT.** "the paste drew the image" asserted only
-that the surface's op count had moved — which an image view drawing its own REFUSAL satisfies,
-measured: five ops of pink band under the control, clause green. It asserts the receiver's own report
-of the format now. A second one, "and it refuses to draw what it cannot decode", HELD under the
-control because no PNG arrived at all; it asserts a PNG that arrived and was not drawn.
+**And it found a clause that could NOT see its own subject.** "the paste drew the image" asserted
+only that the surface's op count had moved — which an image view drawing its own REFUSAL satisfies,
+measured: five ops of pink band under the control, clause green. It asserts the receiver's own
+report of the format now. A second one, "and it refuses to draw what it cannot decode", HELD under
+the control because no PNG arrived at all; it asserts a PNG that arrived and was not drawn.
 
 ### The arithmetic the browser cannot reach, and the mutations over it
 
 Everything that can go wrong here is a COUNT: a reference taken twice leaks the payload for the life
-of the kernel, one released twice frees an object another process is reading, and a drop retained for
-an event that was never queued holds the budget until its window dies. None of that is visible on a
-screen. `bench/m10-data/controls.py` scores which of the 164 host checks move — every mutation a
-plausible implementation:
+of the kernel, one released twice frees an object another process is reading, and a drop retained
+for an event that was never queued holds the budget until its window dies. None of that is visible
+on a screen. `bench/m10-data/controls.py` scores which of the 164 host checks move — every mutation
+a plausible implementation:
 
 | | |
 | --- | --- |
@@ -1336,64 +1342,66 @@ plausible implementation:
 | `offer-not-narrowed` | store the offer as asked, so a bit nobody defines reaches a target |
 | `one-budget-for-two-ceilings` | -ENOMEM for the object's own ceiling as well as the system's |
 
-**ONE MUTATION KILLED THE PROBE, which is the trap this repo has walked into twice.**
+**One mutation killed the probe, which is the trap this repo has walked into twice.**
 `session-age-bound` cancels the session on the first tick, and the probe read `report().drag.idleMs`
 directly — so it died on the failure it was testing for and reported nothing. A safe accessor, the
 same fix M9's probe needed.
 
-**AND THE PROBE CAUGHT A REAL BUG BEFORE ANY BROWSER RAN: `DataMgr` had TWO METHODS NAMED `get`.**
+**And the probe caught a real bug before any browser ran: `DataMgr` had two methods named `get`.**
 The table lookup and the payload reader, in one class body — the later one silently replaces the
 first in JavaScript, so the lookup simply disappeared and the first symptom was a TypeError inside a
 check about something else. The payload reader is `fetch` now.
 
-**It runs from a prompt, which is the path a reader takes.** `bench/m10-data/shell.py` types `files &`
-and `imgview &` at a REAL prompt and drags between them with a REAL mouse. **`--row 2` is its negative
-control and it is the SAME GESTURE** — the third row is `readme.txt`, so the image view must refuse it
-and draw nothing. **`--clip` is the route a terminal has**, since a text window cannot be a drag
-source: only a surface delivers pointer events to a process (248). That file exists because the two
-bugs a reader found in five minutes after M9 was reported done were both on this path (238, 239).
+**It runs from a prompt, which is the path a reader takes.** `bench/m10-data/shell.py` types `files
+&` and `imgview &` at a REAL prompt and drags between them with a REAL mouse. **`--row 2` is its
+negative control and it is the same gesture** — the third row is `readme.txt`, so the image view
+must refuse it and draw nothing. **`--clip` is the route a terminal has**, since a text window
+cannot be a drag source: only a surface delivers pointer events to a process (248). That file exists
+because the two bugs a reader found in five minutes after M9 was reported done were both on this
+path (238, 239).
 
 ### Six critic findings, and the worst of it was a LEAVE
 
 Constraints 249–254. Two were user-visible: **a window entered and then BLOCKED never got its
-`WEV_DRAG_LEAVE`** (249), because `dragAt` resolved the window it was leaving through the same filter
-that decides whether a window may be a TARGET — so its hover frame stays on screen for the rest of
-its life and its enter/leave counts never balance. M9's rule read correctly: an ENTER is input and a
-modal refuses it, a LEAVE RETRACTS something already delivered. And **`/usr/share/logo.png` was
-SPAWNABLE** (250): every row of the provider mount was mode 0o555, and its own comment claimed the
-execute check would "fail on a data file" — until M10 every row was a program, so the claim could not
-be observed. Per-row modes now, and the shell answers EACCES.
+`WEV_DRAG_LEAVE`** (249), because `dragAt` resolved the window it was leaving through the same
+filter that decides whether a window may be a TARGET — so its hover frame stays on screen for the
+rest of its life and its enter/leave counts never balance. M9's rule read correctly: an ENTER is
+input and a modal refuses it, a leave retracts something already delivered. And
+**`/usr/share/logo.png` was SPAWNABLE** (250): every row of the provider mount was mode 0o555, and
+its own comment claimed the execute check would "fail on a data file" — until M10 every row was a
+program, so the claim could not be observed. Per-row modes now, and the shell answers EACCES.
 
-**READING THE FIRST ONE FOUND A SECOND INSTANCE OF IT.** A session that ended without delivering a
+**Reading the first one found a second instance of it.** A session that ended without delivering a
 drop — an idle cancellation, or a drop whose event could not queue — also left its target believing
 the pointer was still over it. Both are mutations now.
 
-The other four: a data-object fd reporting itself ALWAYS READY to `poll` through the arm meant for a
-regular file, so a program holding a clipboard fd beside its window fd spun instead of parking (251);
-the libos's chunking loop leaving a TRUNCATED payload when the kernel refused mid-write, the one
-place "a refusal and not a short count" could be broken (252); two refusal paths in `imgview`
+The other four: a data-object fd reporting itself always ready to `poll` through the arm meant for a
+regular file, so a program holding a clipboard fd beside its window fd spun instead of parking
+(251); the libos's chunking loop leaving a TRUNCATED payload when the kernel refused mid-write, the
+one place "a refusal and not a short count" could be broken (252); two refusal paths in `imgview`
 returning before appending their row, so a real failure arrived as the PREVIOUS paste's evidence
 (253); and "a program reads the clipboard out of /proc/dataobj" grepping a label printed even for an
-EMPTY clipboard — so it passed in a world with nothing on the clipboard, and sat in
-`--negative text-only`'s HELD list while doing it (254).
+EMPTY clipboard — so it passed in a world with nothing on the clipboard, and sat in `--negative
+text-only`'s HELD list while doing it (254).
 
-**THAT LAST ONE IS THE SECOND MIS-COUPLED CLAUSE THIS MILESTONE SHIPPED**, after "the paste drew the
+**That last one is the second mis-coupled clause this milestone shipped**, after "the paste drew the
 image" was satisfied by a window drawing its own refusal. Both were assertions over a SYMPTOM that a
 working world and a broken one produce alike, and in both cases the control was the thing that could
 have caught it — one did, one did not.
 
 ### What is not done
 
-**A DROP TARGET CANNOT NEGOTIATE.** Windows' `IDropTarget` answers a drop effect — "I would take a
+**A drop target cannot negotiate.** Windows' `IDropTarget` answers a drop effect — "I would take a
 copy but not a move" — and there is nothing here with two answers yet, so the effect reported to a
 source is the source's own preference order, COPY before MOVE. **There is no `DRAG_OVER`** and the
 reason is arithmetic rather than scope (243). **Nothing decodes PNG**, so an image view reads its
-IHDR and reports the size rather than drawing it; the picture a reader sees comes from `DOBJ_BITMAP`.
+IHDR and reports the size rather than drawing it; the picture a reader sees comes from
+`DOBJ_BITMAP`.
 **There is no bridge to the HOST clipboard** — the browser's own clipboard is gesture-gated and
 asynchronous, and this one is a kernel slot. **The format table is closed**, which the review that
-asked for this asked to be registerable; the offer is a bitmask in one register because a target must
-decide mid-gesture, and that is recorded as the departure it is. **And a file manager cannot MOVE a
-file yet**: `files` offers COPY only.
+asked for this asked to be registerable; the offer is a bitmask in one register because a target
+must decide mid-gesture, and that is recorded as the departure it is. **And a file manager cannot
+MOVE a file yet**: `files` offers COPY only.
 
 ---
 
@@ -1409,7 +1417,7 @@ from a screenshot. `www/m11.html` is six proofs and then a live Aero desktop.
 `bench/m11-glass/probe.py` ran before any of the skin was written, for M8's reason: the thing about
 to be built rested on a figure nobody had measured.
 
-**`backdrop-filter` filters the element's BORDER BOX.** So "frame-only glass" is only frame-only if
+**`backdrop-filter` filters the element's border box.** So "frame-only glass" is only frame-only if
 the frame is several filtered boxes that sum to the ring. One glass node with an opaque client child
 painted over its middle hides the blur and **saves none of it**. Measured at 640×440, dpr 2,
 Chrome 157:
@@ -1426,10 +1434,10 @@ D13's "~11× cheaper" is **true of the ring and false of the box** — 10.33× m
 of the ring's area, which **M12's admission controller must call rather than restate** (49).
 
 **It also answered whether the suite can ask the question at all.** `scripts/check.py` drives
-`--headless=new` with `--disable-gpu` and SwiftShader, and gap-04's whole Aero budget was measured in
-a *headed* window at 120 Hz. The blur reaches the compositor in both: concentration 0.078 headless
-against 0.077 headed, with the bare seam at 1.000 in each. So the pixel proof lives in the suite. A
-frame-rate figure still cannot — that is M12's problem.
+`--headless=new` with `--disable-gpu` and SwiftShader, and gap-04's whole Aero budget was measured
+in a *headed* window at 120 Hz. The blur reaches the compositor in both: concentration 0.078
+headless against 0.077 headed, with the bare seam at 1.000 in each. So the pixel proof lives in the
+suite. A frame-rate figure still cannot — that is M12's problem.
 
 ### "A monotonic gradient" is not an assertion, and that is the first correction
 
@@ -1453,14 +1461,14 @@ between one adjacent pair of samples. A step puts all of it there and reads 1.00
 
 The threshold is 0.35, in the empty middle with a factor of four either side. Constraint 256.
 
-**And the control `PLAN.md` named is the wrong one, which is the second correction.** §5's control is
-"set `backdrop-filter: none`; the gradient assertion must fail". `docs/designs/REVIEW-FINDINGS.md`
-§8 had already measured why that is the weaker cut: removing the property also removes the isolated
-group the `plus-lighter` layers blend into, so it moves the sampled pixel by (31,46,71) for a reason
-that has **nothing to do with blurring**. `--negative no-blur` is the strict one: the isolation, the
-brightness, the additive layers and the active/inactive pair all stay, and only the standard
-deviation goes to zero. Both are registered, because the comparison is the finding — `none` moves
-seven labels, `blur(0px)` moves one (257).
+**And the control `PLAN.md` named is the wrong one, which is the second correction.** §5's control
+is "set `backdrop-filter: none`; the gradient assertion must fail".
+`docs/designs/REVIEW-FINDINGS.md` §8 had already measured why that is the weaker cut: removing the
+property also removes the isolated group the `plus-lighter` layers blend into, so it moves the
+sampled pixel by (31,46,71) for a reason that has **nothing to do with blurring**. `--negative
+no-blur` is the strict one: the isolation, the brightness, the additive layers and the
+active/inactive pair all stay, and only the standard deviation goes to zero. Both are registered,
+because the comparison is the finding — `none` moves seven labels, `blur(0px)` moves one (257).
 
 ### The six proofs, and what each control moved
 
@@ -1481,11 +1489,11 @@ seven labels, `blur(0px)` moves one (257).
 | `no-halo` | 5 | 29 | the caption's glow goes; contrast collapses to 2.1:1 and 1.7:1 |
 | `flat-desk` | 2 | 32 | constraint 50 as a world: no seam, so `blur(flat) == flat` |
 
-**`no-blur` moving exactly one label is the milestone.** Nothing reachable from script can see that a
-blur is gone — a `backdrop-filter` is applied by the compositor, `getImageData` reads a canvas, and a
-DOM rasteriser applies no filter at all — so the geometry, the chain, the halo, the inert buttons and
-the focus pair are all still correct in a world with flat glass. One assertion in the whole suite can
-tell, and it is the one that reads a screenshot.
+**`no-blur` moving exactly one label is the milestone.** Nothing reachable from script can see that
+a blur is gone — a `backdrop-filter` is applied by the compositor, `getImageData` reads a canvas,
+and a DOM rasteriser applies no filter at all — so the geometry, the chain, the halo, the inert
+buttons and the focus pair are all still correct in a world with flat glass. One assertion in the
+whole suite can tell, and it is the one that reads a screenshot.
 
 ### What the controls found, and the worst of it was the highlight
 
@@ -1501,9 +1509,9 @@ inverts and still fires (259).
 ### And a second engine found two more, which is now three milestones in a row
 
 **The blur band was placed at a constant offset, and Firefox renders at dpr 1.** A 29 CSS px caption
-holds about 7 text-free device rows either side of its glyphs at dpr 2 and only 3 at dpr 1, so a band
-asking for 6 rows at `capRect.y + 4` overlapped the glyphs and the proof failed on an engine where
-the glass was fine. The band's depth and position are both derived from the measured gap now.
+holds about 7 text-free device rows either side of its glyphs at dpr 2 and only 3 at dpr 1, so a
+band asking for 6 rows at `capRect.y + 4` overlapped the glyphs and the proof failed on an engine
+where the glass was fine. The band's depth and position are both derived from the measured gap now.
 
 **And chasing that found the asymmetry the placement rule encodes.** `bench/m11-glass/scan.py`
 prints a concentration figure for every row of a caption:
@@ -1515,11 +1523,12 @@ prints a concentration figure for every row of a caption:
 | 11–21 CSS | 0.48–0.95 | the glyphs |
 | 22–27 CSS | 0.52–0.74 | **still contaminated, and worsening downward** |
 
-The last row is the finding. The caption's `text-shadow` halo is a 10 px blur, so it spills ~10 CSS px
+The last row is the finding. The caption's `text-shadow` halo is a 10 px blur, so it spills ~10 CSS
+px
 *below* the glyph box — past the caption's own bottom edge — and carries the glyphs' horizontal
-structure with it. **The region below the text is inside the text**, and `textRect` is only the glyph
-box, so a rule that treated it as the text's footprint would place the band there. The band goes
-above the glyphs, and falls back below only when the upper gap cannot hold two rows.
+structure with it. **The region below the text is inside the text**, and `textRect` is only the
+glyph box, so a rule that treated it as the text's footprint would place the band there. The band
+goes above the glyphs, and falls back below only when the upper gap cannot hold two rows.
 
 **Proof 6 cannot be taken in headless Firefox, and says so rather than just failing.**
 `:focus-within` matches nothing in a document that has no focus, so both windows read inactive and
@@ -1528,12 +1537,12 @@ but it carries `documentHasFocus` so a reader is told which of the two happened.
 
 **Three more, each a real bug in work already written.** The Aero sheet never set
 `position: absolute` on `.window` — `window.mjs` writes `left`/`top`/`width`/`height` inline and
-never `position` — so the four strips resolved their own `bottom: 0` against the DESKTOP and the ring
-measured 41,100 CSS px² against a formula of 26,780, with every window stacked at the top left. The
-blur band, sampled at the caption's vertical middle, **crossed the title's glyphs**, whose edges are
-hard steps: 0.74 against 0.078 for the same glass clear of them. And the page's log `<pre>` grew as
-the proofs ran, moving the desktop down **between the moment every device rect was published and the
-moment the driver photographed it** — so the driver sampled bands that were no longer there, and
+never `position` — so the four strips resolved their own `bottom: 0` against the DESKTOP and the
+ring measured 41,100 CSS px² against a formula of 26,780, with every window stacked at the top left.
+The blur band, sampled at the caption's vertical middle, **crossed the title's glyphs**, whose edges
+are hard steps: 0.74 against 0.078 for the same glass clear of them. And the page's log `<pre>` grew
+as the proofs ran, moving the desktop down **between the moment every device rect was published and
+the moment the driver photographed it** — so the driver sampled bands that were no longer there, and
 still produced numbers.
 
 ### The defect a screenshot found, which no check could
@@ -1578,36 +1587,37 @@ check reads the *computed* style now, because the attribute was never the thing 
 
 ### What is not done
 
-**MINIMIZE AND MAXIMIZE DO NOTHING, and they say so.** They are drawn and `disabled`, which is
+**Minimize and maximize do nothing, and they say so.** They are drawn and `disabled`, which is
 Windows 7's own rule for an inapplicable caption command: there is nothing to minimize INTO until
 M14's taskbar, no snap state to maximize TO, and the window ABI carries no state property at all.
 (M14 shipped both; see that entry.)
 
-**THE AFTERGLOW IS FLAT.** Aero's second term is `luminance709(blurredRGB) * afterglowRGB`, and no
-CSS layer can read the blurred backdrop's luminance: `backdrop-filter` yields one filtered copy and a
-`plus-lighter` sibling sees a colour, never the pixels beneath it. So the afterglow and colorization
-terms are summed into one additive constant — exact under that approximation, because Windows 7 uses
-the same Sky colour for both. What is lost: glass over a bright backdrop should afterglow more than
-glass over a dark one, and it does not. `src/wm/aero.mjs`'s `ADDITIVE_ALPHA` carries the derivation.
+**The afterglow is flat.** Aero's second term is `luminance709(blurredRGB) * afterglowRGB`, and no
+CSS layer can read the blurred backdrop's luminance: `backdrop-filter` yields one filtered copy and
+a `plus-lighter` sibling sees a colour, never the pixels beneath it. So the afterglow and
+colorization terms are summed into one additive constant — exact under that approximation, because
+Windows 7 uses the same Sky colour for both. What is lost: glass over a bright backdrop should
+afterglow more than glass over a dark one, and it does not. `src/wm/aero.mjs`'s `ADDITIVE_ALPHA`
+carries the derivation.
 
-**THE HIGHLIGHT IS PARALLAX 0.0, NOT 0.1.** Aero's streak is a monitor-space bitmap that moves 10% of
-the window's own motion; `background-attachment: fixed` is fully monitor-anchored. Closing the gap
-needs a style write per drag frame.
+**The highlight is parallax 0.0, NOT 0.1.** Aero's streak is a monitor-space bitmap that moves 10%
+of the window's own motion; `background-attachment: fixed` is fully monitor-anchored. Closing the
+gap needs a style write per drag frame.
 
-**NO FRAME-RATE FIGURE IS TAKEN HERE.** The suite is headless on SwiftShader, where a frame time is a
-number about the software rasteriser wearing the name of a number about Aero.
+**No frame-rate figure is taken here.** The suite is headless on SwiftShader, where a frame time is
+a number about the software rasteriser wearing the name of a number about Aero.
 `bench/m11-glass/probe.py --headed` exists for that reason.
 
-**SEGOE UI IS REFERENCED AND NEVER SERVED** (37); Selawik is named for the same reason. Constraint 37
-requires every layout to be measured against both, and that cannot be done here — Segoe UI cannot
+**Segoe UI is referenced and never served** (37); Selawik is named for the same reason. Constraint
+37 requires every layout to be measured against both, and that cannot be done here — Segoe UI cannot
 legally be obtained for the comparison — so nothing in the skin depends on a glyph advance: the
 caption truncates, the buttons are fixed boxes, and the terminal cell is measured from a real
 rendered glyph.
 
-**THE RESKIN IS ONE PAGE DEEP.** `www/m11.html` installs the skin; the older pages keep their
-structural stylesheets, which is deliberate — their checks drive an *unskinned* frame, and the strips
-are out of flow and zero-sized without the Aero sheet, so M7–M10 run unchanged. The four webxp files
-`PLAN.md` §5 lists as part of this reskin **do not exist in this repository**.
+**The reskin is one page deep.** `www/m11.html` installs the skin; the older pages keep their
+structural stylesheets, which is deliberate — their checks drive an *unskinned* frame, and the
+strips are out of flow and zero-sized without the Aero sheet, so M7–M10 run unchanged. The four
+webxp files `PLAN.md` §5 lists as part of this reskin **do not exist in this repository**.
 
 ---
 
@@ -1616,13 +1626,14 @@ are out of flow and zero-sized without the Aero sheet, so M7–M10 run unchanged
 An admission controller over total blurred area, in `src/kernel/wins.mjs`: it runs on every event
 that can change the area — a window opening, the page reporting a box after a clamp or a resize, a
 window being destroyed — and when the total crosses the budget it takes glass from the **bottom of
-the stack** upward. `src/abi.mjs` gained the chrome metrics and the area function, because the moment
-the kernel accounts a border box the ring's geometry stops being the skin's private business.
+the stack** upward. `src/abi.mjs` gained the chrome metrics and the area function, because the
+moment the kernel accounts a border box the ring's geometry stops being the skin's private business.
 
 ### The gate the plan specifies cannot fire, and that is the finding
 
 `PLAN.md` §5 and constraint 49 both size M12's kill gate at **"52 glass terminals at 640×440
-(53.7 M device px)"**. That is *box* accounting — one filtered node per window. M11 shipped the ring:
+(53.7 M device px)"**. That is *box* accounting — one filtered node per window. M11 shipped the
+ring:
 
 | | per window, dpr 2 | 52 windows | windows to the 45 M budget |
 | --- | --- | --- | --- |
@@ -1651,10 +1662,10 @@ px of filtered area, changing only how many filtered boxes it is spread across:
 | 1664 | 8.4 |
 
 **Pass count is free to ~208 and costs beyond ~800.** M11 recorded "four strips at 52 windows is 208
-passes, past anything measured" as owed; it is measured now, and four strips per window costs nothing
-at any window count the caps allow. gap-04's "the predictor is area, not layer count" holds with its
-range extended (266). The harness validates against gap-04 twice: the box geometry walls where
-gap-04 said it does, and the 20 ms main-thread stall control reads **49.2 fps against gap-04's
+passes, past anything measured" as owed; it is measured now, and four strips per window costs
+nothing at any window count the caps allow. gap-04's "the predictor is area, not layer count" holds
+with its range extended (266). The harness validates against gap-04 twice: the box geometry walls
+where gap-04 said it does, and the 20 ms main-thread stall control reads **49.2 fps against gap-04's
 49.3**.
 
 ### And no frame-rate gate is obtainable in this environment
@@ -1662,7 +1673,8 @@ gap-04 said it does, and the 20 ms main-thread stall control reads **49.2 fps ag
 `PLAN.md` asks M12 to "assert that frame rate holds ≥ 110 fps". It cannot be measured here:
 
 - **Headless** pins to **60.0 fps** on SwiftShader with `--disable-gpu`, where gap-04's budget was
-  taken at 120 Hz on a real GPU and constraint 36 notes a 60 Hz panel has twice the per-frame budget.
+  taken at 120 Hz on a real GPU and constraint 36 notes a 60 Hz panel has twice the per-frame
+  budget.
 - **Headed through CDP** is throttled to **8.9 fps** — Chrome will not paint a window it believes
   occluded, and `Page.bringToFront` hangs on a window nothing can focus.
 
@@ -1723,28 +1735,29 @@ shipped 45 M budget, 413 windows away, while the page's own log told the reader 
 `winopen -n 4` and watch the bottom windows lose their glass. They did not. No check could have
 caught it: the proofs arm their own budget and pass, and the live path has no assertions.
 `bench/m12-governor/shell.py` is that run, and it then found a second one — the budget was armed at
-"four terminals' worth", a terminal is 560×360 and `winopen` asks for 420×260, so four of the smaller
-windows fitted a four-terminal budget and five windows still showed no degrade. It is armed relative
-to what is on screen now.
+"four terminals' worth", a terminal is 560×360 and `winopen` asks for 420×260, so four of the
+smaller windows fitted a four-terminal budget and five windows still showed no degrade. It is armed
+relative to what is on screen now.
 
 ### Eleven critic findings, and one was the governor's own accounting
 
 **The accounting made the input respond to the action.** `governBlur` summed the ring area of the
-windows that still had glass, so flattening one lowered the total, which re-admitted it, which raised
-the total again. That is a genuine feedback loop, and it had two faces: **it was not idempotent**
-(re-running it over an unchanged desktop could change the flat set), and **it had a stuck state** —
-gating re-admission on a restore edge below the budget means a single window whose own cost exceeds
-that edge can never recover its glass, because `0 + c` is always more than `0.8 × c`. Hit twice.
+windows that still had glass, so flattening one lowered the total, which re-admitted it, which
+raised the total again. That is a genuine feedback loop, and it had two faces: **it was not
+idempotent** (re-running it over an unchanged desktop could change the flat set), and **it had a
+stuck state** — gating re-admission on a restore edge below the budget means a single window whose
+own cost exceeds that edge can never recover its glass, because `0 + c` is always more than `0.8 ×
+c`. Hit twice.
 
-The fix is to sum the **all-glass** cost, which no action changes. The keep-set became a pure function
-of (stack, costs, budget), the governor settles in one pass, and **the hysteresis stopped being
-load-bearing** — with an action-independent input the band between the two edges cannot change which
-windows are flat. Constraint 269, because the general form is worth having: the loop was the defect,
-not the absence of damping. **So `--negative no-hysteresis` was replaced**: against the corrected
-accounting it broke nothing at all, and a control that cannot fail is worse than no control.
-`--negative stale-costs` restores the loop instead.
+The fix is to sum the **all-glass** cost, which no action changes. The keep-set became a pure
+function of (stack, costs, budget), the governor settles in one pass, and **the hysteresis stopped
+being load-bearing** — with an action-independent input the band between the two edges cannot change
+which windows are flat. Constraint 269, because the general form is worth having: the loop was the
+defect, not the absence of damping. **So `--negative no-hysteresis` was replaced**: against the
+corrected accounting it broke nothing at all, and a control that cannot fail is worse than no
+control. `--negative stale-costs` restores the loop instead.
 
-**A RAISE NEVER RE-ADMITTED.** The governor ran on create, on the geometry report and on destroy —
+**A raise never re-admitted.** The governor ran on create, on the geometry report and on destroy —
 every event that changes the area, which is what constraint 49 asks for — and not on a raise, which
 changes only the order. A window clicked to the front stayed flat while one now beneath it kept its
 glass, which is `--negative top-first`'s own outcome reachable with no control on. Recomputing the
@@ -1754,45 +1767,46 @@ flags and could not express a swap (270).
 **And proof 3's "it settles" clause never re-ran the governor.** It nudged a window with
 `Win.moveBy`, which writes the box and calls `apply()` — but the *kernel* learns a box from
 `WinHost.#report`, wired to `pointerup` on the frame and `keyup` on the title bar. No `win-geom` was
-posted, `governBlur` was never called, and the clause asserted that a function nobody ran had changed
-nothing. It dispatches the keyup now, and asserts the page's own geometry counter moved.
+posted, `governBlur` was never called, and the clause asserted that a function nobody ran had
+changed nothing. It dispatches the keyup now, and asserts the page's own geometry counter moved.
 
-**Seven smaller ones, all real:** `DEVICE_SCALE` again, this time as `noBlurFlat` reading `all()` over
-an empty generator — so a sweep whose blur-off rows both timed out reported the control as holding
-with no frame measured; `stallFired` using `or 999`, so a measured 0.0 fps read as "did not fire",
-which is the one result that row most wants to report; `win-dpr` missing from the pre-boot guard,
-where it would panic the kernel; a `bornFlat` toggle that could only ever be a no-op, since winids
-are monotonic and `win-create` precedes the `win-blur` that follows it; a flat window losing the
-active/inactive cue entirely, because `is-flat` replaced both the strip brightness and the sheen that
-carried it; an accounting tolerance that scaled with the window count; and a citation of
+**Seven smaller ones, all real:** `DEVICE_SCALE` again, this time as `noBlurFlat` reading `all()`
+over an empty generator — so a sweep whose blur-off rows both timed out reported the control as
+holding with no frame measured; `stallFired` using `or 999`, so a measured 0.0 fps read as "did not
+fire", which is the one result that row most wants to report; `win-dpr` missing from the pre-boot
+guard, where it would panic the kernel; a `bornFlat` toggle that could only ever be a no-op, since
+winids are monotonic and `win-create` precedes the `win-blur` that follows it; a flat window losing
+the active/inactive cue entirely, because `is-flat` replaced both the strip brightness and the sheen
+that carried it; an accounting tolerance that scaled with the window count; and a citation of
 `--negative blur-tiny`, which does not exist.
 
 ### What is not done
 
-**THE GOVERNOR DOES NOT FIRE IN NORMAL USE**, and that is a property of M11's geometry rather than of
-this threshold. A realistic ten-window desktop is 1.09 M device px — 2% of the budget. The admission
-controller is correct, armed, and demonstrably working when driven to its branch; it is also, on the
-shipped geometry, a cap for a case nobody reaches. The same is true of `SURFACE_BUDGET_PX`.
+**The governor does NOT fire in normal use**, and that is a property of M11's geometry rather than
+of this threshold. A realistic ten-window desktop is 1.09 M device px — 2% of the budget. The
+admission controller is correct, armed, and demonstrably working when driven to its branch; it is
+also, on the shipped geometry, a cap for a case nobody reaches. The same is true of
+`SURFACE_BUDGET_PX`.
 
-**THE PASS-COUNT CEILING IS NOT GOVERNED.** The sweep found filtered boxes free to ~208 and costly
+**The pass-count ceiling is NOT governed.** The sweep found filtered boxes free to ~208 and costly
 beyond ~800, and nothing accounts them: 200 windows would be 800 passes. Unreachable for the same
 reason the area budget is, and recorded here rather than guarded.
 
-**THE BUDGET IS ONE MACHINE'S.** 45 M off / 36 M on derive from gap-04's 58–63 M wall, measured on one
-120 Hz panel at dpr 2 with one GPU. Nothing adapts the budget to the machine, and doing so would need
-the frame-rate measurement this environment cannot take.
+**The budget is one machine's.** 45 M off / 36 M on derive from gap-04's 58–63 M wall, measured on
+one 120 Hz panel at dpr 2 with one GPU. Nothing adapts the budget to the machine, and doing so would
+need the frame-rate measurement this environment cannot take.
 
 ---
 
 ## M13 — the geometry harness · done · 0.5 days · 780 lines of page and protocol
 
 The only proof M7–M12 have that the numbers they trade are about the window a reader can touch.
-`www/m13.html` is seven proofs over the clamp, the gestures, the kernel's record, the glass ring, the
-stack, a desktop that changes size and the minimum size; `check_m13` reads them and drives every
+`www/m13.html` is seven proofs over the clamp, the gestures, the kernel's record, the glass ring,
+the stack, a desktop that changes size and the minimum size; `check_m13` reads them and drives every
 gesture with a real pointer and real keys.
 
-**The page asks and the check performs, which is a protocol rather than a convention.** A page cannot
-drive its own pointer: a synthesised `PointerEvent` carries `isTrusted === false`, and
+**The page asks and the check performs, which is a protocol rather than a convention.** A page
+cannot drive its own pointer: a synthesised `PointerEvent` carries `isTrusted === false`, and
 `setPointerCapture` refuses a pointerId no live pointer owns (175) — so a window manager driven by
 the page under test is a window manager nobody has moved. `gestureAsker` (`www/pagekernel.mjs`)
 publishes the gesture a page needs at coordinates it measures off its own rects and blocks until
@@ -1814,7 +1828,7 @@ at every gesture and stale at every resize — a desktop that shrank left frames
 with their captions out of reach, and the kernel was never told the boxes had stopped being true.
 `WinHost.relayout` and a `ResizeObserver` are M13's own addition; `--negative no-relayout` is the
 world without them. M14 needed the same callback immediately, for something that is not a resize at
-all: the taskbar takes a strip off the bottom, so the WORK AREA changes when the shell appears.
+all: the taskbar takes a strip off the bottom, so the work area changes when the shell appears.
 
 ### The seven proofs, and what each control moved
 
@@ -1839,20 +1853,21 @@ all: the taskbar takes a strip off the bottom, so the WORK AREA changes when the
 page's `placed`, and with every window inside the desktop `box` and `placed` hold the same numbers —
 so a host reporting the REQUESTED box reported an identical number and the clause about exactly that
 could not move. The fixture is asked for a position far outside the desktop now and
-`fixtureIsClamped` is part of the clause, so a future desktop large enough to hold that request fails
-the proof instead of passing it vacuously. **Inversion could not have found this**: the clause
+`fixtureIsClamped` is part of the clause, so a future desktop large enough to hold that request
+fails the proof instead of passing it vacuously. **Inversion could not have found this**: the clause
 inverted and fired, because it was an assertion over two copies of one number.
 
 ---
 
-## M14 — Aero Snap, the Superbar, jump lists, the tray and the desktop · done · 1 day · 3,870 lines of shell, page and bench
+## M14 — Aero Snap, the Superbar, jump lists, the tray and the desktop · done · 1 day · 3,870 lines
+of shell, page and bench
 
-The last row of the window half, and the one a reader sees: `src/wm/taskbar.mjs` is the Superbar, its
-thumbnails, its jump lists, the start menu and the tray; `src/wm/icons.mjs` is eleven redrawn icons;
-`src/bin/desktop.mjs` is the process behind the desktop and the menu. The ABI gained a show state, a
-role and an item list. A further 3,400 lines are SHARED between this milestone and M13 and counted in
-neither: the ABI's new integers and codec, the kernel's state machine, the frame's snap and grips,
-the host's work area and the checks for all of it.
+The last row of the window half, and the one a reader sees: `src/wm/taskbar.mjs` is the Superbar,
+its thumbnails, its jump lists, the start menu and the tray; `src/wm/icons.mjs` is eleven redrawn
+icons; `src/bin/desktop.mjs` is the process behind the desktop and the menu. The ABI gained a show
+state, a role and an item list. A further 3,400 lines are SHARED between this milestone and M13 and
+counted in neither: the ABI's new integers and codec, the kernel's state machine, the frame's snap
+and grips, the host's work area and the checks for all of it.
 
 ### Where the shell lives, and why that is a conclusion rather than a shortcut
 
@@ -1860,8 +1875,8 @@ the host's work area and the checks for all of it.
 enumeration no ordinary client may have, and that SerenityOS answers it with a SECOND, separately
 gated management endpoint. **This project needs no such endpoint, and the reason is specific to its
 architecture**: the page already holds every window's frame — `win-create` built it, `win-stack`
-ordered it, `win-title` named it — so a taskbar rendered by the page reads facts the page was already
-told and adds no capability to anything. A taskbar as a PROCESS would need the endpoint.
+ordered it, `win-title` named it — so a taskbar rendered by the page reads facts the page was
+already told and adds no capability to anything. A taskbar as a PROCESS would need the endpoint.
 
 And a process could not draw one anyway, which is the arithmetic half of the same decision: the
 display list has no text op and no image op, and a `WEV_POINTER` is only delivered while a button is
@@ -1870,24 +1885,24 @@ expressible as a stream of filled rectangles. Recorded as **D39** and constraint
 text op and M23 an image op; the conclusion is unchanged, because a shell needs hover, a menu that
 outlives a button press, and a rubber band, and none of those is a drawing op.)
 
-**What keeps it honest is `win_items`.** A window publishes rows, each flagged for where it appears —
-`WITEM_DESKTOP | WITEM_MENU | WITEM_JUMP` — and activation comes back as `WEV_ITEM` carrying an INDEX
-the kernel validates against the list it holds. So the desktop's icons and the start menu are a
-process reading the filesystem. `--negative no-items` is the world where the kernel accepts those
+**What keeps it honest is `win_items`.** A window publishes rows, each flagged for where it appears
+— `WITEM_DESKTOP | WITEM_MENU | WITEM_JUMP` — and activation comes back as `WEV_ITEM` carrying an
+INDEX the kernel validates against the list it holds. So the desktop's icons and the start menu are
+a process reading the filesystem. `--negative no-items` is the world where the kernel accepts those
 rows and discards them, and it exists because **a page drawing a hard-coded list of programs would
 look identical** without it.
 
-**M12's own open item, closed by a run.** M12 recorded that nothing had yet driven a minimize through
-the governor, so the claim that constraint 49's event list was covered rested on the shape of the ABI
-rather than on a run. Proof 3 is that run: a minimized window's ring cost goes to zero — `blurCost`
-charges nothing for a window with no frame on screen — and the governor's input drops by exactly that
-window's ring, asserted as an equality rather than as a direction (274).
+**M12's own open item, closed by a run.** M12 recorded that nothing had yet driven a minimize
+through the governor, so the claim that constraint 49's event list was covered rested on the shape
+of the ABI rather than on a run. Proof 3 is that run: a minimized window's ring cost goes to zero —
+`blurCost` charges nothing for a window with no frame on screen — and the governor's input drops by
+exactly that window's ring, asserted as an equality rather than as a direction (274).
 
 **Both edges of both thresholds, because they are two different measurements.** `PLAN.md` §5 names
 three numbers: snap arms at 1 px of pointer-to-edge, releases at 20 px of drag-out, and 50 px of
 side-move restores a top-maximized window. The two RELEASES are measured differently on purpose: a
-snapped window releases on total distance, a maximized one on HORIZONTAL distance alone — its caption
-is at the top of the work area, so a user reaching for it drags downward constantly and a
+snapped window releases on total distance, a maximized one on HORIZONTAL distance alone — its
+caption is at the top of the work area, so a user reaching for it drags downward constantly and a
 total-distance rule would un-maximize on every brush. Both edges of both are driven with a real
 pointer: 19 px holds, 21 px releases, 49 px holds, 51 px releases. Constraint 273.
 
@@ -1920,43 +1935,43 @@ pointer: 19 px holds, 21 px releases, 49 px holds, 51 px releases. Constraint 27
    cascade. `readTitle` had always copied for this reason; the item path did not. The kernel copies
    the region once and `decodeWinItems` slices each label.
 2. **Every gesture went to the wrong window.** The snap proof grabbed a caption at coordinates
-   computed off the right window's rect — and another window was ON TOP of that point, so the drag
+   computed off the right window's rect — and another window was on top of that point, so the drag
    moved the terminal while the proof measured the window it meant to drag. Nothing failed loudly:
    the subject simply never moved. Gestures are hit-tested with `elementFromPoint` now and the hit
    test is part of the clause.
-3. **The desktop has no taskbar button, so a jump list could not be opened on it.** It is the surface
-   the buttons sit on. `src/bin/winopen.mjs` publishes a jump list instead.
+3. **The desktop has no taskbar button, so a jump list could not be opened on it.** It is the
+surface the buttons sit on. `src/bin/winopen.mjs` publishes a jump list instead.
 4. **On macOS a Ctrl-click IS the secondary click.** `modifiers: 2` arrived as a right button and
    opened a context menu instead of extending the selection. The gesture uses Meta.
 
-A fifth was a race rather than a defect: the pointer is on a taskbar button when a right-click lands,
-so the thumbnail timer was already running and replaced the jump list 120 ms later. A deliberately
-opened menu cancels a pending hover now.
+A fifth was a race rather than a defect: the pointer is on a taskbar button when a right-click
+lands, so the thumbnail timer was already running and replaced the jump list 120 ms later. A
+deliberately opened menu cancels a pending hover now.
 
 **And then the probe corrected a hypothesis it was written to confirm.**
 `bench/m14-shell/input-probe.py` records every DOM event `Input.dispatchMouseEvent` really delivers.
 It found that **a right press DOES deliver `contextmenu`** — the opposite of what was assumed from
-`jumpOpens: 0` — and that the jump list's real defect was in the DRIVER, which sent a left button for
-a gesture named `rightclick`. A left click on a taskbar button is a perfectly good gesture that does
-something else, so nothing looked broken. **The measurement is what separated "the browser does not
-deliver this" from "we never sent it"**, which is a distinction a harness cannot make by reasoning
-(279). It also found that a pointer capture retargets `click` and `dblclick` to the CAPTURING
-element.
+`jumpOpens: 0` — and that the jump list's real defect was in the DRIVER, which sent a left button
+for a gesture named `rightclick`. A left click on a taskbar button is a perfectly good gesture that
+does something else, so nothing looked broken. **The measurement is what separated "the browser does
+not deliver this" from "we never sent it"**, which is a distinction a harness cannot make by
+reasoning (279). It also found that a pointer capture retargets `click` and `dblclick` to the
+CAPTURING element.
 
-### What LOOKING AT IT found, which is now five milestones running
+### What looking at it found, which is now five milestones running
 
 `bench/m14-shell/shell.py` boots the live desktop, types at the shell, snaps a window with a real
 drag, opens a menu and photographs the result. Three things only a picture showed:
 
-1. **THE DESKTOP HAD NO ICONS IN THE PICTURE** — and they were there the whole time, behind the
+1. **The desktop had no icons in the picture** — and they were there the whole time, behind the
    terminal. The icon column is at the desktop's left edge, which is exactly where a fresh window
    opens. The harness parks the windows before the shot now, and the m14 check's own `clearTheIcons`
    does the same before its icon proofs.
-2. **A JUMP LIST TITLED `term.mjs`, WITH A GENERIC ICON.** A program started from `/usr/bin` is `term`
-   and one the page spawned by URL is `/src/bin/term.mjs` — `src/kernel/providerfs.mjs` drops the
-   extension from a mount name on purpose, so the two spellings of one program reached the shell
-   differently and the icon table matched neither. `progName` strips the extension.
-3. **A WINDOW'S CAPTION HAD NO ICON.** Windows 7 draws the program's icon at the left of every
+2. **A jump list titled `term.mjs`, WITH a generic icon.** A program started from `/usr/bin` is
+`term` and one the page spawned by URL is `/src/bin/term.mjs` — `src/kernel/providerfs.mjs` drops
+the extension from a mount name on purpose, so the two spellings of one program reached the shell
+differently and the icon table matched neither. `progName` strips the extension.
+3. **A window's caption had no icon.** Windows 7 draws the program's icon at the left of every
    caption, and the bar draws the same one — which is why the table cannot live in the taskbar.
    `Win.setIconMarkup` is the frame's half, and the host fills it from the program the KERNEL named,
    because the page cannot learn what a pid is running.
@@ -1969,79 +1984,81 @@ rendered the shell, the frames, the caption icons, the Superbar and the tray **a
 icons**, which is exactly the shape of the engine defects this rule exists for. A PNG is the only
 channel, so the page's own printed log settled it:
 `desktop: win 1, 26 rows published, 4 icons drawn` ruled out the process and the view;
-`icon 1 92x77 at 16,156` ruled out the layout — and then named the cause, because the terminal window
-was at `8,148` and 639 px wide. **The icons were behind it, in both engines**, and the first two
-Chrome screenshots had the same thing wrong with them. So the finding is about the product: **the live
-desktop opened its one window on top of its own icons.** It opens clear of the icon column now.
+`icon 1 92x77 at 16,156` ruled out the layout — and then named the cause, because the terminal
+window was at `8,148` and 639 px wide. **The icons were behind it, in both engines**, and the first
+two Chrome screenshots had the same thing wrong with them. So the finding is about the product:
+**the live desktop opened its one window on top of its own icons.** It opens clear of the icon
+column now.
 
 ### Eight critic findings, all verified and all real
 
-**A RESTORE POINT SURVIVED THE RETURN IT PAID FOR.** `setState` wrote `win.restore` on the way out of
-a floating state and never cleared it, and the page applies whatever box the post carries — so:
+**A restore point survived the return it paid for.** `setState` wrote `win.restore` on the way out
+of a floating state and never cleared it, and the page applies whatever box the post carries — so:
 maximize a window at (30,40), restore it, DRAG it to (500,300), minimize it, then click its taskbar
-button. The post carried (30,40), the window teleported there, and because the page reports the box it
-settled on, **the kernel then recorded the wrong place too**. The same line fired mid-drag: `#undock`
-anchors the frame under the pointer and then asks for NORMAL, so the answering `win-show` moved the
-window out from under the hand holding it. The box travels with the post that uses it now and is
-cleared behind it.
+button. The post carried (30,40), the window teleported there, and because the page reports the box
+it settled on, **the kernel then recorded the wrong place too**. The same line fired mid-drag:
+`#undock` anchors the frame under the pointer and then asks for NORMAL, so the answering `win-show`
+moved the window out from under the hand holding it. The box travels with the post that uses it now
+and is cleared behind it.
 
-**A MINIMIZED WINDOW THAT TOOK THE DESKTOP ROLE BECAME PERMANENTLY INVISIBLE.** `setRole` forced the
+**A minimized window that took the desktop role became permanently invisible.** `setRole` forced the
 state to NORMAL and posted only `win-role` — but the page writes `Win.state` only from a `win-show`,
 so the frame kept `hidden` set while the kernel believed the desktop was normal and at the bottom of
 the stack. And `setState` refuses a desktop, so there was no way back. It was the exact state that
 code's own comment claimed to be preventing.
 
-**ONE LONG FILENAME BLANKED THE WHOLE DESKTOP.** `src/abi.mjs` says in as many words that the
-publisher truncates — "a refusal would make a long filename unpublishable" — and `src/bin/desktop.mjs`
-did not: a 65-byte name, or 45 files in the directory, made `encodeWinItems` return null and EVERY row
-disappear, because the list is published whole. Worse, `rows` was replaced before the publish was
-attempted, so a refused publish left the kernel holding the old list while the process held the new
-one — and a `WEV_ITEM` index the kernel validated against the old list was looked up in the new array
-and would have launched the wrong row. Labels are truncated with an ellipsis, the list is capped and
-the cut is REPORTED, and the process's array is committed only once `win_items` has accepted it.
+**One long filename blanked the whole desktop.** `src/abi.mjs` says in as many words that the
+publisher truncates — "a refusal would make a long filename unpublishable" — and
+`src/bin/desktop.mjs` did not: a 65-byte name, or 45 files in the directory, made `encodeWinItems`
+return null and EVERY row disappear, because the list is published whole. Worse, `rows` was replaced
+before the publish was attempted, so a refused publish left the kernel holding the old list while
+the process held the new one — and a `WEV_ITEM` index the kernel validated against the old list was
+looked up in the new array and would have launched the wrong row. Labels are truncated with an
+ellipsis, the list is capped and the cut is REPORTED, and the process's array is committed only once
+`win_items` has accepted it.
 
-**And five more, every one a thing a reader could reach.** `Taskbar.dispose` removed its elements and
-left its watcher registered and its 40 px reserved, so a disposed shell kept rebuilding buttons in a
-detached band while every maximized window was laid out against a strip reserved for nothing — in the
-method whose docstring says it exists for that case. Giving the desktop role BACK buried the window
-and left it with an icon view and no keyboard, so the role is one-way now, which is `win_surface`'s
-own rule. The right snap edge armed over two pixels where the left and top arm over one, in a function
-whose comment says the figure "is not a tolerance to be widened". A taskbar group's key is the
-basename of ARGV[0] — a program's own string — and it was interpolated into a `querySelector`, so a
-quote in an argv threw a SyntaxError inside a click handler. And `onLaunch` was dead: read from the
-spec, stored, never called, and still described in the constructor's docstring as how a start-menu row
-runs a program.
+**And five more, every one a thing a reader could reach.** `Taskbar.dispose` removed its elements
+and left its watcher registered and its 40 px reserved, so a disposed shell kept rebuilding buttons
+in a detached band while every maximized window was laid out against a strip reserved for nothing —
+in the method whose docstring says it exists for that case. Giving the desktop role BACK buried the
+window and left it with an icon view and no keyboard, so the role is one-way now, which is
+`win_surface`'s own rule. The right snap edge armed over two pixels where the left and top arm over
+one, in a function whose comment says the figure "is not a tolerance to be widened". A taskbar
+group's key is the basename of ARGV[0] — a program's own string — and it was interpolated into a
+`querySelector`, so a quote in an argv threw a SyntaxError inside a click handler. And `onLaunch`
+was dead: read from the spec, stored, never called, and still described in the constructor's
+docstring as how a start-menu row runs a program.
 
 **Three of the eight became checks**, which is where a confirmed finding belongs:
 `bench/m14-shell/probe.mjs` drives the restore point through maximize-restore-move-minimize-restore,
-asserts the `win-show` a minimized window gets when it takes the role, and asserts the role is refused
-in reverse. **And one more thing the fixing found:** two of the eight were applied by a patch script
-whose `str.replace` matched nothing — a silent no-op — and the host probe caught it, with the new
-clause for the role fix failing with `<no post>` against a kernel that had never been changed. A patch
-that cannot fail is a patch nobody has checked.
+asserts the `win-show` a minimized window gets when it takes the role, and asserts the role is
+refused in reverse. **And one more thing the fixing found:** two of the eight were applied by a
+patch script whose `str.replace` matched nothing — a silent no-op — and the host probe caught it,
+with the new clause for the role fix failing with `<no post>` against a kernel that had never been
+changed. A patch that cannot fail is a patch nobody has checked.
 
 ### Three more the pictures asked for, after the critic
 
-**THE WINDOW MENU, which is a mouse action a frame did not have.** A right-click on a caption shows
-Restore / Minimize / Maximize / Close, and the rows are the same state asks the caption buttons make —
-deliberately nothing more, because a menu that could do MORE than the buttons would be a second
+**The window menu, which is a mouse action a frame did not have.** A right-click on a caption shows
+Restore / Minimize / Maximize / Close, and the rows are the same state asks the caption buttons make
+— deliberately nothing more, because a menu that could do MORE than the buttons would be a second
 authority on a window's state. A row that does not apply is drawn and DISABLED. The frame hands the
 gesture UP rather than drawing it: the shell owns every menu (**D39**), so `Win.onMenu` reaches
-`WinHost.useShell`'s shell or nothing happens — a page with frames and no taskbar gets no menu rather
-than a broken one.
+`WinHost.useShell`'s shell or nothing happens — a page with frames and no taskbar gets no menu
+rather than a broken one.
 
-**THE START MENU HAS TWO COLUMNS, which is one list rendered a fourth time.** Windows 7's right column
-is places, and the rows the desktop published for ITSELF are exactly that. `WITEM_*` being FLAGS
-rather than an enum is what makes it free: the same row is a desktop icon, a start-menu program, a
-jump-list command and now a place, so adding the rendering was adding a filter rather than editing
-anything.
+**The start menu has two columns, which is one list rendered a fourth time.** Windows 7's right
+column is places, and the rows the desktop published for ITSELF are exactly that. `WITEM_*` being
+FLAGS rather than an enum is what makes it free: the same row is a desktop icon, a start-menu
+program, a jump-list command and now a place, so adding the rendering was adding a filter rather
+than editing anything.
 
-**AND A SCREENSHOT CAUGHT THE MENU BEING UNREADABLE.** Its fill is translucent, so the desktop's own
-icon LABELS read straight through the rows — two legible texts on top of each other, which is neither.
-Windows 7's menu is blurred glass, and blurring is what makes a translucent panel legible at all:
-constraint 34's argument applied to a menu rather than to a frame. It is a filtered box the blur
-governor does not account, like the taskbar, and bounded the same way — at most one popup exists at a
-time.
+**And a screenshot caught the menu being unreadable.** Its fill is translucent, so the desktop's own
+icon LABELS read straight through the rows — two legible texts on top of each other, which is
+neither. Windows 7's menu is blurred glass, and blurring is what makes a translucent panel legible
+at all: constraint 34's argument applied to a menu rather than to a frame. It is a filtered box the
+blur governor does not account, like the taskbar, and bounded the same way — at most one popup
+exists at a time.
 
 ### What the runs themselves did, including the two that were not about M14
 
@@ -2049,40 +2066,41 @@ Two anomalies came up while verifying this milestone, and both are hazards this 
 names — recorded because a suite's own flakes are evidence about the suite. **The worker-startup
 stall hit twice, on two different checks:** `m7` FAILED at 78 s where it takes 18, with empty event
 evidence, and passes alone every time; and on a later run `m0` came out BROKEN in 0.65 s with
-`kernel worker: undefined`, which is constraint 207 in its own words on a page that predates the boot
-retry `www/pagekernel.mjs` added for exactly this. Neither is something M14 touched. **And one control
-run came out BROKEN on a dropped CDP socket** — "connection closed mid-frame", after five Chrome
-sessions had been started and killed back to back.
+`kernel worker: undefined`, which is constraint 207 in its own words on a page that predates the
+boot retry `www/pagekernel.mjs` added for exactly this. Neither is something M14 touched. **And one
+control run came out BROKEN on a dropped CDP socket** — "connection closed mid-frame", after five
+Chrome sessions had been started and killed back to back.
 
-**Neither was treated as a pass.** A flake that is explained is still a run that did not measure what
-it claimed, which is why both were re-run and why the figures above are from runs that measured.
+**Neither was treated as a pass.** A flake that is explained is still a run that did not measure
+what it claimed, which is why both were re-run and why the figures above are from runs that
+measured.
 
 ### What is not done
 
-**THE NEW SURFACES' CONTRAST IS STRUCTURAL, NOT SAMPLED.** M11 samples the caption's legibility out of
-real pixels at both ends of a seam. M14 added three more places where text sits over an unknown
+**The new surfaces' contrast is structural, NOT sampled.** M11 samples the caption's legibility out
+of real pixels at both ends of a seam. M14 added three more places where text sits over an unknown
 backdrop — a desktop icon's label over wallpaper, a taskbar button's label over glass, a popup row
-over a dark sheet — and each carries the same halo the caption does, but nothing measures the contrast
-ratio at those positions. The `PLAN.md` icons row asks for exactly that re-check.
+over a dark sheet — and each carries the same halo the caption does, but nothing measures the
+contrast ratio at those positions. The `PLAN.md` icons row asks for exactly that re-check.
 
-**THE SHELL'S OWN BLURRED AREA IS NOT GOVERNED.** The taskbar is one `aero-strip` and a popup is
-another, and M12's controller accounts neither: the governor sums WINDOW rings. At 1,264×40 CSS px the
-bar is about 202,000 device px at dpr 2 — a fifth of one window's ring — and a menu is at most one
-more. Both are bounded and constant, which is why this is recorded rather than guarded.
+**The shell's own blurred area is NOT governed.** The taskbar is one `aero-strip` and a popup is
+another, and M12's controller accounts neither: the governor sums WINDOW rings. At 1,264×40 CSS px
+the bar is about 202,000 device px at dpr 2 — a fifth of one window's ring — and a menu is at most
+one more. Both are bounded and constant, which is why this is recorded rather than guarded.
 
-**A TEXT WINDOW'S THUMBNAIL IS A READING, NOT A PICTURE.** A surfaced window's preview is its own
-canvas, drawn exactly. A text window is a DOM widget and there is no way to rasterise one from script,
-so its preview is the last nine lines of its screen drawn small. Windows 7 gets a real DWM thumbnail;
-this is the honest approximation and it is labelled as one in the code.
+**A text window's thumbnail is a reading, NOT a picture.** A surfaced window's preview is its own
+canvas, drawn exactly. A text window is a DOM widget and there is no way to rasterise one from
+script, so its preview is the last nine lines of its screen drawn small. Windows 7 gets a real DWM
+thumbnail; this is the honest approximation and it is labelled as one in the code.
 
-**NOTHING IS PERSISTED.** A dragged icon keeps its cell for as long as the view lives, pinned taskbar
-buttons do not exist, and the start menu has no recently-used list — all three need a place to write
-preferences. **THE DESKTOP IS NOT WATCHED.** There is no inotify in this ABI, so the desktop re-reads
-the filesystem when a reader asks and not when something changes underneath it. **MINIMIZE HAS NO
-ANIMATION AND PEEK HAS NO THUMBNAIL OF THE DESKTOP.** Both are opacity or transform animations on a
-window wrapper, which is exactly what severs the blur chain for everything inside it
-(`docs/designs/REVIEW-FINDINGS.md` §8). Peek is implemented as the strips and client areas going to
-zero opacity, which leaves the frame's outline and does not touch the chain.
+**Nothing is persisted.** A dragged icon keeps its cell for as long as the view lives, pinned
+taskbar buttons do not exist, and the start menu has no recently-used list — all three need a place
+to write preferences. **The desktop is NOT watched.** There is no inotify in this ABI, so the
+desktop re-reads the filesystem when a reader asks and not when something changes underneath it.
+**Minimize has no animation and Peek has no thumbnail of the desktop.** Both are opacity or
+transform animations on a window wrapper, which is exactly what severs the blur chain for everything
+inside it (`docs/designs/REVIEW-FINDINGS.md` §8). Peek is implemented as the strips and client areas
+going to zero opacity, which leaves the frame's outline and does not touch the chain.
 
 ---
 
@@ -2091,18 +2109,19 @@ zero opacity, which leaves the frame's outline and does not touch the chain.
 Two from `docs/research/09-hobbyist-os-actions.md`, both reversing or tightening what `PLAN.md` §5
 implies.
 
-**M8 gates M12, not the other way round.** The blur governor cannot account what it did not allocate.
-So the surface-ownership decision had to be made *before* the governor, because only server-allocated
-surfaces give **accounting and revocation**, which constraint 49's admission controller and
-constraint 17's cap both need. A transfer is also one-way and one-shot: the process loses the object,
-so there is **no front/back pair and no cheap flip**. Haiku's server allocates bitmap memory and maps
-it to the client; SerenityOS has the client allocate both stores and hand over an fd with a monotonic
-serial. The two mature systems chose opposite sides, and this project's terms favour
-server-allocated. Recorded as proposed **D17**, and settled by M8's measurement.
+**M8 gates M12, not the other way round.** The blur governor cannot account what it did not
+allocate. So the surface-ownership decision had to be made *before* the governor, because only
+server-allocated surfaces give **accounting and revocation**, which constraint 49's admission
+controller and constraint 17's cap both need. A transfer is also one-way and one-shot: the process
+loses the object, so there is **no front/back pair and no cheap flip**. Haiku's server allocates
+bitmap memory and maps it to the client; SerenityOS has the client allocate both stores and hand
+over an fd with a monotonic serial. The two mature systems chose opposite sides, and this project's
+terms favour server-allocated. Recorded as proposed **D17**, and settled by M8's measurement.
 
-**M7 was missing two things the window fd had to express**, both cheaper before M9 and M10 were built
-on top: the **destroy cascade**, since destroying a parent destroys its children so closing one fd
-must be reported as closing *several* (SerenityOS's `destroy_window` returns the list of ids); and
+**M7 was missing two things the window fd had to express**, both cheaper before M9 and M10 were
+built on top: the **destroy cascade**, since destroying a parent destroys its children so closing
+one fd must be reported as closing *several* (SerenityOS's `destroy_window` returns the list of
+ids); and
 **cross-process ownership**, because a picker broker must be able to parent its dialog onto the
 *requesting app's* window. Also: M9's `modal ∈ {none, window, app, system}` describes *scope*, where
 SerenityOS's `WindowMode` describes *behaviour*. Those are different axes and an owned window needs
@@ -2113,8 +2132,8 @@ both. All three landed — see M7 and M9.
 ## The window half (option A) — M7 to M14
 
 Full table with per-row proof and negative control in `PLAN.md` §5; the status table above is the
-state. The window ABI is `win_*` rather than a `/dev/wm` device file — a file write cannot transfer an
-`OffscreenCanvas`.
+state. The window ABI is `win_*` rather than a `/dev/wm` device file — a file write cannot transfer
+an `OffscreenCanvas`.
 
 Two traps recorded there and worth repeating:
 - **M11's glass check must sample across a high-contrast seam.** Over a flat backdrop
@@ -2169,13 +2188,13 @@ applied to an edge (**286**); the live desktop stopped 190 px short of the windo
 `#desktop { height: 560px }` is the PROOFS' geometry and load-bearing for them, so live mode is a
 flex column now (measured: 0 px of slack where there were 190); and **the icons did not snap to a
 grid**, where `#cellAt` is the declared inverse of `#boxFor`, the arrangement holds a CELL and not a
-pixel, and snapping is what MAKES STACKING REACHABLE — before it a dropped icon sat between cells
+pixel, and snapping is what makes stacking reachable — before it a dropped icon sat between cells
 and never exactly on one. Measured: a drag of (173, 61) from (54, 507) landed on cell
 (2, 4) = (180, 360), and held across a redraw (**284**).
 
 ### What the harness said about all this, including about itself
 
-**`bench/m7-win/drive.py --live` OPENED NO WINDOW.** The command `CLAUDE.md` advertised as "the
+**`bench/m7-win/drive.py --live` opened no window.** The command `CLAUDE.md` advertised as "the
 Windows 7 desktop, in a real Chrome, left open to type into" took `cdp.Browser()` at its default,
 which is headless — then span for 300 s waiting for a terminal state a live page never reaches. It
 also sent both server streams to DEVNULL, so a busy port arrived as a blank page with no message.
@@ -2184,65 +2203,67 @@ Every driver binds `serve.Server` in process on port 0 now and prints the URL. *
 **A `const` COST 420 SECONDS.** Renaming the drop target collided with a binding fifty lines above
 it, and `--only m14` reported it as BROKEN with `never became true within 420.0s` — correct and
 honest, and a four-hundred-fold waste, because the page threw before it rendered and a harness can
-only wait for a state that will never arrive. `scripts/check_pages.py` runs `node --check` over every
-page's inline module in about a second, and `--prove-failure` injects a redeclaration into every page
-and requires each to report it. **Constraint 288.**
+only wait for a state that will never arrive. `scripts/check_pages.py` runs `node --check` over
+every page's inline module in about a second, and `--prove-failure` injects a redeclaration into
+every page and requires each to report it. **Constraint 288.**
 
-**THE REGISTRY REFUSED THE FIRST DECLARATION OF THE NEW CONTROL**, which is the gate earning its
-keep. `--negative no-icon-grid` answered: *"m14 recorded 'and on the NEAREST cell to where it was let
-go' and it HELD under this control, so whatever turned the check red is not the thing this control is
-named for."* It holds for a reason worth keeping — a loose drop lands at EXACTLY the pointer's pixel,
-so a half-cell bound is satisfied by zero. Re-declared, the control scores **3 red and 54 intact**.
+**The registry refused the first declaration of the new control**, which is the gate earning its
+keep. `--negative no-icon-grid` answered: *"m14 recorded 'and on the NEAREST cell to where it was
+let go' and it HELD under this control, so whatever turned the check red is not the thing this
+control is named for."* It holds for a reason worth keeping — a loose drop lands at EXACTLY the
+pointer's pixel, so a half-cell bound is satisfied by zero. Re-declared, the control scores **3 red
+and 54 intact**.
 **And the clause it replaced was not about the grid at all**: "a drag moves an icon" asserted the
-icon arrived at exactly `+160,+90`, which is a statement about the POINTER and true of a view with no
-grid whatever. The delta is 173x61 against an 86x88 cell now, and the drop having been off-grid in
-the first place is asserted separately — because if `want` happened to be a cell corner, "it snapped"
-and "it did not move" are the same picture.
+icon arrived at exactly `+160,+90`, which is a statement about the POINTER and true of a view with
+no grid whatever. The delta is 173x61 against an 86x88 cell now, and the drop having been off-grid
+in the first place is asserted separately — because if `want` happened to be a cell corner, "it
+snapped" and "it did not move" are the same picture.
 
 ### Round two: "still, I'm unable to open anything"
 
 **This is the sentence that came back after all of round one was fixed**, and it was right. **The
-Chrome suite was green throughout** — 57 expectations over nine proofs, every gesture a real pointer.
-Not one of them asks whether the things on the desktop LAUNCH; they drive snap thresholds, grouping,
-modality and the blur governor on a page that stages its own fixtures. The question a reader asks
-first was not in the registry at all.
+Chrome suite was green throughout** — 57 expectations over nine proofs, every gesture a real
+pointer. Not one of them asks whether the things on the desktop LAUNCH; they drive snap thresholds,
+grouping, modality and the blur governor on a page that stages its own fixtures. The question a
+reader asks first was not in the registry at all.
 
-**So Firefox was driven, which this repository said was impossible.** `bench/m7-win/firefox.py` opens
-with "Mozilla removed CDP, so there is no driver", and `CLAUDE.md` made a second engine a condition
-of reporting a milestone done while offering only a screenshot to do it with. That is true of CDP and
-false of the browser: **Firefox 156 speaks WebDriver BiDi**, and `input.performActions` delivers
-events carrying `isTrusted === true`. `scripts/bidi.py` is the driver and its self-test is the
-evidence. The endpoint is `--remote-debugging-port`, the path is `/session` rather than `/`, and the
-handshake must carry no `Origin` header — three facts that each cost a confusing failure.
+**So Firefox was driven, which this repository said was impossible.** `bench/m7-win/firefox.py`
+opens with "Mozilla removed CDP, so there is no driver", and `CLAUDE.md` made a second engine a
+condition of reporting a milestone done while offering only a screenshot to do it with. That is true
+of CDP and false of the browser: **Firefox 156 speaks WebDriver BiDi**, and `input.performActions`
+delivers events carrying `isTrusted === true`. `scripts/bidi.py` is the driver and its self-test is
+the evidence. The endpoint is `--remote-debugging-port`, the path is `/session` rather than `/`, and
+the handshake must carry no `Origin` header — three facts that each cost a confusing failure.
 **Constraint 292.**
 
 Three defects fell out within minutes of having it:
 
-- **A WINDOW OPENED ON THE ICON COLUMN AND THE DESKTOP STOPPED WORKING.** `term` created its window
+- **A window opened on the icon column and the desktop stopped working.** `term` created its window
   with no x or y, which is 0,0, and the icons occupy x 8..94 — `elementFromPoint` on each icon's own
   click point reported **4 of 4 icons answering `window:Terminal`**. Open one thing and every
   subsequent double-click hits the window instead. That is the whole of "I'm unable to open
   anything", and a bounding-box overlap test would have been a guess where the hit test is the
   answer. `WIN_ORIGIN_X` is the one definition of a corner clear of the column. **Constraint 289.**
-- **TWENTY OF TWENTY-SIX START-MENU ROWS DID NOTHING, CORRECTLY.** Most of `/usr/bin` writes to
+- **Twenty of twenty-six start-menu rows did nothing, CORRECTLY.** Most of `/usr/bin` writes to
   stdout and owns no window, and the menu lists every program in the directory on purpose. The
   default is inverted now: a program not in `OPENS_OWN_WINDOW` runs inside a terminal, which is what
-  Windows 7 does with a console program. `term --run` writes the command to the PTY MASTER after the
+  Windows 7 does with a console program. `term --run` writes the command to the pty master after the
   first output — the input side, so the line discipline echoes it and the reader is left at a live
   prompt. **Constraint 290.**
-- **AND A SECOND WINDOW LANDED EXACTLY ON THE FIRST.** Programs name constants, so two `files`
+- **And a second window landed exactly on the first.** Programs name constants, so two `files`
   windows shared a pixel and the second was indistinguishable from a launch that never happened.
-  `WinMgr.#cascade` steps an exact corner collision down-right; a mere overlap is left alone, because
-  overlapping is what windows do. Measured after the fix: 160,48 / 184,72 / 208,96 / 232,120.
+  `WinMgr.#cascade` steps an exact corner collision down-right; a mere overlap is left alone,
+  because overlapping is what windows do. Measured after the fix: 160,48 / 184,72 / 208,96 /
+  232,120.
   **Constraint 291.**
 
-**The new gate.** `bench/m14-shell/firefox-drive.py` asks the reader's own question and nothing else:
-every icon opens a window, the icons are still reachable after a launch, a console row opens a
-terminal that RAN the command, and no two windows share a corner. `--prove-failure` parks a window on
-the icon column, and in that world the gate reports **every double-click opening nothing, four times
-over**, which is the reader's report reproduced on demand. Two of the eight host checks failed when
-first written, both because `setState` and `setRole` take a Window and not an id — so the harness
-caught its own author before it scored anything.
+**The new gate.** `bench/m14-shell/firefox-drive.py` asks the reader's own question and nothing
+else: every icon opens a window, the icons are still reachable after a launch, a console row opens a
+terminal that RAN the command, and no two windows share a corner. `--prove-failure` parks a window
+on the icon column, and in that world the gate reports **every double-click opening nothing, four
+times over**, which is the reader's report reproduced on demand. Two of the eight host checks failed
+when first written, both because `setState` and `setRole` take a Window and not an id — so the
+harness caught its own author before it scored anything.
 
 **What this cost, stated plainly.** Three rounds of "it works in Chrome" against a reader who could
 not open a folder. The lesson is not that Firefox differs — **it did not**: every one of these three
@@ -2252,17 +2273,17 @@ someone look.
 
 ### One thing found and NOT changed, with the reason
 
-**RESTORING A WINDOW THAT WAS SNAPPED BY A DRAG PUTS IT WHERE THE DRAG ENDED, NOT WHERE IT STARTED.**
-Measured: a window at `{x: 594, y: 40}` dragged to the left edge snaps to
-`{x: 0, y: 0, w: 660, h: 649}`, and a caption restore returns it to `{x: -9, y: 185}` — the box the
-drag left it in, nine pixels off the left edge, because `setState` takes the restore point on the way
-out of a floating state and by then the drag's own `pointerup` has already recorded the new box.
+**Restoring a window that was snapped by a drag puts it where the drag ended, NOT where it
+started.** Measured: a window at `{x: 594, y: 40}` dragged to the left edge snaps to `{x: 0, y: 0,
+w: 660, h: 649}`, and a caption restore returns it to `{x: -9, y: 185}` — the box the drag left it
+in, nine pixels off the left edge, because `setState` takes the restore point on the way out of a
+floating state and by then the drag's own `pointerup` has already recorded the new box.
 
-It is arguably right: dragging a window OUT of a snap in Windows 7 puts it under the cursor, and this
-is the same box. What Windows 7 does for a caption-button restore of a drag-snapped window is **not
-something this note can state** — nobody here has measured it — so it is recorded as an open question
-rather than fixed in either direction. It is also the machinery the critic's worst finding was about,
-so moving when the point is taken needs its own proof and its own control, not a nudge.
+It is arguably right: dragging a window OUT of a snap in Windows 7 puts it under the cursor, and
+this is the same box. What Windows 7 does for a caption-button restore of a drag-snapped window is
+**not something this note can state** — nobody here has measured it — so it is recorded as an open
+question rather than fixed in either direction. It is also the machinery the critic's worst finding
+was about, so moving when the point is taken needs its own proof and its own control, not a nudge.
 
 ---
 
@@ -2274,11 +2295,12 @@ hovering over an app on the task bar, I am unable to go scroll up to focus on a 
 None of the four is in `PLAN.md`; all four are what a working desktop makes askable.
 
 **Twelve programs**: `mkdir -p`, `rmdir`, `rm -rf`, `cp -r`, `mv`, `touch`, `pwd`, `stat`, `df`,
-`tail`, `sort`, `uniq`. Every one is a program over the path group `src/abi.mjs` has had since M3, so
+`tail`, `sort`, `uniq`. Every one is a program over the path group `src/abi.mjs` has had since M3,
+so
 **nothing below the ABI changed to add them** — what was missing was the programs and their rows in
 `USR_ENTRIES`. Two cannot do what their name promises and say so in their own files: `touch` cannot
-set a timestamp, because this ABI has no `utimes`, and `pwd` reads `/proc/<pid>/cwd` because there is
-no `getcwd` — which makes it a check on whether the cwd crossed `spawn` as well as a convenience.
+set a timestamp, because this ABI has no `utimes`, and `pwd` reads `/proc/<pid>/cwd` because there
+is no `getcwd` — which makes it a check on whether the cwd crossed `spawn` as well as a convenience.
 
 `bench/m14-shell/coreutils.py` runs **38 cases at a real prompt**, through a pty and a real shell,
 and every case carries its own negative half: `mkdir` is checked by `ls` seeing the directory AND by
@@ -2289,16 +2311,16 @@ prints the errno by name where the assertions wanted prose.
 ### "The file system view is not correct" — it was coloured stripes
 
 `src/bin/files.mjs` drew a 22 px rectangle per entry, coloured by format, with no name on it. That
-was not a styling choice: **the display list had no text op**, so a file manager could draw a row and
-not what the row WAS. A GUI whose windows cannot render a string cannot have a list in it, and a task
-manager was unwritable for the same reason — which is why one ask unblocked the other.
+was not a styling choice: **the display list had no text op**, so a file manager could draw a row
+and not what the row WAS. A GUI whose windows cannot render a string cannot have a list in it, and a
+task manager was unwritable for the same reason — which is why one ask unblocked the other.
 
 `DL_TEXT` plus `DL_TEXT_DATA` is the answer and it is additive: a header declares the run and
 continuation records carry its bytes, 24 per record, so the batch is still a whole number of
-fixed-size ops and the kernel still counts records without interpreting them. **Constraint 293.** The
-rejected candidates: a string table appended to the batch changes the call's payload shape, which the
-kernel counts in records; a kernel-side intern table is new calls, new state and a lifetime to get
-wrong.
+fixed-size ops and the kernel still counts records without interpreting them. **Constraint 293.**
+The rejected candidates: a string table appended to the batch changes the call's payload shape,
+which the kernel counts in records; a kernel-side intern table is new calls, new state and a
+lifetime to get wrong.
 
 **`CLAUDE.md` said "a display list has no text op" for four milestones, and the argument it was
 load-bearing in survives.** D39 says the shell is page-side because a process could not draw one; a
@@ -2314,10 +2336,10 @@ dash now, at one `lstat` per row, and the height is capped with the remainder st
 
 ### A task manager with no CPU column, and why that is the honest version
 
-Windows 7's has one. **This system has no scheduler**: a process is a Worker, the browser decides when
-it runs, and nothing here is told how long it ran for. A "% CPU" column would be a number invented in
-`src/bin/top.mjs`, and a plausible invented number is worse than an absent one — the same
-argument M11 used for drawing a caption button DISABLED rather than live.
+Windows 7's has one. **This system has no scheduler**: a process is a Worker, the browser decides
+when it runs, and nothing here is told how long it ran for. A "% CPU" column would be a number
+invented in `src/bin/top.mjs`, and a plausible invented number is worse than an absent one — the
+same argument M11 used for drawing a caption button DISABLED rather than live.
 
 So the columns are what the kernel measures, under names that say what they are. `Slot.serviceMs` is
 the time the KERNEL spent servicing a process's syscalls, attributed at the three dispatch sites;
@@ -2325,20 +2347,20 @@ the time the KERNEL spent servicing a process's syscalls, attributed at the thre
 through — so a new read-shaped call cannot forget to account itself, and a negative return is an
 errno rather than a count. All three are published in `/proc/<pid>/status`, and the window carries
 the caveat on its own face: "KRNLms is kernel time servicing syscalls, not CPU". **It is a userland
-client of `/proc` with no privilege** — the same files `ps` reads. A task manager needing a capability
-would be evidence the boundary leaks.
+client of `/proc` with no privilege** — the same files `ps` reads. A task manager needing a
+capability would be evidence the boundary leaks.
 
 ### The hover flyout was taking itself away mid-gesture
 
 There is nothing to scroll. The thumbnail panel sits `TASKBAR_H + 6` px above the bar, and
-`pointerleave` on the button closed it AT ONCE — so the pixels between the button and the panel are
+`pointerleave` on the button closed it at once — so the pixels between the button and the panel are
 over neither element, and the panel closed in that gap every time the pointer crossed it. The close
 is scheduled now and entering either half cancels it, which is what Windows 7 does with the same
 flyout. **Constraint 295.** `bench/m14-shell/firefox-hover.py` performs the crossing and then clicks
 a thumbnail; `--prove-failure` restores the instant close and reports the panel GONE after the
-crossing. **And the control had to be armed AFTER the spawn**: `Taskbar.sync` rebuilds the button band
-when a window appears, so the first version attached listeners to elements that no longer existed and
-broke nothing. The gate said so rather than passing.
+crossing. **And the control had to be armed AFTER the spawn**: `Taskbar.sync` rebuilds the button
+band when a window appears, so the first version attached listeners to elements that no longer
+existed and broke nothing. The gate said so rather than passing.
 
 ### One bug the M16 audit found in this milestone's own code
 
@@ -2349,35 +2371,35 @@ effect was periodic in y: bit 0x10 of the row's own centre, so clicking a row wo
 16-pixel bands and the rows between them were dead.
 
 **It shipped because the gate clicked no row.** `bench/m14-shell/top.py` asserted the table was
-drawn, that the rows were `/proc`'s, and that kernel time rose — and never pressed one. It clicks five
-rows now and asserts the selection followed, read out of the PIXELS the program drew rather than out
-of a state channel it does not have. Five heights and not one, because the failure was periodic: at
-the old code the y values 49, 85 and 121 pass and 67 and 103 do not, so a one-row check passed or
-failed by luck.
+drawn, that the rows were `/proc`'s, and that kernel time rose — and never pressed one. It clicks
+five rows now and asserts the selection followed, read out of the PIXELS the program drew rather
+than out of a state channel it does not have. Five heights and not one, because the failure was
+periodic: at the old code the y values 49, 85 and 121 pass and 67 and 103 do not, so a one-row check
+passed or failed by luck.
 
 **Two second copies retired.** `src/bin/files.mjs`'s row geometry was restated in `www/m10.html` and
 `bench/m10-data/shell.py`, and `CLAUDE.md` listed both with the consequence spelled out — "a drift
-there arrives as the WRONG FILE being dragged". This milestone moved the rows, which is that drift
+there arrives as the wrong file being dragged". This milestone moved the rows, which is that drift
 arriving, so both read `FILES_METRICS` now. The bench script's stated excuse was that it is outside
 the process and cannot import the module; that was true of the PROCESS and false of the page it
 drives.
 
 ### What is not done
 
-**THERE IS NO PER-PROCESS MEMORY FIGURE**, and the task manager has no column pretending otherwise.
+**There is no per-process memory figure**, and the task manager has no column pretending otherwise.
 `performance.measureUserAgentSpecificMemory` is per-AGENT, so it reports one number for every Worker
 together — attributed to whichever process asked, which is worse than nothing.
 
-**THE KERNEL'S REFUSAL OF A MALFORMED TEXT RUN IS WIRED BUT NOT DRIVEN.** `textOfOps` returning null
-for a lone header and for a truncated run is asserted in `src/abi.mjs`'s selfTest, and `win_draw` uses
-that same function to answer -EINVAL — so the DECISION is checked and the three lines of WIRING are
-not. Driving it needs a process that sends a deliberately malformed batch, and no program here has a
-reason to. The renderer's half IS measured: 66 text runs drawn with 0 unknown ops, read out of the
-canvas in Firefox.
+**The kernel's refusal of a malformed text run is wired but NOT driven.** `textOfOps` returning null
+for a lone header and for a truncated run is asserted in `src/abi.mjs`'s selfTest, and `win_draw`
+uses that same function to answer -EINVAL — so the DECISION is checked and the three lines of WIRING
+are not. Driving it needs a process that sends a deliberately malformed batch, and no program here
+has a reason to. The renderer's half IS measured: 66 text runs drawn with 0 unknown ops, read out of
+the canvas in Firefox.
 
-**THE COREUTILS ARE NOT POSIX-COMPLETE.** `cp` has no `-p`, `sort` has no `-k`, `rm` has no `-i`, and
-there is no `find`, `ln`, `cut`, `tr`, `tee`, `basename`, `dirname`, `date` or `env`. The twelve here
-are the ones a reader hit in the first minute; the gap is a list and not a design problem.
+**The coreutils are NOT POSIX-complete.** `cp` has no `-p`, `sort` has no `-k`, `rm` has no `-i`,
+and there is no `find`, `ln`, `cut`, `tr`, `tee`, `basename`, `dirname`, `date` or `env`. The twelve
+here are the ones a reader hit in the first minute; the gap is a list and not a design problem.
 
 ---
 
@@ -2390,12 +2412,12 @@ and the rule in the same change. The rule is the part that matters: a registrati
 not prevent the next recurrence.
 
 **Rule 16 reads this file's own status table.** `audit()` parses it through `milestones_in_text` — a
-parser and not a list, because a list beside the document is the second copy the rule exists to catch
-— and requires that every milestone in it either be claimed by a registered check's `milestone=` or
-carry a written reason in `MILESTONE_EXEMPT`. It is read the way `no_invert_reason` already is: **a
-silent exemption is how a milestone disarms the gate.** The rule holds in **both** directions — an
-exemption for a row this file does not carry, or for a milestone that now has a check, is also
-refused, so a reason cannot outlive the thing it excuses.
+parser and not a list, because a list beside the document is the second copy the rule exists to
+catch — and requires that every milestone in it either be claimed by a registered check's
+`milestone=` or carry a written reason in `MILESTONE_EXEMPT`. It is read the way `no_invert_reason`
+already is: **a silent exemption is how a milestone disarms the gate.** The rule holds in **both**
+directions — an exemption for a row this file does not carry, or for a milestone that now has a
+check, is also refused, so a reason cannot outlive the thing it excuses.
 
 **The control is a committed fixture, not a source edit.** `audit(checks, milestones)` takes both as
 **arguments**, and that is the whole design. `--negative milestone-unchecked` runs it over
@@ -2424,12 +2446,13 @@ renderers.
 
 ### What is not done
 
-**THE HOVER CONTROL IS APPLIED BY THE CHECK, NOT BY THE PAGE.** `www/m14.html` is M14's file and
+**The hover control is applied by the check, NOT by the page.** `www/m14.html` is M14's file and
 carries no `no_hover_grace` switch, so `check_m15` installs the instant-close listener through the
-page's own published `M14.shell` handle. It is re-runnable and it reports how many buttons it rewired,
-so a control that rewired nothing cannot read as a pass; what it is not is a switch the product owns.
+page's own published `M14.shell` handle. It is re-runnable and it reports how many buttons it
+rewired, so a control that rewired nothing cannot read as a pass; what it is not is a switch the
+product owns.
 
-**`check_m15` IS ONE OF THE SLOWEST CHECKS IN THE SUITE.** Thirteen groups of commands at a real
+**`check_m15` is one of the slowest checks in the suite.** Thirteen groups of commands at a real
 prompt, each waiting for the prompt to come back rather than for a timer. That is the price of
 asserting the thing M15 actually shipped; a faster version would be asserting something else.
 
@@ -2445,33 +2468,33 @@ five programs were written in parallel, so it is not comparable to the single-de
 
 ### The probe came first, and it answered three unretired assumptions
 
-`bench/m16-resize/probe.py`, before a line of the check was written. All three assumptions were about
-the harness rather than the product:
+`bench/m16-resize/probe.py`, before a line of the check was written. All three assumptions were
+about the harness rather than the product:
 
 | assumption | measured |
 | --- | --- |
-| a resize grip can be driven at all | **yes.** `Input.dispatchMouseEvent` reaches `#startResize`, the pointer capture on the grip did not refuse (both ratios), and the frame grew MID-GESTURE. Nothing in this project had ever driven a grip |
+| a resize grip can be driven at all | **yes.** `Input.dispatchMouseEvent` reaches `#startResize`, the pointer capture on the grip did not refuse (both ratios), and the frame grew mid-gesture. Nothing in this project had ever driven a grip |
 | the suite can be driven at a chosen device-pixel ratio | **yes**, through `Emulation.setDeviceMetricsOverride`, which survives the navigate. `devicePixelRatio` reads back as 1 and as 2, and a canvas's backing store and a frame's layout both follow |
 | CDP `mouseWheel` reaches a `wheel` listener on a canvas | **yes**, 3 of 3 delivered, `isTrusted` true. That is **M17's** first question answered for free |
 
 **And it re-derived the PRD's table at both ratios**, which that table was owed:
-`docs/PRD-SHELL.md` §1's figures were taken at dpr 1 on a dpr-2 machine. Measured over every surfaced
-window, the store a program asks for is **2.00× its client box in CSS px at dpr 2 and 1.00× at
-dpr 1** — so the pre-M16 surface was half the size it needed in each axis on a dpr-2 display and
+`docs/PRD-SHELL.md` §1's figures were taken at dpr 1 on a dpr-2 machine. Measured over every
+surfaced window, the store a program asks for is **2.00× its client box in CSS px at dpr 2 and 1.00×
+at dpr 1** — so the pre-M16 surface was half the size it needed in each axis on a dpr-2 display and
 exactly right on a dpr-1 one. A table taken at dpr 1 could not show this defect at all, which is the
 same shape as constraint 264's two previous instances.
 
-**The probe's first run reported the grip as NOT DRIVABLE, and it was wrong — about its own staging.**
-The terminal's window was sitting over the file manager's bottom-right corner, so the press landed on
-another frame. `document.elementFromPoint` at the grip's own centre is part of the probe now and the
-subject is raised first. A grip under another window is a grip a hand cannot use either, which is why
-that reading is kept rather than worked around.
+**The probe's first run reported the grip as NOT drivable, and it was wrong — about its own
+staging.** The terminal's window was sitting over the file manager's bottom-right corner, so the
+press landed on another frame. `document.elementFromPoint` at the grip's own centre is part of the
+probe now and the subject is raised first. A grip under another window is a grip a hand cannot use
+either, which is why that reading is kept rather than worked around.
 
 ### Seven proofs, at four frame sizes, at two ratios
 
 `www/m16.html` is the desktop at its bare URL and the harness at `?proofs=1` (283). Nineteen real
-gestures per load, and the check loads it **once per device-pixel ratio** — no registered size clause
-in this project had ever run at more than one.
+gestures per load, and the check loads it **once per device-pixel ratio** — no registered size
+clause in this project had ever run at more than one.
 
 | | proof | what it asserts |
 | --- | --- | --- |
@@ -2483,50 +2506,50 @@ in this project had ever run at more than one.
 | 6 | the browser's menu | a real right-click inside a surface is `defaultPrevented` and counted by the host; one on the bare page is NOT, which is what makes the first clause about this listener |
 | 7 | the selection | a press selects the row a reader pointed at, at five heights and five rows, read out of the band the program DREW and the pixel under it |
 
-**The three bugs are three clauses, and merging any two would hide one.** Equal geometry over a frozen
-backing store is caught only by the row-count clause. Equal geometry at the wrong ratio is caught only
-by the device-pixel clause. A canvas that is not its client area is the renderer's half, caught only
-by the extent clause.
+**The three bugs are three clauses, and merging any two would hide one.** Equal geometry over a
+frozen backing store is caught only by the row-count clause. Equal geometry at the wrong ratio is
+caught only by the device-pixel clause. A canvas that is not its client area is the renderer's half,
+caught only by the extent clause.
 
 | control | red | intact | what it is about |
 | --- | --- | --- | --- |
 | `no-surface-fill` | 6 | 36 | the canvas loses its own CSS box, at both ratios. The unit, the row count, the pixel extent, `/proc`, the menu and the selection all hold — the surface still follows the frame, and what goes is the box it is presented in |
 | `frozen-surface` | 10 | 32 | `files` and `imgview` ignore `WEV_CLIENT` through their own `--no-resurface` flag: the pre-M16 programs exactly. The extent holds, because the fill is the renderer's |
-| `css-px-surface` | 2 | 40 | THE UNIT ERROR: one clause red at dpr 2 and the whole page green at dpr 1 |
+| `css-px-surface` | 2 | 40 | the unit error: one clause red at dpr 2 and the whole page green at dpr 1 |
 | `ev-b-pointer` | 3 | 39 | `top` reads the pointer's Y as a flag word again. At dpr 2 four of the five presses have bit 4 clear and are dropped; at dpr 1 two of five are |
 
 ### Two controls could not break the thing they were named for, and both were found by running them
 
-**`no-surface-fill` HELD the clause it is about.** A canvas is a REPLACED element: with no CSS box of
-its own it takes the container's cross size and its own aspect ratio gives the width — so when the
-backing store IS the client box, those two agree and a canvas with no `width` lands exactly on the
-client box anyway. The page stages `paint -w 900 -h 120` now, whose store is both the wrong SHAPE
-(7.5 against a client area's ~1.9) and wider than its client area, and the control moves 1 of 4
-windows by **1,142 CSS px** with `scrollWidth` 1,530 against a `clientWidth` of 388. Without that
+**`no-surface-fill` HELD the clause it is about.** A canvas is a REPLACED element: with no CSS box
+of its own it takes the container's cross size and its own aspect ratio gives the width — so when
+the backing store IS the client box, those two agree and a canvas with no `width` lands exactly on
+the client box anyway. The page stages `paint -w 900 -h 120` now, whose store is both the wrong
+SHAPE (7.5 against a client area's ~1.9) and wider than its client area, and the control moves 1 of
+4 windows by **1,142 CSS px** with `scrollWidth` 1,530 against a `clientWidth` of 388. Without that
 fixture window this control verified nothing, and `--prove-failure` could not have said so.
 
 **The selection proof's five heights were one case run five times.** A row's surface y is
 `rowMid(i) * scale` and does not depend on the window's height at all, so the first version pressed
-row 3 at surface y 206 five times over. The ROW INDEX is what sweeps the bit the old code read: at
+row 3 at surface y 206 five times over. The row index is what sweeps the bit the old code read: at
 dpr 2 the five presses land on 98, 134, 170, 206 and 242, four with bit 4 clear and one with it set,
 and a clause asserts that the sweep contains both — five presses whose y all had the bit SET would
 have passed against the program that was fixed.
 
 ### What is not done
 
-**`report-on-release` IS NOT REGISTERED.** `PLAN.md` §2 names it as M16's fourth control — the
+**`report-on-release` is NOT registered.** `PLAN.md` §2 names it as M16's fourth control — the
 release-only `win-geom` restored, so the mid-drag clause fails alone — and `src/wm/winhost.mjs`'s
-`setHostControls` has no switch for it. The mid-drag clause is asserted and passes; what is missing is
-the world where it fails, so **proof 5 rests on inversion alone** and that is weaker than every other
-clause here.
+`setHostControls` has no switch for it. The mid-drag clause is asserted and passes; what is missing
+is the world where it fails, so **proof 5 rests on inversion alone** and that is weaker than every
+other clause here.
 
-**THE dpr AXIS IS EMULATED, NOT LAUNCHED.** `--force-device-scale-factor` is a browser launch flag
+**The dpr axis is emulated, NOT launched.** `--force-device-scale-factor` is a browser launch flag
 and would mean a second Chrome per ratio. `Emulation.setDeviceMetricsOverride` is in-process and is
-READ BACK: the first clause of each pass asserts the page rendered at the ratio the pass asked for, so
-an override that silently failed cannot report a dpr-2 figure under a dpr-2 label (264). The ratio is
-handed back to `VIEWPORT_SCALE` in a `finally`, because the page session is shared.
+read back: the first clause of each pass asserts the page rendered at the ratio the pass asked for,
+so an override that silently failed cannot report a dpr-2 figure under a dpr-2 label (264). The
+ratio is handed back to `VIEWPORT_SCALE` in a `finally`, because the page session is shared.
 
-**`www/m10.html` AND `bench/m10-data/shell.py` MAY NOW READ THE WRONG PIXEL.** Both compute
+**`www/m10.html` AND `bench/m10-data/shell.py` MAY now read the wrong pixel.** Both compute
 `imgview`'s drawn scale as `floor(canvas.width / 16)` and use that x origin on BOTH axes, which is
 correct only while the surface is square — exactly what this row ends. The fix is to import the
 `drawnBox` `src/bin/imgview.mjs` now exports; it is owed rather than done, and `check_m10` is where
@@ -2536,10 +2559,10 @@ it will show.
 
 ## M17 — the wheel, the clip, and a list that scrolls · done
 
-A surfaced window receives `WEV_WHEEL`, a display list can bound what a row may paint with `DL_CLIP`,
-and `files` and `top` scroll instead of capping — so **constraint 294 is amended in the same
-change**, which is the deliverable this row owed beyond code. The wall-clock figure is not recorded:
-this row was written as ten parallel slices in one session.
+A surfaced window receives `WEV_WHEEL`, a display list can bound what a row may paint with
+`DL_CLIP`, and `files` and `top` scroll instead of capping — so **constraint 294 is amended in the
+same change**, which is the deliverable this row owed beyond code. The wall-clock figure is not
+recorded: this row was written as ten parallel slices in one session.
 
 ### The probe came first again, and it moved two numbers out of reach of a guess
 
@@ -2579,15 +2602,15 @@ pixel from one that broke the clamp.
 
 **The header clause is two readings and not one.** `want` is the batch's own `DL_CLEAR` colour and
 `wouldBe` is what the overhanging fill asked for; they MUST differ, or a row painted in the paper
-colour satisfies the clause. Every coordinate and every colour comes out of the batch — a sample point
-modelled from `FILES_METRICS` would be the page re-deriving the program's layout.
+colour satisfies the clause. Every coordinate and every colour comes out of the batch — a sample
+point modelled from `FILES_METRICS` would be the page re-deriving the program's layout.
 
 **`node bench/m17-wheel/probe.mjs` is 57 clauses in seconds, and six are about one line.** The
-question "does a clip left set by batch N make batch N+1 draw nothing?" is a window gone blank on its
-next repaint with no error anywhere. The answer is that `replay` resets the clip at the top of every
-batch, and the probe is what proves the reset exists: batch two repaints what batch one clipped away,
-the pixel is the colour batch two asked for, with the reset removed batch two draws NOTHING there,
-and exactly one baseline `save()` is outstanding between batches.
+question "does a clip left set by batch N make batch N+1 draw nothing?" is a window gone blank on
+its next repaint with no error anywhere. The answer is that `replay` resets the clip at the top of
+every batch, and the probe is what proves the reset exists: batch two repaints what batch one
+clipped away, the pixel is the colour batch two asked for, with the reset removed batch two draws
+NOTHING there, and exactly one baseline `save()` is outstanding between batches.
 
 | control | world | state |
 | --- | --- | --- |
@@ -2596,41 +2619,43 @@ and exactly one baseline `save()` is outstanding between batches.
 | `no-wheel-coalesce` | append a notch instead of summing it into the tail. MEASURED: `queued` 3 → 303, `coalesced` 0, `dropped` 47, `pending` 256 | wired, **6 red / 29 intact**. The page ASKS and then measures whether the world it asked for arrived, so an unarmed kernel refuses rather than reporting green proofs over itself |
 | `unclamped-scroll` | accept an offset past the END of the list, through `files`' own declared flag. The TOP clamp stays | wired, **3 red / 32 intact**. It arrives on ARGV and not in a boot cfg, because the clamp is the PROGRAM's |
 
-**Both worlds were declared-and-unbuilt first, and the page said so rather than running green.** Each
-control reported UNMEASURABLE with the address of what it would take. Both are closed now, and the
-page's own measurement of whether it got the world it asked for is still armed: an unarmed kernel or
-an ignored flag throws with an address instead of reporting the shipped code as evidence for itself.
+**Both worlds were declared-and-unbuilt first, and the page said so rather than running green.**
+Each control reported UNMEASURABLE with the address of what it would take. Both are closed now, and
+the page's own measurement of whether it got the world it asked for is still armed: an unarmed
+kernel or an ignored flag throws with an address instead of reporting the shipped code as evidence
+for itself.
 
 **Two predictions in the plan were wrong, and the measurement corrects them.** The full-delta clause
-does not fail under `no-wheel-coalesce` and cannot: `account.dyTotal` is summed inside `scrollBy`, so
-it totals the deltas the program RECEIVED and survives any number of records the kernel discarded.
-Dropping is caught by `every notch reached the program`, which compares against what the PAGE sent.
-And removing BOTH clamp edges costs a clause the control is not about: the magnitude clause is
-established by scrolling back to the top, and a list with no top cannot get there. `Expect(failed=..)`
-refused the wider world — the registry caught it, not a reading of the diff.
+does not fail under `no-wheel-coalesce` and cannot: `account.dyTotal` is summed inside `scrollBy`,
+so it totals the deltas the program RECEIVED and survives any number of records the kernel
+discarded. Dropping is caught by `every notch reached the program`, which compares against what the
+PAGE sent. And removing BOTH clamp edges costs a clause the control is not about: the magnitude
+clause is established by scrolling back to the top, and a list with no top cannot get there.
+`Expect(failed=..)` refused the wider world — the registry caught it, not a reading of the diff.
 
-**The forged-event guard landed here.** `WinMgr.feed` refuses `WEV_STATE`, `WEV_ITEM` and `WEV_CLIENT`
-from the page's input port and counts `forgedKernelEvents`: those are facts the kernel establishes,
-and a page-posted `WEV_CLIENT` would tell a program its content box is a size it is not. **`WEV_WHEEL`
-is deliberately NOT on that list** — a wheel is a browser event and the page is its only honest
-source. What the kernel owns there is `WWHEEL_COALESCED`, which `feed` MASKS off any wheel it accepts;
-a page that could set it would tell a program twenty notches arrived as one.
+**The forged-event guard landed here.** `WinMgr.feed` refuses `WEV_STATE`, `WEV_ITEM` and
+`WEV_CLIENT` from the page's input port and counts `forgedKernelEvents`: those are facts the kernel
+establishes, and a page-posted `WEV_CLIENT` would tell a program its content box is a size it is
+not. **`WEV_WHEEL` is deliberately NOT on that list** — a wheel is a browser event and the page is
+its only honest source. What the kernel owns there is `WWHEEL_COALESCED`, which `feed` MASKS off any
+wheel it accepts; a page that could set it would tell a program twenty notches arrived as one.
 
 ### What is not done
 
-**M17 SHIPS NO `controls.py` BESIDE ITS PROBE.** The probe names stable clause addresses for one, and
-the mutation it would score is already measured: subject `src/wm/surface.mjs`, needle the
+**M17 ships no `controls.py` beside its probe.** The probe names stable clause addresses for one,
+and the mutation it would score is already measured: subject `src/wm/surface.mjs`, needle the
 `this.#resetClip()` call immediately after `this.batches += 1` in `replay` — not the second
 occurrence, inside the `DLC_RESET` branch — moving the six clip-reset clauses and nothing else.
 
-**IT RUNS AT ONE RATIO, WHERE M16 RAN AT TWO.** `check_m17` asserts the ratio it rendered at as a
-clause of its own, because `raw-wheel` drops a scale factor and is arithmetically NOTHING at dpr 1, so
-a run whose viewport silently came up at ratio 1 would report that control as moving no clause. The
-clause closes the silent case; what is not done is the second pass.
+**It runs at one ratio, where M16 ran at two.** `check_m17` asserts the ratio it rendered at as a
+clause of its own, because `raw-wheel` drops a scale factor and is arithmetically NOTHING at dpr 1,
+so a run whose viewport silently came up at ratio 1 would report that control as moving no clause.
+The clause closes the silent case; what is not done is the second pass.
 
-**NO SCROLLBAR, AND THAT IS CONSTRAINT 294's SURVIVING HALF.** A thumb is dragged, and
-press-then-move in a `files` row already begins a data-object drag whose session belongs to the kernel
-(243). A wheel is aimed and carries no session, which is why it is the gesture that landed first.
+**No scrollbar, and that is constraint 294's surviving half.** A thumb is dragged, and
+press-then-move in a `files` row already begins a data-object drag whose session belongs to the
+kernel (243). A wheel is aimed and carries no session, which is why it is the gesture that landed
+first.
 
 ---
 
@@ -2643,24 +2668,25 @@ up to date with the latest features. instead of having to load specific mileston
 
 **What it closed.** `www/index.html` was a 132-line capability preflight and `www/m14.html` was the
 desktop, so the obvious URL was not the product — which inverts constraint 283 at the top level of
-the project. The deeper defect was underneath it: `bootHost()` and `live()` in `www/m14.html` were the
-definition of staging a desktop, and every other page carried its own copy. "Up to date with the
-latest features" was therefore a promise kept by hand, and the failure mode of a hand-kept promise is
-silent: a program that landed in one page's copy was simply absent from the rest, and nothing said so.
+the project. The deeper defect was underneath it: `bootHost()` and `live()` in `www/m14.html` were
+the definition of staging a desktop, and every other page carried its own copy. "Up to date with the
+latest features" was therefore a promise kept by hand, and the failure mode of a hand-kept promise
+is silent: a program that landed in one page's copy was simply absent from the rest, and nothing
+said so.
 
 `www/shell.mjs` is the one definition now, page-side beside `www/pagekernel.mjs`: `PROGRAMS` and
 `DESKTOP_HELP` as frozen data a milestone adds a row or a line to, `stageDesktop` as the order a
 desktop is assembled in, and `requireIsolation`/`isolationFailure` as the abort gate the proof pages
 still paste by hand. It re-exports `gestureAsker`, `spawnProgram`, `until` and `sleep` from
-`pagekernel.mjs` rather than redefining them — a second `gestureAsker` is a second banner and a second
-handshake for `scripts/check.py` to agree with by hand. It also enforces one ordering rule no copy
-could: `term` spawns `sh` by syscall, so a program declaring `spawnsChildren` MUST be last in
+`pagekernel.mjs` rather than redefining them — a second `gestureAsker` is a second banner and a
+second handshake for `scripts/check.py` to agree with by hand. It also enforces one ordering rule no
+copy could: `term` spawns `sh` by syscall, so a program declaring `spawnsChildren` MUST be last in
 `programs`.
 
-`www/index.html` is the preflight AND the desktop. Not a redirect to `m14.html`: a redirect leaves two
-pages claiming to be the product, and the preflight's refusal path has to stay reachable at the
-obvious URL. It publishes `globalThis.INDEX` from a classic pre-module script, so a module parse error
-still publishes a state a driver can read.
+`www/index.html` is the preflight AND the desktop. Not a redirect to `m14.html`: a redirect leaves
+two pages claiming to be the product, and the preflight's refusal path has to stay reachable at the
+obvious URL. It publishes `globalThis.INDEX` from a classic pre-module script, so a module parse
+error still publishes a state a driver can read.
 
 **The proof** is `--only landing`, on `/www/index.html` with **no query string**.
 **Three of the clauses are DERIVED, which is what makes "always up to date" structural rather than
@@ -2675,39 +2701,40 @@ remembered** — each reads a set out of the thing that moves when a feature lan
 A fourth clicks each launchable row for real and asserts a window of its own came up. Two more are
 constraint 283 from the product side: the page asked for no gesture, and **no query parameter can
 select a mode** — asserted as the ABSENCE of `URLSearchParams`, `location.search` and `searchParams`
-from every `<script>` in `www/index.html`. Every proof page carries one; the product must carry none,
-so adding a query-string read here turns that clause red by design. **Changing the SHAPE of any
-derivation point needs the parser repointed; changing its CONTENTS needs nothing.**
+from every `<script>` in `www/index.html`. Every proof page carries one; the product must carry
+none, so adding a query-string read here turns that clause red by design. **Changing the SHAPE of
+any derivation point needs the parser repointed; changing its CONTENTS needs nothing.**
 
 **The negative control.** `--negative launcher-stale` — re-runnable, and it edits no source file. It
 copies the repository to a tmpdir (`repo_fixture`, new here) and adds `top` to `HIDDEN_FROM_MENU`
 in the SERVED copy of `src/bin/desktop.mjs`, so a program that is in `/usr/bin` and in
 `OPENS_OWN_WINDOW` has no row in the start menu. It takes a served-bytes fixture rather than a query
-parameter because the product reads no control parameter, and giving it one would be giving it a proof
-mode. Measured: 3 red and 14 intact, the three being the derived clauses. **A check carrying a
+parameter because the product reads no control parameter, and giving it one would be giving it a
+proof mode. Measured: 3 red and 14 intact, the three being the derived clauses. **A check carrying a
 hand-written program list comes out GREEN under this control**, because the list and the menu are
-wrong together. Its needle is the verbatim `new Set([NAME]);` and the fixture requires EXACTLY ONE
-occurrence and refuses the run otherwise — so an edit that reflows that line breaks the control loudly
-rather than silently.
+wrong together. Its needle is the verbatim `new Set([NAME]);` and the fixture requires exactly one
+occurrence and refuses the run otherwise — so an edit that reflows that line breaks the control
+loudly rather than silently.
 
 **Firefox, with real trusted input.** `bench/shell-landing/firefox-landing.py` is
-`bench/m14-shell/firefox-drive.py` pointed at the landing page. It exists because `www/index.html` is
-now the ONE url a reader opens, which makes it the worst place in the repository for the Chrome-only
-defect to happen a fifth time. Reported: exit 0, `taskbar=True orb=True` with the icons it found, each
-double-clicked taking the window count 1 → 2 → 3 → 4 → 5, every icon's own click point hit-tested as
-still reachable after each launch, and a start-menu row launching a console program in a terminal.
-Nothing in it reads a page global and nothing in it names a program: the icons are enumerated from the
-DOM and the console row is the first one `src/bin/desktop.mjs` suffixed `"(in a terminal)"`, so a
-program a later milestone publishes is covered the day it lands. `--prove-failure` parks a window on
-the icon column: the `reachable` clause fires four times while `desktop` stays green.
+`bench/m14-shell/firefox-drive.py` pointed at the landing page. It exists because `www/index.html`
+is now the ONE url a reader opens, which makes it the worst place in the repository for the
+Chrome-only defect to happen a fifth time. Reported: exit 0, `taskbar=True orb=True` with the icons
+it found, each double-clicked taking the window count 1 → 2 → 3 → 4 → 5, every icon's own click
+point hit-tested as still reachable after each launch, and a start-menu row launching a console
+program in a terminal. Nothing in it reads a page global and nothing in it names a program: the
+icons are enumerated from the DOM and the console row is the first one `src/bin/desktop.mjs`
+suffixed `"(in a terminal)"`, so a program a later milestone publishes is covered the day it lands.
+`--prove-failure` parks a window on the icon column: the `reachable` clause fires four times while
+`desktop` stays green.
 
 ### What is not done
 
-**THE OTHER PROOF PAGES STILL PASTE THE ISOLATION GATE.** The one definition now exists, so each
+**The other proof pages still paste the isolation gate.** The one definition now exists, so each
 remaining copy is a deletion rather than a design question — but they are proof pages and this round
 did not touch them. See `CLAUDE.md` §Single sources of truth for the live metric.
 
-**M17'S FIREFOX DEBT IS NOT PAID BY THIS ROW.** `firefox-landing.py` drives the landing page, which
+**M17's firefox debt is NOT paid by this row.** `firefox-landing.py` drives the landing page, which
 stages no `files` wheel proof.
 
 ---
@@ -2742,7 +2769,8 @@ is a located one rather than a mystery.
 
 **Enter, Tab and Backspace stay BYTES** (299). `bytesForKey` already spells them 10, 9 and 127, so
 every program that reads them reads bytes and a keysym row for any one would take the key away from
-all of them. The spaces are disjoint and exhaustive, asserted both ways in `selfTest`. It is also why
+all of them. The spaces are disjoint and exhaustive, asserted both ways in `selfTest`. It is also
+why
 **Enter cannot be the clause that proves the keysym path**: Enter reaches a process on a tree where
 the table does not exist.
 
@@ -2750,16 +2778,16 @@ the table does not exist.
 
 | | proof | what it asserts |
 | --- | --- | --- |
-| 1 | the activation verb | a fixture tree built by ordinary programs, listed without scrolling. A single click SELECTS and opens nothing — and its pair, that the click LANDED on the row it hit, because "it opened nothing" alone is satisfied by a window receiving no input. A double-click on a directory row re-lists the SAME window, the title names the child, and the cursor and selection reset. A double-click on a file row puts a new pid in `/proc` running the program the association names, ON THAT FILE — the program and the operand are separate greps, since a grep for `editor` alone passes for the right program opened on the wrong file |
+| 1 | the activation verb | a fixture tree built by ordinary programs, listed without scrolling. A single click SELECTS and opens nothing — and its pair, that the click LANDED on the row it hit, because "it opened nothing" alone is satisfied by a window receiving no input. A double-click on a directory row re-lists the SAME window, the title names the child, and the cursor and selection reset. A double-click on a file row puts a new pid in `/proc` running the program the association names, on that file — the program and the operand are separate greps, since a grep for `editor` alone passes for the right program opened on the wrong file |
 | 2 | the cursor | the keyboard is aimed at the list; a header click clears the selection WITHOUT moving the cursor; a driven Down arrow moves the cursor and selects and scrolls nothing; Enter then spawns a pid whose cmdline names the ARROW's row and NOT the pointer's. Every key `isTrusted`, and exactly two reached the process as keysyms |
-| 3 | Back, over two different mechanisms | Alt+Left is a KEYSYM with `WMOD_ALT` riding the record; Backspace is a BYTE, because Windows 7 binds Backspace to Back and has no Up button. Both return the window to the parent, a third Back at the bottom is REFUSED BY NAME and counted, and the program's `backs`/`relists`/`history`/`activations` are asserted as arithmetic rather than as "it refused" |
+| 3 | Back, over two different mechanisms | Alt+Left is a KEYSYM with `WMOD_ALT` riding the record; Backspace is a BYTE, because Windows 7 binds Backspace to Back and has no Up button. Both return the window to the parent, a third Back at the bottom is refused by name and counted, and the program's `backs`/`relists`/`history`/`activations` are asserted as arithmetic rather than as "it refused" |
 
-### Three controls, all three SERVED BYTES
+### Three controls, all three served bytes
 
 | `--negative` | world | scores |
 | --- | --- | --- |
 | `one-click-opens` | `clickBits` pinned at a count of 2, so every DOWN record carries `WPTR_CLICK2` and a single click activates. Measured `dblclicks: 9, activations: 8` | **8 red / 30 intact**. The plan names ONE of the eight, `and it opened nothing`, and its PAIR holds |
-| `no-handler-table` | `OPENS_FILES` emptied, so no extension has a program and `files` refuses BY THE ROW'S OWN NAME | **9 red / 29 intact** |
+| `no-handler-table` | `OPENS_FILES` emptied, so no extension has a program and `files` refuses by the row's own name | **9 red / 29 intact** |
 | `keysym-as-byte` | the host's one call into `#keys` packs the keysym into the BYTE field | **8 red / 30 intact**. The half that must HOLD is every BYTE key — Enter, Backspace, the named refusal, the click counts |
 
 **None of the three is a query parameter, and the page has a clause saying so.** Each world lives in
@@ -2773,16 +2801,16 @@ the clause went red rather than passing on a gesture nobody made. And `scripts/c
 
 ### What is not done
 
-**THREE OF PROOF 3'S GREEN CLAUSES ARE VACUOUS IN THIS WORLD**, and that is worth knowing before the
+**Three of proof 3's green clauses are vacuous in this world**, and that is worth knowing before the
 listener moves: with no double-click reaching the program, the clauses that assert a state the
 activation was supposed to have changed are asserting an unchanged state.
 
-**TWO LANDED COMMENTS OVERSTATE WHO EATS AN ARROW.** `src/abi.mjs`'s keysym block and the host's
+**Two landed comments overstate who eats an arrow.** `src/abi.mjs`'s keysym block and the host's
 listener both claim more than the code does.
 
-**IT RUNS AT ONE RATIO**, `VIEWPORT_SCALE` 2.0, with the ratio asserted as a clause of its own.
+**It runs at one ratio**, `VIEWPORT_SCALE` 2.0, with the ratio asserted as a clause of its own.
 
-**NO `controls.py` AND NO `probe.mjs` BESIDE THIS ROW'S BENCH.** `bench/m18-keys/` carries the
+**No `controls.py` and no `probe.mjs` beside this row's BENCH.** `bench/m18-keys/` carries the
 measurement and the Firefox gate and no host-level mutation scoring.
 
 ---
@@ -2795,8 +2823,8 @@ a Firefox gate with real trusted input and a `--prove-failure` half.
 ### The measurement came first, and this time it changed the design
 
 `bench/m19-advance/probe.py` replays a real `DL_TEXT` op through `src/wm/surface.mjs`'s OWN Surface
-and measures in the context the renderer left, so the font string is nowhere in the measurement path.
-Two engines × three ratios × 17 sizes:
+and measures in the context the renderer left, so the font string is nowhere in the measurement
+path. Two engines × three ratios × 17 sizes:
 
 | | result |
 | --- | --- |
@@ -2808,26 +2836,27 @@ Two engines × three ratios × 17 sizes:
 | `kerning-proportional` | **RED, and that is the finding** — worst **13.2147 px**, signed range **−13.2147 .. +0.0000** |
 | `scaled-table` | unscored — scaling one row by size errs **1.6768 px**, which is why the table is per-size |
 
-**The verdict split by family and the error has one sign**, so a monospaced column can be fitted from
-a published table and a proportional one cannot — and because the error is single-signed, a sum over
-the table is an UPPER BOUND rather than an estimate. Constraints 302, 303. **The table is
-engine-shaped, not ratio-shaped**, which is the opposite of what this project's previous four
-ratio bills would predict: it is indexed in SURFACE px, the unit `DL_TEXT`'s `a2` carries and the
-space `measureText` runs in.
+**The verdict split by family and the error has one sign**, so a monospaced column can be fitted
+from a published table and a proportional one cannot — and because the error is single-signed, a sum
+over the table is an upper bound rather than an estimate. Constraints 302, 303. **The table is
+engine-shaped, not ratio-shaped**, which is the opposite of what this project's previous four ratio
+bills would predict: it is indexed in SURFACE px, the unit `DL_TEXT`'s `a2` carries and the space
+`measureText` runs in.
 
-**A size set derived in Python is not the set JavaScript draws at** (303): `Math.round` is half-UP and
-Python's `round` is half-to-EVEN, so 11 CSS px at dpr 1.5 is JS 17 and Python 16. A set derived with
-the wrong rounding publishes a row nothing draws at and omits one two programs do, with no error
-anywhere, because an undeclared size falls back by design.
+**A size set derived in Python is not the set JavaScript draws at** (303): `Math.round` is half-UP
+and Python's `round` is half-to-EVEN, so 11 CSS px at dpr 1.5 is JS 17 and Python 16. A set derived
+with the wrong rounding publishes a row nothing draws at and omits one two programs do, with no
+error anywhere, because an undeclared size falls back by design.
 
 ### Constraint 223 is reversed on a measurement, and the prediction it made was TRUE
 
-`bench/m19-hover/` drove 500 real moves into a held program in three worlds, each served from its own
-patched COPY of the tree. Appended, **247 of 500 are dropped** — 49% of the stream lost, which is
-223's own prediction confirmed. Tail-replaced, **0 are dropped**. So the overflow was real and the
-remedy was wrong: the kernel coalesces a buttonless move into the tail record instead of refusing to
-send hover at all. A merge returns WITHOUT calling `push`, so `queued` counts records that ENTERED the
-ring and `coalesced` the offers that did not. `setHoverCoalesce(on)` is the one lever.
+`bench/m19-hover/` drove 500 real moves into a held program in three worlds, each served from its
+own patched COPY of the tree. Appended, **247 of 500 are dropped** — 49% of the stream lost, which
+is 223's own prediction confirmed. Tail-replaced, **0 are dropped**. So the overflow was real and
+the remedy was wrong: the kernel coalesces a buttonless move into the tail record instead of
+refusing to send hover at all. A merge returns WITHOUT calling `push`, so `queued` counts records
+that ENTERED the ring and `coalesced` the offers that did not. `setHoverCoalesce(on)` is the one
+lever.
 
 ### Five driven proofs
 
@@ -2854,27 +2883,29 @@ so the tree the proofs mutate is one ordinary programs can make.
 whether its world arrived: `no_hover_coalesce=1` is handed to the page, which asserts the kernel
 really is in that mode rather than reporting green proofs over itself.
 
-**A coalescing clause must use a HELD program and must settle the geometry first.** Against a DRAINING
-fixture every record goes straight to a parked reader, so there is no tail to replace and `coalesced`
-stays 0 in both worlds — the clause inverts, fires, and verifies nothing. And `coalesced` is shared by
-three mechanisms now (M16's client-box replacements, M17's wheel sums, M19's hovers), so a clause that
-does not assert the geometry count unchanged across its stream may be reading a resize as a hover.
+**A coalescing clause must use a HELD program and must settle the geometry first.** Against a
+DRAINING fixture every record goes straight to a parked reader, so there is no tail to replace and
+`coalesced` stays 0 in both worlds — the clause inverts, fires, and verifies nothing. And
+`coalesced` is shared by three mechanisms now (M16's client-box replacements, M17's wheel sums,
+M19's hovers), so a clause that does not assert the geometry count unchanged across its stream may
+be reading a resize as a hover.
 
 ### What is NOT done
 
-**NOTHING READS `/dev/advance` YET.** The device, the codec, the decoder and `advanceWidth` all exist
-and are asserted; no program fits a column from the published table.
+**Nothing reads `/dev/advance` YET.** The device, the codec, the decoder and `advanceWidth` all
+exist and are asserted; no program fits a column from the published table.
 
-**THE CURSOR IS NOT USED BY ANY PROGRAM** beyond `files`' own hover.
+**The cursor is NOT used by any program** beyond `files`' own hover.
 
-**THE REGISTERED SUITE RUNS AT ONE RATIO**, `VIEWPORT_SCALE` 2.0, with the ratio asserted as a clause.
+**The registered suite runs at one ratio**, `VIEWPORT_SCALE` 2.0, with the ratio asserted as a
+clause.
 
-**`bench/m19-hover/` IS STALE AS A RIG** now that the kernel coalesces by default: the numbers stand,
-the re-run misleads.
+**`bench/m19-hover/` is stale as a rig** now that the kernel coalesces by default: the numbers
+stand, the re-run misleads.
 
 ---
 
-## M19a — the session is a WRITABLE COPY of the read-only base, seeded once · done · 0.5 days
+## M19a — the session is a writable copy of the read-only base, seeded once · done · 0.5 days
 
 44 expectations over 5 proofs and **three kernels against one volume in one page load** — fresh,
 populated, and one whose three superblock slots the page corrupted in place. The page WIPES the OPFS
@@ -2887,8 +2918,8 @@ WRITABLE copy, made once at the first boot of a fresh volume.
 
 ### The gate is three conjuncts, and six mount worlds say why none is spare
 
-`maySeed` is scored against all six under plain Node by `bench/m19a-seed/probe.mjs`, driving the REAL
-`src/kernel/store.mjs`:
+`maySeed` is scored against all six under plain Node by `bench/m19a-seed/probe.mjs`, driving the
+REAL `src/kernel/store.mjs`:
 
 | world | base | session | boot lock | may seed |
 | --- | --- | --- | --- | --- |
@@ -2900,14 +2931,15 @@ WRITABLE copy, made once at the first boot of a fresh volume.
 | `no-boot-lock` | `ro` | `ro` | no | no |
 
 `--control` substitutes `!store.readOnly` for the gate and the run then seeds a POPULATED volume,
-which is constraint 28's defect through a new door. **And the seeded tree's journal was fuzzed before
-the kernel wrote one**: the seed's actual op stream replayed at all **7,763 truncations and 1,109 bit
-flips**.
+which is constraint 28's defect through a new door. **And the seeded tree's journal was fuzzed
+before the kernel wrote one**: the seed's actual op stream replayed at all **7,763 truncations and
+1,109 bit flips**.
 
 **What the copy costs, measured three ways and not conflated** (`bench/m19a-seed/probe.py`, phase by
-phase in a real process against a real OPFS): **208–248 ms with a per-file `fsync`, 131–164 without**,
-and the cost is in the FIRST WRITE rather than the open. **The per-file `fsync` is 95 ms of the 247
-and is not spent** — constraint 23's flush points are fsync, snapshot and idle, not per mutation.
+phase in a real process against a real OPFS): **208–248 ms with a per-file `fsync`, 131–164
+without**, and the cost is in the first write rather than the open. **The per-file `fsync` is 95 ms
+of the 247 and is not spent** — constraint 23's flush points are fsync, snapshot and idle, not per
+mutation.
 **The plain reading of constraint 22 is wrong for a copy**: `openFd` on a file the same call just
 created is not the 495 µs cold open that constraint prices.
 
@@ -2919,8 +2951,8 @@ created is not the 495 µs cold open that constraint prices.
 
 **The persistence clause cannot pass on a volume nobody wrote**, which is the trap in any two-boot
 proof, so the page writes before it reloads. **No gesture is asked for**, unlike every page since
-M13, and that is not a gap: a seeded tree and an unseeded one are not the same picture — `ls` answers
-ENOENT.
+M13, and that is not a gap: a seeded tree and an unseeded one are not the same picture — `ls`
+answers ENOENT.
 
 | `--negative` | world | scores |
 | --- | --- | --- |
@@ -2930,38 +2962,40 @@ ENOENT.
 
 **A writable base is not expressible, and that was measured rather than assumed.**
 
-**Firefox, with real trusted input.** `bench/m19a-seed-firefox/firefox-session.py` asks: can a reader
-change things, and do the changes stay? A file created in the session's tree, read back out of the
-file manager's own rows, and still there after a reload. `--prove-failure` takes the volume away
-between the boots.
+**Firefox, with real trusted input.** `bench/m19a-seed-firefox/firefox-session.py` asks: can a
+reader change things, and do the changes stay? A file created in the session's tree, read back out
+of the file manager's own rows, and still there after a reload. `--prove-failure` takes the volume
+away between the boots.
 
 ### What is NOT done
 
-**THE SEED INVENTS NO DIRECTORY THE BASE DOES NOT HAVE.** `Desktop` is created by
+**The seed invents no directory the base does NOT have.** `Desktop` is created by
 `src/bin/desktop.mjs`, not by the seed.
 
-**NOTHING PRUNES A HALF-COPY.** A staging tree left by a page killed mid-copy is REPORTED and never
+**Nothing prunes a half-copy.** A staging tree left by a page killed mid-copy is REPORTED and never
 removed, for constraint 28's reason: tidying away a tree the reader did not ask to lose is the same
 data loss wearing an apron.
 
-**FRESHNESS IS SPENT BY THE MOUNT, NOT BY THE SEED.** `Store.mount` writes the initial superblock, so
-the freshness signal is consumed before the seed is asked.
+**Freshness is spent by the mount, NOT by the seed.** `Store.mount` writes the initial superblock,
+so the freshness signal is consumed before the seed is asked.
 
-**THE BASE AND THE COPY DIVERGE, BY DESIGN** (D40 §What it costs). A program added to `USR_ENTRIES`
+**The base and the copy diverge, by design** (D40 §What it costs). A program added to `USR_ENTRIES`
 reaches `/usr` immediately and an existing session's copy never.
 
 ---
 
 ## M20 — a menu a process can raise, and the mutating verbs · done · 3 days
 
-**One syscall, one accessor, one item flag, and six verbs.** `SYS_win_menu` is the call, `itemAt` the
-accessor, `WITEM_CONTEXT` the flag. 61 expectations over 5 driven proofs in a 12.7–13.6 s run, with
+**One syscall, one accessor, one item flag, and six verbs.** `SYS_win_menu` is the call, `itemAt`
+the accessor, `WITEM_CONTEXT` the flag. 61 expectations over 5 driven proofs in a 12.7–13.6 s run,
+with
 **30 driven gestures asserted to an EXACT count** — the most this suite drives for one check.
 Constraint 307 promotes 225's signed-field rule to a standing one.
 
-**What the plan asked for that must NOT exist.** `docs/PLAN-SHELL.md` §M20's refusal-by-name fallback
-was not built, and building it would have been wrong: the kernel's refusal already names the errno,
-and a second renderer of the same fact is the defect this project's single-source rule exists for.
+**What the plan asked for that must NOT exist.** `docs/PLAN-SHELL.md` §M20's refusal-by-name
+fallback was not built, and building it would have been wrong: the kernel's refusal already names
+the errno, and a second renderer of the same fact is the defect this project's single-source rule
+exists for.
 
 ### Five proofs
 
@@ -2975,7 +3009,8 @@ and a second renderer of the same fact is the defect this project's single-sourc
 
 **Four errnos by name, and a fifth refusal that must carry NO errno at all.** A single "it refused"
 passes for a filesystem that refused for the wrong reason: EEXIST twice from two different layers,
-ENOTEMPTY, EROFS — and the fifth is a userland refusal with no errno key, which is a different claim.
+ENOTEMPTY, EROFS — and the fifth is a userland refusal with no errno key, which is a different
+claim.
 
 | `--negative` | what it breaks | moved / held |
 | --- | --- | --- |
@@ -2985,25 +3020,25 @@ ENOTEMPTY, EROFS — and the fifth is a userland refusal with no errno key, whic
 | `paste-clobbers` | drops the move's destination pre-check **and** the copy's `O_EXCL` — one behaviour at two layers, because a reader's file is destroyed by either | **4 / 57** |
 
 **99 clauses under node, against fakes that are not gentler than the real thing** (98):
-`bench/m20-verbs/probe.mjs` with `loader.mjs`, a resolve hook making `/src/abi.mjs` mean this repo's,
-so the probe imports THE PROGRAM THAT SHIPS rather than a rewritten copy. `rename` CLOBBERS, `O_EXCL`
-refuses EEXIST, a published data object is SEALED.
+`bench/m20-verbs/probe.mjs` with `loader.mjs`, a resolve hook making `/src/abi.mjs` mean this
+repo's, so the probe imports the program that ships rather than a rewritten copy. `rename` CLOBBERS,
+`O_EXCL` refuses EEXIST, a published data object is SEALED.
 
 **The second engine.** `bench/m20-verbs/firefox-verbs.py` drives the LANDING page with real trusted
 input — right-click, New folder, F2, Delete, reload — and scores nine named clauses with five
 controls. **It maximizes the window with a caption double-click first**, because a content-fitted
-`files` window has NO EMPTY PAPER inside its clip (measured: client box 428x122 CSS px, viewBox
-`{y:22,h:74}`, last row 4 px past it), so the empty-space menu is otherwise unreachable. **A directory
-is asserted as the triple DIR / empty Size / non-empty Date, not as a name**, and every row is read
-back through the page's own display-list decoder. **The one gap in the driver was F2**, fixed in
-`scripts/bidi.py`: `KEYS` gained `"F1".."F12"` = U+E031..U+E03C, the contiguous block ending
-immediately before the U+E03D `Meta` already used.
+`files` window has no empty paper inside its clip (measured: client box 428x122 CSS px, viewBox
+`{y:22,h:74}`, last row 4 px past it), so the empty-space menu is otherwise unreachable. **A
+directory is asserted as the triple DIR / empty Size / non-empty Date, not as a name**, and every
+row is read back through the page's own display-list decoder. **The one gap in the driver was F2**,
+fixed in `scripts/bidi.py`: `KEYS` gained `"F1".."F12"` = U+E031..U+E03C, the contiguous block
+ending immediately before the U+E03D `Meta` already used.
 
 ### What is NOT done
 
-**NO CHECK ASSERTS THAT A MENU IS DISMISSED BY A CLICK OUTSIDE IT**, only by Esc.
+**No check asserts that a menu is dismissed by a click outside it**, only by Esc.
 
-**THE MENU'S PLACEMENT IS CLAMPED BY THE PAGE AND ASSERTED ONLY DOWNWARDS.** Proof 2 asserts the
+**The menu's placement is clamped by the page and asserted only downwards.** Proof 2 asserts the
 popup extends past the client area downwards; the other three edges are clamped and unasserted.
 
 ---
@@ -3013,8 +3048,8 @@ popup extends past the client area downwards; the other three edges are clamped 
 72 expectations over 4 driven proofs in a 15.28 s run, all green, with **26 driven gestures asserted
 to an EXACT count**. 4 controls each moving its own named subset.
 
-**Why this row is PARTIAL — the suite is GREEN and the reader's own route was RED.** The Firefox gate
-on the LANDING page scored 8 of 9 green with the ninth RED BY NAME: the Recycle Bin icon opened
+**Why this row is PARTIAL — the suite is GREEN and the reader's own route was RED.** The Firefox
+gate on the LANDING page scored 8 of 9 green with the ninth red by name: the Recycle Bin icon opened
 nothing, because `src/bin/desktop.mjs` publishes `["files", "--bin"]` and `files` had no `--bin`.
 **The flag exists now** (`grep -c '"--bin"' src/bin/files.mjs` → 2) and the icon opens; the gate has
 not been re-run since, so 9 of 9 is expected and unmeasured, which is a different claim.
@@ -3026,14 +3061,14 @@ was designed**: four candidate origin stores × both tear orders, torn at EVERY 
 EVERY single-bit flip, replayed through the real `VFS.applyOp` under fsck's stop-at-first-rejection
 rule, plus restore's two orders and the record codec's own fuzz — **26,403 cases in 0.54 s**.
 
-**The decisive figure is coverage and not count.** A journal record carries a CRC-32 and an OPFS blob
-carries none (`grep -c "crc\|checksum" src/kernel/store.mjs` → 0), so a symlink target is
+**The decisive figure is coverage and not count.** A journal record carries a CRC-32 and an OPFS
+blob carries none (`grep -c "crc\|checksum" src/kernel/store.mjs` → 0), so a symlink target is
 integrity-checked and inside `scripts/fsfuzz.py`'s gate, and a sidecar file is neither. That is why
-the origin record is a **SYMLINK** (309). It also found **restore's order FORCED** (310) and measured
-`rename` clobbering an occupied path with no tear at all (311). `bench/m21-bin/sidecar.mjs` is the
-format the measurement REJECTED, kept as evidence: `probe.mjs` imports it to score the design it lost
-to, and nothing under `src/` does — so deleting it would remove two of four comparison arms from a
-passing probe.
+the origin record is a **SYMLINK** (309). It also found **restore's order FORCED** (310) and
+measured `rename` clobbering an occupied path with no tear at all (311). `bench/m21-bin/sidecar.mjs`
+is the format the measurement REJECTED, kept as evidence: `probe.mjs` imports it to score the design
+it lost to, and nothing under `src/` does — so deleting it would remove two of four comparison arms
+from a passing probe.
 
 **The one design with no half-state is the one that is rejected, and `NAME_MAX` is why.**
 
@@ -3059,8 +3094,8 @@ Map where the blob store would be — because the three facts this milestone tur
 would have to be TRUSTED about (98). `bench/m21-abi/probe.mjs` is `utimes` and `realpath` under node
 with every refusal asserted separately.
 
-**The second engine.** `bench/m21-bin/firefox-bin.py` asks: if I delete something by mistake, can I
-get it back? The LANDING page with real trusted input, and a RELOAD. **The delete is a multiple
+**The second engine.** `bench/m21-bin/firefox-bin.py` asks: can a file deleted by mistake be
+restored? The LANDING page with real trusted input, and a RELOAD. **The delete is a multiple
 selection made by a HELD modifier, and that needed a new capability in the driver**:
 `Firefox.held(*names)` as a context manager, because `press(..., ctrl=True)` opens and closes the
 modifier inside ONE key sequence, so no pointer action can happen under it — and Ctrl+click had no
@@ -3070,19 +3105,20 @@ and not by its index.**
 
 ### What is NOT done
 
-**THE RECONCILIATION IS NOW CORRECT AND STILL NOT CHECKED BY THE SUITE.** `docs/ABI.md`'s specified
+**The reconciliation is now correct and still NOT checked by the suite.** `docs/ABI.md`'s specified
 against realised counts are reconciled in §Two counts and nothing asserts the identity.
 
-**THE BIN IS NEVER EMPTIED, AND `docs/PRD-SHELL.md` R15 ASKS FOR IT.** Empty is not built: the Bin
+**The Bin is never emptied, AND `docs/PRD-SHELL.md` R15 asks for it.** Empty is not built: the Bin
 accumulates by design.
 
-**NOTHING ASSERTS THE SWEEP THAT RECLAIMS A STRANDED ORIGIN RECORD.** Constraint 310 names it.
+**Nothing asserts the sweep that reclaims a stranded origin record.** Constraint 310 names it.
 
 ---
 
-## M22 — the shell's remainder: pins, a tray, a reachable band, a real save, and a chord · done · 3 days
+## M22 — the shell's remainder: pins, a tray, a reachable band, a real save, and a chord · done · 3
+days
 
-73 expectations over 5 driven proofs across **TWO LOADS of one document** in an 11.63 s run, all
+73 expectations over 5 driven proofs across **two loads of one document** in an 11.63 s run, all
 green, 19 driven gestures asserted to an EXACT count, 3 controls each moving its own named subset.
 Constraints **312**–**316**; no syscall added.
 
@@ -3102,8 +3138,8 @@ Shift+F6 **even when it does**. A probe that only listened would have reported 2
 | `nopreventdefault` | **0 of 25** `prevented`, and Chrome's `hostQuiet` falls **25 → 21** |
 
 **The whole table is gated behind a bare `5` keydown that must arrive**, because headed Chrome here
-delivers no key at all and an ungated run reads that as 25 taken chords — the harness-honesty rule at
-a new door. It also found Firefox's `key: "~"` for Shift+Backquote (**313**), which is why the
+delivers no key at all and an ungated run reads that as 25 taken chords — the harness-honesty rule
+at a new door. It also found Firefox's `key: "~"` for Shift+Backquote (**313**), which is why the
 binding is on `code` and never on `key`.
 
 **D41 takes Alt+\` forward, Alt+Shift+\` backward, Alt+1..9 direct**, and the menu publishes the
@@ -3111,13 +3147,13 @@ accelerator the dispatcher listens for — derived through `labelFor` and never 
 `selfTest` refusing to load the module if a bound row collides with a blocked chord OR wears its
 label.
 
-**THE CHORD TABLE SHIPPED WITH NO DISPATCHER AND THE PREDICTED SITE COULD NOT WORK: THE PHASE IS THE
+**The chord table shipped with no dispatcher and the predicted site could NOT work: the phase is the
 FINDING.** `src/wm/terminal.mjs` listens deeper in the tree and bubble-phase, so it ate every chord
 first — measured `prevented: true`, `switches: 0`, `where: 'terminal'`, `screenGrew: 1`. A bubble
-dispatcher sits behind every focused widget and `preventDefault` stops the BROWSER, not the page. The
-fix is a CAPTURE-phase listener in `src/wm/taskbar.mjs` with `stopPropagation` (**315**).
+dispatcher sits behind every focused widget and `preventDefault` stops the BROWSER, not the page.
+The fix is a CAPTURE-phase listener in `src/wm/taskbar.mjs` with `stopPropagation` (**315**).
 
-**AND THE TRAY DEFECT WAS THE KERNEL'S.** Constraint 14's "close fds, destroy windows" is two steps
+**And the tray defect was the kernel's.** Constraint 14's "close fds, destroy windows" is two steps
 and only the first existed, so `WinMgr.reapPid` is the second (**316**).
 
 ### Five driven proofs over two loads of one document
@@ -3150,19 +3186,19 @@ which is the positive control for the click.
 
 ### What is NOT done
 
-**A FORWARD CHORD FOLLOWED BY A REVERSE DOES NOT RETURN A READER TO WHERE THEY WERE.** A raise
-re-orders the kernel's stack, so Alt+\` then Alt+Shift+\` walks `4 → 3 → 2`, measured. Each direction
-is asserted against the published stack **as it was at that press**. Windows 7's held-chord transient
-order is not built.
+**A forward chord followed by a reverse does NOT return a reader to where they were.** A raise
+re-orders the kernel's stack, so Alt+\` then Alt+Shift+\` walks `4 → 3 → 2`, measured. Each
+direction is asserted against the published stack **as it was at that press**. Windows 7's
+held-chord transient order is not built.
 
-**NO KEYSYM IS BOUND IN `editor` ANYWHERE, AND THE ABSENCE IS MEASURED RATHER THAN AN OVERSIGHT.**
+**No keysym is bound in `editor` ANYWHERE, and the absence is measured rather than an oversight.**
 
-**THE TRAY HOLDS EXACTLY ONE ROW AND NOTHING ELSE PUBLISHES ONE.**
+**The tray holds exactly one row and nothing else publishes one.**
 
-**THE BAND'S OVERFLOW STATE IS ONLY REACHED BY NARROWING THE VIEWPORT.** Both probes search for the
+**The band's overflow state is only reached by narrowing the viewport.** Both probes search for the
 viewport rather than opening a dozen windows.
 
-**THE PIN LIST IS THE FIRST PERSISTED CONFIGURATION IN THIS SYSTEM AND IT HAS NO FORMAT VERSION.**
+**The pin list is the first persisted configuration in this system and it has no format version.**
 
 ---
 
@@ -3184,12 +3220,12 @@ engines. Constraint **318**, **D42** — which is constraint 219's bill a second
 instead of a transfer. Both halves of M6 are confirmed live in the measured realm, which is what
 makes these figures about the shipped world.
 
-**`DL_BLIT` names a data-object fd and carries no destination extent**, so pixels never travel inline
-and the ratio enters the PAYLOAD (**317**, **319**). Six i32 arguments is six pixels, worse than one
-`DL_FILL_RECT` each. The extent is the payload's `BMP_W`/`BMP_H`, so the size is chosen at DECODE
-time and a dpr-2 thumbnail is a `cell × dpr` payload. The cost is recorded rather than hidden:
-`src/bin/imgview.mjs` cannot use the op at all, because its picture is an integer upscale and a
-payload for it is 802,824 bytes per repaint against 8,224 bytes of fill-rects.
+**`DL_BLIT` names a data-object fd and carries no destination extent**, so pixels never travel
+inline and the ratio enters the PAYLOAD (**317**, **319**). Six i32 arguments is six pixels, worse
+than one `DL_FILL_RECT` each. The extent is the payload's `BMP_W`/`BMP_H`, so the size is chosen at
+DECODE time and a dpr-2 thumbnail is a `cell × dpr` payload. The cost is recorded rather than
+hidden: `src/bin/imgview.mjs` cannot use the op at all, because its picture is an integer upscale
+and a payload for it is 802,824 bytes per repaint against 8,224 bytes of fill-rects.
 
 ### Three driven proofs
 
@@ -3197,31 +3233,31 @@ payload for it is 802,824 bytes per repaint against 8,224 bytes of fill-rects.
 | --- | --- | --- | --- |
 | 1 | `blit` | 9 | the pixels, **with both the destination and the clear colour taken off ops the page TAPPED** — a page that restated "where the payload is and what colour it should be" asserts the wrong pixel the first time `thumbFit` changes. Constraint 224 is its own clause, because `pixelColor` and `cssColor` differ only in the alpha field. One payload is **TRANSLUCENT over a known ground**, the only reading that separates a renderer that composites from one that overwrites — and `putImageData` overwrites. The transport is read apart from the picture: an empty payload map and no map are the same screen. **The program runs TWICE and the two pictures are asserted EQUAL**, because an account arrives on a process's DEATH and `WinMgr.reapPid` destroys a dying process's windows (316) — so one run cannot hand the page both the points to read and the pixels at them |
 | 2 | `refuse` | 9 | **six attempts, five distinct errnos, each its own expectation** — EBADF twice (no such fd, and a negative fd: two ways to name the same absence, which is why six attempts owe five errnos), EINVAL on an fd that is not an `F_DATA`, ENOTSUP on an object that never offered `DOBJ_BITMAP`, ENOENT on offered-and-never-written, EBADMSG on bytes that contradict their own header. Then the batch refused **WHOLE**: a good fill riding a bad blit is read as five points of its own rectangle, because a fill that landed and was covered by nothing is a rectangle and not a pixel |
-| 3 | `shell` | 15 | the view modes, crumb, search and thumbnails read back out of the display list with `textOfOps`. The mode argv named, **asserted through `viewFrom` and the opening frame's label** — an account is a reading AT EXIT and this run steps the mode half way through. Then a real Ctrl+wheel stepping the mode, every crumb segment drawn where `crumbHit` looks (declared inverses, so this is the clause that says a reader pressing a word reaches that word), a real click navigating, a real click selecting the cell `itemBox` names, and the search read **out of the display list and not out of the account** because the query is cleared by the navigation that follows it. The thumbnails close it: `drewPictures + drewIcons === shownRows` is the fallback **as arithmetic**, so a blank cell is a different number and not a missing one; the extent is recomputed from the program's own `thumbFit`; and the payload's pixels are compared against `/usr/share/logo.rgba` **fetched over HTTP from the file the provider mount serves**, so the page is not comparing two copies of one image |
+| 3 | `shell` | 15 | the view modes, crumb, search and thumbnails read back out of the display list with `textOfOps`. The mode argv named, **asserted through `viewFrom` and the opening frame's label** — an account is a reading at exit and this run steps the mode half way through. Then a real Ctrl+wheel stepping the mode, every crumb segment drawn where `crumbHit` looks (declared inverses, so this is the clause that says a reader pressing a word reaches that word), a real click navigating, a real click selecting the cell `itemBox` names, and the search read **out of the display list and not out of the account** because the query is cleared by the navigation that follows it. The thumbnails close it: `drewPictures + drewIcons === shownRows` is the fallback **as arithmetic**, so a blank cell is a different number and not a missing one; the extent is recomputed from the program's own `thumbFit`; and the payload's pixels are compared against `/usr/share/logo.rgba` **fetched over HTTP from the file the provider mount serves**, so the page is not comparing two copies of one image |
 
 | `--negative` | what it breaks | red / intact |
 | --- | --- | --- |
-| `no-payloads` | the page's wrapper drops the payload map one layer below the renderer | **6 / 39** — and ALL SIX ERRNO CLAUSES GREEN, because the refusals are the kernel's |
+| `no-payloads` | the page's wrapper drops the payload map one layer below the renderer | **6 / 39** — and all six errno clauses green, because the refusals are the kernel's |
 | `no-refusals` | `m23blit` makes NONE of the six bad calls | **9 / 36** — the only world that can say the errno clauses are coupled to the calls |
 | `whole-payload` | a well-formed bitmap written where the torn one goes | **5 / 40**, with the five-distinct-errnos clause still GREEN |
 | `no-thumbs` | `files --no-thumbs` decodes nothing | **6 / 39**, with the fallback arithmetic GREEN — a row keeps the icon it would have had |
 | `blit-unvalidated` | the kernel forwards a payload `decodeBitmap` refuses | **5 / 40**. A `repo_fixture`, because there is no cfg key |
 
-**The thumbnail pixels are asserted where the source is locally flat**, which is a measurement rather
-than a convenience. **The ratio is where this row's bill would have been, and it was paid before it
-was due**: a clause reading a blit's pixels back MUST call `thumbFit` rather than restate it, because
-a restated extent is right at dpr 1 and wrong by the ratio everywhere else with every expectation
-green (319).
+**The thumbnail pixels are asserted where the source is locally flat**, which is a measurement
+rather than a convenience. **The ratio is where this row's bill would have been, and it was paid
+before it was due**: a clause reading a blit's pixels back MUST call `thumbFit` rather than restate
+it, because a restated extent is right at dpr 1 and wrong by the ratio everywhere else with every
+expectation green (319).
 
 **Second-engine gates.** `bench/m23-blit/firefox-decode.py` gates on AGREEMENT with Chrome rather
 than on the answer — exit 4 on disagreement, because a decode site available in one engine is not
-one. `firefox-views.py` is the file manager's seven clauses on the LANDING page, and `--dpr 2` drives
-the ratio Firefox does not pick itself through `scripts/bidi.py`'s `set_dpr` (the ratio SURVIVES a
-navigation, so it is set before the page loads). `bench/m23-page/firefox-blit.py` reads the blit's
-pixels in a second engine.
+one. `firefox-views.py` is the file manager's seven clauses on the LANDING page, and `--dpr 2`
+drives the ratio Firefox does not pick itself through `scripts/bidi.py`'s `set_dpr` (the ratio
+SURVIVES a navigation, so it is set before the page loads). `bench/m23-page/firefox-blit.py` reads
+the blit's pixels in a second engine.
 
 **`bench/m23-files/probe.py` is the Explorer surface no registered check reaches** — four of M23's
-five R-numbers are unreachable from the Details view BY CONSTRUCTION. It is what found `DL_BLIT`'s
+five R-numbers are unreachable from the Details view by construction. It is what found `DL_BLIT`'s
 payload channel unconnected end to end, three lines in three files, and said so in its own diagnosis
 rather than blaming the program. **It is 17 of 18 and exits 1**: `the pixels are the logo's` samples
 two px inside the op's origin and the plate-centred blit is not there.
@@ -3231,7 +3267,7 @@ two px inside the op's origin and the plate-centred blit is not there.
 R29 is closed in part and **R30 is not built** — the navigation pane and splitter, and column
 resize / auto-fit / persisted widths.
 
-**A THUMBNAIL BUDGET OF 8 MiB IS ~8 ONE-MEGABYTE PICTURES FOR THE WHOLE SYSTEM.**
+**A thumbnail budget of 8 MiB IS ~8 one-megabyte pictures for the whole system.**
 
 ---
 
@@ -3240,32 +3276,34 @@ resize / auto-fit / persisted widths.
 From the owner's *"i want programs like neovim, map viewing, etc. to be able to be pluggable into
 the os"* and then *"i want to complete the package installer."*
 
-**A reader installs a `.deb` and the program it carried runs BY NAME.** 36 expectations in a 3.75 s
+**A reader installs a `.deb` and the program it carried runs by name.** 36 expectations in a 3.75 s
 run, all green, driven through `sh` on a volume the page WIPES first — because the clause that makes
 the rest evidence is that `hello` CANNOT run before the install, and a volume carrying a previous
 run's would answer the same way.
 
-**The format is Debian's, and a reader that was not written here says so.** `src/libos/deb.mjs` reads
-and writes **Debian's own container** — `ar` wrapping `ustar`, with an RFC822 control stanza — and
-`bench/m24-pkg/crosscheck.sh` hands the bytes to **the system's own `ar` and `tar`**, which read it.
+**The format is Debian's, and a reader that was not written here says so.** `src/libos/deb.mjs`
+reads and writes **Debian's own container** — `ar` wrapping `ustar`, with an RFC822 control stanza —
+and `bench/m24-pkg/crosscheck.sh` hands the bytes to **the system's own `ar` and `tar`**, which read
+it.
 **That script caught the one bug a round trip could not:** `writeAr` appended GNU `ar`'s
 trailing-slash name terminator, which `readAr` stripped and BSD `ar` did not.
 
 **Three facts measured before anything was built on them.**
 
-- **The mode is the package's.** This filesystem needs an execute bit EVEN FOR ROOT — a 0o600 file is
-  refused exec for uid 0 — so a declared mode is load-bearing. That corrects the parked note calling
-  the execute bit "the hole": true of the programs, false of the ABI, since `SYS_chmod` exists.
-- **The root is the session tree and not `/`**, which is the one place this parts from dpkg: `/usr` is
-  a read-only provider mount with no `SYS_mount`, so `<root>/usr` is this system's `/usr/local` and
-  `dpkg --root` is the precedent.
+- **The mode is the package's.** This filesystem needs an execute bit even for root — a 0o600 file
+is refused exec for uid 0 — so a declared mode is load-bearing. That corrects the parked note
+calling the execute bit "the hole": true of the programs, false of the ABI, since `SYS_chmod`
+exists.
+- **The root is the session tree and not `/`**, which is the one place this parts from dpkg: `/usr`
+is a read-only provider mount with no `SYS_mount`, so `<root>/usr` is this system's `/usr/local` and
+`dpkg --root` is the precedent.
 - **`std.parseDesktopEntry` reads an XDG entry** — `Key=Value` under `[Group]`, which is **NOT** the
   RFC822 a control file is — and `src/bin/desktop.mjs` LISTS `usr/share/applications`, so a second
   package reaches the menu for free. `bench/m24-pkg/codec.mjs` asserts the refusal BOTH ways round.
 
-**AND `~` WAS THE ROOT OF THE FILESYSTEM**, which was the owner's other report. `sh`'s `DEFAULT_HOME`
-was `/`, and it comes from `std.sessionDir` now with the shell starting there — asserted through
-`pwd`, `$HOME` and a bare `cd`, because those are three code paths.
+**And `~` was the root of the filesystem**, which was the owner's other report. `sh`'s
+`DEFAULT_HOME` was `/`, and it comes from `std.sessionDir` now with the shell starting there —
+asserted through `pwd`, `$HOME` and a bare `cd`, because those are three code paths.
 
 **Two wrong diagnoses, recorded because both were confident**, and the clauses that measured it were
 reverted, which is the more useful finding.
@@ -3280,7 +3318,7 @@ unasserted — a row appears only after a shell restarts.
 
 ---
 
-## M25 — the desktop IS a folder, visualized · THE SWITCHOVER LANDED
+## M25 — the desktop IS a folder, visualized · the switchover landed
 
 **Not in `docs/PLAN-SHELL.md`. It came from the owner's question**, quoted verbatim in **D43** and
 the whole specification:
@@ -3290,16 +3328,16 @@ the whole specification:
 Yes — and the answer is a DEDUPLICATION, so the measure of it is a line count. **The page-side
 `IconView` is DELETED: 669 lines out of `src/wm/`.** It is kept as frozen evidence at
 `git show 21ccf39:bench/m25-grid/iconview.mjs`, with a header saying it is evidence and not code,
-because `git show 21ccf39:bench/m25-grid/probe.mjs` is D43's own survey and a survey whose subject is
-gone cannot be re-run (`bench/m21-bin/sidecar.mjs` is the precedent). **Nothing under `src/` imports
-it**, and the three greps this row used to fail on read the other way now: `grep -rl iconview src/`
-names NOTHING.
+because `git show 21ccf39:bench/m25-grid/probe.mjs` is D43's own survey and a survey whose subject
+is gone cannot be re-run (`bench/m21-bin/sidecar.mjs` is the precedent). **Nothing under `src/`
+imports it**, and the three greps this row used to fail on read the other way now: `grep -rl
+iconview src/` names NOTHING.
 
 The desktop's icons are a `files --desktop` process drawing `${sessionDir}/Desktop` onto a
 kernel-owned surface; `src/bin/desktop.mjs` keeps `WROLE_DOCK` and still publishes every row the
-start menu, the jump lists and the tray are made of. **A window is TEXT or PIXELS again — there is no
-third page-side renderer**, which is what `src/wm/winhost.mjs`'s `#surface` docstring always claimed
-and could not honour.
+start menu, the jump lists and the tray are made of. **A window is TEXT or PIXELS again — there is
+no third page-side renderer**, which is what `src/wm/winhost.mjs`'s `#surface` docstring always
+claimed and could not honour.
 
 33 expectations over 3 driven proofs in an 8.57 s run, all green, 3 driven gestures asserted to an
 EXACT count, 3 controls, 37 clauses under node. Constraints **320**–**323**, **D43**; no syscall
@@ -3319,15 +3357,15 @@ file manager's had diverged on FOUR axes nobody could see from either file alone
   where a folder scrolls it. That one is a live defect, and `check_m14`'s `and every icon is
   reachable` is that bug as a check.
 
-**The degenerate cases agree, which is why reading either file suggested one grid.** A merge designed
-from a reading of the two files would have reversed the order every reader's icons sit in and called
-it tidying up. **The size of a deduplication is not the size of the smaller copy.**
+**The degenerate cases agree, which is why reading either file suggested one grid.** A merge
+designed from a reading of the two files would have reversed the order every reader's icons sit in
+and called it tidying up. **The size of a deduplication is not the size of the smaller copy.**
 
-**`cellAtPoint` and `itemAtPoint` are NOT a duplicate pair and must not be merged.** A drop QUANTIZER
-owes an answer for every pixel a release can land on, so it ROUNDS at a cell's midpoint and CLAMPS
-past the edge. A HIT TEST must select nothing when a press lands on paper or in the gutter, so it
-FLOORS and returns `-1`. Collapse them onto the quantizer and a press between two cells selects a
-neighbour; onto the hit test and a drop off the edge lands nowhere.
+**`cellAtPoint` and `itemAtPoint` are NOT a duplicate pair and must not be merged.** A drop
+QUANTIZER owes an answer for every pixel a release can land on, so it ROUNDS at a cell's midpoint
+and CLAMPS past the edge. A hit test must select nothing when a press lands on paper or in the
+gutter, so it FLOORS and returns `-1`. Collapse them onto the quantizer and a press between two
+cells selects a neighbour; onto the hit test and a drop off the edge lands nowhere.
 
 ### What landed: the arranged grid, and its key is a second requirement
 
@@ -3358,7 +3396,7 @@ argument.
    and drew somewhere else. **The two survivals fail in different worlds** — a re-list renumbers, a
    resize re-flows — which is why they are two clauses.
 3. **`apart`** — both branches of the drop arbitration, each asserted on the FILESYSTEM and never on
-   the drawing. Every figure comes out of `wc`, `grep`, `stat` or `ls` in a SEPARATE PROCESS, taken
+   the drawing. Every figure comes out of `wc`, `grep`, `stat` or `ls` in a separate process, taken
    at the moment it is true: a move leaves the original in the Bin, so what is in the Bin has to be
    read while it is there (245, 321).
 
@@ -3369,34 +3407,34 @@ argument.
 | `leaves-its-tree` | the one control in this suite aimed at the HARNESS: the proof KEEPS its fixture in the shared session tree. The narrowness is the declaration to check first | **1 / 32** |
 
 **The winhost half is DONE.** `#surface` retires `entry.icons` and `#role` leaves a live surface
-alone, measured end to end in `bench/m25-role/`, where the pre-edit tree showed `renderers=2` one way
-round and a destroyed canvas the kernel still reported a surface for the other — so it was two edits
-and not the either/or §What is owed offered. **And `files` must SURFACE FIRST**, because only that
-order ever receives a client box.
+alone, measured end to end in `bench/m25-role/`, where the pre-edit tree showed `renderers=2` one
+way round and a destroyed canvas the kernel still reported a surface for the other — so it was two
+edits and not the either/or §What is owed offered. **And `files` must surface first**, because only
+that order ever receives a client box.
 
 **The switchover cost one new page-side module, which is not a second copy.** `www/deskgrid.mjs`
-reads a DRAWN grid — labels, which cell an item is in, the selection off the fill colour, and the one
-aim every driver asks — from `Surface.runs`/`Surface.rects`, the renderer's own record of what it put
-on the canvas. `www/m25.html` decodes the KERNEL'S posted batches instead, which is a different
-question rather than a duplicate: that page asserts what the program SENT and these clauses assert
-what a reader can SEE. **The selection cannot be read without the colour.**
+reads a DRAWN grid — labels, which cell an item is in, the selection off the fill colour, and the
+one aim every driver asks — from `Surface.runs`/`Surface.rects`, the renderer's own record of what
+it put on the canvas. `www/m25.html` decodes the KERNEL'S posted batches instead, which is a
+different question rather than a duplicate: that page asserts what the program SENT and these
+clauses assert what a reader can SEE. **The selection cannot be read without the colour.**
 
 **One hazard came with it and it is live.** `FILES_METRICS` is frozen at module load, so its
 `VIEW_TOP`/`HEAD_H`/`FOOT_H` are the FOLDER's numbers while a `--desktop` process has reassigned its
-own to zero (323). A page that imports `cellBox` and aims at a desktop is 50 CSS px low on every cell
-— and because a grid label sits `icon + 2` = 50 px down its cell, every LABEL still lands in the
-correctly-numbered box and a name lookup answers RIGHT BY ARITHMETIC COINCIDENCE. What does not
-survive is any clause comparing a full cell rectangle: a selection fill drawn at surface
-`{x:12, y:184}` was looked for at `{x:12, y:112}`, so a selected icon read as no selection at all, in
-every world, with nothing refused anywhere. `www/deskgrid.mjs`'s `TOP_DELTA` and `BANDS` are the one
+own to zero (323). A page that imports `cellBox` and aims at a desktop is 50 CSS px low on every
+cell — and because a grid label sits `icon + 2` = 50 px down its cell, every LABEL still lands in
+the correctly-numbered box and a name lookup answers right by arithmetic coincidence. What does not
+survive is any clause comparing a full cell rectangle: a selection fill drawn at surface `{x:12,
+y:184}` was looked for at `{x:12, y:112}`, so a selected icon read as no selection at all, in every
+world, with nothing refused anywhere. `www/deskgrid.mjs`'s `TOP_DELTA` and `BANDS` are the one
 correction, derived from `FILES_METRICS.chromeFor(true)`.
 
-**Four defects the switchover found, each by a run rather than a reading**, and **six a critic found,
-the worst invisible to the whole suite**. The ceiling defect is now a check and could not have been a
-timing one: **elapsed time cannot reach it**, because the longest check in the suite is far short of
-a 300 s ceiling, so the clause reads the ARGV instead — `files --desktop` ran on a 300 s default
-because its `PROGRAMS` arrow took no parameter, and the whole suite plus inversion stayed green while
-the desktop vanished. It is evaluated and not parsed, and derived over the whole table.
+**Four defects the switchover found, each by a run rather than a reading**, and **six a critic
+found, the worst invisible to the whole suite**. The ceiling defect is now a check and could not
+have been a timing one: **elapsed time cannot reach it**, because the longest check in the suite is
+far short of a 300 s ceiling, so the clause reads the ARGV instead — `files --desktop` ran on a 300
+s default because its `PROGRAMS` arrow took no parameter, and the whole suite plus inversion stayed
+green while the desktop vanished. It is evaluated and not parsed, and derived over the whole table.
 
 **The Firefox gate is 3 of 7 with FOUR `KNOWN_RED`, each carrying the address of what owes it** — a
 red tag NOT in that table is reported as a regression, and the row a slice closes must be DELETED,
@@ -3422,8 +3460,8 @@ matrix.
 **Build.** RV32I base integer set, decode-and-execute from memory. One prebuilt binary committed to
 the repo (no toolchain dependency for a reader).
 **Proof.** The binary runs and produces its known output. Then **re-measure MIPS on that real
-workload** and record it beside the 455 MIPS synthetic figure — the benchmark that produced 455 was a
-5-instruction loop with a hot dispatch path and good branch prediction, so a real program will be
+workload** and record it beside the 455 MIPS synthetic figure — the benchmark that produced 455 was
+a 5-instruction loop with a hot dispatch path and good branch prediction, so a real program will be
 slower.
 **Negative control.** Corrupt one instruction's decode (swap `ADDI`'s immediate sign extension). The
 binary must produce wrong output or trap.
@@ -3433,8 +3471,8 @@ binary must produce wrong output or trap.
 
 **Build.** Two-level page tables, 4 KiB pages, a TLB, page faults vectoring through the trap
 mechanism.
-**Proof.** Two processes write the *same virtual address* and read back different values — the entire
-point of translation, and inexpressible in tier 1. An unmapped access faults with the correct
+**Proof.** Two processes write the *same virtual address* and read back different values — the
+entire point of translation, and inexpressible in tier 1. An unmapped access faults with the correct
 `mcause`, and the handler runs.
 **Negative control.** Make translation the identity map. The two processes must start seeing each
 other's data.
@@ -3450,10 +3488,10 @@ switches over one second of two spinning processes and assert it is within toler
 ### D3 — Scheduler policies · 3 d
 
 **Build.** Round-robin, MLFQ, lottery and stride as swappable modules behind one interface.
-**Proof.** The *same* workload — one interactive and two batch processes — under each policy produces
-different and *predicted* turnaround and response times. Assert the ordering: MLFQ gives the
-interactive process a lower mean response time than round-robin, and round-robin lower than FCFS. The
-convoy effect is reproducible on demand.
+**Proof.** The *same* workload — one interactive and two batch processes — under each policy
+produces different and *predicted* turnaround and response times. Assert the ordering: MLFQ gives
+the interactive process a lower mean response time than round-robin, and round-robin lower than
+FCFS. The convoy effect is reproducible on demand.
 **Negative control.** Make every policy return the same choice. The orderings must collapse —
 otherwise the test is measuring noise rather than policy.
 
@@ -3498,11 +3536,11 @@ detects it.
 **Build.** The page template, the trace scrubber over `/dev/trace`, and the runner that executes
 every page's check.
 **Proof.** The scrubber reconstructs a known syscall sequence from a recorded trace, and the
-reconstruction matches what was recorded. The dropped-record counter is visible and non-zero when the
-ring is deliberately undersized.
+reconstruction matches what was recorded. The dropped-record counter is visible and non-zero when
+the ring is deliberately undersized.
 **Negative control.** Undersize the ring to 64 KiB and run at full syscall rate. The counter must
-become non-zero **and be displayed** — a trace view that silently drops records shows a clean picture
-of a broken system.
+become non-zero **and be displayed** — a trace view that silently drops records shows a clean
+picture of a broken system.
 
 ### D8 — The 35 principle pages · 14 d
 
@@ -3530,15 +3568,16 @@ re-renders and compares bytes, so a hand-edited asset is a failing gate and not 
 **An artwork icon is counted in `drewIcons` and NOT as a third category**, which keeps
 `drewPictures + drewIcons === shownRows` true. **The budget is corrected and not exceeded**:
 `DOBJ_CAP` is a per-process count. **And the second rendering is a real cost, recorded rather than
-hidden** — `src/wm/icons.mjs` goes on drawing the same subjects as vectors for the taskbar, the start
-menu and the jump lists, where a DOM renderer wants one; a process cannot emit SVG, so once the
-desktop became a `files` process the only route from artwork to a row was PIXELS (317, 319, D42).
+hidden** — `src/wm/icons.mjs` goes on drawing the same subjects as vectors for the taskbar, the
+start menu and the jump lists, where a DOM renderer wants one; a process cannot emit SVG, so once
+the desktop became a `files` process the only route from artwork to a row was PIXELS (317, 319,
+D42).
 
 ### 2 · `~` was `/usr/share` at the prompt — and the brief's cause was NOT the cause
 
 **The brief's diagnosis was a hypothesis and it was wrong.** The measured cause, from instrumenting
 `defaultHome` in `src/bin/sh.mjs` on the bare URL: a **first-syscall `-EINTR`** read as "there is no
-home directory", which sent every shell to the read-only base. `-EINTR` is a NORMAL RETURN and not a
+home directory", which sent every shell to the read-only base. `-EINTR` is a normal return and not a
 verdict.
 
 **The fix is `env.std.unInterrupted`, and it closed a seven-way duplication** — the retry had been
@@ -3549,43 +3588,43 @@ caller and the one that earned the move, as a DEFECT rather than as tidiness.
 home directory is ENSURED on every writable boot. `ensureHome` installs NOTHING — it creates a name
 and stops, and leaves an existing home exactly as it is, empty included — so it is not a reseed
 (28). **After the seed and never before it, and the margin is one entry**: measured over the real
-`src/fs/vfs.mjs`, `rename` onto an EMPTY existing directory is ALLOWED and onto a NON-EMPTY one it is
-ENOTEMPTY.
+`src/fs/vfs.mjs`, `rename` onto an EMPTY existing directory is ALLOWED and onto a non-empty one it
+is ENOTEMPTY.
 
 ### 3 · the home tree is `/home/nchafy`
 
 **Two constants and they must be EQUAL:** `SEED_DEST` in `src/kernel/seed.mjs` and `HOME_DIR` in
-`src/libos/std.mjs`. Not an evadable second copy: a process may not import kernel code, so the kernel
-publishes `dest` in the boot report and `www/shell.mjs`'s `seedState` compares the two on every boot
-and publishes `drifted`. A drift means every program opens a directory the seed did not create, and
-the only symptom is an empty window. There is a THIRD path in the same comparison now — the kernel's
-per-boot `ensureHome`, published as `fs.home`, with `homeDrift` for it.
+`src/libos/std.mjs`. Not an evadable second copy: a process may not import kernel code, so the
+kernel publishes `dest` in the boot report and `www/shell.mjs`'s `seedState` compares the two on
+every boot and publishes `drifted`. A drift means every program opens a directory the seed did not
+create, and the only symptom is an empty window. There is a THIRD path in the same comparison now —
+the kernel's per-boot `ensureHome`, published as `fs.home`, with `homeDrift` for it.
 
-**It was `/Users/Default` until M26** — two characters from `/usr`, side by side at the root, which is
-the one distinction D40 turns on — and `/home/<name>` is the Linux answer this runtime already half
-shipped with `src/skel/`. **An existing volume keeps its tree at `/Users/Default` and is NOT
+**It was `/Users/Default` until M26** — two characters from `/usr`, side by side at the root, which
+is the one distinction D40 turns on — and `/home/<name>` is the Linux answer this runtime already
+half shipped with `src/skel/`. **An existing volume keeps its tree at `/Users/Default` and is NOT
 migrated.**
 
 **3a · boot reports the old tree, and one command consolidates it — DONE.** `legacyTree` in
 `src/kernel/seed.mjs` is SYNCHRONOUS and **the notice is a read that moves nothing**. The command is
 `/usr/bin/oldhome`, which replaces the advice `mv /Users/Default/* ~/` would have been. The proof is
-`bench/legacy-home/probe.py`: 16 clauses over THREE LOADS of the bare URL. **Two controls corrected
+`bench/legacy-home/probe.py`: 16 clauses over three loads of the bare URL. **Two controls corrected
 the clauses they were aimed at.**
 
 ### 4 · a `.desktop` shortcut to a location is a symlink — DONE, two of four
 
 **The split is the spec's, and the line between them was MEASURED** (328, 329). freedesktop reserves
 `.desktop` for an `Exec=` with arguments; a shortcut to a location is a plain symlink, and
-`vfs.symlink` is the integrity-checked way to store a path here (309). So `Computer` → `/` and `Home`
-→ the session tree are symlinks created by `SKEL_LINKS` under the once-only `mkdir` gate, in
-USERLAND. **`Programs` IS NOT, and trying it is what produced constraint 329**: a symlink across a
+`vfs.symlink` is the integrity-checked way to store a path here (309). So `Computer` → `/` and
+`Home` → the session tree are symlinks created by `SKEL_LINKS` under the once-only `mkdir` gate, in
+USERLAND. **`Programs` is NOT, and trying it is what produced constraint 329**: a symlink across a
 mount point did not resolve, `ls ~/Desktop/Programs` answered ENOENT, and the desktop drew a generic
 page with every check green. **329 is a FIXED defect now — resolution crosses mounts** (`CrossMount`
 in `src/fs/vfs.mjs`, `walkCrossings` in `src/fs/mounts.mjs`, `atPath` in `src/kernel/calls.mjs`), so
 `Programs` is a launcher by choice. **The Recycle Bin is neither**: the Bin is created by the first
 delete, so the link would DANGLE on a fresh volume.
 
-**And making `Computer` a symlink exposed a defect that was already there: a DESKTOP THAT
+**And making `Computer` a symlink exposed a defect that was already there: a desktop that
 NAVIGATES** (330). It was latent and not introduced — a plain FOLDER on the desktop reaches the same
 branch. A desktop's chrome is suppressed (323), so it has no Back button and no address strip: a
 `relist` on the `WROLE_DESKTOP` window turns the wallpaper into a file listing with no way out.
@@ -3594,13 +3633,13 @@ branch. A desktop's chrome is suppressed (323), so it has no Back button and no 
 ### 5 · a file created in the desktop folder now appears, by polling
 
 **The cheap check was measured before it was chosen.** `dirSignature`/`markDirStamp`/`pollDir` in
-`src/bin/files.mjs`, with the stamp taken in `commitRows` and nowhere else so it can never describe a
-listing the window is not showing. **Both fields and not just the stamp:** `VFS.now()` is
-`Date.now()`, millisecond resolution, so a create and an unlink inside one millisecond need the entry
-count to separate them. `dirChanges` against `dirPolls` is the clause that tells a poll from an
-unconditional rebuild, and `dirDeferred` is a change SEEN and held back because a rename or a menu
-was open. **The desktop only, and the scope is deliberate:** a desktop is the window a reader leaves
-open.
+`src/bin/files.mjs`, with the stamp taken in `commitRows` and nowhere else so it can never describe
+a listing the window is not showing. **Both fields and not just the stamp:** `VFS.now()` is
+`Date.now()`, millisecond resolution, so a create and an unlink inside one millisecond need the
+entry count to separate them. `dirChanges` against `dirPolls` is the clause that tells a poll from
+an unconditional rebuild, and `dirDeferred` is a change SEEN and held back because a rename or a
+menu was open. **The desktop only, and the scope is deliberate:** a desktop is the window a reader
+leaves open.
 
 ### 6 · the address trail drew a BACKSLASH — now it is a `/`
 
@@ -3613,27 +3652,28 @@ caught by the run and not by reading.**
 
 ### 7 · the desktop hid the wallpaper, and dragging an icon ended the desktop
 
-**It was unconditional on the desktop, which is why one reader found it in one gesture.** The rig had
-to be fixed before either control could run. **The wallpaper clause was wrong on its first spelling
-and a control is what found it**: a white sheet reads a WIDER luma spread than the gradient it hid
-(50.0 against 17.8), so `--control opaque-canvas` moves `theWallpaperShowsThrough` and HOLDS the
-canvas clause.
+**It was unconditional on the desktop, which is why one reader found it in one gesture.** The rig
+had to be fixed before either control could run. **The wallpaper clause was wrong on its first
+spelling and a control is what found it**: a white sheet reads a WIDER luma spread than the gradient
+it hid (50.0 against 17.8), so `--control opaque-canvas` moves `theWallpaperShowsThrough` and HOLDS
+the canvas clause.
 
-`bench/m26-desktop/probe.py` is **THE BARE URL, LOOKED AT**: are the icons PICTURES, is `~` the home,
-does a file touched at a real prompt appear, does the WALLPAPER show between the icons, does a DRAG of
-one leave the desktop alive, and DOES THE ICON GO WHERE IT WAS PUT? 15 of 15. **It exists because the
-whole suite was green through SEVEN defects a reader saw by opening the page**
-(`docs/PRACTICES.md` P12) — and then through an EIGHTH: the icon not moving at all. Six controls, each
-moving a declared subset, `--prove-failure` running all six at once.
+`bench/m26-desktop/probe.py` is **the bare URL, looked at**: are the icons PICTURES, is `~` the
+home, does a file touched at a real prompt appear, does the WALLPAPER show between the icons, does a
+DRAG of one leave the desktop alive, and does the icon go where it was put? 15 of 15. **It exists
+because the whole suite was green through SEVEN defects a reader saw by opening the page**
+(`docs/PRACTICES.md` P12) — and then through an EIGHTH: the icon not moving at all. Six controls,
+each moving a declared subset, `--prove-failure` running all six at once.
 
-**`--negative arrange-needs-bytes`** is the ARRANGEMENT BACK ON THE DATA PATH, so an icon with no
+**`--negative arrange-needs-bytes`** is the arrangement back on the data path, so an icon with no
 bytes to offer cannot be moved: **4 / 56 on m14, and the narrowness IS the finding** — every other
 drag clause on that page drags a `.desktop` file, the one desktop row with bytes, so it was green
-while HALF THE SHIPPED ICONS could not be dragged anywhere.
+while half the shipped icons could not be dragged anywhere.
 
-**Intermittents, recorded and not re-run to green** (P11). Several were seen across these slices; the
-one that is explained is a type gesture waiting on a batch count, where two of three driven
-keystrokes had not been consumed when the page read the strip. The rest are recorded without a cause.
+**Intermittents, recorded and not re-run to green** (P11). Several were seen across these slices;
+the one that is explained is a type gesture waiting on a batch count, where two of three driven
+keystrokes had not been consumed when the page read the strip. The rest are recorded without a
+cause.
 
 ---
 
@@ -3643,7 +3683,7 @@ keystrokes had not been consumed when the page read the strip. The rest are reco
 environment; `grep -c "env_get\|env_set"` is what answered the real question. **What was a real gap,
 and its shape was not the briefed one either.**
 
-**What exec would cost — COSTED, NOT BUILT.** Three rig defects are recorded, because each one
+**What exec would cost — COSTED, NOT built.** Three rig defects are recorded, because each one
 produced a GREEN or a plausible red.
 
 31 expectations. See `bench/m27-env/proofs.html` and the check's own registration for the clause
@@ -3656,7 +3696,7 @@ list.
 22 expectations over the landing page, with `stage-freed-early` and
 `refusal-counter-undeclared` as its controls.
 
-**A KERNEL PANIC SHIPPED IN THIS MILESTONE AND LIVED IN `main` FOR A WEEK (351).** `82f4e7c` split
+**A kernel panic shipped in this milestone and lived in `main` for a week (351).** `82f4e7c` split
 one refusal counter into four and typed `r` for `at`; reporting a single refused file was a
 `ReferenceError`, and `handle()` turns a throw into `panic`. `-ENOSPC` is the first arm and the only
 one a drop that LANDS ever runs, so every clause here was green over it. The gesture that reaches it
@@ -3668,9 +3708,9 @@ than asserted.
 
 ---
 
-## M32 — `xray`: THE TEACHING ARM IS A PROCESS, AND IT IS A SNAPSHOT YOU STEP THROUGH · done · 1 day
+## M32 — `xray`: the teaching arm is a PROCESS, and it is a snapshot you step through · done · 1 day
 
-**THE SECOND ASK REPLACED THE FIRST DESIGN, AND `top` IS WHY.** The window shipped as a live tail
+**The second ask replaced the first design, AND `top` is why.** The window shipped as a live tail
 that refreshed every second, and the owner's correction was *"i want xray to be human readable. we
 should provide a snapshot view where i can look through what's going on step by step. then i should
 be able to go into a given process and see what is running in it at any given step. doesn't need to
@@ -3679,23 +3719,24 @@ Linux name for the thing that does live sampling — and once that program has t
 live view is the duplicated half. What a trace affords that a sampler cannot is HISTORY, and history
 wants a cursor.
 
-**A STEP IS ONE RECORD, AND THAT DECISION IS WHAT MAKES THE THIRD SENTENCE ANSWERABLE.** The kernel
+**A step is one record, and that decision is what makes the third sentence answerable.** The kernel
 writes two records per syscall, so the trace is a log of state transitions rather than a list of
 events — and replaying records 0..i RECONSTRUCTS, for every process, whether it is *inside* a call
 at step i and which one. `stateAt` is that replay. A pair would have hidden exactly the state worth
 seeing: between an enter and its exit a process is PARKED, and `read` entered at step 86 and still
 open at 91 is five steps of a process waiting, which a one-row-per-call view draws as one line.
 
-**AND FREEZING REMOVED A WHOLE CLASS OF DEFECT RATHER THAN ONLY ANSWERING A PREFERENCE.** The live
-version fought itself, measured: a trace window moves on its own, so a selected call lapsed out of it
-about once a second on a busy desktop and the selection jumped to the newest — which also reset the
-lesson a reader was half way through. A frozen snapshot is an index into an array that cannot slide.
+**And freezing removed a whole class of defect rather than only answering a preference.** The live
+version fought itself, measured: a trace window moves on its own, so a selected call lapsed out of
+it about once a second on a busy desktop and the selection jumped to the newest — which also reset
+the lesson a reader was half way through. A frozen snapshot is an index into an array that cannot
+slide.
 **It also removes the observer effect from BROWSING**: `stepCalls` is **0** and is published as a
 figure, because every step is arithmetic over bytes already in hand. The snapshot is paid for once —
 measured at 39 calls — and the trace is read FIRST so the `/proc` walk that follows is not in the
 window it annotates.
 
-**HUMAN READABLE IS A CLAUSE AND NOT A TASTE.** The version this replaced drew `SEQ PID NR NAME KIND
+**Human readable is a clause and NOT a taste.** The version this replaced drew `SEQ PID NR NAME KIND
 R0 EXTRA T` — the record's layout rather than a reading of it. A row is now a sentence:
 `calls read(fd 7)` … `read returns 64` in 14.0 µs, `open returns EROFS`. An argument is named ONLY
 where the ABI fixes its meaning, and `ARG0_IS` omits the rest rather than guessing — `open`'s first
@@ -3726,19 +3767,19 @@ browser tab, field for field.
 `bench/m32-xray/probe.mjs`, against the REAL `TraceRing` and the REAL `renderTrace` under plain
 node. Every one of these is a way a trace viewer draws a clean picture of a wrong reading:
 
-1. **THE VIEW IS A WINDOW, NOT A LOG.** `/dev/trace` renders the newest `TRACE_RENDER_LIMIT`
+1. **The view is a window, NOT a log.** `/dev/trace` renders the newest `TRACE_RENDER_LIMIT`
    records of a 524,288-record ring. The census says so on screen, always. It was 256 records —
    **0.049%** — and is now DERIVED from `MAX_INLINE`: see §The fifth figure, spent, below.
-2. **THE RENDERED ROW OMITS `callid`.** The 32-byte record carries `TR_CALLID`; `renderTrace` does
+2. **The rendered row omits `callid`.** The 32-byte record carries `TR_CALLID`; `renderTrace` does
    not print it. So the join is by `(pid, nr)` over open calls — correct for every overlap this
    kernel can produce, since a process is parked in the one call it issued — and the limit is
    **declared** in the program rather than hidden.
-3. **AN ORPHAN EXIT GETS NO DURATION, AND THE NAIVE READING INVENTS `0.0 µs`.** The orphan is the
+3. **An orphan exit gets no duration, and the naive reading invents `0.0 µs`.** The orphan is the
    oldest row a wrapped window has, so dating it from the window's start is its own stamp minus
    itself. A `0.0 µs` cell reads as a call that returned instantly; a withheld figure reads as one
    the window cannot account for. **The probe's own clause asserted a POSITIVE invented duration and
    was falsified by its first run** — which is how the zero was found.
-4. **TWO LOSSES, AND `dropped` SEES ONLY ONE.** The ring's `dropped` counts records it overwrote. A
+4. **Two losses, AND `dropped` sees only one.** The ring's `dropped` counts records it overwrote. A
    reader sampling slower than its window is wide loses records the ring never dropped: measured,
    **256 missed while `dropped` read 0**. `seq` closes it. Both are drawn — and the reader's own
    trim is a THIRD, so three are drawn now, each only when there is one to report.
@@ -3750,10 +3791,10 @@ node. Every one of these is a way a trace viewer draws a clean picture of a wron
 because `TRACE_RENDER_LIMIT` is a shared constant two of M3's proofs read and an M3 regression would
 have arrived attributed to M32.
 
-**The owner spent it, asking the question the figure was hiding: why are records being lost at all?**
-They are not the ring's loss and not the trim's. `/dev/trace` served 256 records and `xray` samples
-every 500 ms, so anything busier than 128 syscalls per half-second scrolled past the window before
-the reader saw it, with `dropped` reading 0 throughout (353).
+**The owner spent it, asking the question the figure was hiding: why are records being lost at
+all?** They are not the ring's loss and not the trim's. `/dev/trace` served 256 records and `xray`
+samples every 500 ms, so anything busier than 128 syscalls per half-second scrolled past the window
+before the reader saw it, with `dropped` reading 0 throughout (353).
 
 `TRACE_RENDER_LIMIT` is now `(MAX_INLINE - TRACE_HEAD_MAX) / TRACE_ROW_MAX`: **693 records, 94 B per
 row, 346 complete calls — 2.7x the old window at 93.6% of the reply.** Widening is the only fix that
@@ -3776,12 +3817,12 @@ when that constant is tuned**, and only the tuning reveals it.
 
 **And it found two negative controls resting on the desktop being busy.** `--negative naive-pairing`
 reported *"m32 recorded 'no orphan exit is ever given a duration' and it HELD under this control"* —
-proving nothing over a tree it had correctly altered. The coupling is the same one: the control needs
-an orphan, an orphan needs a lost enter, and a 693-record window on a quiet page loses none. So
-`xray --window N` is a declared control flag — it narrows THIS READER's own window and lands it on an
-exit, which is the only route to an edge, because a process cannot ask `/dev/trace` for a narrower
-limit. `www/m32.html` passes it in EVERY world: a control can only move a clause the base world
-states for a real reason.
+proving nothing over a tree it had correctly altered. The coupling is the same one: the control
+needs an orphan, an orphan needs a lost enter, and a 693-record window on a quiet page loses none.
+So `xray --window N` is a declared control flag — it narrows this reader's own window and lands it
+on an exit, which is the only route to an edge, because a process cannot ask `/dev/trace` for a
+narrower limit. `www/m32.html` passes it in EVERY world: a control can only move a clause the base
+world states for a real reason.
 
 Three things came out of wiring it, none of them about the flag:
 
@@ -3790,9 +3831,9 @@ Three things came out of wiring it, none of them about the flag:
    have happened. It takes the newest paint now.
 2. **The loss line had no clause in the loud direction at all.** *"No loss is reported when nothing
    was lost"* is a disjunction a reader at an edge satisfies by its first term. The silent half is
-   `bench/m32-xray/drive.py`'s, over the bare URL where nothing is lost; the loud half is the page's,
-   where records provably were. **Neither half compares one phase's figures to another's pixels**,
-   which a biconditional over them did (`docs/PRACTICES.md` P15).
+   `bench/m32-xray/drive.py`'s, over the bare URL where nothing is lost; the loud half is the
+   page's, where records provably were. **Neither half compares one phase's figures to another's
+   pixels**, which a biconditional over them did (`docs/PRACTICES.md` P15).
 3. **`--negative no-census` grew a fifth label.** Under a cap the reading always loses records, so
    suppressing the census hides a loss that HAPPENED — which is D7's own sentence rather than an
    extra casualty. Both declarations caught their own staleness and exited 4 rather than passing.
@@ -3813,17 +3854,17 @@ and the probe all carry the correction.
 `/usr/lessons/<subject>.txt` (`std.LESSON_DIR`), one per subject, each naming the calls it covers in
 a `calls:` field — **so the program holds no syscall table at all** and a subject cannot come to
 disagree with the calls it claims. freedesktop's own rule for a menu, where the listing is built
-from files on disk. The audit: **12 lessons claim all 65 syscalls the ABI names, each exactly once**,
-so no row the stream can draw is unexplained.
+from files on disk. The audit: **12 lessons claim all 65 syscalls the ABI names, each exactly
+once**, so no row the stream can draw is unexplained.
 
-**TWO AXES, AND COLLAPSING THEM IS THE DEFECT.** `verdict:` is about THE SYSTEM — `live`,
-`partial`, `inverted`, `absent` (§7) — and `honesty:` about THE VIEW — `instrumented`, `emulated`,
+**Two axes, and collapsing them is the defect.** `verdict:` is about the system — `live`,
+`partial`, `inverted`, `absent` (§7) — and `honesty:` about the view — `instrumented`, `emulated`,
 `simulated` (§2). Both are drawn, so a view cannot present a model as a reading or a gap as a
 feature. **The two `absent` lessons are the most valuable in the corpus**: a teaching tool that
 documents only what it has is a brochure, and `scheduling` and `virtual-memory` are where this
 system's honesty lives. `no-fork` is the `inverted` one.
 
-**`absent` DOES NOT MEAN "CLAIMS NO SYSCALL", and the probe falsified that clause too.**
+**`absent` does NOT mean "claims no syscall", and the probe falsified that clause too.**
 `scheduling` is absent as a mechanism and still claims `sched_yield` and `clock_nanosleep`, because
 those calls exist — and that pairing is the best row in the corpus: a reader who selects a real
 `sched_yield` and is told the scheduler it belongs to is absent has learnt something no
@@ -3863,13 +3904,13 @@ key that moved in one direction only would satisfy one), Home and End reach the 
 INTO a process** — measured, the title became `desktop.mjs(1) — step 4 of 256` — and Escape comes
 back out. `scripts/cdp.py` gained `Home` and `End` rows to drive it, which is the same shape as the
 `F1`-`F12` rows `scripts/bidi.py` gained for M20.
-A LAYOUT PASS runs on every invocation and is not behind a flag: it reads every run out of
+A layout pass runs on every invocation and is not behind a flag: it reads every run out of
 `Surface.runs` and asks whether two share a baseline and overlap, or leave the surface. It caught
 the redesign's own first defect immediately — the lesson prose was wrapped at one type size and
 drawn one point larger, so every line ran about 10% long and off the edge
 (`x=[16,1634] outside [0,1536]`).
 
-**THE SECOND ENGINE, AND IT IS THE PAGE'S OWN CLAUSES RATHER THAN A SECOND OPINION.**
+**The second engine, and it is the page's own clauses rather than a second opinion.**
 `python3 bench/m32-xray/firefox-xray.py` — **47 of 47 in Firefox 156 at dpr 1**, with the bare URL
 reaching `live`, and `--prove-failure` moving exactly the two census clauses there too. The ratio is
 the point: Chrome drives this suite at **dpr 2** and Firefox defaults to **1**, which is precisely
@@ -3881,7 +3922,7 @@ run stayed green (constraint 301).
 
 **Negative controls.** Each moves exactly its declared subset:
 - `--negative no-census` — **2 of 53**. D7's own control, in its words: *"the dropped-record counter
-  must become non-zero AND BE DISPLAYED — a trace view that silently drops records shows a clean
+  must become non-zero and be displayed — a trace view that silently drops records shows a clean
   picture of a broken system."* The drawn census visibly loses `ring dropped 0 · I missed 0` and
   **everything else holds**: the trace is still read, paired and drawn.
 - `--negative naive-pairing` — **1 of 53**, the narrowest in this check. Scored on `orphansDated`
@@ -3895,8 +3936,8 @@ run stayed green (constraint 301).
 A `/code-review high` pass over the diff returned **12 findings; 11 were real and are fixed, and the
 first one is a defect in code this milestone does not own.**
 
-**`DLT_ELLIPSIS` AND `maxWidth` ARE DECLARED IN THE ABI AND THE RENDERER NEVER READS THEM.**
-`src/abi.mjs` says of a `DL_TEXT` run that "a5 IS READ ONLY UNDER `DLT_ELLIPSIS`, where it is the
+**`DLT_ELLIPSIS` AND `maxWidth` are declared in the ABI and the renderer never reads them.**
+`src/abi.mjs` says of a `DL_TEXT` run that "a5 is read only under `DLT_ELLIPSIS`, where it is the
 run's maximum width in surface px". `src/wm/surface.mjs`'s text path is a bare
 `fillText(got.text, op.a0, op.a1)` and nothing there touches `op.a5` for a text op at all — so
 **every `maxWidth` in every program bounds nothing.** `src/bin/files.mjs` passes the flag at nine
@@ -3912,7 +3953,7 @@ occupied x=[479,828] and the citations run x=[485,1280] — **the same baseline,
 for eleven of the twelve lessons** — and the key line ran 20 px past the surface edge, cutting its
 own trailing path. The citations have their own line now and every run is clipped by the program.
 
-**AND THE FIX FOR IT BECAME A CHECK, which found a second defect the suite had passed over by
+**And the fix for it became a check, which found a second defect the suite had passed over by
 luck.** `bench/m32-xray/drive.py`'s layout pass reads every run out of `Surface.runs` and asks
 whether any two share a baseline and overlap, or leave the surface. It immediately caught
 `2340 (enter lost)` — 17 characters in a `RESULT` column priced for 16.5 — running into the
@@ -3941,25 +3982,26 @@ select record 0 and have the selection yanked a second later (`NO_SELECTION = -1
 `bench/m31-fhs/probe.py`'s own prose counted 35 programs and 3 help files; and `WPTR_UP` was
 imported and unused.
 
-**One finding is recorded and NOT fixed, because it is latent and not mine.** `check_landing`'s
+**One finding is recorded and NOT fixed, because it is latent and inherited.** `check_landing`'s
 doc-`cat` loop now reads 339 lines into a terminal whose scrollback is capped at 400
-(`src/wm/terminal.mjs` `MAX_LINES`), and `_m15_type` slices the screen by CHARACTER OFFSET — so once
-trimming starts it reads the wrong window and reports a readable doc as unreadable. `src/doc/xray.txt`
-contributed the last 118 lines. A fifth doc file crosses it. It does not fire today.
+(`src/wm/terminal.mjs` `MAX_LINES`), and `_m15_type` slices the screen by character offset — so once
+trimming starts it reads the wrong window and reports a readable doc as unreadable.
+`src/doc/xray.txt` contributed the last 118 lines. A fifth doc file crosses it. It does not fire
+today.
 
-### `top` IS `top`, AND THE RENAME IS 230 REFERENCES ACROSS 39 FILES
+### `top` IS `top`, and the rename is 230 references across 39 FILES
 
 The program is `src/bin/top.mjs` and the mount row is `/usr/bin/top`; `TOP_METRICS` is
 `TOP_METRICS`; the help file is `src/doc/top.txt` and the bench driver `bench/m14-shell/top.py`.
 The four old paths are not written here as paths, because `scripts/check_links.py` resolves every
 one it finds and a milestone that cited its own deleted filenames would fail that gate — which it
-did, and the three it named are why this sentence is phrased this way. **The WINDOW is still titled "Task Manager"**, which is this project's dual
-identity rather than a missed reference: a Windows 7 surface over a Linux-shaped runtime, so the
-binary in `/usr/bin` takes the Unix name and the frame keeps the one a reader of that desktop
-expects. One line reverses it if that reads wrong.
+did, and the three it named are why this sentence is phrased this way. **The WINDOW is still titled
+"Task Manager"**, which is this project's dual identity rather than a missed reference: a Windows 7
+surface over a Linux-shaped runtime, so the binary in `/usr/bin` takes the Unix name and the frame
+keeps the one a reader of that desktop expects. One line reverses it if that reads wrong.
 
-**THE COMMITTED RESULT JSONs WERE DELIBERATELY NOT REWRITTEN.** `bench/m19a-seed/results-*.json`,
-`bench/m22-pins/results-*.json` and `bench/m31-fhs/tree-headless.json` are RECORDED MEASUREMENTS —
+**The committed result JSONs were deliberately NOT rewritten.** `bench/m19a-seed/results-*.json`,
+`bench/m22-pins/results-*.json` and `bench/m31-fhs/tree-headless.json` are recorded measurements —
 what the tree was when the number was taken — and editing them to match a later rename would be
 forging evidence. They say `top` and they are right to.
 
@@ -3982,15 +4024,15 @@ forging evidence. They say `top` and they are right to.
 
 ### The third and fourth asks, and the harness defect the second of them exposed
 
-**THE OWNER ASKED FOR THREE THINGS AND EACH ONE WAS A DESIGN QUESTION RATHER THAN A LABEL.**
+**The owner asked for three things and each one was a design question rather than a label.**
 *"'what happened' should be renamed to operation. i should also be able to scroll through all the
 steps, including the ones since opening xray. we should have a timeline bar that let's us scrub
 through time."*
 
 1. **`WHAT HAPPENED` -> `OPERATION`.** The column header and the man page, and `src/doc/xray.txt` is
    where the sentence grammar is documented.
-2. **THE HISTORY GROWS AND THE VIEW STAYS FROZEN, WHICH IS NOT A CONTRADICTION BUT IT HAD TO BE
-   BUILT AS ONE.** `/dev/trace` renders only the newest 256 records, so a program that read once
+2. **The history grows and the view stays frozen, which is NOT a contradiction but it had to be
+   built as one.** `/dev/trace` renders only the newest 256 records, so a program that read once
    could never show the step a reader was on a minute ago — the records are *gone from the
    rendering*, not from the ring. So capture continues on a **500 ms** timer and APPENDS records
    whose `seq` is new, up to `HISTORY_MAX` = **20,000** (3.8% of the ring against one reading's
@@ -3999,7 +4041,7 @@ through time."*
    untouched by an append**: the cursor, the scroll, the mark, the drill-down and the pinned lesson
    are all a reader's, `openedAtStep` is published so a clause can assert the cursor did not move,
    and `stepCalls` is still **0**.
-3. **THE TIMELINE IS AN INVERSE PAIR, AND ONE DIRECTION IS EXACT ONLY WHILE THE STEPS FIT THE
+3. **The timeline is an inverse pair, and one direction is exact only while the steps fit the
    TRACK.** `xOfStep`/`stepAtX` are declared partners, the same pairing `cellBox`/`cellAtPoint` and
    `columnBoxes`/`columnAt` make. Measured: `x -> step -> x` is stable for **every** pixel of the
    track (467/467 at 500 records, 987/987 at 20,000), and `step -> x -> step` is exact only while
@@ -4008,21 +4050,21 @@ through time."*
    is always honest; a step asking for its pixel quantizes, which is what a 20,000-record history on
    a 987 px track means.
 
-**THE FOURTH ASK SPLIT THE WINDOW INTO AN INSTRUMENT AND A TUTORIAL.** *"the top blurb of 'x of x
+**The fourth ask split the window into an instrument and a tutorial.** *"the top blurb of 'x of x
 records are mine...' should be removed, the info blurb at the bottom should be separated. perhaps we
 can have a `--learn` view of xray that provides descriptions of things."* So `--learn` carries the
 lesson band AND the observer census, and the plain view carries the timeline, the steps, the
 processes and the anatomy line. The division is not cosmetic: the census and the lesson are both
-claims about THE OBSERVER AND THE TEACHING, while everything else is a reading of the system under
+claims about the observer and the teaching, while everything else is a reading of the system under
 observation. **The integrity half was NOT deleted with the blurb** — a loss draws `RECORDS LOST` in
 warm orange in every view, and is silent when nothing was lost, which is a better reading of D7's
 rule than a permanent `dropped 0` a reader learns to stop seeing. The loss SEMANTICS stay scored
 where they can be produced on demand (`bench/m32-xray/probe.mjs`: 256 records missed while the
 ring's `dropped` reads 0).
 
-**AND THE LAYOUT PASS WAS SCORING A WINDOW THAT DOES NOT DRAW THE BAND IT WAS WRITTEN FOR.** That
+**And the layout pass was scoring a window that does NOT draw the band it was written for.** That
 pass exists because a critic found two runs on one baseline in the lesson band, and it navigated to
-the BARE URL — which, correctly, does not pass `--learn`. So after the split it read a view with no
+the bare URL — which, correctly, does not pass `--learn`. So after the split it read a view with no
 lesson in it, and **`--control overlap` patched a line nothing rendered and reported PROVING
 NOTHING**: the control caught a defect in the harness rather than in the program. It reads BOTH
 views now, keyed by `(view, baseline)` so a run in one can never be compared against a run in the
@@ -4035,14 +4077,14 @@ serves the GEOMETRY alone, left-anchored on the verdict's own baseline, which ov
 for every lesson in the corpus — a right-anchored one cleared the verdict by about nine pixels on
 the current longest citation line and so would have passed by luck.
 
-**TWO STALE CONTROL DECLARATIONS WERE CAUGHT BY THE CONTROLS THEMSELVES, in both engines.**
+**Two stale control declarations were caught by the controls themselves, in both engines.**
 `no-census` declared the two loss clauses, which the silence removed; `bench/m32-xray/drive.py`
 reported `BROKEN DECLARATION` and exited 4, and `bench/m32-xray/firefox-xray.py` reported
 `PROVED NOTHING` and exited 4. Neither was found by reading.
 
 **What is owed.**
-- **`src/doc/xray.txt` IS THE LONGEST HELP FILE IN THE OS AND IT SITS AGAINST A BUDGET NOBODY HAD
-  WRITTEN DOWN.** `check_landing`'s *every program's help file is readable at a real prompt, keys
+- **`src/doc/xray.txt` is the longest help file in the OS and it sits against a budget nobody had
+  written down.** `check_landing`'s *every program's help file is readable at a real prompt, keys
   and all* reads what the TERMINAL still holds, and `src/wm/terminal.mjs`'s `MAX_LINES` is 400 —
   of WRAPPED lines, so a 100-column source line costs two. Measured: at **177** source lines the
   first six key rows had scrolled off and the clause went red naming them; at **161**, four; at
@@ -4061,7 +4103,7 @@ reported `BROKEN DECLARATION` and exited 4, and `bench/m32-xray/firefox-xray.py`
   itself" is met three ways. A `.desktop` launcher in `/etc/skel` is deliberately NOT added: the
   copy is once-only and gated on `mkdir`, so it would reach fresh volumes only, and it moves
   `_landing_shortcuts`' expectations and the first-run desktop. A decision, not an oversight.
-- **A FIREFOX GATE EXISTS AND IS GREEN** (above), so the five-milestone class is covered — but it
+- **A Firefox gate exists and is green** (above), so the five-milestone class is covered — but it
   drives the PROOF page and the bare URL and NOT the gestures. `]`/`[`, the wheel's two panes and
   `f` are Chrome-only, and `scripts/bidi.py` can drive all three (`press`, `wheel`, `held`).
 - `--naive-pairing`'s world needs a WRAPPED window; on a quiet page the clause cannot turn, and the
@@ -4080,42 +4122,42 @@ invisible to every driven clause.
 
 ---
 
-## M30 — ONE ENDPOINT, AND IT IS THE PRODUCT · done · 1 day
+## M30 — one endpoint, and it is the product · done · 1 day
 
 `scripts/publish.py` assembles `build/publish`: `index.html` at the ROOT plus `www/`, `src/` and the
 provider manifest's run-time rows, and **NOTHING else** — no docs, no proof pages, no scripts, no
-markdown. Files are COPIED VERBATIM, so "no build step" still holds for development.
+markdown. Files are copied verbatim, so "no build step" still holds for development.
 
 **`PROVIDER_MANIFEST` is DERIVED** from `src/kernel/providerfs.mjs`'s `path:` rows and refuses an
-empty parse, because those rows are fetched at RUN TIME and are invisible to a static scan — omitting
-them ships a site that boots and is a mount short (**343**). `_headers` is GENERATED from
-`scripts/serve.py`'s `ISOLATION_HEADERS`, so the deployed origin and the local server cannot disagree
-about isolation (**341**).
+empty parse, because those rows are fetched at run time and are invisible to a static scan —
+omitting them ships a site that boots and is a mount short (**343**). `_headers` is GENERATED from
+`scripts/serve.py`'s `ISOLATION_HEADERS`, so the deployed origin and the local server cannot
+disagree about isolation (**341**).
 
-`wrangler.toml` is an ASSETS-ONLY Worker, read from the REPOSITORY so it is reviewable in a diff.
+`wrangler.toml` is an assets-only Worker, read from the REPOSITORY so it is reviewable in a diff.
 **Two keys are absent on purpose and the reasons live in that file's comments** — `run_worker_first`
 would stop `_headers` applying and silently drop COOP/COEP, and
 `not_found_handling = "single-page-application"` would answer 200 with the OS for every repository
 path (**345**). With the build command unset the deploy FAILS rather than publishing a half-product
 (**344**).
 
-**The proof** is `bench/m30-endpoint/probe.py`, over the PUBLISH DIRECTORY and not the repo, with
+**The proof** is `bench/m30-endpoint/probe.py`, over the publish directory and not the repo, with
 every non-product path asserted 404. `--prove-failure` scores every control, each moving its
-declared subset; `omit-providers` moves EXACTLY ONE clause while the desktop still comes up green,
+declared subset; `omit-providers` moves exactly one clause while the desktop still comes up green,
 which is 343 as a world. **The clause and control counts are not written here** — the run prints
 both, and the two figures that used to be in this section had each gone stale by a factor.
 
-**`UNFETCHED` in `scripts/publish.py` is the one reference the product may carry to a file it does not
-publish.** Two rows, both attack fixtures for capabilities `src/libos/lockdown.mjs` DELETES, so the
-URL is never fetched — and each row carries a `guard` needle in `lockdown.mjs` that must still be
-present, so the allowance refuses the whole assembly when the capability comes back. That guard is
-what makes it an exemption with an expiry rather than a stale `KNOWN_RED`.
+**`UNFETCHED` in `scripts/publish.py` is the one reference the product may carry to a file it does
+not publish.** Two rows, both attack fixtures for capabilities `src/libos/lockdown.mjs` DELETES, so
+the URL is never fetched — and each row carries a `guard` needle in `lockdown.mjs` that must still
+be present, so the allowance refuses the whole assembly when the capability comes back. That guard
+is what makes it an exemption with an expiry rather than a stale `KNOWN_RED`.
 
 **The M30 crawl also closed hand-written copies**: `mountOp` in `src/kernel/calls.mjs` now calls
 `journalMeta`, and five more pages were converted to `requireIsolation`.
 
-**THE DEPLOY SUCCEEDED AND THE PRODUCT DID NOT BOOT, TWICE, FOR TWO FAULTS NEITHER OF WHICH IS IN
-THE FILES.** Both were in a RESPONSE HEADER, which is why 34 of 34 registered checks were green
+**The deploy succeeded and the product did NOT boot, TWICE, for two faults neither of which is in
+the files.** Both were in a response header, which is why 34 of 34 registered checks were green
 through them: every check is served by `scripts/serve.py`, so the suite measured the harness's own
 capabilities rather than a host's.
 
@@ -4124,45 +4166,46 @@ capabilities rather than a host's.
    were all ENODEV, so `seed.why` read "there is no base to copy" and the desktop died on `term`.
    `rangeOptional` on the `local` row is the fix. `bench/range-optional/` is the gate — 22 node
    clauses over two real origins and 9 in Chrome over the bare URL — and its control reproduces the
-   three deployed notes BYTE-IDENTICALLY.
+   three deployed notes byte-identically.
 2. **M6's process-realm policy was absent** (346). `lockdown.mjs` ships in `src/`; the CSP is a
    header `serve.py` sent and nothing else did. `TARGETS` does not remove `eval` or `Function`, so
    every deployed realm could evaluate text no linker checked. `publish.py` now generates a second
    `_headers` rule derived from `serve.py`'s own prefix and policy, and the probe asserts the
    policy is THERE and that it is ONLY there — two clauses, one control each.
 
-**A PREDICTION IN THAT SECOND CHANGE WAS FALSIFIED BY RUNNING THE CONTROL, AND THE SUBSET STAYED
+**A prediction in that second change was falsified by running the control, and the subset stayed
 PUT.** `theProcessRealmPolicyIsOnTheWire` was added to `omit-src`'s declared set on the reasoning
 that a tree with no `src/` has no realm script — and `--control omit-src` reported it GREEN, because
-`src/libos/process.mjs` and `src/libos/syscall.mjs` are PROVIDER MANIFEST ROWS and are published by
+`src/libos/process.mjs` and `src/libos/syscall.mjs` are provider manifest rows and are published by
 the `providers` root. The row was taken back out.
 
-**THE POST-DEPLOY VERIFICATION IS THREE COMMANDS**, and they have been run — **all three as wanted**,
-so constraint 346's last paragraph is measured and the silent direction does not exist on this host:
+**The post-deploy verification is three commands**, and they have been run — **all three as
+wanted**, so constraint 346's last paragraph is measured and the silent direction does not exist on
+this host:
 
 ```sh
 curl -sS --path-as-is -D- -o /dev/null https://nickchafy.com/src/libos/process.mjs                 # CSP present, 13,691 B
 curl -sS --path-as-is -D- -o /dev/null https://nickchafy.com/src/kernel/../libos/process.mjs       # CSP present, 13,691 B
-curl -sS --path-as-is -D- -o /dev/null https://nickchafy.com/src/libos/../kernel/kernel.mjs        # CSP ABSENT,  121,085 B
+curl -sS --path-as-is -D- -o /dev/null https://nickchafy.com/src/libos/../kernel/kernel.mjs        # CSP absent,  121,085 B
 ```
 
 The middle row is the one that mattered: the dot-segment spelling of a realm path is normalized
 before `_headers` matching, so it carries the policy rather than serving realm bytes bare. It is a
-HOST BEHAVIOUR and not a guarantee — Cloudflare documents matching and selection separately — so the
+host behaviour and not a guarantee — Cloudflare documents matching and selection separately — so the
 block stays here to be re-run after a host change.
 
-**AND A READER THEN HIT A PREFLIGHT FAILURE IN FIREFOX THAT WAS NOT THIS, AND THE PAGE MISREPORTED
+**And a reader then hit a preflight failure in Firefox that was NOT this, and the page misreported
 IT (constraint 348).** The report was *"3 required capabilities missing. The kernel cannot boot."*
 naming `worker is isolated`, `OPFS sync handle` and `worker can block`. All three are probed inside
 ONE worker built from a `blob:` URL, and the two detail strings in the report were the FALLBACKS
-rather than `workerProbe.syncError`/`blocksError` — so neither key was set, so that worker never ran.
-One fault, three rows, and the rows pointed at OPFS and Atomics, neither of which had been asked.
-Measured against the deployment with Firefox 156 headless over WebDriver BiDi: `preflight: "ok"`,
-10 rows, zero MISSING, the worker answering `{isolated: true, sync: true, blocks: true}` — the same
-on `build/publish` served locally and on the repo's `/www/`, and the same for a CLASSIC worker built
-the same way. So the deployed origin and `type: "module"` are both excluded, and the remaining cause
-is local to that browser.
-**THE GATE IS `bench/shell-landing/firefox-preflight.py`**: 7 clauses, and it takes a `--url` so the
+rather than `workerProbe.syncError`/`blocksError` — so neither key was set, so that worker never
+ran. One fault, three rows, and the rows pointed at OPFS and Atomics, neither of which had been
+asked. Measured against the deployment with Firefox 156 headless over WebDriver BiDi: `preflight:
+"ok"`, 10 rows, zero MISSING, the worker answering `{isolated: true, sync: true, blocks: true}` —
+the same on `build/publish` served locally and on the repo's `/www/`, and the same for a CLASSIC
+worker built the same way. So the deployed origin and `type: "module"` are both excluded, and the
+remaining cause is local to that browser.
+**The gate is `bench/shell-landing/firefox-preflight.py`**: 7 clauses, and it takes a `--url` so the
 deployment is read by the same clauses as a local tree — `7 of 7` against
 `https://nickchafy.com/` and `7 of 7` against the tree. Its two controls break the two branches
 SEPARATELY, because one `catch` is not the other: `no-worker` fails the load (the asynchronous
@@ -4170,11 +4213,11 @@ SEPARATELY, because one `catch` is not the other: `no-worker` fails the load (th
 did not exist before the fix). Each moves EXACTLY the declared six and holds
 `preflightReachedAVerdict`, which is the positive control for the read — a page that threw before
 rendering moves every clause and would otherwise look like a well-reported fault.
-**AND `no-worker` CONFIRMED 206's SHAPE RATHER THAN ASSUMING IT**: Firefox's error event for a
+**And `no-worker` CONFIRMED 206's shape rather than assuming it**: Firefox's error event for a
 worker that cannot load carries no message at all, so the fault reads *"it failed to run, and the
 error event carried no message"*. That branch is load-bearing, not defensive.
 
-**THE DEPLOYED BOOT FAILED FOR TWO REASONS, AND FIXING THE FIRST IS WHAT EXPOSED THE SECOND.** A
+**The deployed boot failed for two reasons, and fixing the first is what exposed the second.** A
 reader reported `Error: /src/bin/term.mjs opened 0 of 1 window(s) within 10000 ms`.
 
 | | before | after 350 | after 357 |
@@ -4183,35 +4226,35 @@ reader reported `Error: /src/bin/term.mjs opened 0 of 1 window(s) within 10000 m
 | boots that failed | 1 in 5 | 4 of 52 | **4 of 25** |
 | loopback boot | 0.85-1.04 s | - | - |
 
-**THE 4-OF-52 IS NOT A STEADY RATE AND THE FIRST READING SAID 4 OF 22.** All four failures fell
+**The 4-of-52 is NOT a steady rate and the first reading said 4 of 22.** All four failures fell
 inside the ~30 minutes after a deploy; 30 later boots on the same unretried code were clean, 20 of
 them consecutively. The defect is established by a captured failing boot, not by a rate — see 357,
 which carries the correction and the reason a per-boot figure may not be quoted.
 
-**350 was LATENCY x MANIFEST LENGTH**: `mountProvider` read each of 62 objects in its own round trip,
-so a good deployed boot spent ~60% of a 10,000 ms staging ceiling waiting. `READ_CONCURRENCY = 6`
-closed it, and the cost is that the thrown failure is now collected BY INDEX and the lowest thrown,
-because several can fail in one batch and the path is in the message.
+**350 was LATENCY x manifest length**: `mountProvider` read each of 62 objects in its own round
+trip, so a good deployed boot spent ~60% of a 10,000 ms staging ceiling waiting. `READ_CONCURRENCY =
+6` closed it, and the cost is that the thrown failure is now collected by index and the lowest
+thrown, because several can fail in one batch and the path is in the message.
 
-**357 WAS THE ABSENCE OF A RETRY**, which 350's speed-up made visible as the only remaining failure.
+**357 was the absence of a retry**, which 350's speed-up made visible as the only remaining failure.
 A captured failing boot carried `{"exit":1,"errno":29,"rows":0}` — EIO, from `files --desktop`'s own
-account — with `seed: null` and `providers: null`: one failed read refused the whole mount, so `/usr`
-was absent, nothing was seeded and the desktop had no icons. The origin does fail a request for an
-object that exists — **one transport failure in 930 requests pooled**, measured apart from the boot
-by `bench/m3-provider/origin-blips.py`, with no status to read (212's shape). A filesystem that
-refuses on any one of 62 reads has no margin at any rate above zero, so the fix is justified by the
-failure mode rather than by the figure.
+account — with `seed: null` and `providers: null`: one failed read refused the whole mount, so
+`/usr` was absent, nothing was seeded and the desktop had no icons. The origin does fail a request
+for an object that exists — **one transport failure in 930 requests pooled**, measured apart from
+the boot by `bench/m3-provider/origin-blips.py`, with no status to read (212's shape). A filesystem
+that refuses on any one of 62 reads has no margin at any rate above zero, so the fix is justified by
+the failure mode rather than by the figure.
 
-**THE RETRY DID NOT CLOSE IT, MEASURED. 4 OF 25 BOOTS STILL FAILED.** Taken 2026-12-11 against the
-deployed origin carrying `READ_ATTEMPTS = 3`: median 2.31 s, and failures at boots 7, 14, 15 and 22 —
-three of them the same `no process took WROLE_DESKTOP within 10000 ms` at ~16 s. So the retry is
+**The retry did NOT close it, MEASURED. 4 OF 25 boots still failed.** Taken 2026-12-11 against the
+deployed origin carrying `READ_ATTEMPTS = 3`: median 2.31 s, and failures at boots 7, 14, 15 and 22
+— three of them the same `no process took WROLE_DESKTOP within 10000 ms` at ~16 s. So the retry is
 sound in itself and gated by 110 clauses, and it is NOT the fix for what a reader hits.
 
-**WHAT THE FOURTH FAILURE SHOWS, AND IT REFRAMES THE WHOLE DIAGNOSIS.** Boot 7 failed in 0.53 s with
+**What the fourth failure shows, and it reframes the whole diagnosis.** Boot 7 failed in 0.53 s with
 `/www/shell.mjs did not load … '/src/abi.mjs' does not provide an export named
 'MONO_ADVANCE_PER_PX'`. Both files exist and agree in the repository, so **the origin served two
-objects from two different builds in one page load**. A Cloudflare assets deploy is not atomic across
-objects, and the boot reads 62 of them.
+objects from two different builds in one page load**. A Cloudflare assets deploy is not atomic
+across objects, and the boot reads 62 of them.
 
 That explains the clustering a transport-blip rate never did: in both measurement rounds every
 failure fell inside the window just after a deploy, and 30 boots then 12 boots later were clean.
@@ -4227,114 +4270,115 @@ flight. The capture still owed is a FAILING boot with `report.retries` read off 
 with EIO would mean the retry fired and was not enough, zero would mean the cause was never a
 transport failure. None has recurred in those 37, so there has been nothing to read.
 
-**THE ANSWER TO THAT QUESTION IS A BUILD MANIFEST, AND IT IS DETECTION AND NOT PREVENTION** (**359**).
-`scripts/publish.py` writes `/build.json` as `{id, files}` over the tree it has just assembled, and
-`src/abi.mjs` holds the path, the digest shape and the parser — the kernel and the page are the two
-readers, so the file can belong to neither. **`id` is a LABEL and `files` is the CHECK**: one stamp
-answers which build a load thinks it is, and only a per-object digest answers whether these bytes
-came from it. The id is derived in PYTHON ONLY, from the sorted `(path, digest)` listing, so there is
-one deriver in the one language that publishes. A mount whose object disagrees with its manifest row
-refuses **ESTALE**, and the page says the one thing that fixes it: reload.
+**The answer to that question is a build manifest, and it is detection and NOT prevention**
+(**359**). `scripts/publish.py` writes `/build.json` as `{id, files}` over the tree it has just
+assembled, and `src/abi.mjs` holds the path, the digest shape and the parser — the kernel and the
+page are the two readers, so the file can belong to neither. **`id` is a LABEL and `files` is the
+CHECK**: one stamp answers which build a load thinks it is, and only a per-object digest answers
+whether these bytes came from it. The id is derived in Python only, from the sorted `(path, digest)`
+listing, so there is one deriver in the one language that publishes. A mount whose object disagrees
+with its manifest row refuses **ESTALE**, and the page says the one thing that fixes it: reload.
 
-**WHAT CANNOT BE COVERED IS NAMED RATHER THAN IMPLIED.** The module graph is linked by the BROWSER,
-so `/www/shell.mjs` importing a symbol `/src/abi.mjs` does not export still fails exactly as it did —
-before the kernel starts, with no syscall and no mount involved. The manifest turns that from a
+**What cannot be covered is named rather than implied.** The module graph is linked by the BROWSER,
+so `/www/shell.mjs` importing a symbol `/src/abi.mjs` does not export still fails exactly as it did
+— before the kernel starts, with no syscall and no mount involved. The manifest turns that from a
 sentence about a missing export into a sentence about a mixed deploy. **An absent manifest leaves a
 boot UNVERIFIED and MUST NOT refuse it**: the repository publishes none, so every check in the suite
 answers 404 for it, and a gate that refuses the development server is a gate nobody runs.
 
-**TWO READS OF ONE FILE IN ONE LOAD CAN LAND ON TWO BUILDS, AND THAT WORLD IS SILENT WITHOUT A
-COMPARISON.** The page reads the manifest from the window and the kernel reads it through `readRange`
-in the worker — exactly two, counted. A manifest answering a DIFFERENT id on its second read mismatches
+**Two reads of one file in one load can land on two builds, and that world is silent without A
+COMPARISON.** The page reads the manifest from the window and the kernel reads it through
+`readRange` in the worker — exactly two, counted. A manifest answering a DIFFERENT id on its second
+read mismatches
 **nothing**, so every mount reports `verified` while the page runs modules from another build. That
 world is 358 with the gate for 358 reporting success, and an id comparison is the only thing that
 sees it.
 
-**THE GATE IS `bench/mixed-deploy/probe.py`, AND IT REPLACED A CLAIM THIS SECTION SHOULD NOT HAVE
+**The gate is `bench/mixed-deploy/probe.py`, and it replaced a claim this section SHOULD NOT have
 MADE.** The three worlds first written here were forced during development against a real origin
 with a real digest disagreement — but by a throwaway under a job scratch directory, and a scratch
 path is not a citation (`authoring-style`). The claim was withdrawn before the rig existed rather
 than left standing, because `grep -c` for `mountState`, `idDrift`, `pageId` and `#alert` across
 `scripts/check.py`, `bench/m3-provider/probe.mjs` and `bench/m30-endpoint/probe.py` was 0, 0 and 0.
 
-**THE SUBJECT IS A DETECTOR, SO IT HAS TWO FAILURE DIRECTIONS AND ONLY ONE OF THEM IS A BROKEN
-PRODUCT**: silence on a mixed deploy, and a banner over a healthy boot. A product-plus-controls shape
-cannot hold both, so the rig declares EVERY clause's value in EVERY world and scores against that
-matrix — the clean world IS the banner's negative control and the faulted worlds ARE silence's, which
-is why the two banner clauses are opposite polarities of one invariant and not one conditional
-clause. `audit_matrix` REFUSES TO RUN a clause declared the same in every world, which is the
+**The subject is a detector, so it has two failure directions and only one of them is a broken
+product**: silence on a mixed deploy, and a banner over a healthy boot. A product-plus-controls
+shape cannot hold both, so the rig declares EVERY clause's value in EVERY world and scores against
+that matrix — the clean world IS the banner's negative control and the faulted worlds ARE silence's,
+which is why the two banner clauses are opposite polarities of one invariant and not one conditional
+clause. `audit_matrix` refuses to run a clause declared the same in every world, which is the
 structural replacement for inversion here: an assertion over a constant inverts, fires, and verifies
 nothing. **14 clauses over 8 worlds, 0 disagreeing, 0 stale**; under `--prove-failure` every world
-reports every clause red with 7 of 8 reaching `phase: live` and **0 timeouts**, so the proof is not a
-BROKEN run wearing a success. **No clause reads prose** — the verdict words are parsed from
+reports every clause red with 7 of 8 reaching `phase: live` and **0 timeouts**, so the proof is not
+a BROKEN run wearing a success. **No clause reads prose** — the verdict words are parsed from
 `src/kernel/providers.mjs`'s own `BUILD` table and the errno name comes from the running page's
 `abi.errName`, so the banner's wording can change without touching a clause.
 
-**`id-drift` IS THE WORLD WORTH THE MOST, because every other clause reads true in it.** A manifest
+**`id-drift` is the world worth the most, because every other clause reads true in it.** A manifest
 answering a different id on its second read mismatches nothing: all three mounts report `verified`,
-`mixed` is false, and the page runs modules from another build in total silence. The id comparison is
-the only thing that sees it.
+`mixed` is false, and the page runs modules from another build in total silence. The id comparison
+is the only thing that sees it.
 
-**WHAT IS STILL OWED, STATED RATHER THAN IMPLIED.** It is NOT registered in `scripts/check.py`, and
+**What is still owed, stated rather than implied.** It is NOT registered in `scripts/check.py`, and
 that is a decision with a reason: eight worlds need eight distinct origins including the repository
 root, which is not the suite's one-browser-one-origin model, and it would add ~46 s to a 437 s run
 (`docs/PRACTICES.md` P4). The committed probe plus `--prove-failure` is the failing-capable check,
-which is `bench/m30-endpoint`'s and `bench/m31-bin`'s own precedent. **A SECOND ENGINE IS OWED**:
+which is `bench/m30-endpoint`'s and `bench/m31-bin`'s own precedent. **A second engine is owed**:
 there is no `bench/mixed-deploy/firefox-*.py`, so every figure above is Chrome's. And one world is
 not forced — a mixed build across TWO providers, `mountState`'s `split` branch — because
 `cfg.usrProvider` is unset on the landing page, making it a drift risk rather than a live defect.
 
-**ONE FIX OF MINE WAS A TOTAL OUTAGE AND A CRITIC FOUND IT.** `parseBuildManifest` tested a digest's
+**One fix here was a total outage and a critic found it.** `parseBuildManifest` tested a digest's
 LENGTH and not its character class, so 64 `z`s — and correct digests spelled in uppercase — parsed,
-then disagreed with every row, refused every mount and killed the desktop from a CORRECT origin. That
-is strictly worse than the intermittent mixed read it exists to catch. The hex class is now tested
-for the id and for every row, and removing the test makes `src/abi.mjs` refuse to load. **`/build.json`
-is also the one file `_headers` sends `no-store`**, for the same direction of reasoning: a cached
-manifest describing a tree that has since been redeployed mismatches everything.
+then disagreed with every row, refused every mount and killed the desktop from a CORRECT origin.
+That is strictly worse than the intermittent mixed read it exists to catch. The hex class is now
+tested for the id and for every row, and removing the test makes `src/abi.mjs` refuse to load.
+**`/build.json` is also the one file `_headers` sends `no-store`**, for the same direction of
+reasoning: a cached manifest describing a tree that has since been redeployed mismatches everything.
 
 The suite still has no Range-ignoring world and no policy-free world:
 `scripts/check.py`'s per-server `Recording` subclass and `Control.serve_kwargs` are the machinery,
-and `--negative ignore-range` is one `serve()` parameter away. **It also has no FLAKY-ORIGIN world**,
-which is the blindness 357 was found through rather than by: every registered check is served from
-loopback, which neither adds latency nor drops a request, so the suite could not see either defect
-and cannot see either fix. `bench/m3-provider/probe.mjs` is the gate for both mechanisms and
-`origin-blips.py` for the origin's own rate; the boot figures needed a real network and nothing
-else produces them.
+and `--negative ignore-range` is one `serve()` parameter away. **It also has no flaky-origin
+world**, which is the blindness 357 was found through rather than by: every registered check is
+served from loopback, which neither adds latency nor drops a request, so the suite could not see
+either defect and cannot see either fix. `bench/m3-provider/probe.mjs` is the gate for both
+mechanisms and `origin-blips.py` for the origin's own rate; the boot figures needed a real network
+and nothing else produces them.
 
 ---
 
 ## `top` shows RATES and not lifetime totals · done
 
-**The kernel keeps MONOTONIC COUNTERS and the VIEWER subtracts two readings and divides** — `top`'s
+**The kernel keeps monotonic counters and the VIEWER subtracts two readings and divides** — `top`'s
 own arithmetic, and the only one available: the kernel cannot know a reader's cadence, `/proc` is
 never cached and constraint 72 keeps the trace ring clock-free (**332**). `makeRates` in
 `src/bin/top.mjs` is the one rate arithmetic.
 
-**The divisor is the MEASURED interval and never `REFRESH_MS`** — the loop refreshes when AT LEAST
+**The divisor is the MEASURED interval and never `REFRESH_MS`** — the loop refreshes when at least
 that has passed, so the nominal figure over-reports by exactly the slip, four-fold at a 4 s refresh
 and with every cell looking plausible. `account.refreshMs` is what the program was TOLD and
 `account.sampleMs` what it MEASURED, two fields because P12 wants a clause to read the first and the
-division to use the second. `KRNL%` and krnlms/sec are ONE number scaled, so only one of them is ever
-computed.
+division to use the second. `KRNL%` and krnlms/sec are ONE number scaled, so only one of them is
+ever computed.
 
 **The first sample and a backwards counter both answer `UNKNOWN_CELL`, and a measured zero answers
 `0`** (**333**) — "idle" and "not yet measured" are two claims, and a reader who cannot tell them
-apart kills the wrong process. **The totals are NOT in the table**: they are in `/proc/<pid>/status`,
-because a tenth column is paid for out of `PROG` (**334**).
+apart kills the wrong process. **The totals are NOT in the table**: they are in
+`/proc/<pid>/status`, because a tenth column is paid for out of `PROG` (**334**).
 
 **The gate.** `bench/m26-rates/probe.mjs` is 20 clauses against the REAL `src/bin/top.mjs` and
-`src/kernel/advance.mjs`'s own table. It prices the grid in CSS px — the pre-rates gap between `STAT`
-and `CALLS` was 0.02 px and is now 4.66 — and REFUSES the tenth column htop's `TIME+`/`CPU%` pair
-would need: 46.4 px paid out of `PROG`, 20 characters of program name instead of 28. **It also found a
-defect in this change**: `toFixed(1)` on a percentage is unbounded in glyphs, so a fault reading drew
-nine of them over `READ/s` (334). `--control` substitutes the NOMINAL divisor — the same counter
-deltas over 4,000 ms read 500 calls/s instead of 125 — and must move EXACTLY ONE clause.
-`--negative forget-samples` drops the previous sample after every read, so every figure cell is the
-unknown mark: 5 red and 41 intact on m16, with the PARTITION clause green beside them.
+`src/kernel/advance.mjs`'s own table. It prices the grid in CSS px — the pre-rates gap between
+`STAT` and `CALLS` was 0.02 px and is now 4.66 — and REFUSES the tenth column htop's `TIME+`/`CPU%`
+pair would need: 46.4 px paid out of `PROG`, 20 characters of program name instead of 28. **It also
+found a defect in this change**: `toFixed(1)` on a percentage is unbounded in glyphs, so a fault
+reading drew nine of them over `READ/s` (334). `--control` substitutes the NOMINAL divisor — the
+same counter deltas over 4,000 ms read 500 calls/s instead of 125 — and must move exactly one
+clause. `--negative forget-samples` drops the previous sample after every read, so every figure cell
+is the unknown mark: 5 red and 41 intact on m16, with the PARTITION clause green beside them.
 
 ---
 
-## M31 — EVERY PROGRAM A READER CAN TYPE, AND THE ONE THAT TOOK THE SESSION · done · 1 day
+## M31 — every program a reader can type, and the one that took the session · done · 1 day
 
 Triggered by a report that `yes` crashes web-os, and the ask was which programs are worth keeping.
 **Nothing was cut.** 35 files in `src/bin/`, 35 rows mounted into `/usr/bin`, both set-differences
@@ -4348,30 +4392,30 @@ against a 150 ms ceiling. `--prove-failure` restores the defect and reports `lat
 
 **`yes` was not useless, it was broken** (constraint 349). A pty write is a main-thread render:
 `writeOutput` calls `#wakeMasters` on every push and `term` turns ONE `read(master)` into ONE
-display list however few bytes it read, so the cost of reaching a screen is paid PER WRITE. A cap
+display list however few bytes it read, so the cost of reaching a screen is paid per write. A cap
 counted in 1,000,000 WRITES of `y\n` asked for a million renders; the page could not answer a
 `page.evaluate("1")` at all. It writes a `MAX_INLINE` block of whole lines now and answers in
 1.0 ms. Deleting it was the wrong cut twice over: it is the system's only endless source, which is
 what makes `yes | head -1` expressible, and it backs `www/m4.html` PROOF 1 and `www/m5.html`
 PROOF 9.
 
-**THE PROBE'S FIRST CLAUSE WAS WRONG AND WOULD HAVE REPORTED EIGHT WORKING PROGRAMS AS BROKEN.**
+**The probe's first clause was wrong and would have reported eight working programs as BROKEN.**
 It scored on *did a prompt come back*; `desktop`, `editor`, `files`, `imgview`, `paint`, `top`,
 `term` and `winopen` open a window and poll, so in the foreground they hold the prompt as long as
 they run, which is what every shell does. In a table a reader was being asked to cut programs
-from, that is the worst available failure. The reading is the PAGE'S OWN LATENCY now — the thing
+from, that is the worst available failure. The reading is the page's own latency now — the thing
 the bug actually destroyed — and the two populations are three orders of magnitude apart, so the
 ceiling needs no tuning. **The prediction was nine and the measurement was eight**: `sh` was
 reasoned to hold the prompt and reads `ok`, because a nested shell prints a prompt of its own.
 
-**TWO MORE DEFECTS CAME OUT OF THE REVIEW RATHER THAN THE CRASH.** `src/bin/sort.mjs:4` cited
+**Two more defects came out of the review rather than the crash.** `src/bin/sort.mjs:4` cited
 `MAX_SLURP` in `std.slurp` and there was no such identifier — the bound was an unnamed default
 parameter, so the one comment explaining why `sort` cannot stream pointed at nothing. It is a named
 export now. And the fix's own first cap was in BYTES, which for `y\n` is the SAME cap and for
 nothing else: measured over `y` / `ab` / `hello`, 1,013,762 / 675,831 / 337,900 lines, a 3x spread
 on an argument nobody varies. Found by a critic, not by the author.
 
-**A PEER SESSION ROUTED IN TWO MORE, AND CORRECTED THE SEVERITY DOWNWARD ON THE WAY.** The
+**A peer session routed in two more, and corrected the severity downward on the way.** The
 comment-pruning session was handed them as its own, established by `git log -S` that the files were
 this work's, verified both against the code, and passed them on saying the headline overstated
 them. (1) The line cap was never CLAMPED — `offered += perBlock` can only land on a multiple of
@@ -4381,7 +4425,7 @@ reader closes during the first block, so SIGPIPE arrives on write 1 or 2 and the
 consulted — a wrong number in a diagnostic, not a changed stream. (2) `bench/m31-bin/probe.py`
 cited `WRITE_CAP` in the present tense, a constant gone since `d1ad3c6`.
 
-**AND THE FIGURE CHOSEN TO PROVE THE BYTE-CAP FIX PROVED NOTHING, which is the sharper find of the
+**And the figure chosen to prove the byte-cap fix proved nothing, which is the sharper find of the
 two.** The docstring cited 1,013,762 as the byte cap's answer for `y`; the line cap's answer for
 `y` was 1,013,762 as well, identically, so the number offered as the difference was also the
 present behaviour and a reader checking the default argument would read the claim as false. A
@@ -4389,7 +4433,7 @@ contrast must be stated on an input where the two differ — the SPREAD here, ne
 Fixing the clamp then exposed a fourth: the short-write resume still bounded itself by `block`
 rather than the clamped `out`, so it would have written past the cap the clamp exists to hold.
 
-**THE CONTROL REFUSED TO RUN RATHER THAN PROVE NOTHING, TWICE.** Its first version patched the
+**The control refused to run rather than prove nothing, TWICE.** Its first version patched the
 write and not the accounting, so the loop still ran 31 times, wrote 62 bytes, and came back GREEN
 quoting the FIXED program's own total — a control that patches a SUBSET of a derived quantity is
 indistinguishable from the fix. When a rename then moved the second site, the `STALE AS A RIG`

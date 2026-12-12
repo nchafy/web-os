@@ -1,7 +1,7 @@
 ps -- the process table, read out of /proc.
 
 One header and one row per process: pid, parent, process group, a state letter
-and the command line. It holds no privilege of its own -- `taskmgr` reads the
+and the command line. It holds no privilege of its own -- `top` reads the
 same files through the same syscalls, in a window.
 
 
@@ -41,5 +41,5 @@ process and exited 0 would read as `pid 123 is one of these`. `df` and `pwd`
 discard an operand they cannot use; this program will not.
 
 There is no `-e`, no `-f`, no `-u` and no `-o`. There is no CPU column either,
-and `taskmgr` says why: the browser decides when a process runs and nothing
+and `top` says why: the browser decides when a process runs and nothing
 here is told how long it ran for.

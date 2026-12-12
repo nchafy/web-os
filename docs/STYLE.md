@@ -105,6 +105,24 @@ An identifier keeps its own case: `WITEM_TRAY`, `DL_BLIT`, `MAX_INLINE`, `EEXIST
 keyword — MUST, MUST NOT, SHOULD, SHOULD NOT, MAY — is a keyword and not emphasis, and is exempt.
 An acronym is exempt.
 
+**A multi-word literal is exempt from the RULE and not from the COUNT, and the two must not be
+confused.** A single-word identifier never forms a run, so it never reaches the lint. A string the
+tooling draws or prints can be several words — `RECORDS LOST`, `SEQ PID NR NAME KIND`,
+`BROKEN DECLARATION`, `PROVED NOTHING`, `STALE AS A RIG` — and `scripts/check_style.py` scores it,
+deliberately: its own comment records that S3 and S6 go on scoring a backticked span, because a
+shouted identifier is still shouting. The lint cannot tell a drawn string from a shouted sentence,
+and nothing could without knowing what the program emits.
+
+So those runs MUST be left exactly as the program spells them, and the budget carries the residue.
+Six sit in `MILESTONES.md` today, each verified against the line that emits it —
+`src/bin/xray.mjs:1352`, `:520`, `bench/m32-xray/drive.py:586`, `:524`,
+`bench/mixed-deploy/probe.py:137`. A seventh, `WHAT HAPPENED`, is a renamed column header whose
+only surviving occurrence is the rename sentence itself, so lowercasing one side of
+`` `WHAT HAPPENED` -> `OPERATION` `` would make the pair incoherent. **Clearing a count by editing
+a quotation is the failure this rule is most likely to cause**: a brief demanding zero S1 cost
+three recorded data in `docs/CONSTRAINTS.md`, since restored
+(`scripts/check_style_budget.json`, `_the_gate_was_once_stricter_than_the_rule`).
+
 **Why:** emphasis that is everywhere marks nothing. `scripts/check_style.py --count` measures
 12,066 shouted runs over 382 files, and they are not 12,066 things a reader must not miss. The
 shouting is in the code and not the prose: 3,094 runs under `src/`, 3,017 under `scripts/`, 75 in
@@ -182,11 +200,10 @@ rule writes it down so a new file does not have to be guessed at.
 
 **Added:** 2026-12-11.
 
-## S7 — A manual page obeys the harness's shape, and the length budget is shared
+## S7 — A manual page obeys the harness's shape, and its reader is a terminal that forgets
 
 A program's page is `src/doc/<program>.txt`, installed as `/usr/doc/<program>.txt`, and a reader
-reads it with `man <program>` (`src/bin/man.mjs`). One page per invocation, which is why the page
-length budget below is per page and not per session. A page has two parsers: `man` itself, and
+reads it with `man <program>` (`src/bin/man.mjs`). A page has two parsers: `man` itself, and
 `scripts/check.py`. A page MUST be written to the second one's shape, because it is the one that
 can refuse.
 
@@ -213,7 +230,7 @@ it was dropped in favour of the glob.
 **A delimiter heading MUST be present**, one of `KEYS` or `OPTIONS` — `_DOC_TABLE_HEADINGS` in
 `scripts/check.py`. The earliest one in the file wins, and every two-column row from there to end
 of file is harvested and asserted. A table **above** the delimiter is never asserted:
-`src/doc/taskmgr.txt`'s nine-row column table is invisible to the check, and the `SYNOPSIS` command
+`src/doc/top.txt`'s column table is invisible to the check, and the `SYNOPSIS` command
 forms on 25 pages are invisible for the same reason, which is why they are not defects.
 
 **A two-column row is exactly two spaces, the label, two or more spaces, then the gloss**, matching
@@ -223,38 +240,96 @@ defect**, because `_DOC_ROW_OPENER` admits the line as a row and `_DOC_KEY_ROW` 
 match it, so the page documents one more thing than the check asserts. `--negative
 doc-row-dropped` is that world.
 
-**The invariant is the separator: two or more spaces before the gloss.** A row whose gloss is one
-space away from its label drops out of the expectation with no error. A label may be any length as
-long as two spaces follow it, so a page that pads every gloss to one column is obeying a
-convention, not the rule. Measured on this tree: a 12-character label matches when two spaces
-follow, and 15-character labels in `src/doc/xray.txt` are asserted for the same reason.
+**The invariant is the separator: two or more spaces before the gloss.** A label may be any length
+as long as two spaces follow it, so a page that pads every gloss to one column is obeying a
+convention, not the rule.
+
+**The wider rule is that NOTHING below the delimiter may be indented two spaces unless it is a
+row**, because `_DOC_ROW_OPENER` admits the indent and `_DOC_KEY_ROW` then declines the line, with
+no error either way. A one-space separator is one way to reach that; indented continuation prose is
+the other, and on this tree it is the only one that has happened at scale.
+
+**Two counts, each with the predicate that produces it, because a bare figure here is a trap.**
+Measured 2026-12-12 over all 38 pages:
+
+| Predicate | `src/doc/xray.txt` | All 38 pages |
+| --- | --- | --- |
+| admitted **below the first delimiter**, then declined — what the check harvests | 37 | 37 |
+| admitted **anywhere in the file**, then declined — the upper bound | 50 | 96 |
+
+The scoped figure is the one `_landing_docs` acts on. The unconditional one is larger because a
+`SYNOPSIS` block is indented two spaces and legitimately is not a row; it sits above the delimiter
+on all 34 pages that have one, so it costs the check nothing. Reporting either number without its
+predicate is what made two sessions disagree for two rounds, each holding a correct measurement of
+a different thing — and the trap bites the other way too: measured unconditionally the corpus
+reports 96 against a harness that acts on 37, which reads as a broken check rather than as a
+different question.
+
+**The two causes are not separable by shape, so no count of each is offered here.** Inserting a
+second space after a line's first token turns either into a valid row — `Amber:` as a label with
+`the process is...` as its gloss parses exactly as a real one-space row does — so only the
+author's intent distinguishes them. A first attempt to count them in `_doc_table_rows`' refusal
+message got the split backwards for that reason, and `scripts/check.py` now names both causes and
+prints the lines instead.
+
+**A page that answers 0 under BOTH predicates is clean without qualification**, which is the only
+reading that does not depend on which shape was picked. `3636e3a:src/doc/xray.txt` is that page.
+So a page SHOULD be written to the upper bound: keep every indented line below a delimiter a row,
+and the scoped and unconditional counts cannot disagree about it. All 37 are in
+`src/doc/xray.txt`; every other page puts post-table prose at column 0.
+`src/doc/editor.txt`'s `ctrl-shift-S` was the first instance found and now parses.
+`scripts/check.py`'s `DOC_ROW_FIXTURE` is a deliberate fixture of the defect and not a page.
+
+**A figure written into a predicate's own comment is a measurement with no re-measurement path,
+and it decays while the predicate goes on passing.** `_DOC_ROW_OPENER`'s comment read "111
+indented lines and 111 parsed rows, so the count of false positives here is 0" — true when it was
+written over 28 pages, false once a 38th page arrived, and read as a guarantee throughout. Three
+more figures in the same docstrings were false rather than stale: the chord predicate's match
+count, a "no two alike" claim about per-page row counts, and the number of programs that print
+their own doc path. A comment MUST record the derivation beside the number — the predicate, the
+corpus it ran over, and the date — so the next reader can re-run it instead of trusting it.
+
+`_doc_table_block` runs to end of file on purpose, because `src/doc/files.txt` carries a second
+table. So a page cannot end its asserted region, and the indent is the whole test.
 
 **A page MUST wrap at 80 columns**, not S6's 100. 80 is the pty's default `cols`
-(`src/kernel/pty.mjs:65`), and a page at 100 wraps on the reader's terminal.
+(`src/kernel/pty.mjs`), and a page at 100 wraps on the reader's terminal.
 
-**The length budget is cumulative across every page, not per page.** `src/wm/terminal.mjs:10` caps
-the widget at 400 lines and `:122` splices to the last 400. The unit is LOGICAL lines: `:106`
-pushes only on `"\n"`, and wrapping is CSS (`src/wm/aero.mjs:404`, `white-space: pre-wrap`), so a
-long line costs one line. `scripts/check.py:19887` and `:19911` cat every installed page into ONE
-terminal with no clear between, so all pages share the 400. The three existing pages are 221 lines,
-about 240 with command echo and prompts, leaving roughly 160 lines for every page still unwritten.
+**There is no cumulative length budget, and an earlier draft of this rule asserted one.** The
+belief was that `src/wm/terminal.mjs`'s 400-line cap is shared by every page the harness cats into
+one terminal, so each page owed a share of it. What actually loses rows is the harness's read:
+`_m15_type` recorded `len(screen)` before typing and sliced `screen[before:]` after, while
+`src/wm/terminal.mjs` splices lines off the **front** at `MAX_LINES`, so the screen shrinks as
+output is appended and the slice starts past the beginning of the reply.
 
-**The last non-empty line is the harness's sentinel** (`scripts/check.py:19479`), so it MUST be a
-distinctive full sentence and MUST NOT be a substring of `cat /usr/doc/<program>.txt`.
+Measured on a real landing run with the screen length printed per command: 18 consecutive shrinks,
+monotonic from 20,781 characters to 11,774, the largest single step 905 characters — about 9.6 rows
+at 94 columns. So the loss is continuous and proportional to how much the page scrolls, with no
+threshold anywhere, and "clean at 426 lines, three rows lost at 429" was two samples of one
+function rather than two sides of an edge. Under a positional anchor no page can grow at all.
 
-**Why:** every clause above is a silent failure already present or already reachable.
-`src/doc/editor.txt:22` documents `ctrl-shift-S`, a 12-character label, so the page documents 14
-keys and the check asserts 13 — measured, and unnoticed because `_landing_docs`' own docstring
-records row counts for `files` and `taskmgr` and none for `editor`. The shared budget is the
-sharper edge: 32 of this tree's 35 programs have no page, and 32 pages cannot fit in 160 lines. The
-fix for a batch that will not fit is a `clear` between cats in `scripts/check.py`, never a page too
-short to say what the program refuses.
+`_M15_ANCHOR` in `scripts/check.py` replaces the offset with a tail anchor and reports
+`env.unmeasurable` when the anchor is gone. It is a fix to the harness, not scaffolding for a
+budget. **A page is sized by what the program refuses, not by a line count.**
 
-**Stale when:** `scripts/check.py` clears the terminal between pages, which makes the budget
-per-page; or a `man` program exists that pages a doc instead of catting it, which replaces this
-whole shape.
+**The last non-empty line is the harness's sentinel**, so it MUST be a distinctive full sentence
+and MUST NOT be a substring of `cat /usr/doc/<program>.txt`. The test is
+`text.count(tail) == 1` over the page's own bytes: a sentinel that recurs makes the harness's wait
+satisfiable by the wrong occurrence, and a page whose last line repeats an earlier one reads as
+arrived before it is.
 
-**Added:** 2026-12-11.
+**Why:** every clause above is a silent failure already present or already reachable. The indent
+is the sharpest: `src/doc/xray.txt` has 37 lines admitted and refused, so `check_landing` asserted
+32 rows over a page documenting 69 and was green, measured 2026-12-12 by running
+`_DOC_ROW_OPENER` and `_DOC_KEY_ROW` over all 38 pages. The withdrawn budget is the cost of the
+opposite mistake: this document asserted a ceiling that does not exist, while `_m15_type`'s
+positional slice went on dropping rows off the front of every read — 18 shrinks in one landing run
+totalling 9,007 characters.
+
+**Stale when:** `man` pages a doc rather than catting it, which replaces this whole shape; or
+`_DOC_KEY_ROW` gains a label-width bound, which makes the separator a width rule.
+
+**Added:** 2026-12-11. The budget clause was withdrawn 2026-12-12 against the measurement above.
 
 ## Retired
 

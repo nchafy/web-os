@@ -125,12 +125,38 @@ S1_NOISE = re.compile(r"https?://\S+|\bI/O\b|(?<=\d)\s*us\b|(?<=\s)-I\b")
 #: shouting and a long line is long whatever is on it.
 S1_CODE = re.compile(r"`[^`\n]+`")
 
-#: Single-line by design. A span allowed to cross a newline swallows everything between two
-#: unrelated quote marks, which on this corpus is most of a file. The cost is a quotation wrapped
-#: across two lines: `docs/CONSTRAINTS.md:2281` splits "I'm / unable to open anything" over a line
-#: break and is still scored. That residual is left standing rather than bought with a regex that
-#: can eat a file.
-S1_QUOTED = re.compile(r"\"[^\"\n]{4,200}\"")
+#: At most ONE newline, which is the bound that makes this safe. A span free to cross any number of
+#: newlines swallows everything between two unrelated quote marks — on this corpus, most of a file.
+#: One newline is exactly what a quotation wrapped by a reflow needs, and a run of unrelated quote
+#: marks can then reach two lines and no further.
+#:
+#: The bound was raised from zero because a reflow multiplied the cost. At one newline it was a
+#: single residual (`docs/CONSTRAINTS.md:2281`, "I'm / unable to open anything"); rewrapping
+#: `MILESTONES.md` to 100 columns split fifteen more, including the owner's own verbatim requests,
+#: and a rule that scores a quotation it exempts reports the source's words as the author's.
+#:
+#: The blanker MUST preserve newlines (`_blank_keeping_lines`), or a replacement shortens the file
+#: and every address below the span is wrong.
+S1_QUOTED = re.compile(r"\"[^\"\n]{0,200}(?:\n[^\"\n]{0,200})?\"")
+
+#: The emphasised quotation, `*"…"*`, which is how this corpus quotes the owner. Its delimiter is
+#: two characters and its halves are distinct, so unlike a bare `"` it cannot be confused with the
+#: other end of itself, and it is safe across more than one newline. Measured over `MILESTONES.md`:
+#: 24 such quotations, 14 of them wrapped, the longest over 3 newlines.
+#:
+#: Bounded at 1200 characters anyway, which is about twelve wrapped lines. The open and close
+#: counts are not equal in this corpus — 26 against 27 — so one delimiter is unpaired, and an
+#: unbounded span starting at it would swallow every quotation after it and the prose between them.
+S1_EMPH = re.compile(r"\*\"(?:[^\"]|\n){0,1200}?\"\*")
+
+
+def _blank_keeping_lines(m: "re.Match[str]") -> str:
+    """A same-shape replacement: every character becomes a space, every newline stays a newline.
+
+    Equal length and equal line count, so a line number and a column below the span are both
+    still the file's own.
+    """
+    return "".join("\n" if c == "\n" else " " for c in m.group())
 
 
 def prose_lines(path: str, text: str) -> list[tuple[int, str]]:
@@ -254,15 +280,23 @@ def scan(paths: list[str] | None = None) -> dict[str, list[tuple[str, int, str]]
         except (IsADirectoryError, FileNotFoundError, OSError):
             continue
         want1, want3 = not exempt_from(p, "S1"), not exempt_from(p, "S3")
-        if want1 or want3:
+        if want1:
+            # QUOTATIONS ARE BLANKED BEFORE THE TEXT IS SPLIT INTO LINES, because a reflow wraps
+            # them across one. Doing it per fragment, as this did, can only ever see a quotation
+            # that opens and closes on one line, so rewrapping a file turned the source's words
+            # into the author's. `_blank_keeping_lines` preserves every newline, so an address
+            # below a blanked span is still its own.
+            quoteless = S1_QUOTED.sub(
+                _blank_keeping_lines, S1_EMPH.sub(_blank_keeping_lines, text)
+            )
+            for lineno, frag in prose_lines(p, quoteless):
+                blank = lambda m: " " * len(m.group())
+                clean = S1_CODE.sub(blank, S1_NOISE.sub(blank, frag))
+                for m in FP_CASED.findall(clean) + FP_ANY.findall(clean):
+                    found["S1"].append((p, lineno, m))
+        if want3:
             for lineno, frag in prose_lines(p, text):
-                if want1:
-                    # Blanked, not deleted: a same-length replacement keeps every column true.
-                    blank = lambda m: " " * len(m.group())
-                    clean = S1_QUOTED.sub(blank, S1_CODE.sub(blank, S1_NOISE.sub(blank, frag)))
-                    for m in FP_CASED.findall(clean) + FP_ANY.findall(clean):
-                        found["S1"].append((p, lineno, m))
-                if want3 and not is_doc_heading(p, frag):
+                if not is_doc_heading(p, frag):
                     for run in shouted(frag):
                         found["S3"].append((p, lineno, run))
         if not exempt_from(p, "S6"):

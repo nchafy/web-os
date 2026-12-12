@@ -19899,23 +19899,29 @@ _DOC_KEY_ROW = re.compile(r"^  (\S.*?)\s{2,}(\S.*)$")
 #:
 #: THE LABEL'S SHAPE IS NOT TESTED, AND THAT IS THE WHOLE DIFFERENCE between this and the
 #: chord-shaped predicate it supersedes — `^  (ctrl|alt|shift|F\d|esc|tab|enter)[-+\w]*\s`, which
-#: read a malformed row as prose unless its label was a key chord. Measured over the 28 installed
-#: pages: 111 rows below a delimiter, of which that predicate matches 23 — the key tables of
-#: `editor`, `files` and `taskmgr` — and NONE of the 88 rows on the 25 `OPTIONS` pages, whose labels
-#: are flags (`-r`, `-n COUNT`, `--`, `copy FILE...`). A single space on any of those 88 would have
-#: been dropped exactly as `editor.txt`'s `ctrl-shift-S` was, which is the defect surviving inside
-#: the half of the format it was closed for. `--negative doc-row-dropped` is an OPTION row for that
-#: reason.
+#: read a malformed row as prose unless its label was a key chord. Measured over all 38 installed
+#: pages: 214 rows below a delimiter, of which that predicate matches 24 — the key tables of
+#: `editor`, `files`, `sh`, `top`, `winopen` and `xray` — and none of the 127 rows on the 34 pages
+#: whose first delimiter is `OPTIONS`, whose labels are flags (`-r`, `-n COUNT`, `--`,
+#: `copy FILE...`). A single space on any of those would have been dropped exactly as
+#: `editor.txt`'s `ctrl-shift-S` was, which is the defect surviving inside the half of the format
+#: it was closed for. `--negative doc-row-dropped` is an OPTION row for that reason.
 #:
 #: THE INDENTED NON-ROW IS THE PRICE, AND THE BLOCK'S START IS WHAT PAYS IT. A `SYNOPSIS` line is
-#: indented two spaces and is legitimately not a row (`  man -k PATTERN` has one space, by the same
-#: predicate `_DOC_KEY_ROW` reads rows with). Measured on this tree: `SYNOPSIS` is on 25 of the 28
-#: pages and sits ABOVE the first delimiter on all 25, so every one of them is outside the harvested
-#: block; the three without it — `editor`, `files`, `taskmgr` — carry none at all. Below a delimiter
-#: there are 111 indented lines and 111 parsed rows, so the count of false positives here is 0.
-#: A page that later puts a `SYNOPSIS` BELOW its table gets a refusal NAMING that line, which is a
-#: loud false alarm a reader resolves in one look — and the alternative is the silent drop this
-#: exists to end. An exemption for it would be a hole shaped like the defect.
+#: indented two spaces and is legitimately not a row (`  man -k KEYWORD...` has one space, by the
+#: same predicate `_DOC_KEY_ROW` reads rows with). Measured on this tree: `SYNOPSIS` is on 34 of
+#: the 38 pages and sits ABOVE the first delimiter on all 34, so every one of them is outside the
+#: harvested block; the four without it — `editor`, `files`, `top`, `xray` — carry none at all.
+#:
+#: THE FALSE-POSITIVE COUNT IS NOT ZERO AND AN EARLIER FORM OF THIS COMMENT SAID IT WAS. Below a
+#: delimiter there are 251 indented lines and 214 parsed rows, so 37 are admitted here and declined
+#: by `_DOC_KEY_ROW`. All 37 are in `src/doc/xray.txt`, which indents its post-table prose two
+#: spaces where the other 37 pages put it at column 0. The two causes are not split here because
+#: they are not separable by shape — see `_doc_table_rows`' refusal, which names both and counts
+#: neither. The refusal NAMES the line, which is a loud false alarm a reader
+#: resolves in one look — and the alternative is the silent drop this exists to end, which is the
+#: shape it had: 32 rows asserted over a page documenting 69. An exemption would be a hole shaped
+#: like the defect.
 _DOC_ROW_OPENER = re.compile(r"^  \S")
 
 #: The headings a two-column block opens on. `KEYS` for a program whose table is keys, `OPTIONS` for
@@ -19931,11 +19937,11 @@ def _doc_table_block(text: str) -> Optional[Tuple[str, int]]:
     THE BLOCK RUNS TO END OF FILE and not to the next heading, which is the property `_landing_docs`
     is built on: a second two-column table below the first — `files`' pointer gestures are one — is
     covered without this parser learning what a heading is. A table ABOVE the heading is outside it
-    and is asserted by nothing, which is why `src/doc/taskmgr.txt`'s column table is invisible here.
+    and is asserted by nothing, which is why `src/doc/top.txt`'s column table is invisible here.
 
     THE EARLIER OF THE TWO HEADINGS, so a page carrying both is read from the first and neither
-    table is dropped. No page in this tree carries both today; `min` is what keeps that from being
-    a thing to remember.
+    table is dropped. Four pages carry both — `imgview`, `paint`, `sh` and `winopen` — so `min` is
+    load-bearing and not a precaution: `max` would drop whichever table comes first.
     """
     cuts = [(text.index(mark), len(mark))
             for mark in ["\n%s\n" % head for head in _DOC_TABLE_HEADINGS] if mark in text]
@@ -19973,11 +19979,22 @@ def _doc_table_rows(block: str, first: int, path: str) -> List[Any]:
             continue
         rows.append(row)
     if dropped:
+        # TWO CAUSES, AND THE MESSAGE NAMES BOTH WITHOUT COUNTING THEM. An earlier form blamed the
+        # separator alone, which sent a reader looking for a missing space on lines that had none
+        # to add. The form after it tried to count the two classes and got the split backwards:
+        # `^  \S+ \S` matches `  Amber: the process is INSIDE...` as readily as a real one-space
+        # row, because a prose line's first word IS a `\S+` followed by one space.
+        #
+        # The two are not separable by shape. Inserting a second space after the first token turns
+        # EITHER into a valid row — label `Amber:`, gloss `the process is...` parses — so the only
+        # thing telling a dropped row from dropped prose is what the author meant. A classifier
+        # here would be a guess reported as a count, which is worse than the line itself.
         raise Unmeasurable(
-            "%s opens %d two-column row(s) that `_DOC_KEY_ROW` does not match, so the expectation "
-            "below would carry %d rows over a page that documents %d. The separator is the "
-            "invariant: a label needs TWO or more spaces before its gloss, and one space drops the "
-            "row with no error. %s"
+            "%s opens %d line(s) indented two spaces below its delimiter that `_DOC_KEY_ROW` does "
+            "not match, so the expectation below would carry %d rows over a page that documents "
+            "%d. Either a label is one space from its gloss where two or more are the invariant, "
+            "or prose is indented two spaces where it belongs at column 0 — the block runs to end "
+            "of file, so both land here and the lines below say which. %s"
             % (path, len(dropped), len(rows), len(rows) + len(dropped),
                "; ".join("line %d: %r" % (at, line) for at, line in dropped[:4])))
     return rows
@@ -20027,12 +20044,11 @@ def _landing_docs(manifest: str) -> Dict[str, Any]:
 
     THE BLOCK IS `KEYS` OR `OPTIONS` TO THE END OF THE FILE (`_doc_table_block`), not a heading to
     the next heading, so a second two-column table below it — `files`' pointer gestures are one —
-    is covered without this parser learning what a heading is. Measured over all 28 pages: 29 rows
-    for `files`, 14 for `editor`, 12 for `taskmgr`, 9 for `grep`, and one to four for each of the
-    rest — 111 in total, no two alike. Widening the heading to either one moved NONE of the three
-    `KEYS` pages' counts, because no page in this tree carries both; `_doc_table_rows` is what
-    would say so out loud if one did. What it moved is the other 25, which carry `OPTIONS` and
-    which this refused outright before.
+    is covered without this parser learning what a heading is. Measured over all 38 pages: 32 rows
+    for `xray`, 30 for `sh`, 29 for `files`, 14 for `editor`, 12 each for `paint` and `top`, 9 each
+    for `grep` and `winopen`, and one to four for each of the rest — 214 in total over 11 distinct
+    counts. Widening the heading to either one moved none of the four `KEYS`-first pages' counts.
+    What it moved is the other 34, which open on `OPTIONS` and which this refused outright before.
 
     DERIVED FROM THE MANIFEST AND THEN FROM THE FILES, never from a list here. `USR_ENTRIES` is
     what decides whether a file in `src/doc/` reaches `/usr` at all — a file on disk that no row
@@ -20053,9 +20069,9 @@ def _landing_docs(manifest: str) -> Dict[str, Any]:
     (src/bin/man.mjs), which is what `ls` does on Linux: it does not print "see man ls". The clause
     this replaced required every installed page's program to call `std.docPathFor` in its own
     source, which was right while nothing could FIND a page — a program had to advertise its own.
-    With 28 pages that requirement is a line added to 25 programs to satisfy a check rather than a
-    reader. The three programs that still print their path (`editor`, `files`, `taskmgr`) keep
-    doing so as a courtesy; nothing here asserts it.
+    With 38 pages that requirement is a line added to 33 programs to satisfy a check rather than a
+    reader. The five programs that still print their path (`editor`, `files`, `man`, `top`, `xray`)
+    keep doing so as a courtesy; nothing here asserts it.
 
     REFUSES rather than shrinking, for `_landing_shortcuts`' reason: a doc row whose file cannot be
     read, one whose table this cannot find, and one whose table holds a row the predicate SKIPS are

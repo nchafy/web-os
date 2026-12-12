@@ -177,11 +177,11 @@ has a second renderer the brief did not know about — `src/wm/taskbar.mjs:1375-
 build the start menu's right-hand places column, measured 5 rows with `data-places="5"` — so
 following the brief would have silently emptied it. The same brief named three registered sites
 reading the page-side desktop view when there are more: `check_m15`'s `icons > 0` clause
-(`scripts/check.py:18840`) reads it too. Both defects were the author's, and the delegate found
+(`scripts/check.py:19028`) reads it too. Both defects were the author's, and the delegate found
 both.
 
 This rule's own count drifted: it read "there are four" for one day. The second switchover delegate
-measured a fifth at `scripts/check.py:19412` — `READ_LANDING` does `const view = I.view; const
+measured a fifth at `scripts/check.py:19633` — `READ_LANDING` does `const view = I.view; const
 seen = view.report()`, so `check_landing` reads the page-side view too. Verified at `f140ce2`:
 `git show f140ce2:scripts/check.py | grep -n "view.report()"` names exactly `:5248` and `:17953`.
 A count of call sites MUST be re-grepped and MUST NOT be cited from a file, including this one;
@@ -470,8 +470,8 @@ control whose subject had vanished.
 `scripts/check_links.py` resolved a path and stopped, so it could not tell *the line I cite holds
 what I claim* from *the path exists* — subject absent against subject correct, in the one checker
 whose entire job is citations. Every `path:NNN` in every normative document had been unchecked since
-the first one was written. Five were stale: `scripts/check.py:5248` for a clause at `:18840` and
-`:17952` for one at `:19412`, both in **P9 above**, whose own subject is verifying a brief against
+the first one was written. Five were stale: `scripts/check.py:5248` for a clause at `:19028` and
+`:17952` for one at `:19633`, both in **P9 above**, whose own subject is verifying a brief against
 the code and which already concedes that its count drifted; plus three in `docs/DECISIONS.md`
 naming `src/kernel/providerfs.mjs:180` for `:416`, `src/bin/files.mjs:2117` for `:1290`, and
 `:949` for `:487`.
