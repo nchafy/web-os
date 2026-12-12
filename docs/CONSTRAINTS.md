@@ -3788,3 +3788,31 @@ are quoted only as ratios at equal area — see 266.
     retry fired and was not enough; zero would mean the cause was never a transport failure.
     **A rate taken in the minutes after a deploy is an upper bound on the worst moment**, which is
     357's own lesson arriving a second time in the same subject.
+
+359. **A BUILD ID IS A LABEL AND A PER-OBJECT DIGEST IS THE CHECK, AND THE MODULE GRAPH IS OUTSIDE
+    BOTH.**
+    358 asks for a version stamp. One stamp alone cannot answer the question it is asked: a page
+    holding "this is build X" learns nothing when the object it just read came from build Y and
+    carries no claim at all. So `scripts/publish.py` writes `build.json` at the published root as
+    `{"id": "<64-hex>", "files": {"<root-relative path>": "<64-hex sha256>"}}`, and the `files` map
+    is the comparable part. `src/abi.mjs` holds the one definition — `BUILD_MANIFEST`, `DIGEST_HEX`,
+    `buildKeyFor`, `parseBuildManifest` — because the kernel and the page are the two readers and
+    `abi.mjs` is the only module both may import.
+    **THE ID IS DERIVED IN ONE LANGUAGE.** It is the sha256 of the sorted `path\ndigest\n` listing,
+    computed in `scripts/publish.py` and never recomputed in JavaScript. A derivation written twice
+    across a language boundary is two renderers of one fact; this one has a publisher and readers,
+    so only the publisher derives.
+    **A CONTENT ID AND NOT A GIT SHA.** `publish.py` copies the working tree, so a git sha would
+    name a commit the published bytes may not match. Identical input gives an identical id, which is
+    what makes a redeploy of unchanged bytes a no-op to every reader.
+    **AN ABSENT MANIFEST LEAVES A BOOT UNVERIFIED AND MUST NOT REFUSE IT.** `build.json` is
+    generated and is not in the repository, so `scripts/serve.py` has none. `parseBuildManifest`
+    answers `null` rather than throwing for exactly this: a gate that refuses the development server
+    is a gate nobody runs.
+    **WHAT THIS DOES NOT COVER, AND IT IS THE FAILURE 358 ACTUALLY MEASURED.** The module graph is
+    linked by the BROWSER. `www/shell.mjs`'s `import` of `/src/abi.mjs` is not a fetch this code
+    makes, so no digest can be interposed on it, and the `MONO_ADVANCE_PER_PX` link error remains
+    undetectable in advance. The manifest covers what the kernel fetches — the provider mount's 62
+    objects — and for the module graph the only honest move is to say, when a module fails to link,
+    that a deployment mid-update is a likely cause and a reload is the fix. Detection, not
+    prevention, and the distinction is the constraint.
