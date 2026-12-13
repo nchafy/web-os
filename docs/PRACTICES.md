@@ -636,7 +636,7 @@ it: this rule's own `:473` and `:599` quote which citations went stale; `docs/PR
 `scripts/check.py:108` is where a traceback POINTS, which is a third file's runtime output and not
 a location in this repo's code at all. The last is the sharpest test case for any refusal, and
 `scripts/check_links.py` currently classifies it correctly by accident — `websocket-client` is a
-package name, so no greppable identifier is found and the line falls into the unchecked 44.
+package name, so no greppable identifier is found and the line falls into the unchecked set.
 
 Measured 2026-12-13: ~380 `path:NNN` citations tree-wide, 7 in this clause's enforceable scope,
 across five commits. Most of the rest are in `docs/PLAN-SHELL.md` and `docs/PRD-SHELL.md`, which
