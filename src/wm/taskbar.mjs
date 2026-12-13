@@ -127,7 +127,7 @@ export class Taskbar {
       /* CHORDS THIS SHELL TOOK, SPLIT BY `isTrusted`, and the split is a harness-honesty
        * requirement rather than a statistic. */
       trustedChords: 0, syntheticChords: 0,
-      /* JUMP LISTS A FINGER OPENED. A SEPARATE COUNT FROM `jumpOpens`, which this gesture also
+      /* Jump lists A finger opened. A separate count from `jumpOpens`, which this gesture also
        * bumps: the press is synthesised, so `jumpOpens` alone cannot tell a hand from a mouse and
        * a clause about a MOUSE must read `jumpOpens` MINUS this (constraint 367's rule, applied to
        * the shell's own chrome). */
@@ -682,9 +682,9 @@ export class Taskbar {
     });
     // And the browser's own menu is refused, or a right-click would show Chrome's.
     btn.addEventListener("contextmenu", (e) => e.preventDefault());
-    /* AND A FINGER'S SPELLING, beside the keyboard's below. `wireLongPress` dispatches the right
-     * press ON THIS BUTTON, so the handler above is what opens the list and the jump list has one
-     * definition. ON THE BUTTON AND NOT ON THE BAND: the band is a real scroller whose
+    /* AND A FINGER's SPELLING, beside the keyboard's below. `wireLongPress` dispatches the right
+     * press on this button, so the handler above is what opens the list and the jump list has one
+     * definition. On the button and NOT on the band: the band is a real scroller whose
      * `touch-action` is `pan-x`, and a hold that never moves past the slop leaves that pan
      * untouched. (constraint 373) */
     wireLongPress(btn, () => { this.stats.touchJumpOpens += 1; });

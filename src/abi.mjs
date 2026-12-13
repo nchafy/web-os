@@ -835,7 +835,7 @@ const INTS = {
   WIN_CAP_H: 29,
   /** The left, right and bottom frame inset, in CSS px. 7.css's 6 px. */
   WIN_INSET: 6,
-  /* THE TWO GRIP EXTENTS THAT ARE NOT `WIN_INSET`, here for the same reason the two above are: a
+  /* The two grip extents that are NOT `WIN_INSET`, here for the same reason the two above are: a
    * second reader derives from them. `src/wm/window.mjs` writes a grip's box INLINE and
    * `src/wm/aero.mjs` offsets it OUTWARD under a coarse pointer, and the offset is the GROWTH --
    * the target size minus the native extent -- so a skin that restated either number would place

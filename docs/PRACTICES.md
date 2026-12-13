@@ -598,3 +598,31 @@ third time, on a clause its own recorded diagnosis does not explain.
 `git show 21ccf39:bench/m25-grid/probe.py` went stale as a rig and now refuses with its reason
 instead of throwing (P7), and a delegate stopped at a blocker with no files changed rather than
 guessing a view (P10). P9 was amended rather than retired: its own count of call sites had drifted.
+
+**2026-12-12, at M35's completion.** All seventeen `Stale when:` conditions were checked. Nothing
+had come true, so nothing was deleted. What was measured rather than judged:
+
+- **P11 is not stale, and the claim that made it look stale was wrong.** `scripts/check.py` enters
+  `cdp.Browser()` once per PHASE, beside that phase's servers, and every check in the phase
+  navigates the same page — so order and shared state are still available as the explanation for an
+  intermittent. `CLAUDE.md` asserted "each check gets a fresh one", which is true of `--only` and
+  false of a sweep; it is corrected in that file with the measurement beside it. P11's second
+  retirement clause is also unmet: its newest signature is 2026-12-04, eight days back.
+- P1 stands — `scripts/serve.py` still resolves `REPO` from `__file__` and `root` from `args.root`,
+  both once. P2 stands — no `EventSource` or reload channel in `www/shell.mjs` or the server.
+- P3 stands, and has grown: 98 `failed=` declarations, against 84 at the last review.
+- P6 stands — `scripts/bidi.py` still carries the self-test its own docstring rests on.
+- P13 stands — no `git archive` anywhere in the suite, so it still serves the live tree.
+- P14 stands — the nine `O_EXCL` matches in `scripts/check.py` are all the filesystem's own
+  semantics under test, not a harness lock a waiter could test.
+- P15 stands — `src/kernel/procfs.mjs` publishes no row carrying a live process's account.
+- P16 stands — none of the four standalone checkers under `scripts/` has adopted the suite's
+  declared-subset machinery; each still scores its own mutants.
+- P17 stands — no checker computes its own merge-base, so an audit still takes a caller's.
+
+Three were exercised rather than merely surviving. P5: six defects in the touchscreen work were
+measured before any code was written, and the one that mattered most — a committed finger drag
+delivering no `mousedown` at all — would not have been guessed. P9: a brief was verified against the
+code before delegation, and the critic returned seven findings, all of which held. P16: the new
+`bench/m35-touch/probe.py` refuses with `candidates` and `viewport` when no window's close box is
+inside the viewport, rather than scoring a point that has no element under it (382).
