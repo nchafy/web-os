@@ -128,7 +128,7 @@ def build_verdict(name: str) -> str:
     DERIVED AND NOT TYPED. These are the words the kernel puts in `buildFault` and the page sorts
     `purge` and `reloadable` by, so a literal here is a third spelling of a fact that already has
     one definition — and a clause comparing against a stale copy would go red over a CORRECT
-    refusal. Refuses rather than guessing, which is `publish.abi_const`'s own rule.
+    refusal. Refuses rather than guessing, which is `serve.abi_const`'s own rule.
     """
     text = (REPO / "src" / "kernel" / "providers.mjs").read_text()
     hit = re.search(r"\b%s:\s*\"([^\"]+)\"" % re.escape(name), text)

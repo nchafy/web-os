@@ -350,9 +350,16 @@ class Browser:
     """
 
     def __init__(self, *, extra_args: tuple[str, ...] = (), timeout: float = 30.0,
-                 headless: bool = True) -> None:
+                 headless: bool = True, profile: Path | None = None) -> None:
         self.timeout = timeout
         self._extra_args = extra_args
+        #: A PROFILE THE CALLER OWNS, WHICH SURVIVES THIS BROWSER. Given one, the directory is
+        #: used as-is and is NOT removed on exit, so a second launch meets what the first left:
+        #: the HTTP DISK CACHE above all, which a throwaway profile makes unreachable. That world
+        #: is a reader who quits Chrome and comes back, and no rig here could produce it — the
+        #: cache survives the browser and `clear_cache` only reaches a live one. `None` keeps the
+        #: throwaway behaviour every registered check depends on.
+        self._kept_profile = Path(profile) if profile is not None else None
         #: Headless is the default and is what the suite runs. A HEADED window exists for the one
         #: question headless cannot answer honestly: `--disable-gpu` plus SwiftShader composites
         #: correctly but not at the speed a real GPU does, and gap-04's whole Aero budget was
@@ -380,7 +387,22 @@ class Browser:
         return self
 
     def _launch(self, chrome: str) -> None:
-        self._profile = Path(tempfile.mkdtemp(prefix="showup-chrome-"))
+        if self._kept_profile is not None:
+            self._kept_profile.mkdir(parents=True, exist_ok=True)
+            # ONE FILE IS REMOVED, AND THE CACHE IS NOT. `DevToolsActivePort` carries the
+            # PREVIOUS launch's port, and `_await_port` reads it and connects to a dead socket.
+            # MEASURED, both ways, over one kept profile: leaving it in place fails launch 2 with
+            # `Chrome never offered a page target`, and removing it alone carries three sequential
+            # launches with `SingletonLock`, `SingletonSocket` and `SingletonCookie` all left on
+            # disk. So those three are NOT removed. They are the lock that stops two Chromes
+            # sharing one profile, and a rig at a fixed profile path - which is what a warm cache
+            # needs - would otherwise have its measurement silently invalidated by an orphan from
+            # an interrupted run, a state CLAUDE.md records happening repeatedly here.
+            with contextlib.suppress(OSError):
+                (self._kept_profile / "DevToolsActivePort").unlink()
+            self._profile = self._kept_profile
+        else:
+            self._profile = Path(tempfile.mkdtemp(prefix="showup-chrome-"))
         # The two flags a headed run must NOT carry.
         mode = ["--headless=new", "--disable-gpu"] if self._headless else []
         self._process = subprocess.Popen(
@@ -479,7 +501,9 @@ class Browser:
                 self._process.wait(timeout=10)
             except subprocess.TimeoutExpired:  # pragma: no cover - Chrome ignoring SIGTERM
                 self._process.kill()
-        if self._profile is not None:
+        # A KEPT PROFILE IS THE CALLER'S AND IS NOT REMOVED. Deleting it would delete the one
+        # thing it exists to carry across launches.
+        if self._profile is not None and self._kept_profile is None:
             shutil.rmtree(self._profile, ignore_errors=True)
 
 
