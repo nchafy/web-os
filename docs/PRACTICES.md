@@ -601,6 +601,19 @@ session re-aimed its anchors for a 203-line insertion whose real figure turned o
 **a branch quoting a number about itself while it is still growing**, which has no fix other than
 re-deriving after the merge.
 
+A fourth shape is worse than those three because no branch can test for it. `docs/STYLE.md` carried
+a line anchor into `scripts/check.py` that was correct on main and correct on the branch that wrote
+it, and became wrong only in their child, where several hundred lines landed ahead of it. Both
+parents' gates were green and neither was wrong. **A citation can be correct on both sides of a
+merge and false in the result**, so a `path:NNN` is not made safe by the gate passing on the branch
+that owns it — only by not being a number. Written by one session, broken by another, and caught
+only once the merge commit existed.
+
+Quoting the broken anchor here is what re-created it: this paragraph named the number beside the
+identifier it pointed at, and `scripts/check_links.py` cannot tell a quoted subject from a live
+citation when both sit in one sentence, so the rule's own incident report drifted. Describe the
+anchor; do not reproduce it.
+
 The casing half was found by a peer publishing a sha256 of its own constraint entry so the claim
 "I did not touch your text" could be checked rather than trusted. A de-shouting sweep over this
 branch had altered five lines `main` owned, and a first revert handling only the apostrophe

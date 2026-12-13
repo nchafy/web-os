@@ -763,7 +763,20 @@ const INTS = {
 
   /** Rows one window may publish. A list a shell has to draw is a list a reader has to read, and
    *  64 is already more than a Windows 7 jump list shows. A program with more has a window to put
-   *  them in. */
+   *  them in.
+   *
+   *  That argument is about ONE list, and what this bounds is the SUM. `src/bin/desktop.mjs`
+   *  carries five surfaces through a single published list — desktop icons, the start menu, the pin
+   *  toggles, the jump list and the tray — and no reader ever reads 64 rows at once. So the number
+   *  a reader of the paragraph above would derive is not the number that binds: measured at 44
+   *  programs in `/usr/bin`, that one window wants 65 to 68 rows, bounded by driving `check_m22` at
+   *  caps of 64, 68, 72 and 256. It overflowed when one milestone added a program and another added
+   *  four, neither of which approached 64 on any surface of its own.
+   *
+   *  The publisher's row ORDER is what carries the consequence, because the cut takes the tail —
+   *  so `desktop.mjs` puts the pin toggles last, those being the only one of the five reachable
+   *  another way. A per-surface budget is the shape this wants and is not built; raising the number
+   *  would not fix a cap whose stated reason does not describe what it limits. */
   WIN_ITEM_CAP: 64,
 
   /** One label's bytes. Shorter than `NAME_MAX` on purpose: this is a caption on a 75-px icon,
