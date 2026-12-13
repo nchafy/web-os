@@ -153,6 +153,13 @@ const FB_URL = '/src/bin/fbtest.mjs'
  *  page's globals. A process still drawing when the browser closes is `www/m32.html`'s shape. */
 const LIVE_FRAMES = 6000
 
+/** How much an accounting phase's ceiling allows beyond its own paced frame time, and so how long
+ *  that phase spends holding its window after the last frame. It has to cover the work pacing does
+ *  not account for — the fill, the five syscalls a frame, and a late frame or two where the main
+ *  thread is busy — because a ceiling under the frame time would cut the run being measured.
+ *  Spent twice, once per accounting phase. `accountCeilingFor` is the one reader. */
+const ACCOUNT_MARGIN_MS = 5000
+
 /** How many batches the live window must have replayed before its pixels and its render cost are
  *  read. Batches and not blits, because a batch is one frame in both worlds and a blit is four in
  *  one of them. Sixty is about two seconds at the shipped pace. */
@@ -445,10 +452,27 @@ const samplePixels = (surf) => {
  *
  * The exit is waited for and not assumed: `resultOf` waits by pid, so a program that faulted files
  * no row and the wait says so rather than this page reading another process's.
+ *
+ * An accounting phase must declare its own ceiling, because `fbtest` holds its window up until
+ * `-c` and this phase reads its account from the EXIT. The program's default is five minutes, so a
+ * phase that passed none waited out `resultOf` and filed nothing — measured as a BROKEN m33 at
+ * 61.23 s, with the kernel reporting pid 3 `inflight: "poll"`, which is the hold. `livePhase` is
+ * the opposite case and passes none deliberately: it is left running and never waited for.
  */
+const accountCeilingFor = (flags) => {
+  /* Derived from the pace the phase asked for, never chosen: every frame must fit under the
+     ceiling or it would cut the run this phase exists to measure. The margin covers the unpaced
+     work — fill, the five syscalls a frame and a late frame or two on a slow machine — and is what
+     the hold then spends, so it is also the wall-clock this phase costs beyond its frames. */
+  const i = flags.indexOf('-f')
+  const interval = i >= 0 ? Number(flags[i + 1]) : INTERVAL_MS_DEFAULT
+  return FRAMES_DEFAULT * (Number.isFinite(interval) ? interval : INTERVAL_MS_DEFAULT)
+    + ACCOUNT_MARGIN_MS
+}
+
 async function accountPhase(k, label, flags) {
   M.phase = label
-  const argv = argvFor(flags)
+  const argv = argvFor([...flags, '-c', String(accountCeilingFor(flags))])
   const { pid } = await spawnProgram(k, FB_URL, argv)
   say(`${label}: \`${argv.join(' ')}\` spawned as pid ${pid}; waiting for its account…`)
   const row = await resultOf(k, pid, 60000)
