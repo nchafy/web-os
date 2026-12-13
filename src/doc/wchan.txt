@@ -1,0 +1,194 @@
+wchan -- who is parked, in which call, and on whom.
+
+A window on /proc and /dev/trace. It reads the same files `cat` reads and holds no
+privilege of its own: a view of the whole system's blocking state that needed one
+would be evidence the syscall boundary leaks.
+
+`top` prices what a process has cost and `xray` steps a frozen trace. Neither
+answers what is blocked on what, right now, which is this window's one subject.
+
+
+THE NAME
+
+A wait channel is Linux's own idea. /proc/<pid>/wchan is "the symbol that the
+process is currently waiting in" (proc(5),
+<https://man7.org/linux/man-pages/man5/proc_pid_wchan.5.html>), and `ps -o wchan`
+is how a reader asks for it.
+
+Here the channel is a syscall number rather than a kernel symbol, because a
+process reaches the system only through the syscall channel and there is nowhere
+else for it to wait. It is published as `syscall:` in /proc/<pid>/status, and
+that file's own comment says why the field exists: `state` reads `running` for
+everything that is not a zombie, so without it "blocked in read" cannot be told
+from "has not exited".
+
+
+THE COLUMNS
+
+  PID        the process id
+  PROCESS    the program, indented under the process that spawned it
+  PGID       its process group. A pipeline shares one, set with setpgid
+  SID        its session
+  WCHAN      the call it is parked in, with that call's first argument where the
+             ABI fixes what the argument means. `-` means it is in no call
+  ON         the resource it is waiting on: a pipe, a pty, a window, or a pid
+  WAITED/ms  how long it has been in that call
+
+
+Amber is a parked process. Warm orange is a zombie, or a figure that contradicts
+itself. Dim grey is this program's own row -- it is always parked, in the read it
+is making to ask, and a reader looking for what the system is waiting on should
+not have to subtract the observer by eye.
+
+
+WHAT IT REFUSES TO SHOW
+
+There is no run queue and no time slice, and that is a refusal rather than an
+omission. There is no scheduler here: a process is a Worker and the browser
+decides when it runs, so a queue drawn in this window would be a picture of a
+structure that does not exist. /usr/doc/top.txt makes the same refusal one column
+over, for the same reason.
+
+There is no CPU column either, and nothing here is told how long a process ran
+for. A "% CPU" figure would be invented, and a plausible invented number is worse
+than an absent one.
+
+What is honest instead is the transitions. The kernel writes two trace records per
+syscall -- one when a process enters and one when it returns -- so the only thing
+that can be read about scheduling is the record of calls going in and coming out.
+`xray` is the window for walking those one at a time.
+
+The set a `poll` is waiting on is not published. Its first argument is a count of
+descriptors; the descriptors themselves are in the shared buffer, which the trace
+does not carry. So a polling process reads `poll(4 fds)` and nothing more, and a
+poll over no descriptors reads as what it is, a sleep. Naming the fds would need a
+field /proc does not have.
+
+
+HOW LONG A PARK HAS LASTED, AND WHEN THAT CANNOT BE SAID
+
+The duration comes from the trace's enter record for the call the process is in.
+/dev/trace serves a window of its newest records, so a process parked for longer
+than that window has no enter record a reader can reach -- and on a live desktop
+that is most of them.
+
+A park with no enter record carries an em dash and never a zero. `0.0` reads as an
+instantaneous call, which is the figure that was once drawn for exactly this case
+and is the reason the rule is written down. The detail line at the bottom says
+which of the four reasons applies: no record held, the last record is a return,
+the held record names a different call, or the call's first argument has no
+published meaning.
+
+The figure is measured to the newest record in the trace, not to now. A trace
+timestamp is performance.now() in the kernel's agent, and each agent has its own
+time origin, so only durations cross the boundary. Subtracting this program's own
+clock from a kernel stamp would produce a plausible number and no error anywhere.
+
+The wait channel and the argument come from two instruments and are read against
+each other. /proc says which call; the trace says what its first argument was. A
+figure is published only when the two agree. They disagree routinely -- the trace
+is read before the /proc walk, so a process that returned from one call and
+entered another in between is correctly reported as uncorroborated -- and the
+census counts it rather than picking a winner.
+
+
+WHAT IS BLOCKED ON WHAT
+
+The band at the bottom is the one thing in this system no other view can draw: a
+blocking relationship with both of its ends named.
+
+It is a derivation over a published field and never an inference.
+/proc/<pid>/fd/<n> names the pipe or the pty a descriptor is on, which is Linux's
+`pipe:[inode]` -- the same field `lsof` joins pipe ends by. Without it, `kind:`
+says a process is on a pipe and nothing says which, so a parked reader and a
+parked writer are two unrelated readings. Group the descriptors by that id and
+both ends are one row.
+
+A `waitpid` needs no resource: the awaited pid is the call's first argument, so
+the edge is named directly. Whether that process is a zombie is the fact that
+separates a wait about to return from one that is not.
+
+A resource whose peer scan did not finish is drawn as incomplete and never as a
+pipe with one end. Finding the other end means reading every descriptor of every
+process, which is the only unbounded cost here, so the scan is budgeted from the
+previous sample's own measured cost per read. When the budget bites, the census
+says how many rows went unread, and no edge claims a relationship the scan did not
+establish. `--no-peers` skips the scan entirely and the window says so.
+
+
+THE PARK IS A REAL FUTEX
+
+Blocking here is Atomics.wait on a word of a SharedArrayBuffer. The line under the
+title carries the park's own figures -- the re-arm interval, the miss limit and
+the heartbeat period -- read out of the ABI rather than written down, so they
+cannot go stale beside it.
+
+The park is finite and re-arms, and a timeout never faults a process on elapsed
+time alone: no fixed timeout can separate a dead kernel from an idle waitpid, so
+the kernel's heartbeat is the liveness signal and the timeout is only the re-arm.
+
+A process parked in Atomics.wait cannot service postMessage, which is why signals
+arrive through a reserved control word in the same buffer. That is what makes a
+parked process something this window can show rather than something indistinguishable
+from a hung one.
+
+The channel's depth is `calls` minus `replies`, both in /proc/<pid>/status. It is
+exactly 1 for a parked process and 0 for one that is in no call. Anything else is
+a dispatch defect rather than a reading, so the row is drawn warm and the census
+counts it.
+
+
+THE TREE
+
+There is no fork here. Every process arrived through spawn, so the parent link is
+the only structure there is, and the list is indented by it. A root is a process
+whose parent is not in the live set: the shell's own parent is the page, which has
+no pid.
+
+Pgid and sid are columns and not a second tree. A process group is a flat set
+inside a session, and both are published per row -- so a reader can see that a
+pipeline shares a group without this window claiming to draw three nested
+structures at once.
+
+
+THIS WINDOW IS IN ITS OWN TABLE, AND MEASURES ITSELF
+
+It re-walks /proc once a second and reads a descriptor row per open descriptor, so
+on a quiet desktop its own records are a visible share of the trace it is reading.
+The title row says what the last sample cost in syscalls and what share of the
+trace window is this program's own. `top` shows itself for the same reason; htop
+does too.
+
+
+KEYS
+
+  up / down        select a row
+  page up / down   a screenful at a time
+  home / end       the first and last row
+  space            start or stop the sampler. Same control as the button on the
+                   title row, which reads `> live` or `|| paused`
+  r                sample now, rather than waiting out the interval
+  p                show only the processes that are parked
+  q                close the window
+  click            select one row, or hit the live/paused button
+  wheel            scroll the list
+
+OPTIONS
+
+  -c MS            exit after MS milliseconds. The suite's ceiling, not a feature
+  --parked-only    open with the list filtered to processes that are parked
+  --no-peers       skip the descriptor scan, so no relationship is joined and the
+                   window says so. A reader's flag for a busy system
+  --assume-enter   A negative control. A held enter record is believed without
+                   being corroborated against `syscall:`, which draws a process as
+                   parked in a call it has already left
+
+The selection holds a PID and not a row position. The table is re-read every
+second and a process that exits slides every row below it up by one, so a cursor
+held by position would name a different process a second later.
+
+bench/wchan/probe.mjs is the gate. It parks a real pipe -- the kernel's own
+src/kernel/pipe.mjs, whose `read` on an empty pipe with a live writer returns the
+"parked" signal -- and reads /proc through the kernel's own renderer, because the
+subject here is parking and a double that answered a parking call at once could
+never discover that a real caller waits.

@@ -18,8 +18,25 @@ export function installPipeKernel(surface) {
   K = surface;
 }
 
+/**
+ * The name a pipe is published under, so the two ends can be read against each other.
+ *
+ * Linux names a pipe in `/proc/<pid>/fd/<n>` — the symlink reads `pipe:[12345]`, an inode number
+ * shared by both ends (proc(5), <https://man7.org/linux/man-pages/man5/proc_pid_fd.5.html>), and
+ * it is how `lsof` says which two processes a pipe joins. Without it a parked reader and a parked
+ * writer are two unrelated facts: the fd's `kind` says a process is on a pipe and nothing says
+ * which, so "blocked on each other" cannot be told from "blocked on two different pipes".
+ * `src/kernel/procfs.mjs`' `fdLine` publishes it, beside the `win:` field that already joins the
+ * fd and window namespaces for the same reason.
+ *
+ * Monotonic and never reused, which is the process table's rule (`src/kernel/table.mjs`) and for
+ * its reason: a recycled name makes a stale reading of a closed pipe describe a new one.
+ */
+let nextPipeId = 1;
+
 export class Pipe {
   constructor(capacity = PIPE_CAPACITY) {
+    this.id = nextPipeId++;
     this.capacity = capacity;
     this.ring = new ByteRing(capacity);
     /**
@@ -210,6 +227,7 @@ export class Pipe {
 
   report() {
     return {
+      id: this.id,
       capacity: this.capacity, buffered: this.length, free: this.free,
       readers: this.readers, writers: this.writers,
       waitingReaders: this.waitingReaders.length, waitingWriters: this.waitingWriters.length,

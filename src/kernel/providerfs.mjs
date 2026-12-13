@@ -91,6 +91,11 @@ export const USR_ENTRIES = Object.freeze([
    * did with its tail. Named for ext2's `debugfs(8)`. Another userland client of `/proc` with no
    * privilege — the state it draws is published by `/proc/fsstat`, which `cat` can read too. */
   Object.freeze({ name: "bin/debugfs", path: "src/bin/debugfs.mjs" }),
+  /* Who is parked, in which call, and on whom — the same two files `xray` reads, sampled live
+   * instead of frozen. It joins two processes to one pipe or pty through the `pipe:`/`pty:` field
+   * `src/kernel/procfs.mjs` publishes, which is Linux's `pipe:[inode]`; a process holds no
+   * privilege for it, the field being readable by anything that can read `/proc`. */
+  Object.freeze({ name: "bin/wchan", path: "src/bin/wchan.mjs" }),
   Object.freeze({ name: "bin/yes", path: "src/bin/yes.mjs" }),
   Object.freeze({ name: "bin/term", path: "src/bin/term.mjs" }),
   Object.freeze({ name: "bin/winopen", path: "src/bin/winopen.mjs" }),
@@ -229,6 +234,7 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "doc/true.txt", path: "src/doc/true.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/uniq.txt", path: "src/doc/uniq.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/wc.txt", path: "src/doc/wc.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/wchan.txt", path: "src/doc/wchan.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/yes.txt", path: "src/doc/yes.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/desktop.txt", path: "src/doc/desktop.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/fbtest.txt", path: "src/doc/fbtest.txt", mode: DATA_MODE }),

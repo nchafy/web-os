@@ -128,6 +128,9 @@ src/
                   else, so it holds no privilege `cat` does not
     ln.mjs        a second name for an inode, or a symlink. `SYS_link` had no caller, so every
                   inode had exactly one name and `debugfs`' NAMES view had nothing to show
+    wchan.mjs     who is parked, in which call, and on whom, live. `top` prices cost and `xray`
+                  steps a frozen trace; this is the one view that joins both ends of a blocking
+                  relationship, through the `pipe:`/`pty:` field `src/kernel/procfs.mjs` publishes
     sh.mjs        the shell
   lessons/        M32: the teaching corpus, one file per subject, mounted at `/usr/lessons`.
                   `src/bin/xray.mjs` builds its syscall map from these files' own `calls:`
@@ -199,6 +202,8 @@ row below rather than restate it.
 | the durable volume's own state, as a process can read it | `/proc/fsstat`, rendered by `fsstatText` in `src/kernel/procfs.mjs`. The superblock, the journal's verdict and the blob map live in `src/fs/superblock.mjs` and `src/fs/journal.mjs`, and `src/fs/` is pure — so the publishing happens at the kernel edge, by reading `Store`'s own fields, and never by making a codec reach for storage. `fsState()` in `src/kernel/kernel.mjs` is the page's renderer of that same source and this is the process's; neither derives from the other. **Two tenses and the `boot` prefix is the whole rule**: a `boot` key is what this boot found on disk, every other key is now, and `bootinodes`/`inodes` is the pair fsck compares. `groups:` is first and names the halves present, so an absent key is distinguishable from a zero (353, 354). It refuses `store`/`storeWhy` (364) and an fsck problem's paragraph. The blob table's cap is derived from `MAX_INLINE` and a worst-case row, `TRACE_RENDER_LIMIT`'s rule, and is published as `blobslimit` so a reader reads the bound. `src/bin/debugfs.mjs` is the one viewer and `bench/fs-observe/probe.mjs` the gate |
 | Where the teaching corpus is, and the syscall-to-lesson map | `LESSON_DIR` + `lessonPathFor` in `src/libos/std.mjs`, with the `lessons/*.txt` rows of `USR_ENTRIES` as the mount. The map is not written anywhere: `src/bin/xray.mjs` builds it at startup from each file's own `calls:` field, so a lesson is a file plus a manifest row and nothing in any program |
 | The two honesty axes, and the four verdicts | `VERDICTS` and `HONESTIES` in `src/bin/xray.mjs`, on `XRAY_METRICS`, with each lesson's own `verdict:`/`honesty:` field as the datum. Two axes: `verdict` is about the system (live/partial/inverted/absent), `honesty` about the view (instrumented/emulated/simulated). Both are drawn, so a view cannot present a model as a reading |
+| Which call a process is parked in — the wait channel | `syscall:` in `/proc/<pid>/status`, written by `PID_FILES.status` in `src/kernel/procfs.mjs` from `slot.inflight.nr`, and -1 for a process in no call. It is Linux's `/proc/<pid>/wchan` (proc(5), `ps -o wchan`) with a syscall number where Linux has a kernel symbol, there being nowhere else here for a process to wait. `state` reads `running` for everything that is not a zombie, so it is the only field that separates "blocked in `read`" from "has not exited". `src/bin/wchan.mjs` is the view and treats it as authoritative: the trace's enter record is the only route to the call's first argument and is corroborated against this, never trusted beside it |
+| Which pipe or pty an fd is on, so two processes can be joined to one | `pipe:` and `pty:` in `/proc/<pid>/fd/<n>`, written by `fdLine` in `src/kernel/procfs.mjs` from `Pipe.id`/`Pty.id` (`src/kernel/pipe.mjs`, `src/kernel/pty.mjs`), monotonic and never reused. Linux's `pipe:[inode]`, which is what `lsof` joins pipe ends by. Without it `kind:` says a process is on a pipe and nothing says which, so a parked reader and a parked writer are two unrelated readings — `--control no-pipe-id` in `bench/wchan/probe.mjs` is that world. It adds no capability: the number is opaque, no call takes it, and every fd row under every pid was already readable. **The direction is `FD_END` in `src/bin/wchan.mjs` and the ABI publishes none**: `F_PIPE_R` and `F_PIPE_W` are separate kinds so the ops table can refuse the wrong verb, and pairing the halves is the view's own reading |
 | A window's event queue and its record | `WIN_EVENT_CAP` and `WEV_*` + `encodeWinEvent`/`decodeWinEvent`/`keyBytesOf`/`packKeyBytes` in `src/abi.mjs` |
 | A text run in a display list | `DL_TEXT` + `DL_TEXT_DATA`, `DLT_*` and `encodeTextRun`/`textOfOps`/`textOpCount` in `src/abi.mjs`. A header plus continuation records, declared inverses; the kernel validates with the renderer's own codec (293) |
 | A display-list op, and how many fit in a call | `DLOP_BYTES`, `DL_*` + `encodeDrawOp`/`decodeDrawOps` and `DL_MAX_OPS` in `src/abi.mjs`. `DL_MAX_OPS` is derived from `MAX_INLINE` |
@@ -324,10 +329,18 @@ time says nothing about a reader who later docks a keyboard (370) |
 count here; three successive hand-kept figures in this section were wrong
 (`docs/PRACTICES.md` P9).
 
-- `UNKNOWN_CELL` in `src/bin/files.mjs`, `src/bin/top.mjs` AND `src/bin/xray.mjs`. The one
-  definition belongs
-  in `src/libos/std.mjs`. **Blocked, measured**: no program imports `src/libos/` statically — std
-  arrives as `env.std` at run time — and both copies are needed at module scope (333).
+- `UNKNOWN_CELL` in `src/bin/files.mjs`, `src/bin/top.mjs`, `src/bin/xray.mjs` and
+  `src/bin/wchan.mjs`. The one definition belongs in `src/libos/std.mjs`. **Blocked, measured**: no
+  program imports `src/libos/` statically — std arrives as `env.std` at run time — and every copy
+  is needed at module scope (333), each being frozen into its program's exported metrics.
+- `WAITS_ON` in `src/bin/wchan.mjs` overlaps `ARG0_IS` in `src/bin/xray.mjs` by three rows —
+  `read`, `write` and `waitpid` all say their first argument is an fd or a pid. **Blocked by
+  `PROGRAM_IMPORTS`**: `src/kernel/exec.mjs`'s allowlist has one entry, so a program may not import
+  another program's exported table however published, and the allowlist's value is that every
+  addition is a reviewed decision. The two are not the same fact either: `ARG0_IS` is keyed by what
+  reads well in a trace row and `WAITS_ON` by the calls that can park, with two meanings — `nfds`
+  and `ns` — `ARG0_IS` has no use for. `bench/wchan/probe.mjs` derives the parking set from
+  `src/kernel/calls.mjs` and refuses a parking call that is in neither table.
 - The caret form of a control byte (`^` + (b + 64)) in `src/kernel/pty.mjs`'s `ISIG` branch and as
   `caretOf` in `src/bin/sh.mjs`. **Both are needed**: with `ECHO` off the discipline draws nothing,
   so in raw mode the editor is the only producer. The one definition belongs in `src/abi.mjs`, the
@@ -978,6 +991,21 @@ node bench/m28-upload/probe.mjs      # what does a drop do when one of its files
                                      # real TmpFS and a real mount table under node (351)
 node bench/m28-upload/probe.mjs --control broken-counter   # ...the typo as it shipped, with the
                                      # subset it moves declared per clause
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/wchan/probe.mjs
+                                     # can a view say what is blocked on what, without inventing
+                                     # any of it? 55 clauses over a real `src/kernel/pipe.mjs`
+                                     # that really parks and the real `/proc` renderer, in plain
+                                     # node. The subject is parking, so a double that answered a
+                                     # parking call could not stand in for the kernel (98) — which
+                                     # is what `--control gentle-double` is. It also measured the
+                                     # thing the shape suggests and the kernel cannot do: both ends
+                                     # of a pipe are never parked at once, because `write` hands
+                                     # its bytes to a parked reader before it looks at the ring
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/wchan/probe.mjs --control no-pipe-id
+                                     # ...the tree before `pipe:` was published: a parked reader on
+                                     # a pipe, and nothing saying which or who holds the other end.
+                                     # `gentle-double`, `assume-enter` and `scan-truncated` are the
+                                     # other three, each declaring the clause subset it moves
 node bench/m3-provider/probe.mjs     # the provider mount: reads six at a time, names the
                                      # lowest-indexed failure (350), and retries a transport
                                      # blip without masking a row the provider lacks (357)
