@@ -649,6 +649,31 @@ export function styleSheet() {
      finger misses makes that button unreachable again. The band's own swipe is the other route and
      both are kept: a reader who swipes does not need these, and one who taps does. */
   .aero-desktop .band-chev { min-width: ${TARGET_MIN_AA_PX}px }
+
+  /* The three title boxes and the tray, which the grip rules above forgot. Measured on a 390 px
+   * phone: close 48x19, maximize and minimize 29x19, a tray icon 20x20 — all under SC 2.5.8's 24,
+   * while the taskbar button next to them is 108x34 and was always reachable. So the close box was
+   * the one control a reader could not hit by hand, and a miss lands on the caption, where a hold
+   * is the window menu: the menu looked like the only way to close a window because it was the
+   * only way left (384).
+   *
+   * 'min-height' and not 'height', because a floor is what SC 2.5.8 specifies and a minimum beats
+   * the 'height' already declared above without needing '!important' to say so. The widths are
+   * BTN_W 29 and CLOSE_W 48 and already clear 24, so 'min-width' here guards them rather than
+   * changing them.
+   *
+   * The caption MUST NOT grow with them. WIN_CAP_H is 29 and the kernel accounts a frame's border
+   * box from it (constraint 49, D37), so a taller caption under a media query would desync the
+   * blur accounting from what is drawn, in one engine and not the other. 24 inside 29 fits and 44
+   * does not, which is why these take the AA floor where a corner grip takes the AAA one. */
+  .aero-desktop .title-box {
+    min-height: ${TARGET_MIN_AA_PX}px;
+    min-width: ${TARGET_MIN_AA_PX}px;
+  }
+  .aero-desktop .tray-icon {
+    min-width: ${TARGET_MIN_AA_PX}px;
+    min-height: ${TARGET_MIN_AA_PX}px;
+  }
 }
 
 /* A DOCK WINDOW IS NEVER SEEN. WROLE_DOCK exists to publish rows the shell draws page-side and

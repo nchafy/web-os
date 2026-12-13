@@ -95,6 +95,22 @@ def _target_min() -> int:
 #: others. `(path, find, replace)` — and the `find` is asserted present, so a control whose anchor
 #: has drifted is a loud failure and never a world that was not served.
 PATCHES = {
+    # The world that shipped, and it is the one a reader reported rather than one a gate found.
+    # Dropping the two floors restores close 48x19, maximize and minimize 29x19 and a tray icon
+    # 20x20 (384). The tap clause stays GREEN in this world and that is the point of keeping it
+    # beside them: a dispatched tap hits the midpoint of a 19 px box every time.
+    "title-boxes-ungrown": (
+        "src/wm/aero.mjs",
+        "  .aero-desktop .title-box {\n"
+        "    min-height: ${TARGET_MIN_AA_PX}px;\n"
+        "    min-width: ${TARGET_MIN_AA_PX}px;\n"
+        "  }\n"
+        "  .aero-desktop .tray-icon {\n"
+        "    min-width: ${TARGET_MIN_AA_PX}px;\n"
+        "    min-height: ${TARGET_MIN_AA_PX}px;\n"
+        "  }",
+        "  /* both floors removed by --control title-boxes-ungrown */",
+    ),
     "no-touch-action": (
         "src/wm/aero.mjs",
         "  touch-action: none;\n  /* POSITIONED, and this is load-bearing",
@@ -167,7 +183,53 @@ PATCHES = {
 #: at all -- a branch that returns early, a phase that dies, a label renamed on one side -- is a
 #: loud failure instead of a smaller green run, and the absent-label scoring below has something
 #: to be absent FROM. Adding or renaming a clause means editing this too, which is the point.
+#: The chrome a hand aims at, in CSS px, over the topmost reachable frame (`REACHABLE_FRAMES`).
+#: The frames a hand can reach, as a JS fragment both chrome queries splice in. Named for what it
+#: excludes, because the exclusion is not recoverable from the test: a `WROLE_DOCK` window is
+#: `display: none` by design (`src/wm/aero.mjs`'s `.window.is-dock`), it is first in document order,
+#: and its close box therefore measures 0x0 — so a bare `querySelector('.window-close')` reads a
+#: hidden frame and a tap at its midpoint lands on the desktop. That is how the first recon of
+#: constraint 384 mistook a working product for a broken one. `is-desktop` goes for a different
+#: reason: the desktop IS a frame here, with its chrome suppressed (323).
+REACHABLE_FRAMES = """[...document.querySelectorAll('.aero-desktop .window')]
+    .filter(w => !w.classList.contains('is-desktop')
+                 && !w.classList.contains('is-dock')
+                 && w.getBoundingClientRect().width > 100)"""
+
+
+def _frames(js: str) -> str:
+    """Splice `REACHABLE_FRAMES` into a query. Applied at the definition rather than at the
+    `page.evaluate` call, so no constant in this file is left holding a placeholder."""
+    if "__REACHABLE__" not in js:
+        raise SystemExit("bench/m35-touch/probe.py is stale as a rig: a chrome query stopped "
+                         "asking for __REACHABLE__, so it is selecting frames its own way again.")
+    return js.replace("__REACHABLE__", REACHABLE_FRAMES)
+
+
+CHROME_SIZES = _frames(r"""(() => {
+  const vis = __REACHABLE__
+  if (!vis.length) return {error: 'no reachable framed window'}
+  const top = vis.sort((a, b) => (+getComputedStyle(a).zIndex || 0)
+                               - (+getComputedStyle(b).zIndex || 0)).pop()
+  const size = (e) => { if (!e) return null
+    const r = e.getBoundingClientRect()
+    return [Math.round(r.width), Math.round(r.height)] }
+  const mid = (e) => { if (!e) return null
+    const r = e.getBoundingClientRect()
+    return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)] }
+  const cl = top.querySelector('.window-close')
+  return {caption: size(top.querySelector('.window-title')),
+          close: size(cl), closeMid: mid(cl),
+          max: size(top.querySelector('.window-max')),
+          min: size(top.querySelector('.window-min')),
+          tray: size(document.querySelector('.tray-icon')),
+          taskBtn: size(document.querySelector('.taskbar .task-btn'))}
+})()""")
+
 CLEAN_LABELS = (
+    "a title box clears the WCAG minimum",
+    "a tray icon clears the WCAG minimum",
+    "a tap on the close box closes the window",
     "every window is inside the viewport",
     "the window that did not fit was mapped maximized",
     "a maximized window offers no resize grip",
@@ -219,6 +281,15 @@ MOVES = {
                "an editing host and no mobile browser raises a keyboard — constraint 370's world",
         "clauses": ["a tap puts the keyboard in the window",
                     "a reader can type a command and the shell runs it"],
+    },
+    "title-boxes-ungrown": {
+        "why": "the two WCAG floors come off the title boxes and the tray, so the close box goes "
+               "back to 48x19 — the world a reader reported, in which the window menu was the "
+               "only way left to close a window (384)",
+        # TWO and not three: the tap clause must stay GREEN here. A driver aims at a midpoint and
+        # cannot miss, so the gesture is not what the floors are about.
+        "clauses": ["a title box clears the WCAG minimum",
+                    "a tray icon clears the WCAG minimum"],
     },
     "no-fill": {
         "why": "the fill ask is never made, so a window keeps the geometry userland asked for and "
@@ -477,9 +548,8 @@ HIT_AT = r"""((x, y) => {
 # desktop browser narrowed to 1024 px does exactly the same. A clause about GRIPS must not go red
 # over window placement, so the window is chosen rather than taken (376, and `skipped` is the
 # reading that says the choice was needed).
-CHROME_POINTS = r"""(() => {
-  const all = [...document.querySelectorAll('.aero-desktop .window')]
-    .filter(w => !w.classList.contains('is-desktop') && w.getBoundingClientRect().width > 100)
+CHROME_POINTS = _frames(r"""(() => {
+  const all = __REACHABLE__
   const onScreen = (w) => {
     const c = w.querySelector('.window-close')
     if (!c) return false
@@ -508,7 +578,7 @@ CHROME_POINTS = r"""(() => {
   out.candidates = all.length
   out.viewport = [innerWidth, innerHeight]
   return out
-})()"""
+})()""")
 
 #: A caption point that really drags, found by HIT-TESTING and not by arithmetic.
 #:
@@ -872,6 +942,45 @@ def phone_phase(page, out) -> None:
     # was typed and never ran.
     c["a reader can type a command and the shell runs it"] = (
         gained.count("m35") >= 2 and re.search(r"\$\s*$", gained) is not None)
+
+    # ---- the chrome a hand actually aims at, and it goes LAST because the tap destroys a window.
+    #
+    # The size clauses are the ones that catch the defect, and the tap clause is not. A dispatched
+    # tap lands on the exact midpoint of whatever it is given, so it succeeded against 48x19 and
+    # would have gone on succeeding — a driver never misses. The reported symptom was a reader
+    # missing a 19 px target and landing on the caption, where a hold is the window menu, and no
+    # gesture a harness can dispatch reproduces a near miss. So the assertion is the geometry
+    # (constraint 384), and the tap is here only to keep the compat chain honest: every chrome
+    # button in this shell fires on `click`, which is synthesised after `touchend` and which
+    # nothing in M35 had ever asserted arrives.
+    sizes = page.evaluate(CHROME_SIZES)
+    r["chromeSizes"] = sizes
+    floor = 24  # WCAG 2.2 SC 2.5.8 (Minimum). Not TARGET_MIN_PX: a 44 px box does not fit a 29 px
+    # caption, and WIN_CAP_H must not grow — the kernel accounts the border box from it (49, D37).
+    ok = isinstance(sizes, dict) and not sizes.get("error")
+    boxes = [sizes.get(k) for k in ("close", "max", "min")] if ok else []
+    c["a title box clears the WCAG minimum"] = (
+        bool(boxes) and all(b and min(b) >= floor for b in boxes))
+    tray = sizes.get("tray") if ok else None
+    c["a tray icon clears the WCAG minimum"] = bool(tray) and min(tray) >= floor
+    # And the caption did NOT grow to make room, which is the half a bigger number would have got
+    # wrong: `WIN_CAP_H` is the kernel's own figure for the frame it accounts.
+    cap = sizes.get("caption") if ok else None
+    r["captionH"] = cap[1] if cap else None
+
+    before_wins = page.evaluate(FRAMES)
+    aimc = sizes.get("closeMid") if ok else None
+    if not aimc:
+        c["a tap on the close box closes the window"] = False
+        return
+    tap(page, aimc[0], aimc[1])
+    m26.settle(page, 900)
+    after_wins = page.evaluate(FRAMES)
+    r["winsAroundClose"] = [len(before_wins or []), len(after_wins or [])]
+    r["statsAfterClose"] = page.evaluate(STATS)
+    c["a tap on the close box closes the window"] = (
+        isinstance(before_wins, list) and isinstance(after_wins, list)
+        and len(after_wins) == len(before_wins) - 1)
 
 
 def tablet_phase(page, out) -> None:

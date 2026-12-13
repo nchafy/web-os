@@ -4553,6 +4553,50 @@ and
     anything to be absent from: `CLEAN_LABELS` in `bench/m35-touch/probe.py` is that list, as data
     and deliberately not read back from the run, for `PREFLIGHT_ROWS`' reason — **a run that
     quietly scores 23 of 23 looks better than one that scores 23 of 25.**
+384. **A target floor applied to one kind of control is not applied to the others, and the ones a
+    reader uses most are the ones nobody measured.** M35 grew the eight resize grips for a coarse
+    pointer — 24 CSS px on an edge, 44 on a corner — and left the three title boxes and the tray at
+    the sizes a mouse was given. Measured on a 390 px phone before the fix: close 48x19, maximize
+    and minimize 29x19, a tray icon 20x20, every one of them under WCAG 2.2 SC 2.5.8's 24, while
+    the taskbar button beside them was 108x34 and had always been reachable. **The close box is the
+    single most-pressed control in the shell and it was the smallest thing on the screen.**
+
+    The symptom was reported rather than caught: tapping the close box did nothing, and a long
+    press on the caption was the only way to close a window. A miss on a 19 px target lands on the
+    caption, and a hold there is the window menu (367) — so the menu was not a workaround a reader
+    chose, it was the only gesture left.
+
+    **The fix is `min-height` and not `height`, because a floor is what the success criterion
+    specifies.** A minimum beats the `height: ${BTN_H}px` already declared without needing
+    `!important` to say so, and the widths — `BTN_W` 29 and `CLOSE_W` 48 — already clear 24, so the
+    `min-width` beside it guards them rather than changing them. **The caption MUST NOT grow to
+    make room**: `WIN_CAP_H` is 29 and the kernel accounts a frame's border box from it (49, D37),
+    so a taller caption under a media query would desync the blur accounting from what is drawn, in
+    one engine and not the other. 24 fits inside 29 and 44 does not, which is why these take the AA
+    floor where a corner grip takes the AAA one.
+
+    **The gate could not have caught it and the new clauses are geometry, not gesture.** A
+    dispatched tap lands on the exact midpoint of whatever it is given, so it succeeded against
+    48x19 and would have gone on succeeding — a driver never misses, and the reported defect *is* a
+    near miss. `--control title-boxes-ungrown` restores the shipped sizes and moves exactly the two
+    size clauses while `a tap on the close box closes the window` stays green, which is the
+    measurement that says the floors and the gesture are two subjects.
+
+    **M35's own coverage hole is the general form, and it is worse than the missing floor.** Every
+    tap clause in that gate was on a surface and every chrome clause was a hold, so 25 clauses and
+    8 controls never once tapped a DOM button — the commonest thing a reader does to a window. The
+    tap path had no clause because M35 had decided it was the browser's job (365, D48). **A
+    decision to delegate is the thing that needs a clause, not the thing that excuses one.** The
+    compat chain was in fact intact: measured on the close box, `pointerdown touchstart pointerup
+    touchend mousedown mouseup click` all arrive trusted and uncancelled, and `click` is what every
+    chrome button in this shell fires on.
+
+    **And the first recon of this read a hidden window and reported the product broken.** A bare
+    `querySelector('.window-close')` takes the first frame in document order, which is the
+    `WROLE_DOCK` window — `display: none` by design, so its close box measures 0x0 and a tap at its
+    midpoint lands on the desktop. `CHROME_SIZES` picks the topmost *visible* frame with
+    `CHROME_POINTS`' own `width > 100` filter. The gate had this right already; only the recon did
+    not, which is the direction that wastes an hour rather than shipping a defect.
 386. **A generated map carries no nodes, so it is a valid WAD the vanilla engine would refuse to
     play.** `scripts/mkwad.py` writes eleven lumps and five of them are present and empty: `SEGS`,
     `SSECTORS`, `NODES`, `REJECT` and `BLOCKMAP`. Those five are a node builder's output, and

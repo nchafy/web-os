@@ -1221,7 +1221,7 @@ node bench/m35-touch/probe.mjs --control fill-by-window-size  # ...the supersede
                                   # default window on every device, which is why the defect was
                                   # invisible until M16 drove an OVERSIZED frame (372)
 python3 bench/m35-touch/probe.py     # ...and the same subject in a real Chrome over two viewports,
-                                  # a phone and a tablet. 25 clauses, every gesture a real
+                                  # a phone and a tablet. 28 clauses, every gesture a real
                                   # Input.dispatchTouchEvent. Serialise it like a full sweep, not
                                   # like an `--only` run: it launches its own Chrome per phase, so
                                   # it holds the machine however much it looks like an ordinary
