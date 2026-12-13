@@ -669,6 +669,14 @@ Chrome 157.0.8103.52 / macOS 26.7.2 / Apple M2 Pro. `bench/m4-intr/probe.py`.
     a kernel that can**, and this file's own `raise`-that-did-not-reap above is the same shape
     reached by a different mechanism.
 
+    **A double is gentle in as many directions as it has shortcuts, and fixing the one that was
+    found does not make it harsh.** The same probe was hardened against the parking gentleness above
+    and was still gentler in a second, unrelated dimension: it answers `poll` synchronously, so it
+    could not discover that a real caller — `www/m33.html`'s accounting phases — reads a program's
+    account from its exit, and a program that holds its window until a ceiling never reaches one.
+    That cost a BROKEN `m33` at 61.23 s, with the kernel naming the hold as pid 3
+    `inflight: "poll"`. So a fix to a double closes one axis and the next caller finds the next.
+
     The harsher case was measured the same week on the touchscreen work, where a synchronous element
     standing in for a DOM node could not run a `setTimeout` and so reddened every clause for a
     long-press that a real browser had always been fast enough to hide. That rig is not in this tree
