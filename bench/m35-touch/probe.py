@@ -160,6 +160,41 @@ PATCHES = {
     ),
 }
 
+#: Every label a clean run scores, as data and deliberately NOT read back from the run.
+#:
+#: `scripts/check.py`'s `PREFLIGHT_ROWS` is the precedent and the reason: an expectation derived
+#: from its subject is one the subject cannot fail. With this list a clause that stops being scored
+#: at all -- a branch that returns early, a phase that dies, a label renamed on one side -- is a
+#: loud failure instead of a smaller green run, and the absent-label scoring below has something
+#: to be absent FROM. Adding or renaming a clause means editing this too, which is the point.
+CLEAN_LABELS = (
+    "every window is inside the viewport",
+    "the window that did not fit was mapped maximized",
+    "a maximized window offers no resize grip",
+    "a long press raises the shell's context menu",
+    "the menu is the process's own rows",
+    "a one-finger drag scrolls",
+    "a scroll leaks no buttoned moves to the program",
+    "a long press then a drag rubber-bands a selection",
+    "a double tap still opens a window",
+    "a tap on a surface sends its own UP",
+    "a tap puts the keyboard in the window",
+    "a reader can type a command and the shell runs it",
+    "a tablet floats its windows",
+    "a corner grip is a finger-sized target",
+    "an edge grip clears the WCAG minimum",
+    "a finger drags a window by its caption",
+    "a caption drag moves the window without resizing it",
+    "a caption drag moves the window on both axes",
+    "a grown grip does not cover the close box",
+    "a grown grip leaves the caption draggable",
+    "a hold on the caption opens the window menu",
+    "the caption's menu is the SHELL's and not a process's",
+    "a hold on a taskbar button opens its jump list",
+    "a hold on a taskbar button does not also toggle the window",
+    "the page reported no errors",
+)
+
 MOVES = {
     "no-touch-action": {
         "why": "`touch-action: none` comes off the frame, so the browser claims a one-finger drag "
@@ -203,12 +238,18 @@ MOVES = {
         # with the module's own default, so a threshold no reader can reach takes the caption's
         # window menu and the jump list with it. That is the shared DECISION doing its job — one
         # definition of what a hold is, so one place to break it.
+        # and the sixth label is ABSENT rather than red, measured. With no hold wiring nothing
+        # cancels the band's `pan-x`, so Chrome claims the touch stream and never acknowledges the
+        # `touchStart` -- the run died on the 30 s websocket timeout three times before this was
+        # understood. The gesture cannot be delivered, so the clause cannot be scored, so it is
+        # declared gone instead of asserted false.
         "clauses": ["a long press raises the shell's context menu",
                     "the menu is the process's own rows",
                     "a long press then a drag rubber-bands a selection",
                     "a hold on the caption opens the window menu",
-                    "the caption's menu is the SHELL's and not a process's",
-                    "a hold on a taskbar button opens its jump list"],
+                    "the caption's menu is the SHELL's and not a process's"],
+        "absent": ["a hold on a taskbar button opens its jump list",
+                   "a hold on a taskbar button does not also toggle the window"],
     },
     "grips-grow-inward": {
         "why": "the grips grow INWARD, so a `TARGET_MIN_AA_PX` top grip covers a `WIN_CAP_H` "
@@ -219,9 +260,32 @@ MOVES = {
         # moves `y` by 150 exactly as a drag does — so the clause that was supposed to cover the
         # caption is satisfied by the defect. That is why the size clause beside it had to be
         # added, and why the two hit-tests had to be added above it. 375 is the general form.
+        # Six red and two absent, and the chain is one cause: a grip over the caption. The close
+        # box is covered and the caption is not draggable, which are the two this exists for; the
+        # finger caption drag becomes an n-edge RESIZE, so it fails both the size half and the
+        # both-axes half; and a hold on the caption lands on the grip rather than on `barEl`, where
+        # `wireLongPress` is, so neither window-menu clause can fire.
+        #
+        # "a finger drags a window by its caption" STAYS GREEN here, and that is the finding this
+        # control was rebuilt around. It reads `moved >= 100`, and an n-edge resize dragged 150 px
+        # down moves `y` by 150 exactly as a drag does. The clause meant to cover the caption is
+        # satisfied by the defect (375, 376) -- which is why the size clause, the both-axes clause
+        # and the two hit-tests had to be added beside it, and why this control is declared as
+        # LEAVING it green rather than as moving it.
+        #
+        # The two band labels go absent for constraint 383's reason. The step from "the caption
+        # hold hit a grip" to "the band hold is undeliverable" is observed and NOT explained: the
+        # mechanism past the caption was not established, and declaring an absence is not the same
+        # as understanding it. It is declared because it was measured, and said to be unexplained
+        # because it is.
         "clauses": ["a grown grip does not cover the close box",
                     "a grown grip leaves the caption draggable",
-                    "a caption drag moves the window without resizing it"],
+                    "a caption drag moves the window without resizing it",
+                    "a caption drag moves the window on both axes",
+                    "a hold on the caption opens the window menu",
+                    "the caption's menu is the SHELL's and not a process's"],
+        "absent": ["a hold on a taskbar button opens its jump list",
+                   "a hold on a taskbar button does not also toggle the window"],
     },
     "no-tap-pair": {
         "why": "a tap's UP is never sent, so the kernel holds `{down: true}` after every tap and "
@@ -246,17 +310,25 @@ MOVES = {
         "why": "`wireLongPress` wires nothing, so the caption and the taskbar lose the only route "
                "a finger has to a right press — the world this milestone's own review found, in "
                "which every gesture inside a window body still works (constraint 373)",
-        # THREE, and what stays green is the point. Every clause about a window BODY survives,
-        # because `#wireTouch` is a separate wiring on a separate element — which is the claim this
-        # control exists to make: the gap was the CHROME's and nothing else.
-        # three and NOT four, and the fourth is the interesting one. "does not also toggle the
-        # window" asserts three equalities, and equalities survive a world where the hold did
-        # nothing — so it stays GREEN here. That is correct rather than a weak clause: it is a
-        # clause about what a WORKING hold must not do, and `--control long-press-off` is where a
-        # world with no hold at all is scored.
+        # Two red and two absent, and what stays green is the point. Every clause about a window
+        # BODY survives, because `#wireTouch` is a separate wiring on a separate element — which is
+        # the claim this control exists to make: the gap was the CHROME's and nothing else.
+        #
+        # The two band labels are absent and not red because the gesture cannot be delivered at
+        # all in this world: nothing cancels `.taskbar-band`'s `pan-x`, so Chrome claims the touch
+        # stream and never acknowledges the `touchStart`. The caption is the control for that
+        # reading — the same absent wiring there DOES complete, because `.aero-desktop .window` is
+        # `touch-action: none` and there is no pan to lose the stream to.
+        #
+        # "does not also toggle the window" therefore has exactly one world that reddens it, and it
+        # is `no-click-swallow`'s: a hold that IS delivered and whose compatibility click is not
+        # swallowed. That is the right home for it. It asserts three equalities, and equalities
+        # would have survived a world where the hold did nothing, so a control with no hold could
+        # never have been its home.
         "clauses": ["a hold on the caption opens the window menu",
-                    "the caption's menu is the SHELL's and not a process's",
-                    "a hold on a taskbar button opens its jump list"],
+                    "the caption's menu is the SHELL's and not a process's"],
+        "absent": ["a hold on a taskbar button opens its jump list",
+                   "a hold on a taskbar button does not also toggle the window"],
     },
 }
 
@@ -454,14 +526,21 @@ CHROME_POINTS = r"""(() => {
 #: wholly covered this answers an error and the caller refuses, which is the right outcome: a
 #: window that cannot be dragged by any part of its title bar is a finding and not a setup step.
 DRAG_HANDLE = r"""(() => {
+  /* The POINT must be on screen and the BAR need not be, which is the opposite of the test this
+     first carried. `r.right <= innerWidth` rejected the only candidate every time: the window
+     that needs repositioning is, by definition, the one hanging off the edge, so requiring its
+     whole title bar to be inside the viewport excluded the subject and answered "no on-screen
+     window title bar" over a bar whose left two thirds were perfectly visible. Measured: the box
+     was [446, 55, 640, 400] on a 1024 px viewport and no reposition was attempted at all. */
   const bars = [...document.querySelectorAll('.aero-desktop .window .window-title')]
     .filter(b => { const r = b.getBoundingClientRect()
-      return r.width > 40 && r.x >= 0 && r.y >= 0 && r.right <= innerWidth })
-  if (!bars.length) return { error: 'no on-screen window title bar' }
+      return r.width > 40 && r.y >= 0 && r.bottom <= innerHeight && r.x < innerWidth - 8 })
+  if (!bars.length) return { error: 'no window title bar with a point inside the viewport' }
   const tried = []
   for (const bar of bars) {
     const r = bar.getBoundingClientRect()
-    const x = Math.round(r.x + Math.min(r.width, 160) / 2)
+    // clamped, because the midpoint of a bar hanging off the right edge is off it too
+    const x = Math.min(Math.round(r.x + Math.min(r.width, 160) / 2), innerWidth - 8)
     for (let dy = 2; dy <= Math.max(2, Math.round(r.height) - 1); dy += 1) {
       const y = Math.round(r.bottom) - dy
       const el = document.elementFromPoint(x, y)
@@ -898,10 +977,16 @@ def tablet_phase(page, out) -> None:
         # grips drawn from an absence of pixels — which is the stale-rig failure this file refuses
         # everywhere else. If every staged window hangs off this viewport, that is a finding about
         # placement and it needs its own clause, not this one going red.
+        # and the REPOSITION's own reading is part of the refusal, because without it the two
+        # causes are indistinguishable: a handle that was never found, and a handle that was found
+        # and dragged the wrong thing. Both printed the same sentence over the same box, and the
+        # second one -- a drag that RESIZED the window, `h` 400 to 250 with `x` unchanged -- read
+        # as the first for two runs.
         raise SystemExit(
             "bench/m35-touch/probe.py is stale as a rig: " + pts["error"] + "\n"
             f"  candidates {pts.get('candidates')}  boxes {pts.get('boxes')}  "
             f"viewport {pts.get('viewport')}\n"
+            f"  reposition aim {r.get('repositionAim')!r}  tried {r.get('repositionedByMouse')}\n"
             "The grip clauses hit-test the close box, so they need one window with it on screen.")
     if "close" not in pts or "bar" not in pts:
         c["a grown grip does not cover the close box"] = False
@@ -973,10 +1058,47 @@ def tablet_phase(page, out) -> None:
         c["a hold on a taskbar button opens its jump list"] = False
     else:
         sh0 = page.evaluate(SHELL_STATS)
-        hold(page, btn["x"], btn["y"])
-        m26.settle(page, 900)
-        sh1 = page.evaluate(SHELL_STATS)
-        popup = page.evaluate(POPUP)
+        # A hold the page does not consume cannot be delivered here at all, and this is the one
+        # gesture in the file where that is true. `.taskbar-band` is `touch-action: pan-x` because
+        # it is a real scroller (365), so when nothing cancels the stream Chrome begins a pan and
+        # never acknowledges the `touchStart` -- measured, the 30 s websocket timeout elapses and
+        # `cdp.CDPError` kills the run. It reproduced three times in `long-press-off` and
+        # `no-chrome-hold`, the two worlds with no long-press wiring, and NEVER in the clean run or
+        # in `no-click-swallow`, where the right press is still dispatched and cancels the gesture.
+        # The caption is the control for it: the same absent wiring there completes, because
+        # `.aero-desktop .window` is `touch-action: none` and there is no pan to claim the stream.
+        #
+        # So this is the LAST gesture in the run by design, and the two clauses are scored red with
+        # the channel death recorded as the reason rather than left to a traceback. A red here is
+        # an assertion from an absence, which is why it is DECLARED in both controls' MOVES entries
+        # instead of being inferred: a world where the gesture cannot be driven is a world where
+        # the jump list does not open, and the band's own pan is why.
+        try:
+            hold(page, btn["x"], btn["y"])
+            m26.settle(page, 900)
+            sh1 = page.evaluate(SHELL_STATS)
+            popup = page.evaluate(POPUP)
+        except cdp.CDPError as exc:
+            # The two labels go absent and NOT red. Neither was measured -- the gesture never
+            # reached the page -- so a red would be a claim about a jump list drawn from a dead
+            # socket, which is the stale-rig failure this file refuses everywhere else. An absent
+            # label is the honest shape and it is DECLARED per control, so a world that loses one
+            # without saying so still fails. The same rule as an unmeasurable check under
+            # `--negative no-isolation`: the control is satisfied by the measurement going away.
+            #
+            # It also matters that this is not red: `no-chrome-hold`'s own declaration turns on
+            # "does not also toggle the window" being GREEN in a world where the hold did nothing,
+            # because three equalities survive an absent gesture. Forcing it red here would have
+            # quietly inverted that reasoning while the control still looked exact.
+            r["bandHoldUndeliverable"] = str(exc)
+            for label in ("a hold on a taskbar button opens its jump list",
+                          "a hold on a taskbar button does not also toggle the window"):
+                c.pop(label, None)
+            print(f"\nthe band hold could not be delivered: {exc}")
+            print("  `.taskbar-band` is `touch-action: pan-x` and nothing cancelled the stream, "
+                  "so Chrome claimed it as a pan and never acknowledged the touchStart.")
+            print("  Both band labels are ABSENT rather than red; see this control's MOVES entry.")
+            return
         r["jumpHold"] = {"shell": [sh0, sh1], "popup": popup}
         c["a hold on a taskbar button opens its jump list"] = (
             sh1["touchJumpOpens"] > sh0["touchJumpOpens"]
@@ -1044,8 +1166,14 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
                         if k in out["readings"]:
                             print(f"    {k} = {out['readings'][k]!r}"[:400])
                     raise
-            out["readings"]["errors"] = page.evaluate("globalThis.INDEX.errors")
-            out["clauses"]["the page reported no errors"] = not out["readings"]["errors"]
+            # and this read is itself behind the channel, so it cannot assume one. A phase that
+            # ended with the socket gone has no console to report, and claiming "the page reported
+            # no errors" off a failed evaluate would be the cheeriest possible lie.
+            try:
+                out["readings"]["errors"] = page.evaluate("globalThis.INDEX.errors")
+                out["clauses"]["the page reported no errors"] = not out["readings"]["errors"]
+            except cdp.CDPError as exc:
+                out["readings"]["errorsUnreadable"] = str(exc)
     finally:
         httpd.shutdown()
     out.pop("_phase", None)
@@ -1084,6 +1212,21 @@ def main(argv=None) -> int:
     print(f"          stats {json.dumps(r.get('statsAfterType') or r.get('stats0'))}")
 
     if not names:
+        # the registry first, because a clause that was never scored is invisible to `red`. A run
+        # that quietly scores 23 of 23 looks better than one that scores 23 of 25.
+        lost = sorted(set(CLEAN_LABELS) - set(clauses))
+        strays = sorted(set(clauses) - set(CLEAN_LABELS))
+        if lost or strays:
+            if lost:
+                print(f"\nthe clean run did not score {len(lost)} registered label(s):")
+                for n in lost:
+                    print(f"  {n}")
+            if strays:
+                print(f"\n{len(strays)} label(s) are not in CLEAN_LABELS:")
+                for n in strays:
+                    print(f"  {n}")
+            print("CLEAN_LABELS is the registry; edit it with the clause, not after it.")
+            return 1
         if red:
             print("\nthe clean run must be 100%. Red:")
             for n in red:
@@ -1093,21 +1236,39 @@ def main(argv=None) -> int:
         print("clean")
         return 0
 
+    #: A label may be declared ABSENT as well as red, and both directions are scored. An absent
+    #: label is one whose measurement does not exist in this control's world -- the band hold is
+    #: the only one, because nothing cancels `pan-x` and the gesture never reaches the page. The
+    #: rule it follows is the suite's own: an unmeasurable clause must DECLARE that, and then the
+    #: control is satisfied by the measurement going away. Undeclared, it is a stray.
+    present = set(clauses)
+    full = set(CLEAN_LABELS)
     bad = 0
     for name in names:
         spec = MOVES[name]
         want = set(spec["clauses"])
+        want_gone = set(spec.get("absent", ()))
         missing = sorted(want - set(red))
         extra = sorted(set(red) - want)
+        gone = full - present
+        not_gone = sorted(want_gone & present)
+        gone_undeclared = sorted(gone - want_gone)
         print(f"\ncontrol {name}: {spec['why']}")
-        print(f"  declared {len(want)}, moved {len(red)}")
+        print(f"  declared {len(want)} red + {len(want_gone)} absent; "
+              f"moved {len(red)} red + {len(gone)} absent")
         if missing:
             print(f"  did NOT move: {'; '.join(missing)}")
             bad += 1
         if extra:
             print(f"  ALSO moved: {'; '.join(extra)}")
             bad += 1
-        if not missing and not extra:
+        if not_gone:
+            print(f"  declared ABSENT but was scored: {'; '.join(not_gone)}")
+            bad += 1
+        if gone_undeclared:
+            print(f"  went ABSENT undeclared: {'; '.join(gone_undeclared)}")
+            bad += 1
+        if not (missing or extra or not_gone or gone_undeclared):
             print("  moved exactly its declared subset")
     return 3 if bad else 0
 

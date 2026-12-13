@@ -4521,3 +4521,26 @@ and
     viewport and refuses loudly with `candidates` and `viewport` when none is. **The shape worth
     keeping: a hit test over a viewport-relative point needs the point proved to be inside the
     viewport, or its miss is indistinguishable from the absence of the thing it looks for.**
+
+383. **A touch gesture the page does not consume cannot be driven at all where the browser has a
+    pan to claim, and the harness sees a dead socket rather than a failed gesture.** Measured on
+    `.taskbar-band`, which is `touch-action: pan-x` because it is a real scroller (365): in the two
+    worlds with no long-press wiring, `Input.dispatchTouchEvent type=touchStart` on a taskbar button
+    is never acknowledged, the 30 s websocket timeout in `scripts/cdp.py` elapses, and the run dies
+    with `cdp.CDPError: lost the channel to Chrome: timed out`. Three times each, and never in the
+    clean run or in `--control no-click-swallow`, where the synthesised right press still cancels
+    the stream. **The caption is the control for the reading**: the same absent wiring there
+    completes normally, because `.aero-desktop .window` is `touch-action: none` and there is no pan
+    to lose the stream to. So the cause is the pan and not the missing handler.
+    **Three things follow, and the second is the one worth keeping.** A gesture whose delivery
+    depends on the page consuming it MUST be the last one a phase drives, so a dead channel costs
+    one clause and not a whole run. The two clauses that cannot be driven MUST go **absent rather
+    than red** — neither was measured, and a red would be a claim about a jump list drawn from a
+    dead socket — and absent MUST be declared per control, scored both ways, which is the same rule
+    `--negative no-isolation` already follows: a control is satisfied by the measurement going away,
+    and an undeclared disappearance is a stray. Forcing them red instead would have silently
+    inverted `no-chrome-hold`'s own reasoning, which turns on three equalities staying green in a
+    world where the hold did nothing. And a label registry is needed for the absent scoring to have
+    anything to be absent from: `CLEAN_LABELS` in `bench/m35-touch/probe.py` is that list, as data
+    and deliberately not read back from the run, for `PREFLIGHT_ROWS`' reason — **a run that
+    quietly scores 23 of 23 looks better than one that scores 23 of 25.**
