@@ -1,0 +1,65 @@
+subject:	free space, and the one memory chapter that survives
+verdict:	partial
+honesty:	instrumented
+reads:	/proc/<pid>
+constraints:	41
+ostep:	ch.17 Free-Space Management
+try:	arena --workload
+check:	node bench/m36-arena/probe.mjs
+
+This page claims no syscall, because allocating inside a process is not a syscall here and never
+was. It is the companion the virtual-memory page asks for and did not have: that page is honest
+about eleven chapters of OSTEP being unavailable without an MMU, names free-space management as the
+one that survives intact, and then has nothing to point at. `arena` is the thing it was pointing at.
+
+What survives, and why. Managing a range of free bytes is pure algorithm. It needs no translation,
+no page table and no hardware: a header on every block, a list of the free ones, a rule for which
+free block to use, and a rule for what to do with the leftovers. All four of those are real code in
+`arena`, over a real ArrayBuffer, and the view reads the bytes back out of it rather than keeping a
+record beside it. So this is the one memory subject in this system where nothing at all is
+modelled.
+
+What does NOT survive, and the view says so on every frame. The arena is one process's own bytes.
+It is not an address space, the offsets in it are not virtual addresses, and nothing translates
+them. web-os has no MMU: no page table, no TLB, no fault, no copy-on-write, no swap. That is why
+this page is `partial` rather than `live` — the mechanism is faithful and the layer it belongs
+under is absent. A reader who came away from a window full of blocks believing this OS pages would
+have learnt the one wrong thing available here, which is why the sentence is drawn and not
+footnoted.
+
+The absence is readable, which is what `try` leads to. The window prints the `/proc/<pid>` listing
+it read at startup: six entries, and no `maps`, because there is no address space to describe.
+
+Why four policies side by side rather than one with a label. Because the chapter's argument is a
+comparison, and a comparison written down is a claim while a comparison run is a reading. One
+recorded sequence goes to four arenas, so what differs is placement. Press `w` for the committed
+sequence and step to op 9: first fit has 1,864 bytes free and its largest block is 1,408, so a
+1,450-byte request is refused while the arena is 45% free — and best fit, which left that block
+alone one op earlier, satisfies it. Worst fit is refused too, having chopped the big block first.
+
+Splitting, coalescing, and the two kinds of waste. A request that does not fill its block leaves
+SLACK inside it, and every block spends 8 bytes on a header: that is internal fragmentation and the
+band counts both. Free space scattered into blocks too small to use is EXTERNAL fragmentation, and
+the band gives it as `1 - largest / free` rather than as an adjective. Freeing merges adjacent
+holes; `m` defers that so a reader can watch the list fill with neighbours that are not merged, and
+`c` merges them in one step.
+
+What it costs. Nothing the OS can see. An allocation is arithmetic and two writes inside the
+process, so it spends no syscall — measured as 33 ns for first fit on a fresh arena, and 9.7 us for
+best fit over a 2,000-node free list, which is most of a syscall's own 14 us and is the price of the
+placement. `bench/m36-arena/probe.mjs` publishes every figure with the machine named.
+
+on real hardware:
+A real malloc sits on top of the thing this system does not have. glibc asks the kernel for pages
+with mmap or brk and manages what it gets with exactly these mechanisms — size headers, free lists,
+splitting, coalescing — plus size-segregated bins so the scan is not linear, per-thread arenas so
+two threads do not contend, and boundary tags so a free can find its left neighbour in constant
+time rather than by walking an address-ordered list, which is the cost measured above. Below it the
+kernel has a second allocator for physical frames, usually a buddy allocator, and that one is about
+page frames and cannot exist here at all.
+
+Where you can see the layer below for real: option D's teaching machine implements Sv32 paging, so
+an allocator there would be asking a kernel for pages and the pages would be translated (milestone
+D1). The ceiling that stays even there is in the virtual-memory page: a TLB miss costs about 100
+cycles on silicon and "some JavaScript" in an interpreter, so cycle charges give the shape of a
+curve and are labelled synthetic.

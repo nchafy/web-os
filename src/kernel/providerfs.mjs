@@ -76,6 +76,13 @@ export const USR_ENTRIES = Object.freeze([
    * claims these views PROVE the boundary, and a page cannot, because a page is not a process and
    * can be handed anything the host chooses. See `src/bin/xray.mjs`' header. */
   Object.freeze({ name: "bin/xray", path: "src/bin/xray.mjs" }),
+  /* OSTEP CH.17'S FREE-SPACE MANAGEMENT, AS REAL CODE OVER A PLAIN `ArrayBuffer` IN ONE PROCESS.
+   * It is the one memory subject this tier can carry faithfully — there is no MMU and no kernel
+   * allocator, so the arena is the PROGRAM's own bytes and the window says so on every frame
+   * (`docs/LEARNING-MODE.md` §11, §12; constraint 41). It reaches the kernel for a window and for
+   * one `/proc` listing and for nothing else: an allocation costs no syscall at all, which is why
+   * it belongs in `/usr/bin` rather than anywhere near here. */
+  Object.freeze({ name: "bin/arena", path: "src/bin/arena.mjs" }),
   Object.freeze({ name: "bin/yes", path: "src/bin/yes.mjs" }),
   Object.freeze({ name: "bin/term", path: "src/bin/term.mjs" }),
   Object.freeze({ name: "bin/winopen", path: "src/bin/winopen.mjs" }),
@@ -103,6 +110,7 @@ export const USR_ENTRIES = Object.freeze([
    * `man` reports as ENOENT however finished it is. `check_landing` pairs these rows against
    * `src/doc/` in both directions and against the `bin/` rows above: a page nobody can reach, and
    * a page about no program, are both otherwise silent. */
+  Object.freeze({ name: "doc/arena.txt", path: "src/doc/arena.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/cat.txt", path: "src/doc/cat.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/clip.txt", path: "src/doc/clip.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/cp.txt", path: "src/doc/cp.txt", mode: DATA_MODE }),
@@ -191,6 +199,14 @@ export const USR_ENTRIES = Object.freeze([
     name: "lessons/the-trace-window.txt",
     path: "src/lessons/the-trace-window.txt",
     mode: DATA_MODE,
+  }),
+  /* THE COMPANION `lessons/virtual-memory.txt` ASKS FOR AND DID NOT HAVE. That page names
+   * free-space management as the one OSTEP memory chapter an MMU-less system keeps, and had
+   * nothing to point at; `bin/arena` above is the mechanism and this is the page. It claims NO
+   * syscall — allocating inside a process is not one — so it is reached with `]`/`[` in
+   * `xray --learn`, like the other two that no trace row can select. */
+  Object.freeze({
+    name: "lessons/free-space.txt", path: "src/lessons/free-space.txt", mode: DATA_MODE,
   }),
   Object.freeze({ name: "doc/man.txt", path: "src/doc/man.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/grep.txt", path: "src/doc/grep.txt", mode: DATA_MODE }),
