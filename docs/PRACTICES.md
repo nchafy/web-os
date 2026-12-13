@@ -580,7 +580,7 @@ one, so a stale base cannot be passed in.
 
 **Added:** 2026-12-12.
 
-## P18 — A citation anchors on an identifier; a line number is the form that rots
+## P18 — A citation anchors on an identifier; a case-only edit is damage with no error
 
 A `path:NNN` citation MUST be replaced by the identifier it names when either is touched, and a new
 one MUST NOT be written where an identifier exists. A line number is correct at the moment it is

@@ -800,6 +800,15 @@ negative control and what each proves. Measured 2026-12-11 from a full `python3 
 437 s wall, 34 of 34 passed, with `m2` 123.2 s, `m15` 33.4 s, `m17` 33.3 s, `m19` 20.4 s and `m7`
 19.2 s the slowest.
 
+The block below mixes comment columns — the Firefox second-engine rows comment at column 50, most
+others at 34 — and a comment continues across lines at its own column. **A row MUST NOT be put
+between a comment's head and its continuation.** No gate catches it: a severed comment is prose on
+both sides of the cut, so `check_links.py` and `check_style.py` both pass over the split, and the
+deeper-indented remainder reads as a fragment belonging to nothing. M35's rows split
+`bench/m32-xray/firefox-xray.py`'s four-line entry exactly that way, and the result was then
+misread by its own author as damage that had already been there — the shallower column is what
+manufactured the evidence for that reading.
+
 ```sh
 scripts/publish.py                   # assemble build/publish: the OS and nothing else, copied
                                      # verbatim, so "no build step" holds
@@ -1034,30 +1043,34 @@ python3 bench/m22-switch/firefox-shell.py        # the whole shell in a second e
 python3 bench/m23-blit/firefox-views.py          # the file manager's views, search and trail
 python3 bench/m25-grid/firefox-desk.py           # can a reader drop a file and tidy an icon?
 python3 bench/m32-xray/firefox-xray.py           # the X-ray, running the page's own clauses
-node bench/m35-touch/probe.mjs       # M35: CAN A finger reach any of this? 34 clauses under plain
-                                  # node over the REAL src/wm/touch.mjs — the edges a browser cannot
-                                  # cheaply reach: a 7 px wander is still a hold, an 8 px one is a
-                                  # drag, and a scroll can NEVER become a grab
-node bench/m35-touch/probe.mjs --control fill-by-window-size  # ...the SUPERSEDED implementation,
-                                  # kept verbatim as the control. It moves exactly ONE clause, and
-                                  # that precision is the finding: the two tests agree about every
-                                  # DEFAULT window on every device, which is why the defect was
-                                  # invisible until M16 drove an OVERSIZED frame (372)
-python3 bench/m35-touch/probe.py     # ...and the same subject in a real Chrome over TWO viewports,
-                                  # a phone and a tablet. 16 clauses, every gesture a real
-                                  # Input.dispatchTouchEvent. The tablet phase is NOT an extra: a
-                                  # phone's windows are maximized and `.is-maximized .window-grip`
-                                  # is `display: none`, so the coarse-pointer grip rule is
-                                  # unreachable from the phone and a clause there scores a hidden
-                                  # element. Each phase gates its own device and declares FATAL
-                                  # otherwise
-python3 bench/m35-touch/probe.py --control no-touch-action  # ...the world where the browser claims
-                                  # the drag: 3 clauses, and the caption moves 15 px of 150 (365).
-                                  # do NOT run A control beside scripts/check.py — four Chromes took
-                                  # the CDP channel down and the suite reported 32 BROKEN
                                                  # rather than a second opinion: 52 of 52 at
                                                  # dpr 1 where Chrome drives at dpr 2, plus
                                                  # the bare URL (301)
+node bench/m35-touch/probe.mjs       # M35: can a finger reach any of this? 49 clauses under plain
+                                  # node over the real src/wm/touch.mjs — the edges a browser cannot
+                                  # cheaply reach: a 7 px wander is still a hold, an 8 px one is a
+                                  # drag, and a scroll can never become a grab
+node bench/m35-touch/probe.mjs --control fill-by-window-size  # ...the superseded implementation,
+                                  # kept verbatim as the control. It moves exactly ONE clause, and
+                                  # that precision is the finding: the two tests agree about every
+                                  # default window on every device, which is why the defect was
+                                  # invisible until M16 drove an OVERSIZED frame (372)
+python3 bench/m35-touch/probe.py     # ...and the same subject in a real Chrome over two viewports,
+                                  # a phone and a tablet. 25 clauses, every gesture a real
+                                  # Input.dispatchTouchEvent. Serialise it like a full sweep, not
+                                  # like an `--only` run: it launches its own Chrome per phase, so
+                                  # it holds the machine however much it looks like an ordinary
+                                  # bench probe. Four of its Chromes beside scripts/check.py took
+                                  # the CDP channel down and the suite reported 32 BROKEN — one
+                                  # agent in one worktree, so this signature is self-inflictable
+                                  # and not only a sign of another agent (`docs/PRACTICES.md` P14).
+                                  # The tablet phase is not an extra: a phone's windows are
+                                  # maximized and `.is-maximized .window-grip` is `display: none`,
+                                  # so the coarse-pointer grip rule is unreachable from the phone
+                                  # and a clause there scores a hidden element. Each phase gates
+                                  # its own device and declares FATAL otherwise
+python3 bench/m35-touch/probe.py --control no-touch-action  # ...the world where the browser claims
+                                  # the drag: 3 clauses, and the caption moves 15 px of 150 (365)
 
 # Live desktops, to type into at a real prompt
 python3 bench/m7-win/drive.py --page m14 --live  # the Windows 7 desktop in a real headed Chrome
