@@ -847,6 +847,16 @@ and the other a single check BROKEN at 13 s with 15 of 22 expectations recorded,
 own subject. So the 0.00 s tail above is sufficient and not necessary — with several agents on one
 machine, serialise by agreement: ask for the machine, and say when you are done.
 
+**"The machine is free" expires the moment you start anything, and saying it is not a promise you
+have kept.** Measured 2026-12-13: an agent finished a sweep, told a peer the machine was free, then
+ran `bench/m35-touch/probe.py` twice — the one bench probe this file already says to serialise like
+a full run — and the peer's `--only m32`, started on the strength of that message, came back BROKEN.
+Both parties behaved well and the protocol still failed, because a declaration of freedom was read
+as a standing state rather than a reading taken once. So the obligation is symmetrical: say when you
+are done, AND say before you take Chrome again. A peer holding your "free" has no way to learn
+otherwise — `pgrep` showed zero harness Chromes by the time the BROKEN was investigated, which is
+the oscillating-quantity reading above.
+
 **And "ask the other agents" is an incomplete diagnosis, not a complete one.** Every incident above
 is between agents, so a reader meeting a tail of BROKEN has nothing in this file to recognise a
 single-worktree cause by — and one exists: `bench/m35-touch/probe.py` launches its own Chrome per
