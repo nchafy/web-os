@@ -1495,6 +1495,21 @@ export function checkPosition(level, thing, x, y) {
   const seen = new Set();
   for (const li of linesNear(level, x - r, x + r, y - r, y + r, seen)) {
     const line = level.lines[li];
+    /**
+     * `PIT_CheckLine` rejects on the LINE'S OWN BOUNDING BOX before it asks which side the thing's
+     * box is on, and the order is not an optimisation.
+     *
+     * `boxOnLineSide` answers about the INFINITE line, not the segment. A wall 20 units away whose
+     * extension happens to cross the player's box answers -1 and becomes a collision -- so without
+     * this test a player is walled in by lines they are nowhere near. Measured on E1M1: 300
+     * reachable cells over 12 of 182 sectors, bounded entirely by one-sided lines the player was
+     * never touching, with the nearest line special more than 200 units outside the region. It
+     * reads exactly like a map that needs a door, which is where the search went.
+     */
+    const lx1 = level.vertX[line.v1], ly1 = level.vertY[line.v1];
+    const lx2 = level.vertX[line.v2], ly2 = level.vertY[line.v2];
+    if (x + r <= Math.min(lx1, lx2) || x - r >= Math.max(lx1, lx2)
+      || y + r <= Math.min(ly1, ly2) || y - r >= Math.max(ly1, ly2)) continue;
     if (boxOnLineSide(level, line, x - r, x + r, y - r, y + r) !== -1) continue;
     const open = lineOpening(level, line);
     if (!open || (line.flags & ML_BLOCKING)
@@ -1563,6 +1578,454 @@ export function spawnPlayer(level) {
     sector: sec,
     monster: false,
     float: false,
-    dropoff: false,
+    /**
+     * `MF_DROPOFF`, which `MT_PLAYER` carries and a monster does not. The dropoff rule is what
+     * stops a monster walking off a ledge; applying it to the player stops the player too, and the
+     * symptom is not a refused step -- it is a sealed map. Measured on E1M1: 300 reachable cells
+     * across 12 of 182 sectors with NOT ONE special line within 200 units, so there was nothing to
+     * open and the door code looked like the thing that was broken.
+     */
+    dropoff: true,
   };
+}
+
+/* ---- §7 doors, lifts and switches -------------------------------------------------------------
+ *
+ * Doom has no scripting. A level's behaviour is a NUMBER on a linedef, and the engine switches on
+ * it. `P_CrossSpecialLine` and `P_UseSpecialLine` between them are about 140 cases, and the shape
+ * repeats: each is a trigger (walk over it, use it, shoot it), a verb on a sector (raise the floor,
+ * open the ceiling), a target (this line's own back sector, or every sector with this tag), and a
+ * reusability (once, or every time).
+ *
+ * Written here as DATA and not as a switch, because the four fields are the whole of it and a table
+ * makes the next special a row rather than a branch. The engine's own switch is a switch only
+ * because C has no table literal worth using.
+ *
+ * Doom's clock is 35 tics a second, and every speed below is units per tic. The numbers are the
+ * original's: a door moves 2, a lift 4, a floor 1, and a turbo door 8.
+ */
+
+export const TICRATE = 35;
+const VDOORSPEED = 2;
+const VDOORWAIT = 150;
+const PLATSPEED = 4;
+const PLATWAIT = 105;
+const FLOORSPEED = 1;
+
+/** The trigger that fires a special. */
+export const TRIG = Object.freeze({ WALK: "walk", USE: "use", SHOOT: "shoot" });
+
+/**
+ * One row per linedef special this engine honours. `verb` names the thinker, `target` says which
+ * sectors it acts on, `once` is whether the line is spent after firing.
+ *
+ * `self` targets the line's OWN back sector and takes no tag; `tag` targets every sector carrying
+ * the line's tag. Getting that wrong is the classic "the door across the map opened instead"
+ * defect, and the two are not interchangeable: a manual door has no tag at all.
+ */
+export const LINE_SPECIALS = Object.freeze({
+  1:   { verb: "door", kind: "openWaitClose", trig: TRIG.USE, target: "self", once: false, speed: VDOORSPEED, monster: true },
+  26:  { verb: "door", kind: "openWaitClose", trig: TRIG.USE, target: "self", once: false, speed: VDOORSPEED, key: "blue" },
+  27:  { verb: "door", kind: "openWaitClose", trig: TRIG.USE, target: "self", once: false, speed: VDOORSPEED, key: "yellow" },
+  28:  { verb: "door", kind: "openWaitClose", trig: TRIG.USE, target: "self", once: false, speed: VDOORSPEED, key: "red" },
+  31:  { verb: "door", kind: "open",          trig: TRIG.USE, target: "self", once: true,  speed: VDOORSPEED },
+  32:  { verb: "door", kind: "open",          trig: TRIG.USE, target: "self", once: true,  speed: VDOORSPEED, key: "blue" },
+  33:  { verb: "door", kind: "open",          trig: TRIG.USE, target: "self", once: true,  speed: VDOORSPEED, key: "red" },
+  34:  { verb: "door", kind: "open",          trig: TRIG.USE, target: "self", once: true,  speed: VDOORSPEED, key: "yellow" },
+  117: { verb: "door", kind: "openWaitClose", trig: TRIG.USE, target: "self", once: false, speed: VDOORSPEED * 4 },
+  118: { verb: "door", kind: "open",          trig: TRIG.USE, target: "self", once: true,  speed: VDOORSPEED * 4 },
+  // Tagged doors, by walking over and by using.
+  2:   { verb: "door", kind: "open",          trig: TRIG.WALK, target: "tag", once: true,  speed: VDOORSPEED },
+  3:   { verb: "door", kind: "close",         trig: TRIG.WALK, target: "tag", once: true,  speed: VDOORSPEED },
+  4:   { verb: "door", kind: "openWaitClose", trig: TRIG.WALK, target: "tag", once: true,  speed: VDOORSPEED, monster: true },
+  16:  { verb: "door", kind: "closeWaitOpen", trig: TRIG.WALK, target: "tag", once: true,  speed: VDOORSPEED },
+  29:  { verb: "door", kind: "openWaitClose", trig: TRIG.USE,  target: "tag", once: true,  speed: VDOORSPEED },
+  42:  { verb: "door", kind: "close",         trig: TRIG.USE,  target: "tag", once: false, speed: VDOORSPEED },
+  50:  { verb: "door", kind: "close",         trig: TRIG.USE,  target: "tag", once: true,  speed: VDOORSPEED },
+  61:  { verb: "door", kind: "open",          trig: TRIG.USE,  target: "tag", once: false, speed: VDOORSPEED },
+  63:  { verb: "door", kind: "openWaitClose", trig: TRIG.USE,  target: "tag", once: false, speed: VDOORSPEED },
+  75:  { verb: "door", kind: "close",         trig: TRIG.WALK, target: "tag", once: false, speed: VDOORSPEED },
+  76:  { verb: "door", kind: "closeWaitOpen", trig: TRIG.WALK, target: "tag", once: false, speed: VDOORSPEED },
+  86:  { verb: "door", kind: "open",          trig: TRIG.WALK, target: "tag", once: false, speed: VDOORSPEED },
+  90:  { verb: "door", kind: "openWaitClose", trig: TRIG.WALK, target: "tag", once: false, speed: VDOORSPEED },
+  103: { verb: "door", kind: "open",          trig: TRIG.USE,  target: "tag", once: true,  speed: VDOORSPEED },
+  105: { verb: "door", kind: "openWaitClose", trig: TRIG.WALK, target: "tag", once: false, speed: VDOORSPEED * 4 },
+  106: { verb: "door", kind: "open",          trig: TRIG.WALK, target: "tag", once: false, speed: VDOORSPEED * 4 },
+  108: { verb: "door", kind: "openWaitClose", trig: TRIG.WALK, target: "tag", once: true,  speed: VDOORSPEED * 4 },
+  109: { verb: "door", kind: "open",          trig: TRIG.WALK, target: "tag", once: true,  speed: VDOORSPEED * 4 },
+  111: { verb: "door", kind: "openWaitClose", trig: TRIG.USE,  target: "tag", once: true,  speed: VDOORSPEED * 4 },
+  112: { verb: "door", kind: "open",          trig: TRIG.USE,  target: "tag", once: true,  speed: VDOORSPEED * 4 },
+  113: { verb: "door", kind: "openWaitClose", trig: TRIG.USE,  target: "tag", once: false, speed: VDOORSPEED * 4 },
+  114: { verb: "door", kind: "open",          trig: TRIG.USE,  target: "tag", once: false, speed: VDOORSPEED * 4 },
+  // Lifts: down to the lowest surrounding floor, wait, come back.
+  10:  { verb: "plat", kind: "downWaitUp", trig: TRIG.WALK, target: "tag", once: true,  speed: PLATSPEED, monster: true },
+  21:  { verb: "plat", kind: "downWaitUp", trig: TRIG.USE,  target: "tag", once: true,  speed: PLATSPEED },
+  88:  { verb: "plat", kind: "downWaitUp", trig: TRIG.WALK, target: "tag", once: false, speed: PLATSPEED, monster: true },
+  62:  { verb: "plat", kind: "downWaitUp", trig: TRIG.USE,  target: "tag", once: false, speed: PLATSPEED },
+  120: { verb: "plat", kind: "downWaitUp", trig: TRIG.WALK, target: "tag", once: false, speed: PLATSPEED * 2 },
+  121: { verb: "plat", kind: "downWaitUp", trig: TRIG.WALK, target: "tag", once: true,  speed: PLATSPEED * 2 },
+  122: { verb: "plat", kind: "downWaitUp", trig: TRIG.USE,  target: "tag", once: true,  speed: PLATSPEED * 2 },
+  123: { verb: "plat", kind: "downWaitUp", trig: TRIG.USE,  target: "tag", once: false, speed: PLATSPEED * 2 },
+  // Floors. `raiseToNextHigher` is the stair-step lift every Doom player knows as "the floor rose".
+  5:   { verb: "floor", kind: "raiseToLowestCeiling", trig: TRIG.WALK, target: "tag", once: true,  speed: FLOORSPEED },
+  19:  { verb: "floor", kind: "lowerToHighestFloor",  trig: TRIG.WALK, target: "tag", once: true,  speed: FLOORSPEED },
+  22:  { verb: "floor", kind: "raiseToNextHigher",    trig: TRIG.WALK, target: "tag", once: true,  speed: FLOORSPEED },
+  23:  { verb: "floor", kind: "lowerToLowestFloor",   trig: TRIG.USE,  target: "tag", once: true,  speed: FLOORSPEED },
+  36:  { verb: "floor", kind: "lowerToHighestFloor",  trig: TRIG.WALK, target: "tag", once: true,  speed: FLOORSPEED * 4 },
+  37:  { verb: "floor", kind: "lowerToLowestFloor",   trig: TRIG.WALK, target: "tag", once: true,  speed: FLOORSPEED },
+  38:  { verb: "floor", kind: "lowerToLowestFloor",   trig: TRIG.WALK, target: "tag", once: true,  speed: FLOORSPEED },
+  45:  { verb: "floor", kind: "lowerToHighestFloor",  trig: TRIG.USE,  target: "tag", once: false, speed: FLOORSPEED },
+  58:  { verb: "floor", kind: "raiseBy",              trig: TRIG.WALK, target: "tag", once: true,  speed: FLOORSPEED, by: 24 },
+  59:  { verb: "floor", kind: "raiseBy",              trig: TRIG.WALK, target: "tag", once: true,  speed: FLOORSPEED, by: 24 },
+  60:  { verb: "floor", kind: "lowerToLowestFloor",   trig: TRIG.USE,  target: "tag", once: false, speed: FLOORSPEED },
+  64:  { verb: "floor", kind: "raiseToLowestCeiling", trig: TRIG.USE,  target: "tag", once: false, speed: FLOORSPEED },
+  69:  { verb: "floor", kind: "raiseToNextHigher",    trig: TRIG.USE,  target: "tag", once: false, speed: FLOORSPEED },
+  70:  { verb: "floor", kind: "lowerToHighestFloor",  trig: TRIG.USE,  target: "tag", once: false, speed: FLOORSPEED * 4 },
+  71:  { verb: "floor", kind: "lowerToHighestFloor",  trig: TRIG.USE,  target: "tag", once: true,  speed: FLOORSPEED * 4 },
+  82:  { verb: "floor", kind: "lowerToLowestFloor",   trig: TRIG.WALK, target: "tag", once: false, speed: FLOORSPEED },
+  91:  { verb: "floor", kind: "raiseToLowestCeiling", trig: TRIG.WALK, target: "tag", once: false, speed: FLOORSPEED },
+  92:  { verb: "floor", kind: "raiseBy",              trig: TRIG.WALK, target: "tag", once: false, speed: FLOORSPEED, by: 24 },
+  98:  { verb: "floor", kind: "lowerToHighestFloor",  trig: TRIG.WALK, target: "tag", once: false, speed: FLOORSPEED * 4 },
+  101: { verb: "floor", kind: "raiseToLowestCeiling", trig: TRIG.USE,  target: "tag", once: true,  speed: FLOORSPEED },
+  102: { verb: "floor", kind: "lowerToHighestFloor",  trig: TRIG.USE,  target: "tag", once: true,  speed: FLOORSPEED },
+  119: { verb: "floor", kind: "raiseToNextHigher",    trig: TRIG.WALK, target: "tag", once: true,  speed: FLOORSPEED },
+  128: { verb: "floor", kind: "raiseToNextHigher",    trig: TRIG.WALK, target: "tag", once: false, speed: FLOORSPEED },
+  // Stairs, and the level exit.
+  8:   { verb: "stairs", trig: TRIG.WALK, target: "tag", once: true,  speed: FLOORSPEED, step: 8 },
+  7:   { verb: "stairs", trig: TRIG.USE,  target: "tag", once: true,  speed: FLOORSPEED, step: 8 },
+  11:  { verb: "exit", trig: TRIG.USE,  target: "none", once: true },
+  51:  { verb: "exit", trig: TRIG.USE,  target: "none", once: true, secret: true },
+  52:  { verb: "exit", trig: TRIG.WALK, target: "none", once: true },
+  124: { verb: "exit", trig: TRIG.WALK, target: "none", once: true, secret: true },
+});
+
+/** Which key a locked special wants, by its line special. Read from the same table, once. */
+export function keyFor(special) {
+  const row = LINE_SPECIALS[special];
+  return row && row.key ? row.key : null;
+}
+
+/* ---- what the surrounding sectors say --------------------------------------------------------- */
+
+/** The two-sided lines of a sector, as the sector's own boundary. Built once, at load. */
+export function sectorLines(level) {
+  const by = new Map();
+  for (let i = 0; i < level.lines.length; i += 1) {
+    const L = level.lines[i];
+    for (const sideIndex of [L.right, L.left]) {
+      if (sideIndex < 0) continue;
+      const s = level.sides[sideIndex].sector;
+      let list = by.get(s);
+      if (!list) { list = []; by.set(s, list); }
+      list.push(i);
+    }
+  }
+  return by;
+}
+
+/** The sector on the other side of a line from this one, or -1. */
+function otherSector(level, lineIndex, secIndex) {
+  const L = level.lines[lineIndex];
+  const a = L.right >= 0 ? level.sides[L.right].sector : -1;
+  const b = L.left >= 0 ? level.sides[L.left].sector : -1;
+  if (a === secIndex) return b;
+  if (b === secIndex) return a;
+  return -1;
+}
+
+/**
+ * Doom's four surrounding-height searches. Each answers over the sectors that SHARE A LINE with
+ * this one, which is not the same as the sectors that touch it geometrically -- two sectors meeting
+ * at a vertex share no line and do not count.
+ *
+ * `lowestCeilingSurrounding` is what a door opens to, less 4, which is why a Doom door never quite
+ * reaches the ceiling and leaves the lintel visible.
+ */
+export function lowestCeilingSurrounding(level, secLines, secIndex) {
+  let v = Infinity;
+  for (const li of secLines.get(secIndex) || []) {
+    const o = otherSector(level, li, secIndex);
+    if (o >= 0 && level.sectors[o].ceil < v) v = level.sectors[o].ceil;
+  }
+  return v === Infinity ? level.sectors[secIndex].ceil : v;
+}
+
+export function highestFloorSurrounding(level, secLines, secIndex) {
+  let v = -Infinity;
+  for (const li of secLines.get(secIndex) || []) {
+    const o = otherSector(level, li, secIndex);
+    if (o >= 0 && level.sectors[o].floor > v) v = level.sectors[o].floor;
+  }
+  return v === -Infinity ? level.sectors[secIndex].floor : v;
+}
+
+export function lowestFloorSurrounding(level, secLines, secIndex) {
+  let v = Infinity;
+  for (const li of secLines.get(secIndex) || []) {
+    const o = otherSector(level, li, secIndex);
+    if (o >= 0 && level.sectors[o].floor < v) v = level.sectors[o].floor;
+  }
+  return v === Infinity ? level.sectors[secIndex].floor : v;
+}
+
+/** The next floor strictly above this one among the neighbours, or this one if there is none. */
+export function nextHighestFloor(level, secLines, secIndex) {
+  const here = level.sectors[secIndex].floor;
+  let v = Infinity;
+  for (const li of secLines.get(secIndex) || []) {
+    const o = otherSector(level, li, secIndex);
+    if (o >= 0 && level.sectors[o].floor > here && level.sectors[o].floor < v) {
+      v = level.sectors[o].floor;
+    }
+  }
+  return v === Infinity ? here : v;
+}
+
+/* ---- the thinkers ----------------------------------------------------------------------------
+ *
+ * A moving sector is a thinker: a small record ticked once per tic that edits `sector.ceil` or
+ * `sector.floor` and removes itself when it is done. Doom keeps one per moving sector and refuses a
+ * second, which is what stops a door opened twice from moving at double speed.
+ */
+
+/** The world's mutable half: what a level is DOING, kept beside the level and never inside it. */
+export function makeWorld(level) {
+  return {
+    level,
+    secLines: sectorLines(level),
+    thinkers: [],
+    // One active thinker per sector, by sector index, so a second trigger is refused rather than
+    // stacked. Doom's `P_SectorActive`.
+    active: new Map(),
+    spent: new Set(),                 // once-only lines that have fired
+    tics: 0,
+    keys: new Set(),
+    exitRequested: null,
+    log: [],
+  };
+}
+
+/** Move a height towards a target at a speed, and say whether it arrived. */
+function approach(from, to, speed) {
+  if (from < to) return { v: Math.min(to, from + speed), done: from + speed >= to };
+  if (from > to) return { v: Math.max(to, from - speed), done: from - speed <= to };
+  return { v: to, done: true };
+}
+
+/**
+ * A door. `state` is one of opening / waiting / closing, and `closeWaitOpen` starts on the other
+ * foot. The 4-unit shortfall at the top is Doom's, not a rounding slip.
+ */
+function doorThinker(world, secIndex, row) {
+  const { level } = world;
+  const sec = level.sectors[secIndex];
+  const top = lowestCeilingSurrounding(level, world.secLines, secIndex) - 4;
+  const bottom = sec.floor;
+  const closing = row.kind === "close" || row.kind === "closeWaitOpen";
+  return {
+    verb: "door", sector: secIndex, kind: row.kind, speed: row.speed,
+    state: closing ? "closing" : "opening", wait: 0, top, bottom,
+    tick() {
+      if (this.state === "waiting") {
+        this.wait -= 1;
+        if (this.wait <= 0) this.state = this.kind === "closeWaitOpen" ? "opening" : "closing";
+        return false;
+      }
+      const target = this.state === "opening" ? this.top : this.bottom;
+      const r = approach(sec.ceil, target, this.speed);
+      sec.ceil = r.v;
+      if (!r.done) return false;
+      if (this.kind === "openWaitClose" && this.state === "opening") {
+        this.state = "waiting"; this.wait = VDOORWAIT; return false;
+      }
+      if (this.kind === "closeWaitOpen" && this.state === "closing") {
+        this.state = "waiting"; this.wait = VDOORWAIT; return false;
+      }
+      return true;
+    },
+  };
+}
+
+/** A lift: down to the lowest surrounding floor, wait, back up to where it started. */
+function platThinker(world, secIndex, row) {
+  const { level } = world;
+  const sec = level.sectors[secIndex];
+  const high = sec.floor;
+  const low = Math.min(high, lowestFloorSurrounding(level, world.secLines, secIndex));
+  return {
+    verb: "plat", sector: secIndex, speed: row.speed, state: "down", wait: 0, high, low,
+    tick() {
+      if (this.state === "waiting") {
+        this.wait -= 1;
+        if (this.wait <= 0) this.state = "up";
+        return false;
+      }
+      const r = approach(sec.floor, this.state === "down" ? this.low : this.high, this.speed);
+      sec.floor = r.v;
+      if (!r.done) return false;
+      if (this.state === "down") { this.state = "waiting"; this.wait = PLATWAIT; return false; }
+      return true;
+    },
+  };
+}
+
+/** A floor that goes somewhere once and stays. */
+function floorThinker(world, secIndex, row) {
+  const { level, secLines } = world;
+  const sec = level.sectors[secIndex];
+  let target = sec.floor;
+  switch (row.kind) {
+    case "raiseToLowestCeiling": target = lowestCeilingSurrounding(level, secLines, secIndex); break;
+    case "lowerToHighestFloor": target = highestFloorSurrounding(level, secLines, secIndex); break;
+    case "lowerToLowestFloor": target = lowestFloorSurrounding(level, secLines, secIndex); break;
+    case "raiseToNextHigher": target = nextHighestFloor(level, secLines, secIndex); break;
+    case "raiseBy": target = sec.floor + (row.by || 24); break;
+    default: target = sec.floor; break;
+  }
+  return {
+    verb: "floor", sector: secIndex, speed: row.speed, target,
+    tick() {
+      const r = approach(sec.floor, this.target, this.speed);
+      sec.floor = r.v;
+      return r.done;
+    },
+  };
+}
+
+/** Which sectors a special acts on. `self` is the line's own back sector and takes no tag. */
+function targetsOf(world, lineIndex, row) {
+  const { level } = world;
+  const L = level.lines[lineIndex];
+  if (row.target === "none") return [];
+  if (row.target === "self") {
+    return L.left >= 0 ? [level.sides[L.left].sector] : [];
+  }
+  if (!L.tag) return [];
+  const out = [];
+  for (let i = 0; i < level.sectors.length; i += 1) {
+    if (level.sectors[i].tag === L.tag) out.push(i);
+  }
+  return out;
+}
+
+/**
+ * Fire a line's special. Returns what happened, so a caller can tell a locked door from a line with
+ * no special at all -- three different outcomes a player needs three different responses to.
+ */
+export function fireLine(world, lineIndex, trigger, actor) {
+  const L = world.level.lines[lineIndex];
+  if (!L || !L.special) return { fired: false, why: "no-special" };
+  const row = LINE_SPECIALS[L.special];
+  if (!row) return { fired: false, why: "unimplemented", special: L.special };
+  if (row.trig !== trigger) return { fired: false, why: "wrong-trigger", want: row.trig };
+  if (world.spent.has(lineIndex)) return { fired: false, why: "spent" };
+  if (actor && actor.monster && !row.monster) return { fired: false, why: "monsters-may-not" };
+  if (row.key && !world.keys.has(row.key)) return { fired: false, why: "locked", key: row.key };
+
+  if (row.verb === "exit") {
+    world.exitRequested = row.secret ? "secret" : "normal";
+    world.spent.add(lineIndex);
+    return { fired: true, verb: "exit" };
+  }
+
+  const secs = targetsOf(world, lineIndex, row);
+  if (!secs.length) return { fired: false, why: "no-target" };
+
+  let started = 0;
+  for (const s of secs) {
+    // A door already moving is RE-triggered rather than doubled: Doom reverses a door the player
+    // uses while it is closing. One thinker per sector is the invariant that makes that expressible.
+    const live = world.active.get(s);
+    if (live) {
+      if (row.verb === "door" && live.verb === "door" && trigger === TRIG.USE) {
+        live.state = live.state === "closing" ? "opening" : "closing";
+        live.wait = 0;
+        started += 1;
+      }
+      continue;
+    }
+    let th = null;
+    if (row.verb === "door") th = doorThinker(world, s, row);
+    else if (row.verb === "plat") th = platThinker(world, s, row);
+    else if (row.verb === "floor") th = floorThinker(world, s, row);
+    else if (row.verb === "stairs") th = floorThinker(world, s, { ...row, kind: "raiseBy", by: row.step || 8 });
+    if (!th) continue;
+    world.active.set(s, th);
+    world.thinkers.push(th);
+    started += 1;
+  }
+  if (!started) return { fired: false, why: "already-moving" };
+  if (row.once) world.spent.add(lineIndex);
+  return { fired: true, verb: row.verb, sectors: secs.length, started };
+}
+
+/** One tic. Thinkers that report done are removed, and their sector freed for the next trigger. */
+export function runTic(world) {
+  world.tics += 1;
+  const keep = [];
+  for (const th of world.thinkers) {
+    if (th.tick()) world.active.delete(th.sector);
+    else keep.push(th);
+  }
+  world.thinkers = keep;
+  return world.thinkers.length;
+}
+
+/**
+ * `P_UseLines`: the use key. Doom casts a ray 64 units ahead and takes the FIRST line with a
+ * special -- not the nearest usable one, the first one hit, because a blank wall in front of a
+ * switch is supposed to stop you using the switch through it.
+ */
+export const USE_RANGE = 64;
+
+export function useLines(world, actor) {
+  const { level } = world;
+  const x2 = actor.x + Math.cos(actor.angle) * USE_RANGE;
+  const y2 = actor.y + Math.sin(actor.angle) * USE_RANGE;
+  const pad = USE_RANGE;
+  const seen = new Set();
+  const cand = linesNear(level,
+    Math.min(actor.x, x2) - pad, Math.max(actor.x, x2) + pad,
+    Math.min(actor.y, y2) - pad, Math.max(actor.y, y2) + pad, seen);
+
+  let best = -1, bestT = Infinity;
+  for (const li of cand) {
+    const L = level.lines[li];
+    const ax = level.vertX[L.v1], ay = level.vertY[L.v1];
+    const bx = level.vertX[L.v2], by = level.vertY[L.v2];
+    const rx = x2 - actor.x, ry = y2 - actor.y;
+    const sx = bx - ax, sy = by - ay;
+    const den = rx * sy - ry * sx;
+    if (den === 0) continue;
+    const t = ((ax - actor.x) * sy - (ay - actor.y) * sx) / den;
+    const u = ((ax - actor.x) * ry - (ay - actor.y) * rx) / den;
+    if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+    if (t < bestT) { bestT = t; best = li; }
+  }
+  if (best < 0) return { fired: false, why: "nothing-in-reach" };
+  return { ...fireLine(world, best, TRIG.USE, actor), line: best, distance: bestT * USE_RANGE };
+}
+
+/** Every line a move crossed, for the walk-over triggers. Doom's `P_CrossSpecialLine`. */
+export function crossLines(world, actor, fromX, fromY, toX, toY) {
+  const { level } = world;
+  const pad = 32;
+  const seen = new Set();
+  const cand = linesNear(level, Math.min(fromX, toX) - pad, Math.max(fromX, toX) + pad,
+    Math.min(fromY, toY) - pad, Math.max(fromY, toY) + pad, seen);
+  const fired = [];
+  for (const li of cand) {
+    const L = level.lines[li];
+    if (!L.special) continue;
+    const ax = level.vertX[L.v1], ay = level.vertY[L.v1];
+    const bx = level.vertX[L.v2], by = level.vertY[L.v2];
+    const s1 = Math.sign((toX - fromX) * (ay - fromY) - (toY - fromY) * (ax - fromX));
+    const s2 = Math.sign((toX - fromX) * (by - fromY) - (toY - fromY) * (bx - fromX));
+    const s3 = Math.sign((bx - ax) * (fromY - ay) - (by - ay) * (fromX - ax));
+    const s4 = Math.sign((bx - ax) * (toY - ay) - (by - ay) * (toX - ax));
+    if (!(s1 * s2 < 0 && s3 * s4 < 0)) continue;
+    const r = fireLine(world, li, TRIG.WALK, actor);
+    if (r.fired) fired.push({ line: li, ...r });
+  }
+  return fired;
 }
