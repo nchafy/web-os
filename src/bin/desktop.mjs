@@ -750,19 +750,6 @@ export function run(env) {
      * shell's DOM and a program never hears it was hovered. So a flat set is the reachable shape,
      * and every row names its program and says what pressing it will do.
      */
-    if (pinnables.length) {
-      rows.push({ icon: 0, flags: WITEM_MENU | WITEM_SEPARATOR, label: "", run: null });
-      const pinned = new Set(account.pins);
-      for (const name of pinnables) {
-        rows.push({
-          icon: env.std.iconForPath(`${BIN_DIR}/${name}`, { isProgram: true }),
-          flags: WITEM_MENU,
-          label: `${pinned.has(name) ? "Unpin" : "Pin"} ${name}`,
-          run: null,
-          pin: name,
-        });
-      }
-    }
 
     /* A JUMP LIST FOR THIS WINDOW, so the taskbar has something to show for the desktop — and so
      * one list really does serve three renderings. `term` is the row a reader wants from a
@@ -789,6 +776,30 @@ export function run(env) {
       label: "Task Manager",
       run: () => [TRAY_PROG],
     });
+
+    /* The pin toggles come last because the cap cuts the tail, and that makes the casualty a
+     * choice rather than an accident. This list carries five surfaces — desktop icons, the start
+     * menu, these toggles, the jump list and the tray — through one `WIN_ITEM_CAP`, so on a
+     * system with enough programs the sum overflows while no single surface does. Measured at 44
+     * programs in `/usr/bin`: 65 to 68 rows against a cap of 64, bounded by driving `check_m22`
+     * at 64, 68, 72 and 256. When the tray was pushed last it was the first row cut, so the
+     * notification area emptied and `check_m22`'s three tray clauses went red while every menu
+     * row still drew. A toggle is the only one of the five that is reachable another way — the
+     * band's own context menu pins the same program — so it is the one that may go.
+     */
+    if (pinnables.length) {
+      rows.push({ icon: 0, flags: WITEM_MENU | WITEM_SEPARATOR, label: "", run: null });
+      const pinned = new Set(account.pins);
+      for (const name of pinnables) {
+        rows.push({
+          icon: env.std.iconForPath(`${BIN_DIR}/${name}`, { isProgram: true }),
+          flags: WITEM_MENU,
+          label: `${pinned.has(name) ? "Unpin" : "Pin"} ${name}`,
+          run: null,
+          pin: name,
+        });
+      }
+    }
 
     /* AND CAPPED, for the same reason the labels are: the list is published whole, so the 65th
      * row would take the other 64 with it. The cut is RECORDED rather than silent — a desktop that
