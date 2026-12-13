@@ -998,7 +998,7 @@ python3 bench/shell-landing/firefox-landing.py   # can a reader open the desktop
 python3 bench/shell-landing/firefox-preflight.py # does the capability worker run, and when it
                                                  # does not, does the page say so? `--url` reads
                                                  # the deployment with the same clauses (348)
-python3 bench/shell-landing/firefox-storage-mode.py  # which browser state refuses the opfs sync
+python3 bench/shell-landing/firefox-storage-mode.py  # WHICH BROWSER STATE REFUSES THE OPFS SYNC
                                                  # HANDLE? Four profiles, each a `user.js` on a
                                                  # throwaway profile — a storage mode is not
                                                  # reachable from a page, a query parameter or a
@@ -1012,8 +1012,8 @@ python3 bench/shell-landing/firefox-storage-mode.py  # which browser state refus
                                                  # and runs every time: without it a machine that
                                                  # could not do OPFS would read as every mode
                                                  # being the cause (363). `--url` for a deployment
-python3 bench/shell-landing/firefox-storage-mode.py --control ram-forced  # ...And does A reader in
-                                                 # that mode still get A DESKTOP? The two refusing
+python3 bench/shell-landing/firefox-storage-mode.py --control ram-forced  # ...AND DOES A READER IN
+                                                 # THAT MODE STILL GET A DESKTOP? The two refusing
                                                  # modes reach `state: done` with three windows on
                                                  # `store: 'ram'`, and `ram-forced` patches THE
                                                  # KERNEL'S own probe so the ramdisk is exercised

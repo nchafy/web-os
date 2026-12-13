@@ -122,7 +122,7 @@ PATCHES = {
     # the superseded stylesheet, which grew the grips INWARD. The size stays and the one outward
     # offset goes, which is exactly the world that shipped (376).
     #
-    # IT IS THE N EDGE AND NOT THE CORNERS, measured: the first spelling of this control dropped
+    # It is the n edge and not the corners, measured: the first spelling of this control dropped
     # the `grip-nw`/`grip-ne` offset instead and moved NOTHING -- 25 of 25, with all three declared
     # clauses green. A corner keeps `right: -34px !important`, so `grip-ne` spans x from w-10 to
     # w+34, which is to the RIGHT of a close box sitting at roughly w-50 to w-25. What actually
@@ -266,7 +266,7 @@ MOVES = {
         # both-axes half; and a hold on the caption lands on the grip rather than on `barEl`, where
         # `wireLongPress` is, so neither window-menu clause can fire.
         #
-        # "a finger drags a window by its caption" STAYS GREEN here, and that is the finding this
+        # "a finger drags a window by its caption" stays green here, and that is the finding this
         # control was rebuilt around. It reads `moved >= 100`, and an n-edge resize dragged 150 px
         # down moves `y` by 150 exactly as a drag does. The clause meant to cover the caption is
         # satisfied by the defect (375, 376) -- which is why the size clause, the both-axes clause
@@ -370,7 +370,7 @@ def hold(page, x, y, seconds=HOLD_S) -> None:
 
 
 def mouse_drag(page, x0, y0, x1, y1, steps=8) -> None:
-    """THE SECOND DECLARED EXCEPTION TO "touch only", and it is SETUP and never a gesture under
+    """The second declared exception to "touch only", and it is SETUP and never a gesture under
     test: where a window SITS is not this milestone's subject, while what a grown grip COVERS is.
 
     It exists because the two were entangled and that cost a control its subset. The shell stages
@@ -1104,7 +1104,7 @@ def tablet_phase(page, out) -> None:
             sh1["touchJumpOpens"] > sh0["touchJumpOpens"]
             and sh1["jumpOpens"] > sh0["jumpOpens"]
             and popup.get("present") is True)
-        # and it MUST NOT ALSO activate the button. A taskbar button is a real `<button>` whose
+        # and it must not also activate the button. A taskbar button is a real `<button>` whose
         # `click` handler minimizes or raises the window, and `.taskbar-band` is `touch-action:
         # pan-x` — which does NOT suppress the compatibility mouse events a stationary hold
         # produces. So the question "does a hold open the list AND toggle the window" is a
@@ -1146,7 +1146,7 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
                         f"the {label} rig is not the device it claims: expected a coarse primary "
                         f"pointer at {w} CSS px and got {media!r}")
                     return out
-                # A DEAD CHANNEL MUST NAME WHAT IT HAD REACHED. `cdp.CDPError` unwinds out of
+                # A dead channel must name what it had reached. `cdp.CDPError` unwinds out of
                 # whichever `Input.dispatchTouchEvent` was in flight and the readings die with the
                 # frame, so a `lost the channel to Chrome: timed out` says only that -- no phase,
                 # no last gesture, and nothing to tell contention from a page that stopped

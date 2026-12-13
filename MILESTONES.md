@@ -4083,8 +4083,8 @@ the current longest citation line and so would have passed by luck.
 
 **Two stale control declarations were caught by the controls themselves, in both engines.**
 `no-census` declared the two loss clauses, which the silence removed; `bench/m32-xray/drive.py`
-reported `broken declaration` and exited 4, and `bench/m32-xray/firefox-xray.py` reported
-`proved nothing` and exited 4. Neither was found by reading.
+reported `BROKEN DECLARATION` and exited 4, and `bench/m32-xray/firefox-xray.py` reported
+`PROVED NOTHING` and exited 4. Neither was found by reading.
 
 **What is owed.**
 - **`src/doc/xray.txt` is the longest help file in the OS and it sits against a budget nobody had

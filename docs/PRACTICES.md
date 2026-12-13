@@ -580,6 +580,60 @@ one, so a stale base cannot be passed in.
 
 **Added:** 2026-12-12.
 
+## P18 — A citation anchors on an identifier; a line number is the form that rots
+
+A `path:NNN` citation MUST be replaced by the identifier it names when either is touched, and a new
+one MUST NOT be written where an identifier exists. A line number is correct at the moment it is
+written and decays with every insertion above it, by anyone, with no error at the point of damage.
+
+A case-only or whitespace-only edit to text another branch owns MUST be reverted, and a net-zero
+style count MUST NOT be read as evidence that none happened.
+
+**Why:** two sightings a day apart, and the second is the one that matters.
+
+Constraint 300 cited `src/wm/winhost.mjs:754`. The touchscreen work inserted a keyboard helper
+above it, and 754 came to point at an unrelated `textarea` — the citation still resolved, still
+looked precise, and named the wrong thing. `scripts/check_links.py` caught it because it verifies an
+anchor against the identifier its own sentence names; re-anchoring to `#wirePointer` and dropping
+the number makes that citation immune to every future insertion. The same week, `380` was written
+carrying `scripts/check.py:20321` against a branch that was about to add ~400 lines, and a third
+session re-aimed its anchors for a 203-line insertion whose real figure turned out to be ~400 —
+**a branch quoting a number about itself while it is still growing**, which has no fix other than
+re-deriving after the merge.
+
+The casing half was found by a peer publishing a sha256 of its own constraint entry so the claim
+"I did not touch your text" could be checked rather than trusted. A de-shouting sweep over this
+branch had altered five lines `main` owned, and a first revert handling only the apostrophe
+transform had reported the damage repaired. Three were in `CLAUDE.md`'s command block, one
+lowercasing `OPFS`. Two were in `MILESTONES.md`, which quoted two verdicts the x-ray rigs print:
+
+> control {name}: BROKEN DECLARATION
+> PROVED NOTHING
+
+`bench/m32-xray/drive.py` prints the first and both rigs print the second, so lowercasing them left
+the document quoting output no reader could see and no `grep` over the probes could find. That is
+constraint 380's own subject, committed in the week 380 was written, by a reader who had read it.
+**The sweep is the finding and not the five lines** — the one reader most primed for the rule still
+broke it, which is the strongest evidence available that it is not obvious. 380's first clause says
+a string a *program* draws; a document quoting a program's output is the same interface read from
+the other end, and is covered by the spirit rather than the letter.
+
+**`scripts/check_style.py` cannot see any of it, and that is the point.** It reports a count against
+a ceiling and nothing about which lines, so de-shouting twenty runs of someone else's and adding
+twenty of your own is net zero: green before, green after. This branch measured its own S3 delta as
+zero per file, by the gate's own `scan` over `main`'s copy of each file, and had five alterations in
+it at the time. The count and the question are different questions.
+
+**What to do instead.** Cite identifiers. Compare per line against the merge-base's copy of each
+file, case-folded, and treat any surviving case-only difference as damage. Publish a hash of text
+you own if you want a peer's assurance to be checkable.
+
+**Stale when:** `scripts/check_links.py` refuses a `path:NNN` citation outright, so the rotting form
+cannot be written; or `scripts/check_style.py` reports per-line locations against the merge-base, so
+a net-zero count can no longer hide an exchange.
+
+**Added:** 2026-12-12.
+
 ---
 
 ## Retired

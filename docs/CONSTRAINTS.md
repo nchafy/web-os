@@ -4448,10 +4448,19 @@ and
     rig — and `serve.py`'s default `no-store` means a local origin CANNOT warm a cache, which made
     the rig's first two runs report `0 of 8 clause(s) failed` over a world it had not built.
     `refuse_an_uncacheable_origin` is the correction: the rig now refuses instead of passing.
-380. **A string a program draws for a reader to type or follow is an interface. It must be derived
-    from what it names, or asserted against it. Parsing it and rendering it is not asserting it.**
+380. **A string a program draws for a reader to type or follow is an interface, and so is a
+    document quoting one. It must be derived from what it names, or asserted against it. Parsing it
+    and rendering it is not asserting it.**
     Three independent sightings in one tree in one day, across two milestones' code, which is what
-    makes this a class and not three bugs. **Written in sentence case deliberately**, against this
+    makes this a class and not three bugs. **A fourth widened the first clause**, and it came from
+    the other end of the same interface: a de-shouting sweep lowercased `MILESTONES.md`'s citations
+    of two verdicts the x-ray rigs print, so the document quoted output no reader could see and no
+    `grep` over the probes could find. The entry had said a string a *program* draws; a document
+    quoting a program's output is that interface read from the other side. It was committed in the
+    week this was written, by a reader who had read it, which is the strongest evidence available
+    that the rule is not obvious — and it was found by a case-fold comparison against the
+    merge-base's copy of each file, not by the style gate, which scores a count and cannot see an
+    exchange (`docs/PRACTICES.md` P18). **Written in sentence case deliberately**, against this
     file's shouted convention: `docs/STYLE.md` S3 asks for bold, the restyle that introduced it
     de-shouted this file's neighbours, and a ratchet an entry cannot be added under is a ratchet
     that has stopped meaning anything.
