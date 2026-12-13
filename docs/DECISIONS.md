@@ -1506,3 +1506,87 @@ on: `bench/m32-xray/probe.mjs` (32 clauses) took the window's size, the pairing 
 orphan's invented `0 µs`, and the gap `dropped` cannot see, all before the program was written;
 `scripts/check.py --only m32` is 39 expectations in a real browser with two controls each moving its
 own declared subset. Constraints **352**, **353** and **354**.
+
+## D48 — the touchscreen is a DEVICE, translated below the window manager; the phone layout is the phone shell's
+
+**Status:** accepted, M35. **Evidence class:** measurement (constraints 365–372), plus cited
+platform convention for the three thresholds.
+
+**The question.** A reader on a phone gets the whole operating system — it boots, the desktop draws,
+the icons are there — and can do almost nothing with it. Measured at 390x844 / dpr 3: a window drag
+dies after one sample, a long press raises no menu, a swipe scrolls nothing, no keyboard can appear,
+and the terminal sits with 176 of its 390 px on the screen. Four mechanisms are missing and one
+layout is wrong. What shape does the fix take?
+
+**What was rejected.** *A mobile mode.* A second set of widgets, a second stylesheet, a second input
+path, selected at boot off a user-agent test. It is how most web applications answer this and it is
+the wrong answer here for a reason this project has already paid for once: `../webxp` failed because
+each app *was* its window, so nothing was isolated. A mobile mode is the same failure in the input
+layer — two code paths for one gesture, and the second one is the one nobody checks. It also cannot
+be honest about "the same behaviour as the desktop": two paths diverge, and the divergence is
+discovered by a reader.
+
+*A new event kind in the ABI.* A `WEV_TOUCH`, or a `WPTR_LONG` bit. It is the obvious move and it is
+wrong twice: it makes every program choose whether to handle touch, so a program that does not is
+broken by hand rather than by construction, and it puts a browser's input model into a file whose
+whole job is the integers the kernel and a process agree on. **The ABI gained nothing in M35** — no
+syscall, no `WEV_*`, no flag bit — and that is the test the design had to pass.
+
+**What was decided.**
+
+**1. The translation is a DEVICE LAYER, and it sits where Linux puts it.** `libinput` does not invent
+a touch event for the toolkit: it translates a tap into `BTN_LEFT` and a two-finger drag into
+`REL_WHEEL`, and hands the stack pointer events it cannot tell from a mouse's
+(<https://wayland.freedesktop.org/libinput/doc/latest/gestures.html>). `src/wm/touch.mjs` is that
+layer. A long press IS a right press; a one-finger drag IS a wheel. `src/wm/winhost.mjs` executes
+the decision by DISPATCHING a real `MouseEvent` or `WheelEvent` on the element a hand would have hit,
+so the record a process receives comes off the same line of code a mouse's does. "The same behaviour
+as the desktop" is therefore structural rather than promised, and the gesture vocabulary on top — the
+long press, the slop, the drag threshold — is GTK's, with GTK's numbers.
+
+**2. The decision is pure and the execution is not.** `TouchTrack` is a reducer over samples that
+reads no clock and touches no DOM, so `bench/m35-touch/probe.mjs` scores every branch of it under
+plain node in milliseconds — including the edges a browser cannot cheaply reach: that a 7 px wander
+is still a hold and an 8 px one is a drag, that a scroll can NEVER become a grab however long the
+finger stays down, and that the synthesised press is at the LANDING point rather than at the first
+sample past the slop. This is `src/fs/`'s arrangement applied to input, and for the same reason.
+
+**3. The long press is OVERLOADED, and the overload is resolved on MOVEMENT.** A finger has one
+drag, and the window body has to spend it on scrolling — it is the only scroll a finger has. That
+takes the press-drag away, and a press-drag is not optional: it is the rubber band, a row dragged
+between two windows, and every stroke in `paint`. So a hold that lifts without moving is a menu and a
+hold that moves is a grab. Android resolves the same conflict the same way round and so does GNOME
+Files. **The menu fires on the LIFT and not at the threshold**, which costs a reader feedback during
+the hold — real, and this shell has nothing to draw a ring with — and buys the absence of a
+dismissal path, a second state bit, and a popup that flickers up under a finger reaching for a drag.
+`bench/m35-touch/probe.py`'s `long-press-off` control is what makes the cost visible: it moves three
+clauses and not two, because a threshold no reader can reach takes the rubber band with the menu.
+
+**4. The phone LAYOUT is the phone shell's answer, and it is an ASK.** Phosh maximizes every
+toplevel and makes the window list the way between them. The host asks for `WST_MAX` through
+`askState`, the kernel answers, `Win.setState` renders it — constraint 226's rule, and the reason
+`onState` exists: a page that set the state itself would be a second authority on it. **The test is
+about the SCREEN and never about one window's request**, which is constraint 372 and was learned the
+expensive way: the per-window form took out M16's entire subject, and a desktop reader who opens a
+window bigger than the screen is right to get it clamped rather than maximized.
+
+**5. The on-screen keyboard is a separate client, as it is on Linux.** `squeekboard` and `maliit`
+are processes that inject through the compositor, not features of the toolkit. Here it is page-side
+by D39's division, and it is one 1x1 `textarea` per window whose value is cleared on every event and
+never read as text — xterm.js's helper textarea, which is the only arrangement a browser offers. It
+is NOT gated on `isCoarsePrimary`: a reader docks a keyboard or rotates a tablet, and `matchMedia`
+answers at construction time, which is the one moment that says nothing about the rest of the
+session. The gate is on WHERE FOCUS GOES, asked per focus in `#focusKeyboard`, and it is asked live.
+
+**6. Input and layout are INDEPENDENT questions, asked separately.** `isCoarsePrimary` is about the
+pointer and `screenMustFill` is about the work area, and conflating them is a defect in both
+directions: a tablet wide enough to float windows still needs the long press and the touch scroll,
+and a narrow BROWSER WINDOW on a desktop should get the phone layout and keep its mouse. That second
+case is correct rather than a side effect, and it is what makes the layout half testable without a
+touchscreen.
+
+**What it cost.** Four new counters on `WinHost.stats` that exist only so a run can tell a finger
+from a mouse — because the whole design is that nothing downstream can. A clause about a MOUSE must
+read `rightPresses` minus `touchMenus`, which is stated at the counters and in constraint 367. And
+one `!important` in the Aero sheet, for the grips, because `src/wm/window.mjs` writes their extent
+inline so a host without the skin is still resizable.

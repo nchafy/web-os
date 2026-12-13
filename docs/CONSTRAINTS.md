@@ -2489,11 +2489,15 @@ are quoted only as ratios at equal area — see 266.
     count — is read off [Pointer Events Level 3](https://www.w3.org/TR/pointerevents3/) and was not
     re-derived here.
     **A DOWN record built from `pointerdown.detail` therefore carries no count at all, in any
-    engine.** `src/wm/winhost.mjs:754` did exactly that, and the cost is measured:
+    engine.** `src/wm/winhost.mjs`'s `#wirePointer` did exactly that, and the cost is measured:
     `scripts/check.py --only m18` is **15 of 38 expectations red** with `presses: 7` and
     `dblclicks: 0` in the program's own account, and two of M18's three negative controls **refuse
     to score** — `no-handler-table` and `keysym-as-byte` name 7 and 9 clauses they claim hold and
     cannot. `bench/m18-keys/firefox-keys.py` reports the same in the second engine.
+    **THE LINE NUMBER WAS DROPPED FROM THE CITATION ABOVE AND THE IDENTIFIER PUT IN ITS PLACE.**
+    It named code that no longer exists — the defect was fixed in that same listener — so the anchor
+    could only ever drift, and M35's edits to the file moved it onto an unrelated `textarea`.
+    `scripts/check_links.py` reported it as a new suspect, which is that check working.
     **The fix is a listener and not an algorithm**: keep `pointerdown` for `setPointerCapture` and
     `el.focus()`, and read the bits off a `mousedown` listener on the same element. `send` reads
     only `clientX/clientY/buttons/modifiers`, all present on a MouseEvent, and `pointerdown` fires
@@ -4077,6 +4081,288 @@ and
     the seed per phase and `check_m2` writes 10,000 files, neither reads `fsState().store`, and on
     a browser that refuses the handle both would be about the ramdisk without saying so. They are
     not gated here because this is the kernel and not their rig; `store` is published so each can.
+
+365. **`touch-action: none` ON A WINDOW FRAME IS THE DIFFERENCE BETWEEN A WINDOW THAT DRAGS AND ONE
+    THAT DOES NOT, AND NOTHING IN THE GESTURE'S OWN CODE WAS WRONG.** Measured on the bare URL at
+    390x844 / dpr 3 with touch emulation (`bench/m35-touch/probe.py`, Chrome 158): a caption swipe
+    of 150 px delivered `pointerdown`, **ONE** `pointermove`, then **`pointercancel`** — the browser
+    claimed the gesture for panning and took it away — and the window moved **2 px**. With
+    `touch-action: none` on `.aero-desktop .window` the same swipe delivers nine `pointermove`s, no
+    cancel, and the window moves the full **150 px**; `WinHost.stats.pointers` reads 13 against 3.
+    `src/wm/window.mjs` needed NO change: `#startDrag` and the eight grips were already
+    `pointerdown` gestures a finger satisfies. **THE PROPERTY GOES ON THE FRAME AND NOT ON THE
+    DESKTOP**, and that is not a style choice: the value is intersected over the whole ancestor
+    chain up to the element implementing the gesture
+    (<https://www.w3.org/TR/pointerevents/#the-touch-action-css-property>), so `none` one level
+    higher is FINAL and no descendant can put panning back — which would take the taskbar band's own
+    swipe away, and the band is a real `overflow-x: auto` scroller (M22). `.taskbar-band` therefore
+    carries `touch-action: pan-x`. **`none` AND NOT `manipulation`**: `manipulation` keeps panning
+    and drops only the double-tap zoom, and panning is exactly what cancels the drag.
+
+366. **THE EIGHT RESIZE GRIPS ARE 4 TO 10 CSS px AND A FINGER CANNOT HIT ANY OF THEM.** Measured at
+    390x844 (`bench/m35-touch/probe.py`): `n` 4 px tall, `s`/`w`/`e` 6 px, the four corners 10x10.
+    The thickness is `WIN_INSET`, deliberately — a grip wider than the border swallows clicks meant
+    for the client area (`src/wm/window.mjs`) — so the fix is a hit box under a coarse pointer and
+    never a wider border. **TWO CITED FLOORS, NOT ONE AND ITS HALF**: the corners get WCAG 2.2 SC
+    2.5.5 Target Size (Enhanced)'s 44 CSS px because a corner resizes both axes and is the target a
+    hand aims for, and the edges get SC 2.5.8 (Minimum)'s 24 px, because the enhanced figure on two
+    opposing edges eats 88 px of a 390 px window's client area and a tap meant for a program would
+    resize the window instead. `!important` is required and is why it is a separate rule:
+    `src/wm/window.mjs` writes the extent INLINE so a host without the skin is still resizable, and
+    an inline declaration outranks any selector. **A PHONE NEVER REACHES THIS RULE** — 372's screen
+    test maps a normal window maximized and `.is-maximized .window-grip` is `display: none` — so the
+    device it is for is the TABLET, which is the one with both a finger and a floating frame, and
+    `bench/m35-touch/probe.py` has a second viewport for exactly that reason.
+
+367. **A LONG PRESS RAISES NO CONTEXT MENU, AND A FINGER DRAG DELIVERS NO PRESS AT ALL.** Two
+    measurements, one cause: the browser's compatibility mouse events. A 1.2 s hold on the desktop
+    at 390x844 left `WinHost.stats.contextmenus` at **0** — no engine synthesises `contextmenu` from
+    a hold over non-selectable content — so every verb behind a right-click (New folder, Delete,
+    Rename, the window menu, the jump lists) was unreachable. And **during a committed touch drag
+    `mousedown` NEVER FIRES**: the sequence is `pointerdown`/`pointermove`×n/`pointerup` and the
+    compat `mousedown`/`mouseup`/`click` arrive only for a TAP. `send(WPTR_DOWN | clickBits(e), e)`
+    is wired to `mousedown` — rightly, because `pointerdown.detail` is 0 in both engines
+    (constraint 300) — so a program received a stream of `WPTR_MOVE` records with a button held and
+    **no DOWN in front of them**: a drag it never saw begin. `src/wm/touch.mjs` translates both: a
+    hold that never moved becomes a right-button `pointerdown`+`mousedown`+`mouseup`+`pointerup` at
+    the landing point, and a hold that then moves becomes a left-button `mousedown` at the landing
+    point followed by the browser's own moves. **THE EVENTS ARE DISPATCHED AND THE RECORDS ARE NOT
+    BUILT BY HAND**, so the record a process receives comes off the same line of code a mouse's does
+    and "the same behaviour as the desktop" is structural rather than promised. The price is
+    `isTrusted: false`, which is COUNTED and not hidden — `stats.touchPresses`, `touchMenus`,
+    `touchWheels`, `touchSuppressed` — because `#keys`'s own `retired.trusted`/`synthetic` split
+    already establishes that a page able to satisfy a "real input" clause by talking to itself is a
+    harness defect. A clause about a MOUSE must read `rightPresses` minus `touchMenus`.
+
+368. **A SYNTHESISED PRESS MUST CARRY `detail: 1`, AND A DOUBLE TAP'S COUNT MUST STAY THE
+    BROWSER'S.** `clickBits` reads `event.detail` (constraint 300), so a synthesised press with no
+    `detail` contributes no count and one with `detail: 2` arrives as a double-click nobody made.
+    `src/wm/winhost.mjs`'s `#wireTouch` therefore sets 1 and emits NOTHING for a tap: a tap's
+    `mousedown` is the browser's own and already carries 1 then 2 across a double tap, measured
+    (`bench/m35-touch/probe.py`'s "a double tap still opens a window" is green with no synthesised
+    press involved). **THE SPLIT IS WHAT MAKES BOTH WORK**: `TouchTrack.end`'s `tapIsOurs` is false
+    for a tap and true for every committed gesture, and a committed drag delivers no compat mouse
+    events at all — so the two paths cannot both fire for one finger.
+
+369. **A WINDOW PLACED AT USERLAND'S ORIGIN HANGS OFF A PHONE, AND THE CLAMP IS RIGHT TO LET IT.**
+    Measured on the bare URL at 390x844: the terminal booted at `x 176, w 390` — **176 px of it
+    reachable** — with four of its eight grips off-screen entirely. `clampBox` bounds the LEFT edge
+    at `surface.w - MIN_VISIBLE`, which keeps 72 px of caption grabbable and is correct desktop
+    behaviour (Windows 7 lets a window be dragged off the right edge). The defect is the PLACEMENT:
+    `WIN_ORIGIN_X` is 160 and a default frame is 560 wide, which is a desktop's arithmetic. **THE
+    ANSWER IS THE PHONE SHELL'S AND NOT A NEW CLAMP**: Phosh — GNOME's phone shell, the one running
+    on hardware — maximizes every toplevel and makes the window list the way between them, because a
+    floating frame on a 390 px viewport is a frame with half of it off the screen. The host ASKS
+    (`askState` → `win-show-ask` → the kernel → `win-show` → `Win.setState`) and does not act, which
+    is constraint 226's rule and the reason `onState` exists: the kernel stays the only authority on
+    a show state.
+
+370. **NO ELEMENT ON THE LIVE DESKTOP IS AN EDITING HOST, SO NO ON-SCREEN KEYBOARD CAN EVER
+    APPEAR.** Measured at 390x844: the document contains **ZERO** `input` elements, **ZERO**
+    `textarea`s and nothing with `contenteditable`; `document.activeElement` is `PRE.terminal`, which
+    is `tabIndex = 0` and `role = "textbox"` and is NOT editable, and a surfaced window's focus
+    target is a `canvas`, which is not either. A mobile keyboard is a property of an EDITING HOST and
+    not of focus, so the terminal, the shell and every program that reads a key were unreachable by
+    hand — not awkward, unreachable. `src/wm/winhost.mjs`'s `#softKeys` adds one 1x1 transparent
+    `textarea` per window whose `value` is cleared on every event and which is never read as text;
+    every byte leaves through `#keys`, the same function the physical keyboard already calls. **TWO
+    LISTENERS AND THEY ARE NOT REDUNDANT**: `keydown` carries Enter, Backspace, the arrows and every
+    chord, but a software keyboard commonly reports `key: "Unidentified"` or fires no `keydown` at
+    all for an ordinary character — the character is in `beforeinput`'s `data` and nowhere else, and
+    a software Return arrives as `inputType: "insertLineBreak"` with **no `data`**, which a handler
+    reading `data` alone drops and which is the one key that submits a command line. **AND THE
+    BROWSER'S DEFAULT FOCUS HAS TO BE REFUSED**: a `pre` and a `canvas` are both focusable, so
+    pressing one focuses it BY DEFAULT ACTION after `pointerdown` has already moved focus to the
+    helper — the reading was `activeElement: PRE.terminal` on a device where the helper had held it a
+    moment earlier, and the window still could not be typed into. The `preventDefault` is on
+    `mousedown`, after the `WPTR_DOWN` record is already out, and it is CONDITIONAL on the helper
+    being the target so a mouse-and-keyboard host's focus path is byte for byte what it was.
+
+371. **A TARGET FLOOR DERIVED BY HALVING ANOTHER ONE IS NOT A FLOOR.** `TARGET_MIN_AA_PX` was
+    written as `TARGET_MIN_PX / 2`, which computes **22** CSS px, under WCAG 2.5.8's **24** — with a
+    comment beside it claiming it cleared that figure. The false claim and the number that falsified
+    it were three lines apart. `bench/m35-touch/probe.py` caught it because its clause asserts the
+    RENDERED figure against 24 and not against whatever the stylesheet computed, which is the general
+    rule: a gate that reads its expectation out of the thing under test cannot fail. Both floors are
+    now separately cited constants with no arithmetic between them.
+
+372. **A MOBILE LAYOUT RULE MUST ASK ABOUT THE SCREEN AND NEVER ABOUT ONE WINDOW'S REQUEST.** The
+    phone fill test was first written as "does the box this window asked for fit the work area",
+    which is the obvious shape and is wrong in a way no phone can show. `scripts/check.py --only
+    m16` found it: M16 drives a REAL resize grip at four frame sizes on a 1280x820 desktop and one
+    of those sizes is deliberately BIGGER than the desktop, so that window was mapped maximized,
+    `.is-maximized .window-grip` took its grips to `display: none`, and all four driven resizes came
+    back identical — `{x: 0, y: 0, w: 1264, h: 560}` four times, 46 expectations and the whole of
+    M16's subject taken out by a mobile rule. **A DESKTOP READER WHO OPENS A WINDOW BIGGER THAN THE
+    SCREEN GETS IT CLAMPED**, which is what `clampBox` has always done and is the right answer;
+    maximizing is for the reader with no room for a floating window AT ALL, and that is a property of
+    the device. `screenMustFill(workArea, DEFAULT_W, DEFAULT_H, MIN_VISIBLE)` is the corrected form —
+    "the work area cannot hold a default window plus the margin that makes it reachable" — spelled in
+    the constants that already decide both, answering at 632 x 432 CSS px on this skin. **BOTH AXES,
+    AND THE SECOND IS NOT SYMMETRY**: a landscape phone is about 844 x 350 CSS px, which passes any
+    width threshold ever written and still cannot show a 360 px window below a 48 px origin. The
+    superseded implementation is kept as `bench/m35-touch/probe.mjs`'s `fill-by-window-size` control
+    — the code that was really here and really wrong, which is a better control than an invented
+    mutation (`bench/m21-bin/sidecar.mjs` is the precedent). **IT MOVES EXACTLY ONE CLAUSE**, and
+    that precision IS the finding: the two tests agree about every DEFAULT window on every device, so
+    the only world where they differ is a window bigger than its screen, which is why the defect was
+    invisible until a check drove an oversized frame.
+
+373. **A TOUCH TRANSLATION WIRED ON A WINDOW'S BODY REACHES NOTHING ELSE, AND THE SHELL'S CHROME IS
+    NOT A WINDOW BODY.** `WinHost.#wireTouch` is wired on `win.bodyEl` because that element outlives
+    every content mode, which is correct for the four gestures a window's CONTENTS owe a finger — and
+    it is also the whole of why two gestures were silently unreachable. **The caption is a SIBLING of
+    the body, not a descendant**, so a hold on a title bar reached no listener at all: a finger
+    produces `button: 0`, `src/wm/window.mjs`'s caption handler sends anything that is not
+    `button === 2` to `#startDrag`, and a hold that never moves drags nowhere and then ends. The
+    window menu was the one gesture in this shell a touchscreen could not make. The taskbar's jump
+    list is the same shape one level further out: a taskbar button is page-side chrome and not a
+    window at all. **BOTH ARE FIXED BY DISPATCHING A RIGHT PRESS ON THE ELEMENT ITSELF**, through
+    `wireLongPress` in `src/wm/touch.mjs`, so `Win`'s own `button === 2` branch and `Taskbar`'s own
+    `pointerdown` branch are what run — one definition of each menu, and the relationship a
+    `keydown` listener already has to the same handler. **`pointerdown` AND `pointerup` ONLY, NO
+    `mousedown`**: both readers key on `pointerdown` and each file's own comment records that a real
+    right press delivers BOTH events for one gesture, so sending the pair would open the menu twice
+    (279). **THE DECISION IS SHARED AND THE WIRING IS NOT**, which is the division that matters:
+    `TouchTrack` says what a hold is, so the caption, the taskbar and a window body cannot disagree
+    about 500 ms or 8 px, while a body dispatches at a viewport point through `elementFromPoint`
+    (its listener is the canvas inside it) and chrome dispatches on itself. Folding the two wirings
+    together would need a parameter that tells the cases apart, which is the signal to split. **THE
+    CAPTION'S DRAG IS ALREADY IN FLIGHT WHEN THE PRESS FIRES AND THAT IS SAFE**: `pointerup`
+    precedes `touchend`, so the drag has ended, and a hold inside the slop armed no snap.
+    `bench/m35-touch/probe.py --control no-chrome-hold` is the world it was found in, and it moves
+    exactly the three chrome clauses — every clause about a window BODY stays green, which is the
+    claim that the gap was the chrome's and nothing else.
+
+374. **A GESTURE DECIDED BY A TIMER THAT MAY NOT HAVE RUN IS A GESTURE THAT SILENTLY DOES NOT
+    HAPPEN.** `TouchTrack.end` read only `this.kind`, and `kind` became `T_LONG` only in `tick` —
+    which a host calls from `setTimeout`. So a long press was a right press ONLY IF the main thread
+    was free enough to run a timer during the hold, and when it was not the same gesture came back
+    as a TAP: no error, no counter, a context menu that just did not open. **ON THIS OS THAT IS NOT
+    HYPOTHETICAL** — the kernel is a dedicated Worker precisely because the main thread takes long
+    tasks (1, 3), and the measurement behind that is 52 of 20,000 syscalls past 10 ms. The fix is to
+    re-test the threshold in `end` from the timestamps the record already carries, which makes
+    `tick` an OPTIMISATION rather than a requirement: it still earns its keep, because `move` needs
+    the track already marked to promote a hold into a grab. **IT WAS FOUND BY A TEST DOUBLE AND NOT
+    BY A BROWSER**, which is the general lesson. `bench/m35-touch/probe.mjs`'s `FakeEl` dispatches
+    its events SYNCHRONOUSLY, so no timer can fire between a `touchstart` and a `touchend` and every
+    chrome clause went red at once; a real Chrome holding a finger for 540 ms always gives the timer
+    its chance, so no amount of browser driving would have shown it. The `TouchTrack` clauses beside
+    it call `tick` explicitly and are blind to it BY CONSTRUCTION — that blindness is what the
+    double was for. `--control end-ignores-elapsed` is the superseded body, kept verbatim, and it
+    moves seven clauses. **THE ONE THAT STAYS GREEN IS INFORMATIVE**: "sends NO mouse event" asserts
+    an ABSENCE, and an absence survives a world where nothing is dispatched at all — so it is a
+    clause about the SHAPE of a press and not about whether there is one. Two clauses beside it were
+    vacuously green for the same reason and had to be tightened: `[].every(...)` is `true`, so a
+    length is part of any claim made with it.
+
+375. **AN ASSERTION THAT IS VACUOUSLY TRUE OVER AN EMPTY SET IS GREEN IN THE WORLD WHERE NOTHING
+    HAPPENED.** `[].every(f)` is `true` for every `f`, and so is `[].all()`, `all([])` and
+    `min(...) >= floor` over no samples; a chain of equalities between two readings is true when
+    neither reading moved because the gesture never fired. These are not weak clauses in the usual
+    sense — they are clauses that CANNOT FAIL IN THE DIRECTION THEY ARE ABOUT. Three were found in
+    one afternoon. `clause("a hold sends BUTTON 2", seen.every((e) => e.button === 2))` was green
+    with `seen` empty, so a world that dispatched no press at all satisfied a clause about what a
+    press carries. `clause("the menu is the SHELL's", a === b && c === d)` was green because
+    nothing had opened. **THE FIX IS TO MAKE THE POSITIVE HALF PART OF THE CLAIM**: a count, a
+    length, or the reading that must have MOVED, conjoined with the shape test. **AND THE WAY THEY
+    ARE FOUND IS A CONTROL'S SUBSET SCORE AND NOT A RUN THAT PASSES.** `--prove-failure` inverts a
+    clause and it still fires; a control that declares the clauses it must move reports "declared
+    7, moved 6" and names the one that did not — which is the only instrument here that points at
+    the clause rather than at the subject. This is why a control's declaration is a NAMED SUBSET
+    and not a count. **A CLAUSE ASSERTING AN ABSENCE IS THE DELIBERATE EXCEPTION AND MUST BE
+    LABELLED AS ONE**: "sends NO mouse event" is supposed to survive a world where nothing is
+    dispatched, because it is a claim about the SHAPE of a press and not about whether there is
+    one. The two look identical in a diff, so the comment is what separates them.
+
+376. **A HIT TARGET GROWN FOR A FINGER MUST GROW OUTWARD, AWAY FROM THE CONTROLS IT SITS BESIDE.**
+    The coarse-pointer rule in `src/wm/aero.mjs` first grew the eight resize grips by setting their
+    extents and nothing else, which grows them INWARD — and a grip is positioned at the frame's edge
+    with `top: 0` / `left: 0`, so the new area lands on top of whatever the frame keeps near that
+    edge. Measured against this skin's own numbers: `grip-n` at `TARGET_MIN_AA_PX` is 24 px over a
+    `WIN_CAP_H` of 29 at z-index 3, and `.title-buttons` is z-index 2 — so **the close, maximize and
+    minimize buttons were covered by a resize grip**, a press on Close resized the window instead of
+    closing it, and 5 px of caption were left to drag by. The corners were worse: 44x44 over a
+    `GRIP_CORNER_PX` of 10 takes 34 px of client area on both axes, which is the exact failure
+    `#grips`' own comment warns about. **IT AFFECTED A MOUSE TOO**, because `(pointer: coarse)` is a
+    property of the device and not of the gesture. The fix is an outward offset per grip, and **the
+    offset is the GROWTH and not the size** — target minus native extent — so the native edge stays
+    where `src/wm/window.mjs` put it and only new area leaves the frame. That requires the native
+    extents to have one definition, which is why `GRIP_N_PX` and `GRIP_CORNER_PX` moved into
+    `src/abi.mjs` beside `WIN_CAP_H` and `WIN_INSET` (D37's reason, a second reader deriving from
+    them). `GRIP_N_PX` is 4 and not `WIN_INSET`, because the top grip overlaps the caption's first
+    few pixels by Windows 7's own geometry, so it needs its own term. **THE COST IS RECORDED AND IS
+    THE RIGHT WAY ROUND**: an outward grip hangs over the desktop and over any window behind this
+    one, so a press just outside a frame resizes it rather than reaching what is under it — which
+    is the trade every touch window manager makes, and what it covers is empty desktop rather than
+    this window's own controls. **WHAT MAKES THIS A VERIFICATION CONSTRAINT AND NOT A CSS ONE: EVERY
+    GRIP SIZE ASSERTION WAS GREEN THROUGHOUT.** A size says nothing about what a point lands on, and
+    the clause that passed was worse than absent — `bench/m35-touch/probe.py`'s caption-drag clause
+    measured `box[1]`, which an n-edge resize moves exactly as a drag does, so it scored a RESIZE as
+    a successful drag. A layout clause MUST assert what a reader would actually hit, by hit-testing
+    the point, and a drag clause MUST assert the size unchanged — a drag preserves `w`/`h` and a
+    resize does not. 375 is the general form of the clause that lied.
+
+377. **`isCoarsePrimary` AND THE CSS `(pointer: coarse)` QUERY ARE TWO QUESTIONS, AND A COMMENT
+    CALLING THEM ONE RULE IS WRONG.** `src/wm/aero.mjs`'s media query asks `(pointer: coarse)`;
+    `isCoarsePrimary` asks `(pointer: coarse) && !(any-pointer: fine)`. A comment in the stylesheet
+    claimed they were "one rule in two vocabularies rather than two rules", and they are not: they
+    disagree on exactly one device, a tablet with a mouse or trackpad paired, where the grips grow
+    and the keyboard helper does not take focus. **THAT DIVERGENCE IS CORRECT IN BOTH DIRECTIONS AND
+    IS THE REASON THEY MUST NOT BE MERGED.** A grip is about the size of what is pointing, so a
+    screen a hand can reach wants a big grip whatever else is plugged in. A keyboard helper is about
+    where typed bytes should go, and a reader with a real keyboard should type into the window
+    rather than into a hidden textarea. This is 365's `isCoarsePrimary`/`screenMustFill` split a
+    second time — three questions, not one device test — and the lesson is that the falsifiable
+    claim was in the COMMENT. A comment asserting two expressions are equivalent is a claim no check
+    reads, so it must either be true on inspection or not be made.
+
+378. **A TAP'S COMPATIBILITY `mousedown` ARRIVES AFTER ITS `pointerup`, SO A HANDLER SPLIT ACROSS
+    THE TWO FAMILIES DELIVERS UP-THEN-DOWN AND NEVER AN UP AT ALL.** `src/wm/winhost.mjs` sends
+    `WPTR_DOWN` from `mousedown` deliberately — that is the only event carrying the click count
+    (300) — and `WPTR_UP` from `pointerup`. For a mouse that is safe, because `pointerdown` precedes
+    `mousedown`. For a touch it inverts: the measured order for a tap is `pointerdown`,
+    `touchstart`, `pointerup`, `touchend`, and only THEN `mousedown`, `mouseup`, `click`. So one tap
+    posted an UP, then a DOWN, and nothing after it. `WinMgr.feed` was left holding
+    `{down: true}` for ever, and that field is what `DataObjects.beginDrag` gates on — so constraint
+    244's "a drag needs a live press" passed with nothing on the screen, indefinitely, and any
+    program tracking its own button state stayed pressed. **THE DISCRIMINATOR IS WHETHER A POINTER IS
+    LIVE AND NOT ANY FIELD OF THE EVENT**: a compatibility `mousedown` is indistinguishable from a
+    real one by its own fields in both engines, but it is the only one that arrives when no pointer
+    is down, so `entry.pointerLive` — set in `pointerdown`, cleared in `pointerup` and
+    `pointercancel` — is the test, and the missing UP is sent as the DOWN's partner. The click count
+    stays the browser's, because the fix adds the other half of the pair rather than moving where a
+    press comes from. **IT WAS A TOLERANT CLAUSE THAT HID IT**: the scroll clause asserted
+    `pointers <= 3`, and an inequality cannot see an extra record or a missing one.
+
+    **THE GENERAL HAZARD, AND IT OUTLIVES TOUCH: THIS WAS A LATCHED BOOLEAN SURVIVING THE GESTURE
+    THAT SET IT.** `WinMgr.pointer.down` could reach a state NO MOUSE SEQUENCE PRODUCES — down with
+    no up pending and no button held — so every reader of that field had a case its author never
+    considered. Measured, there is exactly ONE today: `DataObjects.beginDrag` in
+    `src/kernel/dataobj.mjs`, which is why the damage was bounded. The next reader will assume a
+    down is always followed by an up, because for a mouse it always is. A field that records
+    "a button is currently held" MUST be written by paired events from ONE event family, or the
+    pairing MUST be reconstructed where the families cross — which is what `entry.pointerLive`
+    does. Note also that `WinMgr.feed` clears the field when a `WEV_POINTER` is DROPPED
+    (`src/kernel/wins.mjs`), so a full queue happened to unstick it: a recovery path nobody designed
+    is not a defence, and relying on it would make the bug depend on queue pressure.
+
+379. **AN OFFSCREEN EDITING HOST IS STILL IN THE TAB ORDER, AND `bytesForKey` IS NOT A TEXT
+    ENCODER.** Two defects in one element, both the kind that no screenshot shows. A `textarea` is
+    focusable by default, so `aria-hidden="true"` alone left one invisible, aria-hidden stop per
+    window in the sequential order: `Tab` from a taskbar button landed on an element a screen reader
+    announces nothing for, with no way for the reader to see where focus went. `tabindex="-1"`
+    removes it from the sequence and keeps `.focus()` working, which is the only route this element
+    is meant to be reached by. Separately, the `beforeinput` path iterated code points — correctly,
+    with `for..of` — and then encoded each through `bytesForKey`, which ends in
+    `if (key.length === 1) return encode(key); return null`. `length` is UTF-16 code UNITS, so every
+    non-BMP code point is two units, answered null, and was dropped by a `continue` **without even
+    bumping `softText`** — while the comment three lines above promised "an emoji arrives as one key
+    rather than as two halves of a surrogate pair". A code point that is not a named key is just its
+    own UTF-8 bytes, so the text path encodes directly; the `keydown` path still asks `bytesForKey`,
+    because there a key may be `Enter` or `Backspace` and those are not characters at all (299).
+    **THE SHAPE WORTH KEEPING: A SILENT `continue` IS A SWALLOWED FAILURE.** Had the skip bumped a
+    counter, the probe's own reading would have shown text entering and no bytes leaving.
 
 385. **A ranged response can be rewritten between the origin and the kernel, so a 206 MUST be
     checked against its own `Content-Range`, and the page's own origin MUST recover rather than

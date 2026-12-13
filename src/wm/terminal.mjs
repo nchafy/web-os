@@ -71,14 +71,41 @@ export class Terminal {
     pre.setAttribute("aria-multiline", "true");
     pre.setAttribute("aria-label", "Terminal");
     pre.addEventListener("keydown", (e) => this.#key(e));
-    pre.addEventListener("pointerdown", () => pre.focus());
+    /** WHERE A PRESS PUTS THE KEYBOARD, asked rather than assumed.
+     *
+     *  A `pre` is `tabIndex = 0` and `role = "textbox"` and is NOT an editing host, so no mobile
+     *  browser raises a keyboard for it — the terminal was unreachable by hand, measured
+     *  (constraint 370). The host owns the element that IS one, because the same problem exists for
+     *  a surfaced window's canvas and a widget cannot answer for a window it is not in.
+     *
+     *  NULL MEANS "THIS WIDGET'S OWN", and that is the default and the mouse's path: a host that
+     *  passes nothing, and every host that does not load `src/wm/winhost.mjs` at all, gets exactly
+     *  the behaviour this file had. */
+    this.focusTarget = typeof spec.focusTarget === "function" ? spec.focusTarget : null;
+    pre.addEventListener("pointerdown", () => this.focus());
+    /** AND THE BROWSER'S OWN FOCUS IS REFUSED WHEN THE KEYBOARD IS ELSEWHERE — measured, and the
+     *  redirect above does not work without it.
+     *
+     *  A `pre` with `tabIndex = 0` is focusable, so pressing it focuses it by DEFAULT ACTION, after
+     *  the `pointerdown` listener has already moved focus to the helper. The reading was
+     *  `activeElement: PRE.terminal` on a device where the helper had correctly held it a moment
+     *  earlier, and the helper's `beforeinput` then reached nothing: the terminal still could not be
+     *  typed into. `mousedown` is where that default lives.
+     *
+     *  CONDITIONAL, AND THE CONDITION IS THE POINT. With no `focusTarget`, or one that answers null,
+     *  nothing is prevented and the mouse's focus path is exactly what it was — which is what the
+     *  note above promises and what would otherwise be a silent change to every desktop host. */
+    pre.addEventListener("mousedown", (e) => {
+      if (this.focusTarget && this.focusTarget()) e.preventDefault();
+    });
     spec.into.append(pre);
     this.el = pre;
     this.render();
   }
 
   focus() {
-    this.el.focus();
+    const to = this.focusTarget ? this.focusTarget() : null;
+    (to || this.el).focus();
   }
 
   #key(event) {

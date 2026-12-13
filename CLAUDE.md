@@ -140,6 +140,12 @@ src/
                   and the one capture-phase chord dispatcher
     icons.mjs     one vector drawing per `WICON_*`, with `selfTest` asserting the ABI is covered
     chords.mjs    the substitute-chord table, its measured `BLOCKED` set, and `takeChord`
+    touch.mjs     M35: THE TOUCHSCREEN AS A DEVICE — one translator from a finger into the gestures
+                  this shell already has. A long press IS a right press, a one-finger drag IS a
+                  wheel, a tap is left to the browser's own compat mouse events. The layer Linux
+                  calls `libinput`, and it invents no event for the toolkit. `TouchTrack` reads NO
+                  CLOCK and touches NO DOM, so `bench/m35-touch/probe.mjs` scores all five decisions
+                  under plain node. The thresholds are CITED, not measured (D48)
 www/
   index.html      the landing page: the boot preflight, and then the desktop. It carries no
                   proofs and reads no query string, so the bare URL is the product (283)
@@ -265,6 +271,8 @@ row below rather than restate it.
 | The one reference the product may carry to a file it does not publish | `UNFETCHED` in `scripts/publish.py`. Each row carries a `guard` needle in `src/libos/lockdown.mjs` that must still be present, so the allowance refuses the whole assembly when the capability comes back — an expiry, not a stale `KNOWN_RED` |
 | Which device the volume is on, and why | `ramMode`/`ramWhy` in `src/kernel/kernel.mjs`, published as `store`/`storeWhy` on `fsState()` and carried to the page by `seedState` in `www/shell.mjs` — the one place the page reads `up.fs`. **Data for a gate and never rendered** (364, by instruction): a desktop on OPFS and a desktop on the ramdisk are the same picture, so a check has no other way to tell them apart. The probe is `syncHandleWorks` in `src/kernel/ramdisk.mjs`, exercised and never inferred from the API's presence |
 | Whether a preflight row may refuse the boot | the fourth field of its row in `www/index.html`'s `CHECKS`, and `addRow`'s `required` argument for the three worker-probed rows. `PREFLIGHT_ROWS` in `scripts/check.py` is the harness's own copy and is deliberately not read back from the page — an expectation derived from its subject is one the subject cannot fail — so editing one fails `check_boot` until the other is edited too. Three rows are optional for three unrelated reasons (364) |
+| WHAT A FINGER'S SAMPLES MEAN, and the numbers it is decided with | `src/wm/touch.mjs` — `TouchTrack`, `LONG_PRESS_MS`, `SLOP_PX`, `TARGET_MIN_PX`, `TARGET_MIN_AA_PX`, `wheelDeltaFor`, `isCoarsePrimary`, `screenMustFill`. **In `src/wm/` and not `src/abi.mjs`**, for `src/wm/chords.mjs`'s reason: a gesture is not a fact the kernel and a process must agree on, and the kernel never hears of one — every decision ends in an event DISPATCHED on the page, so a process gets the record a mouse would have produced off the same line of code. **THE THRESHOLDS ARE CITED AND NOT MEASURED**, which is the opposite of this repo's default and is right here: GTK's `gtk-long-press-time` (500 ms) and `gtk-dnd-drag-threshold` (8 px), WCAG 2.2 SC 2.5.5 (44 CSS px) and SC 2.5.8 (24). A figure measured on this machine would be this machine's reflexes, not a reader's. **THE TWO TARGET FLOORS ARE SEPARATE CITED CONSTANTS WITH NO ARITHMETIC BETWEEN THEM**: the AA one was `TARGET_MIN_PX / 2`, which computes 22 and is UNDER the 24 a comment beside it claimed it cleared (371). **`isCoarsePrimary` AND `screenMustFill` ARE TWO QUESTIONS AND MUST NOT BE MERGED** — one is about the pointer, one about the work area, and conflating them is a defect both ways: a tablet wide enough to float windows still needs the long press, and a narrow BROWSER WINDOW on a desktop should get the phone layout and keep its mouse |
+| WHERE A FINGER'S GESTURE BECOMES AN EVENT, and where the keyboard goes | `WinHost.#wireTouch`, `#focusKeyboard` and `#softKeys` in `src/wm/winhost.mjs`, on `win.bodyEl` — **the element the wheel listener is already on, for the same reason**: it outlives every content mode, so one wiring reaches a text window and a surfaced one. The strips and the eight grips are SIBLINGS of the body and are deliberately untouched — a drag and a resize were already `pointerdown` gestures a finger satisfies, once `touch-action: none` stops the browser taking the stream away (2 px against 150 px, measured — 365). **THE CAPTION IS A SIBLING TOO AND IS NOT UNTOUCHED, AND THAT ASYMMETRY IS THE FINDING**: a drag it already had, but a hold reached NOTHING, so the window menu was the one gesture a touchscreen could not make — and the taskbar's jump list was the same shape one level out, on chrome that is not a window at all. `wireLongPress` in `src/wm/touch.mjs` is the wiring for both (`WinHost.#create` for the caption, `Taskbar`'s button for the list), and it dispatches ON THE ELEMENT so each menu keeps one definition — `pointerdown`+`pointerup` and NO `mousedown`, because both readers key on the first and a real right press delivers both for one gesture (279). **THE DECISION IS SHARED AND THE WIRING IS NOT**: `TouchTrack` says what a hold is, while a body dispatches at a viewport point through `elementFromPoint` and chrome dispatches on itself — merging them needs a parameter that tells the cases apart (373). **`TouchTrack.end` RE-TESTS THE THRESHOLD ITSELF**, so `tick` is an optimisation: reading only the mark made a hold a right press only if a `setTimeout` had run, and this OS's main thread takes long tasks by construction. A browser could never show it — `probe.mjs`'s synchronous double did, at once (374). **THE EVENTS ARE DISPATCHED AND THE RECORDS ARE NOT BUILT BY HAND**, so there is no second definition of what a press is; the price is `isTrusted: false`, counted in `stats.touchPresses`/`touchMenus`/`touchWheels`/`touchSuppressed` rather than hidden, and **a clause about a MOUSE must read `rightPresses` MINUS `touchMenus`** (367). `#focusKeyboard` is asked PER FOCUS and never cached, because `matchMedia` at construction time says nothing about a reader who later docks a keyboard (370) |
 | The numbered constraints | `docs/CONSTRAINTS.md`. Code cites by number and does not restate the argument |
 
 **Known second copies, not yet removed.** Addresses, not arguments. Re-grep before trusting any
@@ -338,6 +346,14 @@ These are the ones a plausible-looking change breaks. Each has a constraint numb
   The desktop's icons are the one part cashed in: a desktop icon is a directory entry, so it needs
   no window enumeration. The grid's arithmetic is `FILES_METRICS`' (320, **D43**).
   **The taskbar exception above is unchanged and MUST NOT be collapsed into this.**
+- **A touchscreen is a device, and it is translated below the window manager — never above it.**
+  A long press is a right press and a one-finger drag is a wheel; `src/wm/touch.mjs` decides and
+  `src/wm/winhost.mjs` dispatches a real mouse or wheel event on the element a hand would have hit.
+  **The ABI gained nothing for this** — no syscall, no `WEV_*`, no flag bit — and that is the test
+  any future input work has to pass. A `WEV_TOUCH` would make every program choose whether to
+  handle touch, so a program that does not is broken by hand rather than by construction; and a
+  second code path for one gesture is the path nobody checks, which is the shape `../webxp` failed
+  in. (365, 367, 368, **D48**)
 - **No `fork`.** `spawn` + `pipe` + `setpgid` only. (20)
 - **Processes get fds, never paths.** Resolve a path to an inode once, in the kernel, and cache.
   `getDirectoryHandle` is 85 µs per component. (24)
@@ -365,6 +381,27 @@ These are the ones a plausible-looking change breaks. Each has a constraint numb
 ## Deliberate decisions that look like bugs
 
 Do not "fix" these. Each is load-bearing.
+
+- **A NORMAL WINDOW IS MAPPED MAXIMIZED ON A SMALL SCREEN, AND THE TEST IS ABOUT THE SCREEN AND
+  NEVER ABOUT THE WINDOW.** Phosh — GNOME's phone shell — maximizes every toplevel, because a
+  floating frame on a 390 px viewport is a frame with half of it off the screen (measured: the
+  terminal booted with 176 of its 390 px reachable). The host ASKS through `askState` and the
+  kernel answers, which is constraint 226's rule. **Rewriting the test to ask whether THIS window's
+  requested box fits is the obvious change and it silently removes all 46 of M16's expectations** —
+  M16 drives a real resize grip at four sizes on a 1280x820 desktop and one of them is deliberately
+  bigger than the desktop. A desktop reader who opens an oversized window is right to get it
+  clamped. (369, 372)
+- **A LONG PRESS MEANS TWO THINGS, RESOLVED ON MOVEMENT.** Lift without moving and it was a context
+  menu; move and it was a grab — the rubber band, a row drag, a paint stroke. The overload is not
+  laziness: a finger has one drag and the window body must spend it on scrolling, because that is
+  the only scroll a finger has. Android and GNOME Files resolve the same conflict the same way.
+  **The menu fires on the LIFT**, which costs a reader feedback during the hold and buys the absence
+  of a dismissal path and a popup that flickers up under a finger reaching for a drag. (367, D48)
+- **`touch-action: none` IS ON `.aero-desktop .window` AND NOT ON `.aero-desktop`.** The obvious
+  place is the wrong one: the value is intersected over the whole ancestor chain up to the element
+  implementing the gesture, so `none` one level higher is FINAL and no descendant can put panning
+  back — and `.taskbar-band` is a real scroller whose finger swipe is the gesture it exists for.
+  (365)
 
 - **The OPFS blob directory is flat, named by inode.** How a real filesystem works: it makes
   rename O(1) and hard links expressible. (26)
@@ -957,6 +994,27 @@ python3 bench/m22-switch/firefox-shell.py        # the whole shell in a second e
 python3 bench/m23-blit/firefox-views.py          # the file manager's views, search and trail
 python3 bench/m25-grid/firefox-desk.py           # can a reader drop a file and tidy an icon?
 python3 bench/m32-xray/firefox-xray.py           # the X-ray, running the page's own clauses
+node bench/m35-touch/probe.mjs       # M35: CAN A FINGER REACH ANY OF THIS? 34 clauses under plain
+                                  # node over the REAL src/wm/touch.mjs — the edges a browser cannot
+                                  # cheaply reach: a 7 px wander is still a hold, an 8 px one is a
+                                  # drag, and a scroll can NEVER become a grab
+node bench/m35-touch/probe.mjs --control fill-by-window-size  # ...the SUPERSEDED implementation,
+                                  # kept verbatim as the control. It moves exactly ONE clause, and
+                                  # that precision is the finding: the two tests agree about every
+                                  # DEFAULT window on every device, which is why the defect was
+                                  # invisible until M16 drove an OVERSIZED frame (372)
+python3 bench/m35-touch/probe.py     # ...and the same subject in a real Chrome over TWO viewports,
+                                  # a phone and a tablet. 16 clauses, every gesture a real
+                                  # Input.dispatchTouchEvent. The tablet phase is NOT an extra: a
+                                  # phone's windows are maximized and `.is-maximized .window-grip`
+                                  # is `display: none`, so the coarse-pointer grip rule is
+                                  # unreachable from the phone and a clause there scores a hidden
+                                  # element. EACH PHASE GATES ITS OWN DEVICE and declares FATAL
+                                  # otherwise
+python3 bench/m35-touch/probe.py --control no-touch-action  # ...the world where the browser claims
+                                  # the drag: 3 clauses, and the caption moves 15 px of 150 (365).
+                                  # DO NOT RUN A CONTROL BESIDE scripts/check.py — four Chromes took
+                                  # the CDP channel down and the suite reported 32 BROKEN
                                                  # rather than a second opinion: 52 of 52 at
                                                  # dpr 1 where Chrome drives at dpr 2, plus
                                                  # the bare URL (301)
