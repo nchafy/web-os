@@ -1,8 +1,8 @@
-// `arena`: OSTEP chapter 17 — free-space management — as REAL CODE over a fixed `ArrayBuffer`
-// inside this process, with four policies replaying ONE recorded sequence side by side.
+// `arena`: OSTEP chapter 17 — free-space management — as real code over a fixed `ArrayBuffer`
+// inside this process, with four policies replaying one recorded sequence side by side.
 //
-// **IT IS NOT THE KERNEL'S MEMORY AND THE WINDOW SAYS SO ON EVERY FRAME.** web-os has no MMU, no
-// page table, no fault and no swap: `src/lessons/virtual-memory.txt` is the corpus's record of
+// **It is not the kernel's memory and the window says so on every frame.** web-os has no MMU,
+// no page table, no fault and no swap: `src/lessons/virtual-memory.txt` is the corpus's record of
 // what that takes away, and constraint 41 plus `docs/research/gap-07-fork.md` are the context. A
 // `Proxy`-based software MMU was measured at 66x (`bench/feasibility/`), which is why there is no
 // cheap virtual memory here and why the honest route is an interpreter (tier 2).
@@ -11,26 +11,26 @@
 // translation hardware — a free list over a byte range is pure algorithm — so this is the one
 // memory subject where **nothing is modelled**: the blocks are real bytes, the headers are real
 // bytes, and the view reads them back out of the buffer rather than out of a parallel record.
-// `docs/LEARNING-MODE.md` §11 names it and §12 asks for it in this shape: *"ITS OWN surfaced
-// view ... allocate and free from the keyboard; watch a live fragmentation map; switch first-fit
+// `docs/LEARNING-MODE.md` §11 names it and §12 asks for it in this shape: *"its own surfaced
+// view ... Allocate and free from the keyboard; watch a live fragmentation map; switch first-fit
 // against best-fit and watch one recorded sequence fragment two ways."*
 //
-// THE TWO AXES (`docs/LEARNING-MODE.md` §2), and they are drawn, not only written here:
+// The two axes (`docs/LEARNING-MODE.md` §2), and they are drawn, not only written here:
 //
-//   verdict  `partial` — about THE SYSTEM. The mechanism below is real and faithful; the layer it
+//   Verdict  `partial` — about the system. The mechanism below is real and faithful; the layer it
 //            would sit under is absent. §11's own words are "memory management is half real", and
 //            this is the half that is.
-//   honesty  `instrumented` — about THE VIEW. Every figure on the surface is read out of the
+//   Honesty  `instrumented` — about the view. Every figure on the surface is read out of the
 //            arena's own bytes. There is no model, no synthetic timing and no invented
 //            distribution. `DECL` is the line that stops a reader concluding otherwise.
 //
-// WHAT IT COSTS THE OS: nothing per operation. An allocation is arithmetic plus two `DataView`
+// What it costs the OS: nothing per operation. An allocation is arithmetic plus two `DataView`
 // writes inside this process, so `account.opCalls` is 0 and stays 0 however long a reader works —
 // the same shape as `src/bin/xray.mjs`' `stepCalls`. The only syscalls here are the window's and
 // one `/proc` listing at startup. `bench/m36-arena/probe.mjs` is where the per-operation and
 // per-redraw figures are measured, with the machine named.
 //
-// WHY A SINGLE `/proc` READ. The absence this page is about is READABLE — `/proc/<pid>` names no
+// Why a single `/proc` read. The absence this page is about is readable — `/proc/<pid>` names no
 // `maps`, because there is no address space to describe — so the declaration band shows the live
 // listing rather than asserting the absence in prose. That is `virtual-memory.txt`'s own `try:`
 // line, performed by the view.
@@ -41,12 +41,12 @@
 //   arena --bytes N         the arena size, in bytes, for every policy
 //   arena --req N           the request size a bare `a` allocates
 //   arena --workload        start with `WORKLOAD` already recorded and applied
-//   arena --deferred        start with coalescing DEFERRED, so `c` has something to do
+//   arena --deferred        start with coalescing deferred, so `c` has something to do
 //   arena --policy ID       which policy's free list the detail band follows
 //
 // KEYS are in `/usr/doc/arena.txt` (`std.docPathFor`) and the table there is asserted against
 // `KEYS` below by `bench/m36-arena/probe.mjs` — constraint 380: a keystroke drawn for a reader is
-// an interface, so the footer line is DERIVED from `KEYS` and the page is checked against it.
+// an interface, so the footer line is derived from `KEYS` and the page is checked against it.
 //
 // The contract this program is written against is in src/bin/true.mjs.
 
@@ -66,14 +66,14 @@ const NAME = "arena";
 const POLL_MS = 100;
 const CEILING_MS = 600000;
 
-/* ── THE ARENA FORMAT ────────────────────────────────────────────────────────────────────────────
+/* ── The arena format ────────────────────────────────────────────────────────────────────────────
  * OSTEP ch.17's own: every block carries a header giving its size, and a free block's body holds
- * the free-list node. The arena is therefore SELF-DESCRIBING — it can be walked from offset 0 by
+ * the free-list node. The arena is therefore self-describing — it can be walked from offset 0 by
  * stepping over each block's own size — and that is what lets this view hold no parallel record of
  * what is where. Every number on the surface is read back out of these bytes. */
 
 /**
- * THE ALIGNMENT, AND IT IS WHAT MAKES THE USED BIT FREE. Every block total is a multiple of 8, so
+ * The alignment, and it is what makes the used bit free. Every block total is a multiple of 8, so
  * bits 0..2 of the size word are always zero and bit 0 can carry "in use" — dlmalloc's trick and
  * not a shortcut taken here for brevity. A reader who changes this must move `USED` with it.
  */
@@ -83,10 +83,10 @@ const ALIGN = 8;
  *  always hold its own list node and no block needs a second format. */
 const HDR = 8;
 /**
- * THE SMALLEST BLOCK, AND IT IS THE SPLIT THRESHOLD TOO.
+ * The smallest block, and it is the split threshold too.
  *
  * A block below this cannot be handed out — its body would be zero bytes — so a split that would
- * leave one is NOT performed and the remainder goes to the caller as slack. That is ch.17's own
+ * leave one is not performed and the remainder goes to the caller as slack. That is ch.17's own
  * discussion of splitting, and the slack is counted (`slackBytes`) rather than lost: internal
  * fragmentation is a measured number here, not an adjective.
  */
@@ -94,13 +94,13 @@ const MIN_BLOCK = HDR + ALIGN;
 /** Bit 0 of the size word. */
 const USED = 1;
 /**
- * THE HEADER'S MAGIC, which is ch.17's `magic` field and is here for its reason: `free()` is
+ * The header's MAGIC, which is ch.17's `magic` field and is here for its reason: `free()` is
  * handed an offset by a reader, and a header that does not say it is a header means the offset
  * named something that is not a block. It is the one corruption guard in this file and the view
  * reports it by name rather than walking off the end.
  */
 const MAGIC = 0x5a3c9e01;
-/** "no next free block". `0xffffffff` and not 0, because 0 IS a valid offset — the first block. */
+/** "no next free block". `0xffffffff` and not 0, because 0 is a valid offset — the first block. */
 const NIL = 0xffffffff;
 
 /** The default arena, in bytes. 4096 because it is a page's worth, which is the size a reader of
@@ -119,11 +119,11 @@ const MAX_REQ = MAX_BYTES;
 
 const roundUp = (n, a) => Math.ceil(n / a) * a;
 
-/* ── THE POLICIES, AS DATA ───────────────────────────────────────────────────────────────────────
+/* ── The policies, as data ───────────────────────────────────────────────────────────────────────
  * OSTEP ch.17 §17.4's four basic strategies, and the difference between them is three fields. A
  * policy is not a branch in the scanner: `#scan` reads these, so adding a fifth strategy is a row.
  *
- * `prefer(a, b)` IS "a IS A BETTER CANDIDATE THAN b", over block TOTALS. Best fit wants the
+ * `prefer(a, b)` is "a is a better candidate than b", over block totals. Best fit wants the
  * smallest block that fits and worst fit the largest, which is one comparison apart — which is why
  * worst fit is here at all. It is the strategy ch.17 reports as the worst of the four, and a view
  * that only showed the two good ones would be making the chapter's argument for it instead of
@@ -132,21 +132,29 @@ const SMALLER = (a, b) => a < b;
 const LARGER = (a, b) => a > b;
 
 export const POLICIES = Object.freeze([
-  Object.freeze({ id: "first", label: "FIRST-FIT", stopAtFirst: true, prefer: null, fromCursor: false }),
-  Object.freeze({ id: "best", label: "BEST-FIT", stopAtFirst: false, prefer: SMALLER, fromCursor: false }),
-  Object.freeze({ id: "worst", label: "WORST-FIT", stopAtFirst: false, prefer: LARGER, fromCursor: false }),
-  Object.freeze({ id: "next", label: "NEXT-FIT", stopAtFirst: true, prefer: null, fromCursor: true }),
+  Object.freeze({
+    id: "first", label: "FIRST-FIT", stopAtFirst: true, prefer: null, fromCursor: false,
+  }),
+  Object.freeze({
+    id: "best", label: "BEST-FIT", stopAtFirst: false, prefer: SMALLER, fromCursor: false,
+  }),
+  Object.freeze({
+    id: "worst", label: "WORST-FIT", stopAtFirst: false, prefer: LARGER, fromCursor: false,
+  }),
+  Object.freeze({
+    id: "next", label: "NEXT-FIT", stopAtFirst: true, prefer: null, fromCursor: true,
+  }),
 ]);
 
 /**
- * THE ALLOCATOR. A fixed `ArrayBuffer`, an address-ordered singly-linked free list embedded in the
+ * The allocator. A fixed `ArrayBuffer`, an address-ordered singly-linked free list embedded in the
  * free blocks themselves, and one policy.
  *
- * ADDRESS-ORDERED IS NOT A PREFERENCE. First fit means "the lowest-addressed block that fits", so
- * the order of the list IS the policy's meaning; and coalescing needs a block's neighbours, which
+ * Address-ordered is not a preference. First fit means "the lowest-addressed block that fits", so
+ * the order of the list is the policy's meaning; and coalescing needs a block's neighbours, which
  * an address-ordered list gives for free at insert time. ch.17 keeps it the same way.
  *
- * THE COST IS LINEAR IN THE FREE LIST, FOR EVERY CALL, AND THAT IS MEASURED RATHER THAN CLAIMED.
+ * The cost is linear in the free list, for every call, and that is measured rather than claimed.
  * `alloc` walks the list (first/next fit stop early, best/worst fit do not), and `free` walks it to
  * find its insert point. `scanSteps` counts the nodes examined, so a reader can watch best fit pay
  * for its placement — and `bench/m36-arena/probe.mjs` publishes the nanoseconds.
@@ -160,7 +168,7 @@ export class Arena {
     this.dv = new DataView(this.buf);
     /** The first free block's offset, or `NIL`. */
     this.head = 0;
-    /** NEXT FIT'S CURSOR, and it is read by no other policy. Where the last allocation ended. */
+    /** Next fit's cursor, and it is read by no other policy. Where the last allocation ended. */
     this.cursor = 0;
     this.stats = {
       allocs: 0, frees: 0, refusals: 0, splits: 0, coalesces: 0, deferredCoalesces: 0,
@@ -169,7 +177,7 @@ export class Arena {
     this.#writeFree(0, bytes, NIL);
   }
 
-  /* The four accessors. Named rather than inlined because `used` is a BIT inside the size word,
+  /* The four accessors. Named rather than inlined because `used` is a bit inside the size word,
      and a caller that masked it itself would be the second definition of the format. */
   totalAt(o) { return this.dv.getUint32(o) & ~USED; }
 
@@ -179,7 +187,7 @@ export class Arena {
 
   nextAt(o) { return this.dv.getUint32(o + 4); }
 
-  /** The owner's id, as the CLIENT wrote it into the body. The allocator never writes a body — see
+  /** The owner's id, as the client wrote it into the body. The allocator never writes a body — see
    *  `writeId` — so this is a reading of the reader's own bytes and not of allocator metadata. */
   idAt(o) { return this.dv.getUint32(o + HDR); }
 
@@ -199,10 +207,10 @@ export class Arena {
   }
 
   /**
-   * THE CLIENT'S WRITE, AND IT IS DELIBERATELY NOT THE ALLOCATOR'S.
+   * The client's write, and it is deliberately not the allocator's.
    *
    * `malloc` does not touch a body, so neither does `alloc` — the measured per-allocation cost
-   * below is the allocator's and not a `memset`'s. What writes here is the PROGRAM, immediately
+   * below is the allocator's and not a `memset`'s. What writes here is the program, immediately
    * after a successful allocation, exactly as a caller would: the owner's id as a `u32` at the
    * start of its own body. That is what lets the map read ownership out of the arena instead of
    * out of a parallel map this file would then have to keep in step.
@@ -227,11 +235,11 @@ export class Arena {
   }
 
   /**
-   * EVERY BLOCK IN ADDRESS ORDER, BY WALKING THE ARENA'S OWN SIZE FIELDS.
+   * Every block in address order, by walking the arena's own size fields.
    *
    * This is the property the whole view rests on: a self-describing arena can be read without any
    * record kept beside it, so the map cannot disagree with the bytes. A total that is impossible —
-   * below `MIN_BLOCK`, or running off the end — stops the walk and is REPORTED as `broken`, which
+   * below `MIN_BLOCK`, or running off the end — stops the walk and is reported as `broken`, which
    * is the only honest answer: a walk that skipped it would draw a map of an arena that is not
    * there.
    */
@@ -250,7 +258,7 @@ export class Arena {
     return { blocks, broken: o === this.bytes ? -1 : o };
   }
 
-  /** Where the block a reader called `#id` lives, or -1. DERIVED by walking, so there is no id
+  /** Where the block a reader called `#id` lives, or -1. Derived by walking, so there is no id
    *  table to go stale and a freed id answers -1 by construction. */
   offsetOfId(id) {
     const { blocks } = this.blockList();
@@ -259,14 +267,14 @@ export class Arena {
   }
 
   /**
-   * WHAT THE ARENA IS, MEASURED TWO WAYS, BECAUSE ONE WAY CANNOT CATCH A BROKEN LIST.
+   * What the arena is, measured two ways, because one way cannot catch a broken list.
    *
    * `freeByWalk` comes from the block walk and `freeByList` from the free list. They are
    * independent derivations of one quantity, so a link that was dropped or a node that was left
    * marked free shows up as a disagreement — which is the invariant
    * `bench/m36-arena/probe.mjs` asserts after every operation of the recorded sequence.
    *
-   * EXTERNAL FRAGMENTATION IS `1 - largest / free`, and it is `null` WHEN THERE IS NO FREE SPACE.
+   * External fragmentation is `1 - largest / free`, and it is `null` when there is no free space.
    * Absent and zero are different claims (constraints 353, 354): a full arena has no fragmentation
    * figure, and one free block of 2 KiB has a figure of exactly 0.0%.
    */
@@ -302,7 +310,7 @@ export class Arena {
       freeBlocks: list.nodes.length,
       largest,
       smallest: list.nodes.length ? smallest : 0,
-      /* THE LARGEST REQUEST THIS ARENA COULD SATISFY RIGHT NOW. It is what makes a refusal legible:
+      /* The largest request this arena could satisfy right now. It is what makes a refusal legible:
          "1,840 bytes free and the largest request is 192" is external fragmentation stated as the
          thing a reader just hit. `null` when no free block can hold a body at all. */
       maxRequest: largest >= MIN_BLOCK ? largest - HDR : null,
@@ -324,7 +332,7 @@ export class Arena {
     let pickPrev = NIL;
     let pickTotal = 0;
     let steps = 0;
-    /* TWO PASSES FOR NEXT FIT AND ONE FOR EVERYTHING ELSE. The list is a singly-linked address
+    /* Two passes for next fit and one for everything else. The list is a singly-linked address
      * order, so a walk cannot start in the middle: pass 0 considers the nodes at or after the
      * cursor and pass 1 the ones before it, which is the wrap. A policy that does not read the
      * cursor runs pass 0 with the offset test switched off, so it sees the whole list once. */
@@ -354,9 +362,9 @@ export class Arena {
   }
 
   /**
-   * ONE ALLOCATION. `{ok, off, body, total, split, slack, steps}` or `{ok: false, why, ...}`.
+   * One allocation. `{ok, off, body, total, split, slack, steps}` or `{ok: false, why, ...}`.
    *
-   * THE REFUSAL CARRIES THE ARENA'S OWN FIGURES, because "out of memory" is the one message that
+   * The refusal carries the arena's own figures, because "out of memory" is the one message that
    * tells a reader nothing. A request refused while 1,840 bytes are free is the chapter's subject,
    * so the refusal says how much is free and how large the largest block is.
    */
@@ -382,13 +390,13 @@ export class Arena {
           + `largest ${a.largest} B`,
       };
     }
-    /* THE SUCCESSOR IS READ BEFORE THE HEADER IS OVERWRITTEN. `#writeUsed` puts `MAGIC` where
+    /* The successor is read before the header is overwritten. `#writeUsed` puts `MAGIC` where
        `next` was, so a read afterwards would hand the list its own magic number as a link. */
     const after = this.nextAt(pick);
     let total = pickTotal;
     let split = false;
     if (pickTotal - want >= MIN_BLOCK) {
-      /* SPLIT. The remainder becomes a free block in the list at the same position, which is what
+      /* Split. The remainder becomes a free block in the list at the same position, which is what
          keeps the list in address order without a re-insert: the new node sits exactly where the
          old one did, only higher up. */
       const rest = pick + want;
@@ -398,7 +406,7 @@ export class Arena {
       split = true;
       this.stats.splits += 1;
     } else {
-      /* NO SPLIT, SO THE CALLER GETS THE WHOLE BLOCK. The difference is INTERNAL fragmentation and
+      /* No split, so the caller gets the whole block. The difference is internal fragmentation and
          is counted: a remainder below `MIN_BLOCK` could never be handed out, so giving it away is
          the lesser of the two wastes and ch.17 says why. */
       this.#relink(pickPrev, after);
@@ -413,11 +421,11 @@ export class Arena {
   }
 
   /**
-   * ONE FREE, with coalescing. `{ok, off, total, coalesced}` or `{ok: false, why}`.
+   * One free, with coalescing. `{ok, off, total, coalesced}` or `{ok: false, why}`.
    *
-   * COALESCING IS WITH BOTH NEIGHBOURS AND IS COUNTED SEPARATELY FROM THE FREE, because the two
+   * Coalescing is with both neighbours and is counted separately from the free, because the two
    * are what a reader is here to watch: a free that merges is a hole closing and a free that does
-   * not is a hole opening. `coalesceOnFree` false DEFERS them, which is ch.17's other mode and the
+   * not is a hole opening. `coalesceOnFree` false defers them, which is ch.17's other mode and the
    * only reason `coalesceAll` exists.
    */
   free(off) {
@@ -429,7 +437,7 @@ export class Arena {
       return { ok: false, why: `the header at ${off} carries no magic — that is not a block` };
     }
     const total = this.totalAt(off);
-    /* THE INSERT POINT, IN ADDRESS ORDER. This walk is why `free` is linear in the free list too,
+    /* The insert point, in address order. This walk is why `free` is linear in the free list too,
        and it is what buys coalescing without a footer on every block. */
     let prev = NIL;
     let cur = this.head;
@@ -448,7 +456,7 @@ export class Arena {
       return { ok: true, off, total, coalesced: 0, deferred: true, steps };
     }
     let coalesced = 0;
-    /* FORWARD FIRST, THEN BACKWARD. Forward merging rewrites this block's own header, so doing it
+    /* Forward first, then backward. Forward merging rewrites this block's own header, so doing it
        first means the backward merge reads the already-grown total and one pass closes a
        three-block run. The other order needs a second look at `prev`. */
     if (cur !== NIL && off + total === cur) {
@@ -464,7 +472,7 @@ export class Arena {
   }
 
   /**
-   * MERGE EVERY ADJACENT PAIR IN ONE PASS. The deferred half of ch.17's coalescing discussion, and
+   * Merge every adjacent pair in one pass. The deferred half of ch.17's coalescing discussion, and
    * the reason this is a separate verb rather than a mode flag: a reader in deferred mode can
    * watch the list fill with neighbours that are not merged, and then merge them and watch the
    * external-fragmentation figure fall in one step.
@@ -486,11 +494,11 @@ export class Arena {
   }
 }
 
-/* ── THE RECORDED SEQUENCE ───────────────────────────────────────────────────────────────────────
- * ONE sequence, four arenas. That is the whole comparison: a policy is not shown next to a
- * DESCRIPTION of another policy, it is shown next to the same requests landing somewhere else.
+/* ── The recorded sequence ───────────────────────────────────────────────────────────────────────
+ * One sequence, four arenas. That is the whole comparison: a policy is not shown next to a
+ * description of another policy, it is shown next to the same requests landing somewhere else.
  *
- * AN OP IS A RECORD AND THE SEQUENCE IS THE WHOLE STATE, including the coalescing mode — so
+ * An OP is a record and the sequence is the whole state, including the coalescing mode — so
  * `replay(n)` reconstructs every arena exactly, and a reader can step backward through their own
  * session. A mode held outside the sequence would make a replay of a session that toggled it
  * produce a different arena from the one the reader saw, which is the defect `xray`'s frozen
@@ -500,21 +508,21 @@ export class Arena {
 export const VERBS = Object.freeze(["alloc", "free", "coalesce", "mode"]);
 
 /**
- * THE COMMITTED WORKLOAD: a sequence chosen because first fit and best fit place it DIFFERENTLY
+ * The committed workload: a sequence chosen because first fit and best fit place it differently
  * and because it ends in a refusal with free space still in the arena.
  *
- * IT IS DATA AND NOT A GENERATOR, and not random. A reader pressing `w` twice gets the same
+ * It is data and not a generator, and not random. A reader pressing `w` twice gets the same
  * sequence, the probe scores the same placements, and the divergence clause is about the policies
  * rather than about a seed. `bench/m36-arena/probe.mjs` asserts the divergence it was chosen for,
  * and `--control best-is-first` is the world where it stops diverging.
  *
- * `free` NAMES AN ALLOCATION ORDINAL AND NOT AN OFFSET, which is the only id that means the same
+ * `free` names an allocation ordinal and not an offset, which is the only id that means the same
  * thing in four arenas — the offsets are exactly what differs. Ordinals are offset by whatever is
  * already recorded when the workload is appended (`World.append`).
  */
 export const WORKLOAD = Object.freeze([
-  /* FILL THE ARENA, LEAVING A BIG BLOCK LOW AND A SMALL ONE HIGH. That ordering is the whole
-     point: first fit takes the LOWEST block that fits, so a big block at a low address is the one
+  /* Fill the arena, leaving a big block low and a small one high. That ordering is the whole
+     point: first fit takes the lowest block that fits, so a big block at a low address is the one
      it chops, and best fit will not touch it while a snugger one exists further up. */
   Object.freeze({ verb: "alloc", size: 1500 }),
   Object.freeze({ verb: "alloc", size: 100 }),
@@ -523,26 +531,26 @@ export const WORKLOAD = Object.freeze([
   Object.freeze({ verb: "alloc", size: 1000 }),
   Object.freeze({ verb: "free", id: 1 }),
   Object.freeze({ verb: "free", id: 4 }),
-  /* OP 8 IS THE DIVERGENCE. 90 B fits both holes: first fit splits the 1,508 B block at offset 0
+  /* OP 8 is the divergence. 90 B fits both holes: first fit splits the 1,508 B block at offset 0
      and best fit takes the whole 112 B block at 2,632 — no split, 14 B of slack, because the
      remainder would have been below `MIN_BLOCK`. */
   Object.freeze({ verb: "alloc", size: 90 }),
-  /* OP 9 IS THE CONSEQUENCE, AND IT IS THE CHAPTER'S ARGUMENT AS A MEASUREMENT. First fit has
+  /* OP 9 is the consequence, and it is the chapter's argument as a measurement. First fit has
      1,864 B free in three blocks and its largest is 1,408 — so a 1,450 B request, which needs a
-     1,464 B block, is REFUSED while the arena is 45% free. Best fit, having left the big block
+     1,464 B block, is refused while the arena is 45% free. Best fit, having left the big block
      alone, satisfies it. Worst fit is refused too, for its own reason: it chopped the big block
      first. Every figure here is `bench/m36-arena/probe.mjs`' and not this comment's. */
   Object.freeze({ verb: "alloc", size: 1450 }),
-  /* TWO FREES THAT COALESCE, so the committed sequence also shows a hole closing: #2's block is
+  /* Two frees that coalesce, so the committed sequence also shows a hole closing: #2's block is
      adjacent to the hole first fit left, and #3's closes a three-block run in one call. */
   Object.freeze({ verb: "free", id: 2 }),
   Object.freeze({ verb: "free", id: 3 }),
 ]);
 
 /**
- * THE WORLD: the sequence, the cursor, and one arena per policy.
+ * The world: the sequence, the cursor, and one arena per policy.
  *
- * THE CURSOR IS HOW MANY OPS ARE APPLIED, so stepping it backward is a REPLAY from zero rather
+ * The cursor is how many ops are applied, so stepping it backward is a replay from zero rather
  * than an undo of each arena. Replay is the honest direction: an allocator cannot be stepped
  * backward — a split cannot be unsplit without knowing what was there — so the only way to show
  * step `i` is to build it. `replayMs` is what that costs and it is published, because a view that
@@ -562,7 +570,7 @@ export class World {
   }
 
   /** How many allocations the recorded prefix `0..n` contains, which is what the next one's id is
-   *  derived from. DERIVED and not a counter, so truncating the sequence cannot leave an id
+   *  derived from. Derived and not a counter, so truncating the sequence cannot leave an id
    *  claiming a block nothing allocated. */
   allocsBefore(n) {
     let c = 0;
@@ -592,7 +600,7 @@ export class World {
       }
       if (op.verb === "free") {
         const off = a.offsetOfId(op.id);
-        /* AN ID THAT IS NOT LIVE **HERE** IS NOT AN ERROR IN THE SEQUENCE. One recorded request can
+        /* An id that is not live **here** Is not an error in the sequence. One recorded request can
            succeed under one policy and be refused under another, so the free that follows it has
            nothing to free in that arena — and saying so per policy is the honest record. A view
            that hid it would be hiding the consequence of the refusal it just drew. */
@@ -611,7 +619,7 @@ export class World {
   }
 
   /**
-   * RECORD AN OP AND APPLY IT. **THE FUTURE IS TRUNCATED FIRST**, which is an editor's rule and is
+   * Record an op and apply it. **the future is truncated first**, which is an editor's rule and is
    * the only coherent one: a reader who stepped back three ops and then allocated has made a
    * different sequence, and keeping the old tail would mean the pane showed ops that no arena had
    * ever seen.
@@ -658,7 +666,7 @@ export class World {
     return true;
   }
 
-  /** Which ids are live in the FOCUSED arena, in address order. Derived from the bytes. */
+  /** Which ids are live in the focused arena, in address order. Derived from the bytes. */
   liveIds(at) {
     const a = this.arenas[at];
     return a ? a.blockList().blocks.filter((b) => b.used).map((b) => b.id) : [];
@@ -666,47 +674,54 @@ export class World {
 }
 
 /**
- * **THE ONE SENTENCE THIS WINDOW MUST NOT BE READ WITHOUT**, and it is a function of the arena it
+ * **The one sentence this window MUST NOT be read without**, and it is a function of the arena it
  * describes rather than a string: the byte count is the arena's own and the pid is this process's,
  * so the line cannot come to describe something else (constraint 380).
  *
- * It is drawn on EVERY frame, because the thing a reader could otherwise carry away from a window
+ * It is drawn on every frame, because the thing a reader could otherwise carry away from a window
  * full of blocks and free lists is that web-os has virtual memory. It does not: constraint 41,
  * `src/lessons/virtual-memory.txt`, and the 66x measurement in `bench/feasibility/` that closed
  * the cheap path. `bench/m36-arena/probe.mjs` decodes a frame's text runs and asserts both lines
  * are in them; `--control no-declaration` is the world where they are not, and it moves exactly
  * those clauses.
  *
- * TWO LINES AND NOT ONE, AND THE SPLIT IS ARITHMETIC RATHER THAN TASTE. The whole sentence is 163
- * characters; the default window fits 112 at the size this is drawn at (`monoFit`), and the
- * renderer clips rather than wrapping (`clipTo`) — so one line would have lost "no page table, no
- * fault, no swap" on the window a reader opens, which is the half that says what is missing.
+ * Two lines and not one, and the split is arithmetic rather than taste. As one sentence it is 150
+ * characters at the default arena and 155 at the largest (`DECL(262144, 1234)`); the default
+ * window fits 112 at the size this is drawn at (`ARENA_METRICS.monoFit(TABLE_W - PAD * 2,
+ * TEXT_PX - 1)`), and the renderer clips rather than wrapping (`clipTo`) — so one line would have
+ * lost "no page table, no fault, no swap" on the window a reader opens, which is the half that
+ * says what is missing. Split, the longest line is 80 characters.
  *
- * IT IS DECLARED ABOVE THE LAYOUT BLOCK BECAUSE `PROC_Y` READS ITS LENGTH, and that is constraint
+ * It is declared above the layout block because `PROC_Y` reads its length, and that is constraint
  * 301 rather than a preference: a `const` initialised from a binding below it is a temporal dead
  * zone, which `node --check` parses happily and which throws at module load.
+ *
+ * It is drawn in sentence case and in bold, which is `docs/STYLE.md` S3's own escape: the display
+ * list has `DLT_BOLD`, so the weight carries the emphasis and the capitals are not needed to. The
+ * decision is the drawn string's and not the lint's — a shouted line that `frameOps` emits would
+ * have been left as the program spells it.
  */
 export const DECL = (arenaBytes, pid) => Object.freeze([
-  `THIS IS ${arenaBytes} BYTES OF THIS PROCESS (pid ${pid}) — NOT THE KERNEL'S MEMORY.`,
+  `This is ${arenaBytes} bytes of this process (pid ${pid}) — not the kernel's memory.`,
   "web-os has no MMU: no page table, no fault, no swap. Nothing here is translated.",
 ]);
 
-/* ── THE LAYOUT, IN CSS PIXELS ───────────────────────────────────────────────────────────────────
- * `src/bin/top.mjs`' rule and its reason: a table is READ, so its metrics belong in the reader's
+/* ── The layout, in CSS pixels ───────────────────────────────────────────────────────────────────
+ * `src/bin/top.mjs`' rule and its reason: a table is read, so its metrics belong in the reader's
  * unit, and `px` below is the one place they become surface px. */
 
 const LEAD = 15;
 const TITLE_Y = 4;
 const DECL_Y = TITLE_Y + LEAD + 1;
-/** The `/proc` evidence line, BELOW BOTH DECLARATION LINES. Derived from `DECL`'s own length, so a
+/** The `/proc` evidence line, below both declaration lines. Derived from `DECL`'s own length, so a
  *  third line added to the declaration moves this and the bands rather than drawing over them. */
 const PROC_Y = DECL_Y + LEAD * DECL(0, 0).length;
-/** Where the policy bands start. DERIVED from the band above it, which is `xray`'s `STEPS_TOP`
+/** Where the policy bands start. Derived from the band above it, which is `xray`'s `STEPS_TOP`
  *  lesson: a band positioned from the band above the band above it drifts the moment either
  *  changes. */
 const BANDS_TOP = PROC_Y + LEAD + 8;
 /**
- * ONE POLICY BAND, AND IT IS FOUR ROWS BECAUSE THE RENDERER CLIPS RATHER THAN WRAPPING.
+ * One policy band, and it is four rows because the renderer clips rather than wrapping.
  *
  * The heading and the arena's shape, the fragmentation figures, the map, and what this policy did
  * with the op at the cursor. **The split into four is arithmetic**: `monoFit` says a band fits 85
@@ -724,7 +739,7 @@ const BANDS_H = POLICIES.length * POLICY_H;
 const FREE_TOP = BANDS_TOP + BANDS_H + 2;
 const FREE_H = LEAD * 3 + 6;
 /** The row above the footer: what was typed, and the last thing this program said about a key. A
- *  NAMED ROW and not slack, because `DEFAULT_H` and `paneRowsFor` both have to subtract it —
+ *  named row and not slack, because `DEFAULT_H` and `paneRowsFor` both have to subtract it —
  *  measured: without it the detail band's last line and this row shared a pixel. */
 const STATUS_H = LEAD;
 const FOOT_H = 16;
@@ -746,20 +761,20 @@ const INK_DIM = 0x9aa5b4ff;
 const HEAD_INK = 0xbcc8d6ff;
 const RULE = 0x29313cff;
 const BAND_PAPER = 0x141a21ff;
-/** THE ARENA'S FREE SPACE. Darker than the band, so a hole reads as absence rather than as another
+/** The arena's free space. Darker than the band, so a hole reads as absence rather than as another
  *  colour of block. */
 const HOLE_FILL = 0x1d242dff;
 const OUTLINE = 0x9fc6f0ff;
-/** A REFUSAL'S INK, and `xray`'s and `top`'s for the same reason: it is the one thing a reader
+/** A refusal's INK, and `xray`'s and `top`'s for the same reason: it is the one thing a reader
  *  scans for, so it gets the one warm colour. */
 const FAIL_INK = 0xe8946cff;
-/** THE DECLARATION'S INK. Not warm — it is not a failure — and not dim, because a reader must not
+/** The declaration's INK. Not warm — it is not a failure — and not dim, because a reader must not
  *  be able to skip it. */
 const DECL_INK = 0xc8b06cff;
 const FOCUS_FILL = 0x2d4a6bff;
 
 /**
- * THE BLOCK COLOURS, INDEXED BY THE ID READ OUT OF THE ARENA.
+ * The block colours, indexed by the id read out of the arena.
  *
  * Six and not one, so a reader can see a block MOVE between two policies' maps rather than only
  * see that both maps have something at some offset. The index is `id % length`, so two blocks can
@@ -776,8 +791,8 @@ const BLOCK_INKS = Object.freeze([
  *  what blocks the move. */
 const UNKNOWN_CELL = "—";
 
-/* ── THE KEYS, AS DATA ───────────────────────────────────────────────────────────────────────────
- * ONE TABLE, THREE READERS: `applyKey` dispatches on it, the footer line is derived from it, and
+/* ── The keys, as data ───────────────────────────────────────────────────────────────────────────
+ * One table, three readers: `applyKey` dispatches on it, the footer line is derived from it, and
  * `bench/m36-arena/probe.mjs` asserts `/usr/doc/arena.txt`'s own KEYS block against it. That is
  * constraint 380 in the shape the constraint asks for — a keystroke drawn for a reader is an
  * interface, so it is derived where it is drawn and asserted where it is documented, rather than
@@ -788,7 +803,9 @@ const UNKNOWN_CELL = "—";
  * keysym. `doc` is the label the man page's table must carry for it.
  */
 export const KEYS = Object.freeze([
-  Object.freeze({ key: "0-9", doc: "0-9", what: "type a number: the size `a` asks for, or the id `f` frees" }),
+  Object.freeze({
+    key: "0-9", doc: "0-9", what: "type a number: the size `a` asks for, or the id `f` frees",
+  }),
   Object.freeze({ key: "a", doc: "a", what: "allocate the typed number of bytes" }),
   Object.freeze({ key: "f", doc: "f", what: "free the typed allocation, or the oldest live one" }),
   Object.freeze({ key: "c", doc: "c", what: "coalesce every adjacent free pair now" }),
@@ -797,13 +814,21 @@ export const KEYS = Object.freeze([
   Object.freeze({ key: "u", doc: "u", what: "undo the last recorded op" }),
   Object.freeze({ key: "x", doc: "x", what: "forget the sequence and start again" }),
   Object.freeze({ key: "backspace", doc: "backspace", what: "rub out the typed number" }),
-  Object.freeze({ key: "left", doc: "left / right", what: "step the cursor back or forward over the sequence" }),
+  Object.freeze({
+    key: "left", doc: "left / right", what: "step the cursor back or forward over the sequence",
+  }),
   Object.freeze({ key: "right", doc: null, what: "" }),
-  Object.freeze({ key: "pageup", doc: "page up / down", what: "step the cursor a paneful at a time" }),
+  Object.freeze({
+    key: "pageup", doc: "page up / down", what: "step the cursor a paneful at a time",
+  }),
   Object.freeze({ key: "pagedown", doc: null, what: "" }),
-  Object.freeze({ key: "home", doc: "home / end", what: "the empty arena, or every recorded op applied" }),
+  Object.freeze({
+    key: "home", doc: "home / end", what: "the empty arena, or every recorded op applied",
+  }),
   Object.freeze({ key: "end", doc: null, what: "" }),
-  Object.freeze({ key: "up", doc: "up / down", what: "which policy the free list and the detail follow" }),
+  Object.freeze({
+    key: "up", doc: "up / down", what: "which policy the free list and the detail follow",
+  }),
   Object.freeze({ key: "down", doc: null, what: "" }),
   Object.freeze({ key: "q", doc: "q", what: "quit" }),
 ]);
@@ -815,7 +840,7 @@ export const KEY_DOC_ROWS = Object.freeze(
 );
 
 /**
- * THE POINTER GESTURES, DOCUMENTED BESIDE THE KEYS AND NOT `applyKey`'s.
+ * The pointer gestures, documented beside the keys and not `applyKey`'s.
  *
  * They are handled in `run`'s `WEV_POINTER` and `WEV_WHEEL` branches, because a press needs a hit
  * test and a hit test needs the live geometry — which is exactly what the reducer does not have.
@@ -831,7 +856,7 @@ export const POINTER_DOC_ROWS = Object.freeze([
 ]);
 
 /**
- * THE FLAGS, AS DATA, FOR THE SAME REASON. `run` parses these and the man page's OPTIONS table
+ * The flags, as data, for the same reason. `run` parses these and the man page's OPTIONS table
  * documents them; without a table, the two are two lists checked in neither place — which is
  * constraint 380's third sighting, where 24 man pages were committed against 4 manifest rows.
  */
@@ -840,20 +865,28 @@ export const OPTION_DOC_ROWS = Object.freeze([
     key: "--bytes N",
     what: `the arena size for every policy, ${MIN_BYTES} to ${MAX_BYTES}, a multiple of ${ALIGN}`,
   }),
-  Object.freeze({ key: "--req N", what: `the request a bare \`a\` makes. ${DEFAULT_REQ} by default` }),
-  Object.freeze({ key: "--workload", what: "start with the committed sequence recorded and applied" }),
-  Object.freeze({ key: "--deferred", what: "start with coalescing deferred, so `c` has something to do" }),
+  Object.freeze({
+    key: "--req N", what: `the request a bare \`a\` makes. ${DEFAULT_REQ} by default`,
+  }),
+  Object.freeze({
+    key: "--workload", what: "start with the committed sequence recorded and applied",
+  }),
+  Object.freeze({
+    key: "--deferred", what: "start with coalescing deferred, so `c` has something to do",
+  }),
   Object.freeze({
     key: "--policy ID",
     what: `which policy the detail band follows: ${POLICIES.map((p) => p.id).join(", ")}`,
   }),
-  Object.freeze({ key: "-c MS", what: "exit after MS idle milliseconds. The suite's ceiling, not a feature" }),
+  Object.freeze({
+    key: "-c MS", what: "exit after MS idle milliseconds. The suite's ceiling, not a feature",
+  }),
 ]);
 
 /**
- * THE FOOTER LINE, DERIVED FROM `KEYS`, AND IT CARRIES THE KEYS AND NOT THEIR MEANINGS.
+ * The footer line, derived from `KEYS`, and it carries the keys and not their meanings.
  *
- * Every bound key, so nothing is bound and undrawn — and nothing else, so the line is COMPLETE at
+ * Every bound key, so nothing is bound and undrawn — and nothing else, so the line is complete at
  * the default width rather than ending in `clipTo`'s three dots. A key a reader cannot see is the
  * live-looking-button defect in text, and a legend that can only be written in the space left over
  * is a legend that will be wrong (`src/bin/top.mjs`' words). The meanings are in the man page,
@@ -861,11 +894,11 @@ export const OPTION_DOC_ROWS = Object.freeze([
  */
 const FOOT_LINE = KEY_DOC_ROWS.map((r) => r.key.replace(/ \/ /g, "/")).join(" ");
 
-/* ── THE OP BUDGET ───────────────────────────────────────────────────────────────────────────────
+/* ── The op budget ───────────────────────────────────────────────────────────────────────────────
  * `winDraw` splits a batch at `DL_MAX_OPS`, and the kernel refuses a batch whose `DL_TEXT` header
  * is parted from its data (constraint 293) — so a frame over the limit does not draw partially, it
- * goes BLANK. `src/bin/top.mjs`' `OPS_PER_ROW` and `src/bin/xray.mjs`' `TICK_OPS_MAX` are the
- * precedent: the unbounded part is bounded by the DRAWN WIDTH rather than by the data, and the
+ * goes blank. `src/bin/top.mjs`' `OPS_PER_ROW` and `src/bin/xray.mjs`' `TICK_OPS_MAX` are the
+ * precedent: the unbounded part is bounded by the drawn width rather than by the data, and the
  * ceiling is derived from the budget rather than chosen. */
 
 /** The text and rects one policy band costs, beside its map. */
@@ -875,9 +908,9 @@ const BAND_OPS = textOpCount(16) + textOpCount(104) + textOpCount(104) + 4;
 const PANE_ROWS_CAP = 40;
 const CHROME_OPS = 40 + PANE_ROWS_CAP * textOpCount(30) + POLICIES.length * BAND_OPS;
 /**
- * THE MOST SAMPLE COLUMNS A MAP MAY HAVE, DERIVED FROM WHAT IS LEFT OF THE BUDGET.
+ * The most sample columns a map MAY have, derived from what is left of the budget.
  *
- * A map is run-length encoded over sample COLUMNS, so one op per contiguous run and never one per
+ * A map is run-length encoded over sample columns, so one op per contiguous run and never one per
  * block: `xray`'s `tickRuns` argument, and the same honesty — two blocks that land on one column
  * are one mark to a reader, so drawing them as two ops draws a distinction nobody can see.
  */
@@ -889,7 +922,7 @@ const monoFit = (wCss, sizeCss) =>
   Math.max(8, Math.floor(wCss / (sizeCss * MONO_ADVANCE_PER_PX)));
 
 /**
- * `text` TRUNCATED TO `cols` CHARACTERS WITH THREE DOTS WHERE IT WAS CUT.
+ * `text` truncated to `cols` characters with three dots where it was cut.
  *
  * `DLT_ELLIPSIS` is declared in the ABI and not implemented by the renderer — `src/bin/xray.mjs`'
  * `clipTo` carries the measurement and the addresses — so a run carrying the flag is bounded by
@@ -911,13 +944,13 @@ const bytes = (n) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KiB`);
 const pct = (v) => (v === null ? UNKNOWN_CELL : `${v.toFixed(1)}%`);
 
 /**
- * THE FRAGMENTATION MAP, AS CONTIGUOUS RUNS OF SAMPLE COLUMNS.
+ * The fragmentation map, as contiguous runs of sample columns.
  *
- * Each column is sampled at its own MIDPOINT against the block walk, so a column reports the block
+ * Each column is sampled at its own midpoint against the block walk, so a column reports the block
  * that actually covers the middle of it rather than a blend of two. Runs are then the longest spans
  * of one class — free, or one id — and the count is bounded by `cols`.
  *
- * `bytesPerCol` IS PUBLISHED AND SO IS WHETHER THE MAP IS EXACT. A map at a resolution coarser
+ * `bytesPerCol` is published and so is whether the map is exact. A map at a resolution coarser
  * than `MIN_BLOCK` can hide a block entirely, and a view that coarsened itself without saying so
  * would be the defect this whole program is about. At the default arena size the map is exact.
  */
@@ -939,11 +972,11 @@ export function mapRuns(blocks, cols, arenaBytes) {
 }
 
 /**
- * THIS PROGRAM'S GEOMETRY AND ITS ALGORITHMS, EXPORTED, IN CSS PIXELS — `FILES_METRICS`,
+ * This program's geometry and its algorithms, exported, in CSS pixels — `FILES_METRICS`,
  * `TOP_METRICS` and `XRAY_METRICS`' reason: a driver outside the process has to know where a row
  * is, and a copy of these numbers is a copy that drifts.
  *
- * `mapRuns`, `Arena`, `World` AND `applyKey` ARE HERE BECAUSE A CLAUSE MUST NOT RESTATE THEM. A
+ * `mapRuns`, `Arena`, `World` and `applyKey` are here because a clause MUST NOT restate them. A
  * check that wrote its own allocator would assert its own belief about free-space management.
  */
 export const ARENA_METRICS = Object.freeze({
@@ -966,8 +999,8 @@ export const ARENA_METRICS = Object.freeze({
   roundUp, monoFit, clipTo, bytes, pct, mapRuns,
 });
 
-/* ── THE KEY REDUCER ─────────────────────────────────────────────────────────────────────────────
- * A PURE FUNCTION OVER A STATE OBJECT, which is what makes the keyboard assertable without a
+/* ── The key reducer ─────────────────────────────────────────────────────────────────────────────
+ * A pure function over a state object, which is what makes the keyboard assertable without a
  * browser. `run` below translates a `WEV_KEY` into one of `KEYS`' names and calls this; nothing
  * else in this file reads a key. So the documented keystroke, the dispatched keystroke and the
  * checked keystroke are one table and one function. */
@@ -978,7 +1011,7 @@ export function makeState({ bytes: arenaBytes = DEFAULT_BYTES, req = DEFAULT_REQ
   return {
     world: new World({ bytes: arenaBytes, coalesce }),
     focus,
-    /** The digits a reader has typed and not yet spent. A STRING, because "" and "0" are different
+    /** The digits a reader has typed and not yet spent. A string, because "" and "0" are different
      *  things to say about what was typed. */
     typed: "",
     req,
@@ -990,9 +1023,9 @@ export function makeState({ bytes: arenaBytes = DEFAULT_BYTES, req = DEFAULT_REQ
 }
 
 /**
- * ONE KEY. Returns `{changed, quit}`.
+ * One KEY. Returns `{changed, quit}`.
  *
- * A KEY THAT CANNOT BE OBEYED SETS `say` AND IS COUNTED, never silently dropped: a live-looking
+ * A key that cannot be obeyed sets `say` and is counted, never silently dropped: a live-looking
  * key that does nothing is this project's named defect (`CLAUDE.md` §Deliberate decisions), and
  * the reason is the same whether it is a button or a letter.
  */
@@ -1008,7 +1041,7 @@ export function applyKey(state, key, { paneRows = 12 } = {}) {
   };
 
   if (key.length === 1 && key >= "0" && key <= "9") {
-    /* THE TYPED NUMBER IS BOUNDED WHERE IT IS TYPED. A reader holding a digit would otherwise
+    /* The typed number is bounded where it is typed. A reader holding a digit would otherwise
        build an integer longer than the field it is drawn in, and the refusal would arrive at `a`
        rather than at the keystroke that caused it. */
     if (state.typed.length >= String(MAX_REQ).length) return refuse("that number is long enough");
@@ -1039,7 +1072,7 @@ export function applyKey(state, key, { paneRows = 12 } = {}) {
     case "f": {
       let id = typedNumber;
       if (id === null) {
-        /* THE OLDEST LIVE ALLOCATION IN THE FOCUSED ARENA, which is deterministic and is the one
+        /* The oldest live allocation in the focused arena, which is deterministic and is the one
            choice a reader can predict without reading the map first. NOT the newest: freeing the
            newest coalesces straight back into the tail and nothing fragments. */
         const live = w.liveIds(state.focus).slice().sort((a, b) => a - b);
@@ -1065,7 +1098,7 @@ export function applyKey(state, key, { paneRows = 12 } = {}) {
 
     case "m": {
       spend();
-      /* THE MODE IS READ OFF THE FOCUSED ARENA AND NOT OFF A FLAG ON THIS STATE. A replay sets it
+      /* The mode is read off the focused arena and not off a flag on this state. A replay sets it
          from the sequence, so a flag here could disagree with the arenas after a step. */
       const now = w.arenas[state.focus].coalesceOnFree;
       w.record({ verb: "mode", coalesce: !now });
@@ -1139,16 +1172,16 @@ export function applyKey(state, key, { paneRows = 12 } = {}) {
   }
 }
 
-/* ── THE FRAME ───────────────────────────────────────────────────────────────────────────────────
- * A PURE FUNCTION FROM A VIEW SNAPSHOT TO A DISPLAY LIST, which is what lets the op count and the
- * redraw cost be MEASURED rather than estimated: `bench/m36-arena/probe.mjs` calls this with a real
+/* ── The frame ───────────────────────────────────────────────────────────────────────────────────
+ * A pure function from a view snapshot to a display list, which is what lets the op count and the
+ * redraw cost be measured rather than estimated: `bench/m36-arena/probe.mjs` calls this with a real
  * `World` and counts what comes back. A paint closure reading live locals could only be measured by
  * driving a browser. */
 
 /**
  * `view` is `{state, tableW, viewH, S, pid, procEntries, procErrno, docPath}`.
  *
- * `S` IS SURFACE PX PER CSS PX and is applied here and nowhere else — a per-constant scaling is
+ * `S` is surface px per CSS px and is applied here and nowhere else — a per-constant scaling is
  * how two of them come to disagree (constraint 264's shape).
  */
 export function frameOps(view) {
@@ -1161,9 +1194,9 @@ export function frameOps(view) {
   const cols = ARENA_METRICS.colsFor(tableW);
   const left = paneLeft - PANE_GAP;
   const ops = [{ op: DL_CLEAR, a0: PAPER }];
-  /** The characters a line fits LEFT OF THE PANE, which is where every band lives. */
+  /** The characters a line fits left of the pane, which is where every band lives. */
   const wide = monoFit(left - PAD * 2, TEXT_PX - 2);
-  /** And across the WHOLE window, which is the declaration's room: it is not a band and must not
+  /** And across the whole window, which is the declaration's room: it is not a band and must not
    *  be narrowed by a pane it does not share a row with. */
   const full = monoFit(tableW - PAD * 2, TEXT_PX - 1);
 
@@ -1174,8 +1207,8 @@ export function frameOps(view) {
     }));
   };
 
-  /* ── THE TITLE AND THE TWO AXES ──────────────────────────────────────────────────────────────
-   * The verdict and the honesty category are DRAWN, because `docs/LEARNING-MODE.md` §2 asks every
+  /* ── The title and the two axes ──────────────────────────────────────────────────────────────
+   * The verdict and the honesty category are drawn, because `docs/LEARNING-MODE.md` §2 asks every
    * page to state which it is and a page that said so only in a file nobody opened would not have
    * said so. */
   line(`${NAME} — ${bytes(w.bytes)} arena · ${POLICIES.length} policies · `
@@ -1185,17 +1218,18 @@ export function frameOps(view) {
     x: left, y: TITLE_Y + 2, rgba: DECL_INK, flags: DLT_BOLD | DLT_RIGHT, cols: 40,
   });
 
-  /* ── THE DECLARATION. IT IS ON EVERY FRAME AND IT IS NOT A FOOTNOTE ──────────────────────────
+  /* ── The declaration, on every frame, and not a footnote ─────────────────────────────────────
    * The one thing a reader of this window must not conclude is that web-os has virtual memory. The
-   * figure in the sentence is the arena's OWN size and the pid is this process's, so the line is
-   * derived from what it names rather than written out (constraint 380). */
+   * figure in the sentence is the arena's own size and the pid is this process's, so the line is
+   * derived from what it names rather than written out (constraint 380). Bold, because that is
+   * where its emphasis comes from: see the `DECL` docstring. */
   const decl = DECL(w.bytes, view.pid);
   decl.forEach((text, n) => line(text, {
-    y: DECL_Y + n * LEAD, size: TEXT_PX - 1, rgba: DECL_INK, cols: full,
+    y: DECL_Y + n * LEAD, size: TEXT_PX - 1, rgba: DECL_INK, flags: DLT_BOLD, cols: full,
   }));
-  /* THE ABSENCE, READ RATHER THAN ASSERTED, AND THE TAIL IS DERIVED FROM THE LISTING (constraint
+  /* The absence, read rather than asserted, and the tail is derived from the listing (constraint
      380). `/proc/<pid>` names what a process has, and there is no `maps` there because there is no
-     address space to describe — but that is a READING, so the sentence tests for the row instead of
+     address space to describe — but that is a reading, so the sentence tests for the row instead of
      spelling the conclusion. A fixed tail would list `maps` and deny it in the same line the day a
      kernel grew one, which is the one failure this whole program is about. An errno is reported by
      name: a blank line here would be the swallowed failure this project treats as a defect. */
@@ -1209,8 +1243,8 @@ export function frameOps(view) {
         : "and no maps, because there is no address space to describe"),
   { y: PROC_Y, rgba: view.procErrno || sawMaps ? FAIL_INK : INK_DIM, cols: full });
 
-  /* ── THE POLICY BANDS ────────────────────────────────────────────────────────────────────────
-   * ONE SEQUENCE, FOUR ARENAS, drawn in one order so a reader compares placements rather than
+  /* ── The policy bands ────────────────────────────────────────────────────────────────────────
+   * One sequence, four arenas, drawn in one order so a reader compares placements rather than
    * descriptions. */
   w.arenas.forEach((a, i) => {
     const top = ARENA_METRICS.policyBandTop(i);
@@ -1226,7 +1260,7 @@ export function frameOps(view) {
       + `${audit.usedBytes}  free ${audit.freeByList} in ${audit.freeBlocks}  largest `
       + `${audit.largest}`,
     { y: top, rgba: focused ? INK : HEAD_INK, flags: DLT_BOLD });
-    /* THE FRAGMENTATION FIGURES, AND EVERY ONE IS A READING OF THE BYTES. `external` is
+    /* The fragmentation figures, and every one is a reading of the bytes. `external` is
        `1 - largest/free` and is the unknown mark when there is no free space at all; `fits` is the
        largest request this arena could satisfy right now, which is what makes a refusal legible.
        `hdr` and `slack` are the INTERNAL fragmentation — the headers the allocator spends and the
@@ -1237,7 +1271,7 @@ export function frameOps(view) {
       + `${audit.headerBytes}  slack ${audit.slackBytes}  scan ${a.stats.scanSteps} step(s)`,
     { y: top + FIG_DY, rgba: audit.listAgrees ? INK_DIM : FAIL_INK });
 
-    /* THE MAP. A track, then one rect per RUN of sample columns. */
+    /* The MAP. A track, then one rect per RUN of sample columns. */
     ops.push({
       op: DL_FILL_RECT, a0: px(PAD), a1: px(top + MAP_DY), a2: Math.max(1, px(mapW)),
       a3: Math.max(1, px(MAP_H)), a4: HOLE_FILL,
@@ -1254,8 +1288,8 @@ export function frameOps(view) {
         a4: BLOCK_INKS[run.id % BLOCK_INKS.length],
       });
     }
-    /* THE BLOCK THE CURRENT OP TOUCHED, OUTLINED. This is what makes a split or a coalesce visible
-       AS IT HAPPENS rather than only in the figures: the outline is on the span the op returned,
+    /* The block the current op touched, outlined. This is what makes a split or a coalesce visible
+       as it happens rather than only in the figures: the outline is on the span the op returned,
        so stepping one op forward moves it to the block that just changed. */
     const out = w.cursor > 0 ? (w.outcomes[w.cursor - 1] || [])[i] : null;
     if (out && out.ok && out.off !== undefined) {
@@ -1267,7 +1301,7 @@ export function frameOps(view) {
         a4: OUTLINE, a5: hair,
       });
     }
-    /* THE OUTCOME, AS A SENTENCE. What this policy DID with the op at the cursor, which is the one
+    /* The outcome, as a sentence. What this policy did with the op at the cursor, which is the one
        thing a side-by-side comparison is for. */
     const say = !w.cursor
       ? "nothing recorded yet"
@@ -1283,16 +1317,16 @@ export function frameOps(view) {
             : out.why)
           : out.why)
         : "not applied";
-    /* A WALK THAT COULD NOT FINISH TAKES THE ROW, rather than being drawn under the outcome. There
+    /* A walk that could not finish takes the row, rather than being drawn under the outcome. There
        is ONE row here, and two strings on one baseline is the collision `xray`'s census band
        records as measured — so the louder fact takes it. */
     line(walk.broken >= 0
-      ? `WALK STOPPED AT ${walk.broken}: not a block header, so the figures are partial`
+      ? `Walk stopped at ${walk.broken}: not a block header, so the figures are partial`
       : say,
     { x: PAD, y: top + OUT_DY, rgba: walk.broken >= 0 || (out && !out.ok) ? FAIL_INK : INK_DIM });
   });
 
-  /* ── THE FOCUSED POLICY'S FREE LIST ──────────────────────────────────────────────────────────
+  /* ── The focused policy's free list ──────────────────────────────────────────────────────────
    * The list itself, in address order, as `offset+size`. It is the data structure the chapter is
    * about, so it is on the surface rather than only in the figures above. */
   ops.push({
@@ -1303,22 +1337,22 @@ export function frameOps(view) {
   const fl = fa.freeList();
   line(`${POLICIES[state.focus].label} free list: `
     + (fl.nodes.length ? fl.nodes.map((n) => `${n.off}+${n.total}`).join(" ") : "(empty)")
-    + (fl.broken >= 0 ? `  BROKEN LINK AT ${fl.broken}` : ""),
+    + (fl.broken >= 0 ? `  broken link at ${fl.broken}` : ""),
   { y: FREE_TOP + 5, rgba: fl.broken >= 0 ? FAIL_INK : INK_DIM });
   line(`align ${ALIGN} · header ${HDR} · smallest block ${MIN_BLOCK} · coalescing `
-    + `${fa.coalesceOnFree ? "on free" : "DEFERRED"}`,
+    + `${fa.coalesceOnFree ? "on free" : "deferred"}`,
   { y: FREE_TOP + 5 + LEAD, rgba: INK_DIM });
-  /* **THE MAP'S OWN RESOLUTION, AND WHETHER IT LOSES ANYTHING AT THIS ARENA SIZE.** A view that
+  /* **The map's own resolution, and whether it loses anything at this arena size.** A view that
      coarsened its own mark without saying so is the defect this whole program is about, one layer
      up. At the default arena the map has a column per block and says so; past that it says what it
      cannot show. */
   const map = mapRuns(fa.blockList().blocks, cols, fa.bytes);
   line(`map: ${cols} columns × ${map.bytesPerCol.toFixed(1)} B`
     + (map.exact ? ` — finer than ${MIN_BLOCK} B cannot exist, so no block is hidden`
-      : ` — blocks finer than that are ONE mark`),
+      : ` — blocks finer than that are one mark`),
   { y: FREE_TOP + 5 + LEAD * 2, rgba: map.exact ? INK_DIM : DECL_INK });
 
-  /* ── THE SEQUENCE PANE ───────────────────────────────────────────────────────────────────────
+  /* ── The sequence pane ───────────────────────────────────────────────────────────────────────
    * The recorded ops, with the applied prefix marked. It is the thing all four arenas share, so it
    * is drawn once. */
   ops.push({
@@ -1328,10 +1362,10 @@ export function frameOps(view) {
   });
   const paneCols = monoFit(PANE_W - PAD, TEXT_PX - 2);
   const paneRows = ARENA_METRICS.paneRowsFor(viewH);
-  line(`THE SEQUENCE — ${w.ops.length} op(s)`, {
+  line(`Sequence — ${w.ops.length} op(s)`, {
     x: paneLeft, y: BANDS_TOP - LEAD - 1, rgba: HEAD_INK, flags: DLT_BOLD, cols: paneCols,
   });
-  /* THE WINDOW FOLLOWS THE CURSOR, so stepping never walks off the pane. The cursor is the LAST
+  /* The window follows the cursor, so stepping never walks off the pane. The cursor is the last
      applied op, so the row above it is the one about to be applied. */
   const from = Math.max(0, Math.min(w.ops.length - paneRows, w.cursor - Math.floor(paneRows / 2)));
   for (let n = 0; n < paneRows; n += 1) {
@@ -1359,8 +1393,8 @@ export function frameOps(view) {
     });
   }
 
-  /* ── THE FOOTER: WHAT WAS TYPED, WHAT WAS SAID, AND THE KEYS ─────────────────────────────────
-   * The keys line is DERIVED from `KEYS`, so a key that is bound and not documented cannot exist
+  /* ── The footer: what was typed, what was said, and the keys ─────────────────────────────────
+   * The keys line is derived from `KEYS`, so a key that is bound and not documented cannot exist
    * and neither can the reverse. */
   const typed = state.typed.length ? state.typed : `${state.req} (default)`;
   line(`size/id: ${typed}${state.say ? `   ${state.say}` : ""}`, {
@@ -1374,7 +1408,7 @@ export function frameOps(view) {
 
 export function run(env) {
   const std = env.std;
-  /* THE LONG OPTIONS COME OFF ARGV BEFORE `getopt`, which knows single letters only.
+  /* The long options come off argv before `getopt`, which knows single letters only.
      `src/bin/xray.mjs` and `src/bin/top.mjs` strip theirs the same way. */
   let arenaBytes = DEFAULT_BYTES;
   let req = DEFAULT_REQ;
@@ -1431,9 +1465,9 @@ export function run(env) {
   const state = makeState({ bytes: arenaBytes, req, coalesce, focus });
   if (wantWorkload) state.world.append(WORKLOAD);
 
-  /* THE ABSENCE, READ ONCE. `/proc/<pid>` cannot gain a `maps` while this window is open — it
+  /* The absence, read once. `/proc/<pid>` cannot gain a `maps` while this window is open — it
      would take a kernel that has an address space — so re-reading it would spend calls on bytes
-     that cannot have changed. This is the ONLY read this program makes. */
+     that cannot have changed. This is the only read this program makes. */
   let procEntries = [];
   let procErrno = "";
   const listed = std.listDir(env, `/proc/${env.pid}`);
@@ -1442,34 +1476,34 @@ export function run(env) {
 
   const account = {
     program: NAME, win: 0, fd: 0, why: "",
-    /* THE ARENA, AS FIGURES. `arenaBytes` times the policy count is every byte this program holds,
+    /* The arena, as figures. `arenaBytes` times the policy count is every byte this program holds,
        and it is a plain `ArrayBuffer` per policy — nothing the kernel accounts, nothing it can
        reclaim, and nothing it spends a call on. */
     arenaBytes, policies: POLICIES.length, req, coalesceAtStart: coalesce ? 1 : 0,
-    /* **THE COST TO THE OS, AS A FIGURE A DRIVER CAN READ.** `opCalls` is the syscalls an
+    /* **The cost to the OS, as a figure a driver can read.** `opCalls` is the syscalls an
        allocation, a free or a coalesce spends, and it is 0 — the allocator is arithmetic over a
        buffer inside this process. `src/bin/xray.mjs`' `stepCalls` is published for the same
        reason: a reader should be able to read it off the account rather than take this file's word
        for it. `startupCalls` is the one `/proc` listing, which is the only read here at all. */
     opCalls: 0, startupCalls: procErrno ? 3 : 3, draws: 0,
-    /* THE SEQUENCE AND THE REPLAY. */
+    /* The sequence and the replay. */
     ops: 0, cursor: 0, replays: 0, replayMs: 0, lastApplyMs: 0,
     allocs: 0, frees: 0, refusals: 0, splits: 0, coalesces: 0, scanSteps: 0,
-    /* THE FOCUSED ARENA'S OWN AUDIT, so a driver outside the process reads the figures the window
+    /* The focused arena's own audit, so a driver outside the process reads the figures the window
        drew rather than deriving its own. */
     focus, focusPolicy: POLICIES[focus].id,
     live: 0, usedBytes: 0, freeBytes: 0, freeBlocks: 0, largestFree: 0, maxRequest: 0,
     externalPct: 0, headerBytes: 0, slackBytes: 0,
-    /* THE INVARIANTS, AS READINGS. `spansArena` is "the block totals add up to the arena" and
+    /* The invariants, as readings. `spansArena` is "the block totals add up to the arena" and
        `listAgrees` is "the free list and the arena walk agree about free bytes". Two derivations of
        one quantity, published, because a single reading cannot catch a dropped link. */
     spansArena: 1, listAgrees: 1, broken: -1,
-    /* WHETHER THE MAP IS LOSSLESS AT THIS ARENA SIZE, and how coarse it is. A view that coarsened
+    /* Whether the map is lossless at this arena size, and how coarse it is. A view that coarsened
        its own mark without saying so is the defect this program exists to show. */
     mapCols: 0, bytesPerCol: 0, mapExact: 0, mapRunsDrawn: 0, frameOps: 0,
-    /* THE ABSENCE THIS PAGE IS ABOUT, AS A READING AND NOT A CLAIM. */
+    /* The absence this page is about, as a reading and not a claim. */
     procEntries: procEntries.join(" "), procErrno, hasMaps: procEntries.includes("maps") ? 1 : 0,
-    /* THE TWO AXES, DRAWN AND PUBLISHED (`docs/LEARNING-MODE.md` §2). */
+    /* The two axes, drawn and published (`docs/LEARNING-MODE.md` §2). */
     verdict: "partial", honesty: "instrumented",
     keys: 0, refusedKeys: 0, typed: "", say: "",
     resurfaces: 0, refusedSurface: 0, clientW: 0, clientH: 0, dpr: 1,
@@ -1486,7 +1520,7 @@ export function run(env) {
   }
   account.win = made.win;
   account.fd = made.fd;
-  /* THE FIRST SURFACE IS ASKED FOR AT SCALE 1 AND IT HAS TO BE — `src/bin/top.mjs`' reason:
+  /* The first surface is asked for at scale 1 and it has to be — `src/bin/top.mjs`' reason:
      `win_surface` takes device px and the only route to the ratio is a `WEV_CLIENT` this window has
      not had yet. The kernel initialises a client box to -1, so the page's first geometry report
      raises the event and this is replaced within a frame. */
@@ -1522,8 +1556,8 @@ export function run(env) {
     account.freeBytes = audit.freeByList;
     account.freeBlocks = audit.freeBlocks;
     account.largestFree = audit.largest;
-    /* `maxRequest` AND `externalPct` ARE `null` WHEN THERE IS NO FREE SPACE, and an account field
-       carries a number — so the absence is published as the SAME mark the surface draws, and never
+    /* `maxRequest` and `externalPct` are `null` when there is no free space, and an account field
+       carries a number — so the absence is published as the same mark the surface draws, and never
        as a 0 that reads as a measurement (constraints 353, 354). */
     account.maxRequest = audit.maxRequest === null ? UNKNOWN_CELL : audit.maxRequest;
     account.externalPct = audit.external === null ? UNKNOWN_CELL : audit.external;
@@ -1560,7 +1594,7 @@ export function run(env) {
     + `${state.world.ops.length} op(s) recorded. An allocation costs 0 syscalls.\n`);
   std.say(env, `the keys and what this is NOT: ${std.docPathFor(NAME)}\n`);
 
-  /* ── THE LOOP. IT WAITS; IT DOES NOT POLL A CLOCK ────────────────────────────────────────────
+  /* ── The loop. It waits; it does not poll a clock ────────────────────────────────────────────
    * There is no timer. The window is a function of the recorded sequence and the cursor, so
    * nothing redraws unless a key, a wheel or a resize asks — which is what makes `opCalls` 0 and
    * what makes "it costs the OS nothing" a reading rather than a claim. */
@@ -1590,7 +1624,7 @@ export function run(env) {
     for (const ev of evs) {
       lastWake = performance.now();
       if (ev.type === WEV_KEY) {
-        /* A KEYSYM FIRST, because a keysym and a key's bytes are disjoint and exhaustive
+        /* A keysym first, because a keysym and a key's bytes are disjoint and exhaustive
            (`keysymOf` in src/abi.mjs), so the byte reader below never sees an arrow. */
         const sym = keysymOf(ev);
         let key = "";
@@ -1606,7 +1640,7 @@ export function run(env) {
                           : sym === WKEY_DELETE ? "backspace" : "";
         } else {
           const text = new TextDecoder().decode(keyBytesOf(ev));
-          /* BACKSPACE IS A BYTE AND NOT A KEYSYM — 127, spelled by `bytesForKey` in
+          /* Backspace is a byte and not a keysym — 127, spelled by `bytesForKey` in
              src/wm/terminal.mjs — which is why it is read here and not above. `WKEY_DELETE` is
              mapped to the same verb: a reader rubbing out a digit means the same thing by both. */
           key = text === "\u007f" ? "backspace" : text;
@@ -1617,10 +1651,10 @@ export function run(env) {
         if (r.quit) { why = "the reader asked to quit"; break; }
         if (r.changed) { publish(); paint(); }
       } else if (ev.type === WEV_WHEEL) {
-        /* THE WHEEL STEPS THE CURSOR, which is the gesture's one honest meaning here: there is
+        /* The wheel steps the cursor, which is the gesture's one honest meaning here: there is
            nothing to scroll — every band is drawn whole — and the sequence pane follows the cursor
            rather than a scroll offset of its own. A `WWHEEL_PAGE` delta is in PAGES and a
-           COALESCED record is a SUM, so both are read off the record rather than assumed. */
+           coalesced record is a sum, so both are read off the record rather than assumed. */
         const w = wheelAt(ev);
         account.wheels += 1;
         if (ev.mods & WWHEEL_COALESCED) account.wheelsCoalesced += 1;
@@ -1631,12 +1665,12 @@ export function run(env) {
         if (!by) continue;
         if (state.world.seek(state.world.cursor + by)) { publish(); paint(); }
       } else if (ev.type === WEV_POINTER) {
-        /* THE POINTER LEFT, AND IT IS THE ONE RECORD WITH NO POSITION (constraint 304). Nothing is
+        /* The pointer left, and it is the one record with no position (constraint 304). Nothing is
            lit on hover here, so the branch exists to keep the leave out of the press test below,
            whose `mods` shape it does not match. */
         if (ev.mods & WPTR_LEAVE) continue;
         if (!(ev.mods & WPTR_DOWN)) continue;
-        /* CSS PIXELS, AND THE BAND ARITHMETIC HAS NO OTHER UNIT. `std.cssPointAt` is the one
+        /* CSS pixels, and the band arithmetic has no other unit. `std.cssPointAt` is the one
            converter and it restores the sign, which an inlined divide would not. */
         const at = std.cssPointAt(ev, S);
         if (at.y >= BANDS_TOP && at.y < BANDS_TOP + BANDS_H
@@ -1650,7 +1684,7 @@ export function run(env) {
           }
           continue;
         }
-        /* A PRESS IN THE SEQUENCE PANE SEEKS TO THAT OP, which is the pointer's half of
+        /* A press in the sequence pane seeks to that op, which is the pointer's half of
            left/right. The arithmetic is the pane's own row stepping and the window it drew, so a
            press lands on the row it looks like it lands on. */
         if (at.x >= ARENA_METRICS.paneLeftFor(tableW) - PANE_GAP && at.y >= BANDS_TOP) {
@@ -1665,7 +1699,7 @@ export function run(env) {
         if (ev !== client) continue;
         const got2 = std.resurface(env, made.fd, ev);
         if (!got2.ok) {
-          /* A REFUSED SURFACE DOES NOT CLOSE THE WINDOW — `src/bin/top.mjs`' reason: `-ENOMEM` is
+          /* A refused surface does not close the window — `src/bin/top.mjs`' reason: `-ENOMEM` is
              the surface budget and `-EINVAL` the ceiling, and both leave the PREVIOUS surface in
              place, so the existing layout and `S` are still right for the canvas that is still
              there. Said once and then counted: during a drag the page reports per frame. */
@@ -1690,7 +1724,7 @@ export function run(env) {
       } else if (ev.type === WEV_DESTROYED) {
         why = "the window was destroyed";
       } else if (ev.type === WEV_RESIZE) {
-        // DISCARDED. `WEV_RESIZE` carries CELLS and this program renders no cell grid; `WEV_CLIENT`
+        // Discarded. `WEV_RESIZE` carries cells and this program renders no cell grid; `WEV_CLIENT`
         // is the signal that the frame moved, in the unit a surface is measured in.
         continue;
       } else if (ev.type === WEV_FOCUS) {

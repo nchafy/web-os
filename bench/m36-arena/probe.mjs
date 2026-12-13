@@ -1,8 +1,8 @@
 /**
- * DOES `arena` IMPLEMENT OSTEP CHAPTER 17, OR ONLY DRAW SOMETHING THAT LOOKS LIKE IT?
+ * Does `arena` implement OSTEP chapter 17, or only draw something that looks like it?
  *
  * `src/bin/arena.mjs`' allocator, sequence, key reducer and renderer under plain Node, with no
- * browser and no kernel. That is possible because everything above `run` in that file is PURE —
+ * browser and no kernel. That is possible because everything above `run` in that file is pure —
  * which is itself one of the clauses below, and is the whole reason an allocation can cost the OS
  * nothing.
  *
@@ -14,27 +14,27 @@
  *       --prove-failure
  *
  * The loader is `bench/m20-verbs/loader.mjs`, unchanged: a program in `src/bin/` imports
- * `/src/abi.mjs`, which Node resolves against the FILESYSTEM root. Rewriting that import into a
+ * `/src/abi.mjs`, which Node resolves against the filesystem root. Rewriting that import into a
  * copy would test the copy.
  *
- * **THE CONTROL THAT MATTERS IS `best-is-first`.** A clause that only checks "a map was drawn" is
+ * **The control that matters is `best-is-first`.** A clause that only checks "a map was drawn" is
  * satisfied by any policy at all and verifies nothing, so the policy clauses here are asserted
- * AGAINST EACH OTHER — different offsets, different largest-free block, one refusing what the other
+ * against each other — different offsets, different largest-free block, one refusing what the other
  * satisfies — and the control makes best fit behave as first fit so those four must go red while
  * the other thirty-odd hold. Every control declares the subset it moves; a control satisfied by any
  * failure verifies nothing, and one that takes the whole file down proves nothing about the clause
  * it claims to be about.
  *
- * §9 DRIVES `run` ITSELF against a stub process — the real `src/libos/std.mjs`, events built with
+ * §9 drives `run` itself against a stub process — the real `src/libos/std.mjs`, events built with
  * `src/abi.mjs`' own codecs — because everything else here is pure, which leaves that one function
- * as the only code whose defects nobody would meet without a browser. The stub is also the SYSCALL
- * METER: `opCalls: 0` is a constant the program publishes, and `recount-proc` is the control that
+ * as the only code whose defects nobody would meet without a browser. The stub is also the syscall
+ * meter: `opCalls: 0` is a constant the program publishes, and `recount-proc` is the control that
  * tells the reading from the claim.
  *
- * WHAT THIS CANNOT MEASURE. The window. `frameOps` is a pure function from a snapshot to a display
- * list, so the op COUNT and the time to build one are real figures here — but nothing below them
+ * What this cannot measure. The window. `frameOps` is a pure function from a snapshot to a display
+ * list, so the op count and the time to build one are real figures here — but nothing below them
  * is: no kernel validation of the batch, no canvas, no compositor. The redraw figure is therefore
- * the PROGRAM's half of a frame and an upper bound on nothing. A browser run is owed.
+ * the program's half of a frame and an upper bound on nothing. A browser run is owed.
  */
 import {
   DL_MAX_OPS, DL_TEXT, MAX_INLINE, DLOP_BYTES, textOfOps,
@@ -51,12 +51,12 @@ const REPO = new URL("../../", import.meta.url);
 const repo = (rel) => join(new URL(REPO).pathname, rel);
 
 /**
- * THE CONTROLS, AS SOURCE SUBSTITUTIONS over the module that ships — `scripts/check.py`'s
+ * The controls, as source substitutions over the module that ships — `scripts/check.py`'s
  * `_patch_tree` idiom and `bench/m28-upload/probe.mjs`' shape. A clause written against a
  * hand-copied reproduction tests the copy.
  *
  * Each patch MUST match exactly once, and each control MUST declare the clauses it moves. Both
- * halves are scored: the declared ones must go red AND everything else must hold.
+ * halves are scored: the declared ones must go red and everything else must hold.
  */
 const CONTROLS = {
   "best-is-first": {
@@ -64,8 +64,8 @@ const CONTROLS = {
        + "clauses must go red: they are the only ones asserted against another policy rather than "
        + "against a constant, and a map-was-drawn clause would not notice",
     patches: [{
-      find: 'Object.freeze({ id: "best", label: "BEST-FIT", stopAtFirst: false, prefer: SMALLER, fromCursor: false }),',
-      with: 'Object.freeze({ id: "best", label: "BEST-FIT", stopAtFirst: true, prefer: null, fromCursor: false }),',
+      find: 'stopAtFirst: false, prefer: SMALLER',
+      with: 'stopAtFirst: true, prefer: null',
     }],
     moves: [
       "first fit and best fit place the same request at different offsets",
@@ -76,7 +76,7 @@ const CONTROLS = {
   },
   "no-coalesce": {
     why: "neither neighbour is merged on free, which is the hole that never closes. It must move "
-       + "the coalescing clause and NOT the free-byte or invariant clauses: merging changes how "
+       + "the coalescing clause and not the free-byte or invariant clauses: merging changes how "
        + "many blocks the free space is in and never how much of it there is",
     patches: [
       { find: "if (cur !== NIL && off + total === cur) {", with: "if (false) {" },
@@ -88,8 +88,9 @@ const CONTROLS = {
   },
   "split-below-minimum": {
     why: "the split threshold drops from the smallest block to the alignment, so a split may leave "
-       + "an 8-byte stub. That stub can never be handed out AND it breaks the self-describing walk, "
-       + "which is what the threshold is for — so this control is the evidence that MIN_BLOCK is "
+       + "an 8-byte stub. That stub can never be handed out and it breaks the self-describing "
+       + "walk, which is what the threshold is for — so this control is the evidence that "
+       + "MIN_BLOCK is "
        + "load-bearing and not a tidy-up",
     patches: [{
       find: "if (pickTotal - want >= MIN_BLOCK) {",
@@ -98,7 +99,7 @@ const CONTROLS = {
     moves: [
       "a remainder below the smallest block is given to the caller instead of being split off",
       "...and the bytes the caller did not ask for are counted as slack",
-      /* BOTH WALK-DERIVED INVARIANTS GO, and that is the control's point rather than its cost: the
+      /* Both walk-derived invariants go, and that is the control's point rather than its cost: the
          walk stops at the stub, so the totals no longer add up to the arena AND the two derivations
          of free space disagree. A stub below `MIN_BLOCK` does not merely waste 8 bytes, it makes
          the arena unreadable from offset 0. */
@@ -120,10 +121,10 @@ const CONTROLS = {
     ],
   },
   "fixed-absence": {
-    why: "the `/proc` line's tail becomes the conclusion rather than a reading of the listing — the "
-       + "defect this program is most able to commit, since it would list a `maps` row and deny it "
-       + "in the same sentence. It must move only the paired /proc clause: the line is unchanged in "
-       + "the world that ships today, which is why one fixture is not enough to catch it",
+    why: "the `/proc` line's tail becomes the conclusion rather than a reading of the listing — "
+       + "the defect this program is most able to commit, since it would list a `maps` row and "
+       + "deny it in the same sentence. It must move only the paired /proc clause: the line is "
+       + "unchanged in the world that ships today, so one fixture is not enough to catch it",
     patches: [{
       find: "      + (sawMaps\n"
           + "        ? \"INCLUDING maps, so this view's premise no longer holds: re-read it\"\n"
@@ -135,10 +136,10 @@ const CONTROLS = {
     ],
   },
   "recount-proc": {
-    why: "the key branch re-reads `/proc` on every change. THE PUBLISHED `opCalls` STAYS 0 — it is a "
-       + "constant in the account — so this is the control that shows the tally clause is a reading "
-       + "and the field is not. It must move the tally and nothing else: three extra calls per "
-       + "change cost the OS real work and change no figure the allocator computes",
+    why: "the key branch re-reads `/proc` on every change. The published `opCalls` stays 0 — it "
+       + "is a constant in the account — so this is the control that shows the tally clause is a "
+       + "reading and the field is not. It must move the tally and nothing else: three extra "
+       + "calls per change cost the OS real work and change no figure the allocator computes",
     patches: [{
       find: "        if (r.changed) { publish(); paint(); }",
       with: "        if (r.changed) { std.listDir(env, `/proc/${env.pid}`); publish(); paint(); }",
@@ -184,7 +185,7 @@ async function load(control) {
   return import(pathToFileURL(at).href);
 }
 
-/* ---- the clause ledger ------------------------------------------------------------------------ */
+/* ---- the clause ledger ----------------------------------------------------------------------- */
 
 const clauses = [];
 const clause = (name, got, want) => {
@@ -196,7 +197,7 @@ const clauseThat = (name, cond, detail) => {
 const round = (x, places = 3) => Math.round(x * 10 ** places) / 10 ** places;
 
 /** The text a frame actually carries, decoded out of its own `DL_TEXT` runs. Reading the ops back
- *  is the only way a clause about what a reader SEES can be about the frame rather than about a
+ *  is the only way a clause about what a reader sees can be about the frame rather than about a
  *  string this file also holds. */
 function textsOf(ops) {
   const out = [];
@@ -208,13 +209,13 @@ function textsOf(ops) {
   return out;
 }
 
-/** A source file with its comments removed, so a token scan is about CODE. A prose mention of
+/** A source file with its comments removed, so a token scan is about code. A prose mention of
  *  `std.docPathFor` in a header comment is not a capability. */
 const codeOf = (text) => text
   .replace(/\/\*[\s\S]*?\*\//g, " ")
   .split("\n").map((l) => l.replace(/(^|[^:"'`\\])\/\/.*$/, "$1")).join("\n");
 
-/* ---- the stub process, for §9 ----------------------------------------------------------------- */
+/* ---- the stub process, for §9 ---------------------------------------------------------------- */
 
 const ENC = new TextEncoder();
 const keyByte = (ch) => ({ type: WEV_KEY, mods: 0, ...packKeyBytes(ENC.encode(ch)), c: 0 });
@@ -222,23 +223,23 @@ const keySym = (sym) => ({ type: WEV_KEY, mods: 0, a: 0, b: 0, c: sym });
 const clientEv = (w, h, dpr) => ({ type: WEV_CLIENT, mods: 0, a: w, b: h, c: dprFixed(dpr) });
 
 /**
- * AN `env` JUST REAL ENOUGH TO RUN `run` IN, with the REAL `src/libos/std.mjs` behind it — the only
- * part of this program no other clause executes, and the only part whose defects are invisible until
- * a browser loads it. `bench/m33-fb/probe.mjs` drives `fbtest` the same way.
+ * An `env` just real enough to run `run` in, with the real `src/libos/std.mjs` behind it — the only
+ * part of this program no other clause executes, and the only part whose defects stay invisible
+ * until a browser loads it. `bench/m33-fb/probe.mjs` drives `fbtest` the same way.
  *
- * It is a STUB AND NOT A GENTLER KERNEL (constraint 98): the events it feeds are the records
+ * It is a stub and not a gentler kernel (constraint 98): the events it feeds are the records
  * `decodeWinEvent` produces, built with `src/abi.mjs`' own `packKeyBytes` and `dprFixed`, so the
- * keysym/byte split and the 16.16 ratio are the ones the kernel would send. What it does NOT stand
+ * keysym/byte split and the 16.16 ratio are the ones the kernel would send. What it does not stand
  * for is the kernel's validation of a batch, which is why §6's op-budget clause is arithmetic over
  * `DL_MAX_OPS` rather than a draw that came back 0.
  *
- * `script` is a list of BATCHES, one per `win_read`. After the last one it feeds `q` for ever, so a
+ * `script` is a list of batches, one per `win_read`. After the last one it feeds `q` for ever, so a
  * program that ignores a key cannot hang this probe — it fails the clause instead.
  *
- * **IT IS ALSO THE SYSCALL METER.** `log.calls` counts every entry a process has into the system,
+ * **It is also the syscall meter.** `log.calls` counts every entry a process has into the system,
  * which is what turns "an allocation costs the OS nothing" from an account field this program
- * SPELLS into a tally a clause can read. The published `opCalls: 0` cannot catch a call added later;
- * this can.
+ * spells into a tally a clause can read. The published `opCalls: 0` cannot catch a call added
+ * later; this can.
  */
 function stubEnv({ argv, pid = 7, script = [], create = null,
   procEntries = ["cmdline", "fd", "stat", "status"] }) {
@@ -278,7 +279,7 @@ function stubEnv({ argv, pid = 7, script = [], create = null,
         return { win: 3, fd: WINFD };
       },
       surface(fd, w, h) { calls.surface += 1; log.surfaced.push({ fd, w, h }); return 0; },
-      // THE OPS THEMSELVES AND NOT A COUNT: a clause about what a reader sees has to be able to
+      // The ops themselves and not a count: a clause about what a reader sees has to be able to
       // decode the batch back, which is `textsOf`'s job.
       draw(fd, ops) { calls.draw += 1; log.drawn.push({ fd, n: ops.length, ops }); return 0; },
       read() {
@@ -294,7 +295,7 @@ function stubEnv({ argv, pid = 7, script = [], create = null,
   return { env, log };
 }
 
-/* ---- the clauses ------------------------------------------------------------------------------ */
+/* ---- the clauses ----------------------------------------------------------------------------- */
 
 function score(mod) {
   const {
@@ -307,7 +308,7 @@ function score(mod) {
   const FIRST = byId("first");
   const BEST = byId("best");
 
-  /* ── §1 THE FORMAT AND THE INVARIANTS ──────────────────────────────────────────────────────── */
+  /* ── §1 the format and the invariants ──────────────────────────────────────────────────────── */
 
   const fresh = new Arena(M.DEFAULT_BYTES, POLICIES[FIRST]);
   const freshAudit = fresh.audit();
@@ -319,7 +320,7 @@ function score(mod) {
   const world = new World({ bytes: M.DEFAULT_BYTES });
   world.append(WORKLOAD);
 
-  /* THE INVARIANTS ARE CHECKED AFTER EVERY OP OF THE SEQUENCE AND FOR EVERY POLICY, not at the
+  /* The invariants are checked after every op of the sequence and for every policy, not at the
      end: a walk that is broken at op 4 and healed by op 11 is a defect a final reading cannot
      see. The replay is what makes that affordable — `seek` rebuilds from zero, so the check runs
      over 4 x 11 states and costs microseconds. */
@@ -339,7 +340,8 @@ function score(mod) {
       }
       if (!audit.spansArena) sumWrong.push(`${POLICIES[i].id}@op${n}:${audit.sumTotals}`);
       if (!audit.listAgrees) {
-        disagreed.push(`${POLICIES[i].id}@op${n}:walk=${audit.freeByWalk}/list=${audit.freeByList}`);
+        disagreed.push(`${POLICIES[i].id}@op${n}:`
+          + `walk=${audit.freeByWalk}/list=${audit.freeByList}`);
       }
       if (walk.broken >= 0) broke.push(`${POLICIES[i].id}@op${n}:${walk.broken}`);
     });
@@ -360,7 +362,7 @@ function score(mod) {
       liveUsed: fa.usedAt(liveBlock.off), holeUsed: fa.usedAt(holeBlock.off) },
     { live: true, hole: false, liveUsed: true, holeUsed: false });
 
-  /* ── §2 SPLITTING ──────────────────────────────────────────────────────────────────────────── */
+  /* ── §2 splitting ──────────────────────────────────────────────────────────────────────────── */
 
   const split1 = new Arena(M.DEFAULT_BYTES, POLICIES[FIRST]);
   const got1 = split1.alloc(1500);
@@ -371,10 +373,10 @@ function score(mod) {
     { off: 0, total: 1512, split: true, slack: 4,
       freeBlocks: 1, free: M.DEFAULT_BYTES - 1512 });
 
-  /* THE SPLIT THRESHOLD, ON ITS OWN AND NOT THROUGH A POLICY. A request sized so the chosen block
+  /* The split threshold, on its own and not through a policy. A request sized so the chosen block
      has exactly 8 bytes to spare — below `MIN_BLOCK` — must take the whole block. **Written over a
      single free block on purpose**: an earlier form asserted it on best fit's op-8 outcome, which
-     made it a clause about best fit's PLACEMENT, and `--control best-is-first` moved it. A clause
+     made it a clause about best fit's placement, and `--control best-is-first` moved it. A clause
      about a threshold must not be coupled to the policy that happened to reach it. */
   const split2 = new Arena(M.DEFAULT_BYTES, POLICIES[FIRST]);
   split2.alloc(1500);
@@ -387,9 +389,9 @@ function score(mod) {
     { slack: snug.slack, arenaSlack: split2.stats.slackBytes },
     { slack: 8, arenaSlack: 12 });
 
-  /* ── §3 COALESCING ─────────────────────────────────────────────────────────────────────────── */
+  /* ── §3 coalescing ─────────────────────────────────────────────────────────────────────────── */
 
-  /* A HOLE BETWEEN TWO HOLES. Three blocks, free the outer two, then free the middle: one call
+  /* A hole between two holes. Three blocks, free the outer two, then free the middle: one call
      merges both neighbours, which is the only shape that exercises both arms. */
   const co = new Arena(M.DEFAULT_BYTES, POLICIES[FIRST]);
   const a1 = co.alloc(100);
@@ -399,7 +401,7 @@ function score(mod) {
   co.free(a1.off);
   co.free(a3.off);
   const mid = co.free(a2.off);
-  /* THE MERGED BLOCK'S OWN SIZE IS THE ASSERTION, not the block count: three 112-byte blocks
+  /* The merged block's own size is the assertion, not the block count: three 112-byte blocks
      become one 336-byte block at offset 0, and a count would also be satisfied by a list that
      dropped a node. The fourth allocation is still live, so the arena still has two free blocks —
      the merged run and the tail — which is the reading and not a shortfall. */
@@ -430,7 +432,7 @@ function score(mod) {
       blocksBefore: deferredAudit.freeBlocks, blocksAfter: afterMerge.freeBlocks },
     { before: M.DEFAULT_BYTES, after: M.DEFAULT_BYTES, blocksBefore: 4, blocksAfter: 1 });
 
-  /* ── §4 THE POLICY COMPARISON — ASSERTED AGAINST EACH OTHER ────────────────────────────────── */
+  /* ── §4 the policy comparison — asserted against each other ────────────────────────────────── */
 
   world.seek(8);
   const place = world.outcomes[7];
@@ -443,7 +445,7 @@ function score(mod) {
     largest8[BEST] > largest8[FIRST],
     { first: largest8[FIRST], best: largest8[BEST] });
 
-  /* THE CHAPTER'S ARGUMENT AS A MEASUREMENT. Op 9 is 1,450 bytes. First fit chopped the big block
+  /* The chapter's argument as a measurement. Op 9 is 1,450 bytes. First fit chopped the big block
      at op 8 and cannot serve it; best fit left that block alone and can. */
   world.seek(9);
   const op9 = world.outcomes[8];
@@ -467,7 +469,7 @@ function score(mod) {
   clauseThat("best fit scans more of the free list than first fit",
     steps[BEST] > steps[FIRST], { first: steps[FIRST], best: steps[BEST] });
 
-  /* ── §5 REFUSALS, EACH ASSERTED SEPARATELY ─────────────────────────────────────────────────── */
+  /* ── §5 refusals, each asserted separately ─────────────────────────────────────────────────── */
 
   const r1 = new Arena(M.DEFAULT_BYTES, POLICIES[FIRST]);
   const tooBig = r1.alloc(M.DEFAULT_BYTES);
@@ -496,7 +498,7 @@ function score(mod) {
 
   const r3 = new Arena(M.DEFAULT_BYTES, POLICIES[FIRST]);
   const held = r3.alloc(100);
-  /* THE MAGIC ARM NEEDS A HEADER THAT CLAIMS TO BE IN USE AND IS NOT ONE, which no sequence of
+  /* The magic arm needs a header that claims to be in use and is not one, which no sequence of
      allocations can produce — so the probe writes one. That is what a corruption IS, and
      `Arena.dv` is the arena's own view: a double that only pretended would be the gentler-fake
      defect constraint 98 names. `usedAt` is true here and `magicAt` is 0, which is the one state
@@ -514,22 +516,22 @@ function score(mod) {
     { ok: r3.free(held.off).ok, why: /already free/.test(r3.free(held.off).why || "") },
     { ok: false, why: true });
 
-  /* AN ID THAT ONE POLICY NEVER ALLOCATED. Op 9 is refused under first fit, so op 10's sibling
+  /* An id that one policy never allocated. Op 9 is refused under first fit, so op 10's sibling
      `free #7` has nothing to free there — and that is reported per policy, which is the honest
      record of a refusal's consequence rather than a sequence error. */
   const idWorld = new World({ bytes: M.DEFAULT_BYTES });
   idWorld.append(WORKLOAD);
   idWorld.record({ verb: "free", id: 7 });
   const idRow = idWorld.outcomes[idWorld.cursor - 1];
-  /* ASSERTED ON THE ARENA THAT REFUSED, and deliberately not on the one that did not: "and best
+  /* Asserted on the arena that refused, and deliberately not on the one that did not: "and best
      fit still has it" is a clause about best fit's placement, which `--control best-is-first`
-     moved. What this is about is that the outcome is PER POLICY and names the id. */
+     moved. What this is about is that the outcome is per policy and names the id. */
   clause("an id that is not live in this arena is reported per policy and not as a sequence error",
     { rows: idRow.length, absent: idRow[FIRST].absent === true,
       names: (idRow[FIRST].why || "").includes("#7"), threw: false },
     { rows: POLICIES.length, absent: true, names: true, threw: false });
 
-  /* ── §6 WHAT IT COSTS THE OS ───────────────────────────────────────────────────────────────── */
+  /* ── §6 what it costs the OS ───────────────────────────────────────────────────────────────── */
 
   const src = readFileSync(PROGRAM, "utf8");
   const head = codeOf(src.slice(0, src.indexOf("export function run(env)")));
@@ -538,12 +540,12 @@ function score(mod) {
   clauseThat("nothing above `run` reaches the system, so an allocation cannot cost a syscall",
     reaches.length === 0, { reaches, headLines: head.split("\n").length });
 
-  /* AND NO KERNEL FILE KNOWS THIS PROGRAM EXISTS, except the one manifest row that mounts it. A
-     mount row names a PATH; kernel code naming the program would mean the allocator had a kernel
+  /* And no kernel file knows this program exists, except the one manifest row that mounts it. A
+     mount row names a path; kernel code naming the program would mean the allocator had a kernel
      half, which is the claim this clause refuses. */
   const kernelHits = [];
   for (const f of readdirSync(repo("src/kernel"))) {
-    /* COMMENTS STRIPPED FIRST, for the same reason the head scan above strips them: a comment
+    /* Comments stripped first, for the same reason the head scan above strips them: a comment
        SAYING where the allocator lives is the documentation working, and `providerfs.mjs`' own
        row carries three sentences of it. The claim is about code. */
     const text = codeOf(readFileSync(repo(join("src/kernel", f)), "utf8"));
@@ -555,7 +557,7 @@ function score(mod) {
   clause("no kernel file names this program except the manifest rows that mount it",
     kernelHits.slice(0, 4), []);
 
-  /* THE OP BUDGET. A frame over `DL_MAX_OPS` does not draw partially — `winDraw` splits a batch
+  /* The op budget. A frame over `DL_MAX_OPS` does not draw partially — `winDraw` splits a batch
      and the kernel refuses one whose `DL_TEXT` header is parted from its data (constraint 293), so
      the window goes BLANK. The worst case is a maximally fragmented arena at the largest size in
      the widest window, which is what this builds rather than assumes. */
@@ -589,9 +591,9 @@ function score(mod) {
       runsBounded: bigMap.runs.length <= M.colsFor(M.TABLE_W) },
     { defaultExact: true, defaultBytesPerCol: true, largestExact: false, runsBounded: true });
 
-  /* ── §7 THE SHAPE OF THE COST ──────────────────────────────────────────────────────────────── */
+  /* ── §7 the shape of the cost ──────────────────────────────────────────────────────────────── */
 
-  /* LINEAR PER CALL, AND QUADRATIC OVER A SEQUENCE OF FREES, measured in SCAN STEPS rather than in
+  /* Linear per call, and quadratic over a sequence of frees, measured in scan steps rather than in
      nanoseconds — a step count is the same on every machine, and the nanoseconds are published
      below. Two clauses rather than one, because the two halves have different shapes and a single
      "it is fast" clause would hide which. */
@@ -615,15 +617,15 @@ function score(mod) {
   clauseThat("a run of non-coalescing frees is quadratic: twice the frees is about four times the "
     + "scan", freeRatio > 3.2 && freeRatio < 4.8, { ratio: round(freeRatio) });
 
-  /* ── §8 THE HONESTY ────────────────────────────────────────────────────────────────────────── */
+  /* ── §8 the honesty ────────────────────────────────────────────────────────────────────────── */
 
-  /* THE MAN PAGE'S KEYS TABLE AGAINST `KEYS`, BOTH WAYS. Constraint 380: a keystroke drawn for a
-     reader is an interface, so it is derived where it is drawn and ASSERTED where it is
+  /* The man page's keys table against `KEYS`, both ways. Constraint 380: a keystroke drawn for a
+     reader is an interface, so it is derived where it is drawn and asserted where it is
      documented. Parsing it and rendering it is not asserting it. */
   const docPath = repo("src/doc/arena.txt");
   const docText = existsSync(docPath) ? readFileSync(docPath, "utf8") : "";
-  /* ONE SECTION AT A TIME, cut at the next heading. `scripts/check.py`'s `_doc_table_block` reads
-     a page's first table to END OF FILE on purpose — it must not need to know what a heading is —
+  /* One section at a time, cut at the next heading. `scripts/check.py`'s `_doc_table_block` reads
+     a page's first table to end of file on purpose — it must not need to know what a heading is —
      but this clause is about two different tables, so it needs the boundary. The shape it looks
      for is the same one: a row is two spaces of indent, a label, and two or more spaces. */
   const section = (head) => {
@@ -642,7 +644,7 @@ function score(mod) {
     wantKeys.map((r) => r.key).filter((k) => !docKeys.some((d) => d.key === k)), []);
   clause("...and every key it names is bound",
     docKeys.map((r) => r.key).filter((k) => !wantKeys.some((d) => d.key === k)), []);
-  /* THE GLOSS TOO, AND NOT ONLY THE LABEL. Half these labels are single letters, so "the page has
+  /* The gloss too, and not only the label. Half these labels are single letters, so "the page has
      a row for `a`" is satisfied by almost any page; the whole row is the shortest thing that
      cannot be passed by accident, which is `_doc_flat`'s own argument in `scripts/check.py`. */
   const flat = (t) => t.split(/\s+/).join(" ");
@@ -654,7 +656,7 @@ function score(mod) {
       .some((d) => d.key === r.key && flat(d.what) === flat(r.what))).map((r) => r.key), []);
   clause("...and every flag it names is parsed",
     docOptions.map((r) => r.key).filter((k) => !OPTION_DOC_ROWS.some((d) => d.key === k)), []);
-  /* AND EVERY KEY IN THE TABLE IS ACTUALLY DISPATCHED. A row in the doc and a row in `KEYS` can
+  /* And every key in the table is actually dispatched. A row in the doc and a row in `KEYS` can
      agree while `applyKey` ignores it, which is the live-looking-button defect in text. */
   const unhandled = KEYS.filter((k) => k.key !== "0-9").filter((k) => {
     const s = makeState({});
@@ -683,7 +685,7 @@ function score(mod) {
   clause("no line of the frame is clipped at the default window size",
     frameText.filter((t) => t.endsWith("...")), []);
 
-  /* THE LESSON FILE. It is the corpus's half of the same two claims, so the two must agree — a
+  /* The lesson file. It is the corpus's half of the same two claims, so the two must agree — a
      page drawing `partial` over a file that says `live` would be two answers to one question. */
   const lessonPath = repo("src/lessons/free-space.txt");
   const lesson = existsSync(lessonPath) ? readFileSync(lessonPath, "utf8") : "";
@@ -698,7 +700,7 @@ function score(mod) {
       hardware: /on real hardware:/.test(lesson) },
     { verdict: "partial", honesty: "instrumented", mounted: true, hardware: true });
 
-  /* EVERY PATH THE MAN PAGE NAMES MUST RESOLVE, which is constraint 380's first sighting: a lesson
+  /* Every path the man page names MUST resolve, which is constraint 380's first sighting: a lesson
      invited a reader to `cat` a path that did not exist. A `/usr/...` path is resolved through the
      manifest, because that is what decides whether a file reaches the OS at all. */
   const manifest = readFileSync(repo("src/kernel/providerfs.mjs"), "utf8");
@@ -712,7 +714,7 @@ function score(mod) {
   }
   clause("every path the man page names exists", [...new Set(badPaths)].slice(0, 6), []);
 
-  /* ── §9 `run` ITSELF, AGAINST A STUB PROCESS ───────────────────────────────────────────────────
+  /* ── §9 `run` itself, against a stub process ───────────────────────────────────────────────────
    * Everything above is pure, which is what makes it measurable here — and it leaves `run` as the
    * one function no clause has executed. A typo in that function is a program that opens no window,
    * and the only reader who would ever see it is a reader with a browser. So it is driven: the real
@@ -738,21 +740,23 @@ function score(mod) {
     { exit: 0, why: "the reader asked to quit", windows: 1,
       firstSurface: { fd: 5, w: M.TABLE_W, h: M.DEFAULT_H }, destroyed: [5], keys: 5,
       refusedKeys: 0 });
-  /* ONE FRAME PER CHANGE AND NEVER ONE PER WAKE. Five keys arrive, four of them change something,
+  /* One frame per change and never one per wake. Five keys arrive, four of them change something,
      and the client event re-surfaces — so six frames, and `q` is not one of them. A clause on
      `draws > 0` would pass for a program repainting on every poll, which is the cost this program
      claims not to have. */
   clause("a frame is drawn per change, and the keys are the real records",
-    { draws: ran.draws, frames: driven.log.drawn.length, fds: [...new Set(driven.log.drawn.map((d) => d.fd))],
+    { draws: ran.draws, frames: driven.log.drawn.length,
+      fds: [...new Set(driven.log.drawn.map((d) => d.fd))],
       ops: ran.ops, cursor: ran.cursor, allocs: ran.allocs },
     { draws: 6, frames: 6, fds: [5], ops: 3, cursor: 3, allocs: 3 });
-  /* THE RESURFACE IS THE PAGE'S RATIO AND THE PROGRAM'S OWN READING OF IT, through `std.resurface`
+  /* The resurface is the page's ratio and the program's own reading of it, through `std.resurface`
      — so a program that laid out in device px would show it here as a dpr of 1. */
   clause("a client event re-asks for a surface at the box the page reported",
-    { resurfaces: ran.resurfaces, refusedSurface: ran.refusedSurface, w: ran.clientW, h: ran.clientH,
-      dpr: ran.dpr, asked: driven.log.surfaced[1] },
-    { resurfaces: 1, refusedSurface: 0, w: 1520, h: 854, dpr: 2, asked: { fd: 5, w: 1520, h: 854 } });
-  /* THE COST, PUBLISHED BY THE CODE THAT RAN rather than derived by this file. `startupCalls` is
+    { resurfaces: ran.resurfaces, refusedSurface: ran.refusedSurface,
+      w: ran.clientW, h: ran.clientH, dpr: ran.dpr, asked: driven.log.surfaced[1] },
+    { resurfaces: 1, refusedSurface: 0, w: 1520, h: 854, dpr: 2,
+      asked: { fd: 5, w: 1520, h: 854 } });
+  /* The cost, published by the code that ran rather than derived by this file. `startupCalls` is
      the one `/proc` listing — open, readdir, close — and `opCalls` is what an allocation, a free
      and a coalesce spent between them, which is the whole claim. */
   clause("the account a run returns says what it cost the OS",
@@ -761,14 +765,15 @@ function score(mod) {
       listAgrees: ran.listAgrees, broken: ran.broken },
     { opCalls: 0, startupCalls: 3, listed: "/proc/7", verdict: "partial", honesty: "instrumented",
       spansArena: 1, listAgrees: 1, broken: -1 });
-  /* ...AND THE TALLY, WHICH IS THE READING THE FIELD ABOVE CANNOT BE. `opCalls: 0` is a constant in
+  /* ...and the tally, which is the reading the field above cannot be. `opCalls: 0` is a constant in
      that account: a call added to the key branch tomorrow would not move it. These are the stub's
      own counts of every entry this process made into the system over the whole run — three for the
      one `/proc` listing, one `win_create`, two `win_surface` (the scale-1 first ask and the page's
-     ratio), one `win_read` per batch, one `win_destroy`, two `write`s of the startup lines, and ONE
-     DRAW PER CHANGE. Eleven allocations, two frees, two coalesces and three replays happened in
+     ratio), one `win_read` per batch, one `win_destroy`, two `write`s of the startup lines, and one
+     draw per change. Eleven allocations, two frees, two coalesces and three replays happened in
      between and not one of them is here. */
-  clause("the syscalls a driven run spends are the startup's, the window's, and one draw per change",
+  clause(
+    "the syscalls a driven run spends are the startup's, the window's, and one draw per change",
     driven.log.calls,
     { write: 2, open: 1, readdir: 2, close: 1,
       create: 1, surface: 2, draw: 6, read: 5, destroy: 1, poll: 5 });
@@ -778,7 +783,7 @@ function score(mod) {
       doc: existsSync(repo("src/doc/arena.txt")) },
     { said: true, costs: true, stderr: "", doc: true });
 
-  /* THE ABSENCE IS A READING AND THE SENTENCE MUST FOLLOW IT. A `/proc` with a `maps` in it is the
+  /* The absence is a reading and the sentence MUST follow it. A `/proc` with a `maps` in it is the
      world this program's whole premise is about, and a fixed tail would list the row and deny it in
      the same line. Both worlds are asserted, because only the pair shows the tail is derived. */
   const procLineOf = (lg) => textsOf(lg.drawn[0].ops).find((t) => t.startsWith("/proc/")) || "";
@@ -795,7 +800,7 @@ function score(mod) {
       presentSays: "/proc/7 names 4: cmdline fd maps stat — INCLUDING maps, so this view's premise "
         + "no longer holds: re-read it",
       presentRead: 1 });
-  /* AND AN UNREADABLE LISTING IS SAID, not quietly replaced by the claim it was there to support. */
+  /* And an unreadable listing is said, not quietly replaced by the claim it supported. */
   const noProc = stubEnv({ argv: ["arena"] });
   noProc.env.fs.open = () => -44;
   const noProcAcct = run(noProc.env);
@@ -806,11 +811,12 @@ function score(mod) {
         + "file's claim and not a reading",
       errno: "ENOENT", entries: "", exit: 0 });
 
-  /* EVERY REFUSAL `run` OWNS, BY ITS OWN MESSAGE. A usage error that exits 0, or that opens a window
-     first, is a program that half-ran — and the message is the only thing a reader gets, so it is
-     asserted verbatim rather than counted. */
+  /* Every refusal `run` owns, by its own message. A usage error that exits 0, or that opens a
+     window first, is a program that half-ran — and the message is the only thing a reader gets,
+     so it is asserted verbatim rather than counted. */
   const refusals = [
-    { argv: ["arena", "--bytes", "7"], err: `arena: --bytes wants ${M.MIN_BYTES} to ${M.MAX_BYTES}\n` },
+    { argv: ["arena", "--bytes", "7"],
+      err: `arena: --bytes wants ${M.MIN_BYTES} to ${M.MAX_BYTES}\n` },
     { argv: ["arena", "--bytes", "abc"], err: "arena: --bytes wants a number\n" },
     { argv: ["arena", "--bytes", "100"], err: `arena: --bytes wants a multiple of ${M.ALIGN}\n` },
     { argv: ["arena", "--req", "0"], err: `arena: --req wants 1 to ${M.MAX_REQ}\n` },
@@ -829,7 +835,7 @@ function score(mod) {
     refusals.map(({ argv, err }) => ({ argv: argv.slice(1).join(" "), exit: std.EXIT_USAGE,
       err, windows: 0 })));
 
-  /* A WINDOW THAT CANNOT BE HAD IS NAMED AND NOT DRAWN INTO. `win_create` answering `-ENOMEM` is
+  /* A window that cannot be had is named and not drawn into. `win_create` answering `-ENOMEM` is
      the surface budget, and a program that painted anyway would be drawing to a fd it never got. */
   const noWin = stubEnv({ argv: ["arena"], create: -48 });
   const noWinAcct = run(noWin.env);
@@ -841,11 +847,11 @@ function score(mod) {
   return clauses;
 }
 
-/* ---- the measurements ------------------------------------------------------------------------- */
+/* ---- the measurements ------------------------------------------------------------------------ */
 
 /**
- * THE FIGURES, AND THE MACHINE THEY WERE TAKEN ON. Published rather than asserted: a nanosecond
- * threshold on a shared machine is a flaky clause, and the SHAPE of the cost is asserted in §7
+ * The figures, and the machine they were taken on. Published rather than asserted: a nanosecond
+ * threshold on a shared machine is a flaky clause, and the shape of the cost is asserted in §7
  * where it is machine-independent.
  *
  * Each number names what produced it. `warm` runs the body once before timing it, because the
@@ -864,7 +870,8 @@ function measure(mod) {
   };
 
   const N = 2000;
-  const out = { machine: `node ${process.version} on ${process.platform}/${process.arch}`, ops: {} };
+  const machine = `node ${process.version} on ${process.platform}/${process.arch}`;
+  const out = { machine, ops: {} };
 
   for (const p of POLICIES) {
     const fill = () => new Arena(M.MAX_BYTES, p);
@@ -872,7 +879,7 @@ function measure(mod) {
       for (let i = 0; i < N; i += 1) a.alloc(8);
     }, N);
   }
-  /* BEST FIT OVER A LONG FREE LIST, which is the figure that separates the policies: first fit
+  /* Best fit over a long free list, which is the figure that separates the policies: first fit
      stops at the first block and best fit cannot. The list is built by freeing every other block,
      so there is something to scan. */
   for (const p of POLICIES) {
@@ -906,9 +913,10 @@ function measure(mod) {
     for (const o of offs) a.free(o);
     return a;
   };
-  out.ops["coalesceAll over a deferred list"] = perOp(buildDeferred, (a) => { a.coalesceAll(); }, N);
+  out.ops["coalesceAll over a deferred list"] =
+    perOp(buildDeferred, (a) => { a.coalesceAll(); }, N);
 
-  /* THE REPLAY, which is what a keystroke costs: every arena is rebuilt from zero and the whole
+  /* The replay, which is what a keystroke costs: every arena is rebuilt from zero and the whole
      sequence re-applied, so this is the real cost of stepping the cursor. */
   const replayWorld = () => {
     const w = new World({ bytes: M.DEFAULT_BYTES });
@@ -926,7 +934,7 @@ function measure(mod) {
   out.ops[`replay of a ${longOps}-op sequence, all ${POLICIES.length} policies`] =
     perOp(longWorld, (w) => { w.replay(longOps); }, 1);
 
-  /* THE REDRAW, AS THE PROGRAM'S HALF OF IT: building the display list. The kernel's validation,
+  /* The redraw, as the program's half of it: building the display list. The kernel's validation,
      the canvas and the compositor are not here and are not claimed. */
   const frameState = (arenaBytes, fragment) => {
     const s = makeState({ bytes: arenaBytes, req: 8 });
@@ -964,7 +972,7 @@ function measure(mod) {
     };
   }
 
-  /* THE SCAN STEPS BEHIND THE NANOSECONDS, so the two can be read against each other. */
+  /* The scan steps behind the nanoseconds, so the two can be read against each other. */
   out.scanSteps = {};
   for (const p of POLICIES) {
     const a = new Arena(M.MAX_BYTES, p, true);
@@ -978,7 +986,7 @@ function measure(mod) {
   return out;
 }
 
-/* ---- the run ---------------------------------------------------------------------------------- */
+/* ---- the run --------------------------------------------------------------------------------- */
 
 function report(rows, control) {
   let problems = 0;
@@ -1014,7 +1022,7 @@ function report(rows, control) {
 }
 
 if (PROVE) {
-  /* EVERY CONTROL, IN ONE RUN. Exit 0 when every break landed and 1 when one did not, which is the
+  /* Every control, in one RUN. Exit 0 when every break landed and 1 when one did not, which is the
      opposite polarity to a normal run and is the point: a suite whose failure path has never fired
      has not been checked. */
   let problems = 0;

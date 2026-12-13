@@ -76,12 +76,12 @@ export const USR_ENTRIES = Object.freeze([
    * claims these views PROVE the boundary, and a page cannot, because a page is not a process and
    * can be handed anything the host chooses. See `src/bin/xray.mjs`' header. */
   Object.freeze({ name: "bin/xray", path: "src/bin/xray.mjs" }),
-  /* OSTEP CH.17'S FREE-SPACE MANAGEMENT, AS REAL CODE OVER A PLAIN `ArrayBuffer` IN ONE PROCESS.
-   * It is the one memory subject this tier can carry faithfully — there is no MMU and no kernel
-   * allocator, so the arena is the PROGRAM's own bytes and the window says so on every frame
-   * (`docs/LEARNING-MODE.md` §11, §12; constraint 41). It reaches the kernel for a window and for
-   * one `/proc` listing and for nothing else: an allocation costs no syscall at all, which is why
-   * it belongs in `/usr/bin` rather than anywhere near here. */
+  /* OSTEP chapter 17's free-space management, as real code over a plain `ArrayBuffer` inside one
+   * process. It is the one memory subject this tier can carry faithfully — there is no MMU and no
+   * kernel allocator, so the arena is the program's own bytes and the window says so on every
+   * frame (`docs/LEARNING-MODE.md` §11, §12; constraint 41). It reaches the kernel for a window
+   * and for one `/proc` listing and for nothing else: an allocation costs no syscall at all, which
+   * is why it belongs in `/usr/bin` rather than anywhere near here. */
   Object.freeze({ name: "bin/arena", path: "src/bin/arena.mjs" }),
   Object.freeze({ name: "bin/yes", path: "src/bin/yes.mjs" }),
   Object.freeze({ name: "bin/term", path: "src/bin/term.mjs" }),
@@ -200,9 +200,9 @@ export const USR_ENTRIES = Object.freeze([
     path: "src/lessons/the-trace-window.txt",
     mode: DATA_MODE,
   }),
-  /* THE COMPANION `lessons/virtual-memory.txt` ASKS FOR AND DID NOT HAVE. That page names
+  /* The companion `lessons/virtual-memory.txt` asks for and did not have. That page names
    * free-space management as the one OSTEP memory chapter an MMU-less system keeps, and had
-   * nothing to point at; `bin/arena` above is the mechanism and this is the page. It claims NO
+   * nothing to point at; `bin/arena` above is the mechanism and this is the page. It claims no
    * syscall — allocating inside a process is not one — so it is reached with `]`/`[` in
    * `xray --learn`, like the other two that no trace row can select. */
   Object.freeze({

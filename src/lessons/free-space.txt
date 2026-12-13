@@ -38,8 +38,8 @@ sequence and step to op 9: first fit has 1,864 bytes free and its largest block 
 alone one op earlier, satisfies it. Worst fit is refused too, having chopped the big block first.
 
 Splitting, coalescing, and the two kinds of waste. A request that does not fill its block leaves
-SLACK inside it, and every block spends 8 bytes on a header: that is internal fragmentation and the
-band counts both. Free space scattered into blocks too small to use is EXTERNAL fragmentation, and
+slack inside it, and every block spends 8 bytes on a header: that is internal fragmentation and the
+band counts both. Free space scattered into blocks too small to use is external fragmentation, and
 the band gives it as `1 - largest / free` rather than as an adjective. Freeing merges adjacent
 holes; `m` defers that so a reader can watch the list fill with neighbours that are not merged, and
 `c` merges them in one step.

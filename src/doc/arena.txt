@@ -2,22 +2,22 @@ arena -- OSTEP chapter 17, free-space management, as real code over real bytes.
 
 WHAT IT IS, AND WHAT IT IS NOT
 
-It is a real allocator. A fixed ArrayBuffer inside this process, a header on every block, a free
+It is a real allocator: a fixed ArrayBuffer inside this process, a header on every block, a free
 list embedded in the free blocks themselves, splitting, coalescing, and four of the chapter's
-placement policies running ONE recorded sequence side by side. Nothing is modelled: every figure
+placement policies running one recorded sequence side by side. Nothing is modelled: every figure
 on the window is read back out of the arena's own bytes.
 
-IT IS NOT THE KERNEL'S MEMORY, and the window says so on every frame. web-os has no MMU. There is
-no page table, no TLB, no page fault, no copy-on-write and no swap. mmap does not exist and
+It is not the kernel's memory, and the window says so on every frame. web-os has no MMU. There
+is no page table, no TLB, no page fault, no copy-on-write and no swap. mmap does not exist and
 /proc/<pid> has no maps -- the window prints that listing so the absence is a reading rather than
 a sentence. The lesson at /usr/lessons/virtual-memory.txt is the record of what that takes away;
 this program is the one chapter it does not take, which is why this window exists at all.
 
 So the two axes every learning page carries read:
 
-  partial here       about THE SYSTEM. Free-space management is real and faithful; the layer it
+  partial here       about the system. Free-space management is real and faithful; the layer it
                      would sit under -- translation -- is absent.
-  instrumented view  about THIS VIEW. It reads the bytes. No model, no synthetic timing.
+  instrumented view  about this view. It reads the bytes. No model, no synthetic timing.
 
 WHAT AN ALLOCATION COSTS THE OS
 
@@ -32,7 +32,7 @@ THE FORMAT
 Every block carries an 8-byte header. The first word is the block's whole size with the lowest bit
 set when the block is in use -- sizes are multiples of 8, so that bit is free. The second word is
 a magic number for a live block and the next free block's offset for a free one, which is how the
-free list lives IN the free space rather than beside it.
+free list lives in the free space rather than beside it.
 
 That makes the arena self-describing: it can be walked from offset 0 by stepping over each block's
 own size, which is why this view keeps no record of what is where and so cannot disagree with the
@@ -42,9 +42,9 @@ list node -- and that is also the split threshold.
 SPLITTING AND SLACK
 
 A request is rounded up to 8 and given a header, then the policy picks a free block. If what is
-left over is 16 bytes or more the block is SPLIT and the remainder goes back on the list. If it is
+left over is 16 bytes or more the block is split and the remainder goes back on the list. If it is
 less, the caller is given the whole block: the remainder could never be handed out, so giving it
-away is the lesser waste. Those bytes are SLACK and the band counts them, beside the header bytes.
+away is the lesser waste. Those bytes are slack and the band counts them, beside the header bytes.
 Both are internal fragmentation, as numbers.
 
 COALESCING
@@ -71,7 +71,7 @@ EXTERNAL FRAGMENTATION, AS A NUMBER
 
 THE FOUR POLICIES, AND WHY THEY ARE SIDE BY SIDE
 
-Each band is one policy's own arena. They all get the SAME recorded sequence, so what you are
+Each band is one policy's own arena. They all get the same recorded sequence, so what you are
 comparing is placements and not descriptions.
 
   FIRST-FIT    the lowest-addressed block that fits. Cheapest to find; chops big blocks.
@@ -80,7 +80,7 @@ comparing is placements and not descriptions.
   NEXT-FIT     first fit, starting where the last allocation ended rather than at the head.
 
 Press `w` and step to op 9 with the arrow keys. First fit has 1,864 bytes free and its largest
-block is 1,408, so a 1,450-byte request -- which needs 1,464 with its header -- is REFUSED while
+block is 1,408, so a 1,450-byte request -- which needs 1,464 with its header -- is refused while
 the arena is 45% free. Best fit, which left that block alone at op 8, satisfies it. That is the
 comparison this program is for, and bench/m36-arena/probe.mjs asserts it between the two policies
 rather than against a constant.
