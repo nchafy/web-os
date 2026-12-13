@@ -352,8 +352,9 @@ const buildWorthRetrying = (build) => build.why === BUILD.UNREACHABLE
 /** `readRange`, retried on a THROW. A row the provider genuinely lacks throws every attempt and
  *  still refuses the mount naming its own path, so nothing is masked — only delayed by two round
  *  trips. `onRetry` counts them, because a retry nothing can observe is a retry no check can
- *  assert. */
-async function readRetrying(id, path, { fetchImpl, onRetry }) {
+ *  assert. `onMangled` is the same argument for a 206 recovered by refetching the whole object
+ *  (365): it costs a second full transfer and no verdict would otherwise carry it. */
+async function readRetrying(id, path, { fetchImpl, onRetry, onMangled }) {
   let last = null;
   for (let attempt = 0; attempt < READ_ATTEMPTS; attempt += 1) {
     if (attempt) {
@@ -361,7 +362,7 @@ async function readRetrying(id, path, { fetchImpl, onRetry }) {
       await pause(backoffFor(attempt));
     }
     try {
-      return await readRange(id, path, 0, READ_CEILING, { fetchImpl });
+      return await readRange(id, path, 0, READ_CEILING, { fetchImpl, onMangled });
     } catch (error) {
       last = error;
       if (!throwWorthRetrying(error)) break;
@@ -460,6 +461,10 @@ export async function mountProvider({
   // and a 404 both, so an UNREACHABLE-only rule made object 0 the one row whose transient status
   // refused the mount while the same status on any other row was retried three times (357).
   let retries = 0;
+  /* HOW MANY OBJECTS ARRIVED AS A 206 THAT CONTRADICTED ITSELF and had to be refetched whole
+   * (365). SEPARATE FROM `probe.why`, because the probe reads ONE row: a mount whose `entries[0]`
+   * was served honestly reports `probe: "ok"` while every other object pays a double transfer. */
+  let mangled = 0;
   let probe = await probeProvider(id, entries[0].path, { want: 64, fetchImpl });
   for (let attempt = 1;
     attempt < READ_ATTEMPTS && !probe.ok && probeWorthRetrying(probe);
@@ -546,7 +551,7 @@ export async function mountProvider({
       let bytes = null;
       try {
         bytes = await readRetrying(id, entries[i].path,
-          { fetchImpl, onRetry: () => { retries += 1; } });
+          { fetchImpl, onRetry: () => { retries += 1; }, onMangled: () => { mangled += 1; } });
       } catch (error) {
         failures[i] = new FsError(error.code || "EIO", entries[i].path,
           `provider ${id} could not serve ${entries[i].name}: ${error.message}`);
@@ -663,6 +668,7 @@ export async function mountProvider({
       // THIS MOUNT'S PROBE AND READS, AND NOT THE MANIFEST'S. The manifest is read once for the
       // boot, so its retries ride `readBuildManifest`'s verdict and are reported once beside it.
       retries,
+      mangled,
       build: buildWhy,
       buildId: build.manifest ? build.manifest.id : null,
       buildDetail: build.detail,
