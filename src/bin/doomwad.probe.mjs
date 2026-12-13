@@ -1375,3 +1375,194 @@ export const THING_SPRITES = Object.freeze({
 
 /** The doomednums that are not things in the world: starts and teleport destinations. */
 export const THING_MARKERS = Object.freeze(new Set([1, 2, 3, 4, 11, 14]));
+
+/* ---- §6 moving through the world --------------------------------------------------------------
+ *
+ * `P_TryMove`. A move is not a collision test against walls: it is a test against the OPENING a
+ * line leaves. Doom has no vertical geometry, so a two-sided line is passable when the gap between
+ * the lower of the two ceilings and the higher of the two floors is tall enough for the thing and
+ * the step up is no more than 24 -- which is the whole reason a Doom player climbs stairs without
+ * a jump key and cannot climb a 25-unit ledge.
+ *
+ * The lines are found through the BLOCKMAP, a 128x128 grid of line lists, and not through the BSP.
+ * The BSP answers "which sector is this point in"; the blockmap answers "which lines are near it".
+ */
+
+/** Doom's units. A player is 16 wide and 56 tall, and climbs 24. */
+export const MAPBLOCK = 128;
+export const STEP_HEIGHT = 24;
+export const PLAYER_RADIUS = 16;
+export const PLAYER_HEIGHT = 56;
+export const VIEW_HEIGHT = 41;
+const ML_BLOCKING = 0x0001;
+const ML_BLOCKMONSTERS = 0x0002;
+
+/** Which side of a line a point is on. Doom's `P_PointOnLineSide`, the 2D form of `pointOnSide`. */
+export function pointOnLineSide(level, line, x, y) {
+  const x1 = level.vertX[line.v1], y1 = level.vertY[line.v1];
+  const dx = level.vertX[line.v2] - x1, dy = level.vertY[line.v2] - y1;
+  if (dx === 0) return x <= x1 ? (dy > 0 ? 1 : 0) : (dy > 0 ? 0 : 1);
+  if (dy === 0) return y <= y1 ? (dx < 0 ? 1 : 0) : (dx < 0 ? 0 : 1);
+  return (y - y1) * dx < dy * (x - x1) ? 0 : 1;
+}
+
+/**
+ * `P_BoxOnLineSide`: 0, 1, or -1 for a box the line crosses. -1 is the answer that matters -- it is
+ * the only one that makes the line a candidate for a collision.
+ */
+export function boxOnLineSide(level, line, left, right, bottom, top) {
+  const x1 = level.vertX[line.v1], y1 = level.vertY[line.v1];
+  const dx = level.vertX[line.v2] - x1, dy = level.vertY[line.v2] - y1;
+  let p1, p2;
+  if (dy === 0) {                                  // horizontal
+    p1 = top > y1 ? 1 : 0;
+    p2 = bottom > y1 ? 1 : 0;
+    if (dx < 0) { p1 ^= 1; p2 ^= 1; }
+  } else if (dx === 0) {                           // vertical
+    p1 = right < x1 ? 1 : 0;
+    p2 = left < x1 ? 1 : 0;
+    if (dy < 0) { p1 ^= 1; p2 ^= 1; }
+  } else if ((dy / dx) > 0) {                      // the two diagonals take opposite corners
+    p1 = pointOnLineSide(level, line, left, top);
+    p2 = pointOnLineSide(level, line, right, bottom);
+  } else {
+    p1 = pointOnLineSide(level, line, right, top);
+    p2 = pointOnLineSide(level, line, left, bottom);
+  }
+  return p1 === p2 ? p1 : -1;
+}
+
+/** Every line whose blockmap cell the box touches, each visited once. Doom's `validcount`. */
+export function linesNear(level, left, right, bottom, top, seen) {
+  const bm = level.blockmap;
+  const out = [];
+  if (!bm) return out;
+  const dv = new DataView(bm.bytes.buffer, bm.bytes.byteOffset, bm.bytes.byteLength);
+  const xl = Math.floor((left - bm.originX) / MAPBLOCK);
+  const xh = Math.floor((right - bm.originX) / MAPBLOCK);
+  const yl = Math.floor((bottom - bm.originY) / MAPBLOCK);
+  const yh = Math.floor((top - bm.originY) / MAPBLOCK);
+  for (let by = Math.max(0, yl); by <= Math.min(bm.rows - 1, yh); by += 1) {
+    for (let bx = Math.max(0, xl); bx <= Math.min(bm.cols - 1, xh); bx += 1) {
+      // The offset table is in SHORTS from the start of the lump, not in bytes.
+      const off = dv.getUint16((4 + by * bm.cols + bx) * 2, true);
+      let at = off * 2;
+      // Each list opens with a 0 entry that is not a line, and closes with -1.
+      if (at + 2 <= bm.bytes.length && dv.getInt16(at, true) === 0) at += 2;
+      for (; at + 2 <= bm.bytes.length; at += 2) {
+        const n = dv.getInt16(at, true);
+        if (n === -1) break;
+        if (n < 0 || n >= level.lines.length || seen.has(n)) continue;
+        seen.add(n);
+        out.push(n);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * `P_LineOpening`: the gap a two-sided line leaves, as the engine sees it. `lowFloor` is the LOWER
+ * of the two floors and is what a drop-off is measured against -- a monster will not walk off a
+ * ledge, and that is this field and not `bottom`.
+ */
+export function lineOpening(level, line) {
+  const fs = level.sectors[level.sides[line.right].sector];
+  const bs = line.left >= 0 ? level.sectors[level.sides[line.left].sector] : null;
+  if (!bs) return null;
+  return {
+    top: Math.min(fs.ceil, bs.ceil),
+    bottom: Math.max(fs.floor, bs.floor),
+    lowFloor: Math.min(fs.floor, bs.floor),
+  };
+}
+
+/**
+ * `P_CheckPosition`: may a thing of this size stand here, and what are the floor and ceiling it
+ * would stand between? It answers the geometry, never the move -- `tryMove` holds the step rule.
+ */
+export function checkPosition(level, thing, x, y) {
+  const sec = sectorAt(level, x, y);
+  if (sec < 0) return null;
+  const res = {
+    floorZ: level.sectors[sec].floor,
+    ceilZ: level.sectors[sec].ceil,
+    dropoffZ: level.sectors[sec].floor,
+    sector: sec,
+    blockedBy: -1,
+  };
+  const r = thing.radius;
+  const seen = new Set();
+  for (const li of linesNear(level, x - r, x + r, y - r, y + r, seen)) {
+    const line = level.lines[li];
+    if (boxOnLineSide(level, line, x - r, x + r, y - r, y + r) !== -1) continue;
+    const open = lineOpening(level, line);
+    if (!open || (line.flags & ML_BLOCKING)
+      || (thing.monster && (line.flags & ML_BLOCKMONSTERS))) {
+      res.blockedBy = li;
+      return res;
+    }
+    if (open.top < res.ceilZ) res.ceilZ = open.top;
+    if (open.bottom > res.floorZ) res.floorZ = open.bottom;
+    if (open.lowFloor < res.dropoffZ) res.dropoffZ = open.lowFloor;
+  }
+  return res;
+}
+
+/**
+ * `P_TryMove`: the four refusals, each separate, because "it did not move" is not a diagnosis.
+ * `why` names which one fired, so a probe can assert that a 25-unit ledge refuses for its HEIGHT
+ * and not because a line happened to be marked impassable.
+ */
+export function tryMove(level, thing, x, y) {
+  const pos = checkPosition(level, thing, x, y);
+  if (!pos) return { ok: false, why: "void" };
+  if (pos.blockedBy >= 0) return { ok: false, why: "line", line: pos.blockedBy };
+  if (pos.ceilZ - pos.floorZ < thing.height) return { ok: false, why: "too-low", pos };
+  if (pos.ceilZ - thing.z < thing.height) return { ok: false, why: "headroom", pos };
+  if (pos.floorZ - thing.z > STEP_HEIGHT) return { ok: false, why: "step", pos };
+  if (!thing.float && !thing.dropoff && pos.floorZ - pos.dropoffZ > STEP_HEIGHT) {
+    return { ok: false, why: "dropoff", pos };
+  }
+  thing.x = x;
+  thing.y = y;
+  thing.z = pos.floorZ;
+  thing.floorZ = pos.floorZ;
+  thing.ceilZ = pos.ceilZ;
+  thing.sector = pos.sector;
+  return { ok: true, pos };
+}
+
+/**
+ * `P_SlideMove`, in the form the original uses for the player: try the whole move, then the two
+ * axes separately. Doom's own slide projects the move onto the wall; trying x then y gives the same
+ * felt result for an axis-aligned level and needs no intersection maths.
+ *
+ * Without it a wall taken at an angle stops a player dead, which is the single most noticeable
+ * difference between a Doom that feels right and one that does not.
+ */
+export function slideMove(level, thing, dx, dy) {
+  if (tryMove(level, thing, thing.x + dx, thing.y + dy).ok) return "full";
+  if (dx !== 0 && tryMove(level, thing, thing.x + dx, thing.y).ok) return "x";
+  if (dy !== 0 && tryMove(level, thing, thing.x, thing.y + dy).ok) return "y";
+  return "none";
+}
+
+/** A player, placed at the map's own start. */
+export function spawnPlayer(level) {
+  const sec = sectorAt(level, level.spawn.x, level.spawn.y);
+  return {
+    x: level.spawn.x,
+    y: level.spawn.y,
+    z: sec >= 0 ? level.sectors[sec].floor : 0,
+    angle: level.spawn.angle * Math.PI / 180,
+    radius: PLAYER_RADIUS,
+    height: PLAYER_HEIGHT,
+    floorZ: sec >= 0 ? level.sectors[sec].floor : 0,
+    ceilZ: sec >= 0 ? level.sectors[sec].ceil : 0,
+    sector: sec,
+    monster: false,
+    float: false,
+    dropoff: false,
+  };
+}
