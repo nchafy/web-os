@@ -124,11 +124,18 @@ three recorded data in `docs/CONSTRAINTS.md`, since restored
 (`scripts/check_style_budget.json`, `_the_gate_was_once_stricter_than_the_rule`).
 
 **Why:** emphasis that is everywhere marks nothing. `scripts/check_style.py --count` measures
-12,066 shouted runs over 382 files, and they are not 12,066 things a reader must not miss. The
-shouting is in the code and not the prose: 3,094 runs under `src/`, 3,017 under `scripts/`, 75 in
-`docs/`. A whole clause goes up in capitals — `src/wm/surface.mjs:102` opens "THE CANVAS FILLS ITS
-CLIENT AREA, AND THIS IS NOT A SKIN CHOICE", `src/bin/imgview.mjs:199` "THIS IS NOT A DECODER" —
-where the sentence that follows it is the one carrying the reason.
+12,181 shouted runs over 394 files, and they are not 12,181 things a reader must not miss. The
+shouting is in the code and not the prose. A whole clause goes up in capitals — the comment above
+`surfaceControls.noFill` in `src/wm/surface.mjs` opens "THE CANVAS FILLS ITS CLIENT AREA, AND THIS
+IS NOT A SKIN CHOICE", and `pngSize`'s docstring in `src/bin/imgview.mjs` opens "THIS IS NOT A
+DECODER" — where the sentence that follows it is the one carrying the reason.
+
+**Cited by the identifier the comment sits on, and not by a line number, because this rule has
+already lost that bet twice.** `src/wm/surface.mjs:102` was right when it was written and names a
+different clause now: a clip field landed above it and pushed it to :138. `scripts/check_links.py`
+caught it as a suspect — it times each citation against whether its target was rewritten after the
+sentence — which is how a quoted string that rots gets found rather than believed. S7 states the
+same rule for the same reason.
 
 This rule's first citation was two `docs/PRACTICES.md` headings, and both had been rewritten to
 sentence case before anyone read the rule again. Nothing caught it: `scripts/check_style.py` tests
@@ -250,20 +257,28 @@ no error either way. A one-space separator is one way to reach that; indented co
 the other, and on this tree it is the only one that has happened at scale.
 
 **Two counts, each with the predicate that produces it, because a bare figure here is a trap.**
-Measured 2026-12-12 over all 38 pages:
+Both re-measured 2026-12-12 after merging `origin/main`, over all 38 pages and 217 rows:
 
-| Predicate | `src/doc/xray.txt` | All 38 pages |
+| Predicate | All 38 pages | Was, before the fix |
 | --- | --- | --- |
-| admitted **below the first delimiter**, then declined — what the check harvests | 37 | 37 |
-| admitted **anywhere in the file**, then declined — the upper bound | 50 | 96 |
+| admitted **below the first delimiter**, then declined — what the check harvests | **0** | 37 |
+| admitted **anywhere in the file**, then declined — the upper bound | **46** | 96 |
 
-The scoped figure is the one `_landing_docs` acts on. The unconditional one is larger because a
-`SYNOPSIS` block is indented two spaces and legitimately is not a row; it sits above the delimiter
-on all 34 pages that have one, so it costs the check nothing. Reporting either number without its
+The scoped figure is the one `_landing_docs` acts on, and it is zero: every page now puts
+post-table prose at column 0. The unconditional figure is not, and never will be — a `SYNOPSIS`
+block is indented two spaces and legitimately is not a row, and it sits above the delimiter on all
+34 pages that carry one, so all 46 cost the check nothing.
+
+**That gap is the whole reason both numbers are written down.** Reporting either without its
 predicate is what made two sessions disagree for two rounds, each holding a correct measurement of
-a different thing — and the trap bites the other way too: measured unconditionally the corpus
-reports 96 against a harness that acts on 37, which reads as a broken check rather than as a
-different question.
+a different thing. It bites hardest now: a reader measuring unconditionally today gets **46** on a
+corpus the harness scores at **0**, and would report 46 silent drops that do not exist. Before the
+fix the same confusion ran the other way, 96 against 37.
+
+The figures the rule was written from are kept in the right-hand column rather than deleted,
+because the incident is the evidence. All 37 scoped drops were in `src/doc/xray.txt`, whose
+post-table prose was indented two spaces; `check_landing` asserted 32 rows over a page documenting
+69 and was green. The fix was that page's own un-indent, landed on `origin/main`.
 
 **The two causes are not separable by shape, so no count of each is offered here.** Inserting a
 second space after a line's first token turns either into a valid row — `Amber:` as a label with
@@ -272,13 +287,11 @@ author's intent distinguishes them. A first attempt to count them in `_doc_table
 message got the split backwards for that reason, and `scripts/check.py` now names both causes and
 prints the lines instead.
 
-**A page that answers 0 under BOTH predicates is clean without qualification**, which is the only
-reading that does not depend on which shape was picked. `3636e3a:src/doc/xray.txt` is that page.
-So a page SHOULD be written to the upper bound: keep every indented line below a delimiter a row,
-and the scoped and unconditional counts cannot disagree about it. All 37 are in
-`src/doc/xray.txt`; every other page puts post-table prose at column 0.
-`src/doc/editor.txt`'s `ctrl-shift-S` was the first instance found and now parses.
-`scripts/check.py`'s `DOC_ROW_FIXTURE` is a deliberate fixture of the defect and not a page.
+**A page that answers 0 under the scoped predicate is clean, and every page on this tree does.**
+A page MUST keep every line it indents two spaces below a delimiter a row, so the two counts
+cannot disagree about it. `src/doc/editor.txt`'s `ctrl-shift-S` was the first instance found and
+now parses. `scripts/check.py`'s `DOC_ROW_FIXTURE` is a deliberate fixture of the defect and not a
+page, which is why `--negative doc-row-dropped` still has a world to run in with the corpus clean.
 
 **A figure written into a predicate's own comment is a measurement with no re-measurement path,
 and it decays while the predicate goes on passing.** `_DOC_ROW_OPENER`'s comment read "111
