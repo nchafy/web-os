@@ -29,9 +29,12 @@ than an absent one.
 CAVEATS
 
 An operand is discarded without a word. `df /home` prints the same single row
-as `df`, because there is one volume and no path can select another. `ps`
-refuses an operand it cannot use and this program does not, and the asymmetry
-is real: `pwd` discards one too.
+as `df`, because this program calls `statfs` with no path and so always
+describes the root mount. The call does take one -- `statfs(path)` names the
+mount that owns it, which is where `debugfs`'s MOUNTS view gets a row per mount
+-- so the discarded operand is this program's omission and not the ABI's.
+`ps` refuses an operand it cannot use and this program does not, and the
+asymmetry is real: `pwd` discards one too.
 
 There is no `-i`. The record carries the inode counts and this row has no
 column for them.

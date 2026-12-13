@@ -1,0 +1,186 @@
+debugfs -- the filesystem's own structure: mounts, inodes, blobs, superblock, journal.
+
+Five views in one window, over `/proc/fsstat`, `/proc/mounts` and `lstat`. It
+holds no privilege of its own: every figure here comes from a file `cat` can
+read or a call `stat` already makes, which is the point of it being a program
+rather than a page.
+
+It answers one question -- how does this filesystem actually work -- by showing
+the four things a listing cannot. That a name and an inode are separate. That
+one inode can have two names. That a mount is a boundary, with its own inode
+space and its own figures. And that a journal is what makes a write survive.
+
+It changes nothing. ext2's debugfs(8) can write; this cannot, and has no route
+to. `/proc` is mounted read-only and every mutation on it is refused EROFS.
+
+
+SYNOPSIS
+
+  debugfs [-c MS] [-m MAX] [PATH]
+
+
+OPTIONS
+
+  PATH             the subtree the inode index is built from. `/` by
+                   default, which crosses every mount
+  -c MS            how long an idle window stays open
+  -m MAX           how many directory entries one walk may visit
+  --no-walk        a negative control: build the index from the walk's
+                   root entry alone
+  --assume-names   a negative control: report FOUND as the inode's link
+                   count instead of as the names the walk saw
+
+
+KEYS
+
+  1 2 3 4 5        the five views, in the order the tabs are drawn
+  n p              the next and previous view
+  click a tab      the same
+  arrows           move the cursor one row
+  u j              the same as the up and down arrows
+  page up/down     move the cursor a screenful
+  home end         the first and last row
+  wheel            scroll the list
+  click a row      put the cursor on it
+  r                read everything again, and walk again
+  q                close the window
+
+
+THE FIVE VIEWS
+
+Each view stands for a command of ext2's own interactive debugger, debugfs(8)
+(<https://man7.org/linux/man-pages/man8/debugfs.8.html>). The names are its;
+the subjects are this filesystem's.
+
+MOUNTS is `findmnt`'s subject and debugfs(8) has no command for it, because
+debugfs opens one device and this system has five filesystems. One row per
+mount: its device number, its type, where it is mounted, whether it is
+read-only, whether it has a journal, and its `statfs` figures.
+
+NAMES is `ncheck`, which turns inode numbers into the names that reach them.
+One row per inode and not per name -- which is the whole claim, because a table
+keyed by path can only show a hard link as two unrelated rows that happen to
+agree about a number.
+
+BLOBS is `blocks`, which prints where a file's bytes are. On this filesystem a
+file's bytes are an OPFS blob named `<inode>.<generation>` in one flat
+directory, and a write makes a new generation rather than editing the old one.
+So a row whose generation is above 1 is a file that has been rewritten, and the
+number is how many times.
+
+SUPER is `show_super_stats`. The superblock's generation, which slot it is in,
+how many of the three slots are usable, and the inode counts.
+
+JOURNAL is `logdump`. What the journal holds now, what the last mount found in
+it, and whether a tail was discarded.
+
+
+TWO TENSES, AND THE WHEN COLUMN IS NOT DECORATION
+
+Every fact in SUPER and JOURNAL is marked `now` or `at mount`.
+
+`now` is read off the live kernel at the moment you pressed `r`. `at mount` is
+what this boot found on disk, which cannot change while the kernel runs.
+
+The pair that matters is `inodes` beside `inodes the superblock counts`. They
+are two independent records of one fact, and fsck compares exactly those two to
+find a torn commit. On a healthy volume they differ by however many inodes have
+been created since the last snapshot. They are shown side by side rather than
+reconciled, because reconciling them would be the one thing that could hide a
+disagreement.
+
+A young volume has no `at mount` superblock figures at all, and that is
+correct: a volume being mounted for the first time found nothing on disk. The
+footer's `fsstat groups:` line is what says which halves the kernel published.
+
+
+WHAT AN EM DASH MEANS, AND WHAT A ZERO MEANS
+
+An em dash is a figure this window has no reading for. A zero is a reading.
+They are never written as each other, and there are three ways to get a dash:
+
+The kernel published no such key. `/proc/fsstat` omits a key it has no reading
+for rather than writing a zero, and the footer's group list says which halves
+of the file are there.
+
+The walk never reached that inode. A blob's NAMES cell is a dash when no name
+in the walked subtree reaches it. That is a fact about the walk and not about
+the inode -- an inode no path at all can reach is an orphan, which fsck reports
+and a bounded walk cannot tell from a short one.
+
+A call was refused. A mount whose `statfs` answered an errno shows dashes in
+its four figure columns, not zeroes.
+
+A generated filesystem reporting `0` blocks is the opposite case and is a
+reading: `/proc` and `/dev` compute their contents and have no blocks, so they
+declare none. That is what stops `df` making a claim about them.
+
+
+FOUND IS A LOWER BOUND AND LINKS IS NOT
+
+In NAMES, LINKS is the inode's own link count -- how many names the filesystem
+says reach it. FOUND is how many names this walk saw.
+
+When FOUND is below LINKS it is drawn with a `<`, because a bounded walk of a
+subtree can only ever report a lower bound. Walking a subtree that holds one of
+an inode's two names shows `<1` against `LINKS 2`, which is the honest answer;
+`1` would be a claim the walk cannot support. Walk `/` to see them all.
+
+`ln` is how you make the second name in the first place.
+
+`--assume-names` is that defect on purpose: it reports LINKS in the FOUND
+column, which reads as a complete answer over a subtree holding half the links.
+
+
+WHAT IT REFUSES TO SHOW
+
+There is no per-inode block list, only the blob a generation is in. This
+filesystem has no block allocator -- a file's bytes are one object in OPFS and
+the browser decides where they are -- so a block list would be invented.
+debugfs(8)'s `blocks` prints real block numbers; there are none here to print.
+
+There is no free space bar and no percentage. `df` has both, and a second
+renderer of one fact is how the two come to disagree.
+
+It does not say which device the volume is on. The volume lives in OPFS, or in RAM
+when the browser refuses a storage handle, and that is deliberately not
+published: a desktop on either is the same desktop and you are not asked to
+care which you got.
+
+There is no fsck problem text. Each one is a paragraph and the file these
+figures come from is one line per fact. SUPER shows how many problems the last
+mount reported and what they were about; the paragraphs are in the boot report.
+
+There is no write. Every view is a read.
+
+
+THE WALK IS A GESTURE AND NEVER A TIMER
+
+Nothing here refreshes on a clock. `top` samples once a second because a rate
+needs two readings; nothing in this window is a rate, and a walk costs one
+`lstat` per entry -- so a timer would spend thousands of syscalls a second on a
+window nobody is looking at. `r` is the gesture.
+
+The walk is bounded, by `-m` and a default. The title row names the bound every
+time, whether or not it bit, and says `bound reached` when it did: a line that
+only appeared on truncation would leave you unable to tell a complete index
+from one you had not noticed was short.
+
+The walk does not follow symlinks. A symlink is a NAME whose content is a path,
+so following it would list the target's names under the link's and the two
+would stop being distinguishable. Its row shows `name -> target` instead.
+
+The walk crosses MOUNTS, because the namespace does. `/proc` and `/usr` are
+different filesystems with their own inode numbers, so the DEV column is what
+keeps them apart -- and an inode number is only unique within its device.
+
+
+THE TEXT UNDERNEATH
+
+`cat /proc/fsstat` prints everything SUPER, JOURNAL and BLOBS draw, as
+`key: value` lines and one tab-separated table. It is a file, so `grep` works
+on it and this window is not the only way to read it. The window exists because
+joining the blob table to the names that reach a blob is work, not because the
+figures are unreachable.
+
+`cat /proc/mounts` prints what MOUNTS draws, minus the `statfs` figures.

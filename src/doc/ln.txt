@@ -1,0 +1,58 @@
+ln -- give an inode a second name, or make a symlink.
+
+A hard link is a directory entry that points at an inode which already has one.
+It copies no bytes and makes no new inode: afterwards the file has two names,
+both of them real, and neither is the original. A symlink is the other thing --
+a new inode whose content is a path -- and `-s` is how you ask for it.
+
+The default is the hard link, as POSIX has it
+(<https://man7.org/linux/man-pages/man1/ln.1.html>).
+
+
+SYNOPSIS
+
+  ln [-s] TARGET LINK_NAME
+  ln [-s] TARGET DEST_DIR
+
+
+OPTIONS
+
+  -s           make a symbolic link: a new inode whose content is
+               TARGET, stored as the string given and not resolved
+  --           end the options, so a name beginning with a dash is
+               a name
+
+
+NOTES
+
+When the second operand is a directory, the link is made inside it under
+TARGET's last component. That is `ln`'s rule and `mv`'s.
+
+`-s` does not check its target. A symlink to a path that does not exist yet is
+legal, and the refusal belongs to whoever follows it.
+
+Three refusals are reported as a sentence rather than an errno, because each is
+a reader meeting a rule and the number does not say which rule:
+
+A directory may not have a second name. The tree would stop being a tree, so
+`vfs.link` refuses it and says to use `-s`.
+
+A hard link cannot cross a mount boundary. A directory entry points at an inode
+number, and an inode number means nothing on another filesystem. `/usr` is a
+provider mount, so a hard link from it into a session tree is the case a reader
+meets first.
+
+An occupied name is not taken. See CAVEATS.
+
+
+CAVEATS
+
+There is no `-f`. POSIX's `-f` unlinks the occupant first, which is a delete the
+reader did not ask for; this refuses the name instead and leaves both files
+alone.
+
+A hard link to a symlink links the symlink's inode, not what it points at.
+`vfs.link` takes the inode it is handed.
+
+Both names are equal and there is no way to tell which came first. `debugfs`'s
+NAMES view is where the pair is visible: one inode, one row, both names on it.

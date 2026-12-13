@@ -940,8 +940,25 @@ export function dataobjOpen(where, winFd = 0) {
   return { fd: r, offer: r1of() };
 }
 
-export function statfs() {
-  const n = syscall(SYS_statfs);
+/**
+ * statfs(path). An absent path is the root mount and a path names the mount that owns it, which is
+ * what `HANDLERS.statfs` has always implemented (docs/ABI.md) and what this stub could not reach:
+ * it passed no path, so every mount but the root was unaskable from userland and `df` could only
+ * ever describe `/`. The path is OPTIONAL and not a second entry point, because the kernel's own
+ * discriminator is the request's byte length and a second function would be two names for one call.
+ *
+ * No capability is added. The kernel resolves the path through `atPath` and refuses it exactly as
+ * `stat` would, so what this reaches is a mount the caller can already name.
+ *
+ * An empty string is the root, deliberately: the kernel tests `LEN_I32 > 0`, so a zero-length path
+ * is indistinguishable from an absent one on the wire and inventing a refusal here would be this
+ * side disagreeing with that side about what was asked.
+ */
+export function statfs(path) {
+  const req = path === undefined || path === "" ? null : pathBytes(path);
+  const n = req
+    ? syscall(SYS_statfs, 0, 0, 0, 0, 0, 0, 0, 0, req, 0, req.length)
+    : syscall(SYS_statfs);
   if (n < 0) return n;
   if (n !== STATFS_BYTES) return -EIO;
   const bytes = new Uint8Array(u8.subarray(DATA_OFF, DATA_OFF + STATFS_BYTES));

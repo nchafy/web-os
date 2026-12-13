@@ -60,6 +60,10 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "bin/rm", path: "src/bin/rm.mjs" }),
   Object.freeze({ name: "bin/cp", path: "src/bin/cp.mjs" }),
   Object.freeze({ name: "bin/mv", path: "src/bin/mv.mjs" }),
+  /* A second name for an inode. `SYS_link` has been in the ABI since M2 and no program called it,
+   * so every inode in a session tree had exactly one name and the separation of name from inode was
+   * unreachable from a prompt. `bin/debugfs`' NAMES view is the table that shows the pair. */
+  Object.freeze({ name: "bin/ln", path: "src/bin/ln.mjs" }),
   Object.freeze({ name: "bin/touch", path: "src/bin/touch.mjs" }),
   Object.freeze({ name: "bin/oldhome", path: "src/bin/oldhome.mjs" }),
   Object.freeze({ name: "bin/pkg", path: "src/bin/pkg.mjs" }),
@@ -82,6 +86,11 @@ export const USR_ENTRIES = Object.freeze([
    * each process costs, and the one figure both could claim is kernel service time, which this
    * program does not draw. See `src/doc/syscount.txt` §LATENCY. */
   Object.freeze({ name: "bin/syscount", path: "src/bin/syscount.mjs" }),
+  /* The filesystem's own structure, read from inside: which inode a name reaches, which names reach
+   * one inode, which blob holds its bytes, what the superblock said at mount and what the journal
+   * did with its tail. Named for ext2's `debugfs(8)`. Another userland client of `/proc` with no
+   * privilege — the state it draws is published by `/proc/fsstat`, which `cat` can read too. */
+  Object.freeze({ name: "bin/debugfs", path: "src/bin/debugfs.mjs" }),
   Object.freeze({ name: "bin/yes", path: "src/bin/yes.mjs" }),
   Object.freeze({ name: "bin/term", path: "src/bin/term.mjs" }),
   Object.freeze({ name: "bin/winopen", path: "src/bin/winopen.mjs" }),
@@ -203,6 +212,8 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "doc/grep.txt", path: "src/doc/grep.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/head.txt", path: "src/doc/head.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/kill.txt", path: "src/doc/kill.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/debugfs.txt", path: "src/doc/debugfs.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/ln.txt", path: "src/doc/ln.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/ls.txt", path: "src/doc/ls.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/mkdir.txt", path: "src/doc/mkdir.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/mv.txt", path: "src/doc/mv.txt", mode: DATA_MODE }),
