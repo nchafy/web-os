@@ -4089,8 +4089,17 @@ and
     mechanism.** `wrong-byte-count` is reachable only on the 206 path, and the deployed origin
     sends no 206 at all: measured 2026-12-12 with a Chrome user agent against three paths,
     including the probe's own `entries[0]`, every answer was `HTTP/2 200` carrying the whole
-    object, with no `Content-Range`, no `Accept-Ranges` and no `Cache-Control`. So the response
-    was synthesised between the origin and this code, inside the reader's browser profile.
+    object, with no `Content-Range` and no `Accept-Ranges`. So the response was synthesised
+    between the origin and this code, inside the reader's browser profile.
+    **A header read off an edge-cached response is not the origin's policy, and this entry got
+    that wrong once before it was corrected.** The same measurement first reported no
+    `Cache-Control` at all on assets, and a paragraph was written here blaming a browser's
+    heuristic caching for being able to hold a poisoned entry. Those responses all carried
+    `cf-cache-status: HIT` and came from a PREVIOUS deploy; once a deploy purged the edge, the
+    origin's own answer on the same paths is `public, max-age=0, must-revalidate`. `must-revalidate`
+    with `max-age=0` means a browser may store but MUST revalidate, so heuristic freshness never
+    applied and that explanation was never available. Read a header for a policy only from a
+    response the edge did not serve from store.
     **Two candidates have been ruled out, and that is the useful part of this record.** An
     extension was the leading hypothesis and is WRONG: the reader reproduced the same refusal in
     normal Chrome with extensions disabled. The HTTP cache was measured not to reproduce it either
@@ -4124,14 +4133,15 @@ and
     filled by the PREVIOUS build and this build served on one origin
     (`bench/shell-landing/warm-cache.py --legacy-ref`). Both booted clean. The cache is a
     candidate the code must survive, not the established cause.
-    **The deployed origin and the local server disagree about caching, and only one side can
-    reach the defect.** `scripts/serve.py` sends `Cache-Control: no-store` by default; the deployed
-    origin sends no `Cache-Control` at all on assets, so a browser caches them heuristically in
-    production and never locally. Constraint 341 makes `_headers` derive its ISOLATION headers from
-    `serve.py` precisely so the two origins cannot disagree about isolation; they were never made
-    to agree about caching, and this is what that costs. Giving assets an explicit policy would
-    remove the mechanism rather than survive it, at the price of repeat-visit speed, and it is not
-    taken here: the owner's call, recorded as open.
+    **The deployed origin and the local server still disagree about caching, in three
+    directions rather than two.** `scripts/serve.py` sends `no-store` by default, `--cacheable`
+    sends nothing at all, and the deployed origin sends `public, max-age=0, must-revalidate` —
+    which `--cacheable` was built to imitate and does not. `_headers` names no `Cache-Control` for
+    assets, so that value is the host's default and not this repository's choice: it is invisible
+    in a diff, which is the same objection constraint 341 raises about isolation. Making
+    `--cacheable` send the measured value, and `_headers` state it so it is reviewable, is the
+    honest close; it is not taken here, and the rig's own guard is why it can wait — it refuses an
+    origin that stores nothing, so the one world it must not report on silently is already shut.
     **And the whole suite runs with the HTTP cache off**, which is why no registered check could
     have found any of this: `scripts/cdp.py`'s `clear_cache` issues `Network.setCacheDisabled`, and
     `cdp.Browser`'s profile is a `mkdtemp` removed on exit, so a disk cache could never survive
