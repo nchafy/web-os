@@ -603,9 +603,54 @@ export function makeRenderer(wad, level) {
     // The solid-wall ranges, Doom's `cliprange_t` list: x spans the view is finished with.
     solid: [],
     planes: [],
-    sprites: [],
+    drawsegs: [],
+    vissprites: [],
+    seenSector: new Set(),
+    spriteDefs: readSpriteDefs(wad),
+    patchOf: makePatchCache(wad),
+    // `P_SetThingPosition` at load: a thing belongs to the sector it stands in, so the BSP walk can
+    // add a sector's things when it reaches one. Descending per thing per FRAME would be 2,920
+    // descents a frame on E1M1.
+    thingsBySector: placeThings(level),
+    /**
+     * Which pixels this frame were written, as a mask beside the frame.
+     *
+     * NOT a sentinel value in the frame itself, which is what this was first: palette index 0 is a
+     * legitimate Doom colour, so counting zeros measures darkness (14,404 against a true 5,239),
+     * and index 255 is no better because `COLORMAP` maps legitimately ONTO it -- ten pixels on E4M3
+     * were correctly drawn plane, read back as holes, and sent a search through the plane code for
+     * a defect that was in the reading. A palette-indexed frame has no spare value, so the only
+     * honest answer is a second array.
+     */
+    coverage: new Uint8Array(W * H),
     stats: null,
   };
+}
+
+/** The patch behind a sprite lump, decoded once. */
+function makePatchCache(wad) {
+  const cache = new Map();
+  return (lumpIndex) => {
+    if (cache.has(lumpIndex)) return cache.get(lumpIndex);
+    let p = null;
+    try { p = readPatch(lumpBytes(wad, lumpIndex)); } catch { p = null; }
+    cache.set(lumpIndex, p);
+    return p;
+  };
+}
+
+/** Things grouped by the sector they stand in, markers dropped. One BSP descent each, at load. */
+function placeThings(level) {
+  const by = new Map();
+  for (const th of level.things) {
+    if (THING_MARKERS.has(th.type)) continue;
+    const s = sectorAt(level, th.x, th.y);
+    if (s < 0) continue;
+    let list = by.get(s);
+    if (!list) { list = []; by.set(s, list); }
+    list.push(th);
+  }
+  return by;
 }
 
 /**
@@ -669,18 +714,20 @@ export function renderFrame(r, view) {
     // plane whose columns in this range are free. Counted rather than asserted because a
     // clobber is SILENT -- the frame stays plausible and a region of it simply vanishes.
     planeSpanClobbers: 0,
+    sprites: 0, spritePixels: 0,
+    missingFlats: 0, missingFlatNames: [],
   };
   r.stats = stats;
-  // `r.clearTo` exists so a coverage reading can tell NEVER WRITTEN from WRITTEN BLACK. Palette
-  // index 0 is a legitimate colour in Doom -- an unlit far wall is index 0 -- so a test counting
-  // zeros measures darkness and calls it a hole. Measured: 14,404 zeros in a frame whose real
-  // unpainted count was a quarter of that. Default 0, which is what a drawn frame wants.
-  r.frame.fill(r.clearTo | 0);
+  r.frame.fill(0);
+  r.coverage.fill(0);
   r.ceilClip.fill(-1);
   r.floorClip.fill(H);
   // Doom's two sentinels, so the merge loop never needs a bounds test.
   r.solid = [{ first: -0x7FFFFFFF, last: -1 }, { first: W, last: 0x7FFFFFFF }];
   r.planes = [];
+  r.drawsegs = [];
+  r.vissprites = [];
+  r.seenSector = new Set();
 
   /** `R_FindPlane`: the first visplane with this key, or a fresh one. First match and not best
    *  match, which is Doom's own behaviour -- `R_CheckPlane` is what resolves the overlap. */
@@ -739,6 +786,7 @@ export function renderFrame(r, view) {
       const sv = ((v | 0) % tex.h + tex.h) % tex.h;
       if (tex.opaque[colBase + sv]) {
         r.frame[y * W + x] = r.cmap.table[cmBase + tex.pixels[colBase + sv]];
+        r.coverage[y * W + x] = 1;
         stats.wallPixels += 1;
       }
       v += texVStep;
@@ -786,6 +834,21 @@ export function renderFrame(r, view) {
     const backSec = backSide ? level.sectors[backSide.sector] : null;
 
     const twoSided = (line.flags & ML_TWOSIDED) !== 0 && backSec;
+    /**
+     * `R_StoreWallRange`'s sky hack: `if both ceilings are sky, worldtop = worldhigh`. The front
+     * ceiling is treated as sitting at the BACK ceiling's height, so there is no upper-texture
+     * region at all and the sky plane reaches down to the opening.
+     *
+     * Skipping the upper because the FRONT is sky, without moving the ceiling with it, leaves that
+     * region painted by nothing: 10,963 unwritten pixels on E1M3 looking east, every one of them in
+     * a column a sky plane claimed. The two halves are one decision and splitting them is the bug.
+     *
+     * Both and not either: a sky ceiling over a solid back ceiling has real geometry between them,
+     * and that upper texture is drawn.
+     */
+    const skyBoth = twoSided
+      && frontSec.ceilPic === SKY_FLAT && backSec.ceilPic === SKY_FLAT;
+    const effCeil = skyBoth ? backSec.ceil : frontSec.ceil;
     // A two-sided line whose sectors close off the view is SOLID for occlusion: a shut door
     // terminates the columns behind it. This is what `R_ClipSolidWallSegment` is told.
     const closed = twoSided
@@ -812,6 +875,16 @@ export function renderFrame(r, view) {
         ? checkPlane(planeFor(frontSec.ceil, frontSec.ceilPic, frontSec.light), a, b) : null;
       const floorPlane = frontSec.floor < view.z
         ? checkPlane(planeFor(frontSec.floor, frontSec.floorPic, frontSec.light), a, b) : null;
+      // A drawseg: the columns this seg occupied, the depth at each end, and the OPENING it left.
+      // Sprites are drawn after every wall, so this is the only record of what is in front of what
+      // -- without it a monster behind a wall is drawn over it, which is what a renderer with no
+      // z-buffer looks like when the clip list is the only occlusion.
+      const ds = {
+        x1: a, x2: b, invA, invB, sx1, span,
+        top: new Int16Array(b - a + 1), bottom: new Int16Array(b - a + 1),
+      };
+      r.drawsegs.push(ds);
+
       for (let x = a; x <= b; x += 1) {
         // Perspective-correct interpolation along the wall: 1/z is linear in screen x, and so is
         // u/z. Interpolating u directly is the classic wrong thing and bends every texture.
@@ -821,7 +894,7 @@ export function renderFrame(r, view) {
         const u = ((wallU0 * invA) + ((wallU1 * invB) - (wallU0 * invA)) * t) * z;
         const scale = FOCAL / z;
 
-        const cTop = Math.round(HALF_H - (frontSec.ceil - view.z) * scale);
+        const cTop = Math.round(HALF_H - (effCeil - view.z) * scale);
         const cBot = Math.round(HALF_H - (frontSec.floor - view.z) * scale);
         let yTop = Math.max(cTop, r.ceilClip[x] + 1);
         let yBot = Math.min(cBot, r.floorClip[x] - 1);
@@ -861,7 +934,7 @@ export function renderFrame(r, view) {
           // A window: an upper step, a lower step, and the gap left open for what is behind.
           const bTopY = Math.round(HALF_H - (backSec.ceil - view.z) * scale);
           const bBotY = Math.round(HALF_H - (backSec.floor - view.z) * scale);
-          if (backSec.ceil < frontSec.ceil && frontSec.ceilPic !== SKY_FLAT) {
+          if (backSec.ceil < effCeil) {
             const y0 = yTop, y1 = Math.min(bTopY - 1, yBot);
             const vStep = 1 / scale;
             const pegTop = (line.flags & ML_DONTPEGTOP) ? frontSec.ceil : backSec.ceil;
@@ -885,6 +958,9 @@ export function renderFrame(r, view) {
             Math.floor(u), side.yOff, 1 / scale, row);
           stats.columns += 1;
         }
+        // After the clips, so it is the opening this seg LEAVES and not the one it found.
+        ds.top[x - a] = r.ceilClip[x];
+        ds.bottom[x - a] = r.floorClip[x];
       }
     };
 
@@ -921,6 +997,51 @@ export function renderFrame(r, view) {
     }
   };
 
+  // ---- vissprites ----------------------------------------------------------------------------
+  // `R_ProjectSprite`: a thing becomes a billboard with a screen range, a depth and a chosen
+  // rotation. Nothing is drawn here -- a sprite cannot be drawn until every wall is known.
+  const addSprites = (secIndex) => {
+    const list = r.thingsBySector.get(secIndex);
+    if (!list) return;
+    const sec = level.sectors[secIndex];
+    for (const th of list) {
+      const info = THING_SPRITES[th.type];
+      if (!info) continue;
+      const dx = th.x - view.x, dy = th.y - view.y;
+      const tz = dx * cosA + dy * sinA;
+      if (tz < 4) continue;
+      const tx = dx * sinA - dy * cosA;
+      if (Math.abs(tx) > 2 * tz) continue;              // outside a 90-degree field, roughly
+
+      const d = r.spriteDefs.get(info.s);
+      const fr = d && d.frames[info.f.charCodeAt(0) - 65];
+      if (!fr) continue;
+      const rot = fr.rotated
+        ? spriteRotation(th.angle * Math.PI / 180, Math.atan2(dy, dx)) : 0;
+      const lump = fr.lump[rot];
+      if (lump < 0) continue;
+      const patch = r.patchOf(lump);
+      if (!patch) continue;
+
+      const scale = FOCAL / tz;
+      const cx = HALF_W + tx * scale;
+      const x1 = Math.round(cx - patch.leftOffset * scale);
+      const x2 = Math.round(x1 + patch.w * scale) - 1;
+      if (x2 < 0 || x1 > W - 1 || x2 < x1) continue;
+      // A thing stands on its floor unless `MF_SPAWNCEILING` hangs it from the ceiling, and the
+      // patch's `topOffset` is where its own origin sits relative to the art.
+      const base = info.ceiling ? sec.ceil - info.h : sec.floor;
+      const gzt = base + patch.topOffset;
+      const yTop = HALF_H - (gzt - view.z) * scale;
+      r.vissprites.push({
+        x1, x2, z: tz, scale, patch, mirror: fr.mirror[rot], yTop,
+        light: info.mon || info.pickup ? sec.light : sec.light,
+        // A pickup is drawn at full brightness in Doom; everything else takes its sector's light.
+        full: Boolean(info.pickup),
+      });
+    }
+  };
+
   // ---- the BSP walk --------------------------------------------------------------------------
   const bboxVisible = (bb) => {
     // Cheap and conservative: if the view point is inside the box it is visible; otherwise
@@ -953,6 +1074,9 @@ export function renderFrame(r, view) {
     if (!sub) return;
     stats.subsectors += 1;
     const secIndex = level.subSector[subIndex];
+    // `R_AddSprites`, once per sector per frame: Doom's `validcount` guard. A sector reached
+    // through several subsectors would otherwise project every thing in it several times.
+    if (!r.seenSector.has(secIndex)) { r.seenSector.add(secIndex); addSprites(secIndex); }
     for (let k = 0; k < sub.count; k += 1) {
       stats.segs += 1;
       addSeg(sub.first + k, secIndex);
@@ -978,7 +1102,14 @@ export function renderFrame(r, view) {
     stats.planes += 1;
     const sky = p.pic === SKY_FLAT;
     const flat = sky ? null : r.flatOf(p.pic);
-    if (!flat && !sky) continue;
+    if (!flat && !sky) {
+      // Counted, not swallowed. A plane whose flat does not resolve leaves its whole span unpainted
+      // and raises nothing, so the only symptom is a hole -- and a hole is what a reader will blame
+      // on the renderer. 10 pixels on E4M3 were a `TLITE6_5` the flat cache could not find.
+      stats.missingFlats += 1;
+      if (stats.missingFlatNames.indexOf(p.pic) < 0) stats.missingFlatNames.push(p.pic);
+      continue;
+    }
     // `view.z - height`, not the other way round. A plane is in front of the eye when the sign of
     // its height difference matches the sign of `y - HALF_H`: a floor is below and drawn below the
     // horizon, a ceiling above and above it. Written the natural way round, z came out NEGATIVE
@@ -1000,6 +1131,7 @@ export function renderFrame(r, view) {
             const uu = ((u % skyTex.w) + skyTex.w) % skyTex.w;
             const v = Math.min(skyTex.h - 1, Math.max(0, y));
             r.frame[y * W + x] = skyTex.pixels[uu * skyTex.h + v];
+            r.coverage[y * W + x] = 1;
           }
           stats.planePixels += 1;
           continue;
@@ -1014,10 +1146,63 @@ export function renderFrame(r, view) {
         const fy = ((Math.floor(wy) % FLAT_SIDE) + FLAT_SIDE) % FLAT_SIDE;
         const row = planeLightRow(p.light, z);
         r.frame[y * W + x] = r.cmap.table[row * PAL_COLORS + flat[fy * FLAT_SIDE + fx]];
+        r.coverage[y * W + x] = 1;
         stats.planePixels += 1;
       }
     }
   }
+  // ---- the sprites ---------------------------------------------------------------------------
+  // Back to front, because a billboard has no depth of its own to test against another billboard.
+  r.vissprites.sort((p, q) => q.z - p.z);
+  for (const vis of r.vissprites) {
+    stats.sprites += 1;
+    const a = Math.max(vis.x1, 0), b = Math.min(vis.x2, W - 1);
+    if (a > b) continue;
+    // The opening this sprite may be drawn in, column by column: start fully open, then let every
+    // drawseg NEARER than the sprite close it. A solid seg recorded top = H and bottom = -1, so it
+    // closes the column completely with no separate case.
+    const clipTop = new Int16Array(b - a + 1).fill(-1);
+    const clipBot = new Int16Array(b - a + 1).fill(H);
+    for (const ds of r.drawsegs) {
+      if (ds.x1 > b || ds.x2 < a) continue;
+      const lo = Math.max(ds.x1, a), hi = Math.min(ds.x2, b);
+      for (let x = lo; x <= hi; x += 1) {
+        const tt = ds.span === 0 ? 0 : (x - ds.sx1) / ds.span;
+        const dz = 1 / (ds.invA + (ds.invB - ds.invA) * tt);
+        if (dz >= vis.z) continue;                       // the wall is further: it cannot occlude
+        const k = x - a;
+        if (ds.top[x - ds.x1] > clipTop[k]) clipTop[k] = ds.top[x - ds.x1];
+        if (ds.bottom[x - ds.x1] < clipBot[k]) clipBot[k] = ds.bottom[x - ds.x1];
+      }
+    }
+    const row = vis.full ? 0 : wallLightRow(vis.light, vis.z);
+    const cmBase = row * PAL_COLORS;
+    const vStep = 1 / vis.scale;
+    const tex = vis.patch;
+    for (let x = a; x <= b; x += 1) {
+      const k = x - a;
+      const y0 = Math.max(Math.ceil(vis.yTop), clipTop[k] + 1, 0);
+      const y1 = Math.min(Math.floor(vis.yTop + tex.h * vis.scale), clipBot[k] - 1, H - 1);
+      if (y0 > y1) continue;
+      let u = Math.floor((x - vis.x1) * vStep);
+      if (vis.mirror) u = tex.w - 1 - u;
+      if (u < 0 || u >= tex.w) continue;
+      const colBase = u * tex.h;
+      let v = (y0 - vis.yTop) * vStep;
+      for (let y = y0; y <= y1; y += 1) {
+        const sv = v | 0;
+        // Masked: a sprite column is mostly transparent, and `opaque` is what says which rows are
+        // art. Index 0 is a real colour, so a zero test here would punch holes in every sprite.
+        if (sv >= 0 && sv < tex.h && tex.opaque[colBase + sv]) {
+          r.frame[y * W + x] = r.cmap.table[cmBase + tex.pixels[colBase + sv]];
+          r.coverage[y * W + x] = 1;
+          stats.spritePixels += 1;
+        }
+        v += vStep;
+      }
+    }
+  }
+
   return stats;
 }
 
@@ -1034,3 +1219,159 @@ export function frameToRgba(r, pal, out) {
   }
   return out;
 }
+
+/* ---- §5 sprites ------------------------------------------------------------------------------
+ *
+ * A sprite is a billboard, and Doom captures each actor from up to eight angles so a monster shows
+ * its back when it walks away. The lump name carries the whole frame table: `TROOA1` is sprite
+ * `TROO`, frame `A`, rotation 1, and `TROOA2A8` is one lump serving rotation 2 and rotation 8
+ * MIRRORED -- which is why a frame table cannot be built by listing names and must be parsed.
+ */
+
+/** `R_InitSpriteDefs`: the sprite lumps between `S_START` and `S_END`, as a frame table. */
+export function readSpriteDefs(wad) {
+  const defs = new Map();
+  for (const { name, index } of namesBetween(wad, "S_START", "S_END")) {
+    if (name.length !== 6 && name.length !== 8) continue;
+    const sprite = name.slice(0, 4);
+    let d = defs.get(sprite);
+    if (!d) { d = { frames: [] }; defs.set(sprite, d); }
+    const add = (frameChar, rotChar, mirror) => {
+      const f = frameChar.charCodeAt(0) - 65;
+      const rot = rotChar.charCodeAt(0) - 48;
+      if (f < 0 || f > 28 || rot < 0 || rot > 8) return;
+      let fr = d.frames[f];
+      if (!fr) { fr = { rotated: rot !== 0, lump: new Array(8).fill(-1), mirror: new Array(8).fill(false) }; d.frames[f] = fr; }
+      if (rot === 0) { fr.rotated = false; for (let i = 0; i < 8; i += 1) { fr.lump[i] = index; fr.mirror[i] = mirror; } }
+      else { fr.rotated = true; fr.lump[rot - 1] = index; fr.mirror[rot - 1] = mirror; }
+    };
+    add(name[4], name[5], false);
+    if (name.length === 8) add(name[6], name[7], true);
+  }
+  return defs;
+}
+
+/**
+ * Which of the eight captures to draw, given where the thing is looking and where it is seen from.
+ * Doom's `R_ProjectSprite`: `(viewangle - thing->angle + (ANG45/2)*9) >> 29`, which is the relative
+ * angle rounded into eight 45-degree buckets with a half-bucket of bias so a bucket straddles the
+ * facing direction rather than starting at it. Written here in turns rather than BAM.
+ */
+export function spriteRotation(thingAngleRad, viewToThingRad) {
+  const rel = viewToThingRad - thingAngleRad + Math.PI / 8 + Math.PI;
+  const turns = rel / (Math.PI * 2);
+  return ((Math.floor(turns * 8) % 8) + 8) % 8;
+}
+
+/**
+ * `mobjinfo`'s doomednum -> sprite, as data. `frame` is the spawn state's frame; `ceiling` hangs
+ * the thing from its sector's ceiling instead of standing it on the floor.
+ *
+ * Every name here is asserted against the WAD's own sprite run by `bench/m37-doom/assets.mjs`,
+ * because a misremembered four-letter name draws NOTHING and raises nothing -- the thing is simply
+ * absent from the level, which looks like a level that has no monsters in it.
+ */
+export const THING_SPRITES = Object.freeze({
+  // Monsters. `radius`/`height` are the collision box the game logic will want.
+  3004: { s: "POSS", f: "A", r: 20, h: 56, hp: 20, mon: true },
+  9:    { s: "SPOS", f: "A", r: 20, h: 56, hp: 30, mon: true },
+  3001: { s: "TROO", f: "A", r: 20, h: 56, hp: 60, mon: true },
+  3002: { s: "SARG", f: "A", r: 30, h: 56, hp: 150, mon: true },
+  58:   { s: "SARG", f: "A", r: 30, h: 56, hp: 150, mon: true, shadow: true },
+  3005: { s: "HEAD", f: "A", r: 31, h: 56, hp: 400, mon: true, float: true },
+  3003: { s: "BOSS", f: "A", r: 24, h: 64, hp: 1000, mon: true },
+  3006: { s: "SKUL", f: "A", r: 16, h: 56, hp: 100, mon: true, float: true },
+  7:    { s: "SPID", f: "A", r: 128, h: 100, hp: 3000, mon: true },
+  16:   { s: "CYBR", f: "A", r: 40, h: 110, hp: 4000, mon: true },
+  // Keys.
+  5:  { s: "BKEY", f: "A", r: 20, h: 16, pickup: true },
+  6:  { s: "YKEY", f: "A", r: 20, h: 16, pickup: true },
+  13: { s: "RKEY", f: "A", r: 20, h: 16, pickup: true },
+  38: { s: "RSKU", f: "A", r: 20, h: 16, pickup: true },
+  39: { s: "YSKU", f: "A", r: 20, h: 16, pickup: true },
+  40: { s: "BSKU", f: "A", r: 20, h: 16, pickup: true },
+  // Weapons and ammunition.
+  2001: { s: "SHOT", f: "A", r: 20, h: 16, pickup: true },
+  2002: { s: "MGUN", f: "A", r: 20, h: 16, pickup: true },
+  2003: { s: "LAUN", f: "A", r: 20, h: 16, pickup: true },
+  2004: { s: "PLAS", f: "A", r: 20, h: 16, pickup: true },
+  2005: { s: "CSAW", f: "A", r: 20, h: 16, pickup: true },
+  2006: { s: "BFUG", f: "A", r: 20, h: 16, pickup: true },
+  2007: { s: "CLIP", f: "A", r: 20, h: 16, pickup: true },
+  2008: { s: "SHEL", f: "A", r: 20, h: 16, pickup: true },
+  2010: { s: "ROCK", f: "A", r: 20, h: 16, pickup: true },
+  2046: { s: "BROK", f: "A", r: 20, h: 16, pickup: true },
+  2047: { s: "CELL", f: "A", r: 20, h: 16, pickup: true },
+  2048: { s: "AMMO", f: "A", r: 20, h: 16, pickup: true },
+  2049: { s: "SBOX", f: "A", r: 20, h: 16, pickup: true },
+  17:   { s: "CELP", f: "A", r: 20, h: 16, pickup: true },
+  8:    { s: "BPAK", f: "A", r: 20, h: 16, pickup: true },
+  // Health, armour and the powerups.
+  2011: { s: "STIM", f: "A", r: 20, h: 16, pickup: true },
+  2012: { s: "MEDI", f: "A", r: 20, h: 16, pickup: true },
+  2013: { s: "SOUL", f: "A", r: 20, h: 16, pickup: true },
+  2014: { s: "BON1", f: "A", r: 20, h: 16, pickup: true },
+  2015: { s: "BON2", f: "A", r: 20, h: 16, pickup: true },
+  2018: { s: "ARM1", f: "A", r: 20, h: 16, pickup: true },
+  2019: { s: "ARM2", f: "A", r: 20, h: 16, pickup: true },
+  2022: { s: "PINV", f: "A", r: 20, h: 16, pickup: true },
+  2023: { s: "PSTR", f: "A", r: 20, h: 16, pickup: true },
+  2024: { s: "PINS", f: "A", r: 20, h: 16, pickup: true },
+  2025: { s: "SUIT", f: "A", r: 20, h: 16, pickup: true },
+  2026: { s: "PMAP", f: "A", r: 20, h: 16, pickup: true },
+  2045: { s: "PVIS", f: "A", r: 20, h: 16, pickup: true },
+  // The barrel, which is the one decoration the game logic can destroy.
+  2035: { s: "BAR1", f: "A", r: 10, h: 42, hp: 20, solid: true },
+  // Lights and columns. `solid` is `MF_SOLID`: it blocks a walk.
+  2028: { s: "COLU", f: "A", r: 16, h: 48, solid: true },
+  30: { s: "COL1", f: "A", r: 16, h: 48, solid: true },
+  31: { s: "COL2", f: "A", r: 16, h: 48, solid: true },
+  32: { s: "COL3", f: "A", r: 16, h: 48, solid: true },
+  33: { s: "COL4", f: "A", r: 16, h: 48, solid: true },
+  36: { s: "COL5", f: "A", r: 16, h: 48, solid: true },
+  37: { s: "COL6", f: "A", r: 16, h: 48, solid: true },
+  34: { s: "CAND", f: "A", r: 20, h: 16 },
+  35: { s: "CBRA", f: "A", r: 16, h: 48, solid: true },
+  41: { s: "CEYE", f: "A", r: 16, h: 48, solid: true },
+  42: { s: "FSKU", f: "A", r: 16, h: 48, solid: true },
+  43: { s: "TRE1", f: "A", r: 16, h: 48, solid: true },
+  44: { s: "TBLU", f: "A", r: 16, h: 48, solid: true },
+  45: { s: "TGRN", f: "A", r: 16, h: 48, solid: true },
+  46: { s: "TRED", f: "A", r: 16, h: 48, solid: true },
+  47: { s: "SMIT", f: "A", r: 16, h: 48, solid: true },
+  48: { s: "ELEC", f: "A", r: 16, h: 48, solid: true },
+  54: { s: "TRE2", f: "A", r: 32, h: 108, solid: true },
+  55: { s: "SMBT", f: "A", r: 16, h: 48, solid: true },
+  56: { s: "SMGT", f: "A", r: 16, h: 48, solid: true },
+  57: { s: "SMRT", f: "A", r: 16, h: 48, solid: true },
+  // Gore hanging from a ceiling. The blocking and non-blocking copies share art.
+  49: { s: "GOR1", f: "A", r: 16, h: 68, solid: true, ceiling: true },
+  50: { s: "GOR2", f: "A", r: 16, h: 84, solid: true, ceiling: true },
+  51: { s: "GOR3", f: "A", r: 16, h: 84, solid: true, ceiling: true },
+  52: { s: "GOR4", f: "A", r: 16, h: 68, solid: true, ceiling: true },
+  53: { s: "GOR5", f: "A", r: 16, h: 52, solid: true, ceiling: true },
+  59: { s: "GOR2", f: "A", r: 16, h: 84, ceiling: true },
+  60: { s: "GOR4", f: "A", r: 16, h: 68, ceiling: true },
+  61: { s: "GOR3", f: "A", r: 16, h: 52, ceiling: true },
+  62: { s: "GOR5", f: "A", r: 16, h: 52, ceiling: true },
+  63: { s: "GOR1", f: "A", r: 16, h: 68, ceiling: true },
+  // Corpses: the last frame of a death sequence, left on the floor.
+  15: { s: "PLAY", f: "N", r: 16, h: 16 },
+  18: { s: "POSS", f: "L", r: 16, h: 16 },
+  19: { s: "SPOS", f: "L", r: 16, h: 16 },
+  20: { s: "TROO", f: "M", r: 16, h: 16 },
+  21: { s: "SARG", f: "N", r: 16, h: 16 },
+  22: { s: "HEAD", f: "L", r: 16, h: 16 },
+  10: { s: "PLAY", f: "W", r: 16, h: 16 },
+  12: { s: "PLAY", f: "W", r: 16, h: 16 },
+  // Impaled and piled remains.
+  24: { s: "POL5", f: "A", r: 16, h: 16 },
+  25: { s: "POL1", f: "A", r: 16, h: 64, solid: true },
+  26: { s: "POL6", f: "A", r: 16, h: 64, solid: true },
+  27: { s: "POL4", f: "A", r: 16, h: 64, solid: true },
+  28: { s: "POL2", f: "A", r: 16, h: 64, solid: true },
+  29: { s: "POL3", f: "A", r: 16, h: 64, solid: true },
+});
+
+/** The doomednums that are not things in the world: starts and teleport destinations. */
+export const THING_MARKERS = Object.freeze(new Set([1, 2, 3, 4, 11, 14]));

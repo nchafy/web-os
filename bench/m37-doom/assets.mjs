@@ -28,6 +28,7 @@ import {
   parseWad, lumpByName, lumpBytes, namesBetween,
   readPlaypal, readColormap, readPatch, readPnames, readTextureDirectory, readFlat,
   readLevel, pointOnSide, subsectorAt, sectorAt, SUBSECTOR_BIT, PAL_COLORS, FLAT_SIDE,
+  readSpriteDefs, THING_SPRITES, THING_MARKERS, makeRenderer, renderFrame,
 } from "../../src/bin/doomwad.probe.mjs";
 
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "..");
@@ -256,16 +257,16 @@ ok("every wall texture E1M1 names is in the texture directory",
 /* ---- the renderer ---------------------------------------------------------------------------- */
 
 // Readings taken from ONE module instance, keyed by the clause that consumes each, so a control's
-// declared subset is written in the clauses' own words. `clearTo` is a sentinel no drawer writes:
-// palette index 0 is a legitimate colour in Doom -- an unlit far wall IS index 0 -- so counting
-// zeros measures darkness and calls it a hole. Measured: 14,404 zeros in a frame whose true
-// unwritten count was 5,239.
-const SENTINEL = 255;
+// declared subset is written in the clauses' own words.
+//
+// Coverage is read off `r.coverage` and NOT off a sentinel value in the frame. Both candidates were
+// tried and both lie: index 0 is a legitimate colour, so counting zeros measures darkness (14,404
+// against a true 5,239), and index 255 is a legitimate COLORMAP OUTPUT, so ten correctly drawn
+// plane pixels on E4M3 read back as holes. A palette-indexed frame has no spare value.
 
 function readingsOf(mod) {
   const lvl = mod.readLevel(wad, "E1M1");
   const r = mod.makeRenderer(wad, lvl);
-  r.clearTo = SENTINEL;
   const si = mod.sectorAt(lvl, lvl.spawn.x, lvl.spawn.y);
   const view = {
     x: lvl.spawn.x, y: lvl.spawn.y, z: lvl.sectors[si].floor + 41,
@@ -275,7 +276,7 @@ function readingsOf(mod) {
   const { W: w, H: h } = mod;
 
   let unwritten = 0;
-  for (let i = 0; i < w * h; i += 1) if (r.frame[i] === SENTINEL) unwritten += 1;
+  for (let i = 0; i < w * h; i += 1) if (!r.coverage[i]) unwritten += 1;
 
   // Two visplanes sharing a key ARE expected to hold the same column -- the split exists so the
   // second span has somewhere to live, and 411 such pairs are correct on this frame. The invariant
@@ -328,13 +329,32 @@ function readingsOf(mod) {
     })(),
     nearFloorLit: floorPlane ? Math.round(bandMean(h - 40, h - 1)) : -1,
     midBandLit: Math.round(bandMean(100, 140)),
+    sprites: st.sprites,
+    spritePixels: st.spritePixels,
+    missingFlats: st.missingFlats,
+    // E1M3 looking east is the sky hack's own subject: the start room opens onto sky through a
+    // two-sided line whose back ceiling is also sky, which is the only configuration the hack is
+    // about. A reading taken on E1M1 could not move, because E1M1's start sees no sky at all.
+    skySweepHoles: (() => {
+      const l = mod.readLevel(wad, "E1M3");
+      const rr = mod.makeRenderer(wad, l);
+      const sec = mod.sectorAt(l, l.spawn.x, l.spawn.y);
+      let u = 0;
+      for (let k = 0; k < 8; k += 1) {
+        rr.renderAt = null;
+        mod.renderFrame(rr, { x: l.spawn.x, y: l.spawn.y,
+          z: l.sectors[sec].floor + 41, angle: k * Math.PI / 4 });
+        for (let i = 0; i < 320 * 200; i += 1) if (!rr.coverage[i]) u += 1;
+      }
+      return u;
+    })(),
   };
 }
 
 const BASE = readingsOf(await import("../../src/bin/doomwad.probe.mjs"));
 
-ok("every pixel of the frame is written -- no holes, scored with a sentinel and not with zero",
-  BASE.unwrittenPixels === 0, { unwritten: BASE.unwrittenPixels, sentinel: SENTINEL });
+ok("every pixel of the frame is written -- read off the coverage mask, not off a pixel value",
+  BASE.unwrittenPixels === 0, { unwritten: BASE.unwrittenPixels });
 ok("walls and planes both contribute, and together they cover the frame",
   BASE.wallPixels > 10000 && BASE.planePixels > 10000
   && BASE.wallPixels + BASE.planePixels >= 320 * 200,
@@ -343,6 +363,71 @@ ok("no visplane span was written over another -- R_CheckPlane split where it had
   BASE.planeSpanClobbers === 0, { clobbers: BASE.planeSpanClobbers });
 ok("the frame uses a wide spread of the palette, not one shade",
   BASE.distinctIndices >= 60, { distinct: BASE.distinctIndices });
+ok("no plane named a flat the WAD could not supply -- counted, not swallowed",
+  BASE.missingFlats === 0, { missing: BASE.missingFlats });
+ok("the things in view are projected and drawn, not merely counted",
+  BASE.sprites > 10 && BASE.spritePixels > 200,
+  { sprites: BASE.sprites, pixels: BASE.spritePixels });
+
+// Every sprite name in `mobjinfo`'s table must resolve, with all eight captures. A misremembered
+// four-letter name draws NOTHING and raises nothing: the thing is simply absent, which reads as a
+// level with no monsters in it rather than as an error.
+const sprDefs = readSpriteDefs(wad);
+const badSprites = [];
+for (const [ty, info] of Object.entries(THING_SPRITES)) {
+  const d = sprDefs.get(info.s);
+  if (!d) { badSprites.push(`${ty}: no sprite ${info.s}`); continue; }
+  const fr = d.frames[info.f.charCodeAt(0) - 65];
+  if (!fr) { badSprites.push(`${ty}: ${info.s} has no frame ${info.f}`); continue; }
+  const holes = fr.lump.filter((l) => l < 0).length;
+  if (holes) badSprites.push(`${ty}: ${info.s}${info.f} missing ${holes}/8 rotations`);
+}
+ok("every sprite THING_SPRITES names resolves, with all eight captures",
+  badSprites.length === 0, { bad: badSprites.slice(0, 5), count: badSprites.length });
+
+// And every doomednum the shipped maps place must be in the table, or the level loses things with
+// no error. Scored over all 36 maps, not over the one the frame clauses use.
+const usedTypes = new Set();
+for (let ep = 1; ep <= 4; ep += 1) {
+  for (let mp = 1; mp <= 9; mp += 1) {
+    let l = null;
+    try { l = readLevel(wad, `E${ep}M${mp}`); } catch { l = null; }
+    if (l) for (const th of l.things) usedTypes.add(th.type);
+  }
+}
+const unmapped = [...usedTypes]
+  .filter((ty) => !THING_SPRITES[ty] && !THING_MARKERS.has(ty)).sort((x, y) => x - y);
+ok("every thing type the 36 shipped maps place is either a marker or has a sprite",
+  unmapped.length === 0, { types: usedTypes.size, unmapped });
+
+// The whole product, not one view: every map from its own start, at eight headings. A hole is a
+// region painted by nothing, and no camera position should produce one.
+let sweepHoles = 0, sweepFrames = 0, sweepSky = 0;
+const holeAt = [];
+for (let ep = 1; ep <= 4; ep += 1) {
+  for (let mp = 1; mp <= 9; mp += 1) {
+    let l = null;
+    try { l = readLevel(wad, `E${ep}M${mp}`); } catch { l = null; }
+    if (!l) continue;
+    const rr = makeRenderer(wad, l);
+    const sec = sectorAt(l, l.spawn.x, l.spawn.y);
+    if (sec < 0) { holeAt.push(`E${ep}M${mp}: start outside every sector`); continue; }
+    for (let k = 0; k < 8; k += 1) {
+      renderFrame(rr, { x: l.spawn.x, y: l.spawn.y,
+        z: l.sectors[sec].floor + 41, angle: k * Math.PI / 4 });
+      sweepFrames += 1;
+      if (rr.planes.some((pl) => pl.pic === "F_SKY1")) sweepSky += 1;
+      let u = 0;
+      for (let i = 0; i < 320 * 200; i += 1) if (!rr.coverage[i]) u += 1;
+      if (u) { sweepHoles += u; if (holeAt.length < 6) holeAt.push(`E${ep}M${mp}@${k * 45}: ${u}`); }
+    }
+  }
+}
+ok("every shipped map paints every pixel, from its own start, at eight headings",
+  sweepHoles === 0 && sweepFrames >= 280,
+  { frames: sweepFrames, holes: sweepHoles, where: holeAt });
+ok("and the sky is actually reached by that sweep, so the sky path is not untested",
+  sweepSky > 50, { framesWithSky: sweepSky, of: sweepFrames });
 
 /* ---- the controls ---------------------------------------------------------------------------- */
 
@@ -360,6 +445,13 @@ const BREAKS = {
     with: "    { p.minX = unionl; p.maxX = unionh; return p; }",
     mustMove: ["unwrittenPixels", "planeSpanClobbers", "planePixels"],
     mustHold: ["descentHits"],
+  },
+  "sky-as-front-ceiling": {
+    why: "the sky hack half-applied: the upper is skipped but the ceiling does not move with it",
+    find: "          if (backSec.ceil < effCeil) {",
+    with: "          if (backSec.ceil < effCeil && frontSec.ceilPic !== SKY_FLAT) {",
+    mustMove: ["skySweepHoles"],
+    mustHold: ["descentHits", "planeSpanClobbers"],
   },
   "plane-distance-flip": {
     why: "the visplane height difference the wrong way round, so the z guard eats every plane pixel",
