@@ -4077,3 +4077,41 @@ and
     the seed per phase and `check_m2` writes 10,000 files, neither reads `fsState().store`, and on
     a browser that refuses the handle both would be about the ramdisk without saying so. They are
     not gated here because this is the kernel and not their rig; `store` is published so each can.
+
+380. **A string a program draws for a reader to type or follow is an interface. It must be derived
+    from what it names, or asserted against it. Parsing it and rendering it is not asserting it.**
+    Three independent sightings in one tree in one day, across two milestones' code, which is what
+    makes this a class and not three bugs. **Written in sentence case deliberately**, against this
+    file's shouted convention: `docs/STYLE.md` S3 asks for bold, the restyle that introduced it
+    de-shouted this file's neighbours, and a ratchet an entry cannot be added under is a ratchet
+    that has stopped meaning anything.
+    **One: a lesson invited a reader to a path that does not exist.**
+    `src/lessons/virtual-memory.txt:6`'s `try:` read `cat /usr/doc/lessons/virtual-memory.txt`.
+    `LESSON_DIR` is `/usr/lessons` and `/usr/doc/lessons/` has no row in `USR_ENTRIES`, so the one
+    command that lesson offered answered ENOENT. `src/bin/xray.mjs:806` parses the field and `:1840`
+    draws it as `try it:  <try>`. It is the same defect M32's critic found and fixed in
+    `/usr/doc/xray.txt`, surviving in a second file — a fixed instance is not a fixed class.
+    **Two: 7 of the 12 `try:` lines could not be typed into this system's own shell.**
+    `src/libos/shlex.mjs` takes one pipeline per line; six lessons joined their steps with `&&` and
+    `windows-are-files` with `;`. Reproduce:
+    `node -e "import('./src/libos/shlex.mjs').then(m=>m.parse('df && echo hi'))"` →
+    `UsageError: && is not supported — one pipeline per line`.
+    **Three: 24 man pages were committed against 4 manifest rows**, so `man cat` answered ENOENT
+    over a file sitting in the repo. Caught by the pairing in `_landing_docs`
+    (`scripts/check.py:20321`), which derives the installed `doc/*` rows, the `src/doc/*.txt` stems
+    on disk and the `bin/*` rows, and asserts the three agree — so no doc clause can go green over a
+    page nobody can reach. In the same sweep `ps`'s own page named `taskmgr`, a program that tree
+    does not have; it is `top`. That one is cited by sha rather than by path, because the path no
+    longer holds it: `src/doc/ps.txt` carried it from `75912b7` and was corrected in `88b30cc`.
+    **The test is whether a reader can type it or follow it.** A path, a command, a program name or
+    a key drawn on a surface has a reader on the other end. Prose is what cannot be followed. The
+    three sightings differ only in which field carried the string.
+    **Derive before asserting: a derivation cannot go stale and an assertion can.** `xray` already
+    does this correctly one field away — a lesson's `calls:` is resolved against the ABI's own
+    names and an unknown one is counted bad, which is why no trace row is unexplained — and
+    incorrectly for `try:` and `check:` in the same head, parsed by the same parser in the same
+    function. The only difference is that one is checked.
+    **CLAUDE.md's harness-honesty rule did not reach this, and that is the gap this constraint
+    closes.** That rule requires a check be shown capable of failing; it says nothing about a field
+    no check reads. A green suite over a reader-facing ENOENT is not a weakened check. It is an
+    absent one, and the only symptom is a reader typing something that does not work.
