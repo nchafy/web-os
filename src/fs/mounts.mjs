@@ -56,6 +56,10 @@ export class MountTable {
       path, fs, type, flags: flags | 0, dev: this.#nextDev, readOnly: (flags & MNT_RO) !== 0,
       // Whether a mutation here must be journalled: without it the kernel's one metadata-mutation
       // path would refuse every tmpfs write, or journal records for a volume it did not touch.
+      // It does NOT mean "survives the tab", and the word invites that reading: the ramdisk is
+      // OPFS-shaped on purpose (363, 364) and is registered `FS_OPFS` with no `ramMode` branch, so
+      // this is true on a volume that dies with the tab. Which device the volume is on is
+      // `fsState().store`, which 364 keeps out of anything a reader sees.
       durable: type === FS_OPFS,
     });
     this.#nextDev += 1;

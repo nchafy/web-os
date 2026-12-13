@@ -126,14 +126,43 @@ const CONTROLS = {
        + "and could not be shown capable of failing",
     patch: {
       at: PROCFS,
-      /* `durable` and not an invented field: `src/fs/mounts.mjs` sets `durable: type === FS_OPFS`
-       * on every row, so this is the expression a later edit would reach for, and the control is
-       * about a reachable regression rather than about a line that would throw. */
+      /* The substitute expression is wrong, and that is why it is the right one to inject. It
+       * answers `"opfs"` on a ramdisk boot: `src/kernel/kernel.mjs` registers the root as
+       * `type: FS_OPFS` with no `ramMode` branch, and `src/fs/mounts.mjs` sets
+       * `durable: type === FS_OPFS`, so `durable` is true on the fallback device. Measured in
+       * Firefox over four profiles at 7ef3131 — `permanent-private` and `reject-all-cookies` both
+       * refuse the sync handle with `SecurityError` and boot `store: 'ram'` with a durable root.
+       * `durable` means "a mutation here must be journalled", not "survives the tab".
+       *
+       * So this is the mistake a careless edit makes, which is what a control is for: injecting a
+       * CORRECT implementation of a forbidden feature would test a world nobody would ship. If
+       * this expression is ever promoted into real code on the strength of looking plausible,
+       * `/proc/fsstat` reports `opfs` to every reader on the fallback, silently, because `put`
+       * stringifies and nothing throws. The clause tests presence, so what moves it is the
+       * `store:` line existing at all and not the value being right. */
       find: 'put("mode", store.mode);',
       with: 'put("mode", store.mode);\n      put("store", root && root.durable ? "opfs" : "ram");',
     },
     moves: [
       "the device the volume is on is NOT published (constraint 364)",
+    ],
+  },
+  "field-renamed": {
+    why: "one field this file names is no longer the one the kernel carries, which is what a "
+       + "rename or a reshaped accessor leaves behind. `put` stringifies and 41 of its 44 call "
+       + "sites are unguarded, so the row publishes the word `undefined` as a value — nothing "
+       + "throws, no key goes missing, and a reader cats a word that looks like a reading",
+    patch: {
+      at: PROCFS,
+      /* A rename and not a deleted accessor, because the loud failure is not the one that needs a
+       * clause: wiring `fs` to `fsState()` makes `store` a STRING, and `store.stats.journalAppends`
+       * throws a sentence later. The silent half is a single field, which is this. */
+      find: 'put("mode", store.mode);',
+      with: 'put("mode", store.modeName);',
+    },
+    moves: [
+      "no published value is the word `undefined`",
+      "the live mode is published",
     ],
   },
   "blob-join-unfiltered": {
@@ -394,6 +423,17 @@ const clean = (() => {
   clauseThat("every header line is exactly one key and one value",
     head.split("\n").filter(Boolean).every((l) => l.split("\t").length === 2),
     head.split("\n").find((l) => l && l.split("\t").length !== 2));
+
+  /* No value is the word `undefined`, which is a CLASS and not one wiring. `put` stringifies, and
+   * 41 of its 44 call sites are unguarded, so any field this file names that the kernel stops
+   * carrying — a rename, a reshaped accessor, a key that moved — publishes `undefined` into a row
+   * a reader cats, with nothing thrown and no key missing. Absent and unknown are the two honest
+   * answers (353, 354) and this is a third that looks like a reading. Asserted over the whole text
+   * rather than per key, because the next such field is not one this clause could name. */
+  const undef = text.split("\n")
+    .filter((l) => l.split("\t").slice(1).some((v) => v === "undefined"));
+  clauseThat("no published value is the word `undefined`",
+    undef.length === 0, undef[0] || "<none>");
 
   // Volatile: a stat then a read of this file disagree by construction, so it publishes no size.
   clause("the file publishes no size, as /proc's volatile files do",

@@ -4503,10 +4503,17 @@ makes these programs and not probe fixtures.
 1. **No registered check.** All 254 clauses live in four `bench/` probes, which `audit()` does not
    count. A registered check with its own negative control is what this row needs before it closes,
    and the exemption in `scripts/check.py` says so rather than claiming the work is absent.
-2. **No second engine.** None of the four has been run in Firefox. The rig that matters most is
-   `bench/shell-landing/firefox-storage-mode.py`: two of its four profiles refuse the OPFS sync
-   handle, so it is the only run where the kernel is genuinely on the ramdisk — the world a `/proc`
-   row that leaked the device would show it in, and the world these tools have never executed in.
+2. **The second engine proves the boot and the device, not the four programs.**
+   `bench/shell-landing/firefox-storage-mode.py --url` ran against this tree: 12 of 12 over four
+   Firefox profiles, `MISSING: []` in all four. The default and `clear-on-shutdown` profiles get
+   the sync handle and boot `store: 'opfs'`; `permanent-private` and `reject-all-cookies` both
+   refuse it with `SecurityError` and boot `store: 'ram'`, each reaching `state: 'done'` with three
+   windows. The default-profile positive control held, so the ramdisk result is the device and not
+   the machine. **What it does not do is launch `syscount`, `debugfs`, `wchan` or `arena`, or read
+   `/proc/fsstat` at all.** Reaching them needs a Firefox run that types at a prompt, and no rig
+   does that — `bench/m14-shell/firefox-drive.py` drives launchers, not a command line. So the
+   programs themselves remain single-engine, and the 12 of 12 above MUST NOT be read as covering
+   them.
 3. **`arena` clips with no horizontal reach.** `TABLE_W` floors three metrics through
    `Math.max(TABLE_W, wCss)`, so below it the content keeps its width under a shrinking client box,
    and the `WEV_WHEEL` branch reads `w.dy` only — twice, and to step the operation cursor rather
