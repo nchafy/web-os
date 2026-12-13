@@ -17,7 +17,7 @@ Usage:
     scripts/serve.py --ignore-range  # answer a ranged GET with the whole object, as the deployed
                                      # Cloudflare origin does (RFC 9110 §14.2)
     scripts/serve.py --cacheable     # send no `Cache-Control`, so a rig measuring BROWSER-CACHE
-                                     # behaviour has an origin that can fill one (365)
+                                     # behaviour has an origin that can fill one (385)
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ ABI_MODULE = os.path.join(
 def abi_const(name: str) -> str:
     """A string `export const` of `src/abi.mjs`, by name. Refuses rather than guessing a default.
 
-    HERE AND NOT IN `scripts/publish.py`, which is the only other caller, because `publish.py`
+    Here and NOT in `scripts/publish.py`, which is the only other caller, because `publish.py`
     imports this module and not the other way round. One parse of the ABI, in the file the import
     direction allows.
     """
@@ -336,9 +336,9 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_header(name, value)
         if self.csp and self._in_process_realm():
             self.send_header("Content-Security-Policy", PROCESS_REALM_CSP)
-        # NO-STORE BY DEFAULT, because a cached pre-isolation response is a confusing half-hour.
+        # NO-store by default, because a cached pre-isolation response is a confusing half-hour.
         #
-        # `--cacheable` DROPS IT, and exists because no-store makes a whole class of defect
+        # `--cacheable` Drops it, and exists because no-store makes a whole class of defect
         # unreachable from this server: a browser cache cannot hold what it is told not to store,
         # so a rig pointed here to measure cache behaviour measures nothing and reports it green.
         # The deployed origin sends NO `Cache-Control` at all on assets (measured: only an ETag),
@@ -400,7 +400,7 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="send no `Cache-Control` on assets, as the deployed origin does, so a rig measuring "
         "BROWSER-CACHE behaviour has an origin that can produce one. The default `no-store` makes "
-        "that whole class of defect unreachable from here (365). /%s keeps `no-store` either way."
+        "that whole class of defect unreachable from here (385). /%s keeps `no-store` either way."
         % BUILD_MANIFEST_PATH,
     )
     args = ap.parse_args(argv)

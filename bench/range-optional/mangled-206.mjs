@@ -1,23 +1,23 @@
 /**
- * A 206 THAT CONTRADICTS ITS OWN `Content-Range`, AGAINST THE REAL PROVIDER CODE.
+ * A 206 that contradicts its own `Content-Range`, against the real provider code.
  *
  *     node bench/range-optional/mangled-206.mjs
  *     node bench/range-optional/mangled-206.mjs --control no-declaration
  *     node bench/range-optional/mangled-206.mjs --control no-recovery
  *
- * IT EXISTS BECAUSE A READER'S DEPLOYED SITE REFUSED TO BOOT IN NORMAL CHROME AND WORKED IN
+ * It exists because A READER'S deployed site refused to boot in normal chrome and worked in
  * INCOGNITO, with the mount naming the capability probe:
  *
  *     MOUNT: /usr not mounted - ENODEV ... provider local failed its capability probe:
  *     wrong-byte-count (asked for 64 B, got 0 B)
  *
- * `wrong-byte-count` is reachable only on the 206 path, and THE DEPLOYED ORIGIN SENDS NO 206 AT
+ * `wrong-byte-count` is reachable only on the 206 path, and the deployed origin sends no 206 AT
  * ALL - measured, it ignores `Range` and answers 200 with the whole object (constraint 347). So
  * the 206 was synthesised between the origin and this code: a browser HTTP cache answering a range
  * out of a stored whole object, or an extension rewriting responses. Extensions are off in
  * incognito by default, which is the reader's split.
  *
- * WHAT IS FAKE HERE AND WHAT IS NOT. The ORIGIN is a real `node:http` server reached by real
+ * What is fake here and what is NOT. The ORIGIN is a real `node:http` server reached by real
  * `fetch`, so the status line, the `Content-Range` header and the empty body are a real response
  * travelling over a real socket; `src/kernel/providers.mjs` is imported unmodified. What is
  * substituted is only the ADDRESS: `fetchImpl` rewrites the URL `urlFor` built onto this server,
@@ -25,7 +25,7 @@
  * mangles the response in a reader's browser is NOT reproduced and cannot be from node - what is
  * reproduced is the response it produces, which is what this code has to survive.
  *
- * TWO CONTROLS, because two separate claims are being made:
+ * Two controls, because two separate claims are being made:
  *   --control no-declaration  the recovery must be reachable ONLY from a row that declared
  *                             `rangeOptional`. A provider that promised real ranges and broke them
  *                             must still refuse, or this fix would launder every broken CDN.
@@ -56,7 +56,7 @@ const OBJECT = new Uint8Array(4096);
 for (let i = 0; i < OBJECT.length; i += 1) OBJECT[i] = (i * 7) & 0xff;
 
 /**
- * THE ORIGIN A READER'S BROWSER PRESENTED, as a real server.
+ * The origin A READER'S browser presented, as a real server.
  *
  * A ranged request is answered `206` with a correct-looking `Content-Range` and a body of
  * `bodyBytes` bytes - 0 by default, which is what the reader's log reported. A request with no
@@ -70,7 +70,7 @@ function serveMangled({ bodyBytes = 0, noContentRange = false } = {}) {
       const m = /bytes=(\d+)-(\d+)/.exec(range);
       const first = m ? Number(m[1]) : 0;
       const last = m ? Number(m[2]) : 63;
-      /* `noContentRange` IS A SECOND SHAPE OF THE SAME FAULT, and it is the one the first fix
+      /* `noContentRange` IS A second shape of the same fault, and it is the one the first fix
        * missed: `servedLengthOf` answers `null` for a header that is absent or unparseable, and a
        * test written as `served !== null && ...` skipped itself exactly there. `probeProvider`
        * refuses this response outright, so the READ was the more permissive of the two over the
@@ -97,11 +97,11 @@ function serveMangled({ bodyBytes = 0, noContentRange = false } = {}) {
 async function loadProviders() {
   const target = path.join(REPO, "src", "kernel", "providers.mjs");
   if (control !== "no-recovery") return import(target);
-  /* THE CODE AS IT SHIPPED. Patched by TEXT, from a needle that must still be present: a control
+  /* The code as it shipped. Patched by TEXT, from a needle that must still be present: a control
    * that silently patched nothing would score the FIXED tree as the broken one and report this
    * whole file as verifying something it did not. */
   const fs = await import("node:fs");
-  /* TWO NEEDLES, ONE PER RECOVERY SITE, each asserted present EXACTLY ONCE. The probe's recovery
+  /* Two needles, one per recovery site, each asserted present exactly once. The probe's recovery
    * is reached by a positive test and the read's by falling past a negative one, so one string
    * cannot address both — and a single needle that matched only the probe would leave the READ
    * path fixed while this control claimed to be scoring the code as it shipped. */
@@ -122,7 +122,7 @@ async function loadProviders() {
   for (const [needle, replacement] of needles) {
     const hits = broken.split(needle).length - 1;
     if (hits !== 1) {
-      console.log(`STALE AS A RIG: --control no-recovery needs each of its two needles exactly `
+      console.log(`Stale as a rig: --control no-recovery needs each of its two needles exactly `
         + `once in src/kernel/providers.mjs and found ${hits} of\n  ${needle.slice(0, 120)}`);
       process.exit(2);
     }
@@ -157,14 +157,14 @@ try {
   const mod = await loadProviders();
   const { probeProvider, readRange, PROBE, PROVIDERS } = mod;
 
-  /* A REAL ROW THAT PROMISED REAL RANGES, and not `local` with its flag flipped: `PROVIDERS` is
+  /* A real row that promised real ranges, and not `local` with its flag flipped: `PROVIDERS` is
    * frozen (measured — the assignment raised `TypeError: Cannot assign to read only property`),
    * and reaching past that freeze would be testing a provider table that cannot exist. `jsdelivr`
    * declares no `rangeOptional`, which is the whole of the world this control needs. */
   const row = control === "no-declaration" ? "jsdelivr" : "local";
   const declared = PROVIDERS[row].rangeOptional === true;
   if (declared === (control === "no-declaration")) {
-    console.log(`STALE AS A RIG: row ${row} declares rangeOptional=${PROVIDERS[row].rangeOptional},`
+    console.log(`Stale as a rig: row ${row} declares rangeOptional=${PROVIDERS[row].rangeOptional},`
       + " which is not the world this control needs");
     process.exit(2);
   }
@@ -203,8 +203,8 @@ try {
       { ok: probed.ok, why: probed.why, detail: probed.detail });
   }
 
-  /* THE READ IS A SEPARATE SUBJECT FROM THE PROBE, and this is the half that was silently wrong:
-   * the 206 path in `readRange` had NO length test, so a 0 B body became 0 B of FILE CONTENTS with
+  /* The read is A separate subject from the probe, and this is the half that was silently wrong:
+   * the 206 path in `readRange` had NO length test, so a 0 B body became 0 B of file contents with
    * nothing raised. A mount reads about 62 objects and probes one, so a passing probe said nothing
    * about any of them. */
   calls.length = 0;
@@ -234,7 +234,7 @@ try {
       { code: readError && readError.code, got: readBytes && readBytes.length });
   }
 
-  /* AND THE HEALTHY CASE MUST STILL BE HEALTHY, in the same run. Without this the clauses above
+  /* And the healthy case MUST still be healthy, in the same run. Without this the clauses above
    * are satisfied by code that refetches the whole object every time, which would turn every read
    * on this origin into a whole-object transfer and cost what constraint 347 measured. */
   calls.length = 0;
@@ -251,7 +251,7 @@ try {
     good.ok === true && good.why === PROBE.OK && calls.join(",") === "ranged",
     { why: good.why, calls: calls.join(",") });
 
-  /* A 206 THAT CANNOT SAY WHAT IT SERVED. The header is absent rather than wrong, which is the
+  /* A 206 that cannot say what it served. The header is absent rather than wrong, which is the
    * same unattributable body reached through the one branch the first fix skipped. */
   const headerless = await serveMangled({ noContentRange: true });
   const headerlessFetch = (url, init) => {
@@ -283,7 +283,7 @@ try {
       { message: blindError && blindError.message });
   }
 
-  /* AND THE RECOVERY IS COUNTABLE. A read that quietly refetches the whole object pays two full
+  /* And the recovery is countable. A read that quietly refetches the whole object pays two full
    * transfers and `mountProvider` reads `probe.why` and nothing else, so without a hook a mount
    * whose `entries[0]` was served honestly reports `probe: "ok"` while all 62 others are
    * recovering. Asserted in BOTH directions: an honest 206 must not fire it. */
@@ -318,7 +318,7 @@ for (const row of rows) {
 }
 console.log(`\n${rows.length - red.length} of ${rows.length}`);
 if (control) {
-  // A CONTROL MUST MOVE A NAMED SUBSET, and for `no-recovery` the named subset is the recovery's
+  // A control MUST move A named subset, and for `no-recovery` the named subset is the recovery's
   // own clauses. Reporting "something failed" would be satisfied by a rig that broke itself.
   const moved = red.map((r) => r.tag);
   console.log(`  clauses this control moved: ${JSON.stringify(moved)}`);

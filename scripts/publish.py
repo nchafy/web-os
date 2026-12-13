@@ -167,7 +167,7 @@ class Refused(SystemExit):
 #: would write a name nothing reads, `parseBuildManifest` answers `null` for an absent manifest by
 #: design, and the boot would go unverified with no error anywhere.
 #:
-#: THE PARSE LIVES IN `scripts/serve.py` (`abi_const`) and not here, because that file needs the
+#: The parse lives in `scripts/serve.py` (`abi_const`) and not here, because that file needs the
 #: same name for the one rule `--cacheable` must not relax, and this module imports it rather than
 #: the reverse. One parse of the ABI, one constant, two readers.
 BUILD_AS = serve_mod.BUILD_MANIFEST_PATH

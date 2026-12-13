@@ -353,9 +353,9 @@ class Browser:
                  headless: bool = True, profile: Path | None = None) -> None:
         self.timeout = timeout
         self._extra_args = extra_args
-        #: A PROFILE THE CALLER OWNS, WHICH SURVIVES THIS BROWSER. Given one, the directory is
+        #: A profile the caller owns, which survives this browser. Given one, the directory is
         #: used as-is and is NOT removed on exit, so a second launch meets what the first left:
-        #: the HTTP DISK CACHE above all, which a throwaway profile makes unreachable. That world
+        #: the HTTP disk cache above all, which a throwaway profile makes unreachable. That world
         #: is a reader who quits Chrome and comes back, and no rig here could produce it — the
         #: cache survives the browser and `clear_cache` only reaches a live one. `None` keeps the
         #: throwaway behaviour every registered check depends on.
@@ -389,7 +389,7 @@ class Browser:
     def _launch(self, chrome: str) -> None:
         if self._kept_profile is not None:
             self._kept_profile.mkdir(parents=True, exist_ok=True)
-            # ONE FILE IS REMOVED, AND THE CACHE IS NOT. `DevToolsActivePort` carries the
+            # One file is removed, and the cache is NOT. `DevToolsActivePort` carries the
             # PREVIOUS launch's port, and `_await_port` reads it and connects to a dead socket.
             # MEASURED, both ways, over one kept profile: leaving it in place fails launch 2 with
             # `Chrome never offered a page target`, and removing it alone carries three sequential
@@ -501,7 +501,7 @@ class Browser:
                 self._process.wait(timeout=10)
             except subprocess.TimeoutExpired:  # pragma: no cover - Chrome ignoring SIGTERM
                 self._process.kill()
-        # A KEPT PROFILE IS THE CALLER'S AND IS NOT REMOVED. Deleting it would delete the one
+        # A kept profile is the caller's and is NOT removed. Deleting it would delete the one
         # thing it exists to carry across launches.
         if self._profile is not None and self._kept_profile is None:
             shutil.rmtree(self._profile, ignore_errors=True)
