@@ -1,0 +1,161 @@
+syscount -- what the kernel is being asked to do, and what it has lost.
+
+A window on /dev/trace and /proc. It reads the same files `cat` reads and holds
+no privilege of its own: an observability tool that needed one would be evidence
+the syscall boundary leaks.
+
+`top` prices what each process costs. This prices what the kernel is doing,
+which is a different subject: one table of every syscall the system has made
+since this window opened, how many of them failed, how long they took, and who
+is sitting inside one right now.
+
+The name is bcc's syscount(8), "Summarize syscall counts and latencies"
+(<https://github.com/iovisor/bcc/blob/v0.30.0/man/man8/syscount.8>), whose
+columns are a syscall, a count and a time. Run it as /usr/bin/syscount.
+
+
+THE COLUMNS
+
+  `CALL`       the syscall, by the name the kernel's own trace writes
+  `CALLS`      completed calls -- counted at the exit record, never the enter
+  `FAIL`       completed calls that returned a negative value, which is -errno
+  `FAIL%`      `FAIL` over `CALLS`, or an em dash when no call has completed
+  `LAT/ms`     total wall time inside the call, over the timed calls only
+  `us/CALL`    `LAT/ms` over `TIMED` -- the mean, in microseconds
+  `MAX/us`     the slowest single call that was timed
+  `TIMED`      how many of `CALLS` had a measurable duration
+
+
+LATENCY
+
+`LAT/ms` is not kernel service time, and the difference is the whole reason this
+window is not a second copy of `top`. It is the wall time between the enter
+record and the exit record, so for a blocking call -- a `read` on an empty pipe,
+a `poll` with a timeout -- almost all of it is a parked process and none of it is
+the kernel working.
+
+The service figure is `kernelms` in /proc/<pid>/status, and `top`'s `KRNL%`
+column is that figure as a rate. A row here with a large latency and a small
+count is a call that waits; a process with a large `KRNL%` is a process the
+kernel is spending time on. Reading one as the other is the one misreading that
+would make this table dangerous.
+
+`TIMED` is not a spare column. /dev/trace serves a window -- the newest records
+only -- so a call whose enter record scrolled past before this window read it
+arrives as an exit with nothing to subtract from. That call is counted and its
+duration is withheld, which is why `TIMED` can be smaller than `CALLS` and why
+the three time columns are a reading of `TIMED` and not of `CALLS`. A cell with
+nothing timed is an em dash. It is never a zero: "not measured" and
+"instantaneous" are different claims, and this kernel cannot produce the second.
+
+A call in flight is not a completed call. An enter record has no result, so
+counting it would put a call that may still fail into the denominator of
+`FAIL%`. A row whose calls have entered and not returned shows an em dash there
+and is drawn in amber, which is also the colour of the pane on the right.
+
+
+THE CENSUS, AND THE FOUR WAYS THIS TABLE CAN BE INCOMPLETE
+
+The three lines above the table are the instrument reporting on itself, and they
+are there because a trace view that silently drops records shows a clean picture
+of a broken system.
+
+  ring             how large the kernel's trace ring is and how much it holds
+  written          records the kernel has written since boot, all time
+  overwritten      records the ring lost, because it filled and lapped
+  counted          records this window folded into the table below
+  % of everything  counted over written: how much of the run this table covers
+  missed           records the ring still had and this window never asked for
+  enter(s) lost    exits with no enter, so their duration is withheld
+  exit(s) lost     a second enter for one process, so the first exit is gone
+  mismatched       an exit that does not match its process's open enter
+
+The loss figures are drawn only when there is one, in the same warm colour a
+failed call gets. A line that permanently reads "0 dropped" is a line a reader
+stops reading.
+
+Coverage is below 100% and is not clamped to it. A window opened an hour after
+boot can never cover the records written before it existed, so the honest figure
+is small and says so. A view that showed 100% would be hiding exactly what
+`missed` is for.
+
+`missed` is the loss the ring cannot see. `overwritten` counts what the ring
+lost. If the newest-records window laps between two samples, those records are
+gone from this window's reach while the ring dropped nothing at all -- so the
+ring reports 0 and the table has a hole in it. The two figures are counted apart
+because they have two different causes and two different fixes.
+
+
+THE PANE
+
+/proc/<pid>/status publishes the call a process is parked in, and it has to:
+`state` reads `running` for everything that is not a zombie, so without it
+"blocked in `read`" cannot be told from "has not exited". `ps` turns that field
+into an S or an R and prints the raw number under -l. This is the first window
+that resolves the number to the call's name.
+
+The duration is a floor and the head says so. The trace's timestamps are
+`performance.now()` readings taken in the kernel's worker, and every worker has
+its own time origin -- so subtracting this program's clock from one of them would
+produce a plausible number with no meaning. The figure is measured against the
+newest record in the trace instead, which is the kernel's clock on both sides
+and therefore a real duration. Nothing has been written since that record, so
+the process has been inside its call for at least that long.
+
+It is withheld on any disagreement. /proc is read after the trace, so a process
+can enter a different call in between; when the open record names a different
+call than the status file does, the two readings are about different calls and no
+figure would be honest.
+
+This window appears in its own pane, parked in `read`. That is not a bug and it
+is not this program being slow: the kernel generates /proc content inside the
+read it is serving, so a process reading its own status is, at that instant,
+inside a `read`. Every process that reads /proc sees itself the same way.
+
+
+KEYS
+
+  arrows       move the cursor one row
+  home         the first row
+  end          the last row
+  click        put the cursor on a row
+  wheel        scroll the table
+  s            cycle the sort: calls, total latency, failures, name
+  m            count this window's own calls, or leave them out
+  r            re-read /dev/trace and /proc now
+  z            zero this table and start counting again
+  q            close the window
+
+
+NOTES
+
+The sort order is drawn, in the title row and as the one column lit brighter
+than the rest, because a table ordered by total latency whose top row is read as
+"the commonest call" is a reader drawing the wrong conclusion from a correct
+figure. Latency sorts by total and not by mean, which is what `syscount -L`
+does: a mean ranks one slow call above ten thousand fast ones.
+
+`z` zeroes this table and not the kernel's counters. `written` and `overwritten`
+belong to the ring and this program does not own them, so they keep counting. A
+view that cleared them too would be claiming the kernel had forgotten something.
+
+This window is in its own figures. It reads the trace once and every live
+process's status once per sample, so on a quiet desktop its own calls are most
+of the table -- which is what `m` is for, and what the observer's share on the
+census line reports whether or not you press it. The figures keep the two
+tallies separately rather than subtracting one from the other, because `MAX/us`
+cannot be recovered by subtraction.
+
+The sample's cost is a floor and is labelled one. Each file read is an open, at
+least one read and a close, so the figure in the bottom right counts three per
+file and is the smallest the sample can have been.
+
+There is no per-errno breakdown, which bcc's syscount offers as -e. The grid is
+width-bound at eight columns and a ninth would come out of `CALL`, where the
+longest syscall name already sits. The errno of every individual refusal is in
+/dev/trace itself, where a negative r0 is -errno: `cat /dev/trace` prints it.
+
+There is no calls-per-second column. This table is cumulative from the moment
+the window opened, as bcc's syscount with no -i is, so a slipped sample costs
+coverage rather than producing a wrong rate. `top`'s `CALLS/s` is the
+per-process rate and is measured over its own interval.

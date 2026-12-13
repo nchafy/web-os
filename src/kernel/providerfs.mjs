@@ -76,6 +76,12 @@ export const USR_ENTRIES = Object.freeze([
    * claims these views PROVE the boundary, and a page cannot, because a page is not a process and
    * can be handed anything the host chooses. See `src/bin/xray.mjs`' header. */
   Object.freeze({ name: "bin/xray", path: "src/bin/xray.mjs" }),
+  /* The kernel as the subject: the syscall mix, the trace ring's own health, and which processes
+   * are sitting inside a call. A userland client of the same two files `bin/xray` reads, with no
+   * privilege either — and `bin/top` is deliberately not what it duplicates: that one prices what
+   * each process costs, and the one figure both could claim is kernel service time, which this
+   * program does not draw. See `src/doc/syscount.txt` §LATENCY. */
+  Object.freeze({ name: "bin/syscount", path: "src/bin/syscount.mjs" }),
   Object.freeze({ name: "bin/yes", path: "src/bin/yes.mjs" }),
   Object.freeze({ name: "bin/term", path: "src/bin/term.mjs" }),
   Object.freeze({ name: "bin/winopen", path: "src/bin/winopen.mjs" }),
@@ -112,6 +118,7 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "doc/files.txt", path: "src/doc/files.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/top.txt", path: "src/doc/top.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/xray.txt", path: "src/doc/xray.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/syscount.txt", path: "src/doc/syscount.txt", mode: DATA_MODE }),
   /* `lessons/`: THE TEACHING CORPUS. A TOP-LEVEL DIRECTORY, WHICH IS THIS BLOCK'S OWN RULE, AND THE
    * FIRST DRAFT PUT IT UNDER `doc/` AND BROKE A CHECK — measured. `scripts/check.py`'s doc clause
    * walks EVERY `doc/` row, requires each to carry a `KEYS` block, derives a program name from the
