@@ -52,8 +52,17 @@ export function setPtyDetached(on) {
   detached = !!on;
 }
 
+/** The name a pty is published under. The pipe's reason exactly (`src/kernel/pipe.mjs`'s
+ *  `nextPipeId`): a master and a slave are two fds in two processes, and without a shared name
+ *  "the shell is parked reading the terminal the terminal is parked reading" cannot be told from
+ *  two processes on two different ptys. Linux names the pair by path — `/dev/ptmx` and
+ *  `/dev/pts/N` — and the N is the same join. There is no `/dev/pts` here (constraint 211: a
+ *  terminal is opened with `pty_open`, not by path), so the number is published as a field. */
+let nextPtyId = 1;
+
 export class Pty {
   constructor() {
+    this.id = nextPtyId++;
     this.input = new ByteRing(PTY_INPUT_BYTES);
     /** The slave's output and the echo, waiting for the master. */
     this.output = new ByteRing(PTY_OUTPUT_BYTES);
@@ -410,6 +419,7 @@ export class Pty {
 
   report() {
     return {
+      id: this.id,
       lflag: this.termios.lflag,
       canonical: this.#on(ICANON), echo: this.#on(ECHO), isig: this.#on(ISIG),
       cc: [...this.termios.cc],

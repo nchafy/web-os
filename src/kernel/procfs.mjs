@@ -165,6 +165,20 @@ function fdLine(d) {
   // THE ONE FIELD THAT JOINS THE TWO NAMESPACES: an fd on a window names its winid, so
   // `/proc/<pid>/fd/4` and `/proc/<pid>/win/<winid>` can be read against each other.
   if (d.win !== undefined) parts.push(`win:\t${d.win.id}`);
+  /* And the fields that join two processes, which is the same move one namespace over.
+   *
+   * `kind:` says a process is on a pipe; it does not say which, and the two ends of one pipe live
+   * in two processes' fd tables. So a parked reader and a parked writer are two unrelated readings
+   * until something names the pipe they share — which is what Linux's `pipe:[inode]` is for
+   * (proc(5)), and what `lsof` joins pipe ends by. The same holds for a pty's master and slave,
+   * where Linux names the pair `/dev/pts/N`. The id is the kernel object's own
+   * (`src/kernel/pipe.mjs`, `src/kernel/pty.mjs`), monotonic and never reused.
+   *
+   * It adds no capability. The number is opaque: there is no call that takes it, and a process can
+   * already read every fd row under every pid. What it adds is the ability to say "these two are
+   * blocked on each other" instead of "these two are blocked". */
+  if (d.pipe !== undefined) parts.push(`pipe:\t${d.pipe.id}`);
+  if (d.pty !== undefined) parts.push(`pty:\t${d.pty.id}`);
   if (d.ino !== undefined) parts.push(`ino:\t${d.ino}`);
   if (d.type !== undefined) parts.push(`type:\t${d.type}`);
   if (d.pos !== undefined) parts.push(`pos:\t${d.pos}`);
