@@ -125,9 +125,9 @@ const BASE_DIRS = Object.freeze(['bin', 'doc', 'icons', 'include', 'lessons', 'l
  * rows of the base. A byte constant is a number that goes stale on the next edit to any program,
  * and a harness that fails for that reason teaches a reader to lower it. So both totals are
  * asserted against TWO independent readings instead: a walk of the base inside a real process,
- * and a `stat` of all 106 paths, with the chunk count derived from those sizes and `MAX_INLINE`.
+ * and a `stat` of all 120 paths, with the chunk count derived from those sizes and `MAX_INLINE`.
  */
-const BASE_FILES = 106
+const BASE_FILES = 120
 /**
  * HOW MANY ENTRIES THOSE TOP DIRECTORIES HOLD ONE LEVEL DEEP, which is a DIFFERENT NUMBER from
  * `BASE_FILES` even while the two coincide.
@@ -141,11 +141,11 @@ const BASE_FILES = 106
  *
  * Measured over `USR_ENTRIES` with
  * `node -e "import('./src/kernel/providerfs.mjs').then(…)"`:
- * bin 38, doc 38, icons 11, include 1, lessons 12, lib 2, share 4.
+ * bin 44, doc 44, icons 11, include 1, lessons 13, lib 2, share 5.
  *
  * Both figures track `USR_ENTRIES.length`, so a milestone that installs a program or a manual page
  * moves them. They coincide because every top-level directory holds files rather than directories:
- * `share/archives` is the only nested one and holds a single `.deb`, so its parent counts 4 either
+ * `share/archives` is the only nested one and holds a single `.deb`, so its parent counts 5 either
  * way. A second nested directory with two files in it separates them, which is why they stay two
  * constants.
  *
@@ -158,7 +158,7 @@ const BASE_FILES = 106
  * `secondCopy`, which is right, while the term that fails is `firstCopy.files`, which it never
  * shows.
  */
-const BASE_TOP_ENTRIES = 106
+const BASE_TOP_ENTRIES = 120
 /** HOW MANY DIRECTORIES THE SEED MAKES: `/home` and the staging root the rename publishes from,
  *  and nothing of the base — `BASE_IN_HOME` in `src/kernel/seed.mjs` is an empty allowlist. The
  *  seed never creates `SEED_DEST` itself; the rename makes it, which is what makes its appearance

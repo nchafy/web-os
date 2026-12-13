@@ -1,0 +1,591 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>web-os M37 — a Doom map, walked by a process, in a browser</title>
+<style>
+/* Structural only. The Aero skin comes from `src/wm/aero.mjs`, as every page from M11 on
+   does it. */
+body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospace; margin:0 }
+/* Fixed height, M13's measured reason: this log grows as the proofs run, and a growing <pre>
+   moves the desktop — and every window and every surface pixel on it — out from under the page. */
+#log { margin:8px; white-space:pre-wrap; height:150px; overflow:auto }
+.ok { color:#8f8 } .bad { color:#f88 }
+/* 680 px because `doom` opens a 960x600 frame at `WIN_ORIGIN_Y` (48), and a frame clamped out of
+   the work area is a frame no gesture can reach. */
+#desktop { position:relative; height:680px; margin:8px; overflow:hidden }
+/* The live column, for the bare URL: the log capped and the desktop taking the rest, which is the
+   defect M26 §3 records — the proofs' fixed geometry applied to the live page left bare background
+   under a Windows 7 taskbar. */
+body.live { display:flex; flex-direction:column; height:100vh }
+body.live #log { height:auto; max-height:22vh; flex:0 0 auto }
+body.live #desktop { flex:1 1 auto; height:auto }
+</style>
+</head>
+<body>
+<pre id="log">M37 starting…</pre>
+<div id="desktop"></div>
+<script>
+  /* Published from a classic script, before the module runs: a module that fails to parse
+     publishes nothing, and a harness with no object to read reports a timeout where there was a
+     syntax error (`www/shell.mjs`'s `newReport` docstring). A classic script cannot `import`,
+     which is why the isolation flag is spelled here rather than taken from `requireIsolation`. */
+  globalThis.M37 = {
+    state: 'starting', isolated: self.crossOriginIsolated === true,
+    proofs: {}, errors: [], faults: [], notes: [], phase: '', readings: {},
+    fetches: { kernels: 0, fetches: 0, retries: 0, timeouts: 0, transport: 0 },
+    bootRetries: 0,
+  }
+</script>
+<script type="module">
+/**
+ * M37's page: a software renderer, in the browser, drawing through the syscall channel.
+ *
+ * The product is at the bare URL — a live desktop with `doom` walking a map in a window of its
+ * own — and `?proofs=1` is the harness (constraint 283).
+ *
+ * What this page measures that `bench/m37-doom/probe.mjs` cannot. That probe calls `renderFrame`
+ * in plain node, so its 3061 fps is a figure for the renderer with none of the browser's four real
+ * costs in it: no `Atomics.wait` park at a syscall, no `dataobj_set` crossing the shared buffer, no
+ * `putImageData`, no compositor. Constraint 387 says so beside the number. This page is where the
+ * frame meets all four, and the ratio between the two figures is the price of the channel.
+ *
+ * Why the picture can be asserted exactly, which is unusual for a renderer. The window event ABI
+ * carries no key release, so `doom` clears every direction at the top of each frame (constraint
+ * 384): a process nobody is typing at never moves, and every frame it draws is the same frame. So
+ * this page can compute the expected picture once, from the same `renderFrame` the program calls,
+ * and compare it to what came back off the canvas without racing the process for which frame is up.
+ *
+ * `renderFrame` is imported and never restated. A page with its own copy of the arithmetic would
+ * agree with the program about a picture neither draws correctly, which is the whole failure the
+ * four-strip addressing invites.
+ */
+import { stageDesktop, requireIsolation, DESKTOP_HELP } from '/www/shell.mjs'
+import { spawnProgram, resultOf, until } from '/www/pagekernel.mjs'
+import {
+  W, H, STRIPS, INTERVAL_MS_DEFAULT, parseWad, readMap, renderFrame,
+} from '/src/bin/doom.mjs'
+import { fbShape, encodeBitmap, BITMAP_HEADER } from '/src/abi.mjs'
+
+const out = document.getElementById('log')
+const desktop = document.getElementById('desktop')
+const say = (s) => { out.textContent += s + '\n'; out.scrollTop = out.scrollHeight }
+const M = globalThis.M37
+const params = new URLSearchParams(location.search)
+
+const CFG = Object.freeze({
+  proofs: params.get('proofs') === '1',
+})
+M.config = CFG
+
+const DOOM_URL = '/src/bin/doom.mjs'
+const WAD_URL = '/src/share/webos1.wad'
+
+/** How many frames the accounting phases are asked for. Two seconds of window at the shipped pace,
+ *  which is enough for a mean and a p95 and short enough that two of them plus a live phase fit
+ *  inside one check. */
+const ACCOUNT_FRAMES = 72
+
+/** How much an accounting phase's ceiling allows beyond its own paced frame time. `doom` holds its
+ *  window up until `-c` and these phases read the account from the EXIT, so a phase that passed no
+ *  ceiling would wait out `resultOf` and file nothing — the defect measured on `fbtest` as a BROKEN
+ *  m33 at 61.23 s. The margin covers the work pacing does not account for: the WAD read, the parse,
+ *  the five syscalls a frame, and a late frame or two on a busy main thread. */
+const ACCOUNT_MARGIN_MS = 8000
+
+/** How many frames the live phase is asked for. At the shipped 28 ms pace that is about 168
+ *  seconds of window, which has to outlast the sampling below, the keys, and the driver's own read
+ *  of this page's globals. */
+const LIVE_FRAMES = 6000
+
+/** How many batches the live window must have replayed before its pixels are read, and how long it
+ *  is given to get there. Batches and not blits: a batch is one frame and a blit is one strip. */
+const WARM_BATCHES = 20
+const WARM_MS = 30000
+
+/** How many left-turn presses the key phase sends. More than one, so the clause is about a key
+ *  reaching a process and not about a single event; well under the frame budget, so the run is
+ *  still walking when they land. */
+const TURN_PRESSES = 8
+
+/**
+ * One run of `bench/m37-doom/probe.mjs` under node, printed beside the browser's figures and never
+ * asserted on.
+ *
+ * A citation and not a constant: it is a different engine with none of the four costs above, so
+ * only the order of magnitude transfers. Constraint 387 carries it and the reason.
+ */
+const NODE = Object.freeze({
+  fps: 3061.2,
+  meanMs: 0.3248,
+  p95Ms: 0.5119,
+  segmentsPerFrame: 448.5,
+})
+
+/** The points the canvas is read back at. A lattice and not hand-picked pixels, so the set is not
+ *  chosen to agree: 5 columns across the frame by 5 rows down it, which crosses the ceiling, the
+ *  far wall, the corridor portal and the floor at the start camera. */
+const SAMPLES = Object.freeze((() => {
+  const rows = []
+  for (let i = 1; i <= 5; i += 1) {
+    for (let j = 1; j <= 5; j += 1) {
+      rows.push([Math.round((W * i) / 6), Math.round((H * j) / 6)])
+    }
+  }
+  return rows
+})())
+
+const round = (x, places = 3) => Math.round(x * 10 ** places) / 10 ** places
+
+/* ---- the page's own reading of the map ------------------------------------------------------- */
+
+/**
+ * Fetch and parse the WAD here, independently of the process.
+ *
+ * The point is that two readings must agree. The program reads it through the filesystem — a
+ * provider mount, a `stat`, 64 KiB reads — and this page reads it over `fetch` from the same
+ * origin. A figure that matches across those two paths is a figure about the file; one taken once
+ * is a figure about whichever path was taken.
+ */
+async function pageMap() {
+  const res = await fetch(WAD_URL)
+  if (!res.ok) throw new Error(`m37: ${WAD_URL} answered ${res.status}`)
+  const raw = new Uint8Array(await res.arrayBuffer())
+  const wad = parseWad(raw)
+  const map = readMap(raw, wad, 'E1M1')
+  if (typeof map === 'string') throw new Error(`m37: the page could not read E1M1: ${map}`)
+  return { raw, wad, map }
+}
+
+/**
+ * The frame the program must be drawing while nobody types at it, computed here.
+ *
+ * `renderFrame` writes into strip buffers, so the expected pixel for (x, y) is at the row's
+ * position WITHIN its strip and not at its position in the frame. Getting that wrong is the
+ * four-strip defect `bench/m37-doom/probe.mjs --control strip-row-offset` exists for, and a page
+ * that got it wrong here would report a correct renderer as broken.
+ */
+function standingFrame(map) {
+  const shape = fbShape(W, H, STRIPS)
+  const zero = new Uint8Array(W * shape.rows * 4)
+  const bufs = []
+  for (let s = 0; s < STRIPS; s += 1) bufs.push(encodeBitmap(W, shape.rows, zero))
+  const cam = {
+    x: map.spawn.x,
+    y: map.spawn.y,
+    ang: (map.spawn.angle * Math.PI) / 180,
+    sector: map.startSector,
+  }
+  const stats = renderFrame(map, cam, bufs, shape)
+  const at = (x, y) => {
+    const s = Math.floor(y / shape.rows)
+    const o = BITMAP_HEADER + ((y - s * shape.rows) * W + x) * 4
+    const b = bufs[s]
+    return `rgba(${b[o]},${b[o + 1]},${b[o + 2]},${b[o + 3]})`
+  }
+  return { at, stats, cam }
+}
+
+/* ---- the kernel, and the window ------------------------------------------------------------- */
+
+const stateDump = async (k) => {
+  try {
+    return await k.state()
+  } catch (error) {
+    return { why: String(error) }
+  }
+}
+
+/** The frames whose surface is this program's. The size is the discriminator because nothing else
+ *  on the desktop opens a 320x200 one. */
+const doomFrames = (host) => {
+  const rows = []
+  for (const entry of host.frames.values()) {
+    if (entry && entry.surface && entry.surface.w === W && entry.surface.h === H) rows.push(entry)
+  }
+  return rows
+}
+
+const doomEntry = (host, exclude) => doomFrames(host).find((e) => !exclude.has(e.id)) || null
+
+/** Every sampled point, read back off the canvas in one go. No `await` in here, which is what makes
+ *  the 25 points one frame: a replay runs in its own message task, so nothing repaints between the
+ *  first `pixel` call and the last. */
+const samplePixels = (surf) => SAMPLES.map(([x, y]) => ({ x, y, got: surf.pixel(x, y) }))
+
+/**
+ * How many of the four strips on screen carry a written pixel at all.
+ *
+ * One point per strip, at its middle row, read for ALPHA. `encodeBitmap` zero-fills, so an alpha of
+ * 0 is a payload nothing was written into; `renderFrame` fills every column from the ceiling to
+ * the floor, so in a correct frame all four are 255. Measured over the real renderer: 16,000 of
+ * 16,000 pixels written in each of the four, every one at alpha 255.
+ *
+ * This is the clause that is about the addressing, and the colour-variety one below is not. A
+ * strip is a payload with its own origin, so indexing it by the frame row sends every write for
+ * strips 1 to 3 past the end of a 50-row buffer, where an out-of-bounds assignment is dropped. The
+ * variety clause turns in that world too, but for a reason that would evaporate if the sample
+ * lattice moved or the frame filled differently — it was written as an anti-vacuity guard and it
+ * is kept as one. This clause names the defect instead of catching it by consequence.
+ */
+const stripsWritten = (surf) => {
+  const rows = H / STRIPS
+  const x = Math.floor(W / 2)
+  let written = 0
+  const seen = []
+  for (let s = 0; s < STRIPS; s += 1) {
+    const got = surf.pixel(x, s * rows + Math.floor(rows / 2))
+    const alpha = Number((/,\s*(\d+)\)\s*$/.exec(got) || [0, 0])[1])
+    seen.push({ strip: s, got, alpha })
+    if (alpha > 0) written += 1
+  }
+  return { written, of: STRIPS, seen }
+}
+
+/** Send one keydown the way a reader's keyboard does, at the element `WinHost` listens on.
+ *  `#keys` reads `event.key` for the keysym (`KEYSYM_BY_KEY`), so the name and not the code. */
+function pressKey(entry, key) {
+  const el = entry.surface && entry.surface.el
+  if (!el) throw new Error('m37: the live window has no surface element to type at')
+  el.focus()
+  el.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true }))
+}
+
+/* ---- the phases ------------------------------------------------------------------------------ */
+
+/** The ceiling an accounting phase must declare, derived from the pace it asked for and never
+ *  chosen: a ceiling under the paced frame time would cut the run being measured. */
+const accountCeilingFor = (frames, interval) =>
+  frames * (interval > 0 ? interval : 1) + ACCOUNT_MARGIN_MS
+
+/**
+ * Run `doom` to completion and return its account.
+ *
+ * The exit is waited for and not assumed: `resultOf` waits by pid, so a program that faulted files
+ * no row and the wait says so rather than this page reading another process's.
+ */
+async function accountPhase(k, label, extra, interval = INTERVAL_MS_DEFAULT) {
+  M.phase = label
+  const argv = ['doom', '-n', String(ACCOUNT_FRAMES), '-f', String(interval),
+    '-c', String(accountCeilingFor(ACCOUNT_FRAMES, interval)), ...extra]
+  const { pid } = await spawnProgram(k, DOOM_URL, argv)
+  say(`${label}: \`${argv.join(' ')}\` spawned as pid ${pid}; waiting for its account…`)
+  const row = await resultOf(k, pid, 90000)
+  if (!row || typeof row.frames !== 'number') {
+    throw new Error(`${label}: doom (pid ${pid}) filed no account: ${JSON.stringify(row)
+      .slice(0, 400)}; kernel: ${JSON.stringify(await stateDump(k)).slice(0, 600)}`)
+  }
+  say(`${label}: ${row.frames} frames in ${row.ms} ms -> ${row.fps} fps, mean ${row.meanMs} ms, `
+    + `p95 ${row.p95Ms} ms, render ${row.renderMs} ms, calls ${row.callMs} ms, `
+    + `${row.segments} segments, ${row.pixels} pixels, ${row.openColumns} open, exit ${row.exit}`)
+  return row
+}
+
+/**
+ * Run `doom`, type at it while it runs, and read the account its exit files.
+ *
+ * The keys have to go in before the exit, so this phase cannot be `accountPhase` with presses
+ * bolted on: it spawns, waits for the window to appear, presses, and only then waits for the row.
+ * The window is gone by the time the account arrives — a process's exit is what reaps its windows —
+ * so the presses and the reading cannot be the same await.
+ *
+ * It is spawned paced. Flat out, 72 frames are over in a few milliseconds and the window would be
+ * gone before the first press, which is a race that would read as a key the process never got.
+ */
+async function keyedPhase(k, host) {
+  M.phase = 'keyed'
+  const before = new Set(doomFrames(host).map((e) => e.id))
+  const interval = INTERVAL_MS_DEFAULT
+  const argv = ['doom', '-n', String(ACCOUNT_FRAMES), '-f', String(interval),
+    '-c', String(accountCeilingFor(ACCOUNT_FRAMES, interval))]
+  const { pid } = await spawnProgram(k, DOOM_URL, argv)
+  say(`keyed: \`${argv.join(' ')}\` spawned as pid ${pid}; waiting for its window to type at…`)
+
+  const found = await until(() => Boolean(doomEntry(host, before)), WARM_MS)
+  const entry = doomEntry(host, before)
+  if (found < 0 || !entry) {
+    throw new Error(`keyed: doom (pid ${pid}) opened no new ${W}x${H} surface in ${WARM_MS} ms; `
+      + `kernel: ${JSON.stringify(await stateDump(k)).slice(0, 600)}`)
+  }
+  for (let i = 0; i < TURN_PRESSES; i += 1) pressKey(entry, 'ArrowLeft')
+  say(`keyed: ${TURN_PRESSES} left presses sent at window ${entry.id}; waiting for its account…`)
+
+  const row = await resultOf(k, pid, 90000)
+  if (!row || typeof row.frames !== 'number') {
+    throw new Error(`keyed: doom (pid ${pid}) filed no account: ${JSON.stringify(row)
+      .slice(0, 400)}; kernel: ${JSON.stringify(await stateDump(k)).slice(0, 600)}`)
+  }
+  say(`keyed: ${row.keys} keys, ${row.unknownKeys} not understood; the eye went from `
+    + `${row.startX},${row.startY} at ${row.startAng} rad to ${row.camX},${row.camY} at `
+    + `${row.camAng} rad`)
+  return row
+}
+
+/**
+ * Leave one running, read its pixels, then type at it.
+ *
+ * It waits for a batch count rather than for a time: the program paints on its own schedule and a
+ * sleep would be a race this page could not report.
+ */
+async function livePhase(k, host, page) {
+  M.phase = 'live'
+  /* The accounting phases' windows, by id, taken BEFORE the spawn: whichever the host has not yet
+     been told to destroy is a window this phase must not read. */
+  const before = new Set(doomFrames(host).map((e) => e.id))
+  const argv = ['doom', '-n', String(LIVE_FRAMES)]
+  const { pid } = await spawnProgram(k, DOOM_URL, argv)
+  say(`live: \`${argv.join(' ')}\` spawned as pid ${pid} and left running…`)
+
+  const found = await until(() => Boolean(doomEntry(host, before)), WARM_MS)
+  const entry = doomEntry(host, before)
+  if (found < 0 || !entry) {
+    throw new Error(`live: doom (pid ${pid}) opened no new ${W}x${H} surface within ${WARM_MS} ms; `
+      + `frames: ${[...host.frames.values()].map((e) => (e.surface
+        ? `win ${e.id} ${e.surface.w}x${e.surface.h}` : `win ${e.id} no surface`)).join(', ')}; `
+      + `kernel: ${JSON.stringify(await stateDump(k)).slice(0, 600)}`)
+  }
+  const surf = entry.surface
+  const warmed = await until(() => surf.batches >= WARM_BATCHES, WARM_MS)
+  const standing = samplePixels(surf)
+  const strips = stripsWritten(surf)
+
+  /* Then the keys. Each press moves the eye for one frame, so the picture after eight of them is a
+     picture from a camera this page cannot predict — which is why the clause below is that it
+     CHANGED and not what it changed to. The arithmetic is the key accounting phase's. */
+  for (let i = 0; i < TURN_PRESSES; i += 1) pressKey(entry, 'ArrowLeft')
+  const afterBatch = surf.batches
+  await until(() => surf.batches >= afterBatch + 3, WARM_MS)
+  const turned = samplePixels(surf)
+
+  const want = SAMPLES.map(([x, y]) => page.at(x, y))
+  const matched = standing.filter((row, i) => row.got === want[i]).length
+  const moved = turned.filter((row, i) => row.got !== standing[i].got).length
+  const distinct = new Set(standing.map((row) => row.got)).size
+
+  say(`live: window ${entry.id}, ${surf.batches} batches; ${matched} of ${SAMPLES.length} sampled `
+    + `pixels equal the page's own render, ${distinct} distinct colours among them, `
+    + `${strips.written} of ${strips.of} strips written, `
+    + `${moved} moved after ${TURN_PRESSES} presses`)
+  if (strips.written < strips.of) {
+    for (const row of strips.seen) {
+      if (row.alpha === 0) say(`  BAD  strip ${row.strip} is unwritten: ${row.got}`)
+    }
+  }
+  if (matched < SAMPLES.length) {
+    for (let i = 0; i < SAMPLES.length; i += 1) {
+      if (standing[i].got !== want[i]) {
+        say(`  BAD  (${standing[i].x},${standing[i].y}) got ${standing[i].got} want ${want[i]}`)
+      }
+    }
+  }
+  return { pid, entry, surf, warmed, matched, moved, distinct, strips, batches: surf.batches }
+}
+
+/* ---- the clauses ----------------------------------------------------------------------------- */
+
+/** The program read the file the page read, and found the same things in it. Two paths, one file:
+ *  the process came through the filesystem and this page through `fetch`. */
+const proofWad = (row, page) => ({
+  'the program read the whole file': row.bytes === page.raw.length,
+  'and found the lumps the page found': row.lumps === page.wad.lumps.length,
+  'and the same line count': row.lines === page.map.lines.length,
+  'and the same sector count': row.sectors === page.map.sectors.length,
+  'and the same thing count': row.things === page.map.things.length,
+  'and started where the map says': row.startX === page.map.spawn.x
+    && row.startY === page.map.spawn.y,
+})
+
+/** A frame was drawn, and the shape of the work is the shape a portal walk has. */
+const proofRender = (row, page) => ({
+  'it drew every frame it was asked for': row.frames === ACCOUNT_FRAMES,
+  'at a rate above zero': row.fps > 0,
+  'it wrote pixels': row.pixels > 0,
+  /* Every column reached a wall. A column that runs out of portals is a map whose sectors do not
+     close, and it is the only symptom such a map has — the picture still looks like a room. */
+  'no column left the map': row.openColumns === 0,
+  'it crossed portals, so the walk is not one sector': row.portals > 0,
+  /* The segment count is the renderer's own shape and transfers between engines where the rate does
+     not: it is geometry per frame and not time. Within a quarter of the node figure. */
+  'segments a frame match the node figure': row.frames > 0
+    && Math.abs(row.segments / row.frames - NODE.segmentsPerFrame) < NODE.segmentsPerFrame / 4,
+  'and the page renders the same count': Math.abs(page.stats.segments
+    - row.segments / row.frames) < 1,
+  'nothing was refused': row.refusals === 0,
+})
+
+/** The browser's figures, and the four costs node does not have. */
+const proofBrowser = (paced, flat) => ({
+  'a paced run met its pace': paced.lateFrames < ACCOUNT_FRAMES / 2,
+  'an unpaced run is faster than a paced one': flat.fps > paced.fps,
+  'render time is accounted separately from call time': flat.renderMs > 0 && flat.callMs > 0,
+  /* The gating claim: the renderer fits a frame. Not the node figure — the browser's own, measured
+     with the park, the shared buffer, `putImageData` and the compositor all in it. */
+  'the browser frame fits the shipped pace': flat.meanMs < INTERVAL_MS_DEFAULT,
+  'and its p95 fits too': flat.p95Ms < INTERVAL_MS_DEFAULT,
+})
+
+/** Keys reached the process, and a turn did not translate. */
+const proofKeys = (row) => ({
+  'every press reached the process': row.keys === TURN_PRESSES,
+  'and none of them was unrecognised': row.unknownKeys === 0,
+  'the eye turned': row.camAng !== row.startAng,
+  /* Left is counter-clockwise, which `stepCamera` writes as a DECREASING angle. A sign clause and
+     not a magnitude one: the step is `TURN_SPEED * dt` and this page does not know `dt`. */
+  'and it turned left': row.camAng < row.startAng,
+  /* The sharp one. A turn is a rotation about the eye, so the eye did not move — this is what
+     catches a turn that leaked into the translation terms, which no picture clause would see. */
+  'and turning did not move it': row.camX === row.startX && row.camY === row.startY,
+})
+
+/** The canvas carries the picture the page computed, and typing changes it. */
+const proofPixels = (live) => ({
+  'the window opened and warmed up': live.warmed >= 0 && live.batches >= WARM_BATCHES,
+  /* The clause about the ADDRESSING. A strip is a payload with its own origin, so indexing it by
+     the frame row drops every write for strips 1 to 3 past the end of a 50-row buffer and leaves
+     them at the alpha `encodeBitmap` zero-filled. `--negative frame-row-offset` is that world. */
+  'every strip on screen carries written pixels': live.strips.written === live.strips.of,
+  'every sampled pixel is the one the page rendered': live.matched === SAMPLES.length,
+  /* Without this the clause above is satisfied by a flat frame compared against a flat frame. */
+  'and the sample is not one flat colour': live.distinct >= 4,
+  'typing changed the picture': live.moved > 0,
+})
+
+const sayReadings = (r) => {
+  say('')
+  say(`  ${'phase'.padEnd(10)}${'fps'.padStart(10)}${'mean ms'.padStart(10)}`
+    + `${'p95 ms'.padStart(10)}${'render ms'.padStart(11)}${'call ms'.padStart(10)}`)
+  for (const [name, row] of Object.entries(r.phases)) {
+    say(`  ${name.padEnd(10)}${String(row.fps).padStart(10)}${String(row.meanMs).padStart(10)}`
+      + `${String(row.p95Ms).padStart(10)}${String(row.renderMs).padStart(11)}`
+      + `${String(row.callMs).padStart(10)}`)
+  }
+  say(`  node       ${String(NODE.fps).padStart(9)}${String(NODE.meanMs).padStart(10)}`
+    + `${String(NODE.p95Ms).padStart(10)}${'-'.padStart(11)}${'-'.padStart(10)}`)
+  say('')
+  say(`  the channel costs ${r.gap.ratio}x the renderer, measured on the rate: node runs flat out `
+    + `at ${NODE.fps} fps and this browser at ${r.gap.fpsBrowser}, with the park, the shared `
+    + 'buffer, putImageData and the compositor in it')
+  say(`  of ${r.gap.wallMsPerFrame} ms of wall a frame, the program accounts for `
+    + `${r.gap.accountedMsPerFrame} ms and ${r.gap.unattributedMsPerFrame} ms is outside its own `
+    + 'brackets — a parked process has no clock for the interval it was not running, so this is '
+    + 'printed and not asserted on')
+}
+
+async function runProofs() {
+  const { k, host } = await stageDesktop({
+    into: desktop, report: M, say, label: 'm37', programs: [],
+  })
+  const read = await pageMap()
+  const standing = standingFrame(read.map)
+  const page = { ...read, at: standing.at, stats: standing.stats }
+  say(`page: ${WAD_URL} is ${read.raw.length} bytes, ${read.wad.lumps.length} lumps; E1M1 has `
+    + `${read.map.lines.length} lines, ${read.map.sectors.length} sectors, `
+    + `${read.map.things.length} things; the start frame is ${standing.stats.segments} segments `
+    + `and ${standing.stats.pixels} pixels`)
+
+  const paced = await accountPhase(k, 'paced', [])
+  const flat = await accountPhase(k, 'flat-out', [], 0)
+  const keyed = await keyedPhase(k, host)
+  const live = await livePhase(k, host, page)
+
+  M.readings = {
+    phases: { paced, 'flat-out': flat, keyed },
+    live: {
+      window: live.entry.id, batches: live.batches,
+      matched: live.matched, of: SAMPLES.length, distinct: live.distinct, moved: live.moved,
+      stripsWritten: live.strips.written, strips: live.strips.of, stripAlphas: live.strips.seen,
+    },
+    map: {
+      bytes: read.raw.length, lumps: read.wad.lumps.length,
+      lines: read.map.lines.length, sectors: read.map.sectors.length,
+      things: read.map.things.length,
+      segmentsPerFrame: page.stats.segments,
+    },
+    gap: {
+      fpsNode: NODE.fps,
+      fpsBrowser: flat.fps,
+      ratio: flat.fps > 0 ? round(NODE.fps / flat.fps, 2) : 0,
+      frameMsNode: NODE.meanMs,
+      frameMsBrowser: flat.meanMs,
+      whyNodeIsFaster: 'node has no Atomics.wait park, no dataobj_set across the shared buffer, '
+        + 'no putImageData and no compositor',
+      /* The program's own brackets do not add up to its wall clock, and that is printed rather
+         than asserted because the remainder has not been attributed. Measured on the flat-out
+         phase: 72 frames in 409 ms is 5.68 ms of wall each, and render plus calls plus sleep is
+         0.90 ms of it. The 4.8 ms remainder is outside both brackets — the awaits between a
+         syscall's reply and the next frame's first op, which is where the macrotask scheduling
+         and whatever the compositor makes the main thread wait for both live. A figure with an
+         unattributed four fifths is not a frame time, so the headline this check asserts on is
+         the RATE, which has no remainder in it: 175 fps flat out against a 35 fps pace.
+         Naming it is the point. A reader comparing `frameMsBrowser` to `frameMsNode` would read
+         2.8x where the rate says 17x, and neither number is wrong — they bracket different
+         things. `src/bin/doom.mjs` cannot close this itself: a process parked in `Atomics.wait`
+         has no clock reading for the interval it was not running. */
+      wallMsPerFrame: flat.frames > 0 ? round(flat.ms / flat.frames) : 0,
+      accountedMsPerFrame: flat.frames > 0
+        ? round((flat.renderMs + flat.callMs + flat.sleepMs) / flat.frames) : 0,
+      unattributedMsPerFrame: flat.frames > 0
+        ? round((flat.ms - flat.renderMs - flat.callMs - flat.sleepMs) / flat.frames) : 0,
+    },
+  }
+
+  M.proofs.wad = proofWad(paced, page)
+  M.proofs.render = proofRender(paced, page)
+  M.proofs.browser = proofBrowser(paced, flat)
+  M.proofs.keys = proofKeys(keyed)
+  M.proofs.pixels = proofPixels(live)
+
+  sayReadings(M.readings)
+
+  let pass = 0
+  let fail = 0
+  for (const [name, clauses] of Object.entries(M.proofs)) {
+    for (const [clause, ok] of Object.entries(clauses)) {
+      if (ok) { pass += 1 } else { fail += 1; say(`  BAD  ${name}.${clause}`) }
+    }
+  }
+  say(`\nM37: ${pass} of ${pass + fail} expectations`)
+  M.readings.pass = pass
+  M.readings.fail = fail
+  M.state = fail ? 'failed' : 'done'
+  M.verdict = fail ? 'red' : 'green'
+}
+
+async function runLive() {
+  say('desktop: staged by /www/shell.mjs, which is what every page\'s live mode imports.')
+  document.body.classList.add('live')
+  await stageDesktop({
+    into: desktop, report: M, say, label: 'm37', liveClass: 'live',
+    programs: ['doom', 'term'],
+    help: [...DESKTOP_HELP,
+      '  this page opens `doom` for you: a Doom map walked one screen column at a time, 320x200',
+      '  stretched to the window. Arrows or w/a/s/d to move, q to quit — a press is one frame of',
+      '  movement, so hold a key and the keyboard repeat walks you. Type `man doom` for the rest'],
+  })
+  M.state = 'done'
+  M.verdict = 'live'
+}
+
+/* The entry point is below every declaration, which is constraint 301 and not a convention:
+ * `www/m17.html` called `main()` about 800 lines above a `const` its live branch read, so the bare
+ * URL threw `Cannot access … before initialization` in both engines while the suite — which loads
+ * `?proofs=1` — stayed green. `node --check` parses and does not execute, so nothing but position
+ * prevents it. */
+async function main() {
+  if (!requireIsolation(M, say, out)) return
+  out.textContent = CFG.proofs ? 'M37 — the proofs\n' : 'M37 — doom, live\n'
+  try {
+    if (CFG.proofs) await runProofs()
+    else await runLive()
+  } catch (error) {
+    const message = String((error && error.stack) || error)
+    say(`ERROR: ${message}`)
+    M.errors.push(message)
+    M.state = 'error'
+  }
+}
+
+main()
+</script>
+</body>
+</html>

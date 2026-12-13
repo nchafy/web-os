@@ -230,7 +230,7 @@ export class Pty {
 
   /** write(master): INPUT. Always accepts everything — a terminal does not block the typist. */
   writeInput(src) {
-    // M4a'S NEGATIVE CONTROL. ACCEPTED and DISCARDED, so every other link stays working and only
+    // M4a's negative control. ACCEPTED and DISCARDED, so every other link stays working and only
     // the pty stops being the pty — which is what makes a locally-echoing widget's check go RED.
     if (detached) {
       this.stats.discarded += src.length;

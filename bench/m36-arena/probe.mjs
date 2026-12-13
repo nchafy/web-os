@@ -635,8 +635,23 @@ function score(mod) {
     const end = rest.search(/\n[A-Z][A-Z ,'-]*\n\n/);
     return end < 0 ? rest : rest.slice(0, end);
   };
-  const rowsOf = (text) => [...text.matchAll(/^ {2}(\S.*?)\s{2,}(\S.*)$/gm)]
-    .map((m) => ({ key: m[1], what: m[2] }));
+  /* A gloss wrapped onto a following line is still that row's gloss, so the continuation is
+     absorbed rather than skipped. Only a line at exactly two spaces of indent OPENS a row —
+     `scripts/check.py`'s `_DOC_ROW_OPENER` draws the same boundary — so anything indented deeper
+     belongs to the row above it. Reading the opening line alone compares a TRUNCATED page gloss
+     against a whole one, which fails on a wrapped row and, worse, would pass a page that
+     documented only as much of the gloss as fitted. S7's 80-column bound makes wrapping the
+     normal case rather than the exception. */
+  const rowsOf = (text) => {
+    const rows = [];
+    for (const line of text.split("\n")) {
+      const row = /^ {2}(\S.*?)\s{2,}(\S.*)$/.exec(line);
+      if (row) { rows.push({ key: row[1], what: row[2] }); continue; }
+      const cont = /^ {3,}(\S.*)$/.exec(line);
+      if (cont && rows.length) rows[rows.length - 1].what += ` ${cont[1]}`;
+    }
+    return rows;
+  };
   const docKeys = rowsOf(section("KEYS"));
   const docOptions = rowsOf(section("OPTIONS"));
   const wantKeys = [...KEY_DOC_ROWS, ...POINTER_DOC_ROWS];

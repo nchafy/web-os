@@ -114,9 +114,14 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "bin/desktop", path: "src/bin/desktop.mjs" }),
   Object.freeze({ name: "bin/fbtest", path: "src/bin/fbtest.mjs" }),
   Object.freeze({ name: "bin/man", path: "src/bin/man.mjs" }),
+  Object.freeze({ name: "bin/doom", path: "src/bin/doom.mjs" }),
   Object.freeze({ name: "share/logo.png", path: "src/share/logo.png", mode: DATA_MODE }),
   Object.freeze({ name: "share/logo.rgba", path: "src/share/logo.rgba", mode: DATA_MODE }),
   Object.freeze({ name: "share/readme.txt", path: "src/share/readme.txt", mode: DATA_MODE }),
+  /* A map, not a picture, so it is `share/` and not `icons/`: `scripts/mkwad.py` writes it and
+   * `src/bin/doom.mjs` is its one reader. Generated rather than downloaded — the retail map data
+   * is id Software's (386). */
+  Object.freeze({ name: "share/webos1.wad", path: "src/share/webos1.wad", mode: DATA_MODE }),
   Object.freeze({
     name: "share/archives/hello_1.0-1.deb",
     path: "src/share/archives/hello_1.0-1.deb",
@@ -254,6 +259,7 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "doc/yes.txt", path: "src/doc/yes.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/desktop.txt", path: "src/doc/desktop.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/fbtest.txt", path: "src/doc/fbtest.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/doom.txt", path: "src/doc/doom.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/imgview.txt", path: "src/doc/imgview.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/oldhome.txt", path: "src/doc/oldhome.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/paint.txt", path: "src/doc/paint.txt", mode: DATA_MODE }),

@@ -113,6 +113,16 @@ deliberately: its own comment records that S3 and S6 go on scoring a backticked 
 shouted identifier is still shouting. The lint cannot tell a drawn string from a shouted sentence,
 and nothing could without knowing what the program emits.
 
+**A new `docs/CONSTRAINTS.md` entry MUST be written in sentence case, and the existing shouted ones
+stay.** The file's convention through 364 is a shouted headline; everything from 380 on is sentence
+case, and that is a deliberate split rather than drift. The argument is the ratchet's: S3's budget
+can only fall, so a convention whose canonical form is shouted is a convention nothing new can join
+— a reader adding an entry would have to de-shout something unrelated to pay for it. A string whose
+canonical form is unaffordable is not a convention any more. The same reasoning retired
+`STALE AS A RIG` for new rigs in favour of `Stale as a rig:`, with the ~25 existing ones left alone.
+Three readers reached this independently on 2026-12-12 before it was written down once, which is the
+cost of leaving it implicit.
+
 So those runs MUST be left exactly as the program spells them, and the budget carries the residue.
 Six sit in `MILESTONES.md` today, each verified against the line that emits it —
 `src/bin/xray.mjs:1352`, `:520`, `bench/m32-xray/drive.py:586`, `:524`,
@@ -307,6 +317,30 @@ table. So a page cannot end its asserted region, and the indent is the whole tes
 
 **A page MUST wrap at 80 columns**, not S6's 100. 80 is the pty's default `cols`
 (`src/kernel/pty.mjs`), and a page at 100 wraps on the reader's terminal.
+
+`lint_man_pages` in `scripts/check_style.py` is the gate, and it did not exist for the first day
+this rule did — which is why `src/doc/xray.txt` was written to S6's 100 and is 20 columns over on
+81 lines. The bound is READ OUT OF `src/kernel/pty.mjs` rather than restated: a literal 80 in two
+files is how the two come apart, and a `cols:` default the gate cannot find is a `SystemExit` and
+never a fallback, because a page scored against a width the kernel does not use reports clean and
+means nothing. `src/doc/top.txt`'s 11 lines were rewrapped with the words asserted identical, and
+the page's sentinel moved from `are kill(2).` to `the verbs here are kill(2).` without breaking
+anything, because `_landing_docs` DERIVES the sentinel from the page's own last non-empty line
+rather than spelling it.
+
+**The remaining debt is a NAMED page and not a count**, in `MAN_DEBT`. A count says the tree owes
+81 lines and not which page owes them. Each row is a ceiling that may only fall and it EXPIRES: a
+page that reaches zero overlong lines fails the gate until its row is deleted, which is
+`scripts/publish.py`'s `UNFETCHED` shape and for the same reason. `xray.txt` is not reflowed here
+because its KEYS and FIELDS tables indent continuations to column 21, so rewrapping the glosses
+changes what `_doc_table_rows` parses and `check_landing` asserts — a browser check, owed with the
+rewrap beside it.
+
+**The expiry and the derived bound interact in one direction.** If the pty's `cols:` ever RISES,
+every debt row reaches zero overlong lines in that same commit, and a satisfied row must be deleted
+or the gate fails — so one kernel line turns the gate red on every row at once. That is the
+mechanism working, and the reader meets it as "I broke the gate by editing the pty", so the failure
+message names the cause rather than only the row.
 
 **There is no cumulative length budget, and an earlier draft of this rule asserted one.** The
 belief was that `src/wm/terminal.mjs`'s 400-line cap is shared by every page the harness cats into

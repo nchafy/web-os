@@ -31,8 +31,8 @@ LATENCY
 `LAT/ms` is not kernel service time, and the difference is the whole reason this
 window is not a second copy of `top`. It is the wall time between the enter
 record and the exit record, so for a blocking call -- a `read` on an empty pipe,
-a `poll` with a timeout -- almost all of it is a parked process and none of it is
-the kernel working.
+a `poll` with a timeout -- almost all of it is a parked process and none of it
+is the kernel working.
 
 The service figure is `kernelms` in /proc/<pid>/status, and `top`'s `KRNL%`
 column is that figure as a rate. A row here with a large latency and a small
@@ -96,16 +96,16 @@ that resolves the number to the call's name.
 
 The duration is a floor and the head says so. The trace's timestamps are
 `performance.now()` readings taken in the kernel's worker, and every worker has
-its own time origin -- so subtracting this program's clock from one of them would
-produce a plausible number with no meaning. The figure is measured against the
-newest record in the trace instead, which is the kernel's clock on both sides
-and therefore a real duration. Nothing has been written since that record, so
-the process has been inside its call for at least that long.
+its own time origin -- so subtracting this program's clock from one of them
+would produce a plausible number with no meaning. The figure is measured against
+the newest record in the trace instead, which is the kernel's clock on both
+sides and therefore a real duration. Nothing has been written since that record,
+so the process has been inside its call for at least that long.
 
 It is withheld on any disagreement. /proc is read after the trace, so a process
 can enter a different call in between; when the open record names a different
-call than the status file does, the two readings are about different calls and no
-figure would be honest.
+call than the status file does, the two readings are about different calls and
+no figure would be honest.
 
 This window appears in its own pane, parked in `read`. That is not a bug and it
 is not this program being slow: the kernel generates /proc content inside the

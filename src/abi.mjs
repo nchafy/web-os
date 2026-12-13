@@ -2229,6 +2229,39 @@ export function encodeBitmap(w, h, pixels) {
 }
 
 /**
+ * How a `w` by `h` RGBA frame is split into `strips` bitmap payloads, and what that costs per
+ * frame. Pure arithmetic over `MAX_INLINE` and `BITMAP_HEADER`, which is why it is here: the
+ * numbers are the ABI's, not a program's taste.
+ *
+ * It lives in this file because it has two callers that cannot share it any other way.
+ * `src/bin/fbtest.mjs` measured the shape and `src/bin/doom.mjs` draws through it, and
+ * `PROGRAM_IMPORTS` in `src/kernel/exec.mjs` is `["/src/abi.mjs"]` -- so a program may not import
+ * another program, and the alternative to one definition here is the same arithmetic written twice
+ * with nothing holding the copies together.
+ *
+ * `appendCopy` is what a strip over `MAX_INLINE` costs beyond its own bytes: `DOBJ_F_APPEND`
+ * reallocates and recopies the whole held payload per chunk, so the total is quadratic in the chunk
+ * count and is the term that makes one whole-frame object the expensive shape.
+ */
+export function fbShape(w, h, strips) {
+  const rows = h / strips;
+  const bytes = BITMAP_HEADER + w * rows * 4;
+  const chunks = Math.ceil(bytes / MAX_INLINE);
+  let appendCopy = 0;
+  for (let i = 1; i < chunks; i += 1) appendCopy += i * MAX_INLINE;
+  return {
+    strips,
+    rows,
+    bytes,
+    chunks,
+    appendCopy: appendCopy * strips,
+    frameBytes: bytes * strips,
+    // One `dataobj_set` per chunk per strip, and one `win_draw` carrying every blit op.
+    syscallsPerFrame: chunks * strips + 1,
+  };
+}
+
+/**
  * One `DL_BLIT` op: draw the bitmap `fd`'s payload holds with its top-left at `x`, `y`.
  *
  * `x` and `y` are SURFACE px (the op's own docstring says why), and the extent is the payload's.

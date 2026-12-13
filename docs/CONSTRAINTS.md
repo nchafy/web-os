@@ -1443,7 +1443,7 @@ eleven stripped bindings.
 ## What a second engine found, in an hour, with M6 already green
 
 206. **`worker-src 'none'` on a worker's own script stops Firefox starting that worker.** Firefox
-    applies a worker script's own `worker-src` to that worker'S creation, so the policy M6 shipped
+    applies a worker script's own `worker-src` to that worker's creation, so the policy M6 shipped
     told Firefox to refuse the very worker it describes and no process ever ran. Chrome applies the
     directive to workers created BY the realm. Bisected on Firefox 156.0.1 against Chrome
     157.0.8103.52, one headless run per variant:
@@ -1664,7 +1664,7 @@ eleven stripped bindings.
     one event per `pointermove` against a 256-record queue (constraint 213), so a second of hovering
     would overflow a queue the process is being asked to drain." The overflow it predicted is real;
     what was wrong was the remedy.
-    **The overflow is the append'S, not the hover'S.** Measured by `bench/m19-hover/probe.py` over
+    **The overflow is the append's, not the hover's.** Measured by `bench/m19-hover/probe.py` over
     500 driven buttonless `mouseMoved` dispatches into one `files` window, Chrome 158 headless /
     macOS 26.7.2 / Apple M2 Pro, each world served from its own patched copy of the tree:
 
@@ -3558,7 +3558,7 @@ and
     and only the second one bounds the renders: `libos.write` is a short-count loop and the ring is
     16,384 bytes, so a 65,404-byte block is four syscalls and four wakes. A bigger block cannot
     improve on it and a smaller one would.
-    **And it is why responsiveness is the program'S business and not only the shell'S.** The
+    **And it is why responsiveness is the program's business and not only the shell's.** The
     reader's stop is Ctrl-C; SIGINT is fatal by default so the kernel applies the disposition
     itself, but the byte has to travel the main thread to get there. A program that starves the main
     thread has taken away the only thing that stops it.
@@ -4553,3 +4553,66 @@ and
     anything to be absent from: `CLEAN_LABELS` in `bench/m35-touch/probe.py` is that list, as data
     and deliberately not read back from the run, for `PREFLIGHT_ROWS`' reason — **a run that
     quietly scores 23 of 23 looks better than one that scores 23 of 25.**
+386. **A generated map carries no nodes, so it is a valid WAD the vanilla engine would refuse to
+    play.** `scripts/mkwad.py` writes eleven lumps and five of them are present and empty: `SEGS`,
+    `SSECTORS`, `NODES`, `REJECT` and `BLOCKMAP`. Those five are a node builder's output, and
+    there is no node builder here — `src/bin/doom.mjs` raycasts the lines of the sector the eye is
+    in rather than descending a tree, so it needs none of them. Writing them as zero-size
+    directory entries rather than omitting them is the honest shape: the format has a place for
+    each, a reader that wants one finds it empty, and a reader that infers "this lump is absent, so
+    this is not a map" is told otherwise.
+    **The map is generated rather than downloaded, and the reason is a licence.** `doom1.wad` is id
+    Software's and is not redistributable. Freedoom's data is released under a permissive licence
+    (<https://freedoom.github.io/>), which would answer the licence and not the build: it would
+    arrive by download, and this repository has no build step and vendors no binary it did not
+    write. So the map is a script's output, on `scripts/mkicons.py`'s precedent, and `--check`
+    re-renders and compares bytes.
+    **The empty lumps are the measurement of what is owed.** A map this program cannot draw from is
+    one whose missing lumps it reads; a map a real engine cannot play is one whose missing lumps it
+    writes. Both halves are in the same file so neither can be mistaken for done.
+
+387. **A software renderer's cost is the half `fbtest` deliberately left open, and it is two orders
+    of magnitude under the channel's.** M33 priced the route from a process's bytes to a surface's
+    pixels and used the cheapest per-pixel generator available, so that the generator would not
+    hide the channel behind itself. `bench/m37-doom/probe.mjs` is the other half: 34 clauses over
+    the real `renderFrame`, in plain node, reporting **3061 fps at a frame mean of 0.3248 ms and a
+    p95 of 0.5119 ms over 448.5 segments a frame** on this machine. Against the 28 ms pace that is
+    about 55 times the budget.
+    **Node has none of the browser's four real costs** — no `Atomics.wait` park, no `dataobj_set`
+    crossing the SAB, no `putImageData`, no compositor — so the figure is a floor on the renderer
+    and not a prediction of the product. What it rules out is a renderer of the wrong order of
+    magnitude, which is the only thing a number taken before the page exists can rule out.
+    **The rate is measured from a walking camera and not a fixed one.** A fixed view renders one
+    set of segments every time, so the branch predictor learns it and the figure is the best case
+    rather than the typical.
+
+388. **Searching a sector's lines is linear in that sector's line count, and the early-out is what
+    makes it free rather than the geometry.** `nearestHit` walks every line of the sector the ray
+    is in, so a frame costs columns times lines-per-sector times portals-followed. On a map of
+    three sectors that is nothing. On one of id Software's it is what the BSP exists to avoid.
+    **Priced rather than asserted**: `bench/m37-doom/probe.mjs` §7 multiplies sector 0's line list
+    twenty times over with the geometry unchanged, so only the search lengthens, and the cost
+    ratio lands between 1.5 and 20. What would falsify the early-out is linear scaling — a ratio
+    at the top of that range would mean the `t >= bestT` test is not cutting the walk short.
+    So the bound on map size is the sector's line count and not the map's, and a real map's sectors
+    are small. What is owed before a retail map is playable at pace is a `BLOCKMAP` read, which is
+    the format's own answer to this and is one of the five empty lumps in constraint 386.
+
+389. **The window event ABI carries a key press and carries no key release, so a held direction
+    cannot be read off the event stream.** `WEV_KEY` carries a byte count, up to four bytes and a
+    keysym; there is no down-or-up field and no second record when the key comes back up. So a
+    program cannot tell a key that is still held from a key that was pressed once, and the state
+    `applyKey` writes has no event that would clear it.
+    **The resolution is to clear every direction at the top of each frame**, which makes walking a
+    repeat rather than a hold. A reader's own keyboard sends an auto-repeat while a key is held, so
+    holding a direction does walk — at the keyboard's repeat rate, which is the platform's and not
+    this program's.
+    **Rejected: a timeout that infers a release.** It would need a threshold on the repeat interval,
+    which is a setting the reader owns and no API publishes, and a reader with a slow repeat would
+    stutter while a reader with a fast one would slide. Inventing a release the ABI never sent is
+    the harness-honesty defect in the other direction: a program reporting movement nobody asked
+    for.
+    **What it costs, stated**: no strafe-while-turning, no run, and no diagonal that is not two
+    taps. Closing it is an ABI change — a release record, or a `WKEY_UP` bit on `mods` — and it is
+    not made here, because a released key is a fact every program would then have to handle and no
+    other program needs it yet.

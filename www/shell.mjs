@@ -179,6 +179,14 @@ export const PROGRAMS = Object.freeze({
     argv: (ms) => ["fbtest", "-n", String(Math.max(1, Math.round(ms / INTERVAL_MS_DEFAULT))),
                    "-c", String(ms)],
   },
+  /* No frame budget, unlike `fbtest`. `doom` reads `-n` as a stopping condition and absent means
+   * "until the ceiling", which is what a reader wants: a staged window that stops drawing is a
+   * window a reader meets frozen. `fbtest`'s row derives a count because its whole subject is a
+   * fixed number of frames and its report is the half a reader came for. */
+  doom: {
+    url: "/src/bin/doom.mjs",
+    argv: (ms) => ["doom", "-c", String(ms)],
+  },
   winopen: {
     url: "/src/bin/winopen.mjs",
     argv: (ms, n = 1) => ["winopen", "-n", String(n), "-c", String(ms)],

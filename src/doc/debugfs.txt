@@ -1,4 +1,5 @@
-debugfs -- the filesystem's own structure: mounts, inodes, blobs, superblock, journal.
+debugfs -- the filesystem's own structure: mounts, inodes, blobs, superblock,
+journal.
 
 Five views in one window, over `/proc/fsstat`, `/proc/mounts` and `lstat`. It
 holds no privilege of its own: every figure here comes from a file `cat` can
@@ -142,10 +143,10 @@ debugfs(8)'s `blocks` prints real block numbers; there are none here to print.
 There is no free space bar and no percentage. `df` has both, and a second
 renderer of one fact is how the two come to disagree.
 
-It does not say which device the volume is on. The volume lives in OPFS, or in RAM
-when the browser refuses a storage handle, and that is deliberately not
-published: a desktop on either is the same desktop and you are not asked to
-care which you got.
+It does not say which device the volume is on. The volume lives in OPFS, or in
+RAM when the browser refuses a storage handle, and that is deliberately not
+published: a desktop on either is the same desktop and you are not asked to care
+which you got.
 
 There is no fsck problem text. Each one is a paragraph and the file these
 figures come from is one line per fact. SUPER shows how many problems the last
