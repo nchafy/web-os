@@ -581,13 +581,13 @@ const blippy = (failRow, times) => {
 
 check("a clean mount retries nothing", conc.report.retries, 0);
 
-/* ---- A MOUNT THAT RECOVERED EVERY ROW MUST SAY SO (365) ---------------------------------------
+/* ---- A mount that recovered every row MUST say so (385) ---------------------------------------
  * The probe reads `entries[0]` and nothing else, so a transport that serves row 0 honestly and
  * mangles every other row leaves `probe: "ok"` on the report while 61 objects each pay a SECOND
  * full transfer. That is the argument `PROBE.SLICED` exists for, 61 times over, where no verdict
  * could see it — so the count rides the report beside `retries`.
  *
- * THE STUB ANSWERS A HEADERLESS REQUEST TOO, because that is what the recovery sends: `fetchWhole`
+ * The stub answers A headerless request too, because that is what the recovery sends: `fetchWhole`
  * passes `{ cache: "reload" }` and no `Range` at all. */
 const mangling = (keepHonest) => async (url, init) => {
   const idx = entryFor(url);

@@ -4078,28 +4078,40 @@ and
     a browser that refuses the handle both would be about the ramdisk without saying so. They are
     not gated here because this is the kernel and not their rig; `store` is published so each can.
 
-365. **A RANGED RESPONSE CAN BE REWRITTEN BETWEEN THE ORIGIN AND THE KERNEL, SO A 206 MUST BE
-    CHECKED AGAINST ITS OWN `Content-Range` AND THE PAGE'S OWN ORIGIN MUST RECOVER RATHER THAN
-    REFUSE.** A reader reported the deployed site refusing to boot in NORMAL Chrome while working
+385. **A ranged response can be rewritten between the origin and the kernel, so a 206 MUST be
+    checked against its own `Content-Range`, and the page's own origin MUST recover rather than
+    refuse.** A reader reported the deployed site refusing to boot in NORMAL Chrome while working
     in INCOGNITO:
     `MOUNT: /usr not mounted — ENODEV ... provider local failed its capability probe:
     wrong-byte-count (asked for 64 B, got 0 B)`, followed by
     `spawn /usr/bin/sh: ENOENT` — no `/usr`, so no programs.
-    **THE 206 DID NOT COME FROM THE ORIGIN, AND THAT IS WHAT NAMES THE CAUSE.** `wrong-byte-count`
-    is reachable only on the 206 path, and the deployed origin sends no 206 at all: measured, it
-    ignores `Range` and answers 200 with the whole object (347). So the response was synthesised
-    between the origin and this code — a browser HTTP cache answering a range out of a stored
-    whole object, or an extension rewriting responses. Extensions are off in incognito by default,
-    which is the reader's split; the cache is not, and was measured NOT to reproduce it (below).
-    **THE READ PATH WAS SILENTLY WORSE THAN THE PROBE.** `readRange`'s 206 branch had NO length
+    **The 206 did not come from the origin, and that is what names the layer if not yet the
+    mechanism.** `wrong-byte-count` is reachable only on the 206 path, and the deployed origin
+    sends no 206 at all: measured 2026-12-12 with a Chrome user agent against three paths,
+    including the probe's own `entries[0]`, every answer was `HTTP/2 200` carrying the whole
+    object, with no `Content-Range`, no `Accept-Ranges` and no `Cache-Control`. So the response
+    was synthesised between the origin and this code, inside the reader's browser profile.
+    **Two candidates have been ruled out, and that is the useful part of this record.** An
+    extension was the leading hypothesis and is WRONG: the reader reproduced the same refusal in
+    normal Chrome with extensions disabled. The HTTP cache was measured not to reproduce it either
+    (below) — though only with complete cache entries, so a truncated or sparse entry remains
+    untested and is not covered by that measurement. The leading untested candidate is a service
+    worker left registered at the domain by whatever was hosted there before this product: a
+    worker at scope `/` intercepts every fetch, answers from Cache Storage, survives clearing
+    cookies and cache, and does not exist in a private window — which fits every symptom reported.
+    This product has never registered or shipped one (checked over all of history; `/sw.js` and
+    `/service-worker.js` both 404), so it would not be this repository's worker.
+    **The fix does not depend on which it is**, which is why it was made before the mechanism was
+    known. A 206 that contradicts itself is not believed, whatever produced it.
+    **The read path was silently worse than the probe.** `readRange`'s 206 branch had NO length
     test, so a 206 carrying 0 B returned 0 B as the object's CONTENTS — a module linking to
     nothing, an empty `/usr/bin/sh` — with nothing raised anywhere. A probe reads ONE object and a
     mount reads about 62, so the probe passing says nothing about the rest.
-    **THE TEST IS AGAINST THE HEADER AND NOT AGAINST THE LENGTH ASKED FOR.** A read of
+    **The test is against the header and NOT against the length asked for.** A read of
     `bytes=0-63` against a 20 B object is correctly answered `bytes 0-19/20` with 20 B, so
     comparing with the request would refuse a correct response. `servedLengthOf` parses the
     interval the response itself claims.
-    **THE RECOVERY IS THE `rangeOptional` ROW'S AND REACHES NO OTHER PROVIDER.** For `local` a
+    **The recovery is the `rangeOptional` row's and reaches no other provider.** For `local` a
     mangled 206 refetches the whole object with `cache: "reload"` and slices — the path that row
     already exists for (D46) — and reports `PROBE.MANGLED`, never `PROBE.SLICED`, because a
     reader's browser rewriting a response is a different fact from an origin ignoring `Range` and
@@ -4107,12 +4119,20 @@ and
     is still `PROBE.SHORT` and still refuses: a recovery that reached a declaring-and-broken CDN
     would launder exactly the provider nobody should use. `cache: "reload"` is load-bearing — a
     retry served from the same cache would reproduce the fault and blame the origin.
-    **WHAT WAS MEASURED AND DID NOT REPRODUCE IT**, recorded so it is not re-run: two browser
+    **What was measured and did NOT reproduce it**, recorded so it is not re-run: two browser
     launches over one profile against the deployment with the cache warm; the same with the cache
     filled by the PREVIOUS build and this build served on one origin
     (`bench/shell-landing/warm-cache.py --legacy-ref`). Both booted clean. The cache is a
     candidate the code must survive, not the established cause.
-    **AND THE WHOLE SUITE RUNS WITH THE HTTP CACHE OFF**, which is why no registered check could
+    **The deployed origin and the local server disagree about caching, and only one side can
+    reach the defect.** `scripts/serve.py` sends `Cache-Control: no-store` by default; the deployed
+    origin sends no `Cache-Control` at all on assets, so a browser caches them heuristically in
+    production and never locally. Constraint 341 makes `_headers` derive its ISOLATION headers from
+    `serve.py` precisely so the two origins cannot disagree about isolation; they were never made
+    to agree about caching, and this is what that costs. Giving assets an explicit policy would
+    remove the mechanism rather than survive it, at the price of repeat-visit speed, and it is not
+    taken here: the owner's call, recorded as open.
+    **And the whole suite runs with the HTTP cache off**, which is why no registered check could
     have found any of this: `scripts/cdp.py`'s `clear_cache` issues `Network.setCacheDisabled`, and
     `cdp.Browser`'s profile is a `mkdtemp` removed on exit, so a disk cache could never survive
     into a second launch. `cdp.Browser(profile=)` and `scripts/serve.py --cacheable` exist for that

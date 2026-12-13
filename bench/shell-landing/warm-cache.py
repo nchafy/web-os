@@ -1,39 +1,39 @@
 #!/usr/bin/env python3
-"""DOES THE DESKTOP COME UP IN A BROWSER THAT HAS THE SITE IN ITS HTTP CACHE ALREADY?
+"""Does the desktop come up in A browser that has the site in its HTTP cache already?
 
     python3 bench/shell-landing/warm-cache.py
     python3 bench/shell-landing/warm-cache.py --url https://nickchafy.com/
     python3 bench/shell-landing/warm-cache.py --prove-failure
 
-IT EXISTS BECAUSE A READER REPORTED THE DEPLOYED SITE REFUSING TO BOOT IN NORMAL CHROME WHILE
-WORKING IN INCOGNITO, with a mount refusal naming the capability probe:
+It exists because A reader reported the deployed site refusing to boot in normal chrome while
+Working in incognito, with a mount refusal naming the capability probe:
 
     MOUNT: /usr not mounted - ENODEV ... provider local failed its capability probe:
     wrong-byte-count (asked for 64 B, got 0 B)
 
 `wrong-byte-count` is reached ONLY on the 206 path (`src/kernel/providers.mjs`'s `probeProvider`):
-status 206, a `Content-Range` present, and a body of the wrong length. The DEPLOYED ORIGIN NEVER
+status 206, a `Content-Range` present, and a body of the wrong length. The deployed origin never
 SENDS 206 - measured, it ignores `Range` and answers 200 with the whole object (constraint 347) -
 so a 206 reaching that code did not come from the origin. It came from the browser's own HTTP cache
 satisfying a range out of a stored whole-object entry. Incognito has no such cache, which is
 exactly the reader's split.
 
-WHY NO EXISTING RIG REACHES IT, which is the point of a new file rather than a flag on an old one:
+Why no existing rig reaches it, which is the point of a new file rather than a flag on an old one:
 
   * `scripts/check.py` calls `cdp.Page.clear_cache`, which issues `Network.setCacheDisabled`, so
     every registered check runs with the HTTP cache OFF. The cache-interaction half of this
     product is unmeasured by the whole suite.
   * `bench/shell-landing/stale-volume.py` leaves the cache ON but drives N loads through ONE
     browser, and it passes against the deployment. One session's memory cache is not the world;
-    the reader QUIT CHROME and came back, and the DISK cache is what survives that.
+    the reader quit chrome and came back, and the DISK cache is what survives that.
   * `cdp.Browser`'s profile is a `mkdtemp` removed on exit, so a second launch could never meet
     what the first left. `cdp.Browser(profile=...)` was added for this file.
 
-So the subject is TWO SEPARATE BROWSER LAUNCHES OVER ONE PROFILE DIRECTORY. Launch 1 fills the disk
+So the subject is two separate browser launches over one profile directory. Launch 1 fills the disk
 cache; launch 2 is the reader coming back. A clause that only ever reads launch 1 is measuring the
 world that already worked.
 
-WHAT A PASS HERE DOES NOT ESTABLISH: that no cache state breaks the mount. A cache is not a
+WHAT A pass here does NOT establish: that no cache state breaks the mount. A cache is not a
 function of the loads this rig performs - eviction, partial entries and an origin whose headers
 changed between visits all produce states two loads cannot enumerate. What it establishes is that
 the ONE state a returning reader reaches by ordinary use does not refuse the boot.
@@ -56,10 +56,10 @@ sys.path.insert(0, str(REPO / "scripts"))
 import cdp    # noqa: E402
 import serve  # noqa: E402
 
-#: THE TWO-BUILD-ONE-ORIGIN HELPERS ARE `stale-volume.py`'s AND ARE IMPORTED, not copied. Its
+#: The two-BUILD-ONE-origin helpers are `stale-volume.py`'s and are imported, not copied. Its
 #: `free_port` docstring carries the reason the port is fixed, which is the same reason here for a
 #: different resource: that file needs one ORIGIN so the OPFS volume is the same one, this file
-#: needs one origin so the CACHE ENTRIES are the same ones. A second copy of the swap would be a
+#: needs one origin so the cache entries are the same ones. A second copy of the swap would be a
 #: second place that knows why.
 _sv = __import__("importlib").util.module_from_spec(
     __import__("importlib").util.spec_from_file_location(
@@ -68,7 +68,7 @@ __import__("importlib").util.spec_from_file_location(
     "stale_volume", HERE / "stale-volume.py").loader.exec_module(_sv)
 tree_at, free_port, serve_tree = _sv.tree_at, _sv.free_port, _sv.serve_tree
 
-#: THIS RIG'S OWN ORIGIN MUST BE CACHEABLE OR IT HAS NO SUBJECT. Set on the CLASS because that is
+#: This rig's own origin MUST be cacheable or it has no subject. Set on the CLASS because that is
 #: where `serve.py` holds it and because `serve_tree` is `stale-volume.py`'s — reaching through a
 #: constructor argument would mean changing a helper two files share for one file's need.
 #: `refuse_an_uncacheable_origin` is the gate that makes this line load-bearing rather than
@@ -77,7 +77,7 @@ serve.Handler.cacheable = True
 
 PAGE = "www/index.html"
 
-#: WHAT THE PAGE PUBLISHES ABOUT ITS MOUNT, and the provider probe's own verdict inside it. The
+#: What the page publishes about its mount, and the provider probe's own verdict inside it. The
 #: `why` strings are the subject: `wrong-byte-count` is what the reader saw, and a clause asserting
 #: only `state == 'done'` would pass over a desktop that came up with /usr missing.
 STATE = r"""JSON.stringify((() => {
@@ -91,7 +91,7 @@ STATE = r"""JSON.stringify((() => {
     notes,
     windows: document.querySelectorAll('.window').length,
     store: (r.seed && r.seed.store) || null,
-    /* THE WHOLE LOG, because the mount refusal arrives as a line in the panel and not as a field:
+    /* The whole log, because the mount refusal arrives as a line in the panel and not as a field:
      * `MOUNT: /usr not mounted` is what the reader pasted. Sliced, since it carries a desktop's
      * worth of chatter after it. */
     log: (document.getElementById('log') || {}).textContent
@@ -101,17 +101,17 @@ STATE = r"""JSON.stringify((() => {
 })())"""
 
 
-#: AN ASSET THIS RIG'S SUBJECT DEPENDS ON BEING CACHEABLE. `/src/abi.mjs` is fetched by the page
+#: An asset this rig's subject depends on being cacheable. `/src/abi.mjs` is fetched by the page
 #: AND range-probed by the provider mount, which is the pair the reported defect sits between.
 CACHE_WITNESS = "src/abi.mjs"
 
 
 def refuse_an_uncacheable_origin(target: str) -> None:
-    """A HARNESS MUST FAIL WHEN IT CANNOT BUILD ITS OWN SUBJECT. `scripts/serve.py` sends
+    """A harness MUST fail when it cannot build its own subject. `scripts/serve.py` sends
     `Cache-Control: no-store` by default, so a browser pointed at it stores NOTHING and every
     clause in this file passes over a cache that was never warm.
 
-    THIS GUARD IS NOT A PRECAUTION, IT IS A CORRECTION. Measured on the first run of this rig:
+    This guard is NOT A PRECAUTION, it is A CORRECTION. Measured on the first run of this rig:
     two launches over one profile against a local tree, and a two-build `--legacy-ref` arm, both
     reported `0 of 8 clause(s) failed` - green over a world the rig had not created. Use
     `scripts/serve.py --cacheable`, which sends what the deployed origin sends."""
@@ -125,11 +125,11 @@ def refuse_an_uncacheable_origin(target: str) -> None:
         with urllib.request.urlopen(req, timeout=20) as res:
             cc = (res.headers.get("Cache-Control") or "").lower()
     except (urllib.error.URLError, OSError) as error:
-        raise SystemExit("STALE AS A RIG: %s could not be reached to check whether this origin "
+        raise SystemExit("Stale as a rig: %s could not be reached to check whether this origin "
                          "can be cached at all: %s" % (url, error))
     if "no-store" in cc or "no-cache" in cc:
         raise SystemExit(
-            "STALE AS A RIG: %s answers `Cache-Control: %s`, so no browser will store it and this "
+            "Stale as a rig: %s answers `Cache-Control: %s`, so no browser will store it and this "
             "rig's whole subject - a WARM cache - cannot exist. Every clause would pass over a "
             "world that was never built.\n  Serve with `scripts/serve.py --cacheable`, which "
             "sends what the deployed origin sends." % (url, cc))
@@ -164,15 +164,15 @@ def read_state(page, target: str, timeout: float = 90.0) -> dict:
 
 
 def one_launch(target: str, profile: pathlib.Path, *, headed: bool) -> dict:
-    """ONE BROWSER, started and stopped. The profile outlives it, which is the whole mechanism."""
+    """One browser, started and stopped. The profile outlives it, which is the whole mechanism."""
     with cdp.Browser(headless=not headed, profile=profile) as browser:
         page = browser.page()
-        # THE CACHE IS NOT TOUCHED. `page.clear_cache()` is what the registered suite calls and is
+        # The cache is NOT touched. `page.clear_cache()` is what the registered suite calls and is
         # precisely what makes this world unreachable there.
         return read_state(page, target)
 
 
-#: THE REFUSAL'S OWN WORDS, as the reader pasted them. Matched as a SUBSTRING of the log rather
+#: The refusal's own words, as the reader pasted them. Matched as a SUBSTRING of the log rather
 #: than against a field, because the mount refusal is a line the page says and not a value it
 #: publishes — and the clause has to be about what a reader actually sees.
 MOUNT_REFUSED = "/usr not mounted"
@@ -192,7 +192,7 @@ def clause_rows(loads: list[dict]) -> list[tuple[str, bool, str]]:
             "state=%r windows=%s why=%r"
             % (st.get("state"), st.get("windows"), (st.get("why") or "")[:200]),
         ))
-        #: THE MOUNT IS A SEPARATE CLAUSE FROM THE BOOT, and that is the lesson of the report: the
+        #: The mount is A separate clause from the boot, and that is the lesson of the report: the
         #: reader's FIRST line was `/usr not mounted` and the thrown error came after it. A desktop
         #: that stages with no `/usr` has no programs, so `state: done` alone is not the subject.
         log = st.get("log") or ""
@@ -211,7 +211,7 @@ def clause_rows(loads: list[dict]) -> list[tuple[str, bool, str]]:
 def run(target: str, *, boots: int, headed: bool, keep: bool,
         clear_between: bool = False, fresh_profile: bool = False) -> list[dict]:
     root = pathlib.Path(os.environ.get("TMPDIR", "/tmp")) / "webos-warm-cache-profile"
-    # EVERY DIRECTORY THIS RUN MAY TOUCH, REMOVED BEFORE IT IS TOUCHED. The `fresh-profile`
+    # Every directory this run MAY touch, removed before it is touched. The `fresh-profile`
     # control's whole claim is that no launch ever meets a warm cache, and its per-launch
     # directories are at FIXED paths: removing only `root` left `-0` and `-1` on disk, so from the
     # SECOND invocation onward the control's launches met the cache they were built to prove
@@ -222,15 +222,15 @@ def run(target: str, *, boots: int, headed: bool, keep: bool,
             shutil.rmtree(stale, ignore_errors=True)
     loads: list[dict] = []
     for i in range(boots):
-        # `fresh-profile` is the POSITIVE CONTROL: a new directory per launch, so no load ever
+        # `fresh-profile` is the positive control: a new directory per launch, so no load ever
         # meets a warm cache and every load must be clean. It is what makes a red on load 2 of the
-        # shared-profile run mean THE CACHE and not the second load.
+        # shared-profile run mean the cache and not the second load.
         profile = (root.with_name(root.name + "-%d" % i) if fresh_profile else root)
         st = one_launch(target, profile, headed=headed)
         loads.append(st)
         print("  launch %d/%d: state=%r windows=%s store=%r%s"
               % (i + 1, boots, st.get("state"), st.get("windows"), st.get("store"),
-                 "  READ FAILED: %s" % st["readFailed"] if st.get("readFailed") else ""))
+                 "  Read failed: %s" % st["readFailed"] if st.get("readFailed") else ""))
         for note in (st.get("notes") or [])[:4]:
             print("      note: %s" % note)
         log = st.get("log") or ""
@@ -252,12 +252,12 @@ def run(target: str, *, boots: int, headed: bool, keep: bool,
 
 
 def run_legacy(ref: str, *, headed: bool, keep: bool) -> list[dict]:
-    """THE READER WHO VISITED EARLIER TODAY. Launch 1 fills the HTTP cache from the PREVIOUS build;
+    """The reader who visited earlier today. Launch 1 fills the HTTP cache from the PREVIOUS build;
     launch 2 is a SEPARATE browser over the SAME profile against THIS build, on ONE origin. Two
     launches and not two loads: the disk cache is what survives quitting Chrome, and a single
     session's memory cache is not the thing a returning reader meets.
 
-    ONE ORIGIN, for the cache's sake. A cache entry is keyed by URL, so serving the old build on
+    One origin, for the cache's sake. A cache entry is keyed by URL, so serving the old build on
     another port would leave the new build a cold cache and the run would measure nothing — the
     same trap `stale-volume.py` documents for the OPFS volume, one resource over."""
     old = tree_at(ref)
