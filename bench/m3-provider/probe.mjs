@@ -581,6 +581,49 @@ const blippy = (failRow, times) => {
 
 check("a clean mount retries nothing", conc.report.retries, 0);
 
+/* ---- A MOUNT THAT RECOVERED EVERY ROW MUST SAY SO (365) ---------------------------------------
+ * The probe reads `entries[0]` and nothing else, so a transport that serves row 0 honestly and
+ * mangles every other row leaves `probe: "ok"` on the report while 61 objects each pay a SECOND
+ * full transfer. That is the argument `PROBE.SLICED` exists for, 61 times over, where no verdict
+ * could see it — so the count rides the report beside `retries`.
+ *
+ * THE STUB ANSWERS A HEADERLESS REQUEST TOO, because that is what the recovery sends: `fetchWhole`
+ * passes `{ cache: "reload" }` and no `Range` at all. */
+const mangling = (keepHonest) => async (url, init) => {
+  const idx = entryFor(url);
+  const range = init && init.headers ? init.headers.Range : undefined;
+  if (!range) {
+    const whole = new Uint8Array(OBJECT_BYTES).fill(65);
+    whole[0] = idx & 0xff;
+    return { status: 200, redirected: false, headers: { get: () => null },
+      arrayBuffer: async () => whole.buffer };
+  }
+  if (idx === keepHonest) return counted()(url, init);
+  // A 206 promising 64 B and carrying none: the reader's own report, verbatim.
+  return {
+    status: 206,
+    headers: { get: (h) => (h === "Content-Range" ? `bytes 0-63/${OBJECT_BYTES}` : null) },
+    arrayBuffer: async () => new ArrayBuffer(0),
+  };
+};
+// Row 1 and not row 0: `mangling(0)` is what keeps the PROBE's row honest, so the row read back
+// below has to be a different one or the clause would be about the honest path.
+const RECOVERED_ROW = 1;
+check("a clean mount recovers nothing", conc.report.mangled, 0);
+let mangledMount = null;
+let mangledWhy = "<no throw>";
+try { mangledMount = await mountProvider({ id: "local", fetchImpl: mangling(0) }); }
+catch (e) { mangledWhy = e.message; }
+checkThat("a mount whose rows answer a self-contradicting 206 still mounts",
+  mangledMount !== null, mangledWhy);
+check("and every recovered row is counted on the report, not hidden behind a clean probe",
+  mangledMount ? mangledMount.report.mangled : -1, USR_ENTRIES.length - 1);
+check("...while the probe, which read the one honest row, still says ok",
+  mangledMount ? mangledMount.report.probe : "<none>", PROBE.OK);
+check("and a recovered row serves its OWN bytes and not a truncated body",
+  mangledMount ? mangledMount.fs.bytesAt(`/${USR_ENTRIES[RECOVERED_ROW].name}`)[0] : -1,
+  RECOVERED_ROW & 0xff);
+
 // Row 7 and not row 0: the probe reads row 0 too, so a failure there would conflate the two paths.
 const BLIP_ROW = 7;
 // Each mount is GUARDED, because a control that removes the retry makes these refuse — and a
