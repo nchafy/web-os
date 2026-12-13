@@ -6,11 +6,11 @@ read or a call `stat` already makes, which is the point of it being a program
 rather than a page.
 
 It answers one question -- how does this filesystem actually work -- by showing
-the four things a listing cannot. That a NAME and an INODE are separate. That
-one inode can have two names. That a MOUNT is a boundary, with its own inode
-space and its own figures. And that a JOURNAL is what makes a write survive.
+the four things a listing cannot. That a name and an inode are separate. That
+one inode can have two names. That a mount is a boundary, with its own inode
+space and its own figures. And that a journal is what makes a write survive.
 
-IT CHANGES NOTHING. ext2's debugfs(8) can write; this cannot, and has no route
+It changes nothing. ext2's debugfs(8) can write; this cannot, and has no route
 to. `/proc` is mounted read-only and every mutation on it is refused EROFS.
 
 
@@ -58,13 +58,13 @@ mount: its device number, its type, where it is mounted, whether it is
 read-only, whether it has a journal, and its `statfs` figures.
 
 NAMES is `ncheck`, which turns inode numbers into the names that reach them.
-One row per INODE and not per name -- which is the whole claim, because a table
+One row per inode and not per name -- which is the whole claim, because a table
 keyed by path can only show a hard link as two unrelated rows that happen to
 agree about a number.
 
 BLOBS is `blocks`, which prints where a file's bytes are. On this filesystem a
 file's bytes are an OPFS blob named `<inode>.<generation>` in one flat
-directory, and a write makes a NEW generation rather than editing the old one.
+directory, and a write makes a new generation rather than editing the old one.
 So a row whose generation is above 1 is a file that has been rewritten, and the
 number is how many times.
 
@@ -80,7 +80,7 @@ TWO TENSES, AND THE WHEN COLUMN IS NOT DECORATION
 Every fact in SUPER and JOURNAL is marked `now` or `at mount`.
 
 `now` is read off the live kernel at the moment you pressed `r`. `at mount` is
-what THIS BOOT FOUND ON DISK, which cannot change while the kernel runs.
+what this boot found on disk, which cannot change while the kernel runs.
 
 The pair that matters is `inodes` beside `inodes the superblock counts`. They
 are two independent records of one fact, and fsck compares exactly those two to
@@ -105,21 +105,21 @@ of the file are there.
 
 The walk never reached that inode. A blob's NAMES cell is a dash when no name
 in the walked subtree reaches it. That is a fact about the walk and not about
-the inode -- an inode no path at all can reach is an ORPHAN, which fsck reports
+the inode -- an inode no path at all can reach is an orphan, which fsck reports
 and a bounded walk cannot tell from a short one.
 
 A call was refused. A mount whose `statfs` answered an errno shows dashes in
 its four figure columns, not zeroes.
 
 A generated filesystem reporting `0` blocks is the opposite case and is a
-reading: `/proc` and `/dev` compute their contents and HAVE no blocks, so they
+reading: `/proc` and `/dev` compute their contents and have no blocks, so they
 declare none. That is what stops `df` making a claim about them.
 
 
 FOUND IS A LOWER BOUND AND LINKS IS NOT
 
 In NAMES, LINKS is the inode's own link count -- how many names the filesystem
-says reach it. FOUND is how many names THIS WALK saw.
+says reach it. FOUND is how many names this walk saw.
 
 When FOUND is below LINKS it is drawn with a `<`, because a bounded walk of a
 subtree can only ever report a lower bound. Walking a subtree that holds one of
@@ -134,35 +134,35 @@ column, which reads as a complete answer over a subtree holding half the links.
 
 WHAT IT REFUSES TO SHOW
 
-There is no per-inode BLOCK LIST, only the blob a generation is in. This
+There is no per-inode block list, only the blob a generation is in. This
 filesystem has no block allocator -- a file's bytes are one object in OPFS and
 the browser decides where they are -- so a block list would be invented.
 debugfs(8)'s `blocks` prints real block numbers; there are none here to print.
 
-There is no FREE SPACE BAR and no percentage. `df` has both, and a second
+There is no free space bar and no percentage. `df` has both, and a second
 renderer of one fact is how the two come to disagree.
 
-There is no WHICH DEVICE the volume is on. The volume lives in OPFS, or in RAM
+It does not say which device the volume is on. The volume lives in OPFS, or in RAM
 when the browser refuses a storage handle, and that is deliberately not
 published: a desktop on either is the same desktop and you are not asked to
 care which you got.
 
-There is no fsck PROBLEM TEXT. Each one is a paragraph and the file these
+There is no fsck problem text. Each one is a paragraph and the file these
 figures come from is one line per fact. SUPER shows how many problems the last
 mount reported and what they were about; the paragraphs are in the boot report.
 
-There is no WRITE. Every view is a read.
+There is no write. Every view is a read.
 
 
 THE WALK IS A GESTURE AND NEVER A TIMER
 
-Nothing here refreshes on a clock. `top` samples once a second because a RATE
+Nothing here refreshes on a clock. `top` samples once a second because a rate
 needs two readings; nothing in this window is a rate, and a walk costs one
 `lstat` per entry -- so a timer would spend thousands of syscalls a second on a
 window nobody is looking at. `r` is the gesture.
 
 The walk is bounded, by `-m` and a default. The title row names the bound every
-time, whether or not it bit, and says `BOUND REACHED` when it did: a line that
+time, whether or not it bit, and says `bound reached` when it did: a line that
 only appeared on truncation would leave you unable to tell a complete index
 from one you had not noticed was short.
 

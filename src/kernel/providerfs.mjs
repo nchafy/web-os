@@ -60,7 +60,7 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "bin/rm", path: "src/bin/rm.mjs" }),
   Object.freeze({ name: "bin/cp", path: "src/bin/cp.mjs" }),
   Object.freeze({ name: "bin/mv", path: "src/bin/mv.mjs" }),
-  /* A SECOND NAME FOR AN INODE. `SYS_link` has been in the ABI since M2 and no program called it,
+  /* A second name for an inode. `SYS_link` has been in the ABI since M2 and no program called it,
    * so every inode in a session tree had exactly one name and the separation of name from inode was
    * unreachable from a prompt. `bin/debugfs`' NAMES view is the table that shows the pair. */
   Object.freeze({ name: "bin/ln", path: "src/bin/ln.mjs" }),
@@ -80,7 +80,7 @@ export const USR_ENTRIES = Object.freeze([
    * claims these views PROVE the boundary, and a page cannot, because a page is not a process and
    * can be handed anything the host chooses. See `src/bin/xray.mjs`' header. */
   Object.freeze({ name: "bin/xray", path: "src/bin/xray.mjs" }),
-  /* THE FILESYSTEM'S OWN STRUCTURE, READ FROM INSIDE: which inode a name reaches, which names reach
+  /* The filesystem's own structure, read from inside: which inode a name reaches, which names reach
    * one inode, which blob holds its bytes, what the superblock said at mount and what the journal
    * did with its tail. Named for ext2's `debugfs(8)`. Another userland client of `/proc` with no
    * privilege — the state it draws is published by `/proc/fsstat`, which `cat` can read too. */

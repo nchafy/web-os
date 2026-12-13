@@ -941,16 +941,16 @@ export function dataobjOpen(where, winFd = 0) {
 }
 
 /**
- * statfs(path). An ABSENT path is the ROOT mount and a path names the mount that owns it, which is
+ * statfs(path). An absent path is the root mount and a path names the mount that owns it, which is
  * what `HANDLERS.statfs` has always implemented (docs/ABI.md) and what this stub could not reach:
  * it passed no path, so every mount but the root was unaskable from userland and `df` could only
  * ever describe `/`. The path is OPTIONAL and not a second entry point, because the kernel's own
  * discriminator is the request's byte length and a second function would be two names for one call.
  *
- * NO CAPABILITY IS ADDED. The kernel resolves the path through `atPath` and refuses it exactly as
+ * No capability is added. The kernel resolves the path through `atPath` and refuses it exactly as
  * `stat` would, so what this reaches is a mount the caller can already name.
  *
- * AN EMPTY STRING IS THE ROOT, deliberately: the kernel tests `LEN_I32 > 0`, so a zero-length path
+ * An empty string is the root, deliberately: the kernel tests `LEN_I32 > 0`, so a zero-length path
  * is indistinguishable from an absent one on the wire and inventing a refusal here would be this
  * side disagreeing with that side about what was asked.
  */

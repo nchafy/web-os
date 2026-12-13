@@ -123,7 +123,7 @@ src/
                   Stepping costs 0 syscalls; `--learn` adds the lesson band and the census
     debugfs.mjs   the filesystem's own structure, from inside: one row per inode and the names
                   that reach it, the blob each one's bytes live in, the mounts as boundaries, and
-                  what the superblock and the journal said AT MOUNT beside what is true NOW. Named
+                  what the superblock and the journal said at mount beside what is true now. Named
                   for ext2's `debugfs(8)`. It reads `/proc/fsstat` and `/proc/mounts` and nothing
                   else, so it holds no privilege `cat` does not
     ln.mjs        a second name for an inode, or a symlink. `SYS_link` had no caller, so every
@@ -196,7 +196,7 @@ row below rather than restate it.
 | The longest component a name may be | `NAME_MAX` in `src/abi.mjs`. Every `statfs` publishes it; none restates 255 |
 | The largest inline payload | `MAX_INLINE` in `src/abi.mjs`. Program read buffers are sized from it, never from 65536 |
 | The trace render limit, and what a reader can lose | `TRACE_RENDER_LIMIT` in `src/kernel/devfs.mjs`, **derived from `MAX_INLINE` and `TRACE_ROW_MAX` and never a round number** — any smaller window is a reader's loss and nothing else (352). `/dev/trace` and the page's `trace-read` are one renderer, so one limit, and `www/m32.html` imports it rather than spelling it. N records is N/2 complete calls and not a bound on rows: the window's edge splits pairs, so N records carry between N/2 and N rows. `TRACE_ROW_MAX` is a worst-case row the renderer builds from its own field list, because two derivations that added up field widths were both wrong — `bench/m32-xray/probe.mjs` constructs its own and refuses a narrower kernel bound. Three losses, drawn separately and only when there is one — the ring's `dropped`, a reader's gap between samples that `dropped` cannot see, and a growing history's own trim (352, 353) |
-| THE DURABLE VOLUME'S OWN STATE, AS A PROCESS CAN READ IT | `/proc/fsstat`, rendered by `fsstatText` in `src/kernel/procfs.mjs`. The superblock, the journal's verdict and the blob map live in `src/fs/superblock.mjs` and `src/fs/journal.mjs`, and `src/fs/` is PURE — so the publishing happens at the kernel EDGE, by reading `Store`'s own fields, and never by making a codec reach for storage. `fsState()` in `src/kernel/kernel.mjs` is the PAGE's renderer of that same source and this is the PROCESS's; neither derives from the other. **Two tenses and the `boot` prefix is the whole rule**: a `boot` key is what THIS BOOT FOUND ON DISK, every other key is NOW, and `bootinodes`/`inodes` is the pair fsck compares. `groups:` is first and names the halves present, so an absent key is distinguishable from a zero (353, 354). It refuses `store`/`storeWhy` (364) and an fsck problem's paragraph. The blob table's cap is DERIVED from `MAX_INLINE` and a worst-case row, `TRACE_RENDER_LIMIT`'s rule, and is PUBLISHED as `blobslimit` so a reader reads the bound. `src/bin/debugfs.mjs` is the one viewer and `bench/fs-observe/probe.mjs` the gate |
+| the durable volume's own state, as a process can read it | `/proc/fsstat`, rendered by `fsstatText` in `src/kernel/procfs.mjs`. The superblock, the journal's verdict and the blob map live in `src/fs/superblock.mjs` and `src/fs/journal.mjs`, and `src/fs/` is pure — so the publishing happens at the kernel edge, by reading `Store`'s own fields, and never by making a codec reach for storage. `fsState()` in `src/kernel/kernel.mjs` is the page's renderer of that same source and this is the process's; neither derives from the other. **Two tenses and the `boot` prefix is the whole rule**: a `boot` key is what this boot found on disk, every other key is now, and `bootinodes`/`inodes` is the pair fsck compares. `groups:` is first and names the halves present, so an absent key is distinguishable from a zero (353, 354). It refuses `store`/`storeWhy` (364) and an fsck problem's paragraph. The blob table's cap is derived from `MAX_INLINE` and a worst-case row, `TRACE_RENDER_LIMIT`'s rule, and is published as `blobslimit` so a reader reads the bound. `src/bin/debugfs.mjs` is the one viewer and `bench/fs-observe/probe.mjs` the gate |
 | Where the teaching corpus is, and the syscall-to-lesson map | `LESSON_DIR` + `lessonPathFor` in `src/libos/std.mjs`, with the `lessons/*.txt` rows of `USR_ENTRIES` as the mount. The map is not written anywhere: `src/bin/xray.mjs` builds it at startup from each file's own `calls:` field, so a lesson is a file plus a manifest row and nothing in any program |
 | The two honesty axes, and the four verdicts | `VERDICTS` and `HONESTIES` in `src/bin/xray.mjs`, on `XRAY_METRICS`, with each lesson's own `verdict:`/`honesty:` field as the datum. Two axes: `verdict` is about the system (live/partial/inverted/absent), `honesty` about the view (instrumented/emulated/simulated). Both are drawn, so a view cannot present a model as a reading |
 | A window's event queue and its record | `WIN_EVENT_CAP` and `WEV_*` + `encodeWinEvent`/`decodeWinEvent`/`keyBytesOf`/`packKeyBytes` in `src/abi.mjs` |
@@ -952,17 +952,17 @@ node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-xray/probe.mjs
                                      # ...the naive pairing beside the honest one; it refuses
                                      # (exit 4) if the two agree, since a fixture with no orphan
 node --experimental-loader ./bench/m20-verbs/loader.mjs bench/fs-observe/probe.mjs
-                                     # CAN THE FILESYSTEM BE OBSERVED HONESTLY FROM INSIDE IT?
-                                     # 104 clauses over a REAL vfs, a REAL journal and a REAL
+                                     # can the filesystem be observed honestly from inside it?
+                                     # 104 clauses over a real vfs, a real journal and a real
                                      # mount table in plain node: what `/proc/fsstat` publishes,
                                      # what it refuses, that it is regenerated per read, that its
-                                     # blob-table cap bites and says so, and that a TORN journal
+                                     # blob-table cap bites and says so, and that a torn journal
                                      # is reported as torn. It also asserts the two tenses are
                                      # separable and that an absent key is never drawn as a zero
 node --experimental-loader ./bench/m20-verbs/loader.mjs bench/fs-observe/probe.mjs --controls
-                                     # ...LISTS the four controls and the subset each declares;
-                                     # `--control <name>` is what RUNS one, and a run asserts the
-                                     # declared clauses MOVED and every other clause HELD.
+                                     # ...lists the four controls and the subset each declares;
+                                     # `--control <name>` is what runs one, and a run asserts the
+                                     # declared clauses moved and every other clause held.
                                      # `clean-over-torn` is the sharpest — a clean replay reported
                                      # over a discarded tail, D7's shape on the filesystem
 node bench/m28-upload/probe.mjs      # what does a drop do when one of its files is refused? a

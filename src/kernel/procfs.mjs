@@ -18,11 +18,11 @@ const STATE_NAME = {
 const FSSTAT_TABLE_HEAD = "ino\tgen\tsize\tblob";
 
 /**
- * THE WIDEST BLOB ROW THIS RENDERER CAN EMIT, as a row it actually BUILDS rather than a sum of
+ * The widest blob row this renderer can emit, as a row it actually builds rather than a sum of
  * guessed field widths — `src/kernel/devfs.mjs`'s `TRACE_ROW_MAX` and the measurement that forced
- * that shape (two independent derivations that ADDED UP widths were both wrong).
+ * that shape (two independent derivations that added up widths were both wrong).
  *
- * EVERY FIELD IS BOUNDED BY WHAT THE RECORD CAN HOLD AND NOT BY WHAT THIS VOLUME HOLDS TODAY. An
+ * Every field is bounded by what the record can hold and not by what this volume holds today. An
  * inode number, a generation and a size are all unbounded safe integers, so each is priced at
  * `MAX_SAFE_INTEGER`; a bound that tracks the current contents is not a bound. The blob name is
  * `ino.gen`, so it is priced as both at once.
@@ -272,40 +272,40 @@ export function makeProcFS(ctx) {
   };
 
   /**
-   * `/proc/fsstat`: THE DURABLE VOLUME'S OWN STATE — the superblock, the journal and the blob map.
-   * REGENERATED PER READ like everything else here.
+   * `/proc/fsstat`: The durable volume's own state — the superblock, the journal and the blob map.
+   * Regenerated per read like everything else here.
    *
-   * IT EXISTS BECAUSE NOTHING PUBLISHED ANY OF IT. `src/fs/superblock.mjs` and
+   * It exists because nothing published any of it. `src/fs/superblock.mjs` and
    * `src/fs/journal.mjs` hold the generation, the record sequence and the replay's verdict, and
-   * `src/fs/` is PURE — a codec that reached for storage inside its parse path would break
+   * `src/fs/` is pure — a codec that reached for storage inside its parse path would break
    * `scripts/fsfuzz.py`'s gate, which is the whole reason replay is fuzzable. So the publishing
-   * happens HERE, at the kernel edge, by reading `Store`'s own fields. `fsState()` in
-   * `src/kernel/kernel.mjs` is the PAGE's renderer of the same source and this is the PROCESS's;
+   * happens here, at the kernel edge, by reading `Store`'s own fields. `fsState()` in
+   * `src/kernel/kernel.mjs` is the page's renderer of the same source and this is the process's;
    * neither derives from the other, and both read `Store`.
    *
-   * WHAT IT REFUSES TO PUBLISH, with the reason beside each:
+   * What it refuses to publish, with the reason beside each:
    *
-   *   `store`/`storeWhy` — which DEVICE the volume is on. Constraint 364 makes that field data for
+   *   `store`/`storeWhy` — which device the volume is on. Constraint 364 makes that field data for
    *   a gate and nothing else, by instruction: a desktop on OPFS and a desktop on the ramdisk are
    *   the same picture, and a reader is not asked to care which they got. Publishing it here would
    *   put it one `cat` from a window.
    *
-   *   An fsck problem's `why` — each is a PARAGRAPH (`src/fs/fsck.mjs`), and `key:\tvalue` has no
+   *   An fsck problem's `why` — each is a paragraph (`src/fs/fsck.mjs`), and `key:\tvalue` has no
    *   room for one. `bootproblems` counts them and `bootproblemkinds` names their `what`, so a
    *   read-only volume says how many things are wrong and what kind; the texts stay in the boot
    *   report the page renders.
    *
-   * TWO TENSES, AND THE PREFIX IS THE WHOLE RULE. A key beginning `boot` is what THIS BOOT FOUND
-   * ON DISK and cannot change while the kernel runs; every other key is NOW. The pair
+   * Two tenses, and the prefix is the whole rule. A key beginning `boot` is what this boot found
+   * on disk and cannot change while the kernel runs; every other key is now. The pair
    * `bootinodes`/`inodes` is the sharpest case — fsck compares exactly those two to find a torn
    * commit — and two unprefixed names for them would have made that comparison unreadable.
    *
-   * `groups` IS FIRST AND NAMES THE HALVES THAT ARE PRESENT, so "the kernel had no reading" is
-   * distinguishable from "the reader failed to parse". A key absent from a group that IS present
+   * `groups` is first and names the halves that are present, so "the kernel had no reading" is
+   * distinguishable from "the reader failed to parse". A key absent from a group that is present
    * means the kernel had no reading for that key alone. Absent and zero are different claims
    * (constraints 353, 354), so neither is ever written as the other.
    *
-   * THE COST IS PAID ON A BARE `ls` TOO, and that is inherited rather than new: `SynthFS.listRel`
+   * The cost is paid on a bare `ls` too, and that is inherited rather than new: `SynthFS.listRel`
    * calls `lookup` on every child to learn its type, so listing `/proc` builds this whole string —
    * `blobNames()` included, which is O(inodes) — to read one field off it. `/dev/trace` has the
    * same shape and renders the entire ring for an `ls /dev` (`src/kernel/synth.mjs`' `#info`
@@ -330,7 +330,7 @@ export function makeProcFS(ctx) {
 
     groups.push("volume");
     const root = ctx.mounts && ctx.mounts() ? ctx.mounts().root : null;
-    // WHICH MOUNT THIS FILE IS ABOUT, as a path and not as a type. It is the only durable mount —
+    // Which mount this file is about, as a path and not as a type. It is the only durable mount —
     // `MountTable.add` asserts the root is OPFS and sets `durable` from that — so a reader of
     // `/proc/mounts` can join the two tables on this one field instead of restating the type test.
     put("volume", root ? root.path : "-");
@@ -346,12 +346,12 @@ export function makeProcFS(ctx) {
       groups.push("journal");
       put("journalfirstseq", String(store.journalFirstSeq));
       put("seq", String(store.seq));
-      /* HOW MANY RECORDS A CRASH WOULD REPLAY RIGHT NOW. Subtracted HERE and not in a reader: the
+      /* How many records a crash would replay right now. Subtracted here and not in a reader: the
        * two sequences are BigInt and the difference is the one figure that answers "what has not
        * been folded into a snapshot yet", so a program computing it would own arithmetic over a
        * pair of 64-bit counters it has no other use for. */
       put("records", String(store.seq - store.journalFirstSeq));
-      // WHETHER THE NEWEST RECORDS ARE FLUSHED. `false` here is what makes a write survive; `true`
+      // Whether the newest records are flushed. `false` here is what makes a write survive; `true`
       // means the journal holds appended bytes the platform has not been asked to persist yet
       // (constraint 23 — `fsync`, snapshot and idle are the flush points).
       put("dirty", flag(store.dirty));
@@ -385,13 +385,13 @@ export function makeProcFS(ctx) {
           put("bootslot", sb.chose);
           put("bootslotsvalid", sb.validSlots);
           put("bootslots", sb.of);
-          // THREE WAYS A SLOT IS NOT USABLE, kept apart because they are three volumes. `fsck`
+          // Three ways a slot is not usable, kept apart because they are three volumes. `fsck`
           // separates them for that reason: a young filesystem has absent slots and is healthy.
           if (sb.damagedSlots !== undefined) put("bootslotsdamaged", sb.damagedSlots);
           if (sb.absentSlots !== undefined) put("bootslotsabsent", sb.absentSlots);
           if (sb.unreadableSlots !== undefined) put("bootslotsunreadable", sb.unreadableSlots);
           if (sb.super) {
-            // THE SUPERBLOCK'S OWN COUNTS, which are a SECOND INDEPENDENT RECORD of `inodes` and
+            // The superblock's own counts, which are a second independent record of `inodes` and
             // `nextino` above. `fsck` compares exactly these pairs, and a mismatch means one of
             // the two writes did not land — which is why both are published rather than reconciled.
             put("bootinodes", sb.super.inodeCount);
@@ -407,8 +407,8 @@ export function makeProcFS(ctx) {
           put("bootapplied", jr.applied);
           put("bootdiscarded", jr.discardedBytes);
           put("bootconsumed", jr.consumed);
-          /* `-` MEANS REPLAY REACHED THE END OF THE JOURNAL, and a word means it stopped there and
-           * the tail was DISCARDED (`src/fs/journal.mjs`'s `REFUSE` names, or `seq-gap`). It is a
+          /* `-` means replay reached the end of the journal, and a word means it stopped there and
+           * the tail was discarded (`src/fs/journal.mjs`'s `REFUSE` names, or `seq-gap`). It is a
            * reason and never a boolean, because "it stopped" and "it stopped because the CRC did
            * not match" are different findings and the second is the one that names the layer. */
           put("bootstopped", jr.stopped === null ? "-" : jr.stopped);
@@ -421,15 +421,15 @@ export function makeProcFS(ctx) {
       }
     }
 
-    /* THE BLOB MAP: one row per committed generation, which is where a file's bytes actually are.
+    /* The blob map: one row per committed generation, which is where a file's bytes actually are.
      *
-     * IT IS THE ONE PART OF THIS FILE THAT CAN BE TRUNCATED, so it carries its own census. The
-     * limit is DERIVED from `MAX_INLINE`, the header this read actually produced, and a worst-case
+     * It is the one part of this file that can be truncated, so it carries its own census. The
+     * limit is derived from `MAX_INLINE`, the header this read actually produced, and a worst-case
      * row — never chosen, for `TRACE_RENDER_LIMIT`'s reason (constraint 352): a smaller number is
-     * a reader's loss and nothing else. It is PUBLISHED, so a reader reads the bound it was given
+     * a reader's loss and nothing else. It is published, so a reader reads the bound it was given
      * instead of believing one.
      *
-     * SORTED BY INODE, because `blobNames` walks a Map whose order is the image's, and two reads of
+     * Sorted by inode, because `blobNames` walks a Map whose order is the image's, and two reads of
      * a growing volume must agree about which rows the limit kept.
      */
     let table = "";
@@ -443,7 +443,7 @@ export function makeProcFS(ctx) {
       put("blobs", all.length);
       put("blobsshown", shown.length);
       put("blobslimit", limit);
-      /* `ino`, `gen` AND `blob` TOGETHER, AND THE REDUNDANCY IS DELIBERATE. `blob` is
+      /* `ino`, `gen` and `blob` together, and the redundancy is deliberate. `blob` is
        * `src/fs/vfs.mjs`'s own `blobName` output — the name the flat directory really uses — and
        * the two integers are published beside it so a program draws the parts without taking the
        * composite apart. A reader that built `${ino}.${gen}` itself would be a second copy of that

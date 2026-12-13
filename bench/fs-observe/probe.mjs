@@ -1,32 +1,32 @@
 /**
- * CAN THE FILESYSTEM'S OWN STRUCTURE BE OBSERVED HONESTLY FROM INSIDE THE OS? The gate for
+ * Can the filesystem's own structure be observed honestly from inside the OS? The gate for
  * `/proc/fsstat` and `src/bin/debugfs.mjs`, in plain node, with no browser.
  *
- * NAMED BY SUBJECT AND NOT BY MILESTONE, which `CLAUDE.md` §What is where allows for the same
+ * Named by subject and not by milestone, which `CLAUDE.md` §What is where allows for the same
  * reason `range-optional/` and `shell-landing/` are: this is not a milestone's proof, so a row in
  * `MILESTONES.md` would be a row `audit()` requires a registered check for and there is none.
  *
- * WHY IT IS A NODE PROBE AND NOT A PAGE. Every honesty rule under test is a decision inside a pure
+ * Why it is a node probe and not a page. Every honesty rule under test is a decision inside a pure
  * function over bytes — `fsck`'s verdict on a torn journal, a renderer's choice between an absent
  * key and a zero, a walk's choice between a lower bound and a claim — and the whole point of
  * `src/fs/` being pure is that those are reachable in milliseconds without a Worker
  * (`scripts/fsfuzz.py`'s standing premise). A browser-driven check could only photograph the
  * window, and an inert view and a working one draw the same picture.
  *
- * THE VOLUME IS REAL. The superblock, the snapshot image and the journal records are built with
+ * The volume is real. The superblock, the snapshot image and the journal records are built with
  * `src/fs/superblock.mjs`, `src/fs/image.mjs` and `src/fs/journal.mjs`, and the verdict comes from
  * the real `fsck`; the inode tree is a real `VFS` with real hard links and real symlinks; the
  * `/proc` mount is the real `makeProcFS`; the stat records the program reads are written and read
  * back with the real `encodeFilestat`/`decodeFilestat`. Constraint 98: a double must not be gentler
  * than the thing it stands for.
  *
- * THE TWO DOUBLES, DECLARED. (1) `Store` itself: the probe hands `makeProcFS` an object carrying
+ * The two doubles, declared. (1) `Store` itself: the probe hands `makeProcFS` an object carrying
  * exactly the fields `src/kernel/procfs.mjs` reads off a Store — `mode`, `readOnly`, `generation`,
  * `slot`, `journalFirstSeq`, `seq`, `dirty`, `stats`, `vfs`, `report` — with the `vfs` and the
- * `report` REAL. A real Store would need an I/O worker and an OPFS. (2) the path router: `walk` and
+ * `report` real. A real Store would need an I/O worker and an OPFS. (2) the path router: `walk` and
  * `mountRows` make syscalls through an `env`, and this file resolves a path through the real
- * `MountTable` and calls the filesystem's own method. It does NOT implement `atPath`'s symlink
- * CROSSING (`src/kernel/calls.mjs`), so a symlink whose target leaves its filesystem reaches the
+ * `MountTable` and calls the filesystem's own method. It does not implement `atPath`'s symlink
+ * crossing (`src/kernel/calls.mjs`), so a symlink whose target leaves its filesystem reaches the
  * walk as a recorded refusal rather than as a crossing — which no clause here turns on, because
  * `lstat` does not follow a final component at all.
  *
@@ -67,12 +67,12 @@ const DEBUGFS = new URL("../../src/bin/debugfs.mjs", import.meta.url);
 const CRED = { uid: 0, gid: 0 };
 
 /**
- * THE CONTROLS. Each names the subset it MUST move; a control satisfied by any failure verifies
+ * The controls. Each names the subset it MUST move; a control satisfied by any failure verifies
  * nothing, and one that takes the whole file down proves nothing about the clause it claims.
  *
- * THREE ARE SOURCE SUBSTITUTIONS over the modules that ship, which is `scripts/check.py`'s
+ * Three are source substitutions over the modules that ship, which is `scripts/check.py`'s
  * `_patch_tree` idiom and the only honest way to price a defect: a clause written against a
- * hand-copied reproduction tests the copy. THE FOURTH IS THE PROGRAM'S OWN DECLARED FLAG —
+ * hand-copied reproduction tests the copy. The fourth is the program's own declared flag —
  * `--assume-names` — reached here through the same option `run` passes, so the world the control
  * builds is the world a reader can get to.
  */
@@ -82,7 +82,7 @@ const CONTROLS = {
        + "is the figure a reader writes by reflex. Over a subtree holding one of two links it "
        + "reads as a complete answer and nothing about the NAMES column being drawn can see it",
     readerOpts: { assumeNames: true },
-    /* THE `LINKS` COLUMN IS NOT HERE, and that is the control being narrow rather than an
+    /* The `LINKS` column is not here, and that is the control being narrow rather than an
      * omission: `nlink` is the inode's own and this world reports it unchanged. A clause asserting
      * `LINKS` holding is what says the two columns are separate readings. */
     moves: [
@@ -126,7 +126,7 @@ const CONTROLS = {
       at: DEBUGFS,
       find: "const inode = volumeDev === undefined ? undefined "
           + ": index.get(inoKey(volumeDev, b.ino));",
-      /* THE UNION AND NOT THE FIRST MATCH, because `find` is rescued by insertion order: the real
+      /* The union and not the first match, because `find` is rescued by insertion order: the real
        * file's row is built before the colliding one, so an unfiltered `find` happens to answer
        * the right names and the control would verify nothing. `undefined` is preserved when
        * nothing matches, so the clause about a blob the walk never reached stays untouched —
@@ -156,10 +156,10 @@ if (wanted && !CONTROLS[wanted]) {
 const control = CONTROLS[wanted] || null;
 
 /**
- * Import a module that ships, or a patched copy of it. THE PATCH MUST MATCH EXACTLY ONCE — a
+ * Import a module that ships, or a patched copy of it. The patch MUST match exactly once — a
  * substitution that matched twice, or not at all, would be a control whose world nobody built.
  *
- * The copy lands outside the tree, so a RELATIVE import is re-pointed at the real file. A
+ * The copy lands outside the tree, so a relative import is re-pointed at the real file. A
  * root-relative `/src/...` specifier is left alone: `bench/m20-verbs/loader.mjs` is registered for
  * the whole process and resolves it wherever the importer sits.
  */
@@ -174,8 +174,10 @@ async function load(url, patch) {
   const patched = src.replace(patch.find, patch.with)
     .replace(/from "\.\.\/([^"]+)"/g,
       (_m, rel) => `from ${JSON.stringify(new URL(`../../src/${rel}`, import.meta.url).href)}`)
-    .replace(/from "\.\/([^"]+)"/g,
-      (_m, rel) => `from ${JSON.stringify(new URL(`../../src/kernel/${rel}`, import.meta.url).href)}`);
+    .replace(/from "\.\/([^"]+)"/g, (_m, rel) => {
+      const abs = new URL(`../../src/kernel/${rel}`, import.meta.url).href;
+      return `from ${JSON.stringify(abs)}`;
+    });
   const at = join(mkdtempSync(join(tmpdir(), "fs-observe-")), url.pathname.split("/").pop());
   writeFileSync(at, patched);
   return import(pathToFileURL(at).href);
@@ -196,11 +198,11 @@ const clauseThat = (name, ok, detail) => clauses.push({
 });
 
 // =================================================================================================
-// THE VOLUME. A real inode tree, a real snapshot and a real journal.
+// The volume. A real inode tree, a real snapshot and a real journal.
 // =================================================================================================
 
 /**
- * A deterministic clock. `VFS` has NO default on purpose: a parse path that reads the wall clock is
+ * A deterministic clock. `VFS` has no default on purpose: a parse path that reads the wall clock is
  * not a function of its input, so it is not fuzzable (`src/fs/vfs.mjs`).
  */
 function clock() {
@@ -213,7 +215,7 @@ function clock() {
  *
  *   /a            a directory
  *   /a/f          a file, committed at generation 1
- *   /a/g          THE SAME INODE, by a hard link — one inode, two names
+ *   /a/g          the same inode, by a hard link — one inode, two names
  *   /a/to-f       a symlink whose target is `/a/f` — a name whose content is a path
  *   /b            a second directory
  *   /b/rewritten  a file committed three times, so its blob is `ino.3`
@@ -234,7 +236,7 @@ function tree() {
 }
 
 /**
- * ONE SNAPSHOT SLOT'S BYTES, built the way `Store.snapshotHeld` builds them: the 40-byte superblock
+ * One snapshot slot's bytes, built the way `Store.snapshotHeld` builds them: the 40-byte superblock
  * and then the image, in one buffer. The journal sequence the image names is the sequence the
  * journal's first record carries, which is what lets `replay` see a missing first record at all.
  */
@@ -263,7 +265,7 @@ function journalBytes(ops, firstSeq) {
 /**
  * A mount of a real volume: the bytes, through the real `fsck`, into the double `makeProcFS` reads.
  *
- * `stats` IS THE ONLY INVENTED FIELD and it is a counter block the renderer copies verbatim, so
+ * `stats` is the only invented field and it is a counter block the renderer copies verbatim, so
  * every figure drawn from it is this file's own number and no clause asserts a value it did not
  * put there.
  */
@@ -286,8 +288,8 @@ function mountVolume({ snapshot, journal, firstSeq = 0, stats = {} } = {}) {
       dirty: true,
       stats: counters,
       vfs: report.vfs,
-      // jsonSafe AS THE REAL STORE DOES IT: the report crosses a postMessage and a JSON boundary,
-      // so every 64-bit field in it is a STRING by the time a renderer sees it. A probe handing
+      // jsonSafe as the real store does it: the report crosses a postMessage and a JSON boundary,
+      // so every 64-bit field in it is a string by the time a renderer sees it. A probe handing
       // BigInts here would be testing a shape the kernel never produces.
       report: jsonSafe({ ...report, vfs: undefined, lock: { ok: true } }),
     },
@@ -317,12 +319,12 @@ function procOf(store, { withFs = true } = {}) {
 const textOf = (fs, rel) => new TextDecoder().decode(fs.bytesAt(rel));
 
 // =================================================================================================
-// 1. `/proc/fsstat` PUBLISHES THE VOLUME'S STATE, in the two tenses, over a CLEAN volume.
+// 1. `/proc/fsstat` publishes the volume's state, in the two tenses, over a clean volume.
 // =================================================================================================
 const clean = (() => {
   const { vfs, files } = tree();
   const snapshot = slotBytes(vfs, 1, 0);
-  // Two ops AFTER the snapshot, so the journal holds records the image does not.
+  // Two ops after the snapshot, so the journal holds records the image does not.
   const later = new VFS({ now: clock() });
   void later;
   const ops = [
@@ -343,7 +345,7 @@ const clean = (() => {
   clause("...and names the mount it is about", facts.volume, "/");
   clause("the live mode is published", facts.mode, MOUNT_RW);
 
-  // THE TWO TENSES. `records` is the live journal's length and `bootrecords` is what replay
+  // The two tenses. `records` is the live journal's length and `bootrecords` is what replay
   // accepted at mount; both are present and neither stands in for the other.
   clause("the records a crash would replay are the kernel's own subtraction",
     facts.records, String(BigInt(clean.store.seq) - BigInt(clean.store.journalFirstSeq)));
@@ -352,7 +354,7 @@ const clean = (() => {
   clause("...so no tail was discarded", facts.bootdiscarded, "0");
   clause("...and every accepted record was applied", facts.bootapplied, facts.bootrecords);
 
-  // THE SECOND INDEPENDENT RECORD OF ONE FACT, which is what fsck compares.
+  // The second independent record of one FACT, which is what fsck compares.
   const live = clean.store.vfs.stats();
   clause("the live inode count is published", facts.inodes, String(live.inodes));
   clause("the superblock's own inode count is published beside it", facts.bootinodes !== undefined,
@@ -362,7 +364,7 @@ const clean = (() => {
       && Object.keys(facts).filter((k) => k === "inodes").length === 1,
     Object.keys(facts).join(","));
 
-  // THE REFUSALS, ASSERTED. A refusal nobody checks is a refusal that comes back.
+  // The refusals, asserted. A refusal nobody checks is a refusal that comes back.
   clauseThat("the device the volume is on is NOT published (constraint 364)",
     !/(^|\n)store:/.test(text) && !/(^|\n)storeWhy:/i.test(text), text.slice(0, 200));
   clauseThat("no fsck problem paragraph is published",
@@ -370,13 +372,13 @@ const clean = (() => {
   clause("...and the problem kinds are, instead", facts.bootproblemkinds, "-");
   clause("...with their count", facts.bootproblems, "0");
 
-  // THE FORMAT'S OWN INVARIANT: `key:\tvalue`, one line each.
+  // The format's own invariant: `key:\tvalue`, one line each.
   const head = text.split("\n\n")[0];
   clauseThat("every header line is exactly one key and one value",
     head.split("\n").filter(Boolean).every((l) => l.split("\t").length === 2),
     head.split("\n").find((l) => l && l.split("\t").length !== 2));
 
-  // VOLATILE: a stat then a read of this file disagree by construction, so it publishes no size.
+  // Volatile: a stat then a read of this file disagree by construction, so it publishes no size.
   clause("the file publishes no size, as /proc's volatile files do",
     proc.stat({}, "/fsstat").size, 0);
   clause("...and /proc lists it",
@@ -389,7 +391,7 @@ const clean = (() => {
 }
 
 // =================================================================================================
-// 2. IT IS REGENERATED PER READ. M3's own property, re-asserted for this row: a cached answer is
+// 2. It is regenerated per read. M3's own property, re-asserted for this row: a cached answer is
 //    what makes a killed process linger in `ls /proc`, and here it would make a write invisible.
 // =================================================================================================
 {
@@ -406,7 +408,7 @@ const clean = (() => {
 }
 
 // =================================================================================================
-// 3. THE BLOB TABLE: where a file's bytes are, and what a rewrite does to the name.
+// 3. The BLOB table: where a file's bytes are, and what a rewrite does to the name.
 // =================================================================================================
 {
   const { proc } = procOf(clean.store);
@@ -423,7 +425,7 @@ const clean = (() => {
   clause("a file committed three times is at generation 3", rewritten && rewritten.gen, "3");
   clause("...and its blob name says so", rewritten && rewritten.blob,
     `${clean.files.rewritten}.3`);
-  // THE FIELD ORDER IS READ OFF THE HEADER AND NOT ASSUMED, so a column added to the kernel's row
+  // The field order is read off the header and not assumed, so a column added to the kernel's row
   // shifts nothing in the reader.
   const reordered = R.parseBlobTable("x:\ty\n\ngen\tino\tsize\tblob\n4\t9\t12\t9.4\n");
   clause("the table's field order is read off its header", reordered[0].ino, "9");
@@ -431,7 +433,7 @@ const clean = (() => {
 }
 
 // =================================================================================================
-// 4. THE BLOB TABLE'S LIMIT IS DERIVED, PUBLISHED, AND BITES — constraint 352's shape. A smaller
+// 4. The BLOB table's limit is derived, published, and bites — constraint 352's shape. A smaller
 //    window is a reader's loss and nothing else, so the loss is a reading rather than a silence.
 // =================================================================================================
 {
@@ -458,14 +460,14 @@ const clean = (() => {
   clause("...and the kernel's own census agrees", facts.blobsshown, String(limit));
   clauseThat("the whole file still fits one inline reply",
     proc.bytesAt("/fsstat").length <= MAX_INLINE, proc.bytesAt("/fsstat").length);
-  // SORTED BY INODE, so two reads of a growing volume keep the same rows.
+  // Sorted by inode, so two reads of a growing volume keep the same rows.
   clauseThat("the kept rows are the lowest inodes, so two reads agree",
     rows.every((r, i) => i === 0 || Number(r.ino) >= Number(rows[i - 1].ino)),
     "out of order");
 }
 
 // =================================================================================================
-// 5. A TORN JOURNAL IS NAMED, AND THE TAIL IS REPORTED AS DISCARDED. This is the half nothing in
+// 5. A torn JOURNAL is named, and the tail is reported as discarded. This is the half nothing in
 //    the system published: `replay` has always stopped at the first record it will not accept
 //    (`src/fs/journal.mjs`), and until `/proc/fsstat` no process could find out that it had.
 // =================================================================================================
@@ -477,8 +479,8 @@ const torn = (() => {
     { k: "commit", ino: files.f, gen: 3, size: 78, prevGen: 2, t: 1502 },
   ];
   const whole = journalBytes(ops, 0);
-  // TORN MID-RECORD, which is what a crash between a write and its flush leaves. Five bytes into
-  // the second record's header, so the tear is in a HEADER and `decodeRecord` refuses it on the
+  // Torn mid-record, which is what a crash between a write and its flush leaves. Five bytes into
+  // the second record's header, so the tear is in a header and `decodeRecord` refuses it on the
   // length or the CRC rather than on a short payload.
   const cut = whole.subarray(0, whole.length - 9);
   return { ...mountVolume({ snapshot, journal: cut, firstSeq: 0 }), files, whole, cut };
@@ -515,7 +517,7 @@ const torn = (() => {
 }
 
 // =================================================================================================
-// 6. NO VOLUME AT ALL. Absent and zero are different claims, so a kernel with no Store publishes
+// 6. No volume at all. Absent and zero are different claims, so a kernel with no Store publishes
 //    no figures rather than a file full of zeroes.
 // =================================================================================================
 {
@@ -536,7 +538,7 @@ const torn = (() => {
 }
 
 // =================================================================================================
-// THE PROGRAM'S DERIVATION, over a real filesystem reached through a real mount table.
+// The program's derivation, over a real filesystem reached through a real mount table.
 // =================================================================================================
 
 /** The S_IF* bits for a VFS type string. `writeStat` in `src/kernel/calls.mjs` is the real one;
@@ -547,11 +549,11 @@ const TYPE_BITS = { [FILE]: S_IFREG, [DIR]: S_IFDIR, [LINK]: S_IFLNK };
  * An `env` over a real mount table: `lstat`, `readlink`, `statfs` and `std.listDir`, each resolving
  * through `MountTable.resolve` and calling the filesystem's own method.
  *
- * EVERY STAT GOES THROUGH THE REAL CODEC. `encodeFilestat` then `decodeFilestat`, so the program
+ * Every stat goes through the real codec. `encodeFilestat` then `decodeFilestat`, so the program
  * reads BigInt `dev`/`ino`/`size` and an `S_IFMT`-carrying mode exactly as it does in the product —
  * and a type the ABI has no bit for arrives as 0, which is the `?` branch of `typeLetter`.
  *
- * `statfs` MIRRORS `HANDLERS.statfs`: a non-root mount answers out of its own `statfs()` and the
+ * `statfs` mirrors `HANDLERS.statfs`: a non-root mount answers out of its own `statfs()` and the
  * durable volume's figures are built from `vfs.stats()` with `bsize` 1, because OPFS has no block
  * device under it.
  */
@@ -608,7 +610,7 @@ function envOver(mounts, vfs) {
 }
 
 // =================================================================================================
-// 7. THE WALK AND THE INDEX: a name and an inode are separate, and a hard link is one inode with
+// 7. The walk and the index: a name and an inode are separate, and a hard link is one inode with
 //    two names.
 // =================================================================================================
 const built = tree();
@@ -624,7 +626,7 @@ const built = tree();
   clause("...and did not hit its bound", walked.truncated, false);
 
   const index = R.indexByInode(walked.entries);
-  // 7 names over 6 inodes: `/a/f` and `/a/g` are ONE inode.
+  // 7 names over 6 inodes: `/a/f` and `/a/g` are one inode.
   clause("two names collapse onto one inode", index.size, 6);
   const rows = R.nameRows(index, OPTS);
   const linked = rows.find((r) => Number(r.ino) === built.files.f);
@@ -636,7 +638,7 @@ const built = tree();
   const view = R.VIEWS.find((v) => v.id === "names");
   clauseThat("the NAMES view marks it", view.mark(linked), linked);
 
-  // A SYMLINK IS A NAME WHOSE CONTENT IS A PATH, and the walk does not follow it.
+  // A symlink is a name whose content is a path, and the walk does not follow it.
   const link = rows.find((r) => r.t === "l");
   clause("a symlink is its own inode", link !== undefined, true);
   clauseThat("...and its row names the target it carries",
@@ -646,7 +648,7 @@ const built = tree();
 }
 
 // =================================================================================================
-// 8. `FOUND` IS A LOWER BOUND AND `LINKS` IS THE INODE'S. The clause the `assume-names` control
+// 8. `FOUND` is a lower bound and `LINKS` is the inode's. The clause the `assume-names` control
 //    moves, and the reason the two columns exist.
 // =================================================================================================
 {
@@ -654,7 +656,7 @@ const built = tree();
   mounts.add("/", { fs: built.vfs, type: FS_OPFS });
   const env = envOver(mounts, built.vfs);
   // `/b` holds neither of `/a/f`'s two names, so a walk rooted there sees the inode zero times;
-  // a walk rooted at a directory holding ONE of them is the case that matters, so link one in.
+  // a walk rooted at a directory holding one of them is the case that matters, so link one in.
   built.vfs.link(CRED, "/a/f", "/b/also-f");
   const walked = R.walk(env, "/b", R.WALK_MAX);
   const rows = R.nameRows(R.indexByInode(walked.entries), OPTS);
@@ -664,7 +666,7 @@ const built = tree();
   clause("...and still reports the inode's own LINKS", partial && partial.links, "3");
   clauseThat("a name count below the link count is marked as a bound and not as a total",
     partial && partial.found.startsWith("<"), partial && partial.found);
-  // THE WHOLE TREE AGREES WITH ITSELF: walked from `/`, all three names are found and the mark
+  // The whole tree agrees with itself: walked from `/`, all three names are found and the mark
   // goes away. This is the positive control for the clause above — without it, a program that
   // always wrote `<` would pass.
   const all = R.nameRows(R.indexByInode(R.walk(env, "/", R.WALK_MAX).entries), OPTS);
@@ -674,7 +676,7 @@ const built = tree();
 }
 
 // =================================================================================================
-// 9. THE WALK'S BOUND. A short index must be a reading and never a silence.
+// 9. The walk's bound. A short index must be a reading and never a silence.
 // =================================================================================================
 {
   const mounts = new MountTable();
@@ -689,7 +691,7 @@ const built = tree();
 }
 
 // =================================================================================================
-// 10. A MOUNT IS A BOUNDARY. Two filesystems, two inode spaces, two sets of statfs figures — and
+// 10. A mount is a boundary. Two filesystems, two inode spaces, two sets of statfs figures — and
 //     the journal belongs to exactly one of them.
 // =================================================================================================
 {
@@ -726,7 +728,7 @@ const built = tree();
   clauseThat("a read-only generated mount is not marked, because it always is",
     !view.mark(procRow), procRow);
 
-  // A REFUSED statfs LEAVES ITS FIGURES AS THE MARK, never as a zero.
+  // A refused statfs leaves its figures as the mark, never as a zero.
   const broken = R.mountRows({ fs: { statfs: () => -ENOENT } }, parsed, facts.volume);
   clause("a refused statfs is counted", broken.refused, parsed.length);
   clause("...and its figures are the unknown mark", broken.rows[0].blocks, M.UNKNOWN_CELL);
@@ -734,7 +736,7 @@ const built = tree();
 }
 
 // =================================================================================================
-// 11. THE BLOB JOIN IS FILTERED BY DEVICE. `/proc` hashes a path into the same integer space the
+// 11. The BLOB join is filtered by device. `/proc` hashes a path into the same integer space the
 //     volume allocates inode numbers from, so an unfiltered join shows a generated file as a name
 //     that reaches a blob.
 // =================================================================================================
@@ -754,7 +756,7 @@ const built = tree();
   clauseThat("a blob's row names the file whose bytes it holds",
     row.names.includes("/a/f"), row.names);
 
-  /* A GENERATED FILE CARRYING THE SAME INODE NUMBER. `synthIno` is a hash and not an identity, so
+  /* A generated file carrying the same inode number. `synthIno` is a hash and not an identity, so
    * a collision with the volume's low inode numbers is possible rather than hypothetical — and the
    * index is keyed by `dev:ino` precisely so one cannot be read as the other. The entry is forged
    * here with the colliding number because waiting for a hash collision is not a test. */
@@ -772,8 +774,8 @@ const built = tree();
       && typeof synthIno(proc.dev, "/1/status") === "number",
     "synthIno is not a function of the path");
 
-  // AND A BLOB THE WALK NEVER REACHED IS THE MARK, not "unreachable": an inode no path can reach is
-  // an ORPHAN, which fsck reports and a bounded walk cannot tell from a short one.
+  // And a BLOB the walk never reached is the mark, not "unreachable": an inode no path can reach is
+  // an orphan, which fsck reports and a bounded walk cannot tell from a short one.
   const narrow = R.indexByInode(R.walk(env, "/a", R.WALK_MAX).entries);
   const outside = R.blobRows(table, narrow, volumeDev)
     .find((r) => Number(r.ino) === files.rewritten);
@@ -783,7 +785,7 @@ const built = tree();
 }
 
 // =================================================================================================
-// 12. AN ABSENT KEY IS A MARK AND NEVER A FIGURE. The clause `zero-for-absent` moves.
+// 12. An absent key is a mark and never a figure. The clause `zero-for-absent` moves.
 // =================================================================================================
 {
   const facts = R.parseKeyed("groups:\tvolume\nmounted:\t0\n");
@@ -793,7 +795,7 @@ const built = tree();
   clauseThat("...and never a zero", absent.value !== "0" && absent.value !== 0, absent.value);
   clause("a volume with no store publishes no figures rather than zeroes",
     R.keyCell(facts, "generation"), M.UNKNOWN_CELL);
-  // A MEASURED ZERO IS STILL A ZERO. The pair is the whole point: `mounted: 0` is a reading.
+  // A measured zero is still a zero. The pair is the whole point: `mounted: 0` is a reading.
   clause("a measured zero is drawn as a zero", R.keyCell(facts, "mounted"), "0");
   clauseThat("every SUPER row names a key and a tense",
     R.SUPER_ROWS.every((r) => r.key && r.fact && (r.when === M.NOW || r.when === M.AT_MOUNT)),
@@ -804,7 +806,7 @@ const built = tree();
 }
 
 // =================================================================================================
-// 13. THE GEOMETRY A DRIVER OUTSIDE THE PROCESS READS. `rowAt` is the declared inverse of
+// 13. The geometry a driver outside the process reads. `rowAt` is the declared inverse of
 //     `rowTopAt`, and `tabAt` of `tabMid` — a driver that restated either would aim at the wrong
 //     row the next time a band changes height.
 // =================================================================================================
@@ -830,12 +832,12 @@ const built = tree();
     new Set(M.VIEW_DIGITS).size === M.VIEW_IDS.length, M.VIEW_DIGITS.join(","));
   clauseThat("the row cap leaves room for a display list the kernel will accept",
     M.ROWS_CAP > M.ROWS_WANTED, M.ROWS_CAP);
-  /* THE CHROME'S OWN OPS, PRICED HERE RATHER THAN TRUSTED. `CHROME_OPS` is the one number in
-     `ROWS_CAP` that is not derived, and the direction it can go wrong is a view being ADDED: a
+  /* The Chrome's own ops, priced here rather than trusted. `CHROME_OPS` is the one number in
+     `ROWS_CAP` that is not derived, and the direction it can go wrong is a view being added: a
      sixth tab costs ops the census never counted, `ROWS_CAP` shrinks by nothing, and the batch
-     that overruns `DL_MAX_OPS` does not scroll — it goes BLANK (constraint 293). So the census is
+     that overruns `DL_MAX_OPS` does not scroll — it goes blank (constraint 293). So the census is
      rebuilt from `VIEWS`' own shape and `textOpCount`, and the clause is that the constant still
-     covers it. A FULL window is priced too, because a cap that fits the chrome and not the rows
+     covers it. A full window is priced too, because a cap that fits the chrome and not the rows
      is the same blank screen. */
   const tabOps = M.VIEW_IDS.length * (1 + textOpCount(12));
   const headOps = M.VIEW_IDS.length && textOpCount(20) * 8;

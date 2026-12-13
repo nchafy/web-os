@@ -1746,9 +1746,9 @@ async function handle(m) {
           wins: () => WINDOWS,
           // The data-object table, for `/proc/dataobj`. A getter, like the two above it.
           data: () => DATA,
-          /* THE DURABLE VOLUME, for `/proc/fsstat`. A getter for the reason every other one here is
+          /* The durable volume, for `/proc/fsstat`. A getter for the reason every other one here is
            * — the row is regenerated per read and the Store it names is replaced at no point this
-           * closure could see. The `Store` OBJECT and not `fsState()`: that function is the PAGE's
+           * closure could see. The `Store` object and not `fsState()`: that function is the page's
            * renderer of the same fields, and handing its output to a second renderer would make
            * one of them derive from the other. `why` carries the two reasons there may be no
            * volume at all, which live in this module and not on the Store. */

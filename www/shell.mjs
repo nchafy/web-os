@@ -134,15 +134,15 @@ export const PROGRAMS = Object.freeze({
     argv: (ms) => ["xray", "-c", String(ms)],
   },
   /**
-   * THE FILESYSTEM'S OWN STRUCTURE: which inode a name reaches, which names reach one inode, which
+   * The filesystem's own structure: which inode a name reaches, which names reach one inode, which
    * blob holds its bytes, and what the superblock and the journal said at mount.
    *
-   * NOT STAGED, for `xray`'s reason — a third window on a first-run desktop sits on the icon column
+   * Not staged, for `xray`'s reason — a third window on a first-run desktop sits on the icon column
    * — and reachable the same two ways: the Start menu, because `OPENS_OWN_WINDOW` in
    * `src/bin/desktop.mjs` names it, and a prompt. The row is here so a page or a bench can stage it
    * by name and be covered by the ceiling rule.
    *
-   * THE CEILING, for `top`'s reason: its flag is `-c` and it REFUSES a value `std.wholeNumber`
+   * The ceiling, for `top`'s reason: its flag is `-c` and it refuses a value `std.wholeNumber`
    * rejects or a zero, so a mistyped ceiling is a usage complaint and not a silent default.
    */
   debugfs: {
@@ -222,7 +222,7 @@ export const DESKTOP_HELP = Object.freeze([
   "  run `xray` to watch the syscalls the desktop is making right now, select one, and read the",
   "  principle it is an instance of — `]` and `[` step the lessons, including the ones about what",
   "  this system does NOT have (no scheduler, no virtual memory, no fork)",
-  /* THE FILESYSTEM, LOOKED AT. The lesson is the separation of a name from an inode, so the line
+  /* The filesystem, looked at. The lesson is the separation of a name from an inode, so the line
    * names the pair of commands that produces it rather than the window: `ln` makes the second name
    * and the NAMES view is where one inode is seen wearing both. */
   "  run `debugfs` to see the filesystem's own structure — one row per inode and the names that",
