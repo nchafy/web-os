@@ -628,6 +628,24 @@ it at the time. The count and the question are different questions.
 file, case-folded, and treat any surviving case-only difference as damage. Publish a hash of text
 you own if you want a peer's assurance to be checkable.
 
+A number that is the SUBJECT of a sentence MUST NOT be re-anchored, and telling it from a citation
+is the whole difficulty of enforcing the first clause. A citation points at code, so the identifier
+is the better anchor and the number is the rotting half. A subject IS the finding, so removing it
+deletes the evidence. Three shapes exist here, and the third was only named once someone swept for
+it: this rule's own `:473` and `:599` quote which citations went stale; `docs/PROCEDURES.md`'s
+`scripts/check.py:108` is where a traceback POINTS, which is a third file's runtime output and not
+a location in this repo's code at all. The last is the sharpest test case for any refusal, and
+`scripts/check_links.py` currently classifies it correctly by accident — `websocket-client` is a
+package name, so no greppable identifier is found and the line falls into the unchecked 44.
+
+Measured 2026-12-13: ~380 `path:NNN` citations tree-wide, 7 in this clause's enforceable scope,
+across five commits. Most of the rest are in `docs/PLAN-SHELL.md` and `docs/PRD-SHELL.md`, which
+`scripts/check_links.py` does not read, so a blanket refusal would leave the largest population
+unenforced while lighting up two documents the harness deliberately excludes. The enforceable half
+is narrower than the rule: **refuse a `path:NNN` on a line the branch ADDED whose sentence names a
+greppable identifier**, run after a merge rather than before, since a branch quoting a number about
+itself while it is still growing is the incident above.
+
 **Stale when:** `scripts/check_links.py` refuses a `path:NNN` citation outright, so the rotting form
 cannot be written; or `scripts/check_style.py` reports per-line locations against the merge-base, so
 a net-zero count can no longer hide an exchange.
