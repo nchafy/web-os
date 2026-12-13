@@ -104,10 +104,6 @@ TREE_SKIP_SUFFIXES = (".md",)
 #: provider manifests at once: a fourth added later needs no edit here.
 PROVIDER_MANIFEST = "src/kernel/providerfs.mjs"
 
-#: The one module the kernel and a process share, and so the one place a name both sides spell is
-#: declared. Parsed for `BUILD_MANIFEST` below.
-ABI_MODULE = "src/abi.mjs"
-
 #: The file the deployed origin reads for response headers, and the rule that matches every path.
 HEADERS_AS = "_headers"
 HEADERS_RULE = "/*"
@@ -166,22 +162,15 @@ class Refused(SystemExit):
         super().__init__("publish.py: %s" % why)
 
 
-def abi_const(name: str) -> str:
-    """A string `export const` of `ABI_MODULE`, by name. Refuses rather than guessing a default."""
-    text = (REPO / ABI_MODULE).read_text(encoding="utf-8")
-    hit = re.search(r'export const %s = "([^"]*)";' % re.escape(name), text)
-    if not hit:
-        raise Refused(
-            "%s declares no `export const %s = \"...\"`, so the name both sides spell could not be "
-            "derived. Fix this parse rather than writing a literal beside it." % (ABI_MODULE, name))
-    return hit.group(1)
-
-
 #: WHERE THE BUILD MANIFEST LANDS, as a publish-root-relative name. DERIVED from the path the
 #: product fetches, because a literal here is the copy that goes stale in silence: `publish.py`
 #: would write a name nothing reads, `parseBuildManifest` answers `null` for an absent manifest by
 #: design, and the boot would go unverified with no error anywhere.
-BUILD_AS = abi_const("BUILD_MANIFEST").lstrip("/")
+#:
+#: THE PARSE LIVES IN `scripts/serve.py` (`abi_const`) and not here, because that file needs the
+#: same name for the one rule `--cacheable` must not relax, and this module imports it rather than
+#: the reverse. One parse of the ABI, one constant, two readers.
+BUILD_AS = serve_mod.BUILD_MANIFEST_PATH
 
 #: ...and the THIRD rule: the build manifest, and only it. A cached manifest describing a tree that
 #: has since been redeployed mismatches every object and would refuse every mount — a total outage
