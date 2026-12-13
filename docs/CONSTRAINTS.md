@@ -657,6 +657,24 @@ Chrome 157.0.8103.52 / macOS 26.7.2 / Apple M2 Pro. `bench/m4-intr/probe.py`.
     parked path had the same bug with a weaker guard — it tested `ctl`, which `table.free` nulls two
     seconds later, instead of the sequence. **The host probe could not see either, because its fake
     `raise` did not reap.**
+
+    **A double errs in two directions and only one of them is loud.** A double that is harsher than
+    the thing it stands for finds a defect; a double that is gentler hides one. The gentler error is
+    the one to hunt for, because its symptom is a passing run.
+
+    `bench/m33-fb/probe.mjs` is the gentler case, measured: single-threaded, it throws on any parked
+    call and was written assuming `clock_nanosleep` was the only one `src/bin/fbtest.mjs` makes, so
+    when that program grew a poll-driven hold the hold was never exercised there at all, and 73
+    clauses were green over a path that had not run. **A double that cannot park cannot stand in for
+    a kernel that can**, and this file's own `raise`-that-did-not-reap above is the same shape
+    reached by a different mechanism.
+
+    The harsher case was measured the same week on the touchscreen work, where a synchronous element
+    standing in for a DOM node could not run a `setTimeout` and so reddened every clause for a
+    long-press that a real browser had always been fast enough to hide. That rig is not in this tree
+    and is deliberately not cited by path from here: the sighting belongs to the branch that holds
+    it, and a path that resolves only after someone else's merge is the citation rot this file's own
+    linter refuses.
 99. **DEFECT (fixed) — `getpgid` ignored its argument and returned the caller's group**, so a shell
     could not ask which group it had just put a pipeline into. Latent until constraint 90: with no
     pgid inheritance every process was its own group.
