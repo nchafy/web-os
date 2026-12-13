@@ -16,12 +16,15 @@ Usage:
     scripts/serve.py --no-isolation  # deliberately omit the headers, to prove a check fails
     scripts/serve.py --ignore-range  # answer a ranged GET with the whole object, as the deployed
                                      # Cloudflare origin does (RFC 9110 §14.2)
+    scripts/serve.py --cacheable     # send no `Cache-Control`, so a rig measuring BROWSER-CACHE
+                                     # behaviour has an origin that can fill one (365)
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -43,6 +46,36 @@ PROCESS_REALM_PREFIX = "/src/libos/"
 #: describing a tree that has since been redeployed mismatches every object and would refuse every
 #: mount, which is a worse failure than the mixed read it exists to catch (359).
 NO_STORE = "no-store"
+
+#: The repository root, resolved from this file rather than the caller's cwd.
+ABI_MODULE = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src", "abi.mjs")
+
+
+def abi_const(name: str) -> str:
+    """A string `export const` of `src/abi.mjs`, by name. Refuses rather than guessing a default.
+
+    HERE AND NOT IN `scripts/publish.py`, which is the only other caller, because `publish.py`
+    imports this module and not the other way round. One parse of the ABI, in the file the import
+    direction allows.
+    """
+    with open(ABI_MODULE, encoding="utf-8") as handle:
+        text = handle.read()
+    hit = re.search(r'export const %s = "([^"]*)";' % re.escape(name), text)
+    if not hit:
+        raise RuntimeError(
+            "src/abi.mjs declares no `export const %s = \"...\"`, so the name both sides spell "
+            "could not be derived. Fix this parse rather than writing a literal beside it." % name)
+    return hit.group(1)
+
+
+#: The one path that keeps `no-store` even under `--cacheable`. DERIVED from the path the product
+#: fetches, because a literal here is the copy that goes stale in silence: rename the ABI's
+#: `BUILD_MANIFEST` and `publish.py`'s `BUILD_RULE` follows while this exemption quietly stops
+#: matching, so a local origin serves the manifest cacheable and a cache rig reads a stale manifest
+#: across two launches — constraint 359's mixed read with every clause green. Spelled relative, as
+#: a request path arrives.
+BUILD_MANIFEST_PATH = abi_const("BUILD_MANIFEST").lstrip("/")
 
 #: M6's second half. A Content-Security-Policy on the response that CREATES the process realm.
 #:
@@ -134,6 +167,10 @@ class Server(ThreadingHTTPServer):
 
 class Handler(SimpleHTTPRequestHandler):
     isolate = True
+    #: `--cacheable`: send no `Cache-Control` on assets, as the deployed
+    #: origin does, so a rig measuring browser-cache behaviour has an origin that can
+    #: produce one. OFF for every other caller.
+    cacheable = False
     #: M6. False omits the process realm's policy, to prove a check that needs it fails without
     #: it.
     csp = True
@@ -299,8 +336,20 @@ class Handler(SimpleHTTPRequestHandler):
                 self.send_header(name, value)
         if self.csp and self._in_process_realm():
             self.send_header("Content-Security-Policy", PROCESS_REALM_CSP)
-        # No-store, because a cached pre-isolation response is a confusing half-hour.
-        self.send_header("Cache-Control", NO_STORE)
+        # NO-STORE BY DEFAULT, because a cached pre-isolation response is a confusing half-hour.
+        #
+        # `--cacheable` DROPS IT, and exists because no-store makes a whole class of defect
+        # unreachable from this server: a browser cache cannot hold what it is told not to store,
+        # so a rig pointed here to measure cache behaviour measures nothing and reports it green.
+        # The deployed origin sends NO `Cache-Control` at all on assets (measured: only an ETag),
+        # which leaves a browser free to cache heuristically — so faithfulness here means SAYING
+        # NOTHING, not saying `max-age`. `/build.json` keeps no-store in both modes: constraint
+        # 359's manifest must never be answered from a cache, and the comment on `NO_STORE` above
+        # carries why.
+        if self.cacheable and self.path.lstrip("/") != BUILD_MANIFEST_PATH:
+            pass
+        else:
+            self.send_header("Cache-Control", NO_STORE)
         super().end_headers()
 
     def guess_type(self, path):
@@ -346,6 +395,14 @@ def main(argv: list[str] | None = None) -> int:
         "permits and the deployed Cloudflare origin does. The world the `local` provider's "
         "`rangeOptional` declaration exists for; without it nothing mounts.",
     )
+    ap.add_argument(
+        "--cacheable",
+        action="store_true",
+        help="send no `Cache-Control` on assets, as the deployed origin does, so a rig measuring "
+        "BROWSER-CACHE behaviour has an origin that can produce one. The default `no-store` makes "
+        "that whole class of defect unreachable from here (365). /%s keeps `no-store` either way."
+        % BUILD_MANIFEST_PATH,
+    )
     args = ap.parse_args(argv)
 
     root = os.path.abspath(args.root)
@@ -358,11 +415,14 @@ def main(argv: list[str] | None = None) -> int:
     Handler.isolate = not args.no_isolation
     Handler.csp = not args.no_csp
     Handler.ranges = not args.ignore_range
+    Handler.cacheable = args.cacheable
     state = "ISOLATED" if Handler.isolate else "NOT ISOLATED (--no-isolation)"
     if not Handler.csp:
         state += ", NO PROCESS-REALM CSP (--no-csp)"
     if not Handler.ranges:
         state += ", RANGE IGNORED (--ignore-range)"
+    if Handler.cacheable:
+        state += ", CACHEABLE (--cacheable)"
     print(f"serve.py: {root}", file=sys.stderr)
     print(f"serve.py: http://127.0.0.1:{args.port}/  [{state}]", file=sys.stderr)
     if os.path.isdir(os.path.join(root, "www")):
