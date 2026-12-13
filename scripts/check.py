@@ -1436,9 +1436,15 @@ MILESTONE_EXEMPT: Dict[str, str] = {
 #: docs/LEARNING-MODE.md §12. Delete this entry in the commit that registers `check_m36`; rule 16's
 #: reverse direction refuses an exemption that outlives the check retiring it.
 MILESTONE_EXEMPT["m36"] = (
-    "not started: the eight principles the lesson corpus's `calls:` index cannot reach, because "
-    "none of them is a syscall (MILESTONES.md M36). A milestone with no code owes no check; the "
-    "row exists so the next slice is visible.")
+    "in progress with code, so this exemption is a debt and not an absence. Four programs are "
+    "built — `syscount`, `debugfs` + `ln`, `wchan`, `arena` — with 254 clauses and 18 controls "
+    "across `bench/syscount/`, `bench/fs-observe/`, `bench/wchan/` and `bench/m36-arena/`, none of "
+    "which `audit()` counts. `bench/m31-bin/probe.py` ran all 40 programs at a real prompt and "
+    "reported `tookSession: []`, and `--only landing` and `--only m14` pass, so the work is "
+    "exercised in a browser; what it has no registered check is the four windows' own drawing. "
+    "MILESTONES.md M36 §What is built names this first of three owed items, with a second engine "
+    "and `arena`'s horizontal reach after it. The row MUST NOT be called done while this string "
+    "is here.")
 
 #: Option D. A milestone with no code owes no check, and saying so once is better than nine
 #: near-identical entries above.
@@ -20234,8 +20240,9 @@ def _doc_table_block(text: str) -> Optional[Tuple[str, int]]:
     and is asserted by nothing, which is why `src/doc/top.txt`'s column table is invisible here.
 
     THE EARLIER OF THE TWO HEADINGS, so a page carrying both is read from the first and neither
-    table is dropped. Four pages carry both — `imgview`, `paint`, `sh` and `winopen` — so `min` is
-    load-bearing and not a precaution: `max` would drop whichever table comes first.
+    table is dropped. Seven pages carry both — `arena`, `debugfs`, `imgview`, `paint`, `sh`, `wchan`
+    and `winopen` — so `min` is load-bearing and not a precaution: `max` would drop whichever table
+    comes first.
     """
     cuts = [(text.index(mark), len(mark))
             for mark in ["\n%s\n" % head for head in _DOC_TABLE_HEADINGS] if mark in text]
@@ -20338,14 +20345,16 @@ def _landing_docs(manifest: str) -> Dict[str, Any]:
 
     THE BLOCK IS `KEYS` OR `OPTIONS` TO THE END OF THE FILE (`_doc_table_block`), not a heading to
     the next heading, so a second two-column table below it — `files`' pointer gestures are one —
-    is covered without this parser learning what a heading is. Measured over all 40 pages by
-    re-running `_doc_table_block` + `_DOC_KEY_ROW` across every `doc/` row of `USR_ENTRIES`: 35 rows
-    for `xray`, 30 for `sh`, 29 for `files`, 16 for `debugfs`, 14 for `editor`, 12 each for `paint`
-    and `top`, and nine or fewer for each of the rest — 236 in total over 12 distinct counts. These
-    three aggregates are HAND-KEPT and so are the first thing here to go stale; the clause itself
-    derives and does not read them. Widening the heading to either `KEYS` or `OPTIONS` moved none of
-    the four `KEYS`-first pages' counts.
-    What it moved is the other 34, which open on `OPTIONS` and which this refused outright before.
+    is covered without this parser learning what a heading is. Measured by re-running
+    `_doc_table_block` + `_DOC_ROW_OPENER` + `_DOC_KEY_ROW` over every `doc/` row of `USR_ENTRIES`:
+    43 pages carry a table, 281 rows in total over 15 distinct counts, 0 rows dropped. The longest
+    are 35 for `xray`, 30 for `sh`, 29 for `files`, 22 for `arena` and 16 for `debugfs`. Those
+    figures are hand-kept and so are the first thing here to go stale — two successive counts in
+    this docstring were already wrong, each because a milestone added `doc/` rows and nothing read
+    them back. The clause derives its own and reads none of them, which is why a stale figure here
+    misleads without failing. Widening the heading to either `KEYS` or `OPTIONS` moved none of the
+    seven `KEYS`-first pages' counts.
+    What it moved is the other 36, which open on `OPTIONS` and which this refused outright before.
 
     DERIVED FROM THE MANIFEST AND THEN FROM THE FILES, never from a list here. `USR_ENTRIES` is
     what decides whether a file in `src/doc/` reaches `/usr` at all — a file on disk that no row

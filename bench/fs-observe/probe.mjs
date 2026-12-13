@@ -119,6 +119,23 @@ const CONTROLS = {
       "a torn journal is marked in the JOURNAL view",
     ],
   },
+  "device-published": {
+    why: "`/proc/fsstat` publishes which device the volume is on, which constraint 364 forbids by "
+       + "the owner's own instruction. The refusal was recorded in a docstring and asserted by a "
+       + "clause that had no control, so it was an assertion over something that never happened "
+       + "and could not be shown capable of failing",
+    patch: {
+      at: PROCFS,
+      /* `durable` and not an invented field: `src/fs/mounts.mjs` sets `durable: type === FS_OPFS`
+       * on every row, so this is the expression a later edit would reach for, and the control is
+       * about a reachable regression rather than about a line that would throw. */
+      find: 'put("mode", store.mode);',
+      with: 'put("mode", store.mode);\n      put("store", root && root.durable ? "opfs" : "ram");',
+    },
+    moves: [
+      "the device the volume is on is NOT published (constraint 364)",
+    ],
+  },
   "blob-join-unfiltered": {
     why: "the blob table's names are joined on the inode NUMBER alone, so a generated filesystem's "
        + "path hash can be shown as a name that reaches a blob on the durable volume",
