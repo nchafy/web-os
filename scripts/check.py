@@ -1004,6 +1004,13 @@ class Control:
     #: the frame rate, the pixels and the renderer's own cost are identical in both worlds, which
     #: is the finding rather than a weakness in the control.
     ONE_OBJECT_FRAME = "one-object-frame"
+    #: M37. The SERVED copy of `src/bin/doom.mjs` addresses a strip payload by the FRAME row
+    #: instead of the row within the strip, so rows 0..49 are written into all four payloads
+    #: and rows 50..199 of every one of them are never touched -- a quarter of the frame,
+    #: drawn four times. Every count the program reports is unmoved, because `paintSpan`
+    #: writes the same number of pixels to the wrong places, so what must break is the
+    #: picture and nothing else.
+    FRAME_ROW_OFFSET = "frame-row-offset"
     #: M34. Not a world at all: a parser control, `milestone-unchecked`'s shape. `_doc_table_rows`
     #: takes its block as an ARGUMENT, so this runs it over `DOC_ROW_FIXTURE` — a committed page
     #: whose two-column table carries one row separated from its gloss by ONE space — and the run
@@ -1110,6 +1117,7 @@ CONTROL_RUNS = {
     Control.NO_CENSUS: ("no-census",),
     Control.NAIVE_PAIRING: ("naive-pairing",),
     Control.ONE_OBJECT_FRAME: ("one-object-frame",),
+    Control.FRAME_ROW_OFFSET: ("frame-row-offset",),
     Control.DOC_ROW_DROPPED: ("doc-row-dropped",),
 }
 
@@ -9179,6 +9187,180 @@ _ONE_OBJECT_FRAME_FAILS = (
     "the page's own verdict is ok",
 )
 
+# M37: a software renderer, in a browser, drawing through the syscall channel.
+#
+# M33 priced the CHANNEL and used the cheapest per-pixel generator there is, deliberately, so the
+# generator would not hide the channel behind itself. This is the other half: a real renderer -- a
+# Doom map walked one screen column at a time -- with all four of the browser's costs in the figure.
+#
+# `bench/m37-doom/probe.mjs` is the measurement under node, 34 clauses, and it says in its own
+# output why it cannot be the answer: node has no `Atomics.wait` park, no `dataobj_set` across the
+# shared buffer, no `putImageData` and no compositor. Only a served page prices those.
+
+M37_TIMEOUT = 240.0
+M37_DOCUMENT = "/www/m37.html?proofs=1"
+
+M37_READY = ("(() => { const M = globalThis.M37 || {}; const s = M.state; "
+             "return (s === 'done' || s === 'failed' || s === 'aborted' || s === 'error') "
+             "? 1 : 0 })()")
+
+#: Every clause the page publishes, as `(proof, key, label)`, on `_M33_CLAUSES`' model: the labels
+#: this check records and the keys it reads come out of one table, and the body REFUSES a key the
+#: page did not publish rather than recording an expectation about nothing. The page's keys are
+#: sentences, so key and label coincide -- which is the page's own naming and not a shortcut here.
+_M37_CLAUSES = (
+    # PROOF 1: two readings of one file agree. The process came through the filesystem and the page
+    # through `fetch`, so a figure that matches across both is a figure about the file.
+    ("wad", "the program read the whole file",
+     "the program read the whole WAD"),
+    ("wad", "and found the lumps the page found",
+     "and found the lumps the page found"),
+    ("wad", "and the same line count", "and the same line count"),
+    ("wad", "and the same sector count", "and the same sector count"),
+    ("wad", "and the same thing count", "and the same thing count"),
+    ("wad", "and started where the map says", "and the eye started where the map says"),
+    # PROOF 2: a frame was drawn, and the shape of the work is a portal walk's.
+    ("render", "it drew every frame it was asked for", "it drew every frame it was asked for"),
+    ("render", "at a rate above zero", "at a rate above zero"),
+    ("render", "it wrote pixels", "it wrote pixels"),
+    ("render", "no column left the map", "no column ran out of portals"),
+    ("render", "it crossed portals, so the walk is not one sector",
+     "it crossed portals, so the walk is not one sector"),
+    ("render", "segments a frame match the node figure",
+     "segments a frame match the node figure"),
+    ("render", "and the page renders the same count", "and the page renders the same count"),
+    ("render", "nothing was refused", "nothing was refused"),
+    # PROOF 3: the four costs node could not price, as a frame time in a real browser.
+    ("browser", "a paced run met its pace", "a paced run met its pace"),
+    ("browser", "an unpaced run is faster than a paced one",
+     "an unpaced run is faster than a paced one"),
+    ("browser", "render time is accounted separately from call time",
+     "render time is accounted apart from call time"),
+    ("browser", "the browser frame fits the shipped pace",
+     "the browser frame fits the shipped pace"),
+    ("browser", "and its p95 fits too", "and its p95 fits too"),
+    # PROOF 4: a key reached the process, and a turn is a rotation about the eye.
+    ("keys", "every press reached the process", "every press reached the process"),
+    ("keys", "and none of them was unrecognised", "and none of them was unrecognised"),
+    ("keys", "the eye turned", "the eye turned"),
+    ("keys", "and it turned left", "and it turned left"),
+    ("keys", "and turning did not move it", "and turning did not move the eye"),
+    # PROOF 5: the pixels a reader would see, read back off the canvas the browser painted.
+    ("pixels", "the window opened and warmed up", "the live window opened and warmed up"),
+    ("pixels", "every strip on screen carries written pixels",
+     "every strip on screen carries written pixels"),
+    ("pixels", "every sampled pixel is the one the page rendered",
+     "every sampled pixel is the one the page rendered"),
+    ("pixels", "and the sample is not one flat colour", "and the sample is not one flat colour"),
+    ("pixels", "typing changed the picture", "typing changed the picture"),
+)
+
+M37_LABELS = (
+    "page isolated",
+    "the page raised no error",
+    "no process faulted",
+) + tuple(label for _, _, label in _M37_CLAUSES) + (
+    "the page's own verdict is ok",
+    "served m37.html",
+    "document COOP",
+    "document COEP",
+)
+
+READ_M37 = """(() => {
+  const M = globalThis.M37 || {}
+  return {
+    state: String(M.state || ''),
+    verdict: String(M.verdict || ''),
+    phase: String(M.phase || ''),
+    isolated: M.isolated === true,
+    errors: (M.errors || []).map(String),
+    faults: (M.faults || []).map(String),
+    notes: (M.notes || []).map(String),
+    proofs: M.proofs || {},
+    readings: M.readings || {},
+  }
+})()"""
+
+M37_SHAPE = {
+    "state": str, "verdict": str, "phase": str, "isolated": bool,
+    "errors": list, "faults": list, "notes": list, "proofs": dict, "readings": dict,
+}
+
+#: The account fields worth attaching to a failed clause. An account carries forty-odd and most of
+#: them say nothing about why a clause turned.
+_M37_ACCOUNT_KEYS = (
+    "exit", "why", "wad", "map", "bytes", "lumps", "lines", "sectors", "things",
+    "frames", "interval", "ms", "fps", "meanMs", "p95Ms", "maxMs",
+    "renderMs", "callMs", "sleepMs", "lateFrames", "segments", "portals", "pixels",
+    "openColumns", "keys", "unknownKeys", "refusals",
+    "startX", "startY", "startAng", "camX", "camY", "camAng",
+)
+
+#: The needle is the whole line, because `const at = ` appears twice in that file -- once in
+#: `parseWad`, reading the directory offset out of the header. `_patch_tree` refuses a needle with
+#: more than one occurrence, so a shorter one would raise FIXTURE rather than patch the wrong line,
+#: but the line is what carries the meaning anyway.
+_STRIP_ROW = "const at = BITMAP_HEADER + ((y - top) * W + sx) * 4;"
+_FRAME_ROW = "const at = BITMAP_HEADER + (y * W + sx) * 4;"
+
+
+def _m37_frame_row_offset(source: pathlib.Path) -> pathlib.Path:
+    return _patch_tree(source, "src/bin/doom.mjs", _STRIP_ROW, _FRAME_ROW)
+
+
+#: What `--negative frame-row-offset` must break: the picture, and nothing else.
+#:
+#: A frame is four strips and each strip is its own bitmap payload, so a row's address inside a
+#: payload is its position WITHIN its strip. Indexing by the frame row instead writes rows 0..49 of
+#: the frame into all four payloads and never touches rows 50..199 of any of them -- a quarter of
+#: the frame drawn four times over, measured by `bench/m37-doom/probe.mjs --control
+#: strip-row-offset` as 16,000 of 64,000 pixels covered.
+#:
+#: What must hold is most of the check, and that is the value of this control over a
+#: renderer-breaking one. The ray casting is untouched, so the segment count, the portal count, the
+#: pixel count, the open-column count, the frame rate and both frame times are IDENTICAL in both
+#: worlds -- `paintSpan` returns the same `drawn` either way, because it writes the same number of
+#: pixels to the wrong places. Keys still reach the process and the eye still turns without moving.
+#:
+#: Three labels, and the set was arrived at in two corrections rather than written down once.
+#:
+#: The clause that catches it is NOT the comparison, and the first declaration of this control had
+#: that backwards. `www/m37.html` imports `renderFrame` from the
+#: SERVED `src/bin/doom.mjs`, deliberately -- a page with its own copy of the arithmetic is the
+#: duplication the single-definition rule forbids -- so a patch to that file moves the page's
+#: expectation and the program's output TOGETHER and `every sampled pixel is the one the page
+#: rendered` HOLDS. The registry gate reported exactly that: one declared label that held, one
+#: undeclared label that failed.
+#:
+#: What fails is `every strip on screen carries written pixels`, which is the clause that names the
+#: defect, and `and the sample is not one flat colour`, which catches it by consequence. The second
+#: was the only red the first draft of this control had, and a critic pointed out that it is
+#: load-bearing by accident: three quarters of the frame being unwritten makes the sample flat for
+#: a reason that would evaporate if the lattice moved or the frame filled differently, leaving a
+#: clause that passes while testing nothing. The suggested fix -- sample only the rows the strip
+#: writes -- is wrong here and measuring says why: under this patch strip 0 is drawn CORRECTLY and
+#: the other three are dropped, so a sample confined to strip 0 agrees in both worlds and the
+#: control would move nothing but the verdict.
+#:
+#: So the clause added instead reads ALPHA, one point per strip at its middle row. `encodeBitmap`
+#: zero-fills and `renderFrame` fills every column from ceiling to floor, measured at 16,000 of
+#: 16,000 pixels per strip at alpha 255, so an alpha of 0 is a payload nothing was written into.
+#: Under this patch every write for strips 1 to 3 goes past the end of a 50-row buffer, where an
+#: out-of-bounds assignment is dropped. That is the defect named rather than inferred, and it does
+#: not depend on which rows a lattice happens to hit.
+#:
+#: So the browser's pixel comparison is a check on the CHANNEL -- a blit that did not land, a strip
+#: the page drew at the wrong offset, a payload that did not cross -- and not on the program's
+#: addressing. The addressing is gated where a reader with an INDEPENDENT reader exists:
+#: `bench/m37-doom/probe.mjs --control strip-row-offset`, whose `pixelAt` is deliberately not the
+#: writer's arithmetic. The two halves are not substitutes and this control is what showed it.
+_FRAME_ROW_OFFSET_FAILS = (
+    "every strip on screen carries written pixels",
+    "and the sample is not one flat colour",
+    "the page's own verdict is ok",
+)
+
+
 _THUMB_AT_TOP_FAILS = (
     "and at the bottom when the view is",
     "and one measured notch moves it strictly between the two",
@@ -9709,6 +9891,26 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "in records, the enter/exit pairing across a wrap, the orphan that must be given "
                 "no duration, the gap `dropped` cannot see, and an audit of the whole lesson "
                 "corpus against the ABI. 32 clauses, no isolation required.",
+        ), "m37": Expect(
+            UNMEASURABLE,
+            why="the same mechanism, and it takes every figure: without COOP/COEP there is no "
+                "SAB, so no kernel boots, no `doom` process runs, no WAD is read through the "
+                "filesystem and there is no canvas to blit a frame onto. `www/m37.html` goes "
+                "through `requireIsolation` and reports `aborted` before it boots anything; gate "
+                "N3 asserts that refusal through refusal_expr/refusal_want.\n"
+                "Unmeasurable rather than a failure, because a failure would claim a renderer was "
+                "timed in a browser and found wanting. The browser's four costs are exactly what "
+                "this check adds to the node figure, so reporting a frame time for a system with "
+                "no syscall channel at all would be the most misleading row the suite could "
+                "print.\n"
+                "The renderer is still provable with no browser at all, which is what makes this "
+                "declaration honest rather than a hole: `bench/m37-doom/probe.mjs` drives the "
+                "real `renderFrame` over the real generated WAD under plain node — the lump "
+                "directory, the map's geometry, the frame's coverage, the projection's own "
+                "arithmetic at two known distances, the walk and the turn, the rate, and the cost "
+                "of searching a sector twenty times longer. 34 clauses, no isolation required. "
+                "What it CANNOT have is the park, the shared buffer, `putImageData` and the "
+                "compositor, which is constraint 387 and why the two are not substitutes.",
         ), "m33": Expect(
             UNMEASURABLE,
             why="the same mechanism, and it takes every figure: without COOP/COEP there is no "
@@ -11506,6 +11708,67 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "Enter re-opens the pointer's row and the clause fails by naming the wrong file",
             failed=_KEYSYM_AS_BYTE_FAILS,
             held=held_rest(M18_LABELS, _KEYSYM_AS_BYTE_FAILS),
+        )},
+    ),
+    "frame-row-offset": NegativeControl(
+        name="frame-row-offset",
+        why="the SERVED copy of src/bin/doom.mjs addresses a strip payload by the FRAME row "
+            "instead of the row within the strip: `const at = BITMAP_HEADER + (y * W + sx) * 4` "
+            "where the product writes `(y - top)`. A frame is four strips and each strip is its "
+            "own bitmap, so rows 0..49 of the frame go into all four payloads and rows 50..199 of "
+            "every one of them are never touched -- a quarter of the picture, drawn four times "
+            "over. `bench/m37-doom/probe.mjs --control strip-row-offset` is the same break under "
+            "node and measures it as 16,000 of 64,000 pixels covered.\n"
+            "What must break: the strip-coverage clause, the flat-colour clause, and the "
+            "page's own verdict. Three labels, and the set took TWO corrections to arrive at. "
+            "The first declaration named the "
+            "pixel comparison, on the reasoning that patching the program moves one side only. "
+            "It does not: `www/m37.html` imports `renderFrame` from the SERVED copy of "
+            "`src/bin/doom.mjs` on purpose, because a page carrying its own copy of that "
+            "arithmetic is the duplication the single-definition rule forbids, so the patch "
+            "moves the page's expectation and the program's output together and `every sampled "
+            "pixel is the one the page rendered` holds. The gate said so in one run: a declared "
+            "label that held, and an undeclared one that failed.\n"
+            "What fails instead is `every strip on screen carries written pixels`, which names "
+            "the defect, and `and the sample is not one flat colour`, which catches it by "
+            "consequence. The SECOND correction is why the first of those exists. The flat-colour "
+            "clause was written as an anti-vacuity guard -- without it, 25 matches would be "
+            "satisfied by a flat frame compared against a flat frame -- and it was this control's "
+            "only red until a critic observed that it is load-bearing by accident: three quarters "
+            "of the frame being unwritten makes the sample flat for a reason that would evaporate "
+            "if the lattice moved or the frame filled differently. Their suggested fix, sampling "
+            "only the rows the strip writes, is wrong here and the measurement says why -- under "
+            "this patch strip 0 is drawn CORRECTLY and the other three are dropped, so a sample "
+            "confined to strip 0 agrees in both worlds and this control would move nothing but "
+            "the verdict. The clause added instead reads ALPHA, one point per strip: "
+            "`encodeBitmap` zero-fills and `renderFrame` fills every column from ceiling to "
+            "floor, 16,000 of 16,000 pixels per strip at alpha 255, so an alpha of 0 is a payload "
+            "nothing was written into.\n"
+            "What that means for the division of labour, stated rather than implied. The "
+            "browser's pixel comparison is a check on the CHANNEL: a blit that did not land, a "
+            "strip the page drew at the wrong offset, a payload that did not cross. It is NOT a "
+            "check on the program's addressing, and cannot be while page and program share one "
+            "`renderFrame`. The addressing is gated where an independent reader exists -- "
+            "`bench/m37-doom/probe.mjs --control strip-row-offset`, whose `pixelAt` is "
+            "deliberately not the writer's arithmetic, and which measures the break as 16,000 of "
+            "64,000 pixels covered. The two halves are not substitutes.\n"
+            "What must hold is every figure this check reports: the ray casting is untouched, so "
+            "`paintSpan` returns the same `drawn` either way -- it writes the same number of "
+            "pixels to the wrong places. Segments, portals, pixels, open columns, the frame rate "
+            "and both frame times are IDENTICAL in both worlds, and so is every WAD reading and "
+            "every key clause.",
+        serve_kwargs={},
+        fixture=None,
+        repo_fixture=_m37_frame_row_offset,
+        expects={"m37": Expect(
+            Outcome.FAIL,
+            why="a renderer that writes every row into the wrong strip reports exactly the same "
+                "counts and the same frame time as one that does not, so the only readings that "
+                "can tell them apart are what is ON the canvas -- and with page and program "
+                "sharing one `renderFrame`, that is the anti-vacuity clause and not the "
+                "comparison",
+            failed=_FRAME_ROW_OFFSET_FAILS,
+            held=held_rest(M37_LABELS, _FRAME_ROW_OFFSET_FAILS),
         )},
     ),
     "stable-sort-off": NegativeControl(
@@ -23801,6 +24064,136 @@ def check_m33(env: Env) -> None:
     # The headers on the wire. Every figure above needs a SharedArrayBuffer, and a SAB is not
     # constructible without these two; a frame rate measured without them would be a frame rate
     # for a system this product cannot be.
+    document = env.request(env.document)
+    env.expect("document COOP", document.headers.get("Cross-Origin-Opener-Policy"),
+               "same-origin")
+    env.expect("document COEP", document.headers.get("Cross-Origin-Embedder-Policy"),
+               "require-corp")
+
+
+@check(
+    name="m37",
+    milestone="m37",
+    controls=(Control.INVERT, Control.NO_ISOLATION, Control.FRAME_ROW_OFFSET),
+    labels=M37_LABELS,
+    requires_isolation=True,
+    # Root.REPO: this page imports `/src/bin/doom.mjs` and `/src/abi.mjs` by ROOT-RELATIVE url and
+    # fetches `/src/share/webos1.wad` for itself, so a server rooted at `www/` 404s all three.
+    root=Root.REPO,
+    document=M37_DOCUMENT,
+    ready_expr=M37_READY,
+    ready_what="globalThis.M37 reaching done/failed/aborted/error (www/m37.html?proofs=1)",
+    ready_timeout=M37_TIMEOUT,
+    refusal_expr="globalThis.M37 && globalThis.M37.state",
+    refusal_want="aborted",
+    control_address="node --experimental-loader ./bench/m20-verbs/loader.mjs "
+                    "bench/m37-doom/probe.mjs --prove-failure",
+    note="Can a process RENDER - not just blit - at a frame rate a reader would accept? M33 "
+         "answered what the channel costs and said in its own note that its generator was "
+         "deliberately the cheapest available, so the generator would not hide the channel behind "
+         "itself. That leaves the other half open, and `src/bin/doom.mjs` is it: a Doom map walked "
+         "one screen column at a time, following each two-sided linedef the ray crosses to the "
+         "first solid wall, filling the floor and ceiling band each segment reveals. It reads a "
+         "real WAD - the lump directory, THINGS, LINEDEFS, SIDEDEFS, VERTEXES and SECTORS - and it "
+         "reaches the screen the only way a process's pixels can, as four bitmap payloads and one "
+         "display list a frame.\n"
+         "`bench/m37-doom/probe.mjs` is the measurement under node: 34 clauses over the real "
+         "`renderFrame`, reporting about 3100 fps at a frame mean near 0.32 ms over 448.5 segments "
+         "a frame. It says in its own output why that cannot be the answer - node has no "
+         "`Atomics.wait` park, no `dataobj_set` across the shared buffer, no `putImageData` and no "
+         "compositor - which is constraint 387 and the same shape as M33's note. This check is the "
+         "browser, and the ratio between the two figures is what the four cost.\n"
+         "Why the PICTURE can be asserted exactly, which is unusual for a renderer. The window "
+         "event ABI carries no key release, so the program clears every direction at the top of "
+         "each frame (constraint 389): a process nobody is typing at never moves, and every frame "
+         "it draws is the same frame. So the page computes the expected picture once from the same "
+         "`renderFrame` the program calls, and compares 25 lattice points read back off the real "
+         "canvas, with no race over which frame is up. `renderFrame` is IMPORTED and never "
+         "restated - a page with its own copy of the arithmetic would agree with the program about "
+         "a picture neither draws correctly, which is the whole failure the four-strip addressing "
+         "invites. The flat-colour clause is what stops 25 matches being vacuous.\n"
+         "Four processes, because an account arrives on a process's death and `reapPid` takes its "
+         "window with it. `paced` is the shipped default. `flat-out` is `-f 0`, the ceiling, and "
+         "the phase the frame-time clauses read. `keyed` is spawned paced so there is time to type "
+         "at it: eight left presses go in at the surface element `WinHost` listens on, and the "
+         "account its exit files carries the eye's start and end - which is the only way to assert "
+         "that a turn did NOT translate, a defect no picture clause would see. `live` is left "
+         "running and is the window the pixels are read off.\n"
+         "Two readings of one file, deliberately. The process reads the WAD through the "
+         "filesystem - a provider mount, a stat, 64 KiB reads - and the page reads it over "
+         "`fetch`. A figure that matches across both is a figure about the file; one taken once is "
+         "a figure about whichever path was taken.\n"
+         "What this does NOT do, stated because the program's own manual states it: no BSP walk, "
+         "no textures, no sprites, no actors. Constraints 386 and 388 carry the generated map's "
+         "empty node lumps and the sector line count at which the linear search stops being free.",
+)
+def check_m37(env: Env) -> None:
+    got = env.read(READ_M37, M37_SHAPE)
+    if got["state"] == "aborted":
+        env.unmeasurable(
+            "www/m37.html aborted: without cross-origin isolation the kernel's SAB is not "
+            "constructible, so no `doom` process runs, there is no window for it to blit into "
+            "and no frame to price. notes=%r" % (got["notes"][:3],))
+    if got["state"] == "error":
+        env.unmeasurable(
+            "www/m37.html reported state 'error' in phase %r before producing proofs: %s. "
+            "Nothing below was measured." % (got["phase"], got["errors"][:2]))
+    if got["state"] not in ("done", "failed"):
+        env.unmeasurable("www/m37.html never reached a terminal state (state=%r, phase=%r)"
+                         % (got["state"], got["phase"]))
+
+    env.expect("page isolated", got["isolated"], True)
+    env.expect_that("the page raised no error", not got["errors"],
+                    {"errors": got["errors"][:4]})
+    # A process that faulted during its own init reads downstream as "the window never opened",
+    # and this page runs four `doom` processes beside the shell's own. A swallowed failure is a
+    # defect (CLAUDE.md, harness honesty).
+    env.expect_that("no process faulted", not got["faults"],
+                    {"faults": got["faults"][:4]})
+
+    proofs = got["proofs"]
+    readings = got["readings"]
+    phases = readings.get("phases") or {}
+    detail = {
+        "paced": {k: v for k, v in (phases.get("paced") or {}).items()
+                  if k in _M37_ACCOUNT_KEYS},
+        "flatOut": {k: v for k, v in (phases.get("flat-out") or {}).items()
+                    if k in _M37_ACCOUNT_KEYS},
+        "keyed": {k: v for k, v in (phases.get("keyed") or {}).items()
+                  if k in _M37_ACCOUNT_KEYS},
+        "map": readings.get("map"),
+        "live": readings.get("live"),
+        "gap": readings.get("gap"),
+    }
+    for proof, key, label in _M37_CLAUSES:
+        table = proofs.get(proof)
+        if not isinstance(table, dict):
+            env.unmeasurable(
+                "www/m37.html published no %r proof, so %r was never measured. Published: %r"
+                % (proof, label, sorted(proofs)))
+        if key not in table:
+            # A label with no clause is a broken declaration and never a pass. The page's keys and
+            # this table are two halves of one contract, so a key renamed on either side has to
+            # stop the run rather than quietly record an expectation about nothing.
+            env.unmeasurable(
+                "www/m37.html's %r proof published no %r clause, so %r asserts nothing. "
+                "Published: %r" % (proof, key, label, sorted(table)))
+        env.expect_that(label, table[key] is True, {"proof": proof, "clause": key, **detail})
+
+    env.expect_that("the page's own verdict is ok", got["verdict"] == "green",
+                    {"verdict": got["verdict"], "state": got["state"],
+                     "pass": readings.get("pass"), "fail": readings.get("fail"),
+                     "notes": got["notes"][:3]})
+
+    # The bytes that ran, against the file on disk. A harness must fail when it is not reading
+    # what it was pointed at: a figure measured from a stale copy and reported clean is the worst
+    # outcome available (CLAUDE.md, harness honesty).
+    env.expect_that(
+        "served m37.html", env.served_matches_disk(env.document),
+        "the bytes served for %s differ from the file on disk, so this run measured something "
+        "other than this tree" % env.document)
+    # The headers on the wire. Every figure above needs a SharedArrayBuffer, and a SAB is not
+    # constructible without these two.
     document = env.request(env.document)
     env.expect("document COOP", document.headers.get("Cross-Origin-Opener-Policy"),
                "same-origin")

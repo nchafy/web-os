@@ -71,15 +71,16 @@ a signal to it is still in flight.
 
 
 THIS WINDOW IS IN ITS OWN TABLE, AND MEASURES ITSELF. It polls, and it re-reads
-every /proc/<pid>/status in the system once a second -- so on a quiet desktop its
-own CALLS/s is the largest figure on screen, and most of that is the cost of
+every /proc/<pid>/status in the system once a second -- so on a quiet desktop
+its own CALLS/s is the largest figure on screen, and most of that is the cost of
 drawing the table you are reading. htop shows itself too. The caption names the
 interval the rates were taken over, so you can see what they are a rate OF.
 
-A FIRST SAMPLE READS AS AN EM DASH AND NOT AS ZERO. A rate needs two readings and
-a measured interval between them; until the second one lands there is no figure,
-and "not yet measured" and "idle" are different enough that a reader who could
-not tell them apart might kill the wrong process. A measured zero prints 0.
+A FIRST SAMPLE READS AS AN EM DASH AND NOT AS ZERO. A rate needs two readings
+and a measured interval between them; until the second one lands there is no
+figure, and "not yet measured" and "idle" are different enough that a reader who
+could not tell them apart might kill the wrong process. A measured zero prints
+0.
 
 A COUNTER THAT WENT BACKWARDS reads as an em dash for one interval and then
 recovers. It is not expected to happen on this kernel -- pids are never reused
@@ -88,8 +89,8 @@ a reading rather than a belief.
 
 THERE IS NO PER-PROCESS MEMORY COLUMN. The browser's own measurement
 (`performance.measureUserAgentSpecificMemory`) is per-AGENT, so it would report
-one number for every Worker together and attribute it to whichever process asked.
-An absent column is honest; that one would not be.
+one number for every Worker together and attribute it to whichever process
+asked. An absent column is honest; that one would not be.
 
 A KRNLms COLUMN BESIDE KRNL% WAS COSTED AND REFUSED, which is htop's TIME+/CPU%
 pair exactly. The grid is width-bound, and a tenth column collides with STAT:
@@ -103,18 +104,19 @@ four.
 WHAT THE OTHER TOOLS DO, since the shape here is theirs. macOS top(1) makes the
 same subtraction an explicit mode: `-d`, "count events relative to the previous
 sample". iotop(1) names it outright -- `-D` "print delta times", `-P` "print
-%I/O (disk delta times)". htop(1) offers CPU% and TIME+ at once, because the rate
-and the lifetime total are two different facts and it discards neither. Windows 7's
-own Task Manager is the obvious fourth comparison and is NOT cited: this machine
-cannot run it, and a claim about its columns would be from memory.
+%I/O (disk delta times)". htop(1) offers CPU% and TIME+ at once, because the
+rate and the lifetime total are two different facts and it discards neither.
+Windows 7's own Task Manager is the obvious fourth comparison and is NOT cited:
+this machine cannot run it, and a claim about its columns would be from memory.
 
 THE SELECTION, THE CURSOR AND THE LIT ROW ARE THREE DIFFERENT THINGS. The
-selection is what `t` and `x` apply to and is drawn as a row's FILL. The cursor is
-where the keys are and is drawn as its OUTLINE -- two marks, because a ctrl+click
-that DESELECTS a row leaves the cursor standing on an unselected one, and a single
-mark cannot show that state at all. The lit row is just the pointer passing over.
+selection is what `t` and `x` apply to and is drawn as a row's FILL. The cursor
+is where the keys are and is drawn as its OUTLINE -- two marks, because a
+ctrl+click that DESELECTS a row leaves the cursor standing on an unselected one,
+and a single mark cannot show that state at all. The lit row is just the pointer
+passing over.
 
-THE SELECTION HOLDS PIDS AND NOT ROW POSITIONS. The table is re-read every second
-and a process that exits slides every row below it up by one, so a selection held
-by position would name a different process a second later -- and the verbs here
-are kill(2).
+THE SELECTION HOLDS PIDS AND NOT ROW POSITIONS. The table is re-read every
+second and a process that exits slides every row below it up by one, so a
+selection held by position would name a different process a second later -- and
+the verbs here are kill(2).
