@@ -1415,6 +1415,16 @@ MILESTONE_EXEMPT: Dict[str, str] = {
            "A browser-driven check cannot reach that, and making one would be the second "
            "implementation that purity rule exists to forbid.",
 }
+#: M36 is not started, for the reason option D's rows below are not: the row exists so the next
+#: slice is visible beside the done ones. Its first proof is a check over the lesson corpus's own
+#: `try:` and `check:` fields, which nothing reads today — see MILESTONES.md M36 and
+#: docs/LEARNING-MODE.md §12. Delete this entry in the commit that registers `check_m36`; rule 16's
+#: reverse direction refuses an exemption that outlives the check retiring it.
+MILESTONE_EXEMPT["m36"] = (
+    "not started: the eight principles the lesson corpus's `calls:` index cannot reach, because "
+    "none of them is a syscall (MILESTONES.md M36). A milestone with no code owes no check; the "
+    "row exists so the next slice is visible.")
+
 #: Option D. A milestone with no code owes no check, and saying so once is better than nine
 #: near-identical entries above.
 for _d in range(9):

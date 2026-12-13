@@ -66,6 +66,7 @@ Counts of checks, controls and expectations are NOT written here — they go sta
 | M32 | `xray`: the teaching arm as a PROCESS — a frozen snapshot stepped record by record; `top` renamed to `top` | — | 1.5 | **done** — 58 expectations over 6 proofs in a real browser, all green, 2 controls each moving its own named subset (4 / 48, 1 / 51), 40 clauses under plain node against the REAL `TraceRing` and `renderTrace`, 15 gesture clauses with real keys including a timeline scrub, a layout pass over `Surface.runs` in BOTH views with its own served-bytes control, and 52 of 52 in Firefox at dpr 1. **A program and NOT a page, which is `docs/LEARNING-MODE.md` §1's own argument taken one step further**: that file claims these views PROVE the boundary because each is an ordinary userland process using the same syscalls as any app — and then specifies 35 web pages, which cannot be evidence for it, because a page is not a process. `xray` reads `/dev/trace` and `/proc` with `open`/`read`/`close` and holds no privilege. **And it is a snapshot and NOT a tail**, which is the owner's second ask and also the better design: `top` is the live view and already exists, so a second one was the duplicated half. **A step is one record** — the kernel writes two per syscall, so the trace is a log of state transitions and `stateAt` replays it to reconstruct what every process is INSIDE at a given step, which a one-row-per-call view cannot show. Stepping costs **0** syscalls and the figure is published; the snapshot is paid for once, measured at 39 calls, with the trace read FIRST so the `/proc` walk is not in the window it annotates. **Four measurements changed the design before a line of it was written** (`bench/m32-xray/probe.mjs`): the view is a WINDOW of 256 records out of 524,288 (0.049%); the rendered row omits `callid`, so the join is `(pid, nr)` and the limit is DECLARED; an orphan exit gets NO duration and the naive reading invents **0.0 µs**, which reads as an instantaneous call; and there are TWO losses — the ring's `dropped` and the reader's own gap, which `dropped` cannot see — so both are drawn — and drawn only when there is a loss to report, because a permanent `0` is a figure a reader stops seeing. **The lessons are files and the syscall map is derived from them**: 12 files under `/usr/lessons`, claiming all **65** syscalls each exactly once, with `verdict:` (about the system) and `honesty:` (about the view) as two separate axes — and the two `absent` lessons are the most valuable in the corpus. **The observer is in its own snapshot**, measured at 109 of 256 records. It also found and fixed a latent defect in `check_m19a` (a count read off a list truncated at 8), and recorded two defects in code it does not own: `DLT_ELLIPSIS` is specified and unimplemented (355) and a result row has fourteen field names a program may not use (356) |
 | M33 | A frame of a process's own pixels, priced in a browser | — | 1 | **done** — 39 expectations over 4 proofs in a real browser, all green in 6.5 s, with `--negative one-object-frame` moving exactly its 5 declared labels and leaving 34 intact. `DL_BLIT` is the only route from a process's bytes to a surface's pixels, so a software renderer — a game, a video decoder, a terminal that scrolls by memmove — reaches the screen only as a bitmap payload, and nothing had priced it. `src/bin/fbtest.mjs` is the measurement and `bench/m33-fb/probe.mjs` its node half, 79 clauses against a real `Surface`. **The frames were not the lifetime, and `check_landing` is what said so**: this program drew its frames and returned, so `reapPid` took the window and the surface and the frame it had just reported as left up was gone before a reader looked. `www/shell.mjs` staged it with the live ceiling divided into a frame count, which bounded the run at the default pacing and still turned "every staged program is given the live ceiling" red — correctly, since a frame has no fixed cost (`-s 1` recopies 392,424 bytes of one, `-f 0` paces nothing), so the conversion was true only for one set of flags and the clause reads the argv rather than trusting the arithmetic. `fbtest` now takes `-c` and holds its window until it, draining events on every poll because `unreadSince` is cleared only by an empty queue and a held window nobody reads is exactly what the not-responding detector is looking for. Two clauses assert the hold and a third keeps `holdWhy` apart from the frame run's own `why` — the first version of the hold wrote into `why` and rewrote a figure the report had already printed. **The node double was gentler than the kernel**: it is single-threaded and throws on any parked call, having assumed `clock_nanosleep` was the only one this program makes, so the hold's `poll` is a fourth declared substitution and the hold had never been exercised at all. **The shape is four strips and the arithmetic chose it, not taste**: a 320x200 RGBA frame is 256,008 payload bytes, so three ceilings in `src/abi.mjs` decide what one frame may be. `MAX_INLINE` makes the frame four syscalls however it is written; an append reallocates and recopies the whole held payload, so one whole-frame object copies **392,424** bytes beyond the payload itself, quadratic in the chunk count; `DOBJ_CAP` bounds the strip count. Four strips of 320x50 is where those stop fighting — each under `MAX_INLINE`, each one syscall with no append, and one `win_draw` carries all four `encodeBlit` ops. **Five syscalls a frame, and no shape does better.** **The control is the shape and not the call count**, which is what makes it informative: `shapeOf(1)` and `shapeOf(4)` both derive 5 syscalls a frame, so the one-object world keeps the rate, the pixels and the render cost green and moves only the five clauses about bytes. A payload-drop control would have moved the pixel clauses too and said less. **Node's figure is printed and never asserted**, in a frozen `NODE` object carrying `where`/`how`/`when`/`machine`: 35.65 fps at a 28 ms pace with 0 late frames is an upper bound, because node has none of four real costs. The page prices three of them — the real `Atomics.wait` park, `putImageData` and `drawImage`, bracketed `WinHost.handle` → `Surface.replay` — and declares the two it cannot: the deserialize half of the structured clone, because a cross-agent `performance.now()` is not comparable, and the compositor commit, because no page is offered a present timestamp. It reads `requestAnimationFrame` ticks instead and asserts only that presentation continued. **Two clauses were defects before they shipped**: `kernelMs !== null` passes over a `NaN` from a renamed `/proc` key, so it is `Number.isFinite` now; and a surface lookup that took the first live 320x200 window could take an earlier phase's, so it snapshots ids before the live spawn |
 | M34 | A manual page for every program | — | 0.5 | **done** — all 38 programs in `/usr/bin` have a page, installed and asserted: `_landing_docs` derives three sets and requires the installed `doc/*` rows to equal the `src/doc/*.txt` stems on disk and to name a program, so a page written and never installed is red. That defect was real — 24 pages were committed against 4 rows and `man cat` answered ENOENT over a page in the repository. `man NAME`, `man -k` and `man -w`, 28 clauses in `bench/m34-man/probe.mjs` with 13 inverting. **`man -k` is a union over its keywords and was a concatenation**: `apropos(env, operands.join(" "))` made `man -k clip sort` search the literal `"clip sort"`, which matches nothing. The fix needs no lever to prove — `run(["-k", "directory edit"])` is byte-for-byte the old computation, so the control is a reachable input. **One of its five new clauses stayed green with the defect restored**, because `"list directory"` is a substring of `ls`' own description, which is why the other four exist. **And the harness's doc-row parser was under-counting silently**: `_DOC_ROW_OPENER` admits any two-space indent below the delimiter and `_DOC_KEY_ROW` then declines what is not a row, so 37 lines of one page were dropped with no error and `check_landing` asserted 32 rows over a page documenting 69. `_doc_table_rows` refuses now and names the lines; `--negative doc-row-dropped` is that world over a committed fixture. The two causes — a one-space separator and prose indented two spaces — are **not separable by shape**, so the refusal names both and counts neither. `docs/STYLE.md` §S7 carries the rest |
+| M36 | The eight principles that are not syscalls — the lessons a `calls:` index cannot reach | 3 | | ⬜ next — **from the owner's six questions: is the filesystem real? the process separation? the kernel? memory? concurrency? the interface?** — and then from *"are these interactive like how xray is?"*, which is what makes it **two programs and six files and not eight**: `xray`'s interactivity is about the syscall stream, and five of these eight subjects have no row to step to, so prose would land as text in a band. The allocator gets a surface of its own and is the only one of the eight that is like `xray` in kind. Three of the six are carried by M32's corpus and three are not, and `docs/LEARNING-MODE.md` §11 answers each against the tree. The corpus is complete on the syscall axis (65 of 65, each claimed once) and carries **10 of the 18 shipped rows** on the PRINCIPLE axis; the eight it misses are the realm, locks, the futex, the deadlock, the threads inversion, free space, the credential and the one driver interface — **none of which is a syscall**, which is why nothing noticed. Corpus defects found while counting: `src/lessons/virtual-memory.txt:6` invited a reader to an ENOENT path (the same defect M32's critic fixed in `/usr/doc/xray.txt`, surviving in a second file) — fixed here — and **7 of the 12 `try:` lines could not be typed into this system's own shell, 6 of them still cannot**, because `shlex` takes one pipeline per line and they join steps with `&&` or `;`. Both are instances of one gap: `try:` and `check:` are parsed and DRAWN to the reader and **asserted by nothing**. And two matrix rows were measured DOWN from `live` to `partial`: a reader-built spinlock needs a second thread, `Worker` is in `TARGETS` as a correctness requirement (53), and no syscall passes a SAB — so contention is unreachable from userland and its only implementation is reverting M6 |
 | D0 | RV32I interpreter + one real binary | 6 | | ⬜ D |
 | D1 | Sv32 MMU: page tables, TLB, faults | 3 | | ⬜ D |
 | D2 | Traps, timer, real preemption | 2 | | ⬜ D |
@@ -4110,6 +4111,98 @@ reported `BROKEN DECLARATION` and exited 4, and `bench/m32-xray/firefox-xray.py`
   `f` are Chrome-only, and `scripts/bidi.py` can drive all three (`press`, `wheel`, `held`).
 - `--naive-pairing`'s world needs a WRAPPED window; on a quiet page the clause cannot turn, and the
   deterministic world is the node probe's. The page records a note when that happens.
+
+---
+
+## M36 — the eight principles that are not syscalls · not started · 3 days
+
+**From the owner's question: can we show how the filesystem is real? the process separation? the
+kernel? memory management? concurrency and context switching? the interface?** Three of the six are
+carried by M32's corpus, three are not, and the reason is structural rather than an oversight.
+`docs/LEARNING-MODE.md` §11 answers the six against the tree and §12 carries the analysis; this row
+carries the contract.
+
+**The corpus is indexed by syscall, and on that axis it is complete.** 12 lessons claim all 65
+calls,
+each exactly once, and `xray` derives its annotation map from the files so the claim is checkable.
+**On the PRINCIPLE axis 10 of the 18 shipped rows are carried**, and the eight that are not share
+one property: none of them is a syscall. The realm (it is about what is *not* a call), locks (a CAS
+is an instruction), the futex (the park is below the ABI), the deadlock (the lesson is a refusal),
+the threads inversion (no call hands over a SAB), free space (pure algorithm in one process), the
+credential (an argument to every path call, not a call), and the one driver interface
+(kernel-internal). **A `calls:` index cannot reach any of them**, which is why nothing noticed.
+
+**Build. Two programs and six files, not eight — and the owner's words are why.** Asked
+whether the new lessons would be *"interactive like how xray is"*, the answer for eight prose files
+is **no**, and the reason is structural rather than a matter of effort: `xray`'s interactivity is
+interactivity *about the syscall stream* — step a record, `enter` into a process, scrub the
+timeline —
+and five of these eight subjects are not syscalls, so there is no row to step to, no process to
+enter and nothing to tick. Written as prose they arrive as text in a band a reader pages through
+with `]`/`[`. A reader, not a laboratory. So each subject is built in the shape its mechanism can
+actually be operated in:
+
+| Shape | Subjects | What a reader DOES | Cost |
+| --- | --- | --- | --- |
+| Rides `xray`; a FILE is the whole build | the futex and context switching, the credential | `sleep 30 &` then step to the park — two records with a real gap, `--pid N` filtering to it. The mechanism is already in the stream, so the lesson only has to point at it | in the 6 files |
+| A PROGRAM you run, which attempts the thing and reports per name | the realm, the deadlock, drivers, locks | run it; read what was refused and why. The realm one is `bench/m6-realm/`'s attempt made reader-runnable: every `TARGETS` binding refused, then the same bytes under `--negative no-lockdown` succeeding | 0.5 d |
+| Its own surfaced view, with state a reader changes | **free space (OSTEP ch.17)** | allocate and free from the keyboard and watch a live fragmentation map; switch first-fit against best-fit and watch the same sequence fragment differently. **The only one of the eight that is like `xray` in kind** — a view with a cursor over state you move | 1.5 d |
+
+Plus: a `principle:` field keyed to the coverage matrix's row, on every lesson old and new.
+
+**And a route into the corpus, which does not exist today.** `]`/`[` inside `xray` is the only
+browser, so learning about this system requires knowing to open a trace viewer first. A desktop
+shortcut or a start-menu row is the whole fix and it is what makes the answer to the owner's ask
+*"in the operating system itself"* true at the surface rather than only underneath it.
+
+**Proof.** Four, and the first two are about the corpus rather than the lessons:
+1. **Every `try:` parses through `src/libos/shlex.mjs` and runs at a real prompt, and every `check:`
+   names a registered check or an existing file. This is constraint 380's check.** Both fields are
+   parsed and DRAWN to the reader
+   (`src/bin/xray.mjs:806-807`, `:1819`, `:1840`) and neither is ASSERTED, which is how
+   `src/lessons/virtual-memory.txt:6` came to invite a reader to `cat /usr/doc/lessons/…` — ENOENT,
+   and the same defect M32's critic fixed in `/usr/doc/xray.txt`, surviving in a second file.
+   **The class is bigger than that instance, and this proof opens red: 7 of the 12 `try:` lines
+   could not be typed into this system's own shell and 6 still cannot.** `shlex` takes ONE pipeline
+   per line; six lessons join steps with `&&` and `windows-are-files` uses `;`, and each answers
+   `UsageError: && is not supported — one pipeline per line`. **So this slice must settle a design
+   question before it writes the check**: split each `try:` into one pipeline, which costs a
+   three-step demonstration two of its steps, or let the field carry a SEQUENCE and have `xray` draw
+   the lines, which costs a format field and a render loop. The second is the better lesson and the
+   larger change. Only `virtual-memory` is fixed ahead of that call, because this slice broke it.
+2. **Coverage is DERIVED, not listed.** Every matrix row whose `needs` field reads `shipped` must
+   resolve to a lesson, asserted over the matrix data and the corpus — so a missing subject is a red
+   run. A check carrying its own list of expected subjects would pass the day the list went stale.
+3. The realm lesson runs the escalation attempt and is refused, then the SAME bytes under
+   `--negative no-lockdown` succeed. It MUST say *hardening, not a security boundary*, in those
+   words (41).
+4. `lessons.bad === 0` over the grown corpus, and `xray`'s layout pass over `Surface.runs` still
+   reports no two runs sharing a baseline — eight more lessons is eight more chances at the overlap
+   `--control overlap` exists for.
+5. **The allocator view is driven and not photographed**, because an inert fragmentation map and a
+   working one are the same picture — `CLAUDE.md`'s window-manager rule at a new door. A driven
+   sequence of allocations and frees is read back out of the map's own PIXELS, and the clause is
+   **first-fit and best-fit laid out differently from ONE recorded sequence**: a map that ignored
+   the policy would satisfy any assertion about a map being drawn. The two policies' placements
+   must be compared against each other, which is the only reading neither policy can pass alone.
+
+**Negative control.** Three, each moving its own named subset. Drop one shipped row's lesson from
+the corpus: proof 2 must go red and name the row. Point one `try:` at a path that does not exist:
+proof 1 must go red and name the file and the line — a control that merely breaks the PARSE is
+satisfied by `lessons.bad` and proves neither. And make the allocator ignore its policy flag, so
+first-fit and best-fit return the same placement: proof 5 must go red while every other clause
+holds, because a map that is drawn and a map that is drawn CORRECTLY are what that proof exists to
+separate.
+
+**What this slice MUST NOT do, with the measurement.** Write `Locks` or `Condition variables` as a
+reader-built two-party spinlock. `SharedArrayBuffer` and `Atomics` are absent from `TARGETS`, so a
+CAS in a program is real — but `Worker` is IN `TARGETS` as a **correctness** requirement (53: a
+nested worker holds the kernel's SAB and can block, so constraint 17's cap is enforced over a number
+that is not the real one), and no syscall passes a SAB between processes. There is no second party,
+so contention is unreachable from userland and its only implementation is reverting M6. Both are
+`partial` now, and the honest drill-down is **the futex the syscall channel itself parks on**, read
+through `xray`'s enter/exit pair and `/proc/<pid>/status`'s parked-call field. A shared-region
+syscall would change that answer and is the owner's call, not a lesson's.
 
 ---
 

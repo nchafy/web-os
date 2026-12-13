@@ -240,7 +240,8 @@ const absentView = () => `
   <div class="cite"><span class="badge abs">○ absent</span> &nbsp;
     OSTEP ch.13–23 ·
     Wikipedia <a href="https://en.wikipedia.org/wiki/Operating_system#Kernel">Components → Virtual memory</a> ·
-    web-os <code>docs/CONSTRAINTS.md</code> — no constraint, because there is nothing to constrain</div>
+    web-os constraint 41 — isolation here is the realm's, not a page table's ·
+    the shipped lesson is <code>/usr/lessons/virtual-memory.txt</code></div>
 
   <div class="sect"><h3>The principle</h3><div class="prose">
     <p>Every address a program uses is a lie. The CPU hands each one to a memory-management unit that
@@ -291,52 +292,69 @@ const absentView = () => `
     "some JavaScript." Synthetic cycle charges give you the shape of the curve and are labelled
     as synthetic.</p>
   </div>
-  <div class="try" style="margin-top:12px"><span class="p">$</span> <span class="c">mmap /dev/zero 4096</span>
-<span class="o">  mmap: function not implemented (ENOSYS)
-  there is no MMU in this tier. see: lessons/vm-absent
-  the teaching CPU has one:  machine run --mmu lessons/vm/translate.elf</span></div></div>`
+  <div class="try" style="margin-top:12px">
+    <span class="p">$</span> <span class="c">ls /proc/$$</span>
+<span class="o">  cmdline  cwd  environ  fd  status  win   &lt;- no maps: no address space to describe
+  $ cat /proc/mounts
+  opfs  /  rw  dev=1                       &lt;- type, path, mode, dev. And no swap device
+  the lesson is /usr/lessons/virtual-memory.txt; the teaching CPU has an MMU (D1)</span></div></div>`
 
-/* MATRIX */
+/* MATRIX
+   Field 6 is what a row is waiting on, and it is the field the tally below is derived from:
+     shipped  the mechanism is in the tree today. The lesson owes a reader program and a check,
+              and nothing below the ABI.
+     d5       the device bus and the provider table (MILESTONES.md D5)
+     d6       the inter-tab link (D6)
+     tier2    the emulated machine (D0-D4)
+     —        absent: no mechanism is planned and the lesson is an essay
+   It is DATA and not prose because the four figures under the table were hand-kept in
+   docs/LEARNING-MODE.md and three of the five were wrong. */
 const MX = [
  ['grp','Kernel'],
- ['Kernel','live','● live','the kernel Worker, live SAB words, syscall histogram','kernel.check'],
- ['Program execution','live','● live','step a spawn: VFS → Blob URL → Worker → SAB + port','spawn.check'],
- ['Software interrupt / trap','inv','◑ inverted','x86 traps into ring 0; here postMessage + futex park. Side by side.','trap.check'],
- ['Signals','live','● live','keystroke → line discipline → SIGINT → pgrp, and the case it fails','signal.check'],
- ['Hardware interrupts','part','◐ partial','real trap vector on the teaching CPU, synthetic device raising it','irq.check'],
- ['Drivers','live','● live','opfs / httpimg / tmpfs / genfs / cloud behind one interface','driver.check'],
- ['Interrupt-driven I/O','part','◐ partial','device-initiated events; not an IRQ, and labelled so','—'],
- ['DMA','part','◐ partial','same device twice: PIO vs shared-buffer + completion interrupt','dma.check'],
- ['Memory management (free space)','live','● live','a real allocator in-process: first-fit vs best-fit, fragmentation map','malloc.check'],
- ['Virtual memory, paging, TLB','part','◐ partial','absent in tier 1 (Proxy MMU = 66× slower, measured); real Sv32 on the teaching CPU','vm.check'],
+ ['Kernel','live','● live','the kernel Worker, live SAB words, syscall histogram','kern.check','shipped'],
+ ['Program execution','live','● live','step a spawn: VFS → Blob URL → Worker → SAB + port','spawn.check','shipped'],
+ ['Software interrupt / trap','inv','◑ inverted','x86 traps into ring 0; here postMessage + futex park. Side by side.','trap.check','shipped'],
+ ['Signals','live','● live','keystroke → line discipline → SIGINT → pgrp, and the case it fails','signal.check','shipped'],
+ ['Hardware interrupts','part','◐ partial','real trap vector on the teaching CPU, synthetic device raising it','irq.check','tier2'],
+ ['Drivers','live','● live','opfs / tmpfs / procfs / devfs / providerfs behind one interface','driver.check','shipped'],
+ ['Interrupt-driven I/O','part','◐ partial','device-initiated events; not an IRQ, and labelled so','—','d5'],
+ ['DMA','part','◐ partial','same device twice: PIO vs shared-buffer + completion interrupt','dma.check','tier2'],
+ ['Memory management (free space)','live','● live','a real allocator in-process: first-fit vs best-fit, fragmentation map','malloc.check','shipped'],
+ ['Virtual memory, paging, TLB','part','◐ partial','absent in tier 1 (Proxy MMU = 66× slower, measured); real Sv32 on the teaching CPU','vm.check','tier2'],
  ['grp','Concurrency'],
- ['Threads','inv','◑ inverted','no shared memory by default, so races are impossible — then hand over a SAB','race.check'],
- ['Locks','live','● live','Atomics.compareExchange is a real CAS; build a spinlock, show contention','lock.check'],
- ['Condition variables, semaphores','live','● live','Atomics.wait/notify is a futex — the primitive, not an imitation','cv.check'],
- ['Concurrency bugs','live','● live','cause the documented f|g deadlock, inspect who holds what while blocked','deadlock.check'],
- ['Event-based concurrency','live','● live','web-os is the reference implementation, not a degraded case','—'],
- ['CPU scheduling, MLFQ, lottery','part','◐ partial','cooperative with a real quantum in tier 1; real preemption on the teaching CPU','sched.check'],
+ ['Threads','inv','◑ inverted','no shared memory ACROSS processes and Worker is stripped (53), so a race is inexpressible','race.check','shipped'],
+ ['Locks','part','◐ partial','Atomics.compareExchange is a real CAS in-process; CONTENTION needs a second thread, which M6 removed','lock.check','shipped'],
+ ['Condition variables, semaphores','part','◐ partial','Atomics.wait/notify IS the futex the syscall channel parks on — read in xray, not built in a program','cv.check','shipped'],
+ ['Concurrency bugs','live','● live','cause the documented f|g deadlock, inspect who holds what while blocked','deadlock.check','shipped'],
+ ['Event-based concurrency','live','● live','web-os is the reference implementation, not a degraded case','—','shipped'],
+ ['CPU scheduling, MLFQ, lottery','part','◐ partial','dispatch order is readable today; a QUANTUM and a policy comparison need preemption','sched.check','tier2'],
  ['grp','File system'],
- ['Files and directories','live','● live','inodes, hard links, symlinks, the name/inode split, live refcounts','fs.check'],
- ['FS implementation','live','● live','walk a path, watch the inode cache hit, see the fd appear','fs.check'],
- ['FSCK and journaling','live','● live','truncate the journal, watch replay stop and report the discarded tail','fsck.check'],
- ['Data integrity','live','● live','real CRCs; corrupt a byte, watch detection','crc.check'],
- ['Buffer cache, read-ahead, eviction','live','● live','LRU vs clock vs random, measurable only because cloud latency is ~50 ms','cache.check'],
- ['I/O devices','live','● live','tunable latency model, replaying a measured distribution','io.check'],
- ['RAID','live','● live','stripe/mirror/parity across providers; delete one and rebuild','raid.check'],
- ['Log-structured FS','live','● live','S3 has no partial write, so append-only is forced — which is LFS','lfs.check'],
- ['HDD, seek scheduling','part','◐ partial','modelled seek cost makes the elevator testable; declared as modelled','—'],
- ['Flash / SSD','abs','○ absent','no erase blocks, no FTL. Short page on what a device layer adds.','—'],
- ['Distributed systems, NFS','live','● live','two tabs over BroadcastChannel; cause a coherence bug at 20% loss','nfs.check'],
- ['AFS','part','◐ partial','whole-file caching over the same link','—'],
+ ['Files and directories','live','● live','inodes, hard links, symlinks, the name/inode split, live refcounts','fs.check','shipped'],
+ ['FS implementation','live','● live','walk a path, watch the inode cache hit, see the fd appear','fs.check','shipped'],
+ ['FSCK and journaling','live','● live','truncate the journal, watch replay stop and report the discarded tail','fsck.check','shipped'],
+ ['Data integrity','live','● live','real CRCs; corrupt a byte, watch it caught','crc.check','shipped'],
+ ['Buffer cache, read-ahead, eviction','live','● live','LRU vs clock vs random, measurable only because cloud latency is ~50 ms','cache.check','d5'],
+ ['I/O devices','live','● live','tunable latency model, replaying a measured distribution','io.check','d5'],
+ ['RAID','live','● live','stripe/mirror/parity across providers; delete one and rebuild','raid.check','d5'],
+ ['Log-structured FS','live','● live','S3 has no partial write, so append-only is forced — which is LFS','lfs.check','d5'],
+ ['HDD, seek scheduling','part','◐ partial','modelled seek cost makes the elevator testable; declared as modelled','—','d5'],
+ ['Flash / SSD','abs','○ absent','no erase blocks, no FTL. Short page on what a device layer adds.','—','—'],
+ ['Distributed systems, NFS','live','● live','two tabs over BroadcastChannel; cause a coherence bug at 20% loss','nfs.check','d6'],
+ ['AFS','part','◐ partial','whole-file caching over the same link','—','d6'],
  ['grp','Networking, security, UI'],
- ['Networking','part','◐ partial','sockets over the inter-tab link. No IP layer — stated plainly.','sock.check'],
- ['Access control','live','● live','uid/gid/mode checked in the kernel against a per-call credential','perm.check'],
- ['Protection and isolation','part','◐ partial','the M6 exploit is a real escalation you can run, then can\'t','m6.check'],
- ['Authentication','abs','○ absent','no users or login in v1','—'],
- ['Cryptography','abs','○ absent','not an OS concern here','—'],
- ['User interface','live','● live','the WM is userland on the same syscalls. The shell is just a program.','wm.check'],
+ ['Networking','part','◐ partial','sockets over the inter-tab link. No IP layer — stated plainly.','sock.check','d6'],
+ ['Access control','live','● live','uid/gid/mode checked in the kernel against a per-call credential','perm.check','shipped'],
+ ['Protection and isolation','part','◐ partial','the M6 exploit is a real escalation you can run, then can\'t','m6.check','shipped'],
+ ['Authentication','abs','○ absent','no users or login in v1','—','—'],
+ ['Cryptography','abs','○ absent','not an OS concern here','—','—'],
+ ['User interface','live','● live','the WM is userland on the same syscalls. The shell is just a program.','wm.check','shipped'],
 ]
+/** The tally, DERIVED. `verdict` is what a finished lesson claims; `needs` is what it waits on. */
+const topics = MX.filter(r => r[0] !== 'grp')
+const tally = (i) => topics.reduce((m, r) => (m[r[i]] = (m[r[i]] ?? 0) + 1, m), {})
+const VERDICTS = tally(1), NEEDS = tally(5)
+const NEEDS_LABEL =
+  { shipped:'shipped', d5:'D5 devices', d6:'D6 link', tier2:'tier 2', '—':'absent' }
 const matrixView = () => `
   <h2 class="t">Coverage matrix</h2>
   <div class="cite">Every component in Wikipedia's
@@ -350,20 +368,32 @@ const matrixView = () => `
     <span><span class="badge abs">○ absent</span> the page explains the hole</span>
   </div>
   <table class="mx">
-    <tr><th>Principle</th><th class="v">Verdict</th><th>Drill-down</th><th class="ch">Check</th></tr>
+    <tr><th>Principle</th><th class="v">Verdict</th><th>Drill-down</th><th class="ch">Check</th>
+      <th class="ch">Waiting on</th></tr>
     ${MX.map(r => r[0]==='grp'
-      ? `<tr><td class="grph" colspan="4">${r[1]}</td></tr>`
+      ? `<tr><td class="grph" colspan="5">${r[1]}</td></tr>`
       : `<tr><td>${r[0]}</td><td class="v"><span class="badge ${r[1]}">${r[2]}</span></td>
-         <td style="color:#4a5c6e">${r[3]}</td><td class="ch">${r[4]}</td></tr>`).join('')}
+         <td style="color:#4a5c6e">${r[3]}</td><td class="ch">${r[4]}</td>
+         <td class="ch">${NEEDS_LABEL[r[5]]}</td></tr>`).join('')}
   </table>
   <div class="tot">
-    <span><b>22</b> live</span><span><b>8</b> partial</span><span><b>2</b> inverted</span>
-    <span><b>3</b> absent</span><span><b>35</b> pages</span>
+    <span><b>${VERDICTS.live}</b> live</span><span><b>${VERDICTS.part}</b> partial</span>
+    <span><b>${VERDICTS.inv}</b> inverted</span><span><b>${VERDICTS.abs}</b> absent</span>
+    <span><b>${topics.length}</b> pages</span>
   </div>
-  <p class="note">Every row with a check is a CI test: the page runs its scenario and asserts the
-  invariant, so a lesson that stops being true fails the build rather than quietly lying. Rows marked
-  partial because they need the teaching CPU are absent until option D ships —
-  the matrix shows the planned end state and the index marks what is built.</p>`
+  <div class="tot">
+    <span><b>${NEEDS.shipped}</b> waiting on nothing</span>
+    <span><b>${NEEDS.d5}</b> on D5 devices</span>
+    <span><b>${NEEDS.d6}</b> on the D6 link</span><span><b>${NEEDS.tier2}</b> on tier 2</span>
+    <span><b>${NEEDS['—']}</b> absent</span>
+  </div>
+  <p class="note">Every row with a check is a CI test: the lesson runs its scenario and asserts the
+  invariant, so one that stops being true fails the build rather than quietly lying. <b>Both rows of
+  figures are derived from the table above</b> and neither is typed — the four that were typed, in
+  <code>docs/LEARNING-MODE.md</code> §8, read 22 / 8 / 2 / 3 over 35 pages
+  and three of the five were
+  wrong. The second row is the useful one: the verdict says what a finished lesson claims, and
+  <i>waiting on</i> says whether anything has to be built first.</p>`
 
 /* wiring */
 const main = document.getElementById('main')

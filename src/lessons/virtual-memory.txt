@@ -3,7 +3,7 @@ verdict:	absent
 honesty:	instrumented
 constraints:	41
 ostep:	ch.13-ch.23 Virtualization of Memory
-try:	cat /usr/doc/lessons/virtual-memory.txt
+try:	ls /proc/$$
 check:	scripts/check.py --only m32
 
 This page claims no syscall, because there is no syscall to claim. There is no address translation
@@ -25,7 +25,13 @@ and two options collapsed into one.
 
 One chapter survives intact. Free-space management (OSTEP ch.17) is pure algorithm and needs no
 MMU at all, so a real allocator in-process — first-fit against best-fit, with a live fragmentation
-map — is fully faithful here.
+map — is fully faithful here. It is not written yet; this lesson advertises it and does not deliver
+it, which is a gap in the corpus rather than in the system.
+
+The absence is readable, which is what `try` is pointing at. `ls /proc/<pid>` names six things —
+status, cmdline, cwd, environ, fd and win — and no `maps`, because there is no address space to
+describe. `cat /proc/mounts` names no swap device either. A lesson claiming no translation must be
+checkable against a system that has none, or it outlives the day D1 lands.
 
 on real hardware:
 Every load and store goes through the MMU. The page tables are a radix tree the hardware walks; the
