@@ -370,8 +370,17 @@ export function seedState(up, say = () => {}, report = null) {
     say(`LEGACY: the kernel looked in ${legacy.dir} and \`oldhome\` moves ${LEGACY_HOME_DIR}: the `
       + "notice and the command are about different directories");
   }
+  /* WHICH DEVICE THE VOLUME IS ON, carried through because this is already the one place the page
+   * reads `up.fs` and a second reader of the boot report is a second thing to keep in step. It is
+   * DATA FOR A GATE AND IS NEVER SAID: `say` is the reader's log, and constraint 364 is explicit
+   * that the fallback is not mentioned in the interface. What asserts on it is
+   * `bench/shell-landing/firefox-storage-mode.py`, which needs to tell a desktop that came up on
+   * OPFS from one that came up on the ramdisk — two worlds that look identical on screen, which
+   * is the whole reason the field has to exist. */
+  const store = (up && up.fs && up.fs.store) || null;
   return { seed, dest, home: HOME_DIR, drifted, homeReport: home, homeDrift, why,
-    legacy, legacyHome: LEGACY_HOME_DIR, legacyDrift, legacyWhy };
+    legacy, legacyHome: LEGACY_HOME_DIR, legacyDrift, legacyWhy,
+    store, storeWhy: (up && up.fs && up.fs.storeWhy) || "" };
 }
 
 /* ---- the provider mounts, and whether their bytes are one build (358) ----------------------- */
@@ -565,6 +574,69 @@ export function appFrames(host) {
     .sort((a, b) => a.id - b.id);
 }
 
+/**
+ * ONE PROGRAM'S OWN ACCOUNT, FOR A STAGING WAIT THAT HAS ALREADY FAILED.
+ *
+ * EVERY PROGRAM HERE NAMES THE CALL THAT REFUSED IT AND THE ERRNO IT GOT — `src/bin/term.mjs`
+ * answers `{exit: 2, why: "win_create: EMFILE"}` and `src/bin/files.mjs` reports `win_create`,
+ * `win_surface` and `win_set ROLE` separately — and a wait that reports only "0 of 1 window(s)
+ * within 10000 ms" THROWS THAT AWAY. A reader on the deployed origin hit exactly that for `term`
+ * and the panel carried no reason anywhere, which is a timeout standing in for a refusal the
+ * program had already described (the harness-honesty rule: an error path must name what failed).
+ *
+ * THE BUDGET IS SHORT BECAUSE OF WHEN THIS IS ASKED. It is only reached once a wait has failed, so
+ * a program that never opened its window has exited and there is nothing to wait for. A program
+ * that is still alive produces the collection failure instead, and that is itself an answer: it did
+ * not refuse, so the wait was about something other than a refusal.
+ *
+ * `fields` maps a name onto a reader over the result row, for the per-program keys a caller wants
+ * beyond the four every program publishes. It is here rather than at the two call sites so the
+ * collection, its budget and both fallback strings have one definition.
+ */
+async function accountSays(k, pid, fields = {}) {
+  let row = null;
+  try {
+    row = await resultOf(k, pid, 2000);
+  } catch (error) {
+    return `its account could not be collected: ${(error && error.message) || error}`;
+  }
+  /* `resultOf` DOES NOT THROW FOR A MISSING ROW — IT RETURNS A SYNTHETIC ONE, and printing that as
+   * the program's account is this function's own defect wearing the harness's words. Its tail
+   * answers `{why: "no row for pid 7 in 2000 ms (budget 2000 ms)", pid, pidsSeen, results, state,
+   * windows}`, which is a statement about the COLLECTION and not about the program; a reader shown
+   * it as `Its account:` is told the program said something it never said.
+   *
+   * `exit` IS THE DISCRIMINATOR, because every program in `/usr/bin` returns one and the synthetic
+   * row has none. It is also the whole diagnostic value of this call: a program that EXITED names
+   * the call that refused it, and a program that filed no row HAS NOT EXITED — so it did not
+   * refuse, and the missing window has some other cause. Those are the two branches of the reader's
+   * bug and they must not be rendered as one.
+   *
+   * `fields` IS NOT APPLIED TO A SYNTHETIC ROW. The readers are unconditional by construction, so
+   * on a missing row the `deskicons` call site printed `"rows":0` — a fabricated measurement
+   * reading as "the desktop process found no icons", which is worse than the bare timeout it
+   * replaced. */
+  /* THIS BRANCH IS NOT EXERCISED BY A CONTROL, AND THAT IS A STATED GAP RATHER THAN AN OVERSIGHT.
+   * `bench/shell-landing/stale-volume.py --control term-refused` drives the EXIT branch below by
+   * refusing `win_create`; reaching this one needs a process that is ALIVE with no window, and
+   * every cheap patch for that was worse than the gap. Skipping the create and letting the relay
+   * run gives it fd 0 — `/dev/zero`, always readable — so it spins, reads zeros and writes them to
+   * the pty master without bound; and a patch that makes the process FAULT files a row, which is
+   * the other branch. The honest statement is that the discrimination is asserted in one direction
+   * and reasoned in the other. */
+  if (!row || typeof row.exit !== "number") {
+    return "THE PROCESS FILED NO ACCOUNT, so it has not exited — it did not refuse, and the window "
+      + "is missing for some reason other than a syscall saying no"
+      + (row && row.why ? ` (the collector said: ${row.why})` : "");
+  }
+  const seen = {};
+  for (const key of ["program", "exit", "why", "errno"]) {
+    if (row[key] !== undefined) seen[key] = row[key];
+  }
+  for (const [key, read] of Object.entries(fields)) seen[key] = read(row);
+  return JSON.stringify(seen);
+}
+
 /** Put a frame where the shell wants it and tell it so. The synthetic `keyup` is the frame's own
  *  route for "your box changed outside a drag", which is what re-reports the geometry. */
 export function place(entry, box) {
@@ -635,9 +707,23 @@ export async function stageDesktop(opts = {}) {
       return Boolean(d) && (noItems || d.items.length > 0);
     }, waitMs);
     if (got < 0) {
+      /* AND THE ACCOUNT HERE, WHICH IS THE THIRD OF THREE WAITS AND WAS THE ONE LEFT OUT. The fix
+       * below covered the role wait and the program loop, and this branch kept the bare timeout —
+       * which is the same asymmetry one wait further along, and `bench/shell-landing/
+       * stale-volume.py`'s `everyFailureNamedTheProgramsOwnAccount` asserts over EVERY failing
+       * load, so a run that died here scored that clause red with nothing to fix. `src/bin/
+       * desktop.mjs` reports `win_create` and `win_items` separately, so there is a real answer to
+       * print. */
+      /* `refusals` AND NOT ONLY `items`. `src/bin/desktop.mjs:409` publishes `items: 0` as a COUNT
+       * and pushes the reason onto `refusals` as `win_items: <errno>` (`:800`), so the count says a
+       * row was not published and the array says why. */
+      const account = await accountSays(k, pids.desktop, {
+        items: (row) => row.items,
+        refusals: (row) => row.refusals,
+      });
       throw new Error(`the dock process published no ${noItems ? "window" : "rows"} within `
         + `${waitMs} ms; the start menu, the jump lists and the tray are those rows, so there is `
-        + "nothing to show");
+        + `nothing to show. Its account: ${account}`);
     }
   }
 
@@ -654,20 +740,15 @@ export async function stageDesktop(opts = {}) {
        * that did not take the role has EXITED, and its account says which call refused and with
        * which errno — `win_create`, `win_surface` or `win_set ROLE`, each reported separately by
        * `src/bin/files.mjs`. Without this the only reading is "nothing took the role within 10 s",
-       * which is a timeout standing in for a refusal the program already described. `resultOf` is
-       * given a short budget: the process is already gone, so there is nothing to wait for. */
-      let account = null;
-      try {
-        account = await resultOf(k, pids.deskicons, 2000);
-      } catch (error) {
-        account = { why: `its account could not be collected: ${(error && error.message) || error}` };
-      }
+       * which is a timeout standing in for a refusal the program already described. The collection
+       * and its budget are `accountSays`', which the generic loop below reaches too. */
+      const account = await accountSays(k, pids.deskicons, {
+        dir: (row) => row.dir,
+        rows: (row) => (row.rows || []).length,
+      });
       throw new Error(`no process took WROLE_DESKTOP within ${waitMs} ms. The desktop's icons are `
         + "a `files --desktop` process drawing ${sessionDir}/Desktop, so there is nothing on the "
-        + `desktop. Its account: ${JSON.stringify(account && {
-          exit: account.exit, why: account.why, errno: account.errno,
-          dir: account.dir, rows: (account.rows || []).length,
-        })}`);
+        + `desktop. Its account: ${account}`);
     }
   }
 
@@ -683,8 +764,22 @@ export async function stageDesktop(opts = {}) {
     if (wanted > 0) {
       const got = await until(() => appFrames(host).length >= before + wanted, waitMs);
       if (got < 0) {
-        throw new Error(`${spec.url} opened ${appFrames(host).length - before} of ${wanted} `
-          + `window(s) within ${waitMs} ms`);
+        /* AND THE PROGRAM'S OWN ACCOUNT HERE TOO, for the `WROLE_DESKTOP` wait's reason above.
+         * This branch carried the bare count for two milestones, and a reader on the deployed
+         * origin met it as `/src/bin/term.mjs opened 0 of 1 window(s) within 10000 ms` with no
+         * reason on the page, in the kernel's notes or in the console — while `term` itself had
+         * already returned the call that refused it and its errno. The asymmetry was the defect:
+         * one wait in this function collected the account and the other discarded it. */
+        /* THE COUNT IS READ BEFORE THE ACCOUNT IS COLLECTED, and that order is the message's
+         * honesty. `accountSays` awaits, and `resultOf`'s own tail asks the kernel for `m4-state`
+         * and `win-state` at 5 s each, so the collection can take ~12 s — long enough for a window
+         * that was merely LATE to arrive while it runs. Read afterwards, the branch that exists to
+         * report an insufficient count would print `opened 1 of 1 window(s) within 10000 ms`,
+         * contradicting itself in the one sentence a reader gets. */
+        const opened = appFrames(host).length - before;
+        const account = await accountSays(k, row.pid);
+        throw new Error(`${spec.url} opened ${opened} of ${wanted} `
+          + `window(s) within ${waitMs} ms. Its account: ${account}`);
       }
       const entry = host.newest();
       if (entry && spec.box) {

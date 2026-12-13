@@ -195,6 +195,19 @@ class Session:
         "End": (35, ""),
     }
 
+    #: A ROW'S `KeyboardEvent.key`, WHERE IT IS NOT ITS `code`. `KEYS` is named by `code`, and for
+    #: every other row the two strings coincide ("Enter", "ArrowLeft", "Home"). Space is the one
+    #: place they part, and getting it wrong is silent: `bytesForKey` (src/wm/terminal.mjs) encodes
+    #: a key only when `key.length === 1`, so a space dispatched as `key: "Space"` yields no bytes,
+    #: matches no keysym row either, and is DROPPED by `winhost`'s keydown handler before any
+    #: process hears it — no error anywhere, the clause just never fires (360).
+    KEY_FOR_CODE: ClassVar[dict[str, str]] = {"Space": " "}
+
+    #: The inverse, so one clause reads the same in both drivers: `scripts/bidi.py`'s `press` takes
+    #: a `KEYS` name OR a single character, and a clause that had to say `" "` for Firefox and
+    #: `"Space"` for Chrome would be two gestures wearing one name.
+    CODE_FOR_KEY: ClassVar[dict[str, str]] = {v: k for k, v in KEY_FOR_CODE.items()}
+
     @staticmethod
     def _event_type_for_key(inserted_text: str) -> str:
         """`keyDown` for a key that inserts text, `rawKeyDown` for one that does not.
@@ -213,15 +226,16 @@ class Session:
         `src/bin/files.mjs` ignores on purpose — so the clause would fail rather than pass on a
         gesture nobody made.
         """
-        if key not in self.KEYS:
+        code = self.CODE_FOR_KEY.get(key, key)
+        if code not in self.KEYS:
             raise CDPError(f"no virtual key code recorded for {key!r}")
-        virtual_key_code, inserted_text = self.KEYS[key]
+        virtual_key_code, inserted_text = self.KEYS[code]
         held = int(modifiers) | (8 if shift else 0)
         for event_type in (self._event_type_for_key(inserted_text), "keyUp"):
             params = {
                 "type": event_type,
-                "key": key,
-                "code": key,
+                "key": self.KEY_FOR_CODE.get(code, code),
+                "code": code,
                 "windowsVirtualKeyCode": virtual_key_code,
                 "nativeVirtualKeyCode": virtual_key_code,
                 "modifiers": held,

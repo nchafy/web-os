@@ -38,10 +38,32 @@ export function surfaceControlsInForce() {
   return { ...surfaceControls };
 }
 
+/** The overlap of two surface-px rectangles, EMPTY AS ZERO WIDTH OR HEIGHT rather than as `null`.
+ *
+ *  Zero and not null because the caller is tracking a clip, and a clip narrowed to nothing is a
+ *  region that draws nothing — which is a different and more useful fact than "there is no clip".
+ *  Returning `null` for it would make a run inside an empty clip look unclipped. */
+export function intersectRect(a, b) {
+  const x = Math.max(a.x, b.x);
+  const y = Math.max(a.y, b.y);
+  return {
+    x,
+    y,
+    w: Math.max(0, Math.min(a.x + a.w, b.x + b.w) - x),
+    h: Math.max(0, Math.min(a.y + a.h, b.y + b.h) - y),
+  };
+}
+
 export class Surface {
   /** Whether a baseline snapshot of the 2D state is outstanding on the canvas's stack. One is,
    *  at all times once a batch has run — see `#resetClip`. */
   #clipScope = false;
+
+  /** THE CLIP THE CANVAS IS ACTUALLY UNDER, surface px, or `null`. Distinct from `this.clip`,
+   *  which is what the program ASKED for, first-of-batch, and is set even when `noClip` stops the
+   *  pixels following. This one tracks the applied region so each run can carry it; a canvas clip
+   *  only ever INTERSECTS, so a second clip narrows this rather than replacing it. */
+  #applied = null;
 
   /** The scratch surface a blit's pixels are staged on, and its context. Lazy, so a page that
    *  never blits never allocates one, and GROWN AND NEVER SHRUNK, because a list of thumbnails
@@ -64,7 +86,21 @@ export class Surface {
     /** How many text RUNS were drawn, which a check reads back. */
     this.text = 0;
     /**
-     * THE TEXT OF THE LAST BATCH, as `{x, y, size, text, flags}` per run, in draw order.
+     * THE TEXT OF THE LAST BATCH, as `{x, y, size, text, flags, clip}` per run, in draw order.
+     *
+     * `clip` IS THE RECTANGLE IN FORCE WHEN THAT RUN WAS DRAWN, or `null` for an unclipped one,
+     * and it is part of the record because WITHOUT IT THIS LIST CANNOT ANSWER WHETHER A RUN WAS
+     * DRAWN. A pushed run is not a visible run: `src/bin/xray.mjs` paints one row MORE than fits
+     * inside a clip bounded to `maxRows * ROW_H`, deliberately, so a partial row is cut rather
+     * than left as a gap. A layout pass reading x/y alone sees that row land on the band below it
+     * and reports an overlap of pixels that were never on the canvas — measured, three runs on the
+     * learn view, all three clipped away.
+     *
+     * IT IS THE APPLIED CLIP AND NOT THE REQUESTED ONE, which is the opposite of `this.clip`'s
+     * rule and deliberate for the same reason: this field answers "could the reader see it", so
+     * under the `noClip` control it stays `null` and the overlap a clip was hiding becomes real to
+     * whoever is reading. That is what makes `noClip` a negative control for a clip-aware pass
+     * rather than a world it silently agrees with. (361)
      */
     this.runs = [];
     /* HOW MANY CLIPS THE RENDERER WAS ASKED FOR, counted the way `text` is: a page cannot read a
@@ -208,6 +244,7 @@ export class Surface {
           this.text += 1;
           this.runs.push({
             x: op.a0 | 0, y: op.a1 | 0, size, text: got.text, flags: op.flags | 0,
+            clip: this.#applied ? { ...this.#applied } : null,
           });
           // SKIP THE DATA RECORDS. They are part of this op, not ops of their own, so the loop
           // must not fall through to the `default` below and count each as unknown.
@@ -235,6 +272,11 @@ export class Surface {
             this.g.beginPath();
             this.g.rect(op.a0, op.a1, op.a2, op.a3);
             this.g.clip();
+            /* INTERSECTED AND NEVER REPLACED, because that is what the canvas just did. A second
+             * clip recorded as a replacement would widen the region a run is credited with and
+             * hand a layout pass back the false positives this field exists to remove. */
+            const want = { x: op.a0 | 0, y: op.a1 | 0, w: op.a2 | 0, h: op.a3 | 0 };
+            this.#applied = this.#applied ? intersectRect(this.#applied, want) : want;
           }
           break;
         case DL_BLIT: {
@@ -278,6 +320,10 @@ export class Surface {
     if (this.#clipScope) this.g.restore();
     this.g.save();
     this.#clipScope = true;
+    /* AND THE RECORD OF IT, so `runs` cannot keep attributing a clip to runs the canvas is no
+     * longer under. This is the one place the applied region is dropped, because it is the one
+     * place the canvas state is. */
+    this.#applied = null;
   }
 
   /**

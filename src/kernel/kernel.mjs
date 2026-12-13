@@ -25,6 +25,7 @@ import {
 } from "./calls.mjs";
 import { Store, MOUNT_RW, MOUNT_RO, MOUNT_REFUSE, MOUNT_FRESH } from "./store.mjs";
 import { makeInlineIo } from "./io-inline.mjs";
+import { ramRoot, syncHandleWorks } from "./ramdisk.mjs";
 import { TraceRing, TR_ENTER, TR_EXIT, TRACE_DEFAULT_BYTES } from "./trace.mjs";
 import {
   MountTable, MNT_RO, FS_OPFS, FS_PROC, FS_DEV, FS_PROVIDER, FS_TMPFS,
@@ -61,6 +62,11 @@ let g = null;
 let CALLS = null;
 let OPFS_ROOT = null;
 let opfsWhy = "";
+/** Whether this boot is on the RAMDISK rather than on OPFS, and the refusal that put it there.
+ *  Published in the boot report so a check can tell the two devices apart; nothing renders it
+ *  (`src/kernel/ramdisk.mjs`, constraint 363). */
+let ramMode = false;
+let ramWhy = "";
 let IO = null;
 let ioBooted = false;
 let ioWhy = "";
@@ -1018,6 +1024,7 @@ function m3State() {
 function fsState() {
   if (!STORE) {
     return { mounted: false, mode: MOUNT_REFUSE, report: mountReport, opfsWhy, ioWhy,
+      store: ramMode ? "ram" : "opfs", storeWhy: ramWhy,
       notes: noteCount, noteTexts: noteTexts.slice() };
   }
   return {
@@ -1037,6 +1044,15 @@ function fsState() {
     notes: noteCount,
     noteTexts: noteTexts.slice(),
     quota: QUOTA ? { usage: QUOTA.usage, quota: QUOTA.quota } : null,
+    /* WHICH DEVICE THIS SESSION IS ON, and why, as DATA for a check and for nothing else.
+     * "ram" means `createSyncAccessHandle` was refused and the boot fell back to
+     * `src/kernel/ramdisk.mjs` (constraint 363), so this volume does not outlive the tab. IT IS
+     * NOT RENDERED ANYWHERE: the owner's decision is that persistence is not a requirement, and a
+     * reader is not asked to care which device they got. The field exists because a gate must be
+     * able to tell a RAM boot from an OPFS one — without it, a regression that put every reader on
+     * a ramdisk would pass every expectation in this suite. */
+    store: ramMode ? "ram" : "opfs",
+    storeWhy: ramWhy,
     inline: !!(IO && IO.inline),
     // WHETHER THE SESSION'S TREE WAS COPIED, and how much of it: a seed that ran and a seed
     // that was refused are the same boot from outside, and only one of them is constraint 28
@@ -1477,14 +1493,66 @@ async function handle(m) {
       } catch (e) {
         QUOTA = null;
       }
-      // The I/O worker, unless the control routes storage back onto this thread (constraint 58).
+      /* CAN THIS BROWSER GIVE US SYNCHRONOUS STORAGE AT ALL? Asked here, once, against the real
+       * root, because the answer decides which DEVICE the rest of the boot mounts.
+       *
+       * `createSyncAccessHandle` is a function in every engine this runs in and still answers
+       * SecurityError where the origin's storage is session-only — Firefox's "Never remember
+       * history", cookies blocked, or any private window (constraint 363). The presence of the API
+       * therefore says nothing and the capability has to be exercised.
+       *
+       * ON REFUSAL THE BOOT DOES NOT FAIL, IT CHANGES DEVICE. A reader must not have to configure
+       * their browser to open this site, and persistence is not a requirement here — so the
+       * fallback is `src/kernel/ramdisk.mjs`, a complete filesystem that forgets, which is what the
+       * browser was promising that reader anyway. Nothing about the refusal reaches the screen. */
+      if (OPFS_ROOT) {
+        const probed = await syncHandleWorks(OPFS_ROOT);
+        if (!probed.ok) {
+          ramMode = true;
+          ramWhy = probed.why;
+        }
+      } else {
+        ramMode = true;
+        ramWhy = opfsWhy || "no OPFS root";
+      }
+      /* THE DEVICE IN RAM MODE IS THE AGENT'S ONE RAMDISK, and the storage edge MUST then run
+       * inline. The headline path puts the edge in its own worker and the two agents share a volume
+       * only because OPFS is per-ORIGIN; a ramdisk is per-AGENT, so a worker would hold a second,
+       * empty disk and the superblock this thread read would never be the one the journal was
+       * appended to. `src/kernel/io-inline.mjs` already implements the same `request()` surface, so
+       * this costs no second storage edge — only the measured inline penalty (constraints 58, 59),
+       * which is the price of a session that exists. */
+      const ROOT_OF = () => (ramMode ? ramRoot() : OPFS_ROOT);
+      // The I/O worker, unless the control routes storage back onto this thread (constraint 58),
+      // or the device is a ramdisk and cannot be reached from another agent.
       // The control is ONE OBJECT swapped at boot — src/kernel/io-inline.mjs implements the same
       // request() surface synchronously — so neither store.mjs nor files.mjs carries a branch.
-      if (cfg.ioInline) {
-        if (cfg.bench !== 1) throw new Error("ioInline requires bench=1");
-        IO = makeInlineIo(() => OPFS_ROOT, noteOut);
+      if (cfg.ioInline || ramMode) {
+        // THE BENCH GUARD STAYS ON THE CONTROL AND NOT ON THE FALLBACK. `cfg.ioInline` is M0b's
+        // negative control; `ramMode` is a product path and is not a thing a page may ask for.
+        if (cfg.ioInline && cfg.bench !== 1) throw new Error("ioInline requires bench=1");
+        /* AND THE CONTROL REFUSES OUTRIGHT ON THE RAMDISK, rather than measuring a different
+         * device under its own name. `cfg.ioInline` exists to price the inline storage edge
+         * against OPFS (constraints 58, 59); under `ramMode` there is no OPFS to price, so the run
+         * would publish RAM latencies as OPFS ones with every expectation green — "testing a stale
+         * copy and reporting clean", which CLAUDE.md names as the worst outcome available. A
+         * harness must fail when it is not reading what it was pointed at.
+         *
+         * THIS GUARD IS NARROWER THAN THE PROBLEM AND SAYS SO. Any harness that measures storage
+         * is exposed the same way on a browser that refuses the handle — `bench/m19a-seed/probe.py`
+         * prices the seed per phase, and `check_m2` writes 10,000 files. Neither reads
+         * `fsState().store`, and both would be about the ramdisk without saying so. They are not
+         * covered here because this is the kernel and not their rig; the gap is recorded against
+         * constraint 364 with those two addresses, and `store` is published so each can gate on
+         * it. */
+        if (cfg.ioInline && ramMode) {
+          throw new Error("ioInline is a measurement of the OPFS storage edge and this volume is "
+            + `on the ramdisk (${ramWhy}), so the run would price a different device under the `
+            + "name of this one. See constraint 364");
+        }
+        IO = makeInlineIo(ROOT_OF, noteOut);
         ioBooted = await IO.start();
-        if (!ioBooted) ioWhy = opfsWhy || "no OPFS root";
+        if (!ioBooted) ioWhy = ramMode ? `the ramdisk did not start (${ramWhy})` : (opfsWhy || "no OPFS root");
       } else {
         IO = makeIo(new Worker(new URL("./io-worker.mjs", import.meta.url), { type: "module" }));
         IO.boot();
@@ -1509,7 +1577,17 @@ async function handle(m) {
       // half-mounted filesystem has no honest answer for it.
       if (ioBooted) {
         STORE = new Store(IO, cfg, noteOut);
-        STORE.quota = QUOTA;
+        /* NULL ON THE RAMDISK, BECAUSE `navigator.storage.estimate()` IS A FIGURE ABOUT A DEVICE
+         * THE SESSION IS NOT ON. `statfs` turns this into `blocks = quota.quota` and
+         * `bfree = quota - usage`, so passing the origin's OPFS quota here would tell `df` that a
+         * volume living in this tab's heap has the whole origin's allowance free — and a reader
+         * about to copy a file larger than the heap would be told it fits. There is no honest
+         * number to substitute: a ramdisk's ceiling is however much the tab can allocate, which is
+         * not a quantity any API publishes, so the answer is UNKNOWN and not a guess. `statfs`
+         * already has that shape — its `|| { usage: counted.bytes, quota: 0 }` fallback — and
+         * `src/bin/df.mjs` already draws a zero-block volume as `-` rather than 0% full, with its
+         * own comment saying why. Constraint 364. */
+        STORE.quota = ramMode ? null : QUOTA;
         installStore(STORE);
         mountReport = await STORE.mount();
       } else {

@@ -3892,3 +3892,162 @@ and
     rows on 2026-12-12 (70 `/usr`, 2 `/etc`, 4 `/bench`), and the manifest digests 127 published
     files. The count grows with the tree, which is the point — it is not a constant to assert
     against.
+
+360. **A DRIVER DISPATCHES A KEY'S `key` AND ITS `code` AS ONE STRING, SO THE ONE KEY WHERE THEY
+    DIFFER REACHES NO PROCESS.**
+    `scripts/cdp.py`'s `KEYS` is named by `code` and sent that one name as both fields. For every
+    other row the two coincide — "Enter", "Tab", "ArrowLeft", "Home" — so the conflation never
+    showed. Space is the one place they part: `code` is `Space`, `key` is a single space.
+    `bytesForKey` (`src/wm/terminal.mjs`) encodes a key only when `key.length === 1`, and the
+    keysym table has no `Space` row by design, so a press dispatched as `key: "Space"` yields no
+    bytes, matches no keysym, and is dropped by `winhost`'s keydown handler before any process
+    hears it. No error anywhere; the clause simply never fires.
+    Measured 2026-12-12: `bench/m32-xray/drive.py --gestures` refused LOUDLY with
+    `no virtual key code recorded for ' '`, which was the lucky half. The obvious repair — spelling
+    the call `press("Space")` — is the silent one, and it is the repair a reader reaches for because
+    the table is named that way.
+    **THE SPLIT IS NOT SYMMETRICAL WITH THE CHORD RULE AND MUST NOT BE COLLAPSED INTO IT.** A chord
+    binds on `code` because a chord is a physical gesture (313); a keysym and a byte come off `key`
+    because they are characters (299). A driver owes BOTH fields their own value for exactly that
+    reason: it is feeding two tables that disagree on purpose.
+    **AND THE TWO DRIVERS MUST TAKE THE SAME SPELLING.** `scripts/bidi.py`'s `press` already
+    accepted a bare single character, so `" "` worked in Firefox while Chrome needed `"Space"` — one
+    clause, two spellings, two different gestures, and a second-engine gate that passes while the
+    Chrome one silently does nothing. That is the engine-disagreement class arriving through the
+    DRIVER rather than through the engine, which is worse: the divergence is in the instrument.
+    `KEY_FOR_CODE` holds the one override and `CODE_FOR_KEY` is DERIVED from it, so a second
+    hand-kept map cannot drift from the first.
+
+361. **A PUSHED TEXT RUN IS NOT A VISIBLE TEXT RUN, SO A LAYOUT PASS OVER `Surface.runs` REPORTS
+    OVERLAPS OF PIXELS THAT WERE NEVER ON THE CANVAS.**
+    `Surface.runs` recorded `{x, y, size, text, flags}` and no clip, so it could not answer the
+    only question a layout check asks. Measured 2026-12-12 on the learn view: `'121'` x=[64,104],
+    `'881'` x=[176,216] and `'xray.mjs(4)'` x=[236,382] were all reported overlapping
+    `'/proc/4/fd  4 entries: 0 1 2 3'` x=[16,378]. All three are step rows inside the clip
+    `src/bin/xray.mjs` sets at `[0, STEPS_TOP, listRight, maxRows * ROW_H]`, all three sit past its
+    bottom edge, and none reached the canvas. The program draws `maxRows + 1` rows DELIBERATELY so
+    the list is cut at its viewport instead of ending in a gap, which means the extra row is not a
+    defect to be removed — the record was the defect.
+    **THE CLIP IS RECORDED IN THE RENDERER AND NOT RE-DERIVED IN THE CHECK.** A pass that computed
+    the clip from `XRAY_METRICS` would be a second renderer of one fact, and the first thing it
+    would stop tracking is a program that changed its own viewport.
+    **IT IS THE APPLIED CLIP AND NOT THE REQUESTED ONE**, which is the opposite of `Surface.clip`'s
+    rule and deliberate for the same reason. `Surface.clip` answers what the program ASKED for and
+    is set even when the `noClip` control stops the pixels following; the per-run field answers
+    whether a reader could SEE it, so under `noClip` it stays null and the overlap a clip was hiding
+    becomes real to whoever is reading. That is what keeps `noClip` a negative control for a
+    clip-aware pass rather than a world the pass agrees with silently.
+    **INTERSECTED, NEVER REPLACED**, because a canvas clip only ever narrows; a second clip stored
+    as a replacement widens the region a run is credited with and hands back the false positives the
+    field exists to remove. An EMPTY clip answers "invisible" and not "unclipped" — a run inside a
+    collapsed viewport is the most invisible run there is.
+    **AND THE PASS REFUSES RATHER THAN REVERTING.** With the field absent every clipped run reads as
+    unclipped and the pass returns to its three false positives, green or red for the wrong reason
+    with nothing naming the cause, so `bench/m32-xray/drive.py` prints FATAL and names
+    `src/wm/surface.mjs` instead.
+
+362. **A DRIVER'S OWN TALLY COUNTED ONLY THE CLAUSES THE PAGE REPORTED, SO ITS SENTENCE
+    CONTRADICTED ITS EXIT CODE.**
+    `bench/m32-xray/drive.py` took `good`/`bad` from `report(base, "proofs")` alone, while the
+    LAYOUT and GESTURE clauses set the exit code directly. Measured 2026-12-12 against a real
+    failing layout clause: the run printed `M32 drive: FAILED (54 pass, 0 fail)` — zero failures
+    beside the word FAILED. A reader who trusts the figures over the word reads a clean run.
+    The exit code was correct throughout, which is precisely why it survived: `scripts/check.py`
+    reads the status and nothing automated reads the sentence. A tally MUST cover every clause its
+    command ran, which is 77 here and was 54.
+
+363. **A `SecurityError` FROM `createSyncAccessHandle` IS A BROWSER STORAGE MODE AND NOT A MISSING
+    CAPABILITY, AND THE PREFLIGHT MUST SAY WHICH.** A reader reported the deployed origin refusing
+    to boot in Firefox — in a private window AND in a normal one — with nine preflight rows present
+    and exactly one missing: `OPFS sync handle MISSING SecurityError`.
+    **THE BUILD WAS NOT THE CAUSE AND WAS MEASURED NOT TO BE, AT THE SAME HOUR.**
+    `bench/shell-landing/firefox-preflight.py --url https://nickchafy.com/` scored 7 of 7 against
+    that same deployment on a throwaway profile, so nothing about the page, the headers or the
+    assembled site had to be investigated.
+    **MEASURED, FIREFOX 156, `bench/shell-landing/firefox-storage-mode.py`**, four profiles against
+    the deployment: a default profile gets the handle; `browser.privatebrowsing.autostart = true`
+    refuses it with `SecurityError`; `network.cookie.cookieBehavior = 2` refuses it with
+    `SecurityError`; `privacy.sanitize.sanitizeOnShutdown` + `clearOnShutdown_v2.cookiesAndStorage`
+    does NOT — clearing at shutdown leaves the handle available during the session. Each refusing
+    mode takes **exactly that one row** and leaves the other nine present, which is why the reader's
+    report had nine.
+    **`browser.privatebrowsing.autostart` IS WHAT MAKES "PRIVATE AND NORMAL BOTH FAIL" HAVE AN
+    EXPLANATION.** It is what Firefox's "Never remember history" sets, and it puts EVERY window in
+    private browsing — so a reader in that mode has no non-private window to compare against and
+    reads the site as broken. Without naming it, the row's bare exception name sends them looking
+    for a missing capability they have.
+    **THE REFUSAL IS CORRECT AS A READING AND WAS WRONG AS A VETO — CORRECTED BY CONSTRAINT 364.**
+    As first written this clause said the gate must not be softened, on the argument that a
+    filesystem needs storage outliving the tab and that constraint 28's rule applies one layer
+    down. That argument holds for a volume whose bytes are SUSPECT; it does not hold here, because
+    the browser is not offering damaged storage, it is offering none, and the owner's call is that
+    persistence is not a requirement of this product. Constraint 364 carries the device that makes
+    the reading survive without the veto. What is unchanged: the row still measures, still prints,
+    and is never reported as present when it was refused.
+    **THE DIAGNOSIS IS BRANCHED ON THE EXCEPTION NAME AND NOT ATTACHED TO EVERY FAILURE**, because
+    `NoModificationAllowedError` (a lock another context holds) and a plain absence are different
+    worlds, and a storage-settings paragraph printed under either would be the same mistake this
+    constraint is about, inverted.
+
+364. **A BROWSER THAT REFUSES SYNCHRONOUS STORAGE MUST STILL GET A DESKTOP, SO THE KERNEL CARRIES A
+    DEVICE OF ITS OWN AND THE PREFLIGHT ROW STOPS BEING A VETO.** Constraint 363 measured the
+    refusal and named it; this one says what the system does about it. The owner's instruction:
+    *"ideally the website should not require to setup their browser in any special manner"*, and
+    then *"persistence is not a requirement"*.
+    **THE DEVICE IS `src/kernel/ramdisk.mjs`**, which answers the OPFS handle surface
+    `iocore.mjs` actually uses — `getFileHandle`/`getDirectoryHandle`/`removeEntry`/`entries` on a
+    directory, `createSyncAccessHandle`/`getFile` on a file, and
+    `read`/`write`/`truncate`/`getSize`/`flush`/`close` on a handle — in memory. It is a DEVICE and
+    not a filesystem: `src/fs/` is unchanged, the journal is appended for real, the superblock is
+    written for real, and `scripts/fsfuzz.py`'s gate is untouched. Named for Linux's `brd` because
+    `tmpfs` is already taken one layer up, at `/tmp`.
+    **IT MUST THROW WHAT OPFS THROWS, BECAUSE `iocore.errnoOf` SWITCHES ON `e.name`.** A device
+    that threw a plain `Error` would turn every refusal into the default errno, so
+    `NotFoundError`, `NoModificationAllowedError` and `InvalidModificationError` are raised by
+    name, via `DOMException` where the engine has one. The per-name exclusive handle is the one
+    behaviour a gentler double would have dropped, and constraint 47's arbitration is written
+    against it — `bench/ramdisk/probe.mjs --control no-lock` is the world without it, and it moves
+    exactly the clause that names it.
+    **THE CAPABILITY IS EXERCISED AND NEVER INFERRED FROM THE API'S PRESENCE.**
+    `createSyncAccessHandle` is a function in every engine this runs in and still answers
+    `SecurityError` in the modes constraint 363 measured, so the kernel creates a probe file at the
+    real root, takes a handle, closes it and removes it, once per boot, before the storage edge
+    starts. The happy path pays one create plus one handle plus one remove — about 0.6 ms by
+    constraints 22 and 24 — which is the price of not finding out by timing out.
+    **`NoModificationAllowedError` COUNTS AS WORKING.** It means another holder has the lock, so
+    handles ARE being granted; reading it as a refusal would put a reader with two tabs open onto a
+    ramdisk and silently lose the files in the volume they already had.
+    **RAM MODE FORCES THE STORAGE EDGE INLINE, AND THIS IS NOT THE M0b CONTROL.** OPFS is per
+    ORIGIN, which is the only reason the dispatch kernel and the I/O worker can share a volume at
+    all; a ramdisk is per AGENT, so an edge in its own worker would hold a second, empty disk and
+    the superblock this thread read would never be the one the journal was appended to.
+    `src/kernel/io-inline.mjs` already implements the same `request()` surface, so the cost is the
+    measured inline penalty (constraints 58, 59) and no second storage edge. The `bench=1` guard
+    stays on `cfg.ioInline` alone: the control is still a control, and RAM mode is a product path
+    that a page may not ask for.
+    **THE PREFLIGHT ROW BECOMES OPTIONAL AND `required` BECOMES DATA.** `www/index.html` had the
+    requirement as a test on the row's name (`name !== 'backdrop-filter'`); three of its ten rows
+    are now optional for three unrelated reasons, so it is a fourth field on the row instead — a
+    predicate spelling two reasons is where the third is forgotten.
+    **NOTHING ABOUT THE FALLBACK IS RENDERED, BY INSTRUCTION**: *"dont mention it in ui"*. The row
+    prints `absent` with the exception name and asks the reader for nothing, because asking them to
+    change a setting that no longer changes the outcome is worse than silence. The fact is
+    published as DATA for a gate instead — `report.storageRefused` on the page, and
+    `fsState().store` / `storeWhy` from the kernel, which is what a check asserts against.
+    **A RAM VOLUME PUBLISHES AN UNKNOWN CAPACITY, AND THAT IS THE HONEST FIGURE.**
+    `navigator.storage.estimate()` is about the ORIGIN's OPFS allowance, and `statfs` turns a
+    quota into `blocks` and `bfree` — so handing it to a volume living in the tab's heap tells
+    `df` the whole allowance is free, and a reader about to copy a file larger than the heap is
+    told it fits. There is no number to substitute: a ramdisk's ceiling is however much the tab
+    can allocate, which no API publishes. So `STORE.quota` is `null` under `ramMode` and `statfs`
+    falls through to its own `{ usage: counted.bytes, quota: 0 }`, which `src/bin/df.mjs` already
+    draws as `-` rather than 0% full. Found by a critic on the change that introduced it.
+    **A HARNESS THAT MEASURES STORAGE MUST GATE ON THE DEVICE, AND TWO DO NOT YET.** `cfg.ioInline`
+    refuses outright under `ramMode`, because M0b's control prices the inline edge against OPFS
+    (constraints 58, 59) and on a ramdisk there is no OPFS to price — the run would publish RAM
+    latencies under the other device's name with every expectation green, which is the stale-copy
+    failure CLAUDE.md names as the worst outcome available. **The guard is narrower than the
+    problem and the remainder is recorded rather than implied**: `bench/m19a-seed/probe.py` prices
+    the seed per phase and `check_m2` writes 10,000 files, neither reads `fsState().store`, and on
+    a browser that refuses the handle both would be about the ramdisk without saying so. They are
+    not gated here because this is the kernel and not their rig; `store` is published so each can.

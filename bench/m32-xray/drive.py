@@ -201,6 +201,11 @@ LAYOUT_READ = """(() => {
       return {
         runs: e.surface.runs.map((r) => ({
           x: r.x, y: r.y, size: r.size, flags: r.flags, text: String(r.text),
+          /* THE CLIP IN FORCE FOR THAT RUN, or null. Carried because x/y alone cannot say
+           * whether a run reached the canvas, and `src/bin/xray.mjs` draws one row MORE than
+           * fits on purpose so a partial row is cut rather than left as a gap. */
+          clip: r.clip ? { x: r.clip.x, y: r.clip.y, w: r.clip.w, h: r.clip.h } : null,
+          hasClipField: Object.prototype.hasOwnProperty.call(r, 'clip'),
         })),
         w: e.surface.w, h: e.surface.h,
       };
@@ -275,23 +280,81 @@ def layout(page, port):
             return (r["x"] - w / 2, r["x"] + w / 2)
         return (r["x"], r["x"] + w)
 
-    by_y = {}
-    for r in runs:
-        # A MONO WIDTH, WHICH UNDER-ESTIMATES A PROPORTIONAL RUN AND SO CANNOT INVENT AN OVERLAP.
-        x0, x1 = extent(r)
-        # KEYED BY (VIEW, BASELINE): two views are two canvases, so a run in one can never sit on
-        # a run in the other, and a shared key would invent overlaps between them.
-        by_y.setdefault((r["view"], r["y"]), []).append((x0, x1, r["text"]))
+    def visible(r):
+        """The run's box AFTER ITS OWN CLIP, or None when the clip leaves nothing of it.
 
+        **A PUSHED RUN IS NOT A VISIBLE RUN, AND THIS PASS REPORTED THREE THAT WERE NOT.**
+        Measured on the learn view before this existed: `'121'` x=[64,104], `'881'` x=[176,216]
+        and `'xray.mjs(4)'` x=[236,382] were all flagged as overlapping the anatomy line
+        `'/proc/4/fd  4 entries: 0 1 2 3'` at y=726. Every one of the three is a step row drawn
+        INSIDE the clip `src/bin/xray.mjs` sets at `[0, STEPS_TOP, listRight, maxRows * ROW_H]`,
+        and all three are past its bottom edge: the program paints `maxRows + 1` rows on purpose
+        so the list is cut at the viewport instead of ending in a gap. None of them reached the
+        canvas. The report was a defect in the pass and the clip is what tells them apart.
+
+        An EMPTY clip is still a clip, so a zero-area region answers None rather than falling
+        through as unclipped — a run inside a collapsed viewport is the most invisible run there
+        is. (361)
+        """
+        x0, x1 = extent(r)
+        y0, y1 = r["y"], r["y"] + r["size"]
+        c = r.get("clip")
+        if c is None:
+            return (y0, y1, x0, x1)
+        x0, x1 = max(x0, c["x"]), min(x1, c["x"] + c["w"])
+        y0, y1 = max(y0, c["y"]), min(y1, c["y"] + c["h"])
+        if x1 - x0 <= 0 or y1 - y0 <= 0:
+            return None
+        return (y0, y1, x0, x1)
+
+    # **PAIRS WHOSE ROWS INTERSECT, NOT PAIRS THAT SHARE AN EXACT `y`.** This grouped by
+    # `(view, r["y"])` and that is why it passed over the defect it is named for.
+    #
+    # Measured on a real desktop: the title was drawn at `y = PAD - 3` and the accounting line at
+    # `y = PAD - 2` — ONE pixel apart, the first left-anchored and the second right-anchored — and
+    # they ran straight through each other. Two different keys, never compared, clause green,
+    # `snapshot — step 693 of 10539` legible only as far as the other string's first glyph. A
+    # one-pixel offset is not a second row to a reader, and exact equality is the one test that
+    # cannot see that.
+    #
+    # `DL_TEXT`'s `y` is the run's TOP (`src/wm/surface.mjs` sets `textBaseline = "top"`), so a run
+    # occupies `y .. y + size` and two runs share a row when those intervals intersect. Rows the
+    # program means to be separate clear this easily: the step list's pitch is `ROW_H` 16 against a
+    # 12 px glyph, and the lesson band's is `LESSON_LEAD` 14 against 10.
+    #
+    # STILL KEYED BY VIEW FIRST: two views are two canvases, and a shared bucket would invent
+    # overlaps between runs that were never on screen together.
     overlaps = []
-    for (view, y), items in sorted(by_y.items()):
-        items.sort()
-        for i in range(len(items) - 1):
-            a, b = items[i], items[i + 1]
-            # ONE PIXEL OF SLACK, because a right-aligned run's start is the renderer's and this
-            # width is an upper bound; a true overlap is tens of pixels, as the measured one was.
-            if b[0] < a[1] - 1:
-                overlaps.append((f"{view} y={y}", a, b))
+    # THE RENDERER MUST BE RECORDING THE CLIP, AND A PASS THAT CANNOT SEE IT MUST SAY SO RATHER
+    # THAN REVERT. Without the field every clipped run reads as unclipped and this pass goes back
+    # to reporting the three false positives above — green or red for the wrong reason, with
+    # nothing anywhere naming the cause. `src/wm/surface.mjs` carries it per run.
+    if runs and not any(r.get("hasClipField") for r in runs):
+        print("FATAL Surface.runs carries no `clip` field, so no run can be told from a clipped "
+              "one; src/wm/surface.mjs must record the applied clip per run")
+        return {}
+
+    for label, _got in views:
+        items = sorted(
+            (v + (r["text"],)
+             for r in runs if r["view"] == label
+             for v in (visible(r),) if v is not None),
+            key=lambda it: (it[0], it[2]),
+        )
+        for i in range(len(items)):
+            ay0, ay1, ax0, ax1, atext = items[i]
+            for j in range(i + 1, len(items)):
+                by0, by1, bx0, bx1, btext = items[j]
+                # SORTED BY TOP, so once a later run starts below this one's bottom, no run after
+                # it can intersect either. That is what keeps this out of a full O(n^2).
+                if by0 >= ay1:
+                    break
+                # ONE PIXEL OF SLACK, because a right-aligned run's start is the renderer's and
+                # this width is an upper bound; a true overlap is tens of pixels, as the measured
+                # ones were.
+                if bx0 < ax1 - 1 and ax0 < bx1 - 1:
+                    overlaps.append((f"{label} y={ay0}/{by0}",
+                                     (ax0, ax1, atext), (bx0, bx1, btext)))
 
     # PAST EITHER EDGE: a right-aligned run that is too long runs off the LEFT, which is just as
     # unreadable as running off the right and which the first version could not have seen.
@@ -433,6 +496,51 @@ def gestures(page, port):
     else:
         at_left = at_mid = (0, 0)
 
+    # **THE DRILL-DOWN MUST STILL DRAW ROWS**, which is the clause the blank step list needed and
+    # nobody had. Entering a process was asserted on the drawn TITLE alone, so a body with nothing
+    # in it passed: measured on a real desktop at a full history, the title read
+    # `xray(7) — step 1 of 20000` over an empty list, because the timeline's tick layers were drawn
+    # one op per record and everything pushed after them was past `DL_MAX_OPS`. A title is chrome
+    # and chrome is what survived; the rows are the thing a reader came for.
+    # READ THE SNAPSHOT'S COUNT FIRST, AND NOT `first`'s. The history grows while this pass runs, so
+    # comparing the drill-down against the count read at the top of the function would fail for the
+    # one reason that is not a defect.
+    before_drill = page.evaluate(read) or {}
+    page.press("Enter")
+    M26.settle(page, 500)
+    drilled = page.evaluate(read) or {}
+    # `runs` ARE STRINGS HERE, not op records — this read maps them with `String(x.text)`. A step
+    # row reads as a sentence, so the row test is the verb `sentenceFor` renders.
+    drilled_rows = [s for s in (drilled.get("runs") or [])
+                    if " returns" in str(s) or " calls " in str(s)]
+    page.press("Escape")
+    M26.settle(page, 400)
+
+    # **THE PAUSE/PLAY CONTROL**, the owner's ask: "a pause/play button for starting and stopping
+    # live tail". Driven with the KEY here; the button shares `toggleTail`, and its box comes from
+    # `transportBoxFor`, which `inTransport` hit-tests — so one of the two reaching the program is
+    # evidence for the control and the box is covered by the node probe's geometry clauses.
+    #
+    # SCORED ON THE HISTORY NOT GROWING, and not only on the label. A button that redrew its own
+    # caption while the tail kept running is exactly the live-looking control that does nothing,
+    # so the clause reads the step COUNT out of the drawn title across a span longer than the half
+    # second a capture takes.
+    def held_count(x):
+        m = re.search(r"of (\d+)", joined(x))
+        return int(m.group(1)) if m else -1
+
+    page.press(" ")
+    M26.settle(page, 400)
+    paused_view = page.evaluate(read) or {}
+    paused_at = held_count(paused_view)
+    M26.settle(page, 1600)
+    still = page.evaluate(read) or {}
+    paused_after = held_count(still)
+    page.press(" ")
+    M26.settle(page, 1600)
+    resumed = page.evaluate(read) or {}
+    resumed_at = held_count(resumed)
+
     # THE LESSON STEPPER is `--learn`'s, and the bare URL runs the PLAIN view — so it is asserted
     # on the page's own proofs rather than here. What this run can say is that the plain view does
     # NOT draw a lesson, which is the separation the owner asked for.
@@ -476,12 +584,26 @@ def gestures(page, port):
         "thePlainViewDrawsNoLesson": not any(
             f"{v} here" in joined(plain) for v in ("live", "partial", "inverted", "absent")),
         "thePlainViewPointsAtTheLearnFlag": "--learn for lessons" in joined(plain),
+        # THE DRILL-DOWN DRAWS ITS ROWS, and its title counts the list it is showing rather than
+        # the whole history.
+        "theDrillDownStillDrawsRows": len(drilled_rows) > 0,
+        "theDrillDownCountsTheListItShows":
+            0 < held_count(drilled) <= held_count(before_drill),
+        # THE TAIL STOPS AND STARTS.
+        "spaceStopsTheLiveTail": "paused" in joined(paused_view),
+        "aStoppedTailDoesNotGrow": paused_at > 0 and paused_after == paused_at,
+        "spaceStartsItAgain": "live" in joined(resumed) and resumed_at > paused_after,
     }
     print("\ngestures:")
     for k, v in c.items():
         print(f"  {'ok  ' if v else 'FAIL'}  {k}")
     print(f"  steps walked: press={at_press} left={at_back} right={at_fwd} "
           f"home={at_home} end={at_end}")
+    print(f"  drill-down: {len(drilled_rows)} row run(s), "
+          f"title counts {held_count(drilled)} of a "
+          f"{held_count(before_drill)}-record history")
+    print(f"  tail: paused at {paused_at}, still {paused_after} after 1.6 s, "
+          f"{resumed_at} once resumed")
     print(f"  drill-down title: {joined(inside).split(chr(10))[0][:60]!r}")
     return c
 
@@ -570,6 +692,18 @@ def main(argv=None):
                     return 3
                 if any(not v for v in g.values()):
                     rc = 1
+
+            # **THE TALLY COUNTS EVERY CLAUSE THIS COMMAND RAN, AND IT COUNTED ONLY THE PAGE'S.**
+            # `good`/`bad` came from `report(base, "proofs")` alone, so a failing LAYOUT or GESTURE
+            # clause set `rc` and left the printed figures untouched. Measured: a real clipped-run
+            # false positive in the layout pass printed
+            # `M32 drive: FAILED (54 pass, 0 fail)` — a reader who trusts the numbers rather than
+            # the word sees a clean run, and `0 fail` beside `FAILED` is the harness contradicting
+            # itself in one line. The exit code was right throughout, which is exactly why this
+            # survived: nothing automated reads the sentence. (362)
+            for extra in (lay, g if want_gestures else {}):
+                good += sum(1 for v in extra.values() if v)
+                bad += sum(1 for v in extra.values() if not v)
 
             runs = sorted(CONTROLS) if prove else ([control] if control else [])
             for name in runs:

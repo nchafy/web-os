@@ -227,6 +227,10 @@ const out = document.getElementById('log')
  * error all arrive here, and all of them are untrusted data by the encode-at-sink rule. */
 const say = (s) => { out.textContent += s + '\n' }
 
+/* THE FOURTH FIELD IS WHETHER THE BOOT NEEDS THE ROW, and it is DATA rather than a test on the
+ * name: two rows are now optional for two unrelated reasons, and a predicate spelling both would
+ * be the place a third reason is forgotten. An optional row still measures and still prints — it
+ * just does not refuse. */
 const CHECKS = [
   ['crossOriginIsolated', () => self.crossOriginIsolated === true,
    'needs COOP: same-origin + COEP: require-corp. Run scripts/serve.py, not python -m http.server.'],
@@ -236,21 +240,23 @@ const CHECKS = [
    'how a process parks. Note it throws on this thread by design — a window agent cannot block.'],
   ['dedicated Worker', () => typeof Worker === 'function',
    'a process is a Worker. Also the kernel.'],
+  /* OPTIONAL because the kernel carries a device of its own: `src/kernel/ramdisk.mjs` answers the
+   * same shape in memory and is chosen at boot when OPFS is unavailable (constraint 364). */
   ['OPFS', () => typeof navigator?.storage?.getDirectory === 'function',
-   'the filesystem backing store.'],
+   'the filesystem backing store.', false],
   ['OffscreenCanvas', () => typeof OffscreenCanvas === 'function',
    'transferred to a process as its window surface.'],
   ['backdrop-filter', () => CSS.supports('backdrop-filter', 'blur(9px)'),
-   'Aero glass. Cosmetic — the kernel does not care.'],
+   'Aero glass. Cosmetic — the kernel does not care.', false],
 ]
 
 const table = document.getElementById('checks')
 let fatal = 0
 
-for (const [name, probe, why] of CHECKS) {
+for (const [name, probe, why, needed] of CHECKS) {
   let pass = false
   try { pass = probe() === true } catch { pass = false }
-  const required = name !== 'backdrop-filter'
+  const required = needed !== false
   if (!pass && required) fatal++
   const tr = table.insertRow()
   tr.insertCell().textContent = name
@@ -313,13 +319,16 @@ const workerProbe = await new Promise((resolve) => {
   }
 })
 
-const addRow = (name, ok, why) => {
-  if (!ok) fatal++
+/* ONE ROW SHAPE WITH THE LOOP ABOVE, including the optional case: `required` is the same fourth
+ * term and the three cells are rendered the same way, so an optional row cannot come out looking
+ * like a refusal in one half of the table and a note in the other. */
+const addRow = (name, ok, why, required = true) => {
+  if (!ok && required) fatal++
   const tr = table.insertRow()
   tr.insertCell().textContent = name
   const v = tr.insertCell()
-  v.textContent = ok ? 'present' : 'MISSING'
-  v.className = ok ? 'ok' : 'bad'
+  v.textContent = ok ? 'present' : (required ? 'MISSING' : 'absent')
+  v.className = ok ? 'ok' : (required ? 'bad' : '')
   tr.insertCell().textContent = ok ? '' : why
 }
 
@@ -338,8 +347,31 @@ if (workerProbe.fault) {
 } else {
   addRow('worker is isolated', workerProbe.isolated === true,
     'a worker in a different agent cluster cannot share the kernel SAB.')
+  /* A `SecurityError` HERE IS A BROWSER SETTING AND NOT A MISSING CAPABILITY, and it MUST NOT
+   * refuse the boot. Reported against this deployment: nine rows present and
+   * `OPFS sync handle MISSING SecurityError`, in a private window AND in a normal one.
+   * `bench/shell-landing/firefox-preflight.py --url https://nickchafy.com/` scored 7 of 7 against
+   * the same build on a throwaway profile at the same hour, so the page was never the cause.
+   *
+   * MEASURED, Firefox 156, `bench/shell-landing/firefox-storage-mode.py`: a default profile gets
+   * the handle; `browser.privatebrowsing.autostart` and `network.cookie.cookieBehavior = 2` each
+   * refuse it with this exact exception and take EXACTLY this one row, which is why the report had
+   * nine present. `browser.privatebrowsing.autostart` is what "Never remember history" sets, and
+   * it is the only thing that explains a NORMAL window failing the same way as a private one.
+   *
+   * THE ROW IS OPTIONAL BECAUSE THE KERNEL ANSWERS IT (constraint 364): it probes the handle
+   * itself and falls back to `src/kernel/ramdisk.mjs`, so the desktop comes up on a browser
+   * configured either way and a reader is asked to change NOTHING. The detail is therefore a
+   * statement of what was measured and not an instruction — the owner's call: a reader who did
+   * not ask for a storage lecture should not be given one. `report.storageRefused` carries the
+   * exception name for a gate; it is not rendered. */
+  if (workerProbe.sync !== true) report.storageRefused = workerProbe.syncError || 'unknown'
   addRow('OPFS sync handle', workerProbe.sync === true,
-    workerProbe.syncError || 'createSyncAccessHandle failed in a dedicated worker.')
+    workerProbe.syncError === 'SecurityError'
+      ? 'SecurityError — this origin\'s storage is session-only, which is a browser setting and '
+        + 'not a missing capability.'
+      : (workerProbe.syncError || 'createSyncAccessHandle failed in a dedicated worker.'),
+    false)
   addRow('worker can block', workerProbe.blocks === true,
     workerProbe.blocksError || 'Atomics.wait is unavailable where a process needs it.')
 }
@@ -360,8 +392,11 @@ document.documentElement.dataset.preflight = fatal === 0 ? 'ok' : 'fail'
 if (fatal > 0) {
   /* THE REFUSAL IS THIS PAGE'S FIRST JOB, and the gate is the TABLE rather than the shell's own
    * `isolationFailure()`: that predicate names the two capabilities a SAB cannot be constructed
-   * without, and these ten rows name every one a desktop needs. A shell started over a missing
-   * OPFS still renders — it just renders a different system. */
+   * without, and these ten rows name every one a desktop needs. It is `fatal` and not a count of
+   * red rows, because THREE of the ten are optional (`backdrop-filter`, `OPFS`, the sync handle)
+   * and each is optional for its own reason — the first cosmetic, the other two answered by the
+   * kernel's own device (364). A row that measures something the kernel can supply itself must
+   * not refuse the boot, or the page vetoes a system that works. */
   report.state = 'aborted'
   report.why = `${fatal} required capabilit${fatal === 1 ? 'y' : 'ies'} missing; `
     + 'nothing was started.'

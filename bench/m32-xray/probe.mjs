@@ -29,7 +29,7 @@
 
 import { TraceRing, TRACE_RECORD_BYTES, TR_ENTER, TR_EXIT } from "../../src/kernel/trace.mjs";
 import { renderTrace, TRACE_RENDER_LIMIT, TRACE_ROW_MAX } from "../../src/kernel/devfs.mjs";
-import { MAX_INLINE, SYS_NAME } from "../../src/abi.mjs";
+import { MAX_INLINE, SYS_NAME, DL_MAX_OPS } from "../../src/abi.mjs";
 
 const CONTROL = process.argv.includes("--control");
 
@@ -440,6 +440,88 @@ try {
 }
 
 if (XRAY) {
+  /* ── THE HEADER'S FOUR BANDS, AND THE OP BUDGET THEY SHARE ─────────────────────────────────────
+   *
+   * **THESE CLAUSES EXIST BECAUSE THE INSTRUMENT THAT FOUND THESE DEFECTS WAS A HUMAN WATCHING A
+   * SCREEN RECORDING**, which is the most expensive one available and the only one that was
+   * looking. Two were pure arithmetic and could have been caught in node from the start:
+   *
+   *   The title and the accounting line were drawn one pixel apart, left- and right-anchored on the
+   *   same visual row, and collided whenever both were long.
+   *   The column header was positioned `CENSUS_H + 2` — the top of the SECOND band — and landed
+   *   across the scrub track, 32 px above its own band.
+   *
+   * `drive.py`'s layout pass did not catch either: it grouped runs by EXACT baseline, so a one-pixel
+   * offset read as two different rows. That pass is fixed too, and these clauses are the cheap half
+   * — a band arithmetic that never launches a browser.
+   *
+   * `DL_TEXT`'s `y` is the TOP of the run (`src/wm/surface.mjs` sets `textBaseline = "top"`), so a
+   * row occupies `y .. y + size`. Reading it as a baseline is how the first repair came out 3 px
+   * short. */
+  const bandOf = (top, bottom) => ({ top, bottom });
+  const censusBand = bandOf(0, XRAY.CENSUS_H);
+  const timelineBand = bandOf(XRAY.CENSUS_H, XRAY.CENSUS_H + XRAY.TIMELINE_H);
+  const colheadBand = bandOf(XRAY.CENSUS_H + XRAY.TIMELINE_H, XRAY.STEPS_TOP);
+  const inside = (y, size, band) => y >= band.top && y + size <= band.bottom;
+  const rowsOfCensus = [
+    ["the title", XRAY.TITLE_Y, XRAY.TEXT_PX_TITLE],
+    ["the accounting line", XRAY.STATS_Y, XRAY.TEXT_PX - 2],
+    ["the census", XRAY.CENSUS_Y, XRAY.TEXT_PX - 2],
+  ];
+  const strayCensus = rowsOfCensus.filter(([, y, size]) => !inside(y, size, censusBand));
+  ok("the census band holds its three rows without leaning into the timeline",
+    strayCensus.length === 0,
+    strayCensus.length
+      ? `outside ${censusBand.top}..${censusBand.bottom}: `
+        + strayCensus.map(([n, y, s]) => `${n} ${y}..${y + s}`).join(", ")
+      : rowsOfCensus.map(([n, y, s]) => `${n} ${y}..${y + s}`).join(" | ")
+        + ` all inside 0..${censusBand.bottom}`);
+
+  /* NO TWO OF THE THREE MAY SHARE A ROW, which is the defect itself rather than a consequence of
+   * it. A band tall enough for three rows drawn on two is still two rows drawn on top of each
+   * other, so the extents are compared pairwise and not only against the band. */
+  const overlapping = [];
+  for (let i = 0; i < rowsOfCensus.length; i += 1) {
+    for (let j = i + 1; j < rowsOfCensus.length; j += 1) {
+      const [an, ay, as] = rowsOfCensus[i];
+      const [bn, by, bs] = rowsOfCensus[j];
+      if (ay < by + bs && by < ay + as) overlapping.push(`${an} and ${bn}`);
+    }
+  }
+  ok("and no two of them share a row",
+    overlapping.length === 0,
+    overlapping.length ? `overlapping: ${overlapping.join("; ")}`
+      : `${rowsOfCensus.length} rows, ${XRAY.CENSUS_LEAD ?? "derived"} apart, none overlapping`);
+
+  ok("the column header sits in its own band and not on the scrub track",
+    inside(XRAY.COLHEAD_Y, XRAY.TEXT_PX - 1, colheadBand),
+    `header ${XRAY.COLHEAD_Y}..${XRAY.COLHEAD_Y + XRAY.TEXT_PX - 1}, `
+      + `its band ${colheadBand.top}..${colheadBand.bottom}, `
+      + `the track's band ${timelineBand.top}..${timelineBand.bottom}`);
+
+  /* THE PAUSE BUTTON MUST NOT BE REACHABLE BY THE TITLE'S LONGEST CLIP. The title is clipped to 44
+   * characters and the box is right-anchored, so the two can only be proved clear of each other by
+   * pricing the clip — which is what `MONO_ADVANCE_PER_PX` is for. */
+  const tbox = XRAY.transportBoxFor(XRAY.TABLE_W);
+  const titleWidest = XRAY.PAD + 44 * XRAY.TEXT_PX_TITLE * XRAY.MONO_ADVANCE_PER_PX;
+  ok("the pause button is clear of the title at its longest clip",
+    tbox.x > titleWidest && tbox.y >= 0
+      && tbox.y + tbox.h <= censusBand.bottom,
+    `title reaches ${titleWidest.toFixed(0)} px, the box starts at ${tbox.x} px `
+      + `(${(tbox.x - titleWidest).toFixed(0)} px clear), box rows ${tbox.y}..${tbox.y + tbox.h}`);
+
+  /* ONE PAINT MUST FIT ONE BATCH, WHICH IS WHAT THE BLANK STEP LIST WAS. The tick layers were drawn
+   * one op per RECORD, so a full history asked for about ten batches and everything pushed after
+   * them was lost — `src/bin/xray.mjs:271`'s own comment predicted precisely that ("a list over the
+   * limit does not scroll, it goes BLANK") while the layers sat outside the budget it describes.
+   * They are inside `CHROME_OPS` now, and this is the arithmetic that says so. */
+  const worstPaint = XRAY.CHROME_OPS + XRAY.ROWS_CAP * XRAY.OPS_PER_ROW;
+  ok("one paint fits one batch, with the timeline's tick layers counted in",
+    XRAY.CHROME_OPS >= XRAY.TICK_LAYERS * XRAY.TICK_OPS_MAX
+      && worstPaint <= DL_MAX_OPS && XRAY.ROWS_CAP > XRAY.ROWS_WANTED,
+    `chrome ${XRAY.CHROME_OPS} of which ${XRAY.TICK_LAYERS * XRAY.TICK_OPS_MAX} is ticks, `
+      + `${XRAY.ROWS_CAP} rows at ${XRAY.OPS_PER_ROW} ops = ${worstPaint} of ${DL_MAX_OPS}`);
+
   /* THE SHIPPED PAIRING MUST AGREE WITH THE ONE MEASURED ABOVE. Two implementations of one rule is
    * what this clause exists to refuse: if they ever disagree, the probe's conclusions stop being
    * about the program. */
