@@ -66,6 +66,7 @@ Counts of checks, controls and expectations are NOT written here — they go sta
 | M32 | `xray`: the teaching arm as a PROCESS — a frozen snapshot stepped record by record; `top` renamed to `top` | — | 1.5 | **done** — 58 expectations over 6 proofs in a real browser, all green, 2 controls each moving its own named subset (4 / 48, 1 / 51), 40 clauses under plain node against the REAL `TraceRing` and `renderTrace`, 15 gesture clauses with real keys including a timeline scrub, a layout pass over `Surface.runs` in BOTH views with its own served-bytes control, and 52 of 52 in Firefox at dpr 1. **A program and NOT a page, which is `docs/LEARNING-MODE.md` §1's own argument taken one step further**: that file claims these views PROVE the boundary because each is an ordinary userland process using the same syscalls as any app — and then specifies 35 web pages, which cannot be evidence for it, because a page is not a process. `xray` reads `/dev/trace` and `/proc` with `open`/`read`/`close` and holds no privilege. **And it is a snapshot and NOT a tail**, which is the owner's second ask and also the better design: `top` is the live view and already exists, so a second one was the duplicated half. **A step is one record** — the kernel writes two per syscall, so the trace is a log of state transitions and `stateAt` replays it to reconstruct what every process is INSIDE at a given step, which a one-row-per-call view cannot show. Stepping costs **0** syscalls and the figure is published; the snapshot is paid for once, measured at 39 calls, with the trace read FIRST so the `/proc` walk is not in the window it annotates. **Four measurements changed the design before a line of it was written** (`bench/m32-xray/probe.mjs`): the view is a WINDOW of 256 records out of 524,288 (0.049%); the rendered row omits `callid`, so the join is `(pid, nr)` and the limit is DECLARED; an orphan exit gets NO duration and the naive reading invents **0.0 µs**, which reads as an instantaneous call; and there are TWO losses — the ring's `dropped` and the reader's own gap, which `dropped` cannot see — so both are drawn — and drawn only when there is a loss to report, because a permanent `0` is a figure a reader stops seeing. **The lessons are files and the syscall map is derived from them**: 12 files under `/usr/lessons`, claiming all **65** syscalls each exactly once, with `verdict:` (about the system) and `honesty:` (about the view) as two separate axes — and the two `absent` lessons are the most valuable in the corpus. **The observer is in its own snapshot**, measured at 109 of 256 records. It also found and fixed a latent defect in `check_m19a` (a count read off a list truncated at 8), and recorded two defects in code it does not own: `DLT_ELLIPSIS` is specified and unimplemented (355) and a result row has fourteen field names a program may not use (356) |
 | M33 | A frame of a process's own pixels, priced in a browser | — | 1 | **done** — 39 expectations over 4 proofs in a real browser, all green in 6.5 s, with `--negative one-object-frame` moving exactly its 5 declared labels and leaving 34 intact. `DL_BLIT` is the only route from a process's bytes to a surface's pixels, so a software renderer — a game, a video decoder, a terminal that scrolls by memmove — reaches the screen only as a bitmap payload, and nothing had priced it. `src/bin/fbtest.mjs` is the measurement and `bench/m33-fb/probe.mjs` its node half, 79 clauses against a real `Surface`. **The frames were not the lifetime, and `check_landing` is what said so**: this program drew its frames and returned, so `reapPid` took the window and the surface and the frame it had just reported as left up was gone before a reader looked. `www/shell.mjs` staged it with the live ceiling divided into a frame count, which bounded the run at the default pacing and still turned "every staged program is given the live ceiling" red — correctly, since a frame has no fixed cost (`-s 1` recopies 392,424 bytes of one, `-f 0` paces nothing), so the conversion was true only for one set of flags and the clause reads the argv rather than trusting the arithmetic. `fbtest` now takes `-c` and holds its window until it, draining events on every poll because `unreadSince` is cleared only by an empty queue and a held window nobody reads is exactly what the not-responding detector is looking for. Two clauses assert the hold and a third keeps `holdWhy` apart from the frame run's own `why` — the first version of the hold wrote into `why` and rewrote a figure the report had already printed. **The node double was gentler than the kernel**: it is single-threaded and throws on any parked call, having assumed `clock_nanosleep` was the only one this program makes, so the hold's `poll` is a fourth declared substitution and the hold had never been exercised at all. **The shape is four strips and the arithmetic chose it, not taste**: a 320x200 RGBA frame is 256,008 payload bytes, so three ceilings in `src/abi.mjs` decide what one frame may be. `MAX_INLINE` makes the frame four syscalls however it is written; an append reallocates and recopies the whole held payload, so one whole-frame object copies **392,424** bytes beyond the payload itself, quadratic in the chunk count; `DOBJ_CAP` bounds the strip count. Four strips of 320x50 is where those stop fighting — each under `MAX_INLINE`, each one syscall with no append, and one `win_draw` carries all four `encodeBlit` ops. **Five syscalls a frame, and no shape does better.** **The control is the shape and not the call count**, which is what makes it informative: `shapeOf(1)` and `shapeOf(4)` both derive 5 syscalls a frame, so the one-object world keeps the rate, the pixels and the render cost green and moves only the five clauses about bytes. A payload-drop control would have moved the pixel clauses too and said less. **Node's figure is printed and never asserted**, in a frozen `NODE` object carrying `where`/`how`/`when`/`machine`: 35.65 fps at a 28 ms pace with 0 late frames is an upper bound, because node has none of four real costs. The page prices three of them — the real `Atomics.wait` park, `putImageData` and `drawImage`, bracketed `WinHost.handle` → `Surface.replay` — and declares the two it cannot: the deserialize half of the structured clone, because a cross-agent `performance.now()` is not comparable, and the compositor commit, because no page is offered a present timestamp. It reads `requestAnimationFrame` ticks instead and asserts only that presentation continued. **Two clauses were defects before they shipped**: `kernelMs !== null` passes over a `NaN` from a renamed `/proc` key, so it is `Number.isFinite` now; and a surface lookup that took the first live 320x200 window could take an earlier phase's, so it snapshots ids before the live spawn |
 | M34 | A manual page for every program | — | 0.5 | **done** — all 38 programs in `/usr/bin` have a page, installed and asserted: `_landing_docs` derives three sets and requires the installed `doc/*` rows to equal the `src/doc/*.txt` stems on disk and to name a program, so a page written and never installed is red. That defect was real — 24 pages were committed against 4 rows and `man cat` answered ENOENT over a page in the repository. `man NAME`, `man -k` and `man -w`, 28 clauses in `bench/m34-man/probe.mjs` with 13 inverting. **`man -k` is a union over its keywords and was a concatenation**: `apropos(env, operands.join(" "))` made `man -k clip sort` search the literal `"clip sort"`, which matches nothing. The fix needs no lever to prove — `run(["-k", "directory edit"])` is byte-for-byte the old computation, so the control is a reachable input. **One of its five new clauses stayed green with the defect restored**, because `"list directory"` is a substring of `ls`' own description, which is why the other four exist. **And the harness's doc-row parser was under-counting silently**: `_DOC_ROW_OPENER` admits any two-space indent below the delimiter and `_DOC_KEY_ROW` then declines what is not a row, so 37 lines of one page were dropped with no error and `check_landing` asserted 32 rows over a page documenting 69. `_doc_table_rows` refuses now and names the lines; `--negative doc-row-dropped` is that world over a committed fixture. The two causes — a one-space separator and prose indented two spaces — are **not separable by shape**, so the refusal names both and counts neither. `docs/STYLE.md` §S7 carries the rest |
+| M35 | The touchscreen is a device, and a phone shell maps windows maximized | — | 2 | **done** — the OS is usable with a finger, and the ABI gained nothing: no syscall, no `WEV_*`, no flag bit, which is the test any future input work has to pass. 48 clauses under plain node with 4 controls each moving its declared subset, and 21 clauses in a real Chrome over two viewports — a phone and a tablet — with 7 controls, also exact. **Six measurements were taken before a line of it was written** and every one changed the design: a caption drag delivered `pointerdown`, one `pointermove`, then `pointercancel` and moved the window 2 px of 150 (**365**); the eight resize grips measure 4–10 CSS px (**366**); a 1.2 s hold raised no menu, and a committed finger drag delivers no `mousedown` at all, so a program saw moves with a button held and no press in front of them (**367**); the terminal booted with 176 of its 390 px on screen (**369**); and the document contained zero editable elements, so no on-screen keyboard could ever appear and the shell was unreachable by hand (**370**). `touch-action: none` on the frame is the single biggest lever, and nothing in the gesture's own code was wrong — `src/wm/window.mjs` needed no change for the drag. **Seven defects were found in this milestone's own change, every one by a gate rather than by reading it**, and three are worth the row. An edge grip derived as `TARGET_MIN_PX / 2` computed 22 px under a comment claiming it cleared WCAG's 24 (**371**). The phone fill test asked about the window's requested box instead of the screen's size, which took out all 46 of M16's expectations — caught by `scripts/check.py --only m16`, and now the `fill-by-window-size` control, which moves exactly one clause and that precision is the finding (**372**). And the coarse-pointer rule grew the grips inward, so a 24 px top grip sat over a 29 px caption above `.title-buttons` and a press on Close resized the window — on a mouse as well as a finger, since `(pointer: coarse)` is a property of the device (**376**). **That last one was reported green by the clause that should have caught it**: the caption-drag clause read `box[1]`, and an n-edge resize moves `y` exactly as a drag does, so it scored a resize as a successful drag. It is two `elementFromPoint` hit-tests and a size assertion now, because `w`/`h` is the property that separates the two — and `--control grips-grow-inward` is declared as leaving the old clause green, because the green clause is the finding (**375**). A critic found that one and four more: a tap's compatibility `mousedown` arrives after its `pointerup`, so one tap posted up-then-down and left the kernel holding `{down: true}` for ever, which is the field `beginDrag` gates on (**378**); a comment asserted two media queries were one rule when they differ by a conjunct (**377**); and the keyboard helper was `aria-hidden` yet still in the tab order, while its text path dropped every non-BMP code point through `bytesForKey`, whose `length` is UTF-16 units (**379**). **A test double found the one a browser cannot**: `TouchTrack.end` read only the mark `tick` leaves, so a hold was a right press only if a `setTimeout` ran during it — and this OS's main thread takes long tasks by construction. A real Chrome always gives the timer its chance; the synchronous double never can (**374**, and constraint **98**'s harsher direction). Constraints **365–379**, **D48** |
 | D0 | RV32I interpreter + one real binary | 6 | | ⬜ D |
 | D1 | Sv32 MMU: page tables, TLB, faults | 3 | | ⬜ D |
 | D2 | Traps, timer, real preemption | 2 | | ⬜ D |
@@ -4112,6 +4113,200 @@ reported `BROKEN DECLARATION` and exited 4, and `bench/m32-xray/firefox-xray.py`
   deterministic world is the node probe's. The page records a note when that happens.
 
 ---
+
+## M35 — THE TOUCHSCREEN IS A DEVICE, AND A PHONE SHELL MAPS WINDOWS MAXIMIZED · done · 1.5 days
+
+**The ask.** Make web-os mobile friendly, with the same behaviour as the desktop.
+
+**The second half of that sentence is the whole design.** "The same behaviour" rules out a mobile
+mode — a second set of widgets and a second input path — because two paths diverge and the
+divergence is found by a reader. So nothing below is a new interaction: a long press IS a right
+press, a one-finger drag IS a wheel, and the ABI gained **nothing**. No syscall, no `WEV_*`, no flag
+bit. That was the test the design had to pass, and `docs/DECISIONS.md` **D48** is the argument.
+
+### What was measured FIRST, on the bare URL at 390x844 / dpr 3 with touch emulation
+
+Six readings, every one of which changed the design. Chrome 158 headless, `bench/m35-touch/probe.py`
+and the throwaway recon that preceded it.
+
+| What | Reading | Constraint |
+| --- | --- | --- |
+| A caption swipe of 150 px | `pointerdown`, **ONE** `pointermove`, **`pointercancel`** — window moved **2 px**; `stats.pointers` 3 | 365 |
+| ...with `touch-action: none` on the frame | nine `pointermove`s, no cancel, window moved **150 px**; `stats.pointers` 13 | 365 |
+| The eight resize grips | `n` 4 px, `s`/`w`/`e` 6 px, four corners 10x10 | 366 |
+| A 1.2 s hold on the desktop | `stats.contextmenus` **0** — no engine synthesises one | 367 |
+| A committed finger drag | **no `mousedown` at all**, so `WPTR_MOVE` with a button held and NO DOWN | 367 |
+| The terminal at boot | `x 176, w 390` on a 390 px viewport — **176 px reachable**, 4 of 8 grips off-screen | 369 |
+| Editable elements in the live document | **ZERO** `input`, **ZERO** `textarea`, nothing `contenteditable`; `activeElement` a non-editable `PRE` | 370 |
+
+**`touch-action: none` is the single biggest lever and nothing in the gesture's own code was wrong.**
+`src/wm/window.mjs` needed NO change — `#startDrag` and the eight grips were already `pointerdown`
+gestures a finger satisfies, and the browser was taking the stream away for panning. **It goes on
+the FRAME and not on the desktop**, because the value is intersected up the whole ancestor chain: at
+one level higher it is final, and it would take the taskbar band's own swipe away. The band keeps
+`pan-x`.
+
+### What was built
+
+- **`src/wm/touch.mjs`** — the translator, and the layer Linux calls `libinput`. `TouchTrack` is a
+  reducer over samples that reads no clock and touches no DOM, which is what makes every branch of
+  it checkable under plain node. Five decisions: tap, long press, scroll, press-drag, undecided.
+  The three thresholds are **cited and not measured**, because they are platform conventions rather
+  than properties of this machine — GTK's `gtk-long-press-time` 500 ms and `gtk-dnd-drag-threshold`
+  8 px, WCAG 2.2's 44 and 24 CSS px.
+- **`src/wm/winhost.mjs`** — `#wireTouch` on `win.bodyEl`, the same element the wheel already uses,
+  so one route covers both content modes. It DISPATCHES real mouse and wheel events rather than
+  building records, so a process's record comes off the same line of code a mouse's does. And
+  `#softKeys`, one 1x1 `textarea` per window, with `#focusKeyboard` as the one place "where does the
+  keyboard go" is decided — asked per focus and never cached, because a reader docks a keyboard.
+- **`src/wm/aero.mjs`** — `touch-action` on the frame and `pan-x` on the band; `user-select: none` on
+  the desktop so a hold does not raise the platform's own selection handles over a process's pixels;
+  and the coarse-pointer grip rule.
+- **The phone layout** — a normal window on a work area too small to float one is mapped
+  **maximized**, which is Phosh's answer and not an invention. The host **ASKS** through `askState`
+  and the kernel answers (constraint 226).
+
+### The overload, stated where it can be seen
+
+A finger has one drag and the window body spends it on scrolling, because that is the only scroll a
+finger has. So the long press carries two meanings — lift without moving and it was a menu, move and
+it was a grab — resolved on MOVEMENT and not on time, which is how Android and GNOME Files resolve
+the same conflict. **The menu fires on the lift**, which costs a reader feedback during the hold and
+buys the absence of a dismissal path. `bench/m35-touch/probe.py`'s `long-press-off` control is what
+makes the price visible: it moves **three** clauses and not two, because a threshold no reader can
+reach takes the rubber band away with the menu.
+
+### THE PROOF AND THE NEGATIVE CONTROLS
+
+**`bench/m35-touch/probe.mjs`** — 34 clauses under plain node, importing the module that ships. Three
+controls, each moving exactly its declared subset:
+
+| Control | What it is the world of |
+| --- | --- |
+| `slop-is-zero` | 2 clauses. A press is a drag at once, so no hold survives one sample of jitter |
+| `hold-never-marks` | 4 clauses. The threshold goes to an hour — constraint 367's world. **Its first spelling was `Infinity` and moved NOTHING**, because the constructor takes an override only when `Number.isFinite`: a control that silently ran the clean world with every clause green, caught by the subset scoring |
+| `fill-by-window-size` | **1 clause**, and that is the finding. The superseded implementation kept verbatim — the code that was really here and really wrong, which beats an invented mutation (`bench/m21-bin/sidecar.mjs` is the precedent) |
+
+**`bench/m35-touch/probe.py`** — 16 clauses in a real Chrome over **TWO viewports**, and the second
+one is not an extra for completeness. A phone's windows are maximized and
+`.is-maximized .window-grip` is `display: none`, so the coarse-pointer grip rule is **unreachable
+from the phone phase** and a clause there would be scoring a hidden element. The tablet phase
+(1024x1366, coarse) is where a resize grip and a caption drag exist at all. Four controls, all exact:
+`no-touch-action` (3 clauses), `no-soft-keys` (2), `no-fill` (3), `long-press-off` (3).
+
+**THE ORDER OF THE PHONE PHASE IS FORCED AND IS NOT A CONVENIENCE**, and the first draft of the gate
+got it wrong: on a phone the terminal covers the desktop, so the desktop's gestures are unreachable
+until Show desktop minimizes it, and the double tap opens a window that covers it again. Five
+clauses were red and every one of them was a gesture delivered to the wrong window. The rig now taps
+**Show desktop**, does the desktop's gestures, and raises the terminal **from the taskbar** — which
+is how a phone shell works and therefore how it has to be driven. `DESK_PAPER` walks candidate points
+and returns one where `elementFromPoint` really lands on the desktop frame, because on a phone the
+desktop's rect is the whole viewport and a point inside it is usually inside something else.
+
+**THE RIG ITSELF IS GATED.** Each phase asserts its own device — a coarse primary pointer at the
+width that phase is about — and declares FATAL otherwise, because a run at the wrong viewport would
+score every clause and be about a different machine.
+
+### TWO DEFECTS IN THIS MILESTONE'S OWN CHANGE, BOTH FOUND BY ITS OWN GATES
+
+1. **An edge grip derived by halving another floor is not a floor.** `TARGET_MIN_AA_PX` was
+   `TARGET_MIN_PX / 2`, which computes **22** CSS px — under WCAG 2.5.8's **24** — with a comment
+   three lines away claiming it cleared that figure. The browser gate caught it because its clause
+   asserts the RENDERED figure against 24 and not against whatever the stylesheet computed, which is
+   the general rule: a gate reading its expectation out of the thing under test cannot fail.
+   Constraint **371**.
+2. **The phone fill test asked about the WINDOW and not the SCREEN, and it took out all 46 of M16's
+   expectations.** M16 drives a real resize grip at four frame sizes on a 1280x820 desktop and one
+   of those sizes is deliberately bigger than the desktop — so that window was mapped maximized, its
+   grips went to `display: none`, and all four driven resizes came back `{x: 0, y: 0, w: 1264,
+   h: 560}`. The whole of M16's subject, removed by a mobile layout rule. `screenMustFill` is the
+   corrected form and the question is now about the device; a desktop reader who opens a window
+   bigger than the screen is right to get it clamped. Constraint **372**.
+
+A third was found and is a rig lesson rather than a product one: the suite reported **32 BROKEN**
+when `bench/m35-touch/probe.py`'s controls were run concurrently with it — four Chromes at once took
+the channel down. It reported BROKEN and not clean, which is the harness-honesty rule working.
+
+### The review found one gap, and it is closed
+
+**The translator was wired on the window BODY only, and the shell's chrome is not a window body.**
+A hold on a title bar reached no listener — the caption is a SIBLING of the body — so the window
+menu was the one gesture in this shell a touchscreen could not make, and the taskbar's jump list
+was the same shape one level further out. Both are closed by `wireLongPress` in `src/wm/touch.mjs`,
+which dispatches a right press ON THE ELEMENT ITSELF so each menu keeps one definition: `Win`'s own
+`button === 2` branch and `Taskbar`'s own `pointerdown` branch are what run. `--control
+no-chrome-hold` is that world and moves exactly the three chrome clauses — every clause about a
+window body stays green, which is the evidence that the gap was the chrome's alone (373).
+
+**And the double that was written for it found a second defect the browser could not.**
+`TouchTrack.end` read only the mark `tick` leaves, so a long press was a right press ONLY IF the
+host's `setTimeout` ran during the hold — and on this OS the main thread takes long tasks by
+construction (1, 3). A real Chrome holding a finger for 540 ms always gives the timer its chance;
+`FakeEl` dispatches synchronously and no timer can fire at all, so every chrome clause went red at
+once. `end` now re-tests the threshold from the timestamps it already carries, which makes `tick`
+an optimisation rather than a requirement. `--control end-ignores-elapsed` is the superseded body
+and moves seven clauses; two clauses beside it were VACUOUSLY green and had to be tightened, since
+`[].every(...)` is `true` (374).
+
+### And the critic found five more, four of them fixed
+
+The review was given the diff and the acceptance criteria and not the conclusion, per
+`~/.claude/rules/adversarial-review.md`. Every finding was verified against the code before it was
+acted on; all seven were real, and the two biggest were the ones no clause in this milestone could
+see.
+
+- **A grown hit target grew INWARD.** `grip-n` at 24 px over a 29 px caption, at a higher z-index
+  than `.title-buttons` — so a press on Close **resized** the window, for a mouse as well as a
+  finger, with 5 px of caption left to drag by. The offsets now put the growth outside the frame,
+  and `GRIP_N_PX`/`GRIP_CORNER_PX` moved to `src/abi.mjs` so the offset can be the growth rather
+  than a restated number (376). **The clause that should have caught it was satisfied by it**: the
+  caption-drag clause read `box[1]`, and an n-edge resize moves `y` exactly as a drag does. Two
+  hit-tests and a size assertion replace it, and `--control grips-grow-inward` is the world.
+- **A tap left the kernel's pointer down for ever.** The DOWN comes from `mousedown` for the click
+  count (300) and the UP from `pointerup` — and for touch the compat `mousedown` arrives AFTER
+  `pointerup`, so one tap posted UP-then-DOWN and no UP ever followed. `beginDrag` gates on exactly
+  that field, so constraint 244's "a drag needs a live press" passed with nothing on screen (378).
+  Found behind a TOLERANT clause: `pointers <= 3` cannot see a missing record.
+- **A comment asserted two media queries were one rule.** They differ by a conjunct and disagree on
+  a tablet with a trackpad, which is correct in both directions and must not be merged (377).
+- **The keyboard helper was in the tab order**, `aria-hidden` and announced as nothing; and its
+  text path dropped every non-BMP code point through `bytesForKey`, silently, while the comment
+  above promised the opposite (379).
+- Three comments cited identifiers that do not exist — `WHEEL_LINE_PX`, `#wireCaptionHold`,
+  `windowsMustFill`. Fixed, and the first is the interesting one: the real figure is a MEASURED
+  cell height, which is a better fact than the constant the comment invented.
+
+### What this does NOT do
+
+- **No haptic or visual feedback during a hold.** Windows draws a ring there; this shell has nothing
+  to draw one with, and the menu-on-lift decision is what makes the absence tolerable rather than
+  confusing. Recorded as owed, not as done.
+- **No pinch, no two-finger gesture, no kinetic/inertial scrolling.** A one-finger drag tracks the
+  finger 1:1 and stops when it stops. Inertia is a state machine with a clock in it, which is a
+  different change with a different gate.
+- **No rotation handling of its own.** `WinHost.reserve`/`workArea` already re-clamps every frame
+  when the viewport changes (M13), and a rotation is a viewport change — but a window maximized in
+  portrait and then rotated is **not re-asked**, so it keeps the state it has. That is correct for a
+  maximized window and untested for a floating one.
+- **No IME composition handling, and on Android that is a real gap rather than a nicety.**
+  `beforeinput` is handled, but `insertCompositionText` **is not cancelable**, so `preventDefault()`
+  on it is a no-op: GBoard composes even with `autocorrect`, `autocapitalize` and `spellcheck` off,
+  and typing `ls` arrives as `insertCompositionText "l"` then `"ls"` — the text lands in the
+  textarea as well as going to the process, and `el.value = ""` tears the composition down
+  mid-flight, so the process receives `l`, `l`, `s`. `grep -rn composition src/` finds only
+  comments. The fix is a `compositionstart`/`compositionend` pair that withholds bytes until the
+  composition commits, which is what xterm.js's `CompositionHelper` exists for. **Not guessed at
+  here because it is not measurable here**: `Input.dispatchKeyEvent` does not compose, so a clause
+  written against it would assert the fix's shape and not its effect. Owed, with the mechanism
+  recorded so the next session does not have to find it again.
+- **The soft keyboard does not resize the work area.** A raised keyboard covers the bottom of the
+  viewport, including the taskbar. `interactive-widget=resizes-content` on the viewport meta and a
+  `VirtualKeyboard` API `geometrychange` listener are the two routes; neither is measurable in
+  headless Chrome, so both are owed rather than guessed at.
+- **Firefox is not gated.** Every other milestone of this shape has a `firefox-*.py`, and this one
+  does not: `Emulation.setTouchEmulationEnabled` is a CDP call and the Firefox drivers here use real
+  trusted input, which on a desktop Firefox is a mouse. It is the largest gap in this milestone's
+  evidence and it is recorded as such.
 
 ## M29 — a text editor you can edit the text in · done · 1 day
 

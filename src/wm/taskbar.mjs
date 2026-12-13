@@ -26,6 +26,7 @@ import {
   SWITCH_NEXT, SWITCH_PREV, SELECT_SLOTS, slotChord, takeChord,
   CHORD_SWITCH, CHORD_SELECT,
 } from "./chords.mjs";
+import { wireLongPress } from "./touch.mjs";
 
 /** How long the pointer must rest on a button before its thumbnails appear. Windows 7 waits about
  *  this long; shorter and the previews flash past as the pointer crosses the bar. */
@@ -126,6 +127,11 @@ export class Taskbar {
       /* CHORDS THIS SHELL TOOK, SPLIT BY `isTrusted`, and the split is a harness-honesty
        * requirement rather than a statistic. */
       trustedChords: 0, syntheticChords: 0,
+      /* JUMP LISTS A FINGER OPENED. A SEPARATE COUNT FROM `jumpOpens`, which this gesture also
+       * bumps: the press is synthesised, so `jumpOpens` alone cannot tell a hand from a mouse and
+       * a clause about a MOUSE must read `jumpOpens` MINUS this (constraint 367's rule, applied to
+       * the shell's own chrome). */
+      touchJumpOpens: 0,
     };
     /** What the band is showing, left to right, as `{kind, group, pin, btn}` — the index a
      *  chord's slot number selects. REBUILT BY `sync`, and 1-based at the ABI boundary: `Alt+1` is
@@ -676,6 +682,12 @@ export class Taskbar {
     });
     // And the browser's own menu is refused, or a right-click would show Chrome's.
     btn.addEventListener("contextmenu", (e) => e.preventDefault());
+    /* AND A FINGER'S SPELLING, beside the keyboard's below. `wireLongPress` dispatches the right
+     * press ON THIS BUTTON, so the handler above is what opens the list and the jump list has one
+     * definition. ON THE BUTTON AND NOT ON THE BAND: the band is a real scroller whose
+     * `touch-action` is `pan-x`, and a hold that never moves past the slop leaves that pan
+     * untouched. (constraint 373) */
+    wireLongPress(btn, () => { this.stats.touchJumpOpens += 1; });
     /* AND IT HAS A KEYBOARD SPELLING, because every gesture in this shell does: Shift+F10 and
      * the Menu key are the platform's own bindings for "the context menu of what has focus", and
      * a taskbar button is a real `<button>` that can take focus. */

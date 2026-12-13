@@ -12,7 +12,8 @@
 // has a keyboard spelling, so a check can drive it as real input.
 
 import {
-  WIN_CAP_H, WIN_INSET, WST_NORMAL, WST_MIN, WST_MAX, WST_SNAP_L, WST_SNAP_R,
+  WIN_CAP_H, WIN_INSET, GRIP_N_PX, GRIP_CORNER_PX,
+  WST_NORMAL, WST_MIN, WST_MAX, WST_SNAP_L, WST_SNAP_R,
   WROLE_NORMAL, WROLE_DESKTOP, WROLE_DOCK,
 } from "../abi.mjs";
 
@@ -39,8 +40,12 @@ export const MAX_RELEASE_PX = 50;
 /** Smallest a window may be dragged or resized to. webxp's numbers, kept. */
 export const MIN_W = 220;
 export const MIN_H = 120;
-const DEFAULT_W = 560;
-const DEFAULT_H = 360;
+/* EXPORTED SINCE M35, because the SHELL needs them to ask a question only it can ask: whether this
+ * work area can float a window at all (`src/wm/touch.mjs`'s `screenMustFill`). They stay declared
+ * here — this is the module that applies them — and a copy in the host would be the second
+ * definition that makes a phone layout trigger at a width no default window has. */
+export const DEFAULT_W = 560;
+export const DEFAULT_H = 360;
 
 /** How much of the title bar must stay on screen, so a window cannot be dragged out of reach. */
 export const MIN_VISIBLE = 72;
@@ -264,6 +269,11 @@ export class Win {
     });
     // And the browser's own menu is refused, or a right-click would show Chrome's over ours.
     bar.addEventListener("contextmenu", (e) => e.preventDefault());
+    /* AND IT HAS A FINGER'S SPELLING, wired by `src/wm/winhost.mjs`'s `wireLongPress(win.barEl, ...)` call on
+     * `barEl` rather than here: the host owns every translation from a device into a gesture, so a
+     * frame stays input-agnostic and there is one file to read for what a finger can reach. Without
+     * it the window menu is the one gesture in this shell a touchscreen cannot — `#wireTouch` is on
+     * the window BODY, which is a SIBLING of this bar. (constraint 373) */
     bar.addEventListener("keydown", (e) => this.#barKey(e));
     /* A DOUBLE-CLICK ON THE CAPTION MAXIMIZES AND RESTORES, which is the gesture a Windows user
      * tries before they find the button. `dblclick` and not two clicks: the browser already owns
@@ -281,14 +291,14 @@ export class Win {
    *  the resize gesture reads a vector rather than branching on a name. */
   #grips() {
     const sides = [
-      ["n", 0, -1, { left: WIN_INSET, right: WIN_INSET, top: 0, height: 4 }, "ns-resize"],
+      ["n", 0, -1, { left: WIN_INSET, right: WIN_INSET, top: 0, height: GRIP_N_PX }, "ns-resize"],
       ["s", 0, 1, { left: WIN_INSET, right: WIN_INSET, bottom: 0, height: WIN_INSET }, "ns-resize"],
-      ["w", -1, 0, { left: 0, top: 4, bottom: WIN_INSET, width: WIN_INSET }, "ew-resize"],
-      ["e", 1, 0, { right: 0, top: 4, bottom: WIN_INSET, width: WIN_INSET }, "ew-resize"],
-      ["nw", -1, -1, { left: 0, top: 0, width: 10, height: 10 }, "nwse-resize"],
-      ["ne", 1, -1, { right: 0, top: 0, width: 10, height: 10 }, "nesw-resize"],
-      ["sw", -1, 1, { left: 0, bottom: 0, width: 10, height: 10 }, "nesw-resize"],
-      ["se", 1, 1, { right: 0, bottom: 0, width: 10, height: 10 }, "nwse-resize"],
+      ["w", -1, 0, { left: 0, top: GRIP_N_PX, bottom: WIN_INSET, width: WIN_INSET }, "ew-resize"],
+      ["e", 1, 0, { right: 0, top: GRIP_N_PX, bottom: WIN_INSET, width: WIN_INSET }, "ew-resize"],
+      ["nw", -1, -1, { left: 0, top: 0, width: GRIP_CORNER_PX, height: GRIP_CORNER_PX }, "nwse-resize"],
+      ["ne", 1, -1, { right: 0, top: 0, width: GRIP_CORNER_PX, height: GRIP_CORNER_PX }, "nesw-resize"],
+      ["sw", -1, 1, { left: 0, bottom: 0, width: GRIP_CORNER_PX, height: GRIP_CORNER_PX }, "nesw-resize"],
+      ["se", 1, 1, { right: 0, bottom: 0, width: GRIP_CORNER_PX, height: GRIP_CORNER_PX }, "nwse-resize"],
     ];
     return sides.map(([name, ax, ay, at, cursor]) => {
       const grip = document.createElement("div");

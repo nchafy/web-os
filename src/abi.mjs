@@ -835,6 +835,19 @@ const INTS = {
   WIN_CAP_H: 29,
   /** The left, right and bottom frame inset, in CSS px. 7.css's 6 px. */
   WIN_INSET: 6,
+  /* THE TWO GRIP EXTENTS THAT ARE NOT `WIN_INSET`, here for the same reason the two above are: a
+   * second reader derives from them. `src/wm/window.mjs` writes a grip's box INLINE and
+   * `src/wm/aero.mjs` offsets it OUTWARD under a coarse pointer, and the offset is the GROWTH --
+   * the target size minus the native extent -- so a skin that restated either number would place
+   * the grown grip over the frame's own controls. That is not hypothetical: it is what shipped
+   * once (376). */
+  /** The top grip's height, in CSS px. SMALLER than `WIN_INSET` and deliberately so: it overlaps
+   *  the caption's first few pixels, which is Windows 7's own geometry -- the top edge resizes and
+   *  the rest of the caption drags. */
+  GRIP_N_PX: 4,
+  /** A corner grip's side, in CSS px. Bigger than any edge, because a corner must win over the two
+   *  edges it sits between. */
+  GRIP_CORNER_PX: 10,
 
   /**
    * The blur governor's two edges, in BLURRED DEVICE PIXELS PER FRAME.
@@ -1019,7 +1032,7 @@ export const {
   DL_MAX,
   DLT_BOLD, DLT_MONO, DLT_RIGHT, DLT_CENTER, DLT_ELLIPSIS, DLC_RESET,
   SURFACE_BUDGET_PX, SURFACE_MAX_PX,
-  WIN_CAP_H, WIN_INSET, BLUR_OFF_AT, BLUR_ON_AT,
+  WIN_CAP_H, WIN_INSET, GRIP_N_PX, GRIP_CORNER_PX, BLUR_OFF_AT, BLUR_ON_AT,
 } = INTS;
 
 /**
