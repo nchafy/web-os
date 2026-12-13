@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""M35's GATE: CAN A READER USE THIS OPERATING SYSTEM WITH A FINGER?
+"""M35's GATE: CAN A reader use this operating system with A FINGER?
 
-THE BARE URL IN A PHONE VIEWPORT, WITH REAL TOUCH EVENTS. No proof page and no query parameter:
+The bare URL in A phone viewport, with real touch events. No proof page and no query parameter:
 `www/index.html` is the product (constraint 283), and what this asks is whether the product works
 on the device most readers are holding.
 
@@ -10,7 +10,7 @@ NOT `Input.dispatchMouseEvent`. Every gesture here is `Input.dispatchTouchEvent`
 and a mouse event would be testing the path that already worked. The one exception is declared
 where it occurs.
 
-WHAT IT FOUND, BEFORE ANY OF M35's CODE EXISTED (the readings are in MILESTONES.md §M35):
+What it found, before any of M35's code existed (the readings are in MILESTONES.md §M35):
   - a caption drag delivered `pointerdown`, ONE `pointermove`, then `pointercancel`: the window
     moved 2 px of a 150 px swipe, because the browser claimed the gesture for panning (365)
   - the terminal booted at x 176 w 390 on a 390 px viewport, with four of its eight resize grips
@@ -43,54 +43,55 @@ sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(REPO / "bench" / "m26-desktop"))
 
 import cdp  # noqa: E402
-# THE SERVER, THE SETTLE AND THE SCREEN READER ARE `bench/m26-desktop`'s, imported and not rewritten
+# the server, the settle and the screen reader are `bench/m26-desktop`'s, imported and not rewritten
 # — the COOP/COEP headers, the process realm's CSP and the RANGED-REQUEST answer have one definition
 # and a second copy here would be a world that differs from the product in a way no clause sees.
 # `bench/m30-term/` set this precedent.
 import probe as m26  # noqa: E402
 
-#: A PHONE, AND THE NUMBERS ARE A REAL ONE'S. 390x844 at dpr 3 is the iPhone 14/15/16 class viewport
+#: A PHONE, and the numbers are A real one's. 390x844 at dpr 3 is the iPhone 14/15/16 class viewport
 #: and the narrowest mainstream device; `mobile=True` sets the initial containing block, which is
 #: what makes a layout that cannot fit widen the viewport rather than silently crop
 #: (`scripts/cdp.py`'s `emulate_device`).
 VIEW_W, VIEW_H, VIEW_DPR = 390, 844, 3
 
-#: A TABLET, AND IT IS THE OTHER HALF OF THE SUBJECT RATHER THAN A SECOND OPINION.
+#: A TABLET, and it is the other half of the subject rather than A second opinion.
 #:
 #: 1024x1366 at dpr 2 is the iPad Pro class viewport: a COARSE primary pointer with a work area wide
-#: enough that `mustFillWorkArea` answers false, so windows FLOAT. That is the only device on which a
+#: enough that `mustFillWorkArea` answers false, so windows FLOAT. That is the only device on which
+#a
 #: resize grip or a caption drag exists at all — a phone's windows are maximized and
 #: `.is-maximized .window-grip` is `display: none` — so `src/wm/aero.mjs`'s coarse-pointer grip rule
 #: is unreachable from the phone phase and would be scoring a hidden element.
 TABLET_W, TABLET_H, TABLET_DPR = 1024, 1366, 2
 
-#: HOW LONG A HOLD IS DRIVEN FOR. Half again the 500 ms threshold, so the clause is not scoring the
+#: How long A hold is driven for. Half again the 500 ms threshold, so the clause is not scoring the
 #: scheduler: a hold driven at exactly the threshold is a coin toss on whether the timer fired.
 HOLD_S = 0.9
 
-#: THE WCAG FLOOR THE CORNER GRIPS MUST CLEAR, read from the module rather than written here.
+#: The wcag floor the corner grips MUST clear, read from the module rather than written here.
 sys.path.insert(0, str(REPO))
 
 
 def _target_min() -> int:
     """`TARGET_MIN_PX` out of `src/wm/touch.mjs`, by regex.
 
-    THE NUMBER IS NOT COPIED, for `bench/m19-advance/probe.py`'s reason: a gate carrying its own
+    The number is NOT copied, for `bench/m19-advance/probe.py`'s reason: a gate carrying its own
     copy of a constant stops testing the product the moment the product's copy changes. A regex and
-    not an import because this is Python and that is an ES module; it FAILS LOUDLY if the
+    not an import because this is Python and that is an ES module; it fails loudly if the
     declaration stops being a plain `export const`.
     """
     text = (REPO / "src" / "wm" / "touch.mjs").read_text()
     m = re.search(r"^export const TARGET_MIN_PX = (\d+);", text, re.M)
     if not m:
         raise SystemExit(
-            "bench/m35-touch/probe.py is STALE AS A RIG: src/wm/touch.mjs no longer declares\n"
+            "bench/m35-touch/probe.py is stale as a rig: src/wm/touch.mjs no longer declares\n"
             "  export const TARGET_MIN_PX = <n>;\n"
             "so the grip clause cannot read its own floor. Fix the anchor, not the clause.")
     return int(m.group(1))
 
 
-#: THE FOUR CONTROLS, AS PATCHES OVER THE REAL TREE, each with the clauses it MUST move and no
+#: The four controls, as patches over the real tree, each with the clauses it MUST move and no
 #: others. `(path, find, replace)` — and the `find` is asserted present, so a control whose anchor
 #: has drifted is a loud failure and never a world that was not served.
 PATCHES = {
@@ -115,24 +116,42 @@ PATCHES = {
         "export const LONG_PRESS_MS = 500;",
         "export const LONG_PRESS_MS = 3600000;",
     ),
-    # ONE ANCHOR FOR BOTH CALL SITES, which is why it patches the function and not the two callers:
+    # one anchor for both call sites, which is why it patches the function and not the two callers:
     # `src/wm/winhost.mjs` wires the caption and `src/wm/taskbar.mjs` wires the button, and a
     # control that had to name both would be two patches for one world.
-    # THE SUPERSEDED STYLESHEET, which grew the grips INWARD. One anchor: the four outward offset
-    # rules go, the sizes stay, which is exactly the world that shipped (376).
+    # the superseded stylesheet, which grew the grips INWARD. The size stays and the one outward
+    # offset goes, which is exactly the world that shipped (376).
+    #
+    # IT IS THE N EDGE AND NOT THE CORNERS, measured: the first spelling of this control dropped
+    # the `grip-nw`/`grip-ne` offset instead and moved NOTHING -- 25 of 25, with all three declared
+    # clauses green. A corner keeps `right: -34px !important`, so `grip-ne` spans x from w-10 to
+    # w+34, which is to the RIGHT of a close box sitting at roughly w-50 to w-25. What actually
+    # covered Close is the full-width top edge: `grip-n` at `top: 0` is 24 px over a 29 px caption
+    # at inline z-index 3, against `.title-buttons`'s 2. A control that patches the wrong rule is
+    # a world nobody was in, and only the subset scoring could say so.
     "grips-grow-inward": (
         "src/wm/aero.mjs",
-        "  .aero-desktop .window-grip.grip-nw,\n"
-        "  .aero-desktop .window-grip.grip-ne { top: ",
-        "  .aero-desktop .window-grip.grip-SUPPRESSED-nw,\n"
-        "  .aero-desktop .window-grip.grip-SUPPRESSED-ne { top: ",
+        "  .aero-desktop .window-grip.grip-n {\n"
+        "    height: ${TARGET_MIN_AA_PX}px !important;\n"
+        "    top: ${-(TARGET_MIN_AA_PX - GRIP_N_PX)}px !important;\n"
+        "  }",
+        "  .aero-desktop .window-grip.grip-n {\n"
+        "    height: ${TARGET_MIN_AA_PX}px !important;\n"
+        "  }",
     ),
-    # AND THE TAP'S UP, REMOVED. The branch goes and the DOWN stays, so a tap still works and only
+    # and the tap's UP, REMOVED. The branch goes and the DOWN stays, so a tap still works and only
     # the pairing counter can see the difference (378).
     "no-tap-pair": (
         "src/wm/winhost.mjs",
         "      if (!entry.pointerLive) {",
         "      if (false) {",
+    ),
+    # the browser's own click left alone. One anchor, and the rest of the lift is untouched, so
+    # the jump list still opens and only the second effect comes back (381).
+    "no-click-swallow": (
+        "src/wm/touch.mjs",
+        '    el.addEventListener("click", swallow, true);',
+        '    void swallow;',
     ),
     "no-chrome-hold": (
         "src/wm/touch.mjs",
@@ -145,13 +164,18 @@ MOVES = {
     "no-touch-action": {
         "why": "`touch-action: none` comes off the frame, so the browser claims a one-finger drag "
                "for panning and cancels the pointer stream — constraint 365's world",
-        # THREE AND NOT ONE. The first declaration named the caption drag alone and the run
-        # reported two more: without the stream the long-press DRAG cannot happen either (so no
-        # rubber band), and the pointer suppression never runs because there is no committed scroll
-        # to suppress (`touchSuppressed` 0 against 9). Both are the SAME cause one step downstream,
-        # so this is an incomplete declaration rather than an over-broad control — the thing the
-        # subset scoring exists to tell apart.
+        # FIVE, and this declaration has been short TWICE. It first named the caption drag alone
+        # and the run reported two more: without the stream the long-press DRAG cannot happen
+        # either (so no rubber band), and the pointer suppression never runs because there is no
+        # committed scroll to suppress (`touchSuppressed` 0 against 9). Then the caption clauses
+        # grew a size half and a both-axes half (376, 382) and the run reported two more again --
+        # a drag that moves 2 px of 150 fails every clause with a `>= 100` in it, which is three
+        # clauses and not one. Every one of the five is the SAME cause one step downstream, so each
+        # time this was an incomplete declaration and not an over-broad control: the distinction
+        # the subset scoring exists to draw, and the reason it is scored in both directions.
         "clauses": ["a finger drags a window by its caption",
+                    "a caption drag moves the window without resizing it",
+                    "a caption drag moves the window on both axes",
                     "a long press then a drag rubber-bands a selection",
                     "a scroll leaks no buttoned moves to the program"],
     },
@@ -171,11 +195,11 @@ MOVES = {
     "long-press-off": {
         "why": "the long press threshold goes to an hour, so no hold a reader could perform ever "
                "marks and the context menu is unreachable by finger — constraint 367's world",
-        # THREE AND NOT TWO, for the reason `src/wm/touch.mjs` gives: the long press is OVERLOADED.
+        # three and NOT two, for the reason `src/wm/touch.mjs` gives: the long press is OVERLOADED.
         # A hold is both the context menu and the entry to a press-drag, so a threshold no reader
         # can reach takes the rubber band with it — `touchPresses` 0 and nothing selected. The
         # overload is deliberate and this is what it costs, stated where it can be seen.
-        # SIX AND NOT THREE SINCE THE CHROME WAS WIRED. `wireLongPress` builds a `TouchTrack`
+        # six and NOT three since the chrome was wired. `wireLongPress` builds a `TouchTrack`
         # with the module's own default, so a threshold no reader can reach takes the caption's
         # window menu and the jump list with it. That is the shared DECISION doing its job — one
         # definition of what a hold is, so one place to break it.
@@ -190,10 +214,10 @@ MOVES = {
         "why": "the grips grow INWARD, so a `TARGET_MIN_AA_PX` top grip covers a `WIN_CAP_H` "
                "caption at a higher z-index than `.title-buttons` and a press on Close resizes "
                "the window — for a mouse as well as a finger (constraint 376)",
-        # THREE, AND THE ONE THAT STAYS GREEN IS THE WHOLE REASON THIS CONTROL EXISTS. "a finger
+        # THREE, and the one that stays green is the whole reason this control exists. "a finger
         # drags a window by its caption" reads `box[1]`, and an n-edge resize dragged 150 px down
         # moves `y` by 150 exactly as a drag does — so the clause that was supposed to cover the
-        # caption is SATISFIED BY THE DEFECT. That is why the size clause beside it had to be
+        # caption is satisfied by the defect. That is why the size clause beside it had to be
         # added, and why the two hit-tests had to be added above it. 375 is the general form.
         "clauses": ["a grown grip does not cover the close box",
                     "a grown grip leaves the caption draggable",
@@ -202,19 +226,30 @@ MOVES = {
     "no-tap-pair": {
         "why": "a tap's UP is never sent, so the kernel holds `{down: true}` after every tap and "
                "`beginDrag` accepts a drag with no press on the screen (constraint 378)",
-        # ONE, AND ITS NARROWNESS IS THE FINDING. In this world the tap still opens the window,
+        # ONE, and its narrowness is the finding. In this world the tap still opens the window,
         # the scroll still scrolls and the menu still menus — every other clause in this file is
         # green, because the defect is a record a program receives and not a pixel anyone sees.
         "clauses": ["a tap on a surface sends its own UP"],
+    },
+    "no-click-swallow": {
+        "why": "the compatibility click a stationary touch delivers after `touchend` is not "
+               "cancelled, so a hold on a taskbar button opens its jump list AND minimizes the "
+               "window — one finger doing two things (constraint 381)",
+        # ONE, and it is the clause that found this. Everything else about the hold is unchanged:
+        # the list opens, the counters move, the popup is present. The second effect is the whole
+        # defect, so a clause asserting the list opened cannot see it — which is why the "does not
+        # also toggle" clause had to exist as a separate claim and was written as a MEASUREMENT
+        # rather than an assumption.
+        "clauses": ["a hold on a taskbar button does not also toggle the window"],
     },
     "no-chrome-hold": {
         "why": "`wireLongPress` wires nothing, so the caption and the taskbar lose the only route "
                "a finger has to a right press — the world this milestone's own review found, in "
                "which every gesture inside a window body still works (constraint 373)",
-        # THREE, AND WHAT STAYS GREEN IS THE POINT. Every clause about a window BODY survives,
+        # THREE, and what stays green is the point. Every clause about a window BODY survives,
         # because `#wireTouch` is a separate wiring on a separate element — which is the claim this
         # control exists to make: the gap was the CHROME's and nothing else.
-        # THREE AND NOT FOUR, AND THE FOURTH IS THE INTERESTING ONE. "does not also toggle the
+        # three and NOT four, and the fourth is the interesting one. "does not also toggle the
         # window" asserts three equalities, and equalities survive a world where the hold did
         # nothing — so it stays GREEN here. That is correct rather than a weak clause: it is a
         # clause about what a WORKING hold must not do, and `--control long-press-off` is where a
@@ -235,7 +270,7 @@ def served_tree(names: tuple[str, ...]) -> dict[str, bytes]:
         text = texts.get(rel) or (REPO / rel).read_text()
         if find not in text:
             raise SystemExit(
-                f"bench/m35-touch/probe.py is STALE AS A RIG: {rel} no longer contains\n"
+                f"bench/m35-touch/probe.py is stale as a rig: {rel} no longer contains\n"
                 f"  {find!r}\n"
                 f"so --control {name} cannot be served. Fix the anchor rather than dropping the "
                 "clause.")
@@ -262,6 +297,32 @@ def hold(page, x, y, seconds=HOLD_S) -> None:
     touch(page, "touchEnd", [])
 
 
+def mouse_drag(page, x0, y0, x1, y1, steps=8) -> None:
+    """THE SECOND DECLARED EXCEPTION TO "touch only", and it is SETUP and never a gesture under
+    test: where a window SITS is not this milestone's subject, while what a grown grip COVERS is.
+
+    It exists because the two were entangled and that cost a control its subset. The shell stages
+    the terminal 62 px off the right edge of a 1024 px viewport (382), so the finger caption-drag
+    was doubling as the step that brought the close box on screen -- and in `no-touch-action`'s
+    world, where the browser claims the drag, the rig then refused with "no window has its close
+    box inside the viewport" and scored NONE of that control's three declared clauses. A refusal
+    was the right answer to an off-screen point and the wrong answer to this question: the grip
+    clauses are about a stylesheet, which a mouse can position the subject of without touching the
+    translation under test.
+
+    `touch-action` governs touch and not a mouse, so this works in every control's world -- which
+    is exactly why it may not be used for anything M35 asserts."""
+    page.call("Input.dispatchMouseEvent", type="mousePressed", x=x0, y=y0,
+              button="left", buttons=1, clickCount=1)
+    for i in range(1, steps + 1):
+        page.call("Input.dispatchMouseEvent", type="mouseMoved",
+                  x=round(x0 + (x1 - x0) * i / steps), y=round(y0 + (y1 - y0) * i / steps),
+                  button="left", buttons=1)
+        time.sleep(0.02)
+    page.call("Input.dispatchMouseEvent", type="mouseReleased", x=x1, y=y1,
+              button="left", buttons=0, clickCount=1)
+
+
 def swipe(page, x0, y0, x1, y1, steps=10, pause=0.03, pre_hold=0.0) -> None:
     """A press, `steps` moves and a release. `pre_hold` is what turns it into a long-press-drag,
     which is the gesture that reaches a rubber band and a row drag."""
@@ -284,10 +345,10 @@ STATS = """(() => { const s = globalThis.INDEX.host.stats
            touchCaptionMenus: s.touchCaptionMenus|0, tapPairs: s.tapPairs|0,
            fillAsks: s.fillAsks|0 } })()"""
 
-# THE SHELL'S OWN COUNTERS, read separately because they belong to a different object: the Taskbar
+# the shell's own counters, read separately because they belong to a different object: the Taskbar
 # is `report.shell` and the frames are `report.host`. `touchJumpOpens` is a SUBSET of `jumpOpens`,
 # so a clause about a MOUSE opening a jump list must subtract it (constraint 367's rule).
-# A MISSING SHELL IS A RIG FAILURE AND SAYS SO. `stageDesktop` sets `report.shell` only when it
+# A missing shell is A rig failure and says so. `stageDesktop` sets `report.shell` only when it
 # built a Taskbar, so an absent one means this probe is pointed at a page with no shell — and a
 # clause going red there would read as a product defect. `served_tree`'s stale-anchor message is
 # the convention this follows.
@@ -319,8 +380,8 @@ GRIPS = """(() => {
 ACTIVE = """(() => { const a = document.activeElement
   return a ? a.tagName + '.' + (typeof a.className === 'string' ? a.className : '') : 'none' })()"""
 
-# WHAT IS ACTUALLY UNDER A POINT, which is the only honest way to ask whether a reader can hit a
-# control. A SIZE CANNOT ANSWER IT: every grip-size clause in this file was green while the grown
+# what is actually under A POINT, which is the only honest way to ask whether a reader can hit a
+# control. A size cannot answer it: every grip-size clause in this file was green while the grown
 # grips covered the caption buttons, because a size says nothing about stacking (376).
 HIT_AT = r"""((x, y) => {
   const el = document.elementFromPoint(x, y)
@@ -334,10 +395,34 @@ HIT_AT = r"""((x, y) => {
 })"""
 
 # The centre of the close box, and of a point on the caption a hand would drag by.
+# A window whose close box is actually on the screen, and the count of the ones skipped.
+#
+# the first version took the first floating window and failed for A reason that was NOT its
+# SUBJECT. On a 1024 px tablet a cascaded window sat at x=461 with w=640, so its close box spanned
+# x 1049-1097 and `elementFromPoint` answered null for a point outside the viewport. That is
+# `clampBox`'s documented behaviour and not a defect: both of its bounds are on the LEFT edge, so a
+# window may hang off the right as long as `MIN_VISIBLE` px of title bar stay grabbable, and a
+# desktop browser narrowed to 1024 px does exactly the same. A clause about GRIPS must not go red
+# over window placement, so the window is chosen rather than taken (376, and `skipped` is the
+# reading that says the choice was needed).
 CHROME_POINTS = r"""(() => {
-  const win = [...document.querySelectorAll('.aero-desktop .window')]
-    .find(w => !w.classList.contains('is-desktop') && w.getBoundingClientRect().width > 100)
-  if (!win) return { error: 'no floating window' }
+  const all = [...document.querySelectorAll('.aero-desktop .window')]
+    .filter(w => !w.classList.contains('is-desktop') && w.getBoundingClientRect().width > 100)
+  const onScreen = (w) => {
+    const c = w.querySelector('.window-close')
+    if (!c) return false
+    const r = c.getBoundingClientRect()
+    return r.x >= 0 && r.y >= 0 && r.right <= innerWidth && r.bottom <= innerHeight
+  }
+  const win = all.find(onScreen)
+  if (!win) {
+    return { error: 'no window has its close box inside the viewport',
+             candidates: all.length,
+             boxes: all.map(w => { const r = w.getBoundingClientRect()
+               return [Math.round(r.x), Math.round(r.y),
+                       Math.round(r.width), Math.round(r.height)] }),
+             viewport: [innerWidth, innerHeight] }
+  }
   const out = {}
   const close = win.querySelector('.window-close')
   if (close) { const r = close.getBoundingClientRect()
@@ -347,7 +432,47 @@ CHROME_POINTS = r"""(() => {
     out.bar = [Math.round(r.x + Math.min(r.width, 160) / 2), Math.round(r.y + r.height / 2)] }
   const r = win.getBoundingClientRect()
   out.box = [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]
+  out.skipped = all.indexOf(win)
+  out.candidates = all.length
+  out.viewport = [innerWidth, innerHeight]
   return out
+})()"""
+
+#: A caption point that really drags, found by HIT-TESTING and not by arithmetic.
+#:
+#: `mouse_drag`'s first spelling aimed at the title bar's vertical centre, and in
+#: `grips-grow-inward`'s world that RESIZED the window instead of moving it: measured, the box went
+#: from [461, 55, 640, 400] to [461, 230, 640, 210] -- `y` down 175 and `h` down 190, which is an
+#: n-edge resize and not a drag. That is the defect the control exists to reproduce defeating the
+#: setup step that was supposed to be independent of it, so the rig then refused and scored none of
+#: the three declared clauses.
+#:
+#: So walk up from the caption's bottom edge and return the first point whose topmost element is
+#: not a grip. `WIN_CAP_H` is 29 and `TARGET_MIN_AA_PX` is 24, so a clear band exists in both
+#: worlds -- but spelling that as `bottom - 3` would be a third copy of two constants and a claim
+#: about a stacking order, where `elementFromPoint` is the question itself. If the caption is
+#: wholly covered this answers an error and the caller refuses, which is the right outcome: a
+#: window that cannot be dragged by any part of its title bar is a finding and not a setup step.
+DRAG_HANDLE = r"""(() => {
+  const bars = [...document.querySelectorAll('.aero-desktop .window .window-title')]
+    .filter(b => { const r = b.getBoundingClientRect()
+      return r.width > 40 && r.x >= 0 && r.y >= 0 && r.right <= innerWidth })
+  if (!bars.length) return { error: 'no on-screen window title bar' }
+  const tried = []
+  for (const bar of bars) {
+    const r = bar.getBoundingClientRect()
+    const x = Math.round(r.x + Math.min(r.width, 160) / 2)
+    for (let dy = 2; dy <= Math.max(2, Math.round(r.height) - 1); dy += 1) {
+      const y = Math.round(r.bottom) - dy
+      const el = document.elementFromPoint(x, y)
+      if (!el) continue
+      if (el.classList && el.classList.contains('window-grip')) {
+        tried.push([x, y, 'grip ' + (el.dataset.grip || '?')]); continue
+      }
+      return { x, y, on: el.className || el.tagName, rejected: tried }
+    }
+  }
+  return { error: 'every caption point is covered by a resize grip', rejected: tried }
 })()"""
 
 TITLE_AIM = """(() => {
@@ -376,9 +501,9 @@ SHOW_DESKTOP = """(() => {
   return { x: Math.round(r.x + r.width / 2), y: Math.round(r.y + r.height / 2) }
 })()"""
 
-#: THE TASKBAR BUTTON FOR A GIVEN PROGRAM, by the window ids it carries.
+#: The taskbar button for A given program, by the window ids it carries.
 #:
-#: `data-wins` AND NOT THE LABEL. `src/wm/taskbar.mjs` writes the grouped window ids onto the
+#: `data-wins` and NOT the label. `src/wm/taskbar.mjs` writes the grouped window ids onto the
 #: button, and a title is a string a program chooses — a gate matching on it asserts about the
 #: terminal's caption text rather than about which window the button raises.
 TASK_BTN_FOR = r"""((prog) => {
@@ -399,9 +524,9 @@ TASK_BTN_FOR = r"""((prog) => {
   return { error: 'no taskbar button carries any of ' + ids.join(',') }
 })"""
 
-#: A POINT ON THE DESKTOP'S OWN PAPER THAT NOTHING ELSE COVERS.
+#: A point on the desktop's own paper that nothing else covers.
 #:
-#: `elementFromPoint` AND NOT THE DESKTOP'S RECT. On a phone every normal window is maximized, so
+#: `elementFromPoint` and NOT the desktop's RECT. On a phone every normal window is maximized, so
 #: the desktop's rect is the whole viewport and a point inside it is usually inside something else.
 #: This walks candidate points and returns the first one where the topmost element really belongs
 #: to the desktop frame — which is the only honest way to aim at paper.
@@ -430,9 +555,9 @@ POPUP = """(() => {
            box: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] }
 })()"""
 
-#: TEXT THE WAY A SOFTWARE KEYBOARD SENDS IT, and this is the declared exception to "touch only".
+#: Text the way A software keyboard sends it, and this is the declared exception to "touch only".
 #:
-#: `beforeinput` AND NOT `Input.dispatchKeyEvent`. A physical key would exercise the `keydown`
+#: `beforeinput` and NOT `Input.dispatchKeyEvent`. A physical key would exercise the `keydown`
 #: listener that already worked before this milestone; the event an on-screen keyboard actually
 #: delivers is `beforeinput`, and for Return it carries `inputType: "insertLineBreak"` with NO
 #: `data` at all — which is the branch a handler reading `data` alone drops, and it is the one key
@@ -484,9 +609,9 @@ def media_of(page) -> dict:
 
 
 def phone_phase(page, out) -> None:
-    """THE PHONE. Every window maximized, one at a time, and the taskbar is the way between them.
+    """the phone. Every window maximized, one at a time, and the taskbar is the way between them.
 
-    THE ORDER IS FORCED AND IS NOT A CONVENIENCE. On a phone the terminal covers the desktop, so
+    The order is forced and is NOT A CONVENIENCE. On a phone the terminal covers the desktop, so
     the desktop's own gestures are unreachable until Show desktop minimizes it — and the double tap
     opens a `files` window that covers it again, so it comes last among them. Then the terminal is
     raised from the taskbar to be typed into. A gate that aimed at fixed coordinates would be
@@ -496,7 +621,7 @@ def phone_phase(page, out) -> None:
     r = out["readings"]
     c = out["clauses"]
 
-    # ---- 1. THE LAYOUT. Nothing off the screen, and what did not fit was mapped maximized.
+    # ---- 1. The layout. Nothing off the screen, and what did not fit was mapped maximized.
     frames = page.evaluate(FRAMES)
     r["frames"] = frames
     r["stats0"] = page.evaluate(STATS)
@@ -507,7 +632,7 @@ def phone_phase(page, out) -> None:
     normals = [f for f in frames if f["role"] == 0]
     c["the window that did not fit was mapped maximized"] = (
         len(normals) > 0 and all(f["state"] == 2 for f in normals))
-    # AND A MAXIMIZED WINDOW HAS NO GRIPS, which is Windows 7's own rule and the reason the finger
+    # AND A maximized window has no grips, which is Windows 7's own rule and the reason the finger
     # target is a TABLET clause and not a phone one: the resize gesture does not exist here.
     grips = page.evaluate(GRIPS)
     r["phoneGrips"] = grips
@@ -515,7 +640,7 @@ def phone_phase(page, out) -> None:
         isinstance(grips, dict) and not grips.get("error")
         and all(w * h == 0 for w, h in grips.values()))
 
-    # ---- 2. SHOW DESKTOP, which is how a phone reaches the desktop at all.
+    # ---- 2. Show desktop, which is how a phone reaches the desktop at all.
     show = page.evaluate(SHOW_DESKTOP)
     r["showDesktop"] = show
     if show.get("x") is None:
@@ -531,7 +656,7 @@ def phone_phase(page, out) -> None:
     paper = page.evaluate(DESK_PAPER)
     r["deskPaper"] = paper
 
-    # ---- 3. THE LONG PRESS. A right press, and the menu is the PROCESS's rows.
+    # ---- 3. The long press. A right press, and the menu is the PROCESS's rows.
     if paper.get("x") is not None:
         s0 = page.evaluate(STATS)
         hold(page, paper["x"], paper["y"])
@@ -543,7 +668,7 @@ def phone_phase(page, out) -> None:
             s1["touchMenus"] > s0["touchMenus"]
             and s1["rightPresses"] > s0["rightPresses"]
             and popup.get("present") is True)
-        # THE ROWS ARE THE PROCESS'S AND NOT THE PAGE'S, which is D39's own division and the thing a
+        # the rows are the process's and NOT the page's, which is D39's own division and the thing a
         # hard-coded menu would satisfy. `menus`/`menuRows` are the KERNEL's count of a `win_menu`
         # call, so a popup with no `win_menu` behind it fails here while still being present above.
         c["the menu is the process's own rows"] = (
@@ -554,7 +679,7 @@ def phone_phase(page, out) -> None:
         c["a long press raises the shell's context menu"] = False
         c["the menu is the process's own rows"] = False
 
-    # ---- 4. THE ONE-FINGER SCROLL, and the stray moves it must NOT leak.
+    # ---- 4. The one-finger scroll, and the stray moves it must NOT leak.
     if paper.get("x") is not None:
         s0 = page.evaluate(STATS)
         swipe(page, paper["x"], paper["y"], paper["x"], max(paper["y"] - 220, 30), steps=10)
@@ -563,7 +688,7 @@ def phone_phase(page, out) -> None:
         r["scroll"] = {"before": s0, "after": s1}
         c["a one-finger drag scrolls"] = (
             s1["touchWheels"] - s0["touchWheels"] >= 8 and s1["wheels"] - s0["wheels"] >= 8)
-        # A DRAG A PROGRAM NEVER SAW BEGIN IS THE DEFECT THE SUPPRESSION EXISTS FOR: the compat
+        # A DRAG A program never saw begin is the defect the suppression exists for: the compat
         # `mousedown` does not fire for a committed drag, so every `WPTR_MOVE` with a button held
         # would arrive with no DOWN in front of it. `touchSuppressed` says the suppression ran;
         # `pointers` says the records did not get out. Three is the ceiling rather than zero because
@@ -575,7 +700,7 @@ def phone_phase(page, out) -> None:
         c["a one-finger drag scrolls"] = False
         c["a scroll leaks no buttoned moves to the program"] = False
 
-    # ---- 5. THE LONG-PRESS DRAG. The rubber band, which the scroll took the press away from.
+    # ---- 5. The long-press drag. The rubber band, which the scroll took the press away from.
     rects = page.evaluate("""(() => {
       const i = globalThis.INDEX
       const out = {}
@@ -597,7 +722,7 @@ def phone_phase(page, out) -> None:
         s1 = page.evaluate(STATS)
         sel = page.evaluate("globalThis.INDEX.deskSelected()") or []
         r["band"] = {"from": [x0, y0], "to": [x1, y1], "before": s0, "after": s1, "selected": sel}
-        # TWO OR MORE, BY NAME. One is satisfiable by a tap that happened to land on a row; a band
+        # two or more, by NAME. One is satisfiable by a tap that happened to land on a row; a band
         # is the only gesture that takes several, and the names come out of the PROCESS's own
         # selection rather than off the pixels.
         c["a long press then a drag rubber-bands a selection"] = (
@@ -605,7 +730,7 @@ def phone_phase(page, out) -> None:
     else:
         c["a long press then a drag rubber-bands a selection"] = False
 
-    # ---- 6. THE DOUBLE TAP. It must still open a row, and the click count is the BROWSER's — a
+    # ---- 6. The double tap. It must still open a row, and the click count is the BROWSER's — a
     #         press synthesised by `#wireTouch` carries `detail: 1` and could not satisfy this.
     at = (page.evaluate("globalThis.INDEX.deskAimAt('Home')") or {}).get("at") or {}
     if at.get("x") is not None:
@@ -620,7 +745,7 @@ def phone_phase(page, out) -> None:
     else:
         c["a double tap still opens a window"] = False
 
-    # ---- THE TAP'S MISSING UP. A tap's compatibility `mousedown` arrives AFTER its `pointerup`,
+    # ---- The tap's missing up. A tap's compatibility `mousedown` arrives AFTER its `pointerup`,
     # so the UP this host sends from `pointerup` precedes the DOWN and nothing follows it — the
     # kernel is left holding `{down: true}` for ever and `beginDrag`'s "a drag needs a live press"
     # gate passes with nothing on the screen (378). `tapPairs` counts the UPs sent as the DOWN's
@@ -630,7 +755,7 @@ def phone_phase(page, out) -> None:
     r["tapPairs"] = s_tap["tapPairs"]
     c["a tap on a surface sends its own UP"] = s_tap["tapPairs"] > 0
 
-    # ---- 7. THE KEYBOARD. Raise the terminal FROM THE TASKBAR, tap it, and type.
+    # ---- 7. The keyboard. Raise the terminal from the taskbar, tap it, and type.
     btn = page.evaluate(f"({TASK_BTN_FOR})('term.mjs')")
     r["termButton"] = btn
     if btn.get("x") is None:
@@ -662,7 +787,7 @@ def phone_phase(page, out) -> None:
             break
     r["screenGained"] = gained[-200:]
     r["statsAfterType"] = page.evaluate(STATS)
-    # THE ECHO AND THE OUTPUT ARE TWO OCCURRENCES, which is what separates "the bytes reached the
+    # the echo and the output are two occurrences, which is what separates "the bytes reached the
     # pty" from "the shell ran the command". `echo m35` is chosen for exactly that: the line
     # discipline echoes `echo m35` and the program prints `m35`, so a count of 1 means the command
     # was typed and never ran.
@@ -671,10 +796,10 @@ def phone_phase(page, out) -> None:
 
 
 def tablet_phase(page, out) -> None:
-    """THE TABLET. A coarse pointer and a work area wide enough to FLOAT windows, which is the only
+    """the tablet. A coarse pointer and a work area wide enough to FLOAT windows, which is the only
     device where a resize grip and a caption drag exist at all.
 
-    IT IS NOT AN EXTRA FOR COMPLETENESS. `src/wm/aero.mjs`'s coarse-pointer grip rule is written for
+    It is NOT an extra for completeness. `src/wm/aero.mjs`'s coarse-pointer grip rule is written for
     exactly this device and a phone can never exercise it — `.is-maximized .window-grip` is
     `display: none`, so the clause would be scoring a hidden element. Two viewports is what makes
     both halves of that CSS reachable.
@@ -684,7 +809,7 @@ def tablet_phase(page, out) -> None:
     frames = page.evaluate(FRAMES)
     r["tabletFrames"] = frames
     normals = [f for f in frames if f["role"] == 0]
-    # THE PREMISE OF THIS PHASE, ASSERTED RATHER THAN ASSUMED. If the terminal is maximized here
+    # the premise of this phase, asserted rather than assumed. If the terminal is maximized here
     # too then the fit test is wrong about this width and every clause below is about a docked
     # window — which is the stale-rig failure, so it is a clause and not a comment.
     c["a tablet floats its windows"] = len(normals) > 0 and all(f["state"] != 2 for f in normals)
@@ -696,34 +821,11 @@ def tablet_phase(page, out) -> None:
     ok = isinstance(grips, dict) and not grips.get("error")
     c["a corner grip is a finger-sized target"] = (
         ok and all(g in grips and min(grips[g]) >= floor for g in ("nw", "ne", "sw", "se")))
-    # THE EDGES GET HALF THE CORNER'S FIGURE, which still clears WCAG 2.5.8 (Minimum)'s 24 CSS px.
+    # the edges get half the corner's FIGURE, which still clears WCAG 2.5.8 (Minimum)'s 24 CSS px.
     # A full-size edge would eat 88 px of a narrow window's client area (src/wm/aero.mjs).
     c["an edge grip clears the WCAG minimum"] = (
         ok and min(grips.get("n", [0, 0])[1], grips.get("s", [0, 0])[1],
                    grips.get("w", [0, 0])[0], grips.get("e", [0, 0])[0]) >= 24)
-
-    # ---- WHAT A GROWN GRIP SITS ON TOP OF. Asked BEFORE the drag, because the drag's own clause
-    # cannot answer it: an n-edge resize moves a window's `y` exactly as a drag does, so a clause
-    # reading `box[1]` scores a resize as a successful drag — which is what it did (376).
-    pts = page.evaluate(CHROME_POINTS)
-    r["chromePoints"] = pts
-    if pts.get("error") or "close" not in pts or "bar" not in pts:
-        c["a grown grip does not cover the close box"] = False
-        c["a grown grip leaves the caption draggable"] = False
-    else:
-        hit_close = page.evaluate(f"({HIT_AT})({pts['close'][0]}, {pts['close'][1]})")
-        hit_bar = page.evaluate(f"({HIT_AT})({pts['bar'][0]}, {pts['bar'][1]})")
-        r["hitClose"] = hit_close
-        r["hitBar"] = hit_bar
-        # THE CLOSE BOX MUST BE REACHABLE BY THE POINT AT ITS OWN CENTRE. A grip there means a
-        # press on Close resizes the window instead of closing it — for a mouse too, since
-        # `(pointer: coarse)` is a property of the device and not of the gesture.
-        c["a grown grip does not cover the close box"] = (
-            hit_close.get("grip") is None and hit_close.get("inButtons") is True)
-        # AND THE CAPTION MUST STILL BE GRABBABLE WHERE A HAND AIMS. `grip-n` grown inward left
-        # 5 px of a 29 px caption, which is below any target floor this file cites.
-        c["a grown grip leaves the caption draggable"] = (
-            hit_bar.get("grip") is None and hit_bar.get("inBar") is True)
 
     aim = page.evaluate(TITLE_AIM)
     r["captionAim"] = aim
@@ -732,7 +834,16 @@ def tablet_phase(page, out) -> None:
         c["a caption drag moves the window without resizing it"] = False
         return
     before = page.evaluate(FRAMES)
-    swipe(page, aim["x"], aim["y"], aim["x"] + 20, aim["y"] + 150, steps=10)
+    # Left and down, and the direction is load-bearing. The shell stages this window at x=461 on
+    # a 1024 px work area, so 77 px of it -- the close box included -- is off the viewport before
+    # anything is driven. That is measurably not this milestone's doing: `fillAsks` is 0 at this
+    # size, so the phone rule never ran, and the same box appears with `mobile=False`. `clampBox`
+    # permits it by design -- both of its bounds are on the left edge, so a window may hang off the
+    # right while `MIN_VISIBLE` px of title bar stay grabbable. The grip clauses below hit-test the
+    # close box and a point outside the viewport has no element under it, so the drag that proves a
+    # finger can move a window is also what brings the window into a state they can be scored in.
+    # (382)
+    swipe(page, aim["x"], aim["y"], aim["x"] - 150, aim["y"] + 150, steps=10)
     m26.settle(page, 500)
     after = page.evaluate(FRAMES)
     moved = 0
@@ -745,25 +856,83 @@ def tablet_phase(page, out) -> None:
     r["captionDrag"] = {"before": before, "after": after}
     r["captionMovedPx"] = moved
     r["captionResizedPx"] = resized
-    # 100 OF 150 px AND NOT "MOVED AT ALL". The cancelled world moved it 2 px, measured, so a
+    # 100 OF 150 px and NOT "moved at all". The cancelled world moved it 2 px, measured, so a
     # `> 0` clause is green in the world this milestone exists to rule out (constraint 365).
     c["a finger drags a window by its caption"] = moved >= 100
-    # AND THE SIZE IS WHAT SEPARATES A DRAG FROM A RESIZE, which is the half this clause lacked.
+    # and the size is what separates A drag from A RESIZE, which is the half this clause lacked.
     # A drag preserves `w` and `h`; an n-edge resize dragged 150 px down shrinks `h` by 150 and
     # moves `y` by 150, so the clause above alone was satisfied by the defect it should have
     # caught (376, and 375 for the general shape).
     c["a caption drag moves the window without resizing it"] = moved >= 100 and resized <= 2
+    movedX = 0
+    for b, a in zip(before, after):
+        if b["role"] == 0:
+            movedX = max(movedX, abs(a["box"][0] - b["box"][0]))
+    r["captionMovedXPx"] = movedX
+    # Both axes, because a drag that only moved vertically would satisfy the clause above and
+    # leave the window exactly as far off the right edge as it started -- which is the state the
+    # clauses after this one cannot be scored in.
+    c["a caption drag moves the window on both axes"] = movedX >= 100 and moved >= 100
+
+    # ---- What a grown grip sits on top of. Asked BEFORE the drag, because the drag's own clause
+    # cannot answer it: an n-edge resize moves a window's `y` exactly as a drag does, so a clause
+    # reading `box[1]` scores a resize as a successful drag — which is what it did (376).
+    pts = page.evaluate(CHROME_POINTS)
+    r["chromePoints"] = pts
+    if pts.get("error"):
+        # The finger drag above was ALSO what brought the close box on screen, and in a world where
+        # the browser claims that drag it does not. So reposition with a MOUSE and ask again -- see
+        # `mouse_drag`'s docstring for why that is setup and not a gesture under test. Recorded, so
+        # a reader can see which runs needed it; the refusal below still stands if it does not help.
+        aim2 = page.evaluate(DRAG_HANDLE)
+        r["repositionAim"] = aim2
+        if aim2.get("x") is not None:
+            mouse_drag(page, aim2["x"], aim2["y"], max(20, aim2["x"] - 300), aim2["y"] + 40)
+            m26.settle(page, 300)
+            pts = page.evaluate(CHROME_POINTS)
+            r["chromePoints"] = pts
+            r["repositionedByMouse"] = True
+    if pts.get("error"):
+        # the measurement does NOT exist, so the clause is not scored and the run REFUSES. A point
+        # outside the viewport cannot be hit-tested at all, so a red here would be a claim about
+        # grips drawn from an absence of pixels — which is the stale-rig failure this file refuses
+        # everywhere else. If every staged window hangs off this viewport, that is a finding about
+        # placement and it needs its own clause, not this one going red.
+        raise SystemExit(
+            "bench/m35-touch/probe.py is stale as a rig: " + pts["error"] + "\n"
+            f"  candidates {pts.get('candidates')}  boxes {pts.get('boxes')}  "
+            f"viewport {pts.get('viewport')}\n"
+            "The grip clauses hit-test the close box, so they need one window with it on screen.")
+    if "close" not in pts or "bar" not in pts:
+        c["a grown grip does not cover the close box"] = False
+        c["a grown grip leaves the caption draggable"] = False
+    else:
+        hit_close = page.evaluate(f"({HIT_AT})({pts['close'][0]}, {pts['close'][1]})")
+        hit_bar = page.evaluate(f"({HIT_AT})({pts['bar'][0]}, {pts['bar'][1]})")
+        r["hitClose"] = hit_close
+        r["hitBar"] = hit_bar
+        # The close box must be reachable by the point at its own centre. A grip there means a
+        # press on Close resizes the window instead of closing it — for a mouse too, since
+        # `(pointer: coarse)` is a property of the device and not of the gesture.
+        c["a grown grip does not cover the close box"] = (
+            hit_close.get("grip") is None and hit_close.get("inButtons") is True)
+        # And the caption must still be grabbable where a hand aims. `grip-n` grown inward left
+        # 5 px of a 29 px caption, which is below any target floor this file cites.
+        c["a grown grip leaves the caption draggable"] = (
+            hit_bar.get("grip") is None and hit_bar.get("inBar") is True)
+
 
     probe = page.evaluate(SHELL_STATS)
     if probe.get("error"):
         raise SystemExit(
-            "bench/m35-touch/probe.py is STALE AS A RIG: " + probe["error"] + "\n"
+            "bench/m35-touch/probe.py is stale as a rig: " + probe["error"] + "\n"
             "The caption and jump-list clauses read the Taskbar's own counters, so they cannot be "
             "scored without one. Point the probe at a page that stages a shell rather than "
             "dropping the clauses.")
 
-    # ---- THE CAPTION'S OWN MENU. A hold on the title bar, which `#wireTouch` cannot reach: it is
-    # wired on the window BODY and the caption is its SIBLING, so without the `wireLongPress(win.barEl, ...)` call in `WinHost.#create` this
+    # ---- The caption's own menu. A hold on the title bar, which `#wireTouch` cannot reach: it is
+    # wired on the window BODY and the caption is its SIBLING, so without the
+    # `wireLongPress(win.barEl, ...)` call in `WinHost.#create` this
     # is the one gesture in this shell no finger can make (constraint 373).
     aim = page.evaluate(TITLE_AIM)
     r["captionAimAfterDrag"] = aim
@@ -783,11 +952,11 @@ def tablet_phase(page, out) -> None:
             s1["touchCaptionMenus"] > s0["touchCaptionMenus"]
             and sh1["windowMenus"] > sh0["windowMenus"]
             and popup.get("present") is True)
-        # TWO COUNTERS AND NOT ONE, because they are two menus. `touchMenus` is a hold inside a
+        # two counters and NOT one, because they are two menus. `touchMenus` is a hold inside a
         # window BODY and ends in a process's `win_menu` rows; this ends in `Win.onMenu` and the
         # shell draws it. A single counter would let either gesture satisfy a clause about the
         # other, which is the drift the split exists to stop.
-        # THE POSITIVE HALF IS PART OF THE CLAIM. Two equalities alone are green in a world where
+        # the positive half is part of the claim. Two equalities alone are green in a world where
         # the hold did nothing at all, which is `no-chrome-hold`'s world — the same vacuous-truth
         # trap `bench/m35-touch/probe.mjs`'s `every` clause fell into.
         c["the caption's menu is the SHELL's and not a process's"] = (
@@ -796,7 +965,7 @@ def tablet_phase(page, out) -> None:
         page.press("Escape")
         m26.settle(page, 400)
 
-    # ---- THE JUMP LIST. The Superbar's own right-press gesture, on a page-side button that is not
+    # ---- The jump list. The Superbar's own right-press gesture, on a page-side button that is not
     # a window at all — so it needs its own wiring for the caption's reason.
     btn = page.evaluate(f"({TASK_BTN_FOR})('term.mjs')")
     r["jumpButton"] = btn
@@ -813,7 +982,7 @@ def tablet_phase(page, out) -> None:
             sh1["touchJumpOpens"] > sh0["touchJumpOpens"]
             and sh1["jumpOpens"] > sh0["jumpOpens"]
             and popup.get("present") is True)
-        # AND IT MUST NOT ALSO ACTIVATE THE BUTTON. A taskbar button is a real `<button>` whose
+        # and it MUST NOT ALSO activate the button. A taskbar button is a real `<button>` whose
         # `click` handler minimizes or raises the window, and `.taskbar-band` is `touch-action:
         # pan-x` — which does NOT suppress the compatibility mouse events a stationary hold
         # produces. So the question "does a hold open the list AND toggle the window" is a
@@ -846,7 +1015,7 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
                     return out
                 media = media_of(page)
                 out["readings"].setdefault("media", {})[label] = media
-                # THE RIG ITSELF IS GATED, which is the harness-honesty rule: fail when not reading
+                # the rig itself is gated, which is the harness-honesty rule: fail when not reading
                 # what it was pointed at, rather than reporting clean. A run whose primary pointer
                 # is not coarse, or whose viewport is not the width this phase is about, is a run
                 # about a different device — and every clause below would still score.
@@ -855,7 +1024,26 @@ def run(headed: bool, names: tuple[str, ...]) -> dict:
                         f"the {label} rig is not the device it claims: expected a coarse primary "
                         f"pointer at {w} CSS px and got {media!r}")
                     return out
-                phase_fn(page, out)
+                # A DEAD CHANNEL MUST NAME WHAT IT HAD REACHED. `cdp.CDPError` unwinds out of
+                # whichever `Input.dispatchTouchEvent` was in flight and the readings die with the
+                # frame, so a `lost the channel to Chrome: timed out` says only that -- no phase,
+                # no last gesture, and nothing to tell contention from a page that stopped
+                # answering. Measured: two controls failed this way three times each with no state
+                # in the traceback at all, which cost a diagnosis. The clauses scored so far ARE
+                # the breadcrumb, so they are printed and the error re-raised unchanged.
+                try:
+                    phase_fn(page, out)
+                except cdp.CDPError as exc:
+                    print(f"\nthe channel died during the {label} phase: {exc}")
+                    print(f"  clauses scored before it: {len(out['clauses'])}")
+                    for n, ok in out["clauses"].items():
+                        print(f"    {'ok  ' if ok else 'FAIL'}  {n}")
+                    keys = sorted(out["readings"])
+                    print(f"  readings held: {', '.join(keys)}")
+                    for k in ("jumpButton", "captionAimAfterDrag", "captionHold", "chromePoints"):
+                        if k in out["readings"]:
+                            print(f"    {k} = {out['readings'][k]!r}"[:400])
+                    raise
             out["readings"]["errors"] = page.evaluate("globalThis.INDEX.errors")
             out["clauses"]["the page reported no errors"] = not out["readings"]["errors"]
     finally:
@@ -914,10 +1102,10 @@ def main(argv=None) -> int:
         print(f"\ncontrol {name}: {spec['why']}")
         print(f"  declared {len(want)}, moved {len(red)}")
         if missing:
-            print(f"  DID NOT MOVE: {'; '.join(missing)}")
+            print(f"  did NOT move: {'; '.join(missing)}")
             bad += 1
         if extra:
-            print(f"  ALSO MOVED: {'; '.join(extra)}")
+            print(f"  ALSO moved: {'; '.join(extra)}")
             bad += 1
         if not missing and not extra:
             print("  moved exactly its declared subset")

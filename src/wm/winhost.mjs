@@ -15,7 +15,7 @@ import {
 // again: a Ctrl-C is 0x03 whatever is inside the window (constraint 161's file is where it lives).
 import { Terminal, bytesForKey } from "./terminal.mjs";
 import { Surface, surfaceControlsInForce } from "./surface.mjs";
-// THE TOUCHSCREEN'S TRANSLATION, as a decision this file executes and does not make. `TouchTrack`
+// the touchscreen's TRANSLATION, as a decision this file executes and does not make. `TouchTrack`
 // is a reducer over samples and reads no clock and no DOM, which is what lets
 // `bench/m35-touch/probe.mjs` score every branch of it under plain node.
 import {
@@ -222,7 +222,7 @@ export class WinHost {
       resurfaces: 0, geomFrames: 0, contextmenus: 0,
       // Wheel records routed into a window's queue.
       wheels: 0,
-      /* WHAT A FINGER DID, counted apart from what a mouse did, and the division is honesty rather
+      /* WHAT A finger did, counted apart from what a mouse did, and the division is honesty rather
        * than curiosity. `#wireTouch` reaches a program by DISPATCHING a real mouse event, so the
        * record it produces is indistinguishable downstream — which is the design — and that makes
        * these four the only place a run can tell the two inputs apart. A clause asserting "a mouse
@@ -233,17 +233,17 @@ export class WinHost {
        * `pointers`, and `touchSuppressed` is a count of records that NEVER reached a program —
        * which is the one that is not a subset of anything. */
       touchWheels: 0, touchPresses: 0, touchMenus: 0, touchSuppressed: 0,
-      /* HOLDS ON A CAPTION, COUNTED APART FROM `touchMenus`. Two different menus and two different
+      /* Holds on A CAPTION, counted apart from `touchMenus`. Two different menus and two different
        * wirings: `touchMenus` is a hold inside a window BODY, which ends in a process's
        * `win_menu` rows, and this is a hold on the title bar, which ends in `Win.onMenu` and the
        * shell's own window menu. One counter could not tell a run which gesture it had made
        * (constraint 373). */
       touchCaptionMenus: 0,
-      /* WINDOWS MAPPED MAXIMIZED BECAUSE THEY DID NOT FIT, which is a count of ASKS and not of
+      /* Windows mapped maximized because they did NOT fit, which is a count of ASKS and not of
        * answers: the kernel decides, so a run where this is 1 and the window is still floating is a
        * run where the ask was refused — two readings and not one. */
       fillAsks: 0,
-      /* KEYS AND TEXT THROUGH THE ON-SCREEN KEYBOARD'S HELPER, counted apart for the reason the
+      /* Keys and text through the on-Screen keyboard's HELPER, counted apart for the reason the
        * touch counters are: `#keys` cannot tell them from a physical key, which is the design, so
        * these are the only place a run can. `softKeys` is a KEY (Enter, an arrow, a chord) and
        * `softText` is a CHARACTER that arrived with no key behind it — a composition, an
@@ -567,7 +567,7 @@ export class WinHost {
     const term = new Terminal({
       into: win.bodyEl,
       onKeys: (bytes, event) => this.#keys(id, bytes, event),
-      /* WHERE A PRESS ON THE SCREEN PUTS THE KEYBOARD. The widget focuses its own `pre` by
+      /* WHERE A press on the screen puts the keyboard. The widget focuses its own `pre` by
        * default and must keep doing so for a mouse; on a touchscreen the `pre` is not an editing
        * host and the helper takes it instead. `#focusKeyboard` is the one place that is decided,
        * and it is asked here rather than answered here — `this.get(id)` and not `entry`, which is
@@ -597,13 +597,13 @@ export class WinHost {
       // The animation frame a gesture's geometry report is waiting on, or 0. Per entry and
       // not per host, because two windows can be resized by two pointers.
       geomRaf: 0,
-      /* WHETHER A POINTER IS CURRENTLY DOWN ON THIS WINDOW'S SURFACE. FALSE FROM BIRTH, so the
+      /* WHETHER A pointer is currently down on this window's SURFACE. False from birth, so the
        * `mousedown` handler has no `undefined` to tell from a value. It is what separates a real
        * mouse press from the compatibility press a tap delivers AFTER its `pointerup` (378). */
       pointerLive: false,
     };
     this.frames.set(id, entry);
-    /* THE ON-SCREEN KEYBOARD'S HELPER, BEFORE ANYTHING FOCUSES ANYTHING. `term.focus()` runs at the
+    /* The on-Screen keyboard's HELPER, before anything focuses anything. `term.focus()` runs at the
      * end of this method and `#focusKeyboard` reads `entry.softKeys`, so a helper created after it
      * would be a helper the first focus could not reach — and the first focus is the one a reader
      * who taps the terminal and types gets. */
@@ -622,27 +622,27 @@ export class WinHost {
     // records only what the page actually did with it.
     this.#report(entry);
     /**
-     * A WINDOW THAT DOES NOT FIT THE SCREEN IS MAPPED MAXIMIZED, which is what a phone shell does.
+     * A window that does NOT fit the screen is mapped maximized, which is what a phone shell does.
      *
-     * IT ASKS AND DOES NOT DO IT. `askState` posts `win-show-ask` and the kernel answers with
+     * It asks and does NOT do it. `askState` posts `win-show-ask` and the kernel answers with
      * `win-show`, which `Win.setState` renders — the same route the caption buttons and the snap
      * gesture take. A page that set `WST_MAX` itself would be a second authority on the show state,
      * which is constraint 226's own rule and the reason `onState` exists at all. So this is a
-     * SHELL POLICY expressed as an ask, and the kernel remains the only side that decides.
+     * Shell policy expressed as an ask, and the kernel remains the only side that decides.
      *
-     * THE TEST IS ABOUT THE SCREEN AND NOT ABOUT THIS WINDOW — `src/wm/touch.mjs`'s
+     * The test is about the screen and NOT about this window — `src/wm/touch.mjs`'s
      * `screenMustFill`, and the argument for that shape, plus the regression that earned it, is
      * there. A per-window test was written first and took M16's whole subject out: one of the four
      * sizes it drives is bigger than its 1280x820 desktop, so that window was mapped maximized, its
      * grips went to `display: none`, and all four driven resizes came back identical (372).
      *
-     * NORMAL WINDOWS ONLY, AND THE ROLE IS THE REASON RATHER THAN THE SIZE. A `WROLE_DESKTOP`
+     * Normal windows only, and the role is the reason rather than the size. A `WROLE_DESKTOP`
      * window already fills the work area by `boxForState`, and a `WROLE_DOCK` one is never seen —
      * asking either to maximize would be asking for the state it is already in. The role here is
      * `WROLE_NORMAL` because `#role` has not run yet; a window the kernel is about to re-role gets
      * the ask and then its role, and `boxForState` makes the second one win.
      *
-     * AND IT IS NOT GATED ON A TOUCHSCREEN. A narrow BROWSER WINDOW on a desktop gets this layout
+     * And it is NOT gated on A TOUCHSCREEN. A narrow browser window on a desktop gets this layout
      * and keeps its mouse, which is correct: the defect is the geometry, and the geometry does not
      * know what is pointing at it.
      */
@@ -675,12 +675,12 @@ export class WinHost {
       e.preventDefault();
       this.#wheel(entry, e);
     }, { passive: false });
-    // AND THE FINGER'S HALF OF THE SAME GESTURE, ON THE SAME ELEMENT AND FOR THE SAME REASON.
+    // and the finger's half of the same gesture, on the same element and for the same reason.
     this.#wireTouch(entry, win);
-    /* THE CAPTION IS A SEPARATE WIRING BECAUSE IT IS A SEPARATE ELEMENT. `#wireTouch` is on
+    /* The caption is A separate wiring because it is A separate element. `#wireTouch` is on
      * `win.bodyEl` and the caption is its SIBLING, so a hold on the title bar reached nothing and
      * the window menu was the one gesture in this shell no finger could make (constraint 373).
-     * `wireLongPress` dispatches a right press ON THE BAR, so `src/wm/window.mjs`'s own
+     * `wireLongPress` dispatches a right press on the bar, so `src/wm/window.mjs`'s own
      * `button === 2` branch is what runs and the menu has one definition. */
     wireLongPress(win.barEl, () => {
       this.stats.touchCaptionMenus = (this.stats.touchCaptionMenus | 0) + 1;
@@ -697,9 +697,9 @@ export class WinHost {
   }
 
   /**
-   * THE ON-SCREEN KEYBOARD'S ONLY ROUTE IN, and the reason it has to exist at all.
+   * The on-Screen keyboard's only route in, and the reason it has to exist at all.
    *
-   * MEASURED, AND IT IS A TOTAL ABSENCE RATHER THAN A ROUGH EDGE (constraint 370). At 390x844 the
+   * MEASURED, and it is A total absence rather than A rough edge (constraint 370). At 390x844 the
    * live desktop contains ZERO `input` and ZERO `textarea` elements and nothing with
    * `contenteditable`; `document.activeElement` is `PRE.terminal`, which is `tabIndex = 0` and
    * `role = "textbox"` and is NOT editable. No mobile browser raises a keyboard for a focused
@@ -707,35 +707,37 @@ export class WinHost {
    * terminal, the shell, and every program that reads a key were unreachable by hand. Not slow, not
    * awkward: unreachable.
    *
-   * SO THERE IS ONE REAL EDITING HOST PER WINDOW, AND IT IS NEVER READ AS TEXT. The textarea is
+   * So there is one real editing host per window, and it is never read as text. The textarea is
    * focus, nothing else. Its `value` is cleared on every event, so it holds no state and there is
    * no cursor in it for a reader to lose; every byte leaves through `#keys`, which is the same
    * function the physical keyboard's `keydown` already calls. This is xterm.js's helper textarea
    * and VS Code's hidden input, and it is the only arrangement a browser offers.
    *
-   * TWO LISTENERS AND THEY ARE NOT REDUNDANT. `keydown` carries Enter, Backspace, Tab, the arrows
+   * Two listeners and they are NOT redundant. `keydown` carries Enter, Backspace, Tab, the arrows
    * and every chord — `bytesForKey` and `keysymForKey` already decide all of that, and this adds
    * nothing to their vocabulary. But a software keyboard commonly reports `key: "Unidentified"` or
-   * fires no `keydown` at all for an ordinary character, because the text arrives from a composition
-   * or an autocorrect rather than from a key: the character is in `beforeinput`'s `data` and nowhere
+   * fires no `keydown` at all for an ordinary character, because the text arrives from a
+   * composition
+   * or an autocorrect rather than from a key: the character is in `beforeinput`'s `data` and
+   * nowhere
    * else. So `keydown` is the KEYS and `beforeinput` is the TEXT, and a run can tell which arrived
    * because they are counted apart.
    *
-   * WHY NOT ON THE DESKTOP, ONE PER HOST. Because then "which window do these bytes belong to" is a
+   * Why NOT on the desktop, one per host. Because then "which window do these bytes belong to" is a
    * question this file would have to answer, with its own notion of a focused window beside the
    * DOM's. One helper per window makes the DOM the answer, as it already is for the `pre` and the
    * canvas: the frame's `:focus-within` still lights the caption, and `#focus` still posts
    * `WEV_FOCUS` for the right window.
    *
-   * IT IS NOT GATED ON `isCoarsePrimary`, AND THE GATE WOULD BE A DEFECT. A reader plugs in a
+   * It is NOT gated on `isCoarsePrimary`, and the gate would be A DEFECT. A reader plugs in a
    * keyboard, rotates a tablet, or opens the desktop in a narrow browser window on a machine with
    * both — and `matchMedia` answers at construction time, which is the one moment that tells you
    * nothing about the rest of the session. The element costs one 1x1 node per window, the physical
-   * keyboard's own `keydown` listeners are untouched, and `WHO IS FOCUSED` below is what keeps the
+   * keyboard's own `keydown` listeners are untouched, and `who is focused` below is what keeps the
    * two from both firing.
    */
   /**
-   * WHERE THE KEYBOARD GOES WHEN A WINDOW IS TOUCHED, and it is ONE decision in one place.
+   * Where the keyboard goes when A window is touched, and it is ONE decision in one place.
    *
    * `natural` is the element that would have taken focus — the surface canvas, or the terminal's
    * `pre`. On a device whose PRIMARY pointer is coarse the helper takes it instead, because neither
@@ -743,12 +745,12 @@ export class WinHost {
    * other device `natural` keeps it, so a mouse-and-keyboard reader's focus path is byte for byte
    * what it was.
    *
-   * ASKED PER FOCUS AND NOT ONCE AT CONSTRUCTION, which is the whole reason this is a method. A
+   * Asked per focus and NOT once at construction, which is the whole reason this is a method. A
    * reader rotates a tablet, docks a keyboard, or drags a desktop browser window narrow; a decision
    * cached at `#create` would describe the device as it was when the window opened. `matchMedia` is
    * live and costs a hash lookup.
    *
-   * EXACTLY ONE ELEMENT PER WINDOW IS EVER FOCUSED, which is what keeps `#focus` honest: if both
+   * Exactly one element per window is ever focused, which is what keeps `#focus` honest: if both
    * the `pre` and the helper could hold focus, moving between them would post a blur and a focus
    * for a window that never stopped being focused, and a program that dims a caret on blur would
    * flicker on every tap.
@@ -768,14 +770,14 @@ export class WinHost {
     const doc = win.bodyEl.ownerDocument;
     const el = doc.createElement("textarea");
     el.className = "soft-keys";
-    /* NOT `hidden`, NOT `display: none`, NOT `visibility: hidden` AND NOT NEGATIVE-OFFSCREEN. Every
+    /* NOT `hidden`, NOT `display: none`, NOT `visibility: hidden` and NOT negative-OFFSCREEN. Every
      * one of those makes the element unfocusable or makes the browser decline to raise the keyboard
      * for it, and the last one makes the page scroll to an element 9999 px away on focus. A 1x1
      * transparent box inside the client area is the one arrangement that is both focusable and
      * invisible. The geometry is INLINE rather than in `src/wm/aero.mjs` for the reason the resize
      * grips are: a host that does not install the skin still has to be typeable. */
     el.setAttribute("aria-hidden", "true");
-    /* AND OUT OF THE TAB ORDER, WHICH `aria-hidden` ALONE DOES NOT DO. A `textarea` is focusable by
+    /* And out of the tab order, WHICH `aria-hidden` alone does NOT do. A `textarea` is focusable by
      * default, so without this there is one invisible, aria-hidden stop per window in the
      * sequential order: `Tab` from a taskbar button lands on an element a screen reader announces
      * nothing for, and the reader has no way to see where focus went. `-1` keeps `.focus()` working
@@ -799,22 +801,22 @@ export class WinHost {
       if (e.isTrusted) this.retired.trusted += 1; else this.retired.synthetic += 1;
       this.stats.softKeys = (this.stats.softKeys | 0) + 1;
       this.#keys(entry.id, bytes, e, sym);
-      // THE FIELD NEVER HOLDS ANYTHING. A `keydown` the browser went on to insert would leave a
+      // the field never holds anything. A `keydown` the browser went on to insert would leave a
       // character behind for the next `beforeinput` to send a second time.
       el.value = "";
     });
 
-    /* THE TEXT A SOFTWARE KEYBOARD ACTUALLY DELIVERS. `beforeinput` and not `input`, because only
+    /* The text A software keyboard actually delivers. `beforeinput` and not `input`, because only
      * the former is cancelable — an uncancelled insertion puts the character into the textarea and
      * the next event sends the whole accumulated value.
      *
-     * `insertLineBreak` AND `insertParagraph` ARE ENTER, which is the one `inputType` that is not
+     * `insertLineBreak` AND `insertParagraph` are enter, which is the one `inputType` that is not
      * just its `data`: a software Return sends no `data` at all, so a handler reading `data` alone
-     * drops the one key that submits a command line. The byte is LINE FEED and
+     * drops the one key that submits a command line. The byte is line feed and
      * `src/wm/terminal.mjs`'s `bytesForKey` is why — `src/kernel/pty.mjs` commits on 10 and
      * implements no `ICRNL` — so this asks that function rather than spelling 10.
      *
-     * `deleteContentBackward` IS BACKSPACE, for the same reason and with the same owner. */
+     * `deleteContentBackward` is backspace, for the same reason and with the same owner. */
     el.addEventListener("beforeinput", (e) => {
       const type = String(e.inputType || "");
       let bytes = null;
@@ -823,15 +825,15 @@ export class WinHost {
       } else if (type === "deleteContentBackward") {
         bytes = bytesForKey({ key: "Backspace" });
       } else if (typeof e.data === "string" && e.data.length) {
-        /* A WHOLE STRING AND NOT A CHARACTER. An autocorrect or a swipe keyboard inserts a word in
-         * one event, and `packKeyBytes` is bounded — so this goes through `#keys` ONE CODE POINT AT
+        /* A whole string and NOT A CHARACTER. An autocorrect or a swipe keyboard inserts a word in
+         * one event, and `packKeyBytes` is bounded — so this goes through `#keys` one code point at
          * A TIME, which is what the kernel's record is shaped for. Code points and not UTF-16 code
          * units: a `for..of` over a string iterates code points, so an emoji arrives as one key
          * rather than as two halves of a surrogate pair. */
         e.preventDefault();
         el.value = "";
         for (const ch of e.data) {
-          /* ENCODED HERE AND NOT THROUGH `bytesForKey`, WHICH WOULD DROP IT. That function ends in
+          /* Encoded here and NOT through `bytesForKey`, which would drop it. That function ends in
            * `if (key.length === 1) return encode(key); return null`, and `length` is UTF-16 code
            * UNITS — so every non-BMP code point is two units, answered null, and was silently
            * skipped without even bumping `softText`. The comment above promised the opposite. A
@@ -852,11 +854,11 @@ export class WinHost {
       this.#keys(entry.id, bytes, e, 0);
     });
 
-    /* WHO IS FOCUSED, AND THE PAIR IS THE SAME PAIR THE `pre` AND THE CANVAS ALREADY POST. Without
+    /* Who is focused, and the pair is the same pair the `pre` and the canvas already post. Without
      * these a window whose keyboard is the helper never reports a focus change, and a program that
      * dimmed a caret on blur never recovers — which is `#wirePointer`'s own note, one element over.
      *
-     * `silentFocus` IS HONOURED BY `#focus` and is not re-tested here: `#surface` sets it while it
+     * `silentFocus` is honoured by `#focus` and is not re-tested here: `#surface` sets it while it
      * moves the keyboard back to a canvas it has just replaced, and a focus this host caused itself
      * is not an event whichever element receives it. */
     el.addEventListener("focus", () => this.#focus(entry.id, 1));
@@ -865,17 +867,17 @@ export class WinHost {
   }
 
   /**
-   * THE FINGER'S HALF OF THE CLIENT AREA. Three listeners, and every one of them ends in a route
+   * The finger's half of the client area. Three listeners, and every one of them ends in a route
    * this file already had: `#wheel` for a scroll, and a synthesised mouse event for a press.
    *
-   * WHY THE CLIENT AREA AND NOTHING ELSE. The caption, the four strips and the eight grips are
+   * Why the client area and nothing else. The caption, the four strips and the eight grips are
    * SIBLINGS of `bodyEl`, so none of them is touched here — and none of them needs to be: a drag by
    * the caption and a resize by a grip are `pointerdown` gestures in `src/wm/window.mjs` that a
    * finger already satisfies, once `touch-action: none` stops the browser taking the stream away
    * (measured: 2 px against 168 px, constraint 365). This is for the one thing a finger genuinely
    * cannot do, which is produce a wheel and a second button.
    *
-   * WHY THE EVENTS ARE SYNTHESISED AND THE RECORDS ARE NOT BUILT BY HAND. `send` and `#wheel` are
+   * Why the events are synthesised and the records are NOT built by hand. `send` and `#wheel` are
    * the one route from an event into a window's queue, and a second builder here would be a second
    * definition of what a press is — it would have to spell `WPTR_DOWN`, re-derive `clickBits`, and
    * ask `#dropPointAt` for the unit all over again. Dispatching a real `MouseEvent` on the element
@@ -885,10 +887,10 @@ export class WinHost {
    * `stats.touchWheels` are what a clause reads, and `retired.synthetic` already exists for the
    * keyboard's version of this honesty (constraint 367).
    *
-   * THE POINTER STREAM IS SUPPRESSED WHILE THE GESTURE IS A SCROLL, in the CAPTURE phase, and this
+   * The pointer stream is suppressed while the gesture is A SCROLL, in the CAPTURE phase, and this
    * is the one subtle thing in the method. A surfaced window's canvas has its own `pointermove`
    * listener that posts `WPTR_MOVE` with `c = event.buttons`; during a finger drag that is a stream
-   * of moves with a button held and NO DOWN in front of it, because the compat `mousedown` never
+   * of moves with a button held and no down in front of it, because the compat `mousedown` never
    * fires for a committed drag (measured). A program reading that sees a drag it never saw begin.
    * So a scroll's moves are stopped before they reach the canvas, and a press-drag's are let
    * through — after `promote` has dispatched the press that was missing.
@@ -904,7 +906,7 @@ export class WinHost {
 
     /** A real event of `kind` at a viewport point, dispatched where a hand would have landed.
      *
-     *  `document.elementFromPoint` AND NOT `body`, because the listener that matters is on the
+     *  `document.elementFromPoint` and NOT `body`, because the listener that matters is on the
      *  canvas or the terminal inside it — `send` is wired in `#wirePointer` on the surface element
      *  — and an event dispatched on the body would bubble UP and never reach it. A point outside
      *  every element answers null and the press is dropped rather than retargeted, which is the
@@ -918,10 +920,11 @@ export class WinHost {
       el.dispatchEvent(new Ctor(kind, {
         bubbles: true, cancelable: true, composed: true,
         clientX: x, clientY: y, button, buttons,
-        // A SYNTHESISED PRESS IS ONE PRESS. `detail` is the click count and `clickBits` reads it,
+        // A synthesised press is one press. `detail` is the click count and `clickBits` reads it,
         // so 1 is what keeps a long press from arriving as a double-click (constraint 368).
         detail: 1,
-        ...(kind.startsWith("pointer") ? { pointerId: 1, pointerType: "touch", isPrimary: true } : {}),
+        ...(kind.startsWith("pointer") ? { pointerId: 1, pointerType: "touch", isPrimary: true } :
+        {}),
       }));
       return true;
     };
@@ -930,7 +933,7 @@ export class WinHost {
       if (e.touches.length !== 1) { clearTimer(); track = null; return; }
       const t = e.touches[0];
       track = new TouchTrack(t.clientX, t.clientY, e.timeStamp);
-      /* THE HOLD IS A TIMER AND NOT A POLL. `tick` is pure and needs calling, and the only thing
+      /* The hold is A timer and NOT A POLL. `tick` is pure and needs calling, and the only thing
        * that happens while a finger is still is time passing — so there is nothing to poll. The
        * timeout only MARKS the track; the right press is dispatched on the lift, which is
        * `src/wm/touch.mjs`'s own decision and the reason there is no dismissal path here. */
@@ -941,8 +944,9 @@ export class WinHost {
       }, track.longPressMs);
     }, { passive: true });
 
-    /* CAPTURE PHASE, AND NOT PASSIVE. Capture is what puts this in front of the canvas's own
-     * `pointermove`, which is the suppression this method's header describes; `preventDefault` needs
+    /* Capture phase, and NOT passive. Capture is what puts this in front of the canvas's own
+     * `pointermove`, which is the suppression this method's header describes; `preventDefault`
+     * needs
      * the listener to be cancelable. */
     body.addEventListener("touchmove", (e) => {
       if (!track || e.touches.length !== 1) return;
@@ -950,7 +954,7 @@ export class WinHost {
       const got = track.move(t.clientX, t.clientY, e.timeStamp);
       if (got.kind === T_SCROLL) {
         clearTimer();
-        /* THE DELTA GOES THROUGH `#wheel`, WHICH IS THE ONE PLACE A SCROLL BECOMES A RECORD. A
+        /* The delta goes through `#wheel`, which is the one place A scroll becomes A RECORD. A
          * REAL `WheelEvent` and not an object literal: `#wheel` reads `deltaMode` against the
          * event's OWN `DOM_DELTA_*` constants rather than against integers copied into that file,
          * and a literal would have to carry copies of them — which is the drift the comment there
@@ -965,7 +969,7 @@ export class WinHost {
       }
       if (got.kind === T_PRESS_DRAG && got.promote) {
         clearTimer();
-        /* THE PRESS THE BROWSER NEVER SENT, at the LANDING point. After this the canvas's own
+        /* The press the browser never sent, at the LANDING point. After this the canvas's own
          * listeners carry the gesture: `pointermove` posts the moves and `pointerup` posts the up
          * and ends the drag, exactly as they do for a mouse. */
         if (fire("mousedown", got.px, got.py, 0, 1)) {
@@ -974,7 +978,7 @@ export class WinHost {
       }
     }, { capture: true, passive: false });
 
-    /* THE SUPPRESSION ITSELF, and it is a separate listener from the one above deliberately: the
+    /* The suppression itself, and it is a separate listener from the one above deliberately: the
      * decision is `touchmove`'s and the cancelling is `pointermove`'s, and a single listener could
      * not be both — a `touchmove` cannot stop a `pointermove` that the browser derives from a
      * DIFFERENT event. `stopPropagation` and not `preventDefault`: the event is the browser's to
@@ -993,7 +997,7 @@ export class WinHost {
       const got = track.end(e.timeStamp);
       track = null;
       if (!got.rightPress) return;
-      /* A HOLD THAT NEVER MOVED IS A RIGHT PRESS, which is the whole of the context menu on a
+      /* A hold that never moved is A right press, which is the whole of the context menu on a
        * touchscreen. BOTH events, because the two readers are different: `src/wm/window.mjs`'s
        * caption handler tests `pointerdown` with `button === 2` and this file's `mousedown`
        * listener is what puts button 2 into a `WEV_POINTER`'s `c` for a process (constraint 279's
@@ -1006,7 +1010,7 @@ export class WinHost {
       if (ok) this.stats.touchMenus = (this.stats.touchMenus | 0) + 1;
     };
     body.addEventListener("touchend", lift, { passive: true });
-    /* A CANCELLED TOUCH IS NOT A LIFT. The browser took the gesture away, so a right press from it
+    /* A cancelled touch is NOT A LIFT. The browser took the gesture away, so a right press from it
      * would be a menu for a hold the reader never finished — the same rule `pointercancel` already
      * follows one method up. */
     body.addEventListener("touchcancel", () => { clearTimer(); track = null; }, { passive: true });
@@ -1166,7 +1170,7 @@ export class WinHost {
     };
     const el = entry.surface.el;
     el.addEventListener("pointerdown", (e) => {
-      /* A LIVE POINTER OWNS THIS SURFACE UNTIL ITS UP, and the `mousedown` handler below reads
+      /* A live pointer owns this surface until its up, and the `mousedown` handler below reads
        * this to tell a real press from a tap's compatibility press (378). Set here and nowhere
        * else: `pointerdown` is the only event that means a button has just gone down. */
       entry.pointerLive = true;
@@ -1178,7 +1182,7 @@ export class WinHost {
       } catch (error) {
         this.stats.unknown += 1;
       }
-      // THE KEYBOARD MAY NOT BE THIS ELEMENT. On a touchscreen a canvas is not an editing host and
+      // the keyboard MAY NOT be this element. On a touchscreen a canvas is not an editing host and
       // focusing it raises no keyboard, so `#focusKeyboard` is the one place that choice is made.
       this.#focusKeyboard(entry, el);
     });
@@ -1202,33 +1206,33 @@ export class WinHost {
        * do disjoint things — this one is the report and that one is the refusal. */
       if ((e.buttons | 0) & 2) this.stats.rightPresses += 1;
       send(WPTR_DOWN | clickBits(e), e);
-      /* AND A TAP'S UP MUST GO OUT HERE, BECAUSE BY NOW THE POINTER IS ALREADY GONE.
+      /* AND A TAP's up MUST go out here, because by now the pointer is already gone.
        *
-       * MEASURED EVENT ORDER FOR A TAP: `pointerdown`, `touchstart`, `pointerup`, `touchend`, and
+       * Measured event order for A TAP: `pointerdown`, `touchstart`, `pointerup`, `touchend`, and
        * only THEN the compatibility `mousedown`, `mouseup`, `click`. So the UP this file sends from
        * `pointerup` goes out BEFORE the DOWN above, a program receives UP-then-DOWN for one tap,
        * and no UP ever follows — `WinMgr.feed` is left holding `{down: true}` for ever, which is
        * the field `DataObjects.beginDrag` gates on, so constraint 244's "a drag needs a live press"
        * passes with nothing on the screen (constraint 378).
        *
-       * `entry.pointerLive` IS THE DISCRIMINATOR AND NOT `e.sourceCapabilities` OR A TOUCH FLAG: a
+       * `entry.pointerLive` is the discriminator and NOT `e.sourceCapabilities` OR A touch flag: a
        * compat `mousedown` is indistinguishable from a real one by its own fields in both engines,
        * but it is the only one that arrives when no pointer is down. A real mouse press has had
        * `pointerdown` immediately before it and has not had its `pointerup` yet.
        *
-       * THE CLICK COUNT IS STILL THE BROWSER'S, which is why the DOWN above is untouched: this
+       * The click count is still the browser's, which is why the DOWN above is untouched: this
        * adds the missing half of the pair rather than moving where a press comes from. */
       if (!entry.pointerLive) {
         this.stats.tapPairs = (this.stats.tapPairs | 0) + 1;
         send(WPTR_UP, e);
       }
-      /* AND THE BROWSER'S OWN FOCUS IS REFUSED WHEN THE KEYBOARD IS ELSEWHERE. The canvas is
-       * `tabIndex = 0`, so pressing it focuses it by DEFAULT ACTION — after `pointerdown` has
+      /* And the browser's own focus is refused when the keyboard is elsewhere. The canvas is
+       * `tabIndex = 0`, so pressing it focuses it by default action — after `pointerdown` has
        * already moved focus to the on-screen keyboard's helper, which leaves the helper blurred and
        * the window untypeable. `src/wm/terminal.mjs` carries the same two lines for the `pre` and
        * the measurement that earned them.
        *
-       * AFTER `send` AND NOT BEFORE: the record is already out, so this cancels the DEFAULT and
+       * AFTER `send` and NOT before: the record is already out, so this cancels the DEFAULT and
        * never the report. And it is conditional, so a mouse-and-keyboard host's focus path is
        * untouched. */
       const soft = entry.softKeys;

@@ -220,16 +220,17 @@ export function styleSheet() {
   position: relative;
   overflow: hidden;
   font: ${FONT_PX}px/1.4 ${UI_FONT};
-  /* THE SELECTION GOES, AND IT IS A MECHANISM RATHER THAN A TIDY-UP: a long press on text raises
+  /* The selection goes, and it is A mechanism rather than A TIDY-UP: a long press on text raises
    * the platform's own selection handles, and a long press is the shell's gesture for a context
    * menu (src/wm/touch.mjs). The terminal is a 'pre' full of real text, so without this a reader
    * holding a finger on the prompt gets Android's word selection over the OS. Nothing in this repo
    * reads 'window.getSelection' — 'grep -rn getSelection src/ www/' answers nothing — so a
    * selection here is never anything but an obstruction.
    *
-   * 'touch-action' IS *NOT* SET HERE, AND THAT IS DELIBERATE. It would be the obvious place, and it
+   * 'touch-action' IS *NOT* Set here, and that is deliberate. It would be the obvious place, and it
    * is the wrong one: the property is intersected over the whole ancestor chain up to the element
-   * that implements the gesture <https://www.w3.org/TR/pointerevents/#the-touch-action-css-property>,
+   * that implements the gesture
+   * <https://www.w3.org/TR/pointerevents/#the-touch-action-css-property>,
    * so 'none' on this element is final and no descendant can put panning back. '.taskbar-band' is
    * a real 'overflow-x: auto' scroller (M22) and a finger swipe along it is the gesture it exists
    * for. So the frames claim their own touches, below, and the band keeps 'pan-x'. */
@@ -248,9 +249,9 @@ export function styleSheet() {
  * positions four strips and a client area. Its own border box is never filtered, which is the
  * whole of why the ring is 10.33x cheaper than the box. */
 .aero-desktop .window {
-  /* A FRAME OWNS EVERY TOUCH INSIDE IT, AND THIS ONE PROPERTY IS WHAT SAYS SO.
+  /* A frame owns every touch inside it, and this one property is what says so.
    *
-   * MEASURED, AND IT IS THE DIFFERENCE BETWEEN A WINDOW THAT DRAGS AND ONE THAT DOES NOT
+   * MEASURED, and it is the difference between A window that drags and one that does NOT
    * (constraint 365). Without it the browser claims a one-finger drag for panning: a caption swipe
    * at 390x844 delivers 'pointerdown', ONE 'pointermove' and then 'pointercancel', and the window
    * moves 2 px and stops. With it the stream arrives whole — nine moves, no cancel — and the same
@@ -258,15 +259,15 @@ export function styleSheet() {
    * 'src/wm/window.mjs' needed NO change for that: the gesture was already written and the browser
    * was taking it away.
    *
-   * 'none' AND NOT 'manipulation'. 'manipulation' keeps panning and drops only the double-tap zoom,
+   * 'none' and NOT 'manipulation'. 'manipulation' keeps panning and drops only the double-tap zoom,
    * which is the half that matters least — there is nothing to pan to, the desktop IS the viewport,
    * and panning is exactly what cancels the drag.
    *
-   * ON THE FRAME AND NOT ON THE DESKTOP, for the reason '.aero-desktop' records: the value is
+   * On the frame and NOT on the desktop, for the reason '.aero-desktop' records: the value is
    * intersected up the ancestor chain, so 'none' one level higher would take the taskbar band's own
    * swipe away and no descendant could put it back.
    *
-   * IT COVERS THE SURFACE, THE TERMINAL AND THE GRIPS because they are all inside the frame — which
+   * It covers the surface, the terminal and the grips because they are all inside the frame — which
    * is also why 'src/wm/surface.mjs' needs no rule of its own: a canvas replaced on every resize
    * would otherwise need one re-applied on every resize. */
   touch-action: none;
@@ -548,45 +549,46 @@ export function styleSheet() {
 .aero-desktop .window.is-snapped .window-grip,
 .aero-desktop .window.is-desktop .window-grip { display: none }
 
-/* A FINGER CANNOT HIT A 4 PX EDGE, so under a coarse pointer the grips grow OUTWARD, into the
+/* A finger cannot hit A 4 px edge, so under a coarse pointer the grips grow OUTWARD, into the
    desktop, and never inward over the frame.
 
-   THE OUTWARD OFFSET IS THE WHOLE OF THIS RULE'S CORRECTNESS AND IT WAS MISSING ONCE. Growing the
+   The outward offset is the whole of this rule's correctness and it was missing once. Growing the
    extents alone put a ${TARGET_MIN_AA_PX} px 'grip-n' over a ${WIN_CAP_H} px caption at z-index 3,
    above '.title-buttons' at z-index 2 -- so on a tablet the close, maximize and minimize buttons
-   were COVERED BY A RESIZE GRIP and a press on Close resized the window, for a mouse as well as a
+   were covered by A resize grip and a press on Close resized the window, for a mouse as well as a
    finger, with ${WIN_CAP_H - TARGET_MIN_AA_PX} px of caption left to drag by. The corners were
    worse: ${TARGET_MIN_PX}x${TARGET_MIN_PX} over a ${GRIP_CORNER_PX} px corner ate
    ${TARGET_MIN_PX - GRIP_CORNER_PX} px of client area on both axes. Every grip SIZE assertion was
    green throughout, because a size says nothing about what a point lands on (373, 376).
 
-   EACH OFFSET IS THE GROWTH AND NOT THE SIZE, so the native edge stays exactly where
+   Each offset is the growth and NOT the size, so the native edge stays exactly where
    'src/wm/window.mjs' put it and only the new area is outside the frame. 'grip-n' is the one edge
    whose native extent is not 'WIN_INSET' -- it is ${GRIP_N_PX} px, because the top grip overlaps
    the caption's first few pixels by Windows 7's own geometry -- so it has its own term rather than
    sharing the inset.
 
-   THE COST, RECORDED RATHER THAN HIDDEN: an outward grip hangs over the desktop and over any
+   The cost, recorded rather than hidden: an outward grip hangs over the desktop and over any
    window behind this one, so on a tablet a press within ${TARGET_MIN_AA_PX - WIN_INSET} px outside
    a frame resizes it instead of reaching what is under it. That is the trade every touch window
    manager makes, and it is the right way round: the thing being covered is empty desktop rather
    than this window's own controls.
-   MEASURED AT 390x844: the eight grips are 4, 6, 6, 6 px on the edges and 10x10 at the corners
+   Measured at 390x844: the eight grips are 4, 6, 6, 6 px on the edges and 10x10 at the corners
    (constraint 366). A finger's contact patch is an order of magnitude wider than that, so a resize
    is unreachable by hand on this skin as it stands.
 
-   '(pointer: coarse)' AND NOT 'any-pointer', because this is about the PRIMARY pointer's size: a
+   '(pointer: coarse)' and NOT 'any-pointer', because this is about the PRIMARY pointer's size: a
    laptop with a touchscreen answers 'any-pointer: coarse' and has a trackpad, and growing its grips
    would take 48 px of client area from a reader who never touches the screen
-   <https://drafts.csswg.org/mediaqueries-4/#pointer>. 'src/wm/touch.mjs's 'isCoarsePrimary' IS NOT THE SAME TEST AND
-   MUST NOT BE DESCRIBED AS ONE: it asks '(pointer: coarse) && !(any-pointer: fine)', one conjunct
+   <https://drafts.csswg.org/mediaqueries-4/#pointer>. 'src/wm/touch.mjs's 'isCoarsePrimary' is NOT
+   the same test and
+   MUST NOT be described as one: it asks '(pointer: coarse) && !(any-pointer: fine)', one conjunct
    more than this rule. They disagree on exactly one device -- a tablet with a mouse or trackpad
    paired -- where the grips grow and the keyboard helper does NOT take focus. That is deliberate
    in both directions: a grip is about the size of what is pointing, and a reader with a real
    keyboard should type into the window rather than into a hidden textarea. Two rules, two
    questions (377).
 
-   TWO SIZES, AND BOTH ARE CITED FLOORS RATHER THAN ONE BEING ARITHMETIC ON THE OTHER. The corners
+   Two sizes, and both are cited floors rather than one being arithmetic on the other. The corners
    get SC 2.5.5 Target Size (Enhanced)'s ${TARGET_MIN_PX} px because a corner is the target a hand
    actually aims for -- it resizes both axes at once -- and the edges get SC 2.5.8 (Minimum)'s
    ${TARGET_MIN_AA_PX} px, because the enhanced figure on two opposing edges would eat
@@ -595,18 +597,18 @@ export function styleSheet() {
    <https://www.w3.org/WAI/WCAG22/Understanding/target-size-enhanced.html>
    <https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html>.
 
-   THE EDGE WAS 'TARGET_MIN_PX / 2' FIRST, AND THIS COMMENT CLAIMED IT CLEARED THE AA FLOOR. It
+   The edge was 'TARGET_MIN_PX / 2' FIRST, and this comment claimed it cleared the aa floor. It
    computed 22 px, which is UNDER 24 -- a false claim sitting next to the number that falsified it.
    'bench/m35-touch/probe.py' asserts the rendered figure against 24 and not against whatever this
    rule computed, which is why it caught it (constraint 371).
 
-   '!important' IS REQUIRED AND IS THE REASON THIS IS A SEPARATE RULE. 'src/wm/window.mjs' writes
+   '!important' is REQUIRED and is the reason this is A separate rule. 'src/wm/window.mjs' writes
    the grip's extent INLINE, deliberately -- where a frame can be grabbed is behaviour, and a host
    that does not install this sheet still has to be resizable -- and an inline declaration outranks
    any selector. So the geometry keeps its one definition in the module that owns it, and the skin
    overrides the one axis a finger cannot reach. The alternative is a second copy of eight boxes.
 
-   A PHONE NEVER SEES THIS, AND THAT IS NOT A CONTRADICTION: 'screenMustFill' maps a normal window
+   A phone never sees this, and that is NOT A CONTRADICTION: 'screenMustFill' maps a normal window
    MAXIMIZED on a narrow work area and the rule three lines above hides every grip on a docked
    window. It is the TABLET -- coarse pointer, work area wide enough to float windows -- that this
    is for, and that is exactly the device with both a finger and a floating frame. */
@@ -642,7 +644,7 @@ export function styleSheet() {
   .aero-desktop .window-grip.grip-sw { left: ${-(TARGET_MIN_PX - GRIP_CORNER_PX)}px !important }
   .aero-desktop .window-grip.grip-ne,
   .aero-desktop .window-grip.grip-se { right: ${-(TARGET_MIN_PX - GRIP_CORNER_PX)}px !important }
-  /* AND THE CHEVRONS AT EITHER END OF THE BAND, which M22 measured at ${BAND_CHEV_W} px wide. They
+  /* And the chevrons at either end of the band, which M22 measured at ${BAND_CHEV_W} px wide. They
      are the band's keyboard-free route to a button that scrolled out of reach, so a chevron a
      finger misses makes that button unreachable again. The band's own swipe is the other route and
      both are kept: a reader who swipes does not need these, and one who taps does. */
@@ -748,7 +750,7 @@ export function styleSheet() {
   /* A SWIPE PAST THE END MUST NOT SCROLL THE DESKTOP BEHIND IT. */
   overscroll-behavior-x: contain;
   scrollbar-width: none;
-  /* AND A FINGER SWIPE ALONG IT IS THE GESTURE IT EXISTS FOR. 'pan-x' and not 'auto': the band is
+  /* AND A finger swipe along it is the gesture it exists for. 'pan-x' and not 'auto': the band is
      the one scroller on this desktop, it scrolls in ONE axis, and a vertical swipe that started
      here must not drag the host document. M22 measured that 'deltaY' moves it 0 px, so the axis is
      already its own claim and this is the same claim in the other input's vocabulary. */

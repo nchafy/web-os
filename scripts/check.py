@@ -1416,6 +1416,19 @@ MILESTONE_EXEMPT: Dict[str, str] = {
            "three seconds BECAUSE nothing in src/fs/ touches OPFS, a SAB or a Worker (CLAUDE.md). "
            "A browser-driven check cannot reach that, and making one would be the second "
            "implementation that purity rule exists to forbid.",
+    "m35": "its subject is A DEVICE, and this suite emulates exactly one -- a fine pointer at "
+           "1280x820, mobile=False, set once per phase beside that phase's servers. Two checks "
+           "re-emulate and both change only scale_factor; nothing here has ever changed `mobile`, "
+           "and leaving a coarse pointer on would change the pointer type for every later check "
+           "in the phase, which is the shared-state class docs/PRACTICES.md P11 records. The "
+           "subject also needs TWO viewports -- a phone maximizes its windows, so "
+           "`.is-maximized .window-grip` is display:none and the coarse-grip rule is unreachable "
+           "from a phone. bench/m35-touch/probe.py is the gate: 25 clauses over a phone and a "
+           "tablet with every gesture a real Input.dispatchTouchEvent, 8 controls each moving its "
+           "declared subset, and each phase gating its own device and declaring FATAL otherwise. "
+           "bench/m35-touch/probe.mjs carries the 49 clauses a browser cannot cheaply reach, in "
+           "plain node over the real src/wm/touch.mjs -- including the one no browser could have "
+           "shown at all, because a real host is always fast enough to run the timer (374).",
 }
 #: M36 is not started, for the reason option D's rows below are not: the row exists so the next
 #: slice is visible beside the done ones. Its first proof is a check over the lesson corpus's own

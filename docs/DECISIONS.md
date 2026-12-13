@@ -1507,7 +1507,8 @@ orphan's invented `0 µs`, and the gap `dropped` cannot see, all before the prog
 `scripts/check.py --only m32` is 39 expectations in a real browser with two controls each moving its
 own declared subset. Constraints **352**, **353** and **354**.
 
-## D48 — the touchscreen is a DEVICE, translated below the window manager; the phone layout is the phone shell's
+## D48 — the touchscreen is a DEVICE, translated below the window manager; the phone layout is the
+## phone shell's
 
 **Status:** accepted, M35. **Evidence class:** measurement (constraints 365–372), plus cited
 platform convention for the three thresholds.
@@ -1534,14 +1535,17 @@ syscall, no `WEV_*`, no flag bit — and that is the test the design had to pass
 
 **What was decided.**
 
-**1. The translation is a DEVICE LAYER, and it sits where Linux puts it.** `libinput` does not invent
+**1. The translation is a device layer, and it sits where Linux puts it.** `libinput` does not
+*invent
 a touch event for the toolkit: it translates a tap into `BTN_LEFT` and a two-finger drag into
 `REL_WHEEL`, and hands the stack pointer events it cannot tell from a mouse's
 (<https://wayland.freedesktop.org/libinput/doc/latest/gestures.html>). `src/wm/touch.mjs` is that
 layer. A long press IS a right press; a one-finger drag IS a wheel. `src/wm/winhost.mjs` executes
-the decision by DISPATCHING a real `MouseEvent` or `WheelEvent` on the element a hand would have hit,
+the decision by DISPATCHING a real `MouseEvent` or `WheelEvent` on the element a hand would have
+hit,
 so the record a process receives comes off the same line of code a mouse's does. "The same behaviour
-as the desktop" is therefore structural rather than promised, and the gesture vocabulary on top — the
+as the desktop" is therefore structural rather than promised, and the gesture vocabulary on top —
+the
 long press, the slop, the drag threshold — is GTK's, with GTK's numbers.
 
 **2. The decision is pure and the execution is not.** `TouchTrack` is a reducer over samples that
@@ -1554,7 +1558,8 @@ sample past the slop. This is `src/fs/`'s arrangement applied to input, and for 
 **3. The long press is OVERLOADED, and the overload is resolved on MOVEMENT.** A finger has one
 drag, and the window body has to spend it on scrolling — it is the only scroll a finger has. That
 takes the press-drag away, and a press-drag is not optional: it is the rubber band, a row dragged
-between two windows, and every stroke in `paint`. So a hold that lifts without moving is a menu and a
+between two windows, and every stroke in `paint`. So a hold that lifts without moving is a menu and
+a
 hold that moves is a grab. Android resolves the same conflict the same way round and so does GNOME
 Files. **The menu fires on the LIFT and not at the threshold**, which costs a reader feedback during
 the hold — real, and this shell has nothing to draw a ring with — and buys the absence of a
@@ -1576,12 +1581,12 @@ by D39's division, and it is one 1x1 `textarea` per window whose value is cleare
 never read as text — xterm.js's helper textarea, which is the only arrangement a browser offers. It
 is NOT gated on `isCoarsePrimary`: a reader docks a keyboard or rotates a tablet, and `matchMedia`
 answers at construction time, which is the one moment that says nothing about the rest of the
-session. The gate is on WHERE FOCUS GOES, asked per focus in `#focusKeyboard`, and it is asked live.
+session. The gate is on where focus goes, asked per focus in `#focusKeyboard`, and it is asked live.
 
 **6. Input and layout are INDEPENDENT questions, asked separately.** `isCoarsePrimary` is about the
 pointer and `screenMustFill` is about the work area, and conflating them is a defect in both
 directions: a tablet wide enough to float windows still needs the long press and the touch scroll,
-and a narrow BROWSER WINDOW on a desktop should get the phone layout and keep its mouse. That second
+and a narrow browser window on a desktop should get the phone layout and keep its mouse. That second
 case is correct rather than a side effect, and it is what makes the layout half testable without a
 touchscreen.
 

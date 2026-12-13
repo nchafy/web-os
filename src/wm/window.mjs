@@ -40,7 +40,7 @@ export const MAX_RELEASE_PX = 50;
 /** Smallest a window may be dragged or resized to. webxp's numbers, kept. */
 export const MIN_W = 220;
 export const MIN_H = 120;
-/* EXPORTED SINCE M35, because the SHELL needs them to ask a question only it can ask: whether this
+/* Exported since M35, because the SHELL needs them to ask a question only it can ask: whether this
  * work area can float a window at all (`src/wm/touch.mjs`'s `screenMustFill`). They stay declared
  * here — this is the module that applies them — and a copy in the host would be the second
  * definition that makes a phone layout trigger at a width no default window has. */
@@ -269,7 +269,8 @@ export class Win {
     });
     // And the browser's own menu is refused, or a right-click would show Chrome's over ours.
     bar.addEventListener("contextmenu", (e) => e.preventDefault());
-    /* AND IT HAS A FINGER'S SPELLING, wired by `src/wm/winhost.mjs`'s `wireLongPress(win.barEl, ...)` call on
+    /* And it has A FINGER's SPELLING, wired by `src/wm/winhost.mjs`'s `wireLongPress(win.barEl,
+    ...)` call on
      * `barEl` rather than here: the host owns every translation from a device into a gesture, so a
      * frame stays input-agnostic and there is one file to read for what a finger can reach. Without
      * it the window menu is the one gesture in this shell a touchscreen cannot — `#wireTouch` is on
@@ -295,10 +296,14 @@ export class Win {
       ["s", 0, 1, { left: WIN_INSET, right: WIN_INSET, bottom: 0, height: WIN_INSET }, "ns-resize"],
       ["w", -1, 0, { left: 0, top: GRIP_N_PX, bottom: WIN_INSET, width: WIN_INSET }, "ew-resize"],
       ["e", 1, 0, { right: 0, top: GRIP_N_PX, bottom: WIN_INSET, width: WIN_INSET }, "ew-resize"],
-      ["nw", -1, -1, { left: 0, top: 0, width: GRIP_CORNER_PX, height: GRIP_CORNER_PX }, "nwse-resize"],
-      ["ne", 1, -1, { right: 0, top: 0, width: GRIP_CORNER_PX, height: GRIP_CORNER_PX }, "nesw-resize"],
-      ["sw", -1, 1, { left: 0, bottom: 0, width: GRIP_CORNER_PX, height: GRIP_CORNER_PX }, "nesw-resize"],
-      ["se", 1, 1, { right: 0, bottom: 0, width: GRIP_CORNER_PX, height: GRIP_CORNER_PX }, "nwse-resize"],
+      ["nw", -1, -1, { left: 0, top: 0, width: GRIP_CORNER_PX, height: GRIP_CORNER_PX },
+      "nwse-resize"],
+      ["ne", 1, -1, { right: 0, top: 0, width: GRIP_CORNER_PX, height: GRIP_CORNER_PX },
+      "nesw-resize"],
+      ["sw", -1, 1, { left: 0, bottom: 0, width: GRIP_CORNER_PX, height: GRIP_CORNER_PX },
+      "nesw-resize"],
+      ["se", 1, 1, { right: 0, bottom: 0, width: GRIP_CORNER_PX, height: GRIP_CORNER_PX },
+      "nwse-resize"],
     ];
     return sides.map(([name, ax, ay, at, cursor]) => {
       const grip = document.createElement("div");
