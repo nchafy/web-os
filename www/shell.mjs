@@ -14,9 +14,8 @@ import {
   gridOf, labelPoints, namesOf, cellOfItem, cellMid, selectedNames, boxOf, allCells,
 } from "/www/deskgrid.mjs";
 import { FILES_METRICS } from "/src/bin/files.mjs";
-/* `fbtest`'s own pace, for the `fbtest` row below: that program takes a frame count and not a
- * ceiling, so the ms budget every other row takes has to be divided by the interval it draws at.
- * Imported for `FILES_METRICS`' reason — the figure is the program's to declare. */
+/* `fbtest`'s own pace, for the `fbtest` row below. Imported for `FILES_METRICS`' reason — the
+ * figure is the program's to declare, not this table's to restate. */
 import { INTERVAL_MS_DEFAULT } from "/src/bin/fbtest.mjs";
 import { HOME_DIR, LEGACY_HOME_DIR } from "/src/libos/std.mjs";
 import {
@@ -147,9 +146,22 @@ export const PROGRAMS = Object.freeze({
    * keeps a core busy for as long as the window is up and is a ceiling measurement rather than a
    * desktop. `bench/m33-fb/probe.mjs` and `www/m33.html` are where the ceiling is asked for.
    */
+  /**
+   * The frame count is not the lifetime, which is why this row carries both numbers. `-n` is how
+   * many frames to draw and `-c` is how long the process may live; `fbtest` holds its window up
+   * with the last frame on it until the ceiling, because returning would exit the process and
+   * `reapPid` would take the window and the surface with it.
+   *
+   * An earlier form of this row passed only `-n ms / INTERVAL_MS_DEFAULT`, converting the ceiling
+   * into a frame count. That bounded the run correctly at the paced interval and still turned
+   * `check_landing` red, which was the right outcome: a frame has no fixed cost — `-s 1` recopies
+   * 392,424 bytes of it, and `-f 0` has no interval at all — so the conversion was only true for
+   * the default pacing, and the clause reads the argv rather than trusting the arithmetic.
+   */
   fbtest: {
     url: "/src/bin/fbtest.mjs",
-    argv: (ms) => ["fbtest", "-n", String(Math.max(1, Math.round(ms / INTERVAL_MS_DEFAULT)))],
+    argv: (ms) => ["fbtest", "-n", String(Math.max(1, Math.round(ms / INTERVAL_MS_DEFAULT))),
+                   "-c", String(ms)],
   },
   winopen: {
     url: "/src/bin/winopen.mjs",

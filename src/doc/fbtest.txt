@@ -14,7 +14,7 @@ channel behind itself.
 
 SYNOPSIS
 
-  fbtest [-n FRAMES] [-f MS] [-s STRIPS]
+  fbtest [-n FRAMES] [-f MS] [-s STRIPS] [-c MS]
 
 
 OPTIONS
@@ -22,6 +22,25 @@ OPTIONS
   -n FRAMES    how many frames to send, 120 by default
   -f MS        milliseconds between frames, 28 by default; 0 turns pacing off
   -s STRIPS    how many strips one frame is split into, 4 by default
+  -c MS        how long the process may live, 300000 by default
+
+
+THE FRAMES ARE NOT THE LIFETIME
+
+After the last frame the window is held up with that frame on it, until -c is
+reached or the window is closed. Returning instead would exit the process, and
+a process's exit is what reaps its windows: the frame just drawn would be gone
+before anyone looked at it.
+
+So -n is a frame budget and -c is a lifetime, and they are not substitutes for
+each other. A frame has no fixed cost -- -s 1 recopies 392,424 bytes of one,
+and -f 0 paces nothing -- so a frame count cannot say how long a run takes.
+Whichever of the two is reached first ends the frame loop, and a run cut short
+by -c reports the frames it managed against the frames it was asked for.
+
+The hold polls rather than sleeping. A window whose events nobody reads is
+what the not-responding detector looks for, so a held window is drained on
+every poll even though this program answers no keys.
 
 
 WHY FOUR STRIPS

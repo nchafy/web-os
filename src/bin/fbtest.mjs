@@ -70,6 +70,7 @@
 
 import {
   DOBJ_BITMAP, DOBJ_CAP, DOBJ_MAX_BYTES, MAX_INLINE, BITMAP_HEADER, EINTR,
+  POLLIN, POLLHUP, POLLERR, POLLNVAL, EHOSTGONE,
   encodeBitmap, encodeBlit,
 } from "/src/abi.mjs";
 
@@ -87,6 +88,19 @@ export const STRIPS_DEFAULT = 4;
 export const INTERVAL_MS_DEFAULT = 28;
 
 export const FRAMES_DEFAULT = 120;
+
+/** The wall-clock ceiling on the whole run, frames and hold together, matching `winopen`'s `-c`
+ *  and `paint`'s `CEILING_MS`. It exists because The frames are not the lifetime: this program
+ *  draws a finite number of them and then holds its window up with the last one on it, and a hold
+ *  with no ceiling is a process a reader cannot get rid of. `www/shell.mjs` stages this row with
+ *  the live ceiling, and `check_landing`'s "every staged program is given the live ceiling" reads
+ *  the argv the arrow returns — a row that converted the ceiling into a frame count satisfied the
+ *  intent and not the clause, which is what made that check red. */
+export const CEILING_MS = 300000;
+
+/** How long a hold poll parks for. The hold has nothing to do between events, so this only bounds
+ *  how late the ceiling can be noticed. */
+const POLL_MS = 250;
 
 /** The window, in CSS px. Larger than the surface on purpose: the page stretches the backing store
  *  to the frame, so a surface pixel is visibly not a device pixel. */
@@ -227,7 +241,7 @@ const round = (x, places = 2) => {
 
 export async function run(env) {
   const std = env.std;
-  const got = std.getopt((env.argv || []).slice(1), "n:f:s:");
+  const got = std.getopt((env.argv || []).slice(1), "n:f:s:c:");
   if (got.bad) {
     return { exit: std.complain(env, NAME, got.bad, got.why, std.EXIT_USAGE) };
   }
@@ -257,11 +271,25 @@ export async function run(env) {
   if (badStrips) {
     return { exit: std.complain(env, NAME, got.flags.s, badStrips, std.EXIT_USAGE) };
   }
+  const ceiling = got.flags.c === undefined ? CEILING_MS : std.wholeNumber(got.flags.c);
+  if (ceiling === null || ceiling <= 0) {
+    return {
+      exit: std.complain(env, NAME, `-c ${got.flags.c}`, "wants a positive number of ms",
+                         std.EXIT_USAGE),
+    };
+  }
 
   const shape = shapeOf(strips);
   const account = {
     w: W, h: H, ...shape, frames: 0, want: frames, interval,
     ms: 0, fps: 0, meanMs: 0, p95Ms: 0, maxMs: 0, fillMs: 0, callMs: 0, sleepMs: 0,
+    /* The ceiling's three fields are separate from the frame figures on purpose. `heldMs` is time
+     * this program spent drawing nothing, so folding it into `ms` would divide the frame count by
+     * a window that includes the hold and report an fps no frame ran at. */
+    /* `holdWhy` IS NOT `why`. `why` is the frame run's own summary and a clause reads it by value
+     * (`bench/m33-fb/probe.mjs` §4 expects "240 frames flat out"), so a hold that reported into it
+     * would rewrite a figure the report already printed. */
+    ceilingMs: ceiling, ceilingHit: false, heldMs: 0, holdPolls: 0, holdWhy: "",
     lateFrames: 0, refusals: 0, syscalls: null, syscallMs: null,
     kernelMs: null, kernelCalls: null, kernelWhy: "",
     blits: null, blitsUnbacked: null,
@@ -327,6 +355,15 @@ export async function run(env) {
   const t0 = performance.now();
   let deadline = t0;
   for (let n = 0; n < frames; n += 1) {
+    /* The ceiling binds the frame loop too, not just the hold. `-n` is a frame budget and a frame
+     * has no fixed cost — `-s 1` recopies 392,424 bytes of it — so a frame count cannot bound a
+     * lifetime, and a large `-n` on a slow machine would outlive the ceiling it was staged with.
+     * The partial run is reported rather than discarded: `frames` against `want` says it
+     * was cut. */
+    if (performance.now() - t0 > ceiling) {
+      account.ceilingHit = true;
+      break;
+    }
     const a = performance.now();
     for (let s = 0; s < strips; s += 1) fillStrip(bufs[s], s * shape.rows, shape.rows, n);
     const b = performance.now();
@@ -438,6 +475,50 @@ export async function run(env) {
     + "them off a real Surface\n");
   std.say(env, `${NAME}: ${account.refusals} refusals; the window is left up with frame `
     + `${account.frames - 1} on it\n`);
+
+  /* The hold is what makes the line above true. Returning here exits the process, and a process's
+   * exit is what `reapPid` acts on: it closes the window fd and releases the surface, so the frame
+   * this program just said is left up would be gone before a reader looked at it, with no error
+   * anywhere. `paint -t`'s precedent is the same hold for the same reason.
+   *
+   * It polls rather than sleeping because a held window must stay answerable: `WinMgr`'s
+   * not-responding detector watches whether a window's events are being taken, so a process
+   * parked on a timer owns a window that a reader cannot close and that the shell draws as hung.
+   * One poll covers the ceiling and the close together. */
+  const hold0 = performance.now();
+  for (;;) {
+    const left = ceiling - (performance.now() - t0);
+    if (left <= 0) {
+      account.holdWhy = `ceiling ${ceiling} ms reached`;
+      break;
+    }
+    account.holdPolls += 1;
+    const r = std.unInterrupted(() => env.tty.poll([{ fd: made.fd, events: POLLIN }],
+                                                   Math.min(POLL_MS, left)));
+    if (typeof r === "number") {
+      if (r === -EINTR) continue;
+      account.holdWhy = `poll: ${std.errnoName(r)}`;
+      break;
+    }
+    const rev = r.fds[0].revents;
+    if (rev & (POLLHUP | POLLERR | POLLNVAL)) {
+      account.holdWhy = "the window hung up";
+      break;
+    }
+    if (!(rev & POLLIN)) continue;
+    /* Events are drained and not acted on. This program answers no keys, and draining is what
+     * keeps the ring from filling: a window whose events nobody takes is what `WinMgr`'s
+     * not-responding detector is looking for. The count is the queue's own cap, as `paint` reads
+     * it. A destroyed window is the reader closing it, which ends the hold normally. */
+    const evs = env.win.read(made.fd, 64);
+    if (typeof evs === "number" && evs < 0) {
+      if (evs === -EHOSTGONE) { account.holdWhy = "the window was destroyed"; break; }
+      if (evs !== -EINTR) { account.holdWhy = `read: ${std.errnoName(evs)}`; break; }
+    }
+  }
+  account.heldMs = round(performance.now() - hold0, 3);
+  std.say(env, `${NAME}: held the window ${account.heldMs} ms over ${account.holdPolls} polls, `
+    + `then ${account.holdWhy}\n`);
 
   return { exit: 0, ...account };
 }

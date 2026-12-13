@@ -63,9 +63,15 @@ import {
   DOBJ_BITMAP, DOBJ_CAP, DOBJ_MAX_BYTES,
   F_SINK, SYS_clock_nanosleep, SYS_win_draw, SYS_dataobj_set, SYS_NAME,
   DLOP_BYTES, DL_CLEAR, decodeDrawOp, blitFdOf, packI64, errName,
+  POLLHUP,
 } from "../../src/abi.mjs";
 
 const INVERT = process.argv.includes("--prove-failure");
+
+/** How many empty timeouts the substituted `poll` answers before it reports POLLHUP. Two, so the
+ *  hold is seen to loop rather than to exit on its first look, which a single timeout could not
+ *  tell apart. See substitution 4 beside `tty.poll`. */
+const HOLD_TIMEOUTS = 2;
 
 /* ---- the clause ledger ----------------------------------------------------------------------- */
 
@@ -336,6 +342,8 @@ async function measure(argv, breaks = {}) {
      on `env`, imported rather than re-written. `nanosleep` is the one substitution — see §1 of the
      header — and `sealAfter` is the break that rides on the frame boundary. */
   let frame = 0;
+  /* Reset per run, like `frame`: the substitute below counts this run's hold polls. */
+  let holdPolls = 0;
   const env = {
     syscall: libos.syscall,
     write: libos.write,
@@ -350,7 +358,22 @@ async function measure(argv, breaks = {}) {
         return 0;
       },
     },
-    tty: { poll: libos.poll },
+    /* SUBSTITUTION 4 — see §4 of the header. `fbtest` holds its window after the frames and the
+       hold polls, so `libos.poll` is the second call in this program that parks and the second
+       this one thread cannot answer. The substitute answers synchronously, which is what a real
+       `poll` does when its timeout expires with nothing queued.
+       `HOLD_TIMEOUTS` empty timeouts and then POLLHUP: a wall-clock hold would make every phase
+       wait out `-c`, and the hangup is the path a reader closing the window takes. The ceiling
+       path is covered separately by the `-c 1` phase in §12, so neither exit is unexercised. */
+    tty: {
+      poll: (set) => {
+        holdPolls += 1;
+        const fd = set[0].fd;
+        return holdPolls > HOLD_TIMEOUTS
+          ? { nready: 1, fds: [{ fd, revents: POLLHUP }] }
+          : { nready: 0, fds: [{ fd, revents: 0 }] };
+      },
+    },
     win: {
       create: libos.winCreate,
       destroy: libos.winDestroy,
@@ -718,6 +741,58 @@ for (const [argv, line] of [
     [off.account.exit, off.account.interval, off.account.why,
       on.account.exit, on.account.interval, on.account.why],
     [0, 0, "4 frames flat out", 0, 1, "4 frames paced at 1 ms"]);
+}
+
+/* ---- §13 the hold, and the ceiling that bounds it --------------------------------------------
+   The frames are not the lifetime. This program draws a finite number of frames and then holds
+   its window up with the last one on it, because returning exits the process and `reapPid` takes
+   the window and the surface with it — a reader would be left with the wallpaper and no error,
+   which is the defect `check_landing`'s "every staged program is given the live ceiling" exists
+   to catch. It caught this program: `www/shell.mjs` staged it with the ceiling converted into a
+   frame count, so the literal never reached the argv.
+
+   The hold is asserted here rather than taken on trust, because nothing above it would notice its
+   absence: every frame clause is already green when the process exits immediately after drawing.
+
+   It must also NOT write the frame run's own `why`. §4 reads that string by value, and a hold
+   reporting into it would rewrite a figure the report had already printed — which is exactly what
+   the first version of this hold did. `holdWhy` is the separate field, and the pair of clauses
+   below is what holds them apart. */
+{
+  const held = await measure(["-n", "4", "-f", "0", "-s", "4"]);
+  check("the frames are followed by a hold that polls, drains and reports separately",
+    [held.account.exit, held.account.holdPolls > 0, held.account.holdWhy,
+      held.account.why, typeof held.account.heldMs],
+    [0, true, "the window hung up", "4 frames flat out", "number"]);
+  /* The hold looped rather than exiting on its first look. `HOLD_TIMEOUTS` empty answers precede
+     the hangup, so a hold that ran once and stopped is a different number here. */
+  check("the hold loops over empty timeouts rather than leaving on the first one",
+    held.account.holdPolls, HOLD_TIMEOUTS + 1);
+}
+/* The ceiling binds the FRAME loop too, not just the hold: `-n` is a frame budget and a frame has
+   no fixed cost, so a large `-n` cannot be a lifetime. `-c 1` is already spent by the time the
+   first frame is drawn, so the run is cut and says so, and the partial count is reported rather
+   than discarded. */
+{
+  const cut = await measure(["-n", String(FRAMES), "-f", "0", "-s", "4", "-c", "1"]);
+  check("a ceiling already spent cuts the frame loop and is reported, not discarded",
+    [cut.account.exit, cut.account.ceilingHit, cut.account.ceilingMs,
+      cut.account.frames < FRAMES, cut.account.want],
+    [0, true, 1, true, FRAMES]);
+}
+/* A ceiling that is not a positive number of ms is a usage refusal, on `std.complain`'s format
+   like every other flag in §12. Zero is included deliberately: a falsy ceiling must not read as
+   an absent flag and fall back to the default, which is the confusion `-f 0` is allowed to make
+   and `-c 0` is not. */
+for (const [arg, line] of [
+  ["0", "fbtest: -c 0: wants a positive number of ms"],
+  ["-5", "fbtest: -c -5: wants a positive number of ms"],
+  ["soon", "fbtest: -c soon: wants a positive number of ms"],
+]) {
+  const bad = await measure(["-c", arg]);
+  check(`fbtest -c ${arg} is refused on stderr: "${line}"`,
+    [bad.account.exit, bad.stderr.trim(), bad.stdout, traceOf(bad.dispatched).win_create],
+    [std.EXIT_USAGE, line, "", undefined]);
 }
 
 /* ---- the three real breaks ------------------------------------------------------------------
