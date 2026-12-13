@@ -177,11 +177,11 @@ has a second renderer the brief did not know about — `src/wm/taskbar.mjs:1375-
 build the start menu's right-hand places column, measured 5 rows with `data-places="5"` — so
 following the brief would have silently emptied it. The same brief named three registered sites
 reading the page-side desktop view when there are more: `check_m15`'s `icons > 0` clause
-(`scripts/check.py:19297`) reads it too. Both defects were the author's, and the delegate found
+(`scripts/check.py:19603`) reads it too. Both defects were the author's, and the delegate found
 both.
 
 This rule's own count drifted: it read "there are four" for one day. The second switchover delegate
-measured a fifth at `scripts/check.py:19902` — `READ_LANDING` does `const view = I.view; const
+measured a fifth at `scripts/check.py:20175` — `READ_LANDING` does `const view = I.view; const
 seen = view.report()`, so `check_landing` reads the page-side view too. Verified at `f140ce2`:
 `git show f140ce2:scripts/check.py | grep -n "view.report()"` names exactly `:5248` and `:17953`.
 A count of call sites MUST be re-grepped and MUST NOT be cited from a file, including this one;
@@ -631,6 +631,129 @@ you own if you want a peer's assurance to be checkable.
 **Stale when:** `scripts/check_links.py` refuses a `path:NNN` citation outright, so the rotting form
 cannot be written; or `scripts/check_style.py` reports per-line locations against the merge-base, so
 a net-zero count can no longer hide an exchange.
+
+**Added:** 2026-12-12.
+
+---
+
+## P19 — Anything known about another branch is a reading with a timestamp, not a fact
+
+A claim about a branch that has not merged MUST be re-measured at the moment it is acted on. A path,
+a line number, a constraint number, or a count taken from another branch — or offered to one — is a
+reading, and nothing makes it a fact until the merge.
+
+The forms below were all met in one evening across four parallel sessions, and they are not
+variations on one mistake — they fail at different times. **No count is written here on purpose**:
+this rule grew by three forms in the hour after it was first drafted, and a hand-kept figure beside
+a list that grows is P9's own subject. Count the rows:
+
+- **A path that does not resolve across branches.** `scripts/check_links.py` refuses a citation to a
+  file that exists only on an unpushed branch. Caught immediately, by the gate.
+- **A number range reported as if reserved.** A constraint range read off another branch is what
+  that branch held when asked. Two sessions renumbered three times between them.
+- **A number taken twice.** Two branches appended constraint 365 independently. Caught at the
+  rebase.
+- **A line anchor moved by someone else's insertion into a file you both only append to.** This one
+  has NO SYMPTOM until a third party merges, which is what separates it from the other three.
+- **A gap both parties correctly declined to duplicate.** This is the only form where neither
+  party is wrong about a fact. One session named a hazard in a commit message and a conversation;
+  the other, applying one fact one renderer, declined to write a second copy — and there was no
+  first copy, because a commit message and a transcript are not read by the person editing the
+  block. The care is what left the gap, so the obligation is positive: **before standing down on a
+  duplicate, the first copy MUST be confirmed present in the FILE a reader opens.** The prose above
+  `## Running it` in `CLAUDE.md` is the one that was missing.
+- **A push rejected as "behind its remote counterpart" when the branch is divergent, not behind.**
+  Git's hint names the remedy for the common case — pull, then push — and that remedy merges a
+  superseded line into a clean tree. Measured here: `origin/worktree-style-guidelines` carried 169
+  commits against main's 245, `a4f62e7` was not an ancestor of it, and 13 of its commits were
+  unreachable from main although their CONTENT had landed by another lineage. **What separates the
+  two worlds MUST be measured, not inferred from the hint**: `git merge-base --is-ancestor`, plus a
+  check that the work is present on the target by whatever path. A new branch name is then the cheap
+  correct move; a force-push would have destroyed the only copy of that history. A second session
+  reported the identical shape on its own stale branch the same evening.
+- **Another session's own status line, read beside a newer message from it.** A harness reported
+  "Suite is underway" for a session that had already told this one Chrome was free. Neither
+  statement was false: the sweep was running when the line was written, finished, and the release
+  followed, so the contradiction is two true readings in an order that reads as one. **The holder
+  of a shared resource MUST be established by asking the party that holds it**, and `pgrep` MUST
+  NOT settle it for any verb (P14). Asking produced the answer in one round trip; the process
+  listing was offered as corroboration by the party that answered and would not have been an
+  answer on its own.
+
+So the obligation is directional and not symmetric: an anchor into a shared file MUST be re-verified
+AFTER the rebase and never before it. Pre-aiming an anchor at a line another branch has not yet
+created is the hazard wearing the costume of the fix — a number guessed against an unmerged branch
+can only be right by coincidence, and it resolves silently when it is wrong in the other direction.
+
+A figure offered TO another session MUST carry what it is a reading of, so the receiver can re-take
+it rather than trust it. And the only authority on which numbers in a shared numbered file are
+taken is that file on the branch about to be landed on, read at the moment of the renumber. No
+agent's statement about its own range is evidence, including one's own: the claim *"381-384 are
+taken on my branch and 385 is still free"* was offered as evidence against this very hazard and was
+an instance of it within the hour, because the sender's range had grown after the sentence was
+written. **It is any numbered entry and not only a constraint**, and the widening was itself forced
+by a collision the first draft did not anticipate: this rule was written about
+`docs/CONSTRAINTS.md` and two sessions then wrote a `P18` into THIS file on the same afternoon. A
+number reserved for an idle session is a worse outcome than a collision, because nobody can account
+for the hole later.
+
+**A conflict resolver MUST read the number each side actually carries and MUST NOT assert the number
+it expects.** Mid-rebase, an earlier commit legitimately still carries the OLD number when the
+renumber lands in a later one, so an assertion on the expected value fires over a correct tree. And
+the recovery MUST be chained with `&&` and never `;`: a resolver that asserted, then ran
+`git add` and `rebase --continue` after a `;`, staged and committed the conflicted file WITH its
+markers, and the next commit failed to apply. `git rebase --abort` recovered it completely.
+
+**Why:** measured 2026-12-12 across four sessions on one machine. A session re-aimed two
+`docs/PRACTICES.md` anchors into `scripts/check.py` for its own insertion, and they drifted TWICE
+MORE on the same branch before it committed — first because the insertion grew a negative control
+and a no-isolation expectation after the first measurement, then again when that control's own
+documentation was corrected. The figure it had published to a peer as "203 lines" was ~400 by the
+time the peer read it, and ~460 when the branch was finally clean. The number was not stale through
+carelessness; it was stale because the work was still happening, and there is no moment before the
+merge at which it stops happening. A peer correctly declined to pre-aim its own anchor at the
+offered figure, took the predictable red instead, and resolved it in one edit.
+
+The same evening: `docs/CONSTRAINTS.md -> bench/m35-touch/probe.mjs` was refused because the probe
+was on a peer's unpushed branch, and a second session hit the identical refusal 20 minutes earlier
+citing a page that existed only on the first's. Three sessions, one structural cause.
+
+**Stale when:** only one branch is in flight against this repository, or `scripts/check_links.py`
+verifies a `path:NNN` anchor against the merge-base rather than the working tree — at which point
+the anchor half of this rule is enforced rather than remembered.
+
+**Added:** 2026-12-12.
+
+---
+
+## P20 — A sweep's verdict is its own summary line, and an exit code from a wrapper is not a verdict
+
+A run MUST be judged on the total it printed about itself. `ran N passed N` is the verdict;
+an exit code collected from anything that is not the harness MUST NOT be read as one.
+
+A truncated sweep is the dangerous shape, because it is all green as far as it got. Three `[ ok ]`
+rows and a zero exit is the most reassuring output a run that measured 8% of the tree can produce,
+and nothing in it is false — the three checks did pass. What is missing is the only line that says
+how many there were meant to be.
+
+So the test is *did the run print its own total?* — not *did it exit zero*, and not *was anything
+red*. A wait MUST be on a condition that watches for the summary line or for the process ending, and
+MUST NOT be a re-read of a log after a notification.
+
+This is the quiet half of a rule this project already has loudly: a BROKEN run measured nothing, so
+it is never evidence about the tree. The loud half announces itself with a tail of BROKEN at 0.00 s.
+The quiet half announces nothing at all.
+
+**Why:** measured 2026-12-12. A session started a full `scripts/check.py` with `nohup … &` and its
+harness reported *"completed exit code 0"* about forty seconds later. That code belonged to the
+wrapper shell, not to the suite, which was three checks into a seven-minute run. The log at that
+moment was eleven lines: a registry header, three `[ ok ]` rows, and no `ran N passed N` line. The
+session caught it on the absent summary alone and re-waited on a condition; the real run came out 36
+of 36. It is the gentler-double defect (constraint 98) one layer out — there the double was gentler
+than the kernel, here the SIGNAL was gentler than the run.
+
+**Stale when:** no sweep is ever started detached, or `scripts/check.py` writes a terminal sentinel
+file that a waiter can poll instead of a line of stdout.
 
 **Added:** 2026-12-12.
 

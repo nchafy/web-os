@@ -71,7 +71,7 @@
 import {
   DOBJ_BITMAP, DOBJ_CAP, DOBJ_MAX_BYTES, MAX_INLINE, BITMAP_HEADER, EINTR,
   POLLIN, POLLHUP, POLLERR, POLLNVAL, EHOSTGONE,
-  encodeBitmap, encodeBlit,
+  encodeBitmap, encodeBlit, fbShape,
 } from "/src/abi.mjs";
 
 const NAME = "fbtest";
@@ -146,21 +146,10 @@ export function fillStrip(buf, y0, rows, frame) {
  * the four-strip shape exists to make zero.
  */
 export function shapeOf(strips) {
-  const rows = H / strips;
-  const bytes = BITMAP_HEADER + W * rows * 4;
-  const chunks = Math.ceil(bytes / MAX_INLINE);
-  let appendCopy = 0;
-  for (let i = 1; i < chunks; i += 1) appendCopy += i * MAX_INLINE;
-  return {
-    strips,
-    rows,
-    bytes,
-    chunks,
-    appendCopy: appendCopy * strips,
-    frameBytes: bytes * strips,
-    // The floor this program claims: one set per strip, each possibly chunked, and one draw.
-    syscallsPerFrame: chunks * strips + 1,
-  };
+  // `fbShape` is the one definition, in `src/abi.mjs` because `src/bin/doom.mjs` draws through the
+  // same decomposition and a program may import nothing else. The signature stays this program's:
+  // the frame is fixed here, and the probe and `www/m33.html` both call `shapeOf(strips)`.
+  return fbShape(W, H, strips);
 }
 
 /** A strip count this program will accept, or the reason it will not. It must divide the frame,

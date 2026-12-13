@@ -107,9 +107,14 @@ const SKEL_LINKS = Object.freeze([
  * So the default is inverted. A row for a program not listed here runs it INSIDE a terminal —
  * `term --run <name>` — which is what Windows 7 does with a console program and what makes every
  * row in the menu open something a reader can see.
+ *
+ * Opening a window is necessary and not sufficient. `fbtest` opens one and is deliberately absent:
+ * what it is for is the report it writes to stdout, so a terminal beside its window is the half a
+ * reader came for. `doom` is listed because its window is the whole of it — its stdout is an
+ * account written at exit, and a terminal in front of the frame is in the way.
  */
 const OPENS_OWN_WINDOW = new Set([
-  "term", "winopen", "files", "imgview", "paint", "editor", "top", "xray", NAME,
+  "term", "winopen", "files", "imgview", "paint", "editor", "top", "xray", "doom", NAME,
 ]);
 
 /** Programs the menu does not list. ONE ENTRY AND A REASON: a second `desktop` is refused by the

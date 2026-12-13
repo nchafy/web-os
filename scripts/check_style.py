@@ -98,6 +98,94 @@ HTML_TEXT_RE = re.compile(r">([^<>]{3,})<")
 QUOTE_RE = re.compile(r"^[^\S\n]*>.*$", re.M)
 URL_RE = re.compile(r"https?://\S+")
 
+# ---------------------------------------------------------------------------
+# S7's column bound. Stated in `docs/STYLE.md` since it was written and gated by nothing until now,
+# which is why one page is 20 columns over it on 81 lines.
+# ---------------------------------------------------------------------------
+
+MAN_DIR = "src/doc/"
+PTY = REPO / "src" / "kernel" / "pty.mjs"
+_PTY_COLS = re.compile(r"\bcols:\s*(\d+)")
+
+
+def man_cols() -> int:
+    """S7's bound, read out of the pty rather than restated here.
+
+    A page wraps at the terminal's width or it wraps twice, so the number is the pty's default
+    `cols` and not a figure of this script's own. Derived and not copied, because a literal 80 in
+    two files is how the two come apart: if the default moves, the bound moves with it and nothing
+    has to remember that it should.
+    """
+    m = _PTY_COLS.search(PTY.read_text(encoding="utf-8"))
+    if not m:
+        # A refusal and never a default. A fallback here would score every page against a number
+        # the kernel does not use, report clean, and mean nothing.
+        raise SystemExit("check_style: no `cols:` default in %s, so S7 has no bound to apply"
+                         % PTY.relative_to(REPO))
+    return int(m.group(1))
+
+
+#: The pages that are over the bound, named rather than counted, with what each owes.
+#:
+#: A count would say the tree owes 81 lines and not WHICH page owes them. Each entry is a ceiling
+#: that may only fall, and it EXPIRES: a page that reaches zero overlong lines fails this gate
+#: until its row is deleted. That is the difference between recorded debt and a stale allowance —
+#: `scripts/publish.py`'s `UNFETCHED` carries the same shape for the same reason.
+#:
+#: THE EXPIRY AND THE DERIVED BOUND INTERACT IN ONE DIRECTION. If the pty's `cols:` default ever
+#: RISES, every row here reaches zero overlong lines in that same commit, and a satisfied row must
+#: be deleted or this gate fails — so one kernel line turns the gate red on every row at once. That
+#: is the mechanism working and not a defect, but a reader meets it as "I broke the gate by editing
+#: the pty", which is why the message below names the cause rather than only the row.
+MAN_DEBT = {
+    # Written to S6's 100 columns before S7 existed, and not reflowed here: its KEYS and FIELDS
+    # tables indent continuations to column 21, so rewrapping the glosses changes what
+    # `_doc_table_rows` in `scripts/check.py` parses, and that parse is asserted by `check_landing`
+    # — a browser check this change cannot run. The rewrap is owed with that check beside it.
+    "src/doc/xray.txt": 81,
+}
+
+
+def man_overlong(text: str, cols: int) -> list[int]:
+    """Line numbers of a manual page over `cols`. No exemptions: a page is plain text that a pty
+    wraps, so there is no fence, no table pipe and no URL to excuse. S6's exemptions are
+    markdown's."""
+    return [i for i, line in enumerate(text.splitlines(), 1) if len(line) > cols]
+
+
+def lint_man_pages() -> list[str]:
+    """Every page in `src/doc/` against S7's bound, and every debt row against its own expiry."""
+    problems = []
+    cols = man_cols()
+    pages = sorted(p for p in tracked() if p.startswith(MAN_DIR) and p.endswith(".txt"))
+    if not pages:
+        return ["check_style: no pages under %s, so S7's column bound asserts nothing" % MAN_DIR]
+    for p in pages:
+        over = man_overlong((REPO / p).read_text(encoding="utf-8", errors="replace"), cols)
+        allowed = MAN_DEBT.get(p)
+        if allowed is None:
+            if over:
+                widest = max(len(l) for i, l in
+                             enumerate((REPO / p).read_text(encoding="utf-8").splitlines(), 1)
+                             if i in over)
+                problems.append(
+                    "S7: %s has %d line(s) over %d columns, widest %d. first at %s:%d"
+                    % (p, len(over), cols, widest, p, over[0]))
+        elif not over:
+            problems.append(
+                "S7: %s is listed in MAN_DEBT and is now within %d columns. Delete its row — a "
+                "debt that outlives its subject is the stale allowance the row exists to avoid. "
+                "If EVERY row is reported here at once, the cause is probably the pty's `cols:` "
+                "default rising rather than the pages being rewrapped: the bound is read from "
+                "%s, so one line there satisfies every row in the same commit"
+                % (p, cols, PTY.relative_to(REPO)))
+        elif len(over) > allowed:
+            problems.append(
+                "S7: %s has %d line(s) over %d columns against %d recorded. A debt row may only "
+                "fall. first at %s:%d" % (p, len(over), cols, allowed, p, over[0]))
+    return problems
+
+
 #: S1 hunts pronouns, and three things that are not pronouns match its spelling of them. Each is
 #: blanked before scoring rather than exempted per file, because all three recur tree-wide:
 #:
@@ -670,17 +758,46 @@ def main(argv: list[str]) -> int:
                 print("  MISSED  %-38s %s scored nothing" % (name, rule), file=sys.stderr)
                 failures += 1
 
+        # S7's two mutants are not in TREE_MUTANTS because that list is scored through `scan`,
+        # which reads the budget scopes. A page is scored by `lint_man_pages`, so its mutants have
+        # to reach that function: one page over the bound, and one debt row whose subject has gone.
+        page = REPO / MAN_DIR / "__style_mutant__.txt"
+        for name, body, debt, needle in (
+            ("a page over the column bound",
+             "MUTANT\n\n" + "x" * (man_cols() + 1) + "\n", {},
+             "line(s) over %d columns" % man_cols()),
+            ("a debt row whose page is now clean",
+             "MUTANT\n\nshort enough\n", {str(page.relative_to(REPO)): 3},
+             "is now within %d columns" % man_cols()),
+        ):
+            page.write_text(body)
+            keep = dict(MAN_DEBT)
+            MAN_DEBT.clear()
+            MAN_DEBT.update(debt)
+            try:
+                caught = [x for x in lint_man_pages() if needle in x]
+            finally:
+                page.unlink()
+                MAN_DEBT.clear()
+                MAN_DEBT.update(keep)
+            if caught:
+                print("  caught  %-38s %s" % (name, caught[0]))
+            else:
+                print("  MISSED  %-38s S7 scored nothing" % name, file=sys.stderr)
+                failures += 1
+
         if failures:
             print("%d mutant(s) were not caught, so this linter has not been shown capable of "
                   "failing" % failures, file=sys.stderr)
             return 1
         print("\nall %d mutant(s) caught; docs/STYLE.md lints clean"
-              % (len(DOC_MUTANTS) + len(TREE_MUTANTS)))
+              % (len(DOC_MUTANTS) + len(TREE_MUTANTS) + 2))
         return 0
 
     problems = lint_doc(text)
     found = scan()
     problems += lint_budget(found, budget)
+    problems += lint_man_pages()
     for p in problems:
         print("  - %s" % p, file=sys.stderr)
     if problems:
@@ -690,6 +807,13 @@ def main(argv: list[str]) -> int:
           % len(rules(text)))
     print("the tree is within every ceiling: " + ", ".join(
         "%s %d/%s" % (r, len(found[r]), budget.get(r)) for r in sorted(found)))
+    # S7 is named separately because it is not a ceiling. It is a bound with one recorded debt, and
+    # a reader who cannot see the page count cannot tell "every page obeys it" from "no page was
+    # read" — the two print the same silence.
+    pages = [x for x in tracked() if x.startswith(MAN_DIR) and x.endswith(".txt")]
+    print("S7: %d manual page(s) within %d columns, %d carrying recorded debt (%s)"
+          % (len(pages) - len(MAN_DEBT), man_cols(), len(MAN_DEBT),
+             ", ".join(sorted(MAN_DEBT)) or "none"))
     return 0
 
 

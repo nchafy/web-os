@@ -81,6 +81,9 @@ scripts/
   check_practices.py  docs/PRACTICES.md carries an incident and a staleness test per rule
   fsfuzz.py       the fs codecs under node, plus 10k torn journals. No browser
   mkicons.py      the icon artwork; the PNGs are its output. --check is the drift gate
+  mkwad.py        the Doom map; the WAD is its output, generated and not downloaded (386).
+                  --check is the drift gate, and it verifies the bytes through the format's
+                  own rules rather than against a stored hash
   png.py          band_profile/transition/local_range: how a glass seam is sampled
   publish.py      assemble build/publish: the product is the OS and nothing else
 bench/            one directory per milestone, plus `range-optional/`, `shell-landing/` and
@@ -121,6 +124,9 @@ src/
     xray.mjs      M32: a frozen view of a growing trace history, stepped one record at a time.
                   A step is a record, so `stateAt` can say what each process is inside at a step.
                   Stepping costs 0 syscalls; `--learn` adds the lesson band and the census
+    doom.mjs      M37: a Doom map, walked one screen column at a time. It reads a real WAD
+                  and draws through the same four-strip blit `fbtest.mjs` priced. No BSP,
+                  no textures, no sprites, no actors — all four stated in `src/doc/doom.txt`
     sh.mjs        the shell
   lessons/        M32: the teaching corpus, one file per subject, mounted at `/usr/lessons`.
                   `src/bin/xray.mjs` builds its syscall map from these files' own `calls:`
@@ -199,6 +205,8 @@ row below rather than restate it.
 | A data format, its offer bit and its name | `DOBJ_*` + `fmtBit`/`fmtsOf`/`fmtName` and `DOBJ_FORMATS`/`DOBJ_FMT_ALL` in `src/abi.mjs`. The offer is a bitmask with one definition and three readers |
 | What `0xRRGGBBAA` means | `unpackColor` in `src/abi.mjs`, with `cssColor` for a canvas and `pixelColor` for a pixel read back. The two APIs disagree about alpha (224) |
 | The surface budget | `SURFACE_BUDGET_PX` and `SURFACE_MAX_PX` in `src/abi.mjs`; the accounting is `WinMgr.surface`/`releaseSurface` in `src/kernel/wins.mjs` |
+| How a frame of a process's own pixels is cut into payloads | `fbShape(w, h, strips)` in `src/abi.mjs` — strips, rows, bytes, chunks, the append recopy and the syscalls a frame, all derived from `MAX_INLINE` and `BITMAP_HEADER`. In `src/abi.mjs` and not in a program because `src/bin/fbtest.mjs` and `src/bin/doom.mjs` both draw through it and a program may import nothing else. `shapeOf(strips)` in `fbtest.mjs` keeps its own signature over it: the frame is fixed there, and the probe and `www/m33.html` both call it |
+| A row's address inside a strip payload | `(y - top)` in `paintSpan`, `src/bin/doom.mjs` — the row's position WITHIN its strip and never in the frame. A strip is a payload with its own origin, so indexing by the frame row drops every write for strips 1 to 3 past the end of a 50-row buffer: 1 of 4 strips written, measured in both engines. `--negative frame-row-offset` is that world, and `bench/m37-doom/probe.mjs`'s `pixelAt` is deliberately NOT the writer's arithmetic — a reader sharing it would agree about a frame neither draws correctly |
 | The z-order, and who may be raised over whom | `WinMgr.stack` and `blockingFor` in `src/kernel/wins.mjs`. The page renders the order it is sent and decides nothing (226) |
 | What a modality means | `WMODAL_*` (scope) and `WMODE_*` (behaviour) in `src/abi.mjs`: two axes, because one cannot tell a tooltip from a save dialog |
 | Which bindings a process realm loses | `TARGETS` in `src/libos/lockdown.mjs`. A check enumerates it; `bench/m6-realm/program.mjs` MUST import it |
@@ -654,6 +662,37 @@ Do not "fix" these. Each is load-bearing.
   Python's `round` is half-to-even: 11 CSS px at dpr 1.5 is JS 17 and Python 16. A set derived with
   the wrong rounding publishes a row nothing draws at and omits one two programs do, with no error
   anywhere, because an undeclared size falls back by design. (303)
+- **A response header read as POLICY must come from a response the edge did not serve from store,
+  and `cf-cache-status` must be recorded beside any header quoted from the deployed origin.**
+  Constraint 385 first stated that the deployed origin sends no `Cache-Control` on assets, and an
+  explanation about heuristic caching was built on it. Every response that was read off carried
+  `cf-cache-status: HIT` and came from the PREVIOUS deploy; once the edge was purged the same three
+  paths answer `public, max-age=0, must-revalidate`, so the header being called the origin's policy
+  was an artefact of the cache and the mechanism blamed was never available. 385 names the error
+  rather than quietly replacing the figure, because the wrong reading is the more instructive half.
+- **Ask what a lever does when its subject is already correct. A lever that cannot move reports
+  the same green as a passing check, and the number is the thing that lies.** Four species, three
+  of them shipped on one day across three sessions, so this is a class and not three bugs. *Inert*:
+  `bench/m37-doom/probe.mjs --prove-failure` reached exactly one expression and inverted nothing,
+  printing `failed: 0` in every world while being the string its own `control_address` cited.
+  *Attached to nothing*: its `--control` re-implemented the broken arithmetic locally and asserted
+  against its own copy, so it would have passed over a renderer that had been DELETED. *Half-
+  matched*: a `no-recovery` needle matched one of two recovery sites, so the control scored a
+  half-fixed tree as the broken one. *Over a world the rig never built*: a cache-warming probe
+  reported `0 of 8 clause(s) failed` against an origin sending `no-store`, where no cache could
+  exist. None is catchable by running the thing and reading the number. What catches each is a
+  control ON the control: an inversion must be shown to fire, a needle must appear a KNOWN number
+  of times or the run refuses, a declaration that over-reaches must be named, and a rig must refuse
+  a subject it cannot host. `bench/m37-doom/probe.mjs` carries three such controls and they fire.
+- **A control's sample must be chosen by what the patch changes, and not by what the clause is
+  about.** A sample confined to the region a patch leaves CORRECT agrees in both worlds, so the
+  clause inverts, fires, and verifies nothing. M37's strip-offset control is the measured case: the
+  patch addresses a strip by the frame row, which draws strip 0 correctly and drops the other
+  three, so the proposed repair — narrow the lattice to the rows the strip writes — would have read
+  only the quarter the patch does not touch. What closed it was changing WHAT is sampled rather
+  than where: one point per strip reading ALPHA, since `encodeBitmap` zero-fills and `renderFrame`
+  fills every column, so alpha 0 is a payload nothing was written into. That is a different
+  measurement, not a narrower one.
 - **A deduplication must be surveyed before it is designed**, because two copies of one fact have
   already diverged and the divergence is what the merge costs. `bench/m25-grid/` ran before any
   source file was touched and found the desktop's grid and the file manager's disagree on fill
@@ -768,6 +807,13 @@ and the other a single check BROKEN at 13 s with 15 of 22 expectations recorded,
 `pkill -f "showup-chrome-"` run in between. Each agent read the other's kill as a property of its
 own subject. So the 0.00 s tail above is sufficient and not necessary — with several agents on one
 machine, serialise by agreement: ask for the machine, and say when you are done.
+
+**And "ask the other agents" is an incomplete diagnosis, not a complete one.** Every incident above
+is between agents, so a reader meeting a tail of BROKEN has nothing in this file to recognise a
+single-worktree cause by — and one exists: `bench/m35-touch/probe.py` launches its own Chrome per
+phase, and four of its controls beside a sweep took the CDP channel down from ONE worktree, 32
+BROKEN, no tree change. So the question is what else on this machine starts a browser, not only who
+else does.
 
 **A count of `showup-chrome-` does not settle it either.** `pgrep -fc "showup-chrome-"` was sampled
 at 0 twice during a live sweep and read as "pre-browser"; it is equally consistent with between
@@ -922,6 +968,7 @@ scripts/check_practices.py --prove-failure   # ...and it MUST catch the five bad
                                      # whether the linter said anything at all (P16)
 scripts/fsfuzz.py                    # the fs codecs under node + 10k torn journals. No browser
 scripts/mkicons.py                   # write the icons; --check is the drift gate
+scripts/mkwad.py                     # write the Doom map; --check is the drift gate
 scripts/bidi.py                      # Firefox with real trusted input, and its own self-test
 
 node bench/m7-win/probe.mjs          # the window table and one window, under node
@@ -943,6 +990,38 @@ node bench/ramdisk/probe.mjs         # THE RAM DEVICE UNDER THE REAL `makeIoCore
 node bench/m21-bin/probe.mjs         # can a delete-to-Bin survive a torn journal? (309, 310)
 node bench/m21-abi/probe.mjs         # `utimes` and `realpath`, every refusal asserted separately
 node bench/m23-blit/probe.mjs        # `DL_BLIT`'s codec, its five refusals and the payload map
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/probe.mjs
+                                     # M37's measurement, taken BEFORE the page existed: the
+                                     # real `renderFrame` over the real generated WAD in plain
+                                     # node. 34 clauses -- the lump directory, the map's
+                                     # geometry, the frame's coverage, the projection's own
+                                     # arithmetic at two known distances, the walk and the turn,
+                                     # and the cost of searching a sector 20x longer (388).
+                                     # ~3,100 fps, frame mean 0.32 ms, 448.5 segments a frame,
+                                     # which is 55x the 28 ms pace. It has NONE of the browser's
+                                     # four real costs and says so in its own output (387)
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/probe.mjs \
+        --prove-failure              # ...BOTH breaks, each a patched copy of the real module with
+                                     # one needle replaced -- the same line `scripts/check.py`'s
+                                     # `_m37_frame_row_offset` patches in the SERVED file -- each
+                                     # declaring the readings it must move and the readings it must
+                                     # not. Exit 4 when one over-reaches or when a needle stopped
+                                     # matching, which is the clause that keeps a vacuous break from
+                                     # reporting PASS. The first version of this flag reached one
+                                     # expression and inverted nothing
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/probe.mjs \
+        --control strip-row-offset   # ...a strip indexed by the FRAME row instead of the row
+                                     # within it: 16,000 of 64,000 pixels covered. Its `pixelAt`
+                                     # is deliberately not the writer's arithmetic, which is what
+                                     # makes this the gate on the ADDRESSING -- the browser's
+                                     # pixel clause cannot be, because page and program share
+                                     # one `renderFrame`. 16,000 of 64,000 pixels and
+                                     # `16000,0,0,0` across the strips, PRINTED on the passing
+                                     # path: a control that says PASS without saying what it
+                                     # measured is not evidence to anyone who did not write it.
+                                     # `--control no-falloff` is the mirror -- the frame is written
+                                     # correctly and only the shading reading moves -- which is what
+                                     # stops the two breaks proving one fact twice
 node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-xray/probe.mjs
                                      # M32's measurement, taken before the program existed: five
                                      # ways a trace viewer draws a clean picture of a wrong
@@ -1042,6 +1121,24 @@ python3 bench/m21-bin/firefox-bin.py             # can a file deleted by mistake
 python3 bench/m22-switch/firefox-shell.py        # the whole shell in a second engine
 python3 bench/m23-blit/firefox-views.py          # the file manager's views, search and trail
 python3 bench/m25-grid/firefox-desk.py           # can a reader drop a file and tidy an icon?
+python3 bench/m37-doom/firefox-doom.py           # Does a Doom map render, and can a reader walk
+                                                 # it? 29 of 29 of the page's own clauses at dpr
+                                                 # 1 where Chrome drives at 2, and the rates
+                                                 # agree (161.8 against 175.9 fps) -- what a
+                                                 # geometry derived from measured rects looks
+                                                 # like. It then drives the bare url with real
+                                                 # trusted keys, because `?proofs=1` dispatches a
+                                                 # synthetic `KeyboardEvent` in BOTH engines and
+                                                 # so proves the handler and not the route from a
+                                                 # keyboard. The presses MUST be spaced -- a
+                                                 # press is one frame of movement (389), so eight
+                                                 # in one `performActions` is one frame of turn
+                                                 # and moved a single colour channel by 1 -- and
+                                                 # the window MUST be raised by its taskbar
+                                                 # button first, since `term` is staged last and
+                                                 # the kernel cascades it over the canvas centre.
+                                                 # Both reported a dead key path over a product
+                                                 # that was fine
 python3 bench/m32-xray/firefox-xray.py           # the X-ray, running the page's own clauses
                                                  # rather than a second opinion: 52 of 52 at
                                                  # dpr 1 where Chrome drives at dpr 2, plus
