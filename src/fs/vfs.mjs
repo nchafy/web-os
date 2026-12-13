@@ -994,12 +994,19 @@ export class VFS {
   }
 
   /** Every blob name a healthy volume should hold. fsck compares it against what the directory
-   *  actually has, which is how a lost blob is found. */
+   *  actually has, which is how a lost blob is found.
+   *
+   *  `gen` RIDES THE ROW BESIDE THE NAME IT IS PART OF, so a second reader never has to take the
+   *  name apart: `/proc/fsstat` publishes the generation as its own column and `blobName`'s output
+   *  as another, and a program that split `ino.gen` itself would be a second copy of this format
+   *  living in userland. fsck reads `name`, `ino` and `size` and is untouched by the field. */
   blobNames() {
     const out = [];
     for (const inode of this.inodes.values()) {
       if (inode.type === FILE && inode.gen > 0) {
-        out.push({ name: blobName(inode.ino, inode.gen), ino: inode.ino, size: inode.size });
+        out.push({
+          name: blobName(inode.ino, inode.gen), ino: inode.ino, gen: inode.gen, size: inode.size,
+        });
       }
     }
     return out;

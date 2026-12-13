@@ -20338,10 +20338,13 @@ def _landing_docs(manifest: str) -> Dict[str, Any]:
 
     THE BLOCK IS `KEYS` OR `OPTIONS` TO THE END OF THE FILE (`_doc_table_block`), not a heading to
     the next heading, so a second two-column table below it — `files`' pointer gestures are one —
-    is covered without this parser learning what a heading is. Measured over all 38 pages: 32 rows
-    for `xray`, 30 for `sh`, 29 for `files`, 14 for `editor`, 12 each for `paint` and `top`, 9 each
-    for `grep` and `winopen`, and one to four for each of the rest — 214 in total over 11 distinct
-    counts. Widening the heading to either one moved none of the four `KEYS`-first pages' counts.
+    is covered without this parser learning what a heading is. Measured over all 40 pages by
+    re-running `_doc_table_block` + `_DOC_KEY_ROW` across every `doc/` row of `USR_ENTRIES`: 35 rows
+    for `xray`, 30 for `sh`, 29 for `files`, 16 for `debugfs`, 14 for `editor`, 12 each for `paint`
+    and `top`, and nine or fewer for each of the rest — 236 in total over 12 distinct counts. These
+    three aggregates are HAND-KEPT and so are the first thing here to go stale; the clause itself
+    derives and does not read them. Widening the heading to either `KEYS` or `OPTIONS` moved none of
+    the four `KEYS`-first pages' counts.
     What it moved is the other 34, which open on `OPTIONS` and which this refused outright before.
 
     DERIVED FROM THE MANIFEST AND THEN FROM THE FILES, never from a list here. `USR_ENTRIES` is

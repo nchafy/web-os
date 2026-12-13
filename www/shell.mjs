@@ -134,6 +134,22 @@ export const PROGRAMS = Object.freeze({
     argv: (ms) => ["xray", "-c", String(ms)],
   },
   /**
+   * THE FILESYSTEM'S OWN STRUCTURE: which inode a name reaches, which names reach one inode, which
+   * blob holds its bytes, and what the superblock and the journal said at mount.
+   *
+   * NOT STAGED, for `xray`'s reason — a third window on a first-run desktop sits on the icon column
+   * — and reachable the same two ways: the Start menu, because `OPENS_OWN_WINDOW` in
+   * `src/bin/desktop.mjs` names it, and a prompt. The row is here so a page or a bench can stage it
+   * by name and be covered by the ceiling rule.
+   *
+   * THE CEILING, for `top`'s reason: its flag is `-c` and it REFUSES a value `std.wholeNumber`
+   * rejects or a zero, so a mistyped ceiling is a usage complaint and not a silent default.
+   */
+  debugfs: {
+    url: "/src/bin/debugfs.mjs",
+    argv: (ms) => ["debugfs", "-c", String(ms)],
+  },
+  /**
    * A frame of a process's own pixels, as fast as the channel will take it (M33).
    *
    * The ceiling becomes a frame count, because this is the one program here with no ceiling flag:
@@ -206,7 +222,13 @@ export const DESKTOP_HELP = Object.freeze([
   "  run `xray` to watch the syscalls the desktop is making right now, select one, and read the",
   "  principle it is an instance of — `]` and `[` step the lessons, including the ones about what",
   "  this system does NOT have (no scheduler, no virtual memory, no fork)",
-  "  type `files /usr`, `top`, `xray` or `paint` at the prompt for more to open",
+  /* THE FILESYSTEM, LOOKED AT. The lesson is the separation of a name from an inode, so the line
+   * names the pair of commands that produces it rather than the window: `ln` makes the second name
+   * and the NAMES view is where one inode is seen wearing both. */
+  "  run `debugfs` to see the filesystem's own structure — one row per inode and the names that",
+  "  reach it, the blob each one's bytes live in, and what the journal did with its tail at mount.",
+  "  `ln a b` gives a file a second name; the NAMES view shows one inode with both on it",
+  "  type `files /usr`, `top`, `xray`, `debugfs` or `paint` at the prompt for more to open",
 ]);
 
 /**

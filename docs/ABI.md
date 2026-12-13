@@ -220,9 +220,23 @@ never accept a caller-supplied URL (`docs/LEARNING-MODE.md` §6). When these lan
 URL gives every process an SSRF primitive aimed at the browser's network position, which M6 deletes
 `fetch` from the process realm to prevent.
 
-`statfs`'s path is **optional**: an empty byte region means the root mount, which the libos stub
-sends, and a path names the mount that owns it. Ignoring the path would make `statfs("/proc")`
-report the OPFS volume's numbers.
+`statfs`'s path is **optional**: an empty byte region means the root mount, and a path names the
+mount that owns it. Ignoring the path would make `statfs("/proc")` report the OPFS volume's numbers.
+**The stub sent no path at all until `src/bin/debugfs.mjs` needed one**, so every mount but the root
+was unaskable from userland and this paragraph described a capability no program could reach —
+`src/libos/syscall.mjs`'s `statfs(path)` now forwards it. An empty string is the root deliberately:
+the kernel's discriminator is the request's byte length, so inventing a refusal in the stub would be
+one side disagreeing with the other about what was asked.
+
+**`/proc/fsstat`** publishes the durable volume's own state: the superblock's generation and slot,
+the journal's sequence span and what replay did with its tail at mount, the live inode counts, and a
+table of blob-per-inode. Two tenses in one file, and the `boot` key prefix is the whole rule — a
+`boot` key is what this boot found on disk, every other key is now, and `bootinodes`/`inodes` is the
+pair fsck compares. The state lives in `src/fs/superblock.mjs` and `src/fs/journal.mjs`, which are
+**pure**, so it is rendered at the kernel edge off `Store`'s fields rather than by a codec that
+reaches for storage. The blob table's row cap is derived from `MAX_INLINE` and published as
+`blobslimit`, `TRACE_RENDER_LIMIT`'s rule. It does not publish which **device** the volume is on
+(constraint 364).
 
 Longest prefix is taken on **component boundaries, not on the string**. `/usrlocal` is not inside
 the `/usr` mount.

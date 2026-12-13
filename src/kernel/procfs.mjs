@@ -2,7 +2,7 @@
 // control is a cached listing, which must make a killed pid linger in `ls /proc`.
 
 import { DIR, FILE } from "../fs/vfs.mjs";
-import { WEV_BYTES } from "../abi.mjs";
+import { WEV_BYTES, MAX_INLINE } from "../abi.mjs";
 import { SynthFS, relParts } from "./synth.mjs";
 import { RUNNING, SPAWNING, ZOMBIE, DEAD } from "./table.mjs";
 
@@ -12,6 +12,27 @@ const STATE_NAME = {
   [ZOMBIE]: "zombie",
   [DEAD]: "dead",
 };
+
+/** `/proc/fsstat`'s blob table header. One definition, read by the renderer and by the arithmetic
+ *  that prices the table's room. */
+const FSSTAT_TABLE_HEAD = "ino\tgen\tsize\tblob";
+
+/**
+ * THE WIDEST BLOB ROW THIS RENDERER CAN EMIT, as a row it actually BUILDS rather than a sum of
+ * guessed field widths — `src/kernel/devfs.mjs`'s `TRACE_ROW_MAX` and the measurement that forced
+ * that shape (two independent derivations that ADDED UP widths were both wrong).
+ *
+ * EVERY FIELD IS BOUNDED BY WHAT THE RECORD CAN HOLD AND NOT BY WHAT THIS VOLUME HOLDS TODAY. An
+ * inode number, a generation and a size are all unbounded safe integers, so each is priced at
+ * `MAX_SAFE_INTEGER`; a bound that tracks the current contents is not a bound. The blob name is
+ * `ino.gen`, so it is priced as both at once.
+ */
+const FSSTAT_BLOB_ROW_MAX = [
+  Number.MAX_SAFE_INTEGER,
+  Number.MAX_SAFE_INTEGER,
+  Number.MAX_SAFE_INTEGER,
+  `${Number.MAX_SAFE_INTEGER}.${Number.MAX_SAFE_INTEGER}`,
+].join("\t").length + 1;
 
 /** `/proc/<pid>`'s children. `fd` is a directory and is handled separately, its children not being
  *  a fixed set. */
@@ -250,10 +271,198 @@ export function makeProcFS(ctx) {
     ].join("\t")).join("\n")}\n`;
   };
 
+  /**
+   * `/proc/fsstat`: THE DURABLE VOLUME'S OWN STATE — the superblock, the journal and the blob map.
+   * REGENERATED PER READ like everything else here.
+   *
+   * IT EXISTS BECAUSE NOTHING PUBLISHED ANY OF IT. `src/fs/superblock.mjs` and
+   * `src/fs/journal.mjs` hold the generation, the record sequence and the replay's verdict, and
+   * `src/fs/` is PURE — a codec that reached for storage inside its parse path would break
+   * `scripts/fsfuzz.py`'s gate, which is the whole reason replay is fuzzable. So the publishing
+   * happens HERE, at the kernel edge, by reading `Store`'s own fields. `fsState()` in
+   * `src/kernel/kernel.mjs` is the PAGE's renderer of the same source and this is the PROCESS's;
+   * neither derives from the other, and both read `Store`.
+   *
+   * WHAT IT REFUSES TO PUBLISH, with the reason beside each:
+   *
+   *   `store`/`storeWhy` — which DEVICE the volume is on. Constraint 364 makes that field data for
+   *   a gate and nothing else, by instruction: a desktop on OPFS and a desktop on the ramdisk are
+   *   the same picture, and a reader is not asked to care which they got. Publishing it here would
+   *   put it one `cat` from a window.
+   *
+   *   An fsck problem's `why` — each is a PARAGRAPH (`src/fs/fsck.mjs`), and `key:\tvalue` has no
+   *   room for one. `bootproblems` counts them and `bootproblemkinds` names their `what`, so a
+   *   read-only volume says how many things are wrong and what kind; the texts stay in the boot
+   *   report the page renders.
+   *
+   * TWO TENSES, AND THE PREFIX IS THE WHOLE RULE. A key beginning `boot` is what THIS BOOT FOUND
+   * ON DISK and cannot change while the kernel runs; every other key is NOW. The pair
+   * `bootinodes`/`inodes` is the sharpest case — fsck compares exactly those two to find a torn
+   * commit — and two unprefixed names for them would have made that comparison unreadable.
+   *
+   * `groups` IS FIRST AND NAMES THE HALVES THAT ARE PRESENT, so "the kernel had no reading" is
+   * distinguishable from "the reader failed to parse". A key absent from a group that IS present
+   * means the kernel had no reading for that key alone. Absent and zero are different claims
+   * (constraints 353, 354), so neither is ever written as the other.
+   *
+   * THE COST IS PAID ON A BARE `ls` TOO, and that is inherited rather than new: `SynthFS.listRel`
+   * calls `lookup` on every child to learn its type, so listing `/proc` builds this whole string —
+   * `blobNames()` included, which is O(inodes) — to read one field off it. `/dev/trace` has the
+   * same shape and renders the entire ring for an `ls /dev` (`src/kernel/synth.mjs`' `#info`
+   * docstring is where that was first written down). Closing it means giving a row a cheap type,
+   * which is a change to `SynthFS` and not to this file.
+   */
+  const fsstatText = () => {
+    const state = ctx.fs ? ctx.fs() : null;
+    const groups = [];
+    const lines = [];
+    /** One line, with every tab and newline flattened: this file's format is `key:\tvalue`, so a
+     *  value carrying either would be read as a second field or a second line. */
+    const put = (key, value) => lines.push(`${key}:\t${String(value).replace(/[\t\r\n]+/g, " ")}`);
+    const flag = (v) => (v ? 1 : 0);
+
+    if (!state) {
+      // No source at all. `groups` is empty rather than absent, because a reader that found no
+      // `groups` line could not tell this file from one it failed to read.
+      return `groups:\t\nmounted:\t0\nwhy:\tthe kernel published no filesystem state\n`;
+    }
+    const store = state.store || null;
+
+    groups.push("volume");
+    const root = ctx.mounts && ctx.mounts() ? ctx.mounts().root : null;
+    // WHICH MOUNT THIS FILE IS ABOUT, as a path and not as a type. It is the only durable mount —
+    // `MountTable.add` asserts the root is OPFS and sets `durable` from that — so a reader of
+    // `/proc/mounts` can join the two tables on this one field instead of restating the type test.
+    put("volume", root ? root.path : "-");
+    put("mounted", flag(store));
+    put("notes", state.notes | 0);
+    if (state.why) put("why", state.why);
+    if (store) {
+      put("mode", store.mode);
+      put("readonly", flag(store.readOnly));
+      put("generation", String(store.generation));
+      put("slot", store.slot);
+
+      groups.push("journal");
+      put("journalfirstseq", String(store.journalFirstSeq));
+      put("seq", String(store.seq));
+      /* HOW MANY RECORDS A CRASH WOULD REPLAY RIGHT NOW. Subtracted HERE and not in a reader: the
+       * two sequences are BigInt and the difference is the one figure that answers "what has not
+       * been folded into a snapshot yet", so a program computing it would own arithmetic over a
+       * pair of 64-bit counters it has no other use for. */
+      put("records", String(store.seq - store.journalFirstSeq));
+      // WHETHER THE NEWEST RECORDS ARE FLUSHED. `false` here is what makes a write survive; `true`
+      // means the journal holds appended bytes the platform has not been asked to persist yet
+      // (constraint 23 — `fsync`, snapshot and idle are the flush points).
+      put("dirty", flag(store.dirty));
+      put("appends", store.stats.journalAppends);
+      put("flushes", store.stats.journalFlushes);
+      put("burns", store.stats.journalBurns);
+      put("snapshots", store.stats.snapshots);
+      put("blobwrites", store.stats.blobWrites);
+      put("blobflushes", store.stats.blobFlushes);
+      put("casrefusals", store.stats.casRefusals);
+
+      if (store.vfs) {
+        groups.push("tree");
+        const counted = store.vfs.stats();
+        put("inodes", counted.inodes);
+        put("dirs", counted.dirs);
+        put("files", counted.files);
+        put("links", counted.links);
+        put("bytes", counted.bytes);
+        put("nextino", counted.nextIno);
+      }
+
+      const report = store.report || null;
+      if (report) {
+        groups.push("boot");
+        put("bootmountable", report.mountable);
+        if (report.lock) put("bootlock", flag(report.lock.ok));
+        const sb = report.superblock;
+        if (sb && sb.ok) {
+          put("bootgeneration", sb.generation);
+          put("bootslot", sb.chose);
+          put("bootslotsvalid", sb.validSlots);
+          put("bootslots", sb.of);
+          // THREE WAYS A SLOT IS NOT USABLE, kept apart because they are three volumes. `fsck`
+          // separates them for that reason: a young filesystem has absent slots and is healthy.
+          if (sb.damagedSlots !== undefined) put("bootslotsdamaged", sb.damagedSlots);
+          if (sb.absentSlots !== undefined) put("bootslotsabsent", sb.absentSlots);
+          if (sb.unreadableSlots !== undefined) put("bootslotsunreadable", sb.unreadableSlots);
+          if (sb.super) {
+            // THE SUPERBLOCK'S OWN COUNTS, which are a SECOND INDEPENDENT RECORD of `inodes` and
+            // `nextino` above. `fsck` compares exactly these pairs, and a mismatch means one of
+            // the two writes did not land — which is why both are published rather than reconciled.
+            put("bootinodes", sb.super.inodeCount);
+            put("bootnextino", sb.super.nextIno);
+            put("bootmajor", sb.super.major);
+            put("bootminor", sb.super.minor);
+          }
+        }
+        const jr = report.journal;
+        if (jr) {
+          put("bootjournalbytes", jr.bytes);
+          put("bootrecords", jr.records);
+          put("bootapplied", jr.applied);
+          put("bootdiscarded", jr.discardedBytes);
+          put("bootconsumed", jr.consumed);
+          /* `-` MEANS REPLAY REACHED THE END OF THE JOURNAL, and a word means it stopped there and
+           * the tail was DISCARDED (`src/fs/journal.mjs`'s `REFUSE` names, or `seq-gap`). It is a
+           * reason and never a boolean, because "it stopped" and "it stopped because the CRC did
+           * not match" are different findings and the second is the one that names the layer. */
+          put("bootstopped", jr.stopped === null ? "-" : jr.stopped);
+          if (jr.stopped !== null) put("bootstoppedat", jr.stoppedAt);
+        }
+        const problems = Array.isArray(report.problems) ? report.problems : [];
+        put("bootproblems", problems.length);
+        const kinds = [...new Set(problems.map((p) => p.what))];
+        put("bootproblemkinds", kinds.length ? kinds.join(",") : "-");
+      }
+    }
+
+    /* THE BLOB MAP: one row per committed generation, which is where a file's bytes actually are.
+     *
+     * IT IS THE ONE PART OF THIS FILE THAT CAN BE TRUNCATED, so it carries its own census. The
+     * limit is DERIVED from `MAX_INLINE`, the header this read actually produced, and a worst-case
+     * row — never chosen, for `TRACE_RENDER_LIMIT`'s reason (constraint 352): a smaller number is
+     * a reader's loss and nothing else. It is PUBLISHED, so a reader reads the bound it was given
+     * instead of believing one.
+     *
+     * SORTED BY INODE, because `blobNames` walks a Map whose order is the image's, and two reads of
+     * a growing volume must agree about which rows the limit kept.
+     */
+    let table = "";
+    if (store && store.vfs) {
+      groups.push("blobs");
+      const all = store.vfs.blobNames().sort((a, b) => a.ino - b.ino);
+      const head = `${lines.join("\n")}\n`;
+      const room = MAX_INLINE - head.length - FSSTAT_TABLE_HEAD.length - 2;
+      const limit = Math.max(0, Math.floor(room / FSSTAT_BLOB_ROW_MAX));
+      const shown = all.slice(0, limit);
+      put("blobs", all.length);
+      put("blobsshown", shown.length);
+      put("blobslimit", limit);
+      /* `ino`, `gen` AND `blob` TOGETHER, AND THE REDUNDANCY IS DELIBERATE. `blob` is
+       * `src/fs/vfs.mjs`'s own `blobName` output — the name the flat directory really uses — and
+       * the two integers are published beside it so a program draws the parts without taking the
+       * composite apart. A reader that built `${ino}.${gen}` itself would be a second copy of that
+       * format living in userland. */
+      table = `\n${FSSTAT_TABLE_HEAD}\n${shown.map((b) => [b.ino, b.gen, b.size, b.name]
+        .join("\t")).join("\n")}${shown.length ? "\n" : ""}`;
+    }
+
+    return `groups:\t${groups.join(" ")}\n${lines.join("\n")}\n${table}`;
+  };
+
   const lookup = (rel) => {
     const parts = relParts(rel);
 
     if (parts.length === 0) return { type: DIR };
+    if (parts.length === 1 && parts[0] === "fsstat") {
+      // A write, a snapshot and a journal flush all move it, so a published size would go stale.
+      return { type: FILE, content: fsstatText(), volatile: true };
+    }
     if (parts.length === 1 && parts[0] === "mounts") {
       // A mount can be added or removed, so a published size would go stale.
       return { type: FILE, content: mountsText(), volatile: true };
@@ -305,7 +514,7 @@ export function makeProcFS(ctx) {
 
   const list = (rel) => {
     const parts = relParts(rel);
-    if (parts.length === 0) return [...livePids().map(String), "dataobj", "mounts"];
+    if (parts.length === 0) return [...livePids().map(String), "dataobj", "fsstat", "mounts"];
     const pid = pidOf(parts[0]);
     if (pid === null) return null;
     const slot = slotOf(pid);
