@@ -4078,6 +4078,47 @@ and
     a browser that refuses the handle both would be about the ramdisk without saying so. They are
     not gated here because this is the kernel and not their rig; `store` is published so each can.
 
+365. **A RANGED RESPONSE CAN BE REWRITTEN BETWEEN THE ORIGIN AND THE KERNEL, SO A 206 MUST BE
+    CHECKED AGAINST ITS OWN `Content-Range` AND THE PAGE'S OWN ORIGIN MUST RECOVER RATHER THAN
+    REFUSE.** A reader reported the deployed site refusing to boot in NORMAL Chrome while working
+    in INCOGNITO:
+    `MOUNT: /usr not mounted — ENODEV ... provider local failed its capability probe:
+    wrong-byte-count (asked for 64 B, got 0 B)`, followed by
+    `spawn /usr/bin/sh: ENOENT` — no `/usr`, so no programs.
+    **THE 206 DID NOT COME FROM THE ORIGIN, AND THAT IS WHAT NAMES THE CAUSE.** `wrong-byte-count`
+    is reachable only on the 206 path, and the deployed origin sends no 206 at all: measured, it
+    ignores `Range` and answers 200 with the whole object (347). So the response was synthesised
+    between the origin and this code — a browser HTTP cache answering a range out of a stored
+    whole object, or an extension rewriting responses. Extensions are off in incognito by default,
+    which is the reader's split; the cache is not, and was measured NOT to reproduce it (below).
+    **THE READ PATH WAS SILENTLY WORSE THAN THE PROBE.** `readRange`'s 206 branch had NO length
+    test, so a 206 carrying 0 B returned 0 B as the object's CONTENTS — a module linking to
+    nothing, an empty `/usr/bin/sh` — with nothing raised anywhere. A probe reads ONE object and a
+    mount reads about 62, so the probe passing says nothing about the rest.
+    **THE TEST IS AGAINST THE HEADER AND NOT AGAINST THE LENGTH ASKED FOR.** A read of
+    `bytes=0-63` against a 20 B object is correctly answered `bytes 0-19/20` with 20 B, so
+    comparing with the request would refuse a correct response. `servedLengthOf` parses the
+    interval the response itself claims.
+    **THE RECOVERY IS THE `rangeOptional` ROW'S AND REACHES NO OTHER PROVIDER.** For `local` a
+    mangled 206 refetches the whole object with `cache: "reload"` and slices — the path that row
+    already exists for (D46) — and reports `PROBE.MANGLED`, never `PROBE.SLICED`, because a
+    reader's browser rewriting a response is a different fact from an origin ignoring `Range` and
+    a caller that cannot tell them apart cannot report either. For every other row a mangled 206
+    is still `PROBE.SHORT` and still refuses: a recovery that reached a declaring-and-broken CDN
+    would launder exactly the provider nobody should use. `cache: "reload"` is load-bearing — a
+    retry served from the same cache would reproduce the fault and blame the origin.
+    **WHAT WAS MEASURED AND DID NOT REPRODUCE IT**, recorded so it is not re-run: two browser
+    launches over one profile against the deployment with the cache warm; the same with the cache
+    filled by the PREVIOUS build and this build served on one origin
+    (`bench/shell-landing/warm-cache.py --legacy-ref`). Both booted clean. The cache is a
+    candidate the code must survive, not the established cause.
+    **AND THE WHOLE SUITE RUNS WITH THE HTTP CACHE OFF**, which is why no registered check could
+    have found any of this: `scripts/cdp.py`'s `clear_cache` issues `Network.setCacheDisabled`, and
+    `cdp.Browser`'s profile is a `mkdtemp` removed on exit, so a disk cache could never survive
+    into a second launch. `cdp.Browser(profile=)` and `scripts/serve.py --cacheable` exist for that
+    rig — and `serve.py`'s default `no-store` means a local origin CANNOT warm a cache, which made
+    the rig's first two runs report `0 of 8 clause(s) failed` over a world it had not built.
+    `refuse_an_uncacheable_origin` is the correction: the rig now refuses instead of passing.
 380. **A string a program draws for a reader to type or follow is an interface. It must be derived
     from what it names, or asserted against it. Parsing it and rendering it is not asserting it.**
     Three independent sightings in one tree in one day, across two milestones' code, which is what

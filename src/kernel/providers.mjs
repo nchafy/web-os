@@ -174,6 +174,21 @@ export const PROBE = Object.freeze({
   NO_RANGE: "range-ignored",
   NO_CONTENT_RANGE: "no-content-range",
   SHORT: "wrong-byte-count",
+  /** A 206 WHOSE BODY WAS THE WRONG LENGTH, recovered by refetching the whole object and slicing.
+   *
+   *  REPORTED BY A READER AGAINST THE DEPLOYED ORIGIN: `wrong-byte-count (asked for 64 B, got
+   *  0 B)`, in normal Chrome, while incognito worked. The deployed origin never sends 206 at all —
+   *  measured, it ignores `Range` and answers 200 (347) — so the 206 was synthesised between the
+   *  origin and this code: a browser HTTP cache answering a range out of a stored whole object, or
+   *  an extension rewriting the response. Extensions are off in incognito by default, which is the
+   *  reader's split.
+   *
+   *  IT IS A SEPARATE VERDICT FROM `SLICED` FOR `SLICED`'S OWN REASON: the caller is paying the
+   *  whole-object price AND has been handed a response that contradicted itself, which is a fact
+   *  about that reader's browser rather than about the origin, and a caller that cannot tell the
+   *  two apart cannot report either. Only a `rangeOptional` provider can reach it — for every
+   *  other row a mangled 206 is still `SHORT` and still refuses. */
+  MANGLED: "range-mangled-sliced",
   /** A 200 from a `rangeOptional` provider carrying FEWER bytes than the probe asked for. Distinct
    *  from `SHORT`, which is a 206 that contradicted its own `Content-Range`: this one is a provider
    *  behaving correctly over an object smaller than the probe's window, and the fix is the
@@ -183,6 +198,80 @@ export const PROBE = Object.freeze({
   UNREACHABLE: "unreachable",
   AUTH: "unsupported-auth",
 });
+
+/**
+ * HOW MANY BYTES A 206 SAYS IT SERVED, from its own `Content-Range`, or `null` when it does not
+ * say or does not parse.
+ *
+ * THE COMPARISON IS AGAINST THE HEADER AND NOT AGAINST THE LENGTH THAT WAS ASKED FOR, and the
+ * difference is a real case rather than pedantry: a read of `bytes=0-63` against a 20 B object is
+ * answered `bytes 0-19/20` with 20 B, which is CORRECT and shorter than the request. Comparing
+ * with the request would refuse that object; comparing with the header catches a body that
+ * contradicts its own response and nothing else.
+ *
+ * `null` IS NOT A PASS. A 206 that cannot say what it served is as unattributable as one that
+ * contradicts itself, so `readRange` treats the two the same way. `probeProvider` already refused
+ * a missing header (`PROBE.NO_CONTENT_RANGE`); a read that fell through where the probe refused
+ * would be the more permissive of the two over the same bytes.
+ */
+function servedLengthOf(contentRange) {
+  const m = /^\s*bytes\s+(\d+)\s*-\s*(\d+)\s*\//i.exec(String(contentRange || ""));
+  if (!m) return null;
+  const first = Number(m[1]);
+  const last = Number(m[2]);
+  if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || last < first) return null;
+  return last - first + 1;
+}
+
+
+/**
+ * The WHOLE object, with the browser's cache bypassed and no `Range` at all.
+ *
+ * `cache: "reload"` IS THE POINT AND NOT A PRECAUTION. The recoveries below are reached when
+ * something between the origin and this code answered a ranged request with a body that
+ * contradicted its own `Content-Range`, and a browser's HTTP cache is one of the two candidates —
+ * so a retry served from that same cache would reproduce the fault and report it as the origin's.
+ * Sending no `Range` is the other half: a request that does not ask for a range cannot be answered
+ * with a mangled one.
+ */
+async function fetchWhole(url, fetchImpl) {
+  const res = await fetchImpl(url, { cache: "reload" });
+  const bytes = res.status === 200 ? new Uint8Array(await res.arrayBuffer()) : null;
+  return { res, bytes };
+}
+
+
+/**
+ * A WHOLE OBJECT, CHECKED AND SLICED TO THE WINDOW ASKED FOR. The three tests the probe makes,
+ * applied where the bytes actually arrive: a mount reads about 62 objects and probes one.
+ *
+ * ONE DEFINITION BECAUSE THERE ARE TWO WAYS TO GET HERE and they must refuse identically — a 200
+ * that ignored `Range`, and a whole-object refetch after a 206 that contradicted itself. Written
+ * twice, the second copy reported `EIO` for an oversized object where the first reported `EFBIG`,
+ * and claimed the refetch had failed where the real fault was an offset past the end. `how` is the
+ * only thing that differs, and it names the provenance in the message.
+ */
+function sliceWhole({ id, provider, path, res, body, offset, length, how }) {
+  if (res.redirected === true) {
+    throw new FsError("EIO", path,
+      `provider ${id} redirected to ${res.url || "somewhere unreported"}, so its 200 is not `
+      + "evidence of the object asked for");
+  }
+  if (body.length > provider.maxObject) {
+    throw new FsError("EFBIG", path,
+      `provider ${id} sent ${body.length} B ${how}, past its ${provider.maxObject} B maximum`);
+  }
+  if (offset >= body.length) {
+    throw new FsError("EIO", path,
+      `provider ${id} sent a ${body.length} B whole object ${how}, so offset ${offset} is past `
+      + "the end");
+  }
+  const end = Math.min(body.length, offset + length);
+  // The whole object IS the answer when the window covers it, and `subarray` would otherwise
+  // retain the whole ArrayBuffer behind a small window.
+  return offset === 0 && end === body.length ? body : body.slice(offset, end);
+}
+
 
 /**
  * THE CAPABILITY PROBE (MILESTONES.md M3, proof 2). A ranged GET must come back 206, with a
@@ -264,9 +353,45 @@ export async function probeProvider(id, path, { want = 64, fetchImpl = fetch } =
   }
   const body = new Uint8Array(await res.arrayBuffer());
   if (body.length !== want) {
+    /* A 206 THAT CONTRADICTED ITSELF. For the page's own origin this must not refuse the mount:
+     * the response did not come from the origin (which sends no 206 at all), so refusing would
+     * take a reader's whole desktop away over their browser's cache or an extension. The row
+     * already DECLARES that whole-object reads are acceptable here, so the recovery is the path
+     * that row exists for. Every other provider keeps refusing — see `PROBE.MANGLED`. */
+    let lost = "and no whole-object read was attempted, because this provider does not declare "
+      + "that its Range may be ignored";
+    if (provider.rangeOptional === true) {
+      const whole = await fetchWhole(url, fetchImpl);
+      /* WHY THE RECOVERY LOST, into the refusal. Four conditions guard it and the bare
+       * `asked for N B, got M B` named none of them, so a refused mount blamed `Range` and hid
+       * that a second request had already been paid for. */
+      lost = !whole.bytes
+        ? `and the whole-object refetch answered ${whole.res.status}`
+        : whole.res.redirected === true
+          ? `and the whole-object refetch was redirected to ${whole.res.url || "somewhere unreported"}`
+          : whole.bytes.length < want
+            ? `and the whole object is only ${whole.bytes.length} B, shorter than the probe's window`
+            : whole.bytes.length > provider.maxObject
+              ? `and the whole object is ${whole.bytes.length} B, past this provider's `
+                + `${provider.maxObject} B maximum`
+              : "";
+      if (whole.bytes && whole.bytes.length >= want
+          && whole.bytes.length <= provider.maxObject && whole.res.redirected !== true) {
+        return {
+          ok: true, why: PROBE.MANGLED, sliced: true, url, contentRange, bytes: want,
+          objectBytes: whole.bytes.length, mangled: { got: body.length, want },
+          detail: `a 206 arrived carrying ${contentRange} and ${body.length} B of body where `
+            + `${want} B was asked for, so Range is not usable on this transport — refetched the `
+            + `whole ${whole.bytes.length} B object with the cache bypassed and reads will be `
+            + "sliced. This origin sends no 206 of its own, so the 206 was synthesised by this "
+            + "browser's HTTP cache or by an extension rewriting responses",
+        };
+      }
+    }
     return {
       ok: false, why: PROBE.SHORT, url,
-      detail: `asked for ${want} B, got ${body.length} B`, got: body.length, want,
+      detail: `asked for ${want} B, got ${body.length} B ${lost}`.trimEnd(),
+      got: body.length, want,
     };
   }
   return { ok: true, why: PROBE.OK, sliced: false, url, contentRange, bytes: body.length };
@@ -282,6 +407,13 @@ export async function probeProvider(id, path, { want = 64, fetchImpl = fetch } =
  * cost stays hidden. For the page's own origin the trim is the ONLY thing available (RFC 9110 §14.2
  * lets the host ignore the header) and the cost is declared on the row.
  *
+ * A 206 IS CHECKED AGAINST ITS OWN `Content-Range`, AND A RECOVERY IS COUNTED THROUGH `onMangled`
+ * (365). A read that quietly refetches the whole object pays two full transfers per object and
+ * says nothing — exactly what `PROBE.SLICED` exists to stop a mount doing once, repeated 62 times
+ * where no verdict can see it. `mountProvider` reads `probe.why` and nothing else, so without this
+ * a mount whose `entries[0]` was served honestly reports `probe: "ok"` while every other object is
+ * being recovered. `readRetrying`'s `onRetry` is the same shape for the same reason.
+ *
  * AN OFFSET AT OR PAST THE END IS EIO AND NEVER A ZERO-BYTE READ, which is what a 206 origin
  * already answers for it — a 416 falls into the same branch — so the two worlds agree about the
  * refusal as well as about the bytes.
@@ -295,7 +427,8 @@ export async function probeProvider(id, path, { want = 64, fetchImpl = fetch } =
  * this function's 200 branch; this docstring said "a window the object cannot cover is an error",
  * which was false of both worlds, and an adversarial review measured it.
  */
-export async function readRange(id, path, offset, length, { fetchImpl = fetch } = {}) {
+export async function readRange(id, path, offset, length,
+  { fetchImpl = fetch, onMangled = null } = {}) {
   const provider = PROVIDERS[id];
   if (!provider) throw new FsError("ENODEV", "", `no provider ${id}`);
   if (!Number.isSafeInteger(offset) || offset < 0) {
@@ -330,25 +463,53 @@ export async function readRange(id, path, offset, length, { fetchImpl = fetch } 
     // probe saw neither. The transfer is already paid — bounding it would mean reading the body as
     // a stream and aborting, which `fetchImpl` does not expose — so what this bounds is what
     // reaches the filesystem, and `maxObject`'s pre-request guard above still bounds the REQUEST.
-    if (res.redirected === true) {
+    return sliceWhole({ id, provider, path, res, body, offset, length,
+      how: "because it ignored Range" });
+  }
+  /* A 206 MUST CARRY THE BODY ITS OWN `Content-Range` PROMISED, AND MUST CARRY THAT HEADER. This
+   * path had NO length test at all, which is worse than the probe's refusal it sits behind: a 206
+   * carrying 0 B returned 0 B as the object's CONTENTS, so a mangled response became a truncated
+   * file with nothing raised anywhere — a module that silently linked to nothing, or an empty
+   * `/usr/bin/sh`. The probe reads ONE object and a mount reads about 62, so the probe passing says
+   * nothing about these.
+   *
+   * A MISSING OR UNREADABLE `Content-Range` TAKES THE SAME BRANCH, and that is not symmetry for its
+   * own sake: `probeProvider` refuses it outright (`PROBE.NO_CONTENT_RANGE`), so a read that fell
+   * through there would be the MORE permissive of the two over the same bytes, and the whole class
+   * of defect this is about would survive on objects 2..62.
+   *
+   * The recovery is the probe's, for the same reason and on the same declared row. */
+  const contentRange = res.headers.get("Content-Range");
+  const served = servedLengthOf(contentRange);
+  if (served === null || body.length !== served) {
+    /* WHICH OF THE TWO IT WAS, carried into every refusal below. A message that says "the whole
+     * object could not be read either" where no refetch was attempted, or where the refetch
+     * succeeded and the real fault was an offset past the end, sends the next reader after the
+     * wrong half of the system. */
+    const complaint = served === null
+      ? `provider ${id} answered 206 with `
+        + (contentRange === null ? "no Content-Range at all"
+          : `a Content-Range this code cannot read (${contentRange})`)
+        + `, so its ${body.length} B of body is unattributable`
+      : `provider ${id} answered 206 ${contentRange} with ${body.length} B of body, which `
+        + "contradicts its own Content-Range";
+    if (provider.rangeOptional !== true) {
       throw new FsError("EIO", path,
-        `provider ${id} redirected to ${res.url || "somewhere unreported"}, so its 200 is not `
-        + "evidence of the object asked for");
+        `${complaint}. This provider does not declare that its Range may be ignored, so no `
+        + "whole-object read was attempted");
     }
-    if (body.length > provider.maxObject) {
-      throw new FsError("EFBIG", path,
-        `provider ${id} ignored Range and sent ${body.length} B, past its `
-        + `${provider.maxObject} B maximum`);
-    }
-    if (offset >= body.length) {
+    const whole = await fetchWhole(url, fetchImpl);
+    if (!whole.bytes) {
       throw new FsError("EIO", path,
-        `provider ${id} ignored Range and its whole object is ${body.length} B, so offset `
-        + `${offset} is past the end`);
+        `${complaint}, and the whole-object refetch answered ${whole.res.status}`);
     }
-    const end = Math.min(body.length, offset + length);
-    // The whole object IS the answer when the window covers it, and `subarray` would otherwise
-    // retain the whole ArrayBuffer behind a small window.
-    return offset === 0 && end === body.length ? body : body.slice(offset, end);
+    const sliced = sliceWhole({ id, provider, path, res: whole.res, body: whole.bytes,
+      offset, length,
+      how: "when the whole object was refetched after a 206 that contradicted itself" });
+    /* AFTER THE SLICE AND NOT BEFORE IT. A recovery that then refused is not a recovery, and a
+     * count including it would tell a mount it paid a double transfer for bytes it never got. */
+    if (onMangled) onMangled();
+    return sliced;
   }
   return body;
 }
