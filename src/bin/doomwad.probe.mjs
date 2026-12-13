@@ -1,0 +1,1036 @@
+// Scratch: the asset layer, before it is folded into `src/bin/doom.mjs`.
+//
+// This file exists to be deleted. A program in /usr/bin may import nothing but `/src/abi.mjs`
+// (`PROGRAM_IMPORTS` in `src/kernel/exec.mjs`), so the engine has to be ONE file -- but the decode
+// is the part most likely to be subtly wrong, and getting it right in a file node can import
+// directly is cheaper than getting it right inside a 6,000-line program. Once its probe passes,
+// these functions move into `doom.mjs` verbatim and this file goes.
+
+/* ---- the WAD directory ----------------------------------------------------------------------- */
+
+const LUMP_ENTRY = 16;
+
+/** Read the header and the full lump directory. Lump names repeat, so this keeps ORDER, which is
+ *  what makes `S_START`/`F_START` markers and per-map lump runs addressable at all. */
+export function parseWad(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const magic = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+  if (magic !== "IWAD" && magic !== "PWAD") throw new Error(`not a WAD: magic ${magic}`);
+  const count = dv.getInt32(4, true);
+  const dirAt = dv.getInt32(8, true);
+  if (count < 0 || dirAt < 0 || dirAt + count * LUMP_ENTRY > bytes.length) {
+    throw new Error(`WAD directory out of range: ${count} lumps at ${dirAt}`);
+  }
+  const lumps = [];
+  const byName = new Map();
+  for (let i = 0; i < count; i += 1) {
+    const at = dirAt + i * LUMP_ENTRY;
+    const pos = dv.getInt32(at, true);
+    const size = dv.getInt32(at + 4, true);
+    let name = "";
+    for (let k = 0; k < 8; k += 1) {
+      const c = bytes[at + 8 + k];
+      if (c === 0) break;
+      name += String.fromCharCode(c);
+    }
+    lumps.push({ name, pos, size, index: i });
+    // FIRST occurrence wins, which is the IWAD's own rule for a name that repeats outside a
+    // marker run -- a later PWAD would override, and nothing here loads one yet.
+    if (!byName.has(name)) byName.set(name, i);
+  }
+  return { magic, count, dirAt, lumps, byName, bytes };
+}
+
+/** A lump's bytes, by index. A zero-size lump is a marker and legitimately empty. */
+export function lumpBytes(wad, index) {
+  const l = wad.lumps[index];
+  if (!l) throw new Error(`no lump at index ${index}`);
+  if (l.pos + l.size > wad.bytes.length) {
+    throw new Error(`lump ${l.name} runs past the file: ${l.pos}+${l.size}`);
+  }
+  return wad.bytes.subarray(l.pos, l.pos + l.size);
+}
+
+export function lumpByName(wad, name) {
+  const i = wad.byName.get(name);
+  return i === undefined ? null : lumpBytes(wad, i);
+}
+
+/** The names between two markers, in directory order. `S_START`..`S_END` and `F_START`..`F_END`
+ *  are how an IWAD says "these lumps are sprites" and "these are flats"; the names alone cannot
+ *  say it, because a flat and a texture patch may share a name. */
+export function namesBetween(wad, startMarker, endMarker) {
+  const a = wad.byName.get(startMarker);
+  const b = wad.byName.get(endMarker);
+  if (a === undefined || b === undefined || b <= a) return [];
+  const out = [];
+  for (let i = a + 1; i < b; i += 1) {
+    const l = wad.lumps[i];
+    if (l.size > 0) out.push(l);
+  }
+  return out;
+}
+
+/* ---- PLAYPAL and COLORMAP -------------------------------------------------------------------- */
+
+export const PAL_COLORS = 256;
+export const LIGHT_LEVELS = 32;
+
+/** The 14 palettes. 0 is the game's; 1-8 are the damage reds, 9-12 the pickup golds, 13 the
+ *  radiation suit green. A frame picks ONE and every pixel is an index into it. */
+export function readPlaypal(wad) {
+  const b = lumpByName(wad, "PLAYPAL");
+  if (!b) throw new Error("no PLAYPAL: this WAD cannot be drawn");
+  const n = Math.floor(b.length / (PAL_COLORS * 3));
+  const pals = [];
+  for (let p = 0; p < n; p += 1) {
+    // RGBA, premultiplied to opaque, so a palette entry can be written straight into a frame
+    // buffer without a per-pixel branch. 0xRRGGBBAA is `src/abi.mjs`'s own order.
+    const out = new Uint32Array(PAL_COLORS);
+    for (let i = 0; i < PAL_COLORS; i += 1) {
+      const at = p * PAL_COLORS * 3 + i * 3;
+      out[i] = ((b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | 0xFF) >>> 0;
+    }
+    pals.push(out);
+  }
+  return pals;
+}
+
+/** The light tables. THIS IS DOOM'S LIGHTING, and there is no other: `COLORMAP` is 34 rows of 256
+ *  bytes, each row a remap of every palette index to a darker one. Rows 0..31 are the light ramp,
+ *  32 is the invulnerability inverse, 33 is all-black. The renderer picks a row from the sector's
+ *  light level and the distance, and then every pixel is one array read. Nothing is multiplied,
+ *  which is why it ran on a 486. */
+export function readColormap(wad) {
+  const b = lumpByName(wad, "COLORMAP");
+  if (!b) throw new Error("no COLORMAP: this WAD cannot be lit");
+  const rows = Math.floor(b.length / PAL_COLORS);
+  // One flat array, not an array of arrays: the inner index is hot and a single buffer keeps the
+  // row base as an integer add.
+  return { rows, table: b.subarray(0, rows * PAL_COLORS) };
+}
+
+/* ---- the picture format ---------------------------------------------------------------------- */
+
+/**
+ * Decode a Doom `patch` into a column-major byte array plus a per-pixel opacity mask.
+ *
+ * The format is column-major and RUN-LENGTH ENCODED by design, because Doom draws walls one
+ * vertical column at a time and a sprite needs transparent gaps. Each column is a list of posts:
+ *   uint8 topdelta   -- the row this run starts at; 0xFF ends the column
+ *   uint8 length
+ *   uint8 pad        -- the byte everyone forgets; dropping it shifts every pixel by one
+ *   uint8 pixels[length]
+ *   uint8 pad
+ *
+ * Column-major is kept, not transposed, for the same reason the format chose it: the wall drawer
+ * walks one column down the screen, so the source bytes it reads are contiguous.
+ */
+export function readPatch(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const w = dv.getInt16(0, true);
+  const h = dv.getInt16(2, true);
+  const leftOffset = dv.getInt16(4, true);
+  const topOffset = dv.getInt16(6, true);
+  if (w <= 0 || h <= 0 || w > 4096 || h > 4096) {
+    throw new Error(`patch has impossible extent ${w}x${h}`);
+  }
+  const pixels = new Uint8Array(w * h);
+  const opaque = new Uint8Array(w * h);
+  for (let x = 0; x < w; x += 1) {
+    let at = dv.getInt32(8 + x * 4, true);
+    // A tall patch (height > 254) needs the DeePsea convention, where topdelta is RELATIVE to the
+    // previous post once it would otherwise go backwards. Freedoom's sky is 200 tall so this does
+    // not fire here, but a WAD that needs it renders as garbage without it rather than failing.
+    let lastTop = -1;
+    for (let guard = 0; guard < 4096; guard += 1) {
+      if (at < 0 || at >= bytes.length) break;
+      const topdelta = bytes[at];
+      if (topdelta === 0xFF) break;
+      const len = bytes[at + 1];
+      let top = topdelta;
+      if (topdelta <= lastTop) top = lastTop + topdelta;
+      lastTop = top;
+      const src = at + 3;
+      for (let i = 0; i < len; i += 1) {
+        const y = top + i;
+        if (y >= 0 && y < h && src + i < bytes.length) {
+          pixels[x * h + y] = bytes[src + i];
+          opaque[x * h + y] = 1;
+        }
+      }
+      at = src + len + 1;
+    }
+  }
+  return { w, h, leftOffset, topOffset, pixels, opaque };
+}
+
+/* ---- composite wall textures ----------------------------------------------------------------- */
+
+/** `PNAMES` is the patch name table every `TEXTURE1` entry indexes by number. */
+export function readPnames(wad) {
+  const b = lumpByName(wad, "PNAMES");
+  if (!b) throw new Error("no PNAMES: wall textures cannot be composited");
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const n = dv.getInt32(0, true);
+  const names = [];
+  for (let i = 0; i < n; i += 1) {
+    let s = "";
+    for (let k = 0; k < 8; k += 1) {
+      const c = b[4 + i * 8 + k];
+      if (c === 0) break;
+      s += String.fromCharCode(c);
+    }
+    names.push(s.toUpperCase());
+  }
+  return names;
+}
+
+/**
+ * The texture directory from `TEXTURE1` and `TEXTURE2`.
+ *
+ * A wall texture is not a picture in the WAD. It is a RECIPE: a width, a height, and a list of
+ * patches with offsets to paste into it. `STARTAN3` is composed, not stored. The composition is
+ * deferred -- `textureOf` builds one on first use and caches it -- because an IWAD declares
+ * hundreds and a map uses tens.
+ */
+export function readTextureDirectory(wad) {
+  const pnames = readPnames(wad);
+  const defs = new Map();
+  for (const lumpName of ["TEXTURE1", "TEXTURE2"]) {
+    const b = lumpByName(wad, lumpName);
+    if (!b) continue;
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const n = dv.getInt32(0, true);
+    for (let i = 0; i < n; i += 1) {
+      const at = dv.getInt32(4 + i * 4, true);
+      if (at < 0 || at + 22 > b.length) continue;
+      let name = "";
+      for (let k = 0; k < 8; k += 1) {
+        const c = b[at + k];
+        if (c === 0) break;
+        name += String.fromCharCode(c);
+      }
+      name = name.toUpperCase();
+      const w = dv.getInt16(at + 12, true);
+      const h = dv.getInt16(at + 14, true);
+      const patchCount = dv.getInt16(at + 20, true);
+      const patches = [];
+      for (let p = 0; p < patchCount; p += 1) {
+        const pat = at + 22 + p * 10;
+        if (pat + 10 > b.length) break;
+        patches.push({
+          originX: dv.getInt16(pat, true),
+          originY: dv.getInt16(pat + 2, true),
+          patch: dv.getInt16(pat + 4, true),
+        });
+      }
+      if (!defs.has(name)) defs.set(name, { name, w, h, patches });
+    }
+  }
+  return { defs, pnames };
+}
+
+/* ---- flats ----------------------------------------------------------------------------------- */
+
+export const FLAT_SIDE = 64;
+
+/** Floors and ceilings are 64x64 raw palette bytes, ROW-major -- the opposite of a patch, because
+ *  the plane drawer walks horizontally along a scanline while the wall drawer walks down a column.
+ *  The two formats differ because the two loops differ. */
+export function readFlat(bytes) {
+  const out = new Uint8Array(FLAT_SIDE * FLAT_SIDE);
+  out.set(bytes.subarray(0, Math.min(bytes.length, out.length)));
+  return out;
+}
+
+/* ---- the level ------------------------------------------------------------------------------- */
+
+const MAP_LUMPS = Object.freeze(new Set([
+  "THINGS", "LINEDEFS", "SIDEDEFS", "VERTEXES", "SEGS", "SSECTORS", "NODES", "SECTORS",
+  "REJECT", "REJECTS", "BLOCKMAP", "BEHAVIOR", "SCRIPTS",
+]));
+
+/** The lumps belonging to one map, by the marker's own name. A map is a marker lump of size zero
+ *  followed by its data lumps, so the run ends at the first lump that is not a map member --
+ *  NOT at the first empty one, because `SEGS` can legitimately be empty. */
+function mapLumpsOf(wad, mapName) {
+  const start = wad.byName.get(mapName);
+  if (start === undefined) throw new Error(`no map named ${mapName}`);
+  const found = new Map();
+  for (let i = start + 1; i < wad.lumps.length; i += 1) {
+    const l = wad.lumps[i];
+    if (!MAP_LUMPS.has(l.name)) break;
+    if (!found.has(l.name)) found.set(l.name, i);
+  }
+  return found;
+}
+
+const rec = (bytes, width) => Math.floor(bytes.length / width);
+
+export function readLevel(wad, mapName) {
+  const lumps = mapLumpsOf(wad, mapName);
+  const need = (n) => {
+    const i = lumps.get(n);
+    if (i === undefined) throw new Error(`${mapName} has no ${n} lump`);
+    return lumpBytes(wad, i);
+  };
+  const viewOf = (b) => new DataView(b.buffer, b.byteOffset, b.byteLength);
+
+  const vb = need("VERTEXES");
+  const vdv = viewOf(vb);
+  const nVert = rec(vb, 4);
+  const vertX = new Int32Array(nVert);
+  const vertY = new Int32Array(nVert);
+  for (let i = 0; i < nVert; i += 1) {
+    vertX[i] = vdv.getInt16(i * 4, true);
+    vertY[i] = vdv.getInt16(i * 4 + 2, true);
+  }
+
+  const sb = need("SECTORS");
+  const sdv = viewOf(sb);
+  const nSec = rec(sb, 26);
+  const sectors = [];
+  for (let i = 0; i < nSec; i += 1) {
+    const at = i * 26;
+    const nameAt = (o) => {
+      let s = "";
+      for (let k = 0; k < 8; k += 1) {
+        const c = sb[at + o + k];
+        if (c === 0) break;
+        s += String.fromCharCode(c);
+      }
+      return s.toUpperCase();
+    };
+    sectors.push({
+      floor: sdv.getInt16(at, true),
+      ceil: sdv.getInt16(at + 2, true),
+      floorPic: nameAt(4),
+      ceilPic: nameAt(12),
+      light: sdv.getInt16(at + 20, true),
+      special: sdv.getInt16(at + 22, true),
+      tag: sdv.getInt16(at + 24, true),
+    });
+  }
+
+  const sdb = need("SIDEDEFS");
+  const sddv = viewOf(sdb);
+  const nSide = rec(sdb, 30);
+  const sides = [];
+  for (let i = 0; i < nSide; i += 1) {
+    const at = i * 30;
+    const nameAt = (o) => {
+      let s = "";
+      for (let k = 0; k < 8; k += 1) {
+        const c = sdb[at + o + k];
+        if (c === 0) break;
+        s += String.fromCharCode(c);
+      }
+      return s.toUpperCase();
+    };
+    sides.push({
+      xOff: sddv.getInt16(at, true),
+      yOff: sddv.getInt16(at + 2, true),
+      upper: nameAt(4),
+      lower: nameAt(12),
+      middle: nameAt(20),
+      sector: sddv.getInt16(at + 28, true),
+    });
+  }
+
+  const lb = need("LINEDEFS");
+  const ldv = viewOf(lb);
+  const nLine = rec(lb, 14);
+  const lines = [];
+  for (let i = 0; i < nLine; i += 1) {
+    const at = i * 14;
+    const right = ldv.getInt16(at + 10, true);
+    const left = ldv.getInt16(at + 12, true);
+    lines.push({
+      v1: ldv.getUint16(at, true),
+      v2: ldv.getUint16(at + 2, true),
+      flags: ldv.getUint16(at + 4, true),
+      special: ldv.getInt16(at + 6, true),
+      tag: ldv.getInt16(at + 8, true),
+      // 0xFFFF means "no sidedef". Read as UNSIGNED then compared, because -1 as int16 and 65535
+      // as uint16 are the same bytes and only one of them indexes an array correctly.
+      right: right === -1 ? -1 : (right & 0xFFFF) === 0xFFFF ? -1 : right,
+      left: left === -1 ? -1 : (left & 0xFFFF) === 0xFFFF ? -1 : left,
+    });
+  }
+
+  const gb = need("SEGS");
+  const gdv = viewOf(gb);
+  const nSeg = rec(gb, 12);
+  const segs = [];
+  for (let i = 0; i < nSeg; i += 1) {
+    const at = i * 12;
+    segs.push({
+      v1: gdv.getUint16(at, true),
+      v2: gdv.getUint16(at + 2, true),
+      // BAM: 0..65535 over a full turn. Kept as the WAD's integer; the renderer converts once.
+      angle: gdv.getUint16(at + 4, true),
+      line: gdv.getUint16(at + 6, true),
+      // 0 = the line's right side, 1 = its left. This is what makes a seg know which sidedef and
+      // therefore which sector it faces.
+      side: gdv.getUint16(at + 8, true),
+      offset: gdv.getInt16(at + 10, true),
+    });
+  }
+
+  const ssb = need("SSECTORS");
+  const ssdv = viewOf(ssb);
+  const nSub = rec(ssb, 4);
+  const subs = [];
+  for (let i = 0; i < nSub; i += 1) {
+    subs.push({ count: ssdv.getUint16(i * 4, true), first: ssdv.getUint16(i * 4 + 2, true) });
+  }
+
+  const nb = need("NODES");
+  const ndv = viewOf(nb);
+  const nNode = rec(nb, 28);
+  const nodes = [];
+  for (let i = 0; i < nNode; i += 1) {
+    const at = i * 28;
+    nodes.push({
+      x: ndv.getInt16(at, true),
+      y: ndv.getInt16(at + 2, true),
+      dx: ndv.getInt16(at + 4, true),
+      dy: ndv.getInt16(at + 6, true),
+      // bbox order in the file is top, bottom, left, right -- NOT min/max.
+      bbox: [
+        { top: ndv.getInt16(at + 8, true), bottom: ndv.getInt16(at + 10, true),
+          left: ndv.getInt16(at + 12, true), right: ndv.getInt16(at + 14, true) },
+        { top: ndv.getInt16(at + 16, true), bottom: ndv.getInt16(at + 18, true),
+          left: ndv.getInt16(at + 20, true), right: ndv.getInt16(at + 22, true) },
+      ],
+      child: [ndv.getUint16(at + 24, true), ndv.getUint16(at + 26, true)],
+    });
+  }
+
+  const tb = need("THINGS");
+  const tdv = viewOf(tb);
+  const nThing = rec(tb, 10);
+  const things = [];
+  for (let i = 0; i < nThing; i += 1) {
+    const at = i * 10;
+    things.push({
+      x: tdv.getInt16(at, true),
+      y: tdv.getInt16(at + 2, true),
+      angle: tdv.getInt16(at + 4, true),
+      type: tdv.getUint16(at + 6, true),
+      flags: tdv.getUint16(at + 8, true),
+    });
+  }
+
+  // Which sector each subsector is in, derived once from its first seg's sidedef. The WAD does
+  // not store it: a subsector knows its segs, a seg knows its line and side, a sidedef knows its
+  // sector. Three hops, so it is resolved here rather than per frame.
+  const subSector = new Int32Array(nSub).fill(-1);
+  for (let i = 0; i < nSub; i += 1) {
+    const s = segs[subs[i].first];
+    if (!s) continue;
+    const ln = lines[s.line];
+    if (!ln) continue;
+    const sd = s.side === 0 ? ln.right : ln.left;
+    if (sd >= 0 && sides[sd]) subSector[i] = sides[sd].sector;
+  }
+
+  const bmb = lumps.has("BLOCKMAP") ? need("BLOCKMAP") : null;
+  const blockmap = bmb && bmb.length >= 8 ? (() => {
+    const bdv = viewOf(bmb);
+    return {
+      originX: bdv.getInt16(0, true),
+      originY: bdv.getInt16(2, true),
+      cols: bdv.getUint16(4, true),
+      rows: bdv.getUint16(6, true),
+      bytes: bmb,
+    };
+  })() : null;
+
+  const spawnThing = things.find((t) => t.type === 1) || null;
+
+  return {
+    name: mapName,
+    vertX, vertY, sectors, sides, lines, segs, subs, nodes, things, subSector, blockmap,
+    // The BSP root is the LAST node, always. Doom's builder emits children before parents.
+    root: nNode - 1,
+    spawn: spawnThing,
+    counts: {
+      vertexes: nVert, sectors: nSec, sides: nSide, lines: nLine,
+      segs: nSeg, subs: nSub, nodes: nNode, things: nThing,
+    },
+  };
+}
+
+/* ---- which side of a node's partition a point is on ------------------------------------------ */
+
+/**
+ * Doom's `R_PointOnSide`. Returns 0 for the front (right) child and 1 for the back (left).
+ *
+ * Transcribed from the released source rather than re-derived, because the sign convention is not
+ * recoverable by reasoning -- `left = node.dy * dx`, `right = dy * node.dx`, and the FRONT side is
+ * `right < left`. Writing the cross product the natural way and guessing the comparison gets it
+ * backwards, which is what happened here: with the test inverted, 213 of 403 subsector descents
+ * still arrived correctly, because Doom levels are mostly axis-aligned and those partitions take
+ * the two branches above. Only the DIAGONAL partitions were wrong, and the failures came in
+ * symmetric sibling pairs. A level rendered that way is inside out in places and fine elsewhere.
+ */
+export function pointOnSide(node, x, y) {
+  if (node.dx === 0) return x <= node.x ? (node.dy > 0 ? 1 : 0) : (node.dy > 0 ? 0 : 1);
+  if (node.dy === 0) return y <= node.y ? (node.dx < 0 ? 1 : 0) : (node.dx < 0 ? 0 : 1);
+  const left = node.dy * (x - node.x);
+  const right = (y - node.y) * node.dx;
+  return right < left ? 0 : 1;
+}
+
+export const SUBSECTOR_BIT = 0x8000;
+
+/** The subsector containing a point, by descending the tree. This is how Doom knows what sector
+ *  the player is standing in -- no search, one descent, about 16 steps on E1M1. */
+export function subsectorAt(level, x, y) {
+  let n = level.root;
+  if (n < 0) return -1;
+  for (let guard = 0; guard < 256; guard += 1) {
+    if (n & SUBSECTOR_BIT) return n & ~SUBSECTOR_BIT;
+    const node = level.nodes[n];
+    if (!node) return -1;
+    n = node.child[pointOnSide(node, x, y)];
+  }
+  return -1;
+}
+
+export function sectorAt(level, x, y) {
+  const ss = subsectorAt(level, x, y);
+  return ss < 0 ? -1 : level.subSector[ss];
+}
+
+/* ---- §4 the renderer ------------------------------------------------------------------------- */
+
+export const W = 320;
+export const H = 200;
+const HALF_W = W / 2;
+const HALF_H = H / 2;
+/** 90 degrees horizontal at 320 wide: Doom's own `centerx`, and it is used VERTICALLY too.
+ *  `R_InitTextureMapping` derives focallength from centerxfrac, and `yslope` from centerx again,
+ *  so one number serves both axes and the 4:3 stretch of a 320x200 mode supplied the rest. */
+const FOCAL = HALF_W;
+const EYE_HEIGHT = 41;
+const NEAR = 1;
+
+/** Line flags that matter to the renderer. */
+const ML_TWOSIDED = 0x0004;
+const ML_DONTPEGTOP = 0x0008;
+const ML_DONTPEGBOTTOM = 0x0010;
+
+/** A composited wall texture, built on first use. */
+function makeTextureCache(wad, texdir) {
+  const cache = new Map();
+  const patchCache = new Map();
+  const patchByName = (nm) => {
+    let p = patchCache.get(nm);
+    if (p === undefined) {
+      const b = lumpByName(wad, nm);
+      p = b ? readPatch(b) : null;
+      patchCache.set(nm, p);
+    }
+    return p;
+  };
+  return (name) => {
+    let t = cache.get(name);
+    if (t !== undefined) return t;
+    const def = texdir.defs.get(name);
+    if (!def) { cache.set(name, null); return null; }
+    // Column-major, like a patch, because the wall drawer walks a column. Index 0 is a legitimate
+    // palette colour, so a separate mask says what was painted; an unpainted wall column shows
+    // through as the sky, which is what Doom does with a missing patch.
+    const px = new Uint8Array(def.w * def.h);
+    const op = new Uint8Array(def.w * def.h);
+    for (const p of def.patches) {
+      const nm = texdir.pnames[p.patch];
+      const src = nm ? patchByName(nm) : null;
+      if (!src) continue;
+      for (let sx = 0; sx < src.w; sx += 1) {
+        const dx = p.originX + sx;
+        if (dx < 0 || dx >= def.w) continue;
+        for (let sy = 0; sy < src.h; sy += 1) {
+          const dy = p.originY + sy;
+          if (dy < 0 || dy >= def.h) continue;
+          if (!src.opaque[sx * src.h + sy]) continue;
+          px[dx * def.h + dy] = src.pixels[sx * src.h + sy];
+          op[dx * def.h + dy] = 1;
+        }
+      }
+    }
+    t = { name, w: def.w, h: def.h, pixels: px, opaque: op };
+    cache.set(name, t);
+    return t;
+  };
+}
+
+function makeFlatCache(wad) {
+  const byName = new Map();
+  for (const l of namesBetween(wad, "F_START", "F_END")) {
+    if (!byName.has(l.name)) byName.set(l.name, l.index);
+  }
+  const cache = new Map();
+  return (name) => {
+    let f = cache.get(name);
+    if (f !== undefined) return f;
+    const i = byName.get(name);
+    f = i === undefined ? null : readFlat(lumpBytes(wad, i));
+    cache.set(name, f);
+    return f;
+  };
+}
+
+/** Everything a renderer needs that does not change per frame. Built once per level. */
+export function makeRenderer(wad, level) {
+  const texdir = readTextureDirectory(wad);
+  return {
+    wad, level, texdir,
+    pals: readPlaypal(wad),
+    cmap: readColormap(wad),
+    textureOf: makeTextureCache(wad, texdir),
+    flatOf: makeFlatCache(wad),
+    // The 8-bit palette-indexed frame, exactly as Doom's. Colour conversion happens ONCE at the
+    // end rather than per pixel, which is what makes a colormap lookup the whole cost of lighting.
+    frame: new Uint8Array(W * H),
+    // Per-column occlusion. `ceilClip[x]` is the lowest row already covered from the top,
+    // `floorClip[x]` the highest covered from the bottom.
+    ceilClip: new Int16Array(W),
+    floorClip: new Int16Array(W),
+    // The solid-wall ranges, Doom's `cliprange_t` list: x spans the view is finished with.
+    solid: [],
+    planes: [],
+    sprites: [],
+    stats: null,
+  };
+}
+
+/**
+ * `COLORMAP` row for a wall column. This IS Doom's lighting, transcribed from `R_InitLightTables`
+ * and `R_ScaleFromGlobalAngle` rather than invented:
+ *
+ *   startmap = ((LIGHTLEVELS-1-i) * 2) * NUMCOLORMAPS / LIGHTLEVELS   with i = light >> 4
+ *   level    = startmap - (rw_scale >> LIGHTSCALESHIFT) / DISTMAP
+ *
+ * `LIGHTLEVELS` 16, `NUMCOLORMAPS` 32, `DISTMAP` 2, `LIGHTSCALESHIFT` 12, and `rw_scale` is
+ * `FOCAL/z` in 16.16 fixed point -- so the scale index is `(FOCAL/z)*16`, capped at
+ * `MAXLIGHTSCALE-1` = 47.
+ *
+ * The first version of this was guessed from the shape rather than derived, and it was far too
+ * dark: a light-192 wall at 160 units came out at row 12 where Doom puts it at row 4, which drew
+ * the lit half of a room as a black rectangle with hard edges. It looked like a missing texture.
+ */
+function wallLightRow(light, z) {
+  const i = Math.max(0, Math.min(15, light >> 4));
+  const startmap = (15 - i) * 4;
+  const j = Math.min(47, Math.max(0, Math.floor((FOCAL / Math.max(z, 1)) * 16)));
+  let row = startmap - (j >> 1);
+  if (row < 0) row = 0;
+  if (row > 31) row = 31;
+  return row;
+}
+
+/**
+ * And the row for a FLOOR or CEILING, which Doom indexes differently -- `zlight` rather than
+ * `scalelight`, by distance rather than by projection scale:
+ *
+ *   j     = distance >> LIGHTZSHIFT          (LIGHTZSHIFT 20, so z/16 in world units)
+ *   scale = FixedDiv(centerx<<FRACBITS, (j+1)<<LIGHTZSHIFT) >> LIGHTSCALESHIFT   = FOCAL/(j+1)
+ *   level = startmap - scale / DISTMAP
+ *
+ * Two tables and not one, because a wall's brightness follows its on-screen scale while a plane's
+ * follows the distance of the scanline. Using one for both makes a floor and the wall standing on
+ * it disagree about how lit they are, along the join.
+ */
+function planeLightRow(light, z) {
+  const i = Math.max(0, Math.min(15, light >> 4));
+  const startmap = (15 - i) * 4;
+  const j = Math.min(127, Math.max(0, Math.floor(z / 16)));
+  let row = startmap - Math.floor((FOCAL / (j + 1)) / 2);
+  if (row < 0) row = 0;
+  if (row > 31) row = 31;
+  return row;
+}
+
+const SKY_FLAT = "F_SKY1";
+
+/** One frame. Returns the stats the probe reads. The frame is left in `r.frame` as palette
+ *  indices, already lit -- RGBA conversion is a separate pass, once. */
+export function renderFrame(r, view) {
+  const { level } = r;
+  const sinA = Math.sin(view.angle);
+  const cosA = Math.cos(view.angle);
+  const stats = {
+    subsectors: 0, segs: 0, columns: 0, planes: 0, planePixels: 0, wallPixels: 0,
+    // A span written over a span: zero by construction, because `checkPlane` hands back a
+    // plane whose columns in this range are free. Counted rather than asserted because a
+    // clobber is SILENT -- the frame stays plausible and a region of it simply vanishes.
+    planeSpanClobbers: 0,
+  };
+  r.stats = stats;
+  // `r.clearTo` exists so a coverage reading can tell NEVER WRITTEN from WRITTEN BLACK. Palette
+  // index 0 is a legitimate colour in Doom -- an unlit far wall is index 0 -- so a test counting
+  // zeros measures darkness and calls it a hole. Measured: 14,404 zeros in a frame whose real
+  // unpainted count was a quarter of that. Default 0, which is what a drawn frame wants.
+  r.frame.fill(r.clearTo | 0);
+  r.ceilClip.fill(-1);
+  r.floorClip.fill(H);
+  // Doom's two sentinels, so the merge loop never needs a bounds test.
+  r.solid = [{ first: -0x7FFFFFFF, last: -1 }, { first: W, last: 0x7FFFFFFF }];
+  r.planes = [];
+
+  /** `R_FindPlane`: the first visplane with this key, or a fresh one. First match and not best
+   *  match, which is Doom's own behaviour -- `R_CheckPlane` is what resolves the overlap. */
+  const planeFor = (height, pic, light) => {
+    for (const p of r.planes) {
+      if (p.height === height && p.pic === pic && p.light === light) return p;
+    }
+    const p = {
+      height, pic, light, minX: W, maxX: -1,
+      top: new Int16Array(W).fill(-1), bottom: new Int16Array(W).fill(-1),
+    };
+    r.planes.push(p);
+    return p;
+  };
+
+  /**
+   * `R_CheckPlane`: a visplane holds ONE span per column, so a second seg wanting columns this
+   * plane has already recorded gets a SEPARATE visplane with the same key. Extend when the
+   * intersection is untouched, split when it is not.
+   *
+   * Leaving this out is not a missing optimisation, it is a correctness bug, and it looks like a
+   * missing texture. Without it `p.top[x] = t0` is a plain assignment and the LAST seg to reach a
+   * column wins: E1M1's start room recorded its near ceiling, then a far seg sharing the key
+   * overwrote the same columns with its own span, and the near ceiling vanished -- a 90x38 black
+   * rectangle, 5,239 unwritten pixels, with 21 visplanes all reporting valid spans.
+   *
+   * `minX = W` / `maxX = -1` on a fresh plane is Doom's own sentinel pair: it makes the first
+   * call take the empty-intersection branch with no special case.
+   */
+  const checkPlane = (p, start, stop) => {
+    let intrl, intrh, unionl, unionh;
+    if (start < p.minX) { intrl = p.minX; unionl = start; } else { unionl = p.minX; intrl = start; }
+    if (stop > p.maxX) { intrh = p.maxX; unionh = stop; } else { unionh = p.maxX; intrh = stop; }
+    let x = intrl;
+    for (; x <= intrh; x += 1) if (p.top[x] !== -1) break;
+    if (x > intrh) { p.minX = unionl; p.maxX = unionh; return p; }
+    const q = {
+      height: p.height, pic: p.pic, light: p.light, minX: start, maxX: stop,
+      top: new Int16Array(W).fill(-1), bottom: new Int16Array(W).fill(-1),
+    };
+    r.planes.push(q);
+    return q;
+  };
+
+  // ---- a wall column, textured and lit -------------------------------------------------------
+  const drawColumn = (x, yTop, yBot, tex, texU, texVStart, texVStep, row) => {
+    if (!tex) return;
+    let y0 = Math.max(yTop, 0);
+    let y1 = Math.min(yBot, H - 1);
+    if (y0 > y1) return;
+    const u = ((texU % tex.w) + tex.w) % tex.w;
+    const colBase = u * tex.h;
+    const cmBase = row * PAL_COLORS;
+    let v = texVStart + (y0 - yTop) * texVStep;
+    for (let y = y0; y <= y1; y += 1) {
+      const sv = ((v | 0) % tex.h + tex.h) % tex.h;
+      if (tex.opaque[colBase + sv]) {
+        r.frame[y * W + x] = r.cmap.table[cmBase + tex.pixels[colBase + sv]];
+        stats.wallPixels += 1;
+      }
+      v += texVStep;
+    }
+  };
+
+  // ---- one seg, projected and drawn ----------------------------------------------------------
+  const addSeg = (segIndex, frontSectorIndex) => {
+    const seg = level.segs[segIndex];
+    if (!seg) return;
+    const line = level.lines[seg.line];
+    if (!line) return;
+    const x1w = level.vertX[seg.v1], y1w = level.vertY[seg.v1];
+    const x2w = level.vertX[seg.v2], y2w = level.vertY[seg.v2];
+
+    // World to view space. Forward is (cos, sin); the player's right is (sin, -cos).
+    let ax = (x1w - view.x) * cosA + (y1w - view.y) * sinA;
+    let ay = (x1w - view.x) * sinA - (y1w - view.y) * cosA;
+    let bx = (x2w - view.x) * cosA + (y2w - view.y) * sinA;
+    let by = (x2w - view.x) * sinA - (y2w - view.y) * cosA;
+
+    // A seg faces the viewer only one way round. Doom relies on the BSP for this; the cross
+    // product is the direct form and costs nothing.
+    if (ay * bx - ax * by >= 0) return;
+
+    // Clip to the near plane, keeping the texture coordinate along the wall.
+    let uA = 0, uB = 1;
+    if (ax < NEAR && bx < NEAR) return;
+    if (ax < NEAR) { const t = (NEAR - ax) / (bx - ax); ax += (bx - ax) * t; ay += (by - ay) * t; uA = t; }
+    if (bx < NEAR) { const t = (NEAR - bx) / (ax - bx); bx += (ax - bx) * t; by += (ay - by) * t; uB = 1 - t; }
+
+    let sx1 = Math.round(HALF_W + (ay / ax) * FOCAL);
+    let sx2 = Math.round(HALF_W + (by / bx) * FOCAL);
+    if (sx1 === sx2) return;
+    if (sx1 > sx2) return;                     // back-facing after projection
+    if (sx2 < 0 || sx1 > W - 1) return;
+
+    const frontSec = level.sectors[frontSectorIndex];
+    if (!frontSec) return;
+    const sideIndex = seg.side === 0 ? line.right : line.left;
+    const side = level.sides[sideIndex];
+    if (!side) return;
+    const backSideIndex = seg.side === 0 ? line.left : line.right;
+    const backSide = backSideIndex >= 0 ? level.sides[backSideIndex] : null;
+    const backSec = backSide ? level.sectors[backSide.sector] : null;
+
+    const twoSided = (line.flags & ML_TWOSIDED) !== 0 && backSec;
+    // A two-sided line whose sectors close off the view is SOLID for occlusion: a shut door
+    // terminates the columns behind it. This is what `R_ClipSolidWallSegment` is told.
+    const closed = twoSided
+      && (backSec.ceil <= frontSec.floor || backSec.floor >= frontSec.ceil);
+    const solidWall = !twoSided || closed;
+
+    const segLen = Math.hypot(x2w - x1w, y2w - y1w);
+    const wallU0 = seg.offset + side.xOff + uA * segLen;
+    const wallU1 = seg.offset + side.xOff + uB * segLen;
+
+    const midTex = r.textureOf(side.middle);
+    const upTex = r.textureOf(side.upper);
+    const lowTex = r.textureOf(side.lower);
+
+    const invA = 1 / ax, invB = 1 / bx;
+    const span = sx2 - sx1;
+
+    const emit = (xa, xb) => {
+      const a = Math.max(xa, 0), b = Math.min(xb, W - 1);
+      if (a > b) return;
+      // Once per span and never per column: `checkPlane` decides whether this seg shares the
+      // visplane or splits it, and that question is about the span, not about one column.
+      const ceilPlane = (frontSec.ceil > view.z || frontSec.ceilPic === SKY_FLAT)
+        ? checkPlane(planeFor(frontSec.ceil, frontSec.ceilPic, frontSec.light), a, b) : null;
+      const floorPlane = frontSec.floor < view.z
+        ? checkPlane(planeFor(frontSec.floor, frontSec.floorPic, frontSec.light), a, b) : null;
+      for (let x = a; x <= b; x += 1) {
+        // Perspective-correct interpolation along the wall: 1/z is linear in screen x, and so is
+        // u/z. Interpolating u directly is the classic wrong thing and bends every texture.
+        const t = span === 0 ? 0 : (x - sx1) / span;
+        const invZ = invA + (invB - invA) * t;
+        const z = 1 / invZ;
+        const u = ((wallU0 * invA) + ((wallU1 * invB) - (wallU0 * invA)) * t) * z;
+        const scale = FOCAL / z;
+
+        const cTop = Math.round(HALF_H - (frontSec.ceil - view.z) * scale);
+        const cBot = Math.round(HALF_H - (frontSec.floor - view.z) * scale);
+        let yTop = Math.max(cTop, r.ceilClip[x] + 1);
+        let yBot = Math.min(cBot, r.floorClip[x] - 1);
+        const row = wallLightRow(frontSec.light, z);
+
+        // Ceiling and floor spans this column reveals, handed to their planes.
+        if (ceilPlane) {
+          const t0 = r.ceilClip[x] + 1, t1 = Math.min(cTop - 1, r.floorClip[x] - 1);
+          if (t1 >= t0) {
+            if (ceilPlane.top[x] !== -1) stats.planeSpanClobbers += 1;
+            ceilPlane.top[x] = t0; ceilPlane.bottom[x] = t1;
+          }
+        }
+        if (floorPlane) {
+          const b0 = Math.max(cBot, r.ceilClip[x] + 1), b1 = r.floorClip[x] - 1;
+          if (b1 >= b0) {
+            if (floorPlane.top[x] !== -1) stats.planeSpanClobbers += 1;
+            floorPlane.top[x] = b0; floorPlane.bottom[x] = b1;
+          }
+        }
+
+        if (solidWall) {
+          const tex = midTex || lowTex || upTex;
+          const vStep = 1 / scale;
+          // Unpegged lines hang from the top; pegged ones sit on the floor. Getting this wrong
+          // slides every door frame vertically.
+          const pegTop = (line.flags & ML_DONTPEGBOTTOM)
+            ? (frontSec.floor + (tex ? tex.h : 0)) : frontSec.ceil;
+          const vStart = (pegTop - view.z) * scale > 0
+            ? (yTop - (HALF_H - (pegTop - view.z) * scale)) * vStep + side.yOff
+            : (yTop - (HALF_H - (pegTop - view.z) * scale)) * vStep + side.yOff;
+          drawColumn(x, yTop, yBot, tex, Math.floor(u), vStart, vStep, row);
+          r.ceilClip[x] = H;
+          r.floorClip[x] = -1;
+          stats.columns += 1;
+        } else {
+          // A window: an upper step, a lower step, and the gap left open for what is behind.
+          const bTopY = Math.round(HALF_H - (backSec.ceil - view.z) * scale);
+          const bBotY = Math.round(HALF_H - (backSec.floor - view.z) * scale);
+          if (backSec.ceil < frontSec.ceil && frontSec.ceilPic !== SKY_FLAT) {
+            const y0 = yTop, y1 = Math.min(bTopY - 1, yBot);
+            const vStep = 1 / scale;
+            const pegTop = (line.flags & ML_DONTPEGTOP) ? frontSec.ceil : backSec.ceil;
+            drawColumn(x, y0, y1, upTex, Math.floor(u),
+              (y0 - (HALF_H - (pegTop - view.z) * scale)) * vStep + side.yOff, vStep, row);
+            if (y1 >= y0) r.ceilClip[x] = Math.max(r.ceilClip[x], y1);
+          } else if (bTopY - 1 >= yTop) {
+            r.ceilClip[x] = Math.max(r.ceilClip[x], bTopY - 1);
+          }
+          if (backSec.floor > frontSec.floor) {
+            const y0 = Math.max(bBotY, yTop), y1 = yBot;
+            const vStep = 1 / scale;
+            const pegTop = (line.flags & ML_DONTPEGBOTTOM) ? frontSec.ceil : backSec.floor;
+            drawColumn(x, y0, y1, lowTex, Math.floor(u),
+              (y0 - (HALF_H - (pegTop - view.z) * scale)) * vStep + side.yOff, vStep, row);
+            if (y1 >= y0) r.floorClip[x] = Math.min(r.floorClip[x], y0);
+          } else if (bBotY <= yBot) {
+            r.floorClip[x] = Math.min(r.floorClip[x], bBotY);
+          }
+          if (midTex) drawColumn(x, Math.max(yTop, bTopY), Math.min(yBot, bBotY - 1), midTex,
+            Math.floor(u), side.yOff, 1 / scale, row);
+          stats.columns += 1;
+        }
+      }
+    };
+
+    // ---- Doom's clip list ----------------------------------------------------------------------
+    // The visible parts of [sx1, sx2] are whatever the solid ranges have not already closed.
+    let start = 0;
+    while (r.solid[start].last < sx1 - 1) start += 1;
+    if (sx1 < r.solid[start].first) {
+      if (sx2 < r.solid[start].first - 1) {
+        emit(sx1, sx2);
+        if (solidWall) r.solid.splice(start, 0, { first: sx1, last: sx2 });
+        return;
+      }
+      emit(sx1, r.solid[start].first - 1);
+      if (solidWall) r.solid[start].first = sx1;
+    }
+    if (sx2 <= r.solid[start].last) return;
+    let next = start;
+    while (sx2 >= r.solid[next + 1].first - 1) {
+      emit(r.solid[next].last + 1, r.solid[next + 1].first - 1);
+      next += 1;
+      if (sx2 <= r.solid[next].last) {
+        if (solidWall) {
+          r.solid[start].last = r.solid[next].last;
+          if (next > start) r.solid.splice(start + 1, next - start);
+        }
+        return;
+      }
+    }
+    emit(r.solid[next].last + 1, sx2);
+    if (solidWall) {
+      r.solid[start].last = sx2;
+      if (next > start) r.solid.splice(start + 1, next - start);
+    }
+  };
+
+  // ---- the BSP walk --------------------------------------------------------------------------
+  const bboxVisible = (bb) => {
+    // Cheap and conservative: if the view point is inside the box it is visible; otherwise
+    // project the four corners and keep it if any lands in front of the near plane.
+    if (view.x >= bb.left && view.x <= bb.right && view.y >= bb.bottom && view.y <= bb.top) {
+      return true;
+    }
+    let anyFront = false, minX = Infinity, maxX = -Infinity;
+    for (const [cx, cy] of [[bb.left, bb.top], [bb.right, bb.top],
+      [bb.left, bb.bottom], [bb.right, bb.bottom]]) {
+      const z = (cx - view.x) * cosA + (cy - view.y) * sinA;
+      const sxv = (cx - view.x) * sinA - (cy - view.y) * cosA;
+      if (z >= NEAR) {
+        anyFront = true;
+        const px = HALF_W + (sxv / z) * FOCAL;
+        if (px < minX) minX = px;
+        if (px > maxX) maxX = px;
+      } else { minX = -1e9; maxX = 1e9; }
+    }
+    if (!anyFront) return false;
+    if (maxX < 0 || minX > W - 1) return false;
+    // And if every column it could cover is already solid, skip it.
+    const a = Math.max(0, Math.floor(minX)), b = Math.min(W - 1, Math.ceil(maxX));
+    for (const sr of r.solid) if (sr.first <= a && sr.last >= b) return false;
+    return true;
+  };
+
+  const renderSub = (subIndex) => {
+    const sub = level.subs[subIndex];
+    if (!sub) return;
+    stats.subsectors += 1;
+    const secIndex = level.subSector[subIndex];
+    for (let k = 0; k < sub.count; k += 1) {
+      stats.segs += 1;
+      addSeg(sub.first + k, secIndex);
+    }
+  };
+
+  const walk = (n, depth) => {
+    if (depth > 128) return;
+    if (n & SUBSECTOR_BIT) { renderSub(n & ~SUBSECTOR_BIT); return; }
+    const node = level.nodes[n];
+    if (!node) return;
+    const side = pointOnSide(node, view.x, view.y);
+    walk(node.child[side], depth + 1);                       // near side first
+    if (bboxVisible(node.bbox[side ^ 1])) walk(node.child[side ^ 1], depth + 1);
+  };
+  walk(level.root, 0);
+
+  // ---- the planes ----------------------------------------------------------------------------
+  // Filled AFTER every wall, because a visplane's extent is only known once the walls that
+  // revealed it have all been seen. This is why Doom has visplanes at all.
+  const rightX = sinA, rightY = -cosA;
+  for (const p of r.planes) {
+    stats.planes += 1;
+    const sky = p.pic === SKY_FLAT;
+    const flat = sky ? null : r.flatOf(p.pic);
+    if (!flat && !sky) continue;
+    // `view.z - height`, not the other way round. A plane is in front of the eye when the sign of
+    // its height difference matches the sign of `y - HALF_H`: a floor is below and drawn below the
+    // horizon, a ceiling above and above it. Written the natural way round, z came out NEGATIVE
+    // for both and every plane pixel was skipped by the `z <= 0` guard -- 21 visplanes found with
+    // correct spans and nothing drawn, which looks exactly like a missing flat.
+    const dh = view.z - p.height;
+    const skyTex = sky ? (r.textureOf("SKY1") || r.textureOf("RSKY1")) : null;
+    for (let x = Math.max(0, p.minX); x <= Math.min(W - 1, p.maxX); x += 1) {
+      const y0 = p.top[x], y1 = p.bottom[x];
+      if (y0 < 0 || y1 < y0) continue;
+      const xoff = (x - HALF_W) / FOCAL;
+      for (let y = Math.max(0, y0); y <= Math.min(H - 1, y1); y += 1) {
+        if (sky) {
+          // The sky is not a plane. It is a wall at infinity, indexed by view angle, and it does
+          // NOT get lit -- a dark sky is the tell that it was drawn as a flat.
+          if (skyTex) {
+            const ang = (view.angle + Math.atan2(xoff, 1)) / (Math.PI * 2);
+            const u = Math.floor(ang * skyTex.w * 4) % skyTex.w;
+            const uu = ((u % skyTex.w) + skyTex.w) % skyTex.w;
+            const v = Math.min(skyTex.h - 1, Math.max(0, y));
+            r.frame[y * W + x] = skyTex.pixels[uu * skyTex.h + v];
+          }
+          stats.planePixels += 1;
+          continue;
+        }
+        const denom = y - HALF_H;
+        if (denom === 0) continue;
+        const z = (dh * FOCAL) / denom;
+        if (z <= 0) continue;
+        const wx = view.x + z * cosA + z * xoff * rightX;
+        const wy = view.y + z * sinA + z * xoff * rightY;
+        const fx = ((Math.floor(wx) % FLAT_SIDE) + FLAT_SIDE) % FLAT_SIDE;
+        const fy = ((Math.floor(wy) % FLAT_SIDE) + FLAT_SIDE) % FLAT_SIDE;
+        const row = planeLightRow(p.light, z);
+        r.frame[y * W + x] = r.cmap.table[row * PAL_COLORS + flat[fy * FLAT_SIDE + fx]];
+        stats.planePixels += 1;
+      }
+    }
+  }
+  return stats;
+}
+
+/** The 8-bit frame to RGBA, once per frame. `pal` is a `readPlaypal` entry. */
+export function frameToRgba(r, pal, out) {
+  const f = r.frame;
+  for (let i = 0; i < W * H; i += 1) {
+    const c = pal[f[i]];
+    const o = i * 4;
+    out[o] = (c >>> 24) & 0xFF;
+    out[o + 1] = (c >>> 16) & 0xFF;
+    out[o + 2] = (c >>> 8) & 0xFF;
+    out[o + 3] = 0xFF;
+  }
+  return out;
+}
