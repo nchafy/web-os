@@ -797,6 +797,24 @@ Per-check `--only` runs get a fresh browser each and survive what full sweeps do
 what a worker iterates with. With agents in parallel, the lead owns the full run; a worker that
 wants a clean slate asks for one.
 
+**An `--only` run samples the quiet end of a load curve, so it cannot clear a clause whose failure
+needs a busy system.** A fresh browser driving one page is the least loaded this suite ever is, and
+a clause that only fails under load is therefore close to structurally incapable of failing there —
+a green `--only` is not evidence that such a clause is sound, however many times it is repeated.
+Measured on `m32`'s `thePaneSaysWhetherAProcessIsIdle`, which is `joined.includes('idle')` over the
+processes pane and so fails exactly when EVERY process is mid-call at the frozen step: asking that
+question at every step of real `TraceRing` traces through the real `stateAt` puts the failure
+condition at 13.8% to 47.4% of steps, rising smoothly with how busy the trace is rather than
+needing any race. Two `--only` passes were drawn from the quiet end of that curve and read as
+corroboration; the sweep that found it was the loaded end.
+
+So **a flake is characterised by measuring its property, not by counting red sweeps.** The property
+here is a total function over a trace and a step, which runs thousands of times under plain node
+with no browser and no machine contention, and it answers WHY rather than how often — ten full
+sweeps would cost eighty minutes to produce a worse number with no mechanism attached. It also
+prices the sweep in advance: at ~25% a green `m32` is the likely outcome either way, so that line
+of a sweep is close to uninformative and must not be reported as corroboration.
+
 **The full suite is not reliably single-shot.** One of two full runs died mid-sweep with Chrome
 dropping the CDP connection. **The tell is a tail of checks reporting BROKEN at 0.00 s** — the
 first N green, then one `[BROKEN] … the channel to the page failed: connection closed mid-frame`,

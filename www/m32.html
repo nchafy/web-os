@@ -410,7 +410,20 @@ function proofProcesses(account, runs) {
     /* A PROCESS IS EITHER INSIDE A CALL OR IDLE, AND THE PANE SAYS WHICH. Both words must be
      * reachable: a pane that only ever drew one of them would be a pane that is not reading
      * `stateAt` at all. `idle` is asserted because a quiet desktop always has one; `inside` is
-     * asserted through the account, which is the program's own answer for the step's own process. */
+     * asserted through the account, which is the program's own answer for the step's own process.
+     *
+     * "A quiet desktop always has one" is the assumption, and it is false under load. The pane
+     * prints `idle` only for a process whose `stateAt` row has `inside === null`, so this fails
+     * exactly when EVERY process is mid-call at the frozen step — no race required. Measured by
+     * asking that question at every step of real `TraceRing` traces through the real `stateAt`:
+     * the failure condition holds at 13.8% to 47.4% of steps, rising smoothly with how busy the
+     * trace is. A full sweep sits at the loaded end of that curve and `--only` at the quiet end,
+     * which is why it goes red in one and passes repeatedly in the other.
+     *
+     * Not yet repaired, and widening it is the wrong repair: asserting that every process carries
+     * one of the two labels is satisfied by a pane that only ever drew `inside`, which is what the
+     * paragraph above guards. The step must be CHOSEN so an idle process exists, rather than hoped
+     * for — this proof freezes at whatever step the program reached. */
     thePaneSaysWhetherAProcessIsIdle: joined.includes('idle'),
     theAccountPublishesWhatTheStepsProcessIsInside:
       typeof account.insideAtStep === 'string',
