@@ -1004,6 +1004,21 @@ class Control:
     #: the frame rate, the pixels and the renderer's own cost are identical in both worlds, which
     #: is the finding rather than a weakness in the control.
     ONE_OBJECT_FRAME = "one-object-frame"
+    #: M36. The four observability programs open their windows and draw NOTHING into them, because
+    #: each is spawned with a flag it does not have and refuses its own argv.
+    #:
+    #: It is the control CLAUDE.md names: "an inert frame and a working one are the same picture",
+    #: so a check that counted four frames, or diffed four screenshots against a dark desktop,
+    #: would pass over four empty rectangles. What must move is the drawing and the windows; what
+    #: must HOLD is the boundary - a program that refused a flag is still a program the kernel
+    #: admitted, loaded into a stripped realm with a one-entry import allowlist. A control that
+    #: moved both halves would prove neither, and that asymmetry is the whole design.
+    #:
+    #: A flag they do not have, rather than four served patches to four draw paths. All four
+    #: answer `unknown option` with `exit: 2`, measured, so one query parameter produces the world
+    #: for all four. Four separate patches would be four controls wearing one name, and a control
+    #: that cannot say which of four things it moved verifies nothing about any of them.
+    INERT = "inert"
     #: M34. Not a world at all: a parser control, `milestone-unchecked`'s shape. `_doc_table_rows`
     #: takes its block as an ARGUMENT, so this runs it over `DOC_ROW_FIXTURE` — a committed page
     #: whose two-column table carries one row separated from its gloss by ONE space — and the run
@@ -1110,6 +1125,7 @@ CONTROL_RUNS = {
     Control.NO_CENSUS: ("no-census",),
     Control.NAIVE_PAIRING: ("naive-pairing",),
     Control.ONE_OBJECT_FRAME: ("one-object-frame",),
+    Control.INERT: ("inert",),
     Control.DOC_ROW_DROPPED: ("doc-row-dropped",),
 }
 
@@ -1435,16 +1451,12 @@ MILESTONE_EXEMPT: Dict[str, str] = {
 #: `try:` and `check:` fields, which nothing reads today — see MILESTONES.md M36 and
 #: docs/LEARNING-MODE.md §12. Delete this entry in the commit that registers `check_m36`; rule 16's
 #: reverse direction refuses an exemption that outlives the check retiring it.
-MILESTONE_EXEMPT["m36"] = (
-    "in progress with code, so this exemption is a debt and not an absence. Four programs are "
-    "built — `syscount`, `debugfs` + `ln`, `wchan`, `arena` — with 254 clauses and 18 controls "
-    "across `bench/syscount/`, `bench/fs-observe/`, `bench/wchan/` and `bench/m36-arena/`, none of "
-    "which `audit()` counts. `bench/m31-bin/probe.py` ran all 40 programs at a real prompt and "
-    "reported `tookSession: []`, and `--only landing` and `--only m14` pass, so the work is "
-    "exercised in a browser; what it has no registered check is the four windows' own drawing. "
-    "MILESTONES.md M36 §What is built names this first of three owed items, with a second engine "
-    "and `arena`'s horizontal reach after it. The row MUST NOT be called done while this string "
-    "is here.")
+#: M36 is no longer exempt: `check_m36` claims the row, over `www/m36.html?proofs=1`, with
+#: `--negative inert` as its control. The debt this entry recorded is paid and the entry is gone
+#: rather than reworded — a stale exemption is how a milestone keeps an excuse it has outgrown.
+#: Two items remain owed and they live in MILESTONES.md M36 §What is built, where a reader looking
+#: for the state of the work will be: the four programs have no Firefox run that reaches them, and
+#: `arena` clips with no horizontal reach.
 
 #: Option D. A milestone with no code owes no check, and saying so once is better than nine
 #: near-identical entries above.
@@ -9185,6 +9197,151 @@ _ONE_OBJECT_FRAME_FAILS = (
     "the page's own verdict is ok",
 )
 
+# M36: the four observability programs, as programs, with a renderer between them and the reader.
+#
+# What this check adds, and it is the only reason it is registered. `bench/syscount/`,
+# `bench/fs-observe/`, `bench/wchan/` and `bench/m36-arena/` hold 254 clauses between them over
+# real kernel objects in plain node, and every one asserts what a program COMPUTED. None can
+# assert that a reader sees it: there is no canvas in node, so the display list, the kernel's
+# validation of it and `Surface.replay` are absent from all four runs. These clauses read
+# `Surface.runs` - the renderer's own record of what it put on the canvas - and nothing else.
+
+M36_TIMEOUT = 180.0
+M36_DOCUMENT = "/www/m36.html?proofs=1"
+
+M36_READY = ("(() => { const M = globalThis.M36 || {}; const s = M.state; "
+             "return (s === 'done' || s === 'failed' || s === 'aborted' || s === 'error') "
+             "? 1 : 0 })()")
+
+#: The four, and the band each one alone draws. Stated here and asserted against the program's own
+#: constant by `_m36_titles`, which is constraint 380: a title this table and the program disagree
+#: about would make `entryTitled` match nothing, and "no window was found" is what a program that
+#: never opened one looks like. So the two are compared rather than trusted.
+_M36_PROGRAMS = (
+    ("syscount", "Kernel activity"),
+    ("debugfs", "debugfs /"),
+    ("wchan", "Wait channels"),
+    ("arena", "Arena — free space"),
+)
+
+#: One clause per program per claim, named per program. A single clause counting four would go red
+#: by one and name none of them, and "which one" is the reader's next question every time.
+_M36_CLAUSES = tuple(
+    ("windows", "%sOpenedAWindow" % name, "%s opened a window of its own" % name)
+    for name, _ in _M36_PROGRAMS
+) + tuple(
+    ("windows", "%sGotASurface" % name, "...and %s got a surface with a non-zero box" % name)
+    for name, _ in _M36_PROGRAMS
+) + tuple(
+    ("drawn", "%sDrewItsOwnBand" % name, "%s drew a band only %s draws" % (name, name))
+    for name, _ in _M36_PROGRAMS
+) + (
+    # The claim no per-program clause can make: four windows drawing identical bytes would satisfy
+    # every clause above while being one view rendered four times.
+    ("distinct", "theFourSurfacesAreFourDifferentReadings",
+     "the four surfaces are four different readings"),
+    ("distinct", "allFourDrewSomething", "and all four drew something"),
+    # The boundary half, which `--negative inert` must NOT move.
+    ("boundary", "allFourRanAsProcesses", "all four ran as processes with pids of their own"),
+    ("boundary", "theyAreFourProcessesAndNotOne", "and they are four processes and not one"),
+    ("boundary", "noneFaulted", "and none of them faulted"),
+    ("boundary", "theyAreOrdinaryProgramsInUsrBin",
+     "and each is an ordinary program in /usr/bin"),
+)
+
+M36_LABELS = (
+    "page isolated",
+    "the page raised no error",
+    "no process faulted",
+    "the four window titles are the programs' own",
+) + tuple(label for _, _, label in _M36_CLAUSES) + (
+    "the page's own verdict is ok",
+    "served m36.html",
+    "document COOP",
+    "document COEP",
+)
+
+READ_M36 = """(() => {
+  const M = globalThis.M36 || {}
+  return {
+    state: String(M.state || ''),
+    verdict: String(M.verdict || ''),
+    phase: String(M.phase || ''),
+    isolated: M.isolated === true,
+    errors: (M.errors || []).map(String),
+    faults: (M.faults || []).map(String),
+    notes: (M.notes || []).map(String),
+    proofs: M.proofs || {},
+    readings: M.readings || {},
+  }
+})()"""
+
+M36_SHAPE = {
+    "state": str, "verdict": str, "phase": str, "isolated": bool,
+    "errors": list, "faults": list, "notes": list, "proofs": dict, "readings": dict,
+}
+
+#: What `--negative inert` must break, and the narrowness is the whole value of this control.
+#:
+#: Fourteen labels, and two of the sixteen candidates are deliberately absent for two different
+#: reasons. Both exclusions were found by running the control, not by reasoning about it.
+#:
+#: The four `boundary` clauses are out because the control is not supposed to move them: a program
+#: that refused an unknown flag and exited still got a pid and still ran under the stripped realm,
+#: so those four stay green here and go red under `--no-isolation`. That is what separates "the
+#: frame is empty" from "there is no kernel".
+#:
+#: `the four surfaces are four different readings` is out because it holds, and the control is
+#: what found that. It is scored over the surfaces that drew ANYTHING, so that it is a clause
+#: about distinctness and not a second clause about drawing — and when nothing drew, the set and
+#: the list are both empty and `0 === 0` is true. Declaring it here produced exactly the gate this
+#: suite has for the case: "it HELD under this control, so whatever turned the check red is not
+#: the thing this control is named for." Its partner `and all four drew something` is the clause
+#: that moves, and leaving the vacuous one declared would have been a control that passed while
+#: verifying one clause less than it claimed.
+_INERT_FAILS = tuple(
+    "%s opened a window of its own" % name for name, _ in _M36_PROGRAMS
+) + tuple(
+    "...and %s got a surface with a non-zero box" % name for name, _ in _M36_PROGRAMS
+) + tuple(
+    "%s drew a band only %s draws" % (name, name) for name, _ in _M36_PROGRAMS
+) + (
+    "and all four drew something",
+    "the page's own verdict is ok",
+)
+
+
+def _m36_titles() -> Optional[str]:
+    """Each program's `win_create` title, read out of its own source and compared with the table.
+
+    CONSTRAINT 380: a string this harness uses to FIND something must be derived from, or asserted
+    against, the thing it names. `entryTitled` matches on the title, so a program renaming its
+    window makes the search return nothing - and "no window was found" is indistinguishable from a
+    program that never opened one. Without this the whole check would go red and point at the
+    kernel.
+
+    Returns None when every title matches, or a sentence naming the first mismatch.
+    """
+    for name, want in _M36_PROGRAMS:
+        path = REPO / "src" / "bin" / ("%s.mjs" % name)
+        if not path.exists():
+            return "src/bin/%s.mjs does not exist, so %r names nothing" % (name, want)
+        text = path.read_text(encoding="utf-8")
+        # The `title:` field of the program's own `win_create` spec. Both quote styles and a
+        # template literal, because `debugfs` builds its title from an operand.
+        found = re.search(r"""title:\s*(?:"([^"]*)"|'([^']*)'|`([^`]*)`)""", text)
+        if not found:
+            return "src/bin/%s.mjs names no `title:` in a win_create spec" % name
+        got = next(g for g in found.groups() if g is not None)
+        # `debugfs` spells its own as a template: `${NAME} ${root}`, with root defaulting to "/".
+        if "${" in got:
+            got = got.replace("${NAME}", name).replace("${root}", "/")
+        if got != want:
+            return ("src/bin/%s.mjs opens its window as %r and this table says %r, so the page "
+                    "would search for a window that does not exist" % (name, got, want))
+    return None
+
+
 _THUMB_AT_TOP_FAILS = (
     "and at the bottom when the view is",
     "and one measured notch moves it strictly between the two",
@@ -9715,6 +9872,27 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "in records, the enter/exit pairing across a wrap, the orphan that must be given "
                 "no duration, the gap `dropped` cannot see, and an audit of the whole lesson "
                 "corpus against the ABI. 32 clauses, no isolation required.",
+        ), "m36": Expect(
+            UNMEASURABLE,
+            why="the same mechanism, and it takes every clause: without COOP/COEP there is no "
+                "SAB, so no kernel boots, none of the four programs runs, no window is created "
+                "and there is no surface for a renderer to put text on. `www/m36.html` goes "
+                "through `requireIsolation` and reports `aborted` before it boots anything; gate "
+                "N3 asserts that refusal through refusal_expr/refusal_want.\n"
+                "Unmeasurable rather than a failure, because a failure would claim four windows "
+                "were looked at and found empty — which is precisely the reading `--negative "
+                "inert` exists to produce deliberately, and the one this check must never report "
+                "by accident. An empty window and an absent kernel are the same picture to a "
+                "screenshot and must not be the same row here.\n"
+                "What survives with no browser at all, which is what makes this declaration "
+                "honest rather than a hole: all four programs' logic is proved under plain node "
+                "by `bench/syscount/probe.mjs`, `bench/fs-observe/probe.mjs`, "
+                "`bench/wchan/probe.mjs` and `bench/m36-arena/probe.mjs` — 255 clauses and 19 "
+                "controls over the real `TraceRing`, the real procfs, real pipes and ptys, a real "
+                "journal and a real SAB. What they CANNOT have is a canvas, so the display list, "
+                "the kernel's validation of it and `Surface.replay` are absent from all four "
+                "runs. That gap is the only thing this check adds, and it is exactly the thing "
+                "isolation removes.",
         ), "m33": Expect(
             UNMEASURABLE,
             why="the same mechanism, and it takes every figure: without COOP/COEP there is no "
@@ -12846,6 +13024,44 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "frame would be asserting nothing about it",
             failed=_ONE_OBJECT_FRAME_FAILS,
             held=held_rest(M33_LABELS, _ONE_OBJECT_FRAME_FAILS),
+        )},
+    ),
+    "inert": NegativeControl(
+        name="inert",
+        why="inert=1: all four observability programs are spawned with `--draw-nothing`, a flag "
+            "none of them has, so each answers `unknown option`, exits 2, and never opens a "
+            "window. Four frames that opened and drew nothing are what this check must be able to "
+            "tell from four frames that work.\n"
+            "The control CLAUDE.md asks for by name: an inert frame and a working one are the "
+            "same picture. A clause counting windows, or a screenshot diffed against a dark "
+            "desktop, is satisfied by four empty rectangles - so each program is instead scored "
+            "on a band of its OWN text in its own surface's `Surface.runs`, and this is the world "
+            "where those bands are absent while everything around them is intact.\n"
+            "A flag they do not have, rather than four served patches to four draw paths. All "
+            "four refuse an unknown option with `exit: 2`, measured, so one query parameter "
+            "produces the world for all four at once. Four patches would be four controls wearing "
+            "one name, and a control that cannot say which of four things it moved verifies "
+            "nothing about any of them.\n"
+            "What must HOLD is the asymmetry this exists for: the four `boundary` clauses. A "
+            "program that refused an unknown flag still got a pid, was loaded into a stripped "
+            "realm and resolved its imports against a one-entry allowlist. Those four stay green "
+            "here and go red under `--no-isolation`, which is what separates `the frame is empty` "
+            "from `there is no kernel`.\n"
+            "Fourteen labels: four windows, four surfaces, four bands, `all four drew "
+            "something`, and the page's own verdict. Distinctness is NOT among them, and running "
+            "this control is what revealed why: it is scored over the surfaces that drew "
+            "anything, so when none did, the set and the list are both empty and it holds "
+            "vacuously. Its partner `all four drew something` is the clause that moves.",
+        serve_kwargs={},
+        fixture=None,
+        query=(("inert", "1"),),
+        expects={"m36": Expect(
+            Outcome.FAIL,
+            why="a window a program opened and drew nothing into is the one failure a frame count "
+                "and a screenshot both report as success, so a check of four drawn windows that "
+                "could not tell it apart would be asserting nothing about any of them",
+            failed=_INERT_FAILS,
+            held=held_rest(M36_LABELS, _INERT_FAILS),
         )},
     ),
 }
@@ -20240,9 +20456,9 @@ def _doc_table_block(text: str) -> Optional[Tuple[str, int]]:
     and is asserted by nothing, which is why `src/doc/top.txt`'s column table is invisible here.
 
     THE EARLIER OF THE TWO HEADINGS, so a page carrying both is read from the first and neither
-    table is dropped. Seven pages carry both — `arena`, `debugfs`, `imgview`, `paint`, `sh`, `wchan`
-    and `winopen` — so `min` is load-bearing and not a precaution: `max` would drop whichever table
-    comes first.
+    table is dropped. Seven pages carry both — `arena`, `debugfs`, `imgview`, `paint`,
+    `sh`, `wchan` and `winopen` — so `min` is load-bearing and not a precaution: `max`
+    would drop whichever table comes first.
     """
     cuts = [(text.index(mark), len(mark))
             for mark in ["\n%s\n" % head for head in _DOC_TABLE_HEADINGS] if mark in text]
@@ -23813,6 +24029,139 @@ def check_m33(env: Env) -> None:
     # The headers on the wire. Every figure above needs a SharedArrayBuffer, and a SAB is not
     # constructible without these two; a frame rate measured without them would be a frame rate
     # for a system this product cannot be.
+    document = env.request(env.document)
+    env.expect("document COOP", document.headers.get("Cross-Origin-Opener-Policy"),
+               "same-origin")
+    env.expect("document COEP", document.headers.get("Cross-Origin-Embedder-Policy"),
+               "require-corp")
+
+
+@check(
+    name="m36",
+    milestone="m36",
+    controls=(Control.INVERT, Control.NO_ISOLATION, Control.INERT),
+    labels=M36_LABELS,
+    requires_isolation=True,
+    # Root.REPO: this page imports `/www/shell.mjs`, `/www/pagekernel.mjs` and spawns four
+    # programs by ROOT-RELATIVE url, so a server rooted at `www/` 404s every import it makes.
+    root=Root.REPO,
+    document=M36_DOCUMENT,
+    ready_expr=M36_READY,
+    ready_what="globalThis.M36 reaching done/failed/aborted/error (www/m36.html?proofs=1)",
+    ready_timeout=M36_TIMEOUT,
+    refusal_expr="globalThis.M36 && globalThis.M36.state",
+    refusal_want="aborted",
+    control_address="node --experimental-loader ./bench/m20-verbs/loader.mjs "
+                    "bench/fs-observe/probe.mjs --controls",
+    note="Can a reader SEE what the kernel, the filesystem, the wait channels and the allocator "
+         "are doing, from inside the OS, in four windows of its own? That is the owner's ask in "
+         "their own words - observability into the OS in the OS, similar to how xray works - and "
+         "this is the half of it no node probe can reach.\n"
+         "What the probes already prove and what this adds. `bench/syscount/probe.mjs` (40 "
+         "clauses, 3 controls), `bench/fs-observe/probe.mjs` (107, 6), `bench/wchan/probe.mjs` "
+         "(55, 4) and `bench/m36-arena/probe.mjs` (53, 6) run over the real TraceRing, the real "
+         "procfs, real pipes and ptys, a real journal and a real SAB, in plain node. Every clause "
+         "in them asserts what a program COMPUTED. None can assert a reader sees it, because node "
+         "has no canvas: the display list, the kernel's validation of it and `Surface.replay` are "
+         "absent from all four runs. Every clause here reads `Surface.runs` - the renderer's own "
+         "record of what it put on the canvas - which is `www/deskgrid.mjs`' division exactly: "
+         "those probes assert what was SENT, these assert what was DRAWN.\n"
+         "Why the clauses are not screenshots, and why four frames are not the measurement. "
+         "CLAUDE.md: an inert frame and a working one are the same picture. Four windows that "
+         "opened and drew nothing would satisfy any clause counting frames and pass any pixel "
+         "diff against a dark desktop, leaving the reader four empty rectangles. So each program "
+         "is scored on a band of its OWN text in its own surface's runs - a string that program "
+         "builds and no other does - never on a word from its title bar, which the window chrome "
+         "draws and which a frame with an empty client area would still carry.\n"
+         "The distinctness clause is the one no per-program clause can make: four windows drawing "
+         "identical bytes would satisfy all twelve per-program clauses while being one view "
+         "rendered four times, which is what a shared helper ignoring its subject looks like.\n"
+         "`--negative inert` spawns all four with a flag they do not have, so each refuses its "
+         "own argv and exits and no window opens. It must move the windows and the drawing and "
+         "leave the four boundary clauses GREEN: a program that refused a flag is still a program "
+         "the kernel admitted into a stripped realm with a one-entry import allowlist. A control "
+         "that moved both halves would prove neither.\n"
+         "Two things this does not assert, each with its reason rather than a silence. The "
+         "realm's own contents: `TARGETS` in `src/libos/lockdown.mjs` is enumerated by "
+         "`bench/m6-realm/program.mjs`, which imports it, and a second half-copy here would be "
+         "the drift CLAUDE.md's single-source table forbids. And a driven gesture: every clause "
+         "is about what each program drew on its own schedule, and the keys and the wheel belong "
+         "in a driver, as `bench/m32-xray/drive.py` is for `xray`.\n"
+         "The four programs are single-engine. `bench/shell-landing/firefox-storage-mode.py` "
+         "proves the BOOT and the storage device in Firefox over four profiles, two of which "
+         "refuse the OPFS sync handle and reach a desktop on the ramdisk - but it never launches "
+         "these four and never reads /proc/fsstat. No rig types at a Firefox prompt. MILESTONES.md "
+         "M36 carries that as owed, and this check must not be read as covering it.",
+)
+def check_m36(env: Env) -> None:
+    # The titles first, before the page is read. The page finds each window by title, so a program
+    # that renamed its own window makes every drawing clause red and point at the kernel. This
+    # names the rename instead (constraint 380).
+    drifted = _m36_titles()
+    env.expect_that(
+        "the four window titles are the programs' own", drifted is None, drifted or "")
+
+    got = env.read(READ_M36, M36_SHAPE)
+    if got["state"] == "aborted":
+        env.unmeasurable(
+            "www/m36.html aborted: without cross-origin isolation the kernel's SAB is not "
+            "constructible, so none of the four programs runs, there is no window for any of "
+            "them and no surface to read. notes=%r" % (got["notes"][:3],))
+    if got["state"] == "error":
+        env.unmeasurable(
+            "www/m36.html reported state 'error' in phase %r before producing proofs: %s. "
+            "Nothing below was measured." % (got["phase"], got["errors"][:2]))
+    if got["state"] not in ("done", "failed"):
+        env.unmeasurable("www/m36.html never reached a terminal state (state=%r, phase=%r)"
+                         % (got["state"], got["phase"]))
+
+    env.expect("page isolated", got["isolated"], True)
+    env.expect_that("the page raised no error", not got["errors"],
+                    {"errors": got["errors"][:4]})
+    # A process that faulted during its own init reads downstream as "the window never opened".
+    # A swallowed failure is a defect (CLAUDE.md, harness honesty).
+    env.expect_that("no process faulted", not got["faults"],
+                    {"faults": got["faults"][:4]})
+
+    proofs = got["proofs"]
+    readings = got["readings"]
+    # What each window was seen to be, trimmed to the fields a reader asks for first: whether it
+    # was found, how many runs it drew and how big its surface was.
+    detail = {
+        "seen": readings.get("seen"),
+        "distinctSurfaces": readings.get("distinctSurfaces"),
+        "phase": got["phase"],
+    }
+
+    for proof, key, label in _M36_CLAUSES:
+        table = proofs.get(proof)
+        if not isinstance(table, dict):
+            env.unmeasurable(
+                "www/m36.html published no %r proof, so %r was never measured. Published: %r"
+                % (proof, label, sorted(proofs)))
+        if key not in table:
+            # A label with no clause is a broken declaration and never a pass. The page's keys and
+            # this table are two halves of one contract, so a key renamed on either side has to
+            # stop the run rather than quietly record an expectation about nothing.
+            env.unmeasurable(
+                "www/m36.html's %r proof published no %r clause, so %r asserts nothing. "
+                "Published: %r" % (proof, key, label, sorted(table)))
+        env.expect_that(label, table[key] is True, {"proof": proof, "clause": key, **detail})
+
+    env.expect_that("the page's own verdict is ok", got["verdict"] == "green",
+                    {"verdict": got["verdict"], "state": got["state"],
+                     "pass": readings.get("pass"), "fail": readings.get("fail"),
+                     "notes": got["notes"][:3]})
+
+    # The bytes that ran, against the file on disk. A harness must fail when it is not reading
+    # what it was pointed at: a reading taken from a stale copy and reported clean is the worst
+    # outcome available (CLAUDE.md, harness honesty).
+    env.expect_that(
+        "served m36.html", env.served_matches_disk(env.document),
+        "the bytes served for %s differ from the file on disk, so this run measured something "
+        "other than this tree" % env.document)
+    # The headers on the wire. Every clause above needs a kernel, a kernel needs a
+    # SharedArrayBuffer, and a SAB is not constructible without these two.
     document = env.request(env.document)
     env.expect("document COOP", document.headers.get("Cross-Origin-Opener-Policy"),
                "same-origin")

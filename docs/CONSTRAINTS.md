@@ -4477,7 +4477,7 @@ and
     `UsageError: && is not supported — one pipeline per line`.
     **Three: 24 man pages were committed against 4 manifest rows**, so `man cat` answered ENOENT
     over a file sitting in the repo. Caught by the pairing in `_landing_docs`
-    (`scripts/check.py:20321`), which derives the installed `doc/*` rows, the `src/doc/*.txt` stems
+    (`scripts/check.py:20559`), which derives the installed `doc/*` rows, the `src/doc/*.txt` stems
     on disk and the `bin/*` rows, and asserts the three agree — so no doc clause can go green over a
     page nobody can reach. In the same sweep `ps`'s own page named `taskmgr`, a program that tree
     does not have; it is `top`. That one is cited by sha rather than by path, because the path no
