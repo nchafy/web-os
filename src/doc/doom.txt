@@ -35,6 +35,14 @@ OPTIONS
 It takes no operands. A map name that is not in the WAD is refused by name,
 as is a WAD whose header is not one.
 
+`-f` is not a frame-rate control on its own. One tic of the world runs per
+frame, which is what makes 28 ms Doom's own 35 Hz clock, so `-f 8` draws at
+about 120 fps and also runs the world three and a half times too fast: a door
+that takes 62 tics takes 62 frames. Separating the two needs a tic that runs
+on its own clock while the renderer interpolates between them, which is what
+the later source ports do and is not built here. The renderer has the room --
+it spends about 2.4 ms of a 28 ms frame, and the rest is sleep.
+
 
 KEYS
 
