@@ -63,6 +63,18 @@ const CARRIED_SPRITES = Object.freeze([
 /** The lumps the engine looks up by name and would refuse to start without. */
 const GLOBAL_LUMPS = Object.freeze(["PLAYPAL", "COLORMAP", "PNAMES", "TEXTURE1", "TEXTURE2"]);
 
+/**
+ * The status bar's artwork, by prefix.
+ *
+ * `ST*` is the whole interface: the bar itself, the big and small digit fonts, the percent sign,
+ * the minus, the ARMS panel, the key icons and every frame of the face. None of it is a map thing
+ * and none of it is in a sprite run, so a trim keyed on what the maps PLACE drops all of it -- the
+ * first version of this script did, and the symptom was a status bar that could only be text. A
+ * prefix rather than a list because the face alone is about forty lumps and naming them
+ * individually is a second copy of `st_stuff.c`'s own table.
+ */
+const STATUS_PREFIX = "ST";
+
 function derive(wad) {
   const texdir = readTextureDirectory(wad);
   const spriteRun = namesBetween(wad, "S_START", "S_END");
@@ -118,6 +130,21 @@ function derive(wad) {
     // by their index into PNAMES, so dropping an unused name renumbers every recipe after it.
     if (b) pick(n, b);
   }
+
+  /* The status bar's art, taken by prefix from the directory rather than named.
+   *
+   * These sit OUTSIDE the sprite and flat marker runs, which is why neither of those sweeps found
+   * them, and they are not patches in `PNAMES` either -- `st_stuff.c` looks each up by name. The
+   * count is reported so a reader can see the bar arrived: zero here is a tree that will fall back
+   * to a text status line with nothing raised. */
+  let statusLumps = 0;
+  for (const l of wad.lumps) {
+    if (!l.name.startsWith(STATUS_PREFIX)) continue;
+    if (l.size <= 0) continue;
+    const at = wad.lumps.indexOf(l);
+    pick(l.name, lumpBytes(wad, at));
+    statusLumps += 1;
+  }
   for (const m of MAPS) {
     const at = wad.lumps.findIndex((l) => l.name === m);
     if (at < 0) continue;
@@ -154,6 +181,7 @@ function derive(wad) {
       patches: wantPatch.size,
       flats: wantFlat.size,
       sprites: wantSprite.size,
+      status: statusLumps,
       unresolvedTextures: unresolved,
     },
   };
@@ -195,7 +223,13 @@ console.log(`source  ${path.relative(REPO, SOURCE)}  ${wad.count} lumps, `
   + `${(fs.statSync(SOURCE).size / 1048576).toFixed(2)} MB`);
 console.log(`derived ${stats.lumps} lumps, ${(bytes.length / 1048576).toFixed(2)} MB`);
 console.log(`        ${stats.maps} maps, ${stats.textures} textures from ${stats.patches} patches, `
-  + `${stats.flats} flats, ${stats.sprites} sprite names`);
+  + `${stats.flats} flats, ${stats.sprites} sprite names, `
+  + `${stats.status} status-bar lumps`);
+if (stats.status === 0) {
+  console.error("REFUSED: no ST* lumps were found, so the status bar would have no artwork and "
+    + "the program would fall back to a text line with nothing raised");
+  process.exit(3);
+}
 if (stats.unresolvedTextures.length) {
   console.log(`        textures a map names that the directory does not define: `
     + `${stats.unresolvedTextures.join(" ")}`);

@@ -262,11 +262,19 @@ function readingsOf(mod) {
     out.hudOpCount = ops.length;
     out.armsRow = mod.armsText(p);
     out.keysRow = mod.keysText(p);
-    // The text rides continuation records, so the readable assertion is over the decoded run.
-    const text = mod.hudOps(p, "")
-      .filter((o) => o.a3 !== undefined && o.a3 > 0).length;
-    out.hudHasAHeader = text > 0 ? 1 : 0;
+    out.statusText = mod.statusLine(p);
+    /* `hudOps` now draws the MESSAGE only -- Doom's own `STBAR` is blitted into the frame by §13,
+     * and drawing a text status line as well put one across the other. So the assertion about what
+     * the player is told splits in two: the bar is a pixel count and the message an op
+     * count. */
+    out.hudHasAHeader = mod.hudOps(p, "x").length > 0 ? 1 : 0;
+    out.hudEmptyWithoutAMessage = mod.hudOps(p, "").length === 0 ? 1 : 0;
     out.hudGrowsWithAMessage = mod.hudOps(p, "x").length > mod.hudOps(p, "").length ? 1 : 0;
+
+    // The bar itself, drawn into a real renderer's frame.
+    const rr = mod.makeRenderer(wad, lvl);
+    out.barPixels = mod.drawStatusBar(rr, p, {});
+    out.barHasArt = out.barPixels > 0 ? 1 : 0;
   }
 
   /* ---- the draw batch, priced rather than assumed ------------------------------------------
@@ -301,8 +309,8 @@ function readingsOf(mod) {
      * length, because `encodeTextRun` sizes its header from the encoded bytes and a two-byte
      * character would otherwise make the header disagree with its own continuations. */
     const enc = new TextEncoder();
-    const predicted = textOpCount(enc.encode(mod.statusLine(p)).length)
-      + textOpCount(enc.encode(longest).length);
+    // One run now, not two: the status line is `STBAR`'s and no longer a text run.
+    const predicted = textOpCount(enc.encode(longest).length);
     out.predictedTextOps = predicted;
     out.actualTextOps = mod.hudOps(p, longest).length;
     out.emitterMatchesEstimate = predicted === out.actualTextOps ? 1 : 0;
@@ -383,9 +391,15 @@ ok("green armour refuses at 100 where the bonus does not",
   && BASE.armorAfterBonus === 101,
   { green: BASE.greenArmorRefusedAt100, bonus: BASE.armorBonusTakenAt100,
     armor: BASE.armorAfterBonus });
-ok("the status line is drawn and says what is held",
-  BASE.hudHasAHeader === 1 && BASE.armsRow === "23...." && BASE.keysRow === "R",
-  { header: BASE.hudHasAHeader, arms: BASE.armsRow, keys: BASE.keysRow });
+ok("Doom's own status bar is drawn from the WAD's art",
+  BASE.barHasArt === 1,
+  { pixels: BASE.barPixels });
+ok("and the readable status says what is held",
+  BASE.armsRow === "23...." && BASE.keysRow === "R" && BASE.statusText.includes("HEALTH 73%"),
+  { arms: BASE.armsRow, keys: BASE.keysRow, text: BASE.statusText });
+ok("the message line is drawn only when there is a message",
+  BASE.hudHasAHeader === 1 && BASE.hudEmptyWithoutAMessage === 1,
+  { withMessage: BASE.hudHasAHeader, without: BASE.hudEmptyWithoutAMessage });
 ok("and a message adds to it rather than replacing it", BASE.hudGrowsWithAMessage === 1,
   { grew: BASE.hudGrowsWithAMessage });
 ok("the widest frame a pickup can draw still fits one batch", BASE.batchFitsTheCeiling === 1,
@@ -445,10 +459,11 @@ const BREAKS = {
       + "and an estimate disagreeing about one row -- and it draws a plausible frame, the status "
       + "line untouched and the message's continuation records still there, which is why only an "
       + "arithmetic clause catches it.",
-    find: "    x: 4, y: 10, size: HUD_SIZE, rgba: HUD_TEXT,\n  }));",
-    with: "    x: 4, y: 10, size: HUD_SIZE, rgba: HUD_TEXT,\n  }).slice(1));",
+    find: "  return encodeTextRun(message, {",
+    with: "  return encodeTextRun(message, {}).slice(1) || encodeTextRun(message, {",
     mustMove: ["emitterMatchesEstimate", "actualTextOps", "worstBatchOps", "hudOpCount"],
-    mustHold: ["batchFitsTheCeiling", "cheapestRunOps", "clipGave", "runRatio", "armsRow"],
+    mustHold: ["batchFitsTheCeiling", "cheapestRunOps", "clipGave", "runRatio", "armsRow",
+      "barPixels"],
   },
   "collect-keeps-the-thing": {
     why: "a collected item gives its effect and is left in the world, so walking over a clip "

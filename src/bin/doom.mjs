@@ -663,6 +663,9 @@ export function makeRenderer(wad, level) {
     seenSector: new Set(),
     spriteDefs: readSpriteDefs(wad),
     patchOf: makePatchCache(wad),
+    // The status bar looks its art up BY NAME, which no other pass does: `ST*` is neither a
+    // sprite nor a texture patch, so there is no table to index it by.
+    wad,
     // `P_SetThingPosition` at load: a thing belongs to the sector it stands in, so the BSP walk can
     // add a sector's things when it reaches one. Descending per thing per FRAME would be 2,920
     // descents a frame on E1M1.
@@ -1280,7 +1283,11 @@ export function renderFrame(r, view) {
   /* The gun, last and over everything. `view.player` is optional: the probes render a frame with
    * no player at all, and a renderer that required one could not be measured without staging a
    * whole game. */
-  if (view.player) drawPlayerSprite(r, view.player, stats);
+  if (view.player) {
+    drawPlayerSprite(r, view.player, stats);
+    // After the gun, so the bar cuts its grip the way vanilla's does.
+    drawStatusBar(r, view.player, stats);
+  }
 
   return stats;
 }
@@ -3110,7 +3117,28 @@ export const FLASH_TICS = 3;
  *  bar taking the bottom 32, so the gun's foot lands on the bar. This port draws a full-height
  *  view, so the foot goes to the bottom of the frame and the offset is derived from that rather
  *  than from `WEAPONTOP`, which would float it 32 rows up with nothing underneath. */
-export const PSPRITE_FOOT = 0;
+export const PSPRITE_FOOT = 32;
+
+/**
+ * The `sy` both psprite layers are placed from, in screen rows.
+ *
+ * Derived from the gun's own art rather than chosen: the ready pistol's foot should sit on the top
+ * of the status bar, so the origin is the bar's top plus the gun patch's own `topOffset`. Every
+ * layer then measures from the same line, which is what keeps a flash on its barrel.
+ *
+ * It is a function and not a constant because it reads the gun's patch, which needs the renderer --
+ * and a constant computed at module load would be the vanilla figure this port cannot use.
+ */
+export function pspriteOrigin(r, player) {
+  const w = WEAPON_SPRITES[player.weapon];
+  const def = w && r.spriteDefs.get(w.gun);
+  const fr = def && def.frames["A".charCodeAt(0) - 65];
+  const lump = fr && fr.lump[0];
+  const patch = lump !== undefined && lump >= 0 ? r.patchOf(lump) : null;
+  if (!patch) return H - PSPRITE_FOOT;
+  // The foot lands on the bar: top + height = H - foot, and the origin is top + topOffset.
+  return H - PSPRITE_FOOT - patch.h + patch.topOffset;
+}
 
 /** Advance the gun's own little state machine by one tic. */
 export function runPsprite(player) {
@@ -3140,6 +3168,7 @@ export function drawPlayerSprite(r, player, stats) {
   const w = WEAPON_SPRITES[player.weapon];
   if (!w || !player.weapons[player.weapon]) return 0;
   let drawn = 0;
+  const PSPRITE_ORIGIN = pspriteOrigin(r, player);
   const layers = [[w.gun, player.gunFrame || "A", false]];
   if (w.flash && player.flashTics > 0) layers.push([w.flash, "A", true]);
 
@@ -3167,8 +3196,18 @@ export function drawPlayerSprite(r, player, stats) {
      * units down into a 168-row view so its foot lands on the status bar; this port draws a
      * full-height view with no bar under it, so the foot goes to the bottom of the frame
      * instead. */
+    /* Both layers are placed from ONE origin, by their own offsets.
+     *
+     * Bottom-aligning each patch independently -- `H - foot - patch.h` -- puts the flash wherever
+     * its own art happens to be tall, so the muzzle flash floats off the barrel: `PISFA0` and
+     * `PISGA0` are different heights and the two were anchored to the same floor rather than to the
+     * same gun. Doom places both from `psp->sy` less the patch's own `topOffset`, which is what
+     * makes a flash drawn from a different lump land on the barrel it belongs to.
+     *
+     * `PSPRITE_ORIGIN` is that `sy`, derived from the frame so the gun's foot still rests on the
+     * bar rather than taken from `WEAPONTOP`, which assumes vanilla's 168-row view. */
     const x0 = Math.round(-patch.leftOffset);
-    const y0 = Math.round(H - PSPRITE_FOOT - patch.h);
+    const y0 = Math.round(PSPRITE_ORIGIN - patch.topOffset);
     // Full brightness for a flash; the room's own light for the gun, read at the player's sector.
     const sec = player.sector >= 0 ? r.level.sectors[player.sector] : null;
     const row = bright ? 0 : wallLightRow(sec ? sec.light : 255, 64);
@@ -3190,6 +3229,267 @@ export function drawPlayerSprite(r, player, stats) {
   }
   if (stats) stats.gunPixels = (stats.gunPixels || 0) + drawn;
   return drawn;
+}
+
+
+
+/* ---- §13 the status bar ----------------------------------------------------------------------
+ *
+ * `st_stuff.c`. Doom's bar is a 320x32 patch with numbers stamped on it, and every coordinate
+ * below is that file's own: the big ammo count right-aligned at x=44, health at 90, armour at 221,
+ * the ARMS panel at 104, the face at 143, the keys down the right at 239, and the small
+ * per-ammo-type counts at 288 against their maxima at 314.
+ *
+ * It is drawn OVER the bottom 32 rows of a 200-row view rather than the view being shrunk to 168.
+ * Vanilla shrinks it, and the difference is 32 rows of world the player does not see; shrinking
+ * here would move `H` and with it every clause that measures the picture, so the cost is taken
+ * deliberately and stated. The gun's foot moves up to sit on the bar, which is vanilla's own
+ * placement.
+ *
+ * The face is Doom's one piece of pure characterisation and the one thing here that is a lookup
+ * rather than a number: `STFST<pain><n>` by health band, with `STFDEAD0` at zero.
+ */
+
+/** Where the bar sits, and the row the numbers sit on. `st_stuff.c`'s `ST_Y` is 168. */
+export const ST_Y = 168;
+export const ST_HEIGHT = 32;
+
+/* `PSPRITE_FOOT` and `ST_HEIGHT` must agree, and they are declared in that order for constraint
+ * 301's reason: §12 is above this section, so `PSPRITE_FOOT = ST_HEIGHT` reads the binding in its
+ * temporal dead zone and throws at module load. Asserted here instead, where both exist. */
+if (PSPRITE_FOOT !== ST_HEIGHT) {
+  throw new Error(`the gun's foot is at ${PSPRITE_FOOT} and the bar is ${ST_HEIGHT} tall, so the `
+    + "weapon would not rest on it");
+}
+
+/** `st_stuff.c`'s own x positions. Right-aligned figures give the x of their RIGHT edge. */
+export const ST_LAYOUT = Object.freeze({
+  ammoX: 44, ammoY: 171,
+  healthX: 90, healthY: 171,
+  armsX: 104, armsY: 168,
+  faceX: 143, faceY: 168,
+  armorX: 221, armorY: 171,
+  keysX: 239, keyY: [171, 181, 191],
+  smallX: 288, maxX: 314, smallY: [173, 179, 185, 191],
+});
+
+/** The ARMS panel's six slots, 2 to 7, in the 3x2 grid `st_stuff.c` lays out. */
+export const ARMS_SLOTS = Object.freeze([
+  Object.freeze([2, 111, 172]), Object.freeze([3, 123, 172]), Object.freeze([4, 135, 172]),
+  Object.freeze([5, 111, 182]), Object.freeze([6, 123, 182]), Object.freeze([7, 135, 182]),
+]);
+
+/** The small counters' ammo kinds, in the bar's own top-to-bottom order. */
+export const ST_AMMO_ORDER = Object.freeze(["bull", "shel", "rckt", "cell"]);
+
+/** Blit one patch at a screen position, opaque pixels only, with no clipping but the frame. */
+export function blitPatch(r, patch, x0, y0) {
+  if (!patch) return 0;
+  let drawn = 0;
+  for (let u = 0; u < patch.w; u += 1) {
+    const x = x0 + u;
+    if (x < 0 || x >= W) continue;
+    const colBase = u * patch.h;
+    for (let v = 0; v < patch.h; v += 1) {
+      const y = y0 + v;
+      if (y < 0 || y >= H) continue;
+      if (!patch.opaque[colBase + v]) continue;
+      // The bar is drawn at full brightness: it is not in the world and takes no sector's light.
+      r.frame[y * W + x] = patch.pixels[colBase + v];
+      r.coverage[y * W + x] = 1;
+      drawn += 1;
+    }
+  }
+  return drawn;
+}
+
+/** A patch by lump name, or null. Cached on the renderer: the bar asks for the same dozen every
+ *  frame and `patchOf` decodes on each call. */
+export function uiPatch(r, name) {
+  if (!r.uiCache) r.uiCache = new Map();
+  if (r.uiCache.has(name)) return r.uiCache.get(name);
+  const at = r.wad.byName.get(name);
+  const patch = at === undefined ? null : r.patchOf(at);
+  r.uiCache.set(name, patch);
+  return patch;
+}
+
+/**
+ * A number, right-aligned, in one of the bar's fonts.
+ *
+ * Right-aligned because that is what the bar does and what makes 7 and 100 both look placed rather
+ * than one of them being indented. Doom draws the digits right to left from the given x, which is
+ * the only way to right-align without measuring the string first.
+ */
+export function drawNumber(r, value, x, y, prefix) {
+  const text = String(Math.max(0, value | 0));
+  let at = x;
+  let drawn = 0;
+  for (let i = text.length - 1; i >= 0; i -= 1) {
+    const glyph = uiPatch(r, `${prefix}${text[i]}`);
+    if (!glyph) break;
+    at -= glyph.w;
+    drawn += blitPatch(r, glyph, at, y);
+  }
+  return drawn;
+}
+
+/** Which face to show. `ST_updateFaceWidget` is a hundred lines of mood; this is the health band
+ *  and the dead frame, which is the part a player reads. */
+export function faceLump(player) {
+  if (player.health <= 0) return "STFDEAD0";
+  const band = Math.min(4, Math.max(0, Math.floor((100 - player.health) / 20)));
+  return `STFST${band}1`;
+}
+
+/**
+ * Draw the whole bar. Returns the pixels it wrote, so a clause can tell a drawn bar from a
+ * missing one -- an absent `STBAR` lump draws nothing and leaves the world showing through, which
+ * looks like a deliberate full-screen mode rather than a failure.
+ */
+export function drawStatusBar(r, player, stats) {
+  const bar = uiPatch(r, "STBAR");
+  if (!bar) return 0;
+  let drawn = blitPatch(r, bar, 0, ST_Y);
+  const L = ST_LAYOUT;
+
+  const kind = WEAPON_AMMO[player.weapon];
+  if (kind) drawn += drawNumber(r, player.ammo[kind], L.ammoX, L.ammoY, "STTNUM");
+
+  drawn += drawNumber(r, player.health, L.healthX, L.healthY, "STTNUM");
+  drawn += blitPatch(r, uiPatch(r, "STTPRCNT"), L.healthX, L.healthY);
+  drawn += drawNumber(r, player.armor, L.armorX, L.armorY, "STTNUM");
+  drawn += blitPatch(r, uiPatch(r, "STTPRCNT"), L.armorX, L.armorY);
+
+  /* The ARMS panel, and the two fonts are the whole of what it says: yellow for a weapon held,
+   * grey for one not. Drawing only the held ones would leave gaps that read as missing art. */
+  drawn += blitPatch(r, uiPatch(r, "STARMS"), L.armsX, L.armsY);
+  for (const [slot, x, y] of ARMS_SLOTS) {
+    const font = player.weapons[slot] ? "STYSNUM" : "STGNUM";
+    drawn += drawNumber(r, slot, x + 4, y, font);
+  }
+
+  drawn += blitPatch(r, uiPatch(r, faceLump(player)), L.faceX, L.faceY);
+
+  const held = [player.keys.blue, player.keys.yellow, player.keys.red];
+  for (let i = 0; i < 3; i += 1) {
+    if (!held[i]) continue;
+    drawn += blitPatch(r, uiPatch(r, `STKEYS${i}`), L.keysX, L.keyY[i]);
+  }
+
+  for (let i = 0; i < ST_AMMO_ORDER.length; i += 1) {
+    const k = ST_AMMO_ORDER[i];
+    drawn += drawNumber(r, player.ammo[k], L.smallX, L.smallY[i], "STYSNUM");
+    drawn += drawNumber(r, ammoCeiling(player, k), L.maxX, L.smallY[i], "STYSNUM");
+  }
+
+  if (stats) stats.barPixels = (stats.barPixels || 0) + drawn;
+  return drawn;
+}
+
+
+
+/* ---- §14 holding a key ------------------------------------------------------------------------
+ *
+ * The movement a player actually feels, and the reason the previous two attempts were both wrong.
+ *
+ * Doom applies `P_Thrust` on every tic a direction is held. This ABI delivers no key release
+ * (constraint 389), so the first attempt applied one displacement per key event: the eye jumped 24
+ * units whenever a repeat arrived and sat still between them, which a player reports as choppy.
+ * The second gave the player momentum, which is Doom's own model -- and still felt wrong, because
+ * the THRUST was still once per event. A reader's keyboard sends one press, waits out the
+ * platform's repeat DELAY, and only then repeats; so the velocity got one small kick, decayed for
+ * half a second, and then ramped. "A stochastic jump at the start and then it slowly speeds up" is
+ * exactly that curve.
+ *
+ * So a direction is HELD, and held means thrust every tic. Constraint 389 rejected inferring a
+ * release from a timeout, on the grounds that the threshold is the reader's own repeat interval and
+ * no API publishes it. That objection is answered by MEASURING it rather than choosing it: the gap
+ * between two repeats of the same key is observable, and after the second repeat the interval is
+ * known to this program. Until then the hold runs on `HOLD_UNMEASURED_TICS`, which only has to
+ * outlast one platform's repeat delay.
+ *
+ * What this costs, stated: a key released during the grace window keeps moving the player for up to
+ * that long. It is bounded, it is the same bound Doom's own `+mlook` style ports accept, and it is
+ * strictly better than the alternative a player described as broken.
+ */
+
+/** How long a direction stays held before a repeat has been seen, in tics. Long enough to outlast
+ *  a slow platform repeat delay -- macOS's own maximum is 2,000 ms -- without being so long that a
+ *  tap glides across a room. */
+export const HOLD_UNMEASURED_TICS = 25;
+
+/** The multiple of a MEASURED repeat interval a hold outlasts. Two, so one dropped repeat does not
+ *  stutter the walk, and no more, so a release is noticed within about two repeats. */
+export const HOLD_SLACK = 2;
+
+/** A direction that can be held, and the thrust it asks for. Turning is NOT in here: a turn is
+ *  applied where it is pressed, because a held turn that kept turning would spin the view. */
+export const HELD_ACTIONS = Object.freeze(["forward", "back", "strafeLeft", "strafeRight"]);
+
+/** Fresh hold state. One entry per holdable action, each with when it was last seen and the
+ *  interval observed between repeats. */
+export function makeHolds() {
+  const out = { tics: 0, interval: 0, seen: 0 };
+  for (const a of HELD_ACTIONS) out[a] = { at: -1, run: false };
+  return out;
+}
+
+/**
+ * Record a press. Returns whether this looks like a repeat of a key already down.
+ *
+ * The interval is taken as the SMALLEST gap seen rather than the latest, because a dropped frame
+ * lengthens a gap and a lengthened estimate makes the hold outlast a real release. The smallest gap
+ * is the platform's rate; anything longer is this program's own slip.
+ */
+export function noteHold(holds, action, run, tic) {
+  const h = holds[action];
+  if (!h) return false;
+  const repeat = h.at >= 0 && tic > h.at;
+  if (repeat) {
+    const gap = tic - h.at;
+    if (gap > 0 && (holds.interval === 0 || gap < holds.interval)) {
+      holds.interval = gap;
+      holds.seen += 1;
+    }
+  }
+  h.at = tic;
+  h.run = run;
+  return repeat;
+}
+
+/** How long a hold survives without a repeat, in tics: measured where it can be, and the
+ *  unmeasured floor until then. */
+export function holdWindow(holds) {
+  return holds.interval > 0
+    ? Math.max(2, holds.interval * HOLD_SLACK) : HOLD_UNMEASURED_TICS;
+}
+
+/** Which directions are still held at this tic, with whether each is running. */
+export function heldNow(holds, tic) {
+  const window = holdWindow(holds);
+  const out = [];
+  for (const a of HELD_ACTIONS) {
+    const h = holds[a];
+    if (h.at >= 0 && tic - h.at <= window) out.push([a, h.run]);
+  }
+  return out;
+}
+
+/**
+ * Thrust for every direction still held. Once a tic, which is `P_PlayerThink`'s own placement.
+ *
+ * This is what makes a held key accelerate smoothly: the velocity gets a kick every tic rather than
+ * every repeat, so it reaches its terminal speed in the handful of tics Doom takes rather than
+ * ramping over the half-second a keyboard waits before repeating.
+ */
+export function thrustHeld(world, player, holds, tic) {
+  let n = 0;
+  for (const [action, run] of heldNow(holds, tic)) {
+    applyAction(world, player, action, run);
+    n += 1;
+  }
+  return n;
 }
 
 
@@ -3566,18 +3866,18 @@ export const DEAD_MESSAGE = "You are dead.  Press x to quit.";
 
 /** The status line and the message line as display-list ops, drawn over the finished frame. */
 export function hudOps(player, message) {
-  const line = statusLine(player);
-  /* The baseline sits a whole glyph above the bottom edge, not 6 px. `DL_TEXT`'s `y` is a
-   * BASELINE and the glyphs descend below it, so `H - 6` put the descenders past the frame and the
-   * status line was drawn with its bottom half cut off -- legible enough in a screenshot to be
-   * mistaken for the intended look. */
-  const ops = encodeTextRun(line, {
-    x: 4, y: H - HUD_SIZE - 2, size: HUD_SIZE, rgba: HUD_RED,
-  });
-  if (!message) return ops;
-  return ops.concat(encodeTextRun(message, {
+  /* The STATUS line is gone from here: §13 draws Doom's own `STBAR` into the frame, and leaving
+   * this one in drew BOTH -- the text sitting across the bar's own numbers. Two renderers of one
+   * fact, and a screenshot is what found it rather than any clause.
+   *
+   * The message stays, at the top, which is where `hu_stuff.c` prints it. It is text rather than
+   * Doom's `STCFN` font because a pickup message is the one part of this interface a reader must
+   * be able to READ; `statusLine` is kept beside it as what a headless run can assert without
+   * decoding patches. */
+  if (!message) return [];
+  return encodeTextRun(message, {
     x: 4, y: 10, size: HUD_SIZE, rgba: HUD_TEXT,
-  }));
+  });
 }
 
 const round = (x, p) => Math.round(x * 10 ** p) / 10 ** p;
@@ -3645,7 +3945,10 @@ export async function run(env) {
      * that clicks and a gun that shoots are the same gesture and only the counter tells them
      * apart. `monstersWoke` against `monstersKilled` is the pair that says whether the level
      * fought back or merely stood there. */
-    thrusts: 0, gunPixels: 0,
+    /* `repeats` against `thrusts` is what says the hold is working: a repeat is a key event the
+     * platform sent, a thrust is a tic the player accelerated for, and before §14 the two were
+     * equal because a press moved the player exactly once. */
+    thrusts: 0, repeats: 0, holdTics: 0, gunPixels: 0, barPixels: 0,
     dryFires: 0, shots: 0, shotHits: 0, monstersWoke: 0, monstersKilled: 0, monsterHits: 0,
     damageTaken: 0, died: 0,
     why: "", holdWhy: "",
@@ -3741,6 +4044,9 @@ export async function run(env) {
    * the way the real game's does rather than for one frame nobody can read. */
   let said = "";
   let saidAt = 0;
+  /* Which directions are held, and the repeat interval measured from the reader's own keyboard.
+   * §14 carries why a hold is inferred at all. */
+  const holds = makeHolds();
 
   for (;;) {
     const now = performance.now();
@@ -3805,6 +4111,13 @@ export async function run(env) {
             }
             if (want.run) account.runSteps += 1;
             if (want.strafe) account.strafeSteps += 1;
+            /* A direction is RECORDED as held rather than thrust here. The thrust happens once a
+             * tic in `thrustHeld`, so a held key accelerates on the frame clock instead of on the
+             * keyboard's repeat rate (§14). A turn and a use still act where they are pressed. */
+            if (HELD_ACTIONS.includes(action)) {
+              if (noteHold(holds, action, want.run, account.tics)) account.repeats += 1;
+              continue;
+            }
             const did = applyAction(world, player, action, want.run);
             account.thrusts += did.thrust || 0;
             account.uses += did.used || 0;
@@ -3820,6 +4133,7 @@ export async function run(env) {
     // being 28 ms means. A door that took 62 tics to open takes 62 frames.
     const live = runTic(world);
     runPsprite(player);
+    account.thrusts += thrustHeld(world, player, holds, account.tics);
     /* The player's own move, once a tic and not once a key. Every press this frame has already
      * added to the velocity, so two keys add up where before the second overwrote nothing and the
      * frame moved twice as far in one jump. */
