@@ -1,0 +1,100 @@
+# The unified inspector: what is built, what is left, and what was measured on the way
+
+`src/bin/inspect.mjs` does not exist yet. This file is what the next session needs so that the
+remaining work is not re-derived, and what it must NOT redo.
+
+The ask, in the owner's words: *"i feel like these views should all be unified into one single app.
+that is, debugfs, arena, wchan, and xray."* With `arena` removed and `syscount` added, the app's
+tabs are **syscount, debugfs, wchan, xray** — four, and the owner chose "keep them as commands, add
+the unified window", so the four commands stay runnable and the app is a second front door.
+
+## What is built
+
+All four drawings are extracted. `src/views/<name>.mjs` exports `render(state)` — a total function
+of a state record that returns a display list and issues no syscall — and `src/bin/<name>.mjs`
+imports it and supplies the record. The picture has one definition, which is the half of the ask
+that does not depend on the app existing.
+
+`src/views/wchan.mjs` additionally exports `readSample(ctx, now)`. It is the only reader extracted,
+and that is deliberate — see §What must not be redone.
+
+The mechanism: `PROGRAM_IMPORTS` in `src/kernel/exec.mjs` names each view file, one entry per file
+and never a `/src/views/` prefix, and `src/libos/process.mjs` imports each. Constraint 391 carries
+why both halves are required.
+
+## What is left
+
+1. **Three readers.** `syscount.sample` (68 lines), `debugfs.reread` (64) and `xray.readAnatomy`
+   (70) each read files and touch no window state; `scripts/write_reader.py <prog> <fn>` reports
+   the seam and clears all three.
+2. **`xray.snapshot`, which the tool REFUSES.** 167 lines interleaving the reading with `step`,
+   `paneCursor` and `tookAt` at body lines 53, 60, 61, 69, 154, 158 and 162. Separating a reading
+   from a cursor is done by hand or not at all. This is the one piece of real surgery left, and it
+   is the reason the xray tab is the expensive tab.
+3. **`src/bin/inspect.mjs`.** One window, a tab strip, one event loop. Per tab: call that view's
+   reader, then its `render`, then draw. It owns the window, the loop and the cursor; the views own
+   the readings and the picture.
+4. **A proof page, a registered check and a negative control.** A milestone without a
+   failing-capable check is not done (`CLAUDE.md` §Scope), and `audit()` enforces it.
+5. **A man page**, at `src/doc/inspect.txt`, with its `USR_ENTRIES` rows.
+
+## What must not be redone
+
+**Do not extract the three readers before `inspect` imports them.** A reader with no second caller
+is speculative generality, which `docs/CONSTRAINTS.md` and `CLAUDE.md` §Code design both forbid —
+"the second caller justifies an abstraction". They are cheap and the tool clears them; extract each
+as `inspect` reaches for it.
+
+**Do not give a view an `env` to hold.** A view receives a capability per call and closes over none.
+Two renders read `env.pid` and now take a `selfPid` field instead; a reader takes `ctx.env` per
+call. A view that stored an env at module scope would be holding one, and that is the line.
+
+**Do not do work at a view's top level.** Every process preloads all four. Measured under node
+workers, 31 reps, median, empty module as the baseline: 331 KB of view code inside function bodies
+costs **0.16 ms** per worker, and the same 331 KB executed at module scope costs **5.60 ms**. The
+rig was shown able to see the cost before the cheap figure was believed. Frozen tables are free.
+
+**Do not route tabs through child processes.** It was priced and rejected, not overlooked. A window
+fd IS inherited across `spawn` (`docs/ABI.md` §2) and `winOf` in `src/kernel/calls.mjs` checks only
+that the fd is in the caller's table and is `F_WIN` — no owner test — so a child really can draw
+into its parent's window. What kills it is the event queue: parent and child would both read one
+queue and race for the tab-switch keys, and there is no route from a window event to a child except
+a pipe, which means rewriting every program's loop. The extraction is more work and a far simpler
+runtime contract.
+
+**Do not merge `run()` wholesale into the view.** It is much less work and it puts the view's event
+loop and the tab strip on the same queue, needing a cooperation protocol. One loop, in `inspect`.
+
+## What the extraction cost, so the next one is cheaper
+
+The state record a closure reads off `run`'s scope is the whole risk. A name missed is not a parse
+error — both files parse and `node --check` is silent — it is a `ReferenceError` inside a process,
+so the window never paints and the program faults with no row filed anywhere.
+
+Three analyses were wrong, in both directions, within an hour:
+
+- Subtracting every name that appears after a dot lost `edges` from `wchan`, which is read both
+  bare and as `account.edges`. A dead `wchan` shipped behind 68 green clauses and two passing
+  `node --check`s. **A browser found it** — the slowest instrument available and the only one
+  looking.
+- Dropping template literals whole lost `excludeSelf` from `syscount` and `blobs` from `debugfs`.
+- Keeping template literals whole reported `relationships`, `ago` and `ms` as state fields.
+
+No regular expression pairs nested backticks: `` `(?:[^`]|\\.)*` `` stops at the inner opening
+backtick and every pairing after it is shifted by one. `code_only` in `scripts/extract_view.py` is a
+hand-written scanner for that reason — the same shape as `specifiersIn` in `src/kernel/exec.mjs`,
+and for the same reason — and it carries a self-test over all five cases above.
+
+§9 of `bench/wchan/probe.mjs` is the gate that would have caught `edges`: it calls the real `render`
+over the real world and asserts the call site passes exactly the fields the drawing reads. The two
+clauses have different subjects and both are needed — removing `edges` from the call site fails the
+contract clause and NOT the ReferenceError clause, because the probe supplies its own state.
+
+## Two things found on the way that are not this design's
+
+- `bench/syscount/probe.mjs` said `--no-census` was "owed a browser run" because "`paint` is inside
+  `run`". Splitting the view made that false: `render` is callable under node, so the limit is now a
+  choice. The note says the clause is owed and unwritten.
+- `www/m32.html` imported `XRAY_METRICS` from `/src/bin/xray.mjs`. When it moved, `--only m32` did
+  not fail — it went **BROKEN after 240 s with `0 expectations`**, with one unclaimed console error
+  as the only trace. A reader skimming for red would have seen none.
