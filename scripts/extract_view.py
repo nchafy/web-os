@@ -46,6 +46,12 @@ SharedArrayBuffer globalThis state ctx now
 def code_only(src: str) -> str:
     """Comments, string bodies and TEMPLATE TEXT removed; `${}` interiors kept, at any depth.
 
+    REGEX LITERALS ARE NOT STRIPPED, so `/<pid>/g` contributes `g` and `/\t+/g` contributes `t`.
+    That over-reports and never under-reports -- a flag is reported as a name needing resolution,
+    which is checked and dismissed, where a missed name is a ReferenceError inside a process. Left
+    as it is deliberately: telling a regex literal from a division needs the parse state this
+    scanner does not keep.
+
     A hand-written scanner and not a regex, for the reason `specifiersIn` in `src/kernel/exec.mjs`
     is one: the thing being matched nests. A template literal may contain `${...}` which may contain
     another template literal, and no regular expression pairs those backticks -- `` `(?:[^`]|\\.)*` ``

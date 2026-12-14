@@ -429,10 +429,14 @@ function pairCalls(rows, { naive = false } = {}) {
  * undeclared skip is the harness-honesty defect `CLAUDE.md` §Verification names.
  */
 let XRAY = null;
+/** The whole module, so a clause can call a READER and not only read a metric. */
+let XRAYMOD = null;
 try {
-  ({ XRAY_METRICS: XRAY } = await import("../../src/views/xray.mjs"));
+  XRAYMOD = await import("../../src/views/xray.mjs");
+  ({ XRAY_METRICS: XRAY } = XRAYMOD);
 } catch (error) {
   XRAY = null;
+  XRAYMOD = null;
   console.log(`\nnote: src/views/xray.mjs not importable here (${error.code || error.message}).`);
   console.log("      Re-run through the loader to score the real module and the corpus:");
   console.log("      node --experimental-loader ./bench/m20-verbs/loader.mjs "
@@ -789,6 +793,39 @@ if (XRAY) {
 }
 
 /* ── Report ──────────────────────────────────────────────────────────────────────────────────── */
+/* ── THE ANATOMY READING, AS A COMPOSITION ───────────────────────────────────────────────────────
+ * `readAnatomy` had no gate: this probe passed 47 of 47 with its write-back deleted. It reads a
+ * path out of the LESSON's `reads:` field, so the clause supplies a lesson and asserts the path
+ * was built from it -- which is also what proves no map from a syscall to a kernel structure lives
+ * in the view.
+ */
+if (XRAYMOD) {
+  const SENTINEL = Object.freeze({ sentinel: true });
+  const account = {};
+  const ctx = {
+    env: {},
+    std: {
+      readFileText: (_e, path) => (path === "/proc/41/status" ? "state: running\nsyscall: 3\n" : -1),
+      errnoName: (n) => `errno ${n}`,
+    },
+    account,
+    record: { pid: 41, nr: 3 },
+    lesson: { reads: "/proc/<pid>/status" },
+    mode: "trace",
+    intoPid: 0,
+    anatomy: SENTINEL,
+  };
+  const got = XRAYMOD.readAnatomy(ctx);
+  ok("the anatomy reading writes back rather than leaving the caller its own object",
+    ctx.anatomy !== SENTINEL,
+    ctx.anatomy === SENTINEL ? "still the sentinel" : "replaced");
+  ok("and it substitutes the pid into the path the LESSON named",
+    got && got.path === "/proc/41/status", `path ${JSON.stringify(got && got.path)}`);
+  ok("and it read the structure rather than reporting it gone",
+    account.anatomyOk === 1 && account.anatomyFields > 0,
+    `ok ${account.anatomyOk}, fields ${account.anatomyFields}`);
+}
+
 const passed = clauses.filter((c) => c.pass).length;
 for (const c of clauses) {
   console.log(`${c.pass ? "ok  " : "FAIL"}  ${c.name}\n        ${c.detail}`);
@@ -821,5 +858,6 @@ if (CONTROL) {
   }
   console.log(`control ok: naive invents ${nDur - hDur} duration(s) the honest reading withholds`);
 }
+
 
 process.exit(passed === clauses.length ? 0 : 1);

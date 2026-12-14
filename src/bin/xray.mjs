@@ -76,6 +76,7 @@ import {
   STEPS_TOP, TABLE_W, TEXT_PX, TRACE_PATH,
   XRAY_METRICS, maxScrollFor, monoFit, pairCalls,
   parseKeyed, parseTrace, readLessons, render,
+  readAnatomy as viewReadAnatomy,
   stateAt, wrap,
 } from "/src/views/xray.mjs";
 
@@ -382,77 +383,16 @@ export function run(env) {
    * a kernel structure — the corpus does, beside the prose that explains it. */
   let anatomy = { path: "", lines: [], errno: 0 };
 
+  /* The reading is `readAnatomy` in `src/views/xray.mjs`. The record and the lesson are resolved
+   * here, so the view is handed values and never a closure over this window's cursor. */
+  const anatomyCtx = { env, std, account, mode, intoPid, anatomy };
   const readAnatomy = () => {
-    const r = records[step];
-    const lesson = lessonAt();
-    const pid = mode === "process" && intoPid ? intoPid : (r ? r.pid : 0);
-    if (!lesson || !lesson.reads || !pid) {
-      anatomy = { path: "", lines: [], errno: 0 };
-      account.anatomyPath = "";
-      account.anatomyKind = "";
-      account.anatomyOk = 0;
-      account.anatomyErrno = 0;
-      account.anatomyFields = 0;
-      return;
-    }
-    const path = lesson.reads.replace(/<pid>/g, String(pid));
-    account.anatomyPath = path;
-
-    /* A `reads:` PATH MAY NAME A FILE **OR** A DIRECTORY, AND BOTH ARE REAL KERNEL STRUCTURES.
-     * `/proc/<pid>/status` and `/proc/mounts` are files; `/proc/<pid>/fd` and `/proc/<pid>/win` are
-     * DIRECTORIES whose entries are the descriptors and the windows — which is precisely the
-     * structure those two lessons are about, so pointing them at a file would aim them away from
-     * their own subject. The read is tried as a file and then as a listing. */
-    const text = std.readFileText(env, path);
-    if (typeof text !== "number") {
-      const { head } = parseKeyed(text);
-      const fields = Object.keys(head);
-      if (fields.length) {
-        anatomy = { path, lines: fields.map((k) => `${k}: ${head[k]}`), errno: 0 };
-        account.anatomyKind = "file";
-        account.anatomyOk = 1;
-        account.anatomyErrno = 0;
-        account.anatomyFields = fields.length;
-        return;
-      }
-      /* **A `/proc` FILE THAT IS NOT `key:\tvalue` IS SHOWN AS ITS ROWS.** `/proc/mounts` is
-       * TAB-SEPARATED WITH NO COLON — `type\tpath\tro|rw\tdev=N` (`src/kernel/procfs.mjs`) — so
-       * `parseKeyed` returns an empty head for it, and without this branch the two lessons that
-       * point there drew the PATH and nothing else with `anatomyFields: 0` beside `anatomyOk: 1`. */
-      const rows = String(text).split("\n").map((l) => l.trim()).filter((l) => l.length);
-      anatomy = { path, lines: rows.map((x) => x.replace(/\t+/g, " ")), errno: 0 };
-      account.anatomyKind = "file";
-      account.anatomyOk = rows.length ? 1 : 0;
-      account.anatomyErrno = 0;
-      account.anatomyFields = rows.length;
-      return;
-    }
-
-    const names = std.listDir(env, path);
-    if (Array.isArray(names)) {
-      const entries = names.map((e) => e.name).sort();
-      anatomy = {
-        path,
-        lines: [`${entries.length} entr${entries.length === 1 ? "y" : "ies"}: `
-          + `${entries.join(" ") || "(none)"}`],
-        errno: 0,
-      };
-      account.anatomyKind = "dir";
-      account.anatomyOk = 1;
-      account.anatomyErrno = 0;
-      account.anatomyFields = entries.length;
-      return;
-    }
-
-    /* A STRUCTURE THAT IS GONE IS REPORTED BY NAME AND IS NOT A BLANK PANE. The trace outlives the
-     * process, so a record's pid is routinely one `/proc` no longer has — ENOENT here is the NORMAL
-     * case rather than a fault, and a reader who sees it has learnt that a trace is a record and
-     * `/proc` is a snapshot. */
-    anatomy = { path, lines: [`${std.errnoName(names)} — the structure is gone`], errno: names };
-    account.anatomyKind = "gone";
-    account.anatomyOk = 0;
-    account.anatomyErrno = -names;
-    account.anatomyFields = 0;
+    anatomyCtx.record = records[step];
+    anatomyCtx.lesson = lessonAt();
+    anatomyCtx.mode = mode;
+    anatomyCtx.intoPid = intoPid;
+    anatomyCtx.anatomy = anatomy;
+    anatomy = viewReadAnatomy(anatomyCtx);
   };
 
   /** THE ONE WRITER OF THE ACCOUNT'S CURSOR FIELDS, so a figure a driver reads cannot disagree with
