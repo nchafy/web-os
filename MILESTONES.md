@@ -4545,16 +4545,39 @@ other two.
    does that — `bench/m14-shell/firefox-drive.py` drives launchers, not a command line. So the
    programs themselves remain single-engine, and the 12 of 12 above MUST NOT be read as covering
    them.
-3. **`syscount` and `wchan` clip with no horizontal reach**, and this item outlived the program it
-   was first written about. It named `arena`, which has since been removed; re-measured against the
-   three that remain, the defect is `arena`'s and not only `arena`'s.
-   `src/bin/syscount.mjs:826,828` floor the pane and the table through `Math.max(GRID_W, wCss)` and
-   `src/bin/wchan.mjs:712` floors the transport through `Math.max(TABLE_W, wCss)`, so below that
-   width the content keeps its width under a shrinking client box — and
-   `grep -c dx src/bin/{syscount,debugfs,wchan}.mjs` answers `0` for all three, so no branch reads
-   the horizontal delta at all. The clipped columns are reachable by no gesture, which is M22's
-   band-chevron defect one field over. The mechanism for the fix already exists and needs no touch
-   branch:
+3. **Four table programs clip with no horizontal reach, and a fifth declares the same shape on
+   purpose.** This item outlived the program it was written about: it named `arena`, which has
+   since been removed, and re-measuring put the defect in four of the survivors. The class is a
+   width floored ABOVE the client box plus a wheel handler that reads only the vertical delta.
+
+   | program | the floor | `dx` | `deltaX` | `wheelAt` |
+   | --- | --- | --- | --- | --- |
+   | `syscount` | `Math.max(GRID_W, wCss)` ×3 | 0 | 0 | 3 |
+   | `wchan` | `Math.max(TABLE_W, wCss)` ×2 | 0 | 0 | 2 |
+   | `xray` | `Math.max(TABLE_W, wCss)` ×5 | 0 | 0 | 2 |
+   | `debugfs` | `Math.max(wCss, TABLE_W)` | 0 | 0 | 3 |
+   | `top` | `Math.max(wCss, TABLE_W)` | 1 — a comment | 0 | 3 |
+
+   **`top` is not in the defect and its comment is the rule the other four break.**
+   `src/bin/top.mjs:1092` discards `dx` deliberately, says the narrow box does clip, and names its
+   intended answer — column widths a reader can drag — closing with *"an undeclared half-working
+   axis is the worse of the two"*. Four programs then shipped exactly the undeclared half.
+
+   **A grep anchored on the constant finds four of the five.** `debugfs` and `top` spell the floor
+   `Math.max(wCss, TABLE_W)`, arguments reversed, so a pattern written from `syscount`'s and
+   `wchan`'s sites matches neither — which is how the first version of this item named two. The
+   pattern that finds all of them is
+   `grep -n 'Math.max([A-Za-z_]*, *wCss)\|Math.max(wCss, *[A-Za-z_]*)' src/bin/*.mjs`.
+
+   **What a horizontal reach costs is already measured, for the taskbar band.**
+   `bench/m22-band/probe.py:218-223` drives `deltaX` and `deltaY` at the same magnitude and reads
+   `scrollLeft` back, so the axis is the only difference between the two runs: a vertical delta
+   moves a horizontal axis 0 px in both engines. That transfers as the event fact — `wheelAt`
+   publishes both axes and a handler reading `dy` alone cannot be reached horizontally by any
+   gesture. The MECHANISM does not transfer: the band is a DOM scroller and these are surfaced
+   windows redrawing a display list, so there is no `scrollLeft` to set.
+
+   The gesture side needs no touch branch:
    `WinHost.#wireTouch` turns a one-finger drag past slop into a real `WheelEvent` through the same
    `#wheel` path a mouse takes, `wheelDeltaFor` passes both axes, and for a surfaced window the
    deltas arrive as `WEV_WHEEL` in surface px (248). Measured in the clean touch gate:
