@@ -76,7 +76,7 @@ import {
   NAME, POLL_MS, ROWS_WANTED, ROW_H,
   SAMPLE_MS, SORTS, SYSCOUNT_METRICS, TRACE_PATH,
   makeCounter, maxScrollFor, nextAvailableSort, parseTrace,
-  render, statusOf,
+  render, statusOf, sample as viewSample,
 } from "/src/views/syscount.mjs";
 
 export function run(env) {
@@ -254,85 +254,13 @@ export function run(env) {
     setScroll(clamp(scroll));
   };
 
-  /**
-   * One reading: The trace first and the `/proc` walk second.
-   *
-   * The order is NOT arbitrary. The walk is one read per live process and the trace is one read
-   * full stop, so reading `/proc` first would put this program's own calls into the window it is
-   * about to ask for — making the observer the largest thing in its own table. It is
-   * `src/bin/xray.mjs`' ordering and its reason.
-   *
-   * `spent` is counted and NOT estimated. Each `std.readFileText` is an open, at least one read and
-   * A close, so three is its floor and the figure is labelled one in the man page rather than
-   * dressed as exact.
-   */
+  /* The reading is `sample` in `src/views/syscount.mjs`. `rebuild()` stays here: it is the
+   * window's ordering and cursor, and the reading must not reach them. */
+  const sampleCtx = { env, std, account, counter, procRows, traceHead };
   const sample = () => {
-    let spent = 0;
-    const text = std.readFileText(env, TRACE_PATH);
-    spent += 3;
-    if (typeof text === "number") return text;
-    const parsed = parseTrace(text);
-    traceHead = parsed.head;
-    const got = counter.feed(parsed);
-
-    const names = std.listDir(env, "/proc");
-    spent += 3;
-    const next = [];
-    let failures = 0;
-    if (Array.isArray(names)) {
-      for (const entry of names) {
-        if (!/^\d+$/.test(entry.name)) continue;
-        const row = statusOf(env, Number(entry.name));
-        spent += 3;
-        if (row) next.push(row);
-        else failures += 1;
-      }
-      next.sort((a, b) => a.pid - b.pid);
-      procRows = next;
-    } else {
-      /* `/proc` itself refused, which is not the same as there being no processes. The previous
-       * Reading is kept and the refusal is counted: Replacing the rows with an empty list would
-       * draw a system with no processes in it, which is a picture no running system can have. */
-      failures += 1;
-    }
-    account.procReadFailures += failures;
-
-    const c = counter.census();
-    account.samples += 1;
-    account.folded = got.folded;
-    account.sampleCalls = spent;
-    account.totalCalls += spent;
-    account.ringBytes = Number(traceHead.bytes || 0);
-    account.ringCapacity = Number(traceHead.capacity || 0);
-    account.ringWritten = Number(traceHead.written || 0);
-    account.ringDropped = Number(traceHead.dropped || 0);
-    account.ringAvailable = Number(traceHead.available || 0);
-    account.ringUndersized = Number(traceHead.undersized || 0);
-    account.windowShown = Number(traceHead.shown || 0);
-    account.records = c.records;
-    account.enters = c.enters;
-    account.exits = c.exits;
-    account.missed = c.missed;
-    account.lostEnters = c.lostEnters;
-    account.lostExits = c.lostExits;
-    account.mismatched = c.mismatched;
-    account.unstamped = c.unstamped;
-    account.mine = c.mine;
-    account.minePct = c.minePct;
-    account.openNow = c.openNow;
-    account.names = c.names;
-    account.traceSpanMs = c.spanMs;
-    /* The coverage: This table's records against every record the kernel has ever written. NOT
-     * Clamped and not expected to reach 100 — a window opened after boot can never cover the
-     * records written before it, and a figure that pretended otherwise would be the one reading
-     * that hides exactly what `missed` is for. */
-    account.coveragePct = account.ringWritten ? (c.records / account.ringWritten) * 100 : 0;
-    account.procs = procRows.length;
-    account.procCalls = procRows.reduce((n, r) => n + r.calls, 0);
-    account.procReplies = procRows.reduce((n, r) => n + r.replies, 0);
-    account.procErrors = procRows.reduce((n, r) => n + r.errors, 0);
-    account.procInflight = procRows.reduce((n, r) => n + Math.max(0, r.calls - r.replies), 0);
-    account.parked = procRows.filter((r) => r.syscall >= 0).length;
+    const code = viewSample(sampleCtx);
+    ({ procRows, traceHead } = sampleCtx);
+    if (code < 0) return code;
     rebuild();
     return 0;
   };

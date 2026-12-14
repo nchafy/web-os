@@ -753,6 +753,40 @@ function runClauses({
           + M.SORTS.map((s) => `${s.label} lights ${s.head}`).join(", "));
   }
 
+
+  /* ─ THE WHOLE READING, and not only its parts ──────────────────────────────────────────────── */
+  /* `sample` had no gate: this file passed 41 of 41 with its write-back deleted, because every
+   * piece it composes -- `parseTrace`, `makeCounter`, `statusOf` -- was asserted separately and the
+   * composition was not. The sentinel is what makes a caller still holding its own object a
+   * failure rather than a window quietly drawing the previous sample. */
+  {
+    const ring = new TraceRing();
+    mkCall(ring, { pid: 7, nr: 0, t: 1000 });
+    const counter = mk();
+    const SENTINEL = Object.freeze({ sentinel: true });
+    const account = {
+      samples: 0, totalCalls: 0, procReadFailures: 0,
+    };
+    const ctx = {
+      env: {},
+      std: {
+        readFileText: () => renderTrace(ring),
+        listDir: () => [],
+      },
+      account, counter, procRows: SENTINEL, traceHead: SENTINEL,
+    };
+    const code = SC.sample(ctx);
+    ok("the reading returns 0 and writes its rows back rather than leaving the caller its own",
+      code === 0 && ctx.procRows !== SENTINEL,
+      `code ${code}, procRows ${ctx.procRows === SENTINEL ? "STILL THE SENTINEL" : "replaced"}`);
+    ok("and the trace head it read is the head the ring published",
+      ctx.traceHead !== SENTINEL
+        && Number(ctx.traceHead.written) === Number(readWindow(ring).head.written),
+      ctx.traceHead === SENTINEL ? "still the sentinel"
+        : `written ${ctx.traceHead.written} against ${readWindow(ring).head.written}`);
+    ok("and the sample counted itself once", account.samples === 1, `samples ${account.samples}`);
+  }
+
   return out;
 }
 
