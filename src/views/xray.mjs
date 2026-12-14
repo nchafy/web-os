@@ -807,6 +807,216 @@ export function readLessons(env) {
  * and `lessonAt`, and injecting that closure would hand a view a function closed over a window's
  * cursor -- which is the thing a view may not hold. The caller resolves both and passes them.
  */
+/**
+ * WHICH RECORDS THE LIST IS SHOWING, as indices into the history.
+ *
+ * A total function of the history and the three filters, which is why it may live here: the
+ * program's `visible()` closed over `records`, `mode`, `intoPid` and `filterPid`, and `capture`
+ * needs the same answer about the history it is itself producing. Two copies of this would be two
+ * answers to "which row is the cursor on".
+ */
+export function visibleIn(records, { mode, intoPid, filterPid }) {
+  const want = mode === "process" ? intoPid : filterPid;
+  if (!want) return records.map((r, i) => i);
+  const out = [];
+  records.forEach((r, i) => { if (r.pid === want) out.push(i); });
+  return out;
+}
+
+
+/**
+ * THE WHOLE READING OF A FROZEN TRACE: the ring, the history's append, the pairing and the
+ * `/proc` walk.
+ *
+ * IT RETURNS WHERE THE CURSOR SHOULD GO; IT DOES NOT PUT IT THERE. The six sites that made this
+ * unextractable were all one question -- where does the viewport belong now the reading changed
+ * -- answered by CALLING the window's `setScroll`, `ensureVisible` and `setLessonScroll`. They
+ * are now one `intent` value the caller switches on, so a second window over the same readings
+ * keeps its own viewport and this function knows about neither.
+ *
+ * `scrollRow` arrives as a NUMBER and not as a scroll: the trim anchors the viewport by the
+ * SCREEN ROW the cursor occupied, which is the only thing a reader is actually looking at, and
+ * computing it needs `ROW_H` and a live scroll that belong to the caller.
+ */
+export function capture(ctx, { first = false } = {}) {
+  const {
+    env, std, account, mode, intoPid, filterPid, windowCap, naivePairing, selfPid, scrollRow,
+  } = ctx;
+  let { records, seenSeq, step, traceHead, tookAt, procs, paneCursor } = ctx;
+  let intent = null;
+  /** The visible list over the history being built here, not over the caller's stale copy. */
+  const vis = () => visibleIn(records, { mode, intoPid, filterPid });
+  const done = (code, got) => {
+    Object.assign(ctx, { records, seenSeq, step, traceHead, tookAt, procs, paneCursor });
+    return { code, intent: got };
+  };
+    let spent = 0;
+    const text = std.readFileText(env, TRACE_PATH);
+    spent += 3;
+    if (typeof text === "number") return done(text, null);
+
+    const parsedFull = parseTrace(text);
+    /* THE NARROWED READING, under `--window` only. Dropping the OLDEST rows is exactly what a
+     * narrower render limit does, so the pairing sees a genuine wrap: the surviving oldest row is
+     * an exit whose enter this reader never had.
+     *
+     * IT LANDS ON AN EXIT, AND THAT IS THE FLAG'S WHOLE JOB RATHER THAN A TIDY-UP. A slice at a
+     * fixed offset lands on an enter or an exit by PARITY, so a cap that only counted records
+     * produced an orphan on some readings and not others — the probe's own fixture had exactly
+     * that bug, passing at a 256-record limit and measuring `0 orphan exit(s)` at 693. An edge
+     * this reader cannot be sure is an edge is not a control. */
+    let parsed = parsedFull;
+    if (windowCap && parsedFull.rows.length > windowCap) {
+      const rows = parsedFull.rows.slice(parsedFull.rows.length - windowCap);
+      parsed = { ...parsedFull, rows: rows[0] && rows[0].kind === "enter" ? rows.slice(1) : rows };
+    }
+    traceHead = parsed.head;
+
+    /* **THE HISTORY GROWS; A READING DOES NOT REPLACE IT.** The owner's ask is to scroll "all the
+     * steps, including the ones since opening xray", and `/dev/trace` only ever renders the newest
+     * 256 records — so the program keeps what it has already seen and APPENDS what is new.
+     *
+     * THE JOIN IS `seq` AND NOTHING ELSE. It is monotonic and survives the ring's wrap
+     * (`src/kernel/trace.mjs`), so "new" is exactly `seq > seenSeq` — no timestamps, no content
+     * comparison, no guessing at overlap. Two readings of an idle system append nothing and cost
+     * three calls, which is why the cadence is affordable.
+     *
+     * AND THE OLDEST ARE DROPPED AT `HISTORY_MAX`, counted. A buffer that silently forgot its
+     * beginning would be the census defect this window exists to refuse, one layer up. */
+    const fresh = parsed.rows.filter((r) => r.seq > seenSeq);
+    records = first ? parsed.rows : records.concat(fresh);
+    if (records.length > HISTORY_MAX) {
+      const drop = records.length - HISTORY_MAX;
+      /* THE READER'S WINDOW IS ANCHORED BY IDENTITY AND NOT BY INDEX, and this is the trim's whole
+       * difficulty. A trim renumbers every record under the cursor, so `step - drop` is correct
+       * only while the cursor's OWN record survives and answers 0 — the OLDEST record — when it
+       * does not: a silent jump to a different call, which is the live version's defect arriving
+       * through a new door a second time.
+       *
+       * AND THE SCROLL CANNOT BE CORRECTED BY THE SAME NUMBER. `scroll` is a position in the
+       * VISIBLE list, and under `--pid` or a drill-down the number of VISIBLE rows trimmed is not
+       * `drop` — it is however many of the dropped records belonged to that process, which is any
+       * value from 0 to `drop`. Subtracting `drop` there would slide the viewport by up to a
+       * screenful while the cursor stayed put.
+       *
+       * So both are restored from identity: the cursor from its `seq`, and the viewport from the
+       * SCREEN ROW the cursor occupied, which is the thing a reader is actually looking at. */
+      const anchorSeq = records[step] ? records[step].seq : -1;
+      const atBefore = vis().indexOf(step);
+      const heldRow = atBefore >= 0 ? atBefore - scrollRow : -1;
+      records = records.slice(drop);
+      account.trimmed += drop;
+      const found = anchorSeq >= 0 ? records.findIndex((r) => r.seq === anchorSeq) : -1;
+      if (found >= 0) {
+        step = found;
+        const atAfter = vis().indexOf(step);
+        if (atAfter >= 0 && heldRow >= 0) intent = { kind: "hold", atAfter, heldRow };
+        else if (atAfter >= 0) intent = { kind: "ensure", at: atAfter };
+      } else {
+        /* THE ONE CASE THAT CANNOT BE PRESERVED: the cursor's own record was trimmed. It is
+         * COUNTED and never silently absorbed — a reader whose step moved because the history
+         * outran them is owed that fact, and `cursorTrimmed` is what a clause asserts on. */
+        account.cursorTrimmed += 1;
+        step = 0;
+        intent = { kind: "top" };
+      }
+    }
+    account.appended = fresh.length;
+    account.history = records.length;
+
+    const paired = pairCalls(records, { naive: naivePairing });
+    tookAt = paired.tookAt;
+
+    account.snapshots += 1;
+    account.records = records.length;
+    account.enters = records.filter((r) => r.kind === "enter").length;
+    account.windowRecords = parsed.rows.length;
+    account.windowRecordsOffered = parsedFull.rows.length;
+    account.shown = Number(traceHead.shown || 0);
+    account.written = Number(traceHead.written || 0);
+    account.dropped = Number(traceHead.dropped || 0);
+    account.undersized = Number(traceHead.undersized || 0);
+    account.orphanExits = paired.orphanExits;
+    account.orphansDated = paired.orphansDated;
+    account.inflight = paired.inflight;
+    account.mine = records.filter((r) => r.pid === selfPid).length;
+    account.minePct = records.length ? (account.mine / records.length) * 100 : 0;
+    account.spanMs = records.length ? records[records.length - 1].t - records[0].t : 0;
+    /* THE TWO OLDEST `seq`s: THE HISTORY'S AND THIS READING'S. They are what tell APPENDING from
+     * REPLACING without needing anything to have been lost. A replacing reader's history begins
+     * where its last reading begins, always; an appending one keeps records the window has since
+     * scrolled past, so `historyOldestSeq <= windowOldestSeq` — equal while the window still holds
+     * everything, strictly less once it does not.
+     *
+     * The clause this replaces asserted `history > windowRecords`, which REQUIRES records to have
+     * scrolled out, so widening the window to stop losing them turned it red. A clause that can
+     * only pass while the thing it is about is going wrong is a clause about the wrong thing. */
+    account.historyOldestSeq = records.length ? records[0].seq : -1;
+    account.windowOldestSeq = parsed.rows.length ? parsed.rows[0].seq : -1;
+
+    /* `missed` — THE LOSS THE RING CANNOT SEE. The window is contiguous, so a gap can only be
+     * between two snapshots: the oldest record of this one minus one past the newest of the last.
+     * It is CUMULATIVE because the question a reader has is "has this history been continuous". */
+    if (parsed.rows.length) {
+      /* `missed` IS MEASURED AGAINST THE READING AND NOT THE HISTORY. The gap that matters is
+       * between what this program had already seen and the oldest record the ring still offers:
+       * if the window lapped between two captures, those records are gone from the ring and were
+       * never in the history. `dropped` cannot see it — the RING dropped nothing. */
+      const oldest = parsed.rows[0].seq;
+      if (seenSeq >= 0 && oldest > seenSeq + 1) account.missed += oldest - (seenSeq + 1);
+      seenSeq = parsed.rows[parsed.rows.length - 1].seq;
+    }
+
+    /* THE `/proc` WALK, AFTER THE TRACE. Every pid the TRACE mentions, so a process that exited
+     * before the snapshot is in the list with its absence recorded — the trace outlives the
+     * process, and a drill-down into a dead pid must say so rather than draw nothing. */
+    procs = new Map();
+    const pids = [...new Set(records.map((r) => r.pid))].sort((a, b) => a - b);
+    for (const pid of pids) {
+      const row = { pid, prog: "?", state: "gone", fds: [], wins: [], status: null };
+      const status = std.readFileText(env, `/proc/${pid}/status`);
+      spent += 3;
+      if (typeof status === "string") {
+        const { head } = parseKeyed(status);
+        row.status = head;
+        row.state = head.state || "?";
+        const cmdline = std.readFileText(env, `/proc/${pid}/cmdline`);
+        spent += 3;
+        if (typeof cmdline === "string") {
+          row.prog = (cmdline.split("\u0000").filter((s) => s.length)[0] || "?")
+            .replace(/^.*\//, "");
+        }
+        const fds = std.listDir(env, `/proc/${pid}/fd`);
+        spent += 3;
+        if (Array.isArray(fds)) row.fds = fds.map((e) => e.name).sort();
+        const wins = std.listDir(env, `/proc/${pid}/win`);
+        spent += 3;
+        if (Array.isArray(wins)) row.wins = wins.map((e) => e.name).sort();
+      }
+      procs.set(pid, row);
+    }
+    account.snapshotCalls = spent;
+
+    /* **ONLY THE FIRST READING MOVES THE CURSOR.** It goes to the newest record, which is where a
+     * reader asking "what is going on" starts before walking backward. Every later capture leaves
+     * the step, the scroll, the mark and the drill-down exactly as the reader left them — that is
+     * what keeps browsing frozen while the history behind it grows, and it is the whole reason an
+     * append is not a refresh. */
+    if (first) {
+      const rows = vis();
+      step = rows.length ? rows[rows.length - 1] : 0;
+      account.openedAtStep = step;
+      paneCursor = 0;
+      intent = { kind: "bottom", rows: rows.length };
+    } else {
+      // The scroll is re-clamped only because the list got LONGER, which cannot move it.
+      intent = { kind: "reclamp" };
+    }
+    account.captureCalls += spent;
+    return done(0, intent);
+}
+
+
 export function readAnatomy(ctx) {
   const { env, std, account, record: r, lesson, mode, intoPid } = ctx;
   let { anatomy } = ctx;
