@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>web-os M36 — four windows onto the system</title>
+<title>web-os M36 — windows onto the system</title>
 <style>
 /* Structural Only. The Aero skin comes from `src/wm/aero.mjs`, as every page from M11 does. */
 body { background:#0a0e14; color:#dde; font:13px/1.5 ui-monospace,Menlo,monospace; margin:0 }
@@ -36,12 +36,12 @@ body.live #desktop { flex:1 1 auto; height:auto }
 /**
  * M36's page: The Four Observability Programs, As Programs.
  *
- * The Product Is At The Bare URL — a live desktop with all four open — and `?proofs=1` is the
+ * The Product Is At The Bare URL — a live desktop with all three open — and `?proofs=1` is the
  * harness (constraint 283).
  *
- * What this adds to the four node probes, which is the only reason it exists.
+ * What this adds to the three node probes, which is the only reason it exists.
  *
- * `bench/syscount/`, `bench/fs-observe/`, `bench/wchan/` and `bench/m36-arena/` hold 254 clauses
+ * `bench/syscount/`, `bench/fs-observe/` and `bench/wchan/` hold the clauses
  * between them, over real kernel objects, in plain node. Every one of them asserts what a program
  * COMPUTED. None can assert that a reader sees it, because none has a renderer: there is no canvas
  * in node, so the display list, the kernel's validation of it and `Surface.replay` are all absent
@@ -55,28 +55,30 @@ body.live #desktop { flex:1 1 auto; height:auto }
  * Why a window is not enough, and why the clauses are not screenshots. CLAUDE.md: "A window manager
  * cannot be checked by screenshot. An inert frame and a working one are the same picture." Four
  * windows that opened and drew nothing would satisfy any clause counting frames, pass any pixel
- * diff against a dark desktop, and leave the reader with four empty rectangles. So each program is
+ * diff against a dark desktop, and leave the reader with three empty rectangles. So each program is
  * scored on a band of Its Own text appearing in its own surface's runs — a string that program
  * builds and no other does — and `?inert=1` is the world where the frames are there and the text
  * is not.
  *
- *   PROOF `windows`  — four windows, found By Title, each with a non-zero client box. Found by
- *                      title and not by recency because the four are created in overlapping
+ *   PROOF `windows`  — one window per program, found By Title, each with a non-zero client
+ *                      box. Found by
+ *                      title and not by recency because they are created in overlapping
  *                      batches, so `host.newest()` is a race (m32's measured note).
  *   PROOF `drawn`    — each surface carries a band only that program produces. One clause per
  *                      program, named per program, so a single program drawing nothing is a single
  *                      red that names which one — not a count that went down by one.
- *   PROOF `distinct` — the four surfaces are four different readings. Two programs that drew the
- *                      same bytes would satisfy four per-program clauses while being one view
- *                      rendered four times, which is the failure a per-program clause cannot see.
- *   PROOF `boundary` — the claim the milestone rests on: all four ran as ordinary processes under
+ *   PROOF `distinct` — the surfaces are that many DIFFERENT readings. Two programs that drew the
+ *                      same bytes would satisfy every per-program clause while being one view
+ *                      rendered twice over, which is the failure a per-program clause cannot see.
+ *   PROOF `boundary` — the claim the milestone rests on: all of them ran as ordinary
+ *                      processes under
  *                      M6's stripped realm, holding no capability, reaching `/proc` and
  *                      `/dev/trace` by `open`/`read`/`close`. A page could be evidence for none of
  *                      it, which is why these are programs.
  *
  * One Query Control, and it mutates the PROGRAMS' drawing rather than this page's reading:
  *
- *   `?inert=1` → each of the four is spawned with `--draw-nothing`, a flag they do not have, so
+ *   `?inert=1` → each of them is spawned with `--draw-nothing`, a flag they do not have, so
  *                every one of them refuses its own argv and exits. The windows never open. It must
  *                move the `windows` and `drawn` clauses and leave `boundary` alone, because a
  *                program that refused an unknown flag is still a program that ran under the realm.
@@ -101,7 +103,7 @@ const CFG = Object.freeze({
   inert: params.get('inert') === '1',
 })
 
-/** How long a left-running program's idle ceiling is. Long enough that none of the four exits
+/** How long a left-running program's idle ceiling is. Long enough that none of them exits
  *  while this page is still reading its surface; the page does not wait on it. */
 const LIVE_CEILING_MS = 300000
 
@@ -131,10 +133,6 @@ const PROGRAMS = Object.freeze([
     name: 'wchan', title: 'Wait channels', band: 'WCHAN',
     why: 'who is parked, in which call, and on whom',
   }),
-  Object.freeze({
-    name: 'arena', title: 'Arena — free space', band: 'FIRST-FIT',
-    why: 'a real allocator: four placement policies over one recorded workload',
-  }),
 ])
 
 const urlOf = (name) => `/src/bin/${name}.mjs`
@@ -146,8 +144,8 @@ const argvFor = (name) => {
   /* The Control Is A Flag The Programs Do NOT Have, and that is deliberate rather than lazy. It
    * needs each program to produce no window while still having RUN as a process, and a program
    * that refuses its own argv does exactly that: the realm clauses stay satisfied and the drawing
-   * clauses have nothing to read. Patching the draw path instead would need four separate served
-   * patches, one per program, and a control that is four controls cannot say which one it moved. */
+   * clauses have nothing to read. Patching the draw path instead would need one served patch per
+   * patches, one per program, and a control that is N controls cannot say which one it moved. */
   if (CFG.inert) argv.push('--draw-nothing')
   return argv
 }
@@ -166,7 +164,7 @@ const drawnText = (entry) => {
 /** The window a given program opened, found By Title and not by recency.
  *
  *  `host.newest()` is the wrong instrument here for m32's measured reason doubled: this page stages
- *  four programs whose windows are created in overlapping batches, so "newest" is a race against
+ *  programs whose windows are created in overlapping batches, so "newest" is a race against
  *  three siblings rather than one.
  *
  *  The Property Is `titleText` And NOT `title`, measured by m32: `entry.win.title` is `undefined`
@@ -182,7 +180,7 @@ const entryTitled = (host, title) => {
 /* ---- the phases ------------------------------------------------------------------------------ */
 
 /**
- * Spawn all four and leave them running, then wait for each to paint its own band.
+ * Spawn them all and leave them running, then wait for each to paint its own band.
  *
  * It Waits For A Band To Appear Rather Than For A Fixed Time. Each program paints on its own
  * schedule and a sleep would be a race this page could not report. The wait is per program and
@@ -203,8 +201,8 @@ async function spawnAll(host, k) {
     /* Two Waits And NOT One, because the two outcomes have very different costs. A window that is
      * never going to exist — `?inert=1`, where the program refused its argv and exited — is settled
      * in 3 s, while a window that exists and has not painted yet gets 15 s. One combined 20 s wait
-     * spent 80 s of the control's run waiting for four windows that had already decided not to
-     * come, and a control four times slower than the world it is a control for is one nobody runs.
+     * spent 80 s of the control's run waiting for windows that had already decided not to
+     * come, and a control many times slower than the world it is a control for is one nobody runs.
      *
      * A Budget Per Program And NOT One For All Four: a single slow program would otherwise consume
      * the whole allowance, and the three after it would be scored on a window that never had its
@@ -242,7 +240,8 @@ function proofWindows(seen) {
     clauses[`${row.name}OpenedAWindow`] = Boolean(s && s.found)
     /* A Non-Zero Client Box, which is a separate claim from the window existing: `win_create` can
      * succeed and `win_surface` be refused for the budget (-ENOMEM) or the ceiling (-EINVAL), and
-     * all four programs treat a refusal as "keep what you have" rather than closing. So a found
+     * every one of these programs treats a refusal as "keep what you have" rather than
+     * closing. So a found
      * window with a zero surface is a reachable state and not a tautology. */
     clauses[`${row.name}GotASurface`] = Boolean(s && s.clientW > 0 && s.clientH > 0)
   }
@@ -253,7 +252,7 @@ function proofDrawn(seen) {
   const clauses = {}
   for (const row of PROGRAMS) {
     const s = seen[row.name]
-    /* One Clause Per Program, Named Per Program. A single clause counting four would go red by one
+    /* One Clause Per Program, Named Per Program. A single clause counting them would go red by one
      * and name none of them, and the reader's next question is always which. */
     clauses[`${row.name}DrewItsOwnBand`] =
       Boolean(s && s.runs.some((t) => t.includes(row.band)))
@@ -262,10 +261,10 @@ function proofDrawn(seen) {
 }
 
 function proofDistinct(seen) {
-  /* The Four Surfaces Are Four Readings, not one view rendered four times. Every per-program clause
-   * above would be satisfied by four windows drawing identical bytes if the bands happened to
+  /* The Surfaces Are That Many Readings, not one view rendered over. Every per-program clause
+   * above would be satisfied by windows drawing identical bytes if the bands happened to
    * coincide, and that is exactly the failure those clauses cannot see: a shared helper that
-   * ignored its subject, or a page that pointed four frames at one surface.
+   * ignored its subject, or a page that pointed every frame at one surface.
    *
    * Compared As Joined Text And NOT As Run Counts: two different readings can have the same number
    * of runs, so a count comparison would pass over the defect this exists for. */
@@ -278,11 +277,11 @@ function proofDistinct(seen) {
   const unique = new Set(nonEmpty)
   M.readings.distinctSurfaces = unique.size
   return {
-    /* Four surfaces that drew anything at all drew four DIFFERENT things. Scored over the non-empty
+    /* Surfaces that drew anything at all drew that many DIFFERENT things. Scored over the non-empty
      * ones so this clause is about distinctness and not about drawing — the drawing claim is
      * `proofDrawn`'s, and a clause that failed for both reasons would name neither. */
-    theFourSurfacesAreFourDifferentReadings: unique.size === nonEmpty.length,
-    allFourDrewSomething: nonEmpty.length === PROGRAMS.length,
+    theSurfacesAreDifferentReadings: unique.size === nonEmpty.length,
+    everyOneDrewSomething: nonEmpty.length === PROGRAMS.length,
   }
 }
 
@@ -302,10 +301,10 @@ function proofBoundary(seen) {
   return {
     /* Every One Got A PID, which is what says the kernel admitted it as a process rather than this
      * page evaluating it. A page's own code has no pid. */
-    allFourRanAsProcesses: pids.every((p) => Number.isInteger(p) && p > 0),
+    allRanAsProcesses: pids.every((p) => Number.isInteger(p) && p > 0),
     /* Four Distinct Pids. One pid appearing twice would mean this page read one process's window
      * twice, which every clause above would otherwise accept. */
-    theyAreFourProcessesAndNotOne: new Set(pids).size === PROGRAMS.length,
+    theyAreSeparateProcessesAndNotOne: new Set(pids).size === PROGRAMS.length,
     /* None Faulted. A process that died in its own init reads downstream as "the window never
      * opened", and a swallowed failure is a defect (CLAUDE.md, harness honesty). */
     noneFaulted: M.faults.length === 0,
@@ -332,7 +331,7 @@ async function runProofs() {
   M.proofs.boundary = proofBoundary(seen)
 
   if (CFG.inert) {
-    M.notes.push('--draw-nothing was passed to all four, so each refused its own argv and exited. '
+    M.notes.push('--draw-nothing was passed to every one, so each refused its own argv and exited. '
       + 'The windows and drawn clauses must be red and the boundary clauses must be green: a '
       + 'program that refused a flag still ran under the realm.')
   }
@@ -358,7 +357,7 @@ async function runLive() {
     into: desktop, report: M, say, label: 'm36', liveClass: 'live',
     programs: PROGRAMS.map((p) => p.name),
     help: [...DESKTOP_HELP,
-      '  This page opens four windows onto the system itself:',
+      `  This page opens ${PROGRAMS.length} windows onto the system itself:`,
       ...PROGRAMS.map((p) => `    ${p.name.padEnd(9)}${p.why}`)],
   })
   M.state = 'done'
@@ -372,7 +371,14 @@ async function runLive() {
  * prevents it. */
 async function main() {
   if (!requireIsolation(M, say, out)) return
-  out.textContent = CFG.proofs ? 'M36 — the proofs\n' : 'M36 — four windows onto the system\n'
+  /* The count is derived, in both drawn strings, and that is not tidiness: a literal `four` here
+   * is a figure nothing can check — `scripts/check_pages.py` is `node --check` and a stale
+   * constant
+   * parses fine — and this page lost its fourth program the day the count stopped matching. The
+   * same literal in `www/m19a.html` reported six red clauses about a broken seed when the only
+   * wrong term was a number none of the six printed. */
+  out.textContent = CFG.proofs ? 'M36 — the proofs\n'
+    : `M36 — ${PROGRAMS.length} windows onto the system\n`
   try {
     if (CFG.proofs) await runProofs()
     else await runLive()

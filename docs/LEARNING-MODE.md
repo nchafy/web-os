@@ -410,8 +410,16 @@ allocator for it to read. The surviving chapter is advertised and not delivered.
 OSTEP ch.17 makes pure algorithm — an allocator over a fixed arena inside a process, allocated and
 freed from the keyboard, with a live fragmentation map and first-fit against best-fit switchable
 over one recorded sequence. No MMU is required and nothing would be modelled, which is why it is
-the one chapter the absence does not take, and why it is the one subject here that earns a surface
-of its own. **It does not exist today.**
+the one chapter the absence does not take. **It does not exist today, and it was built once and
+removed.** `arena` drew exactly that — four placement policies over one recorded workload, with a
+live fragmentation map — and the owner's judgement on it was that it observes nothing: the
+arena is
+an `ArrayBuffer` the program allocated for the purpose, so the window is a demonstration of an
+algorithm and not a reading of this system. That is the line §2 draws and the distinction
+`src/bin/xray.mjs`' `HONESTIES` axis exists to mark, applied to a whole program rather than to a
+band. A view of free space that read THIS system would have to read something this system does, and
+there is no allocator here to read — which is the same absence `virtual-memory`'s verdict records,
+one level down.
 **Shows today:** a group this matrix does not list, which is this system's own and is fully
 instrumented: **what an OS does when a resource runs out.** The
 surface budget with a hard ceiling (`SURFACE_BUDGET_PX`, `SURFACE_MAX_PX`); the blur governor, which

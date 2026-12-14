@@ -1015,16 +1015,16 @@ class Control:
     #: each is spawned with a flag it does not have and refuses its own argv.
     #:
     #: It is the control CLAUDE.md names: "an inert frame and a working one are the same picture",
-    #: so a check that counted four frames, or diffed four screenshots against a dark desktop,
-    #: would pass over four empty rectangles. What must move is the drawing and the windows; what
+    #: so a check that counted frames, or diffed screenshots against a dark desktop, would pass
+    #: over a row of empty rectangles. What must move is the drawing and the windows; what
     #: must HOLD is the boundary - a program that refused a flag is still a program the kernel
     #: admitted, loaded into a stripped realm with a one-entry import allowlist. A control that
     #: moved both halves would prove neither, and that asymmetry is the whole design.
     #:
-    #: A flag they do not have, rather than four served patches to four draw paths. All four
-    #: answer `unknown option` with `exit: 2`, measured, so one query parameter produces the world
-    #: for all four. Four separate patches would be four controls wearing one name, and a control
-    #: that cannot say which of four things it moved verifies nothing about any of them.
+    #: A flag they do not have, rather than one served patch per draw path. Every one answers
+    #: `unknown option` with `exit: 2`, measured, so a single query parameter produces the world
+    #: for all of them at once. Separate patches would be N controls wearing one name, and a
+    #: control that cannot say which of them it moved verifies nothing about any of them.
     INERT = "inert"
     #: M34. Not a world at all: a parser control, `milestone-unchecked`'s shape. `_doc_table_rows`
     #: takes its block as an ARGUMENT, so this runs it over `DOC_ROW_FIXTURE` — a committed page
@@ -1463,8 +1463,7 @@ MILESTONE_EXEMPT: Dict[str, str] = {
 #: `--negative inert` as its control. The debt this entry recorded is paid and the entry is gone
 #: rather than reworded — a stale exemption is how a milestone keeps an excuse it has outgrown.
 #: Two items remain owed and they live in MILESTONES.md M36 §What is built, where a reader looking
-#: for the state of the work will be: the four programs have no Firefox run that reaches them, and
-#: `arena` clips with no horizontal reach.
+#: for the state of the work will be: the programs have no Firefox run that reaches them.
 
 #: Option D. A milestone with no code owes no check, and saying so once is better than nine
 #: near-identical entries above.
@@ -9379,14 +9378,21 @@ _FRAME_ROW_OFFSET_FAILS = (
 )
 
 
-# M36: the four observability programs, as programs, with a renderer between them and the reader.
+# M36: the observability programs, as programs, with a renderer between them and the reader.
 #
 # What this check adds, and it is the only reason it is registered. `bench/syscount/`,
-# `bench/fs-observe/`, `bench/wchan/` and `bench/m36-arena/` hold 254 clauses between them over
+# `bench/fs-observe/` and `bench/wchan/` hold every clause about these programs' logic, over
 # real kernel objects in plain node, and every one asserts what a program COMPUTED. None can
 # assert that a reader sees it: there is no canvas in node, so the display list, the kernel's
-# validation of it and `Surface.replay` are absent from all four runs. These clauses read
+# validation of it and `Surface.replay` are absent from those runs. These clauses read
 # `Surface.runs` - the renderer's own record of what it put on the canvas - and nothing else.
+#
+# No clause total is written here. Three successive hand-kept figures in `CLAUDE.md`'s own
+# single-source table were wrong (`docs/PRACTICES.md` P9), and this one was too: it read 254
+# in one place and 255 in another, four lines apart, for the same four probes. The command is
+# the citation -
+#   for p in syscount fs-observe wchan; do \
+#     node --experimental-loader ./bench/m20-verbs/loader.mjs bench/$p/probe.mjs; done
 
 M36_TIMEOUT = 180.0
 M36_DOCUMENT = "/www/m36.html?proofs=1"
@@ -9403,10 +9409,9 @@ _M36_PROGRAMS = (
     ("syscount", "Kernel activity"),
     ("debugfs", "debugfs /"),
     ("wchan", "Wait channels"),
-    ("arena", "Arena — free space"),
 )
 
-#: One clause per program per claim, named per program. A single clause counting four would go red
+#: One clause per program per claim, named per program. A single clause counting them would go red
 #: by one and name none of them, and "which one" is the reader's next question every time.
 _M36_CLAUSES = tuple(
     ("windows", "%sOpenedAWindow" % name, "%s opened a window of its own" % name)
@@ -9418,14 +9423,15 @@ _M36_CLAUSES = tuple(
     ("drawn", "%sDrewItsOwnBand" % name, "%s drew a band only %s draws" % (name, name))
     for name, _ in _M36_PROGRAMS
 ) + (
-    # The claim no per-program clause can make: four windows drawing identical bytes would satisfy
-    # every clause above while being one view rendered four times.
-    ("distinct", "theFourSurfacesAreFourDifferentReadings",
-     "the four surfaces are four different readings"),
-    ("distinct", "allFourDrewSomething", "and all four drew something"),
+    # The claim no per-program clause can make: windows drawing identical bytes would satisfy
+    # every clause above while being one view rendered over.
+    ("distinct", "theSurfacesAreDifferentReadings",
+     "the surfaces are that many different readings"),
+    ("distinct", "everyOneDrewSomething", "and every one of them drew something"),
     # The boundary half, which `--negative inert` must NOT move.
-    ("boundary", "allFourRanAsProcesses", "all four ran as processes with pids of their own"),
-    ("boundary", "theyAreFourProcessesAndNotOne", "and they are four processes and not one"),
+    ("boundary", "allRanAsProcesses", "all of them ran as processes with pids of their own"),
+    ("boundary", "theyAreSeparateProcessesAndNotOne",
+     "and they are that many processes and not one"),
     ("boundary", "noneFaulted", "and none of them faulted"),
     ("boundary", "theyAreOrdinaryProgramsInUsrBin",
      "and each is an ordinary program in /usr/bin"),
@@ -9435,7 +9441,7 @@ M36_LABELS = (
     "page isolated",
     "the page raised no error",
     "no process faulted",
-    "the four window titles are the programs' own",
+    "the window titles are the programs' own",
 ) + tuple(label for _, _, label in _M36_CLAUSES) + (
     "the page's own verdict is ok",
     "served m36.html",
@@ -9465,15 +9471,18 @@ M36_SHAPE = {
 
 #: What `--negative inert` must break, and the narrowness is the whole value of this control.
 #:
-#: Fourteen labels, and two of the sixteen candidates are deliberately absent for two different
-#: reasons. Both exclusions were found by running the control, not by reasoning about it.
+#: Three labels per program plus two, and two candidates are deliberately absent for two
+#: different reasons. Both exclusions were found by running the control, not by reasoning about
+#: it. The tuple is generated from `_M36_PROGRAMS`, so the count is not written here: a figure
+#: spelled in a comment beside a generated tuple is the one that goes stale when a program is
+#: added or removed, and one was — it read "fourteen" over a set of eleven.
 #:
-#: The four `boundary` clauses are out because the control is not supposed to move them: a program
+#: The `boundary` clauses are out because the control is not supposed to move them: a program
 #: that refused an unknown flag and exited still got a pid and still ran under the stripped realm,
-#: so those four stay green here and go red under `--no-isolation`. That is what separates "the
+#: so they stay green here and go red under `--no-isolation`. That is what separates "the
 #: frame is empty" from "there is no kernel".
 #:
-#: `the four surfaces are four different readings` is out because it holds, and the control is
+#: `the surfaces are that many different readings` is out because it holds, and the control is
 #: what found that. It is scored over the surfaces that drew ANYTHING, so that it is a clause
 #: about distinctness and not a second clause about drawing — and when nothing drew, the set and
 #: the list are both empty and `0 === 0` is true. Declaring it here produced exactly the gate this
@@ -9488,7 +9497,7 @@ _INERT_FAILS = tuple(
 ) + tuple(
     "%s drew a band only %s draws" % (name, name) for name, _ in _M36_PROGRAMS
 ) + (
-    "and all four drew something",
+    "and every one of them drew something",
     "the page's own verdict is ok",
 )
 
@@ -10077,7 +10086,7 @@ CONTROLS: Dict[str, NegativeControl] = {
         ), "m36": Expect(
             UNMEASURABLE,
             why="the same mechanism, and it takes every clause: without COOP/COEP there is no "
-                "SAB, so no kernel boots, none of the four programs runs, no window is created "
+                "SAB, so no kernel boots, none of these programs runs, no window is created "
                 "and there is no surface for a renderer to put text on. `www/m36.html` goes "
                 "through `requireIsolation` and reports `aborted` before it boots anything; gate "
                 "N3 asserts that refusal through refusal_expr/refusal_want.\n"
@@ -10087,12 +10096,12 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "by accident. An empty window and an absent kernel are the same picture to a "
                 "screenshot and must not be the same row here.\n"
                 "What survives with no browser at all, which is what makes this declaration "
-                "honest rather than a hole: all four programs' logic is proved under plain node "
-                "by `bench/syscount/probe.mjs`, `bench/fs-observe/probe.mjs`, "
-                "`bench/wchan/probe.mjs` and `bench/m36-arena/probe.mjs` — 255 clauses and 19 "
-                "controls over the real `TraceRing`, the real procfs, real pipes and ptys, a real "
-                "journal and a real SAB. What they CANNOT have is a canvas, so the display list, "
-                "the kernel's validation of it and `Surface.replay` are absent from all four "
+                "honest rather than a hole: every one of these programs' logic is proved "
+                "under plain node by `bench/syscount/probe.mjs`, "
+                "`bench/fs-observe/probe.mjs` and `bench/wchan/probe.mjs`, each with its own "
+                "controls, over the real `TraceRing`, the real procfs, real pipes and ptys, a "
+                "real journal and a real SAB. What they CANNOT have is a canvas, so the display "
+                "list, the kernel's validation of it and `Surface.replay` are absent from those "
                 "runs. That gap is the only thing this check adds, and it is exactly the thing "
                 "isolation removes.",
         ), "m33": Expect(
@@ -13291,30 +13300,35 @@ CONTROLS: Dict[str, NegativeControl] = {
     ),
     "inert": NegativeControl(
         name="inert",
-        why="inert=1: all four observability programs are spawned with `--draw-nothing`, a flag "
+        why="inert=1: every observability program is spawned with `--draw-nothing`, a flag "
             "none of them has, so each answers `unknown option`, exits 2, and never opens a "
-            "window. Four frames that opened and drew nothing are what this check must be able to "
-            "tell from four frames that work.\n"
+            "window. Frames that opened and drew nothing are what this check must be able to "
+            "tell from frames that work.\n"
             "The control CLAUDE.md asks for by name: an inert frame and a working one are the "
             "same picture. A clause counting windows, or a screenshot diffed against a dark "
-            "desktop, is satisfied by four empty rectangles - so each program is instead scored "
-            "on a band of its OWN text in its own surface's `Surface.runs`, and this is the world "
+            "desktop, is satisfied by a row of empty rectangles - so each program is instead "
+            "scored on a band of its OWN text in its own surface's `Surface.runs`, and this is "
+            "the world "
             "where those bands are absent while everything around them is intact.\n"
-            "A flag they do not have, rather than four served patches to four draw paths. All "
-            "four refuse an unknown option with `exit: 2`, measured, so one query parameter "
-            "produces the world for all four at once. Four patches would be four controls wearing "
-            "one name, and a control that cannot say which of four things it moved verifies "
-            "nothing about any of them.\n"
-            "What must HOLD is the asymmetry this exists for: the four `boundary` clauses. A "
+            "A flag they do not have, rather than one served patch per draw path. Every one of "
+            "them refuses an unknown option with `exit: 2`, measured, so a single query parameter "
+            "produces the world for all of them at once. Separate patches would be as many "
+            "controls wearing one name, and a control that cannot say which of them it moved "
+            "verifies nothing about any of them.\n"
+            "What must HOLD is the asymmetry this exists for: the `boundary` clauses. A "
             "program that refused an unknown flag still got a pid, was loaded into a stripped "
-            "realm and resolved its imports against a one-entry allowlist. Those four stay green "
+            "realm and resolved its imports against a one-entry allowlist. They stay green "
             "here and go red under `--no-isolation`, which is what separates `the frame is empty` "
             "from `there is no kernel`.\n"
-            "Fourteen labels: four windows, four surfaces, four bands, `all four drew "
-            "something`, and the page's own verdict. Distinctness is NOT among them, and running "
-            "this control is what revealed why: it is scored over the surfaces that drew "
-            "anything, so when none did, the set and the list are both empty and it holds "
-            "vacuously. Its partner `all four drew something` is the clause that moves.",
+            # Counted from the tuple, not spelled. This sentence read "Fourteen labels" over a
+            # set of eleven for as long as it took to remove one program, and a control's own
+            # description is the last place a reader checks for a stale number.
+            f"{len(_INERT_FAILS)} labels: a window, a surface and a band per program, `and every "
+            "one of them drew something`, and the page's own verdict. Distinctness is NOT among "
+            "them, and running this control is what revealed why: it is scored over the surfaces "
+            "that drew anything, so when none did, the set and the list are both empty and it "
+            "holds vacuously. Its partner `and every one of them drew something` is the clause "
+            "that moves.",
         serve_kwargs={},
         fixture=None,
         query=(("inert", "1"),),
@@ -24459,22 +24473,25 @@ def check_m37(env: Env) -> None:
     control_address="node --experimental-loader ./bench/m20-verbs/loader.mjs "
                     "bench/fs-observe/probe.mjs --controls",
     note="Can a reader SEE what the kernel, the filesystem, the wait channels and the allocator "
-         "are doing, from inside the OS, in four windows of its own? That is the owner's ask in "
+         "are doing, from inside the OS, in windows of its own? That is the owner's ask in "
          "their own words - observability into the OS in the OS, similar to how xray works - and "
          "this is the half of it no node probe can reach.\n"
-         "What the probes already prove and what this adds. `bench/syscount/probe.mjs` (40 "
-         "clauses, 3 controls), `bench/fs-observe/probe.mjs` (107, 6), `bench/wchan/probe.mjs` "
-         "(55, 4) and `bench/m36-arena/probe.mjs` (53, 6) run over the real TraceRing, the real "
-         "procfs, real pipes and ptys, a real journal and a real SAB, in plain node. Every clause "
-         "in them asserts what a program COMPUTED. None can assert a reader sees it, because node "
-         "has no canvas: the display list, the kernel's validation of it and `Surface.replay` are "
-         "absent from all four runs. Every clause here reads `Surface.runs` - the renderer's own "
+         "What the probes already prove and what this adds. `bench/syscount/probe.mjs`, "
+         "`bench/fs-observe/probe.mjs` and `bench/wchan/probe.mjs` run over the real TraceRing, "
+         "the real procfs, real pipes and ptys, a real journal and a real SAB, in plain node, "
+         "each with its own declared controls. Their clause counts are not restated here: each "
+         "probe prints its own, and a figure kept by hand in a third file is the one that goes "
+         "stale (`docs/PRACTICES.md` P9). Every clause in them asserts what a program COMPUTED. "
+         "None can assert a reader sees it, because node has no canvas: the display list, the "
+         "kernel's validation of it and `Surface.replay` are absent from those runs. Every "
+         "clause here reads `Surface.runs` - the renderer's own "
          "record of what it put on the canvas - which is `www/deskgrid.mjs`' division exactly: "
          "those probes assert what was SENT, these assert what was DRAWN.\n"
          "Why the clauses are not screenshots, and why four frames are not the measurement. "
          "CLAUDE.md: an inert frame and a working one are the same picture. Four windows that "
          "opened and drew nothing would satisfy any clause counting frames and pass any pixel "
-         "diff against a dark desktop, leaving the reader four empty rectangles. So each program "
+         "diff against a dark desktop, leaving the reader a row of empty rectangles. So each "
+         "program "
          "is scored on a band of its OWN text in its own surface's runs - a string that program "
          "builds and no other does - never on a word from its title bar, which the window chrome "
          "draws and which a frame with an empty client area would still carry.\n"
@@ -24483,7 +24500,7 @@ def check_m37(env: Env) -> None:
          "rendered four times, which is what a shared helper ignoring its subject looks like.\n"
          "`--negative inert` spawns all four with a flag they do not have, so each refuses its "
          "own argv and exits and no window opens. It must move the windows and the drawing and "
-         "leave the four boundary clauses GREEN: a program that refused a flag is still a program "
+         "leave the boundary clauses GREEN: a program that refused a flag is still a program "
          "the kernel admitted into a stripped realm with a one-entry import allowlist. A control "
          "that moved both halves would prove neither.\n"
          "Two things this does not assert, each with its reason rather than a silence. The "
@@ -24504,13 +24521,13 @@ def check_m36(env: Env) -> None:
     # names the rename instead (constraint 380).
     drifted = _m36_titles()
     env.expect_that(
-        "the four window titles are the programs' own", drifted is None, drifted or "")
+        "the window titles are the programs' own", drifted is None, drifted or "")
 
     got = env.read(READ_M36, M36_SHAPE)
     if got["state"] == "aborted":
         env.unmeasurable(
             "www/m36.html aborted: without cross-origin isolation the kernel's SAB is not "
-            "constructible, so none of the four programs runs, there is no window for any of "
+            "constructible, so none of these programs runs, there is no window for any of "
             "them and no surface to read. notes=%r" % (got["notes"][:3],))
     if got["state"] == "error":
         env.unmeasurable(
