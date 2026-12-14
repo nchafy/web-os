@@ -9211,7 +9211,7 @@ _ONE_OBJECT_FRAME_FAILS = (
 # generator would not hide the channel behind itself. This is the other half: a real renderer -- a
 # Doom map walked one screen column at a time -- with all four of the browser's costs in the figure.
 #
-# `bench/m37-doom/probe.mjs` is the measurement under node, 34 clauses, and it says in its own
+# `bench/m37-doom/assets.mjs` is the measurement under node, 34 clauses, and it says in its own
 # output why it cannot be the answer: node has no `Atomics.wait` park, no `dataobj_set` across the
 # shared buffer, no `putImageData` and no compositor. Only a served page prices those.
 
@@ -9236,17 +9236,23 @@ _M37_CLAUSES = (
     ("wad", "and the same line count", "and the same line count"),
     ("wad", "and the same sector count", "and the same sector count"),
     ("wad", "and the same thing count", "and the same thing count"),
+    ("wad", "and the same BSP", "and the same BSP"),
     ("wad", "and started where the map says", "and the eye started where the map says"),
-    # PROOF 2: a frame was drawn, and the shape of the work is a portal walk's.
+    # PROOF 2: a frame was drawn, and the shape of the work is a BSP walk's -- two drawing passes
+    # over a tree, which is what makes it Doom's renderer rather than a ray caster.
     ("render", "it drew every frame it was asked for", "it drew every frame it was asked for"),
     ("render", "at a rate above zero", "at a rate above zero"),
-    ("render", "it wrote pixels", "it wrote pixels"),
-    ("render", "no column left the map", "no column ran out of portals"),
-    ("render", "it crossed portals, so the walk is not one sector",
-     "it crossed portals, so the walk is not one sector"),
+    ("render", "it drew wall columns", "it drew wall columns"),
+    ("render", "and filled visplanes", "and filled visplanes"),
+    ("render", "and drew sprites", "and drew sprites"),
+    ("render", "the BSP descent reached more than one subsector a frame",
+     "the BSP descent reached more than one subsector a frame"),
     ("render", "segments a frame match the node figure",
      "segments a frame match the node figure"),
     ("render", "and the page renders the same count", "and the page renders the same count"),
+    ("render", "no visplane span was written over another",
+     "no visplane span was written over another"),
+    ("render", "every flat the map names resolved", "every flat the map names resolved"),
     ("render", "nothing was refused", "nothing was refused"),
     # PROOF 3: the four costs node could not price, as a frame time in a real browser.
     ("browser", "a paced run met its pace", "a paced run met its pace"),
@@ -9263,6 +9269,7 @@ _M37_CLAUSES = (
     ("keys", "the eye turned", "the eye turned"),
     ("keys", "and it turned left", "and it turned left"),
     ("keys", "and turning did not move it", "and turning did not move the eye"),
+    ("keys", "and nothing was walked", "and turning walked nothing"),
     # PROOF 5: the pixels a reader would see, read back off the canvas the browser painted.
     ("pixels", "the window opened and warmed up", "the live window opened and warmed up"),
     ("pixels", "every strip on screen carries written pixels",
@@ -9307,10 +9314,12 @@ M37_SHAPE = {
 #: The account fields worth attaching to a failed clause. An account carries forty-odd and most of
 #: them say nothing about why a clause turned.
 _M37_ACCOUNT_KEYS = (
-    "exit", "why", "wad", "map", "bytes", "lumps", "lines", "sectors", "things",
-    "frames", "interval", "ms", "fps", "meanMs", "p95Ms", "maxMs",
-    "renderMs", "callMs", "sleepMs", "lateFrames", "segments", "portals", "pixels",
-    "openColumns", "keys", "unknownKeys", "refusals",
+    "exit", "why", "wad", "map", "bytes", "lumps", "lines", "sectors", "things", "nodes",
+    "subsectors", "frames", "interval", "ms", "fps", "meanMs", "p95Ms", "maxMs",
+    "renderMs", "callMs", "sleepMs", "lateFrames",
+    "segs", "subsDrawn", "planes", "wallPixels", "planePixels", "spritePixels", "sprites",
+    "missingFlats", "planeSpanClobbers",
+    "keys", "unknownKeys", "moves", "slides", "refusedMoves", "uses", "usesFired", "refusals",
     "startX", "startY", "startAng", "camX", "camY", "camAng",
 )
 
@@ -9318,8 +9327,8 @@ _M37_ACCOUNT_KEYS = (
 #: `parseWad`, reading the directory offset out of the header. `_patch_tree` refuses a needle with
 #: more than one occurrence, so a shorter one would raise FIXTURE rather than patch the wrong line,
 #: but the line is what carries the meaning anyway.
-_STRIP_ROW = "const at = BITMAP_HEADER + ((y - top) * W + sx) * 4;"
-_FRAME_ROW = "const at = BITMAP_HEADER + (y * W + sx) * 4;"
+_STRIP_ROW = "const dst = BITMAP_HEADER + (y - top) * W * 4;"
+_FRAME_ROW = "const dst = BITMAP_HEADER + y * W * 4;"
 
 
 def _m37_frame_row_offset(source: pathlib.Path) -> pathlib.Path:
@@ -9331,14 +9340,14 @@ def _m37_frame_row_offset(source: pathlib.Path) -> pathlib.Path:
 #: A frame is four strips and each strip is its own bitmap payload, so a row's address inside a
 #: payload is its position WITHIN its strip. Indexing by the frame row instead writes rows 0..49 of
 #: the frame into all four payloads and never touches rows 50..199 of any of them -- a quarter of
-#: the frame drawn four times over, measured by `bench/m37-doom/probe.mjs --control
-#: strip-row-offset` as 16,000 of 64,000 pixels covered.
+#: the frame drawn four times over, measured by `bench/m37-doom/assets.mjs --control
+#: strip-row-offset` as `16000,0,0,0 of 64000` against `16000,16000,16000,16000 of 64000`.
 #:
 #: What must hold is most of the check, and that is the value of this control over a
-#: renderer-breaking one. The ray casting is untouched, so the segment count, the portal count, the
-#: pixel count, the open-column count, the frame rate and both frame times are IDENTICAL in both
-#: worlds -- `paintSpan` returns the same `drawn` either way, because it writes the same number of
-#: pixels to the wrong places. Keys still reach the process and the eye still turns without moving.
+#: renderer-breaking one. The BSP walk and both drawing passes are untouched, so the segment count,
+#: the subsector count, the visplane count, every pixel count, the frame rate and both frame times
+#: are IDENTICAL in both worlds -- `renderFrame` fills `r.frame` correctly and only the conversion
+#: into payloads is wrong. Keys still reach the process and the eye still turns without moving.
 #:
 #: Three labels, and the set was arrived at in two corrections rather than written down once.
 #:
@@ -9370,7 +9379,7 @@ def _m37_frame_row_offset(source: pathlib.Path) -> pathlib.Path:
 #: So the browser's pixel comparison is a check on the CHANNEL -- a blit that did not land, a strip
 #: the page drew at the wrong offset, a payload that did not cross -- and not on the program's
 #: addressing. The addressing is gated where a reader with an INDEPENDENT reader exists:
-#: `bench/m37-doom/probe.mjs --control strip-row-offset`, whose `pixelAt` is deliberately not the
+#: `bench/m37-doom/assets.mjs --control strip-row-offset`, whose `pixelAt` is deliberately not the
 #: writer's arithmetic. The two halves are not substitutes and this control is what showed it.
 _FRAME_ROW_OFFSET_FAILS = (
     "every strip on screen carries written pixels",
@@ -10067,7 +10076,7 @@ CONTROLS: Dict[str, NegativeControl] = {
                 "no syscall channel at all would be the most misleading row the suite could "
                 "print.\n"
                 "The renderer is still provable with no browser at all, which is what makes this "
-                "declaration honest rather than a hole: `bench/m37-doom/probe.mjs` drives the "
+                "declaration honest rather than a hole: `bench/m37-doom/assets.mjs` drives the "
                 "real `renderFrame` over the real generated WAD under plain node — the lump "
                 "directory, the map's geometry, the frame's coverage, the projection's own "
                 "arithmetic at two known distances, the walk and the turn, the rate, and the cost "
@@ -11901,7 +11910,7 @@ CONTROLS: Dict[str, NegativeControl] = {
             "where the product writes `(y - top)`. A frame is four strips and each strip is its "
             "own bitmap, so rows 0..49 of the frame go into all four payloads and rows 50..199 of "
             "every one of them are never touched -- a quarter of the picture, drawn four times "
-            "over. `bench/m37-doom/probe.mjs --control strip-row-offset` is the same break under "
+            "over. `bench/m37-doom/assets.mjs --control strip-row-offset` is the same break under "
             "node and measures it as 16,000 of 64,000 pixels covered.\n"
             "What must break: the strip-coverage clause, the flat-colour clause, and the "
             "page's own verdict. Three labels, and the set took TWO corrections to arrive at. "
@@ -11933,7 +11942,7 @@ CONTROLS: Dict[str, NegativeControl] = {
             "strip the page drew at the wrong offset, a payload that did not cross. It is NOT a "
             "check on the program's addressing, and cannot be while page and program share one "
             "`renderFrame`. The addressing is gated where an independent reader exists -- "
-            "`bench/m37-doom/probe.mjs --control strip-row-offset`, whose `pixelAt` is "
+            "`bench/m37-doom/assets.mjs --control strip-row-offset`, whose `pixelAt` is "
             "deliberately not the writer's arithmetic, and which measures the break as 16,000 of "
             "64,000 pixels covered. The two halves are not substitutes.\n"
             "What must hold is every figure this check reports: the ray casting is untouched, so "
@@ -24327,7 +24336,7 @@ def check_m33(env: Env) -> None:
     refusal_expr="globalThis.M37 && globalThis.M37.state",
     refusal_want="aborted",
     control_address="node --experimental-loader ./bench/m20-verbs/loader.mjs "
-                    "bench/m37-doom/probe.mjs --prove-failure",
+                    "bench/m37-doom/assets.mjs --control strip-row-offset",
     note="Can a process RENDER - not just blit - at a frame rate a reader would accept? M33 "
          "answered what the channel costs and said in its own note that its generator was "
          "deliberately the cheapest available, so the generator would not hide the channel behind "
@@ -24337,7 +24346,7 @@ def check_m33(env: Env) -> None:
          "real WAD - the lump directory, THINGS, LINEDEFS, SIDEDEFS, VERTEXES and SECTORS - and it "
          "reaches the screen the only way a process's pixels can, as four bitmap payloads and one "
          "display list a frame.\n"
-         "`bench/m37-doom/probe.mjs` is the measurement under node: 34 clauses over the real "
+         "`bench/m37-doom/assets.mjs` is the measurement under node: 34 clauses over the real "
          "`renderFrame`, reporting about 3100 fps at a frame mean near 0.32 ms over 448.5 segments "
          "a frame. It says in its own output why that cannot be the answer - node has no "
          "`Atomics.wait` park, no `dataobj_set` across the shared buffer, no `putImageData` and no "

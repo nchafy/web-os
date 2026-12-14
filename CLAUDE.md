@@ -81,9 +81,11 @@ scripts/
   check_practices.py  docs/PRACTICES.md carries an incident and a staleness test per rule
   fsfuzz.py       the fs codecs under node, plus 10k torn journals. No browser
   mkicons.py      the icon artwork; the PNGs are its output. --check is the drift gate
-  mkwad.py        the Doom map; the WAD is its output, generated and not downloaded (386).
-                  --check is the drift gate, and it verifies the bytes through the format's
-                  own rules rather than against a stored hash
+  trimwad.mjs     the shipped Doom WAD; it DERIVES src/share/doom/doom1.wad from Freedoom's
+                  IWAD of 27.46 MB, keeping episode one. `--check` is the byte drift gate. `.mjs`
+                  in an otherwise all-Python scripts/ because it must agree with the engine
+                  about texture recipes, marker runs and sprite frames, and a Python copy would
+                  be a second definition of decoders that fail silently (386)
   png.py          band_profile/transition/local_range: how a glass seam is sampled
   publish.py      assemble build/publish: the product is the OS and nothing else
 bench/            one directory per milestone, plus `range-optional/`, `shell-landing/` and
@@ -219,7 +221,7 @@ row below rather than restate it.
 | What `0xRRGGBBAA` means | `unpackColor` in `src/abi.mjs`, with `cssColor` for a canvas and `pixelColor` for a pixel read back. The two APIs disagree about alpha (224) |
 | The surface budget | `SURFACE_BUDGET_PX` and `SURFACE_MAX_PX` in `src/abi.mjs`; the accounting is `WinMgr.surface`/`releaseSurface` in `src/kernel/wins.mjs` |
 | How a frame of a process's own pixels is cut into payloads | `fbShape(w, h, strips)` in `src/abi.mjs` — strips, rows, bytes, chunks, the append recopy and the syscalls a frame, all derived from `MAX_INLINE` and `BITMAP_HEADER`. In `src/abi.mjs` and not in a program because `src/bin/fbtest.mjs` and `src/bin/doom.mjs` both draw through it and a program may import nothing else. `shapeOf(strips)` in `fbtest.mjs` keeps its own signature over it: the frame is fixed there, and the probe and `www/m33.html` both call it |
-| A row's address inside a strip payload | `(y - top)` in `paintSpan`, `src/bin/doom.mjs` — the row's position WITHIN its strip and never in the frame. A strip is a payload with its own origin, so indexing by the frame row drops every write for strips 1 to 3 past the end of a 50-row buffer: 1 of 4 strips written, measured in both engines. `--negative frame-row-offset` is that world, and `bench/m37-doom/probe.mjs`'s `pixelAt` is deliberately NOT the writer's arithmetic — a reader sharing it would agree about a frame neither draws correctly |
+| A row's address inside a strip payload | `(y - top)` in `frameToStrips`, `src/bin/doom.mjs` — the row's position WITHIN its strip and never in the frame. A strip is a payload with its own origin, so indexing by the frame row drops every write for strips 1 to 3 past the end of a 50-row buffer: 1 of 4 strips written, measured in both engines. `--negative frame-row-offset` is that world, and `bench/m37-doom/assets.mjs --control strip-row-offset` is the node-side gate, reading each payload back by ALPHA and counting without computing a row address at all — a reader sharing the writer's arithmetic would agree about a frame neither addresses correctly. That control compared an object-valued reading with `!==` at first and so passed over a CORRECT renderer; the reading is a string for that reason |
 | The z-order, and who may be raised over whom | `WinMgr.stack` and `blockingFor` in `src/kernel/wins.mjs`. The page renders the order it is sent and decides nothing (226) |
 | What a modality means | `WMODAL_*` (scope) and `WMODE_*` (behaviour) in `src/abi.mjs`: two axes, because one cannot tell a tooltip from a save dialog |
 | Which bindings a process realm loses | `TARGETS` in `src/libos/lockdown.mjs`. A check enumerates it; `bench/m6-realm/program.mjs` MUST import it |
@@ -706,7 +708,7 @@ Do not "fix" these. Each is load-bearing.
 - **Ask what a lever does when its subject is already correct. A lever that cannot move reports
   the same green as a passing check, and the number is the thing that lies.** Four species, three
   of them shipped on one day across three sessions, so this is a class and not three bugs. *Inert*:
-  `bench/m37-doom/probe.mjs --prove-failure` reached exactly one expression and inverted nothing,
+  M37's first probe's `--prove-failure` reached exactly one expression and inverted nothing,
   printing `failed: 0` in every world while being the string its own `control_address` cited.
   *Attached to nothing*: its `--control` re-implemented the broken arithmetic locally and asserted
   against its own copy, so it would have passed over a renderer that had been DELETED. *Half-
@@ -716,7 +718,16 @@ Do not "fix" these. Each is load-bearing.
   exist. None is catchable by running the thing and reading the number. What catches each is a
   control ON the control: an inversion must be shown to fire, a needle must appear a KNOWN number
   of times or the run refuses, a declaration that over-reaches must be named, and a rig must refuse
-  a subject it cannot host. `bench/m37-doom/probe.mjs` carries three such controls and they fire.
+  a subject it cannot host. `bench/m37-doom/assets.mjs` carries such controls and they fire.
+  A fifth species, measured 2026-12-13 and not catchable by any of the four: *shadowed*. A
+  `scripts/publish.py` control pointed a manifest row at a file under a skipped prefix to exercise
+  the skip gate, and an EARLIER gate — the per-object size ceiling — refused the 28.8 MB file
+  first, so the gate under test never ran and the control passed having reached nothing. A
+  positive control that must move nothing is indistinguishable from one whose input never
+  arrived. What closes it is asserting the subject was REACHED, not only that the outcome held.
+  A sixth, same day: a control compared an OBJECT-valued reading with `!==`, which differs by
+  identity on every run, so it reported its subject as moved in every world including a correct
+  one. A reading a control compares MUST be a primitive, or compared by value.
 - **A control's sample must be chosen by what the patch changes, and not by what the clause is
   about.** A sample confined to the region a patch leaves CORRECT agrees in both worlds, so the
   clause inverts, fires, and verifies nothing. M37's strip-offset control is the measured case: the
@@ -1051,38 +1062,56 @@ node bench/ramdisk/probe.mjs         # THE RAM DEVICE UNDER THE REAL `makeIoCore
 node bench/m21-bin/probe.mjs         # can a delete-to-Bin survive a torn journal? (309, 310)
 node bench/m21-abi/probe.mjs         # `utimes` and `realpath`, every refusal asserted separately
 node bench/m23-blit/probe.mjs        # `DL_BLIT`'s codec, its five refusals and the payload map
-node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/probe.mjs
-                                     # M37's measurement, taken BEFORE the page existed: the
-                                     # real `renderFrame` over the real generated WAD in plain
-                                     # node. 34 clauses -- the lump directory, the map's
-                                     # geometry, the frame's coverage, the projection's own
-                                     # arithmetic at two known distances, the walk and the turn,
-                                     # and the cost of searching a sector 20x longer (388).
-                                     # ~3,100 fps, frame mean 0.32 ms, 448.5 segments a frame,
-                                     # which is 55x the 28 ms pace. It has NONE of the browser's
-                                     # four real costs and says so in its own output (387)
-node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/probe.mjs \
-        --prove-failure              # ...BOTH breaks, each a patched copy of the real module with
-                                     # one needle replaced -- the same line `scripts/check.py`'s
-                                     # `_m37_frame_row_offset` patches in the SERVED file -- each
-                                     # declaring the readings it must move and the readings it must
-                                     # not. Exit 4 when one over-reaches or when a needle stopped
-                                     # matching, which is the clause that keeps a vacuous break from
-                                     # reporting PASS. The first version of this flag reached one
-                                     # expression and inverted nothing
-node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/probe.mjs \
-        --control strip-row-offset   # ...a strip indexed by the FRAME row instead of the row
-                                     # within it: 16,000 of 64,000 pixels covered. Its `pixelAt`
-                                     # is deliberately not the writer's arithmetic, which is what
-                                     # makes this the gate on the ADDRESSING -- the browser's
-                                     # pixel clause cannot be, because page and program share
-                                     # one `renderFrame`. 16,000 of 64,000 pixels and
-                                     # `16000,0,0,0` across the strips, PRINTED on the passing
-                                     # path: a control that says PASS without saying what it
-                                     # measured is not evidence to anyone who did not write it.
-                                     # `--control no-falloff` is the mirror -- the frame is written
-                                     # correctly and only the shading reading moves -- which is what
-                                     # stops the two breaks proving one fact twice
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/assets.mjs
+                                     # M37's decode and renderer measurement, taken before the
+                                     # page existed: 35 clauses over Freedoom's own 27.46 MB file
+                                     # in plain node. Every asset the visuals rest on fails
+                                     # silently into a plausible picture -- a patch decoded without
+                                     # its pad byte still draws, a BSP descent with the partition
+                                     # sign inverted still finds a subsector -- so each is asserted
+                                     # against something that is not the decoder's own arithmetic.
+                                     # It also sweeps all 36 maps at 8 headings and requires every
+                                     # pixel of all 288 frames written, read off an explicit
+                                     # coverage mask: a palette-indexed frame has no spare
+                                     # sentinel, and two earlier measurements using one each
+                                     # reported correct code as broken
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/assets.mjs --controls
+                                     # ...the five breaks and the readings each declares it must
+                                     # move and must not. `strip-row-offset` is the gate on the
+                                     # payload addressing rather than the picture: it moves exactly
+                                     # one reading, `16000,16000,16000,16000 of 64000` to
+                                     # `16000,0,0,0 of 64000`, printed on the passing path
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/move.mjs
+                                     # can a player walk the level the way Doom's player did?
+                                     # 8 clauses over 5 real maps with a seeded walk, so a
+                                     # control's numbers are comparable. 5,862 accepted moves and
+                                     # 0 one-sided lines crossed -- checked by a segment
+                                     # intersection sharing no code with the mover
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/specials.mjs
+                                     # do a level's own numbers behave? 8 clauses: a door opens to
+                                     # four below the lowest surrounding ceiling and not its own,
+                                     # waits and shuts; a lift returns; a one-shot line is spent;
+                                     # a locked door names its key. The sharp one is that a shut
+                                     # door is a sector no player can stand in and opening it makes
+                                     # one -- reachability was tried first and measured the map
+node bench/range-optional/read-ceiling.mjs
+                                     # does a mount notice it read only the first part of an
+                                     # object? 8 clauses over two real node:http origins, one
+                                     # honouring Range and one ignoring it. The defect it is about
+                                     # shipped: READ_CEILING was 1 MiB, so the 7,345,679 B WAD
+                                     # mounted as 1,048,576 B with /usr reporting `ok: true` and
+                                     # nothing raised -- every response correct, and what the 206
+                                     # promised was a prefix
+node bench/range-optional/read-ceiling.mjs --prove-failure
+                                     # ...one control per guard, since `readRange` and `sliceWhole`
+                                     # cannot share an expression and the 200 path is the one the
+                                     # deployed origin takes. Each declares its subset; a drifted
+                                     # needle exits 4
+node --experimental-loader ./bench/m20-verbs/loader.mjs scripts/trimwad.mjs --check
+                                     # the shipped WAD is still what trimwad derives, byte
+                                     # for byte. It needs the loader because it imports the
+                                     # decoders from a program, and a program imports
+                                     # `/src/abi.mjs` by a server-absolute path
 node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m32-xray/probe.mjs
                                      # M32's measurement, taken before the program existed: five
                                      # ways a trace viewer draws a clean picture of a wrong

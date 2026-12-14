@@ -21,11 +21,11 @@ import process from "node:process";
 import {
   parseWad, readLevel, makeWorld, fireLine, runTic, TRIG, LINE_SPECIALS, spawnPlayer, tryMove,
   lowestCeilingSurrounding, lowestFloorSurrounding, sectorAt, checkPosition,
-} from "../../src/bin/doomwad.probe.mjs";
+} from "../../src/bin/doom.mjs";
 
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "..");
 const WAD = path.join(REPO, "src", "share", "freedoom", "freedoom1.wad");
-const SRC = path.join(REPO, "src", "bin", "doomwad.probe.mjs");
+const SRC = path.join(REPO, "src", "bin", "doom.mjs");
 
 const results = [];
 const ok = (name, cond, detail) => {
@@ -80,7 +80,7 @@ function readingsOf(mod) {
     out.liftReturned = s.floor === high ? 1 : 0;
   }
 
-  // A `self` door must open the sector BEHIND ITS OWN LINE, which is how a manual door with no tag
+  // A `self` door must open the sector behind its own line, which is how a manual door with no tag
   // is addressed at all. Counted over every special-1 line in the map.
   {
     const w = mod.makeWorld(lvl);
@@ -131,12 +131,12 @@ function readingsOf(mod) {
 
   /**
    * The integration proof, stated directly: a door that opens must make a sector a player COULD
-   * NOT STAND IN into one they can.
+   * not stand in into one they can.
    *
    * This replaced a reachability count, which was a proxy and a bad one. Flooding a grid and
    * counting sectors is confounded two ways that have nothing to do with the engine: E1M1's gated
    * areas turned out to be reachable by another route, so the count did not move however correctly
-   * the doors worked; and a THRESHOLD SECTOR is often a strip 8 units deep -- E1M1's sector 99 is
+   * the doors worked; and a threshold sector is often a strip 8 units deep -- E1M1's sector 99 is
    * 128 by 8 -- which a player walks through without the sampled point ever landing inside, so it
    * is never counted as reached at all. Requiring the count to rise asserted a property of the MAP,
    * not of the engine.
@@ -173,7 +173,7 @@ function readingsOf(mod) {
   return out;
 }
 
-const BASE = readingsOf(await import("../../src/bin/doomwad.probe.mjs"));
+const BASE = readingsOf(await import("../../src/bin/doom.mjs"));
 
 /* ---- the clauses ----------------------------------------------------------------------------- */
 
@@ -229,7 +229,8 @@ const BREAKS = {
   },
   "no-lock": {
     why: "the key check removed, so every locked door opens to an empty-handed player",
-    find: "  if (row.key && !world.keys.has(row.key)) return { fired: false, why: \"locked\", key: row.key };",
+    find: "  if (row.key && !world.keys.has(row.key)) return { fired: false, why: "
+      + "\"locked\", key: row.key };",
     with: "  if (false) return { fired: false, why: \"locked\", key: row.key };",
     mustMove: ["lockedRefused"],
     mustHold: ["doorPeak", "liftBottom", "onceSecond", "selfDoorsCorrect"],
@@ -250,13 +251,14 @@ if (tagAt >= 0) {
   const tag = process.argv[tagAt + 1];
   const b = BREAKS[tag];
   if (!b) {
-    console.log(`FAIL  unknown control ${JSON.stringify(tag)}; have ${Object.keys(BREAKS).join(", ")}`);
+    console.log(`FAIL  unknown control ${JSON.stringify(tag)}; `
+      + `have ${Object.keys(BREAKS).join(", ")}`);
     process.exit(4);
   }
   const text = fs.readFileSync(SRC, "utf8");
   const hits = text.split(b.find).length - 1;
   if (hits !== 1) {
-    console.log(`FAIL  ${tag}'s needle matched ${hits} times in src/bin/doomwad.probe.mjs, not once`);
+    console.log(`FAIL  ${tag}'s needle matched ${hits} times in src/bin/doom.mjs, not once`);
     console.log(`       ${JSON.stringify(b.find)}`);
     process.exit(4);
   }
@@ -285,7 +287,7 @@ if (tagAt >= 0) {
   process.exit(missed.length || strayed.length ? 4 : 0);
 }
 
-/* ---- verdict ---------------------------------------------------------------------------------- */
+/* ---- verdict ------------------------------------------------------------------------------ */
 
 const failed = results.filter((r) => !r.ok);
 console.log("");

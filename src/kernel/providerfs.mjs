@@ -118,10 +118,17 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "share/logo.png", path: "src/share/logo.png", mode: DATA_MODE }),
   Object.freeze({ name: "share/logo.rgba", path: "src/share/logo.rgba", mode: DATA_MODE }),
   Object.freeze({ name: "share/readme.txt", path: "src/share/readme.txt", mode: DATA_MODE }),
-  /* A map, not a picture, so it is `share/` and not `icons/`: `scripts/mkwad.py` writes it and
-   * `src/bin/doom.mjs` is its one reader. Generated rather than downloaded — the retail map data
-   * is id Software's (386). */
-  Object.freeze({ name: "share/webos1.wad", path: "src/share/webos1.wad", mode: DATA_MODE }),
+  /* Maps, not pictures, so it is `share/` and not `icons/`: `scripts/trimwad.mjs` derives it from
+   * the full Freedoom IWAD and `src/bin/doom.mjs` is its one reader. Freedoom and not id's data,
+   * which was never freely licensed (386); `src/share/doom/PROVENANCE.txt` carries the sha256 of
+   * both halves and what was kept.
+   *
+   * The largest object in the mount by two orders of magnitude, at 7.01 MB against the other 125
+   * rows' 1.62 MB together. `/usr` is eager — every object is fetched before the desktop paints —
+   * so this row IS the boot's weight, and that is why it is episode 1 and not the whole 27.46 MB
+   * IWAD. Over 72 frames the derived WAD and the full one draw identical pixel counts. */
+  Object.freeze({ name: "share/doom/doom1.wad", path: "src/share/doom/doom1.wad",
+                  mode: DATA_MODE }),
   Object.freeze({
     name: "share/archives/hello_1.0-1.deb",
     path: "src/share/archives/hello_1.0-1.deb",
@@ -408,7 +415,13 @@ async function readRetrying(id, path, { fetchImpl, onRetry, onMangled }) {
       await pause(backoffFor(attempt));
     }
     try {
-      return await readRange(id, path, 0, READ_CEILING, { fetchImpl, onMangled });
+      /* `wantWhole`: a mount keeps what comes back as the file's ENTIRE contents, so a read
+       * that stopped before the object's end is a truncated file and not a window. The flag
+       * is the only thing that lets `readRange` tell this caller from `probeProvider`, which
+       * legitimately reads 64 B of an object and wants the rest left alone. Without it the
+       * 7,345,679 B WAD mounted as 1,048,576 B with `/usr` reporting `ok` (391). */
+      return await readRange(id, path, 0, READ_CEILING,
+        { fetchImpl, onMangled, wantWhole: true });
     } catch (error) {
       last = error;
       if (!throwWorthRetrying(error)) break;

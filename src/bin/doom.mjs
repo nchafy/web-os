@@ -1,39 +1,30 @@
-// `doom`: walk a Doom map, drawn through the syscall channel and nothing else.
+// doom -- Doom's renderer and its world, as a process.
 //
-// Everything this program does to the system it does through a syscall: `open`, `read` and `close`
-// for the WAD, `win_create` and `win_surface` for the frame, `dataobj_create` and `dataobj_set`
-// for the pixels, `win_draw` for the display list, `poll` and `win_read` for the keyboard,
-// `clock_nanosleep` for the pace. It holds no handle, no canvas and no capability -- the frame
-// reaches the screen as four bitmap payloads and one display list, which is what M33 priced at
-// five syscalls a frame. A software renderer is the case `DL_BLIT` exists for, and this is the
-// first one in the tree that is not a test pattern.
+// Not a Doom-like. The pieces are Doom's own, in Doom's own order: a BSP walk front to back
+// (`R_RenderBSPNode`), textured wall columns clipped by a solid-range list
+// (`R_ClipSolidWallSegment`),
+// floors and ceilings accumulated as visplanes and filled in a second pass (`R_DrawPlanes`), a sky
+// drawn by view angle rather than as a flat, billboarded sprites clipped against the drawsegs, and
+// lighting that is not computed at all -- a `COLORMAP` row chosen by sector light and distance.
 //
-// What this renders, and what it does not. The honest list, because the name on the tin is the
-// biggest claim in this repository:
+// It is one file because A program may import nothing else. `PROGRAM_IMPORTS` in
+// `src/kernel/exec.mjs` is `["/src/abi.mjs"]`, so there is no engine module to split out. The
+// sections below are the seams a second file would have fallen on:
 //
-//   reads     a real WAD: the lump directory, THINGS, LINEDEFS, SIDEDEFS, VERTEXES, SECTORS
-//   draws     walls, portals, floors and ceilings, by casting one ray per screen column
-//   does not  walk a BSP, read SEGS or NODES, draw textures, draw sprites, or run a single actor
+//   §1 the WAD directory      §2 the palette and the light tables     §3 pictures, textures, flats
+//   §4 the renderer           §5 sprites                              §6 moving through the world
+//   §7 doors, lifts, switches §8 the program
 //
-// So it is a Doom map renderer and a Doom player's eye, and it is not the game. There are no
-// monsters, no weapons and no doors, because none of those is a question about the operating
-// system and all of them are weeks of content. What was in question is whether a process holding
-// only integers can run a perspective software renderer at a playable rate over the one channel it
-// is allowed, and that is what this answers. Constraint 387 carries the rate.
+// The pixels reach the screen through the syscall channel and nothing else. A frame is four
+// `dataobj_set` calls and one `win_draw` -- `fbShape` in `src/abi.mjs` is the arithmetic and M33
+// priced it. The process holds integers: an fd per strip, a window fd, and no canvas.
 //
-// Why a ray per column rather than a BSP walk. Doom's renderer traverses a precompiled tree to get
-// its segments in front-to-back order, and `scripts/mkwad.py` writes no tree -- building one is a
-// real piece of work that answers no question here. Casting a ray instead gets the same ordering
-// from the geometry itself, at O(columns * lines in the sector) rather than O(columns * log lines).
-// The cost of that choice is a number and not a guess: `bench/m37-doom/probe.mjs` measures it per
-// frame against the line count, and constraint 388 states the map size where it stops being free.
-//
-// The column walk is Doom's own algorithm even so. Each column carries a top and a bottom clip
-// bound, portals are followed through to the first solid wall, and a sector's floor and ceiling are
-// filled in the band each segment reveals. That is what a visplane is, one column wide.
+// The art is Freedoom's, not id's (`src/share/doom/PROVENANCE.txt`). The lump NAMES are Doom's, so
+// the engine looks up `STARTAN3` and finds something; the picture is a different picture. A check
+// that asserts a PIXEL is asserting Freedoom's artwork and not this renderer.
 
 import {
-  DOBJ_BITMAP, DOBJ_CAP, DOBJ_MAX_BYTES, EINTR, EHOSTGONE,
+  DOBJ_BITMAP, EINTR, EHOSTGONE,
   POLLIN, POLLHUP, POLLERR, POLLNVAL,
   WEV_KEY, WEV_CLOSE, WEV_RESIZE,
   WKEY_LEFT, WKEY_RIGHT, WKEY_UP, WKEY_DOWN,
@@ -41,11 +32,6 @@ import {
 } from "/src/abi.mjs";
 
 const NAME = "doom";
-
-/** The frame, in device pixels. 320 by 200 is mode 13h, which is the resolution the question is
- *  about: it is what Doom shipped at and what M33 priced the channel at. */
-export const W = 320;
-export const H = 200;
 
 /** How many bitmap payloads one frame is. Four, for `src/bin/fbtest.mjs`'s measured reason: each
  *  strip stays under `MAX_INLINE` so it is one `dataobj_set` with no append recopy, and four of
@@ -58,674 +44,2209 @@ export const STRIPS = 4;
 const WIN_W = 960;
 const WIN_H = 600;
 
-/**
- * The projection, in one place because three expressions read it.
- *
- * `PLANE` is the tangent of half the horizontal field of view, so 1 is 90 degrees -- Doom's. A
- * column's ray is `dir + plane * c` for `c` in -1..1, and because `plane` is perpendicular to a
- * unit `dir`, the intersection parameter that comes back IS the perpendicular distance. That is
- * what makes the walls flat instead of barrelled, and it is why nothing here calls `cos` per
- * column to undo a fisheye it never introduced.
- *
- * `FOCAL` is therefore `(W / 2) / PLANE` and not a second constant: a focal length that disagreed
- * with the plane width would project a different field of view than the rays sample.
- */
-const PLANE = 1;
-const FOCAL = (W / 2) / PLANE;
-
-/** The eye, in map units above the floor of the sector it stands in. Doom's `VIEWHEIGHT`. */
-const EYE = 41;
-
-/** The player's half-width, for the one collision test. Doom's player radius, which is 16 and not
- *  the 32 of `MAXRADIUS` -- that is the largest of any actor, and using it here would stop a
- *  player entering a 48-unit doorway the map intends to be passable. */
-const RADIUS = 16;
-
-/** Movement, per second rather than per tic. Doom ran a fixed 35 Hz tic and scaled nothing; this
- *  loop's interval is a flag, so a speed in units per tic would make the player faster on a slower
- *  pace. The turn is radians per second. */
-const MOVE_SPEED = 300;
-const TURN_SPEED = 2.4;
-
 /** Frames per second to aim for, as the interval between them. 28 ms is `fbtest`'s measured floor:
  *  the smallest whole millisecond at or above 35 fps, and `clock_nanosleep` truncates to whole
- *  milliseconds, so 29 would be 34.48 with no step in between. */
+ *  milliseconds, so 29 would be 34.48 with no step in between. It is also Doom's own tic. */
 export const INTERVAL_MS_DEFAULT = 28;
 
-/** How long the process may live. The frames are not the lifetime: this program holds its window
- *  up and keeps answering keys until the ceiling, so a ceiling is what bounds it. The default
- *  matches `fbtest`'s for the same reason -- `www/shell.mjs` stages a program with the live
- *  ceiling, and `check_landing` asserts that the ceiling reaches the argv. */
+/** How long the process may live, in ms. The frames are not the lifetime: this program holds its
+ *  window up and keeps answering keys until the ceiling. */
 export const CEILING_MS = 300000;
 
-/** How long a key poll parks for when the renderer is idle. Only bounds how late the ceiling is
- *  noticed, since the frame pace is the nanosleep below. */
+/** How long a key poll parks for. Only bounds how late the ceiling is noticed. */
 const POLL_MS = 4;
 
-/** How many portals one column may cross before the walk gives up. A map whose two-sided lines
- *  form a cycle would otherwise spin forever on one column, and a bound is the only thing that
- *  cannot. Thirty-two is past any sightline this renderer's maps have. */
-const MAX_PORTALS = 32;
+/** Where the shipped IWAD is. `scripts/trimwad.mjs` derives it; episode 1 of Freedoom. */
+export const WAD_PATH = "/usr/share/doom/doom1.wad";
 
-/** Below this, two numbers are the same number. The intersection test divides by a cross product,
- *  and a ray exactly along a wall is the case that produces an infinity rather than a miss. */
-const EPS = 1e-9;
+/* ---- §1 the WAD directory -------------------------------------------------------------- */
 
-/** How far past a portal the next segment search starts, in map units. A portal's own line is a
- *  member of both sectors' line lists, so the walk would find it again at the same distance and
- *  stand still. A thousandth of a unit is far below anything the geometry resolves. */
-const STEP_OFF = 1e-3;
+const LUMP_ENTRY = 16;
 
-/** The lumps a map needs, and the width of one record in each. A map missing any of these is
- *  refused by name rather than rendered as an empty room. */
-const MAP_LUMPS = Object.freeze({
-  THINGS: 10,
-  LINEDEFS: 14,
-  SIDEDEFS: 30,
-  VERTEXES: 4,
-  SECTORS: 26,
-});
+/** Read the header and the full lump directory. Lump names repeat, so this keeps ORDER, which is
+ *  what makes `S_START`/`F_START` markers and per-map lump runs addressable at all. */
+export function parseWad(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const magic = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+  if (magic !== "IWAD" && magic !== "PWAD") throw new Error(`not a WAD: magic ${magic}`);
+  const count = dv.getInt32(4, true);
+  const dirAt = dv.getInt32(8, true);
+  if (count < 0 || dirAt < 0 || dirAt + count * LUMP_ENTRY > bytes.length) {
+    throw new Error(`WAD directory out of range: ${count} lumps at ${dirAt}`);
+  }
+  const lumps = [];
+  const byName = new Map();
+  for (let i = 0; i < count; i += 1) {
+    const at = dirAt + i * LUMP_ENTRY;
+    const pos = dv.getInt32(at, true);
+    const size = dv.getInt32(at + 4, true);
+    let name = "";
+    for (let k = 0; k < 8; k += 1) {
+      const c = bytes[at + 8 + k];
+      if (c === 0) break;
+      name += String.fromCharCode(c);
+    }
+    lumps.push({ name, pos, size, index: i });
+    // FIRST occurrence wins, which is the IWAD's own rule for a name that repeats outside a
+    // marker run -- a later PWAD would override, and nothing here loads one yet.
+    if (!byName.has(name)) byName.set(name, i);
+  }
+  return { magic, count, dirAt, lumps, byName, bytes };
+}
+
+/** A lump's bytes, by index. A zero-size lump is a marker and legitimately empty. */
+export function lumpBytes(wad, index) {
+  const l = wad.lumps[index];
+  if (!l) throw new Error(`no lump at index ${index}`);
+  if (l.pos + l.size > wad.bytes.length) {
+    throw new Error(`lump ${l.name} runs past the file: ${l.pos}+${l.size}`);
+  }
+  return wad.bytes.subarray(l.pos, l.pos + l.size);
+}
+
+export function lumpByName(wad, name) {
+  const i = wad.byName.get(name);
+  return i === undefined ? null : lumpBytes(wad, i);
+}
+
+/** The names between two markers, in directory order. `S_START`..`S_END` and `F_START`..`F_END`
+ *  are how an IWAD says "these lumps are sprites" and "these are flats"; the names alone cannot
+ *  say it, because a flat and a texture patch may share a name. */
+export function namesBetween(wad, startMarker, endMarker) {
+  const a = wad.byName.get(startMarker);
+  const b = wad.byName.get(endMarker);
+  if (a === undefined || b === undefined || b <= a) return [];
+  const out = [];
+  for (let i = a + 1; i < b; i += 1) {
+    const l = wad.lumps[i];
+    if (l.size > 0) out.push(l);
+  }
+  return out;
+}
+
+/* ---- PLAYPAL and COLORMAP -------------------------------------------------------------------- */
+
+export const PAL_COLORS = 256;
+export const LIGHT_LEVELS = 32;
+
+/** The 14 palettes. 0 is the game's; 1-8 are the damage reds, 9-12 the pickup golds, 13 the
+ *  radiation suit green. A frame picks ONE and every pixel is an index into it. */
+export function readPlaypal(wad) {
+  const b = lumpByName(wad, "PLAYPAL");
+  if (!b) throw new Error("no PLAYPAL: this WAD cannot be drawn");
+  const n = Math.floor(b.length / (PAL_COLORS * 3));
+  const pals = [];
+  for (let p = 0; p < n; p += 1) {
+    // RGBA, premultiplied to opaque, so a palette entry can be written straight into a frame
+    // buffer without a per-pixel branch. 0xRRGGBBAA is `src/abi.mjs`'s own order.
+    const out = new Uint32Array(PAL_COLORS);
+    for (let i = 0; i < PAL_COLORS; i += 1) {
+      const at = p * PAL_COLORS * 3 + i * 3;
+      out[i] = ((b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | 0xFF) >>> 0;
+    }
+    pals.push(out);
+  }
+  return pals;
+}
+
+/** The light tables. This is Doom'S LIGHTING, and there is no other: `COLORMAP` is 34 rows of 256
+ *  bytes, each row a remap of every palette index to a darker one. Rows 0..31 are the light ramp,
+ *  32 is the invulnerability inverse, 33 is all-black. The renderer picks a row from the sector's
+ *  light level and the distance, and then every pixel is one array read. Nothing is multiplied,
+ *  which is why it ran on a 486. */
+export function readColormap(wad) {
+  const b = lumpByName(wad, "COLORMAP");
+  if (!b) throw new Error("no COLORMAP: this WAD cannot be lit");
+  const rows = Math.floor(b.length / PAL_COLORS);
+  // One flat array, not an array of arrays: the inner index is hot and a single buffer keeps the
+  // row base as an integer add.
+  return { rows, table: b.subarray(0, rows * PAL_COLORS) };
+}
+
+/* ---- the picture format ---------------------------------------------------------------------- */
 
 /**
- * Every lump that belongs to a map, including the five this renderer does not read.
+ * Decode a Doom `patch` into a column-major byte array plus a per-pixel opacity mask.
  *
- * The ones it ignores still have to be named here, because a map's extent in the directory is
- * found by walking forward to the next marker and a marker is a zero-length lump. `SEGS`,
- * `SSECTORS`, `NODES`, `REJECT` and `BLOCKMAP` are all legitimately empty -- `scripts/mkwad.py`
- * writes them so -- and a walk that treated the first empty lump as the next map's marker stopped
- * before `SECTORS` and reported a map with no sectors. Measured against the generated WAD, where
- * three empty lumps sit between `VERTEXES` and `SECTORS`.
+ * The format is column-major and RUN-length encoded by design, because Doom draws walls one
+ * vertical column at a time and a sprite needs transparent gaps. Each column is a list of posts:
+ *   uint8 topdelta   -- the row this run starts at; 0xFF ends the column
+ *   uint8 length
+ *   uint8 pad        -- the byte everyone forgets; dropping it shifts every pixel by one
+ *   uint8 pixels[length]
+ *   uint8 pad
+ *
+ * Column-major is kept, not transposed, for the same reason the format chose it: the wall drawer
+ * walks one column down the screen, so the source bytes it reads are contiguous.
  */
-const MAP_MEMBER = Object.freeze(new Set([
+export function readPatch(bytes) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const w = dv.getInt16(0, true);
+  const h = dv.getInt16(2, true);
+  const leftOffset = dv.getInt16(4, true);
+  const topOffset = dv.getInt16(6, true);
+  if (w <= 0 || h <= 0 || w > 4096 || h > 4096) {
+    throw new Error(`patch has impossible extent ${w}x${h}`);
+  }
+  const pixels = new Uint8Array(w * h);
+  const opaque = new Uint8Array(w * h);
+  for (let x = 0; x < w; x += 1) {
+    let at = dv.getInt32(8 + x * 4, true);
+    // A tall patch (height > 254) needs the DeePsea convention, where topdelta is RELATIVE to the
+    // previous post once it would otherwise go backwards. Freedoom's sky is 200 tall so this does
+    // not fire here, but a WAD that needs it renders as garbage without it rather than failing.
+    let lastTop = -1;
+    for (let guard = 0; guard < 4096; guard += 1) {
+      if (at < 0 || at >= bytes.length) break;
+      const topdelta = bytes[at];
+      if (topdelta === 0xFF) break;
+      const len = bytes[at + 1];
+      let top = topdelta;
+      if (topdelta <= lastTop) top = lastTop + topdelta;
+      lastTop = top;
+      const src = at + 3;
+      for (let i = 0; i < len; i += 1) {
+        const y = top + i;
+        if (y >= 0 && y < h && src + i < bytes.length) {
+          pixels[x * h + y] = bytes[src + i];
+          opaque[x * h + y] = 1;
+        }
+      }
+      at = src + len + 1;
+    }
+  }
+  return { w, h, leftOffset, topOffset, pixels, opaque };
+}
+
+/* ---- composite wall textures ----------------------------------------------------------------- */
+
+/** `PNAMES` is the patch name table every `TEXTURE1` entry indexes by number. */
+export function readPnames(wad) {
+  const b = lumpByName(wad, "PNAMES");
+  if (!b) throw new Error("no PNAMES: wall textures cannot be composited");
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const n = dv.getInt32(0, true);
+  const names = [];
+  for (let i = 0; i < n; i += 1) {
+    let s = "";
+    for (let k = 0; k < 8; k += 1) {
+      const c = b[4 + i * 8 + k];
+      if (c === 0) break;
+      s += String.fromCharCode(c);
+    }
+    names.push(s.toUpperCase());
+  }
+  return names;
+}
+
+/**
+ * The texture directory from `TEXTURE1` and `TEXTURE2`.
+ *
+ * A wall texture is not a picture in the WAD. It is a RECIPE: a width, a height, and a list of
+ * patches with offsets to paste into it. `STARTAN3` is composed, not stored. The composition is
+ * deferred -- `textureOf` builds one on first use and caches it -- because an IWAD declares
+ * hundreds and a map uses tens.
+ */
+export function readTextureDirectory(wad) {
+  const pnames = readPnames(wad);
+  const defs = new Map();
+  for (const lumpName of ["TEXTURE1", "TEXTURE2"]) {
+    const b = lumpByName(wad, lumpName);
+    if (!b) continue;
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const n = dv.getInt32(0, true);
+    for (let i = 0; i < n; i += 1) {
+      const at = dv.getInt32(4 + i * 4, true);
+      if (at < 0 || at + 22 > b.length) continue;
+      let name = "";
+      for (let k = 0; k < 8; k += 1) {
+        const c = b[at + k];
+        if (c === 0) break;
+        name += String.fromCharCode(c);
+      }
+      name = name.toUpperCase();
+      const w = dv.getInt16(at + 12, true);
+      const h = dv.getInt16(at + 14, true);
+      const patchCount = dv.getInt16(at + 20, true);
+      const patches = [];
+      for (let p = 0; p < patchCount; p += 1) {
+        const pat = at + 22 + p * 10;
+        if (pat + 10 > b.length) break;
+        patches.push({
+          originX: dv.getInt16(pat, true),
+          originY: dv.getInt16(pat + 2, true),
+          patch: dv.getInt16(pat + 4, true),
+        });
+      }
+      if (!defs.has(name)) defs.set(name, { name, w, h, patches });
+    }
+  }
+  return { defs, pnames };
+}
+
+/* ---- flats ----------------------------------------------------------------------------------- */
+
+export const FLAT_SIDE = 64;
+
+/** Floors and ceilings are 64x64 raw palette bytes, ROW-major -- the opposite of a patch, because
+ *  the plane drawer walks horizontally along a scanline while the wall drawer walks down a column.
+ *  The two formats differ because the two loops differ. */
+export function readFlat(bytes) {
+  const out = new Uint8Array(FLAT_SIDE * FLAT_SIDE);
+  out.set(bytes.subarray(0, Math.min(bytes.length, out.length)));
+  return out;
+}
+
+/* ---- the level ------------------------------------------------------------------------------- */
+
+const MAP_LUMPS = Object.freeze(new Set([
   "THINGS", "LINEDEFS", "SIDEDEFS", "VERTEXES", "SEGS", "SSECTORS", "NODES", "SECTORS",
   "REJECT", "REJECTS", "BLOCKMAP", "BEHAVIOR", "SCRIPTS",
 ]));
 
-/** The format's "no sidedef", which is what makes a linedef one-sided. Unsigned: a reader that
- *  sign-extended it would index a sidedef at 65535. */
-const NO_SIDEDEF = 0xFFFF;
-
-/** The two linedef flags this renderer reads. Solidity comes from the flag and from the absence of
- *  a back side, and the two are asked separately -- a map may mark a portal blocking, which stops a
- *  player without stopping the view. */
-const ML_BLOCKING = 0x0001;
-const ML_TWO_SIDED = 0x0004;
-
-/** Thing type 1 is player one's start. A map with none is refused: picking a corner instead would
- *  put the eye inside a wall and render a screen of one colour, which reads as a broken renderer
- *  rather than as a map with no start. */
-const THING_PLAYER_ONE = 1;
-
-/* ---- the WAD, as pure functions over bytes ---------------------------------------------------
-   Nothing below reads a file. The bytes arrive from `run`, so every parser here runs under node in
-   `bench/m37-doom/probe.mjs` against the real file with no kernel at all. */
-
-/** An eight-byte lump name, stopped at the field width and not at a zero. The format gives the
- *  field no terminator, so an eight-character name fills it exactly. */
-function nameAt(bytes, off) {
-  let end = off + 8;
-  for (let i = off; i < off + 8; i += 1) {
-    if (bytes[i] === 0) { end = i; break; }
-  }
-  let s = "";
-  for (let i = off; i < end; i += 1) s += String.fromCharCode(bytes[i]);
-  return s;
-}
-
-/**
- * The lump directory, or a string saying why there is none.
- *
- * A string and not a throw, because every caller here has a reader to tell and `run` prints it:
- * a WAD that is actually a PNG is a thing a person does, not a defect.
- */
-export function parseWad(bytes) {
-  if (!bytes || bytes.length < 12) return "shorter than a WAD header";
-  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const magic = nameAt(bytes, 0).slice(0, 4);
-  if (magic !== "IWAD" && magic !== "PWAD") {
-    return `magic is ${JSON.stringify(magic)} and not IWAD or PWAD`;
-  }
-  const count = dv.getInt32(4, true);
-  const at = dv.getInt32(8, true);
-  if (count < 0 || at < 12) return `a directory of ${count} lumps at offset ${at}`;
-  if (at + count * 16 > bytes.length) {
-    return `a directory of ${count} lumps at ${at} runs past ${bytes.length} bytes`;
-  }
-  const lumps = [];
-  for (let i = 0; i < count; i += 1) {
-    const off = at + i * 16;
-    const pos = dv.getInt32(off, true);
-    const size = dv.getInt32(off + 4, true);
-    if (size < 0 || (size > 0 && (pos < 12 || pos + size > bytes.length))) {
-      return `lump ${i} runs from ${pos} for ${size} bytes, outside the file`;
-    }
-    lumps.push({ name: nameAt(bytes, off + 8), pos, size });
-  }
-  return { magic, lumps };
-}
-
-/**
- * Read one map out of a parsed WAD, or a string saying why not.
- *
- * The map's lumps are the ones that FOLLOW its marker, in the format's own order, and they are
- * taken by position rather than by searching the whole directory for the name. A WAD holding two
- * maps has two lumps called `SECTORS`, so a search by name would mix one map's sectors into
- * another's geometry and render a world that is in neither.
- */
-export function readMap(bytes, wad, mapName) {
-  const start = wad.lumps.findIndex((l) => l.name === mapName);
-  if (start < 0) {
-    const maps = wad.lumps.filter((l) => l.size === 0).map((l) => l.name).join(" ");
-    return `no lump called ${mapName}; markers present: ${maps || "none"}`;
-  }
-  const want = {};
+/** The lumps belonging to one map, by the marker's own name. A map is a marker lump of size zero
+ *  followed by its data lumps, so the run ends at the first lump that is not a map member --
+ *  NOT at the first empty one, because `SEGS` can legitimately be empty. */
+function mapLumpsOf(wad, mapName) {
+  const start = wad.byName.get(mapName);
+  if (start === undefined) throw new Error(`no map named ${mapName}`);
+  const found = new Map();
   for (let i = start + 1; i < wad.lumps.length; i += 1) {
     const l = wad.lumps[i];
-    if (Object.prototype.hasOwnProperty.call(MAP_LUMPS, l.name)) {
-      // The first of each after the marker, so a second map's lumps further down cannot win.
-      if (want[l.name] === undefined) want[l.name] = l;
-    } else if (!MAP_MEMBER.has(l.name)) {
-      // A lump that is not a map member at all ends this map, whatever its size. Testing the size
-      // instead stopped at `SEGS`, which is a map member and is legitimately empty.
-      break;
-    }
+    if (!MAP_LUMPS.has(l.name)) break;
+    if (!found.has(l.name)) found.set(l.name, i);
   }
-  for (const [name, width] of Object.entries(MAP_LUMPS)) {
-    if (!want[name]) return `${mapName} has no ${name} lump`;
-    if (want[name].size % width !== 0) {
-      return `${mapName}'s ${name} is ${want[name].size} bytes, not a multiple of ${width}`;
-    }
+  return found;
+}
+
+const rec = (bytes, width) => Math.floor(bytes.length / width);
+
+export function readLevel(wad, mapName) {
+  const lumps = mapLumpsOf(wad, mapName);
+  const need = (n) => {
+    const i = lumps.get(n);
+    if (i === undefined) throw new Error(`${mapName} has no ${n} lump`);
+    return lumpBytes(wad, i);
+  };
+  const viewOf = (b) => new DataView(b.buffer, b.byteOffset, b.byteLength);
+
+  const vb = need("VERTEXES");
+  const vdv = viewOf(vb);
+  const nVert = rec(vb, 4);
+  const vertX = new Int32Array(nVert);
+  const vertY = new Int32Array(nVert);
+  for (let i = 0; i < nVert; i += 1) {
+    vertX[i] = vdv.getInt16(i * 4, true);
+    vertY[i] = vdv.getInt16(i * 4 + 2, true);
   }
 
-  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const vcount = want.VERTEXES.size / MAP_LUMPS.VERTEXES;
-  const vx = new Int32Array(vcount);
-  const vy = new Int32Array(vcount);
-  for (let i = 0; i < vcount; i += 1) {
-    vx[i] = dv.getInt16(want.VERTEXES.pos + i * 4, true);
-    vy[i] = dv.getInt16(want.VERTEXES.pos + i * 4 + 2, true);
-  }
-
-  const scount = want.SECTORS.size / MAP_LUMPS.SECTORS;
+  const sb = need("SECTORS");
+  const sdv = viewOf(sb);
+  const nSec = rec(sb, 26);
   const sectors = [];
-  for (let i = 0; i < scount; i += 1) {
-    const off = want.SECTORS.pos + i * MAP_LUMPS.SECTORS;
+  for (let i = 0; i < nSec; i += 1) {
+    const at = i * 26;
+    const nameAt = (o) => {
+      let s = "";
+      for (let k = 0; k < 8; k += 1) {
+        const c = sb[at + o + k];
+        if (c === 0) break;
+        s += String.fromCharCode(c);
+      }
+      return s.toUpperCase();
+    };
     sectors.push({
-      floor: dv.getInt16(off, true),
-      ceil: dv.getInt16(off + 2, true),
-      floorTex: nameAt(bytes, off + 4),
-      ceilTex: nameAt(bytes, off + 12),
-      light: dv.getInt16(off + 20, true),
-      lines: [],
+      floor: sdv.getInt16(at, true),
+      ceil: sdv.getInt16(at + 2, true),
+      floorPic: nameAt(4),
+      ceilPic: nameAt(12),
+      light: sdv.getInt16(at + 20, true),
+      special: sdv.getInt16(at + 22, true),
+      tag: sdv.getInt16(at + 24, true),
     });
   }
 
-  const dcount = want.SIDEDEFS.size / MAP_LUMPS.SIDEDEFS;
+  const sdb = need("SIDEDEFS");
+  const sddv = viewOf(sdb);
+  const nSide = rec(sdb, 30);
   const sides = [];
-  for (let i = 0; i < dcount; i += 1) {
-    const off = want.SIDEDEFS.pos + i * MAP_LUMPS.SIDEDEFS;
+  for (let i = 0; i < nSide; i += 1) {
+    const at = i * 30;
+    const nameAt = (o) => {
+      let s = "";
+      for (let k = 0; k < 8; k += 1) {
+        const c = sdb[at + o + k];
+        if (c === 0) break;
+        s += String.fromCharCode(c);
+      }
+      return s.toUpperCase();
+    };
     sides.push({
-      upper: nameAt(bytes, off + 4),
-      lower: nameAt(bytes, off + 12),
-      middle: nameAt(bytes, off + 20),
-      sector: dv.getUint16(off + 28, true),
+      xOff: sddv.getInt16(at, true),
+      yOff: sddv.getInt16(at + 2, true),
+      upper: nameAt(4),
+      lower: nameAt(12),
+      middle: nameAt(20),
+      sector: sddv.getInt16(at + 28, true),
     });
   }
 
-  const lcount = want.LINEDEFS.size / MAP_LUMPS.LINEDEFS;
+  const lb = need("LINEDEFS");
+  const ldv = viewOf(lb);
+  const nLine = rec(lb, 14);
   const lines = [];
-  for (let i = 0; i < lcount; i += 1) {
-    const off = want.LINEDEFS.pos + i * MAP_LUMPS.LINEDEFS;
-    const v1 = dv.getUint16(off, true);
-    const v2 = dv.getUint16(off + 2, true);
-    const flags = dv.getUint16(off + 4, true);
-    const front = dv.getUint16(off + 10, true);
-    const back = dv.getUint16(off + 12, true);
-    if (v1 >= vcount || v2 >= vcount) return `${mapName}: linedef ${i} names a missing vertex`;
-    if (front >= dcount) return `${mapName}: linedef ${i} names a missing front sidedef`;
-    if (back !== NO_SIDEDEF && back >= dcount) {
-      return `${mapName}: linedef ${i} names a missing back sidedef`;
-    }
-    const fsec = sides[front].sector;
-    const bsec = back === NO_SIDEDEF ? -1 : sides[back].sector;
-    if (fsec >= scount || (bsec >= 0 && bsec >= scount)) {
-      return `${mapName}: linedef ${i} names a missing sector`;
-    }
+  for (let i = 0; i < nLine; i += 1) {
+    const at = i * 14;
+    const right = ldv.getInt16(at + 10, true);
+    const left = ldv.getInt16(at + 12, true);
     lines.push({
-      x1: vx[v1], y1: vy[v1], x2: vx[v2], y2: vy[v2],
-      flags, front, back, fsec, bsec,
-      // Solid to the eye when there is nothing on the other side. Asked separately from
-      // `blocking`, which is solid to the player: a map may make a portal impassable.
-      solid: back === NO_SIDEDEF,
-      blocking: (flags & ML_BLOCKING) !== 0 || back === NO_SIDEDEF,
-      twoSided: (flags & ML_TWO_SIDED) !== 0 && back !== NO_SIDEDEF,
+      v1: ldv.getUint16(at, true),
+      v2: ldv.getUint16(at + 2, true),
+      flags: ldv.getUint16(at + 4, true),
+      special: ldv.getInt16(at + 6, true),
+      tag: ldv.getInt16(at + 8, true),
+      // 0xFFFF means "no sidedef". Read as UNSIGNED then compared, because -1 as int16 and 65535
+      // as uint16 are the same bytes and only one of them indexes an array correctly.
+      right: right === -1 ? -1 : (right & 0xFFFF) === 0xFFFF ? -1 : right,
+      left: left === -1 ? -1 : (left & 0xFFFF) === 0xFFFF ? -1 : left,
     });
   }
 
-  // Which lines bound which sector. This is what the ray walk searches instead of a BSP, and it is
-  // the whole reason the cost is per sector rather than per map.
-  for (let i = 0; i < lines.length; i += 1) {
-    sectors[lines[i].fsec].lines.push(i);
-    if (lines[i].bsec >= 0) sectors[lines[i].bsec].lines.push(i);
+  const gb = need("SEGS");
+  const gdv = viewOf(gb);
+  const nSeg = rec(gb, 12);
+  const segs = [];
+  for (let i = 0; i < nSeg; i += 1) {
+    const at = i * 12;
+    segs.push({
+      v1: gdv.getUint16(at, true),
+      v2: gdv.getUint16(at + 2, true),
+      // BAM: 0..65535 over a full turn. Kept as the WAD's integer; the renderer converts once.
+      angle: gdv.getUint16(at + 4, true),
+      line: gdv.getUint16(at + 6, true),
+      // 0 = the line's right side, 1 = its left. This is what makes a seg know which sidedef and
+      // therefore which sector it faces.
+      side: gdv.getUint16(at + 8, true),
+      offset: gdv.getInt16(at + 10, true),
+    });
   }
 
-  const tcount = want.THINGS.size / MAP_LUMPS.THINGS;
+  const ssb = need("SSECTORS");
+  const ssdv = viewOf(ssb);
+  const nSub = rec(ssb, 4);
+  const subs = [];
+  for (let i = 0; i < nSub; i += 1) {
+    subs.push({ count: ssdv.getUint16(i * 4, true), first: ssdv.getUint16(i * 4 + 2, true) });
+  }
+
+  const nb = need("NODES");
+  const ndv = viewOf(nb);
+  const nNode = rec(nb, 28);
+  const nodes = [];
+  for (let i = 0; i < nNode; i += 1) {
+    const at = i * 28;
+    nodes.push({
+      x: ndv.getInt16(at, true),
+      y: ndv.getInt16(at + 2, true),
+      dx: ndv.getInt16(at + 4, true),
+      dy: ndv.getInt16(at + 6, true),
+      // bbox order in the file is top, bottom, left, right -- NOT min/max.
+      bbox: [
+        { top: ndv.getInt16(at + 8, true), bottom: ndv.getInt16(at + 10, true),
+          left: ndv.getInt16(at + 12, true), right: ndv.getInt16(at + 14, true) },
+        { top: ndv.getInt16(at + 16, true), bottom: ndv.getInt16(at + 18, true),
+          left: ndv.getInt16(at + 20, true), right: ndv.getInt16(at + 22, true) },
+      ],
+      child: [ndv.getUint16(at + 24, true), ndv.getUint16(at + 26, true)],
+    });
+  }
+
+  const tb = need("THINGS");
+  const tdv = viewOf(tb);
+  const nThing = rec(tb, 10);
   const things = [];
-  for (let i = 0; i < tcount; i += 1) {
-    const off = want.THINGS.pos + i * MAP_LUMPS.THINGS;
+  for (let i = 0; i < nThing; i += 1) {
+    const at = i * 10;
     things.push({
-      x: dv.getInt16(off, true),
-      y: dv.getInt16(off + 2, true),
-      angle: dv.getInt16(off + 4, true),
-      type: dv.getUint16(off + 6, true),
+      x: tdv.getInt16(at, true),
+      y: tdv.getInt16(at + 2, true),
+      angle: tdv.getInt16(at + 4, true),
+      type: tdv.getUint16(at + 6, true),
+      flags: tdv.getUint16(at + 8, true),
     });
   }
-  const spawn = things.find((t) => t.type === THING_PLAYER_ONE);
-  if (!spawn) return `${mapName} has no thing of type ${THING_PLAYER_ONE}, so it has no start`;
 
-  const map = { name: mapName, lines, sides, sectors, things, spawn };
-  const sector = sectorAt(map, spawn.x, spawn.y);
-  if (sector < 0) return `${mapName}'s start at ${spawn.x},${spawn.y} is in no sector`;
-  map.startSector = sector;
-  return map;
-}
-
-/* ---- geometry -------------------------------------------------------------------------------- */
-
-/**
- * Which sector a point is in, or -1.
- *
- * A crossing count against each sector's own boundary, which is correct for any closed polygon and
- * does not assume the sector is convex. Called once, for the start: the walking player's sector is
- * tracked through the portal it crosses instead, as Doom tracks it, because a crossing count per
- * frame would be the per-map cost this renderer is trying not to pay.
- */
-export function sectorAt(map, x, y) {
-  for (let s = 0; s < map.sectors.length; s += 1) {
-    let crossings = 0;
-    for (const li of map.sectors[s].lines) {
-      const l = map.lines[li];
-      // Only the lines that actually bound THIS sector. A portal is in both lists, and counting it
-      // for the sector it merely adjoins would make the parity wrong on both sides.
-      if (l.fsec !== s && l.bsec !== s) continue;
-      const { y1, y2 } = l;
-      if ((y1 > y) === (y2 > y)) continue;
-      const t = (y - y1) / (y2 - y1);
-      if (l.x1 + t * (l.x2 - l.x1) > x) crossings += 1;
-    }
-    if (crossings % 2 === 1) return s;
-  }
-  return -1;
-}
-
-/**
- * The nearest line of `sec` the ray `o + t*d` meets beyond `minT`, as `{t, line}`, or null.
- *
- * `t` is the perpendicular distance and not a length along the ray, because `d` is built as
- * `dir + plane * c` over a unit `dir` -- see `PLANE`. Returning it directly is what keeps the
- * projection flat.
- */
-export function nearestHit(map, sec, ox, oy, dx, dy, minT) {
-  let bestT = Infinity;
-  let best = -1;
-  for (const li of map.sectors[sec].lines) {
-    const l = map.lines[li];
-    const ex = l.x2 - l.x1;
-    const ey = l.y2 - l.y1;
-    const den = dx * ey - dy * ex;
-    if (den > -EPS && den < EPS) continue; // the ray runs along the wall
-    const ax = l.x1 - ox;
-    const ay = l.y1 - oy;
-    const t = (ax * ey - ay * ex) / den;
-    if (t <= minT || t >= bestT) continue;
-    const u = (ax * dy - ay * dx) / den;
-    if (u < 0 || u > 1) continue; // past an end of the segment
-    bestT = t;
-    best = li;
-  }
-  return best < 0 ? null : { t: bestT, line: best };
-}
-
-/* ---- shading --------------------------------------------------------------------------------- */
-
-/**
- * A colour for a surface, from its texture name, its sector's light and how far away it is.
- *
- * The name is hashed into a hue rather than looked up, because `scripts/mkwad.py` writes no texture
- * lumps and a generated WAD has no pixels to sample. This is stated wherever the renderer is
- * described: the walls are flat-shaded, the variety between them is the name, and a commercial WAD
- * would render in these same flat colours rather than in its own art. Reading the real `TEXTURE1`,
- * `PNAMES` and patch lumps is the next piece of work, and it is not done.
- *
- * The distance term is the part that is not decoration. Without it every wall of a sector is one
- * colour and the geometry reads as a flat cutout, so the falloff is what makes the picture legible
- * as depth. It is `1 / (1 + t / FALLOFF)` rather than Doom's light table, which is a 32-step ramp
- * indexed by distance and sector light together.
- */
-const FALLOFF = 900;
-
-export function shadeOf(name, light, t, tint) {
-  let h = 2166136261;
-  for (let i = 0; i < name.length; i += 1) {
-    h ^= name.charCodeAt(i);
-    h = (h * 16777619) >>> 0;
-  }
-  // Three bytes out of the hash, kept away from the low bits, which vary least between names that
-  // share a prefix -- and every Doom texture name does.
-  const r = (h >>> 8) & 0xFF;
-  const g = (h >>> 16) & 0xFF;
-  const b = (h >>> 24) & 0xFF;
-  // Floors and ceilings are tinted away from the walls so a corner is readable where a wall and a
-  // floor happen to hash close together.
-  const base = 64 + (light > 0 ? Math.min(255, light) : 0) * 0.55;
-  const near = 1 / (1 + Math.max(0, t) / FALLOFF);
-  const k = (base * near) / 255;
-  return [
-    Math.min(255, Math.round(r * k * tint[0])),
-    Math.min(255, Math.round(g * k * tint[1])),
-    Math.min(255, Math.round(b * k * tint[2])),
-  ];
-}
-
-/** The three tints, as data. A wall is itself; a ceiling is cooled and a floor warmed, which is the
- *  cheapest cue that tells a reader which way is up in a flat-shaded room. */
-const TINT_WALL = Object.freeze([1, 1, 1]);
-const TINT_CEIL = Object.freeze([0.72, 0.8, 1.05]);
-const TINT_FLOOR = Object.freeze([1.08, 0.9, 0.7]);
-
-/* ---- the renderer ---------------------------------------------------------------------------- */
-
-/** Where a strip starts and ends, given the frame's shape. One expression, because the column
- *  writer and the strip allocator must agree about it. */
-function stripRowsOf(shape, s) {
-  return { top: s * shape.rows, bottom: s * shape.rows + shape.rows - 1 };
-}
-
-/**
- * Paint rows `y0..y1` of column `sx` in one colour, into whichever strips they fall in.
- *
- * The strips are the reason this is a function. A column crosses them, so a span is written to one
- * or more payloads at an offset that is the row's position WITHIN its strip -- a writer that
- * indexed by the frame row would write past the end of the first payload and leave three black
- * bands, which is the defect the four-strip shape makes easy to introduce.
- */
-function paintSpan(bufs, shape, sx, y0, y1, rgb) {
-  if (y1 < y0) return 0;
-  let drawn = 0;
-  for (let s = 0; s < shape.strips; s += 1) {
-    const { top, bottom } = stripRowsOf(shape, s);
-    const a = y0 > top ? y0 : top;
-    const b = y1 < bottom ? y1 : bottom;
-    if (b < a) continue;
-    const buf = bufs[s];
-    for (let y = a; y <= b; y += 1) {
-      /* The header is skipped once per write and not per pixel: the payload is a whole bitmap
-       * whose header `encodeBitmap` wrote, and the pixel region starts after it. The row index
-       * is `y - top`, which is the row's position WITHIN its strip and not in the frame —
-       * indexing by the frame row leaves three quarters of the picture unwritten, and
-       * `--negative frame-row-offset` is that world. */
-      const at = BITMAP_HEADER + ((y - top) * W + sx) * 4;
-      buf[at] = rgb[0];
-      buf[at + 1] = rgb[1];
-      buf[at + 2] = rgb[2];
-      buf[at + 3] = 255;
-      drawn += 1;
-    }
-  }
-  return drawn;
-}
-
-/**
- * Render one frame of `map` from `cam` into `bufs`, and return what it did.
- *
- * Pure over its arguments: it reads no clock, makes no syscall and allocates nothing per column, so
- * `bench/m37-doom/probe.mjs` measures it under plain node at whatever rate the machine gives.
- *
- * The walk per column is Doom's. A top and a bottom clip bound start at the frame's edges; each
- * segment the ray meets fills the band of floor and ceiling it reveals, narrows the bounds, and
- * either ends the column with a wall or steps through a portal and carries on. Drawing the floor
- * and ceiling for the band rather than for the whole column is what a visplane is, one column wide.
- */
-export function renderFrame(map, cam, bufs, shape) {
-  const eye = map.sectors[cam.sector].floor + EYE;
-  const dirX = Math.cos(cam.ang);
-  const dirY = Math.sin(cam.ang);
-  // The plane is the perpendicular, scaled by the half-field tangent. Built once per frame: it
-  // does not vary by column, and `PLANE` is what the column offset multiplies.
-  const planeX = -dirY * PLANE;
-  const planeY = dirX * PLANE;
-  const mid = H / 2;
-
-  const stats = { columns: 0, segments: 0, portals: 0, pixels: 0, openColumns: 0 };
-
-  for (let sx = 0; sx < W; sx += 1) {
-    // -1 at the left edge to +1 at the right. `W - 1` and not `W`, so the last column is exactly
-    // +1 and the field of view is the one `PLANE` declares rather than one column short of it.
-    const c = (2 * sx) / (W - 1) - 1;
-    const dx = dirX + planeX * c;
-    const dy = dirY + planeY * c;
-
-    let sec = cam.sector;
-    let minT = 0;
-    let clipTop = 0;
-    let clipBot = H - 1;
-    let closed = false;
-    stats.columns += 1;
-
-    for (let step = 0; step < MAX_PORTALS; step += 1) {
-      const hit = nearestHit(map, sec, cam.x, cam.y, dx, dy, minT);
-      if (!hit) break;
-      stats.segments += 1;
-      const l = map.lines[hit.line];
-      const here = map.sectors[sec];
-
-      // Where this sector's ceiling and floor project at the segment's distance. Rounded, because
-      // a span is whole rows and a fractional edge would make one row flicker between two
-      // surfaces as the player walks.
-      const yCeil = Math.round(mid + ((eye - here.ceil) * FOCAL) / hit.t);
-      const yFloor = Math.round(mid + ((eye - here.floor) * FOCAL) / hit.t);
-
-      // The bands this segment reveals, before the bounds close in on the wall.
-      const ceilTo = (yCeil - 1 < clipBot ? yCeil - 1 : clipBot);
-      stats.pixels += paintSpan(bufs, shape, sx, clipTop, ceilTo,
-                                shadeOf(here.ceilTex, here.light, hit.t, TINT_CEIL));
-      const floorFrom = (yFloor + 1 > clipTop ? yFloor + 1 : clipTop);
-      stats.pixels += paintSpan(bufs, shape, sx, floorFrom, clipBot,
-                                shadeOf(here.floorTex, here.light, hit.t, TINT_FLOOR));
-      if (yCeil > clipTop) clipTop = yCeil;
-      if (yFloor < clipBot) clipBot = yFloor;
-      if (clipBot < clipTop) { closed = true; break; }
-
-      if (l.solid) {
-        const side = map.sides[l.front];
-        stats.pixels += paintSpan(bufs, shape, sx, clipTop, clipBot,
-                                  shadeOf(side.middle, here.light, hit.t, TINT_WALL));
-        closed = true;
-        break;
-      }
-
-      // A portal. The far sector's floor and ceiling decide what is wall and what is opening, and
-      // the two steps are drawn separately because either, both or neither may exist.
-      const farIx = l.fsec === sec ? l.bsec : l.fsec;
-      const far = map.sectors[farIx];
-      const side = map.sides[l.fsec === sec ? l.front : l.back];
-      if (far.ceil < here.ceil) {
-        const yFar = Math.round(mid + ((eye - far.ceil) * FOCAL) / hit.t);
-        const ceilBot = yFar - 1 < clipBot ? yFar - 1 : clipBot;
-        stats.pixels += paintSpan(bufs, shape, sx, clipTop, ceilBot,
-                                  shadeOf(side.upper, here.light, hit.t, TINT_WALL));
-        if (yFar > clipTop) clipTop = yFar;
-      }
-      if (far.floor > here.floor) {
-        const yFar = Math.round(mid + ((eye - far.floor) * FOCAL) / hit.t);
-        stats.pixels += paintSpan(bufs, shape, sx, (yFar + 1 > clipTop ? yFar + 1 : clipTop),
-                                  clipBot, shadeOf(side.lower, here.light, hit.t, TINT_WALL));
-        if (yFar < clipBot) clipBot = yFar;
-      }
-      if (clipBot < clipTop) { closed = true; break; }
-      sec = farIx;
-      minT = hit.t + STEP_OFF;
-      stats.portals += 1;
-    }
-
-    if (!closed) {
-      // The ray left the map, or crossed more portals than the bound allows. What is left of the
-      // column is filled with the sector it ended in rather than left black: a black column reads
-      // as a renderer that crashed, and this is a sightline the geometry did not close.
-      const here = map.sectors[sec];
-      const half = Math.round((clipTop + clipBot) / 2);
-      stats.pixels += paintSpan(bufs, shape, sx, clipTop, half,
-                                shadeOf(here.ceilTex, here.light, FALLOFF, TINT_CEIL));
-      stats.pixels += paintSpan(bufs, shape, sx, half + 1, clipBot,
-                                shadeOf(here.floorTex, here.light, FALLOFF, TINT_FLOOR));
-      stats.openColumns += 1;
-    }
-  }
-  return stats;
-}
-
-/* ---- movement -------------------------------------------------------------------------------- */
-
-/** How close to a blocking line the player may come, squared, for the one collision test. */
-function blockedAt(map, x, y) {
-  for (let i = 0; i < map.lines.length; i += 1) {
-    const l = map.lines[i];
-    if (!l.blocking) continue;
-    const ex = l.x2 - l.x1;
-    const ey = l.y2 - l.y1;
-    const len2 = ex * ex + ey * ey;
-    if (len2 < EPS) continue;
-    // The nearest point on the segment, clamped to its ends, which is what makes a corner solid.
-    let u = ((x - l.x1) * ex + (y - l.y1) * ey) / len2;
-    u = u < 0 ? 0 : (u > 1 ? 1 : u);
-    const px = l.x1 + u * ex;
-    const py = l.y1 + u * ey;
-    const ddx = x - px;
-    const ddy = y - py;
-    if (ddx * ddx + ddy * ddy < RADIUS * RADIUS) return true;
-  }
-  return false;
-}
-
-/**
- * Advance the camera by `dt` seconds under `keys`, and return it.
- *
- * The two axes are tried separately when the pair is refused, which is what makes a wall slide
- * rather than stop. Doom does the same thing for the same reason: a player who stops dead on every
- * oblique contact cannot walk down a corridor.
- *
- * The sector is carried rather than searched. After a successful move the walk tests which portal,
- * if any, the step crossed -- a crossing-count per frame over every sector is the per-map cost this
- * renderer exists to avoid, and the answer is the same.
- */
-export function stepCamera(map, cam, keys, dt) {
-  let ang = cam.ang;
-  if (keys.left) ang -= TURN_SPEED * dt;
-  if (keys.right) ang += TURN_SPEED * dt;
-
-  let fwd = 0;
-  let side = 0;
-  if (keys.forward) fwd += 1;
-  if (keys.back) fwd -= 1;
-  if (keys.strafeLeft) side -= 1;
-  if (keys.strafeRight) side += 1;
-
-  const step = MOVE_SPEED * dt;
-  const dx = (Math.cos(ang) * fwd - Math.sin(ang) * side) * step;
-  const dy = (Math.sin(ang) * fwd + Math.cos(ang) * side) * step;
-
-  let x = cam.x;
-  let y = cam.y;
-  if (dx !== 0 || dy !== 0) {
-    if (!blockedAt(map, x + dx, y + dy)) {
-      x += dx;
-      y += dy;
-    } else {
-      if (dx !== 0 && !blockedAt(map, x + dx, y)) x += dx;
-      if (dy !== 0 && !blockedAt(map, x, y + dy)) y += dy;
-    }
+  // Which sector each subsector is in, derived once from its first seg's sidedef. The WAD does
+  // not store it: a subsector knows its segs, a seg knows its line and side, a sidedef knows its
+  // sector. Three hops, so it is resolved here rather than per frame.
+  const subSector = new Int32Array(nSub).fill(-1);
+  for (let i = 0; i < nSub; i += 1) {
+    const s = segs[subs[i].first];
+    if (!s) continue;
+    const ln = lines[s.line];
+    if (!ln) continue;
+    const sd = s.side === 0 ? ln.right : ln.left;
+    if (sd >= 0 && sides[sd]) subSector[i] = sides[sd].sector;
   }
 
-  let sector = cam.sector;
-  if (x !== cam.x || y !== cam.y) {
-    const moved = crossedInto(map, sector, cam.x, cam.y, x, y);
-    if (moved >= 0) sector = moved;
-  }
-  return { x, y, ang, sector };
-}
+  const bmb = lumps.has("BLOCKMAP") ? need("BLOCKMAP") : null;
+  const blockmap = bmb && bmb.length >= 8 ? (() => {
+    const bdv = viewOf(bmb);
+    return {
+      originX: bdv.getInt16(0, true),
+      originY: bdv.getInt16(2, true),
+      cols: bdv.getUint16(4, true),
+      rows: bdv.getUint16(6, true),
+      bytes: bmb,
+    };
+  })() : null;
 
-/** Which sector a step from `(x0,y0)` to `(x1,y1)` ended in, or -1 if it stayed. Only the current
- *  sector's own two-sided lines are tested, so this is O(lines in the sector). */
-export function crossedInto(map, sec, x0, y0, x1, y1) {
-  const mx = x1 - x0;
-  const my = y1 - y0;
-  for (const li of map.sectors[sec].lines) {
-    const l = map.lines[li];
-    if (!l.twoSided) continue;
-    const ex = l.x2 - l.x1;
-    const ey = l.y2 - l.y1;
-    const den = mx * ey - my * ex;
-    if (den > -EPS && den < EPS) continue;
-    const ax = l.x1 - x0;
-    const ay = l.y1 - y0;
-    const t = (ax * ey - ay * ex) / den;
-    const u = (ax * my - ay * mx) / den;
-    if (t < 0 || t > 1 || u < 0 || u > 1) continue;
-    return l.fsec === sec ? l.bsec : l.fsec;
-  }
-  return -1;
-}
+  const spawnThing = things.find((t) => t.type === 1) || null;
 
-/* ---- the keyboard ---------------------------------------------------------------------------- */
-
-/**
- * Fold one window event into `keys`, and say whether it was understood.
- *
- * Arrows arrive as keysyms and letters as bytes, which is the ABI's split and not a choice here:
- * `WEV_KEY` carries a byte length of 0 and a keysym for a key that is not a character. A reader
- * that looked only at one of the two would answer half a keyboard.
- */
-export function applyKey(keys, ev, down) {
-  const sym = keysymOf(ev);
-  if (sym === WKEY_LEFT) { keys.left = down; return true; }
-  if (sym === WKEY_RIGHT) { keys.right = down; return true; }
-  if (sym === WKEY_UP) { keys.forward = down; return true; }
-  if (sym === WKEY_DOWN) { keys.back = down; return true; }
-  const bytes = keyBytesOf(ev);
-  if (bytes.length !== 1) return false;
-  switch (String.fromCharCode(bytes[0]).toLowerCase()) {
-    case "w": keys.forward = down; return true;
-    case "s": keys.back = down; return true;
-    case "a": keys.strafeLeft = down; return true;
-    case "d": keys.strafeRight = down; return true;
-    case ",": keys.left = down; return true;
-    case ".": keys.right = down; return true;
-    case "q": keys.quit = keys.quit || down; return true;
-    default: return false;
-  }
-}
-
-/** A fresh key state. One place, so the loop and the probe start from the same thing. */
-export function freshKeys() {
   return {
-    left: false, right: false, forward: false, back: false,
-    strafeLeft: false, strafeRight: false, quit: false,
+    name: mapName,
+    vertX, vertY, sectors, sides, lines, segs, subs, nodes, things, subSector, blockmap,
+    // The BSP root is the LAST node, always. Doom's builder emits children before parents.
+    root: nNode - 1,
+    spawn: spawnThing,
+    counts: {
+      vertexes: nVert, sectors: nSec, sides: nSide, lines: nLine,
+      segs: nSeg, subs: nSub, nodes: nNode, things: nThing,
+    },
   };
 }
 
-/* ---- the process ----------------------------------------------------------------------------- */
+/* ---- which side of a node's partition a point is on ------------------------------------------ */
 
-/** The strip count this program will accept, or why not. `fbtest`'s test, for its reasons: the
- *  strips must divide the frame, fit `DOBJ_CAP` as long-lived objects, and leave a payload one
- *  object can hold. */
-export function stripsError(strips) {
-  if (strips === null || strips < 1) return "not a positive whole number of strips";
-  if (H % strips !== 0) return `does not divide ${H} rows`;
-  if (strips > DOBJ_CAP) return `more than DOBJ_CAP (${DOBJ_CAP}) long-lived objects`;
-  if (fbShape(W, H, strips).bytes > DOBJ_MAX_BYTES) {
-    return `a strip past DOBJ_MAX_BYTES (${DOBJ_MAX_BYTES})`;
+/**
+ * Doom's `R_PointOnSide`. Returns 0 for the front (right) child and 1 for the back (left).
+ *
+ * Transcribed from the released source rather than re-derived, because the sign convention is not
+ * recoverable by reasoning -- `left = node.dy * dx`, `right = dy * node.dx`, and the FRONT side is
+ * `right < left`. Writing the cross product the natural way and guessing the comparison gets it
+ * backwards, which is what happened here: with the test inverted, 213 of 403 subsector descents
+ * still arrived correctly, because Doom levels are mostly axis-aligned and those partitions take
+ * the two branches above. Only the DIAGONAL partitions were wrong, and the failures came in
+ * symmetric sibling pairs. A level rendered that way is inside out in places and fine elsewhere.
+ */
+export function pointOnSide(node, x, y) {
+  if (node.dx === 0) return x <= node.x ? (node.dy > 0 ? 1 : 0) : (node.dy > 0 ? 0 : 1);
+  if (node.dy === 0) return y <= node.y ? (node.dx < 0 ? 1 : 0) : (node.dx < 0 ? 0 : 1);
+  const left = node.dy * (x - node.x);
+  const right = (y - node.y) * node.dx;
+  return right < left ? 0 : 1;
+}
+
+export const SUBSECTOR_BIT = 0x8000;
+
+/** The subsector containing a point, by descending the tree. This is how Doom knows what sector
+ *  the player is standing in -- no search, one descent, about 16 steps on E1M1. */
+export function subsectorAt(level, x, y) {
+  let n = level.root;
+  if (n < 0) return -1;
+  for (let guard = 0; guard < 256; guard += 1) {
+    if (n & SUBSECTOR_BIT) return n & ~SUBSECTOR_BIT;
+    const node = level.nodes[n];
+    if (!node) return -1;
+    n = node.child[pointOnSide(node, x, y)];
+  }
+  return -1;
+}
+
+export function sectorAt(level, x, y) {
+  const ss = subsectorAt(level, x, y);
+  return ss < 0 ? -1 : level.subSector[ss];
+}
+
+/* ---- §4 the renderer ------------------------------------------------------------------------- */
+
+export const W = 320;
+export const H = 200;
+const HALF_W = W / 2;
+const HALF_H = H / 2;
+/** 90 degrees horizontal at 320 wide: Doom's own `centerx`, and it is used VERTICALLY too.
+ *  `R_InitTextureMapping` derives focallength from centerxfrac, and `yslope` from centerx again,
+ *  so one number serves both axes and the 4:3 stretch of a 320x200 mode supplied the rest. */
+const FOCAL = HALF_W;
+const EYE_HEIGHT = 41;
+const NEAR = 1;
+
+/** Line flags that matter to the renderer. */
+const ML_TWOSIDED = 0x0004;
+const ML_DONTPEGTOP = 0x0008;
+const ML_DONTPEGBOTTOM = 0x0010;
+
+/** A composited wall texture, built on first use. */
+function makeTextureCache(wad, texdir) {
+  const cache = new Map();
+  const patchCache = new Map();
+  const patchByName = (nm) => {
+    let p = patchCache.get(nm);
+    if (p === undefined) {
+      const b = lumpByName(wad, nm);
+      p = b ? readPatch(b) : null;
+      patchCache.set(nm, p);
+    }
+    return p;
+  };
+  return (name) => {
+    let t = cache.get(name);
+    if (t !== undefined) return t;
+    const def = texdir.defs.get(name);
+    if (!def) { cache.set(name, null); return null; }
+    // Column-major, like a patch, because the wall drawer walks a column. Index 0 is a legitimate
+    // palette colour, so a separate mask says what was painted; an unpainted wall column shows
+    // through as the sky, which is what Doom does with a missing patch.
+    const px = new Uint8Array(def.w * def.h);
+    const op = new Uint8Array(def.w * def.h);
+    for (const p of def.patches) {
+      const nm = texdir.pnames[p.patch];
+      const src = nm ? patchByName(nm) : null;
+      if (!src) continue;
+      for (let sx = 0; sx < src.w; sx += 1) {
+        const dx = p.originX + sx;
+        if (dx < 0 || dx >= def.w) continue;
+        for (let sy = 0; sy < src.h; sy += 1) {
+          const dy = p.originY + sy;
+          if (dy < 0 || dy >= def.h) continue;
+          if (!src.opaque[sx * src.h + sy]) continue;
+          px[dx * def.h + dy] = src.pixels[sx * src.h + sy];
+          op[dx * def.h + dy] = 1;
+        }
+      }
+    }
+    t = { name, w: def.w, h: def.h, pixels: px, opaque: op };
+    cache.set(name, t);
+    return t;
+  };
+}
+
+function makeFlatCache(wad) {
+  const byName = new Map();
+  for (const l of namesBetween(wad, "F_START", "F_END")) {
+    if (!byName.has(l.name)) byName.set(l.name, l.index);
+  }
+  const cache = new Map();
+  return (name) => {
+    let f = cache.get(name);
+    if (f !== undefined) return f;
+    const i = byName.get(name);
+    f = i === undefined ? null : readFlat(lumpBytes(wad, i));
+    cache.set(name, f);
+    return f;
+  };
+}
+
+/** Everything a renderer needs that does not change per frame. Built once per level. */
+export function makeRenderer(wad, level) {
+  const texdir = readTextureDirectory(wad);
+  return {
+    wad, level, texdir,
+    pals: readPlaypal(wad),
+    cmap: readColormap(wad),
+    textureOf: makeTextureCache(wad, texdir),
+    flatOf: makeFlatCache(wad),
+    // The 8-bit palette-indexed frame, exactly as Doom's. Colour conversion happens ONCE at the
+    // end rather than per pixel, which is what makes a colormap lookup the whole cost of lighting.
+    frame: new Uint8Array(W * H),
+    // Per-column occlusion. `ceilClip[x]` is the lowest row already covered from the top,
+    // `floorClip[x]` the highest covered from the bottom.
+    ceilClip: new Int16Array(W),
+    floorClip: new Int16Array(W),
+    // The solid-wall ranges, Doom's `cliprange_t` list: x spans the view is finished with.
+    solid: [],
+    planes: [],
+    drawsegs: [],
+    vissprites: [],
+    seenSector: new Set(),
+    spriteDefs: readSpriteDefs(wad),
+    patchOf: makePatchCache(wad),
+    // `P_SetThingPosition` at load: a thing belongs to the sector it stands in, so the BSP walk can
+    // add a sector's things when it reaches one. Descending per thing per FRAME would be 2,920
+    // descents a frame on E1M1.
+    thingsBySector: placeThings(level),
+    /**
+     * Which pixels this frame were written, as a mask beside the frame.
+     *
+     * NOT a sentinel value in the frame itself, which is what this was first: palette index 0 is a
+     * legitimate Doom colour, so counting zeros measures darkness (14,404 against a true 5,239),
+     * and index 255 is no better because `COLORMAP` maps legitimately ONTO it -- ten pixels on E4M3
+     * were correctly drawn plane, read back as holes, and sent a search through the plane code for
+     * a defect that was in the reading. A palette-indexed frame has no spare value, so the only
+     * honest answer is a second array.
+     */
+    coverage: new Uint8Array(W * H),
+    stats: null,
+  };
+}
+
+/** The patch behind a sprite lump, decoded once. */
+function makePatchCache(wad) {
+  const cache = new Map();
+  return (lumpIndex) => {
+    if (cache.has(lumpIndex)) return cache.get(lumpIndex);
+    let p = null;
+    try { p = readPatch(lumpBytes(wad, lumpIndex)); } catch { p = null; }
+    cache.set(lumpIndex, p);
+    return p;
+  };
+}
+
+/** Things grouped by the sector they stand in, markers dropped. One BSP descent each, at load. */
+function placeThings(level) {
+  const by = new Map();
+  for (const th of level.things) {
+    if (THING_MARKERS.has(th.type)) continue;
+    const s = sectorAt(level, th.x, th.y);
+    if (s < 0) continue;
+    let list = by.get(s);
+    if (!list) { list = []; by.set(s, list); }
+    list.push(th);
+  }
+  return by;
+}
+
+/**
+ * `COLORMAP` row for a wall column. This IS Doom's lighting, transcribed from `R_InitLightTables`
+ * and `R_ScaleFromGlobalAngle` rather than invented:
+ *
+ *   startmap = ((LIGHTLEVELS-1-i) * 2) * NUMCOLORMAPS / LIGHTLEVELS   with i = light >> 4
+ *   level    = startmap - (rw_scale >> LIGHTSCALESHIFT) / DISTMAP
+ *
+ * `LIGHTLEVELS` 16, `NUMCOLORMAPS` 32, `DISTMAP` 2, `LIGHTSCALESHIFT` 12, and `rw_scale` is
+ * `FOCAL/z` in 16.16 fixed point -- so the scale index is `(FOCAL/z)*16`, capped at
+ * `MAXLIGHTSCALE-1` = 47.
+ *
+ * The first version of this was guessed from the shape rather than derived, and it was far too
+ * dark: a light-192 wall at 160 units came out at row 12 where Doom puts it at row 4, which drew
+ * the lit half of a room as a black rectangle with hard edges. It looked like a missing texture.
+ */
+function wallLightRow(light, z) {
+  const i = Math.max(0, Math.min(15, light >> 4));
+  const startmap = (15 - i) * 4;
+  const j = Math.min(47, Math.max(0, Math.floor((FOCAL / Math.max(z, 1)) * 16)));
+  let row = startmap - (j >> 1);
+  if (row < 0) row = 0;
+  if (row > 31) row = 31;
+  return row;
+}
+
+/**
+ * And the row for a FLOOR or CEILING, which Doom indexes differently -- `zlight` rather than
+ * `scalelight`, by distance rather than by projection scale:
+ *
+ *   j     = distance >> LIGHTZSHIFT          (LIGHTZSHIFT 20, so z/16 in world units)
+ *   scale = FixedDiv(centerx<<FRACBITS, (j+1)<<LIGHTZSHIFT) >> LIGHTSCALESHIFT   = FOCAL/(j+1)
+ *   level = startmap - scale / DISTMAP
+ *
+ * Two tables and not one, because a wall's brightness follows its on-screen scale while a plane's
+ * follows the distance of the scanline. Using one for both makes a floor and the wall standing on
+ * it disagree about how lit they are, along the join.
+ */
+function planeLightRow(light, z) {
+  const i = Math.max(0, Math.min(15, light >> 4));
+  const startmap = (15 - i) * 4;
+  const j = Math.min(127, Math.max(0, Math.floor(z / 16)));
+  let row = startmap - Math.floor((FOCAL / (j + 1)) / 2);
+  if (row < 0) row = 0;
+  if (row > 31) row = 31;
+  return row;
+}
+
+const SKY_FLAT = "F_SKY1";
+
+/** One frame. Returns the stats the probe reads. The frame is left in `r.frame` as palette
+ *  indices, already lit -- RGBA conversion is a separate pass, once. */
+export function renderFrame(r, view) {
+  const { level } = r;
+  const sinA = Math.sin(view.angle);
+  const cosA = Math.cos(view.angle);
+  const stats = {
+    subsectors: 0, segs: 0, columns: 0, planes: 0, planePixels: 0, wallPixels: 0,
+    // A span written over a span: zero by construction, because `checkPlane` hands back a
+    // plane whose columns in this range are free. Counted rather than asserted because a
+    // clobber is SILENT -- the frame stays plausible and a region of it simply vanishes.
+    planeSpanClobbers: 0,
+    sprites: 0, spritePixels: 0,
+    missingFlats: 0, missingFlatNames: [],
+  };
+  r.stats = stats;
+  r.frame.fill(0);
+  r.coverage.fill(0);
+  r.ceilClip.fill(-1);
+  r.floorClip.fill(H);
+  // Doom's two sentinels, so the merge loop never needs a bounds test.
+  r.solid = [{ first: -0x7FFFFFFF, last: -1 }, { first: W, last: 0x7FFFFFFF }];
+  r.planes = [];
+  r.drawsegs = [];
+  r.vissprites = [];
+  r.seenSector = new Set();
+
+  /** `R_FindPlane`: the first visplane with this key, or a fresh one. First match and not best
+   *  match, which is Doom's own behaviour -- `R_CheckPlane` is what resolves the overlap. */
+  const planeFor = (height, pic, light) => {
+    for (const p of r.planes) {
+      if (p.height === height && p.pic === pic && p.light === light) return p;
+    }
+    const p = {
+      height, pic, light, minX: W, maxX: -1,
+      top: new Int16Array(W).fill(-1), bottom: new Int16Array(W).fill(-1),
+    };
+    r.planes.push(p);
+    return p;
+  };
+
+  /**
+   * `R_CheckPlane`: a visplane holds ONE span per column, so a second seg wanting columns this
+   * plane has already recorded gets a SEPARATE visplane with the same key. Extend when the
+   * intersection is untouched, split when it is not.
+   *
+   * Leaving this out is not a missing optimisation, it is a correctness bug, and it looks like a
+   * missing texture. Without it `p.top[x] = t0` is a plain assignment and the LAST seg to reach a
+   * column wins: E1M1's start room recorded its near ceiling, then a far seg sharing the key
+   * overwrote the same columns with its own span, and the near ceiling vanished -- a 90x38 black
+   * rectangle, 5,239 unwritten pixels, with 21 visplanes all reporting valid spans.
+   *
+   * `minX = W` / `maxX = -1` on a fresh plane is Doom's own sentinel pair: it makes the first
+   * call take the empty-intersection branch with no special case.
+   */
+  const checkPlane = (p, start, stop) => {
+    let intrl, intrh, unionl, unionh;
+    if (start < p.minX) { intrl = p.minX; unionl = start; } else { unionl = p.minX; intrl = start; }
+    if (stop > p.maxX) { intrh = p.maxX; unionh = stop; } else { unionh = p.maxX; intrh = stop; }
+    let x = intrl;
+    for (; x <= intrh; x += 1) if (p.top[x] !== -1) break;
+    if (x > intrh) { p.minX = unionl; p.maxX = unionh; return p; }
+    const q = {
+      height: p.height, pic: p.pic, light: p.light, minX: start, maxX: stop,
+      top: new Int16Array(W).fill(-1), bottom: new Int16Array(W).fill(-1),
+    };
+    r.planes.push(q);
+    return q;
+  };
+
+  // ---- a wall column, textured and lit -------------------------------------------------------
+  const drawColumn = (x, yTop, yBot, tex, texU, texVStart, texVStep, row) => {
+    if (!tex) return;
+    let y0 = Math.max(yTop, 0);
+    let y1 = Math.min(yBot, H - 1);
+    if (y0 > y1) return;
+    const u = ((texU % tex.w) + tex.w) % tex.w;
+    const colBase = u * tex.h;
+    const cmBase = row * PAL_COLORS;
+    let v = texVStart + (y0 - yTop) * texVStep;
+    for (let y = y0; y <= y1; y += 1) {
+      const sv = ((v | 0) % tex.h + tex.h) % tex.h;
+      if (tex.opaque[colBase + sv]) {
+        r.frame[y * W + x] = r.cmap.table[cmBase + tex.pixels[colBase + sv]];
+        r.coverage[y * W + x] = 1;
+        stats.wallPixels += 1;
+      }
+      v += texVStep;
+    }
+  };
+
+  // ---- one seg, projected and drawn ----------------------------------------------------------
+  const addSeg = (segIndex, frontSectorIndex) => {
+    const seg = level.segs[segIndex];
+    if (!seg) return;
+    const line = level.lines[seg.line];
+    if (!line) return;
+    const x1w = level.vertX[seg.v1], y1w = level.vertY[seg.v1];
+    const x2w = level.vertX[seg.v2], y2w = level.vertY[seg.v2];
+
+    // World to view space. Forward is (cos, sin); the player's right is (sin, -cos).
+    let ax = (x1w - view.x) * cosA + (y1w - view.y) * sinA;
+    let ay = (x1w - view.x) * sinA - (y1w - view.y) * cosA;
+    let bx = (x2w - view.x) * cosA + (y2w - view.y) * sinA;
+    let by = (x2w - view.x) * sinA - (y2w - view.y) * cosA;
+
+    // A seg faces the viewer only one way round. Doom relies on the BSP for this; the cross
+    // product is the direct form and costs nothing.
+    if (ay * bx - ax * by >= 0) return;
+
+    // Clip to the near plane, keeping the texture coordinate along the wall.
+    let uA = 0, uB = 1;
+    if (ax < NEAR && bx < NEAR) return;
+    if (ax < NEAR) {
+      const t = (NEAR - ax) / (bx - ax);
+      ax += (bx - ax) * t; ay += (by - ay) * t; uA = t;
+    }
+    if (bx < NEAR) {
+      const t = (NEAR - bx) / (ax - bx);
+      bx += (ax - bx) * t; by += (ay - by) * t; uB = 1 - t;
+    }
+
+    let sx1 = Math.round(HALF_W + (ay / ax) * FOCAL);
+    let sx2 = Math.round(HALF_W + (by / bx) * FOCAL);
+    if (sx1 === sx2) return;
+    if (sx1 > sx2) return;                     // back-facing after projection
+    if (sx2 < 0 || sx1 > W - 1) return;
+
+    const frontSec = level.sectors[frontSectorIndex];
+    if (!frontSec) return;
+    const sideIndex = seg.side === 0 ? line.right : line.left;
+    const side = level.sides[sideIndex];
+    if (!side) return;
+    const backSideIndex = seg.side === 0 ? line.left : line.right;
+    const backSide = backSideIndex >= 0 ? level.sides[backSideIndex] : null;
+    const backSec = backSide ? level.sectors[backSide.sector] : null;
+
+    const twoSided = (line.flags & ML_TWOSIDED) !== 0 && backSec;
+    /**
+     * `R_StoreWallRange`'s sky hack: `if both ceilings are sky, worldtop = worldhigh`. The front
+     * ceiling is treated as sitting at the BACK ceiling's height, so there is no upper-texture
+     * region at all and the sky plane reaches down to the opening.
+     *
+     * Skipping the upper because the FRONT is sky, without moving the ceiling with it, leaves that
+     * region painted by nothing: 10,963 unwritten pixels on E1M3 looking east, every one of them in
+     * a column a sky plane claimed. The two halves are one decision and splitting them is the bug.
+     *
+     * Both and not either: a sky ceiling over a solid back ceiling has real geometry between them,
+     * and that upper texture is drawn.
+     */
+    const skyBoth = twoSided
+      && frontSec.ceilPic === SKY_FLAT && backSec.ceilPic === SKY_FLAT;
+    const effCeil = skyBoth ? backSec.ceil : frontSec.ceil;
+    // A two-sided line whose sectors close off the view is SOLID for occlusion: a shut door
+    // terminates the columns behind it. This is what `R_ClipSolidWallSegment` is told.
+    const closed = twoSided
+      && (backSec.ceil <= frontSec.floor || backSec.floor >= frontSec.ceil);
+    const solidWall = !twoSided || closed;
+
+    const segLen = Math.hypot(x2w - x1w, y2w - y1w);
+    const wallU0 = seg.offset + side.xOff + uA * segLen;
+    const wallU1 = seg.offset + side.xOff + uB * segLen;
+
+    const midTex = r.textureOf(side.middle);
+    const upTex = r.textureOf(side.upper);
+    const lowTex = r.textureOf(side.lower);
+
+    const invA = 1 / ax, invB = 1 / bx;
+    const span = sx2 - sx1;
+
+    const emit = (xa, xb) => {
+      const a = Math.max(xa, 0), b = Math.min(xb, W - 1);
+      if (a > b) return;
+      // Once per span and never per column: `checkPlane` decides whether this seg shares the
+      // visplane or splits it, and that question is about the span, not about one column.
+      const ceilPlane = (frontSec.ceil > view.z || frontSec.ceilPic === SKY_FLAT)
+        ? checkPlane(planeFor(frontSec.ceil, frontSec.ceilPic, frontSec.light), a, b) : null;
+      const floorPlane = frontSec.floor < view.z
+        ? checkPlane(planeFor(frontSec.floor, frontSec.floorPic, frontSec.light), a, b) : null;
+      // A drawseg: the columns this seg occupied, the depth at each end, and the OPENING it left.
+      // Sprites are drawn after every wall, so this is the only record of what is in front of what
+      // -- without it a monster behind a wall is drawn over it, which is what a renderer with no
+      // z-buffer looks like when the clip list is the only occlusion.
+      const ds = {
+        x1: a, x2: b, invA, invB, sx1, span,
+        top: new Int16Array(b - a + 1), bottom: new Int16Array(b - a + 1),
+      };
+      r.drawsegs.push(ds);
+
+      for (let x = a; x <= b; x += 1) {
+        // Perspective-correct interpolation along the wall: 1/z is linear in screen x, and so is
+        // u/z. Interpolating u directly is the classic wrong thing and bends every texture.
+        const t = span === 0 ? 0 : (x - sx1) / span;
+        const invZ = invA + (invB - invA) * t;
+        const z = 1 / invZ;
+        const u = ((wallU0 * invA) + ((wallU1 * invB) - (wallU0 * invA)) * t) * z;
+        const scale = FOCAL / z;
+
+        const cTop = Math.round(HALF_H - (effCeil - view.z) * scale);
+        const cBot = Math.round(HALF_H - (frontSec.floor - view.z) * scale);
+        let yTop = Math.max(cTop, r.ceilClip[x] + 1);
+        let yBot = Math.min(cBot, r.floorClip[x] - 1);
+        const row = wallLightRow(frontSec.light, z);
+
+        // Ceiling and floor spans this column reveals, handed to their planes.
+        if (ceilPlane) {
+          const t0 = r.ceilClip[x] + 1, t1 = Math.min(cTop - 1, r.floorClip[x] - 1);
+          if (t1 >= t0) {
+            if (ceilPlane.top[x] !== -1) stats.planeSpanClobbers += 1;
+            ceilPlane.top[x] = t0; ceilPlane.bottom[x] = t1;
+          }
+        }
+        if (floorPlane) {
+          const b0 = Math.max(cBot, r.ceilClip[x] + 1), b1 = r.floorClip[x] - 1;
+          if (b1 >= b0) {
+            if (floorPlane.top[x] !== -1) stats.planeSpanClobbers += 1;
+            floorPlane.top[x] = b0; floorPlane.bottom[x] = b1;
+          }
+        }
+
+        if (solidWall) {
+          const tex = midTex || lowTex || upTex;
+          const vStep = 1 / scale;
+          // Unpegged lines hang from the top; pegged ones sit on the floor. Getting this wrong
+          // slides every door frame vertically.
+          const pegTop = (line.flags & ML_DONTPEGBOTTOM)
+            ? (frontSec.floor + (tex ? tex.h : 0)) : frontSec.ceil;
+          const vStart = (pegTop - view.z) * scale > 0
+            ? (yTop - (HALF_H - (pegTop - view.z) * scale)) * vStep + side.yOff
+            : (yTop - (HALF_H - (pegTop - view.z) * scale)) * vStep + side.yOff;
+          drawColumn(x, yTop, yBot, tex, Math.floor(u), vStart, vStep, row);
+          r.ceilClip[x] = H;
+          r.floorClip[x] = -1;
+          stats.columns += 1;
+        } else {
+          // A window: an upper step, a lower step, and the gap left open for what is behind.
+          const bTopY = Math.round(HALF_H - (backSec.ceil - view.z) * scale);
+          const bBotY = Math.round(HALF_H - (backSec.floor - view.z) * scale);
+          if (backSec.ceil < effCeil) {
+            const y0 = yTop, y1 = Math.min(bTopY - 1, yBot);
+            const vStep = 1 / scale;
+            const pegTop = (line.flags & ML_DONTPEGTOP) ? frontSec.ceil : backSec.ceil;
+            drawColumn(x, y0, y1, upTex, Math.floor(u),
+              (y0 - (HALF_H - (pegTop - view.z) * scale)) * vStep + side.yOff, vStep, row);
+            if (y1 >= y0) r.ceilClip[x] = Math.max(r.ceilClip[x], y1);
+          } else if (bTopY - 1 >= yTop) {
+            r.ceilClip[x] = Math.max(r.ceilClip[x], bTopY - 1);
+          }
+          if (backSec.floor > frontSec.floor) {
+            const y0 = Math.max(bBotY, yTop), y1 = yBot;
+            const vStep = 1 / scale;
+            const pegTop = (line.flags & ML_DONTPEGBOTTOM) ? frontSec.ceil : backSec.floor;
+            drawColumn(x, y0, y1, lowTex, Math.floor(u),
+              (y0 - (HALF_H - (pegTop - view.z) * scale)) * vStep + side.yOff, vStep, row);
+            if (y1 >= y0) r.floorClip[x] = Math.min(r.floorClip[x], y0);
+          } else if (bBotY <= yBot) {
+            r.floorClip[x] = Math.min(r.floorClip[x], bBotY);
+          }
+          if (midTex) drawColumn(x, Math.max(yTop, bTopY), Math.min(yBot, bBotY - 1), midTex,
+            Math.floor(u), side.yOff, 1 / scale, row);
+          stats.columns += 1;
+        }
+        // After the clips, so it is the opening this seg LEAVES and not the one it found.
+        ds.top[x - a] = r.ceilClip[x];
+        ds.bottom[x - a] = r.floorClip[x];
+      }
+    };
+
+    // ---- Doom's clip list ----------------------------------------------------------------------
+    // The visible parts of [sx1, sx2] are whatever the solid ranges have not already closed.
+    let start = 0;
+    while (r.solid[start].last < sx1 - 1) start += 1;
+    if (sx1 < r.solid[start].first) {
+      if (sx2 < r.solid[start].first - 1) {
+        emit(sx1, sx2);
+        if (solidWall) r.solid.splice(start, 0, { first: sx1, last: sx2 });
+        return;
+      }
+      emit(sx1, r.solid[start].first - 1);
+      if (solidWall) r.solid[start].first = sx1;
+    }
+    if (sx2 <= r.solid[start].last) return;
+    let next = start;
+    while (sx2 >= r.solid[next + 1].first - 1) {
+      emit(r.solid[next].last + 1, r.solid[next + 1].first - 1);
+      next += 1;
+      if (sx2 <= r.solid[next].last) {
+        if (solidWall) {
+          r.solid[start].last = r.solid[next].last;
+          if (next > start) r.solid.splice(start + 1, next - start);
+        }
+        return;
+      }
+    }
+    emit(r.solid[next].last + 1, sx2);
+    if (solidWall) {
+      r.solid[start].last = sx2;
+      if (next > start) r.solid.splice(start + 1, next - start);
+    }
+  };
+
+  // ---- vissprites ----------------------------------------------------------------------------
+  // `R_ProjectSprite`: a thing becomes a billboard with a screen range, a depth and a chosen
+  // rotation. Nothing is drawn here -- a sprite cannot be drawn until every wall is known.
+  const addSprites = (secIndex) => {
+    const list = r.thingsBySector.get(secIndex);
+    if (!list) return;
+    const sec = level.sectors[secIndex];
+    for (const th of list) {
+      const info = THING_SPRITES[th.type];
+      if (!info) continue;
+      const dx = th.x - view.x, dy = th.y - view.y;
+      const tz = dx * cosA + dy * sinA;
+      if (tz < 4) continue;
+      const tx = dx * sinA - dy * cosA;
+      if (Math.abs(tx) > 2 * tz) continue;              // outside a 90-degree field, roughly
+
+      const d = r.spriteDefs.get(info.s);
+      const fr = d && d.frames[info.f.charCodeAt(0) - 65];
+      if (!fr) continue;
+      const rot = fr.rotated
+        ? spriteRotation(th.angle * Math.PI / 180, Math.atan2(dy, dx)) : 0;
+      const lump = fr.lump[rot];
+      if (lump < 0) continue;
+      const patch = r.patchOf(lump);
+      if (!patch) continue;
+
+      const scale = FOCAL / tz;
+      const cx = HALF_W + tx * scale;
+      const x1 = Math.round(cx - patch.leftOffset * scale);
+      const x2 = Math.round(x1 + patch.w * scale) - 1;
+      if (x2 < 0 || x1 > W - 1 || x2 < x1) continue;
+      // A thing stands on its floor unless `MF_SPAWNCEILING` hangs it from the ceiling, and the
+      // patch's `topOffset` is where its own origin sits relative to the art.
+      const base = info.ceiling ? sec.ceil - info.h : sec.floor;
+      const gzt = base + patch.topOffset;
+      const yTop = HALF_H - (gzt - view.z) * scale;
+      r.vissprites.push({
+        x1, x2, z: tz, scale, patch, mirror: fr.mirror[rot], yTop,
+        light: info.mon || info.pickup ? sec.light : sec.light,
+        // A pickup is drawn at full brightness in Doom; everything else takes its sector's light.
+        full: Boolean(info.pickup),
+      });
+    }
+  };
+
+  // ---- the BSP walk --------------------------------------------------------------------------
+  const bboxVisible = (bb) => {
+    // Cheap and conservative: if the view point is inside the box it is visible; otherwise
+    // project the four corners and keep it if any lands in front of the near plane.
+    if (view.x >= bb.left && view.x <= bb.right && view.y >= bb.bottom && view.y <= bb.top) {
+      return true;
+    }
+    let anyFront = false, minX = Infinity, maxX = -Infinity;
+    for (const [cx, cy] of [[bb.left, bb.top], [bb.right, bb.top],
+      [bb.left, bb.bottom], [bb.right, bb.bottom]]) {
+      const z = (cx - view.x) * cosA + (cy - view.y) * sinA;
+      const sxv = (cx - view.x) * sinA - (cy - view.y) * cosA;
+      if (z >= NEAR) {
+        anyFront = true;
+        const px = HALF_W + (sxv / z) * FOCAL;
+        if (px < minX) minX = px;
+        if (px > maxX) maxX = px;
+      } else { minX = -1e9; maxX = 1e9; }
+    }
+    if (!anyFront) return false;
+    if (maxX < 0 || minX > W - 1) return false;
+    // And if every column it could cover is already solid, skip it.
+    const a = Math.max(0, Math.floor(minX)), b = Math.min(W - 1, Math.ceil(maxX));
+    for (const sr of r.solid) if (sr.first <= a && sr.last >= b) return false;
+    return true;
+  };
+
+  const renderSub = (subIndex) => {
+    const sub = level.subs[subIndex];
+    if (!sub) return;
+    stats.subsectors += 1;
+    const secIndex = level.subSector[subIndex];
+    // `R_AddSprites`, once per sector per frame: Doom's `validcount` guard. A sector reached
+    // through several subsectors would otherwise project every thing in it several times.
+    if (!r.seenSector.has(secIndex)) { r.seenSector.add(secIndex); addSprites(secIndex); }
+    for (let k = 0; k < sub.count; k += 1) {
+      stats.segs += 1;
+      addSeg(sub.first + k, secIndex);
+    }
+  };
+
+  const walk = (n, depth) => {
+    if (depth > 128) return;
+    if (n & SUBSECTOR_BIT) { renderSub(n & ~SUBSECTOR_BIT); return; }
+    const node = level.nodes[n];
+    if (!node) return;
+    const side = pointOnSide(node, view.x, view.y);
+    walk(node.child[side], depth + 1);                       // near side first
+    if (bboxVisible(node.bbox[side ^ 1])) walk(node.child[side ^ 1], depth + 1);
+  };
+  walk(level.root, 0);
+
+  // ---- the planes ----------------------------------------------------------------------------
+  // Filled AFTER every wall, because a visplane's extent is only known once the walls that
+  // revealed it have all been seen. This is why Doom has visplanes at all.
+  const rightX = sinA, rightY = -cosA;
+  for (const p of r.planes) {
+    stats.planes += 1;
+    const sky = p.pic === SKY_FLAT;
+    const flat = sky ? null : r.flatOf(p.pic);
+    if (!flat && !sky) {
+      // Counted, not swallowed. A plane whose flat does not resolve leaves its whole span unpainted
+      // and raises nothing, so the only symptom is a hole -- and a hole is what a reader will blame
+      // on the renderer. 10 pixels on E4M3 were a `TLITE6_5` the flat cache could not find.
+      stats.missingFlats += 1;
+      if (stats.missingFlatNames.indexOf(p.pic) < 0) stats.missingFlatNames.push(p.pic);
+      continue;
+    }
+    // `view.z - height`, not the other way round. A plane is in front of the eye when the sign of
+    // its height difference matches the sign of `y - HALF_H`: a floor is below and drawn below the
+    // horizon, a ceiling above and above it. Written the natural way round, z came out NEGATIVE
+    // for both and every plane pixel was skipped by the `z <= 0` guard -- 21 visplanes found with
+    // correct spans and nothing drawn, which looks exactly like a missing flat.
+    const dh = view.z - p.height;
+    const skyTex = sky ? (r.textureOf("SKY1") || r.textureOf("RSKY1")) : null;
+    for (let x = Math.max(0, p.minX); x <= Math.min(W - 1, p.maxX); x += 1) {
+      const y0 = p.top[x], y1 = p.bottom[x];
+      if (y0 < 0 || y1 < y0) continue;
+      const xoff = (x - HALF_W) / FOCAL;
+      for (let y = Math.max(0, y0); y <= Math.min(H - 1, y1); y += 1) {
+        if (sky) {
+          // The sky is not a plane. It is a wall at infinity, indexed by view angle, and it does
+          // NOT get lit -- a dark sky is the tell that it was drawn as a flat.
+          if (skyTex) {
+            const ang = (view.angle + Math.atan2(xoff, 1)) / (Math.PI * 2);
+            const u = Math.floor(ang * skyTex.w * 4) % skyTex.w;
+            const uu = ((u % skyTex.w) + skyTex.w) % skyTex.w;
+            const v = Math.min(skyTex.h - 1, Math.max(0, y));
+            r.frame[y * W + x] = skyTex.pixels[uu * skyTex.h + v];
+            r.coverage[y * W + x] = 1;
+          }
+          stats.planePixels += 1;
+          continue;
+        }
+        const denom = y - HALF_H;
+        if (denom === 0) continue;
+        const z = (dh * FOCAL) / denom;
+        if (z <= 0) continue;
+        const wx = view.x + z * cosA + z * xoff * rightX;
+        const wy = view.y + z * sinA + z * xoff * rightY;
+        const fx = ((Math.floor(wx) % FLAT_SIDE) + FLAT_SIDE) % FLAT_SIDE;
+        const fy = ((Math.floor(wy) % FLAT_SIDE) + FLAT_SIDE) % FLAT_SIDE;
+        const row = planeLightRow(p.light, z);
+        r.frame[y * W + x] = r.cmap.table[row * PAL_COLORS + flat[fy * FLAT_SIDE + fx]];
+        r.coverage[y * W + x] = 1;
+        stats.planePixels += 1;
+      }
+    }
+  }
+  // ---- the sprites ---------------------------------------------------------------------------
+  // Back to front, because a billboard has no depth of its own to test against another billboard.
+  r.vissprites.sort((p, q) => q.z - p.z);
+  for (const vis of r.vissprites) {
+    stats.sprites += 1;
+    const a = Math.max(vis.x1, 0), b = Math.min(vis.x2, W - 1);
+    if (a > b) continue;
+    // The opening this sprite may be drawn in, column by column: start fully open, then let every
+    // drawseg NEARER than the sprite close it. A solid seg recorded top = H and bottom = -1, so it
+    // closes the column completely with no separate case.
+    const clipTop = new Int16Array(b - a + 1).fill(-1);
+    const clipBot = new Int16Array(b - a + 1).fill(H);
+    for (const ds of r.drawsegs) {
+      if (ds.x1 > b || ds.x2 < a) continue;
+      const lo = Math.max(ds.x1, a), hi = Math.min(ds.x2, b);
+      for (let x = lo; x <= hi; x += 1) {
+        const tt = ds.span === 0 ? 0 : (x - ds.sx1) / ds.span;
+        const dz = 1 / (ds.invA + (ds.invB - ds.invA) * tt);
+        if (dz >= vis.z) continue;                       // the wall is further: it cannot occlude
+        const k = x - a;
+        if (ds.top[x - ds.x1] > clipTop[k]) clipTop[k] = ds.top[x - ds.x1];
+        if (ds.bottom[x - ds.x1] < clipBot[k]) clipBot[k] = ds.bottom[x - ds.x1];
+      }
+    }
+    const row = vis.full ? 0 : wallLightRow(vis.light, vis.z);
+    const cmBase = row * PAL_COLORS;
+    const vStep = 1 / vis.scale;
+    const tex = vis.patch;
+    for (let x = a; x <= b; x += 1) {
+      const k = x - a;
+      const y0 = Math.max(Math.ceil(vis.yTop), clipTop[k] + 1, 0);
+      const y1 = Math.min(Math.floor(vis.yTop + tex.h * vis.scale), clipBot[k] - 1, H - 1);
+      if (y0 > y1) continue;
+      let u = Math.floor((x - vis.x1) * vStep);
+      if (vis.mirror) u = tex.w - 1 - u;
+      if (u < 0 || u >= tex.w) continue;
+      const colBase = u * tex.h;
+      let v = (y0 - vis.yTop) * vStep;
+      for (let y = y0; y <= y1; y += 1) {
+        const sv = v | 0;
+        // Masked: a sprite column is mostly transparent, and `opaque` is what says which rows are
+        // art. Index 0 is a real colour, so a zero test here would punch holes in every sprite.
+        if (sv >= 0 && sv < tex.h && tex.opaque[colBase + sv]) {
+          r.frame[y * W + x] = r.cmap.table[cmBase + tex.pixels[colBase + sv]];
+          r.coverage[y * W + x] = 1;
+          stats.spritePixels += 1;
+        }
+        v += vStep;
+      }
+    }
+  }
+
+  return stats;
+}
+
+/** The 8-bit frame to RGBA, once per frame. `pal` is a `readPlaypal` entry. */
+export function frameToRgba(r, pal, out) {
+  const f = r.frame;
+  for (let i = 0; i < W * H; i += 1) {
+    const c = pal[f[i]];
+    const o = i * 4;
+    out[o] = (c >>> 24) & 0xFF;
+    out[o + 1] = (c >>> 16) & 0xFF;
+    out[o + 2] = (c >>> 8) & 0xFF;
+    out[o + 3] = 0xFF;
+  }
+  return out;
+}
+
+/* ---- §5 sprites ------------------------------------------------------------------------------
+ *
+ * A sprite is a billboard, and Doom captures each actor from up to eight angles so a monster shows
+ * its back when it walks away. The lump name carries the whole frame table: `TROOA1` is sprite
+ * `TROO`, frame `A`, rotation 1, and `TROOA2A8` is one lump serving rotation 2 and rotation 8
+ * MIRRORED -- which is why a frame table cannot be built by listing names and must be parsed.
+ */
+
+/** `R_InitSpriteDefs`: the sprite lumps between `S_START` and `S_END`, as a frame table. */
+export function readSpriteDefs(wad) {
+  const defs = new Map();
+  for (const { name, index } of namesBetween(wad, "S_START", "S_END")) {
+    if (name.length !== 6 && name.length !== 8) continue;
+    const sprite = name.slice(0, 4);
+    let d = defs.get(sprite);
+    if (!d) { d = { frames: [] }; defs.set(sprite, d); }
+    const add = (frameChar, rotChar, mirror) => {
+      const f = frameChar.charCodeAt(0) - 65;
+      const rot = rotChar.charCodeAt(0) - 48;
+      if (f < 0 || f > 28 || rot < 0 || rot > 8) return;
+      let fr = d.frames[f];
+      if (!fr) {
+        fr = { rotated: rot !== 0, lump: new Array(8).fill(-1),
+               mirror: new Array(8).fill(false) };
+        d.frames[f] = fr;
+      }
+      if (rot === 0) {
+        fr.rotated = false;
+        for (let i = 0; i < 8; i += 1) { fr.lump[i] = index; fr.mirror[i] = mirror; }
+      }
+      else { fr.rotated = true; fr.lump[rot - 1] = index; fr.mirror[rot - 1] = mirror; }
+    };
+    add(name[4], name[5], false);
+    if (name.length === 8) add(name[6], name[7], true);
+  }
+  return defs;
+}
+
+/**
+ * Which of the eight captures to draw, given where the thing is looking and where it is seen from.
+ * Doom's `R_ProjectSprite`: `(viewangle - thing->angle + (ANG45/2)*9) >> 29`, which is the relative
+ * angle rounded into eight 45-degree buckets with a half-bucket of bias so a bucket straddles the
+ * facing direction rather than starting at it. Written here in turns rather than BAM.
+ */
+export function spriteRotation(thingAngleRad, viewToThingRad) {
+  const rel = viewToThingRad - thingAngleRad + Math.PI / 8 + Math.PI;
+  const turns = rel / (Math.PI * 2);
+  return ((Math.floor(turns * 8) % 8) + 8) % 8;
+}
+
+/**
+ * `mobjinfo`'s doomednum -> sprite, as data. `frame` is the spawn state's frame; `ceiling` hangs
+ * the thing from its sector's ceiling instead of standing it on the floor.
+ *
+ * Every name here is asserted against the WAD's own sprite run by `bench/m37-doom/assets.mjs`,
+ * because a misremembered four-letter name draws NOTHING and raises nothing -- the thing is simply
+ * absent from the level, which looks like a level that has no monsters in it.
+ */
+export const THING_SPRITES = Object.freeze({
+  // Monsters. `radius`/`height` are the collision box the game logic will want.
+  3004: { s: "POSS", f: "A", r: 20, h: 56, hp: 20, mon: true },
+  9:    { s: "SPOS", f: "A", r: 20, h: 56, hp: 30, mon: true },
+  3001: { s: "TROO", f: "A", r: 20, h: 56, hp: 60, mon: true },
+  3002: { s: "SARG", f: "A", r: 30, h: 56, hp: 150, mon: true },
+  58:   { s: "SARG", f: "A", r: 30, h: 56, hp: 150, mon: true, shadow: true },
+  3005: { s: "HEAD", f: "A", r: 31, h: 56, hp: 400, mon: true, float: true },
+  3003: { s: "BOSS", f: "A", r: 24, h: 64, hp: 1000, mon: true },
+  3006: { s: "SKUL", f: "A", r: 16, h: 56, hp: 100, mon: true, float: true },
+  7:    { s: "SPID", f: "A", r: 128, h: 100, hp: 3000, mon: true },
+  16:   { s: "CYBR", f: "A", r: 40, h: 110, hp: 4000, mon: true },
+  // Keys.
+  5:  { s: "BKEY", f: "A", r: 20, h: 16, pickup: true },
+  6:  { s: "YKEY", f: "A", r: 20, h: 16, pickup: true },
+  13: { s: "RKEY", f: "A", r: 20, h: 16, pickup: true },
+  38: { s: "RSKU", f: "A", r: 20, h: 16, pickup: true },
+  39: { s: "YSKU", f: "A", r: 20, h: 16, pickup: true },
+  40: { s: "BSKU", f: "A", r: 20, h: 16, pickup: true },
+  // Weapons and ammunition.
+  2001: { s: "SHOT", f: "A", r: 20, h: 16, pickup: true },
+  2002: { s: "MGUN", f: "A", r: 20, h: 16, pickup: true },
+  2003: { s: "LAUN", f: "A", r: 20, h: 16, pickup: true },
+  2004: { s: "PLAS", f: "A", r: 20, h: 16, pickup: true },
+  2005: { s: "CSAW", f: "A", r: 20, h: 16, pickup: true },
+  2006: { s: "BFUG", f: "A", r: 20, h: 16, pickup: true },
+  2007: { s: "CLIP", f: "A", r: 20, h: 16, pickup: true },
+  2008: { s: "SHEL", f: "A", r: 20, h: 16, pickup: true },
+  2010: { s: "ROCK", f: "A", r: 20, h: 16, pickup: true },
+  2046: { s: "BROK", f: "A", r: 20, h: 16, pickup: true },
+  2047: { s: "CELL", f: "A", r: 20, h: 16, pickup: true },
+  2048: { s: "AMMO", f: "A", r: 20, h: 16, pickup: true },
+  2049: { s: "SBOX", f: "A", r: 20, h: 16, pickup: true },
+  17:   { s: "CELP", f: "A", r: 20, h: 16, pickup: true },
+  8:    { s: "BPAK", f: "A", r: 20, h: 16, pickup: true },
+  // Health, armour and the powerups.
+  2011: { s: "STIM", f: "A", r: 20, h: 16, pickup: true },
+  2012: { s: "MEDI", f: "A", r: 20, h: 16, pickup: true },
+  2013: { s: "SOUL", f: "A", r: 20, h: 16, pickup: true },
+  2014: { s: "BON1", f: "A", r: 20, h: 16, pickup: true },
+  2015: { s: "BON2", f: "A", r: 20, h: 16, pickup: true },
+  2018: { s: "ARM1", f: "A", r: 20, h: 16, pickup: true },
+  2019: { s: "ARM2", f: "A", r: 20, h: 16, pickup: true },
+  2022: { s: "PINV", f: "A", r: 20, h: 16, pickup: true },
+  2023: { s: "PSTR", f: "A", r: 20, h: 16, pickup: true },
+  2024: { s: "PINS", f: "A", r: 20, h: 16, pickup: true },
+  2025: { s: "SUIT", f: "A", r: 20, h: 16, pickup: true },
+  2026: { s: "PMAP", f: "A", r: 20, h: 16, pickup: true },
+  2045: { s: "PVIS", f: "A", r: 20, h: 16, pickup: true },
+  // The barrel, which is the one decoration the game logic can destroy.
+  2035: { s: "BAR1", f: "A", r: 10, h: 42, hp: 20, solid: true },
+  // Lights and columns. `solid` is `MF_SOLID`: it blocks a walk.
+  2028: { s: "COLU", f: "A", r: 16, h: 48, solid: true },
+  30: { s: "COL1", f: "A", r: 16, h: 48, solid: true },
+  31: { s: "COL2", f: "A", r: 16, h: 48, solid: true },
+  32: { s: "COL3", f: "A", r: 16, h: 48, solid: true },
+  33: { s: "COL4", f: "A", r: 16, h: 48, solid: true },
+  36: { s: "COL5", f: "A", r: 16, h: 48, solid: true },
+  37: { s: "COL6", f: "A", r: 16, h: 48, solid: true },
+  34: { s: "CAND", f: "A", r: 20, h: 16 },
+  35: { s: "CBRA", f: "A", r: 16, h: 48, solid: true },
+  41: { s: "CEYE", f: "A", r: 16, h: 48, solid: true },
+  42: { s: "FSKU", f: "A", r: 16, h: 48, solid: true },
+  43: { s: "TRE1", f: "A", r: 16, h: 48, solid: true },
+  44: { s: "TBLU", f: "A", r: 16, h: 48, solid: true },
+  45: { s: "TGRN", f: "A", r: 16, h: 48, solid: true },
+  46: { s: "TRED", f: "A", r: 16, h: 48, solid: true },
+  47: { s: "SMIT", f: "A", r: 16, h: 48, solid: true },
+  48: { s: "ELEC", f: "A", r: 16, h: 48, solid: true },
+  54: { s: "TRE2", f: "A", r: 32, h: 108, solid: true },
+  55: { s: "SMBT", f: "A", r: 16, h: 48, solid: true },
+  56: { s: "SMGT", f: "A", r: 16, h: 48, solid: true },
+  57: { s: "SMRT", f: "A", r: 16, h: 48, solid: true },
+  // Gore hanging from a ceiling. The blocking and non-blocking copies share art.
+  49: { s: "GOR1", f: "A", r: 16, h: 68, solid: true, ceiling: true },
+  50: { s: "GOR2", f: "A", r: 16, h: 84, solid: true, ceiling: true },
+  51: { s: "GOR3", f: "A", r: 16, h: 84, solid: true, ceiling: true },
+  52: { s: "GOR4", f: "A", r: 16, h: 68, solid: true, ceiling: true },
+  53: { s: "GOR5", f: "A", r: 16, h: 52, solid: true, ceiling: true },
+  59: { s: "GOR2", f: "A", r: 16, h: 84, ceiling: true },
+  60: { s: "GOR4", f: "A", r: 16, h: 68, ceiling: true },
+  61: { s: "GOR3", f: "A", r: 16, h: 52, ceiling: true },
+  62: { s: "GOR5", f: "A", r: 16, h: 52, ceiling: true },
+  63: { s: "GOR1", f: "A", r: 16, h: 68, ceiling: true },
+  // Corpses: the last frame of a death sequence, left on the floor.
+  15: { s: "PLAY", f: "N", r: 16, h: 16 },
+  18: { s: "POSS", f: "L", r: 16, h: 16 },
+  19: { s: "SPOS", f: "L", r: 16, h: 16 },
+  20: { s: "TROO", f: "M", r: 16, h: 16 },
+  21: { s: "SARG", f: "N", r: 16, h: 16 },
+  22: { s: "HEAD", f: "L", r: 16, h: 16 },
+  10: { s: "PLAY", f: "W", r: 16, h: 16 },
+  12: { s: "PLAY", f: "W", r: 16, h: 16 },
+  // Impaled and piled remains.
+  24: { s: "POL5", f: "A", r: 16, h: 16 },
+  25: { s: "POL1", f: "A", r: 16, h: 64, solid: true },
+  26: { s: "POL6", f: "A", r: 16, h: 64, solid: true },
+  27: { s: "POL4", f: "A", r: 16, h: 64, solid: true },
+  28: { s: "POL2", f: "A", r: 16, h: 64, solid: true },
+  29: { s: "POL3", f: "A", r: 16, h: 64, solid: true },
+});
+
+/** The doomednums that are not things in the world: starts and teleport destinations. */
+export const THING_MARKERS = Object.freeze(new Set([1, 2, 3, 4, 11, 14]));
+
+/* ---- §6 moving through the world --------------------------------------------------------------
+ *
+ * `P_TryMove`. A move is not a collision test against walls: it is a test against the OPENING a
+ * line leaves. Doom has no vertical geometry, so a two-sided line is passable when the gap between
+ * the lower of the two ceilings and the higher of the two floors is tall enough for the thing and
+ * the step up is no more than 24 -- which is the whole reason a Doom player climbs stairs without
+ * a jump key and cannot climb a 25-unit ledge.
+ *
+ * The lines are found through the BLOCKMAP, a 128x128 grid of line lists, and not through the BSP.
+ * The BSP answers "which sector is this point in"; the blockmap answers "which lines are near it".
+ */
+
+/** Doom's units. A player is 16 wide and 56 tall, and climbs 24. */
+export const MAPBLOCK = 128;
+export const STEP_HEIGHT = 24;
+export const PLAYER_RADIUS = 16;
+export const PLAYER_HEIGHT = 56;
+export const VIEW_HEIGHT = 41;
+const ML_BLOCKING = 0x0001;
+const ML_BLOCKMONSTERS = 0x0002;
+
+/** Which side of a line a point is on. Doom's `P_PointOnLineSide`, the 2D form of `pointOnSide`. */
+export function pointOnLineSide(level, line, x, y) {
+  const x1 = level.vertX[line.v1], y1 = level.vertY[line.v1];
+  const dx = level.vertX[line.v2] - x1, dy = level.vertY[line.v2] - y1;
+  if (dx === 0) return x <= x1 ? (dy > 0 ? 1 : 0) : (dy > 0 ? 0 : 1);
+  if (dy === 0) return y <= y1 ? (dx < 0 ? 1 : 0) : (dx < 0 ? 0 : 1);
+  return (y - y1) * dx < dy * (x - x1) ? 0 : 1;
+}
+
+/**
+ * `P_BoxOnLineSide`: 0, 1, or -1 for a box the line crosses. -1 is the answer that matters -- it is
+ * the only one that makes the line a candidate for a collision.
+ */
+export function boxOnLineSide(level, line, left, right, bottom, top) {
+  const x1 = level.vertX[line.v1], y1 = level.vertY[line.v1];
+  const dx = level.vertX[line.v2] - x1, dy = level.vertY[line.v2] - y1;
+  let p1, p2;
+  if (dy === 0) {                                  // horizontal
+    p1 = top > y1 ? 1 : 0;
+    p2 = bottom > y1 ? 1 : 0;
+    if (dx < 0) { p1 ^= 1; p2 ^= 1; }
+  } else if (dx === 0) {                           // vertical
+    p1 = right < x1 ? 1 : 0;
+    p2 = left < x1 ? 1 : 0;
+    if (dy < 0) { p1 ^= 1; p2 ^= 1; }
+  } else if ((dy / dx) > 0) {                      // the two diagonals take opposite corners
+    p1 = pointOnLineSide(level, line, left, top);
+    p2 = pointOnLineSide(level, line, right, bottom);
+  } else {
+    p1 = pointOnLineSide(level, line, right, top);
+    p2 = pointOnLineSide(level, line, left, bottom);
+  }
+  return p1 === p2 ? p1 : -1;
+}
+
+/** Every line whose blockmap cell the box touches, each visited once. Doom's `validcount`. */
+export function linesNear(level, left, right, bottom, top, seen) {
+  const bm = level.blockmap;
+  const out = [];
+  if (!bm) return out;
+  const dv = new DataView(bm.bytes.buffer, bm.bytes.byteOffset, bm.bytes.byteLength);
+  const xl = Math.floor((left - bm.originX) / MAPBLOCK);
+  const xh = Math.floor((right - bm.originX) / MAPBLOCK);
+  const yl = Math.floor((bottom - bm.originY) / MAPBLOCK);
+  const yh = Math.floor((top - bm.originY) / MAPBLOCK);
+  for (let by = Math.max(0, yl); by <= Math.min(bm.rows - 1, yh); by += 1) {
+    for (let bx = Math.max(0, xl); bx <= Math.min(bm.cols - 1, xh); bx += 1) {
+      // The offset table is in SHORTS from the start of the lump, not in bytes.
+      const off = dv.getUint16((4 + by * bm.cols + bx) * 2, true);
+      let at = off * 2;
+      // Each list opens with a 0 entry that is not a line, and closes with -1.
+      if (at + 2 <= bm.bytes.length && dv.getInt16(at, true) === 0) at += 2;
+      for (; at + 2 <= bm.bytes.length; at += 2) {
+        const n = dv.getInt16(at, true);
+        if (n === -1) break;
+        if (n < 0 || n >= level.lines.length || seen.has(n)) continue;
+        seen.add(n);
+        out.push(n);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * `P_LineOpening`: the gap a two-sided line leaves, as the engine sees it. `lowFloor` is the LOWER
+ * of the two floors and is what a drop-off is measured against -- a monster will not walk off a
+ * ledge, and that is this field and not `bottom`.
+ */
+export function lineOpening(level, line) {
+  const fs = level.sectors[level.sides[line.right].sector];
+  const bs = line.left >= 0 ? level.sectors[level.sides[line.left].sector] : null;
+  if (!bs) return null;
+  return {
+    top: Math.min(fs.ceil, bs.ceil),
+    bottom: Math.max(fs.floor, bs.floor),
+    lowFloor: Math.min(fs.floor, bs.floor),
+  };
+}
+
+/**
+ * `P_CheckPosition`: may a thing of this size stand here, and what are the floor and ceiling it
+ * would stand between? It answers the geometry, never the move -- `tryMove` holds the step rule.
+ */
+export function checkPosition(level, thing, x, y) {
+  const sec = sectorAt(level, x, y);
+  if (sec < 0) return null;
+  const res = {
+    floorZ: level.sectors[sec].floor,
+    ceilZ: level.sectors[sec].ceil,
+    dropoffZ: level.sectors[sec].floor,
+    sector: sec,
+    blockedBy: -1,
+  };
+  const r = thing.radius;
+  const seen = new Set();
+  for (const li of linesNear(level, x - r, x + r, y - r, y + r, seen)) {
+    const line = level.lines[li];
+    /**
+     * `PIT_CheckLine` rejects on the LINE'S own bounding box before it asks which side the thing's
+     * box is on, and the order is not an optimisation.
+     *
+     * `boxOnLineSide` answers about the INFINITE line, not the segment. A wall 20 units away whose
+     * extension happens to cross the player's box answers -1 and becomes a collision -- so without
+     * this test a player is walled in by lines they are nowhere near. Measured on E1M1: 300
+     * reachable cells over 12 of 182 sectors, bounded entirely by one-sided lines the player was
+     * never touching, with the nearest line special more than 200 units outside the region. It
+     * reads exactly like a map that needs a door, which is where the search went.
+     */
+    const lx1 = level.vertX[line.v1], ly1 = level.vertY[line.v1];
+    const lx2 = level.vertX[line.v2], ly2 = level.vertY[line.v2];
+    if (x + r <= Math.min(lx1, lx2) || x - r >= Math.max(lx1, lx2)
+      || y + r <= Math.min(ly1, ly2) || y - r >= Math.max(ly1, ly2)) continue;
+    if (boxOnLineSide(level, line, x - r, x + r, y - r, y + r) !== -1) continue;
+    const open = lineOpening(level, line);
+    if (!open || (line.flags & ML_BLOCKING)
+      || (thing.monster && (line.flags & ML_BLOCKMONSTERS))) {
+      res.blockedBy = li;
+      return res;
+    }
+    if (open.top < res.ceilZ) res.ceilZ = open.top;
+    if (open.bottom > res.floorZ) res.floorZ = open.bottom;
+    if (open.lowFloor < res.dropoffZ) res.dropoffZ = open.lowFloor;
+  }
+  return res;
+}
+
+/**
+ * `P_TryMove`: the four refusals, each separate, because "it did not move" is not a diagnosis.
+ * `why` names which one fired, so a probe can assert that a 25-unit ledge refuses for its HEIGHT
+ * and not because a line happened to be marked impassable.
+ */
+export function tryMove(level, thing, x, y) {
+  const pos = checkPosition(level, thing, x, y);
+  if (!pos) return { ok: false, why: "void" };
+  if (pos.blockedBy >= 0) return { ok: false, why: "line", line: pos.blockedBy };
+  if (pos.ceilZ - pos.floorZ < thing.height) return { ok: false, why: "too-low", pos };
+  if (pos.ceilZ - thing.z < thing.height) return { ok: false, why: "headroom", pos };
+  if (pos.floorZ - thing.z > STEP_HEIGHT) return { ok: false, why: "step", pos };
+  if (!thing.float && !thing.dropoff && pos.floorZ - pos.dropoffZ > STEP_HEIGHT) {
+    return { ok: false, why: "dropoff", pos };
+  }
+  thing.x = x;
+  thing.y = y;
+  thing.z = pos.floorZ;
+  thing.floorZ = pos.floorZ;
+  thing.ceilZ = pos.ceilZ;
+  thing.sector = pos.sector;
+  return { ok: true, pos };
+}
+
+/**
+ * `P_SlideMove`, in the form the original uses for the player: try the whole move, then the two
+ * axes separately. Doom's own slide projects the move onto the wall; trying x then y gives the same
+ * felt result for an axis-aligned level and needs no intersection maths.
+ *
+ * Without it a wall taken at an angle stops a player dead, which is the single most noticeable
+ * difference between a Doom that feels right and one that does not.
+ */
+export function slideMove(level, thing, dx, dy) {
+  if (tryMove(level, thing, thing.x + dx, thing.y + dy).ok) return "full";
+  if (dx !== 0 && tryMove(level, thing, thing.x + dx, thing.y).ok) return "x";
+  if (dy !== 0 && tryMove(level, thing, thing.x, thing.y + dy).ok) return "y";
+  return "none";
+}
+
+/** A player, placed at the map's own start. */
+export function spawnPlayer(level) {
+  const sec = sectorAt(level, level.spawn.x, level.spawn.y);
+  return {
+    x: level.spawn.x,
+    y: level.spawn.y,
+    z: sec >= 0 ? level.sectors[sec].floor : 0,
+    angle: level.spawn.angle * Math.PI / 180,
+    radius: PLAYER_RADIUS,
+    height: PLAYER_HEIGHT,
+    floorZ: sec >= 0 ? level.sectors[sec].floor : 0,
+    ceilZ: sec >= 0 ? level.sectors[sec].ceil : 0,
+    sector: sec,
+    monster: false,
+    float: false,
+    /**
+     * `MF_DROPOFF`, which `MT_PLAYER` carries and a monster does not. The dropoff rule is what
+     * stops a monster walking off a ledge; applying it to the player stops the player too, and the
+     * symptom is not a refused step -- it is a sealed map. Measured on E1M1: 300 reachable cells
+     * across 12 of 182 sectors with no special line at all within 200 units, so there was nothing
+     * open and the door code looked like the thing that was broken.
+     */
+    dropoff: true,
+  };
+}
+
+/* ---- §7 doors, lifts and switches -------------------------------------------------------------
+ *
+ * Doom has no scripting. A level's behaviour is a NUMBER on a linedef, and the engine switches on
+ * it. `P_CrossSpecialLine` and `P_UseSpecialLine` between them are about 140 cases, and the shape
+ * repeats: each is a trigger (walk over it, use it, shoot it), a verb on a sector (raise the floor,
+ * open the ceiling), a target (this line's own back sector, or every sector with this tag), and a
+ * reusability (once, or every time).
+ *
+ * Written here as DATA and not as a switch, because the four fields are the whole of it and a table
+ * makes the next special a row rather than a branch. The engine's own switch is a switch only
+ * because C has no table literal worth using.
+ *
+ * Doom's clock is 35 tics a second, and every speed below is units per tic. The numbers are the
+ * original's: a door moves 2, a lift 4, a floor 1, and a turbo door 8.
+ */
+
+export const TICRATE = 35;
+const VDOORSPEED = 2;
+const VDOORWAIT = 150;
+const PLATSPEED = 4;
+const PLATWAIT = 105;
+const FLOORSPEED = 1;
+
+/** The trigger that fires a special. */
+export const TRIG = Object.freeze({ WALK: "walk", USE: "use", SHOOT: "shoot" });
+
+/**
+ * One row per linedef special this engine honours. `verb` names the thinker, `target` says which
+ * sectors it acts on, `once` is whether the line is spent after firing.
+ *
+ * `self` targets the line's OWN back sector and takes no tag; `tag` targets every sector carrying
+ * the line's tag. Getting that wrong is the classic "the door across the map opened instead"
+ * defect, and the two are not interchangeable: a manual door has no tag at all.
+ */
+/* One constructor per verb, so a row states only what DIFFERS from its verb's defaults. The table
+ * was 69 rows each spelling `verb`, `target`, `once` and `speed` in full, which ran past 100
+ * columns and buried the thing a reader actually compares -- one special against the next.
+ *
+ * `speed` IS a default and not a constant: eighteen `floor` rows run at `FLOORSPEED * 4`, so they
+ * pass it in the trailing object and the spread overrides. Worth stating because the value is an
+ * EXPRESSION, and two attempts at this table silently truncated it to `FLOORSPEED` -- the rows then
+ * differ by a factor of four in how fast a floor moves, which nothing but watching one would show.
+ *
+ * Each helper freezes its row, so the table is frozen all the way down. */
+const door = (kind, trig, target, once, extra = {}) =>
+  Object.freeze({ verb: "door", kind, trig, target, once, speed: VDOORSPEED, ...extra });
+const plat = (kind, trig, target, once, extra = {}) =>
+  Object.freeze({ verb: "plat", kind, trig, target, once, speed: PLATSPEED, ...extra });
+const floor = (kind, trig, target, once, extra = {}) =>
+  Object.freeze({ verb: "floor", kind, trig, target, once, speed: FLOORSPEED, ...extra });
+/* No `kind`: there is one stair thinker and the step height is the variable, so a `kind` parameter
+ * would be a slot every caller fills with the same thing. */
+const stairs = (trig, target, once, extra = {}) =>
+  Object.freeze({ verb: "stairs", trig, target, once, speed: FLOORSPEED, ...extra });
+/* `exitTo` and not `exit`, which is a global in some hosts and shadowing it reads as a bug. */
+const exitTo = (trig, target, once, extra = {}) =>
+  Object.freeze({ verb: "exit", trig, target, once, ...extra });
+
+export const LINE_SPECIALS = Object.freeze({
+  1:    door("openWaitClose", TRIG.USE, "self", false, { monster: true }),
+  26:   door("openWaitClose", TRIG.USE, "self", false, { key: "blue" }),
+  27:   door("openWaitClose", TRIG.USE, "self", false, { key: "yellow" }),
+  28:   door("openWaitClose", TRIG.USE, "self", false, { key: "red" }),
+  31:   door("open", TRIG.USE, "self", true),
+  32:   door("open", TRIG.USE, "self", true, { key: "blue" }),
+  33:   door("open", TRIG.USE, "self", true, { key: "red" }),
+  34:   door("open", TRIG.USE, "self", true, { key: "yellow" }),
+  117:  door("openWaitClose", TRIG.USE, "self", false, { speed: VDOORSPEED * 4 }),
+  118:  door("open", TRIG.USE, "self", true, { speed: VDOORSPEED * 4 }),
+  // Tagged doors, by walking over and by using.
+  2:    door("open", TRIG.WALK, "tag", true),
+  3:    door("close", TRIG.WALK, "tag", true),
+  4:    door("openWaitClose", TRIG.WALK, "tag", true, { monster: true }),
+  16:   door("closeWaitOpen", TRIG.WALK, "tag", true),
+  29:   door("openWaitClose", TRIG.USE, "tag", true),
+  42:   door("close", TRIG.USE, "tag", false),
+  50:   door("close", TRIG.USE, "tag", true),
+  61:   door("open", TRIG.USE, "tag", false),
+  63:   door("openWaitClose", TRIG.USE, "tag", false),
+  75:   door("close", TRIG.WALK, "tag", false),
+  76:   door("closeWaitOpen", TRIG.WALK, "tag", false),
+  86:   door("open", TRIG.WALK, "tag", false),
+  90:   door("openWaitClose", TRIG.WALK, "tag", false),
+  103:  door("open", TRIG.USE, "tag", true),
+  105:  door("openWaitClose", TRIG.WALK, "tag", false, { speed: VDOORSPEED * 4 }),
+  106:  door("open", TRIG.WALK, "tag", false, { speed: VDOORSPEED * 4 }),
+  108:  door("openWaitClose", TRIG.WALK, "tag", true, { speed: VDOORSPEED * 4 }),
+  109:  door("open", TRIG.WALK, "tag", true, { speed: VDOORSPEED * 4 }),
+  111:  door("openWaitClose", TRIG.USE, "tag", true, { speed: VDOORSPEED * 4 }),
+  112:  door("open", TRIG.USE, "tag", true, { speed: VDOORSPEED * 4 }),
+  113:  door("openWaitClose", TRIG.USE, "tag", false, { speed: VDOORSPEED * 4 }),
+  114:  door("open", TRIG.USE, "tag", false, { speed: VDOORSPEED * 4 }),
+  // Lifts: down to the lowest surrounding floor, wait, come back.
+  10:   plat("downWaitUp", TRIG.WALK, "tag", true, { monster: true }),
+  21:   plat("downWaitUp", TRIG.USE, "tag", true),
+  88:   plat("downWaitUp", TRIG.WALK, "tag", false, { monster: true }),
+  62:   plat("downWaitUp", TRIG.USE, "tag", false),
+  120:  plat("downWaitUp", TRIG.WALK, "tag", false, { speed: PLATSPEED * 2 }),
+  121:  plat("downWaitUp", TRIG.WALK, "tag", true, { speed: PLATSPEED * 2 }),
+  122:  plat("downWaitUp", TRIG.USE, "tag", true, { speed: PLATSPEED * 2 }),
+  123:  plat("downWaitUp", TRIG.USE, "tag", false, { speed: PLATSPEED * 2 }),
+  // Floors. `raiseToNextHigher` is the stair-step lift every Doom player knows as "the floor rose".
+  5:    floor("raiseToLowestCeiling", TRIG.WALK, "tag", true),
+  19:   floor("lowerToHighestFloor", TRIG.WALK, "tag", true),
+  22:   floor("raiseToNextHigher", TRIG.WALK, "tag", true),
+  23:   floor("lowerToLowestFloor", TRIG.USE, "tag", true),
+  36:   floor("lowerToHighestFloor", TRIG.WALK, "tag", true, { speed: FLOORSPEED * 4 }),
+  37:   floor("lowerToLowestFloor", TRIG.WALK, "tag", true),
+  38:   floor("lowerToLowestFloor", TRIG.WALK, "tag", true),
+  45:   floor("lowerToHighestFloor", TRIG.USE, "tag", false),
+  58:   floor("raiseBy", TRIG.WALK, "tag", true, { by: 24 }),
+  59:   floor("raiseBy", TRIG.WALK, "tag", true, { by: 24 }),
+  60:   floor("lowerToLowestFloor", TRIG.USE, "tag", false),
+  64:   floor("raiseToLowestCeiling", TRIG.USE, "tag", false),
+  69:   floor("raiseToNextHigher", TRIG.USE, "tag", false),
+  70:   floor("lowerToHighestFloor", TRIG.USE, "tag", false, { speed: FLOORSPEED * 4 }),
+  71:   floor("lowerToHighestFloor", TRIG.USE, "tag", true, { speed: FLOORSPEED * 4 }),
+  82:   floor("lowerToLowestFloor", TRIG.WALK, "tag", false),
+  91:   floor("raiseToLowestCeiling", TRIG.WALK, "tag", false),
+  92:   floor("raiseBy", TRIG.WALK, "tag", false, { by: 24 }),
+  98:   floor("lowerToHighestFloor", TRIG.WALK, "tag", false, { speed: FLOORSPEED * 4 }),
+  101:  floor("raiseToLowestCeiling", TRIG.USE, "tag", true),
+  102:  floor("lowerToHighestFloor", TRIG.USE, "tag", true),
+  119:  floor("raiseToNextHigher", TRIG.WALK, "tag", true),
+  128:  floor("raiseToNextHigher", TRIG.WALK, "tag", false),
+  // Stairs, and the level exit.
+  8:    stairs(TRIG.WALK, "tag", true, { step: 8 }),
+  7:    stairs(TRIG.USE, "tag", true, { step: 8 }),
+  11:   exitTo(TRIG.USE, "none", true),
+  51:   exitTo(TRIG.USE, "none", true, { secret: true }),
+  52:   exitTo(TRIG.WALK, "none", true),
+  124:  exitTo(TRIG.WALK, "none", true, { secret: true }),
+});
+
+/** Which key a locked special wants, by its line special. Read from the same table, once. */
+export function keyFor(special) {
+  const row = LINE_SPECIALS[special];
+  return row && row.key ? row.key : null;
+}
+
+/* ---- what the surrounding sectors say ------------------------------------------------------ */
+
+/** The two-sided lines of a sector, as the sector's own boundary. Built once, at load. */
+export function sectorLines(level) {
+  const by = new Map();
+  for (let i = 0; i < level.lines.length; i += 1) {
+    const L = level.lines[i];
+    for (const sideIndex of [L.right, L.left]) {
+      if (sideIndex < 0) continue;
+      const s = level.sides[sideIndex].sector;
+      let list = by.get(s);
+      if (!list) { list = []; by.set(s, list); }
+      list.push(i);
+    }
+  }
+  return by;
+}
+
+/** The sector on the other side of a line from this one, or -1. */
+function otherSector(level, lineIndex, secIndex) {
+  const L = level.lines[lineIndex];
+  const a = L.right >= 0 ? level.sides[L.right].sector : -1;
+  const b = L.left >= 0 ? level.sides[L.left].sector : -1;
+  if (a === secIndex) return b;
+  if (b === secIndex) return a;
+  return -1;
+}
+
+/**
+ * Doom's four surrounding-height searches. Each answers over the sectors that SHARE A LINE with
+ * this one, which is not the same as the sectors that touch it geometrically -- two sectors meeting
+ * at a vertex share no line and do not count.
+ *
+ * `lowestCeilingSurrounding` is what a door opens to, less 4, which is why a Doom door never quite
+ * reaches the ceiling and leaves the lintel visible.
+ */
+export function lowestCeilingSurrounding(level, secLines, secIndex) {
+  let v = Infinity;
+  for (const li of secLines.get(secIndex) || []) {
+    const o = otherSector(level, li, secIndex);
+    if (o >= 0 && level.sectors[o].ceil < v) v = level.sectors[o].ceil;
+  }
+  return v === Infinity ? level.sectors[secIndex].ceil : v;
+}
+
+export function highestFloorSurrounding(level, secLines, secIndex) {
+  let v = -Infinity;
+  for (const li of secLines.get(secIndex) || []) {
+    const o = otherSector(level, li, secIndex);
+    if (o >= 0 && level.sectors[o].floor > v) v = level.sectors[o].floor;
+  }
+  return v === -Infinity ? level.sectors[secIndex].floor : v;
+}
+
+export function lowestFloorSurrounding(level, secLines, secIndex) {
+  let v = Infinity;
+  for (const li of secLines.get(secIndex) || []) {
+    const o = otherSector(level, li, secIndex);
+    if (o >= 0 && level.sectors[o].floor < v) v = level.sectors[o].floor;
+  }
+  return v === Infinity ? level.sectors[secIndex].floor : v;
+}
+
+/** The next floor strictly above this one among the neighbours, or this one if there is none. */
+export function nextHighestFloor(level, secLines, secIndex) {
+  const here = level.sectors[secIndex].floor;
+  let v = Infinity;
+  for (const li of secLines.get(secIndex) || []) {
+    const o = otherSector(level, li, secIndex);
+    if (o >= 0 && level.sectors[o].floor > here && level.sectors[o].floor < v) {
+      v = level.sectors[o].floor;
+    }
+  }
+  return v === Infinity ? here : v;
+}
+
+/* ---- the thinkers ----------------------------------------------------------------------------
+ *
+ * A moving sector is a thinker: a small record ticked once per tic that edits `sector.ceil` or
+ * `sector.floor` and removes itself when it is done. Doom keeps one per moving sector and refuses a
+ * second, which is what stops a door opened twice from moving at double speed.
+ */
+
+/** The world's mutable half: what a level is DOING, kept beside the level and never inside it. */
+export function makeWorld(level) {
+  return {
+    level,
+    secLines: sectorLines(level),
+    thinkers: [],
+    // One active thinker per sector, by sector index, so a second trigger is refused rather than
+    // stacked. Doom's `P_SectorActive`.
+    active: new Map(),
+    spent: new Set(),                 // once-only lines that have fired
+    tics: 0,
+    keys: new Set(),
+    exitRequested: null,
+    log: [],
+  };
+}
+
+/** Move a height towards a target at a speed, and say whether it arrived. */
+function approach(from, to, speed) {
+  if (from < to) return { v: Math.min(to, from + speed), done: from + speed >= to };
+  if (from > to) return { v: Math.max(to, from - speed), done: from - speed <= to };
+  return { v: to, done: true };
+}
+
+/**
+ * A door. `state` is one of opening / waiting / closing, and `closeWaitOpen` starts on the other
+ * foot. The 4-unit shortfall at the top is Doom's, not a rounding slip.
+ */
+function doorThinker(world, secIndex, row) {
+  const { level } = world;
+  const sec = level.sectors[secIndex];
+  const top = lowestCeilingSurrounding(level, world.secLines, secIndex) - 4;
+  const bottom = sec.floor;
+  const closing = row.kind === "close" || row.kind === "closeWaitOpen";
+  return {
+    verb: "door", sector: secIndex, kind: row.kind, speed: row.speed,
+    state: closing ? "closing" : "opening", wait: 0, top, bottom,
+    tick() {
+      if (this.state === "waiting") {
+        this.wait -= 1;
+        if (this.wait <= 0) this.state = this.kind === "closeWaitOpen" ? "opening" : "closing";
+        return false;
+      }
+      const target = this.state === "opening" ? this.top : this.bottom;
+      const r = approach(sec.ceil, target, this.speed);
+      sec.ceil = r.v;
+      if (!r.done) return false;
+      if (this.kind === "openWaitClose" && this.state === "opening") {
+        this.state = "waiting"; this.wait = VDOORWAIT; return false;
+      }
+      if (this.kind === "closeWaitOpen" && this.state === "closing") {
+        this.state = "waiting"; this.wait = VDOORWAIT; return false;
+      }
+      return true;
+    },
+  };
+}
+
+/** A lift: down to the lowest surrounding floor, wait, back up to where it started. */
+function platThinker(world, secIndex, row) {
+  const { level } = world;
+  const sec = level.sectors[secIndex];
+  const high = sec.floor;
+  const low = Math.min(high, lowestFloorSurrounding(level, world.secLines, secIndex));
+  return {
+    verb: "plat", sector: secIndex, speed: row.speed, state: "down", wait: 0, high, low,
+    tick() {
+      if (this.state === "waiting") {
+        this.wait -= 1;
+        if (this.wait <= 0) this.state = "up";
+        return false;
+      }
+      const r = approach(sec.floor, this.state === "down" ? this.low : this.high, this.speed);
+      sec.floor = r.v;
+      if (!r.done) return false;
+      if (this.state === "down") { this.state = "waiting"; this.wait = PLATWAIT; return false; }
+      return true;
+    },
+  };
+}
+
+/** A floor that goes somewhere once and stays. */
+function floorThinker(world, secIndex, row) {
+  const { level, secLines } = world;
+  const sec = level.sectors[secIndex];
+  let target = sec.floor;
+  switch (row.kind) {
+    case "raiseToLowestCeiling":
+      target = lowestCeilingSurrounding(level, secLines, secIndex); break;
+    case "lowerToHighestFloor": target = highestFloorSurrounding(level, secLines, secIndex); break;
+    case "lowerToLowestFloor": target = lowestFloorSurrounding(level, secLines, secIndex); break;
+    case "raiseToNextHigher": target = nextHighestFloor(level, secLines, secIndex); break;
+    case "raiseBy": target = sec.floor + (row.by || 24); break;
+    default: target = sec.floor; break;
+  }
+  return {
+    verb: "floor", sector: secIndex, speed: row.speed, target,
+    tick() {
+      const r = approach(sec.floor, this.target, this.speed);
+      sec.floor = r.v;
+      return r.done;
+    },
+  };
+}
+
+/** Which sectors a special acts on. `self` is the line's own back sector and takes no tag. */
+function targetsOf(world, lineIndex, row) {
+  const { level } = world;
+  const L = level.lines[lineIndex];
+  if (row.target === "none") return [];
+  if (row.target === "self") {
+    return L.left >= 0 ? [level.sides[L.left].sector] : [];
+  }
+  if (!L.tag) return [];
+  const out = [];
+  for (let i = 0; i < level.sectors.length; i += 1) {
+    if (level.sectors[i].tag === L.tag) out.push(i);
+  }
+  return out;
+}
+
+/**
+ * Fire a line's special. Returns what happened, so a caller can tell a locked door from a line with
+ * no special at all -- three different outcomes a player needs three different responses to.
+ */
+export function fireLine(world, lineIndex, trigger, actor) {
+  const L = world.level.lines[lineIndex];
+  if (!L || !L.special) return { fired: false, why: "no-special" };
+  const row = LINE_SPECIALS[L.special];
+  if (!row) return { fired: false, why: "unimplemented", special: L.special };
+  if (row.trig !== trigger) return { fired: false, why: "wrong-trigger", want: row.trig };
+  if (world.spent.has(lineIndex)) return { fired: false, why: "spent" };
+  if (actor && actor.monster && !row.monster) return { fired: false, why: "monsters-may-not" };
+  if (row.key && !world.keys.has(row.key)) return { fired: false, why: "locked", key: row.key };
+
+  if (row.verb === "exit") {
+    world.exitRequested = row.secret ? "secret" : "normal";
+    world.spent.add(lineIndex);
+    return { fired: true, verb: "exit" };
+  }
+
+  const secs = targetsOf(world, lineIndex, row);
+  if (!secs.length) return { fired: false, why: "no-target" };
+
+  let started = 0;
+  for (const s of secs) {
+    // A door already moving is RE-triggered rather than doubled: Doom reverses a door the player
+    // uses while it is closing. One thinker per sector is the invariant that makes that
+    // expressible.
+    const live = world.active.get(s);
+    if (live) {
+      if (row.verb === "door" && live.verb === "door" && trigger === TRIG.USE) {
+        live.state = live.state === "closing" ? "opening" : "closing";
+        live.wait = 0;
+        started += 1;
+      }
+      continue;
+    }
+    let th = null;
+    if (row.verb === "door") th = doorThinker(world, s, row);
+    else if (row.verb === "plat") th = platThinker(world, s, row);
+    else if (row.verb === "floor") th = floorThinker(world, s, row);
+    else if (row.verb === "stairs") {
+      th = floorThinker(world, s, { ...row, kind: "raiseBy", by: row.step || 8 });
+    }
+    if (!th) continue;
+    world.active.set(s, th);
+    world.thinkers.push(th);
+    started += 1;
+  }
+  if (!started) return { fired: false, why: "already-moving" };
+  if (row.once) world.spent.add(lineIndex);
+  return { fired: true, verb: row.verb, sectors: secs.length, started };
+}
+
+/** One tic. Thinkers that report done are removed, and their sector freed for the next trigger. */
+export function runTic(world) {
+  world.tics += 1;
+  const keep = [];
+  for (const th of world.thinkers) {
+    if (th.tick()) world.active.delete(th.sector);
+    else keep.push(th);
+  }
+  world.thinkers = keep;
+  return world.thinkers.length;
+}
+
+/**
+ * `P_UseLines`: the use key. Doom casts a ray 64 units ahead and takes the FIRST line with a
+ * special -- not the nearest usable one, the first one hit, because a blank wall in front of a
+ * switch is supposed to stop you using the switch through it.
+ */
+export const USE_RANGE = 64;
+
+export function useLines(world, actor) {
+  const { level } = world;
+  const x2 = actor.x + Math.cos(actor.angle) * USE_RANGE;
+  const y2 = actor.y + Math.sin(actor.angle) * USE_RANGE;
+  const pad = USE_RANGE;
+  const seen = new Set();
+  const cand = linesNear(level,
+    Math.min(actor.x, x2) - pad, Math.max(actor.x, x2) + pad,
+    Math.min(actor.y, y2) - pad, Math.max(actor.y, y2) + pad, seen);
+
+  let best = -1, bestT = Infinity;
+  for (const li of cand) {
+    const L = level.lines[li];
+    const ax = level.vertX[L.v1], ay = level.vertY[L.v1];
+    const bx = level.vertX[L.v2], by = level.vertY[L.v2];
+    const rx = x2 - actor.x, ry = y2 - actor.y;
+    const sx = bx - ax, sy = by - ay;
+    const den = rx * sy - ry * sx;
+    if (den === 0) continue;
+    const t = ((ax - actor.x) * sy - (ay - actor.y) * sx) / den;
+    const u = ((ax - actor.x) * ry - (ay - actor.y) * rx) / den;
+    if (t < 0 || t > 1 || u < 0 || u > 1) continue;
+    if (t < bestT) { bestT = t; best = li; }
+  }
+  if (best < 0) return { fired: false, why: "nothing-in-reach" };
+  return { ...fireLine(world, best, TRIG.USE, actor), line: best, distance: bestT * USE_RANGE };
+}
+
+/** Every line a move crossed, for the walk-over triggers. Doom's `P_CrossSpecialLine`. */
+export function crossLines(world, actor, fromX, fromY, toX, toY) {
+  const { level } = world;
+  const pad = 32;
+  const seen = new Set();
+  const cand = linesNear(level, Math.min(fromX, toX) - pad, Math.max(fromX, toX) + pad,
+    Math.min(fromY, toY) - pad, Math.max(fromY, toY) + pad, seen);
+  const fired = [];
+  for (const li of cand) {
+    const L = level.lines[li];
+    if (!L.special) continue;
+    const ax = level.vertX[L.v1], ay = level.vertY[L.v1];
+    const bx = level.vertX[L.v2], by = level.vertY[L.v2];
+    const s1 = Math.sign((toX - fromX) * (ay - fromY) - (toY - fromY) * (ax - fromX));
+    const s2 = Math.sign((toX - fromX) * (by - fromY) - (toY - fromY) * (bx - fromX));
+    const s3 = Math.sign((bx - ax) * (fromY - ay) - (by - ay) * (fromX - ax));
+    const s4 = Math.sign((bx - ax) * (toY - ay) - (by - ay) * (toX - ax));
+    if (!(s1 * s2 < 0 && s3 * s4 < 0)) continue;
+    const r = fireLine(world, li, TRIG.WALK, actor);
+    if (r.fired) fired.push({ line: li, ...r });
+  }
+  return fired;
+}
+
+/* ---- §8 the program -------------------------------------------------------------------------- */
+
+/**
+ * The palette-indexed frame into the four strip payloads, which is the only route to the screen.
+ *
+ * `(y - top)` is the row's position WITHIN its strip and never in the frame. A strip is a payload
+ * with its own origin, so indexing by the frame row drops every write for strips 1 to 3 past the
+ * end of a 50-row buffer: 1 of 4 strips written, measured in both engines. `check.py`'s
+ * `_m37_frame_row_offset` is that world.
+ */
+export function frameToStrips(r, pal, bufs, shape) {
+  const f = r.frame;
+  let written = 0;
+  for (let s = 0; s < shape.strips; s += 1) {
+    const buf = bufs[s];
+    const top = s * shape.rows;
+    const end = Math.min(H, top + shape.rows);
+    for (let y = top; y < end; y += 1) {
+      const src = y * W;
+      const dst = BITMAP_HEADER + (y - top) * W * 4;
+      for (let x = 0; x < W; x += 1) {
+        const c = pal[f[src + x]];
+        const o = dst + x * 4;
+        buf[o] = (c >>> 24) & 0xFF;
+        buf[o + 1] = (c >>> 16) & 0xFF;
+        buf[o + 2] = (c >>> 8) & 0xFF;
+        buf[o + 3] = 0xFF;
+        written += 1;
+      }
+    }
+  }
+  return written;
+}
+
+/**
+ * Doom's own keyboard, as data.
+ *
+ * `code` is deliberately not used: a keysym is a character and `src/abi.mjs`'s table is read off
+ * `event.key` for that reason (constraint 313 binds a CHORD the other way round, on `code`, and the
+ * two rules are opposite on purpose).
+ *
+ * The ABI delivers no key release (constraint 389), so a held direction cannot be read. Every entry
+ * here is therefore a TAP: one press is one tic of movement or one action. The manual page says so,
+ * because a player who expects to hold a key will think the program is broken rather than that the
+ * event stream has no release in it.
+ */
+export const KEYMAP = Object.freeze({
+  forward: ["w", "W"],
+  back: ["s", "S"],
+  strafeLeft: ["a", "A", ","],
+  strafeRight: ["d", "D", "."],
+  turnLeft: ["q", "Q"],
+  turnRight: ["e", "E"],
+  use: [" "],
+  fire: ["f", "F"],
+  run: [],
+  quit: ["x", "X"],
+  map: ["\t"],
+});
+
+/** The keysyms that are not characters, taken from the ABI's own table rather than named here. */
+const ARROWS = Object.freeze({
+  [WKEY_UP]: "forward",
+  [WKEY_DOWN]: "back",
+  [WKEY_LEFT]: "turnLeft",
+  [WKEY_RIGHT]: "turnRight",
+});
+
+/** A window key event to one of `KEYMAP`'s actions, or null. */
+export function actionFor(ev) {
+  const sym = keysymOf(ev);
+  if (sym && ARROWS[sym]) return ARROWS[sym];
+  const bytes = keyBytesOf(ev);
+  if (!bytes || !bytes.length) return null;
+  const ch = String.fromCharCode(bytes[0]);
+  for (const [action, keys] of Object.entries(KEYMAP)) {
+    if (keys.includes(ch)) return action;
   }
   return null;
+}
+
+/** How far one press moves and turns. Doom's `forwardmove[1]`/`sidemove[1]` are per tic. */
+export const MOVE_PER_PRESS = 24;
+export const SIDE_PER_PRESS = 20;
+export const TURN_PER_PRESS = Math.PI / 16;
+
+/** Each movement action as `[forward, strafe]` in the player's own frame. The one place the four
+ *  directions are spelled, so a sign is wrong in one place or in none. */
+export const MOVE_VECTORS = Object.freeze({
+  forward: [1, 0],
+  back: [-1, 0],
+  strafeLeft: [0, 1],
+  strafeRight: [0, -1],
+});
+
+/**
+ * One press, applied. Returns what happened so the account can separate a refused move from a move
+ * that was never asked for -- "the player did not move" is not a diagnosis.
+ */
+export function applyAction(world, player, action) {
+  const lvl = world.level;
+  if (action === "turnLeft") { player.angle += TURN_PER_PRESS; return { turned: 1 }; }
+  if (action === "turnRight") { player.angle -= TURN_PER_PRESS; return { turned: 1 }; }
+  if (action === "use") {
+    const r = useLines(world, player);
+    return { used: 1, fired: r.fired ? 1 : 0, why: r.why || "" };
+  }
+  let dx = 0, dy = 0;
+  /* The four directions as DATA: `[forward, strafe]` in the player's own frame, scaled by the
+   * distance that direction travels. Written as four branches it was four copies of one rotation,
+   * and the sign errors a strafe invites are invisible in prose. */
+  const step = MOVE_VECTORS[action];
+  if (!step) return {};
+  const [fwd, side] = step;
+  const cos = Math.cos(player.angle), sin = Math.sin(player.angle);
+  dx = cos * fwd * MOVE_PER_PRESS + sin * side * SIDE_PER_PRESS;
+  dy = sin * fwd * MOVE_PER_PRESS - cos * side * SIDE_PER_PRESS;
+  const ox = player.x, oy = player.y;
+  const how = slideMove(lvl, player, dx, dy);
+  if (how === "none") return { refused: 1 };
+  // Walking over a trigger fires it. This is the only route a walk-triggered lift or door has.
+  const fired = crossLines(world, player, ox, oy, player.x, player.y);
+  return { moved: 1, slid: how === "full" ? 0 : 1, crossed: fired.length };
 }
 
 const round = (x, p) => Math.round(x * 10 ** p) / 10 ** p;
@@ -740,25 +2261,24 @@ export async function run(env) {
     };
   }
 
-  const wadPath = got.flags.w === undefined ? "/usr/share/webos1.wad" : got.flags.w;
+  const wadPath = got.flags.w === undefined ? WAD_PATH : got.flags.w;
   const mapName = got.flags.m === undefined ? "E1M1" : String(got.flags.m).toUpperCase();
   const interval = got.flags.f === undefined
-    ? INTERVAL_MS_DEFAULT
-    : std.wholeNumber(got.flags.f);
+    ? INTERVAL_MS_DEFAULT : std.wholeNumber(got.flags.f);
   if (interval === null || interval < 0) {
     return { exit: std.complain(env, NAME, got.flags.f, "not a frame interval in ms",
                                 std.EXIT_USAGE) };
   }
   const strips = got.flags.s === undefined ? STRIPS : std.wholeNumber(got.flags.s);
-  const badStrips = stripsError(strips);
-  if (badStrips) return { exit: std.complain(env, NAME, got.flags.s, badStrips, std.EXIT_USAGE) };
+  if (strips === null || strips < 1 || H % strips !== 0) {
+    return { exit: std.complain(env, NAME, got.flags.s,
+                                `wants a positive divisor of ${H}`, std.EXIT_USAGE) };
+  }
   const ceiling = got.flags.c === undefined ? CEILING_MS : std.wholeNumber(got.flags.c);
   if (ceiling === null || ceiling <= 0) {
     return { exit: std.complain(env, NAME, `-c ${got.flags.c}`, "wants a positive number of ms",
                                 std.EXIT_USAGE) };
   }
-  // A frame budget, for a run that must end on its own. Absent means "until the ceiling", which is
-  // what a person playing wants and what a harness measuring a fixed number of frames does not.
   const maxFrames = got.flags.n === undefined ? 0 : std.wholeNumber(got.flags.n);
   if (maxFrames === null || maxFrames < 0) {
     return { exit: std.complain(env, NAME, got.flags.n, "not a frame count", std.EXIT_USAGE) };
@@ -766,12 +2286,20 @@ export async function run(env) {
 
   const account = {
     program: NAME, wad: wadPath, map: mapName, strips, interval, ceilingMs: ceiling,
-    bytes: 0, lumps: 0, lines: 0, sectors: 0, things: 0,
+    bytes: 0, lumps: 0, lines: 0, sectors: 0, things: 0, subsectors: 0, nodes: 0,
     frames: 0, ms: 0, fps: 0, meanMs: 0, p95Ms: 0, maxMs: 0,
     renderMs: 0, callMs: 0, sleepMs: 0, lateFrames: 0,
-    segments: 0, portals: 0, pixels: 0, openColumns: 0,
+    segs: 0, planes: 0, wallPixels: 0, planePixels: 0, spritePixels: 0, sprites: 0,
+    missingFlats: 0, planeSpanClobbers: 0,
+    /* How many subsectors the descent drew, summed over every frame — NOT `subsectors`, which is
+     * how many the map HAS. The two differ by a factor of the frame count and a reader comparing
+     * them would be comparing a total to a size. It is the one figure that says the BSP walk
+     * happened at all: a renderer that drew the player's own subsector and stopped produces a
+     * plausible picture of one room, and every other count here survives that. */
+    subsDrawn: 0,
     startX: 0, startY: 0, startAng: 0, camX: 0, camY: 0, camAng: 0,
-    keys: 0, unknownKeys: 0, resizes: 0, refusals: 0,
+    keys: 0, unknownKeys: 0, moves: 0, slides: 0, refusedMoves: 0, uses: 0, usesFired: 0,
+    crossed: 0, tics: 0, thinkersPeak: 0, resizes: 0, refusals: 0,
     why: "", holdWhy: "",
   };
 
@@ -782,28 +2310,36 @@ export async function run(env) {
   }
   account.bytes = raw.length;
 
-  const wad = parseWad(raw);
-  if (typeof wad === "string") {
-    account.why = wad;
-    return { exit: std.complain(env, NAME, wadPath, wad, 1), ...account };
+  let wad = null, level = null, r = null, world = null, player = null;
+  try {
+    wad = parseWad(raw);
+    account.lumps = wad.count;
+    level = readLevel(wad, mapName);
+    r = makeRenderer(wad, level);
+    world = makeWorld(level);
+    player = spawnPlayer(level);
+  } catch (e) {
+    account.why = String(e && e.message ? e.message : e);
+    return { exit: std.complain(env, NAME, wadPath, account.why, 1), ...account };
   }
-  account.lumps = wad.lumps.length;
-
-  const map = readMap(raw, wad, mapName);
-  if (typeof map === "string") {
-    account.why = map;
-    return { exit: std.complain(env, NAME, wadPath, map, 1), ...account };
+  if (player.sector < 0) {
+    account.why = `${mapName}: the player start is outside every sector`;
+    return { exit: std.complain(env, NAME, mapName, account.why, 1), ...account };
   }
-  account.lines = map.lines.length;
-  account.sectors = map.sectors.length;
-  account.things = map.things.length;
+  account.lines = level.lines.length;
+  account.sectors = level.sectors.length;
+  account.things = level.things.length;
+  account.subsectors = level.subs.length;
+  account.nodes = level.nodes.length;
 
   const shape = fbShape(W, H, strips);
   std.say(env, `${NAME}: ${wadPath} ${account.bytes} B, ${account.lumps} lumps; ${mapName}: `
-    + `${account.lines} linedefs, ${account.sectors} sectors, ${account.things} things\n`);
+    + `${account.lines} linedefs, ${account.sectors} sectors, ${account.things} things, `
+    + `${account.nodes}-node BSP\n`);
   std.say(env, `${NAME}: ${W}x${H} in ${strips} strips of ${W}x${shape.rows}, ${shape.bytes} B `
     + `each, ${shape.syscallsPerFrame} syscalls/frame derived\n`);
-  std.say(env, `${NAME}: arrows or WASD to move, comma and period to turn, q to quit\n`);
+  std.say(env, `${NAME}: arrows turn and walk, WASD moves, comma and period strafe, `
+    + `space opens, x quits\n`);
 
   const made = env.win.create({ title: `${NAME} — ${mapName}`, w: WIN_W, h: WIN_H });
   if (typeof made === "number") {
@@ -816,9 +2352,8 @@ export async function run(env) {
     return { exit: 4, ...account, errno: -surf };
   }
 
-  // The payloads and the display list, both built once. A fresh `encodeBitmap` per strip per frame
-  // would be a quarter of a megabyte of garbage a frame, and the collector's pauses would land
-  // inside the frame times this program reports.
+  // The payloads and the display list, both built once: a fresh `encodeBitmap` per strip per frame
+  // would be a quarter of a megabyte of garbage a frame.
   const bufs = [];
   const fds = [];
   const zero = new Uint8Array(W * shape.rows * 4);
@@ -834,29 +2369,18 @@ export async function run(env) {
   const ops = [];
   for (let s = 0; s < strips; s += 1) ops.push(encodeBlit(fds[s], 0, s * shape.rows));
 
-  let cam = {
-    x: map.spawn.x,
-    y: map.spawn.y,
-    // The format's angle is degrees counter-clockwise from east, and the renderer works in radians.
-    ang: (map.spawn.angle * Math.PI) / 180,
-    sector: map.startSector,
-  };
-  /* The eye as it started and as it ended, both in the account. A reader of one run cares about
-   * neither; a check that fed keys in cares about the difference, and the difference is the only
-   * way to assert that a turn did not also translate. The start is the map's and so is derivable
-   * from the same WAD a page fetched for itself; the end is this run's and is not. */
-  account.startX = cam.x;
-  account.startY = cam.y;
-  account.startAng = round(cam.ang, 6);
-  account.camX = cam.x;
-  account.camY = cam.y;
+  const pal = r.pals[0];
+  account.startX = player.x;
+  account.startY = player.y;
+  account.startAng = round(player.angle, 6);
+  account.camX = player.x;
+  account.camY = player.y;
   account.camAng = account.startAng;
 
-  const keys = freshKeys();
   const frameMs = [];
   const t0 = performance.now();
   let deadline = t0;
-  let last = t0;
+  let quit = false;
 
   for (;;) {
     const now = performance.now();
@@ -865,11 +2389,8 @@ export async function run(env) {
       account.why = `${account.frames} frames drawn`;
       break;
     }
-    if (keys.quit) { account.why = "q"; break; }
+    if (quit) { account.why = "x"; break; }
 
-    // The keyboard first, so a key pressed during the last frame's sleep is acted on by this one.
-    // A poll of 0 would be a syscall per frame that never has anything to say; `POLL_MS` is short
-    // enough to be inside the pace and long enough that the call is not pure overhead.
     const pr = std.unInterrupted(() => env.tty.poll([{ fd: made.fd, events: POLLIN }], POLL_MS));
     if (typeof pr === "number") {
       if (pr !== -EINTR) { account.why = `poll: ${std.errnoName(pr)}`; break; }
@@ -880,10 +2401,7 @@ export async function run(env) {
         const evs = env.win.read(made.fd, 64);
         if (typeof evs === "number") {
           if (evs === -EHOSTGONE) { account.why = "the window was destroyed"; break; }
-          if (evs < 0 && evs !== -EINTR) {
-            account.why = `read: ${std.errnoName(evs)}`;
-            break;
-          }
+          if (evs < 0 && evs !== -EINTR) { account.why = `read: ${std.errnoName(evs)}`; break; }
         } else {
           let closing = false;
           for (const ev of evs) {
@@ -891,42 +2409,59 @@ export async function run(env) {
             if (ev.type === WEV_RESIZE) { account.resizes += 1; continue; }
             if (ev.type !== WEV_KEY) continue;
             account.keys += 1;
-            // Every key is a press: this ABI delivers no release, so a held direction cannot be
-            // read off the event stream. Constraint 389 carries it and the consequence is in the
-            // manual page -- movement is a tap and not a hold.
-            if (!applyKey(keys, ev, true)) account.unknownKeys += 1;
+            const action = actionFor(ev);
+            if (!action) { account.unknownKeys += 1; continue; }
+            if (action === "quit") { quit = true; break; }
+            const did = applyAction(world, player, action);
+            account.moves += did.moved || 0;
+            account.slides += did.slid || 0;
+            account.refusedMoves += did.refused || 0;
+            account.uses += did.used || 0;
+            account.usesFired += did.fired || 0;
+            account.crossed += did.crossed || 0;
           }
           if (closing) { account.why = "the window was closed"; break; }
         }
       }
     }
 
-    const a = performance.now();
-    const dt = Math.min(0.25, (a - last) / 1000);
-    last = a;
-    cam = stepCamera(map, cam, keys, dt);
-    // Released on the frame that acted on them, because there is no release event to do it. This
-    // is the whole of the tap-not-hold behaviour, in one place.
-    keys.left = false;
-    keys.right = false;
-    keys.forward = false;
-    keys.back = false;
-    keys.strafeLeft = false;
-    keys.strafeRight = false;
+    // One tic of the world per frame: the pace IS Doom's tic, which is what `INTERVAL_MS_DEFAULT`
+    // being 28 ms means. A door that took 62 tics to open takes 62 frames.
+    const live = runTic(world);
+    account.tics += 1;
+    if (live > account.thinkersPeak) account.thinkersPeak = live;
+    // A sector that moved under the player's feet changes the floor they stand on, and nothing
+    // else re-reads it: `tryMove` only runs when a key arrives.
+    const stand = checkPosition(level, player, player.x, player.y);
+    if (stand && stand.blockedBy < 0) {
+      player.floorZ = stand.floorZ;
+      player.ceilZ = stand.ceilZ;
+      player.z = stand.floorZ;
+      player.sector = stand.sector;
+    }
 
-    const stats = renderFrame(map, cam, bufs, shape);
-    account.segments += stats.segments;
-    account.portals += stats.portals;
-    account.pixels += stats.pixels;
-    account.openColumns += stats.openColumns;
+    const a = performance.now();
+    const st = renderFrame(r, {
+      x: player.x, y: player.y, z: player.z + VIEW_HEIGHT, angle: player.angle,
+    });
+    account.segs += st.segs;
+    account.subsDrawn += st.subsectors;
+    account.planes += st.planes;
+    account.wallPixels += st.wallPixels;
+    account.planePixels += st.planePixels;
+    account.spritePixels += st.spritePixels;
+    account.sprites += st.sprites;
+    account.missingFlats += st.missingFlats;
+    account.planeSpanClobbers += st.planeSpanClobbers;
+    frameToStrips(r, pal, bufs, shape);
     const b = performance.now();
 
     let refused = false;
     for (let s = 0; s < strips; s += 1) {
-      const r = env.data.set(fds[s], DOBJ_BITMAP, bufs[s]);
-      if (r < 0) {
+      const res = env.data.set(fds[s], DOBJ_BITMAP, bufs[s]);
+      if (res < 0) {
         account.refusals += 1;
-        account.why = `dataobj_set: ${std.errnoName(r)}`;
+        account.why = `dataobj_set: ${std.errnoName(res)}`;
         refused = true;
         break;
       }
@@ -946,15 +2481,11 @@ export async function run(env) {
     account.frames += 1;
 
     if (interval <= 0) continue;
-    // The pace is a deadline and not a delta, `fbtest`'s reason: sleeping `interval - elapsed` lets
-    // every millisecond the sleep overshot accumulate, and the run then reports a rate below the
-    // one it was asked for with the shortfall belonging to the clock rather than the channel.
+    // A deadline and not a delta: sleeping `interval - elapsed` lets every millisecond the sleep
+    // overshot accumulate, and the run then reports a rate below the one it was asked for.
     deadline += interval;
     const remain = deadline - performance.now();
-    if (remain < 1) {
-      account.lateFrames += 1;
-      continue;
-    }
+    if (remain < 1) { account.lateFrames += 1; continue; }
     const slept = performance.now();
     const sr = await env.proc.nanosleep(Math.floor(remain) * 1000000);
     account.sleepMs += performance.now() - slept;
@@ -964,10 +2495,9 @@ export async function run(env) {
     }
   }
 
-  account.camX = round(cam.x, 4);
-  account.camY = round(cam.y, 4);
-  account.camAng = round(cam.ang, 6);
-
+  account.camX = round(player.x, 4);
+  account.camY = round(player.y, 4);
+  account.camAng = round(player.angle, 6);
   account.ms = round(performance.now() - t0, 3);
   const sorted = frameMs.slice().sort((p, q) => p - q);
   account.fps = account.ms > 0 ? round((account.frames * 1000) / account.ms, 2) : 0;
@@ -983,13 +2513,17 @@ export async function run(env) {
     + `${interval > 0 ? ` (paced at ${interval} ms, ${account.lateFrames} late)` : " (pacing off)"}`
     + `, then ${account.why}\n`);
   std.say(env, `${NAME}: frame mean ${account.meanMs} ms, p95 ${account.p95Ms} ms, `
-    + `max ${account.maxMs} ms\n`);
-  std.say(env, `${NAME}: of that, render ${account.renderMs} ms and calls ${account.callMs} ms, `
-    + `over ${account.frames} frames\n`);
-  std.say(env, `${NAME}: ${account.segments} segments and ${account.portals} portal crossings for `
-    + `${account.pixels} pixels; ${account.openColumns} columns left the map\n`);
-  std.say(env, `${NAME}: ${account.keys} keys, ${account.unknownKeys} not understood, `
-    + `${account.refusals} refusals\n`);
+    + `max ${account.maxMs} ms; render ${account.renderMs} ms, calls ${account.callMs} ms\n`);
+  std.say(env, `${NAME}: ${account.segs} segs and ${account.planes} visplanes for `
+    + `${account.wallPixels} wall, ${account.planePixels} plane and ${account.spritePixels} `
+    + `sprite pixels over ${account.sprites} sprites\n`);
+  std.say(env, `${NAME}: ${account.keys} keys, ${account.unknownKeys} not understood; `
+    + `${account.moves} moves (${account.slides} slid, ${account.refusedMoves} refused), `
+    + `${account.uses} uses (${account.usesFired} fired), ${account.crossed} triggers crossed\n`);
+  if (account.missingFlats || account.planeSpanClobbers) {
+    std.say(env, `${NAME}: ${account.missingFlats} planes named a flat this WAD does not carry, `
+      + `${account.planeSpanClobbers} visplane spans were written over\n`);
+  }
 
   return { exit: 0, ...account };
 }

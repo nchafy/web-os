@@ -21,11 +21,11 @@ import process from "node:process";
 import {
   parseWad, readLevel, spawnPlayer, tryMove, slideMove, checkPosition, linesNear,
   boxOnLineSide, lineOpening, STEP_HEIGHT, PLAYER_RADIUS, PLAYER_HEIGHT,
-} from "../../src/bin/doomwad.probe.mjs";
+} from "../../src/bin/doom.mjs";
 
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "..");
 const WAD = path.join(REPO, "src", "share", "freedoom", "freedoom1.wad");
-const SRC = path.join(REPO, "src", "bin", "doomwad.probe.mjs");
+const SRC = path.join(REPO, "src", "bin", "doom.mjs");
 const MAPS = ["E1M1", "E1M2", "E1M3", "E2M1", "E3M1"];
 
 const results = [];
@@ -166,7 +166,7 @@ function readingsOf(mod) {
   };
 }
 
-const BASE = readingsOf(await import("../../src/bin/doomwad.probe.mjs"));
+const BASE = readingsOf(await import("../../src/bin/doom.mjs"));
 
 /* ---- the clauses ----------------------------------------------------------------------------- */
 
@@ -260,13 +260,14 @@ if (tagAt >= 0) {
   const tag = process.argv[tagAt + 1];
   const b = BREAKS[tag];
   if (!b) {
-    console.log(`FAIL  unknown control ${JSON.stringify(tag)}; have ${Object.keys(BREAKS).join(", ")}`);
+    console.log(`FAIL  unknown control ${JSON.stringify(tag)}; `
+      + `have ${Object.keys(BREAKS).join(", ")}`);
     process.exit(4);
   }
   const text = fs.readFileSync(SRC, "utf8");
   const hits = text.split(b.find).length - 1;
   if (hits !== 1) {
-    console.log(`FAIL  ${tag}'s needle matched ${hits} times in src/bin/doomwad.probe.mjs, not once`);
+    console.log(`FAIL  ${tag}'s needle matched ${hits} times in src/bin/doom.mjs, not once`);
     console.log(`       ${JSON.stringify(b.find)}`);
     process.exit(4);
   }
@@ -295,13 +296,14 @@ if (tagAt >= 0) {
   process.exit(missed.length || strayed.length ? 4 : 0);
 }
 
-/* ---- verdict ---------------------------------------------------------------------------------- */
+/* ---- verdict ------------------------------------------------------------------------------ */
 
 const failed = results.filter((r) => !r.ok);
 console.log("");
 console.log(failed.length
   ? `FAIL  ${failed.length}/${results.length}: ${failed.map((r) => r.name).join("; ")}`
-  : `PASS  ${results.length} clauses over ${MAPS.length} maps: ${BASE.acceptedMoves} accepted moves, `
+  : `PASS  ${results.length} clauses over ${MAPS.length} maps: `
+    + `${BASE.acceptedMoves} accepted moves, `
     + `${BASE.slides} of them slides, ${BASE.blockedMoves} refused, ${BASE.wallsPierced} walls `
     + `pierced; none of ${BASE.tallLedges} ledges over ${STEP_HEIGHT} units climbed `
     + `(${BASE.tallLedgesRefusedForStep} refused for their height, `

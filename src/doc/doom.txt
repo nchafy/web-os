@@ -1,14 +1,17 @@
-doom -- walk a Doom map, drawn one screen column at a time.
+doom -- walk a Doom level, drawn the way Doom drew it.
 
-It reads a real WAD: the lump directory, and then `THINGS`, `LINEDEFS`,
-`SIDEDEFS`, `VERTEXES` and `SECTORS` out of one map. Those five are enough to
-know where the walls are, which side of each is which sector, how high every
-floor and ceiling sits, and where the player starts.
+It reads a real IWAD and renders the way the 1993 engine did: the level's
+`NODES`, `SSECTORS` and `SEGS` are a BSP tree, and the renderer descends it
+front to back, drawing wall columns as it goes and clipping each against a
+list of solid screen ranges. There is no depth buffer. Floors and ceilings
+are not drawn with the walls; they accumulate as visplanes -- one per height,
+flat and light level -- and are filled in a second pass. Sprites are drawn
+last, back to front, clipped against the segments already standing.
 
-It draws walls, portals, floors and ceilings by casting one ray per screen
-column into the sector the eye is in, following each two-sided linedef it
-crosses until it reaches a solid wall. Each segment it crosses reveals a band
-of floor and a band of ceiling, which is what a visplane is, one column wide.
+Light is not computed. Each sector carries a light level, and the renderer
+picks a pre-shaded row out of `COLORMAP` -- 34 rows of 256 bytes over the
+256-colour `PLAYPAL` -- by light and distance. That is why the picture dims
+with depth without anything being multiplied.
 
 The picture reaches the screen the way any process's pixels do -- as a bitmap
 data object blitted onto a window surface, four strips and one draw call to a
@@ -22,7 +25,7 @@ SYNOPSIS
 
 OPTIONS
 
-  -w WAD       which WAD to read, /usr/share/webos1.wad by default
+  -w WAD       which WAD to read, /usr/share/doom/doom1.wad by default
   -m MAP       which map lump to walk, E1M1 by default; case does not matter
   -f MS        milliseconds between frames, 28 by default; 0 turns pacing off
   -s STRIPS    how many strips one frame is split into, 4 by default
@@ -35,68 +38,86 @@ as is a WAD whose header is not one.
 
 KEYS
 
-  up, w        walk forward
-  down, s      walk back
+  up, down     walk forward and back
   left, right  turn
-  ,  .         turn, for a reader whose arrows are taken
-  a  d         step sideways
-  q            quit
+  w  s         walk forward and back
+  a  d         turn
+  ,  .         step sideways, as Doom's own strafe keys do
+  space        open a door, work a switch, use what is in front of you
+  x            quit
 
-A key moves the eye for one frame and then stops. The window event ABI
-carries a press and carries no release, so a held key cannot be told from a
-key that is still down: every direction is cleared at the top of each frame,
-and walking is a repeat rather than a hold. Constraint 389 carries the
-measurement. A reader's keyboard sends an auto-repeat while a key is held, so
-holding a direction does walk -- at the keyboard's repeat rate rather than the
-frame rate.
+A key moves the eye for one tic and then stops. The window event ABI carries
+a press and carries no release, so a held key cannot be told from a key that
+is still down. Constraint 389 carries the measurement. A reader's keyboard
+sends an auto-repeat while a key is held, so holding a direction does walk --
+at the keyboard's repeat rate rather than the frame rate.
+
+Doom's own bindings were arrows to move and turn, Ctrl to fire, space to use,
+Alt with an arrow to strafe and shift to run. Fire, run and the Alt-strafe
+are not bound here: there is nothing to fire yet, and a modifier held across
+a press cannot be read without a release.
+
+
+MOVEMENT
+
+Movement is Doom's, not a camera's. A step is refused by the same rules the
+game used: the blockmap is searched for nearby lines, each candidate is
+tested against the player's bounding box, and a two-sided line is passable
+only through the opening its two sectors leave. A floor up to 24 units above
+the current one is climbed; higher is refused. Walking into a wall at an
+angle slides along it.
+
+Walking over a trigger line fires it, and `space` works the manual ones.
+Doors open to four units below the lowest neighbouring ceiling, wait, and
+shut; lifts drop to the lowest neighbouring floor and return. A locked door
+is refused by the colour of the key it wants.
 
 
 WHAT IT IS NOT
 
-It does not walk a BSP. A real engine reads `NODES` and `SEGS` and descends a
-tree the map's author's node builder wrote; this one searches the lines of the
-sector the ray is in. That is correct and it is linear in the sector's line
-count, so it is free on a map of this size and would not be on one of id
-Software's. Constraint 388 carries where the two cross.
+It is Doom's renderer and its level mechanics. It is not yet Doom.
 
-It draws no textures. The WAD it ships with carries no texture lumps, so a
-wall's colour is derived from the texture name its sidedef names, modulated by
-the sector's light level and the distance. Reading `TEXTURE1`, `PNAMES` and
-the patch lumps is the next piece of work and it is not done.
+There are no actors. Monsters are drawn where the level places them, from
+their first sprite frame, and they do not think, move or attack. Doom's
+state machine is not built.
 
-It draws no sprites and runs no actors. `THINGS` is read for the player's
-start and nothing else moves.
+There are no weapons and no firing. Nothing is picked up, nothing takes
+damage, and there is no status bar.
+
+There is no sound.
 
 
 THE WAD IT SHIPS WITH
 
-/usr/share/webos1.wad is generated by `scripts/mkwad.py`, not downloaded: the
-retail map data is id Software's and is not redistributable. It is three
-sectors -- two rooms joined by a corridor, each with its own floor height,
-ceiling height and light level, which is what makes a portal visible as a
-portal.
+/usr/share/doom/doom1.wad is derived from Freedoom, which is BSD-licensed and
+redistributable, by `scripts/trimwad.mjs`. It carries episode one -- nine
+maps -- with the palette, the colormap, the texture directory and the sprites
+those maps need. `scripts/trimwad.mjs --check` re-derives it and compares
+bytes.
 
-It is a valid WAD that the vanilla engine would refuse to play, because that
-engine needs the nodes and this file's `NODES`, `SEGS`, `SSECTORS`, `REJECT`
-and `BLOCKMAP` lumps are present and empty. Constraint 386 carries why.
+It is not Doom's data. Freedoom is a free replacement for it: the engine is
+the same and the art is not id Software's, so the monsters and textures a
+reader sees are Freedoom's. `src/share/doom/PROVENANCE.txt` carries the
+version, the release URL and the checksums of both the source and the derived
+file.
 
-A real WAD plays. `-w` takes any path the filesystem can read, and a 4 MB
-`doom1.wad` copied into the session tree is read in 64 chunks and parsed by
-the same code. The nodes in it are ignored, the textures in it are not drawn,
-and the map is walked.
+`-w` takes any path the filesystem can read, so a reader who owns the retail
+data can point it at `doom.wad` and walk id's own maps with it.
 
 
 WHAT IT REPORTS
 
-On exit: the WAD read and the map walked, with the lump, line, sector and
-thing counts that were found in it; then frames, elapsed milliseconds, frames
+On exit: the WAD read and the map walked, with the lump, linedef, sector,
+thing and node counts found in it; then frames, elapsed milliseconds, frames
 per second, and the mean, 95th percentile and maximum frame time. Render time
 is reported against call time, so the cost of deciding what a frame looks like
 can be told from the cost of handing it over.
 
-Then the shape of the work itself: segments crossed, portals followed, pixels
-written, and columns that reached the portal bound without finding a wall. A
-map whose sectors do not close shows up as open columns and nowhere else.
+Then the shape of the work: segments drawn, subsectors the descent reached,
+visplanes allocated, and wall, plane and sprite pixels counted apart. Two
+silent corruptions are counted because neither raises -- a visplane span
+written over another, which makes a region of the frame vanish while the rest
+stays plausible, and a flat the map names that did not resolve.
 
 The window is 960 by 600 and the surface is 320 by 200, which is mode 13h.
 The page stretches one to the other, so a surface pixel is three device pixels

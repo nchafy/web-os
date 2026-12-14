@@ -1,4 +1,4 @@
-// Does the asset layer decode a REAL IWAD, and is the BSP descent the right way round?
+// Does the asset layer decode a real IWAD, and is the BSP descent the right way round?
 //
 //   node bench/m37-doom/assets.mjs
 //   node bench/m37-doom/assets.mjs --controls
@@ -6,7 +6,7 @@
 //
 // Why this runs before any renderer exists. Everything the visuals depend on is a decode -- the
 // picture format's posts, a texture's patch recipe, the colormap's rows -- and every one of them
-// fails SILENTLY INTO A PLAUSIBLE PICTURE. A patch decoded without its pad byte still draws; it
+// fails silently into a plausible picture. A patch decoded without its pad byte still draws; it
 // draws shifted. A BSP descent with the partition sign inverted still finds a subsector; it finds
 // the wrong one and the level renders inside out. So each is asserted against something that is
 // not the decoder's own arithmetic.
@@ -15,7 +15,7 @@
 // visplane and a light table each fail into a picture rather than into an error. Every one of the
 // three is a bug this file was present for, so each has a control.
 //
-// Each control is a PATCHED COPY OF THE REAL MODULE, with one needle replaced, and declares the
+// Each control is a patched copy of the real module, with one needle replaced, and declares the
 // readings it must move and the readings it must not. An earlier `--control flip-side` inverted
 // `pointOnSide` by wrapping it locally and asserting against its own copy, which would have passed
 // over a module whose `pointOnSide` had been DELETED -- the "attached to nothing" species.
@@ -29,7 +29,10 @@ import {
   readPlaypal, readColormap, readPatch, readPnames, readTextureDirectory, readFlat,
   readLevel, pointOnSide, subsectorAt, sectorAt, SUBSECTOR_BIT, PAL_COLORS, FLAT_SIDE,
   readSpriteDefs, THING_SPRITES, THING_MARKERS, makeRenderer, renderFrame,
-} from "../../src/bin/doomwad.probe.mjs";
+} from "../../src/bin/doom.mjs";
+/* `src/abi.mjs` and not a restated 8 + w*h*4: `fbShape` and `BITMAP_HEADER` are the ABI's, and a
+ * probe that computed a payload's layout itself would be checking its own arithmetic. */
+import { fbShape, encodeBitmap, BITMAP_HEADER } from "../../src/abi.mjs";
 
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "..");
 const WAD = path.join(REPO, "src", "share", "freedoom", "freedoom1.wad");
@@ -152,18 +155,21 @@ ok("the texture directory holds hundreds of recipes, each with at least one patc
   texdir.defs.size > 100 && [...texdir.defs.values()].every((d) => d.patches.length >= 1),
   { textures: texdir.defs.size });
 // A texture is a RECIPE and not a picture, which is the fact most likely to be missed. The test:
-// at least one texture in this WAD is built from MORE THAN ONE patch, so a renderer that treated
+// at least one texture in this WAD is built from more than one patch, so a renderer that treated
 // a texture name as a lump name would be wrong rather than merely inefficient.
 const multi = [...texdir.defs.values()].filter((d) => d.patches.length > 1);
 ok("some textures are composed of several patches, so a texture is not a lump",
   multi.length > 0,
-  { composed: multi.length, example: multi[0] && { name: multi[0].name, patches: multi[0].patches.length } });
+  { composed: multi.length,
+    example: multi[0] && { name: multi[0].name, patches: multi[0].patches.length } });
 // Every patch index a recipe names must resolve to a real lump, or that wall draws as a hole.
 const unresolved = [];
 for (const d of texdir.defs.values()) {
   for (const p of d.patches) {
     const nm = texdir.pnames[p.patch];
-    if (nm === undefined || !wad.byName.has(nm)) unresolved.push({ texture: d.name, patch: p.patch });
+    if (nm === undefined || !wad.byName.has(nm)) {
+      unresolved.push({ texture: d.name, patch: p.patch });
+    }
   }
 }
 ok("every patch every recipe names resolves to a lump in this WAD",
@@ -197,7 +203,7 @@ ok("E1M1 has exactly one player-1 start",
   level.things.filter((t) => t.type === 1).length === 1 && level.spawn !== null,
   { starts: level.things.filter((t) => t.type === 1).length, spawn: level.spawn });
 
-// THE DESCENT, CHECKED AGAINST SOMETHING THAT IS NOT ITSELF. For each subsector, take the average
+// the descent, checked against something that is not itself. For each subsector, take the average
 // of its segs' midpoints -- a point that lies inside a convex subsector by construction, since a
 // subsector IS convex, which is the property the BSP builder guarantees -- then descend from the
 // root and require arrival at that same subsector. A flipped partition sign sends almost every
@@ -261,7 +267,7 @@ ok("every wall texture E1M1 names is in the texture directory",
 //
 // Coverage is read off `r.coverage` and NOT off a sentinel value in the frame. Both candidates were
 // tried and both lie: index 0 is a legitimate colour, so counting zeros measures darkness (14,404
-// against a true 5,239), and index 255 is a legitimate COLORMAP OUTPUT, so ten correctly drawn
+// against a true 5,239), and index 255 is a legitimate colormap output, so ten correctly drawn
 // plane pixels on E4M3 read back as holes. A palette-indexed frame has no spare value.
 
 function readingsOf(mod) {
@@ -281,7 +287,7 @@ function readingsOf(mod) {
   // Two visplanes sharing a key ARE expected to hold the same column -- the split exists so the
   // second span has somewhere to live, and 411 such pairs are correct on this frame. The invariant
   // is one level in: within ONE plane, a column is written at most once.
-  // Is the near part of one surface brighter than the far part? Scored as LUMINANCE THROUGH
+  // Is the near part of one surface brighter than the far part? Scored as luminance through
   // PLAYPAL over the largest floor plane, so it reads the picture rather than the light table's
   // own row number. A lighting table inverted, or absent, moves this.
   const pal = r.pals[0];
@@ -327,6 +333,38 @@ function readingsOf(mod) {
       }
       return n;
     })(),
+    /* The four strip payloads, and whether each carries written pixels.
+     *
+     * The one reading in this file that exercises `frameToStrips` rather than `r.frame`. A strip is
+     * a payload with its OWN origin, so a row addressed by its position in the FRAME sends every
+     * write for strips 1 to 3 past the end of a 50-row buffer, where an out-of-bounds assignment is
+     * silently dropped. One strip of four arrives and the frame still looks like a room.
+     *
+     * Read by alpha and not by colour, for the reason the coverage mask exists: `encodeBitmap`
+     * zero-fills, so alpha 0 is a payload nothing was written into, while palette index 0 is a
+     * legitimate Doom colour. And the read-back arithmetic below is deliberately NOT the writer's —
+     * it walks each buffer counting non-zero alpha bytes without computing a row address at all,
+     * so a reader sharing the writer's expression cannot agree with it about a frame neither
+     * addresses correctly. */
+    stripsWritten: (() => {
+      const shape = fbShape(w, h, mod.STRIPS);
+      const zero = new Uint8Array(w * shape.rows * 4);
+      const bufs = [];
+      for (let s = 0; s < mod.STRIPS; s += 1) bufs.push(encodeBitmap(w, shape.rows, zero));
+      mod.frameToStrips(r, r.pals[0], bufs, shape);
+      const per = bufs.map((b) => {
+        let n = 0;
+        for (let i = BITMAP_HEADER + 3; i < b.length; i += 4) if (b[i] !== 0) n += 1;
+        return n;
+      });
+      /* A string and not an object, and that is not a formatting choice. The control below compares
+       * readings with `!==`, so an object reading differs by IDENTITY on every run and would be
+       * reported as moved in every world — the control would have passed over a correct
+       * `frameToStrips`. Measured: it did, until this was a primitive. A string also prints the
+       * per-strip counts on the passing path, which is what makes the control evidence to someone
+       * who did not write it. */
+      return `${per.join(",")} of ${w * h}`;
+    })(),
     nearFloorLit: floorPlane ? Math.round(bandMean(h - 40, h - 1)) : -1,
     midBandLit: Math.round(bandMean(100, 140)),
     sprites: st.sprites,
@@ -351,10 +389,17 @@ function readingsOf(mod) {
   };
 }
 
-const BASE = readingsOf(await import("../../src/bin/doomwad.probe.mjs"));
+const BASE = readingsOf(await import("../../src/bin/doom.mjs"));
 
 ok("every pixel of the frame is written -- read off the coverage mask, not off a pixel value",
   BASE.unwrittenPixels === 0, { unwritten: BASE.unwrittenPixels });
+/* The strip addressing, under node. `www/m37.html`'s pixel clauses cannot gate this on their own:
+ * the page and the program share one `frameToStrips`, so a page comparing its own render to the
+ * canvas agrees in both worlds. The browser catches it only through the per-strip ALPHA clause, and
+ * that is one reading in one engine. This is the same break measured where it is cheap. */
+ok("all four strip payloads carry written pixels, and together they are the whole frame",
+  BASE.stripsWritten === `${[0, 1, 2, 3].map(() => (320 * 200) / 4).join(",")} of ${320 * 200}`,
+  { got: BASE.stripsWritten });
 ok("walls and planes both contribute, and together they cover the frame",
   BASE.wallPixels > 10000 && BASE.planePixels > 10000
   && BASE.wallPixels + BASE.planePixels >= 320 * 200,
@@ -419,7 +464,10 @@ for (let ep = 1; ep <= 4; ep += 1) {
       if (rr.planes.some((pl) => pl.pic === "F_SKY1")) sweepSky += 1;
       let u = 0;
       for (let i = 0; i < 320 * 200; i += 1) if (!rr.coverage[i]) u += 1;
-      if (u) { sweepHoles += u; if (holeAt.length < 6) holeAt.push(`E${ep}M${mp}@${k * 45}: ${u}`); }
+      if (u) {
+        sweepHoles += u;
+        if (holeAt.length < 6) holeAt.push(`E${ep}M${mp}@${k * 45}: ${u}`);
+      }
     }
   }
 }
@@ -437,28 +485,45 @@ const BREAKS = {
     find: "  return right < left ? 0 : 1;",
     with: "  return right < left ? 1 : 0;",
     mustMove: ["descentHits", "unwrittenPixels"],
-    mustHold: [],
+    /* `stripsWritten` holds in every renderer break and moves only in `strip-row-offset`, which
+     * is what separates a wrong PICTURE from a wrong PAYLOAD. `frameToStrips` writes alpha 255
+     * for every pixel unconditionally, so the reading is about addressing and nothing else. */
+    mustHold: ["stripsWritten"],
   },
   "no-plane-split": {
     why: "R_CheckPlane never splits, so the last seg to reach a column wins its visplane span",
     find: "    if (x > intrh) { p.minX = unionl; p.maxX = unionh; return p; }",
     with: "    { p.minX = unionl; p.maxX = unionh; return p; }",
     mustMove: ["unwrittenPixels", "planeSpanClobbers", "planePixels"],
-    mustHold: ["descentHits"],
+    mustHold: ["descentHits", "stripsWritten"],
   },
   "sky-as-front-ceiling": {
     why: "the sky hack half-applied: the upper is skipped but the ceiling does not move with it",
     find: "          if (backSec.ceil < effCeil) {",
     with: "          if (backSec.ceil < effCeil && frontSec.ceilPic !== SKY_FLAT) {",
     mustMove: ["skySweepHoles"],
-    mustHold: ["descentHits", "planeSpanClobbers"],
+    mustHold: ["descentHits", "planeSpanClobbers", "stripsWritten"],
+  },
+  "strip-row-offset": {
+    why: "a strip payload addressed by the FRAME row instead of the row within it: strips 1 to 3 "
+      + "are written past the end of a 50-row buffer and dropped",
+    find: "      const dst = BITMAP_HEADER + (y - top) * W * 4;",
+    with: "      const dst = BITMAP_HEADER + y * W * 4;",
+    /* ONLY the strip reading, and that precision is the point: the FRAME is drawn correctly in
+     * this world. Every other reading here is taken off `r.frame` or `r.coverage`, which this
+     * break does not touch, so a control that moved them too would mean a needle hitting the
+     * renderer rather than the payload conversion. */
+    mustMove: ["stripsWritten"],
+    mustHold: ["descentHits", "unwrittenPixels", "wallPixels", "planePixels",
+      "planeSpanClobbers"],
   },
   "plane-distance-flip": {
-    why: "the visplane height difference the wrong way round, so the z guard eats every plane pixel",
+    why: "the visplane height difference the wrong way round, so the z guard eats every "
+      + "plane pixel",
     find: "  const dh = view.z - p.height;",
     with: "  const dh = p.height - view.z;",
     mustMove: ["planePixels", "unwrittenPixels"],
-    mustHold: ["descentHits", "wallPixels"],
+    mustHold: ["descentHits", "wallPixels", "stripsWritten"],
   },
 };
 
@@ -480,7 +545,7 @@ if (tagAt >= 0) {
       + `have ${Object.keys(BREAKS).join(", ")}`);
     process.exit(4);
   }
-  const src = path.join(REPO, "src", "bin", "doomwad.probe.mjs");
+  const src = path.join(REPO, "src", "bin", "doom.mjs");
   const text = fs.readFileSync(src, "utf8");
   const hits = text.split(b.find).length - 1;
   if (hits !== 1) {

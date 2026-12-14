@@ -4597,31 +4597,42 @@ and
     midpoint lands on the desktop. `CHROME_SIZES` picks the topmost *visible* frame with
     `CHROME_POINTS`' own `width > 100` filter. The gate had this right already; only the recon did
     not, which is the direction that wastes an hour rather than shipping a defect.
-386. **A generated map carries no nodes, so it is a valid WAD the vanilla engine would refuse to
-    play.** `scripts/mkwad.py` writes eleven lumps and five of them are present and empty: `SEGS`,
-    `SSECTORS`, `NODES`, `REJECT` and `BLOCKMAP`. Those five are a node builder's output, and
-    there is no node builder here — `src/bin/doom.mjs` raycasts the lines of the sector the eye is
-    in rather than descending a tree, so it needs none of them. Writing them as zero-size
-    directory entries rather than omitting them is the honest shape: the format has a place for
-    each, a reader that wants one finds it empty, and a reader that infers "this lump is absent, so
-    this is not a map" is told otherwise.
-    **The map is generated rather than downloaded, and the reason is a licence.** `doom1.wad` is id
-    Software's and is not redistributable. Freedoom's data is released under a permissive licence
-    (<https://freedoom.github.io/>), which would answer the licence and not the build: it would
-    arrive by download, and this repository has no build step and vendors no binary it did not
-    write. So the map is a script's output, on `scripts/mkicons.py`'s precedent, and `--check`
-    re-renders and compares bytes.
-    **The empty lumps are the measurement of what is owed.** A map this program cannot draw from is
-    one whose missing lumps it reads; a map a real engine cannot play is one whose missing lumps it
-    writes. Both halves are in the same file so neither can be mistaken for done.
+386. **The shipped map is derived from a real IWAD and carries every lump a vanilla engine reads,
+    and the licence argument that once forced it to be generated was answered by vendoring.** This
+    entry said the opposite until M37's second pass. It described `be253fc:scripts/mkwad.py`
+    writing eleven lumps with `SEGS`, `SSECTORS`, `NODES`, `REJECT` and `BLOCKMAP` empty, on the
+    reasoning that those five are a node builder's output, that there is no node builder here, and
+    that a raycaster over a sector's lines needs none of them. **What was falsified is the premise,
+    not the arithmetic**: the owner asked for Doom as Doom was implemented, which is a BSP
+    renderer, and a BSP renderer cannot be fed an empty `NODES`.
+    **The licence half was settled by a decision rather than by a measurement.** The old text
+    rejected Freedoom's data because it "would arrive by download, and this repository has no build
+    step and vendors no binary it did not write". Freedoom is GPL and redistributable
+    (<https://freedoom.github.io/>), the owner chose it over generated art and chose to keep the
+    27.46 MB source IWAD in the repository, so the objection is retired by that choice and not by
+    an argument. `scripts/trimwad.mjs` derives `src/share/doom/doom1.wad` from it — episode one and
+    the art episode one names, 1,303 lumps and 7.01 MB — and `--check` is the byte drift gate, on
+    `scripts/mkicons.py`'s precedent. The art is Freedoom's and not id Software's, which is a
+    visible difference in every texture and sprite and is the price of the licence.
+    **The generator and the first probe are deleted rather than annotated**, since a rig that can
+    no longer be re-run is removed and its measurement cited from the commit holding it:
+    `be253fc:scripts/mkwad.py` and `be253fc:bench/m37-doom/probe.mjs`, both readable with
+    `git show`. A sha is a stabler citation than a working-tree path, which is why the address is
+    written in that form here and not as a path the gate would resolve.
 
-387. **A software renderer's cost is the half `fbtest` deliberately left open, and it is two orders
+387. **A software renderer's cost is the half `fbtest` deliberately left open, and it is one order
     of magnitude under the channel's.** M33 priced the route from a process's bytes to a surface's
     pixels and used the cheapest per-pixel generator available, so that the generator would not
-    hide the channel behind itself. `bench/m37-doom/probe.mjs` is the other half: 34 clauses over
-    the real `renderFrame`, in plain node, reporting **3061 fps at a frame mean of 0.3248 ms and a
-    p95 of 0.5119 ms over 448.5 segments a frame** on this machine. Against the 28 ms pace that is
-    about 55 times the budget.
+    hide the channel behind itself. `bench/m37-doom/assets.mjs` is the other half: 35 clauses over
+    the real `renderFrame`, in plain node, reporting **486.8 fps at a frame mean of 2.0541 ms over
+    297 segments, 91 subsectors and 168 visplanes a frame** on E1M1 on this machine. Against the
+    28 ms pace that is about 13 times the budget.
+    **The superseded figure measured a different renderer and is kept here as the correction.** This
+    entry read 3061 fps at 0.3248 ms over 448.5 segments a frame, which was the raycaster of
+    constraint 386's first pass — no BSP descent, no visplanes, no textures, no sprites. Quoting it
+    beside the new one is the point: a 9.4x slowdown is what drawing the picture actually costs, and
+    a figure carried forward across a rewrite of its own subject would have read as a regression in
+    the channel.
     **Node has none of the browser's four real costs** — no `Atomics.wait` park, no `dataobj_set`
     crossing the SAB, no `putImageData`, no compositor — so the figure is a floor on the renderer
     and not a prediction of the product. What it rules out is a renderer of the wrong order of
@@ -4630,17 +4641,24 @@ and
     set of segments every time, so the branch predictor learns it and the figure is the best case
     rather than the typical.
 
-388. **Searching a sector's lines is linear in that sector's line count, and the early-out is what
-    makes it free rather than the geometry.** `nearestHit` walks every line of the sector the ray
-    is in, so a frame costs columns times lines-per-sector times portals-followed. On a map of
-    three sectors that is nothing. On one of id Software's it is what the BSP exists to avoid.
-    **Priced rather than asserted**: `bench/m37-doom/probe.mjs` §7 multiplies sector 0's line list
-    twenty times over with the geometry unchanged, so only the search lengthens, and the cost
-    ratio lands between 1.5 and 20. What would falsify the early-out is linear scaling — a ratio
-    at the top of that range would mean the `t >= bestT` test is not cutting the walk short.
-    So the bound on map size is the sector's line count and not the map's, and a real map's sectors
-    are small. What is owed before a retail map is playable at pace is a `BLOCKMAP` read, which is
-    the format's own answer to this and is one of the five empty lumps in constraint 386.
+388. **A level is searched through the structures the format ships for searching it — the BSP for
+    what is visible and the blockmap for what is solid — and both were owed by this entry's first
+    pass.** It described `nearestHit` walking every line of the sector the ray is in, costing
+    columns times lines-per-sector times portals-followed, priced by multiplying sector 0's line
+    list twenty times over with the geometry unchanged. **That function no longer exists**, and the
+    two things the old text named as owed are what replaced it.
+    `renderFrame` descends `NODES` front-to-back from the root, which is the last node, clipping
+    each `SEGS` run against a solid-range list and accumulating floors and ceilings as visplanes
+    for a second pass. A frame touches 91 of E1M1's 682 subsectors, so the search is bounded by
+    what is on screen and not by the map. Movement reads `BLOCKMAP` — a grid of per-cell line
+    lists, offsets in shorts from the start of the lump — so a step tests the lines of the cells a
+    bounding box touches and not a sector's whole list.
+    **What replaced a priced early-out is a counted descent.** `assets.mjs` publishes `subsDrawn`
+    and the page asserts the descent reached more than one subsector a frame, which an early-out
+    that had stopped cutting could not satisfy; `bench/m37-doom/move.mjs` walks 5 real maps on a
+    seeded path and asserts 0 one-sided lines crossed, checked by a segment intersection sharing no
+    code with the mover.
+
 
 389. **The window event ABI carries a key press and carries no key release, so a held direction
     cannot be read off the event stream.** `WEV_KEY` carries a byte count, up to four bytes and a
@@ -4763,3 +4781,33 @@ and
     twice 70 ms apart. No finger makes that gesture, and the figure was not chosen — it was the
     first number that worked. It now drives 200 ms and 3 px, and the whole range was measured
     rather than assumed: 90 to 400 ms of contact and up to a 300 ms gap all open, 450 ms does not.
+
+391. **A read that filled its own request is not a read of the whole object, so a mount that wants
+    a file MUST say so and the read MUST be refused when bytes remain.** `READ_CEILING` was 1 MiB
+    and `/usr` is an eager mount, so the 7,345,679 B WAD mounted as exactly 1,048,576 B with the
+    provider reporting `ok: true`, 120 entries and nothing raised anywhere. **Every response was
+    correct.** The 206 served exactly the interval its `Content-Range` promised, and what it
+    promised was a prefix.
+    **The test that existed was the right test for the wrong question.** `servedLengthOf` compares
+    a body against its own header's interval, which is what catches a response rewritten in flight
+    (385), and it discards the `/total` field — so nothing on the read path could see the object
+    going on past the window. The only reader of the total was `fetchBuildManifest`'s digest test,
+    which runs solely over a tree carrying a build manifest; this repository carries none
+    (`BUILD.ABSENT`), so locally there was no second reader at all.
+    **Intent is a parameter and cannot be inferred from the bytes.** `probeProvider` legitimately
+    asks for 64 B of a 4,096 B object and slices, and those bytes are indistinguishable from a
+    truncated file. The first fix guarded both paths unconditionally and turned
+    `bench/range-optional/mangled-206.mjs` red on its own recovery, 8 of 12. So `wantWhole`
+    defaults to false and is passed true by `readRetrying` in `src/kernel/providerfs.mjs` alone,
+    and `bench/range-optional/read-ceiling.mjs` carries two clauses asserting a windowed read is
+    still answered on both the 206 and the 200 path, so the over-refusal cannot come back.
+    **Both paths need the guard and they cannot share an expression.** `readRange` reads the total
+    off `Content-Range`; `sliceWhole` has no header to read and compares the slice's end against
+    the body it was handed. The 200 path is the one the deployed origin takes (347), so a guard on
+    the 206 alone would have left the product in exactly the world that shipped.
+    **The ceiling is now 8 MiB and every provider's `maxObject` is strictly above it**, asserted in
+    a loop at module load placed BELOW the constant's declaration, because the obvious home beside
+    `PROVIDERS` is 600 lines above it and reads the binding in its temporal dead zone (301).
+    `scripts/publish.py` parses the ceiling out of the kernel rather than restating it and refuses
+    to assemble a build whose manifest names a file above it, so a map that will not mount is
+    refused at publish rather than at a reader's boot.

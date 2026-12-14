@@ -76,6 +76,16 @@ EXEMPT = {
         ("S1", "S3"),
         "S1 has to name the pronouns it bans and S3 has to show a shouted run to ban it. Scoring "
         "the rule file read 25 S1 violations, every one a citation of the rule. S6 still applies"),
+    "src/share/freedoom/COPYING.txt": (
+        ("*",),
+        "Freedoom's licence, quoted verbatim. A licence is not this project's prose and a project "
+        "that reformatted the terms it ships under would be shipping different terms"),
+    "src/share/freedoom/CREDITS.txt": (
+        ("*",),
+        "Freedoom's attribution list, quoted verbatim. `COPYING.txt` NAMES this file as the "
+        "attribution the licence requires, so reflowing it to fit 100 columns would be editing an "
+        "attribution document to suit a house style. Attribution a licence requires must not be "
+        "coverable or dismissable, and silently rewrapping it is a quiet form of both"),
 }
 
 

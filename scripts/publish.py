@@ -100,6 +100,24 @@ TREES = ("src",)
 #: and `noMarkdownIsPublished` is the clause.
 TREE_SKIP_SUFFIXES = (".md",)
 
+#: Directories no tree copy publishes, each with the reason a reader meets at the prefix.
+#:
+#: A suffix list cannot express this: the file below is a `.wad`, and so is the one the OS mounts.
+#: What separates them is that one is SOURCE — the input `scripts/trimwad.mjs` derives the shipped
+#: WAD from — and the product has no route to it. Publishing it would put 27.46 MB on the deployed
+#: origin that nothing ever fetches, which is more than three times everything else combined.
+#:
+#: Not an optimisation, and the expiry is checked. `refuse_published_skips` refuses the whole
+#: assembly if a skipped prefix ever names a provider manifest row, because then the skip is a
+#: claim the product does not fetch it and the manifest is the product fetching it. The pattern is
+#: `UNFETCHED`'s: an allowance that re-examines its own premise rather than a line nobody revisits.
+TREE_SKIP_DIRS = (
+    ("src/share/freedoom/",
+     "the source IWAD `scripts/trimwad.mjs` derives src/share/doom/doom1.wad from. 27.46 MB, "
+     "licence and provenance beside it, and no reference to it from any published file — the OS "
+     "mounts the derived 7.01 MB episode-1 WAD and never this."),
+)
+
 #: WHERE THE RUN-TIME-ONLY PATHS ARE DECLARED. Parsed for every `path:` row, which is the three
 #: provider manifests at once: a fourth added later needs no edit here.
 PROVIDER_MANIFEST = "src/kernel/providerfs.mjs"
@@ -248,6 +266,57 @@ def provider_rows(text: str) -> tuple[str, ...]:
     return rows
 
 
+def read_ceiling() -> int:
+    """`READ_CEILING`, read out of the kernel rather than restated here.
+
+    A second copy of the number would be the copy that goes stale, and the direction it goes stale
+    in is the dangerous one: a gate holding the OLD, smaller figure passes a tree the kernel then
+    truncates.
+    """
+    text = (REPO / "src" / "kernel" / "providers.mjs").read_text(encoding="utf-8")
+    found = re.search(r"export const READ_CEILING = ([0-9*\s]+);", text)
+    if not found:
+        raise Refused(
+            "src/kernel/providers.mjs no longer declares `export const READ_CEILING = <number>`, "
+            "so the per-object size gate below could not be derived. Fix this parse rather than "
+            "publishing objects nothing has checked the size of.")
+    total = 1
+    for part in found.group(1).split("*"):
+        total *= int(part.strip())
+    return total
+
+
+def refuse_oversize_rows(rows: tuple[str, ...]) -> None:
+    """Refuse a manifest row larger than one mount read will accept.
+
+    The defect this is about shipped, and it was silent. `/usr` is eager and every object is read
+    `offset 0, length READ_CEILING`, so a row past the ceiling arrives as its own first
+    `READ_CEILING` bytes. `src/share/doom/doom1.wad` is 7,345,679 B and mounted as 1,048,576 B with
+    `/usr` reporting `ok: true`; the only reader of the real length was a digest test that runs
+    solely over a tree carrying a build manifest, and the repository has none.
+
+    `src/kernel/providers.mjs` now refuses such a read at run time, which turns the silence into a
+    refused boot. This is the half that keeps it from reaching a reader at all: the sizes are on
+    disk and the manifest declares none, so no kernel module can take this measurement.
+    """
+    ceiling = read_ceiling()
+    over = []
+    for row in rows:
+        target = REPO / row
+        if not target.exists():
+            continue
+        size = target.stat().st_size
+        if size > ceiling:
+            over.append((row, size))
+    if over:
+        raise Refused(
+            "%d provider manifest row(s) are larger than the %d B read ceiling, so a mount would "
+            "read a prefix of each and keep it as the whole file:\n%s\nRaise `READ_CEILING` in "
+            "src/kernel/providers.mjs (and every provider's `maxObject` above it), or ship a "
+            "smaller object." % (len(over), ceiling, "\n".join(
+                "  %s is %d B, which is %d B over" % (r, s, s - ceiling) for r, s in over)))
+
+
 def page_closure(entry: str) -> tuple[str, ...]:
     """`entry` and every file under `www/` it transitively names, by absolute URL.
 
@@ -289,8 +358,29 @@ def tree_files(root: str) -> tuple[str, ...]:
             continue
         if path.suffix in TREE_SKIP_SUFFIXES:
             continue
+        if any(str(rel).startswith(prefix) for prefix, _ in TREE_SKIP_DIRS):
+            continue
         out.append(str(rel))
     return tuple(out)
+
+
+def refuse_published_skips(rows: tuple[str, ...]) -> None:
+    """Refuse a `TREE_SKIP_DIRS` prefix that the run-time manifest names.
+
+    The skip asserts the product has no route to those bytes. A manifest row under one of them is
+    the product fetching them at boot, so the two statements cannot both stand — and the failure
+    direction is the bad one: the tree copy would leave the file out, the manifest would ask the
+    origin for it, and `/usr` is atomic, so the mount refuses and the desktop never paints.
+    """
+    for prefix, why in TREE_SKIP_DIRS:
+        named = [rel for rel in rows if rel.startswith(prefix)]
+        if named:
+            raise Refused(
+                "TREE_SKIP_DIRS leaves %s unpublished because %s — but %d provider manifest "
+                "row(s) name a file under it: %s. The OS would fetch at boot what the tree copy "
+                "left behind, and `/usr` is atomic, so the mount would refuse and nothing would "
+                "paint. Remove the skip or remove the row." % (
+                    prefix, why, len(named), ", ".join(named[:4])))
 
 
 def headers_blocks() -> tuple[tuple[str, tuple[str, ...]], ...]:
@@ -352,6 +442,10 @@ def manifest(omit: tuple[str, ...]) -> dict:
                 "%d provider manifest row(s) name a file that is not in the tree: %s. The OS would "
                 "fetch them at boot, so the manifest is wrong or the files are gone — this is not "
                 "shrinkable to what resolved." % (len(missing), ", ".join(missing[:6])))
+        # After the existence test and before the copy: a row that is present and too big is a
+        # different fault from a row that is absent, and the message for each names its own remedy.
+        refuse_oversize_rows(got)
+        refuse_published_skips(got)
         for rel in got:
             files[rel] = rel
     else:
