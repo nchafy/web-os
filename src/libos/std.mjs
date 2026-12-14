@@ -628,30 +628,6 @@ export const HOME_DIR = "/home/nchafy";
 export const BASE_DIR = "/usr/share";
 
 /**
- * THE SESSION TREE AN OLDER VOLUME CARRIES — a name this runtime READS and never writes.
- *
- * The seed runs ONCE per volume and constraint 28 forbids installing over a tree a reader has
- * edited, so a volume made before `HOME_DIR` took its present value is never migrated: it still
- * carries this directory with whatever was in it, and no code here creates one. A fresh volume has
- * no `/Users` at all — measured at a real prompt, `ls /` answers
- * `bench/ dev/ home/ proc/ tmp/ usr/`.
- *
- * IT IS THE SAME PATH AS `LEGACY_DEST` IN `src/kernel/seed.mjs`, UNDER A NAME A PROCESS MAY IMPORT,
- * and the pair is `HOME_DIR`/`SEED_DEST`'s pair for the same reason: a process may not import kernel
- * code. `www/shell.mjs`'s `seedState` compares the two on every boot and publishes `legacyDrift`,
- * because the kernel reports the tree and `src/bin/oldhome.mjs` is what moves it — so a rename that
- * moved one and not the other would have the boot notice name a directory the program never looks
- * in.
- *
- * NOTHING MIGRATES IT AUTOMATICALLY, AND THAT IS NOT AN OMISSION. Constraint 28's rule is about
- * silent installs over a reader's tree; a silent MOVE into one is the same hazard facing the other
- * way — and `rename` here CLOBBERS a plain destination (constraint 311), so an automatic merge
- * would destroy, with no errno anywhere, the file the reader has now. The kernel REPORTS the tree
- * at boot and `oldhome` is the one deliberate command that moves it.
- */
-export const LEGACY_HOME_DIR = "/Users/Default";
-
-/**
  * WHAT A NEW READER'S DESKTOP FOLDER STARTS WITH: `/etc/skel`'s job, AT `/etc/skel`.
  *
  * `/etc` IS ITS OWN PROVIDER MOUNT and `src/kernel/providerfs.mjs`' `ETC_ENTRIES` is the manifest.

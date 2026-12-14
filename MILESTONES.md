@@ -3610,11 +3610,14 @@ is the one distinction D40 turns on — and `/home/<name>` is the Linux answer t
 half shipped with `src/skel/`. **An existing volume keeps its tree at `/Users/Default` and is NOT
 migrated.**
 
-**3a · boot reports the old tree, and one command consolidates it — DONE.** `legacyTree` in
-`src/kernel/seed.mjs` is SYNCHRONOUS and **the notice is a read that moves nothing**. The command is
-`/usr/bin/oldhome`, which replaces the advice `mv /Users/Default/* ~/` would have been. The proof is
-`bench/legacy-home/probe.py`: 16 clauses over three loads of the bare URL. **Two controls corrected
-the clauses they were aimed at.**
+**3a · boot reported the old tree and one command consolidated it — removed 2026-12-14.** The
+owner asked for `oldhome` to go, so `legacyTree`, the boot notice, `LEGACY_DEST`,
+`LEGACY_HOME_DIR`, the program and its 16-clause gate were all deleted together: a detector whose
+only consumer was the notice is dead code. `git show 0b08992:bench/legacy-home/probe.py` holds the
+proof and `git show 0b08992:src/bin/oldhome.mjs` the program. **A volume that still carries
+`/Users/Default` is now told nothing about it**, and the unsafe `mv` the command existed to replace
+is again a reader's only route — constraint 339 carries the measurement and what the withdrawal
+costs.
 
 ### 4 · a `.desktop` shortcut to a location is a symlink — DONE, two of four
 

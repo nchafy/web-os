@@ -954,8 +954,10 @@ over a directory whose `stat` says 2.
 **A volume that already has the copy keeps it.** The seed runs once per volume and constraint 28
 forbids installing — or tidying — over a tree a reader has edited, so a returning reader's `~` still
 holds `bin doc icons include lib share`, and one of those directories may hold a file the reader put
-there. `src/bin/oldhome.mjs` is the precedent for how a migration is offered — a command the owner
-runs, never a boot path.
+there. A migration is offered as a command the owner runs and never as a boot path. The program
+that set that precedent, `oldhome`, was removed on 2026-12-14 by the owner's instruction;
+`git show 0b08992:src/bin/oldhome.mjs` holds it, and constraint 339 records what the removal
+costs.
 
 **When it runs: once, after the mount, gated on `maySeed`** — three conjuncts, one per failure
 world, and constraint 306 carries the arithmetic. `cfg.noSeed` is a declared opt-out so the world
