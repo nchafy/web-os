@@ -968,6 +968,56 @@ const built = tree();
     `${M.CHROME_OPS + (M.ROWS_CAP + 1) * M.OPS_PER_ROW} of ${DL_MAX_OPS}`);
 }
 
+
+// =================================================================================================
+// 13. THE WHOLE READING, and not only its parts. Every piece of `reread` was already reachable
+//     through `DEBUGFS_READERS` and asserted here, and a tree with the composition's write-back
+//     DELETED still passed 115 of 115 -- so the reader itself had no gate in this file, in
+//     `--only m36` (23 expectations, 1.55 s, 0 unclaimed console errors), or anywhere else. The
+//     sentinel is the whole point: a caller holding the object it passed in is a window drawing
+//     the previous volume's figures, which is a picture and not an error.
+// =================================================================================================
+{
+  const { vfs } = tree();
+  const store = { ...mountVolume({ snapshot: slotBytes(vfs, 1, 0),
+    journal: new Uint8Array(0), firstSeq: 0 }).store, vfs };
+  const { proc, mounts } = procOf(store);
+  const env = envOver(mounts, vfs);
+  const warned = [];
+  const std = {
+    readFileText: (_env, path) => {
+      if (path === "/proc/fsstat") return textOf(proc, "/fsstat");
+      if (path === "/proc/mounts") return textOf(proc, "/mounts");
+      return -1;
+    },
+    warn: (_env, msg) => warned.push(msg),
+    errnoName: (n) => `errno ${n}`,
+  };
+  const SENTINEL = Object.freeze({ sentinel: true });
+  /* `reads` is seeded because the reader INCREMENTS it, so an unseeded account makes every counter
+   * NaN -- which is what this fixture did first, and is a real way for a window to draw "NaN" at a
+   * reader rather than a figure. The program's own account declares it 0. */
+  const account = { reads: 0 };
+  const ctx = {
+    env, std, account, root: "/", noWalk: false, walkMax: R.WALK_MAX,
+    assumeNames: false, facts: SENTINEL, rowsByView: SENTINEL,
+  };
+  R.reread(ctx);
+
+  clauseThat("the reading writes its facts back, rather than leaving the caller its own object",
+    ctx.facts !== SENTINEL, ctx.facts === SENTINEL ? "still the sentinel" : "replaced");
+  clauseThat("and its rows back too",
+    ctx.rowsByView !== SENTINEL,
+    ctx.rowsByView === SENTINEL ? "still the sentinel" : "replaced");
+  clause("every view the strip offers has rows after one reading",
+    R.VIEWS.map((v) => v.id).filter((id) => Array.isArray(ctx.rowsByView[id])).length,
+    R.VIEWS.length);
+  clauseThat("the volume the facts name is the volume the mount table mounted",
+    account.volume === mounts.root.path,
+    `${JSON.stringify(account.volume)} against ${JSON.stringify(mounts.root.path)}`);
+  clauseThat("and the reading counted itself", account.reads === 1, String(account.reads));
+}
+
 // =================================================================================================
 // The score. Under a control, the declared subset MUST move and everything else MUST hold.
 // =================================================================================================

@@ -671,6 +671,10 @@ export function factRows(spec, facts) {
  * window that had quietly stopped reading one of them.
  */
 export const DEBUGFS_READERS = Object.freeze({
+  /* The whole reading, which the four below are the parts of. On the table so a probe can call the
+   * composition and not only its pieces: every piece was already reachable here and a run with the
+   * composition's write-back deleted still passed 115 of 115. */
+  reread,
   walk, indexByInode, nameRows, underLinkedIn, blobRows, mountRows, factRows,
   parseKeyed, parseMounts, parseBlobTable, keyCell,
   SUPER_ROWS, JOURNAL_ROWS, VIEWS,
@@ -687,6 +691,87 @@ export const DEBUGFS_READERS = Object.freeze({
  * rather than a panel drawn from `undefined` -- and a missing one is exactly what shipped when
  * `wchan` was split, so this is not a hypothetical (391).
  */
+  /**
+   * One read, and it is the only writer of the state above.
+   *
+   * The order is load-bearing in one place: `/proc/fsstat` is read before the walk, because its
+   * `volume` field is what the blob join and the MOUNTS view's `JOURNAL` column are filtered by,
+   * and a walk whose device filter came from a later read could be filtered by a volume that was
+   * not mounted when the walk ran.
+   */
+export function reread(ctx) {
+  const { env, std, account, root, noWalk, walkMax, assumeNames } = ctx;
+  let { facts, rowsByView } = ctx;
+  /* One write-back, on the single exit. `facts` is reassigned on the refusal path above, so a
+   * caller holding the old object would draw the previous volume's figures as this one's. */
+    account.reads += 1;
+    const fsstat = std.readFileText(env, FSSTAT_PATH);
+    if (typeof fsstat === "number") {
+      // The file is the only route to the volume's state, so a refusal here is reported and the
+      // three views that do not need it still work: the mount table and the inode index are
+      // readable without it. An empty `facts` makes every fact cell the unknown mark by
+      // construction, which is the honest picture rather than a blank window.
+      facts = Object.create(null);
+      std.warn(env, `${NAME}: ${FSSTAT_PATH}: ${std.errnoName(fsstat)}\n`);
+    } else {
+      facts = parseKeyed(fsstat);
+    }
+    account.fsstatKeys = Object.keys(facts).length;
+    account.groups = (facts.groups || "").split(" ").filter(Boolean);
+    account.volume = facts.volume === undefined ? "" : facts.volume;
+
+    const mountsText = std.readFileText(env, MOUNTS_PATH);
+    const mounts = typeof mountsText === "number" ? [] : parseMounts(mountsText);
+    if (typeof mountsText === "number") {
+      std.warn(env, `${NAME}: ${MOUNTS_PATH}: ${std.errnoName(mountsText)}\n`);
+    }
+    account.mounts = mounts.length;
+    const volumeRow = mounts.find((m) => m.path === account.volume);
+    // The durable volume's device number, from the mount table and never from a row's own `dev`:
+    // the blob join needs the device of the filesystem the blob table is about, which is a fact
+    // about the mount and not about whichever file the walk happened to see first.
+    const volumeDev = volumeRow ? volumeRow.dev : undefined;
+    account.volumeDev = volumeDev === undefined ? UNKNOWN_CELL : volumeDev;
+
+    const mounted = mountRows(env, mounts, facts.volume);
+    account.statfsRefused = mounted.refused;
+
+    /* `--no-walk` builds the index from the root entry alone, which is the control. It is not
+     * "skip the walk": an empty index would leave the NAMES view with no rows at all, and a view
+     * with nothing in it is a world almost any defect satisfies. One row keeps the view drawn and
+     * takes every name away from the blob table, which is the narrow thing the control is about. */
+    const walked = walk(env, root, noWalk ? 1 : walkMax);
+    account.walked = walked.entries.length;
+    account.walkDirs = walked.dirs;
+    account.truncated = walked.truncated;
+    account.walkRefusals = walked.refusals.length;
+    account.symlinks = walked.entries.filter((e) => e.t === "l").length;
+    account.devices = new Set(walked.entries.map((e) => e.dev)).size;
+
+    const index = indexByInode(walked.entries);
+    account.inodes = index.size;
+    const names = nameRows(index, { assumeNames });
+    account.multiNamed = names.filter((r) => r.foundCount > 1).length;
+    account.underLinked = underLinkedIn(index);
+
+    const table = parseBlobTable(typeof fsstat === "number" ? "" : fsstat);
+    const blobs = blobRows(table, index, volumeDev);
+    account.blobs = keyCell(facts, "blobs");
+    account.blobsShown = blobs.length;
+    account.blobsLimit = keyCell(facts, "blobslimit");
+    account.blobsNamed = blobs.filter((b) => b.names !== UNKNOWN_CELL).length;
+
+    rowsByView = {
+      mounts: mounted.rows,
+      names,
+      blobs,
+      super: factRows(SUPER_ROWS, facts),
+      journal: factRows(JOURNAL_ROWS, facts),
+    };
+  Object.assign(ctx, { facts, rowsByView });
+}
+
+
 export function render(state) {
   const {
     account, cursorByView, env, facts, made,
