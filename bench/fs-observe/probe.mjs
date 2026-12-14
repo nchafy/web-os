@@ -1,6 +1,6 @@
 /**
  * Can the filesystem's own structure be observed honestly from inside the OS? The gate for
- * `/proc/fsstat` and `src/bin/debugfs.mjs`, in plain node, with no browser.
+ * `/proc/fsstat` and `src/views/debugfs.mjs`, in plain node, with no browser.
  *
  * Named by subject and not by milestone, which `CLAUDE.md` §What is where allows for the same
  * reason `range-optional/` and `shell-landing/` are: this is not a milestone's proof, so a row in
@@ -34,7 +34,7 @@
  *   node --experimental-loader ./bench/m20-verbs/loader.mjs bench/fs-observe/probe.mjs \
  *        --control assume-names
  *
- * The loader is `bench/m20-verbs/loader.mjs`: `src/bin/debugfs.mjs` imports `/src/abi.mjs`, a
+ * The loader is `bench/m20-verbs/loader.mjs`: `src/views/debugfs.mjs` imports `/src/abi.mjs`, a
  * root-relative URL node resolves against the filesystem root, so this imports the file that ships
  * rather than a rewritten copy of it.
  */
@@ -61,7 +61,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const PROCFS = new URL("../../src/kernel/procfs.mjs", import.meta.url);
-const DEBUGFS = new URL("../../src/bin/debugfs.mjs", import.meta.url);
+const DEBUGFS = new URL("../../src/views/debugfs.mjs", import.meta.url);
 
 /** Constraint 29: a credential is an argument on every path call, never instance state. */
 const CRED = { uid: 0, gid: 0 };

@@ -40,7 +40,10 @@ import { lockdown } from "./lockdown.mjs";
  * scope (node workers, 31 reps, median, empty module as the baseline). A view that does work at its
  * top level moves itself into the second figure and charges every process in the system for it.
  */
+import "../views/debugfs.mjs";
+import "../views/syscount.mjs";
 import "../views/wchan.mjs";
+import "../views/xray.mjs";
 
 /** The file API, as one object on `env.fs`. Grouped rather than spread across nineteen more keys
  *  because constraint 15's seam is asserted by ENUMERATING what a program was handed: every value

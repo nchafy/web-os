@@ -24064,7 +24064,7 @@ def check_m29(env: Env) -> None:
     controls=(Control.INVERT, Control.NO_ISOLATION, Control.NO_CENSUS, Control.NAIVE_PAIRING),
     labels=M32_LABELS,
     requires_isolation=True,
-    # Root.REPO: this page imports `/src/bin/xray.mjs`, `/src/libos/std.mjs` and `/src/abi.mjs` by
+    # Root.REPO: this page imports `/src/views/xray.mjs`, `/src/libos/std.mjs` and `/src/abi.mjs` by
     # ROOT-RELATIVE url, so a server rooted at `www/` 404s every import it makes.
     root=Root.REPO,
     document=M32_DOCUMENT,

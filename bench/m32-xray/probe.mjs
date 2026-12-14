@@ -430,10 +430,10 @@ function pairCalls(rows, { naive = false } = {}) {
  */
 let XRAY = null;
 try {
-  ({ XRAY_METRICS: XRAY } = await import("../../src/bin/xray.mjs"));
+  ({ XRAY_METRICS: XRAY } = await import("../../src/views/xray.mjs"));
 } catch (error) {
   XRAY = null;
-  console.log(`\nnote: src/bin/xray.mjs not importable here (${error.code || error.message}).`);
+  console.log(`\nnote: src/views/xray.mjs not importable here (${error.code || error.message}).`);
   console.log("      Re-run through the loader to score the real module and the corpus:");
   console.log("      node --experimental-loader ./bench/m20-verbs/loader.mjs "
     + "bench/m32-xray/probe.mjs");

@@ -24,14 +24,15 @@
 //      nobody documented, a path with no mount row (constraint 380).
 //
 // It reads the real `src/kernel/trace.mjs` and the real `renderTrace` out of
-// `src/kernel/devfs.mjs`, and drives the real accumulator out of `src/bin/syscount.mjs` — so the
+// `src/kernel/devfs.mjs`, and drives the real accumulator out of `src/views/syscount.mjs` -- so the
 // subject is the code that ships and not a transcription of it (`docs/PRACTICES.md` P9).
 //
 // What this probe cannot reach, declared rather than left for a reader to notice: The draw path.
-// `paint` is inside `run`, which needs a window, a surface and an event queue, so the clauses below
-// are about the arithmetic and the strings and never about the pixels. `syscount --no-census` is
-// therefore the one of the program's four controls that is NOT scored here — it omits a figure from
-// A band — and it is owed a browser run. The op budget is the one draw-path fact that is reachable,
+// The clauses below are about the arithmetic and the strings and never about the pixels.
+// `syscount --no-census` is the one of the program's four controls NOT scored here -- it omits a
+// figure from a band -- and it is owed a browser run. THAT IS NOW A CHOICE RATHER THAN A LIMIT:
+// since the view was split out (391) `render` is a total function of a state record that issues no
+// syscall, so this probe COULD call it and read the band back. The clause is owed and unwritten. The op budget is the one draw-path fact that is reachable,
 // and it is asserted against this probe's own construction rather than against the program's.
 //
 // Run: Node --experimental-loader ./bench/m20-verbs/loader.mjs bench/syscount/probe.mjs
@@ -49,9 +50,9 @@ import fs from "node:fs";
  * finding a rewritten copy — which is the stale-copy dishonesty `CLAUDE.md` names. */
 let SC = null;
 try {
-  SC = await import("/src/bin/syscount.mjs");
+  SC = await import("/src/views/syscount.mjs");
 } catch (e) {
-  console.log(`FATAL: src/bin/syscount.mjs did not import: ${e.message}`);
+  console.log(`FATAL: src/views/syscount.mjs did not import: ${e.message}`);
   console.log("Run with: node --experimental-loader ./bench/m20-verbs/loader.mjs "
     + "bench/syscount/probe.mjs");
   process.exit(4);
@@ -547,7 +548,10 @@ function runClauses({
 
   /* ─ 7: The man page is an interface (constraint 380) ───────────────────────────────────────── */
   {
-    const src = fs.readFileSync("src/bin/syscount.mjs", "utf8");
+    /* BOTH halves: the program and its view. A `§` citation of the man page may sit in either
+     * since the drawing moved, and a gate reading one would score a moved citation as absent. */
+    const src = fs.readFileSync("src/bin/syscount.mjs", "utf8")
+      + fs.readFileSync("src/views/syscount.mjs", "utf8");
     const doc = fs.existsSync("src/doc/syscount.txt")
       ? fs.readFileSync("src/doc/syscount.txt", "utf8") : null;
     const manifest = fs.readFileSync("src/kernel/providerfs.mjs", "utf8");
@@ -642,7 +646,8 @@ function runClauses({
         .filter((line) => /^[A-Z][A-Z ,'-]*$/.test(line.trimEnd()) && line === line.trimStart())
         .map((line) => line.trimEnd()));
       const cites = [];
-      for (const where of ["src/bin/syscount.mjs", "src/kernel/providerfs.mjs"]) {
+      for (const where of ["src/bin/syscount.mjs", "src/views/syscount.mjs",
+        "src/kernel/providerfs.mjs"]) {
         const text = fs.readFileSync(where, "utf8");
         for (const m2 of text.matchAll(/syscount\.(?:mjs|txt)`?\s*§([A-Z][A-Za-z ]*?)[.,)\s]/g)) {
           cites.push({ where, name: m2[1].trim() });
