@@ -26,9 +26,11 @@
 import {
   DOBJ_BITMAP, EINTR, EHOSTGONE,
   POLLIN, POLLHUP, POLLERR, POLLNVAL,
-  WEV_KEY, WEV_CLOSE, WEV_RESIZE,
+  WEV_KEY, WEV_CLOSE, WEV_RESIZE, WEV_POINTER,
   WKEY_LEFT, WKEY_RIGHT, WKEY_UP, WKEY_DOWN,
-  BITMAP_HEADER, encodeBitmap, encodeBlit, fbShape, keysymOf, keyBytesOf,
+  WMOD_SHIFT, WMOD_ALT, WPTR_LEAVE,
+  BITMAP_HEADER, encodeBitmap, encodeBlit, encodeTextRun,
+  fbShape, keysymOf, keyBytesOf, pointerAt,
 } from "/src/abi.mjs";
 
 const NAME = "doom";
@@ -1066,6 +1068,10 @@ export function renderFrame(r, view) {
     for (const th of list) {
       const info = THING_SPRITES[th.type];
       if (!info) continue;
+      // A collected thing is gone from the world, and the thing object is where that is recorded:
+      // `placeThings` binned these objects by sector at load, so marking the object is the one
+      // place it can be said without a second table keyed by index.
+      if (th.taken) continue;
       const dx = th.x - view.x, dy = th.y - view.y;
       const tz = dx * cosA + dy * sinA;
       if (tz < 4) continue;
@@ -1442,6 +1448,166 @@ export const THING_SPRITES = Object.freeze({
 /** The doomednums that are not things in the world: starts and teleport destinations. */
 export const THING_MARKERS = Object.freeze(new Set([1, 2, 3, 4, 11, 14]));
 
+/**
+ * What collecting a thing does, from `p_inter.c`'s `P_TouchSpecialThing`, as data.
+ *
+ * `THING_SPRITES` already said which things are collectable; this says what each one is FOR, which
+ * is the half that was missing. A row is `{give, n, say}`: the verb, its figure, and the message
+ * the real game prints, kept verbatim because it is the only feedback a player gets that a pickup
+ * landed.
+ *
+ * `clipammo` is Doom's own `{10, 4, 20, 1}` for bullets, shells, cells and rockets, and every ammo
+ * figure below is a multiple of it rather than a number typed out: a box of bullets is five clips,
+ * not "50". A weapon hands over two clips in single player, which is `P_GiveWeapon`'s own
+ * non-deathmatch branch.
+ */
+export const CLIP_AMMO = Object.freeze({ bull: 10, shel: 4, cell: 20, rckt: 1 });
+const ammoRow = (kind, clips, say) => ({ give: "ammo", kind, n: CLIP_AMMO[kind] * clips, say });
+const gunRow = (slot, kind, say) => ({ give: "weapon", n: slot, kind, say });
+
+export const PICKUPS = Object.freeze({
+  // Armour. A class is not a quantity: it decides how much damage the armour absorbs.
+  2018: { give: "armor", n: 100, cls: 1, say: "Picked up the armor." },
+  2019: { give: "armor", n: 200, cls: 2, say: "Picked up the MegaArmor!" },
+  // The two bonuses, which are the only pickups that pass 100 without a sphere.
+  2014: { give: "health", n: 1, max: 200, say: "Picked up a health bonus." },
+  2015: { give: "armor", n: 1, max: 200, cls: 1, bonus: true, say: "Picked up an armor bonus." },
+  2013: { give: "health", n: 100, max: 200, say: "Supercharge!" },
+  2011: { give: "health", n: 10, say: "Picked up a stimpack." },
+  2012: { give: "health", n: 25, say: "Picked up a medikit." },
+  // Keys. Two sets of three, and a door asks for a colour rather than for which set.
+  5:  { give: "key", kind: "blue", say: "Picked up a blue keycard." },
+  6:  { give: "key", kind: "yellow", say: "Picked up a yellow keycard." },
+  13: { give: "key", kind: "red", say: "Picked up a red keycard." },
+  40: { give: "key", kind: "blue", say: "Picked up a blue skull key." },
+  39: { give: "key", kind: "yellow", say: "Picked up a yellow skull key." },
+  38: { give: "key", kind: "red", say: "Picked up a red skull key." },
+  // Ammunition.
+  2007: ammoRow("bull", 1, "Picked up a clip."),
+  2048: ammoRow("bull", 5, "Picked up a box of bullets."),
+  2008: ammoRow("shel", 1, "Picked up 4 shotgun shells."),
+  2049: ammoRow("shel", 5, "Picked up a box of shotgun shells."),
+  2010: ammoRow("rckt", 1, "Picked up a rocket."),
+  2046: ammoRow("rckt", 5, "Picked up a box of rockets."),
+  2047: ammoRow("cell", 1, "Picked up an energy cell."),
+  17:   ammoRow("cell", 5, "Picked up an energy cell pack."),
+  8:    { give: "backpack", say: "Picked up a backpack full of ammo!" },
+  // Weapons, by the slot their key selects. The chainsaw shares slot 1 with the fist.
+  2005: gunRow(1, null, "A chainsaw!  Find some meat!"),
+  2001: gunRow(3, "shel", "You got the shotgun!"),
+  2002: gunRow(4, "bull", "You got the chaingun!"),
+  2003: gunRow(5, "rckt", "You got the rocket launcher!"),
+  2004: gunRow(6, "cell", "You got the plasma gun!"),
+  2006: gunRow(7, "cell", "You got the BFG9000!  Oh, yes."),
+  // The powerups. Each is a timed effect this port does not run yet, so collecting one is
+  // recorded and said, and `powerups` in the account is what says none of them does anything.
+  2022: { give: "power", kind: "invuln", say: "Invulnerability!" },
+  2023: { give: "power", kind: "berserk", say: "Berserk!" },
+  2024: { give: "power", kind: "invis", say: "Partial Invisibility" },
+  2025: { give: "power", kind: "suit", say: "Radiation Shielding Suit" },
+  2026: { give: "power", kind: "map", say: "Computer Area Map" },
+  2045: { give: "power", kind: "goggles", say: "Light Amplification Visor" },
+});
+
+/** A player's ceiling for one ammo kind, which a backpack doubles. `p_inter.c`'s `maxammo`. */
+export function ammoCeiling(player, kind) {
+  return MAX_AMMO[kind] * (player.backpack ? 2 : 1);
+}
+
+/**
+ * Collect one thing, or refuse it. Returns `{took, say}`.
+ *
+ * Refusal is the half that is easy to leave out and is load-bearing: Doom does NOT remove an item
+ * a player cannot benefit from. A stimpack at 100 health and a clip at full ammo stay on the floor,
+ * so walking over them again later works. An engine that always takes the item destroys the pickup
+ * and gives nothing, which looks identical in the moment and leaves the level stripped.
+ *
+ * The asymmetry inside health is the original's, not a simplification. A stimpack goes through
+ * `P_GiveBody`, which refuses at 100; a soulsphere and a health bonus do not, and reach 200. So
+ * `max` present on a row means "this one passes 100" and its absence means "this one stops there".
+ */
+export function collect(player, row) {
+  const no = { took: false, say: "" };
+  if (!row) return no;
+  if (row.give === "health") {
+    const cap = row.max || 100;
+    if (player.health >= cap) return no;
+    player.health = Math.min(cap, player.health + row.n);
+    return { took: true, say: row.say };
+  }
+  if (row.give === "armor") {
+    const cap = row.max || 200;
+    if (!row.bonus && player.armor >= row.n) return no;
+    if (row.bonus && player.armor >= cap) return no;
+    player.armor = Math.min(cap, row.bonus ? player.armor + row.n : row.n);
+    if (row.cls && (row.bonus ? player.armorClass === 0 : true)) player.armorClass = row.cls;
+    return { took: true, say: row.say };
+  }
+  if (row.give === "ammo") {
+    if (player.ammo[row.kind] >= ammoCeiling(player, row.kind)) return no;
+    player.ammo[row.kind] = Math.min(ammoCeiling(player, row.kind),
+      player.ammo[row.kind] + row.n);
+    return { took: true, say: row.say };
+  }
+  if (row.give === "weapon") {
+    const had = player.weapons[row.n];
+    let gave = false;
+    if (row.kind) {
+      const want = CLIP_AMMO[row.kind] * 2;
+      if (player.ammo[row.kind] < ammoCeiling(player, row.kind)) {
+        player.ammo[row.kind] = Math.min(ammoCeiling(player, row.kind),
+          player.ammo[row.kind] + want);
+        gave = true;
+      }
+    }
+    if (had && !gave) return no;
+    player.weapons[row.n] = true;
+    player.weapon = row.n;
+    return { took: true, say: row.say };
+  }
+  if (row.give === "key") {
+    if (player.keys[row.kind]) return no;
+    player.keys[row.kind] = true;
+    return { took: true, say: row.say };
+  }
+  if (row.give === "backpack") {
+    if (player.backpack) return no;
+    player.backpack = true;
+    for (const kind of Object.keys(CLIP_AMMO)) {
+      player.ammo[kind] = Math.min(ammoCeiling(player, kind),
+        player.ammo[kind] + CLIP_AMMO[kind]);
+    }
+    return { took: true, say: row.say };
+  }
+  if (row.give === "power") return { took: true, say: row.say, inert: true };
+  return no;
+}
+
+/**
+ * Every collectable thing the player is standing on, collected.
+ *
+ * The test is Doom's own from `PIT_CheckThing`: a box of the two radii summed, not a circle, and
+ * the height test uses the thing's own `h`. It runs after a move rather than inside one, because a
+ * pickup is `MF_SPECIAL` and not `MF_SOLID` -- it must never refuse the step that reaches it.
+ */
+export function touchThings(level, player) {
+  const got = [];
+  for (let i = 0; i < level.things.length; i += 1) {
+    const th = level.things[i];
+    if (th.taken) continue;
+    const info = THING_SPRITES[th.type];
+    if (!info || !info.pickup) continue;
+    const reach = (info.r || 20) + player.radius;
+    if (Math.abs(th.x - player.x) >= reach) continue;
+    if (Math.abs(th.y - player.y) >= reach) continue;
+    const r = collect(player, PICKUPS[th.type]);
+    if (!r.took) { got.push({ index: i, type: th.type, refused: true }); continue; }
+    th.taken = true;
+    got.push({ index: i, type: th.type, say: r.say, inert: r.inert === true });
+  }
+  return got;
+}
+
 /* ---- §6 moving through the world --------------------------------------------------------------
  *
  * `P_TryMove`. A move is not a collision test against walls: it is a test against the OPENING a
@@ -1652,8 +1818,23 @@ export function spawnPlayer(level) {
      * open and the door code looked like the thing that was broken.
      */
     dropoff: true,
+    /* What the player carries. Doom's `P_SetupLevel` starts a player on 100 health, no armour, the
+     * fist and the pistol, and 50 bullets -- `MT_PLAYER`'s own defaults, not a choice made here.
+     * `weapons` is indexed by Doom's own slot numbers, so slot 0 is unused and the row a key names
+     * is the row the key says. */
+    health: 100,
+    armor: 0,
+    armorClass: 0,
+    weapon: 2,
+    weapons: [false, true, true, false, false, false, false, false],
+    ammo: { bull: 50, shel: 0, rckt: 0, cell: 0 },
+    keys: { blue: false, yellow: false, red: false },
+    backpack: false,
   };
 }
+
+/** Doom's own per-type ammo ceilings, `p_inter.c` `maxammo`, doubled by a backpack. */
+export const MAX_AMMO = Object.freeze({ bull: 200, shel: 50, rckt: 50, cell: 300 });
 
 /* ---- §7 doors, lifts and switches -------------------------------------------------------------
  *
@@ -2169,6 +2350,18 @@ export function frameToStrips(r, pal, bufs, shape) {
  * here is therefore a TAP: one press is one tic of movement or one action. The manual page says so,
  * because a player who expects to hold a key will think the program is broken rather than that the
  * event stream has no release in it.
+ *
+ * Doom's two modifiers are a different case and are NOT subject to that limit, which is the
+ * finding behind constraint 393. `key_speed` is right Shift and `key_strafe` is right Alt, and a
+ * modifier is not a key whose release has to be waited for -- it rides the `mods` word of the very
+ * event it modifies. So run and strafe are readable exactly, today, with no ABI change, and
+ * `run: []` being bound to nothing was the live-looking control this file's own rules forbid.
+ *
+ * `key_fire` is the one default that cannot be honoured. It is right Ctrl pressed ALONE, and
+ * `src/abi.mjs`'s keysym table has no row for a bare modifier -- a Ctrl press on its own reaches a
+ * process as nothing at all. So fire keeps a byte key as its substitute and `src/doc/doom.txt`
+ * says which default it stands in for, on `src/wm/chords.mjs`'s precedent for a chord this shell
+ * may not have.
  */
 export const KEYMAP = Object.freeze({
   forward: ["w", "W"],
@@ -2179,10 +2372,12 @@ export const KEYMAP = Object.freeze({
   turnRight: ["e", "E"],
   use: [" "],
   fire: ["f", "F"],
-  run: [],
   quit: ["x", "X"],
   map: ["\t"],
 });
+
+/** Doom's weapon-select row, `1` to `7`, which is the one default this port can honour verbatim. */
+export const WEAPON_KEYS = Object.freeze(["1", "2", "3", "4", "5", "6", "7"]);
 
 /** The keysyms that are not characters, taken from the ABI's own table rather than named here. */
 const ARROWS = Object.freeze({
@@ -2192,23 +2387,69 @@ const ARROWS = Object.freeze({
   [WKEY_RIGHT]: "turnRight",
 });
 
-/** A window key event to one of `KEYMAP`'s actions, or null. */
+/** A window key event to one of `KEYMAP`'s actions, or null. Modifiers are `intentFor`'s. */
 export function actionFor(ev) {
   const sym = keysymOf(ev);
   if (sym && ARROWS[sym]) return ARROWS[sym];
   const bytes = keyBytesOf(ev);
   if (!bytes || !bytes.length) return null;
   const ch = String.fromCharCode(bytes[0]);
+  if (WEAPON_KEYS.includes(ch)) return "weapon";
   for (const [action, keys] of Object.entries(KEYMAP)) {
     if (keys.includes(ch)) return action;
   }
   return null;
 }
 
-/** How far one press moves and turns. Doom's `forwardmove[1]`/`sidemove[1]` are per tic. */
+/** Which weapon slot a key names, 1 to 7, or 0 for a key that names none. */
+export function weaponSlotFor(ev) {
+  const bytes = keyBytesOf(ev);
+  if (!bytes || !bytes.length) return 0;
+  return WEAPON_KEYS.indexOf(String.fromCharCode(bytes[0])) + 1;
+}
+
+/**
+ * What one key event asked for: the action, and whether Doom's two modifiers were held with it.
+ *
+ * The Alt substitution happens HERE and not in `applyAction`, because in Doom a strafe modifier
+ * does not modify a turn -- it replaces it. `key_strafe` held makes the turn keys strafe keys, so
+ * `Alt+turnLeft` IS `strafeLeft` and there is no sense in which a turn also happened. Applying it
+ * later would need every caller to remember the swap, which is the second definition this file's
+ * own rules forbid.
+ */
+export function intentFor(ev) {
+  const action = actionFor(ev);
+  if (!action) return null;
+  const mods = ev.mods >>> 0;
+  const run = (mods & WMOD_SHIFT) !== 0;
+  const strafe = (mods & WMOD_ALT) !== 0;
+  if (strafe && action === "turnLeft") return { action: "strafeLeft", run, strafe };
+  if (strafe && action === "turnRight") return { action: "strafeRight", run, strafe };
+  return { action, run, strafe };
+}
+
+/**
+ * Doom's own per-tic movement tables, from `g_game.c`: `forwardmove`, `sidemove` and `angleturn`,
+ * each indexed by whether `key_speed` is held. The RATIO is what is faithful here; the absolute
+ * scale is this port's, because the real engine accumulates momentum under friction through
+ * `P_Thrust` and this one applies a displacement per tic.
+ */
+export const DOOM_FORWARD = Object.freeze([0x19, 0x32]);
+export const DOOM_SIDE = Object.freeze([0x18, 0x28]);
+export const DOOM_TURN = Object.freeze([640, 1280]);
+
+/** How far one press moves and turns at walking pace. The running figures are derived, never
+ *  written down twice: a second constant is how the two stop being Doom's ratio. */
 export const MOVE_PER_PRESS = 24;
 export const SIDE_PER_PRESS = 20;
 export const TURN_PER_PRESS = Math.PI / 16;
+
+/** The same three at running pace, scaled by Doom's own tables. */
+export const RUN_SCALE = Object.freeze({
+  forward: DOOM_FORWARD[1] / DOOM_FORWARD[0],
+  side: DOOM_SIDE[1] / DOOM_SIDE[0],
+  turn: DOOM_TURN[1] / DOOM_TURN[0],
+});
 
 /** Each movement action as `[forward, strafe]` in the player's own frame. The one place the four
  *  directions are spelled, so a sign is wrong in one place or in none. */
@@ -2223,10 +2464,11 @@ export const MOVE_VECTORS = Object.freeze({
  * One press, applied. Returns what happened so the account can separate a refused move from a move
  * that was never asked for -- "the player did not move" is not a diagnosis.
  */
-export function applyAction(world, player, action) {
+export function applyAction(world, player, action, run = false) {
   const lvl = world.level;
-  if (action === "turnLeft") { player.angle += TURN_PER_PRESS; return { turned: 1 }; }
-  if (action === "turnRight") { player.angle -= TURN_PER_PRESS; return { turned: 1 }; }
+  const turn = run ? TURN_PER_PRESS * RUN_SCALE.turn : TURN_PER_PRESS;
+  if (action === "turnLeft") { player.angle += turn; return { turned: 1, ran: run ? 1 : 0 }; }
+  if (action === "turnRight") { player.angle -= turn; return { turned: 1, ran: run ? 1 : 0 }; }
   if (action === "use") {
     const r = useLines(world, player);
     return { used: 1, fired: r.fired ? 1 : 0, why: r.why || "" };
@@ -2238,15 +2480,142 @@ export function applyAction(world, player, action) {
   const step = MOVE_VECTORS[action];
   if (!step) return {};
   const [fwd, side] = step;
+  const reach = run ? MOVE_PER_PRESS * RUN_SCALE.forward : MOVE_PER_PRESS;
+  const sideways = run ? SIDE_PER_PRESS * RUN_SCALE.side : SIDE_PER_PRESS;
   const cos = Math.cos(player.angle), sin = Math.sin(player.angle);
-  dx = cos * fwd * MOVE_PER_PRESS + sin * side * SIDE_PER_PRESS;
-  dy = sin * fwd * MOVE_PER_PRESS - cos * side * SIDE_PER_PRESS;
+  dx = cos * fwd * reach + sin * side * sideways;
+  dy = sin * fwd * reach - cos * side * sideways;
   const ox = player.x, oy = player.y;
   const how = slideMove(lvl, player, dx, dy);
   if (how === "none") return { refused: 1 };
   // Walking over a trigger fires it. This is the only route a walk-triggered lift or door has.
   const fired = crossLines(world, player, ox, oy, player.x, player.y);
-  return { moved: 1, slid: how === "full" ? 0 : 1, crossed: fired.length };
+  return {
+    moved: 1, slid: how === "full" ? 0 : 1, crossed: fired.length, ran: run ? 1 : 0,
+  };
+}
+
+/**
+ * Doom's mouse, which is the half of the controls that the missing key release does not reach.
+ *
+ * A pointer event carries a POSITION, not a held state, so turning by the delta between two of
+ * them needs nothing the ABI does not already send -- and that is why the mouse is the answer to a
+ * player who finds the keyboard slow. Constraint 393 carries the reasoning.
+ *
+ * The buttons are Doom's own, from `m_misc.c`: `mouseb_fire` is 0, `mouseb_strafe` 1 and
+ * `mouseb_forward` 2, which over this ABI's `buttons` word is left, right and middle. Vertical
+ * motion walks, as vanilla did -- there was no `novert` until the source ports.
+ *
+ * What is NOT faithful, stated: the real driver read a RELATIVE motion from the mouse itself, so
+ * it never ran out of desk. A pointer event here is absolute within the window, so a long turn
+ * reaches the frame's edge and stops. Closing that needs a pointer lock, which is a capability no
+ * syscall offers and which a process may not reach for.
+ */
+export const MOUSE_TURN_PER_PX = Math.PI / 640;
+export const MOUSE_MOVE_PER_PX = 0.6;
+
+/** The delta between two pointer samples as a Doom intent, or null before there is a previous. */
+export function pointerIntent(prev, ev) {
+  const at = pointerAt(ev);
+  const down = at.buttons >>> 0;
+  const out = {
+    fire: (down & 1) !== 0,
+    strafe: (down & 2) !== 0,
+    forward: (down & 4) !== 0,
+    turn: 0, walk: 0, side: 0, at,
+  };
+  if (!prev) return out;
+  const dx = at.x - prev.x, dy = at.y - prev.y;
+  // Held strafe spends horizontal motion on sidestepping instead of turning, which is what
+  // `mouseb_strafe` does in the real engine rather than suppressing the axis.
+  out.turn = out.strafe ? 0 : -dx * MOUSE_TURN_PER_PX;
+  out.side = out.strafe ? dx * MOUSE_MOVE_PER_PX : 0;
+  out.walk = -dy * MOUSE_MOVE_PER_PX;
+  return out;
+}
+
+/**
+ * A continuous motion, applied: a turn in radians and a displacement in map units.
+ *
+ * Separate from `applyAction` because the two take different arguments and mean different things.
+ * An action is one tic of a named direction; this is an arbitrary vector, which is what a mouse
+ * produces and what a key never can. Collapsing them would need a parameter telling a caller's case
+ * apart, and both would then carry the other's units.
+ */
+export function applyMotion(world, player, motion) {
+  const lvl = world.level;
+  let turned = 0, moved = 0, slid = 0, refused = 0, crossed = 0;
+  if (motion.turn) { player.angle += motion.turn; turned = 1; }
+  const fwd = motion.walk || 0, side = motion.side || 0;
+  if (fwd || side) {
+    const cos = Math.cos(player.angle), sin = Math.sin(player.angle);
+    const dx = cos * fwd + sin * side;
+    const dy = sin * fwd - cos * side;
+    const ox = player.x, oy = player.y;
+    const how = slideMove(lvl, player, dx, dy);
+    if (how === "none") refused = 1;
+    else {
+      moved = 1;
+      slid = how === "full" ? 0 : 1;
+      crossed = crossLines(world, player, ox, oy, player.x, player.y).length;
+    }
+  }
+  return { turned, moved, slid, refused, crossed };
+}
+
+/* ---- §9 the status bar ------------------------------------------------------------------------
+ *
+ * Doom's status bar is a 32-pixel strip of artwork at the bottom of a 200-pixel screen, with the
+ * 3D view drawn into the 168 above it. This is NOT that: it is a text line over the bottom of a
+ * full-height view, because the artwork is `STBAR` plus a digit font and shrinking the view is a
+ * change to every clause that measures the picture.
+ *
+ * What it is for is the half "I cannot pick anything up" was really about. A collection that
+ * changes only a number inside the process is indistinguishable from one that never happened, so
+ * the counters go on screen and the message the real game prints goes with them.
+ */
+
+/** How long a pickup message stays up, in tics. Doom's own `HU_MSGTIMEOUT` is 4 seconds. */
+export const MESSAGE_TICS = 4 * 35;
+
+/** The status line's own colours, as `0xRRGGBBAA`. Doom's bar draws its numbers in red. */
+const HUD_RED = 0xff3030ff;
+const HUD_TEXT = 0xd8d8d8ff;
+const HUD_SIZE = 8;
+
+/** Which weapon slots the player owns, as Doom's `ARMS` panel writes them: 2 to 7, held or not. */
+export function armsText(player) {
+  const out = [];
+  for (let slot = 2; slot <= 7; slot += 1) out.push(player.weapons[slot] ? String(slot) : ".");
+  return out.join("");
+}
+
+/** The keys held, by initial, in Doom's own blue-yellow-red order. */
+export function keysText(player) {
+  const held = [
+    player.keys.blue ? "B" : "", player.keys.yellow ? "Y" : "", player.keys.red ? "R" : "",
+  ].join("");
+  return held || "-";
+}
+
+/** Which ammo kind the current weapon spends, or null for the fist and the chainsaw. */
+export const WEAPON_AMMO = Object.freeze([
+  null, null, "bull", "shel", "bull", "rckt", "cell", "cell",
+]);
+
+/** The status line and the message line as display-list ops, drawn over the finished frame. */
+export function hudOps(player, message) {
+  const kind = WEAPON_AMMO[player.weapon];
+  const ammo = kind ? String(player.ammo[kind]) : "--";
+  const line = `AMMO ${ammo}   HEALTH ${player.health}%   ARMS ${armsText(player)}`
+    + `   ARMOR ${player.armor}%   KEYS ${keysText(player)}`;
+  const ops = encodeTextRun(line, {
+    x: 4, y: H - 6, size: HUD_SIZE, rgba: HUD_RED,
+  });
+  if (!message) return ops;
+  return ops.concat(encodeTextRun(message, {
+    x: 4, y: 10, size: HUD_SIZE, rgba: HUD_TEXT,
+  }));
 }
 
 const round = (x, p) => Math.round(x * 10 ** p) / 10 ** p;
@@ -2300,6 +2669,16 @@ export async function run(env) {
     startX: 0, startY: 0, startAng: 0, camX: 0, camY: 0, camAng: 0,
     keys: 0, unknownKeys: 0, moves: 0, slides: 0, refusedMoves: 0, uses: 0, usesFired: 0,
     crossed: 0, tics: 0, thinkersPeak: 0, resizes: 0, refusals: 0,
+    /* The controls, counted apart from each other so a dead one is visible as a zero. `runSteps`
+     * and `strafeSteps` are the two modifiers constraint 393 is about, and `pointers` against
+     * `mouseTurns` separates "the mouse reaches this program" from "the mouse moves the player":
+     * before 393 the first was already true and the second never was. */
+    pointers: 0, mouseTurns: 0, runSteps: 0, strafeSteps: 0, fires: 0, weaponSwitches: 0,
+    /* `pickupsRefused` is not a failure count. Doom leaves an item a player cannot use on the
+     * floor, so a stimpack at full health is a refusal that is CORRECT, and the two are counted
+     * apart because an engine that always collects looks identical on `pickups` alone. */
+    pickups: 0, pickupsRefused: 0, powerups: 0,
+    health: 0, armor: 0, weapon: 0, bullets: 0, keysHeld: 0,
     why: "", holdWhy: "",
   };
 
@@ -2381,6 +2760,14 @@ export async function run(env) {
   const t0 = performance.now();
   let deadline = t0;
   let quit = false;
+  /* The previous pointer sample, which is what makes a turn a DELTA. Null means there is no
+   * previous one -- at startup, and after a leave -- and the next sample only establishes a
+   * baseline rather than moving the player. */
+  let lastPointer = null;
+  /* The last pickup message and the tic it landed on, so the status line can hold it for a moment
+   * the way the real game's does rather than for one frame nobody can read. */
+  let said = "";
+  let saidAt = 0;
 
   for (;;) {
     const now = performance.now();
@@ -2407,12 +2794,40 @@ export async function run(env) {
           for (const ev of evs) {
             if (ev.type === WEV_CLOSE) { closing = true; break; }
             if (ev.type === WEV_RESIZE) { account.resizes += 1; continue; }
+            if (ev.type === WEV_POINTER) {
+              account.pointers += 1;
+              /* A leave carries no position (constraint 304), so it ends the gesture rather than
+               * being sampled: taking `a`/`b` from it would turn a pointer going out of the frame
+               * into one enormous turn. */
+              if ((ev.mods >>> 0) & WPTR_LEAVE) { lastPointer = null; continue; }
+              const m = pointerIntent(lastPointer, ev);
+              lastPointer = m.at;
+              if (m.fire) account.fires += 1;
+              if (m.turn || m.walk || m.side) {
+                const did = applyMotion(world, player, m);
+                account.mouseTurns += did.turned;
+                account.moves += did.moved;
+                account.slides += did.slid;
+                account.refusedMoves += did.refused;
+                account.crossed += did.crossed;
+              }
+              continue;
+            }
             if (ev.type !== WEV_KEY) continue;
             account.keys += 1;
-            const action = actionFor(ev);
-            if (!action) { account.unknownKeys += 1; continue; }
+            const want = intentFor(ev);
+            if (!want) { account.unknownKeys += 1; continue; }
+            const action = want.action;
             if (action === "quit") { quit = true; break; }
-            const did = applyAction(world, player, action);
+            if (action === "fire") { account.fires += 1; continue; }
+            if (action === "weapon") {
+              const slot = weaponSlotFor(ev);
+              if (slot) { player.weapon = slot; account.weaponSwitches += 1; }
+              continue;
+            }
+            if (want.run) account.runSteps += 1;
+            if (want.strafe) account.strafeSteps += 1;
+            const did = applyAction(world, player, action, want.run);
             account.moves += did.moved || 0;
             account.slides += did.slid || 0;
             account.refusedMoves += did.refused || 0;
@@ -2429,6 +2844,16 @@ export async function run(env) {
     // being 28 ms means. A door that took 62 tics to open takes 62 frames.
     const live = runTic(world);
     account.tics += 1;
+    /* Collected once a tic and not once a move, because a lift can carry an item to the player and
+     * because a mouse and a key both move them: a pickup hung off either input would be two call
+     * sites deciding the same thing. */
+    for (const got of touchThings(level, player)) {
+      if (got.refused) { account.pickupsRefused += 1; continue; }
+      account.pickups += 1;
+      if (got.inert) account.powerups += 1;
+      said = got.say;
+      saidAt = account.tics;
+    }
     if (live > account.thinkersPeak) account.thinkersPeak = live;
     // A sector that moved under the player's feet changes the floor they stand on, and nothing
     // else re-reads it: `tryMove` only runs when a key arrives.
@@ -2467,7 +2892,12 @@ export async function run(env) {
       }
     }
     if (refused) break;
-    const dr = env.win.draw(made.fd, ops);
+    /* The four blits never change -- the data-object fds are stable -- so `ops` is a
+     * constant prefix and only the status line is rebuilt. A message older than
+     * `MESSAGE_TICS` is dropped here rather than cleared at its own tic, so there is one
+     * expression deciding whether it is still up. */
+    const fresh = said && (account.tics - saidAt) < MESSAGE_TICS ? said : "";
+    const dr = env.win.draw(made.fd, ops.concat(hudOps(player, fresh)));
     if (dr < 0) {
       account.refusals += 1;
       account.why = `win_draw: ${std.errnoName(dr)}`;
@@ -2498,6 +2928,11 @@ export async function run(env) {
   account.camX = round(player.x, 4);
   account.camY = round(player.y, 4);
   account.camAng = round(player.angle, 6);
+  account.health = player.health;
+  account.armor = player.armor;
+  account.weapon = player.weapon;
+  account.bullets = player.ammo.bull;
+  account.keysHeld = Object.values(player.keys).filter(Boolean).length;
   account.ms = round(performance.now() - t0, 3);
   const sorted = frameMs.slice().sort((p, q) => p - q);
   account.fps = account.ms > 0 ? round((account.frames * 1000) / account.ms, 2) : 0;

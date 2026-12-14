@@ -1,0 +1,437 @@
+// Can a player use Doom's own controls, and pick anything up?
+//
+//   node bench/m37-doom/controls.mjs
+//   node bench/m37-doom/controls.mjs --controls
+//   node bench/m37-doom/controls.mjs --control always-collect
+//
+// Two subjects, and both fail the same quiet way.
+//
+// A control that is bound to nothing is indistinguishable from one that is bound and ineffective:
+// `run: []` shipped in `KEYMAP` for a whole milestone, and the symptom was a player who thought the
+// program was slow. So every clause here asserts a DISPLACEMENT or a FLAG and never that a handler
+// ran, and the run and strafe clauses compare against the walking figure rather than a constant --
+// Doom's ratio is the thing being checked, so a port that scaled both by the same wrong number
+// would still have to pass.
+//
+// A pickup is worse, because the refusal is correct. Doom leaves an item a player cannot use on the
+// floor: a stimpack at 100 health is NOT collected, and an engine that always collects destroys it
+// and gives nothing. Both worlds show the same thing vanishing from under the player on the first
+// touch, so `--control always-collect` is the one that separates them, and the clause it must move
+// is the one asserting the item is still on the floor afterwards.
+
+import fs from "node:fs";
+import path from "node:path";
+import process from "node:process";
+
+import {
+  WEV_KEY, WEV_POINTER, WMOD_SHIFT, WMOD_ALT, WKEY_UP, WKEY_LEFT, WPTR_LEAVE,
+} from "../../src/abi.mjs";
+
+const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "..");
+const WAD = path.join(REPO, "src", "share", "freedoom", "freedoom1.wad");
+const SRC = path.join(REPO, "src", "bin", "doom.mjs");
+
+const results = [];
+const ok = (name, cond, detail) => {
+  results.push({ name, ok: Boolean(cond), detail });
+  console.log(`${cond ? "ok  " : "FAIL"} ${name}`);
+  if (!cond) console.log(`       ${JSON.stringify(detail)}`);
+  return Boolean(cond);
+};
+
+const raw = new Uint8Array(fs.readFileSync(WAD));
+
+/** A key event as the kernel builds one: a keysym rides `c`, a byte count `a` and the bytes `b`. */
+const keyEv = (ch, mods = 0) => ({
+  type: WEV_KEY, a: 1, b: ch.charCodeAt(0), c: 0, mods,
+});
+const symEv = (sym, mods = 0) => ({ type: WEV_KEY, a: 0, b: 0, c: sym, mods });
+const ptrEv = (x, y, buttons = 0, mods = 0) => ({
+  type: WEV_POINTER, a: x, b: y, c: buttons, mods,
+});
+
+function readingsOf(mod) {
+  const wad = mod.parseWad(raw);
+  const lvl = mod.readLevel(wad, "E1M1");
+  const out = {};
+
+  /* ---- the two modifiers, which are the whole of constraint 393 ---------------------------- */
+
+  // A walk forward and a run forward from the same spot, compared as a RATIO against Doom's own
+  // table. Asserting a distance would pass for a port that scaled both wrongly by one factor.
+  {
+    const w = mod.makeWorld(lvl);
+    const walker = mod.spawnPlayer(lvl);
+    const runner = mod.spawnPlayer(lvl);
+    const want = mod.intentFor(symEv(WKEY_UP));
+    const wantRun = mod.intentFor(symEv(WKEY_UP, WMOD_SHIFT));
+    out.walkSaysRun = want.run ? 1 : 0;
+    out.runSaysRun = wantRun.run ? 1 : 0;
+    mod.applyAction(w, walker, want.action, want.run);
+    mod.applyAction(mod.makeWorld(lvl), runner, wantRun.action, wantRun.run);
+    const far = (p) => Math.hypot(p.x - lvl.spawn.x, p.y - lvl.spawn.y);
+    const walked = far(walker), ran = far(runner);
+    out.runRatio = walked > 0 ? Math.round((ran / walked) * 1000) / 1000 : 0;
+    out.doomRunRatio = Math.round(mod.RUN_SCALE.forward * 1000) / 1000;
+  }
+
+  // Alt turns a turn key into a strafe. The angle is what separates them: a strafe does not turn,
+  // so a port that applied the modifier as "also strafe" would move the player AND the view.
+  {
+    const w = mod.makeWorld(lvl);
+    const p = mod.spawnPlayer(lvl);
+    const a0 = p.angle;
+    const want = mod.intentFor(symEv(WKEY_LEFT, WMOD_ALT));
+    out.altAction = want.action;
+    out.altSaysStrafe = want.strafe ? 1 : 0;
+    mod.applyAction(w, p, want.action, want.run);
+    out.altTurned = Math.abs(p.angle - a0) > 1e-9 ? 1 : 0;
+    out.altMoved = Math.hypot(p.x - lvl.spawn.x, p.y - lvl.spawn.y) > 1 ? 1 : 0;
+    // ...and without it the same key turns and does not move.
+    const q = mod.spawnPlayer(lvl);
+    const plain = mod.intentFor(symEv(WKEY_LEFT));
+    out.plainAction = plain.action;
+    mod.applyAction(mod.makeWorld(lvl), q, plain.action, plain.run);
+    out.plainTurned = Math.abs(q.angle - a0) > 1e-9 ? 1 : 0;
+    out.plainMoved = Math.hypot(q.x - lvl.spawn.x, q.y - lvl.spawn.y) > 1 ? 1 : 0;
+  }
+
+  /* ---- the weapon row ----------------------------------------------------------------------- */
+  {
+    out.slotFor3 = mod.weaponSlotFor(keyEv("3"));
+    out.slotFor7 = mod.weaponSlotFor(keyEv("7"));
+    // `8` is not a Doom slot in Doom 1 and must name none rather than reading as slot 8.
+    out.slotFor8 = mod.weaponSlotFor(keyEv("8"));
+    out.actionFor3 = mod.actionFor(keyEv("3"));
+  }
+
+  /* ---- the mouse, which needs no key release ------------------------------------------------ */
+  {
+    // The first sample has no previous, so it establishes a baseline and moves nothing. Without
+    // this the opening pointer position reads as one enormous turn away from the origin.
+    const first = mod.pointerIntent(null, ptrEv(160, 100));
+    out.firstSampleTurn = first.turn;
+    out.firstSampleWalk = first.walk;
+
+    const base = { x: 160, y: 100 };
+    const right = mod.pointerIntent(base, ptrEv(180, 100));
+    const left = mod.pointerIntent(base, ptrEv(140, 100));
+    // Moving the mouse right turns right, which is a NEGATIVE angle step in this engine's frame.
+    out.mouseRightTurnsNegative = right.turn < 0 ? 1 : 0;
+    out.mouseTurnIsSymmetric = Math.abs(right.turn + left.turn) < 1e-12 ? 1 : 0;
+    out.mouseTurnPerPx = Math.round((Math.abs(right.turn) / 20) * 1e9) / 1e9;
+
+    // Vertical motion walks, as vanilla did.
+    const up = mod.pointerIntent(base, ptrEv(160, 80));
+    out.mouseUpWalksForward = up.walk > 0 ? 1 : 0;
+
+    // The right button is `mouseb_strafe`: it spends horizontal motion on sidestepping, and the
+    // view must not turn while it is held.
+    const strafed = mod.pointerIntent(base, ptrEv(180, 100, 2));
+    out.strafeButtonSaysStrafe = strafed.strafe ? 1 : 0;
+    out.strafeButtonTurn = strafed.turn;
+    out.strafeButtonSide = strafed.side !== 0 ? 1 : 0;
+
+    // The left button is `mouseb_fire`.
+    out.leftButtonFires = mod.pointerIntent(base, ptrEv(160, 100, 1)).fire ? 1 : 0;
+  }
+
+  // A leave carries no position, so a program that samples it turns the view by the distance from
+  // the last real point to a field that is not a coordinate at all.
+  {
+    const w = mod.makeWorld(lvl);
+    const p = mod.spawnPlayer(lvl);
+    const a0 = p.angle;
+    const m = mod.pointerIntent({ x: 300, y: 100 }, ptrEv(0, 0, 0, WPTR_LEAVE));
+    // The reading is what a program that IGNORED the leave bit would do with that event.
+    out.leaveWouldTurn = Math.abs(m.turn) > 0.1 ? 1 : 0;
+    mod.applyMotion(w, p, { turn: 0, walk: 0, side: 0 });
+    out.idleMotionTurns = Math.abs(p.angle - a0) > 1e-12 ? 1 : 0;
+  }
+
+  /* ---- picking things up --------------------------------------------------------------------- */
+
+  // Put the player on top of a real clip from the real map, rather than inventing a thing: a
+  // fixture thing would prove the collector and say nothing about the table it is keyed by.
+  const clipAt = lvl.things.findIndex((t) => t.type === 2007);
+  const stimAt = lvl.things.findIndex((t) => t.type === 2011);
+  out.mapHasAClip = clipAt >= 0 ? 1 : 0;
+  out.mapHasAStimpack = stimAt >= 0 ? 1 : 0;
+
+  if (clipAt >= 0) {
+    const level = mod.readLevel(wad, "E1M1");
+    const p = mod.spawnPlayer(level);
+    const th = level.things[clipAt];
+    p.x = th.x; p.y = th.y;
+    const before = p.ammo.bull;
+    const got = mod.touchThings(level, p);
+    out.clipTaken = got.filter((g) => !g.refused).length;
+    out.clipGave = p.ammo.bull - before;
+    out.clipSays = got.length && got[0].say ? 1 : 0;
+    out.clipGoneAfter = th.taken === true ? 1 : 0;
+    // Standing on it again gives nothing, because the thing is gone from the world.
+    const again = mod.touchThings(level, p);
+    out.clipSecondTouch = again.length;
+  }
+
+  if (stimAt >= 0) {
+    const level = mod.readLevel(wad, "E1M1");
+    const p = mod.spawnPlayer(level);
+    const th = level.things[stimAt];
+    p.x = th.x; p.y = th.y;
+    // At full health a stimpack gives nothing AND stays on the floor. The second half is the one
+    // an always-collecting engine gets wrong, and it is invisible in the moment.
+    p.health = 100;
+    const refused = mod.touchThings(level, p);
+    const mine = refused.find((g) => g.index === stimAt);
+    out.stimAtFullRefused = mine && mine.refused === true ? 1 : 0;
+    out.stimStillThere = th.taken === true ? 0 : 1;
+    out.stimHealthAtFull = p.health;
+    // Hurt, the same stimpack is taken and heals exactly 10.
+    p.health = 60;
+    const taken = mod.touchThings(level, p);
+    out.stimWhenHurtTaken = taken.filter((g) => !g.refused && g.index === stimAt).length;
+    out.stimHealedBy = p.health - 60;
+    out.stimGoneAfter = th.taken === true ? 1 : 0;
+  }
+
+  /* ---- the ceilings, which are the other half of a refusal ----------------------------------- */
+  {
+    const p = mod.spawnPlayer(lvl);
+    out.bulletCeiling = mod.ammoCeiling(p, "bull");
+    p.backpack = true;
+    out.bulletCeilingWithPack = mod.ammoCeiling(p, "bull");
+
+    const q = mod.spawnPlayer(lvl);
+    q.ammo.bull = mod.MAX_AMMO.bull;
+    out.fullClipRefused = mod.collect(q, mod.PICKUPS[2007]).took ? 0 : 1;
+
+    // A weapon hands over two clips and selects itself, which is `P_GiveWeapon`'s single-player
+    // branch rather than a number written here.
+    const g = mod.spawnPlayer(lvl);
+    const shells = g.ammo.shel;
+    const r = mod.collect(g, mod.PICKUPS[2001]);
+    out.shotgunTaken = r.took ? 1 : 0;
+    out.shotgunGaveShells = g.ammo.shel - shells;
+    out.shotgunTwoClips = g.ammo.shel - shells === mod.CLIP_AMMO.shel * 2 ? 1 : 0;
+    out.shotgunSelected = g.weapon;
+    // Taking it again with the ammo already full gives nothing, so the pickup stays.
+    g.ammo.shel = mod.ammoCeiling(g, "shel");
+    out.secondShotgunRefused = mod.collect(g, mod.PICKUPS[2001]).took ? 0 : 1;
+
+    // Green armour refuses at 100 and the bonus does not, which is the asymmetry in the original.
+    const a = mod.spawnPlayer(lvl);
+    a.armor = 100;
+    out.greenArmorRefusedAt100 = mod.collect(a, mod.PICKUPS[2018]).took ? 0 : 1;
+    out.armorBonusTakenAt100 = mod.collect(a, mod.PICKUPS[2015]).took ? 1 : 0;
+    out.armorAfterBonus = a.armor;
+  }
+
+  /* ---- the status line, which is how a player sees any of the above ------------------------- */
+  {
+    const p = mod.spawnPlayer(lvl);
+    p.health = 73;
+    p.weapons[3] = true;
+    p.keys.red = true;
+    const ops = mod.hudOps(p, "Picked up a clip.");
+    out.hudOpCount = ops.length;
+    out.armsRow = mod.armsText(p);
+    out.keysRow = mod.keysText(p);
+    // The text rides continuation records, so the readable assertion is over the decoded run.
+    const text = mod.hudOps(p, "")
+      .filter((o) => o.a3 !== undefined && o.a3 > 0).length;
+    out.hudHasAHeader = text > 0 ? 1 : 0;
+    out.hudGrowsWithAMessage = mod.hudOps(p, "x").length > mod.hudOps(p, "").length ? 1 : 0;
+  }
+
+  return out;
+}
+
+const mainMod = await import("../../src/bin/doom.mjs");
+const BASE = readingsOf(mainMod);
+
+/* ---- clauses ----------------------------------------------------------------------------- */
+
+ok("shift on a key event reads as run", BASE.runSaysRun === 1 && BASE.walkSaysRun === 0,
+  { walk: BASE.walkSaysRun, run: BASE.runSaysRun });
+ok("and running covers Doom's own multiple of a walk", BASE.runRatio === BASE.doomRunRatio,
+  { measured: BASE.runRatio, fromDoomsTable: BASE.doomRunRatio });
+ok("alt turns a turn key into a strafe", BASE.altAction === "strafeLeft"
+  && BASE.altSaysStrafe === 1, { action: BASE.altAction, strafe: BASE.altSaysStrafe });
+ok("and a strafe moves without turning", BASE.altMoved === 1 && BASE.altTurned === 0,
+  { moved: BASE.altMoved, turned: BASE.altTurned });
+ok("while the same key alone turns without moving",
+  BASE.plainAction === "turnLeft" && BASE.plainTurned === 1 && BASE.plainMoved === 0,
+  { action: BASE.plainAction, turned: BASE.plainTurned, moved: BASE.plainMoved });
+ok("the weapon row names its own slots", BASE.slotFor3 === 3 && BASE.slotFor7 === 7,
+  { three: BASE.slotFor3, seven: BASE.slotFor7 });
+ok("and a key past the row names none", BASE.slotFor8 === 0, { eight: BASE.slotFor8 });
+ok("a first pointer sample is a baseline and not a turn",
+  BASE.firstSampleTurn === 0 && BASE.firstSampleWalk === 0,
+  { turn: BASE.firstSampleTurn, walk: BASE.firstSampleWalk });
+ok("the mouse turns by the delta, and symmetrically",
+  BASE.mouseRightTurnsNegative === 1 && BASE.mouseTurnIsSymmetric === 1,
+  { right: BASE.mouseRightTurnsNegative, symmetric: BASE.mouseTurnIsSymmetric });
+ok("and vertical motion walks, as vanilla did", BASE.mouseUpWalksForward === 1,
+  { walk: BASE.mouseUpWalksForward });
+ok("the right button strafes instead of turning",
+  BASE.strafeButtonSaysStrafe === 1 && BASE.strafeButtonTurn === 0
+  && BASE.strafeButtonSide === 1,
+  { strafe: BASE.strafeButtonSaysStrafe, turn: BASE.strafeButtonTurn,
+    side: BASE.strafeButtonSide });
+ok("and the left button fires", BASE.leftButtonFires === 1, { fire: BASE.leftButtonFires });
+ok("a leave is an event a sampler must not read as a position", BASE.leaveWouldTurn === 1,
+  { wouldTurn: BASE.leaveWouldTurn });
+ok("a motion of nothing turns nothing", BASE.idleMotionTurns === 0,
+  { turned: BASE.idleMotionTurns });
+
+ok("the map carries the items these clauses are about",
+  BASE.mapHasAClip === 1 && BASE.mapHasAStimpack === 1,
+  { clip: BASE.mapHasAClip, stimpack: BASE.mapHasAStimpack });
+ok("standing on a clip collects it", BASE.clipTaken === 1 && BASE.clipGoneAfter === 1,
+  { taken: BASE.clipTaken, gone: BASE.clipGoneAfter });
+ok("and it gives Doom's own clip of ten", BASE.clipGave === 10, { gave: BASE.clipGave });
+ok("and it says so", BASE.clipSays === 1, { said: BASE.clipSays });
+ok("and standing there again collects nothing", BASE.clipSecondTouch === 0,
+  { second: BASE.clipSecondTouch });
+ok("a stimpack at full health is refused", BASE.stimAtFullRefused === 1,
+  { refused: BASE.stimAtFullRefused });
+ok("and is still on the floor afterwards", BASE.stimStillThere === 1,
+  { stillThere: BASE.stimStillThere });
+ok("and the same one heals exactly ten when hurt",
+  BASE.stimWhenHurtTaken === 1 && BASE.stimHealedBy === 10,
+  { taken: BASE.stimWhenHurtTaken, healed: BASE.stimHealedBy });
+ok("a backpack doubles the ammo ceiling",
+  BASE.bulletCeiling === 200 && BASE.bulletCeilingWithPack === 400,
+  { plain: BASE.bulletCeiling, withPack: BASE.bulletCeilingWithPack });
+ok("a clip at the ceiling is refused", BASE.fullClipRefused === 1,
+  { refused: BASE.fullClipRefused });
+ok("a weapon hands over two clips and selects itself",
+  BASE.shotgunTaken === 1 && BASE.shotgunTwoClips === 1 && BASE.shotgunSelected === 3,
+  { taken: BASE.shotgunTaken, shells: BASE.shotgunGaveShells, slot: BASE.shotgunSelected });
+ok("and a second one with full ammo is refused", BASE.secondShotgunRefused === 1,
+  { refused: BASE.secondShotgunRefused });
+ok("green armour refuses at 100 where the bonus does not",
+  BASE.greenArmorRefusedAt100 === 1 && BASE.armorBonusTakenAt100 === 1
+  && BASE.armorAfterBonus === 101,
+  { green: BASE.greenArmorRefusedAt100, bonus: BASE.armorBonusTakenAt100,
+    armor: BASE.armorAfterBonus });
+ok("the status line is drawn and says what is held",
+  BASE.hudHasAHeader === 1 && BASE.armsRow === "23...." && BASE.keysRow === "R",
+  { header: BASE.hudHasAHeader, arms: BASE.armsRow, keys: BASE.keysRow });
+ok("and a message adds to it rather than replacing it", BASE.hudGrowsWithAMessage === 1,
+  { grew: BASE.hudGrowsWithAMessage });
+
+/* ---- the breaks ---------------------------------------------------------------------------- */
+
+const BREAKS = {
+  "no-run": {
+    why: "the run modifier is read but never applied, which is the tree as it shipped: `run: []` "
+      + "was in KEYMAP and nothing scaled a step by it. A player's only symptom is that the game "
+      + "feels slow.",
+    find: "  const reach = run ? MOVE_PER_PRESS * RUN_SCALE.forward : MOVE_PER_PRESS;",
+    with: "  const reach = MOVE_PER_PRESS;",
+    mustMove: ["runRatio"],
+    mustHold: ["runSaysRun", "altAction", "clipGave", "stimStillThere", "armsRow"],
+  },
+  "no-strafe-swap": {
+    why: "Alt is reported but does not replace the turn, so the strafe modifier reads as held and "
+      + "the player turns instead of sidestepping -- a control that looks bound and is not.",
+    find: '  if (strafe && action === "turnLeft") return { action: "strafeLeft", run, strafe };',
+    with: "  if (false) return { action: \"strafeLeft\", run, strafe };",
+    mustMove: ["altAction", "altTurned", "altMoved"],
+    mustHold: ["altSaysStrafe", "plainAction", "runRatio", "clipGave", "stimStillThere"],
+  },
+  "mouse-absolute": {
+    why: "the turn is taken from the pointer's absolute x rather than the delta between two "
+      + "samples. The view still moves when the mouse moves, which is why this is not visible by "
+      + "playing: it jumps to an angle set by where in the window the pointer happens to be.",
+    find: "  out.turn = out.strafe ? 0 : -dx * MOUSE_TURN_PER_PX;",
+    with: "  out.turn = out.strafe ? 0 : -at.x * MOUSE_TURN_PER_PX;",
+    mustMove: ["mouseTurnIsSymmetric", "mouseTurnPerPx"],
+    mustHold: ["mouseRightTurnsNegative", "firstSampleTurn", "strafeButtonTurn", "clipGave"],
+  },
+  "always-collect": {
+    why: "every touched item is collected, whether or not it gives anything. The first touch looks "
+      + "identical -- the item vanishes either way -- and what is destroyed is a stimpack the "
+      + "player will need later, with no error anywhere.",
+    find: "  const no = { took: false, say: \"\" };",
+    with: "  const no = { took: true, say: \"\" };",
+    mustMove: ["stimAtFullRefused", "stimStillThere", "fullClipRefused", "secondShotgunRefused",
+      "greenArmorRefusedAt100"],
+    /* `clipSecondTouch` was declared here first and the gate refused the run. It holds: this
+     * control changes WHETHER an item gives anything, not whether a taken one is removed, so the
+     * clip is still marked taken on the first touch and a second one still finds nothing. The two
+     * halves of a pickup are separable and `collect-keeps-the-thing` is the other one. */
+    mustHold: ["clipGave", "runRatio", "altAction", "armsRow", "clipSecondTouch"],
+  },
+  "collect-keeps-the-thing": {
+    why: "a collected item gives its effect and is left in the world, so walking over a clip "
+      + "refills the player's ammo once a tic for as long as they stand there.",
+    find: "    th.taken = true;",
+    with: "    th.taken = false;",
+    mustMove: ["clipGoneAfter", "clipSecondTouch", "stimGoneAfter"],
+    mustHold: ["clipGave", "stimStillThere", "runRatio", "armsRow"],
+  },
+};
+
+if (process.argv.includes("--controls")) {
+  for (const [tag, b] of Object.entries(BREAKS)) {
+    console.log(`\n--control ${tag}\n  ${b.why}`);
+    console.log(`  must move: ${b.mustMove.join(", ")}`);
+    console.log(`  must hold: ${b.mustHold.join(", ") || "(nothing declared)"}`);
+  }
+  process.exit(0);
+}
+
+const tagAt = process.argv.indexOf("--control");
+if (tagAt >= 0) {
+  const tag = process.argv[tagAt + 1];
+  const b = BREAKS[tag];
+  if (!b) {
+    console.log(`FAIL  unknown control ${JSON.stringify(tag)}; `
+      + `have ${Object.keys(BREAKS).join(", ")}`);
+    process.exit(2);
+  }
+  const text = fs.readFileSync(SRC, "utf8");
+  const hits = text.split(b.find).length - 1;
+  if (hits !== 1) {
+    console.log(`FAIL  ${tag}'s needle matched ${hits} times in src/bin/doom.mjs, not once`);
+    console.log(`       ${JSON.stringify(b.find)}`);
+    process.exit(4);
+  }
+  const at = path.join(path.dirname(new URL(import.meta.url).pathname), `patched-ct-${tag}.mjs`);
+  fs.writeFileSync(at, text.replace(b.find, b.with));
+  let got;
+  try { got = readingsOf(await import(`${at}?${Date.now()}`)); } finally { fs.unlinkSync(at); }
+
+  const moved = Object.keys(BASE).filter((k) => BASE[k] !== got[k]);
+  const held = Object.keys(BASE).filter((k) => !moved.includes(k));
+  console.log(`\n--control ${tag}: ${b.why}`);
+  for (const k of moved) console.log(`     moved  ${k}: ${BASE[k]} -> ${got[k]}`);
+  const missed = b.mustMove.filter((k) => !moved.includes(k));
+  const strayed = b.mustHold.filter((k) => !held.includes(k));
+  console.log("");
+  if (missed.length) {
+    console.log(`FAIL  ${tag} did not move ${missed.join(", ")}, so those clauses prove nothing`);
+  }
+  if (strayed.length) {
+    console.log(`FAIL  ${tag} also moved ${strayed.join(", ")}, which it declared it would not`);
+  }
+  if (!missed.length && !strayed.length) {
+    console.log(`PASS  ${tag} moved exactly what it declared: ${b.mustMove.join(", ")}`);
+  }
+  process.exit(missed.length || strayed.length ? 4 : 0);
+}
+
+/* ---- verdict ------------------------------------------------------------------------------ */
+
+const failed = results.filter((r) => !r.ok);
+console.log("");
+console.log(failed.length
+  ? `FAIL  ${failed.length}/${results.length}: ${failed.map((r) => r.name).join("; ")}`
+  : `PASS  ${results.length} clauses: run covers ${BASE.runRatio}x a walk from Doom's own table, `
+    + `alt makes a turn key strafe without turning, the mouse turns by its delta and strafes on `
+    + `the right button, a clip gives ${BASE.clipGave} bullets and is gone, and a stimpack at `
+    + `full health is refused and left on the floor`);
+process.exit(failed.length ? 1 : 0);

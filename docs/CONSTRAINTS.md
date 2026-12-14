@@ -4857,3 +4857,46 @@ and
     process. So the restatement stays, and what this entry buys is the address of both copies: a
     manifest row that adds a path component MUST be followed by a read of `BASE_DIRS_DEEP` in
     `www/m19a.html` and `SHARE_ROWS` in `www/m10.html`.
+
+393. **A modifier is not a key whose release has to be waited for, so Doom's run and strafe are
+    exact over an ABI that carries no key release — and a control bound to nothing is
+    indistinguishable from one bound and ineffective.** Constraint 389 is right that a held
+    DIRECTION cannot be read: there is no release record, so a program cannot tell a key still down
+    from one pressed once. The error was extending that to `key_speed` and `key_strafe`. A modifier
+    does not need a release because it rides the `mods` word of the very event it modifies, so
+    `WMOD_SHIFT` and `WMOD_ALT` arrive with the arrow press and are not a second event at all.
+    **What shipped was a keymap row bound to nothing.** `KEYMAP` in `src/bin/doom.mjs` carried
+    `run: []` for a whole milestone, and `src/doc/doom.txt` told the reader that run and the
+    Alt-strafe were unavailable because "a modifier held across a press cannot be read without a
+    release". That sentence was false when it was written. The symptom was not an error: a player
+    reported the game felt slow, which is what an unbound speed key feels like from the outside.
+    **Alt replaces the turn rather than modifying it**, which is `g_game.c`'s own behaviour: with
+    `key_strafe` held the turn keys become strafe keys, so there is no sense in which a turn also
+    happened. The substitution therefore belongs in `intentFor` and not in `applyAction`, or every
+    caller would have to remember the swap.
+    **One default cannot be honoured and is labelled rather than quietly rebound.** `key_fire` is
+    right Ctrl pressed ALONE, and `src/abi.mjs`'s keysym table has no row for a bare modifier, so
+    a Ctrl press on its own reaches a process as nothing. Fire is on `f`, and the manual page says
+    which default it stands in for — `src/wm/chords.mjs`'s precedent for a gesture this shell may
+    not have (312).
+    **The mouse is the half the missing release never reached, and it was being dropped on the
+    floor.** The event loop read `ev.type !== WEV_KEY` and skipped everything else, so no pointer
+    event had ever reached the program. A pointer event carries a POSITION rather than a held
+    state, so a turn taken from the delta between two samples needs nothing the ABI does not
+    already send. Coalescing is the right setting for it and not a hazard: `Window.pushPointer`
+    merges by replacing the TAIL, while `push` drops the NEWEST record when the ring is full, so
+    for a program turning motion into a camera angle the record lost without coalescing is the most
+    current one — 500 appended moves drop 247 and tail-replaced drop 0 (`bench/m19-hover/`, 223).
+    **A `WPTR_LEAVE` record is not a sample.** Its `a`/`b` are not a position (304), so a sampler
+    that reads one turns the view by the distance from the last real point to a field that is not a
+    coordinate. `lastPointer` is cleared on a leave, which makes the next real event a baseline.
+    **A finger gets none of this, by construction and correctly.** `WinHost.#wireTouch` suppresses
+    `pointermove` in the capture phase while a touch gesture is a scroll (`stats.touchSuppressed`),
+    because a finger has exactly one drag and the window body spends it on scrolling (367, D48). So
+    continuous movement from pointer motion is mouse-only, a touchscreen reader's route to turning
+    is the wheel or the keys, and a clause asserting motion-driven movement under touch emulation
+    would go red over a product behaving as designed.
+    `bench/m37-doom/controls.mjs` is the gate, with five controls. `no-run` is the tree as it
+    shipped and moves the run ratio alone; `mouse-absolute` turns from the pointer's absolute x
+    rather than the delta, which still moves the view when the mouse moves and so is invisible by
+    playing.

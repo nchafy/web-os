@@ -338,6 +338,14 @@ export const ETC_ENTRIES = Object.freeze([
     path: "src/skel/Desktop/recycle-bin.desktop",
     mode: DATA_MODE,
   }),
+  /* Doom is a launcher and not a symlink, which is constraint 328's split: an `Exec=` is what
+   * freedesktop reserves `.desktop` for, and a symlink can only name a location. It is also in
+   * `OPENS_OWN_WINDOW`, so the row opens a window rather than a terminal running a program. */
+  Object.freeze({
+    name: "skel/Desktop/doom.desktop",
+    path: "src/skel/Desktop/doom.desktop",
+    mode: DATA_MODE,
+  }),
 ]);
 
 /** `/bench`, mounted when `cfg.bench === 1` (src/kernel/kernel.mjs) — which `www/shell.mjs`'s

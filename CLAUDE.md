@@ -126,9 +126,14 @@ src/
     xray.mjs      M32: a frozen view of a growing trace history, stepped one record at a time.
                   A step is a record, so `stateAt` can say what each process is inside at a step.
                   Stepping costs 0 syscalls; `--learn` adds the lesson band and the census
-    doom.mjs      M37: a Doom map, walked one screen column at a time. It reads a real WAD
-                  and draws through the same four-strip blit `fbtest.mjs` priced. No BSP,
-                  no textures, no sprites, no actors — all four stated in `src/doc/doom.txt`
+    doom.mjs      M37: Doom's 1993 renderer. A BSP descent, a solid-range wall clip, visplanes
+                  and `COLORMAP` lighting over a real IWAD, drawn through the same four-strip
+                  blit `fbtest.mjs` priced. Movement is through the blockmap with Doom's step
+                  rule; doors, lifts and switches run; items are collected with Doom's own
+                  figures and its own refusals. Controls are `m_misc.c`'s defaults, mouse
+                  included (393). **No actors and no firing** — a weapon can be selected and
+                  spent on nothing, there is no shot and nothing takes damage, and the status
+                  bar is a text line rather than `STBAR`. All of it stated in `src/doc/doom.txt`
     debugfs.mjs   the filesystem's own structure, from inside: one row per inode and the names
                   that reach it, the blob each one's bytes live in, the mounts as boundaries, and
                   what the superblock and the journal said at mount beside what is true now. Named
@@ -345,6 +350,8 @@ is `isTrusted: false`, counted in `stats.touchPresses`/`touchMenus`/`touchWheels
 rather than hidden, and **a clause about a MOUSE must read `rightPresses` MINUS `touchMenus`**
 (367). `#focusKeyboard` is asked per focus and never cached, because `matchMedia` at construction
 time says nothing about a reader who later docks a keyboard (370) |
+| What one key press asked for, and what a mouse sample means | `KEYMAP`, `WEAPON_KEYS`, `intentFor`, `pointerIntent` and `applyMotion` in `src/bin/doom.mjs`, with `DOOM_FORWARD`/`DOOM_SIDE`/`DOOM_TURN` as Doom's own `g_game.c` tables and `RUN_SCALE` derived from them — never a second constant, which is how the two stop being Doom's ratio. **A modifier needs no key release** and so is exact over an ABI that carries none (393): `WMOD_SHIFT` and `WMOD_ALT` ride the `mods` word of the event they modify, and `run: []` was bound to nothing for a milestone. **Alt REPLACES the turn rather than modifying it**, so the substitution is `intentFor`'s and not `applyAction`'s. `applyAction` and `applyMotion` MUST NOT be merged: one is a tic of a named direction and the other an arbitrary vector, and a merge needs a parameter telling the cases apart. Fire cannot be Doom's right Ctrl — the keysym table has no row for a bare modifier — so it is labelled, not quietly rebound |
+| What collecting a thing does | `PICKUPS` + `collect`/`touchThings` and `CLIP_AMMO`/`MAX_AMMO`/`ammoCeiling` in `src/bin/doom.mjs`, from `p_inter.c`'s `P_TouchSpecialThing`. `THING_SPRITES` says WHICH things are collectable and this says what each is for. **A refusal is correct and is counted apart**: Doom leaves an item that would give nothing on the floor, so `pickupsRefused` is not a failure count, and an engine that always collects is identical on the first touch and strips the level. **A collected thing is marked on the thing OBJECT** — `placeThings` binned those objects by sector at load, so there is no second table keyed by index |
 | The numbered constraints | `docs/CONSTRAINTS.md`. Code cites by number and does not restate the argument |
 
 **Known second copies, not yet removed.** Addresses, not arguments. Re-grep before trusting any
@@ -1087,6 +1094,22 @@ node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/move.mjs
                                      # control's numbers are comparable. 5,862 accepted moves and
                                      # 0 one-sided lines crossed -- checked by a segment
                                      # intersection sharing no code with the mover
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/controls.mjs
+                                     # can a player use Doom's own controls, and pick anything up?
+                                     # 29 clauses under plain node. The run and strafe clauses
+                                     # compare against the WALKING figure rather than a constant,
+                                     # so a port scaling both by one wrong number still fails, and
+                                     # the pickup clauses assert the REFUSALS -- a stimpack at full
+                                     # health is left on the floor, and an engine that always
+                                     # collects looks identical on the first touch (393)
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/controls.mjs --controls
+                                     # ...five breaks. `no-run` is the tree as it shipped, with
+                                     # `run: []` bound to nothing, and it moves the run ratio
+                                     # alone; `always-collect` and `collect-keeps-the-thing` are
+                                     # the two separable halves of a pickup, which is why
+                                     # `clipSecondTouch` holds under the first and moves under the
+                                     # second -- it was declared on the wrong one and the gate
+                                     # refused the run
 node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/specials.mjs
                                      # do a level's own numbers behave? 8 clauses: a door opens to
                                      # four below the lowest surrounding ceiling and not its own,

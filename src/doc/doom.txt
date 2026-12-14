@@ -41,21 +41,50 @@ KEYS
   up, down     walk forward and back
   left, right  turn
   w  s         walk forward and back
-  a  d         turn
-  ,  .         step sideways, as Doom's own strafe keys do
+  q  e         turn
+  a  d  ,  .   step sideways, as Doom's own strafe keys do
+  shift        run, held with any of the above
+  alt          strafe: held, the turn keys step sideways instead
   space        open a door, work a switch, use what is in front of you
+  1 - 7        select a weapon by slot
+  tab          the automap
+  f            fire
   x            quit
 
-A key moves the eye for one tic and then stops. The window event ABI carries
-a press and carries no release, so a held key cannot be told from a key that
-is still down. Constraint 389 carries the measurement. A reader's keyboard
-sends an auto-repeat while a key is held, so holding a direction does walk --
-at the keyboard's repeat rate rather than the frame rate.
+MOUSE
 
-Doom's own bindings were arrows to move and turn, Ctrl to fire, space to use,
-Alt with an arrow to strafe and shift to run. Fire, run and the Alt-strafe
-are not bound here: there is nothing to fire yet, and a modifier held across
-a press cannot be read without a release.
+  move         turn, and walk forward and back
+  left         fire
+  right        strafe: horizontal motion steps sideways and does not turn
+  middle       walk forward
+
+The mouse is the one input with no granularity problem, and on a keyboard-
+only session it is what makes the game feel slow. A key moves the eye for one
+tic and stops, because the window event ABI carries a press and no release,
+so a held key cannot be told from one still down -- constraint 389 has the
+measurement, and holding a direction walks at the keyboard's repeat rate
+rather than the frame rate. A pointer event carries a position instead of a
+held state, so a turn taken from the delta between two samples needs nothing
+the ABI does not already send.
+
+Doom's own bindings are arrows to move and turn, Ctrl to fire, space to use,
+right Alt to strafe, right Shift to run, 1 to 7 for weapons and Tab for the
+map. All of those are honoured here except fire. A modifier is not subject to
+the missing release -- it rides the `mods` word of the event it modifies, so
+run and strafe are exact -- but fire is right Ctrl pressed ALONE, and the
+keysym table has no row for a bare modifier: a Ctrl press on its own reaches a
+program as nothing at all. So fire is on `f` here, and says so rather than
+appearing to be Doom's binding. Constraint 393 carries the reasoning.
+
+What the mouse does not reproduce is the desk. The real driver read a relative
+motion from the mouse itself and never ran out of room; a pointer event here
+is absolute within the window, so a long turn reaches the frame's edge and
+stops. Closing that needs a pointer lock, which no syscall offers.
+
+A finger is not a mouse here, and that is deliberate. The shell suppresses
+buffered pointer motion while a touch gesture is a scroll, because a finger
+has one drag and the window body spends it on scrolling. So turning by motion
+is mouse-only; on a touchscreen, turn with the keys.
 
 
 MOVEMENT
@@ -81,8 +110,16 @@ There are no actors. Monsters are drawn where the level places them, from
 their first sprite frame, and they do not think, move or attack. Doom's
 state machine is not built.
 
-There are no weapons and no firing. Nothing is picked up, nothing takes
-damage, and there is no status bar.
+Items are collected, with Doom's own figures and its own refusals: a clip
+gives ten bullets, a weapon hands over two clips and selects itself, and a
+stimpack at full health is left on the floor rather than destroyed. The keys
+open the doors that ask for them. What is collected is counted and said.
+
+There is no firing. A weapon can be selected and its ammunition spent on
+nothing: there is no shot, nothing takes damage, and no monster reacts.
+
+The status bar is a line of text over the bottom of the view, not Doom's
+32-pixel strip of artwork with its digit font and its face.
 
 There is no sound.
 
