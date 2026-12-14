@@ -1101,7 +1101,13 @@ node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/controls.
                                      # so a port scaling both by one wrong number still fails, and
                                      # the pickup clauses assert the REFUSALS -- a stimpack at full
                                      # health is left on the floor, and an engine that always
-                                     # collects looks identical on the first touch (393)
+                                     # collects looks identical on the first touch (393). It also
+                                     # PRICES the draw batch: the widest frame a pickup can draw is
+                                     # 11 ops of `DL_MAX_OPS`' 2043, measured from the longest
+                                     # message in `PICKUPS` rather than assumed, because a sibling
+                                     # session shipped a blank window by pricing a row at 2 ops
+                                     # where it emitted 4 and the kernel refuses an oversize batch
+                                     # WHOLE
 node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/controls.mjs --controls
                                      # ...five breaks. `no-run` is the tree as it shipped, with
                                      # `run: []` bound to nothing, and it moves the run ratio

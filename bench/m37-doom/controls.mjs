@@ -24,8 +24,9 @@ import path from "node:path";
 import process from "node:process";
 
 import {
-  WEV_KEY, WEV_POINTER, WMOD_SHIFT, WMOD_ALT, WKEY_UP, WKEY_LEFT, WPTR_LEAVE,
+  WEV_KEY, WEV_POINTER, WMOD_SHIFT, WMOD_ALT, WKEY_UP, WKEY_LEFT, WPTR_LEAVE, DL_MAX_OPS,
 } from "../../src/abi.mjs";
+import { STRIPS } from "../../src/bin/doom.mjs";
 
 const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "..");
 const WAD = path.join(REPO, "src", "share", "freedoom", "freedoom1.wad");
@@ -244,6 +245,29 @@ function readingsOf(mod) {
     out.hudGrowsWithAMessage = mod.hudOps(p, "x").length > mod.hudOps(p, "").length ? 1 : 0;
   }
 
+  /* ---- the draw batch, priced rather than assumed ------------------------------------------
+   *
+   * A sibling session shipped a blank observability window by pricing a pane row at 2 display-list
+   * ops where it emitted 4: the widest batch came to 2077 against a `DL_MAX_OPS` of 2043, and the
+   * kernel refuses a batch over the limit WHOLE, so the window drew nothing at all. Doom appends
+   * text runs to a four-blit prefix and that arithmetic had not been priced here either.
+   *
+   * The worst case is taken from the data rather than guessed: the longest message any row in
+   * `PICKUPS` can print, and a status line with every weapon and every key held, which is the
+   * widest that line gets. */
+  {
+    const p = mod.spawnPlayer(lvl);
+    for (let s = 1; s <= 7; s += 1) p.weapons[s] = true;
+    p.keys = { blue: true, yellow: true, red: true };
+    p.health = 200; p.armor = 200; p.ammo.bull = 999;
+    const longest = Object.values(mod.PICKUPS)
+      .map((r) => String(r.say || "")).sort((a, b) => b.length - a.length)[0];
+    out.longestMessage = longest.length;
+    out.worstBatchOps = STRIPS + mod.hudOps(p, longest).length;
+    out.opCeiling = DL_MAX_OPS;
+    out.batchFitsTheCeiling = out.worstBatchOps < DL_MAX_OPS ? 1 : 0;
+  }
+
   return out;
 }
 
@@ -321,6 +345,8 @@ ok("the status line is drawn and says what is held",
   { header: BASE.hudHasAHeader, arms: BASE.armsRow, keys: BASE.keysRow });
 ok("and a message adds to it rather than replacing it", BASE.hudGrowsWithAMessage === 1,
   { grew: BASE.hudGrowsWithAMessage });
+ok("the widest frame a pickup can draw still fits one batch", BASE.batchFitsTheCeiling === 1,
+  { ops: BASE.worstBatchOps, ceiling: BASE.opCeiling, longestMessage: BASE.longestMessage });
 
 /* ---- the breaks ---------------------------------------------------------------------------- */
 
