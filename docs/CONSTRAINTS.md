@@ -4828,6 +4828,12 @@ and
     cannot fire from a published build: `end` is `min(body.length, offset + READ_CEILING)`, so it
     needs an object above 8 MiB and publish refuses one. That makes this verification depth rather
     than a live defect, and it MUST NOT be reported as the latter.
+    **So the fixture is the hard part and the wiring is not.** The mode MUST serve an object
+    actually above the ceiling, or `end === body.length` and the refusal never runs — a mode whose
+    objects are all under 8 MiB passes having exercised nothing, which is the same shadowing that
+    cost this work a `scripts/publish.py` control one layer out. Publish refuses to assemble such
+    an object, so the rig MUST mint one itself and MUST say in its reading that it did. A clause
+    MUST assert the guard was reached and not merely that nothing refused.
 
 392. **A manifest row is the base's shape, and two pages restate that shape by hand, so adding one
     directory to `/usr` breaks a check that mentions neither the directory nor the file that added
