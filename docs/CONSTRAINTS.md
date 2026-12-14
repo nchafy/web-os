@@ -4811,3 +4811,26 @@ and
     `scripts/publish.py` parses the ceiling out of the kernel rather than restating it and refuses
     to assemble a build whose manifest names a file above it, so a map that will not mount is
     refused at publish rather than at a reader's boot.
+
+392. **A manifest row is the base's shape, and two pages restate that shape by hand, so adding one
+    directory to `/usr` breaks a check that mentions neither the directory nor the file that added
+    it.** Measured 2026-12-14: `src/share/doom/doom1.wad` is one new row in `USR_ENTRIES`, it
+    introduces one new path component, and the full suite went from 38 of 38 to 36 of 38 with both
+    failures in milestones that have nothing to do with the map.
+    **The two break in different shapes, which is why one fix does not suggest the other.** `m19a`
+    counts: `BASE_DIRS_DEEP` was 8 and the seed's own recursive verify reported 9 missing
+    directories, so the clause asserting the base is absent from a fresh home failed on the count
+    rather than on the absence. `m10` indexes: `SHARE_ROWS` lists `/usr/share`'s entries so a row
+    can be picked by name, `doom` sorts second, and `logo.rgba` moved from index 2 to index 3 — so
+    the drag took `logo.png` and three clauses about a raw bitmap were answered by a 16x16, 146 B
+    PNG the viewer has no decoder for.
+    **Both failed loudly and both named the cause in their own readings**, which is what the
+    existing shapes were built for. `m10`'s list is by name against a literal index for exactly this
+    reason and its comment says so; `m19a` reads `dirsMissingCount` rather than a diagnostic list
+    truncated at 8, which M32 changed when the eighth directory sat on the cap and recorded that a
+    ninth would pass against a stale constant. The ninth directory is this one.
+    **Neither constant is derivable from the page that holds it.** `files` publishes its rows only
+    in the account it returns on exit, which is after the drag, and a seed's verify runs inside a
+    process. So the restatement stays, and what this entry buys is the address of both copies: a
+    manifest row that adds a path component MUST be followed by a read of `BASE_DIRS_DEEP` in
+    `www/m19a.html` and `SHARE_ROWS` in `www/m10.html`.

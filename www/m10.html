@@ -328,8 +328,15 @@ async function pDrag (boot) {
      * listing, so a literal index picks a neighbour. `SHARE_ROWS` is still a restatement of a
      * listing this page cannot read — `files` publishes its rows only in the account it returns on
      * exit, which is after the drag — but the INTENT is named: adding a row to the base means
-     * adding it here, and getting the list wrong fails loudly on the bytes that arrive. */
-    const SHARE_ROWS = ['archives', 'logo.png', 'logo.rgba', 'readme.txt']
+     * adding it here, and getting the list wrong fails loudly on the bytes that arrive.
+     *
+     * M37 is the measured case. `/usr/share/doom` moved `logo.rgba` from index 2 to index 3, so
+     * the drag took `logo.png` and the clauses about a raw bitmap were answered by a 16x16, 146 B
+     * PNG the viewer has no decoder for. The failure named the file in its own reading, which is
+     * what this list being by name buys over a literal index. `archives` and `doom` are both
+     * directories and both sort before the files either way, so the order here is the listing's
+     * under both rules. */
+    const SHARE_ROWS = ['archives', 'doom', 'logo.png', 'logo.rgba', 'readme.txt']
     const row = SHARE_ROWS.indexOf('logo.rgba')
     if (row < 0) throw new Error('SHARE_ROWS does not name logo.rgba')
     ev.rowNames = SHARE_ROWS

@@ -182,14 +182,20 @@ const HOME_XDG = Object.freeze(['.config', '.local/share', '.local/state'])
  *  walk reports and what its `verify` names as missing when the home holds none of the base, where
  *  `BASE_DIRS` is what a ONE-LEVEL `ls` sees — the same two-constant split `BASE_FILES` and
  *  `BASE_TOP_ENTRIES` make, and for the same reason. `BASE_DIRS.length` is 7 here and the measured
- *  figure is 8.
+ *  figure is 9.
  *
  *  M32 MOVED IT FROM 7 TO 8 by adding `/usr/lessons`, and the clause that reads it was CHANGED in
  *  the same edit: it compared `dirsMissing.length`, which `bench/m19a-seed/program.mjs` truncates
  *  at 8 for diagnostics, so eight directories sat exactly on the cap and a ninth would have left
  *  the figure at 8 and the clause passing against whatever this constant said. It reads
- *  `dirsMissingCount` now, which is the real count. */
-const BASE_DIRS_DEEP = 8
+ *  `dirsMissingCount` now, which is the real count.
+ *
+ *  M37 moved it from 8 to 9 by adding `/usr/share/doom`, and that edit is what the warning above
+ *  was written for: the ninth directory is the one the truncated list cannot show. The clause
+ *  failed loudly with `dirsMissingCount: 9` against a constant of 8, which is the reading the
+ *  earlier shape would have hidden. A directory under the base is a row in `USR_ENTRIES`, so this
+ *  constant moves whenever a manifest row introduces a path component that was not there. */
+const BASE_DIRS_DEEP = 9
 /** What the seed REPORTS leaving behind, which is the base's top level with a leading slash. A
  *  seed that copied nothing and said nothing about it cannot be told from a base that mounted
  *  empty, which is why `left` is a published field and not a comment. */
