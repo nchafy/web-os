@@ -24,19 +24,20 @@ why both halves are required.
 
 ## What is left
 
-1. **`debugfs.reread` — DONE.** Moved, on `DEBUGFS_READERS`, and gated by §13 of
-   `bench/fs-observe/probe.mjs`. Deleting its write-back moves exactly three clauses; before §13
-   existed, deleting it moved none anywhere.
-2. **`xray.readAnatomy` (70 lines) is the only remaining clean seam.**
-3. **TWO readers need hand surgery, not one.** `scripts/write_reader.py` refuses both:
-   - `xray.snapshot`, 167 lines, calls `setScroll` at body lines 61, 69 and 158 and
-     `setLessonScroll` at 159.
-   - `syscount.sample`, whose last statement is `rebuild()` — which reorders the table, re-resolves
-     the sort, republishes the cursor and re-clamps the scroll. **Its seam is the cheap one**: the
-     reading returns and the CALLER calls `rebuild()`, which is already the control flow, since an
-     early errno return skips `rebuild()` today.
+1. **Three of the four readers — DONE.** `debugfs.reread`, `syscount.sample` and
+   `xray.readAnatomy` are all in their views, each handed its capability per call and holding none.
+   `syscount.sample` returns and the caller runs `rebuild()`, which was already the control flow —
+   an early errno skipped it.
+2. **Each is gated, and none was before.** Every probe passed with its reader's write-back deleted:
+   `fs-observe` 115 of 115, `syscount` 41 of 41, `m32-xray` 47 of 47, and `--only m36` in 1.55 s
+   with no unclaimed console error. Every piece each reading composes was asserted; the composition
+   was asserted nowhere. A frozen sentinel passed in as the state is what closes it — a caller
+   still holding its own object is a window drawing the previous sample, which is a picture and not
+   an error. Breaking a write-back now moves 3, 2 and 1 clause respectively, each verified by
+   making the break. Counts: 120, 44, 50.
+3. **One reader is left, and the tool refuses it.** `xray.snapshot` — §4 carries its seam.
 
-   `write_reader.py` cleared `sample` at first. Its window test was a regex over four names
+   `write_reader.py` cleared `syscount.sample` at first. Its window test was a regex over four names
    (`setScroll|visible(|clamp(|paint(`) and `rebuild(` was not among them. It now DERIVES the set:
    a call is entangling when the thing called is a `run()` closure that assigns to something it did
    not declare. A hand-kept list of four names across four programs is the thing that cannot stay
@@ -45,12 +46,32 @@ why both halves are required.
    **The script REPORTS and does not write** — the move is by hand. It briefly carried an `--apply`
    flag with no writer behind it, which reported three extractions that had not happened and exited
    0; the flag is gone and the argument is now refused.
-3. **`src/bin/inspect.mjs`.** One window, a tab strip, one event loop. Per tab: call that view's
+4. **`xray.snapshot`'s seam, worked out but not cut.** The six entangling sites are all one
+   question — *where should the cursor go now that the reading changed* — and they answer it by
+   CALLING the window. The seam is to return it instead, as a value the caller switches on. Read
+   off `src/bin/xray.mjs` at body lines 61, 69, 158, 159, 162 and 166, the four cases are:
+
+   | When | Today | As an intent |
+   | --- | --- | --- |
+   | the held step moved under a longer trace | `setScroll(clamp((atAfter - heldRow) * ROW_H))`, else `ensureVisible(atAfter)` | `{kind: "hold", atAfter, heldRow}` |
+   | the cursor was trimmed off the front | `step = 0; setScroll(0)` | `{kind: "top"}` |
+   | the first reading | last row, bottom scroll, `setLessonScroll(0)` | `{kind: "bottom", rows}` |
+   | the list only got longer | `setScroll(clamp(scroll))` | `{kind: "reclamp"}` |
+
+   `publish()` and `readAnatomy()` at body line 166 stay with the caller: the first writes the
+   account's cursor fields and the second is already a view function the caller can call.
+
+   **It is the expensive tab and it is not optional.** `inspect` cannot rebuild the composition out
+   of the pieces the view already exports — `parseTrace`, `pairCalls`, `stateAt` — because that is a
+   second answer to the question `snapshot` answers, which is the duplication this whole split
+   exists to remove.
+
+5. **`src/bin/inspect.mjs`.** One window, a tab strip, one event loop. Per tab: call that view's
    reader, then its `render`, then draw. It owns the window, the loop and the cursor; the views own
-   the readings and the picture.
-4. **A proof page, a registered check and a negative control.** A milestone without a
+   the readings and the picture. The tab strip's ops come out of `reserve` — see §The op budget.
+6. **A proof page, a registered check and a negative control.** A milestone without a
    failing-capable check is not done (`CLAUDE.md` §Scope), and `audit()` enforces it.
-5. **A man page**, at `src/doc/inspect.txt`, with its `USR_ENTRIES` rows.
+7. **A man page**, at `src/doc/inspect.txt`, with its `USR_ENTRIES` rows.
 
 ## The op budget decides the structure, and the obvious two designs both fail
 
