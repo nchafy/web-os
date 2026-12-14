@@ -111,10 +111,36 @@ PATCHES = {
         "  }",
         "  /* both floors removed by --control title-boxes-ungrown */",
     ),
+    # The reader's world, and the two edits are one world: on WebKit a touch-derived press
+    # carries no click count, and before this fix nothing else counted either (390).
+    "webkit-no-count": (
+        ("src/wm/winhost.mjs",
+         "  const n = Math.max(own, floor | 0);",
+         "  const n = Math.max(0, floor | 0);  // --control webkit-no-count: the engine counts"),
+        ("src/wm/winhost.mjs",
+         "        entry.tapClicks = taps.count(got.x, got.y, downAt);",
+         "        entry.tapClicks = 1;  // --control webkit-no-count: and nor does the finger"),
+        # and the caption's own double tap, which is the same defect one layer out: it is dispatched
+        # by `wireLongPress` and not by `clickBits`, so the two edits above do not reach it.
+        ("src/wm/touch.mjs",
+         "      if (taps.count(got.x, got.y, downAt) === 2) {",
+         "      if (taps.count(got.x, got.y, downAt) === 0) {  // --control webkit-no-count"),
+    ),
+    # The SAME engine with the fix in place, which is why this one must move NOTHING.
+    "engine-counts-nothing": (
+        "src/wm/winhost.mjs",
+        "  const n = Math.max(own, floor | 0);",
+        "  const n = Math.max(0, floor | 0);  // --control engine-counts-nothing",
+    ),
     "no-touch-action": (
         "src/wm/aero.mjs",
         "  touch-action: none;\n  /* POSITIONED, and this is load-bearing",
         "  /* POSITIONED, and this is load-bearing",
+    ),
+    "helper-takes-the-corner": (
+        "src/wm/winhost.mjs",
+        ";z-index:1;pointer-events:none\"",
+        ";z-index:1\"  // --control helper-takes-the-corner",
     ),
     "no-soft-keys": (
         "src/wm/winhost.mjs",
@@ -239,8 +265,10 @@ CLEAN_LABELS = (
     "a scroll leaks no buttoned moves to the program",
     "a long press then a drag rubber-bands a selection",
     "a double tap still opens a window",
+    "the finger counted the double tap itself",
     "a tap on a surface sends its own UP",
     "a tap puts the keyboard in the window",
+    "the keyboard helper takes no pixel from the client",
     "a reader can type a command and the shell runs it",
     "a tablet floats its windows",
     "a corner grip is a finger-sized target",
@@ -250,6 +278,7 @@ CLEAN_LABELS = (
     "a caption drag moves the window on both axes",
     "a grown grip does not cover the close box",
     "a grown grip leaves the caption draggable",
+    "a double tap on the caption toggles maximize",
     "a hold on the caption opens the window menu",
     "the caption's menu is the SHELL's and not a process's",
     "a hold on a taskbar button opens its jump list",
@@ -258,6 +287,29 @@ CLEAN_LABELS = (
 )
 
 MOVES = {
+    "webkit-no-count": {
+        # The reader's own world and not a gate's finding: on iOS Safari no double tap ever opened
+        # an icon, however fast (390). Both counters go, because dropping only the finger's would
+        # leave Blink's and this run would stay green -- which is the whole reason the defect
+        # shipped.
+        "why": "neither the engine nor the finger counts a tap, so a double tap is two singles and "
+               "nothing a reader double-taps can open -- the world an iOS reader met",
+        # TWO, and no clause about the long press or the scroll is among them: a count is not a
+        # gesture, and a control that moved those would mean the floor had been wired into the
+        # decision rather than beside it.
+        "clauses": ["a double tap still opens a window",
+                    "the finger counted the double tap itself",
+                    "a double tap on the caption toggles maximize"],
+    },
+    "engine-counts-nothing": {
+        # A POSITIVE control, and the only one in this file: the same engine with the fix in place.
+        # It MUST move nothing. WebKit's behaviour is unreachable from Chrome in every other way --
+        # the suite drives Blink, which counts -- so this is the one world here in which the floor
+        # is the only thing carrying the gesture, and a green run is the evidence that it does.
+        "why": "the engine publishes no click count at all, as WebKit does for every touch-derived "
+               "press, and the finger's own count must carry the double tap unaided",
+        "clauses": [],
+    },
     "no-touch-action": {
         "why": "`touch-action: none` comes off the frame, so the browser claims a one-finger drag "
                "for panning and cancels the pointer stream — constraint 365's world",
@@ -275,6 +327,17 @@ MOVES = {
                     "a caption drag moves the window on both axes",
                     "a long press then a drag rubber-bands a selection",
                     "a scroll leaks no buttoned moves to the program"],
+    },
+    "helper-takes-the-corner": {
+        # The tree as the critic found it, and it is one CSS pixel: `opacity: 0` keeps an element in
+        # hit testing and a positioned `z-index: 1` paints above a static canvas, so the client's
+        # own (0,0) belonged to the keyboard helper in every window — for a mouse too (390).
+        "why": "`pointer-events: none` comes off the keyboard helper, so the 1x1 px at every "
+               "window client's own (0,0) is the textarea and not the content under it",
+        # ONE, and the keyboard clause must stay GREEN beside it: the helper is reached by
+        # `.focus()` and never by a press, so taking the corner back costs it nothing. A control
+        # moving both would mean the helper was focused by being HIT, which it must not be.
+        "clauses": ["the keyboard helper takes no pixel from the client"],
     },
     "no-soft-keys": {
         "why": "the on-screen keyboard's helper is never created, so no element in the document is "
@@ -409,15 +472,20 @@ def served_tree(names: tuple[str, ...]) -> dict[str, bytes]:
     of the four land in `src/wm/winhost.mjs` and serving it twice would drop the first."""
     texts: dict[str, str] = {}
     for name in names:
-        rel, find, replace = PATCHES[name]
-        text = texts.get(rel) or (REPO / rel).read_text()
-        if find not in text:
-            raise SystemExit(
-                f"bench/m35-touch/probe.py is stale as a rig: {rel} no longer contains\n"
-                f"  {find!r}\n"
-                f"so --control {name} cannot be served. Fix the anchor rather than dropping the "
-                "clause.")
-        texts[rel] = text.replace(find, replace, 1)
+        # A control is ONE world and MAY need more than one edit to build it — `webkit-no-count`
+        # drops the engine's click count and the finger's, which are two expressions in one file.
+        # The flat form is the common case and is kept flat rather than wrapped at every site.
+        edits = PATCHES[name]
+        edits = (edits,) if isinstance(edits[0], str) else edits
+        for rel, find, replace in edits:
+            text = texts.get(rel) or (REPO / rel).read_text()
+            if find not in text:
+                raise SystemExit(
+                    f"bench/m35-touch/probe.py is stale as a rig: {rel} no longer contains\n"
+                    f"  {find!r}\n"
+                    f"so --control {name} cannot be served. Fix the anchor rather than dropping "
+                    "the clause.")
+            texts[rel] = text.replace(find, replace, 1)
     return {f"/{rel}": text.encode() for rel, text in texts.items()}
 
 
@@ -479,6 +547,27 @@ def swipe(page, x0, y0, x1, y1, steps=10, pause=0.03, pre_hold=0.0) -> None:
     touch(page, "touchEnd", [])
 
 
+#: What a press at a window CLIENT's own (0,0) would hit. The keyboard helper is 1x1 px at exactly
+#: that point, and `opacity: 0` does not take an element out of hit testing — so without
+#: `pointer-events: none` that pixel belongs to the helper in every window, for a mouse as well as a
+#: finger, and on the desktop it is inside the first icon cell (constraint 390). The point is read
+#: off the helper's OWN rect rather than computed from the body's, because the body carries a border
+#: and the content corner is not the border-box corner: aiming at the body's (0,0) hits the border
+#: and proves nothing.
+CLIENT_CORNER = _frames(r"""(() => {
+  const all = __REACHABLE__
+  if (!all.length) return { error: 'no reachable frame' }
+  all.sort((a, b) => (+getComputedStyle(b).zIndex || 0) - (+getComputedStyle(a).zIndex || 0))
+  const body = all[0].querySelector('.window-body')
+  const sk = body && body.querySelector('.soft-keys')
+  if (!sk) return { error: 'the frame has no keyboard helper' }
+  const r = sk.getBoundingClientRect()
+  const x = Math.round(r.x), y = Math.round(r.y)
+  const hit = document.elementFromPoint(x, y)
+  return { x, y, box: [x, y, Math.round(r.width), Math.round(r.height)],
+           hit: hit ? (hit.className || hit.tagName) : null }
+})()""")
+
 STATS = """(() => { const s = globalThis.INDEX.host.stats
   return { pointers: s.pointers, wheels: s.wheels, rightPresses: s.rightPresses,
            menus: s.menus, menuRows: s.menuRows, keys: s.keys, cells: s.cells,
@@ -486,6 +575,8 @@ STATS = """(() => { const s = globalThis.INDEX.host.stats
            touchMenus: s.touchMenus|0, touchSuppressed: s.touchSuppressed|0,
            softKeys: s.softKeys|0, softText: s.softText|0, softFocus: s.softFocus|0,
            touchCaptionMenus: s.touchCaptionMenus|0, tapPairs: s.tapPairs|0,
+           touchTaps: s.touchTaps|0, touchDoubles: s.touchDoubles|0,
+           touchCaptionDoubles: s.touchCaptionDoubles|0,
            fillAsks: s.fillAsks|0 } })()"""
 
 # the shell's own counters, read separately because they belong to a different object: the Taskbar
@@ -624,14 +715,30 @@ DRAG_HANDLE = r"""(() => {
   return { error: 'every caption point is covered by a resize grip', rejected: tried }
 })()"""
 
-TITLE_AIM = """(() => {
-  for (const b of document.querySelectorAll('.window-title')) {
+#: The caption a finger can reach, as a JS fragment every caption query splices in. ONE rule,
+#: because a clause that aims at one frame and reads the state of another is a clause about nothing
+#: — which is what the first version of `MAXED` was, reading the first frame in document order
+#: while `TITLE_AIM` drove the first ON-SCREEN caption. `__TITLE__` is bound to the element.
+TITLE_PICK = """[...document.querySelectorAll('.window-title')].find(b => {
     const r = b.getBoundingClientRect()
-    if (r.width > 40 && r.x >= 0 && r.y >= 0 && r.x < innerWidth && r.y < innerHeight)
-      return { x: Math.round(r.x + Math.min(r.width, 160) / 2), y: Math.round(r.y + r.height / 2) }
-  }
-  return { error: 'no on-screen window caption' }
-})()"""
+    return r.width > 40 && r.x >= 0 && r.y >= 0 && r.x < innerWidth && r.y < innerHeight
+  })"""
+
+
+def _title(js: str) -> str:
+    """Splice `TITLE_PICK` in. Refuses a query that stopped asking, `_frames`' own rule."""
+    if "__TITLE__" not in js:
+        raise SystemExit("bench/m35-touch/probe.py is stale as a rig: a caption query stopped "
+                         "asking for __TITLE__, so two clauses can aim at two different frames.")
+    return js.replace("__TITLE__", TITLE_PICK)
+
+
+TITLE_AIM = _title(r"""(() => {
+  const b = __TITLE__
+  if (!b) return { error: 'no on-screen window caption' }
+  const r = b.getBoundingClientRect()
+  return { x: Math.round(r.x + Math.min(r.width, 160) / 2), y: Math.round(r.y + r.height / 2) }
+})()""")
 
 TERM_AIM = """(() => {
   const e = document.querySelector('.terminal')
@@ -695,6 +802,16 @@ DESK_PAPER = r"""(() => {
   }
   return { error: 'every candidate point is covered by another window' }
 })()"""
+
+#: Whether the frame `TITLE_AIM` aims at is maximized — the SAME frame, through
+#: `TITLE_PICK` — read off the class the shell itself toggles
+#: (`Win.#applyState`). The class and not the geometry: a floating window dragged to fill the work
+#: area has the same box and is not maximized, so a box comparison would score a drag as a toggle.
+MAXED = _title(r"""(() => {
+  const b = __TITLE__
+  const w = b && b.closest('.window')
+  return w ? w.classList.contains('is-maximized') : null
+})()""")
 
 POPUP = """(() => {
   const p = document.querySelector('.shell-popup')
@@ -884,15 +1001,32 @@ def phone_phase(page, out) -> None:
     at = (page.evaluate("globalThis.INDEX.deskAimAt('Home')") or {}).get("at") or {}
     if at.get("x") is not None:
         n0 = page.evaluate("globalThis.INDEX.host.frames.size")
+        d0 = page.evaluate(STATS)
+        # 200 ms apart and 3 px over, because a hand is neither exact nor instant. The first
+        # version of this clause tapped one pixel twice 70 ms apart, which is a spacing no finger
+        # makes and which only Blink's own counter had to survive (390).
         tap(page, at["x"], at["y"])
-        time.sleep(0.07)
-        tap(page, at["x"], at["y"])
+        time.sleep(0.20)
+        tap(page, at["x"] + 3, at["y"] + 2)
         m26.settle(page, 6000)
         n1 = page.evaluate("globalThis.INDEX.host.frames.size")
-        r["doubleTap"] = {"framesBefore": n0, "framesAfter": n1}
+        d1 = page.evaluate(STATS)
+        r["doubleTap"] = {"framesBefore": n0, "framesAfter": n1,
+                          "touchDoubles": [d0.get("touchDoubles"), d1.get("touchDoubles")],
+                          "touchTaps": [d0.get("touchTaps"), d1.get("touchTaps")]}
         c["a double tap still opens a window"] = n1 > n0
+        # The clause that would have caught the DEFECT, and it is about the translator and not
+        # about the outcome. `touchDoubles` is incremented by `TapCounter` and by nothing else, so
+        # it says the FINGER counted this gesture -- where the clause above is satisfied by any
+        # engine that counts for itself, which is how a product that worked in Chrome and in no
+        # other engine stayed green here. Both taps are also asserted to have been counted, or a
+        # world where the first tap is dropped and the second is called a double would pass.
+        c["the finger counted the double tap itself"] = (
+            (d1.get("touchDoubles") or 0) > (d0.get("touchDoubles") or 0)
+            and (d1.get("touchTaps") or 0) - (d0.get("touchTaps") or 0) == 2)
     else:
         c["a double tap still opens a window"] = False
+        c["the finger counted the double tap itself"] = False
 
     # ---- The tap's missing up. A tap's compatibility `mousedown` arrives AFTER its `pointerup`,
     # so the UP this host sends from `pointerup` precedes the DOWN and nothing follows it — the
@@ -925,6 +1059,13 @@ def phone_phase(page, out) -> None:
     active = page.evaluate(ACTIVE)
     r["activeAfterTap"] = active
     c["a tap puts the keyboard in the window"] = active == "TEXTAREA.soft-keys"
+    # and the helper takes no pixel from the window it sits in. One CSS pixel, which is why no other
+    # clause could see it: every gesture in this file aims at a midpoint (constraint 390).
+    corner = page.evaluate(CLIENT_CORNER)
+    r["clientCorner"] = corner
+    c["the keyboard helper takes no pixel from the client"] = (
+        isinstance(corner, dict) and corner.get("hit") is not None
+        and "soft-keys" not in str(corner.get("hit")))
     before = len(page.evaluate(m26.SCREEN) or "")
     r["typed"] = page.evaluate(f"({SOFT_TYPE})('echo m35')")
     gained = ""
@@ -1159,6 +1300,60 @@ def tablet_phase(page, out) -> None:
         page.press("Escape")
         m26.settle(page, 400)
 
+    # ---- A double tap on the caption maximizes and restores, and the engine does not carry that
+    # gesture either. It runs AFTER the caption's menu and the order is forced: driven before
+    # it, the four taps left the frame restored to a box whose caption the following hold no
+    # longer landed on, and two menu clauses went red over a menu that was fine.
+    # `src/wm/window.mjs` binds it to `dblclick`, which Blink synthesises from a
+    # touch double tap and WebKit does not, so the caption had the same defect as the icon grid one
+    # layer out (390). It is driven HERE, in the tablet phase, because a phone's windows are already
+    # maximized and the gesture there would RESTORE one into a float that later clauses would then
+    # be aiming at. The assertion is the class the shell itself toggles.
+    aimd = page.evaluate(TITLE_AIM)
+    if aimd.get("x") is None:
+        c["a double tap on the caption toggles maximize"] = False
+    else:
+        d0 = page.evaluate(STATS)
+        was = page.evaluate(MAXED)
+        tap(page, aimd["x"], aimd["y"])
+        time.sleep(0.20)
+        tap(page, aimd["x"] + 2, aimd["y"])
+        m26.settle(page, 900)
+        now = page.evaluate(MAXED)
+        d1 = page.evaluate(STATS)
+        r["captionDouble"] = {"maxedBefore": was, "maxedAfter": now,
+                              "captionDoubles": [d0.get("touchCaptionDoubles"),
+                                                 d1.get("touchCaptionDoubles")]}
+        # Both halves: the window's state moved AND the translator is what moved it. The state alone
+        # is satisfied by any engine that sends its own `dblclick`, which is how the icon grid's
+        # clause stayed green over a product that was dead on WebKit.
+        #
+        # A TOGGLE and not a direction, which the first version of this clause got wrong: it
+        # required `was is False`, and the caption-drag clauses above move the window far enough to
+        # arm Aero Snap, so the frame reaching here is sometimes already maximized. Asserting the
+        # direction made the clause depend on where a previous gesture had left the window.
+        # Both DIRECTIONS, and the second is an assertion rather than a cleanup. It was a cleanup
+        # first, and it silently did nothing: it reused the coordinates taken before the toggle, and
+        # a maximized frame's caption is not where a floating one's was, so every later clause was
+        # aiming at a maximized window by accident. A gesture that has to be undone is a gesture
+        # worth asserting, and `captionDoubleRestored` is the reading that showed the miss.
+        aimr = page.evaluate(TITLE_AIM)
+        time.sleep(0.6)  # DOUBLE_TAP_MS, or this pair's first tap is the THIRD of the run above
+        if aimr.get("x") is not None:
+            tap(page, aimr["x"], aimr["y"])
+            time.sleep(0.20)
+            tap(page, aimr["x"] + 2, aimr["y"])
+            m26.settle(page, 900)
+        back = page.evaluate(MAXED)
+        d2 = page.evaluate(STATS)
+        r["captionDoubleRestored"] = {"aim": aimr, "maxed": back,
+                                      "captionDoubles": d2.get("touchCaptionDoubles")}
+        c["a double tap on the caption toggles maximize"] = (
+            isinstance(was, bool) and isinstance(now, bool) and now is not was
+            and back is was
+            and (d1.get("touchCaptionDoubles") or 0) > (d0.get("touchCaptionDoubles") or 0)
+            and (d2.get("touchCaptionDoubles") or 0) > (d1.get("touchCaptionDoubles") or 0))
+
     # ---- The jump list. The Superbar's own right-press gesture, on a page-side button that is not
     # a window at all — so it needs its own wiring for the caption's reason.
     btn = page.evaluate(f"({TASK_BTN_FOR})('term.mjs')")
@@ -1319,6 +1514,10 @@ def main(argv=None) -> int:
     print(f"          caption moved {r.get('captionMovedPx')} px, helpers {r.get('helpers')}, "
           f"band selected {(r.get('band') or {}).get('selected')}")
     print(f"          stats {json.dumps(r.get('statsAfterType') or r.get('stats0'))}")
+    # The caption's double tap, printed rather than left to the readings dump: that dump is cut
+    # at 4000 characters and this reading sits past it, so a red clause printed no evidence.
+    print(f"          caption double {json.dumps(r.get('captionDouble'))} "
+          f"restored {r.get('captionDoubleRestored')}")
 
     if not names:
         # the registry first, because a clause that was never scored is invisible to `red`. A run

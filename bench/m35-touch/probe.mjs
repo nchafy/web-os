@@ -15,11 +15,12 @@
 //   node bench/m35-touch/probe.mjs
 //   node bench/m35-touch/probe.mjs --control slop-is-zero
 //   node bench/m35-touch/probe.mjs --control hold-never-marks
+//   node bench/m35-touch/probe.mjs --control count-from-event-only
 //   node bench/m35-touch/probe.mjs --control fill-on-exact-fit
 
 import {
-  TouchTrack, wireLongPress, wheelDeltaFor, screenMustFill, isCoarsePrimary,
-  LONG_PRESS_MS, SLOP_PX, TARGET_MIN_PX, TARGET_MIN_AA_PX,
+  TouchTrack, TapCounter, wireLongPress, wheelDeltaFor, screenMustFill, isCoarsePrimary,
+  LONG_PRESS_MS, DOUBLE_TAP_MS, SLOP_PX, TARGET_MIN_PX, TARGET_MIN_AA_PX,
   T_UNDECIDED, T_TAP, T_LONG, T_SCROLL, T_PRESS_DRAG,
 } from "../../src/wm/touch.mjs";
 
@@ -56,6 +57,22 @@ const CONTROLS = {
     moves: ["a still hold ends as a right press", "a hold then a move is a press-drag",
             "the synthesised press is at the landing point",
             "a hold that wandered inside the slop still menus"],
+  },
+  "count-from-event-only": {
+    /* The tree as it shipped, and it is the reader's report rather than a gate's finding: on iOS
+     * Safari no double tap ever opened an icon, however fast. Blink sets `mousedown.detail` to 1
+     * then 2 across a double tap and WebKit leaves it at 1, so a shell that reads only the event
+     * works in the engine the suite drives and in no other (constraint 390). */
+    why: "there is no finger count and the engine's is the only one, so on WebKit — where a "
+      + "touch-derived press carries no count at all — no double tap can open anything",
+    /* THREE, and the three that stay green carry the floor's own safety. A single tap must count 1
+     * in both worlds or the floor would open a row a reader aimed to select, and the two "is a
+     * single again" clauses assert exactly that in the world where every answer is 1 — so they are
+     * satisfied by the control for the wrong reason and must not be declared. That is a property of
+     * asserting an absence, and `end-ignores-elapsed` has the same shape one block down. */
+    moves: ["a second tap at the same place is a double",
+            "a long contact does not cost the double",
+            "a run of taps saturates at three and starts again"],
   },
   "fill-by-window-size": {
     /* The world that actually shipped for an hour, which is why it is the control rather than an
@@ -113,6 +130,15 @@ if (controls.has("end-ignores-elapsed")) {
       px: this.x0, py: this.y0, x: this.x, y: this.y,
     };
   };
+}
+
+/* The world that shipped and that a reader met on iOS: there is no finger count, so the only
+ * count is the engine's. Patching the real class is the only seam — `count` is called from inside
+ * `WinHost`'s own `lift`, and `src/wm/winhost.mjs` needs a DOM this file does not have, so what is
+ * reachable here is the decision and not the wiring. `bench/m35-touch/probe.py` serves a patched
+ * `src/wm/touch.mjs` to reach the other end of it. */
+if (controls.has("count-from-event-only")) {
+  TapCounter.prototype.count = function countNothing() { return 1; };
 }
 
 const opts = () => ({
@@ -268,6 +294,49 @@ const clause = (name, got, want = true) => {
   // which computes 22 and is UNDER the 24 it claimed to clear (constraint 371).
   clause("the AA target floor is WCAG 2.5.8's 24 px", TARGET_MIN_AA_PX === 24);
   clause("the AA floor is below the enhanced one", TARGET_MIN_AA_PX < TARGET_MIN_PX);
+}
+
+// ---- the tap count, which is the finger's where the engine publishes none ----
+
+{
+  clause("the double-tap window is Windows' 500 ms", DOUBLE_TAP_MS === 500);
+  // The distance is SLOP_PX and is not a second constant: Android's own double-tap slop is its
+  // touch slop, so one number answers "did the finger stay put" for both questions.
+  const taps = new TapCounter();
+  clause("the first tap is a single", taps.count(100, 100, 0) === 1);
+  clause("a second tap at the same place is a double", taps.count(100, 100, 200) === 2);
+
+  const late = new TapCounter();
+  late.count(0, 0, 0);
+  clause("a tap past the window is a single again",
+    late.count(0, 0, DOUBLE_TAP_MS + 1) === 1);
+
+  const far = new TapCounter();
+  far.count(0, 0, 0);
+  clause("a tap outside the slop is a single again", far.count(SLOP_PX + 1, 0, 10) === 1);
+
+  /* The clause the real defect's shape demands, and the reason the count is taken from the PRESS.
+   * A reader aiming at a 48 px icon holds each contact a few hundred ms; taking the lift would
+   * charge that contact's own length against the window, so two 400 ms contacts 100 ms apart would
+   * be 500 ms press to press and 900 ms lift to lift — the second failing for the length of a
+   * contact that is by definition not a hold, since anything over LONG_PRESS_MS is a menu. */
+  const slow = new TapCounter();
+  slow.count(50, 50, 0);
+  clause("a long contact does not cost the double", slow.count(50, 50, 480) === 2);
+
+  /* A menu between two taps breaks the run, which is `reset` and is the host's to call. The two
+   * taps either side of a hold are 500 ms apart at their presses, so without it the menu's own
+   * gesture hands the next tap a 2 and a reader opens a row they meant to select. */
+  const menu = new TapCounter();
+  menu.count(0, 0, 0);
+  menu.reset();
+  clause("a gesture between two taps breaks the run", menu.count(0, 0, 100) === 1);
+
+  // Three is the last count the ABI spells (`WPTR_CLICK3`), and a fourth starts again rather than
+  // sticking: a reader tapping a row gets single, double, triple, single and never a stuck triple.
+  const run = new TapCounter();
+  clause("a run of taps saturates at three and starts again",
+    [0, 100, 200, 300, 400].map((t) => run.count(0, 0, t)).join() === "1,2,3,1,2");
 }
 
 /* ---- `wireLongPress`, over a double no gentler than an element

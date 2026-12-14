@@ -293,15 +293,24 @@ row below rather than restate it.
 | Which device the volume is on, and why | `ramMode`/`ramWhy` in `src/kernel/kernel.mjs`, published as `store`/`storeWhy` on `fsState()` and carried to the page by `seedState` in `www/shell.mjs` — the one place the page reads `up.fs`. **Data for a gate and never rendered** (364, by instruction): a desktop on OPFS and a desktop on the ramdisk are the same picture, so a check has no other way to tell them apart. The probe is `syncHandleWorks` in `src/kernel/ramdisk.mjs`, exercised and never inferred from the API's presence |
 | Whether a preflight row may refuse the boot | the fourth field of its row in `www/index.html`'s `CHECKS`, and `addRow`'s `required` argument for the three worker-probed rows. `PREFLIGHT_ROWS` in `scripts/check.py` is the harness's own copy and is deliberately not read back from the page — an expectation derived from its subject is one the subject cannot fail — so editing one fails `check_boot` until the other is edited too. Three rows are optional for three unrelated reasons (364) |
 | WHAT A FINGER's samples mean, and the numbers it is decided with | `src/wm/touch.mjs` —
-`TouchTrack`, `LONG_PRESS_MS`, `SLOP_PX`, `TARGET_MIN_PX`, `TARGET_MIN_AA_PX`, `wheelDeltaFor`,
-`isCoarsePrimary`, `screenMustFill`. **In `src/wm/` and not `src/abi.mjs`**, for
+`TouchTrack`, `TapCounter`, `LONG_PRESS_MS`, `SLOP_PX`, `DOUBLE_TAP_MS`, `TARGET_MIN_PX`,
+`TARGET_MIN_AA_PX`, `wheelDeltaFor`, `isCoarsePrimary`, `screenMustFill`. **In `src/wm/` and not
+`src/abi.mjs`**, for
 `src/wm/chords.mjs`'s reason: a gesture is not a fact the kernel and a process must agree on, and
 the kernel never hears of one — every decision ends in an event DISPATCHED on the page, so a process
 gets the record a mouse would have produced off the same line of code. **The thresholds are cited
 and NOT measured**, which is the opposite of this repo's default and is right here: GTK's
 `gtk-long-press-time` (500 ms) and `gtk-dnd-drag-threshold` (8 px), WCAG 2.2 SC 2.5.5 (44 CSS px)
 and SC 2.5.8 (24). A figure measured on this machine would be this machine's reflexes, not a
-reader's. **The two target floors are separate cited constants with no arithmetic between them**:
+reader's. **`DOUBLE_TAP_MS` is Windows' own `GetDoubleClickTime()` default of 500**, GTK's 400
+and Android's 300 being cited and rejected as too tight for a finger aiming at an icon rather
+than a mouse already resting on one; its DISTANCE is `SLOP_PX` and not a second constant,
+because Android's double-tap slop IS its touch slop. **The count it produces is a FLOOR under
+`clickBits` and never a replacement** (390): Blink publishes a touch-derived click count and
+WebKit publishes none, so a shell reading only `event.detail` opened a row on a double tap in
+one engine and never in the other — and constraint 300's "the count is the browser's" is a
+statement about a MOUSE, which is why it stands unedited beside this. **The two target floors are
+separate cited constants with no arithmetic between them**:
 the AA one was `TARGET_MIN_PX / 2`, which computes 22 and is UNDER the 24 a comment beside it
 claimed it cleared (371). **`isCoarsePrimary` AND `screenMustFill` are two questions and MUST NOT be
 merged** — one is about the pointer, one about the work area, and conflating them is a defect both
@@ -317,7 +326,10 @@ once `touch-action: none` stops the browser taking the stream away (2 px against
 drag it already had, but a hold reached NOTHING, so the window menu was the one gesture a
 touchscreen could not make — and the taskbar's jump list was the same shape one level out, on chrome
 that is not a window at all. `wireLongPress` in `src/wm/touch.mjs` is the wiring for both
-(`WinHost.#create` for the caption, `Taskbar`'s button for the list), and it dispatches on the
+(`WinHost.#create` for the caption, `Taskbar`'s button for the list), and it carries the
+caption's DOUBLE tap too — maximize and restore is bound to `dblclick`, which WebKit does not
+synthesise from touch, so it is dispatched here and the engine's own is swallowed beside it
+(390), and it dispatches on the
 element so each menu keeps one definition — `pointerdown`+`pointerup` and NO `mousedown`, because
 both readers key on the first and a real right press delivers both for one gesture (279). **The
 decision is shared and the wiring is NOT**: `TouchTrack` says what a hold is, while a body
@@ -1221,7 +1233,7 @@ python3 bench/m32-xray/firefox-xray.py           # the X-ray, running the page's
                                                  # rather than a second opinion: 52 of 52 at
                                                  # dpr 1 where Chrome drives at dpr 2, plus
                                                  # the bare URL (301)
-node bench/m35-touch/probe.mjs       # M35: can a finger reach any of this? 49 clauses under plain
+node bench/m35-touch/probe.mjs       # M35: can a finger reach any of this? 57 clauses under plain
                                   # node over the real src/wm/touch.mjs — the edges a browser cannot
                                   # cheaply reach: a 7 px wander is still a hold, an 8 px one is a
                                   # drag, and a scroll can never become a grab
@@ -1231,7 +1243,7 @@ node bench/m35-touch/probe.mjs --control fill-by-window-size  # ...the supersede
                                   # default window on every device, which is why the defect was
                                   # invisible until M16 drove an OVERSIZED frame (372)
 python3 bench/m35-touch/probe.py     # ...and the same subject in a real Chrome over two viewports,
-                                  # a phone and a tablet. 28 clauses, every gesture a real
+                                  # a phone and a tablet. 31 clauses, every gesture a real
                                   # Input.dispatchTouchEvent. Serialise it like a full sweep, not
                                   # like an `--only` run: it launches its own Chrome per phase, so
                                   # it holds the machine however much it looks like an ordinary

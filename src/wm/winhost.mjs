@@ -19,8 +19,8 @@ import { Surface, surfaceControlsInForce } from "./surface.mjs";
 // is a reducer over samples and reads no clock and no DOM, which is what lets
 // `bench/m35-touch/probe.mjs` score every branch of it under plain node.
 import {
-  TouchTrack, wireLongPress, wheelDeltaFor, screenMustFill, isCoarsePrimary,
-  T_SCROLL, T_PRESS_DRAG,
+  TouchTrack, TapCounter, wireLongPress, wheelDeltaFor, screenMustFill, isCoarsePrimary,
+  T_SCROLL, T_PRESS_DRAG, T_TAP,
 } from "./touch.mjs";
 import { iconMarkup, iconForProgram } from "./icons.mjs";
 import {
@@ -95,8 +95,16 @@ export function keysymForKey(event) {
  *  `detail` is 1, 2, 3 across the presses of a triple-click, and anything past 3 is still a third
  *  click as far as this ABI goes — there is no `WPTR_CLICK4` and a quadruple-click is not a gesture
  *  Windows 7 has. */
-function clickBits(event) {
-  const n = event && typeof event.detail === "number" ? event.detail : 0;
+function clickBits(event, floor = 0) {
+  const own = event && typeof event.detail === "number" ? event.detail : 0;
+  /* The larger of the two, so `floor` is a floor and never a REPLACEMENT. Where an engine
+   * publishes a click count the count is still the engine's and constraint 300 stands unedited;
+   * where one does not — WebKit, on every touch-derived press — the finger's own count is all
+   * there is, and without it no double tap on iOS ever opened anything (constraint 390).
+   * `Math.max` and not a conditional, because the two can only disagree by the floor being the
+   * smaller: `DOUBLE_TAP_MS` is the most generous cited window, so an engine that counts at all
+   * counts at least as far. */
+  const n = Math.max(own, floor | 0);
   if (n >= 3) return WPTR_CLICK3;
   if (n === 2) return WPTR_CLICK2;
   return 0;
@@ -601,6 +609,10 @@ export class WinHost {
        * `mousedown` handler has no `undefined` to tell from a value. It is what separates a real
        * mouse press from the compatibility press a tap delivers AFTER its `pointerup` (378). */
       pointerLive: false,
+      /* How many taps in a row the finger has made HERE, offered to `clickBits` as a floor and to
+       * nothing else. 0 from birth and 0 for every mouse, so the field is inert until a finger
+       * sets it (390). */
+      tapClicks: 0,
     };
     this.frames.set(id, entry);
     /* The on-Screen keyboard's HELPER, before anything focuses anything. `term.focus()` runs at the
@@ -684,6 +696,11 @@ export class WinHost {
      * `button === 2` branch is what runs and the menu has one definition. */
     wireLongPress(win.barEl, () => {
       this.stats.touchCaptionMenus = (this.stats.touchCaptionMenus | 0) + 1;
+    }, () => {
+      // A double tap on the caption maximizes and restores, which `src/wm/window.mjs` binds to
+      // `dblclick` and which WebKit does not synthesise from touch — the same engine split as the
+      // tap count one method down, and counted apart from it so a clause can tell them apart (390).
+      this.stats.touchCaptionDoubles = (this.stats.touchCaptionDoubles | 0) + 1;
     });
     // Drag and arrow-key moves both end in `apply()`, so one listener per frame covers both.
     win.el.addEventListener("pointerup", () => this.#report(entry));
@@ -787,9 +804,15 @@ export class WinHost {
     el.setAttribute("autocorrect", "off");
     el.setAttribute("autocomplete", "off");
     el.setAttribute("spellcheck", "false");
+    /* `pointer-events: none` is not cosmetic. `opacity: 0` does NOT take an element out of hit
+     * testing, and a positioned `z-index: 1` element paints above a static canvas, so without
+     * this the 1x1 px at the client's own (0,0) belongs to the helper in every window — for a
+     * MOUSE as well as a finger. Measured: the rect is one CSS pixel at the content corner, and
+     * on the desktop that corner is inside the first icon cell. This element is reached only by
+     * `.focus()`, which is programmatic and unaffected (constraint 379). */
     el.style.cssText = "position:absolute;left:0;top:0;width:1px;height:1px;padding:0;border:0;"
       + "margin:0;opacity:0;resize:none;overflow:hidden;background:transparent;color:transparent;"
-      + "caret-color:transparent;z-index:1";
+      + "caret-color:transparent;z-index:1;pointer-events:none";
     win.bodyEl.append(el);
     entry.softKeys = el;
 
@@ -903,6 +926,10 @@ export class WinHost {
     let track = null;
     let timer = 0;
     const clearTimer = () => { if (timer) { clearTimeout(timer); timer = 0; } };
+    /* One run per WINDOW, and not one per host: two taps on two windows are two gestures however
+     * close together, and a host-wide counter would call the second of them a double on nothing but
+     * timing. It outlives each `track`, which is the point — a run is what spans them (390). */
+    const taps = new TapCounter();
 
     /** A real event of `kind` at a viewport point, dispatched where a hand would have landed.
      *
@@ -930,7 +957,7 @@ export class WinHost {
     };
 
     body.addEventListener("touchstart", (e) => {
-      if (e.touches.length !== 1) { clearTimer(); track = null; return; }
+      if (e.touches.length !== 1) { clearTimer(); track = null; taps.reset(); return; }
       const t = e.touches[0];
       track = new TouchTrack(t.clientX, t.clientY, e.timeStamp);
       /* The hold is A timer and NOT A POLL. `tick` is pure and needs calling, and the only thing
@@ -994,8 +1021,22 @@ export class WinHost {
     const lift = (e) => {
       clearTimer();
       if (!track) return;
+      const downAt = track.t0;
       const got = track.end(e.timeStamp);
       track = null;
+      /* The finger's own click COUNT, counted here because the engine's is not a fact everywhere.
+       * `taps.count` is handed the PRESS's timestamp and not this lift's, which is the conventional
+       * definition and the one a long contact cannot skew (`src/wm/touch.mjs`). Every other
+       * decision breaks the run: a tap, a menu and a tap are 500 ms apart at their ends, and
+       * without the reset the menu's own gesture would hand the next tap a count of 2 (390). */
+      if (got.kind === T_TAP) {
+        entry.tapClicks = taps.count(got.x, got.y, downAt);
+        this.stats.touchTaps = (this.stats.touchTaps | 0) + 1;
+        if (entry.tapClicks >= 2) this.stats.touchDoubles = (this.stats.touchDoubles | 0) + 1;
+      } else {
+        taps.reset();
+        entry.tapClicks = 0;
+      }
       if (!got.rightPress) return;
       /* A hold that never moved is A right press, which is the whole of the context menu on a
        * touchscreen. BOTH events, because the two readers are different: `src/wm/window.mjs`'s
@@ -1205,7 +1246,11 @@ export class WinHost {
        * press delivers BOTH this and `contextmenu` (constraint 279), which is why the two handlers
        * do disjoint things — this one is the report and that one is the refusal. */
       if ((e.buttons | 0) & 2) this.stats.rightPresses += 1;
-      send(WPTR_DOWN | clickBits(e), e);
+      /* `entry.tapClicks` is the FINGER's count and it is offered only to a tap's compatibility
+       * press — `pointerLive` is the same discriminator the UP below uses, so a mouse reaches
+       * `clickBits` with a floor of 0 and its record is byte-identical to the one it had before
+       * this existed (constraint 390). It is cleared where it is consumed, in that branch. */
+      send(WPTR_DOWN | clickBits(e, entry.pointerLive ? 0 : entry.tapClicks), e);
       /* AND A TAP's up MUST go out here, because by now the pointer is already gone.
        *
        * Measured event order for A TAP: `pointerdown`, `touchstart`, `pointerup`, `touchend`, and
@@ -1225,6 +1270,9 @@ export class WinHost {
       if (!entry.pointerLive) {
         this.stats.tapPairs = (this.stats.tapPairs | 0) + 1;
         send(WPTR_UP, e);
+        // The floor is spent on the one press it was counted for. A tap that reaches no compat
+        // press leaves it set, and the next tap overwrites it, so no count can outlive its gesture.
+        entry.tapClicks = 0;
       }
       /* And the browser's own focus is refused when the keyboard is elsewhere. The canvas is
        * `tabIndex = 0`, so pressing it focuses it by default action — after `pointerdown` has

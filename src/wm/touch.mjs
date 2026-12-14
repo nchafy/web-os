@@ -93,6 +93,27 @@ export const TARGET_MIN_AA_PX = 24;
  */
 export const SCROLL_UNIT_RATIO = 1;
 
+/**
+ * How long after one tap a second one is still the same gesture, in ms, measured press to press.
+ *
+ * Windows' `GetDoubleClickTime()`, whose default is 500
+ * <https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getdoubleclicktime>. The
+ * surface this OS presents is Windows 7's, so its own figure is the one to borrow. GTK's
+ * `gtk-double-click-time` is 400
+ * <https://docs.gtk.org/gtk4/property.Settings.gtk-double-click-time.html> and Android's
+ * `ViewConfiguration.getDoubleTapTimeout()` is 300
+ * <https://developer.android.com/reference/android/view/ViewConfiguration#getDoubleTapTimeout()>;
+ * both are tighter and both are rejected, because a finger aiming at an icon is slower than a mouse
+ * already resting on it. The most generous CITED figure is taken rather than a wider one invented
+ * for a finger, which is the rule the two target floors are under as well.
+ *
+ * The distance is `SLOP_PX` and is not a second constant. Android's own double-tap slop is its
+ * touch slop — `DOUBLE_TAP_TOUCH_SLOP = TOUCH_SLOP` in `ViewConfiguration` — so one number already
+ * answers "did the finger stay put" for both questions, and a second one here would be the figure
+ * that drifts from it.
+ */
+export const DOUBLE_TAP_MS = 500;
+
 /** What a sample stream has been decided to be. One of these, and never two at once. */
 export const T_UNDECIDED = "undecided";
 export const T_TAP = "tap";
@@ -219,12 +240,17 @@ export class TouchTrack {
    * The finger lifted. Returns the decision the stream ended on.
    *
    * `tapIsOurs` is the field the host acts on, and it is false for a tap. MEASURED, and it is the
-   * reason this module does not emit a press for one: a tap delivers `mousedown` with
-   * `event.detail` already set — 1 then 2 for a double tap — and `WinHost`'s `mousedown` listener
-   * turns that into `WPTR_CLICK2`. A press synthesised here would be a SECOND down for the same
-   * finger and would carry no count, so a double tap would stop opening anything. A committed drag
-   * delivers no compat mouse events at all, which is what makes the split safe
-   * (`bench/m35-touch/`, constraint 365).
+   * reason this module does not emit a press for one: a tap delivers `mousedown` and `WinHost`'s
+   * `mousedown` listener turns it into a down record. A press synthesised here would be a SECOND
+   * down for the same finger. A committed drag delivers no compat mouse events at all, which is
+   * what makes the split safe (`bench/m35-touch/`, constraint 365).
+   *
+   * What the compat press does not carry everywhere is the COUNT, and this docstring said it did.
+   * Blink sets `event.detail` to 1 then 2 across a double tap, which is where that came from;
+   * WebKit leaves it at 1 for every tap however the two are spaced, so on iOS no double tap ever
+   * opened anything (constraint 390). `TapCounter` below is what answers that, and it answers it as
+   * a FLOOR rather than as a replacement — the count is still the browser's wherever the browser
+   * has one, which is what keeps constraint 300 true as written.
    */
   end(t) {
     this.t = t;
@@ -249,6 +275,67 @@ export class TouchTrack {
       x: this.x,
       y: this.y,
     };
+  }
+}
+
+/**
+ * How many taps in a row the finger has made at one place, as a reducer.
+ *
+ * It exists because the compat click count is not a fact every engine publishes. Blink sets
+ * `mousedown.detail` to 1 then 2 across a double tap and WebKit leaves it at 1, so a shell that
+ * reads only the event opens a row on a double tap in one engine and in the other never opens one
+ * at all — which is what a reader on iOS Safari reported, and the Chrome gate could not see it
+ * because Chrome is the engine that counts (constraint 390).
+ *
+ * A floor and NOT a replacement. `clickBits` in `src/wm/winhost.mjs` takes the larger of this and
+ * the event's own `detail`, so where an engine counts, the count is still the engine's and
+ * constraint 300 holds unedited; where one does not, the gesture still reaches a program. The two
+ * can only disagree by this being the smaller, since this window is the most generous cited figure.
+ *
+ * It reads no clock and holds no element. The host passes the press's own timestamp, so a double
+ * tap is decided from the stream and not from when a listener happened to run — `TouchTrack`'s rule
+ * (constraint 374), for its reason.
+ *
+ * The run is broken by any other GESTURE, which is `reset` and is the host's to call. Without it a
+ * tap, a hold and a tap are three records whose first and third are 500 ms apart, so the menu's own
+ * gesture would hand the next tap a count of 2 and a reader would open a row they aimed to select.
+ */
+export class TapCounter {
+  constructor(windowMs = DOUBLE_TAP_MS, slopPx = SLOP_PX) {
+    this.windowMs = Number.isFinite(windowMs) ? windowMs : DOUBLE_TAP_MS;
+    this.slopPx = Number.isFinite(slopPx) ? slopPx : SLOP_PX;
+    this.reset();
+  }
+
+  /** Forget the run. Called for every lift that was not a tap. */
+  reset() {
+    this.n = 0;
+    this.x = 0;
+    this.y = 0;
+    this.t = -Infinity;
+  }
+
+  /**
+   * One tap landed at `x`,`y` and pressed at `t`. Returns 1, 2 or 3.
+   *
+   * `t` is the PRESS and never the lift, which is the conventional definition and is also the one
+   * that cannot be gamed by how long the finger stayed down: two 400 ms contacts 100 ms apart are
+   * 500 ms press to press and 500 ms lift to lift, but a 90 ms contact followed by a 400 ms one is
+   * 490 and 800. Taking the lift would make the second pair fail for the length of a contact that
+   * is by definition not a hold.
+   *
+   * Capped at 3 because `WPTR_CLICK3` is the last count the ABI spells. A fourth tap starts a new
+   * run rather than saturating, so a reader tapping a row repeatedly gets single, double, triple,
+   * single — never a stuck triple.
+   */
+  count(x, y, t) {
+    const near = Math.hypot(x - this.x, y - this.y) <= this.slopPx;
+    const soon = t - this.t <= this.windowMs;
+    this.n = (near && soon && this.n < 3) ? this.n + 1 : 1;
+    this.x = x;
+    this.y = y;
+    this.t = t;
+    return this.n;
   }
 }
 
@@ -367,15 +454,17 @@ export function screenMustFill(workArea, defaultW, defaultH, minVisible) {
  *
  * @param el      the element whose own `pointerdown` handler reads `button === 2`
  * @param onHold  called after the synthesised press, for accounting. MAY be omitted
+ * @param onDouble called after the synthesised `dblclick`, for accounting. MAY be omitted
  * @returns a function that unwires the three listeners
  */
-export function wireLongPress(el, onHold = null) {
+export function wireLongPress(el, onHold = null, onDouble = null) {
   let track = null;
   let timer = 0;
   const clearTimer = () => { if (timer) { clearTimeout(timer); timer = 0; } };
+  const taps = new TapCounter();
 
   const start = (e) => {
-    if (e.touches.length !== 1) { clearTimer(); track = null; return; }
+    if (e.touches.length !== 1) { clearTimer(); track = null; taps.reset(); return; }
     const t = e.touches[0];
     track = new TouchTrack(t.clientX, t.clientY, e.timeStamp);
     clearTimer();
@@ -399,8 +488,41 @@ export function wireLongPress(el, onHold = null) {
   const end = (e) => {
     clearTimer();
     if (!track) return;
+    const downAt = track.t0;
     const got = track.end(e.timeStamp);
     track = null;
+    /* A double tap is a double-CLICK, and on the caption that is maximize and restore — the gesture
+     * a Windows reader tries before they find the button (`src/wm/window.mjs`). It is dispatched
+     * rather than reported, so the caption's own `dblclick` listener stays the one definition of
+     * what the gesture DOES and this file keeps deciding only what it IS.
+     *
+     * The same engine split as everywhere in this module: Blink synthesises `dblclick` from a touch
+     * double tap and WebKit does not, so a listener reading only the event works in the engine the
+     * suite drives and in no other. The caption's own comment said "the browser already owns the
+     * timing", which was true of the engine it was written against (constraint 390). */
+    if (got.kind === T_TAP) {
+      if (taps.count(got.x, got.y, downAt) === 2) {
+        const win = el.ownerDocument.defaultView;
+        el.dispatchEvent(new win.MouseEvent("dblclick", {
+          bubbles: true, cancelable: true, composed: true,
+          clientX: got.x, clientY: got.y, button: 0, buttons: 0, detail: 2,
+        }));
+        if (onDouble) onDouble({ x: got.x, y: got.y });
+        /* And the engine's own `dblclick` is swallowed, for the reason the click below is: where
+         * an engine does send one it arrives AFTER `touchend`, so the gesture would toggle twice
+         * and a reader would see nothing happen at all — the failure that looks exactly like the
+         * one this fixes. One-shot, capture phase, gone on the next macrotask (constraint 381). */
+        const eat = (ev) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+          el.removeEventListener("dblclick", eat, true);
+        };
+        el.addEventListener("dblclick", eat, true);
+        setTimeout(() => el.removeEventListener("dblclick", eat, true), 0);
+      }
+    } else {
+      taps.reset();
+    }
     if (!got.rightPress) return;
     /* BOTH `pointerdown` AND `contextmenu` are refused by the readers already, so only the press
      * is needed: `Win`'s caption handler and `Taskbar`'s button handler both key on `pointerdown`
@@ -540,6 +662,30 @@ export function selfTest() {
   if (grabbed.end(LONG_PRESS_MS + 50).rightPress !== false) {
     fail.push("a hold that became a grab also raised a menu");
   }
+  // The tap count, whose edges are both ends of the window and both ends of the slop. A first tap
+  // is 1 on an engine that counts and on one that does not, which is the clause that keeps the
+  // floor from turning a single tap into an open.
+  const taps = new TapCounter();
+  if (taps.count(100, 100, 0) !== 1) fail.push("the first tap was not a single");
+  if (taps.count(100, 100, DOUBLE_TAP_MS) !== 2) fail.push("the window's far edge did not double");
+  const late = new TapCounter();
+  late.count(0, 0, 0);
+  if (late.count(0, 0, DOUBLE_TAP_MS + 1) !== 1) fail.push("a tap past the window still doubled");
+  const far = new TapCounter();
+  far.count(0, 0, 0);
+  if (far.count(SLOP_PX + 1, 0, 10) !== 1) fail.push("a tap outside the slop still doubled");
+  const near = new TapCounter();
+  near.count(0, 0, 0);
+  if (near.count(SLOP_PX, 0, 10) !== 2) fail.push("the slop's own edge did not double");
+  // Three is the last count the ABI spells, and a fourth tap starts again rather than sticking.
+  const run = new TapCounter();
+  const counts = [0, 100, 200, 300, 400].map((t) => run.count(0, 0, t));
+  if (counts.join() !== "1,2,3,1,2") fail.push(`a run of five taps counted ${counts.join()}`);
+  // and any other gesture breaks the run, which is the host's `reset` and the menu's own case.
+  const broken = new TapCounter();
+  broken.count(0, 0, 0);
+  broken.reset();
+  if (broken.count(0, 0, 10) !== 1) fail.push("a reset run still doubled");
   if (fail.length) throw new Error(`src/wm/touch.mjs selfTest: ${fail.join("; ")}`);
   return true;
 }

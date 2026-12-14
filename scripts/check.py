@@ -1447,10 +1447,10 @@ MILESTONE_EXEMPT: Dict[str, str] = {
            "in the phase, which is the shared-state class docs/PRACTICES.md P11 records. The "
            "subject also needs TWO viewports -- a phone maximizes its windows, so "
            "`.is-maximized .window-grip` is display:none and the coarse-grip rule is unreachable "
-           "from a phone. bench/m35-touch/probe.py is the gate: 25 clauses over a phone and a "
-           "tablet with every gesture a real Input.dispatchTouchEvent, 8 controls each moving its "
+           "from a phone. bench/m35-touch/probe.py is the gate: 31 clauses over a phone and a "
+           "tablet with every gesture a real Input.dispatchTouchEvent, 12 controls each moving its "
            "declared subset, and each phase gating its own device and declaring FATAL otherwise. "
-           "bench/m35-touch/probe.mjs carries the 49 clauses a browser cannot cheaply reach, in "
+           "bench/m35-touch/probe.mjs carries the 57 clauses a browser cannot cheaply reach, in "
            "plain node over the real src/wm/touch.mjs -- including the one no browser could have "
            "shown at all, because a real host is always fast enough to run the timer (374).",
 }

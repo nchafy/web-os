@@ -4660,3 +4660,106 @@ and
     taps. Closing it is an ABI change — a release record, or a `WKEY_UP` bit on `mods` — and it is
     not made here, because a released key is a fact every program would then have to handle and no
     other program needs it yet.
+
+390. **The compatibility click count is not a fact every engine publishes, so a shell that reads
+    only `event.detail` opens a row on a double tap in Blink and never opens one in WebKit.** The
+    finger's own count MUST be carried beside it, as a FLOOR and never as a replacement.
+
+    A reader on iOS Safari reported that no double tap on a desktop icon ever opened anything,
+    however fast they tapped. Every clause in `bench/m35-touch/probe.py` was green, including one
+    named "a double tap still opens a window", and the product was in fact dead on that reader's
+    device.
+
+    **What the two engines do.** Blink sets `mousedown.detail` to 1 and then 2 across a
+    touch-derived double tap. WebKit leaves it at 1 for every tap, however the two are spaced. Measured here in
+    emulated Chrome on a 390 px viewport, one boot per trial, with every compatibility mouse event
+    on the desktop's own canvas recorded: at a 200 ms gap and a 3 px offset the chain is
+    `mousedown 1, mouseup 1, click 1, mousedown 2, mouseup 2, click 2, dblclick 2` and a window
+    opens; at a 450 ms gap `detail` stays 1 and nothing opens; at a 550 ms contact the press crosses
+    `LONG_PRESS_MS` and is correctly a right press, which also resets the engine's counter. The
+    reader's report is the WebKit column of that table and no run on this machine can produce it.
+
+    **Why constraint 300 is not edited.** 300 says the count is the browser's and rides the down
+    record only, and that is a statement about a MOUSE, where the interval is the reader's own
+    system setting and a program timing two presses would disagree with every other application on
+    their machine. It has no answer for a finger on an engine that publishes no count at all.
+    `clickBits(event, floor)` in `src/wm/winhost.mjs` takes `Math.max` of the two, so where an
+    engine counts the count is still the engine's and 300 stands unedited; where one does not, the
+    gesture still reaches a program. The two can only disagree by the floor being the smaller, since
+    `DOUBLE_TAP_MS` is the most generous cited window.
+
+    **The threshold is cited and the distance is not a second constant.** `DOUBLE_TAP_MS` is 500,
+    Windows' own `GetDoubleClickTime()` default, taken because the surface this OS presents is
+    Windows 7's. GTK's `gtk-double-click-time` is 400 and Android's `getDoubleTapTimeout()` is 300;
+    both are rejected as too tight for a finger aiming at an icon rather than a mouse already
+    resting on one. The most generous CITED figure is taken rather than a wider one invented for a
+    finger. The distance is `SLOP_PX`, because Android's own double-tap slop IS its touch slop
+    (`DOUBLE_TAP_TOUCH_SLOP = TOUCH_SLOP`), so one number already answers "did the finger stay put"
+    for both questions.
+
+    **The count is taken from the PRESS and not from the lift**, which is the conventional
+    definition and also the one a long contact cannot skew. A reader aiming at a 48 px icon holds
+    each contact a few hundred ms, and charging that length against the window would fail the
+    second of two 400 ms contacts 100 ms apart — a contact that is by definition not a hold, since
+    anything over `LONG_PRESS_MS` is a menu.
+
+    **Any other gesture breaks the run.** A tap, a hold and a tap are 500 ms apart at their presses,
+    so without `TapCounter.reset` the menu's own gesture would hand the next tap a count of 2 and a
+    reader would open a row they aimed to select. `reset` is the host's to call and is called for
+    every lift that was not a tap, and for a second finger landing.
+
+    **What the gate could not see, and why.** The suite drives Blink, which counts, so the one
+    clause about the double tap was satisfied by the engine rather than by anything here —
+    an assertion over a constant, in the shape `docs/PRACTICES.md` P3 names. Two changes close it:
+    the clause now reads `stats.touchDoubles`, which `TapCounter` increments and nothing else does,
+    so it is about the TRANSLATOR and not about the outcome; and `--control engine-counts-nothing`
+    serves a tree whose `clickBits` ignores `event.detail` entirely, which is WebKit emulated inside
+    Blink and is the only world on this machine where the floor is the only thing carrying the
+    gesture. That control is POSITIVE and MUST move nothing. `--control webkit-no-count` drops both
+    counters and is the reader's own world; it must take the double tap down, and it is what stops
+    the positive control from being a control that cannot fail.
+
+    **The same defect was in the shell one layer out, and reading the fix is what found it.**
+    `src/wm/window.mjs` binds maximize and restore to `dblclick` on the caption, under a comment
+    saying "the browser already owns the timing, and a hand-rolled one would be a second definition
+    of how fast is fast" — true of the engine it was written against and false of WebKit, which
+    synthesises no `dblclick` from a touch double tap. So that gesture was dead on iOS too, and no
+    clause anywhere named it. `wireLongPress` now carries its own `TapCounter` and DISPATCHES a
+    `dblclick` on the element, so the caption's listener stays the one definition of what the
+    gesture DOES and `src/wm/touch.mjs` keeps deciding only what it IS. The engine's own `dblclick`
+    is swallowed beside it, one-shot and capture-phase, for the reason the compatibility click is
+    (constraint 381): where an engine does send one it arrives after `touchend`, so the gesture
+    would toggle twice and a reader would see nothing happen — the failure that looks exactly like
+    the one being fixed.
+
+    **The toggle is asserted in both directions, and the second one was a cleanup first.** The
+    restore reused the coordinates taken before the window maximized, and a maximized frame's
+    caption is not where a floating one's was, so it silently did nothing and every later clause was
+    aiming at a maximized window by accident. A gesture that has to be undone is a gesture worth
+    asserting. The clause also runs AFTER the caption's menu clauses: driven before them, the four
+    taps left the frame restored to a box the following hold no longer landed on, and two clauses
+    went red over a menu that was fine.
+
+    **Three rig defects were found by this one clause, and all three are the same shape**: a
+    reading the harness could not see. `STATS` in `bench/m35-touch/probe.py` is a curated
+    projection of the host's counters, so `touchTaps`, `touchDoubles` and `touchCaptionDoubles`
+    each read as 0 until they were added to it — a clause over a counter the rig does not carry is
+    a clause over a constant. And the readings dump is cut at 4000 characters, which is past where
+    the caption's own reading sits, so a red clause printed no evidence at all; it is printed on
+    the summary line now.
+
+    **And a critic found a third instance, one CSS pixel wide.** The on-screen keyboard's helper is
+    a 1x1 px textarea at the client's own (0,0) with `opacity: 0` and `z-index: 1`. Opacity does not
+    take an element out of hit testing and a positioned element paints above a static canvas, so
+    that pixel belonged to the helper in every window — for a MOUSE as well as a finger, and on the
+    desktop it is inside the first icon cell. `pointer-events: none` closes it and costs nothing,
+    the helper being reached only by `.focus()`, which is programmatic. **No gesture clause in this
+    milestone could have found it**, because every one of them aims at a midpoint; the clause that
+    does reads `elementFromPoint` at the helper's OWN rect, since the body carries a border and the
+    content corner is not the border-box corner — aiming at the body's (0,0) hits the border and
+    proves nothing.
+
+    **The spacing a gate drives is a claim about a hand.** The superseded clause tapped one pixel
+    twice 70 ms apart. No finger makes that gesture, and the figure was not chosen — it was the
+    first number that worked. It now drives 200 ms and 3 px, and the whole range was measured
+    rather than assumed: 90 to 400 ms of contact and up to a 300 ms gap all open, 450 ms does not.
