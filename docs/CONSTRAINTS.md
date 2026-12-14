@@ -4811,6 +4811,23 @@ and
     `scripts/publish.py` parses the ceiling out of the kernel rather than restating it and refuses
     to assemble a build whose manifest names a file above it, so a map that will not mount is
     refused at publish rather than at a reader's boot.
+    **One world is still unbuilt, and it is the deployment's own.** The deployed origin is BOTH
+    cacheable and range-ignoring, so a cache replay there answers a mount's ranged request with a
+    plain 200 and `sliceWhole` is the code under test. Nothing in the tree builds that pair.
+    `bench/range-optional/read-ceiling.mjs` covers the guard's arithmetic on both paths with a
+    control per path, under node; `bench/shell-landing/warm-cache.py` covers a cache replay but
+    serves 206 deliberately, because a 206 reaching the kernel from a non-206 origin is that rig's
+    whole subject — so it exercises the `readRange` guard and never this one. Measured 2026-12-14
+    on this branch: 8 of 8 clean, both loads `state: done` with three windows, no refusal and no
+    short read, which is a correct cached 206 not firing a guard rather than this guard being
+    reached at all.
+    **The mechanism is one line and the clauses are not.** `Handler.ranges` is a class attribute in
+    `scripts/serve.py` exactly as `cacheable` is, so a rig can set `serve.Handler.ranges = False`
+    the way `warm-cache.py` already sets `serve.Handler.cacheable = True`. What is owed is a mode
+    with its own clauses and its own control, and it is owed rather than written because the guard
+    cannot fire from a published build: `end` is `min(body.length, offset + READ_CEILING)`, so it
+    needs an object above 8 MiB and publish refuses one. That makes this verification depth rather
+    than a live defect, and it MUST NOT be reported as the latter.
 
 392. **A manifest row is the base's shape, and two pages restate that shape by hand, so adding one
     directory to `/usr` breaks a check that mentions neither the directory nor the file that added
