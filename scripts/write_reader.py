@@ -55,7 +55,6 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("name")
     ap.add_argument("fn", help="the closure in run(), e.g. `sample` or `reread`")
-    ap.add_argument("--apply", action="store_true")
     args = ap.parse_args(argv)
 
     a = analyse_reader(args.name, args.fn)
@@ -68,8 +67,10 @@ def main(argv: list[str] | None = None) -> int:
               f"with a cursor is separated by hand or not at all -- see this script's docstring.")
         return 2
     print("  no window state touched, so the seam is clean")
-    if not args.apply:
-        print("  (reported only -- pass --apply to write)")
+    print("  REPORT ONLY. This script does not move code and has no --apply: the move is a cut, a")
+    print("  ctx parameter and a rewritten call site, and a wrong one is a ReferenceError inside a")
+    print("  process that no gate here would see. It carried an --apply flag with no writer behind")
+    print("  it, which reported three extractions that never happened, at exit 0.")
     return 0
 
 

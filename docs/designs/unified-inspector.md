@@ -26,7 +26,9 @@ why both halves are required.
 
 1. **Three readers.** `syscount.sample` (68 lines), `debugfs.reread` (64) and `xray.readAnatomy`
    (70) each read files and touch no window state; `scripts/write_reader.py <prog> <fn>` reports
-   the seam and clears all three.
+   the seam and passes all three. **It REPORTS and does not write** — the move itself is by hand.
+   It briefly carried an `--apply` flag with no writer behind it, which reported three extractions
+   that had not happened and exited 0; the flag is gone and the argument is now refused.
 2. **`xray.snapshot`, which the tool REFUSES.** 167 lines interleaving the reading with `step`,
    `paneCursor` and `tookAt` at body lines 53, 60, 61, 69, 154, 158 and 162. Separating a reading
    from a cursor is done by hand or not at all. This is the one piece of real surgery left, and it
