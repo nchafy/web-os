@@ -834,3 +834,28 @@ delivering no `mousedown` at all — would not have been guessed. P9: a brief wa
 code before delegation, and the critic returned seven findings, all of which held. P16: the new
 `bench/m35-touch/probe.py` refuses with `candidates` and `viewport` when no window's close box is
 inside the viewport, rather than scoring a point that has no element under it (382).
+
+**2026-12-14, at M37's completion.** All twenty `Stale when:` conditions were checked. Nothing had
+come true, so nothing was deleted. What was measured rather than judged:
+
+- **P13 stands and is the one most nearly earned.** Its retirement clause is a `git archive` into a
+  temp root per run; `grep -c "git archive" scripts/check.py` is 0, so the suite still serves the
+  live worktree and an edit during a sweep still reaches the page under test.
+- **P14 stands.** Its clause is a lock or a pidfile a waiter can test: `grep -c
+  "pidfile\|flock\|lockfile" scripts/check.py` is 0, so liveness is still unanswerable except by
+  pid, and the two-signature contention reading is still the only instrument there is.
+- **P15 stands.** Its clause is a `/proc/<pid>/` row carrying what an account carries. `PID_FILES`
+  in `src/kernel/procfs.mjs` has exactly one key, `status`, and `syscall:` is a wait channel rather
+  than a tally — so a page still cannot read a live process's figures and must still take them from
+  the account on exit.
+- **P16 stands.** Its clause is the standalone checkers sharing the suite's declared-subset
+  machinery. `grep -l "NegativeControl\|Expect("` over `scripts/*.py` matches `check.py` alone, so
+  `check_links.py`, `check_pages.py`, `check_practices.py` and `check_style.py` each still carry
+  their own `--prove-failure` and each can still be wrong in its own way.
+- **P3 was exercised rather than merely checked, and it fired.** `--negative frame-row-offset`
+  declared three labels and one of them held, so the registry gate refused the run. The declaration
+  was corrected to two, which is P3's own rule working: the run settled the subset and a re-reading
+  of the patch would have gone on agreeing with the stale declaration.
+- **P4 was exercised too, in the shape it is about.** Adding `/usr/share/doom` turned `m19a` and
+  `m10` red, and neither failure belongs to M37 — each landed on the check whose subject it is, the
+  base's directory count and the file manager's row order, rather than on the map (392).
