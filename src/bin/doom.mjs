@@ -2985,20 +2985,46 @@ export function checkMissileRange(world, mo, dist) {
   return pRandom(world.rnd) >= d;
 }
 
-/** How hard each monster hits, from `p_enemy.c`'s own attack functions. A melee row is the claw
- *  or bite; a missile row is one bullet's worth, the projectile itself being §11's. */
+/**
+ * `p_enemy.c`'s own attack functions, as the ROLLS they are.
+ *
+ * Doom never has a damage figure: it has `(P_Random() % sides + 1) * mul`, sometimes several
+ * times. A row here is that expression -- `sides`, `mul`, and how many shots -- so the spread is
+ * the original's and not a mean standing in for it.
+ *
+ * This table held expected values until `P_Random` was ported. Every row was a single number where
+ * the original rolls, which is `docs/PRACTICES.md` P21's subject: a demon's bite is 4 to 40 and
+ * reading it as a flat 22 removes both the scratch and the mauling.
+ */
 export const ATTACK_DAMAGE = Object.freeze({
-  3004: { melee: 0, missile: 15 },   // A_PosAttack: (P_Random()%5+1)*3
-  9:    { melee: 0, missile: 45 },   // A_SPosAttack: three pellets
-  3001: { melee: 12, missile: 9 },   // A_TroopAttack claw, and its fireball
-  3002: { melee: 22, missile: 0 },   // A_SargAttack bite
-  58:   { melee: 22, missile: 0 },
-  3005: { melee: 0, missile: 25 },
-  3006: { melee: 9, missile: 0 },
-  3003: { melee: 30, missile: 25 },
-  7:    { melee: 0, missile: 45 },
-  16:   { melee: 0, missile: 60 },
+  // A_PosAttack: one bullet, `((P_Random()%5)+1)*3`.
+  3004: { melee: null, missile: { shots: 1, sides: 5, mul: 3 } },
+  // A_SPosAttack: three of the same, which is what makes a shotgun guy hurt.
+  9: { melee: null, missile: { shots: 3, sides: 5, mul: 3 } },
+  // A_TroopAttack: a claw of `(P_Random()%8+1)*3`, or a fireball that does the same on impact.
+  3001: { melee: { shots: 1, sides: 8, mul: 3 }, missile: { shots: 1, sides: 8, mul: 3 } },
+  // A_SargAttack: `((P_Random()%10)+1)*4`.
+  3002: { melee: { shots: 1, sides: 10, mul: 4 }, missile: null },
+  58: { melee: { shots: 1, sides: 10, mul: 4 }, missile: null },
+  // A_HeadAttack: a bite of `(P_Random()%6+1)*10`, or its fireball.
+  3005: { melee: { shots: 1, sides: 6, mul: 10 }, missile: { shots: 1, sides: 6, mul: 5 } },
+  // A_SkullAttack: the charge does `(P_Random()%8+1)*3`.
+  3006: { melee: { shots: 1, sides: 8, mul: 3 }, missile: null },
+  // A_BruisAttack: a claw of `(P_Random()%8+1)*10`, or a baron ball.
+  3003: { melee: { shots: 1, sides: 8, mul: 10 }, missile: { shots: 1, sides: 8, mul: 3 } },
+  7: { melee: null, missile: { shots: 3, sides: 5, mul: 3 } },
+  16: { melee: null, missile: { shots: 1, sides: 8, mul: 20 } },
 });
+
+/** One of Doom's damage rolls: `(P_Random() % sides + 1) * mul`, `shots` times. */
+export function rollDamage(rnd, spec) {
+  if (!spec) return 0;
+  let total = 0;
+  for (let i = 0; i < spec.shots; i += 1) {
+    total += ((pRandom(rnd) % spec.sides) + 1) * spec.mul;
+  }
+  return total;
+}
 
 /**
  * A monster's attack lands on the player, or misses.
@@ -3021,7 +3047,7 @@ export function attackPlayer(world, mo) {
   const dist = Math.hypot(dx, dy);
   const reach = MELEE_RANGE + mo.radius + player.radius;
   if (row.melee && dist < reach) {
-    const r = damagePlayer(world, player, row.melee);
+    const r = damagePlayer(world, player, rollDamage(world.rnd, row.melee));
     world.stats.hits += 1;
     world.stats.damage += r.took;
     return { hit: true, melee: true, took: r.took, dead: r.dead };
@@ -3045,7 +3071,7 @@ export function attackPlayer(world, mo) {
     world.stats.missed += 1;
     return { hit: false, why: "missed", by: Math.round(miss) };
   }
-  const r = damagePlayer(world, player, row.missile);
+  const r = damagePlayer(world, player, rollDamage(world.rnd, row.missile));
   world.stats.hits += 1;
   world.stats.damage += r.took;
   return { hit: true, melee: false, took: r.took, dead: r.dead };
@@ -3070,27 +3096,32 @@ export function attackPlayer(world, mo) {
  * The weapons, by the slot their key selects, from `weaponinfo` and the `A_Fire*` functions.
  *
  * `shots` is pellets per pull: the shotgun's 7 is `A_FireShotgun`'s loop and not a spread angle.
- * `damage` is the EXPECTED value of `(P_Random()%3+1)*5`, which is 10 -- stated as a simplification
- * rather than transcribed, because this port does not roll per shot and a reader comparing damage
- * to the original's will find it does not vary.
+ * `damage` is the ROLL, not a figure: `P_GunShot` is `5*(P_Random()%3+1)` for every bullet and
+ * pellet, the fist is `(P_Random()%10+1)*2`, and a rocket is `20*(P_Random()%8+1)`. Each stood
+ * here as its mean until `P_Random` was ported (`docs/PRACTICES.md` P21).
  */
 /** `P_GunShot`'s `(P_Random()-P_Random())<<18`, in radians. Same derivation as
  *  `MONSTER_SPREAD`, a different shift, and neither is a chosen number. */
 export const GUNSHOT_SPREAD = (2 * Math.PI * (1 << 18)) / 2 ** 32;
 
 export const WEAPONS = Object.freeze({
-  1: Object.freeze({ name: "fist", ammo: null, shots: 1, damage: 10, spread: 0, melee: true }),
-  2: Object.freeze({ name: "pistol", ammo: "bull", shots: 1, damage: 10, spread: 0 }),
+  1: Object.freeze({ name: "fist", ammo: null, shots: 1, spread: 0, melee: true,
+    damage: { shots: 1, sides: 10, mul: 2 } }),
+  2: Object.freeze({ name: "pistol", ammo: "bull", shots: 1, spread: 0,
+    damage: { shots: 1, sides: 3, mul: 5 } }),
   /* `spread` is Doom's own `angle_t` shift in radians: `<<18` for a shotgun pellet and a chaingun
    * shot, which is `P_GunShot`'s figure for both. The pistol's first shot has none, which is why
    * its row is 0 rather than a small number. */
-  3: Object.freeze({ name: "shotgun", ammo: "shel", shots: 7, damage: 10, spread: GUNSHOT_SPREAD }),
-  4: Object.freeze({ name: "chaingun", ammo: "bull", shots: 1, damage: 10,
-    spread: GUNSHOT_SPREAD }),
-  5: Object.freeze({ name: "rocket launcher", ammo: "rckt", shots: 1, damage: 80, spread: 0 }),
-  6: Object.freeze({ name: "plasma gun", ammo: "cell", shots: 1, damage: 25, spread: 0 }),
-  7: Object.freeze({ name: "BFG9000", ammo: "cell", shots: 40, damage: 100, spread: 0.3,
-    perShot: 40 }),
+  3: Object.freeze({ name: "shotgun", ammo: "shel", shots: 7, spread: GUNSHOT_SPREAD,
+    damage: { shots: 1, sides: 3, mul: 5 } }),
+  4: Object.freeze({ name: "chaingun", ammo: "bull", shots: 1, spread: GUNSHOT_SPREAD,
+    damage: { shots: 1, sides: 3, mul: 5 } }),
+  5: Object.freeze({ name: "rocket launcher", ammo: "rckt", shots: 1, spread: 0,
+    damage: { shots: 1, sides: 8, mul: 20 } }),
+  6: Object.freeze({ name: "plasma gun", ammo: "cell", shots: 1, spread: 0,
+    damage: { shots: 1, sides: 3, mul: 5 } }),
+  7: Object.freeze({ name: "BFG9000", ammo: "cell", shots: 40, spread: GUNSHOT_SPREAD,
+    perShot: 40, damage: { shots: 1, sides: 15, mul: 7 } }),
 });
 
 /** How far a trace reaches. `MISSILERANGE` is `32*64` in `p_local.h`. */
@@ -3204,7 +3235,8 @@ export function fireWeapon(world, player) {
      * pellet and no spread at all for the first shot of an unrefired pistol. `w.spread` is the
      * shift this port keeps per weapon rather than a feel figure. */
     const off = w.spread ? pRandomSpread(world.rnd) * w.spread : 0;
-    const r = lineAttack(world, player, player.angle + off, range, w.damage);
+    const r = lineAttack(world, player, player.angle + off, range,
+      rollDamage(world.rnd, w.damage));
     if (r.hit) hits += 1;
     if (r.killed) killed += 1;
   }
@@ -3212,8 +3244,9 @@ export function fireWeapon(world, player) {
   world.stats.shotHits += hits;
   // The gun's animation and its flash. Set here rather than in the key handler so that every
   // route to a shot shows one -- a shot with no flash is the "nothing happened" a player reports.
-  player.fireTics = FIRE_TICS;
-  player.flashTics = w.melee ? 0 : FLASH_TICS;
+  player.fireTics = fireTicsOf(player.weapon);
+  player.flashTics = WEAPON_SPRITES[player.weapon]
+    ? WEAPON_SPRITES[player.weapon].flashTics : 0;
   return { fired: true, weapon: w.name, pellets, hits, killed };
 }
 
@@ -3231,21 +3264,59 @@ export function fireWeapon(world, player) {
  * the gun beneath it is lit by the room.
  */
 
-/** Each weapon's gun and flash sprite names, from `info.c`'s psprite states. */
+/**
+ * Each weapon's psprite states, from `info.c`, as `[frame, tics]` pairs.
+ *
+ * Doom's firing animation is a chain of states with their OWN durations -- the pistol holds A for
+ * 4 tics, B for 6 while it fires, C for 4 and B again for 5 -- and the flash is a second chain on
+ * its own clock. This file carried `frames: "ABCDCB"` with one `FIRE_TICS` of 6 across the lot,
+ * which is a sequence invented to look like the original's. `docs/PRACTICES.md` P21.
+ *
+ * `flashTics` is the flash chain's total, which is what makes a shotgun's flash outlast a
+ * pistol's rather than every weapon flashing for the same 3 tics.
+ */
 export const WEAPON_SPRITES = Object.freeze({
-  1: Object.freeze({ gun: "PUNG", flash: null, frames: "ABCDCB" }),
-  2: Object.freeze({ gun: "PISG", flash: "PISF", frames: "ABCDCB" }),
-  3: Object.freeze({ gun: "SHTG", flash: "SHTF", frames: "ABBCCDDCCBB" }),
-  4: Object.freeze({ gun: "CHGG", flash: "CHGF", frames: "AB" }),
-  5: Object.freeze({ gun: "MISG", flash: "MISF", frames: "AB" }),
-  6: Object.freeze({ gun: "PLSG", flash: "PLSF", frames: "AB" }),
-  7: Object.freeze({ gun: "BFGG", flash: "BFGF", frames: "AB" }),
+  // S_PUNCH1..5: the fist, which has no flash.
+  1: Object.freeze({
+    gun: "PUNG", flash: null, flashTics: 0,
+    states: Object.freeze([["A", 4], ["B", 4], ["C", 5], ["D", 4], ["C", 5], ["B", 5]]),
+  }),
+  // S_PISTOL1..4, and S_PISTOLFLASH at 7 tics.
+  2: Object.freeze({
+    gun: "PISG", flash: "PISF", flashTics: 7,
+    states: Object.freeze([["A", 4], ["B", 6], ["C", 4], ["B", 5]]),
+  }),
+  // S_SGUN1..9: the long pump, which is why a shotgun feels slow.
+  3: Object.freeze({
+    gun: "SHTG", flash: "SHTF", flashTics: 7,
+    states: Object.freeze([["A", 3], ["A", 7], ["B", 5], ["C", 5], ["D", 4], ["C", 5],
+      ["B", 5], ["A", 3], ["A", 7]]),
+  }),
+  // S_CHAIN1..3: two frames of 4, which is the fastest chain in the game.
+  4: Object.freeze({
+    gun: "CHGG", flash: "CHGF", flashTics: 5,
+    states: Object.freeze([["A", 4], ["B", 4]]),
+  }),
+  5: Object.freeze({
+    gun: "MISG", flash: "MISF", flashTics: 8,
+    states: Object.freeze([["B", 8], ["B", 12], ["B", 0]]),
+  }),
+  6: Object.freeze({
+    gun: "PLSG", flash: "PLSF", flashTics: 4,
+    states: Object.freeze([["A", 3], ["B", 20]]),
+  }),
+  7: Object.freeze({
+    gun: "BFGG", flash: "BFGF", flashTics: 11,
+    states: Object.freeze([["A", 20], ["B", 10], ["B", 10], ["B", 20]]),
+  }),
 });
 
-/** How long the firing run and its flash last, in tics. `A_FireWeapon`'s own figures are per
- *  state; this is the whole run, which is what a port without per-state psprite tics has. */
-export const FIRE_TICS = 6;
-export const FLASH_TICS = 3;
+/** A weapon's whole firing run, in tics: the sum of its own states and not one figure for all. */
+export function fireTicsOf(slot) {
+  const w = WEAPON_SPRITES[slot];
+  if (!w) return 0;
+  return w.states.reduce((n, [, tics]) => n + tics, 0);
+}
 
 /** Where the gun hangs. Doom's `WEAPONTOP` is 32 units and the view is 200 rows with the status
  *  bar taking the bottom 32, so the gun's foot lands on the bar. This port draws a full-height
@@ -3294,17 +3365,18 @@ export function pspriteOrigin(r, player) {
 /** Advance the gun's own little state machine by one tic. */
 export function runPsprite(player) {
   if (player.flashTics > 0) player.flashTics -= 1;
-  if (player.fireTics > 0) {
-    player.fireTics -= 1;
-    const w = WEAPON_SPRITES[player.weapon];
-    if (w) {
-      const run = w.frames;
-      const at = Math.min(run.length - 1,
-        Math.floor(((FIRE_TICS - player.fireTics) / FIRE_TICS) * run.length));
-      player.gunFrame = run[at];
-    }
-    if (player.fireTics === 0) player.gunFrame = "A";
+  if (player.fireTics <= 0) return;
+  player.fireTics -= 1;
+  const w = WEAPON_SPRITES[player.weapon];
+  if (!w) return;
+  /* Walk the chain by its own durations rather than by a share of a fixed total: a state with 7
+   * tics holds for 7, which is what makes the shotgun's pump read as a pump. */
+  let left = fireTicsOf(player.weapon) - player.fireTics;
+  for (const [frame, tics] of w.states) {
+    if (left < tics || tics === 0) { player.gunFrame = frame; break; }
+    left -= tics;
   }
+  if (player.fireTics === 0) player.gunFrame = "A";
 }
 
 /**
@@ -3586,9 +3658,18 @@ export const HOLD_UNMEASURED_TICS = 2;
  *  stutter the walk, and no more, so a release is noticed within about two repeats. */
 export const HOLD_SLACK = 2;
 
-/** A direction that can be held, and the thrust it asks for. Turning is NOT in here: a turn is
- *  applied where it is pressed, because a held turn that kept turning would spin the view. */
-export const HELD_ACTIONS = Object.freeze(["forward", "back", "strafeLeft", "strafeRight"]);
+/**
+ * Every action a key can hold.
+ *
+ * Turning IS one, and excluding it was invented reasoning -- the note here used to say a held turn
+ * "would spin the view", which is what holding a turn key is supposed to do. Doom puts `angleturn`
+ * in the ticcmd and applies it every tic the key is down, identically to `forwardmove`. Leaving it
+ * out meant a turn still fired once per key EVENT, so turning alone kept the jumpiness that
+ * movement had lost -- which is what a reader reported.
+ */
+export const HELD_ACTIONS = Object.freeze([
+  "forward", "back", "strafeLeft", "strafeRight", "turnLeft", "turnRight",
+]);
 
 /** Fresh hold state. One entry per holdable action, each with when it was last seen and the
  *  interval observed between repeats. */
@@ -3814,18 +3895,31 @@ export const FRICTION = 0xE800 / 65536;
  *  asymptoting and leaving the player drifting a thousandth of a unit for ever. */
 export const STOPSPEED = 0x1000 / 65536;
 
-/** How far one press moves and turns at walking pace. The running figures are derived, never
- *  written down twice: a second constant is how the two stop being Doom's ratio. */
-export const MOVE_PER_PRESS = 24;
-export const SIDE_PER_PRESS = 20;
-export const TURN_PER_PRESS = Math.PI / 16;
+/**
+ * `P_Thrust` and `P_MovePlayer`, derived rather than chosen.
+ *
+ * Doom thrusts by `cmd->forwardmove * 2048` in 16.16 fixed point, so the ACCELERATION in map units
+ * per tic is `forwardmove * 2048 / 65536`. With `FRICTION` at `0xE800/65536` the terminal speed is
+ * `a / (1 - f)`: 8.33 units a tic walking and 16.67 running, which at 35 tics a second is 292 and
+ * 583 units a second -- Doom's own published figures, and the check that this is right.
+ *
+ * `MOVE_PER_PRESS`, `SIDE_PER_PRESS`, `TURN_PER_PRESS`, `RUN_SCALE` and `THRUST_SCALE` stood here
+ * and were all invented. `docs/PRACTICES.md` P21 is why they are gone.
+ */
+export const FIXED_ONE = 65536;
+export const THRUST_FIXED = 2048;
 
-/** The same three at running pace, scaled by Doom's own tables. */
-export const RUN_SCALE = Object.freeze({
-  forward: DOOM_FORWARD[1] / DOOM_FORWARD[0],
-  side: DOOM_SIDE[1] / DOOM_SIDE[0],
-  turn: DOOM_TURN[1] / DOOM_TURN[0],
-});
+/** Acceleration in map units per tic, by speed key. */
+export const FORWARD_ACCEL = Object.freeze(
+  DOOM_FORWARD.map((v) => (v * THRUST_FIXED) / FIXED_ONE));
+export const SIDE_ACCEL = Object.freeze(
+  DOOM_SIDE.map((v) => (v * THRUST_FIXED) / FIXED_ONE));
+
+/** Radians turned per tic, by speed key. `P_MovePlayer` applies `angle += angleturn << 16` over a
+ *  32-bit `angle_t`, so one table unit is `2*PI / 65536` radians: 640 is 3.52 degrees a tic, or
+ *  123 degrees a second walking and 246 running. */
+export const TURN_PER_TIC = Object.freeze(
+  DOOM_TURN.map((v) => (v * 2 * Math.PI) / FIXED_ONE));
 
 /** Each movement action as `[forward, strafe]` in the player's own frame. The one place the four
  *  directions are spelled, so a sign is wrong in one place or in none. */
@@ -3856,7 +3950,7 @@ export function applyAction(world, player, action, run = false) {
    * only movement is the one departure, and it is stated: without the attacker's identity there
    * is nothing to turn towards. A corpse that can still open doors is the defect this prevents. */
   if (player.health <= 0) return { refused: 1, dead: 1 };
-  const turn = run ? TURN_PER_PRESS * RUN_SCALE.turn : TURN_PER_PRESS;
+  const turn = TURN_PER_TIC[run ? 1 : 0];
   if (action === "turnLeft") { player.angle += turn; return { turned: 1, ran: run ? 1 : 0 }; }
   if (action === "turnRight") { player.angle -= turn; return { turned: 1, ran: run ? 1 : 0 }; }
   if (action === "use") {
@@ -3870,24 +3964,18 @@ export function applyAction(world, player, action, run = false) {
   const step = MOVE_VECTORS[action];
   if (!step) return {};
   const [fwd, side] = step;
-  const reach = run ? MOVE_PER_PRESS * RUN_SCALE.forward : MOVE_PER_PRESS;
-  const sideways = run ? SIDE_PER_PRESS * RUN_SCALE.side : SIDE_PER_PRESS;
+  const reach = FORWARD_ACCEL[run ? 1 : 0];
+  const sideways = SIDE_ACCEL[run ? 1 : 0];
   const cos = Math.cos(player.angle), sin = Math.sin(player.angle);
   dx = cos * fwd * reach + sin * side * sideways;
   dy = sin * fwd * reach - cos * side * sideways;
-  /* `P_Thrust`: the press adds to a velocity rather than moving anything. The move itself happens
-   * once a tic in `moveWithMomentum`, so a key that arrives between frames still contributes and
-   * two keys in one frame add up instead of one of them being lost. */
-  player.momx = (player.momx || 0) + dx * THRUST_SCALE;
-  player.momy = (player.momy || 0) + dy * THRUST_SCALE;
+  /* `P_Thrust`: the press adds to a velocity rather than moving anything, and the figure added is
+   * the ACCELERATION per tic rather than a displacement scaled down to look like one. The move
+   * happens once a tic in `moveWithMomentum`. */
+  player.momx = (player.momx || 0) + dx;
+  player.momy = (player.momy || 0) + dy;
   return { thrust: 1, ran: run ? 1 : 0 };
 }
-
-/** How much of a press's distance becomes velocity. Derived so that a HELD key settles at the
- *  same speed the old per-press displacement gave -- the steady state of `v = v * FRICTION + a`
- *  is `a / (1 - FRICTION)`, so scaling by `1 - FRICTION` keeps the top speed and buys the glide.
- *  Chosen this way rather than tuned, so the movement the clauses already measure does not move. */
-export const THRUST_SCALE = 1 - FRICTION;
 
 /**
  * `P_XYMovement`: apply the velocity, then rub it off. Once a tic, whatever the keys did.
@@ -3931,8 +4019,22 @@ export function moveWithMomentum(world, player) {
  * reaches the frame's edge and stops. Closing that needs a pointer lock, which is a capability no
  * syscall offers and which a process may not reach for.
  */
-export const MOUSE_TURN_PER_PX = Math.PI / 640;
-export const MOUSE_MOVE_PER_PX = 0.6;
+/**
+ * `G_BuildTiccmd`'s own mouse arithmetic, replacing two figures chosen to feel right.
+ *
+ * Doom computes `mousex = mouse_x * (mouseSensitivity + 5) / 10` and then
+ * `cmd->angleturn -= mousex * 0x8`, so one unit of mouse travel is eight `angleturn` units and an
+ * `angleturn` unit is `2*PI / 65536` radians. At the default sensitivity of 5 the sensitivity term
+ * is exactly 1, which is why it is written out rather than folded away.
+ *
+ * Vertical motion goes into `forwardmove` in the keyboard's own units, which is why mouse-forward
+ * and key-forward move the player at one rate rather than at two somebody picked.
+ */
+export const MOUSE_SENSITIVITY = 5;
+export const MOUSE_ANGLE_UNITS = 8;
+export const MOUSE_TURN_PER_PX =
+  ((MOUSE_ANGLE_UNITS * (MOUSE_SENSITIVITY + 5)) / 10) * (2 * Math.PI) / FIXED_ONE;
+export const MOUSE_MOVE_PER_PX = THRUST_FIXED / FIXED_ONE;
 
 /** The delta between two pointer samples as a Doom intent, or null before there is a previous. */
 export function pointerIntent(prev, ev) {
@@ -4023,10 +4125,26 @@ export const WEAPON_AMMO = Object.freeze([
   null, null, "bull", "shel", "bull", "rckt", "cell", "cell",
 ]);
 
-/** How far the eye sits above the floor when the player dies. Doom lowers the view to 6 units
- *  over `P_DeathThink`'s tics; this drops it at once, which is the difference between a death and
- *  a death animation and is stated rather than hidden. */
+/**
+ * `P_DeathThink`: the eye SINKS, it does not drop.
+ *
+ * Doom lowers `viewheight` by one unit a tic until it reaches 6, so dying is a second-long fall to
+ * the floor rather than a cut. This held 6 as a constant and swapped to it in one frame, which is
+ * the difference between a death and a death animation -- and was labelled a simplification rather
+ * than transcribed. `docs/PRACTICES.md` P21.
+ */
 export const DEAD_VIEW_HEIGHT = 6;
+export const DEATH_SINK_PER_TIC = 1;
+
+/** The eye's height this tic, sinking towards `DEAD_VIEW_HEIGHT` while the player is dead. */
+export function viewHeightOf(player) {
+  if (player.health > 0) return VIEW_HEIGHT;
+  if (player.viewZ === undefined) player.viewZ = VIEW_HEIGHT;
+  if (player.viewZ > DEAD_VIEW_HEIGHT) {
+    player.viewZ = Math.max(DEAD_VIEW_HEIGHT, player.viewZ - DEATH_SINK_PER_TIC);
+  }
+  return player.viewZ;
+}
 
 /** The status line's text, as one definition. A check predicting how many ops it costs must read
  *  the same string the frame draws, or it is pricing a string of its own. */
@@ -4344,9 +4462,9 @@ export async function run(env) {
     const a = performance.now();
     const st = renderFrame(r, {
       x: player.x, y: player.y, angle: player.angle,
-      // The eye drops to the floor on death, which is the one thing a player SEES happen
-      // to them. Without it a corpse keeps a standing view and death is invisible.
-      z: player.z + (player.health > 0 ? VIEW_HEIGHT : DEAD_VIEW_HEIGHT),
+      // The eye sinks to the floor on death, which is the one thing a player SEES happen to them.
+      // `viewHeightOf` advances it a unit a tic, as `P_DeathThink` does.
+      z: player.z + viewHeightOf(player),
       // The gun is drawn from the player, so the view carries it rather than the renderer
       // holding a reference: a renderer that kept one could draw a stale weapon.
       player,

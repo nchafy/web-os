@@ -94,7 +94,9 @@ function readingsOf(mod) {
     const speed = (q) => Math.hypot(q.momx, q.momy);
     out.runRatio = speed(vw) > 0
       ? Math.round((speed(vr) / speed(vw)) * 1000) / 1000 : 0;
-    out.doomRunRatio = Math.round(mod.RUN_SCALE.forward * 1000) / 1000;
+    // Doom's own ratio, read off the acceleration table rather than a scale factor.
+    out.doomRunRatio = Math.round((mod.FORWARD_ACCEL[1] / mod.FORWARD_ACCEL[0]) * 1000)
+      / 1000;
   }
 
   // Alt turns a turn key into a strafe. The angle is what separates them: a strafe does not turn,
@@ -482,8 +484,8 @@ const BREAKS = {
     why: "the run modifier is read but never applied, which is the tree as it shipped: `run: []` "
       + "was in KEYMAP and nothing scaled a step by it. A player's only symptom is that the game "
       + "feels slow.",
-    find: "  const reach = run ? MOVE_PER_PRESS * RUN_SCALE.forward : MOVE_PER_PRESS;",
-    with: "  const reach = MOVE_PER_PRESS;",
+    find: "  const reach = FORWARD_ACCEL[run ? 1 : 0];",
+    with: "  const reach = FORWARD_ACCEL[0];",
     mustMove: ["runRatio", "runGoesFurther"],
     mustHold: ["runSaysRun", "altAction", "clipGave", "stimStillThere", "armsRow"],
   },

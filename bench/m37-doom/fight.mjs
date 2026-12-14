@@ -295,9 +295,16 @@ ok("and running out of armour drops its class", BASE.classAfterRunningOut === 0,
 ok("a lethal hit kills and health floors at zero",
   BASE.lethalKills === 1 && BASE.healthFloor === 0,
   { dead: BASE.lethalKills, health: BASE.healthFloor });
-ok("the pistol kills what its damage says it should",
-  BASE.pullsToKill === Math.ceil(BASE.targetHp / 10) && BASE.killCounted === 1,
-  { hp: BASE.targetHp, pulls: BASE.pullsToKill, killed: BASE.killCounted });
+/* `P_GunShot` rolls `5*(P_Random()%3+1)`, so a bullet does 5, 10 or 15 and the pull count is a
+ * RANGE rather than a quotient. Asserting `ceil(hp/10)` was asserting the mean, which is what the
+ * table held before `P_Random` was ported -- the clause and the code shared one invention, so it
+ * passed. The bounds are the roll's own extremes. */
+ok("the pistol kills within the range its roll allows",
+  BASE.pullsToKill >= Math.ceil(BASE.targetHp / 15)
+  && BASE.pullsToKill <= Math.ceil(BASE.targetHp / 5)
+  && BASE.killCounted === 1,
+  { hp: BASE.targetHp, pulls: BASE.pullsToKill, killed: BASE.killCounted,
+    bounds: [Math.ceil(BASE.targetHp / 15), Math.ceil(BASE.targetHp / 5)] });
 ok("and spends one bullet a pull", BASE.ammoSpent === BASE.pullsToKill,
   { spent: BASE.ammoSpent, pulls: BASE.pullsToKill });
 ok("and what it kills enters its death run", BASE.targetDiedInDeathPhase === 1,

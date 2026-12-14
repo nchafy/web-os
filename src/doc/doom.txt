@@ -132,6 +132,61 @@ The status bar is a line of text over the bottom of the view, not Doom's
 There is no sound.
 
 
+WHAT IS TRANSCRIBED, AND WHAT IS NOT
+
+Every quantity below is either taken from Doom's own source or marked as this
+port's. The distinction is kept because a figure that merely looks right is a
+new mechanism with its own faults, and those faults arrive looking like the
+subject's. The repository records this as `docs/PRACTICES.md` P21.
+
+Transcribed, with the function that owns each:
+
+  P_Random               the 256-byte table and its index; every chance rolls
+                         against it
+  P_Thrust               forwardmove * 2048 in 16.16, so 0.78 units a tic
+                         walking and 1.56 running
+  P_XYMovement           FRICTION 0xE800, STOPSPEED 0x1000
+  P_MovePlayer           angleturn << 16, which is 3.52 degrees a tic
+  G_BuildTiccmd          the mouse: angleturn -= mousex * 8
+  P_CheckMissileRange    dist >> 6, halved for melee, clamped at 160
+  P_GunShot              the angle error, and 5*(P_Random()%3+1) a bullet
+  p_enemy.c attacks      every monster's roll, sides and multiplier
+  P_TouchSpecialThing    what each pickup gives, and what it refuses
+  P_DamageMobj           painchance as a byte, armour by class
+  P_DeathThink           the eye sinking a unit a tic to 6
+  P_Move                 eight directions, and no sliding for a monster
+  st_stuff.c             the bar's own coordinates
+  info.c                 the psprite chains, with their own per-state tics
+
+This port's, because the original has nothing to transcribe:
+
+  the hold window        Doom has a key release and this ABI does not, so a
+                         held key is inferred from the repeat rate. The rate
+                         is measured rather than chosen; the window around it
+                         is not. Constraint 393 carries the reasoning.
+  the frame interval     28 ms, from this machine's own measurement
+
+Still this port's, where the original DOES have something and it has not been
+taken yet. Each is owed:
+
+  PSPRITE_VISIBLE        the weapon is placed by how much of it shows, which
+                         is a framing figure. R_DrawPSprite places it from
+                         psp->sy against centeryfrac, which assumes a 168-row
+                         view; this port renders 200 and paints the bar over
+                         the bottom 32. Taking the real formula means
+                         splitting the view, which moves every clause that
+                         measures the picture.
+  MONSTERS               info.c is 967 states and this is their shape rather
+                         than their contents: two standing frames, a doubled
+                         walk, a three-state attack, a flinch, a death run.
+                         What it loses is every state that does not fit that
+                         shape -- the Lost Soul's charge, the Cacodemon's
+                         float, and every A_ action outside the seven named.
+  SIGHT_RANGE            2048 units. P_CheckSight has no range limit at all;
+                         this is a bound on the search and not a behaviour,
+                         but it is still a figure the original does not have.
+
+
 THE WAD IT SHIPS WITH
 
 /usr/share/doom/doom1.wad is derived from Freedoom, which is BSD-licensed and
