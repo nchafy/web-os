@@ -143,8 +143,8 @@ const HIDDEN_FROM_MENU = new Set([NAME]);
  * THERE IS NO MIGRATION FROM AN OLDER LOCATION, AND THAT IS STATED RATHER THAN DONE. `readPins`
  * treats an absent file as "nobody has pinned anything" and returns `DEFAULT_PINS`, so a reader who
  * pinned something under an older leaf gets two default buttons back. The alternative is a program
- * that moves a file at boot, which is the shape `src/bin/oldhome.mjs` exists to keep OUT of a boot
- * path. Any older file is left exactly where it is. */
+ * that moves a file at boot, which constraint 28 forbids in the one direction and constraint 311's
+ * clobber makes unsafe in the other. Any older file is left exactly where it is. */
 const PINS_LEAF = "taskbar-pins";
 
 /** The file's mode, and the cap on how much of it is read. A name per line over 4 KiB is not a pin

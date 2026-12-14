@@ -31,7 +31,7 @@ import {
 } from "../fs/mounts.mjs";
 import { mountProvider, USR_ENTRIES, ETC_ENTRIES, BENCH_ENTRIES } from "./providerfs.mjs";
 import { makeExec, EXEC_VIEW_ID, EXEC_CHUNK } from "./exec.mjs";
-import { seedVolume, ensureHome, legacyTree, journalMeta, LEGACY_DEST, SEED_VIEW_ID, SEED_CHUNK }
+import { seedVolume, ensureHome, journalMeta, SEED_VIEW_ID, SEED_CHUNK }
   from "./seed.mjs";
 import { makeProcFS } from "./procfs.mjs";
 import { makeDevFS, renderTrace, TRACE_RENDER_LIMIT } from "./devfs.mjs";
@@ -133,15 +133,6 @@ let seedReport = null;
  * built, and under `cfg.noSeed`, which is the declared world with no session tree at all.
  */
 let homeReport = null;
-/**
- * WHETHER THE OLD SESSION TREE IS STILL ON THIS VOLUME, and what is in it. A volume seeded at
- * `LEGACY_DEST` is never migrated (constraint 28), so a returning reader has two trees and this
- * field is the only thing that says so.
- *
- * NEVER NULL once the mount table has been built, and `present: false` with an empty `why` is the
- * common case — a fresh volume has no `/Users` at all, and the page must then say nothing.
- */
-let legacyReport = null;
 /** Whether this kernel was booted as a bench. Module-level because the boot `cfg` is scoped to the
  *  boot handler, and M12's runtime budget hook is gated on it from the message switch. */
 let benchBoot = false;
@@ -1031,10 +1022,6 @@ function fsState() {
     // working (D40).
     seed: seedReport,
     home: homeReport,
-    // AND WHETHER A TREE IS STILL AT `LEGACY_DEST`. A READ, taken on every writable boot and acted
-    // on by nothing: the move is `src/bin/oldhome.mjs`'s and it is the owner's to run (constraint
-    // 28's rule facing the other way).
-    legacy: legacyReport,
   };
 }
 
@@ -1489,10 +1476,6 @@ async function handle(m) {
         dest: null };
       homeReport = { dir: null, made: false, existed: false, xdg: [],
         why: "the volume did not mount, so there is nowhere to make a home" };
-      // The same rule once more. `present: false` here means "not asked" rather than "absent",
-      // which is what `why` is for: a volume that refused to mount may well hold the old tree.
-      legacyReport = { dir: LEGACY_DEST, present: false, kind: "", entries: 0, names: [], more: 0,
-        why: "the volume did not mount, so the old session tree could not be looked for" };
       // Mounted BEFORE any process exists: a process's first syscall may be an open, and a
       // half-mounted filesystem has no honest answer for it.
       if (ioBooted) {
@@ -1795,16 +1778,6 @@ async function handle(m) {
            * first makes the question unaskable rather than answered by luck. */
           homeReport = await ensureHome({ store: STORE, note: noteOut });
         }
-        /* AND WHAT IS STILL AT `LEGACY_DEST`, which is a READ and so is OUTSIDE the `cfg.noSeed`
-         * branch rather than inside its `else`. The two above are acts and
-         * this is a question: `cfg.noSeed` declares a world with no session tree, and a bench page
-         * that opted out of the copy still deserves to be told its volume carries an older one. It
-         * costs one `lstat` when the answer is no, which is every fresh volume.
-         *
-         * IT MOVES NOTHING. `src/bin/oldhome.mjs` is the command and the owner runs it; a boot that
-         * migrated a tree it found would be constraint 28's silent install facing the other way,
-         * over files the reader has now (constraint 311's clobber). */
-        legacyReport = legacyTree({ store: STORE });
       }
 
       // THE EXEC LOADER. After the mount table, because a program path is resolved through it, and
