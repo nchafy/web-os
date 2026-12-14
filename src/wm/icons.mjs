@@ -17,7 +17,8 @@
 
 import {
   WICON_GENERIC, WICON_FOLDER, WICON_TEXT, WICON_IMAGE, WICON_PROGRAM, WICON_TERMINAL,
-  WICON_PAINT, WICON_EDITOR, WICON_FILES, WICON_COMPUTER, WICON_TRASH, WICON_LIMIT,
+  WICON_PAINT, WICON_EDITOR, WICON_FILES, WICON_COMPUTER, WICON_TRASH, WICON_DOOM,
+  WICON_LIMIT,
 } from "../abi.mjs";
 
 /**
@@ -83,6 +84,7 @@ export const ICON_NAME = Object.freeze({
   [WICON_FILES]: "Explorer",
   [WICON_COMPUTER]: "Computer",
   [WICON_TRASH]: "Recycle Bin",
+  [WICON_DOOM]: "Doom",
 });
 
 /**
@@ -243,6 +245,35 @@ const DRAWINGS = {
     <rect x="10" y="10" width="28" height="5" rx="2.5" fill="#cfe6f6" stroke="#6e93ad"
       stroke-width="1.2"/>
     <path d="M20 10V8h8v2" fill="none" stroke="#6e93ad" stroke-width="1.4"/>`,
+
+  /* The one drawing here that is not a transcription, and it is worth saying which.
+   *
+   * The desktop's Doom icon IS Freedoom's own `M_DOOM` wordmark, derived from the WAD by
+   * `scripts/mkdoomicon.mjs` -- a real transcription, because a process draws it as pixels. The
+   * shell draws its icons as SVG instead (`DL_BLIT` has no path op, D42), and there is no way to
+   * transcribe a raster wordmark into vectors: an SVG tracing of it would be a drawing OF the logo
+   * rather than the logo.
+   *
+   * So this is a plaque in the shell's own idiom, standing in where the taskbar and the start menu
+   * cannot show the real thing. `docs/PRACTICES.md` P21 is about behaviour and quantities, not
+   * decoration -- but the distinction between "this is the artwork" and "this evokes it" is worth
+   * keeping in the one place the two renderings of a subject disagree.
+   */
+  [WICON_DOOM]: (u) => `
+    <defs>
+      <linearGradient id="g-doom-${u}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#8d2b22"/>
+        <stop offset="1" stop-color="#4a120d"/>
+      </linearGradient>
+    </defs>
+    <rect x="6" y="12" width="36" height="24" rx="3" fill="url(#g-doom-${u})"
+      stroke="#2a0906" stroke-width="1.2"/>
+    <path d="M6 14h36v5H6z" fill="#ffffff" opacity=".12"/>
+    <g fill="#e8c9a0">
+      <path d="M11 20h3v8h-3zM15 20h3v2h-3zM15 26h3v2h-3zM18 22h1v4h-1z"/>
+      <path d="M22 20h3v8h-3zM26 20h3v8h-3zM23 20h5v2h-5zM23 26h5v2h-5z"/>
+      <path d="M31 20h3v8h-3zM35 20h3v8h-3zM32 20h5v2h-5zM32 26h5v2h-5z"/>
+    </g>`,
 };
 
 /** The id to draw for anything unknown. A row whose icon this file does not have must still be

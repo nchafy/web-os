@@ -9,6 +9,7 @@ import {
   DOBJ_TEXT, DOBJ_PNG, DOBJ_BITMAP,
   WICON_GENERIC, WICON_FOLDER, WICON_TEXT, WICON_IMAGE, WICON_PROGRAM,
   WICON_TERMINAL, WICON_COMPUTER, WICON_TRASH, WICON_PAINT, WICON_EDITOR, WICON_FILES,
+  WICON_DOOM,
   WEV_CLIENT, clientBoxAt, pointerAt,
 } from "../abi.mjs";
 
@@ -567,6 +568,7 @@ export const ICON_BY_NAME = Object.freeze({
   "text-x-generic": WICON_TEXT,
   "image-x-generic": WICON_IMAGE,
   "application-x-executable": WICON_PROGRAM,
+  doom: WICON_DOOM,
 });
 
 /** The icon id a `.desktop` entry's `Icon=` names, or `null` for a name this ABI cannot draw. */
@@ -595,6 +597,10 @@ export const ICON_ART = Object.freeze({
   [WICON_FILES]: "files",
   [WICON_COMPUTER]: "computer",
   [WICON_TRASH]: "user-trash",
+  /* Freedoom's own `M_DOOM` wordmark, derived by `scripts/mkdoomicon.mjs` rather than drawn.
+   * id Software's Doom logo is not redistributable, which is the same reason this port ships
+   * Freedoom's data; an icon is as much a redistribution as a sprite is. */
+  [WICON_DOOM]: "doom",
 });
 
 /** The PNG for an icon id, or `null` for an id this table has no artwork for. `null` and not a

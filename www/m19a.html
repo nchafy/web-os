@@ -127,7 +127,7 @@ const BASE_DIRS = Object.freeze(['bin', 'doc', 'icons', 'include', 'lessons', 'l
  * asserted against TWO independent readings instead: a walk of the base inside a real process,
  * and a `stat` of all 120 paths, with the chunk count derived from those sizes and `MAX_INLINE`.
  */
-const BASE_FILES = 120
+const BASE_FILES = 121
 /**
  * HOW MANY ENTRIES THOSE TOP DIRECTORIES HOLD ONE LEVEL DEEP, which is a DIFFERENT NUMBER from
  * `BASE_FILES` even while the two coincide.
@@ -158,7 +158,7 @@ const BASE_FILES = 120
  * `secondCopy`, which is right, while the term that fails is `firstCopy.files`, which it never
  * shows.
  */
-const BASE_TOP_ENTRIES = 120
+const BASE_TOP_ENTRIES = 121
 /** HOW MANY DIRECTORIES THE SEED MAKES: `/home` and the staging root the rename publishes from,
  *  and nothing of the base — `BASE_IN_HOME` in `src/kernel/seed.mjs` is an empty allowlist. The
  *  seed never creates `SEED_DEST` itself; the rename makes it, which is what makes its appearance

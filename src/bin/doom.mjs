@@ -2763,9 +2763,68 @@ export const SIGHT_RANGE = 2048;
 export const MELEE_RANGE = 64;
 export const MISSILE_RANGE = 2048;
 
-/** Is there an unobstructed line between two points? `P_CheckSight`, as a segment test against the
- *  one-sided lines between them -- Doom uses the BSP and a reject table, and this uses the
- *  blockmap, which gives the same answer more slowly over a map this size. */
+/**
+ * `P_CheckSight` and `PTR_SightTraverse`, transcribed: sight is a slope window, not a plan.
+ *
+ * `sightBetween` below is the 2D half and is kept, because a one-sided line blocks regardless of
+ * height. It is not the whole test and treating it as the whole test is what let a monster in a
+ * lower area see and shoot a player standing above it: the two have a clear line drawn on the map
+ * and no line of sight at all. A reader reported being hit, in the first room, by something they
+ * could not see and guessed it was under the lift. It was.
+ *
+ * The real test carries two slopes from the eye -- the top and bottom of the target -- and narrows
+ * them at every two-sided line crossed, by that line's own opening. When the window closes, sight
+ * is gone. The eye is at three quarters of the looker's height, which is `sightzstart`.
+ *
+ * `docs/PRACTICES.md` P21: `P_CheckSight` was always there, and a 2D segment test was written
+ * instead.
+ */
+export const SIGHT_EYE_FRACTION = 0.75;
+
+export function sightBetween3D(level, from, to) {
+  if (!sightBetween(level, from.x, from.y, to.x, to.y)) return false;
+  const zStart = from.z + from.height * SIGHT_EYE_FRACTION;
+  let topSlope = (to.z + to.height) - zStart;
+  let bottomSlope = to.z - zStart;
+  const dx = to.x - from.x, dy = to.y - from.y;
+  const span = Math.hypot(dx, dy);
+  if (span <= 0) return true;
+
+  for (const li of linesNear(level, Math.min(from.x, to.x), Math.max(from.x, to.x),
+    Math.min(from.y, to.y), Math.max(from.y, to.y), new Set())) {
+    const L = level.lines[li];
+    if (L.right < 0 || L.left < 0) continue;            // one-sided: `sightBetween` had it
+    const x1 = level.vertX[L.v1], y1 = level.vertY[L.v1];
+    const x2 = level.vertX[L.v2], y2 = level.vertY[L.v2];
+    if (!segmentsCross(from.x, from.y, to.x, to.y, x1, y1, x2, y2)) continue;
+
+    const fs = level.sectors[level.sides[L.right].sector];
+    const bs = level.sectors[level.sides[L.left].sector];
+    if (!fs || !bs) continue;
+    const openBottom = Math.max(fs.floor, bs.floor);
+    const openTop = Math.min(fs.ceil, bs.ceil);
+    if (openTop <= openBottom) return false;            // shut: nothing sees through it
+
+    /* How far along the ray the crossing is. `PTR_SightTraverse` divides by `in->frac`, so a
+     * crossing close to the eye narrows the window far more than a distant one -- which is why a
+     * doorway at your feet blocks a view that the same doorway across the room does not. */
+    const denom = (x2 - x1) * dy - (y2 - y1) * dx;
+    if (denom === 0) continue;
+    const frac = ((x1 - from.x) * (y2 - y1) - (y1 - from.y) * (x2 - x1)) / denom;
+    if (frac <= 0 || frac >= 1) continue;
+    const at = Math.max(1e-6, frac * span);
+
+    const low = ((openBottom - zStart) / at) * span;
+    const high = ((openTop - zStart) / at) * span;
+    if (low > bottomSlope) bottomSlope = low;
+    if (high < topSlope) topSlope = high;
+    if (topSlope <= bottomSlope) return false;
+  }
+  return true;
+}
+
+/** Is there an unobstructed line between two points? The 2D half of `P_CheckSight`: a one-sided
+ *  line blocks whatever the heights are. `sightBetween3D` is the whole test. */
 export function sightBetween(level, ax, ay, bx, by) {
   /* `linesNear` takes an x-range then a y-range -- `(left, right, bottom, top)` -- and NOT two
    * corners. Passing two corners returns the lines of a different box, so a sight test built that
@@ -2877,7 +2936,7 @@ export function doAction(world, mo, action) {
     if (mo.health === (THING_SPRITES[mo.type] || {}).hp) {
       if (angleBetween(mo.angle, Math.atan2(dy, dx)) > Math.PI / 2) return;
     }
-    if (!sightBetween(world.level, mo.x, mo.y, player.x, player.y)) return;
+    if (!sightBetween3D(world.level, mo, player)) return;
     mo.target = player;
     world.stats.woke += 1;
     setPhase(mo, MOBJ.WALK);
@@ -2895,7 +2954,7 @@ export function doAction(world, mo, action) {
     const dist = Math.hypot(dx, dy);
     // Melee first, then missile: a monster with both prefers the claw when it can reach.
     const reach = MELEE_RANGE + mo.radius + mo.target.radius;
-    const canSee = sightBetween(world.level, mo.x, mo.y, mo.target.x, mo.target.y);
+    const canSee = sightBetween3D(world.level, mo, mo.target);
     if (mo.info.melee && dist < reach && canSee) {
       mo.angle = Math.atan2(dy, dx);
       world.stats.attacked += 1;
@@ -3053,7 +3112,7 @@ export function attackPlayer(world, mo) {
     return { hit: true, melee: true, took: r.took, dead: r.dead };
   }
   if (!row.missile) return { hit: false, why: "out of reach" };
-  if (!sightBetween(world.level, mo.x, mo.y, player.x, player.y)) {
+  if (!sightBetween3D(world.level, mo, player)) {
     return { hit: false, why: "no line" };
   }
   /* `P_GunShot`: the shot is AIMED, with an angle error, and misses by geometry rather than by a

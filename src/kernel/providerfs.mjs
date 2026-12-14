@@ -283,6 +283,7 @@ export const USR_ENTRIES = Object.freeze([
    * are its output and `--check` is the drift gate, because a committed binary has no diff. */
   Object.freeze({ name: "icons/generic.png", path: "src/icons/generic.png", mode: DATA_MODE }),
   Object.freeze({ name: "icons/folder.png", path: "src/icons/folder.png", mode: DATA_MODE }),
+  Object.freeze({ name: "icons/doom.png", path: "src/icons/doom.png", mode: DATA_MODE }),
   Object.freeze({
     name: "icons/text-x-generic.png", path: "src/icons/text-x-generic.png", mode: DATA_MODE,
   }),
