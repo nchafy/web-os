@@ -434,6 +434,33 @@ export function makeLastSeen() {
  * on, or null; `waited` is a duration in milliseconds or null, never a zero standing in for one
  * (constraints 353, 354).
  */
+/**
+ * How long a process has been parked, or null where the trace does not say.
+ *
+ * `newest` is the newest ENTRY stamp in the window and not "now", which is the whole of why this is
+ * a function rather than a subtraction. Three cases, and only the first is a duration:
+ *
+ *   - `newest > since` — a record was written after this process entered its call, so that much
+ *     time is observed to have passed. The figure is a LOWER bound and not the wait: nothing has
+ *     been written since, and the process is still parked.
+ *   - `newest === since` — this process's own enter IS the newest row. No later record exists, so
+ *     no elapsed time has been observed. That is not zero; it is no evidence, which this file
+ *     answers with `UNKNOWN_CELL` (constraints 333, 353).
+ *   - `newest < since` — the window holds only exits of older calls, and `reply` stamps an exit
+ *     with its call's ENTRY time (`src/kernel/kernel.mjs`), so a maximum over it can predate a
+ *     held enter from an earlier sample. A difference here is negative and means nothing.
+ *
+ * The equality case is the common one, and it is worst for the longest wait. Parking is what stops
+ * records being produced: a process parks in `read`, nothing else runs, and its own enter stays the
+ * newest row in the trace — so the process that has waited longest is exactly the one whose cell
+ * would read `0.0`. `accountFor`'s contract says `waited` is "never a zero standing in for one",
+ * and a subtraction violated it on the row a reader cares most about.
+ */
+export function waitedFrom(newest, since) {
+  if (!Number.isFinite(newest) || !Number.isFinite(since)) return null;
+  return newest > since ? newest - since : null;
+}
+
 export function accountFor(status, record, newestT, { assume = false } = {}) {
   const nr = Number(status.syscall);
   if (!Number.isFinite(nr) || nr === NOT_PARKED) {
@@ -455,7 +482,7 @@ export function accountFor(status, record, newestT, { assume = false } = {}) {
    * agent has its own time origin, so only durations cross the boundary. Subtracting a reader's own
    * `performance.now()` from a kernel stamp is two clocks differenced, which produces a plausible
    * number and no error anywhere. */
-  const waited = Number.isFinite(newestT) ? (newestT - record.t) : null;
+  const waited = waitedFrom(newestT, record.t);
   const means = WAITS_ON[call];
   if (!means) {
     return {
@@ -689,7 +716,8 @@ export const WCHAN_METRICS = Object.freeze({
     const b = WCHAN_METRICS.transportBoxFor(wCss);
     return xCss >= b.x && xCss <= b.x + b.w && yCss >= b.y && yCss <= b.y + b.h;
   },
-  monoFit, clipTo, parseKeyed, parseTrace, makeLastSeen, accountFor, wchanText, rendezvous,
+  monoFit, clipTo, parseKeyed, parseTrace, makeLastSeen, accountFor, waitedFrom, wchanText,
+  rendezvous,
   treeOrder,
 });
 
@@ -862,8 +890,16 @@ export function run(env) {
     account.undersized = Number(trace.head.undersized || 0);
     account.missed = absorbed.missed;
     /** The newest stamp in the trace, in the kernel's agent. Every duration below is measured
-     *  against it, and never against this process's own clock. */
-    const newestT = trace.rows.length ? trace.rows[trace.rows.length - 1].t : NaN;
+     *  against it, and never against this process's own clock.
+     *
+     *  A maximum and not the last row by seq, because `t` is not monotonic in seq order: `reply`
+     *  stamps an exit with its call's ENTRY time (`src/kernel/kernel.mjs`), so an exit written now
+     *  can carry a stamp older than an enter written before it, and exits are half the records.
+     *  Taking `rows[rows.length - 1].t` let a long call's exit date the window, and a process that
+     *  entered later and is still parked then drew a NEGATIVE `WAITED/ms`. `src/bin/syscount.mjs`
+     *  already took the maximum for the same question, so the two siblings disagreed. */
+    let newestT = NaN;
+    for (const r of trace.rows) if (!(r.t <= newestT)) newestT = r.t;
 
     const names = std.listDir(env, "/proc");
     spent += 3;

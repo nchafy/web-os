@@ -85,6 +85,21 @@ time origin, so only durations cross the boundary. Subtracting this program's
 own clock from a kernel stamp would produce a plausible number and no error
 anywhere.
 
+That newest record is the newest ENTRY, which is why the figure is also withheld
+where the parked process's own enter IS it. Nothing has been written after that
+record, so no elapsed time has been observed -- and no evidence of a duration is
+not a duration of zero. It is the common case rather than the rare one, because
+parking is what stops records being produced: a process parks in `read`, nothing
+else runs, and its own enter stays the newest row. So the process that has
+waited longest is exactly the one whose cell read `0.0`.
+
+The newest record is a maximum over the window and not its last row. The kernel
+stamps an exit with its call's ENTRY time, so a stamp does not increase along
+the sequence: an exit written now can be older than an enter written before it,
+and exits are half the records. Reading the last row let a long call's return
+date the window, and a process that entered later and is still parked then drew
+a NEGATIVE wait.
+
 The wait channel and the argument come from two instruments and are read against
 each other. /proc says which call; the trace says what its first argument was. A
 figure is published only when the two agree. They disagree routinely -- the

@@ -49,7 +49,7 @@ import { makeDevFS } from "../../src/kernel/devfs.mjs";
 import { TraceRing } from "../../src/kernel/trace.mjs";
 import { synthIno } from "../../src/kernel/synth.mjs";
 import {
-  MAX_INLINE, NAME_MAX, ENOENT, EACCES, errName,
+  MAX_INLINE, NAME_MAX, ENOENT, EACCES, EPERM, errName,
   DL_MAX_OPS, textOpCount,
   S_IFMT, S_IFREG, S_IFDIR, S_IFLNK,
   FILESTAT_BYTES, encodeFilestat, decodeFilestat,
@@ -88,6 +88,32 @@ const CONTROLS = {
     moves: [
       "a subtree holding one of two names reports FOUND as a lower bound",
       "a name count below the link count is marked as a bound and not as a total",
+      /* Declared as two and widened by the run to three (`docs/PRACTICES.md` P3). A world that
+       * prints `nlink` in `FOUND` prints it for a DIRECTORY too, where it is 2 plus the child
+       * count — so the clause that a directory's found total is one goes with the other two. It
+       * was measured by the run naming it, not foreseen. */
+      "...and that total is one, because a second path to a directory cannot exist",
+    ],
+  },
+  "dirs-by-nlink": {
+    why: "`FOUND` is compared against a directory's `nlink`, which is ext2's count of the entries "
+       + "pointing AT it — its own `.`, each child's `..`, and its parent's name — and not a count "
+       + "of paths. A walk finds one name for a directory and can never find two, so the `<` mark "
+       + "fired on EVERY directory row of a healthy tree and `underLinked` equalled the directory "
+       + "count. A mark that fires on every row carries no reading",
+    patch: {
+      at: DEBUGFS,
+      find: '  return inode.t === "d" ? 1 : inode.nlink;',
+      with: "  return inode.nlink;",
+    },
+    /* The file-with-two-names clauses are NOT here, and that is the control being narrow: this
+     * world leaves a real missing name correctly marked, which is what says the repair narrowed
+     * the mark rather than removing it. */
+    moves: [
+      "...yet every directory reports FOUND as a TOTAL and not as a bound",
+      "...and that total is one, because a second path to a directory cannot exist",
+      "a whole-tree walk reports NO inode with names outside it",
+      "...while a subtree that misses a name reports exactly that one",
     ],
   },
   "zero-for-absent": {
@@ -730,6 +756,42 @@ const built = tree();
   const whole = all.find((r) => Number(r.ino) === built.files.f);
   clause("a walk that reaches every name reports a total and not a bound", whole && whole.found,
     "3");
+
+  /* A directory's link count is not a count of paths, and comparing the two put a `<` on every
+   * directory row. `src/fs/vfs.mjs:265` starts a directory at 2 — its own `.` and its parent's
+   * entry — and `:835` adds one per child directory, while a walk over paths finds one name and
+   * can never find two, `link` on a directory being -EPERM. So the mark fired on every row of a
+   * healthy tree and `underLinked` equalled the directory count. */
+  const dirs = all.filter((r) => r.t === "d");
+  clauseThat("the tree really holds directories, so the clauses below are over a non-empty set",
+    dirs.length > 1, dirs.length);
+  clauseThat("every directory's LINKS exceeds the one path that reaches it, which is the trap",
+    dirs.every((r) => Number(r.links) > 1), dirs.map((r) => `${r.ino}:${r.links}`).join(" "));
+  clauseThat("...yet every directory reports FOUND as a TOTAL and not as a bound",
+    dirs.every((r) => !r.found.startsWith("<")), dirs.map((r) => r.found).join(" "));
+  clause("...and that total is one, because a second path to a directory cannot exist",
+    [...new Set(dirs.map((r) => r.found))].sort().join(","), "1");
+  /* Asserted and not assumed: "one is the ceiling" rests entirely on this refusal, so the clause
+   * reads it out of the real `src/fs/vfs.mjs` rather than citing the line. The errno is named and
+   * not numbered — these are WASI preview1's, so a remembered Linux number fails over a correct
+   * refusal (constraint 306). */
+  let dirLink = "no refusal";
+  try { built.vfs.link(CRED, "/a", "/b/a-again"); } catch (e) { dirLink = e.code || String(e); }
+  clause("a hard link to a directory really is refused, which is why one is the ceiling",
+    dirLink, errName(EPERM));
+
+  /* The account the status band draws, through the program's own function. A healthy tree walked
+   * from its root has no inode with a name outside the walk, so the figure is zero — and against
+   * `nlink` it was the directory count, a permanent non-zero reading of a problem nobody had. */
+  const whole_index = R.indexByInode(R.walk(env, "/", R.WALK_MAX).entries);
+  clause("a whole-tree walk reports NO inode with names outside it",
+    R.underLinkedIn(whole_index), 0);
+  clauseThat("...and the tree it says that about is not empty",
+    whole_index.size > 4, whole_index.size);
+  /* The positive control for the clause above: walked from `/b`, `/a/f`'s other name really is
+   * outside, so the figure must be non-zero. Without this, a function returning 0 always passes. */
+  clause("...while a subtree that misses a name reports exactly that one",
+    R.underLinkedIn(R.indexByInode(R.walk(env, "/b", R.WALK_MAX).entries)), 1);
 }
 
 // =================================================================================================

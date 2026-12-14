@@ -36,9 +36,10 @@
  *   node --experimental-loader ./bench/m20-verbs/loader.mjs bench/wchan/probe.mjs
  *   node --experimental-loader ./bench/m20-verbs/loader.mjs bench/wchan/probe.mjs --control <name>
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { ProcTable, RUNNING, ZOMBIE } from "../../src/kernel/table.mjs";
 import { makeProcFS } from "../../src/kernel/procfs.mjs";
@@ -50,10 +51,6 @@ import {
   F_PIPE_R, F_PIPE_W, F_TTY, F_PTY_M, F_FILE, F_WIN,
   O_RDONLY, O_WRONLY, SYS_NAME, STAT_EXITED, ST_RETURN,
 } from "../../src/abi.mjs";
-import {
-  WCHAN_METRICS, accountFor, wchanText, rendezvous, treeOrder, parseTrace, makeLastSeen,
-} from "../../src/bin/wchan.mjs";
-
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
 /**
@@ -111,6 +108,23 @@ const CONTROLS = {
       "a held record naming another call yields NO duration",
     ],
   },
+  "naive-elapsed": {
+    why: "`waited` is the subtraction that shipped — the newest stamp in the window minus the "
+       + "parked process's enter, with no test of whether a later record exists. It draws `0.0` "
+       + "where the parked process's own enter is the newest row, which is the COMMON case because "
+       + "parking is what stops records being produced, and the worst row to be wrong about",
+    /* The RULE and not one call site. Patching `accountFor`'s line leaves `waitedFrom` itself
+     * correct, so the two clauses that state the rule directly would hold — measured, and the
+     * run named it as an over-declaration rather than passing. This is the world where the
+     * distinction between "no time observed" and "zero time" does not exist anywhere. */
+    find: "  return newest > since ? newest - since : null;",
+    with: "  return newest - since;",
+    moves: [
+      "...and its wait is WITHHELD, because no later record observes any time passing",
+      "the rule, as three cases: later / equal / older",
+      "...and that reading draws a NEGATIVE wait for a process that is still parked",
+    ],
+  },
   "scan-truncated": {
     why: "the descriptor scan did not finish, so a pipe's other end may simply not have been read "
        + "— and `joined` must not claim a relationship the scan did not establish",
@@ -131,6 +145,38 @@ if (wanted && !CONTROLS[wanted]) {
   process.exit(2);
 }
 const control = wanted ? CONTROLS[wanted] : null;
+
+/**
+ * The program under test: the file that ships, or a copy of it with one line replaced.
+ *
+ * The four design controls build worlds instead, because each is about a reading rather than about
+ * a line. `naive-elapsed` is the one that is about a line, so it takes the source-patch idiom from
+ * `bench/m28-upload/probe.mjs` — and the hit count is the gate, not a convenience: a needle that
+ * matched zero times would patch nothing and score the correct tree as the broken one, and one that
+ * matched twice would break more than it declares. `CLAUDE.md` names both as a class.
+ *
+ * The copy needs no import rewriting. `src/bin/wchan.mjs` imports `/src/abi.mjs`, a root-relative
+ * specifier, and `bench/m20-verbs/loader.mjs` resolves that from the repository root whatever
+ * directory the importer sits in — so a temp-directory copy reaches the same ABI the real file
+ * does.
+ */
+async function loadWchan(ctl) {
+  const at = join(ROOT, "src", "bin", "wchan.mjs");
+  if (!ctl || !ctl.find) return import(pathToFileURL(at).href);
+  const src = readFileSync(at, "utf8");
+  const hits = src.split(ctl.find).length - 1;
+  if (hits !== 1) {
+    console.error(`control patch matched ${hits} times, not once: ${JSON.stringify(ctl.find)}`);
+    process.exit(2);
+  }
+  const copy = join(mkdtempSync(join(tmpdir(), "wchan-control-")), "wchan.mjs");
+  writeFileSync(copy, src.replace(ctl.find, ctl.with));
+  return import(pathToFileURL(copy).href);
+}
+
+const {
+  WCHAN_METRICS, accountFor, wchanText, rendezvous, treeOrder, parseTrace, makeLastSeen,
+} = await loadWchan(control);
 
 const clauses = [];
 const clause = (name, got, want) => {
@@ -232,10 +278,22 @@ function world() {
     callid += 1;
     return slot.inflight;
   };
-  /** One syscall return, for a call that did NOT park. */
+  /**
+   * One syscall return, for a call that did NOT park.
+   *
+   * The exit carries its call's entry time and not the exit's, because that is what the kernel
+   * writes: `reply` in `src/kernel/kernel.mjs` puts `p.inflight.t`, under a comment saying so and
+   * naming the consequence — syscall duration is not in the trace. A fixture that stamped the exit
+   * with a later clock would be a double gentler than the thing it stands for (constraint 98): it
+   * makes `t` monotonic in seq order, which it is not, and so makes every defect that depends on
+   * an exit dating a window structurally unreachable from this file.
+   *
+   * The clock still advances, so calls remain ordered in the ring; only the stamp is the entry's.
+   */
   const leave = (slot, r0) => {
+    const entered = slot.inflight.t;
     clock += 1;
-    ring.put(TR_EXIT, slot.pid, slot.inflight.nr, slot.inflight.callid, r0 | 0, 0, clock);
+    ring.put(TR_EXIT, slot.pid, slot.inflight.nr, slot.inflight.callid, r0 | 0, 0, entered);
     slot.inflight = null;
     slot.replies += 1;
   };
@@ -268,7 +326,10 @@ function readSample(w, pids, { assume = false, dropPipeId = false, complete = tr
   const trace = parseTrace(renderTrace(w.ring));
   const seen = makeLastSeen();
   seen.absorb(trace.rows);
-  const newestT = trace.rows.length ? trace.rows[trace.rows.length - 1].t : NaN;
+  /* A MAXIMUM, as `sample` takes: `t` is not monotonic in seq order, because an exit carries its
+   * call's entry time, so the last row by seq can be older than rows before it. */
+  let newestT = NaN;
+  for (const r of trace.rows) if (!(r.t <= newestT)) newestT = r.t;
   const flat = [];
   const ends = new Map();
   for (const pid of pids) {
@@ -669,6 +730,91 @@ function readSample(w, pids, { assume = false, dropPipeId = false, complete = tr
     edge ? edge.text : "no waitpid edge");
   clause("...and the zombie is still in the table, holding its pid",
     s.rows.find((r) => r.pid === w.yes.pid).state, "zombie");
+}
+
+/* ═══ 8. WAITED/ms is a reading of the trace and not a subtraction ════════════════════════════
+ *
+ * Three worlds, and the arithmetic that shipped drew a plausible number in two of them. The window
+ * supplies the newest ENTRY stamp, which is not "now", so the difference against a parked process's
+ * own enter is a duration only where a later record exists.
+ */
+{
+  installSurface(false);
+  const w = world();
+
+  /* (a) The parked process's own enter is the newest row in the window. This is the COMMON case,
+   * because parking is what stops records being produced — and it is worst for the longest wait. */
+  w.enter(w.wc, "read", 0);
+  w.pipe.read(w.wc, w.wc.seq, w.wc.bytes, 0, 16);
+  const soleTrace = parseTrace(renderTrace(w.ring));
+  const soleSeen = makeLastSeen();
+  soleSeen.absorb(soleTrace.rows);
+  let soleNewest = NaN;
+  for (const r of soleTrace.rows) if (!(r.t <= soleNewest)) soleNewest = r.t;
+  const soleStatus = WCHAN_METRICS.parseKeyed(procText(w, `/${w.wc.pid}/status`));
+  const soleHeld = soleSeen.get(w.wc.pid);
+
+  clause("the parked process's own enter IS the newest stamp in the window",
+    soleNewest === soleHeld.t, true);
+  clause("...so it is reported as parked, which /proc can answer alone",
+    accountFor(soleStatus, soleHeld, soleNewest).kind, "parked");
+  clause("...and its wait is WITHHELD, because no later record observes any time passing",
+    accountFor(soleStatus, soleHeld, soleNewest).waited, null);
+  ok("...and the figure withheld would have read as an instant wait",
+    soleNewest - soleHeld.t === 0,
+    `a subtraction prints ${(soleNewest - soleHeld.t).toFixed(1)} ms for a process that is still `
+    + `parked, on the row a reader cares most about`);
+
+  /* (b) An exit written after a NEWER enter, carrying an older stamp because it dates from its own
+   * call's entry. The last row by seq is that exit, so the superseded reading goes negative.
+   *
+   * The order is the point and not an arrangement: `sh` enters, then `term` enters 40 ms later,
+   * then `sh`'s call returns. A kernel writes those three records in that order, and the third
+   * carries the first's stamp — so the last row by seq is 40 ms older than the row before it. */
+  w.enter(w.sh, "read", 3);
+  w.advance(40);
+  w.enter(w.term, "poll", 1);
+  w.leave(w.sh, 8);
+  const staleTrace = parseTrace(renderTrace(w.ring));
+  const lastBySeq = staleTrace.rows[staleTrace.rows.length - 1];
+  let maxT = NaN;
+  for (const r of staleTrace.rows) if (!(r.t <= maxT)) maxT = r.t;
+
+  clause("the last row by seq is a return", lastBySeq.kind, "exit");
+  clause("...and its stamp is OLDER than a row written before it, so `t` is not monotonic in seq",
+    lastBySeq.t < maxT, true);
+  ok("...so the last-row reading of `newest` dates the window from a returned call",
+    maxT - lastBySeq.t > 0,
+    `last row by seq is ${lastBySeq.t.toFixed(1)} against a maximum of ${maxT.toFixed(1)}, a gap `
+    + `of ${(maxT - lastBySeq.t).toFixed(1)} ms`);
+  /* `term` entered its own call AFTER the one that returned, so the superseded reading subtracts a
+   * newer stamp from an older window and goes negative. It is the ordinary shape on a live desktop:
+   * a long call returns while a process that started later is still in flight. */
+  const staleSeen = makeLastSeen();
+  staleSeen.absorb(staleTrace.rows);
+  const termEnter = staleSeen.get(w.term.pid).t;
+  ok("...and that reading draws a NEGATIVE wait for a process that is still parked",
+    lastBySeq.t - termEnter < 0 && WCHAN_METRICS.waitedFrom(lastBySeq.t, termEnter) === null,
+    `${(lastBySeq.t - termEnter).toFixed(1)} ms, withheld`);
+
+  /* (c) A later record really does exist — `term`'s enter, 40 ms after `wc` parked — so there IS a
+   * duration to report. This is the clause that stops the two above being satisfied by a function
+   * which withholds everything. */
+  const liveTrace = parseTrace(renderTrace(w.ring));
+  let liveNewest = NaN;
+  for (const r of liveTrace.rows) if (!(r.t <= liveNewest)) liveNewest = r.t;
+  const liveHeld = makeLastSeen();
+  liveHeld.absorb(liveTrace.rows);
+  const liveStatus = WCHAN_METRICS.parseKeyed(procText(w, `/${w.wc.pid}/status`));
+  const liveWait = accountFor(liveStatus, liveHeld.get(w.wc.pid), liveNewest).waited;
+  ok("a park WITH a later record in the window reports its duration",
+    typeof liveWait === "number" && liveWait > 0, liveWait);
+
+  /* The rule stated directly, so it is checked and not only its consequences in one world. */
+  clause("the rule, as three cases: later / equal / older",
+    [WCHAN_METRICS.waitedFrom(1100, 1000), WCHAN_METRICS.waitedFrom(1000, 1000),
+      WCHAN_METRICS.waitedFrom(900, 1000)],
+    [100, null, null]);
 }
 
 /* ── The score ────────────────────────────────────────────────────────────────────────────────

@@ -129,6 +129,18 @@ an inode's two names shows `<1` against `LINKS 2`, which is the honest answer;
 
 `ln` is how you make the second name in the first place.
 
+A directory's LINKS is not a count of paths, and the comparison skips it. A
+directory's link count is ext2's: it counts the entries pointing AT the
+directory, which are its own `.`, the `..` of each of its children, and the one
+name in its parent. None of `.` or `..` is a path a walk can produce, so a walk
+finds exactly one name for a directory -- and exactly one is also the most it
+could ever find, a hard link to a directory being refused EPERM.
+
+Comparing the two therefore marked EVERY directory `<1` on a perfectly healthy
+tree, and the status line's under-linked count equalled the number of
+directories. A mark that fires on every row carries no reading. LINKS still
+shows the inode's own figure, where it is an answer and not a comparison.
+
 `--assume-names` is that defect on purpose: it reports LINKS in the FOUND
 column, which reads as a complete answer over a subtree holding half the links.
 

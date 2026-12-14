@@ -248,6 +248,24 @@ const COLUMNS = [
   { head: "TIMED", fromRight: 0, right: true, max: 6, of: (r) => fmtCount(r.timed) },
 ];
 
+/**
+ * The first order at or after `from` that the table can actually be put in.
+ *
+ * A `SORTS` row with no `availableOver` is always offered; one that declares the predicate is
+ * offered only where it holds. The walk is bounded by `SORTS.length` and falls back to `from`,
+ * because an empty table satisfies no predicate and a cycle that could not stop would hang the
+ * window — `calls` has no predicate, so in practice the fallback is unreachable and it is here as a
+ * bound rather than as a case.
+ */
+export function nextAvailableSort(from, table) {
+  for (let i = 0; i < SORTS.length; i += 1) {
+    const at = (from + i) % SORTS.length;
+    const s = SORTS[at];
+    if (!s.availableOver || s.availableOver(table)) return at;
+  }
+  return from;
+}
+
 /** A column's x in CSS px, given the table's right anchor. The one resolver, so a header and the
  *  Cells under it cannot resolve the same entry two ways. */
 const colX = (col, right) => (col.fromRight === undefined ? col.x : right - col.fromRight);
@@ -277,7 +295,23 @@ const HEADS = new Set(COLUMNS.map((c) => c.head));
 const SORTS = Object.freeze([
   Object.freeze({ id: "calls", label: "calls", head: "CALLS", cmp: (a, b) => b.calls - a.calls }),
   Object.freeze({
-    id: "lat", label: "total latency", head: "LAT/ms", cmp: (a, b) => b.latMs - a.latMs,
+    id: "lat",
+    label: "total latency",
+    head: "LAT/ms",
+    cmp: (a, b) => b.latMs - a.latMs,
+    /**
+     * An order is offered only where its column has a reading, and this is the one that can lack
+     * one. On a kernel that stamps an exit with its call's entry time no call has a duration, so
+     * every `latMs` is the same value and `cmp` returns 0 for every pair: the table does not move,
+     * the title row says "by total latency", and a reader reads the top row as the kernel's
+     * costliest call. That is the live-looking control that silently does nothing — `CLAUDE.md`
+     * names it, and Windows 7 draws an inapplicable caption command disabled rather than drawing it
+     * live. Here the equivalent is to pass over it in the cycle.
+     *
+     * Measured and not declared: the predicate reads the table, so the order comes back by itself
+     * on a kernel that answers, and no constant here has to be edited to let it.
+     */
+    availableOver: (table) => table.some((r) => r.timed > 0),
   }),
   Object.freeze({ id: "fails", label: "failures", head: "FAIL", cmp: (a, b) => b.fails - a.fails }),
   Object.freeze({
@@ -300,7 +334,37 @@ const OPS_PER_ROW = COLUMNS.reduce((n, c) => n + textOpCount(c.max), 0) + 1;
  *  mercy of how many processes the desktop happens to have — which is `src/bin/xray.mjs`'
  *  `TICK_OPS_MAX` incident, where the step list went blank because the ticks were unbounded. */
 const PANE_ROWS_CAP = 24;
-const CHROME_OPS = 60 + PANE_ROWS_CAP * 2;
+/**
+ * The widest left-hand pane cell: a pid padded to four glyphs, a space, and the longest name the
+ * ABI's own syscall table holds. Read out of `SYS_NAME` rather than written as a number, because a
+ * syscall added with a longer name would otherwise cost an op nothing had budgeted.
+ */
+const PANE_LEFT_MAX = 4 + 1 + SYS_NAME.reduce((n, s) => Math.max(n, s ? s.length : 0), 0);
+/** The widest right-hand pane cell: `fmtUs`' own ceiling, which its docstring states as eight
+ *  glyphs including the decimal, and `UNKNOWN_CELL` is shorter than that. */
+const PANE_RIGHT_MAX = 8;
+/**
+ * What ONE pane row costs, derived from the two runs it emits — `OPS_PER_ROW`'s derivation, for
+ * `OPS_PER_ROW`'s reason.
+ *
+ * **This term was `PANE_ROWS_CAP * 2`, and it was a live blank window.** Each pane row emits two
+ * `encodeTextRun`s, and `textOpCount` is `1 + ceil(len / DL_TEXT_BYTES_PER_OP)` — so a row is four
+ * ops, not two. Measured against the real constants: the fixed chrome plus 24 pane rows plus a full
+ * table at `ROWS_CAP + 1` came to 2077 ops against `DL_MAX_OPS` of 2043, and a batch over the limit
+ * is a batch the kernel refuses, which is a window that draws NOTHING. It needed a full table, 24
+ * processes inside a call, and a mid-row scroll offset at once, which is why it was never seen.
+ *
+ * `bench/syscount/probe.mjs` could not catch it either: its grid clause computed the row budget
+ * FROM `CHROME_OPS`, so it asserted the constant against itself and would have passed over any
+ * value at all. The clause now derives the pane's cost from the same two strings this does.
+ */
+const PANE_OPS_PER_ROW = textOpCount(PANE_LEFT_MAX) + textOpCount(PANE_RIGHT_MAX);
+/** The chrome that is not the pane: the clear, the four census lines, the eight column headers, the
+ *  rule, the clip and its reset, the pane's own two headers and its rule, the position line and the
+ *  mode line, with slack. A measured figure sits beside it in `selfTest`, which refuses to load the
+ *  module if the worst batch this file can build does not fit `DL_MAX_OPS`. */
+const FIXED_CHROME_OPS = 60;
+const CHROME_OPS = FIXED_CHROME_OPS + PANE_ROWS_CAP * PANE_OPS_PER_ROW;
 const ROWS_CAP = Math.floor((DL_MAX_OPS - CHROME_OPS) / OPS_PER_ROW) - 1;
 
 /**
@@ -358,6 +422,28 @@ export function selfTest() {
   // A row MUST fit the op budget. `ROWS_CAP` below zero would mean one row of the table cannot be
   // drawn at all, and the symptom is a blank window (constraint 293).
   if (!(ROWS_CAP >= 1)) fail(`ROWS_CAP is ${ROWS_CAP}: one batch cannot carry a row`);
+  /* A pane row MUST cost what the budget says it costs, counted by asking the encoder rather than
+   * by deriving the figure a second time.
+   *
+   * The obvious assertion here — that `CHROME_OPS + (ROWS_CAP + 1) * OPS_PER_ROW` fits
+   * `DL_MAX_OPS` — is INERT and was written first. `ROWS_CAP` is `floor((DL_MAX_OPS - CHROME_OPS) /
+   * OPS_PER_ROW) - 1`, so that sum is bounded by `DL_MAX_OPS` whatever `CHROME_OPS` holds: it
+   * loaded cleanly with `PANE_ROWS_CAP` at 400, and it would have loaded cleanly over the
+   * under-count it was written to catch. A lever that cannot move reports the same green as a
+   * passing check (`CLAUDE.md` §Verification).
+   *
+   * This one can move, because the two sides come from different places: `PANE_OPS_PER_ROW` adds up
+   * `textOpCount`, and the right-hand side is the length of what `encodeTextRun` actually returns
+   * for the widest strings a pane row can hold. The shipped budget of two ops a row fails it. */
+  const paneWorst = encodeTextRun("9".repeat(PANE_LEFT_MAX), { x: 0, y: 0, size: 12, rgba: 0 })
+    .length
+    + encodeTextRun("9".repeat(PANE_RIGHT_MAX), { x: 0, y: 0, size: 12, rgba: 0 }).length;
+  if (PANE_OPS_PER_ROW !== paneWorst) {
+    fail(`a pane row is budgeted ${PANE_OPS_PER_ROW} ops and the encoder emits ${paneWorst} for `
+      + `the widest row it can hold; ${PANE_ROWS_CAP} of them is `
+      + `${PANE_ROWS_CAP * (paneWorst - PANE_OPS_PER_ROW)} ops nothing accounted for, and a batch `
+      + `over DL_MAX_OPS draws NOTHING (constraint 293)`);
+  }
   return true;
 }
 
@@ -481,6 +567,23 @@ export function makeCounter({
   let lostEnters = 0;
   let lostExits = 0;
   let mismatched = 0;
+  /**
+   * A call that paired correctly and still carried no duration, because its exit's stamp did not
+   * advance on its enter's.
+   *
+   * The fourth loss, and the only one that is not a loss at all. The other three are records the
+   * reader did not get. This one is a record the reader got, holding a field the kernel does not
+   * fill: `reply` in `src/kernel/kernel.mjs` writes `p.inflight.t` into the exit — its call's ENTRY
+   * time — under a comment that names the consequence -- syscall duration is not in the trace --
+   * a clock read per syscall having been judged more expensive than the record.
+   *
+   * So on this kernel it equals the number of paired calls, and `LAT/ms`, `us/CALL` and `MAX/us`
+   * are the unknown mark down the whole table. It is counted rather than asserted so the window
+   * can SAY that, and so the three columns light up by themselves if a kernel ever stamps a real
+   * exit — the alternative was a program that hardcoded its own blankness and would go on drawing
+   * it over a kernel that had started answering.
+   */
+  let unstamped = 0;
   /** The kernel-clock stamps of the oldest and newest records ever folded in. Kernel agent ms and
    *  Comparable only with each other — `src/kernel/trace.mjs` states the rule and `src/abi.mjs`
    *  carries it: Each agent has its own time origin, so only durations cross the boundary. Nothing
@@ -562,7 +665,15 @@ export function makeCounter({
         open.delete(key);
         let us = null;
         if (had && had.nr === r.nr) {
-          us = (r.t - had.t) * 1000;
+          /* Measured and not assumed: the pair is correct, and the subtraction is still only a
+           * duration where the exit's stamp advanced on the enter's — which on this kernel it never
+           * does, `reply` writing the call's own entry time into its exit. Without this test the
+           * expression differences a value against itself and every latency cell reads `0.0`,
+           * which `fmtUs`'s docstring four hundred lines up declares impossible and therefore
+           * evidence of exactly this defect. It shipped that way, with 40 of 40 clauses green,
+           * because the fixture stamped its exits later than its enters (constraint 98). */
+          if (r.t > had.t) us = (r.t - had.t) * 1000;
+          else unstamped += 1;
         } else {
           if (had) mismatched += 1;
           else lostEnters += 1;
@@ -629,6 +740,7 @@ export function makeCounter({
     census() {
       return {
         records, enters, exits, mine, missed, lostEnters, lostExits, mismatched,
+        unstamped,
         seenSeq, oldestT, newestT, openNow: open.size, names: by.size,
         minePct: records ? (mine / records) * 100 : 0,
         spanMs: oldestT === null || newestT === null ? 0 : newestT - oldestT,
@@ -644,7 +756,7 @@ export function makeCounter({
       by.clear();
       open.clear();
       records = 0; enters = 0; exits = 0; mine = 0;
-      missed = 0; lostEnters = 0; lostExits = 0; mismatched = 0;
+      missed = 0; lostEnters = 0; lostExits = 0; mismatched = 0; unstamped = 0;
       oldestT = null; newestT = null;
     },
   };
@@ -673,8 +785,17 @@ export function parkedSince(open, newestT, pid, nr) {
   if (newestT === null || !(nr >= 0)) return null;
   const had = open.find((o) => o.pid === pid);
   if (!had || had.nr !== nr) return null;
+  /* Strictly greater, and the `>= 0` this replaces is the same defect `src/bin/wchan.mjs`'
+   * `waitedFrom` carries the long form of. `newestT` is the newest record in the WINDOW and not
+   * "now", so equality means this process's own enter IS the newest record: no later record exists,
+   * so no elapsed time has been observed. That is not a floor of zero, it is no evidence of a floor
+   * — and this function's own heading says the figure is "a floor, or not at all".
+   *
+   * It is also the common case rather than the rare one, because parking is what stops records
+   * being produced: a process parks, nothing else runs, and its enter stays newest. So the process
+   * that has been parked longest is exactly the one whose cell read `0.00 us`. */
   const us = (newestT - had.t) * 1000;
-  return us >= 0 ? us : null;
+  return us > 0 ? us : null;
 }
 
 /**
@@ -690,7 +811,7 @@ export function parkedSince(open, newestT, pid, nr) {
 export const SYSCOUNT_METRICS = Object.freeze({
   HEAD_H, ROW_H, FOOT_H, PAD, TABLE_W, GRID_W, PANE_W, PANE_GAP, PANE_ROWS_CAP,
   TITLE_Y, RING_Y, SEEN_Y, LIVE_Y, COLHEAD_Y, RULE_Y, LEAD,
-  ROWS_WANTED, ROWS_CAP, DEFAULT_H, TEXT_PX, OPS_PER_ROW, CHROME_OPS,
+  ROWS_WANTED, ROWS_CAP, DEFAULT_H, TEXT_PX, OPS_PER_ROW, CHROME_OPS, PANE_OPS_PER_ROW,
   UNKNOWN_CELL, SAMPLE_MS, TRACE_PATH, MONO_ADVANCE_PER_PX,
   COLUMNS, colX, SORTS,
   rowTop: (i) => HEAD_H + i * ROW_H,
@@ -810,6 +931,7 @@ export function run(env) {
     /* The view. `sort` is the order and `excludeSelf` whether the observer is in the figures —
        both published, because both change what every cell MEANS and a clause that could not read
        them would be asserting against an unknown mode. */
+    unstamped: 0,
     sort: SORTS[0].id, sortLabel: SORTS[0].label, sorts: 0, excludeSelf: 0, zeros: 0,
     rows: 0, cursorRow: 0, cursorCall: "",
     /* The geometry, as figures a harness can read. */
@@ -899,6 +1021,12 @@ export function run(env) {
    *  anything and whose repaint `publishCursor` is enough for. */
   const rebuild = () => {
     table = counter.rows({ excludeSelf });
+    /* An order whose column has no reading is passed over rather than applied. `sortAt` is moved
+     * here and not only at the keypress, because what a column can answer is a property of the
+     * TABLE and changes under a running window: a sample that first observes a timed call makes the
+     * latency order available, and one that is re-read after a `z` can take it away again. Resolved
+     * where the table is built, which is the one place both are in hand. */
+    sortAt = nextAvailableSort(sortAt, table);
     table.sort(SORTS[sortAt].cmp);
     account.rows = table.length;
     publishCursor();
@@ -970,6 +1098,7 @@ export function run(env) {
     account.lostEnters = c.lostEnters;
     account.lostExits = c.lostExits;
     account.mismatched = c.mismatched;
+    account.unstamped = c.unstamped;
     account.mine = c.mine;
     account.minePct = c.minePct;
     account.openNow = c.openNow;
@@ -1101,6 +1230,26 @@ export function run(env) {
       x: px(PAD), y: px(LIVE_Y), size: px(TEXT_PX - 1),
       rgba: account.procReadFailures ? LOSS_INK : INK_DIM, flags: DLT_MONO,
     }));
+
+    /* ── why the three latency columns are empty ────────────────────────────────────────────────
+     * Not on the loss line above, and the separation is the point: those three are records the
+     * reader did not get, and this is a field the kernel does not fill. A reader who cannot tell
+     * them apart looks for a bigger ring to fix something no ring can fix.
+     *
+     * Drawn only when there is one, which is the ring line's rule — and on this kernel there always
+     * is, so the line is always up. That is the honest state of affairs and not a defect in the
+     * line: `reply` stamps an exit with its call's entry time, so a paired call differences a value
+     * against itself. If a kernel ever stamps a real exit, the count falls to zero, the line goes
+     * away and the columns fill, with nothing here to edit. */
+    if (account.unstamped > 0) {
+      ops.push(...encodeTextRun(
+        `${account.unstamped} call(s) carry no duration: the kernel stamps an exit with its`
+        + ` call's entry time, so a syscall's length is not in the trace`, {
+          x: px(right), y: px(LIVE_Y), size: px(TEXT_PX - 1), rgba: INK_DIM,
+          flags: DLT_MONO | DLT_RIGHT,
+        },
+      ));
+    }
 
     for (const col of COLUMNS) {
       ops.push(...encodeTextRun(col.head, {

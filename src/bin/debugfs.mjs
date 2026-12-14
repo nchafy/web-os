@@ -511,12 +511,47 @@ function indexByInode(entries) {
 }
 
 /**
+ * How many PATH names should reach an inode, given what the filesystem says about it.
+ *
+ * NOT `nlink`, for a directory. A directory's link count is ext2's and counts the entries that
+ * point AT it from inside the tree: its own `.`, the `..` of every child directory, and the one
+ * name in its parent. `src/fs/vfs.mjs:265` starts a directory at 2 — itself and its parent's entry
+ * — and `:835` adds one per child directory created under it. None of `.` or `..` is a path a walk
+ * can produce, so a walk over paths finds exactly ONE name for any directory.
+ *
+ * And exactly one is also the most it can ever find: `link` on a directory answers -EPERM, so a
+ * second path to one cannot exist. Comparing a directory's found names against `nlink` therefore
+ * reported `found < nlink` for EVERY directory on a healthy tree — `<1` down the whole column, with
+ * `underLinked` equal to the directory count. A mark that fires on every row carries no reading.
+ *
+ * The figure is still drawn, in `LINKS`, where it is the inode's own answer and not a comparison.
+ */
+function pathNamesExpected(inode) {
+  return inode.t === "d" ? 1 : inode.nlink;
+}
+
+/**
+ * How many inodes this walk found fewer names for than should reach them.
+ *
+ * A function and not an expression inside `run`, because the `FOUND` column makes the same
+ * comparison and two spellings of one rule are how a count and a column come apart. It is also the
+ * only way a clause can reach the figure: `run` needs an env and a window, and the account was
+ * unasserted by anything for exactly that reason.
+ */
+function underLinkedIn(index) {
+  return [...index.values()].filter((i) => i.names.length < pathNamesExpected(i)).length;
+}
+
+/**
  * The NAMES view's rows, out of the index.
  *
  * `LINKS` is the inode's and `FOUND` is this walk's, and the pair is the honest answer. `nlink` is
  * how many names the filesystem says reach the inode; `found` is how many this subtree held. When
  * they differ a name lives outside the walk — which is a fact about the walk, not about the inode —
  * and the row says so with a `<` rather than claiming the inode has `found` names.
+ *
+ * The comparison is against `pathNamesExpected` and not against `nlink`: a directory's link count
+ * is not a count of paths. See that function for what it costs to get this wrong.
  *
  * `assumeNames` is the negative control and nothing else: it reports `nlink` in the `FOUND`
  * column, which is the figure a reader writes by reflex. Over a subtree holding one of two links
@@ -537,7 +572,7 @@ function nameRows(index, { assumeNames = false } = {}) {
       // The `<` is the claim and not decoration: it says this figure is a lower bound on the names
       // that reach the inode, which is the only thing a bounded walk can honestly report.
       found: assumeNames ? String(inode.nlink)
-        : (found < inode.nlink ? `<${found}` : String(found)),
+        : (found < pathNamesExpected(inode) ? `<${found}` : String(found)),
       foundCount: found,
       size: inode.size,
       names,
@@ -671,7 +706,7 @@ function factRows(spec, facts) {
  * window that had quietly stopped reading one of them.
  */
 export const DEBUGFS_READERS = Object.freeze({
-  walk, indexByInode, nameRows, blobRows, mountRows, factRows,
+  walk, indexByInode, nameRows, underLinkedIn, blobRows, mountRows, factRows,
   parseKeyed, parseMounts, parseBlobTable, keyCell,
   SUPER_ROWS, JOURNAL_ROWS, VIEWS,
   inoKey, typeLetter, joinPath,
@@ -817,7 +852,7 @@ export function run(env) {
     account.inodes = index.size;
     const names = nameRows(index, { assumeNames });
     account.multiNamed = names.filter((r) => r.foundCount > 1).length;
-    account.underLinked = [...index.values()].filter((i) => i.names.length < i.nlink).length;
+    account.underLinked = underLinkedIn(index);
 
     const table = parseBlobTable(typeof fsstat === "number" ? "" : fsstat);
     const blobs = blobRows(table, index, volumeDev);

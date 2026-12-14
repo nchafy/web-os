@@ -39,7 +39,9 @@
 
 import { TraceRing, TR_ENTER, TR_EXIT } from "../../src/kernel/trace.mjs";
 import { renderTrace, TRACE_RENDER_LIMIT } from "../../src/kernel/devfs.mjs";
-import { SYS_NAME, DL_MAX_OPS, MONO_ADVANCE_PER_PX, textOpCount } from "../../src/abi.mjs";
+import {
+  SYS_NAME, DL_MAX_OPS, MONO_ADVANCE_PER_PX, textOpCount, encodeTextRun,
+} from "../../src/abi.mjs";
 import fs from "node:fs";
 
 /* The program, imported as it ships. The `/src/` spelling is what the kernel loads and what
@@ -70,11 +72,28 @@ const CONTROL = process.argv.includes("--control");
 const NAMED_NRS = SYS_NAME.map((n, nr) => (n ? nr : -1)).filter((nr) => nr >= 0);
 const nrOf = (i) => NAMED_NRS[i % NAMED_NRS.length];
 
-/** One complete call: The two records the kernel writes per syscall. `us` is the wall time between
- *  Them, in microseconds, and is the figure a clause below asserts the counter recovered. */
-function call(ring, { pid, nr, t, us = 14, r0 = 0 }) {
+/**
+ * One complete call: the two records the kernel writes per syscall.
+ *
+ * **The exit carries its call's entry time, because that is what the kernel writes.** `reply` in
+ * `src/kernel/kernel.mjs` puts `p.inflight.t` into the exit record, under a comment that states the
+ * consequence in capitals: syscall duration is not in the trace. A clock read at the exit was
+ * judged to cost more than the record it would complete.
+ *
+ * This fixture stamped the exit at `t + us / 1000` — a later reading no `reply` can produce — and
+ * that is constraint 98's defect exactly: a double gentler than the thing it stands for. It made
+ * every latency clause here assert a duration the program can never see, so `LAT/ms`, `us/CALL` and
+ * `MAX/us` shipped structurally zero behind 40 of 40 green clauses, with `fmtUs`'s own docstring
+ * declaring such a zero impossible.
+ *
+ * `us` is kept as a parameter and `stampedExit` is how a caller asks for the world where the kernel
+ * does stamp one. That world is `--control stamped-exits`, and it is what stops "the columns are
+ * always empty" from being a constant this file asserts against itself: the clauses that withhold
+ * a duration must come back when a duration exists.
+ */
+function call(ring, { pid, nr, t, us = 14, r0 = 0, stampedExit = false }) {
   ring.put(TR_ENTER, pid, nr, 0, 7, 0, t);
-  ring.put(TR_EXIT, pid, nr, 0, r0, 11, t + us / 1000);
+  ring.put(TR_EXIT, pid, nr, 0, r0, 11, stampedExit ? t + us / 1000 : t);
 }
 
 /** What a reader actually gets: The renderer's text, parsed by the program's own parser. */
@@ -95,7 +114,7 @@ const readWindow = (ring) => M.parseTrace(renderTrace(ring));
  * would be an in-flight call inside the window, which is a different fact and would move the
  * in-flight clauses instead.
  */
-function lappedFixture(calls) {
+function lappedFixture(calls, stampedExit = false) {
   const ring = new TraceRing();
   let t = 1000;
   if ((2 * calls - TRACE_RENDER_LIMIT) % 2 === 0) {
@@ -103,7 +122,7 @@ function lappedFixture(calls) {
     t += 0.5;
   }
   for (let i = 0; i < calls; i += 1) {
-    call(ring, { pid: 2 + (i % 3), nr: nrOf(i), t, us: 14 });
+    call(ring, { pid: 2 + (i % 3), nr: nrOf(i), t, us: 14, stampedExit });
     t += 0.5;
   }
   return ring;
@@ -114,10 +133,16 @@ function lappedFixture(calls) {
  * exact set that held. A control satisfied by "something went red" verifies nothing (claude.md
  * §Verification), and a control that only re-ran its own clause could not show that it left the
  * rest alone. */
-function runClauses({ naiveLatency = false, zeroUntimed = false, pairByNr = false } = {}) {
+function runClauses({
+  naiveLatency = false, zeroUntimed = false, pairByNr = false, stampedExit = false,
+} = {}) {
   const out = [];
   const ok = (name, pass, detail) => out.push({ name, pass: !!pass, detail });
   const mk = (opts = {}) => M.makeCounter({ naiveLatency, pairByNr, ...opts });
+  /** Every fixture call in this function, built for the world under test. The default world is
+   *  THIS kernel, whose exits carry their call's entry time; `stamped-exits` is the hypothetical
+   *  one that stamps a real exit, and it is a control rather than the default for that reason. */
+  const mkCall = (ring, o) => call(ring, { stampedExit, ...o });
   const fmt = { zeroUntimed };
   /** A row by syscall name out of a counter's table, or undefined. */
   const rowOf = (counter, name, o = {}) => counter.rows(o).find((r) => r.name === name);
@@ -125,7 +150,7 @@ function runClauses({ naiveLatency = false, zeroUntimed = false, pairByNr = fals
   /* ─ 7: The parse reads the renderer's own bytes ────────────────────────────────────────────── */
   {
     const ring = new TraceRing();
-    call(ring, { pid: 2, nr: nrOf(0), t: 1000, us: 25 });
+    mkCall(ring, { pid: 2, nr: nrOf(0), t: 1000, us: 25 });
     const stats = ring.stats();
     const got = readWindow(ring);
     const head = got.head;
@@ -157,7 +182,7 @@ function runClauses({ naiveLatency = false, zeroUntimed = false, pairByNr = fals
     const ring = new TraceRing();
     let t = 1000;
     for (let i = 0; i < CALLS; i += 1) {
-      call(ring, { pid: 2 + (i % 3), nr: nrOf(i), t, us: 14 });
+      mkCall(ring, { pid: 2 + (i % 3), nr: nrOf(i), t, us: 14 });
       t += 0.5;
     }
     const counter = mk();
@@ -208,7 +233,7 @@ function runClauses({ naiveLatency = false, zeroUntimed = false, pairByNr = fals
    * This is the pair the `naive-latency` and `zero-untimed` controls are aimed at, and they are two
    * clauses because they are two defects: Inventing a figure, and drawing an absent one as zero. */
   {
-    const ring = lappedFixture(400);
+    const ring = lappedFixture(400, stampedExit);
     const got = readWindow(ring);
     const stats = ring.stats();
     const firstShown = stats.written - got.rows.length;
@@ -228,24 +253,36 @@ function runClauses({ naiveLatency = false, zeroUntimed = false, pairByNr = fals
     ok("an exit whose enter is outside the window is reported as a lost enter",
       c.lostEnters === 1,
       `${c.lostEnters} lost enter(s) over a window of ${got.rows.length} records`);
-    /* The clause the control moves. Honestly: The orphan is counted as a call and has no duration,
-     * So `timed` is one short of `calls`. Naively: It is given one, and the two agree — which is
-     * exactly the reading that cannot be told from a correct one without this clause. */
-    ok("the orphan's duration is WITHHELD, so TIMED is short of CALLS by exactly the orphans",
-      timed === calls - c.lostEnters && untimed === c.lostEnters,
-      `calls ${calls}, timed ${timed}, untimed ${untimed}, lost enters ${c.lostEnters}`);
+    /* On this kernel nothing is timed at all, and the two reasons are counted apart. An exit
+     * carries its call's ENTRY time (`reply`, `src/kernel/kernel.mjs`), so a correctly paired call
+     * differences a value against itself — `unstamped`. The orphan has no enter to difference
+     * against at all — `lostEnters`. A single "untimed" figure covering both would hide a defect in
+     * the pairing behind a property of the kernel, so the clause reads the pair.
+     *
+     * Both clauses here MOVE under `stamped-exits`, which is the world where a duration exists and
+     * is what stops "nothing is timed" from being a constant this file asserts against itself. */
+    ok("no call carries a duration, and the kernel's reason is counted apart from the reader's",
+      timed === 0 && untimed === calls
+      && c.unstamped === calls - c.lostEnters && c.lostEnters === 1,
+      `calls ${calls}, timed ${timed}, untimed ${untimed}, unstamped ${c.unstamped}, `
+      + `lost enters ${c.lostEnters}`);
 
-    /* Every paired call's duration is the fixture's own, to the microsecond. A counter that paired
-     * The wrong two records would still produce a plausible figure, so the assertion is on the
-     * VALUE and not on the count. The fixture's calls are all 14 us, which makes a max over a row
-     * exact rather than approximate. */
-    const wrongMax = rows.filter((r) => r.timed > 0 && Math.abs(r.maxUs - 14) > 1e-6);
-    ok("every paired duration is the one the fixture wrote",
-      wrongMax.length === 0 && rows.some((r) => r.timed > 0),
-      wrongMax.length
-        ? `${wrongMax.length} row(s) with a max that is not 14 us: `
-          + wrongMax.map((r) => `${r.name}=${r.maxUs}`).join(", ")
-        : `${rows.filter((r) => r.timed > 0).length} row(s), every max 14.000 us`);
+    /* Every row's three latency cells, read through the program's own column functions. A clause
+     * that formatted the mark itself would assert its own belief about it, and `fmtUs`'s docstring
+     * says a `0.0` here is evidence of the defect — so the assertion is that no cell draws a
+     * figure, over every row, and not that some aggregate is zero. */
+    const latCols = M.COLUMNS.filter((col) => ["LAT/ms", "us/CALL", "MAX/us"].includes(col.head));
+    const drawn = [];
+    for (const r of rows) {
+      for (const col of latCols) {
+        const text = col.of(r, fmt);
+        if (text !== UNKNOWN) drawn.push(`${r.name}.${col.head}=${JSON.stringify(text)}`);
+      }
+    }
+    ok("so every latency cell in the table draws the unknown mark, and none draws 0.0",
+      drawn.length === 0 && rows.length > 0,
+      drawn.length ? `${drawn.length} cell(s) with a figure: ${drawn.slice(0, 4).join(" ")}`
+        : `${rows.length} row(s) x ${latCols.length} cells, all "${UNKNOWN}"`);
 
     /* 3: A row with nothing timed. Built from one record so there is no pairing at all, and the
      * Three latency cells are read through the program's own column functions — a clause that
@@ -361,7 +398,7 @@ function runClauses({ naiveLatency = false, zeroUntimed = false, pairByNr = fals
   {
     const ring = new TraceRing();
     const counter = mk();
-    call(ring, { pid: 2, nr: nrOf(0), t: 1000, us: 14 });
+    mkCall(ring, { pid: 2, nr: nrOf(0), t: 1000, us: 14 });
     counter.feed(readWindow(ring));
     const seenFirst = counter.census().records;
     /* More records than the window is wide, in one go. The ring holds 524,288 so it drops nothing;
@@ -369,7 +406,7 @@ function runClauses({ naiveLatency = false, zeroUntimed = false, pairByNr = fals
     const burst = TRACE_RENDER_LIMIT + 107;
     let t = 2000;
     for (let i = 0; i < Math.ceil(burst / 2); i += 1) {
-      call(ring, { pid: 2 + (i % 3), nr: nrOf(i), t, us: 14 });
+      mkCall(ring, { pid: 2 + (i % 3), nr: nrOf(i), t, us: 14 });
       t += 0.5;
     }
     counter.feed(readWindow(ring));
@@ -398,7 +435,7 @@ function runClauses({ naiveLatency = false, zeroUntimed = false, pairByNr = fals
     const ring = new TraceRing();
     let t = 1000;
     for (let i = 0; i < 20; i += 1) {
-      call(ring, { pid: 2, nr: nrOf(i), t, us: 14 });
+      mkCall(ring, { pid: 2, nr: nrOf(i), t, us: 14 });
       t += 0.5;
     }
     const counter = mk();
@@ -424,11 +461,11 @@ function runClauses({ naiveLatency = false, zeroUntimed = false, pairByNr = fals
     const ring = new TraceRing();
     let t = 1000;
     for (let i = 0; i < 10; i += 1) {
-      call(ring, { pid: SELF, nr: nrOf(0), t, us: 100 });
+      mkCall(ring, { pid: SELF, nr: nrOf(0), t, us: 100 });
       t += 0.5;
     }
     for (let i = 0; i < 5; i += 1) {
-      call(ring, { pid: 3, nr: nrOf(0), t, us: 10 });
+      mkCall(ring, { pid: 3, nr: nrOf(0), t, us: 10 });
       t += 0.5;
     }
     const counter = mk({ selfPid: SELF });
@@ -445,7 +482,9 @@ function runClauses({ naiveLatency = false, zeroUntimed = false, pairByNr = fals
      * process's worst is 10. */
     ok("excluding the observer gives the OTHER processes' max, which no subtraction could",
       all && other && all.calls === 15 && other.calls === 5
-      && Math.abs(all.maxUs - 100) < 1e-6 && Math.abs(other.maxUs - 10) < 1e-6,
+      && (stampedExit
+        ? Math.abs(all.maxUs - 100) < 1e-6 && Math.abs(other.maxUs - 10) < 1e-6
+        : all.maxUs === null && other.maxUs === null),
       all && other
         ? `all: ${all.calls} calls, max ${all.maxUs} us; `
           + `excluding pid ${SELF}: ${other.calls} calls, max ${other.maxUs} us`
@@ -466,19 +505,39 @@ function runClauses({ naiveLatency = false, zeroUntimed = false, pairByNr = fals
   {
     const ring = new TraceRing();
     ring.put(TR_ENTER, 8, nrOf(7), 0, 0, 0, 10000);
-    call(ring, { pid: 9, nr: nrOf(1), t: 10001, us: 14 });
+    mkCall(ring, { pid: 9, nr: nrOf(1), t: 10001, us: 14 });
     const counter = mk();
     counter.feed(readWindow(ring));
     const open = counter.openCalls();
     const newestT = counter.census().newestT;
     const since = M.parkedSince(open, newestT, 8, nrOf(7));
-    /* The figure is against the newest record in the trace and nothing else. The newest record here
-     * Is pid 9's exit at 10001.014, so the floor is 1014 us — a real duration in the kernel's
-     * clock, which is the only clock both stamps are in (`src/kernel/trace.mjs` `TR_TIME`). */
+    /* The figure is against the newest record in the trace and nothing else — a real duration in
+     * the kernel's clock, which is the only clock both stamps are in (`src/kernel/trace.mjs`
+     * `TR_TIME`). The newest record is pid 9's call: its EXIT at 10001.014 in the world that stamps
+     * one, and its ENTER at 10001 in this kernel, where the exit carries the enter's stamp. So the
+     * floor is 1014 us or 1000 us, and both are correct readings of their own world. */
+    const wantFloor = stampedExit ? 1014 : 1000;
     ok("a parked process's figure is measured against the newest trace record, in the kernel's "
       + "own clock",
-      since !== null && Math.abs(since - 1014) < 1e-6,
-      `newest record at ${newestT}, the enter at 10000, floor ${since} us`);
+      since !== null && Math.abs(since - wantFloor) < 1e-6,
+      `newest record at ${newestT}, the enter at 10000, floor ${since} us `
+      + `(wanted ${wantFloor})`);
+
+    /* The floor is withheld where the parked process's own enter is the newest record, which is
+     * the common case rather than the rare one: parking is what stops records being produced, so
+     * the process parked longest is the one with nothing written after it. `parkedSince` admitted
+     * that case with `us >= 0` and returned `0`, drawing an instantaneous park as a measurement on
+     * the row a reader cares most about. It is `src/bin/wchan.mjs`' `waitedFrom` one file over. */
+    const alone = new TraceRing();
+    alone.put(TR_ENTER, 8, nrOf(7), 0, 0, 0, 10000);
+    const ac = mk();
+    ac.feed(readWindow(alone));
+    const aNewest = ac.census().newestT;
+    const aFloor = M.parkedSince(ac.openCalls(), aNewest, 8, nrOf(7));
+    ok("a park with nothing written after it has its floor WITHHELD, and not drawn as 0.00",
+      aNewest === 10000 && aFloor === null,
+      `newest record at ${aNewest} is the park's own enter; floor ${JSON.stringify(aFloor)}, `
+      + `where a subtraction gives ${(aNewest - 10000) * 1000}`);
     ok("and it is WITHHELD when /proc names a different call than the open record does",
       M.parkedSince(open, newestT, 8, nrOf(6)) === null
       && M.parkedSince(open, newestT, 77, nrOf(7)) === null
@@ -617,11 +676,33 @@ function runClauses({ naiveLatency = false, zeroUntimed = false, pairByNr = fals
      * whose `DL_TEXT` header is parted from its data records (constraint 293), and the refusal
      * takes the whole batch. */
     const perRow = M.COLUMNS.reduce((n, c) => n + textOpCount(c.max), 0) + 1;
-    const fits = Math.floor((DL_MAX_OPS - M.CHROME_OPS) / perRow) - 1;
+    /* The pane is priced here and not taken from `CHROME_OPS`, and that is the whole clause rather
+     * than a detail. The previous version computed `fits` FROM `M.CHROME_OPS`, so `ROWS_CAP <=
+     * fits` compared a figure with itself — `ROWS_CAP` IS `floor((DL_MAX_OPS - CHROME_OPS)/perRow)
+     * - 1` — and the clause would have passed over any chrome budget whatsoever. It did: the
+     * shipped budget priced a pane row at two ops where it emits four, 48 unaccounted ops, and a
+     * full table with 24 processes inside a call built a batch of 2077 against a limit of 2043,
+     * which the kernel refuses whole and which draws a blank window (constraint 293).
+     *
+     * So the pane's two runs are measured here with the real encoder, and the chrome's own figure
+     * is reconstructed rather than read: fixed chrome = `CHROME_OPS` minus the pane's declared
+     * cost, and the batch is rebuilt from that plus the pane cost this probe measured. */
+    /* The widest pane row, built from the ABI's own table rather than from the program's constant
+     * or from a literal: a pid padded to four, a space, and the longest name `SYS_NAME` holds —
+     * `clock_nanosleep`, 15 — plus `fmtUs`' eight-glyph ceiling. A `16` written here would be a
+     * second copy of a figure the ABI already answers, and a syscall with a longer name would leave
+     * it stale with nothing to say so. */
+    const longestCall = SYS_NAME.reduce((n, s) => Math.max(n, s ? s.length : 0), 0);
+    const run = (len) => encodeTextRun("9".repeat(len), { x: 0, y: 0, size: 12, rgba: 0 }).length;
+    const paneOps = run(4 + 1 + longestCall) + run(8);
+    const fixedChrome = M.CHROME_OPS - M.PANE_ROWS_CAP * M.PANE_OPS_PER_ROW;
+    const chromeHere = fixedChrome + M.PANE_ROWS_CAP * paneOps;
+    const worst = chromeHere + (M.ROWS_CAP + 1) * perRow;
     ok("a full viewport of rows fits one display-list batch",
-      M.OPS_PER_ROW >= perRow && M.ROWS_CAP <= fits && M.ROWS_CAP >= M.ROWS_WANTED,
-      `this probe prices ${perRow} ops/row and ${fits} rows; the program says `
-      + `${M.OPS_PER_ROW} ops/row and caps at ${M.ROWS_CAP}, wanting ${M.ROWS_WANTED}`);
+      M.OPS_PER_ROW >= perRow && M.ROWS_CAP >= M.ROWS_WANTED && worst <= DL_MAX_OPS,
+      `this probe prices ${perRow} ops/row and ${paneOps} ops per pane row, so the widest batch is `
+      + `${worst} of ${DL_MAX_OPS}; the program says ${M.OPS_PER_ROW} ops/row, `
+      + `${M.PANE_OPS_PER_ROW} per pane row, caps at ${M.ROWS_CAP}, wanting ${M.ROWS_WANTED}`);
 
     /* The columns MUST NOT overlap at their widest, priced with this probe's own mono arithmetic.
      * The renderer does not clip a text run — `DLT_ELLIPSIS` is declared in the ABI and not
@@ -687,9 +768,28 @@ const CONTROLS = [
      * is 0.0 us and a row's max over 300 honest 14 us calls is unchanged. That is constraint 353's
      * measurement arriving as a control's own output. */
     moves: [
-      "the orphan's duration is WITHHELD, so TIMED is short of CALLS by exactly the orphans",
+      "no call carries a duration, and the kernel's reason is counted apart from the reader's",
       "an exit that does not match its open enter is a mismatch with no duration",
       "a lone orphan exit's slowest-call cell is the unknown mark and not a figure",
+      /* Widened by the run, again (`docs/PRACTICES.md` P3). The table-wide cell clause moves here
+       * because the orphan is GIVEN a figure, so one cell in the table draws one — and a clause
+       * reading every cell of every row sees that where the max clause it replaced could not. */
+      "so every latency cell in the table draws the unknown mark, and none draws 0.0",
+    ],
+  },
+  {
+    name: "stamped-exits",
+    opts: { stampedExit: true },
+    why: "a kernel that stamps a real exit time, which this one does not: `reply` writes "
+      + "`p.inflight.t` into the exit record. This is the POSITIVE control for the whole latency "
+      + "half — without it, every clause asserting that a duration is withheld would be satisfied "
+      + "by a program that withheld one unconditionally, and by a fixture that could not produce "
+      + "one. It is also the world the probe shipped in: this file stamped `t + us / 1000`, a "
+      + "reading no `reply` can produce, which is why three structurally-zero columns passed 40 of "
+      + "40 clauses (constraint 98).",
+    moves: [
+      "no call carries a duration, and the kernel's reason is counted apart from the reader's",
+      "so every latency cell in the table draws the unknown mark, and none draws 0.0",
     ],
   },
   {
@@ -700,6 +800,9 @@ const CONTROLS = [
     moves: [
       "a latency cell with nothing timed draws the unknown mark and never a zero",
       "a lone orphan exit's slowest-call cell is the unknown mark and not a figure",
+      /* Widened by the run. `--zero-untimed` replaces the mark in EVERY cell of every row, which
+       * is precisely what the table-wide clause reads. */
+      "so every latency cell in the table draws the unknown mark, and none draws 0.0",
     ],
   },
   {

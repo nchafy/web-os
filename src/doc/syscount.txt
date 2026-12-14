@@ -48,6 +48,30 @@ the three time columns are a reading of `TIMED` and not of `CALLS`. A cell with
 nothing timed is an em dash. It is never a zero: "not measured" and
 "instantaneous" are different claims, and this kernel cannot produce the second.
 
+On this kernel `TIMED` reads 0 and the three time columns are empty. That is
+not a fault in the window, and the band under the process line says so in a
+sentence. A syscall's length is not in the trace at all: the kernel writes the
+exit record in `reply`, and stamps it with its call's entry time -- a clock read
+at the exit having been judged to cost more than the record it would complete.
+So a correctly paired call subtracts a stamp from itself.
+
+The window counts that separately from the three losses, because it is not one
+of them. A lost enter is a record the reader did not get. This is a record the
+reader did get, holding a field the kernel does not fill, and a reader who
+cannot tell the two apart goes looking for a bigger ring to fix something no
+ring can fix.
+
+It is a count and not an assertion: the window tests each pair rather than
+assuming the answer, so the columns fill by themselves if a kernel ever stamps a
+real exit. For the same reason `s` passes over the latency order while nothing
+is timed, rather than offering a sort that cannot reorder anything. An order
+whose column has no reading is a live-looking control that does nothing.
+
+This shipped drawing `0.0` in all three columns, behind forty passing clauses,
+because the probe's fixture stamped its exits later than its enters -- a reading
+no `reply` can produce. A test double must not be gentler than the thing it
+stands for.
+
 A call in flight is not a completed call. An enter record has no result, so
 counting it would put a call that may still fail into the denominator of
 `FAIL%`. A row whose calls have entered and not returned shows an em dash there
@@ -106,6 +130,13 @@ It is withheld on any disagreement. /proc is read after the trace, so a process
 can enter a different call in between; when the open record names a different
 call than the status file does, the two readings are about different calls and
 no figure would be honest.
+
+It is withheld, too, where the parked process's own enter is the newest record
+in the window. Nothing has been written after it, so no elapsed time has been
+observed -- which is not a floor of zero, it is no evidence of a floor. That is
+the common case rather than the rare one, because parking is what stops records
+being produced: a process parks, nothing else runs, and its enter stays newest.
+So the process parked longest is exactly the one whose cell read `0.00`.
 
 This window appears in its own pane, parked in `read`. That is not a bug and it
 is not this program being slow: the kernel generates /proc content inside the
