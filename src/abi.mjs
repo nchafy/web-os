@@ -1973,7 +1973,8 @@ export const TEXT_SIZES = Object.freeze([10, 11, 12, 13, 15, 17, 18, 20, 22, 24,
  *
  * IT MOVED HERE FROM `src/bin/files.mjs` IN M32, WHICH IS THE RULE AND NOT A TIDY-UP: `xray` wraps
  * prose to a pixel width and so became the second reader, and `src/abi.mjs` is the ONLY module two
- * programs may both import (`PROGRAM_IMPORTS` in `src/kernel/exec.mjs` is `["/src/abi.mjs"]`), so it
+ * programs may both import (`PROGRAM_IMPORTS` in `src/kernel/exec.mjs`, whose first entry this is),
+ * so it
  * is the one place the constant can be shared at module scope. `FILES_METRICS` re-exports it under
  * the name its own callers already use.
  */
@@ -2248,7 +2249,8 @@ export function encodeBitmap(w, h, pixels) {
  *
  * It lives in this file because it has two callers that cannot share it any other way.
  * `src/bin/fbtest.mjs` measured the shape and `src/bin/doom.mjs` draws through it, and
- * `PROGRAM_IMPORTS` in `src/kernel/exec.mjs` is `["/src/abi.mjs"]` -- so a program may not import
+ * `PROGRAM_IMPORTS` in `src/kernel/exec.mjs` names this file and the view modules (391) -- so a
+ * program may not import
  * another program, and the alternative to one definition here is the same arithmetic written twice
  * with nothing holding the copies together.
  *

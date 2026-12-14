@@ -39,7 +39,18 @@ export const EXEC_VIEW_ID = -1;
  * (constraint 139). The other half is a Content-Security-Policy on the response that creates the
  * PROCESS REALM; a policy on the document does nothing for a module worker's loader (187, 188).
  */
-export const PROGRAM_IMPORTS = Object.freeze(["/src/abi.mjs"]);
+export const PROGRAM_IMPORTS = Object.freeze([
+  "/src/abi.mjs",
+  /* THE VIEW MODULES. One entry per file and never a `/src/views/` prefix: the test above is
+   * `includes`, so a prefix is not expressible here, and that is the property worth keeping — each
+   * file is a reviewed decision rather than a directory anyone may add to.
+   *
+   * A view holds no capability. It imports `/src/abi.mjs` and other views, performs no I/O and
+   * closes over nothing, which is a reviewable property of a short file and is the whole reason one
+   * may be named here. Reviewed as untrusted-adjacent, like `src/libos/`: the scan above does not
+   * recurse, so a view's own import list is checked by a reader of this list or by nobody. */
+  "/src/views/wchan.mjs",
+]);
 
 /**
  * Every string literal following `from`, `import` or `import(`. The text is walked once, tracking

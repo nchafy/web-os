@@ -144,6 +144,15 @@ src/
                   row, measured: `/usr/doc` means one program's help file with a KEYS block
   share/          the data files /usr/share mounts. M10's proofs need real bytes
   skel/           what a new reader's home starts with, as files
+  views/          the readings and the drawing of an observability window, with no process around
+                  them: a view parses text, accounts, and returns a display list, issuing no
+                  syscall and holding no capability. Two programs import one view — the standalone
+                  command and the unified inspector — so a picture has ONE definition and neither
+                  owns it. Named in `PROGRAM_IMPORTS`, one file per entry and never a prefix, and
+                  preloaded by `src/libos/process.mjs` because `linkProgram` does not recurse into
+                  a program's imports (391). Reviewed as untrusted-adjacent, like `libos/`. **Its
+                  top level MUST stay frozen tables**: function bodies cost 0.16 ms a process and
+                  module-scope work costs 5.60 ms for the same bytes, charged to every process
   wm/             userland window manager
     window.mjs    the frame: geometry, clamp, drag, arrow keys, the four glass strips, the eight
                   resize grips, Aero Snap's three thresholds, and `boxForState`
@@ -355,9 +364,12 @@ count here; three successive hand-kept figures in this section were wrong
   is needed at module scope (333), each being frozen into its program's exported metrics.
 - `WAITS_ON` in `src/bin/wchan.mjs` overlaps `ARG0_IS` in `src/bin/xray.mjs` by three rows —
   `read`, `write` and `waitpid` all say their first argument is an fd or a pid. **Blocked by
-  `PROGRAM_IMPORTS`**: `src/kernel/exec.mjs`'s allowlist has one entry, so a program may not import
-  another program's exported table however published, and the allowlist's value is that every
-  addition is a reviewed decision. The two are not the same fact either: `ARG0_IS` is keyed by what
+  `PROGRAM_IMPORTS`, and the blocker is now weaker than it was**: a program may not import another
+  program's exported table however published, and the allowlist's value is that every addition is a
+  reviewed decision. Since 391 the allowlist names view modules too, so a shared table IS
+  expressible — in a view, not in a program. It is deliberately not done: a view exists to hold a
+  renderer, and moving a program's tables into one to dodge the allowlist is the evasion the
+  allowlist is for. The two are not the same fact either: `ARG0_IS` is keyed by what
   reads well in a trace row and `WAITS_ON` by the calls that can park, with two meanings — `nfds`
   and `ns` — `ARG0_IS` has no use for. `bench/wchan/probe.mjs` derives the parking set from
   `src/kernel/calls.mjs` and refuses a parking call that is in neither table.
@@ -368,8 +380,9 @@ count here; three successive hand-kept figures in this section were wrong
   `src/kernel/exec.mjs` would answer -ENOEXEC. `bench/m30-term/ctrlc.py` patches both sites.
 - `BIN_DIR` in `src/bin/files.mjs` and `src/bin/desktop.mjs`. **Blocked by a stated decision, not a
   "not yet"**: closing it needs `files` to import `/src/libos/std.mjs` statically, and
-  `PROGRAM_IMPORTS` is `["/src/abi.mjs"]`. That allowlist is M6's, and the owner was asked and
-  answered no.
+  `PROGRAM_IMPORTS` does not name it. That allowlist is M6's, and the owner was asked and answered
+  no. 391 added view modules to it and does NOT reopen this: the answer was about `std`, not about
+  the mechanism.
 - `modeString` and `joinPath` in both `src/fs/vfs.mjs` and `src/bin/ls.mjs`.
 - `src/wm/aero.mjs`'s `UI_FONT` is a deliberately different stack — it names Selawik for a
   licensing reason its own docstring gives (37) — so merging it would change the font the advance

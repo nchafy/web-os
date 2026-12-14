@@ -467,7 +467,8 @@ const maxScrollFor = (n, rowsFit) => Math.max(0, (n - rowsFit) * ROW_H);
  * see — which is also what makes this program evidence about the boundary rather than a view with a
  * private channel. `src/bin/xray.mjs` parses the same bytes with the same six lines, and the copy
  * is forced by the same allowlist: A shared parser would have to live somewhere both programs may
- * import, and `PROGRAM_IMPORTS` names one file which holds no I/O.
+ * import. Since 391 that place exists -- a view module -- and this copy is left standing until the
+ * two programs are unified rather than closed as a side effect of the directory appearing.
  *
  * A row with fewer than eight fields is skipped rather than partially read. `Number("")` is 0, so a
  * truncated row read field by field becomes a record about pid 0 doing syscall 0 — a plausible row

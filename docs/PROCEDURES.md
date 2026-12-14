@@ -308,8 +308,10 @@ practice is caught by nothing.
 1. Write `src/bin/<name>.mjs` exporting `run(env, go)`. The contract is stated once, in
    `src/bin/true.mjs`: `env` carries `argv`, `fs`, `proc`, `tty`, `std`, `shlex`, `pid`; return
    `{exit: code}`; write fd 1, errors fd 2, read fd 0.
-2. **Import nothing but `/src/abi.mjs`.** `PROGRAM_IMPORTS` in `src/kernel/exec.mjs` is
-   `Object.freeze(["/src/abi.mjs"])`, matched by equality on the exact specifier. A miss answers
+2. **Import nothing but what `PROGRAM_IMPORTS` names.** The allowlist in `src/kernel/exec.mjs` is
+   matched by equality on the exact specifier, and it is `/src/abi.mjs` plus the view modules a
+   window shares with the unified inspector (391). Do not read "a view may be named there" as "a
+   program may import a view": a new entry is a reviewed decision, not a directory to add to. A miss answers
    **-ENOEXEC** at spawn, naming the specifier. A program therefore MUST NOT statically import
    `src/libos/std.mjs`; `std` arrives as `env.std` at run time.
 3. Add the manifest row to `USR_ENTRIES` in `src/kernel/providerfs.mjs`: `{ name: "bin/<name>",

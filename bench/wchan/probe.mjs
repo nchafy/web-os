@@ -155,13 +155,13 @@ const control = wanted ? CONTROLS[wanted] : null;
  * matched zero times would patch nothing and score the correct tree as the broken one, and one that
  * matched twice would break more than it declares. `CLAUDE.md` names both as a class.
  *
- * The copy needs no import rewriting. `src/bin/wchan.mjs` imports `/src/abi.mjs`, a root-relative
+ * The copy needs no import rewriting. `src/views/wchan.mjs` imports `/src/abi.mjs`, a root-relative
  * specifier, and `bench/m20-verbs/loader.mjs` resolves that from the repository root whatever
  * directory the importer sits in — so a temp-directory copy reaches the same ABI the real file
  * does.
  */
 async function loadWchan(ctl) {
-  const at = join(ROOT, "src", "bin", "wchan.mjs");
+  const at = join(ROOT, "src", "views", "wchan.mjs");
   if (!ctl || !ctl.find) return import(pathToFileURL(at).href);
   const src = readFileSync(at, "utf8");
   const hits = src.split(ctl.find).length - 1;
@@ -176,6 +176,7 @@ async function loadWchan(ctl) {
 
 const {
   WCHAN_METRICS, accountFor, wchanText, rendezvous, treeOrder, parseTrace, makeLastSeen,
+  render,
 } = await loadWchan(control);
 
 const clauses = [];
@@ -815,6 +816,60 @@ function readSample(w, pids, { assume = false, dropPipeId = false, complete = tr
     [WCHAN_METRICS.waitedFrom(1100, 1000), WCHAN_METRICS.waitedFrom(1000, 1000),
       WCHAN_METRICS.waitedFrom(900, 1000)],
     [100, null, null]);
+}
+
+/* ── 9. The drawing is a total function, and the record it is total over is checked ──────────
+ * `render` in `src/views/wchan.mjs` reads its whole world out of one record. A field the caller
+ * forgets is not a wrong pixel: it is a `ReferenceError` inside the process, so the window never
+ * paints and the program faults with no row filed anywhere.
+ *
+ * THIS SECTION EXISTS BECAUSE THAT SHIPPED. Splitting the program from its view left `edges` out of
+ * the record. Every clause above stayed green -- they test the readings, and the readings were
+ * fine -- `node --check` passed on both files, and three separate free-variable analyses of the
+ * extracted function missed it, because `edges` is ALSO read as `account.edges` and a scan that
+ * subtracts property names subtracts the evidence. What found it was a browser, which is the
+ * slowest instrument available and the only one that was looking.
+ *
+ * So the clause calls the real `render` over the real world assembled above and asserts it returns
+ * a display list. It does not check a pixel. A missing field cannot reach the window through it. */
+{
+  const w = world();
+  const { rows, edges } = readSample(w, [w.term.pid, w.sh.pid, w.yes.pid, w.wc.pid]);
+  /* The account the program keeps, with the fields `render` reads. Built here rather than imported
+   * because `run` owns it and `run` needs a process; every figure is taken off this sample. */
+  const account = {
+    program: "wchan", win: 1, fd: 3, why: "",
+    procs: rows.length, parked: rows.filter((r) => r.acct && r.acct.parked).length,
+    edges: edges.length, joined: edges.filter((e) => e.complete).length,
+    samples: 1, intervalMs: 1000, sampleCalls: 12, kernelms: 0, minePct: 0,
+    dropped: 0, unread: 0, fdSkipped: 0, fdLines: rows.length, fdBudget: 64,
+    state: "running", depth: 0, badDepth: 0, errors: 0, missed: 0, skew: 0, slip: 0,
+  };
+  const state = {
+    account, assumeEnter: false, cursorPid: () => -1, cursorRow: () => null,
+    edges, made: { fd: 3, win: 1 }, maxRows: 14, noPeers: false, paused: false,
+    px: (n) => Math.round(n * 2), rows, scroll: 0,
+    std: { errnoName: (e) => `E${e}`, docPathFor: (n) => `/usr/doc/${n}.txt` },
+    tableW: 760, viewH: 520, visible: () => rows,
+  };
+  let ops = null;
+  let threw = "";
+  try { ops = render(state); } catch (e) { threw = `${e.constructor.name}: ${e.message}`; }
+  ok("the drawing runs over a real sample without a missing field", threw === "", threw || "(no throw)");
+  ok("...and it returns a display list rather than drawing anything",
+    Array.isArray(ops) && ops.length > 0, Array.isArray(ops) ? ops.length : typeof ops);
+
+  /* The record is the contract, so the contract is asserted and not only exercised. A field added
+   * to `render` without being added to `src/bin/wchan.mjs`'s call site would pass the two clauses
+   * above only while the fixture happened to supply it. */
+  const spelled = Object.keys(state).sort();
+  const atCallSite = String(readFileSync(join(ROOT, "src", "bin", "wchan.mjs"), "utf8"))
+    .match(/render\(\{([\s\S]*?)\}\)\)/);
+  const passed = atCallSite
+    ? atCallSite[1].split(",").map((t) => t.trim()).filter(Boolean).sort()
+    : [];
+  clause("the program passes exactly the fields the drawing reads",
+    passed.join(" "), spelled.join(" "));
 }
 
 /* ── The score ────────────────────────────────────────────────────────────────────────────────

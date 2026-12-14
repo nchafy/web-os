@@ -4766,3 +4766,39 @@ and
     twice 70 ms apart. No finger makes that gesture, and the figure was not chosen — it was the
     first number that worked. It now drives 200 ms and 3 px, and the whole range was measured
     rather than assumed: 90 to 400 ms of contact and up to a 300 ms gap all open, 450 ms does not.
+
+391. **The program import allowlist stopped having one entry, and seven places in the tree said it
+    had one.** A view module is named there so two programs can draw one picture from one
+    expression; the claim that a program may import `/src/abi.mjs` and nothing else is now false
+    wherever it is written, including three `CLAUDE.md` notes that cite it as the REASON a
+    duplication cannot be closed.
+
+    **What was added and what it costs.** `PROGRAM_IMPORTS` in `src/kernel/exec.mjs` gained
+    `/src/views/wchan.mjs`. The entry is a file and never a `/src/views/` prefix, because the test
+    is `includes` and a prefix is not expressible by equality — which is the property worth keeping,
+    since each file is then a reviewed decision rather than a directory anyone may add to.
+
+    **The preload requirement is a security property and not only a herd fix, and its own docstring
+    does not say so.** `linkProgram` scans a program's OWN text and never its imports, so a module
+    named in the allowlist that no trusted graph contains would reach a process unscanned. Importing
+    it in `src/libos/process.mjs` is what puts it in the realm's module map. A view is therefore
+    reviewed as untrusted-adjacent, like `src/libos/`: it may import `/src/abi.mjs` and other views,
+    and its import list is checked by a reader of the allowlist or by nobody.
+
+    **The preload is free, and the reason is the shape of the code rather than its size.** The first
+    objection raised against this design was that four views would add about 183 KB to the 260 KB
+    every process already preloads, a 70% rise. That used bytes as a proxy for time and the proxy is
+    wrong: V8 compiles function bodies lazily. Measured under node workers, 31 reps, median, with an
+    empty module as the baseline — 331 KB of view code inside function bodies costs **0.16 ms** per
+    worker, and the SAME 331 KB executed at module scope costs **5.60 ms**. The rig was shown
+    capable of seeing the cost before the cheap figure was believed, which is the only reason the
+    cheap figure is reportable. So the constraint a view carries is about its TOP LEVEL: frozen
+    tables are free, work is not, and a view that does work at module scope charges every process in
+    the system for it.
+
+    **What this reopens.** `CLAUDE.md` §Known second copies blocks three duplications on this
+    allowlist having one entry — `WAITS_ON` against `ARG0_IS`, `BIN_DIR`, and `UNKNOWN_CELL`. A
+    shared table in a view is now expressible, so those blockers are weaker than their text says.
+    They are NOT closed here and MUST NOT be closed as a side effect of this change: the owner was
+    asked about `BIN_DIR` and answered no, and a view that exists to hold a renderer is not licence
+    to move a program's tables into it.

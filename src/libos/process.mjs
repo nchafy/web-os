@@ -28,6 +28,19 @@ import * as shlex from "./shlex.mjs";
 import * as deb from "./deb.mjs";
 /** The realm strip, run before any program text is evaluated. Constraints 41 and 53. */
 import { lockdown } from "./lockdown.mjs";
+/**
+ * THE VIEW MODULES, imported for the herd reason above and for a second one the libraries do not
+ * have: `linkProgram` in `src/kernel/exec.mjs` scans a program's OWN text and never its imports, so
+ * a module named in `PROGRAM_IMPORTS` that no trusted graph contains would reach a process
+ * unscanned. Importing it here is what puts it in this realm's module map, which is why that
+ * allowlist's docstring makes the preload mandatory rather than an optimisation.
+ *
+ * The cost is a module graph and not a run: each view's top level is frozen tables, and 331 KB of
+ * function bodies measured 0.16 ms per worker against 5.60 ms for the same bytes executed at module
+ * scope (node workers, 31 reps, median, empty module as the baseline). A view that does work at its
+ * top level moves itself into the second figure and charges every process in the system for it.
+ */
+import "../views/wchan.mjs";
 
 /** The file API, as one object on `env.fs`. Grouped rather than spread across nineteen more keys
  *  because constraint 15's seam is asserted by ENUMERATING what a program was handed: every value
