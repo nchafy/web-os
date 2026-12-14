@@ -761,6 +761,7 @@ const SKY_FLAT = "F_SKY1";
  *  indices, already lit -- RGBA conversion is a separate pass, once. */
 export function renderFrame(r, view) {
   const { level } = r;
+  r.level = level;
   const sinA = Math.sin(view.angle);
   const cosA = Math.cos(view.angle);
   const stats = {
@@ -1275,6 +1276,11 @@ export function renderFrame(r, view) {
       }
     }
   }
+
+  /* The gun, last and over everything. `view.player` is optional: the probes render a frame with
+   * no player at all, and a renderer that required one could not be measured without staging a
+   * whole game. */
+  if (view.player) drawPlayerSprite(r, view.player, stats);
 
   return stats;
 }
@@ -1835,6 +1841,16 @@ export function spawnPlayer(level) {
     armorClass: 0,
     weapon: 2,
     weapons: [false, true, true, false, false, false, false, false],
+    /* The gun's own little state machine, separate from the mobj one for `p_pspr.c`'s reason: a
+     * weapon's frames are not a thing's frames and the flash is a different lump again. */
+    gunFrame: "A",
+    fireTics: 0,
+    flashTics: 0,
+    /* The velocity `P_Thrust` adds to and `P_XYMovement` spends. Zero is standing still; it is on
+     * the player rather than in the world because a monster has its own and the two never
+     * interact. */
+    momx: 0,
+    momy: 0,
     ammo: { bull: 50, shel: 0, rckt: 0, cell: 0 },
     keys: { blue: false, yellow: false, red: false },
     backpack: false,
@@ -2674,14 +2690,26 @@ export function sightBetween(level, ax, ay, bx, by) {
     Math.min(ay, by), Math.max(ay, by), new Set());
   for (const li of cand) {
     const L = level.lines[li];
-    /* A two-sided line with an opening is not a wall; a monster can see through a doorway.
+    /* A two-sided line is not a wall only while its OPENING is open.
+     *
+     * "Two-sided" and "see-through" are different questions, and conflating them is what let a
+     * monster watch a player through a shut door -- and then shoot them, since the missile path
+     * asks this same function. A player's report of it is "I cannot see any enemies and I just
+     * die", because the thing killing them is in another room with the door closed.
+     *
+     * The opening is the gap between the higher floor and the lower ceiling of the two sectors,
+     * which is the same quantity `P_LineOpening` gives the mover. A closed door is a two-sided
+     * line whose opening is zero.
      *
      * The sentinel is -1 and the vertices are `v1`/`v2`, both normalised by the decoder. Written
      * as `0xffff` and `L.a`/`L.b` -- the raw WAD's spelling -- this test matched no line at all
-     * AND fed `segmentsCross` two `undefined` coordinates, so it answered false for every line and
-     * every monster saw through every wall. Two bugs in one expression, each of which hides the
-     * other: the filter skipped everything, so the NaN never had to be right. */
-    if (L.right >= 0 && L.left >= 0) continue;
+     * AND fed `segmentsCross` two `undefined` coordinates. Two bugs in one expression, each of
+     * which hid the other: the filter skipped everything, so the NaN never had to be right. */
+    if (L.right >= 0 && L.left >= 0) {
+      const fs = level.sectors[level.sides[L.right].sector];
+      const bs = level.sectors[level.sides[L.left].sector];
+      if (fs && bs && Math.min(fs.ceil, bs.ceil) - Math.max(fs.floor, bs.floor) > 0) continue;
+    }
     const x1 = level.vertX[L.v1], y1 = level.vertY[L.v1];
     const x2 = level.vertX[L.v2], y2 = level.vertY[L.v2];
     if (segmentsCross(ax, ay, bx, by, x1, y1, x2, y2)) return false;
@@ -2981,7 +3009,12 @@ export function lineAttack(world, from, angle, range, damage) {
     Math.min(from.y, ey), Math.max(from.y, ey), new Set());
   for (const li of cand) {
     const L = level.lines[li];
-    if (L.right >= 0 && L.left >= 0) continue;                  // a doorway is not a wall
+    // A doorway is not a wall while it is open; a shut door is. `sightBetween` carries why.
+    if (L.right >= 0 && L.left >= 0) {
+      const fs = level.sectors[level.sides[L.right].sector];
+      const bs = level.sectors[level.sides[L.left].sector];
+      if (fs && bs && Math.min(fs.ceil, bs.ceil) - Math.max(fs.floor, bs.floor) > 0) continue;
+    }
     const x1 = level.vertX[L.v1], y1 = level.vertY[L.v1];
     const x2 = level.vertX[L.v2], y2 = level.vertY[L.v2];
     if (!segmentsCross(from.x, from.y, ex, ey, x1, y1, x2, y2)) continue;
@@ -3036,7 +3069,127 @@ export function fireWeapon(world, player) {
   }
   world.stats.shots += 1;
   world.stats.shotHits += hits;
+  // The gun's animation and its flash. Set here rather than in the key handler so that every
+  // route to a shot shows one -- a shot with no flash is the "nothing happened" a player reports.
+  player.fireTics = FIRE_TICS;
+  player.flashTics = w.melee ? 0 : FLASH_TICS;
   return { fired: true, weapon: w.name, pellets, hits, killed };
+}
+
+
+
+/* ---- §12 the gun in your hands ---------------------------------------------------------------
+ *
+ * `R_DrawPSprite`. A player sprite is NOT a thing in the world: it is drawn in screen space, at a
+ * fixed scale, centred on the view, after everything else and clipped by nothing. That is why the
+ * gun never goes behind a wall and never gets smaller -- there is no `z` for it to have.
+ *
+ * Doom's weapon has its own small state machine in `p_pspr.c`, separate from the mobj one: a ready
+ * frame, a short firing run, and a flash sprite drawn over the top at full brightness. The flash
+ * is a SEPARATE lump (`PISF`) rather than a frame of the gun, which is why it can be bright while
+ * the gun beneath it is lit by the room.
+ */
+
+/** Each weapon's gun and flash sprite names, from `info.c`'s psprite states. */
+export const WEAPON_SPRITES = Object.freeze({
+  1: Object.freeze({ gun: "PUNG", flash: null, frames: "ABCDCB" }),
+  2: Object.freeze({ gun: "PISG", flash: "PISF", frames: "ABCDCB" }),
+  3: Object.freeze({ gun: "SHTG", flash: "SHTF", frames: "ABBCCDDCCBB" }),
+  4: Object.freeze({ gun: "CHGG", flash: "CHGF", frames: "AB" }),
+  5: Object.freeze({ gun: "MISG", flash: "MISF", frames: "AB" }),
+  6: Object.freeze({ gun: "PLSG", flash: "PLSF", frames: "AB" }),
+  7: Object.freeze({ gun: "BFGG", flash: "BFGF", frames: "AB" }),
+});
+
+/** How long the firing run and its flash last, in tics. `A_FireWeapon`'s own figures are per
+ *  state; this is the whole run, which is what a port without per-state psprite tics has. */
+export const FIRE_TICS = 6;
+export const FLASH_TICS = 3;
+
+/** Where the gun hangs. Doom's `WEAPONTOP` is 32 units and the view is 200 rows with the status
+ *  bar taking the bottom 32, so the gun's foot lands on the bar. This port draws a full-height
+ *  view, so the foot goes to the bottom of the frame and the offset is derived from that rather
+ *  than from `WEAPONTOP`, which would float it 32 rows up with nothing underneath. */
+export const PSPRITE_FOOT = 0;
+
+/** Advance the gun's own little state machine by one tic. */
+export function runPsprite(player) {
+  if (player.flashTics > 0) player.flashTics -= 1;
+  if (player.fireTics > 0) {
+    player.fireTics -= 1;
+    const w = WEAPON_SPRITES[player.weapon];
+    if (w) {
+      const run = w.frames;
+      const at = Math.min(run.length - 1,
+        Math.floor(((FIRE_TICS - player.fireTics) / FIRE_TICS) * run.length));
+      player.gunFrame = run[at];
+    }
+    if (player.fireTics === 0) player.gunFrame = "A";
+  }
+}
+
+/**
+ * Draw the gun, and its flash, straight into the finished frame.
+ *
+ * Unclipped and unsorted on purpose: this runs after the vissprites, so it covers whatever is
+ * behind it, which is exactly what a gun held in front of the eye does. Reusing the vissprite path
+ * would mean giving it a `z` and a clip range, and then a wall could occlude the player's own
+ * hands.
+ */
+export function drawPlayerSprite(r, player, stats) {
+  const w = WEAPON_SPRITES[player.weapon];
+  if (!w || !player.weapons[player.weapon]) return 0;
+  let drawn = 0;
+  const layers = [[w.gun, player.gunFrame || "A", false]];
+  if (w.flash && player.flashTics > 0) layers.push([w.flash, "A", true]);
+
+  for (const [name, letter, bright] of layers) {
+    const def = r.spriteDefs.get(name);
+    if (!def) continue;
+    const fr = def.frames[letter.charCodeAt(0) - 65];
+    if (!fr) continue;
+    const lump = fr.lump[0];
+    if (lump < 0) continue;
+    const patch = r.patchOf(lump);
+    if (!patch) continue;
+
+    /* A psprite's offsets are NOT a world sprite's, and using the world convention puts the gun
+     * off the side of the frame.
+     *
+     * `R_DrawPSprite` computes `x1 = centerx + (psp->sx - 160 - leftoffset)`, and a ready weapon
+     * has `sx` of 0, so with `centerx` at 160 the whole thing collapses to `-leftoffset`.
+     * Freedoom's `PISGA0` carries `leftoffset = -125`, which under the world sprite's
+     * `HALF_W - leftOffset` lands at column 285 on a 320-wide frame: the gun was being drawn
+     * entirely off the right edge, and `gunPixels` read 0 while every lookup succeeded. The same
+     * mistake on the other axis put its top at row 297.
+     *
+     * The vertical is derived from the FRAME and not from `WEAPONTOP`. Vanilla hangs the weapon 32
+     * units down into a 168-row view so its foot lands on the status bar; this port draws a
+     * full-height view with no bar under it, so the foot goes to the bottom of the frame
+     * instead. */
+    const x0 = Math.round(-patch.leftOffset);
+    const y0 = Math.round(H - PSPRITE_FOOT - patch.h);
+    // Full brightness for a flash; the room's own light for the gun, read at the player's sector.
+    const sec = player.sector >= 0 ? r.level.sectors[player.sector] : null;
+    const row = bright ? 0 : wallLightRow(sec ? sec.light : 255, 64);
+    const cmBase = row * PAL_COLORS;
+
+    for (let u = 0; u < patch.w; u += 1) {
+      const x = x0 + u;
+      if (x < 0 || x >= W) continue;
+      const colBase = u * patch.h;
+      for (let v = 0; v < patch.h; v += 1) {
+        const y = y0 + v;
+        if (y < 0 || y >= H) continue;
+        if (!patch.opaque[colBase + v]) continue;
+        r.frame[y * W + x] = r.cmap.table[cmBase + patch.pixels[colBase + v]];
+        r.coverage[y * W + x] = 1;
+        drawn += 1;
+      }
+    }
+  }
+  if (stats) stats.gunPixels = (stats.gunPixels || 0) + drawn;
+  return drawn;
 }
 
 
@@ -3173,6 +3326,26 @@ export const DOOM_FORWARD = Object.freeze([0x19, 0x32]);
 export const DOOM_SIDE = Object.freeze([0x18, 0x28]);
 export const DOOM_TURN = Object.freeze([640, 1280]);
 
+/**
+ * `P_Thrust` and `P_XYMovement`: the player has MOMENTUM, and that is why Doom is smooth at 35 Hz.
+ *
+ * A key does not move the player. It adds to a velocity, and the velocity is applied every tic and
+ * then scaled by friction -- so one tap glides to a stop over about twenty tics and a held key
+ * reaches a steady speed. This port applied a displacement per press instead, which moves the
+ * player exactly as far in total and feels completely different: the eye jumps 24 units whenever a
+ * key repeat arrives and sits still between them. At a 35 Hz frame rate and a ~30 Hz key repeat
+ * the two beat against each other, so some frames move twice and some not at all -- which is the
+ * "choppy, like the input is polled too rarely" a player reports, and no amount of polling fixes
+ * it because the input is not what is coarse.
+ *
+ * `FRICTION` is Doom's own `0xE800 / 65536`, applied per tic to both axes.
+ */
+export const FRICTION = 0xE800 / 65536;
+
+/** Below this, a velocity is dropped to zero. Doom's `STOPSPEED`, so a glide ends rather than
+ *  asymptoting and leaving the player drifting a thousandth of a unit for ever. */
+export const STOPSPEED = 0x1000 / 65536;
+
 /** How far one press moves and turns at walking pace. The running figures are derived, never
  *  written down twice: a second constant is how the two stop being Doom's ratio. */
 export const MOVE_PER_PRESS = 24;
@@ -3225,14 +3398,44 @@ export function applyAction(world, player, action, run = false) {
   const cos = Math.cos(player.angle), sin = Math.sin(player.angle);
   dx = cos * fwd * reach + sin * side * sideways;
   dy = sin * fwd * reach - cos * side * sideways;
+  /* `P_Thrust`: the press adds to a velocity rather than moving anything. The move itself happens
+   * once a tic in `moveWithMomentum`, so a key that arrives between frames still contributes and
+   * two keys in one frame add up instead of one of them being lost. */
+  player.momx = (player.momx || 0) + dx * THRUST_SCALE;
+  player.momy = (player.momy || 0) + dy * THRUST_SCALE;
+  return { thrust: 1, ran: run ? 1 : 0 };
+}
+
+/** How much of a press's distance becomes velocity. Derived so that a HELD key settles at the
+ *  same speed the old per-press displacement gave -- the steady state of `v = v * FRICTION + a`
+ *  is `a / (1 - FRICTION)`, so scaling by `1 - FRICTION` keeps the top speed and buys the glide.
+ *  Chosen this way rather than tuned, so the movement the clauses already measure does not move. */
+export const THRUST_SCALE = 1 - FRICTION;
+
+/**
+ * `P_XYMovement`: apply the velocity, then rub it off. Once a tic, whatever the keys did.
+ *
+ * Returns what happened so the account can still separate a refused move from a still player. A
+ * blocked move zeroes the velocity on that axis rather than keeping it, which is what stops a
+ * player pressed into a wall from shooting off sideways the moment they turn away from it.
+ */
+export function moveWithMomentum(world, player) {
+  const lvl = world.level;
+  let mx = player.momx || 0, my = player.momy || 0;
+  if (Math.abs(mx) < STOPSPEED && Math.abs(my) < STOPSPEED) {
+    player.momx = 0; player.momy = 0;
+    return { moved: 0, slid: 0, refused: 0, crossed: 0 };
+  }
   const ox = player.x, oy = player.y;
-  const how = slideMove(lvl, player, dx, dy);
-  if (how === "none") return { refused: 1 };
-  // Walking over a trigger fires it. This is the only route a walk-triggered lift or door has.
+  const how = slideMove(lvl, player, mx, my);
+  if (how === "none") {
+    player.momx = 0; player.momy = 0;
+    return { moved: 0, slid: 0, refused: 1, crossed: 0 };
+  }
   const fired = crossLines(world, player, ox, oy, player.x, player.y);
-  return {
-    moved: 1, slid: how === "full" ? 0 : 1, crossed: fired.length, ran: run ? 1 : 0,
-  };
+  player.momx = mx * FRICTION;
+  player.momy = my * FRICTION;
+  return { moved: 1, slid: how === "full" ? 0 : 1, refused: 0, crossed: fired.length };
 }
 
 /**
@@ -3442,6 +3645,7 @@ export async function run(env) {
      * that clicks and a gun that shoots are the same gesture and only the counter tells them
      * apart. `monstersWoke` against `monstersKilled` is the pair that says whether the level
      * fought back or merely stood there. */
+    thrusts: 0, gunPixels: 0,
     dryFires: 0, shots: 0, shotHits: 0, monstersWoke: 0, monstersKilled: 0, monsterHits: 0,
     damageTaken: 0, died: 0,
     why: "", holdWhy: "",
@@ -3602,9 +3806,7 @@ export async function run(env) {
             if (want.run) account.runSteps += 1;
             if (want.strafe) account.strafeSteps += 1;
             const did = applyAction(world, player, action, want.run);
-            account.moves += did.moved || 0;
-            account.slides += did.slid || 0;
-            account.refusedMoves += did.refused || 0;
+            account.thrusts += did.thrust || 0;
             account.uses += did.used || 0;
             account.usesFired += did.fired || 0;
             account.crossed += did.crossed || 0;
@@ -3617,6 +3819,15 @@ export async function run(env) {
     // One tic of the world per frame: the pace IS Doom's tic, which is what `INTERVAL_MS_DEFAULT`
     // being 28 ms means. A door that took 62 tics to open takes 62 frames.
     const live = runTic(world);
+    runPsprite(player);
+    /* The player's own move, once a tic and not once a key. Every press this frame has already
+     * added to the velocity, so two keys add up where before the second overwrote nothing and the
+     * frame moved twice as far in one jump. */
+    const went = moveWithMomentum(world, player);
+    account.moves += went.moved;
+    account.slides += went.slid;
+    account.refusedMoves += went.refused;
+    account.crossed += went.crossed;
     account.tics += 1;
     /* Collected once a tic and not once a move, because a lift can carry an item to the player and
      * because a mouse and a key both move them: a pickup hung off either input would be two call
@@ -3645,6 +3856,9 @@ export async function run(env) {
       // The eye drops to the floor on death, which is the one thing a player SEES happen
       // to them. Without it a corpse keeps a standing view and death is invisible.
       z: player.z + (player.health > 0 ? VIEW_HEIGHT : DEAD_VIEW_HEIGHT),
+      // The gun is drawn from the player, so the view carries it rather than the renderer
+      // holding a reference: a renderer that kept one could draw a stale weapon.
+      player,
     });
     account.segs += st.segs;
     account.subsDrawn += st.subsectors;

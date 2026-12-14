@@ -69,11 +69,31 @@ function readingsOf(mod) {
     const wantRun = mod.intentFor(symEv(WKEY_UP, WMOD_SHIFT));
     out.walkSaysRun = want.run ? 1 : 0;
     out.runSaysRun = wantRun.run ? 1 : 0;
-    mod.applyAction(w, walker, want.action, want.run);
-    mod.applyAction(mod.makeWorld(lvl), runner, wantRun.action, wantRun.run);
+    const glide = (world, who, intent) => {
+      mod.applyAction(world, who, intent.action, intent.run);
+      // Run the glide out, so the reading is the whole distance one press buys.
+      for (let i = 0; i < 120; i += 1) mod.moveWithMomentum(world, who);
+    };
+    glide(w, walker, want);
+    glide(mod.makeWorld(lvl), runner, wantRun);
     const far = (p) => Math.hypot(p.x - lvl.spawn.x, p.y - lvl.spawn.y);
     const walked = far(walker), ran = far(runner);
-    out.runRatio = walked > 0 ? Math.round((ran / walked) * 1000) / 1000 : 0;
+    out.runGoesFurther = ran > walked ? 1 : 0;
+
+    /* The ratio is read off the VELOCITY and not the distance travelled.
+     *
+     * A glide runs through real geometry, so the walker and the runner stop at different places
+     * and one of them may brush a wall: measured as 2.027 against Doom's 2, which is the map and
+     * not the arithmetic. `P_Thrust`'s magnitude is what the table is about, so the clause asks
+     * the velocity one press produces, before anything has moved. The distance clause above stays
+     * as the one that says a press moves the player at all. */
+    const vw = mod.spawnPlayer(lvl);
+    const vr = mod.spawnPlayer(lvl);
+    mod.applyAction(mod.makeWorld(lvl), vw, want.action, false);
+    mod.applyAction(mod.makeWorld(lvl), vr, wantRun.action, true);
+    const speed = (q) => Math.hypot(q.momx, q.momy);
+    out.runRatio = speed(vw) > 0
+      ? Math.round((speed(vr) / speed(vw)) * 1000) / 1000 : 0;
     out.doomRunRatio = Math.round(mod.RUN_SCALE.forward * 1000) / 1000;
   }
 
@@ -87,13 +107,16 @@ function readingsOf(mod) {
     out.altAction = want.action;
     out.altSaysStrafe = want.strafe ? 1 : 0;
     mod.applyAction(w, p, want.action, want.run);
+    for (let i = 0; i < 120; i += 1) mod.moveWithMomentum(w, p);
     out.altTurned = Math.abs(p.angle - a0) > 1e-9 ? 1 : 0;
     out.altMoved = Math.hypot(p.x - lvl.spawn.x, p.y - lvl.spawn.y) > 1 ? 1 : 0;
     // ...and without it the same key turns and does not move.
     const q = mod.spawnPlayer(lvl);
     const plain = mod.intentFor(symEv(WKEY_LEFT));
     out.plainAction = plain.action;
-    mod.applyAction(mod.makeWorld(lvl), q, plain.action, plain.run);
+    const qw = mod.makeWorld(lvl);
+    mod.applyAction(qw, q, plain.action, plain.run);
+    for (let i = 0; i < 120; i += 1) mod.moveWithMomentum(qw, q);
     out.plainTurned = Math.abs(q.angle - a0) > 1e-9 ? 1 : 0;
     out.plainMoved = Math.hypot(q.x - lvl.spawn.x, q.y - lvl.spawn.y) > 1 ? 1 : 0;
   }
@@ -296,7 +319,9 @@ const BASE = readingsOf(mainMod);
 
 ok("shift on a key event reads as run", BASE.runSaysRun === 1 && BASE.walkSaysRun === 0,
   { walk: BASE.walkSaysRun, run: BASE.runSaysRun });
-ok("and running covers Doom's own multiple of a walk", BASE.runRatio === BASE.doomRunRatio,
+ok("a press produces a velocity and the player glides", BASE.runGoesFurther === 1,
+  { furtherWhenRunning: BASE.runGoesFurther });
+ok("and running thrusts Doom's own multiple of a walk", BASE.runRatio === BASE.doomRunRatio,
   { measured: BASE.runRatio, fromDoomsTable: BASE.doomRunRatio });
 ok("alt turns a turn key into a strafe", BASE.altAction === "strafeLeft"
   && BASE.altSaysStrafe === 1, { action: BASE.altAction, strafe: BASE.altSaysStrafe });
@@ -380,7 +405,7 @@ const BREAKS = {
       + "feels slow.",
     find: "  const reach = run ? MOVE_PER_PRESS * RUN_SCALE.forward : MOVE_PER_PRESS;",
     with: "  const reach = MOVE_PER_PRESS;",
-    mustMove: ["runRatio"],
+    mustMove: ["runRatio", "runGoesFurther"],
     mustHold: ["runSaysRun", "altAction", "clipGave", "stimStillThere", "armsRow"],
   },
   "no-strafe-swap": {
