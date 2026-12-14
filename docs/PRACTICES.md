@@ -223,7 +223,11 @@ their full-suite failure, so the usual contention test said the wrong thing each
   race in `www/pagekernel.mjs`'s `resultOf` — the kernel's `results` posts are cumulative, so a
   query for the pid that died second consumed the first one's batch and gave up.
 - `m23` failed on `aRealClickOnASegmentNavigated` at 10.10 s and passed alone at 10.39 s; four full
-  suites, one red. Unexplained, recorded in `MILESTONES.md` §M25.
+  suites, one red. Unexplained, and this bullet is the record — the pointer that stood here cited
+  `MILESTONES.md` §M25, whose 131 lines never carried it. Seen again 2026-12-14 in the first of two
+  full suites on `worktree-teaching-tier0`, the second 38 of 38, which makes it five suites and two
+  reds and moves it off the tree it was found on: a branch touching none of `src/bin/files.mjs`,
+  the crumb geometry or the page reproduces it, so the tree is not the variable.
 - `m16` failed on `bad: select` in a full suite over a **pristine `git archive` of HEAD** and passed
   under `--only m16` on that same copy. So HEAD itself is not 31/31 on every run of this machine.
 - `syscall` (m0) failed on `no error or lost-reply path` in the INVERT phase of a full
