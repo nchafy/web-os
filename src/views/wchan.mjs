@@ -691,6 +691,228 @@ export const WCHAN_METRICS = Object.freeze({
 });
 
 /**
+ * THE READING: everything this window learns about the system, and nothing about how it is drawn.
+ * It issues syscalls through the `env` it is HANDED and closes over none, which is the whole of a
+ * view's relationship to capability -- it receives one per call exactly as a program does, and
+ * holds nothing between calls.
+ *
+ * Returns 0, or a negative errno from the first file it could not read. `ctx` is read for `env`,
+ * `std`, `account`, `assumeEnter`, `noPeers` and `lastSeen`, and the five readings are written
+ * back onto it so one call advances a caller's whole world.
+ *
+ * WHAT IS DELIBERATELY NOT HERE: the cursor and the scroll. The sampler used to pick an opening
+ * cursor and re-clamp the scroll in its last eleven lines, which made the reading depend on
+ * `visible`, `setScroll` and `clamp` -- three functions a window owns and a reading has no
+ * business holding. Those eleven lines stayed with the caller, so a second window over the same
+ * readings keeps its own cursor instead of fighting this one for it.
+ */
+export function readSample(ctx, now) {
+  const { env, std, account, assumeEnter, noPeers, lastSeen } = ctx;
+  let { rows, ends, edges, peersComplete, lastSampleAt } = ctx;
+  /* One write-back for three exits, so an early errno cannot leave the caller holding half a
+   * sample it has no way to detect. */
+  const done = (code) => {
+    Object.assign(ctx, { rows, ends, edges, peersComplete, lastSampleAt });
+    return code;
+  };
+  let spent = 0;
+  account.intervalMs = account.samples ? now - lastSampleAt : 0;
+  lastSampleAt = now;
+
+  const traceText = std.readFileText(env, TRACE_PATH);
+  spent += 3;
+  if (typeof traceText === "number") return done(traceText);
+  const trace = parseTrace(traceText);
+  const absorbed = lastSeen.absorb(trace.rows);
+  account.records = trace.rows.length;
+  account.mine = trace.rows.filter((r) => r.pid === env.pid).length;
+  account.minePct = trace.rows.length ? (account.mine / trace.rows.length) * 100 : 0;
+  account.dropped = Number(trace.head.dropped || 0);
+  account.undersized = Number(trace.head.undersized || 0);
+  account.missed = absorbed.missed;
+  /** The newest stamp in the trace, in the kernel's agent. Every duration below is measured
+   *  against it, and never against this process's own clock.
+   *
+   *  A maximum and not the last row by seq, because `t` is not monotonic in seq order: `reply`
+   *  stamps an exit with its call's ENTRY time (`src/kernel/kernel.mjs`), so an exit written now
+   *  can carry a stamp older than an enter written before it, and exits are half the records.
+   *  Taking `rows[rows.length - 1].t` let a long call's exit date the window, and a process that
+   *  entered later and is still parked then drew a NEGATIVE `WAITED/ms`. `src/bin/syscount.mjs`
+   *  already took the maximum for the same question, so the two siblings disagreed. */
+  let newestT = NaN;
+  for (const r of trace.rows) if (!(r.t <= newestT)) newestT = r.t;
+
+  const names = std.listDir(env, "/proc");
+  spent += 3;
+  if (typeof names === "number") return done(names);
+
+  /* The descriptor scan's budget for this sample, from the previous sample's measured cost. The
+   * first sample has none and scans unbounded, which is stated rather than seeded with a figure
+   * invented here. */
+  const budget = account.msPerFdRead > 0
+    ? Math.max(1, Math.floor((REFRESH_MS * SCAN_SHARE) / account.msPerFdRead))
+    : Infinity;
+  account.fdBudget = Number.isFinite(budget) ? budget : 0;
+
+  const flat = [];
+  const nextEnds = new Map();
+  let fdLines = 0;
+  let fdSkipped = 0;
+  let scanMs = 0;
+  let parked = 0;
+  let accounted = 0;
+  let unaccounted = 0;
+  let skew = 0;
+  let zombies = 0;
+  let badDepth = 0;
+
+  for (const entry of names) {
+    if (!/^\d+$/.test(entry.name)) continue;
+    const pid = Number(entry.name);
+    const statusText = std.readFileText(env, `/proc/${pid}/status`);
+    spent += 3;
+    /* A PID that exits between the listing and the read is skipped and not reported as a zero
+     * row: it is gone, not idle. `src/bin/top.mjs`' rule and `src/bin/ps.mjs`' before it. */
+    if (typeof statusText === "number") continue;
+    const status = parseKeyed(statusText);
+    const cmdline = std.readFileText(env, `/proc/${pid}/cmdline`);
+    spent += 3;
+    // nul-separated, as `/proc/<pid>/cmdline` says it is; the first entry is the program.
+    const prog = typeof cmdline === "string"
+      ? ((cmdline.split("\u0000").filter((s) => s.length)[0] || "?").replace(/^.*\//, ""))
+      : "?";
+
+    const record = lastSeen.get(pid);
+    const acct = accountFor(status, record, newestT, { assume: assumeEnter });
+    if (record && record.kind === "enter" && record.nr !== Number(status.syscall)) skew += 1;
+    if (acct.kind === "parked") parked += 1;
+
+    /* The depth of the syscall channel, which is the futex half of this window as a figure.
+     * `calls - replies` is 1 while a process is parked in `Atomics.wait` on its own seq word and
+     * 0 between calls; nothing else is reachable, and a second reply for one call is exactly the
+     * defect constraint 98 records. So a depth that disagrees with `syscall:` is drawn warm. */
+    const depth = Number(status.calls || 0) - Number(status.replies || 0);
+    const wantDepth = acct.kind === "parked" ? 1 : 0;
+    if (depth !== wantDepth) badDepth += 1;
+    if ((status.state || "") === "zombie") zombies += 1;
+
+    /* The descriptor the parked call named, read only when the wait channel says there is one.
+     * A row for every fd would be the peer scan, which is budgeted below. */
+    let fdRow = null;
+    if (acct.object && acct.object.means === "fd") {
+      const t0 = performance.now();
+      const text = std.readFileText(env, `/proc/${pid}/fd/${acct.object.a0}`);
+      scanMs += performance.now() - t0;
+      spent += 3;
+      fdLines += 1;
+      if (typeof text !== "number") fdRow = parseKeyed(text);
+    }
+
+    /* The resource this process is parked on, and separately whether it is a pairing. Both are
+     * derived from the kind's own row and the published id, so a kind that names no field
+     * produces no key and a reader is told nothing rather than something false.
+     *
+     * `pairKey` is empty for a window and `resourceKey` is NOT, which is the distinction
+     * `FD_KINDS`' `pairs` carries: the window is named in `ON` and is not drawn as a blocking
+     * relationship, because the other holder of a window is not what a parked reader is waiting
+     * for. */
+    let resourceKey = "";
+    let pairKey = "";
+    if (fdRow) {
+      const kindRow = FD_KINDS[Number(fdRow.kind)];
+      const field = kindRow ? kindRow.field : "";
+      if (field && fdRow[field] !== undefined) {
+        resourceKey = `${field} ${fdRow[field]}`;
+        if (kindRow.pairs) pairKey = resourceKey;
+      }
+    }
+    /* Accounted means the object is known, NOT that it is joinable. A park on a regular file has
+     * a known object and no peer — `FD_KINDS` declares no join for `F_FILE`, correctly — so
+     * counting it as unaccounted would make an honest reading look like a missing one.
+     * `resources` is the separate figure for how many joins were found. */
+    if (acct.object) accounted += 1;
+    else if (acct.kind === "parked") unaccounted += 1;
+
+    flat.push({
+      pid,
+      ppid: Number(status.ppid || 0),
+      pgid: Number(status.pgid || 0),
+      sid: Number(status.sid || 0),
+      state: status.state || "?",
+      prog,
+      status,
+      acct,
+      depth,
+      badDepth: depth !== wantDepth,
+      fdRow,
+      resourceKey,
+      pairKey,
+      mine: pid === env.pid,
+    });
+  }
+
+  /* The peer scan: every descriptor of every process, which is the only way to find the other end
+   * of a resource a parked process named. Budgeted, and what it could not read is reported — a
+   * pipe whose peers were not all read must not be drawn as a pipe with one end. */
+  peersComplete = !noPeers;
+  if (!noPeers) {
+    for (const row of flat) {
+      const fds = std.listDir(env, `/proc/${row.pid}/fd`);
+      spent += 3;
+      if (!Array.isArray(fds)) continue;
+      for (const e of fds) {
+        if (!/^\d+$/.test(e.name)) continue;
+        if (fdLines >= budget) { fdSkipped += 1; peersComplete = false; continue; }
+        const fd = Number(e.name);
+        const t0 = performance.now();
+        const text = std.readFileText(env, `/proc/${row.pid}/fd/${fd}`);
+        scanMs += performance.now() - t0;
+        spent += 3;
+        fdLines += 1;
+        if (typeof text === "number") continue;
+        const line = parseKeyed(text);
+        const kind = Number(line.kind);
+        const kindRow = FD_KINDS[kind];
+        // Only a pairing kind is collected. A window's holders are not two ends of a blocking
+        // relationship, so gathering them here would give `rendezvous` a resource to draw.
+        const field = kindRow && kindRow.pairs ? kindRow.field : "";
+        if (!field || line[field] === undefined) continue;
+        const key = `${field} ${line[field]}`;
+        if (!nextEnds.has(key)) nextEnds.set(key, []);
+        nextEnds.get(key).push({ pid: row.pid, fd, kind });
+      }
+    }
+  }
+  /* The cost per descriptor read, measured, which is what next sample's budget is derived from.
+   * A sample that read none leaves the previous measurement in place rather than resetting it to
+   * zero, which would make the next budget infinite. */
+  if (fdLines > 0) account.msPerFdRead = scanMs / fdLines;
+
+  rows = treeOrder(flat);
+  ends = nextEnds;
+  edges = rendezvous(rows, ends, { complete: peersComplete });
+  lastSeen.forget(new Set(flat.map((r) => r.pid)));
+
+  account.samples += 1;
+  account.sampleCalls = spent;
+  account.fdLines = fdLines;
+  account.fdSkipped = fdSkipped;
+  account.procs = rows.length;
+  account.parked = parked;
+  account.accounted = accounted;
+  account.unaccounted = unaccounted;
+  account.skew = skew;
+  account.zombies = zombies;
+  account.badDepth = badDepth;
+  account.held = lastSeen.stats.held;
+  account.edges = edges.length;
+  account.joined = edges.filter((e) => e.joined).length;
+  account.incomplete = edges.filter((e) => e.incomplete).length;
+  account.resources = ends.size;
+  return done(0);
+}
+
+/**
  * THE DRAWING, AS A TOTAL FUNCTION OF A STATE RECORD. It returns a display list and performs no
  * syscall, so `src/bin/wchan.mjs` and the unified window both draw the same picture from the same
  * expression and neither owns it. The caller draws: `render` must not know which window it is for.
