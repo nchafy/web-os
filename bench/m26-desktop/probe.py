@@ -114,7 +114,7 @@ VIEW_H = 980
 #: crosses a mount point does not resolve in this ABI (constraint 329) — `ls ~/Desktop/Programs`
 #: answered ENOENT while `ls /usr/bin` listed, and the desktop drew it as a generic page. **THIS
 #: PROBE IS WHAT FOUND THAT**, by sampling the picture a reader sees.
-ICON_NAMES = ("Computer", "Home", "Programs", "Recycle Bin")
+ICON_NAMES = ("Computer", "Home", "Inspector", "Programs", "Recycle Bin")
 
 #: THE ICON THE DRAG CLAUSE DRAGS, and it is a SYMLINK on purpose: a symlink's format is unknown, so
 #: `startDrag` has no bytes to offer and must REFUSE — which is the gesture that used to end the

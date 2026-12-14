@@ -115,7 +115,7 @@ const SKEL_LINKS = Object.freeze([
  */
 const OPENS_OWN_WINDOW = new Set([
   "term", "winopen", "files", "imgview", "paint", "editor", "top", "xray",
-  "doom", "syscount", "debugfs", "wchan", NAME,
+  "doom", "syscount", "debugfs", "wchan", "inspect", NAME,
 ]);
 
 /** Programs the menu does not list. ONE ENTRY AND A REASON: a second `desktop` is refused by the

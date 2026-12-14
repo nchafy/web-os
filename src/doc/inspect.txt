@@ -1,0 +1,108 @@
+inspect -- the four observability windows as one window.
+
+A tab strip over syscount, debugfs, wchan and xray. It reads nothing itself and
+draws nothing itself: each tab's bytes are read by that view's own reader and
+drawn by that view's own renderer, so a subject has exactly one definition and
+this program owns only the window, the loop and the cursor.
+
+The four commands stay runnable. This is a second front door, not a
+replacement: `wchan` at a prompt and the blocking tab here are the same reading
+through the same code, and if they ever disagreed one of them would be a second
+answer to a question that has one.
+
+
+THE TABS
+
+  syscalls    which calls the system is making, how often, and what they cost
+              -- the same window `syscount` opens
+  filesystem  the filesystem's own structure from inside it: inodes, the names
+              that reach them, the blobs their bytes live in, the mounts as
+              boundaries -- `debugfs`
+  blocking    who is parked, in which call, and on whom, with both ends of a
+              blocking relationship joined -- `wchan`
+  trace       a frozen view of a growing trace history, stepped one record at a
+              time -- `xray`
+
+Each tab keeps its own scroll position. Switching away and back is the same
+window, so a reader expects to find their place, and that is what it does.
+
+
+WHY ONE WINDOW AND NOT FOUR PROCESSES
+
+A window file descriptor IS inherited across spawn, and the kernel's `winOf`
+applies no owner test -- it checks only that the descriptor is in the caller's
+table and is a window. So a child process really could draw into this window,
+and the obvious design is one child per tab.
+
+What rules it out is the event queue. Parent and child would both read one
+queue and race for the tab keys, and there is no route from a window event to a
+child except a pipe, which means rewriting every program's event loop. Moving
+the drawings and the readings into shared modules was more work once and is a
+far simpler contract afterwards.
+
+
+WHAT THE STRIP COSTS
+
+A display-list batch may carry 2043 operations, and a batch one operation over
+that limit draws nothing at all rather than clipping. Every one of the four
+views sizes its table to spend the whole budget, so a tab strip appended to a
+full table would be a blank window.
+
+The strip therefore declares its cost -- 14 operations -- and each view is
+asked for a row cap that leaves exactly that much free. The reserve is real
+arithmetic and not a comment: `rowsCapWith(14)` returns a smaller cap than
+`rowsCapWith(0)` for every one of the four, which is what a clause asserts.
+
+If it ever fails anyway, `overBudget` in this program's exit record counts it.
+A window that silently lost its text would report nothing anywhere, which is
+the defect this figure exists to refuse.
+
+
+WHAT IT DOES NOT DO YET
+
+Each standalone command has keys this window does not forward: syscount cycles
+its sort order, debugfs switches between its five views, xray steps a record at
+a time and drills into a process. Those are the per-tab verbs, and they are not
+wired here.
+
+This is stated rather than hidden because a live-looking control that silently
+does nothing is the defect. Nothing in this window pretends to offer them: the
+strip carries four labels and no other affordance, and a reader who wants a
+verb runs the command, which is why the commands were kept.
+
+
+KEYS
+
+  Tab          the next tab
+  Shift+Tab    the previous tab
+  1 2 3 4      that tab directly
+  Up Down      scroll the active tab's list by one row
+  PgUp PgDn    by one screen
+  Home End     its ends
+  r            re-read the active tab now
+  q            close the window
+
+A press on the strip selects the tab under it. The hit test is the declared
+inverse of the drawing -- the same `tabBoxes` produces both -- so the button a
+reader sees and the button a press finds cannot come apart.
+
+
+OPTIONS
+
+  -t ID        open on a named tab: syscount, debugfs, wchan or xray.
+               An unknown name is refused, naming the four, rather than
+               falling back to a default a reader did not ask for
+  -c MS        how long an idle window stays open before it closes itself
+
+
+SEE ALSO
+
+  /usr/doc/syscount.txt   the syscalls tab, as a command
+  /usr/doc/debugfs.txt    the filesystem tab
+  /usr/doc/wchan.txt      the blocking tab
+  /usr/doc/xray.txt       the trace tab
+  /usr/doc/top.txt        what this family refuses to show, and why
+
+This window holds no privilege any of those four lacks. It opens one window and
+reads the same files `cat` reads, which is the only reason four subjects can
+share a frame without one of them becoming a special case.

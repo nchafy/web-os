@@ -79,6 +79,10 @@ export const USR_ENTRIES = Object.freeze([
    * claims these views PROVE the boundary, and a page cannot, because a page is not a process and
    * can be handed anything the host chooses. See `src/bin/xray.mjs`' header. */
   Object.freeze({ name: "bin/xray", path: "src/bin/xray.mjs" }),
+  /* The four observability windows as one window, with a tab strip. It reads nothing and draws
+   * nothing of its own -- every tab is that view's own reader and that view's own renderer, so the
+   * standalone command and the tab are one definition. See `src/bin/inspect.mjs`' header. */
+  Object.freeze({ name: "bin/inspect", path: "src/bin/inspect.mjs" }),
   /* The kernel as the subject: the syscall mix, the trace ring's own health, and which processes
    * are sitting inside a call. A userland client of the same two files `bin/xray` reads, with no
    * privilege either — and `bin/top` is deliberately not what it duplicates: that one prices what
@@ -136,6 +140,7 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "doc/files.txt", path: "src/doc/files.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/top.txt", path: "src/doc/top.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/xray.txt", path: "src/doc/xray.txt", mode: DATA_MODE }),
+  Object.freeze({ name: "doc/inspect.txt", path: "src/doc/inspect.txt", mode: DATA_MODE }),
   Object.freeze({ name: "doc/syscount.txt", path: "src/doc/syscount.txt", mode: DATA_MODE }),
   /* `lessons/`: THE TEACHING CORPUS. A TOP-LEVEL DIRECTORY, WHICH IS THIS BLOCK'S OWN RULE, AND THE
    * FIRST DRAFT PUT IT UNDER `doc/` AND BROKE A CHECK — measured. `scripts/check.py`'s doc clause
@@ -311,6 +316,11 @@ export const ETC_ENTRIES = Object.freeze([
   Object.freeze({
     name: "skel/Desktop/recycle-bin.desktop",
     path: "src/skel/Desktop/recycle-bin.desktop",
+    mode: DATA_MODE,
+  }),
+  Object.freeze({
+    name: "skel/Desktop/inspect.desktop",
+    path: "src/skel/Desktop/inspect.desktop",
     mode: DATA_MODE,
   }),
 ]);

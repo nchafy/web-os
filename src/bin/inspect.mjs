@@ -1,0 +1,652 @@
+// `inspect`: the four observability windows as one window, with a tab strip.
+//
+// The owner's ask: "i feel like these views should all be unified into one single app. that is,
+// debugfs, arena, wchan, and xray." With `arena` removed and `syscount` added, the tabs are
+// syscount, debugfs, wchan and xray -- and the four commands stay runnable, because the owner
+// chose "keep them as commands, add the unified window". This is a second front door and not a
+// replacement.
+//
+// It holds no picture and no reading of its own. Every tab's bytes are read by that view's own
+// reader and drawn by that view's own `render`, so a subject has one definition and this program
+// owns only the window, the loop and the cursor. The design is `docs/designs/unified-inspector.md`.
+//
+// Why a tab strip and not four child processes: a window fd is inherited across `spawn` and
+// `winOf` applies no owner test, so a child really could draw into this window -- but parent and
+// child would then both read one event queue and race for the tab keys, with no route from a
+// window event to a child except a pipe. The extraction is the simpler runtime contract.
+//
+// USAGE
+//
+//   inspect              open on the syscount tab
+//   inspect -t <id>      open on a named tab: syscount, debugfs, wchan or xray
+//   inspect -c MS        MS is how long an idle window stays open
+//
+// KEYS
+//
+//   Tab / Shift+Tab      the next or previous tab
+//   1 2 3 4              that tab directly
+//   Up Down PgUp PgDn    scroll the active tab's list
+//   Home End             its ends
+//   r                    re-read the active tab now
+//   q                    close
+//
+// The contract this program is written against is in src/bin/true.mjs.
+
+import {
+  POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EHOSTGONE,
+  WEV_KEY, WEV_CLOSE, WEV_DESTROYED, WEV_RESIZE, WEV_FOCUS, WEV_POINTER, WEV_CLIENT, WEV_WHEEL,
+  WPTR_DOWN, WPTR_LEAVE, WWHEEL_PAGE, WWHEEL_COALESCED,
+  WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END, WKEY_PAGE_UP, WKEY_PAGE_DOWN,
+  keyBytesOf, keysymOf, wheelAt,
+  DL_FILL_RECT, DL_CLIP, DLC_RESET,
+  DLT_BOLD, DLT_MONO, encodeTextRun, textOpCount,
+  DL_MAX_OPS,
+} from "/src/abi.mjs";
+
+import * as SYSCOUNT from "/src/views/syscount.mjs";
+import * as DEBUGFS from "/src/views/debugfs.mjs";
+import * as WCHAN from "/src/views/wchan.mjs";
+import * as XRAY from "/src/views/xray.mjs";
+
+const NAME = "inspect";
+const CEILING_MS = 120000;
+const POLL_MS = 120;
+const REFRESH_MS = 1000;
+
+/* The strip's colours come from the views' own published palette rather than from five new
+ * literals -- `VIEW_INK` in `src/views/xray.mjs`, which all four views declare identically. */
+const STRIP_BG = XRAY.VIEW_INK.BAND_PAPER;
+const TAB_ON = XRAY.VIEW_INK.CURSOR_FILL;
+const TAB_OFF = XRAY.VIEW_INK.RULE;
+const INK_ON = XRAY.VIEW_INK.INK;
+const INK_OFF = XRAY.VIEW_INK.INK_DIM;
+
+/** The strip's own geometry, in CSS px. */
+const STRIP_H = 26;
+const TAB_PAD = 10;
+const TAB_GAP = 2;
+const LABEL_MAX = 10;
+
+/**
+ * What the strip costs a batch, derived from what it draws rather than counted by hand.
+ *
+ * It matters because a view's row cap spends the whole of `DL_MAX_OPS` by construction, and a
+ * batch one op over the limit draws nothing at all rather than clipping (constraint 293). The
+ * reserve is passed to each view's `rowsCapWith`, so the table gives these ops up instead.
+ */
+const STRIP_OPS = 2 + 4 * (1 + textOpCount(LABEL_MAX));
+
+/**
+ * The tabs, as data. Adding one is a row here plus a view module, never a branch below.
+ *
+ * `seed` is the account fields that view ACCUMULATES rather than assigns -- derived by scanning
+ * each view for `account.x +=`, because a reader that increments an absent field publishes NaN and
+ * a window draws "NaN" at its reader where a figure belongs. `stepCalls` and `lastSampleMs` are
+ * read by a render and written by no reader, so they are seeded for the same reason.
+ */
+const TABS = Object.freeze([
+  Object.freeze({
+    id: "syscount",
+    label: "syscalls",
+    view: SYSCOUNT,
+    metrics: SYSCOUNT.SYSCOUNT_METRICS,
+    seed: Object.freeze({
+      procReadFailures: 0, samples: 0, totalCalls: 0, lastSampleMs: 0,
+    }),
+  }),
+  Object.freeze({
+    id: "debugfs",
+    label: "filesystem",
+    view: DEBUGFS,
+    metrics: DEBUGFS.DEBUGFS_METRICS,
+    seed: Object.freeze({ reads: 0 }),
+  }),
+  Object.freeze({
+    id: "wchan",
+    label: "blocking",
+    view: WCHAN,
+    metrics: WCHAN.WCHAN_METRICS,
+    seed: Object.freeze({ samples: 0 }),
+  }),
+  Object.freeze({
+    id: "xray",
+    label: "trace",
+    view: XRAY,
+    metrics: XRAY.XRAY_METRICS,
+    seed: Object.freeze({
+      captureCalls: 0, cursorTrimmed: 0, missed: 0, snapshots: 0, trimmed: 0, stepCalls: 0,
+    }),
+  }),
+]);
+
+/** Where each tab button sits, in CSS px, given the strip's width. One definition, two readers:
+ *  the drawing and the hit test, which is `tabAt`'s declared inverse. */
+export function tabBoxes(wCss) {
+  const each = Math.max(40, Math.floor((wCss - TAB_GAP * (TABS.length - 1)) / TABS.length));
+  return TABS.map((t, i) => ({
+    id: t.id, label: t.label, x: i * (each + TAB_GAP), w: each,
+  }));
+}
+
+/** Which tab a press at `xCss` is aimed at, or -1. The declared inverse of `tabBoxes`. */
+export function tabAt(xCss, wCss) {
+  const boxes = tabBoxes(wCss);
+  for (let i = 0; i < boxes.length; i += 1) {
+    if (xCss >= boxes[i].x && xCss < boxes[i].x + boxes[i].w) return i;
+  }
+  return -1;
+}
+
+export const INSPECT_METRICS = Object.freeze({
+  STRIP_H, STRIP_OPS, TAB_PAD, TAB_GAP, LABEL_MAX, REFRESH_MS, POLL_MS, CEILING_MS,
+  TAB_IDS: Object.freeze(TABS.map((t) => t.id)),
+  tabBoxes,
+  tabAt,
+  /** The strip's top edge for a client box of `hCss`, which is what a press is tested against. */
+  stripTopFor: (hCss) => hCss - STRIP_H,
+});
+
+export function run(env) {
+  const std = env.std;
+  let openAt = 0;
+  const rest = [];
+  let endOfOptions = false;
+  const argv = (env.argv || []).slice(1).map(String);
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (!endOfOptions && arg === "--") { endOfOptions = true; rest.push(arg); continue; }
+    rest.push(arg);
+  }
+  const { flags, bad } = std.getopt(rest, "c:t:");
+  if (bad) {
+    return { exit: std.complain(env, NAME, null, `unknown option ${bad}`, std.EXIT_USAGE) };
+  }
+  let ceiling = CEILING_MS;
+  if (flags.c !== undefined) {
+    const ms = std.wholeNumber(flags.c);
+    if (ms === null || ms === 0) {
+      return { exit: std.complain(env, NAME, null, `bad ceiling: ${flags.c}`, std.EXIT_USAGE) };
+    }
+    ceiling = ms;
+  }
+  if (flags.t !== undefined) {
+    openAt = TABS.findIndex((t) => t.id === flags.t);
+    if (openAt < 0) {
+      const names = TABS.map((t) => t.id).join(", ");
+      return {
+        exit: std.complain(env, NAME, null, `no such tab: ${flags.t} (have ${names})`,
+          std.EXIT_USAGE),
+      };
+    }
+  }
+
+  const account = {
+    program: NAME, win: 0, fd: 0, why: "",
+    /* Which tab is drawn and how often a reader moved, so a driver outside the process can assert
+       the strip did something rather than photograph it. */
+    tab: TABS[openAt].id, tabIndex: openAt, switches: 0, reads: 0, refusedReads: 0,
+    /* What the strip costs and what it left the table, which is the reserve actually taken. */
+    stripOps: STRIP_OPS, rowsCapReserved: 0, lastOps: 0, overBudget: 0,
+    clientW: 0, clientH: 0, dpr: 1, resurfaces: 0, refusedSurface: 0,
+    wheels: 0, scrollCss: 0,
+  };
+
+  const made = env.win.create({
+    title: "Inspector", w: 900, h: 600, x: std.WIN_ORIGIN_X, y: std.WIN_ORIGIN_Y,
+  });
+  if (typeof made === "number") {
+    return { exit: 2, ...account, why: `win_create: ${std.errnoName(made)}`, errno: -made };
+  }
+  account.win = made.win;
+  account.fd = made.fd;
+  /* Asked for at scale 1 for `src/bin/top.mjs`' reason: `win_surface` takes device px and the only
+   * route to the ratio is a `WEV_CLIENT` this window has not had yet. */
+  const surf = env.win.surface(made.fd, 900, 600);
+  if (surf < 0) {
+    env.win.destroy(made.fd);
+    return { exit: 3, ...account, why: `win_surface: ${std.errnoName(surf)}`, errno: -surf };
+  }
+
+  let wCss = 900;
+  let hCss = 600;
+  let S = 1;
+  const px = (v) => Math.round(v * S);
+  /** The height the active view may draw into: the client box less the strip. */
+  const viewHOf = () => Math.max(40, hCss - STRIP_H);
+
+  /* ── per-tab state ─────────────────────────────────────────────────────────────────────────
+   * One object per tab, each holding exactly what that view's reader writes back and what its
+   * render reads. The cursor and the scroll are per tab on purpose: switching away and back is the
+   * same window, so a reader expects to find their place.
+   */
+  const tabs = TABS.map((t) => ({
+    spec: t,
+    account: { program: t.id, win: made.win, fd: made.fd, why: "", ...t.seed },
+    scroll: 0,
+    maxRows: 1,
+    read: 0,
+    lastErrno: 0,
+  }));
+
+  /* syscount's own state. */
+  const sc = tabs[0];
+  sc.counter = SYSCOUNT.makeCounter({ selfPid: env.pid, naiveLatency: false, pairByNr: false });
+  sc.fmt = { zeroUntimed: false };
+  sc.table = [];
+  sc.procRows = [];
+  sc.traceHead = Object.create(null);
+  sc.sortAt = 0;
+  sc.cursor = 0;
+  sc.mib = (b) => (b / (1024 * 1024)).toFixed(1);
+
+  /* debugfs' own state. */
+  const dbg = tabs[1];
+  dbg.facts = Object.create(null);
+  dbg.rowsByView = Object.create(null);
+  dbg.viewAt = 0;
+  dbg.cursorByView = Object.create(null);
+  dbg.root = "/";
+  dbg.walkMax = DEBUGFS.WALK_MAX;
+
+  /* wchan's own state. */
+  const wc = tabs[2];
+  wc.lastSeen = WCHAN.makeLastSeen();
+  wc.rows = [];
+  wc.ends = new Map();
+  wc.edges = [];
+  wc.peersComplete = false;
+  wc.cursorPid = 0;
+  wc.lastSampleAt = 0;
+
+  /* xray's own state. */
+  const xr = tabs[3];
+  xr.lessons = XRAY.readLessons(env);
+  xr.records = [];
+  xr.procs = new Map();
+  xr.step = 0;
+  xr.tookAt = new Map();
+  xr.seenSeq = -1;
+  xr.paneCursor = 0;
+  xr.anatomy = { path: "", lines: [], errno: 0 };
+  xr.lessonScroll = 0;
+  xr.first = true;
+
+  const active = () => tabs[account.tabIndex];
+
+  /** The row cap this window leaves each view, with the strip's ops already given up. */
+  const capFor = (tab) => {
+    const cap = tab.spec.view.rowsCapWith(STRIP_OPS);
+    account.rowsCapReserved = cap;
+    return cap;
+  };
+
+  const relayout = () => {
+    for (const tab of tabs) {
+      const want = tab.spec.metrics.maxRows(viewHOf());
+      tab.maxRows = Math.max(1, Math.min(want, capFor(tab)));
+    }
+  };
+  relayout();
+
+  /* ── the readings ──────────────────────────────────────────────────────────────────────────
+   * Each tab's reader is that view's own. This program composes none of them: a second
+   * composition would be a second answer to the question the view already answers.
+   */
+  const readSyscount = () => {
+    const ctx = {
+      env, std, account: sc.account, counter: sc.counter,
+      procRows: sc.procRows, traceHead: sc.traceHead,
+    };
+    const code = SYSCOUNT.sample(ctx);
+    sc.procRows = ctx.procRows;
+    sc.traceHead = ctx.traceHead;
+    if (code < 0) return code;
+    sc.table = sc.counter.rows({ excludeSelf: false });
+    sc.sortAt = SYSCOUNT.nextAvailableSort(sc.sortAt, sc.table);
+    sc.table.sort(SYSCOUNT.SORTS[sc.sortAt].cmp);
+    sc.account.rows = sc.table.length;
+    sc.account.sort = SYSCOUNT.SORTS[sc.sortAt].id;
+    sc.account.sortLabel = SYSCOUNT.SORTS[sc.sortAt].label;
+    sc.account.excludeSelf = 0;
+    return 0;
+  };
+
+  const readDebugfs = () => {
+    const ctx = {
+      env, std, account: dbg.account, root: dbg.root, noWalk: false,
+      walkMax: dbg.walkMax, assumeNames: false,
+      facts: dbg.facts, rowsByView: dbg.rowsByView,
+    };
+    DEBUGFS.reread(ctx);
+    dbg.facts = ctx.facts;
+    dbg.rowsByView = ctx.rowsByView;
+    return 0;
+  };
+
+  const readWchan = (now) => {
+    const ctx = {
+      env, std, account: wc.account, assumeEnter: false, noPeers: false, lastSeen: wc.lastSeen,
+      rows: wc.rows, ends: wc.ends, edges: wc.edges,
+      peersComplete: wc.peersComplete, lastSampleAt: wc.lastSampleAt,
+    };
+    const code = WCHAN.readSample(ctx, now);
+    wc.rows = ctx.rows;
+    wc.ends = ctx.ends;
+    wc.edges = ctx.edges;
+    wc.peersComplete = ctx.peersComplete;
+    wc.lastSampleAt = ctx.lastSampleAt;
+    if (code < 0) return code;
+    if (!wc.cursorPid && wc.rows.length) {
+      const first = wc.rows.find((r) => r.acct.kind === "parked" && !r.mine) || wc.rows[0];
+      if (first) wc.cursorPid = first.pid;
+    }
+    wc.account.cursorPid = wc.cursorPid;
+    return 0;
+  };
+
+  const readXray = () => {
+    const ctx = {
+      env, std, account: xr.account, mode: "steps", intoPid: 0, filterPid: 0,
+      windowCap: 0, naivePairing: false, selfPid: env.pid,
+      scrollRow: Math.round(xr.scroll / xr.spec.metrics.ROW_H),
+      records: xr.records, seenSeq: xr.seenSeq, step: xr.step, traceHead: xr.traceHead,
+      tookAt: xr.tookAt, procs: xr.procs, paneCursor: xr.paneCursor,
+    };
+    const { code, intent } = XRAY.capture(ctx, { first: xr.first });
+    xr.records = ctx.records;
+    xr.seenSeq = ctx.seenSeq;
+    xr.step = ctx.step;
+    xr.traceHead = ctx.traceHead;
+    xr.tookAt = ctx.tookAt;
+    xr.procs = ctx.procs;
+    xr.paneCursor = ctx.paneCursor;
+    if (code < 0) return code;
+    /* The intent is applied here, which is the whole point of its being a value: this window's
+     * viewport is its own and the view knows nothing about it. */
+    if (intent && intent.kind === "bottom") {
+      xr.scroll = maxScrollOf(xr);
+      xr.lessonScroll = 0;
+    } else if (intent && intent.kind === "top") {
+      xr.scroll = 0;
+    } else if (intent && intent.kind === "hold") {
+      xr.scroll = clampOf(xr, (intent.atAfter - intent.heldRow) * xr.spec.metrics.ROW_H);
+    } else {
+      xr.scroll = clampOf(xr, xr.scroll);
+    }
+    xr.first = false;
+    const anat = {
+      env, std, account: xr.account, record: xr.records[xr.step] || null,
+      lesson: lessonOf(), mode: "steps", intoPid: 0, anatomy: xr.anatomy,
+    };
+    xr.anatomy = XRAY.readAnatomy(anat);
+    return 0;
+  };
+
+  const lessonOf = () => {
+    const r = xr.records[xr.step];
+    return r ? xr.lessons.byNr.get(r.nr) || null : null;
+  };
+
+  const READERS = [readSyscount, readDebugfs, readWchan, readXray];
+
+  /** How many rows the active tab's list has, which is what its scroll is bounded by. */
+  const rowCountOf = (tab) => {
+    if (tab === sc) return sc.table.length;
+    if (tab === dbg) return (dbg.rowsByView[DEBUGFS.VIEWS[dbg.viewAt].id] || []).length;
+    if (tab === wc) return wc.rows.length;
+    return XRAY.visibleIn(xr.records, { mode: "steps", intoPid: 0, filterPid: 0 }).length;
+  };
+
+  const maxScrollOf = (tab) => tab.spec.view.maxScrollFor(rowCountOf(tab), tab.maxRows);
+  const clampOf = (tab, v) => Math.min(Math.max(0, v), maxScrollOf(tab));
+
+  const readActive = (now) => {
+    const tab = active();
+    const code = READERS[account.tabIndex](now);
+    account.reads += 1;
+    tab.read += 1;
+    tab.lastErrno = code < 0 ? -code : 0;
+    if (code < 0) account.refusedReads += 1;
+    tab.scroll = clampOf(tab, tab.scroll);
+    account.scrollCss = tab.scroll;
+    return code;
+  };
+
+  /* ── the drawing ───────────────────────────────────────────────────────────────────────────
+   * The view's own ops, then the strip over them. The strip is LAST so it paints over anything a
+   * view drew into that band, and it is in the SAME batch because two batches would leave
+   * `Surface.runs` holding only whichever was drawn last -- which is what every harness reads.
+   */
+  const stateFor = (tab) => {
+    const shared = {
+      account: tab.account, made, maxRows: tab.maxRows, px, scroll: tab.scroll,
+      viewH: viewHOf(), std,
+    };
+    if (tab === sc) {
+      return {
+        ...shared, counter: sc.counter, cursor: sc.cursor, excludeSelf: false, fmt: sc.fmt,
+        gridW: Math.max(wCss, SYSCOUNT.GRID_W), mib: sc.mib, noCensus: false,
+        procRows: sc.procRows, selfPid: env.pid, sortAt: sc.sortAt, table: sc.table,
+      };
+    }
+    if (tab === dbg) {
+      const view = DEBUGFS.VIEWS[dbg.viewAt];
+      return {
+        ...shared, cursorByView: dbg.cursorByView, facts: dbg.facts, root: dbg.root,
+        rows: () => dbg.rowsByView[view.id] || [], tableW: Math.max(wCss, DEBUGFS.TABLE_W),
+        view: () => view, viewAt: dbg.viewAt, walkMax: dbg.walkMax,
+      };
+    }
+    if (tab === wc) {
+      return {
+        ...shared, assumeEnter: false, cursorPid: wc.cursorPid,
+        cursorRow: () => wc.rows.find((r) => r.pid === wc.cursorPid) || null,
+        edges: wc.edges, noPeers: false, paused: false, rows: wc.rows,
+        tableW: Math.max(wCss, WCHAN.TABLE_W), visible: () => wc.rows,
+      };
+    }
+    return {
+      ...shared, anatomy: xr.anatomy, bandH: XRAY.PLAIN_BAND_H,
+      bandTop: () => XRAY.XRAY_METRICS.bottomTopFor(viewHOf(), XRAY.PLAIN_BAND_H),
+      filterPid: 0, intoPid: 0, learn: false, lessonAt: lessonOf,
+      lessonScroll: xr.lessonScroll, lessons: xr.lessons, mode: "steps", noCensus: false,
+      paneCursor: xr.paneCursor, paused: true, pinnedSubject: "",
+      procList: () => [...XRAY.stateAt(xr.records, xr.step).values()]
+        .sort((a, b) => a.pid - b.pid),
+      procs: xr.procs, progOf: (pid) => {
+        const row = xr.procs.get(pid);
+        return row ? row.prog : "?";
+      },
+      records: xr.records, selfPid: env.pid, step: xr.step,
+      tableW: Math.max(wCss, XRAY.TABLE_W), tookAt: xr.tookAt,
+      visible: () => XRAY.visibleIn(xr.records, { mode: "steps", intoPid: 0, filterPid: 0 }),
+    };
+  };
+
+  /** The strip, as display-list ops. It draws itself from `tabBoxes`, so the picture and the hit
+   *  test cannot come apart. The clip is reset first because the view it is drawn over may have
+   *  left one set, and a clip left set would make every op below draw nothing. */
+  const stripOps = () => {
+    const top = px(hCss - STRIP_H);
+    const ops = [
+      { op: DL_CLIP, flags: DLC_RESET, a0: 0, a1: 0, a2: 0, a3: 0 },
+      { op: DL_FILL_RECT, a0: 0, a1: top, a2: px(wCss), a3: px(STRIP_H), a4: STRIP_BG },
+    ];
+    for (const box of tabBoxes(wCss)) {
+      const on = box.id === account.tab;
+      ops.push({
+        op: DL_FILL_RECT,
+        a0: px(box.x), a1: top + px(2), a2: px(box.w), a3: px(STRIP_H - 4),
+        a4: on ? TAB_ON : TAB_OFF,
+      });
+      ops.push(...encodeTextRun(box.label.slice(0, LABEL_MAX), {
+        x: px(box.x + TAB_PAD), y: top + px(STRIP_H - 8), size: px(11),
+        rgba: on ? INK_ON : INK_OFF, flags: on ? DLT_BOLD : DLT_MONO,
+      }));
+    }
+    return ops;
+  };
+
+  const paint = () => {
+    const tab = active();
+    const ops = tab.spec.view.render(stateFor(tab)).concat(stripOps());
+    account.lastOps = ops.length;
+    /* Asserted and not assumed. `winDraw` splits a batch at `DL_MAX_OPS`, and a split resets the
+     * clip and empties `Surface.runs` -- so the strip would be the only text any harness could
+     * read, and the view's own clip would be dropped mid-picture. The reserve above exists to stop
+     * this; `overBudget` is what says it failed to, rather than a window quietly losing its text. */
+    if (ops.length > DL_MAX_OPS) account.overBudget += 1;
+    return env.win.draw(made.fd, ops);
+  };
+
+  const switchTo = (i) => {
+    if (i < 0 || i >= TABS.length || i === account.tabIndex) return false;
+    account.tabIndex = i;
+    account.tab = TABS[i].id;
+    account.switches += 1;
+    if (!active().read) readActive(performance.now());
+    return true;
+  };
+
+  /* ── the opening reading ───────────────────────────────────────────────────────────────────── */
+  const opening = readActive(performance.now());
+  if (opening < 0) {
+    env.win.destroy(made.fd);
+    return {
+      exit: 4, ...account, why: `first read: ${std.errnoName(opening)}`, errno: -opening,
+    };
+  }
+  paint();
+  std.say(env, `${NAME}: win ${made.win}, ${TABS.length} tab(s), on ${account.tab}\n`);
+  std.say(env, `tabs: ${TABS.map((t) => t.id).join(", ")} — Tab or 1-4 to switch\n`);
+
+  /* ── the loop ──────────────────────────────────────────────────────────────────────────────── */
+  let lastWake = performance.now();
+  let lastRead = performance.now();
+  let why = "";
+  for (;;) {
+    if (performance.now() - lastWake > ceiling) {
+      why = `idle for ${ceiling} ms`;
+      break;
+    }
+    if (performance.now() - lastRead >= REFRESH_MS) {
+      const r = readActive(performance.now());
+      lastRead = performance.now();
+      if (r < 0 && r !== -EINTR) { why = `read: ${std.errnoName(r)}`; break; }
+      paint();
+    }
+    const got = env.tty.poll([{ fd: made.fd, events: POLLIN }], POLL_MS);
+    if (typeof got === "number") {
+      if (got === -EINTR) continue;
+      if (got < 0) { why = `poll: ${std.errnoName(got)}`; break; }
+      continue;
+    }
+    const rev = got.fds[0].revents;
+    if (rev & (POLLHUP | POLLERR | POLLNVAL)) { why = "the window went away"; break; }
+    if (!(rev & POLLIN)) continue;
+    const evs = env.win.read(made.fd);
+    if (evs === -EHOSTGONE) { why = "the window was destroyed"; break; }
+    if (typeof evs === "number") {
+      if (evs < 0 && evs !== -EINTR) { why = `read(win): ${std.errnoName(evs)}`; break; }
+      continue;
+    }
+    const client = std.lastClientEvent(evs);
+    for (const ev of evs) {
+      lastWake = performance.now();
+      if (ev.type === WEV_KEY) {
+        const sym = keysymOf(ev);
+        const tab = active();
+        if (sym) {
+          const step = (d) => {
+            const next = clampOf(tab, tab.scroll + d);
+            if (next === tab.scroll) return;
+            tab.scroll = next;
+            account.scrollCss = next;
+            paint();
+          };
+          const rowH = tab.spec.metrics.ROW_H;
+          if (sym === WKEY_DOWN) step(rowH);
+          else if (sym === WKEY_UP) step(-rowH);
+          else if (sym === WKEY_PAGE_DOWN) step(tab.maxRows * rowH);
+          else if (sym === WKEY_PAGE_UP) step(-tab.maxRows * rowH);
+          else if (sym === WKEY_HOME) step(-maxScrollOf(tab) - rowH);
+          else if (sym === WKEY_END) step(maxScrollOf(tab) + rowH);
+          continue;
+        }
+        const text = new TextDecoder().decode(keyBytesOf(ev));
+        if (text === "q") { why = "the reader asked to quit"; break; }
+        if (text === "\t") {
+          /* Tab is BYTES and not a keysym (constraint 299 -- Enter, Tab and Backspace are spelled
+           * 10, 9 and 127 by `bytesForKey`), so the shift is read off the record's own mods. */
+          const back = (ev.mods & 1) !== 0;
+          if (switchTo((account.tabIndex + (back ? TABS.length - 1 : 1)) % TABS.length)) paint();
+          continue;
+        }
+        if (text >= "1" && text <= "9") {
+          if (switchTo(Number(text) - 1)) paint();
+          continue;
+        }
+        if (text === "r") {
+          const r = readActive(performance.now());
+          lastRead = performance.now();
+          if (r < 0 && r !== -EINTR) { why = `read: ${std.errnoName(r)}`; break; }
+          paint();
+        }
+      } else if (ev.type === WEV_WHEEL) {
+        const tab = active();
+        const w = wheelAt(ev);
+        const paged = (ev.mods & WWHEEL_PAGE) !== 0;
+        account.wheels += 1;
+        if (ev.mods & WWHEEL_COALESCED) account.wheels += 0;
+        const by = paged ? w.dy * tab.maxRows * tab.spec.metrics.ROW_H : w.dy / S;
+        if (!by) continue;
+        const next = clampOf(tab, tab.scroll + by);
+        if (next === tab.scroll) continue;
+        tab.scroll = next;
+        account.scrollCss = next;
+        paint();
+      } else if (ev.type === WEV_POINTER) {
+        if (ev.mods & WPTR_LEAVE) continue;
+        if (!(ev.mods & WPTR_DOWN)) continue;
+        const at = std.cssPointAt(ev, S);
+        if (at.y >= hCss - STRIP_H) {
+          const hit = tabAt(at.x, wCss);
+          if (hit >= 0 && switchTo(hit)) paint();
+        }
+      } else if (ev.type === WEV_CLIENT) {
+        if (ev !== client) continue;
+        const got2 = std.resurface(env, made.fd, ev);
+        if (!got2.ok) {
+          if (account.refusedSurface === 0) {
+            std.say(env, `${NAME}: win_surface ${std.errnoName(got2.errno)} at `
+              + `${got2.w}x${got2.h} device px — keeping the surface it has\n`);
+          }
+          account.refusedSurface += 1;
+          continue;
+        }
+        account.resurfaces += 1;
+        account.clientW = got2.w;
+        account.clientH = got2.h;
+        account.dpr = got2.dpr;
+        wCss = got2.wCss;
+        hCss = got2.hCss;
+        S = got2.dpr;
+        relayout();
+        for (const tab of tabs) tab.scroll = clampOf(tab, tab.scroll);
+        paint();
+      } else if (ev.type === WEV_CLOSE) {
+        why = "the window asked to close";
+      } else if (ev.type === WEV_DESTROYED) {
+        why = "the window was destroyed";
+      } else if (ev.type === WEV_RESIZE) {
+        continue;
+      } else if (ev.type === WEV_FOCUS) {
+        paint();
+      }
+    }
+    if (why) break;
+  }
+
+  env.win.destroy(made.fd);
+  return { exit: 0, ...account, why: why || "done" };
+}

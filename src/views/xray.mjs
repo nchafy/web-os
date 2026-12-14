@@ -170,6 +170,7 @@ const INK_DIM = 0x9aa5b4ff;
 const HEAD_INK = 0xbcc8d6ff;
 const RULE = 0x29313cff;
 const CURSOR_FILL = 0x2d4a6bff;
+
 const OUTLINE = 0x9fc6f0ff;
 /** The bottom band's paper and the right pane's, a shade off `PAPER` so a split reads as two
  *  regions without a second rule. */
@@ -186,6 +187,18 @@ const FAIL_INK = 0xe8946cff;
 const SELF_INK = 0x6b7684ff;
 /** A PROCESS THAT IS INSIDE A CALL at the current step — the amber of a thing in flight. */
 const INSIDE_INK = 0xc8b06cff;
+
+/**
+ * The palette the observability views share, published so a second drawer over the same pictures
+ * does not start a fifth copy.
+ *
+ * All four views declare these five privately and identically. This exports that fact rather than
+ * closing the duplication: closing it needs one module all four import, and the remaining copies
+ * are recorded in `CLAUDE.md` under known second copies.
+ */
+export const VIEW_INK = Object.freeze({
+  PAPER, INK, INK_DIM, HEAD_INK, RULE, CURSOR_FILL, BAND_PAPER,
+});
 
 /**
  * THE FOUR VERDICTS AND THEIR MARKS, which are `docs/LEARNING-MODE.md` §7's own — `● live
