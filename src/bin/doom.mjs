@@ -1079,10 +1079,18 @@ export function renderFrame(r, view) {
       if (Math.abs(tx) > 2 * tz) continue;              // outside a 90-degree field, roughly
 
       const d = r.spriteDefs.get(info.s);
-      const fr = d && d.frames[info.f.charCodeAt(0) - 65];
+      /* The mobj's own frame, and the table's only as a fallback. A thing with a state machine is
+       * drawn at the frame its cursor is on -- that IS the animation -- and `info.f` is the one
+       * frame a thing with no machine has. Reading `info.f` unconditionally is what drew every
+       * monster on frame `A` for ever, which looks exactly like a still picture of a monster. */
+      const letter = (th.mo && th.mo.frame) || info.f;
+      const fr = d && d.frames[letter.charCodeAt(0) - 65];
       if (!fr) continue;
+      // A dead thing faces nowhere: its death frames have one rotation, so asking for an angle
+      // would index a lump that is not there and drop the corpse from the frame.
+      const facing = th.mo ? th.mo.angle : th.angle * Math.PI / 180;
       const rot = fr.rotated
-        ? spriteRotation(th.angle * Math.PI / 180, Math.atan2(dy, dx)) : 0;
+        ? spriteRotation(facing, Math.atan2(dy, dx)) : 0;
       const lump = fr.lump[rot];
       if (lump < 0) continue;
       const patch = r.patchOf(lump);
@@ -2073,6 +2081,16 @@ export function makeWorld(level) {
     keys: new Set(),
     exitRequested: null,
     log: [],
+    /* The level's monsters, spawned once. `spawnMobjs` hangs each mobj off its own thing, so this
+     * is a walk order and not a second identity -- the renderer still reads `level.things`. */
+    mobjs: spawnMobjs(level),
+    /* What the monsters did this tic, for the account. A monster that never woke and a monster
+     * that woke and could not reach anyone are two readings, and a single "it did nothing" cannot
+     * tell them apart. */
+    stats: {
+      woke: 0, chased: 0, attacked: 0, flinched: 0, died: 0, hits: 0, damage: 0,
+      shots: 0, shotHits: 0, killed: 0,
+    },
   };
 }
 
@@ -2243,6 +2261,14 @@ export function runTic(world) {
     else keep.push(th);
   }
   world.thinkers = keep;
+  /* The monsters, after the sectors. Doom runs its mobj thinkers in the same list as its sector
+   * thinkers; the order matters only where a lift carries a monster, which this port does not
+   * do -- stated rather than implied, because a reader looking for it will not find it. */
+  for (const mo of world.mobjs) {
+    if (mo.phase === MOBJ.GONE) continue;
+    const act = runMobjTic(mo);
+    if (act) doAction(world, mo, act);
+  }
   return world.thinkers.length;
 }
 
@@ -2304,6 +2330,715 @@ export function crossLines(world, actor, fromX, fromY, toX, toY) {
   }
   return fired;
 }
+
+
+/* ---- §10 actors ------------------------------------------------------------------------------
+ *
+ * `info.c`. Doom has no monster code in the sense a reader expects: it has a state table, and a
+ * monster is a cursor walking it. Each state is a sprite, a frame, a duration in tics, an action
+ * to
+ * run on entry, and the state to go to next. `P_SetMobjState` moves the cursor and calls the
+ * action; `P_MobjThinker` counts the duration down. Everything a monster does -- looking, chasing,
+ * attacking, flinching, dying -- is a path through that table, which is why the engine can be so
+ * small and why a monster's behaviour is DATA rather than logic.
+ *
+ * The real table is 967 states. This is not all of them, and the compression is stated rather than
+ * hidden: the humanoid monsters all share one SHAPE -- two standing frames, four walking frames
+ * doubled, a three-state attack, a two-state flinch, a death run and a gib run -- so a type is
+ * written here as that shape's parameters instead of as its states. What the compression loses is
+ * the states that do not fit it: the Lost Soul's charge, the Cacodemon's float, the Archvile's
+ * resurrection, and every `A_` action that is not one of the seven below. Those are named in
+ * `src/doc/doom.txt` as absent rather than approximated, because a monster that LOOKS right and
+ * acts wrong is the failure this file's own rules are about.
+ *
+ * The frame letters are not decoration. They index the sprite rotations `src/bin/doom.mjs`'s
+ * sprite table already decodes, so a state advancing its frame is the animation, and a monster
+ * drawn forever on frame `A` -- which is what shipped before this section -- is a monster whose
+ * state machine is not running.
+ */
+
+/** The actions a state may run on entry. Named here and implemented per `P_` function; a state
+ *  naming an action this table does not have refuses at module load rather than silently idling. */
+export const ACTIONS = Object.freeze([
+  "look",     // A_Look: notice a player, and wake
+  "chase",    // A_Chase: step towards the target, or attack if in reach
+  "face",     // A_FaceTarget: turn to the target before swinging
+  "attack",   // the type's own attack, melee or missile
+  "pain",     // A_Pain: the flinch sound, which is all it is
+  "scream",   // A_Scream: the death cry
+  "fall",     // A_Fall: stop blocking, so a corpse can be walked over
+]);
+
+/**
+ * One monster's state shape, as `info.c` writes it for the humanoids.
+ *
+ * `walk` is a string of frame letters, one per state, which is how Doom doubles them: a zombieman
+ * walks `AABBCCDD` at 4 tics each, so each drawn frame lasts 8 tics and the cycle is 32. Writing
+ * the doubling out rather than as a repeat count keeps it the same shape as the gib run, which is
+ * not doubled.
+ *
+ * `atk` is a list of `[frame, tics, action]`, because the attack is where the types differ most:
+ * a zombieman faces then fires, an imp faces then throws, a demon only bites.
+ */
+const monster = (spr, opts) => Object.freeze({
+  spr,
+  stand: opts.stand || "AB",
+  standTics: opts.standTics || 10,
+  walk: opts.walk || "AABBCCDD",
+  walkTics: opts.walkTics || 4,
+  atk: Object.freeze((opts.atk || []).map(Object.freeze)),
+  pain: opts.pain || "G",
+  painTics: opts.painTics || 3,
+  death: opts.death || "HIJKL",
+  deathTics: opts.deathTics || 5,
+  xdeath: opts.xdeath || "",
+  xdeathTics: opts.xdeathTics || 5,
+  speed: opts.speed || 8,
+  reaction: opts.reaction === undefined ? 8 : opts.reaction,
+  painChance: opts.painChance || 0,
+  melee: opts.melee || 0,
+  missile: opts.missile || 0,
+  mass: opts.mass || 100,
+});
+
+/**
+ * The Doom 1 monsters, keyed by doomednum so the row sits beside `THING_SPRITES`' own key.
+ *
+ * Every figure is from `info.c`'s `mobjinfo` for that type: `speed`, `reactiontime`, `painchance`
+ * and `mass` are the original's, and the frame runs are its state chains. A monster's hit points
+ * stay in `THING_SPRITES` where they already were, rather than being written twice.
+ */
+export const MONSTERS = Object.freeze({
+  // Zombieman. Fires a single bullet; the shape every other humanoid is a variation on.
+  3004: monster("POSS", {
+    atk: [["E", 10, "face"], ["F", 8, "attack"], ["E", 8, null]],
+    xdeath: "MNOPQRSTU", speed: 8, painChance: 200, missile: 1, mass: 100,
+  }),
+  // Shotgun guy. Same shape, a three-pellet spread, and a longer recovery.
+  9: monster("SPOS", {
+    atk: [["E", 10, "face"], ["F", 10, "attack"], ["E", 10, null]],
+    xdeath: "MNOPQRST", speed: 8, painChance: 170, missile: 3, mass: 100,
+  }),
+  // Imp. Throws a fireball at range and claws up close, which is why it has both.
+  3001: monster("TROO", {
+    atk: [["E", 8, "face"], ["F", 8, "face"], ["G", 6, "attack"]],
+    xdeath: "MNOPQRST", speed: 8, painChance: 200, melee: 3, missile: 1, mass: 100,
+  }),
+  // Demon. Melee only, and fast -- `speed` 10 against the humanoids' 8.
+  3002: monster("SARG", {
+    stand: "AB", walk: "AABBCCDD", walkTics: 2,
+    atk: [["E", 8, "face"], ["F", 8, "face"], ["G", 8, "attack"]],
+    pain: "H", death: "IJKLMN", xdeath: "",
+    speed: 10, painChance: 180, melee: 4, mass: 400,
+  }),
+  // Spectre: a demon drawn with the fuzz effect. Identical numbers, which is the whole of it.
+  58: monster("SARG", {
+    stand: "AB", walk: "AABBCCDD", walkTics: 2,
+    atk: [["E", 8, "face"], ["F", 8, "face"], ["G", 8, "attack"]],
+    pain: "H", death: "IJKLMN", xdeath: "",
+    speed: 10, painChance: 180, melee: 4, mass: 400,
+  }),
+  // Cacodemon. Floats, so its walk is a single frame held -- it has no legs to cycle.
+  3005: monster("HEAD", {
+    stand: "A", standTics: 10, walk: "A", walkTics: 3,
+    atk: [["B", 5, "face"], ["C", 5, "face"], ["D", 5, "attack"]],
+    pain: "E", painTics: 3, death: "FGHIJK", xdeath: "",
+    speed: 8, painChance: 128, missile: 1, mass: 400,
+  }),
+  // Lost Soul. Charges rather than walks, which this port does not build -- see the note above.
+  3006: monster("SKUL", {
+    stand: "AB", walk: "AB", walkTics: 10,
+    atk: [["C", 10, "face"], ["D", 4, "attack"]],
+    pain: "E", death: "FGHIJK", xdeath: "",
+    speed: 8, painChance: 256, melee: 3, mass: 50,
+  }),
+  // Baron of Hell. The episode-one boss, and the Hell Knight's own shape in Doom 2.
+  3003: monster("BOSS", {
+    atk: [["E", 8, "face"], ["F", 8, "face"], ["G", 8, "attack"]],
+    pain: "H", death: "IJKLMNO", xdeath: "",
+    speed: 8, painChance: 50, melee: 10, missile: 1, mass: 1000,
+  }),
+  // Spiderdemon and Cyberdemon, present in the WAD and not in episode one's maps.
+  7: monster("SPID", {
+    stand: "A", walk: "ABABCCDD", walkTics: 3,
+    atk: [["A", 20, "face"], ["G", 4, "attack"], ["H", 4, "attack"]],
+    pain: "I", death: "JKLMNOPQR", xdeath: "",
+    speed: 12, painChance: 40, missile: 3, mass: 1000,
+  }),
+  16: monster("CYBR", {
+    stand: "A", walk: "ABCD", walkTics: 3,
+    atk: [["E", 6, "face"], ["F", 12, "attack"], ["E", 12, "face"]],
+    pain: "G", death: "HIJKLMNOP", xdeath: "",
+    speed: 16, painChance: 20, missile: 1, mass: 1000,
+  }),
+});
+
+/** Every action a row names must be one this file implements, asserted at module load: a state
+ *  naming an action that does not exist idles forever and looks like a monster that never woke. */
+for (const [num, row] of Object.entries(MONSTERS)) {
+  for (const [, , act] of row.atk) {
+    if (act !== null && !ACTIONS.includes(act)) {
+      throw new Error(`monster ${num} names action ${JSON.stringify(act)}, `
+        + "which is not in ACTIONS");
+    }
+  }
+}
+
+/** What a monster is doing, as the state machine's own vocabulary. */
+export const MOBJ = Object.freeze({
+  STAND: "stand", WALK: "walk", ATTACK: "attack", PAIN: "pain", DEATH: "death", GONE: "gone",
+});
+
+/**
+ * The frame run and per-state duration for one phase of one monster.
+ *
+ * One function rather than a branch per phase, because every phase IS a frame run and a duration --
+ * that is what makes the table a table. The gib run falls back to the ordinary death run when the
+ * type has none, which is `info.c`'s own behaviour for the demon and the Cacodemon: they have no
+ * `XDeathState`, so an overkill plays the normal death.
+ */
+export function phaseRun(info, phase) {
+  if (phase === MOBJ.STAND) return { frames: info.stand, tics: info.standTics };
+  if (phase === MOBJ.WALK) return { frames: info.walk, tics: info.walkTics };
+  if (phase === MOBJ.PAIN) return { frames: info.pain, tics: info.painTics };
+  if (phase === MOBJ.DEATH) return { frames: info.death, tics: info.deathTics };
+  return { frames: "", tics: 0 };
+}
+
+/**
+ * Spawn the mobjs a level's things describe.
+ *
+ * A monster is a thing plus a cursor; the thing keeps its place in `level.things` so the renderer
+ * goes on binning it by sector, and the mobj is hung off it. That is deliberate rather than a
+ * second list: `placeThings` binned those objects at load and the renderer reads `th.taken`
+ * already, so giving a thing a `mo` keeps one identity for one monster instead of two that must be
+ * kept in step.
+ */
+export function spawnMobjs(level) {
+  const out = [];
+  for (let i = 0; i < level.things.length; i += 1) {
+    const th = level.things[i];
+    const info = MONSTERS[th.type];
+    if (!info) continue;
+    const sprite = THING_SPRITES[th.type];
+    const sec = sectorAt(level, th.x, th.y);
+    const mo = {
+      index: i, type: th.type, info,
+      x: th.x, y: th.y,
+      angle: (th.angle || 0) * Math.PI / 180,
+      radius: sprite ? sprite.r : 20,
+      height: sprite ? sprite.h : 56,
+      health: sprite && sprite.hp ? sprite.hp : 100,
+      /* The floor it stands on, read from the map rather than defaulted. Without these a
+       * monster's own step test compares `undefined` and every opening looks passable, so it
+       * walks through a ledge; with zeros it believes it is at sea level, which is the same defect
+       * wherever the map is not. A floating monster sits at its thing's own height. */
+      z: sec >= 0 ? level.sectors[sec].floor : 0,
+      floorZ: sec >= 0 ? level.sectors[sec].floor : 0,
+      ceilZ: sec >= 0 ? level.sectors[sec].ceil : 0,
+      sector: sec,
+      phase: MOBJ.STAND,
+      step: 0,
+      tics: info.standTics,
+      frame: info.stand[0],
+      target: null,
+      reaction: info.reaction,
+      moveDir: -1,
+      moveCount: 0,
+      monster: true,
+      float: Boolean(sprite && sprite.float),
+      dropoff: false,
+    };
+    th.mo = mo;
+    out.push(mo);
+  }
+  return out;
+}
+
+/**
+ * `P_SetMobjState`: move the cursor to the start of a phase and show its first frame.
+ *
+ * Returns the action the entered state runs, for the caller to perform. The action is RETURNED
+ * rather than called here because `runMobjTic` owns the world and this function owns the cursor:
+ * giving the cursor the world would make every state change able to spawn, damage and move, which
+ * is the shape that makes a state machine impossible to follow.
+ */
+export function setPhase(mo, phase) {
+  const info = mo.info;
+  mo.phase = phase;
+  mo.step = 0;
+  if (phase === MOBJ.GONE) { mo.tics = -1; return null; }
+  if (phase === MOBJ.ATTACK) {
+    if (!info.atk.length) { return setPhase(mo, MOBJ.WALK); }
+    const [frame, tics, act] = info.atk[0];
+    mo.frame = frame;
+    mo.tics = tics;
+    return act;
+  }
+  const run = phaseRun(info, phase);
+  if (!run.frames.length) return setPhase(mo, MOBJ.WALK);
+  mo.frame = run.frames[0];
+  mo.tics = run.tics;
+  return phase === MOBJ.STAND ? "look" : (phase === MOBJ.WALK ? "chase" : null);
+}
+
+/**
+ * One tic of one monster. Returns the action to run, or null.
+ *
+ * A state with `tics` of -1 never advances, which is how Doom holds a corpse on its last frame for
+ * ever. Counting down to zero and advancing is the whole thinker; everything else is the table.
+ */
+export function runMobjTic(mo) {
+  if (mo.tics < 0) return null;
+  mo.tics -= 1;
+  if (mo.tics > 0) return null;
+  const info = mo.info;
+  mo.step += 1;
+
+  if (mo.phase === MOBJ.ATTACK) {
+    if (mo.step >= info.atk.length) return setPhase(mo, MOBJ.WALK);
+    const [frame, tics, act] = info.atk[mo.step];
+    mo.frame = frame;
+    mo.tics = tics;
+    return act;
+  }
+
+  const run = phaseRun(info, mo.phase);
+  if (mo.step >= run.frames.length) {
+    // A death run ends on its last frame and stays there; everything else loops or walks on.
+    if (mo.phase === MOBJ.DEATH) { mo.tics = -1; mo.step -= 1; return null; }
+    if (mo.phase === MOBJ.PAIN) return setPhase(mo, MOBJ.WALK);
+    mo.step = 0;                                   // stand and walk both cycle
+  }
+  mo.frame = run.frames[mo.step];
+  mo.tics = run.tics;
+  if (mo.phase === MOBJ.STAND) return "look";
+  if (mo.phase === MOBJ.WALK) return "chase";
+  // The death run's second frame screams and its third stops blocking, which is `info.c`'s
+  // placement and not a choice: a corpse that never calls `A_Fall` goes on blocking the corridor.
+  if (mo.phase === MOBJ.DEATH && mo.step === 1) return "scream";
+  if (mo.phase === MOBJ.DEATH && mo.step === 2) return "fall";
+  return null;
+}
+
+
+
+/**
+ * Doom's eight directions, which are the only directions a monster can move.
+ *
+ * `P_Move` does not steer: a monster picks one of eight and walks it, which is why Doom's monsters
+ * slide along walls at 45 degrees and why they get stuck on each other in doorways. Reproducing
+ * that is reproducing the behaviour; letting them move at an arbitrary angle would make them
+ * smoother than the game.
+ */
+export const DIRS = Object.freeze([
+  0, Math.PI / 4, Math.PI / 2, 3 * Math.PI / 4,
+  Math.PI, 5 * Math.PI / 4, 3 * Math.PI / 2, 7 * Math.PI / 4,
+]);
+const DI_NODIR = -1;
+
+/**
+ * The smallest angle between two headings, in radians, always in `[0, PI]`.
+ *
+ * One definition because the obvious inline form is WRONG and looks right. JavaScript's `%` is a
+ * REMAINDER and not a modulo: it keeps the sign of its left operand, so
+ * `((b - a + PI) % (2 * PI)) - PI` returns `-2 * PI` where the difference is a full turn negative,
+ * and `Math.abs` then reports 6.283 for two headings that are IDENTICAL. Measured on E1M1: a demon
+ * facing straight at the player computed an offset of 6.283 against a 1.571 field and ignored it,
+ * so the sight test was inverted across half the angle space while passing every clause that
+ * happened to use a positive difference.
+ */
+export function angleBetween(a, b) {
+  const two = Math.PI * 2;
+  let d = (b - a) % two;
+  if (d < 0) d += two;
+  return d > Math.PI ? two - d : d;
+}
+
+/** How far a monster can see, and the field it sees in. `P_LookForPlayers` uses a 180-degree
+ *  field in front unless the monster has already been hurt, which is what lets a player sneak. */
+export const SIGHT_RANGE = 2048;
+export const MELEE_RANGE = 64;
+export const MISSILE_RANGE = 2048;
+
+/** Is there an unobstructed line between two points? `P_CheckSight`, as a segment test against the
+ *  one-sided lines between them -- Doom uses the BSP and a reject table, and this uses the
+ *  blockmap, which gives the same answer more slowly over a map this size. */
+export function sightBetween(level, ax, ay, bx, by) {
+  /* `linesNear` takes an x-range then a y-range -- `(left, right, bottom, top)` -- and NOT two
+   * corners. Passing two corners returns the lines of a different box, so a sight test built that
+   * way answers from the wrong candidates and a monster sees through walls or not at all. */
+  /* `seen` is NOT optional: `linesNear` dedupes with it across blockmap cells and reads `.has` on
+   * it unconditionally, so omitting it throws rather than defaulting. */
+  const cand = linesNear(level, Math.min(ax, bx), Math.max(ax, bx),
+    Math.min(ay, by), Math.max(ay, by), new Set());
+  for (const li of cand) {
+    const L = level.lines[li];
+    /* A two-sided line with an opening is not a wall; a monster can see through a doorway.
+     *
+     * The sentinel is -1 and the vertices are `v1`/`v2`, both normalised by the decoder. Written
+     * as `0xffff` and `L.a`/`L.b` -- the raw WAD's spelling -- this test matched no line at all
+     * AND fed `segmentsCross` two `undefined` coordinates, so it answered false for every line and
+     * every monster saw through every wall. Two bugs in one expression, each of which hides the
+     * other: the filter skipped everything, so the NaN never had to be right. */
+    if (L.right >= 0 && L.left >= 0) continue;
+    const x1 = level.vertX[L.v1], y1 = level.vertY[L.v1];
+    const x2 = level.vertX[L.v2], y2 = level.vertY[L.v2];
+    if (segmentsCross(ax, ay, bx, by, x1, y1, x2, y2)) return false;
+  }
+  return true;
+}
+
+/** Do two segments cross? Shares no code with the mover, deliberately: a sight test written from
+ *  the mover's own arithmetic would agree with it about a wall neither handles correctly. */
+export function segmentsCross(ax, ay, bx, by, cx, cy, dx, dy) {
+  const d1 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+  const d2 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax);
+  const d3 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx);
+  const d4 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
+  return ((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0));
+}
+
+/** `P_TryWalk`: try to step one of the eight directions, and say whether it worked. */
+export function stepDir(world, mo, dir) {
+  if (dir === DI_NODIR) return false;
+  const speed = mo.info.speed;
+  const dx = Math.cos(DIRS[dir]) * speed;
+  const dy = Math.sin(DIRS[dir]) * speed;
+  /* `P_Move` and NOT `P_SlideMove`. Sliding along a wall is the PLAYER's behaviour -- a monster
+   * either completes its step or does not take it, and then `P_NewChaseDir` picks another of the
+   * eight. Letting a monster slide is what makes it oscillate: a slide succeeds, so the direction
+   * is accepted and kept, and the next tic slides it back along the same wall. Measured on E1M1 as
+   * 26 successful steps for a net displacement of zero, which reads as a monster that is
+   * animating
+   * and not advancing. It is also what makes Doom's monsters stick in doorways, so removing it
+   * would be smoothing the game rather than porting it. */
+  return tryMove(world.level, mo, mo.x + dx, mo.y + dy).ok === true;
+}
+
+/**
+ * `P_NewChaseDir`: pick a direction towards the target, and fall back around an obstacle.
+ *
+ * Doom tries the two directions that close the larger gap first, then every other direction in
+ * turn, in one of two orders depending on a coin flip. The fallback is why a blocked monster
+ * appears to think: it is trying each of eight in order and taking the first that moves it.
+ */
+export function newChaseDir(world, mo) {
+  const t = mo.target;
+  if (!t) { mo.moveDir = DI_NODIR; return; }
+  const dx = t.x - mo.x, dy = t.y - mo.y;
+  const want = Math.atan2(dy, dx);
+  const first = ((Math.round(want / (Math.PI / 4)) % 8) + 8) % 8;
+  // The wanted direction, then its neighbours, then the rest: the first that moves wins.
+  const order = [first, (first + 1) % 8, (first + 7) % 8, (first + 2) % 8, (first + 6) % 8,
+    (first + 3) % 8, (first + 5) % 8, (first + 4) % 8];
+  for (const d of order) {
+    if (stepDir(world, mo, d)) {
+      mo.moveDir = d;
+      mo.moveCount = 1 + Math.floor(Math.random() * 15);   // Doom's own `P_Random() & 15`
+      mo.angle = DIRS[d];
+      return;
+    }
+  }
+  mo.moveDir = DI_NODIR;
+}
+
+/**
+ * One action, performed. The state machine says WHICH and this says what it does.
+ *
+ * Split from `runMobjTic` because the cursor and the world are two subjects: a state change may
+ * not spawn, damage or move, and giving it the world is what makes a state machine impossible to
+ * follow. Everything that touches the level is here.
+ */
+export function doAction(world, mo, action) {
+  const player = world.player;
+  if (!player) return;
+
+  if (action === "look") {
+    // `P_LookForPlayers`: a 180-degree field in front, and a clear line. A monster already hurt
+    // sees all round, which is what stops a player shooting one in the back repeatedly.
+    const dx = player.x - mo.x, dy = player.y - mo.y;
+    const dist = Math.hypot(dx, dy);
+    if (dist > SIGHT_RANGE) return;
+    if (mo.health === (THING_SPRITES[mo.type] || {}).hp) {
+      if (angleBetween(mo.angle, Math.atan2(dy, dx)) > Math.PI / 2) return;
+    }
+    if (!sightBetween(world.level, mo.x, mo.y, player.x, player.y)) return;
+    mo.target = player;
+    world.stats.woke += 1;
+    setPhase(mo, MOBJ.WALK);
+    return;
+  }
+
+  if (action === "face") {
+    if (mo.target) mo.angle = Math.atan2(mo.target.y - mo.y, mo.target.x - mo.x);
+    return;
+  }
+
+  if (action === "chase") {
+    if (!mo.target) { setPhase(mo, MOBJ.STAND); return; }
+    const dx = mo.target.x - mo.x, dy = mo.target.y - mo.y;
+    const dist = Math.hypot(dx, dy);
+    // Melee first, then missile: a monster with both prefers the claw when it can reach.
+    const reach = MELEE_RANGE + mo.radius + mo.target.radius;
+    const canSee = sightBetween(world.level, mo.x, mo.y, mo.target.x, mo.target.y);
+    if (mo.info.melee && dist < reach && canSee) {
+      mo.angle = Math.atan2(dy, dx);
+      world.stats.attacked += 1;
+      const act = setPhase(mo, MOBJ.ATTACK);
+      if (act) doAction(world, mo, act);
+      return;
+    }
+    if (mo.info.missile && dist < MISSILE_RANGE && canSee && mo.reaction <= 0
+      && Math.random() < 0.08) {
+      mo.angle = Math.atan2(dy, dx);
+      world.stats.attacked += 1;
+      const act = setPhase(mo, MOBJ.ATTACK);
+      if (act) doAction(world, mo, act);
+      return;
+    }
+    if (mo.reaction > 0) mo.reaction -= 1;
+    mo.moveCount -= 1;
+    if (mo.moveCount < 0 || !stepDir(world, mo, mo.moveDir)) newChaseDir(world, mo);
+    else world.stats.chased += 1;
+    return;
+  }
+
+  if (action === "attack") {
+    // The shot itself is `§11 firing`'s. Until a monster can deal damage this records that the
+    // attack state was REACHED, which is the reading that separates "never woke" from "woke,
+    // closed, swung, and the swing does nothing".
+    world.stats.attacked += 1;
+    attackPlayer(world, mo);
+    return;
+  }
+
+  if (action === "pain") { world.stats.flinched += 1; return; }
+  if (action === "scream") { return; }
+  if (action === "fall") {
+    // `A_Fall` clears `MF_SOLID`: a corpse must not go on blocking the corridor it died in.
+    mo.solid = false;
+    world.stats.died += 1;
+    return;
+  }
+}
+
+/**
+ * `P_DamageMobj`, the player's half: armour absorbs a share and the rest comes off health.
+ *
+ * The share is the armour's CLASS and not its quantity, which is the thing green and blue armour
+ * differ by: class 1 absorbs a third and class 2 a half. Running out of armour mid-hit drops the
+ * class to 0, so the next hit is unabsorbed -- and that is why a reader who has been hit hard
+ * suddenly takes much more from the same monster.
+ */
+export function damagePlayer(world, player, damage) {
+  let took = damage | 0;
+  if (took <= 0) return { took: 0, saved: 0, dead: false };
+  let saved = 0;
+  if (player.armor > 0 && player.armorClass > 0) {
+    saved = Math.floor(took / (player.armorClass === 1 ? 3 : 2));
+    if (player.armor <= saved) { saved = player.armor; player.armorClass = 0; }
+    player.armor -= saved;
+    took -= saved;
+  }
+  player.health -= took;
+  const dead = player.health <= 0;
+  if (dead) player.health = 0;
+  return { took, saved, dead };
+}
+
+/** How hard each monster hits, from `p_enemy.c`'s own attack functions. A melee row is the claw
+ *  or bite; a missile row is one bullet's worth, the projectile itself being §11's. */
+export const ATTACK_DAMAGE = Object.freeze({
+  3004: { melee: 0, missile: 15 },   // A_PosAttack: (P_Random()%5+1)*3
+  9:    { melee: 0, missile: 45 },   // A_SPosAttack: three pellets
+  3001: { melee: 12, missile: 9 },   // A_TroopAttack claw, and its fireball
+  3002: { melee: 22, missile: 0 },   // A_SargAttack bite
+  58:   { melee: 22, missile: 0 },
+  3005: { melee: 0, missile: 25 },
+  3006: { melee: 9, missile: 0 },
+  3003: { melee: 30, missile: 25 },
+  7:    { melee: 0, missile: 45 },
+  16:   { melee: 0, missile: 60 },
+});
+
+/**
+ * A monster's attack lands on the player, or misses.
+ *
+ * Doom rolls damage per shot from `P_Random`; the figures in `ATTACK_DAMAGE` are the EXPECTED
+ * value of those rolls rather than the roll, which is stated because it is a simplification and
+ * not a transcription -- a reader comparing a hit to the original's will find this one does not
+ * vary. A hitscan at range still needs a clear line, which is the half that is faithful.
+ */
+export function attackPlayer(world, mo) {
+  const player = world.player;
+  if (!player || player.health <= 0) return { hit: false, why: "no player" };
+  const row = ATTACK_DAMAGE[mo.type];
+  if (!row) return { hit: false, why: "no attack" };
+  const dx = player.x - mo.x, dy = player.y - mo.y;
+  const dist = Math.hypot(dx, dy);
+  const reach = MELEE_RANGE + mo.radius + player.radius;
+  if (row.melee && dist < reach) {
+    const r = damagePlayer(world, player, row.melee);
+    world.stats.hits += 1;
+    world.stats.damage += r.took;
+    return { hit: true, melee: true, took: r.took, dead: r.dead };
+  }
+  if (!row.missile) return { hit: false, why: "out of reach" };
+  if (!sightBetween(world.level, mo.x, mo.y, player.x, player.y)) {
+    return { hit: false, why: "no line" };
+  }
+  const r = damagePlayer(world, player, row.missile);
+  world.stats.hits += 1;
+  world.stats.damage += r.took;
+  return { hit: true, melee: false, took: r.took, dead: r.dead };
+}
+
+
+
+/* ---- §11 firing ------------------------------------------------------------------------------
+ *
+ * `p_pspr.c` and `P_LineAttack`. Doom's guns are not projectiles: the pistol, the shotgun and the
+ * chaingun all trace a line from the player's eye and damage the first thing on it, which is why
+ * they hit instantly and why a shotgun is seven traces rather than a spreading cloud. Only the
+ * rocket, the plasma gun and the BFG spawn something that travels, and those are NOT built here --
+ * a projectile is a mobj with its own state chain and needs the collision response this port does
+ * not have, so the three of them trace like the others and `src/doc/doom.txt` says so.
+ *
+ * What IS faithful: the per-weapon pellet count, the ammo each shot spends, the damage band, and
+ * the order a trace resolves in -- the nearest thing along the line, with a wall stopping it.
+ */
+
+/**
+ * The weapons, by the slot their key selects, from `weaponinfo` and the `A_Fire*` functions.
+ *
+ * `shots` is pellets per pull: the shotgun's 7 is `A_FireShotgun`'s loop and not a spread angle.
+ * `damage` is the EXPECTED value of `(P_Random()%3+1)*5`, which is 10 -- stated as a simplification
+ * rather than transcribed, because this port does not roll per shot and a reader comparing damage
+ * to the original's will find it does not vary.
+ */
+export const WEAPONS = Object.freeze({
+  1: Object.freeze({ name: "fist", ammo: null, shots: 1, damage: 10, spread: 0, melee: true }),
+  2: Object.freeze({ name: "pistol", ammo: "bull", shots: 1, damage: 10, spread: 0 }),
+  3: Object.freeze({ name: "shotgun", ammo: "shel", shots: 7, damage: 10, spread: 0.09 }),
+  4: Object.freeze({ name: "chaingun", ammo: "bull", shots: 1, damage: 10, spread: 0.04 }),
+  5: Object.freeze({ name: "rocket launcher", ammo: "rckt", shots: 1, damage: 80, spread: 0 }),
+  6: Object.freeze({ name: "plasma gun", ammo: "cell", shots: 1, damage: 25, spread: 0 }),
+  7: Object.freeze({ name: "BFG9000", ammo: "cell", shots: 40, damage: 100, spread: 0.3,
+    perShot: 40 }),
+});
+
+/** How far a trace reaches. `MISSILERANGE` is `32*64` in `p_local.h`. */
+export const ATTACK_RANGE = 32 * 64;
+/** The fist's reach, which is `MELEERANGE` and the same constant a monster's claw uses. */
+export const FIST_RANGE = 64;
+
+/**
+ * `P_DamageMobj`, the monster's half: hurt it, and let the state machine react.
+ *
+ * The pain chance is a probability out of 256 and not a flag, which is why a Baron shrugs off what
+ * staggers a zombieman -- 50 against 200. A monster that dies goes to its death run, which is what
+ * makes the corpse: `A_Fall` fires two states in and clears the blocking, so the sequence matters
+ * and cannot be shortcut to "remove the monster".
+ */
+export function damageMobj(world, mo, damage) {
+  if (!mo || mo.phase === MOBJ.GONE || mo.health <= 0) return { hit: false };
+  mo.health -= damage | 0;
+  // Being hurt wakes a monster that had not seen the player, which is how a shot from behind
+  // starts a fight. `P_LookForPlayers`' all-round branch depends on this having happened.
+  if (!mo.target) { mo.target = world.player; world.stats.woke += 1; }
+  if (mo.health <= 0) {
+    world.stats.killed += 1;
+    const act = setPhase(mo, MOBJ.DEATH);
+    if (act) doAction(world, mo, act);
+    return { hit: true, killed: true };
+  }
+  if (mo.info.painChance > 0 && Math.random() * 256 < mo.info.painChance) {
+    const act = setPhase(mo, MOBJ.PAIN);
+    world.stats.flinched += 1;
+    if (act) doAction(world, mo, act);
+  }
+  return { hit: true, killed: false };
+}
+
+/**
+ * `P_LineAttack`: the nearest live thing along a ray, within range and behind no wall.
+ *
+ * Walls are tested FIRST and the trace is shortened to the wall, rather than the thing being found
+ * and then checked: a monster behind a closed door is nearer along the ray than the door is far,
+ * so testing the thing first and the wall after hits through walls whenever the monster is closer
+ * than the wall is distant. The distinction is invisible in open rooms, which is where it would be
+ * tried.
+ */
+export function lineAttack(world, from, angle, range, damage) {
+  const level = world.level;
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  const ex = from.x + cos * range, ey = from.y + sin * range;
+
+  // Shorten the ray at the first solid line it crosses.
+  let reach = range;
+  const cand = linesNear(level, Math.min(from.x, ex), Math.max(from.x, ex),
+    Math.min(from.y, ey), Math.max(from.y, ey), new Set());
+  for (const li of cand) {
+    const L = level.lines[li];
+    if (L.right >= 0 && L.left >= 0) continue;                  // a doorway is not a wall
+    const x1 = level.vertX[L.v1], y1 = level.vertY[L.v1];
+    const x2 = level.vertX[L.v2], y2 = level.vertY[L.v2];
+    if (!segmentsCross(from.x, from.y, ex, ey, x1, y1, x2, y2)) continue;
+    // Where along the ray it crossed, so a nearer wall wins over a farther one.
+    const d = ((x1 - from.x) * (y2 - y1) - (y1 - from.y) * (x2 - x1))
+      / (cos * (y2 - y1) - sin * (x2 - x1));
+    if (d > 0 && d < reach) reach = d;
+  }
+
+  let best = null, bestAt = reach;
+  for (const mo of world.mobjs) {
+    if (mo.phase === MOBJ.GONE || mo.health <= 0) continue;
+    const rx = mo.x - from.x, ry = mo.y - from.y;
+    const along = rx * cos + ry * sin;
+    if (along <= 0 || along > bestAt) continue;
+    const off = Math.abs(rx * sin - ry * cos);
+    if (off > mo.radius) continue;
+    best = mo;
+    bestAt = along;
+  }
+  if (!best) return { hit: false, reach };
+  const r = damageMobj(world, best, damage);
+  return { hit: true, at: bestAt, target: best, killed: Boolean(r.killed) };
+}
+
+/**
+ * Pull the trigger. Returns what happened, so a refusal can be told from a miss.
+ *
+ * Doom refuses a shot with no ammunition and does not play the animation; a gun that clicks and
+ * still fires is the shape a player cannot see and a counter can. The three figures that matter
+ * are counted apart: shots fired, things hit, and things killed.
+ */
+export function fireWeapon(world, player) {
+  if (player.health <= 0) return { fired: false, why: "dead" };
+  const w = WEAPONS[player.weapon];
+  if (!w) return { fired: false, why: "no such weapon" };
+  if (!player.weapons[player.weapon]) return { fired: false, why: "not held" };
+  const cost = w.perShot || (w.ammo ? 1 : 0);
+  if (w.ammo && player.ammo[w.ammo] < cost) return { fired: false, why: "out of ammo" };
+  if (w.ammo) player.ammo[w.ammo] -= cost;
+
+  const range = w.melee ? FIST_RANGE : ATTACK_RANGE;
+  let hits = 0, killed = 0;
+  const pellets = w.melee ? 1 : w.shots;
+  for (let i = 0; i < pellets; i += 1) {
+    // The spread is symmetric about the aim, so a single-pellet weapon with a spread still points
+    // where the player is looking on average rather than consistently to one side.
+    const off = w.spread ? (Math.random() - 0.5) * 2 * w.spread : 0;
+    const r = lineAttack(world, player, player.angle + off, range, w.damage);
+    if (r.hit) hits += 1;
+    if (r.killed) killed += 1;
+  }
+  world.stats.shots += 1;
+  world.stats.shotHits += hits;
+  return { fired: true, weapon: w.name, pellets, hits, killed };
+}
+
 
 /* ---- §8 the program -------------------------------------------------------------------------- */
 
@@ -2466,6 +3201,11 @@ export const MOVE_VECTORS = Object.freeze({
  */
 export function applyAction(world, player, action, run = false) {
   const lvl = world.level;
+  /* `P_DeathThink`: a dead player keeps the view and loses everything else. Doom still lets a
+   * corpse turn towards what killed it and nothing more, so refusing every verb here rather than
+   * only movement is the one departure, and it is stated: without the attacker's identity there
+   * is nothing to turn towards. A corpse that can still open doors is the defect this prevents. */
+  if (player.health <= 0) return { refused: 1, dead: 1 };
   const turn = run ? TURN_PER_PRESS * RUN_SCALE.turn : TURN_PER_PRESS;
   if (action === "turnLeft") { player.angle += turn; return { turned: 1, ran: run ? 1 : 0 }; }
   if (action === "turnRight") { player.angle -= turn; return { turned: 1, ran: run ? 1 : 0 }; }
@@ -2603,6 +3343,11 @@ export const WEAPON_AMMO = Object.freeze([
   null, null, "bull", "shel", "bull", "rckt", "cell", "cell",
 ]);
 
+/** How far the eye sits above the floor when the player dies. Doom lowers the view to 6 units
+ *  over `P_DeathThink`'s tics; this drops it at once, which is the difference between a death and
+ *  a death animation and is stated rather than hidden. */
+export const DEAD_VIEW_HEIGHT = 6;
+
 /** The status line's text, as one definition. A check predicting how many ops it costs must read
  *  the same string the frame draws, or it is pricing a string of its own. */
 export function statusLine(player) {
@@ -2611,6 +3356,10 @@ export function statusLine(player) {
   return `AMMO ${ammo}   HEALTH ${player.health}%   ARMS ${armsText(player)}`
     + `   ARMOR ${player.armor}%   KEYS ${keysText(player)}`;
 }
+
+/** What a dead player is told. Doom prints nothing and shows the face; a text status line has no
+ *  face, so the sentence is the only thing that distinguishes death from a frozen view. */
+export const DEAD_MESSAGE = "You are dead.  Press x to quit.";
 
 /** The status line and the message line as display-list ops, drawn over the finished frame. */
 export function hudOps(player, message) {
@@ -2685,6 +3434,12 @@ export async function run(env) {
      * apart because an engine that always collects looks identical on `pickups` alone. */
     pickups: 0, pickupsRefused: 0, powerups: 0,
     health: 0, armor: 0, weapon: 0, bullets: 0, keysHeld: 0,
+    /* The fight. `dryFires` is a pull with no ammunition, counted apart from `fires` because a gun
+     * that clicks and a gun that shoots are the same gesture and only the counter tells them
+     * apart. `monstersWoke` against `monstersKilled` is the pair that says whether the level
+     * fought back or merely stood there. */
+    dryFires: 0, shots: 0, shotHits: 0, monstersWoke: 0, monstersKilled: 0, monsterHits: 0,
+    damageTaken: 0, died: 0,
     why: "", holdWhy: "",
   };
 
@@ -2703,6 +3458,10 @@ export async function run(env) {
     r = makeRenderer(wad, level);
     world = makeWorld(level);
     player = spawnPlayer(level);
+    /* The monsters read the player through the world. Attached rather than an argument to
+     * `makeWorld`, because the world is built before the player is spawned and a world with a
+     * half-built player in it is the shape that invites reading a field before it exists. */
+    world.player = player;
   } catch (e) {
     account.why = String(e && e.message ? e.message : e);
     return { exit: std.complain(env, NAME, wadPath, account.why, 1), ...account };
@@ -2825,7 +3584,12 @@ export async function run(env) {
             if (!want) { account.unknownKeys += 1; continue; }
             const action = want.action;
             if (action === "quit") { quit = true; break; }
-            if (action === "fire") { account.fires += 1; continue; }
+            if (action === "fire") {
+              account.fires += 1;
+              const shot = fireWeapon(world, player);
+              if (!shot.fired) { account.dryFires += 1; said = shot.why; saidAt = account.tics; }
+              continue;
+            }
             if (action === "weapon") {
               const slot = weaponSlotFor(ev);
               if (slot) { player.weapon = slot; account.weaponSwitches += 1; }
@@ -2873,7 +3637,10 @@ export async function run(env) {
 
     const a = performance.now();
     const st = renderFrame(r, {
-      x: player.x, y: player.y, z: player.z + VIEW_HEIGHT, angle: player.angle,
+      x: player.x, y: player.y, angle: player.angle,
+      // The eye drops to the floor on death, which is the one thing a player SEES happen
+      // to them. Without it a corpse keeps a standing view and death is invisible.
+      z: player.z + (player.health > 0 ? VIEW_HEIGHT : DEAD_VIEW_HEIGHT),
     });
     account.segs += st.segs;
     account.subsDrawn += st.subsectors;
@@ -2902,7 +3669,11 @@ export async function run(env) {
      * constant prefix and only the status line is rebuilt. A message older than
      * `MESSAGE_TICS` is dropped here rather than cleared at its own tic, so there is one
      * expression deciding whether it is still up. */
-    const fresh = said && (account.tics - saidAt) < MESSAGE_TICS ? said : "";
+    /* A death notice does not time out, because it is a state and not an event: a message that
+     * expired would leave a dead player with a frozen view and nothing saying why. */
+    const fresh = player.health <= 0
+      ? DEAD_MESSAGE
+      : (said && (account.tics - saidAt) < MESSAGE_TICS ? said : "");
     const dr = env.win.draw(made.fd, ops.concat(hudOps(player, fresh)));
     if (dr < 0) {
       account.refusals += 1;
@@ -2939,6 +3710,13 @@ export async function run(env) {
   account.weapon = player.weapon;
   account.bullets = player.ammo.bull;
   account.keysHeld = Object.values(player.keys).filter(Boolean).length;
+  account.shots = world.stats.shots;
+  account.shotHits = world.stats.shotHits;
+  account.monstersWoke = world.stats.woke;
+  account.monstersKilled = world.stats.killed;
+  account.monsterHits = world.stats.hits;
+  account.damageTaken = world.stats.damage;
+  account.died = player.health <= 0 ? 1 : 0;
   account.ms = round(performance.now() - t0, 3);
   const sorted = frameMs.slice().sort((p, q) => p - q);
   account.fps = account.ms > 0 ? round((account.frames * 1000) / account.ms, 2) : 0;
