@@ -34,7 +34,12 @@ from extract_view import ROOT, block_at, code_only, declared_in  # noqa: E402
 
 def analyse_reader(name: str, fn: str) -> dict:
     lines = (ROOT / "src" / "bin" / f"{name}.mjs").read_text().split("\n")
-    start = next(i for i, l in enumerate(lines) if re.match(rf"  const {fn} = ", l))
+    start = next((i for i, l in enumerate(lines) if re.match(rf"  const {fn} = ", l)), -1)
+    if start < 0:
+        # NAMED, because the usual reason is that the reader has already been moved and the bare
+        # StopIteration traceback pointed at this line rather than saying so.
+        raise SystemExit(f"{name}.mjs has no closure `const {fn} = ` in run() -- already moved "
+                         f"into src/views/{name}.mjs, or spelled differently")
     end = block_at(lines, start)
     body = lines[start + 1:end]
     code = code_only("\n".join(body))
@@ -45,9 +50,32 @@ def analyse_reader(name: str, fn: str) -> dict:
         re.finditer(r"(?<![.\w$])([A-Za-z_$][\w$]*)\s*(?:=[^=]|\+=|-=|\+\+|--)", code)
         if m.group(1) not in local})
 
-    ui = [i + 1 for i, l in enumerate(body)
-          if re.search(r"setScroll|visible\(|clamp\(|paint\(", l)]
-    return {"lines": lines, "start": start, "end": end, "body": body,
+    # WHICH CLOSURES IN run() WRITE run()'s STATE, DERIVED. This was a regex over four names --
+    # `setScroll|visible(|clamp(|paint(` -- and it cleared `syscount`'s sampler, whose last
+    # statement is `rebuild()`: a closure that reorders the table, re-resolves the sort, republishes
+    # the cursor and re-clamps the scroll. A list of names cannot be kept in step with four
+    # programs, so the question is asked of the code: a call is entangling when the thing called is
+    # a run() closure that assigns to something it did not declare.
+    writers: dict[str, list[str]] = {}
+    for i, l in enumerate(lines):
+        m = re.match(r"  const ([A-Za-z_$][\w$]*) = (?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*\{", l)
+        if not m or m.group(1) == fn:
+            continue
+        inner = code_only("\n".join(lines[i + 1:block_at(lines, i)]))
+        own = declared_in(inner)
+        wrote = sorted({
+            w.group(1) for w in
+            re.finditer(r"(?<![.\w$])([A-Za-z_$][\w$]*)\s*(?:=[^=]|\+=|-=|\+\+|--)", inner)
+            if w.group(1) not in own})
+        if wrote:
+            writers[m.group(1)] = wrote
+
+    ui = []
+    for i, l in enumerate(body):
+        for called in re.findall(r"(?<![.\w$])([A-Za-z_$][\w$]*)\s*\(", code_only(l)):
+            if called in writers:
+                ui.append((i + 1, called, writers[called]))
+    return {"lines": lines, "start": start, "end": end, "body": body, "writers": writers,
             "writes": writes, "ui": ui, "signature": lines[start]}
 
 
@@ -63,8 +91,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"  signature: {a['signature'].strip()}")
     print(f"  writes to run()'s scope: {a['writes'] or '(none)'}")
     if a["ui"]:
-        print(f"  REFUSED: it touches the window at body line(s) {a['ui']}. A reading entangled "
-              f"with a cursor is separated by hand or not at all -- see this script's docstring.")
+        print("  REFUSED: it calls a run() closure that writes run()'s state, so the reading and "
+              "the window come apart by hand or not at all -- see this script's docstring.")
+        for line, called, wrote in a["ui"]:
+            print(f"    body line {line}: {called}() writes {wrote}")
         return 2
     print("  no window state touched, so the seam is clean")
     print("  REPORT ONLY. This script does not move code and has no --apply: the move is a cut, a")

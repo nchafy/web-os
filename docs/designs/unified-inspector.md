@@ -24,15 +24,27 @@ why both halves are required.
 
 ## What is left
 
-1. **Three readers.** `syscount.sample` (68 lines), `debugfs.reread` (64) and `xray.readAnatomy`
-   (70) each read files and touch no window state; `scripts/write_reader.py <prog> <fn>` reports
-   the seam and passes all three. **It REPORTS and does not write** — the move itself is by hand.
-   It briefly carried an `--apply` flag with no writer behind it, which reported three extractions
-   that had not happened and exited 0; the flag is gone and the argument is now refused.
-2. **`xray.snapshot`, which the tool REFUSES.** 167 lines interleaving the reading with `step`,
-   `paneCursor` and `tookAt` at body lines 53, 60, 61, 69, 154, 158 and 162. Separating a reading
-   from a cursor is done by hand or not at all. This is the one piece of real surgery left, and it
-   is the reason the xray tab is the expensive tab.
+1. **`debugfs.reread` — DONE.** Moved, on `DEBUGFS_READERS`, and gated by §13 of
+   `bench/fs-observe/probe.mjs`. Deleting its write-back moves exactly three clauses; before §13
+   existed, deleting it moved none anywhere.
+2. **`xray.readAnatomy` (70 lines) is the only remaining clean seam.**
+3. **TWO readers need hand surgery, not one.** `scripts/write_reader.py` refuses both:
+   - `xray.snapshot`, 167 lines, calls `setScroll` at body lines 61, 69 and 158 and
+     `setLessonScroll` at 159.
+   - `syscount.sample`, whose last statement is `rebuild()` — which reorders the table, re-resolves
+     the sort, republishes the cursor and re-clamps the scroll. **Its seam is the cheap one**: the
+     reading returns and the CALLER calls `rebuild()`, which is already the control flow, since an
+     early errno return skips `rebuild()` today.
+
+   `write_reader.py` cleared `sample` at first. Its window test was a regex over four names
+   (`setScroll|visible(|clamp(|paint(`) and `rebuild(` was not among them. It now DERIVES the set:
+   a call is entangling when the thing called is a `run()` closure that assigns to something it did
+   not declare. A hand-kept list of four names across four programs is the thing that cannot stay
+   true.
+
+   **The script REPORTS and does not write** — the move is by hand. It briefly carried an `--apply`
+   flag with no writer behind it, which reported three extractions that had not happened and exited
+   0; the flag is gone and the argument is now refused.
 3. **`src/bin/inspect.mjs`.** One window, a tab strip, one event loop. Per tab: call that view's
    reader, then its `render`, then draw. It owns the window, the loop and the cursor; the views own
    the readings and the picture.
