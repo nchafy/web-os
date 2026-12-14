@@ -1107,7 +1107,16 @@ node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/controls.
                                      # message in `PICKUPS` rather than assumed, because a sibling
                                      # session shipped a blank window by pricing a row at 2 ops
                                      # where it emitted 4 and the kernel refuses an oversize batch
-                                     # WHOLE
+                                     # WHOLE. **The inequality is not the gate** and its own control
+                                     # proves it: under `--control hud-op-miscount` the batch goes
+                                     # 11 ops to 10 and `batchFitsTheCeiling` HOLDS, because 2,000
+                                     # ops of margin cannot be crossed by any plausible edit. What
+                                     # guards it is the ARITHMETIC clause -- `hudOps` emits what
+                                     # `textOpCount` predicts for the same strings `statusLine`
+                                     # draws -- since the real defect is an estimate disagreeing
+                                     # with an emitter about one row, and `textOpCount` being
+                                     # `1 + ceil(len / DL_TEXT_BYTES_PER_OP)` makes the cheapest
+                                     # run TWO ops and not one
 node --experimental-loader ./bench/m20-verbs/loader.mjs bench/m37-doom/controls.mjs --controls
                                      # ...five breaks. `no-run` is the tree as it shipped, with
                                      # `run: []` bound to nothing, and it moves the run ratio

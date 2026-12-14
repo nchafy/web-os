@@ -25,6 +25,7 @@ import process from "node:process";
 
 import {
   WEV_KEY, WEV_POINTER, WMOD_SHIFT, WMOD_ALT, WKEY_UP, WKEY_LEFT, WPTR_LEAVE, DL_MAX_OPS,
+  textOpCount,
 } from "../../src/abi.mjs";
 import { STRIPS } from "../../src/bin/doom.mjs";
 
@@ -266,6 +267,23 @@ function readingsOf(mod) {
     out.worstBatchOps = STRIPS + mod.hudOps(p, longest).length;
     out.opCeiling = DL_MAX_OPS;
     out.batchFitsTheCeiling = out.worstBatchOps < DL_MAX_OPS ? 1 : 0;
+
+    /* The clause that can actually fail. The inequality above has 2,000 ops of margin, so no
+     * plausible edit moves it and it documents a margin rather than guarding one. What the sibling
+     * incident was really about is an ESTIMATE disagreeing with the EMITTER, and that is
+     * falsifiable: `textOpCount` is the ABI's own `1 + ceil(len / DL_TEXT_BYTES_PER_OP)`, so the
+     * cheapest text run is TWO ops and not one, which is the whole of a 2-against-4 error.
+     *
+     * The prediction reads `statusLine` -- the same string the frame draws -- and the UTF-8 byte
+     * length, because `encodeTextRun` sizes its header from the encoded bytes and a two-byte
+     * character would otherwise make the header disagree with its own continuations. */
+    const enc = new TextEncoder();
+    const predicted = textOpCount(enc.encode(mod.statusLine(p)).length)
+      + textOpCount(enc.encode(longest).length);
+    out.predictedTextOps = predicted;
+    out.actualTextOps = mod.hudOps(p, longest).length;
+    out.emitterMatchesEstimate = predicted === out.actualTextOps ? 1 : 0;
+    out.cheapestRunOps = textOpCount(1);
   }
 
   return out;
@@ -347,6 +365,11 @@ ok("and a message adds to it rather than replacing it", BASE.hudGrowsWithAMessag
   { grew: BASE.hudGrowsWithAMessage });
 ok("the widest frame a pickup can draw still fits one batch", BASE.batchFitsTheCeiling === 1,
   { ops: BASE.worstBatchOps, ceiling: BASE.opCeiling, longestMessage: BASE.longestMessage });
+ok("and the ops it emits are the ops the ABI's own estimate predicts",
+  BASE.emitterMatchesEstimate === 1,
+  { predicted: BASE.predictedTextOps, actual: BASE.actualTextOps });
+ok("and the cheapest text run is two ops, never one", BASE.cheapestRunOps === 2,
+  { cheapest: BASE.cheapestRunOps });
 
 /* ---- the breaks ---------------------------------------------------------------------------- */
 
@@ -390,6 +413,17 @@ const BREAKS = {
      * clip is still marked taken on the first touch and a second one still finds nothing. The two
      * halves of a pickup are separable and `collect-keeps-the-thing` is the other one. */
     mustHold: ["clipGave", "runRatio", "altAction", "armsRow", "clipSecondTouch"],
+  },
+  "hud-op-miscount": {
+    why: "the message run is emitted without its header, so the batch carries one op fewer than "
+      + "the ABI's own `textOpCount` predicts. This is the sibling incident's shape -- an emitter "
+      + "and an estimate disagreeing about one row -- and it draws a plausible frame, the status "
+      + "line untouched and the message's continuation records still there, which is why only an "
+      + "arithmetic clause catches it.",
+    find: "    x: 4, y: 10, size: HUD_SIZE, rgba: HUD_TEXT,\n  }));",
+    with: "    x: 4, y: 10, size: HUD_SIZE, rgba: HUD_TEXT,\n  }).slice(1));",
+    mustMove: ["emitterMatchesEstimate", "actualTextOps", "worstBatchOps", "hudOpCount"],
+    mustHold: ["batchFitsTheCeiling", "cheapestRunOps", "clipGave", "runRatio", "armsRow"],
   },
   "collect-keeps-the-thing": {
     why: "a collected item gives its effect and is left in the world, so walking over a clip "

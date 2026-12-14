@@ -2603,12 +2603,18 @@ export const WEAPON_AMMO = Object.freeze([
   null, null, "bull", "shel", "bull", "rckt", "cell", "cell",
 ]);
 
-/** The status line and the message line as display-list ops, drawn over the finished frame. */
-export function hudOps(player, message) {
+/** The status line's text, as one definition. A check predicting how many ops it costs must read
+ *  the same string the frame draws, or it is pricing a string of its own. */
+export function statusLine(player) {
   const kind = WEAPON_AMMO[player.weapon];
   const ammo = kind ? String(player.ammo[kind]) : "--";
-  const line = `AMMO ${ammo}   HEALTH ${player.health}%   ARMS ${armsText(player)}`
+  return `AMMO ${ammo}   HEALTH ${player.health}%   ARMS ${armsText(player)}`
     + `   ARMOR ${player.armor}%   KEYS ${keysText(player)}`;
+}
+
+/** The status line and the message line as display-list ops, drawn over the finished frame. */
+export function hudOps(player, message) {
+  const line = statusLine(player);
   const ops = encodeTextRun(line, {
     x: 4, y: H - 6, size: HUD_SIZE, rgba: HUD_RED,
   });
