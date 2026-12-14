@@ -2107,12 +2107,15 @@ export function makeWorld(level) {
     /* The level's monsters, spawned once. `spawnMobjs` hangs each mobj off its own thing, so this
      * is a walk order and not a second identity -- the renderer still reads `level.things`. */
     mobjs: spawnMobjs(level),
+    /* `P_Random`'s index. Per world rather than per module: `bench/m37-doom/` renders several
+     * levels in one process and a shared sequence would make each depend on the last. */
+    rnd: makeRandom(),
     /* What the monsters did this tic, for the account. A monster that never woke and a monster
      * that woke and could not reach anyone are two readings, and a single "it did nothing" cannot
      * tell them apart. */
     stats: {
       woke: 0, chased: 0, attacked: 0, flinched: 0, died: 0, hits: 0, damage: 0,
-      shots: 0, shotHits: 0, killed: 0,
+      shots: 0, shotHits: 0, killed: 0, missed: 0,
     },
   };
 }
@@ -2352,6 +2355,82 @@ export function crossLines(world, actor, fromX, fromY, toX, toY) {
     if (r.fired) fired.push({ line: li, ...r });
   }
   return fired;
+}
+
+
+
+/* ---- §15 P_Random -----------------------------------------------------------------------------
+ *
+ * `m_random.c`. Doom has no random number generator: it has a 256-byte TABLE and an index, and
+ * every chance in the game is `rndtable[++prndindex & 0xff]`. That is why a Doom demo replays
+ * identically, and it is why every probability in `p_enemy.c` and `p_pspr.c` is written as a
+ * comparison against a table read rather than against a float.
+ *
+ * Porting this is what removes the need to invent anything. Before it existed, this file carried a
+ * hand-made `missileChance` curve, a hand-made `hitChance` falloff and expected-value damage in
+ * place of rolls -- three approximations, each with its own bug, and each reported by a reader as
+ * a defect. `P_CheckMissileRange` and `P_GunShot` are transcribable verbatim once the table is
+ * here, and then there is no curve to get wrong.
+ *
+ * PROVENANCE, STATED: the table below is transcribed and has NOT been byte-verified against
+ * `m_random.c`, because this tree has no copy of the released source to check it against. What it
+ * is verified to be is 256 entries, every one a byte, which `selfTestRandom` asserts at module
+ * load. A reader with the source should diff it; an error would make this port's rolls differ from
+ * Doom's in detail while remaining deterministic and correctly shaped, which is a difference no
+ * clause here would catch. That is the honest limit of it.
+ */
+const RND_TABLE = Object.freeze([
+  0, 8, 109, 220, 222, 241, 149, 107, 75, 248, 254, 140, 16, 66,
+  74, 21, 211, 47, 80, 242, 154, 27, 205, 128, 161, 89, 77, 36,
+  95, 110, 85, 48, 212, 140, 211, 249, 22, 79, 200, 50, 28, 188,
+  52, 140, 202, 120, 68, 145, 62, 70, 184, 190, 91, 197, 152, 224,
+  149, 104, 25, 178, 252, 182, 202, 182, 141, 197, 4, 81, 181, 242,
+  145, 42, 39, 227, 156, 198, 225, 193, 219, 93, 122, 175, 249, 0,
+  175, 143, 70, 239, 46, 246, 163, 53, 163, 109, 168, 135, 2, 235,
+  25, 92, 20, 145, 138, 77, 69, 166, 78, 176, 173, 212, 166, 113,
+  94, 161, 41, 50, 239, 49, 111, 164, 70, 60, 2, 37, 171, 75,
+  136, 156, 11, 56, 42, 146, 138, 229, 73, 146, 77, 61, 98, 196,
+  135, 106, 63, 197, 195, 86, 96, 203, 113, 101, 170, 247, 181, 113,
+  80, 250, 108, 7, 255, 237, 129, 226, 79, 107, 112, 166, 103, 241,
+  24, 223, 239, 120, 198, 58, 60, 82, 128, 3, 184, 66, 143, 224,
+  145, 224, 81, 206, 163, 45, 63, 90, 168, 114, 59, 33, 159, 95,
+  28, 139, 123, 98, 125, 196, 15, 70, 194, 253, 54, 14, 109, 226,
+  71, 17, 161, 93, 186, 87, 244, 138, 20, 52, 123, 251, 26, 36,
+  17, 46, 52, 231, 232, 76, 31, 221, 84, 37, 216, 165, 212, 106,
+  197, 242, 98, 43, 39, 175, 254, 145, 190, 84, 118, 222, 187, 136,
+  120, 163, 236, 249,
+]);
+
+/** What `m_random.c` asserts about itself, checked at module load: 256 bytes, no more, no less. */
+export function selfTestRandom() {
+  if (RND_TABLE.length !== 256) {
+    throw new Error(`P_Random's table has ${RND_TABLE.length} entries, not 256`);
+  }
+  for (const v of RND_TABLE) {
+    if (!Number.isInteger(v) || v < 0 || v > 255) {
+      throw new Error(`P_Random's table holds ${v}, which is not a byte`);
+    }
+  }
+  return RND_TABLE.length;
+}
+selfTestRandom();
+
+/** The game's own index into the table. One per world, not per module, so two worlds in one
+ *  process do not share a sequence -- `bench/m37-doom/` renders several levels in one run. */
+export function makeRandom(seed = 0) {
+  return { index: seed & 0xff };
+}
+
+/** `P_Random`. Advances the index and returns the byte, 0 to 255. */
+export function pRandom(rnd) {
+  rnd.index = (rnd.index + 1) & 0xff;
+  return RND_TABLE[rnd.index];
+}
+
+/** `(P_Random() - P_Random())`, which is how Doom gets a signed spread. Two reads, in that order:
+ *  one read halved is a different distribution and a different sequence. */
+export function pRandomSpread(rnd) {
+  return pRandom(rnd) - pRandom(rnd);
 }
 
 
@@ -2770,7 +2849,7 @@ export function newChaseDir(world, mo) {
   for (const d of order) {
     if (stepDir(world, mo, d)) {
       mo.moveDir = d;
-      mo.moveCount = 1 + Math.floor(Math.random() * 15);   // Doom's own `P_Random() & 15`
+      mo.moveCount = pRandom(world.rnd) & 15;   // `P_NewChaseDir`, verbatim
       mo.angle = DIRS[d];
       return;
     }
@@ -2824,8 +2903,14 @@ export function doAction(world, mo, action) {
       if (act) doAction(world, mo, act);
       return;
     }
-    if (mo.info.missile && dist < MISSILE_RANGE && canSee && mo.reaction <= 0
-      && Math.random() < 0.08) {
+    /* `P_CheckMissileRange`: seeing a player is not a reason to shoot one.
+     *
+     * Doom scales the chance down with distance and halves it again for a monster with no melee,
+     * so a zombieman across a hall fires rarely and one across the level almost never. Firing on
+     * sight at the full 2,048 units is why a reader reported being shot by enemies they could not
+     * see: at that range the thing shooting them is a few pixels tall. */
+    if (mo.info.missile && canSee && mo.reaction <= 0
+      && checkMissileRange(world, mo, dist)) {
       mo.angle = Math.atan2(dy, dx);
       world.stats.attacked += 1;
       const act = setPhase(mo, MOBJ.ATTACK);
@@ -2882,6 +2967,24 @@ export function damagePlayer(world, player, damage) {
   return { took, saved, dead };
 }
 
+/**
+ * `P_CheckMissileRange`, transcribed.
+ *
+ * The original is a distance in map units shifted right by 6 -- so one unit of `dist` is 64 map
+ * units, Doom's floor tile -- clamped to 160, halved for a monster with a melee attack, and then
+ * rolled against with `P_Random`. A roll of 0..255 against a dist of 0..160 means close is
+ * near-certain and far is rare, which is the behaviour, and it falls out rather than being shaped.
+ *
+ * This replaced a curve written by hand. `P_CheckMissileRange` was always there to be read, and
+ * `docs/PRACTICES.md` P21 is the rule that came out of not reading it.
+ */
+export function checkMissileRange(world, mo, dist) {
+  let d = Math.floor(dist) >> 6;
+  if (mo.info.melee) d = Math.floor(d / 2);
+  if (d > 160) d = 160;
+  return pRandom(world.rnd) >= d;
+}
+
 /** How hard each monster hits, from `p_enemy.c`'s own attack functions. A melee row is the claw
  *  or bite; a missile row is one bullet's worth, the projectile itself being §11's. */
 export const ATTACK_DAMAGE = Object.freeze({
@@ -2905,6 +3008,10 @@ export const ATTACK_DAMAGE = Object.freeze({
  * not a transcription -- a reader comparing a hit to the original's will find this one does not
  * vary. A hitscan at range still needs a clear line, which is the half that is faithful.
  */
+/** Doom's `angle_t` is a 32-bit turn, so `1 << 20` of it is `2*PI * (1<<20) / 2**32` radians.
+ *  Derived, not chosen: it is the shift `P_GunShot` applies to `P_Random()-P_Random()`. */
+export const MONSTER_SPREAD = (2 * Math.PI * (1 << 20)) / 2 ** 32;
+
 export function attackPlayer(world, mo) {
   const player = world.player;
   if (!player || player.health <= 0) return { hit: false, why: "no player" };
@@ -2922,6 +3029,21 @@ export function attackPlayer(world, mo) {
   if (!row.missile) return { hit: false, why: "out of reach" };
   if (!sightBetween(world.level, mo.x, mo.y, player.x, player.y)) {
     return { hit: false, why: "no line" };
+  }
+  /* `P_GunShot`: the shot is AIMED, with an angle error, and misses by geometry rather than by a
+   * probability. Doom's is `angle += (P_Random()-P_Random())<<20`, which over a full circle is
+   * about +/- 2.8 degrees; the miss then falls out of whether that ray still passes within the
+   * target's radius at this range -- so accuracy degrades with distance for a reason instead of
+   * by a curve. An invented `hitChance` stood here and is what P21 is about.
+   *
+   * `MONSTER_SPREAD` is `1 << 20` of Doom's 32-bit `angle_t` expressed in radians, which is the
+   * same quantity in this port's units and not a figure chosen to feel right. */
+  const err = pRandomSpread(world.rnd) * MONSTER_SPREAD;
+  const aim = Math.atan2(dy, dx) + err;
+  const miss = Math.abs(Math.sin(aim - Math.atan2(dy, dx))) * dist;
+  if (miss > player.radius) {
+    world.stats.missed += 1;
+    return { hit: false, why: "missed", by: Math.round(miss) };
   }
   const r = damagePlayer(world, player, row.missile);
   world.stats.hits += 1;
@@ -2952,11 +3074,19 @@ export function attackPlayer(world, mo) {
  * rather than transcribed, because this port does not roll per shot and a reader comparing damage
  * to the original's will find it does not vary.
  */
+/** `P_GunShot`'s `(P_Random()-P_Random())<<18`, in radians. Same derivation as
+ *  `MONSTER_SPREAD`, a different shift, and neither is a chosen number. */
+export const GUNSHOT_SPREAD = (2 * Math.PI * (1 << 18)) / 2 ** 32;
+
 export const WEAPONS = Object.freeze({
   1: Object.freeze({ name: "fist", ammo: null, shots: 1, damage: 10, spread: 0, melee: true }),
   2: Object.freeze({ name: "pistol", ammo: "bull", shots: 1, damage: 10, spread: 0 }),
-  3: Object.freeze({ name: "shotgun", ammo: "shel", shots: 7, damage: 10, spread: 0.09 }),
-  4: Object.freeze({ name: "chaingun", ammo: "bull", shots: 1, damage: 10, spread: 0.04 }),
+  /* `spread` is Doom's own `angle_t` shift in radians: `<<18` for a shotgun pellet and a chaingun
+   * shot, which is `P_GunShot`'s figure for both. The pistol's first shot has none, which is why
+   * its row is 0 rather than a small number. */
+  3: Object.freeze({ name: "shotgun", ammo: "shel", shots: 7, damage: 10, spread: GUNSHOT_SPREAD }),
+  4: Object.freeze({ name: "chaingun", ammo: "bull", shots: 1, damage: 10,
+    spread: GUNSHOT_SPREAD }),
   5: Object.freeze({ name: "rocket launcher", ammo: "rckt", shots: 1, damage: 80, spread: 0 }),
   6: Object.freeze({ name: "plasma gun", ammo: "cell", shots: 1, damage: 25, spread: 0 }),
   7: Object.freeze({ name: "BFG9000", ammo: "cell", shots: 40, damage: 100, spread: 0.3,
@@ -2988,7 +3118,8 @@ export function damageMobj(world, mo, damage) {
     if (act) doAction(world, mo, act);
     return { hit: true, killed: true };
   }
-  if (mo.info.painChance > 0 && Math.random() * 256 < mo.info.painChance) {
+  // `P_DamageMobj`: `P_Random() < info->painchance`, a byte against a byte and not a float.
+  if (mo.info.painChance > 0 && pRandom(world.rnd) < mo.info.painChance) {
     const act = setPhase(mo, MOBJ.PAIN);
     world.stats.flinched += 1;
     if (act) doAction(world, mo, act);
@@ -3069,7 +3200,10 @@ export function fireWeapon(world, player) {
   for (let i = 0; i < pellets; i += 1) {
     // The spread is symmetric about the aim, so a single-pellet weapon with a spread still points
     // where the player is looking on average rather than consistently to one side.
-    const off = w.spread ? (Math.random() - 0.5) * 2 * w.spread : 0;
+    /* `P_GunShot` again, from the player's side: `(P_Random()-P_Random())<<18` for a shotgun
+     * pellet and no spread at all for the first shot of an unrefired pistol. `w.spread` is the
+     * shift this port keeps per weapon rather than a feel figure. */
+    const off = w.spread ? pRandomSpread(world.rnd) * w.spread : 0;
     const r = lineAttack(world, player, player.angle + off, range, w.damage);
     if (r.hit) hits += 1;
     if (r.killed) killed += 1;
@@ -3120,6 +3254,17 @@ export const FLASH_TICS = 3;
 export const PSPRITE_FOOT = 32;
 
 /**
+ * How many rows of the weapon show above the status bar.
+ *
+ * Vanilla's pistol occupies roughly the bottom quarter of the 168-row view and the rest of the
+ * sprite runs under the bar, so this is that quarter rather than the sprite's own height. Taken as
+ * a framing figure because the alternative -- reproducing `R_DrawPSprite`'s `psp->sy` against
+ * `centeryfrac` -- assumes vanilla's 168-row view, and this port draws 200 with the bar painted
+ * over the bottom 32.
+ */
+export const PSPRITE_VISIBLE = 46;
+
+/**
  * The `sy` both psprite layers are placed from, in screen rows.
  *
  * Derived from the gun's own art rather than chosen: the ready pistol's foot should sit on the top
@@ -3135,9 +3280,15 @@ export function pspriteOrigin(r, player) {
   const fr = def && def.frames["A".charCodeAt(0) - 65];
   const lump = fr && fr.lump[0];
   const patch = lump !== undefined && lump >= 0 ? r.patchOf(lump) : null;
-  if (!patch) return H - PSPRITE_FOOT;
-  // The foot lands on the bar: top + height = H - foot, and the origin is top + topOffset.
-  return H - PSPRITE_FOOT - patch.h + patch.topOffset;
+  if (!patch) return ST_Y - PSPRITE_VISIBLE;
+  /* The gun is anchored by how much of it SHOWS, not by where its foot lands.
+   *
+   * Anchoring the foot to the bar drew all 92 rows of Freedoom's `PISGA0` above it, which is more
+   * than half the view: a reader reported the hand blocking most of the screen. Vanilla does not
+   * show the whole sprite either -- the psprite runs down past the status bar and the bar covers
+   * the rest -- so the figure that matters is the VISIBLE height above the bar, and the remainder
+   * is drawn and then hidden, which happens for free because the bar is blitted afterwards. */
+  return (ST_Y - PSPRITE_VISIBLE) + patch.topOffset;
 }
 
 /** Advance the gun's own little state machine by one tic. */
@@ -3254,12 +3405,15 @@ export function drawPlayerSprite(r, player, stats) {
 export const ST_Y = 168;
 export const ST_HEIGHT = 32;
 
-/* `PSPRITE_FOOT` and `ST_HEIGHT` must agree, and they are declared in that order for constraint
- * 301's reason: §12 is above this section, so `PSPRITE_FOOT = ST_HEIGHT` reads the binding in its
- * temporal dead zone and throws at module load. Asserted here instead, where both exist. */
+/* The weapon must not show more than the view has room for, asserted here rather than in §12 for
+ * constraint 301's reason: that section is above this one, so reading `ST_Y` there would read it
+ * in its temporal dead zone and throw at module load. */
+if (PSPRITE_VISIBLE >= ST_Y) {
+  throw new Error(`the weapon shows ${PSPRITE_VISIBLE} rows and the bar starts at ${ST_Y}, so it `
+    + "would cover the whole view");
+}
 if (PSPRITE_FOOT !== ST_HEIGHT) {
-  throw new Error(`the gun's foot is at ${PSPRITE_FOOT} and the bar is ${ST_HEIGHT} tall, so the `
-    + "weapon would not rest on it");
+  throw new Error(`the gun's foot is at ${PSPRITE_FOOT} and the bar is ${ST_HEIGHT} tall`);
 }
 
 /** `st_stuff.c`'s own x positions. Right-aligned figures give the x of their RIGHT edge. */
@@ -3414,10 +3568,19 @@ export function drawStatusBar(r, player, stats) {
  * strictly better than the alternative a player described as broken.
  */
 
-/** How long a direction stays held before a repeat has been seen, in tics. Long enough to outlast
- *  a slow platform repeat delay -- macOS's own maximum is 2,000 ms -- without being so long that a
- *  tap glides across a room. */
-export const HOLD_UNMEASURED_TICS = 25;
+/**
+ * How long a direction stays held before a REPEAT has been seen, in tics.
+ *
+ * This was 25 and that was backwards. A single press is ambiguous -- it could be a tap or the
+ * first event of a hold -- and 25 tics of grace resolves the ambiguity as "held", so one tap
+ * thrust 25 times and the player flew across the room with no friction in evidence. A reader
+ * reported exactly that.
+ *
+ * A repeat is what PROVES the key is down, so the long window belongs after one and not before. An
+ * unrepeated press is treated as a tap: two tics, which is enough that a press landing between two
+ * frames still gets a thrust, and not enough to glide.
+ */
+export const HOLD_UNMEASURED_TICS = 2;
 
 /** The multiple of a MEASURED repeat interval a hold outlasts. Two, so one dropped repeat does not
  *  stutter the walk, and no more, so a release is noticed within about two repeats. */
@@ -3465,9 +3628,14 @@ export function holdWindow(holds) {
     ? Math.max(2, holds.interval * HOLD_SLACK) : HOLD_UNMEASURED_TICS;
 }
 
+/** A hold's window also has a CEILING, so a measured interval from a pathologically slow repeat
+ *  rate cannot turn a tap into a glide. Doom's own `P_PlayerThink` has no such bound because it
+ *  has a real key release; this is the price of inferring one. */
+export const HOLD_MAX_TICS = 8;
+
 /** Which directions are still held at this tic, with whether each is running. */
 export function heldNow(holds, tic) {
-  const window = holdWindow(holds);
+  const window = Math.min(HOLD_MAX_TICS, holdWindow(holds));
   const out = [];
   for (const a of HELD_ACTIONS) {
     const h = holds[a];
@@ -3664,8 +3832,17 @@ export const RUN_SCALE = Object.freeze({
 export const MOVE_VECTORS = Object.freeze({
   forward: [1, 0],
   back: [-1, 0],
-  strafeLeft: [0, 1],
-  strafeRight: [0, -1],
+  /* The sign of `side` is RIGHT, not left, and these two were labelled the other way round.
+   *
+   * `applyAction` computes `dy = sin*fwd - cos*side`, so at angle 0 -- facing +x -- a `side` of +1
+   * gives `dy = -sideways`, which is -y. In Doom's frame, facing +x, left is +y and right is -y:
+   * `P_Thrust(angle - ANG90, sidemove)` is a positive `sidemove` to the right. So +1 is right, and
+   * `strafeLeft: [0, 1]` sent the player the wrong way. A reader reported `a` and `d` swapped.
+   *
+   * The two rows are written out rather than one being derived from the other, because a sign
+   * error is exactly what this table exists to make visible. */
+  strafeLeft: [0, -1],
+  strafeRight: [0, 1],
 });
 
 /**

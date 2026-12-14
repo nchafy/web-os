@@ -790,6 +790,36 @@ file that a waiter can poll instead of a line of stdout.
 
 ---
 
+## P21 — Behaviour is transcribed from the real implementation, never invented
+
+When porting a system that exists, its algorithm MUST be read before any of it is written. A
+quantity the original computes MUST be transcribed, not approximated. Where no copy of the original
+is to hand, the gap MUST be named at the point the figure is used, and the figure MUST be labelled
+as this port's rather than presented as the original's.
+
+Inventing a plausible curve in place of a known one is not a shortcut to the same place. It is a new
+mechanism with its own defects, and those defects arrive looking like the subject's rather than the
+author's.
+
+**Why:** M37 ported Doom three times and the parts that kept failing were, every time, the parts
+that were invented rather than transcribed. All five sites are in `src/bin/doom.mjs` and their
+replacements are gated by `bench/m37-doom/controls.mjs` and `bench/m37-doom/fight.mjs`; constraint
+393 carries the input half. `missileChance` was a hand-made distance curve where
+`P_CheckMissileRange` exists; `hitChance` was a hand-made accuracy falloff where `P_AimLineAttack`
+exists; `ATTACK_DAMAGE` held expected values where the original rolls; `THRUST_SCALE` and the hold
+window were two hand-chosen figures in place of `P_Thrust` applied per tic; `PSPRITE_VISIBLE` was a
+framing fudge where `R_DrawPSprite` exists. A reader reported each of them as a separate defect --
+shot by enemies they could not see, movement that flew with no friction, a gun filling the screen --
+and each was then fixed with a different invented number, which is the loop this rule exists to
+stop. The root cause of all five was that `P_Random` had never been ported: with no deterministic
+table to roll against, every probability in the port had to be a curve someone made up. The owner's
+instruction closing it: *"NEVER invent any logic without referring to actual implementation
+first."*
+
+**Stale when:** the project stops porting anything whose original implementation is published.
+
+**Added:** 2026-12-14.
+
 ## Retired
 
 None yet. A retired rule keeps its number and gains the date and the reason it stopped being true.

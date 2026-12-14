@@ -121,6 +121,64 @@ function readingsOf(mod) {
     out.plainMoved = Math.hypot(q.x - lvl.spawn.x, q.y - lvl.spawn.y) > 1 ? 1 : 0;
   }
 
+  /* ---- which way is left ---------------------------------------------------------------------
+   *
+   * A reader reported `a` and `d` swapped and no clause had caught it, because every movement
+   * clause asked whether the player MOVED rather than which way. The axis alone is not enough
+   * either: a sign error keeps the axis and reverses the direction, which is precisely what
+   * happened. So this asserts the SIGN, from a known heading, against Doom's own frame -- facing
+   * +x, left is +y.
+   */
+  {
+    const dirs = {};
+    for (const action of ["forward", "back", "strafeLeft", "strafeRight"]) {
+      const w = mod.makeWorld(lvl);
+      const q = mod.spawnPlayer(lvl);
+      q.angle = 0;
+      mod.applyAction(w, q, action, false);
+      const ax = Math.abs(q.momx) > Math.abs(q.momy) ? "x" : "y";
+      const sign = (ax === "x" ? q.momx : q.momy) > 0 ? "+" : "-";
+      dirs[action] = `${sign}${ax}`;
+    }
+    out.facingEast = `${dirs.forward} ${dirs.back} ${dirs.strafeLeft} ${dirs.strafeRight}`;
+  }
+
+  /* ---- a tap is a step, and a hold is a walk ---------------------------------------------------
+   *
+   * The hold window has been wrong in both directions. Thrusting once per key EVENT made a held
+   * key ramp over the keyboard's repeat delay; granting an unrepeated press 25 tics of hold made a
+   * single tap fly across the room with no friction in evidence. Both were reported by a reader
+   * and neither had a clause, so both readings are taken here: a tap's whole distance, and whether
+   * a held key thrusts once per TIC rather than once per repeat.
+   */
+  {
+    const w = mod.makeWorld(lvl);
+    const q = mod.spawnPlayer(lvl);
+    w.player = q;
+    const holds = mod.makeHolds();
+    const x0 = q.x, y0 = q.y;
+    mod.noteHold(holds, "forward", false, 0);
+    for (let tic = 0; tic < 120; tic += 1) {
+      mod.thrustHeld(w, q, holds, tic);
+      mod.moveWithMomentum(w, q);
+    }
+    out.tapUnits = Math.round(Math.hypot(q.x - x0, q.y - y0));
+
+    const w2 = mod.makeWorld(lvl);
+    const h2 = mod.spawnPlayer(lvl);
+    w2.player = h2;
+    const holds2 = mod.makeHolds();
+    let thrusts = 0;
+    for (let tic = 0; tic < 35; tic += 1) {
+      if (tic % 2 === 0) mod.noteHold(holds2, "forward", false, tic);
+      thrusts += mod.thrustHeld(w2, h2, holds2, tic);
+      mod.moveWithMomentum(w2, h2);
+    }
+    out.heldThrusts = thrusts;
+    out.heldTics = 35;
+    out.measuredInterval = holds2.interval;
+  }
+
   /* ---- the weapon row ----------------------------------------------------------------------- */
   {
     out.slotFor3 = mod.weaponSlotFor(keyEv("3"));
@@ -338,6 +396,13 @@ ok("and a strafe moves without turning", BASE.altMoved === 1 && BASE.altTurned =
 ok("while the same key alone turns without moving",
   BASE.plainAction === "turnLeft" && BASE.plainTurned === 1 && BASE.plainMoved === 0,
   { action: BASE.plainAction, turned: BASE.plainTurned, moved: BASE.plainMoved });
+ok("each direction goes the way Doom's frame says, sign and all",
+  BASE.facingEast === "+x -x +y -y", { facingEast: BASE.facingEast });
+ok("one tap is a step and not a flight", BASE.tapUnits > 20 && BASE.tapUnits < 200,
+  { units: BASE.tapUnits });
+ok("and a held key thrusts once a tic, not once a repeat",
+  BASE.heldThrusts === BASE.heldTics && BASE.measuredInterval === 2,
+  { thrusts: BASE.heldThrusts, tics: BASE.heldTics, interval: BASE.measuredInterval });
 ok("the weapon row names its own slots", BASE.slotFor3 === 3 && BASE.slotFor7 === 7,
   { three: BASE.slotFor3, seven: BASE.slotFor7 });
 ok("and a key past the row names none", BASE.slotFor8 === 0, { eight: BASE.slotFor8 });
@@ -421,6 +486,26 @@ const BREAKS = {
     with: "  const reach = MOVE_PER_PRESS;",
     mustMove: ["runRatio", "runGoesFurther"],
     mustHold: ["runSaysRun", "altAction", "clipGave", "stimStillThere", "armsRow"],
+  },
+  "strafe-sign-flipped": {
+    why: "the two strafe rows are labelled the other way round, which is the tree as a reader "
+      + "found it: `a` sent the player right and `d` left. The axis is unchanged and the player "
+      + "still moves, so every clause asking whether movement happened passes -- only a clause "
+      + "asserting the SIGN from a known heading can see it.",
+    find: "  strafeLeft: [0, -1],\n  strafeRight: [0, 1],",
+    with: "  strafeLeft: [0, 1],\n  strafeRight: [0, -1],",
+    mustMove: ["facingEast"],
+    mustHold: ["tapUnits", "heldThrusts", "clipGave", "runRatio", "barPixels"],
+  },
+  "hold-without-a-repeat": {
+    why: "an unrepeated press is granted the full hold window, so a single tap thrusts for as many "
+      + "tics as a held key would. A reader described it as the player flying with no friction. "
+      + "The glide is still a glide and the friction is still applied, which is why this looks "
+      + "like a physics bug and is an input one.",
+    find: "export const HOLD_UNMEASURED_TICS = 2;",
+    with: "export const HOLD_UNMEASURED_TICS = 25;",
+    mustMove: ["tapUnits"],
+    mustHold: ["facingEast", "heldThrusts", "measuredInterval", "clipGave", "barPixels"],
   },
   "no-strafe-swap": {
     why: "Alt is reported but does not replace the turn, so the strafe modifier reads as held and "
