@@ -28,7 +28,7 @@ import {
   POLLIN, POLLHUP, POLLERR, POLLNVAL,
   WEV_KEY, WEV_CLOSE, WEV_RESIZE, WEV_POINTER,
   WKEY_LEFT, WKEY_RIGHT, WKEY_UP, WKEY_DOWN,
-  WMOD_SHIFT, WMOD_ALT, WPTR_LEAVE,
+  WMOD_SHIFT, WMOD_ALT, WMOD_RELEASE, WPTR_LEAVE, WINF_KEY_RELEASE,
   BITMAP_HEADER, encodeBitmap, encodeBlit, encodeTextRun,
   fbShape, keysymOf, keyBytesOf, pointerAt,
 } from "/src/abi.mjs";
@@ -2761,6 +2761,8 @@ export function angleBetween(a, b) {
  *  field in front unless the monster has already been hurt, which is what lets a player sneak. */
 export const SIGHT_RANGE = 2048;
 export const MELEE_RANGE = 64;
+/** `P_CheckMeleeRange`'s own `MELEERANGE - 20*FRACUNIT`: the check is tighter than the reach. */
+export const MELEE_CHECK_SLACK = 20;
 export const MISSILE_RANGE = 2048;
 
 /**
@@ -3105,7 +3107,13 @@ export function attackPlayer(world, mo) {
   const dx = player.x - mo.x, dy = player.y - mo.y;
   const dist = Math.hypot(dx, dy);
   const reach = MELEE_RANGE + mo.radius + player.radius;
-  if (row.melee && dist < reach) {
+  /* `P_CheckMeleeRange` ends with `P_CheckSight`, and this did not check it at all -- so a
+   * monster on the far side of a thin wall clawed the player through it. That is the "shot through
+   * walls" a reader kept reporting after the missile path was fixed: the missile path checked
+   * sight and the claw never did. Doom also subtracts 20 from `MELEERANGE` for the check, which is
+   * why a demon has to be properly on top of you. */
+  if (row.melee && dist < reach - MELEE_CHECK_SLACK
+    && sightBetween3D(world.level, mo, player)) {
     const r = damagePlayer(world, player, rollDamage(world.rnd, row.melee));
     world.stats.hits += 1;
     world.stats.damage += r.took;
@@ -3734,7 +3742,7 @@ export const HELD_ACTIONS = Object.freeze([
  *  interval observed between repeats. */
 export function makeHolds() {
   const out = { tics: 0, interval: 0, seen: 0 };
-  for (const a of HELD_ACTIONS) out[a] = { at: -1, run: false };
+  for (const a of HELD_ACTIONS) out[a] = { at: -1, run: false, down: false };
   return out;
 }
 
@@ -3745,6 +3753,24 @@ export function makeHolds() {
  * lengthens a gap and a lengthened estimate makes the hold outlast a real release. The smallest gap
  * is the platform's rate; anything longer is this program's own slip.
  */
+/**
+ * End a hold, because the key came up.
+ *
+ * `WMOD_RELEASE` is constraint 389's deferral lifted, and with a real release there is nothing to
+ * infer: a direction is held exactly as long as its key is down, and two can be held at once. The
+ * repeat machinery is kept as the FALLBACK, because the kernel refuses releases to a window that
+ * did not ask for them and a program reading this as an example must still work without them.
+ */
+export function releaseHold(holds, action) {
+  const h = holds[action];
+  if (!h) return false;
+  const was = h.at >= 0;
+  h.at = -1;
+  h.run = false;
+  h.down = false;
+  return was;
+}
+
 export function noteHold(holds, action, run, tic) {
   const h = holds[action];
   if (!h) return false;
@@ -3758,6 +3784,10 @@ export function noteHold(holds, action, run, tic) {
   }
   h.at = tic;
   h.run = run;
+  /* `down` is set by a press and cleared by a release, and while it is set the hold does not
+   * expire at all. That is what makes movement smooth and lets two directions coexist; the timed
+   * window below is only ever reached by a window with no releases. */
+  h.down = true;
   return repeat;
 }
 
@@ -3779,7 +3809,11 @@ export function heldNow(holds, tic) {
   const out = [];
   for (const a of HELD_ACTIONS) {
     const h = holds[a];
-    if (h.at >= 0 && tic - h.at <= window) out.push([a, h.run]);
+    if (h.at < 0) continue;
+    /* A key known to be DOWN is held, full stop. The timed window is the fallback for a window
+     * that gets no releases, and a program with them never reaches it -- which is why the jitter
+     * goes away rather than being tuned away. */
+    if (h.down || tic - h.at <= window) out.push([a, h.run]);
   }
   return out;
 }
@@ -3919,9 +3953,10 @@ export function intentFor(ev) {
   const mods = ev.mods >>> 0;
   const run = (mods & WMOD_SHIFT) !== 0;
   const strafe = (mods & WMOD_ALT) !== 0;
-  if (strafe && action === "turnLeft") return { action: "strafeLeft", run, strafe };
-  if (strafe && action === "turnRight") return { action: "strafeRight", run, strafe };
-  return { action, run, strafe };
+  const release = (mods & WMOD_RELEASE) !== 0;
+  if (strafe && action === "turnLeft") return { action: "strafeLeft", run, strafe, release };
+  if (strafe && action === "turnRight") return { action: "strafeRight", run, strafe, release };
+  return { action, run, strafe, release };
 }
 
 /**
@@ -4302,7 +4337,7 @@ export async function run(env) {
     /* `repeats` against `thrusts` is what says the hold is working: a repeat is a key event the
      * platform sent, a thrust is a tic the player accelerated for, and before §14 the two were
      * equal because a press moved the player exactly once. */
-    thrusts: 0, repeats: 0, holdTics: 0, gunPixels: 0, barPixels: 0,
+    thrusts: 0, repeats: 0, releases: 0, holdTics: 0, gunPixels: 0, barPixels: 0,
     dryFires: 0, shots: 0, shotHits: 0, monstersWoke: 0, monstersKilled: 0, monsterHits: 0,
     damageTaken: 0, died: 0,
     why: "", holdWhy: "",
@@ -4350,7 +4385,11 @@ export async function run(env) {
   std.say(env, `${NAME}: arrows turn and walk, WASD moves, comma and period strafe, `
     + `space opens, x quits\n`);
 
-  const made = env.win.create({ title: `${NAME} — ${mapName}`, w: WIN_W, h: WIN_H });
+  /* `WINF_KEY_RELEASE`: this program is the reason constraint 389's deferral was lifted, so it is
+   * the one window that asks. Everything else goes on seeing presses only. */
+  const made = env.win.create({
+    title: `${NAME} — ${mapName}`, w: WIN_W, h: WIN_H, flags: WINF_KEY_RELEASE,
+  });
   if (typeof made === "number") {
     account.why = `win_create: ${std.errnoName(made)}`;
     return { exit: 3, ...account, errno: -made };
@@ -4451,6 +4490,10 @@ export async function run(env) {
             const want = intentFor(ev);
             if (!want) { account.unknownKeys += 1; continue; }
             const action = want.action;
+            /* A release is not a second press. Every verb below acts once, so acting on the key
+             * going up would fire each of them twice -- quit, use, fire and a weapon switch. Only
+             * the held directions above read a release. */
+            if (want.release) continue;
             if (action === "quit") { quit = true; break; }
             if (action === "fire") {
               account.fires += 1;
@@ -4469,7 +4512,11 @@ export async function run(env) {
              * tic in `thrustHeld`, so a held key accelerates on the frame clock instead of on the
              * keyboard's repeat rate (§14). A turn and a use still act where they are pressed. */
             if (HELD_ACTIONS.includes(action)) {
-              if (noteHold(holds, action, want.run, account.tics)) account.repeats += 1;
+              if (want.release) {
+                if (releaseHold(holds, action)) account.releases += 1;
+              } else if (noteHold(holds, action, want.run, account.tics)) {
+                account.repeats += 1;
+              }
               continue;
             }
             const did = applyAction(world, player, action, want.run);

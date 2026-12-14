@@ -25,6 +25,7 @@ import {
 import { iconMarkup, iconForProgram } from "./icons.mjs";
 import {
   WEV_KEY, WEV_CLOSE, WEV_FOCUS, WEV_POINTER, WMOD_SHIFT, WMOD_CTRL, WMOD_ALT, WMOD_META,
+  WMOD_RELEASE,
   WPTR_DOWN, WPTR_UP, WPTR_MOVE, WPTR_CLICK2, WPTR_CLICK3, WPTR_LEAVE, packKeyBytes,
   WCUR_DEFAULT, WCUR_CSS,
   WKEY_LEFT, WKEY_RIGHT, WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END,
@@ -816,6 +817,17 @@ export class WinHost {
     win.bodyEl.append(el);
     entry.softKeys = el;
 
+    /* `keyup` beside `keydown`, and the two are NOT symmetric in what they mean. A press is a
+     * character or a command; a release is only ever the end of a hold, which is why nothing reads
+     * one unless it asked (389). `preventDefault` is NOT called on a release: there is no default
+     * action on a key going up to suppress, and calling it anyway would be cargo. */
+    el.addEventListener("keyup", (e) => {
+      const bytes = bytesForKey(e);
+      const sym = bytes ? 0 : keysymForKey(e);
+      if (!bytes && !sym) return;
+      this.#keys(entry.id, bytes, e, sym, true);
+    });
+
     el.addEventListener("keydown", (e) => {
       const bytes = bytesForKey(e);
       const sym = bytes ? 0 : keysymForKey(e);
@@ -1059,17 +1071,30 @@ export class WinHost {
 
   /** One key press into one window. `sym` is the keysym and is used only when there are no
    *  bytes — the two are disjoint at the source as well as in the record. */
-  #keys(id, bytes, event, sym = 0) {
+  #keys(id, bytes, event, sym = 0, release = false) {
     const entry = this.get(id);
     if (!entry) return;
-    this.stats.keys += 1;
-    const mods = modifierBits(event);
+    /* A release is the same record with one bit set (389, `WMOD_RELEASE`). The page sends every
+     * one it sees and the kernel drops those no window asked for, which is constraint 226's split:
+     * the page decides nothing about who may hear what.
+     *
+     * A release is not counted as a key, and that is not bookkeeping. `stats.keys` and
+     * `stats.keysyms` are what checks read to say how many presses a reader made, so counting a
+     * release in them doubles every figure: m18 asserts a process saw two keysyms and the page's
+     * own counter went to four, against a process that correctly saw two. The releases have their
+     * own counter. */
+    const mods = modifierBits(event) | (release ? WMOD_RELEASE : 0);
+    if (release) {
+      this.stats.keyReleases = (this.stats.keyReleases | 0) + 1;
+    } else {
+      this.stats.keys += 1;
+    }
     /* A KEYSYM RECORD IS `a = 0` WITH THE SYM IN `c`, which is what `keysymOf` reads and what makes
      * `keyBytesOf` answer empty for it. Counted apart from the byte keys, because "the arrows
      * arrived" and "the keyboard works" are different claims and a check asserting the first should
      * not be satisfiable by the second. */
     if (!bytes && sym) {
-      this.stats.keysyms = (this.stats.keysyms | 0) + 1;
+      if (!release) this.stats.keysyms = (this.stats.keysyms | 0) + 1;
       this.post({ t: "win-in", win: id, evs: [{ type: WEV_KEY, mods, a: 0, b: 0, c: sym }] });
       return;
     }
@@ -1342,6 +1367,17 @@ export class WinHost {
       // browser took away, so reporting it as a drop wherever the pointer happened to be would
       // deliver a payload the user never let go of.
       this.#dragRelease(entry, e, true);
+    });
+    /* `keyup` on the SURFACED window's own element, which is the route a game uses. The soft-key
+     * textarea has its own pair; this is the one a desktop reader's keyboard reaches, and without
+     * it a program that asked for releases would be told about them on a touchscreen only.
+     *
+     * No `preventDefault`: a key going up has no default action to suppress. */
+    el.addEventListener("keyup", (e) => {
+      const bytes = bytesForKey(e);
+      const sym = bytes ? 0 : keysymForKey(e);
+      if (!bytes && !sym) return;
+      this.#keys(entry.id, bytes, e, sym, true);
     });
     el.addEventListener("keydown", (e) => {
       const bytes = bytesForKey(e);

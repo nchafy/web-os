@@ -4900,3 +4900,31 @@ and
     shipped and moves the run ratio alone; `mouse-absolute` turns from the pointer's absolute x
     rather than the delta, which still moves the view when the mouse moves and so is invisible by
     playing.
+
+394. **The window ABI carries a key release, opt-in per window, and 389's deferral is lifted.**
+    Constraint 389 recorded that a press arrives and a release does not, so a held direction cannot
+    be read, and declined to fix it: "a released key is a fact every program would then have to
+    handle and no other program needs it yet." That reason is what shapes the fix rather than an
+    argument against it. A release is `WMOD_RELEASE` on an ordinary `WEV_KEY`, and a window is sent
+    one only if it set `WINF_KEY_RELEASE` on `win_create` — so `sh`, `files` and `editor` are
+    unaffected by construction and not by review.
+    **The flags word already existed and nothing could set it.** `win_create`'s signature has read
+    `(w, h, owner, flags, x, y, title)` since M7, the handler never read A3, and
+    `src/libos/syscall.mjs`'s `winCreate` passed a literal 0 in that slot — so the extension point
+    was documented, reachable by the kernel and unreachable by any program. Both halves were
+    needed.
+    **The gate is the kernel's and not the page's** (226). `src/wm/winhost.mjs` sends every release
+    it sees and `WinMgr.feed` drops the ones no window asked for, counted as
+    `stats.releasesDropped`. The page holds no per-window policy it would have to be kept in step
+    with.
+    **A release is not a press and must not be counted as one.** `stats.keys` and `stats.keysyms`
+    are what checks read to say how many presses a reader made; counting a release in them doubled
+    every figure, and `m18` failed asserting a process saw two keysyms while the page's own counter
+    read four — over a process that correctly saw two. The releases have their own counter.
+    **What it closes, measured.** Three attempts at smooth movement failed before this because a
+    hold had to be inferred from the platform's key repeat (393). A platform repeats only the last
+    key pressed, so a second held direction expired while the first was still down: walking and
+    turning at once was impossible by construction, which is what a reader reported after each
+    attempt. `bench/m37-doom/controls.mjs` now asserts two directions held together produce two
+    thrusts a tic, and that releasing one leaves the other held. The repeat machinery stays as the
+    fallback for a window that did not ask, with `--control hold-without-a-repeat` on that path.

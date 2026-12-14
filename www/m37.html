@@ -190,7 +190,13 @@ function standingFrame(read) {
      z would render a correct frame from the wrong eye and report the program as broken. */
   const player = spawnPlayer(read.level)
   const r = makeRenderer(read.wad, read.level)
-  const view = { x: player.x, y: player.y, z: player.z + VIEW_HEIGHT, angle: player.angle }
+  /* `player` rides the view, and omitting it is what made this clause fail once the weapon and
+     the status bar existed: the program's frame carries a gun and an `STBAR` and the page's
+     reference carried neither, so every sampled pixel in the bottom third disagreed over a
+     renderer that was correct. The view is what tells `renderFrame` there is a player to draw. */
+  const view = {
+    x: player.x, y: player.y, z: player.z + VIEW_HEIGHT, angle: player.angle, player,
+  }
   const stats = renderFrame(r, view)
   /* The SAME `frameToStrips` the program calls. The 8-bit frame has to become the RGBA a payload
      carries, and the row's position WITHIN its strip is the arithmetic that matters — see the

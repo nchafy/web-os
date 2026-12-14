@@ -1037,6 +1037,9 @@ HANDLERS.win_create = (p, k) => {
     w: p.ctl[A0] | 0,
     h: p.ctl[A1] | 0,
     owner: p.ctl[A2] | 0,
+    /* A3 is the FLAGS word this call's own signature has always named and which nothing read. The
+     * only bit is `WINF_KEY_RELEASE` (389). */
+    flags: p.ctl[A3] | 0,
     x: p.ctl[A4] | 0,
     y: p.ctl[A5] | 0,
   });

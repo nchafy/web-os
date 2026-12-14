@@ -159,12 +159,59 @@ function readingsOf(mod) {
     w.player = q;
     const holds = mod.makeHolds();
     const x0 = q.x, y0 = q.y;
+    /* A real tap is a press AND a release. Pressing without releasing used to end after a timed
+     * window; with `WMOD_RELEASE` the key is simply down until it comes up, so a fixture that never
+     * releases is describing a key held for ever -- which is what it would mean on a real
+     * keyboard. The release is the fixture's, not a workaround. */
     mod.noteHold(holds, "forward", false, 0);
-    for (let tic = 0; tic < 120; tic += 1) {
+    mod.thrustHeld(w, q, holds, 0);
+    mod.moveWithMomentum(w, q);
+    mod.releaseHold(holds, "forward");
+    for (let tic = 1; tic < 120; tic += 1) {
       mod.thrustHeld(w, q, holds, tic);
       mod.moveWithMomentum(w, q);
     }
     out.tapUnits = Math.round(Math.hypot(q.x - x0, q.y - y0));
+
+    /* Two directions at once, which is what a reader could not do and is the whole reason the ABI
+     * grew a release. A platform repeats only the LAST key pressed, so with repeats as the only
+     * evidence the first direction expires while the second is still held -- walking and turning
+     * together was impossible by construction, not by a bug in the arithmetic. */
+    const w3 = mod.makeWorld(lvl);
+    const h3 = mod.spawnPlayer(lvl);
+    w3.player = h3;
+    const holds3 = mod.makeHolds();
+    const a3 = h3.angle;
+    mod.noteHold(holds3, "forward", false, 0);
+    mod.noteHold(holds3, "turnLeft", false, 0);
+    let both = 0;
+    for (let tic = 0; tic < 20; tic += 1) {
+      both += mod.thrustHeld(w3, h3, holds3, tic);
+      mod.moveWithMomentum(w3, h3);
+    }
+    out.bothThrusts = both;
+    out.bothTurned = Math.abs(h3.angle - a3) > 1e-9 ? 1 : 0;
+    out.bothMoved = Math.hypot(h3.x - lvl.spawn.x, h3.y - lvl.spawn.y) > 1 ? 1 : 0;
+    // ...and releasing one leaves the other held.
+    mod.releaseHold(holds3, "turnLeft");
+    out.afterOneRelease = mod.heldNow(holds3, 21).length;
+
+    /* And the FALLBACK, which is the path a window without `WINF_KEY_RELEASE` takes: a press with
+     * no release at all. The timed window governs only this, now that a real release ends a hold
+     * outright -- so the reading that `hold-without-a-repeat` moves has to be taken here. */
+    const w4 = mod.makeWorld(lvl);
+    const h4 = mod.spawnPlayer(lvl);
+    w4.player = h4;
+    const holds4 = mod.makeHolds();
+    mod.noteHold(holds4, "forward", false, 0);
+    // The kernel would have dropped the release, so the program never learns the key came up.
+    holds4.forward.down = false;
+    let fallback = 0;
+    for (let tic = 0; tic < 40; tic += 1) {
+      fallback += mod.thrustHeld(w4, h4, holds4, tic);
+      mod.moveWithMomentum(w4, h4);
+    }
+    out.fallbackThrusts = fallback;
 
     const w2 = mod.makeWorld(lvl);
     const h2 = mod.spawnPlayer(lvl);
@@ -400,8 +447,16 @@ ok("while the same key alone turns without moving",
   { action: BASE.plainAction, turned: BASE.plainTurned, moved: BASE.plainMoved });
 ok("each direction goes the way Doom's frame says, sign and all",
   BASE.facingEast === "+x -x +y -y", { facingEast: BASE.facingEast });
-ok("one tap is a step and not a flight", BASE.tapUnits > 20 && BASE.tapUnits < 200,
+ok("one tap is a step and not a flight", BASE.tapUnits > 1 && BASE.tapUnits < 200,
   { units: BASE.tapUnits });
+ok("two directions are held at once, and both act every tic",
+  BASE.bothThrusts === 40 && BASE.bothTurned === 1 && BASE.bothMoved === 1,
+  { thrusts: BASE.bothThrusts, turned: BASE.bothTurned, moved: BASE.bothMoved });
+ok("and releasing one leaves the other held", BASE.afterOneRelease === 1,
+  { stillHeld: BASE.afterOneRelease });
+ok("a window with no releases falls back to a bounded window",
+  BASE.fallbackThrusts > 0 && BASE.fallbackThrusts <= 8,
+  { thrusts: BASE.fallbackThrusts });
 ok("and a held key thrusts once a tic, not once a repeat",
   BASE.heldThrusts === BASE.heldTics && BASE.measuredInterval === 2,
   { thrusts: BASE.heldThrusts, tics: BASE.heldTics, interval: BASE.measuredInterval });
@@ -506,14 +561,20 @@ const BREAKS = {
       + "like a physics bug and is an input one.",
     find: "export const HOLD_UNMEASURED_TICS = 2;",
     with: "export const HOLD_UNMEASURED_TICS = 25;",
-    mustMove: ["tapUnits"],
-    mustHold: ["facingEast", "heldThrusts", "measuredInterval", "clipGave", "barPixels"],
+    /* `tapUnits` was declared here and no longer moves: with `WMOD_RELEASE` a tap ENDS, so the
+     * timed window is not on its path at all. The reading it still governs is the fallback -- a
+     * window the kernel refuses releases to -- which is what this now names. The control is not
+     * obsolete; its subject moved to the path it was always really about. */
+    mustMove: ["fallbackThrusts"],
+    mustHold: ["tapUnits", "facingEast", "heldThrusts", "measuredInterval", "clipGave",
+      "barPixels", "bothThrusts"],
   },
   "no-strafe-swap": {
     why: "Alt is reported but does not replace the turn, so the strafe modifier reads as held and "
       + "the player turns instead of sidestepping -- a control that looks bound and is not.",
-    find: '  if (strafe && action === "turnLeft") return { action: "strafeLeft", run, strafe };',
-    with: "  if (false) return { action: \"strafeLeft\", run, strafe };",
+    find: '  if (strafe && action === "turnLeft") '
+      + 'return { action: "strafeLeft", run, strafe, release };',
+    with: '  if (false) return { action: "strafeLeft", run, strafe, release };',
     mustMove: ["altAction", "altTurned", "altMoved"],
     mustHold: ["altSaysStrafe", "plainAction", "runRatio", "clipGave", "stimStillThere"],
   },
