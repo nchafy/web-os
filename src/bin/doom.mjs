@@ -3364,8 +3364,12 @@ export const DEAD_MESSAGE = "You are dead.  Press x to quit.";
 /** The status line and the message line as display-list ops, drawn over the finished frame. */
 export function hudOps(player, message) {
   const line = statusLine(player);
+  /* The baseline sits a whole glyph above the bottom edge, not 6 px. `DL_TEXT`'s `y` is a
+   * BASELINE and the glyphs descend below it, so `H - 6` put the descenders past the frame and the
+   * status line was drawn with its bottom half cut off -- legible enough in a screenshot to be
+   * mistaken for the intended look. */
   const ops = encodeTextRun(line, {
-    x: 4, y: H - 6, size: HUD_SIZE, rgba: HUD_RED,
+    x: 4, y: H - HUD_SIZE - 2, size: HUD_SIZE, rgba: HUD_RED,
   });
   if (!message) return ops;
   return ops.concat(encodeTextRun(message, {
