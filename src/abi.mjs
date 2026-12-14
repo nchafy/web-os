@@ -1800,6 +1800,24 @@ export function decodeWinItems(bytes, length = bytes.length) {
 export const DL_MAX_OPS = Math.floor(MAX_INLINE / DLOP_BYTES);
 
 /**
+ * How many rows of a table fit one batch, given what the view's fixed chrome costs and what one row
+ * costs. Four views derived this identically before it lived here, which is one piece of arithmetic
+ * written four times.
+ *
+ * `reserve` is what the CALLER promises to draw after the table — the unified window's tab strip.
+ * It exists because a batch one op over `DL_MAX_OPS` does not clip, it draws NOTHING (constraint
+ * 293), so a second drawer appending to a table that already spends the whole budget is a blank
+ * window and not a crowded one. A standalone command passes 0 and is unaffected.
+ *
+ * The `- 1` is the margin the four views already carried: `OPS_PER_ROW` is a worst-case row, and a
+ * table drawn at exactly the computed cap came to 2077 ops against 2043 once already.
+ */
+export function rowsCapFor(chromeOps, opsPerRow, reserve = 0) {
+  if (!(opsPerRow > 0)) throw new RangeError("rowsCapFor: opsPerRow must be positive");
+  return Math.floor((DL_MAX_OPS - chromeOps - reserve) / opsPerRow) - 1;
+}
+
+/**
  * The arguments are SIGNED: a rectangle may legitimately start off the left edge of a surface, and
  * a clamp at zero would move a shape rather than clip it. The COLOUR is the exception — it is read
  * back unsigned, because 0xRRGGBBAA with the alpha set is negative as an i32 and a reader that

@@ -26,7 +26,7 @@ import {
   keyBytesOf, keysymOf, wheelAt,
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_CLIP, DLC_RESET,
   DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun,
-  DL_MAX_OPS, textOpCount, NAME_MAX,
+  DL_MAX_OPS, rowsCapFor, textOpCount, NAME_MAX,
   S_IFMT, S_IFDIR, S_IFREG, S_IFLNK,
 } from "/src/abi.mjs";
 
@@ -330,7 +330,10 @@ export const VIEW_BY_DIGIT = Object.freeze(Object.fromEntries(VIEWS.map((v) => [
 const WIDEST_VIEW = VIEWS.reduce((w, v) => (v.columns.length > w.length ? v.columns : w), []);
 const OPS_PER_ROW = (WIDEST_VIEW.length - 1) * textOpCount(24) + textOpCount(NAME_MAX) + 2;
 const CHROME_OPS = 64;
-const ROWS_CAP = Math.floor((DL_MAX_OPS - CHROME_OPS) / OPS_PER_ROW) - 1;
+/** This view's row cap, leaving `reserve` ops for whatever draws after the table. The unified
+ *  window passes its tab strip's cost; a standalone command passes nothing. */
+export const rowsCapWith = (reserve = 0) => rowsCapFor(CHROME_OPS, OPS_PER_ROW, reserve);
+const ROWS_CAP = rowsCapWith(0);
 
 /** How many rows a client box of `hCss` CSS px fits. The inverse of `DEFAULT_H`. */
 const maxRowsFor = (hCss) =>

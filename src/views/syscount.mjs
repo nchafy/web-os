@@ -25,7 +25,7 @@ import {
   WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END, keyBytesOf, keysymOf, wheelAt,
   DL_CLEAR, DL_FILL_RECT, DL_CLIP, DLC_RESET,
   DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun,
-  DL_MAX_OPS, textOpCount, MONO_ADVANCE_PER_PX, SYS_NAME,
+  DL_MAX_OPS, rowsCapFor, textOpCount, MONO_ADVANCE_PER_PX, SYS_NAME,
 } from "/src/abi.mjs";
 
 export const NAME = "syscount";
@@ -322,7 +322,10 @@ const PANE_OPS_PER_ROW = textOpCount(PANE_LEFT_MAX) + textOpCount(PANE_RIGHT_MAX
  *  module if the worst batch this file can build does not fit `DL_MAX_OPS`. */
 const FIXED_CHROME_OPS = 60;
 const CHROME_OPS = FIXED_CHROME_OPS + PANE_ROWS_CAP * PANE_OPS_PER_ROW;
-const ROWS_CAP = Math.floor((DL_MAX_OPS - CHROME_OPS) / OPS_PER_ROW) - 1;
+/** This view's row cap, leaving `reserve` ops for whatever draws after the table. The unified
+ *  window passes its tab strip's cost; a standalone command passes nothing. */
+export const rowsCapWith = (reserve = 0) => rowsCapFor(CHROME_OPS, OPS_PER_ROW, reserve);
+const ROWS_CAP = rowsCapWith(0);
 
 /**
  * The invariants that hold this file's data tables together, asserted at module load — the shape

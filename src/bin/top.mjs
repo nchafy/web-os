@@ -32,7 +32,7 @@ import {
   WKEY_UP, WKEY_DOWN, keyBytesOf, keysymOf, wheelAt,
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_CLIP, DLC_RESET,
   DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun,
-  DL_MAX_OPS, textOpCount, NAME_MAX,
+  DL_MAX_OPS, rowsCapFor, textOpCount, NAME_MAX,
   SIGTERM, SIGKILL,
 } from "/src/abi.mjs";
 
@@ -221,7 +221,7 @@ function percent(rates) {
    draws N+1 whenever the offset is not a multiple of `ROW_H`. */
 const OPS_PER_ROW = (COLUMNS.length - 1) * textOpCount(16) + textOpCount(NAME_MAX) + 2;
 const CHROME_OPS = 50;
-const ROWS_CAP = Math.floor((DL_MAX_OPS - CHROME_OPS) / OPS_PER_ROW) - 1;
+const ROWS_CAP = rowsCapFor(CHROME_OPS, OPS_PER_ROW);
 
 /** How many rows a client box of `hCss` CSS px fits. The inverse of `DEFAULT_H`. */
 const maxRowsFor = (hCss) =>

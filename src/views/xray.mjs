@@ -26,7 +26,7 @@ import {
   WKEY_PAGE_UP, WKEY_PAGE_DOWN, keyBytesOf, keysymOf, wheelAt,
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_CLIP, DLC_RESET,
   DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun,
-  DL_MAX_OPS, textOpCount, MONO_ADVANCE_PER_PX, SYS_NAME, errName,
+  DL_MAX_OPS, rowsCapFor, textOpCount, MONO_ADVANCE_PER_PX, SYS_NAME, errName,
 } from "/src/abi.mjs";
 
 export const NAME = "xray";
@@ -296,7 +296,10 @@ const OPS_PER_ROW = COLUMNS.reduce((n, c) => n + textOpCount(c.max), 0) + 2;
 const TICK_LAYERS = 2;
 const TICK_OPS_MAX = 240;
 const CHROME_OPS = 220 + TICK_LAYERS * TICK_OPS_MAX;
-const ROWS_CAP = Math.floor((DL_MAX_OPS - CHROME_OPS) / OPS_PER_ROW) - 1;
+/** This view's row cap, leaving `reserve` ops for whatever draws after the table. The unified
+ *  window passes its tab strip's cost; a standalone command passes nothing. */
+export const rowsCapWith = (reserve = 0) => rowsCapFor(CHROME_OPS, OPS_PER_ROW, reserve);
+const ROWS_CAP = rowsCapWith(0);
 
 /**
  * WHERE A SET OF RECORDS FALLS ON THE TRACK, AS CONTIGUOUS RUNS OF PIXEL COLUMNS.

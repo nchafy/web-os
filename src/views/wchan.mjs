@@ -21,7 +21,7 @@ import {
   keyBytesOf, keysymOf, wheelAt,
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_CLIP, DLC_RESET,
   DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun,
-  DL_MAX_OPS, textOpCount, MONO_ADVANCE_PER_PX,
+  DL_MAX_OPS, rowsCapFor, textOpCount, MONO_ADVANCE_PER_PX,
   SYS_NAME, unpackI64,
   F_SINK, F_FILE, F_PIPE_R, F_PIPE_W, F_TTY, F_WIN, F_SYNTH, F_TMP, F_PTY_M, F_DATA,
   REARM_MS, HB_MISS_LIMIT, HB_PERIOD_MS,
@@ -251,7 +251,10 @@ const colX = (col, right) => (col.fromRight === undefined ? col.x : right - col.
    with slack. The final `- 1` is the partial row a mid-row scroll offset exposes. */
 const OPS_PER_ROW = COLUMNS.reduce((n, c) => n + textOpCount(c.max), 0) + 2;
 const CHROME_OPS = 140 + (REND_LINES + 4) * textOpCount(120);
-const ROWS_CAP = Math.floor((DL_MAX_OPS - CHROME_OPS) / OPS_PER_ROW) - 1;
+/** This view's row cap, leaving `reserve` ops for whatever draws after the table. The unified
+ *  window passes its tab strip's cost; a standalone command passes nothing. */
+export const rowsCapWith = (reserve = 0) => rowsCapFor(CHROME_OPS, OPS_PER_ROW, reserve);
+const ROWS_CAP = rowsCapWith(0);
 
 /** How many process rows a client box of `hCss` CSS px fits. The inverse of `DEFAULT_H`. */
 const maxRowsFor = (hCss) =>

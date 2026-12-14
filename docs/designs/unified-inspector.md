@@ -38,6 +38,33 @@ why both halves are required.
    failing-capable check is not done (`CLAUDE.md` §Scope), and `audit()` enforces it.
 5. **A man page**, at `src/doc/inspect.txt`, with its `USR_ENTRIES` rows.
 
+## The op budget decides the structure, and the obvious two designs both fail
+
+Measured before `inspect.mjs` was written, because both failures are silent.
+
+**A tab strip appended to a view's batch draws nothing.** Each view sets
+`ROWS_CAP = floor((DL_MAX_OPS - CHROME_OPS) / OPS_PER_ROW) - 1`, which spends the whole budget of
+`DL_MAX_OPS` = 2043 by construction. A batch one op over the limit does not clip — it draws
+**nothing** (constraint 293, and `src/views/syscount.mjs:402` says so where it bites). So appending
+even a 20-op strip to a saturated batch is a blank window, and `src/views/syscount.mjs` already
+records the near-miss: a table at `ROWS_CAP + 1` came to 2077 ops against 2043.
+
+**Two draw batches hide the view's text from every harness.** `Surface.replay` sets `this.runs = []`
+at the top of every batch (`src/wm/surface.mjs:176`), so whichever batch is drawn last is the only
+one whose text runs a harness can read. `bench/m32-xray/drive.py`'s layout pass reads `Surface.runs`,
+and the strip has to be drawn after the view or the view's own `DL_CLEAR` erases it — which leaves
+`runs` holding the strip and nothing else. The pixels would be right and the check would go blind.
+
+**So the budget is split, not shared.** The formula above is identical in all four views and is a
+fourth copy of one piece of arithmetic. It belongs in `src/abi.mjs` as `rowsCapFor(chromeOps,
+opsPerRow, reserve)` — the one module both the kernel and a process may import — with each view
+exporting a `rowsCapWith(reserve)` over its own two inputs and keeping `ROWS_CAP = rowsCapWith(0)`
+for the standalone command. `render` then takes the cap as a state field rather than reading the
+module-scope const, so `inspect` reserves its strip's ops and the standalone path is unchanged.
+
+A reserve passed but not honoured is the inert-lever shape, so the gate is a clause asserting that
+a render given a reserve returns a batch at least that many ops shorter, not merely that it returns.
+
 ## What must not be redone
 
 **Do not extract the three readers before `inspect` imports them.** A reader with no second caller
