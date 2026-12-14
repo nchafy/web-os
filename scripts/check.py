@@ -9376,6 +9376,17 @@ def _m37_frame_row_offset(source: pathlib.Path) -> pathlib.Path:
 #: out-of-bounds assignment is dropped. That is the defect named rather than inferred, and it does
 #: not depend on which rows a lattice happens to hit.
 #:
+#: The THIRD correction removed the flat-colour clause from the declared set, and adding the alpha
+#: clause is what caused it. Reading alpha meant sampling one point per strip, which puts
+#: strip 0 -- the strip this patch draws CORRECTLY -- into the sample, so the broken world's
+#: sample carries
+#: that strip's real content: 6 distinct colours over 25 matches with 5 moved, measured
+#: 2026-12-14. The clause therefore HOLDS under this control, the registry gate refused the run
+#: for exactly that reason, and the critic's observation was right about the mechanism while being
+#: wrong about which clause to change. An anti-vacuity guard is not a consequence of this defect
+#: and MUST NOT be declared as one; it still earns its place in the check, where a flat frame
+#: compared against a flat frame would otherwise satisfy 25 matches.
+#:
 #: So the browser's pixel comparison is a check on the CHANNEL -- a blit that did not land, a strip
 #: the page drew at the wrong offset, a payload that did not cross -- and not on the program's
 #: addressing. The addressing is gated where a reader with an INDEPENDENT reader exists:
@@ -9383,7 +9394,6 @@ def _m37_frame_row_offset(source: pathlib.Path) -> pathlib.Path:
 #: writer's arithmetic. The two halves are not substitutes and this control is what showed it.
 _FRAME_ROW_OFFSET_FAILS = (
     "every strip on screen carries written pixels",
-    "and the sample is not one flat colour",
     "the page's own verdict is ok",
 )
 
@@ -11912,8 +11922,8 @@ CONTROLS: Dict[str, NegativeControl] = {
             "every one of them are never touched -- a quarter of the picture, drawn four times "
             "over. `bench/m37-doom/assets.mjs --control strip-row-offset` is the same break under "
             "node and measures it as 16,000 of 64,000 pixels covered.\n"
-            "What must break: the strip-coverage clause, the flat-colour clause, and the "
-            "page's own verdict. Three labels, and the set took TWO corrections to arrive at. "
+            "What must break: the strip-coverage clause and the page's own verdict. Two "
+            "labels, and the set took THREE corrections to arrive at. "
             "The first declaration named the "
             "pixel comparison, on the reasoning that patching the program moves one side only. "
             "It does not: `www/m37.html` imports `renderFrame` from the SERVED copy of "
@@ -11937,6 +11947,13 @@ CONTROLS: Dict[str, NegativeControl] = {
             "`encodeBitmap` zero-fills and `renderFrame` fills every column from ceiling to "
             "floor, 16,000 of 16,000 pixels per strip at alpha 255, so an alpha of 0 is a payload "
             "nothing was written into.\n"
+            "The THIRD correction dropped the flat-colour clause from the declared set, and "
+            "adding the alpha clause is what caused it: one point per strip puts strip 0 -- "
+            "the one this patch draws CORRECTLY -- into the sample, so the broken world still "
+            "shows that strip's real content, 6 distinct colours over 25 matches with 5 "
+            "moved. The clause holds here, so the critic was right about the mechanism and "
+            "wrong about which clause to change. It stays in the check as an anti-vacuity "
+            "guard and is no longer claimed as a consequence of this defect.\n"
             "What that means for the division of labour, stated rather than implied. The "
             "browser's pixel comparison is a check on the CHANNEL: a blit that did not land, a "
             "strip the page drew at the wrong offset, a payload that did not cross. It is NOT a "
