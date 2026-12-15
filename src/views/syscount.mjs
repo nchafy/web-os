@@ -343,20 +343,48 @@ const RULE_Y = HEAD_H - 3;
  */
 const CEN_PAD = 8;
 const CEN_LABEL_H = 15;
-const CEN_GRAPH_H = 44;
 const CEN_VALUE_H = 15;
 const CEN_WARN_H = 14;
-const CEN_PANEL_H = CEN_PAD + CEN_LABEL_H + CEN_GRAPH_H + CEN_VALUE_H + CEN_WARN_H + CEN_PAD;
-/** The whole stack, which is what the right-hand column gives up to the census. */
+/** Everything in a panel that is NOT the graph: the two pads and the three lines of text. */
+const CEN_CHROME_H = CEN_PAD + CEN_LABEL_H + CEN_VALUE_H + CEN_WARN_H + CEN_PAD;
+/**
+ * The graph's own height, floored and capped, and a FUNCTION of the room because the seam above it
+ * moves.
+ *
+ * The floor is what the stack is sized at: 44 px over about 280 of width is a graph, and it is what
+ * fits four panels into the default window exactly. The cap is there because a graph taller than it
+ * is wide stops reading as a series and starts reading as a bar chart of one column -- and because
+ * four panels filling a 1,000 px column would put 200 px of empty track above every reading.
+ *
+ * This is what makes the census seam DO something. Anchored to the bottom with a fixed panel
+ * height, dragging the seam up left a growing band of empty paper between the parked pane and the
+ * census -- the divider moved and neither section used what it was given, which is the
+ * live-looking control one step removed. The panels divide the room now, so a reader who wants
+ * taller graphs drags the seam up and gets them.
+ */
+const CEN_GRAPH_MIN = 44;
+/** How much of the right-hand column the census rests at, as a share. Under a half, so the parked
+ *  pane stays the larger of the two: it names one process per row and a busy desktop has many,
+ *  while the census has exactly four readings however much room it is given. */
+const CEN_COLUMN_SHARE = 0.45;
+const CEN_GRAPH_MAX = 120;
+const cenGraphHFor = (room) => Math.max(CEN_GRAPH_MIN, Math.min(CEN_GRAPH_MAX,
+  Math.floor(room / METERS.length) - CEN_CHROME_H));
+/** A panel's pitch, which IS the sum of its parts and never a second constant: a panel cannot be
+ *  edited into overlapping its neighbour. */
+const cenPanelHFor = (room) => CEN_CHROME_H + cenGraphHFor(room);
+/** The stack at its FLOOR, which is what the right-hand column gives up to the census when nothing
+ *  has been dragged, and what the seam's resting position is derived from. */
+const CEN_PANEL_H = CEN_CHROME_H + CEN_GRAPH_MIN;
 const CEN_STACK_H = METERS.length * CEN_PANEL_H;
 export const DEFAULT_H = Math.max(HEAD_H + ROWS_WANTED * ROW_H, CEN_STACK_H + 80) + FOOT_H;
 /** A panel's own top edge within the stack, and the four boxes a panel is made of, measured from
  *  it. One function per band, so a changed height moves everything below it and nothing else. */
-const cenPanelTop = (i) => i * CEN_PANEL_H;
+const cenPanelTop = (i, room) => i * cenPanelHFor(room);
 const cenLabelY = (top) => top + CEN_PAD;
 const cenGraphTop = (top) => top + CEN_PAD + CEN_LABEL_H;
-const cenValueY = (top) => cenGraphTop(top) + CEN_GRAPH_H + 3;
-const cenWarnY = (top) => cenValueY(top) + CEN_VALUE_H;
+const cenValueY = (top, room) => cenGraphTop(top) + cenGraphHFor(room) + 3;
+const cenWarnY = (top, room) => cenValueY(top, room) + CEN_VALUE_H;
 const METER_TEXT_PX = TEXT_PX - 1;
 /** The longest meter label, which prices the one text run a panel's heading costs. Derived and not
  *  a chosen number: a width hand-set to the longest string of the day is wrong the moment a string
@@ -464,7 +492,21 @@ const SEAM_PANE = Object.freeze({
 const SEAM_CENSUS = Object.freeze({
   id: "census",
   axis: "y",
-  of: (box) => box.h - FOOT_H - CEN_STACK_H - PANE_GAP / 2,
+  /* A SHARE of the column, floored at the stack's own minimum and capped at four full panels.
+   *
+   * It was `CEN_STACK_H` outright, which is right at the design height and wrong above it: a
+   * 1,400 px window put four 44 px graphs at the bottom and left 950 px of empty paper above them,
+   * because the stack was anchored to the bottom and could not grow. The share is under a half so
+   * the parked pane stays the larger of the two -- it names one process per row and a busy desktop
+   * has many, while the census has exactly four readings however much room it is given.
+   *
+   * The floor is what keeps the default picture unchanged: at the design height the share computes
+   * smaller than the stack's minimum, so `Math.max` returns the minimum and the resting position
+   * is the one it always was. */
+  of: (box) => box.h - FOOT_H - PANE_GAP / 2 - Math.min(
+    METERS.length * (CEN_CHROME_H + CEN_GRAPH_MAX),
+    Math.max(CEN_STACK_H, Math.round(box.h * CEN_COLUMN_SHARE)),
+  ),
   /* One pane row below the heads at the top, and one whole census panel above the footer at the
    * bottom. The floor is what `censusPanelsFor` gives way to: a window too short for four panels
    * draws fewer, and the seam stops rather than the stack sliding under the footer. */
@@ -1486,8 +1528,13 @@ export const SYSCOUNT_METRICS = Object.freeze({
      meters there are, where each one's baseline is, and the three x a line is built from. A probe
      that spelled any of these would be asserting its own layout against the one the view drew. */
   METERS, METER_TEXT_PX, SPARK_COLS,
-  CEN_PAD, CEN_LABEL_H, CEN_GRAPH_H, CEN_VALUE_H, CEN_WARN_H, CEN_PANEL_H, CEN_STACK_H,
+  CEN_PAD, CEN_LABEL_H, CEN_VALUE_H, CEN_WARN_H, CEN_CHROME_H, CEN_PANEL_H, CEN_STACK_H,
+  CEN_GRAPH_MIN, CEN_GRAPH_MAX, CEN_COLUMN_SHARE, cenGraphHFor, cenPanelHFor,
   cenPanelTop, cenLabelY, cenGraphTop, cenValueY, cenWarnY, cenInnerW,
+  /** The room the stack divides, given the box and the seams a reader has dragged. Published
+   *  because every panel's height comes out of it, so a driver outside the process reads the room
+   *  rather than re-deriving the seam. */
+  cenRoomFor: (hCss, off) => Math.max(0, hCss - FOOT_H - censusTopOf({ w: GRID_W, h: hCss }, off)),
   /** Where the census stack's first panel begins, given the client box's height AND the seams a
    *  reader has dragged. Below it is the stack and above it the parked pane, so this is the one
    *  seam between the right column's two sections and the one number a driver outside the process
@@ -1499,8 +1546,10 @@ export const SYSCOUNT_METRICS = Object.freeze({
    *  the bottom edge is numerals drawn over the sampling line and a graph drawn off the window.
    *  `censusTopFor` floors at one row below the heads, so on a window too short for the stack the
    *  seam stops moving and this is what gives way instead. */
-  censusPanelsFor: (hCss, off) => Math.max(0, Math.min(METERS.length,
-    Math.floor((hCss - FOOT_H - censusTopOf({ w: GRID_W, h: hCss }, off)) / CEN_PANEL_H))),
+  censusPanelsFor: (hCss, off) => {
+    const room = Math.max(0, hCss - FOOT_H - censusTopOf({ w: GRID_W, h: hCss }, off));
+    return Math.max(0, Math.min(METERS.length, Math.floor(room / cenPanelHFor(room))));
+  },
   METER_VALUE_MAX,
   ROWS_WANTED, ROWS_CAP, DEFAULT_H, TEXT_PX, OPS_PER_ROW, CHROME_OPS, PANE_OPS_PER_ROW,
   UNKNOWN_CELL, SAMPLE_MS, TRACE_PATH, MONO_ADVANCE_PER_PX,
@@ -1931,8 +1980,13 @@ export function render(state) {
    * preference: the clip is the table's rows band and a clip only ever intersects, so a panel drawn
    * inside it would be cut away entirely (constraint 293's neighbour -- the ops are emitted, the
    * pixels are not). */
-  const cenPanels = Math.max(0, Math.min(METERS.length,
-    Math.floor((viewH - FOOT_H - cenTop) / CEN_PANEL_H)));
+  /* The room the stack has, which every panel's own height is divided out of. Measured from the
+     seam a reader may have moved, so dragging it up makes the graphs taller rather than leaving
+     paper behind. */
+  const cenRoom = Math.max(0, viewH - FOOT_H - cenTop);
+  const cenPanelH = SYSCOUNT_METRICS.cenPanelHFor(cenRoom);
+  const cenGraphH = SYSCOUNT_METRICS.cenGraphHFor(cenRoom);
+  const cenPanels = Math.max(0, Math.min(METERS.length, Math.floor(cenRoom / cenPanelH)));
   /* A window too short for the stack draws fewer panels, and SAYS which are missing. A reading
      that is simply absent is the defect D7 names -- a clean picture of an incomplete one -- and
      the meters are the band that exists to refuse it, so the band going quiet silently is the
@@ -1941,13 +1995,13 @@ export function render(state) {
     ops.push(...encodeTextRun(clipTo(`+${METERS.length - cenPanels} more: `
       + METERS.slice(cenPanels).map((m) => m.label).join(", "),
     monoFit(cenInnerW(paneW), METER_TEXT_PX)), {
-      x: px(paneLeft + CEN_PAD), y: px(cenTop + cenPanelTop(cenPanels) + CEN_PAD),
+      x: px(paneLeft + CEN_PAD), y: px(cenTop + cenPanelTop(cenPanels, cenRoom) + CEN_PAD),
       size: px(METER_TEXT_PX), rgba: LOSS_INK, flags: DLT_MONO,
     }));
   }
   for (let i = 0; i < cenPanels; i += 1) {
     const m = METERS[i];
-    const top = cenTop + cenPanelTop(i);
+    const top = cenTop + cenPanelTop(i, cenRoom);
     const read = m.of(account, { mib, noCensus });
     const frac = m.frac(account);
     const ink = m.ink ? m.ink() : HEAD_INK;
@@ -1958,7 +2012,7 @@ export function render(state) {
       flags: DLT_MONO | DLT_BOLD,
     }));
     const graphTop = px(cenGraphTop(top));
-    const graphH = px(CEN_GRAPH_H);
+    const graphH = px(cenGraphH);
     const graphX = px(paneLeft + CEN_PAD);
     const graphW = px(innerW);
     ops.push({
@@ -1992,12 +2046,12 @@ export function render(state) {
       });
     }
     ops.push(...encodeTextRun(clipTo(frac == null ? UNKNOWN_CELL : read.text, fit), {
-      x: px(paneLeft + CEN_PAD), y: px(cenValueY(top)), size: px(METER_TEXT_PX),
+      x: px(paneLeft + CEN_PAD), y: px(cenValueY(top, cenRoom)), size: px(METER_TEXT_PX),
       rgba: INK_DIM, flags: DLT_MONO,
     }));
     if (read.warn) {
       ops.push(...encodeTextRun(clipTo(read.warn, fit), {
-        x: px(paneLeft + CEN_PAD), y: px(cenWarnY(top)), size: px(METER_TEXT_PX),
+        x: px(paneLeft + CEN_PAD), y: px(cenWarnY(top, cenRoom)), size: px(METER_TEXT_PX),
         rgba: LOSS_INK, flags: DLT_MONO,
       }));
     }

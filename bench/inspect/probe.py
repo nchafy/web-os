@@ -244,6 +244,10 @@ METER_BAND = r"""((title) => {
     const cenTop = M.censusTopFor(viewH);
     const panels = M.censusPanelsFor(viewH);
     const innerW = M.cenInnerW(M.PANE_W);
+    /* The room the stack divides, which is what every panel's height comes out of. A panel is not
+       a constant any more: the seam above it moves, and the panels divide what is left so that
+       dragging it up makes the graphs taller rather than leaving paper behind. */
+    const room = M.cenRoomFor(viewH, {});
     /* The midpoint of the newest column's own boundary pair, which is the only x guaranteed to be
        inside it at every panel width: the view tiles with `round(k * w / SPARK_COLS)`. */
     const graphW = px(innerW);
@@ -258,17 +262,19 @@ METER_BAND = r"""((title) => {
       footTop: px(viewH - M.FOOT_H),
       panels,
       innerW,
+      room,
+      graphH: M.cenGraphHFor(room),
       headH: px(M.HEAD_H),
       meters: M.METERS.slice(0, panels).map((meter, i) => {
-        const top = cenTop + M.cenPanelTop(i);
+        const top = cenTop + M.cenPanelTop(i, room);
         const graphTop = px(M.cenGraphTop(top));
-        const graphH = px(M.CEN_GRAPH_H);
+        const graphH = px(M.cenGraphHFor(room));
         return {
           id: meter.id,
           label: meter.label,
           labelX: px(paneLeft + M.CEN_PAD),
           labelY: px(M.cenLabelY(top)),
-          valueY: px(M.cenValueY(top)),
+          valueY: px(M.cenValueY(top, room)),
           nowX,
           nowBottomAt: at(nowX, graphTop + graphH - 1),
           /* The row just ABOVE the hairline, which is what pins the ORIENTATION. A column grown

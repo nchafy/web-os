@@ -154,6 +154,10 @@ src/
                   a program's imports (391). Reviewed as untrusted-adjacent, like `libos/`. **Its
                   top level MUST stay frozen tables**: function bodies cost 0.16 ms a process and
                   module-scope work costs 5.60 ms for the same bytes, charged to every process
+    seams.mjs     where two sections of one window meet, and what a reader may do to it. One
+                  definition for four views: the line, the grab zone wider than the line, a floor
+                  under each section, and the stored displacement. `debugfs` declares none — it is
+                  one table, and a grip on a one-section window would be a control that does nothing
   wm/             userland window manager
     window.mjs    the frame: geometry, clamp, drag, arrow keys, the four glass strips, the eight
                   resize grips, Aero Snap's three thresholds, and `boxForState`
@@ -353,6 +357,7 @@ is `isTrusted: false`, counted in `stats.touchPresses`/`touchMenus`/`touchWheels
 rather than hidden, and **a clause about a MOUSE must read `rightPresses` MINUS `touchMenus`**
 (367). `#focusKeyboard` is asked per focus and never cached, because `matchMedia` at construction
 time says nothing about a reader who later docks a keyboard (370) |
+| What a seam is, and how far it may be dragged | `src/views/seams.mjs` — `SEAM_W`, `SEAM_GRAB`, `SEAM_FLOOR`, `SEAM_INK`, `seamFrame`, `seamAt`, `seamOffsetFor`, `seamOps`, `seamPressVerb`, `applySeamVerb`, `SEAM_SEED`, `SEAM_OPS_EACH`. Each view declares only a frozen table of rows — `{id, axis, of, lo?, hi?, span?}` — and reads the resolved frame for its geometry, its hit test and its drawing, so the hairline a reader grabs and the sections it divides cannot come apart. **What is stored is a DISPLACEMENT and not a position**: every view derives its dividers from the window's own size, so a stored position freezes one — a window widened by 400 px leaves the pane where it was and gives the whole gain to the table, which is `--control absolute-position`. **The line and the grab zone are two constants and MUST NOT be merged**: a hairline is right because the sections' own paper already reads as a division, and a one-pixel target is not hittable. **A seam reaches only the section it divides** (`span`), measured — without it a press at x = 10 on the census seam's own y re-divided a column the reader was not pointing at. **The grab is STICKY and only a release ends it**: the zone is 8 px and a sample arrives per frame, so a seam that moved only under the pointer stops dead under a normal drag — which is why `src/bin/inspect.mjs` forwards a buttonless pointer record at all. `wchan`'s seam is the one that reads content: undragged it floats up to meet a short list, and once dragged the float stops, because otherwise a process parking would move a divider just placed and a drag on a short list would do nothing. `bench/seams/probe.mjs` is the gate, with six controls; `bench/inspect/probe.py`'s `aDragOnTheSeamMovesBothSections` is the one real pointer |
 | The numbered constraints | `docs/CONSTRAINTS.md`. Code cites by number and does not restate the argument |
 
 **Known second copies, not yet removed.** Addresses, not arguments. Re-grep before trusting any
@@ -1247,6 +1252,24 @@ python3 bench/m32-xray/firefox-xray.py           # the X-ray, running the page's
                                                  # rather than a second opinion: 52 of 52 at
                                                  # dpr 1 where Chrome drives at dpr 2, plus
                                                  # the bare URL (301)
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/seams/probe.mjs
+                                     # can a reader re-divide a window without losing a section?
+                                     # 53 clauses over the real `src/views/seams.mjs` and the real
+                                     # `pressVerb` of all three views that have a seam, in plain
+                                     # node. Five ways a draggable divider draws a clean picture of
+                                     # a broken layout: an absolute position, a quantizing hit
+                                     # test, a seam grabbable from another section, a grab that is
+                                     # not sticky, and a clamp that inverts on a small window
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/seams/probe.mjs --control
+                                     # ...six controls. Five patch the shared module and one patches
+                                     # a VIEW — `wchan-seam-after-rows`, the world where the module
+                                     # is correct and the press is answered by the row list, so the
+                                     # divider is drawn and does nothing. It moves exactly the two
+                                     # press-routing clauses: the reducer and the release are a
+                                     # different wiring and hold. `inverted-clamp` carries TWO
+                                     # needles, because the module's own `selfTest` refuses to load
+                                     # in that world — which is the stronger guarantee and is
+                                     # asserted as its own clause
 node bench/m35-touch/probe.mjs       # M35: can a finger reach any of this? 57 clauses under plain
                                   # node over the real src/wm/touch.mjs — the edges a browser cannot
                                   # cheaply reach: a 7 px wander is still a hold, an 8 px one is a
