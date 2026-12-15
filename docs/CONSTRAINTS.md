@@ -5399,7 +5399,8 @@ and
 
     **`shootz` is `t1->z + (t1->height>>1) + 8` and NOT the view height** (`p_map.c:1027`). The eye
     the renderer draws from is 41 units up; the muzzle is 36. Five units of difference changes
-    which monsters are hit by nothing measurable over three maps — `--control eye-at-the-view-height`
+    which monsters are hit by nothing measurable over three maps —
+    `--control eye-at-the-view-height`
     moves 3 of 243 across the level/off-level line and no hit count by more than 3 — so the only
     thing that can catch it is a clause reading the figure itself.
 
@@ -5510,7 +5511,8 @@ and
     **The thing's own radius comes off the distance**, so a wide thing is hit harder than a narrow
     one at the same centre distance.
 
-    **The radius IS the damage.** `if (dist >= bombdamage) return true;` — there is no separate range
+    **The radius IS the damage.** `if (dist >= bombdamage) return true;` — there is no separate
+    range
     figure, which is why the falloff is linear with no constant anywhere. Measured against a monster
     at five Chebyshev distances: 128, 96, 64, 1, 0 at 0, 32, 64, 127 and 128 units from its edge.
     Five points and not one, because any wrong reading of `damage - dist` is a different straight
@@ -5577,7 +5579,8 @@ and
     still stops blocking, because `P_KillMobj` clears `MF_SOLID` for anything it kills
     (`p_inter.c:694`).
 
-    **`BEXP` was not in the shipped WAD.** `scripts/trimwad.mjs` discovers sprites from what the maps
+    **`BEXP` was not in the shipped WAD.** `scripts/trimwad.mjs` discovers sprites from what the
+    maps
     PLACE, so `BAR1` was kept and the explosion was not — the same shape as `MISL` and `PUFF`, which
     is why `CARRIED_SPRITES` exists. A sprite reached only through a state chain has to be named.
     Its frames are `32768|n`, so the explosion is fullbright: `deathFull` carries that per row
@@ -5587,7 +5590,8 @@ and
     saying which things are furniture is how a barrel ends up solid twice — once as scenery and once
     as a mobj.
 
-    **`world.mobjs` stopped being a list of monsters, and three rigs assumed it was.** Two clauses in
+    **`world.mobjs` stopped being a list of monsters, and three rigs assumed it was.** Two clauses
+    in
     `bench/m37-doom/fight.mjs` went red at once over a correct engine: the slope sweep, because a
     42-tall barrel is not a 56-tall imp, and the behind-the-back clause, because a barrel never
     wakes. `bench/m37-doom/move.mjs`'s `liveMonsters` and its clear-space candidate changed meaning
@@ -5604,3 +5608,95 @@ and
     no object to read it off, so 0 means "no AI" in one world and "no barrel" in the other. A
     reading whose absent case and whose negative case are the same value cannot be a control's
     subject.
+
+416. **Episode one has 31 teleporters and this engine had none, so `fireLine` answered
+    `unimplemented` for the most-used line special in the whole episode.** Special 97 alone appears
+    23 times across E1M2, E1M4, E1M6 and E1M7 — more than any other special the engine lacked — and
+    a reader meets it as a pad they stand on while nothing happens. On E1M4, where 15 of the 31 are,
+    the level is not finishable without them.
+
+    `EV_Teleport` (`p_telept.c:45-126`) is the one special that moves a THING rather than a sector,
+    which is why nothing above it reached it: every other row in `LINE_SPECIALS` names a verb on a
+    sector and resolves its target through `targetsOf`. A teleporter's tag names where the
+    DESTINATION MARKER stands, so a row declaring `tag` would be refused outright on a map whose
+    destination sector carries no other special. The row's target is `none` and the branch sits
+    above `targetsOf`.
+
+    **The destination is an `MT_TELEPORTMAN` and not a sector.** The scan is the original's two
+    nested loops — sectors in table order, then things in spawn order — so a tag matching two
+    sectors sends a thing to the lower-numbered one. Taking the sector instead still fires, still
+    moves the reader, and lands them where no mapper put a pad;
+    `bench/m37-doom/specials.mjs --control teleport-ignores-the-tag` is the world where every
+    teleporter on a map goes to the same place, and it moves 11 readings while the count of
+    teleports does not budge.
+
+    **`side === 1` is the refusal, and without it every pad is a trap.** `EV_Teleport`'s own comment
+    is "Don't teleport if hit back of line, so you can get out of teleporter": a reader arriving on
+    the destination pad crosses the line again on the way off it, and from the back it must do
+    nothing. That is the whole reason `fireLine` grew a `side` parameter. Measured: all 31 fire
+    from the front and 0 from the back; under `--control teleport-ignores-the-side` every one fires
+    from either side and nothing is raised anywhere.
+
+    **The side a crossing carries is the side the thing came FROM, and a press carries the side it
+    is on NOW.** `P_TryMove` computes `oldside` before the move and hands THAT to
+    `P_CrossSpecialLine` (`p_map.c:505-512`); `P_UseLines` reads the user's current side
+    (`p_map.c:943-947`). Two questions, and only one call site has a "from". `P_Move`'s spechit
+    tail passes a literal 0 (`p_enemy.c:321`), so a monster working a door never gets the back-side
+    refusal at all.
+
+    **A monster crosses walk-over specials too, and this port had no route for it.** `P_TryMove`
+    calls `P_CrossSpecialLine` for every thing, and `P_CrossSpecialLine`'s own allowlist for a
+    non-player is {39, 97, 125, 126, 4, 10, 88} — the teleporters, the raise door and the two lifts
+    (`p_spec.c:166-208`). Those are exactly the seven WALK rows already carrying `monster: true`, so
+    the gate was in the table and the call was missing: the four 125s and four 126s of this episode
+    were rows no code path could reach. The cross is in `stepDir` and NOT in `tryMove`, where the
+    original has it, because the player reaches `tryMove` through `slideMove` up to three times for
+    one move and crossing from there fires a line once per attempt. Two movers, two call sites.
+    Every reading taken through `fireLine` holds in a tree with no monster crossing at all, which
+    is why `--control monsters-never-cross` drives a real monster through `stepDir`.
+
+    **The stomp is two behaviours and not one.** `PIT_StompThing` (`p_map.c:81-107`) has a PLAYER
+    kill whatever is standing on the pad for 10,000 and a MONSTER's teleport REFUSED instead —
+    "monsters don't stomp things except on boss level", which is map 30 and not in this episode.
+    One of the 31 answers `occupied` and it is correct: E1M7 line 94's pad already has a monster on
+    it. Counted apart as `teleportMonsterFoundThePadOccupied`, because "30 of 31 went" with no
+    reason attached hides a refusal for any other cause.
+
+    **`P_TeleportMove` consults no lines at all.** Floor and ceiling come from the destination
+    subsector, so a teleport lands a thing somewhere it could not have walked into — which is the
+    point of one. Running the ordinary `checkPosition` there would refuse a destination in a doorway
+    or hard against a wall, and those are where mappers put them.
+
+    **18 tics of enforced stillness, and the gate is on `P_MovePlayer` alone.** `P_PlayerThink`
+    decrements `reactiontime` and skips the move entirely while it is non-zero (`p_user.c:245-251`);
+    use and fire are sampled below it and are not refused. So the gate is in `thrustHeld`, the one
+    function this port samples the directions in, and the clause reads it THROUGH that function
+    rather than off the field — a number nothing refuses movement on is decoration. Measured: still
+    for exactly 18 tics, then thrusting.
+
+    **A W1 teleporter is spent whether or not it teleported.** `P_CrossSpecialLine` writes
+    `line->special = 0` on the statement after the `EV_Teleport` call for 39 and 125, outside any
+    test of its return value (`p_spec.c:658-662`, `:766-772`). A 125 whose marker is missing is dead
+    for the rest of the level. Transcribed rather than improved. The spend for 125/126 is INSIDE the
+    `if (!thing->player)` test, so a player crossing a monster-only line spends nothing.
+
+    **`never-spent`'s needle became two matches and the gate caught it.** The teleport branch
+    carries `if (row.once) world.spent.add(lineIndex);` one indent deeper than `fireLine`'s tail,
+    and the control's needle was a substring of both. A leading newline disambiguates. The gate
+    refusing the run is the only reason this was not a control silently patching the wrong line.
+
+    **Three of the seven controls were declared from the clause rather than from the measurement,
+    and all three were refused.** `monster-only-takes-a-player` could not move a count keyed on the
+    ROW (the sweep chose its branch by `row.monsterOnly`, not by the outcome, so dropping the gate
+    moved nothing it declared — a third outcome had to be counted). `monsters-never-cross` cannot
+    move `monsterStepRefused`, which counts steps the MOVER refused and is a reading about
+    `tryMove`. `teleport-ignores-the-tag` cannot move `w1TeleportFailedWithNoDestination`, because
+    the outer loop over tagged sectors is untouched and a tag no sector carries still finds nothing.
+
+    **The step-route control's standoff had to be chosen by the side and not by standability.**
+    Taking the first standable spot put 16 of 16 monsters BEHIND the line: they stepped, they
+    crossed, and every one was refused `back-side` — so a clause reading only "did it teleport"
+    reported 0 in a correct tree. `pointOnLineSide` picks the front. And the standoff must be
+    SHORTER than the monster's step, because a crossing is tested on the centre's path: a zombie
+    moves 8 units a tic, so a spot 22 units out leaves the centre 14 short of the line. 13 of 16
+    step through and the other 3 had their step refused; none crossed without teleporting.

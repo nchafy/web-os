@@ -666,7 +666,8 @@ const BREAKS = {
     /* The needle gained `|| BUTTON_ACTIONS.includes(action)` at 401, when the trigger became a
      * sampled button like the directions. */
     find: "  if (HELD_ACTIONS.includes(action) || BUTTON_ACTIONS.includes(action)) {",
-    with: "  if (want.release) return {};\n  if (HELD_ACTIONS.includes(action) || BUTTON_ACTIONS.includes(action)) {",
+    with: "  if (want.release) return {};\n"
+      + "  if (HELD_ACTIONS.includes(action) || BUTTON_ACTIONS.includes(action)) {",
     mustMove: ["heldAfterLift", "heldLongAfterLift", "releasesCounted"],
     mustHold: ["liftSaysRelease", "liftKeepsItsAction", "heldAfterPress", "tapUnits",
       "facingEast", "barPixels"],

@@ -209,7 +209,8 @@ function readingsOf(mod) {
   }
 
   /**
-   * The secret flag, over the whole episode and not one map: `P_UseSpecialLine` refuses a non-player
+   * The secret flag, over the whole episode and not one map: `P_UseSpecialLine` refuses a
+   * non-player
    * at a line carrying `ML_SECRET` before it looks at the special at all (`p_switch.c:299-302`), so
    * a monster cannot walk a reader's secret door open from the other side. E1M1 carries one such
    * line, E1M3 three and E1M6 one -- five in episode one, which is why this is counted across the
@@ -414,6 +415,287 @@ function readingsOf(mod) {
     out.tracedPastAnOpenLine = traced;
   }
 
+  /**
+   * The teleporters, over the whole episode (416). `EV_Teleport` is the one special that moves a
+   * THING rather than a sector, so nothing above this reaches it and every clause in this file held
+   * over a tree that had none: special 97 was the most-used line in episode one that `fireLine`
+   * answered `unimplemented` for -- 23 of them -- and a reader met that as a pad they stood on and
+   * nothing happened.
+   *
+   * Four rows and two axes, so the sweep reads each line through its OWN row rather than by number:
+   * 39 and 125 are once, 97 and 126 repeatable, and 125/126 refuse a player.
+   */
+  const EPISODE = ["E1M1", "E1M2", "E1M3", "E1M4", "E1M5", "E1M6", "E1M7", "E1M8", "E1M9"];
+  const TELEPORTERS = [39, 97, 125, 126];
+  /* The destination marker, found the way `EV_Teleport` finds it: the lowest-numbered sector
+   * carrying the tag, then the first `MT_TELEPORTMAN` standing in it. 14 is `doomednum`, written
+   * here rather than imported -- a probe asserting the engine's own constant back at it asserts
+   * nothing. */
+  const markerFor = (lv, L) => {
+    for (let s = 0; s < lv.sectors.length; s += 1) {
+      if (lv.sectors[s].tag !== L.tag) continue;
+      for (const th of lv.things) {
+        if (th.type !== 14) continue;
+        if (mod.sectorAt(lv, th.x, th.y) !== s) continue;
+        return { x: th.x, y: th.y, angle: th.angle || 0, sector: s };
+      }
+    }
+    return null;
+  };
+  {
+    let lines = 0, dests = 0, playerWent = 0, monsterWent = 0, refusedToPlayer = 0, backWent = 0;
+    let monsterBlocked = 0, playerWentMonsterOnly = 0;
+    for (const name of EPISODE) {
+      const lv = mod.readLevel(wad, name);
+      for (let li = 0; li < lv.lines.length; li += 1) {
+        const L = lv.lines[li];
+        if (!TELEPORTERS.includes(L.special)) continue;
+        const row = LINE_SPECIALS[L.special];
+        lines += 1;
+        if (markerFor(lv, L)) dests += 1;
+        // A player, from the front.
+        {
+          const w = mod.makeWorld(lv);
+          const p = mod.spawnPlayer(lv);
+          w.player = p;
+          const r = mod.fireLine(w, li, TRIG.WALK, p, 0);
+          /* Three outcomes and not two. A monster-only row that FIRED for a player is the
+           * interesting one, and counting it is what makes `monster-only-takes-a-player` bite:
+           * keyed on the row, a refusal count alone goes 8 to 0 and the number of ordinary
+           * teleports never budges, so the control's declaration was about a reading it could not
+           * reach. */
+          if (row.monsterOnly) {
+            if (r.why === "monsters-only") refusedToPlayer += 1;
+            else if (r.fired) playerWentMonsterOnly += 1;
+          } else if (r.fired) playerWent += 1;
+        }
+        // A monster, from the front. Every one of the four rows takes a monster.
+        {
+          const w = mod.makeWorld(lv);
+          w.player = mod.spawnPlayer(lv);
+          const mo = w.mobjs.find((x) => x.monster && x.health > 0);
+          const r = mo ? mod.fireLine(w, li, TRIG.WALK, mo, 0) : { why: "no-monster" };
+          if (r.fired) monsterWent += 1;
+          /* One of the 31 answers `occupied`, and it is CORRECT: E1M7 line 94's destination pad
+           * already has a monster standing on it, and a monster does not stomp. Counted rather
+           * than tolerated -- "30 of 31 went" with no reason attached would hide a refusal for any
+           * other cause. */
+          else if (r.why === "occupied") monsterBlocked += 1;
+        }
+        /* ...and from the BACK, with the actor the row accepts, so a refusal here is the side's and
+         * not the gate's. This is the clause the one-way behaviour rests on: without it a player
+         * stepping off the destination pad is sent straight back and the pad is a trap. */
+        {
+          const w = mod.makeWorld(lv);
+          const p = mod.spawnPlayer(lv);
+          w.player = p;
+          const actor = row.monsterOnly ? w.mobjs.find((x) => x.monster && x.health > 0) : p;
+          if (actor && mod.fireLine(w, li, TRIG.WALK, actor, 1).fired) backWent += 1;
+        }
+      }
+    }
+    out.teleportLines = lines;
+    out.teleportDestinationsFound = dests;
+    out.teleportsFired = playerWent;
+    out.teleportsTookAMonster = monsterWent;
+    out.teleportMonsterFoundThePadOccupied = monsterBlocked;
+    out.teleportRefusedToPlayer = refusedToPlayer;
+    out.teleportTookAPlayerThroughAMonsterLine = playerWentMonsterOnly;
+    out.teleportBackSideFired = backWent;
+  }
+
+  /* One teleport, read field by field: a thing arrives ON the marker, facing the marker's own
+   * angle, standing on the destination's floor, with its velocity gone and 18 tics of enforced
+   * stillness. Each is a separate assignment in `EV_Teleport` and each fails silently on its own --
+   * an arrival at the right place facing the wrong way is a reader spun round, and one that keeps
+   * its momentum walks off the pad. */
+  {
+    const lv = mod.readLevel(wad, "E1M4");
+    const li = lv.lines.findIndex((L) => L.special === 97);
+    const L = lv.lines[li];
+    const mark = markerFor(lv, L);
+    const w = mod.makeWorld(lv);
+    const p = mod.spawnPlayer(lv);
+    w.player = p;
+    p.momx = 7; p.momy = -3;
+    const r = mod.fireLine(w, li, TRIG.WALK, p, 0);
+    out.teleportOneFired = r.fired ? 1 : 0;
+    out.teleportOnTheMarker = mark && p.x === mark.x && p.y === mark.y ? 1 : 0;
+    out.teleportFacesTheMarker = mark
+      && Math.abs(p.angle - (mark.angle * Math.PI / 180)) < 1e-9 ? 1 : 0;
+    out.teleportStandsOnTheFloor = p.z === lv.sectors[p.sector].floor
+      && p.sector === mark.sector ? 1 : 0;
+    out.teleportMomentumGone = p.momx === 0 && p.momy === 0 ? 1 : 0;
+    out.teleportReaction = p.reaction;
+    out.teleportCounted = w.stats.teleports;
+    /* The 18 tics, read through `thrustHeld` and not off the field: the number is only worth
+     * anything if something refuses movement while it is non-zero, and the gate is in the one
+     * function this port samples the directions in. A held `forward` is handed to it 25 times. */
+    const holds = {};
+    for (const a of ["forward", "back", "strafeLeft", "strafeRight", "turnLeft", "turnRight"]) {
+      holds[a] = { at: -1, down: false, run: false };
+    }
+    holds.forward = { at: 0, down: true, run: false };
+    let still = 0;
+    for (let t = 0; t < 25; t += 1) if (mod.thrustHeld(w, p, holds, t) === 0) still += 1;
+    out.teleportStillTics = still;
+    out.teleportThrustAfterwards = p.momx !== 0 || p.momy !== 0 ? 1 : 0;
+    // 97 is retriggerable, so the same line fires again.
+    out.teleportRepeats = mod.fireLine(w, li, TRIG.WALK, p, 0).fired ? 1 : 0;
+  }
+
+  /**
+   * `PIT_StompThing`'s asymmetry, which is two behaviours and not one: a PLAYER kills whatever is
+   * standing on the pad for 10,000, and a MONSTER's teleport is REFUSED rather than stomping --
+   * "monsters don't stomp things except on boss level", and map 30 is not in this episode.
+   *
+   * Read by putting a monster exactly on the marker, which is a thing a map never does and a
+   * wandering monster does constantly.
+   */
+  {
+    const lv = mod.readLevel(wad, "E1M4");
+    const li = lv.lines.findIndex((L) => L.special === 97);
+    const mark = markerFor(lv, lv.lines[li]);
+    {
+      const w = mod.makeWorld(lv);
+      const p = mod.spawnPlayer(lv);
+      w.player = p;
+      const victim = w.mobjs.find((x) => x.monster && x.health > 0);
+      victim.x = mark.x; victim.y = mark.y;
+      victim.sector = mark.sector; victim.z = lv.sectors[mark.sector].floor;
+      const r = mod.fireLine(w, li, TRIG.WALK, p, 0);
+      out.playerStompedThrough = r.fired ? 1 : 0;
+      out.playerStomped = r.stomped || 0;
+      out.stompKilled = victim.health <= 0 ? 1 : 0;
+      out.stompCounted = w.stats.teleportStomps;
+    }
+    {
+      const w = mod.makeWorld(lv);
+      w.player = mod.spawnPlayer(lv);
+      const live = w.mobjs.filter((x) => x.monster && x.health > 0);
+      const victim = live[0], mover = live[1];
+      victim.x = mark.x; victim.y = mark.y;
+      victim.sector = mark.sector; victim.z = lv.sectors[mark.sector].floor;
+      const was = { x: mover.x, y: mover.y };
+      const r = mod.fireLine(w, li, TRIG.WALK, mover, 0);
+      out.monsterRefusedTheOccupiedPad = r.why === "occupied" ? 1 : 0;
+      out.monsterStayedPut = mover.x === was.x && mover.y === was.y ? 1 : 0;
+      out.occupantSurvivedAMonster = victim.health > 0 ? 1 : 0;
+    }
+  }
+
+  /* "don't teleport missiles", the first line of `EV_Teleport`. A rocket crossing a teleporter is
+   * the shape `P_CrossSpecialLine` also refuses by type, so this is belt and braces in the
+   * original too -- and it is cheap to read, where a rocket arriving somewhere else is not. */
+  {
+    const lv = mod.readLevel(wad, "E1M4");
+    const li = lv.lines.findIndex((L) => L.special === 97);
+    const w = mod.makeWorld(lv);
+    const p = mod.spawnPlayer(lv);
+    w.player = p;
+    const mo = w.mobjs.find((x) => x.monster && x.health > 0);
+    const m = mod.spawnMissile(w, p, mo, "rocket");
+    const was = m ? { x: m.x, y: m.y } : null;
+    const r = m ? mod.fireLine(w, li, TRIG.WALK, m, 0) : { why: "no-missile" };
+    out.missileRefusedATeleport = r.why === "missile" ? 1 : 0;
+    out.missileStayedPut = m && m.x === was.x && m.y === was.y ? 1 : 0;
+  }
+
+  /**
+   * A W1 teleporter is spent on the crossing WHETHER OR NOT it teleported. `P_CrossSpecialLine`
+   * writes `line->special = 0` on the statement after the `EV_Teleport` call, outside any test of
+   * its return value. So a 125 whose destination marker is missing is dead for the rest of the
+   * level, and the reader gets the original's silence.
+   *
+   * The failure is made by re-tagging the line in the probe's OWN level, which is the only way to
+   * reach it: all 31 teleporters in the episode have a destination, which is itself a reading
+   * above.
+   */
+  {
+    const lv = mod.readLevel(wad, "E1M7");
+    const li = lv.lines.findIndex((L) => L.special === 125);
+    const w = mod.makeWorld(lv);
+    w.player = mod.spawnPlayer(lv);
+    const mo = w.mobjs.find((x) => x.monster && x.health > 0);
+    lv.lines[li].tag = 30000;                       // no sector carries it
+    const first = mo ? mod.fireLine(w, li, TRIG.WALK, mo, 0) : { why: "no-monster" };
+    const second = mo ? mod.fireLine(w, li, TRIG.WALK, mo, 0) : { why: "no-monster" };
+    out.w1TeleportFailedWithNoDestination = first.why === "no-destination" ? 1 : 0;
+    out.w1TeleportSpentOnFailure = second.why === "spent" ? 1 : 0;
+  }
+
+  /**
+   * ...and the route a monster actually takes, which is `P_TryMove`'s crossing and not a direct
+   * call. Every reading above reaches `fireLine`, so all of them hold in a tree where nothing
+   * crosses a line on a monster's behalf -- which is the tree before 416, and in it the four 125s
+   * and four 126s of this episode are rows no code path can reach.
+   *
+   * The standoff must be SHORTER than the monster's step, because a crossing is tested on the
+   * CENTRE's path: a zombie moves 8 units a tic, so a spot 22 units out leaves the centre 14 short
+   * of the line and the clause holds in both worlds.
+   */
+  {
+    let tried = 0, crossed = 0, refusedTheStep = 0;
+    for (const name of EPISODE) {
+      const lv = mod.readLevel(wad, name);
+      const w = mod.makeWorld(lv);
+      w.player = mod.spawnPlayer(lv);
+      const m = w.mobjs.find((x) => x.monster && x.health > 0);
+      if (!m) continue;
+      for (let li = 0; li < lv.lines.length; li += 1) {
+        const L = lv.lines[li];
+        if (!TELEPORTERS.includes(L.special)) continue;
+        const mark = markerFor(lv, L);
+        if (!mark) continue;
+        const mx = (lv.vertX[L.v1] + lv.vertX[L.v2]) / 2;
+        const my = (lv.vertY[L.v1] + lv.vertY[L.v2]) / 2;
+        const nx = -(lv.vertY[L.v2] - lv.vertY[L.v1]);
+        const ny = lv.vertX[L.v2] - lv.vertX[L.v1];
+        const nl = Math.hypot(nx, ny) || 1;
+        /* The standoff must be on the FRONT side, since a crossing carries the side it came from
+         * and the back side is refused. Both signs are tried and the one `pointOnLineSide` calls
+         * zero is taken -- a geometric normal does not know which side a mapper called front, and
+         * taking the first standable spot put 16 of 16 monsters behind the line. They stepped, they
+         * crossed, and every one was refused `back-side`: a clause reading only "did it teleport"
+         * then holds in a tree where no monster crosses anything. */
+        let from = null;
+        for (const sign of [1, -1]) {
+          for (const away of [2, 4, 6]) {
+            const x = mx + (nx / nl) * away * sign, y = my + (ny / nl) * away * sign;
+            if (mod.pointOnLineSide(lv, L, x, y) !== 0) continue;
+            const pos = mod.checkPosition(lv, m, x, y, w);
+            if (!pos || pos.blockedBy >= 0 || pos.blockedByThing) continue;
+            if (pos.ceilZ - pos.floorZ < m.height) continue;
+            from = { x, y, sector: pos.sector, z: pos.floorZ,
+              toward: Math.atan2(my - y, mx - x) };
+            break;
+          }
+          if (from) break;
+        }
+        if (!from) continue;
+        m.x = from.x; m.y = from.y; m.z = from.z; m.floorZ = from.z; m.sector = from.sector;
+        m.health = m.info.hp || 100;
+        let best = 0, bd = Infinity;
+        for (let d = 0; d < 8; d += 1) {
+          const diff = Math.abs(Math.atan2(
+            Math.sin(mod.DIRS[d] - from.toward), Math.cos(mod.DIRS[d] - from.toward)));
+          if (diff < bd) { bd = diff; best = d; }
+        }
+        tried += 1;
+        const before = w.stats.teleports;
+        m.moveDir = best;
+        const went = mod.stepDir(w, m, best);
+        if (w.stats.teleports > before && m.sector === mark.sector) crossed += 1;
+        // A step the mover refused never reached a line, so it is not evidence either way.
+        else if (!went) refusedTheStep += 1;
+        w.thinkers.length = 0; w.active.clear(); w.spent.clear();
+      }
+    }
+    out.monsterStepsOntoATeleporter = tried;
+    out.monsterSteppedThrough = crossed;
+    out.monsterStepRefused = refusedTheStep;
+  }
+
   return out;
 }
 
@@ -472,6 +754,48 @@ ok("every sector special a player can stand on has a case, across the episode",
   && BASE.damagingSectorsInEpisode > 50,
   { lightsCleared: BASE.lightSpecialsBefore, unknown: BASE.unknownSpecialsAfterSpawn,
     damaging: BASE.damagingSectorsInEpisode });
+ok("every teleporter in the episode has a destination, and takes the actor its row admits",
+  BASE.teleportLines === 31 && BASE.teleportDestinationsFound === BASE.teleportLines
+  && BASE.teleportsFired === 23 && BASE.teleportRefusedToPlayer === 8
+  && BASE.teleportsFired + BASE.teleportRefusedToPlayer === BASE.teleportLines
+  && BASE.teleportTookAPlayerThroughAMonsterLine === 0
+  && BASE.teleportsTookAMonster + BASE.teleportMonsterFoundThePadOccupied === BASE.teleportLines,
+  { lines: BASE.teleportLines, destinations: BASE.teleportDestinationsFound,
+    player: BASE.teleportsFired, refusedToPlayer: BASE.teleportRefusedToPlayer,
+    playerThroughAMonsterLine: BASE.teleportTookAPlayerThroughAMonsterLine,
+    monster: BASE.teleportsTookAMonster, padOccupied: BASE.teleportMonsterFoundThePadOccupied });
+ok("...and not one of the 31 fires for a thing that crossed it from the back",
+  BASE.teleportBackSideFired === 0, { fired: BASE.teleportBackSideFired });
+ok("a teleported thing arrives on the marker, facing its angle, standing still on its floor",
+  BASE.teleportOneFired === 1 && BASE.teleportOnTheMarker === 1
+  && BASE.teleportFacesTheMarker === 1 && BASE.teleportStandsOnTheFloor === 1
+  && BASE.teleportMomentumGone === 1 && BASE.teleportCounted === 1 && BASE.teleportRepeats === 1,
+  { fired: BASE.teleportOneFired, onMarker: BASE.teleportOnTheMarker,
+    facing: BASE.teleportFacesTheMarker, onFloor: BASE.teleportStandsOnTheFloor,
+    still: BASE.teleportMomentumGone, repeats: BASE.teleportRepeats });
+ok("...and cannot move for 18 tics, read through the function that samples the directions",
+  BASE.teleportReaction === 18 && BASE.teleportStillTics === 18
+  && BASE.teleportThrustAfterwards === 1,
+  { reaction: BASE.teleportReaction, still: BASE.teleportStillTics,
+    thrustAfter: BASE.teleportThrustAfterwards });
+ok("a player stomps whatever is on the pad, and a monster's teleport is refused instead",
+  BASE.playerStompedThrough === 1 && BASE.playerStomped === 1 && BASE.stompKilled === 1
+  && BASE.stompCounted === 1 && BASE.monsterRefusedTheOccupiedPad === 1
+  && BASE.monsterStayedPut === 1 && BASE.occupantSurvivedAMonster === 1,
+  { stomped: BASE.playerStomped, killed: BASE.stompKilled,
+    monsterRefused: BASE.monsterRefusedTheOccupiedPad, stayed: BASE.monsterStayedPut,
+    occupantLived: BASE.occupantSurvivedAMonster });
+ok("a missile is not teleported, and a W1 teleporter is spent even when it moved nothing",
+  BASE.missileRefusedATeleport === 1 && BASE.missileStayedPut === 1
+  && BASE.w1TeleportFailedWithNoDestination === 1 && BASE.w1TeleportSpentOnFailure === 1,
+  { missile: BASE.missileRefusedATeleport, stayed: BASE.missileStayedPut,
+    failed: BASE.w1TeleportFailedWithNoDestination,
+    spent: BASE.w1TeleportSpentOnFailure });
+ok("a monster that walks onto a teleporter goes through it, every time its step lands",
+  BASE.monsterStepsOntoATeleporter >= 12 && BASE.monsterSteppedThrough >= 10
+  && BASE.monsterSteppedThrough + BASE.monsterStepRefused === BASE.monsterStepsOntoATeleporter,
+  { tried: BASE.monsterStepsOntoATeleporter, through: BASE.monsterSteppedThrough,
+    stepRefused: BASE.monsterStepRefused });
 ok("a shut door is a sector no player can stand in, and opening it makes one they can",
   BASE.doorSectorStandableShut === 0 && BASE.doorSectorStandableOpen === 1
   && BASE.doorSectorHeadroomOpen > BASE.doorSectorHeadroomShut + 56,
@@ -516,10 +840,14 @@ const BREAKS = {
   },
   "never-spent": {
     why: "a one-shot line is never marked spent, so a switch fires for ever",
-    find: "  if (row.once) world.spent.add(lineIndex);",
-    with: "  if (false) world.spent.add(lineIndex);",
+    /* The leading newline is load-bearing: the teleport branch carries the same statement one
+     * indent deeper (416), and the needle without it is a substring of BOTH lines, which the gate
+     * above refuses as two matches. */
+    find: "\n  if (row.once) world.spent.add(lineIndex);",
+    with: "\n  if (false) world.spent.add(lineIndex);",
     mustMove: ["onceSecond"],
-    mustHold: ["doorPeak", "liftBottom", "lockedRefused", "selfDoorsCorrect"],
+    mustHold: ["doorPeak", "liftBottom", "lockedRefused", "selfDoorsCorrect",
+      "teleportsFired", "w1TeleportSpentOnFailure"],
   },
   "no-lock": {
     why: "the key check removed, so every locked door opens to an empty-handed player",
@@ -624,6 +952,96 @@ const BREAKS = {
     mustMove: ["unknownSpecialsAfterSpawn"],
     mustHold: ["lightSpecialsBefore", "damagingSectorsInEpisode", "secretsOnE1M1",
       "nukageDamage", "secretCounted", "doorPeak"],
+  },
+  /* ---- the teleporters (416) ---- */
+  "teleport-ignores-the-side": {
+    why: "`EV_Teleport`'s \"Don't teleport if hit back of line, so you can get out of teleporter\" "
+      + "dropped (`p_telept.c:68-70`). Every pad becomes a trap: a reader arrives, steps off, and "
+      + "is sent straight back, for ever. All 31 of the episode's teleporters fire from either "
+      + "side, and nothing is raised anywhere",
+    find: "  if (side === 1) return { fired: false, why: \"back-side\" };",
+    with: "  void side;",
+    mustMove: ["teleportBackSideFired"],
+    mustHold: ["teleportsFired", "teleportRefusedToPlayer", "teleportOnTheMarker",
+      "teleportReaction", "monsterSteppedThrough", "doorPeak"],
+  },
+  "teleport-keeps-the-momentum": {
+    why: "`thing->momx = thing->momy = thing->momz = 0;` dropped, so a thing arrives still "
+      + "travelling at the speed it left. A player who teleported mid-stride walks off the pad on "
+      + "the tic they land, which over a pad in a corner is a wall and over one on a ledge is a "
+      + "fall -- and the 18 tics of enforced stillness make it look deliberate",
+    find: "      thing.momx = 0;\n      thing.momy = 0;",
+    with: "      void thing;",
+    mustMove: ["teleportMomentumGone"],
+    mustHold: ["teleportOnTheMarker", "teleportReaction", "teleportStillTics",
+      "teleportsFired", "playerStomped"],
+  },
+  "teleport-no-stillness": {
+    why: "`if (thing->player) thing->reactiontime = 18;` dropped (`p_telept.c:118-119`). The "
+      + "arrival is the same picture either way -- the difference is 18 tics of a held key the "
+      + "original refuses, which is half a second of walking a reader did not ask for and cannot "
+      + "see the cause of",
+    find: "      if (thing === world.player) thing.reaction = 18;",
+    with: "      void world;",
+    mustMove: ["teleportReaction", "teleportStillTics"],
+    mustHold: ["teleportOnTheMarker", "teleportMomentumGone", "teleportThrustAfterwards",
+      "teleportsFired", "teleportBackSideFired"],
+  },
+  "monsters-stomp-too": {
+    why: "`PIT_StompThing`'s \"monsters don't stomp things except on boss level\" applied to every "
+      + "actor (`p_map.c:100-102`), so a monster teleporting onto an occupied pad kills whatever "
+      + "is standing there. Episode one is maps 1-9 and the exemption is map 30's alone, so this "
+      + "is a monster killing a monster for 10,000 in a world where that cannot happen",
+    find: "    if (thing !== world.player) return { ok: false, why: \"occupied\", stomped: 0 };",
+    with: "    void world;",
+    mustMove: ["teleportsTookAMonster", "teleportMonsterFoundThePadOccupied",
+      "monsterRefusedTheOccupiedPad", "monsterStayedPut", "occupantSurvivedAMonster"],
+    mustHold: ["playerStomped", "stompKilled", "teleportsFired", "teleportOnTheMarker"],
+  },
+  "monster-only-takes-a-player": {
+    why: "the `if (!thing->player)` guard on 125 and 126 dropped (`p_spec.c:766-772`, `:934-938`), "
+      + "so a reader standing on a monster teleporter is sent through it. Eight such lines in the "
+      + "episode, and the destination is wherever the level wanted its monsters -- which on E1M7 "
+      + "is behind the bars",
+    find: "    if (row.monsterOnly && !(actor && actor.monster)) {",
+    with: "    if (false) {",
+    mustMove: ["teleportRefusedToPlayer", "teleportTookAPlayerThroughAMonsterLine"],
+    mustHold: ["teleportsFired", "teleportsTookAMonster", "teleportBackSideFired",
+      "teleportOnTheMarker", "monsterSteppedThrough", "teleportReaction"],
+  },
+  "monsters-never-cross": {
+    why: "the tree before 416: `P_TryMove`'s crossing is the player's only, so nothing fires a "
+      + "walk-over special on a monster's behalf. The four 125s and four 126s of this episode are "
+      + "then rows no code path can reach, and every OTHER clause here holds -- they all call "
+      + "`fireLine` directly, which is exactly the shape a reader cannot see",
+    find: "    crossLines(world, mo, ox, oy, mo.x, mo.y);",
+    with: "    void ox;",
+    /* `monsterStepRefused` is deliberately NOT here: it counts steps the MOVER refused, which is
+     * a reading about `tryMove` and not about the crossing, so it holds at 3 in both worlds. It
+     * was declared as moving at first, and the gate refused the run -- which is the gate doing its
+     * job on a declaration drawn from the clause rather than from the measurement. */
+    mustMove: ["monsterSteppedThrough"],
+    mustHold: ["monsterStepRefused", "teleportsTookAMonster", "teleportsFired",
+      "monsterStepsOntoATeleporter", "monsterDoorsOpened", "teleportOnTheMarker"],
+  },
+  "teleport-ignores-the-tag": {
+    why: "the destination marker found anywhere on the map rather than in the sector the line's "
+      + "tag names (`p_telept.c:88-92`), so every teleporter on a map sends a thing to the same "
+      + "pad. E1M4 has 15 of them. The teleport still fires, the reader still moves, and the "
+      + "arrival is a place the level meant for a different line -- which is the shape neither a "
+      + "screenshot nor a count of teleports can tell from a correct one",
+    find: "      if (sectorAt(level, th.x, th.y) !== i) continue;",
+    with: "      void i;",
+    mustMove: ["teleportOnTheMarker", "teleportFacesTheMarker", "teleportStandsOnTheFloor",
+      "monsterSteppedThrough", "teleportsTookAMonster", "teleportMonsterFoundThePadOccupied",
+      "playerStomped", "stompKilled", "stompCounted", "monsterRefusedTheOccupiedPad",
+      "monsterStayedPut"],
+    /* `w1TeleportFailedWithNoDestination` holds, and the reason is the mechanism: the OUTER loop
+     * over sectors carrying the tag is untouched, so a tag no sector carries still finds nothing.
+     * Declaring it as moving was reading the control off its own prose. */
+    mustHold: ["w1TeleportFailedWithNoDestination", "w1TeleportSpentOnFailure", "teleportLines",
+      "teleportDestinationsFound", "teleportBackSideFired", "teleportReaction", "teleportsFired",
+      "doorPeak"],
   },
 };
 

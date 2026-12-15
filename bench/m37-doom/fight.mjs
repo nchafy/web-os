@@ -272,7 +272,9 @@ function readingsOf(mod) {
      * Without this the refusal under test is `refire` and not the one the clause is about -- a
      * clause asking "did it refuse" would still have passed, which is why both assert the reason
      * by name (401). */
-    const untilReady = () => { for (let t = 0; t < 100 && p.fireTics > 0; t += 1) mod.runPsprite(w, p); };
+    const untilReady = () => {
+      for (let t = 0; t < 100 && p.fireTics > 0; t += 1) mod.runPsprite(w, p);
+    };
 
     // A dry gun refuses and spends nothing.
     untilReady();
@@ -415,7 +417,8 @@ function readingsOf(mod) {
 
   /* ---- a barrel ------------------------------------------------------------------------------
    *
-   * `info.c:1888-1912` and `info.c:944-948`. A barrel stood in `world.solids` -- the map's immovable
+   * `info.c:1888-1912` and `info.c:944-948`. A barrel stood in `world.solids` -- the map's
+   * immovable
    * scenery -- so it could not be shot, could not be killed, and the 96 across episode one were
    * obstacles rather than weapons (415).
    *

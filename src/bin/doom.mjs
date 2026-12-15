@@ -2171,6 +2171,10 @@ export function spawnPlayer(level) {
      * interact. */
     momx: 0,
     momy: 0,
+    /* `player->mo->reactiontime`, which on a PLAYER means only one thing: the 18 tics after a
+     * teleport during which `P_PlayerThink` skips `P_MovePlayer` entirely (`p_user.c:245-251`,
+     * 416). A monster's field of the same name is its wake delay, and the two never meet. */
+    reaction: 0,
     ammo: { bull: 50, shel: 0, rckt: 0, cell: 0 },
     keys: { blue: false, yellow: false, red: false },
     backpack: false,
@@ -2237,6 +2241,11 @@ const stairs = (trig, target, once, extra = {}) =>
 /* `exitTo` and not `exit`, which is a global in some hosts and shadowing it reads as a bug. */
 const exitTo = (trig, target, once, extra = {}) =>
   Object.freeze({ verb: "exit", trig, target, once, ...extra });
+/* `target: "none"` because `EV_Teleport` acts on a THING and not on a sector: the tag names where
+ * the destination marker stands, which is a lookup and not a thinker. A row declaring `tag` here
+ * would be refused by `targetsOf` on a map whose destination sector has no other special. */
+const teleport = (trig, once, extra = {}) =>
+  Object.freeze({ verb: "teleport", trig, target: "none", once, ...extra });
 
 export const LINE_SPECIALS = Object.freeze({
   1:    door("openWaitClose", TRIG.USE, "self", false, { monster: true }),
@@ -2312,6 +2321,14 @@ export const LINE_SPECIALS = Object.freeze({
   51:   exitTo(TRIG.USE, "none", true, { secret: true }),
   52:   exitTo(TRIG.WALK, "none", true),
   124:  exitTo(TRIG.WALK, "none", true, { secret: true }),
+  /* Teleporters (`p_spec.c:658-662`, `:766-772`, `:904-907`, `:934-938`). Four rows and two axes:
+   * once or repeatable, and whether a player may use it. `monsterOnly` is `if (!thing->player)`
+   * and is NOT the inverse of `monster` -- `monster` says a monster MAY fire a line a player also
+   * can, this says a player may not. Both appear on 125 and 126 for that reason. */
+  39:   teleport(TRIG.WALK, true, { monster: true }),
+  97:   teleport(TRIG.WALK, false, { monster: true }),
+  125:  teleport(TRIG.WALK, true, { monster: true, monsterOnly: true }),
+  126:  teleport(TRIG.WALK, false, { monster: true, monsterOnly: true }),
 });
 
 /** Which key a locked special wants, by its line special. Read from the same table, once. */
@@ -2516,6 +2533,11 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
       splashHits: 0,
       splashDamage: 0,
       barrelsExploded: 0,
+      /* `EV_Teleport` succeeding, and `PIT_StompThing` damaging something. Two figures: a teleport
+       * that stomped nothing and one that killed a monster standing on the pad are the same move
+       * and not the same event (416). */
+      teleports: 0,
+      teleportStomps: 0,
     },
   };
 }
@@ -2628,7 +2650,7 @@ function targetsOf(world, lineIndex, row) {
  * Fire a line's special. Returns what happened, so a caller can tell a locked door from a line with
  * no special at all -- three different outcomes a player needs three different responses to.
  */
-export function fireLine(world, lineIndex, trigger, actor) {
+export function fireLine(world, lineIndex, trigger, actor, side = 0) {
   const L = world.level.lines[lineIndex];
   if (!L || !L.special) return { fired: false, why: "no-special" };
   const row = LINE_SPECIALS[L.special];
@@ -2669,6 +2691,25 @@ export function fireLine(world, lineIndex, trigger, actor) {
     return { fired: true, verb: "exit" };
   }
 
+  if (row.verb === "teleport") {
+    // `if (!thing->player)` guards 125 and 126, and `actor.monster` is this port's own spelling of
+    // it -- `world.player` carries no `monster` field, so an absent flag is the player.
+    if (row.monsterOnly && !(actor && actor.monster)) {
+      return { fired: false, why: "monsters-only" };
+    }
+    const r = teleportThing(world, lineIndex, actor, side);
+    /* **The line is spent whether or not the teleport happened.** `P_CrossSpecialLine` writes
+     * `line->special = 0` on the statement AFTER the `EV_Teleport` call for 39 and 125, outside
+     * any test of its return value (`p_spec.c:658-662`, `:766-772`). So a W1 teleporter whose
+     * destination marker is missing is spent on the first crossing and dead for the rest of the
+     * level. Transcribed rather than improved: a reader walking back over it gets the original's
+     * silence. */
+    if (row.once) world.spent.add(lineIndex);
+    return r.fired
+      ? { fired: true, verb: "teleport", ...r }
+      : { fired: false, why: r.why, verb: "teleport" };
+  }
+
   const secs = targetsOf(world, lineIndex, row);
   if (!secs.length) return { fired: false, why: "no-target" };
 
@@ -2701,6 +2742,97 @@ export function fireLine(world, lineIndex, trigger, actor) {
   if (!started) return { fired: false, why: "already-moving" };
   if (row.once) world.spent.add(lineIndex);
   return { fired: true, verb: row.verb, sectors: secs.length, started };
+}
+
+/** `MT_TELEPORTMAN`'s doomednum. It is in `THING_MARKERS`, so it is never drawn and never spawned
+ *  as a mobj -- a destination is a POSITION and an ANGLE, which is all `EV_Teleport` reads off it
+ *  (416). */
+const TELEPORTMAN = 14;
+
+/**
+ * `P_TeleportMove` (`p_map.c:112-176`): put a thing at a point, killing whatever is standing there.
+ *
+ * **It consults no lines at all.** The floor and ceiling come from the destination SUBSECTOR, so a
+ * teleport lands a thing in a sector it could not have walked into -- which is the whole point of
+ * one. Running the ordinary `checkPosition` here instead would refuse a destination inside a
+ * doorway or hard against a wall, and those are exactly where mappers put them.
+ *
+ * `PIT_StompThing` (`p_map.c:81-107`) is the other half: a PLAYER stomps anything shootable in the
+ * way for 10,000, and a MONSTER's teleport fails rather than stomping -- "monsters don't stomp
+ * things except on boss level", which is map 30 and not in episode one. So a monster teleporting
+ * into an occupied spot simply does not go.
+ */
+function teleportMove(world, thing, x, y) {
+  const { level } = world;
+  const blockdistOf = (other) => (other.radius || 0) + (thing.radius || 0);
+  const things = world.player ? [world.player, ...world.mobjs] : world.mobjs;
+  let stomped = 0;
+  const victims = [];
+  for (const other of things) {
+    if (other === thing) continue;                                      // "don't clip against self"
+    if (other.health <= 0 || other.phase === MOBJ.GONE) continue;       // !MF_SHOOTABLE
+    const bd = blockdistOf(other);
+    if (Math.abs(other.x - x) >= bd || Math.abs(other.y - y) >= bd) continue;
+    // `!tmthing->player && gamemap != 30` -- a monster's move is refused, and nothing is hurt.
+    if (thing !== world.player) return { ok: false, why: "occupied", stomped: 0 };
+    victims.push(other);
+  }
+  for (const other of victims) {
+    if (other === world.player) damagePlayer(world, other, 10000);
+    else damageMobj(world, other, 10000);
+    stomped += 1;
+  }
+  const sec = sectorAt(level, x, y);
+  if (sec < 0) return { ok: false, why: "off-map", stomped };
+  thing.floorZ = level.sectors[sec].floor;
+  thing.ceilZ = level.sectors[sec].ceil;
+  thing.x = x;
+  thing.y = y;
+  thing.sector = sec;
+  return { ok: true, stomped };
+}
+
+/**
+ * `EV_Teleport` (`p_telept.c:45-126`).
+ *
+ * The destination is a THING and not a sector: the line's tag names a sector, and the engine looks
+ * for an `MT_TELEPORTMAN` standing in it. The scan order is the original's -- the outer loop is
+ * over sectors in table order and the inner over spawn order -- so a tag matching two sectors
+ * sends a thing to the lower-numbered one, which is a map's business and not this function's.
+ *
+ * `side === 1` is the refusal that lets a player walk back OUT of a teleporter's landing pad
+ * without being sent away again. It is the reason `fireLine` has a `side` parameter at all.
+ */
+function teleportThing(world, lineIndex, thing, side) {
+  const { level } = world;
+  const L = level.lines[lineIndex];
+  if (!thing) return { fired: false, why: "no-actor" };
+  if (thing.missile) return { fired: false, why: "missile" };
+  if (side === 1) return { fired: false, why: "back-side" };
+  const tag = L.tag;
+  for (let i = 0; i < level.sectors.length; i += 1) {
+    if (level.sectors[i].tag !== tag) continue;
+    for (const th of level.things) {
+      if (th.type !== TELEPORTMAN) continue;
+      if (sectorAt(level, th.x, th.y) !== i) continue;
+      const moved = teleportMove(world, thing, th.x, th.y);
+      if (!moved.ok) return { fired: false, why: moved.why };
+      /* "thing->z = thing->floorz;" -- a thing arrives standing on the destination's floor,
+       * whatever height it left from. The comment beside it in the original is "fixme: not
+       * needed?"; it is needed here, since nothing else re-reads z until the next tic. */
+      thing.z = thing.floorZ;
+      thing.angle = (th.angle || 0) * Math.PI / 180;
+      thing.momx = 0;
+      thing.momy = 0;
+      if (thing.momz !== undefined) thing.momz = 0;
+      // `if (thing->player) thing->reactiontime = 18;` -- stillness on arrival, 18 tics of it.
+      if (thing === world.player) thing.reaction = 18;
+      world.stats.teleports += 1;
+      world.stats.teleportStomps += moved.stomped;
+      return { fired: true, to: { x: th.x, y: th.y }, sector: i, stomped: moved.stomped };
+    }
+  }
+  return { fired: false, why: "no-destination" };
 }
 
 /** One tic. Thinkers that report done are removed, and their sector freed for the next trigger. */
@@ -2783,7 +2915,14 @@ export function useLines(world, actor) {
       continue;
     }
     // ...and one special per press: `PTR_UseTraverse` returns false after firing.
-    return { ...fireLine(world, li, TRIG.USE, actor), line: li, distance: t * USE_RANGE, passed };
+    /* `P_UseLines`: "side = 0; if (P_PointOnLineSide (usething->x, usething->y, in->d.line)) side =
+     * 1;" -- the side the user is standing on NOW, where a crossing passes the side it came FROM
+     * (`p_map.c:943-947`). The two are different questions and only one call site has a "from". */
+    const side = pointOnLineSide(level, L, actor.x, actor.y);
+    return {
+      ...fireLine(world, li, TRIG.USE, actor, side),
+      line: li, distance: t * USE_RANGE, passed,
+    };
   }
   return { fired: false, why: "nothing-usable", passed };
 }
@@ -2806,7 +2945,11 @@ export function crossLines(world, actor, fromX, fromY, toX, toY) {
     const s3 = Math.sign((bx - ax) * (fromY - ay) - (by - ay) * (fromX - ax));
     const s4 = Math.sign((bx - ax) * (toY - ay) - (by - ay) * (toX - ax));
     if (!(s1 * s2 < 0 && s3 * s4 < 0)) continue;
-    const r = fireLine(world, li, TRIG.WALK, actor);
+    /* `P_TryMove`: "oldside = P_PointOnLineSide (oldx, oldy, ld);" and the special fires with THAT
+     * side (`p_map.c:505-512`). The side the thing came FROM, not the side it is on now -- a
+     * teleporter's one-way refusal is read off it, so passing the arrival side would send a player
+     * stepping off the destination pad straight back (416). */
+    const r = fireLine(world, li, TRIG.WALK, actor, pointOnLineSide(level, L, fromX, fromY));
     if (r.fired) fired.push({ line: li, ...r });
   }
   return fired;
@@ -3505,8 +3648,22 @@ export function stepDir(world, mo, dir) {
    * animating
    * and not advancing. It is also what makes Doom's monsters stick in doorways, so removing it
    * would be smoothing the game rather than porting it. */
+  const ox = mo.x, oy = mo.y;
   const went = tryMove(world.level, mo, mo.x + dx, mo.y + dy, world);
-  if (went.ok) return true;
+  if (went.ok) {
+    /* **A monster crosses walk-over specials too**, and the allowlist is `P_CrossSpecialLine`'s
+     * own: 39, 97, 125 and 126 (the teleporters), 4 (raise door), 10 and 88 (the lifts). Those are
+     * exactly the seven WALK rows carrying `monster: true`, so the gate is already in the table and
+     * this call needs no second test (`p_spec.c:166-208`).
+     *
+     * **In `stepDir` and not in `tryMove`**, where `P_TryMove` has it: the player reaches `tryMove`
+     * through `slideMove`, which calls it up to three times for one move, and crossing from there
+     * would fire a line once per attempt. The player's own cross is `moveWithMomentum`'s, over the
+     * whole move. Two call sites because there are two movers, stated rather than left to look
+     * like an omission (416). */
+    crossLines(world, mo, ox, oy, mo.x, mo.y);
+    return true;
+  }
 
   /**
    * `P_Move`'s tail: **a refused step opens any special it walked into.**
@@ -3540,7 +3697,9 @@ export function stepDir(world, mo, dir) {
   mo.moveDir = DI_NODIR;
   let good = false;
   for (let i = went.spechit.length - 1; i >= 0; i -= 1) {
-    if (fireLine(world, went.spechit[i], TRIG.USE, mo).fired) {
+    // `P_UseSpecialLine (actor, ld, 0)` -- a LITERAL zero in the original, not the side it came
+    // from, so a monster never gets the back-side refusal a crossing can (`p_enemy.c:321`).
+    if (fireLine(world, went.spechit[i], TRIG.USE, mo, 0).fired) {
       good = true;
       world.stats.doorsOpenedByMonsters += 1;
     }
@@ -3812,7 +3971,8 @@ export function playerInSpecialSector(world, player) {
       if (suited && pRandom(world.rnd) >= 5) return { why: "suited", special: sec.special };
       return hurt(20);
     case 9:
-      // The special is cleared on the sector, so a secret counts once however often it is re-entered.
+      // The special is cleared on the sector, so a secret counts once however often it is
+      // re-entered.
       sec.special = 0;
       world.secrets += 1;
       return { secret: true, secrets: world.secrets };
@@ -5150,6 +5310,12 @@ export function heldNow(holds, tic, actions = HELD_ACTIONS) {
  * ramping over the half-second a keyboard waits before repeating.
  */
 export function thrustHeld(world, player, holds, tic) {
+  /* `P_PlayerThink`: "if (player->mo->reactiontime) player->mo->reactiontime--; else
+   * P_MovePlayer (player);" (`p_user.c:245-251`). The gate is on `P_MovePlayer` ALONE -- use and
+   * fire are sampled below it and are not refused -- so it belongs here, where this port samples
+   * the directions, and nowhere else. Without it a player arrives from a teleporter already
+   * walking, which is how the original's 18 tics of enforced stillness read as a choice (416). */
+  if (player.reaction > 0) { player.reaction -= 1; return 0; }
   let n = 0;
   for (const [action, run] of heldNow(holds, tic)) {
     applyAction(world, player, action, run);
@@ -5355,6 +5521,8 @@ export function spawnMissile(world, source, target, kind) {
     exploding: false,
     sector: sectorAt(world.level, source.x, source.y),
     monster: false,
+    // `MF_MISSILE`. Read by `teleportThing`, whose first test is "don't teleport missiles" (416).
+    missile: true,
     float: false,
     dropoff: false,
     floorZ: 0,
