@@ -71,7 +71,8 @@ WINDOW_RUNS = r"""((title) => {
       if (!e.surface || !Array.isArray(e.surface.runs)) return { error: 'window has no surface' };
       return {
         title: e.win.titleText,
-        runs: e.surface.runs.map((r) => ({ text: String(r.text), y: r.y | 0, size: r.size | 0 })),
+        runs: e.surface.runs.map((r) => ({ text: String(r.text), x: r.x | 0, y: r.y | 0,
+                                           size: r.size | 0 })),
         w: e.surface.w, h: e.surface.h, ops: e.surface.ops | 0,
       };
     }
@@ -211,8 +212,9 @@ CONTROLS = {
                   b"Icon=application-x-executable\nExec=nosuchprogram\n"),
         "moves": {"aDoubleClickOpensAWindow", "everyTabLabelIsDrawnInIt",
                   "andTheViewBehindItDrewAsWell", "andNoLabelSpillsItsStrip",
-                  "theSyscallsTabDropsAColumnItCannotFill",
-                  "aDigitReachesTheViewAndNotTheStrip", "aPressOnTheTransportHitsIt"},
+                  "theSyscallsTabDrawsNoColumnItCannotFill",
+                  "aDigitReachesTheViewAndNotTheStrip", "aPressOnTheTransportHitsIt",
+                  "theTraceNamesAProcessWhereItChanges"},
     },
     #: `bad-exec` moves the two newest clauses by taking the WINDOW away, so it says nothing about
     #: whether either is coupled to its own subject -- a clause asserting a constant would move the
@@ -249,9 +251,19 @@ CONTROLS = {
     "timed-columns-never-dropped": {
         "why": "the four timed columns are drawn whether or not any call carries a duration",
         "replace": ("/src/views/syscount.mjs",
-                    "  const cols = columnsFor(table);",
+                    "  const cols = columnsFor(table, fmt);",
                     "  const cols = COLUMNS;", 1),
-        "moves": {"theSyscallsTabDropsAColumnItCannotFill"},
+        "moves": {"theSyscallsTabDrawsNoColumnItCannotFill"},
+    },
+    #: The trace tab's process column, drawn on every row as it was before. One expression in the
+    #: REAL view, and it must move the one clause: a `switched` predicate stuck either way leaves
+    #: every other clause green, because the readings behind the column do not change.
+    "process-name-on-every-row": {
+        "why": "the trace repeats the process name down every row, as it did before",
+        "replace": ("/src/views/xray.mjs",
+                    '      if (col.head === "PROCESS" && !switched) continue;',
+                    '      if (col.head === "PROCESS" && false) continue;', 1),
+        "moves": {"theTraceNamesAProcessWhereItChanges"},
     },
     "digits-eat-the-view": {
         "why": "the strip takes every bare digit for its own tab switch, as it shipped",
@@ -363,9 +375,10 @@ def run(headed: bool, control: str = "") -> dict:
                 out["clauses"]["everyTabLabelIsDrawnInIt"] = False
                 out["clauses"]["andTheViewBehindItDrewAsWell"] = False
                 out["clauses"]["andNoLabelSpillsItsStrip"] = False
-                out["clauses"]["theSyscallsTabDropsAColumnItCannotFill"] = False
+                out["clauses"]["theSyscallsTabDrawsNoColumnItCannotFill"] = False
                 out["clauses"]["aDigitReachesTheViewAndNotTheStrip"] = False
                 out["clauses"]["aPressOnTheTransportHitsIt"] = False
+                out["clauses"]["theTraceNamesAProcessWhereItChanges"] = False
                 return out
 
             runs = win.get("runs") or []
@@ -398,52 +411,67 @@ def run(headed: bool, control: str = "") -> dict:
             out["readings"]["labelsSpilling"] = [r["text"] for r in spills]
             out["clauses"]["andNoLabelSpillsItsStrip"] = bool(tab_runs) and not spills
 
-            #: A column with no reading in any row is not drawn, and the room it held carries a
-            #: magnitude bar instead. On this kernel `reply` stamps an exit with its call's own
-            #: entry time, so four of the eight columns hold the unknown mark in every row -- 286
-            #: of the table's 434 CSS px of figures spent saying nothing, next to a caveat line
-            #: that already states the count. The heads and the `timedOnly` flag are read out of
-            #: the view module in the page, so this probe holds no second copy of either list.
+            #: No column is drawn whose every cell is the unknown mark, which is the invariant
+            #: and not "four named columns are absent". The difference is what the clause can see:
+            #: on this kernel `reply` stamps an exit with its call's own entry time, so four of
+            #: syscount's eight columns hold the mark in every row -- 286 of the table's 434 CSS px
+            #: of figures spent on nothing -- and the view withholds them and puts a magnitude bar
+            #: in the room. A kernel that stamped a real exit would fill those columns and drawing
+            #: them would be right, so a clause asserting their ABSENCE would go red over a better
+            #: system. Stated as the invariant, both worlds pass and the broken one does not.
             #:
-            #: The clause REFUSES rather than passing where its world does not exist. A kernel that
-            #: stamped a real exit would bring all four columns back correctly, and a clause
-            #: asserting their absence would then be red over a better system -- so the drawn
-            #: caveat is the gate, and it is the view's own statement of the condition.
+            #: A cell is attributed to its column by the x the renderer recorded, not by any
+            #: here: every figure column is right-aligned, so a cell and its head share an anchor
+            #: exactly. The first version of this clause gated on the drawn caveat instead, and
+            #: under `--control timed-columns-never-dropped` that caveat falls back to the
+            #: `live processes:` baseline where its budget is 8 characters -- so the gate failed,
+            #: the clause took its REFUSAL branch, the declared move was satisfied, and the run
+            #: printed a diagnosis that was false. The control was attached to the caveat's
+            #: clipping and not to the drop, which is a lever attached to the wrong thing.
             sc = page.evaluate(
                 "import('/src/views/syscount.mjs').then(m => ({"
                 " all: m.SYSCOUNT_METRICS.COLUMNS.map(c => c.head),"
-                " dropped: m.SYSCOUNT_METRICS.COLUMNS.filter(c => c.timedOnly)"
-                ".map(c => c.head) }))", await_promise=True) or {}
+                " dropped: m.SYSCOUNT_METRICS.COLUMNS.filter(c => c.timedOnly).map(c => c.head),"
+                " unknown: m.SYSCOUNT_METRICS.UNKNOWN_CELL }))", await_promise=True) or {}
             sc_all = sc.get("all") or []
             sc_dropped = sc.get("dropped") or []
             sc_kept = [h for h in sc_all if h not in sc_dropped]
-            #: The gate is waited for and not read off the opening frame. The caveat appears once a
-            #: sample has counted an exit against its enter, which is a `SAMPLE_MS` after the window
-            #: opens -- so the first reading this clause took said the kernel stamps durations, over
-            #: a window that had simply not sampled yet, and the clause refused on a world it was
-            #: looking at. The tab is not touched: re-reading `Surface.runs` is passive.
-            untimed = False
-            sc_texts = texts
-            deadline = time.time() + 8
-            while time.time() < deadline:
-                sc_texts = run_texts(page, LABEL)
-                untimed = any("carry no duration" in t for t in sc_texts)
-                if untimed:
-                    break
-                settle(page, 500)
+            unknown_cell = sc.get("unknown") or ""
+            #: Read after a settle, because the table is empty until the first sample lands and a
+            #: column with no rows under it is vacuously empty.
+            settle(page, 2500)
+            sc_win = page.evaluate(f"({WINDOW_RUNS})({json.dumps(LABEL)})") or {}
+            sc_runs = sc_win.get("runs") or []
+            sc_texts = [r["text"] for r in sc_runs]
+            heads_at = {r["text"]: r["y"] for r in sc_runs if r["text"] in sc_all}
+            anchors = {r["text"]: r["x"] for r in sc_runs if r["text"] in sc_all}
+
+            def cells_under(head):
+                """Every run sharing that head's x, below it. The renderer's own record."""
+                if head not in anchors:
+                    return []
+                return [r["text"] for r in sc_runs
+                        if r["x"] == anchors[head] and r["y"] > heads_at[head]]
+
+            empty_drawn = {h: cells_under(h) for h in sc_dropped if h in sc_texts}
+            all_mark = {h: c for h, c in empty_drawn.items()
+                        if c and all(t.strip() == unknown_cell for t in c)}
             out["readings"]["syscallColumns"] = {
-                "kept": sc_kept, "droppable": sc_dropped, "kernelStampsNothing": untimed,
+                "kept": sc_kept, "droppable": sc_dropped, "unknownCell": unknown_cell,
                 "drawn": sorted(set(sc_texts) & set(sc_all)),
+                "droppableDrawnWithCells": {h: len(c) for h, c in empty_drawn.items()},
+                "drawnAndEntirelyUnknown": sorted(all_mark),
             }
-            if not (sc_dropped and sc_kept and untimed):
-                out["clauses"]["theSyscallsTabDropsAColumnItCannotFill"] = False
+            if not (sc_dropped and sc_kept):
+                out["clauses"]["theSyscallsTabDrawsNoColumnItCannotFill"] = False
                 out["readings"]["dropClauseRefused"] = (
-                    "no timedOnly column is declared, or this kernel stamps durations, so there "
-                    "is no empty column for this clause to be about")
+                    "the view declares no timedOnly column, so there is no column this clause "
+                    "could be about")
             else:
-                out["clauses"]["theSyscallsTabDropsAColumnItCannotFill"] = (
-                    all(h in sc_texts for h in sc_kept)
-                    and not any(h in sc_texts for h in sc_dropped))
+                #: The kept columns MUST be drawn, or a window that drew no table at all would
+                #: satisfy the invariant vacuously.
+                out["clauses"]["theSyscallsTabDrawsNoColumnItCannotFill"] = (
+                    all(h in sc_texts for h in sc_kept) and not all_mark)
 
             #: THE ACTIVE VIEW ANSWERS ITS OWN KEYS. A press of `2` on the filesystem tab asks
             #: `debugfs` for its NAMES view, which is the button the recording showed doing
@@ -525,6 +553,47 @@ def run(headed: bool, control: str = "") -> dict:
                 out["readings"]["transportMark"] = {"before": mark_before, "after": mark_after}
                 out["clauses"]["aPressOnTheTransportHitsIt"] = (
                     mark_before != mark_after and bool(mark_after))
+
+            #: The trace names a process where the process changes, and the rows between carry no
+            #: name. A trace is mostly runs of one process, so the column was the same sixteen
+            #: glyphs repeated down thirty rows -- and the rows where it differs are exactly the
+            #: context switches, the one thing a trace shows that no other view in this system can.
+            #:
+            #: Asserted as a COUNT and in both directions: strictly fewer names than rows, and at
+            #: least one. A predicate stuck at "always suppress" leaves rows belonging to a process
+            #: the window names nowhere, and one stuck at "never suppress" is the wall this removed;
+            #: an assertion of only one bound passes over the other. Cells are attributed to their
+            #: column by the x the renderer recorded, which is the same reading the syscalls clause
+            #: above takes.
+            press_key(page, TAB_KEY)       # blocking -> trace
+            settle(page, 1500)
+            tr = (page.evaluate(f"({WINDOW_RUNS})({json.dumps(LABEL)})") or {}).get("runs") or []
+            tr_texts = [r["text"] for r in tr]
+            tr_anchor = {h: r["x"] for h in ("STEP", "PROCESS")
+                         for r in tr if r["text"] == h}
+            tr_head_y = {h: r["y"] for h in ("STEP", "PROCESS")
+                         for r in tr if r["text"] == h}
+
+            def tr_cells(head):
+                if head not in tr_anchor:
+                    return []
+                return [r["text"] for r in tr
+                        if r["x"] == tr_anchor[head] and r["y"] > tr_head_y[head]]
+
+            steps = tr_cells("STEP")
+            names = tr_cells("PROCESS")
+            out["readings"]["traceColumn"] = {
+                "rows": len(steps), "namesDrawn": len(names),
+                "sample": names[:4], "headsFound": sorted(tr_anchor),
+            }
+            if len(tr_anchor) != 2 or len(steps) < 4:
+                out["clauses"]["theTraceNamesAProcessWhereItChanges"] = False
+                out["readings"]["traceClauseRefused"] = (
+                    f"the trace tab drew {len(steps)} row(s) under {sorted(tr_anchor)}, which is "
+                    "too few for a suppression to be visible either way")
+            else:
+                out["clauses"]["theTraceNamesAProcessWhereItChanges"] = (
+                    0 < len(names) < len(steps))
     finally:
         httpd.shutdown()
     return out

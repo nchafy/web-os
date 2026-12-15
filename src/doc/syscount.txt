@@ -25,6 +25,12 @@ THE COLUMNS
   `MAX/us`     the slowest single call that was timed
   `TIMED`      how many of `CALLS` had a measurable duration
 
+The last four are drawn only where some call in the table carries a duration.
+Where none does they are not drawn at all, and a bar stands in the room they
+held: the count as a length, scaled against the whole table's own top. A column
+holding an em dash in every row is not a reading, and it costs the width a
+reading would need. See LATENCY for when that is, and why.
+
 
 LATENCY
 
@@ -48,9 +54,11 @@ the three time columns are a reading of `TIMED` and not of `CALLS`. A cell with
 nothing timed is an em dash. It is never a zero: "not measured" and
 "instantaneous" are different claims, and this kernel cannot produce the second.
 
-On this kernel `TIMED` reads 0 and the three time columns are empty. That is
-not a fault in the window, and the band under the process line says so in a
-sentence. A syscall's length is not in the trace at all: the kernel writes the
+On this kernel `TIMED` reads 0, so none of the four is drawn. That is not a
+fault in the window, and the count the absence is made of sits on the column
+heads' row, where those four heads would have been -- the one place a reader is
+already looking when they wonder where the columns went. A syscall's length is
+not in the trace at all: the kernel writes the
 exit record in `reply`, and stamps it with its call's entry time -- a clock read
 at the exit having been judged to cost more than the record it would complete.
 So a correctly paired call subtracts a stamp from itself.

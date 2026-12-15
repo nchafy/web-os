@@ -226,9 +226,20 @@ const COLUMNS = [
  *  spent on nothing. The caveat line above the headers already states the count the absence is
  *  made of, so dropping the columns removes a repetition rather than a fact — and `barBoxFor`
  *  puts a reading in the room they held. The moment a kernel stamps a real exit the predicate
- *  flips and all four come back, with nothing here to edit. */
-export const columnsFor = (table) =>
-  (table.some((r) => r.timed > 0) ? COLUMNS : COLUMNS.filter((c) => !c.timedOnly));
+ *  flips and all four come back, with nothing here to edit.
+ *
+ *  `--zero-untimed` keeps all eight, and that clause is not a courtesy. The flag's whole subject is
+ *  the three latency columns printing `0.0` where they have no reading, which is the dishonest
+ *  rendering `src/bin/syscount.mjs` registers as its own negative control, and `fmtUs(null, o)`
+ *  is reached from no other cell in the table. Dropping those columns under the flag makes
+ *  `syscount --zero-untimed` draw the same window as `syscount`, so the control moves nothing and
+ *  reports the green of a control that cannot fire. `bench/syscount/probe.mjs` could not catch it:
+ *  it calls `col.of(row, fmt)` directly and never `render`, so it scores cells this window would
+ *  not have drawn. */
+export const columnsFor = (table, fmt = {}) =>
+  (fmt.zeroUntimed || table.some((r) => r.timed > 0)
+    ? COLUMNS
+    : COLUMNS.filter((c) => !c.timedOnly));
 
 /**
  * The first order at or after `from` that the table can actually be put in.
@@ -437,6 +448,12 @@ export function selfTest() {
   if (columnsFor([{ timed: 0 }, { timed: 3 }]).length !== COLUMNS.length) {
     fail("columnsFor drops a column over a table where one row IS timed");
   }
+  /* `--zero-untimed` keeps every column, or its own negative control cannot fire. The flag only
+   * reaches `fmtUs(null, o)`, and the three cells that call it are three of the four this would
+   * otherwise drop. */
+  if (columnsFor([{ timed: 0 }], { zeroUntimed: true }).length !== COLUMNS.length) {
+    fail("columnsFor drops a column under --zero-untimed, which is the flag's whole subject");
+  }
   const reducedOps = reduced.reduce((n, c) => n + textOpCount(c.max), 0) + 1 + 1;
   if (reducedOps > OPS_PER_ROW) {
     fail(`a reduced row costs ${reducedOps} ops against a budget of ${OPS_PER_ROW}`);
@@ -444,9 +461,9 @@ export function selfTest() {
   /* The bar must not overlap the last figure column it sits beside, at the design width and at the
    * widest cell that column can hold. The overlap clause above cannot see this: the bar is a rect
    * and not a column, so it is in no `spans` list. */
-  const bar = barBoxFor(GRID_W - PAD - PANE_W - PANE_GAP);
+  const bar = barBoxFor(right);
   const lastVisible = reduced[reduced.length - 1];
-  const lastEnds = colX(lastVisible, GRID_W - PAD - PANE_W - PANE_GAP);
+  const lastEnds = colX(lastVisible, right);
   if (bar.x < lastEnds || !(bar.w > 0)) {
     fail(`the bar starts at ${bar.x.toFixed(1)} and is ${bar.w.toFixed(1)} wide, where `
       + `${lastVisible.head} ends at ${lastEnds.toFixed(1)} CSS px at the design width`);
@@ -1143,7 +1160,7 @@ export function render(state) {
    * derivation, read by the column heads, by the cells, by the bar and by where the caveat line
    * goes — so a head cannot be drawn over a column the rows do not fill, and the sentence
    * explaining an absence cannot be drawn anywhere but in the room the absence left. */
-  const cols = columnsFor(table);
+  const cols = columnsFor(table, fmt);
   const bar = cols.length < COLUMNS.length ? barBoxFor(right) : null;
   const barTop = table.reduce((m, r) => Math.max(m, r.calls), 0);
 

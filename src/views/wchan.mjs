@@ -828,14 +828,28 @@ export const WCHAN_METRICS = Object.freeze({
    *
    * `Math.min` is what makes the bottom position a ceiling rather than the answer: a list long
    * enough to scroll fills to `maxRows` and the band is where it always was, so nothing about a
-   * full window changes. The boundary a press is tested against is this same figure, which is why
-   * `rowsShown` has to be passed rather than guessed — a band drawn in one place and
-   * hit-tested in another is the live-looking button `transportBoxFor` exists to avoid.
+   * full window changes.
+   *
+   * The band is not a hit test target, and saying otherwise was wrong in the first version of this
+   * docstring. `pressVerb` bounds a press by `ROWS_TOP + maxRows * ROW_H` and never calls this, so
+   * once the band follows the rows up it sits INSIDE the press region — harmless only because
+   * `rowAt` there answers an index past `visibleRows(st).length` and the press resolves to no verb.
+   * A row the band covers would be selectable through it, which is why the band must stay below
+   * the last drawn row and the gap must stay positive.
+   *
+   * `rowsShown` is required and has no default. A default would turn a caller that forgot it into
+   * the old bottom anchor — a plausible wrong number rather than a failure — which is the
+   * incident `src/bin/inspect.mjs` records costing the process pane every press. `Infinity` was
+   * that default. The throw is the loud form: the only caller is `render`, so it fires on a
+   * programming error and never on a reader.
    */
-  bandTopFor: (hCss, rowsShown = Infinity) => Math.min(
-    hCss - FOOT_H - BAND_H,
-    ROWS_TOP + rowsShown * ROW_H + BAND_GAP,
-  ),
+  bandTopFor: (hCss, rowsShown) => {
+    if (!Number.isFinite(rowsShown)) {
+      throw new Error(`wchan bandTopFor: rowsShown is ${rowsShown}; the caller must pass how many `
+        + "rows it drew, because a band placed from a guess is drawn where no row ends");
+    }
+    return Math.min(hCss - FOOT_H - BAND_H, ROWS_TOP + rowsShown * ROW_H + BAND_GAP);
+  },
   /** Which column a text run at `xCss` belongs to, by its resolved anchor, or `null`. The declared
    *  inverse of `colX`: a right-aligned cell's x is its anchor, so the match is exact. */
   columnOfX: (xCss, right) => COLUMNS.find((c) => Math.abs(colX(c, right) - xCss) < 0.5) || null,

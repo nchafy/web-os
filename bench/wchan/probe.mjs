@@ -176,7 +176,7 @@ async function loadWchan(ctl) {
 
 const {
   WCHAN_METRICS, accountFor, wchanText, rendezvous, treeOrder, parseTrace, makeLastSeen,
-  render,
+  render, columnsFor,
 } = await loadWchan(control);
 
 const clauses = [];
@@ -870,6 +870,56 @@ function readSample(w, pids, { assume = false, dropPipeId = false, complete = tr
     : [];
   clause("the program passes exactly the fields the drawing reads",
     passed.join(" "), spelled.join(" "));
+}
+
+/* ── 10. What the drawing withholds, and where the band goes ───────────────────────────
+ * Two presentation rules, asserted as arithmetic over the view's own exports rather than as
+ * pixels. Neither has a browser clause, and an inverted predicate in either would leave every
+ * clause above green: the readings are unchanged, only what is drawn from them moves.
+ *
+ * `ON` names the pipe, the pty or the pid a parked process waits on, and it is the unknown mark
+ * for every row whenever nothing in view is joined. A column of the unknown mark is not a reading,
+ * so it is withheld -- and the moment one row names a resource it is back. Both directions, because
+ * a predicate stuck either way is wrong and only one of them is visible on a quiet desktop.
+ *
+ * The band carries the cursor's own facts, so it follows the rows and is pinned to the bottom only
+ * when they reach it. The bottom figure is a CEILING: both edges are asserted, since a `Math.min`
+ * written as a `Math.max` places the band at `ROWS_TOP` over the first rows of the list. */
+{
+  const parkedNoObject = { acct: { kind: "parked" }, resourceKey: "" };
+  const parkedOnPipe = { acct: { kind: "parked" }, resourceKey: "pipe:7" };
+  const running = { acct: { kind: "running" }, resourceKey: "" };
+  const headsOf = (list) => columnsFor(list).map((c) => c.head).join(" ");
+  const withOn = headsOf([parkedOnPipe, running]);
+  const withoutOn = headsOf([parkedNoObject, running]);
+  clause("`ON` is withheld where no row in view names a resource",
+    withoutOn.includes("ON"), false);
+  clause("...and is drawn the moment one row does",
+    withOn.includes("ON"), true);
+  clause("...and withholding it takes nothing else with it",
+    withOn.split(" ").filter((h) => h !== "ON").join(" "), withoutOn);
+
+  /* 880 is the Inspector maximized on this machine; 5 is a quiet desktop's process count. The
+   * figures are derived here from the view's own constants rather than written, so a changed
+   * `BAND_H` or `ROW_H` moves the expectation with the code. */
+  const hCss = 880;
+  const M = WCHAN_METRICS;
+  /* The bottom anchor, asked for with a row count no window can hold, so the `Math.min` resolves
+   * to it. Read out of the view rather than re-derived from `FOOT_H` and `BAND_H`, which would be
+   * this file asserting its own copy of the arithmetic. */
+  const bottom = M.bandTopFor(hCss, 1e6);
+  clause("a short list puts the band one row under the last row drawn",
+    M.bandTopFor(hCss, 5), M.ROWS_TOP + 5 * M.ROW_H + M.ROW_H);
+  clause("...and a full list leaves it on the bottom anchor it always had",
+    M.bandTopFor(hCss, M.maxRows(hCss)), bottom);
+  clause("...so the bottom is a ceiling and the band never goes below it",
+    M.bandTopFor(hCss, 5) < bottom && M.bandTopFor(hCss, M.maxRows(hCss)) === bottom, true);
+  /* A caller that forgets the count gets a THROW and not the old anchor, which is the defect a
+   * default would have hidden (`src/bin/inspect.mjs`'s process pane, every press). */
+  let threwOnGuess = "";
+  try { M.bandTopFor(hCss); } catch (e) { threwOnGuess = e.message.slice(0, 24); }
+  clause("a caller that passes no row count is refused rather than guessed for",
+    threwOnGuess, "wchan bandTopFor: rowsSh");
 }
 
 /* ── The score ────────────────────────────────────────────────────────────────────────────────

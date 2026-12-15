@@ -34,6 +34,11 @@ THE COLUMNS
   ON         the resource it is waiting on: a pipe, a pty, a window, or a pid
   WAITED/ms  how long it has been in that call
 
+`ON` is drawn only where some row in view names a resource. On a quiet desktop
+none does, and a column holding an em dash in every row is not a reading, so it
+is withheld and `WCHAN` keeps the room. The count of parks with no object is on
+the census line above the headers either way.
+
 
 Amber is a parked process. Warm orange is a zombie, or a figure that contradicts
 itself. Dim grey is this program's own row -- it is always parked, in the read
@@ -110,8 +115,10 @@ the census counts it rather than picking a winner.
 
 WHAT IS BLOCKED ON WHAT
 
-The band at the bottom is the one thing in this system no other view can draw: a
-blocking relationship with both of its ends named.
+The band under the rows is the one thing in this system no other view can draw:
+a blocking relationship with both of its ends named. It follows the last row
+drawn, because it is about the row the cursor is on; it sits on the bottom of
+the window only once the rows reach it.
 
 It is a derivation over a published field and never an inference.
 /proc/<pid>/fd/<n> names the pipe or the pty a descriptor is on, which is
