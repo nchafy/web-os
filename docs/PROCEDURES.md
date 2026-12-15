@@ -461,11 +461,19 @@ was measured.
    rebases onto a tree it was never written against. **No gate.**
 4. **Make the change**, to the conventions in `CLAUDE.md` and whichever of procedures 1 to 7 the
    change is an instance of. **Gated by those procedures' own gates.**
-5. **Verify it.** The registered check and its negative control (procedure 2), then **all four** text
+5. **Verify it.** The registered check and its negative control (procedure 2), then the four text
    gates — `scripts/check_links.py`, `scripts/check_pages.py`, `scripts/check_practices.py` and
    `scripts/check_style.py` — then the full suite under procedure 8 if the change can reach it.
    **A check that has not been seen to fail has not been checked**: run the control. **Gated** by
    `scripts/check.py`'s `audit()`.
+
+   **A ratchet already over its ceiling on the base is not this change's to close, but this change
+   MUST NOT raise it.** Score it by difference, not by colour: run the gate on `origin/main` in a
+   throwaway worktree, and compare. Measured 2026-12-15 on this procedure's own branch — S3 was
+   12717 against 12528 on `origin/main` alone, and 12760 with the branch on top, so 43 of the
+   violations were the branch's and 189 were already there. Removing the 43 was the obligation;
+   closing the 189 is a separate change. Attributing all 232 to whoever rebases last is how a
+   ratchet stops being read at all.
 
    **`check_style.py` is the one most often forgotten, and it is a ratchet rather than a test**:
    every ceiling in `scripts/check_style_budget.json` may only FALL, so a single new first-person

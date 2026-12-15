@@ -957,7 +957,7 @@ python3 bench/m31-bin/probe.py --prove-failure  # ...and `yes` writing a LINE pe
 
 scripts/serve.py                     # then http://127.0.0.1:8000/www/ is the desktop
 scripts/serve.py --name "$(git branch --show-current | sed 's/^worktree-//')"
-                                     # A SERVER PUT UP FOR A HUMAN TO REVIEW. Answers on
+                                     # A server put up for A human to review. Answers on
                                      # http://<branch>.localhost:<port>/www/, derives the port from
                                      # the branch so two reviews cannot collide, and rewrites the
                                      # served <title> so the TAB names the branch. Measured
@@ -1284,8 +1284,8 @@ python3 bench/shell-landing/firefox-storage-mode.py --control ram-forced  # ...A
                                                  # PAGE and the kernel probes the handle itself
                                                  # (364). Each control declares the subset it
                                                  # moves, including the clauses that MUST stay red
-python3 bench/review-server/firefox-review.py    # IS `<branch>.localhost` A TRUSTWORTHY ORIGIN IN
-                                                 # THE SECOND ENGINE? Whether a host name is
+python3 bench/review-server/firefox-review.py    # IS `<branch>.localhost` A trustworthy origin in
+                                                 # The second engine? Whether a host name is
                                                  # potentially trustworthy is a per-engine
                                                  # judgement, so Chrome's answer is not evidence
                                                  # about it — and an un-isolated origin leaves

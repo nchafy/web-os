@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""CAN A REVIEWER TELL WHICH TREE THEY ARE LOOKING AT, AND DOES THE RENAME COST THE KERNEL?
+"""CAN A reviewer tell which tree they are looking at, and does the rename cost the kernel?
 
     python3 bench/review-server/probe.py                 # the gate
     python3 bench/review-server/probe.py --prove-failure  # every control at once; MUST report red
     python3 bench/review-server/probe.py --control <name> # one world
     python3 bench/review-server/probe.py --controls       # what each control moves
 
-THE SUBJECT IS `scripts/serve.py --name`, and the defect it closes was measured rather than
-imagined: on 2026-12-15 eight review servers were live across six worktrees of this repository, every
+the subject is `scripts/serve.py --name`, and the defect it closes was measured rather than
+imagined: on 2026-12-15 eight review servers were live across six worktrees of this repo, every
 one of them answering `http://127.0.0.1:<port>/` with a page titled for the product. A reviewer with
 three tabs open had three identical tabs and no way to tell which branch any of them held, so "the
-change is on screen" and "the change is on screen IN THE TREE I AM REVIEWING" were the same
+change is on screen" and "the change is on screen in the tree I am reviewing" were the same
 sentence. `--name` makes the host and the tab carry the branch.
 
-WHY A BROWSER IS NEEDED AT ALL. The rename moves the page to `<branch>.localhost`, and this product
+WHY A browser is needed at all. The rename moves the page to `<branch>.localhost`, and this product
 does not run on an origin that is not cross-origin isolated: `SharedArrayBuffer` is the syscall
 channel, and it is only constructible in an isolated context (constraint 31). The Secure Contexts
 algorithm says a host ending in `.localhost` is potentially trustworthy
@@ -21,7 +21,7 @@ algorithm says a host ending in `.localhost` is potentially trustworthy
 not a reading, and an un-isolated origin would leave the desktop dead with every text clause here
 green. So isolation is asserted in the engine, and the desktop is asserted to actually come up.
 
-WHAT EACH CONTROL MOVES, DECLARED HERE AND SETTLED BY THE RUN (`docs/PRACTICES.md` P3):
+what each control moves, declared here and settled by the run (`docs/PRACTICES.md` P3):
 
   --control no-name       the same tree, the same port, served WITHOUT `--name`. The world this
                           branch found. MOVES `theTabNamesTheBranch`, `aListingTabNamesTheBranch`
@@ -90,7 +90,7 @@ PORT_LITERAL_RE = re.compile(
 #: reachable by the clause.
 DERIVED_HOST_SUFFIX = REVIEW_HOST_SUFFIX
 
-#: The expression that must appear EXACTLY ONCE in `scripts/serve.py` for `--control port-from-hash`
+#: The expression that must appear exactly once in `scripts/serve.py` for `--control port-from-hash`
 #: to be patching the thing it claims to. A drifted needle makes a control that reaches nothing and
 #: reports the same green as a passing gate (CLAUDE.md §Verification, the four species).
 CRC_NEEDLE = 'zlib.crc32(name.encode("utf-8"))'
@@ -120,7 +120,7 @@ CONTROLS = {
 def ports_spelled_in_tree() -> dict[int, str]:
     """Every port literal in the tree that falls inside the derived range, and where it is.
 
-    THE CLAUSE THIS FEEDS HAS TO BE CAPABLE OF FAILING, and its first version was not: it compared
+    the clause this feeds has to be capable of failing, and its first version was not: it compared
     `review_port`'s output against a hand-written tuple of ports outside the range, which is an
     identity — `REVIEW_PORT_BASE + crc32 % REVIEW_PORT_SPAN` cannot leave `[8200, 8700)`, and 8000,
     8731, 8771 and 9333 are all outside it by construction. It reported green for a reason unrelated
@@ -155,7 +155,7 @@ def ports_spelled_in_tree() -> dict[int, str]:
 def derived_port(module: str, name: str, seed: str) -> int | None:
     """Ask the serve module under test, in its own process, what port a branch derives.
 
-    IN A SUBPROCESS AND WITH `PYTHONHASHSEED` SET, because that is the only way to see the defect
+    IN A subprocess and with `PYTHONHASHSEED` SET, because that is the only way to see the defect
     `zlib.crc32` exists to avoid: `hash()` is stable within one process and moves between them, so a
     probe that called `review_port` twice in its own interpreter would score a broken derivation as
     correct. Two seeds, two processes, compared.
@@ -177,7 +177,7 @@ def derived_port(module: str, name: str, seed: str) -> int | None:
 def patched_serve_module() -> tuple[str, pathlib.Path]:
     """Write a copy of `scripts/serve.py` whose port derivation is `hash()`, and name its module.
 
-    A COPY OF THE REAL FILE AND NOT A RE-IMPLEMENTATION. A control that spells the broken arithmetic
+    A copy of the real file and not A RE-IMPLEMENTATION. A control that spells the broken arithmetic
     out locally asserts against its own copy and passes over a subject that has been deleted
     (CLAUDE.md §Verification). The needle count is checked rather than assumed: a patch that matched
     nothing would leave the real derivation in place and report this world as broken-and-fine.
@@ -246,7 +246,7 @@ def refusal_of(args: list[str], needle: str) -> tuple[bool, str]:
 def folded_host_answers(label_as_typed: str) -> tuple[bool, str]:
     """A server named with capitals and a slash: does its FOLDED host answer, without a loop?
 
-    THE LOOP IS THE DEFECT AND IT IS NOT HYPOTHETICAL. A browser lower-cases the host before it
+    the loop is the defect and it is not hypothetical. A browser lower-cases the host before it
     sends it, so a server comparing the wire `Host` against the name as typed answers 307 pointing
     at the capitalised spelling, which the browser lower-cases again: `ERR_TOO_MANY_REDIRECTS` on
     the URL the server itself printed. Measured with `--name Feature-X` before this was folded.
@@ -305,7 +305,7 @@ def run_world(control: str | None) -> list[tuple[str, bool, str]]:
         if control == "no-isolation":
             args = ["--name", NAME, "--no-isolation"]
 
-        # UNDER `port-from-hash` THE SERVER IS SEEDED DIFFERENTLY ON PURPOSE. Left to chance the two
+        # UNDER `port-from-hash` the server is seeded differently on purpose. Left to chance the two
         # processes agree about 1 run in `REVIEW_PORT_SPAN`, and the control then reports
         # `declared but still green` for a control that is working — a flake in the direction of
         # claiming a defect. The seed makes the disagreement the control is about certain.
@@ -416,9 +416,9 @@ def score_control(name: str, declared: set, clauses: list[tuple[str, bool, str]]
     green_but_declared = sorted(declared - red)
     red_but_undeclared = sorted(red - declared)
     if green_but_declared:
-        print("  CONTROL FAILED: declared but still green: %s" % ", ".join(green_but_declared))
+        print("  control failed: declared but still green: %s" % ", ".join(green_but_declared))
     if red_but_undeclared:
-        print("  CONTROL FAILED: red but undeclared: %s" % ", ".join(red_but_undeclared))
+        print("  control failed: red but undeclared: %s" % ", ".join(red_but_undeclared))
     if green_but_declared or red_but_undeclared:
         return 4
     print("  control ok: moved exactly %d declared clause(s)" % len(declared))

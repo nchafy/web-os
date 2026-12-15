@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""DOES A NAMED REVIEW SERVER STILL BOOT THE DESKTOP IN THE SECOND ENGINE?
+"""DOES A named review server still boot the desktop in the second engine?
 
     python3 bench/review-server/firefox-review.py
     python3 bench/review-server/firefox-review.py --prove-failure   # ...and it MUST report red
     python3 bench/review-server/firefox-review.py --headed          # in a window you can watch
 
-Run `pkill -9 -f "showup-firefox-"` on its OWN LINE first, never in a compound command: `pkill -f`
+Run `pkill -9 -f "showup-firefox-"` on its own line first, never in a compound command: `pkill -f`
 matches the shell running it, so `pkill -f firefox; python3 …` kills itself (CLAUDE.md §Running it).
 
-WHY THIS EXISTS BESIDE `probe.py`. `probe.py` drives Chrome, and the subject here is an ORIGIN —
+why this exists beside `probe.py`. `probe.py` drives Chrome, and the subject here is an ORIGIN —
 whether `<branch>.localhost` is potentially trustworthy, and therefore whether `SharedArrayBuffer`
 exists. That is a per-engine judgement about a host name, not a page behaviour, so one engine's
 answer is not evidence about the other's: the suite has cost this project five milestones on exactly
@@ -61,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
     serve_args = ["--name", NAME] + (["--no-isolation"] if args.prove_failure else [])
 
     clauses: list[tuple[str, bool, str]] = []
-    # THROUGH `Served`, AND IT WAITS FOR THE PORT. This file used `stderr=DEVNULL` and a flat
+    # THROUGH `Served`, and it waits for the port. This file used `stderr=DEVNULL` and a flat
     # `time.sleep(1.5)`, which cannot tell "my server did not start" from "the page is broken": a
     # stale server on the derived port is measured instead, and under `--prove-failure` a surviving
     # isolated one keeps the kernel clauses green and the run blames the proof. `serve.py` exits 2
@@ -107,7 +107,7 @@ def main(argv: list[str] | None = None) -> int:
         red = {name for name, ok, _ in clauses if not ok}
         want = {"theNamedOriginIsIsolatedInFirefox", "theDesktopBootsInFirefox"}
         if red != want:
-            print("  PROOF FAILED: expected exactly %s red, got %s"
+            print("  proof failed: expected exactly %s red, got %s"
                   % (sorted(want), sorted(red) or "none"))
             return 4
         print("  proof ok: --no-isolation moved the two kernel clauses and left the tab named")

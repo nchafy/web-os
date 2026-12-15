@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Starting a `scripts/serve.py` a probe can trust, and knowing when it did not start.
 
-ONE DEFINITION FOR BOTH PROBES IN THIS DIRECTORY. `probe.py` grew a port wait and a stderr tail;
+one definition for both probes in this directory. `probe.py` grew a port wait and a stderr tail;
 `firefox-review.py` was written with `stderr=DEVNULL` and a flat `time.sleep(1.5)`, and a critic
 found the asymmetry before a run did. The failure it leaves open is the worst kind available here:
 if the server never binds — a stale one from an earlier run, or another branch folding to the same
-label — the browser measures WHOEVER ALREADY OWNS THE PORT, and the clauses come back about someone
+label — the browser measures whoever already owns the port, and the clauses come back about someone
 else's tree. A surviving isolated server keeps the kernel clauses green under `--prove-failure`; a
 surviving `--no-isolation` one turns them red under the plain gate. Both misattribute, and neither
 names the cause.
@@ -65,7 +65,7 @@ class Served:
         shutil.rmtree(self._dir, ignore_errors=True)
 
     def said(self) -> str:
-        """The last of what the server wrote, readable WHILE IT RUNS."""
+        """The last of what the server wrote, readable while it runs."""
         try:
             self._log_fp.flush()
             return self.log.read_bytes().decode("utf-8", "replace")[-400:].strip()

@@ -829,7 +829,7 @@ the URL reported MUST be the named one. A review URL that names no branch MUST N
 machine across six worktrees — `teaching-tier0` and `style-guidelines` holding two each — every one
 of them answering `http://127.0.0.1:<port>/` and serving a page whose `<title>` is the product's. The
 owner's screenshot of the tab list showed three tabs reading `web-os`, in that order, with nothing
-distinguishing them. So a reviewer looking at a change had no way to establish *which tree* they were
+distinguishing them. So a reviewer looking at a change had no way to establish *which tree* they
 looking at, and the agent handing over the URL had no way to tell them: the port was the only
 discriminator and it was chosen by hand. `--name` derives the port from the branch (`review_port`,
 `scripts/serve.py`), answers on `<branch>.localhost`, and rewrites the served `<title>` so the tab
@@ -851,22 +851,22 @@ stops running more than one worktree at a time.
 ## P23 — An ask with two readings is settled with the human before either is built
 
 Where an ask admits two readings that lead to materially different work, the reading MUST be put to
-the human before code is written against one of them. Where it admits one, it MUST NOT be: a question
+the human before code is written against one of them. Where it admits one, it MUST NOT be: a
 with an obvious answer spends a round trip and teaches the reader that questions here are noise.
 
 **Why:** measured 2026-12-15, on the change that added P22. The ask was *"this webserver's name
 should be the name of the feature branch, NOT the existing webpage name"*, and `name` had two
 readings — the URL's host, and the browser tab's label. Both were put to the owner, who chose the
-host; the host half was then built and verified in Chrome. The tab half arrived only afterwards, as a
+host; the host half was then built and verified in Chrome. The tab half arrived only afterwards,
 screenshot of three identical `web-os` tabs, and it was the half the owner had meant all along. It
 needed a different mechanism — a `<title>` rewrite over the served bytes, not a hostname — and it
 moved `send_head`'s hook, which had tested `isfile` and so missed the `index.html` a directory URL
-resolves to. The first measurement of the "finished" feature read `title: Nick Chafy` on the one page
-a reviewer opens. The cost of the missing question was a verified-and-wrong implementation, which is
-more expensive than an unbuilt one.
+resolves to. The first measurement of the "finished" feature read `title: Nick Chafy` on the
+one page a reviewer opens. The cost of the missing question was a verified-and-wrong
+implementation, which is more expensive than an unbuilt one.
 
-The test for which kind of ask it is: write down both readings and what each would make you build. If
-the two builds differ in their mechanism, it is a question. If they differ only in wording, it is not.
+The test for which kind of ask it is: write down both readings and what each would make you
+build. If the two builds differ in their mechanism, it is a question. If only in wording, not.
 
 **Stale when:** the project stops taking asks in prose, or a requirements artifact is agreed before
 work starts as a matter of course.
