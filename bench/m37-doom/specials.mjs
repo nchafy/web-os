@@ -1107,6 +1107,53 @@ function readingsOf(mod) {
     out.raiseFloorTargetsOverTheirCeiling = overshooting;
   }
 
+  /* `raiseToNearestAndChange`, over every use in the episode: 20 on E1M3, 20 and 22 on E1M6.
+   *
+   * Two of the three turn a DAMAGING nukage pit into a safe floor -- that is what
+   * `NO MORE DAMAGE, IF APPLICABLE` means and it is the reason the special exists. The port had 22
+   * as a plain floor raise, so a player raised the pit and went on being damaged standing on it.
+   *
+   * The readings are strings of the outcome per line, in map order, because the three differ: one
+   * of them is already at its destination with the right texture and does nothing but fire. */
+  {
+    const fired = [], pics = [], specials = [], tics = [], raised = [];
+    let retex = 0, disarm = 0, count = 0;
+    for (let m = 1; m <= 9; m += 1) {
+      const lv = mod.readLevel(wad, `E1M${m}`);
+      for (let li = 0; li < lv.lines.length; li += 1) {
+        const L = lv.lines[li];
+        const row = mod.LINE_SPECIALS[L.special];
+        if (!row || row.kind !== "raiseToNearestAndChange") continue;
+        count += 1;
+        const w = mod.makeWorld(lv);
+        w.player = mod.spawnPlayer(lv);
+        const secs = [];
+        for (let i = 0; i < lv.sectors.length; i += 1) {
+          if (lv.sectors[i].tag === L.tag) secs.push(i);
+        }
+        const was = secs.map((i) => lv.sectors[i].floor);
+        const r = mod.fireLine(w, li, row.trig, w.player, 0);
+        fired.push(r.fired ? 1 : 0);
+        let t = 0;
+        while (w.thinkers.length && t < 3000) { mod.runTic(w); t += 1; }
+        tics.push(t);
+        raised.push(secs.filter((i, k) => lv.sectors[i].floor !== was[k]).length);
+        pics.push(secs.map((i) => lv.sectors[i].floorPic).join("+"));
+        specials.push(secs.map((i) => lv.sectors[i].special).join("+"));
+        retex += w.stats.floorsRetextured;
+        disarm += w.stats.floorsDisarmed;
+      }
+    }
+    out.rtncLines = count;
+    out.rtncFired = fired.join(",");
+    out.rtncSectorsRaised = raised.join(",");
+    out.rtncFinalPics = pics.join(",");
+    out.rtncFinalSpecials = specials.join(",");
+    out.rtncTics = tics.join(",");
+    out.rtncRetextured = retex;
+    out.rtncDisarmed = disarm;
+  }
+
   return out;
 }
 
@@ -1260,15 +1307,17 @@ ok("...and every step arrives, at build8's quarter speed and not at a floor's",
 
 /* A pressed switch looks pressed.
  *
- * `switchesCarryingArt` is 59 and `switchesChanged` 49: ten of the lines carrying switch art do not
+ * `switchesCarryingArt` is 61 and `switchesChanged` 51: ten of the lines carrying switch art do not
  * FIRE at all, their sectors being already at their destination or already moving, and
  * `P_UseSpecialLine` only changes a texture on success. So the two are deliberately not equal and a
- * clause asserting they are would be asserting the port into a bug.
+ * clause asserting they are would be asserting the port into a bug. The figures went 59 and 49
+ * when special 20 was added (425): a USE special with a tag is a switch, so adding one adds two
+ * lines to this census -- which is the census being coupled to the table rather than a constant.
  *
  * `switchesChangedToTheirPartner` is the reading that means anything: writing any other name moves
  * a "changed" count just as well. */
 ok("a pressed switch shows its partner texture, on its own front side",
-  BASE.switchesCarryingArt === 59 && BASE.switchesChanged === 49
+  BASE.switchesCarryingArt === 61 && BASE.switchesChanged === 51
   && BASE.switchesChangedToTheirPartner === BASE.switchesChanged,
   { carryingArt: BASE.switchesCarryingArt, changed: BASE.switchesChanged,
     toTheirPartner: BASE.switchesChangedToTheirPartner });
@@ -1313,6 +1362,27 @@ ok("...and a monster's bullet fires 46 and no other, while a player's fires both
 ok("a raiseFloor stops at its own ceiling, on all 592 sectors that would overshoot",
   BASE.raiseFloorCandidates === 592 && BASE.raiseFloorTargetsOverTheirCeiling === 0,
   { candidates: BASE.raiseFloorCandidates, overshooting: BASE.raiseFloorTargetsOverTheirCeiling });
+
+/* `raiseToNearestAndChange`, over every use in the episode.
+ *
+ * `rtncSectorsRaised` is `1,1,0` and the zero is correct: E1M6's line 1530 points at a sector
+ * already at its destination wearing the right texture, so it fires, retextures to the same name
+ * and finishes in one tic. `rtncDisarmed` is 2 and not 3 for the same reason -- that sector's
+ * special was already 0. A clause asserting three of everything would assert the port into a bug.
+ *
+ * The two that DO move are nukage pits with sector specials 5 and 7, raised to 0 and disarmed,
+ * which is what `NO MORE DAMAGE, IF APPLICABLE` is for. The port had 22 as a plain floor raise, so
+ * a player raised the pit and went on taking damage standing on it. */
+ok("a raise-to-nearest-and-change retextures its floor and stops it damaging",
+  BASE.rtncLines === 3 && BASE.rtncFired === "1,1,1" && BASE.rtncSectorsRaised === "1,1,0"
+  && BASE.rtncFinalPics === "FLOOR5_2,FLAT5_4,FLAT5_4" && BASE.rtncFinalSpecials === "0,0,0"
+  && BASE.rtncRetextured === 3 && BASE.rtncDisarmed === 2,
+  { lines: BASE.rtncLines, fired: BASE.rtncFired, raised: BASE.rtncSectorsRaised,
+    pics: BASE.rtncFinalPics, specials: BASE.rtncFinalSpecials,
+    retextured: BASE.rtncRetextured, disarmed: BASE.rtncDisarmed });
+ok("...at half a lift's speed, and it is removed where it arrives rather than coming back",
+  BASE.rtncTics === "52,64,1",
+  { tics: BASE.rtncTics });
 
 const BREAKS = {
   "use-stops-at-the-first-line": {
@@ -1740,6 +1810,61 @@ const BREAKS = {
     mustMove: ["raiseFloorTargetsOverTheirCeiling"],
     mustHold: ["raiseFloorCandidates", "playerFired24", "monsterFired46", "monsterFired24",
       "shootLinesFired", "shootLinesReached"],
+  },
+  /* THE TREE AS IT SHIPPED for special 22: a plain floor raise at a floor's full speed, with no
+   * texture copy and no clearing of the sector special -- so a player raised the nukage pit and
+   * went on taking damage standing on it. */
+  "rtnc-is-a-floor-raise": {
+    why: "special 22 is a `raiseToNextHigher` FLOOR again instead of a "
+      + "`raiseToNearestAndChange` PLAT, so E1M6's nukage pit comes up still wearing NUKAGE1 and "
+      + "still carrying sector special 7",
+    find: "  22:   plat(\"raiseToNearestAndChange\", TRIG.WALK, \"tag\", true, "
+      + "{ speed: PLATSPEED / 2 }),",
+    with: "  22:   floor(\"raiseToNextHigher\", TRIG.WALK, \"tag\", true),",
+    /* `rtncDisarmed` HOLDS at 2, measured, and the reason is a compensation worth keeping. Each
+     * line is fired in its OWN fresh world, and E1M6's line 1530 (special 20) shares tag 1 with
+     * the demoted 22. So in 1530's world the nukage pit is still at -128 with special 7, and 1530
+     * raises and disarms it -- the disarm that 22 was doing moves to another line rather than
+     * disappearing. A clause counting disarms cannot see this world. */
+    mustMove: ["rtncLines", "rtncFired", "rtncSectorsRaised", "rtncFinalPics",
+      "rtncFinalSpecials", "rtncTics", "rtncRetextured"],
+    mustHold: ["rtncDisarmed", "shootLinesFired", "stairStepsBuilt", "switchesChanged"],
+  },
+  /* The damage left on. `sec->special = 0` is the one line that makes this special worth having. */
+  "rtnc-keeps-the-damage": {
+    why: "a raised floor keeps its sector special, so a nukage pit raised to a walkway goes on "
+      + "damaging the player standing on it -- `p_plats.c:192` drops "
+      + "`NO MORE DAMAGE, IF APPLICABLE`",
+    find: "    if (sec.special) {\n      sec.special = 0;\n      "
+      + "world.stats.floorsDisarmed += 1;\n    }",
+    with: "    if (false) { sec.special = 0; }",
+    mustMove: ["rtncFinalSpecials", "rtncDisarmed"],
+    mustHold: ["rtncLines", "rtncFired", "rtncSectorsRaised", "rtncFinalPics", "rtncTics",
+      "rtncRetextured"],
+  },
+  /* The texture taken from the wrong sector. `sides[line->sidenum[0]].sector` is the ACTIVATING
+   * LINE's front sector, which is how a mapper chooses the texture; the destination neighbour is
+   * the plausible wrong reading. */
+  "rtnc-takes-the-back-texture": {
+    why: "the raised floor's new texture is copied from the line's BACK sector instead of its "
+      + "front (`p_plats.c:187`), so the floor comes up wearing whatever is on the other side",
+    find: "        sec.floorPic = level.sectors[level.sides[L.right].sector].floorPic;",
+    with: "        sec.floorPic = level.sectors[level.sides[L.left >= 0 ? L.left : L.right]"
+      + ".sector].floorPic;",
+    mustMove: ["rtncFinalPics"],
+    mustHold: ["rtncLines", "rtncFired", "rtncSectorsRaised", "rtncFinalSpecials", "rtncTics",
+      "rtncRetextured", "rtncDisarmed"],
+  },
+  "rtnc-at-full-plat-speed": {
+    why: "the floor rises at a lift's full speed instead of `PLATSPEED/2` (`p_plats.c:186`), which "
+      + "is twice too fast and leaves every arrival height and texture correct",
+    find: "  20:   plat(\"raiseToNearestAndChange\", TRIG.USE, \"tag\", true, "
+      + "{ speed: PLATSPEED / 2 }),",
+    with: "  20:   plat(\"raiseToNearestAndChange\", TRIG.USE, \"tag\", true, "
+      + "{ speed: PLATSPEED }),",
+    mustMove: ["rtncTics"],
+    mustHold: ["rtncLines", "rtncFired", "rtncSectorsRaised", "rtncFinalPics",
+      "rtncFinalSpecials", "rtncRetextured", "rtncDisarmed"],
   },
 };
 

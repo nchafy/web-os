@@ -2435,7 +2435,16 @@ export const LINE_SPECIALS = Object.freeze({
   // Floors. `raiseToNextHigher` is the stair-step lift every Doom player knows as "the floor rose".
   5:    floor("raiseToLowestCeiling", TRIG.WALK, "tag", true),
   19:   floor("lowerToHighestFloor", TRIG.WALK, "tag", true),
-  22:   floor("raiseToNextHigher", TRIG.WALK, "tag", true),
+  /* `raiseToNearestAndChange`, the four specials that use it (`p_switch.c:383-387`,
+   * `p_spec.c:615-617`, `p_spec.c:892-895`, `p_spec.c:994-996`). 22 was a `floor` row here --
+   * `raiseToNextHigher` at a floor's full speed, with no texture copy and no clearing of the
+   * sector's special -- so a damaging floor raised by it went on damaging. It is a PLAT in the
+   * original and half a lift's speed, and the verb matters beyond the number: a plat's arrival is
+   * `T_PlatRaise`'s and a floor's is `T_MoveFloor`'s. */
+  20:   plat("raiseToNearestAndChange", TRIG.USE, "tag", true, { speed: PLATSPEED / 2 }),
+  22:   plat("raiseToNearestAndChange", TRIG.WALK, "tag", true, { speed: PLATSPEED / 2 }),
+  47:   plat("raiseToNearestAndChange", TRIG.SHOOT, "tag", true, { speed: PLATSPEED / 2 }),
+  95:   plat("raiseToNearestAndChange", TRIG.WALK, "tag", false, { speed: PLATSPEED / 2 }),
   23:   floor("lowerToLowestFloor", TRIG.USE, "tag", true),
   36:   floor("lowerToHighestFloor", TRIG.WALK, "tag", true, { speed: FLOORSPEED * 4 }),
   37:   floor("lowerToLowestFloor", TRIG.WALK, "tag", true),
@@ -2697,6 +2706,9 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
       /* `P_ChangeSwitchTexture`'s two halves, counted apart: a press and the swap back a
        * repeatable switch makes `BUTTONTIME` later (423). */
       switchesFlipped: 0, switchesReset: 0,
+      /* `raiseToNearestAndChange`'s two side effects, counted apart: the texture copy and the
+       * sector special it clears. One of the two can be dropped without the other showing (425). */
+      floorsRetextured: 0, floorsDisarmed: 0,
       /* `P_ShootSpecialLine`'s two outcomes, counted apart: a monster's bullet may fire special 46
        * and no other, and a refusal is correct rather than a miss (424). */
       shootLinesFired: 0, shootLinesRefusedToMonsters: 0,
@@ -2926,13 +2938,50 @@ function doorThinker(world, secIndex, row) {
 }
 
 /** A lift: down to the lowest surrounding floor, wait, back up to where it started. */
-function platThinker(world, secIndex, row) {
+function platThinker(world, secIndex, row, lineIndex = -1) {
   const { level } = world;
   const sec = level.sectors[secIndex];
-  const high = sec.floor;
-  const low = Math.min(high, lowestFloorSurrounding(level, world.secLines, secIndex));
+  let high = sec.floor;
+  let low = Math.min(high, lowestFloorSurrounding(level, world.secLines, secIndex));
+  let state = "down";
+  let once = false;
+  if (row.kind === "raiseToNearestAndChange") {
+    /* `EV_DoPlat`'s `raiseToNearestAndChange` (`p_plats.c:185-195`). Four specials point at this
+     * and the port had none of them: 20 (S1), 22 (W1), 47 (G1) and 95 (WR). It is NOT a lift --
+     * it rises once, at half a lift's speed, and is removed.
+     *
+     * **The floor texture comes from the LINE's own front sector, not from the neighbour it rises
+     * to.** `sides[line->sidenum[0]].sector->floorpic` is the front sector of the activating line,
+     * which is how a mapper controls which texture the raised floor ends up wearing. Taking it
+     * from the destination neighbour is the plausible wrong reading and it is a different
+     * texture wherever the line is not drawn against the neighbour.
+     *
+     * **`sec->special = 0` is why this exists**: it is the one special that stops a damaging floor
+     * damaging, and the comment in the original says so -- `NO MORE DAMAGE, IF APPLICABLE`. Both
+     * writes happen at CREATION and not on arrival, so a plat that never finishes has still
+     * changed the texture and disarmed the floor.
+     *
+     * `plat->low` is left UNSET by the original for this type, so a `raiseToNearestAndChange`
+     * rising into a player retreats towards uninitialised memory. The sector's own starting floor
+     * is used instead and the departure is recorded here rather than reproduced. */
+    high = nextHighestFloor(level, world.secLines, secIndex);
+    low = sec.floor;
+    state = "up";
+    once = true;
+    if (lineIndex >= 0) {
+      const L = level.lines[lineIndex];
+      if (L && L.right >= 0) {
+        sec.floorPic = level.sectors[level.sides[L.right].sector].floorPic;
+        world.stats.floorsRetextured += 1;
+      }
+    }
+    if (sec.special) {
+      sec.special = 0;
+      world.stats.floorsDisarmed += 1;
+    }
+  }
   return {
-    verb: "plat", sector: secIndex, speed: row.speed, state: "down", wait: 0, high, low,
+    verb: "plat", sector: secIndex, speed: row.speed, state, wait: 0, high, low, once,
     tick() {
       if (this.state === "waiting") {
         this.wait -= 1;
@@ -2953,6 +3002,9 @@ function platThinker(world, secIndex, row) {
         return false;
       }
       if (res !== PLANE.PASTDEST) return false;
+      /* `T_PlatRaise`'s arrival switch (`p_plats.c:86-101`): `downWaitUpStay` waits at the bottom
+       * and comes back, and `raiseToNearestAndChange` is removed where it arrives. */
+      if (this.once) return true;
       if (this.state === "down") { this.state = "waiting"; this.wait = PLATWAIT; return false; }
       return true;
     },
@@ -3313,7 +3365,7 @@ export function fireLine(world, lineIndex, trigger, actor, side = 0) {
     }
     let th = null;
     if (row.verb === "door") th = doorThinker(world, s, row);
-    else if (row.verb === "plat") th = platThinker(world, s, row);
+    else if (row.verb === "plat") th = platThinker(world, s, row, lineIndex);
     else if (row.verb === "floor") th = floorThinker(world, s, row);
     if (!th) continue;
     world.active.set(s, th);

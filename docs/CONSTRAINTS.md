@@ -5967,8 +5967,9 @@ and
     SW1→SW2 map leaves them matching nothing. `--control switch-pairs-are-one-way` is that world and
     moves `switchesCarryingArt` 59 to 53.
 
-    **`switchesCarryingArt` is 59 and `switchesChanged` 49, and the two are deliberately not
-    equal.** Ten of those lines do not fire at all — their sectors already at the destination or
+    **`switchesCarryingArt` is 61 and `switchesChanged` 51, and the two are deliberately not
+    equal.** (59 and 49 when this was written; constraint 425 added special 20, and a USE
+    special with a tag is a switch, so the census moved with the table as it should.) Ten of those lines do not fire at all — their sectors already at the destination or
     already moving — and `P_UseSpecialLine` writes `if (EV_DoDoor(...)) P_ChangeSwitchTexture(...)`,
     so no texture changes on a refusal. A clause asserting the two equal would assert the port into
     a bug.
@@ -6020,8 +6021,8 @@ and
     `P_UseSpecialLine`'s two tests — no `ML_SECRET` test and no consultation of the row. Running
     both gates refused a monster's bullet at the one special the original lets it fire, measured.
 
-    **`shootLinesFrontTexChanged` is 1 and not 4, and that is correct.** Only one of the four carries
-    switch art (`SW1STON2`); the others are SPACEW3 twice and SKSPINE2, plain wall, where
+    **`shootLinesFrontTexChanged` is 1 and not 4, and that is correct.** Only one of the four
+    carries switch art (`SW1STON2`); the others are SPACEW3 twice and SKSPINE2, plain wall, where
     `P_ChangeSwitchTexture` matches nothing. A clause asserting 4 would assert the port into a bug.
 
     **The standoff is searched, and the search succeeding is a reading of its own.** A guessed 48
@@ -6041,3 +6042,47 @@ and
 
     **47 is owed**, because `raiseToNearestAndChange` does not exist here yet and a row pointing at
     a verb this engine lacks would be a special that reports success and does nothing.
+
+425. **`raiseToNearestAndChange` is a PLAT that retextures its floor and stops it damaging, and the
+    port had none of the four specials that use it.** 20 (S1, `p_switch.c:383-387`), 22 (W1,
+    `p_spec.c:615-617`), 47 (G1, `p_spec.c:994-996`) and 95 (WR, `p_spec.c:892-895`) all call
+    `EV_DoPlat(line, raiseToNearestAndChange, 0)` (`p_plats.c:185-195`).
+
+    **Two of the episode's three uses turn a damaging nukage pit into a safe floor, which is what
+    the special is for.** Measured: E1M3 line 933 raises a NUKAGE1 floor at -104 carrying sector
+    special 5 to height 0, FLOOR5_2, special 0; E1M6 line 295 does the same from -128 with special
+    7. The port had 22 as a plain `raiseToNextHigher` FLOOR, so a player raised the pit and went on
+    taking damage standing on it — one of the shapes a reader reported as being damaged by nothing.
+
+    **`sec->special = 0` is the line that makes it worth having**, and the original's own comment
+    says so: `NO MORE DAMAGE, IF APPLICABLE`.
+
+    **The new floor texture comes from the ACTIVATING LINE's front sector**
+    (`sides[line->sidenum[0]].sector->floorpic`), not from the neighbour it rises to. That is how a
+    mapper chooses what the raised floor wears. `--control rtnc-takes-the-back-texture` is the
+    plausible wrong reading and leaves E1M6's pit wearing NUKAGE1 at its new height.
+
+    **Both writes happen at CREATION and not on arrival**, so a plat that never finishes has still
+    changed the texture and disarmed the floor.
+
+    **It is a plat and not a floor, and the verb matters beyond the number**: half a lift's speed
+    (`PLATSPEED/2`), and `T_PlatRaise` removes it where it arrives rather than bringing it back.
+
+    **`plat->low` is left UNSET by the original for this type**, so a `raiseToNearestAndChange`
+    rising into a player retreats towards uninitialised memory. The sector's own starting floor is
+    used instead; the departure is recorded rather than reproduced.
+
+    **`rtncSectorsRaised` is `1,1,0` and `rtncDisarmed` 2 of 3, and both zeros are correct.** E1M6
+    line 1530 points at a sector already at its destination wearing the right texture with no
+    special, so it fires, retextures to the same name and finishes in one tic. A clause asserting
+    three of everything would assert the port into a bug.
+
+    **`--control rtnc-is-a-floor-raise` does NOT move `rtncDisarmed`, and the compensation is worth
+    keeping.** Each line is fired in its own fresh world, and line 1530 shares tag 1 with the
+    demoted 22 — so in 1530's world the pit is still at -128 with special 7, and 1530 raises and
+    disarms it. The disarm moves to another line rather than disappearing, and a clause counting
+    disarms cannot see that world.
+
+    **Adding special 20 moved the switch census of constraint 423 from 59/49 to 61/51.** A USE
+    special with a tag is a switch, so the census tracked the table — which is the census being
+    coupled to its subject rather than to a constant.
