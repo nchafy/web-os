@@ -3223,12 +3223,27 @@ export function doAction(world, mo, action) {
       }
     }
 
-    // `P_LookForPlayers`: a 180-degree field in front, and a clear line. A monster already hurt
-    // sees all round, which is what stops a player shooting one in the back repeatedly.
+    /* `P_LookForPlayers`: a 180-degree field in front, and a clear line. A monster already hurt
+     * sees all round, which is what stops a player shooting one in the back repeatedly.
+     *
+     * **The behind-back test has an exception and dropping it leaves a monster asleep with the
+     * player touching it.** The original reads:
+     *
+     *     if (an > ANG90 && an < ANG270) {
+     *         dist = P_AproxDistance (...);
+     *         // if real close, react anyway
+     *         if (dist > MELEERANGE)
+     *             continue;        // behind back
+     *     }
+     *
+     * so the arc is only consulted beyond `MELEERANGE`. Without the inner test a player who walks
+     * up to a monster from its side or its back is standing against something that will never
+     * notice them, which is what a reader reports as an enemy standing there doing nothing (400).
+     */
     const dx = player.x - mo.x, dy = player.y - mo.y;
     const dist = Math.hypot(dx, dy);
     if (dist > SIGHT_RANGE) return;
-    if (mo.health === (THING_SPRITES[mo.type] || {}).hp) {
+    if (mo.health === (THING_SPRITES[mo.type] || {}).hp && dist > MELEE_RANGE) {
       if (angleBetween(mo.angle, Math.atan2(dy, dx)) > Math.PI / 2) return;
     }
     if (!sightBetween3D(world.level, mo, player)) return;

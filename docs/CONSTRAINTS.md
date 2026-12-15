@@ -5081,3 +5081,30 @@ and
     so asking `sectorAt` at a line's midpoint reports every door on the map as unreachable, which
     is an artefact of the question. `docs/designs/REVIEW-FINDINGS.md`' standing point about proxies
     applies: count what a player does, not where a grid says they are.
+
+400. **A monster did not notice a player standing against it, because the behind-back test lost its
+    inner exception.** `P_LookForPlayers` consults the 180-degree arc only beyond `MELEERANGE`:
+
+        if (an > ANG90 && an < ANG270) {
+            dist = P_AproxDistance (...);
+            // if real close, react anyway
+            if (dist > MELEERANGE)
+                continue;        // behind back
+        }
+
+    This port kept the arc and dropped the distance test, so a player who walked up to a monster
+    from its side or its back was standing against something that would never wake. A reader meets
+    that as an enemy that stands there doing nothing however close they get, and reported it three
+    times.
+    **Measured on E1M1**, touching each monster from directly behind it: 25 of 28 notice the player
+    with the exception, 1 of 28 without. `--control arc-with-no-melee-exception` in
+    `bench/m37-doom/fight.mjs` is that world.
+    **Every existing arc clause held over it**, because each asks from IN FRONT or from well
+    behind. The defect lives in the overlap of "behind" and "touching", and no fixture stood there —
+    a clause per axis does not cover the corner where two axes meet.
+    **The other half of the same report is geometry and not a defect, and the measurement says so.**
+    Over 2,000 tics from the spawn, all 9 hits the player took came from a monster that was drawn
+    on screen, 853 to 1,093 units away, inside the 90-degree field. At that range a zombieman is
+    about 10 px tall, which is what the original draws too. What made it read as an invisible
+    attacker is 398 and this: nothing ever closed the distance, so the only monsters acting were
+    the far ones with a clear line.

@@ -269,6 +269,52 @@ function readingsOf(mod) {
     }
   }
 
+  /* ---- a monster notices a player touching it -------------------------------------------------
+   *
+   * `P_LookForPlayers` consults the 180-degree arc only BEYOND `MELEERANGE`:
+   *
+   *     if (an > ANG90 && an < ANG270) {
+   *         dist = P_AproxDistance (...);
+   *         // if real close, react anyway
+   *         if (dist > MELEERANGE)
+   *             continue;        // behind back
+   *     }
+   *
+   * Dropping the inner test leaves a monster asleep with the player standing against it, which a
+   * reader meets as an enemy that stands there doing nothing however close they get (400). The
+   * arc itself is right and every clause about it held, because each asks from IN FRONT or from
+   * well behind -- the defect lives in the overlap of "behind" and "touching", which no fixture
+   * stood in.
+   */
+  {
+    let woke = 0, tried = 0;
+    for (let k = 0; k < 40; k += 1) {
+      const c = fresh();
+      c.p.health = 10000;
+      const mo = c.w.mobjs[k];
+      if (!mo) continue;
+      // Touching it and BEHIND it: inside `MELEERANGE`, outside the arc.
+      const behind = mo.angle + Math.PI;
+      let spot = null;
+      for (const away of [40, 50, 60]) {
+        const x = mo.x + Math.cos(behind) * away, y = mo.y + Math.sin(behind) * away;
+        const pos = mod.checkPosition(c.lvl, c.p, x, y);
+        if (!pos || pos.blockedBy >= 0) continue;
+        spot = { x, y, sector: pos.sector, z: pos.floorZ };
+        break;
+      }
+      if (!spot) continue;
+      c.p.x = spot.x; c.p.y = spot.y; c.p.sector = spot.sector;
+      c.p.z = spot.z; c.p.floorZ = spot.z;
+      c.p.angle = Math.atan2(mo.y - c.p.y, mo.x - c.p.x);
+      tried += 1;
+      for (let i = 0; i < 120; i += 1) mod.runTic(c.w);
+      if (mo.target) woke += 1;
+    }
+    out.touchedFromBehind = tried;
+    out.wokeTouchedFromBehind = woke;
+  }
+
   /* ---- a monster is drawn where it IS ---------------------------------------------------------
    *
    * The defect this is about shipped for the whole of M37 and none of the other clauses here saw
@@ -735,6 +781,10 @@ ok("and a monster behind one is not hit through it",
  * `SKILL_DEFAULT` and counts 6. Both are correct readings of different monster sets -- a harder
  * skill places more monsters -- so the clause is written against the one this rig produces. The
  * threshold is a margin under that, not a tolerance band around it. */
+ok("a monster notices a player standing against its back",
+  BASE.touchedFromBehind >= 20
+  && BASE.wokeTouchedFromBehind >= BASE.touchedFromBehind - 3,
+  { touched: BASE.touchedFromBehind, woke: BASE.wokeTouchedFromBehind });
 ok("the fixture has a monster that actually walked away from its spawn",
   BASE.monstersThatWalked >= 1 && BASE.walkedFromSpawn > 48,
   { walked: BASE.monstersThatWalked, unitsFromSpawn: BASE.walkedFromSpawn });
@@ -816,6 +866,19 @@ const BREAKS = {
       "cyclingTypes"],
     mustHold: ["skillRises", "mpThingsInMap", "mpNeverAppears", "green",
       "corpseStoppedBlocking"],
+  },
+  "arc-with-no-melee-exception": {
+    why: "`P_LookForPlayers`' behind-back test without its inner `dist > MELEERANGE`, which is "
+      + "how this port shipped. A monster the player is touching from the side or the back never "
+      + "notices them, so a reader walks up to an enemy and it stands there for ever. Measured on "
+      + "E1M1: 25 of 28 monsters notice a player against their back, and 1 of 28 without the "
+      + "exception. Every arc clause in this file held over it, each asking from in front or from "
+      + "well behind -- the defect is in the overlap of behind AND touching.",
+    find: "    if (mo.health === (THING_SPRITES[mo.type] || {}).hp && dist > MELEE_RANGE) {",
+    with: "    if (mo.health === (THING_SPRITES[mo.type] || {}).hp) {",
+    mustMove: ["wokeTouchedFromBehind"],
+    mustHold: ["touchedFromBehind", "wakesInFront", "ignoresBehind", "hurtSeesBehind",
+      "wokeWhileSilent", "pullsToKill"],
   },
   "sprite-at-spawn": {
     why: "the renderer as it shipped for the whole of M37 (398): a thing that HAS a mobj is drawn "
