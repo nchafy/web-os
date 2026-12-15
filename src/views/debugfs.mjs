@@ -570,12 +570,12 @@ export const VIEWS = Object.freeze([
   }),
   Object.freeze({
     id: "super", head: "FS header block", digit: "4", columns: FACT_COLUMNS,
-    prose: true,
+    prose: true, learn: true,
     mark: (r) => r.value === UNKNOWN_CELL,
   }),
   Object.freeze({
     id: "journal", head: "Write-ahead log", digit: "5", columns: FACT_COLUMNS,
-    prose: true,
+    prose: true, learn: true,
     // Replay stopped somewhere other than the end of the journal, which is a discarded tail.
     mark: (r) => r.key === "bootstopped" && r.value !== JOURNAL_RAN_CLEAN
       && r.value !== UNKNOWN_CELL,
@@ -604,6 +604,28 @@ const TAB_W = Math.ceil(
 /** The digit to view map, derived from `VIEWS` so a view cannot be addressable by a key no tab
  *  draws, or drawn with a key nothing answers. */
 export const VIEW_BY_DIGIT = Object.freeze(Object.fromEntries(VIEWS.map((v) => [v.digit, v])));
+
+/**
+ * Which views a run SHOWS, as indices into `VIEWS` and never as a second list of views.
+ *
+ * Two of the five are prose about what the superblock and the journal SAID, which is a lesson about
+ * how a filesystem is laid out rather than a reading a reader takes while using one. The owner
+ * asked for them *"to only appear with --learn mode, or in the man page for the command"*, and both
+ * were done: `/usr/doc/debugfs.txt` carries their content as prose, and `--learn` puts the tabs
+ * back.
+ *
+ * `VIEWS` stays WHOLE and the filter is on reachability, which is the whole design. `TAB_W`, the
+ * digit map, the widest-column census and `bench/fs-observe/probe.mjs`'s op accounting are all
+ * derived from the full table, so a view that is merely unreachable still contributes its width and
+ * still has to fit -- a shorter list would quietly re-derive the tab pitch from four heads and make
+ * `--learn`'s fifth tab draw a clipped name. An index is also stable: `st.viewAt` indexes `VIEWS`
+ * in both modes, so nothing shifts when the mode changes.
+ */
+const SHOWN = Object.freeze({
+  all: Object.freeze(VIEWS.map((_, i) => i)),
+  plain: Object.freeze(VIEWS.map((_, i) => i).filter((i) => !VIEWS[i].learn)),
+});
+export const shownViews = (learn) => (learn ? SHOWN.all : SHOWN.plain);
 
 /* How many rows one draw can carry, derived rather than chosen — `src/bin/top.mjs`' arithmetic and
    its reason: `winDraw` splits a batch at `DL_MAX_OPS` and the kernel refuses a batch whose
@@ -662,14 +684,19 @@ export const KEYS = Object.freeze([
  *  disjoint and exhaustive (`keysymOf` in src/abi.mjs), so the byte branch never sees an arrow.
  *  A digit is resolved through `VIEW_BY_DIGIT`, which is derived from `VIEWS`, so a view cannot be
  *  addressable by a key no tab draws. */
-export function verbOf(ev) {
+export function verbOf(ev, learn = true) {
   const sym = keysymOf(ev);
   if (sym) {
     const row = KEYS.find((k) => k.sym === sym);
     return row ? row.verb : "";
   }
   const text = new TextDecoder().decode(keyBytesOf(ev));
-  if (VIEW_BY_DIGIT[text]) return `view:${text}`;
+  /* The digit is refused for a view this run does not show, and refused HERE rather than in the
+     reducer: a verb that names an unreachable view would be counted as a view switch by every
+     caller that keys off the verb's shape before applying it. `learn` defaults to true so a caller
+     that has not been taught about the mode gets every view rather than silently losing two. */
+  if (VIEW_BY_DIGIT[text]
+    && shownViews(learn).includes(VIEWS.indexOf(VIEW_BY_DIGIT[text]))) return `view:${text}`;
   const row = KEYS.find((k) => k.byte === text);
   return row ? row.verb : "";
 }
@@ -682,7 +709,7 @@ export function verbOf(ev) {
 export function pressVerb(st, xCss, yCss, down = true) {
   /* `down` guards the view strip, for `src/views/wchan.mjs`'s reason: a tab is chosen by a press,
      and a drag crossing the strip on its way somewhere else must not reselect five times. */
-  const tab = down ? DEBUGFS_METRICS.tabAt(xCss, yCss) : -1;
+  const tab = down ? DEBUGFS_METRICS.tabAt(xCss, yCss, st.learn) : -1;
   if (tab >= 0) return `viewAt:${tab}`;
   if (yCss < STEPS_TOP || yCss >= STEPS_TOP + st.maxRows * ROW_H) return "";
   const i = DEBUGFS_METRICS.rowAt(yCss, st.scroll);
@@ -740,6 +767,9 @@ export function applyVerb(st, verb) {
   };
   const selectView = (i) => {
     if (i === st.viewAt || i < 0 || i >= VIEWS.length) return false;
+    /* ...and not a view this run does not show. The reducer is the last gate and keeps its own,
+       because `viewAt:` carries a raw index and a caller is free to spell one. */
+    if (!shownViews(st.learn).includes(i)) return false;
     st.viewAt = i;
     if (st.account) st.account.viewSwitches = (st.account.viewSwitches || 0) + 1;
     /* The offset is re-clamped against the new list, which is shorter in four of the five cases.
@@ -749,6 +779,15 @@ export function applyVerb(st, verb) {
     ensureVisible(st.cursorByView[idOf()] || 0);
     publish();
     return true;
+  };
+  /* One step through the shown list, in either direction. Derived from where the current view sits
+     IN that list rather than from its index in `VIEWS`, because the two differ by two whenever the
+     hidden views sit before the cursor. */
+  const cycleView = (d) => {
+    const shown = shownViews(st.learn);
+    const k = shown.indexOf(st.viewAt);
+    if (k < 0) return selectView(shown[0]);
+    return selectView(shown[(k + d + shown.length) % shown.length]);
   };
   const page = Math.max(1, st.maxRows - 1);
   /* The three parameterised verbs. They exist so a POINTER goes through this reducer too: a press
@@ -775,10 +814,10 @@ export function applyVerb(st, verb) {
     case "pageUp": return { changed: moveCursor(-page), reread: false };
     case "first": return { changed: moveCursor(-rowsOf().length), reread: false };
     case "last": return { changed: moveCursor(rowsOf().length), reread: false };
-    case "nextView":
-      return { changed: selectView((st.viewAt + 1) % VIEWS.length), reread: false };
-    case "prevView":
-      return { changed: selectView((st.viewAt + VIEWS.length - 1) % VIEWS.length), reread: false };
+    /* The cycle walks the SHOWN list and wraps inside it, so Tab on the last visible tab returns to
+       the first rather than stepping into a view with no tab and no way back. */
+    case "nextView": return { changed: cycleView(1), reread: false };
+    case "prevView": return { changed: cycleView(-1), reread: false };
     case "reread": return { changed: false, reread: true };
     default: return { changed: false, reread: false };
   }
@@ -794,7 +833,7 @@ export function applyVerb(st, verb) {
  * restated either would aim at the wrong tab the next time a view is added.
  */
 export const DEBUGFS_METRICS = Object.freeze({
-  ROW_H, TITLE_H, TAB_H, TAB_W, COLHEAD_H, STEPS_TOP, FOOT_H, PAD, TABLE_W,
+  ROW_H, TITLE_H, TAB_H, TAB_W, COLHEAD_H, STEPS_TOP, FOOT_H, PAD, TABLE_W, TEXT_PX,
   ROWS_WANTED, ROWS_CAP, DEFAULT_H, WALK_MAX,
   /* The two terms of `ROWS_CAP`, so a clause can re-derive the cap and price the chrome's own ops
      instead of trusting `CHROME_OPS`' census. A sixth view adds a tab and widens nothing, which
@@ -808,12 +847,25 @@ export const DEBUGFS_METRICS = Object.freeze({
   firstRowAt: (scroll = 0) => Math.max(0, Math.floor(scroll / ROW_H)),
   maxRows: maxRowsFor,
   maxScroll: (n, hCss) => maxScrollFor(n, maxRowsFor(hCss)),
-  tabLeft: (i) => PAD + i * TAB_W,
-  tabMid: (i) => ({ x: PAD + i * TAB_W + TAB_W / 2, y: TITLE_H + TAB_H / 2 }),
-  tabAt: (xCss, yCss) => {
+  /* A tab's geometry is addressed by the view INDEX a caller holds, and resolved through the shown
+     list -- so a hidden view answers no box and the tabs after it close the gap. A driver outside
+     the process asks for a view's tab and gets where that view's tab IS, which is the only reading
+     that survives the mode changing under it. */
+  tabSlot: (i, learn) => shownViews(learn).indexOf(i),
+  tabLeft: (i, learn) => {
+    const k = shownViews(learn).indexOf(i);
+    return k < 0 ? -1 : PAD + k * TAB_W;
+  },
+  tabMid: (i, learn) => {
+    const k = shownViews(learn).indexOf(i);
+    return k < 0 ? null
+      : { x: PAD + k * TAB_W + TAB_W / 2, y: TITLE_H + TAB_H / 2 };
+  },
+  tabAt: (xCss, yCss, learn) => {
     if (yCss < TITLE_H || yCss >= TITLE_H + TAB_H) return -1;
-    const i = Math.floor((xCss - PAD) / TAB_W);
-    return i >= 0 && i < VIEWS.length ? i : -1;
+    const k = Math.floor((xCss - PAD) / TAB_W);
+    const shown = shownViews(learn);
+    return k >= 0 && k < shown.length ? shown[k] : -1;
   },
   /* The mark and the kernel's own clean-replay word, here because a clause MUST NOT spell either.
      A driver that wrote `'—'` would pass against a program that had quietly changed its mark, and
@@ -1271,7 +1323,7 @@ export function reread(ctx) {
 
 export function render(state) {
   const {
-    account, cursorByView, env, facts, made,
+    account, cursorByView, env, facts, learn, made,
     maxRows, px, root, rows, scroll,
     std, tableW, view, viewAt, viewH,
     walkMax,
@@ -1307,8 +1359,9 @@ export function render(state) {
   /* The tabs. The selected one is filled and bold; the digit is drawn beside the head because it
    * is the key that selects it, and a reader with no legend on screen has no other route to it.
    * `/usr/doc/debugfs.txt` carries the rest of the keys. */
-  VIEWS.forEach((row, i) => {
-    const x = DEBUGFS_METRICS.tabLeft(i);
+  shownViews(learn).forEach((i, k) => {
+    const row = VIEWS[i];
+    const x = PAD + k * TAB_W;
     const on = i === viewAt;
     if (on) {
       ops.push({

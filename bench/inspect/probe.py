@@ -60,10 +60,28 @@ VIEW_FILE = (REPO / "src" / "views" / "debugfs.mjs").read_text()
 #: `"<digit> <head>"`, which is the run the strip draws -- the digit and the name are ONE text run
 #: (`${row.digit} ${row.head}`), so a clause looking for the bare name finds nothing and reports a
 #: correct strip as five clipped heads. That is what it did first.
-WANT_VIEWS = [f"""{line.split('digit: "')[1].split('"')[0]} """
-              f"""{line.split('head: "')[1].split('"')[0]}"""
-              for line in VIEW_FILE.splitlines()
-              if 'head: "' in line and 'digit: "' in line]
+#: The metadata tab's view heads, split by whether the row declares itself a LEARNING view. Parsed
+#: per `Object.freeze({...})` block and not per line, because `learn: true` sits on the row's second
+#: line: a line-wise scan sees the head and not the flag, so every head would read as shown and the
+#: clause below would assert five names over a strip that draws three.
+#:
+#: This probe drives the bare command, so `WANT_VIEWS` is the three it must draw and `HIDDEN_VIEWS`
+#: the two it must NOT. Both are asserted -- a strip missing two names and a strip drawing two it
+#: should not are the same clause failing in opposite directions, and only naming the first would
+#: let `--learn`'s views leak into every run unnoticed.
+def _view_heads():
+    shown, hidden = [], []
+    for block in VIEW_FILE.split("Object.freeze({")[1:]:
+        block = block.split("}),")[0]
+        if 'head: "' not in block or 'digit: "' not in block:
+            continue
+        label = (f"""{block.split('digit: "')[1].split('"')[0]} """
+                 f"""{block.split('head: "')[1].split('"')[0]}""")
+        (hidden if "learn: true" in block else shown).append(label)
+    return shown, hidden
+
+
+WANT_VIEWS, HIDDEN_VIEWS = _view_heads()
 
 #: The tab labels, read out of the program so this file holds no second copy of them.
 PROGRAM = (REPO / "src" / "bin" / "inspect.mjs").read_text()
@@ -402,8 +420,9 @@ def track_point(page, title: str, frac: float):
     }})""", await_promise=True)
 
 
-def seam_point(page, title: str, seam_id: str, dx: int = 0):
-    """A point ON one of the kernel-activity tab's seams, in viewport px, from the view's own frame.
+def seam_point(page, title: str, seam_id: str, dx: int = 0,
+               view: str = "syscount", metrics: str = "SYSCOUNT_METRICS", extra: str = ""):
+    """A point ON one of a tab's seams, in viewport px, from that view's own frame.
 
     The seam's position comes from `seamFrameFor` -- the same answer the drawing and the hit test
     read -- so this aims at the divider the window drew rather than at a remembered offset. `dx` is
@@ -412,8 +431,13 @@ def seam_point(page, title: str, seam_id: str, dx: int = 0):
     It asks `src/bin/inspect.mjs` for the view height for `INSPECT_METRICS.viewHFor`'s reason: the
     view is drawn into the client box LESS the tab strip, and a y derived from the client box alone
     is 13 CSS px low on every horizontal seam.
+
+    `extra` is the fourth argument a view's `seamFrameFor` takes, as an expression, and the trace
+    tab is why it exists: a horizontal seam's default is the band's own height, so asking for the
+    frame without it answers for the LEARN band while the tab draws the plain one -- a point 148
+    CSS px above the hairline, which is the press this clause set out to score.
     """
-    return page.evaluate(f"""Promise.all([import('/src/views/syscount.mjs'),
+    return page.evaluate(f"""Promise.all([import('/src/views/{view}.mjs'),
       import('/src/bin/inspect.mjs')]).then(([m, ins]) => {{
       const host = (globalThis.INDEX || {{}}).host;
       if (!host) return null;
@@ -422,7 +446,7 @@ def seam_point(page, title: str, seam_id: str, dx: int = 0):
           const el = (e.surface && e.surface.el) || e.win.bodyEl;
           const r = el.getBoundingClientRect();
           const viewH = ins.INSPECT_METRICS.viewHFor(r.height);
-          const f = m.SYSCOUNT_METRICS.seamFrameFor(r.width, viewH, {{}});
+          const f = m.{metrics}.seamFrameFor(r.width, viewH, {{}}{extra});
           const seam = f.find((row) => row.id === {json.dumps(seam_id)});
           if (!seam) return null;
           const mid = seam.from + (seam.to - seam.from) / 2;
@@ -501,7 +525,7 @@ CONTROLS = {
                   b"[Desktop Entry]\nType=Application\nName=Inspector\n"
                   b"Icon=system-search\nExec=nosuchprogram\n"),
         "moves": {"aDoubleClickOpensAWindow", "everyTabLabelIsDrawnInIt",
-                  "andTheFiveViewNamesFitSideBySide",
+                  "andEveryViewNameShownFitsSideBySide",
                   "andTheViewBehindItDrewAsWell", "andNoLabelSpillsItsStrip",
                   "theSyscallsTabDrawsNoColumnItCannotFill",
                   "aDigitReachesTheViewAndNotTheStrip", "aPressOnTheTransportHitsIt",
@@ -510,6 +534,7 @@ CONTROLS = {
                   "everyCensusMeterIsDrawnWhereTheViewSaysItIs",
                   "aNearlyEmptyBarStillDrawsItsFill",
                   "theParkedPaneStillHasRoomForItsRows",
+                  "aDragOnTheTraceTabsBandSeamRefitsTheRows",
                   "aDragOnTheSeamMovesBothSections"},
     },
     #: The only control that reaches the ICON, and it stands for three defects with one picture: an
@@ -573,7 +598,7 @@ CONTROLS = {
                     #: never reaches `live`, so the control refuses instead of moving a clause.
                     "const TAB_W = Math.ceil(",
                     "const TAB_W = 96; const TAB_W_DERIVED = Math.ceil(", 1),
-        "moves": {"andTheFiveViewNamesFitSideBySide"},
+        "moves": {"andEveryViewNameShownFitsSideBySide"},
     },
     #: The three census worlds, one expression each: where the stack is, whether a column that
     #: rounds to nothing is still drawn, and which way up a column grows. Each is patched in the
@@ -607,6 +632,38 @@ CONTROLS = {
         #: finding: one branch carries every drag in this window, which is why it is worth a
         #: control at all.
         "moves": {"aDragOnTheSeamMovesBothSections", "aDragAlongTheTimelineScrubs"},
+    },
+    "learning-views-always-shown": {
+        "why": "the metadata tab draws all five view tabs with no `--learn`, which is the tree as "
+               "it shipped. The two extra are prose about two on-disk formats -- a lesson, not a "
+               "reading of the live system -- and the owner asked for them behind the flag. This "
+               "is the half a browser can see: the strip draws two names the bare command should "
+               "not offer",
+        "replace": ("/src/views/debugfs.mjs",
+                    "export const shownViews = (learn) => (learn ? SHOWN.all : SHOWN.plain);",
+                    "export const shownViews = (learn) => (learn ? SHOWN.all : SHOWN.all);", 1),
+        #: ONE clause. The digit clause holds: it presses a digit this tree shows in both worlds,
+        #: and the gate is read by the hit test too, so in this world five tabs are drawn AND five
+        #: are hittable -- consistent, and wrong only against what was asked for. That is why the
+        #: clause had to assert the hidden pair is ABSENT rather than only that the shown ones fit.
+        "moves": {"andEveryViewNameShownFitsSideBySide"},
+    },
+    "band-without-its-height": {
+        "why": "the host publishes every other field a hit test reads -- the width, the view "
+               "height, the band's top edge -- and not WHICH band is drawn, so the view's "
+               "horizontal seam falls back to its LEARN band and hit-tests the divider 148 CSS "
+               "px above the hairline it drew. Both the line and its grip are drawn correctly "
+               "and the press lands in the step rows, so the divider looks draggable and the row "
+               "under the pointer takes the press: \"the bottom bit does not drag even though it "
+               "looks like it should\"",
+        "replace": ("/src/bin/inspect.mjs",
+                    "      tab.bandH = bandHOf(tab);",
+                    "      tab.bandH = undefined;", 1),
+        #: ONE clause, and that it is one is the measurement. Every other reading of the trace tab
+        #: survives: the rows are fitted, the band is drawn, the scrub works and the transport
+        #: answers, because this field is read by NOTHING but the seam's own default. A host field
+        #: whose absence is invisible in four of five readings is why the fifth needed a clause.
+        "moves": {"aDragOnTheTraceTabsBandSeamRefitsTheRows"},
     },
     "seam-not-routed": {
         "why": "the seam is drawn and the press that lands on it is answered by the ROW test "
@@ -800,7 +857,7 @@ def run(headed: bool, control: str = "") -> dict:
                 # window, so nothing was drawn into one: these are measurable, and false.
                 out["readings"]["openWindows"] = win.get("open")
                 out["clauses"]["everyTabLabelIsDrawnInIt"] = False
-                out["clauses"]["andTheFiveViewNamesFitSideBySide"] = False
+                out["clauses"]["andEveryViewNameShownFitsSideBySide"] = False
                 out["clauses"]["andTheViewBehindItDrewAsWell"] = False
                 out["clauses"]["andNoLabelSpillsItsStrip"] = False
                 out["clauses"]["theSyscallsTabDrawsNoColumnItCannotFill"] = False
@@ -1103,7 +1160,7 @@ def run(headed: bool, control: str = "") -> dict:
                 # apart and MUST NOT report a pass. A probe that cannot host its own subject
                 # refuses rather than reporting green over a world it never built.
                 out["clauses"]["aDigitReachesTheViewAndNotTheStrip"] = False
-                out["clauses"]["andTheFiveViewNamesFitSideBySide"] = False
+                out["clauses"]["andEveryViewNameShownFitsSideBySide"] = False
                 out["readings"]["keyClauseRefused"] = "mounts and names share all column heads"
             else:
                 #: THE WINDOW MUST BE FOCUSED FIRST, and this is not a detail of the rig: a key
@@ -1156,13 +1213,16 @@ def run(headed: bool, control: str = "") -> dict:
                     for a, b in zip(head_runs, head_runs[1:])
                     if a["x"] + len(a["text"]) * MONO_ADVANCE_PER_PX * a["size"] > b["x"]
                 ]
+                leaked = [h for h in HIDDEN_VIEWS if h in after]
                 out["readings"]["viewHeads"] = {
-                    "wanted": WANT_VIEWS,
+                    "wanted": WANT_VIEWS, "hidden": HIDDEN_VIEWS,
                     "missing": [h for h in WANT_VIEWS if h not in after],
+                    "leaked": leaked,
                     "drawn": len(head_runs), "overlaps": overlaps,
                 }
-                out["clauses"]["andTheFiveViewNamesFitSideBySide"] = (
-                    bool(WANT_VIEWS) and len(head_runs) == len(WANT_VIEWS) and not overlaps)
+                out["clauses"]["andEveryViewNameShownFitsSideBySide"] = (
+                    bool(WANT_VIEWS) and bool(HIDDEN_VIEWS)
+                    and len(head_runs) == len(WANT_VIEWS) and not overlaps and not leaked)
 
             #: A press on a drawn button hits the button that was drawn. The blocking tab's
             #: transport is positioned from the view's `tableW`, and the window passed its hit test
@@ -1290,6 +1350,51 @@ def run(headed: bool, control: str = "") -> dict:
                 out["clauses"]["aDragAlongTheTimelineScrubs"] = (
                     after_press is not None and after_drag is not None
                     and after_drag > after_press)
+
+            #: The trace tab's own band seam, pressed where the window DREW it.
+            #:
+            #: `seam_point` is asked with the plain band's height, which is the whole clause: the
+            #: host handed the view no `bandH`, so the view's horizontal seam fell back to the
+            #: LEARN band and hit-tested the divider 148 CSS px up among the step rows. Both the
+            #: hairline and the grip were drawn correctly, which is why nothing looked wrong --
+            #: *"the bottom bit does not drag even though it looks like it should"*.
+            #:
+            #: Scored on the ROWS and not on the hairline. A view told its seam moved redraws the
+            #: line from the offset it was handed, so a clause reading the line reads the offset
+            #: back and would pass over a host that moved the divider and refitted nothing. The
+            #: rows are the section the seam divides, so they are the reading a reader has.
+            focus_window(page, LABEL)
+            rows_before = len({r["y"] for r in tr if r["x"] == tr_anchor.get("STEP")})
+            band_pt = seam_point(page, LABEL, "band", 0, "xray", "XRAY_METRICS",
+                                 ", m.PLAIN_BAND_H")
+            out["readings"]["traceBandSeam"] = {"point": band_pt, "rowsBefore": rows_before}
+            if not band_pt or not rows_before:
+                out["clauses"]["aDragOnTheTraceTabsBandSeamRefitsTheRows"] = False
+                out["readings"]["bandClauseRefused"] = (
+                    f"seam point {band_pt}, {rows_before} row(s) before the drag")
+            else:
+                #: UP, so the band grows and the rows must give some back. Down would be bounded by
+                #: the band's own floor on a short window and could legitimately move nothing.
+                lift = 90
+                page.call("Input.dispatchMouseEvent", type="mousePressed",
+                          x=band_pt["x"], y=band_pt["y"], button="left", clickCount=1, buttons=1)
+                for n in (1, 2, 3, 4):
+                    page.call("Input.dispatchMouseEvent", type="mouseMoved",
+                              x=band_pt["x"], y=band_pt["y"] - lift * n // 4,
+                              button="left", buttons=1)
+                settle(page, 600)
+                page.call("Input.dispatchMouseEvent", type="mouseReleased",
+                          x=band_pt["x"], y=band_pt["y"] - lift, button="left",
+                          clickCount=1, buttons=0)
+                settle(page, 600)
+                after = (page.evaluate(
+                    f"({WINDOW_RUNS})({json.dumps(LABEL)})") or {}).get("runs") or []
+                head_x = next((r["x"] for r in after if r["text"] == "STEP"), None)
+                rows_after = len({r["y"] for r in after if r["x"] == head_x}) if head_x else 0
+                out["readings"]["traceBandSeam"]["rowsAfter"] = rows_after
+                out["readings"]["traceBandSeam"]["lostRows"] = rows_before - rows_after
+                out["clauses"]["aDragOnTheTraceTabsBandSeamRefitsTheRows"] = (
+                    0 < rows_after < rows_before)
     finally:
         httpd.shutdown()
     return out

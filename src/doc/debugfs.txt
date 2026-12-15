@@ -17,7 +17,7 @@ to. `/proc` is mounted read-only and every mutation on it is refused EROFS.
 
 SYNOPSIS
 
-  debugfs [-c MS] [-m MAX] [PATH]
+  debugfs [--learn] [-c MS] [-m MAX] [PATH]
 
 
 OPTIONS
@@ -26,6 +26,10 @@ OPTIONS
                    default, which crosses every mount
   -c MS            how long an idle window stays open
   -m MAX           how many directory entries one walk may visit
+  --learn          show the two fact views, `FS header block` and
+                   `Write-ahead log`. They are prose about two on-disk
+                   formats, so they are a lesson rather than a reading, and
+                   their content is in this page either way
   --no-walk        a negative control: build the index from the walk's
                    root entry alone
   --assume-names   a negative control: report FOUND as the inode's link
@@ -34,8 +38,9 @@ OPTIONS
 
 KEYS
 
-  1 2 3 4 5        the five views, in the order the tabs are drawn
-  n p              the next and previous view
+  1 2 3            the views, in the order the tabs are drawn
+  4 5              the two fact views, with `--learn` and not otherwise
+  n p              the next and previous view, through the tabs drawn
   click a tab      the same
   arrows           move the cursor one row
   u j              the same as the up and down arrows
@@ -47,7 +52,7 @@ KEYS
   q                close the window
 
 
-THE FIVE VIEWS
+THREE VIEWS, AND TWO MORE IN LEARNING MODE
 
 Each view stands for a command of ext2's own interactive debugger, debugfs(8)
 (<https://man7.org/linux/man-pages/man8/debugfs.8.html>). The subjects are its;
@@ -78,6 +83,12 @@ and the inode counts.
 mount found in it, and whether a tail was discarded. Every metadata change is
 written here before it is applied, which is what the name says and what makes a
 torn write recoverable.
+
+Those last two are behind `--learn`, and the reason is what the next paragraph
+says about their shape: they are a vocabulary for two on-disk formats, which is
+something to read once and not something to watch. Everything they contain is
+in this page, under the headings below, so `--learn` puts the tabs back rather
+than unlocking anything -- run it when you want the values beside the terms.
 
 Those last two read as a manual page and not as a table, and the shape is the
 point. Every entry in them is a fact about an on-disk format -- `...of which

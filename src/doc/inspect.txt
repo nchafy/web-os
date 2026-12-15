@@ -165,6 +165,23 @@ OPTIONS
                An unknown name is refused, naming the four, rather than
                falling back to a default a reader did not ask for
   -c MS        how long an idle window stays open before it closes itself
+  --learn      the learning mode: the syscall trace grows its lesson band,
+               and the filesystem metadata tab gains its two fact views,
+               `FS header block` and `Write-ahead log`
+
+
+LEARNING MODE
+
+One flag for the whole window, and not one per tab. Two tabs have prose that
+explains a mechanism rather than reading a live system -- the trace's lesson
+band and the metadata tab's two fact views -- and both are the same kind of
+thing, so a reader who wants one wants the other. A per-tab flag would also
+make the mode something no part of the window could show you.
+
+Without it the metadata tab draws three tabs, not five, and the digits 4 and 5
+do nothing there. Nothing is hidden: every fact those two views carry is in
+/usr/doc/debugfs.txt as prose, and the flag puts the values back beside the
+terms.
 
 
 SEE ALSO

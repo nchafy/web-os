@@ -85,6 +85,10 @@ export function run(env) {
    * reaching it is refused as an unknown `-`. `src/bin/top.mjs` strips its two the same way. */
   let noWalk = false;
   let assumeNames = false;
+  /* The two fact views are a LESSON about how a filesystem is laid out, not a reading a reader
+     takes while using one, so they are behind this flag and in `/usr/doc/debugfs.txt` as prose.
+     `src/views/debugfs.mjs`' `shownViews` carries why `VIEWS` stays whole. */
+  let learn = false;
   const rest = [];
   let endOfOptions = false;
   for (const arg of (env.argv || []).slice(1).map(String)) {
@@ -92,6 +96,7 @@ export function run(env) {
       if (arg === "--") { endOfOptions = true; rest.push(arg); continue; }
       if (arg === "--no-walk") { noWalk = true; continue; }
       if (arg === "--assume-names") { assumeNames = true; continue; }
+      if (arg === "--learn") { learn = true; continue; }
     }
     rest.push(arg);
   }
@@ -249,7 +254,7 @@ export function run(env) {
    *  bindings an object cannot alias; `cursorByView`, `rowsByView` and `account` are mutated in
    *  place and need no copy back. */
   const navigate = (verb) => {
-    const st = { viewAt, cursorByView, rowsByView, scroll, maxRows, account };
+    const st = { viewAt, cursorByView, rowsByView, scroll, maxRows, account, learn };
     const done = applyVerb(st, verb);
     viewAt = st.viewAt;
     scroll = st.scroll;
@@ -262,7 +267,7 @@ export function run(env) {
    */
   const paint = () => env.win.draw(made.fd, render({
     account, cursorByView, facts, made, maxRows, px, root,
-    rows, scroll, std, tableW, view, viewAt, viewH,
+    learn, rows, scroll, std, tableW, view, viewAt, viewH,
     walkMax,
   }));
 
@@ -329,7 +334,7 @@ export function run(env) {
           const text = new TextDecoder().decode(keyBytesOf(ev));
           if (text === "q") { whyStop = "the reader asked to quit"; break; }
         }
-        const verb = verbOf(ev);
+        const verb = verbOf(ev, learn);
         if (!verb) continue;
         if (verb === "reread") refresh();
         else if (navigate(verb)) paint();
@@ -371,7 +376,8 @@ export function run(env) {
          * wrong row by a margin that grows down the table. `std.cssPointAt` is the one converter
          * and it restores the sign too, which an inlined divide would not. */
         const at = std.cssPointAt(ev, S);
-        const verb = pressVerb({ viewAt, cursorByView, rowsByView, scroll, maxRows }, at.x, at.y);
+        const verb = pressVerb({ viewAt, cursorByView, rowsByView, scroll, maxRows, learn },
+          at.x, at.y);
         if (!verb) continue;
         if (verb.startsWith("viewAt:")) account.tabPresses += 1;
         else account.presses += 1;

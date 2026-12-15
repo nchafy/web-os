@@ -146,8 +146,15 @@ const TABS = Object.freeze([
        This window draws the plain band and asked for the row count with no argument, so it fitted
        35 rows under a 176 px band and then drew a 26 px one: 10 rows' worth of blank paper under
        the last call, measured at 880 CSS px of window. A tab with no band leaves this absent and
-       the view's own default stands. */
+       the view's own default stands.
+
+       Two heights, because `--learn` draws the OTHER band and the spec is frozen at module load.
+       `bandHOf` picks between them per run, and the pair is here rather than a flag inside the view
+       for the same reason the single figure was: the row count, the band's top edge and the seam's
+       own default are all derived from it, so a window drawing one band and declaring the other is
+       three wrong numbers from one field. */
     bandH: XRAY.PLAIN_BAND_H,
+    learnBandH: XRAY.LEARN_BAND_H,
     seed: Object.freeze({
       captureCalls: 0, cursorTrimmed: 0, missed: 0, snapshots: 0, trimmed: 0, stepCalls: 0,
     }),
@@ -201,10 +208,16 @@ export function run(env) {
   let openAt = 0;
   const rest = [];
   let endOfOptions = false;
+  /* ONE flag for every tab that has a learning mode, and not one per tab. The trace tab's lesson
+     band and the metadata tab's two fact views are the same decision -- prose explaining the
+     mechanism rather than a reading of the live system -- so a reader who wants one wants both, and
+     two flags would make the window's mode a per-tab property nothing on screen could show. */
+  let learn = false;
   const argv = (env.argv || []).slice(1).map(String);
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (!endOfOptions && arg === "--") { endOfOptions = true; rest.push(arg); continue; }
+    if (!endOfOptions && arg === "--learn") { learn = true; continue; }
     rest.push(arg);
   }
   const { flags, bad } = std.getopt(rest, "c:t:");
@@ -359,8 +372,12 @@ export function run(env) {
   /* The offsets ride along, so a dragged band moves the rows fitted under it. Without them the
      seam would be drawn where a reader put it and the step list would still end where the default
      was -- a divider that moves and divides nothing. */
-  const bandTopOf = (tab) => (tab.spec.bandH
-    ? tab.spec.metrics.bottomTopFor(viewHOf(), tab.spec.bandH, tab.seamOffset)
+  /** Which band a tab DRAWS on this run: the learning one where the mode has one, the plain one
+   *  otherwise, and nothing for a tab with no band at all. */
+  const bandHOf = (tab) => (learn && tab.spec.learnBandH ? tab.spec.learnBandH : tab.spec.bandH);
+
+  const bandTopOf = (tab) => (bandHOf(tab)
+    ? tab.spec.metrics.bottomTopFor(viewHOf(), bandHOf(tab), tab.seamOffset)
     : 0);
 
   /** The row cap this window leaves each view, with the strip's ops already given up. */
@@ -376,7 +393,18 @@ export function run(env) {
          the plain band's height and this call passed nothing, so the two disagreed by 150 px --
          the same defect as the hit test reading a different width from the drawing, one axis
          over. A tab with no band passes `undefined` and gets its view's own default. */
-      const want = tab.spec.metrics.maxRows(viewHOf(), tab.spec.bandH);
+      /* ...and the band that is drawn is the band after a reader has DRAGGED it, which the spec's
+         own height cannot say. The rows are fitted under the divider, so a band dragged up must
+         cost rows and one dragged down must pay them back. Derived as the distance the divider
+         moved from its default, through the view's own clamped answer twice rather than by
+         subtracting the raw offset: the seam clamps at both floors, so an offset of -400 on a short
+         window moves the divider less than 400 and rows fitted to the raw figure would end short of
+         it. An empty offset makes the two calls equal and the band the spec's. */
+      const bandH = bandHOf(tab)
+        ? bandHOf(tab) + (tab.spec.metrics.bottomTopFor(viewHOf(), bandHOf(tab), {})
+          - bandTopOf(tab))
+        : bandHOf(tab);
+      const want = tab.spec.metrics.maxRows(viewHOf(), bandH);
       tab.maxRows = Math.max(1, Math.min(want, capFor(tab)));
       /* The width and the band a hit test reads, on the tab itself.
        *
@@ -394,6 +422,13 @@ export function run(env) {
          and not the client. Undefined here would default to the view's design height, which is a
          seam hit-tested at a y the window does not have. */
       tab.viewH = viewHOf();
+      /* WHICH band is drawn, published for the same reason and found the same way. A horizontal
+         seam's default is the band's own height, so a view handed no `bandH` falls back to the
+         LEARN band and hit-tests the divider 148 px above the hairline it drew -- the trace tab's
+         band looked draggable and the grab zone was up in the step rows. Measured at viewH 538:
+         drawn 494, hit-tested 346. `bandTop` above already passed the right band, which is what
+         made this one invisible: the DRAWING was right in both axes and only the press was lost. */
+      tab.bandH = bandHOf(tab);
       tab.bandTop = bandTopOf(tab);
     }
   };
@@ -574,7 +609,7 @@ export function run(env) {
     if (tab === dbg) {
       const view = DEBUGFS.VIEWS[dbg.viewAt];
       return {
-        ...shared, cursorByView: dbg.cursorByView, facts: dbg.facts, root: dbg.root,
+        ...shared, cursorByView: dbg.cursorByView, facts: dbg.facts, learn, root: dbg.root,
         rows: () => dbg.rowsByView[view.id] || [], tableW: tab.tableW,
         view: () => view, viewAt: dbg.viewAt, walkMax: dbg.walkMax,
       };
@@ -589,9 +624,9 @@ export function run(env) {
       };
     }
     return {
-      ...shared, anatomy: xr.anatomy, bandH: XRAY.PLAIN_BAND_H,
+      ...shared, anatomy: xr.anatomy, bandH: bandHOf(xr),
       bandTop: () => bandTopOf(xr),
-      filterPid: xr.filterPid, intoPid: xr.intoPid, learn: false, lessonAt: lessonOf,
+      filterPid: xr.filterPid, intoPid: xr.intoPid, learn, lessonAt: lessonOf,
       lessonScroll: xr.lessonScroll, lessons: xr.lessons, mode: xr.mode, noCensus: false,
       paneCursor: xr.paneCursor, paused: xr.paused, pinnedSubject: xr.pinnedSubject,
       procList: () => XRAY.procListAt(xr.records, xr.step),
@@ -775,7 +810,9 @@ export function run(env) {
          * object -- its fields are named for what each reducer reads -- so there is no second
          * description of what a key does to this view anywhere in this program. */
         if (typeof tab.spec.view.verbOf === "function") {
-          const verb = tab.spec.view.verbOf(ev);
+          /* The mode rides into the key reader, so a digit cannot name a view this run does not
+             draw. Only `debugfs` reads the second argument; the others ignore it. */
+          const verb = tab.spec.view.verbOf(ev, learn);
           if (verb) {
             if (verb === "reread") {
               const r = readActive(performance.now());
@@ -868,7 +905,18 @@ export function run(env) {
         const verb = tab.spec.view.pressVerb(tab, at.x, at.y, down);
         if (!verb) continue;
         account.viewPresses += 1;
-        if (applyAndSettle(tab, verb)) paint();
+        const moved = applyAndSettle(tab, verb);
+        /* A seam drag changes how much room a section has, so the row cap and the band's top edge
+           are both stale the moment the divider moves -- the same fields a resize re-derives. Only
+           a seam verb needs it: a cursor move or a scrub leaves every boundary where it was, and
+           relayout walks every tab. Without it, dragging the band up left the step list still
+           fitted to the band's old height, so the rows stopped short of the divider a reader had
+           just moved and the gained room drew nothing. */
+        if (moved && verb.startsWith("seam")) {
+          relayout();
+          for (const t of tabs) t.scroll = clampOf(t, t.scroll);
+        }
+        if (moved) paint();
       } else if (ev.type === WEV_CLIENT) {
         if (ev !== client) continue;
         const got2 = std.resurface(env, made.fd, ev);

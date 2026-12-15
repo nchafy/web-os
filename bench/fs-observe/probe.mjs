@@ -49,7 +49,7 @@ import { makeDevFS } from "../../src/kernel/devfs.mjs";
 import { TraceRing } from "../../src/kernel/trace.mjs";
 import { synthIno } from "../../src/kernel/synth.mjs";
 import {
-  MAX_INLINE, NAME_MAX, ENOENT, EACCES, EPERM, errName,
+  MAX_INLINE, NAME_MAX, ENOENT, EACCES, EPERM, errName, MONO_ADVANCE_PER_PX,
   DL_MAX_OPS, textOpCount, DL_TEXT, DL_FILL_RECT, textOfOps,
   S_IFMT, S_IFREG, S_IFDIR, S_IFLNK,
   FILESTAT_BYTES, encodeFilestat, decodeFilestat,
@@ -94,6 +94,33 @@ const CONTROLS = {
        * was measured by the run naming it, not foreseen. */
       "...and that total is one, because a second path to a directory cannot exist",
     ],
+  },
+  "no-learning-gate": {
+    why: "the two fact views are reachable without `--learn`, which is the tree as it shipped. On "
+       + "its own that is only the owner's request unmet; what makes it a defect is the HALF of it "
+       + "a tab strip cannot show -- the digits and the reducer answer a view the strip does not "
+       + "draw, so a reader who presses 4 lands in a view with no tab to leave by",
+    patch: {
+      at: DEBUGFS,
+      find: "export const shownViews = (learn) => (learn ? SHOWN.all : SHOWN.plain);",
+      with: "export const shownViews = (learn) => (learn ? SHOWN.all : SHOWN.all);",
+    },
+    /* The press clauses are NOT here, and that is the measurement rather than an omission: the hit
+     * test reads `shownViews` too, so in this world a press at the fourth slot answers the fourth
+     * view -- correctly, for a strip that now draws five tabs. The gate is one expression and
+     * every route reads it, so what moves is every clause about the view being unreachable and
+     * nothing about the geometry. Two per fact view, plus the two set clauses. */
+    moves: [
+      "the two fact views exist and are marked as the learning ones",
+      "a press on tab slot 3 answers no view without --learn",
+      "a press on tab slot 4 answers no view without --learn",
+      "...and the reducer refuses view 4 outright",
+      "...and the reducer refuses view 5 outright",
+    ],
+    /* The wrap clause is deliberately NOT declared, and the control is what established that: it
+       asserts the cycle stays inside whatever list is shown, so it holds in a world where that
+       list is all five. It is a clause about the cycle and not about the gate, which is the
+       distinction a declaration naming it would have blurred. */
   },
   "chrome-on-a-fact-view": {
     why: "the two fact views keep the grid's headings and the rule under them, which is the tree "
@@ -292,6 +319,9 @@ const debugfsMod = await load(DEBUGFS, control && control.patch);
 const { makeProcFS } = procfsMod;
 const R = debugfsMod.DEBUGFS_READERS;
 const M = debugfsMod.DEBUGFS_METRICS;
+/* The module itself, for the three exports that are not on either table: `VIEWS`, `shownViews` and
+   the reducer. `R.VIEWS` is the readers' own copy of the same frozen rows. */
+const D = debugfsMod;
 /** The control's options, or none. Threaded through every `nameRows` call below. */
 const OPTS = (control && control.readerOpts) || {};
 
@@ -1074,15 +1104,86 @@ const built = tree();
     }
   }
   clause("rowAt is the declared inverse of rowMidAt, at four offsets", worst, 0);
+  /* The inverse holds in BOTH modes, and the mode rides the call: a tab's box is asked for by the
+     view index a caller holds, and the two fact views have no box without `--learn`. Asked in one
+     mode only, this clause would pass over a hit test that answered the wrong index for every tab
+     after a hidden one. */
   let tabs = 0;
-  M.VIEW_IDS.forEach((_id, i) => {
-    const mid = M.tabMid(i);
-    if (M.tabAt(mid.x, mid.y) !== i) tabs += 1;
-  });
-  clause("tabAt is the declared inverse of tabMid", tabs, 0);
-  clause("a point above the tab band finds no tab", M.tabAt(M.tabMid(0).x, 0), -1);
+  for (const learn of [false, true]) {
+    for (const i of D.shownViews(learn)) {
+      const mid = M.tabMid(i, learn);
+      if (!mid || M.tabAt(mid.x, mid.y, learn) !== i) tabs += 1;
+    }
+  }
+  clause("tabAt is the declared inverse of tabMid, in both modes", tabs, 0);
+  clause("a point above the tab band finds no tab", M.tabAt(M.tabMid(0, false).x, 0, false), -1);
   clause("a point below it finds none either",
-    M.tabAt(M.tabMid(0).x, M.TITLE_H + M.TAB_H + 1), -1);
+    M.tabAt(M.tabMid(0, false).x, M.TITLE_H + M.TAB_H + 1, false), -1);
+
+  /* ── The two fact views are a LESSON, so they are behind `--learn` ─────────────────────────
+   * The owner asked for them *"to only appear with --learn mode, or in the man page for the
+   * command"*. Unreachable by all three routes a view can be selected through, because a tab that
+   * is not drawn and a digit that still answers is the worse half of the defect: the reader sees
+   * three tabs and lands in a fourth view with no tab to leave by.
+   */
+  const factIdx = M.VIEW_IDS.map((id, i) => [id, i])
+    .filter(([id]) => id === "super" || id === "journal").map(([, i]) => i);
+  clauseThat("the two fact views exist and are marked as the learning ones",
+    factIdx.length === 2 && factIdx.every((i) => !D.shownViews(false).includes(i)),
+    `indices ${factIdx.join(",")}; plain shows ${D.shownViews(false).join(",")}`);
+  clauseThat("...and all five are reachable under --learn",
+    D.shownViews(true).length === M.VIEW_IDS.length,
+    D.shownViews(true).join(","));
+  for (const i of factIdx) {
+    const digit = M.VIEW_DIGITS[i];
+    clause(`a press on tab slot ${i} answers no view without --learn`,
+      M.tabAt(M.PAD + i * M.TAB_W + 4, M.TITLE_H + 2, false) === i, false);
+    /* The REDUCER's own gate, asked with the raw index a `viewAt:` verb carries -- a caller is free
+       to spell one, so the press test above is not the only door. */
+    const st = {
+      viewAt: 0, cursorByView: Object.create(null), rowsByView: Object.create(null),
+      scroll: 0, maxRows: 10, learn: false,
+    };
+    clause(`...and the reducer refuses view ${digit} outright`,
+      D.applyVerb(st, `viewAt:${i}`).changed, false);
+    /* A FRESH state for this arm, not a spread of the one above. In `--control no-learning-gate`
+       the plain arm succeeds and leaves `st.viewAt` AT this view, so the reducer then answers
+       `changed: false` for the view it is already on -- the clause moves, for a reason that is
+       nothing to do with the mode. Found by the control reporting it as undeclared. */
+    clause(`...and view ${digit} is taken under --learn`,
+      D.applyVerb({
+        viewAt: 0, cursorByView: Object.create(null), rowsByView: Object.create(null),
+        scroll: 0, maxRows: 10, learn: true,
+      }, `viewAt:${i}`).changed, true);
+  }
+  /* And the cycle wraps INSIDE the shown list rather than stepping into a view with no tab. */
+  {
+    const st = {
+      viewAt: D.shownViews(false)[D.shownViews(false).length - 1],
+      cursorByView: Object.create(null), rowsByView: Object.create(null),
+      scroll: 0, maxRows: 10, learn: false,
+    };
+    D.applyVerb(st, "nextView");
+    clause("the next-view key wraps to the first tab and not into a hidden view",
+      st.viewAt, D.shownViews(false)[0]);
+  }
+  /* The tab PITCH is still derived from all five heads, which is what makes the hidden pair cost
+     nothing and `--learn`'s fifth tab fit. A filtered `VIEWS` would re-derive it from four. */
+  {
+    const longest = Math.max(...D.VIEWS.map((v) => `${v.digit} ${v.head}`.length));
+    const plainLongest = Math.max(...D.shownViews(false)
+      .map((i) => `${D.VIEWS[i].digit} ${D.VIEWS[i].head}`.length));
+    /* The pitch fits the longest head of all FIVE views, the invariant `--learn`'s fifth tab
+       rests on. It is NOT asserted that the five-head figure exceeds the three-head one: it does
+       not. `2 Directory entries` is 19 characters and the longest learning head is 17, so both
+       derivations give the same pitch today and this clause cannot fail by filtering `VIEWS`
+       alone -- it fails when a learning head grows past the shown ones AND the pitch is derived
+       from a filtered list, which is the pair that draws a clipped name. Both figures are printed
+       so a reader sees which world they are in rather than inferring it from a pass. */
+    clauseThat("the tab width fits the longest head of all five views",
+      M.TAB_W >= M.PAD * 2 + longest * MONO_ADVANCE_PER_PX * (M.TEXT_PX - 1),
+      `TAB_W ${M.TAB_W}; longest of five ${longest} chars, of the three shown ${plainLongest}`);
+  }
   clauseThat("one digit per view, and no two the same",
     new Set(M.VIEW_DIGITS).size === M.VIEW_IDS.length, M.VIEW_DIGITS.join(","));
   clauseThat("the row cap leaves room for a display list the kernel will accept",
