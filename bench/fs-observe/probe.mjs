@@ -922,6 +922,53 @@ const built = tree();
   clauseThat("the two tenses both appear in the SUPER view",
     R.SUPER_ROWS.some((r) => r.when === M.NOW) && R.SUPER_ROWS.some((r) => r.when === M.AT_MOUNT),
     R.SUPER_ROWS.map((r) => r.when).join(","));
+
+  /* ── the man-page shape ───────────────────────────────────────────────────────────────────────
+   * Both fact views were a three-column table of terse labels -- `...of which valid`, `format
+   * major` -- each with a figure beside it and nothing saying what the figure was about. Every one
+   * is a fact about an on-disk format, which a reader cannot infer from its own name, so the view
+   * owes a sentence and the shape a sentence per term already has is `man`'s.
+   *
+   * Scored on the EXPANSION and on the prose being there, which are two clauses: a corpus with
+   * every sentence written and an expander that dropped them draws the old table, and an expander
+   * that works over entries with no prose draws a term and a blank line. */
+  for (const [name, spec] of [["FS header block", R.SUPER_ROWS], ["write-ahead log",
+    R.JOURNAL_ROWS]]) {
+    const missing = spec.filter((r) => !r.says || r.says.length < 40);
+    clauseThat(`every ${name} term carries a description`, missing.length === 0,
+      `${missing.length} without one: ${missing.map((r) => r.key).join(",")}`);
+    const built = R.factRows(spec, facts);
+    const terms = built.filter((r) => r.kind === "term");
+    const says = built.filter((r) => r.kind === "says");
+    clauseThat(`...and every ${name} term is expanded into lines under itself`,
+      terms.length === spec.length && says.length >= spec.length,
+      `${terms.length} term(s) and ${says.length} description line(s) `
+      + `from ${spec.length} entries`);
+    /* A `term` row MUST be the only kind that answers the figure columns, or a description line
+     * draws a second copy of the value in the middle of a sentence. Asserted through the view's own
+     * columns rather than by reading `kind` here, because the columns are what the renderer calls
+     * and a row shape the columns disagree with is the defect. */
+    const vid = spec === R.SUPER_ROWS ? "super" : "journal";
+    const cols = R.VIEWS.find((v) => v.id === vid).columns;
+    const valueCol = cols.find((c) => c.head === "VALUE");
+    const proseCol = cols.find((c) => c.prose);
+    clauseThat(`...and a ${name} description line draws no figure of its own`,
+      says.every((r) => valueCol.of(r) === "" && proseCol.of(r) !== ""),
+      `${says.filter((r) => valueCol.of(r) !== "").length} line(s) drew a value`);
+    clauseThat(`...and a ${name} term line draws no prose of its own`,
+      terms.every((r) => proseCol.of(r) === "" && valueCol.of(r) !== ""),
+      `${terms.filter((r) => proseCol.of(r) !== "").length} term(s) drew prose`);
+  }
+  /* The wrap is a declared measure and not the window's, because the row list is what `scroll` and
+   * the cursor index: a count that moved with the width would renumber a reader's selection under
+   * them. Asserted as a bound on the longest line it produces. */
+  const longest = R.wrapProse(R.SUPER_ROWS.map((r) => r.says).join(" "), 92)
+    .reduce((n, l) => Math.max(n, l.length), 0);
+  clauseThat("prose is wrapped to a measure the window cannot change", longest <= 92,
+    `longest line ${longest} of 92`);
+  clauseThat("...and a word longer than the measure is emitted whole, never cut",
+    R.wrapProse("a".repeat(200), 92).length === 1,
+    JSON.stringify(R.wrapProse("a".repeat(200), 92)));
 }
 
 // =================================================================================================

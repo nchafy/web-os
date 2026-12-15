@@ -69,6 +69,25 @@ const FOOT_H = 32;
 const PAD = 8;
 const TEXT_PX = 12;
 const TEXT_DY = 3;
+
+/**
+ * The measure a fact view's prose is wrapped to, in characters.
+ *
+ * 92 and not the window's own width, which is the decision rather than a shortcut: the row list is
+ * the thing `scroll` and the cursor index into, so wrapping at the live width would renumber every
+ * row when the window is resized -- a reader's selection would move under them and a restored
+ * scroll offset would land somewhere else. A fixed measure makes a wider window draw the same rows
+ * with more paper beside them, which is what a man page does.
+ *
+ * 92 is under `TABLE_W`'s own capacity at this size (`820 - PROSE_X - PAD` is 130 characters), and
+ * the slack is deliberate: a measure near 70-90 characters is the one typography has settled on
+ * for continuous prose, and a 130-character line in a 12 px mono face is a line the eye loses its
+ * place in on the way back.
+ */
+const PROSE_COLS = 92;
+/** How far a description is indented under its term. A man page's `.TP` uses a tab; this is four
+ *  monospace glyphs, which is what makes the term's own line read as the thing being defined. */
+const PROSE_X = PAD + 20;
 /** The grid's designed width and the floor it is laid out at: a narrower client area clips the
  *  right of the table rather than squeezing it, because the glyphs do not shrink with the box. */
 export const TABLE_W = 820;
@@ -91,6 +110,11 @@ const MARK_INK = 0xe8946cff;
 /** A figure that is not a reading. Dimmer than `INK_DIM`, so a column of em dashes reads as a
  *  column that is withholding rather than as a column that is broken. */
 const UNKNOWN_INK = 0x6b7684ff;
+/** A description, in the two views that carry one. The same dim as a withheld figure, and the
+ *  reuse is deliberate rather than a shortage of tokens: both are text a reader reads only when
+ *  they have a question, and neither is a reading. A sentence at full `INK_DIM` beside its own
+ *  term makes the term the quieter of the two, which inverts what the view is for. */
+const PROSE_INK = UNKNOWN_INK;
 
 /**
  * The mark for a figure this program has no reading for, and it is `src/bin/top.mjs`' and
@@ -229,11 +253,26 @@ const BLOB_COLUMNS = [
   { head: "NAMES", x: 282, right: false, of: (r) => r.names },
 ];
 
-/** The two key/value views share one shape: a fact, its value, and which tense it is in. */
+/**
+ * The two key/value views share one shape: a term, its value, which tense it is in, and the
+ * sentence that says what it is.
+ *
+ * Four columns over three kinds of row, and every column asks `kind` rather than assuming: a `says`
+ * row answers `""` everywhere but `SAYS`, and a `term` row answers `""` there. Nothing clips a
+ * view's text (constraint 355), so a description drawn at `VALUE`'s x would run through the `WHEN`
+ * column and out of the table.
+ *
+ * `SAYS` is anchored INSIDE `TERM`'s column and that is deliberate, not a collision: a description
+ * is indented under the term it defines, which is `man`'s own shape, and the two never share a row.
+ * It declares an empty head for the same reason -- a fourth heading over the first column's x would
+ * be drawn through `TERM`'s.
+ */
 const FACT_COLUMNS = [
-  { head: "FACT", x: 8, right: false, of: (r) => r.fact },
-  { head: "VALUE", x: 300, right: false, of: (r) => r.value },
-  { head: "WHEN", x: 500, right: false, of: (r) => r.when },
+  { head: "TERM", x: 8, right: false, bold: true, of: (r) => (r.kind === "term" ? r.fact : "") },
+  { head: "VALUE", x: 300, right: false, of: (r) => (r.kind === "term" ? r.value : "") },
+  { head: "WHEN", x: 500, right: false, of: (r) => (r.kind === "term" ? r.when : "") },
+  { head: "", x: PROSE_X, right: false, prose: true,
+    of: (r) => (r.kind === "says" ? r.says : "") },
 ];
 
 /**
@@ -245,33 +284,142 @@ const FACT_COLUMNS = [
  * that showed one of them would have nothing to say about the other.
  */
 export const SUPER_ROWS = Object.freeze([
-  { key: "volume", fact: "the volume this is about", when: NOW },
-  { key: "mode", fact: "mount mode", when: NOW },
-  { key: "readonly", fact: "read-only", when: NOW },
-  { key: "bootmountable", fact: "fsck's verdict", when: AT_MOUNT },
-  { key: "bootlock", fact: "the boot lock was taken", when: AT_MOUNT },
-  { key: "bootproblems", fact: "problems fsck reported", when: AT_MOUNT },
-  { key: "bootproblemkinds", fact: "...and what they were about", when: AT_MOUNT },
-  { key: "notes", fact: "refusals the volume has reported", when: NOW },
-  { key: "generation", fact: "superblock generation", when: NOW },
-  { key: "bootgeneration", fact: "superblock generation", when: AT_MOUNT },
-  { key: "slot", fact: "superblock slot in use", when: NOW },
-  { key: "bootslots", fact: "superblock slots on the volume", when: AT_MOUNT },
-  { key: "bootslotsvalid", fact: "...of which valid", when: AT_MOUNT },
-  { key: "bootslotsdamaged", fact: "...of which damaged", when: AT_MOUNT },
-  { key: "bootslotsabsent", fact: "...of which never written", when: AT_MOUNT },
-  { key: "bootslotsunreadable", fact: "...of which unreadable", when: AT_MOUNT },
-  { key: "bootmajor", fact: "format major", when: AT_MOUNT },
-  { key: "bootminor", fact: "format minor", when: AT_MOUNT },
-  { key: "inodes", fact: "inodes", when: NOW },
-  { key: "bootinodes", fact: "inodes the superblock counts", when: AT_MOUNT },
-  { key: "dirs", fact: "...directories", when: NOW },
-  { key: "files", fact: "...files", when: NOW },
-  { key: "links", fact: "...symlinks", when: NOW },
-  { key: "bytes", fact: "bytes the metadata publishes", when: NOW },
-  { key: "nextino", fact: "next inode number", when: NOW },
-  { key: "bootnextino", fact: "next inode the superblock names", when: AT_MOUNT },
-  { key: "blobs", fact: "committed blobs", when: NOW },
+  {
+    key: "volume", fact: "the volume this is about", when: NOW,
+    says: "Which mounted filesystem this reading is about. `debugfs` reads one volume at a time, "
+      + "so a figure below is never ambiguous about its subject.",
+  },
+  {
+    key: "mode", fact: "mount mode", when: NOW,
+    says: "Whether the volume took writes when it was mounted. A superblock that fails its own "
+      + "checks mounts read-only and reports, rather than reseeding (constraint 28).",
+  },
+  {
+    key: "readonly", fact: "read-only", when: NOW,
+    says: "The same fact as a flag, which is what a program branches on. The pair is drawn "
+      + "because a reader looking for a refusal needs the word and a clause needs the bit.",
+  },
+  {
+    key: "bootmountable", fact: "fsck's verdict", when: AT_MOUNT,
+    says: "What fsck concluded about the superblock it found. `fresh` means the volume had never "
+      + "been written, which is the one verdict that is not a judgement about damage.",
+  },
+  {
+    key: "bootlock", fact: "the boot lock was taken", when: AT_MOUNT,
+    says: "Whether this boot took the volume's exclusive lock. Without it two tabs of this OS "
+      + "would be writing one tree, and the second gets the ramdisk instead (constraints 363, "
+      + "364).",
+  },
+  {
+    key: "bootproblems", fact: "problems fsck reported", when: AT_MOUNT,
+    says: "How many separate things fsck found wrong. Zero is the whole story only when the "
+      + "verdict above agrees with it.",
+  },
+  {
+    key: "bootproblemkinds", fact: "...and what they were about", when: AT_MOUNT,
+    says: "What those problems were about, rather than how many there were. Two problems of one "
+      + "kind is a different repair from one of each.",
+  },
+  {
+    key: "notes", fact: "refusals the volume has reported", when: NOW,
+    says: "Refusals the volume has reported since it mounted. A volume that answered an error "
+      + "and carried on is not a volume that is working.",
+  },
+  {
+    key: "generation", fact: "superblock generation", when: NOW,
+    says: "Which superblock write the live tree is at. It counts commits, so it only ever rises, "
+      + "and the number alone means nothing without the one below.",
+  },
+  {
+    key: "bootgeneration", fact: "superblock generation", when: AT_MOUNT,
+    says: "What the generation read when the volume was mounted. The difference is how many "
+      + "commits this session has made; equal numbers mean nothing has been written yet.",
+  },
+  {
+    key: "slot", fact: "superblock slot in use", when: NOW,
+    says: "Which of the superblock's slots the live tree writes. A commit alternates slots, so a "
+      + "torn write always leaves the previous one intact.",
+  },
+  {
+    key: "bootslots", fact: "superblock slots on the volume", when: AT_MOUNT,
+    says: "How many superblock slots the volume carries. There are two by design: one being "
+      + "overwritten and one known-good.",
+  },
+  {
+    key: "bootslotsvalid", fact: "...of which valid", when: AT_MOUNT,
+    says: "How many of those slots passed their checksum. One valid slot is enough to mount; "
+      + "zero is the read-only path above.",
+  },
+  {
+    key: "bootslotsdamaged", fact: "...of which damaged", when: AT_MOUNT,
+    says: "How many carried bytes that failed their own checksum. This is a torn write caught, "
+      + "which is the mechanism working and not a fault to repair by hand.",
+  },
+  {
+    key: "bootslotsabsent", fact: "...of which never written", when: AT_MOUNT,
+    says: "How many were never written at all. On a fresh volume this is both of them, which is "
+      + "why `fresh` is not a damage verdict.",
+  },
+  {
+    key: "bootslotsunreadable", fact: "...of which unreadable", when: AT_MOUNT,
+    says: "How many could not be read from the device. Different from damaged: the bytes did not "
+      + "arrive, so nothing could be checked.",
+  },
+  {
+    key: "bootmajor", fact: "format major", when: AT_MOUNT,
+    says: "The on-disk format this volume was written in. A major this build does not know is "
+      + "refused rather than guessed at.",
+  },
+  {
+    key: "bootminor", fact: "format minor", when: AT_MOUNT,
+    says: "A revision within that format. A newer minor is readable by an older build by "
+      + "construction, which is what separates it from a major.",
+  },
+  {
+    key: "inodes", fact: "inodes", when: NOW,
+    says: "How many inodes the live tree holds, counted by walking it. This is the measurement, "
+      + "and the row below is the claim it is checked against.",
+  },
+  {
+    key: "bootinodes", fact: "inodes the superblock counts", when: AT_MOUNT,
+    says: "How many inodes the superblock says there are. fsck compares exactly this pair: a "
+      + "disagreement is a commit torn between writing the tree and writing its count.",
+  },
+  {
+    key: "dirs", fact: "...directories", when: NOW,
+    says: "How many of those inodes are directories.",
+  },
+  {
+    key: "files", fact: "...files", when: NOW,
+    says: "How many hold bytes. A file's bytes live in a blob named by its inode, which is what "
+      + "view 3 lists.",
+  },
+  {
+    key: "links", fact: "...symlinks", when: NOW,
+    says: "How many are symlinks. A symlink's target rides one journal record and is covered by "
+      + "that record's checksum, which is why a deleted file's origin is stored as one "
+      + "(constraint 309).",
+  },
+  {
+    key: "bytes", fact: "bytes the metadata publishes", when: NOW,
+    says: "How many bytes the metadata itself occupies. Not the size of the files: this is the "
+      + "cost of knowing where they are.",
+  },
+  {
+    key: "nextino", fact: "next inode number", when: NOW,
+    says: "The next inode number the live tree will hand out. Inode numbers are never reused, so "
+      + "this only rises.",
+  },
+  {
+    key: "bootnextino", fact: "next inode the superblock names", when: AT_MOUNT,
+    says: "What the superblock says that number is. The second half of the inode pair, and it "
+      + "detects the same tear from the other end.",
+  },
+  {
+    key: "blobs", fact: "committed blobs", when: NOW,
+    says: "How many blobs are committed. A blob holds one inode's bytes and is named by that "
+      + "inode, which is what makes rename O(1) and a hard link expressible (constraint 26).",
+  },
 ]);
 
 /**
@@ -282,24 +430,100 @@ export const SUPER_ROWS = Object.freeze([
  * does arithmetic over a pair of 64-bit counters.
  */
 export const JOURNAL_ROWS = Object.freeze([
-  { key: "journalfirstseq", fact: "first record the journal holds", when: NOW },
-  { key: "seq", fact: "next record sequence", when: NOW },
-  { key: "records", fact: "records a crash would replay", when: NOW },
-  { key: "dirty", fact: "records appended and not yet flushed", when: NOW },
-  { key: "appends", fact: "records appended this session", when: NOW },
-  { key: "flushes", fact: "journal flushes this session", when: NOW },
-  { key: "burns", fact: "sequences burned by a failed append", when: NOW },
-  { key: "snapshots", fact: "snapshots written this session", when: NOW },
-  { key: "blobwrites", fact: "blob writes this session", when: NOW },
-  { key: "blobflushes", fact: "blob flushes this session", when: NOW },
-  { key: "casrefusals", fact: "commits whose base had moved", when: NOW },
-  { key: "bootjournalbytes", fact: "journal bytes on disk", when: AT_MOUNT },
-  { key: "bootrecords", fact: "records replay accepted", when: AT_MOUNT },
-  { key: "bootapplied", fact: "...of which applied to the tree", when: AT_MOUNT },
-  { key: "bootstopped", fact: "why replay stopped", when: AT_MOUNT },
-  { key: "bootstoppedat", fact: "...at which byte", when: AT_MOUNT },
-  { key: "bootdiscarded", fact: "tail bytes DISCARDED, not applied", when: AT_MOUNT },
-  { key: "bootconsumed", fact: "bytes replay consumed", when: AT_MOUNT },
+  {
+    key: "journalfirstseq", fact: "first record the journal holds", when: NOW,
+    says: "The oldest record the journal still holds. Everything before it has been applied and "
+      + "freed.",
+  },
+  {
+    key: "seq", fact: "next record sequence", when: NOW,
+    says: "The sequence the next record will take. Sequences are never reused, so the gap "
+      + "between this and the row above is the journal's depth.",
+  },
+  {
+    key: "records", fact: "records a crash would replay", when: NOW,
+    says: "How many records a crash right now would replay. This is the answer to what work is "
+      + "in flight, and it is the kernel's own subtraction rather than this view's.",
+  },
+  {
+    key: "dirty", fact: "records appended and not yet flushed", when: NOW,
+    says: "How many of those have been appended but not yet flushed to the device. A crash loses "
+      + "exactly these: appended is not durable, which is why fsync is a separate call from "
+      + "write (constraint 23).",
+  },
+  {
+    key: "appends", fact: "records appended this session", when: NOW,
+    says: "Records appended this session. A counter, so it only rises; what it is for is "
+      + "comparing against the flushes below.",
+  },
+  {
+    key: "flushes", fact: "journal flushes this session", when: NOW,
+    says: "How many times the journal has been pushed to the device this session. A flush is 260 "
+      + "microseconds against a 5 microsecond write, which is why writes are buffered and only "
+      + "fsync, a snapshot and idle flush (constraint 23).",
+  },
+  {
+    key: "burns", fact: "sequences burned by a failed append", when: NOW,
+    says: "Sequences thrown away by an append that failed. The sequence is spent before the "
+      + "write is known to have worked, so a failure leaves a hole rather than reusing a "
+      + "number.",
+  },
+  {
+    key: "snapshots", fact: "snapshots written this session", when: NOW,
+    says: "How many times the whole tree has been written out in one piece this session. A "
+      + "snapshot is what lets the journal's tail be freed.",
+  },
+  {
+    key: "blobwrites", fact: "blob writes this session", when: NOW,
+    says: "How many times a file's bytes have been written this session, which is counted apart "
+      + "from the metadata above.",
+  },
+  {
+    key: "blobflushes", fact: "blob flushes this session", when: NOW,
+    says: "How many of those were pushed to the device. The same buffered-against-durable split "
+      + "as the journal's own pair.",
+  },
+  {
+    key: "casrefusals", fact: "commits whose base had moved", when: NOW,
+    says: "Commits refused because the superblock had moved since the commit read it. This is "
+      + "the compare-and-swap catching two writers, and a refusal here is the protection "
+      + "working.",
+  },
+  {
+    key: "bootjournalbytes", fact: "journal bytes on disk", when: AT_MOUNT,
+    says: "How many bytes of journal were on the device at mount. The replay below is what read "
+      + "them.",
+  },
+  {
+    key: "bootrecords", fact: "records replay accepted", when: AT_MOUNT,
+    says: "How many records replay accepted as whole and checksummed. A record that failed its "
+      + "checksum ends the replay rather than being skipped.",
+  },
+  {
+    key: "bootapplied", fact: "...of which applied to the tree", when: AT_MOUNT,
+    says: "How many of those were applied to the tree. Fewer than accepted means replay stopped "
+      + "partway, and the row below says why.",
+  },
+  {
+    key: "bootstopped", fact: "why replay stopped", when: AT_MOUNT,
+    says: "Why replay stopped. Reaching the end is the ordinary answer; anything else names what "
+      + "was wrong with the next record.",
+  },
+  {
+    key: "bootstoppedat", fact: "...at which byte", when: AT_MOUNT,
+    says: "The byte offset replay stopped at. With the figure below it, this is how much of the "
+      + "journal was left unread.",
+  },
+  {
+    key: "bootdiscarded", fact: "tail bytes DISCARDED, not applied", when: AT_MOUNT,
+    says: "Tail bytes replay refused and did NOT apply. These are writes the reader has lost, "
+      + "and a clean replay reported over a discarded tail is D7's defect on the filesystem.",
+  },
+  {
+    key: "bootconsumed", fact: "bytes replay consumed", when: AT_MOUNT,
+    says: "How many bytes replay read. Consumed plus discarded is the journal that was on the "
+      + "device at mount.",
+  },
 ]);
 
 export const VIEWS = Object.freeze([
@@ -842,10 +1066,67 @@ export function parseBlobTable(text) {
   return out;
 }
 
-/** The two fact views' rows: a declared table read against the published keys. */
+
+/**
+ * A sentence cut into lines of at most `cols` characters, breaking at spaces.
+ *
+ * A total function of a string and a number, which is why it is here and not in a program: nothing
+ * clips a view's text (constraint 355), so a view that draws prose has to do its own wrapping, and
+ * a word longer than the measure is emitted whole rather than cut mid-word -- an over-long line is
+ * legible and a severed one is not.
+ */
+export function wrapProse(text, cols) {
+  const out = [];
+  let cur = "";
+  for (const word of String(text || "").split(/\s+/)) {
+    if (!word) continue;
+    if (cur && cur.length + 1 + word.length > cols) {
+      out.push(cur);
+      cur = word;
+    } else {
+      cur = cur ? `${cur} ${word}` : word;
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+/**
+ * The two fact views' rows: a declared table read against the published keys, expanded into a man
+ * page -- a term line carrying the name, its value and its tense, then the description wrapped
+ * under it, then a blank line.
+ *
+ * It was one row an entry: a three-column table of 27 terse labels like `...of which valid` and
+ * `format major`, each with a figure beside it and nothing anywhere saying what the figure was
+ * about. Every one of those rows is a fact about an on-disk format, which is the kind of fact a
+ * reader cannot infer from its own name -- so the view that carries them owes the sentence, and the
+ * shape a sentence per term already has is `man`'s.
+ *
+ * **The expansion happens HERE and not in `render`**, and that is the load-bearing half: `scroll`,
+ * the cursor and `rowAt` all index this list, so a view whose row count depended on its width
+ * would renumber under a resize. The rows are the model and the width is not an input to them.
+ *
+ * A `kind` per row and no second table: `term` draws the definition line, `says` one wrapped line
+ * of the description, `gap` the blank between entries. The columns read `kind` and answer `""` for
+ * a row they are not about, so one column table serves all three and a prose line cannot be drawn
+ * into the `VALUE` column by accident.
+ */
 export function factRows(spec, facts) {
-  return spec.map((row) => ({ key: row.key, fact: row.fact, when: row.when,
-    value: keyCell(facts, row.key) }));
+  const out = [];
+  for (const row of spec) {
+    const value = keyCell(facts, row.key);
+    out.push({ kind: "term", key: row.key, fact: row.fact, when: row.when, value });
+    for (const line of wrapProse(row.says, PROSE_COLS)) {
+      /* `key` and `value` ride every row of an entry, so the view's `mark` predicate and any
+         clause that filters by key can find a description without walking back to its term. */
+      out.push({ kind: "says", key: row.key, fact: "", when: "", value, says: line });
+    }
+    out.push({ kind: "gap", key: row.key, fact: "", when: "", value, says: "" });
+  }
+  /* The last entry's blank line is dropped: a gap is what separates two entries, so one below the
+     final term is a row of nothing at the end of the list, counted in `rows N-M of T`. */
+  if (out.length && out[out.length - 1].kind === "gap") out.pop();
+  return out;
 }
 
 /**
@@ -868,7 +1149,7 @@ export const DEBUGFS_READERS = Object.freeze({
    * composition and not only its pieces: every piece was already reachable here and a run with the
    * composition's write-back deleted still passed 115 of 115. */
   reread,
-  walk, indexByInode, nameRows, underLinkedIn, blobRows, mountRows, factRows,
+  walk, indexByInode, nameRows, underLinkedIn, blobRows, mountRows, factRows, wrapProse,
   parseKeyed, parseMounts, parseBlobTable, keyCell,
   SUPER_ROWS, JOURNAL_ROWS, VIEWS,
   inoKey, typeLetter, joinPath,
@@ -1022,6 +1303,10 @@ export function render(state) {
    * cannot be drawn over a column the rows do not fill. */
   const tableCols = columnsFor(v, list);
   for (const col of tableCols) {
+    /* A column MAY declare an empty head, and the two prose views do: a description is indented
+       INSIDE the term column, so a heading over it would be drawn through the term column's own.
+       Skipped rather than drawn empty, because an empty run still costs an op. */
+    if (!col.head) continue;
     ops.push(...encodeTextRun(col.head, {
       x: px(colX(col, right)), y: px(STEPS_TOP - 15), size: px(TEXT_PX - 1), rgba: HEAD_INK,
       flags: DLT_BOLD | DLT_MONO | (col.right ? DLT_RIGHT : 0),
@@ -1057,10 +1342,18 @@ export function render(state) {
     for (const col of tableCols) {
       const cell = col.of(row);
       if (cell === UNKNOWN_CELL) unknown += 1;
+      /* An empty cell is not drawn. The two prose views answer `""` from three of four columns on
+         every description line, so skipping them is what keeps a 106-row man page costing what a
+         27-row table did -- and an empty run is an op either way. */
+      if (!cell) continue;
       ops.push(...encodeTextRun(cell, {
         x: px(colX(col, right)), y: px(top + TEXT_DY), size: px(TEXT_PX - 1),
-        rgba: cell === UNKNOWN_CELL ? UNKNOWN_INK : (marked ? MARK_INK : INK_DIM),
-        flags: DLT_MONO | (col.right ? DLT_RIGHT : 0),
+        /* A description is drawn dimmer than the term it defines and never in the mark ink: the
+           mark is about the VALUE -- an absent key, a discarded tail -- and a sentence that turned
+           amber beside it would read as the prose being the finding. */
+        rgba: cell === UNKNOWN_CELL ? UNKNOWN_INK
+          : col.prose ? PROSE_INK : (marked ? MARK_INK : INK_DIM),
+        flags: DLT_MONO | (col.right ? DLT_RIGHT : 0) | (col.bold ? DLT_BOLD : 0),
       }));
     }
   });

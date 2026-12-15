@@ -79,6 +79,20 @@ mount found in it, and whether a tail was discarded. Every metadata change is
 written here before it is applied, which is what the name says and what makes a
 torn write recoverable.
 
+Those last two read as a manual page and not as a table, and the shape is the
+point. Every entry in them is a fact about an on-disk format -- `...of which
+valid`, `format major`, `sequences burned by a failed append` -- which is the
+kind of fact nobody can infer from its own name. So each is a term, its value
+and its tense on one line, and a description indented under it, the way `man`
+sets a definition. The other three views are tables because their rows are
+instances of one thing; these two are a vocabulary.
+
+The description wraps at a fixed measure and not at the width of your window.
+That is so the row count does not change when you resize: the cursor and the
+scroll position are counted in rows, so a window made wider would move your
+selection out from under you. A wider window gets the same lines with more
+paper beside them.
+
 
 TWO TENSES, AND THE WHEN COLUMN IS NOT DECORATION
 
