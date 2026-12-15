@@ -86,25 +86,62 @@ counting it would put a call that may still fail into the denominator of
 and is drawn in amber, which is also the colour of the pane on the right.
 
 
-THE CENSUS, AND THE FOUR WAYS THIS TABLE CAN BE INCOMPLETE
+THE CENSUS, AND THE WAYS THIS TABLE CAN BE INCOMPLETE
 
-The three lines above the table are the instrument reporting on itself, and they
+The four meters above the table are the instrument reporting on itself, and they
 are there because a trace view that silently drops records shows a clean picture
 of a broken system.
 
-  ring             how large the kernel's trace ring is and how much it holds
-  written          records the kernel has written since boot, all time
-  overwritten      records the ring lost, because it filled and lapped
-  counted          records this window folded into the table below
-  % of everything  counted over written: how much of the run this table covers
-  missed           records the ring still had and this window never asked for
-  enter(s) lost    exits with no enter, so their duration is withheld
-  exit(s) lost     a second enter for one process, so the first exit is gone
-  mismatched       an exit that does not match its process's open enter
+Each is a bar, because each is a part of a whole, and the ratio is the reading;
+the numerals beside it are the corroboration. A bar is drawn empty only when its
+denominator is a real zero; a ratio with no denominator at all draws the unknown
+mark instead, because a share that was never taken is not a share of nothing.
 
-The loss figures are drawn only when there is one, in the same warm colour a
-failed call gets. A line that permanently reads "0 dropped" is a line a reader
-stops reading.
+  ring       what the kernel's trace ring holds, of what it can hold, and how
+             many bytes that is. A full bar is a ring about to lap
+
+  sampled    records this window folded into the table below, of everything the
+             kernel has written since boot, with that share as a percentage.
+             It is not clamped to 100%
+
+  in a call  live processes parked in a syscall, of all live processes. Drawn in
+             the amber of a thing in flight, which is also the colour of the
+             pane on the right -- the pane names exactly these processes
+
+  answered   replies the kernel has sent, of calls those live processes made.
+             The shortfall is the calls still in flight
+
+Each meter carries its own exceptions, in the same warm colour a failed call
+gets, and only when there is one. A line that permanently reads "0 dropped" is a
+line a reader stops reading.
+
+  on ring       overwritten      records the ring lost, because it filled and
+                                 lapped
+                ring undersized  the ring is too small for the rate it is being
+                                 written at
+
+  on sampled    missed           records the ring still had and this window
+                                 never asked for
+                enter(s) lost    exits with no enter, so their duration is
+                                 withheld
+                exit(s) lost     a second enter for one process, so the first
+                                 exit is gone
+                mismatched       an exit that does not match its process's
+                                 open enter
+
+  on answered   errors           calls those live processes made that came back
+                                 an errno. The one entry here that is not an
+                                 incompleteness: it is the system reporting, not
+                                 the instrument
+                unreadable       processes whose /proc entry could not be read
+                                 at all, so every figure on that meter is short
+                                 by an unknown amount
+
+An exception is drawn on the meter it belongs to, and which meter that is
+carries the diagnosis. `overwritten` belongs to the ring and `missed` to the
+sampling: the ring filling faster than it is read is a different fault from this
+window reading slower than the ring laps, with a different fix. Putting them on
+one line was what made them look like one undifferentiated margin.
 
 Coverage is below 100% and is not clamped to it. A window opened an hour after
 boot can never cover the records written before it existed, so the honest figure

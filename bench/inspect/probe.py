@@ -195,6 +195,63 @@ WINDOW_RUNS = r"""((title) => {
 })"""
 
 
+#: The census band, sampled where the view says it drew it. Every coordinate comes out of
+#: `SYSCOUNT_METRICS` in the page and none is spelled here: the band is four meters and a meter is
+#: a label, a track, a fill and its numerals, so a probe holding its own copy of any of those four
+#: x would be asserting its own layout against the one the view drew.
+#:
+#: The fill is read as PIXELS and not as a run, because a bar is a `DL_FILL_RECT` and the
+#: renderer's `runs` record text only. Three samples a meter, all in device px off the window's own
+#: canvas: the fill's left end, the track's right end, and the fill's own right end. What the
+#: clause is about is that a tiny fraction still shows -- the ring on a live desktop holds a few
+#: hundred records of 524,288, which is 0.1% of a 72 px track and rounds to no pixels at all.
+METER_BAND = r"""((title) => {
+  const host = (globalThis.INDEX || {}).host;
+  if (!host) return { error: 'no host published' };
+  let entry = null;
+  for (const e of host.frames.values()) {
+    if (e && e.win && e.win.titleText === title) { entry = e; break; }
+  }
+  if (!entry || !entry.surface || !entry.surface.el) return { error: 'no surface for ' + title };
+  return import('/src/views/syscount.mjs').then((m) => {
+    const M = m.SYSCOUNT_METRICS;
+    const s = entry.surface;
+    const ctx = s.el.getContext('2d', { willReadFrequently: true });
+    /* `devicePixelRatio`, which is what `strip_h_device` uses and for its reason: the view's
+       numbers are CSS px and a surface is DEVICE px (constraint 297's shape). It was
+       `s.w / entry.win.clientW` first, and that is 1 at every ratio -- `WEV_CLIENT`'s box is
+       already device px -- so every sample landed in the title row one band up. The fill clause
+       then PASSED, on the title's own glyphs: bright at one x and dim at the other, which is
+       exactly the two-colours test it makes. A lever attached to nothing reports the same green
+       as a passing check (`CLAUDE.md` Verification), and only the label clause saw it. */
+    const dpr = globalThis.devicePixelRatio || 1;
+    const px = (v) => Math.round(v * dpr);
+    const at = (x, y) => {
+      const d = ctx.getImageData(Math.max(0, Math.min(s.w - 1, x)),
+                                 Math.max(0, Math.min(s.h - 1, y)), 1, 1).data;
+      return [d[0], d[1], d[2], d[3]];
+    };
+    const barMidOf = (i) => px(M.meterY(i) + M.METER_BAR_DY) + Math.floor(px(M.METER_BAR_H) / 2);
+    return {
+      dpr,
+      colheadY: px(M.COLHEAD_Y),
+      headH: px(M.HEAD_H),
+      meters: M.METERS.map((meter, i) => ({
+        id: meter.id,
+        label: meter.label,
+        labelRight: px(M.PAD + M.METER_LABEL_W),
+        valueX: px(M.METER_VALUE_X),
+        baseline: px(M.meterY(i)),
+        /* The fill's left end, one pixel inside the track, and the track's far end. A meter with
+           no fill at all reads the track colour at both; a full one reads the ink at both. */
+        inkAt: at(px(M.METER_BAR_X) + 1, barMidOf(i)),
+        tailAt: at(px(M.METER_BAR_X + M.METER_BAR_W) - 2, barMidOf(i)),
+      })),
+    };
+  });
+})"""
+
+
 #: The strip's height in DEVICE px. It is the program's own `STRIP_H` times the ratio the page
 #: drives at, and both are read rather than assumed: `INSPECT_METRICS.STRIP_H` is CSS px and the
 #: surface is device px, so a constant here is right at dpr 1 and wrong by the ratio everywhere
@@ -374,7 +431,9 @@ CONTROLS = {
                   "theSyscallsTabDrawsNoColumnItCannotFill",
                   "aDigitReachesTheViewAndNotTheStrip", "aPressOnTheTransportHitsIt",
                   "theRowsReachTheBandBelowThem", "aDragAlongTheTimelineScrubs",
-                  "theTraceNamesAProcessWhereItChanges"},
+                  "theTraceNamesAProcessWhereItChanges",
+                  "everyCensusMeterIsDrawnWhereTheViewSaysItIs",
+                  "aNearlyEmptyBarStillDrawsItsFill"},
     },
     #: The only control that reaches the ICON, and it stands for three defects with one picture: an
     #: `Icon=` name no id claims, a `providerfs` mount row that was never added, and a PNG that was
@@ -438,6 +497,37 @@ CONTROLS = {
                     "const TAB_W = Math.ceil(",
                     "const TAB_W = 96; const TAB_W_DERIVED = Math.ceil(", 1),
         "moves": {"andTheFiveViewNamesFitSideBySide"},
+    },
+    #: The two census-band worlds, one expression each.
+    #:
+    #: `head-height-for-three-meters` is the band as it was sized when it held three sentences, and
+    #: it is the one defect adding a fourth meter can introduce: `HEAD_H` derived from the METER
+    #: COUNT is what keeps the heads below the band, and a hand-set 78 draws the fourth meter over
+    #: the `CALL` row. Patched at the derivation and not at `METERS`, because dropping a meter from
+    #: the table would also drop the clause's own subject -- the clause asks for four.
+    #:
+    #: Keeping `meterY(` on a dead binding is `tab-pitch-ninetysix`'s rule and for its reason: a
+    #: syntax error publishes no module, the boot never reaches `live`, and a control that refuses
+    #: measures nothing.
+    "head-height-for-three-meters": {
+        "why": "the census band is sized for the three sentences it used to hold, not its meters",
+        "replace": ("/src/views/syscount.mjs",
+                    "export const HEAD_H = meterY(METERS.length - 1) + LEAD + 20;",
+                    "export const HEAD_H = 78; const HEAD_H_DERIVED = meterY(METERS.length - 1)"
+                    " + LEAD + 20;", 1),
+        "moves": {"everyCensusMeterIsDrawnWhereTheViewSaysItIs"},
+    },
+    #: And the floor under a fill, which is what makes a bar readable at a fraction of a percent.
+    #: `Math.max(hair, ...)` is the whole patch: the ring on a live desktop is at 0.1% of its
+    #: capacity, so `Math.round(72 * 0.001)` is 0 device px and the track is drawn empty.
+    "no-hairline-fill": {
+        "why": "a bar rounds its fill to whole pixels with no floor, so a tiny share draws nothing",
+        "replace": ("/src/views/syscount.mjs",
+                    "      const w = Math.max(hair, Math.min(px(METER_BAR_W),"
+                    " Math.round(px(METER_BAR_W) * read.frac)));",
+                    "      const w = Math.min(px(METER_BAR_W),"
+                    " Math.round(px(METER_BAR_W) * read.frac));", 1),
+        "moves": {"aNearlyEmptyBarStillDrawsItsFill"},
     },
     #: The two trace-tab worlds a reader reported. Each is the code as it shipped, one expression
     #: each, and each must move exactly its own clause.
@@ -603,6 +693,8 @@ def run(headed: bool, control: str = "") -> dict:
                 out["clauses"]["theRowsReachTheBandBelowThem"] = False
                 out["clauses"]["aDragAlongTheTimelineScrubs"] = False
                 out["clauses"]["theTraceNamesAProcessWhereItChanges"] = False
+                out["clauses"]["everyCensusMeterIsDrawnWhereTheViewSaysItIs"] = False
+                out["clauses"]["aNearlyEmptyBarStillDrawsItsFill"] = False
                 return out
 
             runs = win.get("runs") or []
@@ -696,6 +788,77 @@ def run(headed: bool, control: str = "") -> dict:
                 #: satisfy the invariant vacuously.
                 out["clauses"]["theSyscallsTabDrawsNoColumnItCannotFill"] = (
                     all(h in sc_texts for h in sc_kept) and not all_mark)
+
+            #: The census is four meters, every one of them drawn, and all four clear of the
+            #: column heads. The band was three sentences holding eleven figures and is now four
+            #: labelled bars, which is 13 CSS px taller -- so the one defect this change can
+            #: introduce is a fourth meter drawn over the `CALL` row, and `HEAD_H` is derived from
+            #: the meter count to stop it. `head-height-for-three-meters` is that world.
+            #:
+            #: Asserted on the LABEL at the x the view right-aligns it to and the NUMERALS at the x
+            #: the view starts them from, on one baseline each -- not on the text alone. A label
+            #: present at the wrong x is a label drawn over its own bar, which reads as a corrupt
+            #: window and which a membership test cannot see.
+            band = page.evaluate(f"({METER_BAND})({json.dumps(LABEL)})", await_promise=True) or {}
+            meters = band.get("meters") or []
+            by_base = {}
+            for r in sc_runs:
+                by_base.setdefault(r["y"], []).append(r)
+            placed, unplaced = [], []
+            for meter in meters:
+                row = by_base.get(meter["baseline"]) or []
+                label_ok = any(r["text"] == meter["label"] for r in row)
+                #: A right-aligned run's recorded `x` is its right edge, which is what the view
+                #: passed; the numerals are left-aligned, so theirs is the left edge. Both are
+                #: compared to the view's own derivation and not to a tolerance.
+                label_at = any(r["text"] == meter["label"] and r["x"] == meter["labelRight"]
+                               for r in row)
+                value_at = any(r["x"] == meter["valueX"] and r["text"] for r in row)
+                (placed if (label_ok and label_at and value_at) else unplaced).append(
+                    {"id": meter["id"], "label": label_ok, "labelAtX": label_at,
+                     "valueAtX": value_at, "baseline": meter["baseline"],
+                     "drew": [r["text"] for r in row]})
+            #: Every meter's baseline, plus the glyph box under it, MUST sit above the column
+            #: heads. `DL_TEXT`'s `y` is the TOP of the box (`src/wm/surface.mjs` sets
+            #: `textBaseline = "top"`), so the extent is `y .. y + size`.
+            lowest = max((m["baseline"] for m in meters), default=0)
+            text_h = max((r["size"] for r in sc_runs if r["y"] == lowest), default=0)
+            clears = bool(meters) and lowest + text_h <= band.get("colheadY", 0)
+            out["readings"]["censusMeters"] = {
+                "count": len(meters), "placed": [m["id"] for m in placed], "unplaced": unplaced,
+                "lowestBaseline": lowest, "glyphHeight": text_h,
+                "colheadY": band.get("colheadY"), "clearsColumnHeads": clears,
+            }
+            out["clauses"]["everyCensusMeterIsDrawnWhereTheViewSaysItIs"] = (
+                len(meters) >= 4 and not unplaced and clears)
+
+            #: And a bar with almost nothing in it still shows something. The ring on a live
+            #: desktop holds a few hundred records of 524,288, which is under 0.2% of a 72 px track
+            #: and rounds to zero pixels -- so without a one-pixel floor the ring's bar is an empty
+            #: track, which says the ring is EMPTY rather than nearly so. `no-hairline-fill` is the
+            #: code without that floor and it moves this clause alone.
+            #:
+            #: Read as pixels, in two places per meter, because the distinction is between a fill
+            #: of one pixel and a fill of none and no text run carries it. `inkAt` is one pixel
+            #: inside the track's left edge and `tailAt` two from its right: a meter whose bar is
+            #: drawn differs from its own tail unless it is full, and the ring on a live desktop is
+            #: never full.
+            def opaque(c):
+                return bool(c) and c[3] > 0
+
+            ring = next((m for m in meters if m["id"] == "ring"), None)
+            fills = [{"id": m["id"], "inkAt": m["inkAt"], "tailAt": m["tailAt"]} for m in meters]
+            out["readings"]["meterFills"] = fills
+            if ring is None:
+                out["clauses"]["aNearlyEmptyBarStillDrawsItsFill"] = False
+                out["readings"]["fillClauseRefused"] = "the view publishes no meter called `ring`"
+            else:
+                #: Both ends opaque AND different: the track itself is painted, so "opaque" alone
+                #: would pass over a bar with no fill at all. Different colours is what says one
+                #: end is ink and the other is track.
+                out["clauses"]["aNearlyEmptyBarStillDrawsItsFill"] = (
+                    opaque(ring["inkAt"]) and opaque(ring["tailAt"])
+                    and ring["inkAt"] != ring["tailAt"])
 
             #: THE ACTIVE VIEW ANSWERS ITS OWN KEYS. A press of `2` on the filesystem tab asks
             #: `debugfs` for its NAMES view, which is the button the recording showed doing

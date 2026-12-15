@@ -60,21 +60,18 @@ export const TRACE_PATH = "/dev/trace";
  * `src/bin/top.mjs`' rule, for its reason: A table is read, so its metrics belong in the reader's
  * unit, and the same integer handed to `win_surface` is half the size on the reference display. */
 
-/** The lead between the four census baselines. `DL_TEXT`'s `y` is the top of the text and not its
+/** The pitch between the census meters' baselines. `DL_TEXT`'s `y` is the top of the text, not its
  *  Baseline (`src/wm/surface.mjs` sets `textBaseline = "top"`), so a row's extent is
  *  `y .. Y + size` and 13 px of lead over 11 px of text is two pixels of gap. */
 const LEAD = 13;
 const TITLE_Y = 4;
-const RING_Y = TITLE_Y + 15;
-const SEEN_Y = RING_Y + LEAD;
-const LIVE_Y = SEEN_Y + LEAD;
-/** Where the table rows start, and therefore the height of the whole census-and-header band. The
- *  Column header's baseline and the rule are derived back from it, which is the rule
- *  `src/bin/xray.mjs`' `COLHEAD_Y` carries its own incident for: A band's content positioned from
- *  the band above it moves on its own when any height between them changes. */
-export const HEAD_H = 78;
-const COLHEAD_Y = HEAD_H - 16;
-const RULE_Y = HEAD_H - 3;
+/** The first meter's baseline, and `meterY` the pitch down the census. The band's own height is
+ *  derived from the LAST meter's baseline and so is declared below `METERS`, which needs the
+ *  formatters — `src/bin/xray.mjs`' `COLHEAD_Y` incident is the reason it is derived at all: A
+ *  band's content positioned from the band above it moves on its own when any height between them
+ *  changes, and these four lines used to be three hand-written baselines. */
+const METER_Y0 = TITLE_Y + 15;
+const meterY = (i) => METER_Y0 + i * LEAD;
 export const ROW_H = 18;
 const FOOT_H = 30;
 const PAD = 8;
@@ -95,7 +92,6 @@ export const GRID_W = PAD + TABLE_W + PANE_GAP + PANE_W + PAD;
 /** How many table rows the default window is sized to fit. The live count is `maxRows`, derived
  *  From the client box. It is NOT how many rows are reachable — the wheel reaches the rest. */
 export const ROWS_WANTED = 20;
-export const DEFAULT_H = HEAD_H + ROWS_WANTED * ROW_H + FOOT_H;
 
 const PAPER = 0x10151bff;
 const INK = 0xe8edf4ff;
@@ -165,6 +161,212 @@ export function fmtPct(part, whole) {
   const v = (part / whole) * 100;
   return v >= 99.95 ? "100" : v.toFixed(1);
 }
+
+/* ── the census, as four meters ─────────────────────────────────────────────────────────────────
+ * Every figure above the table is a part of a whole, and a bar is what a part of a whole looks
+ * like. The band was three mono sentences holding eleven figures between them -- 105 characters on
+ * the widest line -- and a reader asking "is the ring big enough" had to find two of those figures
+ * and divide them by eye. The ratio is the reading; the numerals are the corroboration.
+ *
+ * Four meters because there are four questions, and each one is a question about a DIFFERENT
+ * instrument, which is why they are not merged into a smaller number of wider lines:
+ *
+ *   ring        is the kernel's ring big enough to hold what this reader samples?
+ *   sampled     how much of the run does the table below actually cover?
+ *   in a call   how much of the live system is parked in a syscall right now?
+ *   answered    did the calls those processes made come back?
+ *
+ * `of` is a function of the account and of the two things the account does not carry -- `mib`,
+ * which arrives on `state` from `env.std`, and `noCensus`, which is the negative control's world.
+ * It answers a FRACTION, the numerals behind it, and the warning that belongs to that meter and to
+ * no other. A loss drawn on the meter it is a loss OF is a loss a reader can act on: the three
+ * reader-side pairing losses sat on the same baseline as the coverage figure they qualify and the
+ * ring's own `dropped` sat on another, and both read as one undifferentiated amber margin.
+ *
+ * `frac` is `null` and never 0 for a ratio with no denominator, which is `fmtPct`'s rule and
+ * constraint 354's: a share that was never taken is not a share of zero, and an empty bar would
+ * claim it was. A null draws the track and the unknown mark, so the reader sees that the question
+ * was asked and not answered.
+ *
+ * The figures are `fmtCount`'s five glyphs and not the raw integers. `524288 records` is six
+ * glyphs of precision nobody reads off a capacity, and the room it costs is the room the warning
+ * needs -- measured: the ring sentence alone was 70 characters, which at the design width leaves
+ * 22 for a warning that can run to 34.
+ */
+const METERS = Object.freeze([
+  Object.freeze({
+    id: "ring",
+    label: "ring",
+    /* The kernel's instrument, not the reader's: this bar is how full the ring is, so a reader who
+       sees it pinned knows the next sample is the one that laps. */
+    of: (a, { mib, noCensus }) => ({
+      frac: a.ringCapacity > 0 ? a.ringAvailable / a.ringCapacity : null,
+      text: `${fmtCount(a.ringAvailable)} of ${fmtCount(a.ringCapacity)}`
+        + ` · ${mib(a.ringBytes)} MiB`,
+      /* `dropped` is drawn only when there is one, and the undersized mark goes with it because an
+         undersized ring is the other way the instrument itself can be the problem. A permanent
+         `dropped: 0` trains a reader to stop reading the line; a figure that appears when it is
+         non-zero is a figure they will see. `--no-census` is D7's world where it is omitted. */
+      warn: noCensus || !(a.ringDropped > 0 || a.ringUndersized) ? ""
+        : `${fmtCount(a.ringDropped)} overwritten`
+          + `${a.ringUndersized ? " · ring undersized" : ""}`,
+    }),
+  }),
+  Object.freeze({
+    id: "sampled",
+    label: "sampled",
+    /* Coverage, and it is deliberately NOT clamped to 100%: a window opened an hour after boot can
+       never cover the records written before it existed, so the honest bar is short and says so.
+       A meter that filled itself would hide exactly what `missed` is for. */
+    of: (a, { noCensus }) => ({
+      frac: a.ringWritten > 0 ? a.records / a.ringWritten : null,
+      text: `${fmtCount(a.records)} of ${fmtCount(a.ringWritten)} written`
+        + ` · ${fmtPct(a.records, a.ringWritten)}%`,
+      /* The reader's own three losses, and `missed` is the fourth and belongs to the sampling
+         rather than to the ring -- which is why it is here and `overwritten` is up there. The
+         distinction is the whole of `src/doc/syscount.txt`'s "missed is the loss the ring cannot
+         see": the two have two causes and two fixes, and a reader who cannot tell them apart looks
+         for a bigger ring to fix something no ring can fix. */
+      warn: [
+        !noCensus && a.missed ? `${fmtCount(a.missed)} missed` : "",
+        a.lostEnters ? `${fmtCount(a.lostEnters)} enter(s) lost` : "",
+        a.lostExits ? `${fmtCount(a.lostExits)} exit(s) lost` : "",
+        a.mismatched ? `${fmtCount(a.mismatched)} mismatched` : "",
+      ].filter(Boolean).join(" · "),
+    }),
+  }),
+  Object.freeze({
+    id: "parked",
+    label: "in a call",
+    /* The amber of a thing in flight, which is this file's own meaning for the colour: the pane on
+       the right lists exactly these processes and a row whose calls all failed wears it too. The
+       other three meters share one ink so their lengths stay comparable; this one is a different
+       KIND of reading -- a state rather than a coverage -- and the colour says which. */
+    ink: () => INSIDE_INK,
+    of: (a) => ({
+      frac: a.procs > 0 ? a.parked / a.procs : null,
+      /* Through `fmtCount` like every other meter, even though the process table's cap is four
+         digits (constraint 17) and so never reaches a unit suffix. One formatter over every meter
+         is what lets ONE `METER_VALUE_MAX` bound all four; a raw integer would need its own. */
+      text: `${fmtCount(a.parked)} of ${fmtCount(a.procs)} processes`,
+      warn: "",
+    }),
+  }),
+  Object.freeze({
+    id: "answered",
+    label: "answered",
+    /* `/proc`'s own totals, over LIVE processes only, and the qualification is not a hedge: an
+       exited process's counters are reaped with it, so these are not the system's lifetime totals
+       and a meter labelled `calls` without it would claim they were. The label carries it -- the
+       bar is replies over calls, which is a ratio only a live process can contribute to. */
+    of: (a) => ({
+      frac: a.procCalls > 0 ? a.procReplies / a.procCalls : null,
+      text: `${fmtCount(a.procReplies)} of ${fmtCount(a.procCalls)} live calls`,
+      /* A failed read of `/proc` is a loss of its own and is not an error the system reported: the
+         figures beside it are then short by an unknown amount, which is a different claim from
+         `5 errors`. Both are drawn, because a reader needs to know whether the zero they are
+         looking at was measured. */
+      warn: [
+        a.procErrors ? `${fmtCount(a.procErrors)} errors` : "",
+        a.procReadFailures ? `${fmtCount(a.procReadFailures)} unreadable` : "",
+      ].filter(Boolean).join(" · "),
+    }),
+  }),
+]);
+
+/** Where the table rows start, and therefore the height of the whole census-and-header band.
+ *  Derived from the LAST meter's baseline, so adding a fifth meter moves the column heads with it
+ *  rather than drawing the new meter over them. `LEAD + 20` reproduces the spacing this band has
+ *  always had between its last census line and the column heads: the shipped constants were a last
+ *  baseline at 45 and a `COLHEAD_Y` of 62, which is 17 px, and the heads sit 16 px above
+ *  `HEAD_H`. */
+export const HEAD_H = meterY(METERS.length - 1) + LEAD + 20;
+const COLHEAD_Y = HEAD_H - 16;
+const RULE_Y = HEAD_H - 3;
+export const DEFAULT_H = HEAD_H + ROWS_WANTED * ROW_H + FOOT_H;
+
+/* ── a meter's own geometry, in CSS px ──────────────────────────────────────────────────────────
+ * The label is right-aligned so the four bars share one left edge: four bars that start at four
+ * different x are four bars a reader cannot compare at a glance, which is the whole reason the
+ * numerals were replaced. `METER_LABEL_W` is DERIVED from the longest label and is not a chosen
+ * number -- `src/views/debugfs.mjs`' `TAB_W` carries the incident, which is the same one: a width
+ * hand-set to the longest string of the day is a width that is wrong the moment a string grows,
+ * and here the symptom would be a label drawn over its own bar.
+ *
+ * `MONO_ADVANCE_PER_PX` is an upper bound on a mono glyph, so a width derived through it is wide
+ * enough and never tight. The size is `TEXT_PX - 1`, which is what every census run is drawn at.
+ */
+const METER_TEXT_PX = TEXT_PX - 1;
+const METER_LABEL_MAX = Math.max(...METERS.map((m) => m.label.length));
+const METER_LABEL_W = Math.ceil(METER_LABEL_MAX * MONO_ADVANCE_PER_PX * METER_TEXT_PX);
+const METER_GAP = 8;
+const METER_BAR_W = 72;
+/** The bar's own box within a meter's line. `DL_TEXT`'s `y` is the TOP of the glyph box
+ *  (`src/wm/surface.mjs` sets `textBaseline = "top"`), so a bar centred on the text is inset from
+ *  that top rather than hung off a baseline -- `(METER_TEXT_PX - METER_BAR_H) / 2` rounded down. */
+const METER_BAR_H = 7;
+const METER_BAR_DY = Math.floor((METER_TEXT_PX - METER_BAR_H) / 2);
+const METER_BAR_X = PAD + METER_LABEL_W + METER_GAP;
+const METER_VALUE_X = METER_BAR_X + METER_BAR_W + METER_GAP;
+/**
+ * The widest numerals a meter can carry, in characters, which is what prices the warning's room.
+ *
+ * The longest shape is `sampled`'s `NNNNN of NNNNN written \u00b7 NN.N%`, at 30: two `fmtCount`
+ * figures of five glyphs each and `fmtPct`'s own four. The ring's is one shorter, at 28, and holds
+ * a `mib` figure this file does not own -- it arrives on `state` from `env.std`, so its width is a
+ * fact about another module and cannot be derived here.
+ *
+ * `fmtPct`'s worst is `NN.N` and NOT `100`, which is why the gate below runs a second account whose
+ * coverage is a fraction: saturating every field to one value makes `records` equal `ringWritten`,
+ * the percentage reads `100`, and the ceiling is tested one glyph short of its own worst case.
+ *
+ * Hand-set with a firing gate rather than derived, which is `PANE_RIGHT_MAX`'s shape in this file:
+ * deriving it means running all four `of` functions at module scope, and a view's top level MUST
+ * stay frozen tables (`CLAUDE.md` \u00a7 src/views). `selfTest` runs the four over a saturating
+ * account instead, so a meter whose text outgrows this refuses to load the module.
+ */
+const METER_VALUE_MAX = 30;
+/**
+ * The room a meter's warning has, at a given table right edge: what is left after the widest
+ * numerals a meter can carry, plus two glyphs of gap.
+ *
+ * Priced against `METER_VALUE_MAX` and never against the live string, which is the difference
+ * between a bound and a coincidence. A budget measured off the numerals THIS sample holds lets a
+ * short reading lend its room to a warning that the next sample's longer reading then has to draw
+ * under -- and nothing clips a view's text (constraint 355), so the symptom is two strings over
+ * each other on one baseline, in the one band this program keeps its losses in.
+ */
+const meterWarnW = (right) => right - METER_VALUE_X
+  - (METER_VALUE_MAX + 2) * METER_TEXT_PX * MONO_ADVANCE_PER_PX;
+/**
+ * The longest warning a meter can produce, in characters, and what the band's op budget is priced
+ * against. The worst is `sampled`'s four reader-side losses at once, at 74; the others are shorter.
+ *
+ * Priced at the full 74 even though `meterWarnW` clips it to about 26 at the design width, and the
+ * conservative direction is the right one: the budget must hold at the WIDEST window, where the
+ * room is real and the whole string is encoded.
+ *
+ * A CEILING and not a measurement, which is why `selfTest` feeds every meter a saturating account
+ * and refuses to load the module if one exceeds it. The band's cost is charged to `ROWS_CAP`, and
+ * a batch one op over `DL_MAX_OPS` draws NOTHING (constraint 293) -- the same failure the pane-row
+ * budget shipped, where a figure nobody asserted was under by two ops a row.
+ *
+ * It is NOT bounded by `meterWarnW`: that is the room the text is clipped INTO, and it grows with
+ * the window, so pricing the budget from it would make a wider window cost more ops than the
+ * budget allows. The bound is what the strings themselves can be.
+ *
+ * This pair replaced `rightBudget`, which measured the room off the LIVE left-hand string. Both
+ * stop the two runs on one baseline being drawn over each other -- nothing clips a view's text
+ * (constraint 355) -- but a budget taken from the live string is a budget that changes with the
+ * sample, so a short reading lends its room to a warning the next sample has to draw under. The
+ * old function also could not price an op budget, because a number that varies per sample is not
+ * a bound.
+ */
+const METER_WARN_MAX = 74;
+/** What the whole census band costs: per meter, a track, a fill, the label, the numerals and a
+ *  warning, each text run priced by asking `textOpCount` rather than by counting characters. */
+const METER_OPS = METERS.length * (2 + textOpCount(METER_LABEL_MAX)
+  + textOpCount(METER_VALUE_MAX) + textOpCount(METER_WARN_MAX));
 
 /* ── the table's columns, as data ───────────────────────────────────────────────────────────────
  * A column is a header, an anchor, an alignment, a character budget and a function of a row —
@@ -338,7 +540,7 @@ export const SORTS = Object.freeze([
    header is parted from its data records (constraint 293), so a list over the limit does not
    scroll, the window goes BLANK.
 
-   `CHROME_OPS` covers the clear, the four census lines, the eight column headers, the rule, the
+   `CHROME_OPS` covers the clear, the census band, the eight column headers, the rule, the
    clip and its reset, the pane's own rows at `PANE_ROWS_CAP`, the position line and the mode line,
    with slack. The final `- 1` is the PARTIAL row a mid-row scroll offset exposes: a viewport that
    fits N rows draws N+1 whenever the offset is not a multiple of `ROW_H`. */
@@ -373,11 +575,17 @@ const PANE_RIGHT_MAX = 8;
  * value at all. The clause now derives the pane's cost from the same two strings this does.
  */
 const PANE_OPS_PER_ROW = textOpCount(PANE_LEFT_MAX) + textOpCount(PANE_RIGHT_MAX);
-/** The chrome that is not the pane: the clear, the four census lines, the eight column headers, the
- *  rule, the clip and its reset, the pane's own two headers and its rule, the position line and the
- *  mode line, with slack. A measured figure sits beside it in `selfTest`, which refuses to load the
- *  module if the worst batch this file can build does not fit `DL_MAX_OPS`. */
-const FIXED_CHROME_OPS = 60;
+/** The chrome that is neither the pane nor the census band: the clear, the title and its mode line,
+ *  the eight column headers, the rule, the clip and its reset, the pane's own two headers and its
+ *  rule, the position line and the caveat, with slack. A measured figure sits beside it in
+ *  `selfTest`, which refuses to load the module if the worst batch this file can build does not fit
+ *  `DL_MAX_OPS`.
+ *
+ *  The census band is NOT in this figure and is `METER_OPS` instead, derived from the meter table.
+ *  It was three hand-written lines inside the 60 and is now four meters with five runs each; a
+ *  hand-set total would have absorbed the change silently, and the thing it is charged to is
+ *  `ROWS_CAP`. */
+const FIXED_CHROME_OPS = 35 + METER_OPS;
 const CHROME_OPS = FIXED_CHROME_OPS + PANE_ROWS_CAP * PANE_OPS_PER_ROW;
 /** This view's row cap, leaving `reserve` ops for whatever draws after the table. The unified
  *  window passes its tab strip's cost; a standalone command passes nothing. */
@@ -487,6 +695,60 @@ export function selfTest() {
   const paneWorst = encodeTextRun("9".repeat(PANE_LEFT_MAX), { x: 0, y: 0, size: 12, rgba: 0 })
     .length
     + encodeTextRun("9".repeat(PANE_RIGHT_MAX), { x: 0, y: 0, size: 12, rgba: 0 }).length;
+  /* Every meter's own strings MUST fit the ceilings its op budget is priced against, measured by
+   * running the meter's `of` over an account saturated in every field it reads rather than by
+   * re-deriving the lengths here. A ceiling that is under is `METER_OPS` under, which is charged
+   * to `ROWS_CAP`, and a batch over `DL_MAX_OPS` draws NOTHING (constraint 293).
+   *
+   * The account is saturated at the top of `fmtCount`'s own five-glyph domain and NOT at a
+   * plausible figure: a five-digit input never reaches a unit suffix, so a ceiling tested against
+   * one would be a ceiling tested against the easy case. `COUNT_SAT` is asserted against
+   * `fmtCount` below rather than assumed -- `COUNT_UNITS` stops at `G`, so a count past 9.9995e12
+   * renders SIX glyphs and `Number.MAX_SAFE_INTEGER` renders eight. That is a real property of
+   * `fmtCount` and not of this band, and saturating past it would price every meter for a figure
+   * no counter in this kernel can hold.
+   *
+   * `mib` is the program's and arrives on `state`, so the worst MiB figure is stood in for by a
+   * string as long as one plausibly gets -- `src/libos/std.mjs`' `mib` is a `toFixed(1)` of a byte
+   * count. `noCensus: false` is the world where the two gated warnings are drawn. */
+  const COUNT_SAT = 9e12;
+  if (fmtCount(COUNT_SAT).length > 5) {
+    fail(`fmtCount(${COUNT_SAT}) is ${JSON.stringify(fmtCount(COUNT_SAT))}, which is past the five `
+      + `glyphs its docstring promises, so the meters are priced against the wrong ceiling`);
+  }
+  const huge = COUNT_SAT;
+  const sat = {};
+  for (const k of ["ringBytes", "ringCapacity", "ringAvailable", "ringWritten", "ringDropped",
+    "records", "enters", "exits", "names", "missed", "lostEnters", "lostExits", "mismatched",
+    "procs", "parked", "procCalls", "procReplies", "procErrors", "procReadFailures"]) {
+    sat[k] = huge;
+  }
+  sat.ringUndersized = true;
+  /* The second account: every count saturated, but the three ratios made fractional, so `fmtPct`
+     reaches its own four-glyph worst instead of the three `100` reads. */
+  const partial = { ...sat, records: COUNT_SAT / 2, parked: COUNT_SAT / 2,
+    procReplies: COUNT_SAT / 2 };
+  const satEnv = { mib: () => "99999.9", noCensus: false };
+  for (const m of METERS) for (const a of [sat, partial]) {
+    const read = m.of(a, satEnv);
+    if (read.text.length > METER_VALUE_MAX) {
+      fail(`meter ${JSON.stringify(m.id)} draws ${read.text.length} glyphs of numerals against a `
+        + `budget of ${METER_VALUE_MAX}: ${JSON.stringify(read.text)}`);
+    }
+    if (read.warn.length > METER_WARN_MAX) {
+      fail(`meter ${JSON.stringify(m.id)} draws a ${read.warn.length}-glyph warning against a `
+        + `budget of ${METER_WARN_MAX}: ${JSON.stringify(read.warn)}`);
+    }
+  }
+  /* A meter's drawn x MUST NOT overlap the one after it on the same line, at the design width.
+   * The label is right-aligned at `PAD + METER_LABEL_W` so it grows LEFTWARDS into the pad, and
+   * the numerals start after the track -- so the clause that can actually fire is the warning's,
+   * whose room shrinks as the numerals' budget grows. A non-positive budget there would clip every
+   * warning to nothing, which is a loss this band exists to show going silently missing. */
+  if (!(meterWarnW(PAD + TABLE_W) > 0)) {
+    fail(`a meter's warning has ${meterWarnW(PAD + TABLE_W).toFixed(1)} CSS px of room at the `
+      + `design width, so every loss would be clipped away`);
+  }
   if (PANE_OPS_PER_ROW !== paneWorst) {
     fail(`a pane row is budgeted ${PANE_OPS_PER_ROW} ops and the encoder emits ${paneWorst} for `
       + `the widest row it can hold; ${PANE_ROWS_CAP} of them is `
@@ -498,11 +760,6 @@ export function selfTest() {
 
 selfTest();
 
-/** The clear space kept between a census line's two runs, so they read as two and not as one.
- *  Declared above its only reader because a `const` used as a default argument is still in its
- *  temporal dead zone until this line runs, and `node --check` parses that happily (constraint
- *  301). */
-const GAP_CSS = 12;
 
 /** How many rows a client box of `hCss` CSS px fits. The inverse of `DEFAULT_H`. */
 const maxRowsFor = (hCss) =>
@@ -614,27 +871,6 @@ export function applyVerb(st, verb) {
     default: return none;
   }
 }
-
-/** The gap a right-aligned run has to live in, when a left-aligned run shares its baseline.
- *
- *  Each of the four census lines pairs a figure at `PAD` with a loss or a caveat at `right`, both
- *  at
- *  one `y`, and neither knew the other's width: the two runs were drawn over each other, letter on
- *  letter, which is legible as neither sentence and reads as a corrupt window rather than as a
- *  window too narrow. The live case is the unstamped caveat, which needs 1473 CSS px to clear the
- *  `live processes:` line and so overlapped at EVERY width this program has ever opened at --
- *  the standalone's own 856 included.
- *
- *  Mono, so the width is arithmetic and no measuring capability is needed: `MONO_ADVANCE_PER_PX` is
- *  the measured table's own ratio. The caller turns the answer into a character count with
- *  `monoFit`
- *  and cuts with `clipTo`, and MUST NOT pass it as a `maxWidth` under `DLT_ELLIPSIS` -- the
- *  renderer
- *  reads `a5` for no text op, so that flag bounds nothing and was the first version of this fix.
- *  A run is cut and never dropped: a loss figure that vanishes when the window is narrow is D7's
- *  defect, and these lines carry three of constraint 353's losses. */
-export const rightBudget = (leftText, right, sizeCss, gap = GAP_CSS) =>
-  Math.max(0, right - PAD - leftText.length * sizeCss * MONO_ADVANCE_PER_PX - gap);
 
 /**
  * `renderTrace`'s output, parsed back. `src/kernel/devfs.mjs` writes seven `key:\tvalue` header
@@ -988,7 +1224,12 @@ export function parkedSince(open, newestT, pid, nr) {
  */
 export const SYSCOUNT_METRICS = Object.freeze({
   HEAD_H, ROW_H, FOOT_H, PAD, TABLE_W, GRID_W, PANE_W, PANE_GAP, PANE_ROWS_CAP,
-  TITLE_Y, RING_Y, SEEN_Y, LIVE_Y, COLHEAD_Y, RULE_Y, LEAD,
+  TITLE_Y, COLHEAD_Y, RULE_Y, LEAD,
+  /* The census band, as the numbers a driver outside the process needs to find a meter: which
+     meters there are, where each one's baseline is, and the three x a line is built from. A probe
+     that spelled any of these would be asserting its own layout against the one the view drew. */
+  METERS, meterY, METER_TEXT_PX, METER_LABEL_W, METER_BAR_X, METER_BAR_W, METER_BAR_DY,
+  METER_BAR_H, METER_VALUE_X, METER_VALUE_MAX, meterWarnW,
   ROWS_WANTED, ROWS_CAP, DEFAULT_H, TEXT_PX, OPS_PER_ROW, CHROME_OPS, PANE_OPS_PER_ROW,
   UNKNOWN_CELL, SAMPLE_MS, TRACE_PATH, MONO_ADVANCE_PER_PX,
   COLUMNS, colX, SORTS,
@@ -1179,104 +1420,107 @@ export function render(state) {
     },
   ));
 
-  /* ── the ring: The instrument's own size and what it has lost ───────────────────────────────
-   * `dropped` is drawn only when there is one, and in the loss ink when there is. A permanent
-   * `dropped: 0` trains a reader to stop reading the line; a figure that appears when it is
-   * non-zero is a figure they will see. It is the same rule `src/bin/xray.mjs`' census follows
-   * and D7's own requirement that the loss is never omitted — `--no-census` is the world where it
-   * is, and the undersized mark goes with it because an undersized ring is the other way the
-   * instrument can be the problem. */
-  const ring = `ring ${mib(account.ringBytes)} MiB · ${account.ringCapacity} records`
-    + ` · holding ${account.ringAvailable} · ${account.ringWritten} written since boot`;
-  ops.push(...encodeTextRun(ring, {
-    x: px(PAD), y: px(RING_Y), size: px(TEXT_PX - 1), rgba: INK_DIM, flags: DLT_MONO,
-  }));
-  if (!noCensus && (account.ringDropped > 0 || account.ringUndersized)) {
-    ops.push(...encodeTextRun(
-      clipTo(`${account.ringDropped} overwritten in the ring`
-        + `${account.ringUndersized ? " · ring undersized" : ""}`,
-      monoFit(rightBudget(ring, right, TEXT_PX - 1), TEXT_PX - 1)), {
-        x: px(right), y: px(RING_Y), size: px(TEXT_PX - 1), rgba: LOSS_INK,
-        flags: DLT_MONO | DLT_RIGHT,
-      },
-    ));
+  /* ── the census, as four meters ─────────────────────────────────────────────────────────────
+   * One loop over `METERS`, so a meter is a row of a table and not a block of drawing code. Each
+   * emits a track, a fill, a right-aligned label, its numerals, and its own warning when it has
+   * one, every warning right-aligned at the table's own right edge -- the one x a reader's eye can
+   * follow down a column of exceptions.
+   *
+   * `freeY` records the baselines that took no warning, and it is what the caveat below is placed
+   * from. The renderer does not clip (constraint 355), so a second right-aligned run on a baseline
+   * that already holds a warning is two strings over each other, and the one it would hide is a
+   * loss -- the reading this band exists to make unmissable. */
+  const freeY = [];
+  for (let i = 0; i < METERS.length; i += 1) {
+    const m = METERS[i];
+    const y = meterY(i);
+    const read = m.of(account, { mib, noCensus });
+    const ink = m.ink ? m.ink() : HEAD_INK;
+    ops.push(...encodeTextRun(m.label, {
+      x: px(PAD + METER_LABEL_W), y: px(y), size: px(METER_TEXT_PX), rgba: INK_DIM,
+      flags: DLT_MONO | DLT_RIGHT,
+    }));
+    ops.push({
+      op: DL_FILL_RECT, a0: px(METER_BAR_X), a1: px(y + METER_BAR_DY),
+      a2: px(METER_BAR_W), a3: px(METER_BAR_H), a4: RULE,
+    });
+    /* A fill of at least one device pixel whenever the fraction is above zero, and never wider
+       than its own track. A ring holding 5,257 of 524,288 is 1.0% of the track, which rounds to
+       nothing: a bar that drew nothing there would say the ring was EMPTY, which is the reading
+       `src/views/xray.mjs`' census is built to refuse. A null fraction draws no fill at all, and
+       that is the distinction -- no fill is "not measured" and a hairline is "nearly none". */
+    if (read.frac != null && read.frac > 0) {
+      const w = Math.max(hair, Math.min(px(METER_BAR_W), Math.round(px(METER_BAR_W) * read.frac)));
+      ops.push({
+        op: DL_FILL_RECT, a0: px(METER_BAR_X), a1: px(y + METER_BAR_DY),
+        a2: w, a3: px(METER_BAR_H), a4: ink,
+      });
+    }
+    ops.push(...encodeTextRun(read.frac == null ? UNKNOWN_CELL : read.text, {
+      x: px(METER_VALUE_X), y: px(y), size: px(METER_TEXT_PX), rgba: INK_DIM, flags: DLT_MONO,
+    }));
+    if (read.warn) {
+      ops.push(...encodeTextRun(
+        clipTo(read.warn, monoFit(meterWarnW(right), METER_TEXT_PX)), {
+          x: px(right), y: px(y), size: px(METER_TEXT_PX), rgba: LOSS_INK,
+          flags: DLT_MONO | DLT_RIGHT,
+        },
+      ));
+    } else {
+      freeY.push(y);
+    }
   }
-
-  /* ── what this table is built on, and what it is missing ────────────────────────────────────
-   * The coverage figure is what turns the histogram from a claim into a measurement, so it sits
-   * directly above the column headers. The three reader-side losses are drawn beside it and only
-   * when there is one, for the ring line's reason. */
-  const seen = `counted ${account.records} records`
-    + ` (${account.enters} enter, ${account.exits} exit) · ${account.names} call(s)`
-    + ` · ${fmtPct(account.records, account.ringWritten)}% of everything written`;
-  ops.push(...encodeTextRun(seen, {
-    x: px(PAD), y: px(SEEN_Y), size: px(TEXT_PX - 1), rgba: INK_DIM, flags: DLT_MONO,
-  }));
-  const lost = [];
-  if (!noCensus && account.missed) lost.push(`${account.missed} missed between samples`);
-  if (account.lostEnters) lost.push(`${account.lostEnters} enter(s) lost`);
-  if (account.lostExits) lost.push(`${account.lostExits} exit(s) lost`);
-  if (account.mismatched) lost.push(`${account.mismatched} mismatched`);
-  if (lost.length) {
-    ops.push(...encodeTextRun(
-      clipTo(lost.join(" · "), monoFit(rightBudget(seen, right, TEXT_PX - 1), TEXT_PX - 1)), {
-        x: px(right), y: px(SEEN_Y), size: px(TEXT_PX - 1), rgba: LOSS_INK,
-        flags: DLT_MONO | DLT_RIGHT,
-      },
-    ));
-  }
-
-  /* ── `/proc`'s own totals, labelled for what they cover ─────────────────────────────────────
-   * "live processes" is not a hedge: An exited process's counters are reaped with it, so these
-   * are not the system's lifetime totals and a line that said `calls: N` without the
-   * qualification would claim they were. */
-  const live = `live processes: ${account.procs} · ${account.parked} inside a call`
-    + ` · ${account.procCalls} calls, ${account.procReplies} replies,`
-    + ` ${account.procErrors} errors (live processes only)`;
-  ops.push(...encodeTextRun(live, {
-    x: px(PAD), y: px(LIVE_Y), size: px(TEXT_PX - 1),
-    rgba: account.procReadFailures ? LOSS_INK : INK_DIM, flags: DLT_MONO,
-  }));
 
   /* ── why the three latency columns are empty ────────────────────────────────────────────────
    * Not on the loss line above, and the separation is the point: those three are records the
    * reader did not get, and this is a field the kernel does not fill. A reader who cannot tell
    * them apart looks for a bigger ring to fix something no ring can fix.
    *
-   * Drawn only when there is one, which is the ring line's rule — and on this kernel there always
-   * is, so the line is always up. That is the honest state of affairs and not a defect in the
-   * line: `reply` stamps an exit with its call's entry time, so a paired call differences a value
-   * against itself. If a kernel ever stamps a real exit, the count falls to zero, the line goes
-   * away and the columns fill, with nothing here to edit. */
+   * Drawn only when there is one, which is a meter warning's rule — and on this kernel there
+   * always is, so the line is always up. That is the honest state of affairs and not a defect in
+   * the line: `reply` stamps an exit with its call's entry time, so a paired call differences a
+   * value against itself. If a kernel ever stamps a real exit, the count falls to zero, the line
+   * goes away and the columns fill, with nothing here to edit.
+   *
+   * It is NOT a meter, and the reason is the whole of this block: a meter is a part of a whole and
+   * this is a field that is absent. `unstamped of calls` would draw a bar that fills as the kernel
+   * fails to stamp, which reads as a thing going right. */
   if (account.unstamped > 0) {
     /* The figure, and not the paragraph behind it. The sentence this once carried needed 1473 CSS
-     * px to clear the `live processes:` run it shares a baseline with, so it was drawn over that
-     * run at every width this program opens at -- the standalone's own 856 included. The reason the
-     * column is empty is four paragraphs in `/usr/doc/syscount.txt`, which is where a reader can
-     * read it; what belongs here is the count, and the separation that count is for is carried by
-     * the ink and the baseline rather than by the words.
+     * px to clear the census run it shares a baseline with, so it was drawn over that run at every
+     * width this program opens at -- the standalone's own 856 included. The reason the column is
+     * empty is four paragraphs in `/usr/doc/syscount.txt`, which is where a reader can read it;
+     * what belongs here is the count, and the separation that count is for is carried by the ink
+     * and the baseline rather than by the words.
      *
      * Where it goes is the column heads' row whenever the columns it explains were dropped, and
      * the move is a fix and not a preference. Shortening the sentence stopped it overlapping the
-     * `live processes:` run beside it, but the budget left over at a real window is 8 characters:
-     * measured in the Inspector at 888 CSS px, the whole caveat rendered as `526 c...`, a stump
-     * that explains nothing and that no clause about the words could see. The dropped columns'
-     * own room is 272 px with nothing in it, and it is the one place a reader is already looking
-     * when they wonder where those columns went -- so the explanation sits where the absence is.
+     * census run beside it, but the budget left over at a real window is 8 characters: measured in
+     * the Inspector at 888 CSS px, the whole caveat rendered as `526 c...`, a stump that explains
+     * nothing and that no clause about the words could see. The dropped columns' own room is
+     * 272 px with nothing in it, and it is the one place a reader is already looking when they
+     * wonder where those columns went -- so the explanation sits where the absence is.
      *
-     * The old baseline is kept for the other case. A kernel that stamps some exits and not others
+     * A census baseline is kept for the other case. A kernel that stamps some exits and not others
      * draws all eight columns, which leaves no room on the heads' row, and the caveat belongs with
-     * the census it qualifies. */
+     * the census it qualifies -- on a baseline whose warning slot is EMPTY. `freeY` is that test
+     * and it has to be made rather than assumed: the slot the old code used unconditionally is now
+     * the `answered` meter's, which carries the error count whenever there is one, and the caveat
+     * would have been drawn over it. With every slot taken the caveat is dropped, because a loss a
+     * reader can act on outranks a caveat `/usr/doc/syscount.txt` explains in full. */
     const room = bar
       ? { x: right, y: COLHEAD_Y, budget: bar.w }
-      : { x: right, y: LIVE_Y, budget: rightBudget(live, right, TEXT_PX - 1) };
-    ops.push(...encodeTextRun(
-      clipTo(`${account.unstamped} call(s) carry no duration`,
-        monoFit(room.budget, TEXT_PX - 1)), {
-        x: px(room.x), y: px(room.y), size: px(TEXT_PX - 1), rgba: INK_DIM,
-        flags: DLT_MONO | DLT_RIGHT,
-      },
-    ));
+      : freeY.length
+        ? { x: right, y: freeY[freeY.length - 1], budget: meterWarnW(right) } : null;
+    if (room) {
+      ops.push(...encodeTextRun(
+        clipTo(`${account.unstamped} call(s) carry no duration`,
+          monoFit(room.budget, METER_TEXT_PX)), {
+          x: px(room.x), y: px(room.y), size: px(METER_TEXT_PX), rgba: INK_DIM,
+          flags: DLT_MONO | DLT_RIGHT,
+        },
+      ));
+    }
   }
 
   for (const col of cols) {
