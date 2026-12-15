@@ -3138,18 +3138,30 @@ export function damagePlayer(world, player, damage) {
 /**
  * `P_CheckMissileRange`, transcribed.
  *
- * The original is a distance in map units shifted right by 6 -- so one unit of `dist` is 64 map
- * units, Doom's floor tile -- clamped to 160, halved for a monster with a melee attack, and then
- * rolled against with `P_Random`. A roll of 0..255 against a dist of 0..160 means close is
- * near-certain and far is rare, which is the behaviour, and it falls out rather than being shaped.
+ * Doom subtracts 64 from the distance, subtracts another 128 when the monster has NO melee state
+ * (its comment: "no melee attack, so fire more"), clamps to 200 and rolls `P_Random() < dist` as
+ * the REFUSAL. So the chance of firing is `(256 - dist) / 256`: point blank is certain, 200 units
+ * and beyond is about one opportunity in five.
  *
- * This replaced a curve written by hand. `P_CheckMissileRange` was always there to be read, and
- * `docs/PRACTICES.md` P21 is the rule that came out of not reading it.
+ * The shift is the correction (395). `dist >>= FRACBITS` in the original converts fixed point to
+ * map units, and this port already holds map units -- so transcribing the shift as `>> 6` divided
+ * every distance by 64 and turned a monster 1,200 units away from a 22% chance into a 94% one.
+ * Measured on E1M1: three monsters across the courtyard, with a real open sightline and no wall
+ * between, took the player for 30 of their health before the player had moved. A reader reports
+ * that as being shot by something they cannot see, because at 1,200 units it is a few pixels tall.
+ *
+ * The halving was invented too: Doom halves for the Lost Soul, the Spiderdemon and the Cyberdemon
+ * by TYPE, and never for a monster that merely has a melee attack.
  */
 export function checkMissileRange(world, mo, dist) {
-  let d = Math.floor(dist) >> 6;
-  if (mo.info.melee) d = Math.floor(d / 2);
-  if (d > 160) d = 160;
+  let d = Math.floor(dist) - 64;
+  if (!mo.info.melee) d -= 128;
+  // `MT_SKULL`, `MT_SPIDER` and `MT_CYBORG` fire twice as readily. The two Doom 2 rows beside
+  // them -- the Arch-vile's ceiling and the Revenant's floor -- place no thing in episode one.
+  if (mo.type === 3006 || mo.type === 7 || mo.type === 16) d >>= 1;
+  if (mo.type === 16 && d > 160) d = 160;
+  if (d > 200) d = 200;
+  // A negative `d` refuses nothing, exactly as the original's signed compare does.
   return pRandom(world.rnd) >= d;
 }
 

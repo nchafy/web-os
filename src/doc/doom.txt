@@ -179,7 +179,8 @@ Transcribed, with the function that owns each:
   P_XYMovement           FRICTION 0xE800, STOPSPEED 0x1000
   P_MovePlayer           angleturn << 16, which is 3.52 degrees a tic
   G_BuildTiccmd          the mouse: angleturn -= mousex * 8
-  P_CheckMissileRange    dist >> 6, halved for melee, clamped at 160
+  P_CheckMissileRange    dist - 64, less 128 with no melee, clamped at
+                         200, refused on P_Random() < dist
   P_GunShot              the angle error, and 5*(P_Random()%3+1) a bullet
   p_enemy.c attacks      every monster's roll, sides and multiplier
   P_TouchSpecialThing    what each pickup gives, and what it refuses
@@ -203,6 +204,13 @@ taken yet. Each is owed:
   splash damage          a rocket explodes and damages only what it struck.
                          `P_RadiusAttack` is not built, so the blast has no
                          radius and firing one at your feet is safe.
+  noise                  a monster wakes only by seeing the player. Doom also
+                         wakes one by SOUND: P_NoiseAlert floods the sound
+                         through open lines with P_RecursiveSound, so firing a
+                         gun pulls a room you have not entered. Without it a
+                         monster that has not seen you stands where it was
+                         placed however loud the fight next door is, which a
+                         reader reports as enemies standing doing nothing.
   PSPRITE_VISIBLE        the weapon is placed by how much of it shows, which
                          is a framing figure. R_DrawPSprite places it from
                          psp->sy against centeryfrac, which assumes a 168-row

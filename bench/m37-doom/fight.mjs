@@ -267,6 +267,40 @@ function readingsOf(mod) {
     }
   }
 
+  /* ---- how readily a monster fires, by distance ------------------------------------------------
+   *
+   * `P_CheckMissileRange` is the whole of it: subtract 64, subtract another 128 with no melee
+   * state, clamp to 200, and refuse on `P_Random() < dist`. So the chance is `(256 - dist) / 256`
+   * -- certain at point blank, about one opportunity in five at 200 units and beyond.
+   *
+   * The defect this is about shipped (395): `dist >>= FRACBITS` was transcribed as `>> 6`, which
+   * is the fixed-point conversion written as a divide-by-64 over a port that already holds map
+   * units. A monster 1,200 units away fired on 94% of its opportunities instead of 22%, and on
+   * E1M1 three of them across an open courtyard took 30 of the player's health before the player
+   * had moved -- read by a reader as being shot by an enemy they cannot see, because a monster at
+   * 1,200 units is about six pixels tall.
+   *
+   * The clause is the RATIO between near and far and not either figure alone. A wrong shift keeps
+   * the shape -- near is still likelier than far -- so a clause asserting only that close monsters
+   * fire more would hold in both worlds.
+   */
+  {
+    const rolls = (dist, melee) => {
+      const probe = { rnd: mod.makeRandom(7) };
+      const mo = { info: { melee: melee ? 3 : 0 }, type: 3004 };
+      let fired = 0;
+      for (let i = 0; i < 4000; i += 1) {
+        if (mod.checkMissileRange(probe, mo, dist)) fired += 1;
+      }
+      return Math.round((100 * fired) / 4000);
+    };
+    out.firesPointBlank = rolls(64, false);
+    out.firesAcrossARoom = rolls(300, false);
+    out.firesAcrossTheLevel = rolls(1200, false);
+    // Doom's own clamp: 200 units and 2,000 units are the same roll.
+    out.firesAtTheClamp = rolls(2000, false);
+  }
+
   /* ---- a fireball travels, and can be stepped out of -----------------------------------------
    *
    * Doom's imp, cacodemon and baron throw a real mobj, and so do the rocket launcher, the plasma
@@ -446,6 +480,18 @@ ok("a wall shortens a shot", BASE.someRayWasShortened === 1,
 ok("and a monster behind one is not hit through it",
   BASE.hiddenFound === 1 && BASE.hiddenSurvived === 1,
   { found: BASE.hiddenFound, survived: BASE.hiddenSurvived });
+ok("a monster at point blank fires on every opportunity", BASE.firesPointBlank === 100,
+  { percent: BASE.firesPointBlank });
+ok("and one across the level fires on about a fifth of them",
+  BASE.firesAcrossTheLevel >= 18 && BASE.firesAcrossTheLevel <= 25,
+  { percent: BASE.firesAcrossTheLevel, doomsFigure: 22 });
+ok("...which is Doom's clamp, so 200 units and 2,000 are the same roll",
+  Math.abs(BASE.firesAtTheClamp - BASE.firesAcrossTheLevel) <= 2,
+  { atClamp: BASE.firesAtTheClamp, acrossTheLevel: BASE.firesAcrossTheLevel });
+ok("and the near-to-far ratio is the distance arithmetic and not merely its shape",
+  BASE.firesPointBlank >= 4 * BASE.firesAcrossTheLevel,
+  { pointBlank: BASE.firesPointBlank, acrossTheLevel: BASE.firesAcrossTheLevel,
+    acrossARoom: BASE.firesAcrossARoom });
 ok("the map offers a shooter with a clear line", BASE.missileFixtureFound === 1,
   { found: BASE.missileFixtureFound });
 ok("a monster's attack throws a projectile rather than tracing",
@@ -481,6 +527,23 @@ const BREAKS = {
       "cyclingTypes"],
     mustHold: ["skillRises", "mpThingsInMap", "mpNeverAppears", "green",
       "corpseStoppedBlocking"],
+  },
+  "missile-range-shifted": {
+    why: "the shift that shipped (395): `dist >>= FRACBITS` transcribed as `>> 6` over a port "
+      + "that already holds map units, so every distance is divided by 64. This isolates the "
+      + "shift rather than restoring the whole shipped expression, so it composes with the "
+      + "corrected subtraction and lands past the end of the roll: 1,200 units becomes 18, minus "
+      + "128 for having no melee state is negative, and a negative distance refuses nothing. The "
+      + "reading is 100% at every range, against the 93% the shipped expression gave on its own "
+      + "and the 22% Doom gives. Both worlds shoot the player from a range at which the shooter "
+      + "is six pixels tall, which is the defect; the control is deliberately the louder of the "
+      + "two, since a control is not required to be the historical tree. The SHAPE survives in "
+      + "neither -- which is the point of the ratio clause, because a shift that merely scaled "
+      + "the curve would keep it.",
+    find: "  let d = Math.floor(dist) - 64;",
+    with: "  let d = Math.floor(dist) >> 6;",
+    mustMove: ["firesAcrossTheLevel", "firesAtTheClamp", "firesAcrossARoom"],
+    mustHold: ["firesPointBlank", "mobjsSpawned", "perSkill", "corpseStoppedBlocking"],
   },
   "fireballs-are-hitscans": {
     why: "a monster with a projectile traces instead of throwing one, which is the tree as it "

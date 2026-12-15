@@ -4931,3 +4931,34 @@ and
     attempt. `bench/m37-doom/controls.mjs` now asserts two directions held together produce two
     thrusts a tic, and that releasing one leaves the other held. The repeat machinery stays as the
     fallback for a window that did not ask, with `--control hold-without-a-repeat` on that path.
+
+395. **A fixed-point conversion is not a unit conversion, so `P_CheckMissileRange`'s `>>= FRACBITS`
+    became a divide-by-64 and every monster fired as though it were sixty-four times closer.**
+    Doom's expression is: subtract 64 from the distance, subtract another 128 when the monster has
+    no melee state ("no melee attack, so fire more"), convert fixed point to map units with
+    `dist >>= FRACBITS`, halve for the Lost Soul, Spiderdemon and Cyberdemon, clamp to 200, and
+    refuse the shot on `P_Random() < dist`. So the chance of firing is `(256 - dist) / 256`:
+    certain at point blank, about one opportunity in five at 200 units and beyond.
+    **This port holds map units already**, because nothing here is fixed point — so the shift has
+    no work to do and transcribing it as `>> 6` divided every distance by 64. A monster 1,200 units
+    away read as 18 and fired on 93% of its opportunities against Doom's 22%. The halving was
+    invented in the same pass and applied to any monster with a melee attack, where Doom applies it
+    to three named types.
+    **What a reader sees is not a fire rate.** Measured on E1M1 with the player standing on the
+    spawn: three monsters 1,171 to 1,247 units away, facing the player down an open courtyard, took
+    30 of the player's health before the player had moved. The report was being damaged by nothing,
+    then being shot by enemies that cannot be seen but can see the player — which is accurate. At
+    1,200 units a monster is about six pixels tall, so it is drawn and unreadable, and the sightline
+    is real: an independent crossing count over every linedef found 0 solid walls on each of the
+    three lines, against 4 on a line the sight test correctly refuses.
+    **The sight test was the first suspect and was exonerated by measurement.** The first counter
+    written to check it read `L.back`, a field the parser does not publish — the linedefs are
+    `right` and `left` — so every crossing counted as solid and the instrument reported 8, 11 and 12
+    walls on lines that have none. A counter whose field name is wrong reports a plausible number,
+    which is 353's shape one level out; what caught it was the two-sided count being zero on every
+    row, a reading the map cannot produce.
+    **The clause is the ratio and not the rate.** A wrong shift keeps the shape — near still fires
+    more readily than far — so a clause asserting only that close monsters fire more holds in both
+    worlds. `bench/m37-doom/fight.mjs` asserts point blank against across-the-level as a factor of
+    four, that Doom's clamp makes 200 units and 2,000 the same roll, and
+    `--control missile-range-shifted` moves all three.

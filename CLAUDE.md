@@ -24,6 +24,7 @@ Read in this order. The first four are enough to start work.
 | 2 | `docs/CONSTRAINTS.md` | The numbered constraints. **Normative.** Cite by number in code comments and commit messages. |
 | 2b | `docs/PRACTICES.md` | How the work is done, as numbered rules, each with its incident and its expiry. **Normative.** `scripts/check_practices.py` lints that shape. |
 | 3 | `docs/ABI.md` | The syscall table, the SAB layout, the errno space, fd inheritance, and the five decisions that carry the design. §Two counts reconciles specified against realised. |
+| 3b | `docs/PROGRAMS.md` | The same boundary from inside a process: what `env` reaches, why a program is one file, the awaits that never settle, and what a syscall costs. **Read before writing anything in `src/bin/`.** |
 | 4 | `MILESTONES.md` | What is done, what is next, the proof and negative control each milestone owes. |
 | 5 | `docs/DECISIONS.md` | Each decision, what it rejected, and whether it rests on a measurement or a judgement. **Read before arguing with any of them.** |
 | 6 | `PLAN.md` | Why the order is the order; options A/B/C; §10 what is still unknown. |
@@ -65,6 +66,7 @@ docs/
   CONSTRAINTS.md  the numbered constraints  ← cite these
   PRACTICES.md    how the work is done, each rule with its incident and its expiry
   ABI.md          the syscall table: specified against realised, reconciled in §Two counts
+  PROGRAMS.md     the same boundary from inside a process  ← read before writing a program
   DECISIONS.md    decision log with evidence class per decision
   GLOSSARY.md     terms
   LEARNING-MODE.md  option D: learning mode, the teaching CPU, device providers
