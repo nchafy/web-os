@@ -77,7 +77,7 @@ import {
   NAME, POLL_MS, ROWS_WANTED, ROW_H,
   SAMPLE_MS, SORTS, SYSCOUNT_METRICS, TRACE_PATH,
   applyVerb, makeCounter, maxScrollFor, nextAvailableSort, parseTrace,
-  pressVerb, verbOf,
+  pressVerb, releaseVerb, verbOf,
   render, statusOf, sample as viewSample,
 } from "/src/views/syscount.mjs";
 
@@ -123,6 +123,11 @@ export function run(env) {
 
   const account = {
     program: NAME, win: 0, fd: 0, why: "", selfPid: env.pid,
+    /* What a reader did to the seams, seeded rather than created on the first drag: a field a
+       render reads and a reducer increments publishes NaN if it is absent, and a window draws
+       "NaN" where a figure belongs. `src/views/seams.mjs` names them because it is what writes
+       them. */
+    ...SEAM_SEED,
     /* The sampling, as figures. `sampleMs` is what this program was told and `lastSampleMs` what it
        measured, and they are two fields for `src/bin/top.mjs`' decision-2 reason: a clause reads
        the
@@ -308,6 +313,14 @@ export function run(env) {
    *  preference. */
   const mib = (b) => (b / (1024 * 1024)).toFixed(1);
 
+  /* The seams a reader has dragged, and the one being held. It is a LIVING object and not a fresh
+   * literal per press, which is what the hit test below is handed: `src/views/seams.mjs` makes a
+   * drag sticky by storing the held id, so a state rebuilt each sample would grab a seam and
+   * forget it between two records. The view draws the hairlines whether or not this exists, so
+   * without it the divider would be drawn and would not move -- a live-looking control that does
+   * nothing, which this repo treats as the defect and not as a missing feature. */
+  const seam = { seamOffset: {}, seamHeld: null, account };
+
   /* The drawing is `render` in `src/views/syscount.mjs`: a total function of the
    * record below that performs no syscall. This is the ONE place a window fd meets it,
    * which is what lets the unified window draw the same picture into a window of its own.
@@ -315,7 +328,8 @@ export function run(env) {
   const paint = () => env.win.draw(made.fd, render({
     account, counter, cursor, excludeSelf, fmt, gridW,
     made, maxRows, mib, noCensus, procRows, px,
-    scroll, selfPid: env.pid, sortAt, table, viewH,
+    scroll, seamHeld: seam.seamHeld, seamOffset: seam.seamOffset,
+    selfPid: env.pid, sortAt, table, viewH,
   }));
 
   paint();
@@ -439,7 +453,16 @@ export function run(env) {
          * matches neither of the shapes below — a masked test lets a following hover swallow the
          * leave (constraint 304). */
         if (ev.mods & WPTR_LEAVE) { account.leaves += 1; continue; }
-        if (!(ev.mods & WPTR_DOWN)) { account.hovers += 1; continue; }
+        /* A press OR a drag sample. `WPTR_DOWN` is set on the down record only and a move with
+         * the button still held carries `event.buttons` in `ev.c` (`pointerAt` in src/abi.mjs), so
+         * the bit alone drops every motion sample -- which is a seam that cannot be dragged. The
+         * buttonless record is the RELEASE, and it is the only thing that ends a sticky grab. */
+        if (!(ev.mods & WPTR_DOWN) && !(ev.c | 0)) {
+          account.hovers += 1;
+          const up = releaseVerb(seam);
+          if (up && applyVerb(seam, up).changed) paint();
+          continue;
+        }
         /* CSS pixels, and `pressVerb` has no other unit. A `WEV_POINTER` carries surface px
          * (constraint 223) and this program's rows are CSS px, so an undivided y selects the wrong
          * row by a margin that grows down the table. `std.cssPointAt` is the one converter, and it
@@ -448,9 +471,19 @@ export function run(env) {
         /* The view says which row the press landed on, and the same reducer moves the cursor
          * there. This program does no hit testing of its own: a second reading of this view's
          * geometry is how a press selects the neighbouring row (constraint 320's shape). */
-        const pressed = pressVerb({ table, cursor, scroll, maxRows }, at.x, at.y);
+        /* `seam` IS the state object here, carrying the table's fields beside its own: the view's
+         * reducer owns both, and a press on a divider and a press on a row come back as two verbs
+         * from one call. Two state objects would mean two calls and a press answered twice. */
+        const pressed = pressVerb(
+          Object.assign(seam, { table, cursor, scroll, maxRows, tableW: gridW, viewH }),
+          at.x, at.y, Boolean(ev.mods & WPTR_DOWN),
+        );
         if (!pressed) continue;
         account.presses += 1;
+        if (pressed.startsWith("seam")) {
+          if (applyVerb(seam, pressed).changed) paint();
+          continue;
+        }
         if (navigate(pressed).changed) paint();
       } else if (ev.type === WEV_CLIENT) {
         if (ev !== client) continue;

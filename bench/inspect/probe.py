@@ -195,16 +195,16 @@ WINDOW_RUNS = r"""((title) => {
 })"""
 
 
-#: The census band, sampled where the view says it drew it. Every coordinate comes out of
-#: `SYSCOUNT_METRICS` in the page and none is spelled here: the band is four meters and a meter is
-#: a label, a track, a fill and its numerals, so a probe holding its own copy of any of those four
-#: x would be asserting its own layout against the one the view drew.
+#: The census stack, sampled where the view says it drew it. Every coordinate comes out of
+#: `SYSCOUNT_METRICS` in the page and none is spelled here: the stack is four PANELS down the
+#: right-hand column and a panel is a label, a graph, its numerals and a warning, so a probe
+#: holding its own copy of any of those y would be asserting its own layout against the drawn one.
 #:
-#: The fill is read as PIXELS and not as a run, because a bar is a `DL_FILL_RECT` and the
-#: renderer's `runs` record text only. Three samples a meter, all in device px off the window's own
-#: canvas: the fill's left end, the track's right end, and the fill's own right end. What the
-#: clause is about is that a tiny fraction still shows -- the ring on a live desktop holds a few
-#: hundred records of 524,288, which is 0.1% of a 72 px track and rounds to no pixels at all.
+#: The graph is read as PIXELS and not as a run, because a column is a `DL_FILL_RECT` and the
+#: renderer's `runs` record text only. Three samples a panel, all in device px off the window's own
+#: canvas, all inside the NEWEST column: its bottom row, the row just above the hairline, and its
+#: top. What the clause is about is that a tiny reading still shows -- the ring on a live desktop
+#: holds a few hundred records of 524,288, which rounds to no pixels at all without a floor.
 METER_BAND = r"""((title) => {
   const host = (globalThis.INDEX || {}).host;
   if (!host) return { error: 'no host published' };
@@ -213,17 +213,18 @@ METER_BAND = r"""((title) => {
     if (e && e.win && e.win.titleText === title) { entry = e; break; }
   }
   if (!entry || !entry.surface || !entry.surface.el) return { error: 'no surface for ' + title };
-  return import('/src/views/syscount.mjs').then((m) => {
+  return Promise.all([import('/src/views/syscount.mjs'), import('/src/bin/inspect.mjs')])
+    .then(([m, ins]) => {
     const M = m.SYSCOUNT_METRICS;
     const s = entry.surface;
     const ctx = s.el.getContext('2d', { willReadFrequently: true });
     /* `devicePixelRatio`, which is what `strip_h_device` uses and for its reason: the view's
        numbers are CSS px and a surface is DEVICE px (constraint 297's shape). It was
        `s.w / entry.win.clientW` first, and that is 1 at every ratio -- `WEV_CLIENT`'s box is
-       already device px -- so every sample landed in the title row one band up. The fill clause
-       then PASSED, on the title's own glyphs: bright at one x and dim at the other, which is
-       exactly the two-colours test it makes. A lever attached to nothing reports the same green
-       as a passing check (`CLAUDE.md` Verification), and only the label clause saw it. */
+       already device px -- so every sample landed in the title row one band up. The clause then
+       PASSED, on the title's own glyphs: bright at one x and dim at the other, which is exactly
+       the two-colours test it makes. A lever attached to nothing reports the same green as a
+       passing check (`CLAUDE.md` Verification), and only the label clause saw it. */
     const dpr = globalThis.devicePixelRatio || 1;
     const px = (v) => Math.round(v * dpr);
     const at = (x, y) => {
@@ -231,58 +232,56 @@ METER_BAND = r"""((title) => {
                                  Math.max(0, Math.min(s.h - 1, y)), 1, 1).data;
       return [d[0], d[1], d[2], d[3]];
     };
-    const barTopOf = (i) => px(M.meterY(i) + M.METER_BAR_DY);
-    const barMidOf = (i) => barTopOf(i) + Math.floor(px(M.METER_BAR_H) / 2);
-    /* The table's own right edge at the LIVE grid width, because the bar's length is derived from
-       it: a probe that read the design width would aim at a bar the window does not draw. The
-       surface's own width over the ratio is the view's `gridW` in CSS px; `entry.win.clientW` is
-       undefined on a frame entry, which made every coordinate NaN and `getImageData` threw. */
-    const right = M.tableRightFor(s.w / dpr);
-    const barW = M.meterBarW(right);
+    /* The column's own geometry, at the LIVE client box: the stack is anchored to the bottom of
+       the right-hand column, so every y depends on the height the window actually has.
+       `viewH` is NOT the client box -- the tab strip takes a band off the bottom -- and it comes
+       from the PROGRAM's own `viewHFor` rather than being derived here. Deriving it as
+       `s.h / dpr` put every wanted baseline 52 device px low, found no text at any of them, and
+       reported the whole stack missing over a window that was drawing it correctly. */
+    const wCss = s.w / dpr;
+    const viewH = ins.INSPECT_METRICS.viewHFor(s.h / dpr);
+    const paneLeft = M.paneLeftFor(wCss);
+    const cenTop = M.censusTopFor(viewH);
+    const panels = M.censusPanelsFor(viewH);
+    const innerW = M.cenInnerW(M.PANE_W);
+    /* The midpoint of the newest column's own boundary pair, which is the only x guaranteed to be
+       inside it at every panel width: the view tiles with `round(k * w / SPARK_COLS)`. */
+    const graphW = px(innerW);
+    const graphX = px(paneLeft + M.CEN_PAD);
+    const nowX = graphX
+      + Math.round((Math.round(((M.SPARK_COLS - 1) * graphW) / M.SPARK_COLS) + graphW) / 2);
     return {
       dpr,
-      right,
-      barW,
+      paneLeft: px(paneLeft),
+      cenTop: px(cenTop),
       colheadY: px(M.COLHEAD_Y),
+      footTop: px(viewH - M.FOOT_H),
+      panels,
+      innerW,
       headH: px(M.HEAD_H),
-      meters: M.METERS.map((meter, i) => ({
-        id: meter.id,
-        label: meter.label,
-        labelRight: px(M.PAD + M.METER_LABEL_W),
-        valueX: px(M.meterValueX(right)),
-        baseline: px(M.meterY(i)),
-        /* The NEWEST sample's column, which the view draws against the right edge of the track,
-           sampled at the bottom row of the band and at the top. The band is a graph over time
-           now, so a meter's current reading is a column HEIGHT and not a bar length: a figure
-           near zero draws a hairline along the bottom and leaves the top as track, and a figure
-           at 1 fills the column. The two together are what tell a drawn hairline from an empty
-           track -- one sample cannot, because the track and a full column are both one colour.
-           The column's own x comes from the view's tiling arithmetic and not from a guess at
-           where the last column lands: `round(k * barW / SPARK_COLS)` is the boundary, and the
-           midpoint of the last pair is the only x guaranteed to be inside it at every bar
-           length. */
-        nowX: px(M.METER_BAR_X
-          + (Math.round(((M.SPARK_COLS - 1) * barW) / M.SPARK_COLS) + barW) / 2),
-        nowBottomAt: at(px(M.METER_BAR_X
-          + (Math.round(((M.SPARK_COLS - 1) * barW) / M.SPARK_COLS) + barW) / 2),
-        barTopOf(i) + px(M.METER_BAR_H) - 1),
-        nowTopAt: at(px(M.METER_BAR_X
-          + (Math.round(((M.SPARK_COLS - 1) * barW) / M.SPARK_COLS) + barW) / 2),
-        barTopOf(i)),
-        /* The row just ABOVE the hairline in the same column, which is what pins the ORIENTATION.
-           A column grown from the top instead of the bottom satisfies "the bottom differs from
-           the top" exactly as well as a correct one does -- the same two colours, swapped -- so
-           that pair alone says a column was drawn and not which way up. For a reading near zero
-           the column is `hair` tall, so this sample must read the TRACK and must equal the top: a
-           graph hanging from the ceiling makes it ink and this goes red.
-           `hair` and not 1, because the floor is `Math.max(1, px(1))` and that is TWO device px
-           at dpr 2. A sample one row up from the bottom is inside the hairline at every ratio
-           above 1, which reads as ink and fails over a correct graph -- measured, [188,200,214]
-           at both. The view's own floor is the only offset that is right at every ratio. */
-        nowNextAt: at(px(M.METER_BAR_X
-          + (Math.round(((M.SPARK_COLS - 1) * barW) / M.SPARK_COLS) + barW) / 2),
-        barTopOf(i) + px(M.METER_BAR_H) - 1 - Math.max(1, px(1))),
-      })),
+      meters: M.METERS.slice(0, panels).map((meter, i) => {
+        const top = cenTop + M.cenPanelTop(i);
+        const graphTop = px(M.cenGraphTop(top));
+        const graphH = px(M.CEN_GRAPH_H);
+        return {
+          id: meter.id,
+          label: meter.label,
+          labelX: px(paneLeft + M.CEN_PAD),
+          labelY: px(M.cenLabelY(top)),
+          valueY: px(M.cenValueY(top)),
+          nowX,
+          nowBottomAt: at(nowX, graphTop + graphH - 1),
+          /* The row just ABOVE the hairline, which is what pins the ORIENTATION. A column grown
+             from the top instead of the bottom satisfies "the bottom differs from the top" exactly
+             as well as a correct one does -- the same two colours, swapped -- so that pair alone
+             says a column was drawn and not which way up. `hair` and not 1, because the floor is
+             `Math.max(1, px(1))` and that is TWO device px at dpr 2: a sample one row up is inside
+             the hairline at every ratio above 1, which reads as ink and fails over a correct
+             graph. Measured: [188,200,214] at both. */
+          nowNextAt: at(nowX, graphTop + graphH - 1 - Math.max(1, px(1))),
+          nowTopAt: at(nowX, graphTop),
+        };
+      }),
     };
   });
 })"""
@@ -469,7 +468,8 @@ CONTROLS = {
                   "theRowsReachTheBandBelowThem", "aDragAlongTheTimelineScrubs",
                   "theTraceNamesAProcessWhereItChanges",
                   "everyCensusMeterIsDrawnWhereTheViewSaysItIs",
-                  "aNearlyEmptyBarStillDrawsItsFill"},
+                  "aNearlyEmptyBarStillDrawsItsFill",
+                  "theParkedPaneStillHasRoomForItsRows"},
     },
     #: The only control that reaches the ICON, and it stands for three defects with one picture: an
     #: `Icon=` name no id claims, a `providerfs` mount row that was never added, and a PNG that was
@@ -534,24 +534,22 @@ CONTROLS = {
                     "const TAB_W = 96; const TAB_W_DERIVED = Math.ceil(", 1),
         "moves": {"andTheFiveViewNamesFitSideBySide"},
     },
-    #: The two census-band worlds, one expression each.
+    #: The three census worlds, one expression each: where the stack is, whether a column that
+    #: rounds to nothing is still drawn, and which way up a column grows. Each is patched in the
+    #: SERVED `src/views/syscount.mjs` and each must move exactly one clause.
     #:
-    #: `head-height-for-three-meters` is the band as it was sized when it held three sentences, and
-    #: it is the one defect adding a fourth meter can introduce: `HEAD_H` derived from the METER
-    #: COUNT is what keeps the heads below the band, and a hand-set 78 draws the fourth meter over
-    #: the `CALL` row. Patched at the derivation and not at `METERS`, because dropping a meter from
-    #: the table would also drop the clause's own subject -- the clause asks for four.
-    #:
-    #: Keeping `meterY(` on a dead binding is `tab-pitch-ninetysix`'s rule and for its reason: a
-    #: syntax error publishes no module, the boot never reaches `live`, and a control that refuses
-    #: measures nothing.
-    "head-height-for-three-meters": {
-        "why": "the census band is sized for the three sentences it used to hold, not its meters",
+    #: Patched at a derivation and never at `METERS`, because dropping a meter from the table would
+    #: also drop the clause's own subject -- the clause asks for four.
+    "census-over-the-pane": {
+        "why": "the census stack is anchored to the TOP of the right-hand column instead of its "
+               "bottom, so four panels are drawn over the processes parked in a call. It is the "
+               "obvious anchor -- the pane starts at the heads, so a second section starting there "
+               "too looks like one rule -- and the symptom is a column of two readings over each "
+               "other, neither of them legible, with nothing thrown anywhere",
         "replace": ("/src/views/syscount.mjs",
-                    "export const HEAD_H = meterY(METERS.length - 1) + LEAD + 20;",
-                    "export const HEAD_H = 78; const HEAD_H_DERIVED = meterY(METERS.length - 1)"
-                    " + LEAD + 20;", 1),
-        "moves": {"everyCensusMeterIsDrawnWhereTheViewSaysItIs"},
+                    "  of: (box) => box.h - FOOT_H - CEN_STACK_H - PANE_GAP / 2,",
+                    "  of: (box) => HEAD_H + 0 * box.h,", 1),
+        "moves": {"theParkedPaneStillHasRoomForItsRows"},
     },
     #: And the floor under a graph column, which is what makes a reading of a fraction of a percent
     #: visible at all. `Math.max(hair, ...)` is the whole patch: the ring on a live desktop is at
@@ -561,9 +559,9 @@ CONTROLS = {
     "no-hairline-fill": {
         "why": "a graph column rounds to whole pixels with no floor, so a tiny reading draws none",
         "replace": ("/src/views/syscount.mjs",
-                    "      const h = v > 0 ? Math.max(hair, Math.min(barH,"
-                    " Math.round(barH * v))) : hair;",
-                    "      const h = v > 0 ? Math.min(barH, Math.round(barH * v)) : hair;", 1),
+                    "      const h = v > 0 ? Math.max(hair, Math.min(graphH,"
+                    " Math.round(graphH * v))) : hair;",
+                    "      const h = v > 0 ? Math.min(graphH, Math.round(graphH * v)) : hair;", 1),
         "moves": {"aNearlyEmptyBarStillDrawsItsFill"},
     },
     #: And which way up a column grows, which `no-hairline-fill` cannot reach: that control takes
@@ -575,8 +573,8 @@ CONTROLS = {
     "graph-hangs-from-the-top": {
         "why": "a graph column grows down from the top of its track instead of up from the floor",
         "replace": ("/src/views/syscount.mjs",
-                    "        op: DL_FILL_RECT, a0: x0, a1: barTop + (barH - h),",
-                    "        op: DL_FILL_RECT, a0: x0, a1: barTop,", 1),
+                    "        op: DL_FILL_RECT, a0: x0, a1: graphTop + (graphH - h),",
+                    "        op: DL_FILL_RECT, a0: x0, a1: graphTop,", 1),
         "moves": {"aNearlyEmptyBarStillDrawsItsFill"},
     },
     #: The two trace-tab worlds a reader reported. Each is the code as it shipped, one expression
@@ -839,48 +837,66 @@ def run(headed: bool, control: str = "") -> dict:
                 out["clauses"]["theSyscallsTabDrawsNoColumnItCannotFill"] = (
                     all(h in sc_texts for h in sc_kept) and not all_mark)
 
-            #: The census is four meters, every one of them drawn, and all four clear of the
-            #: column heads. The band was three sentences holding eleven figures and is now four
-            #: labelled bars, which is 13 CSS px taller -- so the one defect this change can
-            #: introduce is a fourth meter drawn over the `CALL` row, and `HEAD_H` is derived from
-            #: the meter count to stop it. `head-height-for-three-meters` is that world.
+            #: The census is four meters, every one of them drawn, as four panels down
+            #: the right-hand column, below the parked pane, each panel a label over a graph over
+            #: its numerals. The one defect the move can introduce is a stack drawn over the pane
+            #: or over the footer, so what is asserted is WHERE each panel's two text runs landed:
+            #: inside the right-hand column, on the baselines the view derived, below the seam the
+            #: view publishes. `census-over-the-pane` is the world where the anchor is wrong.
             #:
-            #: Asserted on the LABEL at the x the view right-aligns it to and the NUMERALS at the x
-            #: the view starts them from, on one baseline each -- not on the text alone. A label
-            #: present at the wrong x is a label drawn over its own bar, which reads as a corrupt
-            #: window and which a membership test cannot see.
+            #: Asserted on the LABEL and on the NUMERALS at the x and y the view derived, not on
+            #: the text alone. A run present at the wrong y is a run drawn over the panel above it,
+            #: which reads as a corrupt window and which a membership test cannot see.
             band = page.evaluate(f"({METER_BAND})({json.dumps(LABEL)})", await_promise=True) or {}
             meters = band.get("meters") or []
             by_base = {}
             for r in sc_runs:
                 by_base.setdefault(r["y"], []).append(r)
             placed, unplaced = [], []
+            pane_left = band.get("paneLeft") or 0
+            cen_top = band.get("cenTop") or 0
             for meter in meters:
-                row = by_base.get(meter["baseline"]) or []
-                label_ok = any(r["text"] == meter["label"] for r in row)
-                #: A right-aligned run's recorded `x` is its right edge, which is what the view
-                #: passed; the numerals are left-aligned, so theirs is the left edge. Both are
-                #: compared to the view's own derivation and not to a tolerance.
-                label_at = any(r["text"] == meter["label"] and r["x"] == meter["labelRight"]
-                               for r in row)
-                value_at = any(r["x"] == meter["valueX"] and r["text"] for r in row)
-                (placed if (label_ok and label_at and value_at) else unplaced).append(
-                    {"id": meter["id"], "label": label_ok, "labelAtX": label_at,
-                     "valueAtX": value_at, "baseline": meter["baseline"],
-                     "drew": [r["text"] for r in row]})
-            #: Every meter's baseline, plus the glyph box under it, MUST sit above the column
-            #: heads. `DL_TEXT`'s `y` is the TOP of the box (`src/wm/surface.mjs` sets
-            #: `textBaseline = "top"`), so the extent is `y .. y + size`.
-            lowest = max((m["baseline"] for m in meters), default=0)
-            text_h = max((r["size"] for r in sc_runs if r["y"] == lowest), default=0)
-            clears = bool(meters) and lowest + text_h <= band.get("colheadY", 0)
+                label_row = by_base.get(meter["labelY"]) or []
+                value_row = by_base.get(meter["valueY"]) or []
+                label_at = any(r["text"] == meter["label"] and r["x"] == meter["labelX"]
+                               for r in label_row)
+                value_at = any(r["x"] == meter["labelX"] and r["text"] for r in value_row)
+                #: In the right-hand column and below the seam, which is what says the stack is
+                #: where the view puts it and not where it used to be. Both are the view's own
+                #: numbers, read back out of the page.
+                in_column = meter["labelX"] >= pane_left and meter["labelY"] >= cen_top
+                (placed if (label_at and value_at and in_column) else unplaced).append(
+                    {"id": meter["id"], "labelAtXY": label_at, "valueAtXY": value_at,
+                     "inColumn": in_column, "labelY": meter["labelY"],
+                     "drew": [r["text"] for r in label_row + value_row]})
             out["readings"]["censusMeters"] = {
-                "count": len(meters), "placed": [m["id"] for m in placed], "unplaced": unplaced,
-                "lowestBaseline": lowest, "glyphHeight": text_h,
-                "colheadY": band.get("colheadY"), "clearsColumnHeads": clears,
+                "count": len(meters), "panels": band.get("panels"),
+                "placed": [m["id"] for m in placed], "unplaced": unplaced,
+                "paneLeft": pane_left, "cenTop": cen_top, "innerW": band.get("innerW"),
             }
             out["clauses"]["everyCensusMeterIsDrawnWhereTheViewSaysItIs"] = (
-                len(meters) >= 4 and not unplaced and clears)
+                len(meters) >= 4 and not unplaced)
+
+            #: And the parked pane still has ROOM for its rows. The clause above cannot say this:
+            #: it reads the stack's own `censusTopFor`, so it asks whether the view drew where the
+            #: view SAYS, which is satisfied by any anchor at all -- `census-over-the-pane` moved
+            #: nothing against it, measured. The two sections share one column, so the property
+            #: that matters is about BOTH: a stack anchored wrongly either covers the pane or
+            #: starves it, and the pane's row bound is derived from the seam.
+            #:
+            #: Asserted on the pane's own rows, at the x the pane draws them and between its
+            #: heading and the footer -- neither of which the anchor can move. The desktop always
+            #: has parked processes (this window's own reader is one, parked in `read`), so a pane
+            #: with no row under its heading is a pane that was given no room.
+            pane_rows = [r for r in sc_runs
+                         if r["x"] == pane_left
+                         and band.get("colheadY", 0) < r["y"] < band.get("footTop", 0)]
+            out["readings"]["parkedPaneRows"] = {
+                "count": len(pane_rows), "paneLeft": pane_left,
+                "colheadY": band.get("colheadY"), "footTop": band.get("footTop"),
+                "drew": [[r["y"], r["text"][:20]] for r in pane_rows[:6]],
+            }
+            out["clauses"]["theParkedPaneStillHasRoomForItsRows"] = len(pane_rows) >= 1
 
             #: And the newest reading is drawn, at the right edge of its own track, however small
             #: it is. The band is a graph over time: a meter's current figure is the HEIGHT of the

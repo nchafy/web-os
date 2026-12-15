@@ -43,6 +43,7 @@ import {
   DL_MAX_OPS,
 } from "/src/abi.mjs";
 
+import { SEAM_SEED } from "/src/views/seams.mjs";
 import * as SYSCOUNT from "/src/views/syscount.mjs";
 import * as DEBUGFS from "/src/views/debugfs.mjs";
 import * as WCHAN from "/src/views/wchan.mjs";
@@ -174,6 +175,11 @@ export function tabAt(xCss, wCss) {
   return -1;
 }
 
+/** The height the active view may draw into, given a client box: the box less the strip, floored.
+ *  One definition, read by `run`'s own `viewHOf` and published on `INSPECT_METRICS` so a driver
+ *  reads the same number the renderer did. */
+const viewHFor = (hCss) => Math.max(40, hCss - STRIP_H);
+
 export const INSPECT_METRICS = Object.freeze({
   STRIP_H, STRIP_OPS, TAB_PAD, TAB_GAP, LABEL_MAX, REFRESH_MS, POLL_MS, CEILING_MS,
   TAB_IDS: Object.freeze(TABS.map((t) => t.id)),
@@ -181,6 +187,13 @@ export const INSPECT_METRICS = Object.freeze({
   tabAt,
   /** The strip's top edge for a client box of `hCss`, which is what a press is tested against. */
   stripTopFor: (hCss) => hCss - STRIP_H,
+  /** The height the active view may draw into, which is NOT the client box: the strip takes a band
+   *  off the bottom. Published because a driver outside the process cannot otherwise work out
+   *  which `viewH` a view was rendered at, and every y a view derives from its own height -- a
+   *  bottom-anchored band, a footer line -- is wrong by exactly the strip if it guesses the client
+   *  box instead. `bench/inspect/probe.py` sampled the census stack 52 device px low that way,
+   *  found no text at any baseline it wanted, and reported the stack missing. */
+  viewHFor,
 });
 
 export function run(env) {
@@ -252,7 +265,7 @@ export function run(env) {
   let S = 1;
   const px = (v) => Math.round(v * S);
   /** The height the active view may draw into: the client box less the strip. */
-  const viewHOf = () => Math.max(40, hCss - STRIP_H);
+  const viewHOf = () => viewHFor(hCss);
 
   /* ── per-tab state ─────────────────────────────────────────────────────────────────────────
    * One object per tab, each holding exactly what that view's reader writes back and what its
@@ -261,11 +274,17 @@ export function run(env) {
    */
   const tabs = TABS.map((t) => ({
     spec: t,
-    account: { program: t.id, win: made.win, fd: made.fd, why: "", ...t.seed },
+    account: { program: t.id, win: made.win, fd: made.fd, why: "", ...t.seed, ...SEAM_SEED },
     scroll: 0,
     maxRows: 1,
     read: 0,
     lastErrno: 0,
+    /* The seams a reader has dragged on THIS tab, and the one being held. Per tab for the cursor's
+       reason: switching away and back is the same window, so a reader expects to find the layout
+       they left. `seamOffset` is a displacement from each view's derived default, so a window
+       resized while another tab was in front still moves this one's seams. */
+    seamOffset: {},
+    seamHeld: null,
   }));
 
   /* Each block below names the fields that view's OWN `applyVerb` reads and writes, so the tab
@@ -367,6 +386,11 @@ export function run(env) {
        * took no press at all. One assignment per relayout, beside the row cap, because a default
        * inside the view turns a field the host forgot into a plausible wrong number. */
       tab.tableW = Math.max(wCss, tab.spec.minW);
+      /* The height a seam's own bound is resolved against, published for `tableW`'s reason: a
+         horizontal seam's floor is derived from the client box, and `pressVerb` is handed the tab
+         and not the client. Undefined here would default to the view's design height, which is a
+         seam hit-tested at a y the window does not have. */
+      tab.viewH = viewHOf();
       tab.bandTop = bandTopOf(tab);
     }
   };
@@ -530,6 +554,10 @@ export function run(env) {
      * disagreeing -- which is how the drawn transport button came to answer nothing. */
     const shared = {
       account: tab.account, made, maxRows: tab.maxRows, px, scroll: tab.scroll,
+      /* The seams come off the TAB for `tableW`'s reason, one line up: `pressVerb` is handed the
+         tab, so a render that resolved them from anything else would hit-test one divider and draw
+         another. */
+      seamHeld: tab.seamHeld, seamOffset: tab.seamOffset,
       viewH: viewHOf(), std,
     };
     if (tab === sc) {
@@ -806,7 +834,19 @@ export function run(env) {
            scrub" answered a click and nothing else. `src/bin/xray.mjs` has always tested both. */
         const held = Boolean(ev.c | 0);
         const down = Boolean(ev.mods & WPTR_DOWN);
-        if (!down && !held) continue;
+        if (!down && !held) {
+          /* The release, which is the only record that ends a seam drag. A seam grab is sticky --
+             the grab zone is 8 px and a drag leaves it between two samples -- so without this the
+             first seam a reader touched would follow the pointer for the rest of the session. A
+             buttonless move takes the same branch, and that is harmless: a hover after a release
+             clears a hold that is already clear, and `applySeamVerb` answers `changed: false`
+             there, so an idle pointer costs no repaint. */
+          const idle = active();
+          if (typeof idle.spec.view.releaseVerb !== "function") continue;
+          const up = idle.spec.view.releaseVerb(idle);
+          if (up && applyAndSettle(idle, up)) paint();
+          continue;
+        }
         const at = std.cssPointAt(ev, S);
         if (at.y >= hCss - STRIP_H) {
           if (!down) continue;

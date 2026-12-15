@@ -50,6 +50,7 @@ export const PROGRAM_IMPORTS = Object.freeze([
    * may be named here. Reviewed as untrusted-adjacent, like `src/libos/`: the scan above does not
    * recurse, so a view's own import list is checked by a reader of this list or by nobody. */
   "/src/views/debugfs.mjs",
+  "/src/views/seams.mjs",
   "/src/views/syscount.mjs",
   "/src/views/wchan.mjs",
   "/src/views/xray.mjs",

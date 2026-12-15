@@ -28,6 +28,11 @@ import {
   DL_MAX_OPS, rowsCapFor, textOpCount, MONO_ADVANCE_PER_PX, SYS_NAME,
 } from "/src/abi.mjs";
 
+import {
+  SEAM_FLOOR, SEAM_OPS_EACH, applySeamVerb, seamAt, seamFrame, seamOffsetFor, seamOps,
+  seamPressVerb,
+} from "/src/views/seams.mjs";
+
 export const NAME = "syscount";
 
 export const POLL_MS = 100;
@@ -65,23 +70,29 @@ export const TRACE_PATH = "/dev/trace";
  *  `y .. Y + size` and 13 px of lead over 11 px of text is two pixels of gap. */
 const LEAD = 13;
 const TITLE_Y = 4;
-/** The first meter's baseline, and `meterY` the pitch down the census. The band's own height is
- *  derived from the LAST meter's baseline and so is declared below `METERS`, which needs the
- *  formatters — `src/bin/xray.mjs`' `COLHEAD_Y` incident is the reason it is derived at all: A
- *  band's content positioned from the band above it moves on its own when any height between them
- *  changes, and these four lines used to be three hand-written baselines. */
-const METER_Y0 = TITLE_Y + 15;
-const meterY = (i) => METER_Y0 + i * LEAD;
+/** Where the table's own heading row begins, measured from the title. The census used to occupy
+ *  four lines between the two and no longer does -- it is four panels down the right-hand column
+ *  now -- so the band above the table is the title and the headings and nothing else. */
+const HEAD_Y0 = TITLE_Y + 15;
 export const ROW_H = 18;
 const FOOT_H = 30;
 const PAD = 8;
 const TEXT_PX = 12;
 const TEXT_DY = 3;
 
-/** The right-hand pane: The processes that are inside a call. Fixed rather than proportional, for
- *  `top`'s column reason — the glyphs do not shrink with the box, so a pane that narrowed with the
- *  window would draw its rows over each other rather than showing fewer. */
-const PANE_W = 250;
+/**
+ * The right-hand column, which holds two sections: the processes parked in a call, and the census.
+ *
+ * Fixed rather than proportional, for `top`'s column reason -- the glyphs do not shrink with the
+ * box, so a column that narrowed with the window would draw its rows over each other rather than
+ * showing fewer.
+ *
+ * 300 and not the 250 it was, because the census moved here and its numerals are the widest string
+ * either section carries: `METER_VALUE_MAX` is 30 characters, which at this size is 199 CSS px, and
+ * a panel has to hold that plus its own padding with room for the warning to be worth clipping
+ * into. `selfTest` asserts the fit rather than trusting the arithmetic here.
+ */
+const PANE_W = 300;
 const PANE_GAP = 10;
 
 /** The table's designed width, and the floor it is laid out at. A narrower client area clips the
@@ -308,38 +319,49 @@ const METERS = Object.freeze([
   }),
 ]);
 
-/** Where the table rows start, and therefore the height of the whole census-and-header band.
- *  Derived from the LAST meter's baseline, so adding a fifth meter moves the column heads with it
- *  rather than drawing the new meter over them. `LEAD + 20` reproduces the spacing this band has
- *  always had between its last census line and the column heads: the shipped constants were a last
- *  baseline at 45 and a `COLHEAD_Y` of 62, which is 17 px, and the heads sit 16 px above
- *  `HEAD_H`. */
-export const HEAD_H = meterY(METERS.length - 1) + LEAD + 20;
+/** Where the table rows start, and therefore the height of the band above it. The census was four
+ *  lines of this band and is now four panels down the right-hand column, so what is left is the
+ *  title and the column heads. The heads sit 16 px above `HEAD_H` and the rule 3 px above, which is
+ *  the spacing this band has always had. */
+export const HEAD_H = HEAD_Y0 + 20;
 const COLHEAD_Y = HEAD_H - 16;
 const RULE_Y = HEAD_H - 3;
-export const DEFAULT_H = HEAD_H + ROWS_WANTED * ROW_H + FOOT_H;
 
-/* ── a meter's own geometry, in CSS px ──────────────────────────────────────────────────────────
- * The label is right-aligned so the four bars share one left edge: four bars that start at four
- * different x are four bars a reader cannot compare at a glance, which is the whole reason the
- * numerals were replaced. `METER_LABEL_W` is DERIVED from the longest label and is not a chosen
- * number -- `src/views/debugfs.mjs`' `TAB_W` carries the incident, which is the same one: a width
- * hand-set to the longest string of the day is a width that is wrong the moment a string grows,
- * and here the symptom would be a label drawn over its own bar.
+/* ── a census panel's own geometry, in CSS px ───────────────────────────────────────────────────
+ * A meter was a LINE -- a label, a nine-pixel graph and its numerals, all on one baseline -- and is
+ * now a BOX in the right-hand column: the label above, the graph filling the box's width, the
+ * numerals under it, and the warning under those when there is one.
  *
- * `MONO_ADVANCE_PER_PX` is an upper bound on a mono glyph, so a width derived through it is wide
- * enough and never tight. The size is `TEXT_PX - 1`, which is what every census run is drawn at.
+ * The change is about the graph and not about the furniture. Sixty columns in a nine-pixel band is
+ * a reading a reader has to squint at: the height carries the figure, so nine pixels is five
+ * distinguishable levels and a sparkline is the most it could ever have been. A panel 44 px tall
+ * over 280 px of width is a graph, and the room for it was already on the window -- the right-hand
+ * column below the parked pane was empty for the whole height of the table.
+ *
+ * Every figure here is a part and `CEN_PANEL_H` is the sum, so a panel cannot be edited into
+ * overlapping its neighbour: the stack's pitch IS the sum and not a second constant.
  */
+const CEN_PAD = 8;
+const CEN_LABEL_H = 15;
+const CEN_GRAPH_H = 44;
+const CEN_VALUE_H = 15;
+const CEN_WARN_H = 14;
+const CEN_PANEL_H = CEN_PAD + CEN_LABEL_H + CEN_GRAPH_H + CEN_VALUE_H + CEN_WARN_H + CEN_PAD;
+/** The whole stack, which is what the right-hand column gives up to the census. */
+const CEN_STACK_H = METERS.length * CEN_PANEL_H;
+export const DEFAULT_H = Math.max(HEAD_H + ROWS_WANTED * ROW_H, CEN_STACK_H + 80) + FOOT_H;
+/** A panel's own top edge within the stack, and the four boxes a panel is made of, measured from
+ *  it. One function per band, so a changed height moves everything below it and nothing else. */
+const cenPanelTop = (i) => i * CEN_PANEL_H;
+const cenLabelY = (top) => top + CEN_PAD;
+const cenGraphTop = (top) => top + CEN_PAD + CEN_LABEL_H;
+const cenValueY = (top) => cenGraphTop(top) + CEN_GRAPH_H + 3;
+const cenWarnY = (top) => cenValueY(top) + CEN_VALUE_H;
 const METER_TEXT_PX = TEXT_PX - 1;
+/** The longest meter label, which prices the one text run a panel's heading costs. Derived and not
+ *  a chosen number: a width hand-set to the longest string of the day is wrong the moment a string
+ *  grows (`src/views/debugfs.mjs`' `TAB_W` incident). */
 const METER_LABEL_MAX = Math.max(...METERS.map((m) => m.label.length));
-const METER_LABEL_W = Math.ceil(METER_LABEL_MAX * MONO_ADVANCE_PER_PX * METER_TEXT_PX);
-const METER_GAP = 8;
-/** The bar's own box within a meter's line. `DL_TEXT`'s `y` is the TOP of the glyph box
- *  (`src/wm/surface.mjs` sets `textBaseline = "top"`), so a bar centred on the text is inset from
- *  that top rather than hung off a baseline -- `(METER_TEXT_PX - METER_BAR_H) / 2` rounded down. */
-const METER_BAR_H = 9;
-const METER_BAR_DY = Math.floor((METER_TEXT_PX - METER_BAR_H) / 2);
-const METER_BAR_X = PAD + METER_LABEL_W + METER_GAP;
 /**
  * How many samples a meter's graph holds, and so how far back in time it reaches: at the one-second
  * refresh this window runs at, a minute.
@@ -396,40 +418,80 @@ const METER_VALUE_MAX = 30;
  * each other on one baseline, in the one band this program keeps its losses in.
  */
 /**
- * How long a bar is, at a given table right edge: whatever is left once the label, the numerals and
- * a warning worth reading have their room, clamped at both ends.
+ * The width a panel's graph, numerals and warning each have, given the column they are drawn in.
  *
- * **Derived, and the fixed version is the defect this replaces.** It was 72 CSS px,
- * which is the width a bar needs and not the width a window has: at 918 CSS px of client area the
- * band drew four 72 px bars and their numerals inside the leftmost 350, with nearly 300 px of the
- * table's own width carrying one occasional warning. A reader with a wide window got a narrow
- * instrument, which is the opposite of what more room should buy -- and a bar is the one thing here
- * that reads BETTER the longer it is, since its whole content is a length.
+ * One derivation for all three, because they are all the panel's width less its own padding: a
+ * graph that read one number and a warning that read another is the drift `src/views/debugfs.mjs`'
+ * `TAB_W` incident is about, and here the symptom is a string drawn past the edge of its own box.
+ * Nothing clips a view's text (constraint 355).
  *
- * `METER_BAR_MIN` is the old figure, kept as the floor: a window at `TABLE_W` must still draw a bar
- * a reader can compare, and 72 is the width that was measured legible. `METER_BAR_MAX` stops a very
- * wide window turning the band into four rules across the screen -- past about 240 px its length
- * stops carrying a ratio and starts carrying a position, and the eye has further to travel back to
- * the numerals than the comparison is worth.
- *
- * `METER_WARN_MIN` is the room a warning keeps whatever the bar does, in characters: `fmtCount` and
- * the shortest loss phrase, `NNNNN overwritten`, which is 17. A bar that grew into this would buy
- * its own length by clipping a loss, and a loss clipped to nothing is D7's defect.
+ * The bar version of this was a derivation over the TABLE's right edge, with a floor, a ceiling and
+ * a reserved warning width, because the graph, the numerals and the warning shared one baseline and
+ * had to be fitted against each other. In a box they are stacked, so the only question left is how
+ * wide the box is.
  */
-const METER_BAR_MIN = 72;
-const METER_BAR_MAX = 240;
-const METER_WARN_MIN = 17;
-const meterBarW = (right) => {
-  const room = right - METER_BAR_X - 2 * METER_GAP
-    - (METER_VALUE_MAX + METER_WARN_MIN) * METER_TEXT_PX * MONO_ADVANCE_PER_PX;
-  return Math.round(Math.max(METER_BAR_MIN, Math.min(METER_BAR_MAX, room)));
-};
-/** Where a meter's numerals start, which is after its bar and so moves with it. The bar and the
- *  numerals MUST read one derivation: two call sites that each worked out where the bar ends is the
- *  drift `src/views/debugfs.mjs`' `TAB_W` incident is about, one axis over. */
-const meterValueX = (right) => METER_BAR_X + meterBarW(right) + METER_GAP;
-const meterWarnW = (right) => right - meterValueX(right)
-  - (METER_VALUE_MAX + 2) * METER_TEXT_PX * MONO_ADVANCE_PER_PX;
+const cenInnerW = (colW) => Math.max(1, colW - 2 * CEN_PAD);
+/** The shortest loss phrase a meter can draw, in characters: `fmtCount` and `NNNNN overwritten`.
+ *  A panel that fits fewer characters than this clips every warning to a stump, and a loss clipped
+ *  to nothing is D7's defect. `selfTest` asserts the column clears it. */
+const METER_WARN_MIN_CHARS = 17;
+
+/* ── the two seams ─────────────────────────────────────────────────────────────────────────────
+ * This view is three sections -- the table, the parked pane, and the census stack -- so it has two
+ * dividers, and a reader may drag either. `src/views/seams.mjs` carries what a seam IS; these rows
+ * carry only where each one rests and how far it may go.
+ *
+ * `of` is the derivation each divider already had, moved here so there is one of it. The seam sits
+ * in the MIDDLE of the gap between the two sections, not on either section's edge: `PANE_GAP` is
+ * paper belonging to neither, and a line on one section's edge reads as that section's border.
+ *
+ * The two are resolved in order, in `seamFrameOf`, and the order is load-bearing: the census seam
+ * divides the right column, so its reach across the window depends on where the pane seam ended up.
+ * Resolving both against the same box would make the census grabbable from inside the table.
+ */
+const SEAM_PANE = Object.freeze({
+  id: "pane",
+  axis: "x",
+  of: (box) => box.w - PAD - PANE_W - PANE_GAP / 2,
+  /* The table's own floor is the pad plus a section, and the pane's is the widest value a meter
+   * draws -- so dragging the seam right stops where the census numerals would start to clip rather
+   * than at an arbitrary width. Nothing clips a view's text (constraint 355), so past that point a
+   * reading runs off the window's edge with no mark saying it did. */
+  lo: PAD + SEAM_FLOOR,
+  hi: (box) => box.w - PAD - PANE_GAP / 2
+    - Math.ceil(METER_VALUE_MAX * METER_TEXT_PX * MONO_ADVANCE_PER_PX) - 2 * CEN_PAD,
+});
+const SEAM_CENSUS = Object.freeze({
+  id: "census",
+  axis: "y",
+  of: (box) => box.h - FOOT_H - CEN_STACK_H - PANE_GAP / 2,
+  /* One pane row below the heads at the top, and one whole census panel above the footer at the
+   * bottom. The floor is what `censusPanelsFor` gives way to: a window too short for four panels
+   * draws fewer, and the seam stops rather than the stack sliding under the footer. */
+  lo: HEAD_H + ROW_H,
+  hi: (box) => box.h - FOOT_H - CEN_PANEL_H,
+});
+const SEAMS = Object.freeze([SEAM_PANE, SEAM_CENSUS]);
+
+/** The two seams resolved against one box, pane first. See `SEAMS` for why the order matters. */
+function seamFrameOf(box, off) {
+  const pane = seamFrame([SEAM_PANE], box, off);
+  const left = pane[0].pos + PANE_GAP / 2;
+  const census = seamFrame(
+    [{ ...SEAM_CENSUS, span: () => [left, box.w] }], box, off,
+  );
+  return [pane[0], census[0]];
+}
+
+/** Where the right column begins, and where its two sections meet. Both read the frame, so the
+ *  hairline a reader grabs and the sections it divides cannot disagree. */
+const paneLeftOf = (box, off) => seamFrameOf(box, off)[0].pos + PANE_GAP / 2;
+const censusTopOf = (box, off) => seamFrameOf(box, off)[1].pos + PANE_GAP / 2;
+
+/** What a pane dragged to `paneLeft` leaves the pane, in CSS px. The pane's width was a constant
+ *  and is now a reading, so every call site that spelled `PANE_W` asks this instead. */
+const paneWidthOf = (box, off) => box.w - PAD - paneLeftOf(box, off);
+
 /**
  * The longest warning a meter can produce, in characters, and what the band's op budget is priced
  * against. The worst is `sampled`'s four reader-side losses at once, at 74; the others are shorter.
@@ -481,7 +543,11 @@ const METER_WARN_BYTES = 77;
  *  reads. The graph's columns are the bound and not the count a sample draws -- a column with no
  *  reading behind it is skipped -- because an op budget has to hold at the full history. */
 const METER_OPS = METERS.length * (1 + SPARK_COLS + textOpCount(METER_LABEL_MAX)
-  + textOpCount(METER_VALUE_BYTES) + textOpCount(METER_WARN_BYTES));
+  + textOpCount(METER_VALUE_BYTES) + textOpCount(METER_WARN_BYTES))
+  /* Plus the one run that names the panels a short window dropped. Priced at the worst case -- the
+     whole label list -- and charged unconditionally, because an op budget is a bound and not a
+     measurement of the window a reader happens to have. */
+  + textOpCount(16 + METERS.reduce((n, m) => n + m.label.length + 2, 0));
 
 /* ── the table's columns, as data ───────────────────────────────────────────────────────────────
  * A column is a header, an anchor, an alignment, a character budget and a function of a row —
@@ -584,13 +650,38 @@ const colX = (col, right) => (col.fromRight === undefined ? col.x : right - col.
 const BAR_GAP = 14;
 
 /**
+ * The heading over the magnitude bar, and what the bar is a share OF. It had none, which is how the
+ * caveat that used to sit on that row came to read as one.
+ *
+ * The connective is lower case where every other head on this row is capitals, and the departure is
+ * deliberate on both counts a reader might object to. A head of two or more capitalised words is a
+ * shouted run (`scripts/check_style.py` S3) and this file carries none; and a phrase reads as a
+ * phrase, where a head of three capitalised words reads as three headings over one column.
+ */
+const BAR_HEAD = "% of CALLS";
+/**
+ * The widest the magnitude bar is drawn, in CSS px.
+ *
+ * It took every pixel the dropped columns had left, which at a maximized window is most of a
+ * thousand -- and a bar whose whole content is a ratio stops carrying one somewhere around a
+ * couple of hundred, past which its length is a POSITION and the eye has further to travel back to
+ * the figure it belongs to than the comparison is worth. `METER_BAR_MAX`'s rule, on the row rather
+ * than on the band, and the same figure for the same reason.
+ *
+ * The room this gives back is where the census graphs go, which is why it is a ceiling and not a
+ * shorter derivation: the two readings have to be laid out from one number or the band and the
+ * table disagree about where the right-hand column begins.
+ */
+const BAR_MAX_W = 240;
+/**
  * Where the magnitude bar goes, in CSS px from the table's left edge, when `columnsFor` has dropped
  * the four timed columns.
  *
  * Derived from the columns' own anchors and never written as a pair of numbers: it is the room the
- * dropped columns held, less one gap after the last column that is still drawn. A moved column
- * moves the bar, and `selfTest` asserts the two do not overlap — a bar drawn over a figure is two
- * marks a reader can read neither of, which is the overlap clause's own subject.
+ * dropped columns held, less one gap after the last column that is still drawn, capped at
+ * `BAR_MAX_W`. A moved column moves the bar, and `selfTest` asserts the two do not overlap — a bar
+ * drawn over a figure is two marks a reader can read neither of, which is the overlap clause's own
+ * subject.
  *
  * The last visible column is right-anchored, so `colX` is where its cells end and the bar may start
  * a gap after that. There is no bar in the full-column mode: the room is the columns'.
@@ -598,7 +689,8 @@ const BAR_GAP = 14;
 const barBoxFor = (right) => {
   const endsAt = COLUMNS.filter((c) => !c.timedOnly)
     .reduce((m, c) => Math.max(m, colX(c, right)), 0);
-  return { x: endsAt + BAR_GAP, w: Math.max(0, right - endsAt - BAR_GAP) };
+  const x = endsAt + BAR_GAP;
+  return { x, w: Math.max(0, Math.min(BAR_MAX_W, right - x)) };
 };
 
 /** Every column head, so a lookup of one is a membership test and not a scan written twice. */
@@ -700,7 +792,12 @@ const PANE_OPS_PER_ROW = textOpCount(PANE_LEFT_MAX) + textOpCount(PANE_RIGHT_MAX
  *  It was three hand-written lines inside the 60 and is now four meters with five runs each; a
  *  hand-set total would have absorbed the change silently, and the thing it is charged to is
  *  `ROWS_CAP`. */
-const FIXED_CHROME_OPS = 35 + METER_OPS;
+/* The seams are counted with the rest of the chrome and not left to the slack: `DL_MAX_OPS` is
+ * spent by construction here and a batch ONE op over it draws nothing at all (constraint 293), so
+ * an uncounted hairline is a window that goes blank at the widest row count rather than losing a
+ * line. `SEAM_OPS_EACH` is `src/views/seams.mjs`' own figure, derived from what it draws. */
+const SEAM_OPS = SEAMS.length * SEAM_OPS_EACH;
+const FIXED_CHROME_OPS = 35 + METER_OPS + SEAM_OPS;
 const CHROME_OPS = FIXED_CHROME_OPS + PANE_ROWS_CAP * PANE_OPS_PER_ROW;
 /** This view's row cap, leaving `reserve` ops for whatever draws after the table. The unified
  *  window passes its tab strip's cost; a standalone command passes nothing. */
@@ -870,14 +967,23 @@ export function selfTest() {
         + `budget of ${METER_WARN_BYTES}; a batch over DL_MAX_OPS draws NOTHING (293)`);
     }
   }
-  /* A meter's drawn x MUST NOT overlap the one after it on the same line, at the design width.
-   * The label is right-aligned at `PAD + METER_LABEL_W` so it grows LEFTWARDS into the pad, and
-   * the numerals start after the track -- so the clause that can actually fire is the warning's,
-   * whose room shrinks as the numerals' budget grows. A non-positive budget there would clip every
-   * warning to nothing, which is a loss this band exists to show going silently missing. */
-  if (!(meterWarnW(PAD + TABLE_W) > 0)) {
-    fail(`a meter's warning has ${meterWarnW(PAD + TABLE_W).toFixed(1)} CSS px of room at the `
-      + `design width, so every loss would be clipped away`);
+  /* The panel MUST hold its own widest numerals at the column's design width. They are the widest
+   * string either section of the right-hand column carries, and nothing clips a view's text
+   * (constraint 355) -- so a column narrower than its numerals draws them out of their own box and
+   * over the window's edge, where there is no clause about the words that could see it.
+   *
+   * The warning is deliberately NOT asserted to fit: it runs to 74 characters and is clipped into
+   * whatever is left, which is the arrangement it has always had. What is asserted is that there IS
+   * room, because a loss clipped to nothing is D7's defect. */
+  const innerAtDesign = cenInnerW(PANE_W);
+  const numeralsNeed = METER_VALUE_MAX * METER_TEXT_PX * MONO_ADVANCE_PER_PX;
+  if (!(innerAtDesign >= numeralsNeed)) {
+    fail(`a census panel is ${innerAtDesign.toFixed(1)} CSS px wide inside its padding and its `
+      + `widest numerals need ${numeralsNeed.toFixed(1)}; nothing clips a view's text (355)`);
+  }
+  if (!(monoFit(innerAtDesign, METER_TEXT_PX) > METER_WARN_MIN_CHARS)) {
+    fail(`a census panel fits ${monoFit(innerAtDesign, METER_TEXT_PX)} characters of warning at `
+      + `the design width, which is under the shortest loss phrase`);
   }
   if (PANE_OPS_PER_ROW !== paneWorst) {
     fail(`a pane row is budgeted ${PANE_OPS_PER_ROW} ops and the encoder emits ${paneWorst} for `
@@ -927,12 +1033,29 @@ export function verbOf(ev) {
   return row ? row.verb : "";
 }
 
-/** Which verb a press at `yCss` asks for, or "". The row bounds are the viewport band, so a press
- *  on the census, the column heads or below the last drawn row finds nothing. */
-export function pressVerb(st, xCss, yCss) {
+/**
+ * Which verb a press at `(xCss, yCss)` asks for, or "". The row bounds are the viewport band, so a
+ * press on the census, the column heads or below the last drawn row finds nothing.
+ *
+ * The seams are tested FIRST, and the order is the whole of their reachability. A seam between the
+ * table and the pane sits over the table's last column, so a row test that ran first would answer
+ * `cursorTo:` for every press on the divider and the seam would never be grabbed. The reverse
+ * costs the table 8 px of its rightmost column, which is paper: `barBoxFor` ends at `PANE_GAP`
+ * from the seam by construction.
+ */
+export function pressVerb(st, xCss, yCss, down) {
+  const frame = seamFrameOf({ w: st.tableW || GRID_W, h: st.viewH || DEFAULT_H }, st.seamOffset);
+  const seam = seamPressVerb(st, frame, xCss, yCss, down);
+  if (seam) return seam;
   if (yCss < HEAD_H || yCss >= HEAD_H + st.maxRows * ROW_H) return "";
   const i = SYSCOUNT_METRICS.rowAt(yCss, st.scroll);
   return i >= 0 && i < (st.table || []).length ? `cursorTo:${i}` : "";
+}
+
+/** The verb a RELEASE asks for, which is the only thing that ends a seam drag. The host forwards a
+ *  buttonless pointer record for this; see `seamPressVerb` for why the drag is sticky. */
+export function releaseVerb(st) {
+  return st.seamHeld ? "seamDrop" : "";
 }
 
 /**
@@ -950,6 +1073,10 @@ export function pressVerb(st, xCss, yCss) {
  */
 export function applyVerb(st, verb) {
   const none = { changed: false, reread: false, rebuild: false, zero: false };
+  /* The seam verbs are `src/views/seams.mjs`' and are answered there, so the four views do not
+     carry four copies of what a drag is. It returns `null` for anything that is not one. */
+  const seam = applySeamVerb(st, verb);
+  if (seam) return seam;
   const clamp = (v) => Math.min(Math.max(0, v), maxScrollFor((st.table || []).length, st.maxRows));
   const setScroll = (v) => {
     st.scroll = v;
@@ -1358,9 +1485,23 @@ export const SYSCOUNT_METRICS = Object.freeze({
   /* The census band, as the numbers a driver outside the process needs to find a meter: which
      meters there are, where each one's baseline is, and the three x a line is built from. A probe
      that spelled any of these would be asserting its own layout against the one the view drew. */
-  METERS, meterY, METER_TEXT_PX, METER_LABEL_W, METER_BAR_X, METER_BAR_DY, METER_BAR_H,
-  SPARK_COLS,
-  METER_BAR_MIN, METER_BAR_MAX, METER_VALUE_MAX, meterBarW, meterValueX, meterWarnW,
+  METERS, METER_TEXT_PX, SPARK_COLS,
+  CEN_PAD, CEN_LABEL_H, CEN_GRAPH_H, CEN_VALUE_H, CEN_WARN_H, CEN_PANEL_H, CEN_STACK_H,
+  cenPanelTop, cenLabelY, cenGraphTop, cenValueY, cenWarnY, cenInnerW,
+  /** Where the census stack's first panel begins, given the client box's height AND the seams a
+   *  reader has dragged. Below it is the stack and above it the parked pane, so this is the one
+   *  seam between the right column's two sections and the one number a driver outside the process
+   *  has to read to aim at either. Derived from the seam frame and not beside it: two derivations
+   *  of one divider is how the hairline and the sections it separates come apart. */
+  censusTopFor: (hCss, off) => censusTopOf({ w: GRID_W, h: hCss }, off),
+  /** How many panels fit between that seam and the footer. A short window draws FEWER panels and
+   *  never a panel over the footer: nothing clips a view's text (constraint 355), so a panel past
+   *  the bottom edge is numerals drawn over the sampling line and a graph drawn off the window.
+   *  `censusTopFor` floors at one row below the heads, so on a window too short for the stack the
+   *  seam stops moving and this is what gives way instead. */
+  censusPanelsFor: (hCss, off) => Math.max(0, Math.min(METERS.length,
+    Math.floor((hCss - FOOT_H - censusTopOf({ w: GRID_W, h: hCss }, off)) / CEN_PANEL_H))),
+  METER_VALUE_MAX,
   ROWS_WANTED, ROWS_CAP, DEFAULT_H, TEXT_PX, OPS_PER_ROW, CHROME_OPS, PANE_OPS_PER_ROW,
   UNKNOWN_CELL, SAMPLE_MS, TRACE_PATH, MONO_ADVANCE_PER_PX,
   COLUMNS, colX, SORTS,
@@ -1372,10 +1513,15 @@ export const SYSCOUNT_METRICS = Object.freeze({
   firstRowAt: (scroll = 0) => Math.max(0, Math.floor(scroll / ROW_H)),
   maxRows: maxRowsFor,
   maxScroll: (n, hCss) => maxScrollFor(n, maxRowsFor(hCss)),
-  /** Where the right pane starts, given the live grid width. */
-  paneLeftFor: (wCss) => Math.max(GRID_W, wCss) - PAD - PANE_W,
+  /** Where the right pane starts, given the live grid width and the seams a reader has dragged. */
+  paneLeftFor: (wCss, off) => paneLeftOf({ w: Math.max(GRID_W, wCss), h: DEFAULT_H }, off),
   /** The table's right anchor, which is what every `fromRight` column resolves against. */
-  tableRightFor: (wCss) => Math.max(GRID_W, wCss) - PAD - PANE_W - PANE_GAP,
+  tableRightFor: (wCss, off) =>
+    paneLeftOf({ w: Math.max(GRID_W, wCss), h: DEFAULT_H }, off) - PANE_GAP,
+  /** The two seams, their positions and their bounds, resolved against one box. The hit test, the
+   *  drawing and every geometry above read this one answer. */
+  seamFrameFor: (wCss, hCss, off) => seamFrameOf({ w: Math.max(GRID_W, wCss), h: hCss }, off),
+  SEAMS, SEAM_FLOOR,
   /** Which column a text run at `xCss` belongs to, by its resolved anchor, or `null`. The declared
    *  Inverse of `colX`: A right-aligned cell's x is its anchor, so the match is exact and not a
    *  nearest-neighbour search — a tolerance here would let a 1 px rounding pick the column next
@@ -1554,14 +1700,24 @@ export function render(state) {
   const {
     account, counter, cursor, excludeSelf, fmt,
     gridW, made, maxRows, mib, noCensus,
-    procRows, px, scroll, selfPid, sortAt,
+    procRows, px, scroll, seamHeld, seamOffset, selfPid, sortAt,
     table, viewH,
   } = state;
   const first_ = SYSCOUNT_METRICS.firstRowAt(scroll);
   const shown = table.slice(first_, first_ + maxRows + 1);
   const bandH = Math.min(table.length * ROW_H - scroll, maxRows * ROW_H);
-  const paneLeft = SYSCOUNT_METRICS.paneLeftFor(gridW);
-  const right = SYSCOUNT_METRICS.tableRightFor(gridW);
+  /* One resolution of both dividers, read by the geometry below AND by the hairlines drawn at the
+     end, so a reader grabs the line that is actually between the sections. */
+  const box = { w: gridW, h: viewH };
+  const frame = seamFrameOf(box, seamOffset);
+  const paneLeft = frame[0].pos + PANE_GAP / 2;
+  const paneW = gridW - PAD - paneLeft;
+  const right = paneLeft - PANE_GAP;
+  /* Where the census stack begins, which is also where the parked pane has to stop. Anchored to
+     the BOTTOM of the right-hand column and not to the pane's last row: the pane's length is the
+     number of parked processes, which changes every sample, and a stack that followed it would
+     slide four panels up and down the window while a reader was looking at one. */
+  const cenTop = frame[1].pos + PANE_GAP / 2;
   const hair = Math.max(1, px(1));
   const ops = [{ op: DL_CLEAR, a0: PAPER }];
 
@@ -1588,87 +1744,6 @@ export function render(state) {
     },
   ));
 
-  /* ── the census, as four graphs over time ───────────────────────────────────────────────────
-   * One loop over `METERS`, so a meter is a row of a table and not a block of drawing code. Each
-   * emits a track, a column per sample in `account.series`, a right-aligned label, its numerals,
-   * and its own warning when it has one, every warning right-aligned at the table's own right edge
-   * -- the one x a reader's eye can follow down a column of exceptions.
-   *
-   * The graph replaced a single bar reading the CURRENT fraction, and the reason is that three of
-   * the four fractions sit near an end of their range for most of a session: the ring saturates on
-   * its first lap, coverage and answered sit near 1, and four bars that are all full carry one
-   * reading between them. What a reader wants to know is whether a figure MOVED, which a length
-   * cannot say and a series can. The newest reading is still drawn as numerals beside the graph, so
-   * nothing was traded away for it.
-   *
-   * `freeY` records the baselines that took no warning, and it is what the caveat below is placed
-   * from. The renderer does not clip (constraint 355), so a second right-aligned run on a baseline
-   * that already holds a warning is two strings over each other, and the one it would hide is a
-   * loss -- the reading this band exists to make unmissable. */
-  const freeY = [];
-  /* One derivation of the bar's length and one of where the numerals start, read by the track, the
-     fill and the run: the band is laid out from the table's live right edge, so a second reader
-     working it out again is the drift `meterValueX`'s docstring names. */
-  const barW = meterBarW(right);
-  const valueX = meterValueX(right);
-  for (let i = 0; i < METERS.length; i += 1) {
-    const m = METERS[i];
-    const y = meterY(i);
-    const read = m.of(account, { mib, noCensus });
-    const frac = m.frac(account);
-    const ink = m.ink ? m.ink() : HEAD_INK;
-    ops.push(...encodeTextRun(m.label, {
-      x: px(PAD + METER_LABEL_W), y: px(y), size: px(METER_TEXT_PX), rgba: INK_DIM,
-      flags: DLT_MONO | DLT_RIGHT,
-    }));
-    ops.push({
-      op: DL_FILL_RECT, a0: px(METER_BAR_X), a1: px(y + METER_BAR_DY),
-      a2: px(barW), a3: px(METER_BAR_H), a4: RULE,
-    });
-    /* The history, oldest at the left and `now` at the right edge of the track, one column per
-       sample. The columns TILE: each one's x is the rounded boundary and its width is the next
-       boundary minus this one, so 60 columns cover the track exactly at any bar length and no
-       gap between them is a reading. A width floored at one device pixel, because a column the
-       reader cannot see is a sample that did not happen as far as they can tell.
-       Three heights and three meanings, and the distinctions are the whole of it. A null draws
-       NOTHING: that column was never measured, and a bar of zero there would claim it was. A
-       measured zero draws a hairline along the bottom -- idle is a reading. Anything above zero
-       draws at least a hairline and never more than the track, because a ring holding 5,257 of
-       524,288 is 1.0% of the band and rounds to nothing: a column that vanished there would say
-       the ring was EMPTY, which is the reading `src/views/xray.mjs`' census is built to refuse.
-       The series is read from its TAIL. A window open for ten seconds draws ten columns against
-       the right edge and leaves the rest of the track empty, rather than stretching ten readings
-       across a minute's worth of axis -- which would be a graph of a history that does not
-       exist. */
-    const series = (account.series && account.series[m.id]) || EMPTY_SERIES;
-    const barTop = px(y + METER_BAR_DY);
-    const barH = px(METER_BAR_H);
-    for (let k = 0; k < SPARK_COLS; k += 1) {
-      const v = series[series.length - SPARK_COLS + k];
-      if (v == null) continue;
-      const x0 = px(METER_BAR_X + Math.round((k * barW) / SPARK_COLS));
-      const x1 = px(METER_BAR_X + Math.round(((k + 1) * barW) / SPARK_COLS));
-      const h = v > 0 ? Math.max(hair, Math.min(barH, Math.round(barH * v))) : hair;
-      ops.push({
-        op: DL_FILL_RECT, a0: x0, a1: barTop + (barH - h),
-        a2: Math.max(hair, x1 - x0), a3: h, a4: ink,
-      });
-    }
-    ops.push(...encodeTextRun(frac == null ? UNKNOWN_CELL : read.text, {
-      x: px(valueX), y: px(y), size: px(METER_TEXT_PX), rgba: INK_DIM, flags: DLT_MONO,
-    }));
-    if (read.warn) {
-      ops.push(...encodeTextRun(
-        clipTo(read.warn, monoFit(meterWarnW(right), METER_TEXT_PX)), {
-          x: px(right), y: px(y), size: px(METER_TEXT_PX), rgba: LOSS_INK,
-          flags: DLT_MONO | DLT_RIGHT,
-        },
-      ));
-    } else {
-      freeY.push(y);
-    }
-  }
-
   /* ── why the three latency columns are empty ────────────────────────────────────────────────
    * Not on the loss line above, and the separation is the point: those three are records the
    * reader did not get, and this is a field the kernel does not fill. A reader who cannot tell
@@ -1682,45 +1757,29 @@ export function render(state) {
    *
    * It is NOT a meter, and the reason is the whole of this block: a meter is a part of a whole and
    * this is a field that is absent. `unstamped of calls` would draw a bar that fills as the kernel
-   * fails to stamp, which reads as a thing going right. */
-  if (account.unstamped > 0) {
-    /* The figure, and not the paragraph behind it. The sentence this once carried needed 1473 CSS
-     * px to clear the census run it shares a baseline with, so it was drawn over that run at every
-     * width this program opens at -- the standalone's own 856 included. The reason the column is
-     * empty is four paragraphs in `/usr/doc/syscount.txt`, which is where a reader can read it;
-     * what belongs here is the count, and the separation that count is for is carried by the ink
-     * and the baseline rather than by the words.
-     *
-     * Where it goes is the column heads' row whenever the columns it explains were dropped, and
-     * the move is a fix and not a preference. Shortening the sentence stopped it overlapping the
-     * census run beside it, but the budget left over at a real window is 8 characters: measured in
-     * the Inspector at 888 CSS px, the whole caveat rendered as `526 c...`, a stump that explains
-     * nothing and that no clause about the words could see. The dropped columns' own room is
-     * 272 px with nothing in it, and it is the one place a reader is already looking when they
-     * wonder where those columns went -- so the explanation sits where the absence is.
-     *
-     * A census baseline is kept for the other case. A kernel that stamps some exits and not others
-     * draws all eight columns, which leaves no room on the heads' row, and the caveat belongs with
-     * the census it qualifies -- on a baseline whose warning slot is EMPTY. `freeY` is that test
-     * and it has to be made rather than assumed: the slot the old code used unconditionally is now
-     * the `answered` meter's, which carries the error count whenever there is one, and the caveat
-     * would have been drawn over it. With every slot taken the caveat is dropped, because a loss a
-     * reader can act on outranks a caveat `/usr/doc/syscount.txt` explains in full. */
-    const room = bar
-      ? { x: right, y: COLHEAD_Y, budget: bar.w }
-      : freeY.length
-        ? { x: right, y: freeY[freeY.length - 1], budget: meterWarnW(right) } : null;
-    if (room) {
-      ops.push(...encodeTextRun(
-        clipTo(`${account.unstamped} call(s) carry no duration`,
-          monoFit(room.budget, METER_TEXT_PX)), {
-          x: px(room.x), y: px(room.y), size: px(METER_TEXT_PX), rgba: INK_DIM,
-          flags: DLT_MONO | DLT_RIGHT,
-        },
-      ));
-    }
+   * fails to stamp, which reads as a thing going right.
+   *
+   * It is drawn on the FOOTER, beside the sampling cadence, and the two moves it made before that
+   * are both recorded here because each was a real defect. It began as a sentence on the census
+   * band, where it needed 1473 CSS px to clear the run it shares a baseline with and so was drawn
+   * over that run at every width this program opens at. It was then moved to the column heads'
+   * row, in the room the dropped columns had left -- which put a footnote where a reader reads
+   * HEADINGS, so `1215 call(s) carry no duration` read as the name of the column beside it. A
+   * caveat is not a heading and a heading row is not a place to put one.
+   *
+   * The footer is where the other fact about the sampling already is, and it is the one band on
+   * this window whose contents are all qualifications. The wording is four words rather than five:
+   * `not timed` is what the empty columns say, and `carry no duration` was a sentence fragment
+   * doing the work of a label. */
+  /* The bar's own heading, left-aligned at the bar's left edge, which is where its own cells
+     start. Without it the widest thing on this row had no name, and the first text that landed
+     there -- a caveat -- was read as the name. */
+  if (bar && bar.w > 0) {
+    ops.push(...encodeTextRun(BAR_HEAD, {
+      x: px(bar.x), y: px(COLHEAD_Y), size: px(TEXT_PX - 1), rgba: HEAD_INK,
+      flags: DLT_BOLD | DLT_MONO,
+    }));
   }
-
   for (const col of cols) {
     ops.push(...encodeTextRun(col.head, {
       x: px(colX(col, right)), y: px(COLHEAD_Y), size: px(TEXT_PX - 1),
@@ -1801,21 +1860,30 @@ export function render(state) {
    * wherever the two readings disagree about which call it is. */
   const open = counter.openCalls();
   const newestT = counter.census().newestT;
-  ops.push(...encodeTextRun("INSIDE A CALL", {
+  /* `BAR_HEAD`'s rule for the lower-case word: a phrase, not three headings. It was
+     `INSIDE A CALL`, which is what a reader asked about -- a pane headed with a preposition says
+     nothing about what is listed under it, and the answer is that these are the processes that are
+     blocked in a syscall at this instant. */
+  ops.push(...encodeTextRun("PARKED right now", {
     x: px(paneLeft), y: px(COLHEAD_Y), size: px(TEXT_PX - 1), rgba: HEAD_INK,
     flags: DLT_BOLD | DLT_MONO,
   }));
   /* The figure's unit *and* the fact that it is A floor, both in the head, because a column of
    * Durations with no "at least" on it is a column claiming an exact measurement. `parkedSince`
    * carries why no exact one is available. */
-  ops.push(...encodeTextRun("us, at least", {
-    x: px(paneLeft + PANE_W), y: px(COLHEAD_Y), size: px(TEXT_PX - 1), rgba: HEAD_INK,
+  ops.push(...encodeTextRun("WAITING us", {
+    x: px(paneLeft + paneW), y: px(COLHEAD_Y), size: px(TEXT_PX - 1), rgba: HEAD_INK,
     flags: DLT_BOLD | DLT_MONO | DLT_RIGHT,
   }));
   ops.push({
     op: DL_FILL_RECT,
-    a0: px(paneLeft), a1: px(RULE_Y), a2: px(PANE_W), a3: hair, a4: RULE,
+    a0: px(paneLeft), a1: px(RULE_Y), a2: px(paneW), a3: hair, a4: RULE,
   });
+  /* How many rows this pane may draw: the room ABOVE the census stack, and not the table's own
+     row count. The two sections share the right-hand column, so a pane bounded by the table would
+     draw its rows straight through the first panel on any window with more than a handful of
+     parked processes -- the table is the taller of the two by construction. */
+  const paneRows = Math.max(0, Math.floor((cenTop - PANE_GAP - HEAD_H) / ROW_H));
   const parked = procRows.filter((r) => r.syscall >= 0);
   if (!parked.length) {
     ops.push(...encodeTextRun("nothing is inside a call", {
@@ -1823,7 +1891,7 @@ export function render(state) {
       flags: DLT_MONO,
     }));
   }
-  parked.slice(0, Math.min(PANE_ROWS_CAP, maxRows)).forEach((r, n) => {
+  parked.slice(0, Math.min(PANE_ROWS_CAP, paneRows)).forEach((r, n) => {
     const y = HEAD_H + n * ROW_H + TEXT_DY;
     /* The NAME comes out of `SYS_NAME` and NOT out of A table here, which is what makes this the
      * First view in the system to say which call a process is parked in: `src/bin/ps.mjs` derives
@@ -1837,10 +1905,103 @@ export function render(state) {
       rgba: r.pid === selfPid ? SELF_INK : INSIDE_INK, flags: DLT_MONO,
     }));
     ops.push(...encodeTextRun(fmtUs(since, fmt), {
-      x: px(paneLeft + PANE_W), y: px(y), size: px(TEXT_PX - 1),
+      x: px(paneLeft + paneW), y: px(y), size: px(TEXT_PX - 1),
       rgba: r.pid === selfPid ? SELF_INK : INK_DIM, flags: DLT_MONO | DLT_RIGHT,
     }));
   });
+
+  /* ── the census, as four graphs over time, down the right-hand column ───────────────────────
+   * One loop over `METERS`, so a meter is a panel of a stack and not a block of drawing code. Each
+   * emits a box, a track, a column per sample in `account.series`, a label above the graph, the
+   * newest reading's numerals under it, and its own warning under those when there is one.
+   *
+   * Two changes are folded into this block and each had its own reason.
+   *
+   * The reading became a SERIES because three of the four fractions sit near an end of their range
+   * for most of a session: the ring saturates on its first lap, coverage and answered sit near 1,
+   * so four bars reading the current figure carried one reading between them. What a reader wants
+   * to know is whether a figure MOVED, which a length cannot say.
+   *
+   * The series became a BOX because a graph needs height. On one baseline it had nine pixels, which
+   * is five distinguishable levels -- a sparkline, and the most it could ever have been there. The
+   * room was already on the window: the right-hand column below the parked pane was empty for the
+   * whole height of the table, and a panel 44 px tall is a graph a reader can read.
+   *
+   * It is drawn AFTER the table's clip is reset, with the pane, and that is not an ordering
+   * preference: the clip is the table's rows band and a clip only ever intersects, so a panel drawn
+   * inside it would be cut away entirely (constraint 293's neighbour -- the ops are emitted, the
+   * pixels are not). */
+  const cenPanels = Math.max(0, Math.min(METERS.length,
+    Math.floor((viewH - FOOT_H - cenTop) / CEN_PANEL_H)));
+  /* A window too short for the stack draws fewer panels, and SAYS which are missing. A reading
+     that is simply absent is the defect D7 names -- a clean picture of an incomplete one -- and
+     the meters are the band that exists to refuse it, so the band going quiet silently is the
+     worst version of that. The names come from `METERS` itself, so a fifth meter needs no edit. */
+  if (cenPanels < METERS.length) {
+    ops.push(...encodeTextRun(clipTo(`+${METERS.length - cenPanels} more: `
+      + METERS.slice(cenPanels).map((m) => m.label).join(", "),
+    monoFit(cenInnerW(paneW), METER_TEXT_PX)), {
+      x: px(paneLeft + CEN_PAD), y: px(cenTop + cenPanelTop(cenPanels) + CEN_PAD),
+      size: px(METER_TEXT_PX), rgba: LOSS_INK, flags: DLT_MONO,
+    }));
+  }
+  for (let i = 0; i < cenPanels; i += 1) {
+    const m = METERS[i];
+    const top = cenTop + cenPanelTop(i);
+    const read = m.of(account, { mib, noCensus });
+    const frac = m.frac(account);
+    const ink = m.ink ? m.ink() : HEAD_INK;
+    const innerW = cenInnerW(paneW);
+    const fit = monoFit(innerW, METER_TEXT_PX);
+    ops.push(...encodeTextRun(m.label, {
+      x: px(paneLeft + CEN_PAD), y: px(cenLabelY(top)), size: px(METER_TEXT_PX), rgba: HEAD_INK,
+      flags: DLT_MONO | DLT_BOLD,
+    }));
+    const graphTop = px(cenGraphTop(top));
+    const graphH = px(CEN_GRAPH_H);
+    const graphX = px(paneLeft + CEN_PAD);
+    const graphW = px(innerW);
+    ops.push({
+      op: DL_FILL_RECT, a0: graphX, a1: graphTop, a2: graphW, a3: graphH, a4: RULE,
+    });
+    /* The history, oldest at the left and `now` at the right edge of the track, one column per
+       sample. The columns TILE: each one's x is the rounded boundary and its width is the next
+       boundary minus this one, so 60 columns cover the track exactly at any panel width and no
+       gap between them is a reading. A width floored at one device pixel, because a column the
+       reader cannot see is a sample that did not happen as far as they can tell.
+       Three heights and three meanings, and the distinctions are the whole of it. A null draws
+       NOTHING: that column was never measured, and a column of zero there would claim it was. A
+       measured zero draws a hairline along the bottom -- idle is a reading. Anything above zero
+       draws at least a hairline and never more than the track, because a ring holding 5,257 of
+       524,288 is 1.0% of the band and rounds to nothing: a column that vanished there would say
+       the ring was EMPTY, which is the reading `src/views/xray.mjs`' census is built to refuse.
+       The series is read from its TAIL. A window open for ten seconds draws ten columns against
+       the right edge and leaves the rest of the track empty, rather than stretching ten readings
+       across a minute's worth of axis -- which would be a graph of a history that does not
+       exist. */
+    const series = (account.series && account.series[m.id]) || EMPTY_SERIES;
+    for (let k = 0; k < SPARK_COLS; k += 1) {
+      const v = series[series.length - SPARK_COLS + k];
+      if (v == null) continue;
+      const x0 = graphX + Math.round((k * graphW) / SPARK_COLS);
+      const x1 = graphX + Math.round(((k + 1) * graphW) / SPARK_COLS);
+      const h = v > 0 ? Math.max(hair, Math.min(graphH, Math.round(graphH * v))) : hair;
+      ops.push({
+        op: DL_FILL_RECT, a0: x0, a1: graphTop + (graphH - h),
+        a2: Math.max(hair, x1 - x0), a3: h, a4: ink,
+      });
+    }
+    ops.push(...encodeTextRun(clipTo(frac == null ? UNKNOWN_CELL : read.text, fit), {
+      x: px(paneLeft + CEN_PAD), y: px(cenValueY(top)), size: px(METER_TEXT_PX),
+      rgba: INK_DIM, flags: DLT_MONO,
+    }));
+    if (read.warn) {
+      ops.push(...encodeTextRun(clipTo(read.warn, fit), {
+        x: px(paneLeft + CEN_PAD), y: px(cenWarnY(top)), size: px(METER_TEXT_PX),
+        rgba: LOSS_INK, flags: DLT_MONO,
+      }));
+    }
+  }
 
   /* Where the reader is in the table. It goes when it would not fit the client box — a run drawn
    * Past the bottom edge is a line a reader cannot see. */
@@ -1856,13 +2017,19 @@ export function render(state) {
    * the sample's own measured interval, because a cumulative table owes a reader the cadence it
    * was built at — `missed` is only legible beside it. The keys are in the man page and the path
    * is printed on stdout, derived from the program's own name. */
-  const spanLine = account.lastSampleMs > 0
+  const spanLine = (account.lastSampleMs > 0
     ? `sampling every ${(account.lastSampleMs / 1000).toFixed(1)}s`
       + ` · ${account.sampleCalls} calls per sample, this window's own`
-    : `sampling every ${(SAMPLE_MS / 1000).toFixed(1)}s, nominal — no interval measured yet`;
+    : `sampling every ${(SAMPLE_MS / 1000).toFixed(1)}s, nominal — no interval measured yet`)
+    + (account.unstamped > 0 ? ` · ${fmtCount(account.unstamped)} calls not timed` : "");
   ops.push(...encodeTextRun(spanLine, {
     x: px(right), y: px(viewH - 14), size: px(TEXT_PX - 2), rgba: SELF_INK,
     flags: DLT_MONO | DLT_RIGHT,
   }));
+  /* The seams LAST, over everything, because they divide what is already drawn. Drawing them
+     before the sections would put the pane's own paper over the line between them -- the pane's
+     rule and the census panels both fill, and a hairline under a fill is a hairline that is not
+     there. The clip is already reset by the census block above. */
+  ops.push(...seamOps(frame, box, px, seamHeld));
   return ops;
 }

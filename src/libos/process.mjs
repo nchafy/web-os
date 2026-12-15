@@ -41,6 +41,7 @@ import { lockdown } from "./lockdown.mjs";
  * top level moves itself into the second figure and charges every process in the system for it.
  */
 import "../views/debugfs.mjs";
+import "../views/seams.mjs";
 import "../views/syscount.mjs";
 import "../views/wchan.mjs";
 import "../views/xray.mjs";

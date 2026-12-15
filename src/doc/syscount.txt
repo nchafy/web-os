@@ -26,10 +26,17 @@ THE COLUMNS
   `TIMED`      how many of `CALLS` had a measurable duration
 
 The last four are drawn only where some call in the table carries a duration.
-Where none does they are not drawn at all, and a bar stands in the room they
-held: the count as a length, scaled against the whole table's own top. A column
-holding an em dash in every row is not a reading, and it costs the width a
-reading would need. See LATENCY for when that is, and why.
+Where none does they are not drawn at all, and `% of CALLS` stands in the room
+they held: the count as a length, scaled against the whole table's own top. A
+column holding an em dash in every row is not a reading, and it costs the width
+a reading would need. See LATENCY for when that is, and why.
+
+The bar is a column and is headed like one. It was unheaded and ran to the right
+edge of the table, which read as decoration rather than as a reading, and the
+caveat below happened to be drawn over the same row -- so the one text near it
+named a count the bar is not of. It is bounded now: a length nothing can exceed
+is a length nothing can be compared against either, and past about two hundred
+pixels the eye has stopped reading it as a share.
 
 
 LATENCY
@@ -55,9 +62,11 @@ nothing timed is an em dash. It is never a zero: "not measured" and
 "instantaneous" are different claims, and this kernel cannot produce the second.
 
 On this kernel `TIMED` reads 0, so none of the four is drawn. That is not a
-fault in the window, and the count the absence is made of sits on the column
-heads' row, where those four heads would have been -- the one place a reader is
-already looking when they wonder where the columns went. A syscall's length is
+fault in the window, and the count the absence is made of rides the footer,
+beside the sampling interval -- the window's own account of what it measured and
+what it could not. It sat on the column heads' row, which put a sentence about
+untimed calls directly over the bar that replaces the timed columns, where it
+read as that bar's heading. A syscall's length is
 not in the trace at all: the kernel writes the
 exit record in `reply`, and stamps it with its call's entry time -- a clock read
 at the exit having been judged to cost more than the record it would complete.
@@ -83,18 +92,25 @@ stands for.
 A call in flight is not a completed call. An enter record has no result, so
 counting it would put a call that may still fail into the denominator of
 `FAIL%`. A row whose calls have entered and not returned shows an em dash there
-and is drawn in amber, which is also the colour of the pane on the right.
+and is drawn in amber, which is also the colour of `PARKED right now`.
 
 
 THE CENSUS, AND THE WAYS THIS TABLE CAN BE INCOMPLETE
 
-The four meters above the table are the instrument reporting on itself, and they
-are there because a trace view that silently drops records shows a clean picture
-of a broken system.
+The four meters down the right-hand column are the instrument reporting on
+itself, and they are there because a trace view that silently drops records
+shows a clean picture of a broken system.
+
+Each is a panel and not a line. They were a band across the top of the window,
+four rows deep, which is the shape a one-line reading has and not the shape a
+graph has: sixty columns in the height of a line of text is a texture rather
+than a figure. The column they are in now is the one the table does not use, and
+they are anchored to its BOTTOM, under the pane -- a window that is shortened
+takes room from the middle, where neither section's first row is.
 
 Each is a GRAPH over time, one column per sample, oldest at the left and the
 reading you have now at the right edge. A column's height is that sample's share
-of its whole; the numerals beside the graph are the newest column written out.
+of its whole; the numerals under the graph are the newest column written out.
 
 Sixty columns, which at the one-second refresh is about a minute. The axis is
 counted in readings and not in seconds, because the loop refreshes when at least
@@ -104,6 +120,10 @@ interval actually was.
 A window just opened draws a few columns against the right edge and leaves the
 rest of the track empty. That is the history it has, not a graph squeezed to
 fit.
+
+A window too short for four panels draws the ones that fit and names the ones it
+dropped, in the colour the other losses are drawn in. A panel silently absent is
+a meter a reader believes they have read.
 
 Three heights and three meanings. A column of full height is a share of one. A
 hairline along the bottom is either a measured zero -- idle is a reading -- or a
@@ -128,8 +148,8 @@ whether a figure MOVED, and a length cannot answer it.
              It is not clamped to 100%
 
   in a call  live processes parked in a syscall, of all live processes. Drawn in
-             the amber of a thing in flight, which is also the colour of the
-             pane on the right -- the pane names exactly these processes
+             the amber of a thing in flight, which is also the colour of
+             `PARKED right now` -- that pane names exactly these processes
 
   answered   replies the kernel has sent, of calls those live processes made.
              The shortfall is the calls still in flight
@@ -178,7 +198,7 @@ ring reports 0 and the table has a hole in it. The two figures are counted apart
 because they have two different causes and two different fixes.
 
 
-THE PANE
+`PARKED right now`
 
 /proc/<pid>/status publishes the call a process is parked in, and it has to:
 `state` reads `running` for everything that is not a zombie, so without it
@@ -186,8 +206,14 @@ THE PANE
 into an S or an R and prints the raw number under -l. This is the first window
 that resolves the number to the call's name.
 
-The duration is a floor and the head says so. The trace's timestamps are
-`performance.now()` readings taken in the kernel's worker, and every worker has
+The duration is a floor and the head says so -- `WAITING us`, which is the unit
+and the direction of the inequality in one word. The pane was headed for the
+state and not for the rows: every process in this window is inside a call at the
+instant it is read, so that head was true of the table as well, and told a
+reader nothing about which processes they were looking at.
+
+The trace's timestamps are `performance.now()` readings taken in the kernel's
+worker, and every worker has
 its own time origin -- so subtracting this program's clock from one of them
 would produce a plausible number with no meaning. The figure is measured against
 the newest record in the trace instead, which is the kernel's clock on both
