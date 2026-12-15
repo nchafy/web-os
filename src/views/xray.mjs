@@ -27,6 +27,7 @@ import {
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_CLIP, DLC_RESET,
   DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun,
   DL_MAX_OPS, rowsCapFor, textOpCount, MONO_ADVANCE_PER_PX, SYS_NAME, errName,
+  monoFit as abiMonoFit, clipTo as abiClipTo,
 } from "/src/abi.mjs";
 
 export const NAME = "xray";
@@ -375,35 +376,15 @@ const maxRowsFor = (hCss, bandH = LEARN_BAND_H) => Math.max(1, Math.min(ROWS_CAP
 export const maxScrollFor = (n, rowsFit) => Math.max(0, (n - rowsFit) * ROW_H);
 
 /** How many characters of MONOSPACE text fit `wCss` CSS px at `sizeCss`. The one wrap arithmetic,
- *  and it is ratio-free because `MONO_ADVANCE_PER_PX` is (see its docstring in `src/abi.mjs`). */
-export const monoFit = (wCss, sizeCss) =>
-  Math.max(8, Math.floor(wCss / (sizeCss * MONO_ADVANCE_PER_PX)));
+ *  and it is ratio-free because `MONO_ADVANCE_PER_PX` is (see its docstring in `src/abi.mjs`).
+ *  Re-exported under the name this program's callers already use; the definition moved to
+ *  `src/abi.mjs` when `src/views/syscount.mjs` became its second reader. */
+export const monoFit = abiMonoFit;
 
-/**
- * `text` TRUNCATED TO `cols` CHARACTERS, WITH THREE DOTS WHERE IT WAS CUT.
- *
- * **IT EXISTS BECAUSE `DLT_ELLIPSIS` IS DECLARED IN THE ABI AND NOT IMPLEMENTED BY THE RENDERER,
- * AND THAT WAS MEASURED HERE RATHER THAN ASSUMED.** `src/abi.mjs` says of a `DL_TEXT` run that
- * "a5 IS READ ONLY UNDER `DLT_ELLIPSIS`, where it is the run's maximum width in surface px", and
- * `src/wm/surface.mjs`'s draw path is a bare `fillText(got.text, op.a0, op.a1)` — nothing there
- * reads `op.a5` for a text op at all. So a run carrying the flag and a `maxWidth` is bounded by
- * NOTHING, and it overruns its room, its neighbour and the surface edge in silence.
- *
- * **THIS IS NOT THIS PROGRAM'S DEFECT AND IT IS NOT THIS PROGRAM'S TO FIX**: `src/bin/files.mjs`
- * (a filename in a column), `src/bin/editor.mjs` (a line past the viewport) and
- * `src/bin/imgview.mjs` all pass the flag and believe it, so Explorer's columns overflow today.
- * `MILESTONES.md` §M32 and constraint 355 carry it with the address. What this function does is
- * make THIS program correct whether or not that is fixed — and if the renderer learns the flag,
- * this clips to the same width and nothing moves.
- *
- * THREE ASCII DOTS AND NOT `…`: `advanceWidth` prices printable ASCII, so an ellipsis character has
- * no advance and cannot be priced by any caller measuring the result.
- */
-const clipTo = (text, cols) => {
-  const s = String(text);
-  if (cols <= 3) return s.slice(0, Math.max(0, cols));
-  return s.length <= cols ? s : `${s.slice(0, cols - 3)}...`;
-};
+/** `text` truncated to `cols` characters, with three dots where it was cut. The definition and the
+ *  measurement behind it are in `src/abi.mjs`, which is where it moved when
+ *  `src/views/syscount.mjs` became its second reader. */
+const clipTo = abiClipTo;
 
 /** How many lesson prose lines the bottom band shows. DERIVED, so `BOTTOM_H` is the only number to
  *  change: FIVE of the band's lines are chrome — the anatomy line, the subject-and-verdict line,

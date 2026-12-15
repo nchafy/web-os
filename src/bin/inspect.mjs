@@ -39,7 +39,7 @@ import {
   WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END, WKEY_PAGE_UP, WKEY_PAGE_DOWN,
   keyBytesOf, keysymOf, wheelAt,
   DL_FILL_RECT, DL_CLIP, DLC_RESET,
-  DLT_BOLD, DLT_MONO, encodeTextRun, textOpCount,
+  DLT_BOLD, DLT_CENTER, DLT_ELLIPSIS, DLT_MONO, encodeTextRun, textOpCount,
   DL_MAX_OPS,
 } from "/src/abi.mjs";
 
@@ -66,6 +66,12 @@ const STRIP_H = 26;
 const TAB_PAD = 10;
 const TAB_GAP = 2;
 const LABEL_MAX = 10;
+const LABEL_PX = 11;
+/* The label's own top, derived and never a nudge from the strip's bottom edge. `DL_TEXT`'s `y` is
+ * the TOP of the glyph box and not its baseline (`textBaseline = "top"` in src/wm/surface.mjs), so
+ * a y measured up from the bottom puts the box below the strip: `STRIP_H - 8` drew the labels at
+ * 18..29 of a 26 px band and every one of them lost its bottom third, descenders first. */
+const LABEL_DY = Math.round((STRIP_H - LABEL_PX) / 2);
 
 /**
  * What the strip costs a batch, derived from what it draws rather than counted by hand.
@@ -189,6 +195,9 @@ export function run(env) {
     stripOps: STRIP_OPS, rowsCapReserved: 0, lastOps: 0, overBudget: 0,
     clientW: 0, clientH: 0, dpr: 1, resurfaces: 0, refusedSurface: 0,
     wheels: 0, scrollCss: 0,
+    /* How many keys and presses the ACTIVE VIEW answered, as against the strip's own two.
+       A window that draws four views' legends owes a reader a count of what it routed. */
+    verbs: 0, viewPresses: 0,
   };
 
   const made = env.win.create({
@@ -479,9 +488,14 @@ export function run(env) {
         a0: px(box.x), a1: top + px(2), a2: px(box.w), a3: px(STRIP_H - 4),
         a4: on ? TAB_ON : TAB_OFF,
       });
+      /* Centred in its own box and bounded by it: a tab is as wide as the window divided four
+       * ways, so a label pinned to the left pad sits in the corner of a 200 px button, and one
+       * drawn without `maxWidth` runs into the next tab on a narrow window. */
       ops.push(...encodeTextRun(box.label.slice(0, LABEL_MAX), {
-        x: px(box.x + TAB_PAD), y: top + px(STRIP_H - 8), size: px(11),
-        rgba: on ? INK_ON : INK_OFF, flags: on ? DLT_BOLD : DLT_MONO,
+        x: px(box.x + box.w / 2), y: top + px(LABEL_DY), size: px(LABEL_PX),
+        rgba: on ? INK_ON : INK_OFF,
+        flags: DLT_CENTER | DLT_ELLIPSIS | (on ? DLT_BOLD : DLT_MONO),
+        maxWidth: px(Math.max(8, box.w - TAB_PAD * 2)),
       }));
     }
     return ops;
@@ -518,7 +532,8 @@ export function run(env) {
   }
   paint();
   std.say(env, `${NAME}: win ${made.win}, ${TABS.length} tab(s), on ${account.tab}\n`);
-  std.say(env, `tabs: ${TABS.map((t) => t.id).join(", ")} — Tab or 1-4 to switch\n`);
+  std.say(env, `tabs: ${TABS.map((t) => t.id).join(", ")}`
+    + " — Tab switches; every other key is the view's own\n");
 
   /* ── the loop ──────────────────────────────────────────────────────────────────────────────── */
   let lastWake = performance.now();
@@ -556,6 +571,48 @@ export function run(env) {
       if (ev.type === WEV_KEY) {
         const sym = keysymOf(ev);
         const tab = active();
+        /* ── the host's own two keys, and only two ────────────────────────────────────────────
+         * `q` ends the process and Tab walks the strip. EVERY OTHER KEY BELONGS TO THE ACTIVE
+         * VIEW, and a bare digit above all: `debugfs` draws `1 MOUNTS 2 NAMES …` as its own tab
+         * row, so a strip that took the digits one layer out left five drawn buttons answering
+         * nothing. A window that draws a legend it does not honour is the defect, so the host
+         * keeps the smallest set it can and hands the rest down. */
+        if (!sym) {
+          const text = new TextDecoder().decode(keyBytesOf(ev));
+          if (text === "q") { why = "the reader asked to quit"; break; }
+          if (text === "\t") {
+            /* Tab is BYTES and not a keysym (constraint 299 -- Enter, Tab and Backspace are
+             * spelled 10, 9 and 127 by `bytesForKey`), so the shift is read off the record's own
+             * mods. */
+            const back = (ev.mods & 1) !== 0;
+            if (switchTo((account.tabIndex + (back ? TABS.length - 1 : 1)) % TABS.length)) paint();
+            continue;
+          }
+        }
+        /* The active view's own verb, through the view's own reducer. The tab object IS the state
+         * object -- its fields are named for what each reducer reads -- so there is no second
+         * description of what a key does to this view anywhere in this program. */
+        if (typeof tab.spec.view.verbOf === "function") {
+          const verb = tab.spec.view.verbOf(ev);
+          if (verb) {
+            if (verb === "reread") {
+              const r = readActive(performance.now());
+              lastRead = performance.now();
+              if (r < 0 && r !== -EINTR) { why = `read: ${std.errnoName(r)}`; break; }
+              paint();
+              continue;
+            }
+            account.verbs += 1;
+            if (tab.spec.view.applyVerb(tab, verb).changed) {
+              account.scrollCss = tab.scroll;
+              paint();
+            }
+            continue;
+          }
+        }
+        /* The fallback, for a tab whose view has no reducer yet: scroll the table. It is NOT a
+         * second cursor -- it moves the viewport and leaves the view's own state alone, which is
+         * the most a host can honestly do for a view that has not published its verbs. */
         if (sym) {
           const step = (d) => {
             const next = clampOf(tab, tab.scroll + d);
@@ -573,20 +630,7 @@ export function run(env) {
           else if (sym === WKEY_END) step(maxScrollOf(tab) + rowH);
           continue;
         }
-        const text = new TextDecoder().decode(keyBytesOf(ev));
-        if (text === "q") { why = "the reader asked to quit"; break; }
-        if (text === "\t") {
-          /* Tab is BYTES and not a keysym (constraint 299 -- Enter, Tab and Backspace are spelled
-           * 10, 9 and 127 by `bytesForKey`), so the shift is read off the record's own mods. */
-          const back = (ev.mods & 1) !== 0;
-          if (switchTo((account.tabIndex + (back ? TABS.length - 1 : 1)) % TABS.length)) paint();
-          continue;
-        }
-        if (text >= "1" && text <= "9") {
-          if (switchTo(Number(text) - 1)) paint();
-          continue;
-        }
-        if (text === "r") {
+        if (new TextDecoder().decode(keyBytesOf(ev)) === "r") {
           const r = readActive(performance.now());
           lastRead = performance.now();
           if (r < 0 && r !== -EINTR) { why = `read: ${std.errnoName(r)}`; break; }
@@ -612,6 +656,19 @@ export function run(env) {
         if (at.y >= hCss - STRIP_H) {
           const hit = tabAt(at.x, wCss);
           if (hit >= 0 && switchTo(hit)) paint();
+          continue;
+        }
+        /* Above the strip the press is the view's, and the view says what it hit. The host does no
+         * hit testing of its own inside the client area: a second reading of a view's geometry is
+         * how a press selects the neighbouring row (constraint 320's shape, one level out). */
+        const tab = active();
+        if (typeof tab.spec.view.pressVerb !== "function") continue;
+        const verb = tab.spec.view.pressVerb(tab, at.x, at.y);
+        if (!verb) continue;
+        account.viewPresses += 1;
+        if (tab.spec.view.applyVerb(tab, verb).changed) {
+          account.scrollCss = tab.scroll;
+          paint();
         }
       } else if (ev.type === WEV_CLIENT) {
         if (ev !== client) continue;

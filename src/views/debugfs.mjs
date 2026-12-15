@@ -344,6 +344,154 @@ const maxRowsFor = (hCss) =>
  *  outside the process — because a clamp a driver computes differently aims past the end. */
 export const maxScrollFor = (n, rowsFit) => Math.max(0, (n - rowsFit) * ROW_H);
 
+/* ── what a key does here ──────────────────────────────────────────────────────────────────────
+ * The binding as data and the effect as one pure reducer, so the standalone program and the unified
+ * inspector answer a key identically. They did not: the inspector drew this view's tab row and its
+ * key legend while routing none of it, so `2 NAMES` was a live-looking button that silently did
+ * nothing, and a bare digit was taken by the window's own tab strip one layer out. A legend a
+ * window draws and does not honour is the defect CLAUDE.md names, so the legend is derived from
+ * `KEYS` below rather than written beside it.
+ */
+
+/** The keys this view answers. `verb` is what `applyVerb` switches on; `help` is the legend. */
+export const KEYS = Object.freeze([
+  Object.freeze({ sym: WKEY_DOWN, verb: "down" }),
+  Object.freeze({ sym: WKEY_UP, verb: "up" }),
+  Object.freeze({ sym: WKEY_PAGE_DOWN, verb: "pageDown" }),
+  Object.freeze({ sym: WKEY_PAGE_UP, verb: "pageUp" }),
+  Object.freeze({ sym: WKEY_HOME, verb: "first", help: "home/end ends" }),
+  Object.freeze({ sym: WKEY_END, verb: "last" }),
+  Object.freeze({ byte: "n", verb: "nextView", help: "n/p view" }),
+  Object.freeze({ byte: "p", verb: "prevView" }),
+  Object.freeze({ byte: "j", verb: "down" }),
+  Object.freeze({ byte: "u", verb: "up", help: "up/down or j/u select" }),
+  Object.freeze({ byte: "r", verb: "reread", help: "r re-read" }),
+]);
+
+/** Which verb an event asks for, or "". A keysym first, because a keysym and a key's bytes are
+ *  disjoint and exhaustive (`keysymOf` in src/abi.mjs), so the byte branch never sees an arrow.
+ *  A digit is resolved through `VIEW_BY_DIGIT`, which is derived from `VIEWS`, so a view cannot be
+ *  addressable by a key no tab draws. */
+export function verbOf(ev) {
+  const sym = keysymOf(ev);
+  if (sym) {
+    const row = KEYS.find((k) => k.sym === sym);
+    return row ? row.verb : "";
+  }
+  const text = new TextDecoder().decode(keyBytesOf(ev));
+  if (VIEW_BY_DIGIT[text]) return `view:${text}`;
+  const row = KEYS.find((k) => k.byte === text);
+  return row ? row.verb : "";
+}
+
+/** Which verb a press at `xCss`/`yCss` asks for, or "". The pointer's half of `verbOf`, and it is
+ *  here for the same reason: a press on the tab row and a press on a table row produce the two
+ *  effects a key already has, so a caller hit-testing for itself would be the second description of
+ *  this view's own geometry. The row bounds are the VIEWPORT band and not the table -- a press on
+ *  the tabs, on the column heads or below the last drawn row must find nothing. */
+export function pressVerb(st, xCss, yCss) {
+  const tab = DEBUGFS_METRICS.tabAt(xCss, yCss);
+  if (tab >= 0) return `viewAt:${tab}`;
+  if (yCss < STEPS_TOP || yCss >= STEPS_TOP + st.maxRows * ROW_H) return "";
+  const i = DEBUGFS_METRICS.rowAt(yCss, st.scroll);
+  const list = st.rowsByView[VIEWS[st.viewAt].id] || [];
+  return i >= 0 && i < list.length ? `cursorTo:${i}` : "";
+}
+
+/**
+ * `verb` applied to `st`, which is the caller's own state object and the only thing mutated.
+ *
+ * `st` carries `{viewAt, cursorByView, rowsByView, scroll, maxRows, account}`. The reducer owns the
+ * cursor, the view selection and the scroll that follows them; it issues no syscall and reads no
+ * clock, so `reread` is returned for the caller to perform rather than done here -- a view that
+ * read the filesystem would be holding a capability, which is the one thing `src/views/` may
+ * not do.
+ *
+ * Returns `{changed, reread}`. `changed` is whether the picture moved, so an unmodified key at
+ * either end of a list costs no repaint.
+ */
+export function applyVerb(st, verb) {
+  const idOf = () => VIEWS[st.viewAt].id;
+  const rowsOf = () => st.rowsByView[idOf()] || [];
+  const clamp = (v) => Math.min(Math.max(0, v), maxScrollFor(rowsOf().length, st.maxRows));
+  const setScroll = (v) => {
+    st.scroll = v;
+    if (st.account) {
+      st.account.scrollCss = v;
+      st.account.firstRow = DEBUGFS_METRICS.firstRowAt(v);
+    }
+  };
+  /* The least scroll that puts row `i` wholly inside the viewport. */
+  const ensureVisible = (i) => {
+    const top = i * ROW_H;
+    if (top < st.scroll) setScroll(clamp(top));
+    else if (top + ROW_H > st.scroll + st.maxRows * ROW_H) {
+      setScroll(clamp(top + ROW_H - st.maxRows * ROW_H));
+    }
+  };
+  const publish = () => {
+    if (!st.account) return;
+    st.account.view = idOf();
+    st.account.rows = rowsOf().length;
+    st.account.cursorRow = rowsOf().length ? st.cursorByView[idOf()] : -1;
+  };
+  const moveCursor = (delta) => {
+    const list = rowsOf();
+    if (!list.length) return false;
+    const at = st.cursorByView[idOf()] || 0;
+    const to = Math.max(0, Math.min(list.length - 1, at + delta));
+    if (to === at) return false;
+    st.cursorByView[idOf()] = to;
+    ensureVisible(to);
+    publish();
+    return true;
+  };
+  const selectView = (i) => {
+    if (i === st.viewAt || i < 0 || i >= VIEWS.length) return false;
+    st.viewAt = i;
+    if (st.account) st.account.viewSwitches = (st.account.viewSwitches || 0) + 1;
+    /* The offset is re-clamped against the new list, which is shorter in four of the five cases.
+     * Left alone, switching from a 400-row index to an 18-row journal draws a viewport of
+     * nothing. */
+    setScroll(clamp(st.scroll));
+    ensureVisible(st.cursorByView[idOf()] || 0);
+    publish();
+    return true;
+  };
+  const page = Math.max(1, st.maxRows - 1);
+  /* The three parameterised verbs. They exist so a POINTER goes through this reducer too: a press
+   * on the tab row and a press on a table row are the same two effects a key has, and a caller
+   * keeping its own `selectView` for the mouse is the second definition this file is here to
+   * prevent. `view:` takes the digit a tab draws, `viewAt:` the index a hit test answers. */
+  if (verb.startsWith("view:")) {
+    const v = VIEW_BY_DIGIT[verb.slice(5)];
+    return { changed: v ? selectView(VIEWS.indexOf(v)) : false, reread: false };
+  }
+  if (verb.startsWith("viewAt:")) {
+    return { changed: selectView(Number(verb.slice(7))), reread: false };
+  }
+  if (verb.startsWith("cursorTo:")) {
+    const to = Number(verb.slice(9));
+    const list = rowsOf();
+    if (!(to >= 0 && to < list.length)) return { changed: false, reread: false };
+    return { changed: moveCursor(to - (st.cursorByView[idOf()] || 0)), reread: false };
+  }
+  switch (verb) {
+    case "down": return { changed: moveCursor(1), reread: false };
+    case "up": return { changed: moveCursor(-1), reread: false };
+    case "pageDown": return { changed: moveCursor(page), reread: false };
+    case "pageUp": return { changed: moveCursor(-page), reread: false };
+    case "first": return { changed: moveCursor(-rowsOf().length), reread: false };
+    case "last": return { changed: moveCursor(rowsOf().length), reread: false };
+    case "nextView":
+      return { changed: selectView((st.viewAt + 1) % VIEWS.length), reread: false };
+    case "prevView":
+      return { changed: selectView((st.viewAt + VIEWS.length - 1) % VIEWS.length), reread: false };
+    case "reread": return { changed: false, reread: true };
+    default: return { changed: false, reread: false };
+  }
+}
+
 /**
  * This program's geometry, exported, in CSS pixels — for the reason `FILES_METRICS` and
  * `TOP_METRICS` are: a driver outside the process has to know where a row and a tab are, and a copy

@@ -1998,6 +1998,38 @@ export const TEXT_SIZES = Object.freeze([10, 11, 12, 13, 15, 17, 18, 20, 22, 24,
  */
 export const MONO_ADVANCE_PER_PX = 0.603;
 
+/** How many characters of MONOSPACE text fit `wCss` px at `sizeCss`, in whatever unit both are.
+ *  Ratio-free, for `MONO_ADVANCE_PER_PX`'s reason. */
+export const monoFit = (wCss, sizeCss) =>
+  Math.max(8, Math.floor(wCss / (sizeCss * MONO_ADVANCE_PER_PX)));
+
+/**
+ * `text` truncated to `cols` characters, with three dots where it was cut.
+ *
+ * IT EXISTS BECAUSE `DLT_ELLIPSIS` IS DECLARED ABOVE AND NOT IMPLEMENTED BY THE RENDERER, which
+ * `src/views/xray.mjs` measured rather than assumed: the draw path in `src/wm/surface.mjs` is a
+ * bare
+ * `fillText(got.text, op.a0, op.a1)` and reads `op.a5` for no text op at all. So a run carrying the
+ * flag and a `maxWidth` is bounded by NOTHING and overruns its room, its neighbour and the surface
+ * edge in silence. Constraint 355 carries it with the addresses; `src/bin/files.mjs`,
+ * `src/bin/editor.mjs` and `src/bin/imgview.mjs` all pass the flag and believe it today.
+ *
+ * It is HERE and not in a view because `src/views/syscount.mjs` became its second reader when the
+ * census lines were bounded, and `src/abi.mjs` is the only module two of those may both import --
+ * `MONO_ADVANCE_PER_PX`'s own rule, two paragraphs up. `src/views/xray.mjs` re-exports both under
+ * the names its callers already use. If the renderer ever learns the flag, this clips to the same
+ * width and nothing moves.
+ *
+ * THREE ASCII DOTS AND NOT `…`: `advanceWidth` prices printable ASCII, so an ellipsis character
+ * has
+ * no advance and cannot be priced by any caller measuring the result.
+ */
+export const clipTo = (text, cols) => {
+  const s = String(text);
+  if (cols <= 3) return s.slice(0, Math.max(0, cols));
+  return s.length <= cols ? s : `${s.slice(0, cols - 3)}...`;
+};
+
 /** The code points the table prices: printable ASCII. A character outside it makes `advanceWidth`
  *  answer null rather than guess, because a substituted advance would break the one property the
  *  sum has — see `advanceWidth`. */

@@ -24,7 +24,7 @@ import {
   WPTR_DOWN, WPTR_LEAVE, WWHEEL_PAGE, WWHEEL_COALESCED,
   WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END, keyBytesOf, keysymOf, wheelAt,
   DL_CLEAR, DL_FILL_RECT, DL_CLIP, DLC_RESET,
-  DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun,
+  DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun, clipTo, monoFit,
   DL_MAX_OPS, rowsCapFor, textOpCount, MONO_ADVANCE_PER_PX, SYS_NAME,
 } from "/src/abi.mjs";
 
@@ -409,6 +409,12 @@ export function selfTest() {
 
 selfTest();
 
+/** The clear space kept between a census line's two runs, so they read as two and not as one.
+ *  Declared above its only reader because a `const` used as a default argument is still in its
+ *  temporal dead zone until this line runs, and `node --check` parses that happily (constraint
+ *  301). */
+const GAP_CSS = 12;
+
 /** How many rows a client box of `hCss` CSS px fits. The inverse of `DEFAULT_H`. */
 const maxRowsFor = (hCss) =>
   Math.max(1, Math.min(ROWS_CAP, Math.floor((hCss - HEAD_H - FOOT_H) / ROW_H)));
@@ -418,6 +424,27 @@ const maxRowsFor = (hCss) =>
  *  outside the process — because a clamp a driver computes differently is a driver that aims past
  *  the end and reports the program wrong. */
 export const maxScrollFor = (n, rowsFit) => Math.max(0, (n - rowsFit) * ROW_H);
+
+/** The gap a right-aligned run has to live in, when a left-aligned run shares its baseline.
+ *
+ *  Each of the four census lines pairs a figure at `PAD` with a loss or a caveat at `right`, both
+ *  at
+ *  one `y`, and neither knew the other's width: the two runs were drawn over each other, letter on
+ *  letter, which is legible as neither sentence and reads as a corrupt window rather than as a
+ *  window too narrow. The live case is the unstamped caveat, which needs 1473 CSS px to clear the
+ *  `live processes:` line and so overlapped at EVERY width this program has ever opened at --
+ *  the standalone's own 856 included.
+ *
+ *  Mono, so the width is arithmetic and no measuring capability is needed: `MONO_ADVANCE_PER_PX` is
+ *  the measured table's own ratio. The caller turns the answer into a character count with
+ *  `monoFit`
+ *  and cuts with `clipTo`, and MUST NOT pass it as a `maxWidth` under `DLT_ELLIPSIS` -- the
+ *  renderer
+ *  reads `a5` for no text op, so that flag bounds nothing and was the first version of this fix.
+ *  A run is cut and never dropped: a loss figure that vanishes when the window is narrow is D7's
+ *  defect, and these lines carry three of constraint 353's losses. */
+export const rightBudget = (leftText, right, sizeCss, gap = GAP_CSS) =>
+  Math.max(0, right - PAD - leftText.length * sizeCss * MONO_ADVANCE_PER_PX - gap);
 
 /**
  * `renderTrace`'s output, parsed back. `src/kernel/devfs.mjs` writes seven `key:\tvalue` header
@@ -968,8 +995,9 @@ export function render(state) {
   }));
   if (!noCensus && (account.ringDropped > 0 || account.ringUndersized)) {
     ops.push(...encodeTextRun(
-      `${account.ringDropped} overwritten in the ring`
-      + `${account.ringUndersized ? " · ring undersized" : ""}`, {
+      clipTo(`${account.ringDropped} overwritten in the ring`
+        + `${account.ringUndersized ? " · ring undersized" : ""}`,
+      monoFit(rightBudget(ring, right, TEXT_PX - 1), TEXT_PX - 1)), {
         x: px(right), y: px(RING_Y), size: px(TEXT_PX - 1), rgba: LOSS_INK,
         flags: DLT_MONO | DLT_RIGHT,
       },
@@ -992,10 +1020,12 @@ export function render(state) {
   if (account.lostExits) lost.push(`${account.lostExits} exit(s) lost`);
   if (account.mismatched) lost.push(`${account.mismatched} mismatched`);
   if (lost.length) {
-    ops.push(...encodeTextRun(lost.join(" · "), {
-      x: px(right), y: px(SEEN_Y), size: px(TEXT_PX - 1), rgba: LOSS_INK,
-      flags: DLT_MONO | DLT_RIGHT,
-    }));
+    ops.push(...encodeTextRun(
+      clipTo(lost.join(" · "), monoFit(rightBudget(seen, right, TEXT_PX - 1), TEXT_PX - 1)), {
+        x: px(right), y: px(SEEN_Y), size: px(TEXT_PX - 1), rgba: LOSS_INK,
+        flags: DLT_MONO | DLT_RIGHT,
+      },
+    ));
   }
 
   /* ── `/proc`'s own totals, labelled for what they cover ─────────────────────────────────────
@@ -1021,9 +1051,15 @@ export function render(state) {
    * against itself. If a kernel ever stamps a real exit, the count falls to zero, the line goes
    * away and the columns fill, with nothing here to edit. */
   if (account.unstamped > 0) {
+    /* The figure, and not the paragraph behind it. The sentence this once carried needed 1473 CSS
+     * px to clear the `live processes:` run it shares a baseline with, so it was drawn over that
+     * run at every width this program opens at -- the standalone's own 856 included. The reason the
+     * column is empty is four paragraphs in `/usr/doc/syscount.txt`, which is where a reader can
+     * read it; what belongs here is the count, and the separation that count is for is carried by
+     * the ink and the baseline rather than by the words. */
     ops.push(...encodeTextRun(
-      `${account.unstamped} call(s) carry no duration: the kernel stamps an exit with its`
-      + ` call's entry time, so a syscall's length is not in the trace`, {
+      clipTo(`${account.unstamped} call(s) carry no duration`,
+        monoFit(rightBudget(live, right, TEXT_PX - 1), TEXT_PX - 1)), {
         x: px(right), y: px(LIVE_Y), size: px(TEXT_PX - 1), rgba: INK_DIM,
         flags: DLT_MONO | DLT_RIGHT,
       },

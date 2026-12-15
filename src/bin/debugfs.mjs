@@ -60,7 +60,6 @@ import {
   POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EHOSTGONE,
   WEV_KEY, WEV_CLOSE, WEV_DESTROYED, WEV_RESIZE, WEV_FOCUS, WEV_POINTER, WEV_CLIENT, WEV_WHEEL,
   WPTR_DOWN, WPTR_LEAVE, WWHEEL_PAGE, WWHEEL_COALESCED,
-  WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END, WKEY_PAGE_UP, WKEY_PAGE_DOWN,
   keyBytesOf, keysymOf, wheelAt,
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_CLIP, DLC_RESET,
   DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun,
@@ -72,8 +71,8 @@ import {
   CEILING_MS, DEBUGFS_METRICS, DEFAULT_H, FSSTAT_PATH,
   JOURNAL_ROWS, MOUNTS_PATH, NAME, POLL_MS,
   ROWS_WANTED, ROW_H, STEPS_TOP, SUPER_ROWS,
-  TABLE_W, UNKNOWN_CELL, VIEWS, VIEW_BY_DIGIT,
-  WALK_MAX, blobRows, factRows, indexByInode,
+  TABLE_W, UNKNOWN_CELL, VIEWS,
+  WALK_MAX, applyVerb, blobRows, factRows, indexByInode, pressVerb, verbOf,
   keyCell, maxScrollFor, mountRows, nameRows,
   parseBlobTable, parseKeyed, parseMounts, render,
   underLinkedIn, walk,
@@ -244,45 +243,17 @@ export function run(env) {
     setScroll(clamp(scroll));
   };
 
-  /** The inverse of `rowTopAt`, in CSS px, and the bounds are the viewport band and not the table:
-   *  a press on the tabs, on the column heads or below the last drawn row must find nothing. */
-  const rowAt = (y) => {
-    if (y < STEPS_TOP || y >= STEPS_TOP + maxRows * ROW_H) return -1;
-    const i = DEBUGFS_METRICS.rowAt(y, scroll);
-    return i >= 0 && i < rows().length ? i : -1;
-  };
-
-  /** Scroll the least that puts row `i` wholly inside the viewport. */
-  const ensureVisible = (i) => {
-    const top = i * ROW_H;
-    if (top < scroll) setScroll(clamp(top));
-    else if (top + ROW_H > scroll + maxRows * ROW_H) {
-      setScroll(clamp(top + ROW_H - maxRows * ROW_H));
-    }
-  };
-
-  const moveCursor = (delta) => {
-    const list = rows();
-    if (!list.length) return false;
-    const at = cursorByView[view().id];
-    const to = Math.max(0, Math.min(list.length - 1, at + delta));
-    if (to === at) return false;
-    cursorByView[view().id] = to;
-    ensureVisible(to);
-    publish();
-    return true;
-  };
-
-  const selectView = (i) => {
-    if (i === viewAt || i < 0 || i >= VIEWS.length) return false;
-    viewAt = i;
-    account.viewSwitches += 1;
-    // The offset is re-clamped against the new list, which is shorter in four of the five cases.
-    // Left alone, switching from a 400-row index to an 18-row journal draws a viewport of nothing.
-    setScroll(clamp(scroll));
-    ensureVisible(cursorByView[view().id]);
-    publish();
-    return true;
+  /** One verb through the view's own reducer, which is the single definition of what a key or a
+   *  press does to this view -- the unified inspector applies the same verbs to its own state
+   *  object. The locals are handed over and taken back, because `viewAt` and `scroll` are `let`
+   *  bindings an object cannot alias; `cursorByView`, `rowsByView` and `account` are mutated in
+   *  place and need no copy back. */
+  const navigate = (verb) => {
+    const st = { viewAt, cursorByView, rowsByView, scroll, maxRows, account };
+    const done = applyVerb(st, verb);
+    viewAt = st.viewAt;
+    scroll = st.scroll;
+    return done.changed;
   };
 
   /* The drawing is `render` in `src/views/debugfs.mjs`: a total function of the
@@ -347,31 +318,21 @@ export function run(env) {
     for (const ev of evs) {
       lastWake = performance.now();
       if (ev.type === WEV_KEY) {
-        /* A keysym first, because a keysym and a key's bytes are disjoint and exhaustive
-         * (`keysymOf` in src/abi.mjs), so the byte reader below never sees an arrow. */
-        const sym = keysymOf(ev);
-        if (sym) {
-          const page = Math.max(1, maxRows - 1);
-          if (sym === WKEY_DOWN) { if (moveCursor(1)) paint(); }
-          else if (sym === WKEY_UP) { if (moveCursor(-1)) paint(); }
-          else if (sym === WKEY_PAGE_DOWN) { if (moveCursor(page)) paint(); }
-          else if (sym === WKEY_PAGE_UP) { if (moveCursor(-page)) paint(); }
-          else if (sym === WKEY_HOME) { if (moveCursor(-rows().length)) paint(); }
-          else if (sym === WKEY_END) { if (moveCursor(rows().length)) paint(); }
-          continue;
+        /* `q` is this PROGRAM's and not the view's: it ends a process, where the unified inspector
+         * hosting the same view has its own window to close. A keysym is tested first because a
+         * keysym and a key's bytes are disjoint and exhaustive (`keysymOf` in src/abi.mjs), so the
+         * byte reader never sees an arrow. Everything else goes through `verbOf` and `navigate`,
+         * which is the view's own single definition of what a key does here -- `n`/`p` included,
+         * which are the tab digits' twins and exist because a shifted digit is a different
+         * character, so there is no Shift+`1`. */
+        if (!keysymOf(ev)) {
+          const text = new TextDecoder().decode(keyBytesOf(ev));
+          if (text === "q") { whyStop = "the reader asked to quit"; break; }
         }
-        const text = new TextDecoder().decode(keyBytesOf(ev));
-        if (text === "q") { whyStop = "the reader asked to quit"; break; }
-        if (VIEW_BY_DIGIT[text]) {
-          if (selectView(VIEWS.indexOf(VIEW_BY_DIGIT[text]))) paint();
-        } else if (text === "r") refresh();
-        // `n`/`p` are the tabs' twins and not a second rule: both go through `selectView`. They
-        // exist because a shifted digit is a different character, so there is no Shift+`1`.
-        else if (text === "n") { if (selectView((viewAt + 1) % VIEWS.length)) paint(); }
-        else if (text === "p") {
-          if (selectView((viewAt + VIEWS.length - 1) % VIEWS.length)) paint();
-        } else if (text === "j") { if (moveCursor(1)) paint(); }
-        else if (text === "u") { if (moveCursor(-1)) paint(); }
+        const verb = verbOf(ev);
+        if (!verb) continue;
+        if (verb === "reread") refresh();
+        else if (navigate(verb)) paint();
       } else if (ev.type === WEV_WHEEL) {
         /* The wheel, in the record's own unit. `wheelAt` restores the sign — a scroll up is a
          * negative `dy` and an unsigned read turns it into four billion (constraint 225) — and the
@@ -405,23 +366,16 @@ export function run(env) {
          * bit and matches neither of the other shapes. */
         if (ev.mods & WPTR_LEAVE) continue;
         if (!(ev.mods & WPTR_DOWN)) continue;
-        /* CSS pixels, and `rowAt` and `tabAt` have no other unit. A `WEV_POINTER` carries surface
+        /* CSS pixels, and `pressVerb` has no other unit. A `WEV_POINTER` carries surface
          * pixels (constraint 223) and this program's rows are CSS px, so an undivided y aims at the
          * wrong row by a margin that grows down the table. `std.cssPointAt` is the one converter
          * and it restores the sign too, which an inlined divide would not. */
         const at = std.cssPointAt(ev, S);
-        const tab = DEBUGFS_METRICS.tabAt(at.x, at.y);
-        if (tab >= 0) {
-          account.tabPresses += 1;
-          if (selectView(tab)) paint();
-          continue;
-        }
-        const hit = rowAt(at.y);
-        if (hit < 0) continue;
-        account.presses += 1;
-        cursorByView[view().id] = hit;
-        publish();
-        paint();
+        const verb = pressVerb({ viewAt, cursorByView, rowsByView, scroll, maxRows }, at.x, at.y);
+        if (!verb) continue;
+        if (verb.startsWith("viewAt:")) account.tabPresses += 1;
+        else account.presses += 1;
+        if (navigate(verb)) paint();
       } else if (ev.type === WEV_CLIENT) {
         if (ev !== client) continue;
         const gotSurface = std.resurface(env, made.fd, ev);
