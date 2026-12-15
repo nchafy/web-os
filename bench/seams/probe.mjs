@@ -69,10 +69,17 @@ async function patchedView(id, find, repl) {
     console.log("The control is not attached to the code it names.");
     process.exit(4);
   }
-  const copy = new URL(`../../src/views/${id}.control.mjs`, import.meta.url);
+  /* One file per patch, and not one per view. Node's module cache keys on the URL and nothing
+     evicts it, so two controls patching one view through a shared filename both get the FIRST
+     one's module -- the second control scores the first control's world and reports whatever it
+     broke. Measured: `transport-ignores-the-seam` moved the three TRACK clauses and not its own,
+     declared 1 and moved 3, and the refusal is what surfaced it. The counter is the address. */
+  patchedView.n = (patchedView.n || 0) + 1;
+  const name = `${id}.control${patchedView.n}.mjs`;
+  const copy = new URL(`../../src/views/${name}`, import.meta.url);
   fs.writeFileSync(copy, src.split(find).join(repl));
   try {
-    return await import(`/src/views/${id}.control.mjs`);
+    return await import(`/src/views/${name}`);
   } finally {
     fs.rmSync(copy);
   }
@@ -412,6 +419,51 @@ async function wiringClauses(swap) {
   clause("the one-section view declares no seam and no frame",
     typeof dbg.DEBUGFS_METRICS.seamFrameFor !== "function",
     "debugfs is one table; a divider there would divide nothing");
+
+  /* ── What the pane seam carries with it, and which band is hit-tested ────────────────────
+   * The trace view has FIVE geometries derived from its right-hand edge -- the timeline track, the
+   * tick columns, the thumb, the scrub's inverse and the transport button -- and each was a second
+   * expression spelling `PANE_W`, so dragging the pane moved the table and left all five behind.
+   * The reader's words: *"live button is static, same with the timeline"*. A clause per geometry
+   * rather than one over the shared helper, because the defect was that they did NOT share it.
+   */
+  const xr = put.xray || await import("/src/views/xray.mjs");
+  const XM = xr.XRAY_METRICS;
+  const DX = -150;
+  const at = (off) => ({
+    right: XM.tableRightFor(W, off),
+    track: XM.trackWidthFor(W, off),
+    transport: XM.transportBoxFor(W, off).x,
+    thumb: XM.xOfStep(99, 100, W, off),
+    pane: XM.paneLeftFor(W, off),
+  });
+  const rest = at({});
+  const drag = at({ pane: DX });
+  for (const k of ["right", "track", "transport", "thumb"]) {
+    /* The thumb at the LAST step is the one that lands on the track's right edge, so it moves by
+     * the whole displacement; a thumb mid-track would move by a fraction and agree with a geometry
+     * derived from half the width, which is a sample chosen where the patch leaves it correct. */
+    clause(`the trace view's ${k} moves with the pane seam, by the same distance`,
+      drag[k] - rest[k] === DX,
+      `${k} ${rest[k]} -> ${drag[k]} (moved ${drag[k] - rest[k]}, wanted ${DX})`);
+  }
+  clause("...and the track still stops short of the pane it was narrowed by",
+    drag.track + SEAMS.SEAM_W <= drag.pane && rest.track + SEAMS.SEAM_W <= rest.pane,
+    `track ${drag.track} against pane at ${drag.pane}; a track running under the pane is the `
+    + "timeline drawn through the process list");
+  /* The band a press is tested against must be the band that is DRAWN. A view handed no `bandH`
+   * falls back to the LEARN band, so the trace tab -- which draws the plain one -- had its divider
+   * hit-tested 148 px up in the step rows. The reader's words: *"the bottom bit does not drag even
+   * though it looks like it should"*. Both heights are asked, because agreeing on one is what the
+   * fallback already did. */
+  for (const bandH of [xr.PLAIN_BAND_H, xr.LEARN_BAND_H]) {
+    const drawn = XM.bottomTopFor(H, bandH, {});
+    const hit = XM.seamFrameFor(W, H, {}, bandH)[0].pos;
+    clause(`the band seam is hit-tested where a ${bandH} px band is drawn`,
+      drawn === hit,
+      `drawn at ${drawn}, grabbable at ${hit}; a gap here is a hairline whose zone is `
+      + "somewhere else on the screen");
+  }
   return out;
 }
 
@@ -454,6 +506,51 @@ const CONTROLS = [
       "a seam that divides one section is not grabbable from another",
       "...and it is grabbable everywhere inside the section it does divide",
     ],
+  },
+  {
+    name: "track-ignores-the-seam",
+    /* The trace view as it SHIPPED, kept verbatim: the track's width spelled from the constant
+       `PANE_W` instead of the resolved pane. A view's wiring again, so it carries its own
+       `swap`. */
+    swap: {
+      xray: await patchedView(
+        "xray",
+        "  trackWidthFor: (wCss, off) => Math.max(1, XRAY_METRICS.tableRightFor(wCss, off) - PAD),",
+        "  trackWidthFor: (wCss, off) => Math.max(1, 0 * (off ? 1 : 1)\n"
+        + "    + Math.max(TABLE_W, wCss) - PAD - PANE_W - PANE_GAP - PAD),",
+      ),
+    },
+    why: "the timeline's width comes from the pane's DESIGN width rather than the one a reader "
+      + "dragged it to, so the track, its ticks and its thumb all stay where the undragged pane "
+      + "left them. The table's right edge moves and the timeline under it does not, so the track "
+      + "runs on through the process list -- which is the defect as it was reported: "
+      + "\"syscall trace doesn't work well with the resizing ... same with the timeline\".",
+    /* THREE clauses, and WHICH three is the finding: the thumb moves because it is derived from
+       the track, which is the sharing this needle removes everywhere EXCEPT the transport button.
+       That button reads `tableRightFor` directly, so it is still right in this world -- one of
+       five geometries surviving a break in the other four is exactly why each gets its own
+       clause rather than one over the helper they were supposed to share. */
+    moves: [
+      "the trace view's track moves with the pane seam, by the same distance",
+      "the trace view's thumb moves with the pane seam, by the same distance",
+      "...and the track still stops short of the pane it was narrowed by",
+    ],
+  },
+  {
+    name: "transport-ignores-the-seam",
+    swap: {
+      xray: await patchedView(
+        "xray",
+        "    const right = XRAY_METRICS.tableRightFor(wCss, off);",
+        "    const right = XRAY_METRICS.tableRightFor(wCss) + 0 * (off ? 1 : 1);",
+      ),
+    },
+    why: "the pause/play box is positioned from the undragged pane, so the drawn button and the "
+      + "box `inTransport` tests are the same expression and BOTH wrong -- they agree with each "
+      + "other and disagree with the window. The reader's words: \"live button is static\". It is "
+      + "the companion half of `track-ignores-the-seam` and moves a disjoint clause, which is what "
+      + "stops the two proving one fact twice.",
+    moves: ["the trace view's transport moves with the pane seam, by the same distance"],
   },
   {
     name: "no-span",

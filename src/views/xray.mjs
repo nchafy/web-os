@@ -379,14 +379,14 @@ const ROWS_CAP = rowsCapWith(0);
  *
  * `keep` decides the layer; it is called once per record and must not allocate.
  */
-function tickRuns(records, keep, wCss, cap = TICK_OPS_MAX) {
+function tickRuns(records, keep, wCss, off, cap = TICK_OPS_MAX) {
   const n = records.length;
-  const width = XRAY_METRICS.trackWidthFor(wCss);
+  const width = XRAY_METRICS.trackWidthFor(wCss, off);
   if (!n) return { runs: [], merged: 0 };
   const hit = new Uint8Array(width + 1);
   for (let i = 0; i < n; i += 1) {
     if (!keep(records[i])) continue;
-    const col = XRAY_METRICS.xOfStep(i, n, wCss) - PAD;
+    const col = XRAY_METRICS.xOfStep(i, n, wCss, off) - PAD;
     if (col >= 0 && col <= width) hit[col] = 1;
   }
   const runs = [];
@@ -486,12 +486,13 @@ export function pressVerb(st, xCss, yCss, down = true) {
     xCss, yCss, down,
   );
   if (seam) return seam;
-  if (down && XRAY_METRICS.inTransport(xCss, yCss, tableW)) return "pause";
+  if (down && XRAY_METRICS.inTransport(xCss, yCss, tableW, st.seamOffset)) return "pause";
   if (yCss >= CENSUS_H && yCss < STEPS_TOP - COLHEAD_H
-      && xCss >= PAD - 4 && xCss <= PAD + XRAY_METRICS.trackWidthFor(tableW) + 4) {
-    return `stepTo:${XRAY_METRICS.stepAtX(xCss, st.records.length, tableW)}`;
+      && xCss >= PAD - 4
+      && xCss <= PAD + XRAY_METRICS.trackWidthFor(tableW, st.seamOffset) + 4) {
+    return `stepTo:${XRAY_METRICS.stepAtX(xCss, st.records.length, tableW, st.seamOffset)}`;
   }
-  if (st.mode === "steps" && xCss >= XRAY_METRICS.paneLeftFor(tableW) - PANE_GAP
+  if (st.mode === "steps" && xCss >= XRAY_METRICS.paneLeftFor(tableW, st.seamOffset) - PANE_GAP
       && yCss < (st.bandTop || 0)) {
     /* The pane's own line stepping -- the first process row sits one line below the heading plus
      * its 2 px gap -- so a press lands on the line it looks like it lands on. */
@@ -970,7 +971,14 @@ export const XRAY_METRICS = Object.freeze({
    * the track (`cellAtPoint`'s rule, and its reason for rounding rather than flooring). */
   TIMELINE_H,
   timelineTopFor: () => CENSUS_H,
-  trackWidthFor: (wCss) => Math.max(1, Math.max(TABLE_W, wCss) - PAD - PANE_W - PANE_GAP - PAD),
+  /** Where the step list's own right edge is, which is the pane seam less the gutter. Every
+   *  geometry below reads THIS and never `PANE_W`: the pane is draggable, so a second expression
+   *  spelling the constant width reports the undragged edge forever. Measured before the fix —
+   *  at `w = 900` a pane dragged 150 px left leaves the table's edge at 474 and the timeline, the
+   *  ticks, the thumb and the transport button all at 624, so the track ran under the pane and the
+   *  button sat inside it (`bench/seams/probe.mjs`, `--control track-ignores-the-seam`). */
+  tableRightFor: (wCss, off) => XRAY_METRICS.paneLeftFor(wCss, off) - PANE_GAP,
+  trackWidthFor: (wCss, off) => Math.max(1, XRAY_METRICS.tableRightFor(wCss, off) - PAD),
   /**
    * THE PAUSE/PLAY BOX, AND ITS HIT TEST, AS A DECLARED PAIR.
    *
@@ -984,22 +992,22 @@ export const XRAY_METRICS = Object.freeze({
    * whose width `xOfStep` and `stepAtX` are both derived from — moving its right edge would move
    * every tick and every scrub answer with it.
    */
-  transportBoxFor: (wCss) => {
-    const right = XRAY_METRICS.paneLeftFor(wCss) - PANE_GAP;
+  transportBoxFor: (wCss, off) => {
+    const right = XRAY_METRICS.tableRightFor(wCss, off);
     return {
       x: right - TRANSPORT_W, y: TITLE_Y - 1, w: TRANSPORT_W, h: TRANSPORT_H,
     };
   },
-  inTransport: (xCss, yCss, wCss) => {
-    const b = XRAY_METRICS.transportBoxFor(wCss);
+  inTransport: (xCss, yCss, wCss, off) => {
+    const b = XRAY_METRICS.transportBoxFor(wCss, off);
     return xCss >= b.x && xCss <= b.x + b.w && yCss >= b.y && yCss <= b.y + b.h;
   },
-  xOfStep: (i, n, wCss) => {
-    const w = Math.max(1, Math.max(TABLE_W, wCss) - PAD - PANE_W - PANE_GAP - PAD);
+  xOfStep: (i, n, wCss, off) => {
+    const w = XRAY_METRICS.trackWidthFor(wCss, off);
     return n <= 1 ? PAD : PAD + Math.round((i / (n - 1)) * w);
   },
-  stepAtX: (xCss, n, wCss) => {
-    const w = Math.max(1, Math.max(TABLE_W, wCss) - PAD - PANE_W - PANE_GAP - PAD);
+  stepAtX: (xCss, n, wCss, off) => {
+    const w = XRAY_METRICS.trackWidthFor(wCss, off);
     if (n <= 1) return 0;
     return Math.max(0, Math.min(n - 1, Math.round(((xCss - PAD) / w) * (n - 1))));
   },
@@ -1436,7 +1444,7 @@ export function render(state) {
    * IT SAYS WHICH STATE IT IS IN AND NOT WHICH ACTION IT OFFERS. A button labelled `pause` while
    * the tail is already stopped is the ambiguity every transport control has; this one reads
    * `live` or `paused`, which is the thing a reader came to the window to find out. */
-  const tbox = XRAY_METRICS.transportBoxFor(tableW);
+  const tbox = XRAY_METRICS.transportBoxFor(tableW, seamOffset);
   ops.push({
     op: DL_FILL_RECT, a0: px(tbox.x), a1: px(tbox.y), a2: px(tbox.w), a3: px(tbox.h),
     a4: paused ? FAIL_INK : TRACK_FILL,
@@ -1505,7 +1513,7 @@ export function render(state) {
    * press would not reach — the pairing `XRAY_METRICS`' own docstring measures. */
   const trackY = CENSUS_H + 4;
   const trackH = 8;
-  const trackW = XRAY_METRICS.trackWidthFor(tableW);
+  const trackW = XRAY_METRICS.trackWidthFor(tableW, seamOffset);
   ops.push({
     op: DL_FILL_RECT, a0: px(PAD), a1: px(trackY), a2: px(trackW), a3: px(trackH),
     a4: TRACK_FILL,
@@ -1522,7 +1530,7 @@ export function render(state) {
   const litPid = mode === "process" ? intoPid : filterPid;
   let tickMerges = 0;
   if (litPid) {
-    const lit = tickRuns(records, (r) => r.pid === litPid, tableW);
+    const lit = tickRuns(records, (r) => r.pid === litPid, tableW, seamOffset);
     tickMerges += lit.merged;
     for (const run of lit.runs) {
       ops.push({
@@ -1531,7 +1539,8 @@ export function render(state) {
       });
     }
   }
-  const refused = tickRuns(records, (r) => r.kind === "exit" && r.r0 < 0, tableW);
+  const refused = tickRuns(records, (r) => r.kind === "exit" && r.r0 < 0, tableW,
+    seamOffset);
   tickMerges += refused.merged;
   for (const run of refused.runs) {
     ops.push({
@@ -1540,7 +1549,7 @@ export function render(state) {
     });
   }
   account.tickRunsMerged = tickMerges;
-  const thumbX = XRAY_METRICS.xOfStep(step, records.length, tableW);
+  const thumbX = XRAY_METRICS.xOfStep(step, records.length, tableW, seamOffset);
   ops.push({
     op: DL_FILL_RECT, a0: px(thumbX - 1), a1: px(trackY - 3), a2: Math.max(1, px(3)),
     a3: px(trackH + 6), a4: OUTLINE,

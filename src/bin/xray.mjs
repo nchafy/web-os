@@ -327,8 +327,24 @@ export function run(env) {
   const visible = () => visibleIn(records, { mode, intoPid, filterPid });
 
   const clamp = (v) => Math.min(Math.max(0, v), maxScrollFor(visible().length, maxRows));
-  /** The bottom band's top edge, in CSS px, for the band this run is drawing. */
-  const bandTop = () => XRAY_METRICS.bottomTopFor(viewH, bandH);
+  /* The seams a reader has dragged, and whether one is held. The view draws the hairlines whether
+   * or not this exists, so without it the dividers would be drawn and would not move -- a
+   * live-looking control that does nothing. */
+  const seam = { seamOffset: {}, seamHeld: null };
+  /* Declared ABOVE `bandTop`, which closes over it: the entry point is at the bottom of the module
+     but `relayout` runs on the first client event, so a declaration below the reader would be a
+     temporal dead zone reached only once a window exists (constraint 301). */
+
+  /** The bottom band's top edge, in CSS px, for the band this run is drawing, after whatever a
+   *  reader has dragged. The offsets ride along for `src/bin/inspect.mjs`'s reason: a divider drawn
+   *  where the default was while the hairline sits where the pointer left it is two answers to one
+   *  boundary. */
+  const bandTop = () => XRAY_METRICS.bottomTopFor(viewH, bandH, seam.seamOffset);
+  /** The band the rows must clear, which is the drawn one and not the declared one -- the distance
+   *  the divider moved from its default, through the clamped answer twice. `inspect`'s `relayout`
+   *  carries why it is not the raw offset. */
+  const drawnBandH = () => bandH
+    + (XRAY_METRICS.bottomTopFor(viewH, bandH, {}) - bandTop());
 
   const setScroll = (v) => {
     scroll = v;
@@ -345,7 +361,7 @@ export function run(env) {
     tableW = Math.max(wCss, TABLE_W);
     viewH = hCss;
     S = dpr;
-    maxRows = XRAY_METRICS.maxRows(hCss, bandH);
+    maxRows = XRAY_METRICS.maxRows(hCss, drawnBandH());
     account.maxRows = maxRows;
     setScroll(clamp(scroll));
   };
@@ -448,11 +464,6 @@ export function run(env) {
    *  object cannot alias. `publish` and `readAnatomy` are performed HERE and not in the reducer:
    *  the first writes this program's account and the second is a `/proc` read, which is a
    *  capability `src/views/` may not hold. */
-  /* The seams a reader has dragged, and whether one is held. The view draws the hairlines whether
-   * or not this exists, so without it the dividers would be drawn and would not move -- a
-   * live-looking control that does nothing. */
-  const seam = { seamOffset: {}, seamHeld: null };
-
   const navigate = (verb, { down = true } = {}) => {
     const st = {
       records, step, mode, intoPid, filterPid, paneCursor, scroll, maxRows,
