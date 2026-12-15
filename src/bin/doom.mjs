@@ -2687,6 +2687,8 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
     thinkers: [],
     // The animated lights, apart from the thinkers for the reason given where they are spawned.
     lights: [],
+    // The scrolling walls. Neither thinkers nor triggerable -- see `scrollers` (428).
+    scrollers: [],
     // One active thinker per sector, by sector index, so a second trigger is refused rather than
     // stacked. Doom's `P_SectorActive`.
     active: new Map(),
@@ -2801,6 +2803,9 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
       /* How many light LINE specials fired. Apart from `lightChanges`, which a line special does
        * not touch unless it started a strobe (426). */
       lightLinesFired: 0,
+      /* How many scrollers were ticked. **Not a count of units moved** -- it counts iterations, so
+       * it reports the same figure over a tree whose walls do not move (428). */
+      scrollSteps: 0,
     },
   };
   /* `P_SpawnSpecials`' light half, which needs the world's own random number generator and its stat
@@ -2813,6 +2818,7 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
    * into a loop that runs to its own cap, which is what three clauses in
    * `bench/m37-doom/specials.mjs` measured as a door taking 3,000 tics to open. */
   world.lights = lightThinkers(world);
+  world.scrollers = scrollers(world);
   return world;
 }
 
@@ -3543,6 +3549,41 @@ export function startLightStrobing(world, lineIndex) {
   return started;
 }
 
+/**
+ * The animated line specials (`p_spec.c:1113-1124`, registry at `:1335-1347`).
+ *
+ * One case in the original: **special 48 adds `FRACUNIT` to its FRONT side's `textureoffset`, every
+ * tic, for ever.** Not a thinker and not triggered -- `P_UpdateSpecials` walks a list built once at
+ * load, so a 48 cannot be fired, spent or stopped, and `LINE_SPECIALS` must not carry a row for it.
+ * Eleven lines in episode one are 48 and all eleven were still.
+ *
+ * **`scrollBase` is the side's own `xOff` as the WAD spelled it**, for `baseLight`'s reason (426):
+ * the parsed level is shared between worlds and with the renderer, so the offset has to be
+ * restorable or a second world starts wherever the first one's scroll reached.
+ */
+export function scrollers(world) {
+  const { level } = world;
+  const out = [];
+  for (let i = 0; i < level.lines.length; i += 1) {
+    if (level.lines[i].special !== 48) continue;
+    const sideIndex = level.lines[i].right;
+    if (sideIndex < 0) continue;
+    const side = level.sides[sideIndex];
+    if (side.scrollBase === undefined) side.scrollBase = side.xOff;
+    side.xOff = side.scrollBase;
+    out.push({ verb: "scroll", line: i, side: sideIndex });
+  }
+  return out;
+}
+
+/** One tic of every scroller: `+= FRACUNIT`, which is one texture unit. */
+export function runScrollers(world) {
+  for (const sc of world.scrollers) {
+    world.level.sides[sc.side].xOff += 1;
+    world.stats.scrollSteps += 1;
+  }
+}
+
 function pressSwitch(world, lineIndex, row) {
   /* `TRIG.SHOOT` is here too, and for the same reason: `P_ShootSpecialLine` calls
    * `P_ChangeSwitchTexture` for all three of its specials, with `useAgain` 0, 1, 0 -- which is
@@ -3804,6 +3845,8 @@ export function runTic(world) {
   world.thinkers = keep;
   // The lights, which retire for nothing and so are never in `keep`.
   for (const li of world.lights) li.tick();
+  // The scrolling walls, which are not thinkers at all.
+  runScrollers(world);
   /* The monsters, after the sectors. Doom runs its mobj thinkers in the same list as its sector
    * thinkers; the order matters only where a lift carries a monster, which this port does not
    * do -- stated rather than implied, because a reader looking for it will not find it. */

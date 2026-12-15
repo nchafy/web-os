@@ -1447,6 +1447,94 @@ function readingsOf(mod) {
     }
   }
 
+  /* The scrolling walls (428). Special 48 is not a thinker and not triggerable: `P_UpdateSpecials`
+   * walks a list built once at load and adds `FRACUNIT` to the FRONT side's `textureoffset` every
+   * tic. Eleven lines in episode one, all `COMPBLUE` and all one-sided. */
+  {
+    let total = 0;
+    const maps = [];
+    for (const name of EPISODE) {
+      const lv = mod.readLevel(wad, name);
+      const w = mod.makeWorld(lv);
+      if (!w.scrollers.length) continue;
+      total += w.scrollers.length;
+      maps.push(`${name}x${w.scrollers.length}`);
+    }
+    out.scrollersInEpisode = total;
+    out.scrollerMaps = maps.join(" ");
+
+    // One unit a tic, and a second world off the same level back at the WAD's own offset.
+    {
+      const lv = mod.readLevel(wad, "E1M2");
+      const w = mod.makeWorld(lv);
+      // -1 where there is no scroller at all, which a control can produce: reading `[0].side` off
+      // an empty list throws, and a control that throws prints neither PASS nor FAIL.
+      const sc = w.scrollers[0] || null;
+      const base = sc ? lv.sides[sc.side].xOff : -1;
+      for (let t = 0; t < 35; t += 1) mod.runTic(w);
+      out.scrollAfter35Tics = sc ? lv.sides[sc.side].xOff - base : -1;
+      out.scrollStepsCounted = w.stats.scrollSteps;
+      out.scrollIsNotATrigger = mod.LINE_SPECIALS[48] === undefined ? 1 : 0;
+      mod.makeWorld(lv);
+      out.secondWorldScrollReset = sc && lv.sides[sc.side].xOff === base ? 1 : 0;
+    }
+
+    /* **Does the offset reach the picture?** Every other reading here is arithmetic on a field, and
+     * a field the renderer ignores would satisfy all of them. So each scroller is looked at from
+     * six viewpoints -- three distances either side of its own midpoint, aimed at it -- and the
+     * frame is hashed with the side at its base offset and again 64 units along. The lights are
+     * emptied first, because a flicker moves the frame too. 5 of 66 viewpoints see a difference;
+     * the rest are inside a wall, facing away, or too far for a 64-unit shift to land on a
+     * different texel. */
+    {
+      const hashOf = (f) => {
+        let h = 0;
+        for (const b2 of f) h = ((h * 31) + b2) >>> 0;
+        return h;
+      };
+      let tried = 0;
+      let moved = 0;
+      for (const name of ["E1M2", "E1M6"]) {
+        const lv = mod.readLevel(wad, name);
+        const w = mod.makeWorld(lv);
+        w.lights.length = 0;
+        const rr = mod.makeRenderer(wad, lv);
+        for (const sc of w.scrollers) {
+          const L = lv.lines[sc.line];
+          const ax = lv.vertX[L.v1];
+          const ay = lv.vertY[L.v1];
+          const bx = lv.vertX[L.v2];
+          const by = lv.vertY[L.v2];
+          const mx = (ax + bx) / 2;
+          const my = (ay + by) / 2;
+          const dx = bx - ax;
+          const dy = by - ay;
+          const len = Math.hypot(dx, dy) || 1;
+          for (const sgn of [1, -1]) {
+            for (const back of [64, 128, 256]) {
+              const vx = mx + (sgn * (dy / len) * back);
+              const vy = my - (sgn * (dx / len) * back);
+              const sec = mod.sectorAt(lv, vx, vy);
+              if (sec < 0) continue;
+              const view = { x: vx, y: vy, z: lv.sectors[sec].floor + 41,
+                angle: Math.atan2(my - vy, mx - vx) };
+              tried += 1;
+              mod.renderFrame(rr, view);
+              const h0 = hashOf(rr.frame);
+              lv.sides[sc.side].xOff += 64;
+              mod.renderFrame(rr, view);
+              const h1 = hashOf(rr.frame);
+              lv.sides[sc.side].xOff -= 64;
+              if (h0 !== h1) moved += 1;
+            }
+          }
+        }
+      }
+      out.scrollViewpoints = tried;
+      out.scrollViewpointsThatMoved = moved;
+    }
+  }
+
   return out;
 }
 
@@ -1805,7 +1893,55 @@ ok("a strobe line starts one strobe per tagged sector, and none on a sector alre
   BASE.strobeLineStarted === 3 && BASE.strobeLineSkippedAnActiveSector === 1,
   { started: BASE.strobeLineStarted, skippedActive: BASE.strobeLineSkippedAnActiveSector });
 
+/* The scrolling walls (428).
+ *
+ * `scrollIsNotATrigger` asserts `LINE_SPECIALS` carries NO row for 48, which is the structural
+ * half: the original's scroller is a list built at load, so a 48 cannot be fired, spent or
+ * stopped, and a row for it would make it all three. */
+ok("every special-48 line scrolls, one unit a tic, and is not a trigger",
+  BASE.scrollersInEpisode === 11 && BASE.scrollerMaps === "E1M2x2 E1M6x9"
+  && BASE.scrollAfter35Tics === 35 && BASE.scrollStepsCounted === 70
+  && BASE.scrollIsNotATrigger === 1 && BASE.secondWorldScrollReset === 1,
+  { scrollers: BASE.scrollersInEpisode, maps: BASE.scrollerMaps,
+    after35: BASE.scrollAfter35Tics, steps: BASE.scrollStepsCounted,
+    notATrigger: BASE.scrollIsNotATrigger, reset: BASE.secondWorldScrollReset });
+
+/* ...and the offset reaches the PICTURE. Without this clause every other scroll reading is
+ * arithmetic on a field, and a field the renderer ignores satisfies all of them. */
+ok("...and the offset moves what is drawn, from a viewpoint that can see it",
+  BASE.scrollViewpoints === 66 && BASE.scrollViewpointsThatMoved === 5,
+  { viewpoints: BASE.scrollViewpoints, moved: BASE.scrollViewpointsThatMoved });
+
 const BREAKS = {
+  "walls-do-not-scroll": {
+    why: "`P_UpdateSpecials`' one animating case removed, which is the tree as it shipped: eleven "
+      + "`COMPBLUE` walls in the episode stand still. Nothing throws, and a reader who has not "
+      + "played the original cannot tell.",
+    find: "    world.level.sides[sc.side].xOff += 1;",
+    with: "",
+    mustMove: ["scrollAfter35Tics"],
+    /* `scrollViewpointsThatMoved` HOLDS, and that is deliberate: that reading shifts the offset by
+     * hand to ask whether the RENDERER reads it, so it is about the renderer and not about the
+     * tic. `walls-scroll-the-back-side` is what moves it. */
+    /* `scrollStepsCounted` HOLDS at 70, and that is worth stating: the counter counts scrollers
+     * TICKED and not units moved, so it reports 70 scrolls over a tree where no wall moved. A
+     * reading of work done is not a reading of work having an effect. */
+    mustHold: ["scrollersInEpisode", "scrollerMaps", "secondWorldScrollReset", "scrollStepsCounted",
+      "scrollViewpoints", "scrollViewpointsThatMoved"],
+  },
+  "walls-scroll-the-back-side": {
+    why: "`sidenum[1]` where the original writes `sidenum[0]`. Every special-48 line in the "
+      + "episode is ONE-SIDED, so the back side does not exist and the registry drops all 11. "
+      + "The picture is identical to a tree with no scroller at all.",
+    find: "    const sideIndex = level.lines[i].right;",
+    with: "    const sideIndex = level.lines[i].left;",
+    mustMove: ["scrollersInEpisode", "scrollerMaps", "scrollAfter35Tics", "scrollStepsCounted",
+      "scrollViewpoints", "scrollViewpointsThatMoved", "secondWorldScrollReset"],
+    /* `secondWorldScrollReset` moves to 0 because there is no scroller to reset -- the reading is
+     * `sc && ...` and `sc` is null. It is declared here rather than left out, since a 0 that means
+     * "nothing to measure" and a 0 that means "the reset failed" are the same number. */
+    mustHold: ["scrollIsNotATrigger", "lightThinkers"],
+  },
   "brightest-near-is-per-sector": {
     why: "`bright` moved inside `EV_LightTurnOn`'s sector loop, so each tagged sector searches its "
       + "own neighbours. It is the obvious repair for a variable that looks like it was meant to "

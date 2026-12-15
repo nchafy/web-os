@@ -6189,3 +6189,32 @@ and
     **Adding 138 and 139 moved the switch census of constraint 423 from 61/51 to 62/52, and the
     repeatable count from 15 to 16.** A USE special with a tag is a switch, so the census tracks the
     table. Third time: the figure is coupled to its subject, which is why it keeps moving.
+
+428. **A wall can scroll, and eleven in episode one do.** `P_UpdateSpecials`' one animating case
+    (`p_spec.c:1113-1124`): special 48 adds `FRACUNIT` to its FRONT side's `textureoffset`, every
+    tic. Measured over Freedoom's episode one: two lines on E1M2 and nine on E1M6, all `COMPBLUE`
+    and all one-sided, and every one of them was still.
+
+    **It is not a thinker and not a trigger, and `LINE_SPECIALS` MUST carry no row for 48.** The
+    registry is a list built once at load (`p_spec.c:1335-1347`), so a 48 cannot be fired, spent or
+    stopped. A row would make it all three, and the clause asserts the absence rather than assuming
+    it.
+
+    **`sidenum[0]` is the front side and the distinction is not cosmetic here.** Every special-48
+    line in the episode is one-sided, so taking the back side drops all eleven and the picture is
+    identical to a tree with no scroller at all — `--control walls-scroll-the-back-side`, which
+    moves six readings where a reader would see nothing.
+
+    **The offset has to be shown to reach the PICTURE.** Every other reading is arithmetic on a
+    field, and a field the renderer ignores satisfies all of them. So each scroller is looked at
+    from six viewpoints — three distances either side of its own midpoint, aimed at it — with the
+    lights emptied so a flicker cannot move the frame, and the frame is hashed at the base offset and again
+    64 units along. 5 of 66 viewpoints differ; the rest are inside a wall, facing away, or too far
+    for 64 units to land on another texel. **The first attempt at this reported 0 of 54 and was
+    read as a renderer that ignores `xOff`** — the view object carried `ang` where `renderFrame`
+    reads `angle`, so every frame was empty with `wallPixels: 0`, and an undefined field is not an
+    error anywhere. A frame-difference reading MUST be taken beside a non-zero pixel count.
+
+    **`scrollBase` on the side is `baseLight`'s rule from 426**, for the same reason: the parsed
+    level is shared between worlds and with the renderer, so a second world off one level starts
+    where the first one's scroll reached unless the WAD's own offset is kept.
