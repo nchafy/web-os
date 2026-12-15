@@ -1135,6 +1135,13 @@ const MENU_PAD = 4;
  * ABOVE `FILES_METRICS` for that object's own reason: it is an object literal evaluated at module
  * load, so everything it names must already be initialised. */
 let pal = paletteFor(SCHEME_DEFAULT);
+/* `BAND` IS DECLARED WITH THESE AND NOT BELOW THE TABLE IT FEEDS. `bindPalette`
+ * ASSIGNS it and is CALLED at module scope, so a `let BAND;` after that call left the
+ * assignment inside the declaration's temporal dead zone: `Cannot access 'BAND' before
+ * initialization`, thrown at load, which took the whole desktop down. `node --check`
+ * parses and does not execute and `scripts/check_pages.py` does the same, so NOTHING in
+ * the fast gates can see it (301). */
+let BAND;
 let SELECT_FILL, SELECT_FILL_DIR, LIT_FILL, PAPER, DESKTOP_PAPER, DESKTOP_INK, OUTLINE, BAND_UNKNOWN, INK, INK_DIM, INK_SELECTED, HEAD_INK, HEAD_RULE, BAND_DIR, FOCUS_RING, BAND_WASH, BAND_EDGE, CRUMB_FILL, CRUMB_LIT, THUMB_PLATE;
 
 /**
@@ -1218,17 +1225,6 @@ export const FILES_METRICS = Object.freeze({
   }),
 });
 
-/**
- * A DESKTOP'S PAPER, AND IT IS NO PAPER AT ALL: fully transparent, so the WALLPAPER is what a
- * reader sees between the icons.
- */
-/**
- * AND SO A DESKTOP'S LABEL INK IS NOT `INK`: the ink a window's body ground owes a floor against is
- * meaningless over a wallpaper no scheme changes. `src/abi.mjs`'s `DESKTOP_INK` carries the
- * measurement.
- */
-/** A row's colour IS ITS FORMAT, because that is the only thing a reader can see without text. */
-let BAND;
 /* THE INK. A list is read, so the contrast between these and `PAPER` is the whole of whether it
    works — and the selected row inverts, which is what every file manager does. */
 /** A DIRECTORY'S BAND, which is a kind rather than a format: amber, because that is the colour the

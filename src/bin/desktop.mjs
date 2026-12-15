@@ -43,6 +43,11 @@ import {
 
 const NAME = "desktop";
 
+/** The control panel, for the rows that open it. DECLARED HERE AND NOT BESIDE `TRAY_PROG`,
+ *  because `OPENS_OWN_WINDOW` reads it at module scope and a `const` below that table leaves
+ *  the read in its temporal dead zone — thrown at load, and invisible to `node --check`. */
+const CONTROL_PROG = "control";
+
 /**
  * The mode a copied shortcut gets. 0o644 AND NOT THE BASE'S 0o444: the copy is the READER'S file
  * from the moment it lands, and one they could not rename, edit or delete would be a shortcut the
@@ -173,9 +178,6 @@ const TRAY_PROG = "top";
 /** The program a scheme is actually changed by, from every one of the three switches. A tray row
  *  that wrote the file itself would be a second writer and a second broadcaster of one fact. */
 const SCHEME_PROG = "color-scheme";
-
-/** The control panel, for the row that opens it. */
-const CONTROL_PROG = "control";
 
 /**
  * The pin list as NAMES in the file's order: `{names, fromFile}`.

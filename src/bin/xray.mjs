@@ -208,6 +208,20 @@ const DEFAULT_H = STEPS_TOP + ROWS_WANTED * ROW_H + LEARN_BAND_H + FOOT_H;
 /* THE PALETTE, BOUND AND NOT OWNED. `PALETTE` in `src/abi.mjs` holds these roles once, for every
  * program and for the chrome; this file names them locally so each draw site still reads as prose
  * about its own surfaces. */
+/**
+ * THE FOUR VERDICTS AND THEIR MARKS, which are `docs/LEARNING-MODE.md` §7's own — `● live
+ * ◐ partial ◑ inverted ○ absent`. A claim about THE SYSTEM.
+ *
+ * THE GLYPHS ARE NOT DRAWN AND THE WORD IS. `advanceWidth` prices printable ASCII only
+ * (`ADV_CP_MIN..ADV_CP_MAX`), so `●` has no advance and a run containing one cannot be laid out.
+ * The marks are kept here because they are the document's vocabulary and a reader of this file
+ * should find them; `ink` is what the window actually distinguishes them by.
+ *
+ * `inverted` IS THE ONE THAT NEEDS SAYING: the mechanism exists here but runs the other way round
+ * from a native system — not missing, not faithful, reversed. It gets its own ink because a reader
+ * who read it as `live` would carry the wrong lesson away.
+ */
+let VERDICTS;
 let pal = paletteFor(SCHEME_DEFAULT);
 let PAPER, INK, INK_DIM, HEAD_INK, RULE, CURSOR_FILL, OUTLINE, BAND_PAPER, TRACK_FILL, FAIL_INK, SELF_INK, INSIDE_INK;
 
@@ -256,20 +270,6 @@ bindPalette(SCHEME_DEFAULT);
  *  to subtract this program by eye. */
 /** A PROCESS THAT IS INSIDE A CALL at the current step — the amber of a thing in flight. */
 
-/**
- * THE FOUR VERDICTS AND THEIR MARKS, which are `docs/LEARNING-MODE.md` §7's own — `● live
- * ◐ partial ◑ inverted ○ absent`. A claim about THE SYSTEM.
- *
- * THE GLYPHS ARE NOT DRAWN AND THE WORD IS. `advanceWidth` prices printable ASCII only
- * (`ADV_CP_MIN..ADV_CP_MAX`), so `●` has no advance and a run containing one cannot be laid out.
- * The marks are kept here because they are the document's vocabulary and a reader of this file
- * should find them; `ink` is what the window actually distinguishes them by.
- *
- * `inverted` IS THE ONE THAT NEEDS SAYING: the mechanism exists here but runs the other way round
- * from a native system — not missing, not faithful, reversed. It gets its own ink because a reader
- * who read it as `live` would carry the wrong lesson away.
- */
-let VERDICTS;
 
 /** THE THREE HONESTY CATEGORIES, `docs/LEARNING-MODE.md` §2's own. A claim about THE VIEW. An
  *  array because the order is the document's and a lesson's value is matched against it. */

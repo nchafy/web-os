@@ -23,12 +23,18 @@ import {
   POLLIN, POLLHUP, POLLERR, POLLNVAL,
   EINTR, EHOSTGONE,
   WEV_KEY, WEV_POINTER, WEV_CLOSE, WEV_DESTROYED, WEV_CLIENT,
-  WPTR_DOWN, WPTR_LEAVE, WPTR_LEFT, pointerAt,
+  WPTR_DOWN, WPTR_LEAVE, pointerAt,
   WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END, keysymOf, keyBytesOf,
   SIGUSR1, SIG_HANDLE,
   SCHEME_DEFAULT, SCHEME_LIGHT, SCHEME_DARK, SCHEME_NO_PREFERENCE, SCHEME_NAME,
   paletteFor, advanceWidth,
 } from "/src/abi.mjs";
+
+/** The PRIMARY button in a `WEV_POINTER`'s `c`, which carries the browser's `event.buttons` mask
+ *  verbatim (`pointerAt`). Named here for `src/bin/files.mjs`' `BTN_RIGHT`'s reason: the ABI has no
+ *  `WPTR_*` bit for a button, because the mask is already in the record and a second spelling of it
+ *  would be two fields that can disagree. */
+const BTN_LEFT = 1;
 
 const NAME = "control";
 
@@ -447,7 +453,7 @@ export function run(env) {
         const at = std.cssPointAt(ev, S);
         const n = CONTROL_METRICS.rowAtPoint(at.x, at.y);
         if (p.mods & WPTR_DOWN) {
-          if (p.mods & WPTR_LEFT && n >= 0) {
+          if ((p.buttons & BTN_LEFT) && n >= 0) {
             cursor = n;
             account.cursor = cursor;
             choose(n);

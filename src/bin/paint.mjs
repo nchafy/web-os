@@ -69,6 +69,16 @@ const MARK_LINE = 2;
 /* THE PALETTE, BOUND AND NOT OWNED — `PALETTE` in `src/abi.mjs`, which every program and the
  * chrome read. The local names are what keep each draw site reading as prose about its own
  * surfaces. */
+/**
+ * THE SIX INKS A READER DRAWS WITH, which are CONTENT and not chrome — a stroke is the document,
+ * so no contrast floor governs it and the hues are not the scheme's roles.
+ *
+ * INK 1 IS THE EXCEPTION AND IS THE SCHEME'S. It was 0xdde3eb and commented "paper white", which
+ * is not a colour but a STATEMENT ABOUT THE PAPER: the one ink that always reads, because it is
+ * whatever the paper is not. Left as a literal it would be a near-white stroke on a near-white
+ * paper — a pencil that draws nothing, in the default scheme.
+ */
+let INK;
 let pal = paletteFor(SCHEME_DEFAULT);
 let PAPER;
 
@@ -97,16 +107,6 @@ function bindPalette(scheme, prefersDark = false) {
   PAPER = pal.PAPER;
 }
 bindPalette(SCHEME_DEFAULT);
-/**
- * THE SIX INKS A READER DRAWS WITH, which are CONTENT and not chrome — a stroke is the document,
- * so no contrast floor governs it and the hues are not the scheme's roles.
- *
- * INK 1 IS THE EXCEPTION AND IS THE SCHEME'S. It was 0xdde3eb and commented "paper white", which
- * is not a colour but a STATEMENT ABOUT THE PAPER: the one ink that always reads, because it is
- * whatever the paper is not. Left as a literal it would be a near-white stroke on a near-white
- * paper — a pencil that draws nothing, in the default scheme.
- */
-let INK;
 
 /** THE TEST PATTERN THE PIXEL PROOF ASSERTS ON, and it is in the shipped program rather than in a
  *  bench fixture because a pattern drawn by a program a reader can also run is a proof about the
