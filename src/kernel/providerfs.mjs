@@ -113,6 +113,7 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({ name: "bin/paint", path: "src/bin/paint.mjs" }),
   Object.freeze({ name: "bin/editor", path: "src/bin/editor.mjs" }),
   Object.freeze({ name: "bin/clip", path: "src/bin/clip.mjs" }),
+  Object.freeze({ name: "bin/color-scheme", path: "src/bin/color-scheme.mjs" }),
   Object.freeze({ name: "bin/files", path: "src/bin/files.mjs" }),
   Object.freeze({ name: "bin/imgview", path: "src/bin/imgview.mjs" }),
   Object.freeze({ name: "bin/desktop", path: "src/bin/desktop.mjs" }),

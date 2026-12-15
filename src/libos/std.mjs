@@ -5,7 +5,9 @@
 // caching a file description is the first thing that would break it.
 
 import {
-  E, MAX_INLINE, O_DIRECTORY, O_RDONLY, errName, S_IFMT, S_IFDIR,
+  E, MAX_INLINE, O_DIRECTORY, O_RDONLY, O_WRONLY, O_CREAT, O_TRUNC,
+  errName, S_IFMT, S_IFDIR,
+  SCHEME_DEFAULT, SCHEME_NAME, SCHEME_BY_NAME,
   DOBJ_TEXT, DOBJ_PNG, DOBJ_BITMAP,
   WICON_GENERIC, WICON_FOLDER, WICON_TEXT, WICON_IMAGE, WICON_PROGRAM,
   WICON_TERMINAL, WICON_COMPUTER, WICON_TRASH, WICON_PAINT, WICON_EDITOR, WICON_FILES,
@@ -728,6 +730,118 @@ export const STATE_HOME_REL = ".local/state";
  *  write there is refused EROFS rather than silently landing somewhere else. */
 export function configPathFor(dir, leaf) {
   return `${dir}/${CONFIG_HOME_REL}/${leaf}`;
+}
+
+/* ---- the colour scheme, as a setting ---------------------------------------------------------
+ *
+ * THE LEAF IS THE SPEC'S OWN KEY NAME. xdg-desktop-portal's Settings interface publishes
+ * `color-scheme` in the `org.freedesktop.appearance` namespace, with `0` no-preference, `1`
+ * prefer-dark and `2` prefer-light
+ * (<https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Settings.html>) —
+ * which is where `SCHEME_NO_PREFERENCE`/`SCHEME_DARK`/`SCHEME_LIGHT` get both their names and their
+ * numbers. GNOME spells the same setting `org.gnome.desktop.interface color-scheme`. There is no
+ * D-Bus here and no gsettings, so the file IS the interface, and it is named for the key it holds
+ * rather than for the namespace: `appearance` would name a group with one member.
+ *
+ * WHY A FILE AND NOT A SYSCALL. A scheme is userland's convention, exactly as an icon name and a
+ * file association are (`ICON_BY_NAME`, `FORMAT_BY_EXT`): the kernel knows no colours. Giving it a
+ * syscall would make it kernel state, and the kernel would then owe every process an answer about
+ * something no kernel here has an opinion on.
+ *
+ * IT IS READ AND NOT CACHED, which is `readPins`' rule in `src/bin/desktop.mjs` and for its reason:
+ * it is a file a reader can change with `color-scheme`, with `editor`, or with `rm`, and a cached
+ * copy is the thing every one of those routes would have to remember to invalidate.
+ */
+export const SCHEME_LEAF = "color-scheme";
+
+/** The file's mode, and the cap on how much of it is read. One word on one line is the whole
+ *  grammar, so 256 bytes is already generous — a larger file is not this setting and is refused as
+ *  such rather than scanned. */
+export const SCHEME_MODE = 0o644;
+export const SCHEME_MAX = 256;
+
+/** Where this session's colour scheme is. `dir` is `sessionDir(env).dir`, the caller's to resolve —
+ *  `configPathFor`'s rule, so the read-only base answers EROFS on a write rather than landing
+ *  somewhere else. */
+export function schemePathFor(dir) {
+  return configPathFor(dir, SCHEME_LEAF);
+}
+
+/**
+ * THE SCHEME THIS SESSION ASKED FOR: `{scheme, fromFile, why}`.
+ *
+ * `scheme` IS ALWAYS ONE OF THE THREE `SCHEME_*` INTEGERS, and an absent file is not an error —
+ * nobody has chosen, so the answer is `SCHEME_DEFAULT` with `fromFile: false`. `why` is non-empty
+ * exactly when something was wrong, and it names it: `sessionDir`'s rule, because a program that
+ * quietly drew the default is one a reader cannot tell from a setting that failed to load.
+ *
+ * AN UNREADABLE VALUE IS A `why` AND NOT A THROW. The file is a reader's to edit by hand, so a typo
+ * in it must leave them with a desktop they can still reach the switch from. The word is reported
+ * back verbatim, truncated, so the message names what they actually typed.
+ */
+export function readScheme(env, path) {
+  /* `unInterrupted` IS LOAD-BEARING HERE AND THE REASON IS THE SIGNAL THAT ASKED FOR THIS READ.
+   * The bit that woke a program's poll is STILL PENDING when this call issues — the entry check
+   * interrupts rather than observes — so the first `stat` inside `readFileText` answers -EINTR
+   * without reading anything. Measured: a `color-scheme dark` reached an open editor, which called
+   * this and got `-EINTR`, reported the scheme as unchanged, and stayed light. That is constraint
+   * 325 exactly — a FIRST syscall can be the interrupted one — arriving through a new door. */
+  const got = unInterrupted(() => readFileText(env, path, SCHEME_MAX));
+  if (typeof got === "number") {
+    if (got === -E.ENOENT) return { scheme: SCHEME_DEFAULT, fromFile: false, why: "" };
+    return { scheme: SCHEME_DEFAULT, fromFile: false, why: `${path}: ${errnoName(got)}` };
+  }
+  // `#` COMMENTS AND BLANK LINES, as `readPins` takes them, so a reader can leave themselves a note
+  // beside the word. The FIRST non-empty line wins and the rest are ignored: a second word would be
+  // a second setting, and this file holds one.
+  let word = "";
+  for (const line of lines(got)) {
+    const bare = line.split("#")[0].trim();
+    if (bare) { word = bare; break; }
+  }
+  if (!word) return { scheme: SCHEME_DEFAULT, fromFile: false, why: `${path}: holds no value` };
+  const scheme = SCHEME_BY_NAME[word.toLowerCase()];
+  if (scheme === undefined) {
+    return {
+      scheme: SCHEME_DEFAULT,
+      fromFile: false,
+      why: `${path}: ${JSON.stringify(word.slice(0, 32))} is not one of `
+        + `${Object.keys(SCHEME_BY_NAME).join(", ")}`,
+    };
+  }
+  return { scheme, fromFile: true, why: "" };
+}
+
+/**
+ * Write the colour scheme. Returns 0, or a negative errno.
+ *
+ * `fsync` IS WHAT MAKES IT SURVIVE A RELOAD (constraint 23), which is `writePins`' reason: writes
+ * are buffered and only `fsync`, a snapshot or an idle flush pays for durability, and a scheme a
+ * reader chose and lost on reload is the whole of what this setting is for.
+ *
+ * THE NAME IS WRITTEN AND NOT THE NUMBER. The integers are an ABI and the file is a reader's, so
+ * `dark` is what goes in it — a file holding `1` is one nobody can edit without this table.
+ */
+export function writeScheme(env, path, scheme) {
+  const name = SCHEME_NAME[scheme];
+  if (name === undefined) return -E.EINVAL;
+  // THE OPEN RETRIES FOR `readScheme`'S REASON: a switch pressed in one window signals every
+  // process, so this program's own first syscall can be the interrupted one.
+  const fd = unInterrupted(() => env.fs.open(path, O_WRONLY | O_CREAT | O_TRUNC, SCHEME_MODE));
+  if (fd < 0) return fd;
+  try {
+    const buf = bytes(`${name}\n`);
+    const w = env.fs.write(fd, buf);
+    if (w < 0) return w;
+    // `env.fs.write` ALREADY CONSUMES SHORT COUNTS, so a short return is a sink that stopped taking
+    // bytes rather than a partial call to finish — `writePins`' EPERM, for the same condition.
+    if (w !== buf.length) return -E.EPERM;
+    const synced = env.fs.fsync(fd);
+    if (synced < 0) return synced;
+  } finally {
+    env.fs.close(fd);
+  }
+  return 0;
 }
 
 /**

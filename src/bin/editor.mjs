@@ -155,6 +155,7 @@ import {
   TEXT_SIZES, ADVANCE_PATH, MONO_ADVANCE_PER_PX, decodeAdvances, advanceWidth,
   encodeTextRun, keyBytesOf, keysymOf, itemAt, wheelAt, pointerAt,
   paletteFor, SCHEME_DEFAULT,
+  SIGUSR1, SIG_HANDLE,
 } from "/src/abi.mjs";
 
 const NAME = "editor";
@@ -388,19 +389,43 @@ const SA_HIT_TYPE = -2;
  * prose about this program's own surfaces, and that the next scheme is one reassignment here rather
  * than forty renames in the draw code.
  *
- * `SCHEME_DEFAULT` AND NOT A SETTING, YET. Reading the reader's choice needs a file, and this is
- * read at module scope — before `main` has an `env`. The scheme the setting selects arrives in the
- * slice that adds the file; until then every program resolves the same default, which is the
- * property that makes the four of them one palette at all.
+ * `SCHEME_DEFAULT` AT MODULE SCOPE, AND THE SETTING IN `run`. This is read before `main` has an
+ * `env`, so the default is what a program starts with and `applyScheme` is what replaces it — see
+ * `bindPalette`.
  */
-const pal = paletteFor(SCHEME_DEFAULT);
-const PAPER = pal.PAPER;
-const INK = pal.INK;
-const INK_DIM = pal.INK_DIM;
-const RULE = pal.RULE;
+let pal = paletteFor(SCHEME_DEFAULT);
+let PAPER, INK, INK_DIM, RULE, FOOT_FILL, MARK_INK, MARK_GLYPH;
+let BAR_TRACK, BAR_THUMB, BAR_THUMB_EDGE;
+
+/**
+ * BIND THIS MODULE'S COLOUR NAMES TO `scheme`'S PALETTE. THE ONE PLACE THE MAPPING IS WRITTEN.
+ *
+ * `let` AND NOT `const`, WHICH IS WHAT MAKES A SCHEME A SETTING RATHER THAN A DEFAULT. These were
+ * `const`s read once at module load, and a reader who switched scheme got it on the next program
+ * they opened and on nothing already on screen. The names stay because the drawing code reads them
+ * — `PAPER` is what a fill means — and a declaration split from its assignment is not a second copy
+ * of the mapping: each role is still written here exactly once.
+ *
+ * THE DEFAULT IS BOUND AT LOAD AND THE SETTING IS READ IN `run`, which is the order a process
+ * forces: this is module scope and there is no `env` yet. So every program draws the default for
+ * the span of its own startup, and `applyScheme` below is what replaces it.
+ */
+function bindPalette(scheme, prefersDark = false) {
+  pal = paletteFor(scheme, prefersDark);
+  PAPER = pal.PAPER;
+  INK = pal.INK;
+  INK_DIM = pal.INK_DIM;
+  RULE = pal.RULE;
+  FOOT_FILL = pal.PLATE;
+  MARK_INK = pal.MARK_INK;
+  MARK_GLYPH = pal.MARK_GLYPH;
+  BAR_TRACK = pal.PLATE;
+  BAR_THUMB = pal.BAR_THUMB;
+  BAR_THUMB_EDGE = pal.BAR_THUMB_EDGE;
+}
+bindPalette(SCHEME_DEFAULT);
 /** The status strip's plate, a shade off the paper so the strip reads as chrome and not as a line
  *  of the document. `src/bin/files.mjs` draws its address strip with the same role. */
-const FOOT_FILL = pal.PLATE;
 /**
  * THE ONE COLOUR OF A MARK THIS PROGRAM PUTS OVER TEXT — the caret and the selection, which are two
  * facts with one decision behind them: solid while the keyboard is in this window, an outline of
@@ -424,8 +449,6 @@ const FOOT_FILL = pal.PLATE;
  * always drawn. Both marks are still drawn BEFORE the runs: the glyph paints over the block, so a
  * caret sitting on a character does not hide it.
  */
-const MARK_INK = pal.MARK_INK;
-const MARK_GLYPH = pal.MARK_GLYPH;
 /** The unfocused outline's width, SURFACE px rather than CSS: a hairline that stays a hairline. */
 const SEL_EDGE_W = 1;
 /** The keysyms that extend a selection under Shift and drop one without it. A SET AND NOT A TEST
@@ -439,9 +462,6 @@ const SELECT_MOVERS = new Set([
  * thumb is `INK_DIM`'s neighbour from `src/bin/files.mjs`'s `BAND_UNKNOWN`, and the edge is the
  * dimmer ink. A thumb the colour of the track is a thumb nobody can see; a thumb the colour of the
  * caret would claim to be the keyboard. */
-const BAR_TRACK = pal.PLATE;
-const BAR_THUMB = pal.BAR_THUMB;
-const BAR_THUMB_EDGE = pal.BAR_THUMB_EDGE;
 
 /** Characters, not code units: `"x".length` is 1 and `"😀".length` is 2, and a caret column that
  *  counted code units would land between the halves of a surrogate pair — bytes no decoder reads
@@ -1164,8 +1184,29 @@ export function run(env) {
    * see the palette's own block below for what leaving it unconditional cost a reader. */
   const wantPalette = flags.p === true;
   const t0 = performance.now();
+
+  /* ---- THE COLOUR SCHEME THIS PROCESS IS DRAWING IN -------------------------------------------
+   *
+   * THE PATH IS RESOLVED ONCE AND THE VALUE IS RE-READ. `sessionDir` is a `stat`, so resolving it
+   * per signal would charge a syscall for an answer that cannot change inside one process; the
+   * FILE is what changes, and `applyScheme` is what re-reads it.
+   *
+   * `prefersDark` IS THE CALLER'S AND IT IS FALSE HERE, STATED RATHER THAN DEFAULTED. `auto` means
+   * "follow the browser", and `matchMedia` does not exist in a process realm (`src/abi.mjs`) — so
+   * a process cannot answer it and resolves `auto` to light. Carrying the reader's real preference
+   * into a process needs a route that does not exist yet; until it does, `auto` is light HERE and
+   * the page's own chrome resolves it properly, which is a split a reader can see.
+   */
+  const schemePath = env.std.schemePathFor(env.std.sessionDir(env).dir);
+  let scheme = SCHEME_DEFAULT;
+  const prefersDark = false;
+
   const account = {
     program: NAME, win: 0, fd: 0, second: 0, dialog: 0, palette: 0, saveAs: 0,
+    /* WHICH SCHEME WAS DRAWN, WHERE IT CAME FROM, AND WHY NOT. Three fields because they are three
+     * questions: a check asserting only the integer cannot tell a reader's choice from the default
+     * it falls back to, and cannot see a setting file that was refused. */
+    scheme: SCHEME_DEFAULT, schemeFromFile: false, schemeWhy: "", schemeReloads: 0,
     typed: "", keys: 0, closes: 0, refusals: 0, clients: 0, suppressedWhileModal: 0,
     opened: "", openError: "",
     /* THE BINARY REFUSAL'S OWN RECORD, and two counts because they are two facts. `notText` is why
@@ -2832,6 +2873,36 @@ export function run(env) {
     return true;
   };
 
+  /**
+   * RE-READ THE SETTING AND REBIND. Answers whether the scheme actually CHANGED.
+   *
+   * THE ANSWER IS WHAT STOPS A REPAINT PER SIGNAL. A signal says "something may have changed", not
+   * "the scheme changed" — `SIGUSR1` is a general-purpose signal and anything may send one — so the
+   * caller repaints on a changed scheme and does nothing on an unchanged one.
+   *
+   * THE REFUSAL IS RECORDED AND NOT DRAWN. A setting file that cannot be read leaves the reader on
+   * whatever they already had, which is the only non-destructive answer; `account.schemeWhy` is
+   * where a check reads what happened, since a program cannot report a colour it did not draw.
+   */
+  const applyScheme = () => {
+    const got = env.std.readScheme(env, schemePath);
+    account.schemeWhy = got.why;
+    account.schemeFromFile = got.fromFile;
+    if (got.scheme === scheme) return false;
+    scheme = got.scheme;
+    account.scheme = scheme;
+    bindPalette(scheme, prefersDark);
+    return true;
+  };
+
+  /* ARMED BEFORE THE FIRST READ, so a switch thrown between them is not lost: with the order
+   * reversed, a `color-scheme dark` landing in that window would set no bit on a process whose
+   * disposition was still `SIG_DFL`, and `SIGUSR1` is absent from `FATAL_DEFAULT` — so the signal
+   * would be DISCARDED at the next syscall entry and this window would stay light until something
+   * else woke it. */
+  env.proc.sigaction(SIGUSR1, SIG_HANDLE);
+  applyScheme();
+
   ensureVisible();
   paint();
 
@@ -2840,9 +2911,20 @@ export function run(env) {
       account.why = `ceiling ${CEILING_MS} ms reached`;
       break;
     }
-    const r = env.std.unInterrupted(() => env.tty.poll(windows(), POLL_MS));
+    /* NOT WRAPPED IN `unInterrupted`, AND THAT IS THE WHOLE MECHANISM. A pending signal answers
+     * -EINTR WITHOUT ISSUING THE CALL and clears the bit, so `unInterrupted`'s retry — correct for
+     * a FIRST syscall, which is what constraint 325 is about — makes the second call succeed and
+     * the loop never learns a signal arrived. Measured: with the wrapper in place a `SIGUSR1` from
+     * `color-scheme` reached this process and changed nothing. A poll inside a loop is exactly
+     * where POSIX expects -EINTR to be a normal wake, so it is handled here instead. */
+    const r = env.tty.poll(windows(), POLL_MS);
     if (typeof r === "number") {
-      if (r === -EINTR) continue;
+      if (r === -EINTR) {
+        // THE ONE THING A SIGNAL MEANS TO THIS PROGRAM. `applyScheme` answers whether the setting
+        // actually changed, so an unrelated signal costs a file read and NOT a repaint.
+        if (applyScheme()) { account.schemeReloads += 1; paint(); }
+        continue;
+      }
       account.why = `poll: ${env.std.errnoName(r)}`;
       break;
     }
