@@ -3683,6 +3683,16 @@ the one that is explained is a type gesture waiting on a batch count, where two 
 keystrokes had not been consumed when the page read the strip. The rest are recorded without a
 cause.
 
+`m23` / `aRealClickOnASegmentNavigated` SEEN AGAIN, 2026-12-15, during the editor's close-dialog
+slice. Full suite red at 10.16 s; `--only m23` green at 10.18 s, 47 expectations, on the same tree —
+the signature P11 already records for this clause, duration included. Two readings make it neither
+pre-existing nor the slice's: a second worktree two commits off `8b83562`, touching none of
+`src/bin/files.mjs`, had it GREEN at 10.08 s in a 38-of-38 sweep, and the slice's own diff reaches
+only `src/bin/editor.mjs`, `www/m9.html` and two bench files. The failing account carries the shape
+worth capturing next time: `crumbs` held a single `/` segment while the drawn `texts` already read
+`/ usr / share`, which is a sample taken before the crumb row settled rather than a navigation that
+did not happen.
+
 ---
 
 ## M27 — the environment, and the two calls that were NOT added · done · 1 day

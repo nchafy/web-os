@@ -407,6 +407,81 @@ const textOf = (st) => M.joinDoc(st.lines, st.eol || "\n");
     M.widestVisCol(["ab", "abc"]), 3);
 }
 
+/* ---- THE CLOSE DIALOG'S ANSWER ROW -----------------------------------------------------------
+ *
+ * THE DIALOG IS A SURFACE NOW, so its three buttons are a drawn box and a hit test, and the pair is
+ * exactly what `barBoxes`/`barAt` already owe a clause each: two readings of one rectangle are how a
+ * press comes to land somewhere the paint is not. These run under plain node because the geometry is
+ * PURE — no window, no surface, no event.
+ */
+{
+  const boxes = M.askButtonBoxes(M.ASK_W, M.ASK_H);
+  /* THE ROW IS RIGHT-ALIGNED, IN ORDER, AND INSIDE THE PADDING. Three facts and one clause, because
+   * a row that was ordered but overflowing, or inset but reversed, is the same wrong picture. */
+  clause("ask-row", "the three answer boxes are in order, right-aligned inside the padding",
+    { count: boxes.length,
+      ordered: boxes.every((b, i) => i === 0 || b.x > boxes[i - 1].x),
+      rightEdge: boxes[boxes.length - 1].x + boxes[boxes.length - 1].w,
+      leftInside: boxes[0].x >= M.ASK_PAD,
+      gaps: boxes.slice(1).map((b, i) => b.x - (boxes[i].x + boxes[i].w)) },
+    { count: 3, ordered: true, rightEdge: M.ASK_W - M.ASK_PAD, leftInside: true,
+      gaps: [M.ASK_BTN_GAP, M.ASK_BTN_GAP] });
+  /* AND EACH BOX IS WIDE ENOUGH FOR ITS OWN LABEL, which is the clause a shared width would fail —
+   * and the one that catches a label edited without its box. */
+  clause("ask-row", "every box holds its own label plus both insets",
+    boxes.map((b, i) => b.w >= M.monoRunW(M.ASK_ANSWERS[i].label) + M.ASK_BTN_PAD * 2),
+    [true, true, true]);
+  /* THE HIT TEST IS THE BOXES' DECLARED INVERSE, asserted at the CENTRE of each box and at the two
+   * pixels either side of the whole row. The edges matter more than the centres: an off-by-one on
+   * the right edge of `Cancel` is a press in the window's corner that answers nothing, and an
+   * off-by-one on the left of `Yes` is the gap between two buttons answering one of them. */
+  clause("ask-hit", "a point in each box answers that box, and the row's own edges are exclusive",
+    { centres: boxes.map((b) => M.askButtonAt(boxes, b.x + b.w / 2, b.y + b.h / 2)),
+      leftOfRow: M.askButtonAt(boxes, boxes[0].x - 1, boxes[0].y + 1),
+      rightEdge: M.askButtonAt(boxes, M.ASK_W - M.ASK_PAD, boxes[0].y + 1),
+      lastInside: M.askButtonAt(boxes, M.ASK_W - M.ASK_PAD - 1, boxes[0].y + 1),
+      aboveRow: M.askButtonAt(boxes, boxes[0].x + 1, boxes[0].y - 1),
+      belowRow: M.askButtonAt(boxes, boxes[0].x + 1, boxes[0].y + boxes[0].h) },
+    { centres: [0, 1, 2], leftOfRow: -1, rightEdge: -1, lastInside: 2, aboveRow: -1,
+      belowRow: -1 });
+  /* THE GAP BETWEEN TWO BUTTONS ANSWERS NEITHER. A row drawn with no gap and hit-tested with one
+   * reads as a dead pixel between two live controls; this is the clause that says there is a gap
+   * and that it is inert. */
+  clause("ask-hit", "the gap between two buttons answers neither",
+    M.askButtonAt(boxes, boxes[0].x + boxes[0].w + 1, boxes[0].y + 1), -1);
+}
+
+/* ---- WHAT THE DESTINATION LINE DOES WHEN IT DOES NOT FIT --------------------------------------
+ *
+ * `DLT_ELLIPSIS` IS A NO-OP IN THE RENDERER, measured: `src/wm/surface.mjs`'s `DL_TEXT` branch
+ * reads `a5` nowhere and draws `fillText(got.text, ...)` — the whole string — so a run handed a
+ * `maxWidth` overflows its box silently. `fitMono` is the program doing the cut itself, and these
+ * clauses are what make that claim a check rather than a comment.
+ */
+{
+  const cell = M.TEXT_PX * M.MONO_ADVANCE_PER_PX;
+  const inner = M.ASK_W - M.ASK_PAD * 2;
+  const room = Math.floor(inner / cell);
+  const longPath = `/home/nchafy/${"d".repeat(80)}/notes.txt`;
+  const cut = M.fitMono(longPath, inner);
+  clause("ask-fit", "a path too long for the dialog is cut to the width, marked, and keeps its leaf",
+    { fits: M.chars(cut).length <= room,
+      marked: cut.startsWith("…"),
+      keepsLeaf: cut.endsWith("/notes.txt"),
+      untouched: M.fitMono("/home/nchafy/notes.txt", inner) },
+    { fits: true, marked: true, keepsLeaf: true, untouched: "/home/nchafy/notes.txt" });
+  /* THE DEGENERATE WIDTHS, because a dialog dragged to nothing must not throw and must not return a
+   * run wider than the room it was given. One cell of room is the ellipsis alone. */
+  clause("ask-fit", "a width of one cell is the mark alone, and a width of none is empty",
+    { one: M.fitMono("abcdef", cell), none: M.fitMono("abcdef", 0),
+      negative: M.fitMono("abcdef", -10) },
+    { one: "…", none: "", negative: "" });
+  /* AND THE WIDTH IT REPORTS IS THE WIDTH IT DREW. `monoRunW` is what the boxes are sized from, so a
+   * cut run whose own width still exceeded the box would be the overflow moved one function along. */
+  clause("ask-fit", "the cut run's own measured width is inside the box",
+    M.monoRunW(cut) <= inner, true);
+}
+
 /**
  * FIVE MUTATIONS, EACH NAMING THE CLAUSES IT MUST MOVE.
  *
@@ -416,6 +491,92 @@ const textOf = (st) => M.joinDoc(st.lines, st.eol || "\n");
  * any failure verifies nothing, which is why `moves` is a set and not a count.
  */
 const CONTROLS = [
+  /**
+   * THE BUTTON WIDTH, ROUNDED INSTEAD OF CEILED — AND THIS IS A DEFECT THAT WAS REALLY THERE.
+   *
+   * `askButtonBoxes` sized each box with `Math.round(monoRunW(label) + ASK_BTN_PAD * 2)`, and
+   * `monoRunW` is an UPPER BOUND, so rounding spent the slack that keeps the label inside its box:
+   * `No` measures 34.472 px and rounded to 34. `ask-row` caught it on the first run of these
+   * clauses and went green only after the fix — this control is that run, made RE-RUNNABLE, because
+   * a control nobody can re-run is a control nobody re-runs.
+   *
+   * IT MOVES ONE CLAUSE AND NOT TWO. The boxes stay ordered, gapped and right-aligned under the
+   * mutation — a pixel off a width does not disturb the row's shape — so `ask-hit` keeps passing
+   * and only the label-fits clause turns. That is the useful reading: this control scores the
+   * width and nothing else.
+   */
+  {
+    name: "button-width-rounded",
+    why: "a button box is `round`ed rather than `ceil`ed off its label's upper-bound width, so the "
+      + "label is a glyph-fraction wider than the box drawn for it",
+    moves: ["ask-row"],
+    run: (label) => Math.round(M.monoRunW(label) + M.ASK_BTN_PAD * 2),
+    score: () => {
+      const turned = new Set();
+      const bent = byName("button-width-rounded").run;
+      const fits = M.ASK_ANSWERS.map((a) =>
+        bent(a.label) >= M.monoRunW(a.label) + M.ASK_BTN_PAD * 2);
+      if (fits.some((f) => !f)) turned.add("ask-row");
+      return turned;
+    },
+  },
+  /**
+   * THE HIT TEST READING THE EDGES INCLUSIVELY — the off-by-one that is invisible on screen.
+   *
+   * `askButtonAt` is `askButtonBoxes`' declared inverse, and an inverse that admits `x === r.x + r.w`
+   * claims a column of pixels the paint did not fill. The visible cost is a press in the gap between
+   * two buttons answering the left one, and a press one pixel past `Cancel` answering `Cancel` —
+   * which on this dialog destroys a document from a gesture that missed.
+   */
+  {
+    name: "hit-edges-inclusive",
+    why: "the hit test admits a point on a box's far edge, so the gap between two buttons answers "
+      + "the one to its left and the pixel past the row answers the last button",
+    moves: ["ask-hit"],
+    run: (boxes, x, y) => {
+      for (let i = 0; i < boxes.length; i += 1) {
+        const r = boxes[i];
+        if (x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h) return i;
+      }
+      return -1;
+    },
+    score: () => {
+      const turned = new Set();
+      const bent = byName("hit-edges-inclusive").run;
+      const boxes = M.askButtonBoxes(M.ASK_W, M.ASK_H);
+      const y = boxes[0].y + 1;
+      const last = boxes.length - 1;
+      if (bent(boxes, M.ASK_W - M.ASK_PAD, y) !== -1
+        || bent(boxes, boxes[0].x + boxes[0].w + 1, y) !== -1
+        || bent(boxes, boxes[last].x + boxes[last].w, y) !== last) turned.add("ask-hit");
+      return turned;
+    },
+  },
+  /**
+   * THE DESTINATION TRUSTING `DLT_ELLIPSIS` — the renderer's unimplemented flag, as a world.
+   *
+   * This is the defect the real `src/wm/surface.mjs` would hand any caller that believed its own
+   * `maxWidth`: the run is returned WHOLE and overflows its box. `fitMono` exists because of it, so
+   * the control is "do what the flag promises" — return the string untouched — and the clause that
+   * must turn is the one asserting a long path is cut and marked.
+   */
+  {
+    name: "ellipsis-trusted",
+    why: "the destination is handed to the renderer with a maxWidth instead of being cut, which is "
+      + "what `DLT_ELLIPSIS` promises and `src/wm/surface.mjs` does not implement",
+    moves: ["ask-fit"],
+    run: (s) => s,
+    score: () => {
+      const turned = new Set();
+      const bent = byName("ellipsis-trusted").run;
+      const inner = M.ASK_W - M.ASK_PAD * 2;
+      const room = Math.floor(inner / (M.TEXT_PX * M.MONO_ADVANCE_PER_PX));
+      const longPath = `/home/nchafy/${"d".repeat(80)}/notes.txt`;
+      const cut = bent(longPath, inner);
+      if (M.chars(cut).length > room || !cut.startsWith("…")) turned.add("ask-fit");
+      return turned;
+    },
+  },
   {
     name: "append-only",
     why: "insertText appends to the line instead of splicing at the caret — the defect the owner "
@@ -425,7 +586,7 @@ const CONTROLS = [
       cy: st.cy, cx: st.cx + M.chars(s).length, changed: true }),
     score: () => {
       const turned = new Set();
-      const bent = CONTROLS[0].run;
+      const bent = byName("append-only").run;
       if (M.joinDoc(bent(state("hello world\nsecond line\n", 0, 5), " THERE").lines, "\n")
         !== "hello THERE world\nsecond line\n") turned.add("insert-mid");
       const got = [0, 1, 6].map((at) =>
@@ -557,6 +718,18 @@ const CONTROLS = [
     },
   },
 ];
+
+/** A CONTROL'S OWN MUTATION, BY NAME. The `score` bodies reached for `CONTROLS[0]` and friends, and
+ *  an index is a reference that silently moves: inserting a control at the front re-pointed
+ *  `append-only`'s `bent` at a different mutation entirely, and every control still reported `ok`
+ *  because each one only asserts WHICH CLAUSES TURNED — and a wrong mutation that turns nothing
+ *  looks exactly like a correct one that was declared to turn nothing. Found by inserting three.
+ *  A name cannot drift from the thing it names. */
+const byName = (name) => {
+  const got = CONTROLS.find((c) => c.name === name);
+  if (!got) throw new Error(`no control named ${name}`);
+  return got;
+};
 
 if (CONTROL) {
   console.log("\n== controls: each must move EXACTLY the clauses it declares ==");

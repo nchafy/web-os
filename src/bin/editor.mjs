@@ -38,8 +38,29 @@
 //                          ctrl-T raises its `Save as type` menu through `win_menu` — a process's
 //                          own popup, drawn by the shell, so the dialog needs no drawing capability
 //                          it does not have.
-//   y, in the close dialog the same save, then the close. The destination is NAMED in the question,
+//   y, or `Yes`, in the close dialog
+//                          the same save, then the close. The destination is NAMED in the question,
 //                          so `y` is not a blind write to somewhere a reader never saw.
+//
+// THE CLOSE DIALOG IS A SURFACE AND NOT A BLOCK OF TEXT, which is the one thing it has that the
+// Save As dialog does not. A window written to with `write(2)` is drawn by the page's TERMINAL
+// widget — near-white paper, a block cursor, a typeface this program draws nothing else in — so the
+// question looked like a console session sitting on a desktop of dark panes. It is now the
+// document's own pane: the same `PAPER`, the same `INK`, the same strip under the same one-pixel
+// `RULE`, and a row of three answer buttons. `win_surface` is a ONE-WAY DOOR — `writeCells` answers
+// -EINVAL once a window has a surface (`src/kernel/wins.mjs`) — so the text write is gone, not
+// kept alongside.
+//
+// EVERY BUTTON IT DRAWS IS LIVE, by pointer and by keyboard, and that is a rule rather than a
+// courtesy: this project draws the frame's minimize and maximize DISABLED instead of drawing them
+// dead, and a row of answers only the keyboard could reach would be the same defect with a reader's
+// unsaved document behind it. `y`/`n`/Esc still answer it from anywhere, Tab and the arrows move
+// the ring, Enter answers the ring, and all five routes go through ONE `answerAsk`.
+//
+// THE SAVE AS DIALOG IS STILL TEXT, deliberately and not yet. Its `win_menu` anchor is derived in
+// CELLS from the block it wrote (`writeSaveAs`), and `win_menu` takes surface px for a surfaced
+// window and cells for a text one — so surfacing it is a second change with its own anchor
+// arithmetic, not a line of this one.
 //
 // THE DOCUMENT IS NOT THE SCREEN, AND THE WINDOW SHOWS THE DOCUMENT AND ONLY THE DOCUMENT — one
 // drawn line per `lines[i]`.
@@ -114,7 +135,7 @@
 // It also does not catch a NUL past the first block.
 
 import {
-  POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EHOSTGONE, EIO,
+  POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EHOSTGONE, EIO, EINVAL,
   O_WRONLY, O_CREAT, O_TRUNC, NAME_MAX, MAX_INLINE,
   WEV_KEY, WEV_CLOSE, WEV_DESTROYED, WEV_RESIZE, WEV_FOCUS, WEV_CLIENT, WEV_ITEM,
   WEV_POINTER, WEV_WHEEL,
@@ -124,8 +145,8 @@ import {
   WKEY_LEFT, WKEY_RIGHT, WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END,
   WKEY_PAGE_UP, WKEY_PAGE_DOWN, WKEY_DELETE,
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_CLIP, DL_MAX_OPS, DLT_MONO, DLT_ELLIPSIS,
-  TEXT_SIZES, ADVANCE_PATH, decodeAdvances, advanceWidth,
-  encodeTextRun, keyBytesOf, keysymOf, itemAt, wheelAt,
+  TEXT_SIZES, ADVANCE_PATH, MONO_ADVANCE_PER_PX, decodeAdvances, advanceWidth,
+  encodeTextRun, keyBytesOf, keysymOf, itemAt, wheelAt, pointerAt,
 } from "/src/abi.mjs";
 
 const NAME = "editor";
@@ -171,6 +192,12 @@ const KEY_CTRL_T = 20;
  *  none can retype. A byte ABOVE 0x7e is a UTF-8 lead or continuation and is kept — `std.text`
  *  decodes the sequence `keyBytesOf` carried. */
 const PRINTABLE_LO = 0x20;
+
+/** THE PRIMARY POINTER BUTTON'S BIT in a `WEV_POINTER` record's `buttons` field (`pointerAt`,
+ *  `src/abi.mjs`). It is `event.buttons`' own bit 0 and so is not this program's to choose.
+ *  `src/bin/files.mjs` spells its sibling `BTN_RIGHT = 2` for the same reason — a KNOWN SECOND
+ *  COPY of one wire format, closable by the same `std` row as the palette above. */
+const BTN_PRIMARY = 1;
 
 /** How much of a file is tested for a NUL: THE FIRST BLOCK, and a block here is `MAX_INLINE` — the
  *  most bytes one `read` returns (`src/abi.mjs`), so the window is this system's own unit rather
@@ -232,6 +259,65 @@ const TAB_W = 8;
  *  `WEV_CLIENT` replaces both, and what the frame's chrome costs is the page's to measure. */
 const START_W = 520;
 const START_H = 340;
+
+/* ---- THE CLOSE DIALOG'S BOX, CSS px -----------------------------------------------------------
+ *
+ * THE DIALOG IS A SURFACED WINDOW AND NOT A BLOCK OF TEXT, which is the one thing these numbers are
+ * for. A window written to with `write(2)` is drawn by the page's TERMINAL widget — near-white
+ * paper, a block cursor, and a typeface this program draws nothing else in — so the question a
+ * reader is asked looked like a console session sitting on a desktop of dark panes. It is the same
+ * paper, the same ink and the same strip as the document behind it, drawn with the display list
+ * this program already draws its own window with.
+ *
+ * THE CLIENT BOX AND NOT THE FRAME: `ASK_W + 20` by `ASK_H + 40` is the frame guess, which is what
+ * the main window's `win_create` call makes and all a program may make — the first `WEV_CLIENT`
+ * corrects it.
+ */
+/**
+ * WIDE ENOUGH FOR THE DESTINATION, which is what sizes this window and not the button row.
+ *
+ * The row costs 179 CSS px (`askButtonBoxes` over `ASK_ANSWERS` plus both insets) and the question
+ * costs 28 characters, so either would fit in far less. THE PATH IS WHAT NEEDS THE ROOM: at
+ * `TEXT_PX` a client width of 440 holds 57 monospaced characters inside `ASK_PAD`, and
+ * `/home/nchafy/<dir>/<name>.txt` — the shape `std.sessionDir` produces and the one `www/m22.html`
+ * saves to — is about half of that. A path longer than the budget is CUT and said to be cut
+ * (`fitMono`), because a reader who cannot see the whole destination must at least see that they
+ * cannot.
+ */
+const ASK_W = 440;
+const ASK_H = 130;
+/** The inset the question sits inside. Wider than the document's `PAD`: a dialog is read once and
+ *  at a glance, and the document's 6 px is a margin for a thing that scrolls. */
+const ASK_PAD = 12;
+/** THE COMMAND STRIP along the bottom, carrying the three answers. It is the status strip's own
+ *  construction — a plate of `FOOT_FILL` under a one-pixel `RULE` — because it is the same kind of
+ *  thing: chrome that is not the window's subject. */
+const ASK_FOOT_H = 38;
+const ASK_BTN_H = 24;
+/** The inset a label keeps from its button's edges, and the gap between two buttons. */
+const ASK_BTN_PAD = 10;
+const ASK_BTN_GAP = 8;
+/** The keyboard ring's width, SURFACE px rather than CSS — a hairline that stays a hairline, as
+ *  `SEL_EDGE_W` is. */
+const ASK_RING_W = 1;
+/**
+ * THE THREE ANSWERS, AS DATA, AND THE KEY IS THE ROW'S OWN FIELD.
+ *
+ * ONE ROW PER ANSWER AND NOT A SWITCH, so the keyboard, the pointer and the drawing all read the
+ * same list and a fourth answer would be a row rather than an edit in three places.
+ *
+ * THE LABEL ANSWERS THE QUESTION AND THE ACCELERATOR IS UNDERLINED UNDER ITS OWN LETTER, which is
+ * Windows' convention and is also the only honest one available here: the `y` and `n` this dialog
+ * has always read are the proof pages' keys (`www/m9.html`, `www/m22.html`), so a button labelled
+ * `Save` over a key spelled `y` would be a control whose own name does not say how to work it.
+ * `Cancel` carries no underline because Esc is not a letter, which is the same thing Windows does
+ * with it.
+ */
+const ASK_ANSWERS = Object.freeze([
+  Object.freeze({ key: "y", label: "Yes", accel: 0 }),
+  Object.freeze({ key: "n", label: "No", accel: 0 }),
+  Object.freeze({ key: "esc", label: "Cancel", accel: -1 }),
+]);
 
 /* ---- THE PALETTE ------------------------------------------------------------------------------
  *
@@ -746,6 +832,97 @@ function barAt(pointCss, box, axes) {
   return null;
 }
 
+/**
+ * ONE MONOSPACED RUN'S WIDTH, CSS px, WITH NO TABLE READ AT ALL.
+ *
+ * `MONO_ADVANCE_PER_PX` is a FRACTION OF THE TYPE SIZE (`src/abi.mjs`), so this is ratio-free and
+ * may be a CSS-px length — which `monoCell`'s number may not, because the advance table is indexed
+ * in SURFACE px and a width derived from it moves with the display. The dialog's boxes are laid out
+ * in CSS px like every other box in this file, so this is the width they are sized from.
+ *
+ * AN UPPER BOUND AND THAT IS THE DIRECTION IT MUST ERR IN: a button sized from it is never too
+ * narrow for the label inside it. See `MONO_ADVANCE_PER_PX`'s own docstring for the three
+ * thousandths of slack and what they cover.
+ */
+function monoRunW(s, sizeCss = TEXT_PX) {
+  return chars(s).length * sizeCss * MONO_ADVANCE_PER_PX;
+}
+
+/**
+ * A MONOSPACED RUN CUT TO FIT A WIDTH, KEEPING ITS TAIL, with a leading ellipsis where it was cut.
+ *
+ * THE PROGRAM CUTS IT AND THE RENDERER DOES NOT, AND THAT IS MEASURED RATHER THAN PREFERRED.
+ * `DLT_ELLIPSIS` is documented as handing the limit to the renderer (`src/abi.mjs`), but
+ * `src/wm/surface.mjs`'s `DL_TEXT` branch reads `a5` NOWHERE — `a5` is a line width for
+ * `DL_STROKE_RECT` and `DL_LINE` only (`src/wm/surface.mjs:207`, `:215`) — and draws
+ * `fillText(got.text, …)`, the whole string. So a run handed a `maxWidth` overflows its box
+ * silently, and this dialog draws a PATH, which is the one string here with no bound on its length.
+ *
+ * THE TAIL AND NOT THE HEAD, because the leaf is what a reader checks before they press `Yes`. A
+ * head-kept path shows `/home/u/Documents/project/…` and cuts off the filename, which is the only
+ * part of the destination that answers "is this the file I was editing".
+ *
+ * EXACT FOR A MONO RUN. `monoRunW` is a per-character sum over one advance, so the character count
+ * that fits is a division and not a search.
+ */
+function fitMono(s, maxCss, sizeCss = TEXT_PX) {
+  const cell = sizeCss * MONO_ADVANCE_PER_PX;
+  const room = Math.floor(maxCss / cell);
+  const cs = chars(s);
+  if (room <= 0) return "";
+  if (cs.length <= room) return s;
+  // ONE CELL OF THE BUDGET GOES TO THE ELLIPSIS, so the result is never wider than what was asked
+  // for — the mark is a character and costs a character.
+  if (room === 1) return "…";
+  return `…${cs.slice(cs.length - (room - 1)).join("")}`;
+}
+
+/**
+ * THE THREE ANSWER BUTTONS' RECTANGLES, CSS px, FROM ONE CLIENT BOX.
+ *
+ * THE DRAWING AND THE HIT TEST READ THIS AND NOTHING ELSE, which is `barBoxes`/`barAt`'s rule
+ * above and `columnBoxes`/`columnAt`'s in `src/bin/files.mjs`: two readings of one rectangle are how
+ * a press comes to land somewhere the paint is not. `askButtonAt` is the declared inverse.
+ *
+ * RIGHT-ALIGNED AND LAID OUT RIGHT TO LEFT, in `ASK_ANSWERS` order, so `Cancel` sits in the corner
+ * a reader's hand goes to and the row keeps its order when a label's width changes.
+ *
+ * EACH BOX IS ITS OWN LABEL'S WIDTH PLUS THE PADDING, not a shared width: the labels are three
+ * different lengths and a common width would be the widest one, which puts `No` in the middle of a
+ * box three times its size.
+ *
+ * IT ANSWERS THE BOXES EVEN WHEN THEY DO NOT FIT. A window dragged narrower than the row leaves
+ * boxes starting left of the client area; the PAINT is what declines to draw them (see `paintAsk`),
+ * because a hit test that disagreed with the paint about which boxes exist is the defect this pair
+ * exists to prevent.
+ */
+function askButtonBoxes(clientW, clientH) {
+  const y = clientH - ASK_FOOT_H + Math.round((ASK_FOOT_H - ASK_BTN_H) / 2);
+  const boxes = [];
+  let right = clientW - ASK_PAD;
+  for (let i = ASK_ANSWERS.length - 1; i >= 0; i -= 1) {
+    /* CEIL AND NOT ROUND, AND THAT IS THE WHOLE OF A FIXED DEFECT. `monoRunW` is an UPPER BOUND, so
+     * the slack is what keeps the label inside its box — and `Math.round` spends it: `No` measures
+     * 34.472 px and rounded to 34, a box one glyph-fraction NARROWER than the text it was sized for.
+     * Rounding a bound must go the bound's own way. (`bench/m29-editor/probe.mjs` `ask-row`.) */
+    const w = Math.ceil(monoRunW(ASK_ANSWERS[i].label) + ASK_BTN_PAD * 2);
+    boxes[i] = { x: right - w, y, w, h: ASK_BTN_H };
+    right -= w + ASK_BTN_GAP;
+  }
+  return boxes;
+}
+
+/** WHICH BUTTON A POINT IS IN, as an index into `ASK_ANSWERS`, or -1 for a point in none.
+ *  `askButtonBoxes`' declared inverse, and it takes the SAME boxes the paint drew rather than
+ *  recomputing them. */
+function askButtonAt(boxes, xCss, yCss) {
+  for (let i = 0; i < boxes.length; i += 1) {
+    const r = boxes[i];
+    if (xCss >= r.x && xCss < r.x + r.w && yCss >= r.y && yCss < r.y + r.h) return i;
+  }
+  return -1;
+}
+
 export const EDITOR_METRICS = Object.freeze({
   PAD, TEXT_PX, LINE_H, TEXT_DY, FOOT_H, TAB_W, START_W, START_H,
   BAR_W, THUMB_MIN,
@@ -754,6 +931,14 @@ export const EDITOR_METRICS = Object.freeze({
   SEL_EDGE_W, selectionOf, selectionSpans, cutSelection,
   viewBox, scrollMax, linesThatFit, yOfLine, lineAtY,
   barAxis, offsetFor, barBoxes, barAt,
+  /* THE CLOSE DIALOG'S BOX AND ITS THREE BUTTONS, published for the reason the bars are: a driver
+   * aiming at `Yes` must read the rectangle the program drew, not restate it. */
+  ASK_W, ASK_H, ASK_PAD, ASK_FOOT_H, ASK_BTN_H, ASK_BTN_PAD, ASK_BTN_GAP, ASK_ANSWERS,
+  /* `MONO_ADVANCE_PER_PX` IS RE-EXPORTED AND NOT RESTATED, as `FILES_METRICS` does: a check that
+   * retyped 0.603 would keep passing against the old cell width the day `src/abi.mjs` retunes it,
+   * which is the stale-copy failure `fitMono`'s own docstring argues against. */
+  MONO_ADVANCE_PER_PX,
+  monoRunW, fitMono, askButtonBoxes, askButtonAt,
   /** A CSS length as a surface coordinate — the one multiplication, as in `src/bin/files.mjs`. */
   toSurface: (vCss, scale) => Math.round(vCss * scale),
 });
@@ -821,6 +1006,17 @@ export function run(env) {
      * any call was made. */
     menus: 0, refusedMenus: 0, typePicks: 0, dismissals: 0, nameFaults: 0,
     saveAsOpened: 0, saveAsCancels: 0,
+    /* ---- THE CLOSE DIALOG'S OWN RECORD, and it is a SURFACE's record because the dialog is one.
+     *
+     * `askClicks` AND `askKeys` ARE TWO NUMBERS FOR ONE ANSWER, which is the point: both routes end
+     * in `answerAsk`, so a run where one of them is zero says which gesture was never exercised.
+     * Without the split, a pointer that reached nothing passes for a dialog answered by hand.
+     *
+     * `askRowDropped` IS THE NARROW WINDOW, counted rather than inferred: a press that found no
+     * button because the row was not drawn is a reader with no way to answer, and it must be
+     * readable out of the account instead of guessed at from a screenshot. */
+    askDraws: 0, askResurfaces: 0, askPointers: 0, askClicks: 0, askKeys: 0,
+    askFocusMoves: 0, askRowDropped: 0, askNonPrimary: 0,
     raiseRefused: 0, why: "",
     /* ---- THE SURFACE'S OWN RECORD, which every surfaced program owes -------------------------
      *
@@ -1164,6 +1360,19 @@ export function run(env) {
     }
   }
 
+  /**
+   * THE OPEN CLOSE DIALOG, OR NULL:
+   * `{ fd, win, S, w, h, focus, hover, press }`.
+   *
+   * IT CARRIES ITS OWN SCALE AND ITS OWN SURFACE EXTENT, and sharing the document's would be the
+   * ratio-shaped defect this file already records four bills for: two windows are two surfaces, and
+   * `WEV_CLIENT` reports each one's box and ratio separately. They agree on one display today; a
+   * program that assumed so has no way to notice when they stop.
+   *
+   * `focus` IS AN INDEX INTO `ASK_ANSWERS` AND IS NEVER -1 — the dialog opens with the keyboard on
+   * `Yes`, because a modal with no focused default is a modal whose Enter does nothing. `hover` and
+   * `press` ARE -1 when the pointer is over no button, which is the state a `WPTR_LEAVE` restores.
+   */
   let dialog = null;
   /** The open Save As dialog, or null: `{ fd, win, dir, stem, ext, top, typeAt, menu }`. */
   let saveAs = null;
@@ -1294,10 +1503,19 @@ export function run(env) {
   /** A monospaced run. `size` IS SURFACE PX (`src/wm/surface.mjs` sets the font from it), and
    *  `DLT_MONO` is not optional here: the caret's arithmetic is the mono cell's, so a proportional
    *  run would put the glyphs somewhere the caret does not agree with. */
-  const text = (ops, s, { x, y, rgba, maxWidth = 0 }) => ops.push(...encodeTextRun(s, {
-    x: px(x), y: px(y), size: px(TEXT_PX), rgba,
-    flags: DLT_MONO | DLT_ELLIPSIS, maxWidth: maxWidth ? px(maxWidth) : 0,
-  }));
+  /** `maxWidth` IS HONOURED HERE AND NOT BY THE RENDERER, which is a FIX and not a style: the
+   *  `DL_TEXT` branch of `src/wm/surface.mjs` reads `a5` nowhere and draws `fillText(got.text, …)`
+   *  — the whole string — so `DLT_ELLIPSIS` is documented in `src/abi.mjs` and implemented
+   *  nowhere, and every run handed a limit overflowed its box in silence. The status strip is the
+   *  caller that showed it: `report` carries the full `savePath` after a save, so a narrow window
+   *  ran the saved path off the right edge. `fitMono` cuts it; the flag is kept so the day the
+   *  renderer implements it the run is already declared truncatable. */
+  const text = (ops, s, { x, y, rgba, maxWidth = 0 }) => ops.push(...encodeTextRun(
+    maxWidth ? fitMono(s, maxWidth) : s, {
+      x: px(x), y: px(y), size: px(TEXT_PX), rgba,
+      flags: DLT_MONO | DLT_ELLIPSIS, maxWidth: maxWidth ? px(maxWidth) : 0,
+    },
+  ));
 
   /**
    * THE VIEWPORT AS A `DL_CLIP` OP, or `null` when the window has no room for one.
@@ -1798,25 +2016,149 @@ export function run(env) {
     return true;
   };
 
-  /** What the close dialog asks, with the DESTINATION in it. A function and not a constant because
-   *  `y` writes to that path: a question that said "save and close" without saying where is an
-   *  instruction a reader cannot check before they follow it. */
-  const askText = (dest) => [
-    "",
-    "  Save changes before closing?",
-    "",
-    `    y   save and close   ->  ${dest}`,
-    "    n   close without saving",
-    "    Esc keep editing",
-    "",
-  ].join("\r\n");
+  /** THE QUESTION, and the DESTINATION under it. Two lines and not one, because they are two kinds
+   *  of thing: the first is what a reader is being asked, the second is the path `Yes` writes to.
+   *  A question that said "save and close" without saying where is an instruction a reader cannot
+   *  check before they follow it, and `www/m22.html` asserts the path is on this surface. */
+  const askQuestion = () => "Save changes before closing?";
+  const askDestLine = (dest) => `->  ${dest}`;
 
-  /** Open the dialog, owned by the editor, BLOCKING at the chosen scope. The two calls are
-   *  separate on purpose: `win_create` names the owner and `win_set` sets the modality, so a
-   *  window is never modal for an instant before its owner is known. */
+  /** Whether the answer row was DRAWN, which is the one thing the hit test and the paint must agree
+   *  on. False when the leftmost box has run off the left edge or the strip has no room — a window
+   *  dragged below either is a window with no buttons, and a press in that empty space must answer
+   *  nothing rather than the button that would have been there. */
+  const askLive = (boxes) => dialog !== null
+    && dialog.h > ASK_FOOT_H + ASK_BTN_H
+    && boxes.length > 0 && boxes[0].x >= ASK_PAD;
+
+  /**
+   * THE CLOSE DIALOG, DRAWN.
+   *
+   * IT IS THE DOCUMENT'S OWN PANE: `PAPER` under the question, the status strip's `FOOT_FILL` plate
+   * under a one-pixel `RULE` along the bottom, and `INK`/`INK_DIM` for the two lines. Not one new
+   * colour and not one new typeface — the dialog a reader is answering and the window behind it are
+   * the same surface, and that is the whole of this drawing.
+   *
+   * EVERY BUTTON IT DRAWS IS LIVE. The frame's minimize and maximize are drawn DISABLED in this
+   * project rather than drawn and dead, and a row of answer buttons that only the keyboard could
+   * reach would be the same defect with a reader's unsaved document behind it — so `askButtonAt` is
+   * wired to the same `ASK_ANSWERS` row each box is drawn from.
+   *
+   * THE ROW IS DROPPED WHOLE WHEN IT DOES NOT FIT, and the leftmost box's `x` is the test. A window
+   * dragged narrower than its own buttons would otherwise draw them overlapping the question or
+   * running off the left edge, and `askButtonBoxes` deliberately keeps answering for them — the hit
+   * test must not claim a button the paint declined to draw, which is why `hit` is read through
+   * `askLive` below and not through the boxes alone.
+   */
+  const paintAsk = () => {
+    /* AN ERRNO AND NOT `false`, because the caller tests `< 0`: a boolean here read as success and
+     * `ask` would have returned 0 for a dialog it never drew. -EINVAL is what "there is no dialog to
+     * draw" is — the call named no window. */
+    if (!dialog) return -EINVAL;
+    const s = dialog.S;
+    const dpx = (v) => EDITOR_METRICS.toSurface(v, s);
+    const dfill = (ops, x, y, w, h, rgba) => ops.push({
+      op: DL_FILL_RECT,
+      a0: dpx(x), a1: dpx(y), a2: dpx(x + w) - dpx(x), a3: dpx(y + h) - dpx(y), a4: rgba,
+    });
+    /* NO `DLT_ELLIPSIS` AND NO `maxWidth`, which is the opposite of what this program's own `text`
+     * helper does and is the measured choice: the renderer does not implement either (see
+     * `fitMono`). Every run here is cut to its box by `fitMono` BEFORE it is encoded, so the width
+     * the program believes in is the width that is drawn. */
+    const dtext = (ops, str, { x, y, rgba }) => ops.push(...encodeTextRun(str, {
+      x: dpx(x), y: dpx(y), size: dpx(TEXT_PX), rgba, flags: DLT_MONO,
+    }));
+
+    const w = dialog.w;
+    const h = dialog.h;
+    const ops = [{ op: DL_CLEAR, a0: PAPER }];
+    const inner = Math.max(1, w - ASK_PAD * 2);
+    dtext(ops, fitMono(askQuestion(), inner), {
+      x: ASK_PAD, y: ASK_PAD + TEXT_DY, rgba: INK,
+    });
+    dtext(ops, fitMono(askDestLine(savePath), inner), {
+      x: ASK_PAD, y: ASK_PAD + LINE_H * 2 + TEXT_DY, rgba: INK_DIM,
+    });
+
+    if (h > ASK_FOOT_H) {
+      dfill(ops, 0, h - ASK_FOOT_H, w, ASK_FOOT_H, FOOT_FILL);
+      dfill(ops, 0, h - ASK_FOOT_H, w, 1, RULE);
+    }
+    const boxes = askButtonBoxes(w, h);
+    if (askLive(boxes)) {
+      for (let i = 0; i < ASK_ANSWERS.length; i += 1) {
+        const r = boxes[i];
+        const row = ASK_ANSWERS[i];
+        /**
+         * THREE STATES AND THREE TONES ALREADY IN THIS FILE: the face is `RULE`, a pressed or
+         * hovered face is the scroll thumb's `BAR_THUMB` — one step brighter, which is what a
+         * surface under a hand looks like — and the keyboard's button keeps the face it had and
+         * takes a near-white ring. The ring is a RING and not a fourth fill because "the keyboard is
+         * here" and "the pointer is here" are two facts a reader must be able to see at once.
+         *
+         * A LIVE PRESS OWNS THE ROW, AND THE HOVER STOPS BEING DRAWN WHILE ONE IS HELD. The two
+         * fields are written independently, so a press on `Yes` dragged onto `No` lit BOTH and the
+         * reader could not tell which button — if either — the release would take. While a press is
+         * held, only the pressed button lights and only while the hand is still on it, which is
+         * exactly the condition the release answers on (`pressed === hit`). So the picture now
+         * states what letting go will do.
+         */
+        const held = dialog.press >= 0;
+        const lit = held
+          ? (i === dialog.press && i === dialog.hover)
+          : i === dialog.hover;
+        dfill(ops, r.x, r.y, r.w, r.h, lit ? BAR_THUMB : RULE);
+        dtext(ops, row.label, {
+          x: r.x + ASK_BTN_PAD, y: r.y + Math.round((ASK_BTN_H - LINE_H) / 2) + TEXT_DY,
+          rgba: INK,
+        });
+        /* THE ACCELERATOR'S UNDERLINE, one cell wide under its own letter. `accel` is -1 for
+         * `Cancel`, which has none: Esc is not a letter, and underlining a `C` that does nothing
+         * would be the live-looking mark this drawing exists to avoid. */
+        if (row.accel >= 0) {
+          const cellCss = TEXT_PX * MONO_ADVANCE_PER_PX;
+          dfill(ops, r.x + ASK_BTN_PAD + row.accel * cellCss,
+            r.y + Math.round((ASK_BTN_H - LINE_H) / 2) + TEXT_DY + TEXT_PX + 1, cellCss, 1, INK);
+        }
+        if (i === dialog.focus) {
+          ops.push({
+            op: DL_STROKE_RECT,
+            a0: dpx(r.x), a1: dpx(r.y),
+            a2: dpx(r.x + r.w) - dpx(r.x), a3: dpx(r.y + r.h) - dpx(r.y),
+            a4: INK, a5: ASK_RING_W,
+          });
+        }
+      }
+    }
+
+    /* THE ERRNO AND NOT A BOOLEAN, because `ask` reports it to the reader by name: a dialog that
+     * could not be drawn must say WHICH refusal it was, and a `false` collapses every one of them
+     * into "it did not work". */
+    const rc = env.win.draw(dialog.fd, ops);
+    if (rc < 0) {
+      account.refusedDraws += 1;
+      account.drawWhy = `win_draw (dialog): ${env.std.errnoName(rc)}`;
+      return rc;
+    }
+    account.askDraws += 1;
+    return 0;
+  };
+
+  /**
+   * Open the dialog, owned by the editor, BLOCKING at the chosen scope. The three calls are
+   * separate on purpose and IN THIS ORDER: `win_create` names the owner, `win_set` sets the
+   * modality — so a window is never modal for an instant before its owner is known — and
+   * `win_surface` comes last, because a surface on a window whose modality has not been set yet is a
+   * window that can be drawn into and clicked through for that instant.
+   *
+   * A REFUSED SURFACE TAKES THE DIALOG WITH IT, and the editor then has no way to ask. The question
+   * is the whole point of the close being a request, so a dialog that could not be drawn is
+   * reported by errno rather than left up as an empty frame a reader cannot read or answer.
+   */
   const ask = () => {
     const d = env.win.create({
-      title: "Save changes?", owner: made.win, w: 420, h: 170, x: 150, y: 120,
+      title: "Save changes?", owner: made.win,
+      w: ASK_W + 20, h: ASK_H + 40, x: 150, y: 120,
     });
     if (typeof d === "number") return d;
     const scope = appModal ? WMODAL_APP : WMODAL_WINDOW;
@@ -1825,10 +2167,84 @@ export function run(env) {
       env.win.destroy(d.fd);
       return r;
     }
-    env.fs.write(d.fd, env.std.bytes(askText(savePath)));
-    dialog = d;
+    /* ASKED FOR IN CSS NUMBERS, for the document surface's reason: `WEV_CLIENT` is a program's only
+     * route to the display's ratio and it has not arrived yet, so the first frame is drawn at
+     * `S = 1` and CSS-stretched until one geometry report crosses. */
+    const got = env.win.surface(d.fd, ASK_W, ASK_H);
+    if (got < 0) {
+      env.win.destroy(d.fd);
+      return got;
+    }
+    dialog = {
+      fd: d.fd, win: d.win,
+      S: 1, w: ASK_W, h: ASK_H,
+      focus: 0, hover: -1, press: -1,
+    };
     account.dialog = d.win;
+    /* THE FIRST FRAME IS PART OF OPENING IT, AND A REFUSED ONE IS A REFUSED DIALOG. The docstring
+     * above promises an errno rather than an empty frame, and returning 0 here on a refused
+     * `win_draw` would leave exactly that: an app-modal window over the document carrying no
+     * question, no destination and no buttons, where `y` and `n` are a blind write. `drawWhy`
+     * already names the errno; this is what acts on it. */
+    const drew = paintAsk();
+    if (drew < 0) {
+      env.win.destroy(dialog.fd);
+      dialog = null;
+      account.dialog = 0;
+      return drew;
+    }
     return 0;
+  };
+
+  /**
+   * ANSWER THE DIALOG, AND IT IS ONE IMPLEMENTATION FOR THE KEY AND FOR THE CLICK.
+   *
+   * THE KEYBOARD AND THE POINTER MUST NOT BE TWO ANSWERS. `y` and a press on `Yes` are the same
+   * instruction, and writing them twice is how one of them comes to close a window the other saved
+   * first. So this is the only place the three verbs live, and the two routes into it carry nothing
+   * but the row's own `key`.
+   *
+   * IT RETURNS A WORD AND NOT A BOOLEAN, because the caller must distinguish three outcomes and only
+   * the event loop may perform the one that ends it:
+   *
+   *   `ASK_CLOSED`  the editor is gone. The loop MUST break.
+   *   `ASK_STAYED`  the dialog is gone and the editor is still here; the document owes a repaint.
+   *   `""`          nothing was answered — an unknown key.
+   *
+   * `Yes` SAVES BEFORE IT CLOSES, AND DOES NOT CLOSE IF THE SAVE REFUSED. That is this dialog's
+   * whole point: the close was asked for, the bytes did not reach the file, and a window that went
+   * away anyway would be the dishonest success with the reader's work attached. The errno is
+   * already in the status strip by name, which is why the dialog goes and the editor stays.
+   */
+  const ASK_CLOSED = "closed";
+  const ASK_STAYED = "stayed";
+  const answerAsk = (key) => {
+    if (!dialog) return "";
+    if (key === "y" || key === "n") {
+      if (key === "y" && !saveNow()) {
+        env.win.destroy(dialog.fd);
+        dialog = null;
+        account.refusals += 1;
+        return ASK_STAYED;
+      }
+      // DESTROYING THE OWNER TAKES THE DIALOG WITH IT (the destroy cascade), so this is one call
+      // and the ids it returns say both went.
+      const ids = env.win.destroy(made.fd);
+      account.destroyed = Array.isArray(ids) ? ids : [];
+      account.why = key === "y" ? "saved and closed" : "closed without saving";
+      dialog = null;
+      return ASK_CLOSED;
+    }
+    if (key === "esc") {
+      // ESC AND `Cancel`: THE REFUSAL. The dialog goes, the editor stays, and the close that was
+      // asked for did not happen.
+      env.win.destroy(dialog.fd);
+      dialog = null;
+      account.refusals += 1;
+      report = "[still editing]";
+      return ASK_STAYED;
+    }
+    return "";
   };
 
   const windows = () => {
@@ -2070,6 +2486,11 @@ export function run(env) {
       break;
     }
     let repaint = false;
+    /* THE DIALOG'S OWN REPAINT FLAG, and it is a SECOND flag rather than a second call per change
+     * for `repaint`'s reason: a drained batch of pointer moves changes the hovered button at most a
+     * few times, but it is the batch and not the record that owes a frame. The two cannot be one
+     * flag — they are two surfaces, and a hover on the dialog must not redraw the document. */
+    let askRepaint = false;
     for (const row of r.fds) {
       if (row.revents === 0) continue;
       if (row.revents & (POLLHUP | POLLERR | POLLNVAL)) {
@@ -2090,7 +2511,30 @@ export function run(env) {
        * backing store, so answering every record of a drag's worth of client events would rebuild
        * a canvas per animation frame. `std.lastClientEvent` collapses the batch. */
       const client = isDoc ? env.std.lastClientEvent(evs) : null;
+      /* AND THE SAME COLLAPSE FOR THE DIALOG'S BATCH, because it is a surfaced window too and
+       * `win_surface` costs it the same rebuilt canvas. Two calls and not one: the two windows'
+       * batches arrive on two fds, so one `lastClientEvent` over both would hand a dialog the
+       * document's box. */
+      const askClient = isDialog ? env.std.lastClientEvent(evs) : null;
       for (const ev of evs) {
+        /**
+         * THE DIALOG CAN GO MID-BATCH, AND `isDialog` IS A BOOLEAN TAKEN BEFORE THE FIRST EVENT.
+         *
+         * `answerAsk` SETS `dialog` TO NULL, and the rest of the drained batch still arrives: a
+         * release is normally followed by at least one move, so a press on `Cancel` answered the
+         * dialog and then the trailing move read `dialog.S` on null. The exception escapes `run`,
+         * which kills the process — so the answer that MEANS "keep editing" destroyed the editor
+         * and the unsaved document with it, which is the exact failure this dialog exists to
+         * prevent. The keyboard half had the same shape: Esc then Tab in one batch reached
+         * `dialog.focus`.
+         *
+         * ONE GUARD AND NOT A TEST AT EVERY DEREFERENCE. `answerAsk` already refuses a null
+         * `dialog`; what was missing is that the BRANCHES kept being entered. Past this line
+         * `isDialog` implies `dialog !== null`, which is what every branch below already assumed.
+         * It MUST NOT fall through instead — an event on the dialog's fd reaching the document's
+         * own handlers would answer a close request by asking a second time.
+         */
+        if (isDialog && !dialog) continue;
         /* WHERE THE KEYBOARD WENT, which this program dropped until a mark existed to care. The
          * caret and a selection are both drawn FILLED while the keyboard is here and OUTLINED
          * while it is elsewhere, so the picture owes a repaint on a focus change and on nothing
@@ -2116,6 +2560,25 @@ export function run(env) {
         // driven by `WEV_CLIENT`, which carries the box in device px and the ratio with it.
         if (ev.type === WEV_RESIZE) continue;
         if (ev.type === WEV_CLIENT) {
+          /* THE DIALOG REFITS ITS OWN SURFACE, and nothing about the document's. Its box and its
+           * ratio are its own — see `dialog`'s docstring — so this branch reads `askClient` and
+           * writes only `dialog`, and `frozenSurface` is honoured here too because the control is
+           * about this program's surfaces and not about one of them. */
+          if (isDialog) {
+            if (ev !== askClient || frozenSurface) continue;
+            const fit = env.std.resurface(env, dialog.fd, ev);
+            if (fit.errno) {
+              account.refusedSurfaces += 1;
+              account.surfaceWhy = `win_surface (dialog): ${env.std.errnoName(fit.errno)}`;
+              continue;
+            }
+            account.askResurfaces += 1;
+            dialog.S = fit.dpr;
+            dialog.w = fit.w / fit.dpr;
+            dialog.h = fit.h / fit.dpr;
+            askRepaint = true;
+            continue;
+          }
           if (!isDoc) continue;
           account.clients += 1;
           // COUNTED BEFORE THE COLLAPSE, so `clients` against `resurfaces` is the evidence that
@@ -2180,6 +2643,77 @@ export function run(env) {
           continue;
         }
         if (ev.type === WEV_POINTER) {
+          /**
+           * ---- A PRESS ON AN ANSWER BUTTON ------------------------------------------------------
+           *
+           * THE CLICK IS A DOWN AND AN UP OVER THE SAME BUTTON, which is every toolkit's rule and
+           * is the one that lets a reader change their mind: a press on `Yes` dragged off it and
+           * released answers NOTHING. With an unsaved document behind the dialog that is not a
+           * nicety — the down is where a hand commits, and a program that answered on the down
+           * alone would destroy the editor from a mis-aimed press with no way back.
+           *
+           * A LEAVE CARRIES NO POSITION (`a`/`b` are 0 and a program MUST NOT hit-test them,
+           * constraint 304), so it CLEARS the hover rather than being hit-tested. It does NOT clear
+           * `press`: the host holds a pointer capture, so a press dragged outside the canvas keeps
+           * arriving and the up is what decides.
+           */
+          if (isDialog) {
+            account.askPointers += 1;
+            if (ev.mods & WPTR_LEAVE) {
+              if (dialog.hover !== -1) { dialog.hover = -1; askRepaint = true; }
+              continue;
+            }
+            const at = env.std.cssPointAt(ev, dialog.S);
+            const boxes = askButtonBoxes(dialog.w, dialog.h);
+            const hit = askLive(boxes) ? askButtonAt(boxes, at.x, at.y) : -1;
+            if (ev.mods & WPTR_MOVE) {
+              if (hit !== dialog.hover) { dialog.hover = hit; askRepaint = true; }
+              continue;
+            }
+            if (ev.mods & WPTR_DOWN) {
+              /**
+               * THE PRIMARY BUTTON ARMS IT AND NOTHING ELSE DOES.
+               *
+               * A RIGHT PRESS TRAVELS AS AN ORDINARY DOWN RECORD (`src/wm/winhost.mjs`
+               * `#wirePointer`: `c` carries `event.buttons`, and there is no second event type), and
+               * `pointerup` sends the matching up unconditionally — so without this test a
+               * right-click on `No` was `pressed === hit` and ran `answerAsk("n")`, destroying the
+               * editor and the unsaved document from a gesture that everywhere else in this shell
+               * asks for a MENU. `src/bin/files.mjs`'s `BTN_RIGHT` test is the same guard at the
+               * same door.
+               *
+               * TESTED ON THE DOWN AND NOT ON THE UP, because `event.buttons` on a release reports
+               * what is STILL held — zero for a plain click — so the up has no button to require.
+               * The down is where a hand commits, which is what makes it the right record for this.
+               */
+              if (!(pointerAt(ev).buttons & BTN_PRIMARY)) {
+                account.askNonPrimary += 1;
+                continue;
+              }
+              /* THE PRESS MOVES THE KEYBOARD TOO, so Enter afterwards answers the button under the
+               * hand rather than the one that opened focused. A press on no button leaves both the
+               * focus and the ring where they were: the dialog must not end up with no default. */
+              if (!askLive(boxes)) account.askRowDropped += 1;
+              dialog.press = hit;
+              dialog.hover = hit;
+              if (hit >= 0) dialog.focus = hit;
+              askRepaint = true;
+              continue;
+            }
+            if (ev.mods & WPTR_UP) {
+              const pressed = dialog.press;
+              dialog.press = -1;
+              askRepaint = true;
+              if (pressed >= 0 && pressed === hit) {
+                account.askClicks += 1;
+                const verdict = answerAsk(ASK_ANSWERS[pressed].key);
+                if (verdict === ASK_CLOSED) break;
+                if (verdict === ASK_STAYED) { repaint = true; askRepaint = false; }
+              }
+              continue;
+            }
+            continue;
+          }
           if (!isDoc) continue;
           /* A LEAVE CARRIES NO POSITION — `a`/`b` are 0 and a program MUST NOT hit-test them
            * (constraint 304) — and this program has no hover state for one to clear, so it is
@@ -2312,10 +2846,10 @@ export function run(env) {
            * closes at once; a dirty one asks. */
           account.closes += 1;
           if (isDialog) {
-            // The X on the dialog is a cancel, which is the same answer as Esc.
-            env.win.destroy(dialog.fd);
-            dialog = null;
-            account.refusals += 1;
+            /* The X on the dialog is a cancel, which is the same answer as Esc and as the `Cancel`
+             * button — so it goes through `answerAsk` and not through a fourth copy of the refusal.
+             * It cannot close the editor, so the verdict needs no test. */
+            if (answerAsk("esc") === ASK_STAYED) { repaint = true; askRepaint = false; }
             continue;
           }
           if (isSaveAs) {
@@ -2382,38 +2916,50 @@ export function run(env) {
         const sym = bytes.length === 0 ? keysymOf(ev) : 0;
         if (bytes.length === 0 && sym === 0) continue;
         account.keys += 1;
+        /**
+         * ---- THE DIALOG'S KEYBOARD ---------------------------------------------------------
+         *
+         * THREE ACCELERATORS AND A TRAVERSAL, and the two are not the same kind of thing. `y`, `n`
+         * and Esc answer the dialog from anywhere in it and are what `www/m9.html` and
+         * `www/m22.html` type; Tab and the arrows move the RING, and Enter answers whichever button
+         * it is on. A reader who has never seen the underlines can still work it with Tab.
+         *
+         * EVERY ONE OF THEM GOES THROUGH `answerAsk`, so the keyboard cannot answer differently
+         * from the pointer. Tab is in the BYTE space (9) and the arrows are KEYSYMS, which is the
+         * ABI's split and not a preference (constraint 299) — so the traversal is read out of both
+         * halves and the accelerators out of the byte half alone.
+         */
         if (isDialog) {
-          if (bytes.length === 0) continue;
-          const ch = String.fromCharCode(bytes[0]);
-          if (ch === "y" || ch === "n") {
-            /* `y` SAVES BEFORE IT CLOSES, AND DOES NOT CLOSE IF THE SAVE REFUSED. This is the
-             * row's whole point: the close was asked for, the bytes did not reach the file, and a
-             * window that went away anyway would be the dishonest success with the reader's work
-             * attached. The errno is already in the status strip by name. */
-            if (ch === "y" && !saveNow()) {
-              env.win.destroy(dialog.fd);
-              dialog = null;
-              account.refusals += 1;
-              repaint = true;
-              continue;
-            }
-            // DESTROYING THE OWNER TAKES THE DIALOG WITH IT (the destroy cascade), so this is one call
-            // and the ids it returns say both went.
-            const ids = env.win.destroy(made.fd);
-            account.destroyed = Array.isArray(ids) ? ids : [];
-            account.why = ch === "y" ? "saved and closed" : "closed without saving";
-            dialog = null;
-            break;
+          const moveFocus = (by) => {
+            const n = ASK_ANSWERS.length;
+            dialog.focus = ((dialog.focus + by) % n + n) % n;
+            account.askFocusMoves += 1;
+            askRepaint = true;
+          };
+          if (bytes.length === 0) {
+            /* LEFT AND RIGHT WRAP, because the row is a ring of three and a traversal that stopped
+             * at the ends would make `Yes` unreachable from `Cancel` by one key. UP and DOWN are
+             * NOT bound: there is one row, so a vertical key here has nothing to mean. */
+            if (sym === WKEY_LEFT) { moveFocus(-1); continue; }
+            if (sym === WKEY_RIGHT) { moveFocus(1); continue; }
+            continue;
           }
-          if (bytes[0] === KEY_ESCAPE) {
-            // ESC: THE REFUSAL. The dialog goes, the editor stays, and the close that was asked
-            // for did not happen.
-            env.win.destroy(dialog.fd);
-            dialog = null;
-            account.refusals += 1;
-            report = "[still editing]";
-            repaint = true;
-          }
+          const b0 = bytes[0];
+          /* SHIFT+TAB GOES BACKWARDS and is read off the record's own modifier: `bytesForKey`
+           * spells both Tab and Shift+Tab as 9, so the direction is in `mods` and nowhere else. */
+          if (b0 === KEY_TAB) { moveFocus(ev.mods & WMOD_SHIFT ? -1 : 1); continue; }
+          const ch = String.fromCharCode(b0);
+          /* WHICH ANSWER THIS KEY IS: the row's own `key` for `y` and `n`, Esc for `Cancel`, and
+           * the FOCUSED row for Enter. Read out of `ASK_ANSWERS` rather than switched on, so the
+           * drawn label, the underline and the key are one list. */
+          const key = b0 === KEY_ENTER ? ASK_ANSWERS[dialog.focus].key
+            : (b0 === KEY_ESCAPE ? "esc"
+              : (ASK_ANSWERS.some((a) => a.key === ch) ? ch : ""));
+          if (key === "") continue;
+          account.askKeys += 1;
+          const verdict = answerAsk(key);
+          if (verdict === ASK_CLOSED) break;
+          if (verdict === ASK_STAYED) { repaint = true; askRepaint = false; }
           continue;
         }
         if (isSaveAs) {
@@ -2458,6 +3004,10 @@ export function run(env) {
     }
     if (account.why) break;
     if (repaint) paint();
+    /* ONE DIALOG FRAME PER DRAINED BATCH, and the `dialog` test is not redundant with the flag: an
+     * answer that destroyed the window sets `askRepaint` on its way through `answerAsk`'s caller,
+     * and a draw on a destroyed fd is -EHOSTGONE counted as a refused draw. */
+    if (askRepaint && dialog) paintAsk();
     // HOW MUCH INPUT THE MODAL ATE, read out of `/proc` rather than guessed: the kernel suppresses
     // keys to a blocked window and this is the only way the program can know it happened.
     if (dialog) {
