@@ -147,7 +147,22 @@ export const colChars = (w, size) => Math.max(0, Math.floor(w / (size * MONO_ADV
  *
  * The FIRST column has no boundary. Its anchor is the table's left edge and a line there divides
  * the table from the window, which is not a column width.
+ *
+ * Neither does a column anchored at the table's own right edge, for the same reason read the
+ * way,
+ * and leaving it out is a repair. Every one of these tables ends at `fromRight: 0`, so that
+ * column's anchor IS the edge, and the edge is the section seam's -- `syscount`'s `col:TIMED` came
+ * out 5 px from its `pane` seam and `xray`'s `col:us` likewise. Section seams are declared first,
+ * so `seamAt` answered `pane` for every press in those zones: the hairline was drawn and grabbable
+ * nowhere, which is exactly what `COL_MIN_GAP` exists to prevent. `bench/columns/probe.mjs`'
+ * collision clause could not see it, because it filtered the frame to `col:` rows and the
+ * swallowing seam is not one.
  */
+/** Whether a column is anchored at the table's own right edge, which is the section seam's line
+ *  and not a column boundary. `fromRight: 0` is the whole test: an `x` column is measured from the
+ *  left and can never be it. */
+const atRightEdge = (c) => c.fromRight === 0;
+
 export function colSeams(columns, rightOf, band) {
   const ordered = [...columns];
   /* Each boundary's own grab zone: half the distance to the nearer neighbouring boundary, capped at
@@ -166,7 +181,7 @@ export function colSeams(columns, rightOf, band) {
     const half = near.length ? Math.min(...near) / 2 : SEAM_GRAB;
     return Math.max(COL_GRAB_MIN, Math.min(SEAM_GRAB, Math.floor(half)));
   };
-  return Object.freeze(ordered.slice(1).map((c, i) => Object.freeze({
+  return Object.freeze(ordered.slice(1).map((c, i) => (atRightEdge(c) ? null : Object.freeze({
     grab: zoneOf(i),
     id: `col:${c.head}`,
     axis: "x",
@@ -178,7 +193,7 @@ export function colSeams(columns, rightOf, band) {
     lo: (box) => bound(ordered, i, c, rightOf(box), 1),
     hi: (box) => bound(ordered, i + 2, c, rightOf(box), -1),
     span: band,
-  })));
+  }))).filter(Boolean));
 }
 
 /** A column's resolved anchor, from whichever of the two it declares. The one expression, so a
@@ -207,9 +222,48 @@ export const anchorOf = (col, right) => (col.fromRight === undefined
 function bound(ordered, at, self, right, dir) {
   const edge = dir > 0 ? ordered[0] : ordered[ordered.length - 1];
   const neighbour = ordered[at] || edge;
-  const want = anchorOf(neighbour, right) + dir * COL_MIN_GAP;
+  const want = anchorOf(neighbour, right)
+    + dir * (COL_MIN_GAP + reserved(dir > 0 ? self : neighbour));
   const mine = anchorOf(self, right);
   return dir > 0 ? Math.min(want, mine) : Math.max(want, mine);
+}
+
+/**
+ * The ink the OTHER column in a bound's gap puts inside it, as an upper bound in CSS px.
+ *
+ * A bound leaves one column its floor, and the gap it measures is shared with a second column whose
+ * ink can fall inside it. A right-aligned column draws LEFTWARD from its anchor, so its ink sits
+ * between that anchor and the boundary before it. Without this term a bound is a floor on the
+ * distance between two ANCHORS and not on the room a column actually gets, which is a floor that
+ * does not floor anything.
+ *
+ * Which column intrudes is the direction's, and the pair is not symmetric:
+ *
+ *   near (`dir > 0`)  protects the column BEFORE the boundary; the intruder is the boundary's own
+ *   far  (`dir < 0`)  protects the boundary's own column; the intruder is the one AFTER it
+ *
+ * Measured on `syscount`, through the real view at its real window width: `col:CALLS` declares
+ * `lo: 40`, and dragging it to 48 -- eight px INSIDE its own declared bound -- leaves `CALL` a
+ * budget of 0 characters. The column drew nothing at all: no head, no cells, 26 rows of table gone,
+ * with the boundary resting at a position the module said was legal. `bench/inspect/probe.py`'s
+ * `aDragOnAColumnBoundaryNarrowsThatColumn` is what found it, over a tree where every one of this
+ * file's own 60 clauses was green, because every one of them scored a drag the view chose rather
+ * than the extreme the bound admits.
+ *
+ * `COL_SIZE_MAX` and the column's declared `max`, so it is an upper bound and never a reading: the
+ * real figure depends on the budget the second pass of `colFrame` has not computed yet, and a floor
+ * derived from the thing it constrains is no floor. A table whose anchors are closer than the sum
+ * simply has a boundary that cannot be dragged that way -- `bound`'s own relaxation above keeps the
+ * resting position admissible either way.
+ *
+ * The far bound was found the same way one fix later, by the clause the near one bought: dragging
+ * `wchan`'s `col:PROCESS` to its own `hi` left `PROCESS` at 0 characters, and `xray`'s `col:RESULT`
+ * likewise. Only a left-aligned column shrinks when its boundary moves right, and only a
+ * right-aligned successor's ink is there to shrink it into.
+ */
+function reserved(intruder) {
+  if (!intruder || !intruder.right) return 0;
+  return colInk(intruder.max === undefined ? intruder.head.length : intruder.max, COL_SIZE_MAX);
 }
 
 /**
@@ -225,6 +279,22 @@ function bound(ordered, at, self, right, dir) {
  * bounded
  * by the boundary before it; for a left-aligned one, by the boundary after it. That is the only
  * place the alignment is read, and it is read for the direction and never for the anchor.
+ *
+ * Two passes, and the second one is a defect repair rather than an optimisation. A left-aligned
+ * column followed by a right-aligned one grow toward each other in one gap, so budgeting each from
+ * the anchors alone hands the same span to both and their ink can sum to twice it. Measured before
+ * the second pass existed: `syscount`'s `CALL` and `CALLS` overlapped by 5.9 px after a 30 px drag
+ * and 35.9 px after 60, breaking the invariant `bench/syscount/probe.mjs` asserts at rest, in a
+ * state no check covered. The right-aligned column is resolved first and takes what it declares,
+ * and the left-aligned one gets the remainder up to that column's own INK edge -- a figure is
+ * fixed-width and only means anything whole, while prose absorbs slack, which is `src/views/
+ * xray.mjs`' own stated rule for `OPERATION`.
+ *
+ * It does NOT make every overlap unreachable, and the module used to claim it did. A table can be
+ * over-subscribed at rest: `xray` declares `RESULT` 14 characters and `us` 8 in a gap of 86 px
+ * that holds 13, so something there is clipped at every width whatever the reader does. What the
+ * pass guarantees is that no DRAG creates an overlap, and that two columns of the same alignment
+ * never overlap at all.
  */
 export function colFrame(columns, frame, right, size) {
   const posOf = (head) => {
@@ -233,15 +303,28 @@ export function colFrame(columns, frame, right, size) {
   };
   const ordered = [...columns];
   const at = ordered.map((c, i) => (i === 0 ? anchorOf(c, right) : posOf(c.head)));
+  const anchors = ordered.map((c, i) => (at[i] === null ? anchorOf(c, right) : at[i]));
+  const charsOf = (c, room) => {
+    const fit = colChars(Math.max(0, room), size);
+    return c.max === undefined ? fit : Math.min(fit, c.max);
+  };
+  /* Pass one: the right-aligned columns, whose room depends only on the anchor before them. Their
+     left ink edge is what pass two reads, so it is computed here and not inferred there. */
+  const inkLeft = ordered.map((c, i) => {
+    if (!c.right) return null;
+    const prev = i === 0 ? anchors[i] - colInk(c.max || c.head.length, size) : anchors[i - 1];
+    return anchors[i] - colInk(charsOf(c, anchors[i] - prev), size);
+  });
   return Object.freeze(ordered.map((c, i) => {
-    const mine = at[i] === null ? anchorOf(c, right) : at[i];
+    const mine = anchors[i];
     /* The room runs to the neighbour on the side the ink falls, and to the table's own edge at
        either end. A right-aligned first column and a left-aligned last one both reach an edge. */
-    const prev = i === 0 ? ordered[0] && anchorOf(ordered[0], right) : at[i - 1];
-    const next = i + 1 < at.length ? at[i + 1] : right;
-    const room = c.right
-      ? mine - (i === 0 ? mine - colInk(c.max || c.head.length, size) : prev)
-      : next - mine;
+    const prev = i === 0 ? anchors[i] - colInk(c.max || c.head.length, size) : anchors[i - 1];
+    const nextAnchor = i + 1 < anchors.length ? anchors[i + 1] : right;
+    /* A left-aligned column stops at the next column's INK, not at its anchor, when that column
+       draws leftward into the same gap. */
+    const next = i + 1 < anchors.length && inkLeft[i + 1] !== null ? inkLeft[i + 1] : nextAnchor;
+    const room = c.right ? mine - prev : next - mine;
     const fit = colChars(Math.max(0, room), size);
     return Object.freeze({
       head: c.head,
@@ -279,6 +362,51 @@ export function colCell(text, col) {
   return clipTo(text === undefined || text === null ? "" : text,
     Math.max(0, col.chars | 0));
 }
+
+/**
+ * The narrowest the table region may be and still have every column above its floor, in CSS px.
+ *
+ * A SECTION seam's own floor is about the section, not about what is in it, so a pane divider
+ * dragged left shrinks the table's right edge and takes every `fromRight` anchor with it --
+ * including past the table's left edge. Measured before this existed: `syscount`'s pane seam has
+ * `lo: PAD + SEAM_FLOOR`, so a reader may drag it about 325 px left, and at only 200
+ * `colBudgetFor` reported `CALL:0 CALLS:0` -- the syscall name and its count drawing NOTHING while
+ * every later column kept its figure. A table with its subject missing and its figures intact is
+ * the clean picture of a wrong reading, and no column boundary's own bound can prevent it: the
+ * drag is on a different seam.
+ *
+ * The first column's anchor plus its floor ink, plus one gap per boundary after it. Derived, so a
+ * view asks rather than choosing a number beside its own seam.
+ */
+const MIN_WIDTH_CACHE = new Map();
+
+export const colMinWidth = (columns, size) => {
+  if (!columns.length) return 0;
+  const key = `${size}|${columns.map((c) => `${c.head}:${c.x}:${c.fromRight}:${c.max}`).join(",")}`;
+  const seen = MIN_WIDTH_CACHE.get(key);
+  if (seen !== undefined) return seen;
+  /* SEARCHED through `colFrame` itself rather than derived in closed form, and the closed forms are
+     why. "Deepest `fromRight` plus the first column's floor" answered 425 and still drew `CALL:0`,
+     because the two-pass budget gives the right-aligned column of a facing pair what it DECLARES
+     before the left one gets the remainder -- so the reserve owes that column's `max` and not its
+     floor, per pair, and a table may have several. A closed form has to restate the budget's own
+     rule and the two then drift; this asks it.
+     The result is memoised on the table and the size, because `SEAM_PANE.lo` reads it per frame
+     resolution and the answer is a property of the table rather than of the box. */
+  const frameFor = (w) =>
+    columns.slice(1).map((c) => ({ id: `col:${c.head}`, pos: anchorOf(c, w) }));
+  const fits = (w) => colFrame(columns, frameFor(w), w, size)
+    .every((b2) => b2.chars >= COL_MIN_CHARS);
+  let lo = 1;
+  let hi = 64;
+  while (hi < 1 << 15 && !fits(hi)) hi *= 2;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (fits(mid)) hi = mid; else lo = mid + 1;
+  }
+  MIN_WIDTH_CACHE.set(key, lo);
+  return lo;
+};
 
 /** The seed a program's account carries, so a drag is countable. `src/views/seams.mjs`' `SEAM_SEED`
  *  covers the drag itself; this is only what a reader did to a COLUMN. */

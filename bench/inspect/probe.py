@@ -421,7 +421,8 @@ def track_point(page, title: str, frac: float):
 
 
 def seam_point(page, title: str, seam_id: str, dx: int = 0,
-               view: str = "syscount", metrics: str = "SYSCOUNT_METRICS", extra: str = ""):
+               view: str = "syscount", metrics: str = "SYSCOUNT_METRICS", extra: str = "",
+               heads=None):
     """A point ON one of a tab's seams, in viewport px, from that view's own frame.
 
     The seam's position comes from `seamFrameFor` -- the same answer the drawing and the hit test
@@ -436,7 +437,20 @@ def seam_point(page, title: str, seam_id: str, dx: int = 0,
     tab is why it exists: a horizontal seam's default is the band's own height, so asking for the
     frame without it answers for the LEARN band while the tab draws the plain one -- a point 148
     CSS px above the hairline, which is the press this clause set out to score.
+
+    `heads` is the column heads the view actually DREW, and a column boundary needs it. The view
+    resolves its boundaries against the columns it drew, not against its whole table: `columnsFor`
+    drops the four `timedOnly` columns whenever no call carries a duration, which is every call on
+    this kernel. Asking for the frame without the list answers for eight columns where the window
+    has four, and `col:CALLS` then comes back 130 CSS px from the live hairline -- the press lands
+    on the surface, the grab never takes, and the drag reads as a column that did not resize.
+    Measured, and it is the same class as `extra` above: a stage of a frame that depends on state
+    the page cannot see has to be told.
     """
+    cols = ""
+    if heads is not None:
+        cols = (f", undefined, m.{metrics}.COLUMNS.filter((c) => "
+                f"{json.dumps(sorted(heads))}.includes(c.head))")
     return page.evaluate(f"""Promise.all([import('/src/views/{view}.mjs'),
       import('/src/bin/inspect.mjs')]).then(([m, ins]) => {{
       const host = (globalThis.INDEX || {{}}).host;
@@ -446,7 +460,7 @@ def seam_point(page, title: str, seam_id: str, dx: int = 0,
           const el = (e.surface && e.surface.el) || e.win.bodyEl;
           const r = el.getBoundingClientRect();
           const viewH = ins.INSPECT_METRICS.viewHFor(r.height);
-          const f = m.{metrics}.seamFrameFor(r.width, viewH, {{}}{extra});
+          const f = m.{metrics}.seamFrameFor(r.width, viewH, {{}}{extra}{cols});
           const seam = f.find((row) => row.id === {json.dumps(seam_id)});
           if (!seam) return null;
           const mid = seam.from + (seam.to - seam.from) / 2;
@@ -1072,10 +1086,21 @@ def run(headed: bool, control: str = "") -> dict:
             #: this point is 120 px off the live hairline. Measured: the press landed on the
             #: surface, the grab never took, and `posAfter` came back equal to `pos` -- which is
             #: why that figure is recorded beside the clause rather than inferred from the cells.
-            COL_DRAG_CSS = 130
+            #: 80 and not 130, gated against the boundary's own room for the pane seam's reason.
+            #: `col:CALLS` admits 93 CSS px of leftward travel -- `CALL`'s floor plus `CALLS`' own
+            #: ink, which falls to the LEFT of the boundary because the column is right-aligned --
+            #: so a 130 px drag is clamped to 93 and the anchor moves 186 device px against a
+            #: wanted 260. The clause then reads as a boundary that did not track the pointer over
+            #: a view that refused correctly. The gate is what makes a future floor rise a refusal
+            #: rather than a silent clamp; the drag is NOT derived from `lo`, which would hide one.
+            COL_DRAG_CSS = 80
+            COL_MARGIN_CSS = 8
             focus_window(page, LABEL)
             settle(page, 300)
-            col_grip = seam_point(page, LABEL, "col:CALLS")
+            #: The heads the window actually drew, read out of the renderer's own record, so the
+            #: frame this aims at is the one the view's hit test answers from. See `seam_point`.
+            drawn_heads = sorted(set(sc_texts) & set(sc_all))
+            col_grip = seam_point(page, LABEL, "col:CALLS", heads=drawn_heads)
             pre_runs = (page.evaluate(f"({WINDOW_RUNS})({json.dumps(LABEL)})")
                         or {}).get("runs") or []
 
@@ -1103,11 +1128,15 @@ def run(headed: bool, control: str = "") -> dict:
             #: literal here would agree with a view that stopped using it.
             clip_mark = page.evaluate(
                 "import('/src/abi.mjs').then((m) => m.CLIP_MARK)", await_promise=True)
-            if not col_grip or not pre_cells or pre_right is None or not clip_mark:
+            col_room = ((col_grip["pos"] - col_grip["lo"])
+                        if col_grip and col_grip.get("lo") is not None else None)
+            if (not col_grip or not pre_cells or pre_right is None or not clip_mark
+                    or col_room is None or col_room < COL_DRAG_CSS + COL_MARGIN_CSS):
                 out["clauses"]["aDragOnAColumnBoundaryNarrowsThatColumn"] = False
                 out["readings"]["columnClauseRefused"] = (
                     f"grip {col_grip!r}, {len(pre_cells)} cell(s) under CALL, "
-                    f"CALLS at {pre_right!r}, mark {clip_mark!r}")
+                    f"CALLS at {pre_right!r}, mark {clip_mark!r}, "
+                    f"room {col_room!r} CSS px for a {COL_DRAG_CSS} px drag")
             else:
                 page.call("Input.dispatchMouseEvent", type="mousePressed",
                           x=col_grip["x"], y=col_grip["y"], button="left",
@@ -1138,11 +1167,23 @@ def run(headed: bool, control: str = "") -> dict:
                         f" return el ? `${{el.tagName}}.${{el.className}}`.slice(0, 24) : null;"
                         f" }})({json.dumps({'x': col_grip['x'], 'y': col_grip['y']})})"),
                     "grip": col_grip, "dragCss": COL_DRAG_CSS, "mark": clip_mark,
+                    "roomCss": col_room,
                     "wantPx": want_col, "dpr": dpr_col, "callsMovedPx": moved_right,
                     "longestBefore": max((len(t) for t in pre_cells), default=0),
                     "longestAfter": max((len(t) for t in post_cells), default=0),
                     "cellsBefore": len(pre_cells), "cellsAfter": len(post_cells),
                     "markedAfter": marked[:4],
+                }
+                #: A second reading, because the first is the clause's figures and this is what a
+                #: red one needs: which heads the narrowed table still draws, and the texts sitting
+                #: at the leftmost x. A clause that reports zero cells and nothing about the
+                #: picture sends its reader back to the browser.
+                pre_x = next((r["x"] for r in pre_runs if r["text"] == "CALL"), None)
+                out["readings"]["columnAfter"] = {
+                    "callXBefore": pre_x,
+                    "headsAfter": [r["text"] for r in post_runs if r["text"] in sc_all],
+                    "atCallX": [r["text"] for r in post_runs if r["x"] == pre_x][:6],
+                    "leftmost": sorted({r["x"] for r in post_runs})[:4],
                 }
                 #: `CALLS` moves by exactly the drag and `CALL` loses characters: the two halves of
                 #: the model, asserted separately. The anchor shift is the one that cannot be
@@ -1178,17 +1219,27 @@ def run(headed: bool, control: str = "") -> dict:
             #: The drag is several samples with the button held, for the timeline's reason:
             #: `WPTR_DOWN` rides the down record alone and a held move carries `event.buttons` in
             #: `ev.c`, so a host testing the bit drops every sample.
-            DRAG_CSS = 120
+            #: 80 and not 120, and the room is GATED rather than the drag being derived from it.
+            #: `SEAM_PANE.lo` is the table's own minimum width as well as the section's floor, so
+            #: the seam admits only `pos - lo` px of leftward travel -- measured at 97 here. A 120
+            #: px drag is clamped to 97, every label moves 194 device px against a wanted 240, and
+            #: the clause reads as a seam that did not track the pointer when in fact the view
+            #: refused correctly. Deriving the drag FROM `lo` would hide a floor that rose wrongly,
+            #: so the rig refuses a window it cannot drag the whole distance in and says so.
+            DRAG_CSS = 80
+            DRAG_MARGIN_CSS = 8
             focus_window(page, LABEL)
             settle(page, 300)
             grip = seam_point(page, LABEL, "pane")
             label_names = [m["label"] for m in meters]
             drawn_x = lambda runs: {r["text"]: r["x"] for r in runs if r["text"] in label_names}
             before_x = drawn_x(sc_runs)
-            if not grip or not before_x:
+            room = (grip["pos"] - grip["lo"]) if grip and grip.get("lo") is not None else None
+            if not grip or not before_x or room is None or room < DRAG_CSS + DRAG_MARGIN_CSS:
                 out["clauses"]["aDragOnTheSeamMovesBothSections"] = False
                 out["readings"]["seamClauseRefused"] = (
-                    f"grip {grip!r}, {len(before_x)} census label(s) drawn of {label_names}")
+                    f"grip {grip!r}, {len(before_x)} census label(s) drawn of {label_names}, "
+                    f"room {room!r} CSS px for a {DRAG_CSS} px drag")
             else:
                 page.call("Input.dispatchMouseEvent", type="mousePressed",
                           x=grip["x"], y=grip["y"], button="left", clickCount=1, buttons=1)
@@ -1217,6 +1268,7 @@ def run(headed: bool, control: str = "") -> dict:
                         f" return el ? `${{el.tagName}}.${{el.className}}`.slice(0, 48) : null;"
                         f" }})({json.dumps({'x': grip['x'], 'y': grip['y']})})"),
                     "grip": grip, "wantPx": want, "dpr": dpr, "shifts": shifts,
+                    "roomCss": room,
                     "labelsBefore": len(before_x), "labelsAfter": len(after_x),
                 }
                 #: EVERY label moves by the drag, within one device pixel -- not "something moved".

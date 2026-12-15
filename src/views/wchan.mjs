@@ -136,13 +136,23 @@ const SEAM_BAND = Object.freeze({
 });
 const SEAMS = Object.freeze([SEAM_BAND]);
 
-/** Where the band's top is, given the box, the rows drawn, and what a reader has dragged. */
-function bandHeldAt(box, off, rowsShown) {
+/**
+ * Where the band's top is, given the box, the rows drawn, and what a reader has dragged.
+ *
+ * `cols` is the columns actually DRAWN. `columnsFor` withholds `ON` whenever no row in view names a
+ * resource -- the state on a quiet desktop -- and `SEAM_COLS` is built from `COLUMNS` at module
+ * scope, so its boundary stayed in the frame: drawn, answered by `seamAt`, and ignored by the clip.
+ * `src/views/syscount.mjs`' `seamFrameOf` carries the measurement for the same defect.
+ */
+function bandHeldAt(box, off, rowsShown, cols = COLUMNS) {
   /* The column boundaries ride in the same frame as the band, so one resolution serves the drawing,
      the hit test and the clip. They do not depend on the band -- this table has no pane and its
      right edge is the window's -- so they resolve in one stage with it. */
   const held = off && Number.isFinite(off[SEAM_BAND.id]);
-  const frame = seamFrame(ALL_SEAMS, box, off);
+  const drawn = new Set(cols.map((c) => c.head));
+  const frame = seamFrame(
+    ALL_SEAMS.filter((r) => !r.id.startsWith("col:") || drawn.has(r.id.slice(4))), box, off,
+  );
   return {
     frame,
     top: held
@@ -305,8 +315,8 @@ const SEAM_COLS = colSeams(COLUMNS, (box) => Math.max(TABLE_W, box.w) - PAD, () 
 const ALL_SEAMS = Object.freeze([...SEAMS, ...SEAM_COLS]);
 
 /** The column boundaries resolved for a box, as `src/views/columns.mjs`' budget rows. */
-function colFrameOf(box, off, rowsShown) {
-  return colFrame(COLUMNS, bandHeldAt(box, off, rowsShown).frame,
+function colFrameOf(box, off, rowsShown, cols = COLUMNS) {
+  return colFrame(cols, bandHeldAt(box, off, rowsShown, cols).frame,
     Math.max(TABLE_W, box.w) - PAD, TEXT_PX - 1);
 }
 
@@ -396,7 +406,9 @@ export function pressVerb(st, xCss, yCss, down = true) {
      seam could never be grabbed. */
   const box = { w: st.tableW || TABLE_W, h: st.viewH || DEFAULT_H };
   const seam = seamPressVerb(
-    st, bandHeldAt(box, st.seamOffset, Math.min(visibleRows(st).length, st.maxRows || 1)).frame,
+    /* The SAME column set the render drew, or the press answers a boundary that is not drawn. */
+    st, bandHeldAt(box, st.seamOffset, Math.min(visibleRows(st).length, st.maxRows || 1),
+      columnsFor(visibleRows(st))).frame,
     xCss, yCss, down,
   );
   if (seam) return seam;
@@ -925,12 +937,12 @@ export const WCHAN_METRICS = Object.freeze({
   SEAMS, SEAM_FLOOR,
   /* The column boundaries and each column's character budget, published for a driver. */
   ALL_SEAMS, COL_BAND, COL_MIN_GAP, COL_MIN_CHARS,
-  colBudgetFor: (wCss, hCss, off, rowsShown = 20) => colFrameOf(
-    { w: wCss, h: hCss }, off, rowsShown),
+  colBudgetFor: (wCss, hCss, off, rowsShown = 20, cols) => colFrameOf(
+    { w: wCss, h: hCss }, off, rowsShown, cols),
   /** The divider, its position and its bounds, resolved against one box and the rows drawn. The
    *  hit test, the drawing and the band's own geometry all read this one answer. */
-  seamFrameFor: (wCss, hCss, off, rowsShown) =>
-    bandHeldAt({ w: wCss, h: hCss }, off, rowsShown).frame,
+  seamFrameFor: (wCss, hCss, off, rowsShown, cols) =>
+    bandHeldAt({ w: wCss, h: hCss }, off, rowsShown, cols).frame,
   /** Where the band's top IS, which is not always its seam: an undragged seam floats up to meet a
    *  short list and a dragged one does not. See `SEAM_BAND` for why. */
   bandTopHeld: (wCss, hCss, off, rowsShown) =>
@@ -1214,7 +1226,10 @@ export function render(state) {
   /* One resolution of the divider, read by the band's own geometry below AND by the hairline
      drawn over it at the end, so a reader grabs the line that is actually between the sections. */
   const box = { w: tableW, h: viewH };
-  const held = bandHeldAt(box, seamOffset, Math.min(list.length, maxRows));
+  /* The drawn column set is resolved BEFORE the frame, because the frame carries one boundary per
+     drawn column and `ON` is withheld on a quiet desktop (`bandHeldAt`). */
+  const tableCols = columnsFor(list);
+  const held = bandHeldAt(box, seamOffset, Math.min(list.length, maxRows), tableCols);
   const bandTop = held.top;
   const cols = monoFit(tableW - PAD * 2, TEXT_PX - 2);
   const ops = [{ op: DL_CLEAR, a0: PAPER }];
@@ -1295,7 +1310,6 @@ export function render(state) {
 
   /* The columns that have a datum, read once by the heads and by the cells, so a head cannot be
    * drawn over a column the rows leave empty. */
-  const tableCols = columnsFor(list);
   /* Where each column sits NOW and how much of its cell survives, from the frame already resolved
      above. Given `tableCols` and not `COLUMNS`, so a dropped column leaves no gap in the budgets --
      and the boundary it owned goes with it, since the frame only carries rows the table still has.

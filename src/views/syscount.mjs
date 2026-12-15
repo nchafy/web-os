@@ -33,7 +33,7 @@ import {
   seamPressVerb,
 } from "/src/views/seams.mjs";
 import {
-  COL_MIN_CHARS, COL_MIN_GAP, COL_SEED, colCell, colFrame, colSeams,
+  COL_MIN_CHARS, COL_MIN_GAP, COL_SEED, colCell, colFrame, colMinWidth, colSeams,
 } from "/src/views/columns.mjs";
 
 export const NAME = "syscount";
@@ -488,7 +488,15 @@ const SEAM_PANE = Object.freeze({
    * draws -- so dragging the seam right stops where the census numerals would start to clip rather
    * than at an arbitrary width. Nothing clips a view's text (constraint 355), so past that point a
    * reading runs off the window's edge with no mark saying it did. */
-  lo: PAD + SEAM_FLOOR,
+  /* The table's own minimum and not just the section's: `SEAM_FLOOR` guards the section from
+     being squeezed away, and the columns anchored from its RIGHT edge are carried left with it.
+     Without the first term a 200 px drag drew `CALL` and `CALLS` as nothing at all (`colMinWidth`
+     carries the measurement). */
+  /* A FUNCTION, though it does not read the box: `COLUMNS` is declared below this table and a
+     `const` read by an object literal above its own declaration is a temporal dead zone, which
+     throws at module load (301). */
+  lo: () => Math.max(PAD + SEAM_FLOOR,
+    PAD + colMinWidth(COLUMNS, TEXT_PX - 1) + PANE_GAP / 2),
   hi: (box) => box.w - PAD - PANE_GAP / 2
     - Math.ceil(METER_VALUE_MAX * METER_TEXT_PX * MONO_ADVANCE_PER_PX) - 2 * CEN_PAD,
 });
@@ -521,8 +529,19 @@ const SEAM_CENSUS = Object.freeze({
    are read by `seamFrameOf` above `COLUMNS`, and the column rows cannot exist up here. */
 const SEAMS = Object.freeze([SEAM_PANE, SEAM_CENSUS]);
 
-/** The two seams resolved against one box, pane first. See `SEAMS` for why the order matters. */
-function seamFrameOf(box, off) {
+/**
+ * The two seams resolved against one box, pane first. See `SEAMS` for why the order matters.
+ *
+ * `cols` is the columns actually DRAWN, and defaulting it to `COLUMNS` is not the same as omitting
+ * it. `columnsFor` drops the four `timedOnly` columns whenever no call in the table carries a
+ * duration -- the state its own docstring calls permanent on this kernel -- and `SEAM_COLS` is
+ * built from `COLUMNS` at module scope, so their four boundaries stayed in the frame: drawn by
+ * `seamOps`, answered by `seamAt`, and ignored by `colFrame`, which is given the dropped list. A
+ * reader could grab a hairline across the bar column and drag a line attached to nothing. The
+ * render comment claimed the opposite -- that a dropped column's boundary goes with it -- which is
+ * the form of this defect that is worth recording: the code and the sentence beside it disagreed.
+ */
+function seamFrameOf(box, off, cols = COLUMNS) {
   const pane = seamFrame([SEAM_PANE], box, off);
   const left = pane[0].pos + PANE_GAP / 2;
   const census = seamFrame(
@@ -537,8 +556,10 @@ function seamFrameOf(box, off) {
    * The resolved edge rides ON the box, which is how `src/views/xray.mjs` carries `bandH` into its
    * own frame: a seam's `of` is handed the box and nothing else, so a stage that depends on an
    * earlier stage has to be told through it. */
-  const cols = seamFrame(SEAM_COLS, { ...box, right: pane[0].pos - PANE_GAP / 2 }, off);
-  return [pane[0], census[0], ...cols];
+  const drawn = new Set(cols.map((c) => c.head));
+  const rows = SEAM_COLS.filter((r) => drawn.has(r.id.slice(4)));
+  const bounds = seamFrame(rows, { ...box, right: pane[0].pos - PANE_GAP / 2 }, off);
+  return [pane[0], census[0], ...bounds];
 }
 
 /** The column boundaries resolved for a box, as `src/views/columns.mjs`' budget rows. One frame,
@@ -1132,7 +1153,10 @@ export function verbOf(ev) {
  * from the seam by construction.
  */
 export function pressVerb(st, xCss, yCss, down) {
-  const frame = seamFrameOf({ w: st.tableW || GRID_W, h: st.viewH || DEFAULT_H }, st.seamOffset);
+  /* The SAME column set the render drew, or the press answers a boundary that is not on screen.
+     `st.table` is what `columnsFor` reads, so the two cannot disagree. */
+  const frame = seamFrameOf({ w: st.tableW || GRID_W, h: st.viewH || DEFAULT_H }, st.seamOffset,
+    columnsFor(st.table || [], st.fmt || {}));
   const seam = seamPressVerb(st, frame, xCss, yCss, down);
   if (seam) return seam;
   if (yCss < HEAD_H || yCss >= HEAD_H + st.maxRows * ROW_H) return "";
@@ -1615,7 +1639,14 @@ export const SYSCOUNT_METRICS = Object.freeze({
     paneLeftOf({ w: Math.max(GRID_W, wCss), h: DEFAULT_H }, off) - PANE_GAP,
   /** The two seams, their positions and their bounds, resolved against one box. The hit test, the
    *  drawing and every geometry above read this one answer. */
-  seamFrameFor: (wCss, hCss, off) => seamFrameOf({ w: Math.max(GRID_W, wCss), h: hCss }, off),
+  /* The FOURTH position is reserved and ignored, and the drawn column set is the FIFTH. The three
+     views' fourth arguments already mean three different things -- `wchan`'s is the rows it drew
+     and `xray`'s is which band is drawn -- and `bench/seams/probe.mjs` drives all three from one
+     loop by passing a fourth that two of them ignore. Taking that position for `cols` made the
+     probe hand this view the number 10 as a column table, which threw `cols.map is not a
+     function` from inside the frame. */
+  seamFrameFor: (wCss, hCss, off, _reserved, cols) =>
+    seamFrameOf({ w: Math.max(GRID_W, wCss), h: hCss }, off, cols),
   SEAMS, SEAM_FLOOR,
   /* The column boundaries and what each column's cell is clipped to, published for a driver: a
      clause outside the process has to know where a boundary IS to press on it, and a copy of this
@@ -1809,7 +1840,15 @@ export function render(state) {
   /* One resolution of both dividers, read by the geometry below AND by the hairlines drawn at the
      end, so a reader grabs the line that is actually between the sections. */
   const box = { w: gridW, h: viewH };
-  const frame = seamFrameOf(box, seamOffset);
+  /* The columns that have a datum, and the bar that stands in for the ones that do not. ONE
+   * derivation, read by the column heads, by the cells, by the bar and by where the caveat line
+   * goes — so a head cannot be drawn over a column the rows do not fill, and the sentence
+   * explaining an absence cannot be drawn anywhere but in the room the absence left.
+   *
+   * It is resolved BEFORE the frame, because the frame carries one boundary per drawn column and a
+   * dropped column must not leave a hairline behind (`seamFrameOf`). */
+  const cols = columnsFor(table, fmt);
+  const frame = seamFrameOf(box, seamOffset, cols);
   const paneLeft = frame[0].pos + PANE_GAP / 2;
   const paneW = gridW - PAD - paneLeft;
   const right = paneLeft - PANE_GAP;
@@ -1821,11 +1860,6 @@ export function render(state) {
   const hair = Math.max(1, px(1));
   const ops = [{ op: DL_CLEAR, a0: PAPER }];
 
-  /* The columns that have a datum, and the bar that stands in for the ones that do not. ONE
-   * derivation, read by the column heads, by the cells, by the bar and by where the caveat line
-   * goes — so a head cannot be drawn over a column the rows do not fill, and the sentence
-   * explaining an absence cannot be drawn anywhere but in the room the absence left. */
-  const cols = columnsFor(table, fmt);
   /* Where each column sits NOW and how much of its cell survives, from the one seam frame already
      resolved above. `colFrame` is given `cols` and not `COLUMNS`, so a dropped column leaves no gap
      in the budgets -- and the boundary it owned is dropped with it, since `seamAt` only answers a

@@ -175,9 +175,14 @@ view decides where the columns go -- so each zone is half the distance to its
 nearer neighbour, down to three pixels. Without that the second of a close pair
 would be drawn where a reader can see it and grabbable nowhere.
 
-Widening reveals nothing new. Every column declares the longest value it can
-hold, and the table already draws at that width, so a drag rebalances the room
-rather than uncovering text.
+A drag rebalances the room; it is not a way to uncover hidden text. Most
+columns already draw at the longest value they declare, so widening one of
+those shows nothing new and narrowing its neighbour is the point.
+
+Some do not, and the syscall trace is where to see it: that table declares more
+characters across its columns than its width holds, so `SEQ` draws 8 digits of
+the 10 it allows and the sentence column gives up the rest. Widening the window
+gives the room to the sentence, and a drag is how a reader takes it back.
 
 
 WHAT IT DOES NOT DO YET

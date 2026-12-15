@@ -34,7 +34,7 @@ import {
   SEAM_FLOOR, SEAM_OPS_EACH, applySeamVerb, seamFrame, seamOps, seamPressVerb,
 } from "/src/views/seams.mjs";
 import {
-  COL_MIN_CHARS, COL_MIN_GAP, COL_SEED, colCell, colFrame, colSeams,
+  COL_MIN_CHARS, COL_MIN_GAP, COL_SEED, colCell, colFrame, colMinWidth, colSeams,
 } from "/src/views/columns.mjs";
 
 export const NAME = "xray";
@@ -195,7 +195,13 @@ const SEAM_PANE = Object.freeze({
   id: "pane",
   axis: "x",
   of: (box) => box.w - PAD - PANE_W - PANE_GAP / 2,
-  lo: PAD + SEAM_FLOOR,
+  /* The TABLE's minimum and not just the section's, and a function because `COLUMNS` is declared
+     below this table (301). `SEAM_FLOOR` guards the section from being squeezed away; the columns
+     anchored from its right edge are carried left with it, and without this term a deep enough
+     drag drives a `fromRight` anchor past the first column's and the cell draws nothing at all.
+     `src/views/columns.mjs`' `colMinWidth` carries the measurement. */
+  lo: () => Math.max(PAD + SEAM_FLOOR,
+    PAD + colMinWidth(COLUMNS, TEXT_PX - 1) + PANE_GAP / 2),
   hi: (box) => box.w - PAD - PANE_GAP / 2 - SEAM_FLOOR,
 });
 const SEAMS = Object.freeze([SEAM_BAND, SEAM_PANE]);
@@ -330,7 +336,13 @@ const COLUMNS = [
   { head: "SEQ", x: 108, right: true, max: 10, of: (s) => String(s.seq) },
   { head: "PROCESS", x: 118, right: false, max: 16, of: (s) => `${s.prog}(${s.pid})` },
   { head: "OPERATION", x: 236, right: false, max: 44, of: (s) => s.what },
-  { head: "RESULT", fromRight: 86, right: false, max: 14, of: (s) => s.result },
+  /* 146 and not 86, DERIVED: `us` is right-aligned at the table's edge and its 8 characters of ink
+     occupy the last 53.1 px, so an anchor 86 px from the edge leaves this column 32.9 px for the 14
+     characters it declares -- 4 of them. The two were over-subscribed by 59.9 px at every width,
+     which drew as a 59.9 px OVERLAP before `colFrame` bounded a left-aligned column by the ink
+     beside it and as a 4-character `RESULT` after. `EROFS` reading `E...` is the second symptom of
+     the one defect, so the anchor is what moves. */
+  { head: "RESULT", fromRight: 146, right: false, max: 14, of: (s) => s.result },
   { head: "us", fromRight: 0, right: true, max: 8, of: (s) => s.took },
 ];
 

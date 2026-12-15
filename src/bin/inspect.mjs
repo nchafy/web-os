@@ -44,6 +44,7 @@ import {
 } from "/src/abi.mjs";
 
 import { SEAM_SEED } from "/src/views/seams.mjs";
+import { COL_SEED } from "/src/views/columns.mjs";
 import * as SYSCOUNT from "/src/views/syscount.mjs";
 import * as DEBUGFS from "/src/views/debugfs.mjs";
 import * as WCHAN from "/src/views/wchan.mjs";
@@ -287,7 +288,10 @@ export function run(env) {
    */
   const tabs = TABS.map((t) => ({
     spec: t,
-    account: { program: t.id, win: made.win, fd: made.fd, why: "", ...t.seed, ...SEAM_SEED },
+    account: {
+      program: t.id, win: made.win, fd: made.fd, why: "",
+      ...t.seed, ...SEAM_SEED, ...COL_SEED,
+    },
     scroll: 0,
     maxRows: 1,
     read: 0,

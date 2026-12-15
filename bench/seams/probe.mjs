@@ -355,6 +355,25 @@ function runClauses(S, clampRefusal) {
  * Asked through each view's own `pressVerb` at its own published seam position, so neither the
  * position nor the answer is this file's arithmetic.
  */
+/** A table per view that keeps every column, so the frame and the press agree about which
+ *  boundaries exist.
+ *
+ *  An empty table is not a neutral fixture: `syscount`'s `columnsFor` withholds the four
+ *  `timedOnly` columns when no call carries a duration and `wchan`'s withholds `ON` when no row
+ *  names a resource, and since those boundaries are no longer in the frame for such a state, the
+ *  press correctly answered nothing for five of them. The fixture, not the view, was wrong -- and
+ *  a fixture that draws every column is also the one that exercises every boundary's wiring. */
+const FIXTURE_TABLE = {
+  syscount: [{ call: "read", calls: 4, fails: 0, timed: 2, lat: 120, max: 90 }],
+  /* `resourceKey` is what keeps `ON`: `onCellOf` reads it first, and a row with only an `object`
+     of `means: "pipe"` falls through to the dash. */
+  wchan: [{
+    pid: 7, prog: "sh", pgid: 7, sid: 7, state: "running", waited: 12,
+    resourceKey: "pipe:4",
+    acct: { call: "read", kind: "parked", object: { means: "pipe", a0: 3 } },
+  }],
+};
+
 async function wiringClauses(swap) {
   const out = [];
   const clause = (name, pass, detail) => out.push({ name, pass: Boolean(pass), detail });
@@ -381,30 +400,28 @@ async function wiringClauses(swap) {
        * a field. */
       const st = {
         seamOffset: {}, seamHeld: null, account: {}, maxRows: 10, scroll: 0, viewH: H,
-        tableW: W, table: [], records: [], rows: [], parkedOnly: false, cursorPid: -1,
+        tableW: W, table: FIXTURE_TABLE[v.id] || [], records: [],
+        rows: FIXTURE_TABLE[v.id] || [], parkedOnly: false, cursorPid: -1,
         mode: "steps", step: 0, bandH: v.mod.PLAIN_BAND_H, bandTop: frame[0].pos,
       };
       const mid = seam.from + (seam.to - seam.from) / 2;
       const x = seam.axis === "x" ? seam.pos : mid;
       const y = seam.axis === "x" ? mid : seam.pos;
       const got = v.mod.pressVerb(st, x, y, true);
-      /* Which seam owns a shared pixel is the view's declared order, and two boundaries really do
-         share one. A column anchored at `fromRight: 0` sits ON the table's right edge, which in
-         syscount and xray IS the pane divider -- `col:TIMED` is 4 px from it and `col:us` likewise.
-         The section seams are declared first exactly so that press goes to the section, so the
-         clause asks for the SECTION there rather than recording the rule as a failure. Dragging the
-         pane is what resizes that last column, which is the same gesture by another name. */
-      const owner = frame.find((o) => o.axis === seam.axis
-        && o.id !== seam.id
-        && !o.id.startsWith("col:")
-        && Math.abs(o.pos - seam.pos) <= (Number.isFinite(o.grab) ? o.grab : SEAMS.SEAM_GRAB));
-      const wantId = owner ? owner.id : seam.id;
-      clause(`${v.id}'s press on its ${seam.id} seam asks to grab ${
-        owner ? `${wantId}, the section it shares a pixel with` : "it"}, not to move a row`,
+      /* Every seam in the frame now owns its own pixels, so the press must answer the seam it
+         landed on and nothing else. This used to accept a SECTION seam instead where the two
+         shared a line: a column anchored at `fromRight: 0` sits on the table's right edge, which
+         in syscount and xray IS the pane divider, and those presses went to the pane. That is no
+         longer a world `colSeams` can build -- it declares no boundary for a column anchored at
+         the edge, because the edge is the section's line -- and `bench/columns/probe.mjs` asserts
+         per view that no section seam is within a boundary's grab zone. So the acceptance is
+         removed rather than kept as a tolerance: if a collision ever returns, this goes red where
+         it used to pass. */
+      const wantId = seam.id;
+      clause(`${v.id}'s press on its ${seam.id} seam asks to grab it, not to move a row`,
         typeof got === "string" && got.startsWith(`seamGrab:${wantId}:`),
         `answered ${JSON.stringify(got)} at (${x}, ${y}); a row or pane verb here is a divider `
         + "that is drawn and does nothing, because its test runs after theirs");
-      if (owner) continue;
       /* The reducer is asked with a verb this file SPELLS, and not with the one the press
        * returned. Press routing and reducer routing are two facts about a view: a press tested
        * after the row list never reaches the reducer, and a reducer that passes a seam verb
@@ -615,14 +632,16 @@ const CONTROLS = [
     /* PRESS routing only -- the grab and the sticky follow both go through `pressVerb`, while the
        reducer and the release are a different wiring this needle does not touch. Declaring all four
        scored a world where two of them were not evaluated at all.
-       The list is two per seam and wchan now has seven: the band plus six column boundaries, which
-       all route through the one `pressVerb` this needle disables. The breadth is the finding -- a
+       The list is two per seam and wchan has six: the band plus five column boundaries, which all
+       route through the one `pressVerb` this needle disables. The breadth is the finding -- a
        single branch carries every divider in the window -- and it is enumerated rather than
-       summarised, because a control satisfied by "a lot of things broke" verifies nothing. */
+       summarised, because a control satisfied by "a lot of things broke" verifies nothing.
+       FIVE and not six: `WAITED/ms` is anchored at `fromRight: 0`, so its boundary IS the table's
+       right edge and `colSeams` declares none for it. */
     moves: [
       "wchan's press on its band seam asks to grab it, not to move a row",
       "...and wchan keeps the band grab when the pointer leaves the zone",
-      ...["col:PROCESS", "col:PGID", "col:SID", "col:WCHAN", "col:ON", "col:WAITED/ms"].flatMap(
+      ...["col:PROCESS", "col:PGID", "col:SID", "col:WCHAN", "col:ON"].flatMap(
         (id) => [
           `wchan's press on its ${id} seam asks to grab it, not to move a row`,
           `...and wchan keeps the ${id} grab when the pointer leaves the zone`,
