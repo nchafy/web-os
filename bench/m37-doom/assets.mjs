@@ -29,6 +29,7 @@ import {
   readPlaypal, readColormap, readPatch, readPnames, readTextureDirectory, readFlat,
   readLevel, pointOnSide, subsectorAt, sectorAt, SUBSECTOR_BIT, PAL_COLORS, FLAT_SIDE,
   readSpriteDefs, THING_SPRITES, THING_MARKERS, makeRenderer, renderFrame,
+  makeWorld, spawnPlayer,
 } from "../../src/bin/doom.mjs";
 /* `src/abi.mjs` and not a restated 8 + w*h*4: `fbShape` and `BITMAP_HEADER` are the ABI's, and a
  * probe that computed a payload's layout itself would be checking its own arithmetic. */
@@ -310,7 +311,35 @@ function readingsOf(mod) {
     return n ? s / n : 0;
   };
 
+  /* EPISODE ONE WITH THE LIVE MOBJS, so there is something in front of a grate: a sweep with no
+   * things has `maskedEarly` structurally zero. The comment above the clauses carries why this is
+   * counted by WHEN rather than read off the picture (410). */
+  let maskSegs = 0, maskEarly = 0, maskLate = 0, maskPixels = 0, maskFrames = 0;
+  for (let mp = 1; mp <= 9; mp += 1) {
+    let l = null;
+    try { l = mod.readLevel(wad, `E1M${mp}`); } catch { l = null; }
+    if (!l) continue;
+    const rr = mod.makeRenderer(wad, l);
+    const world = mod.makeWorld(l);
+    const pl = mod.spawnPlayer(l);
+    world.player = pl;
+    for (let k = 0; k < 8; k += 1) {
+      const mst = mod.renderFrame(rr, {
+        x: pl.x, y: pl.y, z: pl.z + 41, angle: k * Math.PI / 4, sector: pl.sector,
+        level: l, things: l.things, mobjs: world.mobjs, missiles: world.missiles,
+      });
+      maskFrames += 1;
+      maskSegs += mst.maskedSegs; maskEarly += mst.maskedEarly;
+      maskLate += mst.maskedLate; maskPixels += mst.maskedPixels;
+    }
+  }
+
   return {
+    maskedSegs: maskSegs,
+    maskedEarly: maskEarly,
+    maskedLate: maskLate,
+    maskedPixels: maskPixels,
+    maskedFrames: maskFrames,
     unwrittenPixels: unwritten,
     planePixels: st.planePixels,
     wallPixels: st.wallPixels,
@@ -477,6 +506,26 @@ ok("every shipped map paints every pixel, from its own start, at eight headings"
 ok("and the sky is actually reached by that sweep, so the sky path is not untested",
   sweepSky > 50, { framesWithSky: sweepSky, of: sweepFrames });
 
+/* A GRATE IS DRAWN IN DEPTH ORDER WITH THE SPRITES. `R_DrawMasked` (`r_things.c:891-894`) renders
+ * a two-sided line's middle texture interleaved with the vissprites: one BEHIND a sprite is
+ * rendered first by `R_DrawSprite` and the sprite lands on top, one in FRONT is left for the tail
+ * loop and draws over the sprite. Drawn inline during the wall pass -- which is what this port did
+ * -- every sprite afterwards covers it, so a monster behind a grate is drawn over the grate (410).
+ *
+ * THE PICTURE CANNOT BE READ FOR THIS. The two orders differ only where a sprite overlaps a grate
+ * and every other pixel of both frames is identical, which is why the reading is WHEN each seg was
+ * drawn. `maskedPixels` is the separate question of whether deferring the draw dropped the texture
+ * altogether -- this change's own plausible failure. */
+ok("a masked middle texture is drawn after the walls, never during them",
+  BASE.maskedSegs > 0 && BASE.maskedSegs === BASE.maskedEarly + BASE.maskedLate
+    && BASE.maskedPixels > 1000,
+  { segs: BASE.maskedSegs, early: BASE.maskedEarly, late: BASE.maskedLate,
+    pixels: BASE.maskedPixels, frames: BASE.maskedFrames });
+ok("and BOTH orders happen, so neither arm is untested",
+  BASE.maskedEarly > 0 && BASE.maskedLate > 0,
+  { behindASprite: BASE.maskedEarly, inFrontOfOne: BASE.maskedLate });
+
+
 /* ---- the controls ---------------------------------------------------------------------------- */
 
 const BREAKS = {
@@ -524,6 +573,39 @@ const BREAKS = {
     with: "  const dh = p.height - view.z;",
     mustMove: ["planePixels", "unwrittenPixels"],
     mustHold: ["descentHits", "wallPixels", "stripsWritten"],
+  },
+
+  /* THE WORLD THAT SHIPPED: the masked middle texture drawn inline, during the wall pass. Every
+   * sprite afterwards lands on top of it, so a monster behind a grate is drawn over the grate --
+   * a reader's "some objects are see through when it shouldn't be" (410).
+   *
+   * `maskedPixels` HOLDS, and that is the informative half: the same pixels are written in both
+   * worlds and the frames differ only where a sprite overlaps one. A clause reading the picture,
+   * or counting grate pixels, passes over this. */
+  "grate-drawn-with-the-walls": {
+    why: "a two-sided line's middle texture drawn during the wall pass instead of being saved for "
+      + "`R_DrawMasked`, so it is painted before every sprite and anything behind it draws over "
+      + "it (410)",
+    /* ONE edit that is really the shipped world: the column is drawn inline AND left unrecorded,
+     * so the deferred pass finds nothing to draw. Adding the inline draw alone would paint the
+     * grate TWICE and move `wallPixels` while `maskedPixels` held -- a control that reaches its
+     * subject and still reports the wrong thing. */
+    find: "            ds.mu[k] = Math.floor(u);",
+    with: "            drawColumn(x, Math.max(yTop, bTopY), Math.min(yBot, bBotY - 1), ds.mTex,"
+      + "\n              Math.floor(u), side.yOff, 1 / scale, row);"
+      + "\n            ds.mu[k] = NO_MASKED;",
+    /* `maskedSegs`, `maskedEarly` and `maskedLate` all HOLD, which is the informative half: the
+     * seg is still visited in depth order and still counted, and the only difference is WHERE its
+     * pixels were written.
+     *
+     * `wallPixels` HOLDS and `distinctIndices` MOVES, which looks contradictory and is the
+     * measurement: those two are E1M1's FIRST frame, where the inline draw writes the same count
+     * of pixels and then the gun paints over some of them. The count is the same picture; the
+     * palette entries present are not. A declaration naming `wallPixels` was refused by the gate
+     * for exactly that reason. */
+    mustMove: ["maskedPixels", "distinctIndices", "midBandLit"],
+    mustHold: ["maskedSegs", "maskedEarly", "maskedLate", "maskedFrames", "descentHits",
+      "unwrittenPixels", "planePixels", "wallPixels"],
   },
 };
 

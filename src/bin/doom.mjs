@@ -815,6 +815,11 @@ export function renderFrame(r, view) {
     // clobber is SILENT -- the frame stays plausible and a region of it simply vanishes.
     planeSpanClobbers: 0,
     sprites: 0, spritePixels: 0,
+    /* The masked middle textures, counted by WHEN each was drawn: `maskedEarly` is a grate a
+     * sprite in front of it rendered first, `maskedLate` is `R_DrawMasked`'s tail. Their sum is
+     * `maskedSegs`, and a grate drawn during the WALL pass appears in neither -- which is how
+     * constraint 410's world is told apart from this one. */
+    maskedSegs: 0, maskedEarly: 0, maskedLate: 0, maskedPixels: 0,
     missingFlats: 0, missingFlatNames: [],
   };
   r.stats = stats;
@@ -886,6 +891,9 @@ export function renderFrame(r, view) {
     return q;
   };
 
+  /** The column a masked seg did not reach. NOT 0, which is a valid texture `u`. */
+  const NO_MASKED = -0x7FFFFFFF;
+
   // ---- a wall column, textured and lit -------------------------------------------------------
   const drawColumn = (x, yTop, yBot, tex, texU, texVStart, texVStep, row) => {
     if (!tex) return;
@@ -905,6 +913,32 @@ export function renderFrame(r, view) {
       }
       v += texVStep;
     }
+  };
+
+  /**
+   * `R_RenderMaskedSegRange`: a two-sided line's middle texture, drawn from what the wall pass
+   * recorded rather than from the clips as they are now.
+   *
+   * Once per seg -- `mDone` -- because `R_DrawMasked` reaches a seg from two places: a sprite in
+   * front of it renders it first, and the tail loop renders whatever is left.
+   */
+  const renderMasked = (ds, late) => {
+    if (!ds.mTex || ds.mDone) return;
+    ds.mDone = true;
+    /* Counted by WHEN, because when is the whole of constraint 410 and the picture cannot be read
+     * for it: a grate drawn during the wall pass and a grate drawn after the sprites differ only
+     * where a sprite happens to overlap one. `maskedPixels` is the separate question of whether
+     * the deferral dropped the texture altogether, which is this change's own plausible failure. */
+    stats.maskedSegs += 1;
+    if (late) stats.maskedLate += 1; else stats.maskedEarly += 1;
+    const before = stats.wallPixels;
+    for (let x = ds.x1; x <= ds.x2; x += 1) {
+      const k = x - ds.x1;
+      if (ds.mu[k] === NO_MASKED) continue;
+      drawColumn(x, ds.mTop[k], ds.mBot[k], ds.mTex, ds.mu[k],
+        ds.mYOff, 1 / ds.mScale[k], ds.mRow[k]);
+    }
+    stats.maskedPixels += stats.wallPixels - before;
   };
 
   // ---- one seg, projected and drawn ----------------------------------------------------------
@@ -1004,6 +1038,25 @@ export function renderFrame(r, view) {
         top: new Int16Array(b - a + 1), bottom: new Int16Array(b - a + 1),
       };
       r.drawsegs.push(ds);
+      /* **A MASKED MIDDLE TEXTURE IS NOT DRAWN HERE.** `R_StoreWallRange` saves
+       * `maskedtexturecol` and `R_DrawMasked` (`r_things.c:891-894`) draws it interleaved with the
+       * vissprites IN DEPTH ORDER. Drawn inline, during the wall pass, every sprite afterwards
+       * lands on top of it -- so a monster behind a grate is drawn over the grate, which is what a
+       * reader reports as "some objects are see through when it shouldn't be" (410).
+       *
+       * One array per column, because the texture `u`, the opening and the scale are all per
+       * column and the draw happens after the clips that produced them have moved on. `NO_MASKED`
+       * is the sentinel for a column the seg did not reach: 0 is a valid `u`. */
+      if (midTex && !solidWall) {
+        const n = b - a + 1;
+        ds.mTex = midTex;
+        ds.mYOff = side.yOff;
+        ds.mu = new Int32Array(n).fill(NO_MASKED);
+        ds.mTop = new Int16Array(n);
+        ds.mBot = new Int16Array(n);
+        ds.mScale = new Float32Array(n);
+        ds.mRow = new Uint8Array(n);
+      }
 
       for (let x = a; x <= b; x += 1) {
         // Perspective-correct interpolation along the wall: 1/z is linear in screen x, and so is
@@ -1074,8 +1127,14 @@ export function renderFrame(r, view) {
           } else if (bBotY <= yBot) {
             r.floorClip[x] = Math.min(r.floorClip[x], bBotY);
           }
-          if (midTex) drawColumn(x, Math.max(yTop, bTopY), Math.min(yBot, bBotY - 1), midTex,
-            Math.floor(u), side.yOff, 1 / scale, row);
+          if (ds.mTex) {
+            const k = x - a;
+            ds.mu[k] = Math.floor(u);
+            ds.mTop[k] = Math.max(yTop, bTopY);
+            ds.mBot[k] = Math.min(yBot, bBotY - 1);
+            ds.mScale[k] = scale;
+            ds.mRow[k] = row;
+          }
           stats.columns += 1;
         }
         // After the clips, so it is the opening this seg LEAVES and not the one it found.
@@ -1403,6 +1462,12 @@ export function renderFrame(r, view) {
     const clipBot = new Int16Array(b - a + 1).fill(H);
     for (const ds of r.drawsegs) {
       if (ds.x1 > b || ds.x2 < a) continue;
+      /* `R_DrawSprite`: a masked seg BEHIND this sprite is rendered before it and then skipped,
+       * so the sprite lands on top; one in front is left for the tail loop and draws over the
+       * sprite. The test is the seg's own end scales, which is Doom's `scale < spr->scale` --
+       * `Math.max(invA, invB)` is the largest 1/z, so `1 / that` is the NEAREST point of the seg.
+       * If even that is further than the sprite the whole seg is behind it. */
+      if (ds.mTex && !ds.mDone && 1 / Math.max(ds.invA, ds.invB) >= vis.z) renderMasked(ds, false);
       const lo = Math.max(ds.x1, a), hi = Math.min(ds.x2, b);
       for (let x = lo; x <= hi; x += 1) {
         const tt = ds.span === 0 ? 0 : (x - ds.sx1) / ds.span;
@@ -1440,6 +1505,11 @@ export function renderFrame(r, view) {
       }
     }
   }
+
+  /* `R_DrawMasked`'s tail: "render any remaining masked mid textures", backwards through the
+   * drawsegs as the original does. What is left here is every grate no sprite was behind, plus
+   * every grate that was in FRONT of one -- which is the half that must draw over a sprite. */
+  for (let i = r.drawsegs.length - 1; i >= 0; i -= 1) renderMasked(r.drawsegs[i], true);
 
   /* The gun, last and over everything. `view.player` is optional: the probes render a frame with
    * no player at all, and a renderer that required one could not be measured without staging a

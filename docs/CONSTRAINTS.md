@@ -5293,3 +5293,38 @@ and
     **Two rigs, 189 expectations, neither reachable, neither registered.** `audit()` requires a
     registered check per `MILESTONES.md` row; it says nothing about a bench rig that `CLAUDE.md`
     lists as a command. A rig nothing runs is a rig nothing notices breaking.
+
+410. **A grate was drawn before every sprite, so anything behind it was drawn over it — the
+    reader's "some objects are see through when it shouldn't be".** `R_StoreWallRange` saves a
+    two-sided line's middle texture as `maskedtexturecol` and does not draw it; `R_DrawMasked`
+    (`r_things.c:891-894`) draws it **interleaved with the vissprites in depth order**. One behind
+    a sprite is rendered first by `R_DrawSprite` (`r_things.c:802-806`) and the sprite lands on
+    top; one in front is left for the tail loop and draws over the sprite.
+
+    This port drew it inline, in the wall pass, so every sprite afterwards covered it. Episode one
+    carries 246 such lines — E1M1's `AQMETL21`, E1M5 and E1M7's `MIDBARS3`, E1M9's `SMGLASS1`.
+
+    **The picture cannot be read for this, and that is why the reading is WHEN.** The two orders
+    write the same pixels and differ only where a sprite happens to overlap a grate; every other
+    pixel of both frames is identical. So `renderFrame`'s stats count each masked seg by when it
+    drew — `maskedEarly` behind a sprite, `maskedLate` in the tail — and a seg drawn during the
+    wall pass appears in neither. Measured over episode one with the live mobjs at eight headings:
+    **48 late, 22 early, 39,378 masked pixels**, and both arms are asserted so neither is
+    structurally untested.
+
+    `maskedPixels` is the separate question of whether deferring the draw dropped the texture
+    altogether, which is this change's own plausible failure.
+
+    **The control had to be one edit that is really the shipped world.** Adding the inline draw
+    alone paints the grate TWICE: `wallPixels` moves and `maskedPixels` holds, so the control
+    reaches its subject and reports the wrong thing. It therefore draws inline AND leaves the
+    column unrecorded, taking `maskedPixels` 39,378 → 0 while `maskedSegs`, `maskedEarly` and
+    `maskedLate` all hold — the seg is still visited in depth order, and only where its pixels were
+    written has changed. **`wallPixels` holds and `distinctIndices` moves**, which looks
+    contradictory and is the measurement: over E1M1's first frame the inline draw writes the same
+    COUNT of pixels and the gun then paints over some of them. A declaration naming `wallPixels`
+    was refused by the gate for exactly that reason.
+
+    **Still owed on the same code path:** a masked middle texture tiles vertically here, where
+    `R_RenderMaskedSegRange` clips the column to the texture's own height and does not repeat it.
+    A tall opening therefore shows a stack of grates where the original shows one.
