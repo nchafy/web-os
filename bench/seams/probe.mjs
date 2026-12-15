@@ -51,6 +51,34 @@ try {
 }
 
 /**
+ * A VIEW with one needle replaced, imported as a copy.
+ *
+ * Separate from `patchedSource` because a view imports `/src/views/seams.mjs` by its absolute
+ * path, which only the loader resolves -- so the copy cannot sit in a temporary directory beside
+ * nothing. It is written INTO `src/views/` under a name nothing else reads, and removed afterwards:
+ * a copy left behind would be a second definition of a view that `PROGRAM_IMPORTS` does not name
+ * and that no check would ever load.
+ */
+async function patchedView(id, find, repl) {
+  const at = new URL(`../../src/views/${id}.mjs`, import.meta.url);
+  const src = fs.readFileSync(at, "utf8");
+  const hits = src.split(find).length - 1;
+  if (hits !== 1) {
+    console.log(`FATAL: a control's needle matched ${hits} time(s), not once in ${id}.mjs: `
+      + JSON.stringify(find));
+    console.log("The control is not attached to the code it names.");
+    process.exit(4);
+  }
+  const copy = new URL(`../../src/views/${id}.control.mjs`, import.meta.url);
+  fs.writeFileSync(copy, src.split(find).join(repl));
+  try {
+    return await import(`/src/views/${id}.control.mjs`);
+  } finally {
+    fs.rmSync(copy);
+  }
+}
+
+/**
  * The real module with one needle replaced, imported as a copy.
  *
  * It REFUSES rather than patching nothing. A needle that has gone stale makes a control score the
@@ -308,6 +336,85 @@ function runClauses(S, clampRefusal) {
   return out;
 }
 
+/* ── Each view's own wiring ───────────────────────────────────────────────────────────────────
+ * The clauses above are about the module. These are about the three views that USE it, and they
+ * are a different fact: a view can import the module, declare a correct seam table, draw a correct
+ * hairline, and still answer its own row test for every press that lands on the line -- which is a
+ * divider that is drawn, is grabbable in theory, and does nothing.
+ *
+ * `bench/inspect/probe.py` drives a real pointer at ONE of them, in a real browser. This is the
+ * other two, and the cost of reaching them there is a tab switch and a second drag per view.
+ *
+ * Asked through each view's own `pressVerb` at its own published seam position, so neither the
+ * position nor the answer is this file's arithmetic.
+ */
+async function wiringClauses(swap) {
+  const out = [];
+  const clause = (name, pass, detail) => out.push({ name, pass: Boolean(pass), detail });
+  const put = swap || {};
+  const views = [];
+  for (const [id, metrics] of [["syscount", "SYSCOUNT_METRICS"], ["wchan", "WCHAN_METRICS"],
+    ["xray", "XRAY_METRICS"]]) {
+    views.push({ id, metrics, mod: put[id] || await import(`/src/views/${id}.mjs`) });
+  }
+  const W = 900;
+  const H = 540;
+  for (const v of views) {
+    const M = v.mod[v.metrics];
+    /* `wchan`'s frame is a function of the rows drawn too, so the count rides the call. The other
+     * two take three arguments and ignore a fourth, which is what makes one loop possible. */
+    const frame = M.seamFrameFor(W, H, {}, 10);
+    clause(`${v.id} publishes a seam frame`,
+      Array.isArray(frame) && frame.length >= 1 && frame.every((r) => Number.isFinite(r.pos)),
+      JSON.stringify((frame || []).map((r) => [r.id, r.pos])));
+    if (!Array.isArray(frame) || !frame.length) continue;
+    for (const seam of frame) {
+      /* A state object carrying the fields each view's OWN press path reads, plus the two the seam
+       * needs. Everything else defaults, which is what a view does when the host forgets
+       * a field. */
+      const st = {
+        seamOffset: {}, seamHeld: null, account: {}, maxRows: 10, scroll: 0, viewH: H,
+        tableW: W, table: [], records: [], rows: [], parkedOnly: false, cursorPid: -1,
+        mode: "steps", step: 0, bandH: v.mod.PLAIN_BAND_H, bandTop: frame[0].pos,
+      };
+      const mid = seam.from + (seam.to - seam.from) / 2;
+      const x = seam.axis === "x" ? seam.pos : mid;
+      const y = seam.axis === "x" ? mid : seam.pos;
+      const got = v.mod.pressVerb(st, x, y, true);
+      clause(`${v.id}'s press on its ${seam.id} seam asks to grab it, not to move a row`,
+        typeof got === "string" && got.startsWith(`seamGrab:${seam.id}:`),
+        `answered ${JSON.stringify(got)} at (${x}, ${y}); a row or pane verb here is a divider `
+        + "that is drawn and does nothing, because its test runs after theirs");
+      /* The reducer is asked with a verb this file SPELLS, and not with the one the press
+       * returned. Press routing and reducer routing are two facts about a view: a press tested
+       * after the row list never reaches the reducer, and a reducer that passes a seam verb
+       * through never answers one -- and gating these on the press above would make the second
+       * fact disappear whenever the first broke, which is a clause the harness cannot account
+       * for rather than a clause that failed. Measured: `wchan-seam-after-rows` reported three
+       * clauses as "names no such clause" before this split. */
+      const done = v.mod.applyVerb(st, `seamGrab:${seam.id}:0`);
+      clause(`...and ${v.id}'s own reducer answers it rather than passing it through`,
+        done && done.changed === true && st.seamHeld === seam.id,
+        `changed ${done && done.changed}, held ${JSON.stringify(st.seamHeld)}`);
+      const away = st.seamHeld ? v.mod.pressVerb(st, x - 200, y - 200, false) : "";
+      clause(`...and ${v.id} keeps the grab when the pointer leaves the zone`,
+        typeof away === "string" && away.startsWith(`seamTo:${seam.id}:`),
+        `answered ${JSON.stringify(away)} 200 px away with the button held`);
+      clause(`...and ${v.id} ends it on a release and only then`,
+        v.mod.releaseVerb(st) === "seamDrop"
+        && v.mod.applyVerb(st, "seamDrop").changed === true && st.seamHeld === null,
+        `releaseVerb answered ${JSON.stringify(v.mod.releaseVerb({ seamHeld: seam.id }))}`);
+    }
+  }
+  /* And the view with NO seam says so, rather than declaring an empty table nobody reads. A grip
+   * on a one-section window is a control that does nothing; the honest shape is no seam at all. */
+  const dbg = await import("/src/views/debugfs.mjs");
+  clause("the one-section view declares no seam and no frame",
+    typeof dbg.DEBUGFS_METRICS.seamFrameFor !== "function",
+    "debugfs is one table; a divider there would divide nothing");
+  return out;
+}
+
 /* ── Controls ─────────────────────────────────────────────────────────────────────────────────
  * Each is the real module with ONE needle replaced, and each declares the clauses it must move and
  * nothing else. A control that moves more has broken something adjacent; one that moves less is
@@ -380,6 +487,31 @@ const CONTROLS = [
     ],
   },
   {
+    name: "wchan-seam-after-rows",
+    /* A VIEW's wiring and not the module's, which is why it carries its own `swap`: every other
+       control here patches `src/views/seams.mjs`, and a view importing the real module is correct
+       in all of those worlds. The seam can be perfect and still be unreachable. */
+    swap: {
+      wchan: await patchedView(
+        "wchan",
+        "  if (seam) return seam;\n  /* `down` guards the TOGGLE",
+        "  if (false && seam) return seam;\n  /* `down` guards the TOGGLE",
+      ),
+    },
+    why: "the row list's hit test answers a press that landed on the divider, because the seam is "
+      + "tested after it rather than before. The divider is drawn, the module is correct, and the "
+      + "press selects the row underneath -- so the window looks like it has a resizable seam and "
+      + "has a row that jumps when you try to drag it.",
+    /* TWO clauses, and which two is the measurement: both are PRESS routing -- the grab and the
+       sticky follow both go through `pressVerb`. The reducer and the release hold, because they
+       are a different wiring and this needle does not touch it. Declaring all four scored a world
+       where two of them were not evaluated at all. */
+    moves: [
+      "wchan's press on its band seam asks to grab it, not to move a row",
+      "...and wchan keeps the grab when the pointer leaves the zone",
+    ],
+  },
+  {
     name: "inverted-clamp",
     /* TWO needles. The first is the defect; the second disables the module's own load-time
        refusal, without which this world cannot be imported at all -- which is the stronger
@@ -403,7 +535,7 @@ const CONTROLS = [
 
 /* ── Report ─────────────────────────────────────────────────────────────────────────────────── */
 const CONTROL = process.argv.includes("--control") || process.argv.includes("--prove-failure");
-const base = runClauses(SEAMS, await loadsWith([CLAMP_NEEDLE]));
+const base = runClauses(SEAMS, await loadsWith([CLAMP_NEEDLE])).concat(await wiringClauses());
 for (const c of base) console.log(`${c.pass ? "ok  " : "FAIL"}  ${c.name}\n        ${c.detail}`);
 const passed = base.filter((c) => c.pass).length;
 console.log(`\n${passed} of ${base.length} clauses`);
@@ -414,7 +546,12 @@ let problem = false;
 if (CONTROL) {
   const wasRed = base.filter((c) => !c.pass).map((c) => c.name);
   for (const control of CONTROLS) {
-    const got = runClauses(control.mod);
+    /* The wiring clauses run in every control's world too, with that control's own view swap. A
+       control over the module must leave every view's wiring intact, and the one control over a
+       view must leave the module's clauses intact -- neither direction is asserted if the two
+       halves are scored separately. */
+    const got = runClauses(control.mod || SEAMS, undefined)
+      .concat(await wiringClauses(control.swap));
     const byName = new Map(got.map((c) => [c.name, c]));
     const red = got.filter((c) => !c.pass).map((c) => c.name);
     const unexpected = red.filter((n) => !control.moves.includes(n) && !wasRed.includes(n));
