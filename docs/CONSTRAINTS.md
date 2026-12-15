@@ -4802,3 +4802,36 @@ and
     They are NOT closed here and MUST NOT be closed as a side effect of this change: the owner was
     asked about `BIN_DIR` and answered no, and a view that exists to hold a renderer is not licence
     to move a program's tables into it.
+
+399. **A constraint's number is a substring of real measurements, so a renumbering MUST count
+    needles and never replace a pattern.** The citation format is a bare integer, and this tree
+    holds measured figures that contain the same digits. A `sed s/391/398/g` over the repository
+    rewrites 72 substrings: 18 citations across 10 files, and 54 figures across 8 others. The
+    figure count is taken over the tree as it stood at `246f476` and excludes the three occurrences
+    in this paragraph, which a reader re-running the count will otherwise find as 57.
+
+    **Where it lands, and why it is the worst available target.** 26 of the 54 are the glyph advance
+    table — 13 in `src/kernel/advance.mjs` and 13 in `bench/m19-advance/table-headless.json`. The
+    table is measured off a real renderer and every consumer uses it to fit text into a column, so
+    a wrong figure draws a plausible picture rather than throwing. `6.3916` becomes `6.3986`: a
+    MIDDLE digit, so the value stays the right magnitude and the right shape.
+
+    **No gate catches it.** Nothing re-measures the table and compares — `grep -rn
+    'decodeAdvances\|advanceWidth' scripts bench` reaches only consumers. The two copies are
+    corrupted identically and by the same count, so any check that compared them would agree. The
+    error is 0.007 px per character at `MONO_ADVANCE_PER_PX`'s scale, which is below every column
+    clause's tolerance in this tree.
+
+    **The measurement.** Reproduce with a script that counts, per file, the total occurrences of
+    the number against the occurrences matching `\(NNN\)|constraint NNN|Constraint NNN|Since NNN|
+    ^NNN\. ` — the difference is what a blind rename would rewrite. The renumbering of 391 to 398
+    was done that way: a per-file expectation, checked against the file before anything was
+    written, with the whole rename refused if any count disagreed. Every count matched on the first
+    run, so this constraint rests on a measurement of what the naive form WOULD rewrite and not on
+    an incident — which is weaker evidence than this file prefers, and is said rather than dressed
+    up. The corruption has not happened here.
+
+    **The other 28** are three result JSONs, a `busybox` line anchor in
+    `docs/research/gap-07-fork.md`, and two colour matrices in `docs/designs/fidelity-first.md`.
+    `docs/research/` is append-only, so a rename reaching it is a corruption of evidence and not
+    only of a figure.
