@@ -97,7 +97,10 @@ const LABEL_DY = Math.round((STRIP_H - LABEL_PX) / 2);
 const TABS = Object.freeze([
   Object.freeze({
     id: "syscount",
-    label: "syscall counts",
+    /* The name this program's own window already carries (`src/bin/syscount.mjs`'s `win_create`),
+       in the strip's lower case. The reading is what the kernel is spending itself on, which is
+       wider than a count per call: the pane names who is inside a call right now. */
+    label: "kernel activity",
     view: SYSCOUNT,
     metrics: SYSCOUNT.SYSCOUNT_METRICS,
     /* The module constant this view's own width floors at. Named per row because it is not one
@@ -131,6 +134,14 @@ const TABS = Object.freeze([
     view: XRAY,
     metrics: XRAY.XRAY_METRICS,
     minW: XRAY.TABLE_W,
+    /* The height of the bottom band this window DRAWS, and the one number both the row count and
+       the band's own top edge are derived from. `xray` has two bands -- `--learn`'s tall lesson
+       band and the plain one -- and `maxRows` defaults to the LEARN band, which is the taller.
+       This window draws the plain band and asked for the row count with no argument, so it fitted
+       35 rows under a 176 px band and then drew a 26 px one: 10 rows' worth of blank paper under
+       the last call, measured at 880 CSS px of window. A tab with no band leaves this absent and
+       the view's own default stands. */
+    bandH: XRAY.PLAIN_BAND_H,
     seed: Object.freeze({
       captureCalls: 0, cursorTrimmed: 0, missed: 0, snapshots: 0, trimmed: 0, stepCalls: 0,
     }),
@@ -321,8 +332,8 @@ export function run(env) {
 
   /** The bottom band's top edge for a tab that draws one, in CSS px, or 0 for a tab that does not.
    *  One definition, read by the drawing and by `pressVerb`'s process-pane bound. */
-  const bandTopOf = (tab) => (tab === xr
-    ? XRAY.XRAY_METRICS.bottomTopFor(viewHOf(), XRAY.PLAIN_BAND_H)
+  const bandTopOf = (tab) => (tab.spec.bandH
+    ? tab.spec.metrics.bottomTopFor(viewHOf(), tab.spec.bandH)
     : 0);
 
   /** The row cap this window leaves each view, with the strip's ops already given up. */
@@ -334,7 +345,11 @@ export function run(env) {
 
   const relayout = () => {
     for (const tab of tabs) {
-      const want = tab.spec.metrics.maxRows(viewHOf());
+      /* The band the rows are fitted under is the band that is DRAWN. `bandTopOf` already passed
+         the plain band's height and this call passed nothing, so the two disagreed by 150 px --
+         the same defect as the hit test reading a different width from the drawing, one axis
+         over. A tab with no band passes `undefined` and gets its view's own default. */
+      const want = tab.spec.metrics.maxRows(viewHOf(), tab.spec.bandH);
       tab.maxRows = Math.max(1, Math.min(want, capFor(tab)));
       /* The width and the band a hit test reads, on the tab itself.
        *
@@ -779,9 +794,17 @@ export function run(env) {
         paint();
       } else if (ev.type === WEV_POINTER) {
         if (ev.mods & WPTR_LEAVE) continue;
-        if (!(ev.mods & WPTR_DOWN)) continue;
+        /* A press or a drag SAMPLE, and the second test is what makes a drag reachable at all.
+           `WPTR_DOWN` is set on the DOWN record only; a move with a button still held carries
+           `event.buttons` in `ev.c` and no down bit (`pointerAt` in src/abi.mjs). Testing the bit
+           alone dropped every motion sample, so the timeline that the footer says to "drag to
+           scrub" answered a click and nothing else. `src/bin/xray.mjs` has always tested both. */
+        const held = Boolean(ev.c | 0);
+        const down = Boolean(ev.mods & WPTR_DOWN);
+        if (!down && !held) continue;
         const at = std.cssPointAt(ev, S);
         if (at.y >= hCss - STRIP_H) {
+          if (!down) continue;
           const hit = tabAt(at.x, wCss);
           if (hit >= 0 && switchTo(hit)) paint();
           continue;
@@ -791,7 +814,10 @@ export function run(env) {
          * how a press selects the neighbouring row (constraint 320's shape, one level out). */
         const tab = active();
         if (typeof tab.spec.view.pressVerb !== "function") continue;
-        const verb = tab.spec.view.pressVerb(tab, at.x, at.y);
+        /* `down` is passed, and it is not decoration: a view's press-only targets -- a transport
+           button, a view tab -- would otherwise fire on every sample of a drag that merely passed
+           over them. The views that have none ignore the argument. */
+        const verb = tab.spec.view.pressVerb(tab, at.x, at.y, down);
         if (!verb) continue;
         account.viewPresses += 1;
         if (applyAndSettle(tab, verb)) paint();

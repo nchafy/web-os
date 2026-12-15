@@ -13,7 +13,7 @@ answer to a question that has one.
 
 THE TABS
 
-  syscall counts        which calls the system is making, how often, and
+  kernel activity       which calls the system is making, how often, and
                         what they cost -- the same window `syscount` opens
   filesystem metadata   the filesystem's own structure from inside it: inodes,
                         the names that reach them, the blobs their bytes live
@@ -90,7 +90,7 @@ KEYS
 Everything below belongs to a tab, and the tab decides. The four happen to
 agree about the arrows and about r.
 
-  counts       Up Down Home End move the cursor; s cycles the sort order,
+  activity     Up Down Home End move the cursor; s cycles the sort order,
                m excludes this window's own calls, z clears the table, r
                samples now
   metadata     1..5 pick a view and n/p walk them; Up Down or j/u move the
@@ -126,7 +126,7 @@ OPTIONS
 
 SEE ALSO
 
-  /usr/doc/syscount.txt   the syscall counts tab, as a command
+  /usr/doc/syscount.txt   the kernel activity tab, as a command
   /usr/doc/debugfs.txt    the filesystem metadata tab
   /usr/doc/wchan.txt      the wait channels tab
   /usr/doc/xray.txt       the syscall trace tab

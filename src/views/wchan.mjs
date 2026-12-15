@@ -322,8 +322,11 @@ export function verbOf(ev) {
 /** Which verb a press at `xCss`/`yCss` asks for, or "". The transport band first, then a row; the
  *  row bounds are the viewport band, so a press on the head, the column heads or below the last
  *  drawn row finds nothing. `st.tableW` is what `inTransport` measures against. */
-export function pressVerb(st, xCss, yCss) {
-  if (WCHAN_METRICS.inTransport(xCss, yCss, st.tableW || TABLE_W)) return "pause";
+export function pressVerb(st, xCss, yCss, down = true) {
+  /* `down` guards the TOGGLE and nothing else, which is `src/views/xray.mjs`'s rule here: a host
+     that delivers motion samples while a button is held would toggle the tail once per sample
+     for a drag that happened to cross this button. Selecting a row on a drag is wanted. */
+  if (down && WCHAN_METRICS.inTransport(xCss, yCss, st.tableW || TABLE_W)) return "pause";
   if (yCss < ROWS_TOP || yCss >= ROWS_TOP + st.maxRows * ROW_H) return "";
   const i = WCHAN_METRICS.rowAt(yCss, st.scroll);
   const list = visibleRows(st);

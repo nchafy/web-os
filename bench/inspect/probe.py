@@ -276,6 +276,46 @@ def transport_mark(page, title: str) -> str:
     return ""
 
 
+def track_point(page, title: str, frac: float):
+    """A point on the trace tab's timeline TRACK, in viewport px, from the view's own metrics.
+
+    `xOfStep` is the half that DRAWS the thumb, so aiming through it aims at the track the window
+    drew. `frac` is how far along, as a fraction of the records held -- the probe does not know how
+    many there are, so it asks for the step at that fraction and converts.
+
+    The y is the middle of the band `pressVerb` declares for the track, derived from the view's own
+    `CENSUS_H` and `STEPS_TOP` rather than read off the picture.
+    """
+    return page.evaluate(f"""import('/src/views/xray.mjs').then((m) => {{
+      const host = (globalThis.INDEX || {{}}).host;
+      if (!host) return null;
+      for (const e of host.frames.values()) {{
+        if (e && e.win && e.win.titleText === {json.dumps(title)}) {{
+          const el = (e.surface && e.surface.el) || e.win.bodyEl;
+          const r = el.getBoundingClientRect();
+          const wCss = Math.max(r.width, m.TABLE_W);
+          const track = m.XRAY_METRICS.trackWidthFor(wCss);
+          const yMid = (m.CENSUS_H + (m.STEPS_TOP - m.COLHEAD_H)) / 2;
+          return {{ x: Math.round(r.left + m.PAD + track * {frac}),
+                   y: Math.round(r.top + yMid), trackW: track, yMid }};
+        }}
+      }}
+      return null;
+    }})""", await_promise=True)
+
+
+def step_shown(page, title: str):
+    """The step the trace tab says it is at, read off its own title line: `step N of M`."""
+    for text in run_texts(page, title):
+        if "step " in text and " of " in text:
+            parts = text.split("step ", 1)[1].split()
+            try:
+                return int(parts[0])
+            except (ValueError, IndexError):
+                return None
+    return None
+
+
 def transport_box(page, title: str):
     """Where the transport button was DRAWN, in viewport px, from the view's own metrics.
 
@@ -333,6 +373,7 @@ CONTROLS = {
                   "andTheViewBehindItDrewAsWell", "andNoLabelSpillsItsStrip",
                   "theSyscallsTabDrawsNoColumnItCannotFill",
                   "aDigitReachesTheViewAndNotTheStrip", "aPressOnTheTransportHitsIt",
+                  "theRowsReachTheBandBelowThem", "aDragAlongTheTimelineScrubs",
                   "theTraceNamesAProcessWhereItChanges"},
     },
     #: The only control that reaches the ICON, and it stands for three defects with one picture: an
@@ -351,6 +392,28 @@ CONTROLS = {
     #: whether either is coupled to its own subject -- a clause asserting a constant would move the
     #: same way. These two are the couplings: each replaces ONE expression in the REAL
     #: `src/bin/inspect.mjs` and must move ONE clause.
+    "strip-label-nudge": {
+        "why": "the tab label's y is measured up from the strip's bottom edge, as it shipped",
+        "replace": ("/src/bin/inspect.mjs",
+                    "const LABEL_DY = Math.round((STRIP_H - LABEL_PX) / 2);",
+                    "const LABEL_DY = STRIP_H - 8;", 1),
+        "moves": {"andNoLabelSpillsItsStrip"},
+    },
+    #: The defect a critic found and this clause now holds: the hit test was handed a state object
+    #: with no `tableW`, so the view fell back to its own module constant and tested a box 140 px
+    #: left of the drawn one.
+    "no-table-width": {
+        "why": "the hit test is handed no width, so it falls back to the view's module constant",
+        #: The hit test only. Blanking `tab.tableW` in `relayout` moved five clauses, because the
+        #: DRAWING reads that same field now and an undefined width renders nothing -- informative,
+        #: but it proves the sharing rather than the hit test. This strips the field at the press
+        #: call site alone, which is the world as it shipped: drawn at one width, tested at another.
+        "replace": ("/src/bin/inspect.mjs",
+                    "        const verb = tab.spec.view.pressVerb(tab, at.x, at.y, down);",
+                    "        const verb = tab.spec.view.pressVerb("
+                    "{ ...tab, tableW: undefined }, at.x, at.y, down);", 1),
+        "moves": {"aPressOnTheTransportHitsIt"},
+    },
     #: The world this rename came from, twice over. Both caps were hand-set numbers that happened to
     #: fit the names of the day, so neither could fail until a name grew -- which is the whole class
     #: `CLAUDE.md` calls a lever that cannot move.
@@ -376,27 +439,21 @@ CONTROLS = {
                     "const TAB_W = 96; const TAB_W_DERIVED = Math.ceil(", 1),
         "moves": {"andTheFiveViewNamesFitSideBySide"},
     },
-    "strip-label-nudge": {
-        "why": "the tab label's y is measured up from the strip's bottom edge, as it shipped",
+    #: The two trace-tab worlds a reader reported. Each is the code as it shipped, one expression
+    #: each, and each must move exactly its own clause.
+    "rows-under-learn-band": {
+        "why": "the rows are fitted under the lesson band while the plain band is the one drawn",
         "replace": ("/src/bin/inspect.mjs",
-                    "const LABEL_DY = Math.round((STRIP_H - LABEL_PX) / 2);",
-                    "const LABEL_DY = STRIP_H - 8;", 1),
-        "moves": {"andNoLabelSpillsItsStrip"},
+                    "      const want = tab.spec.metrics.maxRows(viewHOf(), tab.spec.bandH);",
+                    "      const want = tab.spec.metrics.maxRows(viewHOf());", 1),
+        "moves": {"theRowsReachTheBandBelowThem"},
     },
-    #: The defect a critic found and this clause now holds: the hit test was handed a state object
-    #: with no `tableW`, so the view fell back to its own module constant and tested a box 140 px
-    #: left of the drawn one.
-    "no-table-width": {
-        "why": "the hit test is handed no width, so it falls back to the view's module constant",
-        #: The hit test only. Blanking `tab.tableW` in `relayout` moved five clauses, because the
-        #: DRAWING reads that same field now and an undefined width renders nothing -- informative,
-        #: but it proves the sharing rather than the hit test. This strips the field at the press
-        #: call site alone, which is the world as it shipped: drawn at one width, tested at another.
+    "drag-samples-dropped": {
+        "why": "only the down record reaches a view, so a held move is not a drag",
         "replace": ("/src/bin/inspect.mjs",
-                    "        const verb = tab.spec.view.pressVerb(tab, at.x, at.y);",
-                    "        const verb = tab.spec.view.pressVerb("
-                    "{ ...tab, tableW: undefined }, at.x, at.y);", 1),
-        "moves": {"aPressOnTheTransportHitsIt"},
+                    "        if (!down && !held) continue;",
+                    "        if (!down) continue;", 1),
+        "moves": {"aDragAlongTheTimelineScrubs"},
     },
     #: The world before the empty columns were dropped, patched at the RENDER CALL SITE and not at
     #: `columnsFor`: `selfTest` asserts the drop happens, so a control that stopped `columnsFor`
@@ -543,6 +600,8 @@ def run(headed: bool, control: str = "") -> dict:
                 out["clauses"]["theSyscallsTabDrawsNoColumnItCannotFill"] = False
                 out["clauses"]["aDigitReachesTheViewAndNotTheStrip"] = False
                 out["clauses"]["aPressOnTheTransportHitsIt"] = False
+                out["clauses"]["theRowsReachTheBandBelowThem"] = False
+                out["clauses"]["aDragAlongTheTimelineScrubs"] = False
                 out["clauses"]["theTraceNamesAProcessWhereItChanges"] = False
                 return out
 
@@ -792,6 +851,65 @@ def run(headed: bool, control: str = "") -> dict:
             else:
                 out["clauses"]["theTraceNamesAProcessWhereItChanges"] = (
                     0 < len(names) < len(steps))
+
+            #: The rows reach the band, so there is no strip of blank paper under the last call.
+            #:
+            #: Measured in the PICTURE's own pitch and not in any constant: the gap from the last
+            #: row to whatever is drawn below it, over the row pitch this probe differences out of
+            #: the STEP column itself. `xray` has two bottom bands and `maxRows` defaults to the
+            #: taller, so this window fitted 35 rows under a 176 px lesson band and then drew the
+            #: 26 px plain one -- 10 rows of empty table, which looks like a trace that ran out of
+            #: records. 0.25 pitches after the fix against 10.25 before, so the bound sits far from
+            #: both readings rather than beside either.
+            step_ys = sorted({r["y"] for r in tr if r["x"] == tr_anchor.get("STEP")})
+            gaps = [b - a for a, b in zip(step_ys, step_ys[1:])]
+            pitch = min(gaps) if gaps else 0
+            below = [r["y"] for r in tr if step_ys and r["y"] > step_ys[-1]]
+            blank = (min(below) - step_ys[-1]) if below and pitch else None
+            out["readings"]["rowsToBand"] = {
+                "rows": len(step_ys), "pitchPx": pitch, "blankPx": blank,
+                "pitches": round(blank / pitch, 2) if blank and pitch else None,
+            }
+            if blank is None:
+                out["clauses"]["theRowsReachTheBandBelowThem"] = False
+                out["readings"]["blankClauseRefused"] = (
+                    f"{len(step_ys)} STEP row(s), {len(below)} run(s) below them, pitch {pitch}")
+            else:
+                out["clauses"]["theRowsReachTheBandBelowThem"] = blank <= 2.5 * pitch
+
+            #: A drag along the timeline scrubs, and the MOVE is what this measures -- not the
+            #: press. The press is taken first and its step recorded, so the only thing that can
+            #: move the step again is the motion sample, which is the half that was unreachable:
+            #: `WPTR_DOWN` rides the down record alone and a held move carries `event.buttons` in
+            #: `ev.c`, so a host testing the bit dropped every sample and the footer's own
+            #: "drag bar to scrub" was a click and nothing more.
+            left = track_point(page, LABEL, 0.15)
+            right = track_point(page, LABEL, 0.85)
+            out["readings"]["trackPoints"] = {"left": left, "right": right}
+            if not left or not right:
+                out["clauses"]["aDragAlongTheTimelineScrubs"] = False
+                out["readings"]["dragClauseRefused"] = "the view published no track"
+            else:
+                page.call("Input.dispatchMouseEvent", type="mousePressed",
+                          x=left["x"], y=left["y"], button="left", clickCount=1, buttons=1)
+                settle(page, 400)
+                after_press = step_shown(page, LABEL)
+                #: Several samples, because one move is a jump and a drag is a stream -- and the
+                #: button stays down through all of them, which is the state `ev.c` reports.
+                for n in (1, 2, 3, 4):
+                    page.call("Input.dispatchMouseEvent", type="mouseMoved",
+                              x=left["x"] + (right["x"] - left["x"]) * n // 4,
+                              y=left["y"], button="left", buttons=1)
+                settle(page, 500)
+                after_drag = step_shown(page, LABEL)
+                page.call("Input.dispatchMouseEvent", type="mouseReleased",
+                          x=right["x"], y=left["y"], button="left", clickCount=1, buttons=0)
+                out["readings"]["dragSteps"] = {
+                    "afterPress": after_press, "afterDrag": after_drag,
+                }
+                out["clauses"]["aDragAlongTheTimelineScrubs"] = (
+                    after_press is not None and after_drag is not None
+                    and after_drag > after_press)
     finally:
         httpd.shutdown()
     return out

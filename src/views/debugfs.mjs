@@ -432,8 +432,10 @@ export function verbOf(ev) {
  *  effects a key already has, so a caller hit-testing for itself would be the second description of
  *  this view's own geometry. The row bounds are the VIEWPORT band and not the table -- a press on
  *  the tabs, on the column heads or below the last drawn row must find nothing. */
-export function pressVerb(st, xCss, yCss) {
-  const tab = DEBUGFS_METRICS.tabAt(xCss, yCss);
+export function pressVerb(st, xCss, yCss, down = true) {
+  /* `down` guards the view strip, for `src/views/wchan.mjs`'s reason: a tab is chosen by a press,
+     and a drag crossing the strip on its way somewhere else must not reselect five times. */
+  const tab = down ? DEBUGFS_METRICS.tabAt(xCss, yCss) : -1;
   if (tab >= 0) return `viewAt:${tab}`;
   if (yCss < STEPS_TOP || yCss >= STEPS_TOP + st.maxRows * ROW_H) return "";
   const i = DEBUGFS_METRICS.rowAt(yCss, st.scroll);
