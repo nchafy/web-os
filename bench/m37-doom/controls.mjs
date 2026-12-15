@@ -24,7 +24,8 @@ import path from "node:path";
 import process from "node:process";
 
 import {
-  WEV_KEY, WEV_POINTER, WMOD_SHIFT, WMOD_ALT, WKEY_UP, WKEY_LEFT, WPTR_LEAVE, DL_MAX_OPS,
+  WEV_KEY, WEV_POINTER, WMOD_SHIFT, WMOD_ALT, WMOD_RELEASE, WKEY_UP, WKEY_LEFT,
+  WPTR_LEAVE, DL_MAX_OPS,
   textOpCount,
 } from "../../src/abi.mjs";
 import { STRIPS } from "../../src/bin/doom.mjs";
@@ -212,6 +213,42 @@ function readingsOf(mod) {
       mod.moveWithMomentum(w4, h4);
     }
     out.fallbackThrusts = fallback;
+
+    /* THE LOOP'S ORDER, which is what `releaseHold` passing in isolation could not catch.
+     *
+     * The program's event loop had the guard that drops a release ABOVE the block that reads one,
+     * with a comment claiming the held directions were "above" while they were below. So every
+     * release was swallowed before `releaseHold` could run: press a direction once and the player
+     * walks for ever, which is exactly what a reader reported. Every unit was right and the
+     * composition was wrong, and no clause here looked at the composition.
+     *
+     * So this drives `intentFor` -> the same branch order the loop uses, as a function, and asserts
+     * a release reaches the hold. Reading the source for the order would be asserting the comment.
+     */
+    const w5 = mod.makeWorld(lvl);
+    const h5 = mod.spawnPlayer(lvl);
+    w5.player = h5;
+    const holds5 = mod.makeHolds();
+    const lift = mod.intentFor(symEv(WKEY_UP, WMOD_RELEASE));
+    out.liftSaysRelease = lift.release ? 1 : 0;
+    out.liftKeepsItsAction = lift.action === mod.intentFor(symEv(WKEY_UP)).action ? 1 : 0;
+
+    /* `handleKey` and NOT the pieces. Calling `noteHold` and `releaseHold` directly asserts that
+     * they compose the way this file calls them, which is not the question -- the defect was the
+     * ORDER of the program's own branches. Driving the program's handler is what makes
+     * `--control release-dropped-before-it-is-read` able to move anything. */
+    const acct = {
+      unknownKeys: 0, releases: 0, repeats: 0, runSteps: 0, strafeSteps: 0, thrusts: 0,
+      uses: 0, usesFired: 0, crossed: 0, fires: 0, dryFires: 0, weaponSwitches: 0, tics: 0,
+    };
+    mod.handleKey(w5, h5, holds5, symEv(WKEY_UP), acct);
+    out.heldAfterPress = mod.heldNow(holds5, 1).length;
+    acct.tics = 1;
+    mod.handleKey(w5, h5, holds5, symEv(WKEY_UP, WMOD_RELEASE), acct);
+    out.heldAfterLift = mod.heldNow(holds5, 2).length;
+    // ...and it stays gone, rather than the timed window keeping it alive.
+    out.heldLongAfterLift = mod.heldNow(holds5, 60).length;
+    out.releasesCounted = acct.releases;
 
     const w2 = mod.makeWorld(lvl);
     const h2 = mod.spawnPlayer(lvl);
@@ -454,6 +491,14 @@ ok("two directions are held at once, and both act every tic",
   { thrusts: BASE.bothThrusts, turned: BASE.bothTurned, moved: BASE.bothMoved });
 ok("and releasing one leaves the other held", BASE.afterOneRelease === 1,
   { stillHeld: BASE.afterOneRelease });
+ok("a release carries the same action as its press, flagged",
+  BASE.liftSaysRelease === 1 && BASE.liftKeepsItsAction === 1,
+  { release: BASE.liftSaysRelease, sameAction: BASE.liftKeepsItsAction });
+ok("and the program's own handler ends the hold its press began",
+  BASE.heldAfterPress === 1 && BASE.heldAfterLift === 0 && BASE.heldLongAfterLift === 0
+  && BASE.releasesCounted === 1,
+  { afterPress: BASE.heldAfterPress, afterLift: BASE.heldAfterLift,
+    later: BASE.heldLongAfterLift, counted: BASE.releasesCounted });
 ok("a window with no releases falls back to a bounded window",
   BASE.fallbackThrusts > 0 && BASE.fallbackThrusts <= 8,
   { thrusts: BASE.fallbackThrusts });
@@ -553,6 +598,18 @@ const BREAKS = {
     with: "  strafeLeft: [0, 1],\n  strafeRight: [0, -1],",
     mustMove: ["facingEast"],
     mustHold: ["tapUnits", "heldThrusts", "clipGave", "runRatio", "barPixels"],
+  },
+  "release-dropped-before-it-is-read": {
+    why: "the guard that drops a release sits ABOVE the block that reads one, which is the order "
+      + "the program shipped with. Every release is swallowed before `releaseHold` runs, so a key "
+      + "never comes up and one press walks for ever. `releaseHold` itself is untouched and passes "
+      + "its own clauses -- the defect is the composition, which is why only a clause driving the "
+      + "loop's own branch order can see it.",
+    find: "  if (HELD_ACTIONS.includes(action)) {",
+    with: "  if (want.release) return {};\n  if (HELD_ACTIONS.includes(action)) {",
+    mustMove: ["heldAfterLift", "heldLongAfterLift", "releasesCounted"],
+    mustHold: ["liftSaysRelease", "liftKeepsItsAction", "heldAfterPress", "tapUnits",
+      "facingEast", "barPixels"],
   },
   "hold-without-a-repeat": {
     why: "an unrepeated press is granted the full hold window, so a single tap thrusts for as many "

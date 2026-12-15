@@ -3578,18 +3578,29 @@ export const ST_AMMO_ORDER = Object.freeze(["bull", "shel", "rckt", "cell"]);
 /** Blit one patch at a screen position, opaque pixels only, with no clipping but the frame. */
 export function blitPatch(r, patch, x0, y0) {
   if (!patch) return 0;
+  /* `V_DrawPatch` SUBTRACTS the patch's own offsets, and this ignored them.
+   *
+   * `STBAR` carries zero offsets so the bar landed correctly and the omission was invisible there.
+   * The face does not: `STFST01` has its own `leftoffset`/`topoffset`, so drawing it at the raw
+   * `ST_FACESX` put it off-centre inside the bar's recessed box -- which is what a reader saw.
+   * Every digit is the same, by a smaller amount.
+   *
+   * `st_stuff.c` passes `ST_FACESX` to `V_DrawPatch` and `V_DrawPatch` does `x -= leftoffset`, so
+   * the coordinate in the layout table is the patch's ORIGIN and not its top-left corner. */
+  const x = x0 - patch.leftOffset;
+  const y = y0 - patch.topOffset;
   let drawn = 0;
   for (let u = 0; u < patch.w; u += 1) {
-    const x = x0 + u;
-    if (x < 0 || x >= W) continue;
+    const px = x + u;
+    if (px < 0 || px >= W) continue;
     const colBase = u * patch.h;
     for (let v = 0; v < patch.h; v += 1) {
-      const y = y0 + v;
-      if (y < 0 || y >= H) continue;
+      const py = y + v;
+      if (py < 0 || py >= H) continue;
       if (!patch.opaque[colBase + v]) continue;
       // The bar is drawn at full brightness: it is not in the world and takes no sector's light.
-      r.frame[y * W + x] = patch.pixels[colBase + v];
-      r.coverage[y * W + x] = 1;
+      r.frame[py * W + px] = patch.pixels[colBase + v];
+      r.coverage[py * W + px] = 1;
       drawn += 1;
     }
   }
@@ -3832,6 +3843,64 @@ export function thrustHeld(world, player, holds, tic) {
     n += 1;
   }
   return n;
+}
+
+
+/**
+ * What ONE key event does, as a function both the loop and a clause can call.
+ *
+ * Extracted because the defect it is about was an ORDER, not a part. The guard that drops a
+ * release sat above the block that reads one -- with a comment claiming the held directions were
+ * "above" while they were below -- so every release was swallowed before `releaseHold` could run
+ * and a key never came up. A reader reported one press walking for ever.
+ *
+ * Every piece was already asserted and every piece was right. `releaseHold` passed its own
+ * clauses, `intentFor` flagged the release, the kernel delivered it. What nothing asserted was the
+ * composition, because the composition lived inside `run()` where no clause could reach it. So it
+ * lives here instead, and `--control release-dropped-before-it-is-read` is the shipped order.
+ *
+ * Returns what the caller must act on rather than acting on it: `quit` ends the loop and `said`
+ * is the status message, both of which belong to the loop's own state.
+ */
+export function handleKey(world, player, holds, ev, account) {
+  const want = intentFor(ev);
+  if (!want) { account.unknownKeys += 1; return {}; }
+  const action = want.action;
+
+  /* The held directions come FIRST, because they are the only thing a release means anything to,
+   * and the guard that drops a release sits after them. */
+  if (HELD_ACTIONS.includes(action)) {
+    if (want.release) {
+      if (releaseHold(holds, action)) account.releases += 1;
+    } else {
+      if (noteHold(holds, action, want.run, account.tics)) account.repeats += 1;
+      if (want.run) account.runSteps += 1;
+      if (want.strafe) account.strafeSteps += 1;
+    }
+    return {};
+  }
+
+  /* A release is not a second press. Every verb below acts once, so acting on the key going up
+   * would fire each of them twice -- quit, use, fire and a weapon switch. */
+  if (want.release) return {};
+  if (action === "quit") return { quit: true };
+  if (action === "fire") {
+    account.fires += 1;
+    const shot = fireWeapon(world, player);
+    if (!shot.fired) { account.dryFires += 1; return { said: shot.why }; }
+    return {};
+  }
+  if (action === "weapon") {
+    const slot = weaponSlotFor(ev);
+    if (slot) { player.weapon = slot; account.weaponSwitches += 1; }
+    return {};
+  }
+  const did = applyAction(world, player, action, want.run);
+  account.thrusts += did.thrust || 0;
+  account.uses += did.used || 0;
+  account.usesFired += did.fired || 0;
+  account.crossed += did.crossed || 0;
+  return {};
 }
 
 
@@ -4487,43 +4556,9 @@ export async function run(env) {
             }
             if (ev.type !== WEV_KEY) continue;
             account.keys += 1;
-            const want = intentFor(ev);
-            if (!want) { account.unknownKeys += 1; continue; }
-            const action = want.action;
-            /* A release is not a second press. Every verb below acts once, so acting on the key
-             * going up would fire each of them twice -- quit, use, fire and a weapon switch. Only
-             * the held directions above read a release. */
-            if (want.release) continue;
-            if (action === "quit") { quit = true; break; }
-            if (action === "fire") {
-              account.fires += 1;
-              const shot = fireWeapon(world, player);
-              if (!shot.fired) { account.dryFires += 1; said = shot.why; saidAt = account.tics; }
-              continue;
-            }
-            if (action === "weapon") {
-              const slot = weaponSlotFor(ev);
-              if (slot) { player.weapon = slot; account.weaponSwitches += 1; }
-              continue;
-            }
-            if (want.run) account.runSteps += 1;
-            if (want.strafe) account.strafeSteps += 1;
-            /* A direction is RECORDED as held rather than thrust here. The thrust happens once a
-             * tic in `thrustHeld`, so a held key accelerates on the frame clock instead of on the
-             * keyboard's repeat rate (§14). A turn and a use still act where they are pressed. */
-            if (HELD_ACTIONS.includes(action)) {
-              if (want.release) {
-                if (releaseHold(holds, action)) account.releases += 1;
-              } else if (noteHold(holds, action, want.run, account.tics)) {
-                account.repeats += 1;
-              }
-              continue;
-            }
-            const did = applyAction(world, player, action, want.run);
-            account.thrusts += did.thrust || 0;
-            account.uses += did.used || 0;
-            account.usesFired += did.fired || 0;
-            account.crossed += did.crossed || 0;
+            const outcome = handleKey(world, player, holds, ev, account);
+            if (outcome.said) { said = outcome.said; saidAt = account.tics; }
+            if (outcome.quit) { quit = true; break; }
           }
           if (closing) { account.why = "the window was closed"; break; }
         }
