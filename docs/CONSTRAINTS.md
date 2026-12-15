@@ -5947,3 +5947,46 @@ and
     **100 and 127 are written from `p_spec.c`'s table and not from a map** (`p_spec.c:1124-1130`,
     `p_spec.c:1247-1253`). Episode one reaches neither, and a row left out because this WAD does not
     use it is a hole the next WAD finds.
+
+423. **A pressed switch looks pressed, and nothing in this port ever changed a texture.** Every
+    switch in the game stayed in its unpressed state for the whole milestone, so a player had no way
+    to tell a switch they had thrown from one they had not — which on a map with several is the
+    difference between progress and a search.
+
+    `P_ChangeSwitchTexture` (`p_switch.c:200-263`) tests the front side's top, then middle, then
+    bottom and returns on the FIRST match, so a sidedef carrying switch art in two slots changes one
+    of them. `alphSwitchList` (`p_switch.c:49-97`) is transcribed whole, all three episodes' rows,
+    not the nineteen the shareware episode uses: `P_InitSwitchList` filters by `gamemode` at startup
+    and this port has no equivalent, and a table trimmed to the WAD in hand is a hole the next WAD
+    finds.
+
+    **`switchlist[i^1]` reads in BOTH directions off one table, and episode one needs it to.**
+    Measured: 6 of the 59 switch-art lines carry an SW2 name as their UNPRESSED art, so a one-way
+    SW1→SW2 map leaves them matching nothing. `--control switch-pairs-are-one-way` is that world and
+    moves `switchesCarryingArt` 59 to 53.
+
+    **`switchesCarryingArt` is 59 and `switchesChanged` 49, and the two are deliberately not
+    equal.** Ten of those lines do not fire at all — their sectors already at the destination or
+    already moving — and `P_UseSpecialLine` writes `if (EV_DoDoor(...)) P_ChangeSwitchTexture(...)`,
+    so no texture changes on a refusal. A clause asserting the two equal would assert the port into
+    a bug.
+
+    **100 of the episode's 149 USE specials carry no switch art at all** — a door face wearing an SR
+    Open Door, say — and `P_ChangeSwitchTexture` correctly matches nothing there. So "changed" cannot
+    be scored against "pressed", and the only reading that means anything is changed against the
+    lines that CARRY a switch texture.
+
+    **`switchesChangedToTheirPartner` and not `switchesChanged` is the assertion.** Writing any
+    other name moves a "changed" count just as well.
+
+    **`useAgain` is the whole of S1 against SR, and both edges of `BUTTONTIME` are checked.** A
+    one-shot switch is left pressed for good; a repeatable one goes on a button list and springs
+    back after 35 tics (`p_spec.h:247`). Measured: one tic short, all 15 are still pressed; one tic
+    past, all 15 have sprung back. A clause on the late edge alone passes over a button that expires
+    immediately, which is `--control button-resets-at-once`.
+
+    **The switch test is `TRIG.USE` with a target that is not `self`, and that is not a proxy.** In
+    `P_UseSpecialLine` the manual doors — 1, 26, 27, 28, 31, 32, 33, 34, 117, 118 — go to
+    `EV_VerticalDoor` and never reach `P_ChangeSwitchTexture` (`p_spec.c:1012-1030`). Those rows are
+    exactly this table's `target: "self"` rows, because a manual door acts on the line's own back
+    sector and a switch acts on a tag.

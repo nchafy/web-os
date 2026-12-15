@@ -2687,6 +2687,9 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
        * `missilesOnKin` is a detonation that deals NO damage, so it is not a hit. */
       missilesOnFloor: 0, missilesOnCeiling: 0, missilesOverhead: 0, missilesUnderneath: 0,
       missilesOnKin: 0, missilesOnFurniture: 0,
+      /* `P_ChangeSwitchTexture`'s two halves, counted apart: a press and the swap back a
+       * repeatable switch makes `BUTTONTIME` later (423). */
+      switchesFlipped: 0, switchesReset: 0,
       /* `P_Move`'s spechit loop firing: a monster that walked into a door and opened it. Counted
        * rather than inferred from the door's own thinker, because a door a PLAYER opened is the
        * same thinker and the two are not the same event (411). */
@@ -2973,6 +2976,94 @@ function floorThinker(world, secIndex, row) {
 }
 
 /**
+ * `alphSwitchList` (`p_switch.c:49-97`): every switch texture and the one it becomes.
+ *
+ * All three episodes' rows are transcribed, not only the nineteen the shareware episode uses.
+ * `P_InitSwitchList` filters by `gamemode` at startup, which this port has no equivalent of -- and
+ * a table trimmed to the WAD in hand is a hole the next WAD finds. A name absent from the WAD is
+ * simply never matched.
+ *
+ * Doom holds this as `switchlist[]`, a flat array of texture NUMBERS, and finds a switch's partner
+ * with `switchlist[i^1]` -- which works in both directions off one table. The pair is held here as
+ * a Map in each direction for the same reason: a switch that has been pressed must be able to
+ * become a switch that has not.
+ */
+const SWITCH_PAIRS = Object.freeze([
+  // Doom shareware episode 1
+  ["SW1BRCOM", "SW2BRCOM"], ["SW1BRN1", "SW2BRN1"], ["SW1BRN2", "SW2BRN2"],
+  ["SW1BRNGN", "SW2BRNGN"], ["SW1BROWN", "SW2BROWN"], ["SW1COMM", "SW2COMM"],
+  ["SW1COMP", "SW2COMP"], ["SW1DIRT", "SW2DIRT"], ["SW1EXIT", "SW2EXIT"],
+  ["SW1GRAY", "SW2GRAY"], ["SW1GRAY1", "SW2GRAY1"], ["SW1METAL", "SW2METAL"],
+  ["SW1PIPE", "SW2PIPE"], ["SW1SLAD", "SW2SLAD"], ["SW1STARG", "SW2STARG"],
+  ["SW1STON1", "SW2STON1"], ["SW1STON2", "SW2STON2"], ["SW1STONE", "SW2STONE"],
+  ["SW1STRTN", "SW2STRTN"],
+  // Doom registered episodes 2 and 3
+  ["SW1BLUE", "SW2BLUE"], ["SW1CMT", "SW2CMT"], ["SW1GARG", "SW2GARG"],
+  ["SW1GSTON", "SW2GSTON"], ["SW1HOT", "SW2HOT"], ["SW1LION", "SW2LION"],
+  ["SW1SATYR", "SW2SATYR"], ["SW1SKIN", "SW2SKIN"], ["SW1VINE", "SW2VINE"],
+  ["SW1WOOD", "SW2WOOD"],
+  // Doom II
+  ["SW1PANEL", "SW2PANEL"], ["SW1ROCK", "SW2ROCK"], ["SW1MET2", "SW2MET2"],
+  ["SW1WDMET", "SW2WDMET"], ["SW1BRIK", "SW2BRIK"], ["SW1MOD1", "SW2MOD1"],
+  ["SW1ZIM", "SW2ZIM"], ["SW1STON6", "SW2STON6"], ["SW1TEK", "SW2TEK"],
+  ["SW1MARB", "SW2MARB"], ["SW1SKULL", "SW2SKULL"],
+]);
+
+/** The partner of a switch texture, in either direction, or `null`. `switchlist[i^1]`. */
+export const SWITCH_OF = Object.freeze(new Map(
+  SWITCH_PAIRS.flatMap(([a, b]) => [[a, b], [b, a]])));
+
+/** `BUTTONTIME` (`p_spec.h:247`): how long a repeatable switch shows as pressed, in tics. */
+export const BUTTONTIME = 35;
+
+/** Which of a sidedef's three textures the switch was found on. `bwhere_e` (`p_spec.h:250`). */
+const SWITCH_SLOTS = Object.freeze(["upper", "middle", "lower"]);
+
+/**
+ * `P_ChangeSwitchTexture` (`p_switch.c:200-263`): a pressed switch looks pressed.
+ *
+ * Nothing in this port changed a texture, so every switch in the game stayed in its unpressed state
+ * for the whole milestone -- a player had no way to tell a switch they had thrown from one they had
+ * not, which on a map with several is the difference between progress and a search.
+ *
+ * **The front side only, and the FIRST of the three slots that matches.** `P_ChangeSwitchTexture`
+ * tests top, then middle, then bottom and returns on the first hit, so a sidedef carrying a switch
+ * in two slots changes one of them. Transcribed in that order.
+ *
+ * **`useAgain` is the whole of the difference between S1 and SR.** A one-shot switch is left
+ * pressed and its special cleared; a repeatable one is put on a button list and swaps back after
+ * `BUTTONTIME`. `world.spent` is this port's `line->special = 0`, so the clearing half is already
+ * done by `fireLine` and only the button is added here.
+ */
+export function changeSwitchTexture(world, lineIndex, useAgain) {
+  const { level } = world;
+  const L = level.lines[lineIndex];
+  if (!L || L.right < 0) return null;
+  const side = level.sides[L.right];
+  for (const slot of SWITCH_SLOTS) {
+    const was = side[slot];
+    const now = SWITCH_OF.get(was);
+    if (!now) continue;
+    side[slot] = now;
+    world.stats.switchesFlipped += 1;
+    if (useAgain) {
+      world.thinkers.push({
+        verb: "button", sector: -1, line: lineIndex, slot, texture: was, timer: BUTTONTIME,
+        tick() {
+          this.timer -= 1;
+          if (this.timer > 0) return false;
+          side[slot] = this.texture;
+          world.stats.switchesReset += 1;
+          return true;
+        },
+      });
+    }
+    return { slot, was, now };
+  }
+  return null;
+}
+
+/**
  * `EV_BuildStairs` (`p_floor.c:452-554`): a staircase, and not one step.
  *
  * The port made a `stairs` row one `raiseBy` on each TAGGED sector, so the famous staircase was a
@@ -3028,6 +3119,26 @@ function buildStairs(world, lineIndex, row, secs) {
     });
   }
   return out;
+}
+
+/**
+ * A fired line shows its switch as pressed, if it is a switch at all.
+ *
+ * **The test is `TRIG.USE` and a target that is not `self`, and that is not a proxy.** In
+ * `P_UseSpecialLine` the MANUAL doors -- 1, 26, 27, 28, 31, 32, 33, 34, 117, 118 -- are handed to
+ * `EV_VerticalDoor` and never reach `P_ChangeSwitchTexture` (`p_spec.c:1012-1030`); every other USE
+ * special calls it. Those manual rows are exactly this table's `target: "self"` rows, because a
+ * manual door acts on the line's own back sector and a switch acts on a tag.
+ *
+ * **Only on success.** `P_UseSpecialLine` writes `if (EV_DoDoor(...)) P_ChangeSwitchTexture(...)`,
+ * so a switch whose sectors are all already moving does not change, and this is called from the
+ * `fired: true` paths only.
+ *
+ * `useAgain` is `!row.once`: `P_ChangeSwitchTexture(line, 0)` for an S1 and `(line, 1)` for an SR.
+ */
+function pressSwitch(world, lineIndex, row) {
+  if (row.trig !== TRIG.USE || row.target === "self") return null;
+  return changeSwitchTexture(world, lineIndex, !row.once);
 }
 
 /** Which sectors a special acts on. `self` is the line's own back sector and takes no tag. */
@@ -3123,6 +3234,7 @@ export function fireLine(world, lineIndex, trigger, actor, side = 0) {
     }
     if (!steps.length) return { fired: false, why: "already-moving" };
     if (row.once) world.spent.add(lineIndex);
+    pressSwitch(world, lineIndex, row);
     return { fired: true, verb: "stairs", sectors: secs.length, started: steps.length };
   }
 
@@ -3151,6 +3263,7 @@ export function fireLine(world, lineIndex, trigger, actor, side = 0) {
   }
   if (!started) return { fired: false, why: "already-moving" };
   if (row.once) world.spent.add(lineIndex);
+  pressSwitch(world, lineIndex, row);
   return { fired: true, verb: row.verb, sectors: secs.length, started };
 }
 

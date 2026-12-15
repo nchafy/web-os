@@ -902,6 +902,81 @@ function readingsOf(mod) {
     }
   }
 
+  /* Every switch in episode one, pressed, and what its own front side then shows.
+   *
+   * The split matters: 100 of the 149 USE specials in the episode sit on a wall with no switch art
+   * at all -- a door face carrying an SR Open Door, say -- and `P_ChangeSwitchTexture` correctly
+   * matches nothing there and returns. So "changed" cannot be scored against "pressed", and the
+   * reading that means anything is changed against the ones that CARRY a switch texture. */
+  {
+    let carrying = 0, changed = 0, pairedBack = 0, repeatCarrying = 0, resetAfterTime = 0;
+    let earlyReset = 0;
+    for (let m = 1; m <= 9; m += 1) {
+      const lv = mod.readLevel(wad, `E1M${m}`);
+      for (let li = 0; li < lv.lines.length; li += 1) {
+        const L = lv.lines[li];
+        const row = mod.LINE_SPECIALS[L.special];
+        if (!row || row.trig !== TRIG.USE || row.target === "self" || L.right < 0) continue;
+        const side = lv.sides[L.right];
+        const slots = [side.upper, side.middle, side.lower];
+        if (!slots.some((t) => mod.SWITCH_OF.has(t))) continue;
+        carrying += 1;
+        const w = mod.makeWorld(lv);
+        w.player = mod.spawnPlayer(lv);
+        const was = slots.join("|");
+        if (!mod.fireLine(w, li, TRIG.USE, w.player, 0).fired) continue;
+        const now = [side.upper, side.middle, side.lower].join("|");
+        if (now === was) continue;
+        changed += 1;
+        /* The new texture must be the PARTNER and not merely different: a swap that wrote any
+         * other name would still move a "changed" count. */
+        const i = slots.findIndex((t) => mod.SWITCH_OF.has(t));
+        if ([side.upper, side.middle, side.lower][i] === mod.SWITCH_OF.get(slots[i])) {
+          pairedBack += 1;
+        }
+        if (row.once) continue;
+        repeatCarrying += 1;
+        // One tic short of BUTTONTIME it is still pressed; one tic past it, it is not.
+        for (let t = 0; t < mod.BUTTONTIME - 1; t += 1) mod.runTic(w);
+        if ([side.upper, side.middle, side.lower].join("|") === was) earlyReset += 1;
+        mod.runTic(w);
+        if ([side.upper, side.middle, side.lower].join("|") === was) resetAfterTime += 1;
+      }
+    }
+    out.switchesCarryingArt = carrying;
+    out.switchesChanged = changed;
+    out.switchesChangedToTheirPartner = pairedBack;
+    out.repeatableSwitchesCarryingArt = repeatCarrying;
+    out.repeatableSwitchesReset = resetAfterTime;
+    out.repeatableSwitchesResetEarly = earlyReset;
+  }
+
+  /* A ONE-SHOT switch stays pressed: `P_ChangeSwitchTexture(line, 0)` adds no button. */
+  {
+    const lv = mod.readLevel(wad, "E1M3");
+    const w = mod.makeWorld(lv);
+    w.player = mod.spawnPlayer(lv);
+    const li = lv.lines.findIndex((L) => {
+      const row = mod.LINE_SPECIALS[L.special];
+      return row && row.trig === TRIG.USE && row.once && row.target !== "self" && L.right >= 0
+        && [lv.sides[L.right].upper, lv.sides[L.right].middle, lv.sides[L.right].lower]
+          .some((t) => mod.SWITCH_OF.has(t));
+    });
+    out.oneShotSwitchFound = li >= 0 ? 1 : 0;
+    if (li >= 0) {
+      const side = lv.sides[lv.lines[li].right];
+      const was = [side.upper, side.middle, side.lower].join("|");
+      mod.fireLine(w, li, TRIG.USE, w.player, 0);
+      const pressed = [side.upper, side.middle, side.lower].join("|");
+      for (let t = 0; t < mod.BUTTONTIME * 4; t += 1) mod.runTic(w);
+      out.oneShotSwitchPressed = pressed === was ? 0 : 1;
+      out.oneShotSwitchStayedPressed
+        = [side.upper, side.middle, side.lower].join("|") === pressed ? 1 : 0;
+    } else {
+      out.oneShotSwitchPressed = -1; out.oneShotSwitchStayedPressed = -1;
+    }
+  }
+
   return out;
 }
 
@@ -1052,6 +1127,34 @@ ok("a staircase is a chain of steps, each 8 above the last, on one floor texture
 ok("...and every step arrives, at build8's quarter speed and not at a floor's",
   BASE.stairFinalFloors === BASE.stairTargets && BASE.stairTics === 160,
   { arrivedAt: BASE.stairFinalFloors, tics: BASE.stairTics });
+
+/* A pressed switch looks pressed.
+ *
+ * `switchesCarryingArt` is 59 and `switchesChanged` 49: ten of the lines carrying switch art do not
+ * FIRE at all, their sectors being already at their destination or already moving, and
+ * `P_UseSpecialLine` only changes a texture on success. So the two are deliberately not equal and a
+ * clause asserting they are would be asserting the port into a bug.
+ *
+ * `switchesChangedToTheirPartner` is the reading that means anything: writing any other name moves
+ * a "changed" count just as well. */
+ok("a pressed switch shows its partner texture, on its own front side",
+  BASE.switchesCarryingArt === 59 && BASE.switchesChanged === 49
+  && BASE.switchesChangedToTheirPartner === BASE.switchesChanged,
+  { carryingArt: BASE.switchesCarryingArt, changed: BASE.switchesChanged,
+    toTheirPartner: BASE.switchesChangedToTheirPartner });
+/* BOTH EDGES, as a threshold on a continuous input gets: one tic short of `BUTTONTIME` all 15 are
+ * still pressed, and one tic past it all 15 have sprung back. A clause on the late edge alone
+ * passes over a button that expires immediately. */
+ok("...and a repeatable one springs back at BUTTONTIME, not a tic before it",
+  BASE.repeatableSwitchesCarryingArt === 15 && BASE.repeatableSwitchesReset === 15
+  && BASE.repeatableSwitchesResetEarly === 0,
+  { repeatable: BASE.repeatableSwitchesCarryingArt, reset: BASE.repeatableSwitchesReset,
+    resetEarly: BASE.repeatableSwitchesResetEarly });
+ok("...while a one-shot switch is left pressed for good",
+  BASE.oneShotSwitchFound === 1 && BASE.oneShotSwitchPressed === 1
+  && BASE.oneShotSwitchStayedPressed === 1,
+  { found: BASE.oneShotSwitchFound, pressed: BASE.oneShotSwitchPressed,
+    stayed: BASE.oneShotSwitchStayedPressed });
 
 const BREAKS = {
   "use-stops-at-the-first-line": {
@@ -1392,6 +1495,48 @@ const BREAKS = {
     mustMove: ["stairTics"],
     mustHold: ["stairStepsBuilt", "stairTargets", "stairRisers", "stairFinalFloors",
       "stairFloorPics", "stairLineFound", "stairFired"],
+  },
+  /* THE TREE AS IT SHIPPED: no texture in this port ever changed, so a player had no way to tell a
+   * switch they had thrown from one they had not. */
+  "switches-never-change": {
+    why: "a pressed switch keeps its unpressed texture, as every switch in the game did before "
+      + "`P_ChangeSwitchTexture` was transcribed (`p_switch.c:200-263`)",
+    find: "  if (row.trig !== TRIG.USE || row.target === \"self\") return null;",
+    with: "  if (true) return null;",
+    mustMove: ["switchesChanged", "switchesChangedToTheirPartner",
+      "repeatableSwitchesCarryingArt", "repeatableSwitchesReset", "oneShotSwitchPressed"],
+    mustHold: ["switchesCarryingArt", "repeatableSwitchesResetEarly", "oneShotSwitchFound",
+      "oneShotSwitchStayedPressed", "stairStepsBuilt", "doorTarget"],
+  },
+  /* `switchlist[i^1]` works in both directions off one table, and episode one needs it to: several
+   * lines carry an SW2 name as their UNPRESSED art. */
+  "switch-pairs-are-one-way": {
+    why: "the switch table maps SW1 to SW2 and not back, so a line whose unpressed art is already "
+      + "an SW2 name matches nothing and stays as it is -- `switchlist[i^1]` reads both ways",
+    find: "  SWITCH_PAIRS.flatMap(([a, b]) => [[a, b], [b, a]])));",
+    with: "  SWITCH_PAIRS.flatMap(([a, b]) => [[a, b]])));",
+    mustMove: ["switchesCarryingArt", "switchesChanged", "switchesChangedToTheirPartner"],
+    mustHold: ["oneShotSwitchFound", "stairStepsBuilt"],
+  },
+  "button-never-expires": {
+    why: "a repeatable switch's button never runs out, so an SR switch stays pressed like an S1 "
+      + "and a player cannot see that it may be used again (`p_spec.h:247`)",
+    find: "          if (this.timer > 0) return false;",
+    with: "          if (true) return false;",
+    mustMove: ["repeatableSwitchesReset"],
+    mustHold: ["switchesCarryingArt", "switchesChanged", "switchesChangedToTheirPartner",
+      "repeatableSwitchesCarryingArt", "repeatableSwitchesResetEarly", "oneShotSwitchPressed",
+      "oneShotSwitchStayedPressed"],
+  },
+  "button-resets-at-once": {
+    why: "a repeatable switch's button expires on the next tic instead of after BUTTONTIME, so the "
+      + "switch flashes rather than showing as pressed -- the early edge of the threshold",
+    find: "        verb: \"button\", sector: -1, line: lineIndex, slot, texture: was, "
+      + "timer: BUTTONTIME,",
+    with: "        verb: \"button\", sector: -1, line: lineIndex, slot, texture: was, timer: 1,",
+    mustMove: ["repeatableSwitchesResetEarly"],
+    mustHold: ["switchesCarryingArt", "switchesChanged", "switchesChangedToTheirPartner",
+      "repeatableSwitchesCarryingArt", "repeatableSwitchesReset", "oneShotSwitchPressed"],
   },
 };
 
