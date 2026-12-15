@@ -461,10 +461,17 @@ was measured.
    rebases onto a tree it was never written against. **No gate.**
 4. **Make the change**, to the conventions in `CLAUDE.md` and whichever of procedures 1 to 7 the
    change is an instance of. **Gated by those procedures' own gates.**
-5. **Verify it.** The registered check and its negative control (procedure 2), then the text gates —
-   `scripts/check_links.py`, `scripts/check_pages.py`, `scripts/check_practices.py` — then the full
-   suite under procedure 8 if the change can reach it. **A check that has not been seen to fail has
-   not been checked**: run the control. **Gated** by `scripts/check.py`'s `audit()`.
+5. **Verify it.** The registered check and its negative control (procedure 2), then **all four** text
+   gates — `scripts/check_links.py`, `scripts/check_pages.py`, `scripts/check_practices.py` and
+   `scripts/check_style.py` — then the full suite under procedure 8 if the change can reach it.
+   **A check that has not been seen to fail has not been checked**: run the control. **Gated** by
+   `scripts/check.py`'s `audit()`.
+
+   **`check_style.py` is the one most often forgotten, and it is a ratchet rather than a test**:
+   every ceiling in `scripts/check_style_budget.json` may only FALL, so a single new first-person
+   word in a docstring turns the tree red for a change that is otherwise clean. Measured on this
+   procedure's own branch: one `my` in a usage example took S1 to 226 against 225, and the three
+   gates listed before it all passed.
 6. **Start the review server, named for the branch, and hand over the URL.**
 
    ```sh

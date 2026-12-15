@@ -54,10 +54,8 @@ import os
 import pathlib
 import re
 import shutil
-import socket
 import subprocess
 import sys
-import tempfile
 import time
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
@@ -65,27 +63,32 @@ sys.path.insert(0, str(REPO / "scripts"))
 
 import cdp  # noqa: E402
 from serve import (  # noqa: E402
-    DEFAULT_PORT, REVIEW_HOST_SUFFIX, REVIEW_PORT_BASE, REVIEW_PORT_SPAN,
+    REVIEW_HOST_SUFFIX, REVIEW_PORT_BASE, REVIEW_PORT_SPAN, review_host, review_port,
 )
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from serverctl import Served  # noqa: E402
 
 #: The branch this probe reviews under. A fixed name and not the live branch: the clauses compare a
 #: served title against a string, and reading the branch here would compare the tree against itself.
 NAME = "review-server-probe"
 
-#: Ports this repository binds itself, which a derived one must never land on. 8000 is
-#: `scripts/serve.py`'s own default, 8731 and 8771 are `scripts/check.py`'s phases, 9333 is the CDP
-#: endpoint. Restated from no single source because there is none — `grep -rhoE` over `scripts/` and
-#: `bench/` is what produced it, and a new harness port is invisible to this list until someone
-#: re-greps.
-HARNESS_PORTS = (DEFAULT_PORT, 8731, 8771, 9333)
+#: Where this probe looks for a port literal that would collide with the derived range.
+PORT_SEARCH_DIRS = ("scripts", "bench", "www", "src")
 
-#: Branch names to derive ports for. Real worktree names from this repository plus the probe's own,
-#: so the range clause is scored over names that exist rather than over a generated alphabet.
-BRANCH_CORPUS = (
-    NAME, "agent-lifecycle", "text-highlight", "teaching-tier0", "style-guidelines",
-    "hal-favicon", "mobile-friendly", "m7-window", "map-packages", "man-pages-8",
-    "preflight-isolation", "xp-boot-screen", "doom-engine", "main",
-)
+#: A four-digit number spelled as a PORT: after `port=`, `--port `, or a `:` in a URL. A bare
+#: four-digit literal is not enough — the tree is full of pixel counts and byte sizes in the same
+#: numeric range, and a clause that counted those would go red for a window width.
+PORT_LITERAL_RE = re.compile(
+    r"(?:\bports?\s*[=:(]\s*|--port[= ]|://(?P<host>[^\s'\"/]+?):)(?P<port>\d{4})\b",
+    re.IGNORECASE)
+
+#: A port under this host is a DERIVED review port and not an independently bound one, so it is not
+#: a collision however often it is written down. Without this the clause reports every cited review
+#: URL in this very directory — measured: `8575` in `firefox-review.py`'s own measurement note. The
+#: exclusion is by HOST and not by directory, because a real collision in these files must still be
+#: reachable by the clause.
+DERIVED_HOST_SUFFIX = REVIEW_HOST_SUFFIX
 
 #: The expression that must appear EXACTLY ONCE in `scripts/serve.py` for `--control port-from-hash`
 #: to be patching the thing it claims to. A drifted needle makes a control that reaches nothing and
@@ -112,6 +115,41 @@ CONTROLS = {
          "theNamedOriginIsCrossOriginIsolated", "theDesktopBootsOnTheNamedOrigin"),
     ),
 }
+
+
+def ports_spelled_in_tree() -> dict[int, str]:
+    """Every port literal in the tree that falls inside the derived range, and where it is.
+
+    THE CLAUSE THIS FEEDS HAS TO BE CAPABLE OF FAILING, and its first version was not: it compared
+    `review_port`'s output against a hand-written tuple of ports outside the range, which is an
+    identity — `REVIEW_PORT_BASE + crc32 % REVIEW_PORT_SPAN` cannot leave `[8200, 8700)`, and 8000,
+    8731, 8771 and 9333 are all outside it by construction. It reported green for a reason unrelated
+    to what it claimed, over any corpus at all. A critic found that before a run could.
+
+    So the subject moved from the derivation to the TREE: the range is only safe while nothing else
+    in this repository binds inside it, and that is a fact about files, which changes. A harness
+    added on 8300 turns this red.
+    """
+    found: dict[int, str] = {}
+    for rel in PORT_SEARCH_DIRS:
+        for path in sorted((REPO / rel).rglob("*")):
+            if not path.is_file() or path.suffix not in (".py", ".mjs", ".js", ".html", ".json"):
+                continue
+            if path.name == pathlib.Path(__file__).name:
+                continue  # this file names the range on purpose
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                continue
+            for m in PORT_LITERAL_RE.finditer(text):
+                host = m.group("host") or ""
+                if host.lower().endswith(DERIVED_HOST_SUFFIX):
+                    continue
+                port = int(m.group("port"))
+                if REVIEW_PORT_BASE <= port < REVIEW_PORT_BASE + REVIEW_PORT_SPAN:
+                    found.setdefault(port, "%s:%d" % (
+                        path.relative_to(REPO), text[:m.start()].count("\n") + 1))
+    return found
 
 
 def derived_port(module: str, name: str, seed: str) -> int | None:
@@ -161,61 +199,6 @@ def patched_serve_module() -> tuple[str, pathlib.Path]:
     return name, dest
 
 
-def wait_for_port(port: int, timeout: float = 10.0) -> bool:
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        with socket.socket() as s:
-            s.settimeout(0.3)
-            if s.connect_ex(("127.0.0.1", port)) == 0:
-                return True
-        time.sleep(0.1)
-    return False
-
-
-class Served:
-    """A `scripts/serve.py` this probe started, and kills only by the handle it holds.
-
-    By PID and never by pattern: `pkill -f serve.py` reaches every other worktree's review server,
-    which is `docs/PRACTICES.md` P14 and has cost this repository a day.
-    """
-
-    #: Its stderr goes to a FILE and never to a PIPE, and the deadlock that taught this was
-    #: measured: `serve.py` logs every request, loading the desktop is hundreds of them, and a
-    #: 64 KiB pipe nobody drains blocks the SERVER mid-response. The probe then blocked too, in
-    #: `read()` to EOF on a writer that was still alive — 13 minutes, no output, sampled with
-    #: `/usr/bin/sample` and found in `_io_FileIO_readall_impl`. A file has no reader to wait for.
-    def __init__(self, module: str, args: list[str], log: pathlib.Path) -> None:
-        self.args = args
-        self.log = log
-        self._log_fp = open(log, "wb")
-        # `-u` because stderr to a FILE is block-buffered, not line-buffered: without it the
-        # server's banner — including the reason it could not bind — sits in the child's buffer and
-        # `stderr_tail()` reports `(nothing)` for a server that said plenty. Measured on the
-        # port-from-hash control, where the banner is the whole diagnosis.
-        self.proc = subprocess.Popen(
-            [sys.executable, "-u", str(REPO / "scripts" / (module + ".py"))] + args,
-            cwd=str(REPO), stdout=subprocess.DEVNULL, stderr=self._log_fp)
-
-    def __enter__(self) -> "Served":
-        return self
-
-    def __exit__(self, *_exc) -> None:
-        self.proc.terminate()
-        try:
-            self.proc.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            self.proc.kill()
-        self._log_fp.close()
-
-    def stderr_tail(self) -> str:
-        """The last of what the server said, readable WHILE IT RUNS. See the note on `__init__`."""
-        try:
-            self._log_fp.flush()
-            return self.log.read_bytes().decode("utf-8", "replace")[-400:]
-        except OSError:
-            return ""
-
-
 def head(port: int, path: str, host: str) -> tuple[int, dict]:
     """One GET, following nothing, with the Host header this probe chose.
 
@@ -244,6 +227,40 @@ def fetch_title(port: int, path: str, host: str) -> str | None:
     return m.group(1).strip() if m else None
 
 
+def refusal_of(args: list[str], needle: str) -> tuple[bool, str]:
+    """Did `serve.py` refuse these arguments, and SAY WHY? Returns (ok, detail).
+
+    Both halves. An exit code alone would pass for a server that died for an unrelated reason, and
+    `--name ""` falling back to an anonymous server on the default port was the measured defect —
+    produced by the very command the procedure prescribes, since `git branch --show-current` prints
+    nothing on a detached HEAD.
+    """
+    out = subprocess.run(
+        [sys.executable, "-u", str(REPO / "scripts" / "serve.py")] + args,
+        cwd=str(REPO), capture_output=True, text=True, timeout=30)
+    said = (out.stderr or "").strip()
+    ok = out.returncode == 2 and needle in said
+    return ok, "exit %d, said %r" % (out.returncode, said[-160:])
+
+
+def folded_host_answers(label_as_typed: str) -> tuple[bool, str]:
+    """A server named with capitals and a slash: does its FOLDED host answer, without a loop?
+
+    THE LOOP IS THE DEFECT AND IT IS NOT HYPOTHETICAL. A browser lower-cases the host before it
+    sends it, so a server comparing the wire `Host` against the name as typed answers 307 pointing
+    at the capitalised spelling, which the browser lower-cases again: `ERR_TOO_MANY_REDIRECTS` on
+    the URL the server itself printed. Measured with `--name Feature-X` before this was folded.
+    """
+    label = review_host(label_as_typed)
+    port = review_port(label)
+    with Served(["--name", label_as_typed]) as server:
+        why = server.wait(port)
+        if why is not None:
+            return False, why
+        status, _ = head(port, "/www/", "%s%s:%d" % (label, REVIEW_HOST_SUFFIX, port))
+        return status == 200, "%r folds to %r, which answers %s" % (label_as_typed, label, status)
+
+
 def run_world(control: str | None) -> list[tuple[str, bool, str]]:
     """Score every clause in one world. Returns (clause, ok, detail) per clause."""
     clauses: list[tuple[str, bool, str]] = []
@@ -251,7 +268,7 @@ def run_world(control: str | None) -> list[tuple[str, bool, str]]:
     def claim(name: str, ok: bool, detail: str) -> None:
         clauses.append((name, bool(ok), detail))
 
-    module, patched_path, log_dir = "serve", None, None
+    module, patched_path = "serve", None
     if control == "port-from-hash":
         module, patched_path = patched_serve_module()
 
@@ -263,15 +280,24 @@ def run_world(control: str | None) -> list[tuple[str, bool, str]]:
         if first is None:
             return clauses
 
-        # The RANGE clause reads the real module always: it is about the constants, which no control
-        # here moves, and scoring it against a patched copy would make it a second reading of the
-        # patch rather than of the decision.
-        derived = {branch: derived_port("serve", branch, "1") for branch in BRANCH_CORPUS}
-        in_range = [b for b, p in derived.items()
-                    if p is None or not (REVIEW_PORT_BASE <= p < REVIEW_PORT_BASE + REVIEW_PORT_SPAN)]
-        collided = sorted(b for b, p in derived.items() if p in HARNESS_PORTS)
-        claim("theDerivedPortAvoidsEveryHarnessPort", not in_range and not collided,
-              "out of range: %s; on a harness port: %s" % (in_range or "none", collided or "none"))
+        # The RANGE clause reads the real module and the real TREE always: it is about whether
+        # anything else in this repository binds inside the derived range, which no control here
+        # moves.
+        occupied = ports_spelled_in_tree()
+        claim("noPortLiteralInTheTreeFallsInTheDerivedRange", not occupied,
+              "range [%d, %d); collisions: %s"
+              % (REVIEW_PORT_BASE, REVIEW_PORT_BASE + REVIEW_PORT_SPAN,
+                 occupied or "none"))
+
+        # The REFUSALS, each one a critic's finding turned into a clause (`docs/PRACTICES.md` and
+        # CLAUDE.md §Verification: a fixed defect becomes the check that would have caught it).
+        claim("anEmptyNameIsRefused", *refusal_of(["--name", ""], "is not a host label"))
+        claim("anOverlongNameIsRefused",
+              *refusal_of(["--name", "x" * 80], "a DNS label may carry"))
+        folded = review_host("Feature/X")
+        claim("aBranchNameFoldsToAHostLabel", folded == "feature-x",
+              "review_host('Feature/X') is %r" % folded)
+        claim("aFoldedHostAnswersWithoutALoop", *folded_host_answers("Feature/X"))
 
         port = first
         host = NAME + REVIEW_HOST_SUFFIX
@@ -279,16 +305,19 @@ def run_world(control: str | None) -> list[tuple[str, bool, str]]:
         if control == "no-isolation":
             args = ["--name", NAME, "--no-isolation"]
 
-        log_dir = pathlib.Path(tempfile.mkdtemp(prefix="review-server-probe-"))
-        with Served(module, args, log_dir / "serve.log") as server:
-            if not wait_for_port(port):
+        # UNDER `port-from-hash` THE SERVER IS SEEDED DIFFERENTLY ON PURPOSE. Left to chance the two
+        # processes agree about 1 run in `REVIEW_PORT_SPAN`, and the control then reports
+        # `declared but still green` for a control that is working — a flake in the direction of
+        # claiming a defect. The seed makes the disagreement the control is about certain.
+        env = dict(os.environ, PYTHONHASHSEED="2") if control == "port-from-hash" else None
+        with Served(args, module=module, env=env) as server:
+            why = server.wait(port)
+            if why is not None:
                 for clause in ("theTabNamesTheBranch", "aListingTabNamesTheBranch",
                                "theLoopbackSpellingRedirectsToTheName",
                                "theNamedOriginIsCrossOriginIsolated",
                                "theDesktopBootsOnTheNamedOrigin"):
-                    claim(clause, False,
-                          "nothing answered 127.0.0.1:%d; server said: %s"
-                          % (port, server.stderr_tail() or "(nothing)"))
+                    claim(clause, False, why)
                 return clauses
 
             # One read, scored and reported. Two reads could disagree, and the clause would then be
@@ -331,8 +360,6 @@ def run_world(control: str | None) -> list[tuple[str, bool, str]]:
         if patched_path is not None:
             patched_path.unlink(missing_ok=True)
             shutil.rmtree(REPO / "scripts" / "__pycache__", ignore_errors=True)
-        if log_dir is not None:
-            shutil.rmtree(log_dir, ignore_errors=True)
     return clauses
 
 

@@ -13,8 +13,8 @@ never, so it is a relaxation and never a plan. See docs/CONSTRAINTS.md constrain
 Usage:
     scripts/serve.py                 # serve the REPOSITORY ROOT on 8000; preflight at /www/
     scripts/serve.py --port 8771 --root www
-    scripts/serve.py --name my-branch  # a REVIEW server: http://my-branch.localhost:<derived>/www/
-                                     # and every page it serves is titled `my-branch`, so the tab
+    scripts/serve.py --name feature-x  # a REVIEW server: http://feature-x.localhost:<derived>/www/
+                                     # and every page it serves is titled `feature-x`, so the tab
                                      # names the tree. See `review_port` and `Handler.review_name`
     scripts/serve.py --no-isolation  # deliberately omit the headers, to prove a check fails
     scripts/serve.py --ignore-range  # answer a ranged GET with the whole object, as the deployed
@@ -145,8 +145,40 @@ DEFAULT_PORT = 8000
 INDEX_PAGES = ("index.html", "index.htm")
 
 
+#: The longest a single DNS label may be (RFC 1035 §2.3.4). A longer one is not a host a browser
+#: will resolve, so it is refused rather than truncated into a different branch's name.
+HOST_LABEL_MAX = 63
+
+#: What is NOT allowed in a host label. A branch name is routinely `feature/foo` or `Feature-X`, and
+#: neither is a label: DNS is case-insensitive and a `/` ends the host in a URL. Both are folded by
+#: `review_host` rather than refused, because the command the procedure prescribes is
+#: `git branch --show-current` and refusing its ordinary output would make the rule unusable.
+_NOT_LABEL_RE = re.compile(r"[^a-z0-9-]+")
+
+
+def review_host(name: str) -> str:
+    """The host label a branch is reviewed under: lower-cased, non-label runs folded to `-`.
+
+    LOWER-CASE IS NOT COSMETIC. A browser lower-cases the host before it sends it (the URL host
+    parser does), so a server comparing the wire `Host` against a name as typed sees a mismatch for
+    the very URL it printed, redirects to the capitalised form, and the browser lower-cases it
+    again: `ERR_TOO_MANY_REDIRECTS`, measured with `--name Feature-X`, a page that never loads.
+    The title keeps the name AS TYPED — a tab naming `Feature-X` is right and a host spelling it is
+    not — which is why these are two values and not one.
+
+    Two branches that fold to one label (`a/b` and `a-b`) derive one port, so the second to start is
+    refused by the bind with the message that names the holder. Loud, and preferable to two reviews
+    sharing a URL.
+    """
+    folded = _NOT_LABEL_RE.sub("-", name.strip().lower()).strip("-")
+    return folded
+
+
 def review_port(name: str) -> int:
-    """The port a branch's review server binds, derived from the branch name.
+    """The port a branch's review server binds, derived from its HOST LABEL.
+
+    Derived from the label `review_host` produced and never from the raw branch name, so the host
+    and the port cannot disagree about which review they belong to.
 
     `zlib.crc32` and NOT `hash()`: `PYTHONHASHSEED` is randomized per process, so a port derived
     from `hash()` moves on every restart and every URL already reported points at nothing.
@@ -228,8 +260,11 @@ class Handler(SimpleHTTPRequestHandler):
     #: every other caller, where none of that runs — the harnesses bind their own ports and assert
     #: against 127.0.0.1, and a server that renamed a page under them would be editing the subject.
     review_name = None
-    #: The port `review_name`'s redirect must name. Set beside it or the redirect sends a reader to
-    #: the default port, where a different branch is answering.
+    #: The HOST LABEL that name is reviewed under — `review_host`'s output, lower-case. Separate
+    #: from `review_name` because a tab is named as the branch is spelled and a host cannot be.
+    review_host_name = None
+    #: The port `review_host_name`'s redirect must name. Set beside it or the redirect sends a
+    #: reader to the default port, where a different branch is answering.
     review_port_num = None
 
     #: First `<title>` element, however it is spelled. `DOTALL` because a title may wrap.
@@ -252,14 +287,17 @@ class Handler(SimpleHTTPRequestHandler):
         """
         if not self.review_name:
             return False
-        host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]")
-        if host == self.review_name + REVIEW_HOST_SUFFIX:
+        # LOWER-CASED ON BOTH SIDES. The wire Host arrives lower-cased from a browser and as typed
+        # from `curl -H`, and a comparison that fails for the capitalised form redirects to it,
+        # which the browser lower-cases again: an infinite loop on the URL this server printed.
+        host = (self.headers.get("Host") or "").rsplit(":", 1)[0].strip("[]").lower()
+        if host == self.review_host_name + REVIEW_HOST_SUFFIX:
             return False
         self.send_response(307, "Temporary Redirect")
         self.send_header(
             "Location",
             "http://%s%s:%d%s" % (
-                self.review_name, REVIEW_HOST_SUFFIX, self.review_port_num, self.path))
+                self.review_host_name, REVIEW_HOST_SUFFIX, self.review_port_num, self.path))
         self.send_header("Content-Length", "0")
         self.end_headers()
         return True
@@ -312,7 +350,12 @@ class Handler(SimpleHTTPRequestHandler):
             self.send_error(404, "File not found")
             return None
         tag = b"<title>%s</title>" % html.escape(self.review_name).encode("utf-8")
-        titled, hits = self._TITLE_RE.subn(tag, body, count=1)
+        # A CALLABLE AND NOT A TEMPLATE STRING, in both calls. `re.subn`'s replacement is a template
+        # where `\1` is a group reference, so a branch name containing a backslash raises
+        # `re.error: invalid group reference` inside the handler and the request dies with no page
+        # and no reason. A callable's return value is used verbatim. The charset branch below was
+        # already immune for this reason, and that asymmetry is what gave the defect away.
+        titled, hits = self._TITLE_RE.subn(lambda _m: tag, body, count=1)
         if not hits:
             titled, hits = self._CHARSET_RE.subn(lambda m: m.group(0) + tag, body, count=1)
         if not hits:
@@ -586,13 +629,35 @@ def main(argv: list[str] | None = None) -> int:
     Handler.csp = not args.no_csp
     Handler.ranges = not args.ignore_range
     Handler.cacheable = args.cacheable
+    # `--name` REFUSES AN EMPTY VALUE RATHER THAN FALLING BACK, and the defect that earned this was
+    # produced by the command the procedure itself prescribes: `git branch --show-current` prints
+    # NOTHING on a detached HEAD or mid-rebase, so `--name "$(…)"` arrives as `""`, which is falsy —
+    # no title rewrite, no redirect, and the port silently back to DEFAULT_PORT. That is exactly the
+    # anonymous review server `--name` exists to prevent, served from `--name`'s own invocation.
+    label = None
+    if args.name is not None:
+        label = review_host(args.name)
+        if not label:
+            print(
+                "serve.py: --name %r is not a host label and nothing survived folding it. "
+                "`git branch --show-current` prints nothing on a detached HEAD or mid-rebase — "
+                "pass the branch explicitly." % args.name, file=sys.stderr)
+            return 2
+        if len(label) > HOST_LABEL_MAX:
+            print(
+                "serve.py: --name folds to %d characters and a DNS label may carry %d. Pass a "
+                "shorter --name; truncating here would answer to a different branch's URL."
+                % (len(label), HOST_LABEL_MAX), file=sys.stderr)
+            return 2
+
     # An explicit --port wins over a derived one, so a reviewer can be moved off a collision
     # without renaming the branch.
     port = args.port if args.port is not None else (
-        review_port(args.name) if args.name else DEFAULT_PORT)
+        review_port(label) if label else DEFAULT_PORT)
     Handler.review_name = args.name
+    Handler.review_host_name = label
     Handler.review_port_num = port
-    host = (args.name + REVIEW_HOST_SUFFIX) if args.name else "127.0.0.1"
+    host = (label + REVIEW_HOST_SUFFIX) if label else "127.0.0.1"
     state = "ISOLATED" if Handler.isolate else "NOT ISOLATED (--no-isolation)"
     if not Handler.csp:
         state += ", NO PROCESS-REALM CSP (--no-csp)"
@@ -601,8 +666,13 @@ def main(argv: list[str] | None = None) -> int:
     if Handler.cacheable:
         state += ", CACHEABLE (--cacheable)"
     print(f"serve.py: {root}", file=sys.stderr)
-    if args.name:
+    if label:
         print(f"serve.py: review server for branch {args.name}", file=sys.stderr)
+        if label != args.name:
+            # SAID OUT LOUD. A folded name is a different URL from the one the reader asked for,
+            # and a transform nobody is told about is how two branches quietly share a port.
+            print(f"serve.py:   host label folded to {label} (DNS has no case and no `/`)",
+                  file=sys.stderr)
     print(f"serve.py: http://{host}:{port}/  [{state}]", file=sys.stderr)
     if os.path.isdir(os.path.join(root, "www")):
         print(f"serve.py:   preflight  http://{host}:{port}/www/", file=sys.stderr)
