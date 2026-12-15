@@ -11,9 +11,16 @@
 //   the wheel scrolls and clamps at both ends; the caret is kept visible when it moves off screen
 //   TWO SCROLL BARS, with a DRAGGABLE thumb that says where in the file the view is
 //   ctrl-S saves, ctrl-shift-S is Save As, and the TITLE says which file and whether it is modified
+//   A SELECTION, marked by dragging or by Shift plus a caret key, drawn as a solid block while the
+//   keyboard is in this window and as an outline while it is not, and REPLACED by what is typed
+//   over it. There is nowhere to copy it TO — see below.
 //
-// WHAT IS OUT: selection, copy/paste, undo, find, word wrap,
-// drag-select, and syntax anything.
+// WHAT IS OUT: copy/paste, undo, find, word wrap, and syntax anything.
+// COPY IS OUT AND THE SELECTION IS NOT, which looks like half a feature and is the honest half: a
+// clipboard payload is a kernel-owned data object (`DOBJ_*`, constraint 240) and nothing in this
+// program opens one, so a ctrl-C here would be a chord that silently does nothing — the live-looking
+// control this project refuses to draw. What a selection buys without it is what a selection mostly
+// is: marking a run and typing over it.
 // A horizontal WHEEL is out too — `scrollX` is moved by the CARET and by the
 // horizontal bar's own thumb and track, and by nothing else — because the bar is the drivable
 // gesture and a sideways flick would fight `ensureVisible` for the same offset.
@@ -116,7 +123,7 @@ import {
   WWHEEL_PAGE, WWHEEL_COALESCED,
   WKEY_LEFT, WKEY_RIGHT, WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END,
   WKEY_PAGE_UP, WKEY_PAGE_DOWN, WKEY_DELETE,
-  DL_CLEAR, DL_FILL_RECT, DL_CLIP, DL_MAX_OPS, DLT_MONO, DLT_ELLIPSIS,
+  DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_CLIP, DL_MAX_OPS, DLT_MONO, DLT_ELLIPSIS,
   TEXT_SIZES, ADVANCE_PATH, decodeAdvances, advanceWidth,
   encodeTextRun, keyBytesOf, keysymOf, itemAt, wheelAt,
 } from "/src/abi.mjs";
@@ -248,6 +255,34 @@ const CARET_INK = 0x8fd0ffff;
 /** The status strip's plate, a shade off the paper so the strip reads as chrome and not as a line
  *  of the document. `src/bin/files.mjs`'s `CRUMB_FILL`. */
 const FOOT_FILL = 0x1a2027ff;
+/**
+ * THE SELECTION'S ONE COLOUR, in both of its states: a solid block under the glyphs while the
+ * keyboard is in this window, and a hairline around the same run while it is elsewhere. BLACK BY
+ * INSTRUCTION, and `src/wm/aero.mjs`'s `SELECT_INK` is the terminal's statement of the same choice
+ * — two programs cannot share a constant here (see `PAPER`'s note above), so this is a second
+ * STATEMENT of one decision and the condition that closes the row is the same `std` palette.
+ *
+ * ON THIS PAPER IT IS A WEAK MARK AND THAT IS WORTH SAYING. The document's paper is `PAPER`,
+ * rgb(18,22,28), so a black block differs from it by 18 of 255 on the darkest channel: the
+ * selection reads mostly as the GLYPHS inverting to `SEL_TEXT`, and the unfocused outline is a
+ * hairline of near-paper on paper. The terminal's paper is near-white and the same black reads
+ * hard there. Changing it is one edit here and one in `src/wm/aero.mjs`.
+ *
+ * THE GLYPHS ARE NOT INVERTED OVER THE BLOCK, and the terminal's are — one rule, two papers. A
+ * selection must leave its text readable, so the run keeps whichever of a screen's two colours
+ * stands off black: this document's `INK` is near-white already, while the terminal's ink is
+ * near-black and so inverts to its paper. Inverting here would draw `PAPER` on black and hide the
+ * selected text altogether.
+ */
+const SEL_INK = 0x000000ff;
+/** The unfocused outline's width, SURFACE px rather than CSS: a hairline that stays a hairline. */
+const SEL_EDGE_W = 1;
+/** The keysyms that extend a selection under Shift and drop one without it. A SET AND NOT A TEST
+ *  ON THE SWITCH'S DEFAULT: an unbound key — a function key — must leave a selection alone, and
+ *  `WKEY_DELETE` is absent because deleting a selection IS its end rather than a move. */
+const SELECT_MOVERS = new Set([
+  WKEY_LEFT, WKEY_RIGHT, WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END, WKEY_PAGE_UP, WKEY_PAGE_DOWN,
+]);
 /* THE BARS' THREE TONES, and they are the plate and the two inks already in this file rather than
  * three new ones: the track is the status strip's plate (so the chrome reads as one surface), the
  * thumb is `INK_DIM`'s neighbour from `src/bin/files.mjs`'s `BAND_UNKNOWN`, and the edge is the
@@ -385,6 +420,71 @@ function clampCaret(lines, cy, cx) {
   const y = Math.min(Math.max(0, cy | 0), rows.length - 1);
   const len = chars(rows[y]).length;
   return { cy: y, cx: Math.min(Math.max(0, cx | 0), len) };
+}
+
+/**
+ * THE SELECTION AS AN ORDERED PAIR, or `null` for none.
+ *
+ * A selection is held as an ANCHOR plus the caret, and never as an ordered pair in the state: the
+ * anchor is where the gesture started and the caret is where it is now, so a reader dragging back
+ * past the anchor inverts the pair and the anchor must not move. Ordering is therefore a question
+ * asked at the moment of drawing or cutting, which is what this answers.
+ *
+ * AN EMPTY RANGE IS NO SELECTION. A click sets an anchor at the caret, so `anchor` alone does not
+ * mean there is anything selected — and a 0-wide highlight drawn at the caret would be a second
+ * caret in a different colour.
+ */
+function selectionOf(anchor, cy, cx) {
+  if (!anchor) return null;
+  if (anchor.cy === cy && anchor.cx === cx) return null;
+  const first = anchor.cy < cy || (anchor.cy === cy && anchor.cx < cx);
+  return first
+    ? { from: { cy: anchor.cy, cx: anchor.cx }, to: { cy, cx } }
+    : { from: { cy, cx }, to: { cy: anchor.cy, cx: anchor.cx } };
+}
+
+/**
+ * ONE SPAN PER LINE THE SELECTION TOUCHES, in CHARACTER columns.
+ *
+ * `tail` SAYS THE LINE'S NEWLINE IS INSIDE THE SELECTION, and it is a separate field rather than a
+ * column past the end for two reasons: `visColOf` is undefined past a line's last character, and
+ * the mark for a selected newline is a convention of the DRAWING — a part-cell stub after the last
+ * glyph — not a column anything can put a caret on. Without it a selection spanning three lines
+ * draws as three runs with nothing joining them, and an empty line inside one draws as nothing at
+ * all.
+ *
+ * CLAMPED TO THE DOCUMENT rather than trusted: the lines can shrink under a selection (an undo
+ * would, if there were one), and a span naming a line that is gone would index `undefined`.
+ */
+function selectionSpans(sel, lines) {
+  if (!sel) return [];
+  const rows = lines.length > 0 ? lines : [""];
+  const top = Math.max(0, Math.min(sel.from.cy, rows.length - 1));
+  const bottom = Math.max(0, Math.min(sel.to.cy, rows.length - 1));
+  const out = [];
+  for (let i = top; i <= bottom; i += 1) {
+    const len = chars(rows[i]).length;
+    const from = i === sel.from.cy ? Math.min(sel.from.cx, len) : 0;
+    const to = i === sel.to.cy ? Math.min(sel.to.cx, len) : len;
+    out.push({ line: i, from, to, tail: i < bottom });
+  }
+  return out;
+}
+
+/**
+ * THE SELECTED TEXT REMOVED, with the caret left where the selection started.
+ *
+ * `splitLine`'s INVERSE OVER A RANGE: the head of the first line and the tail of the last become
+ * one line and everything between them goes. It is the one place a multi-line cut is expressed, so
+ * backspace, delete and typing over a selection are all this call followed by their own work.
+ */
+function cutSelection(st, sel) {
+  if (!sel) return { ...st, changed: false };
+  const lines = st.lines.slice();
+  const head = chars(lines[sel.from.cy]).slice(0, sel.from.cx).join("");
+  const tail = chars(lines[sel.to.cy]).slice(sel.to.cx).join("");
+  lines.splice(sel.from.cy, sel.to.cy - sel.from.cy + 1, head + tail);
+  return { lines, cy: sel.from.cy, cx: sel.from.cx, changed: true };
 }
 
 /** Text at the caret. Multi-character because one key can carry a multi-byte UTF-8 sequence that
@@ -628,6 +728,7 @@ export const EDITOR_METRICS = Object.freeze({
   BAR_W, THUMB_MIN,
   chars, expand, visColOf, cxOfVisCol, visWidthOf, widestVisCol,
   splitDoc, joinDoc, clampCaret, insertText, splitLine, deleteBack, deleteForward,
+  SEL_EDGE_W, selectionOf, selectionSpans, cutSelection,
   viewBox, scrollMax, linesThatFit, yOfLine, lineAtY,
   barAxis, offsetFor, barBoxes, barAt,
   /** A CSS length as a surface coordinate — the one multiplication, as in `src/bin/files.mjs`. */
@@ -723,6 +824,17 @@ export function run(env) {
      * and whose track is being pressed instead. `trackPages` is the third gesture a bar has. */
     barGrabs: 0, barDrags: 0, trackPages: 0,
     inserts: 0, deletes: 0, splits: 0, noops: 0,
+    /* ---- THE SELECTION, AS FOUR SEPARATE CLAIMS -----------------------------------------------
+     *
+     * `selSpans` is how many runs the LAST PAINT drew and `selFilled` which of the two marks it
+     * drew them as, so a reader of this account can tell a selection that exists from one that is
+     * on screen, and a focused window's mark from an unfocused one's. A program reporting only
+     * "there is a selection" would look identical to one whose highlight is never painted.
+     *
+     * `selDrags` counts the MOVE samples a text drag consumed and `selCuts` the edits that removed
+     * a marked run — two gestures, two counters, because a selection that cannot be made and one
+     * that cannot be typed over are different defects. */
+    selSpans: 0, selFilled: false, selDrags: 0, selCuts: 0, focusChanges: 0,
     wheels: 0, coalescedWheels: 0, pageWheels: 0, clampedScrolls: 0,
     /* ---- THE ADVANCE TABLE, AND WHETHER THE CARET RESTS ON A MEASUREMENT ----------------------
      *
@@ -875,6 +987,24 @@ export function run(env) {
    *  report and the one line of code that answers it. */
   let cy = 0;
   let cx = 0;
+  /**
+   * WHERE A SELECTION STARTED, or null for none. The caret is its other end, so a drag that
+   * crosses back over the anchor inverts the range without moving anything (`selectionOf`).
+   *
+   * CLEARED BY ANY CARET MOVE THAT IS NOT AN EXTENSION, which is the whole of the model: a plain
+   * arrow, a plain press and a committed edit all drop it, and Shift plus a move or a press is the
+   * one thing that keeps it. State that outlives the gesture would be a selection a reader cannot
+   * see the end of.
+   */
+  let anchor = null;
+  /**
+   * WHETHER THE KEYBOARD IS IN THIS WINDOW, which decides whether a selection is drawn filled or
+   * outlined. TRUE FROM BIRTH: `WinHost.#surface` focuses a first surface, so the window this
+   * program opens is focused before the first paint and a field starting false would draw the
+   * opening frame's selection — if a reader made one before touching anything — as the idle mark.
+   * `WEV_FOCUS` is the one writer, and before this change this program dropped that event.
+   */
+  let focused = true;
   /** The viewport's offset along each axis, CSS px. `scrollY` is the wheel's and the caret's;
    *  `scrollX` is the CARET'S ALONE (see the header and `ensureVisible`). */
   let scrollY = 0;
@@ -1077,6 +1207,10 @@ export function run(env) {
   /** The live thumb drag, or null: `{axis, pos0, offset0}`. `pos0`/`offset0` are what makes the
    *  conversion a DELTA — see `offsetFor` for why a press must move the view by exactly nothing. */
   let barDrag = null;
+  /** WHETHER A PRESS IN THE TEXT IS STILL DOWN. The anchor alone cannot say: a selection made
+   *  with Shift and the arrows has an anchor and no live gesture, and a move sample arriving
+   *  then must not drag it. */
+  let textDrag = false;
 
   /**
    * KEEP THE CARET ON SCREEN, BOTH AXES, AFTER EVERY MOVE AND EVERY EDIT.
@@ -1168,6 +1302,11 @@ export function run(env) {
   const paint = () => {
     const ops = [];
     ops.push({ op: DL_CLEAR, a0: PAPER });
+    /* WHAT THE SELECTION DREW, ZEROED HERE AND NOT IN THE CLIPPED BRANCH. A window too small for a
+     * viewport draws no document at all, and an account left at the previous frame's figures would
+     * report a mark nobody can see as still on screen. */
+    account.selSpans = 0;
+    account.selFilled = false;
 
     /* THE STATUS STRIP FIRST, BEFORE THE CLIP. See `FOOT_H`: a canvas clip only intersects, so
      * anything drawn after the clip and outside it is cut away entirely. */
@@ -1219,6 +1358,46 @@ export function run(env) {
       ops.push(clip);
       const first = Math.max(0, Math.floor(scrollY / LINE_H));
       const last = Math.min(lines.length - 1, first + linesThatFit(b.h));
+      /**
+       * THE SELECTION, UNDER THE TEXT AND INSIDE THE CLIP.
+       *
+       * BEFORE THE RUNS, so a filled block sits BEHIND its glyphs: an op is painted in order
+       * (`Surface.replay`), and a fill drawn after the text would cover the text it marks.
+       *
+       * ONE OP PER VISIBLE LINE AND NOT PER LINE SELECTED. A selection over a 50,000-line file is
+       * 50,000 spans and `DL_MAX_OPS` is 2,043, so the spans are clipped to the lines being drawn
+       * — which is also the only part a reader can see. The text loop's own budget test runs after
+       * these and therefore accounts for them.
+       *
+       * FILLED OR OUTLINED, never both: `DL_FILL_RECT` while the keyboard is here and
+       * `DL_STROKE_RECT` while it is not, which is the one difference between the two states.
+       */
+      const sel = selectionOf(anchor, cy, cx);
+      let spans = 0;
+      for (const span of selectionSpans(sel, lines)) {
+        if (span.line < first || span.line > last) continue;
+        const row = lines[span.line];
+        const x0 = b.x - scrollX + (visColOf(row, span.from) * cell.w) / S;
+        const x1 = b.x - scrollX + (visColOf(row, span.to) * cell.w) / S;
+        /* THE NEWLINE'S OWN MARK IS HALF A CELL, so a selection that runs on to the next line says
+         * so and an empty line inside one is visible at all. Half rather than a whole cell because
+         * there is no character there: a full cell would claim a glyph the line does not have. */
+        const tail = span.tail ? cell.w / (2 * S) : 0;
+        const w = (x1 - x0) + tail;
+        if (w <= 0) continue;
+        const y = yOfLine(span.line, scrollY, b);
+        if (focused) fill(ops, x0, y, w, LINE_H, SEL_INK);
+        else {
+          ops.push({
+            op: DL_STROKE_RECT,
+            a0: px(x0), a1: px(y), a2: px(x0 + w) - px(x0), a3: px(y + LINE_H) - px(y),
+            a4: SEL_INK, a5: SEL_EDGE_W,
+          });
+        }
+        spans += 1;
+      }
+      account.selSpans = spans;
+      account.selFilled = spans > 0 && focused;
       for (let i = first; i <= last; i += 1) {
         /* ONE RUN PER LINE, BUILT APART AND MEASURED, WHICH IS WHAT `DL_MAX_OPS` COSTS. A batch
          * over the cap is refused WHOLE, so the last line that fits is drawn and the rest are
@@ -1621,10 +1800,29 @@ export function run(env) {
     return true;
   };
 
+  /**
+   * THE SELECTED TEXT, CUT, or `null` when there is none to cut.
+   *
+   * THE ONE PLACE AN EDIT MEETS A SELECTION, and the only one that drops the anchor: Delete,
+   * Backspace, Enter and a typed character all begin with this call, so "typing replaces the
+   * selection" is one expression and not four. The caller then does its own work at the caret this
+   * leaves, which is why Backspace over a selection deletes the selection AND NOT a character
+   * before it — the cut has already happened and there is nothing further the key means.
+   *
+   * IT DOES NOT COMMIT. `lines`, `cy` and `cx` are the caller's to assign, as every other edit
+   * helper in this file leaves them, so a refused edit cannot half-apply.
+   */
+  const takeSelection = () => {
+    const sel = selectionOf(anchor, cy, cx);
+    if (!sel) return null;
+    anchor = null;
+    return cutSelection({ lines, cy, cx }, sel);
+  };
+
   /** THE KEYSYM HALF: the arrows, Home, End, the pages and Delete. Returns whether a repaint is
    *  owed, or `null` when this program binds no such keysym — so an unbound key falls through to
    *  nothing rather than to a repaint. */
-  const onKeysym = (sym) => {
+  const moveKeysym = (sym) => {
     const b = box();
     const page = linesThatFit(b.h);
     const len = () => chars(lines[cy]).length;
@@ -1653,7 +1851,7 @@ export function run(env) {
       case WKEY_PAGE_UP: return moveCaret(cy - page, cx);
       case WKEY_PAGE_DOWN: return moveCaret(cy + page, cx);
       case WKEY_DELETE: {
-        const next = deleteForward({ lines, cy, cx });
+        const next = takeSelection() || deleteForward({ lines, cy, cx });
         if (!next.changed) { account.noops += 1; return false; }
         lines = next.lines; cy = next.cy; cx = next.cx;
         account.deletes += 1;
@@ -1664,6 +1862,33 @@ export function run(env) {
       }
       default: return null;
     }
+  };
+
+  /**
+   * THE KEYSYM HALF'S OUTER RULE: whether this key extends a selection, drops one, or leaves it
+   * alone. Decided once, around the switch, because every key it covers either moves the caret or
+   * edits and the rule is the same for all of the movers.
+   *
+   * A REPAINT IS OWED FOR A SELECTION THAT WENT AWAY EVEN THOUGH NOTHING MOVED. Right at the end of
+   * the document moves no caret and `moveKeysym` rightly answers false — but it has just dropped a
+   * mark a reader can see, and reporting no repaint would leave that mark on screen with no state
+   * behind it.
+   *
+   * ONLY THE MOVERS TOUCH THE ANCHOR. An unbound keysym (a function key) must not clear a
+   * selection, and `WKEY_DELETE` is excluded because deleting a selection is the selection's own
+   * end: its case cuts first, and clearing the anchor here would leave nothing to cut.
+   *
+   * `mods` RIDES THE RECORD AND IS NOT A KEY. The ABI carries no modifier releases (393), so Shift
+   * read off the event it modified is the only exact answer available.
+   */
+  const onKeysym = (sym, mods) => {
+    const had = anchor;
+    if (SELECT_MOVERS.has(sym)) {
+      if (mods & WMOD_SHIFT) { if (!anchor) anchor = { cy, cx }; } else anchor = null;
+    }
+    const moved = moveKeysym(sym);
+    if (moved === null) return null;
+    return moved || had !== anchor;
   };
 
   /** THE BYTE HALF: Enter, Tab, Backspace, the Ctrl chords, and a printable. Returns whether a
@@ -1686,13 +1911,21 @@ export function run(env) {
       return true;
     }
     if (b === KEY_ESCAPE) {
-      /* ESCAPE CLEARS THE REPORT AND NOTHING ELSE. It is the one key a reader presses to make a
-       * message go away, and there is no selection, no find bar and no mode here for it to leave. */
-      if (report === "") { account.noops += 1; return false; }
+      /* ESCAPE CLEARS THE REPORT AND THE SELECTION. It is the one key a reader presses to make a
+       * message go away and the one they press to mean "never mind"; there is still no find bar and
+       * no mode here for it to leave. BOTH, and not the first only: a reader with a message up and a
+       * run marked presses it once and expects both gone. */
+      const had = anchor !== null;
+      anchor = null;
+      if (report === "" && !had) { account.noops += 1; return false; }
       report = "";
       return true;
     }
     if (b === KEY_ENTER) {
+      /* A SELECTION IS CUT FIRST AND THEN THE LINE IS SPLIT AT WHAT IS LEFT, which is what Enter
+       * over a selection means everywhere: the text goes and a break takes its place. */
+      const cut = takeSelection();
+      if (cut) { lines = cut.lines; cy = cut.cy; cx = cut.cx; account.selCuts += 1; }
       const next = splitLine({ lines, cy, cx });
       lines = next.lines; cy = next.cy; cx = next.cx;
       account.splits += 1;
@@ -1703,6 +1936,18 @@ export function run(env) {
       return true;
     }
     if (b === KEY_BACKSPACE) {
+      /* OVER A SELECTION, BACKSPACE IS THE CUT AND NOTHING MORE. Deleting the selection and then a
+       * character before it would take one more than the reader marked. */
+      const cut = takeSelection();
+      if (cut) {
+        lines = cut.lines; cy = cut.cy; cx = cut.cx;
+        account.selCuts += 1;
+        account.deletes += 1;
+        soil();
+        reflow();
+        ensureVisible();
+        return true;
+      }
       const next = deleteBack({ lines, cy, cx });
       if (!next.changed) { account.noops += 1; return false; }
       lines = next.lines; cy = next.cy; cx = next.cx;
@@ -1717,6 +1962,12 @@ export function run(env) {
      * keeping the byte is what stops this program rewriting a reader's indentation. */
     const typed = b === KEY_TAB ? "\t" : (b >= PRINTABLE_LO ? env.std.text(bytes) : "");
     if (typed === "") { account.noops += 1; return false; }
+    /* THE SELECTION GOES BEFORE THE CHARACTER ARRIVES, and AFTER the test above: a key that types
+     * nothing must not destroy a reader's selection, which is why this is not at the top of the
+     * function. `--append-only` cuts too — the flag moves where the character lands, not whether a
+     * marked run survives being typed over. */
+    const cut = takeSelection();
+    if (cut) { lines = cut.lines; cy = cut.cy; cx = cut.cx; account.selCuts += 1; }
     /* `--append-only`: the insert goes to the end of the LAST line instead of to the caret, and the
      * caret is left where it is — so the cursor is reported in one place and the character goes to
      * another. */
@@ -1773,7 +2024,20 @@ export function run(env) {
        * a canvas per animation frame. `std.lastClientEvent` collapses the batch. */
       const client = isDoc ? env.std.lastClientEvent(evs) : null;
       for (const ev of evs) {
-        if (ev.type === WEV_FOCUS) continue;
+        /* WHERE THE KEYBOARD WENT, which this program dropped until a selection existed to care.
+         * A selection is drawn FILLED while the keyboard is here and OUTLINED while it is
+         * elsewhere, so the picture owes a repaint on a focus change and on nothing else about it.
+         * The DIALOG's focus is not this document's: only `isDoc` writes the flag. */
+        if (ev.type === WEV_FOCUS) {
+          if (!isDoc) continue;
+          const next = (ev.a | 0) !== 0;
+          if (next !== focused) {
+            focused = next;
+            account.focusChanges += 1;
+            if (selectionOf(anchor, cy, cx)) repaint = true;
+          }
+          continue;
+        }
         // CELLS for a text window, and nothing here reflows on one: the document's own layout is
         // driven by `WEV_CLIENT`, which carries the box in device px and the ratio with it.
         if (ev.type === WEV_RESIZE) continue;
@@ -1880,6 +2144,37 @@ export function run(env) {
             barDrag = null;
             continue;
           }
+          /* ---- A DRAG THROUGH THE TEXT, which is the second gesture that spans three records ---
+           *
+           * TESTED AFTER THE BAR'S DRAG AND BEFORE THE PRESS, for the bar drag's own reason: a live
+           * drag owns every sample until the release. The ANCHOR is left where the press put it and
+           * only the caret follows the hand, which is what makes the range invert correctly when a
+           * reader drags back above where they started (`selectionOf`).
+           *
+           * THE HOST HOLDS A POINTER CAPTURE, so a drag that leaves the canvas keeps arriving and a
+           * reader can mark text by pulling past the window's edge. A `WPTR_LEAVE` is dropped above
+           * and therefore cannot end this.
+           */
+          if (textDrag && (ev.mods & WPTR_MOVE)) {
+            const got = caretAt(at.x, at.y);
+            account.selDrags += 1;
+            if (got.cy !== cy || got.cx !== cx) {
+              cy = got.cy;
+              cx = got.cx;
+              ensureVisible();
+              repaint = true;
+            }
+            continue;
+          }
+          if (textDrag && (ev.mods & WPTR_UP)) {
+            /* THE RELEASE ENDS THE DRAG, AND A PRESS THAT MOVED NOTHING LEAVES NO SELECTION. The
+             * anchor is dropped when it still sits on the caret, so a plain click does not leave an
+             * empty anchor behind for the next Shift+arrow to extend from somewhere a reader has
+             * forgotten they pressed. */
+            textDrag = false;
+            if (anchor && anchor.cy === cy && anchor.cx === cx) anchor = null;
+            continue;
+          }
           if (!(ev.mods & WPTR_DOWN)) continue;
 
           /* ---- A PRESS: a bar first, then the text -------------------------------------------
@@ -1918,6 +2213,16 @@ export function run(env) {
            * no context menu here, so a right press has nothing else to mean. */
           const got = caretAt(at.x, at.y);
           account.caretPlacements += 1;
+          /* WHERE THE SELECTION STARTS, decided on the press. A plain press anchors HERE and begins
+           * a drag; a Shift press keeps the anchor that is already there — or takes the caret's
+           * current place, which is where a reader marking with Shift thinks they are starting
+           * from — and extends to the press instead. */
+          if (ev.mods & WMOD_SHIFT) {
+            if (!anchor) anchor = { cy, cx };
+          } else {
+            anchor = { cy: got.cy, cx: got.cx };
+          }
+          textDrag = true;
           if (got.cy !== cy || got.cx !== cx) {
             cy = got.cy;
             cx = got.cx;
@@ -2069,7 +2374,7 @@ export function run(env) {
         }
         if (!isDoc) continue;
         if (bytes.length === 0) {
-          const moved = onKeysym(sym);
+          const moved = onKeysym(sym, ev.mods | 0);
           if (moved) repaint = true;
           continue;
         }

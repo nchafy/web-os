@@ -16,7 +16,7 @@
 import {
   MAX_INLINE, O_RDONLY, POLLIN, POLLHUP, POLLERR, POLLNVAL,
   SIGHUP, EINTR, EHOSTGONE, SPAWN_DUP2, SPAWN_CLOSE,
-  WEV_KEY, WEV_RESIZE, WEV_CLOSE, WEV_DESTROYED, WEV_ITEM, keyBytesOf,
+  WEV_KEY, WEV_RESIZE, WEV_CLOSE, WEV_DESTROYED, WEV_ITEM, keyBytesOf, keysymOf,
   WITEM_JUMP, WICON_TERMINAL,
 } from "/src/abi.mjs";
 
@@ -99,6 +99,9 @@ export function run(env) {
   const account = {
     program: "term",
     win: 0, keyBytes: 0, cellBytes: 0, events: 0, resizes: 0, closes: 0,
+    /* A keysym this terminal had a sequence for, and one it did not. Apart, because
+     * "the arrows arrive" and "the keyboard works" are different claims. */
+    keysyms: 0, keysymsDropped: 0,
     polls: 0, wakes: 0, interrupted: 0,
     shellPid: 0, shellStatus: null, why: "",
     items: 0, spawned: [],
@@ -234,7 +237,22 @@ export function run(env) {
         for (const ev of evs) {
           account.events += 1;
           if (ev.type === WEV_KEY) {
-            const bytes = keyBytesOf(ev);
+            /* A KEY IS EITHER BYTES OR A KEYSYM (constraint 299), and a pty carries only the
+             * first — so a keysym this terminal knows a sequence for becomes those bytes here and
+             * every other one is counted and dropped. `env.std.csiForKeysym` is the one
+             * definition, because the shell at the other end has to read the same two sequences
+             * and the two processes share no module but `std`.
+             *
+             * WITHOUT THIS, UP SCROLLED THE SCREEN. `bytesForKey` answers null for an arrow, so no
+             * record reached this process and the browser's own default action on the `pre` — a
+             * scroll — was all the key did. */
+            let bytes = keyBytesOf(ev);
+            if (bytes.length === 0) {
+              const seq = env.std.csiForKeysym(keysymOf(ev));
+              if (!seq) { account.keysymsDropped += 1; continue; }
+              account.keysyms += 1;
+              bytes = seq;
+            }
             if (bytes.length === 0) continue;
             account.keyBytes += bytes.length;
             // write(master) is input: it runs the line discipline, where echo and Ctrl-C happen.

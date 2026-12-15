@@ -575,7 +575,11 @@ export class WinHost {
     });
     const term = new Terminal({
       into: win.bodyEl,
-      onKeys: (bytes, event) => this.#keys(id, bytes, event),
+      onKeys: (bytes, event, sym = 0) => this.#keys(id, bytes, event, sym),
+      /* THE ARROWS, HOME, END AND THE PAGES, which `bytesForKey` answers null for. The widget asks
+       * rather than imports: this module imports the widget, so the table going the other way
+       * would close the cycle, and `keysymForKey` stays the one definition (constraint 299). */
+      symFor: (event) => keysymForKey(event),
       /* WHERE A press on the screen puts the keyboard. The widget focuses its own `pre` by
        * default and must keep doing so for a mouse; on a touchscreen the `pre` is not an editing
        * host and the helper takes it instead. `#focusKeyboard` is the one place that is decided,
@@ -1106,6 +1110,14 @@ export class WinHost {
 
   #focus(id, inward) {
     if (!this.frames.has(id)) return;
+    /* THE TEXT WIDGET IS TOLD EVEN WHEN THE PROCESS IS NOT. A selection is drawn filled while the
+     * keyboard is here and outlined while it is elsewhere, and this is the one place that is
+     * known: on a coarse-pointer device the focus lives in the 1x1 helper and the `pre` never has
+     * it (constraint 370), so the widget cannot read its own. Before the suppression below,
+     * because a silent focus still moved the keyboard — what it suppresses is the EVENT to the
+     * process, not the fact. */
+    const held = this.get(id);
+    if (held && held.term) held.term.setFocused(!!inward);
     /* A FOCUS THIS HOST CAUSED ITSELF IS NOT AN EVENT. `#surface` restores the keyboard to a
      * canvas it has just replaced, and a program must not be told its focus changed when it did
      * not — the one that would be told is mid-resize, and the record lands between two
@@ -1151,6 +1163,26 @@ export class WinHost {
     const resurface = !!entry.surface;
     const hadFocus = resurface
       && entry.surface.el.ownerDocument.activeElement === entry.surface.el;
+    /**
+     * WHETHER THE RESTORE AT THE END OF THIS METHOD IS ANNOUNCED, AND IT IS A FIRST SURFACE THAT
+     * MUST BE.
+     *
+     * A FIRST surface removes the focused `pre` below, which moves focus to the body and fires its
+     * `blur` listener — so the program is told `WEV_FOCUS a: 0`. Restoring the keyboard silently
+     * after that leaves it believing it is unfocused FOR THE REST OF ITS LIFE, because no second
+     * event is ever due: the canvas already holds the focus, so no later press produces one.
+     * Measured on `src/bin/editor.mjs`, whose selection drew as the idle outline on a window that
+     * had the keyboard (`bench/text-select/editor.py`); it had no symptom before, because no
+     * program read the event. The blur is real and the focus that follows it is real, so both are
+     * announced and the program's last reading is the true one.
+     *
+     * A RE-SURFACE IS THE OPPOSITE CASE AND KEEPS ITS SILENCE, for the reason the restore's own
+     * paragraph gives: a program re-asks on every resize, and two records per animation frame lap
+     * a 256-record ring. There is no `pre` to blur by then either, so a re-surface has nothing to
+     * balance — which is why one flag cannot serve both and this is a question rather than a
+     * constant.
+     */
+    entry.silentFocus = resurface;
     if (entry.surface) {
       // A RESIZE, which the kernel has already accounted. The old canvas goes rather than being
       // resized in place: a canvas's `width` assignment clears it anyway, so keeping it would
@@ -1184,11 +1216,12 @@ export class WinHost {
        * the tail and appends instead of coalescing. Two records per frame against a 256-record
        * ring, with `push` dropping the NEWEST when it laps — which is the final client box. The
        * keyboard must still come back to a window whose canvas was replaced under it, so the focus
-       * happens and the event does not. */
-      entry.silentFocus = true;
+       * happens and the event does not — ON A RE-SURFACE. `silentFocus` is set at the top of this
+       * method to exactly that condition, and a FIRST surface announces this focus because it has
+       * just announced the blur that preceded it. */
       this.#focusKeyboard(entry, entry.surface.el);
-      entry.silentFocus = false;
     }
+    entry.silentFocus = false;
   }
 
   #draw(m) {
