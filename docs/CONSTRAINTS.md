@@ -5447,3 +5447,49 @@ and
     puff and blood mobjs; `P_DamageMobj`'s target switching, so a monster hit by another monster's
     bullet does not turn on it; and `PIT_AddThingIntercepts`' box-diagonal test, which is wider than
     a radius on the diagonals and narrower on the axes — a separate change with its own measurement.
+
+413. **A sector's `special` was read nowhere, so E1M1's nukage was decoration and its four secrets
+    were never counted.** `P_PlayerInSpecialSector` (`p_spec.c:1009-1071`) is called from
+    `P_PlayerThink` for any sector carrying a special (`p_user.c:274-275`), and it is what makes a
+    floor hurt, what counts a secret, and what ends E1M8. Over episode one that is 55 hellslime
+    sectors, 33 nukage, 9 super-hellslime and 41 secrets.
+
+    Three details are the mechanism and each has a plausible wrong reading that is drawn
+    identically.
+
+    **The cadence is `if (!(leveltime & 0x1f))` — one tic in 32, not every tic.** Reading it as
+    per-tic is 32× the damage, which kills a full-health player in a nukage pool in under three
+    seconds; reading it as a timer the player carries would give each pool its own phase, where the
+    phase is the LEVEL's. Measured: 64 tics on E1M1's sector 23 is exactly two bites of 5, taking
+    100 health to 90.
+
+    **The test is standing ON the floor** — `if (player->mo->z != sector->floorheight) return;` — so
+    a player on a lift above the slime takes nothing. The check runs AFTER the loop's floor re-read,
+    matching `P_PlayerThink`'s own order; asking it before answers about the sector the player has
+    left.
+
+    **A secret clears its own special**, which is what stops it counting twice. The sector is
+    edited, so a second visit finds an ordinary floor. Without it the tally rises every tic a reader
+    stands in the room — a number that moves and means nothing, which is harder to see than a number
+    that is absent.
+
+    **`P_SpawnSpecials`' clearing pass had to come with it, and that is not an extra.** Every light
+    spawner ends with `sector->special = 0` and the comment "nothing special about it during
+    gameplay" — `P_SpawnLightFlash` (`p_lights.c:129`), `P_SpawnStrobeFlash` (`:203`),
+    `P_SpawnGlowingLight` (`:355`), `P_SpawnFireFlicker` (`:74`) — with case 4 putting its own back,
+    because a strobe-hurt floor is both a light and a damage sector. That clearing is why
+    `P_PlayerInSpecialSector`'s `default: I_Error` is unreachable in the original: by the time a
+    player walks anywhere, only 4, 5, 7, 9, 11 and 16 are left on a sector. The lights are not built
+    here, but the STATE the game runs in is still the state after the spawn, so without the pass a
+    reader meets an unmapped special in every flickering-light room. Measured across the episode:
+    0 unknown specials after the pass, and `--control lights-keep-their-special` is the world
+    without it. The light specials are LISTED and not inferred from "what this port does not
+    implement" — the two are different lists, and the second one grows when a light is built.
+
+    The original's `default:` is `I_Error`. Here an unknown special is counted on
+    `stats.unknownSectorSpecials` and ignored: this engine reads a third party's bytes, so an
+    unmapped sector special must not take the session down.
+
+    **Still owed:** `pw_ironfeet`. The radiation suit is collected and inert (`PICKUPS`), so the
+    suit branch is transcribed and always false. Wiring it up is one assignment rather than a
+    rediscovery of this function, which is why the branch is present rather than dropped.

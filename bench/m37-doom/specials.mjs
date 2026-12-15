@@ -240,6 +240,76 @@ function readingsOf(mod) {
   }
 
   /**
+   * `P_PlayerInSpecialSector` (`p_spec.c:1009-1071`): the floor hurts, and it counts secrets.
+   *
+   * The port read a sector's `special` nowhere, so E1M1's nukage was decoration and its four
+   * secrets were never counted (413).
+   *
+   * The cadence is the sharp part. `if (!(leveltime & 0x1f))` lands damage on one tic in 32, so
+   * over 64 tics a nukage floor takes exactly two bites of 5. Reading it as per-tic is 32x the
+   * damage -- instant death in any pool -- and reading it as a per-player timer would give each
+   * pool its own phase where the phase is the LEVEL's. Both are plausible and both are drawn
+   * identically, which is why the clause asserts the FIGURE and not that health went down.
+   */
+  {
+    const lv = mod.readLevel(wad, "E1M1");
+    // Before `makeWorld`, so the clearing pass has something to clear. Read off the raw sector
+    // table and not through the subject.
+    out.lightSpecialsBefore = lv.sectors.filter(
+      (s) => [1, 2, 3, 8, 12, 13, 17].includes(s.special)).length;
+    const w = mod.makeWorld(lv);
+    const p = mod.spawnPlayer(lv);
+    w.player = p;
+    out.secretsOnE1M1 = w.totalSecrets;
+    /* After the spawn pass the only specials a player can stand on are the six
+     * `P_PlayerInSpecialSector` has a case for. Counted across the episode: this is what makes the
+     * original's `default: I_Error` unreachable, and a port without the pass meets an unmapped
+     * special in every flickering-light room. */
+    const KNOWN = [4, 5, 7, 9, 11, 16];
+    let unknown = 0, damaging = 0;
+    for (const name of ["E1M1", "E1M2", "E1M3", "E1M4", "E1M5", "E1M6", "E1M7", "E1M8", "E1M9"]) {
+      const l2 = mod.readLevel(wad, name);
+      mod.makeWorld(l2);
+      for (const s of l2.sectors) {
+        if (!s.special) continue;
+        if (!KNOWN.includes(s.special)) unknown += 1;
+        if ([4, 5, 7, 11, 16].includes(s.special)) damaging += 1;
+      }
+    }
+    out.unknownSpecialsAfterSpawn = unknown;
+    out.damagingSectorsInEpisode = damaging;
+
+    // Nukage, standing on its floor for 64 tics.
+    const si = lv.sectors.findIndex((s) => s.special === 7);
+    out.nukageFound = si >= 0 ? 1 : 0;
+    p.sector = si; p.z = lv.sectors[si].floor;
+    let bites = 0;
+    for (let t = 0; t < 64; t += 1) {
+      w.tics += 1;
+      if (mod.playerInSpecialSector(w, p).hurt) bites += 1;
+    }
+    out.nukageBitesIn64Tics = bites;
+    out.nukageDamage = w.stats.floorDamage;
+    out.nukageHealth = p.health;
+
+    // ...and a player standing ABOVE that floor takes nothing, which is the `z != floorheight`
+    // test: a reader on a lift over the slime is not in it.
+    const before = w.stats.floorDamage;
+    p.z = lv.sectors[si].floor + 32;
+    for (let t = 0; t < 64; t += 1) { w.tics += 1; mod.playerInSpecialSector(w, p); }
+    out.nukageOffTheFloor = w.stats.floorDamage - before;
+
+    // A secret counts once, and the sector is edited so a second visit finds an ordinary floor.
+    const sj = lv.sectors.findIndex((s) => s.special === 9);
+    p.sector = sj; p.z = lv.sectors[sj].floor;
+    const first = mod.playerInSpecialSector(w, p);
+    const again = mod.playerInSpecialSector(w, p);
+    out.secretCounted = first.secret === true ? 1 : 0;
+    out.secretCountedTwice = again.secret === true ? 1 : 0;
+    out.secretsFound = w.secrets;
+  }
+
+  /**
    * The integration proof, stated directly: a door that opens must make a sector a player COULD
    * not stand in into one they can.
    *
@@ -386,6 +456,22 @@ ok("...and a secret door is refused to a monster across the episode, and open to
   && BASE.secretOpenToPlayer === BASE.secretManualDoors,
   { doors: BASE.secretManualDoors, refused: BASE.secretRefusedToMonster,
     openToPlayer: BASE.secretOpenToPlayer });
+ok("a nukage floor bites once every 32 tics for 5, and not once a tic",
+  BASE.nukageFound === 1 && BASE.nukageBitesIn64Tics === 2
+  && BASE.nukageDamage === 10 && BASE.nukageHealth === 90,
+  { bites: BASE.nukageBitesIn64Tics, damage: BASE.nukageDamage, health: BASE.nukageHealth });
+ok("...and a player standing above that floor is not in it",
+  BASE.nukageOffTheFloor === 0, { tookWhileAbove: BASE.nukageOffTheFloor });
+ok("a secret sector counts once and then stops being special",
+  BASE.secretCounted === 1 && BASE.secretCountedTwice === 0 && BASE.secretsFound === 1
+  && BASE.secretsOnE1M1 === 4,
+  { counted: BASE.secretCounted, twice: BASE.secretCountedTwice, found: BASE.secretsFound,
+    onTheMap: BASE.secretsOnE1M1 });
+ok("every sector special a player can stand on has a case, across the episode",
+  BASE.lightSpecialsBefore > 0 && BASE.unknownSpecialsAfterSpawn === 0
+  && BASE.damagingSectorsInEpisode > 50,
+  { lightsCleared: BASE.lightSpecialsBefore, unknown: BASE.unknownSpecialsAfterSpawn,
+    damaging: BASE.damagingSectorsInEpisode });
 ok("a shut door is a sector no player can stand in, and opening it makes one they can",
   BASE.doorSectorStandableShut === 0 && BASE.doorSectorStandableOpen === 1
   && BASE.doorSectorHeadroomOpen > BASE.doorSectorHeadroomShut + 56,
@@ -485,6 +571,59 @@ const BREAKS = {
     mustMove: ["secretRefusedToMonster", "monsterDoorsOpened", "monsterDoorsCounted"],
     mustHold: ["secretOpenToPlayer", "secretManualDoors", "monsterMayOpenDR",
       "monsterRefusedTurbo", "monsterDoorsTried", "doorsOpenedByUse", "lockedRefused"],
+  },
+
+  /* The damage cadence read as per-tic. This is the plausible wrong reading and it is drawn
+   * identically: a reader wading into slime dies, and nothing on screen says the mask was
+   * dropped. */
+  "slime-every-tic": {
+    why: "`if (!(leveltime & 0x1f))` dropped, so a damaging floor bites every tic instead of one "
+      + "in 32 -- 32x the damage, which kills a full-health player in a nukage pool in under three "
+      + "seconds (413)",
+    find: "  const due = (world.tics & SECTOR_DAMAGE_MASK) === 0;",
+    with: "  const due = true;",
+    mustMove: ["nukageBitesIn64Tics", "nukageDamage", "nukageHealth"],
+    mustHold: ["nukageOffTheFloor", "secretCounted", "secretsFound", "doorPeak",
+      "unknownSpecialsAfterSpawn", "monsterDoorsOpened"],
+  },
+
+  /* The floor test dropped: being OVER the sector counts as standing in it. A player on a lift
+   * above the slime, or mid-step onto a ledge out of it, takes damage they can see no cause for. */
+  "slime-reaches-upward": {
+    why: "`if (player->mo->z != sector->floorheight) return;` dropped, so a player anywhere above "
+      + "a damaging floor is in it",
+    find: "  if (player.z !== sec.floor) return { why: \"not on the floor\" };",
+    with: "  if (false) return { why: \"not on the floor\" };",
+    mustMove: ["nukageOffTheFloor"],
+    mustHold: ["nukageBitesIn64Tics", "nukageDamage", "nukageHealth", "secretCounted",
+      "secretsFound", "unknownSpecialsAfterSpawn"],
+  },
+
+  /* A secret that does not clear its own special. The count rises every tic a reader stands in
+   * the room, so the tally is meaningless rather than absent -- which is the harder defect to see,
+   * because the number moves. */
+  "secret-never-spent": {
+    why: "`sector->special = 0` dropped from the secret case, so a secret counts once per tic the "
+      + "player stands in it",
+    find: "      sec.special = 0;",
+    with: "      void sec;",
+    mustMove: ["secretCountedTwice"],
+    mustHold: ["secretCounted", "secretsOnE1M1", "nukageDamage", "nukageOffTheFloor",
+      "unknownSpecialsAfterSpawn"],
+  },
+
+  /* `P_SpawnSpecials`' clearing pass removed. The lights are not built here either way, so the
+   * picture is identical in both worlds and only the unmapped-special count can see it. */
+  "lights-keep-their-special": {
+    why: "the light spawners' `sector->special = 0` not applied (`p_lights.c:74,129,203,355`), so "
+      + "a player standing in a flickering-light room meets an unmapped sector special -- which is "
+      + "where the original's `default: I_Error` would fire, and it cannot, because by gameplay "
+      + "only 4, 5, 7, 9, 11 and 16 are left",
+    find: "    if (LIGHT_SECTOR_SPECIALS.includes(sec.special)) sec.special = 0;",
+    with: "    void sec;",
+    mustMove: ["unknownSpecialsAfterSpawn"],
+    mustHold: ["lightSpecialsBefore", "damagingSectorsInEpisode", "secretsOnE1M1",
+      "nukageDamage", "secretCounted", "doorPeak"],
   },
 };
 

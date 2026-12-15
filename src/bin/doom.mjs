@@ -2395,6 +2395,39 @@ export function nextHighestFloor(level, secLines, secIndex) {
  * second, which is what stops a door opened twice from moving at double speed.
  */
 
+/**
+ * `P_SpawnSpecials`' sector loop (`p_spec.c:1224-1300`), and the half of it that matters with no
+ * lights built: **every light spawner clears the sector's own special.**
+ *
+ *     case 2: P_SpawnStrobeFlash(sector, FASTDARK, 0); break;
+ *     case 4: P_SpawnStrobeFlash(sector, FASTDARK, 0); sector->special = 4; break;
+ *
+ * `P_SpawnLightFlash` (`p_lights.c:129`), `P_SpawnStrobeFlash` (`:203`), `P_SpawnGlowingLight`
+ * (`:355`) and `P_SpawnFireFlicker` (`:74`) each end with `sector->special = 0`, with the comment
+ * "nothing special about it during gameplay". Case 4 puts its own back, because a strobe-hurt floor
+ * is both a light and a damage sector.
+ *
+ * That clearing is why `P_PlayerInSpecialSector`'s `default: I_Error` is unreachable in the
+ * original: by the time a player walks anywhere, the only specials left on a sector are 4, 5, 7, 9,
+ * 11 and 16. Without this pass a reader standing in E1M1's three flickering-light sectors meets an
+ * unmapped special, which is a correct reading of the wrong state — the lights are not built here,
+ * but the STATE the game runs in is still the state after the spawn (413).
+ *
+ * The light specials are listed rather than inferred from "what this port does not implement",
+ * because the two are different lists and the second one grows when a light is built.
+ */
+export const LIGHT_SECTOR_SPECIALS = Object.freeze([1, 2, 3, 8, 12, 13, 17]);
+
+export function spawnSectorSpecials(level) {
+  let secrets = 0;
+  for (const sec of level.sectors) {
+    if (!sec.special) continue;
+    if (sec.special === 9) { secrets += 1; continue; }
+    if (LIGHT_SECTOR_SPECIALS.includes(sec.special)) sec.special = 0;
+  }
+  return { totalSecrets: secrets };
+}
+
 /** The world's mutable half: what a level is DOING, kept beside the level and never inside it. */
 export function makeWorld(level, skill = SKILL_DEFAULT) {
   return {
@@ -2419,6 +2452,13 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
      * `EV_VerticalDoor` reads them; a world-level set was a second copy and nothing wrote it
      * (406). */
     exitRequested: null,
+    /* `player->secretcount`. On the world and not the player because `P_PlayerInSpecialSector`
+     * clears the sector's own special, so the count and the thing counted are one level's state
+     * (413). */
+    secrets: 0,
+    /* `totalsecret`, counted by the same pass that clears the light specials, so the denominator
+     * and the thing counted come from one walk of the sector table. */
+    totalSecrets: spawnSectorSpecials(level).totalSecrets,
     log: [],
     /* The level's monsters, spawned once. `spawnMobjs` hangs each mobj off its own thing, so this
      * is a walk order and not a second identity -- the renderer still reads `level.things`. */
@@ -2460,6 +2500,8 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
        * rather than inferred from the door's own thinker, because a door a PLAYER opened is the
        * same thinker and the two are not the same event (411). */
       doorsOpenedByMonsters: 0,
+      floorDamage: 0,
+      unknownSectorSpecials: 0,
     },
   };
 }
@@ -3620,6 +3662,69 @@ export function damagePlayer(world, player, damage) {
   const dead = player.health <= 0;
   if (dead) player.health = 0;
   return { took, saved, dead };
+}
+
+/**
+ * `P_PlayerInSpecialSector` (`p_spec.c:1009-1071`): the floor itself hurts, and it counts secrets.
+ *
+ * A sector's `special` is a property of the FLOOR a player is standing on, and this port read it
+ * nowhere -- so E1M1's nukage was decoration, its secret was never counted, and E1M8's finale floor
+ * could not end the level. A reader wades through green slime and takes nothing (413).
+ *
+ * Three details that are the mechanism:
+ *
+ * 1. **`if (player->mo->z != sector->floorheight) return;`** -- the test is standing ON the floor,
+ *    not being over the sector. A player on a lift above the slime takes nothing.
+ * 2. **`if (!(leveltime & 0x1f))`** -- damage lands on one tic in 32 and not every tic. Reading it
+ *    as per-tic is 32x the damage, which is instant death in any pool; reading it as a timer the
+ *    player carries would give each pool its own phase. The phase is the LEVEL's.
+ * 3. **A secret clears its own special** (`sector->special = 0`), which is what stops one counting
+ *    twice. The sector is edited, so a second visit finds an ordinary floor.
+ *
+ * The original's `default:` is `I_Error`. Here an unknown special is reported and ignored: this
+ * engine reads a third party's bytes, so an unmapped sector special must not take the session down.
+ *
+ * `pw_ironfeet` is the radiation suit, which `collect` grants nothing for -- a powerup is collected
+ * and inert (`PICKUPS`). The branch is transcribed rather than dropped so that wiring the suit up
+ * is one assignment and not a rediscovery of this function.
+ */
+export const SECTOR_DAMAGE_MASK = 0x1f;
+
+export function playerInSpecialSector(world, player) {
+  const sec = world.level.sectors[player.sector];
+  if (!sec || !sec.special) return { why: "no special" };
+  if (player.z !== sec.floor) return { why: "not on the floor" };
+  const suited = Boolean(player.powers && player.powers.ironfeet);
+  const due = (world.tics & SECTOR_DAMAGE_MASK) === 0;
+  const hurt = (amount) => {
+    if (!due) return { why: "not this tic", special: sec.special };
+    const r = damagePlayer(world, player, amount);
+    world.stats.floorDamage += r.took;
+    return { hurt: r.took, dead: r.dead, special: sec.special };
+  };
+  switch (sec.special) {
+    case 5: return suited ? { why: "suited", special: 5 } : hurt(10);   // HELLSLIME
+    case 7: return suited ? { why: "suited", special: 7 } : hurt(5);    // NUKAGE
+    case 16:                                                            // SUPER HELLSLIME
+    case 4:                                                             // STROBE HURT
+      // `!suited || P_Random() < 5`: the suit leaks here, 5 times in 256.
+      if (suited && pRandom(world.rnd) >= 5) return { why: "suited", special: sec.special };
+      return hurt(20);
+    case 9:
+      // The special is cleared on the sector, so a secret counts once however often it is re-entered.
+      sec.special = 0;
+      world.secrets += 1;
+      return { secret: true, secrets: world.secrets };
+    case 11: {
+      // E1M8's finale: god mode off, 20 a tic-and-a-bit, and the level ends at 10 health or less.
+      const r = hurt(20);
+      if (player.health <= 10) world.exitRequested = "normal";
+      return { ...r, finale: true };
+    }
+    default:
+      world.stats.unknownSectorSpecials += 1;
+      return { why: "unknown", special: sec.special };
+  }
 }
 
 /* ---- §17 a gunshot carries -------------------------------------------------------------------
@@ -5769,6 +5874,9 @@ export async function run(env) {
      * floor, so a stimpack at full health is a refusal that is CORRECT, and the two are counted
      * apart because an engine that always collects looks identical on `pickups` alone. */
     pickups: 0, pickupsRefused: 0, powerups: 0,
+    // Damage the FLOOR did, counted apart from a monster's: a reader losing health in an empty
+    // room needs the two to be separable (413).
+    floorDamage: 0,
     health: 0, armor: 0, weapon: 0, bullets: 0, keysHeld: 0,
     /* The fight. `dryFires` is a pull with no ammunition, counted apart from `fires` because a gun
      * that clicks and a gun that shoots are the same gesture and only the counter tells them
@@ -5981,6 +6089,15 @@ export async function run(env) {
       player.ceilZ = stand.ceilZ;
       player.z = stand.floorZ;
       player.sector = stand.sector;
+    }
+    /* `P_PlayerThink`'s own order: the move, then `P_CalcHeight`, then the special sector
+     * (`p_user.c:272-275`). AFTER the re-read above and not before it, because the function's first
+     * test is `player->mo->z != sector->floorheight` -- asking it against last tic's floor answers
+     * about the sector the player has left (413). */
+    if (player.health > 0) {
+      const slime = playerInSpecialSector(world, player);
+      if (slime.hurt) account.floorDamage += slime.hurt;
+      if (slime.secret) { said = "A secret is revealed!"; saidAt = account.tics; }
     }
 
     const a = performance.now();
