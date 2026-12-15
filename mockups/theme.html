@@ -1,0 +1,714 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>web-os — colour scheme mockup</title>
+<style>
+  :root { --ink:#17212c; --dim:#67788b; --line:#ccd8e5; --bg:#f4f8fb; --acc:#2f7fd4;
+          --ok:#3f8f55; --warn:#b98024; --no:#b4452c;
+          font:13.5px/1.6 "Segoe UI", Selawik, system-ui, sans-serif; }
+  * { box-sizing:border-box; }
+  body { margin:0; color:var(--ink); background:var(--bg); }
+  header { background:linear-gradient(#20507d,#143650); color:#fff; padding:13px 22px;
+           display:flex; align-items:center; gap:16px; flex-wrap:wrap;
+           border-bottom:1px solid #0c2338; }
+  header h1 { margin:0; font-size:15px; font-weight:600; }
+  header .sub { color:#a9c8e4; font-size:12px; }
+  nav.tabs { margin-left:auto; display:flex; gap:3px; }
+  nav.tabs button { border:0; font:inherit; font-size:12.5px; padding:5px 13px; border-radius:3px;
+                    background:rgba(255,255,255,.14); color:#e9f2fa; cursor:pointer; }
+  nav.tabs button[aria-current="true"] { background:#fff; color:#17212c; font-weight:600; }
+  main { max-width:1180px; margin:0 auto; padding:22px 22px 70px; }
+  h2.t { margin:0 0 3px; font-size:22px; }
+  .cite { color:var(--dim); font-size:12px; margin-bottom:16px; max-width:95ch; }
+  .cite a { color:var(--acc); }
+  .sect { margin:26px 0 0; }
+  .sect > h3 { font-size:11px; letter-spacing:.09em; text-transform:uppercase; color:var(--dim);
+               margin:0 0 9px; display:flex; align-items:center; gap:9px; }
+  .sect > h3::after { content:''; flex:1; height:1px; background:var(--line); }
+  .prose { max-width:78ch; }
+  .prose p { margin:0 0 11px; }
+  code { font:12px ui-monospace,Menlo,monospace; background:#e6edf5; padding:1px 5px; border-radius:3px; }
+  .panel { background:#fff; border:1px solid var(--line); border-radius:5px; }
+  .note { border-left:3px solid var(--acc); background:#eef5fc; padding:9px 13px; margin:0 0 12px;
+          font-size:12.5px; max-width:88ch; }
+  .note.open { border-left-color:var(--warn); background:#fdf6e8; }
+  .note.found { border-left-color:var(--no); background:#fceeea; }
+  table.pal { border-collapse:collapse; width:100%; font-size:12.5px; }
+  table.pal th { text-align:left; font-size:11px; letter-spacing:.07em; text-transform:uppercase;
+                 color:var(--dim); font-weight:600; padding:7px 9px; border-bottom:1px solid var(--line); }
+  table.pal td { padding:5px 9px; border-bottom:1px solid #eaf0f6; vertical-align:middle; }
+  table.pal tr:last-child td { border-bottom:0; }
+  .sw { display:inline-block; width:34px; height:16px; border-radius:2px; border:1px solid rgba(0,0,0,.22);
+        vertical-align:-3px; margin-right:7px; }
+  .hex { font:11.5px ui-monospace,Menlo,monospace; color:var(--dim); }
+  .ratio { font:11.5px ui-monospace,Menlo,monospace; white-space:nowrap; }
+  .ratio.pass { color:var(--ok); } .ratio.fail { color:var(--no); font-weight:600; }
+  .ratio.step { color:var(--dim); }
+  .role { font-weight:600; }
+  .floorcol { font:11px ui-monospace,monospace; color:var(--dim); }
+
+  /* ---- the Aero frame, as thin a copy as the subject allows ---- */
+  .win { border-radius:6px 6px 3px 3px; overflow:hidden;
+         box-shadow:0 0 0 1px rgba(0,0,0,.42), 0 10px 24px rgba(0,0,0,.3); }
+  .win .cap { height:28px; display:flex; align-items:center; gap:8px; padding:0 6px 0 9px;
+              background:linear-gradient(rgba(118,172,219,.82), rgba(70,124,176,.86));
+              color:#fff; font-size:12px; text-shadow:0 0 3px rgba(0,16,38,.9); }
+  .win .cap .boxes { margin-left:auto; display:flex; gap:2px; }
+  .win .cap b { width:25px; height:17px; border-radius:2px; display:grid; place-items:center;
+                font:10px/1 monospace; font-weight:400; color:#0b1b2b; border:1px solid rgba(0,0,0,.3);
+                background:linear-gradient(rgba(255,255,255,.8), rgba(255,255,255,.5)); }
+  .win .cap b.x { width:40px; background:linear-gradient(#f0a089,#d6543a); color:#fff; }
+  .mono { font:12px/1.45 ui-monospace, Menlo, Consolas, monospace; }
+
+  /* app interiors — every colour here is read out of the palette table */
+  .app { height:208px; overflow:hidden; position:relative; }
+  .app .row { display:flex; align-items:center; gap:8px; padding:0 9px; height:22px; font-size:12px; }
+  .app .head { font-size:11px; letter-spacing:.04em; }
+  .band { width:9px; height:13px; border-radius:1px; flex:0 0 auto; }
+  .grow { flex:1 1 auto; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .num { font:11.5px ui-monospace,monospace; flex:0 0 auto; }
+  .gut { width:30px; text-align:right; flex:0 0 auto; font:11.5px ui-monospace,monospace; }
+  .caret { display:inline-block; width:2px; height:13px; vertical-align:-2px; }
+  .crumbs { height:22px; display:flex; align-items:center; gap:4px; padding:0 9px; font-size:11.5px; }
+  .foot { position:absolute; left:0; right:0; bottom:0; height:20px; display:flex; align-items:center;
+          gap:10px; padding:0 9px; font-size:11px; }
+  /* `white-space` is load-bearing and not a flourish: the subject is a terminal, whose own rule in
+     `src/wm/aero.mjs` is `pre-wrap`, and without it every line of the demo runs into the next. */
+  .term-demo { padding:7px 9px; white-space:pre-wrap; }
+
+  /* tray + control panel */
+  .taskbar { height:40px; display:flex; align-items:center; gap:4px; padding:0 4px;
+             background:linear-gradient(rgba(96,148,196,.78), rgba(42,88,134,.86));
+             border-top:1px solid rgba(255,255,255,.28); border-radius:0 0 3px 3px; }
+  .orb { width:44px; height:34px; border-radius:17px;
+         background:radial-gradient(circle at 50% 120%, #78e1ff 0%, #fff 70%);
+         box-shadow:inset 0 0 0 1px rgba(255,255,255,.6); }
+  .tbtn { height:34px; min-width:108px; padding:0 10px; display:flex; align-items:center; gap:6px;
+          border-radius:3px; background:rgba(255,255,255,.16); color:#fff; font-size:12px;
+          box-shadow:inset 0 0 0 1px rgba(255,255,255,.25); }
+  .tray { margin-left:auto; display:flex; align-items:center; gap:6px; padding:0 2px 0 8px;
+          border-left:1px solid rgba(255,255,255,.18); color:#fff; font-size:12px; }
+  .tray .ti { width:20px; height:20px; border-radius:2px; display:grid; place-items:center;
+              border:1px solid transparent; }
+  .tray .ti.lit { border-color:rgba(190,235,255,.55);
+                  background:linear-gradient(rgba(255,255,255,.2),rgba(255,255,255,.06)); }
+  .showdesk { width:11px; height:34px; border-radius:2px; background:rgba(255,255,255,.14);
+              box-shadow:inset 0 0 0 1px rgba(255,255,255,.3); }
+  .flyout { width:226px; border-radius:4px; background:#f6fafd; border:1px solid #9bb6cf;
+            box-shadow:0 10px 26px rgba(0,0,0,.33); overflow:hidden; }
+  .flyout h4 { margin:0; font-size:11px; letter-spacing:.07em; text-transform:uppercase; color:#5d6b7a;
+               padding:8px 11px 4px; }
+  .flyout .opt { display:flex; align-items:center; gap:9px; padding:6px 11px; font-size:12.5px; }
+  .flyout .opt .dot { width:12px; height:12px; border-radius:50%; border:1px solid #7f93a8; background:#fff;
+                      flex:0 0 auto; }
+  .flyout .opt[data-on] .dot { background:radial-gradient(circle, #1a73c7 0 42%, #fff 46%);
+                               border-color:#1a73c7; }
+  .flyout .sep { height:1px; background:#d4e0ec; margin:4px 0; }
+  .flyout .link { padding:6px 11px 9px; font-size:12px; color:#1a5fa8; }
+  .cp .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; padding:12px; }
+  .cp .tile { border:1px solid #c6d5e4; border-radius:4px; background:#fff; padding:9px; font-size:12px; }
+  .cp .tile .sh { height:46px; border-radius:3px; margin-bottom:7px; border:1px solid rgba(0,0,0,.14); }
+  .cp .tile[data-on] { outline:2px solid #1a73c7; outline-offset:-1px; }
+  .kv { display:grid; grid-template-columns:150px 1fr; gap:4px 14px; font-size:12.5px; }
+  .kv dt { color:var(--dim); } .kv dd { margin:0; }
+  ul.tight { margin:0 0 11px; padding-left:19px; max-width:80ch; }
+  ul.tight li { margin:0 0 5px; font-size:13px; }
+  .tag { font-size:10.5px; letter-spacing:.05em; text-transform:uppercase; font-weight:600;
+         padding:1px 7px; border-radius:9px; color:#fff; background:var(--dim); }
+  .tag.dec { background:var(--ok); } .tag.open { background:var(--warn); } .tag.no { background:var(--no); }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>web-os — colour scheme</h1>
+  <span class="sub">light by default, dark on request, one switch in three places</span>
+  <nav class="tabs" id="tabs">
+    <button data-v="apps" aria-current="true">Apps</button>
+    <button data-v="palette">Palette</button>
+    <button data-v="switch">Switches</button>
+    <button data-v="mech">Mechanism</button>
+  </nav>
+</header>
+<main>
+
+<!-- ============================ APPS ============================ -->
+<section data-pane="apps">
+  <h2 class="t">The four interiors, both schemes</h2>
+  <p class="cite">
+    Every colour below is read out of the palette table on the next tab, which holds the value in
+    the tree today beside the value this mockup proposes. The chrome is already light —
+    <code>.window-body</code> is <code>#f4f7fb</code> and <code>.terminal</code> is
+    <code>#fbfdff</code> in <code>src/wm/aero.mjs</code> — and the four canvas programs are dark, so
+    today a reader gets a light frame around a dark interior.
+  </p>
+
+  <div class="note">
+    <b>What a reader sees now.</b> Light frame, light taskbar, light terminal — and
+    <code>files</code>, <code>editor</code>, <code>top</code> and <code>xray</code> paint
+    <code>PAPER = 0x12161cff</code>, <code>0x10151bff</code>, <code>0x0e1217ff</code>. The mismatch
+    is the bug this change closes; the dark scheme is what makes it a choice rather than a
+    correction.
+  </div>
+
+  <div class="sect"><h3>Switch the page</h3></div>
+  <div class="flyout" style="width:auto; display:inline-flex; gap:0; padding:4px">
+    <button class="opt" data-scheme="light" data-on
+            style="border:0;background:none;font:inherit;cursor:pointer">
+      <span class="dot"></span> Light</button>
+    <button class="opt" data-scheme="dark"
+            style="border:0;background:none;font:inherit;cursor:pointer">
+      <span class="dot"></span> Dark</button>
+  </div>
+
+  <div class="sect"><h3>Text editor — <code>src/bin/editor.mjs</code></h3></div>
+  <div class="win" style="max-width:560px">
+    <div class="cap"><span>notes.txt — editor</span>
+      <span class="boxes"><b>–</b><b>□</b><b class="x">✕</b></span></div>
+    <div class="app" id="app-editor"></div>
+  </div>
+
+  <div class="sect"><h3>Terminal — <code>src/wm/terminal.mjs</code></h3></div>
+  <div class="win" style="max-width:560px">
+    <div class="cap"><span>sh — term</span>
+      <span class="boxes"><b>–</b><b>□</b><b class="x">✕</b></span></div>
+    <div class="app mono term-demo" id="app-term"></div>
+  </div>
+
+  <div class="sect"><h3>File manager — <code>src/bin/files.mjs</code></h3></div>
+  <div class="win" style="max-width:560px">
+    <div class="cap"><span>Documents — files</span>
+      <span class="boxes"><b>–</b><b>□</b><b class="x">✕</b></span></div>
+    <div class="app" id="app-files"></div>
+  </div>
+
+  <div class="sect"><h3>Task manager — <code>src/bin/top.mjs</code></h3></div>
+  <div class="win" style="max-width:560px">
+    <div class="cap"><span>top</span>
+      <span class="boxes"><b>–</b><b>□</b><b class="x">✕</b></span></div>
+    <div class="app" id="app-top"></div>
+  </div>
+
+  <div class="note open" style="margin-top:22px">
+    <b>What the dark scheme is not.</b> The window frame stays Aero glass in both schemes. The
+    colorization colour, the sheen and the taskbar are the Windows 7 surface and are not a theme
+    axis — only the <em>client area</em> and the programs painting into it change. A dark Aero is a
+    second skin, not a colour scheme, and is out of scope here.
+  </div>
+</section>
+
+<!-- ============================ PALETTE ============================ -->
+<section data-pane="palette" hidden>
+  <h2 class="t">One palette, two values per role</h2>
+  <p class="cite">
+    Contrast ratios are computed on this page from the hex pairs below, by WCAG 2.2's own
+    relative-luminance formula
+    (<a href="https://www.w3.org/TR/WCAG22/#dfn-contrast-ratio">WCAG 2.2 §dfn-contrast-ratio</a>),
+    each against the surface that row actually sits on. The floor is per row and is the clause that
+    governs it: 4.5 for text (<a href="https://www.w3.org/TR/WCAG22/#contrast-minimum">SC 1.4.3</a>),
+    3.0 for a graphical object a reader has to be able to see
+    (<a href="https://www.w3.org/TR/WCAG22/#non-text-contrast">SC 1.4.11</a>), and none for a step
+    off the paper that carries no information on its own.
+  </p>
+
+  <div class="note">
+    <b>Four programs, four papers, and the ladder is deliberate.</b>
+    <code>editor</code> 0x12161c, <code>files</code> 0x12161c, <code>top</code> 0x10151b,
+    <code>xray</code> 0x0e1217 — denser views sit on deeper paper. The light column keeps the
+    ladder and inverts its direction: a denser view gets a <em>tinted</em> paper, not a whiter one,
+    because four near-whites are one white.
+  </div>
+  <div class="note">
+    <b>Which column the tree holds today is per row, and that is the shape of the bug.</b> For the
+    four canvas programs the tree holds the <em>dark</em> column; for the terminal and the window
+    body it holds the <em>light</em> one. Neither column is “the current theme”, because there is no
+    current theme — there are two halves that were never one setting.
+  </div>
+  <div class="note found">
+    <b>Two failures the arithmetic found, and neither is in the new scheme.</b> Computing the ratios
+    rather than eyeballing the swatches put a red on values the tree ships today:
+    <ul class="tight" style="margin:6px 0 0">
+      <li><code>BAND_UNKNOWN</code> / <code>BAR_THUMB</code> 0x3a3f48 is <b>1.71</b> against its
+        paper. A row's band <em>is</em> its format — <code>files.mjs</code>'s own words — so it is a
+        graphical object under SC 1.4.11 and owes 3.0. Both columns now carry #7b8694, which clears
+        it on both papers.</li>
+      <li>Every band and selection hue fails on <em>light</em> paper while passing on dark: the
+        green 0x9fd4a8 is 10.76 against 0x12161c and <b>1.65</b> against #fbfdff. So “keep the hue,
+        invert the ink” — the obvious port — would have shipped a file manager whose selected row is
+        invisible to a reader who cannot separate it by hue alone. The light column darkens each hue
+        instead and keeps the near-black ink on it.</li>
+    </ul>
+  </div>
+
+  <div class="panel" style="padding:4px 6px"><table class="pal" id="paltable"></table></div>
+
+  <div class="sect"><h3>Where the two values live</h3></div>
+  <p class="prose">
+    <code>CLAUDE.md</code> already names this row as owed: the editor's palette block calls itself
+    “a known second copy” of the file manager's, and says the condition that closes it is
+    <em>“a <code>std</code> palette with these four names in it”</em>. A second scheme doubles every
+    one of those constants, so the dedup stops being optional — a dozen-odd hand-synced hex literals
+    per program is the drift this repo's first rule exists to stop.
+  </p>
+  <div class="note open">
+    <b>The hazard a palette in <code>std</code> walks into.</b> No program imports
+    <code>src/libos/std.mjs</code> statically — std arrives as <code>env.std</code> at run time —
+    and these constants are read at module scope, frozen into each program's exported metrics. That
+    is exactly what blocks <code>UNKNOWN_CELL</code>'s dedup today (333). So the palette cannot
+    simply move; see the Mechanism tab for the three ways out.
+  </div>
+</section>
+
+<!-- ============================ SWITCHES ============================ -->
+<section data-pane="switch" hidden>
+  <h2 class="t">Three places, one setting</h2>
+  <p class="cite">
+    The name is freedesktop's, not invented here:
+    <code>org.freedesktop.appearance color-scheme</code>, with <code>0</code> no-preference,
+    <code>1</code> prefer-dark, <code>2</code> prefer-light
+    (<a href="https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Settings.html">xdg-desktop-portal,
+    Settings interface</a>). It is stored under <code>$XDG_CONFIG_HOME</code>
+    (<a href="https://specifications.freedesktop.org/basedir-spec/latest/">XDG Base Directory
+    Specification</a>), which resolves to <code>~/.config/</code> here.
+  </p>
+
+  <div class="sect"><h3>1 — The tray, bottom right</h3></div>
+  <div style="max-width:620px">
+    <div style="display:flex; justify-content:flex-end; margin-bottom:-4px; padding-right:38px">
+      <div class="flyout">
+        <h4>Colour scheme</h4>
+        <div class="opt" data-on><span class="dot"></span> Light</div>
+        <div class="opt"><span class="dot"></span> Dark</div>
+        <div class="opt"><span class="dot"></span> Follow the browser</div>
+        <div class="sep"></div>
+        <div class="link">Appearance settings…</div>
+      </div>
+    </div>
+    <div class="taskbar">
+      <div class="orb"></div>
+      <div class="tbtn">files</div>
+      <div class="tbtn">sh — term</div>
+      <div class="tray">
+        <span class="ti lit">◐</span><span class="ti">▣</span>
+        <span>14:42</span><span class="showdesk"></span>
+      </div>
+    </div>
+  </div>
+  <p class="prose" style="margin-top:12px">
+    A tray icon is a published row — <code>WITEM_TRAY</code> through <code>win_items</code> — so
+    some process has to own it. The honest owner is the process that owns the setting, and a click
+    on a tray row already reaches it as an activation. The three rows are drawn by
+    <code>win_menu</code>, which is the only way a process may raise a popup (308).
+  </p>
+
+  <div class="sect"><h3>2 — The control panel</h3></div>
+  <div class="win cp" style="max-width:620px">
+    <div class="cap"><span>Appearance — Control Panel</span>
+      <span class="boxes"><b>–</b><b>□</b><b class="x">✕</b></span></div>
+    <div style="background:#f4f7fb">
+      <div class="crumbs" style="background:#e9eff6; color:#35485a">Control Panel / Appearance</div>
+      <div class="grid">
+        <div class="tile" data-on>
+          <div class="sh" style="background:linear-gradient(#fbfdff 60%, #e9eff6)"></div>
+          Light <span class="tag dec">default</span>
+        </div>
+        <div class="tile">
+          <div class="sh" style="background:linear-gradient(#12161c 60%, #1a2027)"></div>
+          Dark
+        </div>
+        <div class="tile">
+          <div class="sh" style="background:linear-gradient(135deg,#fbfdff 0 50%,#12161c 50% 100%)"></div>
+          Follow the browser
+        </div>
+      </div>
+      <div style="padding:0 12px 12px">
+        <dl class="kv">
+          <dt>Setting</dt><dd><code>org.freedesktop.appearance color-scheme</code></dd>
+          <dt>Stored at</dt><dd><code>~/.config/web-os/appearance</code></dd>
+          <dt>Applies to</dt><dd>every running program, without a restart</dd>
+        </dl>
+      </div>
+    </div>
+  </div>
+  <div class="note open" style="margin-top:12px">
+    <b>There is no control panel yet.</b> The smallest honest version is one program in
+    <code>/usr/bin</code> with one setting in it, opened from the start menu and from the tray's
+    “Appearance settings…”. Whether it is <code>control</code> with an Appearance page, or
+    <code>appearance</code> on its own, is a naming decision and not a design one.
+  </div>
+
+  <div class="sect"><h3>3 — The terminal</h3></div>
+  <div class="win" style="max-width:620px">
+    <div class="cap"><span>sh — term</span>
+      <span class="boxes"><b>–</b><b>□</b><b class="x">✕</b></span></div>
+    <div class="mono term-demo" style="background:#fbfdff; color:#17242f"><span
+      style="color:#1a5fa8">~ $</span> color-scheme
+light
+<span style="color:#1a5fa8">~ $</span> color-scheme dark
+<span style="color:#1a5fa8">~ $</span> color-scheme
+dark
+<span style="color:#1a5fa8">~ $</span> color-scheme auto
+<span style="color:#1a5fa8">~ $</span> color-scheme --verbose
+auto (browser prefers light)
+<span style="color:#1a5fa8">~ $</span> </div>
+  </div>
+  <div class="note open" style="margin-top:12px">
+    <b>The command's name is the one thing freedesktop does not hand us.</b> The spec names the
+    <em>setting</em> and the portal, never a CLI; GNOME's <code>gsettings</code> and
+    <code>xdg-settings</code> are both desktop-specific tools, and <code>xdg-settings</code>' own
+    verbs are <code>get</code>/<code>set</code>/<code>check</code> over a different key space.
+    Three candidates, in the order I would pick them:
+    <ul class="tight" style="margin-top:7px">
+      <li><code>color-scheme [light|dark|auto]</code> — the setting's own name as the verb; no
+        argument prints the current value. American spelling, because the spec's key is.</li>
+      <li><code>xdg-settings get/set color-scheme</code> — borrows a real tool's shape, and implies
+        the whole key space it has.</li>
+      <li>No command; the file is the interface, and <code>cat</code>/<code>editor</code> is how a
+        reader reads it. Cheapest, and it leaves the terminal with no way to <em>apply</em> a
+        change.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- ============================ MECHANISM ============================ -->
+<section data-pane="mech" hidden>
+  <h2 class="t">How a colour reaches a process</h2>
+  <p class="cite">
+    This is the part that is not a picture. A program's palette is a module-scope
+    <code>const</code>, frozen before any setting is read, and a program reaches the system only
+    through the syscall channel. Three ways across, and the choice decides how much ABI this costs.
+  </p>
+
+  <div class="sect"><h3>A — A file, read at startup, re-read on a signal</h3>
+    <span class="tag dec">recommended</span></div>
+  <ul class="tight">
+    <li>The setting is a file under <code>~/.config/</code>. Every program reads it in
+      <code>main</code>, before its first draw, and keeps its palette in a variable rather than a
+      frozen const.</li>
+    <li>A change writes the file and signals every interested process, which re-reads and repaints.
+      Signals already arrive through the SAB control word and are O(interested) (16, 18).</li>
+    <li><b>Costs no ABI.</b> No new syscall, no new <code>WEV_*</code>, no flag bit — the same test
+      the touchscreen work had to pass (D48).</li>
+    <li><b>The price:</b> every program grows a palette variable and a repaint path, and a program
+      that ignores the signal is stale rather than broken. That is a visible, nameable failure.</li>
+  </ul>
+
+  <div class="sect"><h3>B — A window event</h3><span class="tag open">ABI change</span></div>
+  <ul class="tight">
+    <li>A <code>WEV_SCHEME</code> rides the window's own event queue, so a program that already
+      polls its window fd gets it for free.</li>
+    <li><b>The price:</b> it makes every program choose whether to handle the scheme, so a program
+      that does not is broken by hand rather than by construction — the exact argument that kept
+      <code>WEV_TOUCH</code> out of the ABI (365, 367, D48). It also leaves a windowless program
+      with no route to the value.</li>
+  </ul>
+
+  <div class="sect"><h3>C — <code>/proc</code> or <code>/dev</code>, polled</h3>
+    <span class="tag no">rejected</span></div>
+  <ul class="tight">
+    <li>A synth file the program reads each frame. No ABI, no signal.</li>
+    <li><b>The price:</b> a syscall per frame per process for a value that changes twice a day, and
+      <code>top</code>'s own rate arithmetic would be charged for it. A poll is how you spend a
+      budget on a question nobody asked.</li>
+  </ul>
+
+  <div class="sect"><h3>The terminal is the one surface that is not a program's</h3></div>
+  <p class="prose">
+    <code>.terminal</code> and <code>.window-body</code> are CSS in <code>src/wm/aero.mjs</code>,
+    which is page-side and builds a stylesheet from its own constants. So under A the page repaints
+    those two from the same setting the processes read, and the stylesheet grows a second value per
+    rule rather than a <code>prefers-color-scheme</code> block — the setting is the source, and the
+    browser's own preference is only what <em>“follow the browser”</em> resolves against.
+  </p>
+
+  <div class="sect"><h3>What the palette dedup has to do first</h3></div>
+  <p class="prose">
+    Under A the constants stop being constants, which is what unblocks the <code>std</code> palette:
+    a value read at run time arrives through <code>env.std</code> like everything else in userland,
+    so the dedup and the feature are one change rather than two. The hazard is the one
+    <code>FILES_METRICS</code> already carries — anything frozen at module load cannot hold a colour
+    that changes — so the palette must come out of the frozen metrics object, and the programs'
+    exported geometry must not name a colour at all. <code>SELECT_FILL</code>,
+    <code>SELECT_FILL_DIR</code> and <code>LIT_FILL</code> are on <code>FILES_METRICS</code> today,
+    so that is three names to move and every driver reading them to re-point.
+  </p>
+
+  <div class="sect"><h3>What this owes before it is done</h3></div>
+  <ul class="tight">
+    <li>A check that drives the switch and reads pixels back in <em>both</em> schemes. A screenshot
+      of one is the inert-frame mistake: a program that ignored the signal and a program that
+      repainted are the same picture until you switch.</li>
+    <li>A negative control that stops one program re-reading the setting, so the check has to notice
+      a stale interior rather than an absent one.</li>
+    <li>Contrast asserted from the palette itself at both ends. The ratios on the Palette tab are
+      computed, and <code>mockups/shoot.py</code> fails this page when any row drops below its own
+      floor — that assertion is what found the two failures named there.</li>
+    <li>A second engine, before it is called done.</li>
+  </ul>
+</section>
+
+</main>
+<script type="module">
+/**
+ * THE PALETTE, AS DATA. One row per role, with the value the tree holds and the value proposed for
+ * the other scheme, plus the floor the row owes and the surface it is measured against.
+ *
+ * `floor` IS THE CLAUSE THAT GOVERNS THE ROW, not a global threshold: 4.5 is text (SC 1.4.3), 3 is
+ * a graphical object a reader must be able to see (SC 1.4.11), and `null` is a step off the paper
+ * that carries nothing on its own — a rule, a plate, a hover band. Scoring every row against 4.5
+ * printed reds over a correct palette, which is a threshold applied where it does not apply.
+ *
+ * `on` NAMES THE SURFACE, by role, so a band is measured against the paper it sits on and an ink
+ * against the fill under it. `"self"` is a surface with nothing behind it and has no ratio.
+ */
+const ROLES = [
+  { floor:null, role:"paper — editor, files", on:"self", dark:"#12161c", lite:"#fbfdff",
+    src:"editor.mjs PAPER, files.mjs PAPER" },
+  { floor:null, role:"paper — top", on:"self", dark:"#10151b", lite:"#f7fafd", src:"top.mjs PAPER" },
+  { floor:null, role:"paper — xray", on:"self", dark:"#0e1217", lite:"#f1f5fa", src:"xray.mjs PAPER" },
+  { floor:4.5, role:"ink", on:"paper — editor, files", dark:"#e8edf4", lite:"#10212f",
+    src:"all four INK; the light value is aero.mjs .window-body color" },
+  { floor:4.5, role:"ink, dim", on:"paper — editor, files", dark:"#97a1af", lite:"#5a6a7a",
+    src:"INK_DIM" },
+  { floor:4.5, role:"ink, header", on:"paper — editor, files", dark:"#bcc8d6", lite:"#35485a",
+    src:"HEAD_INK" },
+  { floor:null, role:"rule", on:"paper — editor, files", dark:"#2a313b", lite:"#ccd8e5",
+    src:"RULE, HEAD_RULE — a separator, so no floor" },
+  { floor:null, role:"chrome plate", on:"paper — editor, files", dark:"#1a2027", lite:"#e9eff6",
+    src:"FOOT_FILL, CRUMB_FILL, THUMB_PLATE, BAR_TRACK — a step, so no floor" },
+  { floor:null, role:"chrome plate, lit", on:"paper — editor, files", dark:"#27313c", lite:"#dde7f2",
+    src:"CRUMB_LIT" },
+  { floor:null, role:"row, lit", on:"paper — editor, files", dark:"#1e2630", lite:"#e8eef6",
+    src:"files.mjs LIT_FILL — a hover is never the only route to anything, so no floor" },
+  { floor:3, role:"focus ring", on:"paper — editor, files", dark:"#8fd0ff", lite:"#1a73c7",
+    src:"files.mjs FOCUS_RING, editor.mjs CARET_INK — a focus indicator, SC 1.4.11" },
+  { floor:3, role:"selection outline", on:"paper — editor, files", dark:"#dde3eb", lite:"#5a6a7a",
+    src:"files.mjs OUTLINE — what keeps a selection readable when its fill is near the paper" },
+  { floor:3, role:"band + selection — directory", on:"paper — editor, files",
+    dark:"#e8aa3c", lite:"#b4781a",
+    src:"BAND_DIR, SELECT_FILL_DIR — the folder icon's amber, darkened for light paper" },
+  { floor:3, role:"band + selection — bitmap", on:"paper — editor, files",
+    dark:"#9fd4a8", lite:"#3f8f55", src:"BAND[DOBJ_BITMAP], SELECT_FILL" },
+  { floor:3, role:"band — png", on:"paper — editor, files", dark:"#4a9bd8", lite:"#2b7fbe",
+    src:"BAND[DOBJ_PNG]" },
+  { floor:3, role:"band — text", on:"paper — editor, files", dark:"#8a8f98", lite:"#6f7a88",
+    src:"BAND[DOBJ_TEXT]" },
+  { floor:3, role:"band — unknown", on:"paper — editor, files", dark:"#7b8694", lite:"#7b8694",
+    src:"BAND_UNKNOWN, BAR_THUMB — BOTH columns are proposals: the tree's 0x3a3f48 is 1.71" },
+  { floor:4.5, role:"ink on a selection", on:"band + selection — bitmap",
+    dark:"#0b1118", lite:"#0b1118",
+    src:"INK_SELECTED — one value for both schemes, and now measured rather than assumed" },
+  { floor:null, role:"selection — top", on:"paper — top", dark:"#2d4a6b", lite:"#cfe0f2",
+    src:"top.mjs SELECT_FILL — no floor: top draws OUTLINE over it, and that is what carries the state" },
+  { floor:3, role:"selection outline — top", on:"paper — top", dark:"#9fc6f0", lite:"#1a73c7",
+    src:"top.mjs OUTLINE — the row above's floor, carried here" },
+  { floor:4.5, role:"zombie ink", on:"paper — top", dark:"#e8946c", lite:"#a8431a",
+    src:"top.mjs ZOMBIE_INK" },
+  /* THE TERMINAL IS THE ONE ROW WHOSE TREE VALUE IS IN THE LIGHT COLUMN, so its dark value is the
+   * proposal where every row above has the proposal on the light side. It is also the only surface
+   * here that is CSS rather than canvas, so under mechanism A the PAGE repaints it. */
+  { floor:null, role:"terminal paper", on:"self", dark:"#12161c", lite:"#fbfdff",
+    src:"aero.mjs .terminal background — the TREE holds the light value; the dark one is proposed" },
+  { floor:4.5, role:"terminal ink", on:"terminal paper", dark:"#e8edf4", lite:"#17242f",
+    src:"aero.mjs .terminal color — same: the tree holds the light value" },
+  { floor:4.5, role:"terminal prompt", on:"terminal paper", dark:"#8fd0ff", lite:"#1a5fa8",
+    src:"the prompt sh writes, drawn by the widget" },
+];
+
+const BY_ROLE = new Map(ROLES.map((r) => [r.role, r]));
+const valueOf = (role, mode) => {
+  const r = BY_ROLE.get(role);
+  if (!r) throw new Error(`no palette row named ${role}`);
+  return mode === "dark" ? r.dark : r.lite;
+};
+
+const srgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+const lum = (h) => {
+  const [r, g, b] = srgb(h).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => {
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+};
+
+/** The row's ratio in one scheme, against the surface its `on` names. */
+const ratioOf = (row, mode) =>
+  row.on === "self" ? null : contrast(valueOf(row.role, mode), valueOf(row.on, mode));
+
+const fmt = (n) => (n === null ? "—" : n.toFixed(2));
+/* A row with no floor prints its figure in grey and takes no verdict: the number is still worth
+ * showing, because the SIZE of the step is what a reader sees. */
+const cls = (n, floor) => (n === null || floor === null ? "step" : n >= floor ? "pass" : "fail");
+
+const table = document.getElementById("paltable");
+table.innerHTML =
+  `<tr><th>Role</th><th>Floor</th><th>Dark scheme</th><th>:1</th>
+       <th>Light scheme — default</th><th>:1</th>
+       <th>Where it is written, and which column the tree holds</th></tr>` +
+  ROLES.map((r) => {
+    const d = ratioOf(r, "dark"), l = ratioOf(r, "light");
+    return `<tr>
+      <td class="role">${r.role}</td>
+      <td class="floorcol">${r.floor === null ? "—" : r.floor.toFixed(1)}</td>
+      <td><span class="sw" style="background:${r.dark}"></span><span class="hex">${r.dark}</span></td>
+      <td class="ratio ${cls(d, r.floor)}">${fmt(d)}</td>
+      <td><span class="sw" style="background:${r.lite}"></span><span class="hex">${r.lite}</span></td>
+      <td class="ratio ${cls(l, r.floor)}">${fmt(l)}</td>
+      <td class="hex" style="white-space:normal">${r.src}</td>
+    </tr>`;
+  }).join("");
+
+/* ---- THE FOUR INTERIORS, drawn from the same table, so a swatch and a mockup cannot disagree. */
+const P = (mode) => ({
+  paper: valueOf("paper — editor, files", mode),
+  paperTop: valueOf("paper — top", mode),
+  ink: valueOf("ink", mode),
+  dim: valueOf("ink, dim", mode),
+  head: valueOf("ink, header", mode),
+  rule: valueOf("rule", mode),
+  plate: valueOf("chrome plate", mode),
+  focus: valueOf("focus ring", mode),
+  outline: valueOf("selection outline", mode),
+  selDir: valueOf("band + selection — directory", mode),
+  sel: valueOf("band + selection — bitmap", mode),
+  selInk: valueOf("ink on a selection", mode),
+  selTop: valueOf("selection — top", mode),
+  outlineTop: valueOf("selection outline — top", mode),
+  zombie: valueOf("zombie ink", mode),
+  term: valueOf("terminal paper", mode),
+  termInk: valueOf("terminal ink", mode),
+  prompt: valueOf("terminal prompt", mode),
+  band: {
+    dir: valueOf("band + selection — directory", mode),
+    png: valueOf("band — png", mode),
+    bmp: valueOf("band + selection — bitmap", mode),
+    text: valueOf("band — text", mode),
+    none: valueOf("band — unknown", mode),
+  },
+});
+
+const EDITOR_LINES = [
+  "# the colour scheme is one setting",
+  "",
+  "org.freedesktop.appearance color-scheme",
+  "  0  no preference",
+  "  1  prefer dark",
+  "  2  prefer light",
+  "",
+  "light is the default here.",
+];
+
+const FILE_ROWS = [
+  { name:"Documents", kind:"dir",  type:"folder", size:"—",      date:"14:02" },
+  { name:"Pictures",  kind:"dir",  type:"folder", size:"—",      date:"13:58", sel:true },
+  { name:"notes.txt", kind:"text", type:"text",   size:"1.2 KB", date:"14:41" },
+  { name:"logo.png",  kind:"png",  type:"png",    size:"18 KB",  date:"09:11" },
+  { name:"frame.bmp", kind:"bmp",  type:"bitmap", size:"96 KB",  date:"09:12" },
+  { name:"readme",    kind:"none", type:"—",      size:"812 B",  date:"08:30" },
+];
+
+const TOP_ROWS = [
+  { pid:"1",  cmd:"kernel",  cpu:"0.4", mem:"—",    state:"" },
+  { pid:"12", cmd:"desktop", cpu:"1.1", mem:"2.1M", state:"" },
+  { pid:"19", cmd:"files",   cpu:"3.8", mem:"4.4M", state:"", sel:true },
+  { pid:"24", cmd:"term",    cpu:"0.2", mem:"1.0M", state:"" },
+  { pid:"25", cmd:"sh",      cpu:"0.0", mem:"0.8M", state:"" },
+  { pid:"31", cmd:"editor",  cpu:"0.9", mem:"1.9M", state:"" },
+  { pid:"33", cmd:"top",     cpu:"2.2", mem:"1.4M", state:"" },
+  { pid:"34", cmd:"sleep",   cpu:"—",   mem:"—",    state:"zombie" },
+];
+
+function paint(mode) {
+  const p = P(mode);
+
+  const ed = document.getElementById("app-editor");
+  ed.style.background = p.paper;
+  ed.innerHTML =
+    EDITOR_LINES.map((l, i) =>
+      `<div class="row mono" style="color:${p.ink}">
+         <span class="gut" style="color:${p.dim}">${i + 1}</span>
+         <span class="grow">${l || "&nbsp;"}${i === 7
+           ? `<span class="caret" style="background:${p.focus}">&nbsp;</span>` : ""}</span>
+       </div>`).join("") +
+    `<div class="foot mono" style="background:${p.plate}; color:${p.dim}">
+       <span>notes.txt</span><span>8:26</span><span>UTF-8</span></div>`;
+
+  const tm = document.getElementById("app-term");
+  tm.style.background = p.term;
+  tm.style.color = p.termInk;
+  const pr = `<span style="color:${p.prompt}">~ $</span>`;
+  tm.innerHTML =
+    `${pr} color-scheme\n${mode}\n${pr} ls /usr/bin | wc -l\n41\n${pr} ` +
+    `<span style="background:${p.termInk}; color:${p.term}">&nbsp;</span>`;
+
+  const fl = document.getElementById("app-files");
+  fl.style.background = p.paper;
+  fl.innerHTML =
+    `<div class="crumbs" style="background:${p.plate}; color:${p.head}">~ / Documents</div>` +
+    `<div class="row head" style="color:${p.head}; border-bottom:1px solid ${p.rule}">
+       <span style="width:9px"></span><span class="grow">Name</span>
+       <span class="num" style="width:50px">Date</span>
+       <span class="num" style="width:56px">Type</span>
+       <span class="num" style="width:54px; text-align:right">Size</span></div>` +
+    FILE_ROWS.map((r) => {
+      const fill = r.sel ? (r.kind === "dir" ? p.selDir : p.sel) : "transparent";
+      const ink = r.sel ? p.selInk : p.ink;
+      const dim = r.sel ? p.selInk : p.dim;
+      return `<div class="row" style="background:${fill}; color:${ink};
+                   ${r.sel ? `box-shadow:inset 0 0 0 1px ${p.outline}` : ""}">
+        <span class="band" style="background:${p.band[r.kind]}"></span>
+        <span class="grow">${r.name}</span>
+        <span class="num" style="width:50px; color:${dim}">${r.date}</span>
+        <span class="num" style="width:56px; color:${dim}">${r.type}</span>
+        <span class="num" style="width:54px; text-align:right; color:${dim}">${r.size}</span>
+      </div>`;
+    }).join("") +
+    `<div class="foot" style="background:${p.plate}; color:${p.dim}">
+       <span>6 items</span><span>1 selected</span></div>`;
+
+  const tp = document.getElementById("app-top");
+  tp.style.background = p.paperTop;
+  tp.innerHTML =
+    `<div class="row head mono" style="color:${p.head}; border-bottom:1px solid ${p.rule}">
+       <span class="gut">PID</span><span class="grow">COMMAND</span>
+       <span class="num" style="width:54px; text-align:right">CPU%</span>
+       <span class="num" style="width:54px; text-align:right">MEM</span>
+       <span class="num" style="width:62px; text-align:right">STATE</span></div>` +
+    TOP_ROWS.map((r) => {
+      const ink = r.state === "zombie" ? p.zombie : p.ink;
+      return `<div class="row mono" style="background:${r.sel ? p.selTop : "transparent"};
+                   color:${ink};
+                   ${r.sel ? `box-shadow:inset 0 0 0 1px ${p.outlineTop}` : ""}">
+        <span class="gut" style="color:${p.dim}">${r.pid}</span>
+        <span class="grow">${r.cmd}</span>
+        <span class="num" style="width:54px; text-align:right">${r.cpu}</span>
+        <span class="num" style="width:54px; text-align:right; color:${p.dim}">${r.mem}</span>
+        <span class="num" style="width:62px; text-align:right">${r.state || "running"}</span>
+      </div>`;
+    }).join("");
+}
+
+for (const b of document.querySelectorAll("[data-scheme]")) {
+  b.addEventListener("click", () => {
+    for (const o of document.querySelectorAll("[data-scheme]")) o.removeAttribute("data-on");
+    b.setAttribute("data-on", "");
+    paint(b.dataset.scheme);
+  });
+}
+
+const panes = [...document.querySelectorAll("[data-pane]")];
+for (const btn of document.querySelectorAll("#tabs button")) {
+  btn.addEventListener("click", () => {
+    for (const o of document.querySelectorAll("#tabs button")) o.setAttribute("aria-current", "false");
+    btn.setAttribute("aria-current", "true");
+    for (const s of panes) s.hidden = s.dataset.pane !== btn.dataset.v;
+  });
+}
+
+paint("light");
+</script>
+</body>
+</html>
