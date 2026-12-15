@@ -50,7 +50,7 @@ import { TraceRing } from "../../src/kernel/trace.mjs";
 import { synthIno } from "../../src/kernel/synth.mjs";
 import {
   MAX_INLINE, NAME_MAX, ENOENT, EACCES, EPERM, errName,
-  DL_MAX_OPS, textOpCount,
+  DL_MAX_OPS, textOpCount, DL_TEXT, DL_FILL_RECT, textOfOps,
   S_IFMT, S_IFREG, S_IFDIR, S_IFLNK,
   FILESTAT_BYTES, encodeFilestat, decodeFilestat,
   STATFS_BYTES, encodeStatfs, decodeStatfs,
@@ -93,6 +93,38 @@ const CONTROLS = {
        * count — so the clause that a directory's found total is one goes with the other two. It
        * was measured by the run naming it, not foreseen. */
       "...and that total is one, because a second path to a directory cannot exist",
+    ],
+  },
+  "chrome-on-a-fact-view": {
+    why: "the two fact views keep the grid's headings and the rule under them, which is the tree "
+       + "before the man-page shape went in. A 92-character sentence under a `TERM` heading reads "
+       + "as a cell that overflowed its column, and the reader is told the paragraph is data",
+    patch: {
+      at: DEBUGFS,
+      find: "  if (!v.prose) {",
+      with: "  if (true) {",
+    },
+    /* Four and not two: the headings survive the patch on their own -- they are suppressed by
+     * `col.head` being empty, which this does not touch -- so only the RULE clauses move. The
+     * heading clauses are named here as the half that must HOLD, which is what stops a reader of
+     * a passing run reading this as a check on the headings. */
+    moves: [
+      "...and the super view draws no rule under them",
+      "...and the journal view draws no rule under them",
+    ],
+  },
+  "headings-on-a-fact-view": {
+    why: "the fact views declare the grid's three headings again. Nothing clips a view's text "
+       + "(constraint 355), so `VALUE`'s heading is drawn over the term column of a view whose "
+       + "terms are 38 characters wide, and `WHEN` lands in the middle of the paragraph",
+    patch: {
+      at: DEBUGFS,
+      find: '  { id: "term", head: "", x: PAD, right: false, bold: true,',
+      with: '  { id: "term", head: "TERM", x: PAD, right: false, bold: true,',
+    },
+    moves: [
+      "the super view draws no column headings",
+      "the journal view draws no column headings",
     ],
   },
   "dirs-by-nlink": {
@@ -947,10 +979,12 @@ const built = tree();
     /* A `term` row MUST be the only kind that answers the figure columns, or a description line
      * draws a second copy of the value in the middle of a sentence. Asserted through the view's own
      * columns rather than by reading `kind` here, because the columns are what the renderer calls
-     * and a row shape the columns disagree with is the defect. */
+     * and a row shape the columns disagree with is the defect. Addressed by `id` and not by the
+     * heading: these two views draw no headings at all, so a lookup by label finds `undefined` and
+     * the probe dies inside a clause rather than reporting one. */
     const vid = spec === R.SUPER_ROWS ? "super" : "journal";
     const cols = R.VIEWS.find((v) => v.id === vid).columns;
-    const valueCol = cols.find((c) => c.head === "VALUE");
+    const valueCol = cols.find((c) => c.id === "value");
     const proseCol = cols.find((c) => c.prose);
     clauseThat(`...and a ${name} description line draws no figure of its own`,
       says.every((r) => valueCol.of(r) === "" && proseCol.of(r) !== ""),
@@ -958,6 +992,61 @@ const built = tree();
     clauseThat(`...and a ${name} term line draws no prose of its own`,
       terms.every((r) => proseCol.of(r) === "" && valueCol.of(r) !== ""),
       `${terms.filter((r) => proseCol.of(r) !== "").length} term(s) drew prose`);
+  }
+  /* A fact view is NOT a table, and this is the clause that says so about the PIXELS rather than
+   * about the declaration: `render` is called for a fact view and for a table view over one state,
+   * and the ops are read back. A clause over `v.prose` and `col.head` would be an assertion about
+   * two constants -- it inverts, it fires, and it would pass over a `render` that drew the heads
+   * anyway (CLAUDE.md, §Verification: inversion alone does not prove a check is coupled).
+   *
+   * Two halves, because each fails on its own: a view that keeps the headings reads as a grid, and
+   * a view that drops the headings and keeps the rule under them reads as a grid whose headings
+   * failed to render. The rule is a `DL_FILL_RECT` one surface pixel tall at `STEPS_TOP - 3`, which
+   * is the only fill at that y.
+   *
+   * The table views are the positive half and are asserted in the same loop: a suppression that
+   * reached every view would take the mount table's own headings with it, and the three tables are
+   * where a column heading is the thing that makes a column readable. */
+  {
+    const px = (n) => Math.round(n);
+    const ruleY = px(M.STEPS_TOP - 3);
+    const headY = px(M.STEPS_TOP - 15);
+    const textAt = (ops, y) => {
+      const out = [];
+      for (let i = 0; i < ops.length; i += 1) {
+        if (ops[i].op !== DL_TEXT || (ops[i].a1 | 0) !== y) continue;
+        const t = textOfOps(ops, i);
+        if (t) out.push(t);
+      }
+      return out;
+    };
+    const ruleAt = (ops, y) => ops.some((o) => o.op === DL_FILL_RECT && (o.a1 | 0) === y
+      && (o.a3 | 0) <= 2);
+    for (const v of R.VIEWS) {
+      const list = v.id === "super" ? R.factRows(R.SUPER_ROWS, facts)
+        : v.id === "journal" ? R.factRows(R.JOURNAL_ROWS, facts) : [];
+      /* The account is only read for the title and footer lines, which this clause does not look
+         at, so a plausible one is enough -- but it is written back to (`unknownCells`), so it is
+         rebuilt per view rather than shared. */
+      const account = {
+        walked: 12, truncated: false, inodes: 12, devices: 3, groups: ["super", "journal"],
+        blobsShown: 4, blobs: 4, blobsLimit: 64, unknownCells: 0,
+      };
+      const ops = debugfsMod.render({
+        account, cursorByView: {}, env: null, facts, made: 0,
+        maxRows: 6, px, root: "/", rows: () => list, scroll: 0,
+        std: { docPathFor: () => "/usr/doc/debugfs.txt" },
+        tableW: M.TABLE_W, view: () => v, viewAt: 0, viewH: M.DEFAULT_H, walkMax: 400,
+      });
+      const heads = textAt(ops, headY);
+      const rule = ruleAt(ops, ruleY);
+      const want = !v.prose;
+      clauseThat(`the ${v.id} view draws ${want ? "its column headings" : "no column headings"}`,
+        (heads.length > 0) === want, `${heads.length} heading(s): ${heads.join("|")}`);
+      clauseThat(`...and the ${v.id} view draws `
+        + `${want ? "the rule under them" : "no rule under them"}`,
+        rule === want, `rule at y=${ruleY}: ${rule}`);
+    }
   }
   /* The wrap is a declared measure and not the window's, because the row list is what `scroll` and
    * the cursor index: a count that moved with the width would renumber a reader's selection under

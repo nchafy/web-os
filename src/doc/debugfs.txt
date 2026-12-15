@@ -94,10 +94,15 @@ selection out from under you. A wider window gets the same lines with more
 paper beside them.
 
 
-TWO TENSES, AND THE WHEN COLUMN IS NOT DECORATION
+TWO TENSES, AND THE TENSE IS NOT DECORATION
 
 Every fact in `FS header block` and `Write-ahead log` is marked `now` or
-`at mount`.
+`at mount`, in brackets after the term it belongs to.
+
+The mark rides the term's own line rather than sitting in a column of its own.
+These two views are not tables: a term, its figure, and a paragraph under it,
+with no headings and no rule, because the paragraph is prose and a heading over
+it says it is a cell.
 
 `now` is read off the live kernel at the moment you pressed `r`. `at mount` is
 what this boot found on disk, which cannot change while the kernel runs.

@@ -254,28 +254,6 @@ const BLOB_COLUMNS = [
 ];
 
 /**
- * The two key/value views share one shape: a term, its value, which tense it is in, and the
- * sentence that says what it is.
- *
- * Four columns over three kinds of row, and every column asks `kind` rather than assuming: a `says`
- * row answers `""` everywhere but `SAYS`, and a `term` row answers `""` there. Nothing clips a
- * view's text (constraint 355), so a description drawn at `VALUE`'s x would run through the `WHEN`
- * column and out of the table.
- *
- * `SAYS` is anchored INSIDE `TERM`'s column and that is deliberate, not a collision: a description
- * is indented under the term it defines, which is `man`'s own shape, and the two never share a row.
- * It declares an empty head for the same reason -- a fourth heading over the first column's x would
- * be drawn through `TERM`'s.
- */
-const FACT_COLUMNS = [
-  { head: "TERM", x: 8, right: false, bold: true, of: (r) => (r.kind === "term" ? r.fact : "") },
-  { head: "VALUE", x: 300, right: false, of: (r) => (r.kind === "term" ? r.value : "") },
-  { head: "WHEN", x: 500, right: false, of: (r) => (r.kind === "term" ? r.when : "") },
-  { head: "", x: PROSE_X, right: false, prose: true,
-    of: (r) => (r.kind === "says" ? r.says : "") },
-];
-
-/**
  * The superblock view's rows, as data: a `/proc/fsstat` key, the words that name it, and its tense.
  *
  * `inodes` and `bootinodes` are both here, adjacent, and that is the whole point of the view. They
@@ -526,6 +504,49 @@ export const JOURNAL_ROWS = Object.freeze([
   },
 ]);
 
+/**
+ * The two fact views are not tables, and the columns below are what is left when the table is taken
+ * away: a definition line, and the sentence under it.
+ *
+ * A heading and a rule are the chrome that makes a grid read as a grid, and both are suppressed for
+ * these two by the view's own `prose` flag -- so the reader meets `mount mode (now)   rw` and a
+ * paragraph, not a `TERM`/`VALUE`/`WHEN` grid with 92-character cells in it. The 18 px the heads
+ * occupied is left as paper above the first term rather than reclaimed: `STEPS_TOP` is where every
+ * view's rows begin, so moving it per view would shift the grid under a reader switching tabs.
+ *
+ * The figure's x is DERIVED from the longest definition line in either spec and is not the hand-set
+ * 300 it was. It sits two glyphs past the widest line it could follow, which is the only measure
+ * that cannot cut a term off: nothing clips a view's text (constraint 355), so a term running past
+ * a fixed column draws straight through the figure beside it. `MONO_ADVANCE_PER_PX` is an upper
+ * bound on a mono glyph, so the width is wide enough and never tight.
+ *
+ * The tense rides the term's own run as `(now)` or `(at mount)` and is NOT a third column. A column
+ * at a fixed x was a third grid line down the middle of the paper; right-aligned against the live
+ * width it floats a two-word note a thousand pixels from the paragraph it belongs to on a maximized
+ * window. Inside the run it cannot do either, and `termLine` is the one place the form is spelled.
+ *
+ * An `id` per column, which the table views do not carry: `bench/fs-observe/probe.mjs` asserts
+ * which kinds of row answer which column, and with the headings gone there is nothing else to
+ * name one by. A column addressed by its label is a column a relabel silently unhooks.
+ *
+ * Every column asks `kind` rather than assuming: a `says` row answers `""` from `term` and `value`,
+ * and a `term` row answers `""` from `says`. `says` is anchored INSIDE the term's own indent
+ * deliberately -- a description is indented under the term it defines, and the two never share a
+ * row.
+ */
+const termLine = (r) => `${r.fact} (${r.when})`;
+const TERM_MAX = Math.max(...SUPER_ROWS.map((r) => termLine(r).length),
+  ...JOURNAL_ROWS.map((r) => termLine(r).length));
+const VALUE_X = PAD + Math.ceil((TERM_MAX + 2) * MONO_ADVANCE_PER_PX * (TEXT_PX - 1));
+const FACT_COLUMNS = [
+  { id: "term", head: "", x: PAD, right: false, bold: true,
+    of: (r) => (r.kind === "term" ? termLine(r) : "") },
+  { id: "value", head: "", x: VALUE_X, right: false,
+    of: (r) => (r.kind === "term" ? r.value : "") },
+  { id: "says", head: "", x: PROSE_X, right: false, prose: true,
+    of: (r) => (r.kind === "says" ? r.says : "") },
+];
+
 export const VIEWS = Object.freeze([
   Object.freeze({
     id: "mounts", head: "Mount table", digit: "1", columns: MOUNT_COLUMNS,
@@ -549,10 +570,12 @@ export const VIEWS = Object.freeze([
   }),
   Object.freeze({
     id: "super", head: "FS header block", digit: "4", columns: FACT_COLUMNS,
+    prose: true,
     mark: (r) => r.value === UNKNOWN_CELL,
   }),
   Object.freeze({
     id: "journal", head: "Write-ahead log", digit: "5", columns: FACT_COLUMNS,
+    prose: true,
     // Replay stopped somewhere other than the end of the journal, which is a discarded tail.
     mark: (r) => r.key === "bootstopped" && r.value !== JOURNAL_RAN_CLEAN
       && r.value !== UNKNOWN_CELL,
@@ -1303,19 +1326,22 @@ export function render(state) {
    * cannot be drawn over a column the rows do not fill. */
   const tableCols = columnsFor(v, list);
   for (const col of tableCols) {
-    /* A column MAY declare an empty head, and the two prose views do: a description is indented
-       INSIDE the term column, so a heading over it would be drawn through the term column's own.
-       Skipped rather than drawn empty, because an empty run still costs an op. */
+    /* A column MAY declare an empty head, and every column of a `prose` view does. Skipped rather
+       than drawn empty, because an empty run still costs an op. */
     if (!col.head) continue;
     ops.push(...encodeTextRun(col.head, {
       x: px(colX(col, right)), y: px(STEPS_TOP - 15), size: px(TEXT_PX - 1), rgba: HEAD_INK,
       flags: DLT_BOLD | DLT_MONO | (col.right ? DLT_RIGHT : 0),
     }));
   }
-  ops.push({
-    op: DL_FILL_RECT, a0: px(PAD), a1: px(STEPS_TOP - 3), a2: px(tableW - PAD * 2), a3: hair,
-    a4: RULE,
-  });
+  /* The rule under the heads is the table's own bottom edge, so a `prose` view does not draw one:
+     a rule with nothing above it reads as a grid whose headings failed to render. */
+  if (!v.prose) {
+    ops.push({
+      op: DL_FILL_RECT, a0: px(PAD), a1: px(STEPS_TOP - 3), a2: px(tableW - PAD * 2), a3: hair,
+      a4: RULE,
+    });
+  }
 
   /* The viewport, and the rows MAY only paint inside it. It starts at `STEPS_TOP` so a row
    * scrolled up cannot touch the column heads or the rule. Both extents floor at one surface
