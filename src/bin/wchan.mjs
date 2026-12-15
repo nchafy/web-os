@@ -157,25 +157,25 @@ function bindPalette(scheme, prefersDark = false) {
   RULE = pal.RULE;
   CURSOR_FILL = pal.SELECT_PLATE;
   OUTLINE = pal.FOCUS_RING;
+  /** The bottom band's paper, a shade off `PAPER` so a split reads as two regions without a second
+   *  rule. */
   BAND_PAPER = pal.PLATE;
   TRACK_FILL = pal.PLATE_LIT;
+  /** A zombie, and a figure that contradicts itself. `src/bin/top.mjs`' zombie ink and
+   *  `src/bin/xray.mjs`' refusal ink are the same warm orange, for the same reason: it is the one
+   *  thing in the table a reader scans for. */
   WARN_INK = pal.FAIL_INK;
+  /** A process that is parked — the amber of a thing in flight, `src/bin/xray.mjs`' `INSIDE_INK`. */
   PARKED_INK = pal.INSIDE_INK;
+  /** The observer's own row, dimmer than everything else. It is an honest row and not noise, so it is
+   *  drawn rather than hidden — but a reader looking for what the system is waiting on should not
+   *  have to subtract this program by eye. */
   SELF_INK = pal.SELF_INK;
+  /** A joined blocking relationship: both ends named, which is the one thing here no other view can
+   *  show. */
   JOIN_INK = pal.JOIN_INK;
 }
 bindPalette(SCHEME_DEFAULT);
-/** The bottom band's paper, a shade off `PAPER` so a split reads as two regions without a second
- *  rule. */
-/** A zombie, and a figure that contradicts itself. `src/bin/top.mjs`' zombie ink and
- *  `src/bin/xray.mjs`' refusal ink are the same warm orange, for the same reason: it is the one
- *  thing in the table a reader scans for. */
-/** A process that is parked — the amber of a thing in flight, `src/bin/xray.mjs`' `INSIDE_INK`. */
-/** The observer's own row, dimmer than everything else. It is an honest row and not noise, so it is
- *  drawn rather than hidden — but a reader looking for what the system is waiting on should not
- *  have to subtract this program by eye. */
-/** A joined blocking relationship: both ends named, which is the one thing here no other view can
- *  show. */
 
 /** The mark for a figure that is NOT measured, and it is `src/bin/top.mjs`' and
  *  `src/bin/xray.mjs`' mark for the same question. An empty cell reads as a broken column and a `0`

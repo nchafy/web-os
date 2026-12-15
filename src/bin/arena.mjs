@@ -779,20 +779,20 @@ function bindPalette(scheme, prefersDark = false) {
   HEAD_INK = pal.HEAD_INK;
   RULE = pal.RULE;
   BAND_PAPER = pal.PLATE;
+  /** The arena's free space. Darker than the band, so a hole reads as absence rather than as another
+   *  colour of block. */
   HOLE_FILL = pal.PLATE_LIT;
   OUTLINE = pal.FOCUS_RING;
+  /** A refusal's INK, and `xray`'s and `top`'s for the same reason: it is the one thing a reader
+   *  scans for, so it gets the one warm colour. */
   FAIL_INK = pal.FAIL_INK;
+  /** The declaration's INK. Not warm — it is not a failure — and not dim, because a reader must not
+   *  be able to skip it. */
   DECL_INK = pal.INSIDE_INK;
   FOCUS_FILL = pal.SELECT_PLATE;
   BLOCK_INKS = pal.CATEGORY_INKS;
 }
 bindPalette(SCHEME_DEFAULT);
-/** The arena's free space. Darker than the band, so a hole reads as absence rather than as another
- *  colour of block. */
-/** A refusal's INK, and `xray`'s and `top`'s for the same reason: it is the one thing a reader
- *  scans for, so it gets the one warm colour. */
-/** The declaration's INK. Not warm — it is not a failure — and not dim, because a reader must not
- *  be able to skip it. */
 
 /**
  * The block colours, indexed by the id read out of the arena.

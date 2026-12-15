@@ -93,12 +93,12 @@ function bindPalette(scheme, prefersDark = false) {
   SELECT_FILL = pal.SELECT_PLATE;
   ZOMBIE_INK = pal.FAIL_INK;
   OUTLINE = pal.FOCUS_RING;
+  /** THE LIT ROW'S WASH. Translucent, so the row's own figures read through it rather than being
+   *  redrawn over a second opaque paper, and far enough from `SELECT_FILL` that a driver reading one
+   *  pixel cannot mistake the two: over `PAPER` this resolves to about 0x242b35. */
   HOVER_FILL = pal.HOVER_WASH;
 }
 bindPalette(SCHEME_DEFAULT);
-/** THE LIT ROW'S WASH. Translucent, so the row's own figures read through it rather than being
- *  redrawn over a second opaque paper, and far enough from `SELECT_FILL` that a driver reading one
- *  pixel cannot mistake the two: over `PAPER` this resolves to about 0x242b35. */
 /** How far the hover wash is inset from the row's band, in CSS px, TOP AND BOTTOM.
  *
  *  IT IS LOAD-BEARING AND NOT A STYLE. The selection band is exactly `ROW_H` tall and full width,

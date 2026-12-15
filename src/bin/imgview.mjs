@@ -95,14 +95,14 @@ function bindPalette(scheme, prefersDark = false) {
   pal = paletteFor(scheme, prefersDark);
   PAPER = pal.PAPER;
   FRAME = pal.BAND_UNKNOWN;
+  /** The colour of a REFUSAL. A reader must be able to tell "nothing arrived" from "something
+   *  arrived that I cannot show", and those are the two things this window can be. */
   REFUSED = pal.REFUSED_INK;
+  /** And of a target that is being dragged over, which is the only feedback a drag has from inside
+   *  the receiving process. */
   HOVER = pal.HOVER_INK;
 }
 bindPalette(SCHEME_DEFAULT);
-/** The colour of a REFUSAL. A reader must be able to tell "nothing arrived" from "something
- *  arrived that I cannot show", and those are the two things this window can be. */
-/** And of a target that is being dragged over, which is the only feedback a drag has from inside
- *  the receiving process. */
 
 /**
  * THE MOST PIXELS THIS PROGRAM WILL DRAW, because every one of them is a FILL_RECT.

@@ -252,24 +252,23 @@ function bindPalette(scheme, prefersDark = false) {
   RULE = pal.RULE;
   CURSOR_FILL = pal.SELECT_PLATE;
   OUTLINE = pal.FOCUS_RING;
+  /** The bottom band's paper and the right pane's, a shade off `PAPER` so a split reads as two
+   *  regions without a second rule. */
   BAND_PAPER = pal.PLATE;
+  /** THE TIMELINE'S TRACK: darker than the band so the refusal ticks on it read. */
   TRACK_FILL = pal.PLATE_LIT;
+  /** A FAILED CALL'S INK. A negative `r0` is an errno and is the one thing in the list a reader
+   *  scans for, so it gets the one warm colour — `src/bin/top.mjs`' zombie ink, for the same
+   *  reason: the colour is the only way a table says that at a glance. */
   FAIL_INK = pal.FAIL_INK;
+  /** THE OBSERVER'S OWN RECORDS, dimmer than everything else. They are honest rows and not noise, so
+   *  they are drawn rather than hidden — but a reader looking for what the SYSTEM did should not have
+   *  to subtract this program by eye. */
   SELF_INK = pal.SELF_INK;
+  /** A PROCESS THAT IS INSIDE A CALL at the current step — the amber of a thing in flight. */
   INSIDE_INK = pal.INSIDE_INK;
 }
 bindPalette(SCHEME_DEFAULT);
-/** The bottom band's paper and the right pane's, a shade off `PAPER` so a split reads as two
- *  regions without a second rule. */
-/** THE TIMELINE'S TRACK: darker than the band so the refusal ticks on it read. */
-/** A FAILED CALL'S INK. A negative `r0` is an errno and is the one thing in the list a reader
- *  scans for, so it gets the one warm colour — `src/bin/top.mjs`' zombie ink, for the same
- *  reason: the colour is the only way a table says that at a glance. */
-/** THE OBSERVER'S OWN RECORDS, dimmer than everything else. They are honest rows and not noise, so
- *  they are drawn rather than hidden — but a reader looking for what the SYSTEM did should not have
- *  to subtract this program by eye. */
-/** A PROCESS THAT IS INSIDE A CALL at the current step — the amber of a thing in flight. */
-
 
 /** THE THREE HONESTY CATEGORIES, `docs/LEARNING-MODE.md` §2's own. A claim about THE VIEW. An
  *  array because the order is the document's and a lesson's value is matched against it. */

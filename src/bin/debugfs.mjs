@@ -142,16 +142,16 @@ function bindPalette(scheme, prefersDark = false) {
   BAND_PAPER = pal.PLATE;
   CURSOR_FILL = pal.SELECT_PLATE;
   OUTLINE = pal.FOCUS_RING;
+  /** A row that carries the finding this view is about: an inode with more than one name, a journal
+   *  that stopped mid-replay, a mount that is read-only when the volume is not. One warm colour, as
+   *  `src/bin/top.mjs` gives a zombie, because the colour is the only way a table says so at a
+   *  glance. */
   MARK_INK = pal.FAIL_INK;
+  /** A figure that is not a reading. Dimmer than `INK_DIM`, so a column of em dashes reads as a
+   *  column that is withholding rather than as a column that is broken. */
   UNKNOWN_INK = pal.SELF_INK;
 }
 bindPalette(SCHEME_DEFAULT);
-/** A row that carries the finding this view is about: an inode with more than one name, a journal
- *  that stopped mid-replay, a mount that is read-only when the volume is not. One warm colour, as
- *  `src/bin/top.mjs` gives a zombie, because the colour is the only way a table says so at a
- *  glance. */
-/** A figure that is not a reading. Dimmer than `INK_DIM`, so a column of em dashes reads as a
- *  column that is withholding rather than as a column that is broken. */
 
 /**
  * The mark for a figure this program has no reading for, and it is `src/bin/top.mjs`' and

@@ -416,39 +416,44 @@ function bindPalette(scheme, prefersDark = false) {
   INK = pal.INK;
   INK_DIM = pal.INK_DIM;
   RULE = pal.RULE;
+  /** The status strip's plate, a shade off the paper so the strip reads as chrome and not as a line
+   *  of the document. `src/bin/files.mjs` draws its address strip with the same role. */
   FOOT_FILL = pal.PLATE;
+  /**
+   * THE ONE COLOUR OF A MARK THIS PROGRAM PUTS OVER TEXT — the caret and the selection, which are two
+   * facts with one decision behind them: solid while the keyboard is in this window, an outline of
+   * the same box while it is elsewhere.
+   *
+   * BLACK BY INSTRUCTION, AND NOW BLACK WHERE THAT READS. The instruction's value is the LIGHT
+   * scheme's and the light scheme is the default, so a reader meets it at 20.60 against the paper.
+   * This file used to carry the figure the other way round and say so: on 0x12161c a black block
+   * differed from its paper by 18 of 255 and was a weak mark. `PALETTE`'s dark scheme inverts it for
+   * that reason, which is why `MARK_GLYPH` below exists.
+   *
+   * ONE CONSTANT AND NOT TWO, which is a claim about the design and not a saving: a caret and a
+   * selection are both "where the text is marked", and giving them separate tints would be inventing
+   * a distinction the reader was not offered. `www/m29.html` finds the caret by this ink and takes
+   * the LAST such fill in a batch, which the caret is — it is pushed after the selection's spans.
+   *
+   * THE GLYPHS INVERT OVER A FILLED MARK, which is a change of data and not of rule. The rule was
+   * always "the run keeps whichever of the screen's two colours stands off the mark", and this
+   * document's ink used to be the near-white one. A light paper makes the ink near-black — 1.28
+   * against the mark — so the glyph that stands off it is the paper, which is what the terminal has
+   * always drawn. Both marks are still drawn BEFORE the runs: the glyph paints over the block, so a
+   * caret sitting on a character does not hide it.
+   */
   MARK_INK = pal.MARK_INK;
   MARK_GLYPH = pal.MARK_GLYPH;
+  /* THE BARS' THREE TONES, and they are the plate and the two inks already in this file rather than
+   * three new ones: the track is the status strip's plate (so the chrome reads as one surface), the
+   * thumb is `INK_DIM`'s neighbour from `src/bin/files.mjs`'s `BAND_UNKNOWN`, and the edge is the
+   * dimmer ink. A thumb the colour of the track is a thumb nobody can see; a thumb the colour of the
+   * caret would claim to be the keyboard. */
   BAR_TRACK = pal.PLATE;
   BAR_THUMB = pal.BAR_THUMB;
   BAR_THUMB_EDGE = pal.BAR_THUMB_EDGE;
 }
 bindPalette(SCHEME_DEFAULT);
-/** The status strip's plate, a shade off the paper so the strip reads as chrome and not as a line
- *  of the document. `src/bin/files.mjs` draws its address strip with the same role. */
-/**
- * THE ONE COLOUR OF A MARK THIS PROGRAM PUTS OVER TEXT — the caret and the selection, which are two
- * facts with one decision behind them: solid while the keyboard is in this window, an outline of
- * the same box while it is elsewhere.
- *
- * BLACK BY INSTRUCTION, AND NOW BLACK WHERE THAT READS. The instruction's value is the LIGHT
- * scheme's and the light scheme is the default, so a reader meets it at 20.60 against the paper.
- * This file used to carry the figure the other way round and say so: on 0x12161c a black block
- * differed from its paper by 18 of 255 and was a weak mark. `PALETTE`'s dark scheme inverts it for
- * that reason, which is why `MARK_GLYPH` below exists.
- *
- * ONE CONSTANT AND NOT TWO, which is a claim about the design and not a saving: a caret and a
- * selection are both "where the text is marked", and giving them separate tints would be inventing
- * a distinction the reader was not offered. `www/m29.html` finds the caret by this ink and takes
- * the LAST such fill in a batch, which the caret is — it is pushed after the selection's spans.
- *
- * THE GLYPHS INVERT OVER A FILLED MARK, which is a change of data and not of rule. The rule was
- * always "the run keeps whichever of the screen's two colours stands off the mark", and this
- * document's ink used to be the near-white one. A light paper makes the ink near-black — 1.28
- * against the mark — so the glyph that stands off it is the paper, which is what the terminal has
- * always drawn. Both marks are still drawn BEFORE the runs: the glyph paints over the block, so a
- * caret sitting on a character does not hide it.
- */
 /** The unfocused outline's width, SURFACE px rather than CSS: a hairline that stays a hairline. */
 const SEL_EDGE_W = 1;
 /** The keysyms that extend a selection under Shift and drop one without it. A SET AND NOT A TEST
@@ -457,11 +462,6 @@ const SEL_EDGE_W = 1;
 const SELECT_MOVERS = new Set([
   WKEY_LEFT, WKEY_RIGHT, WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END, WKEY_PAGE_UP, WKEY_PAGE_DOWN,
 ]);
-/* THE BARS' THREE TONES, and they are the plate and the two inks already in this file rather than
- * three new ones: the track is the status strip's plate (so the chrome reads as one surface), the
- * thumb is `INK_DIM`'s neighbour from `src/bin/files.mjs`'s `BAND_UNKNOWN`, and the edge is the
- * dimmer ink. A thumb the colour of the track is a thumb nobody can see; a thumb the colour of the
- * caret would claim to be the keyboard. */
 
 /** Characters, not code units: `"x".length` is 1 and `"😀".length` is 2, and a caret column that
  *  counted code units would land between the halves of a surrogate pair — bytes no decoder reads

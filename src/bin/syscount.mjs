@@ -164,18 +164,18 @@ function bindPalette(scheme, prefersDark = false) {
   HEAD_INK = pal.HEAD_INK;
   RULE = pal.RULE;
   CURSOR_FILL = pal.SELECT_PLATE;
+  /** A loss's ink, and `src/bin/top.mjs`' zombie ink and `src/bin/xray.mjs`' failed-call ink are the
+   *  Same colour for the same reason: It is the one thing in the window a reader scans for, and a
+   *  colour is the only way a table says that at a glance. */
   LOSS_INK = pal.FAIL_INK;
+  /** A row whose calls all failed, or A process inside A call — the amber of a thing in flight. */
   INSIDE_INK = pal.INSIDE_INK;
+  /** The observer's own row, dimmer than the rest. An honest row and not noise, so it is drawn rather
+   *  Than hidden — but a reader looking for what the system is doing should not have to subtract this
+   *  window by eye. `m` is the key that takes it out of the figures. */
   SELF_INK = pal.SELF_INK;
 }
 bindPalette(SCHEME_DEFAULT);
-/** A loss's ink, and `src/bin/top.mjs`' zombie ink and `src/bin/xray.mjs`' failed-call ink are the
- *  Same colour for the same reason: It is the one thing in the window a reader scans for, and a
- *  colour is the only way a table says that at a glance. */
-/** A row whose calls all failed, or A process inside A call — the amber of a thing in flight. */
-/** The observer's own row, dimmer than the rest. An honest row and not noise, so it is drawn rather
- *  Than hidden — but a reader looking for what the system is doing should not have to subtract this
- *  window by eye. `m` is the key that takes it out of the figures. */
 
 /** The mark for A figure that was NOT measured, and it is `src/bin/files.mjs`', `src/bin/top.mjs`'
  *  And `src/bin/xray.mjs`' mark for the same question. An empty cell reads as a broken column and a
