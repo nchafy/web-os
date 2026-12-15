@@ -2457,6 +2457,13 @@ export const LINE_SPECIALS = Object.freeze({
   119:  floor("raiseToNextHigher", TRIG.WALK, "tag", true),
   128:  floor("raiseToNextHigher", TRIG.WALK, "tag", false),
   // Stairs, and the level exit.
+  /* `P_ShootSpecialLine` (`p_spec.c:1264-1302`): the three specials a BULLET fires. Episode one
+   * uses 46 and uses it four times, all on E1M9, so for a milestone those four switches could not
+   * be thrown by any means and the map could not be finished. 24 is written from the table beside
+   * it; 47 is owed, because `raiseToNearestAndChange` does not exist here yet and a row pointing at
+   * a verb this engine lacks would be a special that reports success and does nothing. */
+  24:   floor("raiseToLowestCeiling", TRIG.SHOOT, "tag", true),
+  46:   door("open", TRIG.SHOOT, "tag", false),
   8:    stairs(TRIG.WALK, "tag", true, { step: 8 }),
   7:    stairs(TRIG.USE, "tag", true, { step: 8 }),
   /* `turbo16`. Episode one uses neither, which is why they are written from `p_spec.c`'s table
@@ -2690,6 +2697,9 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
       /* `P_ChangeSwitchTexture`'s two halves, counted apart: a press and the swap back a
        * repeatable switch makes `BUTTONTIME` later (423). */
       switchesFlipped: 0, switchesReset: 0,
+      /* `P_ShootSpecialLine`'s two outcomes, counted apart: a monster's bullet may fire special 46
+       * and no other, and a refusal is correct rather than a miss (424). */
+      shootLinesFired: 0, shootLinesRefusedToMonsters: 0,
       /* `P_Move`'s spechit loop firing: a monster that walked into a door and opened it. Counted
        * rather than inferred from the door's own thinker, because a door a PLAYER opened is the
        * same thinker and the two are not the same event (411). */
@@ -2956,7 +2966,14 @@ function floorThinker(world, secIndex, row) {
   let target = sec.floor;
   switch (row.kind) {
     case "raiseToLowestCeiling":
-      target = lowestCeilingSurrounding(level, secLines, secIndex); break;
+      /* `EV_DoFloor`'s `raiseFloor` (`p_floor.c:371-381`) CLAMPS to the sector's own ceiling: a
+       * floor whose lowest surrounding ceiling is higher than its own stops at its own. Without the
+       * clamp such a sector rises through its ceiling and the room is a solid block with the player
+       * inside it -- and nothing refuses it, since `movePlane` is asked for a height and not for a
+       * sanity. `raiseFloorCrush`'s extra -8 is not written: this table has no row for it. */
+      target = Math.min(lowestCeilingSurrounding(level, secLines, secIndex),
+        level.sectors[secIndex].ceil);
+      break;
     case "lowerToHighestFloor": target = highestFloorSurrounding(level, secLines, secIndex); break;
     case "lowerToLowestFloor": target = lowestFloorSurrounding(level, secLines, secIndex); break;
     case "raiseToNextHigher": target = nextHighestFloor(level, secLines, secIndex); break;
@@ -2973,6 +2990,39 @@ function floorThinker(world, secIndex, row) {
       return movePlane(world, secIndex, this.speed, this.target, false) === PLANE.PASTDEST;
     },
   };
+}
+
+/**
+ * `P_ShootSpecialLine` (`p_spec.c:1264-1302`): the specials a bullet fires.
+ *
+ * **It is called BEFORE the two-sided and opening tests, and that placement is the mechanism.**
+ * `PTR_ShootTraverse` runs `if (li->special) P_ShootSpecialLine(...)` as the first thing it does
+ * with a line (`p_map.c:915-921`), so a shot that PASSES THROUGH a window still fires that window's
+ * shoot special. Putting it on the stopping path instead would make a shootable switch on a
+ * two-sided frame unreachable, which is most of where mappers put them.
+ *
+ * **Only 46 may be fired by a monster** (`p_spec.c:1271-1283`). The switch there has one case and
+ * the default is a refusal, which is why this is a membership test and not a flag on the row: the
+ * question "may a non-player shoot this" has one answer per special and belongs beside them.
+ *
+ * Episode one uses 46 and uses it four times, all on E1M9. For a milestone those four switches
+ * could not be thrown by any means, so the map could not be finished.
+ */
+const MONSTER_SHOOTABLE = Object.freeze(new Set([46]));
+
+export function shootSpecialLine(world, lineIndex, actor) {
+  const L = world.level.lines[lineIndex];
+  if (!L || !L.special) return null;
+  const row = LINE_SPECIALS[L.special];
+  if (!row || row.trig !== TRIG.SHOOT) return null;
+  const isPlayer = actor === world.player || (actor && actor.monster === false);
+  if (!isPlayer && !MONSTER_SHOOTABLE.has(L.special)) {
+    world.stats.shootLinesRefusedToMonsters += 1;
+    return null;
+  }
+  const r = fireLine(world, lineIndex, TRIG.SHOOT, actor, 0);
+  if (r.fired) world.stats.shootLinesFired += 1;
+  return r;
 }
 
 /**
@@ -3137,7 +3187,10 @@ function buildStairs(world, lineIndex, row, secs) {
  * `useAgain` is `!row.once`: `P_ChangeSwitchTexture(line, 0)` for an S1 and `(line, 1)` for an SR.
  */
 function pressSwitch(world, lineIndex, row) {
-  if (row.trig !== TRIG.USE || row.target === "self") return null;
+  /* `TRIG.SHOOT` is here too, and for the same reason: `P_ShootSpecialLine` calls
+   * `P_ChangeSwitchTexture` for all three of its specials, with `useAgain` 0, 1, 0 -- which is
+   * `!row.once` over 24, 46 and 47 exactly as it is over the USE rows. */
+  if ((row.trig !== TRIG.USE && row.trig !== TRIG.SHOOT) || row.target === "self") return null;
   return changeSwitchTexture(world, lineIndex, !row.once);
 }
 
@@ -3176,7 +3229,13 @@ export function fireLine(world, lineIndex, trigger, actor, side = 0) {
    * `P_UseSpecialLine` answers true for a monster at a locked manual door, so `P_Move` reports a
    * successful step and `A_Chase` waits a tic before re-choosing. Not modelled, and said so here
    * rather than left to be rediscovered. */
-  if (actor && actor.monster) {
+  /* **`TRIG.SHOOT` is excluded, and not because a monster may shoot anything.**
+   * `P_ShootSpecialLine` carries its OWN allowlist -- one case, special 46 -- and neither of
+   * `P_UseSpecialLine`'s two tests: no `ML_SECRET` test and no consultation of the row
+   * (`p_spec.c:1271-1283`). `MONSTER_SHOOTABLE` is that allowlist, applied by `shootSpecialLine`
+   * before it gets here, so running this gate as well would refuse a monster's bullet at the one
+   * special the original lets it fire. */
+  if (actor && actor.monster && trigger !== TRIG.SHOOT) {
     if (L.flags & ML_SECRET) return { fired: false, why: "secret" };
     if (!row.monster) return { fired: false, why: "monsters-may-not" };
   }
@@ -5090,6 +5149,7 @@ export function lineAttack(world, from, angle, range, slope, damage) {
     const dist = range * it.frac;
     if (!it.thing) {
       const L = level.lines[it.line];
+      shootSpecialLine(world, it.line, from);
       let wall = (L.flags & ML_TWOSIDED) === 0;
       const [openTop, openBottom] = wall ? [0, 0] : openingOf(level, L);
       /* A line FLAGGED two-sided with no back side. `P_LineOpening` guards it explicitly

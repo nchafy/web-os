@@ -5799,7 +5799,8 @@ and
 419. **A powerup grants a power with a clock, and four of the six grant nothing else.**
     `P_GivePower` (`p_inter.c:531-573`) is six branches over `powertype_t`, and only two of them do
     anything a player can feel today: `pw_strength` heals to `MAXHEALTH` (`p_local.h:33`) and
-    arms the fist, and `pw_ironfeet` is read by `P_PlayerInSpecialSector`. `pw_invulnerability`, `pw_invisibility`,
+    arms the fist, and `pw_ironfeet` is read by `P_PlayerInSpecialSector`.
+    `pw_invulnerability`, `pw_invisibility`,
     `pw_allmap` and `pw_infrared` are each a single field write whose only reader is a renderer this
     engine does not have — a `COLORMAP` swap, `MF_SHADOW`, the automap and the light level. They are
     collected and inert, and `INERT_POWERS` names them so the inertness is DECLARED rather than
@@ -5817,7 +5818,8 @@ and
     asymmetry (`player->powers[pw_strength] = 1` with no tic count) and `P_PlayerThink`'s
     (`p_user.c:472-486` decrements the others; the berserk's own figure is only read for the palette
     flash). Measured: a berserk pack heals 40 to 100, sets `readyweapon` to the fist, and its field
-    is 1 and rising rather than 2100 and falling. `--control berserk-is-a-timer` makes it a timer and
+    is 1 and rising rather than 2100 and falling. `--control berserk-is-a-timer` makes it a timer
+    and
     moves `berserkCountsUp` alone.
 
     **A timed power is always re-taken and its clock reset**, where the computer map is the one that
@@ -5972,7 +5974,8 @@ and
     a bug.
 
     **100 of the episode's 149 USE specials carry no switch art at all** — a door face wearing an SR
-    Open Door, say — and `P_ChangeSwitchTexture` correctly matches nothing there. So "changed" cannot
+    Open Door, say — and `P_ChangeSwitchTexture` correctly matches nothing there. So "changed"
+    cannot
     be scored against "pressed", and the only reading that means anything is changed against the
     lines that CARRY a switch texture.
 
@@ -5990,3 +5993,51 @@ and
     `EV_VerticalDoor` and never reach `P_ChangeSwitchTexture` (`p_spec.c:1012-1030`). Those rows are
     exactly this table's `target: "self"` rows, because a manual door acts on the line's own back
     sector and a switch acts on a tag.
+
+424. **A bullet fires a line special, and four switches on E1M9 could not be thrown at all.**
+    `P_ShootSpecialLine` (`p_spec.c:1264-1302`) handles 24, 46 and 47; episode one uses 46 and uses
+    it four times, all on E1M9, so for a milestone that map could not be finished by any means.
+
+    **It is called BEFORE the two-sided and opening tests, and that placement is the mechanism.**
+    `PTR_ShootTraverse` runs `if (li->special) P_ShootSpecialLine(...)` as the first thing it does
+    with a line (`p_map.c:915-921`), so a shot that PASSES THROUGH a window still fires that
+    window's shoot special. Putting it on the stopping path would make a shootable switch on a
+    two-sided frame unreachable, which is most of where mappers put them. **No control for it:**
+    measured, none of E1M9's four is ever passed through from a reachable spot
+    (`shootLinesFiredPassingThrough` is 0), so this WAD cannot tell the two placements apart. The
+    placement is transcribed and said to be untested here rather than guarded by a lever that
+    reaches nothing.
+
+    **Only 46 may be fired by a non-player** (`p_spec.c:1271-1283`) — one case and a refusing
+    default — and the allowlist is asked in all three directions. A monster fires 46; a monster is
+    refused 24 at the allowlist and not somewhere incidental; a player fires 24. Without the third,
+    "a monster cannot fire 24" is satisfied by nothing being able to. **24 does not occur in episode
+    one, so it is PLANTED on a copy of a line**: the question is about the allowlist, and leaving it
+    unasked would make `MONSTER_SHOOTABLE` an assertion over a constant.
+
+    **`TRIG.SHOOT` is excluded from `fireLine`'s non-player gate, and not because a monster may
+    shoot anything.** `P_ShootSpecialLine` carries its own allowlist and neither of
+    `P_UseSpecialLine`'s two tests — no `ML_SECRET` test and no consultation of the row. Running
+    both gates refused a monster's bullet at the one special the original lets it fire, measured.
+
+    **`shootLinesFrontTexChanged` is 1 and not 4, and that is correct.** Only one of the four carries
+    switch art (`SW1STON2`); the others are SPACEW3 twice and SKSPINE2, plain wall, where
+    `P_ChangeSwitchTexture` matches nothing. A clause asserting 4 would assert the port into a bug.
+
+    **The standoff is searched, and the search succeeding is a reading of its own.** A guessed 48
+    units put the player behind a wall for three of the four, which reads as a dead engine. A spot
+    is accepted only when the trace demonstrably reaches the line.
+
+    **A fresh world per shot.** One shared world let the monster's shot on line 167 open tag 19, and
+    the player's shot at the planted 24 — also tag 19 — was then refused `already-moving`, which
+    read as a player unable to fire a shoot special at all.
+
+    **`raiseFloor` clamps to the sector's own ceiling** (`p_floor.c:371-381`), and the reading is
+    the TARGET and never "it fired": an unclamped raiseFloor fires perfectly well and then raises
+    the floor through its ceiling, leaving every success reading green and the room a solid block
+    with the player inside it. 592 of the episode's 2,868 sectors have a lowest surrounding ceiling
+    above their own, by up to 1,176 units, so the clamp is not a theoretical guard.
+    `raiseFloorCrush`'s extra -8 is not written: this table has no row for it.
+
+    **47 is owed**, because `raiseToNearestAndChange` does not exist here yet and a row pointing at
+    a verb this engine lacks would be a special that reports success and does nothing.

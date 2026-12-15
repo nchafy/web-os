@@ -977,6 +977,136 @@ function readingsOf(mod) {
     }
   }
 
+  /* The shootable switches, on the one map in episode one that has any: E1M9, special 46, four
+   * times. For a milestone none of the four could be thrown by any means and the map could not be
+   * finished.
+   *
+   * The standoff is SEARCHED and the search's success is a reading of its own: a guessed 48 units
+   * put the player behind a wall for three of the four, which reads as a dead engine. A spot is
+   * accepted when the trace demonstrably reaches the line -- `wall === li` -- or the special fired,
+   * never because the arithmetic says the player ought to be able to see it. */
+  {
+    const lv = mod.readLevel(wad, "E1M9");
+    const lines = [];
+    for (let i = 0; i < lv.lines.length; i += 1) if (lv.lines[i].special === 46) lines.push(i);
+    let reached = 0, fired = 0, frontChanged = 0, passedThrough = 0, carryingArt = 0;
+    for (const li of lines) {
+      const L = lv.lines[li];
+      const mx = (lv.vertX[L.v1] + lv.vertX[L.v2]) / 2;
+      const my = (lv.vertY[L.v1] + lv.vertY[L.v2]) / 2;
+      const dx = lv.vertX[L.v2] - lv.vertX[L.v1], dy = lv.vertY[L.v2] - lv.vertY[L.v1];
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len, ny = dx / len;
+      if (L.right >= 0) {
+        const f = lv.sides[L.right];
+        if ([f.upper, f.middle, f.lower].some((t) => mod.SWITCH_OF.has(t))) carryingArt += 1;
+      }
+      let done = false;
+      for (const sgn of [1, -1]) {
+        for (const away of [16, 24, 32, 48, 64, 96]) {
+          if (done) break;
+          const w = mod.makeWorld(lv);
+          w.player = mod.spawnPlayer(lv);
+          const p = w.player;
+          p.x = mx + nx * sgn * away; p.y = my + ny * sgn * away;
+          p.sector = mod.sectorAt(lv, p.x, p.y);
+          if (p.sector < 0) continue;
+          p.z = lv.sectors[p.sector].floor; p.floorZ = p.z;
+          p.angle = Math.atan2(my - p.y, mx - p.x);
+          const side = L.right >= 0 ? lv.sides[L.right] : null;
+          const was = side ? [side.upper, side.middle, side.lower].join("|") : "";
+          const r = mod.lineAttack(w, p, p.angle, 2048, 0, 10);
+          if (r.wall !== li && w.stats.shootLinesFired === 0) continue;
+          done = true;
+          reached += 1;
+          if (w.stats.shootLinesFired > 0) fired += 1;
+          /* The shot CONTINUING past a line it fired is `P_ShootSpecialLine`'s placement: it runs
+           * before the two-sided and opening tests, so a switch on a window frame works. */
+          if (w.stats.shootLinesFired > 0 && r.wall !== li) passedThrough += 1;
+          if (side && [side.upper, side.middle, side.lower].join("|") !== was) frontChanged += 1;
+        }
+      }
+    }
+    out.shootLinesInTheEpisode = lines.length;
+    out.shootLinesReached = reached;
+    out.shootLinesFired = fired;
+    out.shootLinesCarryingArt = carryingArt;
+    out.shootLinesFrontTexChanged = frontChanged;
+    out.shootLinesFiredPassingThrough = passedThrough;
+
+    /* A monster's bullet may fire 46 and no other shoot special. 24 does not occur in episode one,
+     * so it is PLANTED on a copy of a line: the question is about the allowlist and not about this
+     * WAD, and leaving it unasked would make `MONSTER_SHOOTABLE` an assertion over a constant. */
+    {
+      /* A FRESH world per shot. The first version reused one, so the monster's shot on line 167
+       * opened tag 19 and the player's shot at the planted 24 -- also tag 19 -- was then refused
+       * `already-moving`, which read as the player being unable to fire a shoot special at all. */
+      const monsterOn = (li) => {
+        const w = mod.makeWorld(lv);
+        w.player = mod.spawnPlayer(lv);
+        const r = mod.shootSpecialLine(w, li, w.mobjs.find((x) => x.monster));
+        return { fired: r && r.fired ? 1 : 0, refused: w.stats.shootLinesRefusedToMonsters };
+      };
+      out.monsterFired46 = monsterOn(lines[0]).fired;
+      const planted = lv.lines.findIndex((L) => L.special === 0 && L.right >= 0);
+      if (planted >= 0) {
+        const keptTag = lv.lines[planted].tag;
+        lv.lines[planted].special = 24;
+        lv.lines[planted].tag = 19;
+        const m24 = monsterOn(planted);
+        out.monsterFired24 = m24.fired;
+        out.monsterRefusedAtTheAllowlist = m24.refused;
+        const w2 = mod.makeWorld(lv);
+        w2.player = mod.spawnPlayer(lv);
+        const rp = mod.shootSpecialLine(w2, planted, w2.player);
+        out.playerFired24 = rp && rp.fired ? 1 : 0;
+        lv.lines[planted].special = 0;
+        lv.lines[planted].tag = keptTag;
+      } else {
+        out.monsterFired24 = -1; out.monsterRefusedAtTheAllowlist = -1; out.playerFired24 = -1;
+      }
+    }
+  }
+
+  /* `raiseFloor`'s clamp to the sector's own ceiling, over the whole episode.
+   *
+   * The reading is the TARGET a floor thinker computes and not whether a special fired: an
+   * unclamped raiseFloor fires perfectly well and then raises the floor through the ceiling, so
+   * every "it worked" reading is green in both worlds. 592 of the episode's 2,868 sectors have a
+   * lowest surrounding ceiling above their own -- by up to 1,176 units -- so the clamp is not a
+   * theoretical guard. */
+  {
+    let candidates = 0, overshooting = 0;
+    for (let m = 1; m <= 9; m += 1) {
+      const lv = mod.readLevel(wad, `E1M${m}`);
+      const w = mod.makeWorld(lv);
+      for (let i = 0; i < lv.sectors.length; i += 1) {
+        const lc = mod.lowestCeilingSurrounding(lv, w.secLines, i);
+        if (!Number.isFinite(lc) || lc <= lv.sectors[i].ceil) continue;
+        candidates += 1;
+        /* Driven through `fireLine` on a PLANTED special rather than by calling the thinker
+         * builder, which is not exported -- the target is read off the thinker the engine made. */
+        const li = lv.lines.findIndex((L) => L.special === 0 && L.right >= 0);
+        if (li < 0) continue;
+        const keptTag = lv.lines[li].tag;
+        const keptSecTag = lv.sectors[i].tag;
+        lv.lines[li].special = 24;
+        lv.lines[li].tag = 31337;
+        lv.sectors[i].tag = 31337;
+        const w2 = mod.makeWorld(lv);
+        w2.player = mod.spawnPlayer(lv);
+        mod.fireLine(w2, li, TRIG.SHOOT, w2.player, 0);
+        const th = w2.thinkers.find((t) => t.verb === "floor" && t.sector === i);
+        if (th && th.target > lv.sectors[i].ceil) overshooting += 1;
+        lv.lines[li].special = 0;
+        lv.lines[li].tag = keptTag;
+        lv.sectors[i].tag = keptSecTag;
+      }
+    }
+    out.raiseFloorCandidates = candidates;
+    out.raiseFloorTargetsOverTheirCeiling = overshooting;
+  }
+
   return out;
 }
 
@@ -1155,6 +1285,34 @@ ok("...while a one-shot switch is left pressed for good",
   && BASE.oneShotSwitchStayedPressed === 1,
   { found: BASE.oneShotSwitchFound, pressed: BASE.oneShotSwitchPressed,
     stayed: BASE.oneShotSwitchStayedPressed });
+
+/* The shootable switches. Four on E1M9, special 46, and before this none could be thrown.
+ *
+ * `shootLinesFrontTexChanged` is 1 and not 4, and that is correct: only one of the four carries
+ * switch art (`SW1STON2`); the other three are plain wall -- SPACEW3 twice and SKSPINE2 -- so
+ * `P_ChangeSwitchTexture` matches nothing on them and returns, as it does for 100 of the episode's
+ * USE specials. A clause asserting 4 would assert the port into a bug. */
+ok("a bullet fires a shoot special, on every one in the episode",
+  BASE.shootLinesInTheEpisode === 4 && BASE.shootLinesReached === 4
+  && BASE.shootLinesFired === 4 && BASE.shootLinesCarryingArt === 1
+  && BASE.shootLinesFrontTexChanged === BASE.shootLinesCarryingArt,
+  { lines: BASE.shootLinesInTheEpisode, reached: BASE.shootLinesReached,
+    fired: BASE.shootLinesFired, carryingArt: BASE.shootLinesCarryingArt,
+    changed: BASE.shootLinesFrontTexChanged });
+/* The allowlist, asked in all three directions. A monster may fire 46; a monster may NOT fire 24,
+ * and is refused at the allowlist rather than somewhere incidental; a player may fire 24. Without
+ * the third, "monsters cannot fire 24" is satisfied by nothing being able to. */
+ok("...and a monster's bullet fires 46 and no other, while a player's fires both",
+  BASE.monsterFired46 === 1 && BASE.monsterFired24 === 0
+  && BASE.monsterRefusedAtTheAllowlist === 1 && BASE.playerFired24 === 1,
+  { monster46: BASE.monsterFired46, monster24: BASE.monsterFired24,
+    refusedAtAllowlist: BASE.monsterRefusedAtTheAllowlist, player24: BASE.playerFired24 });
+
+/* The clamp, read as the TARGET and not as "it fired". An unclamped raiseFloor fires perfectly
+ * well and then raises the floor through its own ceiling, leaving every success reading green. */
+ok("a raiseFloor stops at its own ceiling, on all 592 sectors that would overshoot",
+  BASE.raiseFloorCandidates === 592 && BASE.raiseFloorTargetsOverTheirCeiling === 0,
+  { candidates: BASE.raiseFloorCandidates, overshooting: BASE.raiseFloorTargetsOverTheirCeiling });
 
 const BREAKS = {
   "use-stops-at-the-first-line": {
@@ -1537,6 +1695,51 @@ const BREAKS = {
     mustMove: ["repeatableSwitchesResetEarly"],
     mustHold: ["switchesCarryingArt", "switchesChanged", "switchesChangedToTheirPartner",
       "repeatableSwitchesCarryingArt", "repeatableSwitchesReset", "oneShotSwitchPressed"],
+  },
+  /* THE TREE AS IT SHIPPED: no line special was reachable by a bullet, so E1M9's four switches
+   * could not be thrown by any means and the map could not be finished. */
+  "shoot-lines-are-dead": {
+    why: "a bullet reaching a line fires nothing, as it did before `P_ShootSpecialLine` was "
+      + "transcribed (`p_spec.c:1264-1302`): E1M9's four switches cannot be thrown at all",
+    find: "      shootSpecialLine(world, it.line, from);",
+    with: "      void it;",
+    mustMove: ["shootLinesFired", "shootLinesFrontTexChanged"],
+    mustHold: ["shootLinesInTheEpisode", "shootLinesReached", "shootLinesCarryingArt",
+      "monsterFired46", "monsterFired24", "playerFired24", "switchesChanged"],
+  },
+  /* The allowlist emptied. `P_ShootSpecialLine`'s non-player switch has ONE case, and a monster
+   * that can fire nothing is as wrong as one that can fire everything. */
+  "monsters-shoot-nothing": {
+    why: "`P_ShootSpecialLine`'s non-player allowlist is empty, so a monster's bullet fires no "
+      + "line special at all where the original lets it fire 46 (`p_spec.c:1271-1283`)",
+    find: "const MONSTER_SHOOTABLE = Object.freeze(new Set([46]));",
+    with: "const MONSTER_SHOOTABLE = Object.freeze(new Set([]));",
+    mustMove: ["monsterFired46"],
+    mustHold: ["monsterFired24", "playerFired24", "shootLinesFired", "shootLinesReached",
+      "shootLinesFrontTexChanged"],
+  },
+  /* The allowlist widened to every shoot special. A monster opening a raise-floor switch by
+   * accident is the defect in the other direction. */
+  "monsters-shoot-anything": {
+    why: "the non-player allowlist is not consulted, so a monster's bullet fires 24 as well as 46 "
+      + "-- `P_ShootSpecialLine`'s default for a non-player is a refusal",
+    find: "  if (!isPlayer && !MONSTER_SHOOTABLE.has(L.special)) {",
+    with: "  if (false) {",
+    mustMove: ["monsterFired24", "monsterRefusedAtTheAllowlist"],
+    mustHold: ["monsterFired46", "playerFired24", "shootLinesFired", "shootLinesReached"],
+  },
+  /* `raiseFloor`'s clamp to the sector's own ceiling (`p_floor.c:377-379`). Without it a floor
+   * whose lowest surrounding ceiling is higher than its own rises THROUGH its ceiling, and nothing
+   * refuses it: `movePlane` is asked for a height, not for a sanity. */
+  "raise-floor-past-its-ceiling": {
+    why: "a raiseFloor target is the lowest surrounding ceiling with no clamp to the sector's own, "
+      + "so such a floor rises through its ceiling and the room becomes a solid block",
+    find: "      target = Math.min(lowestCeilingSurrounding(level, secLines, secIndex),\n"
+      + "        level.sectors[secIndex].ceil);",
+    with: "      target = lowestCeilingSurrounding(level, secLines, secIndex);",
+    mustMove: ["raiseFloorTargetsOverTheirCeiling"],
+    mustHold: ["raiseFloorCandidates", "playerFired24", "monsterFired46", "monsterFired24",
+      "shootLinesFired", "shootLinesReached"],
   },
 };
 
