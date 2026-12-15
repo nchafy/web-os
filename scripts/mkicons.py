@@ -337,26 +337,13 @@ DRAWINGS = {
 }
 
 
-def png_bytes(rows, side=SIDE):
+def png_bytes(rows):
     """8-bit RGBA, one IDAT, filter 0 on every scanline.
 
     FILTER 0 AND NOT A SEARCH. A filter heuristic would buy a few hundred bytes on eleven files and
     would make the output depend on the heuristic, which `--check` then has to reproduce exactly.
     Deterministic beats small here: flat art at level 9 is already 1-3 KB.
-
-    `side` is a parameter rather than this module's `SIDE` because `scripts/mkfavicon.py` writes a
-    16, a 32 and a 192 through this same encoder. A second encoder beside it would be a second
-    answer to "how a PNG is written", and the two drift on the field a `--check` compares bytes of.
     """
-    # THE HEADER IS ASSERTED AGAINST THE ROWS, because neither drift gate can catch a disagreement:
-    # each compares this generator's output to this generator's output, so a caller that passes a
-    # grid's edge where the scaled edge was meant writes an IHDR of 32 over 192 rows, re-renders
-    # byte-identical, and stays green while every decoder refuses the file.
-    if len(rows) != side or any(len(row) != side * 4 for row in rows):
-        raise ValueError(
-            "png_bytes: IHDR says %d x %d, got %d row(s) of %s bytes"
-            % (side, side, len(rows), sorted({len(row) for row in rows})))
-
     raw = bytearray()
     for row in rows:
         raw.append(0)
@@ -366,7 +353,7 @@ def png_bytes(rows, side=SIDE):
         out = struct.pack(">I", len(payload)) + tag + payload
         return out + struct.pack(">I", zlib.crc32(tag + payload) & 0xFFFFFFFF)
 
-    ihdr = struct.pack(">IIBBBBB", side, side, 8, 6, 0, 0, 0)
+    ihdr = struct.pack(">IIBBBBB", SIDE, SIDE, 8, 6, 0, 0, 0)
     return (b"\x89PNG\r\n\x1a\n"
             + chunk(b"IHDR", ihdr)
             + chunk(b"IDAT", zlib.compress(bytes(raw), 9))
