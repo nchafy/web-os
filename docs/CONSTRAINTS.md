@@ -5108,3 +5108,110 @@ and
     about 10 px tall, which is what the original draws too. What made it read as an invisible
     attacker is 398 and this: nothing ever closed the distance, so the only monsters acting were
     the far ones with a clear line.
+
+401. **A weapon fired on a key EVENT where Doom reads a held BUTTON, so a weapon had no rate and a
+    direction press stopped the chaingun dead.** `P_PlayerThink` samples
+    `cmd->buttons & BT_ATTACK` once a tic (`p_user.c`), and `A_WeaponReady` accepts that sample only
+    once the psprite is back in `S_*_READY` (`p_pspr.c:300-348`) — so the state chain IS the
+    cooldown and a held button is a STATE, not an event.
+
+    This port called `fireWeapon` from `handleKey`. Two consequences, and neither is visible from
+    `fireWeapon`, which was correct throughout:
+
+    - **No rate.** `player.fireTics` was set by every shot and never read to refuse one, so a
+      player who mashed the key fired as fast as the keyboard repeats.
+    - **The chaingun stops when you move.** `src/wm/winhost.mjs` does not read `event.repeat`, so a
+      held key arrives as a stream of presses — and a keyboard auto-repeats only its NEWEST key.
+      Press a direction and the stream becomes that direction's, so the burst ends.
+
+    **Measured at the keyboard, in `bench/m37-doom/play.mjs`.** Holding fire for 60 tics with
+    nothing else pressed: 15 shots fixed, 60 shipped. The same 60 tics with a direction pressed on
+    tic 5: **15 fixed, 6 shipped** — the six tics before the repeats moved. Mashing the pistol every
+    tic: 4 fixed (its chain is 4+6+4 = 14 tics, so 60 tics allows 5 at most), 60 shipped.
+
+    **Two controls, because the defect has two halves and one patch cannot be both.**
+    `--control no-refire-gate` removes the one gate in `fireWeapon`, and
+    `--control fire-on-the-key-event` is the whole of what `git show HEAD:src/bin/doom.mjs` was,
+    in three edits. The two are told apart by the RATIO between the chaingun's two readings and
+    not by either alone: 60/60 for the gate alone against 60/6 for the shipped world. A control
+    declaring only "the rates moved" would not distinguish them.
+
+    **The rig had to be built before any of it was assertable.** 146 clauses were green over all
+    four of 398, 399, 400 and this, because every other rig in `bench/m37-doom/` calls an engine
+    function and reads what it returned, and each of the four is about the ROUTE from a key to the
+    screen. `play.mjs` presses keys instead, and asserts the live loop's own call order against
+    `src/bin/doom.mjs`'s text so it cannot drift into measuring a loop nobody runs.
+
+    `A_ReFire`'s placement came with it: `player.refire` is zeroed the moment the button is up and
+    incremented per shot, which is what `P_GunShot`'s `accurate = !player->refire` reads, so the
+    first shot of a burst is dead-centre and the rest spray. `P_CheckAmmo`'s fallback chain
+    (plasma → chaingun → shotgun → pistol → rocket → BFG at >40 cells → fist) came with it too.
+
+402. **`P_CheckSight` has no distance term, and a 2,048-unit cap on it was the second half of "the
+    enemies just stand there".** `p_sight.c`'s `P_CheckSight` tests the REJECT table, then
+    `P_CrossBSPNode` over the sight line; there is no range check anywhere in it, and
+    `P_LookForPlayers` applies none either. This port carried `if (dist > SIGHT_RANGE) return;`,
+    so a monster more than 2,048 units away never woke however clear the line.
+
+    E1M1's main courtyard is wider than that, which is why the reader met rows of monsters standing
+    still in the open. The line is deleted rather than raised: a cap at any value is a different
+    algorithm, and the REJECT table (commit `de1381f`) is the real cheap rejection Doom uses.
+
+403. **Damage must wake a monster, and `P_DamageMobj` does it outside the pain branch.**
+    `p_inter.c:755-789`: `target->reactiontime = 0` and `MF_JUSTHIT` are set for every hit, and the
+    promotion out of `S_*_STND` happens whether or not `painchance` rolled. A port that woke a
+    monster only when it flinched leaves a monster with a bad roll standing still while being shot,
+    which is the "enemies I can't kill" report — they were killable, and they never reacted.
+
+404. **A monster with no brakes fires about four times too often.** `A_Chase` (`p_enemy.c:838-927`)
+    carries two that this port had neither of: a `MF_JUSTATTACKED` branch that clears the flag,
+    calls `P_NewChaseDir` and returns without attacking, and `&& !actor->movecount` on the missile
+    gate, so a monster must finish its current leg of movement before shooting again.
+    `P_CheckMissileRange`'s `MF_JUSTHIT` clause (`p_enemy.c:534-540`) is the matching release: a
+    monster that was just hit answers true at once and shoots back.
+
+405. **`P_CheckMeleeRange` adds the TARGET's radius and not the attacker's.**
+    `p_enemy.c:489-503`: `dist = P_AproxDistance(...); if (dist >= MELEERANGE - 20*FRACUNIT +
+    pl->info->radius) return false;` — one subtraction of the 20-unit slack and one radius, the
+    player's. This port added the attacker's radius as well and applied the slack twice over, so an
+    imp reached about 1.5× as far as it should and a reader was hit from outside arm's length.
+
+406. **Every locked door in the episode was locked for ever, because the card the player picked up
+    and the card the door read were two different objects.** `P_GiveCard` writes
+    `player->cards[]` (`p_inter.c:281`) and `EV_VerticalDoor` reads that same array
+    (`p_doors.c:369-410`) — one fact, one place. This port had `collect` write `player.keys` and
+    `fireLine` ask `world.keys`, a `Set` **nothing in the tree ever added to**:
+    `grep -rn "keys\.add" src bench www` returned nothing. So the pickup printed "Picked up a blue
+    keycard." and the door did not move. E1M1 has one blue keycard and four blue-locked lines, and
+    none of them is optional.
+
+    The second copy is gone rather than synchronised. A value crossing a boundary is declared once
+    and derived on the other side; here it was born drifted, which is the case the rule is for.
+
+    **Two controls, in opposite directions, because one reading cannot see both.**
+    `--control no-lock` opens every locked door and moves `lockedRefused`;
+    `--control key-on-the-world` restores the world-level set and moves `lockedOpensWithKey`.
+    A tree with only the first clause is green in the shipped world.
+
+    **The fixture had to stop writing the door's own copy.** `bench/m37-doom/specials.mjs` set
+    `w2.keys = new Set(["blue"])` and asserted the door opened — which is true in a tree where the
+    pickup is wired to nothing at all. It now collects `PICKUPS[5]` through the real `collect` and
+    presses the door with that player, so the clause spans the boundary the defect lived on.
+
+407. **The deathmatch and skill filter reached monsters only, so E1M1 handed out the deathmatch
+    arsenal.** `P_SpawnMapThing` (`p_mobj.c:1014-1053`) drops a thing with `MTF_MULTIPLAYER` and a
+    thing outside the skill's bit **before it looks up a type at all**, so an item is filtered by
+    exactly the two tests a monster is. This port ran `thingAppears` inside `spawnMobjs`' monster
+    branch, below `if (!info) continue;`, so it reached no item: every filtered weapon, powerup and
+    ammo box stood in the level and every one was collectable. A player finished the first level
+    with the plasma gun and 200 armour.
+
+    **Measured on E1M1 at the default skill: 74 of its things are filtered, and a deathmatch
+    thing answers 0 touches where it answered 1.** `--control filter-monsters-only` is the shipped
+    world. The clip and stimpack clauses **hold** under it, which is the informative half — both
+    fixtures use things that appear at every skill, so 46 clauses about collecting were green over
+    a level that was handing out the arsenal.
+
+    The flag is read off the WAD's own bit in the rig and never through `thingAppears`, because
+    that function is the subject: a reading derived from the code under test agrees with it in
+    every world.

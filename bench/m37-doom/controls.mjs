@@ -380,6 +380,37 @@ function readingsOf(mod) {
     out.stimGoneAfter = th.taken === true ? 1 : 0;
   }
 
+  /* ---- which things are in the level at all ---------------------------------------------------
+   *
+   * `P_SpawnMapThing` drops a deathmatch-only thing and an out-of-skill thing before it looks up a
+   * type, so the filter reaches an ITEM exactly as it reaches a monster. This port ran it inside
+   * the monster branch and so reached no item: E1M1's deathmatch arsenal stood in the level and
+   * was collectable (407).
+   *
+   * The candidate is found by the WAD's own flag bit and NOT by `thingAppears`, because that
+   * function is the subject here -- a reading derived from the code under test agrees with it in
+   * every world.
+   */
+  {
+    const level = mod.readLevel(wad, "E1M1");
+    mod.makeWorld(level);                      // the spawn pass is where the filter is applied
+    out.thingsInMap = level.things.length;
+    out.thingsFiltered = level.things.filter((t) => t.absent).length;
+    out.dmWeaponsInMap = level.things.filter(
+      (t) => (t.flags & mod.MTF_MULTIPLAYER) !== 0
+        && mod.PICKUPS[t.type] && mod.PICKUPS[t.type].give === "weapon").length;
+
+    const dmAt = level.things.findIndex(
+      (t) => (t.flags & mod.MTF_MULTIPLAYER) !== 0 && mod.PICKUPS[t.type]);
+    out.dmThingFound = dmAt >= 0 ? 1 : 0;
+    out.dmThingTouches = -1;
+    if (dmAt >= 0) {
+      const p = mod.spawnPlayer(level);
+      p.x = level.things[dmAt].x; p.y = level.things[dmAt].y;
+      out.dmThingTouches = mod.touchThings(level, p).filter((g) => g.index === dmAt).length;
+    }
+  }
+
   /* ---- the ceilings, which are the other half of a refusal ----------------------------------- */
   {
     const p = mod.spawnPlayer(lvl);
@@ -565,6 +596,11 @@ ok("and is still on the floor afterwards", BASE.stimStillThere === 1,
 ok("and the same one heals exactly ten when hurt",
   BASE.stimWhenHurtTaken === 1 && BASE.stimHealedBy === 10,
   { taken: BASE.stimWhenHurtTaken, healed: BASE.stimHealedBy });
+ok("the deathmatch and skill filter reaches an item and not only a monster",
+  BASE.dmThingFound === 1 && BASE.thingsFiltered > 0 && BASE.dmWeaponsInMap > 0
+    && BASE.dmThingTouches === 0,
+  { filtered: BASE.thingsFiltered, ofThings: BASE.thingsInMap,
+    deathmatchWeapons: BASE.dmWeaponsInMap, touches: BASE.dmThingTouches });
 ok("a backpack doubles the ammo ceiling",
   BASE.bulletCeiling === 200 && BASE.bulletCeilingWithPack === 400,
   { plain: BASE.bulletCeiling, withPack: BASE.bulletCeilingWithPack });
@@ -699,6 +735,21 @@ const BREAKS = {
     with: "    th.taken = false;",
     mustMove: ["clipGoneAfter", "clipSecondTouch", "stimGoneAfter"],
     mustHold: ["clipGave", "stimStillThere", "runRatio", "armsRow"],
+  },
+
+  /* The tree as it shipped: the filter still runs, and still reaches only monsters. The clip and
+   * stimpack readings HOLD, which is the informative half -- those fixtures use things that
+   * appear at every skill, so a clause about collecting was green over a level handing out the
+   * deathmatch arsenal (407). */
+  "filter-monsters-only": {
+    why: "the deathmatch and skill filter applied to monsters alone, which is how this port "
+      + "shipped: all 52 of E1M1's filtered things stand in the level and all are collectable, "
+      + "among them two shotguns, two chainguns and a plasma gun (407)",
+    find: "    th.absent = !thingAppears(th, skill);",
+    with: "    th.absent = false;",
+    mustMove: ["thingsFiltered", "dmThingTouches"],
+    mustHold: ["dmThingFound", "dmWeaponsInMap", "thingsInMap", "clipGave", "clipGoneAfter",
+      "stimStillThere", "runRatio", "armsRow"],
   },
 };
 

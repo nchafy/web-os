@@ -213,14 +213,29 @@ function readingsOf(mod) {
     out.shootFixtureFound = m ? 1 : 0;
     out.targetHp = m ? m.health : 0;
     const ammo0 = p.ammo.bull;
+    /* The psprite is TICKED between shots, because the state chain is the rate (401). Calling
+     * `fireWeapon` in a tight loop answers `refire` for ever once the first shot has started the
+     * chain -- `player.fireTics` only drains in `runPsprite` -- so this loop spun with `pulls`
+     * stuck at 1 and no bound on the clock could save it. A tic bound beside the pull bound is
+     * what makes the loop terminate on a weapon that will not fire at all. */
     let pulls = 0;
-    while (m.health > 0 && pulls < 50) { if (mod.fireWeapon(w, p).fired) pulls += 1; }
+    for (let t = 0; t < 2000 && m.health > 0 && pulls < 50; t += 1) {
+      if (mod.fireWeapon(w, p).fired) pulls += 1;
+      mod.runPsprite(w, p);
+    }
     out.pullsToKill = pulls;
     out.ammoSpent = ammo0 - p.ammo.bull;
     out.targetDiedInDeathPhase = m.phase === mod.MOBJ.DEATH ? 1 : 0;
     out.killCounted = w.stats.killed;
 
+    /* A single shot needs a READY weapon, so the chain the last shot started is run out first.
+     * Without this the refusal under test is `refire` and not the one the clause is about -- a
+     * clause asking "did it refuse" would still have passed, which is why both assert the reason
+     * by name (401). */
+    const untilReady = () => { for (let t = 0; t < 100 && p.fireTics > 0; t += 1) mod.runPsprite(w, p); };
+
     // A dry gun refuses and spends nothing.
+    untilReady();
     p.ammo.bull = 0;
     const dry = mod.fireWeapon(w, p);
     out.dryRefused = dry.fired === false ? 1 : 0;
@@ -229,6 +244,7 @@ function readingsOf(mod) {
 
     // The shotgun throws seven pellets for one shell, which is `A_FireShotgun`'s loop.
     p.weapons[3] = true; p.weapon = 3; p.ammo.shel = 4;
+    untilReady();
     const sg = mod.fireWeapon(w, p);
     out.shotgunPellets = sg.pellets;
     out.shotgunShellsLeft = p.ammo.shel;

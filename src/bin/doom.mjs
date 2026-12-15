@@ -1230,6 +1230,9 @@ export function renderFrame(r, view) {
       /* A thing that HAS a mobj is drawn by `addWalking`, from where the mobj is. Drawing it here
        * too is the ghost at the spawn point (398), and skipping it here is what retires that. */
       if (th.mo) continue;
+      // A thing the skill or the deathmatch flag filtered out was never spawned, so it is not in
+      // the world to be drawn (407).
+      if (th.absent) continue;
       // A collected thing is gone from the world, and the thing object is where that is recorded:
       // `placeThings` binned these objects by sector at load, so marking the object is the one
       // place it can be said without a second table keyed by index.
@@ -1774,6 +1777,8 @@ export function touchThings(level, player) {
   for (let i = 0; i < level.things.length; i += 1) {
     const th = level.things[i];
     if (th.taken) continue;
+    // A filtered thing was never spawned, so there is nothing there to pick up (407).
+    if (th.absent) continue;
     const info = THING_SPRITES[th.type];
     if (!info || !info.pickup) continue;
     const reach = (info.r || 20) + player.radius;
@@ -2010,6 +2015,9 @@ export function spawnPlayer(level) {
      * weapon's frames are not a thing's frames and the flash is a different lump again. */
     gunFrame: "A",
     fireTics: 0,
+    /* `player->refire`: how many shots into the current burst. `A_ReFire` increments it and
+     * releasing the trigger zeroes it, and `P_GunShot` reads it as `accurate = !refire` (401). */
+    refire: 0,
     flashTics: 0,
     /* The velocity `P_Thrust` adds to and `P_XYMovement` spends. Zero is standing still; it is on
      * the player rather than in the world because a monster has its own and the two never
@@ -2268,7 +2276,9 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
     soundValid: new Int32Array(level.sectors.length).fill(-1),
     validCount: 0,
     tics: 0,
-    keys: new Set(),
+    /* No `keys` here. The cards live on the player, where `P_GiveCard` puts them and
+     * `EV_VerticalDoor` reads them; a world-level set was a second copy and nothing wrote it
+     * (406). */
     exitRequested: null,
     log: [],
     /* The level's monsters, spawned once. `spawnMobjs` hangs each mobj off its own thing, so this
@@ -2408,7 +2418,21 @@ export function fireLine(world, lineIndex, trigger, actor) {
   if (row.trig !== trigger) return { fired: false, why: "wrong-trigger", want: row.trig };
   if (world.spent.has(lineIndex)) return { fired: false, why: "spent" };
   if (actor && actor.monster && !row.monster) return { fired: false, why: "monsters-may-not" };
-  if (row.key && !world.keys.has(row.key)) return { fired: false, why: "locked", key: row.key };
+  /* The card the player picked up IS the card the door tests. `EV_VerticalDoor`
+   * (`p_doors.c:369-410`) reads `player->cards[it_bluecard]`, and `P_GiveCard` (`p_inter.c:281`)
+   * writes that same array -- one fact, one place.
+   *
+   * This read `world.keys`, a Set nothing in the tree ever added to, while `collect` wrote
+   * `player.keys`. Two copies of one fact, and the unwritten one was the one the door asked: every
+   * locked door in the episode was locked for ever, including E1M1's blue door, which is not
+   * optional. A second copy is how the two drift; here it was born drifted (406).
+   *
+   * A monster gets no key door at all, as in the original -- `EV_VerticalDoor` returns early when
+   * `thing->player` is null, so `actor.keys` being undefined is the right refusal and not an
+   * accident of the lookup. */
+  if (row.key && !(actor && actor.keys && actor.keys[row.key])) {
+    return { fired: false, why: "locked", key: row.key };
+  }
 
   if (row.verb === "exit") {
     world.exitRequested = row.secret ? "secret" : "normal";
@@ -2865,9 +2889,21 @@ export function spawnMobjs(level, skill = SKILL_DEFAULT) {
   const out = [];
   for (let i = 0; i < level.things.length; i += 1) {
     const th = level.things[i];
+    /* **The filter is applied to EVERY thing, before the type is looked up at all.**
+     * `P_SpawnMapThing` (`p_mobj.c:1014-1053`) drops a multiplayer thing and an out-of-skill thing
+     * before it reaches `mobjinfo`, so an item is filtered by exactly the same two tests a monster
+     * is. This port ran the filter inside the monster branch, below the `if (!info) continue;`, so
+     * it reached no item at all: all 52 of E1M1's filtered things stood in the level and all were
+     * collectable, among them 2 shotguns, 2 chainguns, 2 rocket launchers and a plasma gun, and a
+     * player finished the first level with the deathmatch arsenal and 200 armour (407).
+     *
+     * `absent` is written on the thing because that is where `taken` already lives -- a collected
+     * thing is marked on the thing object, since `placeThings` bins those objects by sector and a
+     * second table keyed by index would be a second identity. */
+    th.absent = !thingAppears(th, skill);
     const info = MONSTERS[th.type];
     if (!info) continue;
-    if (!thingAppears(th, skill)) continue;
+    if (th.absent) continue;
     const sprite = THING_SPRITES[th.type];
     const sec = sectorAt(level, th.x, th.y);
     const mo = {
@@ -3242,7 +3278,11 @@ export function doAction(world, mo, action) {
      */
     const dx = player.x - mo.x, dy = player.y - mo.y;
     const dist = Math.hypot(dx, dy);
-    if (dist > SIGHT_RANGE) return;
+    /* **No distance cap.** `P_CheckSight` has no range term at all and `P_LookForPlayers` uses
+     * `dist` for exactly one thing -- the `MELEERANGE` exception inside the behind-the-back branch.
+     * `SIGHT_RANGE` was `MISSILERANGE`, which belongs to `P_LineAttack`, and capping sight with it
+     * meant a monster in plain view across any space wider than 2,048 units never woke: a player
+     * could walk to an invisible ring before anything noticed them (402). */
     if (mo.health === (THING_SPRITES[mo.type] || {}).hp && dist > MELEE_RANGE) {
       if (angleBetween(mo.angle, Math.atan2(dy, dx)) > Math.PI / 2) return;
     }
@@ -3263,7 +3303,12 @@ export function doAction(world, mo, action) {
     const dx = mo.target.x - mo.x, dy = mo.target.y - mo.y;
     const dist = Math.hypot(dx, dy);
     // Melee first, then missile: a monster with both prefers the claw when it can reach.
-    const reach = MELEE_RANGE + mo.radius + mo.target.radius;
+    /* `P_CheckMeleeRange`: `dist >= MELEERANGE - 20*FRACUNIT + pl->info->radius`. The TARGET's
+     * radius only -- the attacker's does not appear -- so against a 16-radius player the threshold
+     * is a flat 60 for every monster. Adding the attacker's made a demon bite from 90 units, half
+     * a sprite-width of clear floor, and made the reach vary by species where Doom's is constant
+     * (405). */
+    const reach = MELEE_RANGE - MELEE_CHECK_SLACK + mo.target.radius;
     const canSee = sightBetween3D(world.level, mo, mo.target);
     if (mo.info.melee && dist < reach && canSee) {
       mo.angle = Math.atan2(dy, dx);
@@ -3278,10 +3323,31 @@ export function doAction(world, mo, action) {
      * so a zombieman across a hall fires rarely and one across the level almost never. Firing on
      * sight at the full 2,048 units is why a reader reported being shot by enemies they could not
      * see: at that range the thing shooting them is a few pixels tall. */
-    if (mo.info.missile && canSee && mo.reaction <= 0
+    /* `A_Chase`'s TWO brakes on shooting, both of which were missing (404).
+     *
+     *     if (actor->flags & MF_JUSTATTACKED) {
+     *         actor->flags &= ~MF_JUSTATTACKED;
+     *         if (gameskill != sk_nightmare && !fastparm) P_NewChaseDir (actor);
+     *         return;
+     *     }
+     *     ...
+     *     if (gameskill < sk_nightmare && !fastparm && actor->movecount) goto nomissile;
+     *
+     * `movecount` is zero for one chase tic in roughly nine, so a monster is eligible even to ROLL
+     * for a shot that rarely; and `MF_JUSTATTACKED` forces a repositioning step between any two
+     * shots. Without them a zombieman at 200 units fired about every 8 tics -- four shots a second,
+     * from a turret that never moved -- which is most of why a reader reported losing health to
+     * things they could not see. */
+    if (mo.justAttacked) {
+      mo.justAttacked = false;
+      newChaseDir(world, mo);
+      return;
+    }
+    if (mo.info.missile && canSee && mo.reaction <= 0 && mo.moveCount === 0
       && checkMissileRange(world, mo, dist)) {
       mo.angle = Math.atan2(dy, dx);
       world.stats.attacked += 1;
+      mo.justAttacked = true;
       const act = setPhase(mo, MOBJ.ATTACK);
       if (act) doAction(world, mo, act);
       return;
@@ -3424,6 +3490,11 @@ export function noiseAlert(world, target, emitter) {
  * by TYPE, and never for a monster that merely has a melee attack.
  */
 export function checkMissileRange(world, mo, dist) {
+  /* `P_CheckMissileRange`'s first clause: a monster that was just hit shoots back at once.
+   *
+   *     if (actor->flags & MF_JUSTHIT) { actor->flags &= ~MF_JUSTHIT; return true; }
+   */
+  if (mo.justHit) { mo.justHit = false; return true; }
   let d = Math.floor(dist) - 64;
   if (!mo.info.melee) d -= 128;
   // `MT_SKULL`, `MT_SPIDER` and `MT_CYBORG` fire twice as readily. The two Doom 2 rows beside
@@ -3495,13 +3566,18 @@ export function attackPlayer(world, mo) {
   if (!row) return { hit: false, why: "no attack" };
   const dx = player.x - mo.x, dy = player.y - mo.y;
   const dist = Math.hypot(dx, dy);
-  const reach = MELEE_RANGE + mo.radius + player.radius;
-  /* `P_CheckMeleeRange` ends with `P_CheckSight`, and this did not check it at all -- so a
-   * monster on the far side of a thin wall clawed the player through it. That is the "shot through
-   * walls" a reader kept reporting after the missile path was fixed: the missile path checked
-   * sight and the claw never did. Doom also subtracts 20 from `MELEERANGE` for the check, which is
-   * why a demon has to be properly on top of you. */
-  if (row.melee && dist < reach - MELEE_CHECK_SLACK
+  /* `P_CheckMeleeRange`: `MELEERANGE - 20 + pl->info->radius`, the TARGET's radius only, so a flat
+   * 60 against a 16-radius player for every monster (405). This read
+   * `MELEE_RANGE + mo.radius + player.radius` and then subtracted the slack from THAT, which both
+   * added the attacker's radius and applied the 20 to an already-inflated base: 90 units for a
+   * demon where Doom allows 60.
+   *
+   * It ends with `P_CheckSight`, and this did not check it at all -- so a monster on the far side
+   * of a thin wall clawed the player through it. That is the "shot through walls" a reader kept
+   * reporting after the missile path was fixed: the missile path checked sight and the claw never
+   * did. */
+  const reach = MELEE_RANGE - MELEE_CHECK_SLACK + player.radius;
+  if (row.melee && dist < reach
     && sightBetween3D(world.level, mo, player)) {
     const r = damagePlayer(world, player, rollDamage(world.rnd, row.melee));
     world.stats.hits += 1;
@@ -3572,15 +3648,15 @@ export const GUNSHOT_SPREAD = (2 * Math.PI * (1 << 18)) / 2 ** 32;
 export const WEAPONS = Object.freeze({
   1: Object.freeze({ name: "fist", ammo: null, shots: 1, spread: 0, melee: true,
     damage: { shots: 1, sides: 10, mul: 2 } }),
-  2: Object.freeze({ name: "pistol", ammo: "bull", shots: 1, spread: 0,
-    damage: { shots: 1, sides: 3, mul: 5 } }),
+  2: Object.freeze({ name: "pistol", ammo: "bull", shots: 1, spread: GUNSHOT_SPREAD,
+    firstShotAccurate: true, damage: { shots: 1, sides: 3, mul: 5 } }),
   /* `spread` is Doom's own `angle_t` shift in radians: `<<18` for a shotgun pellet and a chaingun
    * shot, which is `P_GunShot`'s figure for both. The pistol's first shot has none, which is why
    * its row is 0 rather than a small number. */
   3: Object.freeze({ name: "shotgun", ammo: "shel", shots: 7, spread: GUNSHOT_SPREAD,
     damage: { shots: 1, sides: 3, mul: 5 } }),
   4: Object.freeze({ name: "chaingun", ammo: "bull", shots: 1, spread: GUNSHOT_SPREAD,
-    damage: { shots: 1, sides: 3, mul: 5 } }),
+    firstShotAccurate: true, damage: { shots: 1, sides: 3, mul: 5 } }),
   5: Object.freeze({ name: "rocket launcher", ammo: "rckt", shots: 1, spread: 0,
     damage: { shots: 1, sides: 8, mul: 20 } }),
   6: Object.freeze({ name: "plasma gun", ammo: "cell", shots: 1, spread: 0,
@@ -3588,6 +3664,49 @@ export const WEAPONS = Object.freeze({
   7: Object.freeze({ name: "BFG9000", ammo: "cell", shots: 40, spread: GUNSHOT_SPREAD,
     perShot: 40, damage: { shots: 1, sides: 15, mul: 7 } }),
 });
+
+/**
+ * `P_CheckAmmo`'s fallback order, transcribed from `p_pspr.c` rather than ranked by preference.
+ *
+ * Each row is the slot and the ammunition it needs to be worth switching to. The super shotgun is
+ * Doom 2's and has no slot here; the chainsaw's row needs no ammunition and is why the list cannot
+ * simply end at the fist. The last row is the fist, which is always available -- the original's
+ * `do { } while (pendingweapon == wp_nochange)` cannot terminate without it.
+ */
+export const AMMO_FALLBACK = Object.freeze([
+  Object.freeze({ slot: 6, ammo: "cell", need: 1 }),
+  Object.freeze({ slot: 4, ammo: "bull", need: 1 }),
+  Object.freeze({ slot: 3, ammo: "shel", need: 1 }),
+  Object.freeze({ slot: 2, ammo: "bull", need: 1 }),
+  Object.freeze({ slot: 5, ammo: "rckt", need: 1 }),
+  Object.freeze({ slot: 7, ammo: "cell", need: 41 }),
+  Object.freeze({ slot: 1, ammo: null, need: 0 }),
+]);
+
+/**
+ * `P_CheckAmmo`: a weapon with nothing left is PUT AWAY, and something that works comes up.
+ *
+ * Without it a player who empties the chaingun with a monster closing keeps holding it, every press
+ * answering "out of ammo", and has to work out for themselves to press `1`. The original never
+ * leaves a player holding a dead weapon.
+ *
+ * `>40` for the BFG is the original's own figure and not a typo for 40: `P_CheckAmmo` will not
+ * switch to a BFG that cannot pay for a shot.
+ */
+export function checkAmmo(player) {
+  const w = WEAPONS[player.weapon];
+  if (!w) return 0;
+  const cost = w.perShot || (w.ammo ? 1 : 0);
+  if (!w.ammo || player.ammo[w.ammo] >= cost) return 0;
+  for (const row of AMMO_FALLBACK) {
+    if (!player.weapons[row.slot]) continue;
+    if (row.ammo && player.ammo[row.ammo] < row.need) continue;
+    if (row.slot === player.weapon) continue;
+    player.weapon = row.slot;
+    return row.slot;
+  }
+  return 0;
+}
 
 /** How far a trace reaches. `MISSILERANGE` is `32*64` in `p_local.h`. */
 export const ATTACK_RANGE = 32 * 64;
@@ -3605,9 +3724,20 @@ export const FIST_RANGE = 64;
 export function damageMobj(world, mo, damage) {
   if (!mo || mo.phase === MOBJ.GONE || mo.health <= 0) return { hit: false };
   mo.health -= damage | 0;
-  // Being hurt wakes a monster that had not seen the player, which is how a shot from behind
-  // starts a fight. `P_LookForPlayers`' all-round branch depends on this having happened.
+  /* `P_DamageMobj`, in order: the pain roll, then `target->reactiontime = 0; // we're awake now`,
+   * then the target/threshold block, which promotes a monster still on its SPAWN state into its
+   * seestate. The promotion is NOT inside the pain branch, and that is the whole of 403: a monster
+   * whose pain roll failed -- 80% of the time for a baron -- was left holding a target it never
+   * acted on, standing on its idle frames with its health visibly down. The sound alert masked it
+   * for an ordinary monster and could not for a deaf one or one behind a shut door.
+   *
+   * `MF_JUSTHIT` is the other half: `P_CheckMissileRange` returns true at once for a monster that
+   * was just hit, bypassing both the reaction time and the distance roll, so a monster shot from
+   * across a room fires back rather than walking first. */
+  mo.reaction = 0;
+  mo.justHit = true;
   if (!mo.target) { mo.target = world.player; world.stats.woke += 1; }
+  if (mo.phase === MOBJ.STAND) { setPhase(mo, MOBJ.WALK); world.stats.woke += 1; }
   if (mo.health <= 0) {
     world.stats.killed += 1;
     const act = setPhase(mo, MOBJ.DEATH);
@@ -3681,13 +3811,26 @@ export function lineAttack(world, from, angle, range, damage) {
  * still fires is the shape a player cannot see and a counter can. The three figures that matter
  * are counted apart: shots fired, things hit, and things killed.
  */
-export function fireWeapon(world, player) {
+export function fireWeapon(world, player, inChain = false) {
   if (player.health <= 0) return { fired: false, why: "dead" };
+  /* `A_WeaponReady` accepts a press only when the psprite is back in its READY state, and
+   * `A_ReFire` re-enters the chain only from there, so the STATE CHAIN's own tic counts are the
+   * rate of fire -- the pistol's 4+6+4 and the shotgun's 3+7+5+3+3+7+... are the cooldown.
+   *
+   * **This is the one gate and it is deliberately not duplicated in the loop.** A second test
+   * beside the caller would make this one unreachable, and a gate nothing can reach is a gate that
+   * reports the same green whether or not it works (401). */
+  if (player.fireTics > 0 && !inChain) return { fired: false, why: "refire" };
   const w = WEAPONS[player.weapon];
   if (!w) return { fired: false, why: "no such weapon" };
   if (!player.weapons[player.weapon]) return { fired: false, why: "not held" };
   const cost = w.perShot || (w.ammo ? 1 : 0);
-  if (w.ammo && player.ammo[w.ammo] < cost) return { fired: false, why: "out of ammo" };
+  if (w.ammo && player.ammo[w.ammo] < cost) {
+    // `P_FireWeapon` calls `P_CheckAmmo` before it does anything else, so running dry PUTS THE
+    // WEAPON AWAY rather than answering a message for ever.
+    const to = checkAmmo(player);
+    return { fired: false, why: "out of ammo", switchedTo: to };
+  }
   if (w.ammo) player.ammo[w.ammo] -= cost;
 
   /* `P_FireWeapon` ends with `P_NoiseAlert (player->mo, player->mo)` (397), so the alert is per
@@ -3708,7 +3851,7 @@ export function fireWeapon(world, player) {
     };
     spawnMissile(world, player, ahead, kind);
     world.stats.shots += 1;
-    player.fireTics = fireTicsOf(player.weapon);
+    if (!inChain) player.fireTics = fireTicsOf(player.weapon);
     player.flashTics = WEAPON_SPRITES[player.weapon]
       ? WEAPON_SPRITES[player.weapon].flashTics : 0;
     return { fired: true, weapon: w.name, pellets: 1, hits: 0, killed: 0, missile: kind };
@@ -3723,7 +3866,15 @@ export function fireWeapon(world, player) {
     /* `P_GunShot` again, from the player's side: `(P_Random()-P_Random())<<18` for a shotgun
      * pellet and no spread at all for the first shot of an unrefired pistol. `w.spread` is the
      * shift this port keeps per weapon rather than a feel figure. */
-    const off = w.spread ? pRandomSpread(world.rnd) * w.spread : 0;
+    /* `P_GunShot`: `if (!accurate) angle += (P_Random()-P_Random())<<18;`, where `accurate` is
+     * `!player->refire`. So the FIRST shot of a burst is dead-centre and the rest spray, which is
+     * why a tapped chaingun is a sniper rifle and a held one is not. `A_ReFire` increments the
+     * counter and releasing the trigger resets it.
+     *
+     * The pistol and the chaingun are the two weapons that pass `!player->refire`; the shotgun's
+     * pellets spread on every shot, so its row must not be gated on the counter. */
+    const accurate = w.firstShotAccurate && !player.refire;
+    const off = w.spread && !accurate ? pRandomSpread(world.rnd) * w.spread : 0;
     const r = lineAttack(world, player, player.angle + off, range,
       rollDamage(world.rnd, w.damage));
     if (r.hit) hits += 1;
@@ -3733,7 +3884,9 @@ export function fireWeapon(world, player) {
   world.stats.shotHits += hits;
   // The gun's animation and its flash. Set here rather than in the key handler so that every
   // route to a shot shows one -- a shot with no flash is the "nothing happened" a player reports.
-  player.fireTics = fireTicsOf(player.weapon);
+  // Re-arming on an in-chain shot would restart the cycle the shot came from, so the chaingun
+  // would never leave its first state.
+  if (!inChain) player.fireTics = fireTicsOf(player.weapon);
   player.flashTics = WEAPON_SPRITES[player.weapon]
     ? WEAPON_SPRITES[player.weapon].flashTics : 0;
   return { fired: true, weapon: w.name, pellets, hits, killed };
@@ -3765,38 +3918,44 @@ export function fireWeapon(world, player) {
  * pistol's rather than every weapon flashing for the same 3 tics.
  */
 export const WEAPON_SPRITES = Object.freeze({
-  // S_PUNCH1..5: the fist, which has no flash.
+  /* S_PUNCH1..5. The frames are `info.c`'s own column: the chain runs 1,2,3,2,1 and frame 0 is
+   * `S_PUNCHUP`/`S_PUNCHDOWN`, so a leading `A` is a state the firing chain never visits. */
   1: Object.freeze({
     gun: "PUNG", flash: null, flashTics: 0,
-    states: Object.freeze([["A", 4], ["B", 4], ["C", 5], ["D", 4], ["C", 5], ["B", 5]]),
+    states: Object.freeze([["B", 4], ["C", 4, 1], ["D", 5], ["C", 4], ["B", 5]]),
   }),
-  // S_PISTOL1..4, and S_PISTOLFLASH at 7 tics.
+  // S_PISTOL1..4, and S_PISTOLFLASH at 7 tics. `A_FirePistol` is on S_PISTOL2.
   2: Object.freeze({
     gun: "PISG", flash: "PISF", flashTics: 7,
-    states: Object.freeze([["A", 4], ["B", 6], ["C", 4], ["B", 5]]),
+    states: Object.freeze([["A", 4], ["B", 6, 1], ["C", 4], ["B", 5]]),
   }),
-  // S_SGUN1..9: the long pump, which is why a shotgun feels slow.
+  // S_SGUN1..9: the long pump, which is why a shotgun feels slow. `A_FireShotgun` is on S_SGUN2.
   3: Object.freeze({
     gun: "SHTG", flash: "SHTF", flashTics: 7,
-    states: Object.freeze([["A", 3], ["A", 7], ["B", 5], ["C", 5], ["D", 4], ["C", 5],
+    states: Object.freeze([["A", 3], ["A", 7, 1], ["B", 5], ["C", 5], ["D", 4], ["C", 5],
       ["B", 5], ["A", 3], ["A", 7]]),
   }),
-  // S_CHAIN1..3: two frames of 4, which is the fastest chain in the game.
+  /* S_CHAIN1..3. **`A_FireCGun` is on BOTH S_CHAIN1 and S_CHAIN2**, so the chaingun puts out two
+   * shots per 8-tic cycle and not one. A chain that fires once per cycle is exactly half the
+   * original's rate, which is the difference between the chaingun and a fast pistol (401). */
   4: Object.freeze({
     gun: "CHGG", flash: "CHGF", flashTics: 5,
-    states: Object.freeze([["A", 4], ["B", 4]]),
+    states: Object.freeze([["A", 4, 1], ["B", 4, 1]]),
   }),
+  // S_MISSILE1..3: `A_FireMissile` is on S_MISSILE2, after `A_GunFlash`'s 8 tics.
   5: Object.freeze({
     gun: "MISG", flash: "MISF", flashTics: 8,
-    states: Object.freeze([["B", 8], ["B", 12], ["B", 0]]),
+    states: Object.freeze([["B", 8], ["B", 12, 1], ["B", 0]]),
   }),
+  // S_PLASMA1..2: `A_FirePlasma` is on the FIRST state, and the 20-tic second is the cooldown.
   6: Object.freeze({
     gun: "PLSG", flash: "PLSF", flashTics: 4,
-    states: Object.freeze([["A", 3], ["B", 20]]),
+    states: Object.freeze([["A", 3, 1], ["B", 20]]),
   }),
+  // S_BFG1..4: `A_FireBFG` is on S_BFG3, after the sound and the flash.
   7: Object.freeze({
     gun: "BFGG", flash: "BFGF", flashTics: 11,
-    states: Object.freeze([["A", 20], ["B", 10], ["B", 10], ["B", 20]]),
+    states: Object.freeze([["A", 20], ["B", 10], ["B", 10, 1], ["B", 20]]),
   }),
 });
 
@@ -3851,19 +4010,59 @@ export function pspriteOrigin(r, player) {
   return (ST_Y - PSPRITE_VISIBLE) + patch.topOffset;
 }
 
-/** Advance the gun's own little state machine by one tic. */
-export function runPsprite(player) {
+/**
+ * The chain's FIRST firing state. `fireWeapon` resolves that one itself -- it is the shot the press
+ * asked for -- so only a LATER firing state is a second shot.
+ *
+ * Without this the pistol fired twice per cycle: `fireWeapon` resolved the press and the chain then
+ * reached `S_PISTOL2` and resolved it again, for 7 shots in 60 tics where the original allows 3.
+ * The chaingun needs the opposite, its first firing state being `S_CHAIN1` at index 0, so the test
+ * cannot be "index 0" either way and has to be the chain's own first.
+ */
+export function firstFiringState(slot) {
+  const w = WEAPON_SPRITES[slot];
+  if (!w) return -1;
+  return w.states.findIndex(([, , fires]) => fires === 1);
+}
+
+/** Which state of its chain the gun is in, and the frame that state draws. `info.c`'s own row. */
+export function gunStateAt(slot, fireTics) {
+  const w = WEAPON_SPRITES[slot];
+  if (!w) return { index: -1, frame: "A", fires: false };
+  let left = fireTicsOf(slot) - fireTics;
+  for (let i = 0; i < w.states.length; i += 1) {
+    const [frame, tics, fires] = w.states[i];
+    if (left < tics || tics === 0) return { index: i, frame, fires: fires === 1 };
+    left -= tics;
+  }
+  return { index: -1, frame: "A", fires: false };
+}
+
+/**
+ * Advance the gun's own state machine by one tic, and fire where the chain says it fires.
+ *
+ * A state's action column is the whole mechanism: `A_FireCGun` sits on both `S_CHAIN1` and
+ * `S_CHAIN2`, so entering the second is a second shot. Without it a cycle produces one shot
+ * however many firing states it has, and the chaingun runs at half its rate (401).
+ *
+ * The FIRST firing state of a cycle is `fireWeapon`'s own shot -- it is what started the chain --
+ * so only a later one fires again, and it does so `inChain`, which spends ammunition and resolves
+ * the shot without re-arming the cycle.
+ */
+export function runPsprite(world, player) {
   if (player.flashTics > 0) player.flashTics -= 1;
   if (player.fireTics <= 0) return;
+  const was = gunStateAt(player.weapon, player.fireTics);
   player.fireTics -= 1;
   const w = WEAPON_SPRITES[player.weapon];
   if (!w) return;
   /* Walk the chain by its own durations rather than by a share of a fixed total: a state with 7
    * tics holds for 7, which is what makes the shotgun's pump read as a pump. */
-  let left = fireTicsOf(player.weapon) - player.fireTics;
-  for (const [frame, tics] of w.states) {
-    if (left < tics || tics === 0) { player.gunFrame = frame; break; }
-    left -= tics;
+  const now = gunStateAt(player.weapon, player.fireTics);
+  player.gunFrame = now.index >= 0 ? now.frame : "A";
+  if (now.fires && now.index > was.index && now.index > firstFiringState(player.weapon)
+    && world) {
+    fireWeapon(world, player, true);
   }
   if (player.fireTics === 0) player.gunFrame = "A";
 }
@@ -3879,6 +4078,9 @@ export function runPsprite(player) {
 export function drawPlayerSprite(r, player, stats) {
   const w = WEAPON_SPRITES[player.weapon];
   if (!w || !player.weapons[player.weapon]) return 0;
+  // `P_DropWeapon` puts the weapon down on death and `A_Lower` ends at `S_NULL`, so a corpse holds
+  // nothing. Drawing it left the gun hanging in the air while the eye sank to the floor.
+  if (player.health <= 0) return 0;
   let drawn = 0;
   const PSPRITE_ORIGIN = pspriteOrigin(r, player);
   const layers = [[w.gun, player.gunFrame || "A", false]];
@@ -4171,11 +4373,30 @@ export const HELD_ACTIONS = Object.freeze([
   "forward", "back", "strafeLeft", "strafeRight", "turnLeft", "turnRight",
 ]);
 
+/**
+ * The buttons, which are held the same way a direction is and do something else entirely with it.
+ *
+ * `BT_ATTACK` is a BIT IN `cmd->buttons`, sampled once a tic by `P_PlayerThink`. It is not an
+ * event, and the difference is the whole of constraint 401: a port that fires on the key event
+ * inherits the keyboard's auto-repeat, and a keyboard repeats only its NEWEST key -- so pressing a
+ * direction stops the chaingun dead, which is what a reader reported. `P_MovePlayer` and
+ * `P_MovePsprites` are separate calls on one tic, so in the original walking cannot interrupt
+ * firing at all.
+ *
+ * Separate from `HELD_ACTIONS` because `thrustHeld` walks that list and hands each row to
+ * `applyAction`, which would try to move the player with the fire key. One list for "is down" and
+ * one for "is a direction" is the distinction; merging them needs a parameter telling the two
+ * cases apart.
+ */
+export const BUTTON_ACTIONS = Object.freeze(["fire"]);
+
 /** Fresh hold state. One entry per holdable action, each with when it was last seen and the
  *  interval observed between repeats. */
 export function makeHolds() {
   const out = { tics: 0, interval: 0, seen: 0 };
-  for (const a of HELD_ACTIONS) out[a] = { at: -1, run: false, down: false };
+  for (const a of [...HELD_ACTIONS, ...BUTTON_ACTIONS]) {
+    out[a] = { at: -1, run: false, down: false };
+  }
   return out;
 }
 
@@ -4237,10 +4458,10 @@ export function holdWindow(holds) {
 export const HOLD_MAX_TICS = 8;
 
 /** Which directions are still held at this tic, with whether each is running. */
-export function heldNow(holds, tic) {
+export function heldNow(holds, tic, actions = HELD_ACTIONS) {
   const window = Math.min(HOLD_MAX_TICS, holdWindow(holds));
   const out = [];
-  for (const a of HELD_ACTIONS) {
+  for (const a of actions) {
     const h = holds[a];
     if (h.at < 0) continue;
     /* A key known to be DOWN is held, full stop. The timed window is the fallback for a window
@@ -4269,6 +4490,36 @@ export function thrustHeld(world, player, holds, tic) {
 
 
 /**
+ * Fire while the button is down, once a tic. `P_PlayerThink`'s `cmd->buttons & BT_ATTACK`.
+ *
+ * The rate is NOT decided here -- `fireWeapon` refuses a shot while the state chain is still
+ * running, and this calls it on every tic the button is held. One gate, in one place, so a control
+ * that breaks it can be seen to bite.
+ *
+ * A `refire` refusal is the normal case and not a dry fire: it is what the other 13 tics of a
+ * pistol cycle answer. Counting it would report a player holding the trigger as having made 60
+ * failed shots in a second, and saying it would put "refire" on the status line for ever.
+ */
+export function fireHeld(world, player, holds, tic) {
+  const held = heldNow(holds, tic, BUTTON_ACTIONS);
+  const down = held.some(([a]) => a === "fire") || Boolean(player.mouseFire);
+  if (!down) {
+    // `A_ReFire`: "player->refire = 0;" the moment the button is not held. Releasing the trigger is
+    // what makes the NEXT first shot accurate again.
+    player.refire = 0;
+    return {};
+  }
+  const shot = fireWeapon(world, player);
+  if (shot.fired) {
+    player.refire += 1;
+    return { fired: 1 };
+  }
+  if (shot.why === "refire") return {};
+  return { dry: 1, said: shot.why };
+}
+
+
+/**
  * What ONE key event does, as a function both the loop and a clause can call.
  *
  * Extracted because the defect it is about was an ORDER, not a part. The guard that drops a
@@ -4291,7 +4542,7 @@ export function handleKey(world, player, holds, ev, account) {
 
   /* The held directions come FIRST, because they are the only thing a release means anything to,
    * and the guard that drops a release sits after them. */
-  if (HELD_ACTIONS.includes(action)) {
+  if (HELD_ACTIONS.includes(action) || BUTTON_ACTIONS.includes(action)) {
     if (want.release) {
       if (releaseHold(holds, action)) account.releases += 1;
     } else {
@@ -4306,15 +4557,18 @@ export function handleKey(world, player, holds, ev, account) {
    * would fire each of them twice -- quit, use, fire and a weapon switch. */
   if (want.release) return {};
   if (action === "quit") return { quit: true };
-  if (action === "fire") {
-    account.fires += 1;
-    const shot = fireWeapon(world, player);
-    if (!shot.fired) { account.dryFires += 1; return { said: shot.why }; }
-    return {};
-  }
   if (action === "weapon") {
+    /* `P_PlayerThink`: `if (player->weaponowned[newweapon] && newweapon != player->readyweapon)`.
+     * An unowned slot sets NOTHING. Taking it anyway removed the gun from the screen entirely --
+     * `drawPlayerSprite` refuses a weapon the player does not hold -- and left the status bar
+     * reporting ammunition for a weapon that was never collected. A dead player cannot switch
+     * either: `P_PlayerThink` returns into `P_DeathThink` before it reaches the weapon block. */
+    if (player.health <= 0) return {};
     const slot = weaponSlotFor(ev);
-    if (slot) { player.weapon = slot; account.weaponSwitches += 1; }
+    if (slot && player.weapons[slot] && slot !== player.weapon) {
+      player.weapon = slot;
+      account.weaponSwitches += 1;
+    }
     return {};
   }
   const did = applyAction(world, player, action, want.run);
@@ -5242,7 +5496,11 @@ export async function run(env) {
               if ((ev.mods >>> 0) & WPTR_LEAVE) { lastPointer = null; continue; }
               const m = pointerIntent(lastPointer, ev);
               lastPointer = m.at;
-              if (m.fire) account.fires += 1;
+              /* `G_BuildTiccmd`: `if (gamekeydown[key_fire] || mousebuttons[mousebfire]) cmd->
+               * buttons |= BT_ATTACK;` -- one bit, two inputs. Counting the click and firing
+               * nothing made a documented binding that does visibly nothing, which this repo
+               * names as the defect rather than a gap. */
+              player.mouseFire = m.fire ? 1 : 0;
               if (m.turn || m.walk || m.side) {
                 const did = applyMotion(world, player, m);
                 account.mouseTurns += did.turned;
@@ -5267,8 +5525,16 @@ export async function run(env) {
     // One tic of the world per frame: the pace IS Doom's tic, which is what `INTERVAL_MS_DEFAULT`
     // being 28 ms means. A door that took 62 tics to open takes 62 frames.
     const live = runTic(world);
-    runPsprite(player);
+    runPsprite(world, player);
     account.thrusts += thrustHeld(world, player, holds, account.tics);
+    /* The trigger, sampled once a tic like the directions and for the same reason (401). Beside
+     * the thrust and not inside it: `P_MovePlayer` and `P_MovePsprites` are two calls. */
+    {
+      const shot = fireHeld(world, player, holds, account.tics);
+      account.fires += shot.fired || 0;
+      account.dryFires += shot.dry || 0;
+      if (shot.said) { said = shot.said; saidAt = account.tics; }
+    }
     /* The player's own move, once a tic and not once a key. Every press this frame has already
      * added to the velocity, so two keys add up where before the second overwrote nothing and the
      * frame moved twice as far in one jump. */

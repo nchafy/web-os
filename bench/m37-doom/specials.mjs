@@ -110,11 +110,19 @@ function readingsOf(mod) {
   {
     const li = lvl.lines.findIndex((L) => L.special === 26);
     const w1 = mod.makeWorld(lvl);
-    const a = mod.fireLine(w1, li, TRIG.USE, { monster: false });
-    const w2 = mod.makeWorld(lvl);
-    w2.keys = new Set(["blue"]);
-    const b = mod.fireLine(w2, li, TRIG.USE, { monster: false });
+    const bare = mod.spawnPlayer(lvl);
+    const a = mod.fireLine(w1, li, TRIG.USE, bare);
     out.lockedRefused = a.why === "locked" && a.key === "blue" ? 1 : 0;
+
+    /* The card is COLLECTED and not written in. The defect this clause is about was that the card
+     * `collect` writes and the card the door reads were two different objects -- `player.keys` and
+     * a `world.keys` Set nothing ever added to -- so every locked door in the episode was locked
+     * for ever. A fixture that sets the door's own copy agrees with a tree where the pickup is
+     * wired to nothing, which is what the previous version of this clause did (406). */
+    const w2 = mod.makeWorld(lvl);
+    const carrying = mod.spawnPlayer(lvl);
+    out.blueCardCollected = mod.collect(carrying, mod.PICKUPS[5]).took ? 1 : 0;
+    const b = mod.fireLine(w2, li, TRIG.USE, carrying);
     out.lockedOpensWithKey = b.fired ? 1 : 0;
   }
   // A monster may use special 1 and may not use special 31. The flag is per row, so a mover that
@@ -256,9 +264,10 @@ ok("a `self` door moves the sector behind its own line, and that one only",
 ok("a one-shot line fires once and then answers `spent`",
   BASE.onceFirst === 1 && BASE.onceSecond === 1,
   { first: BASE.onceFirst, second: BASE.onceSecond });
-ok("a locked door refuses by naming its key, and opens when the key is held",
-  BASE.lockedRefused === 1 && BASE.lockedOpensWithKey === 1,
-  { refused: BASE.lockedRefused, opened: BASE.lockedOpensWithKey });
+ok("a locked door refuses by naming its key, and opens for the card the player picked up",
+  BASE.lockedRefused === 1 && BASE.blueCardCollected === 1 && BASE.lockedOpensWithKey === 1,
+  { refused: BASE.lockedRefused, collected: BASE.blueCardCollected,
+    opened: BASE.lockedOpensWithKey });
 ok("a monster may open a plain door and may not work a switch",
   BASE.monsterMayOpenDR === 1 && BASE.monsterRefusedTurbo === 1,
   { dr: BASE.monsterMayOpenDR, turbo: BASE.monsterRefusedTurbo });
@@ -313,11 +322,26 @@ const BREAKS = {
   },
   "no-lock": {
     why: "the key check removed, so every locked door opens to an empty-handed player",
-    find: "  if (row.key && !world.keys.has(row.key)) return { fired: false, why: "
-      + "\"locked\", key: row.key };",
-    with: "  if (false) return { fired: false, why: \"locked\", key: row.key };",
+    find: "  if (row.key && !(actor && actor.keys && actor.keys[row.key])) {",
+    with: "  if (false) {",
     mustMove: ["lockedRefused"],
-    mustHold: ["doorPeak", "liftBottom", "onceSecond", "selfDoorsCorrect"],
+    mustHold: ["doorPeak", "liftBottom", "onceSecond", "selfDoorsCorrect",
+      "blueCardCollected", "lockedOpensWithKey"],
+  },
+
+  /* The world's own copy of the cards, restored. This is the tree as it shipped: `collect` writes
+   * `player.keys` and the door asks a Set nothing adds to, so the pickup still says "Picked up a
+   * blue keycard." and the door never moves (406). It is a SEPARATE control from `no-lock`,
+   * because the two are wrong in opposite directions -- one opens every locked door and this one
+   * locks them all -- and `lockedRefused` cannot tell them apart. */
+  "key-on-the-world": {
+    why: "the door reads a world-level key set instead of the player's own cards, which is the "
+      + "world that shipped: every locked door in the episode stays locked for ever (406)",
+    find: "  if (row.key && !(actor && actor.keys && actor.keys[row.key])) {",
+    with: "  if (row.key && !(world.keys && world.keys.has(row.key))) {",
+    mustMove: ["lockedOpensWithKey"],
+    mustHold: ["doorPeak", "liftBottom", "onceSecond", "selfDoorsCorrect",
+      "blueCardCollected", "lockedRefused"],
   },
 };
 
