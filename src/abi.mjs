@@ -838,7 +838,11 @@ const INTS = {
   WICON_FILES: 8,
   WICON_COMPUTER: 9,
   WICON_TRASH: 10,
-  WICON_LIMIT: 10,
+  /* A magnifying glass. The observability window's, and the id is named for the PICTURE and not
+   * for that program: the ABI holds an icon set and knows no program names, which is the same
+   * reason `src/libos/std.mjs` owns the `.desktop` `Icon=` mapping and this table does not. */
+  WICON_SEARCH: 11,
+  WICON_LIMIT: 11,
 
   /* These two are here and not in `src/wm/aero.mjs` because they are a fact BOTH SIDES must
    * agree on: constraint 49 requires the blur governor to account each glass element's BORDER
@@ -1022,7 +1026,7 @@ export const {
   WITEM_DESKTOP, WITEM_MENU, WITEM_JUMP, WITEM_SEPARATOR, WITEM_CONTAINER, WITEM_DISABLED,
   WITEM_CONTEXT, WITEM_TRAY, WITEM_FLAGS_ALL,
   WICON_GENERIC, WICON_FOLDER, WICON_TEXT, WICON_IMAGE, WICON_PROGRAM, WICON_TERMINAL,
-  WICON_PAINT, WICON_EDITOR, WICON_FILES, WICON_COMPUTER, WICON_TRASH, WICON_LIMIT,
+  WICON_PAINT, WICON_EDITOR, WICON_FILES, WICON_COMPUTER, WICON_TRASH, WICON_SEARCH, WICON_LIMIT,
   DOBJ_TEXT, DOBJ_PATHS, DOBJ_PNG, DOBJ_BITMAP, DOBJ_FMT_MAX,
   BMP_W, BMP_H, BITMAP_HEADER,
   DOBJ_WHERE_CLIPBOARD, DOBJ_WHERE_DRAG, DOBJ_WHERE_DROP, DOBJ_WHERE_MAX,
@@ -3399,7 +3403,8 @@ export function selfTest() {
     fail("WITEM_TRAY|WITEM_MENU is not a pinned button");
   }
   const icons = [WICON_GENERIC, WICON_FOLDER, WICON_TEXT, WICON_IMAGE, WICON_PROGRAM,
-    WICON_TERMINAL, WICON_PAINT, WICON_EDITOR, WICON_FILES, WICON_COMPUTER, WICON_TRASH];
+    WICON_TERMINAL, WICON_PAINT, WICON_EDITOR, WICON_FILES, WICON_COMPUTER, WICON_TRASH,
+    WICON_SEARCH];
   if (new Set(icons).size !== icons.length) fail("two icon ids collide");
   if (Math.min(...icons) !== 0 || Math.max(...icons) !== WICON_LIMIT
     || icons.length !== WICON_LIMIT + 1) {

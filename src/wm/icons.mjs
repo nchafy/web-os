@@ -17,7 +17,7 @@
 
 import {
   WICON_GENERIC, WICON_FOLDER, WICON_TEXT, WICON_IMAGE, WICON_PROGRAM, WICON_TERMINAL,
-  WICON_PAINT, WICON_EDITOR, WICON_FILES, WICON_COMPUTER, WICON_TRASH, WICON_LIMIT,
+  WICON_PAINT, WICON_EDITOR, WICON_FILES, WICON_COMPUTER, WICON_TRASH, WICON_SEARCH, WICON_LIMIT,
 } from "../abi.mjs";
 
 /**
@@ -83,6 +83,7 @@ export const ICON_NAME = Object.freeze({
   [WICON_FILES]: "Explorer",
   [WICON_COMPUTER]: "Computer",
   [WICON_TRASH]: "Recycle Bin",
+  [WICON_SEARCH]: "Search",
 });
 
 /**
@@ -243,6 +244,28 @@ const DRAWINGS = {
     <rect x="10" y="10" width="28" height="5" rx="2.5" fill="#cfe6f6" stroke="#6e93ad"
       stroke-width="1.2"/>
     <path d="M20 10V8h8v2" fill="none" stroke="#6e93ad" stroke-width="1.4"/>`,
+
+  /* A magnifying glass, and the ring is two filled circles rather than a stroke.
+   * `scripts/mkicons.py` transcribes these coordinates and has no stroke primitive — it
+   * grows a polygon and fills the shape on top (`outlined`) — so a 2.5-unit ring written here
+   * as `stroke-width` would be a ring the PNG could only approximate. Written as r 12.5 under
+   * r 10, both renderings draw the same annulus from the same two numbers.
+   *
+   * The handle is drawn FIRST so the ring covers the end of it: it starts at (28,28), which is
+   * 11.3 units from the lens centre and therefore inside the glass, and a handle that began at the
+   * rim would leave a seam at every size. */
+  [WICON_SEARCH]: (u) => `
+    <defs>
+      <linearGradient id="g-lens-${u}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#eaf6ff"/><stop offset=".45" stop-color="#bfe0f7"/>
+        <stop offset="1" stop-color="#7fb3d9"/>
+      </linearGradient>
+    </defs>
+    <path d="M26.23 29.77 29.77 26.23 41.77 38.23 38.23 41.77z" fill="#6f8296"/>
+    <circle cx="40" cy="40" r="2.6" fill="#6f8296"/>
+    <circle cx="20" cy="20" r="12.5" fill="#8fa6bd"/>
+    <circle cx="20" cy="20" r="10" fill="url(#g-lens-${u})"/>
+    <circle cx="16" cy="15.5" r="3.4" fill="#ffffff" opacity=".55"/>`,
 };
 
 /** The id to draw for anything unknown. A row whose icon this file does not have must still be

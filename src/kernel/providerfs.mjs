@@ -286,6 +286,9 @@ export const USR_ENTRIES = Object.freeze([
   Object.freeze({
     name: "icons/user-trash.png", path: "src/icons/user-trash.png", mode: DATA_MODE,
   }),
+  Object.freeze({
+    name: "icons/system-search.png", path: "src/icons/system-search.png", mode: DATA_MODE,
+  }),
 ]);
 
 /**

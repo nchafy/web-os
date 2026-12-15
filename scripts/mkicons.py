@@ -13,6 +13,7 @@ that one exactly, at both ratios, and a 48 CSS px desktop cell at dpr 2 gets a 9
 
 import argparse
 import pathlib
+import re
 import struct
 import sys
 import zlib
@@ -206,7 +207,7 @@ def outlined(canvas, pts, fill, stroke, width):
 
 # One function per `WICON_*`, keyed by the LEAF the mount serves it under — which is
 # `src/libos/std.mjs`'s `ICON_ART` table, and the two are checked against each other by
-# `scripts/check.py`'s `the icon artwork covers every icon id` rather than kept in step by hand.
+# `check_art_covers_ids` below rather than kept in step by hand.
 #
 # The coordinates are `src/wm/icons.mjs`'s, read out of its path data. Where that file uses a
 # feature this rasteriser does not have — a radial gradient, a text glyph, a dashed stroke — the
@@ -319,9 +320,25 @@ def draw_trash(c):
         c.fill_polygon(rect_pts(x - 0.8, 22, 1.6, 15), rgb("#5b7d9c", 0.35))
 
 
-#: leaf -> drawing. THE KEYS ARE `src/libos/std.mjs`'s `ICON_ART` VALUES and the agreement is
-#: checked rather than maintained: `scripts/check.py` reads that table and requires this file to
-#: carry a drawing for every leaf in it, and no other.
+def draw_search(c):
+    # A magnifying glass. The ring is two filled circles rather than a stroke, which is how
+    # `src/wm/icons.mjs` writes it -- this rasteriser has no stroke primitive, so a ring written
+    # there as a 2.5-unit `stroke-width` would be a ring this file could only approximate. Written
+    # as r 12.5 under r 10, both renderings draw the same annulus from the same two numbers.
+    #
+    # The handle is drawn FIRST so the ring covers its end: it starts 11.3 units from the lens
+    # centre, which is inside the glass, and a handle beginning at the rim leaves a seam.
+    c.fill_polygon([(26.23, 29.77), (29.77, 26.23), (41.77, 38.23), (38.23, 41.77)],
+                   rgb("#6f8296"))
+    c.fill_polygon(circle_pts(40, 40, 2.6), rgb("#6f8296"))
+    c.fill_polygon(circle_pts(20, 20, 12.5), rgb("#8fa6bd"))
+    c.fill_polygon(circle_pts(20, 20, 10),
+                   vgrad([(0.0, "#eaf6ff"), (0.45, "#bfe0f7"), (1.0, "#7fb3d9")]))
+    c.fill_polygon(circle_pts(16, 15.5, 3.4), rgb("#ffffff", 0.55))
+
+
+#: leaf -> drawing. THE KEYS ARE `src/libos/std.mjs`'s `ICON_ART` VALUES, and `check_art_covers_ids`
+#: below is what holds the two in step.
 DRAWINGS = {
     "generic": draw_generic,
     "folder": draw_folder,
@@ -334,6 +351,7 @@ DRAWINGS = {
     "files": draw_files,
     "computer": draw_computer,
     "user-trash": draw_trash,
+    "system-search": draw_search,
 }
 
 
@@ -360,6 +378,56 @@ def png_bytes(rows):
             + chunk(b"IEND", b""))
 
 
+#: Where the id table lives. Read as TEXT and not imported: this is Python and that is an ES
+#: module, and a parser over `[WICON_*]: "leaf",` rows is the whole of what is needed.
+ART_TABLE = REPO / "src" / "libos" / "std.mjs"
+
+ART_ROW = re.compile(r"^\s*\[(WICON_[A-Z]+)\]:\s*\"([a-z0-9-]+)\",\s*$")
+
+
+def art_leaves():
+    """The leaves `src/libos/std.mjs`'s `ICON_ART` names, in the order it names them.
+
+    The table is bounded by its own `export const ICON_ART = Object.freeze({` and the `});` that
+    closes it, so a `WICON_*` row in any OTHER object in that file is not read. An empty parse is
+    refused rather than returned: a regex that stops matching would otherwise report that this
+    file's drawings cover every id, which is the agreement it exists to check.
+    """
+    text = ART_TABLE.read_text()
+    head = text.find("export const ICON_ART = Object.freeze({")
+    if head < 0:
+        raise SystemExit(f"{ART_TABLE}: no `export const ICON_ART = Object.freeze({{` to read")
+    body = text[head:text.index("});", head)]
+    leaves = [m.group(2) for m in (ART_ROW.match(ln) for ln in body.splitlines()) if m]
+    if not leaves:
+        raise SystemExit(f"{ART_TABLE}: ICON_ART parsed to 0 rows; the row pattern has gone stale")
+    return leaves
+
+
+def check_art_covers_ids():
+    """Every icon id has a drawing here, and every drawing here is named by an id.
+
+    The gate THREE FILES cited and nothing implemented. `src/libos/std.mjs`, this file's
+    `DRAWINGS` comment and `src/wm/icons.mjs` all claimed `scripts/check.py` asserted this; no such
+    check is registered, so until now an id with no artwork drew `glyph()`'s rectangle on the
+    desktop and nothing said so. Both directions are reported, because they are two defects: an
+    uncovered id is a blank icon, and an unnamed leaf is a PNG the mount serves and nothing reads.
+    """
+    want, have = art_leaves(), sorted(DRAWINGS)
+    missing = [leaf for leaf in want if leaf not in DRAWINGS]
+    extra = [leaf for leaf in have if leaf not in want]
+    if missing:
+        print(f"  {len(missing)} icon id(s) have no drawing here: {', '.join(missing)}")
+    if extra:
+        print(f"  {len(extra)} drawing(s) no icon id names: {', '.join(extra)}")
+    if missing or extra:
+        print("\nsrc/libos/std.mjs's ICON_ART and this file's DRAWINGS must name the same "
+              "leaves.")
+        return False
+    print(f"  [ok ] {len(want)} icon id(s), each with a drawing")
+    return True
+
+
 def render(leaf):
     c = Canvas()
     DRAWINGS[leaf](c)
@@ -371,6 +439,9 @@ def main():
     ap.add_argument("--check", action="store_true",
                     help="re-render and compare against the committed PNGs; non-zero on drift")
     args = ap.parse_args()
+
+    if not check_art_covers_ids():
+        return 1
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     drift = []

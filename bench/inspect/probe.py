@@ -63,6 +63,82 @@ ICON_BOX = r"""((want) => {
   return { box: { x: aim.rect.left, y: aim.rect.top, w: aim.rect.w, h: aim.rect.h } };
 })"""
 
+#: The cell's dominant opaque colour, read off the DESKTOP's own canvas rather than a screenshot,
+#: beside the SAME reading over the committed PNG decoded independently in the page. Two readings of
+#: one fact: the OS decodes the artwork out of its `/usr/icons` mount, and the probe decodes the
+#: file in the repository, and a row wired to the wrong artwork makes them disagree.
+#:
+#: A colour and NOT a colour count, measured. The count was the first attempt and it cannot
+#: discriminate: `icon-name-unknown` reads 204 against 313, both of them decoded PNGs, because
+#: `iconForName` answering `null` falls back to `iconForPath`'s artwork and never to `glyph()`'s
+#: rectangles -- so the premise the count rested on, that a wrong name draws a rectangle, is false.
+#: The control refusing to move its clause is what said so.
+#:
+#: The dominant colour survives the scale `thumbFit` applies, because resampling a flat-filled
+#: region reproduces its colour in the interior whatever the ratio, so this restates none of
+#: `FILES_METRICS` -- the hazard `CLAUDE.md` records against reading `cellBox` on a desktop. The
+#: rect is `deskAimAt`'s, which is the program's own published geometry.
+DOMINANT = r"""((data) => {
+  const tally = new Map();
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] < 200) continue;
+    const k = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
+    tally.set(k, (tally.get(k) || 0) + 1);
+  }
+  let best = -1, at = -1;
+  for (const [k, n] of tally) { if (n > best) { best = n; at = k; } }
+  return at < 0 ? null : { rgb: at, share: best / Math.max(1, data.length / 4) };
+})"""
+
+CELL_ART = r"""(async (box, href) => {
+  const dom = """ + DOMINANT + r""";
+  const idx = globalThis.INDEX;
+  let cell = null;
+  for (const e of (idx && idx.host ? idx.host.frames.values() : [])) {
+    if (!e || !e.surface || !e.surface.el || e.surface.el.tagName !== 'CANVAS') continue;
+    const r = e.surface.el.getBoundingClientRect();
+    const x = box.x - r.left, y = box.y - r.top;
+    if (x < 0 || y < 0 || x + box.w > r.width + 1 || y + box.h > r.height + 1) continue;
+    const dpr = e.surface.el.width / r.width;
+    const g = e.surface.el.getContext('2d');
+    if (!g) return { error: 'no 2d context on the surface' };
+    cell = dom(g.getImageData(Math.round(x * dpr), Math.round(y * dpr),
+                              Math.max(1, Math.round(box.w * dpr)),
+                              Math.max(1, Math.round(box.h * dpr))).data);
+    break;
+  }
+  if (!cell) return { error: 'no surfaced window holds that rectangle' };
+  let file = null;
+  try {
+    const bmp = await createImageBitmap(await (await fetch(href)).blob());
+    const oc = new OffscreenCanvas(bmp.width, bmp.height);
+    const og = oc.getContext('2d');
+    og.drawImage(bmp, 0, 0);
+    file = dom(og.getImageData(0, 0, bmp.width, bmp.height).data);
+  } catch (e) {
+    return { error: 'could not decode ' + href + ': ' + String(e && e.message || e) };
+  }
+  if (!file) return { error: href + ' has no opaque pixel' };
+  const d = (a, b, sh) => Math.abs(((a >> sh) & 255) - ((b >> sh) & 255));
+  return {
+    cell: cell.rgb, file: file.rgb,
+    cellShare: Math.round(cell.share * 1000) / 1000,
+    fileShare: Math.round(file.share * 1000) / 1000,
+    delta: Math.max(d(cell.rgb, file.rgb, 16), d(cell.rgb, file.rgb, 8),
+                    d(cell.rgb, file.rgb, 0)),
+  };
+})"""
+
+#: The artwork the launcher's `Icon=` names, as a path in THIS repository. `scripts/serve.py` roots
+#: at the repository, so the probe reads the same bytes `src/kernel/providerfs.mjs` mounts -- it is
+#: the DECODE and the ROUTE that differ between the two readings, not the file.
+ICON_HREF = "/src/icons/system-search.png"
+
+#: How far apart the two dominant colours may be, per channel. Not zero: the cell is a resample, so
+#: the dominant colour can land on a neighbouring quantisation step. MEASURED both ways by
+#: `icon-wrong-artwork`, which reads 89 against this run's 0.
+DOMINANT_DELTA_MAX = 8
+
 WINDOW_RUNS = r"""((title) => {
   const host = (globalThis.INDEX || {}).host;
   if (!host) return { error: 'no host published' };
@@ -209,7 +285,7 @@ CONTROLS = {
         "why": "the launcher's Exec= names a program the base does not install",
         "patch": ("/src/skel/Desktop/inspect.desktop",
                   b"[Desktop Entry]\nType=Application\nName=Inspector\n"
-                  b"Icon=application-x-executable\nExec=nosuchprogram\n"),
+                  b"Icon=system-search\nExec=nosuchprogram\n"),
         "moves": {"aDoubleClickOpensAWindow", "everyTabLabelIsDrawnInIt",
                   "andTheViewBehindItDrewAsWell", "andNoLabelSpillsItsStrip",
                   "theSyscallsTabDrawsNoColumnItCannotFill",
@@ -220,6 +296,18 @@ CONTROLS = {
     #: whether either is coupled to its own subject -- a clause asserting a constant would move the
     #: same way. These two are the couplings: each replaces ONE expression in the REAL
     #: `src/bin/inspect.mjs` and must move ONE clause.
+    #: The only control that reaches the ICON, and it stands for three defects with one picture: an
+    #: `Icon=` name no id claims, a `providerfs` mount row that was never added, and a PNG that was
+    #: never generated all end with the row drawing some OTHER artwork. The name is the one of the
+    #: three a served-bytes patch can reach, and `iconForName` answering `null` falls back to
+    #: `iconForPath` -- so this serves exactly the world where the wiring was forgotten.
+    "icon-wrong-artwork": {
+        "why": "the launcher's Icon= names an icon this ABI cannot draw, so the row falls back",
+        "patch": ("/src/skel/Desktop/inspect.desktop",
+                  b"[Desktop Entry]\nType=Application\nName=Inspector\n"
+                  b"Icon=no-such-icon-name\nExec=inspect\n"),
+        "moves": {"andTheIconDrawnIsTheArtworkItsEntryNames"},
+    },
     "strip-label-nudge": {
         "why": "the tab label's y is measured up from the strip's bottom edge, as it shipped",
         "replace": ("/src/bin/inspect.mjs",
@@ -352,6 +440,14 @@ def run(headed: bool, control: str = "") -> dict:
                 return out
             box = got["box"]
             out["clauses"]["theBaseInstallsTheIcon"] = True
+
+            cell = page.evaluate(
+                f"({CELL_ART})({json.dumps(box)}, {json.dumps(ICON_HREF)})",
+                await_promise=True) or {}
+            out["readings"]["iconCell"] = cell
+            out["clauses"]["andTheIconDrawnIsTheArtworkItsEntryNames"] = (
+                not cell.get("error") and cell.get("delta") is not None
+                and int(cell["delta"]) <= DOMINANT_DELTA_MAX)
 
             before = page.evaluate(f"({WINDOW_RUNS})({json.dumps(LABEL)})") or {}
             out["clauses"]["andNoSuchWindowIsOpenYet"] = bool(before.get("error"))

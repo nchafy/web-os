@@ -9,6 +9,7 @@ import {
   DOBJ_TEXT, DOBJ_PNG, DOBJ_BITMAP,
   WICON_GENERIC, WICON_FOLDER, WICON_TEXT, WICON_IMAGE, WICON_PROGRAM,
   WICON_TERMINAL, WICON_COMPUTER, WICON_TRASH, WICON_PAINT, WICON_EDITOR, WICON_FILES,
+  WICON_SEARCH,
   WEV_CLIENT, clientBoxAt, pointerAt,
 } from "../abi.mjs";
 
@@ -567,6 +568,10 @@ export const ICON_BY_NAME = Object.freeze({
   "text-x-generic": WICON_TEXT,
   "image-x-generic": WICON_IMAGE,
   "application-x-executable": WICON_PROGRAM,
+  /* freedesktop's own name for a magnifying glass (Icon Naming Specification, Actions). The
+   * Inspector's launcher names it, and the name describes the PICTURE rather than that program --
+   * a second observability tool gets the same row rather than a second icon. */
+  "system-search": WICON_SEARCH,
 });
 
 /** The icon id a `.desktop` entry's `Icon=` names, or `null` for a name this ABI cannot draw. */
@@ -576,10 +581,15 @@ export function iconForName(name) {
 }
 
 /**
- * ELEVEN ROWS AND THE COUNT IS THE ABI'S. `WICON_LIMIT + 1` is asserted by `scripts/check.py`,
- * which reads this table and `scripts/mkicons.py`'s drawings and requires the three to agree — an
- * icon id with no artwork draws `glyph()`'s rectangle, and an artwork file no id names is a file
- * nothing reads.
+ * TWELVE ROWS AND THE COUNT IS THE ABI'S. `check_art_covers_ids` in `scripts/mkicons.py` reads
+ * this table out of this file and requires its own `DRAWINGS` to name the same leaves, both
+ * directions — an icon id with no artwork draws `glyph()`'s rectangle on the desktop, and an
+ * artwork file no id names is a PNG the mount serves and nothing reads.
+ *
+ * That gate was cited by three files and implemented by none, as `scripts/check.py`'s `the icon
+ * artwork covers every icon id`. No such check was ever registered, so a missing row was silently
+ * a blank icon. The citation is corrected rather than removed, because the wrong reading is the
+ * instructive half.
  */
 export const ICON_ART_DIR = "/usr/icons";
 
@@ -595,6 +605,7 @@ export const ICON_ART = Object.freeze({
   [WICON_FILES]: "files",
   [WICON_COMPUTER]: "computer",
   [WICON_TRASH]: "user-trash",
+  [WICON_SEARCH]: "system-search",
 });
 
 /** The PNG for an icon id, or `null` for an id this table has no artwork for. `null` and not a
