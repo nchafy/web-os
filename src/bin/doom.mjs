@@ -3267,6 +3267,19 @@ const monster = (spr, opts) => Object.freeze({
   walk: opts.walk || "AABBCCDD",
   walkTics: opts.walkTics || 4,
   atk: Object.freeze((opts.atk || []).map(Object.freeze)),
+  /* The pain run, one letter per STATE, which is why every row spells both fields out.
+   *
+   * `info.c` gives almost every monster TWO pain states and this port had one, so a flinch lasted
+   * half as long as Doom's everywhere -- `S_POSS_PAIN`/`S_POSS_PAIN2` are 3 tics each
+   * (`info.c:323-324`), and the second is the one carrying `A_Pain`. The imp had no `pain` at all
+   * and took the default `"G"`, where `S_TROO_PAIN` is frame H: the wrong FRAME as well as half the
+   * length (418).
+   *
+   * The Cacodemon is `E(3), E(3), F(6)` (`info.c:643-645`) and is written `"EEFF"` at 3, for
+   * `walk`'s own reason: two consecutive states showing one frame are indistinguishable from one
+   * state of twice the length, and the alternative is a third list of `[frame, tics]` triples for
+   * a single row. The Cyberdemon is the one monster with a SINGLE pain state, at 10 tics
+   * (`info.c:826`). */
   pain: opts.pain || "G",
   painTics: opts.painTics || 3,
   death: opts.death || "HIJKL",
@@ -3309,63 +3322,66 @@ export const MONSTERS = Object.freeze({
   // Zombieman. Fires a single bullet; the shape every other humanoid is a variation on.
   3004: monster("POSS", {
     atk: [["E", 10, "face"], ["F", 8, "attack"], ["E", 8, null]],
+    pain: "GG", painTics: 3,
     xdeath: "MNOPQRSTU", speed: 8, painChance: 200, missile: 1, mass: 100,
   }),
   // Shotgun guy. Same shape, a three-pellet spread, and a longer recovery.
   9: monster("SPOS", {
     atk: [["E", 10, "face"], ["F", 10, "attack"], ["E", 10, null]],
+    pain: "GG", painTics: 3,
     xdeath: "MNOPQRST", speed: 8, painChance: 170, missile: 3, mass: 100,
   }),
   // Imp. Throws a fireball at range and claws up close, which is why it has both.
   3001: monster("TROO", {
     atk: [["E", 8, "face"], ["F", 8, "face"], ["G", 6, "attack"]],
+    pain: "HH", painTics: 2,
     xdeath: "MNOPQRST", speed: 8, painChance: 200, melee: 3, missile: 1, mass: 100,
   }),
   // Demon. Melee only, and fast -- `speed` 10 against the humanoids' 8.
   3002: monster("SARG", {
     stand: "AB", walk: "AABBCCDD", walkTics: 2,
     atk: [["E", 8, "face"], ["F", 8, "face"], ["G", 8, "attack"]],
-    pain: "H", death: "IJKLMN", xdeath: "",
+    pain: "HH", painTics: 2, death: "IJKLMN", xdeath: "",
     speed: 10, painChance: 180, melee: 4, mass: 400,
   }),
   // Spectre: a demon drawn with the fuzz effect. Identical numbers, which is the whole of it.
   58: monster("SARG", {
     stand: "AB", walk: "AABBCCDD", walkTics: 2,
     atk: [["E", 8, "face"], ["F", 8, "face"], ["G", 8, "attack"]],
-    pain: "H", death: "IJKLMN", xdeath: "",
+    pain: "HH", painTics: 2, death: "IJKLMN", xdeath: "",
     speed: 10, painChance: 180, melee: 4, mass: 400,
   }),
   // Cacodemon. Floats, so its walk is a single frame held -- it has no legs to cycle.
   3005: monster("HEAD", {
     stand: "A", standTics: 10, walk: "A", walkTics: 3,
     atk: [["B", 5, "face"], ["C", 5, "face"], ["D", 5, "attack"]],
-    pain: "E", painTics: 3, death: "FGHIJK", xdeath: "",
+    pain: "EEFF", painTics: 3, death: "FGHIJK", xdeath: "",
     speed: 8, painChance: 128, missile: 1, mass: 400,
   }),
   // Lost Soul. Charges rather than walks, which this port does not build -- see the note above.
   3006: monster("SKUL", {
     stand: "AB", walk: "AB", walkTics: 10,
     atk: [["C", 10, "face"], ["D", 4, "attack"]],
-    pain: "E", death: "FGHIJK", xdeath: "",
+    pain: "EE", painTics: 3, death: "FGHIJK", xdeath: "",
     speed: 8, painChance: 256, melee: 3, mass: 50,
   }),
   // Baron of Hell. The episode-one boss, and the Hell Knight's own shape in Doom 2.
   3003: monster("BOSS", {
     atk: [["E", 8, "face"], ["F", 8, "face"], ["G", 8, "attack"]],
-    pain: "H", death: "IJKLMNO", xdeath: "",
+    pain: "HH", painTics: 2, death: "IJKLMNO", xdeath: "",
     speed: 8, painChance: 50, melee: 10, missile: 1, mass: 1000,
   }),
   // Spiderdemon and Cyberdemon, present in the WAD and not in episode one's maps.
   7: monster("SPID", {
     stand: "A", walk: "ABABCCDD", walkTics: 3,
     atk: [["A", 20, "face"], ["G", 4, "attack"], ["H", 4, "attack"]],
-    pain: "I", death: "JKLMNOPQR", xdeath: "",
+    pain: "II", painTics: 3, death: "JKLMNOPQR", xdeath: "",
     speed: 12, painChance: 40, missile: 3, mass: 1000,
   }),
   16: monster("CYBR", {
     stand: "A", walk: "ABCD", walkTics: 3,
     atk: [["E", 6, "face"], ["F", 12, "attack"], ["E", 12, "face"]],
-    pain: "G", death: "HIJKLMNOP", xdeath: "",
+    pain: "G", painTics: 10, death: "HIJKLMNOP", xdeath: "",
     speed: 16, painChance: 20, missile: 1, mass: 1000,
   }),
   /**

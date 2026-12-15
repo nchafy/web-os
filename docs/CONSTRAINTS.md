@@ -5763,3 +5763,35 @@ and
     Deciding afterwards makes every thing a walker, so a floating monster is dragged down by any
     door in the room. Not given a control: episode one places no floating monster, so a control over
     it would move nothing and report PASS.
+
+418. **Every flinch was half as long as Doom's, because `info.c` gives almost every monster TWO pain
+    states and this port had one.** `S_POSS_PAIN` and `S_POSS_PAIN2` are 3 tics each
+    (`info.c:323-324`) and the second is the one carrying `A_Pain`; the port drew one state of 3 and
+    went straight back to the walk. A monster that recovers in half the tics closes sooner and fires
+    sooner, which is the difficulty complaint it was reported as, and no frame is wrong anywhere.
+
+    Measured per type by driving the state machine — `7:6 9:6 16:10 58:4 3001:4 3002:4 3003:4
+    3004:6 3005:12 3006:6` — against `info.c`: the Cyberdemon is the one monster with a SINGLE pain
+    state, at 10 tics (`info.c:826`), and the Cacodemon the one with three, `E(3) E(3) F(6)`
+    (`info.c:643-645`).
+
+    **The imp had no `pain` field at all, so it took the builder's default `"G"` where
+    `S_TROO_PAIN` is frame H** (`info.c:591`) — the wrong SPRITE as well as half the length. The
+    frames are asserted beside the lengths for that reason: once the field was added the length was
+    right and a clause on length alone would have passed over the wrong frame.
+    `--control pain-takes-the-default-frame` is that world and moves the frames and nothing else.
+
+    **The Cacodemon's third state is written as a doubled letter and not as a third list.** `"EEFF"`
+    at 3 tics is `E(3) E(3) F(3) F(3)`, and two consecutive states showing one frame are
+    indistinguishable from one state of twice the length — `walk`'s own convention in this file,
+    where a zombieman is `AABBCCDD` at 4. The alternative was a `painChain` of
+    `[frame, tics, action]` triples for a single row.
+
+    **A shorter flinch moves the picture too**, which is why `--control pain-is-one-state` declares
+    `walkedFromSpawn` and `livePixels` beside `painRuns`: a monster that recovers in half the tics
+    covers more ground over the same walk.
+
+    **The control gate refuses a `mustHold` naming a reading that does not exist.** Both controls
+    were first declared against `flinched` and `woke` — `world.stats` counters, not readings of this
+    rig — and the gate reported them as "also moved", because a key absent from the base is neither
+    moved nor held. A declaration is checked against the measurement and not against the prose.

@@ -996,6 +996,51 @@ function readingsOf(mod) {
     out.deadViewDrops = mod.DEAD_VIEW_HEIGHT < mod.VIEW_HEIGHT ? 1 : 0;
   }
 
+  /**
+   * How long a flinch lasts, per type, against `info.c`'s own pain states (418).
+   *
+   * Almost every monster has TWO pain states and this port had one, so every flinch was half as
+   * long as Doom's -- and the imp had no `pain` field at all, so it took the builder's default and
+   * showed frame G where `S_TROO_PAIN` is H. Neither is visible beside a correct engine: a monster
+   * that flinches for 3 tics instead of 6 is a monster that recovers slightly faster, which reads
+   * as the difficulty complaint it was reported as.
+   *
+   * The run is MEASURED by driving the state machine, not read off the row: `pain`/`painTics` are
+   * the subject, so asserting them back would assert nothing. The reading is one string over every
+   * type, so a single row going wrong moves it.
+   */
+  {
+    const lvl = mod.readLevel(wad, "E1M1");
+    const types = Object.keys(mod.MONSTERS).map(Number)
+      .filter((t) => mod.MONSTERS[t].mon !== false);
+    const runs = [];
+    const frames = [];
+    for (const t of types) {
+      const info = mod.MONSTERS[t];
+      const w = mod.makeWorld(lvl);
+      // A mobj of this type, built the way `spawnMobjs` builds one, through the engine's own row.
+      const m = {
+        type: t, info, x: 0, y: 0, z: 0, floorZ: 0, ceilZ: 1000, sector: 0,
+        angle: 0, radius: 20, height: 56, solid: true, health: 1000,
+        phase: mod.MOBJ.STAND, step: 0, tics: info.standTics, frame: info.stand[0],
+        target: null, deaf: false, reaction: info.reaction, moveDir: -1, moveCount: 0,
+        monster: true, float: false, dropoff: false,
+      };
+      w.mobjs = [m];
+      mod.setPhase(m, mod.MOBJ.PAIN);
+      frames.push(m.frame);
+      let tics = 0;
+      for (let i = 0; i < 200 && m.phase === mod.MOBJ.PAIN; i += 1) {
+        mod.runMobjTic(m);
+        tics += 1;
+      }
+      runs.push(`${t}:${tics}`);
+    }
+    out.painRuns = runs.join(" ");
+    out.painFirstFrames = frames.join("");
+    out.painTypes = types.length;
+  }
+
   return out;
 }
 
@@ -1183,6 +1228,15 @@ ok("a corpse stops blocking the corridor", BASE.corpseStoppedBlocking === 1,
 ok("a dead player cannot shoot or walk, and the view drops",
   BASE.deadCannotFire === 1 && BASE.deadCannotWalk === 1 && BASE.deadViewDrops === 1,
   { fire: BASE.deadCannotFire, walk: BASE.deadCannotWalk, view: BASE.deadViewDrops });
+/* Every figure here is `info.c`'s, transcribed per type and asserted as one string: the Cyberdemon
+ * is the one monster with a single pain state and the Cacodemon the one with three. The frames are
+ * asserted beside the lengths because the imp had the right length for the wrong frame once its
+ * `pain` field was added, and a length alone would have passed. */
+ok("a flinch lasts exactly as long as info.c's pain states, per type, on the right frame",
+  BASE.painTypes === 10
+  && BASE.painRuns === "7:6 9:6 16:10 58:4 3001:4 3002:4 3003:4 3004:6 3005:12 3006:6"
+  && BASE.painFirstFrames === "IGGHHHHGEE",
+  { types: BASE.painTypes, runs: BASE.painRuns, frames: BASE.painFirstFrames });
 
 /* ---- the breaks ----------------------------------------------------------------------------- */
 
@@ -1549,6 +1603,30 @@ const BREAKS = {
     with: "    mo.float = false;",
     mustMove: ["killedThingSolid", "corpseStopsBlocking"],
     mustHold: ["pullsToKill", "targetDiedInDeathPhase", "killCounted", "deadFrame"],
+  },
+
+  "pain-is-one-state": {
+    why: "the tree before 418: one pain state where `info.c` gives almost every monster two, so "
+      + "every flinch was half as long as Doom's -- 3 tics instead of 6 for a zombieman, 2 instead "
+      + "of 4 for an imp, 6 instead of 12 for a Cacodemon. The monster recovers sooner and fires "
+      + "sooner, which is the difficulty complaint it was reported as, and no frame is wrong",
+    find: "  pain: opts.pain || \"G\",",
+    with: "  pain: (opts.pain || \"G\").slice(0, 1),",
+    /* `walkedFromSpawn` and `livePixels` move too, and the mechanism is the point: a monster that
+     * recovers in half the tics covers more ground in the same walk, so the picture changes as
+     * well as the timing. They are declared rather than excused. */
+    mustMove: ["painRuns", "walkedFromSpawn", "livePixels"],
+    mustHold: ["painFirstFrames", "painTypes", "deadFrame", "mobjsSpawned"],
+  },
+  "pain-takes-the-default-frame": {
+    why: "the imp's own defect, generalised: a row with no `pain` field took the builder's default "
+      + "`\"G\"` where `S_TROO_PAIN` is frame H (`info.c:591`). The run is the right LENGTH and "
+      + "the "
+      + "sprite is another monster's, so a clause on the length alone is green over it",
+    find: "  pain: opts.pain || \"G\",",
+    with: "  pain: \"G\".repeat((opts.pain || \"G\").length),",
+    mustMove: ["painFirstFrames"],
+    mustHold: ["painRuns", "painTypes", "deadFrame", "mobjsSpawned", "walkedFromSpawn"],
   },
 };
 
