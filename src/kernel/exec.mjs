@@ -51,6 +51,7 @@ export const PROGRAM_IMPORTS = Object.freeze([
    * recurse, so a view's own import list is checked by a reader of this list or by nobody. */
   "/src/views/debugfs.mjs",
   "/src/views/seams.mjs",
+  "/src/views/columns.mjs",
   "/src/views/syscount.mjs",
   "/src/views/wchan.mjs",
   "/src/views/xray.mjs",

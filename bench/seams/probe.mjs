@@ -388,10 +388,23 @@ async function wiringClauses(swap) {
       const x = seam.axis === "x" ? seam.pos : mid;
       const y = seam.axis === "x" ? mid : seam.pos;
       const got = v.mod.pressVerb(st, x, y, true);
-      clause(`${v.id}'s press on its ${seam.id} seam asks to grab it, not to move a row`,
-        typeof got === "string" && got.startsWith(`seamGrab:${seam.id}:`),
+      /* Which seam owns a shared pixel is the view's declared order, and two boundaries really do
+         share one. A column anchored at `fromRight: 0` sits ON the table's right edge, which in
+         syscount and xray IS the pane divider -- `col:TIMED` is 4 px from it and `col:us` likewise.
+         The section seams are declared first exactly so that press goes to the section, so the
+         clause asks for the SECTION there rather than recording the rule as a failure. Dragging the
+         pane is what resizes that last column, which is the same gesture by another name. */
+      const owner = frame.find((o) => o.axis === seam.axis
+        && o.id !== seam.id
+        && !o.id.startsWith("col:")
+        && Math.abs(o.pos - seam.pos) <= (Number.isFinite(o.grab) ? o.grab : SEAMS.SEAM_GRAB));
+      const wantId = owner ? owner.id : seam.id;
+      clause(`${v.id}'s press on its ${seam.id} seam asks to grab ${
+        owner ? `${wantId}, the section it shares a pixel with` : "it"}, not to move a row`,
+        typeof got === "string" && got.startsWith(`seamGrab:${wantId}:`),
         `answered ${JSON.stringify(got)} at (${x}, ${y}); a row or pane verb here is a divider `
         + "that is drawn and does nothing, because its test runs after theirs");
+      if (owner) continue;
       /* The reducer is asked with a verb this file SPELLS, and not with the one the press
        * returned. Press routing and reducer routing are two facts about a view: a press tested
        * after the row list never reaches the reducer, and a reducer that passes a seam verb
@@ -400,14 +413,14 @@ async function wiringClauses(swap) {
        * for rather than a clause that failed. Measured: `wchan-seam-after-rows` reported three
        * clauses as "names no such clause" before this split. */
       const done = v.mod.applyVerb(st, `seamGrab:${seam.id}:0`);
-      clause(`...and ${v.id}'s own reducer answers it rather than passing it through`,
+      clause(`...and ${v.id}'s reducer answers ${seam.id} rather than passing it through`,
         done && done.changed === true && st.seamHeld === seam.id,
         `changed ${done && done.changed}, held ${JSON.stringify(st.seamHeld)}`);
       const away = st.seamHeld ? v.mod.pressVerb(st, x - 200, y - 200, false) : "";
-      clause(`...and ${v.id} keeps the grab when the pointer leaves the zone`,
+      clause(`...and ${v.id} keeps the ${seam.id} grab when the pointer leaves the zone`,
         typeof away === "string" && away.startsWith(`seamTo:${seam.id}:`),
         `answered ${JSON.stringify(away)} 200 px away with the button held`);
-      clause(`...and ${v.id} ends it on a release and only then`,
+      clause(`...and ${v.id} ends the ${seam.id} grab on a release and only then`,
         v.mod.releaseVerb(st) === "seamDrop"
         && v.mod.applyVerb(st, "seamDrop").changed === true && st.seamHeld === null,
         `releaseVerb answered ${JSON.stringify(v.mod.releaseVerb({ seamHeld: seam.id }))}`);
@@ -490,7 +503,7 @@ const CONTROLS = [
   {
     name: "nearest-seam",
     mod: await patched([
-      "    if (Math.abs(v - s.pos) <= SEAM_GRAB && w >= s.from && w <= s.to) return s.id;\n"
+      "    if (Math.abs(v - s.pos) <= grab && w >= s.from && w <= s.to) return s.id;\n"
       + "  }\n  return null;",
       "    if (w >= s.from && w <= s.to) return s.id;\n  }\n  return null;",
     ]),
@@ -555,8 +568,8 @@ const CONTROLS = [
   {
     name: "no-span",
     mod: await patched([
-      "    if (Math.abs(v - s.pos) <= SEAM_GRAB && w >= s.from && w <= s.to) return s.id;",
-      "    if (Math.abs(v - s.pos) <= SEAM_GRAB) return s.id;",
+      "    if (Math.abs(v - s.pos) <= grab && w >= s.from && w <= s.to) return s.id;",
+      "    if (Math.abs(v - s.pos) <= grab) return s.id;",
     ]),
     why: "the cross axis is not tested, so a divider inside the right column is grabbable across "
       + "the whole window. This is the world the module shipped in for one commit: a press at "
@@ -599,13 +612,22 @@ const CONTROLS = [
       + "tested after it rather than before. The divider is drawn, the module is correct, and the "
       + "press selects the row underneath -- so the window looks like it has a resizable seam and "
       + "has a row that jumps when you try to drag it.",
-    /* TWO clauses, and which two is the measurement: both are PRESS routing -- the grab and the
-       sticky follow both go through `pressVerb`. The reducer and the release hold, because they
-       are a different wiring and this needle does not touch it. Declaring all four scored a world
-       where two of them were not evaluated at all. */
+    /* PRESS routing only -- the grab and the sticky follow both go through `pressVerb`, while the
+       reducer and the release are a different wiring this needle does not touch. Declaring all four
+       scored a world where two of them were not evaluated at all.
+       The list is two per seam and wchan now has seven: the band plus six column boundaries, which
+       all route through the one `pressVerb` this needle disables. The breadth is the finding -- a
+       single branch carries every divider in the window -- and it is enumerated rather than
+       summarised, because a control satisfied by "a lot of things broke" verifies nothing. */
     moves: [
       "wchan's press on its band seam asks to grab it, not to move a row",
-      "...and wchan keeps the grab when the pointer leaves the zone",
+      "...and wchan keeps the band grab when the pointer leaves the zone",
+      ...["col:PROCESS", "col:PGID", "col:SID", "col:WCHAN", "col:ON", "col:WAITED/ms"].flatMap(
+        (id) => [
+          `wchan's press on its ${id} seam asks to grab it, not to move a row`,
+          `...and wchan keeps the ${id} grab when the pointer leaves the zone`,
+        ],
+      ),
     ],
   },
   {

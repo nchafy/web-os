@@ -42,6 +42,7 @@ import { lockdown } from "./lockdown.mjs";
  */
 import "../views/debugfs.mjs";
 import "../views/seams.mjs";
+import "../views/columns.mjs";
 import "../views/syscount.mjs";
 import "../views/wchan.mjs";
 import "../views/xray.mjs";

@@ -2028,10 +2028,15 @@ export const monoFit = (wCss, sizeCss) =>
  * has
  * no advance and cannot be priced by any caller measuring the result.
  */
+export const CLIP_MARK = "...";
+
 export const clipTo = (text, cols) => {
   const s = String(text);
-  if (cols <= 3) return s.slice(0, Math.max(0, cols));
-  return s.length <= cols ? s : `${s.slice(0, cols - 3)}...`;
+  /* The mark's own length, and not a literal 3 in three places. It is the budget a marked cut
+     needs, the width the content gives up, and the threshold under which a cut goes unmarked --
+     one fact, and a reader widening the mark had three expressions to find. */
+  if (cols <= CLIP_MARK.length) return s.slice(0, Math.max(0, cols));
+  return s.length <= cols ? s : `${s.slice(0, cols - CLIP_MARK.length)}${CLIP_MARK}`;
 };
 
 /** The code points the table prices: printable ASCII. A character outside it makes `advanceWidth`

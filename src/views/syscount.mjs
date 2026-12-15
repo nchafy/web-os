@@ -32,6 +32,9 @@ import {
   SEAM_FLOOR, SEAM_OPS_EACH, applySeamVerb, seamAt, seamFrame, seamOffsetFor, seamOps,
   seamPressVerb,
 } from "/src/views/seams.mjs";
+import {
+  COL_MIN_CHARS, COL_MIN_GAP, COL_SEED, colCell, colFrame, colSeams,
+} from "/src/views/columns.mjs";
 
 export const NAME = "syscount";
 
@@ -513,6 +516,9 @@ const SEAM_CENSUS = Object.freeze({
   lo: HEAD_H + ROW_H,
   hi: (box) => box.h - FOOT_H - CEN_PANEL_H,
 });
+/* `SEAMS` is spelled where the two section seams are, and the column rows are appended where they
+   are declared -- `ALL_SEAMS` below. Two names rather than one because `SEAM_PANE`/`SEAM_CENSUS`
+   are read by `seamFrameOf` above `COLUMNS`, and the column rows cannot exist up here. */
 const SEAMS = Object.freeze([SEAM_PANE, SEAM_CENSUS]);
 
 /** The two seams resolved against one box, pane first. See `SEAMS` for why the order matters. */
@@ -522,7 +528,24 @@ function seamFrameOf(box, off) {
   const census = seamFrame(
     [{ ...SEAM_CENSUS, span: () => [left, box.w] }], box, off,
   );
-  return [pane[0], census[0]];
+  /* The column boundaries resolve LAST, against the pane's OWN resolved position and not against
+   * `PANE_W`. The table's right edge moves when a reader drags the pane, so a boundary anchored by
+   * `fromRight` moves with it -- and a second expression spelling the constant width would leave
+   * every figure column where the undragged pane left it, which is the defect this view's sibling
+   * shipped with (`bench/seams/probe.mjs --control track-ignores-the-seam`).
+   *
+   * The resolved edge rides ON the box, which is how `src/views/xray.mjs` carries `bandH` into its
+   * own frame: a seam's `of` is handed the box and nothing else, so a stage that depends on an
+   * earlier stage has to be told through it. */
+  const cols = seamFrame(SEAM_COLS, { ...box, right: pane[0].pos - PANE_GAP / 2 }, off);
+  return [pane[0], census[0], ...cols];
+}
+
+/** The column boundaries resolved for a box, as `src/views/columns.mjs`' budget rows. One frame,
+ *  read by the heads, the cells and the hit test alike. */
+function colFrameOf(box, off) {
+  const frame = seamFrameOf(box, off);
+  return colFrame(COLUMNS, frame, box.w - PAD - paneWidthOf(box, off) - PANE_GAP, TEXT_PX - 1);
 }
 
 /** Where the right column begins, and where its two sections meet. Both read the frame, so the
@@ -688,6 +711,29 @@ export function nextAvailableSort(from, table) {
  *  Cells under it cannot resolve the same entry two ways. */
 const colX = (col, right) => (col.fromRight === undefined ? col.x : right - col.fromRight);
 
+/* The column boundaries, as seam rows. Declared HERE and not beside the other two seams, because
+   they are derived from `COLUMNS` and a `const` read above its own declaration is a temporal dead
+   zone reached only once a window exists (constraint 301).
+
+   The band is the column head's row and not the table's. A divider down every row turns a list
+   into a ruled grid, and the header is where a reader reaches for one; the seam's own `span`
+   confines the drawing and the grab zone together, so the two cannot end up in different bands.
+
+   `rightOf` reads `box.right` -- put there by `seamFrameOf`'s pane stage -- and falls back to the
+   design edge for a caller that resolves these rows on their own. */
+const COL_BAND = Object.freeze([COLHEAD_Y - 3, RULE_Y + 1]);
+const SEAM_COLS = colSeams(
+  COLUMNS,
+  (box) => (Number.isFinite(box.right) ? box.right : box.w - PAD - PANE_W - PANE_GAP),
+  () => COL_BAND,
+);
+
+/* Every seam this view draws and hit-tests, in the order `seamAt` walks them. The two SECTION
+   dividers come first, so a press where a column boundary meets the pane's own hairline goes to the
+   pane -- `bench/seams/probe.mjs`' corner rule, stated here rather than left to the order two
+   arrays happen to be spread in. */
+const ALL_SEAMS = Object.freeze([...SEAMS, ...SEAM_COLS]);
+
 /** The clear space between the last figure column and the bar beside it. */
 const BAR_GAP = 14;
 
@@ -838,7 +884,7 @@ const PANE_OPS_PER_ROW = textOpCount(PANE_LEFT_MAX) + textOpCount(PANE_RIGHT_MAX
  * spent by construction here and a batch ONE op over it draws nothing at all (constraint 293), so
  * an uncounted hairline is a window that goes blank at the widest row count rather than losing a
  * line. `SEAM_OPS_EACH` is `src/views/seams.mjs`' own figure, derived from what it draws. */
-const SEAM_OPS = SEAMS.length * SEAM_OPS_EACH;
+const SEAM_OPS = ALL_SEAMS.length * SEAM_OPS_EACH;
 const FIXED_CHROME_OPS = 35 + METER_OPS + SEAM_OPS;
 const CHROME_OPS = FIXED_CHROME_OPS + PANE_ROWS_CAP * PANE_OPS_PER_ROW;
 /** This view's row cap, leaving `reserve` ops for whatever draws after the table. The unified
@@ -1571,6 +1617,11 @@ export const SYSCOUNT_METRICS = Object.freeze({
    *  drawing and every geometry above read this one answer. */
   seamFrameFor: (wCss, hCss, off) => seamFrameOf({ w: Math.max(GRID_W, wCss), h: hCss }, off),
   SEAMS, SEAM_FLOOR,
+  /* The column boundaries and what each column's cell is clipped to, published for a driver: a
+     clause outside the process has to know where a boundary IS to press on it, and a copy of this
+     arithmetic is a clause that agrees with itself about a grid nothing drew. */
+  ALL_SEAMS, COL_BAND, COL_MIN_GAP, COL_MIN_CHARS,
+  colBudgetFor: (wCss, hCss, off) => colFrameOf({ w: wCss, h: hCss }, off),
   /** Which column a text run at `xCss` belongs to, by its resolved anchor, or `null`. The declared
    *  Inverse of `colX`: A right-aligned cell's x is its anchor, so the match is exact and not a
    *  nearest-neighbour search — a tolerance here would let a 1 px rounding pick the column next
@@ -1775,6 +1826,12 @@ export function render(state) {
    * goes — so a head cannot be drawn over a column the rows do not fill, and the sentence
    * explaining an absence cannot be drawn anywhere but in the room the absence left. */
   const cols = columnsFor(table, fmt);
+  /* Where each column sits NOW and how much of its cell survives, from the one seam frame already
+     resolved above. `colFrame` is given `cols` and not `COLUMNS`, so a dropped column leaves no gap
+     in the budgets -- and the boundary it owned is dropped with it, since `seamAt` only answers a
+     row the frame still carries. */
+  const budget = colFrame(cols, frame, right, TEXT_PX - 1);
+  const budgetOf = (head) => budget.find((b) => b.head === head);
   const bar = cols.length < COLUMNS.length ? barBoxFor(right) : null;
   const barTop = table.reduce((m, r) => Math.max(m, r.calls), 0);
 
@@ -1830,8 +1887,9 @@ export function render(state) {
     }));
   }
   for (const col of cols) {
-    ops.push(...encodeTextRun(col.head, {
-      x: px(colX(col, right)), y: px(COLHEAD_Y), size: px(TEXT_PX - 1),
+    const b = budgetOf(col.head);
+    ops.push(...encodeTextRun(colCell(col.head, b), {
+      x: px(b.at), y: px(COLHEAD_Y), size: px(TEXT_PX - 1),
       // The lit column is the sort's own `head`, compared exactly. `selfTest` asserts it names a
       // column that exists, which is what a prefix match could not.
       rgba: col.head === SORTS[sortAt].head ? INK : HEAD_INK,
@@ -1888,8 +1946,9 @@ export function render(state) {
       });
     }
     for (const col of cols) {
-      ops.push(...encodeTextRun(col.of(row, fmt), {
-        x: px(colX(col, right)), y: px(top + TEXT_DY), size: px(TEXT_PX - 1),
+      const b = budgetOf(col.head);
+      ops.push(...encodeTextRun(colCell(col.of(row, fmt), b), {
+        x: px(b.at), y: px(top + TEXT_DY), size: px(TEXT_PX - 1),
         rgba: col.head === "CALL" ? (allFailed ? LOSS_INK : INK) : figureInk,
         flags: DLT_MONO | (col.right ? DLT_RIGHT : 0),
       }));

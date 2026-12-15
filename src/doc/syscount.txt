@@ -31,6 +31,12 @@ they held: the count as a length, scaled against the whole table's own top. A
 column holding an em dash in every row is not a reading, and it costs the width
 a reading would need. See LATENCY for when that is, and why.
 
+Any boundary between two columns can be dragged. The hairline under a head is
+the anchor of the column to its right, so dragging it moves that column and
+changes the width of the one to its left; a column narrowed past its content
+clips, and a clipped cell ends in three dots. Four characters is the floor --
+one of content, plus the mark. What a seam is is in /usr/doc/inspect.txt.
+
 The bar is a column and is headed like one. It was unheaded and ran to the right
 edge of the table, which read as decoration rather than as a reading, and the
 caveat below happened to be drawn over the same row -- so the one text near it

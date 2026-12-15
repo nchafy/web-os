@@ -665,6 +665,26 @@ CONTROLS = {
         #: whose absence is invisible in four of five readings is why the fifth needed a clause.
         "moves": {"aDragOnTheTraceTabsBandSeamRefitsTheRows"},
     },
+    #: The column grid that is drawn over a resolved boundary and FITTED to the declared one. The
+    #: hairline tracks the pointer, the press is routed, the reducer counts the drag and the view
+    #: repaints -- and every cell keeps the width the table shipped with, because the fit asks the
+    #: frame for a position and is handed none. It is the live-looking control again, one level
+    #: deeper than `seam-not-routed`: that control breaks the press, this one breaks the only thing
+    #: the press was for. A reader drags, the line follows, nothing re-fits.
+    "columns-ignore-the-frame": {
+        "why": "the column fit falls back to every column's declared anchor, so a dragged "
+               "boundary is drawn where the pointer left it and the grid under it never moves",
+        #: The patch is on `at` and NOT on `posOf`. Making the lookup answer null leaves `prev`
+        #: null for the second column, so the room comes out NaN, every cell clips to the mark
+        #: alone and the window dies before the page reaches `live` -- a control that cannot be
+        #: measured proves nothing. This one yields exactly the undragged layout: valid, drawable,
+        #: and immune to every drag.
+        "replace": ("/src/views/columns.mjs",
+                    "  const at = ordered.map((c, i) => "
+                    "(i === 0 ? anchorOf(c, right) : posOf(c.head)));",
+                    "  const at = ordered.map((c) => anchorOf(c, right));", 1),
+        "moves": {"aDragOnAColumnBoundaryNarrowsThatColumn"},
+    },
     "seam-not-routed": {
         "why": "the seam is drawn and the press that lands on it is answered by the ROW test "
                "instead, because the seam is tested after it rather than before. A press on the "
@@ -674,7 +694,12 @@ CONTROLS = {
                     "  const seam = seamPressVerb(st, frame, xCss, yCss, down);\n"
                     "  if (seam) return seam;",
                     "  const seam = \"\";\n  if (seam) return seam;", 1),
-        "moves": {"aDragOnTheSeamMovesBothSections"},
+        #: TWO clauses now, and the widening is the finding rather than a slip: `seamPressVerb` is
+        #: the one route for every seam this view has, and a column boundary is one of them. A
+        #: control that still declared the section seam alone would be scoring a tree where the
+        #: column grips had also stopped answering and calling it unchanged.
+        "moves": {"aDragOnTheSeamMovesBothSections",
+                  "aDragOnAColumnBoundaryNarrowsThatColumn"},
     },
     #: And the floor under a graph column, which is what makes a reading of a fraction of a percent
     #: visible at all. `Math.max(hair, ...)` is the whole patch: the ring on a live desktop is at
@@ -1022,6 +1047,115 @@ def run(headed: bool, control: str = "") -> dict:
                 "drew": [[r["y"], r["text"][:20]] for r in pane_rows[:6]],
             }
             out["clauses"]["theParkedPaneStillHasRoomForItsRows"] = len(pane_rows) >= 1
+
+            #: A column boundary is a seam too, and this is the one press that proves it from
+            #: outside the process. `col:CALLS` divides `CALL` from `CALLS`, and `CALL` is the
+            #: only column in the table anchored to the left edge -- so its own x is untouched by
+            #: the pane drag two blocks above, and what a narrowing does to it is visible in the
+            #: TEXT alone.
+            #:
+            #: Scored on the drawn cells and never on the hairline, for the band seam's reason: a
+            #: view told its seam moved redraws the divider from the offset it was handed, so the
+            #: line agrees with a grid that did not re-fit. The reading that cannot be faked is a
+            #: cell that lost characters and gained the clip mark.
+            #:
+            #: Three conjuncts, because two of them hold in a world where the drag reached the
+            #: wrong thing. A cell that merely got shorter is also what a different sample of
+            #: syscalls looks like; a cell carrying the mark is what only a narrowed column can
+            #: draw. And `CALLS` keeping its anchor is the other half of the model -- the boundary
+            #: resizes the column to its LEFT and the one to its right stays where the view put it.
+            #: BEFORE the pane drag below, and the order is load-bearing. `seam_point` resolves
+            #: the frame with NO offsets, because a process's `seamOffset` lives in its own account
+            #: and the page cannot read it -- so it aims at the UNDRAGGED position of whatever it
+            #: is asked for. `col:CALLS` is `fromRight: 390`, so once the pane has been dragged
+            #: 120 CSS px left every right-anchored boundary has moved with the table's edge and
+            #: this point is 120 px off the live hairline. Measured: the press landed on the
+            #: surface, the grab never took, and `posAfter` came back equal to `pos` -- which is
+            #: why that figure is recorded beside the clause rather than inferred from the cells.
+            COL_DRAG_CSS = 130
+            focus_window(page, LABEL)
+            settle(page, 300)
+            col_grip = seam_point(page, LABEL, "col:CALLS")
+            pre_runs = (page.evaluate(f"({WINDOW_RUNS})({json.dumps(LABEL)})")
+                        or {}).get("runs") or []
+
+            foot_top = band.get("footTop") or 0
+
+            def col_cells(runs, head):
+                """That head's cells: the runs at its x, below it and above the footer.
+
+                The footer bound is not tidiness. `CALL` is the one left-anchored column, and the
+                footer line sits at the same x under it -- `rows 1-26 of 31`, fifteen characters,
+                which is longer than any cell the column can hold once it is narrowed. Without the
+                bound the longest "cell" is the footer in both worlds, so the clause reads a run
+                the drag cannot touch and holds whatever the grid did. It is the same filter the
+                parked-pane clause above uses, for the same reason.
+                """
+                at = next((r for r in runs if r["text"] == head), None)
+                if not at or not foot_top:
+                    return []
+                return [r["text"] for r in runs
+                        if r["x"] == at["x"] and at["y"] < r["y"] < foot_top]
+
+            pre_cells = col_cells(pre_runs, "CALL")
+            pre_right = next((r["x"] for r in pre_runs if r["text"] == "CALLS"), None)
+            #: Read off `src/abi.mjs` and not written out, because the mark is the ABI's and a
+            #: literal here would agree with a view that stopped using it.
+            clip_mark = page.evaluate(
+                "import('/src/abi.mjs').then((m) => m.CLIP_MARK)", await_promise=True)
+            if not col_grip or not pre_cells or pre_right is None or not clip_mark:
+                out["clauses"]["aDragOnAColumnBoundaryNarrowsThatColumn"] = False
+                out["readings"]["columnClauseRefused"] = (
+                    f"grip {col_grip!r}, {len(pre_cells)} cell(s) under CALL, "
+                    f"CALLS at {pre_right!r}, mark {clip_mark!r}")
+            else:
+                page.call("Input.dispatchMouseEvent", type="mousePressed",
+                          x=col_grip["x"], y=col_grip["y"], button="left",
+                          clickCount=1, buttons=1)
+                settle(page, 300)
+                for n in (1, 2, 3, 4):
+                    page.call("Input.dispatchMouseEvent", type="mouseMoved",
+                              x=col_grip["x"] - COL_DRAG_CSS * n // 4, y=col_grip["y"],
+                              button="left", buttons=1)
+                settle(page, 500)
+                page.call("Input.dispatchMouseEvent", type="mouseReleased",
+                          x=col_grip["x"] - COL_DRAG_CSS, y=col_grip["y"], button="left",
+                          clickCount=1, buttons=0)
+                settle(page, 600)
+                post_runs = (page.evaluate(f"({WINDOW_RUNS})({json.dumps(LABEL)})")
+                             or {}).get("runs") or []
+                post_cells = col_cells(post_runs, "CALL")
+                post_right = next((r["x"] for r in post_runs if r["text"] == "CALLS"), None)
+                marked = [t for t in post_cells if t.endswith(clip_mark)]
+                dpr_col = band.get("dpr") or 1
+                want_col = round(COL_DRAG_CSS * dpr_col)
+                moved_right = (pre_right - post_right) if post_right is not None else None
+                out["readings"]["columnDrag"] = {
+                    #: What the press landed on, for the pane seam's reason: a boundary that did
+                    #: not move and a press that reached another window are otherwise one reading.
+                    "hitEl": page.evaluate(
+                        f"((p) => {{ const el = document.elementFromPoint(p.x, p.y);"
+                        f" return el ? `${{el.tagName}}.${{el.className}}`.slice(0, 24) : null;"
+                        f" }})({json.dumps({'x': col_grip['x'], 'y': col_grip['y']})})"),
+                    "grip": col_grip, "dragCss": COL_DRAG_CSS, "mark": clip_mark,
+                    "wantPx": want_col, "dpr": dpr_col, "callsMovedPx": moved_right,
+                    "longestBefore": max((len(t) for t in pre_cells), default=0),
+                    "longestAfter": max((len(t) for t in post_cells), default=0),
+                    "cellsBefore": len(pre_cells), "cellsAfter": len(post_cells),
+                    "markedAfter": marked[:4],
+                }
+                #: `CALLS` moves by exactly the drag and `CALL` loses characters: the two halves of
+                #: the model, asserted separately. The anchor shift is the one that cannot be
+                #: produced by anything but a tracked drag -- a boundary that snapped to a floor
+                #: also moves, and only one that followed the pointer moves by the distance it was
+                #: dragged. The cell reading is the one that cannot be produced by moving a line
+                #: without re-fitting the grid. The tolerance is the CSS-to-device rounding.
+                out["clauses"]["aDragOnAColumnBoundaryNarrowsThatColumn"] = bool(
+                    post_cells and pre_cells
+                    and moved_right is not None
+                    and abs(moved_right - want_col) <= dpr_col
+                    and max(len(t) for t in post_cells) < max(len(t) for t in pre_cells)
+                    and marked)
 
             #: And a reader can DRAG the divider between the two columns, which is the half no
             #: node probe can reach: `bench/seams/probe.mjs` scores every property of the seam over

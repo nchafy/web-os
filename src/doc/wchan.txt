@@ -46,7 +46,13 @@ it is making to ask, and a reader looking for what the system is waiting on
 should not have to subtract the observer by eye.
 
 
-THE SEAM
+THE SEAMS
+
+Any boundary between two columns can be dragged. The hairline under a head is
+the anchor of the column to its right, so dragging it moves that column and
+changes the width of the one to its left. A column narrowed past its content
+clips and the cut cell ends in three dots; four characters is the floor, one of
+content plus the mark.
 
 The hairline with a grip on it, between the row list and the detail band, is a
 seam and can be dragged. An undragged one floats up to meet a short list; once a

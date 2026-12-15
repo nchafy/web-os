@@ -150,13 +150,41 @@ float stops: otherwise a process parking would move a divider that had just been
 placed, and a drag on a short list would do nothing at all.
 
 
+A column boundary is a seam too, under the same rules: the same grip, the same
+stored displacement, the same floor. The boundary is the anchor of the column
+to its right, so dragging it moves that column and changes the width of the one
+to its left. Nothing else in the table moves -- every other column keeps the
+anchor the view gave it, so rebalancing one pair does not shift the rest.
+
+Every table here ends flush with the right edge, so there is no slack to reflow
+into. A widened column has to take its room from the one beside it, and a
+narrowed one has to clip. Clipping is therefore what a drag is for.
+
+A clipped cell is marked. `clock_nanosleep` cut to `clock_nano` reads as a
+syscall of that name, and 1234567 cut to 1234 reads as a figure a reader can
+act on, so a cut cell ends in three dots instead. Three ASCII dots and not an
+ellipsis character: the advance table prices printable ASCII, so an ellipsis
+has no width any caller can measure.
+
+A column cannot be dragged below four characters -- one of content, plus the
+mark. At exactly the mark's own width there is no room to say anything was
+cut, which is the reading the floor exists to prevent.
+
+The grab zones do not overlap. Two boundaries can sit ten pixels apart -- the
+view decides where the columns go -- so each zone is half the distance to its
+nearer neighbour, down to three pixels. Without that the second of a close pair
+would be drawn where a reader can see it and grabbable nowhere.
+
+Widening reveals nothing new. Every column declares the longest value it can
+hold, and the table already draws at that width, so a drag rebalances the room
+rather than uncovering text.
+
+
 WHAT IT DOES NOT DO YET
 
-The trace tab draws the plain band rather than the lesson band: `--learn` is
-xray's own flag and this window has no switch for it. The metadata tab walks
-from `/` with the standalone's default bound, and neither `--root` nor
-`--walk-max` is reachable here. A reader who wants either runs the command,
-which is why the commands were kept.
+The metadata tab walks from `/` with the standalone's default bound, and
+neither `--root` nor `--walk-max` is reachable here. A reader who wants either
+runs the command, which is why the commands were kept.
 
 
 OPTIONS

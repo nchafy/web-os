@@ -25,11 +25,15 @@ import {
   SYS_NAME, unpackI64,
   F_SINK, F_FILE, F_PIPE_R, F_PIPE_W, F_TTY, F_WIN, F_SYNTH, F_TMP, F_PTY_M, F_DATA,
   REARM_MS, HB_MISS_LIMIT, HB_PERIOD_MS,
+  clipTo as abiClipTo,
 } from "/src/abi.mjs";
 
 import {
   SEAM_FLOOR, SEAM_OPS_EACH, applySeamVerb, seamFrame, seamOps, seamPressVerb,
 } from "/src/views/seams.mjs";
+import {
+  COL_MIN_CHARS, COL_MIN_GAP, COL_SEED, colCell, colFrame, colSeams,
+} from "/src/views/columns.mjs";
 
 export const NAME = "wchan";
 
@@ -134,8 +138,11 @@ const SEAMS = Object.freeze([SEAM_BAND]);
 
 /** Where the band's top is, given the box, the rows drawn, and what a reader has dragged. */
 function bandHeldAt(box, off, rowsShown) {
+  /* The column boundaries ride in the same frame as the band, so one resolution serves the drawing,
+     the hit test and the clip. They do not depend on the band -- this table has no pane and its
+     right edge is the window's -- so they resolve in one stage with it. */
   const held = off && Number.isFinite(off[SEAM_BAND.id]);
-  const frame = seamFrame(SEAMS, box, off);
+  const frame = seamFrame(ALL_SEAMS, box, off);
   return {
     frame,
     top: held
@@ -286,6 +293,23 @@ const COLUMNS = [
  *  cells under it cannot resolve the same entry two ways. */
 const colX = (col, right) => (col.fromRight === undefined ? col.x : right - col.fromRight);
 
+/* The column boundaries, as seam rows, declared HERE because they are derived from `COLUMNS` and a
+   `const` read above its own declaration is a temporal dead zone (constraint 301). The band is the
+   column head's row: a divider down every row turns a list into a ruled grid.
+   `src/views/columns.mjs` carries the rest. */
+const COL_BAND = Object.freeze([COLHEAD_Y - 3, ROWS_TOP - 1]);
+const SEAM_COLS = colSeams(COLUMNS, (box) => Math.max(TABLE_W, box.w) - PAD, () => COL_BAND);
+
+/* Every seam this view draws and hit-tests, the SECTION divider first so a press where a column
+   boundary meets the band's hairline goes to the band. */
+const ALL_SEAMS = Object.freeze([...SEAMS, ...SEAM_COLS]);
+
+/** The column boundaries resolved for a box, as `src/views/columns.mjs`' budget rows. */
+function colFrameOf(box, off, rowsShown) {
+  return colFrame(COLUMNS, bandHeldAt(box, off, rowsShown).frame,
+    Math.max(TABLE_W, box.w) - PAD, TEXT_PX - 1);
+}
+
 /** What the `ON` cell says for a row. The one expression, so the predicate that decides whether
  *  the column holds a reading cannot read a different rule from the cell it decides about. */
 const onCellOf = (row) => row.resourceKey
@@ -321,7 +345,7 @@ const OPS_PER_ROW = COLUMNS.reduce((n, c) => n + textOpCount(c.max), 0) + 2;
  * `DL_MAX_OPS` draws nothing at all (constraint 293), so an uncounted hairline blanks the window at
  * the widest row count rather than losing a line. `SEAM_OPS_EACH` is `src/views/seams.mjs`' own
  * figure, derived from what it draws. */
-const SEAM_OPS = SEAMS.length * SEAM_OPS_EACH;
+const SEAM_OPS = ALL_SEAMS.length * SEAM_OPS_EACH;
 const CHROME_OPS = 140 + (REND_LINES + 4) * textOpCount(120) + SEAM_OPS;
 /** This view's row cap, leaving `reserve` ops for whatever draws after the table. The unified
  *  window passes its tab strip's cost; a standalone command passes nothing. */
@@ -480,22 +504,11 @@ export function applyVerb(st, verb) {
 const monoFit = (wCss, sizeCss) =>
   Math.max(8, Math.floor(wCss / (sizeCss * MONO_ADVANCE_PER_PX)));
 
-/**
- * `text` truncated to `cols` characters, with three dots where it was cut.
- *
- * `DLT_ELLIPSIS` is declared in the ABI and not implemented by the renderer — `src/wm/surface.mjs`'
- * draw path never reads `op.a5` for a text op — so a run carrying the flag is bounded by nothing
- * and overruns its room, its neighbour and the surface edge in silence (constraint 355).
- * `src/bin/xray.mjs`' `clipTo` carries the full measurement.
- *
- * Three ascii dots and NOT `…`: `advanceWidth` prices printable ascii only, so an ellipsis
- * character has no advance and cannot be priced by any caller measuring the result.
- */
-const clipTo = (text, cols) => {
-  const s = String(text);
-  if (cols <= 3) return s.slice(0, Math.max(0, cols));
-  return s.length <= cols ? s : `${s.slice(0, cols - 3)}...`;
-};
+/** `text` truncated to `cols` characters, with the clip mark where it was cut. `src/abi.mjs`' own,
+ *  under the name this file's callers already use; the measurement behind both the clipping and
+ *  the mark's three-ASCII-dot form is there. It was a verbatim copy of it here, with a docstring
+ *  that claimed the measurement rather than citing it. */
+const clipTo = abiClipTo;
 
 /** `key:\tvalue` lines into an object, which is the shape `/proc/<pid>/status` and `/proc/<pid>/fd/
  *  <n>` are both written in — `src/kernel/procfs.mjs` chose it so "grep needs no parser". */
@@ -910,6 +923,10 @@ export const WCHAN_METRICS = Object.freeze({
    * programming error and never on a reader.
    */
   SEAMS, SEAM_FLOOR,
+  /* The column boundaries and each column's character budget, published for a driver. */
+  ALL_SEAMS, COL_BAND, COL_MIN_GAP, COL_MIN_CHARS,
+  colBudgetFor: (wCss, hCss, off, rowsShown = 20) => colFrameOf(
+    { w: wCss, h: hCss }, off, rowsShown),
   /** The divider, its position and its bounds, resolved against one box and the rows drawn. The
    *  hit test, the drawing and the band's own geometry all read this one answer. */
   seamFrameFor: (wCss, hCss, off, rowsShown) =>
@@ -1279,9 +1296,16 @@ export function render(state) {
   /* The columns that have a datum, read once by the heads and by the cells, so a head cannot be
    * drawn over a column the rows leave empty. */
   const tableCols = columnsFor(list);
+  /* Where each column sits NOW and how much of its cell survives, from the frame already resolved
+     above. Given `tableCols` and not `COLUMNS`, so a dropped column leaves no gap in the budgets --
+     and the boundary it owned goes with it, since the frame only carries rows the table still has.
+     This view already clipped to `col.max`; the budget is that cap AND the room, whichever is
+     smaller, so a column a reader narrowed clips where they put the boundary. */
+  const budget = colFrame(tableCols, held.frame, right, TEXT_PX - 1);
+  const budgetOf = (head) => budget.find((b) => b.head === head);
   for (const col of tableCols) {
-    ops.push(...encodeTextRun(clipTo(col.head, col.max), {
-      x: px(colX(col, right)), y: px(COLHEAD_Y), size: px(TEXT_PX - 1), rgba: HEAD_INK,
+    ops.push(...encodeTextRun(colCell(col.head, budgetOf(col.head)), {
+      x: px(budgetOf(col.head).at), y: px(COLHEAD_Y), size: px(TEXT_PX - 1), rgba: HEAD_INK,
       flags: DLT_BOLD | DLT_MONO | (col.right ? DLT_RIGHT : 0),
     }));
   }
@@ -1326,8 +1350,8 @@ export function render(state) {
       waited: row.acct.waited === null ? UNKNOWN_CELL : row.acct.waited.toFixed(1),
     };
     for (const col of tableCols) {
-      ops.push(...encodeTextRun(clipTo(col.of(cell), col.max), {
-        x: px(colX(col, right)), y: px(top + TEXT_DY), size: px(TEXT_PX - 1),
+      ops.push(...encodeTextRun(colCell(col.of(cell), budgetOf(col.head)), {
+        x: px(budgetOf(col.head).at), y: px(top + TEXT_DY), size: px(TEXT_PX - 1),
         rgba: col.head === "ON" || col.head === "WCHAN" ? ink : (ink === INK ? INK_DIM : ink),
         flags: DLT_MONO | (col.right ? DLT_RIGHT : 0),
       }));

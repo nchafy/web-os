@@ -158,6 +158,11 @@ src/
                   definition for four views: the line, the grab zone wider than the line, a floor
                   under each section, and the stored displacement. `debugfs` declares none — it is
                   one table, and a grip on a one-section window would be a control that does nothing
+    columns.mjs   a column boundary, which IS a seam: it declares no drag machinery of its own and
+                  builds `seams.mjs`' rows instead. One definition for three views of the boundary,
+                  its own grab zone, the character budget a drag leaves a column, and the clip
+                  that makes narrowing mean anything. The clipping itself is `src/abi.mjs`'
+                  `clipTo` and is not re-implemented here
   wm/             userland window manager
     window.mjs    the frame: geometry, clamp, drag, arrow keys, the four glass strips, the eight
                   resize grips, Aero Snap's three thresholds, and `boxForState`
@@ -358,6 +363,8 @@ rather than hidden, and **a clause about a MOUSE must read `rightPresses` MINUS 
 (367). `#focusKeyboard` is asked per focus and never cached, because `matchMedia` at construction
 time says nothing about a reader who later docks a keyboard (370) |
 | What a seam is, and how far it may be dragged | `src/views/seams.mjs` — `SEAM_W`, `SEAM_GRAB`, `SEAM_FLOOR`, `SEAM_INK`, `seamFrame`, `seamAt`, `seamOffsetFor`, `seamOps`, `seamPressVerb`, `applySeamVerb`, `SEAM_SEED`, `SEAM_OPS_EACH`. Each view declares only a frozen table of rows — `{id, axis, of, lo?, hi?, span?}` — and reads the resolved frame for its geometry, its hit test and its drawing, so the hairline a reader grabs and the sections it divides cannot come apart. **What is stored is a DISPLACEMENT and not a position**: every view derives its dividers from the window's own size, so a stored position freezes one — a window widened by 400 px leaves the pane where it was and gives the whole gain to the table, which is `--control absolute-position`. **The line and the grab zone are two constants and MUST NOT be merged**: a hairline is right because the sections' own paper already reads as a division, and a one-pixel target is not hittable. **A seam reaches only the section it divides** (`span`), measured — without it a press at x = 10 on the census seam's own y re-divided a column the reader was not pointing at. **The grab is STICKY and only a release ends it**: the zone is 8 px and a sample arrives per frame, so a seam that moved only under the pointer stops dead under a normal drag — which is why `src/bin/inspect.mjs` forwards a buttonless pointer record at all. `wchan`'s seam is the one that reads content: undragged it floats up to meet a short list, and once dragged the float stops, because otherwise a process parking would move a divider just placed and a drag on a short list would do nothing. `bench/seams/probe.mjs` is the gate, with six controls; `bench/inspect/probe.py`'s `aDragOnTheSeamMovesBothSections` is the one real pointer |
+| What a column boundary is, and what a drag leaves a cell | `src/views/columns.mjs` — `COL_MIN_CHARS`, `COL_MIN_GAP`, `COL_GRAB_MIN`, `COL_SIZE_MAX`, `colInk`, `colChars`, `anchorOf`, `colSeams`, `colFrame`, `colCell`, `COL_SEED`. **A boundary IS a seam** — it declares no drag machinery and builds `src/views/seams.mjs`' rows, so the hairline and the grid cannot come apart. **The boundary is the anchor of the column to its RIGHT**: dragging it moves that column and re-prices the room of the one to its left, and nothing else in the table moves. **Keyed by head and never by index** — `timedOnly`/`dropWhenUniform` make the column set dynamic, so an offset keyed by position follows whichever column took the slot (284's lesson). **`fromRight` is an anchor and not an alignment**: `src/views/xray.mjs`' `RESULT` is `fromRight: 86, right: false`, so a boundary keyed off `right` sits on the wrong side of its own text. **Every table already ends at `fromRight: 0`**, so there is no slack to reflow into and a narrowed column must CLIP; clipping is therefore what the drag is for, and widening reveals nothing new because every column already draws at its declared `max`. **Each boundary gets its OWN grab zone** — half the distance to its nearer neighbour, floored at `COL_GRAB_MIN` — because two boundaries can sit 10 px apart and `seamAt` answers the first zone that holds the point, leaving the second drawn and grabbable nowhere. **`COL_MIN_CHARS` is derived from `CLIP_MARK` and not chosen**: a cell at exactly the mark's width is cut UNMARKED, which is the one reading a resizable column must never produce. `bench/columns/probe.mjs` is the gate with four controls, `bench/seams/probe.mjs` scores the per-view wiring, and `bench/inspect/probe.py`'s `aDragOnAColumnBoundaryNarrowsThatColumn` is the one real pointer |
+| What marks a cell as shorter than its value | `CLIP_MARK` + `clipTo` in `src/abi.mjs`, the one clipper and the one mark. **Three ASCII dots and not `…`**: `advanceWidth` prices printable ASCII, so an ellipsis character has no advance and cannot be priced by any caller measuring the result. It exists because `DLT_ELLIPSIS` is declared and implemented by NOTHING (355) — a run carrying the flag is bounded by nothing and overruns its neighbour in silence. `CLIP_MARK.length` is the budget a marked cut needs, the width the content gives up and the threshold under which a cut goes unmarked, and spelling it `3` in those three places is the drift. In `src/abi.mjs` and not in a view because `src/views/syscount.mjs` and `src/views/xray.mjs` are both readers, and it is the only module both may import. `src/views/wchan.mjs` carried a verbatim copy with a docstring that claimed the measurement rather than citing it |
 | The numbered constraints | `docs/CONSTRAINTS.md`. Code cites by number and does not restate the argument |
 
 **Known second copies, not yet removed.** Addresses, not arguments. Re-grep before trusting any
@@ -1270,6 +1277,24 @@ node --experimental-loader ./bench/m20-verbs/loader.mjs bench/seams/probe.mjs --
                                      # needles, because the module's own `selfTest` refuses to load
                                      # in that world — which is the stronger guarantee and is
                                      # asserted as its own clause
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/columns/probe.mjs
+                                     # can a reader re-divide a TABLE without being shown a figure
+                                     # that is not the figure? 45 clauses over the real
+                                     # `src/views/columns.mjs` and the real column tables of all
+                                     # three views that have one, in plain node. Five ways a grid
+                                     # lies: a budget resolved twice, an offset keyed by index, a
+                                     # boundary keyed off alignment, a clip bounded by `max` alone,
+                                     # and two boundaries inside one grab zone. It asserts every
+                                     # boundary RESTS where the view designed it, which is the
+                                     # clause that caught a gap clamp moving six of wchan's columns
+                                     # with no drag and nothing reporting it
+node --experimental-loader ./bench/m20-verbs/loader.mjs bench/columns/probe.mjs --controls
+                                     # ...the four controls and the subset each declares.
+                                     # `clip-without-a-mark` is the sharpest and the narrowest: a
+                                     # silent cut is the same LENGTH as a marked one, so the budget
+                                     # clause and the cut-to-exactly clause both hold in that world
+                                     # and only a clause reading the cell's own TEXT can tell them
+                                     # apart
 node bench/m35-touch/probe.mjs       # M35: can a finger reach any of this? 57 clauses under plain
                                   # node over the real src/wm/touch.mjs — the edges a browser cannot
                                   # cheaply reach: a 7 px wander is still a hold, an 8 px one is a

@@ -45,6 +45,7 @@
 // The contract this program is written against is in src/bin/true.mjs.
 
 import { SEAM_SEED } from "/src/views/seams.mjs";
+import { COL_SEED } from "/src/views/columns.mjs";
 import {
   POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EHOSTGONE,
   WEV_KEY, WEV_CLOSE, WEV_DESTROYED, WEV_RESIZE, WEV_FOCUS, WEV_POINTER, WEV_CLIENT, WEV_WHEEL,
@@ -108,6 +109,7 @@ export function run(env) {
        render reads and a reducer increments publishes NaN if it is absent, and a window draws
        "NaN" where a figure belongs. `src/views/seams.mjs` names them because it writes them. */
     ...SEAM_SEED,
+    ...COL_SEED,
     /* The sample's own cost, so the observer is answerable from the window rather than from this
        comment. `sampleCalls` is the floor — each `std.readFileText` is an open, at least one read
        and a close — and `fdLines` is the half of it the peer scan is responsible for. */

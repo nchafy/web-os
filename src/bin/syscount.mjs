@@ -63,6 +63,7 @@
 // The contract this program is written against is in src/bin/true.mjs.
 
 import { SEAM_SEED } from "/src/views/seams.mjs";
+import { COL_SEED } from "/src/views/columns.mjs";
 import {
   POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EHOSTGONE,
   WEV_KEY, WEV_CLOSE, WEV_DESTROYED, WEV_RESIZE, WEV_FOCUS, WEV_POINTER, WEV_CLIENT, WEV_WHEEL,
@@ -129,6 +130,7 @@ export function run(env) {
        "NaN" where a figure belongs. `src/views/seams.mjs` names them because it is what writes
        them. */
     ...SEAM_SEED,
+    ...COL_SEED,
     /* The sampling, as figures. `sampleMs` is what this program was told and `lastSampleMs` what it
        measured, and they are two fields for `src/bin/top.mjs`' decision-2 reason: a clause reads
        the

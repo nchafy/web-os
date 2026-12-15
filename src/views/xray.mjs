@@ -33,6 +33,9 @@ import {
 import {
   SEAM_FLOOR, SEAM_OPS_EACH, applySeamVerb, seamFrame, seamOps, seamPressVerb,
 } from "/src/views/seams.mjs";
+import {
+  COL_MIN_CHARS, COL_MIN_GAP, COL_SEED, colCell, colFrame, colSeams,
+} from "/src/views/columns.mjs";
 
 export const NAME = "xray";
 
@@ -203,7 +206,18 @@ function seamFrameOf(box, off) {
   const pane = seamFrame(
     [{ ...SEAM_PANE, span: () => [0, band[0].pos] }], box, off,
   );
-  return [band[0], pane[0]];
+  /* The column boundaries resolve LAST, against the pane's own resolved position: the step list's
+     right edge moves when a reader drags the pane, so a boundary anchored by `fromRight` has to
+     move with it. The resolved edge rides ON the box, which is how `bandH` already reaches this
+     frame -- a seam's `of` is handed the box and nothing else. */
+  const cols = seamFrame(SEAM_COLS, { ...box, right: pane[0].pos - PANE_GAP / 2 }, off);
+  return [band[0], pane[0], ...cols];
+}
+
+/** The column boundaries resolved for a box, as `src/views/columns.mjs`' budget rows. */
+function colFrameOf(box, off) {
+  return colFrame(COLUMNS, seamFrameOf(box, off),
+    XRAY_METRICS.tableRightFor(box.w, off), TEXT_PX - 1);
 }
 
 const PAPER = 0x0e1217ff;
@@ -324,6 +338,21 @@ const COLUMNS = [
  *  cells under it cannot resolve the same entry two ways. */
 const colX = (col, right) => (col.fromRight === undefined ? col.x : right - col.fromRight);
 
+/* The column boundaries, as seam rows, declared HERE because they are derived from `COLUMNS` and a
+   `const` read above its own declaration is a temporal dead zone (constraint 301). The band is the
+   column head's row. `src/views/columns.mjs` carries the rest -- including why a boundary comes
+   from the resolved ANCHOR and never from the alignment, which two of these six columns need. */
+const COL_BAND = Object.freeze([COLHEAD_Y - 3, STEPS_TOP - 1]);
+const SEAM_COLS = colSeams(
+  COLUMNS,
+  (box) => (Number.isFinite(box.right) ? box.right : box.w - PAD - PANE_W - PANE_GAP),
+  () => COL_BAND,
+);
+
+/* Every seam this view draws and hit-tests, the two SECTION dividers first so a press where a
+   column boundary meets one of their hairlines goes to the section. */
+const ALL_SEAMS = Object.freeze([...SEAMS, ...SEAM_COLS]);
+
 /* HOW MANY ROWS ONE DRAW CAN CARRY, derived rather than chosen — `top`'s derivation, for its
    reason: `winDraw` splits a batch at `DL_MAX_OPS` and the kernel refuses a batch whose `DL_TEXT`
    header is parted from its data (constraint 293), so a list over the limit does not scroll, it
@@ -354,7 +383,7 @@ const TICK_OPS_MAX = 240;
  * `DL_MAX_OPS` draws nothing at all (constraint 293), so an uncounted hairline blanks the window at
  * the widest row count rather than losing a line. `SEAM_OPS_EACH` is `src/views/seams.mjs`' own
  * figure, derived from what it draws. */
-const SEAM_OPS = SEAMS.length * SEAM_OPS_EACH;
+const SEAM_OPS = ALL_SEAMS.length * SEAM_OPS_EACH;
 const CHROME_OPS = 220 + TICK_LAYERS * TICK_OPS_MAX + SEAM_OPS;
 /** This view's row cap, leaving `reserve` ops for whatever draws after the table. The unified
  *  window passes its tab strip's cost; a standalone command passes nothing. */
@@ -946,6 +975,9 @@ export const XRAY_METRICS = Object.freeze({
   paneLeftFor: (wCss, off, hCss = DEFAULT_H, bandH = LEARN_BAND_H) =>
     seamFrameOf({ w: Math.max(TABLE_W, wCss), h: hCss, bandH }, off)[1].pos + PANE_GAP / 2,
   SEAMS, SEAM_FLOOR,
+  /* The column boundaries and each column's character budget, published for a driver. */
+  ALL_SEAMS, COL_BAND, COL_MIN_GAP, COL_MIN_CHARS,
+  colBudgetFor: (wCss, hCss, off) => colFrameOf({ w: wCss, h: hCss }, off),
   /** Both dividers, their positions and their bounds, resolved against one box. The hit test, the
    *  drawing and every geometry above read this one answer. */
   seamFrameFor: (wCss, hCss, off, bandH = LEARN_BAND_H) =>
@@ -1565,9 +1597,16 @@ export function render(state) {
     flags: DLT_MONO | DLT_RIGHT,
   }));
 
+  /* Where each column sits NOW and how much of its cell survives, from the one frame resolved
+     above. This view already clipped to `col.max`; the budget is that cap AND the room, whichever
+     is smaller, so a column a reader narrows clips where the boundary was put -- and `RESULT`,
+     whose 14 characters reach 6.9 px PAST the table's right edge and 59.9 px into `us` at every
+     window width, is bounded by its room rather than by an anchor nothing checked. */
+  const budget = colFrame(COLUMNS, frame, listRight, TEXT_PX - 1);
+  const budgetOf = (head) => budget.find((b) => b.head === head);
   for (const col of COLUMNS) {
-    ops.push(...encodeTextRun(clipTo(col.head, col.max), {
-      x: px(colX(col, listRight)), y: px(COLHEAD_Y), size: px(TEXT_PX - 1), rgba: HEAD_INK,
+    ops.push(...encodeTextRun(colCell(col.head, budgetOf(col.head)), {
+      x: px(budgetOf(col.head).at), y: px(COLHEAD_Y), size: px(TEXT_PX - 1), rgba: HEAD_INK,
       flags: DLT_BOLD | DLT_MONO | (col.right ? DLT_RIGHT : 0),
     }));
   }
@@ -1626,8 +1665,8 @@ export function render(state) {
       : (say.failed ? FAIL_INK : (say.entering ? INSIDE_INK : INK));
     for (const col of COLUMNS) {
       if (col.head === "PROCESS" && !switched) continue;
-      ops.push(...encodeTextRun(clipTo(col.of(cell), col.max), {
-        x: px(colX(col, listRight)), y: px(top + TEXT_DY), size: px(TEXT_PX - 1),
+      ops.push(...encodeTextRun(colCell(col.of(cell), budgetOf(col.head)), {
+        x: px(budgetOf(col.head).at), y: px(top + TEXT_DY), size: px(TEXT_PX - 1),
         rgba: col.head === "OPERATION" ? rowInk : (rowInk === INK ? INK_DIM : rowInk),
         flags: DLT_MONO | (col.right ? DLT_RIGHT : 0),
       }));

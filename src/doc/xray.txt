@@ -64,6 +64,13 @@ THE COLUMNS
 Amber: the process is INSIDE that call from here on. Warm orange: a refusal. Dim grey: this
 program's own record.
 
+Any boundary between two columns can be dragged. The hairline under a head is
+the anchor of the column to its right, so dragging it moves that column and
+changes the width of the one to its left. A column narrowed past its content
+clips, with the same three dots `RESULT` had to give up. Four characters is the
+floor -- one of content, plus the mark. What a seam is, and why what it stores
+is a displacement rather than a position, is in /usr/doc/inspect.txt.
+
 THE PROCESSES PANE
 
 Every process the records mention, and what each is doing AT THE CURRENT STEP — `inside read`

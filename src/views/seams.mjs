@@ -110,6 +110,16 @@ export function seamFrame(seams, box, offsets) {
     const span = s.span ? s.span(box) : [0, across];
     return Object.freeze({
       id: s.id, axis: s.axis, at, lo, hi, from: span[0], to: span[1],
+      /* A row MAY declare a narrower zone than `SEAM_GRAB`, and only one kind of seam does. Two
+         section dividers are never close together, but COLUMN boundaries can be: a right-aligned
+         column followed by a left-aligned one puts their anchors 10 to 12 px apart with their ink
+         nowhere near each other, and `seamAt` answers the FIRST row whose zone holds the point --
+       so
+         at a flat 8 px each side the second boundary is drawn where a reader can see it and
+         grabbable only on one edge. Measured: wchan's `SID`@302 beside `WCHAN`@314, and xray's
+         `SEQ`@108 beside `PROCESS`@118. The alternative was moving those columns, which would
+         correct a layout that is right. */
+      grab: Number.isFinite(s.grab) ? s.grab : SEAM_GRAB,
       pos: Math.max(lo, Math.min(hi, want)),
     });
   }));
@@ -129,7 +139,8 @@ export function seamAt(frame, xCss, yCss) {
   for (const s of frame) {
     const v = s.axis === "x" ? xCss : yCss;
     const w = s.axis === "x" ? yCss : xCss;
-    if (Math.abs(v - s.pos) <= SEAM_GRAB && w >= s.from && w <= s.to) return s.id;
+    const grab = Number.isFinite(s.grab) ? s.grab : SEAM_GRAB;
+    if (Math.abs(v - s.pos) <= grab && w >= s.from && w <= s.to) return s.id;
   }
   return null;
 }
@@ -235,9 +246,16 @@ export function applySeamVerb(st, verb) {
     st.seamHeld = null;
     return moved;
   }
-  const m = /^seam(Grab|To):([a-z]+):(-?\d+)$/.exec(verb);
+  /* The id MAY contain a colon, so the offset is taken from the LAST one and not by a greedy field
+     match. A column boundary is `col:FAIL%`, which carries a colon, capitals and a per cent sign --
+     against the `[a-z]+` this used to spell, every column drag produced a verb the press answered
+     and the reducer did not, so a boundary moved under the pointer and snapped back on release
+     with nothing reporting it. `bench/seams/probe.mjs`' per-seam wiring clauses are what found it,
+     which is why they loop over the frame rather than over a list of ids. */
+  const m = /^seam(Grab|To):(.+):(-?\d+)$/.exec(verb);
   if (!m) return null;
   const [, kind, id, raw] = m;
+  if (!id) return null;
   const to = Number(raw);
   if (!st.seamOffset) st.seamOffset = {};
   const was = st.seamOffset[id];
@@ -247,6 +265,15 @@ export function applySeamVerb(st, verb) {
     st.account.seamDrags = (st.account.seamDrags | 0) + (kind === "Grab" ? 1 : 0);
     st.account.seamMoves = (st.account.seamMoves | 0) + (was === to ? 0 : 1);
     st.account.seamAt = `${id}:${to}`;
+    /* A COLUMN drag is counted apart from a SECTION drag, because they are two readings of what a
+       reader did: `seamDrags` says a divider moved, `colDrags` says which KIND. One counter cannot
+       tell a reader who re-divided the window from one who re-sized a column. Counted HERE and not
+       in each view, because every view delegates to this reducer and three copies of the test would
+       be three chances to disagree about what a column id looks like. */
+    if (id.startsWith("col:")) {
+      st.account.colDrags = (st.account.colDrags | 0) + (kind === "Grab" ? 1 : 0);
+      st.account.colAt = id.slice(4);
+    }
   }
   return was === to && kind === "To"
     ? { changed: false, reread: false, rebuild: false, zero: false }
