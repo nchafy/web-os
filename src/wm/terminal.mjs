@@ -128,6 +128,16 @@ export class Terminal {
     const sel = document.createElement("div");
     sel.className = "terminal-sel";
     sel.setAttribute("aria-hidden", "true");
+    /* THE GEOMETRY IS INLINE AND THE COLOUR IS THE SKIN'S, which is the split `src/wm/surface.mjs`
+     * already makes for a canvas and `#softKeys` for its helper: a host that does not install
+     * `src/wm/aero.mjs` still gets a widget that does not break. Out of flow it contributes
+     * nothing; STATICALLY POSITIONED — which is what an unskinned host would leave it — it is a
+     * block box with a real height inside a `pre` whose whitespace is significant, so it would
+     * shift the very text five proof pages assert on. `position: relative` on the `pre` is here
+     * for the same reason: it is what makes the boxes resolve against the screen's own padding box
+     * and scroll with the glyphs. */
+    sel.style.cssText = "position:absolute;left:0;top:0;width:0;height:0;pointer-events:none";
+    pre.style.position = "relative";
     pre.append(sel);
     this.selEl = sel;
     /* The selection is the DOCUMENT's, so its changes are reported on the document and not on the
@@ -153,6 +163,24 @@ export class Terminal {
   focus() {
     const to = this.focusTarget ? this.focusTarget() : null;
     (to || this.el).focus();
+  }
+
+  /**
+   * THE WIDGET GOES, AND SO DOES WHAT IT PUT ON THE DOCUMENT.
+   *
+   * `selectionchange` is reported on the DOCUMENT and not on the element, so removing the `pre` is
+   * not enough: the listener survives it, retaining this widget and its unbounded `transcript`.
+   * Ten opened and closed terminals left ten of them, and in a session where nobody touches a
+   * selection again the self-removing guard inside the handler never runs.
+   *
+   * CALLED FROM BOTH REMOVAL SITES in `src/wm/winhost.mjs` — the destroy and the surface swap —
+   * because a window that becomes a surface sheds its text widget exactly as a closed one does.
+   * Safe to call twice: the element is removed once and `removeEventListener` on a handler that is
+   * no longer registered does nothing.
+   */
+  destroy() {
+    this.el.ownerDocument.removeEventListener("selectionchange", this.onSelChange);
+    this.el.remove();
   }
 
   /**
@@ -209,6 +237,9 @@ export class Terminal {
       if (r.bottom <= base.top || r.top >= base.bottom) continue;
       const box = doc.createElement("div");
       box.className = "terminal-sel-box";
+      // POSITIONED INLINE for the container's reason, and only the BORDER is the skin's.
+      box.style.position = "absolute";
+      box.style.boxSizing = "border-box";
       box.style.left = `${r.left - base.left + this.el.scrollLeft}px`;
       box.style.top = `${r.top - base.top + this.el.scrollTop}px`;
       box.style.width = `${r.width}px`;

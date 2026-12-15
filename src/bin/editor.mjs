@@ -455,18 +455,27 @@ function selectionOf(anchor, cy, cx) {
  *
  * CLAMPED TO THE DOCUMENT rather than trusted: the lines can shrink under a selection (an undo
  * would, if there were one), and a span naming a line that is gone would index `undefined`.
+ *
+ * `first`/`last` BOUND THE WORK AND NOT THE ANSWER'S MEANING, which is the difference between this
+ * and a caller filtering the result. A selection over a 50,000-line file is 50,000 spans and each
+ * one costs an `Array.from` over its line, so a paint that built them all and then dropped the
+ * forty it could draw did that work on every frame of a drag. `tail` is still measured against the
+ * SELECTION's own bottom and never the window's: the last visible line of a selection that
+ * continues below the viewport carries its newline mark, or the mark says the selection ends where
+ * the screen does.
  */
-function selectionSpans(sel, lines) {
+function selectionSpans(sel, lines, first = 0, last = Infinity) {
   if (!sel) return [];
   const rows = lines.length > 0 ? lines : [""];
-  const top = Math.max(0, Math.min(sel.from.cy, rows.length - 1));
-  const bottom = Math.max(0, Math.min(sel.to.cy, rows.length - 1));
+  const end = Math.max(0, Math.min(sel.to.cy, rows.length - 1));
+  const top = Math.max(0, Math.min(sel.from.cy, rows.length - 1), first);
+  const bottom = Math.min(end, last);
   const out = [];
   for (let i = top; i <= bottom; i += 1) {
     const len = chars(rows[i]).length;
     const from = i === sel.from.cy ? Math.min(sel.from.cx, len) : 0;
     const to = i === sel.to.cy ? Math.min(sel.to.cx, len) : len;
-    out.push({ line: i, from, to, tail: i < bottom });
+    out.push({ line: i, from, to, tail: i < end });
   }
   return out;
 }
@@ -481,10 +490,23 @@ function selectionSpans(sel, lines) {
 function cutSelection(st, sel) {
   if (!sel) return { ...st, changed: false };
   const lines = st.lines.slice();
-  const head = chars(lines[sel.from.cy]).slice(0, sel.from.cx).join("");
-  const tail = chars(lines[sel.to.cy]).slice(sel.to.cx).join("");
-  lines.splice(sel.from.cy, sel.to.cy - sel.from.cy + 1, head + tail);
-  return { lines, cy: sel.from.cy, cx: sel.from.cx, changed: true };
+  /* CLAMPED TO THE DOCUMENT, as `selectionSpans` is and for a sharper reason. `chars` is
+   * `Array.from(String(s))`, so a line index the document does not have decodes `undefined` into
+   * the nine characters of the word rather than throwing — a cut past the end wrote `aundefined`
+   * into a reader's document and a save wrote it to their file. Total over any pair of points, so
+   * no caller has to have checked. */
+  const last = Math.max(0, lines.length - 1);
+  const top = Math.max(0, Math.min(sel.from.cy, last));
+  const bottom = Math.max(top, Math.min(sel.to.cy, last));
+  /* A COLUMN ON A LINE THAT IS GONE IS NOT A COLUMN ON THE LINE THAT TOOK ITS PLACE, which is what
+   * clamping the line index alone got wrong: `to.cx` of 0 on a vanished line 2, read against line
+   * 1, kept the whole of line 1 as the tail and the cut GREW the document. A range whose end is
+   * past the document runs to the end of it, so there is no tail; a range whose start is past it
+   * begins at the end of the last line, so there is no head. */
+  const head = sel.from.cy > last ? lines[top] : chars(lines[top]).slice(0, sel.from.cx).join("");
+  const tail = sel.to.cy > last ? "" : chars(lines[bottom]).slice(sel.to.cx).join("");
+  lines.splice(top, bottom - top + 1, head + tail);
+  return { lines, cy: top, cx: chars(head).length, changed: true };
 }
 
 /** Text at the caret. Multi-character because one key can carry a multi-byte UTF-8 sequence that
@@ -1364,18 +1386,19 @@ export function run(env) {
        * BEFORE THE RUNS, so a filled block sits BEHIND its glyphs: an op is painted in order
        * (`Surface.replay`), and a fill drawn after the text would cover the text it marks.
        *
-       * ONE OP PER VISIBLE LINE AND NOT PER LINE SELECTED. A selection over a 50,000-line file is
-       * 50,000 spans and `DL_MAX_OPS` is 2,043, so the spans are clipped to the lines being drawn
-       * — which is also the only part a reader can see. The text loop's own budget test runs after
-       * these and therefore accounts for them.
+       * ONE OP PER VISIBLE LINE AND NOT PER LINE SELECTED, and the viewport's bounds are handed
+       * DOWN rather than filtered afterwards — `selectionSpans` costs an `Array.from` per line it
+       * is asked for, so a selection over a 50,000-line file would pay 50,000 of them on every
+       * frame of a drag to draw the forty that fit. `DL_MAX_OPS` is 2,043, which is the other
+       * reason the span list must not be the selection's length. The text loop's own budget test
+       * runs after these and therefore accounts for them.
        *
        * FILLED OR OUTLINED, never both: `DL_FILL_RECT` while the keyboard is here and
        * `DL_STROKE_RECT` while it is not, which is the one difference between the two states.
        */
       const sel = selectionOf(anchor, cy, cx);
       let spans = 0;
-      for (const span of selectionSpans(sel, lines)) {
-        if (span.line < first || span.line > last) continue;
+      for (const span of selectionSpans(sel, lines, first, last)) {
         const row = lines[span.line];
         const x0 = b.x - scrollX + (visColOf(row, span.from) * cell.w) / S;
         const x1 = b.x - scrollX + (visColOf(row, span.to) * cell.w) / S;
@@ -1814,8 +1837,17 @@ export function run(env) {
    */
   const takeSelection = () => {
     const sel = selectionOf(anchor, cy, cx);
-    if (!sel) return null;
+    /* THE ANCHOR GOES WHETHER OR NOT THERE WAS ANYTHING TO CUT, and the order is the whole of this
+     * fix. An EMPTY range leaves an anchor sitting on the caret — a Shift press that moved nothing
+     * puts one there, and so does a mouse press before its release — and clearing it only on the
+     * cutting path left it behind for the edit to walk away from. Measured: `"a\nb"` with the caret
+     * at the start of line 2, Shift+Home (which moves nothing), Backspace (which joins the lines
+     * and moves the caret to line 1) — and the anchor, still naming line 2, is now a range over a
+     * line the document no longer has. The next Backspace cut it: `chars(undefined)` is
+     * `Array.from("undefined")`, so the document became `aundefined` and ctrl-S saved it. An edit
+     * ends a selection; there is no edit after which keeping one is right. */
     anchor = null;
+    if (!sel) return null;
     return cutSelection({ lines, cy, cx }, sel);
   };
 
@@ -1851,7 +1883,12 @@ export function run(env) {
       case WKEY_PAGE_UP: return moveCaret(cy - page, cx);
       case WKEY_PAGE_DOWN: return moveCaret(cy + page, cx);
       case WKEY_DELETE: {
-        const next = takeSelection() || deleteForward({ lines, cy, cx });
+        /* COUNTED AS A CUT WHEN IT WAS ONE, beside the three byte keys that do the same. `selCuts`
+         * is what tells "Delete removed a marked run" from "Delete removed one character", and the
+         * two are the same reading of `deletes` without it. */
+        const cut = takeSelection();
+        if (cut) account.selCuts += 1;
+        const next = cut || deleteForward({ lines, cy, cx });
         if (!next.changed) { account.noops += 1; return false; }
         lines = next.lines; cy = next.cy; cx = next.cx;
         account.deletes += 1;

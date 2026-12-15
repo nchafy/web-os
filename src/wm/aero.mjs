@@ -473,10 +473,9 @@ export function styleSheet() {
   background: ${TERM_PAPER}; color: ${TERM_INK};
   white-space: pre-wrap; overflow: auto;
   outline-offset: -2px;
-  /* POSITIONED, so the selection overlay's boxes resolve against the screen's own padding box and
-   * scroll with the glyphs they mark. 'src/wm/terminal.mjs' appends that overlay; without this the
-   * boxes would be placed against '.window-body' and would sit still while the text scrolled. */
-  position: relative;
+  /* 'position: relative' IS NOT HERE and belongs to the widget, which writes it inline: it is what
+   * makes the selection overlay's boxes resolve against the screen's own padding box and scroll
+   * with the glyphs, so a host without this sheet needs it too. */
 }
 /* THE SCREEN IS SELECTABLE AGAIN, AND ONLY WHERE A MOUSE IS. '.aero-desktop' turns the selection
  * off for a measured reason — a long press on text raises the platform's own selection handles over
@@ -506,13 +505,9 @@ export function styleSheet() {
   background: transparent;
   color: inherit;
 }
-.aero-desktop .terminal-sel {
-  position: absolute; left: 0; top: 0; width: 0; height: 0;
-  pointer-events: none;
-}
+/* ONLY THE MARK IS HERE. The overlay's geometry is written inline by 'src/wm/terminal.mjs', which
+ * says why: a host that does not install this sheet still has to lay the boxes out of flow. */
 .aero-desktop .terminal-sel-box {
-  position: absolute;
-  box-sizing: border-box;
   border: ${SELECT_EDGE_PX}px solid ${SELECT_INK};
 }
 /* THE BACKGROUND IS THE SKIN'S AND THE EXTENT IS NOT. A surface's CSS box is its contract with the

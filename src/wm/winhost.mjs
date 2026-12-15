@@ -1197,7 +1197,7 @@ export class WinHost {
        * trusted count is what every real-key clause in this suite asserts on. */
       this.retired.trusted += entry.term.trustedKeys;
       this.retired.synthetic += entry.term.synthKeys;
-      entry.term.el.remove();
+      entry.term.destroy();
       entry.term = null;
     }
     entry.surface = new Surface({
@@ -1472,6 +1472,11 @@ export class WinHost {
       if (entry.term) {
         this.retired.trusted += entry.term.trustedKeys;
         this.retired.synthetic += entry.term.synthKeys;
+        /* AND THE WIDGET'S OWN TEARDOWN, which `entry.win.destroy()` below cannot do: the frame
+         * takes the `pre` with it, but the widget also holds a `selectionchange` listener on the
+         * DOCUMENT, and that outlives any element. Ten opened and closed terminals left ten of
+         * them, each retaining a widget and its unbounded transcript. */
+        entry.term.destroy();
       }
       if (entry.surface) entry.surface.destroy();
       entry.win.destroy();
@@ -1721,7 +1726,7 @@ export class WinHost {
     if (entry.role !== WROLE_NORMAL && entry.term && !entry.surface) {
       this.retired.trusted += entry.term.trustedKeys;
       this.retired.synthetic += entry.term.synthKeys;
-      entry.term.el.remove();
+      entry.term.destroy();
       entry.term = null;
     }
     this.#report(entry);

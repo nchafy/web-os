@@ -56,15 +56,15 @@ const CONTROLS = {
     what: "a span never reports that the line's newline is inside the selection, so a multi-line "
       + "mark is drawn as separate runs and an empty line inside one is drawn as nothing",
     file: "src/bin/editor.mjs",
-    find: "    out.push({ line: i, from, to, tail: i < bottom });",
+    find: "    out.push({ line: i, from, to, tail: i < end });",
     with: "    out.push({ line: i, from, to, tail: false });",
-    moves: ["spans-three-lines", "spans-empty-line"],
+    moves: ["spans-three-lines", "spans-empty-line", "spans-windowed"],
   },
   "cut-drops-tail": {
     what: "a cut keeps the head of the first line and loses the tail of the last",
     file: "src/bin/editor.mjs",
-    find: "  lines.splice(sel.from.cy, sel.to.cy - sel.from.cy + 1, head + tail);",
-    with: "  lines.splice(sel.from.cy, sel.to.cy - sel.from.cy + 1, head);",
+    find: "  lines.splice(top, bottom - top + 1, head + tail);",
+    with: "  lines.splice(top, bottom - top + 1, head);",
     moves: ["cut-joins", "cut-one-line", "cut-length"],
   },
   "history-wraps": {
@@ -220,6 +220,21 @@ const doc = (text) => M.splitDoc(text).lines;
     SEL.selectionSpans(sel, lines).map((s) => s.line), [0]);
 }
 
+/* THE VIEWPORT'S BOUNDS BOUND THE WORK AND NOT THE MEANING. The paint asks for the lines it is
+ * drawing, so a selection over a long file does not cost one `Array.from` per selected line on
+ * every frame — and the last VISIBLE line of a selection that continues below still carries its
+ * newline mark, or the drawing would say the selection ends where the screen does. */
+{
+  const lines = doc("one\ntwo\nthree\nfour\nfive");
+  const sel = SEL.selectionOf({ cy: 0, cx: 0 }, 4, 4);
+  const windowed = SEL.selectionSpans(sel, lines, 1, 2);
+  clause("spans-windowed", "only the asked-for lines come back, and the last one still runs on",
+    windowed,
+    [{ line: 1, from: 0, to: 3, tail: true }, { line: 2, from: 0, to: 5, tail: true }]);
+  clause("spans-window-matches-whole", "a window covering everything answers what no window does",
+    SEL.selectionSpans(sel, lines, 0, 99), SEL.selectionSpans(sel, lines));
+}
+
 /* ---- CUTTING IT --------------------------------------------------------------------------------
  *
  * THE WHOLE DOCUMENT IS ASSERTED AND NOT THE CARET. A cut that removed the right number of
@@ -274,6 +289,21 @@ const doc = (text) => M.splitDoc(text).lines;
     return text.length - n;
   });
   clause("cut-length", "a cut removes exactly the characters between the two points", got, want);
+}
+
+/* A CUT OVER A RANGE THE DOCUMENT NO LONGER HAS, which is not a hypothetical: an anchor left on the
+ * caret by a Shift press that moved nothing survived an edit that joined two lines, and the stale
+ * range then named a line that was gone. `chars` is `Array.from(String(s))`, so the missing line
+ * decoded as the nine characters of the word `undefined` rather than throwing — the document became
+ * `aundefined` and ctrl-S wrote it to the reader's file. The cut is total over any pair of points
+ * for that reason, and the program drops the anchor on every committed edit. */
+{
+  const lines = doc("ab");
+  const got = SEL.cutSelection({ lines, cy: 0, cx: 1 },
+    { from: { cy: 0, cx: 1 }, to: { cy: 1, cx: 0 } });
+  clause("cut-past-the-end", "a cut naming a line the document does not have writes no text",
+    { text: M.joinDoc(got.lines, "\n"), cy: got.cy, cx: got.cx },
+    { text: "a", cy: 0, cx: 1 });
 }
 
 /* ---- THE SHELL'S HISTORY ------------------------------------------------------------------------ */
