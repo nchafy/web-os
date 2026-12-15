@@ -2194,6 +2194,14 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
     // stacked. Doom's `P_SectorActive`.
     active: new Map(),
     spent: new Set(),                 // once-only lines that have fired
+    /* Sound, as `P_RecursiveSound` floods it (397). Three parallel arrays by sector index and a
+     * counter, because the level is read-only data shared between worlds and Doom's own fields
+     * (`soundtraversed`, `validcount`, `soundtarget`) live on a sector it may mutate. `validCount`
+     * is the generation stamp that makes a flood forget the previous one without clearing. */
+    soundTarget: new Array(level.sectors.length).fill(null),
+    soundTraversed: new Int32Array(level.sectors.length),
+    soundValid: new Int32Array(level.sectors.length).fill(-1),
+    validCount: 0,
     tics: 0,
     keys: new Set(),
     exitRequested: null,
@@ -2212,7 +2220,8 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
      * that woke and could not reach anyone are two readings, and a single "it did nothing" cannot
      * tell them apart. */
     stats: {
-      woke: 0, chased: 0, attacked: 0, flinched: 0, died: 0, hits: 0, damage: 0,
+      // `heard` is a subset of `woke`: the monsters that woke to a gunshot rather than a sighting.
+      woke: 0, heard: 0, chased: 0, attacked: 0, flinched: 0, died: 0, hits: 0, damage: 0,
       shots: 0, shotHits: 0, killed: 0, missed: 0, missiles: 0, missileHits: 0,
     },
   };
@@ -2788,6 +2797,10 @@ export function spawnMobjs(level, skill = SKILL_DEFAULT) {
       tics: info.standTics,
       frame: info.stand[0],
       target: null,
+      /* `MF_AMBUSH`, set from the thing's own `MTF_AMBUSH` bit by `P_SpawnMapThing`. A deaf
+       * monster ignores a gunshot it would otherwise hear and must see the player itself (397).
+       * The mapper's flag, so it is read per thing and never per type. */
+      deaf: (th.flags & MTF_AMBUSH) !== 0,
       reaction: info.reaction,
       moveDir: -1,
       moveCount: 0,
@@ -3095,6 +3108,28 @@ export function doAction(world, mo, action) {
   if (!player) return;
 
   if (action === "look") {
+    /* `A_Look` asks what it HEARD before it looks (397).
+     *
+     * The order is the original's and it matters: a monster whose sector the last gunshot reached
+     * takes that target without any sight test at all. A DEAF monster -- `MTF_AMBUSH`, which a
+     * mapper sets per thing -- is the exception and must still see the player, and it falls
+     * through to the look below when it cannot.
+     *
+     * `actor->target = targ` is assigned BEFORE the ambush test in the original, so a deaf monster
+     * that cannot see is left holding a target it will not act on until `P_LookForPlayers` either
+     * confirms it or the monster is hurt. Transcribed rather than tidied.
+     */
+    const heard = world.soundTarget[mo.sector];
+    if (heard && heard.health > 0) {
+      mo.target = heard;
+      if (!mo.deaf || sightBetween3D(world.level, mo, heard)) {
+        world.stats.woke += 1;
+        world.stats.heard += 1;
+        setPhase(mo, MOBJ.WALK);
+        return;
+      }
+    }
+
     // `P_LookForPlayers`: a 180-degree field in front, and a clear line. A monster already hurt
     // sees all round, which is what stops a player shooting one in the back repeatedly.
     const dx = player.x - mo.x, dy = player.y - mo.y;
@@ -3195,6 +3230,71 @@ export function damagePlayer(world, player, damage) {
   const dead = player.health <= 0;
   if (dead) player.health = 0;
   return { took, saved, dead };
+}
+
+/* ---- §17 a gunshot carries -------------------------------------------------------------------
+ *
+ * `P_NoiseAlert` and `P_RecursiveSound`, from `p_enemy.c`.
+ *
+ * A monster does not only wake by SEEING a player: firing a weapon floods sound out of the
+ * player's sector through every open two-sided line, and a monster standing in a sector the sound
+ * reached wakes without ever having seen anyone. That is why a firefight in one room pulls the
+ * next room in Doom, and why this port's monsters stood where they were placed however loud the
+ * fight beside them was.
+ *
+ * Three details that are the mechanism rather than decoration:
+ *
+ * 1. **An opening, not a line.** Sound passes a two-sided line only while `openrange > 0`, so a
+ *    shut door stops it and the same door open does not. The test is `P_LineOpening`'s, the one
+ *    `sightBetween` already uses.
+ * 2. **`ML_SOUNDBLOCK` costs one hop, and two stop it.** A sound-blocking line raises `soundblocks`
+ *    to 1 and a second one is not traversed at all, which is how a mapper seals a vault without
+ *    sealing it visually.
+ * 3. **The generation stamp is what makes it terminate.** `validcount` increments per alert and a
+ *    sector is re-entered only when this flood reached it by a QUIETER route
+ *    (`soundtraversed <= soundblocks + 1`), so the recursion settles instead of looping between
+ *    two sectors that share two lines.
+ */
+const ML_SOUNDBLOCK = 0x0040;
+
+/** `P_RecursiveSound`: flood this sector, then its open neighbours. */
+export function recursiveSound(world, secIndex, soundblocks) {
+  const level = world.level;
+  if (secIndex < 0 || secIndex >= level.sectors.length) return;
+  if (world.soundValid[secIndex] === world.validCount
+    && world.soundTraversed[secIndex] <= soundblocks + 1) {
+    return;                                   // already flooded, by this route or a quieter one
+  }
+  world.soundValid[secIndex] = world.validCount;
+  world.soundTraversed[secIndex] = soundblocks + 1;
+  world.soundTarget[secIndex] = world.pendingSoundTarget;
+
+  for (const li of world.secLines.get(secIndex) || []) {
+    const L = level.lines[li];
+    if ((L.flags & ML_TWOSIDED) === 0) continue;
+    if (L.right < 0 || L.left < 0) continue;
+    const front = level.sides[L.right].sector;
+    const back = level.sides[L.left].sector;
+    const fs = level.sectors[front];
+    const bs = level.sectors[back];
+    if (!fs || !bs) continue;
+    // `P_LineOpening`: sound crosses an opening and not a line.
+    if (Math.min(fs.ceil, bs.ceil) - Math.max(fs.floor, bs.floor) <= 0) continue;
+    const other = front === secIndex ? back : front;
+    if (L.flags & ML_SOUNDBLOCK) {
+      if (!soundblocks) recursiveSound(world, other, 1);
+    } else {
+      recursiveSound(world, other, soundblocks);
+    }
+  }
+}
+
+/** `P_NoiseAlert`: the player fired, so everything that can hear it learns who to come for. */
+export function noiseAlert(world, target, emitter) {
+  if (!emitter || emitter.sector === undefined) return;
+  world.pendingSoundTarget = target;
+  world.validCount += 1;
+  recursiveSound(world, emitter.sector, 0);
 }
 
 /**
@@ -3481,6 +3581,12 @@ export function fireWeapon(world, player) {
   const cost = w.perShot || (w.ammo ? 1 : 0);
   if (w.ammo && player.ammo[w.ammo] < cost) return { fired: false, why: "out of ammo" };
   if (w.ammo) player.ammo[w.ammo] -= cost;
+
+  /* `P_FireWeapon` ends with `P_NoiseAlert (player->mo, player->mo)` (397), so the alert is per
+   * SHOT and per weapon -- including the fist, which is in `P_FireWeapon` like everything else.
+   * It is here, after the ammunition is spent and before the shot resolves, because a refused
+   * shot makes no noise: a player out of ammunition does not give their position away. */
+  noiseAlert(world, player, player);
 
   /* The player's own projectiles. `P_FireMissile`, `P_FirePlasma` and `A_FireBFG` all spawn a
    * travelling mobj; tracing them made the rocket launcher a very loud pistol. Aimed at a point

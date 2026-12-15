@@ -187,6 +187,10 @@ Transcribed, with the function that owns each:
   P_DamageMobj           painchance as a byte, armour by class
   P_DeathThink           the eye sinking a unit a tic to 6
   P_Move                 eight directions, and no sliding for a monster
+  P_NoiseAlert           a shot floods sound through open lines; a monster in
+  P_RecursiveSound       earshot wakes without seeing you, ML_SOUNDBLOCK costs
+                         a hop, MTF_AMBUSH monsters stay deaf
+  A_Look                 what the sector heard, before what the monster sees
   st_stuff.c             the bar's own coordinates
   info.c                 the psprite chains, with their own per-state tics
 
@@ -204,13 +208,6 @@ taken yet. Each is owed:
   splash damage          a rocket explodes and damages only what it struck.
                          `P_RadiusAttack` is not built, so the blast has no
                          radius and firing one at your feet is safe.
-  noise                  a monster wakes only by seeing the player. Doom also
-                         wakes one by SOUND: P_NoiseAlert floods the sound
-                         through open lines with P_RecursiveSound, so firing a
-                         gun pulls a room you have not entered. Without it a
-                         monster that has not seen you stands where it was
-                         placed however loud the fight next door is, which a
-                         reader reports as enemies standing doing nothing.
   PSPRITE_VISIBLE        the weapon is placed by how much of it shows, which
                          is a framing figure. R_DrawPSprite places it from
                          psp->sy against centeryfrac, which assumes a 168-row

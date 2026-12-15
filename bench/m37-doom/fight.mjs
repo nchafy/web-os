@@ -269,6 +269,82 @@ function readingsOf(mod) {
     }
   }
 
+  /* ---- a gunshot carries ----------------------------------------------------------------------
+   *
+   * `P_NoiseAlert` floods sound out of the firing player's sector through every OPEN two-sided
+   * line, and `A_Look` reads what its sector heard before it looks at anything. A monster in
+   * earshot therefore wakes without ever having seen the player, which is why a firefight in one
+   * room pulls the next room in Doom. This port had no sound at all, so a monster stood where it
+   * was placed however loud the fight beside it was -- reported as enemies doing nothing.
+   *
+   * **The fixture is a measured spot, not the spawn.** At the spawn only three monsters are in
+   * earshot and all three can already see the player, so a clause there would hold with the whole
+   * mechanism deleted. A sweep of 787 standable spots found sector 19 at 1088,1624 the loudest:
+   * 21 monsters hear a shot there that cannot see it. The spot is asserted to still BE that --
+   * standable, and with hearers that lack sight -- so a changed map fails loudly rather than
+   * quietly measuring nothing.
+   */
+  {
+    const LOUD = { x: 1088, y: 1624 };
+    const stand = (w, p) => {
+      const pos = mod.checkPosition(probeCtx.lvl, p, LOUD.x, LOUD.y);
+      if (!pos || pos.blockedBy >= 0) return false;
+      p.x = LOUD.x; p.y = LOUD.y; p.z = pos.floorZ;
+      p.floorZ = pos.floorZ; p.ceilZ = pos.ceilZ; p.sector = pos.sector;
+      return true;
+    };
+    const armed = (p) => { p.weapon = 2; p.weapons[2] = true; p.ammo.bull = 9999; };
+
+    // The fixture is valid only if someone can hear the spot without being able to see it.
+    const probeCtx = fresh();
+    out.loudSpotStandable = stand(probeCtx.w, probeCtx.p) ? 1 : 0;
+    mod.noiseAlert(probeCtx.w, probeCtx.p, probeCtx.p);
+    let hearNotSee = 0;
+    for (const mo of probeCtx.w.mobjs) {
+      if (mo.deaf) continue;
+      if (!probeCtx.w.soundTarget[mo.sector]) continue;
+      if (mod.sightBetween3D(probeCtx.lvl, mo, probeCtx.p)) continue;
+      hearNotSee += 1;
+    }
+    out.hearWithoutSight = hearNotSee;
+
+    // How far one shot carries, and that it is NOT the whole map.
+    let reached = 0;
+    for (let s = 0; s < probeCtx.lvl.sectors.length; s += 1) {
+      if (probeCtx.w.soundTarget[s]) reached += 1;
+    }
+    out.sectorsReached = reached;
+    out.sectorsTotal = probeCtx.lvl.sectors.length;
+
+    // Sound crosses an OPENING: a sector with no headroom is never reached.
+    let airless = 0;
+    for (let s = 0; s < probeCtx.lvl.sectors.length; s += 1) {
+      const sec = probeCtx.lvl.sectors[s];
+      if (sec.ceil - sec.floor <= 0 && probeCtx.w.soundTarget[s]) airless += 1;
+    }
+    out.airlessReached = airless;
+
+    // Silent against one shot, through the real `fireWeapon` path.
+    const play = (shoot) => {
+      const c = fresh();
+      c.p.health = 10000;
+      armed(c.p);
+      if (!stand(c.w, c.p)) return { woke: -1, heard: -1 };
+      for (let tic = 0; tic < 60; tic += 1) {
+        if (shoot && tic === 0) { c.p.fireTics = 0; mod.fireWeapon(c.w, c.p); }
+        mod.runTic(c.w, c.p);
+      }
+      return { woke: c.w.stats.woke, heard: c.w.stats.heard };
+    };
+    const quiet = play(false), loud = play(true);
+    out.wokeWhileSilent = quiet.woke;
+    out.wokeAfterAShot = loud.woke;
+    out.wokeByEar = loud.heard;
+
+    // A deaf monster -- the mapper's own MTF_AMBUSH bit -- ignores what it hears.
+    out.deafMonsters = probeCtx.w.mobjs.filter((m) => m.deaf).length;
+  }
+
   /* ---- the map's own REJECT table -------------------------------------------------------------
    *
    * `P_CheckSight` consults REJECT before it looks at a single line, so a port that skips it runs
@@ -545,6 +621,27 @@ ok("a wall shortens a shot", BASE.someRayWasShortened === 1,
 ok("and a monster behind one is not hit through it",
   BASE.hiddenFound === 1 && BASE.hiddenSurvived === 1,
   { found: BASE.hiddenFound, survived: BASE.hiddenSurvived });
+/* The fixture's own validity, and the figure is SKILL-dependent: the sweep that chose this spot
+ * ran at skill 3 and counted 21 hearers without sight, while this rig builds its world at
+ * `SKILL_DEFAULT` and counts 6. Both are correct readings of different monster sets -- a harder
+ * skill places more monsters -- so the clause is written against the one this rig produces. The
+ * threshold is a margin under that, not a tolerance band around it. */
+ok("the loud spot is still standable and still has hearers who cannot see it",
+  BASE.loudSpotStandable === 1 && BASE.hearWithoutSight >= 5,
+  { standable: BASE.loudSpotStandable, hearWithoutSight: BASE.hearWithoutSight,
+    atSkill3: 21 });
+ok("nothing wakes while the player keeps quiet", BASE.wokeWhileSilent === 0,
+  { woke: BASE.wokeWhileSilent });
+ok("but one gunshot wakes monsters that cannot see the player",
+  BASE.wokeAfterAShot > 0 && BASE.wokeByEar === BASE.wokeAfterAShot,
+  { woke: BASE.wokeAfterAShot, byEar: BASE.wokeByEar, whileSilent: BASE.wokeWhileSilent });
+ok("a shot is heard in part of the map and not all of it",
+  BASE.sectorsReached > 0 && BASE.sectorsReached < BASE.sectorsTotal,
+  { reached: BASE.sectorsReached, ofSectors: BASE.sectorsTotal });
+ok("and never in a sector with no headroom, since sound crosses an opening",
+  BASE.airlessReached === 0, { airlessReached: BASE.airlessReached });
+ok("the map marks some monsters deaf, so the ambush bit is exercised",
+  BASE.deafMonsters > 0, { deaf: BASE.deafMonsters });
 ok("the map's REJECT table is read at its full size", BASE.rejectInUse === 1
   && BASE.rejectBytes === BASE.rejectNeeds,
   { bytes: BASE.rejectBytes, needs: BASE.rejectNeeds, inUse: BASE.rejectInUse });
@@ -602,6 +699,33 @@ const BREAKS = {
       "cyclingTypes"],
     mustHold: ["skillRises", "mpThingsInMap", "mpNeverAppears", "green",
       "corpseStoppedBlocking"],
+  },
+  "sound-ignores-doors": {
+    why: "the opening test dropped from `P_RecursiveSound`, so sound floods through a shut door "
+      + "and a sector with no headroom at all. The flood stops being bounded by the map and "
+      + "becomes bounded only by `ML_SOUNDBLOCK`, so one shot alerts rooms a player has not "
+      + "opened yet. It is the difference between a gunshot and a global alarm.",
+    find: "    if (Math.min(fs.ceil, bs.ceil) - Math.max(fs.floor, bs.floor) <= 0) continue;",
+    with: "    if (false) continue;",
+    /* It moves the WAKING readings too, and that is the mechanism rather than leakage: a flood
+     * that reaches every sector is heard by every monster in one, so who wakes cannot hold while
+     * how far it carried moves. Declaring only the two reach readings under-reached, and the gate
+     * refused the run until this said so. */
+    mustMove: ["sectorsReached", "airlessReached", "hearWithoutSight", "wokeAfterAShot",
+      "wokeByEar"],
+    mustHold: ["loudSpotStandable", "wokeWhileSilent", "deafMonsters", "rejectedPairs",
+      "firesPointBlank"],
+  },
+  "deaf-monsters-hear": {
+    why: "`MTF_AMBUSH` ignored, so a monster the mapper marked deaf wakes to a gunshot like any "
+      + "other. The bit is per THING and is the mapper's way of placing an ambush that springs on "
+      + "sight rather than on noise; 24 of E1M1's 46 monsters carry it, so ignoring it changes "
+      + "half the map's behaviour while leaving every sighting-based clause green.",
+    find: "      if (!mo.deaf || sightBetween3D(world.level, mo, heard)) {",
+    with: "      if (true) {",
+    mustMove: ["wokeAfterAShot", "wokeByEar"],
+    mustHold: ["wokeWhileSilent", "sectorsReached", "airlessReached", "deafMonsters",
+      "hearWithoutSight"],
   },
   "reject-read-short": {
     why: "the length guard removed, so a REJECT shorter than `ceil(n*n/8)` is read anyway. "

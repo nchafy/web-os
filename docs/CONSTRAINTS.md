@@ -4992,3 +4992,34 @@ and
     about the room the player had left and six clauses went red over correct code. The engine was
     never wrong — `tryMove` sets `sector` on every move and the frame loop re-reads it — so a
     fixture that moves a thing owes what `tryMove` does.
+
+397. **A monster wakes by EAR as well as by eye, and this port had no sound at all — so half of
+    E1M1 stood still through a firefight beside it.**
+    `P_FireWeapon` ends with `P_NoiseAlert (player->mo, player->mo)`, so every shot of every
+    weapon floods sound out of the player's sector; `P_RecursiveSound` carries it through each open
+    two-sided line; and `A_Look` reads `actor->subsector->sector->soundtarget` BEFORE it looks at
+    anything. A monster in earshot takes that target with no sight test. Without it a monster woke
+    only by seeing the player, which a reader reports as enemies standing doing nothing.
+    **Measured on E1M1.** A sweep of 787 standable spots: one shot wakes 12.2 monsters on average
+    that sight alone would not. At the loudest, sector 19 at 1088,1624, a silent player wakes 0 and
+    one pistol shot wakes 7, all by ear. A shot from the spawn reaches 58 of 182 sectors, so it is
+    part of the map and not an alarm over all of it.
+    **Three details are the mechanism and not decoration.** Sound crosses an OPENING, so a shut
+    door stops it and the same door open does not — the test is `P_LineOpening`'s, and
+    `--control sound-ignores-doors` removes it, whereupon the flood reaches all 182 sectors
+    including 21 with no headroom at all. `ML_SOUNDBLOCK` costs one hop and a second stops it,
+    which is how a mapper seals a vault without sealing it visually. And `validcount` is what makes
+    the recursion settle: a sector is re-entered only when this flood reached it by a quieter route
+    (`soundtraversed <= soundblocks + 1`), so two sectors sharing two lines do not bounce.
+    **`MTF_AMBUSH` is the mapper's own exception and it is not a detail here**: 24 of E1M1's 46
+    monsters carry the deaf bit, so ignoring it changes half the map's behaviour while leaving
+    every sighting-based clause green. `--control deaf-monsters-hear` is that world.
+    **The alert is placed after the ammunition is spent and before the shot resolves**, because a
+    refused shot makes no noise — a player out of ammunition does not give their position away.
+    **The sound state lives on the world and not the sector.** Doom mutates `soundtraversed`,
+    `validcount` and `soundtarget` on a sector; a level here is read-only data shared between
+    worlds, so the three are parallel arrays by sector index beside the world's other mutable half.
+    **One clause threshold is skill-dependent and says so.** The sweep that chose the fixture ran
+    at skill 3 and counted 21 hearers without sight; the rig builds at `SKILL_DEFAULT` and counts
+    6. Both are correct readings of different monster sets, so the clause is written against the
+    rig's own figure with the other recorded beside it.
