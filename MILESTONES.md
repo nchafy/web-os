@@ -1868,7 +1868,7 @@ inverted and fired, because it was an assertion over two copies of one number.
 of shell, page and bench
 
 The last row of the window half, and the one a reader sees: `src/wm/taskbar.mjs` is the Superbar,
-its thumbnails, its jump lists, the start menu and the tray; `src/wm/icons.mjs` is eleven redrawn
+its thumbnails, its jump lists, the start menu and the tray; `src/wm/icons.mjs` was eleven redrawn
 icons; `src/bin/desktop.mjs` is the process behind the desktop and the menu. The ABI gained a show
 state, a role and an item list. A further 3,400 lines are SHARED between this milestone and M13 and
 counted in neither: the ABI's new integers and codec, the kernel's state machine, the frame's snap

@@ -33,6 +33,10 @@ const ICON_BY_PROG = Object.freeze({
   imgview: WICON_IMAGE,
   desktop: WICON_COMPUTER,
   clip: WICON_TEXT,
+  /* The observability window. Without this row the Inspector's desktop launcher draws the glass
+   * and its caption, taskbar button and jump list draw the generic executable, because an
+   * `Icon=` in a `.desktop` entry reaches the DESKTOP's row and nothing the shell draws. */
+  inspect: WICON_SEARCH,
 });
 
 /**

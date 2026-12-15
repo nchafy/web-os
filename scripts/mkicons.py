@@ -332,8 +332,16 @@ def draw_search(c):
                    rgb("#6f8296"))
     c.fill_polygon(circle_pts(40, 40, 2.6), rgb("#6f8296"))
     c.fill_polygon(circle_pts(20, 20, 12.5), rgb("#8fa6bd"))
+    # The stops are remapped and the SVG's are NOT copyable. `vgrad` is relative to the 48-unit
+    # grid (`t = y / GRID`) and an SVG `linearGradient` with default `gradientUnits` is relative
+    # to its shape's own BOX, so `src/wm/icons.mjs`'s 0 / .45 / 1 over a lens spanning y 10..30
+    # are 10/48, 19/48 and 30/48 here. Copied verbatim they ramp over the whole grid instead and
+    # the lens draws #d6ecfb..#abd2ed -- 43 levels of red where the SVG has 107, which is a pale
+    # flat lens on the desktop beside the intended glass in the taskbar. Every other drawing in
+    # this file remaps the same way; `--check` cannot catch it, because it compares this generator
+    # against its own output.
     c.fill_polygon(circle_pts(20, 20, 10),
-                   vgrad([(0.0, "#eaf6ff"), (0.45, "#bfe0f7"), (1.0, "#7fb3d9")]))
+                   vgrad([(10 / 48, "#eaf6ff"), (19 / 48, "#bfe0f7"), (30 / 48, "#7fb3d9")]))
     c.fill_polygon(circle_pts(16, 15.5, 3.4), rgb("#ffffff", 0.55))
 
 
@@ -385,8 +393,8 @@ ART_TABLE = REPO / "src" / "libos" / "std.mjs"
 ART_ROW = re.compile(r"^\s*\[(WICON_[A-Z]+)\]:\s*\"([a-z0-9-]+)\",\s*$")
 
 
-def art_leaves():
-    """The leaves `src/libos/std.mjs`'s `ICON_ART` names, in the order it names them.
+def art_map():
+    """`ICON_ART` as `{WICON_NAME: leaf}`, in the order `src/libos/std.mjs` names them.
 
     The table is bounded by its own `export const ICON_ART = Object.freeze({` and the `});` that
     closes it, so a `WICON_*` row in any OTHER object in that file is not read. An empty parse is
@@ -398,33 +406,76 @@ def art_leaves():
     if head < 0:
         raise SystemExit(f"{ART_TABLE}: no `export const ICON_ART = Object.freeze({{` to read")
     body = text[head:text.index("});", head)]
-    leaves = [m.group(2) for m in (ART_ROW.match(ln) for ln in body.splitlines()) if m]
-    if not leaves:
+    rows = {m.group(1): m.group(2)
+            for m in (ART_ROW.match(ln) for ln in body.splitlines()) if m}
+    if not rows:
         raise SystemExit(f"{ART_TABLE}: ICON_ART parsed to 0 rows; the row pattern has gone stale")
-    return leaves
+    return rows
+
+
+#: The id table, which is the one `ICON_ART` is keyed by. `WICON_LIMIT` is the last id and the set
+#: is dense, both asserted by `src/abi.mjs`'s own `selfTest`.
+ABI_FILE = REPO / "src" / "abi.mjs"
+
+ABI_ICON = re.compile(r"^\s*(WICON_[A-Z]+):\s*(\d+),\s*$")
+
+
+def abi_icon_ids():
+    """Every `WICON_*` id `src/abi.mjs` declares, as `{name: number}`, `WICON_LIMIT` excluded.
+
+    The ABI and NOT `ICON_ART`, which is the whole of what this gate is for: `ICON_ART` is the
+    MIDDLE term, and comparing it only against this file's drawings cannot see an id that was added
+    to the ABI and never given a row. The rows live in one frozen `INTS` object, so the pattern is
+    read over the file and bounded by nothing else -- a `WICON_*` integer anywhere in it is an id.
+    An empty parse is refused for `art_map`'s reason.
+    """
+    found = {}
+    for line in ABI_FILE.read_text().splitlines():
+        m = ABI_ICON.match(line)
+        if m and m.group(1) != "WICON_LIMIT":
+            found[m.group(1)] = int(m.group(2))
+    if not found:
+        raise SystemExit(f"{ABI_FILE}: no `WICON_*: <n>,` rows; the row pattern has gone stale")
+    return found
 
 
 def check_art_covers_ids():
-    """Every icon id has a drawing here, and every drawing here is named by an id.
+    """Every icon id has artwork, and every drawing here is named by an id.
 
-    The gate THREE FILES cited and nothing implemented. `src/libos/std.mjs`, this file's
-    `DRAWINGS` comment and `src/wm/icons.mjs` all claimed `scripts/check.py` asserted this; no such
-    check is registered, so until now an id with no artwork drew `glyph()`'s rectangle on the
-    desktop and nothing said so. Both directions are reported, because they are two defects: an
-    uncovered id is a blank icon, and an unnamed leaf is a PNG the mount serves and nothing reads.
+    Three terms and NOT two: `src/abi.mjs` declares the ids, `src/libos/std.mjs`'s `ICON_ART` maps
+    each to a leaf, and `DRAWINGS` below draws each leaf. An id missing from the middle term is the
+    defect this is named for -- `iconArtPath` answers `null` and `src/bin/files.mjs` draws
+    `glyph()`'s two rectangles -- and a gate reading only the last two terms cannot see it, because
+    the leaf it would have been mapped to does not exist to be missed.
+
+    The gate THREE FILES cited and nothing implemented. `src/libos/std.mjs`, this file's `DRAWINGS`
+    comment and `src/wm/icons.mjs` all claimed `scripts/check.py` asserted this; no such check is
+    registered, so until now an id with no artwork drew a rectangle and nothing said so.
     """
-    want, have = art_leaves(), sorted(DRAWINGS)
-    missing = [leaf for leaf in want if leaf not in DRAWINGS]
-    extra = [leaf for leaf in have if leaf not in want]
+    ids = abi_icon_ids()
+    art = art_map()
+    leaves = list(art.values())
+    bad = []
+    unmapped = [name for name in ids if name not in art]
+    unknown = [name for name in art if name not in ids]
+    if unmapped:
+        bad.append(f"{len(unmapped)} icon id(s) ICON_ART does not map: {', '.join(unmapped)}")
+    if unknown:
+        bad.append(f"{len(unknown)} ICON_ART row(s) src/abi.mjs does not declare: "
+                   f"{', '.join(unknown)}")
+    missing = [leaf for leaf in leaves if leaf not in DRAWINGS]
+    extra = [leaf for leaf in sorted(DRAWINGS) if leaf not in leaves]
     if missing:
-        print(f"  {len(missing)} icon id(s) have no drawing here: {', '.join(missing)}")
+        bad.append(f"{len(missing)} mapped leaf/leaves have no drawing here: {', '.join(missing)}")
     if extra:
-        print(f"  {len(extra)} drawing(s) no icon id names: {', '.join(extra)}")
-    if missing or extra:
-        print("\nsrc/libos/std.mjs's ICON_ART and this file's DRAWINGS must name the same "
-              "leaves.")
+        bad.append(f"{len(extra)} drawing(s) no icon id names: {', '.join(extra)}")
+    if bad:
+        for line in bad:
+            print(f"  {line}")
+        print("\nsrc/abi.mjs's WICON_* ids, src/libos/std.mjs's ICON_ART and this file's DRAWINGS "
+              "must all name the same set.")
         return False
-    print(f"  [ok ] {len(want)} icon id(s), each with a drawing")
+    print(f"  [ok ] {len(ids)} icon id(s), each mapped to a leaf and drawn")
     return True
 
 

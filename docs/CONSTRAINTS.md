@@ -3029,7 +3029,7 @@ are quoted only as ratios at equal area — see 266.
     `files` process (D43) every icon silently became `glyph()`'s two rectangles, with `row.icon`
     resolved correctly by `makeRow` and read by nothing. The artwork is `/usr/icons/<leaf>.png`
     (`std.ICON_ART`), decoded through the thumbnail path and drawn with the op R26 already added.
-    **It costs a second rendering of the same eleven subjects**, since the shell goes on drawing
+    **It costs a second rendering of every one of those subjects**, since the shell goes on drawing
     them as SVG for the taskbar and the menus: it replaces a worse duplicate (`glyph()`) rather than
     adding one, and `scripts/mkicons.py` transcribes `icons.mjs`' own 48-unit coordinates.
     **The floor is derived and not chosen**: `ICON_ART_MIN` is 48 because `view.icon` is 16 in

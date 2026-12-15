@@ -27,8 +27,8 @@
 // one program the other's operand.
 //
 // A decode settles only in an AWAITED turn — not parked in a syscall, not spinning (constraint
-// 318, D42) — so `run` is async and `paint` never decodes. The type icon is real artwork: eleven
-// PNGs in the read-only base at `/usr/icons` (`std.ICON_ART`), drawn with `DL_BLIT` (D44,
+// 318, D42) — so `run` is async and `paint` never decodes. The type icon is real artwork: one
+// PNG per `ICON_ART` row in the read-only base at `/usr/icons`, drawn with `DL_BLIT` (D44,
 // constraint 326).
 //
 // The directory is POLLED because there is no watch syscall: one `lstat` per `POLL_MS`, and BOTH
@@ -2339,7 +2339,7 @@ export async function run(env) {
   /** How many `DOBJ_CAP` slots the artwork is holding. `fillThumbs`' eviction test subtracts this,
    *  so `THUMB_CAP` keeps its published meaning — "how many THUMBNAILS may be live" — and the
    *  thumbnails give way to the icons rather than the next Copy answering -EMFILE. The figure is
-   *  bounded by `ICON_ART`'s eleven rows and is four on a stock desktop. */
+   *  bounded by `ICON_ART`'s row count and is four on a stock desktop. */
   const artLive = () => [...iconArt.values()].filter((a) => a.fd > 0).length;
 
   /** Release one entry's object. `dropThumb`'s rule: idempotent, and a fallback holds no fd. */

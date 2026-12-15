@@ -43,6 +43,7 @@ REPO = pathlib.Path(__file__).resolve().parents[2]
 ENTRY = (REPO / "src" / "skel" / "Desktop" / "inspect.desktop").read_text()
 LABEL = next(l.split("=", 1)[1].strip() for l in ENTRY.splitlines() if l.startswith("Name="))
 EXEC = next(l.split("=", 1)[1].strip() for l in ENTRY.splitlines() if l.startswith("Exec="))
+ICON = next(l.split("=", 1)[1].strip() for l in ENTRY.splitlines() if l.startswith("Icon="))
 
 #: The tab labels, read out of the program so this file holds no second copy of them.
 PROGRAM = (REPO / "src" / "bin" / "inspect.mjs").read_text()
@@ -69,7 +70,7 @@ ICON_BOX = r"""((want) => {
 #: file in the repository, and a row wired to the wrong artwork makes them disagree.
 #:
 #: A colour and NOT a colour count, measured. The count was the first attempt and it cannot
-#: discriminate: `icon-name-unknown` reads 204 against 313, both of them decoded PNGs, because
+#: discriminate: the fallback read 204 colours against the artwork's 313, both decoded PNGs, because
 #: `iconForName` answering `null` falls back to `iconForPath`'s artwork and never to `glyph()`'s
 #: rectangles -- so the premise the count rested on, that a wrong name draws a rectangle, is false.
 #: The control refusing to move its clause is what said so.
@@ -91,23 +92,34 @@ DOMINANT = r"""((data) => {
 })"""
 
 CELL_ART = r"""(async (box, href) => {
-  const dom = """ + DOMINANT + r""";
+  const dom = DOMINANT_FN;
   const idx = globalThis.INDEX;
-  let cell = null;
-  for (const e of (idx && idx.host ? idx.host.frames.values() : [])) {
-    if (!e || !e.surface || !e.surface.el || e.surface.el.tagName !== 'CANVAS') continue;
-    const r = e.surface.el.getBoundingClientRect();
-    const x = box.x - r.left, y = box.y - r.top;
-    if (x < 0 || y < 0 || x + box.w > r.width + 1 || y + box.h > r.height + 1) continue;
-    const dpr = e.surface.el.width / r.width;
-    const g = e.surface.el.getContext('2d');
-    if (!g) return { error: 'no 2d context on the surface' };
-    cell = dom(g.getImageData(Math.round(x * dpr), Math.round(y * dpr),
-                              Math.max(1, Math.round(box.w * dpr)),
-                              Math.max(1, Math.round(box.h * dpr))).data);
-    break;
-  }
-  if (!cell) return { error: 'no surfaced window holds that rectangle' };
+  const shell = idx && idx.shell;
+  if (!shell || !shell.desktopEntry) return { error: 'no shell published' };
+  const entry = shell.desktopEntry();
+  if (!entry || !entry.surface) return { error: 'no surfaced desktop' };
+  const el = entry.surface.el;
+  const g = el.getContext ? el.getContext('2d') : null;
+  if (!g) return { error: 'the desktop canvas has no 2d context' };
+  const r = el.getBoundingClientRect();
+  /* Two ratios and NOT one, which is `bench/m26-desktop/probe.py`'s measured reason: a surface
+   * smaller than its client box is CSS-stretched to it on purpose, so `el.width / r.width` is not
+   * `el.height / r.height` and one of them applied to both axes reads the wrong rows. */
+  const sx = el.width / r.width, sy = el.height / r.height;
+  const x0 = Math.round((box.x - r.left) * sx), y0 = Math.round((box.y - r.top) * sy);
+  const w = Math.round(box.w * sx), h = Math.round(box.h * sy);
+  /* The picture's region and NOT the whole cell. The fractions and their derivation are
+   * `bench/m26-desktop/probe.py`'s `ICON_PIXELS`, which measured the correction: the cell includes
+   * the LABEL, whose glyphs are fully opaque and so enter this tally beside the artwork. The
+   * annulus is about 707 device px at dpr 2, so a long enough `Name=` can carry the cell's
+   * dominant colour and send this clause red over a correct desktop. `cellItem` puts the icon
+   * square at the TOP of the cell, centred, so the middle half by the top half is strictly inside
+   * it for any cell whose icon is at least half its height. */
+  const data = g.getImageData(x0 + Math.floor(w * 0.25), y0,
+                              Math.max(1, Math.floor(w * 0.5)),
+                              Math.max(1, Math.floor(h * 0.5))).data;
+  const cell = dom(data);
+  if (!cell) return { error: 'the icon region holds no opaque pixel' };
   let file = null;
   try {
     const bmp = await createImageBitmap(await (await fetch(href)).blob());
@@ -127,16 +139,19 @@ CELL_ART = r"""(async (box, href) => {
     delta: Math.max(d(cell.rgb, file.rgb, 16), d(cell.rgb, file.rgb, 8),
                     d(cell.rgb, file.rgb, 0)),
   };
-})"""
+})""".replace("DOMINANT_FN", DOMINANT)
 
-#: The artwork the launcher's `Icon=` names, as a path in THIS repository. `scripts/serve.py` roots
-#: at the repository, so the probe reads the same bytes `src/kernel/providerfs.mjs` mounts -- it is
-#: the DECODE and the ROUTE that differ between the two readings, not the file.
-ICON_HREF = "/src/icons/system-search.png"
+#: The artwork the launcher's `Icon=` names, as a path in THIS repository, DERIVED from the entry
+#: for `LABEL`'s reason -- a hand-written leaf here would send the clause red over a correctly
+#: rewired launcher and name the OS for it. `scripts/serve.py` roots at the repository, so the
+#: probe reads the same bytes `src/kernel/providerfs.mjs` mounts: it is the DECODE and the ROUTE
+#: that differ between the two readings, never the file. `--control icon-wrong-artwork` patches the
+#: SERVED entry and this reads the one on disk, which is what lets the two disagree.
+ICON_HREF = f"/src/icons/{ICON}.png"
 
 #: How far apart the two dominant colours may be, per channel. Not zero: the cell is a resample, so
 #: the dominant colour can land on a neighbouring quantisation step. MEASURED both ways by
-#: `icon-wrong-artwork`, which reads 89 against this run's 0.
+#: `icon-wrong-artwork`, which reads 103 against this run's 0.
 DOMINANT_DELTA_MAX = 8
 
 WINDOW_RUNS = r"""((title) => {
@@ -292,10 +307,6 @@ CONTROLS = {
                   "aDigitReachesTheViewAndNotTheStrip", "aPressOnTheTransportHitsIt",
                   "theTraceNamesAProcessWhereItChanges"},
     },
-    #: `bad-exec` moves the two newest clauses by taking the WINDOW away, so it says nothing about
-    #: whether either is coupled to its own subject -- a clause asserting a constant would move the
-    #: same way. These two are the couplings: each replaces ONE expression in the REAL
-    #: `src/bin/inspect.mjs` and must move ONE clause.
     #: The only control that reaches the ICON, and it stands for three defects with one picture: an
     #: `Icon=` name no id claims, a `providerfs` mount row that was never added, and a PNG that was
     #: never generated all end with the row drawing some OTHER artwork. The name is the one of the
@@ -308,6 +319,10 @@ CONTROLS = {
                   b"Icon=no-such-icon-name\nExec=inspect\n"),
         "moves": {"andTheIconDrawnIsTheArtworkItsEntryNames"},
     },
+    #: `bad-exec` moves the two newest clauses by taking the WINDOW away, so it says nothing about
+    #: whether either is coupled to its own subject -- a clause asserting a constant would move the
+    #: same way. These two are the couplings: each replaces ONE expression in the REAL
+    #: `src/bin/inspect.mjs` and must move ONE clause.
     "strip-label-nudge": {
         "why": "the tab label's y is measured up from the strip's bottom edge, as it shipped",
         "replace": ("/src/bin/inspect.mjs",
