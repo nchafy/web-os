@@ -31,6 +31,9 @@ OPTIONS
   -s STRIPS    how many strips one frame is split into, 4 by default
   -c MS        how long the process may live, 300000 by default
   -n FRAMES    stop after this many frames; absent means run to the ceiling
+  -k SKILL     0 to 4, Hurt Me Plenty by default, as the menu is
+  -M SENS      mouse sensitivity; see MOUSE above for why its default is not
+               Doom's own 5
 
 It takes no operands. A map name that is not in the WAD is refused by name,
 as is a WAD whose header is not one.
@@ -88,6 +91,32 @@ What the mouse does not reproduce is the desk. The real driver read a relative
 motion from the mouse itself and never ran out of room; a pointer event here
 is absolute within the window, so a long turn reaches the frame's edge and
 stops. Closing that needs a pointer lock, which no syscall offers.
+
+The turn rate is Doom's formula over a converted unit, and the conversion is
+why `-M`'s default is not 5. `G_BuildTiccmd` reads `mouse_x` in MICKEYS, which
+a DOS driver reported at 200 to the inch; a pointer event carries CSS pixels,
+96 to the inch. Taking the formula's input to be a pixel gave 0.044 degrees
+of turn per pixel -- a quarter turn costing two thousand pixels of travel.
+What the conversion does not recover is the mouse: a 1993 ball mouse counted
+a few hundred to the inch and a modern one counts thousands, and no API says
+which. So the default is chosen against a reference this port can state -- a
+quarter turn costs about the width of the view -- and it is this port's figure
+rather than the original's.
+
+SKILL
+
+`-k` is the skill, and it decides which monsters the map places at all, not
+how hard they hit. Each thing carries flags for the skills it appears on, and
+`P_SpawnMapThing` skips the ones that do not apply along with every thing
+marked multiplayer-only. Both filters were missing, so every monster a map
+defined spawned at once: on E1M1 that is 53 against the 29 Hurt Me Plenty
+places, with 7 of them appearing on no skill at all.
+
+  0  I'm Too Young To Die    fewest monsters, and the player takes half damage
+  1  Hey, Not Too Rough      the same monster set as 0
+  2  Hurt Me Plenty          the default, as the menu's is
+  3  Ultra-Violence          every monster bar the multiplayer-only ones
+  4  Nightmare               the same set as 3; the respawning is not built
 
 A finger is not a mouse here, and that is deliberate. The shell suppresses
 buffered pointer motion while a touch gesture is a scroll, because a finger

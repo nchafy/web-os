@@ -2091,8 +2091,9 @@ export function nextHighestFloor(level, secLines, secIndex) {
  */
 
 /** The world's mutable half: what a level is DOING, kept beside the level and never inside it. */
-export function makeWorld(level) {
+export function makeWorld(level, skill = SKILL_DEFAULT) {
   return {
+    skill,
     level,
     secLines: sectorLines(level),
     thinkers: [],
@@ -2106,7 +2107,7 @@ export function makeWorld(level) {
     log: [],
     /* The level's monsters, spawned once. `spawnMobjs` hangs each mobj off its own thing, so this
      * is a walk order and not a second identity -- the renderer still reads `level.things`. */
-    mobjs: spawnMobjs(level),
+    mobjs: spawnMobjs(level, skill),
     /* `P_Random`'s index. Per world rather than per module: `bench/m37-doom/` renders several
      * levels in one process and a shared sequence would make each depend on the last. */
     rnd: makeRandom(),
@@ -2616,12 +2617,56 @@ export function phaseRun(info, phase) {
  * already, so giving a thing a `mo` keeps one identity for one monster instead of two that must be
  * kept in step.
  */
-export function spawnMobjs(level) {
+/**
+ * `P_SpawnMapThing`'s own filters, which this had NONE of.
+ *
+ * A thing carries flags saying which skills it appears on and whether it is multiplayer-only, and
+ * the engine skips the ones that do not apply:
+ *
+ *     if (!netgame && (mthing->options & 16)) return;      // MTF_MULTIPLAYER
+ *     if (gameskill == sk_baby) bit = 1;
+ *     else if (gameskill == sk_nightmare) bit = 4;
+ *     else bit = 1 << (gameskill - 1);
+ *     if (!(mthing->options & bit)) return;
+ *
+ * Ignoring both spawned EVERY monster the map defines at once -- the easy set, the normal set, the
+ * hard set and the deathmatch-only set together, which is strictly more than any difficulty has.
+ * A reader asked whether Doom is really this hard. It is not; this was.
+ *
+ * `sk_medium` is Hurt Me Plenty, which is the menu's default and therefore this port's.
+ */
+export const MTF_EASY = 1;
+export const MTF_NORMAL = 2;
+export const MTF_HARD = 4;
+export const MTF_AMBUSH = 8;
+export const MTF_MULTIPLAYER = 16;
+
+export const SKILL = Object.freeze({
+  BABY: 0, EASY: 1, MEDIUM: 2, HARD: 3, NIGHTMARE: 4,
+});
+export const SKILL_DEFAULT = SKILL.MEDIUM;
+
+/** Which flag bit a skill looks for. `sk_baby` and `sk_nightmare` borrow the easy and hard sets. */
+export function skillBit(skill) {
+  if (skill <= SKILL.BABY) return MTF_EASY;
+  if (skill >= SKILL.NIGHTMARE) return MTF_HARD;
+  return 1 << (skill - 1);
+}
+
+/** Does this thing appear, at this skill, in a single-player game? */
+export function thingAppears(th, skill) {
+  const options = th.flags | 0;
+  if (options & MTF_MULTIPLAYER) return false;
+  return (options & skillBit(skill)) !== 0;
+}
+
+export function spawnMobjs(level, skill = SKILL_DEFAULT) {
   const out = [];
   for (let i = 0; i < level.things.length; i += 1) {
     const th = level.things[i];
     const info = MONSTERS[th.type];
     if (!info) continue;
+    if (!thingAppears(th, skill)) continue;
     const sprite = THING_SPRITES[th.type];
     const sec = sectorAt(level, th.x, th.y);
     const mo = {
@@ -3014,6 +3059,10 @@ export function doAction(world, mo, action) {
  */
 export function damagePlayer(world, player, damage) {
   let took = damage | 0;
+  /* `P_DamageMobj`: on `sk_baby` the player takes half. One of two things that skill changes
+   * besides which monsters appear -- the other is double ammo from a pickup, which
+   * `P_GiveAmmo` does and `collect` does not yet. */
+  if (world && world.skill === SKILL.BABY) took = Math.floor(took / 2);
   if (took <= 0) return { took: 0, saved: 0, dead: false };
   let saved = 0;
   if (player.armor > 0 && player.armorClass > 0) {
@@ -4193,10 +4242,52 @@ export function moveWithMomentum(world, player) {
  * Vertical motion goes into `forwardmove` in the keyboard's own units, which is why mouse-forward
  * and key-forward move the player at one rate rather than at two somebody picked.
  */
-export const MOUSE_SENSITIVITY = 5;
+/**
+ * Doom's `mouse_x` is in MICKEYS and a pointer event is in CSS pixels, and transcribing the
+ * formula without converting is a units error -- the one this repository already has a rule about.
+ *
+ * `G_BuildTiccmd` is right and was transcribed right: `cmd->angleturn -= mousex * 8` with
+ * `mousex = mouse_x * (mouseSensitivity + 5) / 10`, and an `angleturn` unit is `2*PI / 65536`
+ * radians. At the default sensitivity that is 0.044 degrees per input unit -- and a reader
+ * reported the mouse as barely turning, because the input unit was taken to be a CSS pixel.
+ *
+ * It is not. A DOS mouse driver reports relative motion in mickeys, and the Microsoft standard is
+ * 200 mickeys to the inch; a CSS pixel is 1/96 inch by definition. So one pixel of pointer travel
+ * is `200/96` mickeys, and that factor is a derivation from two citable figures rather than a
+ * feel adjustment.
+ *
+ * What the conversion does NOT recover is the mouse itself. A 1993 ball mouse reported a few
+ * hundred counts to the inch and a modern optical one reports thousands, and no web API publishes
+ * which. So the sensitivity is a FLAG, as it is in Doom, and its default here is this port's
+ * rather than the original's -- chosen against a reference it can state: a 90-degree turn costs
+ * about the width of the view the player is looking at.
+ */
+export const MICKEYS_PER_INCH = 200;
+export const CSS_PX_PER_INCH = 96;
+export const MICKEYS_PER_PX = MICKEYS_PER_INCH / CSS_PX_PER_INCH;
 export const MOUSE_ANGLE_UNITS = 8;
-export const MOUSE_TURN_PER_PX =
-  ((MOUSE_ANGLE_UNITS * (MOUSE_SENSITIVITY + 5)) / 10) * (2 * Math.PI) / FIXED_ONE;
+
+/** Doom's own default is 5; this is the figure that makes a quarter turn cost `W` pixels of
+ *  travel, stated as a choice. `-M` overrides it. */
+export const MOUSE_SENSITIVITY_DOOM = 5;
+export const MOUSE_SENSITIVITY_DEFAULT = Math.round(
+  ((Math.PI / 2) / W) * FIXED_ONE / (MOUSE_ANGLE_UNITS * MICKEYS_PER_PX * 2 * Math.PI) * 10 - 5);
+
+/** Radians per CSS pixel of pointer travel, at a given sensitivity. */
+export function mouseTurnPerPx(sens = MOUSE_SENSITIVITY_DEFAULT) {
+  return ((MOUSE_ANGLE_UNITS * (sens + 5)) / 10) * MICKEYS_PER_PX * (2 * Math.PI) / FIXED_ONE;
+}
+
+export let MOUSE_TURN_PER_PX = mouseTurnPerPx();
+
+/** `-M SENS` sets it, once, at startup. A live setter rather than a constant because the figure is
+ *  the reader's and not the engine's -- and `pointerIntent` must read ONE value, not a parameter
+ *  every caller has to thread. */
+export function setMouseSensitivity(sens) {
+  MOUSE_TURN_PER_PX = mouseTurnPerPx(sens);
+  return MOUSE_TURN_PER_PX;
+}
+
 export const MOUSE_MOVE_PER_PX = THRUST_FIXED / FIXED_ONE;
 
 /** The delta between two pointer samples as a Doom intent, or null before there is a previous. */
@@ -4342,7 +4433,7 @@ const round = (x, p) => Math.round(x * 10 ** p) / 10 ** p;
 
 export async function run(env) {
   const std = env.std;
-  const got = std.getopt((env.argv || []).slice(1), "w:m:f:s:c:n:");
+  const got = std.getopt((env.argv || []).slice(1), "w:m:f:s:c:n:k:M:");
   if (got.bad) return { exit: std.complain(env, NAME, got.bad, got.why, std.EXIT_USAGE) };
   if (got.operands.length) {
     return {
@@ -4364,6 +4455,18 @@ export async function run(env) {
                                 `wants a positive divisor of ${H}`, std.EXIT_USAGE) };
   }
   const ceiling = got.flags.c === undefined ? CEILING_MS : std.wholeNumber(got.flags.c);
+  /* `-k` is the skill, 0 to 4, defaulting to Hurt Me Plenty as the menu does. It decides which
+   * monsters the map places at all (`P_SpawnMapThing`), which is why E1M1 goes from 29 things at
+   * the default to 46 at Ultra-Violence. */
+  const skill = got.flags.k === undefined
+    ? SKILL_DEFAULT
+    : Math.max(0, Math.min(SKILL.NIGHTMARE, std.wholeNumber(got.flags.k)));
+  /* `-M` is the mouse sensitivity, as Doom's own config has. The default is this port's and not
+   * the original's: a pointer event is in CSS pixels where `mouse_x` was in mickeys, and the
+   * remaining gap is the mouse's own counts per inch, which no API publishes. */
+  const mouseSens = got.flags.M === undefined
+    ? MOUSE_SENSITIVITY_DEFAULT : std.wholeNumber(got.flags.M);
+  setMouseSensitivity(mouseSens);
   if (ceiling === null || ceiling <= 0) {
     return { exit: std.complain(env, NAME, `-c ${got.flags.c}`, "wants a positive number of ms",
                                 std.EXIT_USAGE) };
@@ -4375,6 +4478,7 @@ export async function run(env) {
 
   const account = {
     program: NAME, wad: wadPath, map: mapName, strips, interval, ceilingMs: ceiling,
+    skill, mouseSens,
     bytes: 0, lumps: 0, lines: 0, sectors: 0, things: 0, subsectors: 0, nodes: 0,
     frames: 0, ms: 0, fps: 0, meanMs: 0, p95Ms: 0, maxMs: 0,
     renderMs: 0, callMs: 0, sleepMs: 0, lateFrames: 0,
@@ -4425,7 +4529,7 @@ export async function run(env) {
     account.lumps = wad.count;
     level = readLevel(wad, mapName);
     r = makeRenderer(wad, level);
-    world = makeWorld(level);
+    world = makeWorld(level, skill);
     player = spawnPlayer(level);
     /* The monsters read the player through the world. Attached rather than an argument to
      * `makeWorld`, because the world is built before the player is spawned and a world with a

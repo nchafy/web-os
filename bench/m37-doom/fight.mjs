@@ -70,6 +70,37 @@ function readingsOf(mod) {
     return null;
   };
 
+  /* ---- how many monsters a skill places ------------------------------------------------------
+   *
+   * `P_SpawnMapThing` skips a thing whose skill bit is clear and any thing that is multiplayer
+   * only, and this had NEITHER filter -- so every monster the map defines spawned at once: the
+   * easy set, the normal set and the hard set together, which is more than any difficulty has. A
+   * reader asked whether Doom is really this hard. Measured on E1M1: 53 spawned where Hurt Me
+   * Plenty places 29, and 7 of the 53 appear on no skill at all.
+   *
+   * The clause is a MONOTONIC ordering rather than three magic numbers, because the counts are the
+   * map's and a different WAD has different ones -- what must hold is that a harder skill never
+   * places fewer monsters, and that the default is neither the easiest nor the hardest.
+   */
+  {
+    const lvl2 = mod.readLevel(wad, "E1M1");
+    const perSkill = [mod.SKILL.BABY, mod.SKILL.EASY, mod.SKILL.MEDIUM, mod.SKILL.HARD,
+      mod.SKILL.NIGHTMARE].map((s) => mod.spawnMobjs(lvl2, s).length);
+    out.perSkill = perSkill.join(",");
+    out.skillRises = perSkill.every((n, i) => i === 0 || n >= perSkill[i - 1]) ? 1 : 0;
+    out.defaultIsMiddling =
+      perSkill[mod.SKILL_DEFAULT] > perSkill[0] && perSkill[mod.SKILL_DEFAULT] < perSkill[4]
+        ? 1 : 0;
+    // ...and every spawned thing passes the filter the engine would have applied.
+    const spawned = mod.spawnMobjs(lvl2, mod.SKILL_DEFAULT);
+    out.allSpawnedAppear = spawned.every(
+      (mo) => mod.thingAppears(lvl2.things[mo.index], mod.SKILL_DEFAULT)) ? 1 : 0;
+    // A multiplayer-only thing is never placed, whatever the skill.
+    const mpThings = lvl2.things.filter((th) => (th.flags & mod.MTF_MULTIPLAYER) !== 0);
+    out.mpThingsInMap = mpThings.length;
+    out.mpNeverAppears = mpThings.every((th) => !mod.thingAppears(th, mod.SKILL.HARD)) ? 1 : 0;
+  }
+
   /* ---- the state machine runs ---------------------------------------------------------------- */
   {
     const { w } = fresh();
@@ -265,6 +296,13 @@ const BASE = readingsOf(mainMod);
 /* ---- clauses ------------------------------------------------------------------------------- */
 
 ok("the level's monsters become mobjs", BASE.mobjsSpawned > 0, { spawned: BASE.mobjsSpawned });
+ok("a harder skill never places fewer monsters, and the default is in between",
+  BASE.skillRises === 1 && BASE.defaultIsMiddling === 1,
+  { perSkill: BASE.perSkill });
+ok("and every monster placed is one the engine's own filter admits",
+  BASE.allSpawnedAppear === 1 && BASE.mpNeverAppears === 1,
+  { admitted: BASE.allSpawnedAppear, multiplayerThings: BASE.mpThingsInMap,
+    mpRefused: BASE.mpNeverAppears });
 ok("a standing monster cycles its frames", BASE.standingFrameMoved === 1,
   { moved: BASE.standingFrameMoved, types: BASE.cyclingTypes });
 ok("and a death run ends on its last frame and stays there",
@@ -329,6 +367,22 @@ ok("a dead player cannot shoot or walk, and the view drops",
 /* ---- the breaks ----------------------------------------------------------------------------- */
 
 const BREAKS = {
+  "spawn-every-thing": {
+    why: "the skill and multiplayer filters are dropped, which is the tree as it shipped: every "
+      + "monster the map defines spawns at once. A reader asked whether Doom is really this hard "
+      + "-- 53 on E1M1 against the 29 Hurt Me Plenty places. Nothing throws and the level looks "
+      + "populated, which is why only a count against the engine's own filter can see it.",
+    find: "    if (!thingAppears(th, skill)) continue;",
+    with: "    if (false) continue;",
+    /* `skillRises` HOLDS, and that is the informative half: with the filter gone every skill
+     * places 53, and all-equal is still non-decreasing. A monotonic ordering cannot see a world
+     * where the ordering is flat -- `defaultIsMiddling` is the clause that can, because a default
+     * strictly between the extremes is exactly what a flat table does not have. */
+    mustMove: ["perSkill", "defaultIsMiddling", "allSpawnedAppear", "mobjsSpawned",
+      "cyclingTypes"],
+    mustHold: ["skillRises", "mpThingsInMap", "mpNeverAppears", "green",
+      "corpseStoppedBlocking"],
+  },
   "no-sight-check": {
     why: "a monster's 180-degree field is dropped, so it wakes to a player standing behind it. In "
       + "an open room this plays identically -- the player is usually in front -- and it is only "

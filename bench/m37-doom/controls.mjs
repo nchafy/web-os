@@ -34,6 +34,9 @@ const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..",
 const WAD = path.join(REPO, "src", "share", "freedoom", "freedoom1.wad");
 const SRC = path.join(REPO, "src", "bin", "doom.mjs");
 
+/** The view's own width, which the sensitivity default is stated against. */
+const W_VIEW = 320;
+
 const results = [];
 const ok = (name, cond, detail) => {
   results.push({ name, ok: Boolean(cond), detail });
@@ -301,6 +304,19 @@ function readingsOf(mod) {
     out.strafeButtonTurn = strafed.turn;
     out.strafeButtonSide = strafed.side !== 0 ? 1 : 0;
 
+    /* The turn rate, which was transcribed in the wrong unit. `G_BuildTiccmd` is right and was
+     * copied right; its input is a MICKEY and a pointer event carries a CSS pixel, so the figure
+     * came out at 0.044 degrees a pixel and a reader reported the mouse as barely turning. The
+     * conversion is two citable numbers -- 200 mickeys an inch, 96 CSS pixels an inch -- and the
+     * clause asserts the ratio between the two readings rather than either figure, since the
+     * sensitivity is a flag and the default is this port's. */
+    out.mickeysPerPx = Math.round(mod.MICKEYS_PER_PX * 1000) / 1000;
+    out.doomSensDegPerPx = Math.round((mod.mouseTurnPerPx(5) * 180 / Math.PI) * 10000) / 10000;
+    const quarter = (Math.PI / 2) / mod.MOUSE_TURN_PER_PX;
+    out.pxForAQuarterTurn = Math.round(quarter);
+    // A higher sensitivity turns further for the same travel, monotonically.
+    out.sensRises = mod.mouseTurnPerPx(10) > mod.mouseTurnPerPx(5) ? 1 : 0;
+
     // The left button is `mouseb_fire`.
     out.leftButtonFires = mod.pointerIntent(base, ptrEv(160, 100, 1)).fire ? 1 : 0;
   }
@@ -522,6 +538,12 @@ ok("the right button strafes instead of turning",
   { strafe: BASE.strafeButtonSaysStrafe, turn: BASE.strafeButtonTurn,
     side: BASE.strafeButtonSide });
 ok("and the left button fires", BASE.leftButtonFires === 1, { fire: BASE.leftButtonFires });
+ok("a pixel of travel is converted to mickeys before Doom's formula sees it",
+  BASE.mickeysPerPx === 2.083, { mickeysPerPx: BASE.mickeysPerPx });
+ok("and a quarter turn costs about the width of the view it turns",
+  BASE.pxForAQuarterTurn > W_VIEW * 0.75 && BASE.pxForAQuarterTurn < W_VIEW * 1.25,
+  { px: BASE.pxForAQuarterTurn, view: W_VIEW, atDoomsOwnSensitivity: BASE.doomSensDegPerPx });
+ok("and a higher sensitivity turns further", BASE.sensRises === 1, { rises: BASE.sensRises });
 ok("a leave is an event a sampler must not read as a position", BASE.leaveWouldTurn === 1,
   { wouldTurn: BASE.leaveWouldTurn });
 ok("a motion of nothing turns nothing", BASE.idleMotionTurns === 0,
