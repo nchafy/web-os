@@ -170,6 +170,70 @@ function readingsOf(mod) {
     out.doorSectorStandableShut = shut && shut.ceilZ - shut.floorZ >= 56 ? 1 : 0;
     out.doorSectorStandableOpen = open2 && open2.ceilZ - open2.floorZ >= 56 ? 1 : 0;
   }
+  /**
+   * ...and the door must open when a PLAYER presses Use, which is a different question from whether
+   * the line fires. Every clause above reaches `fireLine` directly, so the trace that finds the
+   * line was unmeasured for the whole milestone -- and it was wrong (399).
+   *
+   * `PTR_UseTraverse` walks the lines a ray crosses in order and a line with no special does NOT
+   * end the walk: it asks `P_LineOpening`, stops only when the gap is shut, and otherwise carries
+   * on to the line behind. Taking the nearest line alone looks right in a fixture that stands
+   * square in front of a door with nothing between, and fails in a map, because a player at a door
+   * is usually also facing the step it sits on.
+   *
+   * The reading is **doors a player opens**, not lines that fire, and `tracedPastAnOpenLine` is
+   * what makes it a reading of the TRAVERSE rather than of the map: without it the clause holds in
+   * a world where every door happens to be the nearest line.
+   */
+  {
+    /* Its OWN level, and that is not tidiness. A level is mutable data shared by every block in
+     * this function, and the block above leaves a door standing open: over the shared copy this
+     * clause read 18 of 20, two of them already open before it pressed anything. */
+    const lvl2 = mod.readLevel(wad, "E1M1");
+    const w = mod.makeWorld(lvl2);
+    const probe = { radius: 16, height: 56, monster: false };
+    let opened = 0, tried = 0, traced = 0;
+    for (let li = 0; li < lvl2.lines.length; li += 1) {
+      const L = lvl2.lines[li];
+      if (L.special !== 1 || L.left < 0) continue;
+      const mx = (lvl2.vertX[L.v1] + lvl2.vertX[L.v2]) / 2;
+      const my = (lvl2.vertY[L.v1] + lvl2.vertY[L.v2]) / 2;
+      // A standable spot to press from, found by asking rather than assumed. Both sides, since a
+      // door's front side is the map's choice and not the player's.
+      const nx = -(lvl2.vertY[L.v2] - lvl2.vertY[L.v1]);
+      const ny = lvl2.vertX[L.v2] - lvl2.vertX[L.v1];
+      const nl = Math.hypot(nx, ny) || 1;
+      let from = null;
+      for (const sign of [1, -1]) {
+        for (const away of [24, 40, 56]) {
+          const x = mx + (nx / nl) * away * sign, y = my + (ny / nl) * away * sign;
+          const pos = mod.checkPosition(lvl, probe, x, y);
+          if (!pos || pos.blockedBy >= 0) continue;
+          if (pos.ceilZ - pos.floorZ < 56) continue;
+          from = { x, y, sector: pos.sector, z: pos.floorZ };
+          break;
+        }
+        if (from) break;
+      }
+      if (!from) continue;
+      tried += 1;
+      const actor = { ...probe, x: from.x, y: from.y, z: from.z, floorZ: from.z,
+        sector: from.sector, angle: Math.atan2(my - from.y, mx - from.x), keys: {} };
+      const sideSec = lvl2.sides[L.left].sector;
+      const before = lvl2.sectors[sideSec].ceil;
+      const r = mod.useLines(w, actor);
+      for (let i = 0; i < 90; i += 1) mod.runTic(w);
+      if (lvl2.sectors[sideSec].ceil !== before) opened += 1;
+      if (r.fired && r.passed > 0) traced += 1;
+      lvl2.sectors[sideSec].ceil = before;
+      w.thinkers.length = 0;
+      w.active.clear();
+    }
+    out.doorsPressed = tried;
+    out.doorsOpenedByUse = opened;
+    out.tracedPastAnOpenLine = traced;
+  }
+
   return out;
 }
 
@@ -205,7 +269,27 @@ ok("a shut door is a sector no player can stand in, and opening it makes one the
 
 /* ---- the controls ---------------------------------------------------------------------------- */
 
+ok("a player pressing Use opens a door, and not merely a line that fires when fired",
+  BASE.doorsPressed >= 10 && BASE.doorsOpenedByUse === BASE.doorsPressed,
+  { pressed: BASE.doorsPressed, opened: BASE.doorsOpenedByUse });
+ok("...and the use trace reaches past a line with no special but an opening",
+  BASE.tracedPastAnOpenLine >= 1,
+  { doorsFoundBehindAnotherLine: BASE.tracedPastAnOpenLine });
+
 const BREAKS = {
+  "use-stops-at-the-first-line": {
+    why: "`useLines` as it shipped: the nearest crossed line, and nothing behind it. A line with "
+      + "no special ends the press instead of being traced past, so a door a player is standing "
+      + "at does not open whenever anything two-sided sits in front of it -- the step it rests on, "
+      + "or the edge of its alcove. It takes 5 of E1M1's 20 manual doors, and a reader meets that "
+      + "as a map with nowhere left to go (399). Every other clause in this file reaches "
+      + "`fireLine` directly, so all 8 of them held over it.",
+    find: "      passed += 1;\n      continue;",
+    with: '      return { fired: false, why: "no-special", line: li, distance: t * USE_RANGE };',
+    mustMove: ["doorsOpenedByUse", "tracedPastAnOpenLine"],
+    mustHold: ["doorsPressed", "doorFired", "doorTarget", "doorOpenTics", "doorShutAgain",
+      "liftReturned", "onceSecond", "lockedRefused", "doorSectorStandableOpen"],
+  },
   "tag-is-self": {
     why: "a `self` target resolved by tag, so the door across the map opens and this one does not",
     find: "  if (row.target === \"self\") {",

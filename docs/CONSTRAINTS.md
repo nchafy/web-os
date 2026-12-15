@@ -5023,3 +5023,61 @@ and
     at skill 3 and counted 21 hearers without sight; the rig builds at `SKILL_DEFAULT` and counts
     6. Both are correct readings of different monster sets, so the clause is written against the
     rig's own figure with the other recorded beside it.
+
+398. **A monster was drawn at its SPAWN point for the whole of M37, animating and turning, while
+    the mobj that could see and shoot the player walked away from it — and 140 clauses held over
+    it.** `placeThings` bins THING objects, whose `x`/`y` are the map entry's and never change.
+    `addSprites` read the position from the thing and the frame and the facing from `th.mo`, so a
+    monster that moved kept a fully animated copy of itself standing where the level put it. The
+    live mobj was drawn nowhere at all.
+    **Three reader reports are this one line.** An enemy standing idle is the pinned sprite. One
+    that cannot be killed is the same sprite, since a shot tests the live position the sprite is
+    not at. And being attacked by an enemy nowhere on screen is the mobj, which was never drawn.
+    Each was investigated as a separate defect first — the sight test, the REJECT table and the
+    fire rate were all measured and two of them corrected — and none of that was the cause.
+    **Measured on E1M1**, 400 tics after one gunshot: of 29 monsters, 2 had moved more than 48
+    units, by 211 and 317. For one of them, 647 pixels of a frame depend on the live mobj list, and
+    the thing's own copy contributed 2 sprites to a frame rendered with that list withheld.
+    **A sprite COUNT cannot find this.** The sprite was always in the vissprite list, at the wrong
+    coordinates, so a clause counting what a frame draws holds in both worlds. What separates them
+    is a frame drawn with the live mobj list WITHHELD, where a monster must contribute nothing: the
+    mobj is the only record of where a monster is. `--control sprite-at-spawn` in
+    `bench/m37-doom/fight.mjs` is the shipped renderer, and it moves that reading 0 to 2.
+    **Withdrawing one thing to price it is the wrong instrument, measured.** The first form of the
+    clause removed the picked monster's thing from its bin and compared pixels. The bin holds three
+    things of that type and under the broken renderer they draw over each other at the spawn, so
+    the removal moved the vissprite count 27 to 26 and changed exactly 0 pixels — a clean reading
+    over the defect it was written for, which is the fourth species of inert lever in `CLAUDE.md`
+    §Verification arriving by a fifth route. The count over every thing that has a mobj has no such
+    hiding place.
+    A second fixture error on the way: the viewpoint was chosen by standability alone and landed
+    behind a wall, which reads as "the monster is not drawn" and is the fixture's fault, not the
+    renderer's. `standOff` asks `sightBetween` for that reason.
+
+399. **Use found only the NEAREST line, so five of E1M1's twenty doors could not be opened and a
+    reader ran out of map.** `PTR_UseTraverse` is run against each line a ray crosses, in order of
+    distance, and a line with no special does NOT end the search: it asks `P_LineOpening`, stops
+    with `sfx_noway` only when the gap is shut — "can't use through a wall" — and otherwise returns
+    true, carrying the trace to the line behind it. A special line fires and the traverse returns
+    false, which is where one-special-per-press comes from.
+    This port took the nearest crossed line and fired or refused it. That is right whenever a door
+    is the first thing in front of the player and wrong whenever anything two-sided is nearer — the
+    step the door rests on, the edge of its alcove — which in a real map is most of them.
+    **Measured** by pressing Use at a standable spot in front of all 20 of E1M1's manual doors:
+    20 open with the traverse, 15 without, and 5 of the 20 are reached only by passing a non-special
+    line first. `--control use-stops-at-the-first-line` in `bench/m37-doom/specials.mjs` is that
+    world.
+    **All eight of that file's existing clauses held over it, because every one of them called
+    `fireLine` directly.** A door that opens when the engine is told which line to open is a
+    different claim from a door that opens when a player presses a key at it, and only the second
+    is what a reader does. The clause is `doorsOpenedByUse`, and `tracedPastAnOpenLine` is beside it
+    so that the pair reads the TRAVERSE: without the second, the clause still holds in a world where
+    every door happens to be the nearest line.
+    **The new clause reads its own level, measured.** A level is mutable data shared by every block
+    in `readingsOf`, and the block before it leaves a door standing open; over the shared copy the
+    clause read 18 of 20, the two shortfalls being doors another clause had already opened.
+    A reachability flood was tried first as the instrument and is not one. It answers in sectors,
+    and a door's own line has its MIDPOINT inside the shut door sector, which is never standable —
+    so asking `sectorAt` at a line's midpoint reports every door on the map as unreachable, which
+    is an artefact of the question. `docs/designs/REVIEW-FINDINGS.md`' standing point about proxies
+    applies: count what a player does, not where a grid says they are.

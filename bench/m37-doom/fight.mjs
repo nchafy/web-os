@@ -269,6 +269,115 @@ function readingsOf(mod) {
     }
   }
 
+  /* ---- a monster is drawn where it IS ---------------------------------------------------------
+   *
+   * The defect this is about shipped for the whole of M37 and none of the other clauses here saw
+   * it (398). `placeThings` bins THING objects, whose `x`/`y` are the map entry's and never change,
+   * and `addSprites` drew from them -- while reading the frame and the facing from the live mobj.
+   * So a monster that walked was drawn ANIMATING AND TURNING at its spawn point for the rest of the
+   * level, while the mobj chased and shot from wherever it had reached.
+   *
+   * Every symptom a reader reported is that one line: an enemy standing idle; one that cannot be
+   * killed, since a shot tests the live position the sprite is not at; and being attacked by an
+   * enemy nowhere on screen, since the attacker is drawn somewhere else entirely.
+   *
+   * **The reading is pixels and not a sprite count.** The sprite was always in the vissprite list,
+   * at the wrong coordinates, so every clause counting sprites in a frame holds in both worlds.
+   * What separates them is which INPUT the drawn pixels depend on, so each reading is a difference
+   * between two renders of ONE viewpoint with one input withheld. A render compared against itself
+   * answers 0 in every world, which is the shape of a lever that cannot move.
+   */
+  {
+    const ctx = fresh();
+    ctx.p.health = 10000;
+    const rr = mod.makeRenderer(wad, ctx.lvl);
+
+    // Wake the map, then let it walk.
+    mod.noiseAlert(ctx.w, ctx.p, ctx.p);
+    const placed = ctx.w.mobjs.map((m) => ({ m, x: m.x, y: m.y }));
+    for (let tic = 0; tic < 400; tic += 1) mod.runTic(ctx.w);
+    const movers = placed.filter(({ m, x, y }) => Math.hypot(m.x - x, m.y - y) > 48);
+    out.monstersThatWalked = movers.length;
+    const pick = movers[0] || null;
+    out.walkedFromSpawn = pick
+      ? Math.round(Math.hypot(pick.m.x - pick.x, pick.m.y - pick.y)) : 0;
+
+    const frameAt = (atX, atY, faceX, faceY, withMobjs) => {
+      const pos = mod.checkPosition(ctx.lvl, ctx.p, atX, atY);
+      if (!pos || pos.blockedBy >= 0) return null;
+      mod.renderFrame(rr, {
+        x: atX, y: atY, z: pos.floorZ + 41, angle: Math.atan2(faceY - atY, faceX - atX),
+        sector: pos.sector, player: ctx.p, missiles: [], mobjs: withMobjs ? ctx.w.mobjs : [],
+      });
+      return Uint8Array.from(rr.frame);
+    };
+    const differing = (a, b) => {
+      if (!a || !b) return -1;
+      let n = 0;
+      for (let i = 0; i < a.length; i += 1) if (a[i] !== b[i]) n += 1;
+      return n;
+    };
+    /* A spot to look at a point FROM: standable, and with a clear line to it. The sight test is
+     * not decoration -- the first draft took the first standable spot and got one with a wall
+     * across it, which reads as "the monster is not drawn" and is the fixture's fault. */
+    const standOff = (cx, cy) => {
+      for (const away of [96, 160, 220]) {
+        for (let k = 0; k < 8; k += 1) {
+          const dir = (k * Math.PI) / 4;
+          const x = cx + Math.cos(dir) * away, y = cy + Math.sin(dir) * away;
+          const pos = mod.checkPosition(ctx.lvl, ctx.p, x, y);
+          if (!pos || pos.blockedBy >= 0) continue;
+          if (!mod.sightBetween(ctx.lvl, x, y, cx, cy)) continue;
+          return { x, y };
+        }
+      }
+      return null;
+    };
+
+    if (pick) {
+      const mo = pick.m;
+      const near = standOff(mo.x, mo.y);
+      out.livePixels = !near ? -1
+        : differing(frameAt(near.x, near.y, mo.x, mo.y, true),
+          frameAt(near.x, near.y, mo.x, mo.y, false));
+
+      /* ...and with the live list withheld, a monster must contribute NOTHING to the frame: the
+       * mobj is the only record of where a monster is, so a sprite drawn without it came from the
+       * thing's own copy.
+       *
+       * **Withdrawing ONE thing is the wrong instrument and the reason is measured.** The picked
+       * monster's bin holds three things of its type, and under the broken renderer they draw over
+       * each other at the spawn: removing one moved the vissprite count 27 to 26 and changed
+       * exactly 0 pixels, so a per-thing pixel reading reported a clean frame over the defect it
+       * was written for. The count over ALL of them has no such hiding place. */
+      const withMobj = ctx.lvl.things.filter((e) => e.mo);
+      const bins = [...rr.thingsBySector.values()];
+      const back = standOff(pick.x, pick.y);
+      let withThings = -1, withoutThings = -1;
+      if (back) {
+        frameAt(back.x, back.y, pick.x, pick.y, false);
+        withThings = rr.vissprites.length;
+        const removed = [];
+        for (const bin of bins) {
+          for (let i = bin.length - 1; i >= 0; i -= 1) {
+            if (!withMobj.includes(bin[i])) continue;
+            removed.push({ bin, at: i, th: bin[i] });
+            bin.splice(i, 1);
+          }
+        }
+        frameAt(back.x, back.y, pick.x, pick.y, false);
+        withoutThings = rr.vissprites.length;
+        for (let k = removed.length - 1; k >= 0; k -= 1) {
+          removed[k].bin.splice(removed[k].at, 0, removed[k].th);
+        }
+      }
+      out.spritesFromAThingsOwnCopy = withThings < 0 ? -1 : withThings - withoutThings;
+    } else {
+      out.livePixels = -1;
+      out.spritesFromAThingsOwnCopy = -1;
+    }
+  }
+
   /* ---- a gunshot carries ----------------------------------------------------------------------
    *
    * `P_NoiseAlert` floods sound out of the firing player's sector through every OPEN two-sided
@@ -626,6 +735,14 @@ ok("and a monster behind one is not hit through it",
  * `SKILL_DEFAULT` and counts 6. Both are correct readings of different monster sets -- a harder
  * skill places more monsters -- so the clause is written against the one this rig produces. The
  * threshold is a margin under that, not a tolerance band around it. */
+ok("the fixture has a monster that actually walked away from its spawn",
+  BASE.monstersThatWalked >= 1 && BASE.walkedFromSpawn > 48,
+  { walked: BASE.monstersThatWalked, unitsFromSpawn: BASE.walkedFromSpawn });
+ok("a monster that walked is drawn where it is", BASE.livePixels > 0,
+  { pixelsDependingOnTheLiveMobj: BASE.livePixels });
+ok("and a monster draws nothing at all without its live mobj",
+  BASE.spritesFromAThingsOwnCopy === 0,
+  { spritesDrawnFromTheThingsOwnCopy: BASE.spritesFromAThingsOwnCopy });
 ok("the loud spot is still standable and still has hearers who cannot see it",
   BASE.loudSpotStandable === 1 && BASE.hearWithoutSight >= 5,
   { standable: BASE.loudSpotStandable, hearWithoutSight: BASE.hearWithoutSight,
@@ -699,6 +816,21 @@ const BREAKS = {
       "cyclingTypes"],
     mustHold: ["skillRises", "mpThingsInMap", "mpNeverAppears", "green",
       "corpseStoppedBlocking"],
+  },
+  "sprite-at-spawn": {
+    why: "the renderer as it shipped for the whole of M37 (398): a thing that HAS a mobj is drawn "
+      + "from the thing as well, whose `x`/`y` are the map entry's and never move. The sprite "
+      + "animates and turns at the spawn point for the rest of the level while the mobj chases and "
+      + "shoots from elsewhere -- an enemy standing idle, one that cannot be killed, and an "
+      + "attacker nowhere on screen, from one line. A frame drawn with the live list PRESENT is "
+      + "the same sprite count in both worlds, which is why every other clause here held over it; "
+      + "what separates them is a frame drawn with the live list withheld, where a monster must "
+      + "contribute nothing.",
+    find: "      if (th.mo) continue;",
+    with: "      if (th.mo && false) continue;",
+    mustMove: ["spritesFromAThingsOwnCopy"],
+    mustHold: ["monstersThatWalked", "walkedFromSpawn", "livePixels", "wokeWhileSilent",
+      "rejectedPairs", "firesPointBlank"],
   },
   "sound-ignores-doors": {
     why: "the opening test dropped from `P_RecursiveSound`, so sound floods through a shut door "

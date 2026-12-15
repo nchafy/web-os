@@ -138,6 +138,11 @@ Doors open to four units below the lowest neighbouring ceiling, wait, and
 shut; lifts drop to the lowest neighbouring floor and return. A locked door
 is refused by the colour of the key it wants.
 
+A press traces the lines in front of you in order of distance, as
+`PTR_UseTraverse` does. A line with nothing on it is passed through while it
+leaves an opening, so a door behind the step it rests on is still reached; a
+shut gap stops the press, which is Doom's "can't use through a wall".
+
 
 WHAT IT IS NOT
 

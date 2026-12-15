@@ -1157,14 +1157,79 @@ export function renderFrame(r, view) {
     }
   };
 
+  /* A MOBJ is drawn where it IS, from a bin rebuilt every frame (398).
+   *
+   * `placeThings` bins THING objects by the sector their map entry names, and a thing's `x`/`y`
+   * never change -- that is what a thing is. A monster, once it walks, is somewhere else, so
+   * drawing it from its thing pinned the sprite to the spawn point for the whole level while the
+   * mobj chased and shot from wherever it had got to. The frame and the facing were already read
+   * from the mobj, so the picture was a monster animating and turning on the spot: an idle enemy
+   * that cannot be killed, because a shot tests the live position the sprite is not at.
+   *
+   * Per frame rather than a live map, for `addFlying`'s reason -- one bin costs a walk of the mobj
+   * list and keeps the renderer stateless about where anything is.
+   */
+  const walking = new Map();
+  for (const mo of view.mobjs || []) {
+    if (mo.phase === MOBJ.GONE) continue;
+    const s = mo.sector;
+    if (s === undefined || s < 0) continue;
+    let list = walking.get(s);
+    if (!list) { list = []; walking.set(s, list); }
+    list.push(mo);
+  }
+
+  const addWalking = (secIndex) => {
+    const list = walking.get(secIndex);
+    if (!list) return;
+    const sec = level.sectors[secIndex];
+    for (const mo of list) {
+      const info = THING_SPRITES[mo.type];
+      if (!info) continue;
+      const dx = mo.x - view.x, dy = mo.y - view.y;
+      const tz = dx * cosA + dy * sinA;
+      if (tz < 4) continue;
+      const tx = dx * sinA - dy * cosA;
+      if (Math.abs(tx) > 2 * tz) continue;
+
+      const d = r.spriteDefs.get(info.s);
+      const letter = mo.frame || info.f;
+      const fr = d && d.frames[letter.charCodeAt(0) - 65];
+      if (!fr) continue;
+      const rot = fr.rotated ? spriteRotation(mo.angle, Math.atan2(dy, dx)) : 0;
+      const lump = fr.lump[rot];
+      if (lump < 0) continue;
+      const patch = r.patchOf(lump);
+      if (!patch) continue;
+
+      const scale = FOCAL / tz;
+      const cx = HALF_W + tx * scale;
+      const x1 = Math.round(cx - patch.leftOffset * scale);
+      const x2 = Math.round(x1 + patch.w * scale) - 1;
+      if (x2 < 0 || x1 > W - 1 || x2 < x1) continue;
+      // Its own z, which a lift or a ledge has already moved -- never the sector's floor.
+      const gzt = mo.z + patch.topOffset;
+      r.vissprites.push({
+        x1, x2, z: tz, scale, patch, mirror: fr.mirror[rot],
+        yTop: HALF_H - (gzt - view.z) * scale,
+        light: sec.light,
+        full: false,
+      });
+    }
+  };
+
   const addSprites = (secIndex) => {
     addFlying(secIndex);
+    addWalking(secIndex);
     const list = r.thingsBySector.get(secIndex);
     if (!list) return;
     const sec = level.sectors[secIndex];
     for (const th of list) {
       const info = THING_SPRITES[th.type];
       if (!info) continue;
+      /* A thing that HAS a mobj is drawn by `addWalking`, from where the mobj is. Drawing it here
+       * too is the ghost at the spawn point (398), and skipping it here is what retires that. */
+      if (th.mo) continue;
       // A collected thing is gone from the world, and the thing object is where that is recorded:
       // `placeThings` binned these objects by sector at load, so marking the object is the one
       // place it can be said without a second table keyed by index.
@@ -2424,7 +2489,18 @@ export function useLines(world, actor) {
     Math.min(actor.x, x2) - pad, Math.max(actor.x, x2) + pad,
     Math.min(actor.y, y2) - pad, Math.max(actor.y, y2) + pad, seen);
 
-  let best = -1, bestT = Infinity;
+  /* `P_PathTraverse` visits the lines a ray crosses IN ORDER OF DISTANCE, and `PTR_UseTraverse` is
+   * run against each in turn. The order is the mechanism and not an optimisation: a line with no
+   * special does NOT end the search. `PTR_UseTraverse` asks `P_LineOpening` for it, stops with
+   * `sfx_noway` only when the gap is shut -- "can't use through a wall" -- and otherwise returns
+   * true, which carries the trace on to the line behind it.
+   *
+   * **Taking the nearest line alone is what shipped, and it shut most of E1M1 off.** A player
+   * standing at a door is usually also facing a non-special two-sided line a few units in front of
+   * it: the step the door sits on, or the edge of its alcove. Measured by pressing Use at all 20 of
+   * E1M1's manual doors (`bench/m37-doom/specials.mjs`), 15 opened and 5 answered `no-special` for
+   * a line the player cannot see. A reader meets that as a map with nowhere left to go (399). */
+  const hits = [];
   for (const li of cand) {
     const L = level.lines[li];
     const ax = level.vertX[L.v1], ay = level.vertY[L.v1];
@@ -2436,10 +2512,27 @@ export function useLines(world, actor) {
     const t = ((ax - actor.x) * sy - (ay - actor.y) * sx) / den;
     const u = ((ax - actor.x) * ry - (ay - actor.y) * rx) / den;
     if (t < 0 || t > 1 || u < 0 || u > 1) continue;
-    if (t < bestT) { bestT = t; best = li; }
+    hits.push({ li, t });
   }
-  if (best < 0) return { fired: false, why: "nothing-in-reach" };
-  return { ...fireLine(world, best, TRIG.USE, actor), line: best, distance: bestT * USE_RANGE };
+  if (!hits.length) return { fired: false, why: "nothing-in-reach" };
+  hits.sort((a, b) => a.t - b.t);
+
+  let passed = 0;
+  for (const { li, t } of hits) {
+    const L = level.lines[li];
+    if (!L.special) {
+      const open = lineOpening(level, L);
+      // A one-sided line has no opening at all, which is the wall case.
+      if (!open || open.top - open.bottom <= 0) {
+        return { fired: false, why: "no-way", line: li, distance: t * USE_RANGE, passed };
+      }
+      passed += 1;
+      continue;
+    }
+    // ...and one special per press: `PTR_UseTraverse` returns false after firing.
+    return { ...fireLine(world, li, TRIG.USE, actor), line: li, distance: t * USE_RANGE, passed };
+  }
+  return { fired: false, why: "nothing-usable", passed };
 }
 
 /** Every line a move crossed, for the walk-over triggers. Doom's `P_CrossSpecialLine`. */
@@ -5202,6 +5295,8 @@ export async function run(env) {
       // ride the same way, for the same reason.
       player,
       missiles: world.missiles,
+      // The live monsters, so each is drawn where it is rather than where it was placed (398).
+      mobjs: world.mobjs,
     });
     account.segs += st.segs;
     account.subsDrawn += st.subsectors;

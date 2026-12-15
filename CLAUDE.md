@@ -133,9 +133,13 @@ src/
                   blit `fbtest.mjs` priced. Movement is through the blockmap with Doom's step
                   rule; doors, lifts and switches run; items are collected with Doom's own
                   figures and its own refusals. Controls are `m_misc.c`'s defaults, mouse
-                  included (393). **No actors and no firing** — a weapon can be selected and
-                  spent on nothing, there is no shot and nothing takes damage, and the status
-                  bar is a text line rather than `STBAR`. All of it stated in `src/doc/doom.txt`
+                  included (393). Monsters run `p_enemy.c`'s state machine, wake by eye and by
+                  ear (397), fire hitscans and real missiles, take damage and die. **A monster is
+                  drawn from its live mobj and never from its map entry** — the thing's `x`/`y`
+                  never move, so drawing from them pinned an animated copy at every spawn point
+                  for the whole milestone and explained three separate reader reports at once
+                  (398). Still owed: `P_RadiusAttack`, the 967 states of `info.c`, `STBAR` in
+                  place of a text status line, and sound output. All of it in `src/doc/doom.txt`
     debugfs.mjs   the filesystem's own structure, from inside: one row per inode and the names
                   that reach it, the blob each one's bytes live in, the mounts as boundaries, and
                   what the superblock and the journal said at mount beside what is true now. Named
