@@ -57,10 +57,16 @@
 // unsaved document behind it. `y`/`n`/Esc still answer it from anywhere, Tab and the arrows move
 // the ring, Enter answers the ring, and all five routes go through ONE `answerAsk`.
 //
-// THE SAVE AS DIALOG IS STILL TEXT, deliberately and not yet. Its `win_menu` anchor is derived in
-// CELLS from the block it wrote (`writeSaveAs`), and `win_menu` takes surface px for a surfaced
-// window and cells for a text one — so surfacing it is a second change with its own anchor
-// arithmetic, not a line of this one.
+// THE SAVE AS DIALOG IS SURFACED TOO, with a labelled row per field, a plate under each, a caret
+// after the name and the same footer. ITS `win_menu` ANCHOR IS THE ONE THING THE SURFACE CHANGES
+// ABOUT IT: `win_menu` takes surface px for a surfaced window and cells for a text one (constraint
+// 248), so the popup's point is the type FIELD's own bottom-left corner out of `saveAsBoxes`, and
+// not a row and a column found by searching the written block for its own label.
+//
+// IT REPAINTS AND DOES NOT APPEND, which is the whole of what a surface costs a dialog that used to
+// grow downwards. A refusal is `saveAs.note` — one line, replaced — rather than lines added under
+// the field with the field re-written beneath them, so a reader sees the current state and not a
+// history of attempts.
 //
 // THE DOCUMENT IS NOT THE SCREEN, AND THE WINDOW SHOWS THE DOCUMENT AND ONLY THE DOCUMENT — one
 // drawn line per `lines[i]`.
@@ -143,6 +149,7 @@ import {
   WMOD_SHIFT, WITEM_CONTEXT, WPTR_DOWN, WPTR_UP, WPTR_MOVE, WPTR_LEAVE,
   WWHEEL_PAGE, WWHEEL_COALESCED,
   WKEY_LEFT, WKEY_RIGHT, WKEY_UP, WKEY_DOWN, WKEY_HOME, WKEY_END,
+  WIN_CAP_H, WIN_INSET,
   WKEY_PAGE_UP, WKEY_PAGE_DOWN, WKEY_DELETE,
   DL_CLEAR, DL_FILL_RECT, DL_STROKE_RECT, DL_CLIP, DL_MAX_OPS, DLT_MONO, DLT_ELLIPSIS,
   TEXT_SIZES, ADVANCE_PATH, MONO_ADVANCE_PER_PX, decodeAdvances, advanceWidth,
@@ -318,6 +325,54 @@ const ASK_ANSWERS = Object.freeze([
   Object.freeze({ key: "n", label: "No", accel: 0 }),
   Object.freeze({ key: "esc", label: "Cancel", accel: -1 }),
 ]);
+
+/**
+ * THE SAVE AS DIALOG'S TWO ANSWERS, the same row shape as `ASK_ANSWERS` over the same footer.
+ *
+ * NEITHER CARRIES AN ACCELERATOR, and that is not an omission. Every printable key this dialog
+ * receives is a character of the NAME being typed — that is the whole of what the window is for —
+ * so an underlined `S` would advertise a key that types an `s` into the filename. Enter and Esc are
+ * the keys, and the help line says so.
+ */
+const SA_ANSWERS = Object.freeze([
+  Object.freeze({ key: "enter", label: "Save", accel: -1 }),
+  Object.freeze({ key: "esc", label: "Cancel", accel: -1 }),
+]);
+
+/* ---- THE SAVE AS DIALOG'S LAYOUT, CSS px inside its client box -------------------------------
+ *
+ * IT SHARES THE CLOSE DIALOG'S PAD, FOOTER AND BUTTON METRICS rather than declaring its own: the
+ * two windows are the same kind of chrome, and a reader meeting them one after the other sees one
+ * design only if there is one set of numbers. What is its OWN is the stack of labelled rows, which
+ * the close dialog has no equivalent of.
+ *
+ * THE LABEL COLUMN IS MEASURED AND NOT CHOSEN. `SA_LABEL_W` is the widest label's own advance, so
+ * adding a longer one moves the column instead of overlapping its value — and `monoRunW` is an
+ * upper bound, so `Math.ceil` is what keeps the value clear of it (`buttonRowBoxes`' rule).
+ */
+const SA_LABELS = Object.freeze(["folder", "type", "name"]);
+/* `SA_LABEL_W` IS DECLARED BESIDE `saveAsBoxes` AND NOT HERE, which is constraint 301 met head on.
+ * `monoRunW` is a hoisted `function` so calling it at module scope looks safe, and it is not: it
+ * reads `chars`, a `const` declared hundreds of lines below, so the call threw
+ * `Cannot access 'chars' before initialization` at import — the program failed to load at all.
+ * `node --check` passes over it (288) because a temporal dead zone is a runtime error. */
+/** The height of one labelled row: a field plus the air under it. */
+const SA_ROW_H = 26;
+/** A field's own height, and the inset its text keeps from the field's left edge. */
+const SA_FIELD_H = 20;
+const SA_FIELD_PAD = 5;
+/** The caret's width in the name field, SURFACE px, as `SEL_EDGE_W` and `ASK_RING_W` are. */
+const SA_CARET_W = 1;
+/** The mark on the type field that says it opens a list. A text run and not a glyph op: the display
+ *  list has no path op, and this program may import nothing that draws one. */
+const SA_MENU_MARK = "v";
+/** THE KEYS, SAID ONCE AND DRAWN ONCE. Every one of them is a key this dialog really reads, which
+ *  is the test a help line has to pass: `ctrl-T` is the type menu's accelerator and is the only
+ *  way to it from the keyboard, so it is named beside the field it opens. */
+const SA_HELP = "Enter saves  ·  Esc cancels  ·  ctrl-T lists the types";
+/** What a press landed on, for the fields a button row cannot express. `-1` is `buttonAt`'s own
+ *  "nothing", so these start below it and the two spaces never collide. */
+const SA_HIT_TYPE = -2;
 
 /* ---- THE PALETTE ------------------------------------------------------------------------------
  *
@@ -882,7 +937,7 @@ function fitMono(s, maxCss, sizeCss = TEXT_PX) {
  *
  * THE DRAWING AND THE HIT TEST READ THIS AND NOTHING ELSE, which is `barBoxes`/`barAt`'s rule
  * above and `columnBoxes`/`columnAt`'s in `src/bin/files.mjs`: two readings of one rectangle are how
- * a press comes to land somewhere the paint is not. `askButtonAt` is the declared inverse.
+ * a press comes to land somewhere the paint is not. `buttonAt` is the declared inverse.
  *
  * RIGHT-ALIGNED AND LAID OUT RIGHT TO LEFT, in `ASK_ANSWERS` order, so `Cancel` sits in the corner
  * a reader's hand goes to and the row keeps its order when a label's width changes.
@@ -896,31 +951,102 @@ function fitMono(s, maxCss, sizeCss = TEXT_PX) {
  * because a hit test that disagreed with the paint about which boxes exist is the defect this pair
  * exists to prevent.
  */
-function askButtonBoxes(clientW, clientH) {
+function buttonRowBoxes(rows, clientW, clientH) {
   const y = clientH - ASK_FOOT_H + Math.round((ASK_FOOT_H - ASK_BTN_H) / 2);
   const boxes = [];
   let right = clientW - ASK_PAD;
-  for (let i = ASK_ANSWERS.length - 1; i >= 0; i -= 1) {
+  for (let i = rows.length - 1; i >= 0; i -= 1) {
     /* CEIL AND NOT ROUND, AND THAT IS THE WHOLE OF A FIXED DEFECT. `monoRunW` is an UPPER BOUND, so
      * the slack is what keeps the label inside its box — and `Math.round` spends it: `No` measures
      * 34.472 px and rounded to 34, a box one glyph-fraction NARROWER than the text it was sized for.
      * Rounding a bound must go the bound's own way. (`bench/m29-editor/probe.mjs` `ask-row`.) */
-    const w = Math.ceil(monoRunW(ASK_ANSWERS[i].label) + ASK_BTN_PAD * 2);
+    const w = Math.ceil(monoRunW(rows[i].label) + ASK_BTN_PAD * 2);
     boxes[i] = { x: right - w, y, w, h: ASK_BTN_H };
     right -= w + ASK_BTN_GAP;
   }
   return boxes;
 }
 
-/** WHICH BUTTON A POINT IS IN, as an index into `ASK_ANSWERS`, or -1 for a point in none.
- *  `askButtonBoxes`' declared inverse, and it takes the SAME boxes the paint drew rather than
- *  recomputing them. */
-function askButtonAt(boxes, xCss, yCss) {
+/** The close dialog's three, and the Save As dialog's two. TWO CALLERS OF ONE LAYOUT and not two
+ *  layouts: the footer strip, the gap and the padding are the same picture in both windows, and a
+ *  second copy is how one of them would keep a metric the other had retuned. */
+const askButtonBoxes = (clientW, clientH) => buttonRowBoxes(ASK_ANSWERS, clientW, clientH);
+const saveAsButtonBoxes = (clientW, clientH) => buttonRowBoxes(SA_ANSWERS, clientW, clientH);
+
+/** WHICH BUTTON A POINT IS IN, as an index into the row the boxes were built from, or -1 for a
+ *  point in none. `buttonRowBoxes`' declared inverse, and it takes the SAME boxes the paint drew
+ *  rather than recomputing them. */
+function buttonAt(boxes, xCss, yCss) {
   for (let i = 0; i < boxes.length; i += 1) {
     const r = boxes[i];
     if (xCss >= r.x && xCss < r.x + r.w && yCss >= r.y && yCss < r.y + r.h) return i;
   }
   return -1;
+}
+
+/**
+ * THE SAVE AS DIALOG'S ROWS, CSS px, FROM ONE CLIENT BOX — the folder line, the type field, the
+ * name field, and where a note goes.
+ *
+ * ONE DEFINITION FOR THE PAINT, THE HIT TEST AND THE MENU ANCHOR, which is this file's standing rule
+ * and is load-bearing here in a way it is not for the close dialog: `win_menu` takes a POINT, and a
+ * popup that opens anywhere but under the field it changes is a popup about nothing. The anchor is
+ * `type.x`/`type.y + type.h` — the field's own bottom-left, so moving the row moves the popup.
+ *
+ * THE TYPE AND NAME FIELDS ARE FULL-WIDTH TO THE RIGHT INSET. A field sized to its content would
+ * change width as a reader types, which is a box that moves under the hand editing it.
+ */
+/** The label column's width: the widest label's own advance, so adding a longer label moves the
+ *  column instead of overlapping its value. `Math.ceil` because `monoRunW` is an upper bound, which
+ *  is `buttonRowBoxes`' measured rule. Declared HERE and not beside `SA_LABELS` — see the note
+ *  there; `monoRunW` reads `chars`, which is declared above this line and below that one. */
+const SA_LABEL_W = Math.ceil(Math.max(...SA_LABELS.map((s) => monoRunW(s))));
+
+function saveAsBoxes(clientW, clientH) {
+  const left = ASK_PAD + SA_LABEL_W + SA_FIELD_PAD;
+  const w = Math.max(1, clientW - ASK_PAD - left);
+  const top = ASK_PAD + LINE_H * 2;
+  const row = (i) => ({ x: left, y: top + SA_ROW_H * i, w, h: SA_FIELD_H });
+  return {
+    title: { x: ASK_PAD, y: ASK_PAD },
+    folder: row(0),
+    type: row(1),
+    name: row(2),
+    /* THE NOTE SITS UNDER THE LAST FIELD AND ABOVE THE FOOTER, and it is the one row whose height
+     * is not `SA_FIELD_H`: it is a line of prose and not a field, so it takes `LINE_H`. */
+    note: { x: ASK_PAD, y: top + SA_ROW_H * 3, w: Math.max(1, clientW - ASK_PAD * 2), h: LINE_H },
+    help: { x: ASK_PAD, y: Math.max(0, clientH - ASK_FOOT_H - LINE_H - 2), h: LINE_H },
+    labelX: ASK_PAD,
+  };
+}
+
+/** Whether a point is inside one rectangle of `saveAsBoxes`. HALF-OPEN on the right and bottom
+ *  edges, which is `buttonAt`'s own test: two adjacent boxes must not both answer for the pixel
+ *  they share. */
+function inBox(r, xCss, yCss) {
+  return !!r && xCss >= r.x && xCss < r.x + r.w && yCss >= r.y && yCss < r.y + r.h;
+}
+
+/**
+ * WHERE THE TYPE MENU OPENS, IN SURFACE px — the unit `win_menu` takes.
+ *
+ * A FUNCTION AND NOT TWO LINES INSIDE `paintSaveAs`, BECAUSE THE UNIT IS THE DEFECT. `saveAsBoxes`
+ * answers in CSS px and `win_menu` takes surface px (`winMenu`'s docstring, constraint 223), so the
+ * conversion is the whole of what can be wrong here — and an unconverted corner is wrong BY THE
+ * RATIO, which is invisible at dpr 1 and about 45 px off at this project's own dpr 2. Nothing
+ * raises: the kernel opens a correct popup over the title instead of under the field.
+ *
+ * THE CLAUSE THAT CATCHES THAT HAS TO SCORE THE CONVERSION, so the conversion has to be reachable
+ * from a probe. While it was two lines inside the painter, every clause about the anchor could only
+ * read `saveAsBoxes` — which is correct in both worlds — so the clause and the control agreed about
+ * a dialog whose popup landed in the wrong place. (Found by a critic on this change.)
+ */
+function saveAsMenuAt(clientW, clientH, scale) {
+  const box = saveAsBoxes(clientW, clientH);
+  return {
+    x: EDITOR_METRICS.toSurface(box.type.x, scale),
+    y: EDITOR_METRICS.toSurface(box.type.y + box.type.h, scale),
+  };
 }
 
 export const EDITOR_METRICS = Object.freeze({
@@ -938,7 +1064,12 @@ export const EDITOR_METRICS = Object.freeze({
    * retyped 0.603 would keep passing against the old cell width the day `src/abi.mjs` retunes it,
    * which is the stale-copy failure `fitMono`'s own docstring argues against. */
   MONO_ADVANCE_PER_PX,
-  monoRunW, fitMono, askButtonBoxes, askButtonAt,
+  monoRunW, fitMono, askButtonBoxes, buttonAt, buttonRowBoxes,
+  /* THE SAVE AS DIALOG'S BOX, ITS ROWS AND ITS TWO BUTTONS, published for the close dialog's
+   * reason: `bench/m9-modal/shell.py` and `www/m22.html` aim at the Save and Cancel the program
+   * drew, and a driver that restated the row would be a second layout. */
+  SA_ANSWERS, SA_LABEL_W, SA_ROW_H, SA_FIELD_H, SA_FIELD_PAD, SA_MENU_MARK,
+  saveAsButtonBoxes, saveAsBoxes, inBox, saveAsMenuAt,
   /** A CSS length as a surface coordinate — the one multiplication, as in `src/bin/files.mjs`. */
   toSurface: (vCss, scale) => Math.round(vCss * scale),
 });
@@ -1006,6 +1137,11 @@ export function run(env) {
      * any call was made. */
     menus: 0, refusedMenus: 0, typePicks: 0, dismissals: 0, nameFaults: 0,
     saveAsOpened: 0, saveAsCancels: 0,
+    /* THE SAVE AS DIALOG'S OWN COUNTERS, the close dialog's set over the other window. Two sets
+     * and not one: a clause about either dialog that read a shared figure could not tell which
+     * window a reader had touched. */
+    saveAsDraws: 0, saveAsResurfaces: 0, saveAsPointers: 0, saveAsClicks: 0,
+    saveAsFocusMoves: 0, saveAsRowDropped: 0, saveAsNonPrimary: 0,
     /* ---- THE CLOSE DIALOG'S OWN RECORD, and it is a SURFACE's record because the dialog is one.
      *
      * `askClicks` AND `askKeys` ARE TWO NUMBERS FOR ONE ANSWER, which is the point: both routes end
@@ -1835,13 +1971,6 @@ export function run(env) {
     return true;
   };
 
-  /* THE SAVE AS DIALOG'S LABELS, and both are load-bearing rather than cosmetic. `SA_TYPE` is how
-   * the type line is FOUND again when the menu is raised — the popup's point is derived from the
-   * text that was written, so the two cannot drift — and its length is the column the type's value
-   * starts at. `SA_NAME` ends the block, so a typed byte lands on the name field and `\b` erases
-   * from it. */
-  const SA_TYPE = "  type   ";
-  const SA_NAME = "  name   ";
   const SA_W = 420;
   const SA_H = 210;
   const SA_X = 210;
@@ -1867,40 +1996,152 @@ export function run(env) {
     return cs.join("");
   };
 
+  /** Whether the Save As dialog's own chrome is worth drawing at this size. `askLive`'s rule and
+   *  its reason: a window dragged narrower than its button row must not be drawn with buttons
+   *  starting left of the client area, and the HIT TEST goes on answering for them so the paint and
+   *  the press never disagree about which boxes exist. */
+  const saveAsLive = (boxes) => saveAs !== null
+    && saveAs.h > ASK_FOOT_H + ASK_BTN_H
+    && boxes.length > 0 && boxes[0].x >= ASK_PAD;
+
   /**
-   * WRITE A BLOCK TO THE SAVE AS DIALOG, AND LOCATE ITS TYPE LINE IN CELLS.
+   * DRAW THE SAVE AS DIALOG, AND LOCATE ITS TYPE FIELD IN SURFACE-WINDOW CSS px.
    *
-   * `win_menu` takes the WINDOW's own unit, which for a window with no surface is CELLS (constraint
-   * 248) — so the popup's point has to be a row and a column of this window's text. It is DERIVED
-   * from the block that was written rather than declared beside it: `SA_TYPE` is found in the
-   * lines, its index is the row and its length is the column, so moving a line of the dialog cannot
-   * move the menu off the value it changes.
+   * `win_menu` takes the WINDOW's own unit, which for a SURFACED window is surface px (constraint
+   * 248) — the opposite of what this dialog used while it was a text window, where the anchor was a
+   * row and a column found by searching the written block for its own label. The anchor is still
+   * DERIVED and not declared beside the drawing: `saveAsBoxes` is the one definition of where the
+   * type field is, and the popup opens at that field's own bottom-left corner, so moving the row
+   * moves the popup with it.
+   *
+   * A REPAINT AND NOT AN APPEND, which is the whole of the change a surface forces. The text window
+   * grew downwards — every refusal added lines and `top` tracked how far down the type line had
+   * slid — and a surface has no transcript: the picture is replaced, `saveAs.note` carries whatever
+   * the last attempt said, and a reader sees the current state rather than a history of it.
    */
-  const writeSaveAs = (block) => {
-    const idx = block.findIndex((line) => line.startsWith(SA_TYPE));
-    if (idx >= 0) saveAs.typeAt = { col: SA_TYPE.length, row: saveAs.top + idx };
-    saveAs.top += block.length - 1;
-    env.fs.write(saveAs.fd, env.std.bytes(block.join("\r\n")));
+  const paintSaveAs = () => {
+    /* AN ERRNO FOR THE REASON `paintAsk` GIVES: the caller tests `< 0`, so a boolean `false` here
+     * would read as a successful draw of a window that does not exist. */
+    if (!saveAs) return -EINVAL;
+    const { dpx, dfill, dtext, dring } = painterFor(saveAs);
+    const w = saveAs.w;
+    const h = saveAs.h;
+    const box = saveAsBoxes(w, h);
+    /* SURFACE px, THROUGH THE ONE FUNCTION THAT CONVERTS IT. `saveAsMenuAt` carries the argument;
+     * the painter does not restate the arithmetic, so the probe scores the same expression the
+     * popup is raised from. */
+    saveAs.typeAt = saveAsMenuAt(w, h, saveAs.S);
+
+    const ops = [{ op: DL_CLEAR, a0: PAPER }];
+    dtext(ops, "Save As", { x: box.title.x, y: box.title.y + TEXT_DY, rgba: INK });
+
+    /* THE LABEL COLUMN, drawn from `SA_LABELS` so the three rows and the measured column width read
+     * one list. `saveAsBoxes` keeps the rows in that order, which is why this indexes by position
+     * rather than by name. */
+    const rows = [box.folder, box.type, box.name];
+    for (let i = 0; i < SA_LABELS.length; i += 1) {
+      dtext(ops, SA_LABELS[i], {
+        x: box.labelX,
+        y: rows[i].y + Math.round((SA_FIELD_H - LINE_H) / 2) + TEXT_DY,
+        rgba: INK_DIM,
+      });
+    }
+
+    /* THE FOLDER IS NOT A FIELD AND IS NOT DRAWN AS ONE. It cannot be edited here — this dialog
+     * saves into the document's own directory — so giving it a field's plate would be the
+     * live-looking control the close dialog's button comment argues against. */
+    dtext(ops, fitMono(saveAs.dir, box.folder.w), {
+      x: box.folder.x, y: box.folder.y + Math.round((SA_FIELD_H - LINE_H) / 2) + TEXT_DY,
+      rgba: INK_DIM,
+    });
+
+    /* THE TWO FIELDS, each a recessed plate under a one-pixel rule — the status strip's own
+     * construction inverted, which is what a thing a reader puts something INTO looks like beside
+     * chrome they only read. */
+    for (const r of [box.type, box.name]) {
+      dfill(ops, r.x, r.y, r.w, r.h, FOOT_FILL);
+      dfill(ops, r.x, r.y, r.w, 1, RULE);
+    }
+    const typeLit = saveAs.hover === SA_HIT_TYPE || saveAs.menu;
+    if (typeLit) dfill(ops, box.type.x, box.type.y, box.type.w, box.type.h, BAR_THUMB);
+    dtext(ops, fitMono(saveAs.ext, box.type.w - SA_FIELD_PAD * 2 - monoRunW(SA_MENU_MARK)), {
+      x: box.type.x + SA_FIELD_PAD,
+      y: box.type.y + Math.round((SA_FIELD_H - LINE_H) / 2) + TEXT_DY,
+      rgba: INK,
+    });
+    /* THE MARK THAT SAYS THE FIELD OPENS A LIST, at the field's right inset. Right-aligned by
+     * ARITHMETIC and not by `DLT_RIGHT`: the renderer's alignment flags are honoured, but the mark
+     * has to sit inside the plate's own inset rather than at the run's declared width, and mixing
+     * the two is how it ends up one pad outside the box. */
+    dtext(ops, SA_MENU_MARK, {
+      x: box.type.x + box.type.w - SA_FIELD_PAD - monoRunW(SA_MENU_MARK),
+      y: box.type.y + Math.round((SA_FIELD_H - LINE_H) / 2) + TEXT_DY,
+      rgba: INK_DIM,
+    });
+
+    /* THE NAME, AND THE CARET AFTER IT. The field is cut from its RIGHT — `fitMono` keeps the tail
+     * — because what a reader is typing is the end of the name, and a field showing the head of a
+     * long stem hides the character that just arrived. The caret rides the drawn width, so it
+     * stays with the text when the text is cut. */
+    const nameRoom = box.name.w - SA_FIELD_PAD * 2 - SA_CARET_W - 1;
+    const shown = fitMono(saveAs.stem, nameRoom);
+    const nameY = box.name.y + Math.round((SA_FIELD_H - LINE_H) / 2) + TEXT_DY;
+    dtext(ops, shown, { x: box.name.x + SA_FIELD_PAD, y: nameY, rgba: INK });
+    dfill(ops, box.name.x + SA_FIELD_PAD + monoRunW(shown), nameY, SA_CARET_W, TEXT_PX, INK);
+    /* THE TYPE, DRAWN AFTER THE NAME AND NOT PART OF IT. The field holds the stem alone, so the
+     * reader can see what the saved file will be CALLED without the suffix being something they can
+     * backspace into — `std.extOf` owns that split and the type field owns the other half. */
+
+    if (saveAs.note) {
+      dtext(ops, fitMono(saveAs.note, box.note.w), {
+        x: box.note.x, y: box.note.y + TEXT_DY, rgba: INK,
+      });
+    }
+    dtext(ops, fitMono(SA_HELP, Math.max(1, w - ASK_PAD * 2)), {
+      x: box.help.x, y: box.help.y + TEXT_DY, rgba: INK_DIM,
+    });
+
+    if (h > ASK_FOOT_H) {
+      dfill(ops, 0, h - ASK_FOOT_H, w, ASK_FOOT_H, FOOT_FILL);
+      dfill(ops, 0, h - ASK_FOOT_H, w, 1, RULE);
+    }
+    const btns = saveAsButtonBoxes(w, h);
+    if (saveAsLive(btns)) {
+      for (let i = 0; i < SA_ANSWERS.length; i += 1) {
+        const r = btns[i];
+        /* A HELD PRESS OWNS THE ROW, `paintAsk`'s rule and for its measured reason: the hover and
+         * the press are written independently, so a press dragged onto the other button lit both
+         * and the picture stopped saying what letting go would do. */
+        const held = saveAs.press >= 0;
+        const lit = held ? (i === saveAs.press && i === saveAs.hover) : i === saveAs.hover;
+        dfill(ops, r.x, r.y, r.w, r.h, lit ? BAR_THUMB : RULE);
+        dtext(ops, SA_ANSWERS[i].label, {
+          x: r.x + ASK_BTN_PAD, y: r.y + Math.round((ASK_BTN_H - LINE_H) / 2) + TEXT_DY, rgba: INK,
+        });
+        if (i === saveAs.focus) dring(ops, r.x, r.y, r.w, r.h, INK, ASK_RING_W);
+      }
+    }
+
+    const rc = env.win.draw(saveAs.fd, ops);
+    if (rc < 0) {
+      account.refusedDraws += 1;
+      account.drawWhy = `win_draw (save as): ${env.std.errnoName(rc)}`;
+      return rc;
+    }
+    account.saveAsDraws += 1;
+    return 0;
   };
 
-  /** The type line, and the ONE place the accelerator it advertises is written. `writeSaveAs` finds
-   *  this line again by its label to place the popup, so the two readers are one string. */
-  const saveAsTypeLine = () => `${SA_TYPE}${saveAs.ext}    ctrl-T for the list`;
-
-  const saveAsHead = () => [
-    "",
-    "  Save As",
-    "",
-    `  folder ${saveAs.dir}`,
-    saveAsTypeLine(),
-    "",
-    "  Enter saves. Esc cancels. Backspace deletes.",
-    "",
-    `${SA_NAME}${saveAs.stem}`,
-  ];
-
-  /** The name field alone, re-written under whatever was said above it. */
-  const saveAsField = () => ["", `${SA_NAME}${saveAs.stem}`];
+  /** Put a sentence under the fields and redraw. THE ONE ROUTE FROM A REFUSAL TO THE PICTURE, so
+   *  the five callers that report one — a bad name, a blocked destination, an errno from the write,
+   *  a refused `win_menu`, a close request arriving behind this dialog — cannot differ about where
+   *  it goes. It refuses a closed dialog, which is what lets a caller report after a commit without
+   *  testing whether the commit closed it. */
+  const noteSaveAs = (line) => {
+    if (!saveAs) return;
+    saveAs.note = line;
+    paintSaveAs();
+  };
 
   /**
    * THE SAVE AS DIALOG: owned by the editor and BLOCKING, which is the two modality axes used rather than
@@ -1915,14 +2156,31 @@ export function run(env) {
     const dir = cut > 0 ? savePath.slice(0, cut) : "/";
     const base = savePath.slice(cut + 1);
     const ext = env.std.extOf(base);
+    /* THE FRAME IS THE SURFACE PLUS THE CHROME, and that sum is DERIVED rather than guessed.
+     * `win_create` takes the FRAME's box and `win_surface` the client's, so asking for the same
+     * numbers twice CSS-stretches a `SA_W` x `SA_H` backing store into a client box smaller by the
+     * caption and the insets — 0.83 vertically at this dialog's size, one visibly squashed frame
+     * on every ctrl-shift-S, and a hit test using `saveAs.w`/`h` against a box that is not those
+     * numbers until the first `WEV_CLIENT` lands. `ask` adds a hand-chosen 20 and 40 for the same
+     * reason; these come from `WIN_CAP_H`/`WIN_INSET`, which is where the frame's own cost is
+     * defined (D37). (Found by a critic on this change.) */
     const d = env.win.create({
-      title: `${NAME} — Save As`, owner: made.win, w: SA_W, h: SA_H, x: SA_X, y: SA_Y,
+      title: `${NAME} — Save As`, owner: made.win,
+      w: SA_W + WIN_INSET * 2, h: SA_H + WIN_CAP_H + WIN_INSET, x: SA_X, y: SA_Y,
     });
     if (typeof d === "number") return d;
     const r = env.win.setModal(d.fd, appModal ? WMODAL_APP : WMODAL_WINDOW, WMODE_BLOCKING);
     if (r < 0) {
       env.win.destroy(d.fd);
       return r;
+    }
+    /* SURFACED, ASKED FOR IN CSS NUMBERS, for `ask`'s reason verbatim: `WEV_CLIENT` is a program's
+     * only route to the display's ratio and has not arrived yet, so the first frame is drawn at
+     * `S = 1` and CSS-stretched until one geometry report crosses. */
+    const got = env.win.surface(d.fd, SA_W, SA_H);
+    if (got < 0) {
+      env.win.destroy(d.fd);
+      return got;
     }
     saveAs = {
       fd: d.fd,
@@ -1933,13 +2191,28 @@ export function run(env) {
        * field never shows a dot a reader did not type. */
       stem: ext ? base.slice(0, base.length - ext.length - 1) : base,
       ext: ext ? `.${ext}` : (TYPES[0] || ""),
-      top: 0,
+      S: 1, w: SA_W, h: SA_H,
+      /* THE KEYBOARD STARTS ON NO BUTTON, which is the opposite of the close dialog's `focus: 0`
+       * and is the field's own doing: this window opens with a name being typed, so a ring on
+       * `Save` would claim Enter belongs to a button when it belongs to the field. Tab is what puts
+       * it on one. */
+      focus: -1, hover: -1, press: -1,
+      note: "",
       typeAt: null,
       menu: null,
     };
     account.saveAs = d.win;
     account.saveAsOpened += 1;
-    writeSaveAs(saveAsHead());
+    /* A REFUSED FIRST FRAME IS A REFUSED DIALOG, `ask`'s rule and its reason: returning 0 here
+     * leaves a blocking window over the document with no name field in it, where Enter is a blind
+     * write to a path the reader cannot see. */
+    const drew = paintSaveAs();
+    if (drew < 0) {
+      env.win.destroy(saveAs.fd);
+      saveAs = null;
+      account.saveAs = 0;
+      return drew;
+    }
     return 0;
   };
 
@@ -1971,10 +2244,14 @@ export function run(env) {
       flags: WITEM_CONTEXT,
       label: ext,
     }));
-    const rc = env.win.menu(saveAs.fd, saveAs.typeAt.col, saveAs.typeAt.row, rows);
+    /* SURFACE px AND NOT A CELL, which is what surfacing this dialog changed about the anchor.
+     * `win_menu` takes the window's own unit (constraint 248) and `saveAs.typeAt` is now the type
+     * FIELD's bottom-left corner, written by `paintSaveAs` from `saveAsBoxes` — so the popup opens
+     * under the control it changes and moving the row moves it. */
+    const rc = env.win.menu(saveAs.fd, saveAs.typeAt.x, saveAs.typeAt.y, rows);
     if (rc < 0) {
       account.refusedMenus += 1;
-      writeSaveAs(["", `  win_menu: ${env.std.errnoName(rc)}`, ...saveAsField()]);
+      noteSaveAs(`win_menu: ${env.std.errnoName(rc)}`);
       return;
     }
     saveAs.menu = TYPES.slice();
@@ -1988,7 +2265,7 @@ export function run(env) {
     const fault = nameFault(name);
     if (fault) {
       account.nameFaults += 1;
-      writeSaveAs(["", `  ${fault}`, ...saveAsField()]);
+      noteSaveAs(fault);
       return false;
     }
     const path = `${saveAs.dir}/${name}`;
@@ -1997,12 +2274,12 @@ export function run(env) {
     const blocked = destFault(path);
     if (blocked) {
       account.destRefusals += 1;
-      writeSaveAs(["", `  ${path}: ${blocked}`, ...saveAsField()]);
+      noteSaveAs(`${path}: ${blocked}`);
       return false;
     }
     const r = commitSave(path);
     if (r < 0) {
-      writeSaveAs(["", `  ${path}: ${noteSaveError(path, r)} — NOT saved`, ...saveAsField()]);
+      noteSaveAs(`${path}: ${noteSaveError(path, r)} — NOT saved`);
       return false;
     }
     savePath = path;
@@ -2041,7 +2318,7 @@ export function run(env) {
    *
    * EVERY BUTTON IT DRAWS IS LIVE. The frame's minimize and maximize are drawn DISABLED in this
    * project rather than drawn and dead, and a row of answer buttons that only the keyboard could
-   * reach would be the same defect with a reader's unsaved document behind it — so `askButtonAt` is
+   * reach would be the same defect with a reader's unsaved document behind it — so `buttonAt` is
    * wired to the same `ASK_ANSWERS` row each box is drawn from.
    *
    * THE ROW IS DROPPED WHOLE WHEN IT DOES NOT FIT, and the leftmost box's `x` is the test. A window
@@ -2050,24 +2327,44 @@ export function run(env) {
    * test must not claim a button the paint declined to draw, which is why `hit` is read through
    * `askLive` below and not through the boxes alone.
    */
+  /**
+   * THE DRAWING PRIMITIVES OF ONE SURFACED DIALOG, over that dialog's OWN scale.
+   *
+   * ONE DEFINITION AND TWO CALLERS, which is why it is a function rather than a block inside
+   * `paintAsk`. Both dialogs are surfaced windows of their own with their own `WEV_CLIENT` ratio, so
+   * a copy of these three closures would be two places that know what a CSS pixel is on a surface —
+   * and they would stop agreeing the first time one of them was taught something about dpr.
+   */
+  const painterFor = (entry) => {
+    const s = entry.S;
+    const dpx = (v) => EDITOR_METRICS.toSurface(v, s);
+    return {
+      dpx,
+      dfill: (ops, x, y, w, h, rgba) => ops.push({
+        op: DL_FILL_RECT,
+        a0: dpx(x), a1: dpx(y), a2: dpx(x + w) - dpx(x), a3: dpx(y + h) - dpx(y), a4: rgba,
+      }),
+      /* NO `DLT_ELLIPSIS` AND NO `maxWidth`, which is the opposite of what this program's own `text`
+       * helper does and is the measured choice: the renderer does not implement either (see
+       * `fitMono`). Every run here is cut to its box by `fitMono` BEFORE it is encoded, so the width
+       * the program believes in is the width that is drawn. */
+      dtext: (ops, str, { x, y, rgba }) => ops.push(...encodeTextRun(str, {
+        x: dpx(x), y: dpx(y), size: dpx(TEXT_PX), rgba, flags: DLT_MONO,
+      })),
+      dring: (ops, x, y, w, h, rgba, width) => ops.push({
+        op: DL_STROKE_RECT,
+        a0: dpx(x), a1: dpx(y), a2: dpx(x + w) - dpx(x), a3: dpx(y + h) - dpx(y),
+        a4: rgba, a5: width,
+      }),
+    };
+  };
+
   const paintAsk = () => {
     /* AN ERRNO AND NOT `false`, because the caller tests `< 0`: a boolean here read as success and
      * `ask` would have returned 0 for a dialog it never drew. -EINVAL is what "there is no dialog to
      * draw" is — the call named no window. */
     if (!dialog) return -EINVAL;
-    const s = dialog.S;
-    const dpx = (v) => EDITOR_METRICS.toSurface(v, s);
-    const dfill = (ops, x, y, w, h, rgba) => ops.push({
-      op: DL_FILL_RECT,
-      a0: dpx(x), a1: dpx(y), a2: dpx(x + w) - dpx(x), a3: dpx(y + h) - dpx(y), a4: rgba,
-    });
-    /* NO `DLT_ELLIPSIS` AND NO `maxWidth`, which is the opposite of what this program's own `text`
-     * helper does and is the measured choice: the renderer does not implement either (see
-     * `fitMono`). Every run here is cut to its box by `fitMono` BEFORE it is encoded, so the width
-     * the program believes in is the width that is drawn. */
-    const dtext = (ops, str, { x, y, rgba }) => ops.push(...encodeTextRun(str, {
-      x: dpx(x), y: dpx(y), size: dpx(TEXT_PX), rgba, flags: DLT_MONO,
-    }));
+    const { dfill, dtext, dring } = painterFor(dialog);
 
     const w = dialog.w;
     const h = dialog.h;
@@ -2120,14 +2417,7 @@ export function run(env) {
           dfill(ops, r.x + ASK_BTN_PAD + row.accel * cellCss,
             r.y + Math.round((ASK_BTN_H - LINE_H) / 2) + TEXT_DY + TEXT_PX + 1, cellCss, 1, INK);
         }
-        if (i === dialog.focus) {
-          ops.push({
-            op: DL_STROKE_RECT,
-            a0: dpx(r.x), a1: dpx(r.y),
-            a2: dpx(r.x + r.w) - dpx(r.x), a3: dpx(r.y + r.h) - dpx(r.y),
-            a4: INK, a5: ASK_RING_W,
-          });
-        }
+        if (i === dialog.focus) dring(ops, r.x, r.y, r.w, r.h, INK, ASK_RING_W);
       }
     }
 
@@ -2516,6 +2806,7 @@ export function run(env) {
        * batches arrive on two fds, so one `lastClientEvent` over both would hand a dialog the
        * document's box. */
       const askClient = isDialog ? env.std.lastClientEvent(evs) : null;
+      const saveAsClient = isSaveAs ? env.std.lastClientEvent(evs) : null;
       for (const ev of evs) {
         /**
          * THE DIALOG CAN GO MID-BATCH, AND `isDialog` IS A BOOLEAN TAKEN BEFORE THE FIRST EVENT.
@@ -2535,6 +2826,12 @@ export function run(env) {
          * own handlers would answer a close request by asking a second time.
          */
         if (isDialog && !dialog) continue;
+        /* THE SAME SHAPE ON THE OTHER DIALOG, and it was reachable by the same route. `closeSaveAs`
+         * sets `saveAs` to null, and the branches below kept being entered on the rest of the
+         * drained batch — Esc followed by a `WEV_ITEM` from the type menu reads `saveAs.menu` on
+         * null, and a press on its Cancel reads `saveAs.S`. One guard, for the reason the comment
+         * above gives: past this line `isSaveAs` implies `saveAs !== null`. */
+        if (isSaveAs && !saveAs) continue;
         /* WHERE THE KEYBOARD WENT, which this program dropped until a mark existed to care. The
          * caret and a selection are both drawn FILLED while the keyboard is here and OUTLINED
          * while it is elsewhere, so the picture owes a repaint on a focus change and on nothing
@@ -2577,6 +2874,24 @@ export function run(env) {
             dialog.w = fit.w / fit.dpr;
             dialog.h = fit.h / fit.dpr;
             askRepaint = true;
+            continue;
+          }
+          /* AND THE SAME FOR THE SAVE AS DIALOG, on its OWN collapsed event. Three windows and
+           * three `lastClientEvent` calls: one collapse over all three fds would hand one window
+           * another's box, which is the defect the document/dialog pair's comment already names. */
+          if (isSaveAs) {
+            if (ev !== saveAsClient || frozenSurface) continue;
+            const fit = env.std.resurface(env, saveAs.fd, ev);
+            if (fit.errno) {
+              account.refusedSurfaces += 1;
+              account.surfaceWhy = `win_surface (save as): ${env.std.errnoName(fit.errno)}`;
+              continue;
+            }
+            account.saveAsResurfaces += 1;
+            saveAs.S = fit.dpr;
+            saveAs.w = fit.w / fit.dpr;
+            saveAs.h = fit.h / fit.dpr;
+            paintSaveAs();
             continue;
           }
           if (!isDoc) continue;
@@ -2665,7 +2980,7 @@ export function run(env) {
             }
             const at = env.std.cssPointAt(ev, dialog.S);
             const boxes = askButtonBoxes(dialog.w, dialog.h);
-            const hit = askLive(boxes) ? askButtonAt(boxes, at.x, at.y) : -1;
+            const hit = askLive(boxes) ? buttonAt(boxes, at.x, at.y) : -1;
             if (ev.mods & WPTR_MOVE) {
               if (hit !== dialog.hover) { dialog.hover = hit; askRepaint = true; }
               continue;
@@ -2710,6 +3025,86 @@ export function run(env) {
                 if (verdict === ASK_CLOSED) break;
                 if (verdict === ASK_STAYED) { repaint = true; askRepaint = false; }
               }
+              continue;
+            }
+            continue;
+          }
+          /**
+           * ---- A PRESS IN THE SAVE AS DIALOG ------------------------------------------------
+           *
+           * THE SAME DOWN-AND-UP RULE AS THE CLOSE DIALOG and for a weaker but still real version
+           * of its reason: `Save` writes a file, so a mis-aimed press a reader drags off must
+           * answer nothing. The code is NOT shared with the branch above, and that is a decision —
+           * the two dialogs answer different things (`answerAsk`'s three verdicts against a save, a
+           * cancel and a popup), so a merged branch would need a parameter telling the cases apart,
+           * which is this repo's own test for when not to merge.
+           *
+           * THREE TARGETS AND NOT TWO: the two buttons, and the type field, which is a control
+           * because `win_menu` needs a press to raise a popup from. `SA_HIT_TYPE` sits below
+           * `buttonAt`'s `-1` so the two spaces never collide.
+           */
+          if (isSaveAs) {
+            account.saveAsPointers += 1;
+            if (ev.mods & WPTR_LEAVE) {
+              /* A LEAVE CARRIES NO POSITION (constraint 304), so it CLEARS the hover and is never
+               * hit-tested. It does NOT clear `press`: the host holds a pointer capture, so a press
+               * dragged off the canvas keeps arriving and the up is what decides. */
+              if (saveAs.hover !== -1) { saveAs.hover = -1; paintSaveAs(); }
+              continue;
+            }
+            const at = env.std.cssPointAt(ev, saveAs.S);
+            const btns = saveAsButtonBoxes(saveAs.w, saveAs.h);
+            const box = saveAsBoxes(saveAs.w, saveAs.h);
+            const onBtn = saveAsLive(btns) ? buttonAt(btns, at.x, at.y) : -1;
+            const hit = onBtn >= 0 ? onBtn : (inBox(box.type, at.x, at.y) ? SA_HIT_TYPE : -1);
+            if (ev.mods & WPTR_MOVE) {
+              if (hit !== saveAs.hover) { saveAs.hover = hit; paintSaveAs(); }
+              continue;
+            }
+            if (ev.mods & WPTR_DOWN) {
+              /* THE PRIMARY BUTTON ONLY, for the close dialog's measured reason: a right press
+               * travels as an ordinary `WPTR_DOWN` with its button in `buttons`, so without this a
+               * right-click on `Save` wrote a file from the gesture that everywhere else in this
+               * shell asks for a menu. Tested on the DOWN, because `event.buttons` on a release
+               * reports what is still held. */
+              if (!(pointerAt(ev).buttons & BTN_PRIMARY)) {
+                account.saveAsNonPrimary += 1;
+                continue;
+              }
+              if (!saveAsLive(btns)) account.saveAsRowDropped += 1;
+              saveAs.press = hit;
+              saveAs.hover = hit;
+              /* A PRESS ON A BUTTON MOVES THE RING ONTO IT, and a press anywhere else TAKES THE
+               * RING OFF — back to the name field, which is where the keyboard belongs by default
+               * (see `focus: -1` in `openSaveAs`). A press in the field must not leave Enter
+               * pointing at a button the reader has looked away from. */
+              saveAs.focus = onBtn >= 0 ? onBtn : -1;
+              paintSaveAs();
+              continue;
+            }
+            if (ev.mods & WPTR_UP) {
+              const pressed = saveAs.press;
+              saveAs.press = -1;
+              if (pressed >= 0 && pressed === hit) {
+                account.saveAsClicks += 1;
+                if (SA_ANSWERS[pressed].key === "esc") {
+                  closeSaveAs();
+                  account.saveAsCancels += 1;
+                  continue;
+                }
+                if (commitSaveAs()) repaint = true;
+                /* `commitSaveAs` CLOSES THE DIALOG ON SUCCESS, so the repaint below must not run
+                 * over a null — `noteSaveAs` and `paintSaveAs` both refuse one, which is what makes
+                 * this safe rather than ordered. */
+                if (saveAs) paintSaveAs();
+                continue;
+              }
+              if (pressed === SA_HIT_TYPE && hit === SA_HIT_TYPE) {
+                account.saveAsClicks += 1;
+                raiseTypeMenu();
+                continue;
+              }
+              paintSaveAs();
               continue;
             }
             continue;
@@ -2865,7 +3260,7 @@ export function run(env) {
            * document between them. It is refused where the reader is looking. */
           if (saveAs) {
             account.refusals += 1;
-            writeSaveAs(["", "  finish or cancel this Save As first.", ...saveAsField()]);
+            noteSaveAs("finish or cancel this Save As first.");
             continue;
           }
           if (!dirty) {
@@ -2905,7 +3300,7 @@ export function run(env) {
           if (!ext) continue;
           account.typePicks += 1;
           saveAs.ext = ext;
-          writeSaveAs([saveAsTypeLine(), "", `${SA_NAME}${saveAs.stem}`]);
+          paintSaveAs();
           continue;
         }
         if (ev.type !== WEV_KEY) continue;
@@ -2967,28 +3362,72 @@ export function run(env) {
            * rule: Enter commits, Esc abandons, Backspace deletes and a printable byte is typed.
            * Everything else is swallowed rather than passed through, because a ctrl-S that reached
            * the editor from here would save to the path this dialog is in the middle of changing. */
-          if (bytes.length === 0) continue;
+          if (bytes.length === 0) {
+            /* A KEY THAT IS NOT BYTES, which is the keysym space — and the only ones this dialog
+             * answers are the two that move the ring. `WKEY_TAB` is not among them: Tab IS bytes
+             * (constraint 299, `bytesForKey` spells it 9), so it arrives through the branch
+             * below. */
+            /* `sym` IS THE OUTER ONE — `keysymOf(ev)` — AND MUST NOT BE SHADOWED. A local
+             * `const sym = ev.a | 0` read the BYTE COUNT: `keysymOf` returns 0 unless `ev.a` is 0
+             * and puts the symbol in `ev.c` (`src/abi.mjs`), and this branch is only entered when
+             * `keyBytesOf` came back empty — so `ev.a` is 0 here by construction, `step` was always
+             * 0, and Left/Right moved the ring NOWHERE. Nothing threw and nothing drew wrong; the
+             * two arrow keys were simply inert, where the close dialog's identical pair works. */
+            const step = sym === WKEY_LEFT ? -1 : (sym === WKEY_RIGHT ? 1 : 0);
+            if (step === 0 || saveAs.focus < 0) continue;
+            saveAs.focus = (saveAs.focus + step + SA_ANSWERS.length) % SA_ANSWERS.length;
+            account.saveAsFocusMoves += 1;
+            paintSaveAs();
+            continue;
+          }
           const field = bytes[0];
-          if (field === KEY_ENTER) { if (commitSaveAs()) repaint = true; continue; }
+          /* ENTER BELONGS TO THE FIELD UNTIL THE RING IS ON A BUTTON, and then it belongs to the
+           * button. That is what `focus: -1` buys: a reader who never pressed Tab gets the field's
+           * Enter, which is this dialog's whole purpose, and a reader who tabbed to `Cancel` gets
+           * the button they are looking at rather than a save. */
+          if (field === KEY_ENTER) {
+            if (saveAs.focus >= 0 && SA_ANSWERS[saveAs.focus].key === "esc") {
+              closeSaveAs();
+              account.saveAsCancels += 1;
+              continue;
+            }
+            if (commitSaveAs()) repaint = true;
+            continue;
+          }
           if (field === KEY_CTRL_T) { raiseTypeMenu(); continue; }
           if (field === KEY_ESCAPE) {
             closeSaveAs();
             account.saveAsCancels += 1;
             continue;
           }
+          /* TAB MOVES THE RING ONTO THE BUTTONS AND ROUND THEM, and Shift+Tab the other way. It
+           * does NOT type: Tab is bytes here (9), so without this branch it would fall through to
+           * the printable test — 9 is below `PRINTABLE_LO`, so it was silently swallowed, which is
+           * a dialog whose buttons no keyboard can reach. */
+          if (field === KEY_TAB) {
+            const back = (ev.mods | 0) & WMOD_SHIFT;
+            const n = SA_ANSWERS.length;
+            saveAs.focus = saveAs.focus < 0
+              ? (back ? n - 1 : 0)
+              : (saveAs.focus + (back ? -1 : 1) + n) % n;
+            account.saveAsFocusMoves += 1;
+            paintSaveAs();
+            continue;
+          }
           if (field === KEY_BACKSPACE) {
             if (saveAs.stem.length > 0) {
               saveAs.stem = dropLast(saveAs.stem);
-              // `\b` space `\b` ERASES. The widget overwrites at the cursor, so the space is what
-              // clears the cell and the second `\b` is what leaves the cursor on it.
-              env.fs.write(saveAs.fd, env.std.bytes("\b \b"));
+              /* A REPAINT AND NOT `\b` space `\b`. That sequence was the text widget's erase — it
+               * overwrites at the cursor, so the space cleared the cell and the second `\b` put the
+               * cursor back on it — and a surface has no cursor to move. The field is redrawn from
+               * `stem`, which is the only reading of it either way. */
+              paintSaveAs();
             }
             continue;
           }
           if (field >= PRINTABLE_LO) {
-            const typed = env.std.text(bytes);
-            saveAs.stem += typed;
-            env.fs.write(saveAs.fd, env.std.bytes(typed));
+            saveAs.stem += env.std.text(bytes);
+            paintSaveAs();
           }
           continue;
         }

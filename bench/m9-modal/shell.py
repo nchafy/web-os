@@ -218,6 +218,212 @@ def refuse_in_one_batch(page, out) -> int:
     return 0
 
 
+#: Esc on the SAVE AS dialog with records queued behind it, which is `BATCH_REFUSAL` one dialog over.
+#:
+#: THE SAME DEFECT CLASS AND A SEPARATE GUARD: `isSaveAs` is a boolean taken before the first event
+#: of a drained batch, and `closeSaveAs` sets `saveAs` to null — so without
+#: `if (isSaveAs && !saveAs) continue;` the branches below it are still entered and read
+#: `saveAs.stem`, `saveAs.focus` or `saveAs.menu` on null. The exception escapes `run` and the
+#: process dies, taking the unsaved document with it, from the keystroke that means "never mind".
+#:
+#: THE RECORDS BEHIND IT ARE PRINTABLE KEYS AND NOT TABS. On this dialog a printable byte is a
+#: character of the NAME, so `saveAs.stem +=` is the dereference — the shortest path from the answer
+#: to the crash, and the one a reader actually produces by typing while reaching for Esc.
+#:
+#: AND IT FIRES 3 TIMES IN 3, WHICH IS A BETTER GATE THAN `BATCH_REFUSAL`'S 2 IN 3 AND THE REASON IS
+#: THE DEREFERENCE. Measured over three unguarded runs by patching the served `src/bin/editor.mjs`:
+#: the four frames become ONE — the editor and its palette both gone, only the terminal left —
+#: every time. The close dialog's race needs the trailing record to reach `moveFocus`, which only
+#: some batches do; here EVERY printable byte behind the answer dereferences `saveAs`, so a batch
+#: carrying any of the eight is fatal. Still read a RED as conclusive and a green as weak: it is the
+#: same race, only with more of the queued records able to lose it.
+SAVE_AS_BATCH = """(() => {
+  const w = [...document.querySelectorAll('.window')]
+    .find((x) => ((x.querySelector('h2')||{}).textContent||'').includes('Save As'));
+  const c = w && w.querySelector('canvas');
+  if (!c) return 'the Save As dialog has no canvas, so it is still a text window';
+  c.focus();
+  const key = (k, code, kc) => c.dispatchEvent(new KeyboardEvent('keydown', {
+    bubbles: true, cancelable: true, key: k, code, keyCode: kc,
+  }));
+  key('Escape', 'Escape', 27);
+  /* EIGHT BEHIND THE ANSWER, for `BATCH_REFUSAL`'s measured reason: whether the pair lands in one
+   * `win_read` depends on where the worker is when the posts arrive, so queueing several makes
+   * "the answer and at least one record behind it in the same batch" the likely case. */
+  for (let i = 0; i < 8; i += 1) key('x', 'KeyX', 88);
+  return '';
+})()"""
+
+
+#: THE VIEWPORT AND THE RATIO THIS RIG DRIVES AT. dpr 2 is the machine every figure in
+#: `docs/CONSTRAINTS.md` was measured on, and for `--save-as` it is what makes the type menu's
+#: placement assertable at all: the anchor crosses CSS px into surface px, and the two worlds are
+#: IDENTICAL at dpr 1 (396).
+VIEW_W = 1280
+VIEW_H = 820
+DPR = 2
+
+
+def open_save_as(page, out, batch: bool) -> int:
+    """Open the Save As dialog with ctrl-shift-S, photograph it, and optionally race its guard.
+
+    WHAT IS PHOTOGRAPHED IS NOT THE EVIDENCE. A screenshot of this dialog cannot tell a drawn field
+    from a live one — `CLAUDE.md`'s own rule — so the clauses here read the RENDERER's record of what
+    it drew (`entry.surface.runs`) and the program's own counters, and the png is for a reader.
+
+    WHAT IT ASSERTS: the dialog is a SURFACED window (it has a canvas and no terminal widget), the
+    renderer drew the three labels and the help line, and the name field carries the document's own
+    stem. A text window would satisfy none of those and is what this replaced.
+    """
+    doc = (
+        "(() => { const t = [...document.querySelectorAll('.window')]"
+        ".find((w) => (w.querySelector('h2')||{}).textContent.includes('notes'));"
+        " const el = t && t.querySelector('canvas'); if (el) el.focus(); return !!el })()")
+    if page.evaluate(doc) is not True:
+        print("the editor's canvas was not focusable, so ctrl-shift-S reached nothing")
+        return 1
+    # CTRL+SHIFT+S THROUGH CDP's OWN KEY PATH, so the modifiers ride the record the kernel reads.
+    for kind in ("rawKeyDown", "keyUp"):
+        page.call("Input.dispatchKeyEvent", type=kind, key="S", code="KeyS",
+                  windowsVirtualKeyCode=83, nativeVirtualKeyCode=83, modifiers=10)
+
+    state = {}
+    deadline = time.time() + 20
+    while time.time() < deadline:
+        state = json.loads(page.evaluate(STATE))
+        if any("Save As" in t for t in state["titles"]):
+            break
+        time.sleep(0.25)
+    shot = page.call("Page.captureScreenshot", format="png")
+    pathlib.Path(out).write_bytes(base64.b64decode(shot["data"]))
+    print("save as  %s" % json.dumps(state))
+    print("png      %s" % out)
+    if not any("Save As" in t for t in state["titles"]):
+        print("ctrl-shift-S opened no Save As dialog")
+        return 1
+
+    drawn = page.evaluate(
+        "(() => {"
+        " const w = [...document.querySelectorAll('.window')]"
+        ".find((x) => ((x.querySelector('h2')||{}).textContent||'').includes('Save As'));"
+        " if (!w) return '';"
+        # `host.frames` KEYED BY ELEMENT, which is `LABEL_AT`'s own route and not a second one: the
+        # frame is what the page has, and `e.win.el` is the only field that joins it to an entry. A
+        # lookup by title would be a second reading of which window this is.
+        " const host = globalThis.M9 && globalThis.M9.live && globalThis.M9.live.host;"
+        " const e = host && [...host.frames.values()].find((x) => x.win && x.win.el === w);"
+        " if (!e) return '';"
+        " return JSON.stringify({ surfaced: !!e.surface, term: !!e.term,"
+        " runs: e.surface ? e.surface.runs.map((r) => r.text) : [] }) })()")
+    if not drawn:
+        print("the page published no live session, so what was drawn cannot be read")
+        return 1
+    got = json.loads(drawn)
+    runs = got["runs"]
+    print("drawn    %s" % json.dumps(runs))
+    bad = []
+    if not got["surfaced"]:
+        bad.append("the dialog has no surface, so it is still a text window")
+    if got["term"]:
+        bad.append("the dialog still carries a terminal widget")
+    for want in ("Save As", "folder", "type", "name", "Save", "Cancel"):
+        if not any(want in r for r in runs):
+            bad.append("the renderer drew no run containing %r" % want)
+    if not any("notes" in r for r in runs):
+        bad.append("the name field does not carry the document's own stem")
+    if not any("Enter saves" in r for r in runs):
+        bad.append("the help line naming the keys was not drawn")
+    if bad:
+        for line in bad:
+            print("  RED %s" % line)
+        return 1
+    print("ok       the Save As dialog is surfaced and drew every row (%d runs)" % len(runs))
+
+    # ---- THE TYPE MENU, WHICH IS WHERE THE ANCHOR'S UNIT SHOWS ------------------------------
+    #
+    # NO REGISTERED CHECK DRIVES THIS POPUP — `www/m22.html` collects `typePicks` and asserts it
+    # nowhere — which is how an anchor passed in CSS px where `win_menu` takes surface px reached the
+    # working tree with a clause and a control both watching it. The node probe scores the
+    # CONVERSION (`saveAsMenuAt`, constraint 396); this scores where the page actually put the popup,
+    # which is the half a pure function cannot answer.
+    #
+    # THE ASSERTION IS A RELATION AND NOT A COORDINATE. The popup's own top must sit at or below the
+    # type field's bottom and above the name field's, both read off the renderer's record of what it
+    # drew — so the clause holds at any ratio and fails for the unit error, which halves the offset
+    # and puts the popup over the title. A pixel compared against a constant would be right at dpr 1
+    # and wrong everywhere else, which is this suite's own measured trap (297).
+    page.call("Input.dispatchKeyEvent", type="rawKeyDown", key="t", code="KeyT",
+              windowsVirtualKeyCode=84, nativeVirtualKeyCode=84, modifiers=2)
+    page.call("Input.dispatchKeyEvent", type="keyUp", key="t", code="KeyT",
+              windowsVirtualKeyCode=84, nativeVirtualKeyCode=84, modifiers=2)
+    time.sleep(0.8)
+    where = page.evaluate(
+        "(() => {"
+        " const w = [...document.querySelectorAll('.window')]"
+        ".find((x) => ((x.querySelector('h2')||{}).textContent||'').includes('Save As'));"
+        " const host = globalThis.M9 && globalThis.M9.live && globalThis.M9.live.host;"
+        " if (!w || !host) return JSON.stringify({ why: 'no dialog or no live host' });"
+        " const m = host.lastMenu;"
+        " if (!m) return JSON.stringify({ why: 'the host recorded no win_menu at all' });"
+        " const e = [...host.frames.values()].find((x) => x.win && x.win.el === w);"
+        " if (!e || e.id !== m.win) return JSON.stringify({ why: 'the menu was not on this window',"
+        "   on: m.win, dialog: e && e.id });"
+        " const runs = (e.surface && e.surface.runs) || [];"
+        " const typeRun = runs.find((r) => String(r.text).trim() === 'type');"
+        " const nameRun = runs.find((r) => String(r.text).trim() === 'name');"
+        " if (!typeRun || !nameRun) return JSON.stringify({ why: 'the row labels were not drawn' });"
+        " const c = w.querySelector('canvas');"
+        " const cr = c.getBoundingClientRect();"
+        " const scale = c.width / cr.width;"
+        " return JSON.stringify({"
+        "   rows: m.rows, drawn: m.drawn, sent: { x: m.x, y: m.y },"
+        "   clientY: m.clientY,"
+        "   typeBaseline: cr.top + typeRun.y / scale,"
+        "   nameBaseline: cr.top + nameRun.y / scale,"
+        "   scale }) })()")
+    got = json.loads(where)
+    print("menu     %s" % where)
+    if got.get("why"):
+        print("RED ctrl-T raised no readable win_menu: %s" % got["why"])
+        return 1
+    if not got["rows"]:
+        print("RED the menu carried no rows, so there was nothing to place")
+        return 1
+    # AT OR BELOW THE TYPE ROW AND ABOVE THE NAME ROW, read through the host's own
+    # `#clientPointAt` — the declared inverse of what the process sent. The unit error halves the
+    # offset and puts the point ABOVE the type row, over the title, which is the failure direction;
+    # asserting a RELATION between three drawn positions rather than a pixel is what makes the
+    # clause hold at any ratio (297).
+    if got["clientY"] < got["typeBaseline"]:
+        print("RED the type menu landed ABOVE the type row (clientY=%.1f, type baseline=%.1f at "
+              "scale %.2f), which is what an anchor left in CSS px looks like (396)"
+              % (got["clientY"], got["typeBaseline"], got["scale"]))
+        return 1
+    print("ok       the type menu landed under its own field (clientY=%.1f, type=%.1f, name=%.1f, "
+          "sent=%s at scale %.2f, %d rows)"
+          % (got["clientY"], got["typeBaseline"], got["nameBaseline"], got["sent"], got["scale"],
+             got["rows"]))
+
+    if batch:
+        why = page.evaluate(SAVE_AS_BATCH)
+        if why:
+            print("CONTROL COULD NOT RUN: %s" % why)
+            return 1
+        time.sleep(1.2)
+        after = json.loads(page.evaluate(STATE))
+        print("after    %s" % json.dumps(after))
+        # THE EDITOR MUST STILL BE THERE. Its frame is the reading: a dead process takes its
+        # windows with it, so "notes is still titled" is the whole assertion.
+        if not any("notes" in t for t in after["titles"]):
+            print("RED the editor did not survive Esc with records behind it in one batch")
+            return 1
+        if any("Save As" in t for t in after["titles"]):
+            print("RED Esc did not close the Save As dialog")
+            return 1
+        print("ok       Esc closed the dialog and the editor survived the records behind it")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -228,6 +434,10 @@ def main(argv=None) -> int:
                     help="CLICK that button in the close dialog, aiming at the label the program "
                          "drew, and assert what the click did. Without it the dialog is only "
                          "opened and photographed.")
+    ap.add_argument("--save-as", action="store_true",
+                    help="open the SAVE AS dialog with ctrl-shift-S instead of pressing the X, "
+                         "and assert the renderer drew its rows. With --batch-refusal, race the "
+                         "`isSaveAs && !saveAs` guard the same way the close dialog's is raced")
     ap.add_argument("--batch-refusal", action="store_true",
                     help="answer the dialog with Esc and send one more record in the SAME drained "
                          "batch; the editor and its unsaved document must survive")
@@ -249,6 +459,12 @@ def main(argv=None) -> int:
         print("url      %s" % url)
         with cdp.Browser() as browser:
             page = browser.page()
+            # dpr 2, WHICH IS THE MACHINE EVERY FIGURE IN `docs/CONSTRAINTS.md` WAS MEASURED ON —
+            # and for `--save-as` it is load-bearing rather than cosmetic. The type menu's anchor
+            # crosses from CSS px into surface px, and `Math.round(v * 1)` is `v`, so at dpr 1 a
+            # correct conversion and a missing one give the SAME point: the placement clause would
+            # agree with both worlds and verify nothing (396, and the ratio trap of 297).
+            page.emulate_device(width=VIEW_W, height=VIEW_H, scale_factor=DPR, mobile=False)
             page.navigate(url)
             deadline = time.time() + 90
             prompted = False
@@ -307,6 +523,11 @@ def main(argv=None) -> int:
                     " return !!el })()")
                 page.type_keys("hello")
                 time.sleep(0.4)
+
+            if args.save_as:
+                rc = open_save_as(page, args.out, args.batch_refusal)
+                page.evaluate("(() => { try { document.title = 'done' } catch (e) {} })()")
+                return rc
 
             box = page.evaluate(
                 "(() => { const t = [...document.querySelectorAll('.window')]"

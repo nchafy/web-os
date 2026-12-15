@@ -4059,7 +4059,10 @@ and
     `src/kernel/io-inline.mjs` already implements the same `request()` surface, so the cost is the
     measured inline penalty (constraints 58, 59) and no second storage edge. The `bench=1` guard
     stays on `cfg.ioInline` alone: the control is still a control, and RAM mode is a product path
-    that a page may not ask for.
+    that a page may not ask for. **THAT LAST CLAUSE IS SUPERSEDED BY 395** — a page may now ask for
+    the device, and the `bench=1` guard still stays on `cfg.ioInline` alone, for a reason this
+    sentence had conflated with it: `ioInline` selects a different EDGE over the same device, and
+    only that can publish one device's latencies under another device's name.
     **THE PREFLIGHT ROW BECOMES OPTIONAL AND `required` BECOMES DATA.** `www/index.html` had the
     requirement as a test on the row's name (`name !== 'backdrop-filter'`); three of its ten rows
     are now optional for three unrelated reasons, so it is a fourth field on the row instead — a
@@ -4931,3 +4934,113 @@ and
     attempt. `bench/m37-doom/controls.mjs` now asserts two directions held together produce two
     thrusts a tic, and that releasing one leaves the other held. The repeat machinery stays as the
     fallback for a window that did not ask, with `--control hold-without-a-repeat` on that path.
+
+395. **A deployed reader's edits must not outlive their tab, so the build chooses the storage
+    device and the flag is a file the publisher writes rather than one it rewrites.** Asked for:
+    *"instead of having the save be persistent, when saving changes they should all just be in the
+    local browser. on reload it should reset. only when an admin/edit flag is enabled will saves be
+    persistent."* The device already existed — 364 built the ramdisk for a browser that refuses the
+    OPFS sync handle — so this adds no storage code at all. `cfg.ephemeral` is asked in
+    `src/kernel/kernel.mjs` BEFORE `syncHandleWorks`, because the probe is the thing that touches
+    OPFS and an ephemeral boot must not: a reader who is told their session will be forgotten and
+    whose volume is opened anyway has been told something false.
+    **THE FLAG IS GENERATED AND THE REPOSITORY HAS NO COPY, which is forced by a clause that was
+    already there.** The first design rewrote `export const EPHEMERAL = false` to `true` inside a
+    published copy of a repository file. `scripts/publish.py`'s own header says every published file
+    is copied byte for byte and no path inside one is edited, and
+    `theServedBytesAreTheRepoBytes` in `bench/m30-endpoint/probe.py` asserts exactly that — so the
+    rewrite would have shipped and then reddened a clause about something else, which is the worst
+    available order for finding it out. `_headers` and `/build.json` already show the shape a
+    generated file takes here, and `BUILDCONF_AS` joins them. `GENERATED_AS` is the one list the
+    closure walker and the byte-identity clause both read, so a fourth generated file needs no
+    second edit.
+    **THAT FIXES THE POLARITY AND COSTS THE FAIL-CLOSED DEFAULT, WHICH IS STATED RATHER THAN
+    QUIETLY TRADED.** Absence now means the repository — a developer's tree — and so means
+    persistence; presence means a published bundle and means ephemeral. The safer default would be
+    the other way round, and it is unavailable: a generated-only file is absent in every local tree,
+    so defaulting to ephemeral would make the flag unreachable and the feature a no-op. What guards
+    the deployed direction instead is that `publish.py` always writes the file (`--omit buildconf`
+    is the one world without it, and it is that gate's own negative control) and that
+    `thePublishedBuildIsToldToForgetItsVolume` reads it off the wire of the ASSEMBLED bundle. A
+    malformed flag is the one remaining asymmetric case and takes the ephemeral branch.
+    **TWO CLAUSES AND NOT ONE, because the file and the device are two readings.** A flag the page
+    fetched and failed to pass through leaves `store: 'opfs'` under a correct bundle, with no error
+    anywhere and an identical desktop; `theBootedProductForgetsItsVolume` reads
+    `report.seed.store`, which is the kernel's own answer. `--control omit-buildconf` moves exactly
+    those two and nothing else — the world boots, mounts every tree and draws every icon, which is
+    the whole reason this defect would have shipped unnoticed.
+    **WHAT IT COSTS, MEASURED AND UNMEASURED.** An ephemeral volume takes 364's inline storage edge,
+    so a deployed reader loses the I/O worker's head-of-line protection (constraints 58, 59). Those
+    figures were taken against OPFS flushes — a 260 µs `flush()` against a 5 µs write — and a
+    ramdisk performs none, so they are an upper bound and the ramdisk's own contention cost is
+    **not measured**. `STORE.quota` is `null` on RAM (364), so `df` draws `-` and a runaway write
+    grows tab memory with nothing to refuse it.
+    **AND IT BREAKS ONE EXISTING PROBE'S POSITIVE CONTROL, WHICH IS A REFUSAL AND NOT A CLAUSE.**
+    `bench/shell-landing/firefox-storage-mode.py` asserts `aDefaultProfileIsOnOpfs` as its declared
+    positive control — without it, a machine that can never get a handle reads as every mode being
+    the cause — and its own header documents `--url https://nickchafy.com/`. Against a published
+    build the kernel forces the ramdisk before the probe runs, so that control goes red for a reason
+    that is not a storage mode, while the two refusing-mode clauses pass HAVING MEASURED NOTHING:
+    `ram` is the answer in every profile there. That is the *positive control that reached nothing*
+    species. The probe now reads `report.ephemeral` and refuses the run outright, because a harness
+    must fail when it cannot reach what it was pointed at — a clause would have been one more
+    verdict about a device the run could not see. `bench/m19a-seed/probe.py` and `check_m2` remain
+    exposed the same way and are recorded against 364, unchanged. Found by a critic.
+
+396. **A dialog that is a text pane inside a glass frame is the one window in this shell that does
+    not look like the shell, so the editor's two dialogs draw display lists — and the second one's
+    `win_menu` anchor changes unit when it is surfaced.** Asked for: *"i want to make the save
+    prompt for text editor in web-os to follow the same aesthetic as the desktop+window pane
+    aesthetic, insteado f just text."* Both dialogs wrote bytes with `fs.write`, which the page
+    rendered with `src/wm/terminal.mjs` — a white monospace pane behind Aero chrome, beside a
+    document that had been a display list since M29.
+    **`win_surface` IS A ONE-WAY DOOR, so the text write is GONE and not kept beside the drawing.**
+    `Window.writeCells` answers -EINVAL once a window has a surface (`src/kernel/wins.mjs`), so a
+    dialog cannot be half-converted: a `fs.write` left in place is an errno nobody reads.
+    **THE ANCHOR IS THE WHOLE OF WHAT SURFACING COST THE SAVE AS DIALOG.** `win_menu` takes surface
+    px for a surfaced window and CELLS for a text one (248). The text version found its own type
+    line by searching the written block for its label and used that index as the row — derived, so a
+    moved line could not move the popup. The surfaced version derives it the same way from a
+    different source: `saveAsBoxes` is the one definition of where the type FIELD is, and the popup
+    opens at that field's bottom-left corner. **Nothing raises when this is wrong** — the kernel
+    opens a correct popup, with the right rows and icons, over the name a reader is typing — so
+    `--control anchor-on-the-name-row` in `bench/m29-editor/probe.mjs` is the gate, and it moves
+    `sa-anchor` while leaving `sa-rows` intact.
+    **A REPAINT REPLACES AN APPEND, AND THAT CHANGES WHAT A REFUSAL IS.** The text dialog grew
+    downwards: nine call sites wrote `["", "  <why>", ...saveAsField()]`, adding the message and
+    re-writing the field under it, and `top` tracked how far the type line had slid. A surface has no
+    transcript, so a refusal is `saveAs.note` — one line, replaced — through one `noteSaveAs`.
+    **TWO STALE BOOLEANS, ONE FIXED PER DIALOG, AND THE SECOND WAS FOUND BY LOOKING FOR THE FIRST
+    AGAIN.** `isDialog` and `isSaveAs` are taken once per drained batch, and `answerAsk`/`closeSaveAs`
+    set their object to null — so the rest of the batch still entered the branch and dereferenced it.
+    The exception escapes `run` and kills the process, so the answer meaning *keep editing* destroyed
+    the editor and the unsaved document. `bench/m9-modal/shell.py --batch-refusal` races the close
+    dialog's and fires 2 of 3; `--save-as --batch-refusal` races this one and fires **3 of 3**,
+    measured, four frames down to one. The difference is the dereference: on the Save As dialog every
+    printable byte behind the answer reaches `saveAs.stem`, where only some batches reach
+    `dialog.focus`. **A green run of either is weak evidence and a red one is conclusive.**
+    **AND `DLT_ELLIPSIS` IS NOT IMPLEMENTED, measured, which is why the program cuts its own runs.**
+    `src/wm/surface.mjs`'s `DL_TEXT` branch reads `a5` only as a line width and `fillText`s the whole
+    string, so a run handed a `maxWidth` overflows its box in silence. `fitMono` is the program doing
+    the cut, `--control ellipsis-trusted` is the world that trusts the flag, and
+    `src/bin/files.mjs` still trusts it — recorded here rather than fixed, because the real fix is
+    implementing `a5` in the renderer.
+    **AND THE ANCHOR'S UNIT WAS WRONG IN THE FIRST CUT OF THIS CHANGE, WITH A CLAUSE AND A CONTROL
+    BOTH WATCHING IT.** `saveAsBoxes` answers in CSS px; `win_menu` takes surface px. The painter
+    passed the corner through unconverted, so the popup opened at HALF the offset on this project's
+    own dpr 2 — about 45 px above the field, over the title and the folder row — and nothing raised,
+    because the kernel opens a correct popup at a point nobody is looking at. The clause could not
+    see it: it read `saveAsBoxes`, which is CSS px and CORRECT in both worlds, and
+    `anchor-on-the-name-row` re-implemented the bend against that same pure function. **What closes
+    it is making the CONVERSION a published function** — `saveAsMenuAt(w, h, scale)` — and scoring
+    it at more than one ratio, since `Math.round(v * 1)` is `v` and the two worlds are identical at
+    dpr 1. `--control menu-anchored-in-css-px` is that world and it throws if it differs from the
+    correct answer at scale 1, which is the control on the control. **A clause over a pure CSS
+    geometry cannot gate a value that crosses into another unit**, and that is the general form.
+    Found by a critic, not by a run.
+    **A SECOND DEFECT OF THE SAME CLASS SAT BESIDE IT: `const sym = ev.a | 0` SHADOWED
+    `keysymOf(ev)`.** A keysym record carries `ev.a === 0` and the symbol in `ev.c` (`src/abi.mjs`),
+    and the branch is only entered when `keyBytesOf` came back empty — so the local was always 0,
+    `step` was always 0, and Left/Right moved the Save As ring NOWHERE while the close dialog's
+    identical pair worked. Nothing threw and nothing drew wrong; two documented keys were simply
+    inert. Also found by a critic.

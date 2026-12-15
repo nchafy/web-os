@@ -110,6 +110,7 @@ from cdp import CDPError, Session  # noqa: E402
 from serve import (  # noqa: E402
     ISOLATION_HEADERS, PROCESS_REALM_CSP, PROCESS_REALM_PREFIX, Handler, Server,
     BUILD_MANIFEST_PATH as BUILD_MANIFEST_NAME,
+    BUILDCONF_PATH as BUILDCONF_NAME,
 )
 # M11's pixel reader. A `backdrop-filter` is applied by the compositor and is unreachable from
 # script — `getImageData` reads a canvas and a DOM rasteriser applies no filter at all — so the one
@@ -142,7 +143,18 @@ PROBE_MISSING_PATH = "/src/does-not-exist.mjs"
 #: rather than typed: a literal here goes on matching a name the ABI no longer uses, so the 404 it
 #: allows would be allowed for the wrong path and the real manifest's absence would go unnoticed.
 BUILD_MANIFEST_PATH = "/" + BUILD_MANIFEST_NAME
-ALLOWED_404 = ("/favicon.ico", PROBE_MISSING_PATH, BUILD_MANIFEST_PATH)
+
+#: THE STORAGE FLAG, WHOSE ABSENCE IS THE LOCAL ANSWER AND NOT A DEFECT (395). `scripts/publish.py`
+#: WRITES it into a bundle and the repository has no copy, so every serving in this suite 404s it —
+#: the same standing as `/build.json` above, and DERIVED through `scripts/serve.py` for the same
+#: reason that one is: a literal here would pre-forgive a 404 for a path nothing requests.
+#:
+#: IT BELONGS IN THE FLAT LIST AND NOT IN `ALLOWED_404_BY_ROOT`, which is the test those three
+#: entries fail: `/www/shell.mjs` answers 200 under the repository root and 404 under `www/`, so its
+#: allowance has to be scoped or it forgives a real 404. This file is absent under EVERY root, so an
+#: unscoped allowance keeps its teeth — there is no root where a 200 here would be correct.
+BUILDCONF_404 = "/" + BUILDCONF_NAME
+ALLOWED_404 = ("/favicon.ico", PROBE_MISSING_PATH, BUILD_MANIFEST_PATH, BUILDCONF_404)
 
 #: A 404 THAT IS A PROPERTY OF THE DOCUMENT ROOT AND NOT OF THE TREE, which the flat list above
 #: cannot express: its own rule is that a path answering 200 is a failure, because the allowance
