@@ -148,6 +148,7 @@ export function run(env) {
        the DEPTH `src/kernel/procfs.mjs` names beside `syscall:`'s IDENTITY. */
     procs: 0, procCalls: 0, procReplies: 0, procErrors: 0, procInflight: 0, parked: 0,
     procReadFailures: 0,
+    procUnread: 0,
     /* The view. `sort` is the order and `excludeSelf` whether the observer is in the figures —
        both published, because both change what every cell MEANS and a clause that could not read
        them would be asserting against an unknown mode. */

@@ -109,7 +109,7 @@ const TABS = Object.freeze([
        undefined)` NaN for this one, and a NaN width hit-tests nothing and draws nothing. */
     minW: SYSCOUNT.GRID_W,
     seed: Object.freeze({
-      procReadFailures: 0, samples: 0, totalCalls: 0, lastSampleMs: 0,
+      procReadFailures: 0, procUnread: 0, samples: 0, totalCalls: 0, lastSampleMs: 0,
     }),
   }),
   Object.freeze({

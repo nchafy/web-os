@@ -781,7 +781,7 @@ function runClauses({
     const counter = mk();
     const SENTINEL = Object.freeze({ sentinel: true });
     const account = {
-      samples: 0, totalCalls: 0, procReadFailures: 0,
+      samples: 0, totalCalls: 0, procReadFailures: 0, procUnread: 0,
     };
     const ctx = {
       env: {},
@@ -801,6 +801,65 @@ function runClauses({
       ctx.traceHead === SENTINEL ? "still the sentinel"
         : `written ${ctx.traceHead.written} against ${readWindow(ring).head.written}`);
     ok("and the sample counted itself once", account.samples === 1, `samples ${account.samples}`);
+  }
+
+  /* ─ 8: a loss is marked on every meter it shortens ───────────────────────────────────────── */
+  {
+    /* An unreadable process is dropped from `procRows`, so it shortens the `in a call` meter's
+     * NUMERATOR and its DENOMINATOR as well as the `answered` meter's figures -- and `in a call`
+     * shipped with `warn: ""`, so the bar was drawn over incomplete numbers with nothing saying
+     * so. The run this band replaced covered all five figures at once: the old `live` line put
+     * them on one baseline and turned the loss ink whole, so splitting them onto two meters is
+     * what took the qualification off one of them.
+     *
+     * Asserted as the exact SET of meters that name the loss, in both directions. A membership
+     * test on one meter would pass over a band that had stopped marking the other, and a count
+     * would pass over a third meter marking a loss it is not short by. The three sub-clauses are
+     * separate because a mark that appears when nothing is lost is its own defect -- that is the
+     * permanent `0` the band's own rule forbids. */
+    const full = {
+      ringBytes: 16777216, ringCapacity: 524288, ringAvailable: 1000, ringWritten: 1000,
+      ringDropped: 0, ringUndersized: false, records: 900, enters: 450, exits: 450, names: 11,
+      missed: 0, lostEnters: 0, lostExits: 0, mismatched: 0,
+      procs: 7, parked: 3, procCalls: 100, procReplies: 98, procErrors: 0,
+      procReadFailures: 0, procUnread: 0,
+    };
+    const env = { mib: () => "16.0", noCensus: false };
+    const marks = (a) => M.METERS
+      .filter((m) => m.of(a, env).warn.includes("unreadable")).map((m) => m.id);
+    const none = marks(full);
+    const some = marks({ ...full, procUnread: 1, procReadFailures: 4 });
+    ok("an unreadable process is marked on every meter its loss shortens, and on no other",
+      some.length === 2 && some.includes("parked") && some.includes("answered"),
+      `marked: ${JSON.stringify(some)}`);
+    ok("and no meter marks it when nothing was unreadable",
+      none.length === 0, `marked with procUnread 0: ${JSON.stringify(none)}`);
+    /* And the mark is this sample's, not the window's lifetime total. `procReadFailures`
+     * accumulates and never resets, so drawing it left the amber up for the life of a window after
+     * one process exited mid-walk. Scored by holding the accumulator high and the live count at
+     * zero: a band reading the accumulator marks both meters here and must not. */
+    const stale = marks({ ...full, procUnread: 0, procReadFailures: 9 });
+    ok("and a past failure with none in this sample marks nothing",
+      stale.length === 0, `marked on the accumulator alone: ${JSON.stringify(stale)}`);
+  }
+
+  /* ─ 9: the ring's own warning carries no zero ────────────────────────────────────────────── */
+  {
+    /* An undersized ring that has not yet lapped drew `0 overwritten · ring undersized`: the gate
+     * tested `dropped > 0 || undersized` and the figure was emitted unconditionally after it. The
+     * two clauses stand on their own counts now. */
+    const ring = M.METERS.find((m) => m.id === "ring");
+    const base = {
+      ringBytes: 1024, ringCapacity: 32, ringAvailable: 10, ringWritten: 10, ringDropped: 0,
+      ringUndersized: true, records: 10, ringUndersizedWhy: "",
+    };
+    const env = { mib: () => "0.0", noCensus: false };
+    const small = ring.of(base, env).warn;
+    const lapped = ring.of({ ...base, ringDropped: 7, ringWritten: 39 }, env).warn;
+    ok("an undersized ring that has not lapped says so without drawing a zero",
+      small === "ring undersized", `drew ${JSON.stringify(small)}`);
+    ok("and one that HAS lapped names both", lapped.includes("7 overwritten")
+      && lapped.includes("ring undersized"), `drew ${JSON.stringify(lapped)}`);
   }
 
   return out;

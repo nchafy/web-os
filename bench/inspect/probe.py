@@ -232,20 +232,28 @@ METER_BAND = r"""((title) => {
       return [d[0], d[1], d[2], d[3]];
     };
     const barMidOf = (i) => px(M.meterY(i) + M.METER_BAR_DY) + Math.floor(px(M.METER_BAR_H) / 2);
+    /* The table's own right edge at the LIVE grid width, because the bar's length is derived from
+       it: a probe that read the design width would aim at a bar the window does not draw. The
+       surface's own width over the ratio is the view's `gridW` in CSS px; `entry.win.clientW` is
+       undefined on a frame entry, which made every coordinate NaN and `getImageData` threw. */
+    const right = M.tableRightFor(s.w / dpr);
+    const barW = M.meterBarW(right);
     return {
       dpr,
+      right,
+      barW,
       colheadY: px(M.COLHEAD_Y),
       headH: px(M.HEAD_H),
       meters: M.METERS.map((meter, i) => ({
         id: meter.id,
         label: meter.label,
         labelRight: px(M.PAD + M.METER_LABEL_W),
-        valueX: px(M.METER_VALUE_X),
+        valueX: px(M.meterValueX(right)),
         baseline: px(M.meterY(i)),
         /* The fill's left end, one pixel inside the track, and the track's far end. A meter with
            no fill at all reads the track colour at both; a full one reads the ink at both. */
         inkAt: at(px(M.METER_BAR_X) + 1, barMidOf(i)),
-        tailAt: at(px(M.METER_BAR_X + M.METER_BAR_W) - 2, barMidOf(i)),
+        tailAt: at(px(M.METER_BAR_X + barW) - 2, barMidOf(i)),
       })),
     };
   });
@@ -523,10 +531,9 @@ CONTROLS = {
     "no-hairline-fill": {
         "why": "a bar rounds its fill to whole pixels with no floor, so a tiny share draws nothing",
         "replace": ("/src/views/syscount.mjs",
-                    "      const w = Math.max(hair, Math.min(px(METER_BAR_W),"
-                    " Math.round(px(METER_BAR_W) * read.frac)));",
-                    "      const w = Math.min(px(METER_BAR_W),"
-                    " Math.round(px(METER_BAR_W) * read.frac));", 1),
+                    "      const w = Math.max(hair, Math.min(px(barW),"
+                    " Math.round(px(barW) * read.frac)));",
+                    "      const w = Math.min(px(barW), Math.round(px(barW) * read.frac));", 1),
         "moves": {"aNearlyEmptyBarStillDrawsItsFill"},
     },
     #: The two trace-tab worlds a reader reported. Each is the code as it shipped, one expression

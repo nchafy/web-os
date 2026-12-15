@@ -197,8 +197,18 @@ const METERS = Object.freeze([
   Object.freeze({
     id: "ring",
     label: "ring",
-    /* The kernel's instrument, not the reader's: this bar is how full the ring is, so a reader who
-       sees it pinned knows the next sample is the one that laps. */
+    /* The kernel's instrument and not the reader's: this bar is how full the ring is.
+       **It saturates on the first lap and stays there**, because `TraceRing.available` is
+       `min(written, capacity)` with no reader cursor (`src/kernel/trace.mjs`, whose docstring
+       gives the reason: a cursor would make `stat` consume records). A 16 MiB ring is 524,288
+       records, which a desktop writes in minutes -- so for most of a session this bar reads full
+       and what moves is the `overwritten` figure beside it.
+       That is stated rather than fixed, and the alternative was weighed: a bar of
+       `available / written` -- the share of the run still readable -- moves for the whole session
+       and answers "is the ring big enough" directly, but it is `1 - dropped/written` and so is the
+       loss figure in disguise. `--no-census` is D7's control over whether this view REPORTS the
+       loss, and a control that leaves the loss drawn as a bar with no figure beside it produces
+       exactly the half-clean picture D7 exists to forbid. Occupancy keeps the control sharp. */
     of: (a, { mib, noCensus }) => ({
       frac: a.ringCapacity > 0 ? a.ringAvailable / a.ringCapacity : null,
       text: `${fmtCount(a.ringAvailable)} of ${fmtCount(a.ringCapacity)}`
@@ -207,9 +217,14 @@ const METERS = Object.freeze([
          undersized ring is the other way the instrument itself can be the problem. A permanent
          `dropped: 0` trains a reader to stop reading the line; a figure that appears when it is
          non-zero is a figure they will see. `--no-census` is D7's world where it is omitted. */
-      warn: noCensus || !(a.ringDropped > 0 || a.ringUndersized) ? ""
-        : `${fmtCount(a.ringDropped)} overwritten`
-          + `${a.ringUndersized ? " · ring undersized" : ""}`,
+      warn: noCensus ? "" : [
+        /* Each clause stands on its own count, which is not the same as one gate over both: the
+           gate was `dropped > 0 || undersized` with the figure drawn unconditionally after it, so
+           an undersized ring that had not yet lapped drew `0 overwritten · ring undersized` -- a
+           permanent zero on the one line whose own rule forbids one. */
+        a.ringDropped > 0 ? `${fmtCount(a.ringDropped)} overwritten` : "",
+        a.ringUndersized ? "ring undersized" : "",
+      ].filter(Boolean).join(" · "),
     }),
   }),
   Object.freeze({
@@ -249,7 +264,15 @@ const METERS = Object.freeze([
          digits (constraint 17) and so never reaches a unit suffix. One formatter over every meter
          is what lets ONE `METER_VALUE_MAX` bound all four; a raw integer would need its own. */
       text: `${fmtCount(a.parked)} of ${fmtCount(a.procs)} processes`,
-      warn: "",
+      /* The same mark the `answered` meter carries, and the repetition is the fix rather than a
+         copy. A pid whose status could not be read is dropped from `procRows` (`sample`), so an
+         unreadable process shortens THIS meter's numerator AND its denominator -- `3 of 7` where
+         it was `3 of 8`, with the bar drawn over both. It had `warn: ""` and said nothing.
+         The run this replaced covered every one of these figures at once: the old `live` line
+         carried `procs`, `parked`, `procCalls`, `procReplies` and `procErrors` on one baseline and
+         turned `LOSS_INK` whole whenever a read had failed, so splitting the figures onto two
+         meters took the qualification off one of them. */
+      warn: a.procUnread ? `${fmtCount(a.procUnread)} unreadable` : "",
     }),
   }),
   Object.freeze({
@@ -268,7 +291,13 @@ const METERS = Object.freeze([
          looking at was measured. */
       warn: [
         a.procErrors ? `${fmtCount(a.procErrors)} errors` : "",
-        a.procReadFailures ? `${fmtCount(a.procReadFailures)} unreadable` : "",
+        /* `procUnread` is this sample's count and not the window's lifetime total, which is the
+           difference between a live reading and a scar. `procReadFailures` accumulates and never
+           resets, so one process exiting between the `/proc` listing and its own status read --
+           routine on a live desktop -- left this amber up for the life of the window while every
+           later sample read everything successfully. A figure that is permanently non-zero is the
+           figure a reader learns to skip, which is the rule the ring's own warning follows. */
+        a.procUnread ? `${fmtCount(a.procUnread)} unreadable` : "",
       ].filter(Boolean).join(" · "),
     }),
   }),
@@ -300,14 +329,12 @@ const METER_TEXT_PX = TEXT_PX - 1;
 const METER_LABEL_MAX = Math.max(...METERS.map((m) => m.label.length));
 const METER_LABEL_W = Math.ceil(METER_LABEL_MAX * MONO_ADVANCE_PER_PX * METER_TEXT_PX);
 const METER_GAP = 8;
-const METER_BAR_W = 72;
 /** The bar's own box within a meter's line. `DL_TEXT`'s `y` is the TOP of the glyph box
  *  (`src/wm/surface.mjs` sets `textBaseline = "top"`), so a bar centred on the text is inset from
  *  that top rather than hung off a baseline -- `(METER_TEXT_PX - METER_BAR_H) / 2` rounded down. */
-const METER_BAR_H = 7;
+const METER_BAR_H = 9;
 const METER_BAR_DY = Math.floor((METER_TEXT_PX - METER_BAR_H) / 2);
 const METER_BAR_X = PAD + METER_LABEL_W + METER_GAP;
-const METER_VALUE_X = METER_BAR_X + METER_BAR_W + METER_GAP;
 /**
  * The widest numerals a meter can carry, in characters, which is what prices the warning's room.
  *
@@ -320,10 +347,16 @@ const METER_VALUE_X = METER_BAR_X + METER_BAR_W + METER_GAP;
  * coverage is a fraction: saturating every field to one value makes `records` equal `ringWritten`,
  * the percentage reads `100`, and the ceiling is tested one glyph short of its own worst case.
  *
- * Hand-set with a firing gate rather than derived, which is `PANE_RIGHT_MAX`'s shape in this file:
- * deriving it means running all four `of` functions at module scope, and a view's top level MUST
- * stay frozen tables (`CLAUDE.md` \u00a7 src/views). `selfTest` runs the four over a saturating
- * account instead, so a meter whose text outgrows this refuses to load the module.
+ * Hand-set with a firing gate rather than derived, which is `PANE_RIGHT_MAX`'s shape in this file.
+ * The reason is NOT module-scope cost: `selfTest()` is called at module scope two lines below the
+ * gate and runs every `of` twice, so both routes pay the same, and a comment claiming otherwise
+ * would have told a reader not to derive a figure they safely could.
+ *
+ * The reason is that a derived ceiling cannot be WRONG, and this one has to be able to be. The
+ * width it bounds is shared with `meterWarnW`: a meter whose numerals grow takes room from every
+ * warning on the band, and nothing clips a view's text (constraint 355). A figure computed from
+ * the strings absorbs that silently and the first symptom is a loss drawn under a reading. A
+ * figure a gate enforces makes it a diff.
  */
 const METER_VALUE_MAX = 30;
 /**
@@ -336,7 +369,40 @@ const METER_VALUE_MAX = 30;
  * under -- and nothing clips a view's text (constraint 355), so the symptom is two strings over
  * each other on one baseline, in the one band this program keeps its losses in.
  */
-const meterWarnW = (right) => right - METER_VALUE_X
+/**
+ * How long a bar is, at a given table right edge: whatever is left once the label, the numerals and
+ * a warning worth reading have their room, clamped at both ends.
+ *
+ * **Derived, and the fixed version is the defect this replaces.** It was 72 CSS px,
+ * which is the width a bar needs and not the width a window has: at 918 CSS px of client area the
+ * band drew four 72 px bars and their numerals inside the leftmost 350, with nearly 300 px of the
+ * table's own width carrying one occasional warning. A reader with a wide window got a narrow
+ * instrument, which is the opposite of what more room should buy -- and a bar is the one thing here
+ * that reads BETTER the longer it is, since its whole content is a length.
+ *
+ * `METER_BAR_MIN` is the old figure, kept as the floor: a window at `TABLE_W` must still draw a bar
+ * a reader can compare, and 72 is the width that was measured legible. `METER_BAR_MAX` stops a very
+ * wide window turning the band into four rules across the screen -- past about 240 px its length
+ * stops carrying a ratio and starts carrying a position, and the eye has further to travel back to
+ * the numerals than the comparison is worth.
+ *
+ * `METER_WARN_MIN` is the room a warning keeps whatever the bar does, in characters: `fmtCount` and
+ * the shortest loss phrase, `NNNNN overwritten`, which is 17. A bar that grew into this would buy
+ * its own length by clipping a loss, and a loss clipped to nothing is D7's defect.
+ */
+const METER_BAR_MIN = 72;
+const METER_BAR_MAX = 240;
+const METER_WARN_MIN = 17;
+const meterBarW = (right) => {
+  const room = right - METER_BAR_X - 2 * METER_GAP
+    - (METER_VALUE_MAX + METER_WARN_MIN) * METER_TEXT_PX * MONO_ADVANCE_PER_PX;
+  return Math.round(Math.max(METER_BAR_MIN, Math.min(METER_BAR_MAX, room)));
+};
+/** Where a meter's numerals start, which is after its bar and so moves with it. The bar and the
+ *  numerals MUST read one derivation: two call sites that each worked out where the bar ends is the
+ *  drift `src/views/debugfs.mjs`' `TAB_W` incident is about, one axis over. */
+const meterValueX = (right) => METER_BAR_X + meterBarW(right) + METER_GAP;
+const meterWarnW = (right) => right - meterValueX(right)
   - (METER_VALUE_MAX + 2) * METER_TEXT_PX * MONO_ADVANCE_PER_PX;
 /**
  * The longest warning a meter can produce, in characters, and what the band's op budget is priced
@@ -363,10 +429,31 @@ const meterWarnW = (right) => right - METER_VALUE_X
  * a bound.
  */
 const METER_WARN_MAX = 74;
+/**
+ * The same two ceilings in BYTES, which is the unit `textOpCount` takes and the only unit an op
+ * budget can be priced in: it is `1 + ceil(len / DL_TEXT_BYTES_PER_OP)` over the UTF-8 encoding,
+ * and `encodeTextRun`'s own docstring says so.
+ *
+ * Two constants and not one, because the two uses need two units. A WIDTH is per glyph --
+ * `meterWarnW` multiplies by `MONO_ADVANCE_PER_PX`, which prices one drawn character -- and a COST
+ * is per byte. Every meter string carries at least one `\u00b7`, which is one character and two
+ * bytes, so the two differ by construction and a single ceiling is wrong for one of them.
+ *
+ * It was one ceiling, in characters, fed to both. It happened to be safe -- 30 characters is 31
+ * bytes and 74 is 77, and each pair lands in the same op bucket -- but the headroom was accidental:
+ * three ops covers 48 bytes and five covers 96, so 74 characters of a 2-byte separator would have
+ * encoded past 96 and cost an op nothing budgeted. That is the blank window of constraint 293 and
+ * the `PANE_OPS_PER_ROW` incident again, from the opposite direction.
+ *
+ * Exact rather than slack, so the gate is a lever that moves: an added `\u00b7`-joined field fails
+ * `selfTest` and the author edits the figure deliberately.
+ */
+const METER_VALUE_BYTES = 31;
+const METER_WARN_BYTES = 77;
 /** What the whole census band costs: per meter, a track, a fill, the label, the numerals and a
- *  warning, each text run priced by asking `textOpCount` rather than by counting characters. */
+ *  warning, each text run priced by asking `textOpCount` in the unit it reads. */
 const METER_OPS = METERS.length * (2 + textOpCount(METER_LABEL_MAX)
-  + textOpCount(METER_VALUE_MAX) + textOpCount(METER_WARN_MAX));
+  + textOpCount(METER_VALUE_BYTES) + textOpCount(METER_WARN_BYTES));
 
 /* ── the table's columns, as data ───────────────────────────────────────────────────────────────
  * A column is a header, an anchor, an alignment, a character budget and a function of a row —
@@ -720,7 +807,8 @@ export function selfTest() {
   const sat = {};
   for (const k of ["ringBytes", "ringCapacity", "ringAvailable", "ringWritten", "ringDropped",
     "records", "enters", "exits", "names", "missed", "lostEnters", "lostExits", "mismatched",
-    "procs", "parked", "procCalls", "procReplies", "procErrors", "procReadFailures"]) {
+    "procs", "parked", "procCalls", "procReplies", "procErrors", "procReadFailures",
+    "procUnread"]) {
     sat[k] = huge;
   }
   sat.ringUndersized = true;
@@ -729,15 +817,29 @@ export function selfTest() {
   const partial = { ...sat, records: COUNT_SAT / 2, parked: COUNT_SAT / 2,
     procReplies: COUNT_SAT / 2 };
   const satEnv = { mib: () => "99999.9", noCensus: false };
+  const utf8 = new TextEncoder();
   for (const m of METERS) for (const a of [sat, partial]) {
     const read = m.of(a, satEnv);
+    /* Glyphs against the WIDTH ceiling and bytes against the COST ceiling, and both, because the
+     * two are different quantities over the same string and a pass on one says nothing about the
+     * other. `TextEncoder` is ambient and `src/libos/lockdown.mjs` does not take it. */
     if (read.text.length > METER_VALUE_MAX) {
       fail(`meter ${JSON.stringify(m.id)} draws ${read.text.length} glyphs of numerals against a `
-        + `budget of ${METER_VALUE_MAX}: ${JSON.stringify(read.text)}`);
+        + `width budget of ${METER_VALUE_MAX}: ${JSON.stringify(read.text)}`);
     }
     if (read.warn.length > METER_WARN_MAX) {
       fail(`meter ${JSON.stringify(m.id)} draws a ${read.warn.length}-glyph warning against a `
-        + `budget of ${METER_WARN_MAX}: ${JSON.stringify(read.warn)}`);
+        + `width budget of ${METER_WARN_MAX}: ${JSON.stringify(read.warn)}`);
+    }
+    const textBytes = utf8.encode(read.text).length;
+    const warnBytes = utf8.encode(read.warn).length;
+    if (textBytes > METER_VALUE_BYTES) {
+      fail(`meter ${JSON.stringify(m.id)} encodes ${textBytes} bytes of numerals against an op `
+        + `budget of ${METER_VALUE_BYTES}; a batch over DL_MAX_OPS draws NOTHING (293)`);
+    }
+    if (warnBytes > METER_WARN_BYTES) {
+      fail(`meter ${JSON.stringify(m.id)} encodes a ${warnBytes}-byte warning against an op `
+        + `budget of ${METER_WARN_BYTES}; a batch over DL_MAX_OPS draws NOTHING (293)`);
     }
   }
   /* A meter's drawn x MUST NOT overlap the one after it on the same line, at the design width.
@@ -1228,8 +1330,8 @@ export const SYSCOUNT_METRICS = Object.freeze({
   /* The census band, as the numbers a driver outside the process needs to find a meter: which
      meters there are, where each one's baseline is, and the three x a line is built from. A probe
      that spelled any of these would be asserting its own layout against the one the view drew. */
-  METERS, meterY, METER_TEXT_PX, METER_LABEL_W, METER_BAR_X, METER_BAR_W, METER_BAR_DY,
-  METER_BAR_H, METER_VALUE_X, METER_VALUE_MAX, meterWarnW,
+  METERS, meterY, METER_TEXT_PX, METER_LABEL_W, METER_BAR_X, METER_BAR_DY, METER_BAR_H,
+  METER_BAR_MIN, METER_BAR_MAX, METER_VALUE_MAX, meterBarW, meterValueX, meterWarnW,
   ROWS_WANTED, ROWS_CAP, DEFAULT_H, TEXT_PX, OPS_PER_ROW, CHROME_OPS, PANE_OPS_PER_ROW,
   UNKNOWN_CELL, SAMPLE_MS, TRACE_PATH, MONO_ADVANCE_PER_PX,
   COLUMNS, colX, SORTS,
@@ -1340,7 +1442,13 @@ export function sample(ctx) {
        * draw a system with no processes in it, which is a picture no running system can have. */
       failures += 1;
     }
+    /* Two fields and two tenses, which is `/proc/fsstat`'s own rule (constraints 353, 354): the
+     * accumulator is what this window has missed since it opened and `procUnread` is what THIS
+     * sample missed. The band draws a live reading, so the meters read the second; the first is
+     * kept because "has this window ever been short" is a different question from "is it short
+     * now", and a reader who only ever sees the live field cannot ask the first. */
     account.procReadFailures += failures;
+    account.procUnread = failures;
 
     const c = counter.census();
     account.samples += 1;
@@ -1431,6 +1539,11 @@ export function render(state) {
    * that already holds a warning is two strings over each other, and the one it would hide is a
    * loss -- the reading this band exists to make unmissable. */
   const freeY = [];
+  /* One derivation of the bar's length and one of where the numerals start, read by the track, the
+     fill and the run: the band is laid out from the table's live right edge, so a second reader
+     working it out again is the drift `meterValueX`'s docstring names. */
+  const barW = meterBarW(right);
+  const valueX = meterValueX(right);
   for (let i = 0; i < METERS.length; i += 1) {
     const m = METERS[i];
     const y = meterY(i);
@@ -1442,7 +1555,7 @@ export function render(state) {
     }));
     ops.push({
       op: DL_FILL_RECT, a0: px(METER_BAR_X), a1: px(y + METER_BAR_DY),
-      a2: px(METER_BAR_W), a3: px(METER_BAR_H), a4: RULE,
+      a2: px(barW), a3: px(METER_BAR_H), a4: RULE,
     });
     /* A fill of at least one device pixel whenever the fraction is above zero, and never wider
        than its own track. A ring holding 5,257 of 524,288 is 1.0% of the track, which rounds to
@@ -1450,14 +1563,14 @@ export function render(state) {
        `src/views/xray.mjs`' census is built to refuse. A null fraction draws no fill at all, and
        that is the distinction -- no fill is "not measured" and a hairline is "nearly none". */
     if (read.frac != null && read.frac > 0) {
-      const w = Math.max(hair, Math.min(px(METER_BAR_W), Math.round(px(METER_BAR_W) * read.frac)));
+      const w = Math.max(hair, Math.min(px(barW), Math.round(px(barW) * read.frac)));
       ops.push({
         op: DL_FILL_RECT, a0: px(METER_BAR_X), a1: px(y + METER_BAR_DY),
         a2: w, a3: px(METER_BAR_H), a4: ink,
       });
     }
     ops.push(...encodeTextRun(read.frac == null ? UNKNOWN_CELL : read.text, {
-      x: px(METER_VALUE_X), y: px(y), size: px(METER_TEXT_PX), rgba: INK_DIM, flags: DLT_MONO,
+      x: px(valueX), y: px(y), size: px(METER_TEXT_PX), rgba: INK_DIM, flags: DLT_MONO,
     }));
     if (read.warn) {
       ops.push(...encodeTextRun(
