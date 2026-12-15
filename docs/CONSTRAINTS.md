@@ -5910,3 +5910,40 @@ and
 
     **`maskedClipped` is counted and not inferred.** `maskedPixels` falls for a dozen reasons, so a
     clause reading it alone cannot say whether the clip is the one that moved it.
+
+422. **A staircase is a chain of steps found by floor texture, and the port built one step.**
+    `EV_BuildStairs` (`p_floor.c:452-554`) raises the tagged sector, then walks that sector's own
+    two-sided lines for one whose FRONT side is this sector, takes the back sector if its `floorpic`
+    matches the first step's, and repeats. Only the first step carries the tag — which is why "one
+    step" and "one tagged sector" look identical from the table.
+
+    **Episode one has exactly one, and that is why nothing showed it:** special 7 on E1M3, once.
+    Measured: five steps on `FLOOR5_3`, rising from 96 to 104, 112, 120, 128 and 136, settling in
+    160 tics. Before this the staircase was a single 8-unit lip and the rest of E1M3 was
+    unreachable.
+
+    **The chain is linked by the TEXTURE, and dropping that test does not shorten the staircase —
+    it lengthens it.** `--control stairs-ignore-the-texture` builds seven steps over two textures,
+    running on into the room that shares a two-sided line with the top step.
+
+    **`stairTics` holds under that control, measured, and a clause timing a staircase therefore
+    cannot see one that is two steps too long.** The two extra steps rise 8 and 0 above their own
+    floors, so the longest travel is still the fifth step's 40 units.
+
+    **`build8` and `turbo16` are a speed/riser PAIR with a factor of sixteen between them**:
+    `FLOORSPEED/4` with an 8-unit riser against `FLOORSPEED*4` with 16 (`p_floor.c:490-500`). The
+    port defaulted to plain `FLOORSPEED`, so E1M3's staircase rose four times too fast with every
+    arrival height correct — `--control stairs-at-floor-speed` moves the tic count and nothing else,
+    which is the only reading that can see it.
+
+    **`height += stairsize` happens BEFORE the already-moving test** (`p_floor.c:524-528`), so a
+    step already in motion consumes a riser and the step after it is two risers higher. Transcribed
+    as written.
+
+    **The targets are read as a STRING and not as a count.** Five sectors all rising to 104 is five
+    steps by any count, and it is `--control stairs-share-one-height` — a platform where the map
+    wants a staircase.
+
+    **100 and 127 are written from `p_spec.c`'s table and not from a map** (`p_spec.c:1124-1130`,
+    `p_spec.c:1247-1253`). Episode one reaches neither, and a row left out because this WAD does not
+    use it is a hole the next WAD finds.

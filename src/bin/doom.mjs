@@ -2368,9 +2368,18 @@ const plat = (kind, trig, target, once, extra = {}) =>
 const floor = (kind, trig, target, once, extra = {}) =>
   Object.freeze({ verb: "floor", kind, trig, target, once, speed: FLOORSPEED, ...extra });
 /* No `kind`: there is one stair thinker and the step height is the variable, so a `kind` parameter
- * would be a slot every caller fills with the same thing. */
+ * would be a slot every caller fills with the same thing.
+ *
+ * **`build8` and `turbo16` are a pair and the step does not imply the speed by accident**: the
+ * switch in `EV_BuildStairs` (`p_floor.c:490-500`) sets `FLOORSPEED/4` with an 8-unit riser and
+ * `FLOORSPEED*4` with 16, a factor of SIXTEEN between them. The default here was plain
+ * `FLOORSPEED`, so E1M3's staircase rose four times too fast as well as being one step high. */
+const STAIR_SPEED = Object.freeze({ 8: FLOORSPEED / 4, 16: FLOORSPEED * 4 });
 const stairs = (trig, target, once, extra = {}) =>
-  Object.freeze({ verb: "stairs", trig, target, once, speed: FLOORSPEED, ...extra });
+  Object.freeze({
+    verb: "stairs", trig, target, once,
+    speed: STAIR_SPEED[extra.step || 8], ...extra,
+  });
 /* `exitTo` and not `exit`, which is a global in some hosts and shadowing it reads as a bug. */
 const exitTo = (trig, target, once, extra = {}) =>
   Object.freeze({ verb: "exit", trig, target, once, ...extra });
@@ -2450,6 +2459,11 @@ export const LINE_SPECIALS = Object.freeze({
   // Stairs, and the level exit.
   8:    stairs(TRIG.WALK, "tag", true, { step: 8 }),
   7:    stairs(TRIG.USE, "tag", true, { step: 8 }),
+  /* `turbo16`. Episode one uses neither, which is why they are written from `p_spec.c`'s table
+   * (`p_spec.c:1124-1130`, `p_spec.c:1247-1253`) and not from a map: a row absent because this WAD
+   * does not reach it is a hole the next WAD finds. */
+  100:  stairs(TRIG.WALK, "tag", true, { step: 16 }),
+  127:  stairs(TRIG.USE, "tag", true, { step: 16 }),
   11:   exitTo(TRIG.USE, "none", true),
   51:   exitTo(TRIG.USE, "none", true, { secret: true }),
   52:   exitTo(TRIG.WALK, "none", true),
@@ -2958,6 +2972,64 @@ function floorThinker(world, secIndex, row) {
   };
 }
 
+/**
+ * `EV_BuildStairs` (`p_floor.c:452-554`): a staircase, and not one step.
+ *
+ * The port made a `stairs` row one `raiseBy` on each TAGGED sector, so the famous staircase was a
+ * single 8-unit lip and E1M3's progression was unreachable. Episode one has exactly one of these --
+ * special 7 on E1M3, once -- which is why nothing else in the game showed it.
+ *
+ * **The chain is linked by the floor TEXTURE and not by the tag.** Only the first step carries the
+ * tag; each next step is found by walking the current sector's own two-sided lines for one whose
+ * FRONT side is this sector, and taking the back sector if its `floorpic` matches the first step's.
+ * That is the whole reason a mapper can build a staircase of arbitrary length with one tagged
+ * sector, and the reason a staircase stops where the texture changes.
+ *
+ * **`height += stairsize` happens BEFORE the already-moving test**, so a step that is already in
+ * motion consumes a height anyway and the step after it is two risers higher. Transcribed as
+ * written: it is Doom's own behaviour and a mapper could have relied on it.
+ *
+ * `build8` is `FLOORSPEED/4` with an 8-unit riser and `turbo16` is `FLOORSPEED*4` with 16, and the
+ * speed rides the row rather than the verb for the reason `floor`'s does.
+ */
+function buildStairs(world, lineIndex, row, secs) {
+  const { level, secLines } = world;
+  const made = [];
+  for (const first of secs) {
+    if (world.active.has(first)) continue;
+    const step = row.step || 8;
+    const texture = level.sectors[first].floorPic;
+    let secIndex = first;
+    let height = level.sectors[first].floor + step;
+    made.push({ sector: secIndex, target: height });
+    for (;;) {
+      let next = -1;
+      for (const li of secLines.get(secIndex) || []) {
+        const L = level.lines[li];
+        if (L.right < 0 || L.left < 0) continue;              // ML_TWOSIDED
+        if (level.sides[L.right].sector !== secIndex) continue;  // front side must be this sector
+        const back = level.sides[L.left].sector;
+        if (level.sectors[back].floorPic !== texture) continue;
+        height += step;
+        if (world.active.has(back) || made.some((m) => m.sector === back)) continue;
+        next = back;
+        break;
+      }
+      if (next < 0) break;
+      secIndex = next;
+      made.push({ sector: secIndex, target: height });
+    }
+  }
+  const out = [];
+  for (const m of made) {
+    out.push({
+      verb: "floor", sector: m.sector, speed: row.speed, target: m.target,
+      tick() { return movePlane(world, m.sector, this.speed, m.target, false) === PLANE.PASTDEST; },
+    });
+  }
+  return out;
+}
+
 /** Which sectors a special acts on. `self` is the line's own back sector and takes no tag. */
 function targetsOf(world, lineIndex, row) {
   const { level } = world;
@@ -3041,6 +3113,19 @@ export function fireLine(world, lineIndex, trigger, actor, side = 0) {
   const secs = targetsOf(world, lineIndex, row);
   if (!secs.length) return { fired: false, why: "no-target" };
 
+  /* `EV_BuildStairs` walks a chain of its own and so cannot share the per-tagged-sector loop below:
+   * the sectors it moves are found from the first one's lines, and their targets are cumulative. */
+  if (row.verb === "stairs") {
+    const steps = buildStairs(world, lineIndex, row, secs);
+    for (const th of steps) {
+      world.active.set(th.sector, th);
+      world.thinkers.push(th);
+    }
+    if (!steps.length) return { fired: false, why: "already-moving" };
+    if (row.once) world.spent.add(lineIndex);
+    return { fired: true, verb: "stairs", sectors: secs.length, started: steps.length };
+  }
+
   let started = 0;
   for (const s of secs) {
     // A door already moving is RE-triggered rather than doubled: Doom reverses a door the player
@@ -3059,9 +3144,6 @@ export function fireLine(world, lineIndex, trigger, actor, side = 0) {
     if (row.verb === "door") th = doorThinker(world, s, row);
     else if (row.verb === "plat") th = platThinker(world, s, row);
     else if (row.verb === "floor") th = floorThinker(world, s, row);
-    else if (row.verb === "stairs") {
-      th = floorThinker(world, s, { ...row, kind: "raiseBy", by: row.step || 8 });
-    }
     if (!th) continue;
     world.active.set(s, th);
     world.thinkers.push(th);

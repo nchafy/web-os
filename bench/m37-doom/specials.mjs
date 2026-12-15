@@ -868,6 +868,40 @@ function readingsOf(mod) {
     out.doorsReopenedOverACorpse = w.stats.doorsReopened;
   }
 
+  /* The staircase, on the one map in episode one that has one: E1M3, special 7, once.
+   *
+   * The readings are the TARGETS as a string and the risers as a string, not a count: a count of
+   * steps is satisfied by five sectors all rising to the same height, which is one of the four
+   * worlds below. */
+  {
+    const lv = mod.readLevel(wad, "E1M3");
+    const w = mod.makeWorld(lv);
+    w.player = mod.spawnPlayer(lv);
+    const li = lv.lines.findIndex((L) => L.special === 7);
+    out.stairLineFound = li >= 0 ? 1 : 0;
+    if (li >= 0) {
+      const before = lv.sectors.map((x) => x.floor);
+      const r = mod.fireLine(w, li, TRIG.USE, w.player, 0);
+      out.stairFired = r.fired ? 1 : 0;
+      const steps = w.thinkers.filter((t) => t.verb === "floor");
+      out.stairStepsBuilt = steps.length;
+      out.stairTargets = steps.map((t) => t.target).join(",");
+      out.stairRisers = steps.map((t) => t.target - before[t.sector]).join(",");
+      /* Every step shares the FIRST step's floor texture, which is what the chain is linked by.
+       * Read as a distinct-count so a chain that wandered onto a second texture says so. */
+      out.stairFloorPics = [...new Set(steps.map((t) => lv.sectors[t.sector].floorPic))].length;
+      let t = 0;
+      while (w.thinkers.length && t < 3000) { mod.runTic(w); t += 1; }
+      out.stairTics = t;
+      out.stairFinalFloors = steps
+        .map((x) => lv.sectors[x.sector].floor).sort((p1, p2) => p1 - p2).join(",");
+    } else {
+      out.stairFired = -1; out.stairStepsBuilt = -1; out.stairTargets = "none";
+      out.stairRisers = "none"; out.stairFloorPics = -1; out.stairTics = -1;
+      out.stairFinalFloors = "none";
+    }
+  }
+
   return out;
 }
 
@@ -1002,6 +1036,22 @@ ok("a player pressing Use opens a door, and not merely a line that fires when fi
 ok("...and the use trace reaches past a line with no special but an opening",
   BASE.tracedPastAnOpenLine >= 1,
   { doorsFoundBehindAnotherLine: BASE.tracedPastAnOpenLine });
+
+/* The staircase. Five steps on E1M3, 8 units apart, all on one floor texture.
+ *
+ * `stairTargets` is a STRING of the heights and `stairRisers` a string of the rises, because a
+ * COUNT of steps is satisfied by five sectors all rising to the same height -- which is exactly
+ * `--control stairs-share-one-height`. The risers are 8,16,24,32,40 and not 8,8,8,8,8: each is the
+ * rise of that step above its OWN original floor, and all five sectors started at 96. */
+ok("a staircase is a chain of steps, each 8 above the last, on one floor texture",
+  BASE.stairLineFound === 1 && BASE.stairFired === 1 && BASE.stairStepsBuilt === 5
+  && BASE.stairTargets === "104,112,120,128,136" && BASE.stairRisers === "8,16,24,32,40"
+  && BASE.stairFloorPics === 1,
+  { steps: BASE.stairStepsBuilt, targets: BASE.stairTargets, risers: BASE.stairRisers,
+    pics: BASE.stairFloorPics });
+ok("...and every step arrives, at build8's quarter speed and not at a floor's",
+  BASE.stairFinalFloors === BASE.stairTargets && BASE.stairTics === 160,
+  { arrivedAt: BASE.stairFinalFloors, tics: BASE.stairTics });
 
 const BREAKS = {
   "use-stops-at-the-first-line": {
@@ -1294,7 +1344,61 @@ const BREAKS = {
     mustHold: ["doorsReopenedOverAPlayer", "doorLowestGapOverAPlayer", "closeDoorReopened",
       "liftsRetreated", "corpseInTheDoorway", "doorPeak"],
   },
+  /* THE TREE AS IT SHIPPED: a `stairs` row was one `raiseBy` on each tagged sector, so E1M3's
+   * staircase was a single 8-unit lip and the rest of the map was unreachable. Only the FIRST
+   * sector carries the tag, which is why "one step" and "one tagged sector" look the same. */
+  "stairs-are-one-step": {
+    why: "the stair chain stops after the first step, as it did before `EV_BuildStairs` was "
+      + "transcribed: E1M3's staircase is one 8-unit lip and nothing beyond it can be reached",
+    find: "      if (next < 0) break;",
+    with: "      if (true) break;",
+    mustMove: ["stairStepsBuilt", "stairTargets", "stairRisers", "stairFinalFloors", "stairTics"],
+    mustHold: ["stairLineFound", "stairFired", "stairFloorPics", "doorTarget", "liftReturned"],
+  },
+  /* The cumulative height dropped: five real steps, all rising to the same place. A clause
+   * counting steps passes over this, which is why the targets are a string. */
+  "stairs-share-one-height": {
+    why: "every step of the staircase rises to the FIRST step's height, so five sectors come up "
+      + "level with each other and the staircase is a platform (`p_floor.c:524` drops `height`)",
+    find: "        height += step;",
+    with: "        void step;",
+    mustMove: ["stairTargets", "stairRisers", "stairFinalFloors", "stairTics"],
+    mustHold: ["stairStepsBuilt", "stairLineFound", "stairFired", "stairFloorPics"],
+  },
+  /* The chain linked by geometry alone. `EV_BuildStairs` requires the next sector's `floorpic` to
+   * match the first step's, and that is what makes a staircase stop where the mapper
+   * meant it to. */
+  "stairs-ignore-the-texture": {
+    why: "the stair chain accepts the next sector whatever its floor texture, where "
+      + "`EV_BuildStairs` requires it to match the first step's (`p_floor.c:521`), so a staircase "
+      + "runs on into whatever room shares a two-sided line with its top step",
+    find: "        if (level.sectors[back].floorPic !== texture) continue;",
+    with: "        if (false) continue;",
+    /* `stairTics` HOLDS, measured, and the reason is worth keeping: the two extra steps this world
+     * builds rise 8 and 0 above their own floors, so the longest travel on the staircase is still
+     * the fifth step's 40 units and the whole thing still settles in 160 tics. A clause timing a
+     * staircase cannot see a staircase that is two steps too long. */
+    mustMove: ["stairFloorPics", "stairStepsBuilt", "stairTargets", "stairRisers",
+      "stairFinalFloors"],
+    mustHold: ["stairLineFound", "stairFired", "stairTics"],
+  },
+  /* The speed the port defaulted to. `build8` is `FLOORSPEED/4`, so this is four times too fast and
+   * nothing about the finished geometry says so -- only the tic count does. */
+  "stairs-at-floor-speed": {
+    why: "a build8 staircase rises at `FLOORSPEED` instead of `FLOORSPEED/4` (`p_floor.c:492`), "
+      + "which is four times too fast and leaves every arrival height correct",
+    find: "const STAIR_SPEED = Object.freeze({ 8: FLOORSPEED / 4, 16: FLOORSPEED * 4 });",
+    with: "const STAIR_SPEED = Object.freeze({ 8: FLOORSPEED, 16: FLOORSPEED * 4 });",
+    mustMove: ["stairTics"],
+    mustHold: ["stairStepsBuilt", "stairTargets", "stairRisers", "stairFinalFloors",
+      "stairFloorPics", "stairLineFound", "stairFired"],
+  },
 };
+
+if (process.argv.includes("--readings")) {
+  for (const [k, v] of Object.entries(BASE)) console.log(`  ${k} = ${v}`);
+  process.exit(0);
+}
 
 if (process.argv.includes("--controls")) {
   for (const [tag, b] of Object.entries(BREAKS)) {
