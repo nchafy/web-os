@@ -7,7 +7,7 @@
 import {
   E, MAX_INLINE, O_DIRECTORY, O_RDONLY, O_WRONLY, O_CREAT, O_TRUNC,
   errName, S_IFMT, S_IFDIR,
-  SCHEME_DEFAULT, SCHEME_NAME, SCHEME_BY_NAME,
+  SCHEME_DEFAULT, SCHEME_LEAF, SCHEME_MODE, SCHEME_MAX, parseSchemeText, formatSchemeText,
   DOBJ_TEXT, DOBJ_PNG, DOBJ_BITMAP,
   WICON_GENERIC, WICON_FOLDER, WICON_TEXT, WICON_IMAGE, WICON_PROGRAM,
   WICON_TERMINAL, WICON_COMPUTER, WICON_TRASH, WICON_PAINT, WICON_EDITOR, WICON_FILES,
@@ -734,31 +734,23 @@ export function configPathFor(dir, leaf) {
 
 /* ---- the colour scheme, as a setting ---------------------------------------------------------
  *
- * THE LEAF IS THE SPEC'S OWN KEY NAME. xdg-desktop-portal's Settings interface publishes
- * `color-scheme` in the `org.freedesktop.appearance` namespace, with `0` no-preference, `1`
- * prefer-dark and `2` prefer-light
- * (<https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.Settings.html>) —
- * which is where `SCHEME_NO_PREFERENCE`/`SCHEME_DARK`/`SCHEME_LIGHT` get both their names and their
- * numbers. GNOME spells the same setting `org.gnome.desktop.interface color-scheme`. There is no
- * D-Bus here and no gsettings, so the file IS the interface, and it is named for the key it holds
- * rather than for the namespace: `appearance` would name a group with one member.
+ * THE GRAMMAR AND THE LEAF LIVE IN `src/abi.mjs` — `SCHEME_LEAF`, `parseSchemeText` and
+ * `formatSchemeText` — because the kernel reads this file at boot for the chrome's sake and may not
+ * import this module. What is HERE is the half that needs syscalls, and nothing else. They are
+ * re-exported rather than restated so a program that has `env.std` need not also know the ABI
+ * carries them.
  *
  * WHY A FILE AND NOT A SYSCALL. A scheme is userland's convention, exactly as an icon name and a
  * file association are (`ICON_BY_NAME`, `FORMAT_BY_EXT`): the kernel knows no colours. Giving it a
  * syscall would make it kernel state, and the kernel would then owe every process an answer about
- * something no kernel here has an opinion on.
+ * something no kernel here has an opinion on. The kernel's boot-time READ is not that: it reports
+ * what a file said, in the report that already carries what the mount said, and decides nothing.
  *
  * IT IS READ AND NOT CACHED, which is `readPins`' rule in `src/bin/desktop.mjs` and for its reason:
  * it is a file a reader can change with `color-scheme`, with `editor`, or with `rm`, and a cached
  * copy is the thing every one of those routes would have to remember to invalidate.
  */
-export const SCHEME_LEAF = "color-scheme";
-
-/** The file's mode, and the cap on how much of it is read. One word on one line is the whole
- *  grammar, so 256 bytes is already generous — a larger file is not this setting and is refused as
- *  such rather than scanned. */
-export const SCHEME_MODE = 0o644;
-export const SCHEME_MAX = 256;
+export { SCHEME_LEAF, SCHEME_MODE, SCHEME_MAX };
 
 /** Where this session's colour scheme is. `dir` is `sessionDir(env).dir`, the caller's to resolve —
  *  `configPathFor`'s rule, so the read-only base answers EROFS on a write rather than landing
@@ -768,16 +760,13 @@ export function schemePathFor(dir) {
 }
 
 /**
- * THE SCHEME THIS SESSION ASKED FOR: `{scheme, fromFile, why}`.
+ * THE SCHEME THIS SESSION ASKED FOR: `{scheme, fromFile, why}`, from `parseSchemeText` over the
+ * bytes this reads.
  *
- * `scheme` IS ALWAYS ONE OF THE THREE `SCHEME_*` INTEGERS, and an absent file is not an error —
- * nobody has chosen, so the answer is `SCHEME_DEFAULT` with `fromFile: false`. `why` is non-empty
- * exactly when something was wrong, and it names it: `sessionDir`'s rule, because a program that
- * quietly drew the default is one a reader cannot tell from a setting that failed to load.
- *
- * AN UNREADABLE VALUE IS A `why` AND NOT A THROW. The file is a reader's to edit by hand, so a typo
- * in it must leave them with a desktop they can still reach the switch from. The word is reported
- * back verbatim, truncated, so the message names what they actually typed.
+ * AN ABSENT FILE IS NOT AN ERROR — nobody has chosen, so the answer is `SCHEME_DEFAULT` with
+ * `fromFile: false` and an empty `why`. Every other errno IS a `why`: `sessionDir`'s rule, because a
+ * program that quietly drew the default is one a reader cannot tell from a setting that failed to
+ * load.
  */
 export function readScheme(env, path) {
   /* `unInterrupted` IS LOAD-BEARING HERE AND THE REASON IS THE SIGNAL THAT ASKED FOR THIS READ.
@@ -791,25 +780,7 @@ export function readScheme(env, path) {
     if (got === -E.ENOENT) return { scheme: SCHEME_DEFAULT, fromFile: false, why: "" };
     return { scheme: SCHEME_DEFAULT, fromFile: false, why: `${path}: ${errnoName(got)}` };
   }
-  // `#` COMMENTS AND BLANK LINES, as `readPins` takes them, so a reader can leave themselves a note
-  // beside the word. The FIRST non-empty line wins and the rest are ignored: a second word would be
-  // a second setting, and this file holds one.
-  let word = "";
-  for (const line of lines(got)) {
-    const bare = line.split("#")[0].trim();
-    if (bare) { word = bare; break; }
-  }
-  if (!word) return { scheme: SCHEME_DEFAULT, fromFile: false, why: `${path}: holds no value` };
-  const scheme = SCHEME_BY_NAME[word.toLowerCase()];
-  if (scheme === undefined) {
-    return {
-      scheme: SCHEME_DEFAULT,
-      fromFile: false,
-      why: `${path}: ${JSON.stringify(word.slice(0, 32))} is not one of `
-        + `${Object.keys(SCHEME_BY_NAME).join(", ")}`,
-    };
-  }
-  return { scheme, fromFile: true, why: "" };
+  return parseSchemeText(got, path);
 }
 
 /**
@@ -819,18 +790,17 @@ export function readScheme(env, path) {
  * are buffered and only `fsync`, a snapshot or an idle flush pays for durability, and a scheme a
  * reader chose and lost on reload is the whole of what this setting is for.
  *
- * THE NAME IS WRITTEN AND NOT THE NUMBER. The integers are an ABI and the file is a reader's, so
- * `dark` is what goes in it — a file holding `1` is one nobody can edit without this table.
+ * The bytes are `formatSchemeText`'s, which is `parseSchemeText`'s declared inverse.
  */
 export function writeScheme(env, path, scheme) {
-  const name = SCHEME_NAME[scheme];
-  if (name === undefined) return -E.EINVAL;
+  const text = formatSchemeText(scheme);
+  if (text === null) return -E.EINVAL;
   // THE OPEN RETRIES FOR `readScheme`'S REASON: a switch pressed in one window signals every
   // process, so this program's own first syscall can be the interrupted one.
   const fd = unInterrupted(() => env.fs.open(path, O_WRONLY | O_CREAT | O_TRUNC, SCHEME_MODE));
   if (fd < 0) return fd;
   try {
-    const buf = bytes(`${name}\n`);
+    const buf = bytes(text);
     const w = env.fs.write(fd, buf);
     if (w < 0) return w;
     // `env.fs.write` ALREADY CONSUMES SHORT COUNTS, so a short return is a sink that stopped taking

@@ -126,11 +126,17 @@ export const FONT_PX = 12;
  * definition; this sheet is generated, so a role arrives here as a `cssColor` of the same integer a
  * program fills a rectangle with. That is what stops the client area and the program inside it from
  * being two statements of one colour. */
-const pal = paletteFor(SCHEME_DEFAULT);
+let pal = paletteFor(SCHEME_DEFAULT);
 
-/** The terminal screen's paper and its ink. */
-export const TERM_PAPER = cssColor(pal.TERM_PAPER);
-export const TERM_INK = cssColor(pal.TERM_INK);
+/** The terminal screen's paper and its ink.
+ *
+ *  `let`, AND RE-EXPORTED RATHER THAN RE-READ BY ANY IMPORTER. These are read only by
+ *  `styleSheet()` below, which `install` regenerates per call — so `applyScheme` rebinding them and
+ *  calling `install` again is the whole of how the chrome follows the setting. An importer that
+ *  captured one would hold last scheme's colour, which is why nothing outside this file reads them:
+ *  `grep -rn TERM_PAPER src/ www/ bench/` is the check. */
+export let TERM_PAPER = cssColor(pal.TERM_PAPER);
+export let TERM_INK = cssColor(pal.TERM_INK);
 
 /** WHERE THE TEXT IS MARKED, in both of its states: a solid block where the keyboard is, and a
  *  hairline around the same extent where it is not. Black rather than the shell's blue, by
@@ -141,7 +147,34 @@ export const TERM_INK = cssColor(pal.TERM_INK);
  *  and the pair of states is the same pair. A second hex is how one of them comes to sit on a paper
  *  that has moved. The glyphs invert to `TERM_PAPER` under a selection's block and are left alone
  *  under the outline, which is why the outline needs no second ink. */
-export const MARK_INK = cssColor(pal.MARK_INK);
+export let MARK_INK = cssColor(pal.MARK_INK);
+
+/**
+ * REBIND THE CHROME'S COLOURS TO `scheme`, AND RE-GENERATE THE SHEET AT EVERY INSTALLED ROOT.
+ *
+ * THE PAGE IS NOT A PROCESS, so it hears about a scheme change by a different route than the ten
+ * programs do: there is no signal to deliver to a window agent, and no syscall a page may make. What
+ * reaches it is a CALL — from whichever switch the reader used, or from `www/shell.mjs`'s poll of
+ * the kernel's own read of the file (`readSchemeSetting`).
+ *
+ * `prefersDark` IS REAL HERE AND FALSE IN EVERY PROCESS. `matchMedia` exists on the page and not in
+ * a process realm, so `auto` resolves properly in the chrome and resolves to light inside a program
+ * (`src/abi.mjs`). A reader on `auto` with a dark browser therefore gets dark chrome around light
+ * program interiors — visible, and the reason `auto` is offered with that stated rather than
+ * silently half-applied.
+ *
+ * IT RETURNS THE SHEETS IT REWROTE, so a caller can assert the chrome actually moved rather than
+ * trusting that this ran — `install`'s own rule.
+ */
+export function applyScheme(scheme, prefersDark = false, doc = document) {
+  pal = paletteFor(scheme, prefersDark);
+  TERM_PAPER = cssColor(pal.TERM_PAPER);
+  TERM_INK = cssColor(pal.TERM_INK);
+  MARK_INK = cssColor(pal.MARK_INK);
+  const sheets = [...doc.querySelectorAll(`style#${STYLE_ID}`)];
+  for (const style of sheets) style.textContent = styleSheet();
+  return sheets;
+}
 
 /** The outline's width, CSS px. One, so it is a hairline that does not move a glyph. */
 export const MARK_EDGE_PX = 1;

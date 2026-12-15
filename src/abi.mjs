@@ -2433,6 +2433,74 @@ export const SCHEME_BY_NAME = Object.freeze({
   auto: SCHEME_NO_PREFERENCE, dark: SCHEME_DARK, light: SCHEME_LIGHT,
 });
 
+/* ---- the setting's own file format -----------------------------------------------------------
+ *
+ * THE LEAF IS THE SPEC'S OWN KEY NAME, and the file IS the interface: xdg-desktop-portal publishes
+ * `color-scheme` in the `org.freedesktop.appearance` namespace and there is no D-Bus here, so the
+ * name is the key's and not the namespace's — `appearance` would name a group with one member.
+ *
+ * THE FORMAT IS IN THE ABI AND THE SYSCALLS ARE NOT, because this file has THREE readers on two
+ * sides of the boundary and only one of them is a process. A program reads it through
+ * `std.readScheme`; the KERNEL reads it once at boot so the `up` report can carry what the chrome
+ * must start in; and `www/shell.mjs` reads that report. `src/abi.mjs` is the one module all three
+ * may import — `src/libos/std.mjs` arrives as `env.std` at run time and the kernel is code a
+ * process may not import at all — so putting the grammar anywhere else is three parsers of one
+ * grammar, which is how a file a reader hand-edits comes to mean two different things depending on
+ * who read it.
+ *
+ * It is a PURE CODEC over a string, like `parseBuildManifest` beside it, and closes over no
+ * capability.
+ */
+
+/** The file's name under `$XDG_CONFIG_HOME`, its mode, and the cap on how much of it is read. One
+ *  word on one line is the whole grammar, so 256 bytes is already generous — a larger file is not
+ *  this setting and is refused as such rather than scanned. */
+export const SCHEME_LEAF = "color-scheme";
+export const SCHEME_MODE = 0o644;
+export const SCHEME_MAX = 256;
+
+/**
+ * WHAT THE FILE SAYS: `{scheme, fromFile, why}`, the declared inverse of `formatSchemeText`.
+ *
+ * `scheme` IS ALWAYS ONE OF THE THREE `SCHEME_*` INTEGERS, and `why` is non-empty exactly when
+ * something was wrong and names it. AN UNREADABLE VALUE IS A `why` AND NOT A THROW: the file is a
+ * reader's to edit by hand, so a typo in it must leave them with a desktop they can still reach the
+ * switch from, and the word is reported back verbatim so the message names what they actually typed.
+ *
+ * `label` is what prefixes the message — a path from a process, and the kernel's own path from the
+ * kernel. It is an argument and not a constant because the parser has no way to know which.
+ *
+ * `#` COMMENTS AND BLANK LINES are taken, as `readPins` takes them, so a reader can leave themselves
+ * a note beside the word. The FIRST non-empty line wins and the rest are ignored: a second word
+ * would be a second setting, and this file holds one.
+ */
+export function parseSchemeText(text, label = "color-scheme") {
+  let word = "";
+  for (const line of String(text).split("\n")) {
+    const bare = line.split("#")[0].trim();
+    if (bare) { word = bare; break; }
+  }
+  if (!word) return { scheme: SCHEME_DEFAULT, fromFile: false, why: `${label}: holds no value` };
+  const scheme = SCHEME_BY_NAME[word.toLowerCase()];
+  if (scheme === undefined) {
+    return {
+      scheme: SCHEME_DEFAULT,
+      fromFile: false,
+      why: `${label}: ${JSON.stringify(word.slice(0, 32))} is not one of `
+        + `${Object.keys(SCHEME_BY_NAME).join(", ")}`,
+    };
+  }
+  return { scheme, fromFile: true, why: "" };
+}
+
+/** The bytes a chosen scheme is stored as, or `null` for a number that is not a scheme. THE NAME IS
+ *  WRITTEN AND NOT THE NUMBER: the integers are an ABI and the file is a reader's, so a file holding
+ *  `1` is one nobody can edit without this table. */
+export function formatSchemeText(scheme) {
+  const name = SCHEME_NAME[scheme];
+  return name === undefined ? null : `${name}\n`;
+}
+
 /**
  * ONE PALETTE, TWO SCHEMES, ONE KEY SET. Every role below is drawn by at least two surfaces; a role
  * drawn by one is still here, because the alternative is a program holding a colour nothing else can
