@@ -5871,9 +5871,13 @@ _WORKER_REFUSED = (
     "    w = (() => { throw new DOMException('blob: worker refused', 'SecurityError') })()")
 _WORKER_FAULT_READ = "if (workerProbe.fault) {"
 _WORKER_FAULT_IGNORED = "if (false) {  /* --negative worker-unmeasured: the reason, discarded */"
-_WORKER_ROW_FATAL = "  if (!ok) fatal++"
+# THE `required` TERM IS PART OF THE ANCHOR because `www/index.html` grew the optional-row case in
+# `0108e8d` and this anchor did not follow it, so the control refused to build its world from then
+# until 395 — loudly, which is the harness behaving, but it measured nothing in the meantime.
+_WORKER_ROW_FATAL = "  if (!ok && required) fatal++"
 _WORKER_ROW_NOT_FATAL = (
-    "  if (!ok && false) fatal++  /* --negative worker-unmeasured: drawn, not counted */")
+    "  if (!ok && required && false) fatal++"
+    "  /* --negative worker-unmeasured: drawn, not counted */")
 
 
 def _landing_worker_unmeasured(source: pathlib.Path) -> pathlib.Path:
