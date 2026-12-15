@@ -1568,17 +1568,17 @@ export function run(env) {
    */
   let palette = null;
   if (wantPalette) {
-    const pal = env.win.create({
+    const panel = env.win.create({
       title: `${NAME} — tools`, owner: made.win, w: 150, h: 90, x: 520, y: 200,
     });
-    if (typeof pal !== "number") {
-      const r = env.win.setModal(pal.fd, WMODAL_NONE, WMODE_RENDER_ABOVE);
+    if (typeof panel !== "number") {
+      const r = env.win.setModal(panel.fd, WMODAL_NONE, WMODE_RENDER_ABOVE);
       if (r < 0) {
-        env.win.destroy(pal.fd);
+        env.win.destroy(panel.fd);
       } else {
-        palette = pal;
-        account.palette = pal.win;
-        env.fs.write(pal.fd, env.std.bytes(
+        palette = panel;
+        account.palette = panel.win;
+        env.fs.write(panel.fd, env.std.bytes(
           "tools\r\n\r\nabove the editor,\r\nand blocks nothing.\r\n"));
       }
     }

@@ -35,6 +35,7 @@ import {
   DL_MAX_OPS, textOpCount, NAME_MAX,
   SIGTERM, SIGKILL,
   paletteFor, SCHEME_DEFAULT,
+  SIGUSR1, SIG_HANDLE,
 } from "/src/abi.mjs";
 
 const NAME = "top";
@@ -71,19 +72,33 @@ const DEFAULT_H = HEAD_H + ROWS_WANTED * ROW_H + FOOT_H;
 /* THE PALETTE, BOUND AND NOT OWNED. `PALETTE` in `src/abi.mjs` holds these roles once, for every
  * program and for the chrome; this file names them locally so each draw site still reads as prose
  * about its own surfaces. */
-const pal = paletteFor(SCHEME_DEFAULT);
-const PAPER = pal.PAPER;
-const INK = pal.INK;
-const INK_DIM = pal.INK_DIM;
-const HEAD_INK = pal.HEAD_INK;
-const RULE = pal.RULE;
-const SELECT_FILL = pal.SELECT_PLATE;
-const ZOMBIE_INK = pal.FAIL_INK;
-const OUTLINE = pal.FOCUS_RING;
+let pal = paletteFor(SCHEME_DEFAULT);
+let PAPER, INK, INK_DIM, HEAD_INK, RULE, SELECT_FILL, ZOMBIE_INK, OUTLINE, HOVER_FILL;
+
+/**
+ * BIND THIS MODULE'S COLOUR NAMES TO `scheme`'S PALETTE. THE ONE PLACE THE MAPPING IS WRITTEN.
+ *
+ * `let` AND NOT `const`, WHICH IS WHAT MAKES A SCHEME A SETTING RATHER THAN A DEFAULT: these were
+ * read once at module load, so a reader who switched got it on the next program they opened and on
+ * nothing already on screen. `src/bin/editor.mjs`'s own `bindPalette` carries the full argument.
+ * A declaration split from its assignment is not a second copy -- each role is written here once.
+ */
+function bindPalette(scheme, prefersDark = false) {
+  pal = paletteFor(scheme, prefersDark);
+  PAPER = pal.PAPER;
+  INK = pal.INK;
+  INK_DIM = pal.INK_DIM;
+  HEAD_INK = pal.HEAD_INK;
+  RULE = pal.RULE;
+  SELECT_FILL = pal.SELECT_PLATE;
+  ZOMBIE_INK = pal.FAIL_INK;
+  OUTLINE = pal.FOCUS_RING;
+  HOVER_FILL = pal.HOVER_WASH;
+}
+bindPalette(SCHEME_DEFAULT);
 /** THE LIT ROW'S WASH. Translucent, so the row's own figures read through it rather than being
  *  redrawn over a second opaque paper, and far enough from `SELECT_FILL` that a driver reading one
  *  pixel cannot mistake the two: over `PAPER` this resolves to about 0x242b35. */
-const HOVER_FILL = pal.HOVER_WASH;
 /** How far the hover wash is inset from the row's band, in CSS px, TOP AND BOTTOM.
  *
  *  IT IS LOAD-BEARING AND NOT A STYLE. The selection band is exactly `ROW_H` tall and full width,
@@ -1014,6 +1029,36 @@ export function run(env) {
   let lastRefresh = performance.now();
   let lastWake = performance.now();
   let why = "";
+
+  /* ---- THE COLOUR SCHEME THIS PROCESS DRAWS IN ------------------------------------------------
+   *
+   * THE PATH IS RESOLVED ONCE AND THE VALUE IS RE-READ. `sessionDir` is a `stat`, so resolving it
+   * per signal would charge a syscall for an answer that cannot change inside one process; the FILE
+   * is what changes. `src/bin/editor.mjs` carries the full argument for all of this.
+   *
+   * `prefersDark` IS FALSE AND THAT IS STATED RATHER THAN DEFAULTED: `auto` means "follow the
+   * browser" and `matchMedia` does not exist in a process realm, so a process resolves it to light
+   * and the page's own chrome resolves it properly.
+   */
+  const schemePath = env.std.schemePathFor(env.std.sessionDir(env).dir);
+  let scheme = SCHEME_DEFAULT;
+
+  /** Re-read the setting and rebind. Answers whether the scheme actually CHANGED. */
+  const applyScheme = () => {
+    const got = env.std.readScheme(env, schemePath);
+    account.schemeWhy = got.why;
+    if (got.scheme === scheme) return false;
+    scheme = got.scheme;
+    bindPalette(scheme, false);
+    return true;
+  };
+
+  /* ARMED BEFORE THE FIRST READ, so a switch thrown between the two is not lost: `SIGUSR1` is
+   * absent from `FATAL_DEFAULT`, so a process still on `SIG_DFL` DISCARDS it at the next syscall
+   * entry and would stay on the old scheme until something else woke it. */
+  env.proc.sigaction(SIGUSR1, SIG_HANDLE);
+  applyScheme();
+
   for (;;) {
     if (performance.now() - lastWake > ceiling) {
       why = `idle for ${ceiling} ms`;
@@ -1026,7 +1071,12 @@ export function run(env) {
     }
     const got = env.tty.poll([{ fd: made.fd, events: POLLIN }], POLL_MS);
     if (typeof got === "number") {
-      if (got === -EINTR) continue;
+      if (got === -EINTR) {
+        // A SIGNAL MEANS THE SETTING MAY HAVE MOVED. `applyScheme` answers whether it
+        // DID, so an unrelated signal costs a file read and not a repaint.
+        if (applyScheme()) paint();
+        continue;
+      }
       if (got < 0) { why = `poll: ${std.errnoName(got)}`; break; }
       continue;
     }

@@ -66,6 +66,7 @@ import {
   O_RDONLY, O_WRONLY, O_CREAT, O_EXCL, S_IFMT, S_IFDIR, S_IFLNK, fmtName, fmtsOf,
   MONO_ADVANCE_PER_PX,
   paletteFor, SCHEME_DEFAULT,
+  SIGUSR1, SIG_HANDLE,
 } from "/src/abi.mjs";
 
 const NAME = "files";
@@ -1133,10 +1134,49 @@ const MENU_PAD = 4;
  * the task manager, the trace viewer and the chrome all read these same roles. It is bound here,
  * ABOVE `FILES_METRICS` for that object's own reason: it is an object literal evaluated at module
  * load, so everything it names must already be initialised. */
-const pal = paletteFor(SCHEME_DEFAULT);
-const SELECT_FILL = pal.SELECT_FILL;
-const SELECT_FILL_DIR = pal.SELECT_FILL_DIR;
-const LIT_FILL = pal.LIT_FILL;
+let pal = paletteFor(SCHEME_DEFAULT);
+let SELECT_FILL, SELECT_FILL_DIR, LIT_FILL, PAPER, DESKTOP_PAPER, DESKTOP_INK, OUTLINE, BAND_UNKNOWN, INK, INK_DIM, INK_SELECTED, HEAD_INK, HEAD_RULE, BAND_DIR, FOCUS_RING, BAND_WASH, BAND_EDGE, CRUMB_FILL, CRUMB_LIT, THUMB_PLATE;
+
+/**
+ * BIND THIS MODULE'S COLOUR NAMES TO `scheme`'S PALETTE. THE ONE PLACE THE MAPPING IS WRITTEN.
+ *
+ * `let` AND NOT `const`, WHICH IS WHAT MAKES A SCHEME A SETTING RATHER THAN A DEFAULT — see
+ * `src/bin/editor.mjs`'s `bindPalette`, which carries the argument. A declaration split from its
+ * assignment is not a second copy: each role is still written here exactly once.
+ *
+ * `BAND` IS REBUILT AND NOT REBOUND, because it is a TABLE of colours rather than a name for one.
+ * Reassigning its three values in place would work and would also leave a frozen-looking object
+ * mutating under its readers; a fresh object per scheme is the same shape as `paletteFor`'s own.
+ */
+function bindPalette(scheme, prefersDark = false) {
+  pal = paletteFor(scheme, prefersDark);
+  SELECT_FILL = pal.SELECT_FILL;
+  SELECT_FILL_DIR = pal.SELECT_FILL_DIR;
+  LIT_FILL = pal.LIT_FILL;
+  PAPER = pal.PAPER;
+  DESKTOP_PAPER = pal.DESKTOP_PAPER;
+  DESKTOP_INK = pal.DESKTOP_INK;
+  OUTLINE = pal.OUTLINE;
+  BAND_UNKNOWN = pal.BAND_UNKNOWN;
+  INK = pal.INK;
+  INK_DIM = pal.INK_DIM;
+  INK_SELECTED = pal.INK_SELECTED;
+  HEAD_INK = pal.HEAD_INK;
+  HEAD_RULE = pal.RULE;
+  BAND_DIR = pal.BAND_DIR;
+  FOCUS_RING = pal.FOCUS_RING;
+  BAND_WASH = pal.BAND_WASH;
+  BAND_EDGE = pal.BAND_EDGE;
+  CRUMB_FILL = pal.PLATE;
+  CRUMB_LIT = pal.PLATE_LIT;
+  THUMB_PLATE = pal.PLATE;
+  BAND = Object.freeze({
+    [DOBJ_PNG]: pal.BAND_PNG,
+    [DOBJ_BITMAP]: pal.BAND_BITMAP,
+    [DOBJ_TEXT]: pal.BAND_TEXT,
+  });
+}
+bindPalette(SCHEME_DEFAULT);
 
 export const FILES_METRICS = Object.freeze({
   ROW_H, ROW_GAP, ROW_STRIDE, PAD, HEAD_H, VIEW_TOP, FOOT_H, NAME_X, GLYPH_W, TEXT_PX, FOCUS_INSET,
@@ -1167,62 +1207,49 @@ export const FILES_METRICS = Object.freeze({
   MONO_ADVANCE_PER_PX,
   crumbSegments, crumbHit,
   searchMatch, SEARCH_MAX_DEPTH, SEARCH_MAX_ENTRIES, SEARCH_CHUNK,
-  SELECT_FILL, SELECT_FILL_DIR, LIT_FILL,
+  /* THE BAND COLOURS AS AN ACCESSOR AND NOT AS THREE VALUES, because this object is FROZEN AT
+   * MODULE LOAD and the scheme is not. `www/deskgrid.mjs` and `www/m14.html` read a drawn rect's
+   * rgba and ask this which band it was, which is the right coupling — a page with its own copy of
+   * the green would be a second definition of the program's ink — and three frozen integers would
+   * answer for the scheme the program STARTED in, so every cell would read as unselected one
+   * switch later. A function reads the live binding. */
+  bandColours: () => Object.freeze({
+    select: SELECT_FILL, selectDir: SELECT_FILL_DIR, lit: LIT_FILL,
+  }),
 });
 
-const PAPER = pal.PAPER;
 /**
  * A DESKTOP'S PAPER, AND IT IS NO PAPER AT ALL: fully transparent, so the WALLPAPER is what a
  * reader sees between the icons.
  */
-const DESKTOP_PAPER = pal.DESKTOP_PAPER;
 /**
  * AND SO A DESKTOP'S LABEL INK IS NOT `INK`: the ink a window's body ground owes a floor against is
  * meaningless over a wallpaper no scheme changes. `src/abi.mjs`'s `DESKTOP_INK` carries the
  * measurement.
  */
-const DESKTOP_INK = pal.DESKTOP_INK;
-const OUTLINE = pal.OUTLINE;
 /** A row's colour IS ITS FORMAT, because that is the only thing a reader can see without text. */
-const BAND = {
-  [DOBJ_PNG]: pal.BAND_PNG,
-  [DOBJ_BITMAP]: pal.BAND_BITMAP,
-  [DOBJ_TEXT]: pal.BAND_TEXT,
-};
-const BAND_UNKNOWN = pal.BAND_UNKNOWN;
+let BAND;
 /* THE INK. A list is read, so the contrast between these and `PAPER` is the whole of whether it
    works — and the selected row inverts, which is what every file manager does. */
-const INK = pal.INK;
-const INK_DIM = pal.INK_DIM;
-const INK_SELECTED = pal.INK_SELECTED;
-const HEAD_INK = pal.HEAD_INK;
-const HEAD_RULE = pal.RULE;
 /** A DIRECTORY'S BAND, which is a kind rather than a format: amber, because that is the colour the
  *  shell's folder icon is drawn in (`src/wm/icons.mjs`) and a reader should see one thing. */
-const BAND_DIR = pal.BAND_DIR;
 /** THE KEYBOARD CURSOR'S RING, and it is its own HUE rather than its own brightness: the selection
  *  already owns a filled band outlined in `OUTLINE`, so a second near-white rectangle would make
  *  "focused" and "selected" the same picture — which is the state a press on the header produces,
  *  and the one a reader most needs to tell apart. */
-const FOCUS_RING = pal.FOCUS_RING;
 /**
  * THE HOVER'S BAND, AND IT IS A FILL RATHER THAN AN INK.
  */
 /** THE RUBBER BAND: a translucent wash inside a solid edge, which is what makes a band over a lit
  *  or selected row read as a band over it rather than as a third selection colour. The alpha is the
  *  low byte and `cssColor` is what turns it into a canvas `rgba()` (constraint 224). */
-const BAND_WASH = pal.BAND_WASH;
-const BAND_EDGE = pal.BAND_EDGE;
 /** THE ADDRESS STRIP'S OWN TWO TONES: the strip is one step off the paper so a reader can see
  *  where it ends, and a segment under the pointer is one step off that. `CRUMB_FILL` doubles as the
  *  search field's and the view button's ground, because they are the same strip. */
-const CRUMB_FILL = pal.PLATE;
-const CRUMB_LIT = pal.PLATE_LIT;
 /** WHAT A LETTERBOXED THUMBNAIL SITS ON. `thumbFit` keeps the aspect ratio, so a non-square
  *  picture leaves bars inside its cell — and a bar of `PAPER` makes a 64x16 strip read as a drawing
  *  that stopped rather than as the shape of the image. One step off the paper, like `LIT_FILL`:
  *  a plate is a statement about the cell, not a second selection colour. */
-const THUMB_PLATE = pal.PLATE;
 
 /**
  * HOW FAR THE POINTER MUST MOVE BEFORE A PRESS BECOMES A DRAG, in CSS pixels.
@@ -4320,6 +4347,36 @@ export async function run(env) {
 
   markDirStamp();
 
+
+  /* ---- THE COLOUR SCHEME THIS PROCESS DRAWS IN ------------------------------------------------
+   *
+   * THE PATH IS RESOLVED ONCE AND THE VALUE IS RE-READ. `sessionDir` is a `stat`, so resolving it
+   * per signal would charge a syscall for an answer that cannot change inside one process; the FILE
+   * is what changes. `src/bin/editor.mjs` carries the full argument for all of this.
+   *
+   * `prefersDark` IS FALSE AND THAT IS STATED RATHER THAN DEFAULTED: `auto` means "follow the
+   * browser" and `matchMedia` does not exist in a process realm, so a process resolves it to light
+   * and the page's own chrome resolves it properly.
+   */
+  const schemePath = env.std.schemePathFor(env.std.sessionDir(env).dir);
+  let scheme = SCHEME_DEFAULT;
+
+  /** Re-read the setting and rebind. Answers whether the scheme actually CHANGED. */
+  const applyScheme = () => {
+    const got = env.std.readScheme(env, schemePath);
+    account.schemeWhy = got.why;
+    if (got.scheme === scheme) return false;
+    scheme = got.scheme;
+    bindPalette(scheme, false);
+    return true;
+  };
+
+  /* ARMED BEFORE THE FIRST READ, so a switch thrown between the two is not lost: `SIGUSR1` is
+   * absent from `FATAL_DEFAULT`, so a process still on `SIG_DFL` DISCARDS it at the next syscall
+   * entry and would stay on the old scheme until something else woke it. */
+  env.proc.sigaction(SIGUSR1, SIG_HANDLE);
+  applyScheme();
+
   for (;;) {
     if (performance.now() - t0 > ceilingMs) {
       account.why = `ceiling ${ceilingMs} ms reached`;
@@ -4343,9 +4400,14 @@ export async function run(env) {
      * decodes of a view switch would make the icons take most of a second to appear; decoding them
      * all in one turn is what made `scripts/check.py --only m23` read `"l"` for a typed `log`. */
     const waitMs = (walk || artPending > 0) ? 0 : POLL_MS;
-    const r = env.std.unInterrupted(() => env.tty.poll([{ fd: made.fd, events: POLLIN }], waitMs));
+    const r = env.tty.poll([{ fd: made.fd, events: POLLIN }], waitMs);
     if (typeof r === "number") {
-      if (r === -EINTR) continue;
+      if (r === -EINTR) {
+        // A SIGNAL MEANS THE SETTING MAY HAVE MOVED. `applyScheme` answers whether it
+        // DID, so an unrelated signal costs a file read and not a repaint.
+        if (applyScheme()) paint();
+        continue;
+      }
       account.why = `poll: ${env.std.errnoName(r)}`;
       break;
     }

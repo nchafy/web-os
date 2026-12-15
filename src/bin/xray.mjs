@@ -67,6 +67,7 @@ import {
   DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun,
   DL_MAX_OPS, textOpCount, MONO_ADVANCE_PER_PX, SYS_NAME, errName,
   paletteFor, SCHEME_DEFAULT,
+  SIGUSR1, SIG_HANDLE,
 } from "/src/abi.mjs";
 
 const NAME = "xray";
@@ -207,29 +208,53 @@ const DEFAULT_H = STEPS_TOP + ROWS_WANTED * ROW_H + LEARN_BAND_H + FOOT_H;
 /* THE PALETTE, BOUND AND NOT OWNED. `PALETTE` in `src/abi.mjs` holds these roles once, for every
  * program and for the chrome; this file names them locally so each draw site still reads as prose
  * about its own surfaces. */
-const pal = paletteFor(SCHEME_DEFAULT);
-const PAPER = pal.PAPER;
-const INK = pal.INK;
-const INK_DIM = pal.INK_DIM;
-const HEAD_INK = pal.HEAD_INK;
-const RULE = pal.RULE;
-const CURSOR_FILL = pal.SELECT_PLATE;
-const OUTLINE = pal.FOCUS_RING;
+let pal = paletteFor(SCHEME_DEFAULT);
+let PAPER, INK, INK_DIM, HEAD_INK, RULE, CURSOR_FILL, OUTLINE, BAND_PAPER, TRACK_FILL, FAIL_INK, SELF_INK, INSIDE_INK;
+
+/**
+ * BIND THIS MODULE'S COLOUR NAMES TO `scheme`'S PALETTE. THE ONE PLACE THE MAPPING IS WRITTEN.
+ *
+ * `let` AND NOT `const`, WHICH IS WHAT MAKES A SCHEME A SETTING RATHER THAN A DEFAULT: these were
+ * read once at module load, so a reader who switched got it on the next program they opened and on
+ * nothing already on screen. `src/bin/editor.mjs`'s own `bindPalette` carries the full argument.
+ * A declaration split from its assignment is not a second copy -- each role is written here once.
+ */
+function bindPalette(scheme, prefersDark = false) {
+  pal = paletteFor(scheme, prefersDark);
+  /* THE VERDICT TABLE HOLDS ONE SCHEME-DEPENDENT FIELD PER ROW, so it is rebuilt here for
+   * `src/bin/files.mjs`'s `BAND` reason. The MARKS are not the scheme's — `●` is `●` in either —
+   * and `XRAY_METRICS` publishes this object, so a reader that cached the old one would draw last
+   * scheme's inks beside this scheme's paper. */
+  VERDICTS = Object.freeze({
+    live: { mark: "●", ink: pal.VERDICT_LIVE },
+    partial: { mark: "◐", ink: pal.VERDICT_PARTIAL },
+    inverted: { mark: "◑", ink: pal.VERDICT_INVERTED },
+    absent: { mark: "○", ink: pal.VERDICT_ABSENT },
+  });
+  PAPER = pal.PAPER;
+  INK = pal.INK;
+  INK_DIM = pal.INK_DIM;
+  HEAD_INK = pal.HEAD_INK;
+  RULE = pal.RULE;
+  CURSOR_FILL = pal.SELECT_PLATE;
+  OUTLINE = pal.FOCUS_RING;
+  BAND_PAPER = pal.PLATE;
+  TRACK_FILL = pal.PLATE_LIT;
+  FAIL_INK = pal.FAIL_INK;
+  SELF_INK = pal.SELF_INK;
+  INSIDE_INK = pal.INSIDE_INK;
+}
+bindPalette(SCHEME_DEFAULT);
 /** The bottom band's paper and the right pane's, a shade off `PAPER` so a split reads as two
  *  regions without a second rule. */
-const BAND_PAPER = pal.PLATE;
 /** THE TIMELINE'S TRACK: darker than the band so the refusal ticks on it read. */
-const TRACK_FILL = pal.PLATE_LIT;
 /** A FAILED CALL'S INK. A negative `r0` is an errno and is the one thing in the list a reader
  *  scans for, so it gets the one warm colour — `src/bin/top.mjs`' zombie ink, for the same
  *  reason: the colour is the only way a table says that at a glance. */
-const FAIL_INK = pal.FAIL_INK;
 /** THE OBSERVER'S OWN RECORDS, dimmer than everything else. They are honest rows and not noise, so
  *  they are drawn rather than hidden — but a reader looking for what the SYSTEM did should not have
  *  to subtract this program by eye. */
-const SELF_INK = pal.SELF_INK;
 /** A PROCESS THAT IS INSIDE A CALL at the current step — the amber of a thing in flight. */
-const INSIDE_INK = pal.INSIDE_INK;
 
 /**
  * THE FOUR VERDICTS AND THEIR MARKS, which are `docs/LEARNING-MODE.md` §7's own — `● live
@@ -244,12 +269,7 @@ const INSIDE_INK = pal.INSIDE_INK;
  * from a native system — not missing, not faithful, reversed. It gets its own ink because a reader
  * who read it as `live` would carry the wrong lesson away.
  */
-const VERDICTS = Object.freeze({
-  live: { mark: "●", ink: pal.VERDICT_LIVE },
-  partial: { mark: "◐", ink: pal.VERDICT_PARTIAL },
-  inverted: { mark: "◑", ink: pal.VERDICT_INVERTED },
-  absent: { mark: "○", ink: pal.VERDICT_ABSENT },
-});
+let VERDICTS;
 
 /** THE THREE HONESTY CATEGORIES, `docs/LEARNING-MODE.md` §2's own. A claim about THE VIEW. An
  *  array because the order is the document's and a lesson's value is matched against it. */
@@ -1911,6 +1931,35 @@ export function run(env) {
   let lastWake = performance.now();
   let lastCapture = performance.now();
   let why = "";
+
+  /* ---- THE COLOUR SCHEME THIS PROCESS DRAWS IN ------------------------------------------------
+   *
+   * THE PATH IS RESOLVED ONCE AND THE VALUE IS RE-READ. `sessionDir` is a `stat`, so resolving it
+   * per signal would charge a syscall for an answer that cannot change inside one process; the FILE
+   * is what changes. `src/bin/editor.mjs` carries the full argument for all of this.
+   *
+   * `prefersDark` IS FALSE AND THAT IS STATED RATHER THAN DEFAULTED: `auto` means "follow the
+   * browser" and `matchMedia` does not exist in a process realm, so a process resolves it to light
+   * and the page's own chrome resolves it properly.
+   */
+  const schemePath = env.std.schemePathFor(env.std.sessionDir(env).dir);
+  let scheme = SCHEME_DEFAULT;
+
+  /** Re-read the setting and rebind. Answers whether the scheme actually CHANGED. */
+  const applyScheme = () => {
+    const got = env.std.readScheme(env, schemePath);
+    if (got.scheme === scheme) return false;
+    scheme = got.scheme;
+    bindPalette(scheme, false);
+    return true;
+  };
+
+  /* ARMED BEFORE THE FIRST READ, so a switch thrown between the two is not lost: `SIGUSR1` is
+   * absent from `FATAL_DEFAULT`, so a process still on `SIG_DFL` DISCARDS it at the next syscall
+   * entry and would stay on the old scheme until something else woke it. */
+  env.proc.sigaction(SIGUSR1, SIG_HANDLE);
+  applyScheme();
+
   for (;;) {
     if (performance.now() - lastWake > ceiling) {
       why = `idle for ${ceiling} ms`;
@@ -1931,7 +1980,12 @@ export function run(env) {
     }
     const got = env.tty.poll([{ fd: made.fd, events: POLLIN }], POLL_MS);
     if (typeof got === "number") {
-      if (got === -EINTR) continue;
+      if (got === -EINTR) {
+        // A SIGNAL MEANS THE SETTING MAY HAVE MOVED. `applyScheme` answers whether it
+        // DID, so an unrelated signal costs a file read and not a repaint.
+        if (applyScheme()) paint();
+        continue;
+      }
       if (got < 0) { why = `poll: ${std.errnoName(got)}`; break; }
       continue;
     }

@@ -60,6 +60,7 @@ import {
   DLT_BOLD, DLT_MONO, DLT_RIGHT, encodeTextRun,
   DL_MAX_OPS, textOpCount, MONO_ADVANCE_PER_PX,
   paletteFor, SCHEME_DEFAULT,
+  SIGUSR1, SIG_HANDLE,
 } from "/src/abi.mjs";
 
 const NAME = "arena";
@@ -759,24 +760,39 @@ const DEFAULT_H = FREE_TOP + FREE_H + STATUS_H + FOOT_H + 6;
 /* THE PALETTE, BOUND AND NOT OWNED — `PALETTE` in `src/abi.mjs`, which every program and the
  * chrome read. The local names are what keep each draw site reading as prose about its own
  * surfaces. */
-const pal = paletteFor(SCHEME_DEFAULT);
-const PAPER = pal.PAPER;
-const INK = pal.INK;
-const INK_DIM = pal.INK_DIM;
-const HEAD_INK = pal.HEAD_INK;
-const RULE = pal.RULE;
-const BAND_PAPER = pal.PLATE;
+let pal = paletteFor(SCHEME_DEFAULT);
+let PAPER, INK, INK_DIM, HEAD_INK, RULE, BAND_PAPER, HOLE_FILL, OUTLINE, FAIL_INK, DECL_INK, FOCUS_FILL, BLOCK_INKS;
+
+/**
+ * BIND THIS MODULE'S COLOUR NAMES TO `scheme`'S PALETTE. THE ONE PLACE THE MAPPING IS WRITTEN.
+ *
+ * `let` AND NOT `const`, WHICH IS WHAT MAKES A SCHEME A SETTING RATHER THAN A DEFAULT: these were
+ * read once at module load, so a reader who switched got it on the next program they opened and on
+ * nothing already on screen. `src/bin/editor.mjs`'s own `bindPalette` carries the full argument.
+ * A declaration split from its assignment is not a second copy -- each role is written here once.
+ */
+function bindPalette(scheme, prefersDark = false) {
+  pal = paletteFor(scheme, prefersDark);
+  PAPER = pal.PAPER;
+  INK = pal.INK;
+  INK_DIM = pal.INK_DIM;
+  HEAD_INK = pal.HEAD_INK;
+  RULE = pal.RULE;
+  BAND_PAPER = pal.PLATE;
+  HOLE_FILL = pal.PLATE_LIT;
+  OUTLINE = pal.FOCUS_RING;
+  FAIL_INK = pal.FAIL_INK;
+  DECL_INK = pal.INSIDE_INK;
+  FOCUS_FILL = pal.SELECT_PLATE;
+  BLOCK_INKS = pal.CATEGORY_INKS;
+}
+bindPalette(SCHEME_DEFAULT);
 /** The arena's free space. Darker than the band, so a hole reads as absence rather than as another
  *  colour of block. */
-const HOLE_FILL = pal.PLATE_LIT;
-const OUTLINE = pal.FOCUS_RING;
 /** A refusal's INK, and `xray`'s and `top`'s for the same reason: it is the one thing a reader
  *  scans for, so it gets the one warm colour. */
-const FAIL_INK = pal.FAIL_INK;
 /** The declaration's INK. Not warm — it is not a failure — and not dim, because a reader must not
  *  be able to skip it. */
-const DECL_INK = pal.INSIDE_INK;
-const FOCUS_FILL = pal.SELECT_PLATE;
 
 /**
  * The block colours, indexed by the id read out of the arena.
@@ -786,7 +802,6 @@ const FOCUS_FILL = pal.SELECT_PLATE;
  * share a colour — which is why the map also outlines the block the current op touched, and why
  * the sequence pane carries the id in text.
  */
-const BLOCK_INKS = pal.CATEGORY_INKS;
 
 /** The mark for a figure that was not measured, and it is `src/bin/files.mjs`', `src/bin/top.mjs`'
  *  and `src/bin/xray.mjs`' mark for the same question. An empty cell reads as a broken column and
@@ -1603,6 +1618,35 @@ export function run(env) {
    * what makes "it costs the OS nothing" a reading rather than a claim. */
   let lastWake = performance.now();
   let why = "";
+
+  /* ---- THE COLOUR SCHEME THIS PROCESS DRAWS IN ------------------------------------------------
+   *
+   * THE PATH IS RESOLVED ONCE AND THE VALUE IS RE-READ. `sessionDir` is a `stat`, so resolving it
+   * per signal would charge a syscall for an answer that cannot change inside one process; the FILE
+   * is what changes. `src/bin/editor.mjs` carries the full argument for all of this.
+   *
+   * `prefersDark` IS FALSE AND THAT IS STATED RATHER THAN DEFAULTED: `auto` means "follow the
+   * browser" and `matchMedia` does not exist in a process realm, so a process resolves it to light
+   * and the page's own chrome resolves it properly.
+   */
+  const schemePath = env.std.schemePathFor(env.std.sessionDir(env).dir);
+  let scheme = SCHEME_DEFAULT;
+
+  /** Re-read the setting and rebind. Answers whether the scheme actually CHANGED. */
+  const applyScheme = () => {
+    const got = env.std.readScheme(env, schemePath);
+    if (got.scheme === scheme) return false;
+    scheme = got.scheme;
+    bindPalette(scheme, false);
+    return true;
+  };
+
+  /* ARMED BEFORE THE FIRST READ, so a switch thrown between the two is not lost: `SIGUSR1` is
+   * absent from `FATAL_DEFAULT`, so a process still on `SIG_DFL` DISCARDS it at the next syscall
+   * entry and would stay on the old scheme until something else woke it. */
+  env.proc.sigaction(SIGUSR1, SIG_HANDLE);
+  applyScheme();
+
   for (;;) {
     if (performance.now() - lastWake > ceiling) {
       why = `idle for ${ceiling} ms`;
@@ -1610,7 +1654,12 @@ export function run(env) {
     }
     const got = env.tty.poll([{ fd: made.fd, events: POLLIN }], POLL_MS);
     if (typeof got === "number") {
-      if (got === -EINTR) continue;
+      if (got === -EINTR) {
+        // A SIGNAL MEANS THE SETTING MAY HAVE MOVED. `applyScheme` answers whether it
+        // DID, so an unrelated signal costs a file read and not a repaint.
+        if (applyScheme()) paint();
+        continue;
+      }
       if (got < 0) { why = `poll: ${std.errnoName(got)}`; break; }
       continue;
     }
