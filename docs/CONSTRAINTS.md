@@ -7206,3 +7206,57 @@ and
     `anUnselectedRowStillNotchesInThePaper` HOLDS in that world, because an unselected row's
     background IS the paper — a fix that painted every notch in the band's colour would be the same
     defect pointing the other way.
+
+396. **A setting reaches a process by a signal and the chrome by a poll, and the two are one
+    switch on screen — so a probe that reads "the screen changed" passes with either half dead.**
+    `color-scheme` writes `~/.config/color-scheme` and then walks `/proc` raising `SIGUSR1`; each
+    program's `poll` answers -EINTR, re-reads the file and repaints. The page cannot be signalled —
+    it is not a process — so `www/shell.mjs` asks the kernel's `scheme-read` once a second and
+    re-skins when the answer moves. Measured in Firefox at dpr 1, `bench/theme/firefox-switch.py`:
+    the program half lands in **0.00–0.25 s** and the chrome's in **0.51–1.02 s**, which is the two
+    mechanisms visible as two latencies.
+    **The two halves are separable at the prompt and ENTANGLED at the tray, and that was measured
+    rather than assumed.** `bench/theme/switch.py --control no-signal` was first declared to move
+    only the three "a program repaints" clauses, on the theory that the chrome polls and is
+    untouched. The run refused the declaration and was right: the tray row's LABEL is
+    `src/bin/desktop.mjs`' own reading of the same file, re-published on -EINTR, so with no signal
+    the switch offers the scheme already in force, the press writes it again, and nothing downstream
+    moves — chrome included. So a switch whose label is a program's reading depends on the signal
+    even though its effect does not. Seven clauses, not three.
+    **`pointerAt(ev)` returns `{x, y, buttons}` and carries no `mods`.** `src/bin/control.mjs`
+    tested `pointerAt(ev).mods & WPTR_DOWN`, which is `undefined & n` — always 0 — so every press
+    fell through to the hover branch: the panel drew a correct row, lit it under the pointer, and
+    chose nothing. A clause that the panel OPENS held throughout. `src/bin/files.mjs` reads
+    `ev.mods` directly and that is the spelling.
+    **A fixed sleep after a switch is an instrument that manufactures its own flake.** Three
+    seconds covered the prompt every time and the control panel most of the time, because the two
+    halves do not arrive in a fixed order — so one run in three scored a working panel red. The
+    cure is a bounded wait on BOTH halves with each latency latched at first sighting and reported;
+    a longer timer was never the answer, the panel's chrome having moved in 0.51 s against the
+    prompt's 0.76 s.
+    **A clause comparing two readings of "every window's body colour" passes whenever a window
+    OPENED.** The editor is staged between the two readings, so the map gains a member and the
+    comparison is true however the colours fall — it held under `--control no-chrome-watch`, which
+    deletes the re-skin. `chrome_moved` compares the INTERSECTION and answers false for an empty
+    overlap: two readings with no program in common say nothing about colour.
+
+397. **`node --check` parses and does not execute, so a module that throws the instant it is
+    evaluated is invisible to every fast gate in this repository.** Constraint 301 recorded this for
+    a page's entry point and 288 for an inline module; this is the same hole one layer down, and it
+    cost a desktop. A `let BAND;` placed BELOW the `bindPalette()` call that assigns it left the
+    assignment inside the declaration's temporal dead zone, and `www/index.html` came up as
+    `state: error` with `/www/shell.mjs did not load, so there is no desktop: Cannot access 'BAND'
+    before initialization` — while `node --check`, `scripts/check_pages.py`, `scripts/check_links.py`
+    and `scripts/fsfuzz.py` were all green over it. **Five modules in one change**, four of exactly
+    that shape (`files`, `desktop`, `paint`, `xray`) and one importing an export the ABI does not
+    have (`control`), which is the same class: a name error only a linker sees, and this project's
+    linker is the browser.
+    `scripts/check_modules.py` evaluates every module under `src/` and `www/*.mjs` in ONE node
+    process through the m20 loader, in about a second, and its three mutants fire. **The m20 loader
+    gained `/www/` for it**, which is not a widening: `www/shell.mjs` imports
+    `/www/pagekernel.mjs` by the same root-relative spelling a program uses for the ABI, and the two
+    prefixes together are exactly "a server-absolute path means this repository".
+    **`src/kernel/` and `www/*.html` are out of scope with reasons rather than for convenience** —
+    the kernel touches `self` at module scope BY DESIGN (constraint 1) and a page's inline module
+    needs a DOM — and the one in-scope exemption, `src/libos/process.mjs`, names the substring of
+    the throw it owes, so a module excused once that starts failing differently still fails.

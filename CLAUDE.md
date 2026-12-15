@@ -82,6 +82,8 @@ scripts/
   check_floors.json  committed min_expectations ratchet. Lowering a floor is a reviewable diff
   check_links.py  every path reference in the authored docs resolves
   check_pages.py  node --check over every www/*.html inline module
+  check_modules.py  every module under src/ and www/*.mjs is EVALUATED, not parsed — the gate
+                  `node --check` cannot be, since a temporal dead zone is a runtime error (397)
   check_practices.py  docs/PRACTICES.md carries an incident and a staleness test per rule
   fsfuzz.py       the fs codecs under node, plus 10k torn journals. No browser
   mkicons.py      the icon artwork; the PNGs are its output. --check is the drift gate
@@ -127,6 +129,11 @@ src/
   bin/            the programs in /usr/bin, one file each. `true.mjs` states the program contract
     desktop.mjs   the shell's contents as a process: it publishes the `WITEM_*` rows
     files.mjs     the file manager, and the one icon-grid arithmetic (`FILES_METRICS`)
+    color-scheme.mjs  the ONE writer of the appearance setting, and the one broadcaster of it: it
+                  writes `~/.config/color-scheme` and then walks `/proc` raising `SIGUSR1`, there
+                  being no `kill(-1)` here. Every switch spawns it (396)
+    control.mjs   the control panel. One page and so no tab strip; a radio mark is two rectangles,
+                  there being no path op. It spawns `color-scheme` and writes nothing itself
     top.mjs       the live sampler, and `makeRates` — the one rate arithmetic
     xray.mjs      M32: a frozen view of a growing trace history, stepped one record at a time.
                   A step is a record, so `stateAt` can say what each process is inside at a step.
@@ -253,6 +260,10 @@ row below rather than restate it.
 | The expectation floors | `scripts/check_floors.json`; lowering one is a reviewable diff |
 | The colour scheme, and every colour a program or the chrome draws with | `SCHEME_*`, `PALETTE`, `PALETTE_ROLES` and `paletteFor` in `src/abi.mjs`. **In the ABI and not in `src/libos/std.mjs`** for one reason: `PROGRAM_IMPORTS` is `["/src/abi.mjs"]`, and every program reads its palette at MODULE scope — its metrics object is frozen at load — so std, which arrives as `env.std` at run time, cannot carry it. It is integers and a pure accessor and so gives the module no behaviour. Ten programs and `src/wm/aero.mjs` bind local names onto it; a local name is an alias, not a copy. **`SCHEME_DEFAULT` is light, by instruction**, and `NO_PREFERENCE` resolves against a `prefersDark` the CALLER reads — `matchMedia` does not exist in a process realm, so a program that answered it itself would resolve every `auto` to light. **The two schemes' key sets, and the lengths of any array role, are asserted equal at module load**: a role present in one scheme and absent from the other is an `undefined` that encodes as 0 and paints TRANSPARENT BLACK — it draws, throws nothing, and is invisible in exactly one scheme. `mockups/theme.html` computes every pair's contrast against the surface it sits on, with the WCAG clause that governs each role as its floor, and `mockups/shoot.py` fails the page when a row drops below it. **A ROLE'S FLOOR IS AGAINST WHAT IT IS DRAWN ON, and `DESKTOP_INK` is the role that says so**: a desktop label sits on the WALLPAPER, which no scheme changes, so it is `#fbfdff` in BOTH schemes and derived from `INK` in neither (395 — the light default shipped near-black names at 3.33 and 1.11 against SC 1.4.3's 4.5, and the near-white before them never cleared it either). The desktop LOSES the cut mark for the same reason and the branch says so: white clears the floor by 0.33 at the wallpaper's lightest stop, so no dim exists there. **`src/bin/doom.mjs` is deliberately outside it**: its picture is the IWAD's own `COLORMAP` and its HUD is Doom's, not this system's |
 | What is behind one row of a listing, and so what colour a dog-ear is cut in | `behindRow` in `src/bin/files.mjs`, read by `glyph` through `picture`'s `behind` argument and by `detailRow`/`cellItem` to draw the band itself — one expression, three readers. A notch is a fill of the BACKGROUND over a fill of the foreground, there being no path op, so `surfacePaper()` is right only for a row nothing was drawn under: on a SELECTED row it cut a white square into the icon over the selection's green band, reported by a reader (395). `bench/theme/legibility.py` is the gate and `--control notch-in-the-paper` the world that shipped; `anUnselectedRowStillNotchesInThePaper` must HOLD there, a notch always in the band being the same defect reversed |
+| Where the chosen scheme is written, and the grammar of the file | `SCHEME_LEAF`, `SCHEME_MODE`, `SCHEME_MAX`, `parseSchemeText` and `formatSchemeText` in `src/abi.mjs`, with `schemePathFor(dir)` in `src/libos/std.mjs` placing it at `$XDG_CONFIG_HOME/color-scheme` (freedesktop's own `org.freedesktop.appearance color-scheme`, so the name is the spec's and not invented). **The codec is in the ABI and not in std for the reason the palette is**: it has three readers on two sides of the boundary — a program through `std.readScheme`, the KERNEL at boot through `readSchemeSetting`, and the page through the boot report — and `src/abi.mjs` is the one module all three may import. Pure: no read, no write, no capability. `std.readScheme`/`writeScheme` are the program's edge and **both are wrapped in `unInterrupted`** — a read whose own first syscall answers -EINTR because the signal that woke it is still pending reads as "there is no setting", which sent every program to the default, measured (396) |
+| Who writes the setting, and who tells a running system about it | `src/bin/color-scheme.mjs`, and nothing else. It writes the file and then walks `/proc` raising `SIGUSR1` at every pid but its own, there being no POSIX `kill(-1)` here — `deliverSignal` takes a pid, a pgid or the caller's group. Every switch SPAWNS it: the tray row's `run` is `[color-scheme, <word>]`, the context menu's is the same, and `src/bin/control.mjs` spawns `--quiet`. **One writer and one broadcaster**, which is why no switch moves its own mark optimistically — the mark moves when the re-read does (396) |
+| What the kernel knows about the scheme, and what the page does with it | `readSchemeSetting` + `SETTING_VIEW_ID` in `src/kernel/seed.mjs` — one held read under `store.withInode`, ENOENT silent and every other errno a `why` — published on the `up` post and re-answerable through the read-only `scheme-read` verb in `src/kernel/kernel.mjs`. The page is NOT a process and cannot be signalled, so `www/shell.mjs`'s `schemeState`/`wearScheme`/`watchScheme` poll that verb every `SCHEME_POLL_MS` and call `aero.applyScheme`, which rebinds `src/wm/aero.mjs`'s palette and rewrites every `style#aero-skin`. **A poll and not an event, deliberately**: making the kernel notice a write to one path would be the kernel holding a userland convention. **The verb is read-only** — a `scheme-set` would be a second writer and a second broadcaster of one fact |
+| The control panel's rows, and which one a press chose | `CONTROL_METRICS` in `src/bin/control.mjs` — `CHOICES` (each with its `why`), `rowBox` and `rowAtPoint` as declared inverses. A radio mark is two rectangles, there being no path op. It spawns `/usr/bin/color-scheme` and writes nothing itself. **A press reads `ev.mods` and never `pointerAt(ev).mods`**, which does not exist: `undefined & WPTR_DOWN` is 0, so every press fell through to the hover branch and the panel drew a correct row nothing could choose (396) |
 | Every number Aero's glass is made of | `src/wm/aero.mjs` — the three balances, the colorization colour, the blur deviation, the caption and inset metrics, and the stylesheet derived from them. Generated, not a `.css` file: `CAP_H` and `INSET` are `ringArea`'s terms, and there is no build step. The COLOURS of the client area are not here: `.window-body`, `.terminal` and `MARK_INK` read `PALETTE`'s roles, which is the row above |
 | A frame's filtered area, and the chrome it is made of | `WIN_CAP_H`, `WIN_INSET` and `blurRingArea`/`blurBoxArea` in `src/abi.mjs` (**D37**). Constraint 49 makes the kernel account the border box. `src/wm/aero.mjs` imports and re-exports them under its stylesheet's names |
 | The blur budget, and who is flat | `BLUR_OFF_AT`/`BLUR_ON_AT` in `src/abi.mjs` (two edges, for hysteresis); the accounting and degrade order are `WinMgr.governBlur` in `src/kernel/wins.mjs` (226) |
@@ -1089,6 +1100,15 @@ scripts/check_links.py               # every path reference in the 17 authored d
 scripts/check_links.py --prove-failure    # ...7 mutants, each asserting its OWN declared problem
 scripts/check_pages.py               # node --check over every www/*.html inline module (1 s)
 scripts/check_pages.py --prove-failure    # ...and it MUST report the redeclaration it injects
+scripts/check_modules.py             # EVALUATE every module under src/ and www/*.mjs in one node
+                                     # process through the m20 loader (~1 s). `node --check` parses
+                                     # and does not execute, so a `let` below the call that assigns
+                                     # it is invisible to it and takes the whole desktop down (397).
+                                     # `src/kernel/` and the pages are out of scope with reasons;
+                                     # `LOAD_NEEDS` is the one in-scope exemption and names the
+                                     # substring of the throw it owes
+scripts/check_modules.py --prove-failure   # ...three mutants in real files, each caught by its own
+                                     # clause, reverted in a `finally`
 scripts/check_practices.py           # docs/PRACTICES.md carries an incident and a staleness test
 scripts/check_practices.py --prove-failure   # ...and it MUST catch the five bad rules it injects,
                                      # each scored against the clause it is about and not on
@@ -1312,6 +1332,28 @@ python3 bench/theme/legibility.py --controls   # ...and `--control <name>` runs 
                                      # is the precision: an unselected row's background IS the
                                      # paper, so a fix that painted every notch in the band's colour
                                      # would be the same defect pointing the other way
+python3 bench/theme/switch.py        # DOES A SWITCH MOVE BOTH HALVES? 18 clauses over the three
+                                     # surfaces — the prompt, the tray row and the control panel —
+                                     # each driven as a real press and each read on two
+                                     # instruments, because a program's colours live in `rects`'
+                                     # own `rgba` and the chrome's in a computed
+                                     # `backgroundColor`. The waits are BOUNDED and latch each
+                                     # half's first sighting rather than sleeping: the program
+                                     # repaints off the signal in 0.00-0.25 s and the chrome off
+                                     # its 1 s poll in 0.51-1.02 s, so a fixed timer reads one
+                                     # half mid-flight and scored a working panel red once in
+                                     # three (396)
+python3 bench/theme/switch.py --control no-signal      # ...the broadcaster deleted. It moves SEVEN
+                                     # clauses and not the three a chrome-polls theory predicts,
+                                     # and the run refusing the narrower declaration is the
+                                     # finding: the tray row's LABEL is `desktop.mjs`' reading of
+                                     # the same file, so with no signal the switch offers the
+                                     # scheme already in force
+python3 bench/theme/switch.py --control no-chrome-watch   # ...and the page's poll deleted: 3
+                                     # clauses, the disjoint half. A clause comparing two readings
+                                     # of every window's body colour HELD here, because a window
+                                     # opened between them — `chrome_moved` compares the
+                                     # INTERSECTION and refuses an empty overlap
 python3 bench/m32-xray/drive.py      # the X-ray page driven directly: the account, the drawn
                                      # census, and a layout pass over `Surface.runs` in both
                                      # views — two runs sharing a baseline, or leaving the surface
@@ -1395,6 +1437,15 @@ python3 bench/m32-xray/firefox-xray.py           # the X-ray, running the page's
                                                  # rather than a second opinion: 52 of 52 at
                                                  # dpr 1 where Chrome drives at dpr 2, plus
                                                  # the bare URL (301)
+python3 bench/theme/firefox-switch.py            # can a reader change the appearance in a second
+                                                 # engine? 15 of 15 at dpr 1, all three switches
+                                                 # driven with real trusted input, and the two
+                                                 # latencies reported per switch.
+                                                 # `--prove-failure` PATCHES the two mechanisms on
+                                                 # disk and reverts in a `finally`, because a
+                                                 # proof world that wrote a bad word into the
+                                                 # setting was overwritten by the first switch and
+                                                 # so reached nothing (396)
 node bench/m35-touch/probe.mjs       # M35: can a finger reach any of this? 57 clauses under plain
                                   # node over the real src/wm/touch.mjs — the edges a browser cannot
                                   # cheaply reach: a 7 px wander is still a hold, an 8 px one is a
