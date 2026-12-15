@@ -57,7 +57,7 @@ const MAP_LUMPS = Object.freeze([
 const CARRIED_SPRITES = Object.freeze([
   "PLAY", "PUNG", "PISG", "PISF", "SHTG", "SHTF", "CHGG", "CHGF", "MISG", "MISF",
   "PLSG", "PLSF", "BFGG", "BFGF", "SAWG", "PUFF", "BLUD", "MISL", "PLSS", "PLSE",
-  "BFS1", "BFE1", "BFE2", "TFOG", "IFOG", "BAL1", "BAL2", "APLS", "APBX", "MANF",
+  "BFS1", "BFE1", "BFE2", "TFOG", "IFOG", "BAL1", "BAL2", "BAL7", "APLS", "APBX", "MANF",
 ]);
 
 /** The lumps the engine looks up by name and would refuse to start without. */

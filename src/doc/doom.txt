@@ -152,8 +152,10 @@ gives ten bullets, a weapon hands over two clips and selects itself, and a
 stimpack at full health is left on the floor rather than destroyed. The keys
 open the doors that ask for them. What is collected is counted and said.
 
-There is no firing. A weapon can be selected and its ammunition spent on
-nothing: there is no shot, nothing takes damage, and no monster reacts.
+Weapons fire. The fist, pistol, shotgun and chaingun trace a ray with Doom's
+own spread; the rocket launcher, plasma gun and BFG spawn a projectile that
+travels, as the imp's, cacodemon's and baron's fireballs do. A fireball can
+be stepped out of, and it hits a monster standing in the way.
 
 The status bar is a line of text over the bottom of the view, not Doom's
 32-pixel strip of artwork with its digit font and its face.
@@ -198,6 +200,9 @@ This port's, because the original has nothing to transcribe:
 Still this port's, where the original DOES have something and it has not been
 taken yet. Each is owed:
 
+  splash damage          a rocket explodes and damages only what it struck.
+                         `P_RadiusAttack` is not built, so the blast has no
+                         radius and firing one at your feet is safe.
   PSPRITE_VISIBLE        the weapon is placed by how much of it shows, which
                          is a framing figure. R_DrawPSprite places it from
                          psp->sy against centeryfrac, which assumes a 168-row

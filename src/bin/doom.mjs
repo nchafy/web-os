@@ -778,6 +778,20 @@ export function renderFrame(r, view) {
   };
   r.stats = stats;
   r.frame.fill(0);
+  /* The frame's MISSILES, binned by sector for this frame only.
+   *
+   * A missile has no row in `level.things`, so `thingsBySector` cannot hold it -- it is spawned at
+   * run time and gone a second later. Binning per frame rather than keeping a live map is the
+   * cheaper half of that trade at these counts, and it keeps the renderer stateless about them:
+   * `view.missiles` is the whole input and a frame with none costs one empty Map. */
+  const flying = new Map();
+  for (const m of view.missiles || []) {
+    const s = m.sector;
+    if (s === undefined || s < 0) continue;
+    let list = flying.get(s);
+    if (!list) { list = []; flying.set(s, list); }
+    list.push(m);
+  }
   r.coverage.fill(0);
   r.ceilClip.fill(-1);
   r.floorClip.fill(H);
@@ -1065,7 +1079,45 @@ export function renderFrame(r, view) {
   // ---- vissprites ----------------------------------------------------------------------------
   // `R_ProjectSprite`: a thing becomes a billboard with a screen range, a depth and a chosen
   // rotation. Nothing is drawn here -- a sprite cannot be drawn until every wall is known.
+  /* A missile is drawn through the SAME vissprite path as a thing: it is clipped by the same
+   * drawsegs and lit by the same sector, so a fireball disappears behind a pillar exactly as a
+   * monster does. A second drawing path would be a second set of clipping bugs. */
+  const addFlying = (secIndex) => {
+    const list = flying.get(secIndex);
+    if (!list) return;
+    const sec = level.sectors[secIndex];
+    for (const m of list) {
+      const def = r.spriteDefs.get(missileSprite(m));
+      if (!def) continue;
+      const fr = def.frames[m.frame.charCodeAt(0) - 65];
+      if (!fr) continue;
+      const lump = fr.lump[0];
+      if (lump < 0) continue;
+      const patch = r.patchOf(lump);
+      if (!patch) continue;
+      const dx = m.x - view.x, dy = m.y - view.y;
+      const tz = dx * cosA + dy * sinA;
+      if (tz < 4) continue;
+      const tx = dx * sinA - dy * cosA;
+      if (Math.abs(tx) > 2 * tz) continue;
+      const scale = FOCAL / tz;
+      const cx = HALF_W + tx * scale;
+      const x1 = Math.round(cx - patch.leftOffset * scale);
+      const x2 = Math.round(x1 + patch.w * scale) - 1;
+      if (x2 < 0 || x1 > W - 1 || x2 < x1) continue;
+      const gzt = m.z + patch.topOffset;
+      r.vissprites.push({
+        x1, x2, z: tz, scale, patch, mirror: false,
+        yTop: HALF_H - (gzt - view.z) * scale,
+        light: sec.light,
+        // An explosion is its own light in Doom; a fireball in flight is not lit by the room.
+        full: true,
+      });
+    }
+  };
+
   const addSprites = (secIndex) => {
+    addFlying(secIndex);
     const list = r.thingsBySector.get(secIndex);
     if (!list) return;
     const sec = level.sectors[secIndex];
@@ -2108,6 +2160,10 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
     /* The level's monsters, spawned once. `spawnMobjs` hangs each mobj off its own thing, so this
      * is a walk order and not a second identity -- the renderer still reads `level.things`. */
     mobjs: spawnMobjs(level, skill),
+    /* The missiles in flight. A separate list from `mobjs` because a missile is spawned at run
+     * time and has no thing in `level.things` to hang off -- the renderer is handed it per frame
+     * rather than finding it in `thingsBySector`. */
+    missiles: [],
     /* `P_Random`'s index. Per world rather than per module: `bench/m37-doom/` renders several
      * levels in one process and a shared sequence would make each depend on the last. */
     rnd: makeRandom(),
@@ -2116,7 +2172,7 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
      * tell them apart. */
     stats: {
       woke: 0, chased: 0, attacked: 0, flinched: 0, died: 0, hits: 0, damage: 0,
-      shots: 0, shotHits: 0, killed: 0, missed: 0,
+      shots: 0, shotHits: 0, killed: 0, missed: 0, missiles: 0, missileHits: 0,
     },
   };
 }
@@ -2296,6 +2352,8 @@ export function runTic(world) {
     const act = runMobjTic(mo);
     if (act) doAction(world, mo, act);
   }
+  // The missiles, after the things that fire them, so one spawned this tic moves on the next.
+  runMissiles(world);
   return world.thinkers.length;
 }
 
@@ -3168,6 +3226,15 @@ export function attackPlayer(world, mo) {
     world.stats.damage += r.took;
     return { hit: true, melee: true, took: r.took, dead: r.dead };
   }
+  /* A monster that throws a PROJECTILE throws one, and does not trace. `A_TroopAttack`,
+   * `A_HeadAttack` and `A_BruisAttack` all call `P_SpawnMissile`; tracing them made a fireball
+   * undodgeable, which is the difference between Doom and a shooting gallery (395). */
+  const kind = MONSTER_MISSILE[mo.type];
+  if (kind) {
+    if (!sightBetween3D(world.level, mo, player)) return { hit: false, why: "no line" };
+    spawnMissile(world, mo, player, kind);
+    return { hit: false, why: "missile away", missile: kind };
+  }
   if (!row.missile) return { hit: false, why: "out of reach" };
   if (!sightBetween3D(world.level, mo, player)) {
     return { hit: false, why: "no line" };
@@ -3340,6 +3407,24 @@ export function fireWeapon(world, player) {
   const cost = w.perShot || (w.ammo ? 1 : 0);
   if (w.ammo && player.ammo[w.ammo] < cost) return { fired: false, why: "out of ammo" };
   if (w.ammo) player.ammo[w.ammo] -= cost;
+
+  /* The player's own projectiles. `P_FireMissile`, `P_FirePlasma` and `A_FireBFG` all spawn a
+   * travelling mobj; tracing them made the rocket launcher a very loud pistol. Aimed at a point
+   * ahead rather than at a target, because the player has no auto-aim here. */
+  const kind = WEAPON_MISSILE[player.weapon];
+  if (kind) {
+    const ahead = {
+      x: player.x + Math.cos(player.angle) * ATTACK_RANGE,
+      y: player.y + Math.sin(player.angle) * ATTACK_RANGE,
+      z: player.z,
+    };
+    spawnMissile(world, player, ahead, kind);
+    world.stats.shots += 1;
+    player.fireTics = fireTicsOf(player.weapon);
+    player.flashTics = WEAPON_SPRITES[player.weapon]
+      ? WEAPON_SPRITES[player.weapon].flashTics : 0;
+    return { fired: true, weapon: w.name, pellets: 1, hits: 0, killed: 0, missile: kind };
+  }
 
   const range = w.melee ? FIST_RANGE : ATTACK_RANGE;
   let hits = 0, killed = 0;
@@ -3950,6 +4035,228 @@ export function handleKey(world, player, holds, ev, account) {
   account.usesFired += did.fired || 0;
   account.crossed += did.crossed || 0;
   return {};
+}
+
+
+/* ---- §16 projectiles -------------------------------------------------------------------------
+ *
+ * `P_SpawnMissile`, `P_ExplodeMissile` and `PIT_CheckThing`'s missile branch.
+ *
+ * Doom's guns are not all hitscans and its monsters are not all snipers. The rocket launcher, the
+ * plasma gun and the BFG spawn a real mobj that TRAVELS, and so do the imp, the cacodemon and the
+ * baron -- which is why sidestepping a fireball is a skill the game teaches in its first level.
+ *
+ * This port traced all six as instant rays, which is the difference between a fireball you can
+ * dodge and one that has already hit you. Nothing about the picture said so: a hitscan from an imp
+ * looks like a fireball that arrived very fast.
+ *
+ * A missile is an ordinary mobj with `MF_MISSILE`: it has a speed, a damage multiplier, a sprite
+ * chain for flight and a second for its explosion. It moves every tic, and on reaching a wall or a
+ * thing it explodes rather than stopping.
+ */
+
+/**
+ * `mobjinfo`'s missile rows, with `info.c`'s own figures.
+ *
+ * `speed` is map units per tic, `damage` the multiplier in `(P_Random()%8+1)*damage` which
+ * `PIT_CheckThing` rolls on impact, and `radius`/`height` the collision box. `death` is the
+ * explosion chain, which is why a fireball leaves a puff rather than vanishing.
+ */
+export const MISSILES = Object.freeze({
+  // MT_TROOPSHOT: the imp's fireball.
+  troop: Object.freeze({
+    spr: "BAL1", fly: "AB", flyTics: 4, death: "CDE", deathTics: 6,
+    speed: 10, damage: 3, radius: 6, height: 8,
+  }),
+  // MT_HEADSHOT: the cacodemon's.
+  head: Object.freeze({
+    spr: "BAL2", fly: "AB", flyTics: 4, death: "CDE", deathTics: 6,
+    speed: 10, damage: 5, radius: 6, height: 8,
+  }),
+  // MT_BRUISERSHOT: the baron's, and the fastest of the three.
+  bruiser: Object.freeze({
+    spr: "BAL7", fly: "AB", flyTics: 4, death: "CDE", deathTics: 6,
+    speed: 15, damage: 8, radius: 6, height: 8,
+  }),
+  // MT_ROCKET: the player's, and the only one with a splash.
+  rocket: Object.freeze({
+    spr: "MISL", fly: "A", flyTics: 1, death: "BCD", deathTics: 8,
+    speed: 20, damage: 20, radius: 11, height: 8, splash: 128,
+  }),
+  // MT_PLASMA.
+  plasma: Object.freeze({
+    spr: "PLSS", fly: "AB", flyTics: 6, death: "ABCDE", deathSpr: "PLSE", deathTics: 4,
+    speed: 25, damage: 5, radius: 13, height: 8,
+  }),
+  // MT_BFG.
+  bfg: Object.freeze({
+    spr: "BFS1", fly: "AB", flyTics: 4, death: "ABCDEF", deathSpr: "BFE1", deathTics: 8,
+    speed: 25, damage: 100, radius: 13, height: 8,
+  }),
+});
+
+/** Which missile each monster throws, by doomednum. A monster with no row has no missile and its
+ *  `ATTACK_DAMAGE.missile` row is a hitscan, as the zombieman's is. */
+export const MONSTER_MISSILE = Object.freeze({
+  3001: "troop",
+  3005: "head",
+  3003: "bruiser",
+  16: "rocket",
+});
+
+/** Which missile each weapon slot throws, or null for a hitscan. */
+export const WEAPON_MISSILE = Object.freeze({
+  5: "rocket", 6: "plasma", 7: "bfg",
+});
+
+/** How high a missile leaves its shooter. `P_SpawnMissile` adds 32 units to the source's z. */
+export const MISSILE_Z_OFFSET = 32;
+
+/**
+ * `P_SpawnMissile`: a mobj aimed from one thing at another.
+ *
+ * The vertical momentum is the height difference over the TRAVEL TIME rather than an angle, which
+ * is `P_SpawnMissile`'s own arithmetic: `momz = (dest->z - source->z) / (dist / speed)`. Doom has
+ * no vertical aim, so this is the whole of how a fireball reaches a target on a different floor.
+ */
+export function spawnMissile(world, source, target, kind) {
+  const info = MISSILES[kind];
+  if (!info) return null;
+  const dx = target.x - source.x;
+  const dy = target.y - source.y;
+  const angle = Math.atan2(dy, dx);
+  const dist = Math.max(1, Math.hypot(dx, dy));
+  const z = source.z + MISSILE_Z_OFFSET;
+  const missile = {
+    kind, info, owner: source,
+    x: source.x, y: source.y, z,
+    angle,
+    radius: info.radius,
+    height: info.height,
+    momx: Math.cos(angle) * info.speed,
+    momy: Math.sin(angle) * info.speed,
+    // Travel time in tics, which is what the height difference is spread over.
+    momz: (target.z - z) / (dist / info.speed),
+    frame: info.fly[0],
+    step: 0,
+    tics: info.flyTics,
+    exploding: false,
+    sector: sectorAt(world.level, source.x, source.y),
+    monster: false,
+    float: false,
+    dropoff: false,
+    floorZ: 0,
+    ceilZ: 0,
+  };
+  world.missiles.push(missile);
+  world.stats.missiles += 1;
+  return missile;
+}
+
+/** `P_ExplodeMissile`: stop it, and start the explosion chain. */
+export function explodeMissile(world, m) {
+  if (m.exploding) return;
+  m.exploding = true;
+  m.momx = 0;
+  m.momy = 0;
+  m.momz = 0;
+  m.step = 0;
+  m.frame = m.info.death[0];
+  m.tics = m.info.deathTics;
+  world.stats.missileHits += 1;
+}
+
+/** Which sprite a missile is drawn from this tic: the flight chain, or the explosion's own. */
+export function missileSprite(m) {
+  return m.exploding && m.info.deathSpr ? m.info.deathSpr : m.info.spr;
+}
+
+/**
+ * One tic of every missile: move it, see what it reached, and age its sprite chain.
+ *
+ * `PIT_CheckThing`'s rule is that a missile never collides with the thing that fired it and never
+ * with another missile, and that reaching anything else damages it and explodes. The wall test is
+ * the same segment crossing the hitscan uses, so a fireball cannot pass through a shut door.
+ */
+export function runMissiles(world) {
+  const keep = [];
+  for (const m of world.missiles) {
+    if (m.tics > 0) m.tics -= 1;
+
+    if (!m.exploding) {
+      const nx = m.x + m.momx;
+      const ny = m.y + m.momy;
+      // A wall, by the same crossing a bullet uses -- and a shut door is a wall (394).
+      let hitWall = false;
+      for (const li of linesNear(world.level, Math.min(m.x, nx), Math.max(m.x, nx),
+        Math.min(m.y, ny), Math.max(m.y, ny), new Set())) {
+        const L = world.level.lines[li];
+        if (L.right >= 0 && L.left >= 0) {
+          const fs = world.level.sectors[world.level.sides[L.right].sector];
+          const bs = world.level.sectors[world.level.sides[L.left].sector];
+          if (fs && bs && Math.min(fs.ceil, bs.ceil) - Math.max(fs.floor, bs.floor) > 0) continue;
+        }
+        const x1 = world.level.vertX[L.v1], y1 = world.level.vertY[L.v1];
+        const x2 = world.level.vertX[L.v2], y2 = world.level.vertY[L.v2];
+        if (segmentsCross(m.x, m.y, nx, ny, x1, y1, x2, y2)) { hitWall = true; break; }
+      }
+
+      if (hitWall) {
+        explodeMissile(world, m);
+      } else {
+        m.x = nx;
+        m.y = ny;
+        m.z += m.momz;
+        m.sector = sectorAt(world.level, m.x, m.y);
+
+        /* A thing. `PIT_CheckThing` refuses the owner and every other missile, which is why a
+         * baron's fireball does not detonate on the baron's own face as it leaves. */
+        let struck = null;
+        for (const mo of world.mobjs) {
+          if (mo === m.owner || mo.health <= 0 || mo.phase === MOBJ.GONE) continue;
+          const reach = mo.radius + m.radius;
+          if (Math.abs(mo.x - m.x) >= reach || Math.abs(mo.y - m.y) >= reach) continue;
+          struck = mo;
+          break;
+        }
+        const p = world.player;
+        if (!struck && p && p !== m.owner && p.health > 0) {
+          const reach = p.radius + m.radius;
+          if (Math.abs(p.x - m.x) < reach && Math.abs(p.y - m.y) < reach) struck = p;
+        }
+        if (struck) {
+          // `(P_Random()%8+1)*damage`, which is `PIT_CheckThing`'s own roll.
+          const dmg = ((pRandom(world.rnd) % 8) + 1) * m.info.damage;
+          if (struck === p) {
+            /* Counted here as well as applied: `attackPlayer` records its own hits and a missile
+             * that reached the player is the same fact by another route. Without this the account
+             * shows health falling with `damage` at zero, which reads as a leak. */
+            const r = damagePlayer(world, p, dmg);
+            world.stats.hits += 1;
+            world.stats.damage += r.took;
+          } else {
+            damageMobj(world, struck, dmg);
+          }
+          explodeMissile(world, m);
+        }
+      }
+    }
+
+    // Age the chain. A missile is gone when its explosion runs out.
+    if (m.tics <= 0) {
+      const run = m.exploding ? m.info.death : m.info.fly;
+      m.step += 1;
+      if (m.step >= run.length) {
+        if (m.exploding) continue;                 // spent: dropped from the list
+        m.step = 0;                                // flight loops
+      }
+      m.frame = run[m.step];
+      m.tics = m.exploding ? m.info.deathTics : m.info.flyTics;
+    }
+    keep.push(m);
+  }
+  world.missiles = keep;
+  return world.missiles.length;
 }
 
 
@@ -4711,8 +5018,10 @@ export async function run(env) {
       // `viewHeightOf` advances it a unit a tic, as `P_DeathThink` does.
       z: player.z + viewHeightOf(player),
       // The gun is drawn from the player, so the view carries it rather than the renderer
-      // holding a reference: a renderer that kept one could draw a stale weapon.
+      // holding a reference: a renderer that kept one could draw a stale weapon. The missiles
+      // ride the same way, for the same reason.
       player,
+      missiles: world.missiles,
     });
     account.segs += st.segs;
     account.subsDrawn += st.subsectors;

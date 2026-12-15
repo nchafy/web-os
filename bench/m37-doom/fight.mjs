@@ -267,6 +267,94 @@ function readingsOf(mod) {
     }
   }
 
+  /* ---- a fireball travels, and can be stepped out of -----------------------------------------
+   *
+   * Doom's imp, cacodemon and baron throw a real mobj, and so do the rocket launcher, the plasma
+   * gun and the BFG. This port traced all six as instant rays, which is the difference between a
+   * fireball a player dodges and one that has already hit them -- and nothing in the picture said
+   * so, because a hitscan from an imp looks like a fireball that arrived very fast.
+   *
+   * The clause is the DODGE and not the flight. That a missile moves is visible from its own
+   * position; that stepping aside avoids it is the property a hitscan cannot have, and it is the
+   * one a reader would notice missing.
+   */
+  {
+    const ctx = fresh();
+    ctx.p.health = 1000;
+    // A shooter and a spot with a verified clear line, rather than a guessed offset.
+    let shooter = null;
+    for (const mo of ctx.w.mobjs) {
+      // It must be a monster that HAS a projectile: a demon is melee-only and the first monster
+      // the list offers was one, so the fixture was testing a shooter with nothing to throw.
+      if (!mod.MONSTER_MISSILE[mo.type]) continue;
+      for (const away of [200, 300, 400]) {
+        for (const dir of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+          const x = mo.x + Math.cos(dir) * away;
+          const y = mo.y + Math.sin(dir) * away;
+          if (!mod.sightBetween(ctx.lvl, mo.x, mo.y, x, y)) continue;
+          /* The path must be clear of other MONSTERS as well as of walls. A fireball that hits a
+           * monster standing between the shooter and the player is correct Doom behaviour -- they
+           * block each other's shots -- and the first spot this search offered had exactly that,
+           * so the clause was failing over a renderer doing the right thing. */
+          const blocked = ctx.w.mobjs.some((q) => {
+            if (q === mo || q.health <= 0) return false;
+            const t0 = ((q.x - mo.x) * (x - mo.x) + (q.y - mo.y) * (y - mo.y))
+              / ((x - mo.x) ** 2 + (y - mo.y) ** 2);
+            if (t0 <= 0 || t0 >= 1) return false;
+            const px = mo.x + (x - mo.x) * t0, py = mo.y + (y - mo.y) * t0;
+            return Math.hypot(q.x - px, q.y - py) < q.radius + 48;
+          });
+          if (blocked) continue;
+          ctx.p.x = x; ctx.p.y = y; ctx.p.z = mo.z;
+          shooter = mo;
+          break;
+        }
+        if (shooter) break;
+      }
+      if (shooter) break;
+    }
+    out.missileFixtureFound = shooter ? 1 : 0;
+
+    if (shooter) {
+      /* `attackPlayer` and NOT `spawnMissile`. Calling the spawner directly asserts that this
+       * file can spawn a missile, which is not the question -- the defect was a monster TRACING
+       * instead of throwing, and that decision lives in `attackPlayer`. Driving it is what lets
+       * `--control fireballs-are-hitscans` move anything. */
+      shooter.target = ctx.p;
+      const fired = mod.attackPlayer(ctx.w, shooter);
+      out.attackThrewAMissile = ctx.w.missiles.length === 1 ? 1 : 0;
+      out.attackSaidMissile = fired.missile ? 1 : 0;
+      if (!ctx.w.missiles.length) {
+        out.missileSpeed = 0; out.movedOneTic = -1; out.missileHurt = 0;
+        out.missileTics = 0; out.dodgedDamage = -1;
+      } else {
+      const m = ctx.w.missiles[0];
+      out.missileSpeed = m.info.speed;
+      const x0 = m.x;
+      mod.runMissiles(ctx.w);
+      // One tic of travel is the speed, which is what makes it a projectile at all.
+      out.movedOneTic = Math.round(Math.abs(m.x - x0));
+      let tics = 1;
+      while (ctx.w.missiles.length && tics < 120) { mod.runMissiles(ctx.w); tics += 1; }
+      out.missileHurt = ctx.w.stats.damage > 0 ? 1 : 0;
+      out.missileTics = tics > 1 ? 1 : 0;
+
+      // ...and the same shot, stepped out of. Through `attackPlayer` again, so the control
+      // reaches this reading too.
+      const dodge = fresh();
+      dodge.p.health = 1000;
+      const other = dodge.w.mobjs.find((q) => q.index === shooter.index);
+      dodge.p.x = ctx.p.x; dodge.p.y = ctx.p.y; dodge.p.z = ctx.p.z;
+      other.target = dodge.p;
+      mod.attackPlayer(dodge.w, other);
+      dodge.p.y += 120;
+      let t2 = 0;
+      while (dodge.w.missiles.length && t2 < 120) { mod.runMissiles(dodge.w); t2 += 1; }
+      out.dodgedDamage = dodge.w.stats.damage;
+      }
+    }
+  }
+
   /* ---- a corpse, and a dead player -- */
   {
     const { w, p } = fresh();
@@ -358,6 +446,17 @@ ok("a wall shortens a shot", BASE.someRayWasShortened === 1,
 ok("and a monster behind one is not hit through it",
   BASE.hiddenFound === 1 && BASE.hiddenSurvived === 1,
   { found: BASE.hiddenFound, survived: BASE.hiddenSurvived });
+ok("the map offers a shooter with a clear line", BASE.missileFixtureFound === 1,
+  { found: BASE.missileFixtureFound });
+ok("a monster's attack throws a projectile rather than tracing",
+  BASE.attackThrewAMissile === 1 && BASE.attackSaidMissile === 1,
+  { threw: BASE.attackThrewAMissile, said: BASE.attackSaidMissile });
+ok("a fireball travels at its own speed rather than arriving",
+  BASE.movedOneTic === BASE.missileSpeed && BASE.missileTics === 1,
+  { perTic: BASE.movedOneTic, speed: BASE.missileSpeed, tookTics: BASE.missileTics });
+ok("and it hurts the player it reaches", BASE.missileHurt === 1, { hurt: BASE.missileHurt });
+ok("but stepping out of its way avoids it entirely", BASE.dodgedDamage === 0,
+  { damageWhenDodged: BASE.dodgedDamage });
 ok("a corpse stops blocking the corridor", BASE.corpseStoppedBlocking === 1,
   { cleared: BASE.corpseStoppedBlocking });
 ok("a dead player cannot shoot or walk, and the view drops",
@@ -382,6 +481,17 @@ const BREAKS = {
       "cyclingTypes"],
     mustHold: ["skillRises", "mpThingsInMap", "mpNeverAppears", "green",
       "corpseStoppedBlocking"],
+  },
+  "fireballs-are-hitscans": {
+    why: "a monster with a projectile traces instead of throwing one, which is the tree as it "
+      + "shipped. The player is hit the instant the monster fires, from any range, and no "
+      + "sidestep helps. A hitscan from an imp looks exactly like a fireball that arrived very "
+      + "fast, which is why only the DODGE can tell them apart.",
+    find: "  const kind = MONSTER_MISSILE[mo.type];",
+    with: "  const kind = null;",
+    mustMove: ["dodgedDamage", "attackThrewAMissile", "attackSaidMissile", "missileSpeed",
+      "movedOneTic", "missileTics", "missileHurt"],
+    mustHold: ["missileFixtureFound", "green", "corpseStoppedBlocking", "perSkill"],
   },
   "no-sight-check": {
     why: "a monster's 180-degree field is dropped, so it wakes to a player standing behind it. In "
