@@ -348,6 +348,15 @@ def png_bytes(rows, side=SIDE):
     16, a 32 and a 192 through this same encoder. A second encoder beside it would be a second
     answer to "how a PNG is written", and the two drift on the field a `--check` compares bytes of.
     """
+    # THE HEADER IS ASSERTED AGAINST THE ROWS, because neither drift gate can catch a disagreement:
+    # each compares this generator's output to this generator's output, so a caller that passes a
+    # grid's edge where the scaled edge was meant writes an IHDR of 32 over 192 rows, re-renders
+    # byte-identical, and stays green while every decoder refuses the file.
+    if len(rows) != side or any(len(row) != side * 4 for row in rows):
+        raise ValueError(
+            "png_bytes: IHDR says %d x %d, got %d row(s) of %s bytes"
+            % (side, side, len(rows), sorted({len(row) for row in rows})))
+
     raw = bytearray()
     for row in rows:
         raw.append(0)

@@ -1051,6 +1051,7 @@ scripts/check_practices.py --prove-failure   # ...and it MUST catch the five bad
                                      # whether the linter said anything at all (P16)
 scripts/fsfuzz.py                    # the fs codecs under node + 10k torn journals. No browser
 scripts/mkicons.py                   # write the icons; --check is the drift gate
+scripts/mkfavicon.py                 # write the site's mark; --check is the drift gate
 scripts/mkwad.py                     # write the Doom map; --check is the drift gate
 scripts/bidi.py                      # Firefox with real trusted input, and its own self-test
 

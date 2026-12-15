@@ -158,8 +158,16 @@ SHELL_MODULE_PATH = "/www/shell.mjs"
 #: page asks for that module directly, which answers 404 under `www/` and 200 under the repository
 #: root exactly as the shell does.
 ABI_MODULE_PATH = "/src/abi.mjs"
+#: THE SITE'S MARK, WITH THAT PROPERTY FOR THE THIRD TIME. `www/index.html` declares its icons at
+#: absolute `/www/favicon-*.png`, which is the path the deployed origin serves — the page lands at
+#: the root there and the mark does not — so under `www/` they 404 exactly as the shell does.
+#:
+#: TWO PATHS AND NOT THREE, measured rather than reasoned. Chrome fetches both `rel="icon"` sizes
+#: and does NOT fetch the `apple-touch-icon`, so a row for `favicon-192.png` would be an allowance
+#: nothing requests and `allowance_notes` would report it dead on every run.
+ICON_PATHS = ("/www/favicon-16.png", "/www/favicon-32.png")
 ALLOWED_404_BY_ROOT: Dict[str, Tuple[str, ...]] = {
-    Root.WWW: (SHELL_MODULE_PATH, ABI_MODULE_PATH),
+    Root.WWW: (SHELL_MODULE_PATH, ABI_MODULE_PATH) + ICON_PATHS,
 }
 
 #: Every allowance, for the two readers that are already keyed on a status the server recorded and

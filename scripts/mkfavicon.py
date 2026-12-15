@@ -86,7 +86,10 @@ def lens_key(t):
     for edge, key in BANDS:
         if t < edge:
             return key
-    return "d"
+    # Unreachable while `BANDS`' last edge exceeds 1: the one caller passes `d / lens` from the
+    # branch where `d <= lens`. A plausible colour returned here would paint an edited band table's
+    # gap in silence, so the gap says so instead.
+    raise ValueError("lens_key: BANDS covers no radius %r; its last edge must exceed 1" % t)
 
 
 def eye(grid, ring, gap):
