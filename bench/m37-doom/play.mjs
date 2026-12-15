@@ -50,7 +50,7 @@ const LOOP_CALLS = Object.freeze([
   "account.thrusts += thrustHeld(world, player, holds, account.tics);",
   "const shot = fireHeld(world, player, holds, account.tics);",
   "const went = moveWithMomentum(world, player);",
-  "for (const got of touchThings(level, player)) {",
+  "for (const got of touchThings(level, player, world.drops)) {",
 ]);
 
 function loopOrderHolds(text) {

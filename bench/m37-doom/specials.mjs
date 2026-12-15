@@ -2527,8 +2527,11 @@ const BREAKS = {
   "secret-never-spent": {
     why: "`sector->special = 0` dropped from the secret case, so a secret counts once per tic the "
       + "player stands in it",
-    find: "      sec.special = 0;",
-    with: "      void sec;",
+    /* The needle must span the line AFTER it: `sec.special = 0;` alone matches twice since 425,
+     * the floor-change special clearing its own sector with the same statement at the same
+     * indent. Two matches refuses the run, which is the right failure (430). */
+    find: "      sec.special = 0;\n      world.secrets += 1;",
+    with: "      void sec;\n      world.secrets += 1;",
     mustMove: ["secretCountedTwice"],
     mustHold: ["secretCounted", "secretsOnE1M1", "nukageDamage", "nukageOffTheFloor",
       "unknownSpecialsAfterSpawn"],
@@ -2749,8 +2752,10 @@ const BREAKS = {
   "switches-never-change": {
     why: "a pressed switch keeps its unpressed texture, as every switch in the game did before "
       + "`P_ChangeSwitchTexture` was transcribed (`p_switch.c:200-263`)",
-    find: "  if (row.trig !== TRIG.USE || row.target === \"self\") return null;",
-    with: "  if (true) return null;",
+    /* The needle moved at 424, when `TRIG.SHOOT` joined the guard -- `P_ShootSpecialLine` calls
+     * `P_ChangeSwitchTexture` for all three of its specials (430). */
+    find: "  if ((row.trig !== TRIG.USE && row.trig !== TRIG.SHOOT) || row.target === \"self\")",
+    with: "  if (true)",
     mustMove: ["switchesChanged", "switchesChangedToTheirPartner",
       "repeatableSwitchesCarryingArt", "repeatableSwitchesReset", "oneShotSwitchPressed"],
     mustHold: ["switchesCarryingArt", "repeatableSwitchesResetEarly", "oneShotSwitchFound",

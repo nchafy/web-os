@@ -370,10 +370,13 @@ const BREAKS = {
     why: "the solid furniture list carries the raw `level.things` row, which has no `radius`, so "
       + "`blockdist` is NaN, every comparison against it is false and the function falls through "
       + "to \"blocked\" for every position on the map (408)",
-    find: "      .map((th) => ({\n        thing: th, type: th.type, x: th.x, y: th.y, solid: true,"
-      + "\n        radius: THING_SPRITES[th.type].r, height: THING_SPRITES[th.type].h,",
-    with: "      .map((th) => ({\n        thing: th, type: th.type, x: th.x, y: th.y, solid: true,"
-      + "\n        height: THING_SPRITES[th.type].h,",
+    /* The needle moved at 415, when furniture gained a `z` and the mapping was rewritten around
+     * a `spr` local. A needle that matches 0 times refuses the run, which is the right failure;
+     * it was found by sweeping every control after an unrelated change to the same file (430). */
+    find: "          thing: th, type: th.type, x: th.x, y: th.y, solid: true,"
+      + "\n          radius: spr.r, height: spr.h,",
+    with: "          thing: th, type: th.type, x: th.x, y: th.y, solid: true,"
+      + "\n          height: spr.h,",
     /* EVERY thing reading moves, including the item's, and that reach is the finding rather than
      * a sloppy declaration: a `NaN` blockdist refuses every position on the map, so no candidate
      * stands in clear space, no subject is found, and a clip on the floor becomes a wall. The

@@ -1102,6 +1102,151 @@ function readingsOf(mod) {
     }
   }
 
+  /**
+   * What a dead monster leaves on the floor (430), from `P_KillMobj`'s drop switch
+   * (`p_inter.c:736-757`) and the two `MF_DROPPED` arithmetics it feeds.
+   *
+   * The failure this is about is silent twice over. A port that drops nothing plays as a port
+   * where every corpse is scenery, which is what shipped: a reader clears a room and the floor is
+   * bare, and no figure anywhere says a clip was owed. A port that drops an ORDINARY item is
+   * worse, because the floor looks right and the ammo economy is doubled -- `P_GiveAmmo` is
+   * called with 0 for a dropped clip and 1 for a found one, and `num ? num * clipammo : clipammo
+   * / 2` is the whole difference, 5 bullets against 10.
+   *
+   * So the readings are the census of WHICH monsters drop, the two halved figures beside their
+   * found partners, and the drawn pixels -- a drop nobody can see is a drop nobody collects.
+   */
+  {
+    const ctx = fresh();
+    const census = {};
+    const before = monstersOf(ctx.w).length;
+    for (const mo of monstersOf(ctx.w)) {
+      const had = ctx.w.drops.length;
+      mod.damageMobj(ctx.w, mo, 1000);
+      if (ctx.w.drops.length > had) census[mo.type] = (census[mo.type] || 0) + 1;
+    }
+    out.dropCensus = Object.keys(census).map(Number).sort((a, b) => a - b)
+      .map((k) => `${k}:${census[k]}`).join(" ");
+    out.dropsMade = ctx.w.drops.length;
+    out.monstersKilled = before;
+    out.dropsCounted = ctx.w.stats.itemsDropped;
+    out.dropsMarked = ctx.w.drops.filter((d) => d.dropped === true).length;
+    out.dropsOnTheirFloor =
+      ctx.w.drops.filter((d) => d.z === ctx.lvl.sectors[d.sector].floor).length;
+    /* The parsed level is shared between worlds and with the renderer, so a drop pushed onto
+     * `level.things` would be on the floor of every later world off the same map -- and
+     * `placeThings` has already binned that array, so it would be DRAWN without having been
+     * dropped. Both halves are read: the array, and a second world off the same object. */
+    out.dropsOnTheLevel = (ctx.lvl.things || []).filter((t) => t.dropped === true).length;
+    /* The second half is NOT `makeWorld(ctx.lvl).drops.length`, which was the first reading here
+     * and could not move: a new world's own drop list is empty in every world, including one
+     * where fourteen clips have been pushed onto the shared map. What a later world would offer a
+     * player is COLLECTABLE THINGS, so the reading is this map's pickup count against a second
+     * parse of the same map -- a different fact from the `dropped` flag above, and the one the
+     * clause is about. */
+    const pickupsIn = (l) => (l.things || [])
+      .filter((t) => (mod.THING_SPRITES[t.type] || {}).pickup).length;
+    out.sharedLevelExtraPickups = pickupsIn(ctx.lvl) - pickupsIn(mod.readLevel(wad, "E1M1"));
+  }
+
+  {
+    const lvl = mod.readLevel(wad, "E1M1");
+    const give = (type, dropped) => {
+      const p = mod.spawnPlayer(lvl);
+      p.ammo.bull = 0;
+      p.ammo.shel = 0;
+      mod.collect(p, mod.PICKUPS[type], dropped);
+      return p.ammo;
+    };
+    out.foundClipGives = give(2007, false).bull;
+    out.droppedClipGives = give(2007, true).bull;
+    // A box is five clips, so the halving must not reach it -- `P_GiveAmmo` halves only on num 0.
+    out.foundBoxGives = give(2048, false).bull;
+    out.droppedBoxGives = give(2048, true).bull;
+    out.foundShotgunGives = give(2001, false).shel;
+    out.droppedShotgunGives = give(2001, true).shel;
+  }
+
+  /* Can a reader see it, and pick it up? */
+  {
+    const ctx = fresh();
+    const rr = mod.makeRenderer(wad, ctx.lvl);
+    const mo = monstersOf(ctx.w).find((m) => mod.DROPS[m.type] !== undefined) || null;
+    out.dropperFound = mo ? 1 : 0;
+    /* Every reading in this block is given its absent value FIRST. A control that stops the drop
+     * happening leaves `world.drops` empty, and a reading that is never assigned is a key the
+     * gate reports as "also moved" rather than one a control declared -- which is the same report
+     * a genuine regression would make. */
+    out.dropViewpointFound = 0;
+    out.dropVissprites = -1;
+    out.dropPixels = -1;
+    out.dropTaken = -1;
+    out.dropSaidDropped = -1;
+    out.dropIndexIsNegative = -1;
+    out.ammoFromTheDrop = -1;
+    out.dropMarkedTaken = -1;
+    out.secondTouchOfTheDrop = -1;
+    if (mo) mod.damageMobj(ctx.w, mo, 1000);
+    const it = ctx.w.drops[0] || null;
+    if (mo && it) {
+      const frameAt = () => {
+        const pos = mod.checkPosition(ctx.lvl, ctx.p, ctx.p.x, ctx.p.y);
+        mod.renderFrame(rr, {
+          x: ctx.p.x, y: ctx.p.y, z: (pos ? pos.floorZ : 0) + 41,
+          angle: Math.atan2(it.y - ctx.p.y, it.x - ctx.p.x),
+          sector: pos ? pos.sector : ctx.p.sector, player: ctx.p,
+          missiles: [], mobjs: [], drops: ctx.w.drops,
+        });
+        return Uint8Array.from(rr.frame);
+      };
+      // Stand where the item can be seen, the way `standOff` does for a monster.
+      let spot = null;
+      /* 220 units and not 72: a clip sits ON the floor, so from close up it is below the view
+       * and the frame is identical with it and without -- measured, 0 pixels at 72 and 96, 0 at
+       * 160, 8 at 220. A fixture that cannot see its subject reports a renderer that ignores it.
+       */
+      for (const away of [220, 320, 420]) {
+        for (let k = 0; k < 8 && !spot; k += 1) {
+          const dir = (k * Math.PI) / 4;
+          const x = it.x + Math.cos(dir) * away, y = it.y + Math.sin(dir) * away;
+          const pos = mod.checkPosition(ctx.lvl, ctx.p, x, y);
+          if (!pos || pos.blockedBy >= 0) continue;
+          if (!mod.sightBetween(ctx.lvl, x, y, it.x, it.y)) continue;
+          spot = { x, y, pos };
+        }
+        if (spot) break;
+      }
+      out.dropViewpointFound = spot ? 1 : 0;
+      if (spot) {
+        ctx.p.x = spot.x; ctx.p.y = spot.y; ctx.p.sector = spot.pos.sector;
+        ctx.p.z = spot.pos.floorZ; ctx.p.floorZ = spot.pos.floorZ;
+        /* The difference is taken against the SAME frame with the item collected, not against an
+         * empty drop list: `taken` is read by the renderer's own bin, so a reading that withheld
+         * the list would move under a control that deleted the bin AND under one that deleted
+         * nothing. */
+        const drawn = frameAt();
+        const spritesDrawn = rr.vissprites.length;
+        it.taken = true;
+        const gone = frameAt();
+        out.dropVissprites = spritesDrawn - rr.vissprites.length;
+        it.taken = false;
+        let diff = 0;
+        for (let i = 0; i < drawn.length; i += 1) if (drawn[i] !== gone[i]) diff += 1;
+        out.dropPixels = diff;
+      }
+      ctx.p.x = it.x; ctx.p.y = it.y;
+      ctx.p.ammo.bull = 0;
+      const got = mod.touchThings(ctx.lvl, ctx.p, ctx.w.drops);
+      out.dropTaken = got.length;
+      out.dropSaidDropped = got.filter((g) => g.dropped === true).length;
+      out.dropIndexIsNegative = got.every((g) => g.index < 0) ? 1 : 0;
+      out.ammoFromTheDrop = ctx.p.ammo.bull;
+      out.dropMarkedTaken = ctx.w.drops.filter((d) => d.taken).length;
+      // ...and a second touch at the same spot gives nothing, since the item is gone.
+      out.secondTouchOfTheDrop = mod.touchThings(ctx.lvl, ctx.p, ctx.w.drops).length;
+    }
+  }
+
   /* ---- a corpse, and a dead player -- */
   {
     const { w, p } = fresh();
@@ -1381,9 +1526,107 @@ ok("a flinch lasts exactly as long as info.c's pain states, per type, on the rig
   && BASE.painFirstFrames === "IGGHHHHGEE",
   { types: BASE.painTypes, runs: BASE.painRuns, frames: BASE.painFirstFrames });
 
+ok("a dead monster leaves the weapon it was carrying, and the rest leave nothing",
+  BASE.dropCensus === "9:10 3004:4" && BASE.dropsMade === 14 && BASE.dropsCounted === 14,
+  { census: BASE.dropCensus, drops: BASE.dropsMade, counted: BASE.dropsCounted,
+    killed: BASE.monstersKilled });
+ok("...on the world's own list and never on the shared map, each resting on its floor",
+  BASE.dropsOnTheLevel === 0 && BASE.sharedLevelExtraPickups === 0
+  && BASE.dropsMarked === 14
+  && BASE.dropsOnTheirFloor === 14,
+  { onTheLevel: BASE.dropsOnTheLevel, extraPickupsInALaterWorld:
+      BASE.sharedLevelExtraPickups,
+    marked: BASE.dropsMarked, onTheirFloor: BASE.dropsOnTheirFloor });
+ok("a dropped clip gives half of what a found one gives",
+  BASE.foundClipGives === 10 && BASE.droppedClipGives === 5,
+  { found: BASE.foundClipGives, dropped: BASE.droppedClipGives });
+ok("...and the halving reaches no item a monster cannot drop",
+  BASE.foundBoxGives === 50 && BASE.droppedBoxGives === 50,
+  { found: BASE.foundBoxGives, dropped: BASE.droppedBoxGives });
+ok("a dropped shotgun carries one clip of shells where a found one carries two",
+  BASE.foundShotgunGives === 8 && BASE.droppedShotgunGives === 4,
+  { found: BASE.foundShotgunGives, dropped: BASE.droppedShotgunGives });
+ok("the drop is drawn where it fell", BASE.dropperFound === 1 && BASE.dropViewpointFound === 1
+  && BASE.dropVissprites === 1 && BASE.dropPixels > 0,
+  { dropper: BASE.dropperFound, viewpoint: BASE.dropViewpointFound,
+    sprites: BASE.dropVissprites, pixels: BASE.dropPixels });
+ok("and a reader can pick it up off the floor, once",
+  BASE.dropTaken === 1 && BASE.dropSaidDropped === 1 && BASE.dropIndexIsNegative === 1
+  && BASE.ammoFromTheDrop === 5 && BASE.dropMarkedTaken === 1
+  && BASE.secondTouchOfTheDrop === 0,
+  { took: BASE.dropTaken, said: BASE.dropSaidDropped, index: BASE.dropIndexIsNegative,
+    ammo: BASE.ammoFromTheDrop, marked: BASE.dropMarkedTaken,
+    secondTouch: BASE.secondTouchOfTheDrop });
+
 /* ---- the breaks ----------------------------------------------------------------------------- */
 
 const BREAKS = {
+  "the-dead-drop-nothing": {
+    why: "`P_KillMobj`'s drop switch is not run, which is the tree as it shipped: a reader clears "
+      + "a room and the floor is bare. Nothing throws, no figure anywhere says a clip was owed, "
+      + "and the only reading that can see it is a census of what the dead left -- 14 items on "
+      + "E1M1 against 0.",
+    find: "    dropFrom(world, mo);",
+    with: "    void dropFrom;",
+    mustMove: ["dropCensus", "dropsMade", "dropsCounted", "dropsMarked", "dropsOnTheirFloor",
+      "dropViewpointFound", "dropVissprites", "dropPixels", "dropTaken", "dropSaidDropped",
+      "dropIndexIsNegative", "ammoFromTheDrop", "dropMarkedTaken", "secondTouchOfTheDrop"],
+    /* `dropperFound` HOLDS and that is the informative half: the map still places a monster of a
+     * dropping type, so a clause looking only for one would pass over a world where none of them
+     * drops anything. */
+    mustHold: ["dropperFound", "dropsOnTheLevel", "sharedLevelExtraPickups",
+      "foundClipGives",
+      "droppedClipGives", "foundShotgunGives", "droppedShotgunGives", "corpseStoppedBlocking",
+      "green"],
+  },
+  "a-drop-joins-the-maps-own-things": {
+    why: "the item is pushed onto `level.things` rather than the world's list. The parsed level "
+      + "is shared between worlds and with the renderer, so every later world off the same map "
+      + "starts with a clip on the floor where a monster died in a PREVIOUS one -- and "
+      + "`placeThings` has already binned that array, so it is drawn without having been dropped.",
+    find: "  world.drops.push(item);",
+    with: "  world.level.things.push(item);",
+    mustMove: ["dropsOnTheLevel", "sharedLevelExtraPickups", "dropsMade", "dropsMarked",
+      "dropsOnTheirFloor", "dropViewpointFound", "dropVissprites", "dropPixels", "dropTaken",
+      "dropSaidDropped", "dropIndexIsNegative", "ammoFromTheDrop", "dropMarkedTaken",
+      "secondTouchOfTheDrop"],
+    /* `dropsCounted` holds: the stat counts the call, not the list it landed on. A clause reading
+     * only the counter would report a correct engine over a world where the items are on the
+     * wrong object entirely. */
+    mustHold: ["dropsCounted", "dropperFound", "green"],
+  },
+  "a-dropped-clip-is-a-full-clip": {
+    why: "`P_GiveAmmo` called with 1 for a dropped clip instead of 0, so the `clipammo/2` branch "
+      + "is unreachable. Every clip in the game gives 10 bullets and the floor looks identical: "
+      + "a room of dead shotgun guys funds twice the ammunition Doom funds.",
+    find: "    const want = dropped && row.clips === 1 ? Math.floor(CLIP_AMMO[row.kind] / 2)",
+    with: "    const want = false ? Math.floor(CLIP_AMMO[row.kind] / 2)",
+    mustMove: ["droppedClipGives", "ammoFromTheDrop"],
+    /* The weapon's two clips are a SEPARATE arithmetic in `P_GiveWeapon`, so a dropped shotgun
+     * must be untouched here -- which is what makes these two controls two and not one. */
+    mustHold: ["foundClipGives", "foundBoxGives", "droppedBoxGives", "foundShotgunGives",
+      "droppedShotgunGives", "dropTaken", "green"],
+  },
+  "a-dropped-weapon-is-a-found-weapon": {
+    why: "`P_GiveWeapon`'s \"one clip with a dropped weapon, two clips with a found weapon\" "
+      + "collapsed to two. A shotgun picked off a corpse arrives with 8 shells instead of 4, "
+      + "which is the same picture and twice the supply.",
+    find: "      const want = CLIP_AMMO[row.kind] * (dropped ? 1 : 2);",
+    with: "      const want = CLIP_AMMO[row.kind] * 2;",
+    mustMove: ["droppedShotgunGives"],
+    mustHold: ["foundShotgunGives", "foundClipGives", "droppedClipGives", "ammoFromTheDrop",
+      "green"],
+  },
+  "drops-are-not-drawn": {
+    why: "the renderer's drop bin is never consulted, so an item a monster left is collectable "
+      + "and invisible. A reader walks over ammunition they cannot see -- and every count in this "
+      + "file about dropping, collecting and halving holds, because none of them renders.",
+    find: "    const fallen = dropped.get(secIndex);",
+    with: "    const fallen = undefined;",
+    mustMove: ["dropVissprites", "dropPixels"],
+    mustHold: ["dropsMade", "dropTaken", "ammoFromTheDrop", "dropMarkedTaken",
+      "dropViewpointFound", "livePixels", "green"],
+  },
   "spawn-every-thing": {
     why: "the skill and multiplayer filters are dropped, which is the tree as it shipped: every "
       + "monster the map defines spawns at once. A reader asked whether Doom is really this hard "
@@ -1754,11 +1997,15 @@ const BREAKS = {
       + "sooner, which is the difficulty complaint it was reported as, and no frame is wrong",
     find: "  pain: opts.pain || \"G\",",
     with: "  pain: (opts.pain || \"G\").slice(0, 1),",
-    /* `walkedFromSpawn` and `livePixels` move too, and the mechanism is the point: a monster that
-     * recovers in half the tics covers more ground in the same walk, so the picture changes as
-     * well as the timing. They are declared rather than excused. */
-    mustMove: ["painRuns", "walkedFromSpawn", "livePixels"],
-    mustHold: ["painFirstFrames", "painTypes", "deadFrame", "mobjsSpawned"],
+    /* `walkedFromSpawn` and `livePixels` were declared here and no longer move, which is a
+     * measurement about the ENGINE and not a loosened declaration: 412 removed target switching,
+     * so monsters no longer hurt each other, and the walk block's 400 tics now record 0 flinches
+     * (`w.stats.flinched`, measured on E1M1 with the player at 10,000 health). Pain length cannot
+     * reach a walk nothing flinches during. They are held rather than dropped, so the day
+     * infighting returns the gate says so. */
+    mustMove: ["painRuns"],
+    mustHold: ["walkedFromSpawn", "livePixels", "painFirstFrames", "painTypes", "deadFrame",
+      "mobjsSpawned"],
   },
   "pain-takes-the-default-frame": {
     why: "the imp's own defect, generalised: a row with no `pain` field took the builder's default "

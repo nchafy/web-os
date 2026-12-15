@@ -1265,6 +1265,17 @@ export function renderFrame(r, view) {
    * Per frame rather than a live map, for `addFlying`'s reason -- one bin costs a walk of the mobj
    * list and keeps the renderer stateless about where anything is.
    */
+  // The world's drops, binned by sector the way `placeThings` bins the level's things.
+  const dropped = new Map();
+  for (const th of view.drops || []) {
+    if (th.taken) continue;
+    const s = th.sector;
+    if (s === undefined || s < 0) continue;
+    let list = dropped.get(s);
+    if (!list) { list = []; dropped.set(s, list); }
+    list.push(th);
+  }
+
   const walking = new Map();
   for (const mo of view.mobjs || []) {
     if (mo.phase === MOBJ.GONE) continue;
@@ -1325,10 +1336,15 @@ export function renderFrame(r, view) {
   const addSprites = (secIndex) => {
     addFlying(secIndex);
     addWalking(secIndex);
+    /* The level's own things and the world's drops, in one pass. A drop is a thing object with an
+     * item's type, so every test below -- `taken`, `absent`, the sprite lookup -- reads it
+     * correctly, and a second loop would be a second definition of how a static sprite is drawn
+     * (430). */
     const list = r.thingsBySector.get(secIndex);
-    if (!list) return;
+    const fallen = dropped.get(secIndex);
+    if (!list && !fallen) return;
     const sec = level.sectors[secIndex];
-    for (const th of list) {
+    for (const th of (list && fallen ? [...list, ...fallen] : list || fallen)) {
       const info = THING_SPRITES[th.type];
       if (!info) continue;
       /* A thing that HAS a mobj is drawn by `addWalking`, from where the mobj is. Drawing it here
@@ -1770,8 +1786,26 @@ export const spawnZ = (sec, info) => (info.ceiling ? sec.ceil - info.h : sec.flo
  * not "50". A weapon hands over two clips in single player, which is `P_GiveWeapon`'s own
  * non-deathmatch branch.
  */
+/**
+ * `P_KillMobj`'s drop switch (`p_inter.c:736-757`): what a dead monster leaves on the floor.
+ *
+ * Four rows and no more -- every other monster drops nothing and the switch `return`s. Keyed and
+ * valued by doomednum, so `PICKUPS` and `THING_SPRITES` can both read the value without a second
+ * table. 3004 and 9 are in episode one; 65 and 84 are Doom II monsters and are here because the
+ * table is the original's.
+ */
+export const DROPS = Object.freeze({
+  3004: 2007,   // a zombieman leaves a clip
+  9: 2001,      // a sergeant leaves his shotgun
+  65: 2002,     // a chaingunner leaves his chaingun
+  84: 2007,     // an SS leaves a clip
+});
+
 export const CLIP_AMMO = Object.freeze({ bull: 10, shel: 4, cell: 20, rckt: 1 });
-const ammoRow = (kind, clips, say) => ({ give: "ammo", kind, n: CLIP_AMMO[kind] * clips, say });
+/* `clips` is kept on the row and not only multiplied away: `MF_DROPPED` halves a ONE-clip pickup
+ * and no other, so a reader of the row has to be able to tell a clip from a box of them (430). */
+const ammoRow = (kind, clips, say) =>
+  ({ give: "ammo", kind, clips, n: CLIP_AMMO[kind] * clips, say });
 const gunRow = (slot, kind, say) => ({ give: "weapon", n: slot, kind, say });
 
 export const PICKUPS = Object.freeze({
@@ -1911,7 +1945,11 @@ export function tickPowers(player) {
  * `P_GiveBody`, which refuses at 100; a soulsphere and a health bonus do not, and reach 200. So
  * `max` present on a row means "this one passes 100" and its absence means "this one stops there".
  */
-export function collect(player, row) {
+/**
+ * `P_TouchSpecialThing` (`p_inter.c:470-700`). `dropped` is `MF_DROPPED`, which an item a monster
+ * left behind carries and a mapper-placed one does not (430).
+ */
+export function collect(player, row, dropped = false) {
   const no = { took: false, say: "" };
   if (!row) return no;
   if (row.give === "health") {
@@ -1929,16 +1967,21 @@ export function collect(player, row) {
     return { took: true, say: row.say };
   }
   if (row.give === "ammo") {
+    /* `P_GiveAmmo`'s `if (num) num *= clipammo[ammo]; else num = clipammo[ammo]/2;` -- a DROPPED
+     * clip is given with `num = 0`, which means half a clip and not none (`p_inter.c:534-542`).
+     * Only the clip has that branch: every other ammo pickup passes a clip count. */
+    const want = dropped && row.clips === 1 ? Math.floor(CLIP_AMMO[row.kind] / 2) : row.n;
     if (player.ammo[row.kind] >= ammoCeiling(player, row.kind)) return no;
     player.ammo[row.kind] = Math.min(ammoCeiling(player, row.kind),
-      player.ammo[row.kind] + row.n);
+      player.ammo[row.kind] + want);
     return { took: true, say: row.say };
   }
   if (row.give === "weapon") {
     const had = player.weapons[row.n];
     let gave = false;
     if (row.kind) {
-      const want = CLIP_AMMO[row.kind] * 2;
+      // "give one clip with a dropped weapon, two clips with a found weapon" (`p_inter.c:220-226`).
+      const want = CLIP_AMMO[row.kind] * (dropped ? 1 : 2);
       if (player.ammo[row.kind] < ammoCeiling(player, row.kind)) {
         player.ammo[row.kind] = Math.min(ammoCeiling(player, row.kind),
           player.ammo[row.kind] + want);
@@ -1981,10 +2024,18 @@ export function collect(player, row) {
  * the height test uses the thing's own `h`. It runs after a move rather than inside one, because a
  * pickup is `MF_SPECIAL` and not `MF_SOLID` -- it must never refuse the step that reaches it.
  */
-export function touchThings(level, player) {
+/**
+ * `P_TouchSpecialThing`, over everything collectable the player is standing on.
+ *
+ * `drops` is the world's own list of items dead monsters left (430). They are NOT in
+ * `level.things`: the parsed level is shared between worlds and with the renderer, so pushing one
+ * there would leave a clip on the floor of every later world off the same map. A drop's `index` is
+ * `-1 - k`, so a caller can tell the two origins apart without a second field.
+ */
+export function touchThings(level, player, drops = []) {
   const got = [];
-  for (let i = 0; i < level.things.length; i += 1) {
-    const th = level.things[i];
+  for (let i = -drops.length; i < level.things.length; i += 1) {
+    const th = i < 0 ? drops[-1 - i] : level.things[i];
     if (th.taken) continue;
     // A filtered thing was never spawned, so there is nothing there to pick up (407).
     if (th.absent) continue;
@@ -1993,10 +2044,11 @@ export function touchThings(level, player) {
     const reach = (info.r || 20) + player.radius;
     if (Math.abs(th.x - player.x) >= reach) continue;
     if (Math.abs(th.y - player.y) >= reach) continue;
-    const r = collect(player, PICKUPS[th.type]);
+    const r = collect(player, PICKUPS[th.type], th.dropped === true);
     if (!r.took) { got.push({ index: i, type: th.type, refused: true }); continue; }
     th.taken = true;
-    got.push({ index: i, type: th.type, say: r.say, inert: r.inert === true });
+    got.push({ index: i, type: th.type, say: r.say, inert: r.inert === true,
+      dropped: th.dropped === true });
   }
   return got;
 }
@@ -2724,6 +2776,8 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
     lights: [],
     // The scrolling walls. Neither thinkers nor triggerable -- see `scrollers` (428).
     scrollers: [],
+    // What dead monsters left on the floor: the world's list and not the level's (`dropFrom`, 430).
+    drops: [],
     // One active thinker per sector, by sector index, so a second trigger is refused rather than
     // stacked. Doom's `P_SectorActive`.
     active: new Map(),
@@ -2845,6 +2899,8 @@ export function makeWorld(level, skill = SKILL_DEFAULT) {
       // restart that woke nothing are two different silences (429).
       platsStopped: 0,
       platsRestarted: 0,
+      // `P_KillMobj`'s drop switch. Four monster types leave anything at all (430).
+      itemsDropped: 0,
     },
   };
   /* `P_SpawnSpecials`' light half, which needs the world's own random number generator and its stat
@@ -5474,6 +5530,31 @@ export const FIST_RANGE = 64;
  * makes the corpse: `A_Fall` fires two states in and clears the blocking, so the sequence matters
  * and cannot be shortcut to "remove the monster".
  */
+/**
+ * `P_KillMobj`'s drop (`p_inter.c:736-757`): the item a dead monster leaves, marked `MF_DROPPED`.
+ *
+ * **On the world's own list and not on `level.things`.** The parsed level is shared between worlds
+ * and with the renderer (426, 428), so pushing a clip there would leave one on the floor of every
+ * later world built off the same map -- and `placeThings` has already binned that array, so the
+ * item would be drawn without ever having been dropped.
+ *
+ * `ONFLOORZ`: the item sits on the floor of the sector the corpse is in, not at the corpse's own z.
+ */
+export function dropFrom(world, mo) {
+  const type = DROPS[mo.type];
+  if (type === undefined) return null;
+  const sec = mo.sector !== undefined && mo.sector >= 0
+    ? mo.sector : sectorAt(world.level, mo.x, mo.y);
+  if (sec < 0) return null;
+  const item = {
+    x: mo.x, y: mo.y, type, sector: sec, dropped: true, taken: false,
+    z: world.level.sectors[sec].floor,
+  };
+  world.drops.push(item);
+  world.stats.itemsDropped += 1;
+  return item;
+}
+
 export function damageMobj(world, mo, damage) {
   if (!mo || mo.phase === MOBJ.GONE || mo.health <= 0) return { hit: false };
   mo.health -= damage | 0;
@@ -5498,6 +5579,7 @@ export function damageMobj(world, mo, damage) {
      * into, so clearing this is what stops a dead imp holding a doorway shut (408). */
     mo.solid = false;
     mo.float = false;
+    dropFrom(world, mo);
     const act = setPhase(mo, MOBJ.DEATH);
     if (act) doAction(world, mo, act);
     return { hit: true, killed: true };
@@ -7625,7 +7707,7 @@ export async function run(env) {
     /* Collected once a tic and not once a move, because a lift can carry an item to the player and
      * because a mouse and a key both move them: a pickup hung off either input would be two call
      * sites deciding the same thing. */
-    for (const got of touchThings(level, player)) {
+    for (const got of touchThings(level, player, world.drops)) {
       if (got.refused) { account.pickupsRefused += 1; continue; }
       account.pickups += 1;
       if (got.inert) account.powerups += 1;
@@ -7665,6 +7747,8 @@ export async function run(env) {
       missiles: world.missiles,
       // The live monsters, so each is drawn where it is rather than where it was placed (398).
       mobjs: world.mobjs,
+      // What dead monsters left on the floor, drawn beside the level's own things (430).
+      drops: world.drops,
     });
     account.segs += st.segs;
     account.subsDrawn += st.subsectors;

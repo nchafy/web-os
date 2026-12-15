@@ -6268,3 +6268,54 @@ and
     133/135/137 are one-shot and 99/134/136 repeatable, all `blazeOpen`. E1M7 carries a 133 — a blue
     key switch that did nothing. The refusal is asserted beside the opening, because a row with no
     `key` opens for everyone and is identical on every other reading.
+
+430. **A dead monster leaves the weapon it was carrying, and a dropped item is worth half a found
+    one.** `P_KillMobj`'s drop switch (`p_inter.c:736-757`) spawns one item per armed type —
+    MT_POSSESSED a clip, MT_SHOTGUY a shotgun, MT_CHAINGUY a chaingun, MT_WOLFSS a clip — and marks
+    it `MF_DROPPED`. `DROPS` in `src/bin/doom.mjs` is that switch as data. Measured on E1M1: 14
+    items from 29 monsters, 10 shotguns and 4 clips. Before this, every corpse was scenery and no
+    figure anywhere said an item was owed, which is why the gate is a census of what the dead left
+    (`--control the-dead-drop-nothing`).
+
+    **`MF_DROPPED` is two separate arithmetics and the controls are two.** `P_TouchSpecialThing`
+    calls `P_GiveAmmo(player, am_clip, 0)` for a dropped clip and `1` for a found one, and
+    `P_GiveAmmo` reads `num ? num * clipammo[ammo] : clipammo[ammo] / 2` — 5 bullets against 10.
+    `P_GiveWeapon`'s own comment is "give one clip with a dropped weapon, two clips with a found
+    weapon", a separate line giving 4 shells against 8. Collapsing either leaves the floor looking
+    right and doubles the supply. `--control a-dropped-clip-is-a-full-clip` and
+    `--control a-dropped-weapon-is-a-found-weapon`.
+
+    **The item goes on the WORLD's list and never on `level.things`.** The parsed level is shared
+    between worlds and with the renderer (426, 428), and `placeThings` has already binned that
+    array — so a clip pushed there is on the floor of every later world off the same map, drawn
+    without having been dropped. `--control a-drop-joins-the-maps-own-things` measures 14 extra
+    pickups in a second parse of E1M1.
+
+    **A drop is drawn by the same pass as the level's own things, not a second one.** A drop is a
+    thing object with an item's type, so `taken`, `absent` and the sprite lookup all read it
+    correctly; `addSprites` concatenates the world's bin onto the level's.
+    `--control drops-are-not-drawn` is the world where the item is collectable and invisible, and
+    every count in `bench/m37-doom/fight.mjs` about dropping, collecting and halving holds there.
+
+    **The viewpoint is 220 units away and not 72, measured.** A clip sits ON the floor, so from
+    close up it is below the view: the frame is identical with the item and without it at 72, 96
+    and 160 units, and differs by 8 pixels at 220. A fixture that cannot see its subject reports a
+    renderer that ignores it.
+
+    **`sharedLevelDrops` was an inert reading and is recorded rather than quietly replaced.** It
+    read a second world's own `drops` list, which is empty in every world — including one where
+    fourteen clips have been pushed onto the shared map. The control declared it and the gate
+    refused the run, which is the right failure. What a later world offers a player is collectable
+    things, so the reading is now this map's pickup count against a second parse of the same map.
+
+    **Four controls in three rigs had gone stale under earlier commits, and this change's sweep is
+    what found them.** None was caused by the drop work: `furniture-without-a-radius` (415 rewrote
+    the mapping around a `spr` local, 0 matches), `switches-never-change` (424 added `TRIG.SHOOT`
+    to the guard, 0 matches), `secret-never-spent` (425 added a second `sec.special = 0;` at the
+    same indent, 2 matches) and `pain-is-one-state`, whose declaration over-reached once 412
+    removed target switching — the walk block's 400 tics record 0 flinches, so pain length cannot
+    reach it, and `walkedFromSpawn`/`livePixels` are moved to `mustHold` rather than dropped. A
+    needle matching 0 or 2 times refuses the run, which is the right failure; what finds it is
+    sweeping EVERY control after any change to the file they patch, not only the ones the change
+    is about.
+
