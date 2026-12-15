@@ -97,6 +97,12 @@ and is drawn in amber, which is also the colour of `PARKED right now`.
 
 THE CENSUS, AND THE WAYS THIS TABLE CAN BE INCOMPLETE
 
+The two hairlines with grips on them are seams, and they can be dragged: one
+between the table and the right-hand column, one in that column between the
+parked processes and the census. What a seam is, and why what it stores is a
+displacement rather than a position, is in /usr/doc/inspect.txt.
+
+
 The four meters down the right-hand column are the instrument reporting on
 itself, and they are there because a trace view that silently drops records
 shows a clean picture of a broken system.

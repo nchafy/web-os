@@ -30,6 +30,10 @@ import {
   monoFit as abiMonoFit, clipTo as abiClipTo,
 } from "/src/abi.mjs";
 
+import {
+  SEAM_FLOOR, SEAM_OPS_EACH, applySeamVerb, seamFrame, seamOps, seamPressVerb,
+} from "/src/views/seams.mjs";
+
 export const NAME = "xray";
 
 export const POLL_MS = 100;
@@ -164,6 +168,43 @@ export const TABLE_W = 760;
 /** How many step rows the DEFAULT window is sized to fit. */
 export const ROWS_WANTED = 17;
 export const DEFAULT_H = STEPS_TOP + ROWS_WANTED * ROW_H + LEARN_BAND_H + FOOT_H;
+
+/* ── the two seams ─────────────────────────────────────────────────────────────────────────────
+ * Three sections -- the step list, the pane beside it, and the band under both -- so two dividers.
+ * `src/views/seams.mjs` carries what a seam IS; these rows carry only where each one rests.
+ *
+ * The band's seam spans the WHOLE width and the pane's stops at it, which is the opposite of
+ * `src/views/syscount.mjs`' pairing and is right for the same reason: here the band runs under
+ * both columns, so the pane divides only what is above the band. Resolved in that order in
+ * `seamFrameOf`, so the pane's reach is derived from where the band ended up and not from a second
+ * expression for it.
+ */
+const SEAM_BAND = Object.freeze({
+  id: "band",
+  axis: "y",
+  of: (box) => box.h - FOOT_H - (box.bandH === undefined ? LEARN_BAND_H : box.bandH),
+  /* One step row below the column heads, and two lines of the band above the footer: the plain
+   * band is one anatomy line and the lesson band is many, so the floor is stated in lines. */
+  lo: STEPS_TOP + ROW_H,
+  hi: (box) => box.h - FOOT_H - 2 * LESSON_LEAD,
+});
+const SEAM_PANE = Object.freeze({
+  id: "pane",
+  axis: "x",
+  of: (box) => box.w - PAD - PANE_W - PANE_GAP / 2,
+  lo: PAD + SEAM_FLOOR,
+  hi: (box) => box.w - PAD - PANE_GAP / 2 - SEAM_FLOOR,
+});
+const SEAMS = Object.freeze([SEAM_BAND, SEAM_PANE]);
+
+/** The two seams resolved against one box, band first. See `SEAMS` for why the order matters. */
+function seamFrameOf(box, off) {
+  const band = seamFrame([SEAM_BAND], box, off);
+  const pane = seamFrame(
+    [{ ...SEAM_PANE, span: () => [0, band[0].pos] }], box, off,
+  );
+  return [band[0], pane[0]];
+}
 
 const PAPER = 0x0e1217ff;
 const INK = 0xe8edf4ff;
@@ -309,7 +350,12 @@ const OPS_PER_ROW = COLUMNS.reduce((n, c) => n + textOpCount(c.max), 0) + 2;
  */
 const TICK_LAYERS = 2;
 const TICK_OPS_MAX = 240;
-const CHROME_OPS = 220 + TICK_LAYERS * TICK_OPS_MAX;
+/* The seams are counted with the rest of the chrome and not left to the slack: a batch ONE op over
+ * `DL_MAX_OPS` draws nothing at all (constraint 293), so an uncounted hairline blanks the window at
+ * the widest row count rather than losing a line. `SEAM_OPS_EACH` is `src/views/seams.mjs`' own
+ * figure, derived from what it draws. */
+const SEAM_OPS = SEAMS.length * SEAM_OPS_EACH;
+const CHROME_OPS = 220 + TICK_LAYERS * TICK_OPS_MAX + SEAM_OPS;
 /** This view's row cap, leaving `reserve` ops for whatever draws after the table. The unified
  *  window passes its tab strip's cost; a standalone command passes nothing. */
 export const rowsCapWith = (reserve = 0) => rowsCapFor(CHROME_OPS, OPS_PER_ROW, reserve);
@@ -431,6 +477,15 @@ export const procListAt = (records, step) =>
  */
 export function pressVerb(st, xCss, yCss, down = true) {
   const tableW = st.tableW || TABLE_W;
+  /* The seams first, for `src/views/syscount.mjs`' reason: each divider sits over a section's own
+     last row or last column, so a row or pane test running first would answer that section's verb
+     for every press on the line and the seam could never be grabbed. */
+  const seam = seamPressVerb(
+    st,
+    seamFrameOf({ w: tableW, h: st.viewH || DEFAULT_H, bandH: st.bandH }, st.seamOffset),
+    xCss, yCss, down,
+  );
+  if (seam) return seam;
   if (down && XRAY_METRICS.inTransport(xCss, yCss, tableW)) return "pause";
   if (yCss >= CENSUS_H && yCss < STEPS_TOP - COLHEAD_H
       && xCss >= PAD - 4 && xCss <= PAD + XRAY_METRICS.trackWidthFor(tableW) + 4) {
@@ -459,7 +514,17 @@ export function pressVerb(st, xCss, yCss, down = true) {
  * may not hold: `anatomy` is a `/proc` read, `snapshot` is a trace read, and `tail` toggles a
  * sampling loop that owns a clock. `changed` is whether the picture moved.
  */
+/** The verb a RELEASE asks for, which is the only thing that ends a seam drag. See
+ *  `seamPressVerb` in `src/views/seams.mjs` for why the drag is sticky. */
+export function releaseVerb(st) {
+  return st.seamHeld ? "seamDrop" : "";
+}
+
 export function applyVerb(st, verb) {
+  /* The seam verbs are `src/views/seams.mjs`' and are answered there, so the four views do not
+     carry four copies of what a drag is. It returns `null` for anything that is not one. */
+  const seam = applySeamVerb(st, verb);
+  if (seam) return seam;
   const none = { changed: false, anatomy: false, snapshot: false, tail: false };
   const moved = (anatomy = true) => ({ changed: true, anatomy, snapshot: false, tail: false });
   const rows = () => visibleIn(st.records, st);
@@ -871,9 +936,19 @@ export const XRAY_METRICS = Object.freeze({
   /** Where the bottom band starts, given the live client height and WHICH band is in play — the
    *  boundary a wheel's aim is tested against to decide which region it scrolls. `bandH` defaults
    *  to the LEARN band, because that is the view the registered proofs assert in. */
-  bottomTopFor: (hCss, bandH = LEARN_BAND_H) => hCss - FOOT_H - bandH,
+  /** Where the bottom band begins, given the box, which band is drawn, and what a reader has
+   *  dragged. Derived from the seam frame and not beside it: two derivations of one divider is how
+   *  the hairline and the sections it separates come apart. */
+  bottomTopFor: (hCss, bandH = LEARN_BAND_H, off) =>
+    seamFrameOf({ w: TABLE_W, h: hCss, bandH }, off)[0].pos,
   /** Where the right-hand pane starts, given the live grid width. */
-  paneLeftFor: (wCss) => Math.max(TABLE_W, wCss) - PAD - PANE_W,
+  paneLeftFor: (wCss, off, hCss = DEFAULT_H, bandH = LEARN_BAND_H) =>
+    seamFrameOf({ w: Math.max(TABLE_W, wCss), h: hCss, bandH }, off)[1].pos + PANE_GAP / 2,
+  SEAMS, SEAM_FLOOR,
+  /** Both dividers, their positions and their bounds, resolved against one box. The hit test, the
+   *  drawing and every geometry above read this one answer. */
+  seamFrameFor: (wCss, hCss, off, bandH = LEARN_BAND_H) =>
+    seamFrameOf({ w: Math.max(TABLE_W, wCss), h: hCss, bandH }, off),
   /* ── THE TIMELINE, IN BOTH DIRECTIONS, AND THE INVERSE HOLDS ONE WAY ROUND ──────────────────
    * `xOfStep` DRAWS the thumb and `stepAtX` reads a SCRUB, which is the pairing this project
    * requires of any geometry a gesture touches (`FILES_METRICS`' `itemBox`/`itemAtPoint`,
@@ -1311,13 +1386,17 @@ export function render(state) {
     intoPid, learn, lessonAt, lessonScroll, lessons,
     made, maxRows, mode, noCensus, paneCursor,
     paused, pinnedSubject, procList, procs, progOf,
-    px, records, scroll, selfPid, std,
+    px, records, scroll, seamHeld, seamOffset, selfPid, std,
     step, tableW, tookAt, viewH, visible,
   } = state;
   const rows = visible();
   const first = XRAY_METRICS.firstRowAt(scroll);
   const shown = rows.slice(first, first + maxRows + 1);
-  const paneLeft = XRAY_METRICS.paneLeftFor(tableW);
+  /* One resolution of both dividers, read by the geometry below AND by the hairlines drawn over
+     it at the end, so a reader grabs the line that is actually between the sections. */
+  const seamBox = { w: tableW, h: viewH, bandH };
+  const frame = seamFrameOf(seamBox, seamOffset);
+  const paneLeft = frame[1].pos + PANE_GAP / 2;
   const listRight = paneLeft - PANE_GAP;
   const hair = Math.max(1, px(1));
   const bottomTop = bandTop();
@@ -1729,6 +1808,10 @@ export function render(state) {
     x: px(PAD), y: px(viewH - FOOT_H + 2), size: px(TEXT_PX - 2), rgba: INK_DIM,
     flags: DLT_MONO,
   }));
+
+  /* The seams LAST, over everything, because they divide what is already drawn: the band and the
+     pane both fill their own paper, and a hairline under a fill is a hairline that is not there. */
+  ops.push(...seamOps(frame, seamBox, px, seamHeld));
 
   return ops;
 }

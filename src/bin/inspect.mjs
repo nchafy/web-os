@@ -356,8 +356,11 @@ export function run(env) {
 
   /** The bottom band's top edge for a tab that draws one, in CSS px, or 0 for a tab that does not.
    *  One definition, read by the drawing and by `pressVerb`'s process-pane bound. */
+  /* The offsets ride along, so a dragged band moves the rows fitted under it. Without them the
+     seam would be drawn where a reader put it and the step list would still end where the default
+     was -- a divider that moves and divides nothing. */
   const bandTopOf = (tab) => (tab.spec.bandH
-    ? tab.spec.metrics.bottomTopFor(viewHOf(), tab.spec.bandH)
+    ? tab.spec.metrics.bottomTopFor(viewHOf(), tab.spec.bandH, tab.seamOffset)
     : 0);
 
   /** The row cap this window leaves each view, with the strip's ops already given up. */

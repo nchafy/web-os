@@ -27,6 +27,10 @@ import {
   REARM_MS, HB_MISS_LIMIT, HB_PERIOD_MS,
 } from "/src/abi.mjs";
 
+import {
+  SEAM_FLOOR, SEAM_OPS_EACH, applySeamVerb, seamFrame, seamOps, seamPressVerb,
+} from "/src/views/seams.mjs";
+
 export const NAME = "wchan";
 
 export const POLL_MS = 100;
@@ -104,6 +108,41 @@ export const TABLE_W = 760;
 /** How many process rows the default window is sized to fit. */
 export const ROWS_WANTED = 14;
 export const DEFAULT_H = ROWS_TOP + ROWS_WANTED * ROW_H + BAND_H + FOOT_H;
+
+/* ── the one seam ──────────────────────────────────────────────────────────────────────────────
+ * This view is two sections -- the row list and the detail band under it -- so it has one divider.
+ * `src/views/seams.mjs` carries what a seam IS; this row carries only where it rests.
+ *
+ * The default is content-aware and the dragged position is NOT, and the asymmetry is the decision.
+ * `bandTopFor` floats the band up to meet a short list, which is right while nobody has an opinion:
+ * a two-row table with a band pinned to the bottom is a window of empty paper. Once a reader has
+ * dragged the seam they have stated the band's size, so the float stops -- otherwise a process
+ * parking would move a divider the reader had just placed, and dragging on a short list would do
+ * nothing at all, because the float would win the `Math.min` every time. `bandHeldAt` is the one
+ * expression of that choice and both `render` and `pressVerb` read it.
+ */
+const SEAM_BAND = Object.freeze({
+  id: "band",
+  axis: "y",
+  of: (box) => box.h - FOOT_H - BAND_H,
+  /* One row below the column heads, and one line of the detail band above the footer: the band
+   * carries `REND_LINES` of rendering and a dragged seam must not cut the first of them. */
+  lo: ROWS_TOP + ROW_H,
+  hi: (box) => box.h - FOOT_H - REND_LINES * ROW_H,
+});
+const SEAMS = Object.freeze([SEAM_BAND]);
+
+/** Where the band's top is, given the box, the rows drawn, and what a reader has dragged. */
+function bandHeldAt(box, off, rowsShown) {
+  const held = off && Number.isFinite(off[SEAM_BAND.id]);
+  const frame = seamFrame(SEAMS, box, off);
+  return {
+    frame,
+    top: held
+      ? frame[0].pos
+      : Math.min(frame[0].pos, ROWS_TOP + rowsShown * ROW_H + BAND_GAP),
+  };
+}
 
 const PAPER = 0x0e1217ff;
 const INK = 0xe8edf4ff;
@@ -278,7 +317,12 @@ export const columnsFor = (list) =>
    the column headers, the rules, the clip and its reset, the whole bottom band and the key line,
    with slack. The final `- 1` is the partial row a mid-row scroll offset exposes. */
 const OPS_PER_ROW = COLUMNS.reduce((n, c) => n + textOpCount(c.max), 0) + 2;
-const CHROME_OPS = 140 + (REND_LINES + 4) * textOpCount(120);
+/* The seams are counted with the rest of the chrome and not left to the slack: a batch ONE op over
+ * `DL_MAX_OPS` draws nothing at all (constraint 293), so an uncounted hairline blanks the window at
+ * the widest row count rather than losing a line. `SEAM_OPS_EACH` is `src/views/seams.mjs`' own
+ * figure, derived from what it draws. */
+const SEAM_OPS = SEAMS.length * SEAM_OPS_EACH;
+const CHROME_OPS = 140 + (REND_LINES + 4) * textOpCount(120) + SEAM_OPS;
 /** This view's row cap, leaving `reserve` ops for whatever draws after the table. The unified
  *  window passes its tab strip's cost; a standalone command passes nothing. */
 export const rowsCapWith = (reserve = 0) => rowsCapFor(CHROME_OPS, OPS_PER_ROW, reserve);
@@ -323,6 +367,15 @@ export function verbOf(ev) {
  *  row bounds are the viewport band, so a press on the head, the column heads or below the last
  *  drawn row finds nothing. `st.tableW` is what `inTransport` measures against. */
 export function pressVerb(st, xCss, yCss, down = true) {
+  /* The seam first, for `src/views/syscount.mjs`' reason: the divider sits over the row band's
+     last row, so a row test running first would answer `cursorTo:` for every press on it and the
+     seam could never be grabbed. */
+  const box = { w: st.tableW || TABLE_W, h: st.viewH || DEFAULT_H };
+  const seam = seamPressVerb(
+    st, bandHeldAt(box, st.seamOffset, Math.min(visibleRows(st).length, st.maxRows || 1)).frame,
+    xCss, yCss, down,
+  );
+  if (seam) return seam;
   /* `down` guards the TOGGLE and nothing else, which is `src/views/xray.mjs`'s rule here: a host
      that delivers motion samples while a button is held would toggle the tail once per sample
      for a drag that happened to cross this button. Selecting a row on a drag is wanted. */
@@ -348,7 +401,17 @@ export const visibleRows = (st) =>
  * rest of the interval -- a pause costs this reader records the ring never dropped, and paying for
  * that visibly is the honest behaviour (`src/bin/xray.mjs`' `toggleTail`).
  */
+/** The verb a RELEASE asks for, which is the only thing that ends a seam drag. See
+ *  `seamPressVerb` in `src/views/seams.mjs` for why the drag is sticky. */
+export function releaseVerb(st) {
+  return st.seamHeld ? "seamDrop" : "";
+}
+
 export function applyVerb(st, verb) {
+  /* The seam verbs are `src/views/seams.mjs`' and are answered there, so the four views do not
+     carry four copies of what a drag is. It returns `null` for anything that is not one. */
+  const seam = applySeamVerb(st, verb);
+  if (seam) return seam;
   const none = { changed: false, reread: false, resume: false };
   const clamp = (v) => Math.min(Math.max(0, v), maxScrollFor(visibleRows(st).length, st.maxRows));
   const setScroll = (v) => {
@@ -846,6 +909,15 @@ export const WCHAN_METRICS = Object.freeze({
    * that default. The throw is the loud form: the only caller is `render`, so it fires on a
    * programming error and never on a reader.
    */
+  SEAMS, SEAM_FLOOR,
+  /** The divider, its position and its bounds, resolved against one box and the rows drawn. The
+   *  hit test, the drawing and the band's own geometry all read this one answer. */
+  seamFrameFor: (wCss, hCss, off, rowsShown) =>
+    bandHeldAt({ w: wCss, h: hCss }, off, rowsShown).frame,
+  /** Where the band's top IS, which is not always its seam: an undragged seam floats up to meet a
+   *  short list and a dragged one does not. See `SEAM_BAND` for why. */
+  bandTopHeld: (wCss, hCss, off, rowsShown) =>
+    bandHeldAt({ w: wCss, h: hCss }, off, rowsShown).top,
   bandTopFor: (hCss, rowsShown) => {
     if (!Number.isFinite(rowsShown)) {
       throw new Error(`wchan bandTopFor: rowsShown is ${rowsShown}; the caller must pass how many `
@@ -1114,7 +1186,7 @@ export function render(state) {
   const {
     account, assumeEnter, cursorPid, cursorRow, edges,
     made, maxRows, noPeers, paused, px,
-    rows, scroll, std, tableW, viewH,
+    rows, scroll, seamHeld, seamOffset, std, tableW, viewH,
     visible,
   } = state;
   const list = visible();
@@ -1122,7 +1194,11 @@ export function render(state) {
   const shown = list.slice(first, first + maxRows + 1);
   const right = tableW - PAD;
   const hair = Math.max(1, px(1));
-  const bandTop = WCHAN_METRICS.bandTopFor(viewH, Math.min(list.length, maxRows));
+  /* One resolution of the divider, read by the band's own geometry below AND by the hairline
+     drawn over it at the end, so a reader grabs the line that is actually between the sections. */
+  const box = { w: tableW, h: viewH };
+  const held = bandHeldAt(box, seamOffset, Math.min(list.length, maxRows));
+  const bandTop = held.top;
   const cols = monoFit(tableW - PAD * 2, TEXT_PX - 2);
   const ops = [{ op: DL_CLEAR, a0: PAPER }];
 
@@ -1324,6 +1400,10 @@ export function render(state) {
     x: px(PAD), y: px(viewH - FOOT_H + 2), size: px(TEXT_PX - 2), rgba: INK_DIM,
     flags: DLT_MONO,
   }));
+
+  /* The seam LAST, over everything, because it divides what is already drawn: the band fills its
+     own paper, and a hairline under a fill is a hairline that is not there. */
+  ops.push(...seamOps(held.frame, box, px, seamHeld));
 
   return ops;
 }

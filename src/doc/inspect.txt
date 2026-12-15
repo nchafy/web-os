@@ -107,6 +107,49 @@ inverse of the drawing -- the same `tabBoxes` produces both -- so the button a
 reader sees and the button a press finds cannot come apart.
 
 
+THE SEAMS
+
+Where two sections of a tab meet there is a hairline with a grip on it, and it
+can be dragged. Three of the four tabs have one:
+
+  activity     a vertical seam between the table and the right-hand column,
+               and a horizontal one in that column between the parked
+               processes and the census
+  channels     a horizontal seam between the row list and the detail band
+  trace        a horizontal seam between the step list and the bottom band,
+               and a vertical one between the list and the process pane
+  metadata     none -- it is one table, and a window with one section has no
+               division to move. A grip drawn there would be a control that
+               does nothing
+
+The seam is in the middle of the gap between the two sections, not on either
+one's edge: that gap is paper belonging to neither, and a line on a section's
+edge reads as that section's border.
+
+What is stored is a displacement and not a position. Every view already derives
+its dividers from the window's own size, so a stored position would freeze one:
+a window widened by 400 px would leave the pane where it was and give the whole
+gain to the table. A displacement moves a dragged seam by the same arithmetic
+that moves an untouched one, and zero is the reset.
+
+A drag that leaves the grip keeps the seam. The grab zone is eight pixels and a
+pointer sample arrives about once a frame, so a reader dragging at any speed
+leaves it between two samples: a seam that only moved while the pointer was over
+it would stop dead under a normal drag.
+
+Neither section can be squeezed away. Each seam has a floor on both sides, and
+the floor is wider than the grab zone -- a section dragged to nothing is a
+section that cannot be got back, because the seam that would restore it is then
+under the window's own edge.
+
+One seam reads the content and the other does not, and the difference is
+deliberate. On `channels` an undragged seam floats up to meet a short list,
+because a two-row table with its band pinned to the bottom is a window of empty
+paper. Once a reader has dragged it they have stated the band's size, so the
+float stops: otherwise a process parking would move a divider that had just been
+placed, and a drag on a short list would do nothing at all.
+
+
 WHAT IT DOES NOT DO YET
 
 The trace tab draws the plain band rather than the lesson band: `--learn` is

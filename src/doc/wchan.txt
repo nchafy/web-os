@@ -46,6 +46,16 @@ it is making to ask, and a reader looking for what the system is waiting on
 should not have to subtract the observer by eye.
 
 
+THE SEAM
+
+The hairline with a grip on it, between the row list and the detail band, is a
+seam and can be dragged. An undragged one floats up to meet a short list; once a
+reader has dragged it the float stops, because they have stated the band's size
+and a process parking should not then move a divider they just placed. What a
+seam is, and why what it stores is a displacement rather than a position, is in
+/usr/doc/inspect.txt.
+
+
 WHAT IT REFUSES TO SHOW
 
 There is no run queue and no time slice, and that is a refusal rather than an

@@ -97,6 +97,13 @@ is still under 4% of it. A trace that called itself complete would be claiming t
 
 THE ANATOMY LINE, AND --learn
 
+The two hairlines with grips on them are seams, and they can be dragged: one
+between the step list and this band, one between the list and the process
+pane. What a seam
+is, and why what it stores is a displacement rather than a position, is in
+/usr/doc/inspect.txt.
+
+
 The bottom band's first line is the live kernel structure the step's call touched —
 /proc/<pid>/fd for a descriptor call, /proc/<pid>/win for a window call, /proc/mounts for a path
 call. An errno there is normal rather than a fault: the trace outlives the process. It is in

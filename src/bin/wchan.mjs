@@ -44,6 +44,7 @@
 //
 // The contract this program is written against is in src/bin/true.mjs.
 
+import { SEAM_SEED } from "/src/views/seams.mjs";
 import {
   POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EHOSTGONE,
   WEV_KEY, WEV_CLOSE, WEV_DESTROYED, WEV_RESIZE, WEV_FOCUS, WEV_POINTER, WEV_CLIENT, WEV_WHEEL,
@@ -62,7 +63,8 @@ import {
   POLL_MS, REFRESH_MS, ROWS_WANTED,
   ROW_H, SCAN_SHARE, TABLE_W, TRACE_PATH,
   WCHAN_METRICS, accountFor, applyVerb, makeLastSeen, maxScrollFor,
-  parseKeyed, parseTrace, pressVerb, rendezvous, treeOrder, verbOf, visibleRows,
+  parseKeyed, parseTrace, pressVerb, releaseVerb, rendezvous, treeOrder, verbOf,
+  visibleRows,
   render,
 } from "/src/views/wchan.mjs";
 
@@ -102,6 +104,10 @@ export function run(env) {
 
   const account = {
     program: NAME, win: 0, fd: 0, why: "",
+    /* What a reader did to the seams, seeded rather than created on the first drag: a field a
+       render reads and a reducer increments publishes NaN if it is absent, and a window draws
+       "NaN" where a figure belongs. `src/views/seams.mjs` names them because it writes them. */
+    ...SEAM_SEED,
     /* The sample's own cost, so the observer is answerable from the window rather than from this
        comment. `sampleCalls` is the floor — each `std.readFileText` is an open, at least one read
        and a close — and `fdLines` is the half of it the peer scan is responsible for. */
@@ -266,9 +272,17 @@ export function run(env) {
   /* The drawing is `render` in `src/views/wchan.mjs`: a total function of the record below that
    * performs no syscall. This is the ONE place a window fd meets it, which is what lets the
    * unified window draw the same picture into a window of its own. */
+  /* The seam a reader has dragged, and whether it is held. A LIVING object and not a fresh literal
+   * per press: `src/views/seams.mjs` makes a drag sticky by storing the held id, so a state rebuilt
+   * each sample would grab the divider and forget it between two records. The view draws the
+   * hairline whether or not this exists, so without it the divider would be drawn and would not
+   * move -- a live-looking control that does nothing. */
+  const seam = { seamOffset: {}, seamHeld: null, account };
+
   const paint = () => env.win.draw(made.fd, render({
     account, assumeEnter, cursorPid, cursorRow, edges, made, maxRows,
-    noPeers, paused, px, rows, scroll, std, tableW, viewH, visible,
+    noPeers, paused, px, rows, scroll, seamHeld: seam.seamHeld, seamOffset: seam.seamOffset,
+    std, tableW, viewH, visible,
   }));
 
   /* ── the opening sample ──────────────────────────────────────────────────────────────────── */
@@ -359,7 +373,15 @@ export function run(env) {
          * lights no row on hover, so there is nothing to clear — the branch exists to keep the
          * leave out of the press test below, whose `mods` shape it does not match. */
         if (ev.mods & WPTR_LEAVE) continue;
-        if (!(ev.mods & WPTR_DOWN)) continue;
+        /* A press OR a drag sample. `WPTR_DOWN` is on the down record only and a move with the
+         * button still held carries `event.buttons` in `ev.c` (`pointerAt` in src/abi.mjs), so the
+         * bit alone drops every motion sample -- a seam that cannot be dragged. The buttonless
+         * record is the RELEASE, and it is the only thing that ends a sticky grab. */
+        if (!(ev.mods & WPTR_DOWN) && !(ev.c | 0)) {
+          const up = releaseVerb(seam);
+          if (up && applyVerb(seam, up).changed) paint();
+          continue;
+        }
         /* CSS pixels, and `pressVerb` has no other unit. A `WEV_POINTER` carries surface px
          * (constraint 223) and this program's rows are CSS px. `std.cssPointAt` is the one
          * converter and it restores the sign too, which an inlined divide would not. */
@@ -367,9 +389,17 @@ export function run(env) {
         /* The view says what the press hit -- the transport band or a row -- and the same reducer
          * applies it. This program does no hit testing of its own: a second reading of this view's
          * geometry is how a press lands on the neighbouring row (constraint 320's shape). */
+        /* `seam` IS the state object here, carrying the view's own fields beside its two: the
+         * reducer owns both, so a press on the divider and a press on a row come back as two verbs
+         * from one call. Two state objects would mean two calls and a press answered twice. */
         const pressed = pressVerb(
-          { rows, parkedOnly, cursorPid, scroll, maxRows, tableW }, at.x, at.y);
+          Object.assign(seam, { rows, parkedOnly, cursorPid, scroll, maxRows, tableW, viewH }),
+          at.x, at.y, (ev.mods & WPTR_DOWN) !== 0);
         if (!pressed) continue;
+        if (pressed.startsWith("seam")) {
+          if (applyVerb(seam, pressed).changed) paint();
+          continue;
+        }
         if (navigate(pressed).changed) paint();
       } else if (ev.type === WEV_CLIENT) {
         if (ev !== client) continue;

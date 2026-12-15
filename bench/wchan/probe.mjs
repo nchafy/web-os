@@ -848,7 +848,7 @@ function readSample(w, pids, { assume = false, dropPipeId = false, complete = tr
   const state = {
     account, assumeEnter: false, cursorPid: () => -1, cursorRow: () => null,
     edges, made: { fd: 3, win: 1 }, maxRows: 14, noPeers: false, paused: false,
-    px: (n) => Math.round(n * 2), rows, scroll: 0,
+    px: (n) => Math.round(n * 2), rows, scroll: 0, seamHeld: null, seamOffset: {},
     std: { errnoName: (e) => `E${e}`, docPathFor: (n) => `/usr/doc/${n}.txt` },
     tableW: 760, viewH: 520, visible: () => rows,
   };
@@ -865,8 +865,12 @@ function readSample(w, pids, { assume = false, dropPipeId = false, complete = tr
   const spelled = Object.keys(state).sort();
   const atCallSite = String(readFileSync(join(ROOT, "src", "bin", "wchan.mjs"), "utf8"))
     .match(/render\(\{([\s\S]*?)\}\)\)/);
+  /* `key: value` is normalised to `key`, because the call site spells a field either way: a
+   * shorthand where the local has the field's name, and `key: expr` where it does not. The
+   * comparison is about WHICH fields are passed and never about how each is spelled, and reading
+   * `seamHeld: seam.seamHeld` as a field name of that whole string is what this clause did. */
   const passed = atCallSite
-    ? atCallSite[1].split(",").map((t) => t.trim()).filter(Boolean).sort()
+    ? atCallSite[1].split(",").map((t) => t.trim().split(":")[0].trim()).filter(Boolean).sort()
     : [];
   clause("the program passes exactly the fields the drawing reads",
     passed.join(" "), spelled.join(" "));

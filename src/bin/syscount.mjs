@@ -62,6 +62,7 @@
 //
 // The contract this program is written against is in src/bin/true.mjs.
 
+import { SEAM_SEED } from "/src/views/seams.mjs";
 import {
   POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EHOSTGONE,
   WEV_KEY, WEV_CLOSE, WEV_DESTROYED, WEV_RESIZE, WEV_FOCUS, WEV_POINTER, WEV_CLIENT, WEV_WHEEL,

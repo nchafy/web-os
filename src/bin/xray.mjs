@@ -57,6 +57,7 @@
 //
 // The contract this program is written against is in src/bin/true.mjs.
 
+import { SEAM_SEED } from "/src/views/seams.mjs";
 import {
   POLLIN, POLLHUP, POLLERR, POLLNVAL, EINTR, EHOSTGONE,
   WEV_KEY, WEV_CLOSE, WEV_DESTROYED, WEV_RESIZE, WEV_FOCUS, WEV_POINTER, WEV_CLIENT, WEV_WHEEL,
@@ -160,6 +161,10 @@ export function run(env) {
 
   const account = {
     program: NAME, win: 0, fd: 0, why: "",
+    /* What a reader did to the seams, seeded rather than created on the first drag: a field a
+       render reads and a reducer increments publishes NaN if it is absent, and a window draws
+       "NaN" where a figure belongs. `src/views/seams.mjs` names them because it writes them. */
+    ...SEAM_SEED,
     /* THE SNAPSHOT'S OWN CENSUS. `snapshots` is how many readings have been taken — `r` retakes one
        — and `snapshotCalls` is what the last one COST in syscalls, which is the figure that
        replaces the live version's per-second drip. `stepCalls` is 0 and is published BECAUSE it is
@@ -443,13 +448,24 @@ export function run(env) {
    *  object cannot alias. `publish` and `readAnatomy` are performed HERE and not in the reducer:
    *  the first writes this program's account and the second is a `/proc` read, which is a
    *  capability `src/views/` may not hold. */
+  /* The seams a reader has dragged, and whether one is held. The view draws the hairlines whether
+   * or not this exists, so without it the dividers would be drawn and would not move -- a
+   * live-looking control that does nothing. */
+  const seam = { seamOffset: {}, seamHeld: null };
+
   const navigate = (verb, { down = true } = {}) => {
     const st = {
       records, step, mode, intoPid, filterPid, paneCursor, scroll, maxRows,
       pinnedSubject, lessonScroll, subjectOrder, tableW, bandTop: bandTop(), account,
+      /* The seams ride in and the held id rides back out. `seamOffset` is mutated in place by the
+         reducer, so the one object persists across calls; `seamHeld` is reassigned, so it is in
+         the destructure below -- a sticky grab that was not copied back would be forgotten between
+         two samples of one drag. */
+      seamOffset: seam.seamOffset, seamHeld: seam.seamHeld, bandH, viewH,
     };
     const done = typeof verb === "function" ? verb(st, down) : applyVerb(st, verb);
     ({ step, mode, intoPid, paneCursor, scroll, pinnedSubject, lessonScroll } = st);
+    seam.seamHeld = st.seamHeld;
     if (done.changed) publish();
     if (done.anatomy) readAnatomy();
     return done;
@@ -521,8 +537,8 @@ export function run(env) {
     account, anatomy, bandH, bandTop, filterPid, intoPid,
     learn, lessonAt, lessonScroll, lessons, made, maxRows,
     mode, noCensus, paneCursor, paused, pinnedSubject, procList,
-    procs, progOf, px, records, scroll, selfPid: env.pid,
-    std, step, tableW, tookAt, viewH, visible,
+    procs, progOf, px, records, scroll, seamHeld: seam.seamHeld, seamOffset: seam.seamOffset,
+    selfPid: env.pid, std, step, tableW, tookAt, viewH, visible,
   }));
 
   /* ── THE OPENING SNAPSHOT ──────────────────────────────────────────────────────────────────── */
@@ -651,7 +667,13 @@ export function run(env) {
         if (ev.mods & WPTR_LEAVE) continue;
         /* A DOWN **OR** A HELD BUTTON. The original test took only the DOWN record, which makes a
          * press work and a drag do nothing — and a timeline you cannot drag is a jump bar. */
-        if (!(ev.mods & WPTR_DOWN) && !(ev.c | 0)) continue;
+        if (!(ev.mods & WPTR_DOWN) && !(ev.c | 0)) {
+          /* The buttonless record is the RELEASE, and it is the only thing that ends a sticky seam
+           * grab. It was a bare `continue`, which is right for every other target here: none of
+           * them holds state across samples. */
+          if (seam.seamHeld && navigate("seamDrop").changed) paint();
+          continue;
+        }
         /* CSS PIXELS, AND `rowAt` HAS NO OTHER UNIT. A `WEV_POINTER` carries SURFACE px
          * (constraint 223) and this program's rows are CSS px, so an undivided y picks the wrong
          * row by a margin that grows down the list. `std.cssPointAt` is the one converter and it

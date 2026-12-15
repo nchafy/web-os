@@ -396,6 +396,40 @@ def track_point(page, title: str, frac: float):
     }})""", await_promise=True)
 
 
+def seam_point(page, title: str, seam_id: str, dx: int = 0):
+    """A point ON one of the kernel-activity tab's seams, in viewport px, from the view's own frame.
+
+    The seam's position comes from `seamFrameFor` -- the same answer the drawing and the hit test
+    read -- so this aims at the divider the window drew rather than at a remembered offset. `dx` is
+    how far along the seam's own axis to aim, in CSS px, which is what makes a drag expressible.
+
+    It asks `src/bin/inspect.mjs` for the view height for `INSPECT_METRICS.viewHFor`'s reason: the
+    view is drawn into the client box LESS the tab strip, and a y derived from the client box alone
+    is 13 CSS px low on every horizontal seam.
+    """
+    return page.evaluate(f"""Promise.all([import('/src/views/syscount.mjs'),
+      import('/src/bin/inspect.mjs')]).then(([m, ins]) => {{
+      const host = (globalThis.INDEX || {{}}).host;
+      if (!host) return null;
+      for (const e of host.frames.values()) {{
+        if (e && e.win && e.win.titleText === {json.dumps(title)}) {{
+          const el = (e.surface && e.surface.el) || e.win.bodyEl;
+          const r = el.getBoundingClientRect();
+          const viewH = ins.INSPECT_METRICS.viewHFor(r.height);
+          const f = m.SYSCOUNT_METRICS.seamFrameFor(r.width, viewH, {{}});
+          const seam = f.find((row) => row.id === {json.dumps(seam_id)});
+          if (!seam) return null;
+          const mid = seam.from + (seam.to - seam.from) / 2;
+          const x = seam.axis === "x" ? seam.pos + {dx} : mid;
+          const y = seam.axis === "x" ? mid : seam.pos + {dx};
+          return {{ x: Math.round(r.left + x), y: Math.round(r.top + y),
+                   pos: seam.pos, axis: seam.axis, lo: seam.lo, hi: seam.hi }};
+        }}
+      }}
+      return null;
+    }})""", await_promise=True)
+
+
 def step_shown(page, title: str):
     """The step the trace tab says it is at, read off its own title line: `step N of M`."""
     for text in run_texts(page, title):
@@ -469,7 +503,8 @@ CONTROLS = {
                   "theTraceNamesAProcessWhereItChanges",
                   "everyCensusMeterIsDrawnWhereTheViewSaysItIs",
                   "aNearlyEmptyBarStillDrawsItsFill",
-                  "theParkedPaneStillHasRoomForItsRows"},
+                  "theParkedPaneStillHasRoomForItsRows",
+                  "aDragOnTheSeamMovesBothSections"},
     },
     #: The only control that reaches the ICON, and it stands for three defects with one picture: an
     #: `Icon=` name no id claims, a `providerfs` mount row that was never added, and a PNG that was
@@ -550,6 +585,33 @@ CONTROLS = {
                     "  of: (box) => box.h - FOOT_H - CEN_STACK_H - PANE_GAP / 2,",
                     "  of: (box) => HEAD_H + 0 * box.h,", 1),
         "moves": {"theParkedPaneStillHasRoomForItsRows"},
+    },
+    "seam-press-only": {
+        "why": "the host takes only the DOWN record and drops every motion sample while the "
+               "button is held, which is the bare `continue` this branch was before the seams "
+               "existed and is right for every other target in the window: none of them holds "
+               "state across samples. The seam is then grabbed and never moved -- the line turns "
+               "its held colour under the pointer and stays where it was, which reads as a "
+               "divider with a clamp at zero",
+        "replace": ("/src/bin/inspect.mjs",
+                    "        const held = Boolean(ev.c | 0);",
+                    "        const held = false && Boolean(ev.c | 0);", 1),
+        #: BOTH drags, declared rather than narrowed. The needle is the host's one route for a
+        #: held move, so the timeline's scrub dies with the seam's -- and that breadth is the
+        #: finding: one branch carries every drag in this window, which is why it is worth a
+        #: control at all.
+        "moves": {"aDragOnTheSeamMovesBothSections", "aDragAlongTheTimelineScrubs"},
+    },
+    "seam-not-routed": {
+        "why": "the seam is drawn and the press that lands on it is answered by the ROW test "
+               "instead, because the seam is tested after it rather than before. A press on the "
+               "divider then moves the table's cursor, so the divider is a live-looking control "
+               "that does nothing and the row under it jumps instead",
+        "replace": ("/src/views/syscount.mjs",
+                    "  const seam = seamPressVerb(st, frame, xCss, yCss, down);\n"
+                    "  if (seam) return seam;",
+                    "  const seam = \"\";\n  if (seam) return seam;", 1),
+        "moves": {"aDragOnTheSeamMovesBothSections"},
     },
     #: And the floor under a graph column, which is what makes a reading of a fraction of a percent
     #: visible at all. `Math.max(hair, ...)` is the whole patch: the ring on a live desktop is at
@@ -897,6 +959,76 @@ def run(headed: bool, control: str = "") -> dict:
                 "drew": [[r["y"], r["text"][:20]] for r in pane_rows[:6]],
             }
             out["clauses"]["theParkedPaneStillHasRoomForItsRows"] = len(pane_rows) >= 1
+
+            #: And a reader can DRAG the divider between the two columns, which is the half no
+            #: node probe can reach: `bench/seams/probe.mjs` scores every property of the seam over
+            #: the real module, and none of it says that a real press at the drawn hairline reaches
+            #: the view at all. A seam the host never routes a press to is a seam that is correct
+            #: and inert.
+            #:
+            #: Measured on the census labels as they were DRAWN, read out of `Surface.runs`
+            #: before and after -- NOT on the x the view would derive. `METER_BAND` resolves
+            #: `paneLeftFor` with no offsets, so it reports where an undragged seam puts the
+            #: labels, and reports it identically in both worlds: the first version of this
+            #: clause read 0 px moved against a wanted 240 over a window whose picture had in fact
+            #: moved. An expectation derived from the subject is one the subject cannot fail.
+            #:
+            #: The window is RAISED first, measured: `term` is staged last and the kernel cascades
+            #: it down-right, so a point in the lower half of this window is under another frame.
+            #: The timeline drag two blocks down aims near the top, where nothing covers it, which
+            #: is why that clause never needed this.
+            #:
+            #: The drag is several samples with the button held, for the timeline's reason:
+            #: `WPTR_DOWN` rides the down record alone and a held move carries `event.buttons` in
+            #: `ev.c`, so a host testing the bit drops every sample.
+            DRAG_CSS = 120
+            focus_window(page, LABEL)
+            settle(page, 300)
+            grip = seam_point(page, LABEL, "pane")
+            label_names = [m["label"] for m in meters]
+            drawn_x = lambda runs: {r["text"]: r["x"] for r in runs if r["text"] in label_names}
+            before_x = drawn_x(sc_runs)
+            if not grip or not before_x:
+                out["clauses"]["aDragOnTheSeamMovesBothSections"] = False
+                out["readings"]["seamClauseRefused"] = (
+                    f"grip {grip!r}, {len(before_x)} census label(s) drawn of {label_names}")
+            else:
+                page.call("Input.dispatchMouseEvent", type="mousePressed",
+                          x=grip["x"], y=grip["y"], button="left", clickCount=1, buttons=1)
+                settle(page, 300)
+                for n in (1, 2, 3, 4):
+                    page.call("Input.dispatchMouseEvent", type="mouseMoved",
+                              x=grip["x"] - DRAG_CSS * n // 4, y=grip["y"],
+                              button="left", buttons=1)
+                settle(page, 500)
+                page.call("Input.dispatchMouseEvent", type="mouseReleased",
+                          x=grip["x"] - DRAG_CSS, y=grip["y"], button="left",
+                          clickCount=1, buttons=0)
+                settle(page, 600)
+                after_runs = (page.evaluate(f"({WINDOW_RUNS})({json.dumps(LABEL)})")
+                              or {}).get("runs") or []
+                after_x = drawn_x(after_runs)
+                dpr = band.get("dpr") or 1
+                want = round(DRAG_CSS * dpr)
+                shifts = {k: before_x[k] - after_x[k] for k in before_x if k in after_x}
+                out["readings"]["seamDrag"] = {
+                    #: What the press actually landed on, recorded beside the figure. Without it a
+                    #: seam that did not move and a press that reached another window are the same
+                    #: reading, and the first sends a reader into the view's hit test.
+                    "hitEl": page.evaluate(
+                        f"((p) => {{ const el = document.elementFromPoint(p.x, p.y);"
+                        f" return el ? `${{el.tagName}}.${{el.className}}`.slice(0, 48) : null;"
+                        f" }})({json.dumps({'x': grip['x'], 'y': grip['y']})})"),
+                    "grip": grip, "wantPx": want, "dpr": dpr, "shifts": shifts,
+                    "labelsBefore": len(before_x), "labelsAfter": len(after_x),
+                }
+                #: EVERY label moves by the drag, within one device pixel -- not "something moved".
+                #: A seam that jumps to a floor also moves, and only a seam that tracked the
+                #: pointer moved by the distance it was dragged. The tolerance is the CSS-to-device
+                #: rounding and nothing else.
+                out["clauses"]["aDragOnTheSeamMovesBothSections"] = (
+                    len(shifts) == len(before_x) and len(shifts) >= 4
+                    and all(abs(v - want) <= dpr for v in shifts.values()))
 
             #: And the newest reading is drawn, at the right edge of its own track, however small
             #: it is. The band is a graph over time: a meter's current figure is the HEIGHT of the
