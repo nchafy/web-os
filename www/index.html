@@ -13,7 +13,14 @@
      this repository that `scripts/` cannot reproduce, so it is edited by replacing it — there is
      no `--check` to re-run and nothing to keep in step with it. One file at one size serves both
      rows: 447 px square is larger than either asks for, and a browser downscaling a smooth
-     photographic source is the correct operation on it. -->
+     photographic source is the correct operation on it.
+
+     ITS CORNERS MUST BE TRANSPARENT, and a replacement that forgets this is the defect to look
+     for. The file as supplied was opaque white outside the lens, which a browser draws as a white
+     TILE around the mark on any chrome that is not white — measured on a light tab bar, where it
+     read as a box with a circle in it. The white was cleared by flood-filling from the border
+     only: the lens carries white specular streaks of its own, and a test over the whole image
+     punches holes through them. -->
 <link rel="icon" type="image/png" href="/www/favicon.png">
 <link rel="apple-touch-icon" href="/www/favicon.png">
 <style>
