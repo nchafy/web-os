@@ -10,7 +10,7 @@ renderer that is retyped is a renderer with a wrong pixel somewhere nobody is lo
 
 WHAT IT CANNOT GUARANTEE. That the state record is complete. A missing field parses, loads, and
 then throws `ReferenceError` the first time the window paints -- see this script's sibling, and
-constraint 391. `scripts/check_views.py` is the gate for that, and it runs the real renderer.
+constraint 398. `scripts/check_views.py` is the gate for that, and it runs the real renderer.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ VIEW_HEADER = """// `{name}`'s view: the readings, and the drawing made from the
 // It is NOT `src/libos/` and it is NOT kernel code. A view may import `/src/abi.mjs` and other
 // views and nothing else, which is a reviewable property of a short import list and is the only
 // reason `PROGRAM_IMPORTS` can name it -- `linkProgram` scans a program's own text and never its
-// imports, so a view's import list is reviewed here or nowhere (391).
+// imports, so a view's import list is reviewed here or nowhere (398).
 //
 // ITS TOP LEVEL MUST STAY FROZEN TABLES. Every process preloads this module, and function bodies
 // cost 0.16 ms a process against 5.60 ms for the same bytes executed at module scope.
@@ -50,7 +50,7 @@ RENDER_DOC = """/**
  *
  * EVERY FIELD IS REQUIRED and there are no defaults. A missing one is a throw at the first read
  * rather than a panel drawn from `undefined` -- and a missing one is exactly what shipped when
- * `wchan` was split, so this is not a hypothetical (391).
+ * `wchan` was split, so this is not a hypothetical (398).
  */"""
 
 

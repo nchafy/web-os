@@ -11,7 +11,7 @@
 // It is NOT `src/libos/` and it is NOT kernel code. A view may import `/src/abi.mjs` and other
 // views and nothing else, which is a reviewable property of a short import list and is the only
 // reason `PROGRAM_IMPORTS` can name it -- `linkProgram` scans a program's own text and never its
-// imports, so a view's import list is reviewed here or nowhere (391).
+// imports, so a view's import list is reviewed here or nowhere (398).
 //
 // ITS TOP LEVEL MUST STAY FROZEN TABLES. Every process preloads this module, and function bodies
 // cost 0.16 ms a process against 5.60 ms for the same bytes executed at module scope.
@@ -1238,7 +1238,7 @@ export const DEBUGFS_READERS = Object.freeze({
  *
  * EVERY FIELD IS REQUIRED and there are no defaults. A missing one is a throw at the first read
  * rather than a panel drawn from `undefined` -- and a missing one is exactly what shipped when
- * `wchan` was split, so this is not a hypothetical (391).
+ * `wchan` was split, so this is not a hypothetical (398).
  */
   /**
    * One read, and it is the only writer of the state above.

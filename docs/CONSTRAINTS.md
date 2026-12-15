@@ -4767,7 +4767,7 @@ and
     first number that worked. It now drives 200 ms and 3 px, and the whole range was measured
     rather than assumed: 90 to 400 ms of contact and up to a 300 ms gap all open, 450 ms does not.
 
-391. **The program import allowlist stopped having one entry, and seven places in the tree said it
+398. **The program import allowlist stopped having one entry, and seven places in the tree said it
     had one.** A view module is named there so two programs can draw one picture from one
     expression; the claim that a program may import `/src/abi.mjs` and nothing else is now false
     wherever it is written, including three `CLAUDE.md` notes that cite it as the REASON a

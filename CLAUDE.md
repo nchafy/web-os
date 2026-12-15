@@ -151,7 +151,7 @@ src/
                   command and the unified inspector — so a picture has ONE definition and neither
                   owns it. Named in `PROGRAM_IMPORTS`, one file per entry and never a prefix, and
                   preloaded by `src/libos/process.mjs` because `linkProgram` does not recurse into
-                  a program's imports (391). Reviewed as untrusted-adjacent, like `libos/`. **Its
+                  a program's imports (398). Reviewed as untrusted-adjacent, like `libos/`. **Its
                   top level MUST stay frozen tables**: function bodies cost 0.16 ms a process and
                   module-scope work costs 5.60 ms for the same bytes, charged to every process
     seams.mjs     where two sections of one window meet, and what a reader may do to it. One
@@ -379,7 +379,7 @@ count here; three successive hand-kept figures in this section were wrong
   `read`, `write` and `waitpid` all say their first argument is an fd or a pid. **Blocked by
   `PROGRAM_IMPORTS`, and the blocker is now weaker than it was**: a program may not import another
   program's exported table however published, and the allowlist's value is that every addition is a
-  reviewed decision. Since 391 the allowlist names view modules too, so a shared table IS
+  reviewed decision. Since 398 the allowlist names view modules too, so a shared table IS
   expressible — in a view, not in a program. It is deliberately not done: a view exists to hold a
   renderer, and moving a program's tables into one to dodge the allowlist is the evasion the
   allowlist is for. The two are not the same fact either: `ARG0_IS` is keyed by what
@@ -394,7 +394,7 @@ count here; three successive hand-kept figures in this section were wrong
 - `BIN_DIR` in `src/bin/files.mjs` and `src/bin/desktop.mjs`. **Blocked by a stated decision, not a
   "not yet"**: closing it needs `files` to import `/src/libos/std.mjs` statically, and
   `PROGRAM_IMPORTS` does not name it. That allowlist is M6's, and the owner was asked and answered
-  no. 391 added view modules to it and does NOT reopen this: the answer was about `std`, not about
+  no. 398 added view modules to it and does NOT reopen this: the answer was about `std`, not about
   the mechanism.
 - `modeString` and `joinPath` in both `src/fs/vfs.mjs` and `src/bin/ls.mjs`.
 - `src/wm/aero.mjs`'s `UI_FONT` is a deliberately different stack — it names Selawik for a

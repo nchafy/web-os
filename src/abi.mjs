@@ -2308,7 +2308,7 @@ export function encodeBitmap(w, h, pixels) {
  *
  * It lives in this file because it has two callers that cannot share it any other way.
  * `src/bin/fbtest.mjs` measured the shape and `src/bin/doom.mjs` draws through it, and
- * `PROGRAM_IMPORTS` in `src/kernel/exec.mjs` names this file and the view modules (391) -- so a
+ * `PROGRAM_IMPORTS` in `src/kernel/exec.mjs` names this file and the view modules (398) -- so a
  * program may not import
  * another program, and the alternative to one definition here is the same arithmetic written twice
  * with nothing holding the copies together.
