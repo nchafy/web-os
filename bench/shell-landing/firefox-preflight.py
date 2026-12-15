@@ -66,7 +66,21 @@ CONTROLS: dict[str, tuple[str, str]] = {
         "    url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))",
         "    url = (() => { throw new DOMException('refused by control', 'SecurityError') })()",
     ),
+    # THE THIRD BRANCH, and the one a reader actually met: the worker RUNS and then an await never
+    # returns, so no `catch` fires and no error event arrives. `createSyncAccessHandle` is the call
+    # that does this in the field — the handle is exclusive per file, so a stale handle or a second
+    # tab on the origin makes it wait rather than reject. Before the step markers this world was
+    # indistinguishable from `no-worker` and the row named a Content-Security-Policy, which
+    # constraint 206 measures as producing an ERROR EVENT and not silence.
+    "worker-stalls": (
+        "        const h = await fh.createSyncAccessHandle()",
+        "        const h = await new Promise(() => {})",
+    ),
 }
+
+#: The step the `worker-stalls` control strands the worker on. Declared here so the clause asserts
+#: a NAMED call and not merely that some text was produced.
+STALLED_STEP = "taking the sync access handle"
 
 #: The three rows that live INSIDE the worker. In a fault world none of them may appear at all:
 #: unmeasured is not absent, and naming them is what sent a reader to the wrong layer.
@@ -96,7 +110,10 @@ STATE = r"""JSON.stringify((() => {
     preflight: document.documentElement.dataset.preflight || '',
     state: r.state || '',
     workerFault: typeof r.workerFault === 'string' ? r.workerFault : null,
-    rows: rows.map((x) => [x[0], x[1], (x[2] || '').slice(0, 300)]),
+    stalledAt: typeof r.stalledAt === 'string' ? r.stalledAt : null,
+    /* THE WHOLE DETAIL, not a prefix: the stall clauses read the far end of this string, and a
+     * slice that cut it would report "no policy was blamed" about text it never looked at. */
+    rows: rows.map((x) => [x[0], x[1], x[2] || '']),
     missing: rows.filter((x) => x[1] === 'MISSING').map((x) => x[0]),
     names: rows.map((x) => x[0]),
   }
@@ -154,6 +171,26 @@ def score_fault(st: dict) -> list[tuple[str, bool, str]]:
          "worker rows present in the table: %s" % sorted(names & set(WORKER_ROWS))),
         ("theBootStillRefuses", st.get("preflight") == "fail",
          "dataset.preflight is %r" % st.get("preflight")),
+    ]
+
+
+def score_stall(st: dict) -> list[tuple[str, bool, str]]:
+    """What a STALL must say beyond being a fault. A stall that merely reports "it was quiet" is
+    the defect: three different calls hang the same way and the reader cannot tell which."""
+    detail = next((why for name, _v, why in st.get("rows", []) if name == "capability worker"), "")
+    fault = st.get("workerFault") or ""
+    return [
+        ("theStalledCallIsNamed", STALLED_STEP in fault,
+         "report.workerFault names %r: %s" % (STALLED_STEP, STALLED_STEP in fault)),
+        ("theStalledStepIsMachineReadable", st.get("stalledAt") == STALLED_STEP,
+         "report.stalledAt is %r" % st.get("stalledAt")),
+        # The regression this control exists for. A worker that ran excludes a policy refusal, and
+        # saying otherwise sent a reader hunting an extension for a storage lock.
+        ("noPolicyIsBlamedForAStall", "Content-Security-Policy" not in detail,
+         "the row's detail mentions a policy: %s"
+         % ("Content-Security-Policy" in detail)),
+        ("theRowSaysTheWorkerItselfRan", "started and ran" in detail,
+         "the row states the worker ran: %s" % ("started and ran" in detail)),
     ]
 
 
@@ -247,7 +284,10 @@ def main(argv: list[str] | None = None) -> int:
         clauses = score(st)
         got_moved = {n for n, ok, _ in clauses if not ok}
         got_held = {n for n, ok, _ in clauses if ok}
-        bad = report("control %s — its own clauses" % control, score_fault(st))
+        clauses_fault = score_fault(st)
+        if control == "worker-stalls":
+            clauses_fault = clauses_fault + score_stall(st)
+        bad = report("control %s — its own clauses" % control, clauses_fault)
         unexpected = sorted(got_moved - set(MOVES))
         missed = sorted(set(MOVES) - got_moved)
         held_bad = sorted(set(HOLDS) - got_held)

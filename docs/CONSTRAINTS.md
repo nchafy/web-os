@@ -4931,3 +4931,33 @@ and
     attempt. `bench/m37-doom/controls.mjs` now asserts two directions held together produce two
     thrusts a tic, and that releasing one leaves the other held. The repeat machinery stays as the
     fallback for a window that did not ask, with `--control hold-without-a-repeat` on that path.
+
+395. **A capability worker that goes quiet is not a refused policy, and the preflight said it was.**
+    `www/index.html` probes worker isolation, the OPFS sync access handle and `Atomics.wait` inside
+    one `blob:` module worker. Its timeout branch read `it did not answer within 4 s` and the row
+    then named a Content-Security-Policy as producing "exactly this, silently". **Constraint 206
+    measures the opposite**: a worker a `worker-src` forbids fires an ERROR EVENT with an empty
+    message, no filename and line 0 — the `onerror` branch, never the timeout. A reader on Firefox
+    156 was sent to hunt an extension-injected policy for a fault a policy was bisected as not
+    producing.
+
+    **What actually goes quiet is an `await`.** All three probes sit behind awaits that can hang
+    instead of throwing, so no `catch` runs and no error event arrives.
+    `createSyncAccessHandle` is the one that does it in the field: the handle is exclusive per
+    file, so a handle left open by a previous session — or the same origin open in a second tab —
+    makes the second taker WAIT rather than reject.
+
+    **Fixed by making the worker say where it got to**, not by lengthening the timeout. A `boot`
+    message is posted at module evaluation and a `step` before each await; the timeout names the
+    last step reached and sets `report.stalledAt`. The two faults are now different layers: no
+    `boot` is the worker layer, a step is that capability's own layer. The policy attribution moved
+    to the empty-message `onerror` branch, which is where 206 put it.
+
+    **`bench/shell-landing/firefox-preflight.py --control worker-stalls`** strands the worker on
+    `createSyncAccessHandle` and asserts the row names that call, carries it machine-readably, and
+    **mentions no policy at all** — not even to rule one out, since the clause is a substring and
+    cannot tell a denial from an attribution. Three of its four clauses go red with the step
+    markers removed, while the pre-existing `theFaultNamesItself` stays GREEN: the old clause set
+    was satisfied by a fault that named nothing a reader could act on, which is why this survived.
+    Scored on Firefox 156 against this tree and against `https://nickchafy.com/`, 7 of 7 healthy in
+    both.

@@ -288,17 +288,29 @@ for (const [name, probe, why, needed] of CHECKS) {
 /* A sync access handle is the only synchronous storage on the web and only exists inside a
  * dedicated worker, so it cannot be probed from here. Probe it where it has to work. */
 const workerProbe = await new Promise((resolve) => {
+  /* EVERY `await` BELOW CAN HANG RATHER THAN THROW (395), so each is bracketed by a `step`.
+   * `createSyncAccessHandle` is the one that does it: the handle is exclusive per file, so a
+   * second taker — a stale handle from a previous session, or this origin open in another tab —
+   * waits instead of rejecting, and a `catch` never runs. Without the markers all three of those
+   * hangs arrive as one 4 s timeout and the reader is told only that the worker was quiet.
+   * `boot` is posted at module evaluation, NOT inside `onmessage`: it is what separates a worker
+   * whose script never ran from one that ran and then stalled. */
   const src = `
+    self.postMessage({ step: 'boot' })
     self.onmessage = async () => {
       const out = { isolated: self.crossOriginIsolated === true, sync: false, blocks: false }
       try {
+        self.postMessage({ step: 'opening OPFS' })
         const root = await navigator.storage.getDirectory()
+        self.postMessage({ step: 'opening the probe file' })
         const fh = await root.getFileHandle('.preflight', { create: true })
+        self.postMessage({ step: 'taking the sync access handle' })
         const h = await fh.createSyncAccessHandle()
         h.close(); await root.removeEntry('.preflight')
         out.sync = true
       } catch (e) { out.syncError = String(e && e.name || e) }
       try {
+        self.postMessage({ step: 'waiting on Atomics' })
         const sab = new SharedArrayBuffer(8)
         Atomics.wait(new Int32Array(sab), 0, 1, 0)   // 1 != 0, returns immediately
         out.blocks = true
@@ -315,6 +327,7 @@ const workerProbe = await new Promise((resolve) => {
   let url = null
   let w = null
   let timer = null
+  let step = null
   const finish = (v) => {
     if (timer !== null) clearTimeout(timer)
     if (w) w.terminate()
@@ -324,13 +337,35 @@ const workerProbe = await new Promise((resolve) => {
   try {
     url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))
     w = new Worker(url, { type: 'module' })
-    timer = setTimeout(() => finish({ fault: 'it did not answer within 4 s' }), 4000)
-    w.onmessage = (e) => finish(e.data)
+    /* A TIMEOUT NAMES WHERE IT STOPPED (395), and the two cases are different layers. No `boot`
+     * means the script never evaluated, which is the worker layer. A step means the script ran
+     * and that call never returned — the capability's own layer, and a policy is then excluded. */
+    timer = setTimeout(() => finish({
+      fault: step === null
+        ? 'it did not answer within 4 s, and never reached its first line'
+        : `it did not answer within 4 s; it was last ${step}, and that call never returned`,
+      stalledAt: step
+    }), 4000)
+    w.onmessage = (e) => {
+      if (e.data && e.data.step) { step = e.data.step; return }
+      finish(e.data)
+    }
     w.onerror = (e) => {
       const msg = (e && e.message) || ''
       const at = e && e.filename ? ` at ${e.filename}:${e.lineno || 0}` : ''
-      finish({ fault: msg ? `it failed to run: ${msg}${at}`
-                          : 'it failed to run, and the error event carried no message' })
+      /* THIS EMPTY-MESSAGE BRANCH IS THE MEASURED SIGNATURE OF A REFUSED POLICY, bisected on
+       * Firefox 156.0.1 (constraint 206): a worker a `worker-src` forbids fires an error event
+       * with no message, no filename and line 0. The attribution belongs HERE and nowhere else.
+       * It previously sat on the timeout row as well, where it sent readers to hunt a
+       * Content-Security-Policy for a symptom 206 shows a policy does not produce. */
+      finish({
+        fault: msg ? `it failed to run: ${msg}${at}`
+                   : 'it failed to run, and the error event carried no message — the signature of '
+                     + 'a Content-Security-Policy that does not allow a blob: worker '
+                     + '(constraint 206). Firefox’s Troubleshoot Mode starts with extensions '
+                     + 'disabled, which separates an injected policy from the browser itself.',
+        policyRefusal: !msg
+      })
     }
     w.postMessage(0)
   } catch (e) {
@@ -357,12 +392,22 @@ if (workerProbe.fault) {
    * leaves all three unknown — one row, named once. The boot still refuses, which is the point:
    * a kernel cannot be started on three capabilities nobody established. */
   report.workerFault = workerProbe.fault
+  if (workerProbe.stalledAt) report.stalledAt = workerProbe.stalledAt
+  /* THE SUFFIX IS CHOSEN BY WHAT WAS OBSERVED, not fixed. A stall names its own call, so the
+   * reader is pointed at that capability and told the worker itself is sound; a policy refusal
+   * has already named itself in `fault` and needs nothing added. */
   addRow('capability worker', false,
     `${workerProbe.fault}. Worker isolation, the OPFS sync handle and Atomics.wait are all `
-    + 'probed inside it, so none of the three was measured. A Content-Security-Policy that does '
-    + 'not allow a blob: worker produces exactly this, silently (constraint 206). Firefox’s '
-    + 'Troubleshoot Mode starts with extensions disabled, which separates an injected policy '
-    + 'from the browser itself.')
+    + 'probed inside it, so none of the three was measured. '
+    /* THE STALL BRANCH NAMES NO POLICY, not even to rule one out: the detail is asserted by a
+     * substring, which cannot tell a denial from an attribution, and a reader scanning the row
+     * reads the term and not the negation either. What the worker DID is the whole answer. */
+    + (workerProbe.stalledAt
+        ? 'The worker started and ran, so the named call is the one to pursue. A sync access '
+          + 'handle is exclusive per file: one left open by a previous session, or this origin '
+          + 'open in a second tab, makes it wait rather than fail.'
+        : 'The script never reached its first line, which is the worker layer and not any one '
+          + 'capability.'))
 } else {
   addRow('worker is isolated', workerProbe.isolated === true,
     'a worker in a different agent cluster cannot share the kernel SAB.')
