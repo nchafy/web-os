@@ -176,12 +176,17 @@ export function fmtPct(part, whole) {
  *   in a call   how much of the live system is parked in a syscall right now?
  *   answered    did the calls those processes made come back?
  *
- * `of` is a function of the account and of the two things the account does not carry -- `mib`,
- * which arrives on `state` from `env.std`, and `noCensus`, which is the negative control's world.
- * It answers a FRACTION, the numerals behind it, and the warning that belongs to that meter and to
- * no other. A loss drawn on the meter it is a loss OF is a loss a reader can act on: the three
- * reader-side pairing losses sat on the same baseline as the coverage figure they qualify and the
- * ring's own `dropped` sat on another, and both read as one undifferentiated amber margin.
+ * `frac` and `of` are TWO functions and the split is load-bearing. `frac` is a function of the
+ * account alone, because it is sampled into the series `sample` keeps and drawn as a graph over
+ * time -- and `sample` has no formatter and no control world to hand it. `of` answers the numerals
+ * and the warning and takes the two things the account does not carry: `mib`, which arrives on
+ * `state` from `env.std`, and `noCensus`, which is the negative control's world. A reading that
+ * went into the history through a formatter would be a reading the history could not take.
+ *
+ * The warning belongs to that meter and to no other. A loss drawn on the meter it is a loss OF is a
+ * loss a reader can act on: the three reader-side pairing losses sat on the same baseline as the
+ * coverage figure they qualify and the ring's own `dropped` sat on another, and both read as one
+ * undifferentiated amber margin.
  *
  * `frac` is `null` and never 0 for a ratio with no denominator, which is `fmtPct`'s rule and
  * constraint 354's: a share that was never taken is not a share of zero, and an empty bar would
@@ -209,8 +214,8 @@ const METERS = Object.freeze([
        loss figure in disguise. `--no-census` is D7's control over whether this view REPORTS the
        loss, and a control that leaves the loss drawn as a bar with no figure beside it produces
        exactly the half-clean picture D7 exists to forbid. Occupancy keeps the control sharp. */
+    frac: (a) => (a.ringCapacity > 0 ? a.ringAvailable / a.ringCapacity : null),
     of: (a, { mib, noCensus }) => ({
-      frac: a.ringCapacity > 0 ? a.ringAvailable / a.ringCapacity : null,
       text: `${fmtCount(a.ringAvailable)} of ${fmtCount(a.ringCapacity)}`
         + ` · ${mib(a.ringBytes)} MiB`,
       /* `dropped` is drawn only when there is one, and the undersized mark goes with it because an
@@ -233,8 +238,8 @@ const METERS = Object.freeze([
     /* Coverage, and it is deliberately NOT clamped to 100%: a window opened an hour after boot can
        never cover the records written before it existed, so the honest bar is short and says so.
        A meter that filled itself would hide exactly what `missed` is for. */
+    frac: (a) => (a.ringWritten > 0 ? a.records / a.ringWritten : null),
     of: (a, { noCensus }) => ({
-      frac: a.ringWritten > 0 ? a.records / a.ringWritten : null,
       text: `${fmtCount(a.records)} of ${fmtCount(a.ringWritten)} written`
         + ` · ${fmtPct(a.records, a.ringWritten)}%`,
       /* The reader's own three losses, and `missed` is the fourth and belongs to the sampling
@@ -258,8 +263,8 @@ const METERS = Object.freeze([
        other three meters share one ink so their lengths stay comparable; this one is a different
        KIND of reading -- a state rather than a coverage -- and the colour says which. */
     ink: () => INSIDE_INK,
+    frac: (a) => (a.procs > 0 ? a.parked / a.procs : null),
     of: (a) => ({
-      frac: a.procs > 0 ? a.parked / a.procs : null,
       /* Through `fmtCount` like every other meter, even though the process table's cap is four
          digits (constraint 17) and so never reaches a unit suffix. One formatter over every meter
          is what lets ONE `METER_VALUE_MAX` bound all four; a raw integer would need its own. */
@@ -282,8 +287,8 @@ const METERS = Object.freeze([
        exited process's counters are reaped with it, so these are not the system's lifetime totals
        and a meter labelled `calls` without it would claim they were. The label carries it -- the
        bar is replies over calls, which is a ratio only a live process can contribute to. */
+    frac: (a) => (a.procCalls > 0 ? a.procReplies / a.procCalls : null),
     of: (a) => ({
-      frac: a.procCalls > 0 ? a.procReplies / a.procCalls : null,
       text: `${fmtCount(a.procReplies)} of ${fmtCount(a.procCalls)} live calls`,
       /* A failed read of `/proc` is a loss of its own and is not an error the system reported: the
          figures beside it are then short by an unknown amount, which is a different claim from
@@ -335,6 +340,27 @@ const METER_GAP = 8;
 const METER_BAR_H = 9;
 const METER_BAR_DY = Math.floor((METER_TEXT_PX - METER_BAR_H) / 2);
 const METER_BAR_X = PAD + METER_LABEL_W + METER_GAP;
+/**
+ * How many samples a meter's graph holds, and so how far back in time it reaches: at the one-second
+ * refresh this window runs at, a minute.
+ *
+ * A COUNT of samples and not a span of seconds, because this view keeps no clock -- `sample` is
+ * called by the program's own loop and the loop refreshes when at least `REFRESH_MS` has passed
+ * (`makeRates`' rule in `src/bin/top.mjs`, constraint 333), so a graph labelled in seconds would be
+ * labelled with the nominal figure and over-report by exactly the slip. The axis is "the last 60
+ * readings" and the footer already says what the interval was.
+ *
+ * It bounds the op budget, which is what stops it being a free parameter: one `DL_FILL_RECT` per
+ * column per meter, so 60 is 240 ops of the 2043 a batch may hold (constraint 293) before the table
+ * has drawn a row. A column narrower than a device pixel is a column the reader cannot see, so the
+ * count is also bounded below by `METER_BAR_MIN`: 60 columns over 72 CSS px is 1.2 px a column,
+ * which at dpr 1 is the floor and the reason this is not 120.
+ */
+const SPARK_COLS = 60;
+/** The series a meter has before its first sample. A frozen empty array and not a fresh `[]` per
+ *  meter per frame: `render` runs on every keypress and this is module scope, where the cost of a
+ *  table is 5.60 ms a process against 0.16 ms inside a function body (CLAUDE.md, `src/views/`). */
+const EMPTY_SERIES = Object.freeze([]);
 /**
  * The widest numerals a meter can carry, in characters, which is what prices the warning's room.
  *
@@ -450,9 +476,11 @@ const METER_WARN_MAX = 74;
  */
 const METER_VALUE_BYTES = 31;
 const METER_WARN_BYTES = 77;
-/** What the whole census band costs: per meter, a track, a fill, the label, the numerals and a
- *  warning, each text run priced by asking `textOpCount` in the unit it reads. */
-const METER_OPS = METERS.length * (2 + textOpCount(METER_LABEL_MAX)
+/** What the whole census band costs: per meter, a track, up to `SPARK_COLS` graph columns, the
+ *  label, the numerals and a warning, each text run priced by asking `textOpCount` in the unit it
+ *  reads. The graph's columns are the bound and not the count a sample draws -- a column with no
+ *  reading behind it is skipped -- because an op budget has to hold at the full history. */
+const METER_OPS = METERS.length * (1 + SPARK_COLS + textOpCount(METER_LABEL_MAX)
   + textOpCount(METER_VALUE_BYTES) + textOpCount(METER_WARN_BYTES));
 
 /* ── the table's columns, as data ───────────────────────────────────────────────────────────────
@@ -1331,6 +1359,7 @@ export const SYSCOUNT_METRICS = Object.freeze({
      meters there are, where each one's baseline is, and the three x a line is built from. A probe
      that spelled any of these would be asserting its own layout against the one the view drew. */
   METERS, meterY, METER_TEXT_PX, METER_LABEL_W, METER_BAR_X, METER_BAR_DY, METER_BAR_H,
+  SPARK_COLS,
   METER_BAR_MIN, METER_BAR_MAX, METER_VALUE_MAX, meterBarW, meterValueX, meterWarnW,
   ROWS_WANTED, ROWS_CAP, DEFAULT_H, TEXT_PX, OPS_PER_ROW, CHROME_OPS, PANE_OPS_PER_ROW,
   UNKNOWN_CELL, SAMPLE_MS, TRACE_PATH, MONO_ADVANCE_PER_PX,
@@ -1403,6 +1432,33 @@ export function statusOf(env, pid) {
    * A close, so three is its floor and the figure is labelled one in the man page rather than
    * dressed as exact.
    */
+/**
+ * Append this sample's reading of every meter to the series the band graphs.
+ *
+ * **In `sample` and never in `render`**, which is the whole of its correctness: `render` runs on a
+ * resize, on a keypress, on a sort and on a scroll, and a history advanced there would read as the
+ * system changing every time the reader touched the window. One push per sample is what makes the
+ * x axis a time axis.
+ *
+ * A `null` is pushed and not skipped. A meter with no denominator this sample -- `/proc` refused,
+ * the ring has no capacity yet -- is a column the graph leaves EMPTY, and dropping the entry would
+ * shift every older reading one column to the right instead, which dates them wrongly. Constraint
+ * 354's rule, on the time axis: a share that was never taken is not a share of zero.
+ *
+ * The ring is trimmed from the FRONT, so index 0 is the oldest and the last is `now`. `render`
+ * reads the tail, so a shorter history draws fewer columns rather than a stretched graph -- a
+ * window open for ten seconds must not look like a window open for a minute.
+ */
+export function pushSeries(account) {
+  if (!account.series) account.series = {};
+  for (const m of METERS) {
+    const v = m.frac(account);
+    const row = account.series[m.id] || (account.series[m.id] = []);
+    row.push(v == null || !Number.isFinite(v) ? null : v);
+    if (row.length > SPARK_COLS) row.splice(0, row.length - SPARK_COLS);
+  }
+}
+
 export function sample(ctx) {
   const { env, std, account, counter } = ctx;
   let { procRows, traceHead } = ctx;
@@ -1486,6 +1542,10 @@ export function sample(ctx) {
     account.procErrors = procRows.reduce((n, r) => n + r.errors, 0);
     account.procInflight = procRows.reduce((n, r) => n + Math.max(0, r.calls - r.replies), 0);
     account.parked = procRows.filter((r) => r.syscall >= 0).length;
+    /* The census as a history, appended LAST, after every field this sample sets. A series taken
+       half-way through would carry one reading from this sample and three from the one before,
+       which is a graph of a state the system was never in. */
+    pushSeries(account);
   return done(0);
 }
 
@@ -1528,11 +1588,18 @@ export function render(state) {
     },
   ));
 
-  /* ── the census, as four meters ─────────────────────────────────────────────────────────────
+  /* ── the census, as four graphs over time ───────────────────────────────────────────────────
    * One loop over `METERS`, so a meter is a row of a table and not a block of drawing code. Each
-   * emits a track, a fill, a right-aligned label, its numerals, and its own warning when it has
-   * one, every warning right-aligned at the table's own right edge -- the one x a reader's eye can
-   * follow down a column of exceptions.
+   * emits a track, a column per sample in `account.series`, a right-aligned label, its numerals,
+   * and its own warning when it has one, every warning right-aligned at the table's own right edge
+   * -- the one x a reader's eye can follow down a column of exceptions.
+   *
+   * The graph replaced a single bar reading the CURRENT fraction, and the reason is that three of
+   * the four fractions sit near an end of their range for most of a session: the ring saturates on
+   * its first lap, coverage and answered sit near 1, and four bars that are all full carry one
+   * reading between them. What a reader wants to know is whether a figure MOVED, which a length
+   * cannot say and a series can. The newest reading is still drawn as numerals beside the graph, so
+   * nothing was traded away for it.
    *
    * `freeY` records the baselines that took no warning, and it is what the caveat below is placed
    * from. The renderer does not clip (constraint 355), so a second right-aligned run on a baseline
@@ -1548,6 +1615,7 @@ export function render(state) {
     const m = METERS[i];
     const y = meterY(i);
     const read = m.of(account, { mib, noCensus });
+    const frac = m.frac(account);
     const ink = m.ink ? m.ink() : HEAD_INK;
     ops.push(...encodeTextRun(m.label, {
       x: px(PAD + METER_LABEL_W), y: px(y), size: px(METER_TEXT_PX), rgba: INK_DIM,
@@ -1557,19 +1625,36 @@ export function render(state) {
       op: DL_FILL_RECT, a0: px(METER_BAR_X), a1: px(y + METER_BAR_DY),
       a2: px(barW), a3: px(METER_BAR_H), a4: RULE,
     });
-    /* A fill of at least one device pixel whenever the fraction is above zero, and never wider
-       than its own track. A ring holding 5,257 of 524,288 is 1.0% of the track, which rounds to
-       nothing: a bar that drew nothing there would say the ring was EMPTY, which is the reading
-       `src/views/xray.mjs`' census is built to refuse. A null fraction draws no fill at all, and
-       that is the distinction -- no fill is "not measured" and a hairline is "nearly none". */
-    if (read.frac != null && read.frac > 0) {
-      const w = Math.max(hair, Math.min(px(barW), Math.round(px(barW) * read.frac)));
+    /* The history, oldest at the left and `now` at the right edge of the track, one column per
+       sample. The columns TILE: each one's x is the rounded boundary and its width is the next
+       boundary minus this one, so 60 columns cover the track exactly at any bar length and no
+       gap between them is a reading. A width floored at one device pixel, because a column the
+       reader cannot see is a sample that did not happen as far as they can tell.
+       Three heights and three meanings, and the distinctions are the whole of it. A null draws
+       NOTHING: that column was never measured, and a bar of zero there would claim it was. A
+       measured zero draws a hairline along the bottom -- idle is a reading. Anything above zero
+       draws at least a hairline and never more than the track, because a ring holding 5,257 of
+       524,288 is 1.0% of the band and rounds to nothing: a column that vanished there would say
+       the ring was EMPTY, which is the reading `src/views/xray.mjs`' census is built to refuse.
+       The series is read from its TAIL. A window open for ten seconds draws ten columns against
+       the right edge and leaves the rest of the track empty, rather than stretching ten readings
+       across a minute's worth of axis -- which would be a graph of a history that does not
+       exist. */
+    const series = (account.series && account.series[m.id]) || EMPTY_SERIES;
+    const barTop = px(y + METER_BAR_DY);
+    const barH = px(METER_BAR_H);
+    for (let k = 0; k < SPARK_COLS; k += 1) {
+      const v = series[series.length - SPARK_COLS + k];
+      if (v == null) continue;
+      const x0 = px(METER_BAR_X + Math.round((k * barW) / SPARK_COLS));
+      const x1 = px(METER_BAR_X + Math.round(((k + 1) * barW) / SPARK_COLS));
+      const h = v > 0 ? Math.max(hair, Math.min(barH, Math.round(barH * v))) : hair;
       ops.push({
-        op: DL_FILL_RECT, a0: px(METER_BAR_X), a1: px(y + METER_BAR_DY),
-        a2: w, a3: px(METER_BAR_H), a4: ink,
+        op: DL_FILL_RECT, a0: x0, a1: barTop + (barH - h),
+        a2: Math.max(hair, x1 - x0), a3: h, a4: ink,
       });
     }
-    ops.push(...encodeTextRun(read.frac == null ? UNKNOWN_CELL : read.text, {
+    ops.push(...encodeTextRun(frac == null ? UNKNOWN_CELL : read.text, {
       x: px(valueX), y: px(y), size: px(METER_TEXT_PX), rgba: INK_DIM, flags: DLT_MONO,
     }));
     if (read.warn) {

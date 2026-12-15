@@ -47,6 +47,9 @@ import {
  * A name-to-number map written out here would be the second copy of the ABI's own. */
 import * as ABI from "../../src/abi.mjs";
 import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 /* The program, imported as it ships. The `/src/` spelling is what the kernel loads and what
  * `bench/m20-verbs/loader.mjs` resolves, so a run without the loader fails to resolve rather than
@@ -62,6 +65,40 @@ try {
 }
 const M = SC.SYSCOUNT_METRICS;
 const UNKNOWN = M.UNKNOWN_CELL;
+
+/**
+ * A copy of the view with one expression replaced, for the controls that have to break the CODE
+ * rather than the fixture.
+ *
+ * Every other control in this file is an `opts` flag the probe's own fixture reads, which is right
+ * for them -- they are hypothetical KERNELS, worlds this one is not. The series controls are not
+ * worlds: they are three plausible ways to write `pushSeries` wrong, so a control that
+ * reimplemented the push locally would assert against its own copy and would pass over a
+ * `pushSeries` that had been deleted. That is the "attached to nothing" species (CLAUDE.md,
+ * §Verification), and the cure is to patch the real file.
+ *
+ * It refuses the run when the needle does not appear exactly once, which is the other species: a
+ * needle that stopped matching makes a control score a correct tree as the broken one, silently.
+ *
+ * The copy goes to a temp directory and its imports are left alone: `src/views/syscount.mjs`
+ * imports `/src/abi.mjs`, a root-relative URL `bench/m20-verbs/loader.mjs` resolves against the
+ * repository, so a copy anywhere resolves the same module the original does.
+ */
+async function patchedView(find, repl) {
+  const at = new URL("../../src/views/syscount.mjs", import.meta.url);
+  const src = fs.readFileSync(at, "utf8");
+  const hits = src.split(find).length - 1;
+  if (hits !== 1) {
+    console.log(`FATAL: a control's needle matched ${hits} time(s), not once: `
+      + `${JSON.stringify(find)}`);
+    console.log("The control is not attached to the code it names.");
+    process.exit(4);
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "syscount-control-"));
+  const copy = path.join(dir, "syscount.mjs");
+  fs.writeFileSync(copy, src.replace(find, repl));
+  return import(pathToFileURL(copy).href);
+}
 
 const CONTROL = process.argv.includes("--control");
 
@@ -139,7 +176,10 @@ function lappedFixture(calls, stampedExit = false) {
  * rest alone. */
 function runClauses({
   naiveLatency = false, zeroUntimed = false, pairByNr = false, stampedExit = false,
+  seriesMod = null,
 } = {}) {
+  /** The module the series clauses push through: the shipped one, or a control's patched copy. */
+  const S = seriesMod || SC;
   const out = [];
   const ok = (name, pass, detail) => out.push({ name, pass: !!pass, detail });
   const mk = (opts = {}) => M.makeCounter({ naiveLatency, pairByNr, ...opts });
@@ -862,13 +902,145 @@ function runClauses({
       && lapped.includes("ring undersized"), `drew ${JSON.stringify(lapped)}`);
   }
 
+  /* ─ 10: the census as a history, which is what the band graphs ───────────────────────────────
+   * Four bars reading the CURRENT fraction carried one reading between them for most of a session:
+   * the ring saturates on its first lap, coverage and answered sit near 1, so three of the four
+   * were permanently full and the question a reader has -- did this MOVE -- had no answer on the
+   * band at all. `pushSeries` is the history and `SPARK_COLS` its bound.
+   *
+   * Scored on the three properties a graph of a time series has to have, each of which fails on its
+   * own and each of which has a plausible wrong implementation:
+   *
+   *   a gap is KEPT      skipping an unmeasured sample shifts every older reading one column
+   *                      towards `now`, so the graph dates them wrongly and nothing looks wrong
+   *   the cap bites      an unbounded history is an unbounded op cost, and a batch one op over
+   *                      `DL_MAX_OPS` draws NOTHING (constraint 293)
+   *   `now` is LAST      trimming from the back keeps the oldest readings and draws a graph that
+   *                      stops moving, which reads as a system that stopped
+   *
+   * The purity of `frac` is the fourth: it is sampled by `pushSeries`, which has no formatter and
+   * no control world, so a fraction that reached for `mib` or `noCensus` would throw inside the
+   * sampler on a window nobody had resized. */
+  {
+    const base = {
+      ringBytes: 0, ringCapacity: 100, ringAvailable: 1, ringWritten: 10, ringDropped: 0,
+      ringUndersized: false, records: 10, missed: 0, lostEnters: 0, lostExits: 0, mismatched: 0,
+      procs: 4, parked: 1, procCalls: 10, procReplies: 10, procErrors: 0, procUnread: 0,
+    };
+    const a = { ...base, series: null };
+    ok("an account before its first sample carries no history at all",
+      a.series === null, JSON.stringify(a.series));
+    S.pushSeries(a);
+    S.pushSeries(a);
+    ok("every meter keeps a history, and `pushSeries` is the one thing that advances it",
+      M.METERS.every((m) => Array.isArray(a.series[m.id]) && a.series[m.id].length === 2)
+        && Object.keys(a.series).length === M.METERS.length,
+      M.METERS.map((m) => `${m.id}:${(a.series[m.id] || []).length}`).join(" "));
+    /* A refusal mid-run, on ONE account: `/proc` answered nothing, which is the world `sample`'s
+       own `failures` branch keeps the previous rows for. `parked / procs` has no denominator
+       there, so that meter's reading for that sample is unmeasured while every other meter's is
+       fine -- which is why the gap and the readings beside it are two clauses. */
+    const g = { ...base, series: null };
+    S.pushSeries(g);
+    g.procs = 0;
+    S.pushSeries(g);
+    g.procs = 4;
+    S.pushSeries(g);
+    ok("an unmeasured sample is kept as a gap and never dropped",
+      g.series.parked.length === 3 && g.series.parked[1] === null
+        && g.series.parked[0] != null && g.series.parked[2] != null,
+      JSON.stringify(g.series.parked));
+    ok("...and a meter that WAS measured through the same sample keeps a reading there",
+      g.series.answered.length === 3 && g.series.answered.every((v) => v != null),
+      JSON.stringify(g.series.answered));
+    /* The cap, and that it trims the OLDEST. The marker is `parked`, stepped one process at a
+       time, so the tail's values say which end was kept. */
+    const c = { ...base, series: null };
+    for (let i = 0; i < M.SPARK_COLS + 7; i += 1) {
+      c.parked = i % (base.procs + 1);
+      S.pushSeries(c);
+    }
+    ok("the history is capped at the column count the band can draw",
+      M.METERS.every((m) => c.series[m.id].length === M.SPARK_COLS),
+      M.METERS.map((m) => `${m.id}:${c.series[m.id].length}`).join(" "));
+    const lastIdx = (M.SPARK_COLS + 6) % (base.procs + 1);
+    ok("...and it is the OLDEST that is trimmed, so the last entry is `now`",
+      c.series.parked[c.series.parked.length - 1] === lastIdx / base.procs,
+      `last ${c.series.parked[c.series.parked.length - 1]}, wanted ${lastIdx / base.procs}`);
+    /* `frac` takes the account and nothing else. Called with no second argument at all, which is
+       how `pushSeries` calls it: a meter reaching for `mib` would throw on the destructure. */
+    let threw = "";
+    for (const m of M.METERS) {
+      try { m.frac(base); } catch (e) { threw += `${m.id}: ${e.message} `; }
+    }
+    ok("a meter's fraction is a function of the account alone, with no formatter",
+      threw === "" && M.METERS.every((m) => typeof m.frac === "function"), threw || "none threw");
+  }
+
   return out;
 }
 
 /* ── the controls, each declaring the subset it moves ──────────────────────────────────────────
  * `moves` is the clause names this world must turn red, exactly. Everything else must stay green —
  * A control that moved the whole suite would verify nothing about the mechanism it names. */
+/* The three series controls' modules, loaded before `CONTROLS` because a control's `opts` carries
+ * one. Each needle is one expression of the real `pushSeries` and the loader refuses a run where it
+ * matched anything but once. */
+const SERIES_CONTROLS = {
+  gapDropped: await patchedView(
+    "    row.push(v == null || !Number.isFinite(v) ? null : v);",
+    "    if (v != null && Number.isFinite(v)) row.push(v);"),
+  trimNewest: await patchedView(
+    "    if (row.length > SPARK_COLS) row.splice(0, row.length - SPARK_COLS);",
+    "    if (row.length > SPARK_COLS) row.splice(SPARK_COLS);"),
+  uncapped: await patchedView(
+    "    if (row.length > SPARK_COLS) row.splice(0, row.length - SPARK_COLS);",
+    "    /* no cap */"),
+};
+
 const CONTROLS = [
+  {
+    name: "gap-dropped",
+    opts: { seriesMod: SERIES_CONTROLS.gapDropped },
+    why: "an unmeasured sample is skipped instead of kept as a gap, which is what a reader writes "
+      + "first because a null looks like nothing to draw. Every older reading then slides one "
+      + "column towards `now`, so the graph dates them wrongly and the picture looks fine -- the "
+      + "columns are all full, and nothing on screen says one of them belongs to a different "
+      + "second. Constraint 354's rule on the time axis.",
+    /* ONE clause and not two, and the precision is the finding: a history of entirely measured
+     * samples is the same array either way, so the cap and the trim-order clauses hold. A control
+     * that moved all three would be a control over `pushSeries` in general rather than over the
+     * gap, and could not tell these three properties apart. */
+    moves: [
+      "an unmeasured sample is kept as a gap and never dropped",
+    ],
+  },
+  {
+    name: "trim-the-newest",
+    opts: { seriesMod: SERIES_CONTROLS.trimNewest },
+    why: "the history is trimmed from the BACK, so a full ring keeps its oldest readings and the "
+      + "graph stops moving. This is the worst of the three: the band draws sixty columns of real "
+      + "data at the right length, the numerals beside it keep updating, and the only symptom is "
+      + "that the picture is of a minute that has passed.",
+    /* The cap clause HOLDS here, which is why the two are separate: `splice(SPARK_COLS)` bounds
+     * the array exactly as correctly as the real one does. A single clause asserting "the history
+     * is bounded" would have scored this world green. */
+    moves: [
+      "...and it is the OLDEST that is trimmed, so the last entry is `now`",
+    ],
+  },
+  {
+    name: "uncapped-history",
+    opts: { seriesMod: SERIES_CONTROLS.uncapped },
+    why: "the history is never trimmed. The band still draws `SPARK_COLS` columns because `render` "
+      + "reads the tail, so there is NOTHING to see -- and the array grows for as long as the "
+      + "window is open, which is the op budget's own bound gone. A batch one op over `DL_MAX_OPS` "
+      + "draws nothing at all (constraint 293).",
+    /* The trim-order clause holds: with no trim at all the last entry is still `now`. */
+    moves: [
+      "the history is capped at the column count the band can draw",
+    ],
+  },
   {
     name: "naive-latency",
     opts: { naiveLatency: true },

@@ -108,8 +108,13 @@ const TABS = Object.freeze([
        three publish `TABLE_W`, so reading `view.TABLE_W` for all four makes `Math.max(wCss,
        undefined)` NaN for this one, and a NaN width hit-tests nothing and draws nothing. */
     minW: SYSCOUNT.GRID_W,
+    /* `series` is the census history the band graphs, declared here as absent rather than left to
+       `pushSeries` to create. The seed is frozen and the account is a copy of it, so a key the seed
+       does not name is a key `src/views/syscount.mjs` adds to the copy on its first sample -- which
+       works, and leaves nothing in this file saying the account carries a history at all. */
     seed: Object.freeze({
       procReadFailures: 0, procUnread: 0, samples: 0, totalCalls: 0, lastSampleMs: 0,
+      series: null,
     }),
   }),
   Object.freeze({

@@ -231,7 +231,8 @@ METER_BAND = r"""((title) => {
                                  Math.max(0, Math.min(s.h - 1, y)), 1, 1).data;
       return [d[0], d[1], d[2], d[3]];
     };
-    const barMidOf = (i) => px(M.meterY(i) + M.METER_BAR_DY) + Math.floor(px(M.METER_BAR_H) / 2);
+    const barTopOf = (i) => px(M.meterY(i) + M.METER_BAR_DY);
+    const barMidOf = (i) => barTopOf(i) + Math.floor(px(M.METER_BAR_H) / 2);
     /* The table's own right edge at the LIVE grid width, because the bar's length is derived from
        it: a probe that read the design width would aim at a bar the window does not draw. The
        surface's own width over the ratio is the view's `gridW` in CSS px; `entry.win.clientW` is
@@ -250,10 +251,37 @@ METER_BAND = r"""((title) => {
         labelRight: px(M.PAD + M.METER_LABEL_W),
         valueX: px(M.meterValueX(right)),
         baseline: px(M.meterY(i)),
-        /* The fill's left end, one pixel inside the track, and the track's far end. A meter with
-           no fill at all reads the track colour at both; a full one reads the ink at both. */
-        inkAt: at(px(M.METER_BAR_X) + 1, barMidOf(i)),
-        tailAt: at(px(M.METER_BAR_X + barW) - 2, barMidOf(i)),
+        /* The NEWEST sample's column, which the view draws against the right edge of the track,
+           sampled at the bottom row of the band and at the top. The band is a graph over time
+           now, so a meter's current reading is a column HEIGHT and not a bar length: a figure
+           near zero draws a hairline along the bottom and leaves the top as track, and a figure
+           at 1 fills the column. The two together are what tell a drawn hairline from an empty
+           track -- one sample cannot, because the track and a full column are both one colour.
+           The column's own x comes from the view's tiling arithmetic and not from a guess at
+           where the last column lands: `round(k * barW / SPARK_COLS)` is the boundary, and the
+           midpoint of the last pair is the only x guaranteed to be inside it at every bar
+           length. */
+        nowX: px(M.METER_BAR_X
+          + (Math.round(((M.SPARK_COLS - 1) * barW) / M.SPARK_COLS) + barW) / 2),
+        nowBottomAt: at(px(M.METER_BAR_X
+          + (Math.round(((M.SPARK_COLS - 1) * barW) / M.SPARK_COLS) + barW) / 2),
+        barTopOf(i) + px(M.METER_BAR_H) - 1),
+        nowTopAt: at(px(M.METER_BAR_X
+          + (Math.round(((M.SPARK_COLS - 1) * barW) / M.SPARK_COLS) + barW) / 2),
+        barTopOf(i)),
+        /* The row just ABOVE the hairline in the same column, which is what pins the ORIENTATION.
+           A column grown from the top instead of the bottom satisfies "the bottom differs from
+           the top" exactly as well as a correct one does -- the same two colours, swapped -- so
+           that pair alone says a column was drawn and not which way up. For a reading near zero
+           the column is `hair` tall, so this sample must read the TRACK and must equal the top: a
+           graph hanging from the ceiling makes it ink and this goes red.
+           `hair` and not 1, because the floor is `Math.max(1, px(1))` and that is TWO device px
+           at dpr 2. A sample one row up from the bottom is inside the hairline at every ratio
+           above 1, which reads as ink and fails over a correct graph -- measured, [188,200,214]
+           at both. The view's own floor is the only offset that is right at every ratio. */
+        nowNextAt: at(px(M.METER_BAR_X
+          + (Math.round(((M.SPARK_COLS - 1) * barW) / M.SPARK_COLS) + barW) / 2),
+        barTopOf(i) + px(M.METER_BAR_H) - 1 - Math.max(1, px(1))),
       })),
     };
   });
@@ -525,15 +553,30 @@ CONTROLS = {
                     " + LEAD + 20;", 1),
         "moves": {"everyCensusMeterIsDrawnWhereTheViewSaysItIs"},
     },
-    #: And the floor under a fill, which is what makes a bar readable at a fraction of a percent.
-    #: `Math.max(hair, ...)` is the whole patch: the ring on a live desktop is at 0.1% of its
-    #: capacity, so `Math.round(72 * 0.001)` is 0 device px and the track is drawn empty.
+    #: And the floor under a graph column, which is what makes a reading of a fraction of a percent
+    #: visible at all. `Math.max(hair, ...)` is the whole patch: the ring on a live desktop is at
+    #: 0.1% of its capacity, so `Math.round(18 * 0.001)` is 0 device px and the column is not drawn.
+    #: The zero branch keeps its hairline either way, so this moves the NEAR-zero reading and not
+    #: the measured zero -- two different claims, and the patch is narrow on purpose.
     "no-hairline-fill": {
-        "why": "a bar rounds its fill to whole pixels with no floor, so a tiny share draws nothing",
+        "why": "a graph column rounds to whole pixels with no floor, so a tiny reading draws none",
         "replace": ("/src/views/syscount.mjs",
-                    "      const w = Math.max(hair, Math.min(px(barW),"
-                    " Math.round(px(barW) * read.frac)));",
-                    "      const w = Math.min(px(barW), Math.round(px(barW) * read.frac));", 1),
+                    "      const h = v > 0 ? Math.max(hair, Math.min(barH,"
+                    " Math.round(barH * v))) : hair;",
+                    "      const h = v > 0 ? Math.min(barH, Math.round(barH * v)) : hair;", 1),
+        "moves": {"aNearlyEmptyBarStillDrawsItsFill"},
+    },
+    #: And which way up a column grows, which `no-hairline-fill` cannot reach: that control takes
+    #: the column away entirely, so it says nothing about the orientation of one that is drawn. This
+    #: is the mirror -- the column is drawn at exactly the right height and hung from the ceiling --
+    #: and it is a world a reader cannot tell from the correct one at a glance, because three of the
+    #: four meters sit near a share of one and a full column looks the same either way up. Only the
+    #: ring, at a fraction of a percent, has a column short enough for the direction to show.
+    "graph-hangs-from-the-top": {
+        "why": "a graph column grows down from the top of its track instead of up from the floor",
+        "replace": ("/src/views/syscount.mjs",
+                    "        op: DL_FILL_RECT, a0: x0, a1: barTop + (barH - h),",
+                    "        op: DL_FILL_RECT, a0: x0, a1: barTop,", 1),
         "moves": {"aNearlyEmptyBarStillDrawsItsFill"},
     },
     #: The two trace-tab worlds a reader reported. Each is the code as it shipped, one expression
@@ -839,33 +882,46 @@ def run(headed: bool, control: str = "") -> dict:
             out["clauses"]["everyCensusMeterIsDrawnWhereTheViewSaysItIs"] = (
                 len(meters) >= 4 and not unplaced and clears)
 
-            #: And a bar with almost nothing in it still shows something. The ring on a live
-            #: desktop holds a few hundred records of 524,288, which is under 0.2% of a 72 px track
-            #: and rounds to zero pixels -- so without a one-pixel floor the ring's bar is an empty
-            #: track, which says the ring is EMPTY rather than nearly so. `no-hairline-fill` is the
-            #: code without that floor and it moves this clause alone.
+            #: And the newest reading is drawn, at the right edge of its own track, however small
+            #: it is. The band is a graph over time: a meter's current figure is the HEIGHT of the
+            #: rightmost column, so the ring on a live desktop -- a few hundred records of 524,288,
+            #: under 0.2% of a nine-pixel band -- rounds to zero and draws nothing at all without a
+            #: one-pixel floor. An empty column says the ring is EMPTY rather than nearly so, which
+            #: is the reading `src/views/xray.mjs`' census is built to refuse. `no-hairline-fill` is
+            #: the code without that floor and it moves this clause alone.
             #:
-            #: Read as pixels, in two places per meter, because the distinction is between a fill
-            #: of one pixel and a fill of none and no text run carries it. `inkAt` is one pixel
-            #: inside the track's left edge and `tailAt` two from its right: a meter whose bar is
-            #: drawn differs from its own tail unless it is full, and the ring on a live desktop is
-            #: never full.
+            #: Read as pixels, in two places inside ONE column, because the distinction is between
+            #: a column one pixel tall and a column of none and no text run carries it. The bottom
+            #: row must be ink and the top row must not: that pair is what tells a hairline from an
+            #: empty track, since the track and a full column are each one flat colour and either
+            #: sample alone reads the same in both worlds.
+            #:
+            #: It is also the clause on the TIME axis. The x comes from the view's own tiling --
+            #: the midpoint of the last column's boundary pair -- so a graph that drew `now` at the
+            #: left, or that drew the columns at a pitch the view does not use, leaves the right
+            #: edge of the track empty and this goes red.
             def opaque(c):
                 return bool(c) and c[3] > 0
 
             ring = next((m for m in meters if m["id"] == "ring"), None)
-            fills = [{"id": m["id"], "inkAt": m["inkAt"], "tailAt": m["tailAt"]} for m in meters]
+            fills = [{"id": m["id"], "nowX": m["nowX"], "nowBottomAt": m["nowBottomAt"],
+                      "nowNextAt": m["nowNextAt"], "nowTopAt": m["nowTopAt"]} for m in meters]
             out["readings"]["meterFills"] = fills
             if ring is None:
                 out["clauses"]["aNearlyEmptyBarStillDrawsItsFill"] = False
                 out["readings"]["fillClauseRefused"] = "the view publishes no meter called `ring`"
             else:
-                #: Both ends opaque AND different: the track itself is painted, so "opaque" alone
-                #: would pass over a bar with no fill at all. Different colours is what says one
-                #: end is ink and the other is track.
+                #: Every sample opaque -- the track itself is painted, so transparency is not the
+                #: test -- the bottom row different from the top, and the row just above the
+                #: bottom the SAME as the top. The first pair says a column was drawn where a
+                #: reading near zero would otherwise round away; the second says it was drawn
+                #: upward from the floor and is exactly the floor's own height, which is the only
+                #: arrangement a 0.2% reading of a nine-pixel band has.
                 out["clauses"]["aNearlyEmptyBarStillDrawsItsFill"] = (
-                    opaque(ring["inkAt"]) and opaque(ring["tailAt"])
-                    and ring["inkAt"] != ring["tailAt"])
+                    opaque(ring["nowBottomAt"]) and opaque(ring["nowTopAt"])
+                    and opaque(ring["nowNextAt"])
+                    and ring["nowBottomAt"] != ring["nowTopAt"]
+                    and ring["nowNextAt"] == ring["nowTopAt"])
 
             #: THE ACTIVE VIEW ANSWERS ITS OWN KEYS. A press of `2` on the filesystem tab asks
             #: `debugfs` for its NAMES view, which is the button the recording showed doing

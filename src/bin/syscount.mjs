@@ -149,6 +149,10 @@ export function run(env) {
     procs: 0, procCalls: 0, procReplies: 0, procErrors: 0, procInflight: 0, parked: 0,
     procReadFailures: 0,
     procUnread: 0,
+    /* The census history the band graphs, one entry per meter per sample. Declared absent and
+       filled by `pushSeries` on the first sample, so the window's first frame draws four empty
+       tracks and not four graphs of a reading nobody has taken. */
+    series: null,
     /* The view. `sort` is the order and `excludeSelf` whether the observer is in the figures —
        both published, because both change what every cell MEANS and a clause that could not read
        them would be asserting against an unknown mode. */

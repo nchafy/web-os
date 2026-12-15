@@ -92,13 +92,36 @@ The four meters above the table are the instrument reporting on itself, and they
 are there because a trace view that silently drops records shows a clean picture
 of a broken system.
 
-Each is a bar, because each is a part of a whole, and the ratio is the reading;
-the numerals beside it are the corroboration. A bar is drawn empty only when its
-denominator is a real zero; a ratio with no denominator at all draws the unknown
-mark instead, because a share that was never taken is not a share of nothing.
+Each is a GRAPH over time, one column per sample, oldest at the left and the
+reading you have now at the right edge. A column's height is that sample's share
+of its whole; the numerals beside the graph are the newest column written out.
+
+Sixty columns, which at the one-second refresh is about a minute. The axis is
+counted in readings and not in seconds, because the loop refreshes when at least
+the interval has passed and never exactly on it -- the footer says what the
+interval actually was.
+
+A window just opened draws a few columns against the right edge and leaves the
+rest of the track empty. That is the history it has, not a graph squeezed to
+fit.
+
+Three heights and three meanings. A column of full height is a share of one. A
+hairline along the bottom is either a measured zero -- idle is a reading -- or a
+share so small it would otherwise round away, which is the ring's usual state
+and the reason the floor exists: a column that vanished there would say the ring
+was EMPTY rather than nearly so. No column at all is a sample where the ratio
+had no denominator, because a share that was never taken is not a share of
+nothing.
+
+It was four bars reading the current figure, and the change is worth the words:
+three of the four sit near an end of their range for most of a session -- the
+ring saturates on its first lap, and coverage and answered sit near one -- so
+three full bars carried one reading between them. The question a reader has is
+whether a figure MOVED, and a length cannot answer it.
 
   ring       what the kernel's trace ring holds, of what it can hold, and how
-             many bytes that is. A full bar is a ring about to lap
+             many bytes that is. It saturates on the first lap and stays there,
+             so what moves after that is the `overwritten` figure beside it
 
   sampled    records this window folded into the table below, of everything the
              kernel has written since boot, with that share as a percentage.
