@@ -80,5 +80,12 @@ OPTIONS
 
 SEE ALSO
 
-  color-scheme --help
-  man desktop
+color-scheme is the program this panel spawns, and the only writer of the
+setting; its --help lists the words it takes. The desktop's tray carries the
+same switch, and man desktop describes it.
+
+A ROW HERE IS PROSE AT COLUMN 0 AND NOT AN INDENTED PAIR. Two spaces of indent
+with two or more before a gloss is how /usr/doc spells a documented key, so a
+command indented that way is counted as one: `color-scheme --help` and
+`man desktop` were read as two key rows, and `check_landing` refused the whole
+check rather than assert over 8 rows on a page documenting 10.
