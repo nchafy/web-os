@@ -36,7 +36,8 @@ import {
   WEV_KEY, WEV_CLOSE, WEV_DESTROYED, WEV_RESIZE, WEV_FOCUS, WEV_POINTER, WEV_STATE, WEV_ITEM,
   WROLE_DOCK, WITEM_DESKTOP, WITEM_MENU, WITEM_JUMP, WITEM_CONTAINER, WITEM_SEPARATOR,
   WITEM_CONTEXT, WITEM_TRAY, WPTR_DOWN, pointerAt, itemAt,
-  WICON_COMPUTER, WICON_FOLDER, WICON_TERMINAL,
+  WICON_COMPUTER, WICON_FOLDER, WICON_TERMINAL, WICON_THEME,
+  SCHEME_DARK, SCHEME_LIGHT, SCHEME_NAME,
   DT_DIR, DT_LNK, S_IFMT, S_IFDIR,
 } from "/src/abi.mjs";
 
@@ -115,7 +116,7 @@ const SKEL_LINKS = Object.freeze([
  */
 const OPENS_OWN_WINDOW = new Set([
   "term", "winopen", "files", "imgview", "paint", "editor", "top", "xray",
-  "doom", "syscount", "debugfs", "wchan", "arena", NAME,
+  "doom", "syscount", "debugfs", "wchan", "arena", CONTROL_PROG, NAME,
 ]);
 
 /** Programs the menu does not list. ONE ENTRY AND A REASON: a second `desktop` is refused by the
@@ -165,9 +166,16 @@ const PINS_MAX = 4096;
  *  Every member MUST be in `OPENS_OWN_WINDOW`, or `publish` drops it with a recorded refusal. */
 const DEFAULT_PINS = Object.freeze(["files", "term"]);
 
-/** The program the tray's one status icon stands for. The icon stands for THIS process — the shell
+/** The program the tray's status icon stands for. The icon stands for THIS process — the shell
  *  is running — and the one verb worth a status icon is show me what else is. */
 const TRAY_PROG = "top";
+
+/** The program a scheme is actually changed by, from every one of the three switches. A tray row
+ *  that wrote the file itself would be a second writer and a second broadcaster of one fact. */
+const SCHEME_PROG = "color-scheme";
+
+/** The control panel, for the row that opens it. */
+const CONTROL_PROG = "control";
 
 /**
  * The pin list as NAMES in the file's order: `{names, fromFile}`.
@@ -440,6 +448,10 @@ export function run(env) {
      * LIFE. `madeDeskDir` beside it is what tells a once-only copy from one that ran again: a
      * second non-empty reading here is constraint 28's defect, not a longer desktop. */
     skelCopied: [],
+    /* THE SCHEME AS THIS PROGRAM LAST READ IT, and how many times a signal made it re-publish.
+     * `signalRepublishes` is the only evidence a check has that the broadcast reached THIS
+     * process: it publishes rows rather than pixels, so a re-skin is invisible in its window. */
+    scheme: "", schemeFromFile: false, schemeWhy: "", signalRepublishes: 0,
   };
 
   /* THE BOX IS A FORMALITY NOW AND NOT A LAYOUT. A dock window is `display: none`, so these
@@ -622,6 +634,14 @@ export function run(env) {
      * thing every one of those routes would have to remember to invalidate. */
     const pinsPath = env.std.configPathFor(session.dir, PINS_LEAF);
     const asked = readPins(env, pinsPath, account);
+    /* THE SCHEME, RE-READ PER PUBLISH for the pin list's reason, and recorded. This program draws no
+     * colours — the page draws every row it publishes — so the scheme is here only to LABEL the tray
+     * switch with what pressing it will do. */
+    const schemeRead = env.std.readScheme(env, env.std.schemePathFor(session.dir));
+    const schemeNow = schemeRead.scheme;
+    account.scheme = SCHEME_NAME[schemeNow] || String(schemeNow);
+    account.schemeFromFile = schemeRead.fromFile;
+    if (schemeRead.why) account.schemeWhy = schemeRead.why;
     account.pinsPath = pinsPath;
     account.pinsFromFile = asked.fromFile;
     account.pins = [];
@@ -776,6 +796,27 @@ export function run(env) {
       label: "Task Manager",
       run: () => [TRAY_PROG],
     });
+    /* THE SCHEME SWITCH, IN THE NOTIFICATION AREA — the bottom right, which is where the reader
+     * asked for one.
+     *
+     * THE LABEL NAMES WHAT THE PRESS WILL DO AND NOT WHAT IS TRUE NOW, which is what makes it a
+     * switch rather than a readout: `Dark theme` under a light desktop. It is derived from the
+     * scheme read above, per publish, so a change made at a prompt or in the control panel corrects
+     * it — `run` is what `-EINTR` re-publishes for.
+     *
+     * TWO STATES AND NOT THREE. `auto` is a real scheme and it is NOT on this row: a reader cycling
+     * light → dark → auto would pass through a state whose appearance depends on their browser, and
+     * from `auto` the next press is unpredictable from the label. The control panel offers all
+     * three, where a radio list can show which one is current.
+     *
+     * IT SPAWNS AND DOES NOT WRITE. `color-scheme` is the one writer and the one thing that signals
+     * every process, so this row is the same gesture a reader could type. */
+    rows.push({
+      icon: WICON_THEME,
+      flags: WITEM_TRAY,
+      label: `${schemeNow === SCHEME_DARK ? "Light" : "Dark"} theme`,
+      run: () => [SCHEME_PROG, SCHEME_NAME[schemeNow === SCHEME_DARK ? SCHEME_LIGHT : SCHEME_DARK]],
+    });
 
     /* The pin toggles come last because the cap cuts the tail, and that makes the casualty a
      * choice rather than an accident. This list carries five surfaces — desktop icons, the start
@@ -853,6 +894,15 @@ export function run(env) {
         label: "Refresh the desktop",
         run: null,
         refresh: true,
+      },
+      /* `Personalize` IS WINDOWS 7'S OWN LAST ROW on this menu, and it is the only row here that
+       * leads anywhere but the file manager. Spelled `Appearance` because that is what the page is
+       * titled and a menu that names a page the page does not is a menu a reader has to translate. */
+      {
+        icon: WICON_THEME,
+        flags: WITEM_CONTEXT,
+        label: "Appearance",
+        run: () => [CONTROL_PROG],
       },
       { icon: 0, flags: WITEM_CONTEXT | WITEM_SEPARATOR, label: "", run: null },
       {
@@ -955,9 +1005,20 @@ export function run(env) {
       account.why = `ceiling ${ceiling} ms reached`;
       break;
     }
-    const r = env.std.unInterrupted(() => env.tty.poll([{ fd: made.fd, events: POLLIN }], POLL_MS));
+    /* NOT WRAPPED IN `unInterrupted`, AND THAT IS THE WHOLE OF HOW THIS PROCESS HEARS ABOUT A
+     * SCHEME CHANGE. A pending signal answers -EINTR WITHOUT ISSUING THE CALL and clears the bit, so
+     * the retry — correct for a FIRST syscall, which is what constraint 325 is about — makes the
+     * second poll succeed and the loop never learns a signal arrived. The tray switch's label is
+     * derived from the file, so a swallowed signal leaves it offering to switch to the scheme the
+     * reader is already in.
+     *
+     * AND -EINTR IS A REFRESH AND NO LONGER THE END OF THE SESSION. It was `break` with
+     * `why: "interrupted"`, which was safe only while the wrap made the case unreachable: every
+     * signal that is fatal by disposition kills this process in the kernel and never returns here,
+     * so a -EINTR that reaches this line is a signal somebody sent to be noticed. */
+    const r = env.tty.poll([{ fd: made.fd, events: POLLIN }], POLL_MS);
     if (typeof r === "number") {
-      if (r === -EINTR) { account.why = "interrupted"; break; }
+      if (r === -EINTR) { account.signalRepublishes += 1; publish(); continue; }
       account.why = `poll: ${env.std.errnoName(r)}`;
       break;
     }

@@ -11,7 +11,7 @@ import {
   DOBJ_TEXT, DOBJ_PNG, DOBJ_BITMAP,
   WICON_GENERIC, WICON_FOLDER, WICON_TEXT, WICON_IMAGE, WICON_PROGRAM,
   WICON_TERMINAL, WICON_COMPUTER, WICON_TRASH, WICON_PAINT, WICON_EDITOR, WICON_FILES,
-  WICON_DOOM,
+  WICON_DOOM, WICON_THEME,
   WEV_CLIENT, clientBoxAt, pointerAt,
   WKEY_UP, WKEY_DOWN,
 } from "../abi.mjs";
@@ -619,6 +619,8 @@ export const ICON_BY_NAME = Object.freeze({
   "image-x-generic": WICON_IMAGE,
   "application-x-executable": WICON_PROGRAM,
   doom: WICON_DOOM,
+  // freedesktop's own name for the appearance settings icon.
+  "preferences-desktop-theme": WICON_THEME,
 });
 
 /** The icon id a `.desktop` entry's `Icon=` names, or `null` for a name this ABI cannot draw. */
@@ -628,7 +630,7 @@ export function iconForName(name) {
 }
 
 /**
- * ELEVEN ROWS AND THE COUNT IS THE ABI'S. `WICON_LIMIT + 1` is asserted by `scripts/check.py`,
+ * THIRTEEN ROWS AND THE COUNT IS THE ABI'S. `WICON_LIMIT + 1` is asserted by `scripts/check.py`,
  * which reads this table and `scripts/mkicons.py`'s drawings and requires the three to agree — an
  * icon id with no artwork draws `glyph()`'s rectangle, and an artwork file no id names is a file
  * nothing reads.
@@ -651,6 +653,7 @@ export const ICON_ART = Object.freeze({
    * id Software's Doom logo is not redistributable, which is the same reason this port ships
    * Freedoom's data; an icon is as much a redistribution as a sprite is. */
   [WICON_DOOM]: "doom",
+  [WICON_THEME]: "theme",
 });
 
 /** The PNG for an icon id, or `null` for an id this table has no artwork for. `null` and not a

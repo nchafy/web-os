@@ -264,6 +264,22 @@ def draw_computer(c):
     c.fill_polygon(round_rect_pts(15, 37, 18, 2.6, 1.3), rgb("#9bb0c6"))
 
 
+def draw_theme(c):
+    """ONE SQUARE CUT ON THE DIAGONAL, transcribed from `icons.mjs`' `WICON_THEME`.
+
+    THE CLIP IS DONE AS TWO POLYGONS AND NOT AS A CLIP PATH, because there is no clipping here —
+    the dark half is the triangle the diagonal cuts out of the SAME rounded rectangle, so it is
+    filled as a triangle whose hypotenuse is that diagonal and whose corners stop short of the
+    radius. At 48 px the 3-unit radius costs the triangle a pixel at one corner, which is why the
+    border is stroked LAST and over both halves.
+    """
+    outlined(c, round_rect_pts(7, 10, 34, 28, 3), rgb("#f4f8fc"), rgb("#5b7d9c"), 1.2)
+    c.fill_polygon([(41, 10), (41, 38), (7, 38)], rgb("#2b3a4a"))
+    outlined(c, round_rect_pts(7, 10, 34, 28, 3), rgb("#000000", 0.0), rgb("#5b7d9c"), 1.2)
+    # The diagonal itself, as a thin quad: there is no line primitive here.
+    c.fill_polygon([(7, 38), (8.2, 38), (41, 10), (39.8, 10)], rgb("#5b7d9c"))
+
+
 def draw_terminal(c):
     outlined(c, round_rect_pts(6, 9, 36, 30, 3), vgrad([(0.19, "#2b3a4a"), (0.81, "#0d1620")]),
              rgb("#4a6378"), 0.6)
@@ -334,6 +350,7 @@ DRAWINGS = {
     "files": draw_files,
     "computer": draw_computer,
     "user-trash": draw_trash,
+    "theme": draw_theme,
 }
 
 

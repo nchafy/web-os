@@ -18,6 +18,7 @@
 import {
   WICON_GENERIC, WICON_FOLDER, WICON_TEXT, WICON_IMAGE, WICON_PROGRAM, WICON_TERMINAL,
   WICON_PAINT, WICON_EDITOR, WICON_FILES, WICON_COMPUTER, WICON_TRASH, WICON_DOOM,
+  WICON_THEME,
   WICON_LIMIT,
 } from "../abi.mjs";
 
@@ -34,6 +35,7 @@ const ICON_BY_PROG = Object.freeze({
   imgview: WICON_IMAGE,
   desktop: WICON_COMPUTER,
   clip: WICON_TEXT,
+  control: WICON_THEME,
   /* The taskbar button and the start-menu row, which are the two places a RUNNING program is
    * named. Without this row they drew `WICON_PROGRAM` while the desktop shortcut drew the
    * wordmark from its own `Icon=doom`, so one application had two pictures depending on where a
@@ -90,6 +92,7 @@ export const ICON_NAME = Object.freeze({
   [WICON_COMPUTER]: "Computer",
   [WICON_TRASH]: "Recycle Bin",
   [WICON_DOOM]: "Doom",
+  [WICON_THEME]: "Appearance",
 });
 
 /**
@@ -279,6 +282,31 @@ const DRAWINGS = {
       <path d="M22 20h3v8h-3zM26 20h3v8h-3zM23 20h5v2h-5zM23 26h5v2h-5z"/>
       <path d="M31 20h3v8h-3zM35 20h3v8h-3zM32 20h5v2h-5zM32 26h5v2h-5z"/>
     </g>`,
+
+  /**
+   * THE SCHEME ITSELF: one square, cut on the diagonal, light on one side and dark on the other.
+   *
+   * IT IS NOT A SUN AND NOT A MOON. Those stand for the two STATES, so whichever one is drawn names
+   * the state the reader is not in — and a tray icon that changes picture when the scheme changes is
+   * one more thing for a re-skin to keep in step. A split square is the SUBJECT and is the same
+   * drawing in both schemes, which is what `scripts/mkicons.py` has to reproduce byte for byte.
+   *
+   * The split runs top-left to bottom-right so the light half is under a window's own light, which
+   * is the direction every other drawing here is lit from.
+   */
+  [WICON_THEME]: (u) => `
+    <defs>
+      <clipPath id="c-theme-${u}">
+        <rect x="7" y="10" width="34" height="28" rx="3"/>
+      </clipPath>
+    </defs>
+    <g clip-path="url(#c-theme-${u})">
+      <rect x="7" y="10" width="34" height="28" fill="#f4f8fc"/>
+      <path d="M41 10v28H7z" fill="#2b3a4a"/>
+    </g>
+    <rect x="7" y="10" width="34" height="28" rx="3" fill="none" stroke="#5b7d9c"
+      stroke-width="1.2"/>
+    <path d="M7 38 41 10" fill="none" stroke="#5b7d9c" stroke-width="1.2"/>`,
 };
 
 /** The id to draw for anything unknown. A row whose icon this file does not have must still be
